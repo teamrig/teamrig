@@ -43,8 +43,8 @@ describe('hook route-allow', () => {
     assert.equal(decisionOf(result), 'allow');
     assert.equal(decisionOf(await kit.run(HOOK, { stdin: call('git -C /w commit -s -m fix') })), 'allow');
     assert.deepEqual(await answersOf(kit), [
-      { v: 1, at: '2030-01-08T10:00:00.000Z', session: 'alpha', claudeSession: CLAUDE_SESSION, tool: 'Bash', event: 'PreToolUse', answer: 'route', route: 'merge', command: null },
-      { v: 1, at: '2030-01-08T10:00:00.000Z', session: null, claudeSession: CLAUDE_SESSION, tool: 'Bash', event: 'PreToolUse', answer: 'route', route: 'git-commit', command: null },
+      { v: 2, at: '2030-01-08T10:00:00.000Z', session: 'alpha', hostSession: CLAUDE_SESSION, tool: 'Bash', event: 'PreToolUse', answer: 'route', route: 'merge', command: null },
+      { v: 2, at: '2030-01-08T10:00:00.000Z', session: null, hostSession: CLAUDE_SESSION, tool: 'Bash', event: 'PreToolUse', answer: 'route', route: 'git-commit', command: null },
     ]);
   });
 
@@ -53,7 +53,7 @@ describe('hook route-allow', () => {
     await kit.run(['add', '--title', 'Ship the CLI', '--description', 'what and why', '--priority', 'p1', '--session', 'alpha']);
     assert.equal(decisionOf(await kit.run(HOOK, { stdin: call('teamrig list --session alpha'), env: { TEAMRIG_SESSION: 'alpha' } })), 'allow');
     assert.deepEqual(await answersOf(kit), [
-      { v: 1, at: '2030-01-08T10:00:00.000Z', session: 'alpha', claudeSession: CLAUDE_SESSION, tool: 'Bash', event: 'PreToolUse', answer: 'route', route: 'read', command: null },
+      { v: 2, at: '2030-01-08T10:00:00.000Z', session: 'alpha', hostSession: CLAUDE_SESSION, tool: 'Bash', event: 'PreToolUse', answer: 'route', route: 'read', command: null },
     ]);
   });
 

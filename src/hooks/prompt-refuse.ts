@@ -93,7 +93,13 @@ export function promptAnswerReply(host: string | undefined, tool: string, answer
   }
 }
 
-/** Who answered and what: the team session and the Claude Code session, when known. */
+/**
+ * The version of every prompt-answers line, this hook's and the route and role allows': 2 names the tab `hostSession`
+ * (T6416), 1 named it `claudeSession`. No reader gates on it, and none reads the tab back.
+ */
+export const PROMPT_ANSWER_VERSION = 2;
+
+/** Who answered and what: the team session and the host session, when known. */
 export interface PromptAnswerFacts {
   readonly at: Date;
   readonly session: string | undefined;
@@ -114,10 +120,10 @@ export function promptAnswerRecord(facts: PromptAnswerFacts, scanner: SecretScan
   const { answer } = facts;
   const command = answer.kind === 'route' ? undefined : commandOf(facts.call);
   return {
-    v: 1,
+    v: PROMPT_ANSWER_VERSION,
     at: facts.at.toISOString(),
     session: facts.session ?? null,
-    claudeSession: facts.hostSession,
+    hostSession: facts.hostSession,
     tool: facts.call.name,
     answer: answer.kind,
     ...(answer.kind === 'route' ? { route: answer.route } : {}),

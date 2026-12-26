@@ -19,7 +19,7 @@ describe('parseMark', () => {
     assert.deepEqual(parse(v1), { kind: 'mark', mark: { ...base, hostSession: null, v: 1, lastLineHash: 'abcd' } });
   });
 
-  it('reads a mark as a later teamrig will write it, naming the tab hostSession (T4762)', () => {
+  it('reads a format 2 mark, naming the tab hostSession (T4762, written since T6416)', () => {
     const base = { v: 2, area: 'alpha', line: 3, at: '2030-01-07T09:00:00.000Z', lastLineHash: 'abcd' };
     const read = { kind: 'mark', mark: { ...base, hostSession: SESSION } };
     assert.deepEqual(parse({ ...base, hostSession: SESSION }), read);

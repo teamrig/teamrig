@@ -53,18 +53,18 @@ describe('parseSessionRecord', () => {
     }
   });
 
-  it('writes a record as the very line every installed teamrig reads (T4762)', () => {
+  it('writes a record as format 2, naming the tab hostSession (T6416)', () => {
     // The record's own keys are spread into the line, so a renamed property renames the key on disk: this line may
     // change only in the commit that raises the written format.
-    assert.equal(formatSessionRecord(RECORD), '{"v":1,"claudePid":6900,"claudeSession":"claude-1","at":"2030-01-08T10:00:00.000Z"}\n');
+    assert.equal(formatSessionRecord(RECORD), '{"v":2,"claudePid":6900,"hostSession":"claude-1","at":"2030-01-08T10:00:00.000Z"}\n');
   });
 
-  it('reads a record a later teamrig wrote, naming the tab hostSession, and one newer still as absent (T4762)', () => {
-    const later = { v: 2, claudePid: 6900, hostSession: 'claude-1', at: '2030-01-08T10:00:00.000Z' };
-    assert.deepEqual(parseSessionRecord(`${JSON.stringify(later)}\n`), RECORD);
-    assert.deepEqual(parseSessionRecord(JSON.stringify({ ...later, transcript: 't.jsonl' })), { ...RECORD, transcript: 't.jsonl' });
-    assert.equal(parseSessionRecord(JSON.stringify({ ...later, v: 3 })), undefined);
-    assert.equal(parseSessionRecord(JSON.stringify({ ...later, hostSession: 7 })), undefined);
+  it('reads a format 1 record an older teamrig wrote, naming the tab claudeSession, and one newer still as absent (T6416)', () => {
+    const older = { v: 1, claudePid: 6900, claudeSession: 'claude-1', at: '2030-01-08T10:00:00.000Z' };
+    assert.deepEqual(parseSessionRecord(`${JSON.stringify(older)}\n`), RECORD);
+    assert.deepEqual(parseSessionRecord(JSON.stringify({ ...older, transcript: 't.jsonl' })), { ...RECORD, transcript: 't.jsonl' });
+    assert.equal(parseSessionRecord(JSON.stringify({ ...older, v: 3 })), undefined);
+    assert.equal(parseSessionRecord(JSON.stringify({ ...older, claudeSession: 7 })), undefined);
   });
 
   it('reads a damaged file, another format or a bad field as absent', () => {

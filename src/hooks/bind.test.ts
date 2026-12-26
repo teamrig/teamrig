@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Roster } from '../config/roster.ts';
 import { PlainLogFile } from '../core/log-file.ts';
 import { lineHash } from '../inbox/line-hash.ts';
-import type { InboxMark } from '../inbox/marks.ts';
+import { MARK_VERSION, type InboxMark } from '../inbox/marks.ts';
 import { JsonlMarkLog } from '../inbox/store.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { renameOf } from '../testing/rename.ts';
@@ -38,13 +38,13 @@ const CONFIG = { sessions: ['lead', 'alpha', 'bravo'], names: { lead: 'captain' 
 const OWN: TeamRoster = { team: 'app', roster: new Roster(CONFIG, 'app', [renameOf('bravo', 'app-bravo', 'scout')]) };
 const WEB: TeamRoster = { team: 'web', roster: new Roster({ sessions: ['lead', 'docs'], names: {}, roles: { lead: 'lead' } }, 'web') };
 
-/** A mark as format 1 stores it: the tab under its old key `claudeSession`, in the same place (T4762). */
+/** A mark as the store writes it: the tab under `hostSession` (T6416). */
 function markLine({ v, area, line, at, hostSession, lastLineHash }: InboxMark): string {
-  return `${JSON.stringify({ v, area, line, at, claudeSession: hostSession, lastLineHash })}\n`;
+  return `${JSON.stringify({ v, area, line, at, hostSession, lastLineHash })}\n`;
 }
 
 function readMark(area: string, line: number, lastLine: string, hostSession: string | null): InboxMark {
-  return { v: 1, area, line, at: '2030-01-07T09:00:00.000Z', hostSession, lastLineHash: lineHash(lastLine) };
+  return { v: MARK_VERSION, area, line, at: '2030-01-07T09:00:00.000Z', hostSession, lastLineHash: lineHash(lastLine) };
 }
 
 /** A mark log in memory, and a tree reader that counts its reads. */
@@ -134,7 +134,7 @@ describe('bindMarkOf', () => {
   });
 
   it('starts an area never read before its first line, dated now', () => {
-    assert.deepEqual(bindMarkOf(undefined, 'alpha', TAB, NOW), { v: 1, area: 'alpha', line: 0, at: NOW.toISOString(), hostSession: TAB, lastLineHash: null });
+    assert.deepEqual(bindMarkOf(undefined, 'alpha', TAB, NOW), { v: MARK_VERSION, area: 'alpha', line: 0, at: NOW.toISOString(), hostSession: TAB, lastLineHash: null });
   });
 });
 

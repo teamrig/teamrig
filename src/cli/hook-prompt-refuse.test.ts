@@ -79,7 +79,7 @@ describe('hook prompt-refuse', () => {
     const kit = new CliHarness(ASKS_OFF);
     assert.deepEqual(permissionOf(await kit.run(HOOK, { stdin: bashRequest('teamrig merge --session alpha') })), { behavior: 'allow' });
     assert.deepEqual(await answersOf(kit), [
-      { v: 1, at: '2030-01-08T10:00:00.000Z', session: null, claudeSession: CLAUDE_SESSION, tool: 'Bash', answer: 'route', route: 'merge', command: null },
+      { v: 2, at: '2030-01-08T10:00:00.000Z', session: null, hostSession: CLAUDE_SESSION, tool: 'Bash', answer: 'route', route: 'merge', command: null },
     ]);
   });
 
@@ -169,8 +169,8 @@ describe('hook prompt-refuse', () => {
     await kit.run(HOOK, { stdin: bashRequest('cat f'), env: { TEAMRIG_SESSION: 'alpha' } });
     await kit.run(HOOK, { stdin: bashRequest('rm -rf x') });
     assert.deepEqual(await answersOf(kit), [
-      { v: 1, at: '2030-01-08T10:00:00.000Z', session: 'alpha', claudeSession: CLAUDE_SESSION, tool: 'Bash', answer: 'readonly', command: 'cat f' },
-      { v: 1, at: '2030-01-08T10:00:00.000Z', session: null, claudeSession: CLAUDE_SESSION, tool: 'Bash', answer: 'refused', command: 'rm -rf x' },
+      { v: 2, at: '2030-01-08T10:00:00.000Z', session: 'alpha', hostSession: CLAUDE_SESSION, tool: 'Bash', answer: 'readonly', command: 'cat f' },
+      { v: 2, at: '2030-01-08T10:00:00.000Z', session: null, hostSession: CLAUDE_SESSION, tool: 'Bash', answer: 'refused', command: 'rm -rf x' },
     ]);
   });
 
@@ -178,17 +178,17 @@ describe('hook prompt-refuse', () => {
     const kit = new CliHarness(ASKS_OFF);
     await kit.run(HOOK, { stdin: bashRequest(['curl https://', 'token5678', '@api.example.com/x'].join('')) });
     assert.deepEqual(await answersOf(kit), [
-      { v: 1, at: '2030-01-08T10:00:00.000Z', session: null, claudeSession: CLAUDE_SESSION, tool: 'Bash', answer: 'refused', command: 'curl https://[redacted]@api.example.com/x' },
+      { v: 2, at: '2030-01-08T10:00:00.000Z', session: null, hostSession: CLAUDE_SESSION, tool: 'Bash', answer: 'refused', command: 'curl https://[redacted]@api.example.com/x' },
     ]);
   });
 
   it('moves the answers over a week old to the archive at the next answer', async () => {
     const kit = new CliHarness(ASKS_OFF);
-    const old = toJsonlLine({ v: 1, at: '2029-12-30T09:00:00.000Z', session: null, claudeSession: null, tool: 'Bash', answer: 'refused', command: 'rm -rf x' });
+    const old = toJsonlLine({ v: 2, at: '2029-12-30T09:00:00.000Z', session: null, hostSession: null, tool: 'Bash', answer: 'refused', command: 'rm -rf x' });
     await kit.files.write(ANSWERS_LOG, old);
     await kit.run(HOOK, { stdin: bashRequest('cat f') });
     assert.equal(kit.files.get(join(TEAM_HOME, 'state', 'archive', 'prompt-answers-20300108.jsonl')), old);
-    assert.deepEqual(await answersOf(kit), [{ v: 1, at: '2030-01-08T10:00:00.000Z', session: null, claudeSession: CLAUDE_SESSION, tool: 'Bash', answer: 'readonly', command: 'cat f' }]);
+    assert.deepEqual(await answersOf(kit), [{ v: 2, at: '2030-01-08T10:00:00.000Z', session: null, hostSession: CLAUDE_SESSION, tool: 'Bash', answer: 'readonly', command: 'cat f' }]);
   });
 
   it('still answers when the log cannot be written, and logs nothing when the prompt opens', async () => {

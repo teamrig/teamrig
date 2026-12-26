@@ -1,5 +1,5 @@
 import { isNonNegativeInteger, stringField, type JsonRecord } from '../core/guards.ts';
-import { hostSessionOf, legacyHostSessionRecord } from '../core/host-session.ts';
+import { hostSessionOf } from '../core/host-session.ts';
 import { assertWritable, parseJsonl, toJsonlLine, VERSION_FIELD } from '../core/jsonl.ts';
 
 /**
@@ -10,16 +10,14 @@ import { assertWritable, parseJsonl, toJsonlLine, VERSION_FIELD } from '../core/
  * A close's `folder` (T1408) is no new format, as the register's optional fields are none (src/register/events.ts):
  * no teamrig rewrites this log, and an older one ignores it and reopens the session in the project, fresh when its
  * transcript is not there. A new format would instead fail an older tab's close after its tab ended, unlogged.
- * A home close (no `claudeSession`, T1364) is no new format either: an older teamrig skips it as damaged and sees its
+ * A home close (no `hostSession`, T1364) is no new format either: an older teamrig skips it as damaged and sees its
  * session as never closed, so only its idle pass leaves it home.
+ * Format 2 names a close's tab `hostSession` (T6416, src/core/host-session.ts); every teamrig since T4762 reads it
+ * and writes beside it, so no tab not yet reloaded ends unlogged.
  */
-export const SESSION_LOG_FORMAT = 1;
-/**
- * The format a later teamrig writes, naming a close's tab `hostSession` (T4762, src/core/host-session.ts): read from
- * now on and written by none yet. A write beside its lines goes through too, in the format above: every tab reads
- * both, and a refused close would end a tab unlogged.
- */
-export const SESSION_LOG_NEXT_FORMAT = 2;
+export const SESSION_LOG_FORMAT = 2;
+/** The format before, naming a close's tab `claudeSession`: still read, and a write beside its lines goes through. */
+const SESSION_LOG_PRIOR_FORMAT = 1;
 
 /**
  * Where the log sits under the team's state folder (`<kit home>/teams/<team>/state`, unless the team config's
@@ -116,7 +114,7 @@ export function homeCloseOf(session: string, by: string, at: string): CloseRecor
 }
 
 function recordOf(record: SessionLogRecord): JsonRecord {
-  return legacyHostSessionRecord({ [VERSION_FIELD]: SESSION_LOG_FORMAT, ...record }, 'claudeSession');
+  return { [VERSION_FIELD]: SESSION_LOG_FORMAT, ...record };
 }
 
 /** The close a session is in: its newest record when that is a close; undefined once it was reopened, or never closed. */
@@ -154,7 +152,7 @@ export function readSessionLog(text: string): SessionLogRead {
   const parse = parseJsonl(text);
   const records: SessionLogRecord[] = [];
   for (const { record, version } of parse.records) {
-    const parsed = version === SESSION_LOG_FORMAT || version === SESSION_LOG_NEXT_FORMAT ? parseSessionLogRecord(record) : undefined;
+    const parsed = version === SESSION_LOG_FORMAT || version === SESSION_LOG_PRIOR_FORMAT ? parseSessionLogRecord(record) : undefined;
     if (parsed !== undefined) {
       records.push(parsed);
     }
@@ -188,7 +186,7 @@ export class SessionLog {
   /** One whole line in one append; refused beside records in a format this code does not read. */
   async append(record: SessionLogRecord): Promise<void> {
     const text = (await this.files.read(this.path)) ?? '';
-    assertWritable(this.path, parseJsonl(text), SESSION_LOG_NEXT_FORMAT);
+    assertWritable(this.path, parseJsonl(text), SESSION_LOG_FORMAT);
     const separator = text === '' || text.endsWith('\n') ? '' : '\n';
     await this.files.append(this.path, `${separator}${toJsonlLine(recordOf(record))}`);
   }

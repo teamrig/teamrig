@@ -69,8 +69,8 @@ describe('hook route-allow: service roles', () => {
     assert.deepEqual(result.stderr, []);
     assert.equal(decisionOf(await kit.run(HOOK, { stdin: call('teamrig issue close acme/web#9 --comment "Done in #10" --session alpha'), env: {} })), 'allow');
     assert.deepEqual(await answersOf(kit), [
-      { v: 1, at: '2030-01-08T10:00:00.000Z', session: 'alpha', claudeSession: CLAUDE_SESSION, tool: 'Bash', event: 'PreToolUse', answer: 'role', role: 'github', command: 'issue close', target: 'acme/web#7' },
-      { v: 1, at: '2030-01-08T10:00:00.000Z', session: 'alpha', claudeSession: CLAUDE_SESSION, tool: 'Bash', event: 'PreToolUse', answer: 'role', role: 'github', command: 'issue close', target: 'acme/web#9' },
+      { v: 2, at: '2030-01-08T10:00:00.000Z', session: 'alpha', hostSession: CLAUDE_SESSION, tool: 'Bash', event: 'PreToolUse', answer: 'role', role: 'github', command: 'issue close', target: 'acme/web#7' },
+      { v: 2, at: '2030-01-08T10:00:00.000Z', session: 'alpha', hostSession: CLAUDE_SESSION, tool: 'Bash', event: 'PreToolUse', answer: 'role', role: 'github', command: 'issue close', target: 'acme/web#9' },
     ]);
     assert.ok(!(await kit.files.read(ANSWERS_LOG))?.includes('thanks'));
   });
@@ -175,7 +175,7 @@ describe('hook route-allow: the ship role (T2984)', () => {
       assert.deepEqual(result.stderr, []);
     }
     const [first, second] = await answersOf(kit);
-    assert.deepEqual(first, { v: 1, at: '2030-01-08T10:00:00.000Z', session: 'alpha', claudeSession: CLAUDE_SESSION, tool: 'Bash', event: 'PreToolUse', answer: 'role', role: 'ship', command: 'queue ship', target: 't1-cli' });
+    assert.deepEqual(first, { v: 2, at: '2030-01-08T10:00:00.000Z', session: 'alpha', hostSession: CLAUDE_SESSION, tool: 'Bash', event: 'PreToolUse', answer: 'role', role: 'ship', command: 'queue ship', target: 't1-cli' });
     assert.ok(isRecord(second) && second['command'] === 'queue merge' && second['target'] === 't1-cli');
   });
 
@@ -312,7 +312,7 @@ describe('hook route-allow: the migrate role (T4606)', () => {
     assert.equal(decisionOf(result), 'allow');
     assert.deepEqual(result.stderr, []);
     assert.deepEqual(await answersOf(kit), [
-      { v: 1, at: '2030-01-08T10:00:00.000Z', session: 'alpha', claudeSession: CLAUDE_SESSION, tool: 'Bash', event: 'PreToolUse', answer: 'role', role: 'github', command: 'issue migrate', target: ROWS_FILE, count: 2 },
+      { v: 2, at: '2030-01-08T10:00:00.000Z', session: 'alpha', hostSession: CLAUDE_SESSION, tool: 'Bash', event: 'PreToolUse', answer: 'role', role: 'github', command: 'issue migrate', target: ROWS_FILE, count: 2 },
     ]);
   });
 

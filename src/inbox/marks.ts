@@ -3,12 +3,11 @@ import { hostSessionValue, isHostSessionId } from '../core/host-session.ts';
 import { parseJsonl, type JsonlRecord } from '../core/jsonl.ts';
 import { SESSION_NAME } from '../register/model.ts';
 
-export const MARK_VERSION = 1;
 /**
- * The version a later teamrig writes, naming the tab `hostSession` (T4762, src/core/host-session.ts): read from now
- * on and written by none yet, so every tab reads it before the first one writes it.
+ * The version written: it names the tab `hostSession` (T6416, src/core/host-session.ts). Versions 0 and 1 named it
+ * `claudeSession` and are still read; every teamrig since T4762 reads this one, so a tab not yet reloaded reads it too.
  */
-export const MARK_NEXT_VERSION = 2;
+export const MARK_VERSION = 2;
 
 /**
  * Records that `area` has read its inbox through its first `line` non-empty lines, and which
@@ -36,7 +35,7 @@ export function markHostSessionOf(record: JsonRecord): unknown {
 }
 
 export function parseMark(line: JsonlRecord): MarkParse {
-  if (line.version > MARK_NEXT_VERSION) {
+  if (line.version > MARK_VERSION) {
     return { kind: 'newer' };
   }
   const { record } = line;
