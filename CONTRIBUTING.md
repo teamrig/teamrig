@@ -46,7 +46,10 @@ by `node tools/ci/terminal-words-cli.ts` against `tools/ci/terminal-words.json` 
 copy, so a count is raised only by a baseline change of its own. The AI CLI words in `README.md` and the pages of `docs`
 (the parity, commands, design and proof pages aside) are counted by `node tools/docs/doc-host-words-cli.ts` against
 `tools/docs/doc-host-words.json` the same way: a page says the step for every AI CLI, and the parity page says what
-differs. CI holds that baseline through the check's own spec, with no `--base`. The words for teamrig's parts (port, adapter,
+differs. CI holds that baseline through the check's own spec, with no `--base`. A section of those pages names
+the code it describes in a comment under its heading (`<!-- describes: src/queue/** -->`): a change to that code updates
+the page, or says why it still holds in a commit line `Docs-unchanged: <why>`, and `tools/docs/doc-links.test.ts` fails
+on a comment naming a file that is gone. The words for teamrig's parts (port, adapter,
 connector, plugin) keep the one meaning [the glossary](docs/glossary.md) gives each: `node tools/ci/term-words-cli.ts`
 fails on any phrase that gives a word another part's meaning, such as an outside service named as an adapter, with no
 baseline. No text file of the repo may hold a raw invisible format character (Unicode Cf, Zl or Zp: a zero-width,

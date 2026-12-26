@@ -18,6 +18,7 @@ Docs land in the same pull request as the change they describe. What each kind o
 | A check flag | the guide's flag tables | `tools/docs/check-flags-doc.test.ts` |
 | A word for a kind of part (port, adapter, connector, plugin) | `docs/glossary.md`; a new AI CLI or connector needs nothing, as the check reads their names from the declarations | `node tools/ci/term-words-cli.ts` |
 | Any page of `docs` or the README that names an AI CLI | the page, saying the step for every AI CLI; what differs per host goes in the adapter's declaration, which draws `docs/parity.md` | `node tools/docs/doc-host-words-cli.ts` |
+| Code a page describes (`teamrig docs stale` lists the pages behind their code) | the page under the heading whose `<!-- describes: .. -->` comment names the file, or, when it still holds, a commit line `Docs-unchanged: <why>`; a renamed file also the comment, a new section of behaviour a comment of its own | `tools/docs/doc-links.test.ts` (each comment names files that exist) |
 | A picture | its drawing in `tools/docs/`, then `npm run docs:images` | `npm run check` |
 | A field in a stored file | its format number (CONTRIBUTING, Stored files) | the store's `fieldPaths` spec |
 | How we build or ship | `CONTRIBUTING.md`, `CLAUDE.md` and these skills, then `npm run docs:agents` to redraw the agents file from the rules | `tools/docs/contributor-kit.test.ts`, `tools/docs/agents-file.test.ts`, `tools/docs/skill-commands.test.ts` (each `teamrig` line a skill shows is one the CLI reads) |
