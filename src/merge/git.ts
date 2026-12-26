@@ -77,6 +77,12 @@ export interface MergeGit {
    */
   filesAt(dir: string, ref: string, paths: readonly string[]): ReadonlyMap<string, string> | undefined;
   /**
+   * The Markdown files (`.md`, in any case) at the commit `ref` whose text holds `text` as it is spelled, in one git
+   * read that prints no file, so a repository of many pages costs little. Undefined when git could not tell, such as
+   * when `ref` names no commit.
+   */
+  pagesHolding(dir: string, ref: string, text: string): readonly string[] | undefined;
+  /**
    * The blob id of each of `paths` at the commit `ref`, by path; a path `ref` has no file at is not in the map.
    * Undefined when git could not tell, such as when `ref` names no commit (or one git collected).
    */
@@ -389,6 +395,22 @@ export const GIT_MERGE: MergeGit = {
       }
     });
     return files;
+  },
+  pagesHolding(dir, ref, text) {
+    // The commit in full, so each answer's `<commit>:` prefix has a known length, and a ref that names none tells nothing.
+    const commit = queryLine(dir, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`]);
+    if (commit === undefined) {
+      return undefined;
+    }
+    const run = runGit(dir, ['grep', '--no-color', '--full-name', '-l', '-z', '-I', '-F', '-e', text, commit, '--', ':(top,icase)*.md']);
+    // git grep exits 1 when no file holds the text; a run that gave no answer is no such "none".
+    if (run.unanswered !== undefined || (run.status !== 0 && run.status !== 1)) {
+      return undefined;
+    }
+    return run.stdout
+      .split('\0')
+      .filter((name) => name !== '')
+      .map((name) => name.slice(commit.length + 1));
   },
   blobsAt(dir, ref, paths) {
     const wanted = new Set(paths);

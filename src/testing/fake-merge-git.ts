@@ -256,6 +256,17 @@ export class FakeMergeGit implements MergeGit {
     return texts;
   }
 
+  pagesHolding(dir: string, ref: string, text: string): readonly string[] | undefined {
+    const commit = this.commitOf(dir, ref) ?? ref;
+    if (this.unreadable.has(commit)) {
+      return undefined;
+    }
+    const prefix = `${commit}:`;
+    return [...this.files]
+      .filter(([name, held]) => name.startsWith(prefix) && name.toLowerCase().endsWith('.md') && held.includes(text))
+      .map(([name]) => name.slice(prefix.length));
+  }
+
   blobsAt(dir: string, ref: string, paths: readonly string[]): ReadonlyMap<string, string> | undefined {
     const commit = this.commitOf(dir, ref) ?? ref;
     if (this.unreadable.has(commit)) {
