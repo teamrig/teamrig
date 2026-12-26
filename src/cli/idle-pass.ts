@@ -213,6 +213,7 @@ export async function runningVerdictOf(runtime: CliRuntime, kit: Kit, config: Ki
  * unless it would reopen awake for work (a rest only holds such a reopen back, never one for urgent lines), since its
  * budget takes thousands of file reads, and one teamrig did not close by `awayVerdict`: only exempted work opens it.
  * One whose folder is refused stays as it is, its refusal the why: kept open, or its reopen left for later.
+ * One that ran last with no tab (T7984) is never opened in one.
  */
 export async function judgeSession(runtime: CliRuntime, kit: Kit, config: KitConfig, roster: Roster, facts: IdleFacts, id: string, folderOf: SessionFolderOf, closes: readonly SessionLogRecord[]): Promise<JudgedStep> {
   const { tasks, elsewhere, now, zone } = facts;
@@ -230,6 +231,10 @@ export async function judgeSession(runtime: CliRuntime, kit: Kit, config: KitCon
       case 'keep':
         return { kind: 'keep', id, why: verdict.why };
     }
+  }
+  // What ran it with no tab starts it again: a tab of it would work beside that.
+  if (facts.records.get(id)?.headless === true) {
+    return { kind: 'closed', id };
   }
   const awake = { rest: AWAKE, maxPriority: config.wake.priority };
   const closed = closedOf(closes, id);

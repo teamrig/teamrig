@@ -1231,6 +1231,17 @@ describe('hook wake-check runs the idle pass', () => {
     assert.equal(processes.hidden.length, 1);
   });
 
+  it('in mode on opens no tab for a closed session that ran last with no tab, though work was handed to it (T7984)', async () => {
+    const kit = await idleTeam(ON);
+    await new SessionRecordStore(kit.files, { sessions: join(STATE, 'sessions') }).write('bravo', { claudePid: 4200, hostSession: 'claude-bravo', at: '2030-01-08T08:00:00.000Z', headless: true });
+    await handBravo(kit);
+    const processes = new FakeProcesses();
+    const at = kit.clock.now();
+    await passCheck(kit, { processes });
+    assert.deepEqual(await logLines(kit, PASS_LOG), [pass(at, [AWAY_LEAD, AWAY_ALPHA, CLOSED_BRAVO], 'on')]);
+    assert.deepEqual(processes.hidden, []);
+  });
+
   it("in mode on starts the reopen in the session's own launch.<id>.project folder", async () => {
     const own = resolve('/', 'work', 'bravo');
     const kit = await idleTeam({ ...ON, launch: { bravo: { project: own } } });
