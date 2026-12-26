@@ -57,7 +57,7 @@ const PLACES: DeliveryPlaces = {
 };
 const REQUEST: MergeRequest = { session: 'api', dir: WORKTREE, keepRemote: false, keepLocal: false };
 const NO_REVIEW: ReviewGateSetup = { reviewPaths: [], tree: new LeadTree(testConfig()), roles: {} };
-const PLAIN: DeliveryRepoConfig = { mainCheckout: MAIN_CHECKOUT, deploysOnPush: [], dependencyGate: false, reviewGate: false, decisionRecordGate: false, updateMainCheckout: false };
+const PLAIN: DeliveryRepoConfig = { mainCheckout: MAIN_CHECKOUT, deploysOnPush: [], dependencyGate: false, reviewGate: false, decisionRecordGate: false, docLinksGate: false, updateMainCheckout: false };
 /** The team's task folders. */
 const TASKS = '/team/tasks';
 /** The register fields of task T9 the owner-approval check weighs: no waits, and no approval ever asked. */
@@ -150,6 +150,7 @@ class World {
       review: options.review ?? NO_REVIEW,
       gated: options.gated,
       tasksFolder: TASKS,
+      testPatterns: DEFAULT_COMMITS.testPatterns,
       focus: DEFAULT_PRIORITIES,
       licenses: DEFAULT_LICENSES,
       ownerApproval: { team: 'alpha', owner: 'owner', state: options.ownerProof ?? { kind: 'off' } },
@@ -369,6 +370,50 @@ describe('merge holds a task with a design note and no decision record where the
     world.git.mergeBaseIs = 'rebased';
     assert.equal((await world.run()).kind, 'done');
     assert.equal(world.hooks.ran.length, 1);
+  });
+});
+
+describe('merge holds a branch that changes described code and not its page where the repository asks for it (T4875)', () => {
+  const linked: DeliveryRepoConfig = { ...PLAIN, docLinksGate: true };
+
+  /** The branch `feat`, whose HEAD holds a page describing `src/app.ts`, changing `paths`. */
+  function pageWorld(config: DeliveryRepoConfig, paths: readonly string[]): World {
+    const world = new World({ repos: { app: config } });
+    world.git.paths = paths;
+    world.git.files.set('mine:docs/app.md', '# App\n<!-- describes: src/** -->\n');
+    return world;
+  }
+
+  it('refuses the branch before the lock, naming the page and the setting', async () => {
+    const world = pageWorld(linked, ['src/app.ts']);
+    refused(await world.run(), /docs\/app\.md:2 "App" \(src\/app\.ts\).*delivery\.repos\.app\.docLinksGate/);
+    assert.deepEqual(world.steps.ran, []);
+    assert.ok(world.lockFree());
+  });
+
+  it('merges the branch once it changes the page, or a commit says why the page still holds', async () => {
+    assert.equal((await pageWorld(linked, ['src/app.ts', 'docs/app.md']).run()).kind, 'done');
+    const explained = pageWorld(linked, ['src/app.ts']);
+    explained.commits = [{ ...COMMIT, body: 'Docs-unchanged: a rename inside the module' }];
+    assert.equal((await explained.run()).kind, 'done');
+  });
+
+  it('passes over the test files of the team, and every branch where the gate is off', async () => {
+    assert.equal((await pageWorld(linked, ['src/app.test.ts']).run()).kind, 'done');
+    assert.equal((await pageWorld(PLAIN, ['src/app.ts']).run()).kind, 'done');
+  });
+
+  it('finishes a waiting merge without weighing it again', async () => {
+    const MERGE = ['node', 'merge.ts'];
+    const world = pageWorld({ ...linked, merge: { command: MERGE, remote: 'origin', checks: 'full' } }, ['src/app.ts', 'docs/app.md']);
+    world.hooks.answer(MERGE, { end: 75, lines: ['https://forge/pr/7'] });
+    assert.equal((await world.run()).kind, 'waiting');
+    world.git.origin.set('main', 'mergecommit');
+    world.git.ancestry.add('rebased>mergecommit');
+    world.git.landed = ['rebased', 'mergecommit'];
+    world.git.diffs.set('mergecommit..rebased', []);
+    world.git.mergeBaseIs = undefined;
+    assert.equal((await world.run()).kind, 'done');
   });
 });
 
