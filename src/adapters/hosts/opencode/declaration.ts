@@ -30,7 +30,7 @@ const PROVED_PART = (missing: string, notice: string, proofs: readonly ReturnTyp
 const PART = (missing: string, notice: string): Support => ({ kind: 'partial', missing, notice: `${notice}; ${NOT_LINUX}`, proofs: [] });
 
 export const declaration: HostDeclaration = {
-  apiVersion: '2.0.0',
+  apiVersion: '3.0.0',
   id: 'opencode',
   name: 'OpenCode',
   steps: ['host.hooks-file', 'host.skills-folder'],

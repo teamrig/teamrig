@@ -5,9 +5,11 @@
  * adapter loads from teamrig's own tables, so two changes that each add one never edit the same line (T6541). The
  * member's own comment says what it adds. 1.0.0 broke: a hook event's `start`, teamrig's own kind of start, replaced
  * the host's raw `source` word. 2.0.0 broke: a host's session transcripts answer `resumeFileOf`, the transcript a
- * resume reads or undefined, in place of `fileIn`, a path whether or not the host wrote it.
+ * resume reads or undefined, in place of `fileIn`, a path whether or not the host wrote it. 3.0.0 broke: a host must
+ * give what 2.x took as absent, its `moveFiles` port, its plugin's `rootVariable`, its paths' `userSetupExtras` and
+ * `projectSetupExtras`, a status reading's `transcriptPath` and a search call's `linesNamePaths`.
  */
-export const API_VERSION = '2.0.0';
+export const API_VERSION = '3.0.0';
 
 const SEMVER = /^(\d+)\.\d+\.\d+$/;
 
