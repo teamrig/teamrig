@@ -22,6 +22,7 @@ export const CONNECTOR_ADAPTERS: AdapterTable = {
 export const TERMINAL_ADAPTERS = {
   tmux: '../adapters/terminals/tmux',
   'windows-terminal': '../adapters/terminals/windows-terminal',
+  'windows-console': '../adapters/terminals/windows-console',
   'macos-terminal': '../adapters/terminals/macos-terminal',
   iterm2: '../adapters/terminals/iterm2',
   'gnome-terminal': '../adapters/terminals/gnome-terminal',

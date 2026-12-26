@@ -41,7 +41,7 @@ describe('terminal-words', () => {
 
   it("reads the shipped terminals' words", async () => {
     const words = terminalWords(await readDeclarations());
-    for (const word of ['windows-terminal', 'windows terminal', 'wt_session', 'tmux', 'konsole', 'gnome-terminal', 'iterm2', 'x-terminal-emulator', 'macos-terminal']) {
+    for (const word of ['windows-terminal', 'windows terminal', 'windows-console', 'wt_session', 'tmux', 'konsole', 'gnome-terminal', 'iterm2', 'x-terminal-emulator', 'macos-terminal']) {
       assert.ok(words.includes(word), `${word} in ${words.join(', ')}`);
     }
     assert.ok(!words.includes('headless'));

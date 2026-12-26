@@ -79,8 +79,22 @@ describe('openTab', () => {
     const outcome = await openTab({ processes, env: { TMUX: 'x' }, platform: 'win32', cwd: CWD, hostVariables: NO_HOST }, 'auto', { ...TAB, folder: 'C:\\a;b' });
     assert.deepEqual(outcome, {
       kind: 'none',
-      reasons: ['tmux: exited with code 1: no server running', 'windows-terminal: Windows Terminal would misread "C:\\\\a;b" (it holds ; " % or a control character)'],
+      reasons: [
+        'tmux: exited with code 1: no server running',
+        'windows-terminal: Windows Terminal would misread "C:\\\\a;b" (it holds ; " % or a control character)',
+        'windows-console: cmd.exe is not installed',
+      ],
     });
+  });
+
+  it('opens a console window on Windows with no Windows Terminal, rather than printing a line to paste (T3272)', async () => {
+    const processes = new FakeProcesses().onStart('cmd.exe', { kind: 'started', end: 'exited' });
+    const outcome = await openTab({ processes, env: {}, platform: 'win32', cwd: CWD, hostVariables: NO_HOST }, 'auto', TAB);
+    assert.deepEqual(outcome, { kind: 'opened', terminal: 'windows-console', label: 'console window', pane: TAB.title });
+    assert.deepEqual(
+      processes.started.map((request) => request.command),
+      ['wt.exe', 'cmd.exe'],
+    );
   });
 
   it('tries only the terminal asked for', async () => {
@@ -179,7 +193,7 @@ describe('openedWords', () => {
 
 describe('candidatesOf (T6335)', () => {
   it("tries the built-in terminals auto's declarations order, the one chosen alone, and none for print", async () => {
-    assert.deepEqual(await candidatesOf('auto', { env: {}, platform: 'win32' }), ['windows-terminal']);
+    assert.deepEqual(await candidatesOf('auto', { env: {}, platform: 'win32' }), ['windows-terminal', 'windows-console']);
     assert.deepEqual(await candidatesOf('auto', { env: { TMUX: 'x' }, platform: 'darwin' }), ['tmux', 'macos-terminal']);
     assert.deepEqual(await candidatesOf('auto', { env: {}, platform: 'linux' }), ['gnome-terminal', 'konsole', 'x-terminal-emulator']);
     assert.deepEqual(await candidatesOf('konsole', { env: { TMUX: 'x' }, platform: 'win32' }), ['konsole']);

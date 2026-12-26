@@ -16,6 +16,6 @@ describe('the terminal ids (T6335)', () => {
   });
 
   it('give open.terminal the closed list it had: auto, each terminal of the table, then print', () => {
-    assert.deepEqual(TERMINALS, ['auto', 'tmux', 'windows-terminal', 'macos-terminal', 'iterm2', 'gnome-terminal', 'konsole', 'x-terminal-emulator', 'headless', 'print']);
+    assert.deepEqual(TERMINALS, ['auto', 'tmux', 'windows-terminal', 'windows-console', 'macos-terminal', 'iterm2', 'gnome-terminal', 'konsole', 'x-terminal-emulator', 'headless', 'print']);
   });
 });
