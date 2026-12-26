@@ -1,6 +1,6 @@
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { constants } from 'node:os';
+import { constants, getPriority } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { TempRepo } from '../lib/temp-repo.ts';
 import { CI_WITNESS_SPECS } from './gate-specs.ts';
@@ -45,13 +45,28 @@ describe('local (the local gate CLI)', () => {
     assert.doesNotMatch(result.stdout, /scrub: commits/);
   });
 
-  it('runs its checks below normal priority, as a queued step runs, so a hand push leaves the CPU to the owner (T4064)', () => {
+  /** The priority the gate's first check runs at, with `$TEAMRIG_HOST_LOCK` set to `hostLock`, or unset. */
+  function checkPriority(hostLock: string | undefined): number {
     repo.init().write('tools/scrub/cli.ts', "import { getPriority } from 'node:os';\nconsole.log(`priority ${getPriority()}`);\nprocess.exit(1);\n");
     repo.git('add', '-A');
     repo.git('commit', '-q', '-m', 'a');
-    const result = repo.run(CLI);
-    const priority = Number(/^priority (-?\d+)$/m.exec(result.stdout)?.[1]);
-    assert.ok(priority >= constants.priority.PRIORITY_BELOW_NORMAL, result.stdout);
+    const result = repo.run(CLI, [], { TEAMRIG_HOST_LOCK: hostLock });
+    const priority = /^priority (-?\d+)$/m.exec(result.stdout)?.[1];
+    assert.ok(priority !== undefined, result.stdout);
+    return Number(priority);
+  }
+
+  for (const [label, hostLock] of [
+    ['no host lock', undefined],
+    ['an empty host lock', ''],
+  ] as const) {
+    it(`runs its checks below normal priority under ${label}, as a queued step runs, so a hand push leaves the CPU to the owner (T4064)`, () => {
+      assert.ok(checkPriority(hostLock) >= constants.priority.PRIORITY_BELOW_NORMAL);
+    });
+  }
+
+  it("keeps the priority it is started at under a queued step, so a blocker's push runs its checks at normal (T7966)", () => {
+    assert.equal(checkPriority('id-1'), getPriority());
   });
 
   it('passes a tree that passed earlier without running a check', () => {

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { EXIT_CLEAN, EXIT_FINDINGS, EXIT_USAGE } from '../lib/exit.ts';
 import { createGit, type Git } from '../lib/git.ts';
+import { ENV } from '../../src/core/home.ts';
 import { lowerStep, NODE_PRIORITIES } from '../../src/core/priority.ts';
 import { runMain } from '../lib/run-main.ts';
 import { readProfiles } from '../ship/repos.ts';
@@ -32,8 +33,11 @@ async function main(): Promise<number> {
     allowPositionals: true,
   });
   // Below normal, as a queued step runs: the pre-push hook and a hand run start the whole suite outside the host
-  // queue, and at normal priority they took the CPU from the owner's terminal and from the queued steps (T4064).
-  lowerStep(NODE_PRIORITIES, process.pid);
+  // queue, and at normal priority they took the CPU from the owner's terminal and from the queued steps (T4064). Under
+  // a queued step the queue has set the priority, normal for a blocker's, so the gate keeps it (T7966).
+  if ((process.env[ENV.hostLock] ?? '') === '') {
+    lowerStep(NODE_PRIORITIES, process.pid);
+  }
   const git = createGit(process.cwd());
   const root = (await git.text(['rev-parse', '--show-toplevel'])).trim();
   const deps = machineDeps(root, process.env, (line) => console.log(line));
