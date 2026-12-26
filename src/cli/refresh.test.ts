@@ -10,7 +10,7 @@ import { RefreshStore } from '../refresh/store.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
 import { storeTaskSpend } from '../testing/budget-hold.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
-import { CONTEXT_MAX_CHARS } from '../rules/pack.ts';
+import { CONTEXT_MAX_CHARS } from '../rules/team-rules.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';

@@ -3,7 +3,8 @@ import { Roster } from '../config/roster.ts';
 import { ENV } from '../core/home.ts';
 import type { Rename } from '../names/rename.ts';
 import type { HookHelper } from '../ports/host/index.ts';
-import { renderCorePack, renderSessionContext, type KeptRule, type RulesClock, type TeamRules } from '../rules/pack.ts';
+import { renderCorePack, type KeptRule, type RulesClock } from '../rules/pack.ts';
+import { renderSessionContext, type TeamRules } from '../rules/team-rules.ts';
 import { unloadedContext } from './session-start.ts';
 
 /** A Claude Code subagent (a helper) a hook runs in: its id, and its type when that is a plain name. */

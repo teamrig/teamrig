@@ -63,7 +63,7 @@ import type { TaskFilesGit } from '../overlap/task-files-git.ts';
 import type { MergeGit } from '../merge/git.ts';
 import type { TreeState } from '../delivery/push-pass.ts';
 import type { PackageRegistry } from '../package-guard/registry.ts';
-import { CONTEXT_MAX_CHARS, TEAM_RULES_MAX_CHARS } from '../rules/pack.ts';
+import { CONTEXT_MAX_CHARS, TEAM_RULES_MAX_CHARS } from '../rules/team-rules.ts';
 import type { ExecPorts } from '../exec/ports.ts';
 import type { TerminalPrograms } from '../composition/terminal-programs.ts';
 import type { ChatWebhook } from '../core/webhook.ts';

@@ -5,7 +5,7 @@ import { CliHarness, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harn
 import { formatConfig } from '../config/load.ts';
 import { KEPT_PUSH_RULE, keptPushLineOf, SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../testing/team-tree.ts';
 import { readRulesChanges } from '../rules/changes.ts';
-import { TEAM_RULES_MAX_CHARS } from '../rules/pack.ts';
+import { TEAM_RULES_MAX_CHARS } from '../rules/team-rules.ts';
 import { EXIT } from './runtime.ts';
 
 const LEAD_UNSET =

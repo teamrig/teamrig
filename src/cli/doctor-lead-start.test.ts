@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { CliHarness, TEAM_HOME } from '../testing/cli-harness.ts';
 import { worstCaseConfig } from '../testing/worst-config.ts';
-import { TEAM_RULES_MAX_CHARS } from '../rules/pack.ts';
+import { TEAM_RULES_MAX_CHARS } from '../rules/team-rules.ts';
 
 const RULES = join(TEAM_HOME, 'rules.md');
 

@@ -1,6 +1,6 @@
 import { posix, win32 } from 'node:path';
 import { isUnsupported } from '../ports/host/index.ts';
-import type { TeamRules } from '../rules/pack.ts';
+import type { TeamRules } from '../rules/team-rules.ts';
 import { hostOf, teamInstructionNamesOf, userHooksHostId } from './host.ts';
 import type { CliRuntime } from './runtime.ts';
 
