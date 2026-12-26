@@ -1402,6 +1402,27 @@ describe('evaluatePushes: a search path for cd', () => {
   });
 });
 
+describe('evaluatePushes: a folder command in a block', () => {
+  it('asks when a push follows a cd that may not have moved its shell', () => {
+    expectRows([
+      ['if a; then cd sub; fi; git push origin HEAD', 'ask', 'doubt'],
+      ['for x in a; do cd sub; git push origin HEAD; done', 'ask', 'doubt'],
+      ['{ cd sub; } | a; git push origin HEAD', 'ask', 'doubt'],
+      ['if a; then eval "cd sub"; fi; git push origin HEAD', 'ask', 'doubt'],
+    ]);
+  });
+
+  it('judges the folder where the cd ran if the push does, and where none moved the shell', () => {
+    expectRows([
+      ['{ cd sub; git push origin HEAD; }', 'allow'],
+      ['if cd sub; then git push origin HEAD; fi', 'allow'],
+      ['if a; then (cd sub && git push origin HEAD); fi', 'allow'],
+      ['if a; then b; fi; git push origin HEAD', 'allow'],
+      ['cd sub && git push origin HEAD | b', 'allow'],
+    ]);
+  });
+});
+
 describe('evaluatePushes: a home folder or a last folder the line sets', () => {
   it('asks when a push follows a cd that reads the variable the line set', () => {
     expectRows([

@@ -9,10 +9,12 @@ import { DECLARING, KEEPING, programText, setsUnseenValue, watchedVariables } fr
  */
 export type SearchPath = 'ignored' | 'clear' | 'set';
 
-/** How a command of a parse runs, as far as clearing the search path goes. */
+/** How a command of a parse runs. One neither `chained` nor `apart` surely runs, and in the shell itself, unless a block around it may not. */
 export interface CommandRun {
-  /** True when the command surely runs, and in the shell itself: behind no `&&` or `||`, in no pipe and not in the background. */
-  readonly sure: boolean;
+  /** True when it follows another by more than `;` or a new line: behind `&&`, `||`, `|`, `&` or a substitution's end. */
+  readonly chained: boolean;
+  /** True when it runs in a shell of its own: as part of a pipe, or in the background. */
+  readonly apart: boolean;
   /** True when a function's or a `case` branch's body follows it, whose commands may never run. */
   readonly opensBody: boolean;
 }
@@ -30,19 +32,22 @@ export const HOME_FOLDER = watchedVariables('HOME');
 export const PREVIOUS_FOLDER = watchedVariables('OLDPWD');
 
 /** A command nothing is known of, so it clears no search path. */
-export const UNSURE_RUN: CommandRun = { sure: false, opensBody: false };
+export const UNSURE_RUN: CommandRun = { chained: true, apart: false, opensBody: false };
 
 /** The search path's two names; zsh ties its array to the variable. */
 const SEARCH_PATH = watchedVariables('CDPATH', 'cdpath');
 /** Keywords whose block's later commands may never run, beside those a program follows (`BASH_SKIPPED`). */
 const BLOCK_KEYWORDS: ReadonlySet<string> = new Set(['for', 'select', 'case', 'function']);
+/** Keywords that end a block; a quoted one is a program's name. */
+const CLOSING_KEYWORDS: ReadonlySet<string> = new Set(['}', 'fi', 'done', 'esac']);
 
 /** How the command at `index` of a bash parse runs; see {@link CommandRun}. */
 export function commandRun(commands: readonly ShellCommand[], index: number): CommandRun {
   const own = commands[index]?.terminator ?? '';
   const before = commands[index - 1]?.terminator;
   return {
-    sure: (before === undefined || (/[;\n]/.test(before) && !/[&|]/.test(before))) && !/(?<![&|])[&|](?![&|])|\|&/.test(own),
+    chained: before !== undefined && (!/[;\n]/.test(before) || /[&|]/.test(before)),
+    apart: /(?<![&|])[&|](?![&|])|\|&/.test(own) || /(?<!\|)\|(?!\|)/.test(before ?? ''),
     opensBody: own.startsWith('()') || /^\)\n*$/.test(own),
   };
 }
@@ -52,6 +57,8 @@ export interface Unblocked {
   readonly words: readonly ShellWord[];
   /** True when a keyword led it, so it may never run, nor may the commands after it in the same block. */
   readonly inBlock: boolean;
+  /** The keywords that open, branch or end a block here, in order; a `for`, `case` or `fi` stays in `words` too. */
+  readonly keywords: readonly string[];
 }
 
 /** `command` past its leading keywords. */
@@ -66,7 +73,16 @@ export function unblocked(command: readonly ShellWord[]): Unblocked {
       break;
     }
   }
-  return { words: command.slice(at), inBlock: at > 0 || BLOCK_KEYWORDS.has(command[0]?.text ?? '') };
+  const head = command[at]?.text ?? '';
+  const led = command.slice(0, BLOCK_KEYWORDS.has(head) || CLOSING_KEYWORDS.has(head) ? at + 1 : at);
+  // The name after `function` is no keyword, whatever it reads like.
+  const keywords = led.filter((word, index) => led[index - 1]?.text !== 'function' && !(CLOSING_KEYWORDS.has(word.text) && isQuoted(word)));
+  return { words: command.slice(at), inBlock: at > 0 || BLOCK_KEYWORDS.has(command[0]?.text ?? ''), keywords: keywords.map((word) => word.text) };
+}
+
+/** Whether any part of a word is quoted or escaped, so bash takes it for no keyword. */
+function isQuoted(word: ShellWord): boolean {
+  return word.parts?.some((part) => part.quoted) === true;
 }
 
 /**

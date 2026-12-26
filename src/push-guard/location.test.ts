@@ -285,10 +285,81 @@ describe('Location: the search path of cd', () => {
     }
   });
 
-  it('knows no folder after a relative cd in a block, which it does not follow', () => {
-    assert.equal(searching('CDPATH=/srv; if a; then cd sub; fi'), undefined);
-    assert.equal(searching('CDPATH=/srv; if a; then cd /abs; fi'), resolve(CWD));
-    assert.equal(searching('if a; then cd sub; fi'), resolve(CWD));
+  it('knows no folder after a folder command that may not have run', () => {
+    for (const line of [
+      'CDPATH=/srv; if a; then cd sub; fi',
+      'if a; then cd /abs; fi',
+      'if a; then b; cd sub; fi',
+      'if a; then b; else cd sub; fi',
+      'if a; then b; elif cd sub; then c; fi',
+      'if a; then { cd sub; }; fi',
+      'while a; do cd sub; done',
+      'for x in a b; do pushd sub; done',
+      'case x in a) cd sub;; esac',
+      'case x in a) b;; fi|done) cd sub;; esac',
+      "if a; then 'fi'; cd sub; fi",
+      'f() { cd sub; }',
+      'f() { x=$(cd y; pwd); cd sub; }',
+      'function f { cd sub; }',
+      'function f\n{ cd sub; }',
+      'f() if a; then b; else cd sub; fi',
+      'pushd sub; if a; then dirs -c; fi; popd',
+    ]) {
+      assert.equal(searching(line), undefined, line);
+    }
+  });
+
+  it('follows a folder command behind a keyword that surely moves the shell', () => {
+    for (const line of ['{ cd sub; }', '{ a; cd sub; }', '! cd sub', 'time cd sub', 'time -p cd sub', 'if cd sub; then a; fi', 'if a; then b; fi; cd sub', 'f() { a; }; cd sub', 'for x in a; do b; done && cd sub']) {
+      assert.equal(searching(line), SUB, line);
+    }
+    assert.equal(searching('if a; then cd /x; fi; cd /abs'), resolve('/abs'));
+  });
+
+  it('keeps a cd in a block to its subshell, where it ran if the commands after it did', () => {
+    assert.equal(searching('if a; then (cd sub; echo); fi'), resolve(CWD));
+    const inner = new Location(CWD, HOME, undefined, 'clear');
+    const { commands } = parseShell('if a; then (cd sub && b); fi', 'bash');
+    const seen: (string | undefined)[] = [];
+    for (const [index, command] of commands.entries()) {
+      inner.enter(command.subshells, commandRun(commands, index));
+      if (command.words[0]?.text === 'b') {
+        seen.push(inner.dir);
+      }
+      inner.apply(command.words, 'bash');
+    }
+    assert.deepEqual(seen, [SUB]);
+  });
+
+  it('knows no folder after a folder command that ran in a shell of its own, or in a group that may not have run', () => {
+    for (const line of ['cd sub | a', 'a | cd sub', 'cd sub & a', '{ cd sub; } | a', '{ cd sub; } & a', 'a | { b; cd sub; }', 'a && { cd sub; }', '{ { cd sub; }; b; } | a', 'coproc cd sub', 'coproc { cd sub; }']) {
+      assert.equal(searching(line), undefined, line);
+    }
+    assert.equal(searching('{ a; } | b; cd sub'), SUB);
+    assert.equal(searching('cd sub && a | b'), SUB);
+  });
+
+  it('takes no folder from an eval that may not have run', () => {
+    const parent = new Location(CWD, HOME, undefined, 'clear');
+    const { commands } = parseShell('if a; then eval b; fi', 'bash');
+    for (const [index, command] of commands.slice(0, 2).entries()) {
+      parent.enter(command.subshells, commandRun(commands, index));
+      parent.apply(command.words, 'bash');
+    }
+    parent.adopt(parent.child());
+    assert.equal(parent.dir, resolve(CWD));
+    const child = parent.child();
+    child.apply([word('cd'), word('sub')], 'bash');
+    parent.adopt(child);
+    assert.equal(parent.dir, undefined);
+  });
+
+  it('reads no block for a reader that does not follow the search path', () => {
+    for (const line of ['if a; then cd sub; fi', '{ cd sub; }', '{ cd sub; } | a']) {
+      assert.equal(dirAfter(line), resolve(CWD), line);
+    }
+    assert.equal(dirAfter('if a; then b; cd sub; fi'), SUB);
+    assert.equal(dirAfter('cd sub | a'), SUB);
   });
 
   it('leaves the word alone in another program, and a subshell keeps its own', () => {

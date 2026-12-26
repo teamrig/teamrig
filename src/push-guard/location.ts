@@ -1,6 +1,7 @@
 import * as nodePath from 'node:path';
 import { absoluteDir, bashDrivePath, driveOf, resolveDir, startsAtHome } from './folder-paths.ts';
 import { assignedName, isAssignment, type Assignment } from './launchers.ts';
+import { OpenBlocks } from './open-blocks.ts';
 import {
   HOME_FOLDER,
   PREVIOUS_FOLDER,
@@ -32,6 +33,8 @@ interface Frame {
   homeMoved: boolean;
   /** True once a block or a function's body opened in this shell: a command after it may never run, so it clears no search path. */
   inBlock: boolean;
+  /** The blocks open here, which tell whether a folder command surely moves this shell; only a shell that follows the search path reads them. */
+  readonly blocks: OpenBlocks;
 }
 
 const CHANGE_DIR: Readonly<Record<ShellDialect, ReadonlySet<string>>> = {
@@ -57,7 +60,10 @@ interface BareCommand {
   readonly words: readonly ShellWord[];
   /** The assignments before the command, which hold for that command only. */
   readonly assignments: readonly ShellWord[];
-  /** True behind `command`: bash runs its builtin there, while zsh runs a program, which moves no shell. */
+  /**
+   * True when a folder command here may leave the shell where it is: behind `command` (bash runs its builtin there,
+   * zsh a program), and for a reader of blocks also where the command may not run, or runs in a shell of its own.
+   */
   readonly unsure: boolean;
 }
 
@@ -111,7 +117,9 @@ function shellPath(text: string, dialect: ShellDialect, home: string): string {
  * set, a relative `cd` may land in any folder it names, so the folder is unknown. Clearing it counts only where the
  * command surely runs, which {@link enter} is told.
  * Such a location alone takes the folder as unknown behind a prefix that may change it (`command cd sub`), after a
- * bare `cd` or a `~` once the line may have set `HOME`, and after a `cd -` once it may have set `OLDPWD`.
+ * bare `cd` or a `~` once the line may have set `HOME`, and after a `cd -` once it may have set `OLDPWD`. It alone
+ * reads a folder command behind a keyword too: `{ cd sub` moves the shell, while one that may not run (`then cd sub`)
+ * or runs in a shell of its own (`cd sub | x`) leaves the folder unknown.
  */
 export class Location implements FolderVariables {
   private frames: Frame[];
@@ -121,10 +129,13 @@ export class Location implements FolderVariables {
   private readonly host: nodePath.PlatformPath;
   /** How the command last entered runs. */
   private run: CommandRun = UNSURE_RUN;
+  /** True when the command last applied may not run in this shell; see {@link OpenBlocks}. */
+  private unsureRun = false;
 
   constructor(dir: string | undefined, home: string, host: nodePath.PlatformPath = nodePath, search: SearchPath = 'ignored', homeMoved = false) {
     this.host = host;
-    this.frames = [{ id: undefined, dir: dir === undefined ? undefined : absoluteDir(dir, host), previous: undefined, stack: [], search, homeMoved, inBlock: false }];
+    const start = dir === undefined ? undefined : absoluteDir(dir, host);
+    this.frames = [{ id: undefined, dir: start, previous: undefined, stack: [], search, homeMoved, inBlock: false, blocks: new OpenBlocks() }];
     this.home = absoluteDir(home, host);
   }
 
@@ -162,7 +173,7 @@ export class Location implements FolderVariables {
     }
     this.frames = this.frames.slice(0, shared + 1);
     for (const id of subshells.slice(shared)) {
-      this.frames.push({ ...this.top, id, stack: [...this.top.stack] });
+      this.frames.push({ ...this.top, id, stack: [...this.top.stack], blocks: new OpenBlocks() });
     }
     this.run = run;
     this.top.inBlock ||= run.opensBody;
@@ -186,6 +197,7 @@ export class Location implements FolderVariables {
   adopt(child: Location): void {
     const [root] = child.frames;
     if (root !== undefined) {
+      const moved = root.dir !== this.top.dir || root.stack.length > 0;
       // A search path the script cleared stays set here, as a variable before `eval` holds for the eval alone.
       Object.assign(this.top, {
         dir: root.dir,
@@ -194,6 +206,12 @@ export class Location implements FolderVariables {
         search: root.search === 'set' ? 'set' : this.top.search,
         homeMoved: this.top.homeMoved || root.homeMoved,
       });
+      if (moved) {
+        this.top.blocks.moved();
+        if (this.unsureRun) {
+          this.lose();
+        }
+      }
     }
   }
 
@@ -213,13 +231,16 @@ export class Location implements FolderVariables {
    * that only a location following the search path reads (see {@link Location}).
    */
   apply(command: readonly ShellWord[], dialect: ShellDialect): boolean {
+    if (dialect === 'bash' && this.top.search !== 'ignored') {
+      const followed = this.follow(command);
+      return this.move(followed, dialect, searchPathFor(followed.assignments) ?? this.top.search);
+    }
     const bare: BareCommand = dialect === 'bash' ? bareCommand(command) : { words: command, assignments: [], unsure: false };
-    const search = dialect === 'bash' ? this.followSearchPath(command) : 'ignored';
-    if (this.top.search !== 'ignored' || bare.words.length === command.length) {
-      return this.move(bare, dialect, search);
+    if (bare.words.length === command.length) {
+      return this.move(bare, dialect, 'ignored');
     }
     const before: Frame = { ...this.top, stack: [...this.top.stack] };
-    const moved = this.move(bare, dialect, search);
+    const moved = this.move(bare, dialect, 'ignored');
     if (!losesFolder(before, this.top)) {
       return moved;
     }
@@ -238,11 +259,14 @@ export class Location implements FolderVariables {
     if (dialect === 'bash' && name === 'dirs') {
       // `dirs -c` empties the stack, so a later popd stays where it is; dirs starts its own program run all the same.
       if (args.some((word) => /^-[a-z]*c/.test(word.text))) {
-        this.top.stack = [];
+        this.top.stack = this.unsureRun ? this.top.stack.map(() => undefined) : [];
       }
       return false;
     }
     const folderCommand = CHANGE_DIR[dialect].has(name) || PUSH_DIR[dialect].has(name) || POP_DIR[dialect].has(name);
+    if (folderCommand) {
+      this.top.blocks.moved();
+    }
     if (folderCommand && dialect === 'powershell' && args.some((word) => word.text.length >= 2 && '-stackname'.startsWith(word.text.toLowerCase()))) {
       // A named stack (`-StackName`, or any prefix PowerShell takes for it) is one the guard does not follow, and
       // Set-Location -StackName makes it the stack later Push-Location and Pop-Location use.
@@ -266,20 +290,21 @@ export class Location implements FolderVariables {
   }
 
   /**
-   * Takes what a bash command does to the variables its shell's folder commands read, and gives the search path the
-   * command itself runs with. A
-   * folder command behind a keyword (`then cd sub`) is not followed; with a search path set, the folder is lost there.
+   * Takes what a bash command does to its shell's blocks and to the variables its folder commands read, and gives the
+   * command past its keywords, for a location that follows the search path.
    */
-  private followSearchPath(command: readonly ShellWord[]): SearchPath {
+  private follow(command: readonly ShellWord[]): BareCommand {
     const top = this.top;
-    if (top.search === 'ignored') {
-      return 'ignored';
+    const unkeyed = unblocked(command);
+    const block = top.blocks.read(unkeyed, this.run);
+    this.unsureRun = block.unsure;
+    if (block.undone) {
+      this.lose();
     }
-    const { words: unkeyed, inBlock } = unblocked(command);
-    top.inBlock ||= inBlock;
-    const { words, assignments, unsure } = bareCommand(unkeyed);
+    top.inBlock ||= unkeyed.inBlock;
+    const { words, assignments, unsure } = bareCommand(unkeyed.words);
     const after = searchPathAfter(assignments, words);
-    if (after === 'set' || (after === 'clear' && this.run.sure && !top.inBlock && !unsure)) {
+    if (after === 'set' || (after === 'clear' && !this.run.chained && !this.run.apart && !top.inBlock && !unsure)) {
       top.search = after;
     }
     top.homeMoved ||= maySet(HOME_FOLDER, assignments, words);
@@ -287,21 +312,7 @@ export class Location implements FolderVariables {
       // The next folder command sets it again.
       top.previous = undefined;
     }
-    const own = searchPathFor(assignments) ?? top.search;
-    if (inBlock && own === 'set' && this.searches(words)) {
-      this.lose();
-    }
-    return own;
-  }
-
-  /** Whether a bash command is a `cd` or `pushd` whose target the search path, once set, may find elsewhere. */
-  private searches(words: readonly ShellWord[]): boolean {
-    const [head, ...args] = words;
-    if (head === undefined || head.dynamic || !(CHANGE_DIR.bash.has(head.text) || PUSH_DIR.bash.has(head.text))) {
-      return false;
-    }
-    const target = this.target(args, 'bash');
-    return target !== null && target.text !== '-' && (target.dynamic || !skipsSearchPath(target.text));
+    return { words, assignments, unsure: unsure || block.unsure };
   }
 
   private change(dir: string | undefined): void {
