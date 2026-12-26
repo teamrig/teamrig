@@ -340,4 +340,25 @@ describe('HeldSession: starts and ends', () => {
     const successor = await opened(held(files));
     assert.deepEqual(successor.driver.latest.sent, ['two']);
   });
+
+  it('leaves at once when it is closed in mid-turn, or was closed before, so it never holds up the hand-over', async () => {
+    const dev = await opened();
+    await dev.session.message(message('one'));
+    await settled();
+    let left = 0;
+    const leave = (): void => {
+      void dev.session.leave().then(() => {
+        left += 1;
+      });
+    };
+    leave();
+    await settled();
+    assert.equal(left, 0);
+    await dev.session.close();
+    await settled();
+    assert.equal(left, 1);
+    leave();
+    await settled();
+    assert.equal(left, 2);
+  });
 });

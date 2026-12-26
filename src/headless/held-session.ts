@@ -233,6 +233,11 @@ export class HeldSession {
 
   /** Sends the next waiting turn, unless one runs or the session is on its way out. */
   private async next(): Promise<void> {
+    if (this.driven === undefined && this.left !== undefined) {
+      // Before the check for a close: a session closed while the runner hands over must not hold it up.
+      this.left();
+      return;
+    }
     if (this.closing || this.stopping) {
       return;
     }
@@ -241,9 +246,6 @@ export class HeldSession {
       return;
     }
     if (this.left !== undefined) {
-      if (this.driven === undefined) {
-        this.left();
-      }
       await this.end();
       return;
     }
