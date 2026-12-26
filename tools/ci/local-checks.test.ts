@@ -59,6 +59,13 @@ describe('localChecks', () => {
     assert.ok(at > checks.findIndex((check) => check.name === 'build: compile'), 'the mod loads the built dist');
   });
 
+  it("runs npm run build's steps as its build checks, each once and in order, so a new build step reaches the gate (T8033)", () => {
+    const build = npmScripts().get('build');
+    assert.ok(build !== undefined, 'package.json has no build script');
+    const steps = build.split('&&').map((part) => part.trim().replace(/^tsc /, 'node node_modules/typescript/bin/tsc '));
+    assert.deepEqual(checks.filter((check) => check.name.startsWith('build: ')).map((check) => check.argv.join(' ')), steps);
+  });
+
   it('builds the plugin before the coverage gate, whose specs load the built dist (T4355)', () => {
     const at = (name: string): number => checks.findIndex((check) => check.name === name);
     assert.ok(at('build: integrity') >= 0 && at('build: integrity') < at('coverage gate'));
@@ -78,7 +85,7 @@ describe('prePushChecks (T4344)', () => {
   it('runs the scrubs, the invisible characters, the commit checks, the typechecks, the casts, the boundaries, the provider words, the host words, the terminal words, the build, the plugin tests and the docs checks, in that order', () => {
     assert.deepEqual(
       checks.map((check) => check.name),
-      ['scrub: tree', 'invisible characters', 'scrub: commits', 'DCO', 'size rule', 'commit subjects', 'typecheck', 'typecheck: mod', 'casts', 'boundaries', 'provider words', 'host words', 'terminal words', 'build: clean', 'build: compile', 'build: vendor', 'build: integrity', 'plugin tests', 'doc pictures', 'doc config reference', 'doc parity page', 'doc links', 'release stamps'],
+      ['scrub: tree', 'invisible characters', 'scrub: commits', 'DCO', 'size rule', 'commit subjects', 'typecheck', 'typecheck: mod', 'casts', 'boundaries', 'provider words', 'host words', 'terminal words', 'build: clean', 'build: compile', 'build: bundle', 'build: vendor', 'build: integrity', 'plugin tests', 'doc pictures', 'doc config reference', 'doc parity page', 'doc links', 'release stamps'],
     );
   });
 
@@ -107,7 +114,7 @@ const names = (checks: readonly { readonly name: string }[]): string[] => checks
 describe('shortChecks (T3414, T8077)', () => {
   const full = new Map(localChecks('upstream/main').map((check) => [check.name, check]));
   const commit = ['scrub: tree', 'invisible characters', 'scrub: commits', 'DCO', 'size rule', 'commit subjects'];
-  const build = ['build: clean', 'build: compile', 'build: vendor', 'build: integrity'];
+  const build = ['build: clean', 'build: compile', 'build: bundle', 'build: vendor', 'build: integrity'];
 
   it('runs only the commit checks of the full list on a change outside the gate (T4080 C1)', () => {
     const checks = shortChecks('upstream/main', [], false);
