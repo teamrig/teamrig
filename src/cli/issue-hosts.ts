@@ -26,6 +26,21 @@ export function sectionOf(sections: ConnectorSections, id: string): JsonRecord {
   return (Object.hasOwn(sections, id) ? sections[id] : undefined) ?? {};
 }
 
+/**
+ * What of the team a connector is built for: the team's name, which a stamped post's hidden marker names (#3673);
+ * `stamp`, whether each text posted ends with the made-with-teamrig footer; and `sections`, the team's `connectors` map.
+ */
+export interface ConnectorTeam {
+  readonly name: string;
+  readonly stamp: boolean;
+  readonly sections: ConnectorSections;
+}
+
+/** The connector team of the team `name` under `config`: its posts stamped as its github.stamp says. */
+export function connectorTeamOf(name: string, config: Pick<KitConfig, 'github' | 'connectors'>): ConnectorTeam {
+  return { name, stamp: config.github.stamp, sections: config.connectors };
+}
+
 /** What of a CLI run a host is built from: the runner of a connector's tool, the HTTP client, the saved secrets and the environment. */
 export type HostRuntime = Pick<CliRuntime, 'run' | 'http' | 'credentials' | 'env'>;
 
@@ -44,9 +59,9 @@ export class HostAdapterError extends Error {
 /**
  * The tracker and the code host of a host kind (issues/host.ts), built by the connector whose id the kind
  * is: the one place the CLI reaches a host's code, and it names none. A command asks once per run and keeps the
- * answer, so the run reads each owner's saved key once. `stamp` is the team's github.stamp: whether each text posted
- * ends with the made-with-teamrig footer. `sections` is the team's `connectors` map: the adapter reads and checks the
- * section under its own id, an empty one (its defaults) when the team wrote none, and a key it refuses ends the command
+ * answer, so the run reads each owner's saved key once. `team` says whether and as which team each text posted is
+ * stamped (ConnectorTeam), and holds the team's `connectors` map: the adapter reads and checks the section under its
+ * own id, an empty one (its defaults) when the team wrote none, and a key it refuses ends the command
  * as a refusal naming the key's path in the team config.
  *
  * The adapter is handed the run's program runner as it is, held to the two connector limits (plugin-api/connector.ts);
@@ -57,11 +72,10 @@ export async function hostsOf(
   kind: HostKind,
   runtime: HostRuntime,
   scanner: SecretScanner,
-  stamp: boolean,
-  sections: ConnectorSections,
+  team: ConnectorTeam,
   load: ConnectorLoader = loadConnector,
 ): Promise<Hosts> {
-  const { tracker, codeHost } = await portsOf(kind, runtime, scanner, stamp, sections, load);
+  const { tracker, codeHost } = await portsOf(kind, runtime, scanner, team, load);
   if (tracker === undefined || codeHost === undefined) {
     throw new HostAdapterError(kind, [...(tracker === undefined ? ['it builds no tracker'] : []), ...(codeHost === undefined ? ['it builds no code host'] : [])]);
   }
@@ -77,11 +91,10 @@ export async function trackerOf(
   id: string,
   runtime: HostRuntime,
   scanner: SecretScanner,
-  stamp: boolean,
-  sections: ConnectorSections,
+  team: ConnectorTeam,
   load: ConnectorLoader = loadConnector,
 ): Promise<Tracker> {
-  const { tracker } = await portsOf(id, runtime, scanner, stamp, sections, load);
+  const { tracker } = await portsOf(id, runtime, scanner, team, load);
   if (tracker === undefined) {
     throw new HostAdapterError(id, ['it builds no tracker']);
   }
@@ -104,11 +117,10 @@ export async function trackerPortsOf(
   id: string,
   runtime: HostRuntime,
   scanner: SecretScanner,
-  stamp: boolean,
-  sections: ConnectorSections,
+  team: ConnectorTeam,
   load: ConnectorLoader = loadConnector,
 ): Promise<TrackerPorts> {
-  const { tracker, targets, refs } = await portsOf(id, runtime, scanner, stamp, sections, load);
+  const { tracker, targets, refs } = await portsOf(id, runtime, scanner, team, load);
   if (tracker === undefined || refs === undefined) {
     throw new HostAdapterError(id, [...(tracker === undefined ? ['it builds no tracker'] : []), ...(refs === undefined ? ['it gives no issue refs'] : [])]);
   }
@@ -120,8 +132,7 @@ async function portsOf(
   id: string,
   runtime: HostRuntime,
   scanner: SecretScanner,
-  stamp: boolean,
-  sections: ConnectorSections,
+  team: ConnectorTeam,
   load: ConnectorLoader,
 ): Promise<ConnectorPorts> {
   const loaded = await load(id);
@@ -129,7 +140,7 @@ async function portsOf(
     throw new HostAdapterError(id, loaded.notices);
   }
   const problems: string[] = [];
-  const build = loaded.value.configure(sectionOf(sections, id), (key, problem) => problems.push(`connectors.${id}.${key} ${problem}`));
+  const build = loaded.value.configure(sectionOf(team.sections, id), (key, problem) => problems.push(`connectors.${id}.${key} ${problem}`));
   if (problems.length > 0) {
     throw new RefusedError(problems.join('; '));
   }
@@ -139,7 +150,8 @@ async function portsOf(
     credentials: runtime.credentials,
     env: runtime.env,
     scanner,
-    stamp,
+    stamp: team.stamp,
+    team: team.name,
   });
 }
 

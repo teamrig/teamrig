@@ -32,12 +32,12 @@ const LISTED: Readonly<Record<OtherAreaListing, string>> = {
 /**
  * The attribution a session is launched with (#1455): a pull request it opens ends with teamrig's footer, as each text
  * teamrig posts does (the stamp setting off leaves the host's own line), and [commits.coAuthor] drop empties the commit
- * line, so the host adds no credit of its own; the Made-with and Made-by trailers stay, as the commit-msg hook adds them.
+ * line, so the host adds no credit of its own; the footer's hidden marker names `team` (#3673); the Made-with and Made-by trailers stay, as the commit-msg hook adds them.
  * Built at each launch, so a new version's footer reaches every session that starts after it.
  */
-export function launchAttribution(config: KitConfig): LaunchAttribution {
+export function launchAttribution(config: KitConfig, team: string): LaunchAttribution {
   return {
-    ...(config.github.stamp ? { pr: stampFooter() } : {}),
+    ...(config.github.stamp ? { pr: stampFooter(undefined, team) } : {}),
     ...(config.commits.coAuthor === 'drop' ? { commit: '' } : {}),
   };
 }
@@ -53,7 +53,7 @@ export async function launchListing(runtime: CliRuntime, kit: Kit, config: KitCo
   const otherAreas = config.skills.otherAreas;
   const overrides = otherAreas === 'on' ? {} : await otherAreaOverrides(runtime, kit, config, roster, id);
   const count = Object.keys(overrides).length;
-  const attribution = launchAttribution(config);
+  const attribution = launchAttribution(config, kit.paths.team);
   const settings = {
     ...(Object.keys(attribution).length === 0 ? {} : { attribution }),
     ...(count === 0 ? {} : { skillOverrides: overrides }),

@@ -21,7 +21,7 @@ import { GITHUB_REPOS_HOST, type WatchMarks } from '../../issues/host.ts';
 import { SessionRecordStore } from '../../sessions/record.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { fileLockOf } from '../file-locks.ts';
-import { hostsOf } from '../issue-hosts.ts';
+import { connectorTeamOf, hostsOf } from '../issue-hosts.ts';
 import { openTeamKit, requireConfig, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { CONNECTOR_OFF } from '../connector-off.ts';
@@ -183,7 +183,7 @@ async function watchLoop(runtime: CliRuntime, startedAt: number): Promise<string
     if (idleDone(idleSince, now)) {
       return 'no session of the team ran for 10 minutes; the next one starts the watch again';
     }
-    const { round, pending } = await probeRound(runtime, config, marks);
+    const { round, pending } = await probeRound(runtime, config, kit.paths.team, marks);
     if (readDue(last, round, now)) {
       const code = await issueSync(AUTO_SYNC, runtime);
       last = { at: now, ok: code !== EXIT.failed };
@@ -225,10 +225,11 @@ async function anySessionRuns(runtime: CliRuntime, kit: Kit, config: KitConfig):
 async function probeRound(
   runtime: CliRuntime,
   config: KitConfig,
+  team: string,
   marks: ReadonlyMap<string, WatchMarks>,
 ): Promise<{ readonly round: ProbeRound; readonly pending: ReadonlyMap<string, WatchMarks> }> {
   // The probe goes over github.repos, GitHub's list, and asks its tracker.
-  const host = (await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), config.github.stamp, config.connectors)).tracker;
+  const host = (await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), connectorTeamOf(team, config))).tracker;
   const pending = new Map<string, WatchMarks>();
   let failed = false;
   for (const repo of config.github.repos) {

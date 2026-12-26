@@ -14,7 +14,7 @@ export default defineConnector({
   declaration,
   parseConfig: () => undefined,
   create: (deps) => {
-    const host = new GitHubIssueHost(ghRunnerOver(deps.run), new RepoTokens(deps.credentials, deps.env), deps.scanner, deps.stamp);
+    const host = new GitHubIssueHost(ghRunnerOver(deps.run), new RepoTokens(deps.credentials, deps.env), deps.scanner, deps.stamp, deps.team);
     return { tracker: host, codeHost: host };
   },
 });

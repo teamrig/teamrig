@@ -2,7 +2,7 @@ import { SecretScanner } from '../core/secrets.ts';
 import { hostKindOf, repoPathOf } from '../issues/host.ts';
 import type { PullLookup } from '../worktree/prune.ts';
 import { CONNECTOR_OFF, connectorOffBy } from './connector-off.ts';
-import { hostsOf } from './issue-hosts.ts';
+import { connectorTeamOf, hostsOf } from './issue-hosts.ts';
 import type { CliRuntime } from './runtime.ts';
 import type { TeamAt } from './team-repos.ts';
 
@@ -26,7 +26,7 @@ export async function pullLookupOf(runtime: CliRuntime, team: TeamAt | undefined
   if (off !== undefined) {
     return { kind: 'none', why: `${off}=${CONNECTOR_OFF} turns the ${kind} connector off on this machine` };
   }
-  const { codeHost } = await hostsOf(kind, runtime, new SecretScanner(team.config.register.secretPatterns), false, team.config.connectors);
+  const { codeHost } = await hostsOf(kind, runtime, new SecretScanner(team.config.register.secretPatterns), { ...connectorTeamOf(team.name, team.config), stamp: false });
   const heads = codeHost.headPulls;
   if (heads === undefined) {
     return { kind: 'none', why: `the ${kind} connector cannot read the pull requests a branch heads` };

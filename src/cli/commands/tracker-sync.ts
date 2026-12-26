@@ -19,7 +19,7 @@ import type { Task } from '../../register/fold.ts';
 import { plainLine } from '../../core/printable.ts';
 import { applySteps, type ImportWriter } from '../../sync/sync.ts';
 import { connectorOffBy, CONNECTOR_OFF } from '../connector-off.ts';
-import { HostAdapterError, trackerPortsOf, type ConnectorLoader, type HostRuntime, type TrackerPorts } from '../issue-hosts.ts';
+import { connectorTeamOf, HostAdapterError, trackerPortsOf, type ConnectorLoader, type HostRuntime, type TrackerPorts } from '../issue-hosts.ts';
 import { RefusedError } from '../runtime.ts';
 import { previewLines, refusedReason, resultLines, SHOWN_LEFT_OUT, type RepoEnd } from './issue-sync-lines.ts';
 import { clockMarking, repoThreads } from './issue-clock.ts';
@@ -32,6 +32,8 @@ export type TrackerRegister = ImportWriter & Pick<Register, 'snapshot'>;
 export interface TrackerSyncRun {
   readonly runtime: HostRuntime;
   readonly config: KitConfig;
+  /** The team the import runs for, which names it on what a connector posts (ConnectorTeam). */
+  readonly team: string;
   readonly register: TrackerRegister;
   /** Every task the register ever held, read once a run and only by a place whose plan would add (retired.ts). */
   readonly history: HistoryTasks;
@@ -214,7 +216,7 @@ type BuiltPorts = { readonly kind: 'built'; readonly ports: TrackerPorts } | { r
  */
 async function portsFor(run: TrackerSyncRun, id: ImportSource): Promise<BuiltPorts> {
   try {
-    return { kind: 'built', ports: await trackerPortsOf(id, run.runtime, new SecretScanner(run.config.register.secretPatterns), run.config.github.stamp, run.config.connectors, run.load) };
+    return { kind: 'built', ports: await trackerPortsOf(id, run.runtime, new SecretScanner(run.config.register.secretPatterns), connectorTeamOf(run.team, run.config), run.load) };
   } catch (error) {
     if (error instanceof RefusedError) {
       return { kind: 'broken', end: 'refused', reason: error.message };

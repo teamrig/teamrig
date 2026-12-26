@@ -21,6 +21,8 @@ const OWN_ENV = { HOME: '/own' };
 
 /** A tracker connector's id, held here so no call below asks for a host by a name written into it. */
 const JIRA = 'jira';
+/** The team the connectors are built for, which a stamp's hidden marker names (T7496). */
+const TEAM_NAME = 'web';
 
 /** A program runner no spec here lets run: the hosts built over it are fakes. */
 const noProgram: ProgramRunner = () => Promise.reject(new Error('no program runs here'));
@@ -71,7 +73,7 @@ describe('hostsOf', () => {
   it('gives the tracker and the code host its connector adapter builds', async () => {
     const ports = bothPorts();
     const { load } = serving(ports);
-    const hosts = await hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), true, {}, load);
+    const hosts = await hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, load);
     assert.equal(hosts.tracker, ports.tracker);
     assert.equal(hosts.codeHost, ports.codeHost);
   });
@@ -81,7 +83,7 @@ describe('hostsOf', () => {
       const { load, given } = serving(bothPorts());
       const runtime = runtimeWith();
       const scanner = new SecretScanner();
-      await hostsOf(GITHUB_REPOS_HOST, runtime, scanner, stamp, {}, load);
+      await hostsOf(GITHUB_REPOS_HOST, runtime, scanner, { name: TEAM_NAME, stamp, sections: {} }, load);
       const deps = onlyDeps(given);
       assert.equal(deps.http, runtime.http);
       assert.equal(deps.credentials, runtime.credentials);
@@ -94,13 +96,13 @@ describe('hostsOf', () => {
   it("hands the adapter the run's own program runner, so each run of its tool keeps the connector limits that runner holds", async () => {
     const { load, given } = serving(bothPorts());
     const runtime = runtimeWith();
-    await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(), true, {}, load);
+    await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, load);
     assert.equal(onlyDeps(given).run, runtime.run);
   });
 
   it('fails, naming every reason, when the loader refuses the adapter', async () => {
     const load: ConnectorLoader = (id) => Promise.resolve({ kind: 'refused', id, notices: ['it needs a name', 'its kinds must list tracker, codehost or both, each once'] });
-    await assert.rejects(hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), true, {}, load), {
+    await assert.rejects(hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, load), {
       name: 'HostAdapterError',
       message: 'the github connector gave no host: it needs a name; its kinds must list tracker, codehost or both, each once',
     });
@@ -108,7 +110,7 @@ describe('hostsOf', () => {
 
   it('fails as a failure and not a refusal, since no caller asked wrongly', async () => {
     const load: ConnectorLoader = (id) => Promise.resolve({ kind: 'refused', id, notices: ['it needs a name'] });
-    await assert.rejects(hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), true, {}, load), (error) => error instanceof Error && !(error instanceof RefusedError));
+    await assert.rejects(hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, load), (error) => error instanceof Error && !(error instanceof RefusedError));
   });
 
   it('fails, naming each port it lacks, when the adapter builds no tracker or no code host', async () => {
@@ -119,7 +121,7 @@ describe('hostsOf', () => {
       [{ codeHost }, 'it builds no tracker'],
     ];
     for (const [ports, reasons] of cases) {
-      await assert.rejects(hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), true, {}, serving(ports).load), {
+      await assert.rejects(hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, serving(ports).load), {
         name: 'HostAdapterError',
         message: `the github connector gave no host: ${reasons}`,
       });
@@ -132,7 +134,7 @@ describe('hostsOf', () => {
       ['projects', 'must list a project key'],
     ]);
     await assert.rejects(
-      hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), true, {}, load),
+      hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, load),
       new RefusedError('connectors.github.site must be a host name; connectors.github.projects must list a project key'),
     );
     assert.deepEqual(given, []);
@@ -141,13 +143,13 @@ describe('hostsOf', () => {
   it("hands the adapter the section the team wrote under its id, as written, and no other connector's (T4766)", async () => {
     const own = { site: 'acme', projects: ['WEB'] };
     const { load, sections } = serving(bothPorts());
-    await hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), true, { other: { site: 'globex' }, [GITHUB_REPOS_HOST]: own }, load);
+    await hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: { other: { site: 'globex' }, [GITHUB_REPOS_HOST]: own } }, load);
     assert.deepEqual(sections, [own]);
   });
 
   it('hands the adapter an empty section, its defaults, when the team wrote none under its id (T4766)', async () => {
     const { load, sections } = serving(bothPorts());
-    await hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), true, { other: { site: 'globex' } }, load);
+    await hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: { other: { site: 'globex' } } }, load);
     assert.deepEqual(sections, [{}]);
   });
 
@@ -156,18 +158,18 @@ describe('hostsOf', () => {
 describe('trackerOf', () => {
   it('gives the tracker of an adapter that builds no code host, as Jira does (T4912)', async () => {
     const { tracker } = bothPorts();
-    const got = await trackerOf(JIRA, runtimeWith(), new SecretScanner(), true, {}, serving({ tracker }).load);
+    const got = await trackerOf(JIRA, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, serving({ tracker }).load);
     assert.equal(got, tracker);
   });
 
   it('gives the tracker of an adapter that builds both ports (T4912)', async () => {
     const ports = bothPorts();
-    assert.equal(await trackerOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), true, {}, serving(ports).load), ports.tracker);
+    assert.equal(await trackerOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, serving(ports).load), ports.tracker);
   });
 
   it('fails, naming the connector, when its adapter builds no tracker (T4912)', async () => {
     const { codeHost } = bothPorts();
-    await assert.rejects(trackerOf(JIRA, runtimeWith(), new SecretScanner(), true, {}, serving({ codeHost }).load), {
+    await assert.rejects(trackerOf(JIRA, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, serving({ codeHost }).load), {
       name: 'HostAdapterError',
       message: 'the jira connector gave no host: it builds no tracker',
     });
@@ -178,7 +180,7 @@ describe('trackerOf', () => {
     const { load, given, sections } = serving(bothPorts());
     const runtime = runtimeWith();
     const scanner = new SecretScanner();
-    await trackerOf(JIRA, runtime, scanner, false, { github: { other: true }, jira: own }, load);
+    await trackerOf(JIRA, runtime, scanner, { name: TEAM_NAME, stamp: false, sections: { github: { other: true }, jira: own } }, load);
     assert.deepEqual(sections, [own]);
     const deps = onlyDeps(given);
     assert.equal(deps.run, runtime.run);
@@ -191,17 +193,17 @@ describe('trackerOf', () => {
 
   it('refuses, naming each key by its path under the connector, and builds nothing (T4912)', async () => {
     const { load, given } = serving(bothPorts(), [['site', 'must be a host name']]);
-    await assert.rejects(trackerOf(JIRA, runtimeWith(), new SecretScanner(), true, {}, load), new RefusedError('connectors.jira.site must be a host name'));
+    await assert.rejects(trackerOf(JIRA, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, load), new RefusedError('connectors.jira.site must be a host name'));
     assert.deepEqual(given, []);
   });
 
   it('fails as a failure, naming every reason, when the loader refuses the adapter (T4912)', async () => {
     const load: ConnectorLoader = (id) => Promise.resolve({ kind: 'refused', id, notices: ['it needs a name'] });
-    await assert.rejects(trackerOf(JIRA, runtimeWith(), new SecretScanner(), true, {}, load), (error) => error instanceof Error && error.name === 'HostAdapterError' && !(error instanceof RefusedError));
+    await assert.rejects(trackerOf(JIRA, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, load), (error) => error instanceof Error && error.name === 'HostAdapterError' && !(error instanceof RefusedError));
   });
 
   it('loads the Jira adapter teamrig ships when no loader is given (T4912)', async () => {
-    const tracker = await trackerOf(JIRA, runtimeWith(), new SecretScanner(), true, { jira: { site: 'acme' } });
+    const tracker = await trackerOf(JIRA, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: { jira: { site: 'acme' } } });
     assert.equal(tracker.name, 'Jira');
   });
 });
@@ -212,26 +214,26 @@ const NO_REFS: RefCodec = { refOf: () => undefined, parseRef: () => undefined, p
 describe('trackerPortsOf', () => {
   it('gives the tracker, the places and the refs the adapter builds (T4912)', async () => {
     const { tracker } = bothPorts();
-    const got = await trackerPortsOf(JIRA, runtimeWith(), new SecretScanner(), true, {}, serving({ tracker, targets: ['acme.atlassian.net/eng'], refs: NO_REFS }).load);
+    const got = await trackerPortsOf(JIRA, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, serving({ tracker, targets: ['acme.atlassian.net/eng'], refs: NO_REFS }).load);
     assert.deepEqual(got, { tracker, targets: ['acme.atlassian.net/eng'], refs: NO_REFS });
   });
 
   it('gives no place when the adapter names none (T4912)', async () => {
     const { tracker } = bothPorts();
-    const got = await trackerPortsOf(JIRA, runtimeWith(), new SecretScanner(), true, {}, serving({ tracker, refs: NO_REFS }).load);
+    const got = await trackerPortsOf(JIRA, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, serving({ tracker, refs: NO_REFS }).load);
     assert.deepEqual(got.targets, []);
   });
 
   it('fails, naming each missing port, when the adapter builds no tracker and gives no refs (T4912)', async () => {
     const { codeHost } = bothPorts();
-    await assert.rejects(trackerPortsOf(JIRA, runtimeWith(), new SecretScanner(), true, {}, serving({ codeHost }).load), {
+    await assert.rejects(trackerPortsOf(JIRA, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, serving({ codeHost }).load), {
       name: 'HostAdapterError',
       message: 'the jira connector gave no host: it builds no tracker; it gives no issue refs',
     });
   });
 
   it('loads the Jira adapter teamrig ships, its places from its section (T4912)', async () => {
-    const got = await trackerPortsOf(JIRA, runtimeWith(), new SecretScanner(), true, { jira: { site: 'acme', projects: ['ENG'] } });
+    const got = await trackerPortsOf(JIRA, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: { jira: { site: 'acme', projects: ['ENG'] } } });
     assert.equal(got.tracker.name, 'Jira');
     assert.equal(got.targets.length, 1);
   });
@@ -250,7 +252,7 @@ describe('sectionOf', () => {
   });
 
   it('loads the GitHub adapter teamrig ships when no loader is given', async () => {
-    const hosts = await hostsOf(GITHUB_REPOS_HOST, runtimeWith(programOverGh(new FakeGh())), new SecretScanner(), true, {});
+    const hosts = await hostsOf(GITHUB_REPOS_HOST, runtimeWith(programOverGh(new FakeGh())), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} });
     assert.equal(hosts.tracker.name, 'GitHub');
     assert.equal(hosts.codeHost.name, 'GitHub');
     assert.equal((await hosts.tracker.reach('acme/web', 'read')).kind, 'reached');
