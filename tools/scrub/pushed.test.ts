@@ -49,7 +49,7 @@ describe('scrubPushed', () => {
     const tip = commit('add b');
     const { status, out } = await scan();
     assert.equal(status, 0, out);
-    assert.match(out, new RegExp(`^scrub: clean \\(${tip.slice(0, 12)}: 2 path\\(s\\) of its tree, 1 commit\\(s\\) not on origin with 0 more version\\(s\\), 0 binary skipped, \\d+ rule\\(s\\)\\)$`));
+    assert.match(out, new RegExp(`^scrub: clean \\(${tip.slice(0, 12)}: 2 path\\(s\\) of its tree, 1 commit\\(s\\) not on origin/main with 0 more version\\(s\\), 0 binary skipped, \\d+ rule\\(s\\)\\)$`));
   });
 
   it('refuses a term one commit adds and a later one removes, though the final tree equals a clean one (C1)', async () => {
@@ -77,7 +77,27 @@ describe('scrubPushed', () => {
     const { status, out } = await scan();
     assert.equal(status, 1);
     assert.match(out, /^old\.txt:1:1 /);
-    assert.match(out, / 0 commit\(s\) not on origin /);
+    assert.match(out, / 0 commit\(s\) not on origin\/main /);
+  });
+
+  it("refuses a term in a commit the remote's topic branch holds already, but its main does not", async () => {
+    repo.write('a.txt', `${TERM}\n`);
+    const pushed = commit(`fix: for ${TERM}`);
+    repo.git('update-ref', 'refs/remotes/origin/topic', 'HEAD');
+    repo.write('a.txt', 'a\n');
+    commit('clean again');
+    const { status, out } = await scan();
+    assert.equal(status, 1);
+    assert.match(out, new RegExp(`^a\\.txt \\(as commit ${pushed.slice(0, 12)} adds it\\):1:1 `));
+    assert.match(out, new RegExp(`^commit ${pushed.slice(0, 12)} message:1:10 `, 'm'));
+  });
+
+  it('counts the commits no branch of the remote holds when it has no main', async () => {
+    repo.git('update-ref', 'refs/remotes/fork/topic', 'HEAD');
+    commit('new');
+    const { status, out } = await scan('HEAD', 'fork');
+    assert.equal(status, 0, out);
+    assert.match(out, / 1 commit\(s\) not on a branch of fork /);
   });
 
   it('refuses text a merge wrote that neither parent holds', async () => {
