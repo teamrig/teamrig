@@ -178,7 +178,10 @@ sequenceDiagram
   keeps the handover waiting for the next fresh start.
 - The fresh session keeps who it is and carries on by itself. The restart starts it with a prompt to read its
   handover first; after a `/clear`, `hook refresh-wake` starts its first turn with the same ask, so it never sits
-  idle. A `/clear` keeps its id by the tab's Claude Code title or, when the title names no session, by the
+  idle. When a loaded host stops the SessionStart hook before it takes the refresh, the wake (or the restart, which
+  then finds the new session) takes it itself, as the hook would with `refresh.enabled` as set, and only one of them
+  wakes the session. The rest of the start note that hook would have given (below) goes to
+  `handover/<session>.start.md`, which the wake names. A `/clear` keeps its id by the tab's Claude Code title or, when the title names no session, by the
   Claude Code process it refreshed in (for 24 hours).
 - The session-start note lists what the old session leaves, read from the last 64 MB of its transcript: its
   scheduled jobs (CronCreate), a pending wake-up (ScheduleWakeup) to make again, its scratchpad and its plan

@@ -8,10 +8,13 @@ import type { ProcessInfo } from '../open/session-processes.ts';
 import { askFileOf } from '../mod/clear-hand.ts';
 import { ClearAsks, clearAskDir } from '../refresh/clear-asks.ts';
 import { RefreshStore } from '../refresh/store.ts';
+import { RestoreRegistry, restoreSessionsDir } from '../restore/registry.ts';
 import { APP, AUTO_RESTART_TEAM, CLAUDE_SESSION, CliHarness, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
+import { WakeAsks } from '../wake/asks.ts';
 import { FakeProcesses, NO_POWERSHELL } from '../testing/fake-processes.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
+import { NO_FILE_ROUTES_HOST } from '../testing/host.ts';
 import { EXIT } from './runtime.ts';
 
 const AT = '2030-01-08T09:59:59.000Z';
@@ -181,6 +184,83 @@ describe('teamrig restart', () => {
     const result = await kit.run(RESTART_ALPHA, { sessionProcesses: processes, platform: 'win32', files });
     assert.deepEqual(result, { code: EXIT.ok, stdout: ['RESTARTED app-alpha in the same tab'], stderr: ['WARN the restart log was not written: EACCES: permission denied'] });
     assert.deepEqual(processes.ends, [{ pid: CLAUDE.pid, how: 'ask' }]);
+  });
+
+  describe('a late take: the tab ran /clear, but its SessionStart hook ran out of time to take the refresh (#2999)', () => {
+    const FRESH = join('/', 'u', '.claude', 'projects', 'app', 'cleared.jsonl');
+    /** The session the /clear started in the same process: the restore registry keeps only an id of Claude Code's form. */
+    const CLEARED_SESSION = '6f1c2d3e-4a5b-4c6d-8e7f-0011223344aa';
+    const LATE_NOTE = join(TEAM_HOME, 'handover', 'alpha.start.md');
+    const READ_FIRST = 'Read a file with the Read tool before you Edit or Write it';
+    const WAKE_ASKS = join(TEAM_HOME, 'state', 'wake-asks');
+    const cron = { cron: '3 13 * * *', prompt: 'budget check', recurring: true };
+
+    /** Alpha armed, its old transcript holding a scheduled job; the tab's mod claims the ask and its /clear starts a session the restore registry records. */
+    async function cleared(wake: boolean): Promise<{ kit: CliHarness; store: RefreshStore; processes: FakeSessionProcesses; sleep: (ms: number) => Promise<void> }> {
+      const { kit, store, processes } = await armed(true, { ...AUTO_RESTART_TEAM, wake: { enabled: wake } });
+      // The job made earlier in a turn that has finished, so the restart does not wait on it.
+      await kit.files.write(
+        TRANSCRIPT,
+        `${JSON.stringify({ type: 'assistant', timestamp: '2030-01-08T09:00:00.000Z', message: { content: [{ type: 'tool_use', id: 'toolu_cron', name: 'CronCreate', input: cron }] } })}\n` +
+          `${JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_cron', content: 'ok' }] }, toolUseResult: { id: 'c1', humanSchedule: cron.cron, recurring: true } })}\n` +
+          '{"type":"user"}\n{"type":"system","subtype":"turn_duration"}\n',
+      );
+      await store.setState('alpha', { phase: 'ready', task: 'T3', at: AT, tokens: null, noticed: true, transcript: TRANSCRIPT, claudePid: null });
+      const asks = new ClearAsks(kit.files, clearAskDir(KIT));
+      const restore = new RestoreRegistry(kit.files, restoreSessionsDir(KIT));
+      const sleep = async (ms: number): Promise<void> => {
+        await kit.clock.sleep(ms);
+        if ((await asks.ask(CLAUDE_SESSION)) !== undefined && (await asks.claim(CLAUDE_SESSION))) {
+          const now = kit.clock.now();
+          await restore.write({ hostSession: CLEARED_SESSION, projectDir: APP, transcriptPath: FRESH, entrypoint: 'cli', sessionKind: undefined, pid: CLAUDE.pid, team: 'app', session: 'alpha', state: 'ready', createdAt: now, updatedAt: now, restoreAttempts: 0, restoredAt: undefined, endedAt: undefined, endReason: undefined });
+        }
+      };
+      return { kit, store, processes, sleep };
+    }
+
+    it('takes the refresh, writes the rest of the start note for the cleared session, and wakes it by inbox line and wake ask', async () => {
+      const { kit, store, processes, sleep } = await cleared(true);
+      const result = await kit.run(RESTART_ALPHA, { sessionProcesses: processes, platform: 'win32', sleep });
+      assert.deepEqual(result, { code: EXIT.ok, stdout: ['CLEARED app-alpha: its tab ran /clear'], stderr: [] });
+      assert.equal((await store.state('alpha'))?.phase, 'refreshed');
+      // lateNote: the old transcript's job, read as a cleared start, and the carry record moved to the fresh transcript.
+      assert.match(kit.files.get(LATE_NOTE) ?? '', /- cron "3 13 \* \* \*"/);
+      assert.equal((await store.carried('alpha'))?.transcript, FRESH);
+      // wake: the line is the record; the ask makes it wake the tab.
+      const inbox = kit.files.get(INBOX) ?? '';
+      assert.match(inbox, /You were started fresh after your context refresh at T3/);
+      assert.ok(inbox.includes(LATE_NOTE), inbox);
+      assert.ok(inbox.includes(READ_FIRST), inbox);
+      const woken = await new WakeAsks(kit.files, WAKE_ASKS).read('alpha');
+      assert.equal(woken.length, 1);
+      assert.match(woken[0]?.ask?.text ?? '', /You were started fresh after your context refresh at T3/);
+      assert.ok(woken[0]?.ask?.text.includes(READ_FIRST));
+    });
+
+    it('says nothing on reading a file before an edit on a host with no such rule', async () => {
+      const { kit, processes, sleep } = await cleared(true);
+      const result = await kit.run(RESTART_ALPHA, { sessionProcesses: processes, platform: 'win32', sleep, host: NO_FILE_ROUTES_HOST });
+      assert.deepEqual(result, { code: EXIT.ok, stdout: ['CLEARED app-alpha: its tab ran /clear'], stderr: [] });
+      const inbox = kit.files.get(INBOX) ?? '';
+      assert.match(inbox, /then carry on with its next steps\. Your SessionStart hook ran out of time/);
+      assert.ok(!inbox.includes(READ_FIRST), inbox);
+    });
+
+    it('writes the inbox line but posts no wake ask when wakes are off (wake.enabled)', async () => {
+      const { kit, processes, sleep } = await cleared(false);
+      const result = await kit.run(RESTART_ALPHA, { sessionProcesses: processes, platform: 'win32', sleep });
+      assert.deepEqual(result, { code: EXIT.ok, stdout: ['CLEARED app-alpha: its tab ran /clear'], stderr: [] });
+      assert.match(kit.files.get(INBOX) ?? '', /You were started fresh after your context refresh at T3/);
+      assert.deepEqual(await new WakeAsks(kit.files, WAKE_ASKS).read('alpha'), []);
+    });
+
+    it('warns, without throwing or waking, when the inbox line cannot be written', async () => {
+      const { kit, processes, sleep } = await cleared(true);
+      const files = new FaultyFiles(kit.files).fail('append', INBOX, systemError('EACCES', 'EACCES: permission denied'));
+      const result = await kit.run(RESTART_ALPHA, { sessionProcesses: processes, platform: 'win32', sleep, files });
+      assert.deepEqual(result, { code: EXIT.ok, stdout: ['CLEARED app-alpha: its tab ran /clear'], stderr: ['WARN the wake line to app-alpha was not written: EACCES: permission denied'] });
+      assert.deepEqual(await new WakeAsks(kit.files, WAKE_ASKS).read('alpha'), []);
+    });
   });
 
   it('refuses a time that is not one', async () => {

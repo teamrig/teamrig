@@ -8,8 +8,9 @@ import type { FeedOutcome, ProcessInfo, SessionProcessCheck, SessionProcesses } 
 import type { TranscriptReader } from '../ports/host/index.ts';
 import type { RestoreRegistry } from '../restore/registry.ts';
 import type { ClearAsks } from './clear-asks.ts';
+import { takeLate } from './late-take.ts';
 import { readRunningWork } from './running.ts';
-import type { PromptOrigin, RestartRequest } from './state.ts';
+import type { PromptOrigin, RefreshState, RestartRequest } from './state.ts';
 import type { RefreshStore } from './store.ts';
 import { TURN_TAIL_BYTES, turnRunning } from './turn.ts';
 
@@ -37,6 +38,13 @@ export interface RestartDeps extends TabEnder {
    * typed /effort writes it back there meanwhile; undefined when the config sets none or cannot be read.
    */
   launchEffort(): Promise<EffortLevel | undefined>;
+  /** Posts the session a wake ask with `prompt`, for its tab's wake check to deliver. */
+  wake(prompt: string): Promise<void>;
+  /**
+   * The start note's lines after its handover pointer, for a late take of the refresh made ready as `ready` by the
+   * /clear that started the session of transcript `fresh` (`LateNoteOf`, #2999).
+   */
+  lateNote(ready: RefreshState, fresh: string | undefined): Promise<readonly string[]>;
 }
 
 export interface RestartPlan {
@@ -54,6 +62,10 @@ export interface RestartPlan {
   readonly fallbackCwd: string;
   /** How the tab's mod holds the /clear for the person, which each ask carries to it. */
   readonly hold: PersonHold;
+  /** `refresh.enabled`, which a late take of the refresh heeds as the SessionStart hook's own take does (#2999). */
+  readonly refresh: Pick<RefreshConfig, 'enabled'>;
+  /** The host's own line on reading a file before an edit, which a late take's wake prompt says (`takeLate`); undefined on a host with no such rule. */
+  readonly readBeforeEdit: string | undefined;
 }
 
 /** The team's `refresh.countdownSeconds` and `refresh.holdAfterActivityMinutes` as the hold an ask carries, in ms. */
@@ -124,7 +136,8 @@ export const CLAIM_WAIT_MS = 10_000;
  * How long a claimed /clear has to reach the SessionStart `clear` hook, which takes the refresh (the state leaves
  * `ready`), before the runner calls it not run (#1819). The clear hand's run is stopped at 30 s (`hook clear-claim`'s
  * timeout), and a run stopped after it wrote its claim but before it read it ran no /clear; a /clear it did run
- * starts the new session well inside this, the rest being room for a loaded host.
+ * starts the new session well inside this, the rest being room for a loaded host. A host loaded enough to stop that
+ * hook leaves the refresh untaken though the /clear ran: the runner then looks for the session it started (`lateTake`).
  */
 export const CLEAR_TAKEN_WAIT_MS = 60_000;
 
@@ -329,6 +342,28 @@ async function clearTaken(deps: RestartDeps, plan: RestartPlan): Promise<boolean
 }
 
 /**
+ * When no take came in CLEAR_TAKEN_WAIT_MS (#2999): a session of the same host process that the restore registry
+ * has from since the request, under another session id, is the one the /clear started, its SessionStart hook having
+ * run past its time limit. The runner then takes the refresh itself and posts that session its wake; `takeLate` is
+ * shared with `hook refresh-wake`, so of the two only the first takes it and wakes. Undefined when no such session
+ * started: no /clear ran.
+ */
+async function lateTake(deps: RestartDeps, plan: RestartPlan, request: RestartRequest): Promise<RestartResult | undefined> {
+  const asked = Date.parse(request.at);
+  const entries = await deps.restore.list();
+  const started = entries.find((entry) => entry.pid === request.pid && entry.hostSession !== request.hostSession && entry.createdAt >= asked && (entry.session === undefined || entry.session === plan.id));
+  if (started === undefined) {
+    return undefined;
+  }
+  const now = new Date(deps.clock.now()).toISOString();
+  const prompt = await takeLate(deps.store, plan.id, now, plan.refresh, (ready) => deps.lateNote(ready, started.transcriptPath), plan.readBeforeEdit);
+  if (prompt !== undefined) {
+    await deps.wake(prompt);
+  }
+  return { kind: 'cleared' };
+}
+
+/**
  * Ends the session's process: in its own tab under `teamrig launch`, else after a new tab opened. Never while it
  * runs a background shell (`workCutOffBy`): that leaves the session to type /clear.
  */
@@ -439,7 +474,10 @@ export async function runRestart(deps: RestartDeps, plan: RestartPlan): Promise<
         if ((await pendingOf(deps, plan)) !== undefined) {
           await deps.store.clearRestart(plan.id);
         }
-        return (await clearTaken(deps, plan)) ? { kind: 'cleared' } : { kind: 'failed', why: CLAIMED_NO_CLEAR };
+        if (await clearTaken(deps, plan)) {
+          return { kind: 'cleared' };
+        }
+        return (await lateTake(deps, plan, request)) ?? { kind: 'failed', why: CLAIMED_NO_CLEAR };
       case 'end':
         // The end claim leaves the request pending, so a prompt typed since still cancels the end.
         return endSession(deps, plan, request, claude);

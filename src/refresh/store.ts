@@ -32,8 +32,8 @@ import {
  * session's hooks, its restart and `teamrig launch` share, and the restart held back until work comes
  * (`<id>.parked.json`), which its Stop hook writes and its wake check arms; what cancelled a pending restart
  * (`<id>.cancel.json`) is written by its prompt hook for the restart's runner to log. The jobs a /clear left live in the session's process
- * (`<id>.carried.json`) are written by its SessionStart hook. Ids are session ids, checked by the roster, so they
- * are safe in a path.
+ * (`<id>.carried.json`) are written by its SessionStart hook. A late take of the refresh holds `<id>.late-take-<ms>.json`
+ * while it runs (`late-take.ts`). Ids are session ids, checked by the roster, so they are safe in a path.
  */
 export class RefreshStore {
   private readonly files: Files;
@@ -103,6 +103,18 @@ export class RefreshStore {
   /** Where a fresh start finds what the owner typed in the session its refresh replaced (owner-turns.ts). */
   ownerTurnsPath(id: string): string {
     return join(this.paths.handover, `${id}.owner.md`);
+  }
+
+  /**
+   * Where a late take (`late-take.ts`) leaves the rest of the start note its SessionStart hook could not give, for its
+   * one-line wake to name: a wake goes out as an inbox line too, which holds no line breaks.
+   */
+  lateNotePath(id: string): string {
+    return join(this.paths.handover, `${id}.start.md`);
+  }
+
+  async setLateNote(id: string, lines: readonly string[]): Promise<void> {
+    await this.files.write(this.lateNotePath(id), `${lines.join('\n')}\n`);
   }
 
   /**
@@ -244,6 +256,22 @@ export class RefreshStore {
 
   async clearCarried(id: string): Promise<void> {
     await this.files.remove(this.carriedPath(id));
+  }
+
+  /**
+   * Claims the late take of the refresh made ready at `readyAt` (`late-take.ts`): true for the one caller that created
+   * the claim. The claim's name holds that time, so a claim a stopped taker left blocks only that refresh's late take.
+   */
+  claimLateTake(id: string, readyAt: string): Promise<boolean> {
+    return this.files.createExclusive(this.lateTakePath(id, readyAt), `${readyAt}\n`);
+  }
+
+  async releaseLateTake(id: string, readyAt: string): Promise<void> {
+    await this.files.remove(this.lateTakePath(id, readyAt));
+  }
+
+  private lateTakePath(id: string, readyAt: string): string {
+    return join(this.paths.refresh, `${id}.late-take-${Date.parse(readyAt)}.json`);
   }
 
   /** Where a teamrig before T6412 wrote the session's handover: straight in the handover folder. */

@@ -50,7 +50,7 @@ import { ownerTurnsLine, ownerTurnsText, type OwnerTurn } from '../../refresh/ow
 import { carryLines, carryStartOf, readCarry, type CarriedCron, type Carry, type CarryPlaces, type CarryStart } from '../../refresh/carry.ts';
 import { promptOriginText, type RestartResult } from '../../refresh/restart.ts';
 import { firedBySchedule, type PromptSeen } from '../../refresh/scheduled-prompt.ts';
-import type { PromptOrigin } from '../../refresh/state.ts';
+import type { PromptOrigin, RefreshState } from '../../refresh/state.ts';
 import { RefreshStore } from '../../refresh/store.ts';
 import { sessionSettingsOf, windowWarningOf } from '../../refresh/window.ts';
 import { readContextTokens } from '../../refresh/usage.ts';
@@ -451,6 +451,9 @@ async function helperGateOf(runtime: CliRuntime, event: HookEvent): Promise<Hook
 /** What a session's start reads of its hook event. */
 type StartEvent = Pick<HookEvent, 'session' | 'cwd' | 'transcript' | 'title' | 'start' | 'model'>;
 
+/** What the carry reads of a start: its kind and the fresh transcript. */
+export type CarryEvent = Pick<StartEvent, 'start' | 'transcript'>;
+
 /** The start whose input was no hook input: nothing is known of it, and the session still gets its rules. */
 const UNKNOWN_START: StartEvent = { session: undefined, cwd: undefined, transcript: undefined, title: undefined, start: undefined, model: undefined };
 
@@ -620,7 +623,7 @@ async function keepCarried(store: RefreshStore, id: string, crons: readonly Carr
  * file; a /clear records its jobs for the next refresh. A transcript it cannot read, or a record it cannot write, is
  * said, never thrown: the note itself must still reach the session.
  */
-async function carriedLinesOf(runtime: CliRuntime, store: RefreshStore, id: string, transcript: string, { start: kind, transcript: fresh }: StartEvent, zone: TimeZone): Promise<readonly string[]> {
+async function carriedLinesOf(runtime: CliRuntime, store: RefreshStore, id: string, transcript: string, { start: kind, transcript: fresh }: CarryEvent, zone: TimeZone): Promise<readonly string[]> {
   const now = runtime.clock.now();
   const start = carryStartOf(kind);
   let read: CarryRead;
@@ -665,7 +668,7 @@ async function ownerTurnsNoteOf(runtime: CliRuntime, store: RefreshStore, id: st
  * process or a new one, so the next /clear or new process settles it. Says, never throws,
  * when it cannot.
  */
-async function carryRecordAt(runtime: CliRuntime, store: RefreshStore, id: string, { start, transcript: fresh }: StartEvent): Promise<string | undefined> {
+async function carryRecordAt(runtime: CliRuntime, store: RefreshStore, id: string, { start, transcript: fresh }: CarryEvent): Promise<string | undefined> {
   if (start === undefined || start === 'compacted' || start === 'forked') {
     return undefined;
   }
@@ -750,16 +753,26 @@ async function refreshStartOf(runtime: CliRuntime, kit: Kit, config: KitConfig, 
     }
     await store.setState(id, decision.state);
     await store.clearRequest(id);
-    const carried =
-      state?.phase === 'ready' && state.transcript !== null
-        ? await carriedLinesOf(runtime, store, id, state.transcript, start, teamZone(config, runtime))
-        : [await carryRecordAt(runtime, store, id, start)].filter((line) => line !== undefined);
-    const read = await readSinceNoteOf(runtime, kit, store, id, state?.phase === 'ready' ? state.at : undefined, teamZone(config, runtime));
-    const cases = await handoverCaseLines(runtime, { config, paths: kit.paths }, id, store.handoverPath(id));
-    return { note: [decision.note, ...carried, ...read, ...cases].join('\n'), refreshed: true };
+    return { note: [decision.note, ...(await refreshNoteLinesOf(runtime, kit, config, store, id, state, start))].join('\n'), refreshed: true };
   } catch (error) {
     return { note: `${KIT_NAME} could not check for a refresh handover (${errorMessage(error)}); if you wrote one before a /clear, read it first.`, refreshed: false };
   }
+}
+
+/**
+ * The note's lines after the handover pointer, for a refresh just taken from `state`: what the old session left to
+ * carry, the inbox lines it read after its handover was written, and the draft case records its handover's decisions
+ * became. A late take (`refresh/late-take.ts`) gives the same lines when this hook ran out of time (#2999). Says, never
+ * throws, what it cannot read.
+ */
+export async function refreshNoteLinesOf(runtime: CliRuntime, kit: Kit, config: KitConfig, store: RefreshStore, id: string, state: RefreshState | undefined, start: CarryEvent): Promise<readonly string[]> {
+  const carried =
+    state?.phase === 'ready' && state.transcript !== null
+      ? await carriedLinesOf(runtime, store, id, state.transcript, start, teamZone(config, runtime))
+      : [await carryRecordAt(runtime, store, id, start)].filter((line) => line !== undefined);
+  const read = await readSinceNoteOf(runtime, kit, store, id, state?.phase === 'ready' ? state.at : undefined, teamZone(config, runtime));
+  const cases = await handoverCaseLines(runtime, { config, paths: kit.paths }, id, store.handoverPath(id));
+  return [...carried, ...read, ...cases];
 }
 
 /**

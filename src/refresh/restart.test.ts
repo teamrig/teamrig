@@ -13,9 +13,10 @@ import type { EffortLevel } from '../config/types.ts';
 import type { Files } from '../core/files.ts';
 import { askFileOf, holdWhyFileOf, outcomeFileOf, type ClearMode } from '../mod/clear-hand.ts';
 import { ClearAsks, type ClearAsk, type PostedClearAsk } from './clear-asks.ts';
+import { takeLate } from './late-take.ts';
 import { CLAIM_WAIT_MS, CLAIMED_NO_CLEAR, CLEAR_TAKEN_WAIT_MS, GIVE_UP_MS, LOOKUP_FAILED, NO_HOLD_REASON, personHoldOf, restartMayAct, runRestart, SILENT_MOD, type RestartDeps, type RestartPlan, type TabOpening } from './restart.ts';
 import type { RestoreEntry } from '../restore/entry.ts';
-import type { PromptOrigin, RestartRequest } from './state.ts';
+import type { PromptOrigin, RefreshState, RestartRequest } from './state.ts';
 import { RefreshStore } from './store.ts';
 
 const PATHS = { refresh: join('/', 'team', 'state', 'refresh'), handover: join('/', 'team', 'handover') };
@@ -31,7 +32,7 @@ const ASK_DIR = '/kit/clear-asks';
 const LIVE_HELPER = '1 agent of this session still live';
 /** What a give-up says of a session that stayed busy. */
 const BUSY_HOUR = 'it stayed busy for 60 minutes';
-const PLAN: RestartPlan = { team: 'app', id: 'alpha', at: AT, delayMs: DELAY_MS, endCommand: ['node', 'tracker.cjs', 'end'], endEnv: { PATH: '/bin' }, fallbackCwd: '/project', hold: { countdownMs: 20_000, afterActivityMs: 300_000 } };
+const PLAN: RestartPlan = { team: 'app', id: 'alpha', at: AT, delayMs: DELAY_MS, endCommand: ['node', 'tracker.cjs', 'end'], endEnv: { PATH: '/bin' }, fallbackCwd: '/project', hold: { countdownMs: 20_000, afterActivityMs: 300_000 }, refresh: { enabled: true }, readBeforeEdit: 'Read a file before you edit it.' };
 
 /** A model reply's line, as Claude Code writes one. */
 const REPLY = JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } });
@@ -59,6 +60,33 @@ interface WorldOptions {
   /** The running processes; default Claude Code in a PowerShell tab that resumed it. */
   readonly running?: readonly ProcessInfo[];
   readonly transcript?: string;
+}
+
+/** The session a /clear of SESSION started in the same process. */
+const CLEARED_SESSION = '6f1c2d3e-4a5b-4c6d-8e7f-0011223344aa';
+/** A session of the same process from before the restart's request. */
+const CLEARED_TRANSCRIPT = '/claude/projects/p/cleared.jsonl';
+const OLDER_SESSION = '6f1c2d3e-4a5b-4c6d-8e7f-0011223344bb';
+// Each session's handover sits in a folder of its own.
+const HANDOVER = join(PATHS.handover, 'alpha', 'alpha.md');
+
+/** A store whose first late-take claim lets another taker run first, as one at the same moment would. */
+class BesideTaker extends RefreshStore {
+  private ran = false;
+  private readonly other: () => Promise<void>;
+
+  constructor(files: Files, paths: typeof PATHS, other: () => Promise<void>) {
+    super(files, paths);
+    this.other = other;
+  }
+
+  override async claimLateTake(id: string, readyAt: string): Promise<boolean> {
+    if (!this.ran) {
+      this.ran = true;
+      await this.other();
+    }
+    return super.claimLateTake(id, readyAt);
+  }
 }
 
 /** The session's entry in the restore registry, as its tracker left it in a turn. */
@@ -132,8 +160,21 @@ class World {
         return this.opening;
       },
       launchEffort: async () => this.launchEffort,
+      wake: async (prompt) => {
+        this.woken.push(prompt);
+      },
+      lateNote: async (ready, fresh) => {
+        this.lateNotes.push({ ready, fresh });
+        return this.lateLines;
+      },
     };
   }
+
+  /** The prompts the runner posted the session as wake asks. */
+  readonly woken: string[] = [];
+  /** What a late take asked the rest of the start note for, and the lines it gets. */
+  readonly lateNotes: { ready: RefreshState; fresh: string | undefined }[] = [];
+  lateLines: readonly string[] = [];
 
   /** The tab's mod at work: claims the posted ask, as `hook clear-claim` does, and runs its /clear. */
   async claimAsk(): Promise<void> {
@@ -519,6 +560,71 @@ describe("runRestart through the tab's mod", () => {
     assert.equal((await world.store.state('alpha'))?.phase, 'ready');
     assert.deepEqual([world.processes.ends, world.opened], [[], []]);
     assert.ok(world.asksClosed());
+  });
+
+  it('takes the refresh late and wakes the session a claimed /clear started, when its SessionStart hook did not take it (#2999)', async () => {
+    const world = await new World().arm();
+    // The /clear ran, so its process tracks a new session; the SessionStart hook that takes the refresh ran past its limit.
+    world.onSleep(3, async () => {
+      await world.asks.claim(SESSION);
+      await world.deps.restore.write(restoreEntry());
+      await world.deps.restore.write({ ...restoreEntry(), hostSession: CLEARED_SESSION, transcriptPath: CLEARED_TRANSCRIPT, createdAt: world.clock.now(), updatedAt: world.clock.now() });
+    });
+    const ready = await world.store.state('alpha');
+    world.lateLines = ['Make these scheduled jobs again: CronCreate every 30 minutes.'];
+    const started = world.clock.now();
+    assert.deepEqual(await runRestart(world.deps, PLAN), { kind: 'cleared' });
+    assert.ok(world.clock.now() - started >= CLEAR_TAKEN_WAIT_MS, 'it waited for the take first');
+    assert.equal((await world.store.state('alpha'))?.phase, 'refreshed');
+    assert.deepEqual(world.lateNotes, [{ ready, fresh: CLEARED_TRANSCRIPT }], "the rest of the note, read for the cleared session's transcript");
+    assert.deepEqual(world.woken, [
+      `You were started fresh after your context refresh at T3: read your handover ${HANDOVER} now, take over what the SessionStart note lists, then carry on with its next steps. Read a file before you edit it. Your SessionStart hook ran out of time, so the rest of its note is in ${join(PATHS.handover, 'alpha.start.md')}: read it after your handover.`,
+    ]);
+    assert.deepEqual([world.processes.ends, world.opened], [[], []]);
+    assert.ok(world.asksClosed());
+  });
+
+  it('logs the clear but wakes nothing itself when the wake beside the start took the refresh late first (#2999)', async () => {
+    const world = await new World().arm();
+    world.onSleep(3, async () => {
+      await world.asks.claim(SESSION);
+      await world.deps.restore.write({ ...restoreEntry(), hostSession: CLEARED_SESSION, createdAt: world.clock.now(), updatedAt: world.clock.now() });
+    });
+    // Both late takers fire: `hook refresh-wake` takes the refresh between the runner's look and its claim.
+    const beside: (string | undefined)[] = [];
+    const store = new BesideTaker(world.files, PATHS, async () => {
+      beside.push(await takeLate(world.store, 'alpha', new Date(world.clock.now()).toISOString(), { enabled: true }, async () => [], undefined));
+    });
+    assert.deepEqual(await runRestart({ ...world.deps, store }, PLAN), { kind: 'cleared' });
+    assert.equal(beside.length, 1);
+    assert.match(beside[0] ?? '', /^You were started fresh after your context refresh at T3/, 'the wake beside the start took it and wakes');
+    assert.deepEqual(world.woken, [], 'the runner wakes no second time');
+    assert.equal((await world.store.state('alpha'))?.phase, 'refreshed');
+  });
+
+  it("still fails when the registry's newer session is another process's, or one from before the request (#2999)", async () => {
+    const world = await new World().arm();
+    world.onSleep(3, async () => {
+      await world.asks.claim(SESSION);
+      await world.deps.restore.write(restoreEntry());
+      await world.deps.restore.write({ ...restoreEntry(), hostSession: CLEARED_SESSION, pid: 9999, createdAt: world.clock.now() });
+      await world.deps.restore.write({ ...restoreEntry(), hostSession: OLDER_SESSION, createdAt: Date.parse(AT) - 60_000 });
+    });
+    assert.deepEqual(await runRestart(world.deps, PLAN), { kind: 'failed', why: CLAIMED_NO_CLEAR });
+    assert.equal((await world.store.state('alpha'))?.phase, 'ready');
+    assert.deepEqual(world.woken, []);
+  });
+
+  it("still fails when the process's newer session is bound to another team session (#2999)", async () => {
+    const world = await new World().arm();
+    world.onSleep(3, async () => {
+      await world.asks.claim(SESSION);
+      await world.deps.restore.write(restoreEntry());
+      await world.deps.restore.write({ ...restoreEntry(), hostSession: CLEARED_SESSION, session: 'beta', createdAt: world.clock.now(), updatedAt: world.clock.now() });
+    });
+    assert.deepEqual(await runRestart(world.deps, PLAN), { kind: 'failed', why: CLAIMED_NO_CLEAR });
+    assert.equal((await world.store.state('alpha'))?.phase, 'ready');
+    assert.deepEqual(world.woken, []);
   });
 
   it("counts a claim that lands just before its withdraw as the tab's", async () => {
