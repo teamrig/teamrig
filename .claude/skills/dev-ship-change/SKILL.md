@@ -64,7 +64,7 @@ own on top of it.
   Reproduce such a failure with the failing spec alone, or `npm run check`; never run it as a step before a push.
 - With `"mergeChecks": "changed"` on the repository in `tools/ship/repos.json`, the pre-push hook and the `--merge`
   run take the short checks (scrub, invisible characters, DCO, size rule, commit subjects) and leave the typecheck
-  and every spec to required CI: read it on the pull request until it is green, and fix a failure on the same branch.
+  and every spec to required CI: read its checks until all are green, and fix a failure on the same branch.
   A change to the gate itself (hooks, workflows, `tools/ci`, `tools/ship`, `tools/lib`, `tools/scrub`, `tools/dco`,
   `tools/build`, the push guard, the package or a tsconfig) adds the specs that witness CI itself
   (`CI_WITNESS_SPECS` in `tools/ci/gate-specs.ts`), and a build input the build and the plugin tests.
