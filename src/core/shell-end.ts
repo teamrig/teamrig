@@ -17,3 +17,8 @@ export function exitCodeOfEnd(end: ShellEnd): number {
   const num = Object.hasOwn(signals, end.signal) ? signals[end.signal] : undefined;
   return num === undefined ? 128 + 15 : 128 + num;
 }
+
+/** `end` as the words after a program's name: `exited 3`, `was stopped (SIGTERM)`. */
+export function endText(end: ShellEnd): string {
+  return end.kind === 'exited' ? `exited ${end.code}` : `was stopped (${end.signal})`;
+}

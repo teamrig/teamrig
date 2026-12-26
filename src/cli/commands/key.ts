@@ -1,5 +1,5 @@
 import type { CredentialRead } from '../../core/credentials.ts';
-import type { ShellEnd } from '../../core/shell-end.ts';
+import { endText, type ShellEnd } from '../../core/shell-end.ts';
 import { githubReposOf, type GithubRepos } from '../../hooks/gh-write-refusals.ts';
 import { checkGithubKey, keyCheckText } from '../../issues/github-key-check.ts';
 import { keyScopeOf, repoTokenName, tokenName, type KeyScope } from '../../issues/token-names.ts';
@@ -219,8 +219,4 @@ function requirePerson(runtime: Pick<CliRuntime, 'keys'>, verb: 'add' | 'remove'
 
 function succeeded(end: ShellEnd): boolean {
   return end.kind === 'exited' && end.code === 0;
-}
-
-function endText(end: ShellEnd): string {
-  return end.kind === 'exited' ? `exited ${end.code}` : `was stopped (${end.signal})`;
 }

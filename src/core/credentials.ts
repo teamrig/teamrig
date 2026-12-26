@@ -2,7 +2,7 @@ import { errorCode, errorMessage } from './guards.ts';
 import { isHostLabel } from './host-label.ts';
 import { powerShellErrorText, powerShellRequest } from './powershell.ts';
 import type { ProgramRequest, ProgramResult, ProgramRunner } from './program-runner.ts';
-import type { ShellEnd } from './shell-end.ts';
+import { endText, type ShellEnd } from './shell-end.ts';
 import type { StoreWriters, WriterLookup } from './store-program.ts';
 
 /** A credential's name: letters, digits, `.`, `_` or `-`, so it never needs quoting on any command line. */
@@ -467,10 +467,6 @@ async function readWith(tool: StoreTool, run: ProgramRunner, name: string, progr
     return { kind: 'failed', reason: `credential ${name} does not hold a token: save it again with ${saveCommandOf(tool, name)}` };
   }
   return { kind: 'found', secret };
-}
-
-function endText(end: ShellEnd): string {
-  return end.kind === 'exited' ? `exited ${end.code}` : `was stopped (${end.signal})`;
 }
 
 function firstLine(text: string): string {
