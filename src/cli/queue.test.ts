@@ -14,8 +14,8 @@ import { pathKey } from '../core/paths.ts';
 import { recordPass } from '../delivery/push-pass.ts';
 import { park, PARKED_AFTER_FORMAT, PARKED_FORMAT, parkedDirOf, parseParked, PARKED_SUFFIX, type ParkedStep } from '../delivery/parked.ts';
 import { keepRunEnd, readRunEnd, RUN_END_FORMAT, runEndPathOf } from '../delivery/run-ends.ts';
-import { claimPathOf, claimsDirOf } from '../delivery/claims.ts';
-import { parseRunRecord } from '../delivery/detached-runs.ts';
+import { CLAIM_FORMAT, claimPathOf, claimsDirOf, writeClaim } from '../delivery/claims.ts';
+import { formatRunRecord, parseRunRecord, RUN_RECORD_FORMAT, runRecordPathOf } from '../delivery/detached-runs.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { APP, CliHarness, CONFIG_PATH, KIT, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { BUSY_HOLDERS, BUSY_HOLDERS_TEXT, FakeHostMemory } from '../testing/fake-host-memory.ts';
@@ -24,6 +24,7 @@ import type { RunTree } from '../delivery/run-tree.ts';
 import { CLAUDE, FakeStarterWatch, SHELL } from '../testing/fake-starter-watch.ts';
 import { FakeMergeGit, MAIN_CHECKOUT } from '../testing/fake-merge-git.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
+import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { SHIP_TOOL_READS, SHIP_TOOL_REREAD_MS } from './ship-role-check.ts';
 import { FakeSteps } from '../testing/fake-steps.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
@@ -1305,6 +1306,30 @@ describe('teamrig queue --detach (T2227)', () => {
     // The step's own waits move the fake clock, so the run can span minutes: the contract is the pace, not a count.
     const gaps = samples.slice(1).map((sample, index) => Date.parse(sample.at) - Date.parse(samples[index]?.at ?? sample.at));
     assert.ok(gaps.every((gap) => gap >= LINE_SAMPLE_EVERY_MS), `samples sit at least a minute apart, got gaps ${gaps.join(', ')} ms`);
+  });
+
+  it("takes an adopted step's old ticket out of the host lock's line under --dispatch, though the older dispatcher runs on (T7971)", async () => {
+    const { kit, steps } = harness();
+    const older = { pid: 5100, version: '0.1.0', script: '/kit/versions/0.1.0/dist/cli/main.js' };
+    const since = '2030-01-08T09:50:00.000Z';
+    const waiting = { ...buildOf(DETACHED_ID, 'alpha'), argv: DETACHED_BUILD };
+    const running = buildOf(FOLLOWER_ID, 'po');
+    for (const step of [waiting, running]) {
+      await writeClaim(kit.files, claimsDirOf(DETACHED_DIR), { v: CLAIM_FORMAT, ...older, claimedAt: since, step });
+      const { id, team, session, what, log } = step;
+      const record = { v: RUN_RECORD_FORMAT, command: 'queue', id, team, session, what, log, pid: older.pid, startedAt: since } as const;
+      await kit.files.write(runRecordPathOf(DETACHED_DIR, id), formatRunRecord(step === running ? { ...record, runningAt: since } : record));
+    }
+    const ticket = join(`${LOCK}.queue`, `${String(Date.parse(since)).padStart(15, '0')}-old.json`);
+    const request = { kind: 'build', class: 'Improvements', classPct: 0, needMb: 0, heavy: true, exclusive: false, run: DETACHED_ID };
+    await kit.files.write(ticket, JSON.stringify({ id: 'old', pid: older.pid, session: 'alpha', purpose: 'heavy: build api', kit: older.version, arrivedAt: since, expiresAt: '2030-01-08T12:20:00.000Z', stopsOnWithdraw: true, request }));
+    const sessionProcesses = new FakeSessionProcesses().add({ pid: older.pid, parentPid: 1, name: 'node', commandLine: `node ${older.script} queue --dispatch` });
+    const seen: unknown[] = [];
+    steps.whileRunning(async () => {
+      seen.push([kit.files.get(ticket), sessionProcesses.alive(older.pid)]);
+    });
+    assert.equal((await kit.run(['queue', '--dispatch'], { steps, sessionProcesses })).code, 0);
+    assert.deepEqual(seen, [[undefined, true]], 'the step ran once, its old ticket gone while the older dispatcher still lives');
   });
 
   it('runs a parked line holding || and ( ) on Windows exactly as written, as an attached step runs it (T4359)', async () => {
