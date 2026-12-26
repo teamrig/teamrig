@@ -17,6 +17,11 @@ export type StartMode = 'exit' | 'spawn';
 
 export interface StartRequest extends ProgramRequest {
   readonly mode: StartMode;
+  /**
+   * Windows, an `exit` launcher only: the command and its arguments are joined by spaces as written, none of them quoted, for
+   * cmd's own command line. A command whose path holds a space would be cut at it, so name it alone (`cmd.exe`).
+   */
+  readonly verbatim?: boolean;
 }
 
 /**
@@ -119,7 +124,11 @@ function startUntilExit(request: StartRequest, waitMs: number): Promise<StartOut
     let child;
     try {
       // Shown on purpose: an `exit` launcher opens the session's terminal window or tab.
-      child = spawn(request.command, request.args, { cwd: request.cwd, stdio: ['ignore', 'ignore', 'pipe'] });
+      child = spawn(request.command, request.args, {
+        cwd: request.cwd,
+        stdio: ['ignore', 'ignore', 'pipe'],
+        windowsVerbatimArguments: request.verbatim === true,
+      });
     } catch (error) {
       resolve(outcomeOfError(error));
       return;

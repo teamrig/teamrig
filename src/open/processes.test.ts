@@ -114,6 +114,15 @@ describe('nodeProcesses', () => {
     assert.deepEqual(failed, { kind: 'failed', error: 'exited with code 3: no server running' });
   });
 
+  it("hands a verbatim launcher's arguments over as written on Windows, where cmd reads its own line (T3272)", async () => {
+    // As written, cmd strips the outer quotes and runs `exit 7`; quoted again by node, it looks for a program named
+    // `\"exit`. Off Windows there is no command line: the quotes stay in the argument, a string the script only names.
+    const windows = process.platform === 'win32';
+    const launcher = windows ? { command: 'cmd.exe', args: ['/d', '/s', '/c', '"exit 7"'] } : { command: NODE, args: ['-e', '"process.exit(7)"'] };
+    const outcome = await processes.start({ ...launcher, cwd: DIR, mode: 'exit', verbatim: true });
+    assert.deepEqual(outcome, windows ? { kind: 'failed', error: 'exited with code 7' } : { kind: 'started', end: 'exited' });
+  });
+
   it('counts a launcher still running after the wait as started and running', async () => {
     const quick = nodeProcesses({ exitWaitMs: 50 });
     assert.deepEqual(await quick.start({ command: NODE, args: ['-e', 'setTimeout(() => {}, 1500)'], cwd: TEMP, mode: 'exit' }), { kind: 'started', end: 'running' });
