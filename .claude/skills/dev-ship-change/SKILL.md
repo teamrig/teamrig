@@ -63,11 +63,11 @@ own on top of it.
 - The pre-push hook's light checks leave the suite to CI: a failing spec shows on the pull request, not at the push.
   Reproduce such a failure with the failing spec alone, or `npm run check`; never run it as a step before a push.
 - With `"mergeChecks": "changed"` on the repository in `tools/ship/repos.json`, the pre-push hook and the `--merge`
-  run take the short checks (scrub, DCO, size rule, commit subjects, typecheck, the changed files' specs) and
-  leave the whole suite to required CI; a spec only a changed file's neighbour misses fails there, not here. A change
-  to the gate itself (hooks, workflows, `tools/ci`, `tools/ship`, `tools/lib`, `tools/scrub`, `tools/dco`,
-  `tools/build`, the push guard, the package or a tsconfig) adds the build, the specs of those folders and every
-  spec that imports or reads a changed gate file, and the plugin tests for a build input; the whole suite stays with CI.
+  run take the short checks (scrub, invisible characters, DCO, size rule, commit subjects) and leave the typecheck
+  and every spec to required CI: read it on the pull request until it is green, and fix a failure on the same branch.
+  A change to the gate itself (hooks, workflows, `tools/ci`, `tools/ship`, `tools/lib`, `tools/scrub`, `tools/dco`,
+  `tools/build`, the push guard, the package or a tsconfig) adds the specs that witness CI itself
+  (`CI_WITNESS_SPECS` in `tools/ci/gate-specs.ts`), and a build input the build and the plugin tests.
 - A missing sign-off: `git commit --amend -s` for the last commit; the `commit-msg` hook from `npm run setup` catches
   it before the push.
 - A branch you pushed yourself gets no pull request from your own gh login: only the ship token may open one. Run

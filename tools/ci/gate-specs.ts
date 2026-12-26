@@ -13,8 +13,8 @@ export const GATE_SPEC_FOLDERS: readonly string[] = ['tools/ci/', 'tools/ship/',
  * change's own, so a change that makes CI run less can be green there: these are the second witness, outside CI, that it
  * still runs every spec on every OS (the workflow, the suite's patterns and shards, the change kinds that skip steps, the
  * summary that needs every job) and that the push still picks its scope and checks. With them green, a spec CI alone runs
- * cannot go missing unseen. Each takes under half a minute and none loads the built dist, so no build runs before them. One that is
- * gone fails the proof, as `node --test` finds no such file.
+ * cannot go missing unseen. Each takes under half a minute and none loads the built dist, so no build runs before
+ * them. One that is gone fails the proof, as `node --test` finds no such file.
  */
 export const CI_WITNESS_SPECS: readonly string[] = [
   'tools/ci/change-kind-cli.test.ts',
