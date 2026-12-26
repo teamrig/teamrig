@@ -1832,6 +1832,43 @@ describe('RegisterPolicy.setStatus: the decision card', () => {
       const change = new RegisterPolicy(testConfig()).editCard(waiting(asking), 'lead', { card: { posts: testPosts({ sha256: 'b'.repeat(64) }) } }, undefined);
       assert.deepEqual(change.ok ? change.value.card : error(change), edited);
     });
+
+    describe('a post to a private place', () => {
+      const toAdvisory: DecisionCard = { ...approvalCard, posts: { ...TEST_POSTS, rows: [...TEST_POSTS.rows, ...testPosts({ kind: 'advisory', thread: 'ADV-ab12' }).rows] } };
+      const needsLocal = 'post 2 goes to a private place, so its card stands only on a task kept local: first teamrig update T1 --ref "local: <why>"';
+      const local = 'local: a private report';
+      const otherRefs = [null, 'gh:acme/shop#12', 'issue later: once it is fixed', 'asked in a call'];
+
+      it('is asked for only on a task kept local, and the refusal names the post alone', () => {
+        for (const ref of otherRefs) {
+          assert.equal(error(set({ ...TASK, ref }, { waits: ownerApproval, card: toAdvisory })), needsLocal, String(ref));
+        }
+        const asked = set({ ...TASK, ref: local }, { waits: ownerApproval, card: toAdvisory });
+        assert.deepEqual(asked.ok ? asked.value.card : error(asked), toAdvisory);
+      });
+
+      it('leaves a post to an issue as it was, on a task with a public issue too', () => {
+        assert.equal(error(set({ ...TASK, ref: 'gh:acme/shop#12' }, { waits: ownerApproval, card: asking })), 'allowed');
+      });
+
+      it('is held to it on a kept card, on one parked for the review and on a card edit', () => {
+        assert.equal(error(set(waiting(toAdvisory), { waits: ownerApproval, note: 'asked again' })), needsLocal, 'kept');
+        const parked: DecisionCard = { ...TEST_CARD, security: true, posts: toAdvisory.posts };
+        assert.equal(error(set(TASK, { waits: [{ kind: 'decision', who: 'lead' }], card: parked })), needsLocal, 'parked');
+        assert.equal(error(new RegisterPolicy(testConfig()).editCard(waiting(asking), 'alpha', { card: { posts: toAdvisory.posts } }, undefined)), needsLocal, 'edited');
+      });
+
+      it('keeps its task local while the card asks for it, whoever lifts the ref', () => {
+        const policy = new RegisterPolicy(testConfig());
+        const held = { ...waiting(toAdvisory), ref: local };
+        for (const ref of otherRefs) {
+          assert.equal(error(policy.update(held, 'alpha', { ref }, undefined, EMPTY)), 'post 2 of T1\'s card goes to a private place, so T1 keeps its "local:" ref while the card asks for it', String(ref));
+        }
+        assert.equal(error(policy.update(held, 'alpha', { ref: 'local: reworded' }, undefined, EMPTY)), 'allowed', 'another reason');
+        assert.equal(error(policy.update(held, 'alpha', { title: 'Answer the report' }, undefined, EMPTY)), 'allowed', 'another field');
+        assert.equal(error(policy.update({ ...waiting(asking), ref: local }, 'alpha', { ref: null }, undefined, EMPTY)), 'allowed', 'a card with no such post');
+      });
+    });
   });
 
   it('takes the same card again only with a new note', () => {

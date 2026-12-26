@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { TEST_POSTS, testPosts } from '../testing/owner-posts.ts';
-import { MAX_OWNER_POSTS, ownerPostsLines, ownerPostsProblem, parseOwnerPosts, sameOwnerPosts, type OwnerPost, type OwnerPosts } from './owner-posts.ts';
+import { invitedPostOf, MAX_OWNER_POSTS, ownerPostsLines, ownerPostsProblem, parseOwnerPosts, sameOwnerPosts, type OwnerPost, type OwnerPosts } from './owner-posts.ts';
 
 const [ROW] = TEST_POSTS.rows;
 assert.ok(ROW !== undefined);
@@ -134,5 +134,14 @@ describe('sameOwnerPosts and ownerPostsLines (T8018)', () => {
       `post 2: comment on advisory ADV-ab12 of acme/shop (forge) as Olive Owner (account 1001): /w/tasks/T5/reply.md, sha256 ${'a'.repeat(64)}`,
       'posts hold: 6 h from the answer',
     ]);
+  });
+});
+
+describe('invitedPostOf: a post only the people let into its place read (T8018)', () => {
+  it('names the first advisory by its number, and none among issues and change requests', () => {
+    const advisory: OwnerPost = { ...row, kind: 'advisory', thread: 'ADV-ab12' };
+    assert.equal(invitedPostOf({ rows: [row, advisory, { ...advisory, thread: 'ADV-cd34' }], hours: 24 }), 2);
+    assert.equal(invitedPostOf({ rows: [row, { ...row, kind: 'change-request' }], hours: 24 }), undefined);
+    assert.equal(invitedPostOf(undefined), undefined);
   });
 });

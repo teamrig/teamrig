@@ -64,12 +64,21 @@ const MAX_ACCOUNT_NAME = 128;
 const ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
-/** What each kind of place takes as its one thread. */
-const THREADS: Readonly<Record<OwnerPostKind, { readonly shape: RegExp; readonly words: string }>> = {
-  issue: { shape: THREAD_NUMBER, words: "an issue's number" },
-  'change-request': { shape: THREAD_NUMBER, words: "a change request's number" },
-  advisory: { shape: THREAD_ID, words: "an advisory's id" },
+/** What each kind of place takes as its one thread, and whether only the people let into it read what is posted there. */
+const THREADS: Readonly<Record<OwnerPostKind, { readonly shape: RegExp; readonly words: string; readonly invited: boolean }>> = {
+  issue: { shape: THREAD_NUMBER, words: "an issue's number", invited: false },
+  'change-request': { shape: THREAD_NUMBER, words: "a change request's number", invited: false },
+  advisory: { shape: THREAD_ID, words: "an advisory's id", invited: true },
 };
+
+/**
+ * The number of the first post that goes to a place only the people let into it read, or undefined: the task that asks
+ * for such a post stays off the tracker (RegisterPolicy), as its card names the place.
+ */
+export function invitedPostOf(posts: OwnerPosts | undefined): number | undefined {
+  const index = posts?.rows.findIndex((row) => THREADS[row.kind].invited) ?? -1;
+  return index === -1 ? undefined : index + 1;
+}
 
 /**
  * Why `posts` cannot stand on a card, or undefined: at least one row and at most MAX_OWNER_POSTS, each naming one

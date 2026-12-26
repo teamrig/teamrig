@@ -35,6 +35,7 @@ import type { OwnerProofRecord } from '../owner-proof/record.ts';
 import type { ProofState } from '../owner-proof/state.ts';
 import { roleHolding } from '../permissions/service-roles.ts';
 import type { OwnerAnswer } from './owner-answer.ts';
+import { invitedPostOf } from './owner-posts.ts';
 
 /** Team policy, applied on WRITE only: the parser accepts any well-formed history. */
 export type Verdict<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
@@ -933,11 +934,12 @@ export class RegisterPolicy {
   /**
    * What a card asking the owner (`owners`) must say besides its parts, and must not: no hand step in its text
    * (typedStepProblem); what it changes, on a test, measure or proof (proofProblem); the security verdict on it, on a
-   * security gate (securityProblem); why, on an owner's order; its gate, on a decision.
+   * security gate (securityProblem); why, on an owner's order; its gate, on a decision. A card parked on the leader for
+   * the reviewer's read, which asks no owner yet, is held to one of them: its posts' places (invitedPostProblem).
    */
   private ownerAsk(task: Task, owners: readonly PersonWait[], card: DecisionCard | null): Verdict<DecisionCard | null> {
-    const problem =
-      owners.length === 0 || card === null ? undefined : (this.typedStepProblem(task, card) ?? this.proofProblem(task, owners, card) ?? this.securityProblem(task, card));
+    const asked = owners.length === 0 || card === null ? undefined : (this.typedStepProblem(task, card) ?? this.proofProblem(task, owners, card) ?? this.securityProblem(task, card));
+    const problem = invitedPostProblem(task, card) ?? asked;
     if (problem !== undefined) {
       return refuse(problem);
     }
@@ -1604,7 +1606,7 @@ export class RegisterPolicy {
     const blocker = changes.priority === undefined && changes.after === undefined && changes.description === undefined ? undefined : blockerProblem(task, merged, treeTasks(state, elsewhere));
     const dated = changes.due === undefined || why !== null ? undefined : laterDueProblem(task, merged, treeTasks(state, elsewhere));
     const recorded = why === null ? text : [text, `Later because: ${why}`].filter((part) => part !== null).join(' ');
-    const problem = after ?? this.checkFields(merged, sourceRule, task) ?? blocker ?? dated ?? goals ?? this.checkText('note', recorded);
+    const problem = after ?? this.checkFields(merged, sourceRule, task) ?? liftedLocalProblem(task, changes) ?? blocker ?? dated ?? goals ?? this.checkText('note', recorded);
     return problem === undefined ? ok({ changes, note: recorded }) : refuse(problem);
   }
 
@@ -2154,6 +2156,24 @@ function loopProblem(id: string, other: string, tasks: ReadonlyMap<string, Task>
 /** Why a time to wait until (stored form) is refused, or undefined: it must be still to come. */
 function timeProblem(at: string, { now, zone }: Pick<StatusContext, 'now' | 'zone'>): string | undefined {
   return (parseDeadline(at, zone)?.getTime() ?? 0) > now.getTime() ? undefined : `time ${showStored(at, zone)} has passed: name a time to come`;
+}
+
+/**
+ * Why `card` may not stand on `task` (T8018), or undefined: a post to a place only the people let into it read is asked
+ * for on a task kept local alone, since any other ref can still be linked to a public issue without its owner's word.
+ * The words name the post by its number, never its place.
+ */
+function invitedPostProblem(task: Task, card: DecisionCard | null): string | undefined {
+  const post = invitedPostOf(card?.posts);
+  return post === undefined || isLocalRef(task.ref)
+    ? undefined
+    : `post ${post} goes to a private place, so its card stands only on a task kept local: first teamrig update ${task.id} --ref "${LOCAL_REF_PREFIX}<why>"`;
+}
+
+/** Why `changes` may not take `task` off its local ref, or undefined: its card asks for a post invitedPostProblem holds there. */
+function liftedLocalProblem(task: Task, changes: Partial<TaskFields>): string | undefined {
+  const post = changes.ref === undefined || isLocalRef(changes.ref) ? undefined : invitedPostOf(task.card?.posts);
+  return post === undefined ? undefined : `post ${post} of ${task.id}'s card goes to a private place, so ${task.id} keeps its "${LOCAL_REF_PREFIX.trim()}" ref while the card asks for it`;
 }
 
 /** True when `changes` point a task holding no issue ref at an issue: what issue migrate writes for each task it opens one for. */
