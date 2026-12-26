@@ -5,7 +5,7 @@ import { GIT_BUILTINS, GIT_VALUED_OPTIONS } from '../push-guard/invocations.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { ghRouteOf } from './gh-routes.ts';
 import { ghCallOf, mayBeGhCall, repoFlagValue, type GhCall } from './gh-writes.ts';
-import { changesVariable } from './variable-change.ts';
+import { changesVariable } from '../package-guard/variable-change.ts';
 
 /**
  * The exec guard's check on raw `gh` (T3002, T4819): on the team's GitHub repositories (`github.repos`) raw gh only

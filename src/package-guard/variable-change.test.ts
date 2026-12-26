@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { runsOf } from '../package-guard/programs.ts';
+import { runsOf } from './programs.ts';
 import type { ShellDialect } from '../push-guard/tokenizer.ts';
 import { changesVariable } from './variable-change.ts';
 

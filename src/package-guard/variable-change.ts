@@ -1,4 +1,4 @@
-import type { LineRuns } from '../package-guard/programs.ts';
+import type { LineRuns } from './programs.ts';
 import { programName } from '../push-guard/launchers.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 
