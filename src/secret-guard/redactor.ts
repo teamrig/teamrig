@@ -43,6 +43,12 @@ export const REDACT_CAP = 1_000_000;
 /** The accounts a kind names at most: enough to find whose secrets leaked, few enough for a task's description. */
 export const MAX_ACCOUNTS = 5;
 
+/** The levels of lists and records a changed answer keeps: far past any tool's answer, far short of what a host fails to print. */
+export const KEPT_LEVELS = 500;
+
+/** What stands in a changed answer for each list or record below its kept levels. */
+export const TOO_DEEP = `[withheld: nested more than ${KEPT_LEVELS} levels deep]`;
+
 /**
  * Replaces each secret in a tool's result before the model and the transcript see it (T1369 R7). Pass 1 scans the
  * string values up to the cap; pass 2 replaces every value found in EVERY string, so a token seen in `stdout` goes from
@@ -112,26 +118,43 @@ function isList(value: unknown): value is readonly unknown[] {
   return Array.isArray(value);
 }
 
-/** Every string value in `value`, a tool's answer, depth first, as the redactor scans them; keys are not values. */
+/**
+ * Every string value in `value`, a tool's answer, depth first, as the redactor scans them; keys are not values. The
+ * values still to read wait in a list of their own, so an answer of any depth is read to its end.
+ */
 export function answerTexts(value: unknown): string[] {
-  if (typeof value === 'string') return [value];
-  if (isList(value)) return value.flatMap(answerTexts);
-  return isRecord(value) ? Object.values(value).flatMap(answerTexts) : [];
+  const texts: string[] = [];
+  const waiting: unknown[] = [value];
+  while (waiting.length > 0) {
+    const next = waiting.pop();
+    if (typeof next === 'string') texts.push(next);
+    const items = isList(next) ? next : isRecord(next) ? Object.values(next) : [];
+    for (let index = items.length - 1; index >= 0; index -= 1) waiting.push(items[index]);
+  }
+  return texts;
 }
 
-/** The answer in its own shape, each string in it changed. */
+/**
+ * The answer in its own shape, each string in it changed. A list or record below `KEPT_LEVELS` is `TOO_DEEP` in the
+ * copy: a host prints the copy with `JSON.stringify`, which throws on an answer a few thousand levels deep.
+ */
 function mapAnswer(answer: ToolAnswer, change: (text: string) => string): ToolAnswer {
   if (typeof answer === 'string') return change(answer);
-  if (isList(answer)) return answer.map((item) => mapStrings(item, change));
-  return mapRecord(answer, change);
+  return isList(answer) ? mapList(answer, change, 1) : mapRecord(answer, change, 1);
 }
 
-function mapRecord(record: JsonRecord, change: (text: string) => string): JsonRecord {
-  return Object.fromEntries(Object.entries(record).map(([key, item]) => [key, mapStrings(item, change)]));
+/** `list` with its strings changed; it stands at `level`, the answer itself at 1. */
+function mapList(list: readonly unknown[], change: (text: string) => string, level: number): readonly unknown[] {
+  return list.map((item) => mapStrings(item, change, level + 1));
 }
 
-function mapStrings(value: unknown, change: (text: string) => string): unknown {
+function mapRecord(record: JsonRecord, change: (text: string) => string, level: number): JsonRecord {
+  return Object.fromEntries(Object.entries(record).map(([key, item]) => [key, mapStrings(item, change, level + 1)]));
+}
+
+function mapStrings(value: unknown, change: (text: string) => string, level: number): unknown {
   if (typeof value === 'string') return change(value);
-  if (isList(value)) return value.map((item) => mapStrings(item, change));
-  return isRecord(value) ? mapRecord(value, change) : value;
+  if (!isList(value) && !isRecord(value)) return value;
+  if (level > KEPT_LEVELS) return TOO_DEEP;
+  return isList(value) ? mapList(value, change, level) : mapRecord(value, change, level);
 }
