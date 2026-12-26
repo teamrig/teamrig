@@ -53,6 +53,7 @@ export function iterm2Port(deps: TerminalDeps): TerminalPort {
         // `write text` takes shell text, so every argument is quoted.
         args: [...script(request.focus), shellCommand('darwin', request.folder, request.argv), request.title],
         cwd: request.folder,
+        env: deps.env,
         mode: 'exit',
       });
       switch (outcome.kind) {

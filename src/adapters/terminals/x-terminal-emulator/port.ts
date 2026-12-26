@@ -18,6 +18,7 @@ export function xTerminalEmulatorPort(deps: TerminalDeps): TerminalPort {
         command: 'x-terminal-emulator',
         args: ['-T', request.title, '-e', ...request.argv],
         cwd: request.folder,
+        env: deps.env,
         mode: 'spawn',
       });
       switch (outcome.kind) {

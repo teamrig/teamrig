@@ -6,13 +6,14 @@ import { FakeProcesses } from '../../../testing/fake-processes.ts';
 import { konsolePort } from './port.ts';
 
 const PANE: PaneOpen = { title: 'worker [p1]', folder: '/work/my repo', argv: ['claude', '--resume'], window: undefined, focus: 'take', identity: {}, wakeToken: 'token' };
+const ENV = { PATH: '/bin' };
 
 describe('the Konsole port', () => {
   it('opens a tab in its folder, the command as separate arguments, the launcher being the window itself', async () => {
     const processes = new FakeProcesses().onStart('konsole', { kind: 'started', end: 'spawned' });
-    assert.deepEqual(await konsolePort(terminalDeps({ processes })).open(PANE), { kind: 'opened', pane: 'worker [p1]' });
+    assert.deepEqual(await konsolePort(terminalDeps({ processes, env: ENV })).open(PANE), { kind: 'opened', pane: 'worker [p1]' });
     assert.deepEqual(processes.started, [
-      { command: 'konsole', args: ['--new-tab', '--workdir', '/work/my repo', '-e', 'claude', '--resume'], cwd: '/work/my repo', mode: 'spawn' },
+      { command: 'konsole', args: ['--new-tab', '--workdir', '/work/my repo', '-e', 'claude', '--resume'], cwd: '/work/my repo', env: ENV, mode: 'spawn' },
     ]);
   });
 

@@ -56,6 +56,7 @@ async function openOnWindows(deps: TerminalDeps, request: PaneOpen): Promise<Ope
     command: comSpecOf(deps.env),
     args: ['/d', '/c', 'start', '', conhostOf(deps.env), '--headless', ...request.argv],
     cwd: request.folder,
+    env: deps.env,
     mode: 'spawn',
   });
   return answerOf(outcome, request.title, 'cmd is not installed');
@@ -71,6 +72,7 @@ async function openWithTmux(deps: TerminalDeps, request: PaneOpen): Promise<Open
     command: 'tmux',
     args: ['new-session', '-d', '-s', session, '-c', request.folder, ...request.argv],
     cwd: request.folder,
+    env: deps.env,
     mode: 'exit',
   });
   return answerOf(outcome, session, 'tmux is not installed, which a headless session needs on this system');

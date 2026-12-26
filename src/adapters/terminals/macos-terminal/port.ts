@@ -27,6 +27,7 @@ export function macosTerminalPort(deps: TerminalDeps): TerminalPort {
         // `do script` takes shell text: the only launcher that does, so every argument is quoted.
         args: [...script(request.focus), shellCommand('darwin', request.folder, request.argv)],
         cwd: request.folder,
+        env: deps.env,
         mode: 'exit',
       });
       switch (outcome.kind) {

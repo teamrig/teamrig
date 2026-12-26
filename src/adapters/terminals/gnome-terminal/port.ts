@@ -17,6 +17,7 @@ export function gnomeTerminalPort(deps: TerminalDeps): TerminalPort {
         command: 'gnome-terminal',
         args: ['--tab', `--working-directory=${request.folder}`, '--', ...request.argv],
         cwd: request.folder,
+        env: deps.env,
         mode: 'exit',
       });
       switch (outcome.kind) {

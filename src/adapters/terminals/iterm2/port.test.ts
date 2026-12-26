@@ -6,6 +6,7 @@ import { FakeProcesses } from '../../../testing/fake-processes.ts';
 import { iterm2Port } from './port.ts';
 
 const PANE: PaneOpen = { title: 'worker [p1]', folder: '/work/my repo', argv: ['claude', "it's"], window: undefined, focus: 'take', identity: {}, wakeToken: 'token' };
+const ENV = { PATH: '/bin' };
 
 /** The AppleScript lines of an osascript run, each the argument after a `-e`. */
 function lines(args: readonly string[]): readonly string[] {
@@ -15,10 +16,11 @@ function lines(args: readonly string[]): readonly string[] {
 describe('the iTerm2 port', () => {
   it('opens a tab that runs the command as quoted shell text and is named by the title, both handed to AppleScript as run arguments', async () => {
     const processes = new FakeProcesses().onStart('osascript', { kind: 'started', end: 'exited' });
-    assert.deepEqual(await iterm2Port(terminalDeps({ platform: 'darwin', processes })).open(PANE), { kind: 'opened', pane: 'worker [p1]' });
+    assert.deepEqual(await iterm2Port(terminalDeps({ platform: 'darwin', processes, env: ENV })).open(PANE), { kind: 'opened', pane: 'worker [p1]' });
     const [started] = processes.started;
     assert.equal(started?.command, 'osascript');
     assert.equal(started?.cwd, '/work/my repo');
+    assert.deepEqual(started?.env, ENV);
     assert.equal(started?.mode, 'exit');
     assert.deepEqual(started?.args.slice(-2), ["cd '/work/my repo' && 'claude' 'it'\\''s'", 'worker [p1]']);
     const script = lines(started?.args ?? []);

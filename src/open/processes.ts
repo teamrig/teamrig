@@ -7,6 +7,8 @@ export interface ProgramRequest {
   readonly command: string;
   readonly args: readonly string[];
   readonly cwd: string;
+  /** The variables it runs with, and no others: it never falls back to this process's own, which may name a session. */
+  readonly env: Env;
 }
 
 /**
@@ -33,7 +35,6 @@ export type StartOutcome =
   | { readonly kind: 'failed'; readonly error: string };
 
 export interface RunRequest extends ProgramRequest {
-  readonly env: Env;
   /**
    * For `run` only: the most characters of the program's error output to keep, still shown on this process's stderr as
    * it comes, so a caller can save why a program in a window that closes with it failed (T5404). Without it the
@@ -119,7 +120,7 @@ function startUntilExit(request: StartRequest, waitMs: number): Promise<StartOut
     let child;
     try {
       // Shown on purpose: an `exit` launcher opens the session's terminal window or tab.
-      child = spawn(request.command, request.args, { cwd: request.cwd, stdio: ['ignore', 'ignore', 'pipe'] });
+      child = spawn(request.command, request.args, { cwd: request.cwd, env: request.env, stdio: ['ignore', 'ignore', 'pipe'] });
     } catch (error) {
       resolve(outcomeOfError(error));
       return;
@@ -151,7 +152,7 @@ function startDetached(request: ProgramRequest): Promise<StartOutcome> {
     let child;
     try {
       // Shown on purpose: a `spawn` launcher is the new window.
-      child = spawn(request.command, request.args, { cwd: request.cwd, detached: true, stdio: 'ignore' });
+      child = spawn(request.command, request.args, { cwd: request.cwd, env: request.env, detached: true, stdio: 'ignore' });
     } catch (error) {
       resolve(outcomeOfError(error));
       return;

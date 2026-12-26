@@ -469,6 +469,14 @@ describe('teamrig ui', () => {
         assert.deepEqual(processes.ran, []);
       });
 
+      it("hands neither the window nor the split the mark of an agent's run, as the person works there", async () => {
+        const { processes } = opening();
+        const result = await starting(IN_TMUX).run(['ui', '--mode', 'both'], { processes, env: { ...TMUX_ENV, CLAUDECODE: '1' }, interactive: false });
+        assert.equal(result.code, 0);
+        const own = { TEAMRIG_HOME: KIT, ...TMUX_ENV };
+        assert.deepEqual(processes.started.map((started) => started.env), [own, own]);
+      });
+
       it('window falls back to a tab beside the session when no window opens', async () => {
         const processes = new FakeProcesses();
         const config = { ...TEAM, open: { terminal: 'gnome-terminal' } };
