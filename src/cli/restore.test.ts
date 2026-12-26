@@ -260,6 +260,20 @@ describe('teamrig restore run', () => {
     assert.doesNotMatch(await logOf(kit), /tab opened/, 'a run by hand is not in its tab');
   });
 
+  it('reopens each session in a console window of its own on a Windows host with no Windows Terminal, as staggered as tabs (T3272)', async () => {
+    const kit = await restoreKit();
+    const processes = new FakeProcesses().onStart('cmd.exe', { kind: 'started', end: 'exited' });
+    const result = await kit.run(['restore', 'run'], machine(kit, processes));
+    okResult(result);
+    const windows = processes.started.filter(({ command }) => command === 'cmd.exe').map(({ args }) => args.at(-1) ?? '');
+    assert.equal(windows.length, 2);
+    const [alpha = '', notes = ''] = windows;
+    assert.ok(alpha.includes('"[app] alpha"') && alpha.includes(ALPHA) && !alpha.includes(NOTES), alpha);
+    assert.ok(notes.includes('"notes"') && notes.includes(NOTES) && !notes.includes(ALPHA), notes);
+    assert.deepEqual(kit.clock.sleeps, [TAB_STAGGER_MS]);
+    assert.match(await logOf(kit), new RegExp(`run: opened ${ALPHA} .*; windows-console opened it\\n`));
+  });
+
   it('reopens each session in the host it ran in, its launch and resume lines naming it (T5059)', async () => {
     const codex = { host: 'codex-cli' };
     const kit = await restoreKit([entry(ALPHA, 1, { team: 'app', session: 'alpha', ...codex }), entry(NOTES, 2, { state: 'working', pid: REUSED_PID, ...codex })]);
