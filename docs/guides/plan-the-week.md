@@ -14,6 +14,10 @@ Every command is in [commands](../../plugins/teamrig/skills/teamrig-guide/comman
 
 ## The week plan
 
+<!-- describes: src/register/ranking.ts, src/register/score.ts, src/register/park.ts, src/register/plan.ts,
+  src/register/fit.ts, src/register/over-size.ts, src/register/goals.ts, src/register/goal-slices.ts,
+  src/register/slice-late.ts, src/budget/rollup-use.ts -->
+
 A week is named by the date of its first day. The lead tags the tasks the team will do that week, and sizes each
 one: what it still costs, in percent of the weekly usage limit. Only the lead and a task's owner change its week.
 
@@ -72,6 +76,9 @@ teamrig plan                                       # the week in force, grouped 
 More in [week plans](../../plugins/teamrig/skills/teamrig-guide/tasks.md#week-plans).
 
 ## The daily budget
+
+<!-- describes: src/budget/pace.ts, src/budget/parts.ts, src/budget/pause.ts, src/budget/lift.ts, src/budget/cut.ts,
+  src/budget/extra.ts, src/budget/resets.ts, src/budget/class-spend.ts -->
 
 The week is paced, not rationed by hand. `teamrig budget` measures each session's use from the Claude Code
 transcripts in W, weighted tokens (a helper's at `budget.subagentWeight`), and shows the week against its pace
@@ -142,6 +149,8 @@ Week: 31.0% used at 12:00 IDT (status line); the pace line is at 28.6%: 2.4 poin
   patterns and `--misses` the rule misses per session.
 
 ## Bursts
+
+<!-- describes: src/budget/burst.ts -->
 
 A burst is a time-boxed scale-out for when the week will end with tokens unspent, or work must land by a time.
 For its time, each session in it gets a daily budget of at least the burst's floor and may run more helpers at

@@ -27,6 +27,8 @@ Each hook, and every line it refuses with its fix, is in
 
 ## Safe pushes
 
+<!-- describes: src/hooks/push-guard.ts, src/push-guard/push.ts, src/push-guard/commit-size.ts -->
+
 Before Claude runs a `git push`, teamrig reads the command and refuses it, naming the route to take, when it would change a
 protected branch (by default `main` and `master`, set in `pushGuard.protectedBranches`; an empty list guards nothing).
 
@@ -156,6 +158,8 @@ Many sessions merge their branches one at a time through teamrig's delivery comm
 
 ## Skipped hooks
 
+<!-- describes: src/push-guard/hook-skips.ts -->
+
 A repository's git hooks are its own checks, so a commit or push run without them ships what they would have
 stopped. Before each Bash or PowerShell command, the push guard's hook also refuses a git command run without them:
 `--no-verify` on `git commit`, `push`, `merge`, `pull`, `rebase`, `am` or `send-email` (and `-n` where it means the
@@ -167,6 +171,9 @@ A word only known when the line runs that may do the same, such as `$FLAGS` wher
 keeps `deny`. A rule in a team's instructions can be missed; the guard holds it on every line.
 
 ## Unvetted packages
+
+<!-- describes: src/hooks/package-guard.ts, src/hooks/install-guard.ts, src/package-guard/**,
+  src/merge/license-check.ts -->
 
 A package runner can fetch a package and run it in one step, outside the project's lockfile, so nobody vetted the
 version that runs (a helper's `npx eslint` once did). Before each Bash or PowerShell command, the package guard reads
@@ -201,6 +208,9 @@ the two safe routes: remove the link itself (`rm <link>`, never a recursive dele
 install a copy; or install in the checkout that owns the folder.
 
 ## Secrets kept out of the conversation
+
+<!-- describes: src/hooks/secret-guard.ts, src/hooks/secret-redact.ts, src/hooks/prompt-secret.ts,
+  src/secret-guard/redactor.ts, src/secret-guard/incidents.ts, src/secret-guard/fixtures.ts -->
 
 A secret printed into a session stays in its transcript and in every prompt after it. Before each Bash, PowerShell,
 Read or Grep call, the secret guard reads the call (a shell line with the push guard's parser) and refuses one that
@@ -291,6 +301,8 @@ uses a secret by its name or file instead of its value
 
 ## Secrets kept out of commits
 
+<!-- describes: src/secret-guard/commit-scan.ts, src/secret-guard/push-range.ts, src/cli/commands/secrets.ts -->
+
 A secret committed stays in the repository's history, and once pushed, on its host too, whoever made the commit.
 `teamrig secrets` scans what git is about to record, for a repository's own git hooks to call:
 
@@ -316,6 +328,8 @@ cut line too ([the command](../../plugins/teamrig/skills/teamrig-guide/commands.
 
 ## Database writes after a preview
 
+<!-- describes: src/hooks/db-write-guard.ts, src/db-write-guard/** -->
+
 A write to a database run by hand cannot be taken back like a code change, so it should follow counts or a preview
 you have seen. Before each Bash or PowerShell call, the db-write guard reads the line (with the push guard's parser)
 and refuses one that writes, naming the count or dry run to show you first: SQL that changes data or its schema through `psql`, `mysql`, `mariadb` or
@@ -332,6 +346,9 @@ records the write for you and goes on. A write you approve and want reviewed run
 ([what it cannot see](../../plugins/teamrig/skills/teamrig-guide/hooks.md#before-a-shell-command-the-db-write-guard)).
 
 ## Privileged commands on review
+
+<!-- describes: src/hooks/exec-guard.ts, src/cli/commands/exec.ts, src/exec/review.ts, src/exec/request.ts,
+  src/exec/runtime-pin.ts -->
 
 Some commands are hard to undo: a write to a database, a call to a live route, a command in a running pod, a change
 to a cluster or a write to an outside service. teamrig runs one only after a reviewer approves that one run. The
@@ -386,6 +403,8 @@ once, then the security reviewer (or you) runs `teamrig exec approve P<n>` on it
 
 ## Hand steps you run yourself
 
+<!-- describes: src/hooks/hand-step-lint.ts, src/register/hand-step.ts -->
+
 Some steps only you can take: a line pasted into a settings or guard file, a grant, a key. Code a session types into
 the chat for you to paste is code nobody reviewed, and it can change between the review and your paste. So the core
 rules (rule 11) give you such a step only as a file the security reviewer audited (another session, when the team has
@@ -396,6 +415,8 @@ you the audited file instead ([a hand step typed into the
 reply](../../plugins/teamrig/skills/teamrig-guide/hooks.md#end-of-a-turn-a-hand-step-typed-into-the-reply)).
 
 ## Who did what
+
+<!-- describes: src/acts/act-log.ts, src/cli/commands/audit.ts -->
 
 Every teamrig command that changes something is a line of the team's `state/acts.jsonl`, refusals and failures too:
 when it ran and for how long, the session it named, whether an agent ran it (by its host's mark, such as
@@ -411,6 +432,8 @@ folder, the log tells you what happened on the routine routes; a script running 
 
 ## Reads without a prompt
 
+<!-- describes: src/hooks/readonly-shell.ts, src/readonly-shell/** -->
+
 Claude Code asks before a shell line its settings do not allow, and a settings rule matches only a command's start,
 so it cannot tell `grep x f` from `grep x f > out.txt`. With `readonlyShell.enabled`, a hook reads the whole line
 (Bash with the push guard's parser) and allows it when every command in it provably only reads: known readers, git
@@ -421,6 +444,8 @@ Windows a Bash line must only read both as written and with its backslash runs h
 hands it to bash ([what it cannot see](../../plugins/teamrig/skills/teamrig-guide/hooks.md#before-a-shell-command-the-read-only-allow)).
 
 ## A guard that breaks
+
+<!-- describes: src/cli/guard-*.ts -->
 
 Claude Code runs a tool call whose hook crashed or timed out, so a broken guard would let through the very line it
 exists to stop. teamrig's guards fail closed instead: when one cannot load, throws, hangs (even in a loop that never

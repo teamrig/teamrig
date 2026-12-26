@@ -14,6 +14,8 @@ Every command is in [commands](../../plugins/teamrig/skills/teamrig-guide/comman
 
 ## Who is on the team
 
+<!-- describes: src/hiring/**, src/config/tree.ts, src/inbox/reach.ts -->
+
 A team is a list of sessions with one lead, and a lead may also lead child teams, each with a lead and a task list
 of its own; each session learns at start who it is and whom to message.
 
@@ -115,6 +117,9 @@ at most `resumeMaxTokens` (250,000) and it was idle at most `resumeMaxIdleDays` 
 goes on in it. Else `teamrig open <id>` starts it fresh, its first prompt sending it to the handover.
 
 ## Setting up a team
+
+<!-- describes: src/setup/team-create.ts, src/setup/setup-task.ts, src/cli/commands/team-split.ts,
+  src/cli/commands/team-split-write.ts -->
 
 You tell Claude in any tab what you want the team to do: building, research, writing or any other work, for example
 "Price our new plan: one session gathers competitors' prices, one models price points, one drafts the

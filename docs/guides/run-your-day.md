@@ -17,6 +17,9 @@ meeting in the [daily-meeting skill](../../plugins/teamrig/skills/daily-meeting/
 
 ## The daily meeting
 
+<!-- describes: src/meeting/agenda.ts, src/meeting/decision-order.ts, src/meeting/panel.ts, src/meeting/spotlight.ts,
+  src/meeting/status-line.ts, src/meeting/quiet.ts, src/decisions/batch.ts -->
+
 Once a day the lead meets you: what got done, what is late, and each decision that waits on you, as a card you can
 decide from alone. At your first message of the day, or when you ask, the lead runs
 `teamrig meeting start --session lead`, which prints the agenda in one call:
@@ -92,6 +95,8 @@ its waits, and those of the teams under it, out of `DECISIONS`, with one line co
 
 ## Never stuck on a question
 
+<!-- describes: src/hooks/picker-guard.ts -->
+
 Claude Code's question picker stops a session until the person answers, and the owner may be away for hours, so a
 session waiting on one task's decision moves none of its other tasks. With `pickerGuard.enabled`, on unless a team
 sets it false, a hook refuses the
@@ -104,6 +109,9 @@ stays allowed
 ([the picker guard](../../plugins/teamrig/skills/teamrig-guide/hooks.md#before-a-question-the-picker-guard)).
 
 ## No prompt while nobody answers
+
+<!-- describes: src/hooks/permission.ts, src/hooks/route-allow.ts, src/hooks/rerun-forms.ts,
+  src/hooks/call-refusal.ts -->
 
 A permission prompt holds a session until a human answers it; overnight that is hours of a session doing nothing.
 No teamrig hook ever asks a person: what the push and db-write guards, the commit, package and
@@ -129,6 +137,9 @@ paths or words, when named). The reviewer judges it safe or a false flag, and fo
 the guard rule or the session's guideline changes. `prompts.refusalTriage: off` turns the lines off.
 
 ## Notes between sessions
+
+<!-- describes: src/inbox/inbox.ts, src/inbox/inject.ts, src/inbox/marks.ts, src/inbox/shown.ts,
+  src/inbox/reach.ts -->
 
 A note is one line added to the receiver's inbox file; the receiver hears of it at its next prompt.
 
@@ -167,6 +178,9 @@ sequenceDiagram
   a task not picked up.
 
 ## Waking on urgent work
+
+<!-- describes: src/wake/decide.ts, src/wake/day-start.ts, src/wake/exempt.ts, src/wake/prompts.ts,
+  src/wake/schedule.ts, src/mod/wake-hand.ts -->
 
 An idle session sees new work only at its next prompt. When urgent work is handed to one, teamrig's mod wakes it: it
 sends the session a prompt through Claude Code's own call for one, as the teamrig plugin, and the session takes a

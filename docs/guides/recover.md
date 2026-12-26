@@ -16,6 +16,10 @@ Every command is in [commands](../../plugins/teamrig/skills/teamrig-guide/comman
 
 ## After a crash or a reboot
 
+<!-- describes: src/restore/run.ts, src/restore/plan.ts, src/restore/api-error.ts, src/restore/limit-resume.ts,
+  src/restore/login.ts, src/restore/logon.ts, src/restore/shortcut.ts, src/restore/launcher-refresh.ts,
+  src/tabs/prompt-hold.ts -->
+
 A shutdown, a reboot or a crash kills every Claude Code tab at once. teamrig puts them back: the `hook restore-track`
 hook records every Claude Code session on the machine, in a team or not, and `teamrig restore run` reopens each one
 the shutdown interrupted, in its folder (the worktree it went into, where Claude Code files its transcript) and at
@@ -97,6 +101,8 @@ teamrig restore run      # reopen the sessions the last shutdown killed
   nothing.
 
 ## A fresh context
+
+<!-- describes: src/refresh/**, src/mod/refresh-hand.ts, src/mod/clear-hand.ts -->
 
 A long session gets slow and costly, and what it was told early on fades. teamrig lets it start again at a task
 boundary without losing the thread.
@@ -201,6 +207,8 @@ sequenceDiagram
 
 ## The turn log
 
+<!-- describes: src/turn-log/** -->
+
 A refresh, by hand or automatic, wipes what the tab showed. So teamrig keeps each session's prompts and replies
 for a day, for the task pane to show: one file per session and UTC hour,
 `state/turn-log/<session>/<YYYY-MM-DDTHH>.jsonl`, one JSON line per prompt you sent, per reply the session wrote
@@ -213,6 +221,8 @@ parses each line with teamrig's own `parseEntry` (from `src/read/index.ts`, in
 [room for other tools](../how-it-works.md#room-for-other-tools)).
 
 ## A kit that will not start
+
+<!-- describes: src/kit/launcher.ts, src/kit/kit-versions.ts -->
 
 teamrig on your PATH runs the kit launcher (`bin/teamrig.mjs` in the kit home, `~/.teamrig`, or `$TEAMRIG_HOME` when
 set), which checks the current version's files before it runs them. The launcher of every release before 0.563.1
