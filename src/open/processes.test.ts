@@ -123,6 +123,20 @@ describe('nodeProcesses', () => {
     assert.deepEqual(outcome, windows ? { kind: 'failed', error: 'exited with code 7' } : { kind: 'started', end: 'exited' });
   });
 
+  it('counts a launcher that exits 0 as exited while the window it opened still holds its stderr (T3272)', async () => {
+    const open = join(DIR, 'window-open.txt');
+    writeFileSync(open, '');
+    // The window ends once this file is gone, or by itself past the launcher's wait, so a wait for its stderr reads as running.
+    const window = `const end = Date.now() + 60000; setInterval(() => { if (!require("node:fs").existsSync(${JSON.stringify(open)}) || Date.now() > end) process.exit(0); }, 50)`;
+    const launcher = `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(window)}], { detached: true, stdio: ["ignore", "ignore", "inherit"], windowsHide: true }).once("spawn", () => process.exit(0))`;
+    const patient = nodeProcesses({ exitWaitMs: 30_000 });
+    try {
+      assert.deepEqual(await patient.start({ command: NODE, args: ['-e', launcher], cwd: TEMP, mode: 'exit' }), { kind: 'started', end: 'exited' });
+    } finally {
+      rmSync(open);
+    }
+  });
+
   it('counts a launcher still running after the wait as started and running', async () => {
     const quick = nodeProcesses({ exitWaitMs: 50 });
     assert.deepEqual(await quick.start({ command: NODE, args: ['-e', 'setTimeout(() => {}, 1500)'], cwd: TEMP, mode: 'exit' }), { kind: 'started', end: 'running' });

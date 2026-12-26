@@ -118,7 +118,11 @@ export function exitText(code: number | null, stderr: string): string {
   return first === '' ? why : `${why}: ${first.slice(0, ERROR_TEXT_MAX)}`;
 }
 
-/** An `exit` launcher: waits for its exit code, or treats it as started once it outlives the wait. */
+/**
+ * An `exit` launcher: waits for its exit code, or treats it as started once it outlives the wait. Exit 0 ends the wait
+ * at once: the window it opened may have inherited its stderr, which then closes only with that window. Another code
+ * waits for the close, as the pipe may still hold the reason.
+ */
 function startUntilExit(request: StartRequest, waitMs: number): Promise<StartOutcome> {
   return new Promise((resolve) => {
     let child;
@@ -147,9 +151,18 @@ function startUntilExit(request: StartRequest, waitMs: number): Promise<StartOut
       clearTimeout(timer);
       resolve(outcomeOfError(error));
     });
+    child.once('exit', (code) => {
+      if (code === 0) {
+        clearTimeout(timer);
+        child.stderr.destroy();
+        resolve({ kind: 'started', end: 'exited' });
+      }
+    });
     child.once('close', (code) => {
       clearTimeout(timer);
-      resolve(code === 0 ? { kind: 'started', end: 'exited' } : { kind: 'failed', error: exitText(code, stderr) });
+      if (code !== 0) {
+        resolve({ kind: 'failed', error: exitText(code, stderr) });
+      }
     });
   });
 }
