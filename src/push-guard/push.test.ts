@@ -1342,3 +1342,25 @@ describe('evaluatePushes in a working folder that does not exist (#3642)', () =>
     }
   });
 });
+
+describe('evaluatePushes: a search path for cd', () => {
+  it('asks when a push follows a relative cd that the search path may take elsewhere', () => {
+    expectRows([
+      ['CDPATH=/srv; cd sub; git push origin HEAD', 'ask', 'doubt'],
+      ['CDPATH=/srv cd sub; git push origin HEAD', 'ask', 'doubt'],
+      ['export CDPATH=/srv && cd sub && git push origin HEAD', 'ask', 'doubt'],
+      ['CDPATH=/srv; bash -c "cd sub; git push origin HEAD"', 'ask', 'doubt'],
+      ['CDPATH=/srv; if true; then cd sub; fi; git push origin HEAD', 'ask', 'doubt'],
+    ]);
+  });
+
+  it('judges the folder as before where the search path plays no part', () => {
+    expectRows([
+      ['cd sub; git push origin HEAD', 'allow'],
+      ['CDPATH=/srv; cd ./sub; git push origin HEAD', 'allow'],
+      ['CDPATH=/srv; cd /abs; git push origin HEAD', 'allow'],
+      ['CDPATH=/srv; CDPATH=; cd sub; git push origin HEAD', 'allow'],
+      ['CDPATH=/srv; git push origin HEAD', 'allow'],
+    ]);
+  });
+});

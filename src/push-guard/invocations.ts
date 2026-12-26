@@ -5,6 +5,7 @@ import { isAssignment, launch, programName, staticWord, type Assignment, type La
 import { bashNativeWord, Location, resolveDir } from './location.ts';
 import { splitGitAlias } from './program-split.ts';
 import { recordProseWords } from './record-commands.ts';
+import { commandRun } from './search-path.ts';
 import { redirectsInput, stdinUse } from './stdin.ts';
 import { parseHeldText, parseShell, splitCommands, type ShellCommand, type ShellDialect, type ShellParse, type ShellWord } from './tokenizer.ts';
 import { resolveLiteralVariables } from './variables.ts';
@@ -608,7 +609,7 @@ class GitInvocationFinder {
   }
 
   find(command: string): GitInvocations {
-    this.visitScript(staticWord(command), this.context.dialect, new Location(this.context.cwd, this.context.home), 0);
+    this.visitScript(staticWord(command), this.context.dialect, this.startIn(this.context.cwd), 0);
     if (this.budget.left < 0) {
       this.doubt('it nests more commands than the guard reads in one line', false);
     }
@@ -622,6 +623,11 @@ class GitInvocationFinder {
   private spendRead(): boolean {
     this.budget.left -= 1;
     return this.budget.left >= 0;
+  }
+
+  /** A shell's location in `dir`, which follows the search path a line sets. */
+  private startIn(dir: string | undefined): Location {
+    return new Location(dir, this.context.home, undefined, 'clear');
   }
 
   private doubt(reason: string, gated: boolean): void {
@@ -694,7 +700,7 @@ class GitInvocationFinder {
         pipeText = command.redirections.some((redirection) => WRITE_REDIRECTION.test(redirection.operator)) ? undefined : echoedText(command.words);
         pipeSplit = splitHere;
       }
-      location.enter(command.subshells);
+      location.enter(command.subshells, commandRun(commands, index));
       if (dialect === 'bash') {
         this.noteLaterCode(command, stdin, location, depth);
       }
@@ -1091,14 +1097,14 @@ class GitInvocationFinder {
         return;
       case 'bisect':
         if (args[0]?.text === 'run' && args.length > 1) {
-          this.visitCommand(args.slice(1), 'bash', new Location(dir, this.context.home), depth + 1);
+          this.visitCommand(args.slice(1), 'bash', this.startIn(dir), depth + 1);
         }
         return;
       case 'filter-branch':
         args.forEach((arg, index) => {
           const filter = args[index + 1];
           if (FILTER_OPTIONS.has(arg.text) && filter !== undefined) {
-            this.visitScript(filter, 'bash', new Location(undefined, this.context.home), depth + 1);
+            this.visitScript(filter, 'bash', this.startIn(undefined), depth + 1);
           }
         });
     }
@@ -1141,7 +1147,7 @@ class GitInvocationFinder {
     this.mention(value);
     if (value.startsWith('!')) {
       const script = [value.slice(1), ...args.map(shellQuote)].join(' ');
-      this.inheriting(state.hooksOverride, false, () => this.visitScript(staticWord(script), 'bash', new Location(repoDir, this.context.home), depth + 1));
+      this.inheriting(state.hooksOverride, false, () => this.visitScript(staticWord(script), 'bash', this.startIn(repoDir), depth + 1));
       return;
     }
     const expanded = splitGitAlias(value);
@@ -1171,7 +1177,7 @@ class GitInvocationFinder {
       index += 1;
     }
     const command = args.slice(index);
-    const location = new Location(undefined, this.context.home);
+    const location = this.startIn(undefined);
     const [only] = command;
     if (command.length === 1 && only !== undefined) {
       this.visitScript(only, 'bash', location, depth + 1);
@@ -1192,7 +1198,7 @@ class GitInvocationFinder {
         command = { text: word.text.slice(2), dynamic: word.dynamic };
       }
       if (command !== undefined) {
-        this.visitScript(command, 'bash', new Location(dir, this.context.home), depth + 1);
+        this.visitScript(command, 'bash', this.startIn(dir), depth + 1);
       }
     }
   }

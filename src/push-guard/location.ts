@@ -1,4 +1,5 @@
 import * as nodePath from 'node:path';
+import { searchPathAfter, searchPathFor, skipsSearchPath, unblocked, UNSURE_RUN, type CommandRun, type SearchPath } from './search-path.ts';
 import type { ShellDialect, ShellWord } from './tokenizer.ts';
 
 /** The folder state of one shell: the top-level shell, or one bash subshell. Undefined marks a folder only known when the line runs. */
@@ -10,6 +11,10 @@ interface Frame {
   previous: string | undefined;
   /** The `pushd` stack, newest last. */
   stack: (string | undefined)[];
+  /** Whether this shell has a search path for `cd`. */
+  search: SearchPath;
+  /** True once a block or a function's body opened in this shell: a command after it may never run, so it clears no search path. */
+  inBlock: boolean;
 }
 
 const CHANGE_DIR: Readonly<Record<ShellDialect, ReadonlySet<string>>> = {
@@ -36,20 +41,19 @@ const BASH_ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/;
 /** A simple command as the folder reader takes it, without what bash allows before a builtin's name. */
 interface BareCommand {
   readonly words: readonly ShellWord[];
-  /** The variables assigned before the command, which hold for that command only. */
-  readonly bound: ReadonlySet<string>;
+  /** The assignments before the command, which hold for that command only. */
+  readonly assignments: readonly ShellWord[];
   /** True behind `command`: bash runs its builtin there, while zsh runs a program, which moves no shell. */
   readonly unsure: boolean;
 }
 
 /** `words` past the assignments, `builtin` and `command` that leave a bash folder command a folder command. */
 function bareCommand(words: readonly ShellWord[]): BareCommand {
-  const bound = new Set<string>();
   let at = 0;
-  for (let name = assignedName(words[at]); name !== undefined; name = assignedName(words[at])) {
-    bound.add(name);
+  while (assignedName(words[at]) !== undefined) {
     at += 1;
   }
+  const assignments = words.slice(0, at);
   let unsure = false;
   for (let prefix = words[at]; prefix?.dynamic === false && (prefix.text === 'builtin' || prefix.text === 'command'); prefix = words[at]) {
     unsure ||= prefix.text === 'command';
@@ -59,7 +63,7 @@ function bareCommand(words: readonly ShellWord[]): BareCommand {
       at += 1;
     }
   }
-  return { words: words.slice(at), bound, unsure };
+  return { words: words.slice(at), assignments, unsure };
 }
 
 /** The variable a bash assignment word sets; undefined for any other word. */
@@ -144,6 +148,10 @@ function driveOf(path: string | undefined): string | undefined {
  * and `Pop-Location` move it. Each bash subshell (`( )`, `$( )`) gets its own copy, so a `cd` inside one never
  * moves the commands after it; a nested shell (`bash -c`) starts from a {@link child}. Every folder it gives,
  * the start folder and home included, is resolved and normalised.
+ *
+ * A location started with a `search` other than `ignored` also follows bash's search path (`CDPATH`): while one is
+ * set, a relative `cd` may land in any folder it names, so the folder is unknown. Clearing it counts only where the
+ * command surely runs, which {@link enter} is told.
  */
 export class Location {
   private frames: Frame[];
@@ -151,10 +159,12 @@ export class Location {
   readonly home: string;
   /** The path rules of the host the line runs on, for every path that names no drive. */
   private readonly host: nodePath.PlatformPath;
+  /** How the command last entered runs. */
+  private run: CommandRun = UNSURE_RUN;
 
-  constructor(dir: string | undefined, home: string, host: nodePath.PlatformPath = nodePath) {
+  constructor(dir: string | undefined, home: string, host: nodePath.PlatformPath = nodePath, search: SearchPath = 'ignored') {
     this.host = host;
-    this.frames = [{ id: undefined, dir: dir === undefined ? undefined : absoluteDir(dir, host), previous: undefined, stack: [] }];
+    this.frames = [{ id: undefined, dir: dir === undefined ? undefined : absoluteDir(dir, host), previous: undefined, stack: [], search, inBlock: false }];
     this.home = absoluteDir(home, host);
   }
 
@@ -171,29 +181,34 @@ export class Location {
     return top;
   }
 
-  /** Steps into the subshells a command runs in, outermost first, leaving any subshell it is no longer in. */
-  enter(subshells: readonly number[]): void {
+  /**
+   * Steps into the subshells a command runs in, outermost first, leaving any subshell it is no longer in. `run`
+   * tells how the command runs there.
+   */
+  enter(subshells: readonly number[], run: CommandRun = UNSURE_RUN): void {
     let shared = 0;
     while (shared < subshells.length && this.frames[shared + 1]?.id === subshells[shared]) {
       shared += 1;
     }
     this.frames = this.frames.slice(0, shared + 1);
     for (const id of subshells.slice(shared)) {
-      const { dir, previous, stack } = this.top;
-      this.frames.push({ id, dir, previous, stack: [...stack] });
+      this.frames.push({ ...this.top, id, stack: [...this.top.stack] });
     }
+    this.run = run;
+    this.top.inBlock ||= run.opensBody;
   }
 
   /** A location for a nested shell started here, such as `bash -c`: it starts in this folder and moves on its own. */
   child(): Location {
-    return new Location(this.dir, this.home, this.host);
+    return new Location(this.dir, this.home, this.host, this.top.search);
   }
 
   /** Takes on where a script run in this same shell (`eval`, `Invoke-Expression`) left its location. */
   adopt(child: Location): void {
     const [root] = child.frames;
     if (root !== undefined) {
-      Object.assign(this.top, { dir: root.dir, previous: root.previous, stack: [...root.stack] });
+      // A search path the script cleared stays set here, as a variable before `eval` holds for the eval alone.
+      Object.assign(this.top, { dir: root.dir, previous: root.previous, stack: [...root.stack], search: root.search === 'set' ? 'set' : this.top.search });
     }
   }
 
@@ -204,7 +219,8 @@ export class Location {
 
   /** Applies a command if it changes the folder; false for any other command. */
   apply(command: readonly ShellWord[], dialect: ShellDialect): boolean {
-    const { words, bound, unsure }: BareCommand = dialect === 'bash' ? bareCommand(command) : { words: command, bound: new Set(), unsure: false };
+    const { words, assignments, unsure }: BareCommand = dialect === 'bash' ? bareCommand(command) : { words: command, assignments: [], unsure: false };
+    const search = dialect === 'bash' ? this.followSearchPath(command) : 'ignored';
     const head = words[0];
     if (head === undefined || head.dynamic) {
       return false;
@@ -230,15 +246,48 @@ export class Location {
       return true;
     }
     if (CHANGE_DIR[dialect].has(name)) {
-      this.changeDir(args, dialect, bound);
+      this.changeDir(args, dialect, assignments, search);
     } else if (PUSH_DIR[dialect].has(name)) {
-      this.pushDir(args, dialect);
+      this.pushDir(args, dialect, search);
     } else if (POP_DIR[dialect].has(name)) {
       this.popDir(args, dialect);
     } else {
       return false;
     }
     return true;
+  }
+
+  /**
+   * Takes what a bash command does to its shell's search path, and gives the one the command itself runs with. A
+   * folder command behind a keyword (`then cd sub`) is not followed; with a search path set, the folder is lost there.
+   */
+  private followSearchPath(command: readonly ShellWord[]): SearchPath {
+    const top = this.top;
+    if (top.search === 'ignored') {
+      return 'ignored';
+    }
+    const { words: unkeyed, inBlock } = unblocked(command);
+    top.inBlock ||= inBlock;
+    const { words, assignments, unsure } = bareCommand(unkeyed);
+    const after = searchPathAfter(assignments, words);
+    if (after === 'set' || (after === 'clear' && this.run.sure && !top.inBlock && !unsure)) {
+      top.search = after;
+    }
+    const own = searchPathFor(assignments) ?? top.search;
+    if (inBlock && own === 'set' && this.searches(words)) {
+      this.lose();
+    }
+    return own;
+  }
+
+  /** Whether a bash command is a `cd` or `pushd` whose target the search path, once set, may find elsewhere. */
+  private searches(words: readonly ShellWord[]): boolean {
+    const [head, ...args] = words;
+    if (head === undefined || head.dynamic || !(CHANGE_DIR.bash.has(head.text) || PUSH_DIR.bash.has(head.text))) {
+      return false;
+    }
+    const target = this.target(args, 'bash');
+    return target !== null && target.text !== '-' && (target.dynamic || !skipsSearchPath(target.text));
   }
 
   private change(dir: string | undefined): void {
@@ -286,18 +335,22 @@ export class Location {
     return dialect === 'cmd' ? { text: operands.map((word) => word.text).join(' '), dynamic: operands.some((word) => word.dynamic) } : (operands[0] ?? null);
   }
 
-  private resolveTarget(target: ShellWord, dialect: ShellDialect): string | undefined {
+  private resolveTarget(target: ShellWord, dialect: ShellDialect, search: SearchPath): string | undefined {
     if (target.dynamic) {
       return undefined;
     }
     if (target.text === '-') {
       return this.top.previous;
     }
+    if (search === 'set' && !skipsSearchPath(target.text)) {
+      return undefined;
+    }
     return resolveDir(this.dir, shellPath(target.text, dialect, this.home), this.home, this.host);
   }
 
-  private changeDir(args: readonly ShellWord[], dialect: ShellDialect, bound: ReadonlySet<string>): void {
+  private changeDir(args: readonly ShellWord[], dialect: ShellDialect, assignments: readonly ShellWord[], search: SearchPath): void {
     const target = this.target(args, dialect);
+    const bound = new Set(assignments.map(assignedName));
     if ((target === null && bound.has('HOME')) || (target?.text === '-' && bound.has('OLDPWD'))) {
       // The command's own HOME or OLDPWD names the folder, not the ones the guard knows.
       this.change(undefined);
@@ -320,10 +373,10 @@ export class Location {
       // Without /d, cmd's cd only sets that drive's folder and stays where it is.
       return;
     }
-    this.change(this.resolveTarget(target, dialect));
+    this.change(this.resolveTarget(target, dialect, search));
   }
 
-  private pushDir(args: readonly ShellWord[], dialect: ShellDialect): void {
+  private pushDir(args: readonly ShellWord[], dialect: ShellDialect, search: SearchPath): void {
     const top = this.top;
     const target = this.target(args, dialect);
     if (target === null) {
@@ -344,7 +397,7 @@ export class Location {
       this.lose();
       return;
     }
-    const dir = this.resolveTarget(target, dialect);
+    const dir = this.resolveTarget(target, dialect, search);
     if (dialect === 'bash' && onlyStack(args)) {
       // `pushd -n dir` adds dir under the current folder and stays where it is.
       top.stack.push(dir);

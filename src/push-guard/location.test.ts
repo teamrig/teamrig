@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { posix, resolve, win32 } from 'node:path';
 import { bashDrivePath, bashNativeWord, Location, resolveDir } from './location.ts';
+import { commandRun } from './search-path.ts';
 import { parseShell, type ShellDialect, type ShellWord } from './tokenizer.ts';
 
 const CWD = '/work/app';
@@ -251,5 +252,92 @@ describe('Location: Git Bash drive paths', () => {
     assert.equal(location.dir, 'C:\\x');
     assert.equal(walk('cd /c/x', 'bash', new Location(CWD, HOME, posix)).dir, '/c/x');
     assert.equal(walk('cd /c/x', 'powershell', new Location('C:\\work', 'C:/u')).dir, 'C:\\c\\x');
+  });
+});
+
+describe('Location: the search path of cd', () => {
+  /** The folder after a bash `line`, read as the push guard does: following the search path, `clear` at its start. */
+  const searching = (line: string): string | undefined => {
+    const location = new Location(CWD, HOME, undefined, 'clear');
+    const { commands } = parseShell(line, 'bash');
+    for (const [index, command] of commands.entries()) {
+      location.enter(command.subshells, commandRun(commands, index));
+      location.apply(command.words, 'bash');
+    }
+    return location.dir;
+  };
+  const SUB = resolve(CWD, 'sub');
+
+  it('knows no folder after a relative cd or pushd once the line sets one', () => {
+    for (const line of [
+      'CDPATH=/srv; cd sub',
+      'export CDPATH=/srv; pushd sub',
+      'declare -x CDPATH=/srv && cd sub',
+      'CDPATH+=:/srv; cd sub',
+      'CDPATH="$X"; cd sub',
+      'CDPATH[0]=/srv; cd sub',
+      'read -r CDPATH; cd sub',
+      'printf -v CDPATH x; cd sub',
+      ': ${CDPATH:=/srv}; cd sub',
+      'for CDPATH in a; do :; done; cd sub',
+      'cdpath=(/srv); cd sub',
+      'if a; then CDPATH=/srv; fi; cd sub',
+    ]) {
+      assert.equal(searching(line), undefined, line);
+    }
+  });
+
+  it('reads one in front of the command for that command alone', () => {
+    assert.equal(searching('CDPATH=/srv cd sub'), undefined);
+    assert.equal(searching('CDPATH=/srv cd /abs; cd sub'), resolve('/abs', 'sub'));
+    assert.equal(searching('CDPATH=/srv; CDPATH= cd sub'), SUB);
+  });
+
+  it('follows a target bash takes without searching', () => {
+    assert.equal(searching('CDPATH=/srv; cd ./sub'), SUB);
+    assert.equal(searching('CDPATH=/srv; cd ../x'), resolve(CWD, '../x'));
+    assert.equal(searching('CDPATH=/srv; cd ..'), resolve(CWD, '..'));
+    assert.equal(searching('CDPATH=/srv; cd .'), resolve(CWD));
+    assert.equal(searching('CDPATH=/srv; cd /abs'), resolve('/abs'));
+    assert.equal(searching('CDPATH=/srv; cd ~/x'), resolve(HOME, 'x'));
+  });
+
+  it('follows a relative cd again once the line surely clears it', () => {
+    assert.equal(searching('CDPATH=/srv; CDPATH=; cd sub'), SUB);
+    assert.equal(searching('CDPATH=/srv; export CDPATH=.:; cd sub'), SUB);
+    assert.equal(searching('CDPATH=/srv; unset CDPATH; cd sub'), SUB);
+  });
+
+  it('keeps it set where the clearing may not run in this shell', () => {
+    for (const clearing of ['a && CDPATH=', 'CDPATH= | x', 'CDPATH= &', 'if a; then CDPATH=; fi', 'f() { echo; CDPATH=; }', 'unset -f CDPATH', "'CDPATH='", '(CDPATH=)', 'command unset CDPATH']) {
+      assert.equal(searching(`CDPATH=/srv; ${clearing}\ncd sub`), undefined, clearing);
+    }
+  });
+
+  it('knows no folder after a relative cd in a block, which it does not follow', () => {
+    assert.equal(searching('CDPATH=/srv; if a; then cd sub; fi'), undefined);
+    assert.equal(searching('CDPATH=/srv; if a; then cd /abs; fi'), resolve(CWD));
+    assert.equal(searching('if a; then cd sub; fi'), resolve(CWD));
+  });
+
+  it('leaves the word alone in another program, and a subshell keeps its own', () => {
+    assert.equal(searching('grep CDPATH f; cd sub'), SUB);
+    assert.equal(searching('(CDPATH=/srv; cd sub); cd sub'), SUB);
+  });
+
+  it('hands it to a nested shell and takes one an eval set, never one it cleared', () => {
+    const parent = new Location(CWD, HOME, undefined, 'clear');
+    const child = parent.child();
+    child.apply([word('CDPATH=/srv')], 'bash');
+    parent.adopt(child);
+    assert.equal(parent.child().apply([word('cd'), word('sub')], 'bash'), true);
+    parent.adopt(new Location(CWD, HOME, undefined, 'clear'));
+    parent.apply([word('cd'), word('sub')], 'bash');
+    assert.equal(parent.dir, undefined);
+  });
+
+  it('starts to follow it only when asked to', () => {
+    assert.equal(dirAfter('CDPATH=/srv; cd sub'), SUB);
+    assert.equal(dirAfter('CDPATH=/srv cd sub'), SUB);
   });
 });
