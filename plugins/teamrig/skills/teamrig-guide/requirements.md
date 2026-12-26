@@ -93,7 +93,7 @@ path, or add the folder yourself. Each change to the plugin raises its version; 
 | Linux | `gnome-terminal`, then `konsole`, then `x-terminal-emulator` | the first one found |
 
 When none works, or with `--terminal print`, `open` prints the command to run in a new terminal and exits 3.
-`--terminal headless`, an opt-in `auto` never picks, runs the session with no window: on Windows under the
+`--terminal hidden`, an opt-in `auto` never picks, runs the session with no window: on Windows under the
 `conhost.exe --headless` Windows ships, started by `cmd start`; elsewhere in a detached tmux session (tmux 3.0 or
 later), `teamrig-<title>`.
 `--terminal iterm2` (or `open.terminal: iterm2`), also an opt-in `auto` never picks, opens each session as a new tab

@@ -6141,9 +6141,9 @@ Flags:
   A closed session still takes its handover while its refresh is ready, and its reopen is logged. Refused (usage)
   with `--resume`.
 - `--terminal <name>`: `auto`, `tmux`, `windows-terminal`, `macos-terminal`, `iterm2`, `gnome-terminal`, `konsole`,
-  `x-terminal-emulator`, `headless` or `print`; default the session's [launch.<id>.terminal], else the config's
+  `x-terminal-emulator`, `hidden` or `print`; default the session's [launch.<id>.terminal], else the config's
   `open.terminal` (`auto`), which every reopen (a refresh restart, the idle pass, a meeting, a restore) reads too. With [open.teamWindow]
-  on, a Windows Terminal tab opens in the team's own window, `teamrig-<team>`. `headless` runs the session with no
+  on, a Windows Terminal tab opens in the team's own window, `teamrig-<team>`. `hidden` runs the session with no
   window, an opt-in `auto` never picks: under `conhost --headless` on Windows, else in a detached tmux session
   `teamrig-<title>` (watch it with `tmux attach -t`).
 - `--project <dir>`: the folder to open in; default the config's `launch.<id>.project`, else `team.project`, else
