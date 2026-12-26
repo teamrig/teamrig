@@ -133,9 +133,10 @@ function signedScrubbed(base: string): readonly LocalCheck[] {
 const COVERED_BY_PUSHED_SCRUB: ReadonlySet<string> = new Set(['scrub: tree', 'invisible characters', 'scrub: commits']);
 
 /**
- * The scrub of one pushed commit (tools/scrub/pushed.ts, T8107): its whole tree, every version its new commits add and
- * their messages, for private data and raw invisible characters, read from git's objects in seconds. The pre-push hook
- * runs it for every commit sent, whatever a pass record says: a record proves a tree, never the commits behind it.
+ * The scrub of one pushed commit (tools/scrub/pushed.ts, T8107): its whole tree, every version the
+ * commits its remote's main lacks add, and their messages, for private data and raw invisible characters, read from
+ * git's objects in seconds. The pre-push hook runs it for every commit sent, whatever a pass record says: a
+ * record proves a tree, never the commits behind it.
  */
 export function pushedScrub(commit: string, remote: string): LocalCheck {
   return { name: 'scrub: pushed', argv: ['node', 'tools/scrub/cli.ts', '--pushed', commit, '--remote', remote] };

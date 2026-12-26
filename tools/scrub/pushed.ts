@@ -7,16 +7,16 @@ import { formatFinding, scanText } from './scan.ts';
 import { isBinary, pathInput } from './sources.ts';
 
 /**
- * The scan of what a push makes public (T8107): the whole tree of the pushed commit, every version its new commits add
- * even when a later one removes it, and their messages, for private data (rules.ts and the private denylist) and for raw
- * invisible characters. It reads git's objects through a few gits, so it takes seconds where one disk read per file took
- * minutes on a loaded host, and it needs no checkout of the commit.
+ * The scan of what a push makes public (T8107): the whole tree of the pushed commit, every version the commits its
+ * remote's main lacks add, even when a later one removes it, and their messages, for private data (rules.ts and the
+ * private denylist) and for raw invisible characters. It reads git's objects through a few gits, so it takes seconds
+ * where one disk read per file took minutes on a loaded host, and it needs no checkout of the commit.
  */
 
 export interface PushedOptions {
   /** The commit pushed. */
   readonly tip: string;
-  /** The name of the remote pushed to: its remote-tracking refs say which commits are new. */
+  /** The name of the remote pushed to: its remote-tracking refs say which commits its main lacks. */
   readonly remote: string;
   /** Explicit denylist path; otherwise git config `teamrig.scrubDenylist`, if set. */
   readonly denylistPath: string | undefined;
@@ -40,14 +40,19 @@ export async function scrubPushed(options: PushedOptions, deps: PushedDeps): Pro
     deps.out(`scrub: ${rules}`);
     return EXIT_USAGE;
   }
-  const tracked = await deps.git.text(['for-each-ref', '--count=1', `refs/remotes/${options.remote}/`]);
-  if (tracked.trim() === '') {
+  const prefix = `refs/remotes/${options.remote}/`;
+  const branches = (await deps.git.text(['for-each-ref', '--format=%(refname)', prefix])).split('\n').filter((ref) => ref !== '');
+  if (branches.length === 0) {
     // Without them every commit back to the first would count as new: name the fix instead of scanning them all.
     deps.out(`scrub: no branch of ${options.remote} is known here, so the commits this push adds cannot be told: run \`git fetch ${options.remote}\`, then push again (to a remote by its name, not its URL)`);
     return EXIT_USAGE;
   }
   const tip = await commitId(deps.git, options.tip);
-  const commits = await commitsNotOn(deps.git, tip, options.remote);
+  // Commits already on a topic branch are read again: a term the denylist gained since, or a first push from a clone
+  // with no denylist, would else reach main unseen, as CI has no private denylist.
+  const main = `${prefix}main`;
+  const hasMain = branches.includes(main);
+  const commits = await commitsNotOn(deps.git, tip, hasMain ? [main] : branches);
   const tree = await treeEntries(deps.git, tip);
   const added = await addedEntries(deps.feed, commits);
 
@@ -74,7 +79,7 @@ export async function scrubPushed(options: PushedOptions, deps: PushedDeps): Pro
   }
 
   for (const finding of findings) deps.out(finding);
-  const scope = `${short(tip)}: ${tree.length} path(s) of its tree, ${commits.length} commit(s) not on ${options.remote} with ${inCommits.length} more version(s), ${binaries} binary skipped, ${rules.length} rule(s)`;
+  const scope = `${short(tip)}: ${tree.length} path(s) of its tree, ${commits.length} commit(s) not on ${hasMain ? `${options.remote}/main` : `a branch of ${options.remote}`} with ${inCommits.length} more version(s), ${binaries} binary skipped, ${rules.length} rule(s)`;
   deps.out(findings.length === 0 ? `scrub: clean (${scope})` : `scrub: ${findings.length} finding(s) (${scope})`);
   return findings.length === 0 ? EXIT_CLEAN : EXIT_FINDINGS;
 }

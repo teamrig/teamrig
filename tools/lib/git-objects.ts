@@ -59,9 +59,9 @@ export async function commitId(git: Git, revision: string): Promise<string> {
   return (await git.text([ORIGINALS, 'rev-parse', '--verify', '--end-of-options', `${revision}^{commit}`])).trim();
 }
 
-/** The commits of `tip` that no remote-tracking ref of `remote` holds, newest first. */
-export async function commitsNotOn(git: Git, tip: string, remote: string): Promise<string[]> {
-  const listed = await git.text([ORIGINALS, 'rev-list', tip, '--not', `--remotes=${remote}`, '--']);
+/** The commits of `tip` that none of `refs` (full names) holds, newest first. */
+export async function commitsNotOn(git: Git, tip: string, refs: readonly string[]): Promise<string[]> {
+  const listed = await git.text([ORIGINALS, 'rev-list', tip, '--not', ...refs, '--']);
   return listed.split('\n').filter((line) => line !== '');
 }
 

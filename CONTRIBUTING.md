@@ -283,10 +283,10 @@ dependency review, which reads GitHub's dependency graph ([Security checks](#sec
   a pull request, so no one can change main outside one (see [Rules on `main`](#pull-requests)).
 - It proves a committed tree: it refuses uncommitted changes, and a pushed commit that is not checked out.
 - The hook first scans each pushed commit (`scrub: pushed`, `tools/scrub/pushed.ts`): its whole tree, every version
-  its new commits add, even one a later commit removes, and their messages, for private data and raw invisible
-  characters. It reads them from git's objects in seconds. A pass record never skips it, as a record proves a tree and
-  not the commits behind it. The commits are new when no branch of the remote you push to is known to hold them, so push
-  to a remote by its name, not its URL, and fetch it once first.
+  its commits that the remote's main lacks add, even one a later commit removes, and those commits' messages, for
+  private data and raw invisible characters. It reads them from git's objects in seconds. A pass record never skips it, as a
+  record proves a tree and not the commits behind it. Commits already on your remote branch are read again at each
+  push, as the private denylist may have grown since. Push to a remote by its name, not its URL, and fetch it once first.
 - It stops at the first failing check and prints its output.
 - A pass is recorded in the clone's git folder (`local-ci/<tree>.json`, shared by its worktrees), so a tree is
   checked once; a new commit is checked again. Only the runner writes a record: the pass-record guard refuses a
