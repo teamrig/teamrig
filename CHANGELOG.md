@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.607.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.607.0...teamrig-v0.607.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **ci:** the local gate runs the build's bundle step, held equal to npm run build's steps (T8033) ([eb953f6](https://github.com/teamrig/teamrig/commit/eb953f6f1bf614f0937db551f5d9de251896eb4e))
+
+
+### Performance Improvements
+
+* **build:** bundle each script a hook runs by path into one file (T8033) ([8142956](https://github.com/teamrig/teamrig/commit/8142956c6538ccb31aaab5881f55eb418abff742))
+* **build:** load a lazy module's packages from the tree, never at each bundle's top (T8033) ([b315b9d](https://github.com/teamrig/teamrig/commit/b315b9d130fd63f972b238ef704a8983b84798d2))
+
 ## [0.607.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.606.0...teamrig-v0.607.0) (2026-12-26)
 
 
