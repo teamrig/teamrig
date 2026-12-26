@@ -45,6 +45,24 @@ describe('scrub cli', () => {
     assert.match(result.stdout, /internal-host/);
   });
 
+  it('scans what a push sends with --pushed and --remote, which go together and alone (T8107)', () => {
+    repo.write('config.txt', `key ${AWS_KEY}\n`);
+    repo.git('add', '-A');
+    repo.git('commit', '-q', '-m', 'add');
+    repo.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    repo.write('config.txt', 'none\n');
+    repo.git('commit', '-q', '-a', '-m', 'remove');
+    const clean = repo.run(CLI, ['--pushed', 'HEAD', '--remote', 'origin']);
+    assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+    const found = repo.run(CLI, ['--pushed', 'HEAD~1', '--remote', 'origin']);
+    assert.equal(found.status, 1, found.stderr);
+    assert.match(found.stdout, /^config\.txt:1:5 .*aws-key/m);
+    for (const args of [['--pushed', 'HEAD'], ['--remote', 'origin'], ['--pushed', 'HEAD', '--remote', 'origin', '--tree']]) {
+      const wrong = repo.run(CLI, args);
+      assert.deepEqual([wrong.status, wrong.stderr], [2, 'scrub: --pushed <commit> and --remote <name> go together, and with no other scan\n']);
+    }
+  });
+
   it('exits 2 with nothing to scan or an unknown option', () => {
     const none = repo.run(CLI);
     assert.equal(none.status, 2, none.stderr);
