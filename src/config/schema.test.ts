@@ -160,6 +160,7 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   areaPaths: 'github.areaPaths.*',
   sensitivePaths: 'pushGuard.sensitivePaths',
   lowRiskPaths: 'pushGuard.lowRiskPaths',
+  trustedScripts: 'pushGuard.trustedScripts',
   commitMaxLines: 'commits.maxLines',
   commitMaxFiles: 'commits.maxFiles',
   testPatterns: 'commits.testPatterns',

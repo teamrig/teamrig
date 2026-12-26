@@ -1,6 +1,7 @@
 import { packagedStartOf, type PackagedStart } from '../package-guard/packaged.ts';
 import { evaluatedNames, isGnuParallel } from './gnu-parallel.ts';
 import { isAssignmentWord, LineCommands, rereadingCommands } from './held-reread.ts';
+import { interpreterDoubt, interpreterOf, interpreterText, MAX_LINE_SCRIPT_BYTES, readScriptFile, scriptMayPush, type ScriptBudget } from './interpreters.ts';
 import { isAssignment, launch, programName, staticWord, type Assignment, type Launch, type ProgramLaunch } from './launchers.ts';
 import { bashNativeWord, Location, resolveDir } from './location.ts';
 import { splitGitAlias } from './program-split.ts';
@@ -41,7 +42,10 @@ export interface GitInvocation {
 export interface Doubt {
   /** A phrase that completes "the guard cannot tell whether this command pushes to a protected branch: ...". */
   readonly reason: string;
-  /** True when it matters only on a command line that mentions a push anywhere; false when it always asks. */
+  /**
+   * True when it matters only on a command line that mentions a push anywhere, an interpreter's words and stdin
+   * included (`scriptMentionsPush`); false when it always asks.
+   */
   readonly gated: boolean;
 }
 
@@ -67,6 +71,14 @@ export interface GitInvocations {
    * targets do not count.
    */
   readonly mentionsPush: boolean;
+  /**
+   * True when an interpreter's words or stdin name a push (see {@link saysPush}). They are its script, judged by its
+   * text, not words of the line, but they still gate every doubt: a script can write a push word into a file that a
+   * later command reads in a way the guard cannot follow (`python3 -c 'print("git push origin main")' > c.txt; sh <
+   * c.txt`, or an alias, `watch` or `find -exec` fed from that file). A doubt is never exempt by default, so one added
+   * later stays strict without a mark.
+   */
+  readonly scriptMentionsPush: boolean;
   /** Each place the line runs one of several readings of what a package runner starts, of which only one runs. */
   readonly readings: readonly ReadingSpan[];
 }
@@ -92,6 +104,10 @@ export interface FinderContext {
   readonly home: string;
   readonly dialect: ShellDialect;
   readonly git: GitConfigReader;
+  /** Reads a script file an interpreter runs (see interpreters.ts); undefined when unreadable. Defaults to the file system. */
+  readonly readScript?: (path: string, maxBytes: number) => string | undefined;
+  /** Whether a script file an interpreter runs is trusted (`pushGuard.trustedScripts`): its text is then not read. */
+  readonly trustedScript?: (path: string) => boolean;
 }
 
 /** Git's own commands; an alias never overrides one. */
@@ -271,6 +287,14 @@ export function configWrite(args: readonly ShellWord[]): ConfigWrite | undefined
     return { kind: 'unset', key };
   }
   return value === undefined ? undefined : { kind: 'set', key, value };
+}
+
+/**
+ * True when what `command` writes out goes on to another command: down a pipe (`|`, `|&`, also from a `( )` group the
+ * command ends), or into the command holding the substitution it sits in.
+ */
+function outputFeedsCommand(command: ShellCommand): boolean {
+  return command.nesting > 0 || PIPE_TERMINATOR.test(command.terminator.replace(/[()]/g, ''));
 }
 
 /** Quotes a word for a bash command line, so a git shell alias gets its arguments as typed. */
@@ -585,6 +609,7 @@ class GitInvocationFinder {
   private readonly doubts: Doubt[] = [];
   private readonly readings: ReadingSpan[] = [];
   private mentionsPush = false;
+  private scriptMentionsPush = false;
   /** Aliases a `git config alias.x value` earlier in the line sets; undefined marks one only known when it runs. */
   private readonly lineAliases = new Map<string, string | undefined>();
   /** True once the line sets a `GIT_DIR`-like variable in its shell, so later git commands run in a repository the guard cannot place. */
@@ -601,10 +626,13 @@ class GitInvocationFinder {
   private readonly context: FinderContext;
   /** The nested reads left to the whole line, shared with every finder it starts (see {@link MAX_NESTED_READS}). */
   private readonly budget: ReadBudget;
+  /** The script file bytes the line's interpreters may still read, shared with every finder it starts. */
+  private readonly scriptBudget: ScriptBudget;
 
-  constructor(context: FinderContext, budget: ReadBudget = { left: MAX_NESTED_READS }) {
+  constructor(context: FinderContext, budget: ReadBudget = { left: MAX_NESTED_READS }, scriptBudget: ScriptBudget = { left: MAX_LINE_SCRIPT_BYTES }) {
     this.context = context;
     this.budget = budget;
+    this.scriptBudget = scriptBudget;
   }
 
   find(command: string): GitInvocations {
@@ -612,7 +640,7 @@ class GitInvocationFinder {
     if (this.budget.left < 0) {
       this.doubt('it nests more commands than the guard reads in one line', false);
     }
-    return { invocations: this.invocations, doubts: this.doubts, mentionsPush: this.mentionsPush, readings: this.readings };
+    return { invocations: this.invocations, doubts: this.doubts, mentionsPush: this.mentionsPush, scriptMentionsPush: this.scriptMentionsPush, readings: this.readings };
   }
 
   /**
@@ -630,6 +658,14 @@ class GitInvocationFinder {
 
   private mention(text: string): void {
     this.mentionsPush ||= saysPush(text);
+  }
+
+  /** Reads a script file an interpreter runs, unless the team trusts it (`FinderContext.trustedScript`). */
+  private readonly readScript = (path: string, maxBytes: number): string | undefined =>
+    this.context.trustedScript?.(path) === true ? undefined : (this.context.readScript ?? readScriptFile)(path, maxBytes);
+
+  private scriptMention(text: string): void {
+    this.scriptMentionsPush ||= saysPush(text);
   }
 
   /**
@@ -672,7 +708,6 @@ class GitInvocationFinder {
     for (const [index, command] of commands.entries()) {
       const found = { invocations: this.invocations.length, doubts: this.doubts.length };
       let splitHere = split[index] === true;
-      command.words.forEach((word) => this.mention(word.text));
       let stdin = command.stdin;
       // A substitution's commands, read before the command that holds them, sit between a pipe's two ends.
       if (piped !== undefined && command.nesting <= piped.nesting) {
@@ -699,11 +734,21 @@ class GitInvocationFinder {
         this.noteLaterCode(command, stdin, location, depth);
       }
       const launched = this.visitCommand(command.words, dialect, location, depth, stdin, fedByPipe, fedText);
+      // An interpreter's words and stdin are its script, judged by visitCommand, not shell words that name a push:
+      // a python heredoc that posts a message saying "push" arms no doubt about the line. Its output feeding another
+      // command (a pipe, a substitution) may be shell code it writes out, so there its words and stdin still name a push
+      // for the gated doubts that command raises (`python3 -c 'print("git push ...")' | sh`).
+      const script = launched?.kind === 'program' && interpreterOf(launched) !== undefined && !outputFeedsCommand(command);
+      command.words.forEach((word) => (script ? this.scriptMention(word.text) : this.mention(word.text)));
       this.visitHeld(command, launched, rereading[index] ?? true, location, depth);
       if (stdin !== undefined) {
         const use = launched === undefined ? 'read' : stdinUse(command, launched);
         if (use !== 'stored') {
-          this.mention(stdin.text);
+          if (script) {
+            this.scriptMention(stdin.text);
+          } else {
+            this.mention(stdin.text);
+          }
         }
         piped = use === 'passed' ? { body: stdin, nesting: command.nesting, split: splitHere } : undefined;
       }
@@ -761,7 +806,7 @@ class GitInvocationFinder {
     }
     const parsed = parseHeldText(text);
     const unread = parsed.skipped ? 'it holds quoted text the guard cannot read for the commands bash runs if an expansion reads it again' : undefined;
-    const held = new GitInvocationFinder(this.context, this.budget);
+    const held = new GitInvocationFinder(this.context, this.budget, this.scriptBudget);
     held.visitParsed(parsed, text, unread, 'bash', location.child(), depth + 1);
     this.doubts.push(...held.doubts.filter((doubt) => rereads || !doubt.gated).map((doubt) => heldPlaced(doubt, unread)));
     if (held.invocations.some((invocation) => invocation.subcommand === 'push')) {
@@ -807,6 +852,16 @@ class GitInvocationFinder {
         const packaged = packagedStartOf(name, launched.args, launched.env);
         if (packaged.length > 0) {
           this.visitPackaged(packaged, launched, dialect, location, depth, stdin);
+          break;
+        }
+        const language = interpreterOf(launched);
+        if (language !== undefined) {
+          const inner = location.child();
+          launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
+          const text = interpreterText(launched, stdin, inner.dir, this.readScript, this.scriptBudget);
+          if (scriptMayPush(text, language)) {
+            this.doubt(interpreterDoubt(language), false);
+          }
           break;
         }
         this.visitRunner(name, launched.args, stdin ?? pipeText, fedByPipe, location, depth);
@@ -888,7 +943,7 @@ class GitInvocationFinder {
       if (line.dynamic || line.text.trim() === '' || !this.spendRead()) {
         return false;
       }
-      const handed = new GitInvocationFinder(this.context, this.budget);
+      const handed = new GitInvocationFinder(this.context, this.budget, this.scriptBudget);
       handed.visitScript(staticWord(line.text), 'bash', location.child(), depth + 1);
       return handed.invocations.some((invocation) => invocation.subcommand === 'push') || handed.doubts.some((doubt) => !doubt.gated);
     });
