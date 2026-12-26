@@ -30,6 +30,12 @@ export const HOOK_LOG_AGE: AgePolicy = { keepDays: 7, slackDays: 1 };
 export type RecordKey = (record: JsonRecord) => string | undefined;
 
 /**
+ * Tells, from every record of a log in file order, which of them stay in place whatever their age: those a reader
+ * still acts on, such as an ask nobody answered yet. A record it lets go moves by its age as any other.
+ */
+export type RecordStays = (records: readonly JsonRecord[]) => (record: JsonRecord) => boolean;
+
+/**
  * The state logs a person or a proof reads back (wakes, idle-pass, cli/aged-logs.ts). Two weeks cover the 7-day
  * average of a wake's cost and a week of proofs twice over; older records stay readable in the archive.
  */
@@ -38,13 +44,13 @@ export const STATE_LOG_AGE: AgePolicy = { keepDays: 14, slackDays: 1 };
 export interface AgeSplit {
   /**
    * The lines to archive, as written and in file order: the leading records dated before the cutoff and undated lines
-   * among them, then, given a key, every later record a newer one of its key supersedes.
+   * among them, less those that stay, then, given a key, every later record a newer one of its key supersedes.
    */
   readonly moved: string;
   readonly movedLines: number;
   /** Of `movedLines`, those moved as superseded, whatever their age. */
   readonly supersededLines: number;
-  /** The rest as written, from the first record dated at or after the cutoff. */
+  /** The rest as written: the old records that stay, then all from the first record dated at or after the cutoff. */
   readonly kept: string;
   readonly keptLines: number;
 }
@@ -77,22 +83,32 @@ function supersededIn(lines: readonly string[], keyOf: RecordKey): ReadonlySet<n
   return superseded;
 }
 
+/** The lines of `lines` that `stays` keeps, told from every record of the log; a damaged line never stays. */
+function stayingIn(lines: readonly string[], stays: RecordStays): ReadonlySet<number> {
+  const parsed = lines.map((line) => parseObject(line.trim()));
+  const staysHere = stays(parsed.filter((record) => record !== undefined));
+  return new Set(parsed.flatMap((record, index) => (record !== undefined && staysHere(record) ? [index] : [])));
+}
+
 /**
  * Splits a log at its first record dated at or after `cutoffMs`. Only that leading run moves by age, never an old
  * record written after a newer one: readers take a key's newest record by file order (inbox/shown.ts,
  * hooks/hint-log.ts), so every key that keeps a record keeps the same newest one. Given `keyOf`, a record a later one
  * of its key supersedes moves too, at any age: no reader takes it again, and the prompt hook writes one per prompt
- * that shows lines, so a busy team's week of them is mostly superseded.
+ * that shows lines, so a busy team's week of them is mostly superseded. Given `stays`, an old record it names is kept,
+ * ahead of the rest.
  */
-export function splitByAge(text: string, cutoffMs: number, keyOf?: RecordKey): AgeSplit {
+export function splitByAge(text: string, cutoffMs: number, keyOf?: RecordKey, stays?: RecordStays): AgeSplit {
   const lines = text.split(/(?<=\n)/);
   const first = lines.findIndex((line) => (dateOf(line) ?? Number.NEGATIVE_INFINITY) >= cutoffMs);
   const end = first === -1 ? lines.length : first;
-  const aged = lines.slice(0, end);
+  const staying = stays === undefined ? new Set<number>() : stayingIn(lines, stays);
+  const aged = lines.slice(0, end).filter((_, index) => !staying.has(index));
+  const stayed = lines.slice(0, end).filter((_, index) => staying.has(index));
   const rest = lines.slice(end);
   const superseded = keyOf === undefined ? new Set<number>() : supersededIn(rest, keyOf);
   const gone = rest.filter((_, index) => superseded.has(index));
-  const kept = rest.filter((_, index) => !superseded.has(index));
+  const kept = [...stayed, ...rest.filter((_, index) => !superseded.has(index))];
   return {
     moved: [...aged, ...gone].join(''),
     movedLines: countLines(aged) + gone.length,
@@ -129,19 +145,21 @@ export interface AgeArchivePlan {
 /**
  * A log whose writes keep it short: an append that finds its oldest record over `keepDays` + `slackDays` old moves
  * every record older than `keepDays` to the state archive, in the same lock (T336); given `keyOf`, that run also moves
- * every record a newer one of its key supersedes.
+ * every record a newer one of its key supersedes, and given `stays`, it leaves each record that one names in place.
  */
 export class AgedLogFile implements LogFile {
   private readonly deps: AgedLogDeps;
   private readonly paths: AgedLogPaths;
   private readonly policy: AgePolicy;
   private readonly keyOf: RecordKey | undefined;
+  private readonly stays: RecordStays | undefined;
 
-  constructor(deps: AgedLogDeps, paths: AgedLogPaths, policy: AgePolicy = HOOK_LOG_AGE, keyOf?: RecordKey) {
+  constructor(deps: AgedLogDeps, paths: AgedLogPaths, policy: AgePolicy = HOOK_LOG_AGE, keyOf?: RecordKey, stays?: RecordStays) {
     this.deps = deps;
     this.paths = paths;
     this.policy = policy;
     this.keyOf = keyOf;
+    this.stays = stays;
   }
 
   /** The file the log's writes append to, which an archive run rewrites. */
@@ -177,7 +195,8 @@ export class AgedLogFile implements LogFile {
 
   private async archiveIfDue(): Promise<void> {
     const text = (await this.deps.files.read(this.paths.live)) ?? '';
-    if (splitByAge(text, this.cutoffMs(this.policy.keepDays + this.policy.slackDays)).moved !== '') {
+    const due = splitByAge(text, this.cutoffMs(this.policy.keepDays + this.policy.slackDays), undefined, this.stays);
+    if (due.moved !== '') {
       await this.archiveBefore(this.cutoffMs(this.policy.keepDays));
     }
   }
@@ -198,7 +217,7 @@ export class AgedLogFile implements LogFile {
     return {
       name: this.paths.name,
       cutoff: new Date(cutoffMs),
-      split: splitByAge(text, cutoffMs, this.keyOf),
+      split: splitByAge(text, cutoffMs, this.keyOf, this.stays),
       archiveFile: join(this.paths.archive, `${this.paths.name}-${day}.jsonl`),
     };
   }
