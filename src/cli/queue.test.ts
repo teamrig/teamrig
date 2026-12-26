@@ -18,7 +18,7 @@ import { keepRunEnd, readRunEnd, RUN_END_FORMAT, runEndPathOf } from '../deliver
 import { CLAIM_FORMAT, claimPathOf, claimsDirOf, writeClaim } from '../delivery/claims.ts';
 import { formatRunRecord, parseRunRecord, RUN_RECORD_FORMAT, runRecordPathOf } from '../delivery/detached-runs.ts';
 import { KIT_VERSION } from '../core/version.ts';
-import { APP, CliHarness, CONFIG_PATH, KIT, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { APP, CliHarness, CONFIG_PATH, EVENTS_PATH, KIT, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
 import { BUSY_HOLDERS, BUSY_HOLDERS_TEXT, FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { cleanTree, FakeTrees, GIT_DIR } from '../testing/fake-trees.ts';
@@ -596,6 +596,7 @@ describe('teamrig queue', () => {
       stderr: [],
     });
     assert.deepEqual([steps.ran.length, steps.ran[0]?.env['TEAMRIG_HOST_LOCK'], kit.clock.sleeps], [1, 'other', []]);
+    assert.equal(steps.ran[0]?.cpu, 'inherited', "it keeps its parent's CPU priority (T7966)");
     assert.deepEqual([kit.files.get(LOCK), kit.files.get(LEDGER)], [heldBy(), undefined], "the parent's lock stays, and its record covers the step");
   });
 
@@ -781,6 +782,68 @@ describe('teamrig queue', () => {
     assert.equal((await kit.run(['queue', '--session', 'alpha', '--what', 'T1 build', '--', 'npm', 'run', 'build'], { steps })).code, 0);
     const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'T1 build', kind: 'build', task: 'T1', priority: 2, kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:00:04.000Z', endedAt: null, exitCode: null };
     assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:01:04.000Z', exitCode: 0 }]);
+  });
+
+  describe('the CPU priority of a step that took its turn (T7966)', () => {
+    const T1_BUILD = ['queue', '--session', 'alpha', '--what', 'T1 build', '--', 'npm', 'run', 'build'];
+
+    /** A team whose T1, alpha's, has `priority`. */
+    async function withTask(priority: string): Promise<{ kit: CliHarness; steps: FakeSteps }> {
+      const { kit, steps } = harness();
+      const added = await kit.run(['add', '--title', 'Ship the build', '--description', 'what and why', '--priority', priority, '--session', 'alpha']);
+      assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
+      return { kit, steps };
+    }
+
+    /** The harness clock's sleep, calling `change` once, in the first wait: the step is in line by then. */
+    function changingOnce(kit: CliHarness, change: () => Promise<void>): (ms: number) => Promise<void> {
+      let changed = false;
+      return async (ms) => {
+        if (!changed) {
+          changed = true;
+          await change();
+        }
+        await kit.clock.sleep(ms);
+      };
+    }
+
+    for (const [priority, cpu] of [
+      ['blocker', 'normal'],
+      ['p0', undefined],
+      ['p2', undefined],
+    ] as const) {
+      it(`asks for ${cpu ?? 'the default, below normal,'} when its task is a ${priority}`, async () => {
+        const { kit, steps } = await withTask(priority);
+        assert.equal((await kit.run(T1_BUILD, { steps })).code, 0);
+        assert.deepEqual(steps.ran.map((step) => step.cpu), [cpu]);
+      });
+    }
+
+    it('asks for the default when it names no task', async () => {
+      const { kit, steps } = harness();
+      assert.equal((await kit.run(BUILD, { steps })).code, 0);
+      assert.deepEqual(steps.ran.map((step) => step.cpu), [undefined]);
+    });
+
+    it('asks for normal when its task is raised to a blocker while it waits', async () => {
+      const { kit, steps } = await withTask('p2');
+      const sleep = changingOnce(kit, async () => {
+        const raised = await kit.run(['update', 'T1', '--priority', 'blocker', '--session', 'alpha']);
+        assert.equal(raised.code, EXIT.ok, raised.stderr.join('\n'));
+      });
+      assert.equal((await kit.run(T1_BUILD, { steps, sleep })).code, 0);
+      assert.deepEqual(steps.ran.map((step) => step.cpu), ['normal']);
+    });
+
+    it('keeps the priority it queued with when another process holds the register as its turn comes', async () => {
+      const { kit, steps } = await withTask('blocker');
+      const files = new FaultyFiles(kit.files);
+      const sleep = changingOnce(kit, async () => {
+        files.fail('read', EVENTS_PATH, systemError('EBUSY'));
+      });
+      assert.equal((await kit.run(T1_BUILD, { steps, sleep, files })).code, 0);
+      assert.deepEqual(steps.ran.map((step) => step.cpu), ['normal']);
+    });
   });
 
   it("puts what the step asks on its ticket in the host lock's line: its kind, the task its label names with that task's priority and class, and the memory it needs (T2210)", async () => {

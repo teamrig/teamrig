@@ -1691,7 +1691,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the rest carried out
   queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--after T5,T6|none] [--small] [--exclusive] [--light] [--pre-push] [--detach] [--quiet] [--after-run <id>] -- <command ...> | queue --json   runs one queued step
       (a build, a test run, a database script) in its turn under the host lock, so the host runs only what its memory allows, and at
-      below-normal CPU priority (nice 10 on POSIX), which every process it starts inherits, so your
+      below-normal CPU priority (nice 10 on POSIX; a blocker's step at normal), which every process it starts inherits, so your
       terminal and apps win the CPU: waits in line for the lock, kills the step and every process it started after
       delivery.queue.maxRunMinutes (--max-minutes; the time its share is set aside by teamrig step-away does
       not count) and records its start and end in the delivery

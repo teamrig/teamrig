@@ -9154,7 +9154,9 @@ may take a free lock while steps share the host, and reads a heavy share as a sm
 
 Then it runs the command in the shell at below-normal CPU priority (nice 10 on POSIX), which every process it starts
 inherits, so the owner's terminal and apps win the CPU and the step takes what they leave; a step started at a lower
-priority keeps it. A merge's or deploy's commands and checks run at that priority too. Its output streams as it
+priority keeps it. The step of a task that is a `blocker` as it takes its turn runs at normal priority instead, so a
+busy host does not starve its checks past their time limits, and a step started under another step's lock (a git hook's
+checks) keeps that step's priority. A merge's or deploy's commands and checks run at that priority too. Its output streams as it
 comes, and it kills the command with every process it started
 after `delivery.queue.maxRunMinutes` (45), a `--small` step after `delivery.queue.smallMaxRunMinutes` (10),
 either one longer for a step fitted to few idle cores (above). A

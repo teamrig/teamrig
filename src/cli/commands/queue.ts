@@ -9,7 +9,7 @@ import { pipelineFrozenRefusal } from '../../delivery/pipeline-freezes.ts';
 import { deliveryPlaces, detachedDirOf, detachedLogOf } from '../../delivery/places.ts';
 import { queueJson } from './queue-json.ts';
 import { passOf, PRE_PUSH_MAX_WAIT_MS, recordPass, type CheckedTree, type CleanTree } from '../../delivery/push-pass.ts';
-import { isStepKind, kindOfCommand, processRequest, STEP_KINDS, takesShipSlot, takesWholeHost, taskOfLabel, type LineRequest, type ProcessRequest, type StepKind } from '../../delivery/process-request.ts';
+import { isStepKind, kindOfCommand, processRequest, STEP_KINDS, takesShipSlot, takesWholeHost, taskOfLabel, type LineRequest, type ProcessRequest, type RequestSource, type StepKind } from '../../delivery/process-request.ts';
 import { nestedRunMinutes, runLimitOf } from '../../delivery/cpu-fit.ts';
 import { startIdleOf } from '../../delivery/cpu.ts';
 import { recordRefusal, recordRefusalAlways, runRecorded, type RefusalMark, type StepOwner } from '../../delivery/recorded-step.ts';
@@ -22,10 +22,11 @@ import { waitForFollows } from '../../delivery/follow-waits.ts';
 import { afterFlagOf, followLookOf, followsOf } from '../follow-look.ts';
 import { queueCutoffReason, minutesText } from '../../delivery/schedule.ts';
 import { endedText, startedByGit, type StarterWatching } from '../../delivery/starter-watch.ts';
-import { exitCodeOf, STOPPED_EXIT, TIMED_OUT_EXIT, type StepEnd } from '../../delivery/steps.ts';
+import { exitCodeOf, STOPPED_EXIT, TIMED_OUT_EXIT, type StepEnd, type StepRequest } from '../../delivery/steps.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { stopOnSignal } from '../../core/ending-signals.ts';
 import { errorMessage } from '../../core/guards.ts';
+import { isTransientFileError } from '../../core/retry.ts';
 import { heldBackCredentials, withoutCredentials } from '../../core/child-env.ts';
 import { MERGE_FLAGS, MERGE_SWITCHES } from './merge-args.ts';
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from './queue-args.ts';
@@ -36,7 +37,7 @@ import { teamLineSampler } from './queue-line-sampler.ts';
 import { stepGuardRefusal } from './queue-step-guards.ts';
 import { ENV, type Env } from '../../core/home.ts';
 import type { TimeZone } from '../../core/zone.ts';
-import { TASK_ID } from '../../register/model.ts';
+import { BLOCKER_PRIORITY_ID, TASK_ID } from '../../register/model.ts';
 import { JsonlEventLog } from '../../register/store.ts';
 import { commandLine } from '../../test-run/shell.ts';
 import { requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
@@ -154,6 +155,27 @@ function withShipTask(request: ProcessRequest, shipped: () => string | undefined
 function withRepo(line: LineRequest, repoOf: () => string | undefined): LineRequest {
   const repo = takesShipSlot(line.kind) ? repoOf() : undefined;
   return repo === undefined || repo === '' ? line : { ...line, repo };
+}
+
+/**
+ * The CPU priority of a step that took its turn: normal for a blocker's (T7966), as below normal a busy host gives its
+ * checks no CPU until a time limit fails them; else none, so it runs below normal. The task is read again, since it may
+ * have been raised to a blocker, or lowered from one, while its step waited; a register busy at that moment says nothing
+ * of the task, so the priority the step queued with stands.
+ */
+async function cpuOf(requests: RequestSource, line: LineRequest): Promise<Pick<StepRequest, 'cpu'>> {
+  if (line.task === undefined) {
+    return {};
+  }
+  let { priority } = line;
+  try {
+    priority = (await requests.current(line)).priority;
+  } catch (error) {
+    if (!isTransientFileError(error)) {
+      throw error;
+    }
+  }
+  return priority === BLOCKER_PRIORITY_ID ? { cpu: 'normal' } : {};
 }
 
 /**
@@ -535,7 +557,8 @@ async function sessionOf(args: ParsedArgs, runtime: CliRuntime, kit: Kit, roster
 
 /**
  * A step started by a step that holds the host lock runs at once under that lock: it is part of its parent, whose
- * cutoff check and ledger record cover it, and waiting for the lock would wait on its own parent. `parent` is its
+ * cutoff check and ledger record cover it, and waiting for the lock would wait on its own parent. It keeps its
+ * parent's CPU priority, so the checks of a blocker's push run at normal as the push does (T7966). `parent` is its
  * holder as `holderText` writes it.
  */
 async function runUnderParent(runtime: CliRuntime, say: Say, parent: string, step: Step): Promise<ExitCode> {
@@ -543,7 +566,7 @@ async function runUnderParent(runtime: CliRuntime, say: Say, parent: string, ste
   const maxRunMinutes = nestedRunMinutes(step.maxRunMinutes, env, runtime.cpu.cores());
   say(`${STEP_RUNNING}${what} under the host lock of ${parent} (killed after ${minutesText(maxRunMinutes)})`);
   await step.reporting.started();
-  const end = await runStoppable(runtime, watching, (stop) => runtime.steps.run({ command: commandLine(words, runtime.platform), cwd: runtime.cwd, env, timeoutMs: maxRunMinutes * MINUTE_MS, stop }));
+  const end = await runStoppable(runtime, watching, (stop) => runtime.steps.run({ command: commandLine(words, runtime.platform), cwd: runtime.cwd, env, timeoutMs: maxRunMinutes * MINUTE_MS, stop, cpu: 'inherited' }));
   return report(runtime, say, end, { ...step, maxRunMinutes });
 }
 
@@ -911,6 +934,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       if (light) {
         say(LIGHT_TEXT);
       }
+      const cpu = await cpuOf(requests, line);
       const tree = runTree(runtime, say, folder, startTree);
       const limit = runLimitOf(maxRunMinutes, taking, runtime.clock.now());
       if (limit.mark.fitted !== undefined) {
@@ -921,7 +945,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       // A merge that steps away while its checks run (teamrig step-away) holds nothing meanwhile: that time, and its wait
       // in line to take its share back, does not count against its limit (T4218).
       const awayMs = (): Promise<number> => lock.awayMs(taking.lock.id);
-      const asked = { command: commandLine(words, runtime.platform), cwd: runtime.cwd, env: { ...underLock(step.env, taking.lock, taking.fit), [ENV.stepStatus]: lock.statusPathOf(taking.lock.id) }, timeoutMs: limit.minutes * MINUTE_MS, awayMs };
+      const asked = { command: commandLine(words, runtime.platform), cwd: runtime.cwd, env: { ...underLock(step.env, taking.lock, taking.fit), [ENV.stepStatus]: lock.statusPathOf(taking.lock.id) }, timeoutMs: limit.minutes * MINUTE_MS, awayMs, ...cpu };
       const mark = { ...owner, id: taking.lock.id, what, ...waited, ...startIdleOf(taking), ...limit.mark, ...(taking.sharing === undefined || taking.sharing.heavy ? {} : { shared: true as const }), ranIn: treeFieldsOf(folder, tree) };
       const end = await runStoppable(runtime, watching, (stop) =>
         runRecorded(runtime, { places, delivery, opened: (start) => reporting.opened({ ledger: places.ledger, start }) }, { ...mark, request: { ...asked, stop } }),
