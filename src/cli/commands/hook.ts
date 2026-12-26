@@ -263,13 +263,13 @@ export async function inboxReminder(args: ParsedArgs, runtime: CliRuntime): Prom
   const title = await titleAtPrompt(runtime, kit, hostSession, await readTitle(runtime, event));
   const own = { team: kit.paths.team, roster: await rosterOf(runtime, kit, config) };
   const binding = await bindTab(runtime, kit, own, hostSession, title);
-  const bound = boundPromptNote(binding.outcome, own, KIT_NAME, hostNameOf(runtime));
-  const renamed = promptNote(await titleOutcome(runtime, kit, config, hostSession, title), KIT_NAME, hostNameOf(runtime));
-  const hint = await bindHintOnce(runtime, kit, binding, hostSession);
+  const bound = await heldContext(runtime, boundPromptNote(binding.outcome, own, KIT_NAME, hostNameOf(runtime)));
+  const renamed = await heldContext(runtime, promptNote(await titleOutcome(runtime, kit, config, hostSession, title), KIT_NAME, hostNameOf(runtime)));
+  const hint = await heldContext(runtime, await bindHintOnce(runtime, kit, binding, hostSession));
   // Found like a rename: `$TEAMRIG_SESSION` first, so a session is shown its lines before its first `inbox read`.
   const session = await teamSessionOf(runtime, kit, own.roster, hostSession);
   // As the start would have, before anything else reads the session's state; never fails the prompt.
-  const missedStart = session === undefined ? undefined : await missedStartText(runtime, kit, found.team, own.roster, session, event).catch(() => undefined);
+  const missedStart = await heldContext(runtime, session === undefined ? undefined : await missedStartText(runtime, kit, found.team, own.roster, session, event).catch(() => undefined));
   // Taken once: teamrig's wake is known by the text it kept for the tab, which marks one prompt only.
   // A prompt whose wake record cannot be read is told as unknown (null), not as a person's.
   const sent = session === undefined ? undefined : await sentPromptOf(runtime, kit.paths.wake, session, event).catch(() => null);
@@ -284,11 +284,15 @@ export async function inboxReminder(args: ParsedArgs, runtime: CliRuntime): Prom
   const waits = session !== undefined && (await restartWaits(runtime, kit, session));
   const scheduled = session !== undefined && waits && (await scheduledPrompt(runtime, kit, session, { transcript: event.transcript, prompt: event.prompt }));
   const kept = session !== undefined && waits && !scheduled && (await wokeThroughRestart(runtime, kit, session, sent));
-  const cancelled = session === undefined || !waits || scheduled || kept ? undefined : await cancelledRestartLine(runtime, kit, config, session, hostSession, origin).catch(() => undefined);
-  const budgetLine = session === undefined ? undefined : await promptBudgetLine(runtime, { kit, config, roster: own.roster, id: session }).catch(() => undefined);
+  const cancelled = await heldContext(
+    runtime,
+    session === undefined || !waits || scheduled || kept ? undefined : await cancelledRestartLine(runtime, kit, config, session, hostSession, origin).catch(() => undefined),
+  );
+  const budgetLine = await heldContext(runtime, session === undefined ? undefined : await promptBudgetLine(runtime, { kit, config, roster: own.roster, id: session }).catch(() => undefined));
   // Like the inbox lines below, reading the digest moves its cursor, so it is read late; only a leader gets one.
-  const digest = session === undefined ? undefined : await leaderDigestText(runtime, kit.paths, config, session).catch(() => undefined);
+  const digest = await heldContext(runtime, session === undefined ? undefined : await leaderDigestText(runtime, kit.paths, config, session).catch(() => undefined));
   // Read last, as reading marks the lines shown: a hook killed at its timeout before printing must leave them unshown.
+  // Not held: the reply goes out with no wait after them, so a hold would only put a write in between.
   const lines = session === undefined ? undefined : await inboxLinesFor(runtime, kit, session, hostSession, teamZone(config, runtime));
   // An unreadable title may be one the user set, so only a title read as absent is given.
   const sessionTitle = title.kind === 'read' ? tabTitleFor(own.roster, session, title.title) : undefined;
@@ -928,9 +932,37 @@ async function stopTabTitleOf(runtime: CliRuntime, team: TeamScope, roster: Rost
 }
 
 /**
+ * A prompt step's `text`, held until the reply that gives it is out (`runtime.hold`): the step marked it as given, so
+ * a run its AI CLI cuts in a later step would lose it (T8047).
+ */
+async function heldContext(runtime: CliRuntime, text: string | undefined): Promise<string | undefined> {
+  if (text !== undefined) {
+    await runtime.hold?.({ context: text });
+  }
+  return text;
+}
+
+/** A stop step's `lines` for the human, held as `heldContext` holds a prompt's text. */
+async function heldNotices(runtime: CliRuntime, lines: readonly string[]): Promise<readonly string[]> {
+  if (lines.length > 0) {
+    await runtime.hold?.({ notice: lines.join('\n') });
+  }
+  return lines;
+}
+
+/** Holds what the refresh decision says, whose state is recorded as said before the later steps run. */
+async function holdDecision(runtime: CliRuntime, decision: StopDecision): Promise<void> {
+  if (decision.kind === 'block') {
+    await runtime.hold?.({ context: decision.reason });
+  } else if (decision.kind === 'notice') {
+    await runtime.hold?.({ notice: decision.message });
+  }
+}
+
+/**
  * The reply at this turn's end; none outside a team, and only the tab's title (with tab status on) in a tab
  * that is no session of it. The refresh, the model notices, the budget lines and the verify-by lines fail
- * apart: an error in one leaves the others.
+ * apart: an error in one leaves the others. Each step's text is held until the reply is out.
  */
 async function stopReplyOf(runtime: CliRuntime, event: HookEvent): Promise<HookReply | undefined> {
   const team = await teamScopeOf(runtime, event.cwd);
@@ -951,18 +983,23 @@ async function stopReplyOf(runtime: CliRuntime, event: HookEvent): Promise<HookR
     return blockReply(handStep);
   }
   const decision = await refreshDecisionOf(runtime, scope, event).catch((): StopDecision => ({ kind: 'none' }));
-  const window = await windowWarningLinesOf(runtime, scope, event.session).catch((): readonly string[] => []);
+  await holdDecision(runtime, decision);
+  const window = await heldNotices(runtime, await windowWarningLinesOf(runtime, scope, event.session).catch((): readonly string[] => []));
   // Before the model notices, which then read the level just written: no "runs at another effort" for a typed /effort.
   const effort = await effortWritebackOf(runtime, scope, event).catch((): EffortWritebackOutcome => ({ config: scope.config, lines: [] }));
-  const notices = await modelNoticesOf(runtime, { ...scope, config: effort.config }, event).catch((): readonly string[] => []);
-  const budget = await stopBudgetLines(runtime, scope, event.transcript).catch((): readonly string[] => []);
-  const verify = await verifyByLinesOf(runtime, scope.kit.paths, scope.id, teamZone(scope.config, runtime)).catch((): readonly string[] => []);
+  await heldNotices(runtime, effort.lines);
+  const notices = await heldNotices(runtime, await modelNoticesOf(runtime, { ...scope, config: effort.config }, event).catch((): readonly string[] => []));
+  const budget = await heldNotices(runtime, await stopBudgetLines(runtime, scope, event.transcript).catch((): readonly string[] => []));
+  const verify = await heldNotices(runtime, await verifyByLinesOf(runtime, scope.kit.paths, scope.id, teamZone(scope.config, runtime)).catch((): readonly string[] => []));
   await ensureWatch(runtime, scope.kit, scope.config).catch(() => undefined);
-  const hookless = await checkHooklessTabs(runtime, scope.kit, scope.config).catch((): readonly string[] => []);
-  const lead = await leadStopLines(runtime, scope, event.transcript).catch((): readonly string[] => []);
-  const restriction = await restrictionStopLines(runtime, scope.kit.paths, event, KIT_NAME);
+  const hookless = await heldNotices(runtime, await checkHooklessTabs(runtime, scope.kit, scope.config).catch((): readonly string[] => []));
+  const lead = await heldNotices(runtime, await leadStopLines(runtime, scope, event.transcript).catch((): readonly string[] => []));
+  const restriction = await heldNotices(runtime, await restrictionStopLines(runtime, scope.kit.paths, event, KIT_NAME));
   const lines = [...window, ...effort.lines, ...notices, ...restriction, ...budget, ...verify, ...lead, ...hookless];
   const ask = await askBlockOf(runtime, scope, event.stopActive, decision).catch((): string | undefined => undefined);
+  if (ask !== undefined) {
+    await runtime.hold?.({ context: ask });
+  }
   if (ask === undefined && decision.kind !== 'block') {
     // Only a turn that ends: a block sends the session on working, which its next tool's end records.
     await recordTabNeed(runtime, event, scope).catch(() => undefined);
