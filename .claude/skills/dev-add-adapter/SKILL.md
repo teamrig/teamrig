@@ -28,7 +28,7 @@ gets it, so it is generic by its nature (CONTRIBUTING.md, Where a change lives),
    (`defineTerminal`) and `src/adapters/terminals/tmux/`.
 2. The folder `src/adapters/{connectors,hosts,terminals}/<id>/` with `declaration.ts` and an `index.ts` whose default
    export is the define call, its row in `src/composition/adapters.ts`, the one table that names adapters, and a row
-   per file the loader reads in `src/adapters/{connectors,hosts,terminals}/modules.ts`, whose imports are written out
+   per file the loader reads in `src/adapters/<side>/modules.ts` beside those folders, whose imports are written out
    so a bundler can follow them (`src/composition/adapter-modules.test.ts` says which is missing). A terminal's
    declaration also says its `place` (`TerminalPlace`): the `label` a pane it opens reads as, the variable it sets `inside` its panes, the `platforms` it runs on, the platforms it is
    the own terminal of (`defaultOn`, where `auto` tries it) and how it shows a pane `beside` the run's own.
