@@ -41,7 +41,7 @@ function typedTextOf(input: InputEntry): string | undefined {
 }
 
 /** The host marks this input as a turn nobody typed: meta, a compaction's summary, a helper's, a tool's answer, scheduled, a notification or a peer's. */
-function machineInput(input: InputEntry): boolean {
+export function machineInput(input: InputEntry): boolean {
   if (input.meta || input.continuation || input.thread === 'helper' || input.fromTool) {
     return true;
   }
