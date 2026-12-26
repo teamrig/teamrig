@@ -11,11 +11,11 @@ import { approvalRolesOf, waitAnswerersOf } from './approval.ts';
 import { blockerHold } from './blocker-hold.ts';
 import type { SlicedGoal } from './focus.ts';
 import { NO_GOAL_TAGS } from './goals.ts';
-import { AFFECTS_FLAG, AFFECTS_USAGE, CARD_FLAGS, cardProblem, COMMIT_FLAG, cardTexts, GATE_FLAG, gateOf, gateUsage, keptCard, OPTION_SEPARATOR, proofWordOf, RUN_FLAG, sameCard, SECURITY_FLAG, typedHandStep, WHY_ASK_FLAG, whyAskUsage, type DecisionCard } from './card.ts';
+import { AFFECTS_FLAG, AFFECTS_USAGE, CARD_FLAGS, cardProblem, COMMIT_FLAG, cardTexts, GATE_FLAG, gateOf, gateUsage, keptCard, OPTION_SEPARATOR, POSTS_FLAG, proofWordOf, RUN_FLAG, sameCard, SECURITY_FLAG, typedHandStep, WHY_ASK_FLAG, whyAskUsage, type DecisionCard } from './card.ts';
 import { cardDigest } from './card-digest.ts';
 import { holdsDescription } from './description-cut.ts';
 import { auditOf, HAND_STEP_KINDS, handStepFileProblem, shortSha256, type AuditPin } from './hand-step.ts';
-import { verdictIsCurrent, verdictReadOf, type SecurityVerdictPin } from './security-verdict.ts';
+import { readPartsText, verdictIsCurrent, verdictReadOf, type SecurityVerdictPin } from './security-verdict.ts';
 import { ITEM_TYPES, sizeProblem, type ApprovalVerdict, type ItemType, type TaskFieldName, type TaskFields, type TaskLevel, type TaskPrep } from './events.ts';
 import { droppedApproval, isRepark, taskNumber, type RegisterState, type Task } from './fold.ts';
 import { commitsNamed } from './head-sha.ts';
@@ -817,8 +817,9 @@ export class RegisterPolicy {
    * file only while an audit pins it (runProblem), and a card keeps it only while it asks the owner (T2312).
    * `--affects` goes only with a wait on the owner's decision or approval, and a card keeps it only while that holds;
    * while cards are required, a card asking the owner about a test, measure or proof asks only with it (proofCard, T2623).
-   * `--commit` goes only with a wait on the owner's approval, and a card keeps it only while that holds (T5900).
-   * A security-related card parked on the leader's decision for the reviewer's read keeps all three (parksForReview).
+   * `--commit` goes only with a wait on the owner's approval, and a card keeps it only while that holds (T5900), and so
+   * do the posts the owner is asked to approve (T8018). A security-related card parked on the leader's decision for the
+   * reviewer's read keeps its posts, `--gate`, `--why-ask` and `--affects` (parksForReview).
    */
   private cardChange(task: Task, input: StatusInput, waits: readonly WaitReason[]): Verdict<DecisionCard | null> {
     const asks = waits.filter((reason): reason is PersonWait => reason.kind === 'decision' || reason.kind === 'approval');
@@ -843,6 +844,9 @@ export class RegisterPolicy {
     if (given?.commit !== undefined && !approvesOwner) {
       return refuse(`${COMMIT_FLAG} names the commit ${ownerSource} approves, which the owner's proof signs: it goes only with a wait on ${ownerSource}'s approval`);
     }
+    if (given?.posts !== undefined && !approvesOwner && !parked) {
+      return refuse(`${POSTS_FLAG} lists the posts ${ownerSource} approves: it goes only with a wait on ${ownerSource}'s approval`);
+    }
     if (given?.whyAsk !== undefined && !ordered) {
       return refuse(`${WHY_ASK_FLAG} says why ${ownerSource} is asked about what ${ownerSource} ordered: it goes only with a wait on ${ownerSource}'s decision or approval of a task from ${ownerSource}`);
     }
@@ -856,7 +860,7 @@ export class RegisterPolicy {
     if (given?.gate !== undefined && gate === undefined) {
       return refuse(`${GATE_FLAG} "${given.gate}" is no owner gate [ownerGates] and no business decision: ${gateUsage(this.config.ownerGates)}`);
     }
-    const before = kept === null ? null : keptCard(kept, { whyAsk: ordered, gate: decidesOwner, run: owners.length > 0, affects: owners.length > 0 || parked, commit: approvesOwner });
+    const before = kept === null ? null : keptCard(kept, { whyAsk: ordered, gate: decidesOwner, run: owners.length > 0, affects: owners.length > 0 || parked, commit: approvesOwner, posts: approvesOwner || parked });
     if (given === undefined) {
       if (before !== null || owners.length === 0 || !requireDecisionCard || ordered) {
         return this.ownerAsk(task, owners, before);
@@ -879,6 +883,7 @@ export class RegisterPolicy {
       ...(parts.affects === undefined ? {} : { affects: parts.affects }),
       ...(parts.commit === undefined ? {} : { commit: parts.commit }),
       ...(parts.security === true ? { security: true } : {}),
+      ...(parts.posts === undefined ? {} : { posts: parts.posts }),
     };
     const problem = cardProblem(card, asks.some((reason) => reason.kind === 'decision'));
     return problem === undefined ? this.ownerAsk(task, owners, card) : refuse(problem);
@@ -996,7 +1001,7 @@ export class RegisterPolicy {
     const { ownerSource } = this.config.register;
     return verdict === null
       ? { text: `${task.id}'s card ${gated ? `asks ${ownerSource} about ${card.gate}, a security gate [securityGates],` : `is marked ${SECURITY_FLAG}`} and has no security verdict`, stale: false }
-      : { text: `the security verdict ${verdict.by} gave on ${task.id}'s card read another question, options or recommendation`, stale: true };
+      : { text: `the security verdict ${verdict.by} gave on ${task.id}'s card read another ${readPartsText(verdict.read, card)}`, stale: true };
   }
 
   /** Who leads the task's owner: its sub-lead or the lead, and for the lead, the parent team's lead; undefined at the root. */
@@ -1361,7 +1366,7 @@ export class RegisterPolicy {
     if (read !== undefined) {
       const now = cardDigest(task.card);
       if (read.toLowerCase() !== now) {
-        return `--read ${shortSha256(read.toLowerCase())} is not ${task.id}'s card as it stands (now ${shortSha256(now)}): its question, options or recommendation changed since it was read; read the card again and answer that`;
+        return `--read ${shortSha256(read.toLowerCase())} is not ${task.id}'s card as it stands (now ${shortSha256(now)}): its ${readPartsText(task.card)} changed since it was read; read the card again and answer that`;
       }
     }
     const gap = this.securityGap(task, task.card);

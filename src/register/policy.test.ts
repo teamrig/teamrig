@@ -4,6 +4,7 @@ import { MAX_DESCRIPTION } from '../config/defaults.ts';
 import { TimeZone } from '../core/zone.ts';
 import { testConfig } from '../testing/config.ts';
 import { TEST_CARD, TEST_OWNER_CARD } from '../testing/card.ts';
+import { TEST_POSTS, testPosts } from '../testing/owner-posts.ts';
 import { testTask } from '../testing/task.ts';
 import { foldEvents, type RegisterState, type Task } from './fold.ts';
 import type { DecisionCard } from './card.ts';
@@ -12,6 +13,7 @@ import { cardDigest } from './card-digest.ts';
 import { NO_SLICED_GOALS } from './focus.ts';
 import { BLOCKER_WHY, CARD_USAGE, DESCRIPTION_NEEDED, GITHUB_ACTOR, normaliseTitle, ownerDecideAct, PROOF_WAITS_USAGE, RegisterPolicy, type AddInput, type AskInput, type AuditSubject, type ImportInput, type SignedAnswer, type StatusContext, type StatusInput, type Verdict } from './policy.ts';
 import type { OwnerAnswer } from './owner-answer.ts';
+import { verdictReadOf } from './security-verdict.ts';
 import type { ProblemReview } from './review.ts';
 import { NO_TASKS_ELSEWHERE, type TasksElsewhere } from './tree.ts';
 import type { WaitReason } from './waits.ts';
@@ -1769,6 +1771,58 @@ describe('RegisterPolicy.setStatus: the decision card', () => {
       assert.equal(error(set(TASK, { waits: OWNER_DECISION, card: { ...TEST_OWNER_CARD, commit } })), refusal, "the owner's decision");
       assert.equal(error(set(TASK, { waits: [{ kind: 'approval', who: 'lead' }], card: { ...approvalCard, commit } })), refusal, "the lead's approval");
       assert.equal(error(set(TASK, { waits: [{ kind: 'decision', who: 'lead' }], card: { ...TEST_CARD, commit } })), refusal, "the lead's decision");
+    });
+  });
+
+  describe('the posts an approval card asks for (T8018)', () => {
+    const ownerApproval: readonly WaitReason[] = [{ kind: 'approval', who: 'owner' }];
+    const approvalCard: DecisionCard = { ...TEST_CARD, options: [] };
+    const asking: DecisionCard = { ...approvalCard, posts: TEST_POSTS };
+    const refusal = "--posts lists the posts owner approves: it goes only with a wait on owner's approval";
+    const waiting = (card: DecisionCard): Task => testTask({ status: 'waiting', startedAt: TASK.startedAt, waits: ownerApproval, card });
+
+    it("writes them on a wait on the owner's approval, keeps them while that holds, and drops them once not", () => {
+      const asked = set(TASK, { waits: ownerApproval, card: asking });
+      assert.deepEqual(asked.ok ? asked.value.card : error(asked), asking);
+      const again = set(waiting(asking), { waits: ownerApproval, note: 'asked again' });
+      assert.deepEqual(again.ok ? again.value.card : error(again), asking);
+      const toLead = set(waiting(asking), { waits: [{ kind: 'approval', who: 'lead' }] });
+      assert.deepEqual(toLead.ok ? toLead.value.card : error(toLead), approvalCard, "a wait moved to the lead's approval drops them");
+    });
+
+    it("refuses them on the owner's decision, and on a lead's approval or decision", () => {
+      assert.equal(error(set(TASK, { waits: OWNER_DECISION, card: { ...TEST_OWNER_CARD, posts: TEST_POSTS } })), refusal, "the owner's decision");
+      assert.equal(error(set(TASK, { waits: [{ kind: 'approval', who: 'lead' }], card: asking })), refusal, "the lead's approval");
+      assert.equal(error(set(TASK, { waits: [{ kind: 'decision', who: 'lead' }], card: { ...TEST_CARD, posts: TEST_POSTS } })), refusal, "the lead's decision");
+    });
+
+    it('refuses posts that name no exact place, naming the row and never its text', () => {
+      assert.equal(error(set(TASK, { waits: ownerApproval, card: { ...approvalCard, posts: testPosts({ thread: 'any' }) } })), "post 1: thread is not an issue's number");
+    });
+
+    it('parks them with a card marked --security for the review, and moves them to the owner under that verdict alone', () => {
+      const marked: DecisionCard = { ...TEST_CARD, security: true, posts: TEST_POSTS };
+      const onLead: readonly WaitReason[] = [{ kind: 'decision', who: 'lead' }];
+      const parked = set(TASK, { waits: onLead, card: marked });
+      assert.deepEqual(parked.ok ? parked.value.card : error(parked), marked);
+      const read = verdictReadOf(marked);
+      const reviewed = (card: DecisionCard): Task => ({ ...waiting(card), waits: onLead, securityVerdict: { text: 'Pass: one reply', read, by: 'bravo', at: '2030-01-08T09:00:00.000Z' } });
+      const moved = set(reviewed(marked), { waits: ownerApproval });
+      assert.deepEqual(moved.ok ? moved.value.card : error(moved), marked);
+      assert.match(
+        error(set(reviewed({ ...marked, posts: testPosts({ sha256: 'b'.repeat(64) }) }), { waits: ownerApproval })),
+        /^the security verdict bravo gave on T1's card read another question, options, recommendation or posts: an edit needs a new verdict/,
+      );
+    });
+
+    it("refuses an answer to a card whose posts changed since it was read, and lets a leader's edit change them", () => {
+      const before = cardDigest(asking);
+      const edited: DecisionCard = { ...approvalCard, posts: testPosts({ sha256: 'b'.repeat(64) }) };
+      const answered = (card: DecisionCard) => error(new RegisterPolicy(testConfig()).ownerDecide(waiting(card), { kind: 'approve' }, before));
+      assert.equal(answered(asking), 'allowed');
+      assert.match(answered(edited), /^--read [0-9a-f]{8} is not T1's card as it stands \(now [0-9a-f]{8}\): its question, options, recommendation or posts changed since it was read;/);
+      const change = new RegisterPolicy(testConfig()).editCard(waiting(asking), 'lead', { card: { posts: testPosts({ sha256: 'b'.repeat(64) }) } }, undefined);
+      assert.deepEqual(change.ok ? change.value.card : error(change), edited);
     });
   });
 

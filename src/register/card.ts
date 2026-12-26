@@ -1,7 +1,8 @@
 import { isRecord } from '../core/guards.ts';
 import { isFullCommitSha } from './approval.ts';
 import { auditOf, handStepShapeOf, runFileDrift, runLineOf, shortSha256, type HandStepAudit, type RunFiles } from './hand-step.ts';
-import { verdictIsCurrent, type SecurityVerdict } from './security-verdict.ts';
+import { ownerPostsLines, ownerPostsProblem, parseOwnerPosts, sameOwnerPosts, type OwnerPosts } from './owner-posts.ts';
+import { readPartsText, verdictIsCurrent, type SecurityVerdict } from './security-verdict.ts';
 
 /**
  * A decision card (T514): what a task waiting on a decision or an approval asks, written so whoever decides needs
@@ -51,6 +52,12 @@ export interface DecisionCard {
    * `securityGates` does. Kept as long as the card is, as the reviewer reads the card before the owner does.
    */
   readonly security?: true;
+  /**
+   * Only on a wait on the owner's approval (T8018): the exact posts the owner approves going out under a login of the
+   * owner's, and how long the approval holds. In the card's digest and in what a security verdict pins, so an answer
+   * or a verdict never covers a post edited after it.
+   */
+  readonly posts?: OwnerPosts;
 }
 
 /** The CLI flags that write a card's parts, for the refusals that name them. */
@@ -76,6 +83,9 @@ export const COMMIT_USAGE = `${COMMIT_FLAG} <the full 40-hex sha the approval co
 
 /** The CLI switch that writes a card's `security`. */
 export const SECURITY_FLAG = '--security';
+
+/** The CLI flag that writes a card's `posts`. */
+export const POSTS_FLAG = '--posts';
 
 /** How `--affects` is typed. */
 export const AFFECTS_USAGE = `${AFFECTS_FLAG} "<the approved number it changes, the money it spends or the data it writes>"`;
@@ -178,8 +188,8 @@ export const MIN_DECISION_OPTIONS = 2;
 const TASK_WORD = /\bT[1-9]\d*\b/g;
 
 /**
- * The card's parts as one list of texts, in the order a card prints them, but its run file: a path is no prose, and
- * a task id in it (`tasks/T5/step.ps1`) names no task the card is about.
+ * The card's parts as one list of texts, in the order a card prints them, but its run file and its posts: a path is
+ * no prose, and a task id in it (`tasks/T5/step.ps1`) names no task the card is about.
  */
 export function cardTexts(card: DecisionCard): string[] {
   return [
@@ -193,7 +203,7 @@ export function cardTexts(card: DecisionCard): string[] {
   ];
 }
 
-/** Which of a card's owner parts still hold: `whyAsk`, `gate`, `run`, `affects` and `commit` each go once what they answer no longer applies. */
+/** Which of a card's owner parts still hold: `whyAsk`, `gate`, `run`, `affects`, `commit` and `posts` each go once what they answer no longer applies. */
 export interface KeptOwnerParts {
   /** The task is one the owner ordered and waits on the owner's decision or approval (T802). */
   readonly whyAsk: boolean;
@@ -205,6 +215,8 @@ export interface KeptOwnerParts {
   readonly affects: boolean;
   /** The task waits on the owner's approval, which the commit says what of (T5900). */
   readonly commit: boolean;
+  /** The task waits on the owner's approval, or on the reviewer's read before it, so the posts are still asked for (T8018). */
+  readonly posts: boolean;
 }
 
 /** The card with only the owner parts that still hold (`keep`). */
@@ -220,6 +232,7 @@ export function keptCard(card: DecisionCard, keep: KeptOwnerParts): DecisionCard
     ...(keep.affects && card.affects !== undefined ? { affects: card.affects } : {}),
     ...(keep.commit && card.commit !== undefined ? { commit: card.commit } : {}),
     ...(card.security === true ? { security: true } : {}),
+    ...(keep.posts && card.posts !== undefined ? { posts: card.posts } : {}),
   };
 }
 
@@ -239,7 +252,7 @@ export function namedTaskIds(texts: readonly string[]): string[] {
 /**
  * Why a card cannot be written, or undefined: every part says at least CARD_MIN_WORDS plain words, so a bare
  * task number (`option B of T378`) is refused; a decision lists at least MIN_DECISION_OPTIONS options, and an
- * approval none or as many.
+ * approval none or as many. The posts it asks for name exact places and texts (ownerPostsProblem).
  */
 export function cardProblem(card: DecisionCard, decision: boolean): string | undefined {
   const thin = typedParts(card).find(([, text]) => plainWords(text) < CARD_MIN_WORDS);
@@ -250,7 +263,7 @@ export function cardProblem(card: DecisionCard, decision: boolean): string | und
   if (card.options.length === 1 || (decision && card.options.length < MIN_DECISION_OPTIONS)) {
     return `--options lists ${card.options.length}: a decision lists at least ${MIN_DECISION_OPTIONS}, separated by ${OPTION_SEPARATOR}${decision ? '' : '; an approval lists none or as many'}${card.options.length === 0 ? '' : `; ${optionsSplitText(card.options)}`}`;
   }
-  return undefined;
+  return card.posts === undefined ? undefined : ownerPostsProblem(card.posts);
 }
 
 /**
@@ -308,6 +321,7 @@ export function sameCard(a: DecisionCard | null, b: DecisionCard | null): boolea
     a.affects === b.affects &&
     a.commit === b.commit &&
     a.security === b.security &&
+    sameOwnerPosts(a.posts, b.posts) &&
     a.options.length === b.options.length &&
     a.options.every((option, index) => option === b.options[index])
   );
@@ -324,7 +338,7 @@ export function parseCard(value: unknown): DecisionCard | undefined | string {
   if (!isRecord(value)) {
     return 'card is not an object';
   }
-  const { question, options, recommend, byDefault, whyAsk, gate, run, affects, commit, security } = value;
+  const { question, options, recommend, byDefault, whyAsk, gate, run, affects, commit, security, posts } = value;
   if (typeof question !== 'string' || typeof recommend !== 'string' || typeof byDefault !== 'string') {
     return 'card needs question, recommend and byDefault as text';
   }
@@ -349,6 +363,10 @@ export function parseCard(value: unknown): DecisionCard | undefined | string {
   if (security !== undefined && security !== true) {
     return 'card security is not true';
   }
+  const asked = posts === undefined ? undefined : parseOwnerPosts(posts);
+  if (typeof asked === 'string') {
+    return `card ${asked}`;
+  }
   return {
     question,
     options,
@@ -360,6 +378,7 @@ export function parseCard(value: unknown): DecisionCard | undefined | string {
     ...(affects === undefined ? {} : { affects }),
     ...(commit === undefined ? {} : { commit }),
     ...(security === true ? { security } : {}),
+    ...(asked === undefined ? {} : { posts: asked }),
   };
 }
 
@@ -386,6 +405,7 @@ export function cardLines(card: DecisionCard, indent: string, audits: readonly H
     `${indent}recommended: ${card.recommend}`,
     `${indent}with no answer: ${card.byDefault}`,
     ...(card.commit === undefined ? [] : [`${indent}commit: ${card.commit}`]),
+    ...(card.posts === undefined ? [] : ownerPostsLines(card.posts).map((line) => `${indent}${line}`)),
     ...(runStep ? [] : run),
   ];
 }
@@ -409,12 +429,12 @@ export function securityLine(card: DecisionCard, verdict: SecurityVerdict | null
 
 /**
  * The security verdict as the owner reads it: the reviewer's text and who gave it, or, once the card asks another
- * question, options or recommendation than the verdict read, that it is stale and not to be decided on (core rule 9).
+ * question, options, recommendation or posts than the verdict read, that it is stale and not to be decided on (core rule 9).
  */
 function verdictText(verdict: SecurityVerdict, card: DecisionCard): string {
   return verdictIsCurrent(verdict, card)
     ? `${verdict.text} (verdict by ${verdict.by})`
-    : `STALE: ${verdict.by}'s verdict read another question, options or recommendation; do not decide until it is read again`;
+    : `STALE: ${verdict.by}'s verdict read another ${readPartsText(verdict.read, card)}; do not decide until it is read again`;
 }
 
 /**

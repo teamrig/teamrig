@@ -1,20 +1,22 @@
 import { isRecord } from '../core/guards.ts';
 import type { DecisionCard } from './card.ts';
+import { parseOwnerPosts, sameOwnerPosts, type OwnerPosts } from './owner-posts.ts';
 
 // No node: import here: the fold and the views reach this file, and the read entry (src/read) runs without Node's
 // built-ins. That is also why a verdict binds to its card by a copy of the parts it read, not their sha256: a copy
 // binds exactly as a hash would, and comparing it needs no crypto module.
 
 /**
- * The parts of a decision card a security verdict was given on (T2761): what is decided, the options and the
- * recommendation. A card whose parts differ from these is not the card the reviewer read. Its default, gate and
- * why-ask are left out: they say when and why the owner is asked, not what the owner approves, and a why-ask is
+ * The parts of a decision card a security verdict was given on (T2761): what is decided, the options, the
+ * recommendation and the posts asked for (T8018). A card whose parts differ from these is not the card the reviewer
+ * read. Its default, gate and why-ask are left out: they say when and why the owner is asked, not what the owner approves, and a why-ask is
  * written only on the owner's wait, after the verdict, so it would stale every verdict.
  */
 export interface VerdictRead {
   readonly question: string;
   readonly options: readonly string[];
   readonly recommend: string;
+  readonly posts?: OwnerPosts;
 }
 
 /** What a verdict update pins: the reviewer's verdict, and the card parts it was given on. */
@@ -31,17 +33,23 @@ export interface SecurityVerdict extends SecurityVerdictPin {
 
 /** The parts of `card` a verdict reads. */
 export function verdictReadOf(card: DecisionCard): VerdictRead {
-  return { question: card.question, options: [...card.options], recommend: card.recommend };
+  return { question: card.question, options: [...card.options], recommend: card.recommend, ...(card.posts === undefined ? {} : { posts: card.posts }) };
 }
 
-/** True when `card` still asks what `verdict` was given on: the same question, options in order and recommendation. */
+/** The parts a verdict and a digest read, as a refusal names them: the posts only where one of `holders` has some. */
+export function readPartsText(...holders: readonly { readonly posts?: OwnerPosts }[]): string {
+  return holders.some((holder) => holder.posts !== undefined) ? 'question, options, recommendation or posts' : 'question, options or recommendation';
+}
+
+/** True when `card` still asks what `verdict` was given on: the same question, options in order, recommendation and posts. */
 export function verdictIsCurrent(verdict: SecurityVerdictPin, card: DecisionCard): boolean {
   const { read } = verdict;
   return (
     read.question === card.question &&
     read.recommend === card.recommend &&
     read.options.length === card.options.length &&
-    read.options.every((option, index) => option === card.options[index])
+    read.options.every((option, index) => option === card.options[index]) &&
+    sameOwnerPosts(read.posts, card.posts)
   );
 }
 
@@ -58,5 +66,9 @@ export function parseSecurityVerdictPin(value: unknown): SecurityVerdictPin | st
   if (typeof question !== 'string' || typeof recommend !== 'string' || !Array.isArray(options) || !options.every((option): option is string => typeof option === 'string')) {
     return `bad security verdict ${JSON.stringify(value)}`;
   }
-  return { text: value['text'], read: { question, options, recommend } };
+  const posts = read['posts'] === undefined ? undefined : parseOwnerPosts(read['posts']);
+  if (typeof posts === 'string') {
+    return `bad security verdict: ${posts}`;
+  }
+  return { text: value['text'], read: { question, options, recommend, ...(posts === undefined ? {} : { posts }) } };
 }
