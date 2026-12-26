@@ -74,17 +74,48 @@ export async function addWithIssue(
   if ('offBy' in host) {
     throw new RefusedError(`${host.offBy}=${CONNECTOR_OFF} turns GitHub off on this machine, so the new task's issue cannot open and nothing is written: turn GitHub on, or add the task with --local <reason>`);
   }
+  const end = await openForRef(say, host, draft, (ref) => register.add(by, { ...input, ref }), NEW_TASK_WORDS);
+  return end.kind === 'failed' ? { kind: 'stopped', code: EXIT.failed } : end;
+}
+
+/** How the lines of an issue opened for a task's ref name the task. */
+export interface OpenForWords {
+  /** Whose issue it is, such as `the new task's issue`. */
+  readonly issue: string;
+  /** What a failed open left as it was. */
+  readonly unchanged: string;
+  /** Why an issue opened is closed again. */
+  readonly refused: string;
+}
+
+const NEW_TASK_WORDS: OpenForWords = { issue: "the new task's issue", unchanged: 'nothing is written', refused: 'the task it opened for was refused' };
+
+/** How opening an issue for a task's ref ended: nothing opened, or the register's answer to the write of its ref. */
+export type OpenForEnd = { readonly kind: 'failed' } | { readonly kind: 'written'; readonly verdict: Verdict<WriteResult>; readonly ref: string };
+
+/**
+ * Opens `draft` on `host`, then gives its ref to `write`, the register's step. A write the register refuses closes the
+ * issue as not planned, or says to close it by hand when that fails, so no issue stays open that no task names; the
+ * caller reports the refusal.
+ */
+export async function openForRef(
+  say: (line: string) => void,
+  host: HostAccess & IssueStore,
+  draft: IssueDraft,
+  write: (ref: string) => Promise<Verdict<WriteResult>>,
+  words: OpenForWords,
+): Promise<OpenForEnd> {
   const reach = await host.reach(draft.repo, 'open');
   const opened = reach.kind === 'unreachable' ? { kind: 'failed' as const, reason: reach.reason } : await host.open(draft);
   if (opened.kind === 'failed') {
-    say(`FAILED the new task's issue: ${opened.reason}; nothing is written`);
-    return { kind: 'stopped', code: EXIT.failed };
+    say(`FAILED ${words.issue}: ${opened.reason}; ${words.unchanged}`);
+    return { kind: 'failed' };
   }
   const ref = issueRef(opened.target.repo, opened.target.number);
-  const verdict = await register.add(by, { ...input, ref });
+  const verdict = await write(ref);
   if (!verdict.ok) {
     const closed = await host.close(opened.target, 'not-planned');
-    say(closed.kind === 'done' ? `CLOSED ${ref} as not planned: the task it opened for was refused` : `FAILED to close ${ref}: ${closed.reason}; close it by hand, the task it opened for was refused`);
+    say(closed.kind === 'done' ? `CLOSED ${ref} as not planned: ${words.refused}` : `FAILED to close ${ref}: ${closed.reason}; close it by hand, ${words.refused}`);
   }
   return { kind: 'written', verdict, ref };
 }
