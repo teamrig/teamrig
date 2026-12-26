@@ -155,7 +155,9 @@ sequenceDiagram
 - The turn end takes the handover as ready by itself once it is written since the hook asked, with a `## State`
   and a `## Next steps` section; one that falls short (missing, blank, too long, or without a section) is asked to
   be fixed, once per version. `teamrig refresh --ready` still answers the ask, for a handover complete without a
-  section.
+  section. An optional `## Decisions and dead ends` section, a line each, becomes draft case records at the fresh
+  start, which its note lists for the session to confirm or drop
+  ([drafts from the handover](../design/case-records.md#drafts-from-the-handover)).
 - A hook cannot run `/clear`, but a plugin mod can (`refresh.autoRestart`, on for the lead by default: the user types `/clear` for any other session once done with the screen). A hidden
   `teamrig restart` waits until the session has been idle `refresh.restartDelaySeconds` (15) with nothing running,
   then leaves an ask for its tab. A session with no work it can start waits for work first (its tab title reads

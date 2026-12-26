@@ -314,6 +314,9 @@ too, so unfreeze it first.
   FROZEN F3 2030-01-09 02:00 IST → 2030-01-09 04:00 IST, all steps, by lead (backup)
   ```
 
+  When no one knows the end ahead, `teamrig pipeline freeze --while --reason "<why>" -- <command>` holds the host
+  from now while that command runs, and the freeze ends with it, also when the command fails or its shell is killed.
+
 - **A wait that ran out:** a queued step is refused once its line has not moved for `waitMinutes`, a merge or a
   deploy after `delivery.wait.maxMinutes`, unless its line keeps moving. Neither
   is refused while a step still runs on the host.
