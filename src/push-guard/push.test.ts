@@ -1444,3 +1444,38 @@ describe('evaluatePushes: a home folder or a last folder the line sets', () => {
     ]);
   });
 });
+
+describe('evaluatePushes: a folder variable a PowerShell or cmd line sets for a bash', () => {
+  it('asks when the bash pushes after a cd that reads the variable', () => {
+    expectRows(
+      [
+        ["$env:CDPATH = '/srv'; bash -c 'cd sub; git push origin HEAD'", 'ask', 'doubt'],
+        ["Set-Item env:CDPATH /srv; bash -c 'cd sub; git push origin HEAD'", 'ask', 'doubt'],
+        ["$env:Home = '/srv'; bash -c 'cd; git push origin HEAD'", 'ask', 'doubt'],
+      ],
+      { dialect: 'powershell' },
+    );
+    expectRows(
+      [
+        ['set CDPATH=/srv& bash -c "cd sub; git push origin HEAD"', 'ask', 'doubt'],
+        ['set "HOME=/srv" && bash -c "cd ~/x; git push origin HEAD"', 'ask', 'doubt'],
+        // The value is not read, so emptying the variable asks too.
+        ['set CDPATH=& bash -c "cd sub; git push origin HEAD"', 'ask', 'doubt'],
+      ],
+      { dialect: 'cmd' },
+    );
+  });
+
+  it('judges the folder as before where no cd of a bash reads it', () => {
+    expectRows(
+      [
+        ["$env:CDPATH = '/srv'; cd sub; git push origin HEAD", 'allow'],
+        ["$env:CDPATH = '/srv'; bash -c 'cd ./sub; git push origin HEAD'", 'allow'],
+        ["$env:HOME = '/srv'; bash -c 'cd sub; git push origin HEAD'", 'allow'],
+        ["$env:CDPATH; bash -c 'cd sub; git push origin HEAD'", 'allow'],
+      ],
+      { dialect: 'powershell' },
+    );
+    expectRows([['set CDPATH=/srv& cd sub& git push origin HEAD', 'allow']], { dialect: 'cmd' });
+  });
+});

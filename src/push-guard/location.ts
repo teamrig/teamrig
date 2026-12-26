@@ -55,6 +55,9 @@ const POP_DIR: Readonly<Record<ShellDialect, ReadonlySet<string>>> = {
 /** PowerShell location parameters whose value is the target folder; `-StackName` never reaches them (see Location.apply). */
 const PS_PATH_PARAMETERS: ReadonlySet<string> = new Set(['-path', '-literalpath', '-lp', '-pspath']);
 
+/** The value of a variable whose setting shows only its name. */
+const UNREAD_VALUE: ShellWord = { text: '', dynamic: true };
+
 /** A simple command as the folder reader takes it, without what bash allows before a builtin's name. */
 interface BareCommand {
   readonly words: readonly ShellWord[];
@@ -184,8 +187,24 @@ export class Location implements FolderVariables {
    * sets: it starts in this folder and moves on its own.
    */
   child(env: readonly Assignment[] = []): Location {
-    const homeMoved = this.homeMoved || (this.search !== 'ignored' && env.some(({ name }) => HOME_FOLDER.names.has(name)));
-    return new Location(this.dir, this.home, this.host, searchPathWith(this.search, env), homeMoved);
+    const { search, homeMoved } = this.inherited(env);
+    return new Location(this.dir, this.home, this.host, search, homeMoved);
+  }
+
+  /**
+   * Takes a variable that a PowerShell or cmd line sets for the shells and programs it starts later. Those shells
+   * match its name in any case, and its value is not read, so one that empties it counts as setting it.
+   */
+  setInherited(name: string): void {
+    Object.assign(this.top, this.inherited([{ name: name.toUpperCase(), value: UNREAD_VALUE }]));
+  }
+
+  /** What a program started here with the variables `env` set inherits for its folder commands. */
+  private inherited(env: readonly Assignment[]): FolderVariables {
+    return {
+      search: searchPathWith(this.search, env),
+      homeMoved: this.homeMoved || (this.search !== 'ignored' && env.some(({ name }) => HOME_FOLDER.names.has(name))),
+    };
   }
 
   /** A word of a command here, only known when it runs where its `~` names a home folder the line may have moved. */

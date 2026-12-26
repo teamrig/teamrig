@@ -436,6 +436,26 @@ describe('Location: the search path of cd', () => {
     assert.deepEqual(parent.homeWord(word('x~')), word('x~'));
   });
 
+  it('hands a variable a PowerShell or cmd line sets to the shells started after it', () => {
+    const parent = new Location(CWD, HOME, undefined, 'clear');
+    parent.setInherited('PATH');
+    assert.deepEqual([parent.search, parent.homeMoved], ['clear', false]);
+    parent.setInherited('CdPath');
+    assert.deepEqual([parent.search, parent.homeMoved], ['set', false]);
+    parent.setInherited('home');
+    assert.deepEqual([parent.child().search, parent.child().homeMoved], ['set', true]);
+    assert.equal(walk('cd sub', 'bash', parent.child()).dir, undefined);
+    assert.equal(walk('cd', 'bash', parent.child()).dir, undefined);
+    assert.equal(walk('cd sub', 'powershell', parent).dir, SUB);
+  });
+
+  it('takes no variable from a PowerShell or cmd line for a reader that does not follow the search path', () => {
+    const parent = new Location(CWD, HOME);
+    parent.setInherited('CDPATH');
+    parent.setInherited('HOME');
+    assert.deepEqual([parent.search, parent.homeMoved], ['ignored', false]);
+  });
+
   it('keeps the home folder and the one before for a reader that does not follow the search path', () => {
     assert.equal(dirAfter('HOME=/srv; cd'), resolve(HOME));
     assert.equal(dirAfter('HOME=/srv; cd ~/x'), resolve(HOME, 'x'));

@@ -794,6 +794,10 @@ class GitInvocationFinder {
       this.shellMovesRepo ||= GIT_DIR_VARIABLES.test(name);
       this.shellOverridesConfig ||= GIT_CONFIG_VARIABLES.test(name);
       this.shellHooksOverride ??= HOOKS_VARIABLES.test(name) ? `${name} set in its shell` : undefined;
+      if (dialect !== 'bash') {
+        // A bash line's own settings are read where its folder commands are; see Location.apply.
+        location.setInherited(name);
+      }
     }
     if (location.apply(words, dialect)) {
       return undefined;
