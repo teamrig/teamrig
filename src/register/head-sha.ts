@@ -1,21 +1,28 @@
+import { withoutRunIds } from '../core/run-id.ts';
+
 /**
  * The commits a register note names (T3044): runs of 7 to 40 hex digits, the runs `ship.ts merge` reads an approval's
  * note for (tools/ship/approval.ts), in either case here (T3094): a head written in upper case names a commit as well.
  */
 const COMMIT_RUN = /\b[0-9a-f]{7,40}\b/gi;
 
-/** The commit ids `text` names, in order and in lower case; none for no text. */
+/** The commit ids `text` names, in order and in lower case; none for no text. A run id names none (T8108). */
 export function commitsNamed(text: string | null): readonly string[] {
-  return (text?.match(COMMIT_RUN) ?? []).map((sha) => sha.toLowerCase());
+  return (withoutRunIds(text ?? '').match(COMMIT_RUN) ?? []).map((sha) => sha.toLowerCase());
 }
 
 /**
- * Whether `note` names a commit that `approvedNote` does not, either one abbreviated: a head the approval never saw.
- * A note naming any other commit (say main's) counts too, which only asks for the approval again.
+ * The commits `note` names that `approvedNote` does not, either one abbreviated: heads the approval never saw.
+ * Any other commit (say main's) counts too, which only asks for the approval again.
  */
-export function namesUnapprovedCommit(note: string | null, approvedNote: string | null): boolean {
+export function unapprovedCommits(note: string | null, approvedNote: string | null): readonly string[] {
   const approved = commitsNamed(approvedNote);
-  return commitsNamed(note).some((sha) => !approved.some((named) => named.startsWith(sha) || sha.startsWith(named)));
+  return commitsNamed(note).filter((sha) => !approved.some((named) => named.startsWith(sha) || sha.startsWith(named)));
+}
+
+/** Whether `note` names a commit that `approvedNote` does not (`unapprovedCommits`). */
+export function namesUnapprovedCommit(note: string | null, approvedNote: string | null): boolean {
+  return unapprovedCommits(note, approvedNote).length > 0;
 }
 
 /**

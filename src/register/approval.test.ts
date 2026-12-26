@@ -46,6 +46,11 @@ describe('answerNamesHead (T2788, T4817)', () => {
     assert.equal(answerNamesHead(testTask({ answer: APPROVED }), HEAD), false, 'names no sha');
     assert.equal(answerNamesHead(testTask(), HEAD), false, 'unanswered');
   });
+
+  it('takes no run id for a head that starts with its date (T8108)', () => {
+    const task = testTask({ answer: { ...APPROVED, note: 'OK once run 20261225-132159-16400 passes' } });
+    assert.equal(answerNamesHead(task, `20261225${'a'.repeat(32)}`), false);
+  });
 });
 
 describe('waitAnswerersOf (T828)', () => {

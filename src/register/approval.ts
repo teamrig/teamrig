@@ -1,5 +1,6 @@
 import type { LeadTree } from '../config/lead-tree.ts';
 import type { KitConfig, RolesConfig } from '../config/types.ts';
+import { withoutRunIds } from '../core/run-id.ts';
 import { githubWatcher } from '../sync/watcher.ts';
 import type { ApprovalAnswer, Task } from './fold.ts';
 import type { PersonWait, WaitAnswerers, WaitReason } from './waits.ts';
@@ -65,11 +66,11 @@ export function isCommitSha(text: string): boolean {
 
 /**
  * Whether the task's answer note names a sha `head` starts with: an approval covers only the head it names, so an
- * approval of an earlier head never clears a later one (T2788). Shared by the ship tool's merge and `teamrig pr`
- * (T4817).
+ * approval of an earlier head never clears a later one (T2788). A run id in the note names no head (T8108). Shared by
+ * the ship tool's merge and `teamrig pr` (T4817).
  */
 export function answerNamesHead(task: Pick<Task, 'answer'>, head: string): boolean {
-  const named = task.answer?.note?.match(COMMIT_SHA_RUN) ?? [];
+  const named = withoutRunIds(task.answer?.note ?? '').match(COMMIT_SHA_RUN) ?? [];
   return named.some((sha) => head.startsWith(sha));
 }
 
