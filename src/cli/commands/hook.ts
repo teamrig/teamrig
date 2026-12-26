@@ -57,6 +57,7 @@ import { readContextTokens } from '../../refresh/usage.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { agedLogOf } from '../aged-logs.ts';
 import { handoverCaseLines } from '../case-draft.ts';
+import { cutOffStartLineOf } from '../cut-off-start.ts';
 import { contextSourceIfTold, fileRoutesOf, hostHomeIfKnown, hostNameIfKnown, hostNameOf, leadLaunchFrom, modelsIfKnown, pathsIfKnown, toolCallIfShaped, transcriptsIfKept, transcriptsOf } from '../host.ts';
 import { openKit, renameDepsOf, rosterOf, rulesClockOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -736,6 +737,7 @@ const NO_REFRESH: RefreshStart = { note: undefined, refreshed: false };
  * A fresh start (`/clear`, a new process) after the session's handover was marked ready: the note
  * that points it at the handover, given once. A start that keeps the old context (compact, resume)
  * leaves the handover waiting; a small context again (a compaction too) starts the task count over.
+ * With refresh on or off, a turn that was cut off by an error gets its line after that note (../cut-off-start.ts).
  * It never throws, so the session always gets its rules.
  */
 async function refreshStartOf(runtime: CliRuntime, kit: Kit, config: KitConfig, roster: Roster, start: StartEvent): Promise<RefreshStart> {
@@ -744,24 +746,33 @@ async function refreshStartOf(runtime: CliRuntime, kit: Kit, config: KitConfig, 
     if (id === undefined) {
       return NO_REFRESH;
     }
-    const store = new RefreshStore(runtime.files, kit.paths);
-    await store.adoptOlderHandover(id);
-    const now = new Date(runtime.clock.now()).toISOString();
-    const state = await store.state(id);
-    const decision = decideStart(state, start.start, config.refresh, store.handoverPath(id), now, fileRoutesOf(runtime)?.readBeforeEdit);
-    if (decision.kind !== 'inject') {
-      if (decision.kind === 'reset') {
-        await store.setState(id, decision.state);
-      }
-      const recordNote = config.refresh.enabled ? await carryRecordAt(runtime, store, id, start) : undefined;
-      return recordNote === undefined ? NO_REFRESH : { note: recordNote, refreshed: false };
-    }
-    await store.setState(id, decision.state);
-    await store.clearRequest(id);
-    return { note: [decision.note, ...(await refreshNoteLinesOf(runtime, kit, config, store, id, state, start))].join('\n'), refreshed: true };
+    const refresh = await refreshNoteOf(runtime, kit, config, id, start);
+    const cutOff = await cutOffStartLineOf(runtime, kit.paths, id, start, teamZone(config, runtime));
+    return cutOff === undefined ? refresh : { ...refresh, note: refresh.note === undefined ? cutOff : `${refresh.note}\n${cutOff}` };
   } catch (error) {
     return { note: `${KIT_NAME} could not check for a refresh handover (${errorMessage(error)}); if you wrote one before a /clear, read it first.`, refreshed: false };
   }
+}
+
+/** The refresh's own part of `refreshStartOf` for session `id`: takes the decision and keeps its state. */
+async function refreshNoteOf(runtime: CliRuntime, kit: Kit, config: KitConfig, id: string, start: StartEvent): Promise<RefreshStart> {
+  const store = new RefreshStore(runtime.files, kit.paths);
+  await store.adoptOlderHandover(id);
+  const now = new Date(runtime.clock.now()).toISOString();
+  const state = await store.state(id);
+  const decision = decideStart(state, start.start, config.refresh, store.handoverPath(id), now, fileRoutesOf(runtime)?.readBeforeEdit);
+  if (decision.kind !== 'inject') {
+    if (decision.kind !== 'none') {
+      await store.setState(id, decision.state);
+    }
+    const unfinished = decision.kind === 'unfinished' && (await runtime.files.modifiedAt(store.handoverPath(id))) !== undefined ? decision.note : undefined;
+    const recordNote = config.refresh.enabled ? await carryRecordAt(runtime, store, id, start) : undefined;
+    const lines = [unfinished, recordNote].filter((line) => line !== undefined);
+    return lines.length === 0 ? NO_REFRESH : { note: lines.join('\n'), refreshed: false };
+  }
+  await store.setState(id, decision.state);
+  await store.clearRequest(id);
+  return { note: [decision.note, ...(await refreshNoteLinesOf(runtime, kit, config, store, id, state, start))].join('\n'), refreshed: true };
 }
 
 /**

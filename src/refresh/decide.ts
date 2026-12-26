@@ -765,6 +765,8 @@ const SMALL_STARTS: ReadonlySet<StartKind> = new Set<StartKind>([...FRESH_STARTS
 export type StartDecision =
   | { readonly kind: 'none' }
   | { readonly kind: 'inject'; readonly note: string; readonly state: RefreshState }
+  /** A fresh start before the handover asked for was finished: `note` holds only when there is a handover file to point at. */
+  | { readonly kind: 'unfinished'; readonly note: string; readonly state: RefreshState }
   /** The context is small again: record the task count back at 0, or forget the size a refresh was asked at; say nothing. */
   | { readonly kind: 'reset'; readonly state: RefreshState };
 
@@ -788,6 +790,8 @@ function smallAgain(state: Extract<RefreshState, { readonly phase: 'boundary' | 
  * SessionStart: the first fresh start after the handover was written points the session at it, once, and, on a host
  * that refuses an edit of a file the new context has not read (`readBeforeEdit`, the host's own words), says so: on
  * such a host that was the most common failed call in one team's week (T1380). A host with no such rule gets no line.
+ * A fresh start while the handover is still being written, as after a turn that failed on it, is pointed at the file
+ * with a warning, and the ask stays open: that start is not the refresh (T8061).
  * Any start that leaves the context small (a compaction too) starts the task count over, and forgets the
  * size a refresh the session went on from was asked at, so its next ask comes at the threshold again. A fresh start
  * (the refresh's own, or a /clear by hand) has its first turn end measure its baseline (`smallAgain`).
@@ -807,12 +811,23 @@ export function decideStart(
     const reset = smallAgain(state, start);
     return reset === state ? { kind: 'none' } : { kind: 'reset', state: reset };
   }
+  const editRule = readBeforeEdit === undefined ? [] : [readBeforeEdit];
   if (state.phase === 'ready' && FRESH_STARTS.has(start)) {
     const after = state.task === null ? 'mid-task' : `after ${state.task}`;
     return {
       kind: 'inject',
-      note: [`You were refreshed ${after}; read your handover first: ${handoverPath}. Then carry on with its next steps.`, ...(readBeforeEdit === undefined ? [] : [readBeforeEdit])].join(' '),
+      note: [`You were refreshed ${after}; read your handover first: ${handoverPath}. Then carry on with its next steps.`, ...editRule].join(' '),
       state: { phase: 'refreshed', task: state.task, at: now, baseline: null },
+    };
+  }
+  if (state.phase === 'asked' && FRESH_STARTS.has(start)) {
+    return {
+      kind: 'unfinished',
+      note: [
+        `You were started fresh before your handover was finished: read ${handoverPath} first, but it may be old or partly edited, so check it against the register and your worktree.`,
+        ...editRule,
+      ].join(' '),
+      state: { ...state, tokens: null },
     };
   }
   if ((state.phase === 'asked' || state.phase === 'ready') && state.tokens !== null && SMALL_STARTS.has(start)) {
