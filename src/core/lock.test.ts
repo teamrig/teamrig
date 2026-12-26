@@ -6,7 +6,7 @@ import { FakeClock } from '../testing/fake-clock.ts';
 import { FaultyFiles } from '../testing/faulty-files.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import type { Files } from './files.ts';
-import { FileLock, idleSleep, LockBusyError, type LockTimings, realSleep, type Sleep, systemClock } from './lock.ts';
+import { FileLock, idleSleep, LockBusyError, lockHolderPid, type LockTimings, realSleep, type Sleep, systemClock } from './lock.ts';
 
 const TIMINGS: LockTimings = { ttlMs: 30_000, pollMs: 50, waitMs: 1_000 };
 const PATH = '/state/events.lock';
@@ -290,6 +290,13 @@ describe('FileLock.hold', () => {
 
 // The real clock and sleep run in other tests only when two processes contend for a lock, which
 // depends on the runner's speed; mocked timers cover them on every OS.
+describe('lockHolderPid', () => {
+  it('reads the holder of a lock, and none of a damaged one or one that names no pid', () => {
+    assert.equal(lockHolderPid(lockText(7, 1)), 7);
+    assert.deepEqual(['torn', '[]', '{"pid":7}', '{"at":1}'].map(lockHolderPid), [undefined, undefined, undefined, undefined]);
+  });
+});
+
 describe('systemClock and realSleep', () => {
   it('read the system time and wait on a real timer', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 5_000 });

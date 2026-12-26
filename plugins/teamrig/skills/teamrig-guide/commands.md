@@ -911,7 +911,8 @@ RESET-EXPIRING: a reset grant in [budget.resets] with uses left expires within 1
 lost; it is raised once a grant and again after each use, LOG-SIZE: a file of the team's `state` or `inbox` folder
 has reached 3 MiB, near the 4 MiB the task pane reads of a file at once, past which the pane stops reading it, with
 that file's remedy (compact for the register and the aged logs, none yet for an inbox); it is raised once a
-file, BRANCH-LEFTOVER: more branches of a repository in `delivery.repos`, local and on origin as last fetched, look
+file, HEADLESS-IDLE: the process that runs the team's sessions with no tab still runs 5 minutes after it owned its last
+one, though it ends by itself after 1, naming the process to end, BRANCH-LEFTOVER: more branches of a repository in `delivery.repos`, local and on origin as last fetched, look
 landed on its base (no commit off it, or each commit's subject on it) than [register.check.leftoverBranches] (default
 25, 0 turns it off), so [teamrig branch prune](#teamrig-branch-prune) `--repo <name>` lists them and with `--yes`
 deletes those it proves landed; it reads no network and is raised once a repository, OVER-CAP: the team has more tabs open than [open.headroom.maxTabs], naming the sessions `teamrig close` closes

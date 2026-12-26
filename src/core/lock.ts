@@ -218,6 +218,11 @@ export class FileLock implements Mutex {
   }
 }
 
+/** The pid of the process a lock file's `text` names as its holder; undefined when it names none or cannot be read. */
+export function lockHolderPid(text: string): number | undefined {
+  return holderOf(text)?.pid;
+}
+
 /** The holder a lock file names; undefined when it cannot be read or names no time. */
 function holderOf(text: string): Holder | undefined {
   let parsed: unknown;
