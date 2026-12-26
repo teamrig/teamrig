@@ -1,9 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { tmpdir } from 'node:os';
+import { constants, tmpdir } from 'node:os';
 import { join, resolve, win32 } from 'node:path';
 import { TempRepo } from '../../tools/lib/temp-repo.ts';
-import { GIT_TREES, nativeTop } from './git-tree.ts';
+import { STEP_PRIORITY } from '../core/priority.ts';
+import { FakePriorities } from '../testing/fake-priorities.ts';
+import { GIT_TREES, gitTrees, nativeTop } from './git-tree.ts';
 
 /** A repo with one commit holding a.txt. */
 function committed(prefix: string): TempRepo {
@@ -73,6 +75,20 @@ describe('GIT_TREES', () => {
       const worktree = GIT_TREES.checked(join(repo.outside, 'wt'));
       assert.equal(main.kind, 'clean');
       assert.deepEqual(worktree, main);
+    } finally {
+      repo.remove();
+    }
+  });
+});
+
+describe('gitTrees under a lowered step (T7966)', () => {
+  it('takes each read at normal priority, then goes back below normal', () => {
+    const repo = committed('tree-priority');
+    try {
+      const priorities = new FakePriorities(new Map([[process.pid, STEP_PRIORITY]]));
+      const raisedAndBack = [[process.pid, constants.priority.PRIORITY_NORMAL], [process.pid, STEP_PRIORITY]];
+      assert.equal(gitTrees(priorities).checked(repo.dir).kind, 'clean');
+      assert.deepEqual(priorities.sets, [...raisedAndBack, ...raisedAndBack]);
     } finally {
       repo.remove();
     }

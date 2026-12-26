@@ -1,4 +1,5 @@
 import { launch, programName, staticWord } from "../push-guard/launchers.js";
+import { lateCommands } from "./late-commands.js";
 import { packagedStartOf } from "./packaged.js";
 import { Location } from "../push-guard/location.js";
 import { redirectsInput, stdinUse } from "../push-guard/stdin.js";
@@ -7,16 +8,46 @@ import { resolveLiteralVariables } from "../push-guard/variables.js";
 /** The outlet of the line's own commands: the screen. */
 const SCREEN = { pipe: undefined, substitution: undefined };
 /** The scope of the line's own commands: its shell starts them. */
-const TOP = { runner: false, runnerArgs: undefined, packageRunner: undefined };
+const TOP = { runner: false, runnerArgs: undefined, packageRunner: undefined, late: false };
 /** Nested scripts deeper than this are not read, as in the push guard. */
 const MAX_SCRIPT_DEPTH = 8;
 /** A separator that pipes a command's output into the next one: `|`, `|&`, `)|` after a group, or `|(` before a subshell, not `||`. */
 const PIPE_END = /(?:^|[^|])\|&?[\n(]*$/;
 /** What `command` runs, each in the order it runs. */
 export function runsOf(command, context) {
-    const runs = { programs: [], bare: [], opaque: [], fedShells: [], foreignShells: [], envEdits: [], files: [], moves: [] };
-    visitScript(staticWord(command), context.dialect, new Location(context.cwd, context.home), 0, TOP, runs, SCREEN, false);
+    const runs = noRuns();
+    walkLine(command, context, runs);
     return runs;
+}
+/**
+ * What `command` runs, cut before each program `picks` names: the first part is all that comes before the first pick,
+ * each next one a pick with what follows it up to the next. What a command sets for the program it starts
+ * (`NAME=v cmd`) stands in the part before that program. Each run is in one part, so reading them all costs one walk.
+ */
+export function runsCutBefore(command, context, picks) {
+    const parts = [];
+    const walk = {
+        ...noRuns(),
+        starting: (run) => {
+            if (picks(run)) {
+                parts.push(takenRuns(walk));
+            }
+        },
+    };
+    walkLine(command, context, walk);
+    return [...parts, takenRuns(walk)];
+}
+function noRuns() {
+    return { programs: [], bare: [], opaque: [], fedShells: [], foreignShells: [], envEdits: [], files: [], moves: [] };
+}
+/** Takes what `runs` holds, leaving it empty. */
+function takenRuns(runs) {
+    const { programs, bare, opaque, fedShells, foreignShells, envEdits, files, moves } = runs;
+    const shells = { fedShells: fedShells.splice(0), foreignShells: foreignShells.splice(0) };
+    return { programs: programs.splice(0), bare: bare.splice(0), opaque: opaque.splice(0), ...shells, envEdits: envEdits.splice(0), files: files.splice(0), moves: moves.splice(0) };
+}
+function walkLine(command, context, runs) {
+    visitScript(staticWord(command), context.dialect, new Location(context.cwd, context.home), 0, TOP, runs, SCREEN, false);
 }
 /** The programs `command` starts, in the order it starts them. */
 export function programsOf(command, context) {
@@ -41,7 +72,8 @@ function visitScript(script, dialect, location, depth, scope, runs, outlet, fed)
     const unheld = [];
     /** PowerShell: the groups the reader is inside, innermost last. */
     const groups = [];
-    for (const command of commands) {
+    const late = lateCommands(commands, dialect);
+    for (const [index, command] of commands.entries()) {
         const pipeIn = pipes.get(command.nesting);
         const ownPipe = PIPE_END.test(command.terminator) ? { into: undefined } : undefined;
         if (ownPipe === undefined) {
@@ -67,7 +99,7 @@ function visitScript(script, dialect, location, depth, scope, runs, outlet, fed)
         }
         location.enter(command.subshells);
         const inlet = { fromPipe: pipeIn !== undefined, text: stdin, fed: pipeIn !== undefined || stdin !== undefined || (fed && command.nesting === 0) };
-        const visited = visitCommand(command, inlet, { pipe, substitution }, dialect, location, depth, scope, runs);
+        const visited = visitCommand(command, inlet, { pipe, substitution }, dialect, location, depth, { ...scope, late: scope.late || late[index] === true }, runs);
         if (pipeIn !== undefined) {
             pipeIn.into = visited?.run;
         }
@@ -100,7 +132,8 @@ function visitCommand(command, inlet, outlet, dialect, location, depth, scope, r
     if (launched.kind === 'script') {
         const inner = location.child();
         launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
-        visitScript(launched.script, launched.dialect, inner, depth + 1, { ...scope, runner: scope.runner || launched.runner, runnerArgs: launched.runnerArgs ?? scope.runnerArgs }, runs, outlet, inlet.fed);
+        const started = { ...scope, runner: scope.runner || launched.runner, runnerArgs: launched.runnerArgs ?? scope.runnerArgs, late: scope.late || launched.late === true };
+        visitScript(launched.script, launched.dialect, inner, depth + 1, started, runs, outlet, inlet.fed);
         if (launched.sameShell) {
             location.adopt(inner);
         }
@@ -124,7 +157,9 @@ function visitCommand(command, inlet, outlet, dialect, location, depth, scope, r
             pipe: outlet.pipe,
             captured: launched.captured,
             substitution: outlet.substitution,
+            late: scope.late,
         };
+        runs.starting?.(run);
         runs.programs.push(run);
         visitPackaged(run, launched.env, command, inlet, outlet, inner, depth, runs);
         return { launched, run, bare: undefined };
@@ -157,7 +192,7 @@ function visitCommand(command, inlet, outlet, dialect, location, depth, scope, r
  */
 function visitPackaged(run, env, command, inlet, outlet, location, depth, runs) {
     const starts = depth < MAX_SCRIPT_DEPTH ? packagedStartOf(run.name, run.args, env) : [];
-    const scope = { runner: run.runner, runnerArgs: run.runnerArgs, packageRunner: run.packageRunner ?? run.program };
+    const scope = { runner: run.runner, runnerArgs: run.runnerArgs, packageRunner: run.packageRunner ?? run.program, late: run.late };
     for (const start of starts) {
         switch (start.kind) {
             case 'words':

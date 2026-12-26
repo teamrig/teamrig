@@ -433,6 +433,18 @@ function refuseDetachUsage(args: ParsedArgs): void {
 }
 
 /**
+ * `--quiet`: a detached step leaves its session nothing but one line, with no wake, when it does not pass. It goes with
+ * `--detach` (or the `--detached-run` that one starts): any other step prints its end to the shell that waits for it.
+ */
+function quietOf(args: ParsedArgs): boolean {
+  const quiet = args.switches.has('quiet');
+  if (quiet && !args.switches.has('detach') && !args.flags.has('detached-run')) {
+    throw new UsageError('--quiet drops the lines of a detached step: give it with --detach');
+  }
+  return quiet;
+}
+
+/**
  * The detached run's arguments: this command's flags and switches less `--detach`, its session resolved, its id added,
  * and for a hand-over the time its step first joined the line.
  */
@@ -458,7 +470,7 @@ interface DetachedStart {
 function startQueueDetached(runtime: CliRuntime, places: DetachedPlaces, args: ParsedArgs, run: DetachedStart): Promise<ExitCode> {
   const { id, session, what, words, arrivedAt, after } = run;
   const argv = detachedArgsOf(args, words, session, id, arrivedAt);
-  return startDetached(runtime, places, after === undefined ? { id, session, what, argv } : { id, session, what, argv, after });
+  return startDetached(runtime, places, { id, session, what, argv, quiet: quietOf(args), ...(after === undefined ? {} : { after }) });
 }
 
 /**
@@ -688,6 +700,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const declaredMb = declaredMbOf(args);
   const afterFlag = afterFlagOf(args.flags.get('after'));
   const afterRun = afterRunOf(args);
+  const quiet = quietOf(args);
   const detach = args.switches.has('detach');
   if (detach) {
     refuseDetachUsage(args);
@@ -733,11 +746,11 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const reporting =
     detachedId === undefined
       ? UNREPORTED
-      : await detachedReporting(runtime, kit, config, say, { command: 'queue', id: detachedId, session, what, log: detachedLogOf(delivery, kit.paths, detachedId), dir: detachedDirOf(delivery, kit.paths), claimed });
+      : await detachedReporting(runtime, kit, config, say, { command: 'queue', id: detachedId, session, what, log: detachedLogOf(delivery, kit.paths, detachedId), dir: detachedDirOf(delivery, kit.paths), claimed, quiet });
   // The dispatcher started it once the run it follows ended; it runs only if that run passed (T7656).
   const notRun = afterRun === undefined || detachedId === undefined ? undefined : await afterRunRefusal(runtime.files, detachedDirOf(delivery, kit.paths), afterRun);
   if (notRun !== undefined) {
-    say(`not run: ${notRun}`);
+    say(`not run: ${notRun.reason}`);
     await reporting.notRun(notRun);
     return EXIT.failed;
   }

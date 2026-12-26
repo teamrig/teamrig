@@ -1,5 +1,7 @@
 /** Claude Code's program as its installers name it on every platform: the native binary and the npm launcher alike. */
 export const PROGRAM = 'claude';
+/** The file Claude Code reads a plugin folder by. */
+export const PLUGIN_MANIFEST = '.claude-plugin/plugin.json';
 /** The flag with its value, or nothing when the value is left to Claude Code. */
 function flag(name, value) {
     return value === undefined ? [] : [name, value];
@@ -19,8 +21,8 @@ function resumeArgs(resume) {
     return flag('--resume', resume);
 }
 /**
- * The `claude` arguments that start a session as `start` says: each part that is set as its flag, and the first
- * prompt last, after `--`, so a prompt starting with `-` stays the prompt and is never read as a flag. A part left
+ * The `claude` arguments that start a session as `start` says: a `--plugin-dir` for each plugin folder first, each
+ * part that is set as its flag, and the first prompt last, after `--`, so a prompt starting with `-` stays the prompt and is never read as a flag. A part left
  * out passes no flag, so Claude Code keeps its own.
  *
  * The write folders pass nothing: Claude Code's sandbox holds only its shell commands, not its own file edits, and an
@@ -28,6 +30,7 @@ function resumeArgs(resume) {
  */
 export function launchArgs(start) {
     return [
+        ...start.pluginDirs.flatMap((dir) => ['--plugin-dir', dir]),
         ...flag('--model', start.model),
         ...flag('--effort', start.effort),
         ...flag('--settings', start.settingsFile),

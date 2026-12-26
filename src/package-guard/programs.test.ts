@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import type { ShellDialect } from '../push-guard/tokenizer.ts';
 import { DASH_QUOTES, NOTHING_QUOTES } from '../testing/ansi-c-quotes.ts';
-import { programsOf, runsOf, type BareCommand, type ProgramRun } from './programs.ts';
+import { programsOf, runsCutBefore, runsOf, type BareCommand, type LineRuns, type ProgramRun } from './programs.ts';
 
 const APP = resolve('/', 'work', 'app');
 const HOME = resolve('/', 'u');
@@ -368,5 +368,34 @@ describe('runsOf', () => {
     assert.deepEqual(bodies('python3 <<< "print(2)"'), ['print(2)']);
     assert.deepEqual(bodies('cat <<EOF | node\nx()\nEOF'), ['x()', 'x()']);
     assert.deepEqual(bodies('node a.js'), [undefined]);
+  });
+});
+
+describe('runsCutBefore', () => {
+  const context = { cwd: APP, home: HOME, dialect: 'bash' } as const;
+  const cut = (command: string): LineRuns[] => runsCutBefore(command, context, (run) => run.name === 'git');
+  const names = (parts: readonly LineRuns[]): string[] => parts.map(({ programs }) => programs.map((run) => run.name).join(' '));
+
+  it('cuts what a line runs before each picked program, in the order it runs', () => {
+    assert.deepEqual(names(cut('a; b; git x; c; git y')), ['a b', 'git c', 'git']);
+    assert.deepEqual(names(cut('git x')), ['', 'git']);
+    assert.deepEqual(names(cut('a; b')), ['a b']);
+    assert.deepEqual(names(cut('a; bash -c "b; git x"; c')), ['a b', 'git c']);
+  });
+
+  it('keeps what a command sets for its program before it, and each other run in one part', () => {
+    const command = 'A=1 b; B=2 git x; C=3 c; bash x.sh; cd sub; $P; D=4; git y';
+    const parts = cut(command);
+    assert.deepEqual(parts.map(({ envEdits }) => envEdits.length), [2, 2, 0]);
+    const { programs, bare, opaque, envEdits, files, moves } = runsOf(command, context);
+    const all = {
+      programs: parts.flatMap((part) => part.programs),
+      bare: parts.flatMap((part) => part.bare),
+      opaque: parts.flatMap((part) => part.opaque),
+      envEdits: parts.flatMap((part) => part.envEdits),
+      files: parts.flatMap((part) => part.files),
+      moves: parts.flatMap((part) => part.moves),
+    };
+    assert.deepEqual(all, { programs, bare, opaque, envEdits, files, moves });
   });
 });

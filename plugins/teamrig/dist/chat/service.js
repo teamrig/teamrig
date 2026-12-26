@@ -1,14 +1,9 @@
 import { join } from 'node:path';
+import { ALERTS_SENDER, NOTICE_KIND_SPECS } from "./kind.js";
 import { buildNotice } from "./notice.js";
-import { EMPTY_OUTBOX, isOutboxState, MAX_RETRIES, planOutbox, takeDue } from "./outbox.js";
-import { unsafeShape } from "./redact.js";
+import { deliveryBody, EMPTY_OUTBOX, isOutboxState, MAX_RETRIES, planOutbox, senderProblem, takeDue } from "./outbox.js";
+import { safeLinkTarget, unsafeShape } from "./redact.js";
 import { appendNoticeRows, readNoticeRows } from "./table.js";
-/** The session name the host's alert jobs send as. */
-export const ALERTS_SENDER = 'alerts';
-/** The sender of `session`: the team's lead is one, any other session a worker. */
-export function senderOfSession(session, sessionId, lead) {
-    return session === lead ? { kind: 'lead', session, sessionId } : { kind: 'worker', session };
-}
 /**
  * The chat connectors a notice of `kind` goes to: the ids `chat.notices` names for it among the configured chat
  * connectors; with the map empty and exactly one chat connector configured, that one for every kind.
@@ -19,7 +14,6 @@ export function connectorsFor(kind, notices, configured) {
     }
     return (notices[kind] ?? []).filter((id) => configured.includes(id));
 }
-const WORKER_REFUSAL = "only a team's lead and the host's alert jobs send chat notices; a worker reaches the user through its leader";
 const MAX_RETRY_SECONDS = 3600;
 function outboxPath(dir) {
     return join(dir, 'outbox.json');
@@ -56,37 +50,43 @@ function reasonLine(reason, deps) {
     return deps.scanner.redact(reason.replace(/\s+/g, ' ').trim()).slice(0, 200);
 }
 function noticeIds(delivery) {
-    return delivery.notices.map((ref) => `N${ref.id}`).join(', ');
+    return delivery.notices.map(({ notice }) => `N${notice.id}`).join(', ');
+}
+/** Why `by` may not send a notice of `kind`, or undefined when it may: only the sender the kind names does. */
+function callerProblem(by, kind) {
+    const { sender } = NOTICE_KIND_SPECS[kind];
+    if (by === sender) {
+        return undefined;
+    }
+    return sender === 'lead'
+        ? `a ${kind} notice goes only from a tab bound to the team's lead; a worker reaches the user through its leader`
+        : `a ${kind} notice goes only from the host's alert jobs`;
 }
 export class ChatNotices {
     deps;
     constructor(deps) {
         this.deps = deps;
     }
-    /** Raises one notice from `sender`: refused for a worker or a notice that fails its check, else queued and flushed. */
-    async raise(sender, input) {
-        if (sender.kind === 'worker') {
-            return { kind: 'refused', reason: WORKER_REFUSAL };
-        }
-        const session = sender.kind === 'lead' ? sender.session : ALERTS_SENDER;
-        if (input.session !== session) {
-            return { kind: 'refused', reason: `a notice of ${session} must name ${session} as its session` };
-        }
+    /**
+     * Raises one notice for `by`: refused when its kind is not that sender's or it fails its check, else queued and
+     * flushed. A refusal is told to the lead, but only for a kind some connector takes.
+     */
+    async raise(by, input) {
         const connectors = connectorsFor(input.kind, this.deps.notices, Object.keys(this.deps.connectors));
         if (connectors.length === 0) {
             return { kind: 'unrouted' };
         }
-        const sessionId = sender.kind === 'lead' ? sender.sessionId : ALERTS_SENDER;
+        const problem = callerProblem(by, input.kind);
         let queued;
         try {
-            queued = await this.deps.lock.run(async () => {
+            queued = problem !== undefined ? { kind: 'refused', reason: problem } : await this.deps.lock.run(async () => {
                 const state = await readOutbox(this.deps);
                 const now = this.deps.clock.now();
                 const built = buildNotice(input, state.nextId, now, this.deps);
                 if (built.kind === 'refused') {
                     return built;
                 }
-                await writeOutbox(this.deps, { ...state, nextId: state.nextId + 1, pending: [...state.pending, { notice: built.notice, sessionId, connectors }] });
+                await writeOutbox(this.deps, { ...state, nextId: state.nextId + 1, pending: [...state.pending, { notice: built.notice, connectors }] });
                 return { kind: 'queued', notice: `N${built.notice.id}`, connectors };
             });
         }
@@ -118,14 +118,14 @@ export class ChatNotices {
             const lines = [];
             for (const { delivery, result } of results) {
                 if (result.kind === 'sent') {
-                    rows.push(...delivery.notices.map((ref) => ({ at: new Date(now).toISOString(), session: ref.sessionId, team: ref.team, notice: `N${ref.id}`, kind: ref.kind, ...(ref.task === undefined ? {} : { task: ref.task }), connector: delivery.connector, messages: result.messageIds })));
+                    rows.push(...delivery.notices.map(({ notice }) => this.rowOf(notice, delivery.connector, result.messageIds, now)));
                 }
                 else if (result.kind === 'retry-after' && delivery.tries + 1 < MAX_RETRIES) {
                     const seconds = Math.min(Math.max(Math.ceil(result.seconds), 1), MAX_RETRY_SECONDS);
                     again.push({ ...delivery, tries: delivery.tries + 1, notBefore: now + seconds * 1000 });
                 }
-                else if (result.kind === 'refused' && result.marks && delivery.plain !== true && delivery.body.marks.length > 0) {
-                    again.push({ ...delivery, body: { text: delivery.body.text, marks: [] }, plain: true, notBefore: now });
+                else if (result.kind === 'refused' && result.marks && delivery.plain !== true) {
+                    again.push({ ...delivery, plain: true, notBefore: now });
                 }
                 else if (result.kind === 'unknown') {
                     lines.push(`chat connector ${delivery.connector} got no answer for ${noticeIds(delivery)} (${reasonLine(result.reason, this.deps)}); it may have arrived, so it is not sent again`);
@@ -151,9 +151,14 @@ export class ChatNotices {
             return { sent: report.sent + next.sent, waiting: next.waiting, reported: report.reported + next.reported };
         });
     }
+    rowOf(notice, connector, messages, now) {
+        const session = NOTICE_KIND_SPECS[notice.kind].sender === 'lead' ? this.deps.leadId : ALERTS_SENDER;
+        return { at: new Date(now).toISOString(), session, team: notice.team, notice: `N${notice.id}`, kind: notice.kind, ...(notice.task === undefined ? {} : { task: notice.task }), connector, messages };
+    }
     /**
      * One send. A connector missing from the config, one that throws, or a message the check finds unsafe just before it
-     * goes (a digest's text is read whole here) is a failed send, reported, never retried.
+     * goes is a failed send, reported, never retried. The outbox is a file, so nothing it says is taken on trust here: the
+     * sender comes from the notices' kinds, and the text (a digest's whole) and each link's target are checked again.
      */
     async sendOne(delivery) {
         const port = this.deps.connectors[delivery.connector];
@@ -161,14 +166,26 @@ export class ChatNotices {
             return { kind: 'failed', reason: 'the connector is no longer configured' };
         }
         try {
-            const unsafe = unsafeShape(delivery.body.text, this.deps);
+            const forged = senderProblem(delivery, this.deps.team);
+            if (forged !== undefined) {
+                return { kind: 'failed', reason: `held before sending: ${forged}` };
+            }
+            const body = deliveryBody(delivery, this.deps);
+            const unsafe = unsafeShape(body.text, this.deps);
             if (unsafe !== undefined) {
                 return { kind: 'failed', reason: `held before sending: the message holds ${unsafe}` };
             }
-            return await port.send(delivery.body);
+            if (body.marks.some((mark) => (mark.kind === 'link' || mark.target !== undefined) && !this.isSafeLink(mark.target))) {
+                return { kind: 'failed', reason: 'held before sending: a link in it goes to an unsafe target' };
+            }
+            return await port.send(body);
         }
         catch (error) {
             return { kind: 'failed', reason: error instanceof Error ? error.message : String(error) };
         }
+    }
+    /** Whether a link mark's target is one `buildNotice` would have written: an https URL already clean. */
+    isSafeLink(target) {
+        return target !== undefined && safeLinkTarget(target, this.deps) === target;
     }
 }

@@ -59,7 +59,8 @@ gone, is taken over by the next step that takes the lock (a step that shares the
 
 A step runs at below-normal CPU priority (nice 10 on POSIX), and every process it starts inherits it, as do a merge's
 and a deploy's commands and checks: your terminal and apps win the CPU while it runs, and it takes what they leave,
-so a build on a busy host no longer freezes your screen.
+so a build on a busy host no longer freezes your screen. On Windows, teamrig's own git reads with a time limit run at
+normal priority all the same, so a full CPU does not starve one past its limit and fail a push.
 
 Every step, merge and deploy waits in its turn for host memory: it starts only while the host's free memory, less
 what the steps sharing the host and the tabs still loading hold, leaves `delivery.queue.memoryFloorMb` (4096, or an eighth of

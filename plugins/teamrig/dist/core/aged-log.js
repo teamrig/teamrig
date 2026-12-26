@@ -9,6 +9,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 export const HOOK_LOG_AGE = { keepDays: 7, slackDays: 1 };
 /**
+ * How long a superseded record stays after the one that superseded it: a reader may ask which record of a key stood at
+ * a past time. The wake check does, for a dropped wake's ask, once its hold of up to 30 minutes and the turn it then
+ * meets are over (wake/asks.ts, `shownByOf` in inbox/inbox.ts); a day is longer than both.
+ */
+export const SUPERSEDED_KEEP_MS = DAY_MS;
+/**
  * The state logs a person or a proof reads back (wakes, idle-pass, cli/aged-logs.ts). Two weeks cover the 7-day
  * average of a wake's cost and a week of proofs twice over; older records stay readable in the archive.
  */
@@ -23,18 +29,22 @@ function dateOf(line) {
 function countLines(lines) {
     return lines.filter((line) => line.trim() !== '').length;
 }
-/** The indexes of `lines` holding a record of a key that a later line holds again. */
-function supersededIn(lines, keyOf) {
-    const seen = new Set();
+/** The indexes of `lines` holding a record of a key that a later line, dated before the limit, holds again. */
+function supersededIn(lines, { keyOf, beforeMs }) {
+    const settled = new Set();
     const superseded = new Set();
     for (let index = lines.length - 1; index >= 0; index -= 1) {
-        const record = parseObject((lines[index] ?? '').trim());
+        const line = lines[index] ?? '';
+        const record = parseObject(line.trim());
         const key = record === undefined ? undefined : keyOf(record);
-        if (key !== undefined && seen.has(key)) {
+        if (key === undefined) {
+            continue;
+        }
+        if (settled.has(key)) {
             superseded.add(index);
         }
-        else if (key !== undefined) {
-            seen.add(key);
+        else if ((dateOf(line) ?? Number.POSITIVE_INFINITY) < beforeMs) {
+            settled.add(key);
         }
     }
     return superseded;
@@ -42,17 +52,18 @@ function supersededIn(lines, keyOf) {
 /**
  * Splits a log at its first record dated at or after `cutoffMs`. Only that leading run moves by age, never an old
  * record written after a newer one: readers take a key's newest record by file order (inbox/shown.ts,
- * hooks/hint-log.ts), so every key that keeps a record keeps the same newest one. Given `keyOf`, a record a later one
- * of its key supersedes moves too, at any age: no reader takes it again, and the prompt hook writes one per prompt
- * that shows lines, so a busy team's week of them is mostly superseded.
+ * hooks/hint-log.ts), so every key that keeps a record keeps the same newest one. Given `superseding`, a record that a
+ * later one of its key, dated before the limit, supersedes moves too, whatever its own age: the prompt hook writes one
+ * per prompt that shows lines, so a busy team's week of them is mostly superseded. A record superseded only since the
+ * limit stays, for a reader that asks what stood before then ({@link SUPERSEDED_KEEP_MS}).
  */
-export function splitByAge(text, cutoffMs, keyOf) {
+export function splitByAge(text, cutoffMs, superseding) {
     const lines = text.split(/(?<=\n)/);
     const first = lines.findIndex((line) => (dateOf(line) ?? Number.NEGATIVE_INFINITY) >= cutoffMs);
     const end = first === -1 ? lines.length : first;
     const aged = lines.slice(0, end);
     const rest = lines.slice(end);
-    const superseded = keyOf === undefined ? new Set() : supersededIn(rest, keyOf);
+    const superseded = superseding === undefined ? new Set() : supersededIn(rest, superseding);
     const gone = rest.filter((_, index) => superseded.has(index));
     const kept = rest.filter((_, index) => !superseded.has(index));
     return {
@@ -66,7 +77,7 @@ export function splitByAge(text, cutoffMs, keyOf) {
 /**
  * A log whose writes keep it short: an append that finds its oldest record over `keepDays` + `slackDays` old moves
  * every record older than `keepDays` to the state archive, in the same lock (T336); given `keyOf`, that run also moves
- * every record a newer one of its key supersedes.
+ * every record that a newer one of its key, itself over a day old, supersedes.
  */
 export class AgedLogFile {
     deps;
@@ -99,8 +110,8 @@ export class AgedLogFile {
         return this.planBefore(this.cutoffMs(this.policy.keepDays));
     }
     /**
-     * Moves every record older than `keepDays`, and every superseded one, to the archive under the log's lock, due or
-     * not, and returns what it moved.
+     * Moves every record older than `keepDays`, and every one superseded over a day ago, to the archive under the log's
+     * lock, due or not, and returns what it moved.
      */
     archive() {
         return this.deps.mutex.run(() => this.archiveBefore(this.cutoffMs(this.policy.keepDays)));
@@ -122,11 +133,13 @@ export class AgedLogFile {
     }
     async planBefore(cutoffMs) {
         const text = (await this.deps.files.read(this.paths.live)) ?? '';
-        const day = new Date(this.deps.clock.now()).toISOString().slice(0, 10).replaceAll('-', '');
+        const now = this.deps.clock.now();
+        const day = new Date(now).toISOString().slice(0, 10).replaceAll('-', '');
+        const superseding = this.keyOf === undefined ? undefined : { keyOf: this.keyOf, beforeMs: now - SUPERSEDED_KEEP_MS };
         return {
             name: this.paths.name,
             cutoff: new Date(cutoffMs),
-            split: splitByAge(text, cutoffMs, this.keyOf),
+            split: splitByAge(text, cutoffMs, superseding),
             archiveFile: join(this.paths.archive, `${this.paths.name}-${day}.jsonl`),
         };
     }

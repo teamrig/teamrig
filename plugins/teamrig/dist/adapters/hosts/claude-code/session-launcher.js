@@ -1,7 +1,7 @@
 import { unsupported } from "../../../plugin-api/index.js";
 import { CHILD_ENVIRONMENT } from "./child-env.js";
 import { declaration } from "./declaration.js";
-import { launchArgs, PROGRAM } from "./launch-args.js";
+import { launchArgs, PLUGIN_MANIFEST, PROGRAM } from "./launch-args.js";
 import { backgroundJobSession, isForkOf } from "./session-command-lines.js";
 import { sessionPlaceOf } from "./session-place.js";
 import { isSessionProcess } from "./session-process.js";
@@ -22,6 +22,7 @@ export function sessionLauncher(env) {
     return {
         programName: declaration.name,
         program: PROGRAM,
+        pluginManifest: PLUGIN_MANIFEST,
         launchArgs,
         variables: SESSION_VARIABLES,
         childEnv: CHILD_ENVIRONMENT,

@@ -9,6 +9,11 @@ export const RUN_RECORD_SUFFIX = '.run.json';
  * so it leaves that run's death to a newer sweep: told late, never falsely.
  */
 export const RUN_RECORD_FORMAT = 3;
+/**
+ * The format of a quiet run's record (`queue --detach --quiet`): format 3 and `quiet`. Only such a run is written in it,
+ * so a teamrig from before it still tells every other run's death, and never wakes a session for a quiet one's.
+ */
+export const RUN_RECORD_QUIET_FORMAT = 4;
 /** The commands that run detached (`<command> --detach`), each parked for the host's dispatcher. */
 export const DETACHED_COMMANDS = ['queue', 'merge'];
 export function isDetachedCommand(word) {
@@ -39,10 +44,14 @@ export function parseRunRecord(text) {
     catch {
         return undefined;
     }
-    if (!isRecord(value) || (value['v'] !== 1 && value['v'] !== 2 && value['v'] !== RUN_RECORD_FORMAT)) {
+    if (!isRecord(value) || (value['v'] !== 1 && value['v'] !== 2 && value['v'] !== RUN_RECORD_FORMAT && value['v'] !== RUN_RECORD_QUIET_FORMAT)) {
         return undefined;
     }
-    const command = value['v'] === RUN_RECORD_FORMAT ? value['command'] : 'queue';
+    const quiet = value['v'] === RUN_RECORD_QUIET_FORMAT;
+    if (quiet && value['quiet'] !== true) {
+        return undefined;
+    }
+    const command = quiet || value['v'] === RUN_RECORD_FORMAT ? value['command'] : 'queue';
     if (!isDetachedCommand(command)) {
         return undefined;
     }
@@ -60,7 +69,8 @@ export function parseRunRecord(text) {
     }
     const runningAt = stringField(value, 'runningAt');
     const step = value['v'] === 1 ? undefined : ledgerStepOf(value['step']);
-    return { v: RUN_RECORD_FORMAT, command, id, team, session, what, log, pid, startedAt, ...(runningAt === undefined ? {} : { runningAt }), ...(step === undefined ? {} : { step }) };
+    const record = { v: RUN_RECORD_FORMAT, command, id, team, session, what, log, pid, startedAt, ...(runningAt === undefined ? {} : { runningAt }), ...(step === undefined ? {} : { step }) };
+    return quiet ? { ...record, v: RUN_RECORD_QUIET_FORMAT, quiet } : record;
 }
 /** `value` as a ledger step, or undefined when it is not one: a run whose step is unreadable is still told, only not closed. */
 function ledgerStepOf(value) {

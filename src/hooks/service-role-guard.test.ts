@@ -621,6 +621,21 @@ describe("service-role guard: the read a refusal names, on each host (T7703)", (
   });
 });
 
+describe("chat guard: a shell line on a team's chat folder, whose outbox speaks as the lead (#2806)", () => {
+  it("refuses a line that names the folder or runs in it, a read too, whatever the session's own team", async () => {
+    const decided = decisionOf(await outputOf(call('Bash', { command: 'cp x C:/u/.teamrig/teams/other/state/chat/outbox.json' }), env({ configPath: undefined })));
+    assert.equal(decided?.decision, 'deny');
+    assert.match(decided.reason, /^teamrig chat guard: this Bash line names a team's chat folder or runs in it, .+\. Only the teamrig CLI writes a team's chat folder/);
+    assert.equal(await decide(call('PowerShell', { command: 'Add-Content outbox.json x' }, 'C:/u/.teamrig/teams/shop/state/chat')), 'deny');
+    assert.equal(await decide(call('Bash', { command: 'cat chat/notices.jsonl' }, 'C:/u/.teamrig/teams/shop/state')), 'deny');
+  });
+
+  it("passes a project's chat folder and a team's other state", async () => {
+    assert.equal(await decide(call('Bash', { command: 'cat src/chat/outbox.ts state/chat/a.ts' })), undefined);
+    assert.equal(await decide(call('Bash', { command: 'ls C:/u/.teamrig/teams/shop/state' })), undefined);
+  });
+});
+
 describe('service-role guard: what a refused edit names, for refusal triage (T7454)', () => {
   async function reachedOf(payload: JsonRecord): Promise<readonly string[] | undefined> {
     const reply = await serviceRoleGuardReply(hookEventOf(payload, 'win32'), env());

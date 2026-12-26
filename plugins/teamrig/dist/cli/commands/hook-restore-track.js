@@ -195,6 +195,12 @@ async function trackLogin(event, facts, lookup, runtime, kitHome) {
     if (problem !== undefined) {
         await store.releasePage(loginEvent.at);
     }
+    else if (facts.team !== undefined) {
+        // Beside the webhook page, once per claimed expiry (#2806); a released claim pages both again.
+        // Loaded here, as this hook runs at every tool end and pages at almost none.
+        const { raiseChatPage } = await import("../chat-raise.js");
+        await raiseChatPage(runtime, facts.team, { source: hostIdOf(runtime), failure: 'login-expired' });
+    }
 }
 /** The reply an event shows the login works by: a good turn end, or a tool end of the tab's own turn; undefined for any other. */
 function dayProbeReplyOf(event, facts) {

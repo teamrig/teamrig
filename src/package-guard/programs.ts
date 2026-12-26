@@ -1,4 +1,5 @@
 import { launch, programName, staticWord, type Assignment, type EnvEdits, type Launch } from '../push-guard/launchers.ts';
+import { lateCommands } from './late-commands.ts';
 import { packagedStartOf } from './packaged.ts';
 import { Location } from '../push-guard/location.ts';
 import { redirectsInput, stdinUse } from '../push-guard/stdin.ts';
@@ -49,6 +50,8 @@ export interface ProgramRun {
   readonly captured: boolean;
   /** Set when it runs inside a substitution or a PowerShell `( )`: its output becomes a value of the command holding it. */
   readonly substitution: Substitution | undefined;
+  /** True when it may run later than it stands, after what the line holds behind it; see {@link lateCommands}. */
+  readonly late: boolean;
 }
 
 /** Where a command's output goes when it pipes it on to the next command. */
@@ -174,12 +177,14 @@ interface Scope {
   readonly runnerArgs: readonly ShellWord[] | undefined;
   /** The outermost package runner or version manager that starts it; see {@link ProgramRun.packageRunner}. */
   readonly packageRunner: ShellWord | undefined;
+  /** See {@link ProgramRun.late}. */
+  readonly late: boolean;
 }
 
 /** The outlet of the line's own commands: the screen. */
 const SCREEN: Outlet = { pipe: undefined, substitution: undefined };
 /** The scope of the line's own commands: its shell starts them. */
-const TOP: Scope = { runner: false, runnerArgs: undefined, packageRunner: undefined };
+const TOP: Scope = { runner: false, runnerArgs: undefined, packageRunner: undefined, late: false };
 
 /** Nested scripts deeper than this are not read, as in the push guard. */
 const MAX_SCRIPT_DEPTH = 8;
@@ -188,9 +193,48 @@ const PIPE_END = /(?:^|[^|])\|&?[\n(]*$/;
 
 /** What `command` runs, each in the order it runs. */
 export function runsOf(command: string, context: ProgramsContext): LineRuns {
-  const runs: LineRuns = { programs: [], bare: [], opaque: [], fedShells: [], foreignShells: [], envEdits: [], files: [], moves: [] };
-  visitScript(staticWord(command), context.dialect, new Location(context.cwd, context.home), 0, TOP, runs, SCREEN, false);
+  const runs = noRuns();
+  walkLine(command, context, runs);
   return runs;
+}
+
+/**
+ * What `command` runs, cut before each program `picks` names: the first part is all that comes before the first pick,
+ * each next one a pick with what follows it up to the next. What a command sets for the program it starts
+ * (`NAME=v cmd`) stands in the part before that program. Each run is in one part, so reading them all costs one walk.
+ */
+export function runsCutBefore(command: string, context: ProgramsContext, picks: (run: ProgramRun) => boolean): LineRuns[] {
+  const parts: LineRuns[] = [];
+  const walk: Walk = {
+    ...noRuns(),
+    starting: (run) => {
+      if (picks(run)) {
+        parts.push(takenRuns(walk));
+      }
+    },
+  };
+  walkLine(command, context, walk);
+  return [...parts, takenRuns(walk)];
+}
+
+/** The runs a walk adds to; `starting` hears of each program just before it joins them. */
+interface Walk extends LineRuns {
+  readonly starting?: (run: ProgramRun) => void;
+}
+
+function noRuns(): LineRuns {
+  return { programs: [], bare: [], opaque: [], fedShells: [], foreignShells: [], envEdits: [], files: [], moves: [] };
+}
+
+/** Takes what `runs` holds, leaving it empty. */
+function takenRuns(runs: LineRuns): LineRuns {
+  const { programs, bare, opaque, fedShells, foreignShells, envEdits, files, moves } = runs;
+  const shells = { fedShells: fedShells.splice(0), foreignShells: foreignShells.splice(0) };
+  return { programs: programs.splice(0), bare: bare.splice(0), opaque: opaque.splice(0), ...shells, envEdits: envEdits.splice(0), files: files.splice(0), moves: moves.splice(0) };
+}
+
+function walkLine(command: string, context: ProgramsContext, runs: Walk): void {
+  visitScript(staticWord(command), context.dialect, new Location(context.cwd, context.home), 0, TOP, runs, SCREEN, false);
 }
 
 /** The programs `command` starts, in the order it starts them. */
@@ -203,7 +247,7 @@ export function programsOf(command: string, context: ProgramsContext): ProgramRu
  * `scope` says who started the script; `outlet` takes the output of its commands that send it nowhere else;
  * `fed` is true when the command that started it has a fed stdin, which its own commands inherit.
  */
-function visitScript(script: ShellWord, dialect: ShellDialect, location: Location, depth: number, scope: Scope, runs: LineRuns, outlet: Outlet, fed: boolean): void {
+function visitScript(script: ShellWord, dialect: ShellDialect, location: Location, depth: number, scope: Scope, runs: Walk, outlet: Outlet, fed: boolean): void {
   if (depth > MAX_SCRIPT_DEPTH) {
     return;
   }
@@ -217,7 +261,8 @@ function visitScript(script: ShellWord, dialect: ShellDialect, location: Locatio
   const unheld: Array<{ readonly nesting: number; readonly slot: OpenSubstitution }> = [];
   /** PowerShell: the groups the reader is inside, innermost last. */
   const groups: Group[] = [];
-  for (const command of commands) {
+  const late = lateCommands(commands, dialect);
+  for (const [index, command] of commands.entries()) {
     const pipeIn = pipes.get(command.nesting);
     const ownPipe: OpenPipe | undefined = PIPE_END.test(command.terminator) ? { into: undefined } : undefined;
     if (ownPipe === undefined) {
@@ -242,7 +287,7 @@ function visitScript(script: ShellWord, dialect: ShellDialect, location: Locatio
     }
     location.enter(command.subshells);
     const inlet: Inlet = { fromPipe: pipeIn !== undefined, text: stdin, fed: pipeIn !== undefined || stdin !== undefined || (fed && command.nesting === 0) };
-    const visited = visitCommand(command, inlet, { pipe, substitution }, dialect, location, depth, scope, runs);
+    const visited = visitCommand(command, inlet, { pipe, substitution }, dialect, location, depth, { ...scope, late: scope.late || late[index] === true }, runs);
     if (pipeIn !== undefined) {
       pipeIn.into = visited?.run;
     }
@@ -272,7 +317,7 @@ function visitCommand(
   location: Location,
   depth: number,
   scope: Scope,
-  runs: LineRuns,
+  runs: Walk,
 ): Visited | undefined {
   if (location.apply(command.words, dialect)) {
     runs.moves.push(command.words);
@@ -285,7 +330,8 @@ function visitCommand(
   if (launched.kind === 'script') {
     const inner = location.child();
     launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
-    visitScript(launched.script, launched.dialect, inner, depth + 1, { ...scope, runner: scope.runner || launched.runner, runnerArgs: launched.runnerArgs ?? scope.runnerArgs }, runs, outlet, inlet.fed);
+    const started: Scope = { ...scope, runner: scope.runner || launched.runner, runnerArgs: launched.runnerArgs ?? scope.runnerArgs, late: scope.late || launched.late === true };
+    visitScript(launched.script, launched.dialect, inner, depth + 1, started, runs, outlet, inlet.fed);
     if (launched.sameShell) {
       location.adopt(inner);
     }
@@ -308,7 +354,9 @@ function visitCommand(
       pipe: outlet.pipe,
       captured: launched.captured,
       substitution: outlet.substitution,
+      late: scope.late,
     };
+    runs.starting?.(run);
     runs.programs.push(run);
     visitPackaged(run, launched.env, command, inlet, outlet, inner, depth, runs);
     return { launched, run, bare: undefined };
@@ -337,9 +385,9 @@ function visitCommand(
  * script, in every dialect it may run in. Each run it finds names the outermost runner in `packageRunner`; a shell
  * the line names that the walker cannot read is kept in `foreignShells`.
  */
-function visitPackaged(run: ProgramRun, env: readonly Assignment[], command: ShellCommand, inlet: Inlet, outlet: Outlet, location: Location, depth: number, runs: LineRuns): void {
+function visitPackaged(run: ProgramRun, env: readonly Assignment[], command: ShellCommand, inlet: Inlet, outlet: Outlet, location: Location, depth: number, runs: Walk): void {
   const starts = depth < MAX_SCRIPT_DEPTH ? packagedStartOf(run.name, run.args, env) : [];
-  const scope: Scope = { runner: run.runner, runnerArgs: run.runnerArgs, packageRunner: run.packageRunner ?? run.program };
+  const scope: Scope = { runner: run.runner, runnerArgs: run.runnerArgs, packageRunner: run.packageRunner ?? run.program, late: run.late };
   for (const start of starts) {
     switch (start.kind) {
       case 'words':

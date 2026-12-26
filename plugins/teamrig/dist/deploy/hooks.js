@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { lowerStep, NODE_PRIORITIES } from "../delivery/priority.js";
+import { lowerStep, NODE_PRIORITIES } from "../core/priority.js";
 import { NOT_STARTED_EXIT } from "../delivery/recorded-step.js";
 import { exitCodeOf } from "../delivery/steps.js";
 import { nodeTreeKill } from "../delivery/tree-kill.js";

@@ -21,6 +21,8 @@ export function sessionLauncher(env) {
     return {
         programName: declaration.name,
         program: PROGRAM,
+        // The launcher loads no plugin folder in OpenCode: a team naming one is refused before OpenCode starts.
+        pluginManifest: undefined,
         launchArgs,
         variables: declaration.sessionVariables,
         childEnv: CHILD_ENVIRONMENT,

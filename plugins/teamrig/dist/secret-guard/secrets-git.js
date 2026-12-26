@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { GIT_HARDENING_ARGS, QUERY_TIMEOUT_MS } from "../core/git-run.js";
+import { NODE_PRIORITIES, atNormalPriority } from "../core/priority.js";
 import { COMMIT_FORMAT, PATCH_FLAGS, commitsOf, patchAdds, tagOf } from "./git-adds.js";
 import { rangeArgs } from "./push-range.js";
 import { STAGED } from "./commit-scan.js";
@@ -37,12 +38,13 @@ function tagChain(run, dir, sha, timeout) {
 /**
  * The git CLI in `env`, kept whole: in a git hook, GIT_DIR and GIT_INDEX_FILE name the repository and the index the
  * commit is made from (`git commit -a` stages into a temporary index), which `runGit` (core/git-run.ts) drops. A read
- * that outlasts its timeout (`timeouts`, the guard's own unless a spec sets room for a loaded host) is undefined.
+ * runs at normal priority under a lowered step, such as a queued push (T7966); one that outlasts its timeout
+ * (`timeouts`, the guard's own unless a spec sets room for a loaded host) is undefined.
  */
-export function gitSecrets(env, timeouts = GUARD_TIMEOUTS) {
+export function gitSecrets(env, timeouts = GUARD_TIMEOUTS, priorities = NODE_PRIORITIES) {
     const { queryMs, patchMs } = timeouts;
     const run = (dir, args, timeout, maxBuffer = MAX_OUTPUT) => {
-        const result = spawnSync('git', [...GIT_HARDENING_ARGS, '-c', 'core.quotePath=false', ...args], { cwd: dir, windowsHide: true, env, encoding: 'utf8', timeout, maxBuffer });
+        const result = atNormalPriority(() => spawnSync('git', [...GIT_HARDENING_ARGS, '-c', 'core.quotePath=false', ...args], { cwd: dir, windowsHide: true, env, encoding: 'utf8', timeout, maxBuffer }), priorities);
         return result.status === 0 ? result.stdout : undefined;
     };
     return {

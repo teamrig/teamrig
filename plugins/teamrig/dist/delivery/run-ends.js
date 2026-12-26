@@ -6,10 +6,14 @@ export const RUN_ENDS_DIR = 'ended';
 export const RUN_END_SUFFIX = '.end.json';
 /** The end record's format; a field added is a new format (CONTRIBUTING, Stored files). */
 export const RUN_END_FORMAT = 1;
+/** The format of a quiet run's end (`queue --detach --quiet`): format 1 and `quiet`. Only such a run is written in it. */
+export const RUN_END_QUIET_FORMAT = 2;
 /** How long an end record is kept: a step queued after a run (`queue --after-run`) is queued the same day. */
 export const RUN_END_KEEP_MS = 24 * 60 * 60 * 1_000;
 /** The last line of a run that passed: what lets a step queued after it run. */
 export const PASSED_LAST = 'DONE';
+/** What a sweep keeps as the last line of a quiet run that died before it wrote one. */
+export const DIED_LAST = 'DIED with no end of its own';
 /** Whether the run that ended with `end`'s last line passed, so a step queued after it runs. */
 export function passed(end) {
     return end.last.startsWith(PASSED_LAST);
@@ -34,14 +38,19 @@ export function parseRunEnd(text) {
     catch {
         return undefined;
     }
-    if (!isRecord(value) || value['v'] !== RUN_END_FORMAT) {
+    if (!isRecord(value) || (value['v'] !== RUN_END_FORMAT && value['v'] !== RUN_END_QUIET_FORMAT)) {
+        return undefined;
+    }
+    const quiet = value['v'] === RUN_END_QUIET_FORMAT;
+    if (quiet && value['quiet'] !== true) {
         return undefined;
     }
     const [id, session, last, endedAt] = [stringField(value, 'id'), stringField(value, 'session'), stringField(value, 'last'), stringField(value, 'endedAt')];
     if (id === undefined || session === undefined || last === undefined || endedAt === undefined) {
         return undefined;
     }
-    return { v: RUN_END_FORMAT, id, session, last, endedAt };
+    const end = { v: RUN_END_FORMAT, id, session, last, endedAt };
+    return quiet ? { ...end, v: RUN_END_QUIET_FORMAT, quiet } : end;
 }
 /** The end record of run `id`, or undefined while it has none (it still waits or runs, or died with no end). */
 export async function readRunEnd(files, detachedDir, id) {

@@ -14,7 +14,7 @@ import { reachOf } from "../../inbox/reach.js";
 import { asksNothing } from "../../inbox/asks-nothing.js";
 import { actorsOf, blockerNamedIn } from "../../inbox/blocker-named.js";
 import { routeReminderOf } from "../../inbox/route.js";
-import { WAKE_AT_ONCE, WAKE_NOW, wakeByOf, wakeRefusal, wakesLine } from "../../inbox/wake-now.js";
+import { WAKE_AT_ONCE, WAKE_NOW, wakeByOf, wakeDueClock, wakeRefusal, wakesLine } from "../../inbox/wake-now.js";
 import { WakeAsks } from "../../wake/asks.js";
 import { wakeCost } from "../../wake/decide.js";
 import { refuseUnlessPerson, runBy, untoldRefusal } from "../agent-run.js";
@@ -396,7 +396,12 @@ async function postWakes(runtime, own, recipients, text, now, when) {
         const cost = wakeCost(last === undefined ? undefined : wakeAt - last, recipient.config.messages.coldAfterMinutes, wPerPct, measured);
         wakes.push({ label: recipient.label, team: recipient.team, batchSeconds: recipient.config.wake.batchSeconds, cost });
     }
-    return wakes.length === 0 && off.length === 0 ? [...failed, ...closedLines] : [...failed, ...closedLines, wakesLine(wakes, off, when)];
+    if (wakes.length === 0 && off.length === 0) {
+        return [...failed, ...closedLines];
+    }
+    // `--wake now` names the clock time it is due by too, on the sender's team clock, so a late wake shows as late.
+    const due = when.kind === 'now' && wakes.length > 0 ? { ...when, due: wakeDueClock(wakes, now, teamZone(own.config, runtime)) } : when;
+    return [...failed, ...closedLines, wakesLine(wakes, off, due)];
 }
 /**
  * One line from the sender to `to`, a session of its tree, and a wake as `inbox add --wake now` gives it, for a write

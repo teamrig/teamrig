@@ -85,7 +85,8 @@ const POSIX_SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash',
 const POWERSHELLS = new Set(['pwsh', 'powershell', 'pwsh-preview']);
 /** Bash options that take the next word as their value. */
 const POSIX_SHELL_VALUED = new Set(['-o', '+o', '-O', '+O', '--rcfile', '--init-file']);
-const BASH_SKIPPED = new Set(['!', '{', '}', 'then', 'else', 'elif', 'do', 'if', 'while', 'until', 'coproc']);
+/** Bash's keywords before a command that starts as if they were not there. */
+export const BASH_SKIPPED = new Set(['!', '{', '}', 'then', 'else', 'elif', 'do', 'if', 'while', 'until', 'coproc']);
 /** Keywords whose words are data, not a program: `for x in a b`, `case $x in`, or a block's end. */
 const BASH_DATA = new Set(['for', 'select', 'case', 'fi', 'done', 'esac']);
 const PS_SKIPPED = new Set(['if', 'elseif', 'else', 'while', 'do', 'until', 'try', 'finally', 'begin', 'process', 'end', 'clean', 'dynamicparam', 'return', 'throw', 'trap']);
@@ -372,7 +373,7 @@ class LaunchReader {
             const handler = args.find((arg) => arg.text !== '--');
             const first = args[0]?.text ?? '';
             if (handler !== undefined && first !== '-l' && first !== '-p' && handler.text !== '-' && handler.text !== '' && args.length >= 2) {
-                return this.script(handler, 'bash', true, [handler]);
+                return { ...this.script(handler, 'bash', true, [handler]), late: true };
             }
         }
         if (this.dialect === 'bash' && name === 'entr') {

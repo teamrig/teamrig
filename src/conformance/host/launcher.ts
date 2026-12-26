@@ -44,13 +44,14 @@ const PARTS = ['projectDir', 'startedAs', 'sessionKind', 'sessionId', 'forcedEff
 
 const NONE: SessionIdentity = { projectDir: undefined, startedAs: undefined, sessionKind: undefined, sessionId: undefined, forcedEffort: undefined };
 
-/** A start that sets every part, the prompt with spaces in it. */
+/** A start that sets every part, the prompt and a plugin folder with spaces in them. */
 const FULL: SessionStart = {
   name: 'tr-dev',
   model: 'model-one',
   effort: 'high',
   resume: 'session-7f3a',
   settingsFile: '/home/me/settings.json',
+  pluginDirs: ['/opt/plugins/one', '/opt/plugin folders/two'],
   prompt: 'read your handover',
   sandbox: undefined,
   approval: undefined,
@@ -65,6 +66,7 @@ const EMPTY: SessionStart = {
   effort: undefined,
   resume: undefined,
   settingsFile: undefined,
+  pluginDirs: [],
   prompt: undefined,
   sandbox: undefined,
   approval: undefined,
@@ -149,10 +151,10 @@ const CASES: readonly LauncherCase[] = [
   },
   {
     id: 'launcher.launch-args',
-    title: 'starts a session on the model, at the effort, resumed, on the settings file and prompted as asked, and passes nothing it was not asked',
+    title: 'starts a session on the model, at the effort, resumed, on the settings file, with its plugin folders and prompted as asked, and passes nothing it was not asked',
     features: ['sessions.open', 'sessions.resume'],
     run: ({ port }) => {
-      const { launchArgs } = port({});
+      const { launchArgs, pluginManifest } = port({});
       const full = launchArgs(FULL);
       // The settings file carries the session's skill listing ([skills.otherAreas]): a host that dropped it would
       // start every session seeing every area's skills, so the kit holds each host to it rather than trusting its
@@ -161,8 +163,14 @@ const CASES: readonly LauncherCase[] = [
         assert.ok(full.includes(FULL[part] ?? ''), `the ${part} ${FULL[part]} is not one argument of ${JSON.stringify(full)}`);
       }
       assert.ok(full.includes(FULL.prompt ?? ''), 'the prompt is not handed whole, as one argument');
+      // A host with no plugin manifest loads no plugin folder: a start naming one is refused before it runs.
+      if (pluginManifest !== undefined) {
+        for (const dir of FULL.pluginDirs) {
+          assert.ok(full.includes(dir), `the plugin folder ${dir} is not one argument of ${JSON.stringify(full)}`);
+        }
+      }
       const empty = launchArgs(EMPTY);
-      const asked = Object.values(FULL).filter((value) => value !== undefined);
+      const asked = Object.values(FULL).flat().filter((value) => value !== undefined);
       assert.ok(empty.every((word) => !asked.includes(word)), `a start that asks nothing passes ${JSON.stringify(empty)}`);
       assert.notDeepEqual(launchArgs({ ...EMPTY, model: 'model-two' }), launchArgs({ ...EMPTY, model: FULL.model }), 'two models start alike');
     },
@@ -274,7 +282,7 @@ const NO_WAKE = unsupported('the liar wakes no session');
 export function nothingLauncher(): LauncherSubject {
   return {
     world: WORLD,
-    port: () => ({ programName: '', program: '', launchArgs: () => [], variables: VARIABLES, childEnv: CHILD_ENV, identity: () => NONE, isSessionProcess: () => false, isForkOf: () => false, backgroundJobSession: () => undefined, sessionPlaceOf: () => undefined, wake: NO_WAKE }),
+    port: () => ({ programName: '', program: '', pluginManifest: undefined, launchArgs: () => [], variables: VARIABLES, childEnv: CHILD_ENV, identity: () => NONE, isSessionProcess: () => false, isForkOf: () => false, backgroundJobSession: () => undefined, sessionPlaceOf: () => undefined, wake: NO_WAKE }),
   };
 }
 
@@ -286,6 +294,7 @@ export function yesLauncher(): LauncherSubject {
     port: () => ({
       programName: 'Host',
       program: 'host',
+      pluginManifest: 'plugin.json',
       launchArgs: () => ['--yes'],
       variables: { marks: ['HOST'], identity: ['HOST'] },
       childEnv: { session: ['HOST'], parked: ['HOST'], login: [] },

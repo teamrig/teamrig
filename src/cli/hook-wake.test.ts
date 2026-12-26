@@ -12,6 +12,7 @@ import type { Files } from '../core/files.ts';
 import { formatRunRecord, RUN_RECORD_FORMAT, runRecordPathOf } from '../delivery/detached-runs.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { ENV } from '../core/home.ts';
+import { toJsonlLine } from '../core/jsonl.ts';
 import { inboxLineOf } from '../inbox/inbox.ts';
 import { lineHash } from '../inbox/line-hash.ts';
 import type { RunRequest } from '../open/processes.ts';
@@ -1627,6 +1628,25 @@ describe('hook wake-dropped', () => {
       assert.equal(again['text'], text, order);
       assert.deepEqual(await asks.read('alpha'), [], order);
     }
+  });
+
+  it("wakes again for a dropped wake's line though a later prompt showed another line and the shown log was archived while the ask was held", async () => {
+    const { kit, asks, text } = await wokenForALine();
+    const prompt = (typed: unknown): Promise<CliResult> => kit.run(['hook', 'inbox-reminder'], { stdin: payload({ hook_event_name: 'UserPromptSubmit', prompt: typed }) });
+    assert.match((await prompt(text)).stdout.join('\n'), /bravo: the api is ready/, 'the dropped prompt marks the line as shown');
+    await drop(kit);
+    kit.clock.advance(MINUTE);
+    const shownLog = join(TEAM_HOME, 'state', 'inbox-shown.jsonl');
+    const old = toJsonlLine({ v: 1, area: 'bravo', line: 1, at: new Date(kit.clock.now() - 9 * 24 * 60 * MINUTE).toISOString(), claudeSession: OTHER_TAB, lastLineHash: null });
+    await kit.files.write(shownLog, old + (kit.files.get(shownLog) ?? ''));
+    await kit.run(['inbox', 'add', '--to', 'alpha', '--text', 'the docs are up', '--session', 'bravo']);
+    assert.match((await prompt('go on')).stdout.join('\n'), /bravo: the docs are up/, 'a later prompt shows another line');
+    assert.equal(kit.files.get(shownLog)?.includes(old), false, 'its mark found the log due and archived it');
+    kit.clock.advance(MINUTE);
+    const again = answerOf(await check(kit));
+    assert.ok(isRecord(again) && again['kind'] === 'wake', 'it woke again');
+    assert.match(String(again['text']), /the api is ready/);
+    assert.deepEqual(await asks.read('alpha'), []);
   });
 
   it('spends a put-back ask with no wake once a later prompt showed the session its line', async () => {

@@ -70,6 +70,7 @@ describe('parsePush: what the options say the push sends', () => {
   it('keeps every push option in order', () => {
     expectSends([
       ['git push -o one -otwo -qo three --push-option=four --push-option five origin feature', { pushOptions: ['one', 'two', 'three', 'four', 'five'] }],
+      ['git push -qotwo origin feature', { pushOptions: ['two'] }],
       ['git push -o "two words" --push-option="k=v w"', { pushOptions: ['two words', 'k=v w'] }],
       ['git push -o one --no-push-option', {}],
       ['git push -o one --no-push-option -o two', { pushOptions: ['two'] }],

@@ -275,16 +275,16 @@ describe('teamrig compact', () => {
     assert.deepEqual([kit.files.get(TRACE_PATH), kit.files.get(join(TEAM_HOME, 'state', 'archive', 'hand-trace-20300108.jsonl'))], ['', traceOld]);
   });
 
-  it('archives the shown marks a newer one for the same inbox and Claude Code session supersedes, at any age', async () => {
+  it('archives the shown marks a newer one for the same inbox and Claude Code session supersedes, once the newer one is a day old', async () => {
     const kit = await twoTasks();
     assert.equal((await kit.run(['compact'], AS_ALPHA)).code, EXIT.ok);
     const mark = (line: number, claudeSession: string | null, at: string) =>
       toJsonlLine({ v: 1, area: 'alpha', line, at, claudeSession, lastLineHash: null });
-    const first = mark(1, 's1', '2030-01-07T09:00:00.000Z');
-    const second = mark(2, 's1', '2030-01-07T10:00:00.000Z');
-    const other = mark(2, 's2', '2030-01-07T10:30:00.000Z');
-    const noSession = mark(2, null, '2030-01-07T10:40:00.000Z');
-    const third = mark(3, 's1', '2030-01-07T11:00:00.000Z');
+    const first = mark(1, 's1', '2030-01-06T09:00:00.000Z');
+    const second = mark(2, 's1', '2030-01-06T10:00:00.000Z');
+    const other = mark(2, 's2', '2030-01-06T10:30:00.000Z');
+    const noSession = mark(2, null, '2030-01-06T10:40:00.000Z');
+    const third = mark(3, 's1', '2030-01-06T11:00:00.000Z');
     await kit.files.write(SHOWN_PATH, first + second + other + noSession + noSession + third);
     const done = await kit.run(['compact'], AS_ALPHA);
     assert.equal(done.code, EXIT.ok);

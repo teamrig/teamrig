@@ -19,6 +19,14 @@ describe('a run end record', () => {
     assert.deepEqual(fieldPaths(written), ['endedAt', 'id', 'last', 'session', 'v']);
   });
 
+  it('reads back the end of a quiet run in format 2, and none from one not quiet or a format past it', () => {
+    const quiet: unknown = { ...END, v: 2, quiet: true };
+    assert.deepEqual(parseRunEnd(JSON.stringify(quiet)), quiet);
+    for (const damaged of [{ ...END, v: 2, quiet: 'yes' }, { ...END, v: 3, quiet: true }]) {
+      assert.equal(parseRunEnd(JSON.stringify(damaged)), undefined, JSON.stringify(damaged));
+    }
+  });
+
   it('reads none from a torn file, another format or a missing field', () => {
     assert.equal(parseRunEnd('{"v":1,'), undefined);
     assert.equal(parseRunEnd(JSON.stringify({ ...END, v: 2 })), undefined);

@@ -55,12 +55,15 @@ export async function refuseUnknownRun(files, dir, id, session) {
 }
 /**
  * Why the detached step queued after run `id` must not run, or undefined when it may: that run passed. One with no end
- * record died with none, so whether it passed is unknown, and the step does not run.
+ * record died with none, so whether it passed is unknown, and the step does not run. Its run record, there until a sweep
+ * tells the death, says whether it was quiet; the sweep keeps an end record for a quiet one before it removes that. So
+ * the run record is read first: with a sweep between the two reads, one of them still says it.
  */
 export async function afterRunRefusal(files, dir, id) {
+    const record = await files.read(runRecordPathOf(dir, id));
     const end = await readRunEnd(files, dir, id);
     if (end === undefined) {
-        return `${id} ended with no end recorded`;
+        return { reason: `${id} ended with no end recorded`, unwoken: record !== undefined && parseRunRecord(record)?.quiet === true };
     }
-    return passed(end) ? undefined : `${id} ended ${end.last}`;
+    return passed(end) ? undefined : { reason: `${id} ended ${end.last}`, unwoken: end.quiet === true };
 }

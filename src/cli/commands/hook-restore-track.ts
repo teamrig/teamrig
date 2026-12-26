@@ -215,6 +215,11 @@ async function trackLogin(event: TrackEvent, facts: TrackFacts, lookup: TeamLook
   await runtime.files.append(log, `${new Date(runtime.clock.now()).toISOString()} ${loginPageLogLine(page, problem)}\n`);
   if (problem !== undefined) {
     await store.releasePage(loginEvent.at);
+  } else if (facts.team !== undefined) {
+    // Beside the webhook page, once per claimed expiry (#2806); a released claim pages both again.
+    // Loaded here, as this hook runs at every tool end and pages at almost none.
+    const { raiseChatPage } = await import('../chat-raise.ts');
+    await raiseChatPage(runtime, facts.team, { source: hostIdOf(runtime), failure: 'login-expired' });
   }
 }
 

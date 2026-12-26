@@ -6,6 +6,7 @@ import { AskedStore } from "../../decisions/store.js";
 import { taskLabel } from "../../register/views.js";
 import { noPositionals } from "../args.js";
 import { asRead, withCardTexts } from "../card-texts.js";
+import { raiseChatNotice } from "../chat-raise.js";
 import { readRunFiles } from "../hand-step-file.js";
 import { callerOf } from "../inputs.js";
 import { openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone } from "../kit.js";
@@ -42,6 +43,23 @@ export async function decisions(args, runtime) {
     lines.forEach((line) => runtime.out.stdout(line));
     return EXIT.ok;
 }
+/**
+ * A decision notice per card of the batch the lead just asked (#2806), beside the meeting or the lead's own message:
+ * the card's question, its default and its due day. A wait of a team below names its task in the question, since a
+ * notice's task field is its own team's.
+ */
+async function chatTheBatch(runtime, dk) {
+    const team = { paths: dk.kit.paths, config: dk.config, roster: dk.roster };
+    for (const wait of [...dk.batch.pending, ...dk.batch.overdue]) {
+        const { card, due } = wait.task;
+        if (card === null) {
+            continue;
+        }
+        const question = wait.team === undefined ? card.question : `${taskLabel(wait.task, wait.team)}: ${card.question}`;
+        const fields = { question, ...(card.byDefault === '' ? {} : { default: card.byDefault }), ...(due === null ? {} : { due: dk.zone.day(new Date(due)).slice(5) }) };
+        await raiseChatNotice(runtime, team, { kind: 'decision', ...(wait.team === undefined ? { task: wait.task.id } : {}), fields });
+    }
+}
 /** `decisions asked`: the lead records that it asked the owner the batch, the waits not yet asked and the ones past due. */
 export async function decisionsAsked(args, runtime) {
     const dk = await decisionsKit(args, runtime, 'write', asRead);
@@ -59,6 +77,7 @@ export async function decisionsAsked(args, runtime) {
         return EXIT.ok;
     }
     await new AskedStore(runtime.files, dk.kit.paths.decisionsAsked).write({ askedAt: new Date(dk.now).toISOString(), by: dk.lead, ids });
+    await chatTheBatch(runtime, dk);
     runtime.out.stdout(`ASKED ${ids.length} decision(s) ${dk.zone.weekdayMinute(new Date(dk.now))}: ${ids.join(', ')}; ${nextBatchText(dk.batch, dk.zone)} holds the waits set since and the ones past due`);
     return EXIT.ok;
 }

@@ -12,7 +12,7 @@ import { nodeFolderSignals } from "../core/folder-signals.js";
 import { GIT_TREES } from "../delivery/git-tree.js";
 import { nodeHostCpu } from "../delivery/cpu.js";
 import { nodeHostMemory } from "../delivery/memory.js";
-import { NODE_PRIORITIES, raiseToNormal } from "../delivery/priority.js";
+import { NODE_PRIORITIES, raiseToNormal } from "../core/priority.js";
 import { nodeProcessSharing, sharedHostMemory } from "../delivery/shared-processes.js";
 import { launchingShellsOf, nodeEvery, starterWatch } from "../delivery/starter-watch.js";
 import { idleSleep, realSleep, systemClock } from "../core/lock.js";
@@ -23,6 +23,7 @@ import { processStoreWriters } from "../core/store-program.js";
 import { NODE_STORE_FOLDERS } from "../plugin-store/node-folders.js";
 import { nodeKitTree } from "../kit/kit-tree.js";
 import { nodeLauncherFiles } from "../kit/launcher.js";
+import { shippedChats } from "../composition/chat-ports.js";
 import { CREDENTIAL_TIMEOUT_MS, systemCredentialKeeper, systemCredentials } from "../core/credentials.js";
 import { nodeProgramRunner } from "../core/program-runner.js";
 import { folderPrivacyOnUse, servePortsOnUse } from "./on-use-ports.js";
@@ -214,6 +215,7 @@ export async function nodeRuntimeOf(entry, context) {
         packageRegistry: httpPackageRegistry(),
         exec: deferred.exec,
         webhook: deferred.webhook,
+        chats: shippedChats(),
         ownerProof: deferred.ownerProof,
         cmdShimLine,
         guardLimit: entry.guardLimit,

@@ -1,5 +1,5 @@
 import { extname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import type { HookThread, HookThreadAnswer } from './hook-pool.ts';
 import { isHookThreadMessage, type HookThreadRun } from './hook-thread-messages.ts';
@@ -9,9 +9,13 @@ interface PendingRun {
   readonly reject: (cause: unknown) => void;
 }
 
-/** hook-worker beside this module, with this module's own extension (.ts from source, .js from the built plugin). */
-export function hookWorkerUrl(): URL {
-  return new URL(`./hook-worker${extname(fileURLToPath(import.meta.url))}`, import.meta.url);
+/**
+ * hook-worker in the serve folder beside the CLI's entry script (cli/main.ts from source, cli/main.js from the built
+ * plugin), with the entry's own extension. Found from the entry, not from this module: once the build bundles the
+ * entries (T8033), this module's code sits in the entry or a shared chunk, so a path beside it names no worker.
+ */
+export function hookWorkerUrl(script: string): URL {
+  return new URL(`../serve/hook-worker${extname(script)}`, pathToFileURL(script));
 }
 
 /**

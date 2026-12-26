@@ -2939,7 +2939,7 @@ Output:
 POSTED to web; web is reminded at its next prompt
 POSTED to 2 sessions (web, ops); each is reminded at its next prompt
 POSTED to ops; ops is reminded at its next prompt
-WAKES ops if its tab is idle, within about 3 minutes: about 27k W, warm cache, 0.03% of the week, on shop's budget line
+WAKES ops if its tab is idle, within about 3 minutes (due ~10:03 UTC): about 27k W, warm cache, 0.03% of the week, on shop's budget line
 POSTED to web; web is reminded at its next prompt
 WAKES web at 14:30 UTC if it has not seen the line by then and its tab is idle: about 210k W, cold, 0.23% of the week, on shop's budget line
 ```
@@ -6448,6 +6448,14 @@ first. Claude Code starts without the credential variables (see [teamrig queue](
 session's tools run the team's code. The tab runs it through a small session launcher, which `open` writes as
 `bin/session-launch.mjs` in the kit home, so only that launcher stays in the tab while the session runs; when it
 cannot be written, `open` warns and the tab runs teamrig itself.
+Each plugin folder the team config names [pluginDirs] loads with
+`--plugin-dir`, for a teamrig or a plugin beside it that the host has not installed; launch refuses to start while
+one holds no `.claude-plugin/plugin.json`. Their hooks, guards among them, run in every session, so name only a
+folder no session can write, never one in a working tree a session edits: launch refuses one whose real path, every
+link resolved, is inside the team's or a session's project folder, and one it cannot resolve. A project folder that
+is not there is skipped, with a `NOTE` line, as it holds no plugin folder; any other error reading one stops the
+launch. That check alone does not make a folder safe, as a session runs as the same user: the install guard refuses a
+session's write in a plugin folder, and a shell line naming one.
 
 Flags:
 
@@ -7515,7 +7523,8 @@ day), never deleted: the hooks' `state/inbox-shown.jsonl`, `state/bind-hints.jso
 and `state/hand-trace.jsonl` after 7 days, the wake log `state/wakes.jsonl` and the idle pass's
 `state/idle-pass.jsonl` after 14, and the act log `state/acts.jsonl` after 30. Those logs' own writes do the same once
 their oldest record is a day past the window, so a run by hand is rarely needed. Only the oldest lines move, up to the
-first record inside the window.
+first record inside the window, and from `state/inbox-shown.jsonl` also each record that a newer one for the same
+inbox and conversation superseded over a day ago.
 
 Before a run replaces a file (the log, the snapshot, a segment a stopped run left, an aged log it trims), it copies
 it into the team's `backups/compact-<UTC time>/` (`-1`, `-2` when a run that second took the name), reads the copy
@@ -9182,8 +9191,19 @@ dispatcher never drops it. When the run before it passed (`DONE`), that run's en
 `next: <id> runs now`, and the step joins the line. When it failed, timed out, was refused or died with no end of
 its own, its waking end line adds `<id>, queued after it, will not run`, and the step ends `NOT RUN` with a
 `queue <id> not run: ...` line that wakes no one. So the session wakes at the chain's last end or its first
-failure. `--after-run` is refused (exit 64) without `--detach`, for an id that is not a run id, and for one no
+failure, and also at the pass of a run whose next step is `--quiet`: that step wakes no one, so the end line of the run
+before it, which still names it next, wakes the session. `--after-run` is refused (exit 64) without `--detach`, for an id that is not a run id, and for one no
 run of the same session holds, waiting, running or ended in the last day.
+
+For a detached step whose pass you need not hear of, add `--quiet`. The command prints no `QUEUED` line, and the
+session's inbox gets nothing when the step starts or passes. When it fails, times out, is refused or withdrawn, is not
+run after the run it follows, or is found dead later, the inbox gets the one line above, and it wakes no one: you read
+it at your next prompt or start. The run's log and its ledger records are kept as for any step. A quiet run that fails
+names the step queued after it that will not run; when that step was queued without `--quiet`, its own `not run` line
+wakes the session, as the quiet run did not, also when the quiet run died with no end of its own. No `QUEUED` line also means no printed id for a later `--after-run`: the id
+is the name of the step's log in `<delivery dir>/detached/`. The lead is still alerted when a step waits long on the
+tasks it follows (`--after`), as that is about those tasks, not the step's end. `--quiet` is refused (exit 64) without
+`--detach`.
 
 Everything after `--` is the command, read as `teamrig test` reads it: one quoted word runs as a shell line, several
 run as one command with each word passed as is, and a word that is only `&&`, `||` or `;` is REFUSED (exit 64) before
@@ -9260,8 +9280,11 @@ Flags:
 - `--detach`: return at once with `QUEUED <id>` and run the step hidden, its output in a log and its start and end in
   the session's inbox (see above); refused with `--pre-push` and under a live host lock (exit 64).
 - `--after-run <id>`: with `--detach`, park the step until detached run `<id>` of the same session ends, and run it
-  only when that run passed, so a chain of steps wakes the session at its last end or first failure (see above);
+  only when that run passed, so a chain of steps wakes the session at its last end or first failure, or at the
+  pass of a run whose next step is `--quiet` (see above);
   refused (exit 64) without `--detach`, for a value that is not a run id, and for an id no run of the session holds.
+- `--quiet`: with `--detach`, print no `QUEUED` line and post nothing when the step starts or passes; any other end
+  leaves one inbox line that wakes no one (see above); refused without `--detach` (exit 64).
 - `--detached-run <id>`: the hidden run `--detach` or a hand-over starts, `<id>` its `<UTC yyyymmdd-hhmmss>-<pid>`; set
   by them only, so another value is refused (exit 64), as is `--detach` with it.
 - `--dispatch`: the team's hidden dispatcher that runs the parked steps (see above); started by `--detach` and the

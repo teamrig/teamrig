@@ -47,6 +47,10 @@ const NO_WORD = { text: '', dynamic: false };
 function unsettled(word) {
     return word !== undefined && (word.dynamic || globs(word));
 }
+/** True when the remote, or a word before it, is unsettled: it may be no word or several. With no remote, any word may become one. */
+function remoteMoves(args, remote) {
+    return args.slice(0, remote === undefined ? undefined : args.indexOf(remote) + 1).some(unsettled);
+}
 /** The flags that make a push softer when on; every other flag makes it softer when a `--no-` turns it off. */
 const SOFT_WHEN_ON = new Set(['dryRun', 'help']);
 /**
@@ -162,7 +166,7 @@ function readPushArgs(invocation) {
     }
     const flags = settledFlags(settings, doubtful);
     const [remote, ...refspecs] = positionals;
-    return { dir: invocation.dir, ...flags, remote, refspecs, configOverride: invocation.configOverride, matching: false, mapsNamed: true, sends: sendsOf(options, doubtful) };
+    return { dir: invocation.dir, ...flags, remote, remoteUnsettled: remoteMoves(args, remote), rewrites: true, refspecs, configOverride: invocation.configOverride, matching: false, mapsNamed: true, sends: sendsOf(options, doubtful) };
 }
 /**
  * `git send-pack` and `git http-push`: `--all`, `--force`, `--force-with-lease[=…]`, `--mirror`, `--stdin`; with no refs
@@ -190,7 +194,7 @@ function readSendPack(invocation) {
     const flags = settledFlags(settings, invocation.args.some(unsettled));
     const [remote, ...refs] = positionals;
     const refspecs = stdin ? [...refs, { text: '<stdin>', dynamic: true }] : refs;
-    return { dir: invocation.dir, ...flags, remote, refspecs, configOverride: invocation.configOverride, matching: refspecs.length === 0, mapsNamed: false, sends: NO_SENDS };
+    return { dir: invocation.dir, ...flags, remote, remoteUnsettled: remoteMoves(invocation.args, remote), rewrites: false, refspecs, configOverride: invocation.configOverride, matching: refspecs.length === 0, mapsNamed: false, sends: NO_SENDS };
 }
 /** `git subtree push --prefix=<dir> <remote> <branch>`, which pushes a split history to `<branch>`. */
 function readSubtreePush(invocation) {
@@ -209,7 +213,7 @@ function readSubtreePush(invocation) {
     if (command?.text !== 'push' || branch === undefined) {
         return undefined;
     }
-    return { dir: invocation.dir, ...NO_FLAGS, remote, refspecs: [branch], configOverride: invocation.configOverride, matching: false, mapsNamed: false, sends: NO_SENDS };
+    return { dir: invocation.dir, ...NO_FLAGS, remote, remoteUnsettled: remoteMoves(args, remote), rewrites: true, refspecs: [branch], configOverride: invocation.configOverride, matching: false, mapsNamed: false, sends: NO_SENDS };
 }
 /** Reads a git command as a push; undefined for any other command. */
 export function parsePush(invocation) {

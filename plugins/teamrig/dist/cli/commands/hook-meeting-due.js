@@ -9,6 +9,8 @@ import { liveMeetingsOf, liveNameOf } from "../../meeting/live.js";
 import { MeetingStore } from "../../meeting/state.js";
 import { otherTeamsMeetingsOf, otherTeamsMeetingsRead } from "../tree-meetings.js";
 import { noPositionals } from "../args.js";
+import { raiseChatNotice } from "../chat-raise.js";
+import { teamZone } from "../kit.js";
 import { EXIT } from "../runtime.js";
 import { readHookInput } from "./hook-input.js";
 import { inboxDepsOf } from "../inbox-deps.js";
@@ -124,7 +126,13 @@ export async function meetingDue(args, runtime) {
     for (const { meeting, stage } of marked.due) {
         notices.push(noticeOf(meeting, stage, now, await onNowOf(runtime, kit, meeting, now)));
     }
-    for (const notice of notices) {
+    const zone = teamZone(config, runtime);
+    for (const [index, notice] of notices.entries()) {
+        const meeting = marked.due[index]?.meeting;
+        if (meeting !== undefined) {
+            // Beside the OS notice (#2806), from the host's alert job: the stage, the slot and the cards, never the about line.
+            await raiseChatNotice(runtime, { paths: kit.paths, config, roster: scope.roster }, { kind: 'meeting', fields: { stage: notice.stage, slot: zone.clock(new Date(meeting.at)).slice(0, 5), cards: meeting.tasks.length } });
+        }
         if (settings.osToast) {
             await showNotice(runtime.processes, runtime.platform, notice, runtime.env, runtime.cwd);
         }

@@ -1047,15 +1047,15 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       team:<team> is every session of a team of your tree and tree:leads every team's lead in it;
       task:T<n> is that task's owner and the owner of each active task of your tree whose ref is T<n>; a
       group leaves you out; a comma-separated list posts the line to each receiver once
-      --wake now: also wakes each receiver idle at its prompt within about 3 minutes and says what
-      that costs; a group only from a leader, another team only from a team lead: a team below its
-      own, any team's lead, or a session its config names in roles; a receiver teamrig closed has
-      its reopen started at once when the host has room (REOPENS), else CLOSED says why; a line
-      with neither flag that names an unfinished blocker by id wakes as --wake now, or posts with
-      no wake where that gate refuses it, and a NOTE says which; one naming p0 work does not; to
-      many receivers it wakes only the blocker's owner and the owners of work it waits on, the rest
-      read it at their prompt; a --wake now line that says "No reply needed" and asks nothing else
-      (no Ask:, verdict or order to the receiver) posts with no wake and a NOTE, unless it names a blocker
+      --wake now: also wakes each receiver idle at its prompt within about 3 minutes and says the clock
+      time it is due by and what that costs; a group only from a leader, another team only from a team
+      lead: a team below its own, any team's lead, or a session its config names in roles; a receiver
+      teamrig closed has its reopen started at once when the host has room (REOPENS), else CLOSED says
+      why; a line with neither flag that names an unfinished blocker by id wakes as --wake now, or posts
+      with no wake where that gate refuses it, and a NOTE says which; one naming p0 work does not; to
+      many receivers it wakes only the blocker's owner and the owners of work it waits on, the rest read
+      it at their prompt; a --wake now line that says "No reply needed" and asks nothing else (no Ask:,
+      verdict or order to the receiver) posts with no wake and a NOTE, unless it names a blocker
       --wake-by <time>: wakes each receiver at that time instead, only if it has not seen the line by
       then and its tab is idle; the same gate
       --from host:<job>: a line from a host scheduled job, which runs as no session: no --session,
@@ -1258,9 +1258,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       checks every task first and writes nothing on a difference; also moves the hooks' shown, hint and
       prompt-answer records over 7 days old, wake and idle-pass records over 14 days old and act records
       over 30 days old to the archive, as their writes do once a day, with each shown record a newer one
-      for its session supersedes. --from-history folds the snapshot from the whole archive, not the old
-      snapshot: the repair for one that lost fields; a run first copies each file it replaces to
-      backups/compact-<UTC time>/ and prints it, else writes nothing
+      for its session superseded over a day ago. --from-history folds the snapshot from the whole archive,
+      not the old snapshot: the repair for one that lost fields; a run first copies each file it replaces
+      to backups/compact-<UTC time>/ and prints it, else writes nothing
   issue sync [--repo <owner/name>] [--yes] [--auto]   adds a task for each open issue of github.repos
       written by the repository's people or accepted with github.acceptLabel, and keeps its title,
       description, priority and open or closed state as on GitHub; reads through gh only, never writes
@@ -1632,7 +1632,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the tip it was judged at. A dry run by default: lists each delete and the counts; --yes deletes
       them. REFUSED when git cannot list the local branches and history; FAILED when a delete failed,
       the rest carried out
-  queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--after T5,T6|none] [--small] [--exclusive] [--light] [--pre-push] [--detach] [--after-run <id>] -- <command ...> | queue --json   runs one queued step
+  queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--after T5,T6|none] [--small] [--exclusive] [--light] [--pre-push] [--detach] [--quiet] [--after-run <id>] -- <command ...> | queue --json   runs one queued step
       (a build, a test run, a database script) in its turn under the host lock, so the host runs only what its memory allows, and at
       below-normal CPU priority (nice 10 on POSIX), which every process it starts inherits, so your
       terminal and apps win the CPU: waits in line for the lock, kills the step and every process it started after
@@ -1684,9 +1684,13 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       parks the step until that detached run of its session ends, and runs it only when that run passed, else ends it
       NOT RUN with a line that wakes no one; the run before it ends with a line that wakes no one and names it next,
       so a chain of steps wakes its session only at its last step or its first failure (that run's waking end line
-      says the step after it will not run); refused for a run id no run of the session holds. --json (no --what, step flags or
-      command): prints the host queue as one JSON object and runs nothing: the running steps with their run limit, an
-      estimate and a merge's read of its checks, the line with what each waits on, the last 20 ended (docs/queue-json.md)
+      says the step after it will not run), and also at the pass of a run whose next step is --quiet, as that step
+      wakes no one; refused for a run id no run of the session holds. --quiet (with --detach): prints no QUEUED line
+      and posts nothing when the step starts or passes; one that fails, is killed, refused, not run or found dead
+      leaves one inbox line that wakes no one (a loud step not run after it wakes its session itself). --json (no
+      --what, step flags or command): prints the host queue as one JSON object and runs nothing: the running steps
+      with their run limit, an estimate and a merge's read of its checks, the line with what each waits on, the last
+      20 ended (docs/queue-json.md)
   withdraw (--what <text> | --all) [--session <id|name>]   takes this session's steps waiting for the
       host lock (queue, merge, deploy) out of its line, and those still waiting on the tasks they
       follow (queue --after) out of that wait, so a re-ordered or abandoned step leaves it:

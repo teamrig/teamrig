@@ -13,7 +13,7 @@ import { isRecord } from '../core/guards.ts';
 import { pathKey } from '../core/paths.ts';
 import { recordPass } from '../delivery/push-pass.ts';
 import { park, PARKED_AFTER_FORMAT, PARKED_FORMAT, parkedDirOf, parseParked, PARKED_SUFFIX, type ParkedStep } from '../delivery/parked.ts';
-import { keepRunEnd, readRunEnd, RUN_END_FORMAT } from '../delivery/run-ends.ts';
+import { keepRunEnd, readRunEnd, RUN_END_FORMAT, runEndPathOf } from '../delivery/run-ends.ts';
 import { claimPathOf, claimsDirOf } from '../delivery/claims.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { APP, CliHarness, CONFIG_PATH, KIT, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
@@ -1645,6 +1645,137 @@ describe('teamrig queue --detached-run (T2227)', () => {
     const result = await kit.run(DETACHED_BUILD, { steps: steps.ends(0), files });
     const unwritten = (at: string): string => `2030-01-08 ${at} UTC its run record was not written, so a death of this run goes untold: EACCES: permission denied`;
     assert.deepEqual([result.code, result.stdout.filter((line) => line.includes('run record'))], [0, [unwritten('10:00:00'), unwritten('10:00:02'), unwritten('10:00:02')]], 'at its start, when its step runs and when its ledger step opens (T2942)');
+  });
+});
+
+describe('teamrig queue --detach --quiet', () => {
+  const ENV = { TEAMRIG_SESSION: 'alpha' };
+  const BEFORE = '20300108-095000-1111';
+  const DETACH_QUIET = ['queue', '--what', 'build api', '--detach', '--quiet', '--', 'npm', 'run', 'build'];
+  const QUIET_BUILD = [...DETACHED_BUILD.slice(0, -4), '--quiet', '--', 'npm', 'run', 'build'];
+
+  /** What alpha has of a run: its inbox lines and its wakes. */
+  async function heard(kit: CliHarness): Promise<{ lines: string[]; wakes: string[] }> {
+    return { lines: await alphaLines(kit), wakes: await alphaWakes(kit) };
+  }
+
+  /** The end record of run `BEFORE`, which failed, quiet or loud. */
+  async function failedBefore(kit: CliHarness, quiet: boolean): Promise<void> {
+    const end = { v: quiet ? 2 : 1, id: BEFORE, session: 'alpha', last: 'FAILED exit 3', endedAt: '2030-01-08T09:55:00.000Z', ...(quiet ? { quiet } : {}) };
+    await kit.files.write(runEndPathOf(DETACHED_DIR, BEFORE), JSON.stringify(end));
+  }
+
+  it('parks the step in the format an older teamrig leaves alone, starts the dispatcher and prints nothing', async () => {
+    const { kit, steps } = harness();
+    const processes = new FakeProcesses();
+    assert.deepEqual(await kit.run(DETACH_QUIET, { steps, processes, env: ENV }), { code: 0, stdout: [], stderr: [] });
+    const parked: unknown = JSON.parse(kit.files.get(join(parkedDirOf(DETACHED_DIR), `${DETACHED_ID}${PARKED_SUFFIX}`)) ?? 'null');
+    assert.ok(isRecord(parked));
+    assert.deepEqual([parked['v'], parked['quiet'], parked['argv'], parked['after']], [3, true, QUIET_BUILD, undefined]);
+    assert.deepEqual([processes.hidden.length, steps.ran], [1, []]);
+  });
+
+  it('parks a quiet step queued after a run in that same format', async () => {
+    const { kit, steps } = harness();
+    await park(kit.files, parkedDirOf(DETACHED_DIR), buildOf(BEFORE, 'alpha'));
+    const result = await kit.run(['queue', '--what', 'push api', '--after-run', BEFORE, '--detach', '--quiet', '--', 'git', 'push'], { steps, processes: new FakeProcesses(), env: ENV });
+    assert.deepEqual(result, { code: 0, stdout: [], stderr: [] });
+    assert.deepEqual([parkedOf(kit, DETACHED_ID)?.v, parkedOf(kit, DETACHED_ID)?.after], [3, BEFORE]);
+  });
+
+  it('is a usage error without --detach, as the shell that waits for the step prints its end', async () => {
+    const { kit, steps } = harness();
+    const result = await kit.run([...BUILD.slice(0, -4), '--quiet', '--', 'npm', 'run', 'build'], { steps });
+    assert.equal(result.code, EXIT.usage);
+    assert.match(result.stderr.join('\n'), /--quiet .*give it with --detach/);
+    assert.deepEqual(steps.ran, []);
+  });
+
+  it('leaves nothing in the inbox when the parked step runs and passes, its record and its log kept as any run', async () => {
+    const { kit, steps } = harness();
+    assert.equal((await kit.run(DETACH_QUIET, { steps, processes: new FakeProcesses(), env: ENV })).code, 0);
+    const records: unknown[] = [];
+    steps.ends(0, MINUTE).whileRunning(async () => {
+      records.push(JSON.parse(kit.files.get(DETACHED_RECORD) ?? 'null'));
+    });
+    assert.equal((await kit.run(['queue', '--dispatch'], { steps })).code, 0);
+    assert.deepEqual([steps.ran.length, await heard(kit)], [1, { lines: [], wakes: [] }]);
+    const [record] = records;
+    assert.ok(isRecord(record));
+    assert.deepEqual([record['v'], record['quiet'], typeof record['runningAt'], isRecord(record['step'])], [4, true, 'string', true]);
+    assert.match(kit.files.get(DETACHED_LOG) ?? '', /DONE exit 0\n$/);
+    const end = await readRunEnd(kit.files, DETACHED_DIR, DETACHED_ID);
+    assert.deepEqual([kit.files.get(DETACHED_RECORD), end?.v, end?.last], [undefined, 2, 'DONE exit 0']);
+  });
+
+  for (const [label, end, last] of [
+    ['fails', { kind: 'exited', code: 3 }, 'FAILED exit 3'],
+    ['is killed at its limit', { kind: 'timedOut' }, 'TIMED OUT killed, recorded as exit 124'],
+  ] as const) {
+    it(`leaves one line and no wake when its step ${label}`, async () => {
+      const { kit, steps } = harness();
+      assert.equal((await kit.run(QUIET_BUILD, { steps: steps.ends(end) })).code, 1);
+      assert.deepEqual(await heard(kit), { lines: [`queue ${DETACHED_ID} ended: build api: ${last}; log ${DETACHED_LOG}`], wakes: [] });
+    });
+  }
+
+  it('leaves one line and no wake when a guard refuses its line', async () => {
+    const { kit, steps } = harness();
+    const result = await kit.run([...QUIET_BUILD.slice(0, -3), 'git', 'push', '--force', 'origin', 'main'], { steps });
+    assert.equal(result.code, EXIT.refused);
+    assert.deepEqual([steps.ran, await heard(kit)], [[], { lines: [`queue ${DETACHED_ID} ended: build api: ${result.stdout.at(-1)}; log ${DETACHED_LOG}`], wakes: [] }]);
+  });
+
+  for (const [label, withdrawn, refusal] of [
+    ['wait for the lock is refused', false, /^REFUSED host lock still held/],
+    ['step is withdrawn', true, /^REFUSED withdrawn from the host lock's line/],
+  ] as const) {
+    it(`leaves one line and no wake when its ${label}`, async () => {
+      const { kit, steps } = harness({ ...TEAM, delivery: { queue: { waitMinutes: 1 }, wait: { pollSeconds: 30 } } });
+      const [ahead, ticket] = waiterAhead(LOCK);
+      await kit.files.write(ahead, ticket);
+      const queue = `${LOCK}.queue`;
+      const sleep = async (ms: number): Promise<void> => {
+        await kit.clock.sleep(ms);
+        const own = withdrawn ? (await kit.files.list(queue)).map((name) => join(queue, name)).filter((path) => path !== ahead) : [];
+        for (const path of own) {
+          await kit.files.remove(path);
+        }
+      };
+      const result = await kit.run(QUIET_BUILD, { steps, sessionProcesses: otherRuns(), sleep });
+      const last = result.stdout.at(-1) ?? '';
+      assert.match(last, refusal);
+      assert.deepEqual([steps.ran, await heard(kit)], [[], { lines: [`queue ${DETACHED_ID} ended: build api: ${last}; log ${DETACHED_LOG}`], wakes: [] }]);
+    });
+  }
+
+  it('names the step after it that will not run when it fails, and leaves nothing when it passes', async () => {
+    for (const [code, lines] of [[3, [`queue ${DETACHED_ID} ended: build api: FAILED exit 3; ${FOLLOWER_ID}, queued after it, will not run; log ${DETACHED_LOG}`]], [0, []]] as const) {
+      const { kit, steps } = harness();
+      await park(kit.files, parkedDirOf(DETACHED_DIR), followerOf(DETACHED_ID));
+      await kit.run(QUIET_BUILD, { steps: steps.ends(code) });
+      assert.deepEqual(await heard(kit), { lines, wakes: [] });
+    }
+  });
+
+  it('is named by the loud run before it, whose pass wakes the session once, as the quiet step will wake no one', async () => {
+    const { kit, steps } = harness();
+    await park(kit.files, parkedDirOf(DETACHED_DIR), { ...followerOf(DETACHED_ID), v: 3, quiet: true });
+    assert.equal((await kit.run(DETACHED_BUILD, { steps: steps.ends(0) })).code, 0);
+    const ended = `queue ${DETACHED_ID} ended: build api: DONE exit 0; next: ${FOLLOWER_ID} runs now; log ${DETACHED_LOG}`;
+    const { lines, wakes } = await heard(kit);
+    assert.deepEqual([lines.length, lines.at(-1), wakes], [2, ended, [`alpha: ${ended}`]]);
+  });
+
+  it('wakes the session of a loud step not run after a quiet run failed, once; a quiet step, or one after a loud run, wakes no one', async () => {
+    const text = `queue ${DETACHED_ID} not run: build api: ${BEFORE} ended FAILED exit 3; log ${DETACHED_LOG}`;
+    for (const [quietBefore, quiet, wakes] of [[true, false, [`alpha: ${text}`]], [false, false, []], [true, true, []], [false, true, []]] as const) {
+      const { kit, steps } = harness();
+      await failedBefore(kit, quietBefore);
+      const argv = [...DETACHED_BUILD.slice(0, -4), '--after-run', BEFORE, ...(quiet ? ['--quiet'] : []), '--', 'npm', 'run', 'build'];
+      assert.equal((await kit.run(argv, { steps })).code, EXIT.failed);
+      assert.deepEqual([steps.ran, await heard(kit)], [[], { lines: [text], wakes }], `after a ${quietBefore ? 'quiet' : 'loud'} run, itself ${quiet ? 'quiet' : 'loud'}`);
+    }
   });
 });
 

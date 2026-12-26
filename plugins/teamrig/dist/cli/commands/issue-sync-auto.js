@@ -10,9 +10,10 @@ import { pullNewsText } from "../../sync/pull-news.js";
 import { ourLogins } from "../../sync/trust.js";
 import { capAlerts, overCapLine, overCapPageText, securityLine, securityPageText, unpagedIssues, unpagedLine } from "../../sync/security-alert.js";
 import { errorMessage } from "../../core/guards.js";
-import { GITHUB_REPOS_HOST } from "../../issues/host.js";
+import { GITHUB_REPOS_HOST as SYNC_HOST } from "../../issues/host.js";
 import { connectorOffBy } from "../connector-off.js";
 import { olderOffSwitchesOf } from "../../composition/connector-switches.js";
+import { raiseChatPage } from "../chat-raise.js";
 import { sendOwnerPage } from "../login-page.js";
 import { postLine } from "../../inbox/inbox.js";
 import { GITHUB_ACTOR } from "../../register/policy.js";
@@ -32,7 +33,7 @@ import { duplicateLine } from "../../sync/duplicates.js";
  * undefined while it is on: a switch its declaration names as older, or the one every connector has (connector-off.ts).
  */
 export function githubOffBy(env) {
-    return connectorOffBy(env, GITHUB_REPOS_HOST, olderOffSwitchesOf(GITHUB_REPOS_HOST));
+    return connectorOffBy(env, SYNC_HOST, olderOffSwitchesOf(SYNC_HOST));
 }
 /** The lock around the sync state file, held while a finishing sync records its end. */
 function stateLock(runtime, kit, config, waitMs) {
@@ -140,6 +141,8 @@ export async function reportAutoSync(runtime, kit, config, run) {
 async function securityPage(runtime, team, what, text) {
     try {
         const sent = await sendOwnerPage(runtime, team, (zone) => text(zone.clock(new Date(runtime.clock.now()))));
+        // Beside the webhook page (#2806): ids alone, the issue's words stay in the webhook page and the lead's inbox.
+        await raiseChatPage(runtime, team, { source: SYNC_HOST, failure: 'security-issue' });
         if (sent.status === 'ok') {
             return { line: `PAGED the owner for ${what} through ${sent.source.team}'s alerts.${sent.source.key}`, why: undefined };
         }

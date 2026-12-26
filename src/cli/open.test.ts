@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, resolve, win32 } from 'node:path';
 import { projectLoosening } from '../adapters/hosts/codex-cli/project-config.ts';
+import { sessionLauncher as openCodeLauncher } from '../adapters/hosts/opencode/session-launcher.ts';
 import { loadShippedHosts } from '../composition/host-ports.ts';
 import { formatConfig } from '../config/load.ts';
 import { stampFooter } from '../core/stamp.ts';
@@ -56,6 +57,15 @@ function openAlpha(processes: FakeProcesses, options: RunOptions = {}, extra: re
 }
 
 /** Records that session `id` started in Claude Code `pid` at `at`, by default an hour before the harness clock. */
+/** A harness whose disk holds `folders`, as real-path checks need. */
+async function onDisk(config: JsonRecord, ...folders: readonly string[]): Promise<CliHarness> {
+  const kit = new CliHarness(config);
+  for (const folder of folders) {
+    await kit.files.makeFolder(folder);
+  }
+  return kit;
+}
+
 function recordStart(kit: CliHarness, pid: number, id: string = 'alpha', at: string = '2030-01-08T09:00:00.000Z'): Promise<void> {
   return new SessionRecordStore(kit.files, { sessions: join(TEAM_HOME, 'state', 'sessions') }).write(id, { claudePid: pid, hostSession: 'c0', at });
 }
@@ -774,6 +784,107 @@ describe('teamrig launch', () => {
     assert.deepEqual(processes.ran.map((run) => run.env), [SESSION_ENV]);
   });
 
+  it('loads each plugin folder pluginDirs names with --plugin-dir, and refuses to start while one holds no plugin', async () => {
+    const dirs = ['/opt/app/teamrig', '/opt/app/pane'];
+    const team = { ...TEAM, pluginDirs: dirs };
+    const probe = new FakePathProbe({ folders: [APP, ...dirs], files: [CLAUDE, ...dirs.map((dir) => `${dir}/.claude-plugin/plugin.json`)] });
+    const loaded = new FakeProcesses();
+    const result = await (await onDisk(team, APP, ...dirs)).run(LAUNCH, { probe, processes: loaded, env: { PATH: '/usr/local/bin' } });
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    assert.deepEqual(loaded.ran[0]?.args.slice(0, 4), ['--plugin-dir', '/opt/app/teamrig', '--plugin-dir', '/opt/app/pane']);
+    const unset = new FakeProcesses();
+    await launch(unset);
+    assert.equal(unset.ran[0]?.args.includes('--plugin-dir'), false, 'none set, none loaded');
+    const empty = new FakeProcesses();
+    const refused = await (await onDisk(team, APP, ...dirs)).run(LAUNCH, { probe: new FakePathProbe({ folders: [APP, ...dirs], files: [CLAUDE, `${dirs[0]}/.claude-plugin/plugin.json`] }), processes: empty, env: { PATH: '/usr/local/bin' } });
+    assert.deepEqual(refused.stdout, ['REFUSED pluginDirs names /opt/app/pane, which holds no .claude-plugin/plugin.json']);
+    assert.deepEqual(empty.ran, [], 'Claude Code never starts without a named plugin');
+  });
+
+  it('refuses pluginDirs on a host that loads no plugin folder, rather than start it without the hooks the team expects', async () => {
+    const dirs = ['/opt/app/teamrig'];
+    const probe = new FakePathProbe({ folders: [APP, ...dirs], files: [CLAUDE, `${dirs[0]}/.claude-plugin/plugin.json`] });
+    // A host naming no manifest, and OpenCode's own launcher as it ships.
+    const { programName, pluginManifest } = openCodeLauncher({});
+    for (const part of [{ programName: 'Agent', pluginManifest: undefined }, { programName, pluginManifest }]) {
+      const none = new FakeProcesses();
+      const refused = await new CliHarness({ ...TEAM, pluginDirs: dirs }).run(LAUNCH, {
+        probe,
+        processes: none,
+        env: { PATH: '/usr/local/bin' },
+        host: (given) => {
+          const host = hostStarting('claude')(given);
+          return { ...host, launcher: { ...host.launcher, ...part } };
+        },
+      });
+      assert.deepEqual([refused.code, refused.stdout, none.ran], [EXIT.refused, [`REFUSED pluginDirs names /opt/app/teamrig, but ${part.programName} loads no plugin folder`], []]);
+    }
+  });
+
+  it('refuses a plugin folder inside a project folder a session works in, since a session could rewrite its hooks', async () => {
+    const team = { ...TEAM, team: { id: 'app', project: '/work/shared' }, launch: { bravo: { project: '/work/bravo' } } };
+    for (const dir of [join(APP, 'plugins', 'teamrig'), '/work/shared/teamrig', '/work/bravo']) {
+      const none = new FakeProcesses();
+      const probe = new FakePathProbe({ folders: [APP, dir], files: [CLAUDE, `${dir}/.claude-plugin/plugin.json`] });
+      const refused = await (await onDisk({ ...team, pluginDirs: [dir] }, APP, '/work/shared', '/work/bravo', dir)).run(LAUNCH, { probe, processes: none, env: { PATH: '/usr/local/bin' } });
+      assert.equal(refused.code, EXIT.refused, `${dir}: ${refused.stdout.join('\n')}`);
+      assert.match(refused.stdout.join('\n'), /^REFUSED pluginDirs names .+, inside the project folder .+ a session works in/);
+      assert.deepEqual(none.ran, [], `${dir}: Claude Code never starts on a plugin a session can write`);
+    }
+  });
+
+  it('compares real paths: a plugin folder that is a link into a project folder is refused, and the folder a link resolves to is the one loaded', async () => {
+    const dir = '/opt/app/teamrig';
+    const start = async (target: string, files = [CLAUDE, `${dir}/.claude-plugin/plugin.json`, `${target}/.claude-plugin/plugin.json`]) => {
+      const kit = await onDisk({ ...TEAM, pluginDirs: [dir] }, APP, target);
+      kit.files.link(dir, target);
+      const processes = new FakeProcesses();
+      const result = await kit.run(LAUNCH, { probe: new FakePathProbe({ folders: [APP, dir, target], files }), processes, env: { PATH: '/usr/local/bin' } });
+      return { result, ran: processes.ran };
+    };
+    const inside = await start(join(APP, 'plugins', 'teamrig'));
+    assert.deepEqual([inside.result.code, inside.ran], [EXIT.refused, []]);
+    assert.match(inside.result.stdout.join('\n'), /^REFUSED pluginDirs names \/opt\/app\/teamrig, inside the project folder .+ a session works in/);
+    const outside = await start('/opt/releases/7');
+    assert.equal(outside.result.code, EXIT.ok, outside.result.stdout.join('\n'));
+    assert.deepEqual(outside.ran[0]?.args.slice(0, 2), ['--plugin-dir', '/opt/releases/7']);
+  });
+
+  it('refuses a plugin folder inside a project folder reached through a link, and a folder that cannot be resolved', async () => {
+    const dir = '/data/app/teamrig';
+    const probe = new FakePathProbe({ folders: [APP, dir], files: [CLAUDE, `${dir}/.claude-plugin/plugin.json`] });
+    const linked = await onDisk({ ...TEAM, pluginDirs: [dir] }, dir);
+    linked.files.link(APP, '/data/app');
+    const none = new FakeProcesses();
+    const refused = await linked.run(LAUNCH, { probe, processes: none, env: { PATH: '/usr/local/bin' } });
+    assert.match(refused.stdout.join('\n'), /^REFUSED pluginDirs names \/data\/app\/teamrig, inside the project folder /);
+    const gone = await (await onDisk({ ...TEAM, pluginDirs: [dir] }, APP)).run(LAUNCH, { probe, processes: none, env: { PATH: '/usr/local/bin' } });
+    assert.match(gone.stdout.join('\n'), /^REFUSED the plugin folder \/data\/app\/teamrig cannot be resolved/);
+    assert.deepEqual(none.ran, []);
+  });
+
+  it('skips a project folder that is not there, and says so, but stops on any other error reading one', async () => {
+    const dir = '/opt/app/teamrig';
+    const probe = new FakePathProbe({ folders: [APP, dir], files: [CLAUDE, `${dir}/.claude-plugin/plugin.json`] });
+    const kit = await onDisk({ ...TEAM, launch: { bravo: { project: '/work/gone' } }, pluginDirs: [dir] }, APP, dir);
+    const processes = new FakeProcesses();
+    const started = await kit.run(LAUNCH, { probe, processes, env: { PATH: '/usr/local/bin' } });
+    assert.equal(started.code, EXIT.ok, started.stdout.join('\n'));
+    assert.ok(started.stdout.includes('NOTE the project folder /work/gone is not there, so it holds no plugin folder: the pluginDirs check skips it'), started.stdout.join('\n'));
+    assert.deepEqual(processes.ran[0]?.args.slice(0, 2), ['--plugin-dir', dir]);
+    const none = new FakeProcesses();
+    const files = new FaultyFiles(kit.files).fail('realPath', '/work/gone', systemError('EACCES'));
+    const failed = await kit.run(LAUNCH, { probe, processes: none, files, env: { PATH: '/usr/local/bin' } });
+    assert.equal(failed.code, EXIT.failed, [...failed.stdout, ...failed.stderr].join('\n'));
+    assert.deepEqual(none.ran, [], 'Claude Code never starts when a project folder cannot be read');
+  });
+
+  it('guards against a future environment read: no variable a caller sets chooses the plugin folders, so the hooks, a session runs', async () => {
+    const processes = new FakeProcesses();
+    await launch(processes, [], { env: { PATH: '/usr/local/bin', TEAMRIG_PLUGIN_DIR: '/opt/app/teamrig' } });
+    assert.equal(processes.ran[0]?.args.includes('--plugin-dir'), false);
+  });
+
   it('starts Claude Code again, sent to its handover, once the automatic restart ended it, then ends with it', async () => {
     const kit = new CliHarness(TEAM);
     const processes = new RestartedOnce(kit, ENDING);
@@ -1257,7 +1368,7 @@ describe('teamrig launch', () => {
     // The team's task folder, which the session edits outside its project, and the session's own handover folder, made
     // for the start; never the handover folder that holds every .owner.md (T5989, T6381, T6412).
     const writeFolders = [join(TEAM_HOME, 'tasks'), join(TEAM_HOME, 'handover', 'alpha')];
-    assert.deepEqual(seen, [{ name: 'app-alpha', model: undefined, effort: 'max', resume: CLAUDE_SESSION, settingsFile, prompt: 'Go on', sandbox: undefined, approval: undefined, network: undefined, writeFolders, pinsInConfig: false }]);
+    assert.deepEqual(seen, [{ name: 'app-alpha', model: undefined, effort: 'max', resume: CLAUDE_SESSION, settingsFile, pluginDirs: [], prompt: 'Go on', sandbox: undefined, approval: undefined, network: undefined, writeFolders, pinsInConfig: false }]);
   });
 
   it("passes no effort the host's config already gives the session, and one it does not, or one a project file overrides (T6195)", async () => {

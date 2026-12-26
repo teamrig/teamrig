@@ -1,7 +1,7 @@
 import { posix, win32 } from 'node:path';
 import { nativePathOf, samePathKey } from "./path-spelling.js";
 import { readRouteOf } from "./read-route.js";
-import { kitHomeOf } from "./team-config-line.js";
+import { namesTeamFolder } from "./team-folder-line.js";
 /**
  * Whether a session's call may write in a team's `terminal-hosts` folder (#2282), for the service-role guard: the
  * folder holds the checked copies of the team's pinned terminal hosts (`terminalHostsDir`), and a run may open a file
@@ -17,10 +17,6 @@ const NAME = String.raw `(?:terminal-hosts|termin~\d+)`;
 const COPIES_PATH = new RegExp(String.raw `(?:^|/)teams/+[^/]+/+${NAME}(?:[/:]|$)`, 'i');
 /** The folder's name as a path segment of its own in a shell line, the trailing dots Windows drops included. */
 const COPIES_WORD = new RegExp(String.raw `(?<![\w.-])${NAME}(?![\w-]|\.+[\w-])`, 'i');
-/** A line that reaches a team's folder: a path into a `teams` folder, or the kit home by its name or its variable. */
-const TEAM_REACH = /(?<![\w-])teams[\\/]|(?<![\w-])\.teamrig(?![\w-])|TEAMRIG_HOME/i;
-/** A `teams` folder or one inside it, on a path in its compare form. */
-const IN_TEAMS = /(?:^|\/)teams(?:\/|$)/i;
 /** The real path of a file there or not yet: the nearest folder above it that exists, resolved, and the rest as written. */
 async function realPathOf(absolute, env) {
     const path = env.platform === 'win32' ? win32 : posix;
@@ -43,20 +39,9 @@ export async function isHostCopy(file, cwd, env) {
     const absolute = (env.platform === 'win32' ? win32 : posix).resolve(cwd, native);
     return COPIES_PATH.test(samePathKey(await realPathOf(absolute, env), cwd, env.platform));
 }
-/**
- * True when a shell line may write in a team's folder of host copies: one run from inside the folder, or one naming
- * it with a team's folder in reach, which the line itself names or runs in. `texts` are the line and its readings.
- */
+/** True when a shell line may write in a team's folder of host copies; `texts` are the line and its readings. */
 export function namesHostCopies(texts, cwd, env) {
-    const here = samePathKey(cwd, env.cwd, env.platform);
-    if (COPIES_PATH.test(here)) {
-        return true;
-    }
-    if (!texts.some((text) => COPIES_WORD.test(text))) {
-        return false;
-    }
-    const atKitHome = env.configPath !== undefined && here === samePathKey(kitHomeOf(env.configPath, env.platform), env.cwd, env.platform);
-    return atKitHome || IN_TEAMS.test(here) || texts.some((text) => TEAM_REACH.test(text));
+    return namesTeamFolder({ path: COPIES_PATH, word: COPIES_WORD }, texts, cwd, env);
 }
 export function hostCopiesRefusalOf(reach, routes) {
     return (`teamrig host copies guard: ${reach}. The folder holds the checked copies of the terminal hosts the owner pinned, ` +

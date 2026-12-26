@@ -13,6 +13,15 @@ npm run docs:check    # checks relative links, anchors and Mermaid diagram types
 node tools/ci/local.ts # the local gate: every CI check on the committed tree, once per tree (--light: the pre-push hook's checks)
 ```
 
+`npm run build` writes `plugins/teamrig/dist` in four steps under `tools/build/`: tsc compiles `src`, `bundle.ts`
+rebuilds in place each script a hook, worker thread or the status line runs by its path as one file (esbuild, lazy
+imports kept lazy inside it), so a hook run opens a handful of files, not hundreds, `vendor.ts` copies the runtime
+dependencies in, and `integrity.ts` writes the integrity list. tsc's tree stays beside the bundles. A module that
+reads its own `import.meta.url` must be one of those entries or a tree script the bundles import (`TREE_SCRIPTS` in
+`tools/build/bundle-plan.ts`), as inlined it would name the bundle; `tools/build/bundle-plan.test.ts` holds that. A
+lazily imported module that imports packages goes in `TREE_MODULES`, as esbuild hoists a lazy module's package imports
+to the bundle's top; the build refuses a bundle whose top loads a package its entry reaches only lazily.
+
 The pictures in the docs are drawn in code (`tools/docs/`), the commands screen by running the real CLI for a made-up
 team, [the configuration reference](docs/configuration.md) from each key's `description` in
 `plugins/teamrig/config.schema.json`, and [the parity page](docs/parity.md) from each adapter's `declaration.ts` under
@@ -288,26 +297,26 @@ dependency review, which reads GitHub's dependency graph ([Security checks](#sec
   Claude Code: without it on the `PATH`, light checks skip them with a printed note and record only the checks that
   ran; a maintainer's full checks (`npm run check`, which still refuse without it) run them. A light pass is recorded
   apart (`local-ci/light/<tree>.json`), never taken for a full or a short one; a full pass counts as a light one. A change
-  to the gate itself (the paths listed under the short checks) adds the gate's specs, as it does there. A push
+  to the gate itself (the paths listed under the short checks) adds the gate's specs: every spec under those tools
+  folders and `src/push-guard/`, and every other spec that imports a changed gate file or names it by its path
+  (`.github/workflows/ci.yml` from the root, or from the spec's own folder) (T7839). A push
   to your fork counts as one to the repository it forks: a remote named `<you>/<repo>` takes the checks of the one
   listed repository with that name, since its pull request runs that repository's required CI. A push
   to `main`, and a repository with the `local` gate, run every check as above.
 - **Short checks** (off by default): when the repository's entry in `tools/ship/repos.json` says
   `"mergeChecks": "changed"`, which needs the `ci` gate, a push to any branch but `main` runs only the short checks:
-  the scrub, the DCO sign-off, the size rule, the commit subjects, the typecheck and the specs beside the changed
-  files (`foo.ts` brings `foo.test.ts`, a changed spec runs itself), only those under `src/` and `tools/` that
-  `npm test` runs: the plugin's mod specs run in `claude plugin test`, part of the full checks. A change to the gate
+  the scrub, the invisible characters scan, the DCO sign-off, the size rule and the commit subjects, which must hold
+  before a commit is public. The typecheck, the casts check, the build and every spec, the changed files' own too, are
+  left to required CI: read its result on the pull request and fix a failure there (T8077). A change to the gate
   itself (`.githooks/`, `.github/`, `tools/ci/`, `tools/ship/`, the tools its checks run or import: `tools/lib/`,
   `tools/scrub/`, `tools/dco/` and `tools/build/`, `src/push-guard/`, `package.json`, the lockfile or a
-  `tsconfig*.json`) adds the build and the gate's specs: every spec under those tools folders and `src/push-guard/`,
-  and every other spec that imports a changed gate file or names it by its path (`.github/workflows/ci.yml` from the
-  root, or from the spec's own folder), plus the plugin's tests when `tools/build/`, the package or a tsconfig changed,
-  as CI never runs them. The whole suite with its coverage gate stays with required CI, which runs it on every OS for
-  any gate change (T7839). `tools/ship/ship.ts --merge` proves the tree the same way in place of the typecheck,
-  coverage gate and full run, then pushes and merges once the required CI checks pass, so the merge holds the ship
-  slot only for those steps. A short pass is recorded apart (`local-ci/short/<tree>.json`), never taken for a full
-  one; a full pass counts as a short one. A run without `--merge`, and every repository left at `"full"`, run every
-  check as above.
+  `tsconfig*.json`) could make CI run less and still pass, so it adds the specs that witness CI itself
+  (`CI_WITNESS_SPECS` in `tools/ci/gate-specs.ts`), which hold it to running every spec on every OS. When
+  `tools/build/`, the package, the lockfile or a tsconfig changed, it also adds the build and the plugin's tests, as CI
+  never runs those tests. `tools/ship/ship.ts --merge` proves the tree the same way in place of the full run, then
+  pushes and merges once the required CI checks pass, so the merge holds the ship slot only for those steps. A short
+  pass is recorded apart (`local-ci/short/<tree>.json`), never taken for a full one; a full pass counts as a short
+  one. A run without `--merge`, and every repository left at `"full"`, run every check as above.
 
 It runs on one machine and one Node, so a failure that only another OS or Node version shows waits for CI's test
 matrix.

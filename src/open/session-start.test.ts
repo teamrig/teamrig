@@ -20,7 +20,7 @@ describe('restrictionIssueOf', () => {
   });
 });
 
-const REST = { name: 'app-alpha', resume: undefined, settingsFile: undefined, prompt: 'Go on', writeFolders: ['/kit/teams/app/tasks'] };
+const REST = { name: 'app-alpha', resume: undefined, settingsFile: undefined, pluginDirs: [], prompt: 'Go on', writeFolders: ['/kit/teams/app/tasks'] };
 
 const UNSET = { sandbox: undefined, approval: undefined, network: undefined, pinsInConfig: false };
 
@@ -28,7 +28,7 @@ describe('sessionStartOf', () => {
   it('names the model and the effort that are set, with what the start adds', () => {
     assert.deepEqual(sessionStartOf({ model: 'best', effort: 'xhigh' }, {}, REST), { ...REST, ...UNSET, model: 'best', effort: 'xhigh' });
     assert.deepEqual(sessionStartOf({ model: 'claude-opus-5-5[1m]' }, {}, REST), { ...REST, ...UNSET, model: 'claude-opus-5-5[1m]', effort: undefined });
-    const resumed = { name: 'app-alpha', resume: 'abc', settingsFile: '/state/launch/alpha.settings.json', prompt: undefined, writeFolders: [] };
+    const resumed = { name: 'app-alpha', resume: 'abc', settingsFile: '/state/launch/alpha.settings.json', pluginDirs: ['/opt/app/teamrig'], prompt: undefined, writeFolders: [] };
     assert.deepEqual(sessionStartOf({ effort: 'low' }, {}, resumed), { ...resumed, ...UNSET, model: undefined, effort: 'low' });
   });
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { constants } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { TempRepo } from '../lib/temp-repo.ts';
+import { CI_WITNESS_SPECS } from './gate-specs.ts';
 
 const CLI = fileURLToPath(new URL('./local.ts', import.meta.url));
 
@@ -61,7 +62,7 @@ describe('local (the local gate CLI)', () => {
     assert.match(result.stdout, /^local checks: passed earlier on tree [0-9a-f]{7} \(commit [0-9a-f]{7}, 2026-10-15T10:00:00\.000Z, 1 check\(s\)\)\n$/);
   });
 
-  it('--short runs the short checks, naming the changed specs since the base, and reuses a short record (T3414)', () => {
+  it('--short runs only the commit checks, leaving a changed spec to CI, and reuses a short record (T3414, T8077)', () => {
     const { head: base } = commit();
     repo.write('src/x.ts', 'export const x = 1;\n');
     repo.write('src/x.test.ts', '// x\n');
@@ -70,17 +71,17 @@ describe('local (the local gate CLI)', () => {
     repo.git('commit', '-q', '-m', 'x');
     const head = repo.git('rev-parse', 'HEAD').trim();
     const tree = repo.git('rev-parse', 'HEAD^{tree}').trim();
-    const intro = (count: number, since: string): string => `short checks: scrub, commit checks, typecheck and ${count} changed spec(s) since ${since}; required CI runs the whole suite on the pull request`;
+    const intro = 'short checks: scrub and commit checks; required CI runs the typecheck, the build and the whole suite on the pull request';
 
     const run = repo.run(CLI, ['--short', '--base', base]);
     assert.equal(run.status, 1, run.stderr);
-    assert.ok(run.stdout.startsWith(`${intro(1, base)}\n  src/x.test.ts\nFAIL: scrub: tree (exit 1, `), run.stdout);
+    assert.ok(run.stdout.startsWith(`${intro}\nFAIL: scrub: tree (exit 1, `), run.stdout);
 
     repo.write(`.git/local-ci/short/${tree}.json`, JSON.stringify({ tree, commit: head, checks: ['scrub: tree'], passedAt: '2026-10-15T10:00:00.000Z', node: 'v22.0.0' }));
     const reused = repo.run(CLI, ['--short', '--base', 'HEAD']);
     assert.equal(reused.status, 0, reused.stderr);
     const [reusedIntro, ...reusedRest] = reused.stdout.split('\n');
-    assert.equal(reusedIntro, intro(0, 'HEAD'));
+    assert.equal(reusedIntro, intro);
     assert.match(reusedRest.join('\n'), /^short checks: passed earlier on tree [0-9a-f]{7} \(commit [0-9a-f]{7}, 2026-10-15T10:00:00\.000Z, 1 check\(s\)\)\n$/);
 
     const full = repo.run(CLI);
@@ -129,33 +130,36 @@ describe('local (the local gate CLI)', () => {
     return base;
   }
 
-  it("--short adds the build and the gate's specs, not the whole suite, when a changed file is part of the gate itself (T4080 C2, T7839)", () => {
+  /** The first line of a short proof of one changed gate file, and the file below it. */
+  const shortIntro = (base: string, build: string, path: string): string =>
+    `short checks: scrub and commit checks; 1 changed file(s) of the gate itself since ${base} add ${CI_WITNESS_SPECS.length} spec(s) that witness CI itself${build}; required CI runs the typecheck, the build and the whole suite on the pull request\n  ${path}\n`;
+
+  it("--short adds the specs that witness CI itself, and no build or other gate spec, when a changed file is part of the gate (T4080 C2, T8077)", () => {
     const base = gateChange({ 'tools/ci/x.ts': 'export const x = 1;\n', 'src/y.ts': 'export const y = 1;\n', 'src/y.test.ts': '// y\n' });
 
     const run = repo.run(CLI, ['--short', '--base', base]);
     assert.equal(run.status, 1, run.stderr);
-    // The changed spec, the gate folder's spec and the importer of the changed gate file; the plugin's tests only for a build input.
-    assert.ok(run.stdout.startsWith(`short checks: 1 changed file(s) of the gate itself since ${base}, so they add the build and 3 spec(s) of the gate; required CI runs the whole suite on the pull request\n  tools/ci/x.ts\nFAIL: scrub: tree (exit 1, `), run.stdout);
+    assert.ok(run.stdout.startsWith(`${shortIntro(base, '', 'tools/ci/x.ts')}FAIL: scrub: tree (exit 1, `), run.stdout);
   });
 
-  it("--light adds the gate's specs to its own checks when a changed file is part of the gate itself, as --short does (#1825, T7839)", () => {
+  it("--light adds the gate's specs to its own checks when a changed file is part of the gate itself (#1825, T7839)", () => {
     const base = gateChange({ 'tools/ci/x.ts': 'export const x = 1;\n', 'src/y.ts': 'export const y = 1;\n', 'src/y.test.ts': '// y\n' });
 
     const run = repo.run(CLI, ['--light', '--base', base]);
     assert.equal(run.status, 1, run.stderr);
-    assert.ok(run.stdout.startsWith(`pre-push checks: 1 changed file(s) of the gate itself since ${base}, so they add the build and 2 spec(s) of the gate; required CI runs the whole suite on the pull request\n  tools/ci/x.ts\nFAIL: scrub: tree (exit 1, `), run.stdout);
+    assert.ok(run.stdout.startsWith(`pre-push checks: 1 changed file(s) of the gate itself since ${base}, so they add 2 spec(s) of the gate; required CI runs the whole suite on the pull request\n  tools/ci/x.ts\nFAIL: scrub: tree (exit 1, `), run.stdout);
   });
 
-  it("runs the specs that read a changed workflow by its path, and the plugin's tests for a package change (T7839)", () => {
+  it("--light runs the specs that read a changed workflow by its path, and --short the build and the plugin's tests for a package change (T7839)", () => {
     const workflow = gateChange({ '.github/workflows/r.yml': 'on: push\n' });
-    const run = repo.run(CLI, ['--short', '--base', workflow]);
-    assert.ok(run.stdout.startsWith(`short checks: 1 changed file(s) of the gate itself since ${workflow}, so they add the build and 2 spec(s) of the gate;`), run.stdout);
+    const run = repo.run(CLI, ['--light', '--base', workflow]);
+    assert.ok(run.stdout.startsWith(`pre-push checks: 1 changed file(s) of the gate itself since ${workflow}, so they add 2 spec(s) of the gate;`), run.stdout);
 
     repo.remove();
     repo = new TempRepo('local-cli');
     const pkg = gateChange({ 'package.json': '{}\n' });
     const built = repo.run(CLI, ['--short', '--base', pkg]);
-    assert.ok(built.stdout.startsWith(`short checks: 1 changed file(s) of the gate itself since ${pkg}, so they add the build, the plugin's tests and 1 spec(s) of the gate;`), built.stdout);
+    assert.ok(built.stdout.startsWith(shortIntro(pkg, ", the build and the plugin's tests", 'package.json')), built.stdout);
   });
 
   it('refuses uncommitted changes', () => {

@@ -61,6 +61,20 @@ describe('the detached run record', () => {
     }
   });
 
+  it('writes a loud run in format 3 as before, and only a quiet one in format 4, with `quiet`', () => {
+    const quiet: unknown = { ...OPENED, v: 4, quiet: true };
+    assert.deepEqual(parseRunRecord(JSON.stringify(quiet)), quiet);
+    assert.deepEqual([OPENED.v, 'quiet' in OPENED], [3, false]);
+    const merge: unknown = { ...WAITING, v: 4, command: 'merge', quiet: true };
+    assert.deepEqual(parseRunRecord(JSON.stringify(merge)), merge, 'format 4 names its command too');
+  });
+
+  it('reads no record from format 4 without a quiet of true, nor from a format past it', () => {
+    for (const damaged of [{ ...WAITING, v: 4 }, { ...WAITING, v: 4, quiet: 'yes' }, { ...WAITING, v: 5, quiet: true }]) {
+      assert.equal(parseRunRecord(JSON.stringify(damaged)), undefined, JSON.stringify(damaged));
+    }
+  });
+
   it('reads a torn file, another format or a damaged field as no record', () => {
     const damaged = ['', '{', '[]', '{"v":2}', JSON.stringify({ ...WAITING, v: 4 }), JSON.stringify({ ...WAITING, command: 'deploy' }), JSON.stringify({ ...WAITING, command: undefined }), JSON.stringify({ ...WAITING, pid: '4242' }), JSON.stringify({ ...WAITING, pid: 4242.5 }), JSON.stringify({ ...WAITING, session: 7 })];
     for (const text of damaged) {

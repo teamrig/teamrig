@@ -1,5 +1,9 @@
-import { NOTICE_KIND_SPECS } from "./kind.js";
+import { ALERTS_SENDER, NOTICE_KIND_SPECS } from "./kind.js";
 import { redactText, safeLinkTarget, unsafeShape } from "./redact.js";
+/** The session a notice of `kind` is sent as: the team's lead, or `alerts` for the host's alert jobs. */
+function sessionOf(kind, deps) {
+    return NOTICE_KIND_SPECS[kind].sender === 'lead' ? deps.leadName : ALERTS_SENDER;
+}
 const ID_VALUE = /^[A-Za-z0-9][A-Za-z0-9.:_-]{0,39}$/;
 const TASK = /^T\d{1,9}$/;
 const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
@@ -40,7 +44,7 @@ function fieldSegments(field, value, deps) {
 export function buildNotice(input, id, at, deps) {
     const spec = NOTICE_KIND_SPECS[input.kind];
     const refused = (reason) => ({ kind: 'refused', reason: `a ${input.kind} notice: ${reason}` });
-    if (!NAME.test(input.team) || !NAME.test(input.session)) {
+    if (!NAME.test(input.team) || !NAME.test(sessionOf(input.kind, deps))) {
         return refused('its team and session must be ids');
     }
     if (input.task !== undefined && !TASK.test(input.task)) {
@@ -70,7 +74,7 @@ export function buildNotice(input, id, at, deps) {
             first = false;
         }
     }
-    const notice = { id, kind: input.kind, team: input.team, session: input.session, at, line, ...(input.task === undefined ? {} : { task: input.task }) };
+    const notice = { id, kind: input.kind, team: input.team, at, line, ...(input.task === undefined ? {} : { task: input.task }) };
     // The check again on the whole message as it would go, first line included: an id field, the session or a team's
     // alias goes out as typed, never redacted, so the finished text is held to the same shapes as free text.
     const unsafe = unsafeShape(singleBody(notice, deps).text, deps);
@@ -101,7 +105,7 @@ export function bodyOf(segments) {
 /** One notice as its own message: the bold first line, then its line. */
 export function singleBody(notice, deps) {
     const task = notice.task === undefined ? '' : ` · ${notice.task}`;
-    const head = `${teamName(notice.team, deps.aliases)} · ${notice.session}${task} · ${clockOf(notice.at, deps.zone)} · N${notice.id}`;
+    const head = `${teamName(notice.team, deps.aliases)} · ${sessionOf(notice.kind, deps)}${task} · ${clockOf(notice.at, deps.zone)} · N${notice.id}`;
     return bodyOf([{ text: head, mark: { kind: 'bold' } }, { text: '\n' }, ...notice.line]);
 }
 /**
@@ -117,7 +121,7 @@ export function digestBody(notices, at, deps) {
     if (notices.length === 1) {
         return singleBody(only, deps);
     }
-    const head = `${teamName(only.team, deps.aliases)} · ${only.session} · ${notices.length} notices · ${clockOf(at, deps.zone)}`;
+    const head = `${teamName(only.team, deps.aliases)} · ${sessionOf(only.kind, deps)} · ${notices.length} notices · ${clockOf(at, deps.zone)}`;
     let text = head;
     const marks = [{ kind: 'bold', start: 0, end: head.length }];
     for (const notice of notices) {

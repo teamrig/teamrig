@@ -5,7 +5,7 @@ import { FakeClock } from '../testing/fake-clock.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { AgedLogFile, splitByAge, type AgePolicy, type RecordKey } from './aged-log.ts';
+import { AgedLogFile, splitByAge, SUPERSEDED_KEEP_MS, type AgePolicy, type RecordKey, type Superseding } from './aged-log.ts';
 import { stringField } from './guards.ts';
 import type { Files } from './files.ts';
 
@@ -34,6 +34,8 @@ function newestByKey(text: string): Map<string, string> {
 
 /** The test records' key; a record without one is no key's. */
 const KEY_OF: RecordKey = (record) => stringField(record, 'key');
+/** Superseding as a run at NOW reads it: a record goes once a newer one of its key is a day old. */
+const SUPERSEDING: Superseding = { keyOf: KEY_OF, beforeMs: Date.parse(NOW) - SUPERSEDED_KEEP_MS };
 
 function logOn(files: Files, clock: FakeClock, mutex = new InlineMutex(), keyOf?: RecordKey): AgedLogFile {
   return new AgedLogFile({ files, mutex, clock }, { live: LIVE, archive: ARCHIVE, name: 'inbox-shown' }, POLICY, keyOf);
@@ -68,15 +70,28 @@ describe('splitByAge', () => {
     const keyless = `${JSON.stringify({ v: 1, at: '2030-01-15T01:00:00Z' })}\n`;
     const b2 = line('b', '2030-01-16T00:00:00Z');
     const text = old + a1 + b1 + 'torn {\n' + a2 + keyless + keyless + b2;
-    const split = splitByAge(text, cutoff, KEY_OF);
+    const split = splitByAge(text, cutoff, SUPERSEDING);
     assert.equal(split.moved, old + a1 + b1);
     assert.equal(split.kept, 'torn {\n' + a2 + keyless + keyless + b2);
     assert.deepEqual([split.movedLines, split.supersededLines, split.keptLines], [3, 2, 5]);
   });
 
+  it('given a key, keeps a superseded record, however old itself, until a record superseding it is dated before the limit', () => {
+    const a1 = line('a', '2030-01-14T00:00:00Z');
+    const a2 = line('a', '2030-01-19T09:59:59Z');
+    const a3 = line('a', '2030-01-19T10:00:00Z');
+    const a4 = line('a', '2030-01-20T09:00:00Z');
+    const undated = `${JSON.stringify({ v: 1, key: 'b' })}\n`;
+    const b1 = line('b', '2030-01-14T00:00:00Z');
+    assert.equal(splitByAge(a1 + a3 + a4, cutoff, SUPERSEDING).moved, '', 'superseded only by recent records');
+    assert.equal(splitByAge(b1 + undated, cutoff, SUPERSEDING).moved, '', 'superseded at a time no one can read');
+    const split = splitByAge(a1 + a2 + a3 + a4, cutoff, SUPERSEDING);
+    assert.deepEqual([split.moved, split.kept], [a1, a2 + a3 + a4]);
+  });
+
   it('given a key, moves nothing more from a log whose recent records each hold their own key', () => {
     const text = line('a', '2030-01-01T00:00:00Z') + line('a', '2030-01-14T00:00:00Z') + line('b', '2030-01-14T00:00:00Z');
-    assert.deepEqual(splitByAge(text, cutoff, KEY_OF), { ...splitByAge(text, cutoff), supersededLines: 0 });
+    assert.deepEqual(splitByAge(text, cutoff, SUPERSEDING), { ...splitByAge(text, cutoff), supersededLines: 0 });
   });
 
   it('moves nothing from an empty log or one whose first record is recent, and everything from an old one', () => {
@@ -161,8 +176,8 @@ describe('AgedLogFile', () => {
     const old = line('c', '2030-01-11T09:00:00Z');
     await files.write(LIVE, old + recent);
     await log.append(line('b', NOW));
-    assert.equal(await files.read(ARCHIVE_FILE), old + line('a', '2030-01-14T00:00:00Z') + line('b', '2030-01-15T00:00:00Z'));
-    assert.equal(await log.read(), line('a', '2030-01-15T00:00:00Z') + line('b', NOW));
+    assert.equal(await files.read(ARCHIVE_FILE), old + line('a', '2030-01-14T00:00:00Z'));
+    assert.equal(await log.read(), line('a', '2030-01-15T00:00:00Z') + line('b', '2030-01-15T00:00:00Z') + line('b', NOW), 'b was superseded only now');
   });
 
   it('archives by hand under the lock whatever the slack, and writes nothing when nothing is old', async () => {

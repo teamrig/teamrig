@@ -1090,6 +1090,27 @@ describe('runCli: hook pass-record-guard', () => {
     assert.deepEqual(await kit.run(['hook', 'pass-record-guard'], { stdin: bash(`tail ${parked}`) }), { code: EXIT.ok, stdout: [], stderr: [] });
   });
 
+  it("refuses a file tool writing any team's chat folder, on a broken config too (#2806)", async () => {
+    for (const kit of [new CliHarness(), new CliHarness('{ not json')]) {
+      await kit.files.write(join(KIT, 'teams', 'web', 'config.json'), JSON.stringify(TEAM));
+      for (const team of ['app', 'web']) {
+        const result = await kit.run(['hook', 'pass-record-guard'], { stdin: write(join(KIT, 'teams', team, 'state', 'chat', 'outbox.json')) });
+        assert.equal(decisionOf(result), 'deny', team);
+        assert.match(reasonOf(result) ?? '', /teamrig chat guard/, team);
+      }
+    }
+  });
+
+  it("refuses a file tool writing the tab's own team's state files while another team cannot be opened (#2806)", async () => {
+    const kit = new CliHarness();
+    const web = join(KIT, 'teams', 'web', 'config.json');
+    await kit.files.write(web, JSON.stringify(TEAM));
+    kit.files.denyRead(web);
+    for (const path of [join('deploys', 'detached', 'parked', 'a.json'), join('chat', 'outbox.json')]) {
+      assert.equal(decisionOf(await kit.run(['hook', 'pass-record-guard'], { stdin: write(join(TEAM_HOME, 'state', path)) })), 'deny', path);
+    }
+  });
+
   it("refuses a file tool writing another session's handover, any owner turns or another team's, and lets the tab write its own (T6385)", async () => {
     // The paths are joined on this host, so the guard reads them as this host's.
     const run: RunOptions = { env: { TEAMRIG_SESSION: 'alpha' }, platform: process.platform };

@@ -117,6 +117,7 @@ import { markBoundary } from './refresh.ts';
 import { markKeepWorkingAsk } from './keep-working.ts';
 import { markLastTaskAsk } from './last-task-ask.ts';
 import { readSpentClasses } from '../class-share.ts';
+import { raiseChatNotice } from '../chat-raise.ts';
 import { openTeam, postNamed, postNotice, teamOf, tellAnswer, tellAssigned, tellLine, tellRaised, tellWaitedOnOwners, wakeWaitedOn, type Team } from './register-team.ts';
 import { noteOverlaps, teamOverlapFlags } from './start-overlap.ts';
 import { askTeam, treeCallerOf } from './team-ask.ts';
@@ -388,6 +389,12 @@ async function tellLeadersOfBlocker(runtime: CliRuntime, team: Team, by: string,
     if (receiver !== by && receiver !== task.owner && (await tellAnswer(runtime, team, by, receiver, blockerNotice(task), `${receiver} was not told that ${task.id} is a blocker`))) {
       told.push(receiver);
     }
+  }
+  // Beside the inbox lines (#2806): a blocker the lead sets goes to the chat too. A worker's blocker reaches the
+  // user through its lead, who hears it above and may set its own (D1). `by` only skips the notice for a worker; the
+  // raise itself holds the run to the lead's bound tab.
+  if (by === lead) {
+    await raiseChatNotice(runtime, team, { kind: 'blocker', task: task.id, fields: { title: task.title, status: task.status } });
   }
   return told;
 }

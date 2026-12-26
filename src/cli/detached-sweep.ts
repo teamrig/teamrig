@@ -1,9 +1,11 @@
 import type { KitConfig } from '../config/types.ts';
 import { errorMessage } from '../core/guards.ts';
-import { deadRunsOf, diedEndOf, diedText, type DeadRun, type LedgerStep } from '../delivery/detached-runs.ts';
+import { deadRunsOf, diedEndOf, diedText, type DeadRun, type DetachedRunRecord, type LedgerStep } from '../delivery/detached-runs.ts';
 import { appendRecord, parseLedger } from '../delivery/ledger.ts';
 import { hasParked, parkedDirOf } from '../delivery/parked.ts';
 import { detachedDirOf } from '../delivery/places.ts';
+import { DIED_LAST, keepRunEnd, readRunEnd, RUN_END_QUIET_FORMAT } from '../delivery/run-ends.ts';
+import { postUnwoken } from './commands/detached-run.ts';
 import { ensureDispatcher } from './commands/queue-dispatch.ts';
 import { teamZone, type Kit } from './kit.ts';
 import type { CliRuntime } from './runtime.ts';
@@ -32,13 +34,25 @@ async function closeDiedStep(runtime: CliRuntime, step: LedgerStep): Promise<str
 }
 
 /**
+ * Keeps an end record for a quiet run that died with none, as its death wakes no one: a loud step queued after it, and so
+ * not run, reads there that it must wake the session itself. Written before the run record goes, so that step always
+ * finds one of the two; a write that throws leaves the run record, and the death, to the next sweep.
+ */
+async function keepQuietDeath(runtime: CliRuntime, dir: string, { id, session }: DetachedRunRecord): Promise<void> {
+  if ((await readRunEnd(runtime.files, dir, id)) === undefined) {
+    await keepRunEnd(runtime.files, dir, { v: RUN_END_QUIET_FORMAT, id, session, last: DIED_LAST, endedAt: new Date(runtime.clock.now()).toISOString(), quiet: true });
+  }
+}
+
+/**
  * Tells each of this team's detached queue runs that died with no end of its own (T2742: a run whose process ended
  * while it waited for the host lock never reported, and its session waited on it for hours): a DIED line in its log and
- * an urgent line, which wakes its session. A run is told once: only the sweep whose removal of its record succeeds
- * tells it, and the run itself removes its record before its own end line, so of two sweeps and the run one reports.
- * Never throws: a folder that cannot be read or a line that cannot be posted is a problem returned, the run still
- * claimed, so a refusing inbox gets no line at every check. A run that died while its step ran also has that step's
- * ledger record closed (T2942): its own end never came, and a start record left open counts as a step running for ever.
+ * an urgent line, which wakes its session, or for a quiet run (`--quiet`) a line that wakes no one. A run is told once:
+ * only the sweep whose removal of its record succeeds tells it, and the run itself removes its record before its own
+ * end line, so of two sweeps and the run one reports. Never throws: a folder that cannot be read or a line that cannot
+ * be posted is a problem returned, the run still claimed, so a refusing inbox gets no line at every check. A run that
+ * died while its step ran also has that step's ledger record closed (T2942): its own end never came, and a start
+ * record left open counts as a step running for ever.
  */
 export async function sweepDeadDetachedRuns(runtime: CliRuntime, kit: Kit, config: KitConfig): Promise<SweepResult> {
   const told: string[] = [];
@@ -53,13 +67,16 @@ export async function sweepDeadDetachedRuns(runtime: CliRuntime, kit: Kit, confi
   for (const { path, record } of dead) {
     let claimed = false;
     try {
+      if (record.quiet === true) {
+        await keepQuietDeath(runtime, detachedDirOf(config.delivery, kit.paths), record);
+      }
       claimed = await runtime.files.remove(path);
       if (!claimed) {
         continue;
       }
       const text = diedText(record);
       await runtime.files.append(record.log, `${zone.second(new Date(runtime.clock.now()))} DIED ${text}\n`);
-      const problem = await postUrgentLine(runtime, kit, config, { to: record.session, from: record.session, text });
+      const problem = await (record.quiet === true ? postUnwoken(runtime, kit, config, record.session, text) : postUrgentLine(runtime, kit, config, { to: record.session, from: record.session, text }));
       told.push(record.id);
       if (problem !== undefined) {
         problems.push(`${record.session} was not told that queue ${record.id} died: ${problem}`);

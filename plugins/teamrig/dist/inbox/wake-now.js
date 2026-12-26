@@ -41,13 +41,22 @@ export function wakeRefusal(sender, group, targets, when) {
     return undefined;
 }
 /**
- * `within about 3 minutes`: an ask wakes its receiver once the oldest ask is `wake.batchSeconds` old
- * (src/wake/asks.ts), at the first tick of its tab's wake hand after that, so the slowest team of the receivers sets it.
+ * The whole minutes a `--wake now` wake takes at most: an ask wakes its receiver once the oldest ask is
+ * `wake.batchSeconds` old (src/wake/asks.ts), at the first tick of its tab's wake hand after that, so the slowest team
+ * of the receivers sets it.
  */
-function withinText(wakes) {
+function wakeWithinMinutes(wakes) {
     const batchMs = Math.max(...wakes.map((wake) => wake.batchSeconds)) * SECOND_MS;
-    const minutes = Math.max(1, Math.ceil((batchMs + WAKE_TICK_MS) / MINUTE_MS));
-    return `within about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+    return Math.max(1, Math.ceil((batchMs + WAKE_TICK_MS) / MINUTE_MS));
+}
+/** The clock time on the team's clock a `--wake now` wake posted at `now` is due by: now plus `wakeWithinMinutes`. */
+export function wakeDueClock(wakes, now, zone) {
+    return zone.clock(new Date(now + wakeWithinMinutes(wakes) * MINUTE_MS));
+}
+/** `within about 3 minutes (due ~10:03 UTC)`; the time only when the caller gave it. */
+function withinText(wakes, due) {
+    const minutes = wakeWithinMinutes(wakes);
+    return `within about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}${due === undefined ? '' : ` (due ~${due})`}`;
 }
 /** `app's budget line`, or `the budget lines of app, web`, each team once. */
 function budgetLinesText(wakes) {
@@ -76,10 +85,10 @@ export function wakesLine(wakes, off, when) {
     const pays = `on ${budgetLinesText(wakes)}${offText}`;
     if (wakes.length === 1) {
         return when.kind === 'now'
-            ? `WAKES ${only.label} if its tab is idle, ${withinText(wakes)}: ${costText(only.cost)}, ${pays}`
+            ? `WAKES ${only.label} if its tab is idle, ${withinText(wakes, when.due)}: ${costText(only.cost)}, ${pays}`
             : `WAKES ${only.label} at ${when.clock} if it has not seen the line by then and its tab is idle: ${costText(only.cost)}, ${pays}`;
     }
     return when.kind === 'now'
-        ? `WAKES at most ${wakes.length} sessions, those whose tab is idle, ${withinText(wakes)}: ${sumText(wakes)}, ${pays}`
+        ? `WAKES at most ${wakes.length} sessions, those whose tab is idle, ${withinText(wakes, when.due)}: ${sumText(wakes)}, ${pays}`
         : `WAKES at most ${wakes.length} sessions at ${when.clock}, those that have not seen the line by then and whose tab is idle: ${sumText(wakes)}, ${pays}`;
 }

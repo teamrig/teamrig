@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { errorCode } from "./guards.js";
+import { atNormalPriority } from "./priority.js";
 import { scaledLimitMs } from "./time-limit.js";
 /** A query answers in well under a second. */
 export const QUERY_TIMEOUT_MS = 10_000;
@@ -75,10 +76,10 @@ export function unansweredIn(dir, end) {
 /**
  * One git run with `timeout` as its limit, stretched by `$TEAMRIG_TIME_SCALE` (time-limit.ts). Own process on purpose:
  * git takes the machine's environment with its repository and prompt variables cut (gitEnvironment), so no session's
- * variable changes its answer.
+ * variable changes its answer. At normal priority under a lowered step, which would starve it past its limit (T7966).
  */
 export function runGit(dir, args, timeout = QUERY_TIMEOUT_MS) {
-    const result = spawnSync('git', [...GIT_HARDENING_ARGS, ...args], { cwd: dir, windowsHide: true, env: gitEnvironment(process.env), encoding: 'utf8', timeout: scaledLimitMs(timeout), maxBuffer: 16 * 1024 * 1024 });
+    const result = atNormalPriority(() => spawnSync('git', [...GIT_HARDENING_ARGS, ...args], { cwd: dir, windowsHide: true, env: gitEnvironment(process.env), encoding: 'utf8', timeout: scaledLimitMs(timeout), maxBuffer: 16 * 1024 * 1024 }));
     return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '', ...unansweredIn(dir, result) };
 }
 /**
@@ -116,7 +117,7 @@ const GIT_QUERIES = queriesBy(runGit);
  */
 export function queryBytes(dir, args, input, maxBuffer, timeout = QUERY_TIMEOUT_MS) {
     const result = againIfUnanswered(() => {
-        const run = spawnSync('git', [...GIT_HARDENING_ARGS, ...args], { cwd: dir, windowsHide: true, env: gitEnvironment(process.env), input, timeout: scaledLimitMs(timeout), maxBuffer });
+        const run = atNormalPriority(() => spawnSync('git', [...GIT_HARDENING_ARGS, ...args], { cwd: dir, windowsHide: true, env: gitEnvironment(process.env), input, timeout: scaledLimitMs(timeout), maxBuffer }));
         return { status: run.status, stdout: run.stdout, ...unansweredIn(dir, run) };
     });
     return result.unanswered === undefined && result.status === 0 ? result.stdout : undefined;

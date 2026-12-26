@@ -1,5 +1,6 @@
 import { TabNeedStore } from "../tabs/need.js";
 import { heldPrompts, PromptHoldsPaged, promptHoldText } from "../tabs/prompt-hold.js";
+import { raiseChatPage } from "./chat-raise.js";
 import { sendOwnerPage } from "./login-page.js";
 /** The team's tabs held on a permission prompt now (src/tabs/prompt-hold.ts). */
 async function heldNow(runtime, paths, now) {
@@ -24,6 +25,10 @@ export async function pagePromptHolds(runtime, kit, scanner, now) {
         if (page.status === 'problem') {
             failed.push(need);
             problems.push(`the page of ${where}'s permission prompt hold failed (${page.problem}); the next idle pass tries again`);
+        }
+        else {
+            // Beside the webhook page, once per hold (#2806); a failed webhook page is tried again, so its chat page waits for it.
+            await raiseChatPage(runtime, team, { source: 'teamrig', failure: 'prompt-held' });
         }
     }
     await store.keep(held, failed);

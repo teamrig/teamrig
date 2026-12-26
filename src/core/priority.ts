@@ -47,3 +47,44 @@ export function raiseToNormal(priorities: Priorities, pid: number): void {
     // The program runs on at the priority it started with.
   }
 }
+
+/**
+ * Runs `work`, which starts a program and waits for its end (`spawnSync`), with this process at normal priority when it
+ * runs lower, then puts its own priority back: the program inherits the priority it is started at, and one already
+ * waited on cannot be raised. For a short program with a time limit, such as a git read, which a queued step's
+ * below-normal priority starves on a full CPU until the limit stops it (T7966). Where the system will not raise it, as
+ * POSIX without privilege, `work` runs at the priority this process has.
+ */
+export function atNormalPriority<T>(work: () => T, priorities: Priorities = NODE_PRIORITIES, pid: number = process.pid): T {
+  const own = loweredPriorityOf(priorities, pid);
+  if (own === undefined) {
+    return work();
+  }
+  raiseToNormal(priorities, pid);
+  try {
+    return work();
+  } finally {
+    lowerBack(priorities, pid, own);
+  }
+}
+
+/** The process's priority when it is below normal; undefined at normal or above, or when the system will not say. */
+function loweredPriorityOf(priorities: Priorities, pid: number): number | undefined {
+  try {
+    const own = priorities.of(pid);
+    return own > constants.priority.PRIORITY_NORMAL ? own : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Puts a raised process back to `own`; one the system never raised is there already. */
+function lowerBack(priorities: Priorities, pid: number, own: number): void {
+  try {
+    if (priorities.of(pid) !== own) {
+      priorities.set(pid, own);
+    }
+  } catch {
+    // The process runs on at normal: a priority it cannot put back is not worth failing its work for.
+  }
+}

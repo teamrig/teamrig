@@ -6,7 +6,7 @@ import { appendFile, chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } 
 import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { STEP_PRIORITY } from './priority.ts';
+import { STEP_PRIORITY } from '../core/priority.ts';
 import { exitCodeOf, nodeStepRunner, startLimit, stepLaunchOf, STOPPED_EXIT, TIMED_OUT_EXIT } from './steps.ts';
 import { nodeTreeKill, type TreeKill } from './tree-kill.ts';
 import { endingOf, livenessOf, parseWrittenProcess, WRITE_PROCESS_SCRIPT, type WrittenProcess } from '../testing/process-liveness.ts';

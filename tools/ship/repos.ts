@@ -9,8 +9,8 @@ export type Gate = 'ci' | 'local';
 
 /**
  * What a --merge run checks locally before it pushes (T3414 part 2): `full`, the typecheck and the whole suite under
- * the coverage gate, as a review run does; `changed`, the typecheck and the specs of the files the change touches,
- * for a repo whose main requires its CI checks, which run the whole suite on the pull request before it merges.
+ * the coverage gate, as a review run does; `changed`, the short checks (tools/ci/check-scope.ts, T8077), for a repo
+ * whose main requires its CI checks, which run the typecheck and the whole suite on the pull request before it merges.
  */
 export type MergeChecks = 'full' | 'changed';
 
@@ -184,7 +184,7 @@ function parseRegenerated(slug: string, value: unknown): readonly string[] {
 
 function parseMergeChecks(slug: string, value: unknown, gate: Gate): MergeChecks {
   if (value === undefined || value === 'full') return 'full';
-  if (value !== 'changed') throw new Error(`repos.json: ${slug} "mergeChecks" is "full" (the whole suite) or "changed" (the changed files' specs)`);
+  if (value !== 'changed') throw new Error(`repos.json: ${slug} "mergeChecks" is "full" (the whole suite) or "changed" (the short checks, the rest left to required CI)`);
   if (gate !== 'ci') throw new Error(`repos.json: ${slug} "mergeChecks": "changed" needs the "ci" gate: only required CI checks run the whole suite before the merge`);
   return value;
 }

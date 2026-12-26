@@ -19,6 +19,8 @@ export function antigravitySessionLauncher(env: HostDeps['env']): SessionLaunche
   return {
     programName: declaration.name,
     program: PROGRAM,
+    // Antigravity CLI loads no plugin folder: a team naming one is refused before it starts.
+    pluginManifest: undefined,
     launchArgs,
     restrictions: RESTRICTIONS,
     variables: declaration.sessionVariables,

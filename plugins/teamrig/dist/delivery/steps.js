@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { endOf } from "../core/shell-end.js";
 import { constants } from 'node:os';
-import { lowerStep, NODE_PRIORITIES, STEP_PRIORITY } from "./priority.js";
+import { lowerStep, NODE_PRIORITIES, STEP_PRIORITY } from "../core/priority.js";
 import { stepOutputOf } from "./step-output.js";
 import { nodeLeftoverKill, nodeTreeKill } from "./tree-kill.js";
 /** The exit code recorded for a step killed at its time limit, as `timeout(1)` reports one. */

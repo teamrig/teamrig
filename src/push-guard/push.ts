@@ -45,6 +45,10 @@ export interface PushCommand extends Readonly<PushFlags> {
   /** Undefined when the folder is only known when the line runs. */
   readonly dir: string | undefined;
   readonly remote: ShellWord | undefined;
+  /** True when a word only known when the line runs may change which word is the remote: see {@link remoteMoves}. */
+  readonly remoteUnsettled: boolean;
+  /** False for `send-pack` and `http-push`, which take an address as it stands: git's `insteadOf` rules leave it alone. */
+  readonly rewrites: boolean;
   readonly refspecs: readonly ShellWord[];
   /** True when `-c`, `--config-env` or a `GIT_CONFIG*` variable may change where a bare push goes. */
   readonly configOverride: boolean;
@@ -167,6 +171,10 @@ const NO_WORD: ShellWord = { text: '', dynamic: false };
 /** True for a word bash may hand git as other text, or as more or fewer words: one only known when it runs, or a glob. */
 function unsettled(word: ShellWord | undefined): boolean {
   return word !== undefined && (word.dynamic || globs(word));
+}
+/** True when the remote, or a word before it, is unsettled: it may be no word or several. With no remote, any word may become one. */
+function remoteMoves(args: readonly ShellWord[], remote: ShellWord | undefined): boolean {
+  return args.slice(0, remote === undefined ? undefined : args.indexOf(remote) + 1).some(unsettled);
 }
 /** The flags that make a push softer when on; every other flag makes it softer when a `--no-` turns it off. */
 const SOFT_WHEN_ON: ReadonlySet<keyof PushFlags> = new Set<keyof PushFlags>(['dryRun', 'help']);
@@ -292,7 +300,7 @@ function readPushArgs(invocation: GitInvocation): PushCommand {
   }
   const flags = settledFlags(settings, doubtful);
   const [remote, ...refspecs] = positionals;
-  return { dir: invocation.dir, ...flags, remote, refspecs, configOverride: invocation.configOverride, matching: false, mapsNamed: true, sends: sendsOf(options, doubtful) };
+  return { dir: invocation.dir, ...flags, remote, remoteUnsettled: remoteMoves(args, remote), rewrites: true, refspecs, configOverride: invocation.configOverride, matching: false, mapsNamed: true, sends: sendsOf(options, doubtful) };
 }
 
 /**
@@ -318,7 +326,7 @@ function readSendPack(invocation: GitInvocation): PushCommand {
   const flags = settledFlags(settings, invocation.args.some(unsettled));
   const [remote, ...refs] = positionals;
   const refspecs = stdin ? [...refs, { text: '<stdin>', dynamic: true }] : refs;
-  return { dir: invocation.dir, ...flags, remote, refspecs, configOverride: invocation.configOverride, matching: refspecs.length === 0, mapsNamed: false, sends: NO_SENDS };
+  return { dir: invocation.dir, ...flags, remote, remoteUnsettled: remoteMoves(invocation.args, remote), rewrites: false, refspecs, configOverride: invocation.configOverride, matching: refspecs.length === 0, mapsNamed: false, sends: NO_SENDS };
 }
 
 /** `git subtree push --prefix=<dir> <remote> <branch>`, which pushes a split history to `<branch>`. */
@@ -337,7 +345,7 @@ function readSubtreePush(invocation: GitInvocation): PushCommand | undefined {
   if (command?.text !== 'push' || branch === undefined) {
     return undefined;
   }
-  return { dir: invocation.dir, ...NO_FLAGS, remote, refspecs: [branch], configOverride: invocation.configOverride, matching: false, mapsNamed: false, sends: NO_SENDS };
+  return { dir: invocation.dir, ...NO_FLAGS, remote, remoteUnsettled: remoteMoves(args, remote), rewrites: true, refspecs: [branch], configOverride: invocation.configOverride, matching: false, mapsNamed: false, sends: NO_SENDS };
 }
 
 /** Reads a git command as a push; undefined for any other command. */

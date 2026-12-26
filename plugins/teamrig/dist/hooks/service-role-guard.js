@@ -2,6 +2,7 @@ import { posix, win32 } from 'node:path';
 import { CONFIG_GUARD_KEYS } from "../config/owner-gated.js";
 import { isRecord } from "../core/guards.js";
 import { opaqueGuardedWords, runsOfReadings, teamrigLaunchOf } from "./exec-guard.js";
+import { chatFolderRefusalOf, namesChatFolder } from "./chat-folder-line.js";
 import { aliasFormOf, nativePathOf, openedNameOf, samePathKey } from "./path-spelling.js";
 import { hostCopiesRefusalOf, isHostCopy, namesHostCopies } from "./host-copies-guard.js";
 import { heldBack, refusal } from "./permission.js";
@@ -25,7 +26,8 @@ import { isLoneTeamrigView } from "./teamrig-view-line.js";
  * It holds a team's exec audit log the same way (#870): the log carries every privileged command's approval and the
  * runtime pin's, so a session's file tool writing it, by any spelling that reaches it, and a shell line naming it are
  * refused; only `teamrig exec` appends to it, and `teamrig exec status`, `teamrig view` and the host's file read tool read it. And it holds each
- * team's folder of checked terminal host copies (`host-copies-guard.ts`, #2282), which teamrig runs.
+ * team's folder of checked terminal host copies (`host-copies-guard.ts`, #2282), which teamrig runs, and
+ * refuses a shell line that names a team's chat folder (`chat-folder-line.ts`, #2806), whose outbox speaks as the lead.
  */
 /** The `teamrig roles` commands that change who holds a role. */
 export const ROLE_CHANGES = new Set(['grant', 'revoke']);
@@ -218,6 +220,9 @@ export async function serviceRoleGuardReply(event, env) {
     }
     if (namesHostCopies([call.command, ...call.readings], cwd, env)) {
         return refusal(hostCopiesRefusalOf(`this ${call.name} line names a team's terminal-hosts folder or runs in it, and a shell line's writes cannot be told from its reads`, env.fileRoutes));
+    }
+    if (namesChatFolder([call.command, ...call.readings], cwd, env)) {
+        return refusal(chatFolderRefusalOf(`this ${call.name} line names a team's chat folder or runs in it, and a shell line's writes cannot be told from its reads`));
     }
     const context = { cwd, home: env.home, dialect: call.dialect };
     const runs = runsOfReadings(call.readings, context);

@@ -1,9 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ACT_LOG_AGE } from '../acts/act-log.ts';
-import { HOOK_LOG_AGE, STATE_LOG_AGE } from '../core/aged-log.ts';
+import { HOOK_LOG_AGE, STATE_LOG_AGE, SUPERSEDED_KEEP_MS } from '../core/aged-log.ts';
 import { teamPaths } from '../core/home.ts';
 import { KIT } from '../testing/cli-harness.ts';
+import { PUT_BACK_GRACE_MS, PUT_BACK_MAX_MS } from '../wake/asks.ts';
 import { AGED_LOGS, agedLogSpec } from './aged-logs.ts';
 
 const PATHS = teamPaths(KIT, 'app', undefined);
@@ -42,5 +43,9 @@ describe('agedLogSpec', () => {
     for (const log of AGED_LOGS.filter((name) => name !== 'inbox-shown')) {
       assert.equal(agedLogSpec(PATHS, log).keyOf, undefined, log);
     }
+  });
+
+  it("keeps a superseded shown mark for longer than a dropped wake's ask is held, since the wake check then asks what the session had been shown", () => {
+    assert.ok(SUPERSEDED_KEEP_MS > PUT_BACK_MAX_MS + PUT_BACK_GRACE_MS);
   });
 });

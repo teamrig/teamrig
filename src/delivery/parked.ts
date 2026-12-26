@@ -19,11 +19,18 @@ export const PARKED_FORMAT = 1;
 export const PARKED_AFTER_FORMAT = 2;
 
 /**
+ * The format of a quiet step (`queue --detach --quiet`), queued after a run or not: format 1 or 2 and `quiet`. Only such
+ * a step is written in it: a dispatcher from before `--quiet` would end the step as a usage error in its log alone, so
+ * it leaves the step, unread, to a newer one.
+ */
+export const PARKED_QUIET_FORMAT = 3;
+
+/**
  * A step `queue --detach` parked (T4093): what the host's one dispatcher (`queue --dispatch`) needs to run it as a
  * detached run in its own process, so a step waiting for its turn holds a file, not a node process of its own.
  */
 export interface ParkedStep {
-  readonly v: typeof PARKED_FORMAT | typeof PARKED_AFTER_FORMAT;
+  readonly v: typeof PARKED_FORMAT | typeof PARKED_AFTER_FORMAT | typeof PARKED_QUIET_FORMAT;
   /** The detached run's id (`detachedIdOf`), which names its log and run record too. */
   readonly id: string;
   /** The team whose step it is: the detached folder may be shared by every team pointing `delivery.dir` at one place. */
@@ -38,8 +45,10 @@ export interface ParkedStep {
   readonly env: Env;
   /** An ISO time: when it was parked. */
   readonly parkedAt: string;
-  /** Format 2 only: the id of the run of its session it waits for (`queue --after-run`). */
+  /** Format 2, and format 3 when given: the id of the run of its session it waits for (`queue --after-run`). */
   readonly after?: string;
+  /** Format 3 only: its session asked for no line but one on a failure, and no wake (`--quiet`). */
+  readonly quiet?: true;
 }
 
 /** The parked folder of the detached folder `detachedDir`. */
@@ -84,12 +93,18 @@ export function parseParked(text: string): ParkedStep | undefined {
 
 /** `value` read as a parked step, or undefined when it is not one: for a file that holds a step inside it (claims.ts). */
 export function parkedOf(value: unknown): ParkedStep | undefined {
-  if (!isRecord(value) || (value['v'] !== PARKED_FORMAT && value['v'] !== PARKED_AFTER_FORMAT)) {
+  if (!isRecord(value) || (value['v'] !== PARKED_FORMAT && value['v'] !== PARKED_AFTER_FORMAT && value['v'] !== PARKED_QUIET_FORMAT)) {
     return undefined;
   }
   const record = value;
   const after = stringField(record, 'after');
-  if ((value['v'] === PARKED_AFTER_FORMAT) !== (after !== undefined)) {
+  const quiet = value['v'] === PARKED_QUIET_FORMAT;
+  if (quiet !== (value['quiet'] === true)) {
+    return undefined;
+  }
+  // A quiet step may follow a run or none; an `after` that is no text would else start it before the run it follows ends.
+  const afterFits = quiet ? value['after'] === after : (value['v'] === PARKED_AFTER_FORMAT) === (after !== undefined);
+  if (!afterFits) {
     return undefined;
   }
   const [id, team, session, what, log, cwd, parkedAt] = ['id', 'team', 'session', 'what', 'log', 'cwd', 'parkedAt'].map((key) => stringField(record, key));
@@ -99,7 +114,8 @@ export function parkedOf(value: unknown): ParkedStep | undefined {
     return undefined;
   }
   const step: ParkedStep = { v: PARKED_FORMAT, id, team, session, what, log, argv, cwd, env, parkedAt };
-  return after === undefined ? step : { ...step, v: PARKED_AFTER_FORMAT, after };
+  const following: ParkedStep = after === undefined ? step : { ...step, v: PARKED_AFTER_FORMAT, after };
+  return quiet ? { ...following, v: PARKED_QUIET_FORMAT, quiet } : following;
 }
 
 /** Parks a step in the parked folder `dir`: written whole (write then rename), so a dispatcher never reads half of it. */
@@ -118,10 +134,10 @@ export async function hasParked(files: Pick<Files, 'list'>, dir: string, skip: R
 }
 
 /**
- * The id of the step parked in `dir` that waits for run `id` (`queue --after-run`, T7656), or undefined when none
- * does: the run that ends tells its session that step runs next instead of waking it.
+ * The step parked in `dir` that waits for run `id` (`queue --after-run`, T7656), or undefined when none does: the run
+ * that passes tells its session that step runs next, and wakes it only when that step is quiet and so will not.
  */
-export async function parkedAfter(files: Pick<Files, 'list' | 'read'>, dir: string, id: string): Promise<string | undefined> {
+export async function parkedAfter(files: Pick<Files, 'list' | 'read'>, dir: string, id: string): Promise<ParkedStep | undefined> {
   for (const name of (await files.list(dir)).sort()) {
     if (!name.endsWith(PARKED_SUFFIX) || isTemporaryName(name)) {
       continue;
@@ -129,7 +145,7 @@ export async function parkedAfter(files: Pick<Files, 'list' | 'read'>, dir: stri
     const text = await files.read(join(dir, name));
     const step = text === undefined ? undefined : parseParked(text);
     if (step?.after === id) {
-      return step.id;
+      return step;
     }
   }
   return undefined;

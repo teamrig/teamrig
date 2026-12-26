@@ -1037,7 +1037,7 @@ describe('parseConfig', () => {
       chat: { notices: { gossip: ['phone'], page: ['Phone'] }, caps: { digestMinutes: 0, perSenderPerHour: 40, treePerHour: 20 }, aliases: { web: 'a name far longer than twenty-four' } },
     });
     assert.deepEqual(paths(parsed.issues), ['chat.notices.gossip', 'chat.notices.page[0]', 'chat.caps.digestMinutes', 'chat.caps.treePerHour', 'chat.aliases.web']);
-    assert.match(parsed.issues[0]?.message ?? '', /the kinds are decision, blocker, page, meeting, answer/);
+    assert.match(parsed.issues[0]?.message ?? '', /the kinds are decision, ask, blocker, page, meeting, answer/);
     assert.deepEqual(parsed.config.chat.notices, { page: [] });
   });
 

@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { formatRunRecord, RUN_RECORD_FORMAT, runRecordPathOf, type DetachedRunRecord } from '../delivery/detached-runs.ts';
 import { parseLedger, type QueuedStepRecord } from '../delivery/ledger.ts';
 import { park, PARKED_FORMAT, parkedDirOf } from '../delivery/parked.ts';
+import { readRunEnd, runEndPathOf } from '../delivery/run-ends.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
+import { FakeSteps } from '../testing/fake-steps.ts';
 import { DISPATCHER_RECORD } from './commands/queue-dispatch.ts';
 import { CliHarness, TEAM_HOME, type RunOptions } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
@@ -66,6 +68,74 @@ describe('the sweep of detached queue runs that died (T2742)', () => {
     const kit = await withRun({ ...DEAD, runningAt: '2030-01-08T09:40:00.000Z' });
     assert.equal((await kit.run(['start'], { env: { TEAMRIG_SESSION: 'bravo' } })).code, EXIT.ok);
     assert.deepEqual(await alphaWakes(kit), [`alpha: ${DIED.replace('while it waited for its turn', 'while its step ran')}`]);
+  });
+
+  it('tells the death of a quiet run in its log and one inbox line, waking no one, and closes its ledger step', async () => {
+    const kit = await withRun(DEAD);
+    await kit.files.write(LEDGER, ledgerLines([START]));
+    await kit.files.write(RECORD, JSON.stringify({ ...OPENED, v: 4, quiet: true }));
+    const died = DIED.replace('while it waited for its turn', 'while its step ran');
+    assert.equal((await kit.run(['start'], { env: { TEAMRIG_SESSION: 'bravo' } })).code, EXIT.ok);
+    assert.equal((await kit.run(['start'], { env: { TEAMRIG_SESSION: 'bravo' } })).code, EXIT.ok);
+    const lines = (kit.files.get(join(TEAM_HOME, 'state', 'inbox', 'alpha.md')) ?? '').split('\n').filter((line) => line.includes(' died '));
+    assert.deepEqual([lines.length, lines[0]?.endsWith(`alpha: ${died}`), await alphaWakes(kit)], [1, true, []]);
+    assert.ok(kit.files.get(LOG)?.endsWith(` DIED ${died}\n`));
+    assert.deepEqual([kit.files.get(RECORD), parseLedger(kit.files.get(LEDGER) ?? '').length], [undefined, 2]);
+  });
+
+  it("warns of a quiet run's death its session's inbox did not take", async () => {
+    const kit = await withRun(DEAD);
+    await kit.files.write(RECORD, JSON.stringify({ ...DEAD, v: 4, quiet: true }));
+    const inbox = join(TEAM_HOME, 'state', 'inbox', 'alpha.md');
+    const files = new FaultyFiles(kit.files).fail('append', inbox, systemError('EACCES', 'EACCES: permission denied')).fail('write', inbox, systemError('EACCES', 'EACCES: permission denied'));
+    const started = await kit.run(['start'], { env: { TEAMRIG_SESSION: 'bravo' }, files });
+    assert.equal(started.stderr[0], `WARN alpha was not told that queue ${ID} died: EACCES: permission denied`);
+  });
+
+  for (const quiet of [true, false]) {
+    for (const first of ['the sweep', 'the next step'] as const) {
+      it(`wakes the session once for a loud step after a ${quiet ? 'quiet' : 'loud'} run that died, ${first} coming first`, async () => {
+        const kit = await withRun(DEAD);
+        if (quiet) {
+          await kit.files.write(RECORD, JSON.stringify({ ...DEAD, v: 4, quiet: true }));
+        }
+        const steps = new FakeSteps(kit.clock);
+        const next = '20300108-095500-4242';
+        const sweep = async (): Promise<void> => assert.equal((await kit.run(['start'], { env: { TEAMRIG_SESSION: 'bravo' } })).code, EXIT.ok);
+        const step = async (): Promise<void> => assert.equal((await kit.run(['queue', '--detached-run', next, '--session', 'alpha', '--what', 'push api', '--after-run', ID, '--', 'git', 'push'], { steps })).code, EXIT.failed);
+        for (const go of first === 'the sweep' ? [sweep, step] : [step, sweep]) {
+          await go();
+        }
+        const lines = (kit.files.get(join(TEAM_HOME, 'state', 'inbox', 'alpha.md')) ?? '').split('\n');
+        const wakes = await alphaWakes(kit);
+        assert.deepEqual([steps.ran, wakes.length], [[], 1]);
+        assert.ok(wakes[0]?.startsWith(quiet ? `alpha: queue ${next} not run: push api: ${ID} ended ` : `alpha: queue ${ID} died `), wakes[0]);
+        assert.deepEqual([lines.filter((line) => line.includes(' not run: ')).length, lines.filter((line) => line.includes(' died ')).length], [1, 1]);
+      });
+    }
+  }
+
+  it('keeps the end a quiet run wrote before it died, and gives a loud one none', async () => {
+    const kit = await withRun(DEAD);
+    const end = { v: 2, id: ID, session: 'alpha', last: 'DONE exit 0', endedAt: '2030-01-08T09:50:00.000Z', quiet: true };
+    await kit.files.write(RECORD, JSON.stringify({ ...DEAD, v: 4, quiet: true }));
+    await kit.files.write(runEndPathOf(DIR, ID), JSON.stringify(end));
+    assert.equal((await kit.run(['start'], AS_ALPHA)).code, EXIT.ok);
+    assert.deepEqual([kit.files.get(RECORD), await readRunEnd(kit.files, DIR, ID)], [undefined, end]);
+    const loud = await withRun(DEAD);
+    assert.equal((await loud.run(['start'], AS_ALPHA)).code, EXIT.ok);
+    assert.deepEqual([loud.files.get(RECORD), await readRunEnd(loud.files, DIR, ID)], [undefined, undefined]);
+  });
+
+  it('leaves a quiet death whose end it cannot keep to the next sweep, which tells it', async () => {
+    const kit = await withRun(DEAD);
+    await kit.files.write(RECORD, JSON.stringify({ ...DEAD, v: 4, quiet: true }));
+    const files = new FaultyFiles(kit.files).fail('write', runEndPathOf(DIR, ID), systemError('EACCES', 'EACCES: permission denied'));
+    const started = await kit.run(['start'], { env: { TEAMRIG_SESSION: 'bravo' }, files });
+    assert.equal(started.stderr[0], `WARN queue ${ID}'s death was not told: EACCES: permission denied`);
+    assert.notEqual(kit.files.get(RECORD), undefined);
+    assert.equal((await kit.run(['start'], { env: { TEAMRIG_SESSION: 'bravo' } })).code, EXIT.ok);
+    assert.deepEqual([kit.files.get(RECORD), (await readRunEnd(kit.files, DIR, ID))?.last], [undefined, 'DIED with no end of its own']);
   });
 
   it("leaves a live run and another team's run alone", async () => {

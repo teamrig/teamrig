@@ -91,7 +91,7 @@ export async function teamSessionOf(runtime: CliRuntime, kit: Kit, roster: Roste
  * on the roster. It is how a tab started without `$TEAMRIG_SESSION`, such as the one that set the team
  * up, stays its session.
  */
-export async function markedSessionOf(runtime: CliRuntime, kit: Kit, roster: Roster, hostSession: string | null): Promise<string | undefined> {
+export async function markedSessionOf(runtime: CliRuntime, kit: Pick<Kit, 'paths'>, roster: Roster, hostSession: string | null): Promise<string | undefined> {
   if (hostSession === null) {
     return undefined;
   }

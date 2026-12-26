@@ -49,7 +49,7 @@ export interface ShipDeps extends ApprovalReads {
   buildSteps: () => readonly BuildStep[];
   /** The repo's local gate on the checked-out HEAD, for the scope (local-gate.ts). */
   proveTree: (scope: CheckScope) => GateVerdict;
-  /** What a --merge run checks locally (repos.json `mergeChecks`): the whole suite, or the changed files' specs (T3414). */
+  /** What a --merge run checks locally (repos.json `mergeChecks`): the whole suite, or the short checks (T3414, T8077). */
   mergeChecks: MergeChecks;
   /** Pushes the change branch, never main (push.ts); returns its name. */
   push: () => string;

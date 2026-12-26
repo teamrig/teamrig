@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { DEFAULT_HOST } from '../../composition/adapters.ts';
-import { describeLaunch, describeRestriction, launchModelProblem, launchOf, restrictionOf, terminalOf } from '../../config/launch.ts';
+import { describeLaunch, describeRestriction, launchModelProblem, launchOf, ownLaunchOf, restrictionOf, terminalOf } from '../../config/launch.ts';
 import type { ConfigIssue } from '../../config/reader.ts';
 import type { Roster } from '../../config/roster.ts';
 import { isEffortLevel, isTerminalChoice, TERMINALS, type EffortLevel, type KitConfig, type LaunchConfig, type LaunchRestriction, type TerminalChoice } from '../../config/types.ts';
@@ -9,7 +9,7 @@ import { errorMessage } from '../../core/guards.ts';
 import { ENV, KIT_NAME, resolveKitHome, type Env, type TeamPaths } from '../../core/home.ts';
 import { isHostSessionId } from '../../core/host-session.ts';
 import { ID_PATTERN, ID_RULE, sessionDisplay } from '../../core/ids.ts';
-import { samePath } from '../../core/paths.ts';
+import { isAtOrBelow, samePath } from '../../core/paths.ts';
 import type { TimeZone } from '../../core/zone.ts';
 import { HiringLog } from '../../hiring/log.ts';
 import { meetingInTabOf, MeetingSchedule } from '../../meeting/schedule.ts';
@@ -599,6 +599,58 @@ async function closeSince(runtime: CliRuntime, log: SessionLog, id: string, resu
 }
 
 /**
+ * The plugin folders the team config's `pluginDirs` names, each checked to hold the host's plugin file: the host
+ * would start without the hooks the team expects, and say nothing. Refused for a host that loads no plugin folder,
+ * and for a folder at or below a project folder a session works in (`projects`): a session there could rewrite the
+ * hooks, and with them the guards, every session loads at its next start, around the owner gate on the key itself.
+ * The check compares real paths, every link resolved, and refuses a plugin folder that cannot be resolved; the folder
+ * it checked is the folder the host loads. A project folder that is not there is skipped, with a note: it cannot hold
+ * a plugin folder whose real path resolved, and one retired session's moved folder would otherwise stop every launch.
+ * Any other error reading a project folder stops the launch. The check alone does not make a folder safe, as a
+ * session runs as the same user: the install guard refuses a session's write in one.
+ */
+async function pluginDirsOf(runtime: CliRuntime, config: KitConfig, launcher: SessionLauncher, projects: readonly string[]): Promise<readonly string[]> {
+  if (config.pluginDirs.length === 0) {
+    return [];
+  }
+  const manifest = launcher.pluginManifest;
+  if (manifest === undefined) {
+    throw new RefusedError(`pluginDirs names ${config.pluginDirs.join(', ')}, but ${launcher.programName} loads no plugin folder`);
+  }
+  const realProjects: { readonly folder: string; readonly real: string }[] = [];
+  for (const folder of new Set(projects)) {
+    const real = await runtime.files.realPath(folder);
+    if (real === undefined) {
+      runtime.out.stdout(`NOTE the project folder ${folder} is not there, so it holds no plugin folder: the pluginDirs check skips it`);
+      continue;
+    }
+    realProjects.push({ folder, real });
+  }
+  const dirs: string[] = [];
+  for (const dir of config.pluginDirs) {
+    const real = await realFolderOf(runtime, dir, 'the plugin folder');
+    const project = realProjects.find((each) => isAtOrBelow(real, each.real, runtime.platform));
+    if (project !== undefined) {
+      throw new RefusedError(`pluginDirs names ${dir}, inside the project folder ${project.folder} a session works in; name a folder no session can write`);
+    }
+    if ((await runtime.probe.kind(`${real}/${manifest}`)) !== 'file') {
+      throw new RefusedError(`pluginDirs names ${dir}, which holds no ${manifest}`);
+    }
+    dirs.push(real);
+  }
+  return dirs;
+}
+
+/** `folder` with every link in it resolved. Refused when it cannot be, so no check is made on a path that is not there. */
+async function realFolderOf(runtime: CliRuntime, folder: string, what: string): Promise<string> {
+  const real = await runtime.files.realPath(folder);
+  if (real === undefined) {
+    throw new RefusedError(`${what} ${folder} cannot be resolved (pluginDirs is set, so launch compares real paths)`);
+  }
+  return real;
+}
+
+/**
  * How to start the running host's program in `env`: the program its session launcher names, found on that PATH.
  * Refused when it is not there, and with the host's own reason on a host that tells nothing of its sessions.
  */
@@ -657,6 +709,8 @@ interface LaunchContext {
   readonly command: string;
   readonly prefix: readonly string[];
   readonly launcher: SessionLauncher;
+  /** The plugin folders each start loads (`pluginDirs`), checked and resolved once. */
+  readonly pluginDirs: readonly string[];
   readonly leadDefault: LaunchConfig;
   readonly store: RefreshStore;
   readonly closes: SessionLog;
@@ -691,6 +745,9 @@ async function launchContextOf(args: ParsedArgs, runtime: CliRuntime, id: string
     throw new RefusedError(`${id} is not a session of team ${team}`);
   }
   const { command, prefix } = await hostProgramOf(runtime, hostEnv);
+  const launcher = launcherOf(runtime);
+  const projects = [project, ...(config.team?.project === undefined ? [] : [config.team.project]), ...roster.ids.flatMap((one) => ownLaunchOf(config, one).project ?? [])];
+  const pluginDirs = await pluginDirsOf(runtime, config, launcher, projects);
   return {
     runtime,
     sessionRuntime,
@@ -704,7 +761,8 @@ async function launchContextOf(args: ParsedArgs, runtime: CliRuntime, id: string
     hostEnv,
     command,
     prefix,
-    launcher: launcherOf(runtime),
+    launcher,
+    pluginDirs,
     leadDefault: launchHostOf(runtime).leadDefault,
     store: new RefreshStore(runtime.files, kit.paths),
     closes: new SessionLog(runtime.files, kit.paths.sessionLog),
@@ -800,6 +858,7 @@ async function runOf(ctx: LaunchContext, start: LaunchStart): Promise<RunRequest
         name: ctx.name,
         resume: start.resuming,
         settingsFile: start.listing.settingsFile,
+        pluginDirs: ctx.pluginDirs,
         prompt: start.first,
         writeFolders: teamWriteFoldersOf(ctx.kit.paths, await ctx.store.writableHandoverFolder(id)),
       }),

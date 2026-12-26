@@ -46,17 +46,27 @@ export function githubReposOf(load: ConfigLoad | undefined): GithubRepos {
 /** The git commands that may change which repository a folder's remotes name before gh reads them. */
 const REMOTE_CHANGES: ReadonlySet<string> = new Set(['remote', 'config', 'clone', 'init']);
 
-/** The variables that change which repository gh or git picks for a folder: set on the line, they leave it in doubt. */
-const PLACING_VARIABLES: readonly string[] = ['GH_REPO', 'GH_HOST', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_CONFIG', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS'];
+/** The variables that change which repository git picks for a folder, or the config it reads there. */
+export const GIT_PLACING_VARIABLES: readonly string[] = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_CONFIG', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS'];
+
+/** What leaves a place in doubt: the variables that pick it, and which words of a git run may name a change of remotes. */
+export interface PlacingRule {
+  readonly variables: readonly string[];
+  readonly gitWords: 'every word' | 'subcommand';
+}
+
+/** What leaves the repository gh or git picks for a folder in doubt for a gh call. */
+const GH_PLACING: PlacingRule = { variables: ['GH_REPO', 'GH_HOST', ...GIT_PLACING_VARIABLES], gitWords: 'every word' };
 
 /**
  * True when the line may change the repository a folder's gh write lands on before gh reads it: a variable gh or git
  * places it by; a git run, or an unnamed program, naming a command that changes remotes, or one only known when it
  * runs; or a git command that is none of git's own, which may be an alias or a `git-<name>` program doing anything
- * (git never lets an alias override its own commands).
+ * (git never lets an alias override its own commands). A push is placed by the same reading under a rule of its own
+ * (public-text/push-destination.ts).
  */
-export function placementInDoubt(runs: LineRuns): boolean {
-  if (PLACING_VARIABLES.some((name) => changesVariable(runs, name))) {
+export function placementInDoubt(runs: LineRuns, rule: PlacingRule = GH_PLACING): boolean {
+  if (rule.variables.some((name) => changesVariable(runs, name))) {
     return true;
   }
   const gitArgs = runs.programs.filter((run) => run.name === 'git').map((run) => run.args);
@@ -64,7 +74,8 @@ export function placementInDoubt(runs: LineRuns): boolean {
     const { name } = subcommandOf(args, GIT_VALUED_OPTIONS);
     return name !== undefined && !GIT_BUILTINS.has(name);
   });
-  return outsideGit || [...gitArgs, ...runs.opaque.map((run) => run.args)].some((args) => args.some((word) => word.dynamic || REMOTE_CHANGES.has(word.text)));
+  const gitWords = rule.gitWords === 'every word' ? gitArgs : gitArgs.map((args) => subcommandOf(args, GIT_VALUED_OPTIONS).options.rest.slice(0, 1));
+  return outsideGit || [...gitWords, ...runs.opaque.map((run) => run.args)].some((args) => args.some((word) => word.dynamic || REMOTE_CHANGES.has(word.text)));
 }
 
 /** The `teamrig issue` commands, so a call through a program only known when it runs (`$T issue reply o/n#7`) reads as teamrig's, not gh's. */

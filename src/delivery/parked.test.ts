@@ -45,6 +45,24 @@ describe('the parked step', () => {
     assert.equal(parseParked(JSON.stringify({ ...AFTER, after: 7 })), undefined);
   });
 
+  it('reads back a quiet step in format 3, waiting for a run or for none, so an older teamrig leaves it to a newer one', () => {
+    const quiet: unknown = { ...STEP, v: 3, quiet: true };
+    const following: unknown = { ...AFTER, v: 3, quiet: true };
+    assert.deepEqual([parseParked(JSON.stringify(quiet)), parseParked(JSON.stringify(following))], [quiet, following]);
+  });
+
+  it('writes a loud step byte for byte as before', () => {
+    const fields = `"id":"${STEP.id}","team":"app","session":"alpha","what":"build api","log":${JSON.stringify(STEP.log)},"argv":${JSON.stringify(STEP.argv)},"cwd":${JSON.stringify(STEP.cwd)},"env":${JSON.stringify(STEP.env)},"parkedAt":"${STEP.parkedAt}"`;
+    assert.equal(formatParked(STEP), `{"v":1,${fields}}\n`);
+  });
+
+  it('reads no step from format 3 that is not quiet, a quiet one of format 1 or 2, a run to follow that is no text, or a format past it', () => {
+    const quiet = { ...STEP, v: 3, quiet: true };
+    for (const damaged of [{ ...STEP, v: 3 }, { ...quiet, quiet: 'yes' }, { ...quiet, v: 1 }, { ...AFTER, quiet: true }, { ...quiet, after: 7 }, { ...quiet, v: 4 }]) {
+      assert.equal(parseParked(JSON.stringify(damaged)), undefined, JSON.stringify(damaged));
+    }
+  });
+
   it('reads no step from a torn file, another format, a missing field or an env value that is not text', () => {
     assert.equal(parseParked('{"v":1,'), undefined);
     assert.equal(parseParked(JSON.stringify({ ...STEP, v: 2 })), undefined);
@@ -153,7 +171,7 @@ describe('parking and claiming', () => {
     await park(files, DIR, STEP);
     await park(files, DIR, AFTER);
     await files.write(join(DIR, 'torn.parked.json'), '{"v":2');
-    assert.deepEqual([await parkedAfter(files, DIR, STEP.id), await parkedAfter(files, DIR, AFTER.id), await parkedAfter(files, DIR, LATER.id)], [AFTER.id, undefined, undefined]);
+    assert.deepEqual([await parkedAfter(files, DIR, STEP.id), await parkedAfter(files, DIR, AFTER.id), await parkedAfter(files, DIR, LATER.id)], [AFTER, undefined, undefined]);
   });
 
   it('finds nothing in a folder that does not exist', async () => {

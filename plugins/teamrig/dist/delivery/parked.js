@@ -12,6 +12,12 @@ export const PARKED_FORMAT = 1;
  * is written in it, so a teamrig from before it still runs every other step, and leaves this one, unread, to a newer one.
  */
 export const PARKED_AFTER_FORMAT = 2;
+/**
+ * The format of a quiet step (`queue --detach --quiet`), queued after a run or not: format 1 or 2 and `quiet`. Only such
+ * a step is written in it: a dispatcher from before `--quiet` would end the step as a usage error in its log alone, so
+ * it leaves the step, unread, to a newer one.
+ */
+export const PARKED_QUIET_FORMAT = 3;
 /** The parked folder of the detached folder `detachedDir`. */
 export function parkedDirOf(detachedDir) {
     return join(detachedDir, PARKED_DIR);
@@ -50,12 +56,18 @@ export function parseParked(text) {
 }
 /** `value` read as a parked step, or undefined when it is not one: for a file that holds a step inside it (claims.ts). */
 export function parkedOf(value) {
-    if (!isRecord(value) || (value['v'] !== PARKED_FORMAT && value['v'] !== PARKED_AFTER_FORMAT)) {
+    if (!isRecord(value) || (value['v'] !== PARKED_FORMAT && value['v'] !== PARKED_AFTER_FORMAT && value['v'] !== PARKED_QUIET_FORMAT)) {
         return undefined;
     }
     const record = value;
     const after = stringField(record, 'after');
-    if ((value['v'] === PARKED_AFTER_FORMAT) !== (after !== undefined)) {
+    const quiet = value['v'] === PARKED_QUIET_FORMAT;
+    if (quiet !== (value['quiet'] === true)) {
+        return undefined;
+    }
+    // A quiet step may follow a run or none; an `after` that is no text would else start it before the run it follows ends.
+    const afterFits = quiet ? value['after'] === after : (value['v'] === PARKED_AFTER_FORMAT) === (after !== undefined);
+    if (!afterFits) {
         return undefined;
     }
     const [id, team, session, what, log, cwd, parkedAt] = ['id', 'team', 'session', 'what', 'log', 'cwd', 'parkedAt'].map((key) => stringField(record, key));
@@ -65,7 +77,8 @@ export function parkedOf(value) {
         return undefined;
     }
     const step = { v: PARKED_FORMAT, id, team, session, what, log, argv, cwd, env, parkedAt };
-    return after === undefined ? step : { ...step, v: PARKED_AFTER_FORMAT, after };
+    const following = after === undefined ? step : { ...step, v: PARKED_AFTER_FORMAT, after };
+    return quiet ? { ...following, v: PARKED_QUIET_FORMAT, quiet } : following;
 }
 /** Parks a step in the parked folder `dir`: written whole (write then rename), so a dispatcher never reads half of it. */
 export async function park(files, dir, step) {
@@ -81,8 +94,8 @@ export async function hasParked(files, dir, skip = new Set()) {
     return (await files.list(dir)).some((name) => name.endsWith(PARKED_SUFFIX) && !isTemporaryName(name) && !skip.has(join(dir, name)));
 }
 /**
- * The id of the step parked in `dir` that waits for run `id` (`queue --after-run`, T7656), or undefined when none
- * does: the run that ends tells its session that step runs next instead of waking it.
+ * The step parked in `dir` that waits for run `id` (`queue --after-run`, T7656), or undefined when none does: the run
+ * that passes tells its session that step runs next, and wakes it only when that step is quiet and so will not.
  */
 export async function parkedAfter(files, dir, id) {
     for (const name of (await files.list(dir)).sort()) {
@@ -92,7 +105,7 @@ export async function parkedAfter(files, dir, id) {
         const text = await files.read(join(dir, name));
         const step = text === undefined ? undefined : parseParked(text);
         if (step?.after === id) {
-            return step.id;
+            return step;
         }
     }
     return undefined;
