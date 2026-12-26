@@ -25,9 +25,10 @@ const FLAT_LIST = /^\{([\w.-]*(?:,[\w.-]*)+)\}$/;
 
 /**
  * What a shell may expand, whichever dialect the walker read the word in: a line another program runs is read as
- * cmd's on Windows, where `$X` is plain text, though the shell that wrote the line fills it in first.
+ * cmd's on Windows, where `$X` is plain text, though the shell that wrote the line fills it in first. `{}` is what
+ * `find -exec` and `xargs -I{}` fill in.
  */
-const EXPANDS = /[$`%]/;
+const EXPANDS = /[$`%]|\{\}/;
 
 /** What each word becomes, a flat brace list as its members. */
 function readings(words: readonly ShellWord[], dialect: ShellDialect): Reading[] {
@@ -39,11 +40,18 @@ function readings(words: readonly ShellWord[], dialect: ShellDialect): Reading[]
   });
 }
 
-/** True when the helper's name stands among `words` with the ask, or a word that may be it, anywhere after it. */
-function helperAsked(words: readonly Reading[]): boolean {
+/**
+ * True when the helper's name stands among `words` with the ask, or a word that may be it, anywhere after it. Where the
+ * launcher adds words of its own (`added`) the name alone is enough: the ask may be one of them, or replace any word.
+ */
+function helperAsked(words: readonly Reading[], added: boolean): boolean {
+  if (added) return words.includes(HELPER);
   const at = words.findIndex((word, index) => word === HELPER && !SILENT.has(words[index + 1] ?? ''));
   return at >= 0 && words.slice(at + 1).some((word) => word === ASK || word === undefined);
 }
+
+/** A program that adds words from stdin to the command it is given, which the walker reads as plain arguments of its own. */
+const ARGV_RUNNER = 'parallel';
 
 /** The programs that run teamrig's entry file by its path. */
 const RUNTIMES: ReadonlySet<string> = new Set(['node', 'bun', 'tsx']);
@@ -58,6 +66,18 @@ function teamrigWords(call: ProgramRun | OpaqueRun): readonly ShellWord[] | unde
   return at < 0 ? undefined : call.args.slice(at + 1);
 }
 
+/** The one other teamrig subcommand that takes the ask's word as its operand: `teamrig config get <key>`. */
+const OTHER_ASKED = 'config';
+
+/**
+ * True when the words `xargs` adds to teamrig's own may make it the helper's call: teamrig gets no other word, only words
+ * known when the line runs, or the ask after a word `xargs` may replace. With more than two, the helper refuses the call.
+ */
+function addedWordsMayAsk(words: readonly Reading[]): boolean {
+  const [first, second, ...more] = words.filter((word) => word === undefined || !word.startsWith('-'));
+  return more.length === 0 && (second === undefined ? first === undefined : second === ASK && first !== OTHER_ASKED);
+}
+
 /**
  * True when teamrig's subcommand is only known when the line runs and may be the helper asked for a key: the ask comes
  * next, the word is a brace list that may hold both, or its own text names the helper (`"git-credential $x"`). Only the
@@ -66,7 +86,7 @@ function teamrigWords(call: ProgramRun | OpaqueRun): readonly ShellWord[] | unde
 function hiddenSubcommandAsks(words: readonly ShellWord[], dialect: ShellDialect): boolean {
   const text = words[0]?.text.toLowerCase() ?? '';
   const [first, second] = readings(words.slice(0, 2), dialect);
-  return text !== '' && first === undefined && (second === ASK || text.startsWith('{') || text.includes(HELPER));
+  return text !== '' && first === undefined && (second === ASK || (second === undefined && text.startsWith('{')) || text.includes(HELPER));
 }
 
 /** One word that is a whole command as text, as `iex ('teamrig git-credential ' + $x)` gives it, but for a silent operand. */
@@ -82,9 +102,11 @@ export function asksCredentialHelper(runs: LineRuns, namesOnly: (run: ProgramRun
   const fed = runs.fedShells.length > 0;
   return [...runs.programs.filter((run) => !namesOnly(run)), ...runs.opaque].some((call) => {
     const words = teamrigWords(call);
+    const stdinArgs = call.stdinArgs === true;
     return (
-      helperAsked(readings(call.args, call.dialect)) ||
+      helperAsked(readings(call.args, call.dialect), stdinArgs || programName(call.program.text) === ARGV_RUNNER) ||
       (words !== undefined && hiddenSubcommandAsks(words, call.dialect)) ||
+      (words !== undefined && stdinArgs && addedWordsMayAsk(readings(words, call.dialect))) ||
       [call.program, ...(fed ? call.args : [])].some((word) => COMMAND_TEXT.test(word.text))
     );
   });

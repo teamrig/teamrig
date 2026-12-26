@@ -51,6 +51,44 @@ describe('credentialWriteFindings (T6681)', () => {
     assert.deepEqual(writes('gh auth $(echo logout)'), ['gh auth <a word only known when it runs>']);
   });
 
+  it('finds a write whose deciding word a launcher adds, as xargs and find -exec do (T7102)', () => {
+    const unknown = '<a word only known when it runs>';
+    const cases: readonly (readonly [string, string])[] = [
+      ['echo x | xargs security', `security ${unknown}`],
+      ['echo x | xargs secret-tool', `secret-tool ${unknown}`],
+      ['echo x | xargs git-credential-manager', `git-credential-manager ${unknown}`],
+      ['find . -exec security {} \\;', `security ${unknown}`],
+      ['echo x | xargs cmdkey', `cmdkey ${unknown}`],
+      ['echo x | xargs git', `git ${unknown}`],
+      ['echo x | xargs git -C d', `git ${unknown}`],
+      ['echo x | xargs git $SUB', `git ${unknown}`],
+      ['xargs -I{} git {} approve', `git ${unknown}`],
+      ['echo x | xargs git credential', `git credential ${unknown}`],
+      ['echo x | xargs git -C d credential', `git credential ${unknown}`],
+      ['echo x | xargs git credential-manager', `git credential-manager ${unknown}`],
+      ['xargs -I% git credential %', `git credential ${unknown}`],
+      ['echo x | xargs gh', `gh ${unknown}`],
+      ['echo x | xargs gh auth', `gh auth ${unknown}`],
+      ['find . -exec gh auth {} +', `gh auth ${unknown}`],
+    ];
+    for (const [line, via] of cases) {
+      assert.deepEqual(writes(line), [via], line);
+    }
+  });
+
+  it('lets a launcher add words to a git or gh subcommand that writes no store (T7102)', () => {
+    for (const line of [
+      'git ls-files | xargs git add',
+      'git ls-files | xargs git grep credential',
+      'xargs -I{} git -C {} status',
+      'find . -exec git log -- {} \\;',
+      'xargs gh pr view',
+      'xargs -I{} gh pr view {}',
+    ]) {
+      assert.deepEqual(writes(line), [], line);
+    }
+  });
+
   it('finds a store write API anywhere in the line, inline code and PowerShell types too', () => {
     const cases: readonly (readonly [string, string, ShellDialect])[] = [
       ['Add-Type -MemberDefinition "[DllImport(\\"advapi32\\")] public static extern bool CredWriteW(...)"', 'CredWrite/CredDelete', 'powershell'],

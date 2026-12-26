@@ -1,6 +1,8 @@
 import type { LineRuns, ProgramRun } from '../package-guard/programs.ts';
-import { isKnownWord } from '../push-guard/tokenizer.ts';
+import { subcommandOf } from '../package-guard/runners.ts';
+import { isKnownWord, type ShellDialect, type ShellWord } from '../push-guard/tokenizer.ts';
 import { onlyListings } from './credential-reads.ts';
+import { GIT_VALUED } from './files.ts';
 import type { SecretFinding } from './findings.ts';
 
 /**
@@ -59,23 +61,50 @@ const SCRIPT_WRITE_COMMANDS: readonly StoreWrite[] = [
 /** The store programs whose every run with a word only known when it runs may write: the word may be `/delete:x`. */
 const STORE_PROGRAMS = /^(?:vaultcmd|security|secret-tool|keyring|git-credential-[\w-]+)$/i;
 
+/** How a refusal names the word that decides, after the words before it. */
+const UNKNOWN_WORD = '<a word only known when it runs>';
+
+/** True for a word only known when the line runs: one the shell expands, or the `{}` of `find -exec` and `xargs -I{}`. */
+function isUnknown(word: ShellWord, dialect: ShellDialect): boolean {
+  return !isKnownWord(word, dialect) || word.text.includes('{}');
+}
+
 /**
- * The store write a run may make by a word only known when it runs: any such word to a store program, or the word after
- * `git credential`, `git credential-<helper>` or `gh auth`, which may be a write's subcommand. A `cmdkey` run is a write
- * by its pattern already, unless it lists.
+ * The store write `xargs` may make of a git or gh run by the words it adds: they are the subcommand when the line names
+ * none, and may be the write's own word after the subcommand `lead` picks. After any other subcommand they are neither.
+ */
+function addedWrite(run: ProgramRun, name: string, lead: RegExp): string | undefined {
+  const [subcommand] = subcommandOf(run.args, GIT_VALUED).options.rest;
+  if (subcommand === undefined || isUnknown(subcommand, run.dialect)) {
+    return `${name} ${UNKNOWN_WORD}`;
+  }
+  return lead.test(subcommand.text) ? `${name} ${subcommand.text} ${UNKNOWN_WORD}` : undefined;
+}
+
+/**
+ * The store write a run may make by a word only known when it runs, one `xargs` adds included: any such word to a store
+ * program, or the word after `git credential`, `git credential-<helper>` or `gh auth`, which may be a write's
+ * subcommand. A `cmdkey` run with a word is a write by its pattern already, unless it lists.
  */
 function dynamicWrite(run: ProgramRun): string | undefined {
   const name = run.name.toLowerCase();
   if (STORE_PROGRAMS.test(name)) {
-    return run.args.some((arg) => !isKnownWord(arg, run.dialect)) ? `${name} <a word only known when it runs>` : undefined;
+    return run.stdinArgs || run.args.some((arg) => isUnknown(arg, run.dialect)) ? `${name} ${UNKNOWN_WORD}` : undefined;
+  }
+  if (name === 'cmdkey') {
+    return run.stdinArgs && run.args.length === 0 ? `${name} ${UNKNOWN_WORD}` : undefined;
   }
   const lead = name === 'git' ? /^credential(?:-[\w-]+)?$/i : name === 'gh' ? /^auth$/i : undefined;
   if (lead === undefined) {
     return undefined;
   }
-  const at = run.args.findIndex((arg) => isKnownWord(arg, run.dialect) && lead.test(arg.text));
+  const added = run.stdinArgs ? addedWrite(run, name, lead) : undefined;
+  if (added !== undefined) {
+    return added;
+  }
+  const at = run.args.findIndex((arg) => !isUnknown(arg, run.dialect) && lead.test(arg.text));
   const next = at < 0 ? undefined : run.args[at + 1];
-  return next !== undefined && !isKnownWord(next, run.dialect) ? `${name} ${run.args[at]?.text ?? ''} <a word only known when it runs>` : undefined;
+  return next !== undefined && isUnknown(next, run.dialect) ? `${name} ${run.args[at]?.text ?? ''} ${UNKNOWN_WORD}` : undefined;
 }
 
 /**

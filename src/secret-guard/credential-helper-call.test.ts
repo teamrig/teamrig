@@ -106,6 +106,45 @@ describe("the parsed call of teamrig's git credential helper", () => {
     ]);
   });
 
+  it('finds the ask among the words a launcher adds, wherever it may put them', () => {
+    assertAllRead([
+      [`echo ${ASK} | xargs ${CALL}`],
+      [`echo ${ASK} | xargs -Istore ${CALL} store`],
+      [`cat f | parallel ${CALL}`],
+      [`echo ${ASK} | xargs $T ${NAME}`],
+      [`xargs teamrig queue -- ${CALL}`],
+      [`xargs teamrig queue --what "$X" -- ${CALL}`],
+      [`find . -name ${ASK} -exec ${CALL} {} \\;`],
+      [`find . -exec sh -c '${CALL} $1' _ {} \\;`],
+    ]);
+  });
+
+  it("finds a subcommand a launcher adds or replaces that may be the helper's", () => {
+    assertAllRead([
+      ['echo x | xargs teamrig'],
+      ['echo x | xargs teamrig --json'],
+      ['echo x | xargs teamrig $C'],
+      ['xargs node C:/x/dist/main.js'],
+      ['xargs -I{} teamrig {}'],
+      [`xargs -I{} teamrig {} ${ASK}`],
+      [`xargs -Ia teamrig a ${ASK}`],
+      [`find . -exec teamrig {} ${ASK} \\;`],
+    ]);
+  });
+
+  it('lets a launcher add words to any other subcommand, a search or a listing', () => {
+    assertNoneRead([
+      ['cat ids | xargs teamrig show'],
+      ['xargs teamrig config get'],
+      ['xargs -I{} teamrig {} T1'],
+      ['xargs -I{} teamrig set {} --status done'],
+      [`git ls-files | xargs grep -n ${NAME}`],
+      [`xargs -I{} grep -n ${NAME} {}`],
+      [`find . -exec grep -n ${NAME} {} +`],
+      ['git ls-files | xargs git add'],
+    ]);
+  });
+
   it('lets store, erase and every other subcommand pass', () => {
     assertNoneRead([
       [`${CALL} store $X`],
