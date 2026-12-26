@@ -5,6 +5,7 @@ import { errorMessage, isRecord, numberField, stringField } from '../../core/gua
 import { compareVersions, parseVersion } from '../../core/release-version.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { AdoptedError, CLAIM_FORMAT, claimsDirOf, listClaims, writeClaim, type Claim } from '../../delivery/claims.ts';
+import { trimRunLogs } from '../../delivery/detached-logs.ts';
 import { DETACHED_COMMANDS, isDetachedCommand, parseRunRecord, RUN_RECORD_SUFFIX, runRecordPathOf, type DetachedCommand } from '../../delivery/detached-runs.ts';
 import { claimParked, hasParked, park, parkedDirOf, parkedPathOf, parseParked, type HoldStep, type ParkedStep, type RunPending } from '../../delivery/parked.ts';
 import type { RunInProcess } from '../../delivery/host-lock.ts';
@@ -35,6 +36,11 @@ const DISPATCH_WORDS = `queue --${DISPATCH_SWITCH}`;
 /** How often the dispatcher samples the host lock's line while it runs (T4266): once a minute. */
 export const LINE_SAMPLE_EVERY_MS = 60_000;
 
+/** How often the dispatcher trims the logs of ended runs while it holds the folder (T8087): once an hour. */
+export const LOG_TRIM_EVERY_MS = 60 * 60_000;
+
+const BYTES_PER_MIB = 1024 * 1024;
+
 /** How a parked step runs: its command itself, given in by the queue command so this module never imports it. */
 export type StepRun = (args: ParsedArgs, runtime: CliRuntime) => Promise<ExitCode>;
 
@@ -54,28 +60,46 @@ export type LineSampler = () => Promise<void>;
 /** Takes the tickets of `runs`, as the dispatchers they were adopted from hold them, out of the host lock's line (T7971), given in by the queue command. */
 export type LineLeaver = (runs: readonly RunInProcess[]) => Promise<void>;
 
+/** Work the dispatcher repeats beside its steps: how often at most, and what its log calls it when it fails. */
+interface PacedWork {
+  readonly name: string;
+  readonly everyMs: number;
+  readonly run: () => Promise<void>;
+}
+
 /**
- * A sampler that runs `sample` at most once every {@link LINE_SAMPLE_EVERY_MS}, and tells only its first failure in
- * the dispatcher's log: a sample is evidence for a later read, so a failed one never stops a step.
+ * Runs `work` at most once every `everyMs`, and tells only its first failure in the dispatcher's log: no step needs
+ * what such work leaves, so a failed one never stops a step.
  */
-function pacedSampler(runtime: CliRuntime, sample: LineSampler): () => Promise<void> {
+function paced(runtime: CliRuntime, work: PacedWork): () => Promise<void> {
   let last: number | undefined;
   let told = false;
   return async () => {
     const now = runtime.clock.now();
-    if (last !== undefined && now - last < LINE_SAMPLE_EVERY_MS) {
+    if (last !== undefined && now - last < work.everyMs) {
       return;
     }
     last = now;
     try {
-      await sample();
+      await work.run();
     } catch (error) {
       if (!told) {
         told = true;
-        runtime.out.stdout(`line sample failed, told once: ${errorMessage(error)}`);
+        runtime.out.stdout(`${work.name} failed, told once: ${errorMessage(error)}`);
       }
     }
   };
+}
+
+/** Removes the logs of long-ended runs from the detached folder `dir`, telling how many went when any did (T8087). */
+async function trimLogs(runtime: CliRuntime, dir: string): Promise<void> {
+  const { removed, bytes, failure } = await trimRunLogs(runtime.files, dir, runtime.clock.now());
+  if (removed > 0) {
+    runtime.out.stdout(`removed ${removed} log(s) of ended runs, ${(bytes / BYTES_PER_MIB).toFixed(1)} MiB`);
+  }
+  if (failure !== undefined) {
+    throw new Error(failure);
+  }
 }
 
 export interface DispatcherRecord {
@@ -660,7 +684,8 @@ async function dropOwnWait(runtime: CliRuntime, dir: string): Promise<void> {
  * runs them under the same id and log at their first place in the line, and stops that dispatcher once nothing names
  * it, so an older dispatcher's waiting steps never wait on its retiring. Given `sample`, it samples the host lock's
  * line once a minute while it holds the folder (T4266). Given `leave`, it takes each adopted step's old copy out of the
- * line before it runs the step (T7971).
+ * line before it runs the step (T7971). Once an hour while it holds the folder it trims the logs of ended runs
+ * (T8087), beside its steps, so none waits for that; it ends only after a trim under way.
  */
 export async function dispatch(runtime: CliRuntime, dir: string, runners: DetachedRunners, sample?: LineSampler, leave?: LineLeaver): Promise<ExitCode> {
   const failedStops = new Set<number>();
@@ -675,7 +700,9 @@ export async function dispatch(runtime: CliRuntime, dir: string, runners: Detach
   const runningIds = new Set<string>();
   const pending = runPendingOf(runtime, dir, runningIds);
   const told = new Set<string>();
-  const sampled = sample === undefined ? undefined : pacedSampler(runtime, sample);
+  const sampled = sample === undefined ? undefined : paced(runtime, { name: 'line sample', everyMs: LINE_SAMPLE_EVERY_MS, run: sample });
+  const trimmed = paced(runtime, { name: 'log trim', everyMs: LOG_TRIM_EVERY_MS, run: () => trimLogs(runtime, dir) });
+  let trimming = Promise.resolve();
   const adoptedFrom = new Set<number>();
   const start = (step: ParkedStep, taking: Taking): void => {
     runningIds.add(step.id);
@@ -706,6 +733,9 @@ export async function dispatch(runtime: CliRuntime, dir: string, runners: Detach
         runtime.out.stdout(`hands ${dir} to dispatcher pid ${handedTo.pid} of ${handedTo.script ?? ''}; ends once its ${running.size} running step(s) end`);
       }
     }
+    if (handedTo === undefined) {
+      trimming = trimming.then(trimmed);
+    }
     const claimed = handedTo === undefined ? await claimAndTell(runtime, dir, told, sampled, pending) : { steps: [], held: 0 };
     for (const { step, claim } of claimed.steps) {
       runtime.out.stdout(`running parked step ${step.id}: ${step.what}`);
@@ -723,6 +753,7 @@ export async function dispatch(runtime: CliRuntime, dir: string, runners: Detach
         continue;
       }
       if (!(await hasParked(runtime.files, parkedDirOf(dir), told)) || !(await holdFolder(runtime, dir))) {
+        await trimming;
         runtime.out.stdout(handedTo === undefined ? 'dispatcher ends: nothing parked or running' : 'dispatcher ends: handed the folder over');
         return EXIT.ok;
       }

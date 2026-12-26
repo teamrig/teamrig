@@ -9299,7 +9299,10 @@ it samples the host lock's line once a minute into `<delivery dir>/line-samples.
 `maxHeavyParallel` and `maxSmallParallel` caps, how many steps waited and on what cause, and the step at the front.
 The ledger sums a step's wait only when it starts; the samples say why the line waited while capacity looked free. The
 file rolls to `line-samples.1.jsonl` once its first sample is a day old, so about two days are kept. A failed sample
-is told once in the dispatcher's log and never holds a step. Steps left parked with no dispatcher running, as after a
+is told once in the dispatcher's log and never holds a step. Once an hour while it runs, the dispatcher also removes
+the logs of ended runs: those last written over 14 days ago, then the oldest while all together hold more than 192
+MiB. A log written to within a day stays, and so does the log of any run still parked, claimed or with a run record.
+It tells in its own log how many it removed; a failed trim is told once there and never holds a step. Steps left parked with no dispatcher running, as after a
 reboot, get a new one from the next `teamrig start` of any session of the team or the next idle pass. The hidden run
 outlives the shell, so it watches no shell; it waits for memory and the lock like any step, and its output and the
 queue's own lines go to
