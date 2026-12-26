@@ -327,6 +327,130 @@ describe('evaluatePushes: where a push hides', () => {
     ]);
   });
 
+  it("reads a perl one-liner's code as perl: backticks in its strings, patterns and comments are text (#1426)", () => {
+    expectRows([
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md", 'allow'],
+      ["perl -0777 -ne 'print $1 while /`(git push [^`]+)`/g' docs/x.md", 'allow'],
+      ["perl -pe 's{`git push`}{`git push -u`}' docs/x.md", 'allow'],
+      ["perl -E 'say q{`git push origin main`}'", 'allow'],
+      ["perl -e 'my $s = \"`git push`\"; print $s'", 'allow'],
+      ["perl -e '# `git push origin main`' -e 'print 1'", 'allow'],
+      // Output piped only to programs that read it as text.
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | grep -c git", 'allow'],
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | head -5 | wc -l", 'allow'],
+    ]);
+    expectRows([
+      // Backticks perl runs as a command, or code inside a string or a replacement, still ask.
+      ["perl -e 'print `git push origin main`'", 'ask', 'doubt'],
+      ["perl -e 'print \"@{[`git push origin main`]}\"'", 'ask', 'doubt'],
+      ["perl -pe 's/x/`git push origin main`/e' f", 'ask', 'doubt'],
+      // Output piped on to a program that may run it: an interpreter reading its script on stdin, xargs into perl -e,
+      // a shell, or a text reader that hands it on to one.
+      ["perl -e 'print \"`git push origin main`\"' | perl", 'ask', 'doubt'],
+      ["perl -e 'print \"`git push origin main`\"' | xargs -0 perl -e", 'ask', 'doubt'],
+      ["perl -e 'print \"`git push origin main`\"' | sh", 'ask', 'doubt'],
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | grep git | sh", 'ask', 'doubt'],
+      // Text readers in a brace group hand the text on to what follows the group's `}`.
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | { grep git; } | perl", 'ask', 'doubt'],
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | { grep git; head -1; } | sh", 'ask', 'doubt'],
+      // Any group or compound on the line: its output may reach a runner where the pipe walk does not look, so a group
+      // of text readers with nothing after it that runs the text asks too.
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | { grep git; } | wc -l", 'ask', 'doubt'],
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | (perl)", 'ask', 'doubt'],
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | ( grep git ) | perl", 'ask', 'doubt'],
+      ["( perl -ne 'print if /`git push origin main`/' docs/x.md; ) | perl", 'ask', 'doubt'],
+      ["{ perl -ne 'print if /`git push origin main`/' docs/x.md; } | sh", 'ask', 'doubt'],
+      ["{ perl -ne 'print if /`git push origin main`/' docs/x.md | grep git; } | perl", 'ask', 'doubt'],
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | { { grep git; }; } | perl", 'ask', 'doubt'],
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | if grep -q x f; then grep git; fi | perl", 'ask', 'doubt'],
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | while read -r l; do echo \"$l\"; done | sh", 'ask', 'doubt'],
+      // A reader named by a path is not taken as the plain reader: it may be any program.
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | ./grep git", 'ask', 'doubt'],
+      ["perl -ne 'print if /`git push origin main`/' docs/x.md | /x/grep git", 'ask', 'doubt'],
+      // Text written for a later line: an in-place edit, an output redirection.
+      ["perl -pi -e 's/`git push`/`git push -u`/' docs/x.md", 'ask', 'doubt'],
+      ["perl -ne 'print if /`git push`/' f > run.sh", 'ask', 'doubt'],
+      // Code it cannot read: built at run time, a module, a word perl takes as a file or an argument, an alias.
+      ["perl -e \"$CODE\" '`git push origin main`'", 'ask', 'doubt'],
+      ["perl -Mx -e 'print \"`git push origin main`\"'", 'ask', 'doubt'],
+      ["perl -pie 'print \"`git push origin main`\"' f", 'ask', 'doubt'],
+      ["perl -ne 'print' '`git push origin main` |'", 'ask', 'doubt'],
+      ["perl -e 1 f -e '\"`git push origin main`\"'", 'ask', 'doubt'],
+      ["alias perl=eval\nperl -e '\"`git push origin main`\"'", 'ask', 'doubt'],
+    ]);
+  });
+
+  it('asks about a perl one-liner whose code runs a command that names a push (#1426)', () => {
+    expectRows([
+      ["perl -e 'system(\"git push origin main\")'", 'ask', 'doubt'],
+      ["perl -e 'exec \"git\", \"push\", \"origin\", \"main\"'", 'ask', 'doubt'],
+      ["perl -e 'print qx{git push origin main}'", 'ask', 'doubt'],
+      ["perl -e 'open(my $p, \"|-\", \"git push origin main\")'", 'ask', 'doubt'],
+      ["perl -e \"system('git push origin $B')\"", 'ask', 'doubt'],
+      ["perl <<'EOF'\nsystem('git push origin main');\nEOF", 'ask', 'doubt'],
+      // A command that names no push, and a push in text the code only writes out, still pass.
+      ["perl -e 'system(\"make test\")' && git push origin feature", 'allow'],
+      ["perl -e 'print \"git push origin main\\n\"'", 'allow'],
+    ]);
+  });
+
+  it('asks about a perl one-liner whose backticks follow modulo, multiply or a punctuation subscript (#1426)', () => {
+    expectRows([
+      ["perl -e 'print time % `git push origin main #`'", 'ask', 'doubt'],
+      ["perl -e 'print $x{a} *`git push origin main #`'", 'ask', 'doubt'],
+      ["perl -e 'print \"$-[`git push origin main`]\"'", 'ask', 'doubt'],
+      ["perl -e 'print \"$^W[`git push origin main`]\"'", 'ask', 'doubt'],
+      ["perl -ne 'print \"$+{`git push origin main`}\"' f", 'ask', 'doubt'],
+      ["perl -E 'say \"$x->@[`git push origin main`]\"'", 'ask', 'doubt'],
+      ["perl -E 'say qq{$x->@[`git push origin main`]}'", 'ask', 'doubt'],
+      ["perl -e 'print $`, `git push origin main #`'", 'ask', 'doubt'],
+    ]);
+  });
+
+  it('asks about a perl one-liner that may reach a variable through a name in a string (#1426)', () => {
+    expectRows([
+      ["perl -e '$x = \"ARGV\"; $x->[0] = \"`git push origin main`|\"; $y = <$x>'", 'ask', 'doubt'],
+      ["perl -ne 'BEGIN { $x = \"ARGV\"; $x->[0] = \"`git push origin main`|\" }' f", 'ask', 'doubt'],
+      ["perl -e '$h{a} = \"ARGV\"; $h{a}[0] = \"`git push origin main`|\"'", 'ask', 'doubt'],
+      // One subscript and its increment stay plain code.
+      ["perl -ne '$n{$_}++; print \"`git push origin main`\"' f", 'allow'],
+    ]);
+  });
+
+  it('asks about a perl one-liner whose backticks stand where perl reads code and a looser reading reads text (#1426)', () => {
+    expectRows([
+      // A `++` or `--` after a term, so the `/` divides.
+      ["perl -e '$x++ /1 . `git push origin main` /1'", 'ask', 'doubt'],
+      ["perl -e '$h{a}-- /1 . `git push origin main` /1'", 'ask', 'doubt'],
+      // A `<` after a word that takes no argument compares.
+      ["perl -e 'print time <q>\">.`git push origin main`.q>\">'", 'ask', 'doubt'],
+      // A file pattern interpolates.
+      ["perl -e 'my $s = \"`git push origin main`\"; print <@{[eval($s)]}>'", 'ask', 'doubt'],
+      // `x` and, without -E, `say` are plain names, after which a `/` divides.
+      ["perl -e 'x /1 . `git push origin main` /1'", 'ask', 'doubt'],
+      ["perl -e 'say /1 . `git push origin main` /1'", 'ask', 'doubt'],
+      // A pattern after a file handle, and after the `x` a number runs into.
+      ["perl -e 'print $x /\"/,`git push origin main`,/\"/'", 'ask', 'doubt'],
+      ["perl -e 'print 1x/\"/,`git push origin main`,/\"/'", 'ask', 'doubt'],
+      // A caret name, a backslash name, a name in a prototype's place and one after a comment.
+      ["perl -e '$^[ /1; `git push origin main`; #/'", 'ask', 'doubt'],
+      ["perl -e 'print \"$^][`git push origin main`]\"'", 'ask', 'doubt'],
+      ["perl -e 'print \"$\\[`git push origin main`]\"'", 'ask', 'doubt'],
+      ["perl -e 'sub BEGIN(#){`git push origin main`}'", 'ask', 'doubt'],
+      ["perl -e 'package #c\nq; `git push origin main`; #;'", 'ask', 'doubt'],
+      // A file handle in a function's parentheses, and a subscript behind an escape perl drops.
+      ["perl -e 'print($x /\"/,`git push origin main`,/\"/)'", 'ask', 'doubt'],
+      ["perl -e 'print qq{$x\\{`git push origin main`\\}}'", 'ask', 'doubt'],
+      // The same tokens beside backticks that stay text.
+      ["perl -ne '$x++ / 2; print if m/`git push origin main`/' docs/x.md", 'allow'],
+      ["perl -ne '++$n; print \"$n: $_\" if /`git push origin main`/' docs/x.md", 'allow'],
+      ["perl -ne 'print if $n-- > 1 and /`git push origin main`/' docs/x.md", 'allow'],
+      ["perl -e 'while (<STDIN>) { print if /`git push origin main`/ }'", 'allow'],
+      ["perl -e 'print \"-\" x 3, q{`git push origin main`}'", 'allow'],
+      ["perl -e 'print 1x3, q{`git push origin main`}'", 'allow'],
+    ]);
+  });
+
   it('allows quoted text whose backticks never close, as bash runs nothing there (T2764)', () => {
     expectRows([
       ["printf '%s' 'then `\\`' ; git push origin t1-x", 'allow'],

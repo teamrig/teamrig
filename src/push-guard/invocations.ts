@@ -1,8 +1,9 @@
 import { packagedStartOf, type PackagedStart } from '../package-guard/packaged.ts';
 import { evaluatedNames, isGnuParallel } from './gnu-parallel.ts';
-import { isAssignmentWord, LineCommands, rereadingCommands } from './held-reread.ts';
+import { isAssignmentWord, LineCommands, outputRunsOn, rereadingCommands } from './held-reread.ts';
 import { isAssignment, launch, programName, staticWord, type Assignment, type Launch, type ProgramLaunch } from './launchers.ts';
 import { bashNativeWord, Location, resolveDir } from './location.ts';
+import { PERL_RUNNERS, perlCodeOf } from './perl-code.ts';
 import { splitGitAlias } from './program-split.ts';
 import { recordProseWords } from './record-commands.ts';
 import { redirectsInput, stdinUse } from './stdin.ts';
@@ -124,6 +125,8 @@ const CONFIG_UNSETS: ReadonlySet<string> = new Set(['--unset', '--unset-all']);
 const CONFIG_VALUED: ReadonlySet<string> = new Set(['-f', '--file', '--blob', '--type', '--default', '--comment', '--value']);
 const CONFIG_SUBCOMMANDS: ReadonlySet<string> = new Set(['get', 'list', 'unset', 'edit', 'rename-section', 'remove-section']);
 const FILTER_OPTIONS: ReadonlySet<string> = new Set(['--setup', '--env-filter', '--tree-filter', '--index-filter', '--msg-filter', '--commit-filter', '--parent-filter', '--tag-name-filter']);
+/** The doubt of a perl one-liner whose code may run a command that names a push. */
+const PERL_PUSH = 'its perl code runs a command that names a push, which the guard cannot read';
 
 /** How deep scripts (`bash -c "eval ..."`) and git aliases may nest before the guard stops reading. */
 const MAX_SCRIPT_DEPTH = 8;
@@ -659,6 +662,7 @@ class GitInvocationFinder {
     // line's own shell has the user's HOME; a script it starts may be handed another (`HOME=x bash -c`).
     const commands = dialect === 'bash' ? resolveLiteralVariables(parsed, depth === 0 ? location.home : undefined) : parsed.commands;
     const rereading = dialect === 'bash' ? this.rereading(commands) : [];
+    const runsOn = rereading.length > 0 ? outputRunsOn(commands, this.lineCommands) : [];
     // Which commands the readings differ on, aligned with `commands`, and whether one of them runs git or leaves a doubt.
     // A command fed by a pipe or a passed body from one they differ on counts as split too, as what it reads differs.
     const split = splitCommands(parsed);
@@ -699,7 +703,7 @@ class GitInvocationFinder {
         this.noteLaterCode(command, stdin, location, depth);
       }
       const launched = this.visitCommand(command.words, dialect, location, depth, stdin, fedByPipe, fedText);
-      this.visitHeld(command, launched, rereading[index] ?? true, location, depth);
+      this.visitHeld(command, launched, stdin, rereading[index] ?? true, runsOn[index] ?? true, location, depth);
       if (stdin !== undefined) {
         const use = launched === undefined ? 'read' : stdinUse(command, launched);
         if (use !== 'stored') {
@@ -734,12 +738,32 @@ class GitInvocationFinder {
    * `rereads` (see {@link rereadingCommands}): a plain argument of another program, such as a perl or sed regex, is
    * data (#1471). Text that only never closes, such as a grep pattern's escaped backtick, still shows every
    * substitution bash runs there (see {@link parseHeldText}). A teamrig record command's prose is the exception where
-   * bash never reads it again: teamrig stores it as text and runs none of it (see {@link recordProse}).
+   * bash never reads it again: teamrig stores it as text and runs none of it (see {@link recordProse}). A perl
+   * one-liner's code is read as perl (see {@link perlCodeOf}): when it runs no command, a push held in it is data
+   * unless bash may read it again or its output is piped on to a program that may run it, `outputRuns` (see
+   * {@link outputRunsOn}) (#1426).
    */
-  private visitHeld(command: ShellCommand, launched: Launch | undefined, rereads: boolean, location: Location, depth: number): void {
+  private visitHeld(
+    command: ShellCommand,
+    launched: Launch | undefined,
+    stdin: ShellWord | undefined,
+    rereads: boolean,
+    outputRuns: boolean,
+    location: Location,
+    depth: number,
+  ): void {
     const from = launched?.kind === 'script' ? launched.from : [];
     // Output written to a file or piped on, or a `teamrig` the line defines, may be read again as shell.
     const prose = !rereads && launched?.kind === 'program' ? recordProse(launched) : undefined;
+    const perl = launched?.kind === 'program' ? perlCodeOf(launched, stdin) : undefined;
+    const plainText = perl?.reading === 'none' && !outputRuns ? perl.words : [];
+    const namesPush = perl !== undefined && perl.reading !== 'none' && saysPush(perl.code) ? perl.code : undefined;
+    const runner = namesPush !== undefined && PERL_RUNNERS.test(namesPush);
+    // A command perl code starts is not read as a git command, so one that names a push asks.
+    if (runner) {
+      this.doubt(PERL_PUSH, false);
+    }
+    let heldPush = false;
     for (const word of command.words) {
       // A shell that runs a word as a script reads its substitutions as commands already; the command's other words,
       // the variables set for it (`PS4='...' bash -xc`) and its positional arguments (`bash -c '...' _ '...'`), are
@@ -747,26 +771,34 @@ class GitInvocationFinder {
       if (word.held === undefined || from.includes(word) || prose?.has(word) === true) {
         continue;
       }
-      this.readHeld(word.held, rereads || isAssignmentWord(word.text), location, depth);
+      heldPush = this.readHeld(word.held, rereads || isAssignmentWord(word.text), !plainText.includes(word), location, depth) || heldPush;
+    }
+    // perl's backticks run a command too, and bash may pair them other than perl does (`$`` is a perl variable): when
+    // bash's reading of them shows no push, a push the code names asks all the same.
+    if (namesPush !== undefined && !runner && !heldPush && namesPush.includes('`')) {
+      this.doubt(PERL_PUSH, false);
     }
   }
 
   /**
    * Reads one word's held text; see {@link visitHeld}. A push in it always asks, ungated, as it may come through an
-   * alias (`'$(git p)'`) where no word of the line says push.
+   * alias (`'$(git p)'`) where no word of the line says push, unless the word is code that runs no command
+   * (`runs` false) and bash never reads it again. True when it found a push there.
    */
-  private readHeld(text: string, rereads: boolean, location: Location, depth: number): void {
+  private readHeld(text: string, rereads: boolean, runs: boolean, location: Location, depth: number): boolean {
     if (!this.spendRead()) {
-      return;
+      return false;
     }
     const parsed = parseHeldText(text);
     const unread = parsed.skipped ? 'it holds quoted text the guard cannot read for the commands bash runs if an expansion reads it again' : undefined;
     const held = new GitInvocationFinder(this.context, this.budget);
     held.visitParsed(parsed, text, unread, 'bash', location.child(), depth + 1);
     this.doubts.push(...held.doubts.filter((doubt) => rereads || !doubt.gated).map((doubt) => heldPlaced(doubt, unread)));
-    if (held.invocations.some((invocation) => invocation.subcommand === 'push')) {
+    const pushes = held.invocations.some((invocation) => invocation.subcommand === 'push');
+    if ((runs || rereads) && pushes) {
       this.doubt('it holds a quoted command substitution that pushes, which bash runs if an expansion reads it again', false);
     }
+    return pushes;
   }
 
   /**
