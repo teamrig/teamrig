@@ -345,6 +345,62 @@ describe('the SessionStart hook of a session that runs in another Claude Code', 
   });
 });
 
+describe('a prompt whose session record names another conversation, as after a /clear whose start hook was cut (T8030)', () => {
+  const store = (kit: CliHarness): SessionRecordStore => new SessionRecordStore(kit.files, { sessions: SESSIONS });
+  const prompt = (session: string): string => JSON.stringify({ session_id: session, cwd: APP, prompt: 'carry on', transcript_path: worktreeTranscript(session) });
+
+  /** A harness whose session alpha recorded its start in Claude Code 6900, then ran for a minute. */
+  async function started(): Promise<CliHarness> {
+    const kit = new CliHarness(TEAM);
+    contextOf(await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup', CLAUDE_SESSION, worktreeTranscript(CLAUDE_SESSION)), sessionProcesses: UNDER_CLAUDE() }));
+    kit.clock.advance(60_000);
+    return kit;
+  }
+
+  it('moves the record to the conversation the prompt came from, its transcript too', async () => {
+    const kit = await started();
+    const result = await kit.run(['hook', 'inbox-reminder'], { env: AS_ALPHA, stdin: prompt(CLEARED), sessionProcesses: UNDER_CLAUDE() });
+    assert.equal(result.code, 0, result.stderr.join('\n'));
+    assert.deepEqual(await store(kit).read('alpha'), { claudePid: 6900, hostSession: CLEARED, at: '2030-01-08T10:01:00.000Z', transcript: worktreeTranscript(CLEARED), modes: {} });
+  });
+
+  it('records a session no start recorded', async () => {
+    const kit = new CliHarness(TEAM);
+    await kit.run(['hook', 'inbox-reminder'], { env: AS_ALPHA, stdin: prompt(CLEARED), sessionProcesses: UNDER_CLAUDE() });
+    assert.equal((await store(kit).read('alpha'))?.hostSession, CLEARED);
+  });
+
+  it('leaves a record that already names this conversation as its start wrote it', async () => {
+    const kit = await started();
+    await kit.run(['hook', 'inbox-reminder'], { env: AS_ALPHA, stdin: prompt(CLAUDE_SESSION), sessionProcesses: UNDER_CLAUDE() });
+    assert.equal((await store(kit).read('alpha'))?.at, '2030-01-08T10:00:00.000Z');
+  });
+
+  it('answers the prompt, says nothing and keeps the record while the record cannot be read', async () => {
+    const kit = await started();
+    const files = new FaultyFiles(kit.files).fail('read', join(SESSIONS, 'alpha.json'), systemError('EACCES'));
+    const result = await kit.run(['hook', 'inbox-reminder'], { env: AS_ALPHA, stdin: prompt(CLEARED), sessionProcesses: UNDER_CLAUDE(), files });
+    assert.equal(result.code, 0, result.stderr.join('\n'));
+    assert.doesNotMatch([...result.stdout, ...result.stderr].join('\n'), /could not record|EACCES/);
+    assert.equal((await store(kit).read('alpha'))?.hostSession, CLAUDE_SESSION);
+  });
+
+  it("leaves the live tab's record alone for a prompt of a claude -p the session started", async () => {
+    const kit = new CliHarness(TEAM);
+    const live = { claudePid: 6800, hostSession: 'c0', at: '2030-01-08T09:00:00.000Z' };
+    await store(kit).write('alpha', live);
+    const sessionProcesses = new FakeSessionProcesses(6900)
+      .add({ pid: 6900, parentPid: 6800, name: 'claude.exe', commandLine: 'claude -p' })
+      .add({ pid: 6800, parentPid: 1, name: 'claude.exe', commandLine: 'claude' });
+    const memory = new FakeHostMemory().lists([
+      { pid: 6800, parent: 1, bytes: 1, startedMs: Date.parse('2030-01-08T08:59:00Z') },
+      { pid: 6900, parent: 6800, bytes: 1, startedMs: Date.parse('2030-01-08T09:59:00Z') },
+    ]);
+    await kit.run(['hook', 'inbox-reminder'], { env: AS_ALPHA, stdin: prompt(CLEARED), sessionProcesses, memory });
+    assert.deepEqual(await store(kit).read('alpha'), live);
+  });
+});
+
 describe('the SessionStart hook of a session whose record names a process that ended, while its launcher runs a tab (T7569)', () => {
   /** Alpha's record from a run that ended: its Claude Code 6800 runs no more, as when both tabs' start hooks timed out. */
   const STALE = { claudePid: 6800, hostSession: 'c0', at: '2030-01-07T09:00:00.000Z' };
