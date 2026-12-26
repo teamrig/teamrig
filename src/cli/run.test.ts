@@ -977,6 +977,16 @@ describe('runCli: hook secret-guard', () => {
     assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...run, stdin: bash('cat ~/.teamrig/serve-hook.key') })), 'deny', 'cat at the default place');
   });
 
+  it("refuses a Read and a shell read of a headless runner's key, so no tool call can give a session orders (T7985)", async () => {
+    const kit = new CliHarness();
+    const userHome = resolve(USER_HOME);
+    const run: RunOptions = { userHome, platform: process.platform };
+    const key = join(KIT, 'teams', 'shop', 'state', 'headless', 'runner.key');
+    assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...run, stdin: read(key) })), 'deny');
+    assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...run, stdin: bash(`cat ${key.replaceAll('\\', '/')}`) })), 'deny');
+    assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...run, stdin: bash('cat ~/.teamrig/teams/shop/state/headless/runner.key') })), 'deny', 'cat at the default place');
+  });
+
   it('keeps to the default place when CLAUDE_CONFIG_DIR is blank', async () => {
     const kit = new CliHarness();
     const userHome = resolve(USER_HOME);
