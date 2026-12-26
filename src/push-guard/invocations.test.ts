@@ -584,3 +584,24 @@ describe('findGitInvocations: the search path of cd in a script git runs', () =>
     }
   });
 });
+
+describe('findGitInvocations: a home folder the line sets', () => {
+  it('knows no folder for a ~ git is handed, or for a script git runs that goes home', () => {
+    for (const line of [
+      'HOME=/srv; git -C ~/x status',
+      'HOME=/srv; git -C ~ status',
+      'HOME=/srv; git --git-dir ~/x/.git status',
+      'HOME=/srv; GIT_DIR=~/x/.git git status',
+      'HOME=/srv git rebase --exec "cd; git status" base',
+      'export HOME=/srv; git rebase -x "cd ~/x; git status" base',
+    ]) {
+      assert.equal(invocations(line).at(-1), '?|status|', line);
+    }
+  });
+
+  it("reads the words of a command by its shell's own home folder, not by the one set for git", () => {
+    assert.equal(invocations('HOME=/srv git -C /abs status').at(-1), `${resolve('/abs')}|status|`);
+    assert.equal(invocations('HOME=/srv git -C ~/x status').at(-1), invocations('git -C ~/x status').at(-1));
+    assert.notEqual(invocations('git -C ~/x status').at(-1), '?|status|');
+  });
+});

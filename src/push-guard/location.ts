@@ -1,8 +1,21 @@
 import * as nodePath from 'node:path';
-import { absoluteDir, bashDrivePath, driveOf, resolveDir } from './folder-paths.ts';
+import { absoluteDir, bashDrivePath, driveOf, resolveDir, startsAtHome } from './folder-paths.ts';
 import { assignedName, isAssignment, type Assignment } from './launchers.ts';
-import { searchPathAfter, searchPathFor, searchPathWith, skipsSearchPath, unblocked, UNSURE_RUN, type CommandRun, type SearchPath } from './search-path.ts';
+import {
+  HOME_FOLDER,
+  PREVIOUS_FOLDER,
+  searchPathAfter,
+  searchPathFor,
+  searchPathWith,
+  skipsSearchPath,
+  unblocked,
+  UNSURE_RUN,
+  type CommandRun,
+  type FolderVariables,
+  type SearchPath,
+} from './search-path.ts';
 import type { ShellDialect, ShellWord } from './tokenizer.ts';
+import { maySet } from './watched-variables.ts';
 
 /** The folder state of one shell: the top-level shell, or one bash subshell. Undefined marks a folder only known when the line runs. */
 interface Frame {
@@ -15,6 +28,8 @@ interface Frame {
   stack: (string | undefined)[];
   /** Whether this shell has a search path for `cd`. */
   search: SearchPath;
+  /** See {@link FolderVariables.homeMoved}; only a shell that follows the search path turns it on. */
+  homeMoved: boolean;
   /** True once a block or a function's body opened in this shell: a command after it may never run, so it clears no search path. */
   inBlock: boolean;
 }
@@ -95,9 +110,10 @@ function shellPath(text: string, dialect: ShellDialect, home: string): string {
  * A location started with a `search` other than `ignored` also follows bash's search path (`CDPATH`): while one is
  * set, a relative `cd` may land in any folder it names, so the folder is unknown. Clearing it counts only where the
  * command surely runs, which {@link enter} is told.
- * Such a location alone takes the folder as unknown behind a prefix that may change it (`command cd sub`).
+ * Such a location alone takes the folder as unknown behind a prefix that may change it (`command cd sub`), after a
+ * bare `cd` or a `~` once the line may have set `HOME`, and after a `cd -` once it may have set `OLDPWD`.
  */
-export class Location {
+export class Location implements FolderVariables {
   private frames: Frame[];
   /** The folder `~` names. */
   readonly home: string;
@@ -106,9 +122,9 @@ export class Location {
   /** How the command last entered runs. */
   private run: CommandRun = UNSURE_RUN;
 
-  constructor(dir: string | undefined, home: string, host: nodePath.PlatformPath = nodePath, search: SearchPath = 'ignored') {
+  constructor(dir: string | undefined, home: string, host: nodePath.PlatformPath = nodePath, search: SearchPath = 'ignored', homeMoved = false) {
     this.host = host;
-    this.frames = [{ id: undefined, dir: dir === undefined ? undefined : absoluteDir(dir, host), previous: undefined, stack: [], search, inBlock: false }];
+    this.frames = [{ id: undefined, dir: dir === undefined ? undefined : absoluteDir(dir, host), previous: undefined, stack: [], search, homeMoved, inBlock: false }];
     this.home = absoluteDir(home, host);
   }
 
@@ -120,6 +136,11 @@ export class Location {
   /** The search path a program started here inherits. */
   get search(): SearchPath {
     return this.top.search;
+  }
+
+  /** Whether a program started here may inherit another `HOME` than the user's own. */
+  get homeMoved(): boolean {
+    return this.top.homeMoved;
   }
 
   private get top(): Frame {
@@ -152,7 +173,13 @@ export class Location {
    * sets: it starts in this folder and moves on its own.
    */
   child(env: readonly Assignment[] = []): Location {
-    return new Location(this.dir, this.home, this.host, searchPathWith(this.search, env));
+    const homeMoved = this.homeMoved || (this.search !== 'ignored' && env.some(({ name }) => HOME_FOLDER.names.has(name)));
+    return new Location(this.dir, this.home, this.host, searchPathWith(this.search, env), homeMoved);
+  }
+
+  /** A word of a command here, only known when it runs where its `~` names a home folder the line may have moved. */
+  homeWord(word: ShellWord): ShellWord {
+    return this.homeMoved && !word.dynamic && startsAtHome(word.text) ? { text: word.text, dynamic: true } : word;
   }
 
   /** Takes on where a script run in this same shell (`eval`, `Invoke-Expression`) left its location. */
@@ -160,13 +187,25 @@ export class Location {
     const [root] = child.frames;
     if (root !== undefined) {
       // A search path the script cleared stays set here, as a variable before `eval` holds for the eval alone.
-      Object.assign(this.top, { dir: root.dir, previous: root.previous, stack: [...root.stack], search: root.search === 'set' ? 'set' : this.top.search });
+      Object.assign(this.top, {
+        dir: root.dir,
+        previous: root.previous,
+        stack: [...root.stack],
+        search: root.search === 'set' ? 'set' : this.top.search,
+        homeMoved: this.top.homeMoved || root.homeMoved,
+      });
     }
   }
 
   /** Moves to a folder a launcher in a `dialect` line names, such as `env -C dir` or `-WorkingDirectory dir`. */
   moveTo(target: ShellWord, dialect: ShellDialect): void {
-    this.change(target.dynamic ? undefined : resolveDir(this.dir, shellPath(target.text, dialect, this.home), this.home, this.host));
+    this.change(this.folderOf(target, dialect));
+  }
+
+  /** The folder a target leads to from here, the search path aside; undefined when it is only known when the line runs. */
+  private folderOf(target: ShellWord, dialect: ShellDialect): string | undefined {
+    const { text, dynamic } = this.homeWord(target);
+    return dynamic ? undefined : resolveDir(this.dir, shellPath(text, dialect, this.home), this.home, this.host);
   }
 
   /**
@@ -227,7 +266,8 @@ export class Location {
   }
 
   /**
-   * Takes what a bash command does to its shell's search path, and gives the one the command itself runs with. A
+   * Takes what a bash command does to the variables its shell's folder commands read, and gives the search path the
+   * command itself runs with. A
    * folder command behind a keyword (`then cd sub`) is not followed; with a search path set, the folder is lost there.
    */
   private followSearchPath(command: readonly ShellWord[]): SearchPath {
@@ -241,6 +281,11 @@ export class Location {
     const after = searchPathAfter(assignments, words);
     if (after === 'set' || (after === 'clear' && this.run.sure && !top.inBlock && !unsure)) {
       top.search = after;
+    }
+    top.homeMoved ||= maySet(HOME_FOLDER, assignments, words);
+    if (maySet(PREVIOUS_FOLDER, assignments, words)) {
+      // The next folder command sets it again.
+      top.previous = undefined;
     }
     const own = searchPathFor(assignments) ?? top.search;
     if (inBlock && own === 'set' && this.searches(words)) {
@@ -314,7 +359,7 @@ export class Location {
     if (search === 'set' && !skipsSearchPath(target.text)) {
       return undefined;
     }
-    return resolveDir(this.dir, shellPath(target.text, dialect, this.home), this.home, this.host);
+    return this.folderOf(target, dialect);
   }
 
   private changeDir(args: readonly ShellWord[], dialect: ShellDialect, assignments: readonly ShellWord[], search: SearchPath): void {
@@ -328,7 +373,7 @@ export class Location {
     if (target === null) {
       // A bare `cd` goes home in bash; PowerShell's and cmd's keep (or only print) the folder.
       if (dialect === 'bash') {
-        this.change(this.home);
+        this.change(this.homeMoved ? undefined : this.home);
       }
       return;
     }

@@ -311,4 +311,64 @@ describe('Location: the search path of cd', () => {
     assert.equal(dirAfter('CDPATH=/srv; cd sub'), SUB);
     assert.equal(dirAfter('CDPATH=/srv cd sub'), SUB);
   });
+
+  it('follows a cd behind an assignment to an array element', () => {
+    assert.equal(searching('a[0]=1 cd /usr'), resolve('/usr'));
+  });
+
+  it('knows no home folder once the line may have set HOME', () => {
+    for (const line of [
+      'HOME=/srv; cd',
+      'HOME=/srv; cd ~',
+      'HOME=/srv; cd ~/x',
+      'HOME=/srv; pushd ~/x',
+      'export HOME=/srv && cd',
+      'declare HOME=/srv; cd',
+      'read -r HOME; cd',
+      'printf -v HOME x; cd',
+      ': ${HOME:=/srv}; cd',
+      'for HOME in /srv; do :; done; cd',
+      'if a; then HOME=/srv; fi; cd',
+      'unset HOME; cd',
+      'HOME=/srv; (cd ~/x; echo); cd ~',
+    ]) {
+      assert.equal(searching(line), undefined, line);
+    }
+  });
+
+  it('keeps the home folder where the line set HOME for one command, or in a subshell', () => {
+    for (const line of ['HOME=/srv true; cd', 'HOME=/srv cd ~', '(HOME=/srv); cd', 'grep HOME f; cd', 'echo "$HOME"; cd ~']) {
+      assert.equal(searching(line), resolve(HOME), line);
+    }
+    assert.equal(searching('HOME=/srv; cd /abs'), resolve('/abs'));
+    assert.equal(searching('HOME=/srv; cd sub'), SUB);
+  });
+
+  it('knows no folder to return to once the line may have set OLDPWD, until the next cd', () => {
+    for (const line of ['cd /abs; OLDPWD=/srv; cd -', 'cd /abs; export OLDPWD=/srv; cd -', 'cd /abs; read OLDPWD; cd -', 'cd /abs; unset OLDPWD; cd -']) {
+      assert.equal(searching(line), undefined, line);
+    }
+    assert.equal(searching('OLDPWD=/srv; cd /abs; cd -'), resolve(CWD));
+    assert.equal(searching('cd /abs; OLDPWD=/srv true; cd -'), resolve(CWD));
+  });
+
+  it('hands a moved home folder to a nested shell, to a launcher folder and back from an eval', () => {
+    const parent = new Location(CWD, HOME, undefined, 'clear');
+    const child = parent.child([{ name: 'HOME', value: word('/srv') }]);
+    assert.equal(parent.homeMoved, false);
+    assert.equal(child.child().homeMoved, true);
+    child.moveTo(word('~/x'), 'bash');
+    assert.equal(child.dir, undefined);
+    parent.adopt(child);
+    assert.equal(parent.homeMoved, true);
+    assert.deepEqual(parent.homeWord(word('~/x')), word('~/x', true));
+    assert.deepEqual(parent.homeWord(word('x~')), word('x~'));
+  });
+
+  it('keeps the home folder and the one before for a reader that does not follow the search path', () => {
+    assert.equal(dirAfter('HOME=/srv; cd'), resolve(HOME));
+    assert.equal(dirAfter('HOME=/srv; cd ~/x'), resolve(HOME, 'x'));
+    assert.equal(dirAfter('cd /abs; OLDPWD=/srv; cd -'), resolve(CWD));
+    assert.equal(new Location(CWD, HOME).child([{ name: 'HOME', value: word('/srv') }]).homeMoved, false);
+  });
 });

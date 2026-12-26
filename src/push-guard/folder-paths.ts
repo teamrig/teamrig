@@ -16,12 +16,17 @@ import type { ShellWord } from './tokenizer.ts';
  * folder instead (another drive, or none on a POSIX host).
  */
 export function resolveDir(current: string | undefined, target: string, home: string, host: nodePath.PlatformPath = nodePath): string | undefined {
-  const expanded = target === '~' || /^~[\\/]/.test(target) ? pathRules(host, home).join(home, target.slice(1)) : target;
+  const expanded = startsAtHome(target) ? pathRules(host, home).join(home, target.slice(1)) : target;
   const rules = pathRules(host, current, expanded);
   if (current !== undefined) {
     return rules.resolve(current, expanded);
   }
   return rules.isAbsolute(expanded) ? rules.resolve(expanded) : undefined;
+}
+
+/** Whether a path is the home folder `~`, or starts there. */
+export function startsAtHome(path: string): boolean {
+  return /^~(?:$|[\\/])/.test(path);
 }
 
 /** A Bash path as Windows names it on a Windows host (whose home names a drive): Git Bash's `/c/x` is `C:/x`; any other path as it is. */

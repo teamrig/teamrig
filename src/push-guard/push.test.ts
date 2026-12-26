@@ -1401,3 +1401,25 @@ describe('evaluatePushes: a search path for cd', () => {
     ]);
   });
 });
+
+describe('evaluatePushes: a home folder or a last folder the line sets', () => {
+  it('asks when a push follows a cd that reads the variable the line set', () => {
+    expectRows([
+      ['HOME=/srv; cd; git push origin HEAD', 'ask', 'doubt'],
+      ['export HOME=/srv && cd ~/x && git push origin HEAD', 'ask', 'doubt'],
+      ['HOME=/srv; git -C ~/x push origin HEAD', 'ask', 'doubt'],
+      ['HOME=/srv bash -c "cd; git push origin HEAD"', 'ask', 'doubt'],
+      ['HOME=/srv eval "cd; git push origin HEAD"', 'ask', 'doubt'],
+      ['cd /abs; OLDPWD=/srv; cd -; git push origin HEAD', 'ask', 'doubt'],
+    ]);
+  });
+
+  it('judges the folder as before where the cd reads neither', () => {
+    expectRows([
+      ['HOME=/srv; git push origin HEAD', 'allow'],
+      ['HOME=/srv; cd sub; git push origin HEAD', 'allow'],
+      ['HOME=/srv git status; cd sub; git push origin HEAD', 'allow'],
+      ['OLDPWD=/srv; cd /abs; cd -; git push origin HEAD', 'allow'],
+    ]);
+  });
+});
