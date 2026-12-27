@@ -73,4 +73,12 @@ describe('doc-host-words-cli', () => {
     assert.equal(refused.status, 1, refused.stderr);
     assert.deepEqual([...written()], [['README.md', 2], [GUIDE, 1]]);
   });
+
+  it('refuses an unknown option on stderr, counting nothing', () => {
+    baseline([['README.md', 2], [GUIDE, 1]]);
+    const result = check(['--bogus']);
+    assert.notEqual(result.status, 0);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /doc-host-words.*unknown option --bogus/);
+  });
 });
