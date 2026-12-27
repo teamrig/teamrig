@@ -3866,7 +3866,7 @@ answered.
 
 Every document carries:
 
-- `interface`: the interface version that wrote it (`1.25`). Ignore fields you do not know: a minor version adds some.
+- `interface`: the interface version that wrote it (`1.26`). Ignore fields you do not know: a minor version adds some.
 - `document`: its name.
 - `revision`: 16 characters that stay the same while the files the document is read from, what you asked and the
   teamrig version stay the same. Compare it with the one you hold to know whether to draw again; it has no other
@@ -4227,9 +4227,11 @@ is your own.
   for the root; the two counts are its sessions and its retired ones). Since interface 1.8 each also has `week`: the
   team's own part of the account's week as its budget hooks last wrote it, `{ "usedPct", "plannedPct",
   "accountUsedPct", "resetsAt", "start", "at" }` (percents of the account's week; `start` `null` when none was
-  named), or `null` when no readable file holds one. A child team's part is in its own row: add the rows of one week
-  for a team with its children, and drop a week whose `resetsAt` has passed. Its file moves as the team works, and
-  each write is a new revision.
+  named), or `null` when no readable file holds one. Since 1.26 the week also has `account`: an opaque key of the
+  AI account it is of, never the account's name or login folder, `null` from an old file that names none. A child
+  team's part is in its own row: add the rows of one week for a team with its children, one week being the rows of
+  one `account` and one `resetsAt` (two accounts can reset at the same time), and drop a week whose `resetsAt` has
+  passed. Its file moves as the team works, and each write is a new revision.
 - `sessions`: each team's sessions in its config's order, then its retired ones. A row holds `team`, `id`, `name`,
   `formerNames`, `roles`, `serviceRoles` (the service roles naming it among their holders, in name order; a role
   held by `team` is named on no one), `githubWatcher` (`true` for the one session hearing the team's repository news

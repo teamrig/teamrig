@@ -8,6 +8,7 @@ import type { TeamTree } from '../../config/tree.ts';
 import { PlainLogFile } from '../../core/log-file.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { HiringLog } from '../../hiring/log.ts';
+import { accountKeyOf } from '../../budget/account-key.ts';
 import { parseTeamWeek } from '../../budget/team-week-summary.ts';
 import { activeHires, rehiredFrom, retiredSessions } from '../../hiring/record.ts';
 import { lineHash } from '../../inbox/line-hash.ts';
@@ -94,6 +95,7 @@ export function servedWeekOf(text: string | undefined): ServedWeek | null {
     resetsAt: iso(week.resetsAt),
     start: week.start === undefined ? null : iso(week.start),
     at: iso(week.at),
+    account: week.account === undefined ? null : accountKeyOf(week.account),
   };
 }
 

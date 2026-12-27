@@ -139,6 +139,12 @@ export interface ServedWeek {
   readonly start: string | null;
   /** When the hooks wrote it. */
   readonly at: string;
+  /**
+   * Since 1.26: which AI account the week is of, as an opaque key (budget/account-key.ts), never its name or login
+   * folder: two weeks with one key are on one account, so a reader adds only those, since two accounts can share a
+   * reset time. Null from a week file that names no account (format 1).
+   */
+  readonly account: string | null;
 }
 
 /** One team of the tree, and how many sessions it holds and has retired. */
