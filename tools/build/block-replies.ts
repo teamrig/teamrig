@@ -1,4 +1,5 @@
 import type { ShippedHosts } from '../../src/composition/host-ports.ts';
+import type { ProgramRunner } from '../../src/core/program-runner.ts';
 import { BLOCK_REASON_MARK } from '../../src/kit/launcher.ts';
 import { portIfSupported } from '../../src/ports/host/index.ts';
 import { isRecord } from '../lib/guards.ts';
@@ -8,6 +9,9 @@ export type HostBlockReplies = Readonly<Record<string, Readonly<Record<string, s
 
 /** The line tsc compiles from src/kit/launcher.ts, which the build fills. */
 export const EMPTY_REPLIES_LINE = "const BLOCK_REPLIES_JSON = '{}';";
+
+/** The build only reads what each host declares, so an adapter that would start a program here fails the build. */
+export const refuseProgram: ProgramRunner = ({ program }) => Promise.reject(new Error(`the build runs no program: ${program}`));
 
 /** Whether `reply` is one JSON object with the mark inside it: what a host can read as a refusal with its reason. */
 function holdsReason(reply: string): boolean {

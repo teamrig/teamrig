@@ -9,7 +9,7 @@ import { BLOCK_REASON_MARK, blockReply, parseBlockReplies } from '../../src/kit/
 import { portIfSupported, unsupported, type HookBridge } from '../../src/ports/host/index.ts';
 import { hostDeps } from '../../src/testing/adapter-deps.ts';
 import { TempRepo } from '../lib/temp-repo.ts';
-import { EMPTY_REPLIES_LINE, fillLauncher, hostBlockReplies } from './block-replies.ts';
+import { EMPTY_REPLIES_LINE, fillLauncher, hostBlockReplies, refuseProgram } from './block-replies.ts';
 import { DIST_DIR } from './dist-dir.ts';
 
 const CLI = fileURLToPath(new URL('./block-replies-cli.ts', import.meta.url));
@@ -96,6 +96,10 @@ describe('the build step', () => {
         assert.ok(reply !== undefined && JSON.stringify(JSON.parse(reply)).includes('say \\"why\\"'), `${id} ${event}: ${reply}`);
       }
     }
+  });
+
+  it('refuses to run a program, naming it', async () => {
+    await assert.rejects(refuseProgram({ program: 'some-cli', args: [] }), { message: 'the build runs no program: some-cli' });
   });
 
   it('fails when the compiled launcher has no table to fill, so a build never ships one that is empty unseen', () => {
