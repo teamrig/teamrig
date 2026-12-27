@@ -8,7 +8,7 @@ import { ghGitRunOf } from '../hooks/gh-git-runs.ts';
 import { ghReachOf, repoHostRefusal, repoTarget, type GhReach } from '../hooks/gh-reach.ts';
 import { ghRouteOf } from '../hooks/gh-routes.ts';
 import type { GithubRepos } from '../hooks/gh-write-refusals.ts';
-import { ghCallOf, remoteReposOf, repoValueOf } from '../hooks/gh-writes.ts';
+import { ghCallOf, remoteReposOf, repoValueOf, unreadCommandOf } from '../hooks/gh-writes.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { configDirRefusal, programOutsideCheckout } from './gh-child.ts';
 import type { Output } from './runtime.ts';
@@ -170,6 +170,11 @@ export async function ghPass(args: readonly string[], ports: GhPassPorts): Promi
   const reach = ghReachOf(words);
   if (reach.kind === 'refused' || reach.kind === 'unread') {
     return refused(reach.why);
+  }
+  // Whatever the team's repositories: a command left untold may be one that starts git (T7103).
+  const unread = unreadCommandOf(words);
+  if (unread !== undefined) {
+    return refused(unread);
   }
   // Found once, before git reads the remotes, so neither program is ever started by a bare name.
   const [gh, git] = await Promise.all([programOutsideCheckout('gh', ports.cwd, ports.search), programOutsideCheckout('git', ports.cwd, ports.search)]);

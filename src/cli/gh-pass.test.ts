@@ -206,6 +206,18 @@ describe('ghPass: the key of the owner a gh call reaches (T4897)', () => {
     assert.deepEqual(credentials.reads, []);
   });
 
+  it('refuses a call with a flag before its command that may hide it, before any key is read (T7103)', async () => {
+    for (const line of ['pr -b x checkout 5 -R globex/api', 'pr --branch=x checkout 5 -R globex/api', 'repo -u up clone globex/api', 'pr -d merge 5 -R globex/api']) {
+      const { programs, credentials, ports } = setup({ github: { kind: 'none' } });
+      assert.match(refusalOf(await ghPass(line.split(' '), ports)), /before its command may hide which command it is/u, line);
+      assert.equal(programs.ghRuns().length, 0, line);
+      assert.deepEqual(credentials.reads, [], line);
+    }
+    for (const line of ['api -X GET repos/globex/api/pulls', 'pr -R globex/api view 5']) {
+      assert.deepEqual(await ghPass(line.split(' '), setup({ github: { kind: 'none' } }).ports), { kind: 'ran', ok: true }, line);
+    }
+  });
+
   it('refuses an owner with no saved key, never falling back to the gh login', async () => {
     const { programs, ports } = setup();
     assert.match(refusalOf(await ghPass(['repo', 'view', 'initech/app'], ports)), /no token for initech/u);

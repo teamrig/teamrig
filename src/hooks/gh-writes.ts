@@ -428,6 +428,19 @@ export function ghCallOf(words: readonly ShellWord[]): GhCall {
   return { kind: 'unplaced', what, why: LOCAL_GROUPS.has(group.text) ? "it changes gh's own login, settings, aliases or extensions" : 'the guard knows no repository it writes on' };
 }
 
+/**
+ * Why a call's words (after `gh`) leave its command untold, or undefined when they tell it. `api` and the groups that
+ * only read take their flags anywhere and have no command to hide.
+ */
+export function unreadCommandOf(words: readonly ShellWord[]): string | undefined {
+  const [group] = words;
+  if (group === undefined || group.text === 'api' || READ_GROUPS.has(group.text)) {
+    return undefined;
+  }
+  const slot = ghCommandSlotOf(words.slice(1));
+  return slot.kind === 'unread' ? slot.why : undefined;
+}
+
 /** True when an unnamed program's words may be a gh call: their first word names a gh group. A group only known when it runs too would read every `$PROGRAM $SCRIPT` line as one. */
 export function mayBeGhCall(words: readonly ShellWord[]): boolean {
   const [group] = words;
