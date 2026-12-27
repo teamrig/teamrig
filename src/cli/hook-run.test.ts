@@ -16,6 +16,8 @@ import { isHookCommand, REPORT_DEADLINE_MS, runHook, type CommandRun, type Refus
 import { EXIT, type CliRuntime } from './runtime.ts';
 
 const ARGS: ParsedArgs = { command: 'hook push-guard', positionals: [], flags: new Map<string, string>(), switches: new Set<string>(), rest: [], help: false, common: new Map<string, string>() };
+/** A hook that answers for its session, whose text may be held or kept; ARGS names a guard, whose text never is. */
+const SESSION_HOOK: ParsedArgs = { ...ARGS, command: 'hook inbox-reminder' };
 
 interface Reported {
   readonly input: string;
@@ -121,6 +123,20 @@ describe('runHook', () => {
     assert.equal(reads(), 1);
   });
 
+  it('leaves the input of a guard, and of a set of them, to the guard (T8047)', async () => {
+    for (const command of ['hook push-guard', 'hook guards']) {
+      const { runtime, reads } = runtimeOf('{}');
+      let before: number | undefined;
+      const guard: CommandRun = async (_args, given) => {
+        before = reads();
+        await given.readStdin();
+        return EXIT.ok;
+      };
+      await runHook(guard, { ...ARGS, command }, runtime, recorder().report);
+      assert.equal(before, 0, command);
+    }
+  });
+
   it("keeps the hook's answer and exit code when the report throws", async () => {
     const { runtime, printed } = runtimeOf('{}');
     const failing: RefusalReporter = () => Promise.reject(new Error('disk full'));
@@ -186,7 +202,7 @@ describe('runHook', () => {
     async function run(harness: CliHarness, input: string, hook: CommandRun, host: HostSource = CARRYING_HOST): Promise<{ readonly printed: string[]; readonly code: number }> {
       const printed: string[] = [];
       const base = harness.runtime({ host }, { stdout: (line) => printed.push(line), stderr: () => undefined });
-      const code = await runHook(hook, ARGS, { ...base, readStdin: () => Promise.resolve(input) }, recorder().report);
+      const code = await runHook(hook, SESSION_HOOK, { ...base, readStdin: () => Promise.resolve(input) }, recorder().report);
       return { printed, code };
     }
 
@@ -262,7 +278,7 @@ describe('runHook', () => {
     async function run(harness: CliHarness, input: string, hook: CommandRun): Promise<string[]> {
       const printed: string[] = [];
       const base = harness.runtime({}, { stdout: (line) => printed.push(line), stderr: () => undefined });
-      await runHook(hook, ARGS, { ...base, readStdin: () => Promise.resolve(input) }, recorder().report);
+      await runHook(hook, SESSION_HOOK, { ...base, readStdin: () => Promise.resolve(input) }, recorder().report);
       return printed;
     }
 

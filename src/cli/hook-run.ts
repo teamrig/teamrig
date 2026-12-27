@@ -3,9 +3,13 @@ import { callRefusalOf, type CallRefusal } from '../hooks/call-refusal.ts';
 import { carryFolder, hasCarried, HeldText, HookCarry, joinCarried, PromptCarry, type CarriedText } from '../hooks/hook-carry.ts';
 import type { HookEventName } from '../ports/host/index.ts';
 import type { ParsedArgs } from './args.ts';
+import { GUARD_HOOKS, GUARD_SET_HOOK } from './guard-runner.ts';
 import { hooksIfRun, hostIdOf } from './host.ts';
 import { writeReply } from './hook-reply.ts';
 import { EXIT, type CliRuntime, type ProcessExit } from './runtime.ts';
+
+/** The words a hook command's name starts with in the command table (`hook push-guard`). */
+const HOOK_PREFIX = 'hook ';
 
 /** A CLI command as the table loads it. */
 export type CommandRun = (args: ParsedArgs, runtime: CliRuntime) => Promise<ProcessExit>;
@@ -66,13 +70,20 @@ interface RunCarry {
   readonly held: HeldText | undefined;
 }
 
+/** Whether `command` runs a guard or a set of them. */
+function isGuardCommand(command: string): boolean {
+  const name = isHookCommand(command) ? command.slice(HOOK_PREFIX.length) : '';
+  return name === GUARD_SET_HOOK || GUARD_HOOKS.has(name);
+}
+
 /**
  * The carry of a hook run, read from the hook's input; undefined when the input names no session, or when the run has
  * neither text to hold nor, on a host whose tool-end reply has no room for text (`toolEndText: 'next-prompt'`), a
- * reply to keep.
+ * reply to keep. A guard answers only before a tool call, so it has neither: its input is left unread here, as the
+ * input gate (hook-input-gate.ts) must judge it before anything parses it.
  */
-async function runCarryOf(runtime: CliRuntime, readStdin: () => Promise<string>): Promise<RunCarry | undefined> {
-  const bridge = hooksIfRun(runtime);
+async function runCarryOf(command: string, runtime: CliRuntime, readStdin: () => Promise<string>): Promise<RunCarry | undefined> {
+  const bridge = isGuardCommand(command) ? undefined : hooksIfRun(runtime);
   if (bridge === undefined) {
     return undefined;
   }
@@ -119,7 +130,7 @@ async function settlePrompt(carry: RunCarry, taken: PromptCarry, given: CliRunti
 
 /** Whether a command is one of the hooks an AI CLI runs (`hook <name>`). */
 export function isHookCommand(command: string): boolean {
-  return command.startsWith('hook ');
+  return command.startsWith(HOOK_PREFIX);
 }
 
 /**
@@ -145,7 +156,7 @@ export async function runHook(
 ): Promise<ProcessExit> {
   let input: Promise<string> | undefined;
   const readStdin = (): Promise<string> => (input ??= runtime.readStdin());
-  const carry = await runCarryOf(runtime, readStdin);
+  const carry = await runCarryOf(args.command, runtime, readStdin);
   const takes = carry?.on === 'prompt' && runtime.carried === undefined;
   const taken = takes ? await takenFor(carry, runtime) : undefined;
   if (takes) {
