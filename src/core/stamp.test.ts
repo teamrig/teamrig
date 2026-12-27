@@ -108,6 +108,16 @@ describe('stampOf', () => {
     assert.deepEqual(stampOf('The marker <!-- teamrig-stamp team=web --> ends a footer.'), { kind: 'none' });
   });
 
+  it('reads no stamp when text follows the footer, as in a stamped text pasted above a person\'s own words', () => {
+    assert.deepEqual(stampOf(`${withStampFooter('Done.', '1.0.0', 'web')}\n\nI disagree.`), { kind: 'none' });
+    assert.deepEqual(stampOf(`${withStampFooter('Done.', '1.0.0', 'web')}\n \n`), { kind: 'stamped', team: 'web' });
+  });
+
+  it('reads back the longest team name a marker takes', () => {
+    const longest = `w${'e'.repeat(64)}`;
+    assert.deepEqual(stampOf(stampFooter('1.0.0', longest)), { kind: 'stamped', team: longest });
+  });
+
   it('reads a footer saved with Windows line ends', () => {
     assert.deepEqual(stampOf(`Step\r\n\r\n<sub>Made with teamrig 0.1.0</sub>\r\n<!-- teamrig-stamp team=web -->\r\n`), { kind: 'stamped', team: 'web' });
   });
