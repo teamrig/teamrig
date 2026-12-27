@@ -111,11 +111,12 @@ describe('boundaries-cli', () => {
 
   it('--write refuses a rise over a recorded baseline and writes nothing', () => {
     crossed();
-    baseline([['tool-names', 1]]);
+    const recorded = CROSSED.map(([rule, count]): readonly [string, number] => [rule, rule === 'tool-names' ? 1 : count]);
+    baseline(recorded);
     const result = check(['--write']);
     assert.equal(result.status, 1, result.stderr);
     assert.match(result.stdout, /boundaries: tool-names rose to 2 from 1: run --list to see each finding\nboundaries: wrote nothing: a count never rises\n$/);
-    assert.deepEqual([...written()], [['tool-names', 1]]);
+    assert.deepEqual([...written()], [...recorded].sort(([a], [b]) => (a < b ? -1 : 1)));
   });
 
   it('counts nothing and passes in a repo with no src or tools folder, no baseline and no origin/HEAD, printing nothing on stderr', () => {
@@ -123,7 +124,7 @@ describe('boundaries-cli', () => {
     assert.equal(result.status, 0, result.stderr);
     // CI's checkout has no origin/HEAD either: the fallback to the baseline file alone prints none of git's errors.
     assert.equal(result.stderr, '');
-    assert.equal(result.stdout, `${counted(0, 0, 0, 0, 0)}${HELD}`);
+    assert.equal(result.stdout, `${counted(0, 0, 0, 0, 0, 0)}${HELD}`);
   });
 
   it('checks its own repo, which its baseline holds, when no --root is given, and writes nothing in the cwd', () => {
