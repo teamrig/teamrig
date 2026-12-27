@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { assignedName, isAssignment, isShell, launch, programName, staticWord, type Launch } from './launchers.ts';
+import { ENTRY_FLAG, EVENT_FLAG, readWords } from '../kit/launcher.ts';
+import { assignedName, cliWords, isAssignment, isShell, launch, LAUNCHER_FLAGS, programName, staticWord, type Launch } from './launchers.ts';
 import { parseShell, type ShellDialect, type ShellWord } from './tokenizer.ts';
 
 const show = (word: ShellWord): string => (word.dynamic ? `~${word.text}` : word.text);
@@ -277,6 +278,62 @@ describe('launch: programs and wrappers', () => {
       ['teamrig queue --what x -- git push origin main', 'program git push origin main'],
       ['teamrig add --title $T git push origin main', 'program teamrig add --title ~$T git push origin main'],
     ]);
+  });
+});
+
+describe('launch: the kit launcher’s own words before teamrig’s', () => {
+  it('knows the flags the kit launcher takes off, and takes off the words it does', () => {
+    assert.deepEqual([...LAUNCHER_FLAGS], [ENTRY_FLAG, EVENT_FLAG]);
+    for (const words of [
+      [],
+      ['list'],
+      [ENTRY_FLAG],
+      [ENTRY_FLAG, 'main'],
+      [ENTRY_FLAG, 'main', 'queue', '--', 'ls'],
+      [EVENT_FLAG, 'Stop', ENTRY_FLAG, 'main', 'list'],
+      [ENTRY_FLAG, EVENT_FLAG, 'list'],
+      [ENTRY_FLAG, 'main', EVENT_FLAG],
+      ['list', ENTRY_FLAG, 'main'],
+    ]) {
+      assert.deepEqual(cliWords(words.map(staticWord)).map(show), readWords(words).rest, words.join(' '));
+    }
+  });
+
+  it('reads the subcommand after them in every shell', () => {
+    for (const dialect of ['bash', 'powershell', 'cmd'] as const) {
+      expectLaunches(
+        [
+          ['teamrig --launcher-entry main list --mine', 'program teamrig list --mine'],
+          ['teamrig --launcher-event Stop queue --what x -- git push origin main', 'program git push origin main'],
+          ['teamrig.cmd --launcher-entry main --launcher-event Stop test -- git push origin main', 'program git push origin main'],
+          ['C:/kit/bin/teamrig --launcher-entry main pipeline freeze --while -- git push origin main', 'program git push origin main'],
+          ['teamrig --launcher-entry', 'program teamrig --launcher-entry'],
+          ['teamrig list --launcher-entry main', 'program teamrig list --launcher-entry main'],
+        ],
+        dialect,
+      );
+    }
+  });
+
+  it('starts a runner’s own words at its subcommand', () => {
+    const launched = launch(parseShell('teamrig --launcher-entry main queue --what x -- git push', 'bash').commands[0]?.words ?? [], 'bash');
+    assert.ok(launched.kind === 'program');
+    assert.equal(launched.runner, true);
+    assert.deepEqual(launched.runnerArgs?.map(show), ['queue', '--what', 'x']);
+  });
+
+  it('keeps the call opaque when a value of theirs is only known when it runs, as it may hold the subcommand', () => {
+    for (const [line, dialect] of [
+      ['teamrig --launcher-entry $X queue -- git push origin main', 'bash'],
+      ['teamrig --launcher-entry main --launcher-event "$X" approve R1', 'bash'],
+      ['teamrig --launcher-entry $X approve R1', 'powershell'],
+    ] as const) {
+      const launched = launch(parseShell(line, dialect).commands[0]?.words ?? [], dialect);
+      assert.equal(summary(launched), 'opaque: the teamrig subcommand it runs is only known when it runs', line);
+      assert.ok(launched.kind === 'opaque' && launched.command !== undefined, line);
+      assert.equal(show(launched.command.program), 'teamrig', line);
+      assert.equal(launched.command.args[0]?.text, '$X', line);
+    }
   });
 });
 
