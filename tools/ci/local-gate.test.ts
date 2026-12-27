@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Git } from '../lib/git.ts';
 import { TempRepo } from '../lib/temp-repo.ts';
+import type { CheckRun } from './check-run.ts';
 import {
-  type CheckRun,
   type GateDeps,
   type LocalCheck,
   type PushUpdate,
@@ -81,7 +81,7 @@ function fixture(options: { git?: Readonly<Record<string, readonly string[]>>; r
   const deps: GateDeps = {
     git,
     root: ROOT,
-    run: (check) => {
+    run: async (check) => {
       runs.push(check.name);
       return options.results?.[check.name] ?? { status: 0, output: `${check.name} ok\n`, ms: 1500 };
     },
@@ -125,6 +125,13 @@ describe('proveHead', () => {
     const killed = fixture({ results: { test: { status: null, output: '', ms: 2600 } } });
     assert.deepEqual(await proveHead(CHECKS, killed.deps), { passed: false, reason: 'test failed on tree aaaaaaa' });
     assert.deepEqual(killed.out.slice(1), ['FAIL: test (exit none: it did not start or was killed, 3s)', '']);
+  });
+
+  it('says of a check it stopped what hung, in the line and in the refusal (T8191)', async () => {
+    const stopped = 'tools/ci/a.test.ts printed nothing for 300 s';
+    const { deps, out } = fixture({ results: { lint: { status: null, stopped, output: 'half a run\n', ms: 301_000 } } });
+    assert.deepEqual(await proveHead(CHECKS, deps), { passed: false, reason: `lint failed on tree aaaaaaa: ${stopped}, so it was stopped` });
+    assert.deepEqual(out, [`FAIL: lint (stopped: ${stopped}, 301s)`, 'half a run']);
   });
 
   it('refuses uncommitted changes, untracked files included, before any check', async () => {
@@ -260,58 +267,58 @@ describe('check environments', () => {
 
 describe('spawnChecks', () => {
   /** A temp root with a `sub` folder; removed after the callback. */
-  function withRoot(body: (root: string) => void): void {
+  async function withRoot(body: (root: string) => Promise<void>): Promise<void> {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'teamrig-local-gate-')));
     try {
       mkdirSync(join(root, 'sub'));
-      body(root);
+      await body(root);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
   }
 
-  it('runs node from the root with the given environment, capturing stdout, stderr and the exit code', () => {
-    withRoot((root) => {
+  it('runs node from the root with the given environment, capturing stdout, stderr and the exit code', async () => {
+    await withRoot(async (root) => {
       const run = spawnChecks(root, { ...process.env, LOCAL_GATE_TEST: 'yes' });
-      const result = run({ name: 'n', argv: ['node', '-e', "process.stdout.write(process.cwd() + ' ' + process.env.LOCAL_GATE_TEST + ' ');process.stderr.write('err');process.exit(3)"] });
+      const result = await run({ name: 'n', argv: ['node', '-e', "process.stdout.write(process.cwd() + ' ' + process.env.LOCAL_GATE_TEST + ' ');process.stderr.write('err');process.exit(3)"] });
       assert.deepEqual({ status: result.status, output: result.output }, { status: 3, output: `${root} yes err` });
       assert.ok(result.ms >= 0);
-      const sub = run({ name: 'n', argv: ['node', '-e', 'process.stdout.write(process.cwd())'], cwd: 'sub' });
+      const sub = await run({ name: 'n', argv: ['node', '-e', 'process.stdout.write(process.cwd())'], cwd: 'sub' });
       assert.deepEqual({ status: sub.status, output: sub.output }, { status: 0, output: join(root, 'sub') });
     });
   });
 
-  it('reports a program that does not start as no exit code', () => {
-    withRoot((root) => {
-      const result = spawnChecks(root, process.env)({ name: 'n', argv: ['teamrig-no-such-program'] });
+  it('reports a program that does not start as no exit code', async () => {
+    await withRoot(async (root) => {
+      const result = await spawnChecks(root, process.env)({ name: 'n', argv: ['teamrig-no-such-program'] });
       assert.equal(result.status, null);
       assert.equal(result.missing, true, 'a program not found is reported as not installed (T6787)');
       assert.match(result.output, /^teamrig-no-such-program did not start: /);
-      const ran = spawnChecks(root, process.env)({ name: 'n', argv: ['node', '-e', 'process.exit(2)'] });
+      const ran = await spawnChecks(root, process.env)({ name: 'n', argv: ['node', '-e', 'process.exit(2)'] });
       assert.equal(ran.missing, undefined);
     });
   });
 
-  it('fails the witness specs of a short proof by name once one is removed, though node --test passes on the rest (T8077)', () => {
-    withRoot((root) => {
+  it('fails the witness specs of a short proof by name once one is removed, though node --test passes on the rest (T8077)', async () => {
+    await withRoot(async (root) => {
       const witnesses = ['sub/a.test.mjs', 'sub/b.test.mjs', 'sub/c.test.mjs'];
       for (const path of witnesses) writeTextFile(join(root, path), '');
       const run = spawnChecks(root, checkEnv(process.env));
       const check = shortChecks('main', witnesses, false).at(-1);
       assert.ok(check !== undefined);
-      assert.equal(run(check).status, 0, 'every witness is there');
+      assert.equal((await run(check)).status, 0, 'every witness is there');
 
       rmSync(join(root, 'sub/a.test.mjs'));
       rmSync(join(root, 'sub/c.test.mjs'));
-      const gone = run(check);
+      const gone = await run(check);
       assert.equal(gone.status, 1);
       assert.equal(gone.output, 'sub/a.test.mjs is not in the checkout, and this check needs it\nsub/c.test.mjs is not in the checkout, and this check needs it\n');
     });
   });
 
-  it('gives an isolated check an empty home with a config folder, and removes it after', () => {
-    withRoot((root) => {
-      const result = spawnChecks(root, process.env)({
+  it('gives an isolated check an empty home with a config folder, and removes it after', async () => {
+    await withRoot(async (root) => {
+      const result = await spawnChecks(root, process.env)({
         name: 'n',
         argv: ['node', '-e', "const fs = require('node:fs'); process.stdout.write(JSON.stringify([process.env.HOME, process.env.USERPROFILE, process.env.CLAUDE_CONFIG_DIR, fs.existsSync(process.env.CLAUDE_CONFIG_DIR)]))"],
         isolatedHome: true,

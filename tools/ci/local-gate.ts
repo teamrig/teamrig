@@ -1,11 +1,10 @@
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { readTextIfPresent } from '../lib/files.ts';
 import { createGit, type Git } from '../lib/git.ts';
-import { errorCode } from '../../src/core/guards.ts';
 import { parsePassRecord, type PassRecord } from '../../src/push-guard/pass-record.ts';
+import { type CheckLimits, type CheckRun, machineLimits, runProgram, runSpecs } from './check-run.ts';
 import { type CheckScope, recordPathOf, recordPathsFor } from './check-scope.ts';
 import { protectedPushRefusal } from './protected-refs.ts';
 
@@ -38,23 +37,18 @@ export interface LocalCheck {
    * never starts. For a program that passes over a missing file, as `node --test` does while it finds another (T8077).
    */
   readonly needs?: readonly string[];
-}
-
-export interface CheckRun {
-  /** The exit code; null when the program did not start or was killed. */
-  readonly status: number | null;
-  /** True when the program did not start because it is not installed (not found). */
-  readonly missing?: boolean;
-  /** Its stdout, then its stderr. */
-  readonly output: string;
-  readonly ms: number;
+  /**
+   * Spec files, each added to `argv` in a run of its own, so one that hangs is ended at its own limit and named while the
+   * others finish (T8191).
+   */
+  readonly specs?: readonly string[];
 }
 
 export interface GateDeps {
   /** git in the repo root. */
   readonly git: Git;
   readonly root: string;
-  readonly run: (check: LocalCheck) => CheckRun;
+  readonly run: (check: LocalCheck) => Promise<CheckRun>;
   /** A file's text, or undefined when there is none. */
   readonly readText: (path: string) => string | undefined;
   /** Writes a file, creating its folder. */
@@ -112,15 +106,17 @@ export async function proveHead(checks: readonly LocalCheck[], deps: GateDeps, s
 
   const ran: string[] = [];
   for (const check of checks) {
-    const result = deps.run(check);
+    const result = await deps.run(check);
     if (result.missing === true && check.skipWhenAbsent !== undefined && scope !== 'full') {
       deps.out(`skip: ${check.name} (${check.argv[0]} is not installed): ${check.skipWhenAbsent}`);
       continue;
     }
     if (result.status !== 0) {
-      deps.out(`FAIL: ${check.name} (exit ${result.status ?? 'none: it did not start or was killed'}, ${seconds(result.ms)})`);
+      const how = result.stopped === undefined ? `exit ${result.status ?? 'none: it did not start or was killed'}` : `stopped: ${result.stopped}`;
+      deps.out(`FAIL: ${check.name} (${how}, ${seconds(result.ms)})`);
       deps.out(result.output.trimEnd());
-      return { passed: false, reason: `${check.name} failed on tree ${short(tree)}` };
+      const why = result.stopped === undefined ? '' : `: ${result.stopped}, so it was stopped`;
+      return { passed: false, reason: `${check.name} failed on tree ${short(tree)}${why}` };
     }
     deps.out(`pass: ${check.name} (${seconds(result.ms)})`);
     ran.push(check.name);
@@ -207,35 +203,36 @@ export function isolatedEnv(env: NodeJS.ProcessEnv, home: string): NodeJS.Proces
   return { ...env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, '.claude') };
 }
 
-const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
-
 /** The files the check needs that are not in the checkout. */
 function goneFiles(root: string, check: LocalCheck): string[] {
   return (check.needs ?? []).filter((path) => statSync(join(root, path), { throwIfNoEntry: false })?.isFile() !== true);
 }
 
-/** Runs checks as child processes from the repo root, capturing their output; one that lacks a file it needs fails unrun. */
-export function spawnChecks(root: string, env: NodeJS.ProcessEnv): (check: LocalCheck) => CheckRun {
-  return (check) => {
+/**
+ * Runs checks as child processes from the repo root, capturing their output, each one ended past its limit; one that
+ * lacks a file it needs fails unrun.
+ */
+export function spawnChecks(root: string, env: NodeJS.ProcessEnv, limits: CheckLimits = machineLimits()): (check: LocalCheck) => Promise<CheckRun> {
+  return async (check) => {
     const gone = goneFiles(root, check);
     if (gone.length > 0) return { status: 1, output: gone.map((path) => `${path} is not in the checkout, and this check needs it\n`).join(''), ms: 0 };
     const home = check.isolatedHome === true ? mkdtempSync(join(tmpdir(), 'teamrig-local-home-')) : undefined;
     try {
       if (home !== undefined) mkdirSync(join(home, '.claude'));
       const [program, ...args] = check.argv;
-      const started = Date.now();
-      const result = spawnSync(program === 'node' ? process.execPath : program, args, {
-        cwd: check.cwd === undefined ? root : join(root, check.cwd),
-        env: home === undefined ? env : isolatedEnv(env, home),
-        encoding: 'utf8',
-        maxBuffer: MAX_OUTPUT_BYTES,
-        windowsHide: true,
-      });
-      const failed = result.error === undefined ? '' : `${program} did not start: ${result.error.message}\n`;
-      const output = `${failed}${result.stdout ?? ''}${result.stderr ?? ''}`;
-      const ms = Date.now() - started;
-      if (result.error === undefined) return { status: result.status, output, ms };
-      return errorCode(result.error) === 'ENOENT' ? { status: null, missing: true, output, ms } : { status: null, output, ms };
+      const run = (added: readonly string[], idleMs: number): Promise<CheckRun> =>
+        runProgram(
+          {
+            program: program === 'node' ? process.execPath : program,
+            args: [...args, ...added],
+            cwd: check.cwd === undefined ? root : join(root, check.cwd),
+            env: home === undefined ? env : isolatedEnv(env, home),
+            idleMs,
+          },
+          limits,
+        );
+      if (check.specs === undefined) return await run([], limits.checkIdleMs);
+      return await runSpecs(check.specs, (file) => run([file], limits.specIdleMs), limits.lanes);
     } finally {
       if (home !== undefined) rmSync(home, { recursive: true, force: true });
     }

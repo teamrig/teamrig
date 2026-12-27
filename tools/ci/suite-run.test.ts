@@ -27,6 +27,9 @@ class FakeSuiteChild extends EventEmitter implements WatchedChild {
     this.signals.push(signal);
     return true;
   }
+
+  /** The fake holds no process open, so there is nothing to let go. */
+  unref(): void {}
 }
 
 /** A stream that keeps what is written to it. */
@@ -98,7 +101,9 @@ async function settled(promise: Promise<SuiteEnd>): Promise<boolean> {
 }
 
 describe('watchSuite', () => {
-  it('echoes stdout and stderr as they come and reports the exit status', async () => {
+  it('echoes stdout and stderr as they come and reports the exit status', async (t) => {
+    // A real limit can pass while a loaded host stalls this file; the held kill is never released, so the watch would never end.
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const child = new FakeSuiteChild(4321);
     const echo = echoes();
     const held = heldKill();

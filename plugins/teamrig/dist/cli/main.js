@@ -4568,7 +4568,7 @@ var KIT_VERSION;
 var init_version3 = __esm({
   "plugins/teamrig/dist/core/version.js"() {
     "use strict";
-    KIT_VERSION = "0.608.0";
+    KIT_VERSION = "0.608.1";
   }
 });
 
@@ -34455,8 +34455,19 @@ function watchSilence(child, idleMs, kill, onOutput, cpu, started2 = () => true)
     let closed = false;
     let silentMs = 0;
     let heardCount = 0;
+    let grace;
+    const letGo = () => {
+      child.stdout.destroy();
+      child.stderr.destroy();
+      child.unref();
+      resolve39({ kind: "idle", silentMs });
+    };
     const stop2 = () => {
-      killed2 = kill(child);
+      killed2 = kill(child).then(() => {
+        if (!closed) {
+          grace = setTimeout(letGo, CLOSE_GRACE_MS);
+        }
+      });
     };
     const onIdle = () => {
       silentMs += idleMs;
@@ -34511,11 +34522,12 @@ function watchSilence(child, idleMs, kill, onOutput, cpu, started2 = () => true)
     child.once("close", (code2, signal) => {
       closed = true;
       clearTimeout(timer);
+      clearTimeout(grace);
       void (killed2 ?? Promise.resolve()).then(() => resolve39(killed2 === void 0 ? { kind: "closed", code: code2, signal } : { kind: "idle", silentMs }));
     });
   });
 }
-var BUSY_STRETCH;
+var BUSY_STRETCH, CLOSE_GRACE_MS;
 var init_silence = __esm({
   "plugins/teamrig/dist/test-run/silence.js"() {
     "use strict";
@@ -34523,6 +34535,7 @@ var init_silence = __esm({
     init_lock();
     init_cpu();
     BUSY_STRETCH = 3;
+    CLOSE_GRACE_MS = 1e4;
   }
 });
 

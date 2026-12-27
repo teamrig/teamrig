@@ -151,7 +151,7 @@ function commitShape(base: string): readonly LocalCheck[] {
  */
 export function shortChecks(base: string, witnesses: readonly string[], buildChanged: boolean): readonly LocalCheck[] {
   const witness: readonly LocalCheck[] =
-    witnesses.length === 0 ? [] : [{ name: 'CI witness specs', argv: ['node', '--test', ...witnesses], needs: witnesses }];
+    witnesses.length === 0 ? [] : [{ name: 'CI witness specs', argv: ['node', '--test'], specs: witnesses, needs: witnesses }];
   return [...commitChecks(base), ...witness, ...(buildChanged ? [...BUILD, PLUGIN_TESTS] : [])];
 }
 
@@ -163,7 +163,7 @@ export function shortChecks(base: string, witnesses: readonly string[], buildCha
  */
 export function gateChecks(base: string, specs: readonly string[]): readonly LocalCheck[] {
   const own = prePushChecks(base);
-  return specs.length === 0 ? own : [...own, { name: 'gate specs', argv: ['node', '--test', ...specs] }];
+  return specs.length === 0 ? own : [...own, { name: 'gate specs', argv: ['node', '--test'], specs }];
 }
 
 /**
