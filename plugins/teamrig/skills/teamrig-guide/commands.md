@@ -9089,8 +9089,8 @@ with `host CPU still busy: ...`). A heavy step of one of `delivery.queue.allCore
 since a suite still starting its workers reads idle (`every core taken (delivery.queue.allCoreKinds) by ...`, refused
 with `every core still taken by ...`); `[]` turns that off. A small step, or a heavy one with no other heavy step beside it, waits while less than
 `delivery.queue.busyIdleCpuPct` (10) of the CPU is idle, whatever program keeps it busy (`host CPU 4% idle, 10% needed
-(delivery.queue.busyIdleCpuPct)`), for `delivery.queue.cpuWaitMinutes` (5) at most from its first such wait, then
-starts anyway; a step that takes the whole host looks only when no step shares it, and a git hook's step under its own
+(delivery.queue.busyIdleCpuPct)`), for `delivery.queue.cpuWaitMinutes` (5) at most, one wait for the whole line from
+its first; then steps start anyway, with no new wait for 30 minutes; a step that takes the whole host looks only when no step shares it, and a git hook's step under its own
 step's lock never looks. `busyIdleCpuPct` 0 turns this wait off, `heavyIdleCpuPct` 0 both CPU checks. With `serial`, or with `--exclusive`, it
 takes the lock instead and holds it while it waits for every step sharing the host to end, so a step that must run
 alone still does, and no new share is let in meanwhile; a merge and a deploy always take the whole host this way. It

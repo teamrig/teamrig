@@ -20,6 +20,7 @@ import { JERUSALEM } from '../testing/zone.ts';
 import type { AdmissionRules, AdmissionSource } from './admission.ts';
 import { fixedAdmission, SettableAdmission } from '../testing/fixed-admission.ts';
 import type { OpenCharge } from './class-turns.ts';
+import { CPU_PASS_MS } from './cpu-wait-file.ts';
 import { CpuGate, type CpuGateConfig } from './cpu.ts';
 import {
   busyText,
@@ -2501,6 +2502,36 @@ describe('HostLock on a host another program keeps busy (T7734)', () => {
       assert.deepEqual([taking.kind, clock.sleeps], ['taken', []]);
     });
   }
+
+  /** The minutes each of alpha's `count` small steps waited, one started after the other. */
+  async function waitsOf(lock: HostLock, clock: FakeClock, count: number): Promise<number[]> {
+    const waits: number[] = [];
+    for (let step = 0; step < count; step += 1) {
+      const from = clock.now();
+      const taking = await lock.acquire('alpha', 'heavy: specs', 60 * 60_000, 30_000, () => undefined, { need: SMALL, request: REQUEST });
+      assert.equal(taking.kind, 'taken');
+      waits.push((clock.now() - from) / 60_000);
+    }
+    return waits;
+  }
+
+  it('makes four steps in line on a host with no idle CPU wait one bound in all, not one each', async () => {
+    const cpu = new FakeHostCpu(0);
+    const { clock, lock } = world({}, undefined, new FakeHostMemory(64_000), { ...PIPELINE, maxSmallParallel: 8, perSessionRunning: 0 }, cpu);
+    assert.deepEqual(await waitsOf(lock, clock, 4), [CPU_GATE.cpuWaitMinutes, 0, 0, 0]);
+  });
+
+  it('waits again once the pass after the bound is over, and once a look found the CPU idle', async () => {
+    const cpu = new FakeHostCpu(0);
+    const { files, clock, lock } = world({}, undefined, new FakeHostMemory(64_000), { ...PIPELINE, maxSmallParallel: 8, perSessionRunning: 0 }, cpu);
+    const first = await waitsOf(lock, clock, 1);
+    clock.advance(CPU_PASS_MS);
+    const afterPass = await waitsOf(lock, clock, 1);
+    clock.advance(CPU_PASS_MS);
+    cpu.idles(0, 50);
+    await waitsOf(lock, clock, 1);
+    assert.deepEqual([first, afterPass, files.get(`${PATH}.cpu-wait`)], [[5], [5], undefined]);
+  });
 
   it('starts a waiting step as soon as enough of the CPU is idle', async () => {
     const { clock, lock } = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(10).idles(5, 9));

@@ -1453,7 +1453,7 @@ export interface QueueConfig {
    * wait off.
    */
   readonly busyIdleCpuPct: number;
-  /** The longest a queued step waits on busyIdleCpuPct, counted from its first such wait; it then starts on the busy host. */
+  /** The longest the line waits on busyIdleCpuPct in all, counted from its first such wait; its steps then start on the busy host for 30 minutes without another. */
   readonly cpuWaitMinutes: number;
   /**
    * The kinds of queued step (`teamrig queue --kind`) whose runner starts a worker per core, such as a test suite or a

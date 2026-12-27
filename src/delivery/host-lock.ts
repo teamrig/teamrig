@@ -9,6 +9,7 @@ import { KIT_VERSION } from '../core/version.ts';
 import type { TimeZone } from '../core/zone.ts';
 import { AdmitFile } from './admit-file.ts';
 import { admissionOrder, classOf, placeInLine, type AdmissionRules, type AdmissionSource } from './admission.ts';
+import { CpuWaitFile } from './cpu-wait-file.ts';
 import { startIdleOfLook, type CpuGate, type CpuLook, type CpuShort, type StartIdleCpu } from './cpu.ts';
 import { charge, DEFAULT_EXPECTED_MINUTES, EMPTY_TURNS, endedAtOf, endedText, isNewerTurns, parseTurns, settle, turnsFor, turnsText, type OpenCharge, type TurnsState } from './class-turns.ts';
 import { shortText, type CommitShort, type MemoryGate, type MemoryLook, type MemoryShort } from './memory-gate.ts';
@@ -131,8 +132,9 @@ interface OwnTicket {
   /** What its step last waited on, which its refusal names when its ticket ran out before its last look (T7777). */
   waitedOn: LockWait;
   /**
-   * When it first waited on a busy host's CPU (T7734), which bounds that wait; undefined before. Not its `waitingOn`'s
-   * `since`, which starts again each time the cause flips to memory and back.
+   * When it first waited on a busy host's CPU (T7734), which bounds that wait where the line's own ({@link CpuWaitFile})
+   * cannot be kept; undefined before. Not its `waitingOn`'s `since`, which starts again each time the cause flips to
+   * memory and back.
    */
   cpuWaitSince: number | undefined;
 }
@@ -342,7 +344,7 @@ export interface SmallCapWait {
 /**
  * A step first in line while the host's CPU is too busy for it ({@link CpuShort}): a heavy one below the heavy cap
  * beside the heavy steps already sharing the host (`running`, T2700, `delivery.queue.heavyIdleCpuPct`), or any other,
- * `running` empty (T7734, `delivery.queue.busyIdleCpuPct`), which waits at most `delivery.queue.cpuWaitMinutes`.
+ * `running` empty (T7734, `delivery.queue.busyIdleCpuPct`), whose line waits at most `delivery.queue.cpuWaitMinutes`.
  */
 export interface CpuWait extends CpuShort {
   readonly running: readonly HostShare[];
@@ -1076,6 +1078,7 @@ export class HostLock {
   private readonly queue: string;
   private readonly shared: string;
   private readonly admit: AdmitFile;
+  private readonly cpuWait: CpuWaitFile;
   private readonly turns: string;
   private readonly ended: string;
   private readonly away: string;
@@ -1090,6 +1093,7 @@ export class HostLock {
     this.away = `${path}.away`;
     this.status = `${path}.status`;
     this.admit = new AdmitFile(`${path}.admit`, ports);
+    this.cpuWait = new CpuWaitFile(`${path}.cpu-wait`, ports);
     this.turns = `${path}.turns.json`;
     this.ended = `${path}.ended`;
     this.ttlMs = ttlMs;
@@ -1954,18 +1958,28 @@ export class HostLock {
   }
 
   /**
-   * The CPU gate's look for a step no other heavy one runs beside (T7734). It waits at most the gate's `busyWaitMs` from
-   * its first such wait, then goes in unread: a host the day's other work keeps busy would else never ship. Undefined
-   * once that ran out, and for a lock with no gate.
+   * The CPU gate's look for a step no other heavy one runs beside (T7734). The line waits at most the gate's
+   * `busyWaitMs` in all, from its first such wait, then its steps go in unread for a while ({@link CpuWaitFile}): a host
+   * the day's other work keeps busy would else never ship. Undefined once that ran out, and for a lock with no gate.
    */
   private async lookAtBusyCpu(ticket: OwnTicket): Promise<CpuLook | undefined> {
     const { cpu, clock } = this.ports;
-    if (cpu === undefined || (ticket.cpuWaitSince !== undefined && clock.now() - ticket.cpuWaitSince >= cpu.busyWaitMs)) {
+    if (cpu === undefined) {
+      return undefined;
+    }
+    const lineSince = await this.cpuWait.since(cpu.busyWaitMs);
+    const since = lineSince ?? ticket.cpuWaitSince;
+    if (since !== undefined && clock.now() - since >= cpu.busyWaitMs) {
       return undefined;
     }
     const look = await cpu.busyLook();
     if (look.kind === 'cpu') {
       ticket.cpuWaitSince ??= clock.now();
+      if (lineSince === undefined) {
+        await this.cpuWait.begin(ticket.cpuWaitSince);
+      }
+    } else if (lineSince !== undefined) {
+      await this.cpuWait.end();
     }
     return look;
   }

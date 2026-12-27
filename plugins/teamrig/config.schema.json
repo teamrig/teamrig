@@ -1141,7 +1141,7 @@
               "default": 10
             },
             "cpuWaitMinutes": {
-              "description": "The longest a queued step waits on busyIdleCpuPct, counted from its first such wait; it then starts on the busy host.",
+              "description": "The longest the line waits on busyIdleCpuPct in all, counted from its first such wait; its steps then start on the busy host for 30 minutes without another.",
               "type": "integer",
               "minimum": 0,
               "maximum": 1440,
