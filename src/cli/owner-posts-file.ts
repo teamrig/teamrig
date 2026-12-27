@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import type { KitConfig } from '../config/types.ts';
 import { isRecord } from '../core/guards.ts';
+import { onLocalDrive } from '../core/local-drive.ts';
 import { unseenCounts, withUnseenShown } from '../core/printable.ts';
 import { cardDigest, type DigestedCard } from '../register/card-digest.ts';
 import { POSTS_FLAG } from '../register/card.ts';
@@ -21,6 +22,9 @@ const BYTE_ORDER_MARK = '\ufeff';
 /** What stands before each line of a post's text, so no line of the text reads as one of teamrig's own. */
 const TEXT_MARGIN = '  | ';
 
+/** Two slashes of either kind at the start: a share or a device on Windows. */
+const SHARE_START = /^[\\/]{2}/;
+
 /** A file's text and the sha256 of the very bytes it was read from. */
 interface ReadText {
   readonly text: string;
@@ -28,12 +32,16 @@ interface ReadText {
 }
 
 /**
- * The file at `path`, read once, so the bytes hashed are the bytes shown. One the secret guard keeps is refused before
- * it is read, and so is, after it, one that is missing, not plain UTF-8, or blank. A byte-order mark is refused and
- * not dropped, as the hash covers the text as it goes out. A refusal names the file as `what`, never its path or its
- * text, which may be about a private thread (tr-security's C7).
+ * The file at `path`, read once, so the bytes hashed are the bytes shown. Refused before anything opens it: one off
+ * this host's drives, as the read would connect, as the user, to a host the list chose, and one the secret guard keeps.
+ * Refused after the read: one that is missing, not plain UTF-8, or blank. A byte-order mark is refused and not dropped,
+ * as the hash covers the text as it goes out. A refusal names the file as `what`, never its path or its text, which
+ * may be about a private thread (tr-security's C7).
  */
 async function readText(runtime: CliRuntime, config: KitConfig, path: string, what: string): Promise<ReadText> {
+  if (!onLocalDrive(path, runtime.platform)) {
+    throw new RefusedError(`${what} is not on one of this host's drives: copy the file to one and name it there`);
+  }
   if (secretRulesOf(config.secretGuard, runtime.userHome, runtime.platform, secretFilesOf(runtime)).paths.listed(path)) {
     throw new RefusedError(`${what} is a file the secret guard keeps (secretGuard.paths): it is never read or posted`);
   }
@@ -52,6 +60,14 @@ async function readText(runtime: CliRuntime, config: KitConfig, path: string, wh
     throw new RefusedError(`${what} is blank`);
   }
   return { text, sha256: sha256Of(bytes) };
+}
+
+/**
+ * The absolute path of the file `typed` names from the caller's folder. A share's path stays as typed, so readText
+ * refuses it on every host: off Windows, resolving it would fold its two slashes into a path of this host.
+ */
+function pathOf(runtime: CliRuntime, typed: string): string {
+  return SHARE_START.test(typed) ? typed : resolve(runtime.cwd, typed);
 }
 
 /** The file's bytes; a failed read is refused in this module's words, as the system's error quotes the path. */
@@ -98,7 +114,7 @@ export async function ownerPostsPin(runtime: CliRuntime, config: KitConfig, type
     throw new UsageError(`${POSTS_FLAG} needs the path of the file that lists the posts`);
   }
   const what = `the ${POSTS_FLAG} list`;
-  const list = jsonOf((await readText(runtime, config, resolve(runtime.cwd, typed), what)).text);
+  const list = jsonOf((await readText(runtime, config, pathOf(runtime, typed), what)).text);
   if (!isRecord(list) || !Array.isArray(list['posts'])) {
     throw new RefusedError(`${what} needs posts as a list`);
   }
@@ -129,7 +145,7 @@ async function pinnedRow(runtime: CliRuntime, config: KitConfig, row: unknown, w
   if (typeof file !== 'string' || file.trim() === '') {
     throw new RefusedError(`${what} needs file: the path of the file that holds its text`);
   }
-  const path = resolve(runtime.cwd, file);
+  const path = pathOf(runtime, file);
   const { sha256 } = await readText(runtime, config, path, `${what}'s text`);
   return { ...row, file: path, sha256 };
 }

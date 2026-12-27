@@ -2,14 +2,16 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import type { FileBytes } from '../core/file-bytes.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { cardDigest } from '../register/card-digest.ts';
 import type { DecisionCard } from '../register/card.ts';
 import type { OwnerPosts } from '../register/owner-posts.ts';
 import { readEvents } from '../register/snapshot.ts';
 import { TEST_CARD, TEST_CARD_FLAGS } from '../testing/card.ts';
-import { APP, CliHarness, EVENTS_PATH, type CliResult } from '../testing/cli-harness.ts';
+import { APP, CliHarness, EVENTS_PATH, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { ok } from '../testing/hired-team.ts';
+import { memoryFileBytes } from '../testing/memory-files.ts';
 import { EXIT } from './runtime.ts';
 
 const LIST = join(APP, 'private-list.json');
@@ -21,6 +23,14 @@ const BACKSLASH = String.fromCodePoint(0x5c);
 const RLO = String.fromCodePoint(0x202e);
 const ZERO_WIDTH = String.fromCodePoint(0x200b);
 const BYTE_ORDER_MARK = String.fromCodePoint(0xfeff);
+
+/** A text on another host's share, in both slashes, and by its device path. */
+const SHARES: readonly string[] = [
+  `${BACKSLASH}${BACKSLASH}host${BACKSLASH}share${BACKSLASH}private-reply.md`,
+  '//host/share/private-reply.md',
+  `${BACKSLASH}${BACKSLASH}?${BACKSLASH}UNC${BACKSLASH}host${BACKSLASH}share${BACKSLASH}private-reply.md`,
+];
+const OFF_HOST = "is not on one of this host's drives: copy the file to one and name it there";
 
 const ROW: JsonRecord = {
   tracker: 'forge',
@@ -46,8 +56,19 @@ async function team(text = TEXT): Promise<CliHarness> {
 }
 
 /** `set T1` on the owner's approval, with `--posts <typed>`. */
-function ask(kit: CliHarness, typed = 'private-list.json'): Promise<CliResult> {
-  return kit.run(['set', 'T1', '--status', 'waiting', '--waits', 'approval:owner', '--note', 'the reply', ...TEST_CARD_FLAGS, '--posts', typed, '--session', 'lead']);
+function ask(kit: CliHarness, typed = 'private-list.json', options: RunOptions = {}): Promise<CliResult> {
+  return kit.run(['set', 'T1', '--status', 'waiting', '--waits', 'approval:owner', '--note', 'the reply', ...TEST_CARD_FLAGS, '--posts', typed, '--session', 'lead'], options);
+}
+
+/** The bytes of `kit`'s files, with the path of each read kept in `reads`. */
+function countedBytes(kit: CliHarness): { readonly fileBytes: FileBytes; readonly reads: string[] } {
+  const bytes = memoryFileBytes(kit.files);
+  const reads: string[] = [];
+  const read: FileBytes['read'] = (path) => {
+    reads.push(path);
+    return bytes.read(path);
+  };
+  return { fileBytes: { ...bytes, read }, reads };
 }
 
 /** `ask` with LIST holding `list` as JSON. */
@@ -155,6 +176,24 @@ describe('set --posts: a text nobody could check is refused', () => {
   });
 });
 
+describe("--posts: a path off this host's drives is refused before any read (T8018)", () => {
+  it('refuses the list with nothing read, and a text with only the list read, on set and on update', async () => {
+    const kit = await team();
+    ok(await askWith(kit, { posts: [ROW] }));
+    const { fileBytes, reads } = countedBytes(kit);
+    const update = (typed: string): Promise<CliResult> => kit.run(['update', 'T1', '--posts', typed, '--session', 'lead'], { fileBytes });
+    for (const share of SHARES) {
+      await assertRefusal(kit, () => ask(kit, share, { fileBytes }), `the --posts list ${OFF_HOST}`);
+      await assertRefusal(kit, () => update(share), `the --posts list ${OFF_HOST}`);
+      assert.deepEqual(reads, []);
+      await kit.files.write(LIST, JSON.stringify({ posts: [{ ...ROW, file: share }] }));
+      await assertRefusal(kit, () => ask(kit, 'private-list.json', { fileBytes }), `post 1's text ${OFF_HOST}`);
+      await assertRefusal(kit, () => update('private-list.json'), `post 1's text ${OFF_HOST}`);
+      assert.deepEqual(reads.splice(0), [LIST, LIST]);
+    }
+  });
+});
+
 describe('update --posts: a card edit pins the texts again', () => {
   it('replaces the posts of a waiting card alone, so the digest read before no longer answers it', async () => {
     const kit = await team();
@@ -239,6 +278,24 @@ describe('owner decide on a card with posts: the whole text is shown before the 
     await assertRefusal(kit, () => kit.run(['owner', 'decide', 'T1', '--decline', '--read', digest]), changed);
     await kit.files.remove(REPLY);
     await assertRefusal(kit, () => kit.run(['owner', 'decide', 'T1', '--approve', '--read', digest]), "post 1's text: no file is there");
+  });
+});
+
+describe("owner decide on a card with posts: a text off this host's drives (T8018)", () => {
+  it('refuses any answer to a card already written with one, with nothing read', async () => {
+    for (const share of SHARES) {
+      const { kit } = await asked();
+      const written = kit.files.get(EVENTS_PATH) ?? '';
+      const moved = written.replaceAll(JSON.stringify(REPLY), JSON.stringify(share));
+      assert.notEqual(moved, written);
+      await kit.files.write(EVENTS_PATH, moved);
+      const digest = digestOf(postsOf(kit));
+      const { fileBytes, reads } = countedBytes(kit);
+      for (const answer of ['--approve', '--decline']) {
+        await assertRefusal(kit, () => kit.run(['owner', 'decide', 'T1', answer, '--read', digest], { fileBytes }), `post 1's text ${OFF_HOST}`);
+      }
+      assert.deepEqual(reads, []);
+    }
   });
 });
 

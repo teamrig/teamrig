@@ -53,6 +53,7 @@ or take it to the lead.
 | `REFUSED post 1 goes to a private place, so its card stands only on a task kept local: first teamrig update T1 --ref "local: <why>"` | Run the command it names, then set the card again: an advisory's post is asked for only on a task no tracker shows. |
 | `REFUSED post 1 of T1's card goes to a private place, so T1 keeps its "local:" ref while the card asks for it` | Leave the ref, or take the post off the card first. |
 | `REFUSED T1's card lists posts, so its answer needs --read <cardDigest>, the digest of the card that was read: ...` | The owner reads the texts `owner decide` prints and answers with the digest under them. |
+| `REFUSED post 1's text is not on one of this host's drives: ...` (or `the --posts list ...`) | teamrig opens no network share or device path for a post. Copy the file to a drive of this host, name it there and set the card again. |
 | `REFUSED post 1's text changed since the card was written: ...` | The text file was edited after the card was set: set the card again with `--posts`; a security-related card then needs a new verdict. |
 | `REFUSED T3 has not started, so it does not wait on T2: it stays open, planned after it (teamrig update T3 --after T2)` (or `stays waiting`, for one waiting since before it started) | Leave its status and plan it: `teamrig update T3 --after T2`. |
 | `REFUSED T3 is done, so it waits on nothing: reopen it (teamrig set T3 --status in-progress), then set it waiting on T2` (or `is dropped`) | Reopen it with `--status in-progress`, then set it waiting on T2. |
