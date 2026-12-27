@@ -203,16 +203,42 @@ function shortList(rows: readonly TaskRow[], names: LevelNames): string[] {
   const grouped = groupUnderFeatures([...rows].sort(byRowPlanOrder));
   const tops = grouped.filter(({ depth }) => depth === 0).map(({ row }) => row);
   const nextTop = new Map(tops.map((row, index) => [row, tops[index + 1]]));
-  const lines = ({ row, depth }: GroupedRow<TaskRow>) => {
+  const linesOf = ({ row, depth }: GroupedRow<TaskRow>): ShortLine[] => {
     const ahead = depth === 0 ? aheadText(row, nextTop.get(row)) : '';
-    const steps = openSubtaskLines(row.task, '  '.repeat(depth + 1));
-    return [`${'  '.repeat(depth)}${formatShortTask(row.task, SHORT_TITLE_CHARS, row.team, row.tree, names)}${ahead}`, ...steps];
+    const steps = openSubtaskLines(row.task, '  '.repeat(depth + 1), SHORT_TITLE_CHARS);
+    return [
+      { kind: 'task', text: `${'  '.repeat(depth)}${formatShortTask(row.task, SHORT_TITLE_CHARS, row.team, row.tree, names)}${ahead}` },
+      ...steps.map((text): ShortLine => ({ kind: 'subtask', text })),
+    ];
   };
+  const head = [`LIST ${rows.length} task(s)${ownerCount}${hint}`, ...summary].map((text): ShortLine => ({ kind: 'head', text }));
+  const lines = [...head, ...grouped.flatMap(linesOf)];
   return fitBudget(
-    [`LIST ${rows.length} task(s)${ownerCount}${hint}`, ...summary, ...grouped.flatMap(lines)],
+    lines.map(({ text }) => text),
     SHORT_FORM_CHARS,
-    (left) => `+${left} more (--all lists every task in full)`,
+    (left) => `+${leftOutText(lines.slice(lines.length - left))} (--all lists every task in full)`,
   );
+}
+
+/** A line of the short `list`: its head (the `LIST` line and the owners' counts), a task's row, or an open subtask under one. */
+interface ShortLine {
+  readonly kind: 'head' | 'task' | 'subtask';
+  readonly text: string;
+}
+
+/**
+ * What the short `list` leaves out, `left` being its lines from the cut on: `12 more` tasks, a task's subtasks going
+ * uncounted with it, and `3 more subtask(s) of the last task shown` when the cut falls among those (T5202).
+ */
+function leftOutText(left: readonly ShortLine[]): string {
+  const tasks = left.filter(({ kind }) => kind === 'task').length;
+  const nextTask = left.findIndex(({ kind }) => kind === 'task');
+  const subtasks = left.slice(0, nextTask === -1 ? left.length : nextTask).filter(({ kind }) => kind === 'subtask').length;
+  const ofLast = `${subtasks} more subtask(s) of the last task shown`;
+  if (subtasks === 0) {
+    return `${tasks} more`;
+  }
+  return tasks === 0 ? ofLast : `${tasks} more, and ${ofLast}`;
 }
 
 /** `check`: every flag in full with `all`, else the short form. */

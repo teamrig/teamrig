@@ -821,9 +821,10 @@ NOTE web has an inbox line: security audited the hand step C:/work/steps/grant-r
 Lists tasks, most valuable first, in plan order: pinned, band, can move, score, then in progress, effective due date (undated last), what
 it unblocks, in the week plan in force, size, then id (tasks.md, Plan order). By default only
 active tasks (open, in progress, verifying, waiting), in a short form within 3,000 characters: a count per owner
-when there are several, then one short row per task (its title cut to 60 characters) and `+N more` for the rows
+when there are several, then one short row per task (its title cut to 60 characters) and `+N more` for the tasks
 left out. `--all` prints every field of every task. Either way, a task's open
-[subtasks](#teamrig-subtask-add) follow its row, two spaces deeper (`  T5.2 Ship it`). A task's effective due is its own due date, or the earlier one
+[subtasks](#teamrig-subtask-add) follow its row, two spaces deeper (`  T5.2 Ship it`); the short form cuts their
+titles too, and its last line says how many the cut left out of the last task shown. A task's effective due is its own due date, or the earlier one
 of an active task that needs it (planned after it or waiting on it), so the work a dated task needs comes first;
 `--due-before` reads it too. A parked task stays out of every list but `--parked`: an open task holding a class other
 than the roadmap and maintenance ones, quiet for [priorities.parkAfterDays] days, with no pin, not critical, not the human's

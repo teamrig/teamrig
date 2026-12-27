@@ -497,9 +497,12 @@ function descriptionLines(description: string): string[] {
   return sections.length === 0 ? labelledLines('description', description) : sections.flatMap(({ name, text }) => labelledLines(name, text));
 }
 
-/** Each open step of `task` (T5202) as `<indent>T5.2 <title>`, in number order: what is left of it. */
-export function openSubtaskLines(task: Task, indent: string): string[] {
-  return openSubtasks(task.subtasks).map(({ n, title }) => `${indent}${task.id}.${n} ${title}`);
+/**
+ * Each open step of `task` (T5202) as `<indent>T5.2 <title>`, in number order: what is left of it; each title whole, or
+ * cut to `titleChars` characters when given.
+ */
+export function openSubtaskLines(task: Task, indent: string, titleChars?: number): string[] {
+  return openSubtasks(task.subtasks).map(({ n, title }) => `${indent}${task.id}.${n} ${titleChars === undefined ? title : cut(title, titleChars)}`);
 }
 
 /**
