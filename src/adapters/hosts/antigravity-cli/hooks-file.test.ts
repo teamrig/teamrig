@@ -139,7 +139,7 @@ describe('antigravityHooksFile on the shipped hooks file', () => {
   it('names no Claude Code tool in a matcher, and keeps a hook with no matcher on every tool', () => {
     const matchers = [...(group?.PreToolUse ?? []), ...(group?.PostToolUse ?? [])].map((entry) => entry.matcher);
     for (const matcher of matchers) {
-      assert.doesNotMatch(matcher, /Bash|PowerShell|Read|Grep|Write|Edit|SendMessage|Agent|Task|AskUserQuestion/u);
+      assert.doesNotMatch(matcher, /Bash|PowerShell|Monitor|Read|Grep|Write|Edit|SendMessage|Agent|Task|AskUserQuestion/u);
     }
     assert.deepEqual(group?.PreToolUse?.map((entry) => entry.matcher).slice(0, 2), ['run_command', 'view_file|read_file|grep_search']);
     assert.ok(group?.PostToolUse?.some((entry) => entry.matcher === '*'));
@@ -151,8 +151,9 @@ describe('antigravityHooksFile on the shipped hooks file', () => {
     assert.deepEqual(after.flatMap((entry) => entry.hooks.flatMap((hook) => hooksOf(hook.command))), ['secret-redact']);
   });
 
-  it('keeps every shipped tool hook, as each of its matchers names a tool agy has', () => {
-    assert.deepEqual(skipped.filter((entry) => entry.reason === 'tool agy lacks'), []);
+  it('keeps every shipped tool hook whose matcher names a tool agy has, which only the Monitor row does not (T7670)', () => {
+    const lacking = skipped.filter((entry) => entry.reason === 'tool agy lacks');
+    assert.deepEqual(lacking.map(({ event, matcher }) => ({ event, matcher })), [{ event: 'PreToolUse', matcher: 'Monitor' }]);
   });
 
   it('lists what it left out, each with its reason', () => {

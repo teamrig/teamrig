@@ -25,6 +25,12 @@
         ]
       },
       {
+        "matcher": "Monitor",
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/dist/cli/guard-main.js", "hook", "guards", "push-guard", "package-guard", "secret-guard", "db-write-guard", "exec-guard", "pass-record-guard", "install-guard", "service-role-guard", "--answer-within", "90", "--host", "claude-code"], "timeout": 120 }
+        ]
+      },
+      {
         "matcher": "Read|Grep",
         "hooks": [
           { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/dist/cli/guard-main.js", "hook", "secret-guard", "--answer-within", "90", "--host", "claude-code"], "timeout": 120 }
