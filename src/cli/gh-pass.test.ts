@@ -218,6 +218,33 @@ describe('ghPass: the key of the owner a gh call reaches (T4897)', () => {
     }
   });
 
+  it('refuses a call whose help flag may be off, before any key is read (T7103)', async () => {
+    for (const line of ['pr --help=false merge 5 -R acme/web', 'pr --help merge 5 --help=false -R acme/web', '--help pr merge 5 --help=false -R acme/web']) {
+      const { programs, credentials, ports } = setup();
+      refusalOf(await ghPass(line.split(' '), ports));
+      assert.equal(programs.ghRuns().length, 0, line);
+      assert.deepEqual(credentials.reads, [], line);
+    }
+    for (const [line, why] of [
+      ['pr --help=false checkout 5 -R globex/api', /before its command may hide which command it is/u],
+      ['pr --help checkout 5 --help=false -R globex/api', /may turn its help flag off/u],
+    ] as const) {
+      const { programs, credentials, ports } = setup({ github: { kind: 'none' } });
+      assert.match(refusalOf(await ghPass(line.split(' '), ports)), why, line);
+      assert.equal(programs.ghRuns().length, 0, line);
+      assert.deepEqual(credentials.reads, [], line);
+    }
+  });
+
+  it('refuses a call with an empty word where its command stands, before any key is read (T7103)', async () => {
+    for (const args of [['pr', '', 'checkout', '5', '-R', 'globex/api'], ['repo', '', 'clone', 'globex/api']]) {
+      const { programs, credentials, ports } = setup({ github: { kind: 'none' } });
+      assert.match(refusalOf(await ghPass(args, ports)), /an empty word before its command/u, args.join(' '));
+      assert.equal(programs.ghRuns().length, 0, args.join(' '));
+      assert.deepEqual(credentials.reads, [], args.join(' '));
+    }
+  });
+
   it('refuses an owner with no saved key, never falling back to the gh login', async () => {
     const { programs, ports } = setup();
     assert.match(refusalOf(await ghPass(['repo', 'view', 'initech/app'], ports)), /no token for initech/u);

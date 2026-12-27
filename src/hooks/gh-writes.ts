@@ -347,21 +347,37 @@ function repoWriteOf(group: string, what: string, words: readonly ShellWord[]): 
 export type GhCommandSlot =
   /** `rest` is the group's other words, the flags before the command among them. */
   | { readonly kind: 'command'; readonly command: ShellWord | undefined; readonly rest: readonly ShellWord[] }
-  /** A help flag before the command: gh prints its help and runs nothing. */
+  /** A help flag before the command that no other word may turn off: gh prints its help and runs nothing. */
   | { readonly kind: 'help' }
   | { readonly kind: 'unread'; readonly why: string };
 
+/** A help flag given a value, alone or last in a word of short flags: gh reads the value as on or off, and the last one wins. */
+const HELP_WITH_VALUE = /^(?:--help|-[A-Za-z]*h)=/u;
+
+/** True for a help flag with no value, the one spelling that asks for help by itself. */
+function isBareHelp(word: ShellWord): boolean {
+  return !word.dynamic && (word.text === '-h' || word.text === '--help');
+}
+
+/** Why a bare help flag among a call's words may not make gh print its help, or undefined when it does. */
+function helpDoubtOf(words: readonly ShellWord[]): string | undefined {
+  const doubt = words.find((word) => word.dynamic || HELP_WITH_VALUE.test(word.text));
+  return doubt === undefined ? undefined : `\`${doubt.text}\` may turn its help flag off, and its command then runs`;
+}
+
 /**
  * A group's command from its words after the group. gh takes `-R`/`--repo` before the command as well as after it
- * (`gh pr --repo=o/n merge 5`), so the command is the first word past them; any other flag there, or a word only known
- * when it runs, which may split into a command and more, leaves the command unread.
+ * (`gh pr --repo=o/n merge 5`), so the command is the first word past them; any other flag there, a help flag that may
+ * be off, an empty word, which gh skips, or a word only known when it runs, which may split into a command and more,
+ * leaves the command unread.
  */
 export function ghCommandSlotOf(afterGroup: readonly ShellWord[]): GhCommandSlot {
   let index = 0;
   for (let word = afterGroup[index]; word?.text.startsWith('-') === true; word = afterGroup[index]) {
     const flag = flagOf(word.text);
-    if (flag.name === '-h' || flag.name === '--help') {
-      return { kind: 'help' };
+    if (isBareHelp(word)) {
+      const doubt = helpDoubtOf(afterGroup);
+      return doubt === undefined ? { kind: 'help' } : { kind: 'unread', why: doubt };
     }
     if (flag.name !== '-R' && flag.name !== '--repo') {
       return { kind: 'unread', why: `\`${word.text}\` before its command may hide which command it is` };
@@ -372,7 +388,11 @@ export function ghCommandSlotOf(afterGroup: readonly ShellWord[]): GhCommandSlot
   if (before.some((word) => word.dynamic)) {
     return { kind: 'unread', why: 'a word only known when it runs, before its command, may change which command it is' };
   }
-  return { kind: 'command', command: afterGroup[index], rest: [...before, ...afterGroup.slice(index + 1)] };
+  const command = afterGroup[index];
+  if (command?.text === '') {
+    return { kind: 'unread', why: 'an empty word before its command may hide which command it is' };
+  }
+  return { kind: 'command', command, rest: [...before, ...afterGroup.slice(index + 1)] };
 }
 
 /**
@@ -390,7 +410,8 @@ export function ghCallOf(words: readonly ShellWord[]): GhCall {
     return { kind: 'unplaced', what: `gh ${group.text}`, why: 'its group is only known when it runs' };
   }
   if (group.text.startsWith('-')) {
-    return group.text === '--version' || group.text === '--help' || group.text === '-h' ? { kind: 'read' } : { kind: 'unplaced', what: `gh ${words.slice(0, 2).map((word) => word.text).join(' ')}`, why: 'gh takes no flag before its command' };
+    const asksHelp = isBareHelp(group) && helpDoubtOf(words) === undefined;
+    return group.text === '--version' || asksHelp ? { kind: 'read' } : { kind: 'unplaced', what: `gh ${words.slice(0, 2).map((word) => word.text).join(' ')}`, why: 'gh takes no flag before its command' };
   }
   if (group.text === 'api') {
     return apiCallKind(words.slice(1));

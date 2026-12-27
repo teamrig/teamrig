@@ -42,6 +42,21 @@ describe('ghCallOf: reads (T3002)', () => {
     }
   });
 
+  it('reads a help flag as help only when no other word may turn it off (T7103)', () => {
+    for (const line of ['pr --help', 'pr --help merge', 'pr -R o/n -h merge 5', '--help pr view', '-h pr merge 5']) {
+      assert.deepEqual(callOf(line), READ, line);
+    }
+    for (const line of ['pr --help=false merge 5 -R o/n', 'pr -h=false merge 5 -R o/n', 'pr --help merge 5 --help=false', 'pr -h merge 5 -dh=false', 'pr --help merge $X', '--help pr merge 5 --help=false', '--help=false pr merge 5', '-h pr merge $X']) {
+      assert.equal(callOf(line).kind, 'unplaced', line);
+    }
+  });
+
+  it('cannot place a call with an empty word where its command stands, which gh skips (T7103)', () => {
+    for (const args of [['pr', '', 'merge', '5'], ['pr', '-R', 'o/n', '', 'merge', '5'], ['repo', '', 'clone', 'o/n']]) {
+      assert.equal(ghCallOf(args.map((text) => ({ text, dynamic: false }))).kind, 'unplaced', args.join(' '));
+    }
+  });
+
   it('cannot place any call whose group is only known when it runs, a read command too (R4)', () => {
     for (const line of ['$G list', '$G view 3', '$G close 3', '$G']) {
       assert.deepEqual(callOf(line), { kind: 'unplaced', what: 'gh $G', why: 'its group is only known when it runs' }, line);
