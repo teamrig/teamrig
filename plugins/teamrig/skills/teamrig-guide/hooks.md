@@ -1747,11 +1747,19 @@ prompt box presses. The `/clear` comes with the restart's first ask after the co
 claimed, unless a draft or a live helper holds it. Through each hold before the count the band says what holds the
 `/clear`: `teamrig: this session refreshes from its handover; you were active in this tab, so it waits 30 min more`
 (or `you pressed Hold`), counting the time left down, or `teamrig: this session refreshes from its handover once
-nothing holds it: the prompt box holds an unsent draft` for a draft or a live helper. Those bands draw their buttons
+nothing holds it: the prompt box holds an unsent draft` for a draft or a live helper. A live helper's hold also says
+since when, `(since 14:05)` on the computer's clock: from the first ask of this restart it held, as long as no draft,
+hold of the person's or turn came between. Those bands draw their buttons
 with no digit, so a digit typed into an empty prompt box stays the person's, and Refresh now only for the person's
 own holds. A turn or a prompt the person sends hides the band, and so does a restart whose next ask is 45 s late; a
 survey Claude Code shows takes its place; the terminal and the desktop app draw it. With both set to 0, only a draft holds the
 `/clear`.
+
+When the restart gave up on a helper that still lives, the band stays, with no button: `teamrig: the automatic refresh
+gave up: 1 agent of this session still live: code-reader idle "Map the market-data pages" (since 14:05)`, and then the
+command the person can type to refresh the session from its handover. The restart asks no more, so the mod looks at the
+session's agents itself, as often as the restart asked. The band goes once none is live, at the next turn or prompt,
+and in a new session. The mod a `/reload-plugins` loads keeps it. A restart that ended any other way leaves no band.
 
 ## The mod: the reload after an install
 

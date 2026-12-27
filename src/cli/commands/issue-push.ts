@@ -25,7 +25,7 @@ import type { Task } from '../../register/fold.ts';
 import { RegisterPolicy } from '../../register/policy.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { callerOf } from '../inputs.ts';
-import { hostsOf, reposOf } from '../issue-hosts.ts';
+import { connectorTeamOf, hostsOf, reposOf } from '../issue-hosts.ts';
 import { sessionIdOf } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { CONNECTOR_OFF } from '../connector-off.ts';
@@ -75,7 +75,7 @@ export async function issuePush(args: ParsedArgs, runtime: CliRuntime): Promise<
     return EXIT.ok;
   }
   // github.repos is GitHub's list, so every repository it names is GitHub's, which is its tracker and its code host.
-  const hosts = await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), config.github.stamp, config.connectors);
+  const hosts = await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), connectorTeamOf(team.paths.team, config));
   if (fieldsPreview) {
     say(fieldsPreviewLine(config.github.fields.push));
   }

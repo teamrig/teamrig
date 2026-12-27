@@ -29,6 +29,8 @@ declare module 'claude-code' {
   export function update<T>($: EngineInterface, target: Atom<T>, change: (value: T) => T): Promise<T>
   /** What `$.state.get` answers: the value, undefined while never written, and its version. */
   export type StateRead<T> = { readonly value: T | undefined; readonly version: number }
+  /** The input of a `$.state.get` call as its event's hooks see it: which plugin's value, by its key. */
+  export type StateAddress = { readonly plugin: string; readonly key: string }
   /** What `$.state.set` answers: whether the write landed, and the version it stands at. */
   export type StateSetResult = { readonly isSet: boolean; readonly version: number }
   /** The input of a `$.state.set` call as its event's hooks see it: the key, the value and what stood there. */
@@ -357,6 +359,7 @@ declare module 'claude-code' {
     'ui.toast': { e: { readonly text: string; readonly timeoutMs?: number }; result: ValueOrDeny<void> }
     'fs.exists': { e: { readonly path: string }; result: ValueOrDeny<boolean> }
     'fs.read': { e: { readonly path: string }; result: ValueOrDeny<string> }
+    'state.get': { e: StateAddress; result: ValueOrDeny<StateRead<unknown>> }
     'state.set': { e: StateWrite; result: ValueOrDeny<StateSetResult> }
     'process.run': { e: { readonly argv: readonly string[]; readonly init?: ProcessRunInit }; result: ValueOrDeny<ProcessRunResult> }
   }

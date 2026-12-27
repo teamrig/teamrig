@@ -12,7 +12,7 @@ import { ACTIVE_STATUSES } from "../../register/model.js";
 import { plainLine } from "../../core/printable.js";
 import { applySteps } from "../../sync/sync.js";
 import { connectorOffBy, CONNECTOR_OFF } from "../connector-off.js";
-import { HostAdapterError, trackerPortsOf } from "../issue-hosts.js";
+import { connectorTeamOf, HostAdapterError, trackerPortsOf } from "../issue-hosts.js";
 import { RefusedError } from "../runtime.js";
 import { previewLines, refusedReason, resultLines, SHOWN_LEFT_OUT } from "./issue-sync-lines.js";
 import { clockMarking, repoThreads } from "./issue-clock.js";
@@ -143,7 +143,7 @@ export function leftScopeLines(id, targets, tasks, parseRef) {
  */
 async function portsFor(run, id) {
     try {
-        return { kind: 'built', ports: await trackerPortsOf(id, run.runtime, new SecretScanner(run.config.register.secretPatterns), run.config.github.stamp, run.config.connectors, run.load) };
+        return { kind: 'built', ports: await trackerPortsOf(id, run.runtime, new SecretScanner(run.config.register.secretPatterns), connectorTeamOf(run.team, run.config), run.load) };
     }
     catch (error) {
         if (error instanceof RefusedError) {

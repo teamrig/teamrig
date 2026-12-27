@@ -6,7 +6,7 @@ import { ownerWordRefusal, publicWordsOf } from "../../public-text/words.js";
 import { RegisterPolicy } from "../../register/policy.js";
 import { CONNECTOR_OFF } from "../connector-off.js";
 import { callerOf } from "../inputs.js";
-import { hostsOf } from "../issue-hosts.js";
+import { connectorTeamOf, hostsOf } from "../issue-hosts.js";
 import { sessionIdOf } from "../kit.js";
 import { RefusedError } from "../runtime.js";
 import { githubOffBy } from "./issue-sync-auto.js";
@@ -59,5 +59,5 @@ export async function hostsAfter(checked, runtime, posted, effect = 'write') {
         runtime.out.stdout(`OFF ${offBy}=${CONNECTOR_OFF} turns GitHub off on this machine; nothing was ${effect === 'read' ? 'read' : 'written'}`);
         return undefined;
     }
-    return hostsOf(kind, runtime, scanner, config.github.stamp, config.connectors);
+    return hostsOf(kind, runtime, scanner, connectorTeamOf(checked.team.paths.team, config));
 }

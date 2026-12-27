@@ -22,7 +22,7 @@ import { formatScopeFile } from "../../sync/scope-hold.js";
 import { addsOf, heldAt, scopePlace, scopeRequestOf } from "./import-scope.js";
 import { GITHUB_ACTOR } from "../../register/policy.js";
 import { noPositionals } from "../args.js";
-import { hostsOf, reposOf } from "../issue-hosts.js";
+import { connectorTeamOf, hostsOf, reposOf } from "../issue-hosts.js";
 import { openTeamKit, requireConfig } from "../kit.js";
 import { RefusedError } from "../runtime.js";
 import { teamRegister } from "../team-register.js";
@@ -92,7 +92,7 @@ export async function issueSync(args, runtime) {
     const scopeStore = fileScopeStore(runtime.files, kit.paths);
     // Read only by a place whose plan would add, and once for every place and tracker (retired.ts).
     const history = historyOnce(async () => (await register.history()).state.tasks.values());
-    const others = args.flags.has('repo') ? NO_TRACKER_SYNC : await syncTrackers({ runtime, config, register, history, rules, since, kind: runKind, scopes: scopeStore, reporters: fileReporterStore(runtime.files, kit.paths) }, say);
+    const others = args.flags.has('repo') ? NO_TRACKER_SYNC : await syncTrackers({ runtime, config, team: kit.paths.team, register, history, rules, since, kind: runKind, scopes: scopeStore, reporters: fileReporterStore(runtime.files, kit.paths) }, say);
     const ours = ourLogins(config.github);
     const offBy = githubOffBy(runtime.env);
     const noGithub = offBy !== undefined
@@ -113,7 +113,7 @@ export async function issueSync(args, runtime) {
     const claimRead = new Map();
     // github.repos is GitHub's list, so every repository it names is GitHub's: its issues on the tracker (host), its
     // pull requests, checks, posts and label file on the code host.
-    const { tracker: host, codeHost } = await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), config.github.stamp, config.connectors);
+    const { tracker: host, codeHost } = await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), connectorTeamOf(kit.paths.team, config));
     const told = new Set();
     const ends = [...others.ends];
     const added = [...others.added];

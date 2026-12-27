@@ -1,4 +1,4 @@
-import type { On, RenderPropsOf, SessionCompacted, SessionContextBreakdown, SessionMessage, ToolCallResult } from 'claude-code';
+import type { AgentInfo, On, RenderPropsOf, SessionCompacted, SessionContextBreakdown, SessionMessage, ToolCallResult } from 'claude-code';
 import { describe, expect, mock, test, type Engine, type MockClock, type Mounted } from 'claude-code/testing';
 import type { NeedsYouAsk } from '../dist/mod/needs-you-hand.js';
 
@@ -162,12 +162,17 @@ interface AskedTab {
   ask: string;
   /** What the prompt box holds: empty, or a draft the person left unsent. */
   draft: string;
+  /** The session's agents as Claude Code lists them. */
+  agents: AgentInfo[];
 }
 
-/** The runner's nth ask, each one new, carrying the team's defaults: a 20 s count, 5 min after a key, an ask each 15 s. */
-function askOf(n: number): string {
+/**
+ * The runner's nth ask, each one new, carrying the team's defaults: a 20 s count, 5 min after a key, an ask each 15 s;
+ * `runner` names another delay, or when the runner gives up.
+ */
+function askOf(n: number, runner: { readonly askEveryMs?: number; readonly givesUpAt?: number } = {}): string {
   const askedAt = new Date(Date.parse(REQUESTED_AT) + n * 15_000).toISOString();
-  return JSON.stringify({ team: 'app', id: 'alpha', at: REQUESTED_AT, askedAt, hold: { countdownMs: 20_000, afterActivityMs: 300_000 }, askEveryMs: 15_000 });
+  return JSON.stringify({ team: 'app', id: 'alpha', at: REQUESTED_AT, askedAt, hold: { countdownMs: 20_000, afterActivityMs: 300_000 }, askEveryMs: 15_000, ...runner });
 }
 
 /**
@@ -182,7 +187,7 @@ const NEEDS_YOU_OFF = { kind: 'off', why: 'needsYou.enabled is false', watch: ['
  * answers `hook needs-you` with `asks`, the other tabs' asks.
  */
 async function askedTab($: Engine, on: On, asks: readonly object[] = []): Promise<AskedTab> {
-  const tab: AskedTab = { clock: mock.clock(on, { now: 1_000_000 }), claims: [], clears: 0, ask: askOf(1), draft: '' };
+  const tab: AskedTab = { clock: mock.clock(on, { now: 1_000_000 }), claims: [], clears: 0, ask: askOf(1), draft: '', agents: [] };
   on('session.id', () => ({ value: TAB }));
   on('session.cwd', () => ({ value: '/work/app' }));
   on('session.root', () => ({ value: '/work/app' }));
@@ -194,7 +199,7 @@ async function askedTab($: Engine, on: On, asks: readonly object[] = []): Promis
     }
     return { value: tab.ask };
   });
-  on('agent.list', () => ({ value: [] }));
+  on('agent.list', () => ({ value: tab.agents }));
   on('prompt.read', () => ({ value: { text: tab.draft, cursor: tab.draft.length } }));
   on('process.run', (_$, e) => {
     const [command, ...flags] = e.argv.slice(3);
@@ -248,6 +253,15 @@ async function buttonsOf(band: Mounted<'terminal', 'AbovePrompt'>): Promise<(rea
   return (await band.findAll({ type: 'Button' })).map((button) => [button.key, button.props['hotkey']] as const);
 }
 
+/** A helper still live in the tab, and the reason the hand gives for it. */
+const HELPER: AgentInfo = { id: 'a1', type: 'code-reader', status: 'idle', description: 'Map the pages' };
+const HELPER_WHY = '1 agent of this session still live: code-reader idle "Map the pages"';
+
+/** The band's line with its clock time as HH:MM: the hand reads the computer's own clock, not the test's. */
+async function lineOf(band: Mounted<'terminal', 'AbovePrompt'>): Promise<string | undefined> {
+  return (await band.find({ type: 'Text' }))?.text.replace(/\(since \d\d:\d\d\)/, '(since HH:MM)');
+}
+
 describe("the band before a refresh's /clear", () => {
   test('counts down above the prompt, and Refresh now has the next ask claimed and /clear run', async ($, on) => {
     const tab = await askedTab($, on);
@@ -286,6 +300,36 @@ describe("the band before a refresh's /clear", () => {
     expect(tab.claims).toEqual([['--hold', '--why', 'the prompt box holds an unsent draft']]);
     expect((await band.find({ type: 'Text' }))?.text).toBe('teamrig: this session refreshes from its handover once nothing holds it: the prompt box holds an unsent draft');
     expect(await buttonsOf(band)).toEqual([['hold-refresh', undefined]]);
+  });
+
+  test('says since when a helper holds the /clear, with Hold alone and no digit', async ($, on) => {
+    const tab = await askedTab($, on);
+    tab.agents = [HELPER];
+    const band = await countingBand($, tab);
+    expect(tab.claims).toEqual([['--hold', '--why', HELPER_WHY]]);
+    expect(await lineOf(band)).toBe(`teamrig: this session refreshes from its handover once nothing holds it: ${HELPER_WHY} (since HH:MM)`);
+    expect(await buttonsOf(band)).toEqual([['hold-refresh', undefined]]);
+  });
+
+  test('says after a reload that the refresh gave up on a helper, with no button, until the helper ends', async ($, on) => {
+    // What the module before the reload kept: the restart's last ask, held an hour ago, at its hour. The hand's clock
+    // is the computer's own, which the test cannot move on, so the hold starts out this old.
+    const at = Date.now() - 3_600_000;
+    // With no delay between the restart's asks the hand looks at the helpers on every tick.
+    const ask = askOf(1, { askEveryMs: 0, givesUpAt: at });
+    on('state.get', (_$, e, next) => (e.key === 'clearHeld' ? { value: { value: { session: TAB, ask, at, since: at, why: HELPER_WHY }, version: 1 } } : next(e)));
+    const tab = await askedTab($, on);
+    tab.agents = [HELPER];
+    tab.ask = ask;
+    const band = await countingBand($, tab);
+    expect(await lineOf(band)).toBe(`teamrig: the automatic refresh gave up: ${HELPER_WHY} (since HH:MM); type /clear to refresh this session from its handover`);
+    expect(await buttonsOf(band)).toEqual([]);
+    tab.agents = [];
+    await tab.clock.advance(TICK);
+    await tab.clock.settle();
+    expect(await band.drawn()).toMatchObject({ type: 'Text', children: [ENGINE_ROW] });
+    expect(tab.claims).toEqual([]);
+    expect(tab.clears).toBe(0);
   });
 
   test("hides at the person's prompt, not at a background task's", async ($, on) => {

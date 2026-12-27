@@ -32,14 +32,16 @@ export interface ClearAsk {
 }
 
 /**
- * The ask as the restart posts it: with how the tab's mod holds the /clear for the person and how often the
- * restart asks again, which only the mod reads. A claim reads the ask without them, so an ask an older restart
+ * The ask as the restart posts it: with how the tab's mod holds the /clear for the person, how often the
+ * restart asks again and when it gives up, which only the mod reads. A claim reads the ask without them, so an ask an older restart
  * posted is still claimed.
  */
 export interface PostedClearAsk extends ClearAsk {
   readonly hold: PersonHold;
   /** The restart's quiet delay in ms (`refresh.restartDelaySeconds`): the mod's band stays until the next ask is overdue. */
   readonly askEveryMs: number;
+  /** When the restart gives up, in milliseconds since the epoch: the mod tells by it a give-up from any other end. */
+  readonly givesUpAt: number;
 }
 
 /**

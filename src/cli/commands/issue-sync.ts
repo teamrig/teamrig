@@ -36,7 +36,7 @@ import type { ScopeRequest } from '../../sync/scope.ts';
 import { addsOf, heldAt, scopePlace, scopeRequestOf } from './import-scope.ts';
 import { GITHUB_ACTOR } from '../../register/policy.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { hostsOf, reposOf } from '../issue-hosts.ts';
+import { connectorTeamOf, hostsOf, reposOf } from '../issue-hosts.ts';
 import { openTeamKit, requireConfig } from '../kit.ts';
 import { RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { teamRegister } from '../team-register.ts';
@@ -111,7 +111,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   const scopeStore = fileScopeStore(runtime.files, kit.paths);
   // Read only by a place whose plan would add, and once for every place and tracker (retired.ts).
   const history = historyOnce(async () => (await register.history()).state.tasks.values());
-  const others = args.flags.has('repo') ? NO_TRACKER_SYNC : await syncTrackers({ runtime, config, register, history, rules, since, kind: runKind, scopes: scopeStore, reporters: fileReporterStore(runtime.files, kit.paths) }, say);
+  const others = args.flags.has('repo') ? NO_TRACKER_SYNC : await syncTrackers({ runtime, config, team: kit.paths.team, register, history, rules, since, kind: runKind, scopes: scopeStore, reporters: fileReporterStore(runtime.files, kit.paths) }, say);
   const ours = ourLogins(config.github);
   const offBy = githubOffBy(runtime.env);
   const noGithub =
@@ -133,7 +133,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   const claimRead = new Map<string, readonly HostIssue[]>();
   // github.repos is GitHub's list, so every repository it names is GitHub's: its issues on the tracker (host), its
   // pull requests, checks, posts and label file on the code host.
-  const { tracker: host, codeHost } = await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), config.github.stamp, config.connectors);
+  const { tracker: host, codeHost } = await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), connectorTeamOf(kit.paths.team, config));
   const told = new Set<string>();
   const ends: RepoEnd[] = [...others.ends];
   const added: AddedTask[] = [...others.added];

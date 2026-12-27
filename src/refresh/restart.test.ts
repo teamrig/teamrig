@@ -489,7 +489,7 @@ describe("runRestart through the tab's mod", () => {
     world.onSleep(3, () => world.claimAsk());
     assert.deepEqual(await runRestart(world.deps, PLAN), { kind: 'cleared' });
     assert.deepEqual(world.claimed, { team: 'app', id: 'alpha', at: AT, askedAt: new Date(START + DELAY_MS).toISOString(), mode: 'clear' });
-    assert.deepEqual(world.posted, { ...world.claimed, hold: PLAN.hold, askEveryMs: DELAY_MS }, "the file carries the plan's hold and delay, for the tab's mod");
+    assert.deepEqual(world.posted, { ...world.claimed, hold: PLAN.hold, askEveryMs: DELAY_MS, givesUpAt: START + GIVE_UP_MS }, "the file carries the plan's hold and delay and the run's hour, for the tab's mod");
     assert.deepEqual([world.processes.ends, world.opened, world.processes.fed], [[], [], []]);
     assert.equal(await world.store.restart('alpha'), undefined);
     assert.equal((await world.store.state('alpha'))?.phase, 'refreshed', 'the SessionStart clear hook took the refresh');
@@ -670,6 +670,7 @@ describe("runRestart when the session runs at another effort level than its conf
 
 /** Asks the tab's mod holds as soon as they are posted, for `why` (undefined: an older mod's hold, with none). */
 class HeldByTab extends ClearAsks {
+  readonly posted: PostedClearAsk[] = [];
   private readonly why: string | undefined;
 
   constructor(files: Files, dir: string, why: string | undefined) {
@@ -678,6 +679,7 @@ class HeldByTab extends ClearAsks {
   }
 
   override async post(hostSession: string, ask: PostedClearAsk): Promise<void> {
+    this.posted.push(ask);
     await super.post(hostSession, ask);
     await this.hold(hostSession, this.why);
   }
@@ -756,6 +758,15 @@ describe('runRestart while the tab holds its ask (a helper still runs)', () => {
     assert.deepEqual([world.processes.ends, world.opened, world.processes.fed], [[], [], []]);
     assert.equal(await world.store.restart('alpha'), undefined);
     assert.ok(world.asksClosed());
+  });
+
+  it('names the same give-up time in every ask of the run, which its last held ask reaches', async () => {
+    const world = await new World().arm({ supervised: false });
+    const asks = new HeldByTab(world.files, ASK_DIR, LIVE_HELPER);
+    await runRestart({ ...world.deps, asks }, PLAN);
+    assert.ok(asks.posted.length > 1);
+    assert.deepEqual([...new Set(asks.posted.map((ask) => ask.givesUpAt))], [START + GIVE_UP_MS]);
+    assert.ok(Date.parse(asks.posted.at(-1)?.askedAt ?? '') >= START + GIVE_UP_MS - 500, 'the mod tells a give-up by it');
   });
 
   it("names the hold of a mod that gave no reason (an older one's) when it gives up", async () => {

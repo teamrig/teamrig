@@ -285,10 +285,11 @@ async function modeOf(deps: RestartDeps, request: RestartRequest, claude: Proces
  * count holds the /clear; `unclaimed` when no mod answered: the tab has none (an older Claude Code, mods off),
  * a turn ran, or its mod stopped answering. An older mod takes an `end` ask as a /clear (`cleared`). The ask,
  * its outcome and the hold's reason are gone when this returns, so the next round asks afresh; an earlier run's
- * are removed with the new ask's posting.
+ * are removed with the new ask's posting. The ask says when the run `started` gives up, for the mod's band.
  */
-async function handToTab(deps: RestartDeps, plan: RestartPlan, hostSession: string, mode: ClearMode): Promise<TabAnswer> {
-  await deps.asks.post(hostSession, { team: plan.team, id: plan.id, at: plan.at, askedAt: new Date(deps.clock.now()).toISOString(), hold: plan.hold, askEveryMs: plan.delayMs, mode });
+async function handToTab(deps: RestartDeps, plan: RestartPlan, hostSession: string, mode: ClearMode, started: number): Promise<TabAnswer> {
+  const askedAt = new Date(deps.clock.now()).toISOString();
+  await deps.asks.post(hostSession, { team: plan.team, id: plan.id, at: plan.at, askedAt, hold: plan.hold, askEveryMs: plan.delayMs, givesUpAt: started + GIVE_UP_MS, mode });
   try {
     const deadline = deps.clock.now() + CLAIM_WAIT_MS;
     for (;;) {
@@ -432,7 +433,7 @@ export async function runRestart(deps: RestartDeps, plan: RestartPlan): Promise<
     if (!isClaudeSessionId(request.hostSession)) {
       return endSession(deps, plan, request, claude);
     }
-    const answer = await handToTab(deps, plan, request.hostSession, await modeOf(deps, request, claude, transcript));
+    const answer = await handToTab(deps, plan, request.hostSession, await modeOf(deps, request, claude, transcript), started);
     switch (answer.kind) {
       case 'cleared':
         // The claim clears the request; this clears it only when the claim stopped before that.

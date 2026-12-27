@@ -95,6 +95,7 @@ import { coverUnowned, splitUnowned } from "../unowned.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { addIssuePlan } from "../../sync/issue-at-add.js";
 import { ADD_ISSUE_FLAGS, addIssueAskOf, addIssueHost, addWithIssue } from "./add-issue.js";
+import { connectorTeamOf } from "../issue-hosts.js";
 import { loadTree, skillOwnersElsewhere } from "../tree.js";
 import { readBursts } from "../burst-reading.js";
 import { readScaleOutBudget } from "../hire-cost.js";
@@ -256,7 +257,7 @@ async function addHere(args, runtime, caller) {
         return EXIT.ok;
     }
     const end = issue.value.kind === 'open'
-        ? await addWithIssue((line) => runtime.out.stdout(line), team.register, await addIssueHost(runtime, scanner, team.config.github.stamp, team.config.connectors), by, ids, issue.value.draft)
+        ? await addWithIssue((line) => runtime.out.stdout(line), team.register, await addIssueHost(runtime, scanner, connectorTeamOf(team.paths.team, team.config)), by, ids, issue.value.draft)
         : { kind: 'written', verdict: await team.register.add(by, ids), ref: undefined };
     if (end.kind === 'stopped') {
         return end.code;

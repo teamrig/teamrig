@@ -77,8 +77,10 @@ import {
  * counts `refresh.countdownSeconds` down, with `1: Refresh now` (the next ask is claimed, unless a draft or a live
  * helper holds it) and `2: Hold 10 min`, which a bare digit in an empty prompt box presses. Through every hold before
  * the count the band shows what holds the /clear, and the time the person's own hold has left, with the same
- * buttons but no digits, which stay the person's. The band's value is the session's `band` (types/index.d.ts),
- * written each time what it draws changes, so the drawing redraws.
+ * buttons but no digits, which stay the person's. A helper's hold says since when; once the runner gave up on a
+ * helper that still lives, the band says so, with no button, until the helper ends, a turn or prompt starts or the
+ * tab has a new session. The band's value is the session's `band` (types/index.d.ts), written each time what it
+ * draws changes, so the drawing redraws.
  *
  * The reload after an install (`reload-hand.ts`): every 15 s the hand reads Claude Code's installed_plugins.json, and
  * once an install that applies to this tab changed, the file stood for 10 s and nothing in the plugin store changed for
@@ -148,6 +150,9 @@ const RELOAD_STATE: StateRef<'teamrig', 'reload'> = { plugin: 'teamrig', key: 'r
 
 /** The clear hand's person holds, kept in the session so a reload keeps them (types/index.d.ts). */
 const CLEAR_HOLD_STATE: StateRef<'teamrig', 'clearHold'> = { plugin: 'teamrig', key: 'clearHold' };
+
+/** A live helper's hold of the /clear, kept in the session so a reload keeps it (types/index.d.ts). */
+const CLEAR_HELD_STATE: StateRef<'teamrig', 'clearHeld'> = { plugin: 'teamrig', key: 'clearHeld' };
 
 /** The band above the prompt while a refresh's /clear is near; null, no band (types/index.d.ts). */
 const BAND = atom({ plugin: 'teamrig', key: 'band' } as const, null);
@@ -286,6 +291,10 @@ export const register: Register = (on) => {
         recallHold: async () => (await $.state.get(CLEAR_HOLD_STATE)).value,
         rememberHold: async (record) => {
           await $.state.set(CLEAR_HOLD_STATE, record);
+        },
+        recallHeld: async () => (await $.state.get(CLEAR_HELD_STATE)).value,
+        rememberHeld: async (record) => {
+          await $.state.set(CLEAR_HELD_STATE, record);
         },
         now: () => Date.now(),
       });
@@ -758,6 +767,10 @@ export const register: Register = (on) => {
           : Button({ key: DISMISS_KEY, label: 'Dismiss', plain: true, onPress: () => press(() => updates.dismiss()) }),
       );
       return Box({ flexDirection: 'row', gap: 2, children: [Text({ color: drawn.color, children: drawn.text }), ...buttons] });
+    }
+    if (view.kind === 'gaveUp') {
+      // No restart asks any more, so neither button would do anything.
+      return Box({ flexDirection: 'row', gap: 2, children: [Text({ children: bandLine(view) })] });
     }
     // Only the count and its end arm the digits, once the person left the tab alone a while: while they work in
     // it, or a draft or a helper holds, a digit typed into the empty prompt box is theirs, and a click or the

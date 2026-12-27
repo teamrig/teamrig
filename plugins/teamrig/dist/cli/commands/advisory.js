@@ -30,7 +30,7 @@ export async function advisoryCollaborators(args, runtime) {
     const kit = await openTeamKit(runtime);
     const config = requireConfig(kit, runtime, 'read');
     const say = (line) => runtime.out.stdout(line);
-    const listed = await listedTracker(runtime, config, 'read', args.flags.get('repo'));
+    const listed = await listedTracker(runtime, kit.paths.team, config, 'read', args.flags.get('repo'));
     if (listed.kind === 'off') {
         say(listed.line);
         return EXIT.ok;
@@ -79,7 +79,7 @@ export async function advisoryAccept(args, runtime) {
     const kit = await openTeamKit(runtime);
     const config = requireConfig(kit, runtime, 'read');
     const say = (line) => runtime.out.stdout(line);
-    const listed = await listedTracker(runtime, config, 'read', args.flags.get('repo'));
+    const listed = await listedTracker(runtime, kit.paths.team, config, 'read', args.flags.get('repo'));
     if (listed.kind === 'off') {
         say(listed.line);
         return EXIT.ok;

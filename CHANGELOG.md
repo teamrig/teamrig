@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.609.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.608.1...teamrig-v0.609.0) (2026-12-27)
+
+
+### Features
+
+* **connector:** a connector posts as its team, so each stamped post's marker names that team (T7496) ([ad6fdb4](https://github.com/teamrig/teamrig/commit/ad6fdb4c0d0fb9819db73e78f06219aa3c3c1ea8))
+* **refresh:** the tab says what holds its refresh after the restart gave up ([#2896](https://github.com/teamrig/teamrig/issues/2896)) ([3014317](https://github.com/teamrig/teamrig/commit/30143179d6ebec42030ade50c85d893018289c19))
+* **stamp:** a footer's hidden marker names the team that wrote it, and stampOf reads it back (T7496) ([9286704](https://github.com/teamrig/teamrig/commit/92867042eca477aad0da5def0c3a61aa2753afb9))
+
 ## [0.608.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.608.0...teamrig-v0.608.1) (2026-12-27)
 
 

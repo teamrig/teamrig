@@ -20,6 +20,7 @@ import {
   type BandView,
   type ClearHandHost,
   type CliRun,
+  type HelperHoldRecord,
   type ListedAgent,
   type PersonHold,
   type PersonHoldRecord,
@@ -33,9 +34,12 @@ const NO_HOLD: PersonHold = { countdownMs: 0, afterActivityMs: 0 };
 /** A 20 s count, and 5 min after the person's last key: a shorter wait than the config's default, for these specs to count. */
 const HOLD: PersonHold = { countdownMs: 20_000, afterActivityMs: 300_000 };
 
-/** The runner's ask as it posts it: `n` makes each one new, `at` names the restart request, `askEveryMs` is its quiet delay. */
-function askOf(n: number, hold: PersonHold = NO_HOLD, at: string = AT, askEveryMs = 15_000): string {
-  return `${JSON.stringify({ team: 'app', id: 'alpha', at, askedAt: new Date(Date.parse(AT) + n * 15_000).toISOString(), hold, askEveryMs })}\n`;
+/**
+ * The runner's ask as it posts it: `n` makes each one new, `at` names the restart request, `askEveryMs` is its quiet
+ * delay, `givesUpAt` when it gives up; undefined, an older runner's ask, which does not say.
+ */
+function askOf(n: number, hold: PersonHold = NO_HOLD, at: string = AT, askEveryMs = 15_000, givesUpAt?: number): string {
+  return `${JSON.stringify({ team: 'app', id: 'alpha', at, askedAt: new Date(Date.parse(AT) + n * 15_000).toISOString(), hold, askEveryMs, givesUpAt })}\n`;
 }
 
 const ASK = askOf(1);
@@ -68,6 +72,8 @@ class FakeHost implements ClearHandHost {
   /** The session's live agents as Claude Code lists them, or why the list failed. */
   live: readonly ListedAgent[] | Error = [];
   agentLists = 0;
+  /** What happens in the tab while Claude Code lists the agents. */
+  whileListing: () => void = () => undefined;
   /** Thrown by `read`, as a file the mod cannot read. */
   readFailure: unknown;
   /** The prompt box's text, or why Claude Code would not read it. */
@@ -106,6 +112,7 @@ class FakeHost implements ClearHandHost {
 
   async liveAgents(): Promise<readonly ListedAgent[]> {
     this.agentLists += 1;
+    this.whileListing();
     if (this.live instanceof Error) {
       throw this.live;
     }
@@ -140,6 +147,20 @@ class FakeHost implements ClearHandHost {
   async rememberHold(record: PersonHoldRecord): Promise<void> {
     this.rememberCalls += 1;
     this.stored = record;
+  }
+
+  /** What the session keeps of the helpers' hold. */
+  storedHeld: unknown = null;
+
+  async recallHeld(): Promise<unknown> {
+    if (this.recallFailure !== undefined) {
+      throw this.recallFailure;
+    }
+    return this.storedHeld;
+  }
+
+  async rememberHeld(record: HelperHoldRecord | null): Promise<void> {
+    this.storedHeld = record;
   }
 
   now(): number {
@@ -426,11 +447,11 @@ describe('ClearHand: the person at the tab', () => {
     host.live = [READER];
     host.ask(askOf(1, HOLD));
     assert.deepEqual(await hand.tick(), { kind: 'held', why: READER_HOLD });
-    assert.deepEqual(hand.band(), { kind: 'held', why: READER_HOLD });
+    assert.deepEqual(hand.band(), { kind: 'held', why: READER_HOLD, since: 0 });
     host.live = new Error('no agents');
     host.ask(askOf(2, HOLD));
     await hand.tick();
-    assert.deepEqual(hand.band(), { kind: 'held', why: "Claude Code would not list this session's agents: no agents" });
+    assert.deepEqual(hand.band(), { kind: 'held', why: "Claude Code would not list this session's agents: no agents", since: 0 });
   });
 
   it("holds afterActivityMs after the person's last key, counting it on the band, then counts from the next ask", async () => {
@@ -574,14 +595,246 @@ describe('ClearHand: the person at the tab', () => {
   });
 });
 
-describe("ClearHand: the person's holds across /reload-plugins (#919)", () => {
-  /** The hand the mod a reload loads: a new one over the same session, started before it ticks. */
-  async function reloaded(host: FakeHost): Promise<ClearHand> {
-    const hand = new ClearHand(host);
-    await hand.start();
-    return hand;
+/** The hand the mod a reload loads: a new one over the same session, started before it ticks. */
+async function reloaded(host: FakeHost): Promise<ClearHand> {
+  const hand = new ClearHand(host);
+  await hand.start();
+  return hand;
+}
+
+describe("ClearHand: since when a live helper holds the /clear", () => {
+  const LATER_REQUEST = '2030-01-08T11:00:00.000Z';
+
+  it('keeps the first time over the many asks of one request, whichever helper holds each', async () => {
+    const { host, hand } = personHand();
+    host.time = 1_000;
+    host.live = [READER];
+    host.ask(askOf(1, HOLD));
+    await hand.tick();
+    assert.deepEqual(hand.band(), { kind: 'held', why: READER_HOLD, since: 1_000 });
+    host.time = 16_000;
+    host.live = [EXPLORER];
+    host.ask(askOf(2, HOLD));
+    await hand.tick();
+    assert.deepEqual(hand.band(), { kind: 'held', why: '1 agent of this session still live: Explore running "Find the band"', since: 1_000 });
+    // The restart's own quiet look can take longer than the band waits; the request is still the same.
+    host.time = 500_000;
+    assert.equal(hand.band(), undefined);
+    host.ask(askOf(3, HOLD));
+    await hand.tick();
+    assert.deepEqual(hand.band(), { kind: 'held', why: '1 agent of this session still live: Explore running "Find the band"', since: 1_000 });
+  });
+
+  it('starts anew for a new request, and once a draft held the /clear in between', async () => {
+    const { host, hand } = personHand();
+    host.live = [READER];
+    host.ask(askOf(1, HOLD));
+    await hand.tick();
+    host.time = 15_000;
+    host.ask(askOf(2, HOLD, LATER_REQUEST));
+    await hand.tick();
+    assert.deepEqual(hand.band(), { kind: 'held', why: READER_HOLD, since: 15_000 });
+    host.time = 30_000;
+    host.live = [];
+    host.prompt = 'wait';
+    host.ask(askOf(3, HOLD, LATER_REQUEST));
+    await hand.tick();
+    assert.deepEqual(hand.band(), { kind: 'held', why: 'the prompt box holds an unsent draft' }, 'a draft says no time');
+    host.time = 45_000;
+    host.live = [READER];
+    host.ask(askOf(4, HOLD, LATER_REQUEST));
+    await hand.tick();
+    assert.deepEqual(hand.band(), { kind: 'held', why: READER_HOLD, since: 45_000 });
+  });
+});
+
+describe('ClearHand: after the restart gave up on a live helper', () => {
+  /** When the restart of these specs gives up, on the hand's clock. */
+  const GIVES_UP = 3_600_000;
+  /** How long after its last ask the restart's next one counts as overdue. */
+  const OVERDUE = 15_000 + ASK_LATE_MS;
+  const GAVE_UP: BandView = { kind: 'gaveUp', why: READER_HOLD, since: 0 };
+
+  /** A hand whose request READER held from 0 until its last ask at `lastAt`, with the clock where the next is overdue. */
+  async function heldUntil(lastAt: number, { givesUpAt }: { readonly givesUpAt?: number } = { givesUpAt: GIVES_UP }): Promise<{ readonly host: FakeHost; readonly hand: ClearHand }> {
+    const { host, hand } = personHand();
+    host.live = [READER];
+    host.ask(askOf(1, HOLD, AT, 15_000, givesUpAt));
+    await hand.tick();
+    host.time = lastAt;
+    host.ask(askOf(2, HOLD, AT, 15_000, givesUpAt));
+    await hand.tick();
+    // The restart takes its files back with it.
+    host.files.clear();
+    host.time = lastAt + OVERDUE;
+    return { host, hand };
   }
 
+  /** `heldUntil` the hour, and one more look: the restart gave up and the band says so. */
+  async function gaveUp(): Promise<{ readonly host: FakeHost; readonly hand: ClearHand }> {
+    const { host, hand } = await heldUntil(GIVES_UP);
+    assert.deepEqual(await hand.tick(), { kind: 'no ask' });
+    assert.deepEqual(hand.band(), GAVE_UP);
+    return { host, hand };
+  }
+
+  it('keeps the band with the reason and since when, looking no more often than the restart asked', async () => {
+    const { host, hand } = await gaveUp();
+    const lists = host.agentLists;
+    host.live = [READER, EXPLORER];
+    host.time += 14_000;
+    await hand.tick();
+    assert.equal(host.agentLists, lists);
+    host.time += 1_000;
+    await hand.tick();
+    assert.equal(host.agentLists, lists + 1);
+    const both = '2 agents of this session still live: code-reader idle "Map the market-data pages"; Explore running "Find the band"';
+    assert.deepEqual(hand.band(), { kind: 'gaveUp', why: both, since: 0 }, 'the helpers live now, the hold as old as before');
+    assert.equal(host.clears, 0);
+  });
+
+  it('drops the band once no helper is live, and asks for the agents no more', async () => {
+    const { host, hand } = await gaveUp();
+    host.live = [];
+    host.time += 15_000;
+    await hand.tick();
+    assert.equal(hand.band(), undefined);
+    const lists = host.agentLists;
+    host.live = [READER];
+    host.time += 60_000;
+    await hand.tick();
+    assert.equal(hand.band(), undefined, 'a helper started later held no restart');
+    assert.equal(host.agentLists, lists);
+  });
+
+  it('shows none when the helper ended before the next ask was overdue', async () => {
+    const { host, hand } = await heldUntil(GIVES_UP);
+    host.live = [];
+    await hand.tick();
+    assert.equal(hand.band(), undefined);
+  });
+
+  it('drops the band at a turn, at a prompt and in a new session', async () => {
+    const ends: readonly ((host: FakeHost, hand: ClearHand) => void)[] = [
+      (_host, hand) => hand.turnStarted(),
+      (_host, hand) => hand.promptSent(),
+      (host) => {
+        host.session = '0123abcd-0000-4000-8000-00000000000b';
+      },
+    ];
+    for (const end of ends) {
+      const { host, hand } = await gaveUp();
+      end(host, hand);
+      await hand.tick();
+      assert.equal(hand.band(), undefined, String(end));
+      host.time += 60_000;
+      await hand.tick();
+      assert.equal(hand.band(), undefined, `${String(end)}, a minute on`);
+      assert.equal(host.storedHeld, null);
+    }
+  });
+
+  it('lets a turn that starts while Claude Code lists the agents win', async () => {
+    const { host, hand } = await heldUntil(GIVES_UP);
+    const lists = host.agentLists;
+    host.whileListing = () => hand.turnStarted();
+    await hand.tick();
+    assert.equal(host.agentLists, lists + 1);
+    assert.equal(hand.band(), undefined);
+  });
+
+  it('counts a list that fails as a live helper, as each ask does, and names the failure', async () => {
+    const { host, hand } = await gaveUp();
+    host.live = new Error('no agents');
+    host.time += 15_000;
+    await hand.tick();
+    assert.deepEqual(hand.band(), { kind: 'gaveUp', why: "Claude Code would not list this session's agents: no agents", since: 0 });
+  });
+
+  it('leaves no band when the restart ended before its hour, or its ask says no hour (an older restart)', async () => {
+    for (const [lastAt, ask] of [[600_000, { givesUpAt: GIVES_UP }], [GIVES_UP - 15_000, { givesUpAt: GIVES_UP }], [GIVES_UP, {}]] as const) {
+      const { host, hand } = await heldUntil(lastAt, ask);
+      const lists = host.agentLists;
+      await hand.tick();
+      assert.equal(hand.band(), undefined, JSON.stringify([lastAt, ask]));
+      assert.equal(host.agentLists, lists, 'nor does it ask for the agents');
+    }
+  });
+
+  it('leaves no band when the tab claimed the ask, or the restart was no longer pending', async () => {
+    for (const mode of ['clear', 'end', 'declined'] as const) {
+      const { host, hand } = await heldUntil(GIVES_UP);
+      const next = { ...JSON.parse(askOf(3, NO_HOLD, AT, 15_000, GIVES_UP)), mode };
+      host.live = mode === 'declined' ? [READER] : [];
+      host.holdRun = { exitCode: 0, stdout: 'declined: the restart is no longer pending\n' };
+      host.ask(JSON.stringify(next));
+      await hand.tick();
+      host.files.clear();
+      host.live = [READER];
+      host.time += OVERDUE;
+      await hand.tick();
+      assert.equal(hand.band(), undefined, mode);
+    }
+  });
+
+  it("leaves none when a draft or the person's own hold was the last one", async () => {
+    for (const last of ['draft', 'person'] as const) {
+      const { host, hand } = personHand();
+      host.live = [READER];
+      host.ask(askOf(1, HOLD, AT, 15_000, GIVES_UP));
+      await hand.tick();
+      host.live = [];
+      host.time = GIVES_UP;
+      if (last === 'draft') {
+        host.prompt = 'wait';
+      } else {
+        hand.holdRefresh();
+      }
+      host.ask(askOf(2, HOLD, AT, 15_000, GIVES_UP));
+      await hand.tick();
+      host.files.clear();
+      host.live = [READER];
+      host.time += OVERDUE;
+      await hand.tick();
+      assert.equal(hand.band(), undefined, last);
+    }
+  });
+
+  it('keeps since when, and the band after the give-up, in the hand a /reload-plugins loads', async () => {
+    const { host, hand } = await heldUntil(GIVES_UP);
+    host.time = GIVES_UP + 1_000;
+    const during = await reloaded(host);
+    assert.deepEqual(during.band(), { kind: 'held', why: READER_HOLD, since: 0 });
+    host.time = GIVES_UP + OVERDUE;
+    await hand.tick();
+    const after = await reloaded(host);
+    await after.tick();
+    assert.deepEqual(after.band(), GAVE_UP, 'no ask ever comes again, so only what the session kept can say it');
+    after.turnStarted();
+    const next = await reloaded(host);
+    await next.tick();
+    assert.equal(next.band(), undefined, 'a hold that ended is not kept');
+  });
+
+  it('takes back no hold of another session, nor a malformed one, nor one a session will not tell', async () => {
+    const { host } = await heldUntil(GIVES_UP);
+    const kept = host.storedHeld;
+    assert.ok(typeof kept === 'object' && kept !== null);
+    const malformed: readonly unknown[] = [undefined, 'held', [], {}, { ...kept, since: '0' }, { ...kept, at: Number.NaN }, { ...kept, why: 3 }, { ...kept, ask: null }, { ...kept, session: 1 }, { ...kept, session: 'another' }];
+    for (const stored of malformed) {
+      host.storedHeld = stored;
+      const hand = await reloaded(host);
+      await hand.tick();
+      assert.equal(hand.band(), undefined, JSON.stringify(stored));
+    }
+    host.recallFailure = new Error('no state');
+    const hand = await reloaded(host);
+    await hand.tick();
+    assert.equal(hand.band(), undefined);
+  });
+});
+
+describe("ClearHand: the person's holds across /reload-plugins (#919)", () => {
   it("holds an ask within afterActivityMs of the person's last key before the reload", async () => {
     const { host, hand } = personHand();
     hand.personActed();
@@ -682,6 +935,12 @@ describe('the band', () => {
     assert.equal(bandLine(draft), 'teamrig: this session refreshes from its handover once nothing holds it: the prompt box holds an unsent draft');
   });
 
+  it("says since when a helper holds it, on this computer's clock, and that the refresh gave up", () => {
+    const since = new Date(2030, 0, 8, 9, 5).getTime();
+    assert.equal(bandLine({ kind: 'held', why: READER_HOLD, since }), `teamrig: this session refreshes from its handover once nothing holds it: ${READER_HOLD} (since 09:05)`);
+    assert.equal(bandLine({ kind: 'gaveUp', why: READER_HOLD, since }), `teamrig: the automatic refresh gave up: ${READER_HOLD} (since 09:05); type /clear to refresh this session from its handover`);
+  });
+
   it('is the same band only where it draws the same: the same kind and line, or both none', () => {
     assert.ok(sameBand(undefined, undefined));
     assert.ok(sameBand(twenty, { kind: 'counting', secondsLeft: 20 }));
@@ -708,6 +967,17 @@ describe('parseHandAsk', () => {
   it("reads the ask's request, the hold it carries and the restart's quiet delay", () => {
     assert.deepEqual(parseHandAsk(askOf(1, HOLD)), { request: AT, hold: HOLD, askEveryMs: 15_000, mode: 'clear' });
     assert.deepEqual(parseHandAsk(askOf(1, NO_HOLD, AT, 600_000)), { request: AT, hold: NO_HOLD, askEveryMs: 600_000, mode: 'clear' });
+  });
+
+  it('reads when the restart gives up, none from an ask that does not say or a damaged one', () => {
+    assert.equal(parseHandAsk(askOf(1, HOLD, AT, 15_000, 3_600_000)).givesUpAt, 3_600_000);
+    for (const givesUpAt of [undefined, null, '3600000', -1]) {
+      assert.deepEqual(parseHandAsk(JSON.stringify({ at: AT, hold: HOLD, givesUpAt })), { request: AT, hold: HOLD, askEveryMs: DEFAULT_ASK_EVERY_MS, mode: 'clear' }, String(givesUpAt));
+    }
+  });
+
+  it('reads an ask with a field it does not know, as a newer restart may post, as the same ask', () => {
+    assert.deepEqual(parseHandAsk(JSON.stringify({ ...JSON.parse(ASK), later: 1 })), parseHandAsk(ASK));
   });
 
   it("reads an end ask's mode, and any other mode or none as a /clear (T2444)", () => {

@@ -4209,26 +4209,29 @@ var KIT_VERSION;
 var init_version3 = __esm({
   "plugins/teamrig/dist/core/version.js"() {
     "use strict";
-    KIT_VERSION = "0.608.1";
+    KIT_VERSION = "0.609.0";
   }
 });
 
 // plugins/teamrig/dist/core/stamp.js
-function stampFooter(version = KIT_VERSION) {
+function stampMarker(team2) {
+  return team2 === void 0 || !NAME_PATTERN.test(team2) ? STAMP_MARKER : `<!-- teamrig-stamp team=${team2} -->`;
+}
+function stampFooter(version = KIT_VERSION, team2) {
   return `<sub>Made with ${STAMP_ICON}[${KIT_NAME}](${STAMP_LINK}) ${version}</sub>
-${STAMP_MARKER}`;
+${stampMarker(team2)}`;
 }
 function stampCredit(version = KIT_VERSION) {
   return { name: KIT_NAME, link: STAMP_LINK, version };
 }
 function withoutStampFooter(body) {
-  return body.replace(FOOTER, (match, at2, whole) => at2 === 0 || at2 + match.length === whole.length ? "" : "\n\n").trimEnd();
+  return body.replace(FOOTER, (match, _team, at2, whole) => at2 === 0 || at2 + match.length === whole.length ? "" : "\n\n").trimEnd();
 }
-function withStampFooter(body, version = KIT_VERSION) {
+function withStampFooter(body, version = KIT_VERSION, team2) {
   const bare5 = withoutStampFooter(body);
-  return bare5 === "" ? stampFooter(version) : `${bare5}
+  return bare5 === "" ? stampFooter(version, team2) : `${bare5}
 
-${stampFooter(version)}`;
+${stampFooter(version, team2)}`;
 }
 function stampTrailer(version = KIT_VERSION) {
   return `${STAMP_TRAILER_KEY}: ${KIT_NAME} ${version}`;
@@ -4271,17 +4274,19 @@ function withStampTrailers(message2, maker, version = KIT_VERSION) {
   return tail === "" ? stamped : `${stamped}
 ${tail}`;
 }
-var STAMP_LINK, STAMP_MARKER, STAMP_ICON, STAMP_TRAILER_KEY, FOOTER, MADE_BY_TRAILER_KEY, STAMP_UNKNOWN, TRAILER_LINE, STAMP_TRAILER_LINE, SCISSORS_LINE;
+var STAMP_LINK, STAMP_MARKER, MARKER, STAMP_ICON, STAMP_TRAILER_KEY, FOOTER, MADE_BY_TRAILER_KEY, STAMP_UNKNOWN, TRAILER_LINE, STAMP_TRAILER_LINE, SCISSORS_LINE;
 var init_stamp = __esm({
   "plugins/teamrig/dist/core/stamp.js"() {
     "use strict";
     init_home();
+    init_ids();
     init_version3();
     STAMP_LINK = "https://github.com/teamrig/teamrig";
     STAMP_MARKER = "<!-- teamrig-stamp -->";
+    MARKER = "<!-- teamrig-stamp(?: team=([a-z][a-z0-9-]{0,64}))? -->";
     STAMP_ICON = "";
     STAMP_TRAILER_KEY = "Made-with";
-    FOOTER = new RegExp(`(?:\\r?\\n)*(?:^<sub>[^\\r\\n]*</sub>[ \\t]*\\r?\\n)?^[ \\t]*${STAMP_MARKER}[ \\t]*(?:(?:\\r?\\n)+|$)`, "gmu");
+    FOOTER = new RegExp(`(?:\\r?\\n)*(?:^<sub>[^\\r\\n]*</sub>[ \\t]*\\r?\\n)?^[ \\t]*${MARKER}[ \\t]*(?:(?:\\r?\\n)+|$)`, "gmu");
     MADE_BY_TRAILER_KEY = "Made-by";
     STAMP_UNKNOWN = "unknown";
     TRAILER_LINE = /^(?:[A-Za-z0-9][A-Za-z0-9-]*:\s|[ \t]+\S)/u;
@@ -24911,18 +24916,20 @@ var init_host4 = __esm({
       tokens;
       scanner;
       stamp;
-      constructor(gh2, tokens2, scanner, stamp) {
+      team;
+      constructor(gh2, tokens2, scanner, stamp, team2) {
         this.gh = gh2;
         this.tokens = tokens2;
         this.scanner = scanner;
         this.stamp = stamp;
+        this.team = team2;
       }
       /**
        * `body` with one footer (core/stamp.ts replaces an earlier one), or as given when the stamp is off or the footer
        * would take it past the most GitHub holds: the text matters more than the credit.
        */
       stamped(body) {
-        const stamped = this.stamp ? withStampFooter(body) : body;
+        const stamped = this.stamp ? withStampFooter(body, void 0, this.team) : body;
         return stamped.length <= MAX_COMMENT ? stamped : body;
       }
       /**
@@ -25685,7 +25692,7 @@ var init_github = __esm({
       declaration: declaration5,
       parseConfig: () => void 0,
       create: (deps) => {
-        const host = new GitHubIssueHost(ghRunnerOver(deps.run), new RepoTokens(deps.credentials, deps.env), deps.scanner, deps.stamp);
+        const host = new GitHubIssueHost(ghRunnerOver(deps.run), new RepoTokens(deps.credentials, deps.env), deps.scanner, deps.stamp, deps.team);
         return { tracker: host, codeHost: host };
       }
     });
@@ -37150,14 +37157,14 @@ function nativeWords(args, written3, runtime) {
   const line = [...args.flatMap((elements) => [" ", ...argumentUnits(elements, (value) => [...bound(value)])]), ...written3];
   return splitLine(untilNul(line), runtime).map(wordOfUnits);
 }
-var QUOTE, BACKSLASH2, MARKER, PARSER_MARKER, BINDER_WHITE_SPACE, RUNTIME_BLANK, VARIABLE2;
+var QUOTE, BACKSLASH2, MARKER2, PARSER_MARKER, BINDER_WHITE_SPACE, RUNTIME_BLANK, VARIABLE2;
 var init_native_line = __esm({
   "plugins/teamrig/dist/push-guard/native-line.js"() {
     "use strict";
     QUOTE = '"';
     BACKSLASH2 = "\\";
-    MARKER = "--%";
-    PARSER_MARKER = { text: MARKER };
+    MARKER2 = "--%";
+    PARSER_MARKER = { text: MARKER2 };
     BINDER_WHITE_SPACE = /[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/;
     RUNTIME_BLANK = /^[ \t]$/;
     VARIABLE2 = /(%[^%\s"]+%)/u;
@@ -37313,7 +37320,7 @@ function nativeCommand(words, text2, arrays, markers, runtime) {
   }
   const end2 = text2?.at ?? words.length;
   const dropped = new Set(boundMarkers(markers, start3, arrays));
-  const line = words.map((word, at2) => dropped.has(at2) ? { text: word.text.slice(0, -MARKER.length), dynamic: false } : word);
+  const line = words.map((word, at2) => dropped.has(at2) ? { text: word.text.slice(0, -MARKER2.length), dynamic: false } : word);
   const bareAt = Math.min(end2, ...dropped);
   const written3 = [...bareLine(argumentsOf3(line, bareAt, end2, arrays)), ...text2?.line ?? []];
   return [...words.slice(0, start3), ...nativeWords(argumentsOf3(line, start3, bareAt, arrays), written3, runtime)];
@@ -37696,7 +37703,7 @@ var init_tokenizer = __esm({
             const at2 = words.length;
             addWord(taken2, cut7);
             wordEnd = this.index;
-            const marks = powershell && taken2.text.slice(token) === MARKER && !taken2.dynamic && !cut7 && !element;
+            const marks = powershell && taken2.text.slice(token) === MARKER2 && !taken2.dynamic && !cut7 && !element;
             const parserSkips = quoted2 || valueNext || token > 0;
             if (marks && parserSkips && words.length > at2) {
               markers.push(at2);
@@ -37712,7 +37719,7 @@ var init_tokenizer = __esm({
               words.pop();
             }
             valueNext = !valueNext && this.index === valueAt3;
-            textNext = opensText && !quoted2 && taken2.text === MARKER && !cut7;
+            textNext = opensText && !quoted2 && taken2.text === MARKER2 && !cut7;
             element = false;
             return;
           }
@@ -37775,7 +37782,7 @@ var init_tokenizer = __esm({
             continue;
           }
           const char = this.at();
-          if (powershell && word.value === MARKER && OPENS_MARKER_TEXT.test(char)) {
+          if (powershell && word.value === MARKER2 && OPENS_MARKER_TEXT.test(char)) {
             endWord();
             if (verbatim || textNext) {
               continue;
@@ -37831,7 +37838,7 @@ var init_tokenizer = __esm({
           const inArguments = words.length > 0 || awaiting !== void 0;
           if (this.readQuoteOrExpansion(word, opening)) {
             if (whole) {
-              const constant = word.value.slice(tokenLength) === MARKER && !word.isCut;
+              const constant = word.value.slice(tokenLength) === MARKER2 && !word.isCut;
               const chained = constant && inArguments && this.reading.chainedMarker ? this.skipMembers() : this.readMembers(word);
               endWord(true, constant && chained);
             } else if (variable && word.isDynamic && (this.readMembers(word, true) || this.at() === ".") && inArguments) {
@@ -82546,8 +82553,9 @@ async function modeOf(deps, request2, claude, transcript) {
   }
   return await workCutOffBy(deps, claude) === void 0 ? "end" : "clear";
 }
-async function handToTab(deps, plan2, hostSession, mode) {
-  await deps.asks.post(hostSession, { team: plan2.team, id: plan2.id, at: plan2.at, askedAt: new Date(deps.clock.now()).toISOString(), hold: plan2.hold, askEveryMs: plan2.delayMs, mode });
+async function handToTab(deps, plan2, hostSession, mode, started2) {
+  const askedAt = new Date(deps.clock.now()).toISOString();
+  await deps.asks.post(hostSession, { team: plan2.team, id: plan2.id, at: plan2.at, askedAt, hold: plan2.hold, askEveryMs: plan2.delayMs, givesUpAt: started2 + GIVE_UP_MS, mode });
   try {
     const deadline = deps.clock.now() + CLAIM_WAIT_MS;
     for (; ; ) {
@@ -82650,7 +82658,7 @@ async function runRestart(deps, plan2) {
     if (!isClaudeSessionId(request2.hostSession)) {
       return endSession(deps, plan2, request2, claude);
     }
-    const answer10 = await handToTab(deps, plan2, request2.hostSession, await modeOf(deps, request2, claude, transcript));
+    const answer10 = await handToTab(deps, plan2, request2.hostSession, await modeOf(deps, request2, claude, transcript), started2);
     switch (answer10.kind) {
       case "cleared":
         if (await pendingOf2(deps, plan2) !== void 0) {
@@ -90760,27 +90768,30 @@ var init_issue_at_add = __esm({
 function sectionOf(sections, id) {
   return (Object.hasOwn(sections, id) ? sections[id] : void 0) ?? {};
 }
-async function hostsOf(kind, runtime, scanner, stamp, sections, load2 = loadConnector) {
-  const { tracker, codeHost } = await portsOf(kind, runtime, scanner, stamp, sections, load2);
+function connectorTeamOf(name, config) {
+  return { name, stamp: config.github.stamp, sections: config.connectors };
+}
+async function hostsOf(kind, runtime, scanner, team2, load2 = loadConnector) {
+  const { tracker, codeHost } = await portsOf(kind, runtime, scanner, team2, load2);
   if (tracker === void 0 || codeHost === void 0) {
     throw new HostAdapterError(kind, [...tracker === void 0 ? ["it builds no tracker"] : [], ...codeHost === void 0 ? ["it builds no code host"] : []]);
   }
   return { tracker, codeHost };
 }
-async function trackerPortsOf(id, runtime, scanner, stamp, sections, load2 = loadConnector) {
-  const { tracker, targets, refs } = await portsOf(id, runtime, scanner, stamp, sections, load2);
+async function trackerPortsOf(id, runtime, scanner, team2, load2 = loadConnector) {
+  const { tracker, targets, refs } = await portsOf(id, runtime, scanner, team2, load2);
   if (tracker === void 0 || refs === void 0) {
     throw new HostAdapterError(id, [...tracker === void 0 ? ["it builds no tracker"] : [], ...refs === void 0 ? ["it gives no issue refs"] : []]);
   }
   return { tracker, targets: targets ?? [], refs };
 }
-async function portsOf(id, runtime, scanner, stamp, sections, load2) {
+async function portsOf(id, runtime, scanner, team2, load2) {
   const loaded = await load2(id);
   if (loaded.kind === "refused") {
     throw new HostAdapterError(id, loaded.notices);
   }
   const problems = [];
-  const build2 = loaded.value.configure(sectionOf(sections, id), (key, problem) => problems.push(`connectors.${id}.${key} ${problem}`));
+  const build2 = loaded.value.configure(sectionOf(team2.sections, id), (key, problem) => problems.push(`connectors.${id}.${key} ${problem}`));
   if (problems.length > 0) {
     throw new RefusedError(problems.join("; "));
   }
@@ -90790,7 +90801,8 @@ async function portsOf(id, runtime, scanner, stamp, sections, load2) {
     credentials: runtime.credentials,
     env: runtime.env,
     scanner,
-    stamp
+    stamp: team2.stamp,
+    team: team2.name
   });
 }
 function reposOf(repos, asked) {
@@ -91873,9 +91885,9 @@ function addIssueAskOf(flags, input) {
     priority: input.priority
   };
 }
-async function addIssueHost(runtime, scanner, stamp, sections) {
+async function addIssueHost(runtime, scanner, team2) {
   const offBy = githubOffBy(runtime.env);
-  return offBy === void 0 ? (await hostsOf(GITHUB_REPOS_HOST, runtime, scanner, stamp, sections)).tracker : { offBy };
+  return offBy === void 0 ? (await hostsOf(GITHUB_REPOS_HOST, runtime, scanner, team2)).tracker : { offBy };
 }
 async function addWithIssue(say, register, host, by, input, draft) {
   const judged2 = await register.judgeAdd(by, input);
@@ -96434,9 +96446,9 @@ var init_listing = __esm({
 
 // plugins/teamrig/dist/cli/skill-listing.js
 import { join as join102 } from "node:path";
-function launchAttribution(config) {
+function launchAttribution(config, team2) {
   return {
-    ...config.github.stamp ? { pr: stampFooter() } : {},
+    ...config.github.stamp ? { pr: stampFooter(void 0, team2) } : {},
     ...config.commits.coAuthor === "drop" ? { commit: "" } : {}
   };
 }
@@ -96444,7 +96456,7 @@ async function launchListing(runtime, kit2, config, roster, id) {
   const otherAreas = config.skills.otherAreas;
   const overrides = otherAreas === "on" ? {} : await otherAreaOverrides(runtime, kit2, config, roster, id);
   const count4 = Object.keys(overrides).length;
-  const attribution = launchAttribution(config);
+  const attribution = launchAttribution(config, kit2.paths.team);
   const settings = {
     ...Object.keys(attribution).length === 0 ? {} : { attribution },
     ...count4 === 0 ? {} : { skillOverrides: overrides }
@@ -101806,7 +101818,7 @@ async function addHere(args, runtime, caller) {
     runtime.out.stdout("DRY-RUN nothing written: no task added, no issue opened, no one told");
     return EXIT.ok;
   }
-  const end2 = issue.value.kind === "open" ? await addWithIssue((line) => runtime.out.stdout(line), team2.register, await addIssueHost(runtime, scanner, team2.config.github.stamp, team2.config.connectors), by, ids, issue.value.draft) : { kind: "written", verdict: await team2.register.add(by, ids), ref: void 0 };
+  const end2 = issue.value.kind === "open" ? await addWithIssue((line) => runtime.out.stdout(line), team2.register, await addIssueHost(runtime, scanner, connectorTeamOf(team2.paths.team, team2.config)), by, ids, issue.value.draft) : { kind: "written", verdict: await team2.register.add(by, ids), ref: void 0 };
   if (end2.kind === "stopped") {
     return end2.code;
   }
@@ -102766,6 +102778,7 @@ var init_register2 = __esm({
     init_runtime();
     init_issue_at_add();
     init_add_issue();
+    init_issue_hosts();
     init_tree3();
     init_burst_reading();
     init_hire_cost();
@@ -107982,7 +107995,7 @@ async function issuePush(args, runtime) {
     say('OFF no repository to push to: list them as "owner/name" under github.repos in the team config; nothing was read or written');
     return EXIT.ok;
   }
-  const hosts2 = await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), config.github.stamp, config.connectors);
+  const hosts2 = await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), connectorTeamOf(team2.paths.team, config));
   if (fieldsPreview) {
     say(fieldsPreviewLine(config.github.fields.push));
   }
@@ -108356,7 +108369,7 @@ function leftScopeLines(id, targets, tasks, parseRef2) {
 }
 async function portsFor(run3, id) {
   try {
-    return { kind: "built", ports: await trackerPortsOf(id, run3.runtime, new SecretScanner(run3.config.register.secretPatterns), run3.config.github.stamp, run3.config.connectors, run3.load) };
+    return { kind: "built", ports: await trackerPortsOf(id, run3.runtime, new SecretScanner(run3.config.register.secretPatterns), connectorTeamOf(run3.team, run3.config), run3.load) };
   } catch (error) {
     if (error instanceof RefusedError) {
       return { kind: "broken", end: "refused", reason: error.message };
@@ -108533,7 +108546,7 @@ async function issueSync(args, runtime) {
   const runKind = auto ? "auto" : write2 ? "yes" : "preview";
   const scopeStore = fileScopeStore(runtime.files, kit2.paths);
   const history = historyOnce(async () => (await register.history()).state.tasks.values());
-  const others = args.flags.has("repo") ? NO_TRACKER_SYNC : await syncTrackers({ runtime, config, register, history, rules: rules2, since: since2, kind: runKind, scopes: scopeStore, reporters: fileReporterStore(runtime.files, kit2.paths) }, say);
+  const others = args.flags.has("repo") ? NO_TRACKER_SYNC : await syncTrackers({ runtime, config, team: kit2.paths.team, register, history, rules: rules2, since: since2, kind: runKind, scopes: scopeStore, reporters: fileReporterStore(runtime.files, kit2.paths) }, say);
   const ours = ourLogins(config.github);
   const offBy = githubOffBy(runtime.env);
   const noGithub = offBy !== void 0 ? `OFF ${offBy}=${CONNECTOR_OFF} turns the GitHub import off on this machine; nothing of it was read or written` : config.github.repos.length === 0 ? 'OFF no repository to read: list them as "owner/name" under github.repos in the team config; nothing of GitHub was read or written' : void 0;
@@ -108546,7 +108559,7 @@ async function issueSync(args, runtime) {
   }
   const pushing = auto && config.github.statusPush;
   const claimRead = /* @__PURE__ */ new Map();
-  const { tracker: host, codeHost } = await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), config.github.stamp, config.connectors);
+  const { tracker: host, codeHost } = await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), connectorTeamOf(kit2.paths.team, config));
   const told7 = /* @__PURE__ */ new Set();
   const ends = [...others.ends];
   const added3 = [...others.added];
@@ -108995,7 +109008,7 @@ async function watchLoop(runtime, startedAt2) {
     if (idleDone(idleSince, now)) {
       return "no session of the team ran for 10 minutes; the next one starts the watch again";
     }
-    const { round: round3, pending } = await probeRound(runtime, config, marks);
+    const { round: round3, pending } = await probeRound(runtime, config, kit2.paths.team, marks);
     if (readDue(last, round3, now)) {
       const code = await issueSync(AUTO_SYNC, runtime);
       last = { at: now, ok: code !== EXIT.failed };
@@ -109028,8 +109041,8 @@ async function anySessionRuns(runtime, kit2, config) {
   }
   return false;
 }
-async function probeRound(runtime, config, marks) {
-  const host = (await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), config.github.stamp, config.connectors)).tracker;
+async function probeRound(runtime, config, team2, marks) {
+  const host = (await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), connectorTeamOf(team2, config))).tracker;
   const pending = /* @__PURE__ */ new Map();
   let failed8 = false;
   for (const repo of config.github.repos) {
@@ -130446,7 +130459,7 @@ async function pullLookupOf(runtime, team2, originUrl) {
   if (off !== void 0) {
     return { kind: "none", why: `${off}=${CONNECTOR_OFF} turns the ${kind} connector off on this machine` };
   }
-  const { codeHost } = await hostsOf(kind, runtime, new SecretScanner(team2.config.register.secretPatterns), false, team2.config.connectors);
+  const { codeHost } = await hostsOf(kind, runtime, new SecretScanner(team2.config.register.secretPatterns), { ...connectorTeamOf(team2.name, team2.config), stamp: false });
   const heads = codeHost.headPulls;
   if (heads === void 0) {
     return { kind: "none", why: `the ${kind} connector cannot read the pull requests a branch heads` };
@@ -151984,7 +151997,7 @@ function planLines4(plan2) {
 }
 async function openIssues(runtime, team2, by, creates, scanner) {
   const say = (line) => runtime.out.stdout(line);
-  const host = (await hostsOf(GITHUB_REPOS_HOST, runtime, scanner, team2.config.github.stamp, team2.config.connectors)).tracker;
+  const host = (await hostsOf(GITHUB_REPOS_HOST, runtime, scanner, connectorTeamOf(team2.paths.team, team2.config))).tracker;
   const told7 = /* @__PURE__ */ new Set();
   let opened3 = 0;
   const stopped = (id) => `STOPPED at ${id} after opening ${opened3} issue(s); fix the cause and rerun: tasks holding their issue are skipped`;
@@ -152909,7 +152922,7 @@ async function hostsAfter(checked2, runtime, posted, effect = "write") {
     runtime.out.stdout(`OFF ${offBy}=${CONNECTOR_OFF} turns GitHub off on this machine; nothing was ${effect === "read" ? "read" : "written"}`);
     return void 0;
   }
-  return hostsOf(kind, runtime, scanner, config.github.stamp, config.connectors);
+  return hostsOf(kind, runtime, scanner, connectorTeamOf(checked2.team.paths.team, config));
 }
 var init_team_repo = __esm({
   "plugins/teamrig/dist/cli/commands/team-repo.js"() {
@@ -154129,17 +154142,17 @@ var init_ci = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/listed-tracker.js
-async function listedTracker(runtime, config, purpose, asked, load2) {
+async function listedTracker(runtime, team2, config, purpose, asked, load2) {
   const offBy = githubOffBy(runtime.env);
   if (offBy !== void 0) {
     return { kind: "off", line: `OFF ${offBy}=${CONNECTOR_OFF} turns GitHub off on this machine; nothing was read or written` };
   }
-  const { repos, stamp } = config.github;
+  const { repos } = config.github;
   if (repos.length === 0) {
     return { kind: "off", line: `OFF no repository to ${purpose}: list them as "owner/name" under github.repos in the team config; nothing was read or written` };
   }
   const picked2 = reposOf(repos, asked);
-  const { tracker } = await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), stamp, config.connectors, load2);
+  const { tracker } = await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), connectorTeamOf(team2, config), load2);
   return { kind: "ready", tracker, repos: picked2 };
 }
 var init_listed_tracker = __esm({
@@ -154165,7 +154178,7 @@ async function issueLinks(args, runtime) {
   const kit2 = await openTeamKit(runtime);
   const config = requireConfig(kit2, runtime, "read");
   const say = (line) => runtime.out.stdout(line);
-  const listed5 = await listedTracker(runtime, config, "link", args.flags.get("repo"));
+  const listed5 = await listedTracker(runtime, kit2.paths.team, config, "link", args.flags.get("repo"));
   if (listed5.kind === "off") {
     say(listed5.line);
     return EXIT.ok;
@@ -154494,7 +154507,7 @@ async function advisoryCollaborators(args, runtime) {
   const kit2 = await openTeamKit(runtime);
   const config = requireConfig(kit2, runtime, "read");
   const say = (line) => runtime.out.stdout(line);
-  const listed5 = await listedTracker(runtime, config, "read", args.flags.get("repo"));
+  const listed5 = await listedTracker(runtime, kit2.paths.team, config, "read", args.flags.get("repo"));
   if (listed5.kind === "off") {
     say(listed5.line);
     return EXIT.ok;
@@ -154533,7 +154546,7 @@ async function advisoryAccept(args, runtime) {
   const kit2 = await openTeamKit(runtime);
   const config = requireConfig(kit2, runtime, "read");
   const say = (line) => runtime.out.stdout(line);
-  const listed5 = await listedTracker(runtime, config, "read", args.flags.get("repo"));
+  const listed5 = await listedTracker(runtime, kit2.paths.team, config, "read", args.flags.get("repo"));
   if (listed5.kind === "off") {
     say(listed5.line);
     return EXIT.ok;

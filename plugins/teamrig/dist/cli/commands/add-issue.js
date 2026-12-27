@@ -25,9 +25,9 @@ export function addIssueAskOf(flags, input) {
  * issue's body ends with the made-with-teamrig footer; sections is the team's connectors map, of which the tracker's
  * connector reads its own section.
  */
-export async function addIssueHost(runtime, scanner, stamp, sections) {
+export async function addIssueHost(runtime, scanner, team) {
     const offBy = githubOffBy(runtime.env);
-    return offBy === undefined ? (await hostsOf(GITHUB_REPOS_HOST, runtime, scanner, stamp, sections)).tracker : { offBy };
+    return offBy === undefined ? (await hostsOf(GITHUB_REPOS_HOST, runtime, scanner, team)).tracker : { offBy };
 }
 /**
  * Adds a task with its issue, all or nothing: the add is judged, the issue opened, then the task written with its ref

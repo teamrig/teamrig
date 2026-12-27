@@ -471,6 +471,14 @@ describe('GitHubIssueHost stamp', () => {
     assert.ok(isIssueCreate(gh.ran[0] ?? { args: [] }) && isIssueComment(gh.ran[1] ?? { args: [] }) && isIssueBodyEdit(gh.ran[2] ?? { args: [] }));
   });
 
+  it("names the team it posts for in the footer's hidden marker, the visible line the same (#3673)", async () => {
+    const gh = new FakeGh();
+    const host = new GitHubIssueHost(gh, new RepoTokens(new FakeCredentials().savesTokensFor(TEST_OWNERS), ENV), secretScanner([]), true, 'web');
+    await host.comment(TARGET, 'Thanks');
+    assert.equal(sentBody(gh.ran[0]), withStampFooter('Thanks', undefined, 'web'));
+    assert.ok(sentBody(gh.ran[0])?.endsWith('<!-- teamrig-stamp team=web -->'));
+  });
+
   it('keeps one footer when a stamped text is posted again: a rerun, or a body read back and edited', async () => {
     const gh = new FakeGh();
     const host = hostWith(gh);

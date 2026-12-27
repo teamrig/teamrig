@@ -1,4 +1,5 @@
 import { KIT_NAME } from "./home.js";
+import { NAME_PATTERN } from "./ids.js";
 import { KIT_VERSION } from "./version.js";
 /**
  * The "made with teamrig" stamp (teamrig/teamrig#1102): credit on what teamrig writes, and a way for a reader to
@@ -8,10 +9,22 @@ import { KIT_VERSION } from "./version.js";
 /** The project's home, the link of the footer; a test holds it to the plugin manifest's `repository`. */
 export const STAMP_LINK = 'https://github.com/teamrig/teamrig';
 /**
- * The hidden line that ends every footer. It is how a later write finds an earlier footer, whatever its version
- * or wording, so a rerun, a retry or an edit of a stamped text keeps one footer.
+ * The hidden line that ends every footer, as a text names no team (a footer written before #3673, or by a writer
+ * outside a team). It is how a later write finds an earlier footer, whatever its version or wording, so a rerun, a
+ * retry or an edit of a stamped text keeps one footer.
  */
 export const STAMP_MARKER = '<!-- teamrig-stamp -->';
+/**
+ * The hidden line of a team's footer, `<!-- teamrig-stamp team=<name> -->` (#3673): when one account posts for
+ * several teams, it tells a reader which team's session wrote the text, where the account alone names the person who
+ * owns it. A name that is no team name (ids.ts NAME_PATTERN) gives STAMP_MARKER, so no outside text lands in the
+ * comment.
+ */
+export function stampMarker(team) {
+    return team === undefined || !NAME_PATTERN.test(team) ? STAMP_MARKER : `<!-- teamrig-stamp team=${team} -->`;
+}
+/** Either marker, the team's name caught when it has one; NAME_PATTERN's characters, so it never runs past the line. */
+const MARKER = '<!-- teamrig-stamp(?: team=([a-z][a-z0-9-]{0,64}))? -->';
 /**
  * What goes in front of the name in the footer: nothing until the logo lands (its own issue under #1104), then the
  * icon, 14 px high, with a space after it. The icon carries teamrig's palette in its own SVG, so the footer sets no
@@ -20,9 +33,12 @@ export const STAMP_MARKER = '<!-- teamrig-stamp -->';
 export const STAMP_ICON = '';
 /** The trailer key a commit teamrig makes carries; git matches trailer keys without case. */
 export const STAMP_TRAILER_KEY = 'Made-with';
-/** The Markdown footer: `<sub>Made with [teamrig](link) <version></sub>`, then the marker on its own line. */
-export function stampFooter(version = KIT_VERSION) {
-    return `<sub>Made with ${STAMP_ICON}[${KIT_NAME}](${STAMP_LINK}) ${version}</sub>\n${STAMP_MARKER}`;
+/**
+ * The Markdown footer: `<sub>Made with [teamrig](link) <version></sub>`, then the marker (stampMarker) on its own line,
+ * naming `team` when given. The visible line names no team: a team's name is its own, not the public's.
+ */
+export function stampFooter(version = KIT_VERSION, team) {
+    return `<sub>Made with ${STAMP_ICON}[${KIT_NAME}](${STAMP_LINK}) ${version}</sub>\n${stampMarker(team)}`;
 }
 /**
  * The footer's parts, for a tool whose text is not Markdown but a document format of its own: its writer builds the
@@ -37,18 +53,23 @@ export function stampCredit(version = KIT_VERSION) {
  * footer may say another version or wording), and the marker line. Line ends may be `\r\n`, as in a body file saved
  * on Windows.
  */
-const FOOTER = new RegExp(`(?:\\r?\\n)*(?:^<sub>[^\\r\\n]*</sub>[ \\t]*\\r?\\n)?^[ \\t]*${STAMP_MARKER}[ \\t]*(?:(?:\\r?\\n)+|$)`, 'gmu');
+const FOOTER = new RegExp(`(?:\\r?\\n)*(?:^<sub>[^\\r\\n]*</sub>[ \\t]*\\r?\\n)?^[ \\t]*${MARKER}[ \\t]*(?:(?:\\r?\\n)+|$)`, 'gmu');
 /** `body` with every footer the marker finds taken out; text after a footer stays, a paragraph apart from what was before it. */
 export function withoutStampFooter(body) {
-    return body.replace(FOOTER, (match, at, whole) => (at === 0 || at + match.length === whole.length ? '' : '\n\n')).trimEnd();
+    return body.replace(FOOTER, (match, _team, at, whole) => (at === 0 || at + match.length === whole.length ? '' : '\n\n')).trimEnd();
 }
 /**
- * `body` with one footer at its end: any earlier footer is taken out first, so stamping a stamped text, or one edited
- * after it was posted, leaves a single footer at `version`.
+ * `body` with one footer at its end, its marker naming `team` when given: any earlier footer is taken out first, so
+ * stamping a stamped text, or one edited after it was posted, leaves a single footer at `version`.
  */
-export function withStampFooter(body, version = KIT_VERSION) {
+export function withStampFooter(body, version = KIT_VERSION, team) {
     const bare = withoutStampFooter(body);
-    return bare === '' ? stampFooter(version) : `${bare}\n\n${stampFooter(version)}`;
+    return bare === '' ? stampFooter(version, team) : `${bare}\n\n${stampFooter(version, team)}`;
+}
+/** The stamp of `body`, read from its last footer (withStampFooter keeps one, at the end). */
+export function stampOf(body) {
+    const found = [...body.matchAll(FOOTER)].at(-1);
+    return found === undefined ? { kind: 'none' } : { kind: 'stamped', team: found[1] };
 }
 /** The commit trailer: `Made-with: teamrig <version>`. */
 export function stampTrailer(version = KIT_VERSION) {

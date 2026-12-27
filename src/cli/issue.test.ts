@@ -2,10 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { JsonRecord } from '../core/guards.ts';
-import { withStampFooter } from '../core/stamp.ts';
 import { isAreaLabelCreate, isCommentEdit, isIssueAssign, isIssueAssigneeRead, isIssueBodyEdit, isIssueClose, isIssueComment, isIssueCreate, isIssueRead, isIssueReopen, isIssueSearch, isIssueTransfer, isIssueUnassign, issueSearchArgs, isLabelAdd, isLabelFileRead, isLabelRead, isLabelRemove, isUserRead, labelCreateArgs } from '../adapters/connectors/github/gh.ts';
 import { areaLabelSpec } from '../issues/managed-labels.ts';
-import { APP, CliHarness, EVENTS_PATH, TEAM } from '../testing/cli-harness.ts';
+import { APP, CliHarness, EVENTS_PATH, TEAM, teamStamped } from '../testing/cli-harness.ts';
 import { FakeCredentials } from '../testing/fake-credentials.ts';
 import { FAKE_VIEWER } from '../testing/fake-issue-host.ts';
 import { commentNode, FakeGh, ghIssue, sentBody, sentOf } from '../testing/fake-gh.ts';
@@ -65,7 +64,7 @@ describe('teamrig issue reply (T3169)', () => {
     const last = writes.at(-1);
     assert.deepEqual(last === undefined ? undefined : sentOf(last), {
       args: ['api', 'repos/acme/web/issues/922/comments', '-X', 'POST', '--input', '-'],
-      input: JSON.stringify({ body: withStampFooter('Picking this up.') }),
+      input: JSON.stringify({ body: teamStamped('Picking this up.') }),
     });
     assert.ok(writes.slice(0, -1).every((request) => !isIssueComment(request)));
     const list = await kit.run(['list', '--session', 'lead'], AS_LEAD);
@@ -552,7 +551,7 @@ describe('teamrig issue edit', () => {
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     assert.deepEqual(result.stdout, [LOGIN, `EDITED acme/web#612: its body is now ${BODY.length} characters`]);
     const writes = gh.ran.filter((request) => !isIssueRead(request.args));
-    assert.deepEqual(writes.map(sentOf), [{ args: ['api', 'repos/acme/web/issues/612', '-X', 'PATCH', '--input', '-'], input: JSON.stringify({ body: withStampFooter(BODY) }) }]);
+    assert.deepEqual(writes.map(sentOf), [{ args: ['api', 'repos/acme/web/issues/612', '-X', 'PATCH', '--input', '-'], input: JSON.stringify({ body: teamStamped(BODY) }) }]);
     assert.ok(isIssueBodyEdit(writes[0] ?? { args: [] }));
     assert.equal(kit.files.get(EVENTS_PATH), log);
   });
@@ -563,7 +562,7 @@ describe('teamrig issue edit', () => {
     const gh = holding(7);
     await readFirst(kit, gh, 'acme/web#7');
     await kit.run(['issue', 'edit', 'acme/web#7', '--body-file', SPEC], { ...AS_LEAD, gh });
-    assert.deepEqual(gh.ran.filter((request) => !isIssueRead(request.args)).map(sentBody), [withStampFooter(BODY)]);
+    assert.deepEqual(gh.ran.filter((request) => !isIssueRead(request.args)).map(sentBody), [teamStamped(BODY)]);
   });
 
   it('refuses, running no gh, no file, a missing file, and a body that is empty, secret or names a task id', async () => {
@@ -633,7 +632,7 @@ describe('teamrig issue edit', () => {
 
     /** A gh whose acme/web holds issue 7 with comment 41 on it, written by `author`. */
     function withComment(author: string): FakeGh {
-      return holding(7).holdsPostedComment('acme/web', 41, { issue: 7, author, body: withStampFooter('Old words.') });
+      return holding(7).holdsPostedComment('acme/web', 41, { issue: 7, author, body: teamStamped('Old words.') });
     }
 
     it('shows, as a dry run without --yes, what would change and writes nothing', async () => {
@@ -645,7 +644,7 @@ describe('teamrig issue edit', () => {
       assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
       assert.deepEqual(result.stdout, [LOGIN, `DRY RUN acme/web#7: comment 41, now ${'Old words.'.length} characters, would become ${BODY.length}; rerun with --yes to edit it`]);
       assert.equal(gh.ran.filter((request) => isCommentEdit(request)).length, 0);
-      assert.equal(gh.postedCommentText('acme/web', 41), withStampFooter('Old words.'));
+      assert.equal(gh.postedCommentText('acme/web', 41), teamStamped('Old words.'));
     });
 
     it('replaces the text of a comment the access wrote, named by its link, with --yes', async () => {
@@ -656,7 +655,7 @@ describe('teamrig issue edit', () => {
       const result = await kit.run(['issue', 'edit', 'acme/web#7', '--body-file', SPEC, '--comment', LINK, '--yes'], { ...AS_LEAD, gh });
       assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
       assert.deepEqual(result.stdout, [LOGIN, `EDITED acme/web#7: comment 41 is now ${BODY.length} characters`]);
-      assert.equal(gh.postedCommentText('acme/web', 41), withStampFooter(BODY));
+      assert.equal(gh.postedCommentText('acme/web', 41), teamStamped(BODY));
     });
 
     it('refuses --yes without --comment, running no gh', async () => {
@@ -680,7 +679,7 @@ describe('teamrig issue edit', () => {
       assert.equal(result.code, EXIT.refused, printed);
       assert.match(printed, new RegExp(`^REFUSED comment 41 of acme/web#7 was written by octo, not ${FAKE_VIEWER} whose access writes: .*; nothing was changed$`, 'mu'));
       assert.equal(gh.ran.filter((request) => isCommentEdit(request)).length, 0);
-      assert.equal(gh.postedCommentText('acme/web', 41), withStampFooter('Old words.'));
+      assert.equal(gh.postedCommentText('acme/web', 41), teamStamped('Old words.'));
     });
   });
 });
@@ -845,7 +844,7 @@ describe('teamrig issue open (T4860)', () => {
     assert.deepEqual(gh.ran.filter(isIssueCreate).map(sentOf), [
       {
         args: ['api', 'repos/acme/web/issues', '-X', 'POST', '--input', '-'],
-        input: JSON.stringify({ title: 'Login fails after a reset', body: withStampFooter('Steps: reset, then log in.'), labels: ['type: bug'] }),
+        input: JSON.stringify({ title: 'Login fails after a reset', body: teamStamped('Steps: reset, then log in.'), labels: ['type: bug'] }),
       },
     ]);
     assert.equal(kit.files.get(EVENTS_PATH) ?? '', '');

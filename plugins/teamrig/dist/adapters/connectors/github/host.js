@@ -29,7 +29,7 @@ const USE_VERB = { read: 'read with', open: 'opens issues with', write: 'writes 
  * gh login in its place (tokens.ts). gh's own error, any secret shape in it redacted, is the reason a write failed.
  * Each text it posts (an issue's body, a comment, a replaced body) carries the made-with-teamrig footer when `stamp`
  * is on (#1102): this class is the one place every GitHub text write passes, so no command can post unstamped by
- * forgetting it.
+ * forgetting it. The footer's hidden marker names `team`, the team the host posts for, when given (#3673).
  */
 export class GitHubIssueHost {
     name = 'GitHub';
@@ -37,18 +37,20 @@ export class GitHubIssueHost {
     tokens;
     scanner;
     stamp;
-    constructor(gh, tokens, scanner, stamp) {
+    team;
+    constructor(gh, tokens, scanner, stamp, team) {
         this.gh = gh;
         this.tokens = tokens;
         this.scanner = scanner;
         this.stamp = stamp;
+        this.team = team;
     }
     /**
      * `body` with one footer (core/stamp.ts replaces an earlier one), or as given when the stamp is off or the footer
      * would take it past the most GitHub holds: the text matters more than the credit.
      */
     stamped(body) {
-        const stamped = this.stamp ? withStampFooter(body) : body;
+        const stamped = this.stamp ? withStampFooter(body, undefined, this.team) : body;
         return stamped.length <= MAX_COMMENT ? stamped : body;
     }
     /**

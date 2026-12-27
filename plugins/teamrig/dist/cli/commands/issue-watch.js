@@ -7,7 +7,7 @@ import { GITHUB_REPOS_HOST } from "../../issues/host.js";
 import { SessionRecordStore } from "../../sessions/record.js";
 import { noPositionals } from "../args.js";
 import { fileLockOf } from "../file-locks.js";
-import { hostsOf } from "../issue-hosts.js";
+import { connectorTeamOf, hostsOf } from "../issue-hosts.js";
 import { openTeamKit, requireConfig } from "../kit.js";
 import { EXIT } from "../runtime.js";
 import { CONNECTOR_OFF } from "../connector-off.js";
@@ -160,7 +160,7 @@ async function watchLoop(runtime, startedAt) {
         if (idleDone(idleSince, now)) {
             return 'no session of the team ran for 10 minutes; the next one starts the watch again';
         }
-        const { round, pending } = await probeRound(runtime, config, marks);
+        const { round, pending } = await probeRound(runtime, config, kit.paths.team, marks);
         if (readDue(last, round, now)) {
             const code = await issueSync(AUTO_SYNC, runtime);
             last = { at: now, ok: code !== EXIT.failed };
@@ -196,9 +196,9 @@ async function anySessionRuns(runtime, kit, config) {
     return false;
 }
 /** Probes every repository: changed when any did (with the marks to keep once synced), else failed when one failed. */
-async function probeRound(runtime, config, marks) {
+async function probeRound(runtime, config, team, marks) {
     // The probe goes over github.repos, GitHub's list, and asks its tracker.
-    const host = (await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), config.github.stamp, config.connectors)).tracker;
+    const host = (await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), connectorTeamOf(team, config))).tracker;
     const pending = new Map();
     let failed = false;
     for (const repo of config.github.repos) {

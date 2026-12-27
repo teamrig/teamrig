@@ -1,7 +1,7 @@
 import { SecretScanner } from "../core/secrets.js";
 import { hostKindOf, repoPathOf } from "../issues/host.js";
 import { CONNECTOR_OFF, connectorOffBy } from "./connector-off.js";
-import { hostsOf } from "./issue-hosts.js";
+import { connectorTeamOf, hostsOf } from "./issue-hosts.js";
 /**
  * How `branch prune` reads the pull requests the branches on a repository's origin head (T6932): through the code host
  * whose config list names the repository origin's URL ends on, by its codehost.branch-pulls capability. Not read, and
@@ -22,7 +22,7 @@ export async function pullLookupOf(runtime, team, originUrl) {
     if (off !== undefined) {
         return { kind: 'none', why: `${off}=${CONNECTOR_OFF} turns the ${kind} connector off on this machine` };
     }
-    const { codeHost } = await hostsOf(kind, runtime, new SecretScanner(team.config.register.secretPatterns), false, team.config.connectors);
+    const { codeHost } = await hostsOf(kind, runtime, new SecretScanner(team.config.register.secretPatterns), { ...connectorTeamOf(team.name, team.config), stamp: false });
     const heads = codeHost.headPulls;
     if (heads === undefined) {
         return { kind: 'none', why: `the ${kind} connector cannot read the pull requests a branch heads` };
