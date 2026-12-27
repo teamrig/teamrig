@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SecretScanner } from '../core/secrets.ts';
 import { withStampFooter } from '../core/stamp.ts';
 import { taskDescription } from '../sync/map.ts';
-import { asksQuestion, branchTaskIn, designSectionsMissingIn, matchesText, mentionsIn, outputReader, outsideReader, rewritten, shownLine, stampIn, storedText } from './gateway.ts';
+import { asksQuestion, branchTaskIn, designSectionsMissingIn, matchesText, mentionsIn, outputReader, outsideReader, plainEnds, rewritten, saysAsOurs, shownLine, stampIn, storedText } from './gateway.ts';
 import type { ScreenContext } from './flags.ts';
 import { isOutsideText, outsideText } from './outside-text.ts';
 import type { OfferSites } from './offers.ts';
@@ -89,6 +89,25 @@ describe('what the gateway answers about a text it does not show', () => {
     const mentions = mentionsIn(outsideText('hi @OctoCat, look\n> @hubber said'), OURS);
     assert.deepEqual(mentions.map(({ login }) => login), ['octocat']);
     assert.ok(mentions.every(({ excerpt }) => isOutsideText(excerpt) && matchesText(excerpt, /hi @OctoCat, look/u)));
+  });
+});
+
+describe('saysAsOurs', () => {
+  it('takes a text for ours whatever its line ends and blank end, on either side', () => {
+    for (const held of ['One\n\nTwo', 'One\r\n\r\nTwo\r\n', 'One\n\nTwo \n\n']) {
+      assert.equal(saysAsOurs(outsideText(held), 'One\n\nTwo'), true, JSON.stringify(held));
+      assert.equal(saysAsOurs(outsideText('One\n\nTwo'), held), true, JSON.stringify(held));
+    }
+  });
+
+  it('tells another text from ours: other words, a blank start, a line more', () => {
+    for (const held of ['One\n\nTwo!', ' One\n\nTwo', 'One\n\n\nTwo', 'one\n\nTwo', '']) {
+      assert.equal(saysAsOurs(outsideText(held), 'One\n\nTwo'), false, JSON.stringify(held));
+    }
+  });
+
+  it('keeps the blank ends of the lines within, which the host shows', () => {
+    assert.equal(plainEnds('One  \r\nTwo \r\n\n'), 'One  \nTwo');
   });
 });
 

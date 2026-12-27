@@ -66,6 +66,16 @@ export function matchesText(text: OutsideText, pattern: RegExp): boolean {
   return openOutsideText(text).search(pattern) !== -1;
 }
 
+/** `text` with LF line ends and no blank end: what editors and hosts change in a text on their own. */
+export function plainEnds(text: string): string {
+  return text.replaceAll('\r\n', '\n').trimEnd();
+}
+
+/** Whether the text says what `ours` does, line ends and a blank end aside (`plainEnds`). */
+export function saysAsOurs(text: OutsideText, ours: string): boolean {
+  return plainEnds(openOutsideText(text)) === plainEnds(ours);
+}
+
 /** The required design sections the text lacks, by our own names for them. */
 export function designSectionsMissingIn(text: OutsideText): readonly string[] {
   return designSectionsMissing(openOutsideText(text));

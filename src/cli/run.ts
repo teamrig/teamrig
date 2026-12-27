@@ -3,7 +3,7 @@ import { ENV, KIT_NAME } from '../core/home.ts';
 import { TEAM_POINTER } from '../core/team.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { isPersonWriter, isSettingsWriter, personWriteRefusal, settingsWriteRefusal, WRITE_SWITCH } from '../core/settings-writers.ts';
-import { ADVISORY_ACCEPT_COMMAND, ADVISORY_COLLABORATORS_COMMAND, DISCUSSION_CREATE_COMMAND } from '../composition/connector-commands.ts';
+import { ADVISORY_ACCEPT_COMMAND, ADVISORY_ANSWER_COMMAND, ADVISORY_COLLABORATORS_COMMAND, DISCUSSION_CREATE_COMMAND } from '../composition/connector-commands.ts';
 import { refuseUnlessPerson } from './agent-run.ts';
 import { ASK_SWITCH, mayAskYes } from './terminal-yes.ts';
 import { cutLineMessage, shimArgs } from './cmd-shim.ts';
@@ -183,6 +183,7 @@ const ciCommands = () => import('./commands/ci.ts');
 const issueLinksCommands = () => import('./commands/issue-links.ts');
 const advisoryCommands = () => import('./commands/advisory.ts');
 const discussionCommands = () => import('./commands/discussion.ts');
+const advisoryAnswerCommands = () => import('./commands/advisory-answer.ts');
 const startCommands = () => import('./commands/start.ts');
 const meetingCommands = () => import('./commands/meeting.ts');
 const meetingsCommands = () => import('./commands/meetings.ts');
@@ -409,6 +410,12 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
     load: async () => (await advisoryCommands()).advisoryAccept,
   },
   [DISCUSSION_CREATE_COMMAND]: { effect: 'write', flags: ['session', 'category', 'title', 'body-file'], load: async () => (await discussionCommands()).discussionCreate },
+  [ADVISORY_ANSWER_COMMAND]: {
+    effect: 'write',
+    flags: ['session', 'advisory', 'body-file', 'code', 'repo', 'task'],
+    switches: ['yes', 'resend'],
+    load: async () => (await advisoryAnswerCommands()).advisoryAnswer,
+  },
   follow: { effect: 'write', flags: ['session'], switches: ['list'], load: async () => (await followCommands()).follow },
   unfollow: { effect: 'write', flags: ['session'], load: async () => (await followCommands()).unfollow },
   budget: { effect: 'read', flags: ['day', 'task', 'by', 'range', 'session'], switches: ['loops', 'burn', 'misses', 'all', 'usage', 'json', 'tree'], load: async () => (await budgetCommands()).budget },
@@ -1501,6 +1508,14 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       opens one discussion on one of the team's repositories, adding no task: the category is one the
       repository has, by its name in any case, and the title and body pass the checks of a reply;
       the token needs Discussions (read and write)
+  ${ADVISORY_ANSWER_COMMAND} --advisory <id> --body-file <path> [--repo <owner/name>] [--task <id>]
+      [--code <code>] [--yes [--resend]]   posts the file's text as one comment in the private thread
+      of an advisory still in triage or a draft; without --yes it shows the text, who can read the
+      thread and a code that binds both, posting nothing; --yes needs --task, a task of yours your
+      leader approved with a note naming the advisory id and that code, which the leader takes from a
+      preview it ran itself; a lead with no leader gives the code with --code; the same answer is never
+      posted twice, and --resend posts one whose end is unknown again, 10 minutes after it was begun;
+      the token needs Repository security advisories
   budget [<id|name>] [--loops|--burn|--misses] [--day <YYYY-MM-DD>] [--all]
       each session's use today, measured from the Claude Code transcripts, against the week's pace,
       the team's spend by class against priorities.allocation, and the use outside the team by folder;
