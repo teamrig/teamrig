@@ -11,7 +11,7 @@ import type { Clock, Mutex } from '../core/lock.ts';
 import type { KeyKeeper } from './home-key.ts';
 import { relayKeyNames } from './key-names.ts';
 import type { SealKey } from './ports.ts';
-import { bytesField, readStateFile, stateFileText } from './state-file.ts';
+import { bytesField, readStateFile, stateFileText, stateProblem } from './state-file.ts';
 import { fromBase64url, toBase64url } from './wire/base64url.ts';
 import { SEAL_KEY_BYTES } from './wire/envelope.ts';
 import { HOME_ID_BYTES, rawX25519PublicKey, X25519_KEY_BYTES, x25519PrivateKey } from './wire/keys.ts';
@@ -217,14 +217,14 @@ export class SealKeyStore {
       case 'absent':
         return { kind: 'loaded', state: NO_KEYS, left: [] };
       case 'newer':
-        return { kind: 'failed', reason: `${this.path} was written by a newer teamrig (format ${read.format})` };
       case 'unreadable':
-        return { kind: 'failed', reason: `${this.path} cannot be read: ${read.reason}` };
+        return { kind: 'failed', reason: stateProblem(this.path, read) };
       case 'read': {
         const home = bytesField(read.record, 'homeId', HOME_ID_BYTES);
         const state = stateOf(read.record);
         if (home === undefined || state === undefined) {
-          return { kind: 'failed', reason: `${this.path} cannot be read: it does not hold the keys as teamrig writes them` };
+          const reason = 'it does not hold the keys as teamrig writes them';
+          return { kind: 'failed', reason: stateProblem(this.path, { kind: 'unreadable', reason }) };
         }
         return same(home, this.deps.homeId) ? { kind: 'loaded', state, left: [] } : { kind: 'loaded', state: NO_KEYS, left: state.keys };
       }

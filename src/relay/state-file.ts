@@ -34,6 +34,11 @@ export async function readStateFile(files: Pick<Files, 'read'>, path: string, fo
   return found === format ? { kind: 'read', record } : { kind: 'unreadable', reason: 'it names no format teamrig wrote' };
 }
 
+/** The sentence that tells the person why the state file at `path` is left alone. */
+export function stateProblem(path: string, read: Extract<StateRead, { kind: 'newer' | 'unreadable' }>): string {
+  return read.kind === 'newer' ? `${path} was written by a newer teamrig (format ${read.format})` : `${path} cannot be read: ${read.reason}`;
+}
+
 /** The text of a state file: its format first, then its fields. */
 export function stateFileText(format: number, fields: JsonRecord): string {
   return `${JSON.stringify({ format, ...fields }, null, 2)}\n`;
