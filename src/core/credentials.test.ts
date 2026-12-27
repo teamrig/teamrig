@@ -10,6 +10,11 @@ import type { ProgramRequest, ProgramResult, ProgramRunner } from './program-run
 const NAME = 'teamrig-gh-acme';
 const TOKEN = 'tok-acme';
 
+/** The three kinds of name the relay's keys are saved under. */
+const RELAY_NAMES = [
+  'teamrig-relay-key-0123456789abcdef-home', 'teamrig-relay-key-0123456789abcdef-seal-00112233445566778899aabbccddeeff', 'teamrig-relay-key-probe',
+] as const;
+
 /** A runner that answers every run with `result` and records each request. */
 function answering(result: ProgramResult): { readonly run: ProgramRunner; readonly ran: ProgramRequest[] } {
   const ran: ProgramRequest[] = [];
@@ -386,8 +391,31 @@ describe('systemCredentialKeeper write', () => {
     assert.ok(script.includes('CredWriteW'));
   });
 
-  it('refuses a name outside the Jira OAuth prefix or not one lowercase site label, running nothing', async () => {
-    for (const name of [NAME, 'teamrig-jira-acme', 'teamrig-jira-oauth-Acme', 'teamrig-jira-oauth-', 'teamrig-jira-oauth-acme.web', "teamrig-jira-oauth-a'b"]) {
+  it('writes the relay\'s home key, a seal key and the store probe under their own names', async () => {
+    for (const name of RELAY_NAMES) {
+      const { run } = answeringInTurn(exited(0), holding('linux', SIGN_IN));
+      assert.deepEqual(await systemCredentialKeeper('linux', run, writersOn('linux')).write(name, SIGN_IN), { kind: 'written' }, name);
+    }
+  });
+
+  it('tells a person to sign in again only when a sign-in did not read back', async () => {
+    const cases: readonly (readonly [string, string])[] = [
+      [OAUTH, `${OAUTH} did not read back as written (missing); sign in again`],
+      [RELAY_NAMES[0], `${RELAY_NAMES[0]} did not read back as written (missing)`],
+    ];
+    for (const [name, reason] of cases) {
+      const { run } = answeringInTurn(exited(0), exited(1));
+      assert.deepEqual(await systemCredentialKeeper('linux', run, writersOn('linux')).write(name, SIGN_IN), { kind: 'failed', reason });
+    }
+  });
+
+  it('refuses a name that is neither a lowercase site label\'s sign-in nor a relay key\'s, running nothing', async () => {
+    const home = 'teamrig-relay-key-0123456789abcdef';
+    for (const name of [
+      NAME, 'teamrig-jira-acme', 'teamrig-jira-oauth-Acme', 'teamrig-jira-oauth-', 'teamrig-jira-oauth-acme.web', "teamrig-jira-oauth-a'b",
+      'teamrig-relay-key-', 'teamrig-relay-home', home, `${home}-HOME`, `${home}-seal-`, `${home}-seal-0123`, `${home}-home\n`, `${home}-home'`,
+      'teamrig-relay-key-0123456789ABCDEF-home', 'teamrig-relay-key-0123-home', 'teamrig-relay-key-probe-home',
+    ]) {
       const { run, ran } = answeringInTurn();
       assertFailedShowing(await systemCredentialKeeper('linux', run, writersOn('linux')).write(name, SIGN_IN), [SIGN_IN]);
       assert.deepEqual(ran, [], name);

@@ -36,7 +36,7 @@ export type FirstRead =
   | ({ readonly kind: 'failed'; readonly index: number } & ReadFailure)
   | { readonly kind: 'missing' };
 
-/** The operating system's store of saved secrets, read by name. Only `teamrig key` writes to it, through CredentialKeeper. */
+/** The operating system's store of saved secrets, read by name. Every write goes through CredentialKeeper. */
 export interface CredentialStore {
   /** The store as a message names it, e.g. "the Windows Credential Manager". */
   readonly label: string;
@@ -72,17 +72,29 @@ export type SaveRequest = { readonly kind: 'ready'; readonly request: ProgramReq
 /** What writing one credential with no person at a prompt did. A reason never holds the secret, nor anything the store's tool printed. */
 export type CredentialWrite = { readonly kind: 'written' } | { readonly kind: 'failed'; readonly reason: string };
 
-/** The only names `write` writes under: a Jira site's OAuth sign-in, so no write reaches a GitHub key or a classic Jira token. */
+/** Where a Jira site's OAuth sign-in is saved: the prefix, then the site's name. */
 export const OAUTH_CREDENTIAL_PREFIX = 'teamrig-jira-oauth-';
 
-/** Whether `write` may write under `name`: the OAuth prefix and a site's name, one lowercase host label. */
+/** Where the relay's private keys are saved. It ends in `key-` so a container or folder named after the relay is no key's name. */
+export const RELAY_CREDENTIAL_PREFIX = 'teamrig-relay-key-';
+
+/** What follows the relay prefix: the store's probe, or the kit home's 16 hex digits and its home key or one seal key by id. */
+const RELAY_KEY = /^(?:probe|[0-9a-f]{16}-(?:home|seal-[0-9a-f]{32}))$/;
+
+/**
+ * Whether `write` may write under `name`: a Jira site's OAuth sign-in, the site one lowercase host label, or one of the
+ * relay's own keys. No other name is written, so no write reaches a GitHub key or a classic Jira token.
+ */
 export function isWritableCredential(name: string): boolean {
+  if (name.startsWith(RELAY_CREDENTIAL_PREFIX)) {
+    return RELAY_KEY.test(name.slice(RELAY_CREDENTIAL_PREFIX.length));
+  }
   return name.startsWith(OAUTH_CREDENTIAL_PREFIX) && isHostLabel(name.slice(OAUTH_CREDENTIAL_PREFIX.length));
 }
 
 /**
- * Whether `write` may write `secret`: only an OAuth token's characters. None needs quoting on macOS' `security -i`
- * line, so a secret holding any other is refused, never escaped.
+ * Whether `write` may write `secret`: only an OAuth token's characters, base64url's among them. None needs quoting on
+ * macOS' `security -i` line, so a secret holding any other is refused, never escaped.
  */
 export function isWritableSecret(secret: string): boolean {
   return /^[A-Za-z0-9._~+/=-]+$/.test(secret);
@@ -91,8 +103,8 @@ export function isWritableSecret(secret: string): boolean {
 /**
  * The store's writes. `saveRequest` and `remove` are made only by a person's own `teamrig key` command: saving runs
  * the store's own tool in the person's terminal, which asks for the secret and shows nothing typed, so the secret
- * never passes teamrig. `write` saves a secret teamrig holds, a Jira OAuth sign-in it refreshed, with no person at a
- * prompt; it is neither a CLI verb nor in the plugin API.
+ * never passes teamrig. `write` saves a secret teamrig holds, a Jira OAuth sign-in it refreshed or a relay key it made,
+ * with no person at a prompt; it is neither a CLI verb nor in the plugin API.
  */
 export interface CredentialKeeper {
   readonly label: string;
@@ -334,7 +346,7 @@ export function systemCredentialKeeper(platform: NodeJS.Platform, run: ProgramRu
  */
 async function writeWith(tool: StoreTool, run: ProgramRunner, writer: WriterLookup, name: string, secret: string): Promise<CredentialWrite> {
   if (!isWritableCredential(name)) {
-    return { kind: 'failed', reason: `${JSON.stringify(name)} is no name teamrig writes: only ${OAUTH_CREDENTIAL_PREFIX}<site>` };
+    return { kind: 'failed', reason: `${JSON.stringify(name)} is no name teamrig writes: only ${OAUTH_CREDENTIAL_PREFIX}<site> and the relay's keys` };
   }
   if (!isWritableSecret(secret)) {
     return { kind: 'failed', reason: `the secret for ${name} holds characters a token does not, so nothing was written` };
@@ -360,7 +372,8 @@ async function writeWith(tool: StoreTool, run: ProgramRunner, writer: WriterLook
   if (back.kind === 'found' && back.secret === secret) {
     return { kind: 'written' };
   }
-  return { kind: 'failed', reason: `${name} did not read back as written (${back.kind === 'found' ? 'it holds another value' : back.kind}); sign in again` };
+  const advice = name.startsWith(OAUTH_CREDENTIAL_PREFIX) ? '; sign in again' : '';
+  return { kind: 'failed', reason: `${name} did not read back as written (${back.kind === 'found' ? 'it holds another value' : back.kind})${advice}` };
 }
 
 /** The save command as a person types it; every part is a credential name or a fixed word, so none needs quoting. */

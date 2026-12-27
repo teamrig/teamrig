@@ -13,6 +13,12 @@ describe('FakeCredentials write', () => {
     assert.deepEqual(store.writes, [OAUTH]);
   });
 
+  it('writes a relay key\'s name, as the real keeper does', async () => {
+    const store = new FakeCredentials();
+    assert.deepEqual(await store.write('teamrig-relay-key-0123456789abcdef-home', SIGN_IN), { kind: 'written' });
+    assert.equal((await store.write('teamrig-relay-key-0123456789abcdef', SIGN_IN)).kind, 'failed');
+  });
+
   it('refuses a name or value the real keeper refuses, and a refused writer, writing nothing', async () => {
     const store = new FakeCredentials();
     for (const [name, value] of [['teamrig-gh-acme', SIGN_IN], [OAUTH, `${SIGN_IN} x`]] as const) {
