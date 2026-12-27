@@ -3,7 +3,8 @@ import type { Files } from '../core/files.ts';
 import { VERSION_FIELD } from '../core/jsonl.ts';
 import { CLIENT_MANIFEST, clientFileHash, clientManifestText } from '../exec/client-integrity.ts';
 import { KIT_CURRENT_FORMAT, kitCurrentPath, kitCurrentRecordPath, kitVersionFolder } from '../kit/kit-versions.ts';
-import { cliLauncherPath, KIT_LAUNCHER_FILE } from '../restore/cli-launcher.ts';
+import type { HomeClient } from '../exec/client-launch.ts';
+import { cliLauncherPath, cliShims, KIT_LAUNCHER_FILE } from '../restore/cli-launcher.ts';
 
 /** The kit launcher's text in a seeded version: any text works, as only its equality with the copy on PATH is read. */
 export const SEEDED_LAUNCHER_TEXT = '// teamrig kit launcher\n';
@@ -22,3 +23,13 @@ export async function seedKitHome(files: Pick<Files, 'write'>, kitHome: string, 
   await files.write(kitCurrentPath(kitHome), `${version}\n`);
   await files.write(cliLauncherPath(kitHome), SEEDED_LAUNCHER_TEXT);
 }
+
+/** Writes the shims a session start keeps beside the launcher of a seeded kit home: `teamrig`, and `teamrig.cmd` on Windows. */
+export async function seedKitShims(files: Pick<Files, 'write'>, kitHome: string, platform: NodeJS.Platform): Promise<void> {
+  for (const { path, text } of cliShims(kitHome, platform)) {
+    await files.write(path, text);
+  }
+}
+
+/** A kit home that holds no launcher: no file is a shim of it. */
+export const NO_HOME_CLIENT: HomeClient = { shimOf: () => undefined, rootOf: () => Promise.resolve(undefined) };
