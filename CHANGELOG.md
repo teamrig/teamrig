@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.608.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.608.0...teamrig-v0.608.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **ci:** a hung check of the local gate is ended at its own limit and named (T8191) ([74ca769](https://github.com/teamrig/teamrig/commit/74ca769883bb1396da04650315917504d9cb7444))
+* **test-run:** a killed run whose pipes never close no longer holds the watch (T8191) ([4ab1301](https://github.com/teamrig/teamrig/commit/4ab130134449ffd267d6ea74ac878443a2335cd0))
+
 ## [0.608.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.607.1...teamrig-v0.608.0) (2026-12-27)
 
 
