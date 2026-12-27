@@ -239,6 +239,10 @@ teamrig: teamrig files changed: dist/node_modules, ... not in the list; run team
 You get there by installing 0.562.0 or 0.563.0, or by moving an older kit, 0.561.0 say, to a later version with
 `kit use`. The 0.563.1 launcher and later accept these versions, so `kit update` from an older kit is safe.
 
+From 0.563.1 on, a launcher that finds the current version's files changed or missing refuses every call but one:
+`teamrig kit use <version> --yes` in a shell still runs, from a kept version whose own files are intact, and the refusal
+names the kept versions. Run that line, and skip the steps below, which are for an older launcher.
+
 - Claude Code: its hooks and guards run the plugin's own copy of teamrig, so only `teamrig` in a shell fails. Start a
   new session with the plugin at 0.563.1 or later: its start writes the current version's launcher, and `teamrig`
   runs again. A kit pinned to 0.562.0 or 0.563.0 (below) stays as it is: take the steps first.

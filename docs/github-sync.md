@@ -591,7 +591,9 @@ its `--comment` when given; a pull request closes
 unmerged. `--reason completed`, `not-planned` or `duplicate` says why it closed (GitHub keeps it on an issue only);
 `--duplicate-of` closes it as a duplicate of another issue of the same repository, which GitHub links as the
 original. `teamrig issue edit` replaces the body (the description) with the text of a file, so a spec of many lines
-keeps its shape; the title, state and labels stay, and GitHub keeps the old body in the edit history. `teamrig issue
+keeps its shape; the title, state and labels stay, and GitHub keeps the old body in the edit history. With `--comment
+<id|link>` it replaces the text of one posted comment instead, only one the team's own access wrote, and only shows
+what would change until `--yes`. `teamrig issue
 assign` gives one to its takers, at most 3 logins added and taken off together: it reads the item's labels and
 refuses an add to a design issue but for the logins in `github.designAssignees` (such as the team owner every design
 issue goes to), and reads each login as one GitHub may assign to that item (someone with access to

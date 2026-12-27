@@ -146,8 +146,13 @@ record and, under `docLinksGate`, for a branch that changes code a docs page des
 (longer while its line moves), fetches, rebases and pushes, the push a queued step that runs the pre-push hook. When
 origin moved meanwhile, it rebases and pushes again, 3 times in all. Once merged, it deletes the branch on origin and
 here (`--keep-remote` and `--no-delete-local` keep them) and prints the `teamrig worktree remove` that ends the
-worktree. Exit 0 merged, 1 failed with the branch kept, 2 when the dependency check, the decision record gate
-or the doc links gate refused it, 75 when the merge command waits.
+worktree. Exit 0 merged, 1 failed with the branch kept, 2 when the install check, the license check, the dependency
+check, the decision record gate or the doc links gate refused it, 75 when the merge command waits.
+
+Two of these checks need no setting and run after each rebase: the install check refuses a branch whose
+`package-lock.json` names a package missing from the `node_modules` the worktree holds or links to, since the push's
+checks would fail on it, and the license check refuses one whose root `package-lock.json` brings in a package under a
+license the team does not allow (`licenses`).
 
 Each repository is an entry of `delivery.repos`, found by its main checkout; one not listed gets a NOTE and none
 of these:

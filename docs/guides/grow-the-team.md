@@ -82,7 +82,8 @@ a new one ([Setting up a team](#setting-up-a-team)). You still talk to one lead:
 The lead hires a worker it is sure the team needs with `teamrig hire`, within the team config's `hiring` block; a
 child team's lead hires the same way into its own team:
 
-- `policy`: `off` (no hires by command), `owner` (the default: each hire names who approved it), `lead`, or
+- `policy`: `off` (no hires by command), `owner` (the default: each hire names who approved it; once you enrol an
+  owner key, `owner.proof`, you run `hire --yes` yourself and the key signs the hire instead), `lead`, or
   `automatic` (the lead decides, and a hired session whose last open task closes is asked at its next turn end to
   write its handover). Under every policy only a lead over a session retires it, never the session itself.
 - No cap counts hires: with no room on the host for one more tab, `hire --yes` hires it home, closed until the idle pass opens it once it has work and room; each gets its part of the team's daily budget by its share and queued
