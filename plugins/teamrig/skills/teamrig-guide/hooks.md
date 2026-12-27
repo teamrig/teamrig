@@ -47,6 +47,11 @@ When the team's `hosts` does not list the host a hook line names (a team made af
 | Every event but `Stop` and a tool call's end: session start and end, each prompt, `PreToolUse` on `AskUserQuestion` and `ExitPlanMode`, `PermissionRequest`, `Elicitation` and its result, a helper's start, `StopFailure`, `PreCompact`, `PostCompact` | `hook tab-status` | With `tabStatus.enabled`, puts a colored circle before the tab's title for what the session is doing ([tab status](#every-event-tab-status)) |
 | Every tool call's end (`PostToolUse`, `PostToolUseFailure`), in a team or not | `hook tool-end` | Sets the tab's circle as `hook tab-status` does, and at most every 5 minutes records in [the restore tracker](#every-session-the-restore-tracker) that the session's hooks still run; in a team, shows a busy session its new inbox lines once an [urgent line](#urgent-lines) waits for it |
 
+Claude Code's Monitor runs its command in the shell its Bash tool uses, so each guard above that refuses a `Bash` line
+reads a Monitor command as that same line and refuses it for the same reason. No teamrig hook lets a Monitor line run
+in the person's place, neither the read-only, route and role allows nor the answer to a permission prompt: Claude
+Code's own permission check decides it. A Monitor call that opens a web socket holds no command, and no guard reads it.
+
 ## Session start
 
 The injected context holds:
@@ -791,6 +796,9 @@ reads only the call, so it cannot see the cases below; what such a call prints g
 - a script or program the line starts (`node print-env.js`), `docker inspect`, or `docker run -e`;
 - a secret written with no shape or frame it knows (`mysql -p<the password>`, `--password <the value>`).
 
+The redactor runs after a tool call, and Claude Code hands a Monitor command's output to the model as events, with no
+such call: for a Monitor line the guard before it is the only check, so watch a source that prints no secret.
+
 ## After a tool call: the secret redactor
 
 The secret guard reads only the call, so a script, a log or a file can still print a secret it could not see. After
@@ -1103,10 +1111,10 @@ branch, so a plain `git worktree add` of a branch that exists stays.
 
 It always refuses and never asks; no config key turns it off. The guard reads only the call, so it cannot see:
 
-- a program the line starts that runs the CLI itself, such as a script the agent wrote, or a command another tool
-  runs (the Monitor tool): neither is a Bash or PowerShell call. `owner note` and `owner next` still refuse their
-  writes there wherever Claude Code set `$CLAUDECODE`, unless that program clears it: a script or a line the guard
-  does not read that clears the variable is not covered, so the variable checks are a check against mistakes;
+- a program the line starts that runs the CLI itself, such as a script the agent wrote. `owner note` and `owner next`
+  still refuse their writes there wherever Claude Code set `$CLAUDECODE`, unless that program clears it: a script or a
+  line the guard does not read that clears the variable is not covered, so the variable checks are a check against
+  mistakes;
 
 - a script file a shell runs (`bash x.sh`, `bash <(...)`, `source /dev/stdin`), or a shell function wrapping a
   shell: only a pipe into a shell the line names is refused;

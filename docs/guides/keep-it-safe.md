@@ -152,7 +152,7 @@ It is a guard against mistakes, not a sandbox; protect the branch on your git ho
   function named like a command), as with a function named `git`;
 - `gh pr merge` and other GitHub CLI commands that change a branch on the server;
 - git extensions (`git town`, a `git-<name>` program that is not part of git);
-- commands from tools other than Bash and PowerShell, and pushes you run in your own terminal.
+- commands from tools other than Bash, PowerShell and Claude Code's Monitor, and pushes you run in your own terminal.
 
 Many sessions merge their branches one at a time through teamrig's delivery commands: `teamrig merge` and
 `teamrig deploy` run under the host lock `teamrig queue` takes for builds and test runs
@@ -243,7 +243,8 @@ secret-named parameter or a token-shaped path segment; a connection string witho
 A value that is exactly one placeholder (`%s`, `$NAME`, `${NAME}`, `<token>`) or empty stays, as does a relative script path
 (`./dist/cli/x-token.js`); anything added to a placeholder (`%sabc`, `$X-abc`) is still a value.
 On Codex CLI, which takes no replaced result, a result holding a secret is withheld whole instead, the same line in
-its place.
+its place. What a Claude Code Monitor command prints reaches the model as events the redactor does not see, so only the
+secret guard, which reads the command first, checks it.
 A likely test fixture is masked the same way but files no task: when every hit of a kind is a value of at most 40
 characters marked as a stand-in (`fake`, `dummy`, `test`, `mock`, `sample`, `example`, `fixture`), assigned to a
 secret-like name in a test file a Read or Grep showed (`*.test.*`, `*.spec.*`, a `test`, `spec` or `fixtures` folder,
