@@ -122,6 +122,44 @@ describe('execGuardReply', () => {
     }
   });
 
+  it('reads a call behind the kit launcher’s own words as the call without them', async () => {
+    const entry = '--launcher-entry main';
+    const both = '--launcher-entry main --launcher-event Stop';
+    const asBravo = /names --session bravo, but this tab is alpha's/;
+    const asOwner = /names the owner \(--session owner\)/;
+    const unread = /cannot tell whether it reviews a request, or as whom/;
+    for (const [payload, reason] of [
+      [bash(`teamrig ${entry} exec approve R1 --session bravo`), asBravo],
+      [bash(`teamrig --launcher-event Stop exec approve R1 --session owner`), asOwner],
+      [bash(`${INSTALL}/bin/teamrig ${both} exec refuse R1 --session owner`), asOwner],
+      [bash(`${INSTALL}/bin/teamrig.cmd ${entry} exec approve R1 --session bravo`), asBravo],
+      [bash(`npx teamrig ${entry} exec approve R1 --session bravo`), asBravo],
+      [bash(`teamrig ${entry} queue -- teamrig ${entry} exec approve R1 --session bravo`), asBravo],
+      [bash(`cmd /c "teamrig ${entry} exec approve R1 --session bravo"`), asBravo],
+      [powershell(`teamrig ${entry} exec escalate R1 --session owner`), asOwner],
+      [powershell(`& teamrig.cmd ${both} exec approve R1 --session bravo`), asBravo],
+      [bash(`node ${INSTALL}/dist/cli/main.js ${both} exec approve R1 --session bravo`), asBravo],
+      [bash(`node ${INSTALL}/dist/cli/guard-main.js ${entry} exec approve R1 --session owner`), asOwner],
+      [bash(`node C:/u/.teamrig/bin/teamrig.mjs ${entry} exec approve R1 --session owner`), asOwner],
+      [bash(`teamrig ${entry} exec "$ACTION" R1 --session alpha`), unread],
+      [bash('teamrig --launcher-entry "$X" exec approve R1 --session alpha'), unread],
+      [bash(`node ${INSTALL}/dist/cli/main.js --launcher-entry $X approve R1`), unread],
+      [bash(`teamrig ${entry} owner next T1`), /`teamrig owner next`/],
+      [bash(`node ${INSTALL}/dist/cli/main.js ${entry} owner next T1`), /`teamrig owner next`/],
+      [bash(`teamrig ${entry} permissions trim --yes`), /permissions trim/],
+      [bash(`teamrig ${entry} hook slash-command < typed.json`), /`teamrig hook slash-command`/],
+      [bash(`teamrig ${entry} inbox read --session bravo`), /names --session bravo, but this tab is alpha's/],
+      [bash(`node ${INSTALL}/dist/cli/main.js ${entry} start --session bravo`), /names --session bravo, but this tab is alpha's/],
+    ] as const) {
+      const found = await verdict(payload);
+      assert.equal(found?.decision, 'deny', JSON.stringify(payload));
+      assert.match(found?.reason ?? '', reason, JSON.stringify(payload));
+    }
+    for (const line of [`teamrig ${entry} exec approve R1 --session alpha`, `node ${INSTALL}/dist/cli/main.js ${both} exec run R1`, `teamrig ${entry} list`]) {
+      assert.equal(await verdict(bash(line)), undefined, line);
+    }
+  });
+
   it('refuses a review as the owner, naming the routes the owner reviews by', async () => {
     const found = await verdict(bash('teamrig exec approve R1 --session owner'));
     assert.equal(found?.decision, 'deny');
@@ -268,6 +306,9 @@ describe('execGuardReply', () => {
       ['/c/kit/bin/teamrig exec status R1', 'C:[\\\\/]kit[\\\\/]bin[\\\\/]teamrig'],
       ['node C:/kit/dist/cli/main.js exec approve R1 --session alpha', 'C:[\\\\/]kit[\\\\/]dist[\\\\/]cli[\\\\/]main\\.js'],
       ['cd C:/kit && ./bin/teamrig exec status R1', 'C:[\\\\/]kit[\\\\/]bin[\\\\/]teamrig'],
+      ['C:/kit/bin/teamrig --launcher-entry main exec run R1', 'C:[\\\\/]kit[\\\\/]bin[\\\\/]teamrig'],
+      ['node C:/kit/x.js --launcher-entry main --launcher-event Stop exec status R1', 'C:[\\\\/]kit[\\\\/]x\\.js'],
+      ['C:/kit/x --launcher-entry main exec status R1', 'C:[\\\\/]kit[\\\\/]x'],
       [`${CACHE}/patched/bin/teamrig exec status R1`, 'C:[\\\\/]u[\\\\/].*[\\\\/]patched[\\\\/]bin[\\\\/]teamrig'],
     ] as const) {
       const quiet = env();
@@ -306,6 +347,11 @@ describe('execGuardReply', () => {
     );
   });
 
+  it('reads a command only known when it runs after a launcher value that names teamrig, whatever file starts it', async () => {
+    const found = await verdict(bash('node C:/kit/teamrig.mjs --launcher-entry C:/kit/bin/teamrig exec "$ACTION" R1'));
+    assert.equal(found?.decision, 'deny');
+  });
+
   it('checks each install a line starts once', async () => {
     const quiet = env();
     const line = `teamrig exec status R1 && ${INSTALL}/bin/teamrig exec status R2 && ${OLDER}/bin/teamrig.cmd exec status R3 && teamrig exec status R4`;
@@ -327,6 +373,8 @@ describe('execGuardReply', () => {
       ['node $SCRIPT exec run R1', '\\$SCRIPT'],
       ['node "$KIT/dist/cli/main.js" exec status R1', '\\$KIT/dist/cli/main\\.js'],
       ['npx "$P" exec status R1', '\\$P'],
+      ['$T --launcher-entry main exec "$ACTION" R1', '\\$T'],
+      ['node C:/kit/x.js --launcher-entry "$X" exec status R1', '\\$X'],
       ['pnpm dlx --silent $P exec approve R1', '\\$P'],
     ] as const) {
       const found = await verdict(bash(line), quiet);

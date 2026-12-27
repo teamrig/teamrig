@@ -4,7 +4,7 @@ import type { ClientCheck } from '../exec/client-integrity.ts';
 import { placeProgram, placeScript, type ClientFile, type ClientInstalls, type ClientSearch, type WordAt } from '../exec/client-launch.ts';
 import { PACKAGE_STARTERS } from '../package-guard/packaged.ts';
 import { runsOf, type LineRuns, type OpaqueRun, type ProgramRun, type ProgramsContext } from '../package-guard/programs.ts';
-import { programName } from '../push-guard/launchers.ts';
+import { cliWords, isLauncherFlag, programName } from '../push-guard/launchers.ts';
 import type { HookEvent, HookReply, SessionVariables } from '../ports/host/index.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { ghReadRefusals } from './gh-read-refusals.ts';
@@ -348,7 +348,7 @@ function bindRefusalOf(call: BindCall, identity: TabIdentity, steered: readonly 
   return undefined;
 }
 
-/** A guarded command's words in a command, and the word before them, which names the client that runs them. */
+/** A guarded command's words in a command, and the word that names the client that runs them (`clientIndexOf`). */
 interface GuardedStart {
   readonly client: ShellWord;
   readonly words: readonly ShellWord[];
@@ -357,26 +357,45 @@ interface GuardedStart {
 }
 
 /**
+ * Where the word naming the client of a command that starts at `start` stands in `all`: the word before it, or before
+ * the kit launcher's own flags and their values between the two (`node teamrig.mjs --launcher-entry main exec ...`). A
+ * value only known when it runs stays the client, as it may hold more than the value.
+ */
+function clientIndexOf(all: readonly ShellWord[], start: number): number {
+  let client = start - 1;
+  while (client >= 2 && isLauncherFlag(all[client - 1]) && all[client]?.dynamic === false) {
+    client -= 2;
+  }
+  return client;
+}
+
+/** True when a word written out names the teamrig CLI. */
+function namesTeamrig(word: ShellWord | undefined): boolean {
+  return word !== undefined && !word.dynamic && TEAMRIG_SPEC.test(programName(word.text));
+}
+
+/**
  * Where a command `guarded` reads starts in a command's words, given as its program word and arguments, from the
  * argument `from` on (T3069): any program may be the CLI, so a renamed copy (`./x exec approve`), a script of any
  * name (`node C:/tmp/x.js exec approve`) or a package of any name (`npx git+https://... exec status`) is a call. A
- * command written out only when the word naming the client is the teamrig CLI or only known when it runs, so
- * `kubectl exec "$POD"` and `docker compose exec "$SERVICE"` are none; a renamed copy given a command only known when
- * it runs goes unread.
+ * command written out only when the word naming the client, or the word before the command, is the teamrig CLI, or the
+ * client is only known when it runs, so `kubectl exec "$POD"` and `docker compose exec "$SERVICE"` are none; a renamed
+ * copy given a command only known when it runs goes unread.
  */
 function guardedStartOf(program: ShellWord, args: readonly ShellWord[], from: number, guarded: (words: readonly ShellWord[]) => boolean): GuardedStart | undefined {
   const all = [program, ...args];
   for (let index = from + 1; index < all.length; index += 1) {
-    const client = all[index - 1];
+    const clientIndex = clientIndexOf(all, index);
+    const client = all[clientIndex];
     const words = all.slice(index);
     const writtenOut = words[1]?.dynamic === false;
-    const named = client !== undefined && !client.dynamic && TEAMRIG_SPEC.test(programName(client.text));
+    const named = namesTeamrig(client) || namesTeamrig(all[index - 1]);
     // A one-word command is every package manager's too (`apt-get install --yes`, `"$PM" install "$PKG"`), so it is
     // read only after a client named teamrig.
     const oneWord = words[0] !== undefined && !words[0].dynamic && SETTINGS_WRITER_WORDS.has(words[0].text);
     const reads = oneWord ? named : writtenOut || client?.dynamic === true || named;
     if (client !== undefined && guarded(words) && reads) {
-      return { client, words, own: index === 1 };
+      return { client, words, own: clientIndex === 0 };
     }
   }
   return undefined;
@@ -403,7 +422,7 @@ export function teamrigLaunchOf(run: ProgramRun, guarded: (words: readonly Shell
   const entry = run.args.findIndex((word) => CLI_ENTRY.test(word.text));
   const script = entry === -1 ? undefined : run.args[entry];
   if (script !== undefined) {
-    return { client: { kind: script.dynamic ? 'opaque' : 'script', word: script }, words: run.args.slice(entry + 1) };
+    return { client: { kind: script.dynamic ? 'opaque' : 'script', word: script }, words: cliWords(run.args.slice(entry + 1)) };
   }
   // A runner's own first words are its subcommand (`npm exec "$X"`), never a CLI call.
   const start = guardedStartOf(run.program, run.args, starter === undefined ? 0 : 1, guarded);
