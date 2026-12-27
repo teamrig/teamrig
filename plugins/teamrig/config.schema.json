@@ -3077,6 +3077,7 @@
           "minLength": 1
         },
         "exemptAuthors": {
+          "x-teamrig-served": "value",
           "description": "Pull request authors the gate passes, as their code host's logins; a GitHub bot's ends in [bot]. A set list replaces the default, so an empty list exempts no one.",
           "type": "array",
           "maxItems": 20,
