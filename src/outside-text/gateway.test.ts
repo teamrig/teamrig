@@ -9,7 +9,7 @@ import { textScreen } from './screen.ts';
 
 const CONTEXT: ScreenContext = {
   author: 'outside',
-  ownComments: new Set(),
+  ownComments: () => new Set(),
   known: { repository: () => false, package: () => false, link: () => false },
 };
 const read = outsideReader(textScreen({ readers: new Map(), shorthandHosts: new Map() }, []));

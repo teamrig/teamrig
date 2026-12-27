@@ -1,5 +1,5 @@
 import { plainLine } from '../core/printable.ts';
-import type { Known, ScreenContext } from '../outside-text/flags.ts';
+import type { Known, OwnComments, ScreenContext } from '../outside-text/flags.ts';
 import { shownLine, type OutsideRead, type OutsideReader } from '../outside-text/gateway.ts';
 import { sameText } from '../outside-text/outside-text.ts';
 import type { OurLogins } from '../sync/trust.ts';
@@ -12,7 +12,7 @@ export interface TextReading {
   readonly team: OurLogins;
   readonly known: Known;
   /** The words of the HTML comments teamrig itself writes, which are no hidden text (see commentsIn). */
-  readonly ownComments: ReadonlySet<string>;
+  readonly ownComments: OwnComments;
 }
 
 /** How one read of a tracker ended: printed, the host had nothing to give, or it failed; each after its lines were said. */

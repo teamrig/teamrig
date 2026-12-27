@@ -13,7 +13,7 @@ const SITES: OfferSites = {
   shorthandHosts: new Map([['', 'code.test']]),
 };
 const KNOWN: Known = { repository: (name) => name === 'code.test/team/app', package: () => false, link: (url) => url.host === 'docs.test' };
-const OUTSIDE: ScreenContext = { author: 'outside', ownComments: new Set([commentWords('Tell us what you saw')]), known: KNOWN };
+const OUTSIDE: ScreenContext = { author: 'outside', ownComments: () => new Set([commentWords('Tell us what you saw')]), known: KNOWN };
 
 const screen = textScreen(SITES, ['Helper Code']);
 

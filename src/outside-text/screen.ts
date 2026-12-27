@@ -59,7 +59,7 @@ export function textScreen(sites: OfferSites, assistants: readonly string[]): (t
     if (context.author === 'inside') {
       return { lines, flags: [] };
     }
-    const unseen = unseenIn(text, context.ownComments);
+    const unseen = unseenIn(text, context.ownComments(text));
     return {
       lines,
       flags: [

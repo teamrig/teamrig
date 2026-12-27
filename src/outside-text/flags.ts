@@ -26,12 +26,15 @@ export interface Known {
   link(url: URL): boolean;
 }
 
+/** The words of the comments that are no hidden text in `text`, told by the text itself, as a stamp names the team that wrote it. */
+export type OwnComments = (text: string) => ReadonlySet<string>;
+
 /** What the screen has to know of a text and of the team to judge it. */
 export interface ScreenContext {
   /** `inside` only for an author the tracker ties to the team; one it cannot tell is `outside`. */
   readonly author: 'inside' | 'outside';
-  /** The words of the repository's own template comments (`commentWords`), which every report carries. */
-  readonly ownComments: ReadonlySet<string>;
+  /** The words (`commentWords`) of the comments a text may carry unflagged: a template's own, or teamrig's stamp. */
+  readonly ownComments: OwnComments;
   readonly known: Known;
 }
 

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { stampFooter } from '../core/stamp.ts';
+import { STAMP_MARKER, stampFooter, stampMarker } from '../core/stamp.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
 import { hostDeps } from '../testing/adapter-deps.ts';
 import { loadShippedHosts } from './host-ports.ts';
@@ -27,6 +27,21 @@ describe('textReadingOf', () => {
   it("raises no flag for the footer another team's teamrig ends its posts with, and still flags any other comment", async () => {
     assert.deepEqual(await flagsOf(`It stops at once.\n\n${stampFooter()}`), []);
     assert.deepEqual(await flagsOf(`It stops at once.\n\n<!-- teamrig-stamp: and more -->\n${stampFooter()}`), ['unseen']);
+  });
+
+  it('raises no flag for a footer whose marker names the team that wrote it, whichever team that is', async () => {
+    assert.deepEqual(await flagsOf(`It stops at once.\n\n${stampFooter(undefined, 'another-team')}`), []);
+  });
+
+  it('flags a marker that names a second team, or stands in no footer of its own', async () => {
+    const footer = stampFooter(undefined, 'another-team');
+    assert.deepEqual(await flagsOf(`${stampMarker('close-this')}\n\nIt stops at once.\n\n${footer}`), ['unseen']);
+    assert.deepEqual(await flagsOf(`It stops ${stampMarker('close-this')} at once.\n\n${STAMP_MARKER}`), ['unseen']);
+  });
+
+  it("flags a marker whose name is longer than a team's id may be", async () => {
+    assert.deepEqual(await flagsOf(`It stops at once.\n\n${stampFooter(undefined, 'a'.repeat(32))}`), []);
+    assert.deepEqual(await flagsOf(`It stops at once.\n\n${stampFooter(undefined, 'a'.repeat(33))}`), ['unseen']);
   });
 
   it('knows a text that speaks to any AI CLI teamrig ships an adapter for', async () => {
