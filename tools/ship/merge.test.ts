@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
+import { constants } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, it, mock, test } from 'node:test';
+import { STEP_PRIORITY } from '../../src/core/priority.ts';
 import type { WorkCommit } from '../../src/merge/work-commits.ts';
+import { FakePriorities } from '../../src/testing/fake-priorities.ts';
 import type { MergeClearance } from '../../src/cli/approval-clearance.ts';
 import type { CatchUp } from './catch-up.ts';
 import type { Gh, RequiredChecks } from './github.ts';
 import type { Credential } from './keychain.ts';
 import type { GateDeps } from './local-gate.ts';
-import { type MainBranch, type MergeArgs, type MergeDeps, type MergeRequest, type MergeResult, type Waiter, CHECK_READ_TRIES, lackingSections, MERGE_MOVING_MS, MERGE_SETTLE, PULL_HEAD_SETTLE, ciProof, directLanding, mainBranchOf, mergeBranch, mergeCommand, mergeRun, mergeThroughPull, NO_CI_MINUTES, noCiRefusal, parseArgs, pullBody, realMergeDeps, runMerge, missingSections, stepShareOf, waitForChecks } from './merge.ts';
+import { type MainBranch, type MergeArgs, type MergeDeps, type MergeRequest, type MergeResult, type Waiter, CHECK_READ_TRIES, lackingSections, MERGE_MOVING_MS, MERGE_SETTLE, PULL_HEAD_SETTLE, ciProof, directLanding, mainBranchOf, mergeBranch, mergeCommand, mergeRun, mergeThroughPull, NO_CI_MINUTES, noCiRefusal, parseArgs, promptWhileHeld, pullBody, realMergeDeps, runMerge, missingSections, stepShareOf, waitForChecks } from './merge.ts';
 import type { PullTask } from './pull-task.ts';
 import { parseProfiles } from './repos.ts';
 import { parseDenylist } from '../scrub/denylist.ts';
@@ -1841,6 +1844,44 @@ test("the step's share runs teamrig step-away and step-back only inside a queued
   assert.equal(await outside.away(), false);
   assert.equal(await outside.back(), null, 'outside a queued step the whole host is already its own');
   assert.equal(runs.length, 4, 'nothing runs outside a queued step');
+});
+
+describe('the priority of a merge that holds the host (T8187)', () => {
+  const PID = 41;
+  const NORMAL = constants.priority.PRIORITY_NORMAL;
+  /** A share answering `away` and `lost`, under a merge that starts at a queued step's priority. */
+  const heldBy = (away: boolean, lost: string | null): { readonly share: ReturnType<typeof promptWhileHeld>; readonly priorities: FakePriorities } => {
+    const priorities = new FakePriorities(new Map([[PID, STEP_PRIORITY]]));
+    return { priorities, share: promptWhileHeld({ away: () => Promise.resolve(away), back: () => Promise.resolve(lost) }, priorities, PID) };
+  };
+
+  it('is normal from the share taken back until it is set aside again', async () => {
+    const { share, priorities } = heldBy(true, null);
+    assert.equal(await share.back(), null);
+    assert.equal(priorities.of(PID), NORMAL);
+    assert.equal(await share.away(), true);
+    assert.equal(priorities.of(PID), STEP_PRIORITY);
+  });
+
+  it('stays normal when the share is kept, as its local work still holds the host', async () => {
+    const { share, priorities } = heldBy(false, null);
+    await share.back();
+    assert.equal(await share.away(), false);
+    assert.equal(priorities.of(PID), NORMAL);
+  });
+
+  it('stays the step\'s when the share was not taken back', async () => {
+    const { share, priorities } = heldBy(true, 'teamrig step-back exited 1');
+    assert.equal(await share.back(), 'teamrig step-back exited 1');
+    assert.deepEqual(priorities.sets, []);
+  });
+
+  it('is left as it is where the system raises no process, as POSIX without privilege', async () => {
+    const { share, priorities } = heldBy(true, null);
+    priorities.failing = 'set';
+    assert.equal(await share.back(), null);
+    assert.equal(priorities.of(PID), STEP_PRIORITY);
+  });
 });
 
 test("once merged, drifted or not, it sweeps the merged head's leftovers; a refusal sweeps nothing", async () => {

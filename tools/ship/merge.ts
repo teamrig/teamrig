@@ -9,6 +9,7 @@ import { createGit, gitWithLivePushIn } from '../lib/git.ts';
 import type { ScrubRule } from '../scrub/rules.ts';
 import { scrubRules } from '../scrub/run.ts';
 import { realSleep, systemClock } from '../../src/core/lock.ts';
+import { NODE_PRIORITIES, lowerStep, raiseToNormal, type Priorities } from '../../src/core/priority.ts';
 import { landedRun, type WorkCommit } from '../../src/merge/work-commits.ts';
 import { clearanceText } from '../../src/cli/approval-clearance.ts';
 import { type ClearMerge, type ClearTaskMerge, type ShipWrites, approvedRebase, clearMergeFrom, clearTaskMergeFrom, originRepoChanges, teamrigShipWritesOf, workCommitsOf } from './approval.ts';
@@ -650,6 +651,29 @@ export function stepShareOf(env: Readonly<Record<string, string | undefined>>, r
       if (!queued) return null;
       const code = await runCli(['step-back']);
       return code === 0 ? null : `teamrig step-back exited ${code}`;
+    },
+  };
+}
+
+/**
+ * `share` with this process at normal priority while it holds the share after a `back`, and lowered again once it is
+ * set aside. A queued step runs below normal, and what it starts inherits that: on a full CPU the replay's git, a second
+ * at normal, took a minute a commit while every other step waited for the host the merge held (T8187). The merge lowers
+ * itself only once its share is away, so one that keeps its share goes on at normal. A step that held the host from its
+ * start stays low until its first `back`: until then it only reads. POSIX raises no process without privilege, so there
+ * the merge stays at its step's priority.
+ */
+export function promptWhileHeld(share: StepShare, priorities: Priorities = NODE_PRIORITIES, pid: number = process.pid): StepShare {
+  return {
+    away: async () => {
+      const away = await share.away();
+      if (away) lowerStep(priorities, pid);
+      return away;
+    },
+    back: async () => {
+      const lost = await share.back();
+      if (lost === null) raiseToNormal(priorities, pid);
+      return lost;
     },
   };
 }
@@ -1352,7 +1376,7 @@ export function realMergeDeps(dir: string): MergeDeps {
       return landedRun(workCommitsOf(runGit, rev, main.ref, main.writes), workCommitsOf(runGit, main.ref, rev, main.writes));
     },
     pullTask: pullTaskFrom(process.env, kitReader),
-    share: stepShareOf(process.env, runOwnCli),
+    share: promptWhileHeld(stepShareOf(process.env, runOwnCli)),
     turn: processLandingTurn(dir, git),
     stepStatus: stepStatusOf(process.env, writeStatusFile),
     out,
