@@ -1,10 +1,10 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, open, readdir, realpath, rm, stat, symlink, unlink } from 'node:fs/promises';
+import { mkdtemp, open, readdir, readFile, realpath, rm, stat, symlink, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { isTemporaryName, nodeFiles } from './files.ts';
+import { isTemporaryName, nodeFiles, writeDurable, type Flush } from './files.ts';
 import { errorCode } from './guards.ts';
 import { realSleep } from './lock.ts';
 import { TRANSIENT_RETRY_DELAYS_MS } from './retry.ts';
@@ -265,6 +265,62 @@ describe('nodeFiles', () => {
     await files.write(join(root, 'three.txt'), 'z');
     await assert.rejects(files.move(join(root, 'three.txt'), join(root, 'to', 'deep', 'one.txt')), /exists already; a move never replaces it/);
     assert.equal(await files.read(join(root, 'to', 'deep', 'one.txt')), 'x');
+  });
+});
+
+describe('writeDurable', () => {
+  let root = '';
+
+  before(async () => {
+    root = await mkdtemp(join(tmpdir(), 'kit-durable-'));
+  });
+
+  after(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it('replaces the file, creating its folder, and leaves no temporary file', async () => {
+    const path = join(root, 'new', 'counters.json');
+    await writeDurable(path, 'first', realSleep);
+    await writeDurable(path, 'second', realSleep);
+    assert.equal(await readFile(path, 'utf8'), 'second');
+    assert.deepEqual(await readdir(join(root, 'new')), ['counters.json']);
+  });
+
+  /** What each flush was for, and what the file and its written sibling held at that moment. */
+  async function flushesOf(platform: NodeJS.Platform) {
+    const folder = join(root, platform);
+    const path = join(folder, 'counters.json');
+    await writeDurable(path, 'old', realSleep);
+    const flushes: { readonly of: string; readonly file: string }[] = [];
+    const flush: Flush = async (_handle, at) => {
+      const of = at === folder ? 'folder' : at === path ? 'file' : `sibling with ${await readFile(at, 'utf8')}`;
+      flushes.push({ of, file: await readFile(path, 'utf8') });
+    };
+    await writeDurable(path, 'new', realSleep, flush, platform);
+    return flushes;
+  }
+
+  it('flushes the whole text before it replaces the file, and the folder after', async () => {
+    assert.deepEqual(await flushesOf('linux'), [
+      { of: 'sibling with new', file: 'old' },
+      { of: 'folder', file: 'new' },
+    ]);
+  });
+
+  it('flushes the renamed file on Windows, which refuses to flush a folder', async () => {
+    assert.deepEqual(await flushesOf('win32'), [
+      { of: 'sibling with new', file: 'old' },
+      { of: 'file', file: 'new' },
+    ]);
+  });
+
+  it('keeps the old file, and no temporary one, when the disk does not take the new text', async () => {
+    const path = join(root, 'full', 'counters.json');
+    await writeDurable(path, 'old', realSleep);
+    await assert.rejects(writeDurable(path, 'new', realSleep, () => Promise.reject(new Error('the disk is full'))), /the disk is full/);
+    assert.equal(await readFile(path, 'utf8'), 'old');
+    assert.deepEqual(await readdir(join(root, 'full')), ['counters.json']);
   });
 });
 

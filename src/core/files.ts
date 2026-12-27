@@ -97,11 +97,61 @@ export async function writeAtomic(path: string, data: string | Uint8Array, sleep
   await mkdir(dirname(path), { recursive: true });
   const temporary = temporaryOf(path);
   await writeFile(temporary, data, mode === undefined ? undefined : { mode, flag: 'wx' });
+  await replaceWith(temporary, path, sleep);
+}
+
+/** Renames the temporary sibling over the file, or removes it and throws when the file cannot be replaced. */
+async function replaceWith(temporary: string, path: string, sleep: Sleep): Promise<void> {
   try {
     await retryTransient(() => rename(temporary, path), sleep, REPLACE_RETRY_DELAYS_MS);
   } catch (error) {
     await removeFile(temporary, sleep);
     throw error;
+  }
+}
+
+/** Has the disk itself hold what was written through the handle, opened at `path`. */
+export type Flush = (handle: FileHandle, path: string) => Promise<void>;
+
+const flushHandle: Flush = (handle) => handle.sync();
+
+/**
+ * `writeAtomic` for a file that must not fall back to its older content when the power is cut after the promise
+ * resolved: the sibling is flushed to the disk before the rename, and the rename after it, through the folder that
+ * holds it. Windows cannot flush a folder, so there the renamed file is flushed again, which writes out the volume's
+ * journal with the rename in it. Slower than `writeAtomic` by two disk flushes, so only for a file whose older
+ * content does harm.
+ */
+export async function writeDurable(
+  path: string,
+  text: string,
+  sleep: Sleep,
+  flush: Flush = flushHandle,
+  platform: NodeJS.Platform = process.platform,
+): Promise<void> {
+  const folder = dirname(path);
+  await mkdir(folder, { recursive: true });
+  const temporary = temporaryOf(path);
+  try {
+    await withHandle(temporary, 'wx', async (handle) => {
+      await handle.writeFile(text);
+      await flush(handle, temporary);
+    });
+  } catch (error) {
+    await removeFile(temporary, sleep);
+    throw error;
+  }
+  await replaceWith(temporary, path, sleep);
+  const [renamed, flags] = platform === 'win32' ? [path, 'r+'] : [folder, 'r'];
+  await retryTransient(() => withHandle(renamed, flags, (handle) => flush(handle, renamed)), sleep);
+}
+
+async function withHandle(path: string, flags: string, use: (handle: FileHandle) => Promise<void>): Promise<void> {
+  const handle = await open(path, flags);
+  try {
+    await use(handle);
+  } finally {
+    await handle.close();
   }
 }
 
