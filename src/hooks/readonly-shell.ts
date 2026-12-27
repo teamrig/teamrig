@@ -5,6 +5,7 @@ import { bashLineReads } from '../readonly-shell/bash.ts';
 import { powershellLineReads } from '../readonly-shell/powershell.ts';
 import { prefixWords, type ReadonlyRules } from '../readonly-shell/rules.ts';
 import type { SnapshotExports } from '../readonly-shell/snapshot.ts';
+import { allowableShell } from './allowable-shell.ts';
 
 /** Why the line ran without a prompt, as the host shows it. */
 export const READONLY_REASON = 'teamrig read-only shell: every command in the line only reads. [readonlyShell]';
@@ -38,11 +39,12 @@ export type PrintsSecret = (event: HookEvent) => boolean;
 /**
  * True when the call is a shell line whose every command provably only reads, and none prints a secret. The line must
  * pass in each text its shell may run (the call's `readings`): where the host rewrites a line on its way to the shell,
- * a separator or backtick only the shell sees never runs a hidden command without a prompt.
+ * a separator or backtick only the shell sees never runs a hidden command without a prompt. False for a call no hook may
+ * allow (`allowableShell`), as every caller answers a true with an allow.
  */
 export function callReads(event: HookEvent, rules: ReadonlyRules, printsSecret: PrintsSecret): boolean {
   const { call } = event;
-  if (call?.kind !== 'shell' || call.command === undefined) {
+  if (!allowableShell(call)) {
     return false;
   }
   return call.readings.every((text) => lineReads(call.dialect, text, rules)) && !printsSecret(event);

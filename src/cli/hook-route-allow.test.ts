@@ -84,6 +84,7 @@ describe('hook route-allow', () => {
     const kit = new CliHarness(ASKS_OFF);
     assert.deepEqual(await kit.run(HOOK, { stdin: call('rm -rf x') }), NOTHING);
     assert.deepEqual(await kit.run(HOOK, { stdin: call('teamrig merge --session alpha', { tool_name: 'PowerShell' }) }), NOTHING);
+    assert.deepEqual(await kit.run(HOOK, { stdin: call('teamrig merge --session alpha', { tool_name: 'Monitor' }) }), NOTHING, 'a line whose output no hook sees (T7670)');
     assert.deepEqual(await kit.run(HOOK, { stdin: call('./teamrig merge --session alpha') }), NOTHING);
     assert.deepEqual(await kit.run(HOOK, { stdin: 'not json' }), NOTHING);
     assert.deepEqual(await answersOf(kit), []);

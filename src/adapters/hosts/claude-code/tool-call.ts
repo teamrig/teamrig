@@ -5,6 +5,7 @@ import {
   type EditedFile,
   type FileRoutes,
   type JsonRecord,
+  type ShellCall,
   type ShellDialect,
   type TextChange,
   type TextReplacement,
@@ -16,14 +17,23 @@ import { bashReadings } from './bash-readings.ts';
 /** Reads one tool's input into the call the core knows. */
 type Reader = (name: string, input: JsonRecord, platform: NodeJS.Platform) => ToolCall;
 
-/** Only the Bash tool's line passes through the Windows command line that rewrites it: PowerShell's runs as written. */
-function shell(dialect: ShellDialect): Reader {
+/** Only a bash line passes through the Windows command line that rewrites it: PowerShell's runs as written. */
+function shell(dialect: ShellDialect): (...call: Parameters<Reader>) => ShellCall {
   return (name, input, platform) => {
     const command = stringField(input, 'command');
     const readings = command === undefined ? [] : dialect === 'bash' ? bashReadings(command, platform) : [command];
     return { kind: 'shell', name, input, dialect, command, readings };
   };
 }
+
+/**
+ * Monitor runs its `command` in the Bash tool's shell and hands the model each line it prints as an event, with no
+ * PostToolUse for a hook to read it in; a call that watches a socket (`ws`) carries no command and runs no shell.
+ */
+const monitor: Reader = (name, input, platform) => {
+  const call = shell('bash')(name, input, platform);
+  return call.command === undefined ? { kind: 'other', name, input } : { ...call, outputUnseen: true };
+};
 
 /** The keys under which a file-writing tool carries the text it writes: Write, Edit and each MultiEdit edit, NotebookEdit. */
 const WRITTEN_TEXT_KEYS = ['content', 'new_string', 'new_source'] as const;
@@ -112,6 +122,7 @@ function receiverOf(input: JsonRecord): string | undefined {
 /** Claude Code's tools by name. One it adds later, and every MCP tool, is `other` until a row here names its kind. */
 const READERS: Readonly<Record<string, Reader>> = {
   Bash: shell('bash'),
+  Monitor: monitor,
   PowerShell: shell('powershell'),
   Read: (name, input) => ({ kind: 'read', name, input, path: stringField(input, 'file_path') }),
   Write: edit(wholeText),

@@ -3,6 +3,7 @@ import { stringField, type JsonRecord } from '../core/guards.ts';
 import type { SecretScanner } from '../core/secrets.ts';
 import type { RouteId } from '../permissions/sanctioned.ts';
 import type { HookEvent, HookReply, ToolCall } from '../ports/host/index.ts';
+import { allowableShell } from './allowable-shell.ts';
 import { maskCommand } from './log-mask.ts';
 import { ASK_REFUSED_NOTE, refusal } from './permission.ts';
 import { rerunForm } from './rerun-forms.ts';
@@ -41,7 +42,8 @@ export type PromptAnswer =
  * permissions/sanctioned.ts) runs first; a line `reads` proves only reads and prints no secret runs, as the read-only
  * allow would have let it; a shell line with a rerun form (hooks/rerun-forms.ts) is refused quoting it; anything else
  * is refused, with what `hint` says of a shell line, such as the route or allow rule one of teamrig's own commands
- * takes (permissions/route-hint.ts). `reads` is asked only when no route answers.
+ * takes (permissions/route-hint.ts). A line no hook may allow (`allowableShell`) gets no form and no hint, as both name
+ * a line that runs with no prompt. `reads` is asked only when no route answers.
  */
 export function promptAnswerOf(call: ToolCall, reads: () => boolean, route: RouteId | undefined, hint: (line: string) => string | undefined = () => undefined): PromptAnswer {
   if (route !== undefined) {
@@ -50,12 +52,14 @@ export function promptAnswerOf(call: ToolCall, reads: () => boolean, route: Rout
   if (reads()) {
     return { kind: 'readonly' };
   }
-  const line = call.kind === 'shell' ? call.command : undefined;
-  const form = call.kind === 'shell' && line !== undefined ? rerunForm(call.dialect, line) : undefined;
+  if (!allowableShell(call)) {
+    return { kind: 'refused' };
+  }
+  const form = rerunForm(call.dialect, call.command);
   if (form !== undefined) {
     return { kind: 'rerun', form };
   }
-  const said = line === undefined ? undefined : hint(line);
+  const said = hint(call.command);
   return said === undefined ? { kind: 'refused' } : { kind: 'refused', hint: said };
 }
 

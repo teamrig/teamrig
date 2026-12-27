@@ -23,6 +23,18 @@ describe("Claude Code's shell tools", () => {
   it('have no reading when the call carries no command', () => {
     assert.deepEqual(call('Bash', { command: 7 }, 'win32'), { kind: 'shell', name: 'Bash', input: { command: 7 }, dialect: 'bash', command: undefined, readings: [] });
   });
+
+  it('read a Monitor command as a bash line whose output no hook sees, its halved reading on Windows included', () => {
+    const input = { command: 'ls a\\\\\\; rm -f x', description: 'watch', timeout_ms: 1000 };
+    const line = { kind: 'shell', name: 'Monitor', input, dialect: 'bash', command: input.command, outputUnseen: true };
+    assert.deepEqual(call('Monitor', input), { ...line, readings: ['ls a\\\\\\; rm -f x'] });
+    assert.deepEqual(call('Monitor', input, 'win32'), { ...line, readings: ['ls a\\\\\\; rm -f x', 'ls a\\\\; rm -f x'] });
+  });
+
+  it('read a Monitor call that watches a socket as no shell call', () => {
+    const input = { ws: { url: 'wss://example.test/feed' }, description: 'watch' };
+    assert.deepEqual(call('Monitor', input), { kind: 'other', name: 'Monitor', input });
+  });
 });
 
 describe("Claude Code's file tools", () => {

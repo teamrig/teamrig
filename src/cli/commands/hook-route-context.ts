@@ -1,6 +1,7 @@
 import type { KitConfig } from '../../config/types.ts';
 import { clientRootOf } from '../../exec/client-integrity.ts';
 import { ClientInstalls, ShellPathSearch } from '../../exec/client-launch.ts';
+import { allowableShell } from '../../hooks/allowable-shell.ts';
 import { gitContextOf } from '../../permissions/route-context.ts';
 import { ownClientOf, type KitContext } from '../../permissions/route-kit.ts';
 import type { LandingContext } from '../../permissions/route-pr.ts';
@@ -71,12 +72,12 @@ export function routeContextOf(runtime: CliRuntime, kit: Kit, config: KitConfig,
 }
 
 /**
- * The route a bash call's line runs, in every text bash may run (`shellRouteOf`); undefined for any other call, a line
- * that is none, or a lookup that fails.
+ * The route a bash call's line runs, in every text bash may run (`shellRouteOf`); undefined for any other call, one no
+ * hook may allow (`allowableShell`), a line that is none, or a lookup that fails.
  */
 export async function callRouteOf(runtime: CliRuntime, kit: Kit, config: KitConfig, event: HookEvent, cli: CommandTable): Promise<SanctionedRoute | undefined> {
   const { call } = event;
-  if (call?.kind !== 'shell' || call.dialect !== 'bash' || call.command === undefined) {
+  if (!allowableShell(call) || call.dialect !== 'bash') {
     return undefined;
   }
   return shellRouteOf(call, routeContextOf(runtime, kit, config, event, cli)).catch(() => undefined);

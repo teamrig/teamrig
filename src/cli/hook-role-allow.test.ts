@@ -103,6 +103,7 @@ describe('hook route-allow: service roles', () => {
       assert.deepEqual(await kit.run(HOOK, { stdin: call(line), env: ALPHA }), NOTHING, line);
     }
     assert.deepEqual(await kit.run(HOOK, { stdin: call(CLOSE, { tool_name: 'PowerShell' }), env: ALPHA }), NOTHING);
+    assert.deepEqual(await kit.run(HOOK, { stdin: call(CLOSE, { tool_name: 'Monitor' }), env: ALPHA }), NOTHING, 'a line whose output no hook sees (T7670)');
   });
 
   it('stays out when a guard refuses the call, so that guard answers it', async () => {
