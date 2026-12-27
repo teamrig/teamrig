@@ -157,6 +157,26 @@ test('reads the newest runs\' latest jobs and the commit statuses of the sha', (
   assert.equal(gh.mock.callCount(), 3);
 });
 
+test('a read awaits a runner only while the unfinished required jobs are all queued and no required status is pending (T8230)', () => {
+  const read = (jobs: readonly (readonly [name: string, status: string])[], statuses: readonly (readonly [context: string, state: string])[] = []): boolean => {
+    const gh: Gh = args => {
+      const path = args[1] ?? '';
+      if (path.startsWith(`repos/${REPO}/actions/runs?head_sha=${SHA}`)) return JSON.stringify({ workflow_runs: [{ id: 11, workflow_id: 1, event: 'push', run_number: 2, run_attempt: 1, head_branch: 'dev' }] });
+      if (path.startsWith(`repos/${REPO}/actions/runs/11/jobs`)) return JSON.stringify({ jobs: jobs.map(([name, status]) => ({ name, status, conclusion: status === 'completed' ? 'success' : null })) });
+      if (path === `repos/${REPO}/commits/${SHA}/status`) return JSON.stringify({ statuses: statuses.map(([context, state]) => ({ context, state })) });
+      throw new Error(`unexpected ${path}`);
+    };
+    return readChecks(gh, REPO, SHA, 'dev', { names: ['gates', 'macos', 'ext/ci'], summary: null, flaky: [], conditional: [], checkMinutes: 30 }, NOW).awaitsRunner;
+  };
+  assert.equal(read([['gates', 'completed'], ['macos', 'queued']]), true);
+  assert.equal(read([['gates', 'queued'], ['macos', 'queued']], [['ext/ci', 'success']]), true);
+  assert.equal(read([['gates', 'in_progress'], ['macos', 'queued']]), false, 'a check still runs');
+  assert.equal(read([['gates', 'completed'], ['macos', 'queued']], [['ext/ci', 'pending']]), false, 'a required status is under way');
+  assert.equal(read([['gates', 'completed'], ['macos', 'completed']]), false, 'nothing is unfinished');
+  assert.equal(read([['gates', 'completed'], ['macos', 'completed'], ['optional', 'queued']]), false, 'a job no merge requires holds nothing');
+  assert.equal(read([['macos', 'queued'], ['optional', 'in_progress']]), true, 'a job no merge requires runs unseen');
+});
+
 test('a jobs memo spares the jobs call of a run GitHub has not changed, and reads again once it changes or grows old (T6376)', () => {
   let runFields: Record<string, unknown> = { run_attempt: 1, status: 'in_progress', updated_at: '2026-12-02T16:00:00Z' };
   const gh = mock.fn<Gh>(args => {

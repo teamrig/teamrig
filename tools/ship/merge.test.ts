@@ -1439,6 +1439,55 @@ test('the wait for the landing turn behind older merges is left out of the bound
   assert.equal(fixture.out.at(-1), 'MERGED #3 into main, now at main999');
 });
 
+/** Checks whose macOS-like `test` job reads `status` once, three hours before the next read finds them green. */
+const slowTest = (status: string): readonly (readonly JobState[])[] => [[['gates', 'completed', 'success'], ['test', status, null]], green];
+/** Polls once in the whole bound. */
+const SLOW_POLL: MergeArgs = { ...ARGS, timeoutMin: 2 * (MERGE_MOVING_MS / MINUTE), intervalS: MERGE_MOVING_MS / 1000 };
+
+test('the wait for a runner while the unfinished checks are only queued is left out of the bound (T8230)', async () => {
+  const fixture = runFixture({ rounds: slowTest('queued'), movesDuringWait: true, catchUp: [CAUGHT_UP] });
+  assert.equal(await runMerge(SLOW_POLL, fixture.deps), 0, fixture.err.join('\n'));
+  assert.equal(fixture.deps.waiter.now(), MERGE_MOVING_MS);
+  assert.equal(fixture.out.at(-1), 'MERGED #3 into main, now at main999');
+});
+
+test("a running check's time is the merge's own, so a move past the bound is refused (T8230)", async () => {
+  const fixture = runFixture({ rounds: slowTest('in_progress'), movesDuringWait: true, catchUp: [CAUGHT_UP] });
+  assert.equal(await runMerge(SLOW_POLL, fixture.deps), 1);
+  assert.equal(fixture.catchUp.mock.callCount(), 0);
+  assert.match(fixture.err.join('\n'), /main moved 1 times in 180 min of this merge's own time, past its 180 min bound/);
+});
+
+test('a merge that waits in the host line, for its turn and for a runner is still refused once its own time reaches the bound (T8230)', async () => {
+  const fixture = runFixture({ rounds: slowTest('queued'), movesDuringWait: true, catchUp: [MOVED_AGAIN] });
+  const { share, turn } = fixture.deps;
+  let othersMs = 0;
+  const wait = (ms: number): void => {
+    othersMs += ms;
+  };
+  const deps: MergeDeps = {
+    ...fixture.deps,
+    waiter: { now: () => fixture.catchUp.mock.callCount() * HOUR + othersMs, sleep: async ms => { wait(ms); } },
+    share: {
+      away: () => share.away(),
+      back: () => {
+        wait(MERGE_MOVING_MS);
+        return share.back();
+      },
+    },
+    turn: {
+      ...turn,
+      wait: log => {
+        wait(MERGE_MOVING_MS);
+        return turn.wait(log);
+      },
+    },
+  };
+  assert.equal(await runMerge(SLOW_POLL, deps), 1);
+  assert.equal(fixture.catchUp.mock.callCount(), MERGE_MOVING_MS / HOUR);
+  assert.match(fixture.err.join('\n'), /main moved 4 times in 180 min of this merge's own time, past its 180 min bound/);
+});
+
 test('a merge that waits in the host line is still refused once its own time reaches the bound (T8152)', async () => {
   const fixture = runFixture({ mainTip: MOVED, catchUp: [MOVED_AGAIN] });
   assert.equal(await runMerge(ARGS, waitingInLine(fixture)), 1);

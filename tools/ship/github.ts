@@ -398,13 +398,22 @@ function runsFromSuites(gh: Gh, repo: string, sha: string, branch: string): { ru
   return { runs: ids.map(id => parseRun(gh(['api', `repos/${repo}/actions/runs/${id}`]))), suites: suites.length };
 }
 
-/**
- * The checks of a read, and whether GitHub shows any CI of the branch for the sha: false only when it surely shows
- * none (no run listed, no check suite of the branch, no commit status).
- */
 export interface ChecksRead {
   outcomes: CheckOutcome[];
+  /**
+   * Whether GitHub shows any CI of the branch for the sha: false only when it surely shows none (no run listed, no
+   * check suite of the branch, no commit status).
+   */
   ciStarted: boolean;
+  /** Whether the required checks wait on nothing but a runner: some of their jobs are unfinished, and each of those is queued. */
+  awaitsRunner: boolean;
+}
+
+/** `ChecksRead.awaitsRunner` of the settled `jobs`; a required status still pending is work under way elsewhere. */
+function awaitsRunner(required: readonly string[], jobs: readonly Job[], statuses: readonly CommitStatus[]): boolean {
+  const unfinished = jobs.filter(job => required.includes(job.name) && job.status !== 'completed');
+  const pending = statuses.some(status => required.includes(status.context) && status.state === 'pending');
+  return unfinished.length > 0 && unfinished.every(job => job.status === 'queued') && !pending;
 }
 
 /**
@@ -447,5 +456,5 @@ export function readChecks(gh: Gh, repo: string, sha: string, branch: string, re
   const jobs = settleJobs(listed, runs, now, required.checkMinutes);
   const statuses = parseStatuses(gh(['api', `repos/${repo}/commits/${sha}/status`]));
   const outcomes = plannedOut(evaluate(required.names, jobs, statuses, required.summary, required.flaky), required.summary, required.conditional);
-  return { outcomes, ciStarted: fromSuites?.suites !== 0 || statuses.length > 0 };
+  return { outcomes, ciStarted: fromSuites?.suites !== 0 || statuses.length > 0, awaitsRunner: awaitsRunner(required.names, jobs, statuses) };
 }

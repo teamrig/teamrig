@@ -61,7 +61,8 @@ import { describeCredential } from './token-check.ts';
 
 export interface Waiter {
   now(): number;
-  sleep(ms: number): Promise<void>;
+  /** `waitsFor` names what the sleep waits on when that is no work of the merge: a GitHub runner for its queued checks. */
+  sleep(ms: number, waitsFor?: 'runner'): Promise<void>;
 }
 
 export interface Polling {
@@ -184,7 +185,7 @@ export async function waitForChecks(
       }
     }
     if (waiter.now() >= deadline) return { verdict: 'timeout', outcomes, passedOnRerun: recovered(outcomes) };
-    await waiter.sleep(Math.min(polling.intervalMs, Math.max(deadline - waiter.now(), 0)));
+    await waiter.sleep(Math.min(polling.intervalMs, Math.max(deadline - waiter.now(), 0)), read.awaitsRunner ? 'runner' : undefined);
   }
 }
 
@@ -672,8 +673,9 @@ function asideInLine(share: StepShare, turn: LandingTurn): StepShare {
 }
 
 /**
- * `given` with the time the merge spends waiting on others added up in `waitedMs`: in the host line for its share, and
- * for its landing turn behind older merges (T8230). The waits never nest, so no time counts twice.
+ * `given` with the time the merge spends waiting on others added up in `waitedMs`: in the host line for its share, for
+ * its landing turn behind older merges, and for a runner while its unfinished checks are all queued (T8230). The waits
+ * never nest, so no time counts twice.
  */
 function apartFromMerge(given: MergeDeps): { readonly deps: MergeDeps; readonly waitedMs: () => number } {
   const { waiter, turn } = given;
@@ -692,6 +694,10 @@ function apartFromMerge(given: MergeDeps): { readonly deps: MergeDeps; readonly 
       ...given,
       share: { away: () => share.away(), back: () => apart(() => share.back()) },
       turn: { ...turn, wait: log => apart(() => turn.wait(log)) },
+      waiter: {
+        now: () => waiter.now(),
+        sleep: (ms, waitsFor) => (waitsFor === 'runner' ? apart(() => waiter.sleep(ms, waitsFor)) : waiter.sleep(ms)),
+      },
     },
     waitedMs: () => waited,
   };
@@ -1006,7 +1012,8 @@ function catchUpChangeHead(args: MergeArgs, deps: MergeDeps, move: MainMove): Ca
  * move costs a CI run, never the approval, and a busy evening moved main past healthy merges more than any fixed count
  * allowed (T5027, T4916 refused at 3 on 11-22). Only a main that never stops moving reaches three hours. The waits on
  * others are left out, as they say nothing of main: the one in the host line for its share, which refused merges at
- * their second move (T8152), and the one for its landing turn behind older merges (T8230).
+ * their second move (T8152), the one for its landing turn behind older merges, and the one for a GitHub runner while
+ * its checks are only queued (T8230).
  */
 export const MERGE_MOVING_MS = 3 * 60 * 60_000;
 
