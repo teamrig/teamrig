@@ -982,7 +982,13 @@ function runFixture(fixture: RunFixture = {}): {
   const releaseProfile = fixture.release === undefined && !releaseQueued ? '' : `,"release":{"head":"${RELEASE}","changelog":"CHANGELOG.md"${releaseQueued ? ',"queue":true' : ''}}`;
   const answersOfCatchUp = fixture.catchUp ?? [CAUGHT_UP_REFUSED];
   let caughtUp = 0;
-  const catchUp = mock.fn<MergeDeps['catchUp']>(() => answersOfCatchUp[Math.min(caughtUp++, answersOfCatchUp.length - 1)] ?? CAUGHT_UP_REFUSED);
+  // Main as the last catch-up left it: at the tip it says main moved to, until the next one goes through.
+  let movedTo: string | null = null;
+  const noteMove = (answer: CatchUp): CatchUp => {
+    movedTo = answer.kind === 'moved' ? answer.tip : null;
+    return answer;
+  };
+  const catchUp = mock.fn<MergeDeps['catchUp']>(() => noteMove(answersOfCatchUp[Math.min(caughtUp++, answersOfCatchUp.length - 1)] ?? CAUGHT_UP_REFUSED));
   // The release branch as origin has it: the release tool's SHA (or the head it wrote again), until a catch-up pushes it.
   let releaseSha = fixture.releaseAt ?? SHA;
   const answersOfReleaseCatchUp = fixture.releaseCatchUp ?? [RELEASE_REFUSED];
@@ -990,19 +996,20 @@ function runFixture(fixture: RunFixture = {}): {
   const releaseCatchUp = mock.fn<MergeDeps['releaseCatchUp']>(() => {
     const answer = answersOfReleaseCatchUp[Math.min(releaseCaughtUp++, answersOfReleaseCatchUp.length - 1)] ?? RELEASE_REFUSED;
     if (answer.kind === 'rebased') releaseSha = fixture.releaseRewritten ?? answer.sha;
-    return answer;
+    return noteMove(answer);
   });
   const answersOfReleaseRepush = fixture.releaseRepush ?? [RELEASE_REPUSHED];
   let releaseRepushed = 0;
   const releaseRepush = mock.fn<MergeDeps['releaseRepush']>(() => {
     const answer = answersOfReleaseRepush[Math.min(releaseRepushed++, answersOfReleaseRepush.length - 1)] ?? RELEASE_REPUSHED;
     if (answer.kind === 'rebased') releaseSha = answer.sha;
-    return answer;
+    return noteMove(answer);
   });
   const deps: MergeDeps = {
     git: (...args) => {
       const key = args.join(' ');
       gitCalls.push(key);
+      if (movedTo !== null && key === 'rev-parse refs/remotes/origin/main') return movedTo;
       if (fixture.movesDuringWait === true && key === 'rev-parse refs/remotes/origin/main') return mainReads++ === 0 ? BASE : MOVED;
       if (key === `rev-parse refs/remotes/origin/${RELEASE}`) return releaseSha;
       if (key === 'fetch --quiet origin main' && ++mainFetches >= 3 && raced > 0) {
@@ -1670,6 +1677,43 @@ test('a merge holds no landing turn while it waits in the host line for its shar
   const shipped = turnAroundShare(null);
   assert.equal((await mergeBranch(['C:/repo', '--head', BRANCH], () => shipped.deps)).kind, 'moved');
   assert.deepEqual(shipped.steps, ['aside', 'back', 'in']);
+});
+
+/** A main at MOVED that a merge finds as `read` answers once its share is back. */
+function mainAfterShare(fixture: ReturnType<typeof runFixture>, read: () => string): MergeDeps {
+  const { git, share } = fixture.deps;
+  let shareBack = false;
+  return {
+    ...fixture.deps,
+    git: (...args) => (shareBack && fixture.catchUp.mock.callCount() === 0 && args.join(' ') === 'rev-parse refs/remotes/origin/main' ? read() : git(...args)),
+    share: {
+      away: () => share.away(),
+      back: () => {
+        shareBack = true;
+        return share.back();
+      },
+    },
+  };
+}
+
+test('a catch-up goes onto main as it is once the share is back, not as it was before that wait (T8230)', async () => {
+  const change = runFixture({ mainTip: MOVED, catchUp: [CAUGHT_UP] });
+  assert.equal(await runMerge(ARGS, mainAfterShare(change, () => AGAIN)), 0, change.err.join('\n'));
+  assert.deepEqual(change.catchUp.mock.calls.map(call => call.arguments[0].tip), [AGAIN]);
+
+  const release = runFixture({ release: {}, mainTip: MOVED, releaseCatchUp: [RELEASE_REFUSED] });
+  assert.equal(await runMerge(RELEASE_ARGS, mainAfterShare(release, () => AGAIN)), 1);
+  assert.deepEqual(release.releaseCatchUp.mock.calls.map(call => call.arguments[0].tip), [AGAIN]);
+});
+
+test('a main that cannot be read once the share is back leaves the catch-up on the tip in hand, and says so (T8230)', async () => {
+  const fixture = runFixture({ mainTip: MOVED, catchUp: [CAUGHT_UP] });
+  const deps = mainAfterShare(fixture, () => {
+    throw new Error('no route to host');
+  });
+  assert.equal(await runMerge(ARGS, deps), 0, fixture.err.join('\n'));
+  assert.deepEqual(fixture.catchUp.mock.calls.map(call => call.arguments[0].tip), [MOVED]);
+  assert.ok(fixture.out.includes(`could not read main again before the catch-up, which goes onto ${MOVED.slice(0, 7)}: no route to host`), fixture.out.join('\n'));
 });
 
 test('a head already behind main takes its share back before the catch-up, as a --light step starts away; a share not taken back refuses the catch-up (T3336, T7350)', async () => {

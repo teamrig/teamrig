@@ -944,6 +944,21 @@ function approvedRelease(deps: MergeDeps, approved: string): ApprovedRelease {
   return { kind: 'release', sha };
 }
 
+/**
+ * The move with main's tip as it is now: main goes on moving while a merge waits in the host line for its share, and a
+ * catch-up onto the tip read before that wait is behind main again at once, for one more wait and one more CI run
+ * (T8230). The move in hand stands when main cannot be read.
+ */
+function ontoNewestMain(deps: MergeDeps, move: MainMove): MainMove {
+  const { main } = profileFor(deps.profiles, slugOf(deps.git('remote', 'get-url', 'origin')));
+  try {
+    return { ...move, tip: mainBranchOf(deps.git, main).tip() };
+  } catch (error) {
+    deps.out(`could not read ${main} again before the catch-up, which goes onto ${move.tip.slice(0, 7)}: ${messageOf(error)}`);
+    return move;
+  }
+}
+
 /** Catches up the release head `gate` cleared onto main's tip `move` names (release-catch-up.ts, T5055). */
 function catchUpReleaseHead(deps: MergeDeps, gate: ReleaseGate, move: MainMove): CatchUp {
   const profile = profileFor(deps.profiles, slugOf(deps.git('remote', 'get-url', 'origin')));
@@ -1049,7 +1064,8 @@ export async function runMerge(args: MergeArgs, given: MergeDeps): Promise<numbe
       deps.err(`REFUSED ${move.reason}, and its host share was not taken back for the catch-up: ${lost}`);
       return 1;
     }
-    const caught: CatchUp = release === null ? catchUpChangeHead(current, deps, move) : catchUpReleaseHead(deps, release, move);
+    const newest = ontoNewestMain(deps, move);
+    const caught: CatchUp = release === null ? catchUpChangeHead(current, deps, newest) : catchUpReleaseHead(deps, release, newest);
     if (caught.kind === 'refused') {
       deps.err(`REFUSED ${caught.reason}`);
       return 1;
