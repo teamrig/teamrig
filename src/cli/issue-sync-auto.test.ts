@@ -333,7 +333,7 @@ describe('teamrig issue sync --auto, mentions of our users (T3070)', () => {
     const issues = [ghIssue('acme/web', 7, { title: 'Fix login', assignees: ['hubber'] })];
     const posts = [
       restComment('acme/web', 7, 1, { author: 'visitor', body: '@octocat is this yours?', updatedAt: '2030-01-08T10:20:00Z' }),
-      restComment('acme/web', 7, 2, { author: 'HUBBER', body: '@octocat have a look', updatedAt: '2030-01-08T10:21:00Z' }),
+      restComment('acme/web', 7, 2, { author: 'HUBBER', body: teamStamped('@octocat have a look'), updatedAt: '2030-01-08T10:21:00Z' }),
     ];
     for (const held of [[], posts]) {
       await run(kit, new FakeGh().holds('acme/web', issues).holdsPosts('acme/web', 'issues/comments', held));
