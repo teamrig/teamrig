@@ -310,7 +310,7 @@ export type MergeResult =
   | { kind: 'unchecked'; pull: PullRequest; sha: string; reason: string };
 
 /** main's tip and why `head` cannot merge as checked, when that tip is not in its history; null when it is. */
-function behindMain(main: MainBranch, { head, base, sha }: MergeRequest, tip: string = main.tip()): MainMove | null {
+function behindMain(main: MainBranch, { head, base, sha }: Pick<MergeRequest, 'head' | 'base' | 'sha'>, tip: string = main.tip()): MainMove | null {
   if (main.contains(sha, tip)) return null;
   return { tip, reason: `${base} moved to ${tip.slice(0, 7)}, which ${head} ${sha.slice(0, 7)} does not contain: rebase ${head} onto origin/${base}, push it and run merge again` };
 }
@@ -728,8 +728,25 @@ function apartFromMerge(given: MergeDeps): { readonly deps: MergeDeps; readonly 
 }
 
 /**
- * The ci gate's proof with the step's host share set aside as it starts: from its wait on GitHub's checks to the
- * merge call, no local work needs the host's ship slot. A head already behind main is turned back before it.
+ * `share` asked to be set aside once per hold: a second `away` with no `back` between answers as the first did, with
+ * no second `teamrig step-away`. runMerge sets the share aside as a catch-up's push ends, and the ci gate's proof asks
+ * again as it starts (T8187).
+ */
+function askedOnce(share: StepShare): StepShare {
+  let asked: Promise<boolean> | null = null;
+  return {
+    away: () => (asked ??= share.away()),
+    back: () => {
+      asked = null;
+      return share.back();
+    },
+  };
+}
+
+/**
+ * The ci gate's proof with the step's host share set aside as it starts, when runMerge has not already: from its wait
+ * on GitHub's checks to the merge call, no local work needs the host's ship slot. A head already behind main is turned
+ * back before it.
  */
 function awayDuring(proof: Proof, share: StepShare): Proof {
   return {
@@ -1022,6 +1039,29 @@ function repushReleaseHead(deps: MergeDeps, held: HeldHead, pushed: ReadonlySet<
   return deps.releaseRepush({ head: profile.release.head, sha: held.sha, tip, main: profile.main, held: held.runs });
 }
 
+/** How a head lands: by GitHub's merge queue, or by a direct merge once GitHub's checks (`ci`) or this host's (`local`) passed. */
+type LandingRoute = 'queue' | RepoProfile['gate'];
+
+/** The route of the head `args` names: a release pull request may need the queue where the repo's own ones do not (T5853). */
+function landingRouteOf(args: MergeArgs, profile: RepoProfile): LandingRoute {
+  return profile.queue || (args.release !== null && profile.release?.queue === true) ? 'queue' : profile.gate;
+}
+
+/**
+ * Sets the step's host share aside as soon as a catch-up's push of `head` at `sha` ended, since the reads before the
+ * checks' wait need no host and held it for minutes on a loaded one (T8187). When main moved past the pushed head
+ * meanwhile, the share is kept, as the next catch-up would only wait in line for it again, and the move is returned.
+ * The queue takes a head behind main, so it reads no main; the local gate's checks run here, so it keeps the share.
+ */
+async function awayOncePushed(args: MergeArgs, deps: MergeDeps, head: string, sha: string): Promise<MainMove | null> {
+  const profile = profileFor(deps.profiles, slugOf(deps.git('remote', 'get-url', 'origin')));
+  const route = landingRouteOf(args, profile);
+  if (route === 'local') return null;
+  const move = route === 'queue' ? null : behindMain(mainBranchOf(deps.git, profile.main), { head, base: profile.main, sha });
+  if (move === null) await deps.share.away();
+  return move;
+}
+
 /** Catches up the change branch `args` merges onto main's tip `move` names (catch-up.ts, T2809). */
 function catchUpChangeHead(args: MergeArgs, deps: MergeDeps, move: MainMove): CatchUp {
   // The checkout has not changed since the run read it, and a catch-up that main moved past put it back.
@@ -1053,7 +1093,7 @@ export const MERGE_MOVING_MS = 3 * 60 * 60_000;
  */
 export async function runMerge(args: MergeArgs, given: MergeDeps): Promise<number> {
   if (args.preflight) return preflightRun(args, given);
-  const own = apartFromMerge(given);
+  const own = apartFromMerge({ ...given, share: askedOnce(given.share) });
   const { deps } = own;
   let current = args;
   const release = args.release === null ? null : releaseGate(args.release, args, deps);
@@ -1082,6 +1122,7 @@ export async function runMerge(args: MergeArgs, given: MergeDeps): Promise<numbe
           repushed.add(pushed.sha);
           // mergeRun reads held runs only with --release, so its gate is the release one.
           release?.carry(pushed.sha);
+          await awayOncePushed(current, deps, pushed.head, pushed.sha);
           continue;
         }
         move = pushed;
@@ -1112,9 +1153,15 @@ export async function runMerge(args: MergeArgs, given: MergeDeps): Promise<numbe
       move = caught;
       continue;
     }
-    // A release run reads its head from origin again, where the catch-up pushed it.
-    if (release === null) current = { ...current, head: caught.head };
-    else release.carry(caught.sha);
+    if (release === null) {
+      current = { ...current, head: caught.head };
+      move = await awayOncePushed(current, deps, caught.head, caught.sha);
+      continue;
+    }
+    // A release run reads its head from origin again, where the catch-up pushed it, and clears it before any other
+    // catch-up, as that leases on the cleared head: a move of main here is found again by that run, its share still held.
+    release.carry(caught.sha);
+    await awayOncePushed(current, deps, caught.head, caught.sha);
     move = null;
   }
 }
@@ -1274,11 +1321,11 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
   const main = mainBranchOf(git, profile.main);
   const status = deps.stepStatus(repo, sha);
   const checks = (): Proof => ciProof(gh, repo, head, { names: profile.checks, summary: profile.summary, flaky: profile.flaky, conditional: profile.conditional, checkMinutes: profile.checkMinutes }, deps.waiter, polling, status);
-  // The release pull request may need the queue where the repo's own ones merge directly (T5853).
-  const queued = profile.queue || (args.release !== null && profile.release?.queue === true);
+  const route = landingRouteOf(args, profile);
+  const queued = route === 'queue';
   // Under the merge queue the queue orders the landings, so the head takes no landing turn: one would hold every
   // queued head of the repo behind the oldest for nothing (T3386).
-  if (!queued && profile.gate !== 'ci') {
+  if (route === 'local') {
     // The local gate's checks run here: a step admitted with no host share (--light, T7350) takes the whole host first.
     const lost = await deps.share.back();
     if (lost !== null) {
@@ -1286,7 +1333,7 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
       return done(1);
     }
   }
-  const proof = queued ? awayDuring(checks(), deps.share) : profile.gate === 'ci' ? awayDuring(inTurn(checks(), deps.turn), deps.share) : localProof(args.dir, profile.local, deps.gate);
+  const proof = queued ? awayDuring(checks(), deps.share) : route === 'ci' ? awayDuring(inTurn(checks(), deps.turn), deps.share) : localProof(args.dir, profile.local, deps.gate);
   const result = await mergeThroughPull(
     await requestOf(judged, gh, deps),
     gh,
