@@ -1415,6 +1415,30 @@ test('the wait in the host line for the share is left out of the bound, so a mer
   assert.equal(fixture.out.at(-1), 'MERGED #3 into main, now at main999');
 });
 
+/** The fixture's deps on a clock only the waits for the landing turn move, each by the whole bound. */
+function waitingForTurn(fixture: ReturnType<typeof runFixture>): MergeDeps {
+  const { turn } = fixture.deps;
+  let turnMs = 0;
+  return {
+    ...fixture.deps,
+    waiter: { now: () => turnMs, sleep: () => Promise.resolve() },
+    turn: {
+      ...turn,
+      wait: log => {
+        turnMs += MERGE_MOVING_MS;
+        return turn.wait(log);
+      },
+    },
+  };
+}
+
+test('the wait for the landing turn behind older merges is left out of the bound, so a merge that waited past it still lands (T8230)', async () => {
+  const fixture = runFixture({ movesDuringWait: true, catchUp: [CAUGHT_UP] });
+  assert.equal(await runMerge(ARGS, waitingForTurn(fixture)), 0, fixture.err.join('\n'));
+  assert.equal(fixture.catchUp.mock.callCount(), 1);
+  assert.equal(fixture.out.at(-1), 'MERGED #3 into main, now at main999');
+});
+
 test('a merge that waits in the host line is still refused once its own time reaches the bound (T8152)', async () => {
   const fixture = runFixture({ mainTip: MOVED, catchUp: [MOVED_AGAIN] });
   assert.equal(await runMerge(ARGS, waitingInLine(fixture)), 1);

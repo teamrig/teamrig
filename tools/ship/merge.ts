@@ -671,20 +671,27 @@ function asideInLine(share: StepShare, turn: LandingTurn): StepShare {
   };
 }
 
-/** `share` with the time its `back` waits added up in `waitedMs`, read on `now`. */
-function timedShare(share: StepShare, now: () => number): { readonly share: StepShare; readonly waitedMs: () => number } {
+/**
+ * `given` with the time the merge spends waiting on others added up in `waitedMs`: in the host line for its share, and
+ * for its landing turn behind older merges (T8230). The waits never nest, so no time counts twice.
+ */
+function apartFromMerge(given: MergeDeps): { readonly deps: MergeDeps; readonly waitedMs: () => number } {
+  const { waiter, turn } = given;
+  const share = asideInLine(given.share, turn);
   let waited = 0;
+  const apart = async <T>(wait: () => Promise<T>): Promise<T> => {
+    const from = waiter.now();
+    try {
+      return await wait();
+    } finally {
+      waited += waiter.now() - from;
+    }
+  };
   return {
-    share: {
-      away: () => share.away(),
-      back: async () => {
-        const from = now();
-        try {
-          return await share.back();
-        } finally {
-          waited += now() - from;
-        }
-      },
+    deps: {
+      ...given,
+      share: { away: () => share.away(), back: () => apart(() => share.back()) },
+      turn: { ...turn, wait: log => apart(() => turn.wait(log)) },
     },
     waitedMs: () => waited,
   };
@@ -997,9 +1004,9 @@ function catchUpChangeHead(args: MergeArgs, deps: MergeDeps, move: MainMove): Ca
  * How long, on its own time, a `ship.ts merge` goes on catching up a head main keeps moving past (T5134). No count of
  * moves stops it: each catch-up goes on only clean and with the same patches (catch-up.ts refuses any other), so a
  * move costs a CI run, never the approval, and a busy evening moved main past healthy merges more than any fixed count
- * allowed (T5027, T4916 refused at 3 on 11-22). Three hours holds a line of older merges, each holding the turn at
- * most TURN_TIMES.timeoutMs per head it proves; only a main that never stops moving reaches it. The wait in the host
- * line for its share is left out: a long line says nothing of main, and it refused merges at their second move (T8152).
+ * allowed (T5027, T4916 refused at 3 on 11-22). Only a main that never stops moving reaches three hours. The waits on
+ * others are left out, as they say nothing of main: the one in the host line for its share, which refused merges at
+ * their second move (T8152), and the one for its landing turn behind older merges (T8230).
  */
 export const MERGE_MOVING_MS = 3 * 60 * 60_000;
 
@@ -1015,8 +1022,8 @@ export const MERGE_MOVING_MS = 3 * 60 * 60_000;
  */
 export async function runMerge(args: MergeArgs, given: MergeDeps): Promise<number> {
   if (args.preflight) return preflightRun(args, given);
-  const line = timedShare(asideInLine(given.share, given.turn), () => given.waiter.now());
-  const deps: MergeDeps = { ...given, share: line.share };
+  const own = apartFromMerge(given);
+  const { deps } = own;
   let current = args;
   const release = args.release === null ? null : releaseGate(args.release, args, deps);
   const gate = release === null ? approvalGate(args, deps) : release.gate;
@@ -1052,7 +1059,7 @@ export async function runMerge(args: MergeArgs, given: MergeDeps): Promise<numbe
       }
     }
     moves += 1;
-    const ranMs = deps.waiter.now() - started - line.waitedMs();
+    const ranMs = deps.waiter.now() - started - own.waitedMs();
     if (ranMs >= MERGE_MOVING_MS) {
       deps.err(`REFUSED ${move.reason} (main moved ${moves} times in ${Math.floor(ranMs / 60_000)} min of this merge's own time, past its ${MERGE_MOVING_MS / 60_000} min bound: run merge again)`);
       return 1;
