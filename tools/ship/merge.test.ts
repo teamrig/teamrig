@@ -10,7 +10,8 @@ import type { CatchUp } from './catch-up.ts';
 import type { Gh, RequiredChecks } from './github.ts';
 import type { Credential } from './keychain.ts';
 import type { GateDeps } from './local-gate.ts';
-import { type MainBranch, type MergeArgs, type MergeDeps, type MergeRequest, type MergeResult, type Waiter, CHECK_READ_TRIES, lackingSections, MERGE_MOVING_MS, MERGE_SETTLE, PULL_HEAD_SETTLE, ciProof, directLanding, mainBranchOf, mergeBranch, mergeCommand, mergeRun, mergeThroughPull, NO_CI_MINUTES, noCiRefusal, parseArgs, promptWhileHeld, pullBody, realMergeDeps, runMerge, missingSections, stepShareOf, waitForChecks } from './merge.ts';
+import { type MainBranch, type MergeArgs, type MergeDeps, type MergeRequest, type MergeResult, type Waiter, CHECK_READ_TRIES, lackingSections, MERGE_MOVING_MS, MERGE_SETTLE, PULL_HEAD_SETTLE, ciProof, directLanding, mainBranchOf, mergeBranch, mergeCommand, mergeRun, mergeThroughPull, NO_CI_MINUTES, noCiRefusal, parseArgs, promptWhileHeld, pullBody, realMergeDeps, runMerge, missingSections, stepShareOf, timedLines, waitForChecks } from './merge.ts';
+import { TimeZone } from '../../src/core/zone.ts';
 import type { PullTask } from './pull-task.ts';
 import { parseProfiles } from './repos.ts';
 import { parseDenylist } from '../scrub/denylist.ts';
@@ -1934,6 +1935,16 @@ describe('the priority of a merge that holds the host (T8187)', () => {
     assert.equal(await share.back(), null);
     assert.equal(priorities.of(PID), STEP_PRIORITY);
   });
+});
+
+test('each step line of a merge ends in the time it was printed, its start kept for the readers of a log (T8187)', () => {
+  const lines: string[] = [];
+  let nowMs = Date.UTC(2026, 0, 5, 9, 30, 7);
+  const out = timedLines(line => lines.push(line), () => nowMs, TimeZone.UTC);
+  out('PREFLIGHT OK t1-change 0123456');
+  nowMs += 65_000;
+  out('MERGED #7 into main, now at 89abcde');
+  assert.deepEqual(lines, ['PREFLIGHT OK t1-change 0123456 [2026-01-05 09:30:07 UTC]', 'MERGED #7 into main, now at 89abcde [2026-01-05 09:31:12 UTC]']);
 });
 
 test("once merged, drifted or not, it sweeps the merged head's leftovers; a refusal sweeps nothing", async () => {

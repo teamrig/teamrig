@@ -10,6 +10,7 @@ import type { ScrubRule } from '../scrub/rules.ts';
 import { scrubRules } from '../scrub/run.ts';
 import { realSleep, systemClock } from '../../src/core/lock.ts';
 import { NODE_PRIORITIES, lowerStep, raiseToNormal, type Priorities } from '../../src/core/priority.ts';
+import { TimeZone } from '../../src/core/zone.ts';
 import { landedRun, type WorkCommit } from '../../src/merge/work-commits.ts';
 import { clearanceText } from '../../src/cli/approval-clearance.ts';
 import { type ClearMerge, type ClearTaskMerge, type ShipWrites, approvedRebase, clearMergeFrom, clearTaskMergeFrom, originRepoChanges, teamrigShipWritesOf, workCommitsOf } from './approval.ts';
@@ -1367,9 +1368,18 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
   return done(0);
 }
 
+/**
+ * `out` with the time each line was printed at its end, on `zone`'s clock: a merge's log then shows which step held the
+ * host and for how long (T8187). At the end, not the start: the queue reads a step's lines by how they begin.
+ */
+export function timedLines(out: (line: string) => void, now: () => number, zone: TimeZone): (line: string) => void {
+  return line => out(`${line} [${zone.second(new Date(now()))}]`);
+}
+
 /** The real git, keychain, gh, clock and local checks for a repo dir. */
 export function realMergeDeps(dir: string): MergeDeps {
-  const out = (line: string): void => console.log(line);
+  const machineZone = TimeZone.resolve(undefined, Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const out = timedLines(line => console.log(line), () => systemClock.now(), machineZone);
   const err = (line: string): void => console.error(line);
   // Untrimmed, so a -z path list keeps a name that starts or ends with a space whole.
   const runGit = gitWithLivePushIn(dir);
