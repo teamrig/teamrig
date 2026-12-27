@@ -9,6 +9,7 @@ import { nodeEntryParts } from './entry-host.ts';
 import { routeEntry } from './entry-route.ts';
 import { lookUpProgramsOnPathOnly } from './program-lookup.ts';
 
+// Own process on purpose: the command's entry script sets the lookup of its own process, before it starts any program.
 lookUpProgramsOnPathOnly(process.env, process.platform);
 const stdoutClosed = ignoreClosedPipe(process.stdout);
 ignoreClosedPipe(process.stderr);

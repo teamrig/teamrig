@@ -21,6 +21,7 @@ import { HEAD_FILE_CHECKOUT } from './head-file.ts';
  * the launcher reads a nonzero exit as a launcher that has no such entry and runs the full command again.
  */
 
+// Own process on purpose: the status line's entry script sets the lookup of its own process, before it starts any program.
 lookUpProgramsOnPathOnly(process.env, process.platform);
 const stdoutClosed = ignoreClosedPipe(process.stdout);
 ignoreClosedPipe(process.stderr);

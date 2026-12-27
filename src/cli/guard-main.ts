@@ -22,6 +22,7 @@ import { lookUpProgramsOnPathOnly } from './program-lookup.ts';
 /** `.ts` in a checkout, `.js` in the build: the scripts beside this one carry the same. */
 const extension = extname(fileURLToPath(import.meta.url));
 
+// Own process on purpose: the guard's entry script sets the lookup of its own process, before it starts any program.
 lookUpProgramsOnPathOnly(process.env, process.platform);
 const host = nodeGuardHost({
   process,
