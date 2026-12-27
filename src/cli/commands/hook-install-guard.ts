@@ -1,5 +1,5 @@
 import { basename, dirname, join } from 'node:path';
-import { KIT_CLONES_FOLDER, KIT_INSTALL_ENTRIES, KIT_OVERLAY_FOLDER, resolveKitHome } from '../../core/home.ts';
+import { KIT_CLONES_FOLDER, KIT_INSTALL_ENTRIES, KIT_OVERLAY_FOLDER, KIT_RELAY_FOLDER, resolveKitHome } from '../../core/home.ts';
 import { installGuardReply, type GuardedPlace } from '../../hooks/install-guard.ts';
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import { IMPORT_RECORD_PATH, STAGING_FOLDER } from '../../team-move/import-places.ts';
@@ -53,8 +53,8 @@ async function pluginDirPlacesOf(runtime: CliRuntime, guard: GuardLoad | undefin
 
 /**
  * The places the install guard keeps: teamrig's install in the kit home (its versions, `current`, bin and records, its
- * release clones and the overlay's packages), a shipped host's hook files, each team's import record and every plugin
- * folder the team's config loads. Its kit places read no team config, so a broken or missing one is no way around
+ * release clones and the overlay's packages), the relay client's folder beside it, a shipped host's hook files, each
+ * team's import record and every plugin folder the team's config loads. Its kit places read no team config, so a broken or missing one is no way around
  * them; the plugin folders come from `guard`'s config.
  */
 export async function installPlacesOf(runtime: CliRuntime, guard: GuardLoad | undefined): Promise<GuardedPlace[]> {
@@ -86,7 +86,15 @@ export async function installPlacesOf(runtime: CliRuntime, guard: GuardLoad | un
     what: "teamrig's release clones",
     writer: '`node install-teamrig.ts` in your own terminal, or `teamrig kit update --yes`, writes it',
   };
-  return [install, clones, staging, overlay, ...hookFilePlacesOf(runtime), ...skillFolderPlacesOf(runtime), ...(await importRecordPlacesOf(runtime)), ...(await pluginDirPlacesOf(runtime, guard))];
+  // A peer written there would be a machine whose mail this one takes, and a counter put back would take old mail again.
+  const relay: GuardedPlace = {
+    folder: kitHome,
+    entries: [KIT_RELAY_FOLDER],
+    what: "the relay client's folder of keys, peers and counters",
+    writer: "the person's own `teamrig relay` commands, in their own terminal, write it",
+    why: 'decides which machines this one trusts',
+  };
+  return [install, clones, staging, overlay, relay, ...hookFilePlacesOf(runtime), ...skillFolderPlacesOf(runtime), ...(await importRecordPlacesOf(runtime)), ...(await pluginDirPlacesOf(runtime, guard))];
 }
 
 /**
@@ -108,7 +116,7 @@ export async function installGuardReplyOf(runtime: CliRuntime, event: HookEvent,
 
 /**
  * PreToolUse on Bash, PowerShell and the file-writing tools: refuses a session's own write of teamrig's install in the
- * kit home, of the hook files a host starts every guard from and of the plugin folders the team's config loads
- * (`pluginDirs`), which it opens on each call.
+ * kit home, of the relay client's folder there, of the hook files a host starts every guard from and of the plugin
+ * folders the team's config loads (`pluginDirs`), which it opens on each call.
  */
 export const installGuard = teamGuardHook((runtime, event) => installGuardReplyOf(runtime, event, () => guardLoadOf(event.cwd, runtime)));

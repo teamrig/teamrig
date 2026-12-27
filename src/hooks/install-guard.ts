@@ -31,7 +31,8 @@ import { isLoneTeamrigView } from './teamrig-view-line.ts';
  * hooks.json and config.toml). A session that rewrites either turns every guard off for the whole team, so the guard
  * refuses a session's own write of a guarded place: a file tool whose path reaches one by any spelling (an 8.3 short
  * name, trailing dots, a Git Bash drive, a link), and a shell line naming one at all, since a shell line's writes cannot
- * be told from its reads (`teamrig view` and the host's file read tool stay open). The place's other entries (the
+ * be told from its reads (`teamrig view` and the host's file read tool stay open). The relay client's folder is kept the
+ * same way for a reason of its own (`why`): it decides which machines this one trusts. The place's other entries (the
  * kit's `teams/`) stay open. Like the pass-record guard it reads only the call: a script the session writes and starts
  * still reaches the files, as sessions and the owner share one account (stopgap T791).
  */
@@ -57,7 +58,12 @@ export interface GuardedPlace {
   readonly what: string;
   /** What writes it instead, for the reason: `` `teamrig setup hooks` ``. */
   readonly writer: string;
+  /** Why no session writes it, for the reason, after the folder's name; the guards' own code when left out. */
+  readonly why?: string;
 }
+
+/** The reason of a place that says none of its own. */
+const GUARDS_RUN_FROM_IT = "is what every session's guards run from";
 
 /** The install guard's environment; its `cwd` is the folder the call runs in when the event names none. */
 export interface InstallGuardEnv extends PlaceKeyEnv {
@@ -135,7 +141,7 @@ function namesPlacePart(path: string, place: GuardedPlace, platform: NodeJS.Plat
 
 function reasonOf(reach: string, place: GuardedPlace, routes: FileRoutes | undefined): string {
   return (
-    `teamrig install guard: ${reach}. ${place.what} (${place.folder}) is what every session's guards run from, so no ` +
+    `teamrig install guard: ${reach}. ${place.what} (${place.folder}) ${place.why ?? GUARDS_RUN_FROM_IT}, so no ` +
     `session writes it: ${place.writer}. Read it with ${readRouteOf(routes)}; do not retry this or route around it: the lead ` +
     'takes the change.'
   );

@@ -611,3 +611,17 @@ describe('installGuardReply: reached paths and words for refusal triage (#3649)'
     assert.deepEqual(await reachedOf(call('Bash', { command: 'teamrig add --title "ok" --note "ok" --file C:/w/kit/current' })), ['C:/w/kit/current']);
   });
 });
+
+describe("installGuardReply: a place's own reason (T7812)", () => {
+  const MAIL: GuardedPlace = { folder: 'C:/u/.teamrig', entries: ['relay'], what: "the relay client's folder", writer: 'the person writes it', why: 'decides whom this machine trusts' };
+
+  it('says why no session writes the place, and that the guards run from it when the place says nothing', async () => {
+    const guarded = env({ places: [KIT, MAIL] });
+    const own = await decide(call('Write', { file_path: 'C:/u/.teamrig/relay/peers.json', content: '{}' }), guarded);
+    assert.equal(own?.decision, 'deny');
+    assert.match(own?.reason ?? '', /the relay client's folder \(C:\/u\/\.teamrig\) decides whom this machine trusts, so no session writes it: the person writes it\./);
+    assert.doesNotMatch(own?.reason ?? '', /guards run from/);
+    const kit = await decide(call('Write', { file_path: 'C:/u/.teamrig/current', content: 'x' }), guarded);
+    assert.match(kit?.reason ?? '', /the teamrig install \(C:\/u\/\.teamrig\) is what every session's guards run from, so no session writes it: /);
+  });
+});

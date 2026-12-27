@@ -1227,6 +1227,19 @@ describe('runCli: hook install-guard', () => {
     assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: read }), { code: EXIT.ok, stdout: [], stderr: [] }, 'a read of the overlay runs');
   });
 
+  it("refuses a session's write of the relay client's folder, by a file tool or a shell line, for a reason of its own (T7812)", async () => {
+    const kit = new CliHarness();
+    const peers = join(KIT, 'relay', 'peers.json');
+    for (const stdin of [write(peers), bash(`echo {} > ${peers.replaceAll('\\', '/')}`), bash(`rm -rf ${join(KIT, 'relay').replaceAll('\\', '/')}`)]) {
+      const result = await kit.run(['hook', 'install-guard'], { ...run, stdin });
+      assert.equal(decisionOf(result), 'deny', stdin);
+      assert.match(reasonOf(result) ?? '', /the relay client's folder .+ decides which machines this one trusts, so no session writes it: the person's own `teamrig relay` commands/, stdin);
+    }
+    const read = JSON.stringify({ tool_name: 'Read', tool_input: { file_path: peers }, cwd: APP });
+    assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: read }), { code: EXIT.ok, stdout: [], stderr: [] }, 'a read of the peers runs');
+    assert.deepEqual(await kit.run(['hook', 'install-guard'], { ...run, stdin: write(join(KIT, 'relay-notes.md')) }), { code: EXIT.ok, stdout: [], stderr: [] }, 'a name that only starts so runs');
+  });
+
   it("refuses a session's write of teamrig's skills in a host's own skills folder, and leaves the person's skills beside them open (T5632)", async () => {
     const kit = new CliHarness();
     const copied = join(userHome, '.codex', 'skills', 'teamrig', 'teamrig-guide', 'SKILL.md');
