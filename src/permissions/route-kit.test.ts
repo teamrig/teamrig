@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { REGISTER_COMMANDS, REGISTER_POSTING_FLAGS } from '../automode/lines.ts';
 import { ADD_ISSUE_FLAGS } from '../cli/commands/add-issue.ts';
 import { COMMAND_TABLE } from '../cli/run.ts';
-import { ClientInstalls, type ClientSearch, type WordAt } from '../exec/client-launch.ts';
+import { ClientInstalls, type ClientSearch, type HomeClient, type HomeShim, type WordAt } from '../exec/client-launch.ts';
 import { KIT_SHAPES, kitCallOf, matchesKit, ownClientOf, type KitContext, type KitShape } from './route-kit.ts';
+import { NO_HOME_CLIENT } from '../testing/kit-home.ts';
 import { READ_ROUTE_COMMANDS } from './route-read.ts';
 
 const CONTEXT: KitContext = { cli: COMMAND_TABLE, ownClient: async (word) => word === 'teamrig' };
@@ -129,20 +130,32 @@ describe('ownClientOf', () => {
   const searchOf = (found: Readonly<Record<string, string>>): ClientSearch => ({ find: async (name) => found[name] });
 
   it('takes a bare teamrig the hook finds nowhere, which runs the plugin bin Claude Code appends', async () => {
-    assert.equal(await ownClientOf(searchOf({}), installs, AT)('teamrig'), true);
+    assert.equal(await ownClientOf(searchOf({}), installs, NO_HOME_CLIENT, AT)('teamrig'), true);
   });
 
   it('takes a bare teamrig or an absolute path that reaches its own launcher', async () => {
-    const own = ownClientOf(searchOf({ teamrig: `${INSTALL}/bin/teamrig` }), installs, AT);
+    const own = ownClientOf(searchOf({ teamrig: `${INSTALL}/bin/teamrig` }), installs, NO_HOME_CLIENT, AT);
     assert.equal(await own('teamrig'), true);
     assert.equal(await own(`${INSTALL}/bin/teamrig`), true);
     assert.equal(await own('/c/u/.claude/plugins/cache/teamrig/teamrig/0.215.0/bin/teamrig'), true);
   });
 
+  it('takes the sh shim of the kit home while it runs what this install ships, never the cmd one or a changed one (T8143)', async () => {
+    const shims: Readonly<Record<string, HomeShim>> = { 'C:/u/.teamrig/bin/teamrig': 'sh', 'C:/u/.teamrig/bin/teamrig.cmd': 'cmd' };
+    const homeOf = (root: string | undefined): HomeClient => ({ shimOf: (file) => shims[file.replaceAll('\\', '/')], rootOf: async () => root });
+    const placed = searchOf({ teamrig: 'C:/u/.teamrig/bin/teamrig' });
+    const own = ownClientOf(placed, installs, homeOf('C:/u/.teamrig/versions/0.215.0'), AT);
+    assert.equal(await own('teamrig'), true);
+    assert.equal(await own('/c/u/.teamrig/bin/teamrig'), true);
+    assert.equal(await own('C:/u/.teamrig/bin/teamrig.cmd'), false, 'bash runs the sh shim');
+    assert.equal(await own('C:/u/bin/teamrig'), false, 'no shim of the kit home');
+    assert.equal(await ownClientOf(placed, installs, homeOf(undefined), AT)('teamrig'), false, 'a shim that runs something else');
+  });
+
   it('takes no other client: a shadow on PATH, another version or entry, a relative path, another name', async () => {
-    const shadowed = ownClientOf(searchOf({ teamrig: 'C:/u/bin/teamrig' }), installs, AT);
+    const shadowed = ownClientOf(searchOf({ teamrig: 'C:/u/bin/teamrig' }), installs, NO_HOME_CLIENT, AT);
     assert.equal(await shadowed('teamrig'), false);
-    const own = ownClientOf(searchOf({}), installs, AT);
+    const own = ownClientOf(searchOf({}), installs, NO_HOME_CLIENT, AT);
     for (const word of [
       'C:/u/.claude/plugins/cache/teamrig/teamrig/0.214.0/bin/teamrig',
       `${INSTALL}/bin/teamrig.cmd`,
@@ -154,7 +167,7 @@ describe('ownClientOf', () => {
     ]) {
       assert.equal(await own(word), false, word);
     }
-    const inPlugin = ownClientOf(searchOf({}), installs, { ...AT, dir: INSTALL });
+    const inPlugin = ownClientOf(searchOf({}), installs, NO_HOME_CLIENT, { ...AT, dir: INSTALL });
     assert.equal(await inPlugin('bin/teamrig'), false, 'a relative path, though it reaches the launcher');
   });
 });

@@ -1,7 +1,7 @@
 import { REST_MARKER, type ParsedArgs } from '../cli/args.ts';
 import { REGISTER_COMMANDS, REGISTER_POSTING_FLAGS } from '../automode/lines.ts';
 import { KIT_NAME } from '../core/home.ts';
-import { placeProgram, type ClientInstalls, type ClientSearch, type WordAt } from '../exec/client-launch.ts';
+import { placeProgram, type ClientInstalls, type ClientSearch, type HomeClient, type WordAt } from '../exec/client-launch.ts';
 import { readable, type CommandTable } from '../slash/plan.ts';
 import { READ_ROUTE_COMMANDS } from './route-read.ts';
 
@@ -102,16 +102,21 @@ function positionalsFit(shape: KitShape['positionals'], positionals: readonly st
 
 /**
  * C2: a program word starts this install's own bash launcher when it is a bare `teamrig` that no folder the hook sees
- * holds before the plugin bin Claude Code appends, or names that launcher by its absolute path. A relative path, or
- * any other install or entry, starts no route.
+ * holds before the plugin bin Claude Code appends, or names that launcher by its absolute path. The sh shim of the kit
+ * home, which a session start puts on the user's PATH, counts as that launcher while it runs what this install ships
+ * (`HomeClient`, T8143). A relative path, or any other install or entry, starts no route.
  */
-export function ownClientOf(search: ClientSearch, installs: ClientInstalls, at: WordAt): (word: string) => Promise<boolean> {
+export function ownClientOf(search: ClientSearch, installs: ClientInstalls, homeClient: HomeClient, at: WordAt): (word: string) => Promise<boolean> {
   return async (word) => {
     const bare = !/[\\/]/.test(word);
     if (bare ? word !== KIT_NAME : !ABSOLUTE.test(word)) {
       return false;
     }
     const placed = await placeProgram(word, at, search);
-    return placed.kind === 'appended' || (placed.kind === 'file' && installs.isOwnLauncher(placed.path));
+    if (placed.kind !== 'file') {
+      return placed.kind === 'appended';
+    }
+    // The kit home's files are read last, and only for its sh shim, as each teamrig line of a tab asks this.
+    return installs.isOwnLauncher(placed.path) || (homeClient.shimOf(placed.path) === 'sh' && (await homeClient.rootOf(placed.path)) !== undefined);
   };
 }

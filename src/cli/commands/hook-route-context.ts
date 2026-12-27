@@ -12,6 +12,7 @@ import { rosterOf, type Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { approversOf } from '../ship-approval.ts';
 import { tabSessionOf } from '../tab-session.ts';
+import { homeClientOf } from './hook-home-client.ts';
 import { teamSessionOf } from './hook-input.ts';
 
 /** The folder a tool call runs in: the event's, else the hook's own (the host may start the hook elsewhere). */
@@ -20,15 +21,15 @@ function callCwdOf(runtime: CliRuntime, event: HookEvent): string {
 }
 
 /**
- * What a hook reads a teamrig line with: the CLI's table, and whether the program word is this install's own launcher,
- * placed as a bash call's shell would place it from the call's folder, the event's first (the host may start the hook
- * elsewhere).
+ * What a hook reads a teamrig line with: the CLI's table, and whether the program word is this install's own launcher
+ * or the kit home's copy of it, placed as a bash call's shell would place it from the call's folder, the event's first (the
+ * host may start the hook elsewhere).
  */
 export function kitContextOf(runtime: CliRuntime, event: HookEvent, cli: CommandTable): KitContext {
   const cwd = callCwdOf(runtime, event);
   const search = new ShellPathSearch({ env: runtime.env, platform: runtime.platform, probe: runtime.probe });
   const installs = new ClientInstalls(clientRootOf(runtime.self.script), runtime.platform);
-  return { cli, ownClient: ownClientOf(search, installs, { dialect: 'bash', dir: cwd, home: runtime.userHome }) };
+  return { cli, ownClient: ownClientOf(search, installs, homeClientOf(runtime), { dialect: 'bash', dir: cwd, home: runtime.userHome }) };
 }
 
 /**

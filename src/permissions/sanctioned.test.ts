@@ -4,6 +4,7 @@ import { COMMAND_TABLE } from '../cli/run.ts';
 import { ClientInstalls, type ClientSearch } from '../exec/client-launch.ts';
 import { ownClientOf } from './route-kit.ts';
 import { shellCallOf } from '../testing/host.ts';
+import { NO_HOME_CLIENT } from '../testing/kit-home.ts';
 import { routeOf, SANCTIONED_ROUTES, shellRouteOf, type RouteContext, type RouteId } from './sanctioned.ts';
 
 const INSTALL = 'C:/u/.claude/plugins/cache/teamrig/teamrig/0.215.0';
@@ -13,7 +14,7 @@ const NOTHING_ON_PATH: ClientSearch = { find: async () => undefined };
 
 const CONTEXT: RouteContext = {
   cli: COMMAND_TABLE,
-  ownClient: ownClientOf(NOTHING_ON_PATH, new ClientInstalls(INSTALL, 'win32'), { dialect: 'bash', dir: 'C:/w', home: 'C:/u' }),
+  ownClient: ownClientOf(NOTHING_ON_PATH, new ClientInstalls(INSTALL, 'win32'), NO_HOME_CLIENT, { dialect: 'bash', dir: 'C:/w', home: 'C:/u' }),
   ownsTask: async (task) => task === 'T1',
   isRemote: async (_folders, name) => name === 'origin',
   pushesToSameName: async () => true,
@@ -206,7 +207,7 @@ describe('routeOf', () => {
     ]);
     const shadowed: RouteContext = {
       ...CONTEXT,
-      ownClient: ownClientOf({ find: async () => 'C:/u/bin/teamrig' }, new ClientInstalls(INSTALL, 'win32'), { dialect: 'bash', dir: 'C:/w', home: 'C:/u' }),
+      ownClient: ownClientOf({ find: async () => 'C:/u/bin/teamrig' }, new ClientInstalls(INSTALL, 'win32'), NO_HOME_CLIENT, { dialect: 'bash', dir: 'C:/w', home: 'C:/u' }),
     };
     assert.equal(await idOf('teamrig merge', shadowed), undefined, 'a teamrig on PATH before the plugin bin');
   });
