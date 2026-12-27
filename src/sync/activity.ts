@@ -36,7 +36,7 @@ export interface ActivityAudience {
   readonly followers: readonly string[];
 }
 
-/** The logins that are ours: the team's users' and the GitHub key's own (mention-route.ts). */
+/** The logins that are ours: the team's users' and the one the key acts as (mention-route.ts). */
 export interface ActivityRouting {
   readonly ours: OurLogins;
   readonly self: string | undefined;

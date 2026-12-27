@@ -19,7 +19,7 @@ export type PostWriter =
   /** No stamp on an account of ours: a person's words. */
   | { readonly kind: 'person' };
 
-/** What reading a stamp takes: this team's name, and whether it stamps its own posts (`github.stamp`). */
+/** What reading a stamp takes: this team's name, and whether it stamps its own posts. */
 export interface StampReading {
   readonly team: string;
   readonly stamped: boolean;
