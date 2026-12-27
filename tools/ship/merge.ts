@@ -653,6 +653,24 @@ export function stepShareOf(env: Readonly<Record<string, string | undefined>>, r
   };
 }
 
+/**
+ * `share` with the merge's landing turn given up while `back` waits in the host line, and taken again once it ends: a
+ * merge that waits for the host cannot land, so it holds no other merge meanwhile (landing-turn.ts, T8230).
+ */
+function asideInLine(share: StepShare, turn: LandingTurn): StepShare {
+  return {
+    away: () => share.away(),
+    back: async () => {
+      turn.stepAside();
+      try {
+        return await share.back();
+      } finally {
+        turn.stepIn();
+      }
+    },
+  };
+}
+
 /** `share` with the time its `back` waits added up in `waitedMs`, read on `now`. */
 function timedShare(share: StepShare, now: () => number): { readonly share: StepShare; readonly waitedMs: () => number } {
   let waited = 0;
@@ -982,7 +1000,7 @@ export const MERGE_MOVING_MS = 3 * 60 * 60_000;
  */
 export async function runMerge(args: MergeArgs, given: MergeDeps): Promise<number> {
   if (args.preflight) return preflightRun(args, given);
-  const line = timedShare(given.share, () => given.waiter.now());
+  const line = timedShare(asideInLine(given.share, given.turn), () => given.waiter.now());
   const deps: MergeDeps = { ...given, share: line.share };
   let current = args;
   const release = args.release === null ? null : releaseGate(args.release, args, deps);
@@ -1342,7 +1360,7 @@ export function mergeBranch(argv: readonly string[], depsFor: (dir: string) => M
  */
 async function shipExit(exit: RunExit, deps: MergeDeps): Promise<MergeExit> {
   if (exit.kind === 'moved') {
-    const lost = await deps.share.back();
+    const lost = await asideInLine(deps.share, deps.turn).back();
     if (lost === null) return exit;
     deps.err(`REFUSED ${exit.reason}, and its host share was not taken back to ship again: ${lost}`);
     return done(1);

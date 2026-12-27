@@ -1048,6 +1048,8 @@ function runFixture(fixture: RunFixture = {}): {
         gitCalls.push('turn wait');
         return Promise.resolve();
       },
+      stepAside: () => undefined,
+      stepIn: () => undefined,
       beat: () => undefined,
       end: () => undefined,
     },
@@ -1642,6 +1644,32 @@ test('a main that moved during the wait takes the share back before the catch-up
   const { deps, shareCalls } = runFixture({ movesDuringWait: true, catchUp: [CAUGHT_UP] });
   assert.equal(await runMerge(ARGS, deps), 0);
   assert.deepEqual(shareCalls, ['away after 0 catch-up(s)', 'back after 0 catch-up(s)', 'away after 1 catch-up(s)']);
+});
+
+/** A main that moved during the wait, with the turn's steps aside and in listed around each take-back of the share. */
+function turnAroundShare(lostShare: string | null): { readonly deps: MergeDeps; readonly steps: string[] } {
+  const { deps } = runFixture({ movesDuringWait: true, catchUp: [CAUGHT_UP] });
+  const steps: string[] = [];
+  const turn = { ...deps.turn, stepAside: () => void steps.push('aside'), stepIn: () => void steps.push('in') };
+  const back = (): Promise<string | null> => {
+    steps.push('back');
+    return Promise.resolve(lostShare);
+  };
+  return { deps: { ...deps, turn, share: { away: () => deps.share.away(), back } }, steps };
+}
+
+test('a merge holds no landing turn while it waits in the host line for its share, a ship\'s own merge and a lost share included (T8230)', async () => {
+  const caught = turnAroundShare(null);
+  assert.equal(await runMerge(ARGS, caught.deps), 0);
+  assert.deepEqual(caught.steps, ['aside', 'back', 'in']);
+
+  const lost = turnAroundShare('teamrig step-back exited 1');
+  assert.equal(await runMerge(ARGS, lost.deps), 1);
+  assert.deepEqual(lost.steps, ['aside', 'back', 'in']);
+
+  const shipped = turnAroundShare(null);
+  assert.equal((await mergeBranch(['C:/repo', '--head', BRANCH], () => shipped.deps)).kind, 'moved');
+  assert.deepEqual(shipped.steps, ['aside', 'back', 'in']);
 });
 
 test('a head already behind main takes its share back before the catch-up, as a --light step starts away; a share not taken back refuses the catch-up (T3336, T7350)', async () => {
