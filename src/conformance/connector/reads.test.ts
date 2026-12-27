@@ -53,11 +53,17 @@ describe('the tracker reads contract', () => {
 
   it('fails a tracker held to the comment read that has none, and a world that posts no comment', async () => {
     const cases = ['comments-read-oldest-first', 'comments-of-a-missing-issue-are-missing'];
-    const { port, world } = referenceReads();
-    const readless = { port: { thread: port.thread, search: port.search }, world };
-    const silent = { port, world: { repo: world.repo, file: world.file } };
-    assert.deepEqual(await failedOf(() => readless), cases);
-    assert.deepEqual(await failedOf(() => silent), ['comments-read-oldest-first']);
+    // Each case gets a tracker of its own, as a kit's run gives it, so no case reads the issues another filed.
+    const readless = (): TrackerReadsSubject => {
+      const { port, world } = referenceReads();
+      return { port: { thread: port.thread, search: port.search }, world };
+    };
+    const silent = (): TrackerReadsSubject => {
+      const { port, world } = referenceReads();
+      return { port, world: { repo: world.repo, file: world.file } };
+    };
+    assert.deepEqual(await failedOf(readless), cases);
+    assert.deepEqual(await failedOf(silent), ['comments-read-oldest-first']);
   });
 
   for (const lie of READS_LIES) {
