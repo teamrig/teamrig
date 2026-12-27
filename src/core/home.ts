@@ -68,6 +68,12 @@ export const KIT_INSTALL_ENTRIES: readonly string[] = ['versions', 'bin', 'curre
  */
 export const KIT_OVERLAY_FOLDER = 'overlay';
 
+/**
+ * The kit home's folder of the relay client (T7812): this home's public key, the homes it is paired with, its seal keys'
+ * public halves and its counters. No private key is in it: those are in the operating system's credential store.
+ */
+export const KIT_RELAY_FOLDER = 'relay';
+
 /** The kit home's record of the running `teamrig serve`: its port, pid and token (docs/design/serve.md, The shape). */
 export const SERVE_RECORD = 'serve.json';
 
