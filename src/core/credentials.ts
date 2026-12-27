@@ -82,8 +82,8 @@ export const RELAY_CREDENTIAL_PREFIX = 'teamrig-relay-key-';
 const RELAY_KEY = /^(?:probe|[0-9a-f]{16}-(?:home|seal-[0-9a-f]{32}))$/;
 
 /**
- * Whether `write` may write under `name`: a Jira site's OAuth sign-in, the site one lowercase host label, or one of the
- * relay's own keys. No other name is written, so no write reaches a GitHub key or a classic Jira token.
+ * Whether `write` may write under `name`: an OAuth sign-in, its site one lowercase host label, or one of the
+ * relay's own keys. No other name is written, so no write reaches a key or a token the person saved.
  */
 export function isWritableCredential(name: string): boolean {
   if (name.startsWith(RELAY_CREDENTIAL_PREFIX)) {
