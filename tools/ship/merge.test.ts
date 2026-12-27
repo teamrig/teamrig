@@ -87,7 +87,7 @@ const COMMENT_PATH = `repos/${REPO}/issues/3/comments`;
  * makes its next attempt, or throws `rerun` when given. Each merge call answers the next of `merges` (the last
  * repeats) when given, else `merge`. Each read of the open pull requests answers at the next of `openPullShas` (the
  * last repeats, null for none open) when given, else at `openPullSha`. A comment on the pull request
- * throws `comment` when given.
+ * throws `comment` when given. `startedAt` is each job's queue time too, as GitHub dates a job no runner has taken.
  */
 function fakeGitHub(options: { rounds: readonly (readonly JobState[])[]; startedAt?: string; runStatus?: string; runUpdatedAt?: string; openPullSha?: string | null; openPullShas?: readonly (string | null)[]; noCiReads?: number; openedSha?: string; merge?: string | Error; merges?: readonly (string | Error)[]; rerun?: Error; comment?: Error; branch?: string; heads?: readonly PushedHead[]; repoLabels?: readonly string[] }): FakeGitHub {
   const writes: string[][] = [];
@@ -132,7 +132,7 @@ function fakeGitHub(options: { rounds: readonly (readonly JobState[])[]; started
     if (path.includes('/actions/runs/1/jobs')) {
       const jobs = options.rounds[Math.min(round, options.rounds.length - 1)] ?? [];
       round += 1;
-      return JSON.stringify({ jobs: jobs.map(([name, status, conclusion, unstarted]) => ({ name, status, conclusion, steps: unstarted === undefined ? [{ name: 'Set up job' }] : [], ...(options.startedAt === undefined ? {} : { started_at: options.startedAt }) })) });
+      return JSON.stringify({ jobs: jobs.map(([name, status, conclusion, unstarted]) => ({ name, status, conclusion, steps: unstarted === undefined ? [{ name: 'Set up job' }] : [], ...(options.startedAt === undefined ? {} : { created_at: options.startedAt, started_at: options.startedAt }) })) });
     }
     if (path.endsWith('/status')) return '{"statuses":[]}';
     if (path === ISSUE_PATH) return JSON.stringify({ title: 'Ship titles', labels: [{ name: 'area:cli' }, { name: 'p3' }] });
@@ -248,6 +248,18 @@ test('a check running past its time limit fails the wait, so a stuck job frees t
   const longAgo = await waitForChecks(fakeGitHub({ rounds: [stuck], startedAt: new Date(-60 * MINUTE).toISOString() }).gh, REPO, SHA, HEAD, CHECKS, waiter, POLLING);
   assert.equal(longAgo.verdict, 'failed', 'past the default 30 minutes at the first read');
   assert.deepEqual(waiter.slept, []);
+});
+
+test('a check queued for a runner past the time limit is waited for: it lands once green, else the wait times out (T8231)', async () => {
+  // PR 4123: its macOS job waited over 30 min for a runner, every other check green, and the merge was refused.
+  const queued: readonly JobState[] = [['gates', 'completed', 'success'], ['test', 'queued', null]];
+  const startedAt = new Date(-60 * MINUTE).toISOString();
+  const late = await waitForChecks(fakeGitHub({ rounds: [queued, queued, green], startedAt }).gh, REPO, SHA, HEAD, CHECKS, fakeWaiter(), POLLING);
+  assert.equal(late.verdict, 'passed');
+  const waiter = fakeWaiter();
+  const never = await waitForChecks(fakeGitHub({ rounds: [queued], startedAt }).gh, REPO, SHA, HEAD, CHECKS, waiter, POLLING);
+  assert.equal(never.verdict, 'timeout');
+  assert.equal(waiter.slept.reduce((sum, ms) => sum + ms, 0), POLLING.timeoutMs);
 });
 
 test('opens the pull request, waits for green and rebase-merges the checked sha', async () => {

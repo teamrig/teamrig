@@ -363,18 +363,23 @@ test('a run read as completed settles only its own attempt\'s jobs, so a re-run\
   assert.equal(parsed?.jobAttempt, 2);
 });
 
-test('a job queued or running for checkMinutes or more fails, naming its minutes and the limit (#1341)', () => {
-  const queued = { ...job('test', null, 'queued'), createdAt: at(0) };
+test('a job running for checkMinutes or more fails, naming its minutes and the limit (#1341)', () => {
   const running = { ...job('test', null, 'in_progress'), createdAt: at(0), startedAt: at(10) };
-  const [late] = settleJobs([queued], [run('queued')], T0 + 31 * 60_000, 30);
-  assert.deepEqual([late?.status, late?.conclusion, late?.note, late?.limited], ['completed', 'failure', 'queued 31 min, past the 30 min limit (checkMinutes)', true]);
-  assert.ok(late);
-  assert.equal(evaluate(['test'], [late], [])[0]?.detail, 'failure, queued 31 min, past the 30 min limit (checkMinutes)');
   assert.equal(settleJobs([running], [run('in_progress')], T0 + 31 * 60_000, 30)[0]?.status, 'in_progress', 'a running job counts from its start');
-  assert.equal(settleJobs([running], [run('in_progress')], T0 + 40 * 60_000, 30)[0]?.note, 'in_progress 30 min, past the 30 min limit (checkMinutes)');
-  assert.equal(settleJobs([queued], [run('queued')], T0 + 5 * 60_000, 5)[0]?.limited, true, 'the limit is the repository\'s');
-  assert.equal(settleJobs([queued], [run('queued')], undefined, 30)[0], queued, 'with no time now the job stays as listed');
-  assert.equal(settleJobs([job('test', null, 'queued')], [run('queued')], T0 + 99 * 60_000, 30)[0]?.status, 'queued', 'with no time to count from it stays too');
+  const [late] = settleJobs([running], [run('in_progress')], T0 + 40 * 60_000, 30);
+  assert.deepEqual([late?.status, late?.conclusion, late?.note, late?.limited], ['completed', 'failure', 'in_progress 30 min, past the 30 min limit (checkMinutes)', true]);
+  assert.ok(late);
+  assert.equal(evaluate(['test'], [late], [])[0]?.detail, 'failure, in_progress 30 min, past the 30 min limit (checkMinutes)');
+  assert.equal(settleJobs([running], [run('in_progress')], T0 + 15 * 60_000, 5)[0]?.limited, true, 'the limit is the repository\'s');
+  assert.equal(settleJobs([running], [run('in_progress')], undefined, 30)[0], running, 'with no time now the job stays as listed');
+  assert.equal(settleJobs([job('test', null, 'in_progress')], [run('in_progress')], T0 + 99 * 60_000, 30)[0]?.status, 'in_progress', 'with no time to count from it stays too');
+});
+
+test('a job no runner has taken stays as listed past checkMinutes, though GitHub dates its start from the queue (T8231)', () => {
+  for (const status of ['queued', 'waiting', 'pending']) {
+    const unstarted = { ...job('test', null, status), createdAt: at(0), startedAt: at(0) };
+    assert.equal(settleJobs([unstarted], [run('in_progress')], T0 + 99 * 60_000, 30)[0], unstarted, status);
+  }
 });
 
 test('a check failed by the time limit is never re-run as flaky (#1341)', () => {

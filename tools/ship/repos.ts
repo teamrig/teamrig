@@ -97,15 +97,16 @@ export interface RepoProfile {
    */
   queue: boolean;
   /**
-   * The minutes an awaited check may stay queued or running before the merge counts it failed, so a stuck check frees
-   * the ship slot (#1341): a positive whole number; CHECK_MINUTES_DEFAULT (30) when not listed.
+   * The minutes an awaited check may run, from its start, before the merge counts it failed, so a stuck check frees
+   * the ship slot (#1341): a positive whole number; CHECK_MINUTES_DEFAULT (30) when not listed. The wait for a runner
+   * does not count (T8231).
    */
   checkMinutes: number;
 }
 
 export const PROFILES_PATH = new URL('./repos.json', import.meta.url);
 
-/** The minutes a check may stay queued or running when repos.json gives no `checkMinutes` (#1341). */
+/** The minutes a check may run when repos.json gives no `checkMinutes` (#1341). */
 export const CHECK_MINUTES_DEFAULT = 30;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
