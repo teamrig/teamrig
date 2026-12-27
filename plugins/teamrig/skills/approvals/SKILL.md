@@ -69,6 +69,10 @@ when every line holds:
   later push needs a new approval, unless the tool checks the later head is a rebase of the named one that keeps
   every commit's patch (`git range-diff` all `=`), its rebuilt dist and the version tokens and stamps the merge tool
   masks aside: any other edit to a version file counts.
+- An answer to a private vulnerability report: the ask names the advisory and the text's file. Run the preview
+  yourself (the advisory answer command of the teamrig-guide skill, without `--yes`), read the whole text and who can read
+  the thread, and approve with a note naming the advisory id and the code your own run showed. A code copied from
+  the ask proves nothing.
 - Decline what fails a line: `teamrig approve T<n> --session <lead> --decline --note "<the line it fails, and the
   fix>"`. Its owner gets an inbox line to fix that and ask again.
 - Owner-gated content: decline with a note that says so ("owner-gated: <what>; ask the owner with a card"), so its

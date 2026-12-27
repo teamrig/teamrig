@@ -2792,7 +2792,7 @@ RERUN acme/web run 45027704561 (ci.yml, push): its failed jobs started again as 
 ### teamrig issue links
 
 Puts the task tree on the issues of `github.repos`. A task planned after another or waiting on it (a `task:` wait),
-both mirrored in one repository (their `ref`s are `gh:owner/name#n`), becomes blocked by it on GitHub; a part of
+both mirrored in one repository (their `ref`s are `gh:owner/name#n`), becomes blocked by it on the tracker; a part of
 exactly one feature (a task with `--level feature`, whose parts are the tasks it is planned after) becomes its
 sub-issue too. Planning a task that is not a feature after another is ordering only, never a sub-issue: a sub-issue
 an older teamrig hung under such a task is taken off first (a `TAKE-OFF` line), the one link it removes. Without
@@ -2869,8 +2869,8 @@ repositories holds it, so a team takes in a report through its CLI rather than t
 its text, severity and credits are kept, and only the state changes. Without `--yes` it finds the report and shows what
 it would do, writing nothing. Accepting a report is the security reviewer's verdict, so `--yes` needs `--task`: a
 task of yours your leader approved with a note naming the advisory id as a whole word (a root team's lead acts alone).
-A report already a draft is left as it is, so a rerun changes nothing. Answering the reporter stays on the advisory's
-page. Exit 1 when no listed repository holds the report open, or a read or the accept failed, 2 when refused.
+A report already a draft is left as it is, so a rerun changes nothing. The advisory answer command below answers the
+reporter. Exit 1 when no listed repository holds the report open, or a read or the accept failed, 2 when refused.
 
 Flags:
 
@@ -2922,13 +2922,57 @@ ACCESS acme: writes with the token saved as teamrig-gh-acme
 OPENED https://github.com/acme/web/discussions/12: Which export formats do you need?
 ```
 
+### teamrig github advisory answer
+
+Posts a file's text as one comment in the private thread of an advisory still in triage or a draft, on whichever of the
+team's listed repositories holds it. Without `--yes` it posts nothing: it shows the whole text, who can read the thread
+and a code that binds the two. A comment cannot be unsent, so `--yes` needs `--task`: a task of yours your leader
+approved with a note naming both the advisory id and that code, which the leader takes from a preview it ran itself. A
+root team's lead, who has no leader, gives the preview's code with `--code` instead. The code is made again from a fresh
+read, so a changed text or a new reader needs a new preview and approval. The text is refused when it is empty or too
+long, or holds a secret, private data, a task id or a word of the team's.
+
+The same answer is never posted twice: the thread and the team's own record, which keeps the code and never the text,
+are read first. When a post ends with no clear answer from the host, look at the thread on the advisory's page; only if
+the answer is not there, run it again with `--resend`, from 10 minutes after the first try. Each posted answer is read
+back and compared with the text. Exit 1 when no listed repository holds the advisory open, or a read, the post or its
+read-back failed, 2 when refused.
+
+Flags:
+
+- `--session <id|name>`: the caller.
+- `--advisory <id>`: the advisory to answer in (its `GHSA-` id).
+- `--body-file <path>`: the file holding the answer's text.
+- `--repo <owner/name>`: only that repository, one of the team's listed repositories.
+- `--task <id>`: the approved task the answer rests on; needed with `--yes`, except for a lead with no leader.
+- `--code <code>`: the code the preview showed; needed with `--yes` from a lead with no leader, else optional.
+- `--yes`: post it.
+- `--resend`: with `--yes`, post again an answer whose end is unknown.
+
+Example:
+
+```sh
+teamrig github advisory answer --advisory GHSA-abcd-efgh-ijkl --body-file answer.md --task T12 --yes
+```
+
+Output:
+
+```text
+ANSWER acme/web GHSA-abcd-efgh-ijkl (draft): Path traversal in the export route
+READERS besides the repository's maintainers: reporter octocat; users octocat; teams none
+TEXT 47 characters:
+  | Thank you for the report. We are working on it.
+CODE 3f1c9a5e7b2d4860a1c3e5f70918273b
+POSTED acme/web GHSA-abcd-efgh-ijkl: comment 1234567, read back as approved
+```
+
 ### teamrig follow
 
 Follows an issue or pull request of `github.repos`, named `owner/name#n` (its ref `gh:owner/name#n` works too), for
 the calling session. With [github.activity] on, the automatic sync then tells the session the item's new comments,
 reviews, review comments, CI results, labels, closes and merges, as it tells a task's owner those of the item its
 task holds, in quiet inbox lines that never wake it: only the task's owner is woken, for a question, a mention, or
-changes requested, a conflict or a failed check on its own pull request. It reads nothing more from GitHub. A session follows at most [github.followMax] items
+changes requested, a conflict or a failed check on its own pull request. It reads nothing more from the tracker. A session follows at most [github.followMax] items
 (20 by default). Refused while `github.activity` is off or `github.followMax` is 0, past that cap, and for a
 repository outside `github.repos`, which the sync never reads. Following an item again only says so. Exit 0, 2 when
 refused, 64 for an item not named `owner/name#n`.
