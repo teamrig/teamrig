@@ -12,10 +12,15 @@ import {
 import {
   advisoryAcceptCall,
   advisoryCollaboratorsCall,
+  advisoryCommentArgs,
+  advisoryCommentCall,
+  advisoryCommentsArgs,
   advisoryListArgs,
   isAdvisoryAccept,
   isAdvisoryCollaboratorsEdit,
+  isAdvisoryComment,
   isAdvisoryList,
+  isAdvisoryThreadRead,
   isGhsaId,
   OPEN_ADVISORY_STATES,
   assigneeReadArgs,
@@ -1533,6 +1538,68 @@ describe('isAdvisoryAccept (T7616)', () => {
   });
 });
 
+describe('isAdvisoryComment (T8118)', () => {
+  const GHSA = 'GHSA-2c3f-4g5h-6j7m';
+  const THREAD = `repos/acme/web/security-advisories/${GHSA}/comments`;
+
+  it("takes one comment in an advisory's thread on stdin, as advisoryCommentCall makes it", () => {
+    const call = advisoryCommentCall('acme/web', GHSA, 'Thanks.\n\n"Fixed" in $(x) | y');
+    assert.deepEqual(call.args, ['api', THREAD, '-X', 'POST', '--input', '-']);
+    assert.deepEqual(JSON.parse(call.input ?? ''), { body: 'Thanks.\n\n"Fixed" in $(x) | y' });
+    assert.equal(isAdvisoryComment(call), true);
+    assert.equal(isAllowedGhCall(call), true);
+  });
+
+  it('refuses a blank text, another key, another method, flag or path, or an id that is not one', () => {
+    const good = advisoryCommentCall('acme/web', GHSA, 'Thanks.');
+    const input = good.input ?? '';
+    const at = (path: string): GhCall => ({ args: ['api', path, '-X', 'POST', '--input', '-'], input });
+    const refused: GhCall[] = [
+      advisoryCommentCall('acme/web', GHSA, ' \n'),
+      { args: good.args, input: JSON.stringify({ body: 'Thanks.', state: 'published' }) },
+      { args: good.args, input: JSON.stringify({ body: ['Thanks.'] }) },
+      { args: good.args, input: 'not json' },
+      { args: good.args },
+      { args: ['api', THREAD, '-X', 'PATCH', '--input', '-'], input },
+      { args: ['api', THREAD, '-X', 'POST', '--input', 'body.json'], input },
+      { args: [...good.args, '-f', 'state=published'], input },
+      at(`${THREAD}/7`),
+      at(`repos/acme/web/security-advisories/${GHSA}`),
+      at('repos/acme/web/security-advisories/GHSA-1111-2222-3333/comments'),
+      at(`repos/acme/../security-advisories/${GHSA}/comments`),
+    ];
+    for (const call of refused) {
+      assert.equal(isAdvisoryComment(call), false, `${call.args.join(' ')} ${call.input ?? ''}`);
+      assert.equal(isAllowedGhCall(call), false, `${call.args.join(' ')} ${call.input ?? ''}`);
+    }
+  });
+
+  it("reads one page of an advisory's thread or one comment in it, and nothing more", () => {
+    const page = advisoryCommentsArgs('acme/web', GHSA);
+    const one = advisoryCommentArgs('acme/web', GHSA, 42);
+    assert.deepEqual(page, ['api', `${THREAD}?per_page=100`]);
+    assert.deepEqual(one, ['api', `${THREAD}/42`]);
+    for (const args of [page, one]) {
+      assert.equal(isAdvisoryThreadRead(args), true, args.join(' '));
+      assert.equal(isAllowedGh(args), true, args.join(' '));
+    }
+    const refused: string[][] = [
+      ['api', THREAD],
+      ['api', `${THREAD}?per_page=100&page=2`],
+      ['api', `${THREAD}/042`],
+      ['api', `${THREAD}/42/reactions`],
+      ['api', 'repos/acme/web/security-advisories/GHSA-1111-2222-3333/comments/42'],
+      ['api', `repos/acme/../security-advisories/${GHSA}/comments/42`],
+      [...one, '-X', 'DELETE'],
+      [...page, '--paginate'],
+    ];
+    for (const args of refused) {
+      assert.equal(isAdvisoryThreadRead(args), false, args.join(' '));
+      assert.equal(isAllowedGh(args), false, args.join(' '));
+    }
+  });
+});
+
 describe('isMentionRead', () => {
   const SINCE = '2030-01-10T08:00:00Z';
 
@@ -1642,7 +1709,7 @@ describe('ghRunnerOver', () => {
     }
     await assert.rejects(
       ghRunnerOver(run).run({ args: ['issue', 'close', '7'], env: {} }),
-      /teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, move, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories, set who collaborates on one and accept a report as a draft, to open a discussion, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh issue close with these arguments/,
+      /teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, move, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories, set who collaborates on one, accept a report as a draft and answer in its private thread, to open a discussion, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh issue close with these arguments/,
     );
     assert.deepEqual(asked, []);
   });
@@ -1668,6 +1735,13 @@ describe('ghRunnerOver', () => {
     await assert.rejects(runner.run({ args: comment.args, env: {} }), GhRefusedError);
     await assert.rejects(runner.run({ args: comment.args, input: JSON.stringify({ body: 'b', state: 'closed' }), env: {} }), GhRefusedError);
     assert.deepEqual(asked, []);
+  });
+
+  it('sends the body it checked, never the bytes it was given: of two equal keys only the one the check read goes out (T8118)', async () => {
+    const { run, asked } = recordingProgram();
+    const accept = advisoryAcceptCall('acme/web', 'GHSA-2c3f-4g5h-6j7m');
+    await ghRunnerOver(run).run({ args: accept.args, input: '{"state":"published", "state":"draft"}', env: {} });
+    assert.deepEqual(asked.map((request) => request.input), ['{"state":"draft"}']);
   });
 
   it("gives the program runner's result as it is: stdout and stderr apart, with how the run ended", async () => {
