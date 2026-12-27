@@ -969,7 +969,7 @@ describe('teamrig issue read and the stale-write gate (T3211)', () => {
     const first = await kit.run(['issue', 'read', 'acme/web#7'], { ...AS_LEAD, gh });
     assert.equal(first.code, EXIT.ok, [...first.stdout, ...first.stderr].join('\n'));
     assert.deepEqual(first.stdout, [
-      'READ acme/web#7: issue, open, "Fix the \\"login\\" page"',
+      'READ acme/web#7: issue, open, "Fix the \\"login\\"\\\\x07 page"',
       '  labels: bug',
       '  assignees: octocat',
       '  comments: 1; body: 5 characters',
