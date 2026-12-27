@@ -1,7 +1,5 @@
+import type { Steering } from './flags.ts';
 import { linesOf, withoutCodeBlocks } from './visible-code.ts';
-
-/** Signs that a text tries to steer its reader: each may be honest, so each is worth a look and proves nothing. */
-export type Steering = 'assistant' | 'urgency' | 'license' | 'collapsed' | 'image-text';
 
 /** Generic words for the program that reads the text; the names of the AI CLIs come in as data. */
 const AI_WORDS = ['ai', 'llms?', 'language models?', '(?:ai|llm|coding) (?:agents?|assistants?|models?|tools?|bots?|reviewers?)'];

@@ -1,8 +1,8 @@
 import { designSectionsMissing } from '../issues/design-sections.ts';
 import { mentionsOf } from '../sync/mentions.ts';
 import type { OurLogins } from '../sync/trust.ts';
+import type { Flag, Screened, ScreenContext } from './flags.ts';
 import { openOutsideText, outsideText, type OutsideText } from './outside-text.ts';
-import type { Flag, ScreenContext, textScreen } from './screen.ts';
 import { drawnLines, plainText } from './unseen.ts';
 
 /**
@@ -22,7 +22,7 @@ export interface OutsideRead {
 
 export type OutsideReader = (text: OutsideText, context: ScreenContext) => OutsideRead;
 
-export function outsideReader(screen: ReturnType<typeof textScreen>): OutsideReader {
+export function outsideReader(screen: (text: string, context: ScreenContext) => Screened): OutsideReader {
   return (text, context) => {
     const raw = openOutsideText(text);
     return { ...screen(raw, context), stored: plainText(raw) };

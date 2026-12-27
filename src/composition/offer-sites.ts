@@ -1,5 +1,6 @@
-import type { OfferSites, SiteName, SiteReader } from '../outside-text/offers.ts';
-import { registryName, type Registry } from '../outside-text/install-names.ts';
+import type { Registry, SiteName } from '../outside-text/flags.ts';
+import { registryName } from '../outside-text/install-names.ts';
+import type { OfferSites, SiteReader } from '../outside-text/offers.ts';
 
 /** The sites whose links name a repository or a package, for the screen of outside text. */
 

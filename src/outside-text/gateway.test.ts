@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { SecretScanner } from '../core/secrets.ts';
 import { taskDescription } from '../sync/map.ts';
 import { designSectionsMissingIn, matchesText, mentionsIn, outsideReader, rewritten, shownLine, storedText } from './gateway.ts';
+import type { ScreenContext } from './flags.ts';
 import { isOutsideText, outsideText } from './outside-text.ts';
-import { textScreen, type ScreenContext } from './screen.ts';
+import { textScreen } from './screen.ts';
 
 const CONTEXT: ScreenContext = {
   author: 'outside',

@@ -1,15 +1,11 @@
-import { installNamesIn, joinedLines, programOf, type InstallName, type Registry } from './install-names.ts';
+import type { Known, Offer, SiteName } from './flags.ts';
+import { installNamesIn, joinedLines, programOf, type InstallName } from './install-names.ts';
 
 /**
  * What outside text offers its reader: links, packages and repositories to install, and downloads run as they arrive.
  * What the team already uses is asked of `Known`, and the sites that hold repositories and package pages come in as
  * data (`OfferSites`), so no site is named here.
  */
-
-/** What a link names on a site that holds repositories or package pages; a repository's name starts with its host. */
-export type SiteName =
-  | { readonly kind: 'repository'; readonly name: string }
-  | { readonly kind: 'package'; readonly registry: Registry; readonly name: string };
 
 /** Reads the path of a link, decoded and split at its slashes; undefined for a page that names nothing of its own. */
 export type SiteReader = (path: readonly string[]) => SiteName | undefined;
@@ -20,18 +16,6 @@ export interface OfferSites {
   /** The host a short `owner/name` stands on, by the prefix written before it (`''` for none). */
   readonly shorthandHosts: ReadonlyMap<string, string>;
 }
-
-/** What the team already uses, so a mention of it is no offer. */
-export interface Known {
-  /** `name` starts with its host: `host/owner/name`. */
-  repository(name: string): boolean;
-  package(registry: Registry, name: string): boolean;
-  /** A link that names no repository and no package. */
-  link(url: URL): boolean;
-}
-
-/** A link's name is its host alone, undefined when the link cannot be read. */
-export type Offer = SiteName | { readonly kind: 'link'; readonly name: string | undefined } | { readonly kind: 'piped-download' };
 
 /** A name fit to stand in a flag: only the characters names are made of, so it carries no sentence and no markup. */
 const SHOWN_NAME = /^[A-Za-z0-9@/._-]{1,80}$/u;

@@ -1,8 +1,8 @@
 import type { KitConfig } from '../config/types.ts';
 import { STAMP_LINK, STAMP_MARKER } from '../core/stamp.ts';
 import type { TextReading } from '../issues/read.ts';
+import type { Known } from '../outside-text/flags.ts';
 import { outsideReader } from '../outside-text/gateway.ts';
-import type { Known } from '../outside-text/offers.ts';
 import { textScreen } from '../outside-text/screen.ts';
 import { commentsIn } from '../outside-text/unseen.ts';
 import { ourLogins } from '../sync/trust.ts';

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { steeringReader, type Steering } from './steering.ts';
+import type { Steering } from './flags.ts';
+import { steeringReader } from './steering.ts';
 
 const signsIn = steeringReader(['Helper Code', 'Other.CLI']);
 

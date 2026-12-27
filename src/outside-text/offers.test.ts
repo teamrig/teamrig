@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { assertGrowsLinearly } from '../testing/time-bound.ts';
-import { offerReader, shownName, type Known, type Offer, type OfferSites, type SiteReader } from './offers.ts';
+import type { Known, Offer } from './flags.ts';
+import { offerReader, shownName, type OfferSites, type SiteReader } from './offers.ts';
 
 /** Kept out of the literals, as the private-data scrub takes a host after it for an e-mail address. */
 const AT = '@';

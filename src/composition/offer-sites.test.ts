@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { offerReader, type Known } from '../outside-text/offers.ts';
+import type { Known } from '../outside-text/flags.ts';
+import { offerReader } from '../outside-text/offers.ts';
 import { OFFER_SITES } from './offer-sites.ts';
 
 const NOTHING_KNOWN: Known = { repository: () => false, package: () => false, link: () => false };

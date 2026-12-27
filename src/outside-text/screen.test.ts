@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Known, OfferSites, SiteReader } from './offers.ts';
-import { textScreen, type ScreenContext } from './screen.ts';
+import type { Known, ScreenContext } from './flags.ts';
+import type { OfferSites, SiteReader } from './offers.ts';
+import { textScreen } from './screen.ts';
 import { commentWords } from './unseen.ts';
 
 const SITES: OfferSites = {

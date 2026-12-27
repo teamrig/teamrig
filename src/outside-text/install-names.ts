@@ -1,5 +1,6 @@
 import { FILE_PATH } from '../package-guard/runners.ts';
 import { NPM_INSTALLS } from '../package-guard/installs.ts';
+import type { Registry } from './flags.ts';
 import { pageLines } from './visible-code.ts';
 
 /**
@@ -7,9 +8,6 @@ import { pageLines } from './visible-code.ts';
  * a shell line, so it is read by words: a program, its subcommand, then names. A command is read wherever it stands,
  * and a false find costs a look, while a missed one is an offer nobody flags.
  */
-
-/** Where a package comes from; `plugin` is an AI CLI's own plugins, extensions and skills. */
-export type Registry = 'npm' | 'pypi' | 'crates' | 'go' | 'rubygems' | 'homebrew' | 'docker' | 'plugin';
 
 /** What an install command names: a package of a registry, or a repository as `owner/name` with the host prefix written before it (`''` for none). */
 export type InstallName =

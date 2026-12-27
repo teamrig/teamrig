@@ -1,29 +1,7 @@
-import { offerReader, shownName, type Known, type Offer, type OfferSites } from './offers.ts';
-import { steeringReader, type Steering } from './steering.ts';
+import type { Flag, Offer, Screened, ScreenContext, Steering } from './flags.ts';
+import { offerReader, shownName, type OfferSites } from './offers.ts';
+import { steeringReader } from './steering.ts';
 import { drawnLines, unseenIn } from './unseen.ts';
-
-/** What the screen has to know of a text and of the team to judge it. */
-export interface ScreenContext {
-  /** `inside` only for an author the tracker ties to the team; one it cannot tell is `outside`. */
-  readonly author: 'inside' | 'outside';
-  /** The words of the repository's own template comments (`commentWords`), which every report carries. */
-  readonly ownComments: ReadonlySet<string>;
-  readonly known: Known;
-}
-
-export type FlagKind = 'unseen' | Offer['kind'] | Steering;
-
-/** One finding. `says` holds no word of the text but a name `shownName` lets through, so a flag cannot steer. */
-export interface Flag {
-  readonly kind: FlagKind;
-  readonly says: string;
-}
-
-/** A text as a session may read it: its lines with nothing unseen in them, and at most one flag of each kind. */
-export interface Screened {
-  readonly lines: readonly string[];
-  readonly flags: readonly Flag[];
-}
 
 /** How many names a flag lists before it only counts, so a text full of links stays one short line. */
 const MAX_LISTED = 5;
