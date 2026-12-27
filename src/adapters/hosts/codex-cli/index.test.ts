@@ -44,6 +44,7 @@ describe('the Codex CLI adapter', () => {
       'permissions.allow-sync',
       'helpers.start-rules',
       'plugin.hooks-file',
+      'plugin.sign-in',
       'budget.usage',
       'os.windows-sessions',
       'os.windows-hooks',
@@ -65,16 +66,16 @@ describe('the Codex CLI adapter', () => {
     );
   });
 
-  it("enters through defineHost with that declaration, and names every host port unsupported but its hooks, tools, rollout reader, rollout files, usage meter, secret files, permission rules, session launcher, models, steps, the person's hooks file and skills folder", () => {
+  it("enters through defineHost with that declaration, and names every host port unsupported but its hooks, tools, rollout reader, rollout files, usage meter, secret files, permission rules, session launcher, models, steps, the person's hooks file, skills folder and sign-in", () => {
     assert.equal(adapter.declaration, declaration);
     assert.deepEqual(hostAdapterProblems(adapter), []);
     const ports = adapter.create(hostDeps());
-    assert.deepEqual(Object.keys(ports), ['hooks', 'toolCall', 'transcripts', 'transcriptFiles', 'usage', 'statusLine', 'paths', 'secrets', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills', 'moveFiles']);
+    assert.deepEqual(Object.keys(ports), ['hooks', 'toolCall', 'transcripts', 'transcriptFiles', 'usage', 'statusLine', 'paths', 'secrets', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills', 'moveFiles', 'account']);
     assert.deepEqual(
       Object.entries(ports)
         .filter(([, port]) => !isUnsupported(port))
         .map(([name]) => name),
-      ['hooks', 'toolCall', 'transcripts', 'transcriptFiles', 'usage', 'secrets', 'permissions', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills'],
+      ['hooks', 'toolCall', 'transcripts', 'transcriptFiles', 'usage', 'secrets', 'permissions', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills', 'account'],
     );
   });
 
