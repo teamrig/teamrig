@@ -107,11 +107,8 @@ function apiReach(rest: readonly ShellWord[]): GhReach {
 /** What a group's call reaches: its `-R` values, a `gh repo` command's repository word, else the folder's. */
 function groupReach(group: string, rest: readonly ShellWord[]): GhReach {
   const flags = repoFlagsOf(rest);
-  if (flags.kind === 'unread') {
-    return { kind: 'unread', why: flags.why };
-  }
-  if (flags.kind === 'invalid') {
-    return refused(flags.why);
+  if (flags.kind !== 'flags') {
+    return flags.kind === 'unread' ? { kind: 'unread', why: flags.why } : refused(flags.why);
   }
   if (flags.given) {
     const offHost = flags.hosts.map((host) => repoHostRefusal(host, 'its `-R` value')).find((why) => why !== undefined);
