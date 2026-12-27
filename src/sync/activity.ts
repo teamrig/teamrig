@@ -2,6 +2,7 @@ import type { HostPost } from '../issues/post.ts';
 import { issueRef } from './map.ts';
 import type { MentionRoute, SeenMention } from './mention-route.ts';
 import { visibleText } from './mentions.ts';
+import { postWriter, writerText, type PostWriter, type StampReading } from './post-writer.ts';
 import type { OurLogins } from './trust.ts';
 
 /**
@@ -10,6 +11,8 @@ import type { OurLogins } from './trust.ts';
  * (`activityRoutes`), one inbox line per session per run (`activityLines`). A question on a task's item wakes its
  * owner; the rest, and everything a follower hears, wait for the session's next turn. Posts are told once: the seen
  * marks the mention scan keeps (mention-route.ts) hold them, a mark with no logins standing for a post only told.
+ * On an account of ours, which a person and the sessions of several teams may share, the stamp tells which posts are
+ * this team's own (post-writer.ts): those alone are not told back.
  */
 
 /** What a post is, in the line that tells it. */
@@ -33,7 +36,7 @@ export interface ActivityAudience {
   readonly followers: readonly string[];
 }
 
-/** The logins whose posts are never told back: ours and the GitHub key's own (mention-route.ts). */
+/** The logins that are ours: the team's users' and the GitHub key's own (mention-route.ts). */
 export interface ActivityRouting {
   readonly ours: OurLogins;
   readonly self: string | undefined;
@@ -45,6 +48,8 @@ export interface ActivityRoute {
   readonly ref: string;
   readonly url: string;
   readonly author: string;
+  /** Who wrote it, as far as its account and stamp tell. */
+  readonly writer: PostWriter;
   readonly kind: ActivityKind;
   /** It wakes its session: a question on the item of a task the session owns. */
   readonly wake: boolean;
@@ -52,9 +57,9 @@ export interface ActivityRoute {
 
 /**
  * The routes of a repository's posts read this run, and the marks to add to its seen marks. A post seen before (in
- * `seen`, as a mention or as activity), an item's body, and a post by one of ours or the key itself route nothing;
- * nor does a post to a session its mention already reached this run (`mentioned`). The task owner of an item who
- * follows it too hears it once, as its owner.
+ * `seen`, as a mention or as activity), an item's body, and a post of this team's own (postWriter) route nothing; nor
+ * does a post to a session its mention already reached this run (`mentioned`). The task owner of an item who follows it
+ * too hears it once, as its owner.
  */
 export function activityRoutes(
   repo: string,
@@ -62,16 +67,15 @@ export function activityRoutes(
   seen: ReadonlyMap<string, SeenMention>,
   audienceOf: (number: number) => ActivityAudience,
   mentioned: readonly Pick<MentionRoute, 'to' | 'url'>[],
-  routing: ActivityRouting,
+  routing: ActivityRouting & StampReading,
 ): { readonly routes: ActivityRoute[]; readonly marks: Map<string, SeenMention> } {
   const told = new Set(mentioned.map((route) => `${route.to} ${route.url}`));
-  const self = routing.self?.toLowerCase();
   const routes: ActivityRoute[] = [];
   const marks = new Map<string, SeenMention>();
   for (const post of posts) {
     const kind = activityKind(post.key);
-    const author = post.author.toLowerCase();
-    if (kind === undefined || seen.has(post.key) || routing.ours.has(author) || author === self) {
+    const writer = postWriter(post, routing);
+    if (kind === undefined || seen.has(post.key) || writer.kind === 'own') {
       continue;
     }
     const { owner, followers } = audienceOf(post.number);
@@ -82,7 +86,7 @@ export function activityRoutes(
     marks.set(post.key, { logins: [], updatedAt: post.updatedAt });
     const question = isQuestion(post.text);
     const ref = issueRef(repo, post.number);
-    routes.push(...sessions.map((to) => ({ to, ref, url: post.url, author: post.author, kind, wake: question && to === owner })));
+    routes.push(...sessions.map((to) => ({ to, ref, url: post.url, author: post.author, writer, kind, wake: question && to === owner })));
   }
   return { routes, marks };
 }
@@ -109,7 +113,7 @@ export function routesBySession(routes: readonly ActivityRoute[]): Map<string, A
  * named and the rest counted. The text of a post never goes in it, only the link: a session reads it there.
  */
 export function activityLine(routes: readonly ActivityRoute[]): string {
-  const named = routes.slice(0, NAMED_POSTS).map((route) => `${route.ref} ${route.kind} by ${route.author === '' ? 'a deleted account' : route.author}${route.wake ? ' (asks a question)' : ''} at ${route.url}`);
+  const named = routes.slice(0, NAMED_POSTS).map((route) => `${route.ref} ${route.kind} by ${writerText(route)}${route.wake ? ' (asks a question)' : ''} at ${route.url}`);
   const more = routes.length - named.length;
   return `GitHub activity: ${named.join('; ')}${more > 0 ? `; and ${more} more` : ''}`;
 }

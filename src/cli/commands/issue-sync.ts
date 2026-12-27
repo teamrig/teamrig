@@ -1,6 +1,7 @@
 import { KIT_NAME } from '../../core/home.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { activityRoutes, type ActivityAudience, type ActivityRoute } from '../../sync/activity.ts';
+import { writerText, type StampReading } from '../../sync/post-writer.ts';
 import { addedTasks, type AddedTask, type RepoFailure } from '../../sync/auto.ts';
 import { followersOf, parseFollows } from '../../sync/follows.ts';
 import { issueMarkStep, type IssueAudience, type IssueChangeRoute, type IssueMark } from '../../sync/issue-marks.ts';
@@ -305,7 +306,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
     if (auto) {
       const items = mentionItems(repo, { issues: read.issues, pulls: watch.pulls }, { ofRef: (ref) => holders.get(ref)?.owner, ofTask: (id) => tasks.find((held) => held.id === id)?.owner }, ours);
       const audienceOf = config.github.activity ? (number: number): ActivityAudience => ({ owner: items(number).taskOwner, followers: followers.get(issueRef(repo, number)) ?? [] }) : undefined;
-      const scan = await readMentions(codeHost, repo, scanned.get(repo), { readAt: mentionTime(runtime.clock.now()), cutoffMs: Date.parse(since), itemOf: items, routing, audienceOf });
+      const scan = await readMentions(codeHost, repo, scanned.get(repo), { readAt: mentionTime(runtime.clock.now()), cutoffMs: Date.parse(since), itemOf: items, routing, stamps: { team: kit.paths.team, stamped: config.github.stamp }, audienceOf });
       scan.lines.forEach(say);
       if (scan.kind === 'failed') {
         if (end === 'ok') {
@@ -453,6 +454,7 @@ async function readMentions(
     readonly cutoffMs: number;
     readonly itemOf: (number: number) => MentionItem;
     readonly routing: MentionRouting;
+    readonly stamps: StampReading;
     readonly audienceOf: ((number: number) => ActivityAudience) | undefined;
   },
 ): Promise<MentionRead> {
@@ -466,7 +468,7 @@ async function readMentions(
   }
   const step = mentionStep(repo, before, read, at.readAt, at.itemOf, at.routing, at.cutoffMs);
   // Against the marks before this read, so a post its mention marked just now is still new to its other sessions.
-  const activity = at.audienceOf === undefined ? { routes: [], marks: new Map<string, SeenMention>() } : activityRoutes(repo, read.posts, before.seen, at.audienceOf, step.routes, at.routing);
+  const activity = at.audienceOf === undefined ? { routes: [], marks: new Map<string, SeenMention>() } : activityRoutes(repo, read.posts, before.seen, at.audienceOf, step.routes, { ...at.routing, ...at.stamps });
   return {
     kind: 'read',
     // A mention's mark keeps its logins, so it wins over the plain mark of the same post.
@@ -477,7 +479,7 @@ async function readMentions(
     lines: [
       ...read.notes.map((note) => `NOTE ${repo}: ${note}`),
       ...step.routes.map((route) => `MENTION ${route.to}: ${route.ref} names ${route.logins.map((login) => `@${login}`).join(', ')}, by ${route.author}`),
-      ...activity.routes.map((route) => `ACTIVITY ${route.to}${route.wake ? ' (wakes)' : ''}: ${route.ref} ${route.kind} by ${route.author}`),
+      ...activity.routes.map((route) => `ACTIVITY ${route.to}${route.wake ? ' (wakes)' : ''}: ${route.ref} ${route.kind} by ${writerText(route)}`),
       ...(read.cutAt === undefined ? [] : [`NOTE ${repo}: the mention read was cut off; it read through ${read.cutAt} and the next run goes on from there`]),
     ],
   };

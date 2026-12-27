@@ -1862,7 +1862,8 @@ Flags:
   `github.owners` to one session: the task owner of the item, else its area owner, else the login's session, else
   `github.watcher`, with the link and up to 300 characters around it, quoted; it wakes that session at most once per
   item every 30 minutes. With [github.activity] on (the default) it also tells the task's owner, and each session
-  following the item, every other new comment, review comment and review on it, in one line per session (a question
+  following the item, every other new comment, review comment and review on it but the team's own, told from a person's or
+  another team's on the same account by the footer teamrig posts with, in one line per session (a question
   wakes the owner, in the same 30-minute gap), and each close, reopen and label put on or taken off an issue, in one
   line that never wakes: a close of a task already done or dropped, teamrig's own labels and a label put on by a login
   in `github.owners` are not told, and the first read of an issue only marks it. A read cut short (over 10 pages of 100 posts per list, or the reviews of 20 pull requests)

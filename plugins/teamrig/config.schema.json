@@ -1809,7 +1809,7 @@
           "default": false
         },
         "stamp": {
-          "description": "Whether each text teamrig posts to GitHub (a comment, a close comment, a claim reply, a migrated issue, a replaced body) ends with a one-line footer naming teamrig, its version and a link to the project, then a hidden marker that keeps a rerun or an edit to one footer; a pull request a session teamrig launches opens ends with the same footer, in place of the AI program's own line (Claude Code; Codex CLI loads no per-session settings file, so these settings do not reach a Codex session). On by default; false posts the text as given and leaves the program's pull request line.",
+          "description": "Whether each text teamrig posts to GitHub (a comment, a close comment, a claim reply, a migrated issue, a replaced body) ends with a one-line footer naming teamrig, its version and a link to the project, then a hidden marker that keeps a rerun or an edit to one footer; a pull request a session teamrig launches opens ends with the same footer, in place of the AI program's own line (Claude Code; Codex CLI loads no per-session settings file, so these settings do not reach a Codex session). On by default; false posts the text as given and leaves the program's pull request line, and the automatic sync then tells no unstamped post by a login in github.owners or by its own account, as it may be the team's own.",
           "type": "boolean",
           "default": true
         },
