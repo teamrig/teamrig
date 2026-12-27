@@ -99,7 +99,10 @@ const COMMAND_END = /&&|\|\|?|;|\s&(?=\s|$)|\s#\s/u;
 const INLINE_CODE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/gu;
 /** How much of a line's end is looked at for the pipe that carries it on. */
 const PIPE_END_WIDTH = 20;
-const LOCAL_FILE = /^(?:file|link|workspace|portal):|\.(?:tgz|tar|gz|zip|whl|gem|txt|toml|json|lock|ya?ml)$/iu;
+/** A word that names a package on this machine, by its scheme. */
+const LOCAL_SCHEME = /^(?:file|link|workspace|portal):/iu;
+/** A word that names a file, by its suffix. */
+const FILE_SUFFIX = /\.(?:tgz|tar|gz|zip|whl|gem|txt|toml|json|lock|ya?ml)$/iu;
 
 /** A stretch of text to read for commands, and whether it is code, where every word counts. */
 interface Stretch {
@@ -241,7 +244,7 @@ export function registryName(registry: Registry, name: string): string {
 /** What a word names for `form`, or undefined for a local file, a link (read as one elsewhere) or a word that is no name. */
 function nameOf(word: string, { registry, creates }: InstallForm): InstallName | undefined {
   const bare = bareWord(word);
-  if (!/[a-z]/iu.test(bare) || bare.includes('://') || FILE_PATH.test(bare) || LOCAL_FILE.test(bare)) {
+  if (!/[a-z]/iu.test(bare) || bare.includes('://') || FILE_PATH.test(bare) || LOCAL_SCHEME.test(bare) || FILE_SUFFIX.test(bare)) {
     return undefined;
   }
   if (registry === 'npm') {
