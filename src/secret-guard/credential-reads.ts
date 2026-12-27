@@ -1,3 +1,4 @@
+import { RELAY_CREDENTIAL_PREFIX } from '../core/credentials.ts';
 import { runGit } from '../core/git-run.ts';
 import { SHIP_TOKEN, TOKEN_PREFIX } from '../issues/token-names.ts';
 import type { LineRuns, ProgramRun } from '../package-guard/programs.ts';
@@ -43,7 +44,7 @@ function literally(text: string): string {
 /**
  * What a line reads a saved credential with wherever it stands, matched over the whole line: an API that inline code,
  * a PowerShell type or a script calls (`CredReadW`, `PasswordVault`, `keyring.get_password`, `keytar`), and the names
- * teamrig saves its GitHub tokens under, so no session reads or replaces another's key by name. Reading the whole line
+ * teamrig saves its GitHub tokens and relay keys under, so no session reads or replaces one by name. Reading the whole line
  * finds them in a `node -e` script or a PowerShell `Add-Type` block the program reading never opens. teamrig's own git
  * credential helper prints a saved key when asked `get` (T4897), so the word `git-credential` followed by `get` is a
  * read under any launcher (`teamrig`, `teamrig.cmd`, `node <path>/main.js`) and with any stdin; a line that only names
@@ -57,6 +58,7 @@ const STORE_TEXTS: readonly CredentialRead[] = [
   { label: 'keyring.get_password', pattern: /\bkeyring\.get_(?:password|credential)\b/i, api: true },
   { label: 'keytar', pattern: /\bkeytar\b/i, api: true },
   { label: `${TOKEN_PREFIX}<owner>`, pattern: new RegExp(`\\b${literally(TOKEN_PREFIX)}`, 'i'), name: true },
+  { label: `${RELAY_CREDENTIAL_PREFIX}<name>`, pattern: new RegExp(`\\b${literally(RELAY_CREDENTIAL_PREFIX)}`, 'i'), name: true },
   { label: SHIP_TOKEN, pattern: new RegExp(`\\b${literally(SHIP_TOKEN)}\\b`, 'i'), name: true },
 ];
 
@@ -292,7 +294,7 @@ const SCRIPT_COMMANDS: readonly CredentialRead[] = [
 
 /**
  * The saved credentials a script's text reads (T3038): a store command written as one string, a store API, or a name
- * teamrig saves its GitHub tokens under. `script` is the script as the line names it, for the refusal.
+ * teamrig saves a GitHub token or a relay key under. `script` is the script as the line names it, for the refusal.
  */
 export function scriptCredentialFindings(text: string, script: string): SecretFinding[] {
   return [...SCRIPT_COMMANDS, ...STORE_TEXTS]

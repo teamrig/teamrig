@@ -63,6 +63,8 @@ describe('credentialReadFindings', () => {
       ["node -e \"require('keytar').findCredentials('s')\"", 'keytar', 'bash'],
       ['cmdkey /generic:teamrig-gh-acme /user:x /pass', 'teamrig-gh-<owner>', 'powershell'],
       ['node read.mjs TEAMRIG-SHIP-GH', 'teamrig-ship-gh', 'bash'],
+      ['cmdkey /delete:teamrig-relay-key-0123456789abcdef-home', 'teamrig-relay-key-<name>', 'powershell'],
+      ['node read.mjs Teamrig-Relay-Key-probe', 'teamrig-relay-key-<name>', 'bash'],
     ];
     for (const [line, via, dialect] of cases) {
       assert.deepEqual(reads(line, dialect), [via], line);
@@ -115,6 +117,12 @@ describe('credentialReadFindings', () => {
       "git grep -e 'teamrig-gh-*'",
       'git grep teamrig-gh- -- "*.ts"',
     ]) {
+      assert.deepEqual(reads(line), [], line);
+    }
+  });
+
+  it('lets a line name the relay itself, its folder or its container, which is no key, and a git grep look for the prefix', () => {
+    for (const line of ['ls C:/w/teamrig-relay', 'docker logs teamrig-relay-1', 'git grep -n teamrig-relay-key-']) {
       assert.deepEqual(reads(line), [], line);
     }
   });
