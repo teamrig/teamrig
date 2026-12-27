@@ -95,6 +95,8 @@ export interface OpaqueLaunch {
   readonly command?: { readonly program: ShellWord; readonly args: readonly ShellWord[] };
   /** True when what it cannot read is the commands a shell takes from stdin, which a pipe into it may carry. */
   readonly stdinScript?: true;
+  /** True when a subscript has no end among the words, so text the parser took for a comment may be part of the command. */
+  readonly unendedSubscript?: true;
 }
 
 /** What one simple command starts: nothing (a keyword line, an expression), a script file, a program, a script, or something unreadable. */
@@ -589,7 +591,7 @@ class LaunchReader {
       const { assignments, rest, unended } = leadingAssignments(words);
       this.env.push(...assignments.flatMap((word) => shellAssignment(word) ?? []));
       if (unended) {
-        return { kind: 'opaque', reason: 'where the subscript in front of the program ends is unclear', gated: true };
+        return { kind: 'opaque', reason: 'where the subscript in front of the program ends is unclear', gated: true, unendedSubscript: true };
       }
       if (assignments.length > 0) {
         return { kind: 'next', words: rest };

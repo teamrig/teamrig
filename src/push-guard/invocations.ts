@@ -716,6 +716,10 @@ class GitInvocationFinder {
         this.noteLaterCode(command, stdin, location, depth);
       }
       const launched = this.visitCommand(command.words, dialect, location, depth, stdin, fedByPipe, fedText);
+      if (launched?.kind === 'opaque' && launched.unendedSubscript === true) {
+        // Bash reads a `#` in a subscript as text, so the words may lack a push that the parser dropped as a comment.
+        this.mention(source);
+      }
       this.visitHeld(command, launched, rereading[index] ?? true, location, depth);
       if (stdin !== undefined) {
         const use = launched === undefined ? 'read' : stdinUse(command, launched);

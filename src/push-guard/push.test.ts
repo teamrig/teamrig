@@ -1500,4 +1500,16 @@ describe('evaluatePushes: an assignment with a subscript in front of the push', 
       ['a[1 | 2]=1 git status', 'allow'],
     ]);
   });
+
+  it('asks where a hash in the subscript hides the push from the words', () => {
+    expectRows([
+      ['a[1 # 2]=1 git push origin main', 'ask', 'doubt'],
+      ['a[1 # 2]=1 git push --force origin main', 'ask', 'doubt'],
+      ['a[1 #]=1 git push origin main', 'ask', 'doubt'],
+      ['a[1 #]=1 git push --force origin main', 'ask', 'doubt'],
+      ['a[1 # 2]=1 git status', 'allow'],
+      ['b=1 # git push origin main', 'allow'],
+      ['git status # then git push origin main', 'allow'],
+    ]);
+  });
 });
