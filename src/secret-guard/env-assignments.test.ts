@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { performance } from 'node:perf_hooks';
+import { assertGrowsLinearly } from '../testing/time-bound.ts';
 import { EnvAssignments } from './env-assignments.ts';
 import { DEFAULT_SECRET_ENV_NAMES, SecretNames } from './names.ts';
 
@@ -440,6 +442,15 @@ describe('EnvAssignments', () => {
         join('${{ secrets.Xk9', 'mQ2vR7pL4z'),
       ];
       for (const value of found) assert.deepEqual(values(assignments, `  ${name}: ${value}`), [value], value);
+    });
+
+    it('reads a cut expression of many one-capital parts in time in proportion to it (T7799)', () => {
+      const lineOf = (parts: number): string => join('  GH_TO', 'KEN: ${{ a.0', '.A'.repeat(parts), '!');
+      // A part read two ways doubles the time per part: 26 of them take seconds, so this fails before the growth check hangs.
+      const started = performance.now();
+      assignments.hitsIn(lineOf(26));
+      assert.ok(performance.now() - started < 1000, 'a short line took a second or more');
+      assertGrowsLinearly('one-capital parts', lineOf, (line) => assignments.hitsIn(line), { base: 1000 });
     });
 
     it('finds a password after a key in prose as a whole, whatever mark stands inside it (T7799)', () => {

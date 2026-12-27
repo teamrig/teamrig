@@ -102,9 +102,10 @@ const CONSTANT_NAME = /^[A-Z]{2,14}$/;
 /**
  * A CI workflow expression a console cut at its line's end (`${{ secrets.CI_TOKEN`), its close on the next line. Only
  * one that names a member of a context and holds nothing else, each part of the name a word, capitals or a number, so an
- * expression with a literal or a token-shaped part is a value.
+ * expression with a literal or a token-shaped part is a value. No part can match two of the choices, a lone capital
+ * included, so a long run of them is read once and not once per way to split it.
  */
-const CUT_REFERENCE = /^\$\{\{[ \t]*[a-z]+\.(?:[A-Z]?[a-z]*|[A-Z]+\d*|\d+)(?:[._](?:[A-Z]?[a-z]*|[A-Z]+\d*|\d+))*[ \t]*\}?$/;
+const CUT_REFERENCE = /^\$\{\{[ \t]*[a-z]+\.(?:[A-Z]?[a-z]+|[A-Z]+\d*|\d+)?(?:[._](?:[A-Z]?[a-z]+|[A-Z]+\d*|\d+)?)*[ \t]*\}?$/;
 /** A quoted value with a space in it: a message, a sentence or an expression, never a key. */
 const SPACED = /\s/;
 /** A name or a member chain in code (`config.apiKey`, `fs.readFileSync`), as code puts one after a capitalised key. */
