@@ -1967,6 +1967,10 @@ or a parent team's), naming the tab, since when, and the tool with at most three
 path or a value. `state/prompt-holds-paged.json` keeps the holds paged, so each pages once; a post that fails is
 tried again at the next pass, and its problem is written to the hook's stderr. Answer the prompt in that tab.
 
+A tab that crashed, was killed or went down with the host ran no end hook, so its tab file in `state/tabs/` still says
+working. The pass removes that file once the process it names has ended and the session runs nowhere, and the pane
+shows the session closed. With `open.idle.mode` off no pass runs, and such a file stays until the session starts again.
+
 A reopened tab whose SessionStart hook has not written its session's record 5 minutes after the reopen loaded no
 teamrig, as one opened while an install was copied, and [the hookless-tab check](#end-of-a-turn-hookless-tabs) cannot
 see it. The pass logs each such reopen once as a `"kind": "hookless"` line in `state/idle-pass.jsonl` and, in `on`,

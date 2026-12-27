@@ -1396,6 +1396,14 @@ describe('hook wake-check runs the idle pass', () => {
     assert.deepEqual(told.map((text) => text?.startsWith('queue r1 died while it waited for its turn: build api: ')), [true]);
   });
 
+  it('drops, on a due pass, the tab file a killed tab left, so the pane draws it busy no more (T7746)', async () => {
+    const kit = await idleTeam();
+    const file = join(STATE, 'tabs', 'bravo.json');
+    await kit.files.write(file, formatTabNeed({ session: 'bravo', state: 'working', kind: null, text: null, task: null, pid: 5150, since: '2030-01-08T08:45:00.000Z' }));
+    assert.deepEqual(answerOf(await passCheck(kit)), WAIT);
+    assert.equal(kit.files.get(file), undefined);
+  });
+
   it('pages the owner, on a due pass, for a tab held on a permission prompt, and warns on stderr when the page fails (T2927)', async () => {
     const kit = await idleTeam({ ...DRY_RUN, alerts: { pageWebhookFile: '/chat/page-url' } });
     await kit.files.write('/chat/page-url', 'http://chat.example/x\n');
