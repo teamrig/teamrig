@@ -2596,6 +2596,28 @@ describe('HostLock: a waiting step reads its request again (T4082)', () => {
     return { writes: files.writesEndingWith('-t1.json'), priorities: changesOf(priorities) };
   }
 
+  for (const [label, change] of [
+    ['its priority', { priority: 0 }],
+    ['its front', { frontAt: '2030-01-08T10:00:30.000Z' }],
+  ] as const) {
+    it(`keeps its run and run limit on its ticket when ${label} changes, so its run can still be withdrawn (T8203)`, async () => {
+      const requests = new ScriptedRequests((request) => ({ ...REQUEST, kind: request.kind, ...change }));
+      const seen: (TicketRequest | undefined)[] = [];
+      let done: Withdrawal[] = [];
+      const adopterLooks = (time: FakeClock, store: MemoryFiles): Sleep => async (ms) => {
+        if (requests.reads === 1 && seen.length === 0) {
+          seen.push(await requestOf(store, time));
+          done = await lockOver(store, time, OTHER).withdrawRuns([{ pid: ME, run: 'r1' }]);
+        }
+        await time.sleep(ms);
+      };
+      const { files, lock } = world({ [PATH]: heldBy() }, adopterLooks, undefined, PIPELINE, undefined, requests);
+      const taking = await lock.acquire('alpha', 'heavy: test', 5 * 60_000, 30_000, () => undefined, { request: REQUEST, maxRunMinutes: 45, run: 'r1' });
+      assert.deepEqual(seen, [{ ...REQUEST, ...change, needMb: 0, heavy: true, exclusive: false, maxRunMinutes: 45, run: 'r1' }]);
+      assert.deepEqual([taking.kind, done.map(({ kind }) => kind), await lineOf(files)], ['withdrawn', ['withdrawn'], []]);
+    });
+  }
+
   it('reads at most once a minute, and writes its ticket again only when its place changes', async () => {
     const same = new ScriptedRequests((request) => ({ ...REQUEST, kind: request.kind }));
     const raised = new ScriptedRequests((request, read) => ({ ...REQUEST, kind: request.kind, priority: read >= 2 ? 0 : 1 }));

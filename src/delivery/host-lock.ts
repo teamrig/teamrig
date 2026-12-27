@@ -485,6 +485,11 @@ function sameLinePlace(a: LineRequest, b: LineRequest): boolean {
   return a.priority === b.priority && a.class === b.class && a.classPct === b.classPct && a.frontAt === b.frontAt && a.rush?.goal === b.rush?.goal && a.rush?.endsAt === b.rush?.endsAt;
 }
 
+/** The fields of `marks` that name a step's detached run and its run limit, one unset left out. */
+function runMarksOf({ maxRunMinutes, run }: Pick<TicketRequest, 'maxRunMinutes' | 'run'>): Pick<TicketRequest, 'maxRunMinutes' | 'run'> {
+  return { ...(maxRunMinutes === undefined ? {} : { maxRunMinutes }), ...(run === undefined ? {} : { run }) };
+}
+
 /** A ticket's `expiresAt` for a wait that runs out at `deadline`. */
 function ticketExpiry(deadline: number): string {
   return new Date(deadline + TICKET_GRACE_MS).toISOString();
@@ -1792,8 +1797,10 @@ export class HostLock {
   /**
    * Reads this step's line request again from {@link HostLockPorts.requests} (T4082), and writes its ticket again only
    * when its place would change: a priority, class or front moved. The MB, weight and hold its ticket asks stay as they
-   * joined. A ticket with no task, or a lock with no source, is left as it is. A transient file error passes this read,
-   * as it says nothing of the task; the next one tries again. False when its ticket was withdrawn.
+   * joined, and so do its run and run limit: a ticket without its run is one {@link withdrawRuns} cannot find, so an
+   * adopted step's old copy would stay in line and spend the front's turn on nothing (T8203). A ticket with no task,
+   * or a lock with no source, is left as it is. A transient file error passes this read, as it says nothing of the
+   * task; the next one tries again. False when its ticket was withdrawn.
    */
   private async readRequestAgain(ticket: OwnTicket): Promise<boolean> {
     const source = this.ports.requests;
@@ -1814,7 +1821,7 @@ export class HostLock {
       return true;
     }
     const { needMb, heavy, exclusive } = held;
-    return this.rewrite(ticket, { ...ticket.waiter, request: { ...current, needMb, heavy, exclusive } });
+    return this.rewrite(ticket, { ...ticket.waiter, request: { ...current, needMb, heavy, exclusive, ...runMarksOf(held) } });
   }
 
   /**
@@ -2035,9 +2042,7 @@ export class HostLock {
       return undefined;
     }
     const hold = this.holdOf(ask, rules);
-    const limit = ask.maxRunMinutes === undefined ? {} : { maxRunMinutes: ask.maxRunMinutes };
-    const run = ask.run === undefined ? {} : { run: ask.run };
-    return { ...request, needMb: this.heldMbOf(need), heavy: hold.kind !== 'small', exclusive: hold.kind === 'whole', ...limit, ...run };
+    return { ...request, needMb: this.heldMbOf(need), heavy: hold.kind !== 'small', exclusive: hold.kind === 'whole', ...runMarksOf(ask) };
   }
 
   /**
