@@ -1342,12 +1342,15 @@ describe('hook restore-track: the auto-install (T6180)', () => {
     assert.ok(!(await start(on, processes)).stdout.join('\n').includes('suggests'));
     const none = new CliHarness();
     await seedKitHome(none.files, KIT, KIT_VERSION);
+    await none.files.write(kitAutoUpdatePath(KIT), OFF);
     assert.ok(!(await start(none, processes)).stdout.join('\n').includes('suggests'));
   });
 
   it("shows no suggestion, failing nothing, when the team's config cannot be read", async () => {
     const kit = new CliHarness({ ...TEAM, autoUpdate: { suggestedChannel: 'preview' } });
     await seedKitHome(kit.files, KIT, KIT_VERSION);
+    // Only a person who turned it off is shown a suggestion, so only then is the team's config read for one.
+    await kit.files.write(kitAutoUpdatePath(KIT), OFF);
     const files = new FaultyFiles(kit.files).fail('read', CONFIG_PATH, systemError('EACCES'));
     const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, self: SELF, kitTree: new MemoryKitTree(kit.files), processes: new FakeProcesses(), files });
     assert.deepEqual([result.code, result.stderr], [0, []]);
