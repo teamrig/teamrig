@@ -25,6 +25,12 @@ export interface SilenceHostCpu {
 export const BUSY_STRETCH = 3;
 
 /**
+ * How long a killed run has to close once its kill is done. A process the kill missed can hold the run's pipes open for
+ * ever, and its `close` then never comes: past this the watch lets go of the run and reports it idle (T8191).
+ */
+export const CLOSE_GRACE_MS = 10_000;
+
+/**
  * The host counts as busy below the idle CPU share the queue needs to start a second heavy step
  * (`delivery.queue.heavyIdleCpuPct`'s default): the coverage gate runs in CI too, where no team config is read.
  */
@@ -36,6 +42,8 @@ export function silenceHostCpu(): SilenceHostCpu {
 export interface WatchedChild extends HeldProcess {
   readonly stdout: Readable;
   readonly stderr: Readable;
+  /** Lets this process exit while the child still runs. */
+  unref(): void;
   once(event: 'close', listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
   once(event: 'error', listener: (error: Error) => void): unknown;
 }
@@ -48,7 +56,8 @@ export type OnOutput = (stream: 'out' | 'err', chunk: string | Buffer) => void;
 
 /**
  * Hands on the run's output and kills it with every process it started once it prints nothing for `idleMs` (0: never); settles
- * when the run has closed and any kill is done, so a hung run never holds the host past its silence limit. When the
+ * when the run has closed and any kill is done, or `CLOSE_GRACE_MS` after a kill the run never closes from, so a hung
+ * run never holds the host past its silence limit. When the
  * limit passes on a busy host (`cpu` finds no room), the run gets another `idleMs`, up to `BUSY_STRETCH` limits in
  * all; output while the host is read starts the limit again. With `started`, the limit runs only from the first output
  * after which it says yes: a run that waits its turn in the host queue first is timed from when its step starts.
@@ -67,8 +76,20 @@ export function watchSilence(
     let silentMs = 0;
     // Counts each output, so a host reading that output overtook is dropped.
     let heardCount = 0;
+    let grace: NodeJS.Timeout | undefined;
+    // Its pipes and its handle would keep this process alive after the watch ends, so both are let go.
+    const letGo = (): void => {
+      child.stdout.destroy();
+      child.stderr.destroy();
+      child.unref();
+      resolve({ kind: 'idle', silentMs });
+    };
     const stop = (): void => {
-      killed = kill(child);
+      killed = kill(child).then(() => {
+        if (!closed) {
+          grace = setTimeout(letGo, CLOSE_GRACE_MS);
+        }
+      });
     };
     const onIdle = (): void => {
       silentMs += idleMs;
@@ -125,6 +146,7 @@ export function watchSilence(
     child.once('close', (code, signal) => {
       closed = true;
       clearTimeout(timer);
+      clearTimeout(grace);
       void (killed ?? Promise.resolve()).then(() => resolve(killed === undefined ? { kind: 'closed', code, signal } : { kind: 'idle', silentMs }));
     });
   });

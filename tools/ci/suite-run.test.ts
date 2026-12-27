@@ -27,6 +27,9 @@ class FakeSuiteChild extends EventEmitter implements WatchedChild {
     this.signals.push(signal);
     return true;
   }
+
+  /** The fake holds no process open, so there is nothing to let go. */
+  unref(): void {}
 }
 
 /** A stream that keeps what is written to it. */
