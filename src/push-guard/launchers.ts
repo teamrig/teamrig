@@ -328,8 +328,13 @@ export function isShell(text: string): boolean {
   return POSIX_SHELLS.has(name) || POWERSHELLS.has(name);
 }
 
-/** A bash assignment word: `NAME=value`, `NAME+=value`, `NAME[sub]=value` or `NAME[sub]+=value`. */
-const ASSIGNMENT = /^([A-Za-z_]\w*)(\[[^\]]*\]\+?|\+)?=/;
+/**
+ * A bash assignment word: `NAME=value`, `NAME+=value`, `NAME[sub]=value` or `NAME[sub]+=value`. The subscript ends at
+ * the first `]` a `=` or `+=` follows, as it may hold brackets of its own, or a quoted one whose quotes are gone here.
+ */
+const ASSIGNMENT = /^([A-Za-z_]\w*)(\[[\s\S]*?\]\+?|\+)?=/;
+/** The start of a word that bash reads on to a closing bracket, over spaces and operators, in front of a command. */
+const SUBSCRIPT_START = /^[A-Za-z_]\w*\[/;
 
 /** The variable a bash assignment word sets; undefined for any other word. */
 export function assignedName(text: string): string | undefined {
@@ -339,6 +344,59 @@ export function assignedName(text: string): string | undefined {
 /** True for a bash assignment word, whose value bash may read again. */
 export function isAssignment(text: string): boolean {
   return ASSIGNMENT.test(text);
+}
+
+/** A bash command's words split at its program, as {@link leadingAssignments} reads them. */
+export interface LeadingAssignments {
+  /** The assignments in front, one word each; the words of a spaced subscript are joined into one. */
+  readonly assignments: readonly ShellWord[];
+  /** The words from the program on. */
+  readonly rest: readonly ShellWord[];
+  /** True when `rest` starts with a subscript whose end is not among the words, so where the program starts is unclear. */
+  readonly unended: boolean;
+}
+
+/**
+ * The assignments in front of a bash command. Bash reads `a[1 + 2]=x` as one word there, and as three among a
+ * program's arguments, so the parser keeps three and only a reader of a command's start joins them.
+ */
+export function leadingAssignments(words: readonly ShellWord[]): LeadingAssignments {
+  const assignments: ShellWord[] = [];
+  let at = 0;
+  for (let head = words[at]; head !== undefined; head = words[at]) {
+    const count = subscriptWords(words, at);
+    const word = count === 1 ? head : { text: words.slice(at, at + count).map(({ text }) => text).join(' '), dynamic: true };
+    if (count === 0 || !isAssignment(word.text)) {
+      // Joined words that make no assignment are a name no program has, so they are in doubt as well.
+      return { assignments, rest: words.slice(at), unended: count !== 1 };
+    }
+    assignments.push(word);
+    at += count;
+  }
+  return { assignments, rest: [], unended: false };
+}
+
+/** How many words from `at` on bash reads as one because a subscript opens in the first; 0 when none of them ends it. */
+function subscriptWords(words: readonly ShellWord[], at: number): number {
+  const head = words[at];
+  if (head === undefined || !SUBSCRIPT_START.test(unquotedText(head))) {
+    return 1;
+  }
+  let depth = 0;
+  for (let index = at; index < words.length; index += 1) {
+    for (const [bracket] of unquotedText(words[index] ?? head).matchAll(/[[\]]/g)) {
+      depth += bracket === '[' ? 1 : -1;
+      if (depth === 0) {
+        return index - at + 1;
+      }
+    }
+  }
+  return 0;
+}
+
+/** A word's text without what is quoted in it; the whole text where the parser does not tell its parts. */
+function unquotedText({ text, parts }: ShellWord): string {
+  return parts === undefined ? text : parts.map((part) => (part.kind === 'text' && !part.quoted ? part.text : '')).join('');
 }
 
 /**
@@ -527,10 +585,15 @@ class LaunchReader {
         return keyword;
       }
     }
-    const assignment = this.dialect === 'bash' ? shellAssignment(head) : undefined;
-    if (assignment !== undefined) {
-      this.env.push(assignment);
-      return { kind: 'next', words: words.slice(1) };
+    if (this.dialect === 'bash') {
+      const { assignments, rest, unended } = leadingAssignments(words);
+      this.env.push(...assignments.flatMap((word) => shellAssignment(word) ?? []));
+      if (unended) {
+        return { kind: 'opaque', reason: 'where the subscript in front of the program ends is unclear', gated: true };
+      }
+      if (assignments.length > 0) {
+        return { kind: 'next', words: rest };
+      }
     }
     if (this.dialect === 'powershell' && !head.dynamic && (head.text === '&' || head.text === '.') && !this.called) {
       this.called = true;

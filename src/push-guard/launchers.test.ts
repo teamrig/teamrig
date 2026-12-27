@@ -101,6 +101,32 @@ describe('launch: programs and wrappers', () => {
     ]);
   });
 
+  it('reads a subscript to the bracket that ends it, over nested, quoted and spaced ones (T8138)', () => {
+    expectLaunches([
+      ['a[b[0]]=1 git push', 'program git push env=a=~1'],
+      ['a[b[0]]+=1 git push', 'program git push env=a=~1'],
+      ['a["x]"]=1 git push', 'program git push env=a=~1'],
+      ['a[1 + 2]=1 git push', 'program git push env=a=~1'],
+      ['a["]" + 1]=1 B=2 git push', 'program git push env=a=~1,B=2'],
+      ['a[$i + 1]=1 git push', 'program git push env=a=~1'],
+      ['if a[1 + 2]=1 git push', 'program git push env=a=~1'],
+      ['a[1 + 2]=1', 'nothing'],
+      ['echo a[1 + 2]=1', 'program echo a[1 + 2]=1'],
+      ['a[12].sh x', 'program a[12].sh x'],
+      ['"a["1 x', 'program a[1 x'],
+    ]);
+  });
+
+  it('is in doubt where the words do not show the end of a subscript (T8138)', () => {
+    const unended = 'opaque: where the subscript in front of the program ends is unclear';
+    expectLaunches([
+      ['a[1 + 2 git push', unended],
+      ['A=1 a[1 | 2]=1 git push', unended],
+      ['a[b[0]=1 git push', unended],
+      ['a[1 + 2]x git push', unended],
+    ]);
+  });
+
   it('takes as an assignment every word env and sudo take as one (T8138)', () => {
     expectLaunches([
       ['env A+=1 git push', 'program git push env=A+=1'],

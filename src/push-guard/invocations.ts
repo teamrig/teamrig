@@ -2,7 +2,7 @@ import { packagedStartOf, type PackagedStart } from '../package-guard/packaged.t
 import { bashNativeWord, resolveDir } from './folder-paths.ts';
 import { evaluatedNames, isGnuParallel } from './gnu-parallel.ts';
 import { LineCommands, rereadingCommands } from './held-reread.ts';
-import { assignedName, assignmentWord, isAssignment, launch, programName, staticWord, type Assignment, type Launch, type ProgramLaunch } from './launchers.ts';
+import { assignedName, assignmentWord, isAssignment, launch, leadingAssignments, programName, staticWord, type Assignment, type Launch, type ProgramLaunch } from './launchers.ts';
 import { Location } from './location.ts';
 import { splitGitAlias } from './program-split.ts';
 import { recordProseWords } from './record-commands.ts';
@@ -185,7 +185,8 @@ export function shellVariables(words: readonly ShellWord[], dialect: ShellDialec
       if (BASH_SETTERS.has(head.text)) {
         return rest.flatMap(assigned);
       }
-      return words.every((word) => isAssignment(word.text)) ? words.flatMap(assigned) : [];
+      const { assignments, rest: program } = leadingAssignments(words);
+      return program.length === 0 ? assignments.flatMap(assigned) : [];
     }
     case 'powershell': {
       if (PS_ENV_SETTERS.test(head.text)) {

@@ -492,6 +492,8 @@ describe('shellVariables', () => {
     assert.deepEqual(variables('export A=1 B=2 C', 'bash'), ['A', 'B']);
     assert.deepEqual(variables('A=1 B=2', 'bash'), ['A', 'B']);
     assert.deepEqual(variables('A+=1 b[0]=2', 'bash'), ['A', 'b']);
+    assert.deepEqual(variables('a[b[0]]=1 b[1 + 2]=2', 'bash'), ['a', 'b']);
+    assert.deepEqual(variables('b[1 + 2]=2 echo', 'bash'), []);
     assert.deepEqual(variables('export A+=1', 'bash'), ['A']);
     assert.deepEqual(variables('A=1 echo', 'bash'), []);
     assert.deepEqual(variables('echo A=1', 'bash'), []);

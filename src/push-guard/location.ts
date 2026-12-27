@@ -1,6 +1,6 @@
 import * as nodePath from 'node:path';
 import { absoluteDir, bashDrivePath, driveOf, resolveDir, startsAtHome } from './folder-paths.ts';
-import { assignedName, isAssignment, type Assignment } from './launchers.ts';
+import { assignedName, leadingAssignments, type Assignment } from './launchers.ts';
 import { OpenBlocks } from './open-blocks.ts';
 import {
   HOME_FOLDER,
@@ -70,13 +70,10 @@ interface BareCommand {
   readonly unsure: boolean;
 }
 
-/** `words` past the assignments, `builtin` and `command` that leave a bash folder command a folder command. */
-function bareCommand(words: readonly ShellWord[]): BareCommand {
+/** `command` past the assignments, `builtin` and `command` that leave a bash folder command a folder command. */
+function bareCommand(command: readonly ShellWord[]): BareCommand {
+  const { assignments, rest: words } = leadingAssignments(command);
   let at = 0;
-  while (isAssignment(words[at]?.text ?? '')) {
-    at += 1;
-  }
-  const assignments = words.slice(0, at);
   let unsure = false;
   for (let prefix = words[at]; prefix?.dynamic === false && (prefix.text === 'builtin' || prefix.text === 'command'); prefix = words[at]) {
     unsure ||= prefix.text === 'command';

@@ -1479,3 +1479,25 @@ describe('evaluatePushes: a folder variable a PowerShell or cmd line sets for a 
     expectRows([['set CDPATH=/srv& cd sub& git push origin HEAD', 'allow']], { dialect: 'cmd' });
   });
 });
+
+describe('evaluatePushes: an assignment with a subscript in front of the push', () => {
+  it('judges the push behind a nested, quoted or spaced subscript', () => {
+    for (const prefix of ['a[b[0]]=1', 'a[b[0]]+=1', 'a[1 + 2]=1', 'a["x]"]=1']) {
+      expectRows([
+        [`${prefix} git push origin main`, 'ask'],
+        [`${prefix} git push --force origin main`, 'deny'],
+        [`${prefix} git push origin feature`, 'allow'],
+        [`${prefix} git status`, 'allow'],
+      ]);
+    }
+    expectRows([['echo a[b[0]]=1', 'allow']]);
+  });
+
+  it('asks where the end of the subscript is not among the words of the command', () => {
+    expectRows([
+      ['a[1 | 2]=1 git push origin main', 'ask', 'doubt'],
+      ['a[1 + 2 git push origin main', 'ask', 'doubt'],
+      ['a[1 | 2]=1 git status', 'allow'],
+    ]);
+  });
+});

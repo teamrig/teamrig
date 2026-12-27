@@ -384,7 +384,9 @@ describe('Location: the search path of cd', () => {
   });
 
   it('follows a cd behind an assignment to an array element', () => {
-    assert.equal(searching('a[0]=1 cd /usr'), resolve('/usr'));
+    for (const line of ['a[0]=1 cd /usr', 'a[b[0]]=1 cd /usr', 'a[1 + 2]=1 cd /usr', 'a["x]"]=1 cd /usr']) {
+      assert.equal(searching(line), resolve('/usr'), line);
+    }
   });
 
   it('knows no home folder once the line may have set HOME', () => {
