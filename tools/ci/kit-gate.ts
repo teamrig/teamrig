@@ -106,8 +106,15 @@ function exitsZero(label: string): (result: RunResult) => string | undefined {
   return (result) => (result.status === 0 ? undefined : `${label}: exit ${result.status ?? 'none'}: ${said(result)}`);
 }
 
+/** A thrown error's own line in a program's output, `Error: EPERM: ...` or `TypeError [CODE]: ...`. */
+const ERROR_LINE = /^\w*Error\b.*:/u;
+
+/** The end of what a step said, after its error's own line when the stack below it pushed that line out of the end. */
 function said(result: RunResult): string {
-  return `${result.stdout}${result.stderr}`.trim().split('\n').slice(-3).join(' | ');
+  const lines = `${result.stdout}${result.stderr}`.trim().split('\n');
+  const end = lines.slice(-3);
+  const error = lines.slice(0, -3).findLast((line) => ERROR_LINE.test(line));
+  return [...(error === undefined ? [] : [error.trim()]), ...end].join(' | ');
 }
 
 /** The release's own CLI, as its plugin runs it: `node <plugin>/dist/cli/main.js`. */
@@ -211,10 +218,12 @@ function guardWords(host: string): readonly string[] {
 
 /**
  * Replaces the kit home's `current.json` (argv[1] is the kit home) by one whose list hash is no list's, the version
- * kept. The file itself is marked read-only (src/kit/install-mark.ts), its folder is not, so it is removed first.
+ * kept. The file itself is marked read-only (src/kit/install-mark.ts), its folder is not, so a new file is renamed over
+ * it. Removing it first fails on Node 22 for Windows (EPERM): its unlink opens the file asking to write attributes too,
+ * which the mark denies; Node 24's does not ask.
  */
 const BREAK_INSTALL =
-  "const fs = require('node:fs'); const file = require('node:path').join(process.argv[1], 'current.json'); const version = fs.readFileSync(require('node:path').join(process.argv[1], 'current'), 'utf8').trim(); fs.rmSync(file, { force: true }); fs.writeFileSync(file, JSON.stringify({ format: 1, version, listHash: '0'.repeat(64) }));";
+  "const fs = require('node:fs'); const file = require('node:path').join(process.argv[1], 'current.json'); const version = fs.readFileSync(require('node:path').join(process.argv[1], 'current'), 'utf8').trim(); fs.writeFileSync(file + '.new', JSON.stringify({ format: 1, version, listHash: '0'.repeat(64) })); fs.renameSync(file + '.new', file);";
 
 /** What the launcher says of an install whose record does not match its files. */
 const BROKEN_REASON = 'install record changed';

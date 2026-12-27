@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { teamConfigFile } from '../../src/core/home.ts';
@@ -150,6 +153,32 @@ describe('kit gate', () => {
       assert.notEqual(codex?.check(ok(stdout)), undefined, stdout);
     }
     assert.notEqual(claude?.check({ status: 2, stdout: '', stderr: 'something else' }), undefined);
+  });
+
+  it('changes the install record without removing it, which Node 22 on Windows refuses for a marked file', () => {
+    const kit = mkdtempSync(join(tmpdir(), 'kit-gate-'));
+    try {
+      const noRemoval = join(kit, 'no-removal.cjs');
+      writeFileSync(noRemoval, "const fs = require('node:fs'); fs.rmSync = fs.unlinkSync = () => { throw new Error('EPERM: operation not permitted'); };");
+      writeFileSync(join(kit, 'current'), '0.564.0\n');
+      writeFileSync(join(kit, 'current.json'), '{}');
+      const [change] = brokenSteps({ ...INPUT, nodePath: process.execPath }, join(kit, 'home'), []);
+      assert.ok(change !== undefined);
+      const { status, stdout, stderr } = spawnSync(change.request.file, ['--require', noRemoval, ...change.request.args.slice(0, -1), kit], { encoding: 'utf8' });
+      assert.equal(change.check({ status, stdout, stderr }), undefined);
+      assert.deepEqual(JSON.parse(readFileSync(join(kit, 'current.json'), 'utf8')), { format: 1, version: '0.564.0', listHash: '0'.repeat(64) });
+      assert.deepEqual(readdirSync(kit).sort(), ['current', 'current.json', 'no-removal.cjs']);
+    } finally {
+      rmSync(kit, { recursive: true, force: true });
+    }
+  });
+
+  it("names a failed step's error, not only the end of its stack", () => {
+    const [change] = brokenSteps(INPUT, '/h', []);
+    const stack = ['node:fs:1', '    throw error;', '', "Error: EPERM: operation not permitted, unlink 'x'", '    at unlinkSync (node:fs:1)', "  code: 'EPERM'", '}', '', 'Node.js v22.24.0'];
+    const finding = change?.check({ status: 1, stdout: '', stderr: stack.join('\n') });
+    assert.equal(finding, "the install record is changed: exit 1: Error: EPERM: operation not permitted, unlink 'x' | } |  | Node.js v22.24.0");
+    assert.equal(change?.check({ status: 1, stdout: '', stderr: 'Error: short' }), 'the install record is changed: exit 1: Error: short');
   });
 
   it('fails a release whose guard lets the call through on a changed install record', () => {
