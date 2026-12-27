@@ -28,7 +28,7 @@ export function isOutsideText(value: unknown): value is OutsideText {
   return typeof value === 'symbol' && TEXTS.has(value);
 }
 
-/** Holds `raw`, a text as its connector read it. Two holders of one text are not equal: the gateway compares them. */
+/** Holds `raw`, a text as its connector read it. Two holders of one text are not equal: `sameText` compares them. */
 export function outsideText(raw: string): OutsideText {
   const held: symbol = Symbol(MARKER);
   TEXTS.set(held, raw);
@@ -45,4 +45,17 @@ export function openOutsideText(text: OutsideText): string {
     throw new TypeError('not an outside text: it was not made by outsideText');
   }
   return raw;
+}
+
+/**
+ * Whether `text` is, character for character, `other`: another outside text, or a string of our own such as a label's
+ * name. This and `lengthOf` stand here and not in the gateway because the plugin API loads both, and must not load the
+ * screen with them.
+ */
+export function sameText(text: OutsideText, other: OutsideText | string): boolean {
+  return openOutsideText(text) === (isOutsideText(other) ? openOutsideText(other) : other);
+}
+
+export function lengthOf(text: OutsideText): number {
+  return openOutsideText(text).length;
 }

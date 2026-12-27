@@ -1,6 +1,7 @@
 import { plainLine } from '../core/printable.ts';
-import { sameText, shownLine, type OutsideRead, type OutsideReader } from '../outside-text/gateway.ts';
+import { shownLine, type OutsideRead, type OutsideReader } from '../outside-text/gateway.ts';
 import type { Known } from '../outside-text/offers.ts';
+import { sameText } from '../outside-text/outside-text.ts';
 import type { ScreenContext } from '../outside-text/screen.ts';
 import type { OurLogins } from '../sync/trust.ts';
 import { targetText, type CommentReads, type IssueQuery, type IssueTarget, type Tracker } from './host.ts';

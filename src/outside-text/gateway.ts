@@ -2,7 +2,7 @@ import { textHash } from '../core/text-hash.ts';
 import { designSectionsMissing } from '../issues/design-sections.ts';
 import { mentionsOf } from '../sync/mentions.ts';
 import type { OurLogins } from '../sync/trust.ts';
-import { isOutsideText, openOutsideText, outsideText, type OutsideText } from './outside-text.ts';
+import { openOutsideText, outsideText, type OutsideText } from './outside-text.ts';
 import type { Flag, ScreenContext, textScreen } from './screen.ts';
 import { drawnLines, plainText } from './unseen.ts';
 
@@ -46,18 +46,9 @@ export function storedText(text: OutsideText): string {
   return plainText(openOutsideText(text));
 }
 
-/** Whether `text` is, character for character, `other`: another outside text, or a string of our own such as a label's name. */
-export function sameText(text: OutsideText, other: OutsideText | string): boolean {
-  return openOutsideText(text) === (isOutsideText(other) ? openOutsideText(other) : other);
-}
-
 /** The text's hash, by which a later read tells an edit apart. */
 export function hashOf(text: OutsideText): string {
   return textHash(openOutsideText(text));
-}
-
-export function lengthOf(text: OutsideText): number {
-  return openOutsideText(text).length;
 }
 
 /** Whether `pattern` is found in the text; a pattern with the `g` flag starts from the front each time. */

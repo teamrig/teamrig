@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { isRecord } from '../core/guards.ts';
-import { sameText } from '../outside-text/gateway.ts';
-import { isOutsideText } from '../outside-text/outside-text.ts';
+import { isOutsideText, sameText } from '../outside-text/outside-text.ts';
 
 /** What stands for an outside text once it is compared: a record, so no string a value holds reads as one. */
 interface Compared {

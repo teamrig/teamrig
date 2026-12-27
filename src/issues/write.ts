@@ -1,7 +1,7 @@
 import { KIT_NAME } from '../core/home.ts';
 import { privateShapeIn } from '../core/private-shapes.ts';
 import type { SecretScanner } from '../core/secrets.ts';
-import { lengthOf, sameText } from '../outside-text/gateway.ts';
+import { lengthOf, sameText } from '../outside-text/outside-text.ts';
 import { targetText, type Assignees, type CloseReason, type CommentEditable, type Comments, type HostAccess, type IssueStore, type IssueTarget, type LabelFiles, type Labels, type Reopenable, type Transferable } from './host.ts';
 import type { HostLabelFile, LabelNaming, LabelSpec } from './host.ts';
 import { LABEL_FILE } from './label-file.ts';

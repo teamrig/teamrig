@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { isOutsideText, openOutsideText, outsideText, type OutsideText } from './outside-text.ts';
+import { isOutsideText, lengthOf, openOutsideText, outsideText, sameText, type OutsideText } from './outside-text.ts';
 
 const WORDS = 'words from outside';
 const MARKER = 'Symbol(outside text)';
@@ -23,6 +23,20 @@ describe('isOutsideText', () => {
     for (const other of [WORDS, Symbol('outside text'), Symbol.for('outside text'), undefined, null, {}]) {
       assert.equal(isOutsideText(other), false);
     }
+  });
+});
+
+describe('sameText', () => {
+  it('tells the same text from another, held or our own', () => {
+    const text = outsideText('needs triage');
+    assert.deepEqual([sameText(text, outsideText('needs triage')), sameText(text, 'needs triage')], [true, true]);
+    assert.deepEqual([sameText(text, outsideText('Needs triage')), sameText(text, 'needs triage ')], [false, false]);
+  });
+});
+
+describe('lengthOf', () => {
+  it('gives the length of a held text, the empty one too', () => {
+    assert.deepEqual([lengthOf(outsideText('needs triage')), lengthOf(outsideText(''))], [12, 0]);
   });
 });
 

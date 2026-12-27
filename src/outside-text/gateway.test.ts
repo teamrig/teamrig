@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SecretScanner } from '../core/secrets.ts';
 import { textHash } from '../core/text-hash.ts';
 import { taskDescription } from '../sync/map.ts';
-import { designSectionsMissingIn, hashOf, lengthOf, matchesText, mentionsIn, outsideReader, rewritten, sameText, shownLine, storedText } from './gateway.ts';
+import { designSectionsMissingIn, hashOf, matchesText, mentionsIn, outsideReader, rewritten, shownLine, storedText } from './gateway.ts';
 import { isOutsideText, outsideText } from './outside-text.ts';
 import { textScreen, type ScreenContext } from './screen.ts';
 
@@ -47,14 +47,8 @@ describe('storedText', () => {
 describe('what the gateway answers about a text it does not show', () => {
   const text = outsideText('needs triage');
 
-  it('tells the same text from another, held or our own', () => {
-    assert.deepEqual([sameText(text, outsideText('needs triage')), sameText(text, 'needs triage')], [true, true]);
-    assert.deepEqual([sameText(text, outsideText('Needs triage')), sameText(text, 'needs triage ')], [false, false]);
-  });
-
-  it('gives its hash and its length', () => {
+  it('gives its hash', () => {
     assert.equal(hashOf(text), textHash('needs triage'));
-    assert.deepEqual([lengthOf(text), lengthOf(outsideText(''))], [12, 0]);
   });
 
   it('tests a pattern from the front every time, a global one too', () => {

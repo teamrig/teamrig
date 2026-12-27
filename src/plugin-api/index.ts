@@ -320,8 +320,7 @@ export { folderGlob, movedFolderSecrets } from '../secret-guard/folder-glob.ts';
 export { isClaim } from '../issues/claim.ts';
 // What a connector makes of each text someone outside wrote, as it reads it, and the one question its specs and the
 // conformance cases ask of a held text. Opening one stays teamrig's own.
-export { isOutsideText, outsideText, type OutsideText } from '../outside-text/outside-text.ts';
-export { sameText } from '../outside-text/gateway.ts';
+export { isOutsideText, outsideText, sameText, type OutsideText } from '../outside-text/outside-text.ts';
 // A tracker as the public interface's documents name it, and the issue a task's ref names: a tracker's adapter builds
 // the first from the second.
 export type { Connector, ConnectorItem, ConnectorName } from '../interface/connector.ts';
