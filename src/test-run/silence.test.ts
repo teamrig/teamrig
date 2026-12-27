@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
+import { DEFAULT_QUEUE } from '../config/defaults.ts';
 import { CpuGate } from '../delivery/cpu.ts';
 import { CLOSE_GRACE_MS, watchSilence, type SilenceEnd, type WatchedChild } from './silence.ts';
 
@@ -36,7 +37,7 @@ const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve
 /** Watches the run on a calm host with a kill that is done at once, keeping how the watch ended. */
 function watched(run: FakeRun, kill: () => Promise<void> = () => Promise.resolve()): SilenceEnd[] {
   const ends: SilenceEnd[] = [];
-  const calm = new CpuGate(new FakeHostCpu(80), new FakeClock().sleep, 25, []);
+  const calm = new CpuGate(new FakeHostCpu(80), new FakeClock().sleep, DEFAULT_QUEUE);
   void watchSilence(run, IDLE_MS, kill, () => {}, calm).then((end) => ends.push(end));
   return ends;
 }

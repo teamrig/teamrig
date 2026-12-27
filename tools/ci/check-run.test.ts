@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { DEFAULT_QUEUE } from '../../src/config/defaults.ts';
 import { CpuGate } from '../../src/delivery/cpu.ts';
 import { FakeClock } from '../../src/testing/fake-clock.ts';
 import { FakeHostCpu } from '../../src/testing/fake-host-cpu.ts';
@@ -14,7 +15,7 @@ const NEVER_ENDS = 'setInterval(() => undefined, 1000);';
 
 /** The machine's limits with short ones for silence, on a host that is never busy. */
 function limits(idle: Partial<CheckLimits>): CheckLimits {
-  return { ...machineLimits(), cpu: new CpuGate(new FakeHostCpu(80), new FakeClock().sleep, 25, []), ...idle };
+  return { ...machineLimits(), cpu: new CpuGate(new FakeHostCpu(80), new FakeClock().sleep, DEFAULT_QUEUE), ...idle };
 }
 
 async function withRoot(body: (root: string) => Promise<void>): Promise<void> {
