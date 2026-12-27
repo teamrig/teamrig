@@ -88,6 +88,9 @@ export const TEAM_FILES: Readonly<Record<TeamFileKey, FileKind>> = {
   effortWriteback: machine(true),
   effortChanges: team(),
   replies: team(),
+  // A moved team that lost it could post an answer a second time.
+  advisoryAnswers: team(),
+  advisoryAnswersLock: machine(),
   seen: team(true),
   unownedNotices: machine(),
   unownedNoticesLock: machine(),
