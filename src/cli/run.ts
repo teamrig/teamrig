@@ -1008,7 +1008,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   approve <team>/<id> --note .. [--decline]   the lead of a team's parent team answers a task of that
       team's lead waiting on its approval (approval:app/lead), named as its inbox line prints it: web/T3
   subtask add <id> --title "<one line>"   the task's owner or a leader above it adds the task's next step,
-      numbered after its last one, and prints that number, which a commit subject may end with: (T5.2)
+      numbered after its last one, and prints that number, which a commit subject may end with: (T5.2);
+      REFUSED on a done or dropped task, and for a title longer than a task's may be (register.maxTitle)
   subtask done <id>.<n> | subtask drop <id>.<n> | subtask reopen <id>.<n>   the same marks step n done,
       dropped (its number stays taken) or open again: subtask done T5.2
   audit T<n> --file <path> [--note "<what you checked>"] [--team <child>]   the security reviewer

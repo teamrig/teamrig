@@ -48,12 +48,15 @@ describe('runCli: subtask, the numbered steps of a task (T5202)', () => {
     assert.equal(bySubLead.code, EXIT.ok, bySubLead.stderr.join('\n'));
   });
 
-  it('refuses a step the task lacks, a move from where the step is not, and a blank title', async () => {
+  it('refuses a step the task lacks, a move from where the step is not, and a blank or too long title', async () => {
     const kit = await team();
     assert.match(said(await kit.run(['subtask', 'done', 'T1.1', '--session', 'alpha'])), /T1: there is no subtask 1/);
     await kit.run(['subtask', 'add', 'T1', '--title', 'Write the specs', '--session', 'alpha']);
     assert.match(said(await kit.run(['subtask', 'reopen', 'T1.1', '--session', 'alpha'])), /T1: subtask 1 is open/);
     assert.match(said(await kit.run(['subtask', 'add', 'T1', '--title', ' ', '--session', 'alpha'])), /T1: a subtask title is blank/);
+    const long = await kit.run(['subtask', 'add', 'T1', '--title', 'x'.repeat(141), '--session', 'alpha']);
+    assert.equal(long.code, EXIT.refused);
+    assert.match(said(long), /T1: the title has 141 characters; the limit is 140/);
   });
 
   it('needs a title on add, and a step written as <task>.<n> on the rest', async () => {

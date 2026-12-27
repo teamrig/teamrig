@@ -2679,4 +2679,19 @@ describe('RegisterPolicy.subtask: the steps of a task (T5202)', () => {
     assert.equal(error(policy.subtask(task, 'bravo', { action: 'reopen', n: 1 })), 'T1: subtask 1 is open');
     assert.equal(error(policy.subtask(task, 'bravo', { action: 'done', n: 4 })), 'T1: there is no subtask 4');
   });
+
+  it("holds a step's title to the limit of a task's, register.maxTitle", () => {
+    const short = new RegisterPolicy(testConfig({ sessions: ['lead', 'bravo'], register: { maxTitle: 20 } }));
+    const longest = { ...add, title: 'x'.repeat(20) };
+    assert.deepEqual(short.subtask(task, 'bravo', longest), { ok: true, value: longest });
+    assert.equal(error(short.subtask(task, 'bravo', { ...add, title: 'x'.repeat(21) })), 'T1: the title has 21 characters; the limit is 20');
+  });
+
+  it('refuses a new step on a done or dropped task, whose own steps still move', () => {
+    for (const status of ['done', 'dropped'] as const) {
+      const finished = { ...task, status };
+      assert.equal(error(policy.subtask(finished, 'bravo', add)), `T1 is ${status}: a finished task takes no new subtask`);
+      assert.deepEqual(policy.subtask(finished, 'bravo', { action: 'done', n: 1 }), { ok: true, value: { action: 'done', n: 1 } });
+    }
+  });
 });

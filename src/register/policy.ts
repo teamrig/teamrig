@@ -1118,14 +1118,19 @@ export class RegisterPolicy {
 
   /**
    * A step of a task added, done, dropped or opened again (T5202): only the task's owner or a leader above it keeps
-   * its steps; an add's title is one line the text checks pass, and the change must fit the steps the task has
-   * (subtaskChangeProblem). A finished task's steps still move, so a commit that lands after it is done marks its step.
+   * its steps; an add's title is one line, no longer than a task's own, that the text checks pass, and the change must
+   * fit the steps the task has (subtaskChangeProblem). A finished task takes no new step, as nobody works it any more,
+   * but its steps still move, so a commit that lands after it is done marks its step.
    */
   subtask(task: Task, caller: string, change: SubtaskChange): Verdict<SubtaskChange> {
     if (caller !== task.owner && caller !== this.tree.lead && !this.tree.leads(caller, task.owner)) {
       return refuse(`only the owner (${task.owner}) or ${this.approversText(task.owner)} changes the subtasks of ${task.id}`);
     }
-    const titleProblem = change.title === undefined ? undefined : (subtaskTitleProblem(change.title) ?? this.checkText('title', change.title));
+    if (change.action === 'add' && !ACTIVE_STATUSES.includes(task.status)) {
+      return refuse(`${task.id} is ${task.status}: a finished task takes no new subtask`);
+    }
+    const titleProblem =
+      change.title === undefined ? undefined : (subtaskTitleProblem(change.title) ?? this.titleLengthProblem(change.title) ?? this.checkText('title', change.title));
     const problem = titleProblem ?? subtaskChangeProblem(task.subtasks, change);
     return problem === undefined ? ok(change) : refuse(`${task.id}: ${problem}`);
   }
@@ -1820,6 +1825,12 @@ export class RegisterPolicy {
     return source === ownerSource || SESSION_NAME.test(source) ? undefined : `source ${source} is neither a session id nor ${ownerSource}`;
   }
 
+  /** Why a task's or a step's `title` is too long, or undefined within `register.maxTitle`. */
+  private titleLengthProblem(title: string): string | undefined {
+    const { maxTitle } = this.config.register;
+    return title.length > maxTitle ? `the title has ${title.length} characters; the limit is ${maxTitle}` : undefined;
+  }
+
   /**
    * `kept`: the owner and work class an update leaves as they were. An owner stands even once it is no session of the
    * team any more (a retired hire, a session that left at a split), as a task keeps its source, and a class even once
@@ -1831,8 +1842,9 @@ export class RegisterPolicy {
     if (fields.title === '') {
       return 'the title is empty';
     }
-    if (fields.title.length > register.maxTitle) {
-      return `the title has ${fields.title.length} characters; the limit is ${register.maxTitle}`;
+    const titleProblem = this.titleLengthProblem(fields.title);
+    if (titleProblem !== undefined) {
+      return titleProblem;
     }
     if (fields.owner !== kept.owner && !sessions.includes(fields.owner)) {
       return `owner ${fields.owner} is not a session on this team`;

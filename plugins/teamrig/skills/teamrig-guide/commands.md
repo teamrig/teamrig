@@ -672,13 +672,14 @@ APPROVED T1 waiting, p1, owner web, from web | Fix the broken login form (waitin
 A task's numbered steps: the owner, or the lead or a sub-lead above it, adds one at a time, and each takes the next
 number after the last one added, a dropped one too, so a number never moves to another step. The step's full name is
 the task's id, a dot and its number (`T1.2`), which a commit subject may end with. A finished task's steps still
-move, so a commit that lands after it is done can still mark its step. Refused, writing nothing: anyone else, a
-blank title or one of more than one line, and a title the team's text checks refuse.
+move, so a commit that lands after it is done can still mark its step. Refused, writing nothing: anyone else, a new
+step on a done or dropped task, a title that is blank, too long or of more than one line, and a title the team's text
+checks refuse.
 
 Flags:
 
 - `--session <id|name>`: the caller, the task's owner or a leader above it.
-- `--title "<one line>"`: what the step does; required.
+- `--title "<one line>"`: what the step does; required; at most 140 characters (`register.maxTitle`).
 
 Example:
 
