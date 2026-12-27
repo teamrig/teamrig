@@ -911,7 +911,11 @@ RESET-EXPIRING: a reset grant in [budget.resets] with uses left expires within 1
 lost; it is raised once a grant and again after each use, LOG-SIZE: a file of the team's `state` or `inbox` folder
 has reached 3 MiB, near the 4 MiB the task pane reads of a file at once, past which the pane stops reading it, with
 that file's remedy (compact for the register and the aged logs, none yet for an inbox); it is raised once a
-file, BRANCH-LEFTOVER: more branches of a repository in `delivery.repos`, local and on origin as last fetched, look
+file, HOOK-CUT: a teamrig hook on this machine, on any AI CLI, began in the last 24 hours and never finished, cut at
+its time limit or ended with its tab; the AI CLI drops what it printed, so the session's next prompt gives the text a cut
+prompt, stop, tool-end, tool-failed or session-start hook had ready, and a cut guard's is not given
+([a hook cut midway](hooks.md#a-hook-cut-midway)), HOOK-SLOW: a hook ran past a third of its limit (and past 3 s) 10 times or more in 24 hours, so a busier machine would cut it; each names every such hook with its count
+and is raised once while it stands, and `doctor` says both too, BRANCH-LEFTOVER: more branches of a repository in `delivery.repos`, local and on origin as last fetched, look
 landed on its base (no commit off it, or each commit's subject on it) than [register.check.leftoverBranches] (default
 25, 0 turns it off), so [teamrig branch prune](#teamrig-branch-prune) `--repo <name>` lists them and with `--yes`
 deletes those it proves landed; it reads no network and is raised once a repository, OVER-CAP: the team has more tabs open than [open.headroom.maxTabs], naming the sessions `teamrig close` closes
@@ -7316,7 +7320,7 @@ Claude Code or Node.js, [the check](requirements.md#the-requirements-check)), `n
 session does not hold that role there), `name-two-teams`, `task-id-two-teams` (a task id two registers of the tree
 hold, from teams that numbered apart before they joined it: a bare id reads the first), `effort-env`, `model-env`, `settings-json`, `launch-model`, `launch-effort`,
 `allow-wide`, `quiet-ask`, `deny-missing`, `project-missing`, `shell-history`, `page-webhook`, `cli-path`,
-`kit-home-open`, `handover-long` (a session's handover past [refresh.handoverWarnBytes], which each fresh start reads whole: move its
+`kit-home-open`, `hook-cut`, `hook-slow`, `handover-long` (a session's handover past [refresh.handoverWarnBytes], which each fresh start reads whole: move its
 how-tos to skills and its code maps to reference files it names).
 
 A `tree-parent` or `tree-role` finding of the session's own team also shows in each session start note, since what
@@ -7442,6 +7446,13 @@ alike.
 ```text
 WARN kit-home-open C:\Users\you\.teamrig can be read by more than your account (BUILTIN\Users), and it holds the register, the inboxes and teamrig serve's token: run icacls "C:\Users\you\.teamrig" /inheritance:r /grant:r "*S-1-5-21-1-2-3-1001:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" /remove:g "*S-1-5-32-545"
 ```
+
+`hook-cut` and `hook-slow` come from a record each teamrig hook keeps in the home (`hooks/slow.jsonl`) once it has run
+3 seconds; a quicker run writes nothing. `hook-cut` names the hooks with a run of the last 24 hours that began more than
+10 minutes ago and has no end: the AI CLI cut it at its time limit, or its tab closed under it. `hook-slow` names those
+with 10 or more runs past a third of their limit, with the median and the longest. The record holds slow runs only, so
+the counts are no share of all runs. Free the machine first: queue heavy steps, and run
+[teamrig serve](#teamrig-serve), which answers the hooks of each call without loading teamrig again.
 
 ### teamrig ui
 

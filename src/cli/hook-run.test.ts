@@ -16,6 +16,8 @@ import { isHookCommand, REPORT_DEADLINE_MS, runHook, type CommandRun, type Refus
 import { EXIT, type CliRuntime } from './runtime.ts';
 
 const ARGS: ParsedArgs = { command: 'hook push-guard', positionals: [], flags: new Map<string, string>(), switches: new Set<string>(), rest: [], help: false, common: new Map<string, string>() };
+/** A hook that answers for its session, whose text may be held or kept; ARGS names a guard, whose text never is. */
+const SESSION_HOOK: ParsedArgs = { ...ARGS, command: 'hook inbox-reminder' };
 
 interface Reported {
   readonly input: string;
@@ -121,6 +123,20 @@ describe('runHook', () => {
     assert.equal(reads(), 1);
   });
 
+  it('leaves the input of a guard, and of a set of them, to the guard (T8047)', async () => {
+    for (const command of ['hook push-guard', 'hook guards']) {
+      const { runtime, reads } = runtimeOf('{}');
+      let before: number | undefined;
+      const guard: CommandRun = async (_args, given) => {
+        before = reads();
+        await given.readStdin();
+        return EXIT.ok;
+      };
+      await runHook(guard, { ...ARGS, command }, runtime, recorder().report);
+      assert.equal(before, 0, command);
+    }
+  });
+
   it("keeps the hook's answer and exit code when the report throws", async () => {
     const { runtime, printed } = runtimeOf('{}');
     const failing: RefusalReporter = () => Promise.reject(new Error('disk full'));
@@ -186,7 +202,7 @@ describe('runHook', () => {
     async function run(harness: CliHarness, input: string, hook: CommandRun, host: HostSource = CARRYING_HOST): Promise<{ readonly printed: string[]; readonly code: number }> {
       const printed: string[] = [];
       const base = harness.runtime({ host }, { stdout: (line) => printed.push(line), stderr: () => undefined });
-      const code = await runHook(hook, ARGS, { ...base, readStdin: () => Promise.resolve(input) }, recorder().report);
+      const code = await runHook(hook, SESSION_HOOK, { ...base, readStdin: () => Promise.resolve(input) }, recorder().report);
       return { printed, code };
     }
 
@@ -250,6 +266,88 @@ describe('runHook', () => {
       await run(harness, '{"hook_event_name":"PostToolUse"}', hookReplying({ context: 'tests failed' }, 'tool-end'));
       const { printed } = await run(harness, PROMPT, hookReplying(undefined, 'prompt'));
       assert.deepEqual(printed, []);
+    });
+  });
+
+  describe('a run cut midway leaves its text to the next prompt, on the shipped host (T8047)', () => {
+    const SESSION = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const payload = (event: string): string => JSON.stringify({ session_id: SESSION, hook_event_name: event, prompt: 'hi' });
+    const PROMPT = payload('UserPromptSubmit');
+    const STOP = payload('Stop');
+
+    async function run(harness: CliHarness, input: string, hook: CommandRun): Promise<string[]> {
+      const printed: string[] = [];
+      const base = harness.runtime({}, { stdout: (line) => printed.push(line), stderr: () => undefined });
+      await runHook(hook, SESSION_HOOK, { ...base, readStdin: () => Promise.resolve(input) }, recorder().report);
+      return printed;
+    }
+
+    /** Runs a hook that does `work` and then never ends, as one its host cut there. */
+    async function cutAfter(harness: CliHarness, input: string, work: (given: CliRuntime) => Promise<void> | void): Promise<void> {
+      await new Promise<void>((cut) => {
+        void run(harness, input, async (_args, given) => {
+          await work(given);
+          // A reply's hold is written after it, so the cut comes once that write is through.
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          cut();
+          return await new Promise<never>(() => undefined);
+        });
+      });
+    }
+
+    const held = (harness: CliHarness): string[] => harness.files.paths().filter((path) => path.endsWith('.held'));
+
+    it('gives what a step held before the reply, once, before the prompt\'s own text', async () => {
+      const harness = new CliHarness();
+      await cutAfter(harness, STOP, (given) => given.hold?.({ context: 'budget line' }));
+      assert.equal(held(harness).length, 1);
+      assert.deepEqual(await run(harness, PROMPT, hookReplying({ context: 'team rules' }, 'prompt')), [replyText('prompt', { context: 'budget line\n\nteam rules' })]);
+      assert.deepEqual(held(harness), []);
+      assert.deepEqual(await run(harness, PROMPT, hookReplying(undefined, 'prompt')), []);
+    });
+
+    it('gives a reply the host dropped with the run, a stop\'s block as its reason', async () => {
+      const harness = new CliHarness();
+      await cutAfter(harness, STOP, (given) => writeReply(given, 'stop', { verdict: { kind: 'block', reason: 'write the handover' } }));
+      assert.deepEqual(await run(harness, PROMPT, hookReplying(undefined, 'prompt')), [replyText('prompt', { context: 'write the handover' })]);
+    });
+
+    it('leaves the text of a run whose process still lives', async () => {
+      const harness = new CliHarness();
+      const { pid } = harness.runtime({}, { stdout: () => undefined, stderr: () => undefined });
+      harness.sessionProcesses.add({ pid, parentPid: 1, name: 'node.exe', commandLine: 'teamrig hook stop' });
+      await cutAfter(harness, STOP, (given) => given.hold?.({ context: 'going out soon' }));
+      assert.deepEqual(await run(harness, PROMPT, hookReplying(undefined, 'prompt')), []);
+      assert.equal(held(harness).length, 1);
+    });
+
+    it('gives again what a prompt hook had taken when it was cut itself', async () => {
+      const harness = new CliHarness();
+      await cutAfter(harness, STOP, (given) => given.hold?.({ context: 'budget line' }));
+      await cutAfter(harness, PROMPT, (given) => given.hold?.({ context: 'inbox line' }));
+      assert.deepEqual(await run(harness, PROMPT, hookReplying(undefined, 'prompt')), [replyText('prompt', { context: 'budget line\n\ninbox line' })]);
+    });
+
+    it('keeps what the steps held when the hook throws, and leaves no held file after any run that ends', async () => {
+      const harness = new CliHarness();
+      const failing: CommandRun = async (_args, given) => {
+        await given.hold?.({ context: 'marked as given' });
+        throw new Error('disk full');
+      };
+      await assert.rejects(run(harness, STOP, failing));
+      assert.deepEqual(held(harness), []);
+      assert.deepEqual(await run(harness, PROMPT, hookReplying(undefined, 'prompt')), [replyText('prompt', { context: 'marked as given' })]);
+      await run(harness, STOP, hookReplying({ notice: 'a notice' }, 'stop'));
+      assert.deepEqual(held(harness), []);
+      assert.deepEqual(await run(harness, PROMPT, hookReplying(undefined, 'prompt')), []);
+    });
+
+    it('holds nothing for a guard, nor for a helper\'s tool call', async () => {
+      const harness = new CliHarness();
+      await cutAfter(harness, payload('PreToolUse'), (given) => given.hold?.({ context: 'x' }));
+      const helper = JSON.stringify({ session_id: SESSION, hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, agent_id: 'a1' });
+      await cutAfter(harness, helper, (given) => given.hold?.({ context: 'x' }));
+      assert.deepEqual(held(harness), []);
     });
   });
 

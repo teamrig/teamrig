@@ -82,6 +82,8 @@ interface CopyRun {
   readonly args: readonly string[];
   readonly input: string;
   readonly env: NodeJS.ProcessEnv;
+  /** The slow-hook recorder beside the copy; without one, the entry's import of it fails. */
+  readonly slowHook?: string;
 }
 
 const PUSH_GUARD_RUN: CopyRun = { args: ['hook', 'push-guard'], input: FORCE_PUSH, env: process.env };
@@ -100,6 +102,9 @@ async function throughCopy(nodeMain: string, limitMs = ANSWER_LIMIT_MS, how: Cop
     }
     writeFileSync(join(folder, 'guard-runner.ts'), shortened);
     writeFileSync(join(folder, 'node-main.ts'), nodeMain);
+    if (how.slowHook !== undefined) {
+      writeFileSync(join(folder, 'slow-hook.ts'), how.slowHook);
+    }
     return await run(join(folder, 'guard-main.ts'), how.args, how.input, how.env);
   } finally {
     rmSync(folder, { recursive: true, force: true });
@@ -195,6 +200,34 @@ describe('guard-main, on broken copies of the CLI', () => {
     const slow = await throughCopy("Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6_000);\nexport async function runWithNode(argv, entry) { entry.out.stderr('FAILED slow to load'); return 1; }\n");
     assertBlocked(slow, /ended with exit 1/);
     assert.match(slow.stderr, /^FAILED slow to load\n/);
+  });
+});
+
+describe('guard-main, beside its slow-hook recorder (T8047)', () => {
+  /** A guard that denies a second after its CLI loaded, so the entry has loaded the recorder by its exit. */
+  const DENIES = `export async function runWithNode(argv, entry) {
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
+  entry.out.stdout(${JSON.stringify(DENY)});
+  return 0;
+}
+`;
+
+  it("arms it with the guard's line, clock and process, whose exit it hears", async () => {
+    const slowHook = `import { writeSync } from 'node:fs';
+export function watchSlowHook(argv, deps) {
+  deps.process.on('exit', () => writeSync(2, [...argv, deps.process.pid === process.pid, deps.clock.now() > 0].join(' ')));
+}
+`;
+    const ended = await throughCopy(DENIES, ANSWER_LIMIT_MS, { ...PUSH_GUARD_RUN, slowHook });
+    assert.deepEqual([ended.status, ended.stdout, ended.stderr], [0, `${DENY}\n`, 'hook push-guard true true']);
+  });
+
+  it('gives the same answer when it is missing, broken or throws', async () => {
+    const broken = ['export const watchSlowHook = (;\n', "throw new Error('broken on load');\n", "export function watchSlowHook() { throw new Error('broken'); }\n"];
+    const runs: readonly CopyRun[] = [PUSH_GUARD_RUN, ...broken.map((slowHook) => ({ ...PUSH_GUARD_RUN, slowHook }))];
+    for (const ended of await Promise.all(runs.map((how) => throughCopy(DENIES, ANSWER_LIMIT_MS, how)))) {
+      assert.deepEqual([ended.status, ended.stdout, ended.stderr], [0, `${DENY}\n`, '']);
+    }
   });
 });
 

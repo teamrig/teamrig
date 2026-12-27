@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { refusal } from './permission.ts';
 import type { Clock } from '../core/lock.ts';
-import { CARRY_MAX_AGE_MS, CARRY_READ_BYTES, carryFolder, HookCarry, joinCarried, PromptCarry } from './hook-carry.ts';
+import { CARRY_MAX_AGE_MS, CARRY_READ_BYTES, carryFolder, HeldText, HOOK_UNFINISHED_AFTER_MS, HookCarry, joinCarried, PromptCarry } from './hook-carry.ts';
 
 const FOLDER = carryFolder('/kit', 'antigravity-cli');
 
@@ -94,6 +94,103 @@ describe('HookCarry', () => {
     clock.at = 2 * CARRY_MAX_AGE_MS;
     assert.equal(await carry.sweep(), 0);
     assert.deepEqual(files.paths(), [join(FOLDER, 'note.txt').replaceAll('\\', '/')]);
+  });
+});
+
+describe('HookCarry, the text of a run cut midway (T8047)', () => {
+  const GONE = (): boolean => false;
+  const RUNS = (): boolean => true;
+
+  it('gives the last text each cut run held, oldest run first, once', async () => {
+    const clock = new SetClock(0);
+    const files = new MemoryFiles({}, clock);
+    const carry = carryOver(files, clock);
+    await carry.hold('conv-1', { pid: 9, id: 'a' }, { context: 'first' });
+    await carry.hold('conv-1', { pid: 9, id: 'a' }, { context: 'first, grown', notice: 'look' });
+    clock.at = 1;
+    await carry.hold('conv-1', { pid: 5, id: 'b' }, { context: 'second' });
+    assert.deepEqual(await carry.takeCut('conv-1', GONE), { context: 'first, grown\n\nsecond', notice: 'look' });
+    assert.equal(await carry.takeCut('conv-1', GONE), undefined);
+    assert.deepEqual(files.paths(), []);
+  });
+
+  it('leaves a run whose process lives until its file is older than any hook runs', async () => {
+    const clock = new SetClock(0);
+    const carry = carryOver(new MemoryFiles({}, clock), clock);
+    await carry.hold('conv-1', { pid: 9, id: 'a' }, { context: 'held' });
+    clock.at = HOOK_UNFINISHED_AFTER_MS - 1;
+    assert.equal(await carry.takeCut('conv-1', RUNS), undefined);
+    clock.at = HOOK_UNFINISHED_AFTER_MS;
+    assert.deepEqual(await carry.takeCut('conv-1', RUNS), { context: 'held', notice: undefined });
+  });
+
+  it('finds nothing once the run let go, nor for another session whose id begins the same', async () => {
+    const files = new MemoryFiles();
+    const carry = carryOver(files);
+    await carry.hold('conv-1', { pid: 9, id: 'a' }, { context: 'held' });
+    await carry.hold('conv-1.5', { pid: 9, id: 'a' }, { context: 'other' });
+    await carry.letGo('conv-1', { pid: 9, id: 'a' });
+    assert.equal(await carry.takeCut('conv-1', GONE), undefined);
+    assert.deepEqual(await carry.takeCut('conv-1.5', GONE), { context: 'other', notice: undefined });
+  });
+
+  it('holds nothing for empty text or an unsafe session id, and sweeps a held file a day old', async () => {
+    const clock = new SetClock(0);
+    const files = new MemoryFiles({}, clock);
+    const carry = carryOver(files, clock);
+    await carry.hold('conv-1', { pid: 9, id: 'a' }, { context: '' });
+    await carry.hold('../x', { pid: 9, id: 'a' }, { context: 'x' });
+    assert.equal(await carry.takeCut('../x', GONE), undefined);
+    assert.deepEqual(files.paths(), []);
+    await carry.hold('ended', { pid: 9, id: 'a' }, { context: 'never taken' });
+    clock.at = CARRY_MAX_AGE_MS + 1;
+    assert.equal(await carry.sweep(), 1);
+  });
+});
+
+describe('HeldText (T8047)', () => {
+  const RUN = { pid: 9, id: 'a' };
+
+  /** What the session's next prompt would find, were the run cut now. */
+  function cutNow(carry: HookCarry): ReturnType<HookCarry['takeCut']> {
+    return carry.takeCut('conv-1', () => false);
+  }
+
+  it('holds the taken text and the steps\' until a reply, whose text then stands for them', async () => {
+    const carry = carryOver(new MemoryFiles());
+    const steps = new HeldText(carry, 'conv-1', RUN);
+    await steps.took({ context: 'taken' });
+    await steps.add({ context: 'one' });
+    await steps.add({ notice: 'two' });
+    assert.deepEqual(await cutNow(carry), { context: 'taken\n\none', notice: 'two' });
+
+    const replied = new HeldText(carry, 'conv-1', RUN);
+    await replied.add({ context: 'one' });
+    replied.replied('stop', { verdict: { kind: 'block', reason: 'write the handover' }, notice: 'one, two' });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(await cutNow(carry), { context: 'write the handover', notice: 'one, two' });
+  });
+
+  it('never holds the refusal of a prompt', async () => {
+    const files = new MemoryFiles();
+    const held = new HeldText(carryOver(files), 'conv-1', RUN);
+    held.replied('prompt', { verdict: { kind: 'block', reason: 'a secret' } });
+    await held.end();
+    assert.deepEqual(files.paths(), []);
+  });
+
+  it('leaves no file at its end, the text no reply gave kept for the next prompt', async () => {
+    const files = new MemoryFiles();
+    const carry = carryOver(files);
+    const unsaid = new HeldText(carry, 'conv-1', RUN);
+    await unsaid.add({ notice: 'unsaid' });
+    await unsaid.end();
+    assert.deepEqual(await carry.take('conv-1'), { context: undefined, notice: 'unsaid' });
+    const said = new HeldText(carry, 'conv-1', RUN);
+    await said.add({ notice: 'said' });
+    said.replied('stop', { notice: 'said' });
+    await said.end();
+    assert.deepEqual(files.paths(), []);
   });
 });
 

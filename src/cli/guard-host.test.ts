@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import type { HookProcessContext } from '../serve/hook-client-node.ts';
-import { nodeGuardHost, type GuardHookClient, type GuardHostDeps, type GuardProcess } from './guard-host.ts';
+import { nodeGuardHost, watchSlowGuard, type GuardHookClient, type GuardHostDeps, type GuardProcess } from './guard-host.ts';
+import type { SlowHookDeps } from './slow-hook.ts';
 
 /** A stand-in for Node.js's process and globals that records what the host asks of them. */
 class FakeNode {
@@ -148,5 +149,32 @@ describe('nodeGuardHost', () => {
     const node = new FakeNode('');
     node.client = () => Promise.reject(new Error("Cannot find module './hook-client-node.js'"));
     await assert.rejects(nodeGuardHost(node.deps()).askServe(['hook', 'push-guard', '--host', 'codex'], '{}'), /Cannot find module/);
+  });
+});
+
+describe('watchSlowGuard (T8047)', () => {
+  const ARGV = ['hook', 'push-guard', '--host', 'claude-code'];
+  const DEPS: SlowHookDeps = {
+    process: { on: () => undefined, pid: 11, env: {} },
+    clock: { timeOrigin: 0, now: () => 0 },
+    setTimeout: () => ({ unref: () => undefined }),
+    homedir: () => '/users-folder/u',
+  };
+
+  it("arms the recorder with the guard's own line and process", async () => {
+    const armed: { readonly argv: readonly string[]; readonly deps: SlowHookDeps }[] = [];
+    const watchSlowHook = (argv: readonly string[], deps: SlowHookDeps): void => {
+      armed.push({ argv, deps });
+    };
+    await watchSlowGuard(() => Promise.resolve({ watchSlowHook }), ARGV, DEPS);
+    assert.deepEqual(armed, [{ argv: ARGV, deps: DEPS }]);
+  });
+
+  it('lets out neither a recorder that cannot load nor one that throws, as either would block the call', async () => {
+    await assert.doesNotReject(watchSlowGuard(() => Promise.reject(new Error("Cannot find module './slow-hook.js'")), ARGV, DEPS));
+    const watchSlowHook = (): void => {
+      throw new Error('broken recorder');
+    };
+    await assert.doesNotReject(watchSlowGuard(() => Promise.resolve({ watchSlowHook }), ARGV, DEPS));
   });
 });
