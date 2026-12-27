@@ -1,8 +1,9 @@
 /**
  * Text someone outside wrote, held so that no code can print, store or pass it on by accident: a connector makes one
- * of every text it reads, and only the gateway (`gateway.ts`) opens it. It is a symbol, not an object, because the
- * language itself refuses to put a symbol into a string: a template or a `+` fails the typecheck, and throws where no
- * typecheck ran. `String()` gives a fixed marker, never the text, and is typed so its result is no string either.
+ * of every text it reads, and only the gateway (`gateway.ts`) and the hash (`hash.ts`) open it. It is a symbol, not an
+ * object, because the language itself refuses to put a symbol into a string: a template or a `+` fails the typecheck,
+ * and throws where no typecheck ran. `String()` gives a fixed marker, never the text, and is typed so its result is no
+ * string either.
  */
 
 declare const HELD: unique symbol;
@@ -38,7 +39,7 @@ export function outsideText(raw: string): OutsideText {
   return held;
 }
 
-/** The text itself. For the gateway alone: the boundaries check refuses this name in any other file. */
+/** The text itself. For the gateway and the hash alone: the boundaries check refuses this name in any other file. */
 export function openOutsideText(text: OutsideText): string {
   const raw = TEXTS.get(text);
   if (raw === undefined) {

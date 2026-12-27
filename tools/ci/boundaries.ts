@@ -48,8 +48,8 @@ const RELATIVE_IMPORT = /(?:\bfrom\s+|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\
 const TOOL_NAME = /claude|codex|github|jira|grok/gi;
 /** The one function that opens an outside text; grouped so that this line does not find itself. */
 const OPENER = /\bopen(?:OutsideText)\b/;
-/** The files that may name the opener: where it is made, the gateway, and their specs. */
-const OPENER_FILES: ReadonlySet<string> = new Set(['outside-text', 'gateway'].flatMap((name) => [`src/outside-text/${name}.ts`, `src/outside-text/${name}.test.ts`]));
+/** The files that may name the opener: where it is made, the gateway, the hash, and their specs. */
+const OPENER_FILES: ReadonlySet<string> = new Set(['outside-text', 'gateway', 'hash'].flatMap((name) => [`src/outside-text/${name}.ts`, `src/outside-text/${name}.test.ts`]));
 
 interface ImportLine {
   readonly line: number;

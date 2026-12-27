@@ -1,4 +1,3 @@
-import { textHash } from '../core/text-hash.ts';
 import { designSectionsMissing } from '../issues/design-sections.ts';
 import { mentionsOf } from '../sync/mentions.ts';
 import type { OurLogins } from '../sync/trust.ts';
@@ -7,8 +6,9 @@ import type { Flag, ScreenContext, textScreen } from './screen.ts';
 import { drawnLines, plainText } from './unseen.ts';
 
 /**
- * The one place an outside text is opened. A caller that shows or keeps a text takes it from the reader, screened; one
- * that only has to know something about it asks, and gets an answer that holds no word of it.
+ * The one place an outside text is opened, but for its hash (`hash.ts`). A caller that shows or keeps a text takes it
+ * from the reader, screened; one that only has to know something about it asks, and gets an answer that holds no word
+ * of it.
  */
 
 /** An outside text as teamrig may use it. */
@@ -44,11 +44,6 @@ export function shownLine(text: OutsideText): string {
  */
 export function storedText(text: OutsideText): string {
   return plainText(openOutsideText(text));
-}
-
-/** The text's hash, by which a later read tells an edit apart. */
-export function hashOf(text: OutsideText): string {
-  return textHash(openOutsideText(text));
 }
 
 /** Whether `pattern` is found in the text; a pattern with the `g` flag starts from the front each time. */

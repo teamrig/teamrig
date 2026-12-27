@@ -139,8 +139,8 @@ describe('boundaryFindings: who opens an outside text', () => {
     }
   });
 
-  it('lets the module that makes it, the gateway and their two specs name it', () => {
-    for (const name of ['outside-text.ts', 'outside-text.test.ts', 'gateway.ts', 'gateway.test.ts']) {
+  it('lets the module that makes it, the gateway, the hash and their specs name it', () => {
+    for (const name of ['outside-text.ts', 'outside-text.test.ts', 'gateway.ts', 'gateway.test.ts', 'hash.ts', 'hash.test.ts']) {
       assert.deepEqual(found(file(`src/outside-text/${name}`, `${opener}(text);`)), [], name);
     }
     assert.deepEqual(found(file('src/issues/gateway.ts', `${opener}(text);`)), [`1 outside-text-reach ${opener}`]);

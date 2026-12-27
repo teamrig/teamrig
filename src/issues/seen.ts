@@ -1,6 +1,6 @@
 import { isRecord, isStringArray } from '../core/guards.ts';
 import { parseObject, VERSION_FIELD } from '../core/jsonl.ts';
-import { hashOf } from '../outside-text/gateway.ts';
+import { hashOf } from '../outside-text/hash.ts';
 import type { PullMark, ThreadRead } from './thread-read.ts';
 
 /**
