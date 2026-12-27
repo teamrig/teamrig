@@ -70,7 +70,7 @@ function refused(why: string): { readonly kind: 'refused'; readonly why: string 
 
 /**
  * The repositories gh picks one from when the words name none: `GH_REPO`, else the folder's remotes; undefined when
- * teamrig cannot tell, or `GH_REPO` names a host other than github.com.
+ * teamrig cannot tell, or `GH_REPO` names a host the keys are not for.
  */
 type FolderRepos = () => Promise<readonly string[] | undefined>;
 
