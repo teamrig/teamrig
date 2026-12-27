@@ -653,6 +653,25 @@ export function stepShareOf(env: Readonly<Record<string, string | undefined>>, r
   };
 }
 
+/** `share` with the time its `back` waits added up in `waitedMs`, read on `now`. */
+function timedShare(share: StepShare, now: () => number): { readonly share: StepShare; readonly waitedMs: () => number } {
+  let waited = 0;
+  return {
+    share: {
+      away: () => share.away(),
+      back: async () => {
+        const from = now();
+        try {
+          return await share.back();
+        } finally {
+          waited += now() - from;
+        }
+      },
+    },
+    waitedMs: () => waited,
+  };
+}
+
 /**
  * The ci gate's proof with the step's host share set aside as it starts: from its wait on GitHub's checks to the
  * merge call, no local work needs the host's ship slot. A head already behind main is turned back before it.
@@ -942,11 +961,12 @@ function catchUpChangeHead(args: MergeArgs, deps: MergeDeps, move: MainMove): Ca
 }
 
 /**
- * How long, from its start, a `ship.ts merge` goes on catching up a head main keeps moving past (T5134). No count of
+ * How long, on its own time, a `ship.ts merge` goes on catching up a head main keeps moving past (T5134). No count of
  * moves stops it: each catch-up goes on only clean and with the same patches (catch-up.ts refuses any other), so a
  * move costs a CI run, never the approval, and a busy evening moved main past healthy merges more than any fixed count
  * allowed (T5027, T4916 refused at 3 on 11-22). Three hours holds a line of older merges, each holding the turn at
- * most TURN_TIMES.timeoutMs per head it proves; only a main that never stops moving reaches it.
+ * most TURN_TIMES.timeoutMs per head it proves; only a main that never stops moving reaches it. The wait in the host
+ * line for its share is left out: a long line says nothing of main, and it refused merges at their second move (T8152).
  */
 export const MERGE_MOVING_MS = 3 * 60 * 60_000;
 
@@ -957,11 +977,13 @@ export const MERGE_MOVING_MS = 3 * 60 * 60_000;
  * catch-up's push runs its gate, as another merge whose share was set aside for its CI wait lands (T3336): that head
  * is caught up again on the new tip, which raises the plugin version again (T4131). Merges of one repo land oldest
  * first (landing-turn.ts), so the merges started before this one cost it one move, not one each (T4196). It goes on
- * for every clean move until MERGE_MOVING_MS from its start, then refuses at the next one (T5134). A ship's own merge
+ * for every clean move until MERGE_MOVING_MS of its own time, then refuses at the next one (T5134). A ship's own merge
  * (mergeBranch) gets the move back instead and goes again from its plan (T2696).
  */
-export async function runMerge(args: MergeArgs, deps: MergeDeps): Promise<number> {
-  if (args.preflight) return preflightRun(args, deps);
+export async function runMerge(args: MergeArgs, given: MergeDeps): Promise<number> {
+  if (args.preflight) return preflightRun(args, given);
+  const line = timedShare(given.share, () => given.waiter.now());
+  const deps: MergeDeps = { ...given, share: line.share };
   let current = args;
   const release = args.release === null ? null : releaseGate(args.release, args, deps);
   const gate = release === null ? approvalGate(args, deps) : release.gate;
@@ -997,9 +1019,9 @@ export async function runMerge(args: MergeArgs, deps: MergeDeps): Promise<number
       }
     }
     moves += 1;
-    const ranMs = deps.waiter.now() - started;
+    const ranMs = deps.waiter.now() - started - line.waitedMs();
     if (ranMs >= MERGE_MOVING_MS) {
-      deps.err(`REFUSED ${move.reason} (main moved ${moves} times in ${Math.floor(ranMs / 60_000)} min of this merge, past its ${MERGE_MOVING_MS / 60_000} min bound: run merge again)`);
+      deps.err(`REFUSED ${move.reason} (main moved ${moves} times in ${Math.floor(ranMs / 60_000)} min of this merge's own time, past its ${MERGE_MOVING_MS / 60_000} min bound: run merge again)`);
       return 1;
     }
     // A catch-up is local work (rebase, build, specs): the step takes its host share back first, held or not (T3336,

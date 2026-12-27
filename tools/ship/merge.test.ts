@@ -1359,15 +1359,46 @@ function hourPerCatchUp(fixture: ReturnType<typeof runFixture>): MergeDeps {
   return { ...fixture.deps, waiter: { now: () => fixture.catchUp.mock.callCount() * HOUR, sleep: () => Promise.resolve() } };
 }
 
-test(`main moving past each caught-up head goes on catching it up, until a move at ${MERGE_MOVING_MS / HOUR} h from the merge's start is refused (T5134)`, async () => {
+/** hourPerCatchUp's deps, each take-back of the host share waiting the whole bound in line first. */
+function waitingInLine(fixture: ReturnType<typeof runFixture>): MergeDeps {
+  const { share } = fixture.deps;
+  let lineMs = 0;
+  return {
+    ...fixture.deps,
+    waiter: { now: () => fixture.catchUp.mock.callCount() * HOUR + lineMs, sleep: () => Promise.resolve() },
+    share: {
+      away: () => share.away(),
+      back: () => {
+        lineMs += MERGE_MOVING_MS;
+        return share.back();
+      },
+    },
+  };
+}
+
+test(`main moving past each caught-up head goes on catching it up, until a move at ${MERGE_MOVING_MS / HOUR} h of the merge's own time is refused (T5134)`, async () => {
   const fixture = runFixture({ mainTip: MOVED, catchUp: [CAUGHT_UP], rebasedBehind: true });
   assert.equal(await runMerge(ARGS, hourPerCatchUp(fixture)), 1);
   assert.deepEqual(
     fixture.catchUp.mock.calls.map(call => call.arguments[0].head),
     [BRANCH, NEXT, NEXT],
   );
-  assert.deepEqual(fixture.err, [`REFUSED main moved to moved00, which ${NEXT} rebased does not contain: rebase ${NEXT} onto origin/main, push it and run merge again (main moved 4 times in 180 min of this merge, past its 180 min bound: run merge again)`]);
+  assert.deepEqual(fixture.err, [`REFUSED main moved to moved00, which ${NEXT} rebased does not contain: rebase ${NEXT} onto origin/main, push it and run merge again (main moved 4 times in 180 min of this merge's own time, past its 180 min bound: run merge again)`]);
   assert.equal(fixture.sweep.mock.callCount(), 0);
+});
+
+test('the wait in the host line for the share is left out of the bound, so a merge that waited past it still lands (T8152)', async () => {
+  const fixture = runFixture({ mainTip: MOVED, catchUp: [MOVED_AGAIN, MOVED_AGAIN, CAUGHT_UP] });
+  assert.equal(await runMerge(ARGS, waitingInLine(fixture)), 0, fixture.err.join('\n'));
+  assert.equal(fixture.catchUp.mock.callCount(), 3);
+  assert.equal(fixture.out.at(-1), 'MERGED #3 into main, now at main999');
+});
+
+test('a merge that waits in the host line is still refused once its own time reaches the bound (T8152)', async () => {
+  const fixture = runFixture({ mainTip: MOVED, catchUp: [MOVED_AGAIN] });
+  assert.equal(await runMerge(ARGS, waitingInLine(fixture)), 1);
+  assert.equal(fixture.catchUp.mock.callCount(), MERGE_MOVING_MS / HOUR);
+  assert.match(fixture.err.join('\n'), /main moved 4 times in 180 min of this merge's own time, past its 180 min bound/);
 });
 
 test('a merge main moves past five times lands, each clean catch-up going on with no count of moves (T5134)', async () => {
@@ -1570,11 +1601,11 @@ test('a head whose catch-up push lost to a merge landing meanwhile is caught up 
   assert.deepEqual(sweep.mock.calls.map(call => call.arguments[0]), [{ repo: REPO, head: NEXT, sha: REBASED }]);
 });
 
-test(`each move during a catch-up's push is caught up again, until one at ${MERGE_MOVING_MS / HOUR} h from the merge's start is refused (T4131, T5134)`, async () => {
+test(`each move during a catch-up's push is caught up again, until one at ${MERGE_MOVING_MS / HOUR} h of the merge's own time is refused (T4131, T5134)`, async () => {
   const fixture = runFixture({ mainTip: MOVED, catchUp: [MOVED_AGAIN] });
   assert.equal(await runMerge(ARGS, hourPerCatchUp(fixture)), 1);
   assert.equal(fixture.catchUp.mock.callCount(), MERGE_MOVING_MS / HOUR);
-  assert.deepEqual(fixture.err, [`REFUSED ${MOVED_AGAIN.kind === 'moved' ? MOVED_AGAIN.reason : ''} (main moved 4 times in 180 min of this merge, past its 180 min bound: run merge again)`]);
+  assert.deepEqual(fixture.err, [`REFUSED ${MOVED_AGAIN.kind === 'moved' ? MOVED_AGAIN.reason : ''} (main moved 4 times in 180 min of this merge's own time, past its 180 min bound: run merge again)`]);
   assert.equal(fixture.ghWrites.length, 0);
 });
 
