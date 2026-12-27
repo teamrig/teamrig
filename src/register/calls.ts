@@ -151,6 +151,7 @@ class CallReader {
         return before === undefined || after === undefined ? [] : this.statusRows(event, before);
       case 'moved':
       case 'imported':
+      case 'subtask':
         return [];
     }
   }

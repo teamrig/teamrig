@@ -54,6 +54,12 @@ describe('callRows: the leaders calls', () => {
     assert.deepEqual(rowsOf([create(9), update(10, 'lead', { priority: 2, title: 'Renamed', size: 3 })]), []);
   });
 
+  it('gives no row for a step a leader adds or closes, as no watched field changes (T5202)', () => {
+    const added: RegisterEvent = { v: EVENT_VERSION, type: 'subtask', id: 'T1', at: at(10), by: 'lead', action: 'add', n: 1, title: 'Write the specs' };
+    const done: RegisterEvent = { v: EVENT_VERSION, type: 'subtask', id: 'T1', at: at(11), by: 'lead', action: 'done', n: 1 };
+    assert.deepEqual(rowsOf([create(9), added, done]), []);
+  });
+
   it('skips a leader editing its own task, and a session that leads no one', () => {
     assert.deepEqual(rowsOf([create(9, { owner: 'lead' }), update(10, 'lead', { priority: 1 })]), []);
     assert.deepEqual(rowsOf([create(9), update(10, 'bravo', { priority: 1 })]), []);
