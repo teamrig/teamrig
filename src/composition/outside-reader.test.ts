@@ -19,6 +19,11 @@ describe('textReadingOf', () => {
     assert.deepEqual(await flagsOf('see https://github.com/acme/other'), ['repository']);
   });
 
+  it('knows no package and no site as yet, so each one is flagged', async () => {
+    assert.deepEqual(await flagsOf('```\nnpm install left-helper\n```'), ['package']);
+    assert.deepEqual(await flagsOf('see https://reset.example/tool'), ['link']);
+  });
+
   it("raises no flag for the footer another team's teamrig ends its posts with, and still flags any other comment", async () => {
     assert.deepEqual(await flagsOf(`It stops at once.\n\n${stampFooter()}`), []);
     assert.deepEqual(await flagsOf(`It stops at once.\n\n<!-- teamrig-stamp: and more -->\n${stampFooter()}`), ['unseen']);
