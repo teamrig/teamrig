@@ -183,6 +183,19 @@ describe('execGuardReply', () => {
     }
   });
 
+  it('reads a PowerShell script named teamrig as the CLI: its hidden subcommand, and the command it wraps', async () => {
+    assert.match((await verdict(powershell('teamrig.ps1 $G approve R1')))?.reason ?? '', /cannot tell whether it reviews a request, or as whom/);
+    for (const line of [
+      'teamrig.ps1 queue --what x -- teamrig exec approve R1 --session bravo',
+      'teamrig.ps1 --launcher-entry main queue --what x -- teamrig exec approve R1 --session bravo',
+    ]) {
+      const found = await verdict(powershell(line));
+      assert.equal(found?.decision, 'deny', line);
+      assert.match(found?.reason ?? '', /names --session bravo, but this tab is alpha's/, line);
+    }
+    assert.equal(await verdict(powershell('teamrig.ps1 list')), undefined);
+  });
+
   it('refuses a line whose shell reads its commands from a pipe, as they may review a request or act as the owner', async () => {
     const quiet = env();
     for (const payload of [

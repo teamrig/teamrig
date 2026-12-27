@@ -433,6 +433,7 @@ describe('evaluatePushes: where a push hides', () => {
       ['teamrig --launcher-entry main --launcher-event Stop queue --what x -- "git push origin main"', 'ask'],
       ['teamrig --launcher-entry main queue --what x -- git push origin feature', 'allow'],
       ['teamrig --launcher-entry $X queue --what x -- git push origin main', 'ask', 'doubt'],
+      ['teamrig.ps1 --launcher-entry main queue --what x -- git push origin main', 'ask'],
     ]);
   });
 

@@ -344,6 +344,11 @@ export function programName(text: string): string {
   return base.replace(/\.(?:exe|cmd|bat|com)$/, '');
 }
 
+/** True when `name`, as {@link programName} gives it, is teamrig's: its launcher, or a PowerShell script named as it. */
+export function isTeamrig(name: string): boolean {
+  return name === 'teamrig' || name === 'teamrig.ps1';
+}
+
 /** True when `word` is one of the kit launcher's own flags. */
 export function isLauncherFlag(word: ShellWord | undefined): boolean {
   return word !== undefined && !word.dynamic && LAUNCHER_FLAGS.has(word.text);
@@ -759,7 +764,7 @@ class LaunchReader {
     if (this.dialect !== 'powershell' && name === 'start') {
       return this.cmdStart(args);
     }
-    if (name === 'teamrig') {
+    if (isTeamrig(name)) {
       return this.teamrig(cliWords(args), head);
     }
     return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherConfig: this.otherConfig, loose: this.loose };

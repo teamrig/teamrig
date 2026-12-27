@@ -4,7 +4,7 @@ import type { ClientCheck } from '../exec/client-integrity.ts';
 import { placeProgram, placeScript, type ClientFile, type ClientInstalls, type ClientSearch, type WordAt } from '../exec/client-launch.ts';
 import { PACKAGE_STARTERS } from '../package-guard/packaged.ts';
 import { runsOf, type LineRuns, type OpaqueRun, type ProgramRun, type ProgramsContext } from '../package-guard/programs.ts';
-import { cliWords, isLauncherFlag, programName } from '../push-guard/launchers.ts';
+import { cliWords, isLauncherFlag, isTeamrig, programName } from '../push-guard/launchers.ts';
 import type { HookEvent, HookReply, SessionVariables } from '../ports/host/index.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { ghReadRefusals } from './gh-read-refusals.ts';
@@ -194,8 +194,8 @@ type GuardedCall = ReviewCall | PlainCall | UnreadableCall | OwnerCall | Setting
  */
 const CLI_ENTRY = /[\\/]cli[\\/](?:guard-)?main(?:\.[cm]?[jt]s)?$/i;
 
-/** A word that names the teamrig CLI, a package runner's version spec included: `teamrig`, `teamrig@latest`. */
-const TEAMRIG_SPEC = /^teamrig(?:@[^\\/]*)?$/;
+/** A package runner's version spec of the teamrig CLI: `teamrig@latest`. */
+const TEAMRIG_SPEC = /^teamrig@[^\\/]*$/;
 
 /**
  * The word that names a call's client: a program word (`teamrig`, `C:/kit/bin/teamrig`), the entry script a program
@@ -369,9 +369,13 @@ function clientIndexOf(all: readonly ShellWord[], start: number): number {
   return client;
 }
 
-/** True when a word written out names the teamrig CLI. */
+/** True when a word written out names the teamrig CLI, a package runner's version spec included. */
 function namesTeamrig(word: ShellWord | undefined): boolean {
-  return word !== undefined && !word.dynamic && TEAMRIG_SPEC.test(programName(word.text));
+  if (word === undefined || word.dynamic) {
+    return false;
+  }
+  const name = programName(word.text);
+  return isTeamrig(name) || TEAMRIG_SPEC.test(name);
 }
 
 /**
@@ -416,7 +420,7 @@ export function opaqueGuardedWords(run: OpaqueRun, guarded: (words: readonly She
 export function teamrigLaunchOf(run: ProgramRun, guarded: (words: readonly ShellWord[]) => boolean): TeamrigLaunch | undefined {
   const starter = PACKAGE_STARTERS.has(run.name) ? run.program : undefined;
   const runner = run.packageRunner ?? starter;
-  if (run.name === 'teamrig' || run.name === 'teamrig.ps1') {
+  if (isTeamrig(run.name)) {
     return { client: runner === undefined ? { kind: 'program', word: run.program } : { kind: 'runner', word: runner }, words: run.args };
   }
   const entry = run.args.findIndex((word) => CLI_ENTRY.test(word.text));
@@ -440,7 +444,7 @@ export function teamrigLaunchOf(run: ProgramRun, guarded: (words: readonly Shell
 
 /** True for a teamrig call whose subcommand is only known when it runs (`teamrig "$G" approve R1`), which the walker leaves unread. */
 export function hidesSubcommand(run: OpaqueRun): boolean {
-  return !run.program.dynamic && programName(run.program.text) === 'teamrig';
+  return !run.program.dynamic && isTeamrig(programName(run.program.text));
 }
 
 /**

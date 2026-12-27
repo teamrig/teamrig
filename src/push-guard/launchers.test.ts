@@ -315,6 +315,19 @@ describe('launch: the kit launcher’s own words before teamrig’s', () => {
     }
   });
 
+  it('reads a PowerShell script named teamrig as teamrig', () => {
+    expectLaunches(
+      [
+        ['teamrig.ps1 list --mine', 'program teamrig.ps1 list --mine'],
+        ['& "C:/kit/bin/teamrig.ps1" queue --what x -- git push origin main', 'program git push origin main'],
+        ['Teamrig.ps1 --launcher-entry main test -- git push origin main', 'program git push origin main'],
+        ['teamrig.ps1 $G approve R1', 'opaque: the teamrig subcommand it runs is only known when it runs'],
+        ['./other.ps1 queue --what x -- git push origin main', 'program ./other.ps1 queue --what x -- git push origin main'],
+      ],
+      'powershell',
+    );
+  });
+
   it('starts a runner’s own words at its subcommand', () => {
     const launched = launch(parseShell('teamrig --launcher-entry main queue --what x -- git push', 'bash').commands[0]?.words ?? [], 'bash');
     assert.ok(launched.kind === 'program');
