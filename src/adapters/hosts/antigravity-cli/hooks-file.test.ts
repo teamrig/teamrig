@@ -81,11 +81,12 @@ describe('antigravityHooksFile on the shipped hooks file', () => {
     );
   });
 
-  it('runs the guard entry for the handlers whose source names guard-main.js', () => {
+  it('runs the guard entry for the handlers whose source names guard-main.js, but the row of a tool agy lacks', () => {
     const guards = SHIPPED_TEXT.match(/dist\/cli\/guard-main\.js/gu)?.length ?? 0;
     assert.ok(guards > 0);
     const guardCommands = (group?.PreToolUse ?? []).flatMap((entry) => entry.hooks).filter((hook) => hook.command.includes('--launcher-entry guard-main '));
-    assert.equal(guardCommands.length, guards);
+    const lacking = skipped.filter((entry) => entry.reason === 'tool agy lacks').length;
+    assert.equal(guardCommands.length, guards - lacking);
   });
 
   it('runs a typed prompt’s hooks before each model call, as agy has no prompt event', () => {
