@@ -3956,7 +3956,7 @@ answered.
 
 Every document carries:
 
-- `interface`: the interface version that wrote it (`1.26`). Ignore fields you do not know: a minor version adds some.
+- `interface`: the interface version that wrote it (`1.27`). Ignore fields you do not know: a minor version adds some.
 - `document`: its name.
 - `revision`: 16 characters that stay the same while the files the document is read from, what you asked and the
   teamrig version stay the same. Compare it with the one you hold to know whether to draw again; it has no other
@@ -3991,7 +3991,7 @@ rest), and `cuts`. Since interface 1.6 each task also has:
 - `decided`: `{ "by", "at", "note" }`, the decision recorded on the task (`update --decided`) until its owner sets
   its next status, else `null`. Since interface 1.17 it also has `of`, the leader whose own decision wait it answered;
   without `of` it is the owner's decision.
-- `subtasks` (since interface 1.25): its [numbered steps](#teamrig-subtask-add), done and dropped ones too, each
+- `subtasks` (since interface 1.27): its [numbered steps](#teamrig-subtask-add), done and dropped ones too, each
   `{ "n", "title", "status", "at", "by" }`: `n` is its number inside the task (`T5.2` is `n` 2), `status` is `open`,
   `done` or `dropped`, and `at` and `by` say when and by whom that was last set. Empty when it has none; a minor version
   may add a status. A title's cut is named `subtasks.<n>.title`.
@@ -4113,7 +4113,7 @@ with `--task T<id>`; `--owner` does not narrow it.
     records a decision on the task: the owner's on its card, or, with `decidedOf` (interface 1.17), the named leader's
     answer to the task's wait on its own decision).
   - `moved`: the task went to the team `to` names; its later events are in that team's register.
-  - `subtask` (since interface 1.25): one of its numbered steps changed. `action` is `add`, `done`, `drop` or
+  - `subtask` (since interface 1.27): one of its numbered steps changed. `action` is `add`, `done`, `drop` or
     `reopen`, `n` the step's number inside the task, and `title` its text on an `add`, else `null`.
 - `cuts`: each text cut for matching a secret shape, as `{ "id", "field", "shape" }`: `id` is the event, as the
   task's id, `#` and the event's place in `events` counted from 0 (`T12#3`), and `field` the text within it, such
