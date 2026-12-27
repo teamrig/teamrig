@@ -47,7 +47,7 @@ describe('teamrig issue open T<n> (T3444)', () => {
     assert.deepEqual(gh.ran.map(sentOf), [
       {
         args: ['api', 'repos/acme/web/issues', '-X', 'POST', '--input', '-'],
-        input: JSON.stringify({ title: 'Add a health check', body: withStampFooter('A probe the load balancer reads.'), labels: ['bug', 'p2'] }),
+        input: JSON.stringify({ title: 'Add a health check', body: withStampFooter('A probe the load balancer reads.', undefined, 'app'), labels: ['bug', 'p2'] }),
       },
     ]);
     assert.equal(refIn(kit), 'gh:acme/web#1');
