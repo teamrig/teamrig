@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { toolCallShape } from '../adapters/hosts/claude-code/tool-call.ts';
 import { DEFAULT_GUARDS } from '../config/defaults.ts';
 import { CONFIG_LIMITS } from '../config/limits.ts';
 import { isRecord, isStringArray } from '../core/guards.ts';
@@ -24,6 +25,19 @@ const SET_ONLY: ReadonlyMap<string, string> = new Map([
 
 /** The PreToolUse hooks left on the plain CLI, each with why failing open is its safe side. */
 const UNWRAPPED: ReadonlyMap<string, string> = new Map([['tab-status', 'paints the tab title; it never answers for a call']]);
+
+/** Claude Code's own tools by name: one it adds joins this list, and the shell tools below when it runs a command line. */
+const CLAUDE_TOOLS = [
+  'Agent', 'AskUserQuestion', 'Bash', 'CronCreate', 'CronDelete', 'CronList', 'Edit', 'EnterPlanMode', 'EnterWorktree', 'ExitPlanMode', 'ExitWorktree',
+  'Glob', 'Grep', 'Monitor', 'MultiEdit', 'NotebookEdit', 'PowerShell', 'Read', 'ScheduleWakeup', 'SendMessage', 'Skill', 'Task', 'TaskStop',
+  'ToolSearch', 'WebFetch', 'WebSearch', 'Workflow', 'Write',
+] as const;
+
+/** Those of {@link CLAUDE_TOOLS} that hand a shell the text the model wrote. */
+const CLAUDE_SHELL_TOOLS: readonly string[] = ['Bash', 'Monitor', 'PowerShell'];
+
+/** The guards that read a command line, which every shell tool gets. */
+const SHELL_GUARDS = ['push-guard', 'package-guard', 'secret-guard', 'db-write-guard', 'exec-guard', 'pass-record-guard', 'install-guard', 'service-role-guard'];
 
 /** Node.js starting and loading the runner before its time limit starts counting: long, as a loaded host needs many seconds for it. */
 const START_MARGIN_MS = 20_000;
@@ -162,6 +176,18 @@ describe("the plugin's hooks.json and the guard runner", () => {
     const notOnMonitor = new Set([...SET_ONLY.keys(), 'picker-guard']);
     assert.deepEqual(guardsOn('Monitor'), guardsOn('Bash').filter((guard) => !notOnMonitor.has(guard)));
     assert.ok(guardsOn('Monitor').includes('push-guard'));
+  });
+
+  it('reads each Claude Code tool that runs shell text as a shell call and runs every shell guard on it, and no other tool so (T7670)', async () => {
+    const before = (await manifestHooks()).filter(({ event }) => event === 'PreToolUse');
+    const { normalize } = toolCallShape('linux');
+    const readAsShell = CLAUDE_TOOLS.filter((tool) => normalize(tool, { command: 'ls' }).kind === 'shell');
+    const guarded = CLAUDE_TOOLS.filter((tool) => {
+      const guards = new Set(before.filter(({ matcher }) => (matcher ?? '').split('|').includes(tool)).flatMap(({ guards: named }) => named));
+      return SHELL_GUARDS.every((guard) => guards.has(guard));
+    });
+    assert.deepEqual(readAsShell, CLAUDE_SHELL_TOOLS);
+    assert.deepEqual(guarded, CLAUDE_SHELL_TOOLS);
   });
 
   it('uses the runner on PreToolUse hooks only, where a block stops one tool call', async () => {
