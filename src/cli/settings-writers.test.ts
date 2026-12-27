@@ -118,22 +118,25 @@ describe('settings writers where an agent runs them (T3083)', () => {
 
 /** Every person writer, as its words: `key add`. */
 const PERSON_RUNS = [...PERSON_WRITERS].flatMap(([group, { actions }]) => [...actions].map((action) => `${group} ${action}`));
+/** Those the CLI has a command for. */
+const PERSON_COMMANDS = PERSON_RUNS.filter((command) => COMMAND_EFFECTS[command] !== undefined);
 
 describe('person writers where an agent runs them (T5234)', () => {
-  it('names key add and key remove, and no read of the key group', () => {
-    assert.deepEqual(PERSON_RUNS, ['key add', 'key remove']);
+  it('names the writes of the key and relay groups, and no read of either', () => {
+    assert.deepEqual(PERSON_RUNS, ['key add', 'key remove', 'relay pair', 'relay join', 'relay accept', 'relay revoke', 'relay use', 'relay issuer']);
+    assert.deepEqual(PERSON_COMMANDS, ['key add', 'key remove']);
     for (const command of PERSON_RUNS) {
       assert.ok(isPersonWriter(command), command);
       assert.equal(isSettingsWriter(command), false, command);
     }
-    for (const command of ['key', 'key list', 'key check', 'key add acme', 'permissions trim']) {
+    for (const command of ['key', 'key list', 'key check', 'key add acme', 'relay', 'relay status', 'permissions trim']) {
       assert.equal(isPersonWriter(command), false, command);
     }
   });
 
   it('refuses each one under CLAUDECODE with no --yes before it loads, naming the person\'s own terminal', async () => {
     const kit = new CliHarness();
-    for (const command of PERSON_RUNS) {
+    for (const command of PERSON_COMMANDS) {
       const result = await kit.run([...command.split(' '), 'acme'], UNDER_CLAUDE_CODE);
       assert.deepEqual([result.code, result.stdout], [EXIT.refused, [`REFUSED ${personWriteRefusal(command, 'CLAUDECODE')}`]], command);
     }
@@ -146,7 +149,7 @@ describe('person writers where an agent runs them (T5234)', () => {
 
   it("refuses each one on a host that tells no agent's run from the person's", async () => {
     const kit = new CliHarness();
-    for (const command of PERSON_RUNS) {
+    for (const command of PERSON_COMMANDS) {
       const result = await kit.run([...command.split(' '), 'acme'], { host: NO_MARK_HOST });
       assert.deepEqual(
         [result.code, result.stdout],
@@ -173,6 +176,13 @@ describe('person writers where an agent runs them (T5234)', () => {
       const result = await kit.run([...argv], { env, credentials: store, keys: { keeper: store, terminal: new FakeTerminal(false) } });
       assert.equal(refusedHere(result.stdout), false, argv.join(' '));
     }
+  });
+
+  it("says what a relay command changes, before the CLI has one (T7812)", () => {
+    assert.equal(
+      agentWriteRefusal('relay pair', 'CLAUDECODE'),
+      "`teamrig relay pair` changes which machines this one trusts or which relay carries its mail, a person's own act, so it is refused where an agent runs it (CLAUDECODE is set: an agent's tool call, a script it runs or a hook); the person runs it in their own terminal.",
+    );
   });
 
   it('dispatches a refusal by group', () => {

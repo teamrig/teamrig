@@ -103,14 +103,23 @@ interface PersonWriter {
 
 /**
  * The commands that write on every run, with no preview: saving or removing a key in the host's credential store
- * (`key add`, `key remove`). Their own check, a terminal on both ends, passes a session that fakes one with a pty
- * wrapper (security T5226 N-b), but the host's mark is still set there: so, like a settings writer's write, they are
- * refused where an agent's host runs them and on a host that tells no such run from the person's, and the exec guard
- * refuses a tool call that runs one (T5234). They read the key from the person's own typing, so `/teamrig`, which the
- * mod runs with no terminal, cannot run them either: the person's own terminal is their one route. Keyed by group.
+ * (`key add`, `key remove`), and choosing whom this machine trusts over the relay (`relay pair`, `join`, `accept`,
+ * `revoke`) or which relay and issuer it uses (`relay use`, `relay issuer`, T7812). Their own check, a terminal on both
+ * ends, passes a session that fakes one with a pty wrapper (security T5226 N-b), but the host's mark is still set there:
+ * so, like a settings writer's write, they are refused where an agent's host runs them and on a host that tells no such
+ * run from the person's, and the exec guard refuses a tool call that runs one (T5234). They read the key or the pairing
+ * words from the person's own typing, so `/teamrig`, which the mod runs with no terminal, cannot run them either: the
+ * person's own terminal is their one route. Keyed by group.
  */
 export const PERSON_WRITERS: ReadonlyMap<string, PersonWriter> = new Map([
   ['key', { actions: new Set(['add', 'remove']), effect: "saves or removes a key in the host's credential store, a person's own act" }],
+  [
+    'relay',
+    {
+      actions: new Set(['pair', 'join', 'accept', 'revoke', 'use', 'issuer']),
+      effect: "changes which machines this one trusts or which relay carries its mail, a person's own act",
+    },
+  ],
 ]);
 
 /** True when the command (its words joined, `key add`) is a person writer. */

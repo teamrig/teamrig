@@ -555,6 +555,13 @@ describe('execGuardReply', () => {
       [bash('$T key add acme'), 'key add'],
       [bash('./renamed key add acme'), 'key add'],
       [bash('teamrig key "$WHAT" acme'), 'key'],
+      [bash('teamrig relay pair'), 'relay pair'],
+      [powershell('teamrig relay join'), 'relay join'],
+      [bash('$T relay accept'), 'relay accept'],
+      [bash("bash -c 'teamrig relay revoke laptop'"), 'relay revoke'],
+      [bash('./renamed relay use relay.example.com'), 'relay use'],
+      [bash(`node ${INSTALL}/dist/cli/main.js relay issuer example`), 'relay issuer'],
+      [bash('teamrig relay "$WHAT"'), 'relay'],
     ] as const) {
       const found = await verdict(payload, quiet);
       assert.equal(found?.decision, 'deny', JSON.stringify(payload));
@@ -588,6 +595,8 @@ describe('execGuardReply', () => {
       'teamrig key check acme',
       './other ssh-key add k.pub',
       'echo "teamrig key add acme"',
+      'teamrig relay status',
+      'echo "teamrig relay pair"',
     ]) {
       assert.equal(await verdict(bash(line), quiet), undefined, line);
     }
