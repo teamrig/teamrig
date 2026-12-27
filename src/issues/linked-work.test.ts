@@ -7,7 +7,7 @@ import { checkBranch, linkedWorkMode, outcomeOf, verdictLines, type BranchCheck,
 import { parseRef } from './ref.ts';
 
 const EXEMPT = ['dependabot[bot]'];
-const CONNECTOR: LinkedWorkConfig = { tracker: 'connector', connector: 'desk', mode: 'refuse', exemptAuthors: EXEMPT };
+const CONNECTOR: LinkedWorkConfig = { tracker: 'desk', mode: 'refuse', exemptAuthors: EXEMPT };
 const REGISTER: LinkedWorkConfig = { tracker: 'register', exemptAuthors: EXEMPT };
 const PLACES = ['acme/web'];
 const BRANCH = 'feat/t3-x';

@@ -3420,12 +3420,12 @@ describe('parseConfig: the owner decision batches', () => {
 
 describe('parseConfig: linked work (T3316)', () => {
   const GITHUB = { github: { repos: ['acme/web'] } };
-  const ON_GITHUB = { tracker: 'connector', connector: 'github' };
+  const ON_GITHUB = { tracker: 'github' };
 
   it('takes the id of a connector the team has a section for, and never guesses one from the sections', () => {
     const connectors = { jira: {}, register: {} };
     const set = parseConfig({ ...ROSTER, connectors, linkedWork: { tracker: 'jira' } });
-    assert.deepEqual([set.issues, set.config.linkedWork], [[], { tracker: 'connector', connector: 'jira', exemptAuthors: DEFAULT_LINKED_WORK_EXEMPT_AUTHORS }]);
+    assert.deepEqual([set.issues, set.config.linkedWork], [[], { tracker: 'jira', exemptAuthors: DEFAULT_LINKED_WORK_EXEMPT_AUTHORS }]);
     assert.equal(parseConfig({ ...ROSTER, connectors }).config.linkedWork.tracker, 'register');
     assert.equal(parseConfig({ ...ROSTER, ...GITHUB, connectors, linkedWork: { tracker: 'register' } }).config.linkedWork.tracker, 'register', 'the word wins over a connector of that id');
   });
@@ -3465,7 +3465,7 @@ describe('parseConfig: linked work (T3316)', () => {
     assert.match(missing.issues[0]?.message ?? '', /^is required with tracker: pattern/);
     for (const pattern of ['[A-Z', 'a)|(b', 'x'.repeat(201)]) {
       const bad = parseConfig({ ...ROSTER, ...GITHUB, linkedWork: { tracker: 'pattern', pattern } });
-      assert.deepEqual([paths(bad.issues), bad.config.linkedWork.tracker], [['linkedWork.pattern'], 'connector'], pattern);
+      assert.deepEqual([paths(bad.issues), bad.config.linkedWork.tracker], [['linkedWork.pattern'], 'github'], pattern);
     }
   });
 

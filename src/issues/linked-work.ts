@@ -58,7 +58,7 @@ export interface BranchCheck {
   readonly branch: string;
   readonly config: LinkedWorkConfig;
   readonly register: RegisterRead;
-  /** Called only for a `connector` tracker, once the task is known, so no other check loads a connector. */
+  /** Called only for a connector's tracker, once the task is known, so no other check loads a connector. */
   readonly trackerOf: (connector: string) => Promise<TrackerBuild>;
 }
 
@@ -90,14 +90,10 @@ export async function checkBranch(check: BranchCheck): Promise<LinkedWorkVerdict
   if (task === undefined) {
     return { kind: 'unknown-task', branch, task: id };
   }
-  switch (config.tracker) {
-    case 'register':
-      return { kind: 'linked', task: id, item: id };
-    case 'connector':
-      return connectorItem(check, id, task, config.connector);
-    case 'pattern':
-      return patternItem(branch, id, task, config.pattern);
+  if (config.pattern !== undefined) {
+    return patternItem(branch, id, task, config.pattern);
   }
+  return config.tracker === 'register' ? { kind: 'linked', task: id, item: id } : connectorItem(check, id, task, config.tracker);
 }
 
 /** The task's issue, read live: it must be an issue, not a pull request, that lives in one of the tracker's places now. */

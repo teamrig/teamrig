@@ -3195,20 +3195,20 @@ function parseLinkedWork(read: ConfigReader, raw: JsonRecord, listsRepos: boolea
   const kind = read.optionalString(raw, 'tracker', path, linkedWorkTrackerCheck(connectors));
   const pattern = read.optionalString(raw, 'pattern', path, LINKED_WORK_PATTERN);
   const link = read.optionalString(raw, 'link', path, LINKED_WORK_LINK);
-  const fallback: LinkedWorkTracker = listsRepos ? { tracker: 'connector', connector: CODE_HOST_TRACKER } : { tracker: 'register' };
+  const fallback: LinkedWorkTracker = { tracker: listsRepos ? CODE_HOST_TRACKER : 'register' };
   let tracker: LinkedWorkTracker = fallback;
   if (kind === 'pattern') {
     if (pattern !== undefined) {
       tracker = { tracker: 'pattern', pattern, ...(link === undefined ? {} : { link }) };
     } else if (raw['pattern'] === undefined) {
-      read.report(`${path}.pattern`, `is required with tracker: pattern; the tracker takes the default, ${fallback.tracker === 'connector' ? fallback.connector : fallback.tracker}`);
+      read.report(`${path}.pattern`, `is required with tracker: pattern; the tracker takes the default, ${fallback.tracker}`);
     }
   } else {
     for (const key of ['pattern', 'link'].filter((name) => raw[name] !== undefined)) {
       read.report(`${path}.${key}`, 'is read only with tracker: pattern; delete it or set the tracker');
     }
     if (kind !== undefined) {
-      tracker = kind === 'register' ? { tracker: 'register' } : { tracker: 'connector', connector: kind };
+      tracker = { tracker: kind };
     }
   }
   const { maxItems, maxLength } = CONFIG_LIMITS.linkedWorkExemptAuthors;

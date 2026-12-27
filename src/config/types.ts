@@ -1926,13 +1926,16 @@ export function linkedWorkPattern(pattern: string): RegExp {
 }
 
 /**
- * Where a change's work item lives, as the gate reads it: `linkedWork.tracker` resolved at parse to the team's register,
- * the tracker of a connector (the key holds its id; unset, the code host's when the team lists repositories, else the
- * register), or ids a pattern matches. A `pattern` tracker always carries its pattern, so none is ever checked without one.
+ * Where a change's work item lives, in the config file's own shape: `linkedWork.tracker` resolved at parse to `register`,
+ * a connector's id (unset, the code host's when the team lists repositories, else the register), or `pattern`. A `pattern`
+ * tracker always carries its pattern and no other does, so a set pattern tells it apart and none is checked without one.
  */
 export type LinkedWorkTracker =
-  | { readonly tracker: 'register' }
-  | { readonly tracker: 'connector'; readonly connector: string }
+  | {
+      /** `register`, or the id of the connector whose tracker holds the items. */
+      readonly tracker: string;
+      readonly pattern?: undefined;
+    }
   | {
       readonly tracker: 'pattern';
       /** An item id's form, matched whole: teamrig anchors it. */
