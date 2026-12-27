@@ -38,21 +38,29 @@ export function restrictionOf(config, id) {
     return { ...(sandbox === undefined ? {} : { sandbox }), ...(approval === undefined ? {} : { approval }), ...(network === undefined ? {} : { network }) };
 }
 /**
- * What the team config itself sets for the session (`launch.<id>`), without the lead's defaults: the restore reopens a
+ * What the team config itself sets for the session (`launch.<id>`), without any default: the restore reopens a
  * session on an effort set here, and on the level it last ran at otherwise (T2440).
  */
 export function ownLaunchOf(config, id) {
     // By its own keys only, so an id such as `constructor` never reads the object's prototype.
     return Object.entries(config.launch).find(([key]) => key === id)?.[1] ?? {};
 }
+/** The team's default model and effort (`open.model`, `open.effort`), each only when it is set. */
+export function teamLaunchOf({ open }) {
+    return { ...(open.model === undefined ? {} : { model: open.model }), ...(open.effort === undefined ? {} : { effort: open.effort }) };
+}
 /**
- * The model and effort a session starts on: its own `launch` entry, and for the lead `leadDefault` (the host's lead
- * default, src/cli/host.ts `leadLaunchOf`) under each key the entry leaves unset. Other sessions leave unset keys to
- * the host.
+ * The model and effort a session starts on, each key on its own: its `launch` entry's, else the team's
+ * (`teamLaunchOf`), else for the lead `leadDefault` (the host's lead default, src/cli/host.ts `leadLaunchOf`). A key
+ * none sets is left to the host. An entry's model `default` counts as set, so a session on another AI CLI than the
+ * rest keeps its host's own model.
  */
 export function launchOf(config, id, leadDefault) {
-    const own = ownLaunchOf(config, id);
-    return config.roles.lead === id ? { ...leadDefault, ...own } : own;
+    return { ...(config.roles.lead === id ? leadDefault : {}), ...teamLaunchOf(config), ...ownLaunchOf(config, id) };
+}
+/** The config key a session's model comes from, for a line that says which one to fix. */
+export function launchModelKey(config, id) {
+    return ownLaunchOf(config, id).model === undefined && config.open.model !== undefined ? 'open.model' : `launch.${id}.model`;
 }
 /**
  * The terminal a session opens in when no `--terminal` names one: its own `launch.<id>.terminal`, else the team's

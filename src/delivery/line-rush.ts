@@ -1,5 +1,5 @@
 import { BurstLog } from '../budget/burst-log.ts';
-import { activeRush } from '../budget/burst.ts';
+import { activeRush } from '../budget/burst-record.ts';
 import type { Files } from '../core/files.ts';
 import type { Clock } from '../core/lock.ts';
 import { rushGoalOf } from '../wake/rush-asks.ts';

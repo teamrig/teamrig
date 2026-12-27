@@ -7,6 +7,7 @@ import { KIT_VERSION } from '../../core/version.ts';
 import { AdoptedError, CLAIM_FORMAT, claimsDirOf, listClaims, writeClaim, type Claim } from '../../delivery/claims.ts';
 import { DETACHED_COMMANDS, isDetachedCommand, parseRunRecord, RUN_RECORD_SUFFIX, runRecordPathOf, type DetachedCommand } from '../../delivery/detached-runs.ts';
 import { claimParked, hasParked, park, parkedDirOf, parkedPathOf, parseParked, type HoldStep, type ParkedStep, type RunPending } from '../../delivery/parked.ts';
+import type { RunInProcess } from '../../delivery/host-lock.ts';
 import { readRunEnd } from '../../delivery/run-ends.ts';
 import { parseArgs, UsageError, type ParsedArgs } from '../args.ts';
 import { childEnvOf } from '../host.ts';
@@ -49,6 +50,9 @@ export type DetachedRunners = Readonly<Record<DetachedCommand, DetachedRunner>>;
 
 /** Takes one sample of the host lock's line and stores it (`LineSamples.add`), given in by the queue command. */
 export type LineSampler = () => Promise<void>;
+
+/** Takes the tickets of `runs`, as the dispatchers they were adopted from hold them, out of the host lock's line (T7971), given in by the queue command. */
+export type LineLeaver = (runs: readonly RunInProcess[]) => Promise<void>;
 
 /**
  * A sampler that runs `sample` at most once every {@link LINE_SAMPLE_EVERY_MS}, and tells only its first failure in
@@ -542,6 +546,24 @@ export async function adoptWaitingSteps(runtime: CliRuntime, dir: string): Promi
 }
 
 /**
+ * Takes the old copy of each step in `adopted` out of the host lock's line (T7971): its dispatcher may live on for as
+ * long as a step of its own runs, and the copy would hold a second place meanwhile. Called once the old claim is gone,
+ * so the old run finds it is no longer its step's and ends without recording that the step was withdrawn. A failure
+ * is said in the log and stops nothing: the old copy then lets its turn go when it comes, as its claim is gone.
+ */
+async function leaveOldPlaces(runtime: CliRuntime, adopted: readonly AdoptedStep[], leave: LineLeaver): Promise<void> {
+  const runs = adopted.flatMap(({ step, from }) => (from === undefined ? [] : [{ pid: from, run: step.id }]));
+  if (runs.length === 0) {
+    return;
+  }
+  try {
+    await leave(runs);
+  } catch (error) {
+    runtime.out.stdout(`could not take ${runs.length} adopted step(s) out of their old place in the line: ${errorMessage(error)}`);
+  }
+}
+
+/**
  * Stops each dispatcher in `from` that this one adopted steps from (T7748), once no claim or run record of the
  * detached folder `dir` names it: its adopted runs then wait in it for nothing, as their records name the adopter.
  * One still running a step of its own, or holding a claim not adopted, is left until it holds none. A pid that ended
@@ -636,9 +658,10 @@ async function dropOwnWait(runtime: CliRuntime, dir: string): Promise<void> {
  * each poll it adopts the steps an older teamrig's live dispatcher claims while their runs still wait for their turn,
  * runs them under the same id and log at their first place in the line, and stops that dispatcher once nothing names
  * it, so an older dispatcher's waiting steps never wait on its retiring. Given `sample`, it samples the host lock's
- * line once a minute while it holds the folder (T4266).
+ * line once a minute while it holds the folder (T4266). Given `leave`, it takes each adopted step's old copy out of the
+ * line before it runs the step (T7971).
  */
-export async function dispatch(runtime: CliRuntime, dir: string, runners: DetachedRunners, sample?: LineSampler): Promise<ExitCode> {
+export async function dispatch(runtime: CliRuntime, dir: string, runners: DetachedRunners, sample?: LineSampler, leave?: LineLeaver): Promise<ExitCode> {
   const failedStops = new Set<number>();
   await retireOlderDispatchers(runtime, dir, failedStops);
   if (!(await holdFolder(runtime, dir)) && !(await awaitHandOver(runtime, dir, failedStops))) {
@@ -664,7 +687,11 @@ export async function dispatch(runtime: CliRuntime, dir: string, runners: Detach
   let handedTo: DispatcherRecord | undefined;
   for (;;) {
     if (handedTo === undefined) {
-      for (const adopted of await adoptWaitingSteps(runtime, dir)) {
+      const taken = await adoptWaitingSteps(runtime, dir);
+      if (leave !== undefined) {
+        await leaveOldPlaces(runtime, taken, leave);
+      }
+      for (const adopted of taken) {
         if (adopted.from !== undefined) {
           adoptedFrom.add(adopted.from);
         }

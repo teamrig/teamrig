@@ -118,3 +118,62 @@ describe('teamrig github advisory collaborators (T7373)', () => {
     assert.deepEqual(none.stdout, ['OFF no repository to read: list them as "owner/name" under github.repos in the team config; nothing was read or written']);
   });
 });
+
+describe('teamrig github advisory accept (T7616)', () => {
+  /** The state of each advisory acme/web holds now, by id. */
+  function statesOf(gh: FakeGh): Record<string, string> {
+    return Object.fromEntries(gh.advisoriesOf('acme/web').map((advisory) => [advisory.id, advisory.state]));
+  }
+
+  it('previews the report to accept, reading only, and writes nothing anywhere', async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    const log = kit.files.get(EVENTS_PATH);
+    const gh = advisoryGh();
+    const result = await kit.run(['github', 'advisory', 'accept', '--advisory', TRIAGE.id], { ...AS_ALPHA, gh });
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    assert.deepEqual(result.stdout, [
+      READ_LOGIN,
+      'ACCEPT acme/web GHSA-jmpq-rvwx-2345 (triage to draft): Hook: read every path',
+      'PREVIEW nothing was written; teamrig github advisory accept --advisory GHSA-jmpq-rvwx-2345 --repo acme/web --yes accepts it',
+    ]);
+    assert.equal(statesOf(gh)[TRIAGE.id], 'triage');
+    assert.equal(kit.files.get(EVENTS_PATH), log);
+  });
+
+  it("refuses alpha's --yes without --task, and with a task its lead approved for another advisory", async () => {
+    const bare = await approvedKit(`accept ${TRIAGE.id}`);
+    const gh = advisoryGh();
+    const noTask = await bare.run(['github', 'advisory', 'accept', '--advisory', TRIAGE.id, '--yes'], { ...AS_ALPHA, gh });
+    assert.equal(noTask.code, EXIT.usage);
+    const other = await approvedKit(`accept ${DRAFT.id}`);
+    const wrong = await other.run(['github', 'advisory', 'accept', '--advisory', TRIAGE.id, '--yes', '--task', 'T1'], { ...AS_ALPHA, gh });
+    assert.equal(wrong.code, EXIT.refused);
+    assert.match(wrong.stdout.join('\n'), /the approval of T1 does not name GHSA-jmpq-rvwx-2345: .*nothing was read or written/u);
+    assert.deepEqual(gh.ran, []);
+  });
+
+  it('accepts the report on the task its lead approved naming it, and a rerun leaves the draft as it is', async () => {
+    const kit = await approvedKit(`accept ${TRIAGE.id}`);
+    const gh = advisoryGh();
+    const accept = ['github', 'advisory', 'accept', '--advisory', TRIAGE.id, '--yes', '--task', 'T1'];
+    const result = await kit.run(accept, { ...AS_ALPHA, gh });
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    assert.deepEqual(result.stdout, [WRITE_LOGIN, 'ACCEPT acme/web GHSA-jmpq-rvwx-2345 (triage to draft): Hook: read every path', 'WROTE GHSA-jmpq-rvwx-2345 accepted as a draft']);
+    assert.deepEqual(statesOf(gh), { [DRAFT.id]: 'draft', [TRIAGE.id]: 'draft', [PUBLISHED.id]: 'published' });
+    const again = await kit.run(accept, { ...AS_ALPHA, gh });
+    assert.equal(again.code, EXIT.ok);
+    assert.deepEqual(again.stdout.slice(-1), ['UNCHANGED acme/web GHSA-jmpq-rvwx-2345: already a draft: Hook: read every path']);
+  });
+
+  it('exits 1 for an advisory no listed repository holds open, and when the accept fails', async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    const missing = await kit.run(['github', 'advisory', 'accept', '--advisory', PUBLISHED.id], { ...AS_LEAD, gh: advisoryGh() });
+    assert.equal(missing.code, EXIT.failed);
+    assert.deepEqual(missing.stdout.slice(-1), ['FAILED no open advisory GHSA-6789-cfgh-jmpq (in triage or a draft) in acme/web that this access can see']);
+    const gh = advisoryGh().failsWrite({ end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Server Error (HTTP 502)\n' });
+    const failed = await kit.run(['github', 'advisory', 'accept', '--advisory', TRIAGE.id, '--yes'], { ...AS_LEAD, gh });
+    assert.equal(failed.code, EXIT.failed);
+    assert.match(failed.stdout.join('\n'), /^FAILED acme\/web: /mu);
+    assert.equal(statesOf(gh)[TRIAGE.id], 'triage');
+  });
+});

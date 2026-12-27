@@ -1,7 +1,7 @@
 import type { Files } from '../core/files.ts';
 import { isNonNegativeInteger, isStringArray, stringField, type JsonRecord } from '../core/guards.ts';
 import { assertWritable, parseJsonl, toJsonlLine, VERSION_FIELD } from '../core/jsonl.ts';
-import { isBurstKind, type Burst, type BurstEnd, type BurstRecord } from './burst.ts';
+import { isBurstKind, type Burst, type BurstEnd, type BurstRecord } from './burst-record.ts';
 
 /**
  * The team's append-only log of bursts, `<state>/usage/bursts.jsonl`, oldest first: each burst the lead

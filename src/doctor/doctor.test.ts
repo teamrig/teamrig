@@ -384,6 +384,10 @@ describe('doctorFindings of launch entries', () => {
     assert.deepEqual(lines(input({ launches })), [
       'WARN launch-model app-alpha (session alpha) launches on model gpt-5, which this host does not run (not a model this host runs): `open` refuses it until launch.alpha.model is fixed in the team config',
     ]);
+    const [line] = lines(input({ launches: launches.map((launch) => ({ ...launch, modelKey: 'open.model' })) }));
+    assert.match(line ?? '', /`open` refuses it until open\.model is fixed in the team config$/, "the team's key when the model came from it");
+    const [effort] = lines(input({ launches: [{ id: 'alpha', launch: { model: 'opus' }, modelKey: 'open.model' }] }));
+    assert.match(effort ?? '', /^WARN launch-effort .*: set open\.effort in the team config$/);
   });
 
   it('names a renamed session by its current name', () => {

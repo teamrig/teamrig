@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { OpenAdvisory } from '../../issues/advisories.ts';
 import { FakeAdvisories } from '../../testing/fake-advisories.ts';
 import { testTask } from '../../testing/task.ts';
-import { addRefusal, collaboratorsOn, type CollaboratorRun } from './advisory.ts';
+import { acceptOn, approvalRefusal, collaboratorsOn, type AcceptRun, type CollaboratorRun } from './advisory.ts';
 
 const REPO = 'acme/web';
 const OPEN: OpenAdvisory = { id: 'GHSA-aaaa-aaaa-aaaa', summary: 'A report\u001b[2J', state: 'triage', collaborators: { users: ['ann'], teams: ['core'] } };
@@ -62,17 +62,79 @@ describe('github advisory collaborators: the approval an add needs (T7373)', () 
     waits: [{ kind: 'approval', who: 'lead' }],
     answer: { verdict: 'approved', by: 'lead', at: '2030-01-07T11:00:00.000Z', note: 'ok to add Dave on the open advisories' },
   });
-  const check = { id: 'T9', task: approved, caller: 'gh', approvers: ['lead'], login: 'dave' };
+  const check = { id: 'T9', task: approved, caller: 'gh', approvers: ['lead'], named: 'dave', act: 'add dave' };
 
   it('lets an add go on the caller task its leader approved naming the login, and a leaderless caller alone', () => {
-    assert.equal(addRefusal(check), undefined);
-    assert.equal(addRefusal({ ...check, task: undefined, approvers: [] }), undefined);
+    assert.equal(approvalRefusal(check), undefined);
+    assert.equal(approvalRefusal({ ...check, task: undefined, approvers: [] }), undefined);
   });
 
   it('refuses a missing task, another session task, no approval and an approval naming another login', () => {
-    assert.equal(addRefusal({ ...check, task: undefined }), 'T9 is no task in the register: give --task a task of yours approved to add dave');
-    assert.equal(addRefusal({ ...check, caller: 'other' }), "T9 is gh's task, not other's: give --task one of your own");
-    assert.equal(addRefusal({ ...check, task: { ...approved, answer: null } }), 'T9 has no approval of lead: set it waiting approval:lead with a note naming dave');
-    assert.equal(addRefusal({ ...check, login: 'eve' }), 'the approval of T9 does not name eve: ask for an approval naming that login');
+    assert.equal(approvalRefusal({ ...check, task: undefined }), 'T9 is no task in the register: give --task a task of yours approved to add dave');
+    assert.equal(approvalRefusal({ ...check, caller: 'other' }), "T9 is gh's task, not other's: give --task one of your own");
+    assert.equal(approvalRefusal({ ...check, task: { ...approved, answer: null } }), 'T9 has no approval of lead: set it waiting approval:lead with a note naming dave');
+    assert.equal(approvalRefusal({ ...check, named: 'eve', act: 'add eve' }), 'the approval of T9 does not name eve: ask for an approval naming eve');
+  });
+});
+
+describe('github advisory accept: one repository (T7616)', () => {
+  function acceptRun(host: FakeAdvisories, overrides: Partial<AcceptRun> = {}): { run: AcceptRun; said: string[] } {
+    const said: string[] = [];
+    return { run: { advisories: host, repo: REPO, id: OPEN.id, write: true, say: (line) => said.push(line), ...overrides }, said };
+  }
+
+  it('previews the report to accept, its summary escaped, and writes nothing', async () => {
+    const host = new FakeAdvisories().holds(REPO, OPEN);
+    const { run, said } = acceptRun(host, { write: false });
+    assert.equal(await acceptOn(run), 'accepted');
+    assert.deepEqual(said, ['ACCEPT acme/web GHSA-aaaa-aaaa-aaaa (triage to draft): A report\\x1b[2J']);
+    assert.deepEqual(host.accepts, []);
+    assert.equal(host.of(REPO, OPEN.id)?.state, 'triage');
+  });
+
+  it('accepts the report the id names, case aside, as a draft', async () => {
+    const host = new FakeAdvisories().holds(REPO, OPEN).holds(REPO, DRAFT);
+    assert.equal(await acceptOn(acceptRun(host, { id: 'ghsa-aaaa-aaaa-aaaa' }).run), 'accepted');
+    assert.deepEqual(host.accepts, [`${REPO} ${OPEN.id}`]);
+    assert.equal(host.of(REPO, OPEN.id)?.state, 'draft');
+  });
+
+  it('leaves a draft as it is, so a rerun after an accept changes nothing', async () => {
+    const host = new FakeAdvisories().holds(REPO, DRAFT);
+    const { run, said } = acceptRun(host, { id: DRAFT.id });
+    assert.equal(await acceptOn(run), 'draft');
+    assert.deepEqual(said, ['UNCHANGED acme/web GHSA-bbbb-bbbb-bbbb: already a draft: A draft']);
+    assert.deepEqual(host.accepts, []);
+  });
+
+  it('says absent for an id the repository does not hold open, and fails a failed read or accept', async () => {
+    const absent = acceptRun(new FakeAdvisories().holds(REPO, DRAFT));
+    assert.equal(await acceptOn(absent.run), 'absent');
+    assert.deepEqual(absent.said, []);
+    const unread = acceptRun(new FakeAdvisories().failsRead('no token'));
+    assert.equal(await acceptOn(unread.run), 'failed');
+    assert.deepEqual(unread.said, ['FAILED acme/web: no token']);
+    const host = new FakeAdvisories().holds(REPO, OPEN).failsAccept('rate limited');
+    const refused = acceptRun(host);
+    assert.equal(await acceptOn(refused.run), 'failed');
+    assert.equal(refused.said.at(-1), 'FAILED acme/web: rate limited');
+    assert.equal(host.of(REPO, OPEN.id)?.state, 'triage');
+  });
+});
+
+describe('github advisory accept: the approval it needs (T7616)', () => {
+  const approved = testTask({
+    id: 'T9',
+    owner: 'gh',
+    status: 'waiting',
+    waits: [{ kind: 'approval', who: 'lead' }],
+    answer: { verdict: 'approved', by: 'lead', at: '2030-01-07T11:00:00.000Z', note: 'accept GHSA-aaaa-aaaa-aaaa, a real path escape' },
+  });
+  const check = { id: 'T9', task: approved, caller: 'gh', approvers: ['lead'], named: OPEN.id, act: `accept ${OPEN.id}` };
+
+  it('lets an accept go on an approval naming the advisory id, and refuses one naming another', () => {
+    assert.equal(approvalRefusal(check), undefined);
+    assert.equal(approvalRefusal({ ...check, named: DRAFT.id, act: `accept ${DRAFT.id}` }), `the approval of T9 does not name ${DRAFT.id}: ask for an approval naming ${DRAFT.id}`);
+    assert.equal(approvalRefusal({ ...check, task: undefined }), `T9 is no task in the register: give --task a task of yours approved to accept ${OPEN.id}`);
   });
 });

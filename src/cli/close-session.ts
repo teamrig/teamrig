@@ -3,6 +3,7 @@ import { resolveKitHome, type TeamPaths } from '../core/home.ts';
 import { endAndWait, tabProcessOf } from '../open/end-tab.ts';
 import { RestoreRegistry, restoreSessionsDir } from '../restore/registry.ts';
 import { SessionLog } from '../sessions/log.ts';
+import { TabNeedStore } from '../tabs/need.ts';
 import { enderOf, type Closable } from './idle-check.ts';
 import type { CliRuntime } from './runtime.ts';
 
@@ -19,10 +20,11 @@ export interface Closing {
  * drops the session's restore entry too, as an end Claude Code records itself does: ending the tab leaves Claude Code
  * no time to record one, so a reboot's restore would take the closed session for one the shutdown killed (T1425).
  */
-export async function closeSession(runtime: CliRuntime, paths: Pick<TeamPaths, 'sessionLog'>, closing: Closing): Promise<string | undefined> {
+export async function closeSession(runtime: CliRuntime, paths: Pick<TeamPaths, 'sessionLog' | 'tabs'>, closing: Closing): Promise<string | undefined> {
   const { id, by, closable } = closing;
+  const { claude: cli } = closable;
   const ender = enderOf(runtime);
-  const problem = await endAndWait(ender, await tabProcessOf(ender, closable.claude), closable.claude.pid);
+  const problem = await endAndWait(ender, await tabProcessOf(ender, cli), cli.pid);
   if (problem !== undefined) {
     return problem;
   }
@@ -38,7 +40,21 @@ export async function closeSession(runtime: CliRuntime, paths: Pick<TeamPaths, '
     ...(closable.resumeStalled ? { resumeStalled: true } : {}),
   });
   await dropRestoreEntry(runtime, id, closable.record.hostSession);
+  await dropTabFile(runtime, paths, id, cli.pid);
   return undefined;
+}
+
+/**
+ * Removes the closed session's tab file, as its session's end would: the end leaves the AI CLI no time to run that
+ * hook, so the file went on naming the ended process as working or ready, and the pane drew a closed session as live
+ * (T7746). A failure only warns, as the session is closed and logged by then.
+ */
+async function dropTabFile(runtime: CliRuntime, paths: Pick<TeamPaths, 'tabs'>, id: string, pid: number): Promise<void> {
+  try {
+    await new TabNeedStore(runtime.files, paths).removeOf(id, pid);
+  } catch (error) {
+    runtime.out.stderr(`WARN the tab file of ${id} was not dropped, so the pane may still show it open: ${errorMessage(error)}`);
+  }
 }
 
 /** Takes a closed session off the restore registry; a failure only warns, as the session is closed and logged by then. */

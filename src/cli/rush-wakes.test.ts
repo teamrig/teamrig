@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { BurstLog } from '../budget/burst-log.ts';
-import type { Burst } from '../budget/burst.ts';
+import type { Burst } from '../budget/burst-record.ts';
 import { CliHarness, TEAM_HOME } from '../testing/cli-harness.ts';
 import { teamHomeOf, treeHarness } from '../testing/team-tree.ts';
 import { WakeAsks } from '../wake/asks.ts';

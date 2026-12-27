@@ -64,6 +64,30 @@ describe('planHire', () => {
     assert.equal(result.hire.model, undefined);
   });
 
+  it("leaves each key the team has a default for out of the new session's entry, so a later change of it reaches the session", () => {
+    const launch = { lead: { model: 'opus', effort: 'high' } };
+    const both = planned({ ...FILE, launch, open: { model: 'sonnet', effort: 'medium' } });
+    assert.deepEqual(both.config['launch'], { ...launch, helper: {} });
+    assert.deepEqual([both.hire.model, both.hire.effort], [undefined, undefined]);
+    assert.deepEqual(planned({ ...FILE, launch, open: { model: 'sonnet' } }).config['launch'], { ...launch, helper: { effort: 'high' } });
+    assert.deepEqual(planned({ ...FILE, launch, open: { effort: 'medium' } }).config['launch'], { ...launch, helper: { model: 'opus' } });
+  });
+
+  it("writes the model and effort it was given over the team's, default included", () => {
+    const file = { ...FILE, launch: { lead: { model: 'opus' } }, open: { model: 'sonnet', effort: 'medium' } };
+    assert.deepEqual(planned(file, { model: 'haiku', effort: 'low' }).config['launch'], { lead: { model: 'opus' }, helper: { model: 'haiku', effort: 'low' } });
+    assert.deepEqual(planned(file, { model: 'default' }).config['launch'], { lead: { model: 'opus' }, helper: { model: 'default' } });
+  });
+
+  it("keeps a burst hire on the lead's model and effort where the team's differ", () => {
+    const burst = Date.parse('2030-01-08T10:00:00Z');
+    const open = { model: 'sonnet', effort: 'medium' };
+    const lead = { model: 'opus', effort: 'high' };
+    assert.deepEqual(planned({ ...FILE, launch: { lead }, open }, { burst }).config['launch'], { lead, helper: lead });
+    assert.deepEqual(planned({ ...FILE, launch: { lead: open }, open }, { burst }).config['launch'], { lead: open, helper: {} }, "the lead is on the team's values: nothing to pin");
+    assert.deepEqual(planned({ ...FILE, launch: { lead: { model: 'default' } }, open }, { burst }).config['launch'], { lead: { model: 'default' }, helper: { model: 'default' } });
+  });
+
   it("lets a sub-lead hire into its own group, on the lead's launch, and no one else but the lead (T509)", () => {
     const tree = { ...FILE, sessions: ['lead', 'alpha', 'bravo'], leads: { alpha: ['bravo'] }, launch: { lead: { model: 'opus', effort: 'high' }, alpha: { model: 'sonnet' } } };
     const result = planned(tree, { by: 'alpha' });

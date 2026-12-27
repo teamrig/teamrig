@@ -62,7 +62,7 @@ export function restrictionOf(config: KitConfig, id: string): LaunchRestriction 
 }
 
 /**
- * What the team config itself sets for the session (`launch.<id>`), without the lead's defaults: the restore reopens a
+ * What the team config itself sets for the session (`launch.<id>`), without any default: the restore reopens a
  * session on an effort set here, and on the level it last ran at otherwise (T2440).
  */
 export function ownLaunchOf(config: KitConfig, id: string): LaunchConfig {
@@ -70,14 +70,24 @@ export function ownLaunchOf(config: KitConfig, id: string): LaunchConfig {
   return Object.entries(config.launch).find(([key]) => key === id)?.[1] ?? {};
 }
 
+/** The team's default model and effort (`open.model`, `open.effort`), each only when it is set. */
+export function teamLaunchOf({ open }: Pick<KitConfig, 'open'>): Pick<LaunchConfig, 'model' | 'effort'> {
+  return { ...(open.model === undefined ? {} : { model: open.model }), ...(open.effort === undefined ? {} : { effort: open.effort }) };
+}
+
 /**
- * The model and effort a session starts on: its own `launch` entry, and for the lead `leadDefault` (the host's lead
- * default, src/cli/host.ts `leadLaunchOf`) under each key the entry leaves unset. Other sessions leave unset keys to
- * the host.
+ * The model and effort a session starts on, each key on its own: its `launch` entry's, else the team's
+ * (`teamLaunchOf`), else for the lead `leadDefault` (the host's lead default, src/cli/host.ts `leadLaunchOf`). A key
+ * none sets is left to the host. An entry's model `default` counts as set, so a session on another AI CLI than the
+ * rest keeps its host's own model.
  */
 export function launchOf(config: KitConfig, id: string, leadDefault: LaunchConfig): LaunchConfig {
-  const own = ownLaunchOf(config, id);
-  return config.roles.lead === id ? { ...leadDefault, ...own } : own;
+  return { ...(config.roles.lead === id ? leadDefault : {}), ...teamLaunchOf(config), ...ownLaunchOf(config, id) };
+}
+
+/** The config key a session's model comes from, for a line that says which one to fix. */
+export function launchModelKey(config: KitConfig, id: string): string {
+  return ownLaunchOf(config, id).model === undefined && config.open.model !== undefined ? 'open.model' : `launch.${id}.model`;
 }
 
 /**
@@ -91,7 +101,7 @@ export function terminalOf(config: KitConfig, id: string): TerminalChoice {
 
 /** What a launch takes from the host it runs on (src/cli/host.ts `launchHostOf`). */
 export interface LaunchHost {
-  /** The lead's start under each key its `launch` entry leaves unset, as `launchOf` takes it. */
+  /** The lead's start under each key its `launch` entry and the team leave unset, as `launchOf` takes it. */
   readonly leadDefault: LaunchConfig;
   /** Why the host would not run a model name, or undefined when it would; a host that knows no models takes any. */
   readonly modelProblem: Check<string>;

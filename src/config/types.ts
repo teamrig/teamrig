@@ -1989,6 +1989,10 @@ export interface IdleConfig {
 
 export interface OpenConfig {
   readonly terminal: TerminalChoice;
+  /** The model every session starts on whose `launch.<id>.model` is unset; unset, the lead's host default or the host's own. */
+  readonly model?: string;
+  /** The effort every session starts at whose `launch.<id>.effort` is unset; unset, as `model`. */
+  readonly effort?: EffortLevel;
   /** Each tab of the team's sessions opens in a window of the team's own, apart from other teams', where the terminal's adapter names windows (`pane.window`). */
   readonly teamWindow: boolean;
   /**
@@ -2166,8 +2170,8 @@ export function isEffortLevel(value: unknown): value is EffortLevel {
 
 /**
  * The Claude Code model and effort a session starts on (`claude --model`, `claude --effort`), and the folder it
- * starts in; an unset key leaves Claude Code's own choice. The lead takes its host's lead default for each
- * model and effort key it leaves unset (src/config/launch.ts `launchOf`).
+ * starts in. An unset model or effort takes the team's (`open.model`, `open.effort`), then for the lead its host's lead
+ * default; one still unset leaves Claude Code's own choice (src/config/launch.ts `launchOf`).
  */
 export interface LaunchConfig {
   /** A Claude Code model alias, such as `best` or `opus`, or a full model id starting `claude-`. */

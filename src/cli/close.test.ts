@@ -12,6 +12,7 @@ import { RestoreRegistry, restoreSessionsDir } from '../restore/registry.ts';
 import { SessionLog } from '../sessions/log.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
 import { TabHolds } from '../sessions/tab-holds.ts';
+import { TabNeedStore } from '../tabs/need.ts';
 import { HOLDING_BUDGET, holdAlpha } from '../testing/budget-hold.ts';
 import { APP, CLAUDE_SESSION, CliHarness, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { ok } from '../testing/hired-team.ts';
@@ -143,6 +144,15 @@ async function recordedForRestore(alpha: Alpha): Promise<RestoreRegistry> {
     await registry.write(entry);
   }
   return registry;
+}
+
+/** The team's tab files: alpha's, its tab AI CLI process `pid`'s and working, and the lead's, working in its own. */
+async function tabsOfAlphaAndLead(alpha: Alpha, pid: number): Promise<TabNeedStore> {
+  const tabs = new TabNeedStore(alpha.kit.files, { tabs: join(TEAM_HOME, 'state', 'tabs') });
+  const since = new Date(NOW - 75 * MINUTE_MS).toISOString();
+  await tabs.record({ session: 'alpha', state: 'working', kind: null, text: null, task: null, pid, since });
+  await tabs.record({ session: 'lead', state: 'working', kind: null, text: null, task: null, pid: 9100, since });
+  return tabs;
 }
 
 /** The lead's tab, opened just now and still loading: one more of the team's tabs open, held on the host. */
@@ -580,6 +590,33 @@ describe('teamrig close', () => {
     assert.ok(alpha.kit.files.get(LOG) !== undefined, 'the close is logged');
   });
 
+  it("drops the closed session's tab file, which its end had no time to drop, so the pane shows it closed, and keeps every other (T7746)", async () => {
+    const alpha = await runningAlpha();
+    const tabs = await tabsOfAlphaAndLead(alpha, CLAUDE.pid);
+    const closed = await close(alpha, ['alpha', '--yes', '--session', 'lead']);
+    assert.equal(closed.code, 0, closed.stderr.join('\n'));
+    assert.equal(await tabs.read('alpha'), undefined);
+    assert.equal((await tabs.read('lead'))?.state, 'working');
+  });
+
+  it('keeps a tab file a later start of the session wrote, naming another AI CLI process (T7746)', async () => {
+    const alpha = await runningAlpha();
+    const tabs = await tabsOfAlphaAndLead(alpha, CLAUDE.pid + 1);
+    const closed = await close(alpha, ['alpha', '--yes', '--session', 'lead']);
+    assert.equal(closed.code, 0, closed.stderr.join('\n'));
+    assert.equal((await tabs.read('alpha'))?.pid, CLAUDE.pid + 1);
+  });
+
+  it('still closes, and warns, when the tab file cannot be dropped (T7746)', async () => {
+    const alpha = await runningAlpha();
+    const tabs = await tabsOfAlphaAndLead(alpha, CLAUDE.pid);
+    const files = new FaultyFiles(alpha.kit.files).fail('remove', tabs.pathOf('alpha'), systemError('EACCES', 'EACCES: permission denied'));
+    const closed = await alpha.kit.run(['close', 'alpha', '--yes', '--session', 'lead'], { ...alpha.options, files });
+    assert.equal(closed.code, 0, closed.stderr.join('\n'));
+    assert.deepEqual(closed.stderr, ['WARN the tab file of alpha was not dropped, so the pane may still show it open: EACCES: permission denied']);
+    assert.ok(alpha.kit.files.get(LOG) !== undefined, 'the close is logged');
+  });
+
   it('logs nothing and keeps its restore entry when its tab outlives the end', async () => {
     const alpha = await runningAlpha();
     const registry = await recordedForRestore(alpha);
@@ -643,6 +680,15 @@ describe('teamrig idle-close', () => {
     assert.equal(closed.code, 0, closed.stderr.join('\n'));
     assert.equal(await registry.read(CLAUDE_SESSION), undefined);
     assert.equal((await registry.read(OTHER_SESSION))?.hostSession, OTHER_SESSION);
+  });
+
+  it("drops the closed session's tab file, as teamrig close does (T7746)", async () => {
+    const alpha = await runningAlpha(75, reply(40_000), undefined, WAKES_P1);
+    const tabs = await tabsOfAlphaAndLead(alpha, CLAUDE.pid);
+    const closed = await idleClose(alpha);
+    assert.equal(closed.code, 0, closed.stderr.join('\n'));
+    assert.equal(await tabs.read('alpha'), undefined);
+    assert.equal((await tabs.read('lead'))?.state, 'working');
   });
 
   it('tells the lead nothing of a close: no inbox line, no wake ask; the session log holds it (T1890)', async () => {

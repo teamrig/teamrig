@@ -74,6 +74,7 @@ export async function merge(args, runtime) {
             log: detachedLogOf(delivery, kit.paths, detachedId),
             dir: detachedDirOf(delivery, kit.paths),
             claimed,
+            arrivedAt,
         });
     const watching = detachedId === undefined ? await watchStarters(runtime, say) : unwatched();
     try {

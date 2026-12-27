@@ -26,6 +26,7 @@ import { MERGE_FLAGS, MERGE_SWITCHES } from "./merge-args.js";
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from "./queue-args.js";
 import { afterRunOf, afterRunRefusal, refuseUnknownRun } from "./queue-after-run.js";
 import { DISPATCH_SWITCH, dispatch } from "./queue-dispatch.js";
+import { teamLineLeaver } from "./queue-line-leaver.js";
 import { teamLineSampler } from "./queue-line-sampler.js";
 import { stepGuardRefusal } from "./queue-step-guards.js";
 import { ENV } from "../../core/home.js";
@@ -390,7 +391,7 @@ async function dispatchParked(args, runtime) {
     }
     const kit = await openTeamKit(runtime);
     const config = requireConfig(kit, runtime, 'read');
-    return dispatch(runtime, detachedDirOf(config.delivery, kit.paths), DETACHED_RUNNERS, teamLineSampler(runtime, kit, config));
+    return dispatch(runtime, detachedDirOf(config.delivery, kit.paths), DETACHED_RUNNERS, teamLineSampler(runtime, kit, config), teamLineLeaver(runtime, kit, config));
 }
 /**
  * The step's session: `--session`, else `$TEAMRIG_SESSION`, else the parent step's (a git hook's checks under
@@ -601,7 +602,7 @@ export async function queue(args, runtime) {
     }
     const reporting = detachedId === undefined
         ? UNREPORTED
-        : await detachedReporting(runtime, kit, config, say, { command: 'queue', id: detachedId, session, what, log: detachedLogOf(delivery, kit.paths, detachedId), dir: detachedDirOf(delivery, kit.paths), claimed, quiet });
+        : await detachedReporting(runtime, kit, config, say, { command: 'queue', id: detachedId, session, what, log: detachedLogOf(delivery, kit.paths, detachedId), dir: detachedDirOf(delivery, kit.paths), claimed, arrivedAt: firstArrival, quiet });
     // The dispatcher started it once the run it follows ended; it runs only if that run passed (T7656).
     const notRun = afterRun === undefined || detachedId === undefined ? undefined : await afterRunRefusal(runtime.files, detachedDirOf(delivery, kit.paths), afterRun);
     if (notRun !== undefined) {

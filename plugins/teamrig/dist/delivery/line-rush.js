@@ -1,5 +1,5 @@
 import { BurstLog } from "../budget/burst-log.js";
-import { activeRush } from "../budget/burst.js";
+import { activeRush } from "../budget/burst-record.js";
 import { rushGoalOf } from "../wake/rush-asks.js";
 /**
  * The team's rush in force for the line (T2839), read from its bursts log at each call, so a rush started or ended

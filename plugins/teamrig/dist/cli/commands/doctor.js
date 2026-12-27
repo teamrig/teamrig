@@ -1,4 +1,4 @@
-import { launchModelProblem, launchOf, ownLaunchOf } from "../../config/launch.js";
+import { launchModelKey, launchModelProblem, launchOf, ownLaunchOf } from "../../config/launch.js";
 import { Roster } from "../../config/roster.js";
 import { KIT_NAME, resolveKitHome } from "../../core/home.js";
 import { readContextFiles } from "../../doctor/context-files.js";
@@ -102,7 +102,7 @@ function sessionLaunches(config, ids, host) {
     return ids.map((id) => {
         const launch = launchOf(config, id, host.leadDefault);
         const modelProblem = launchModelProblem(launch, host);
-        return { id, launch, ...(modelProblem === undefined ? {} : { modelProblem }) };
+        return { id, launch, modelKey: launchModelKey(config, id), ...(modelProblem === undefined ? {} : { modelProblem }) };
     });
 }
 /** Whether the kit home's bin folder is on the user's PATH, read where the PATH is kept, never the doctor's own PATH. */

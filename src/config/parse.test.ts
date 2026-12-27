@@ -2614,6 +2614,16 @@ describe('parseConfig', () => {
     assert.deepEqual(paths(parseConfig({ ...ROSTER, open: { headroom: 5 } }).issues), ['open.headroom']);
   });
 
+  it("reads the team's default model and effort, unset unless given, and refuses a wrong shape of each", () => {
+    assert.deepEqual([DEFAULT_OPEN.model, DEFAULT_OPEN.effort], [undefined, undefined]);
+    const set = parseConfig({ ...ROSTER, open: { model: 'claude-sonnet-5-5[1m]', effort: 'medium' } });
+    assert.deepEqual([set.issues, set.config.open.model, set.config.open.effort], [[], 'claude-sonnet-5-5[1m]', 'medium']);
+    const model = parseConfig({ ...ROSTER, open: { model: 'opus 5', effort: 'low' } });
+    assert.deepEqual([paths(model.issues), model.config.open.model, model.config.open.effort], [['open.model'], undefined, 'low']);
+    const effort = parseConfig({ ...ROSTER, open: { model: 'opus', effort: 'huge' } });
+    assert.deepEqual([paths(effort.issues), effort.config.open.model, effort.config.open.effort], [['open.effort'], 'opus', undefined]);
+  });
+
   it('reads the most tabs a team keeps open: unset is no cap, and 0, 1001 or a string is refused', () => {
     assert.equal(DEFAULT_OPEN.headroom.maxTabs, undefined, 'a team that never set it keeps every tab it opens');
     const set = parseConfig({ ...ROSTER, open: { headroom: { maxTabs: 6 } } });

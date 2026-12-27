@@ -11,7 +11,8 @@ import { isProjectSegment } from './bundle-format.ts';
 import { bundlePathProblem } from './bundle-manifest.ts';
 import { linkOnPath } from './import-apply.ts';
 import { EVENTS_PATH } from './import-checks.ts';
-import { IMPORT_RECORD_FORMAT, IMPORT_RECORD_PATH, taskIdsIn } from './import-writes.ts';
+import { IMPORT_RECORD_PATH } from './import-places.ts';
+import { IMPORT_RECORD_FORMAT, taskIdsIn } from './import-writes.ts';
 
 /**
  * The undo of a team import (T5476 design, rollback; T6036): it reads the import record a team's folder keeps

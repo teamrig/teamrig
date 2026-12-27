@@ -2595,6 +2595,16 @@
           "enum": ["auto", "tmux", "windows-terminal", "macos-terminal", "iterm2", "gnome-terminal", "konsole", "x-terminal-emulator", "headless", "print"],
           "default": "auto"
         },
+        "model": {
+          "description": "The model each session starts on when its launch.<id>.model is unset: an alias or a full model id, as launch.<id>.model takes it. Unset, the lead starts on its AI CLI's lead default (opus on Claude Code) and the others on the AI CLI's own model. launch.<id>.model default keeps one session on its AI CLI's own model, as a team on more than one AI CLI needs.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._@:/-]*(?:\\[[a-z0-9]+\\])?$",
+          "maxLength": 100
+        },
+        "effort": {
+          "description": "The effort level each session starts at when its launch.<id>.effort is unset. Unset, the lead starts at its AI CLI's lead default (xhigh on Claude Code) and the others at the AI CLI's own. An /effort the user types in a session's tab is written to launch.<id>.effort, never here.",
+          "enum": ["low", "medium", "high", "xhigh", "max"]
+        },
         "teamWindow": {
           "description": "Opens each tab of the team's sessions (teamrig open, a meeting start, a refresh restart, the idle pass's reopen and a restore after a reboot) in a Windows Terminal window of the team's own, named teamrig-<team>, made when none is open, so each team's tabs stay apart from other teams'. Off opens them in the most recent window. Other terminals open as before.",
           "type": "boolean",
@@ -2778,7 +2788,7 @@
       }
     },
     "launch": {
-      "description": "Each session's Claude Code model and effort, and the folder it works in, by id: teamrig open starts it with claude --model and --effort; a session running on another model is told the /model to type at its start, and one at another effort the /effort to type at its first stop. A model or effort left unset is Claude Code's own choice, except for the lead, which starts on model opus at xhigh effort for each one it leaves unset.",
+      "description": "Each session's Claude Code model and effort, and the folder it works in, by id: teamrig open starts it with claude --model and --effort; a session running on another model is told the /model to type at its start, and one at another effort the /effort to type at its first stop. A model or effort left unset is the team's (open.model, open.effort); where the team sets none it is Claude Code's own choice, except for the lead, which starts on model opus at xhigh effort for each one left unset.",
       "type": "object",
       "propertyNames": { "$ref": "#/$defs/sessionName" },
       "additionalProperties": {

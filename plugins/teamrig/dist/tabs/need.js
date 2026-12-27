@@ -154,6 +154,18 @@ export class TabNeedStore {
     remove(id) {
         return this.files.remove(this.pathOf(id));
     }
+    /**
+     * Removes the session's file when its tab is AI CLI process `pid`'s, or names no process or cannot be read: a
+     * close ends that process before its own end could remove it. A file a later start wrote, naming another process,
+     * stays. True when it removed one.
+     */
+    async removeOf(id, pid) {
+        const current = await this.read(id);
+        if (current?.pid !== undefined && current.pid !== null && current.pid !== pid) {
+            return false;
+        }
+        return this.remove(id);
+    }
     /** The session's tab file, for a reader that stamps it without reading it. */
     pathOf(id) {
         return join(this.folder, `${id}.json`);

@@ -1,6 +1,6 @@
 import type { KitConfig } from '../config/types.ts';
 import type { TimeZone } from '../core/zone.ts';
-import type { Rush } from './burst.ts';
+import type { Rush } from './burst-record.ts';
 import { formatPct } from './format.ts';
 
 /**

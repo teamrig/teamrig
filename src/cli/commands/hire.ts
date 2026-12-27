@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
-import { describeLaunch } from '../../config/launch.ts';
+import { describeLaunch, teamLaunchOf } from '../../config/launch.ts';
 import type { Roster } from '../../config/roster.ts';
 import { describeNameClash, teamNodeOf } from '../../config/tree.ts';
 import { EFFORT_LEVELS, isEffortLevel, type EffortLevel, type IdleMode, type KitConfig } from '../../config/types.ts';
-import { activeBurst } from '../../budget/burst.ts';
+import { activeBurst } from '../../budget/burst-record.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { burstHireOf } from '../../hiring/burst-hire.ts';
 import { planKeep } from '../../hiring/keep.ts';
@@ -332,7 +332,7 @@ export async function hire(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
     const { log } = inputs;
     const { hire: record, leader } = plan;
     const ledBy = leader === config.roles.lead ? '' : `, led by ${nextRoster.nameOf(leader) ?? leader}`;
-    const what = `${record.session} (name ${nextRoster.nameOf(record.session) ?? record.session}) for "${record.scope}"${ledBy}: ${describeLaunch(record)}, review by ${record.reviewBy}${record.burst === undefined ? '' : `, for the burst started ${teamZone(config, runtime).weekdayMinute(new Date(record.burst))}`}`;
+    const what = `${record.session} (name ${nextRoster.nameOf(record.session) ?? record.session}) for "${record.scope}"${ledBy}: ${describeLaunch({ ...teamLaunchOf(config), ...record })}, review by ${record.reviewBy}${record.burst === undefined ? '' : `, for the burst started ${teamZone(config, runtime).weekdayMinute(new Date(record.burst))}`}`;
     const from = retiredSessions(records).find((record) => record.session === request.id);
     // Measured before anything is written, so the preview shows it too.
     const rehire: Rehire | undefined =

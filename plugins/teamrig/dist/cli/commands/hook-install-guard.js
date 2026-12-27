@@ -1,8 +1,7 @@
 import { basename, dirname, join } from 'node:path';
 import { KIT_CLONES_FOLDER, KIT_INSTALL_ENTRIES, KIT_OVERLAY_FOLDER, resolveKitHome } from "../../core/home.js";
 import { installGuardReply } from "../../hooks/install-guard.js";
-import { STAGING_FOLDER } from "../../team-move/import-apply.js";
-import { IMPORT_RECORD_PATH } from "../../team-move/import-writes.js";
+import { IMPORT_RECORD_PATH, STAGING_FOLDER } from "../../team-move/import-places.js";
 import { fileRoutesOf, hookFilePlacesOf, skillFolderPlacesOf } from "../host.js";
 import { teamsFolderOf } from "../tree.js";
 import { rawPluginDirsOf } from "../../config/parse.js";

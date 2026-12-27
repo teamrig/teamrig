@@ -1,4 +1,4 @@
-import type { Rush } from '../budget/burst.ts';
+import type { Rush } from '../budget/burst-record.ts';
 import { KIT_NAME } from '../core/home.ts';
 import type { DetachedRunRecord } from '../delivery/detached-runs.ts';
 import type { LedgerRecord } from '../delivery/ledger.ts';

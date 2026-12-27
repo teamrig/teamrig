@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.608.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.607.1...teamrig-v0.608.0) (2026-12-27)
+
+
+### Features
+
+* **cli:** github advisory accept takes a private report in as a draft (T7616) ([7bd7292](https://github.com/teamrig/teamrig/commit/7bd7292774e8ce65cbce3adb832b9f809a3806c7))
+* **config:** a team's default model and effort ([#2406](https://github.com/teamrig/teamrig/issues/2406)) ([b0186ad](https://github.com/teamrig/teamrig/commit/b0186ad09f96a25f29df47da086ae81366c5d6c1))
+* **github:** the advisories port accepts a report in triage as a draft (T7616) ([bb75571](https://github.com/teamrig/teamrig/commit/bb7557106a16d9d9108e1d26913ce9a6c6705eae))
+
+
+### Bug Fixes
+
+* **ci:** the size rule and commit subject checks give git 60 s, not the push guard's 5 (T7860) ([f0a72e7](https://github.com/teamrig/teamrig/commit/f0a72e7c42a5cb7b8ee9ee2b4d3f03cf65a0bfa9))
+* **hooks:** give tool-end 60 s on a slow host, as the other hooks have (T8043) ([2d1a4fa](https://github.com/teamrig/teamrig/commit/2d1a4fa9abe09534b9aca98f1e9910739afdb186)), closes [#4003](https://github.com/teamrig/teamrig/issues/4003)
+* **inbox:** a tool-end hook cut short no longer loses the inbox lines it took (T8043) ([eb0c398](https://github.com/teamrig/teamrig/commit/eb0c398473591f58d8cab1d6642edfe12e83ae95)), closes [#4003](https://github.com/teamrig/teamrig/issues/4003)
+* **queue:** a step adopted twice keeps its first place in the line (T7971) ([2cb1a16](https://github.com/teamrig/teamrig/commit/2cb1a16a39f9271171e6f1dafac11a6dbd19cfea))
+* **queue:** an adopted step holds one place in the line, not two (T7971) ([d9eaba4](https://github.com/teamrig/teamrig/commit/d9eaba4289b83b61a5b501cdfb64263e445a1e63))
+* **sessions:** a close drops the session's tab file, so the pane shows a closed session closed (T7746) ([dc5e08d](https://github.com/teamrig/teamrig/commit/dc5e08d06040b8e67900c5e98a84570d112675c4))
+* **ship:** a merge's wait in the host line leaves its 3 hour bound (T8152) ([db46608](https://github.com/teamrig/teamrig/commit/db466082a94c0ce79e9490ffdca883f3d581ea6f))
+
+
+### Performance Improvements
+
+* **budget:** a guard reads the burst records without the budget's week, pace and work readers (T8036) ([1837b76](https://github.com/teamrig/teamrig/commit/1837b76458e8485162bb137139635cea2f46b835))
+* **budget:** the tool end's wake check asks whether the budget holds without what writes its lines (T8036) ([08978fe](https://github.com/teamrig/teamrig/commit/08978fea0371cb6c994250dec6e5e92eea01fcf6))
+* **overlap:** the CLI start loads the task files' git reads without what gathers them (T8036) ([be5b6b0](https://github.com/teamrig/teamrig/commit/be5b6b0ae50e9b0eb193470f3e52dd235fe754d5))
+* **team-move:** the install guard knows the import's places without the import (T8036) ([6fbf4b1](https://github.com/teamrig/teamrig/commit/6fbf4b128c6b8892caa2ccbaa0644f8e985f83cf))
+
 ## [0.607.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.607.0...teamrig-v0.607.1) (2026-12-26)
 
 

@@ -37,7 +37,7 @@ export async function readTeamWeek(files, path) {
     return text === undefined ? undefined : parseTeamWeek(text);
 }
 /**
- * Whether the week's stop (`weekStopOf`, src/budget/warn.ts, T5393) may hold the team now, from its kept week summary
+ * Whether the week's stop (`weekStopOf`, src/budget/holds.ts, T5393) may hold the team now, from its kept week summary
  * at `path`: the account's use as the stop reads it (`stopUsedPct`, T6258) at or past `targetPct` before the summary's
  * reset. It is the one-file check that spares a p0 wake the full budget reading, which takes thousands of file reads;
  * with no summary it cannot tell, so it says true and the full reading decides.

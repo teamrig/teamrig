@@ -1091,6 +1091,18 @@ describe('teamrig launch', () => {
     assert.deepEqual(processes.ran, []);
   });
 
+  it("starts a session with no launch entry on the team's model and effort, and names the team's key when the host does not run it", async () => {
+    const processes = new FakeProcesses();
+    const options = { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' } };
+    const started = await new CliHarness({ ...TEAM, open: { model: 'sonnet', effort: 'medium' } }).run([...LAUNCH, '--no-prompt'], options);
+    assert.deepEqual(started.stdout, [`Starting Claude Code as app-alpha (session alpha of team app) in ${APP}, on model sonnet at medium effort`]);
+    assert.deepEqual(processes.ran[0]?.args.slice(0, 4), ['--model', 'sonnet', '--effort', 'medium']);
+    const refused = await new CliHarness({ ...TEAM, open: { model: 'gpt-5', effort: 'medium' } }).run(LAUNCH, options);
+    assert.equal(refused.code, EXIT.refused);
+    assert.match(refused.stdout.join('\n'), /^REFUSED open\.model gpt-5: .*; fix it in the team config/);
+    assert.equal(processes.ran.length, 1);
+  });
+
   it('starts the lead on Opus at xhigh effort, and any session on its configured model and effort', async () => {
     const lead = new FakeProcesses();
     const result = await new CliHarness(TEAM).run(['launch', 'lead', '--team', 'app', '--project', APP], { probe: ON_PATH, processes: lead, env: { PATH: '/usr/local/bin' } });

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { JsonRecord } from '../core/guards.ts';
-import type { Rush } from '../budget/burst.ts';
+import type { Rush } from '../budget/burst-record.ts';
 import { TimeZone } from '../core/zone.ts';
 import type { ScheduledMeeting } from '../meeting/schedule.ts';
 import { defaultPrompt, meetingOnNote, meetPrompt, recoverPrompt, refreshPrompt, rehirePrompt, reopenPrompt, resumePrompt } from '../open/prompt.ts';

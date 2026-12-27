@@ -1,5 +1,5 @@
 import { exitText, isRecord, plainLine, } from "../../../plugin-api/index.js";
-import { ADVISORY_PAGE, advisoryCollaboratorsCall, advisoryListArgs, ghRunnerOver, isGhsaId, OPEN_ADVISORY_STATES } from "./gh.js";
+import { ADVISORY_PAGE, advisoryAcceptCall, advisoryCollaboratorsCall, advisoryListArgs, ghRunnerOver, isGhsaId, OPEN_ADVISORY_STATES } from "./gh.js";
 import { ghFailureKind, startFailureText, unreachableText } from "./issues.js";
 import { NoAccessError, RepoTokens } from "./tokens.js";
 /** GitHub's advisories over the program runner, each repository reached with its owner's saved token, as the connector builds its host (index.ts). */
@@ -8,8 +8,9 @@ export function githubAdvisoriesOf(run, credentials, env, scanner) {
 }
 /**
  * GitHub's private security advisories of a repository (T7373), through the runner's allowlisted lines (gh.ts
- * isAdvisoryList, isAdvisoryCollaboratorsEdit): the open ones read a page per state (triage, then draft), and one's
- * collaborating users and teams set, both lists whole, since GitHub's PATCH replaces each. Made with the repository
+ * isAdvisoryList, isAdvisoryCollaboratorsEdit, isAdvisoryAccept): the open ones read a page per state (triage, then
+ * draft), one's collaborating users and teams set, both lists whole, since GitHub's PATCH replaces each, and a report
+ * in triage accepted as a draft (T7616). Made with the repository
  * owner's saved token, as every GitHub call is; a token needs Repository security advisories to read or write them.
  */
 export class GitHubAdvisories {
@@ -42,6 +43,17 @@ export class GitHubAdvisories {
             return run.kind === 'done' ? { kind: 'done' } : run;
         }
         return { kind: 'failed', reason: this.scanner.redact(advisoryFailureText(shown, 'set who collaborates on', run)) };
+    }
+    async acceptReport(repo, id) {
+        if (!isGhsaId(id)) {
+            return { kind: 'failed', reason: `${JSON.stringify(id)} is no GitHub advisory id: one reads GHSA-xxxx-xxxx-xxxx` };
+        }
+        const shown = `the report ${id} of ${repo}`;
+        const run = await this.run(repo, advisoryAcceptCall(repo, id), `accept ${shown}`);
+        if (run.kind !== 'exited') {
+            return run.kind === 'done' ? { kind: 'done' } : run;
+        }
+        return { kind: 'failed', reason: this.scanner.redact(advisoryFailureText(shown, 'accept', run)) };
     }
     /** One page of `repo`'s advisories in `state`; a full page fails, since a grant over every open advisory must miss none. */
     async readPage(repo, state) {

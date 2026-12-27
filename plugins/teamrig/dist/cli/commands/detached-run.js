@@ -53,7 +53,7 @@ export async function postUnwoken(runtime, kit, config, session, text) {
  * wakes no one; its records say it is quiet, for a sweep and for a step queued after it.
  */
 export async function detachedReporting(runtime, kit, config, say, run) {
-    const { command, id, session, what, log, dir, claimed, quiet = false } = run;
+    const { command, id, session, what, log, dir, claimed, arrivedAt, quiet = false } = run;
     const recordPath = runRecordPathOf(dir, id);
     /**
      * Removing its dispatcher's claim is how it keeps its step: of it and an adopter, which removes the same claim, only
@@ -77,7 +77,10 @@ export async function detachedReporting(runtime, kit, config, say, run) {
         held ??= holding();
         return held;
     };
-    const loud = { v: RUN_RECORD_FORMAT, command, id, team: kit.paths.team, session, what, log, pid: runtime.pid, startedAt: new Date(runtime.clock.now()).toISOString() };
+    // The first arrival, never an adoption's own time: the next adopter reads the step's place in line from this record,
+    // so a step adopted again would else move back to when it was last adopted (T7971).
+    const startedAt = new Date(arrivedAt ?? runtime.clock.now()).toISOString();
+    const loud = { v: RUN_RECORD_FORMAT, command, id, team: kit.paths.team, session, what, log, pid: runtime.pid, startedAt };
     const record = quiet ? { ...loud, v: RUN_RECORD_QUIET_FORMAT, quiet } : loud;
     say(`detached run ${id}: pid ${runtime.pid}`);
     await keepRunRecord(runtime, say, recordPath, record);

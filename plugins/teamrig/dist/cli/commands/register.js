@@ -4,7 +4,7 @@ import { errorMessage } from "../../core/guards.js";
 import { KIT_NAME, resolveKitHome } from "../../core/home.js";
 import { JsonlDailyLog } from "../../core/daily-log.js";
 import { SecretScanner } from "../../core/secrets.js";
-import { burstsOver } from "../../budget/burst.js";
+import { burstsOver } from "../../budget/burst-record.js";
 import { formatW } from "../../budget/format.js";
 import { snapshotDirOf } from "../../budget/snapshot.js";
 import { timingText, waitTiming } from "../../decisions/lines.js";

@@ -50,18 +50,25 @@ export function injectionOf(input, caps = INJECT_CAPS) {
     return { text: text.join('\n'), shown };
 }
 /**
- * The new lines of `area`'s inbox for this prompt, recorded as shown before they are handed back: when
- * the record fails this throws, so a line is never shown twice for want of its record. Undefined when
- * the area has no inbox or nothing new.
+ * The new lines of `area`'s inbox, with the mark that records them as shown, not yet appended: a caller that hands
+ * the lines over before it records them (src/cli/commands/hook-asked-lines.ts) appends it after. Undefined when the
+ * area has no inbox or nothing new.
  */
-export async function injectFor(deps, input) {
+export async function injectionFor(deps, input) {
     const lines = await deps.inboxes.lines(input.area);
     if (lines === undefined) {
         return undefined;
     }
     const { byArea } = indexMarks((await deps.marks.read()).marks);
     const shown = newestShownOf((await deps.shown.read()).marks, input.area, input.hostSession);
-    const injection = injectionOf({ ...input, path: deps.inboxes.pathOf(input.area), lines, read: byArea.get(input.area) ?? null, shown });
+    return injectionOf({ ...input, path: deps.inboxes.pathOf(input.area), lines, read: byArea.get(input.area) ?? null, shown });
+}
+/**
+ * The text of `injectionFor`, recorded as shown before it is handed back: when the record fails this throws, so a
+ * line is never shown twice for want of its record.
+ */
+export async function injectFor(deps, input) {
+    const injection = await injectionFor(deps, input);
     if (injection === undefined) {
         return undefined;
     }

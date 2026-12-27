@@ -13,6 +13,7 @@ import { holdFileLock } from '../testing/held-file-lock.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { promptLine, transcript } from '../testing/transcript-lines.ts';
 import { WakeAsks } from '../wake/asks.ts';
+import { runCli } from './run.ts';
 import { EXIT } from './runtime.ts';
 
 const TRANSCRIPT = join(USER_HOME, '.claude', 'projects', 'work-app', `${CLAUDE_SESSION}.jsonl`);
@@ -22,6 +23,7 @@ const TITLE_OFF = { CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1', CLAUDE_PROJECT_DIR:
 const TITLE_ON = { CLAUDE_PROJECT_DIR: APP };
 const ASKS = join(TEAM_HOME, 'state', 'wake-asks');
 const ALPHA_LOCK = join(TEAM_HOME, 'state', 'wake', 'alpha.lock');
+const SHOWN_LOG = join(TEAM_HOME, 'state', 'inbox-shown.jsonl');
 const NO_OUTPUT: CliResult = { code: EXIT.ok, stdout: [], stderr: [] };
 
 async function teamWith(config: JsonRecord = ON_TEAM): Promise<CliHarness> {
@@ -206,6 +208,29 @@ describe('hook tool-end: a busy session sees its --wake now lines', () => {
     }
   });
 
+  it('loses no line when the host cuts it while its other work still runs: the next tool end shows it (#4003)', async () => {
+    const kit = await alphaWithLine(true);
+    const files = new FaultyFiles(kit.files);
+    const reached = files.stall('write', ENTRY_FILE);
+    void kit.run(['hook', 'tool-end'], { stdin: BASH_END, env: TITLE_ON, files });
+    await reached;
+    // Every step the cut run can still take without the stalled write ends within this turn of the event loop.
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal((await asksOf(kit)).length, 1, 'the ask waits for a run that delivers its line');
+    assert.match(linesOf(await kit.run(['hook', 'tool-end'], { stdin: BASH_END, env: TITLE_ON }))?.lines ?? '', LINE);
+  });
+
+  it('hands the lines over before it records them, so a record that fails shows them once more, at the next prompt (#4003)', async () => {
+    const kit = await alphaWithLine(true);
+    const files = new FaultyFiles(kit.files).fail('append', SHOWN_LOG, systemError('EACCES'));
+    const first = await kit.run(['hook', 'tool-end'], { stdin: BASH_END, env: TITLE_OFF, files });
+    assert.equal(first.stdout.length, 1, 'one reply, though the record failed after it');
+    assert.equal(titleOf(first), `${TAB_CIRCLES.working} fix the build`);
+    assert.match(linesOf(first)?.lines ?? '', LINE);
+    assert.deepEqual(await asksOf(kit), [], 'a record that keeps failing does not repeat them at every tool end');
+    assert.match(titledPromptOf(await kit.run(['hook', 'inbox-reminder'], { stdin: PROMPT })).context ?? '', LINE);
+  });
+
   it('still titles the tab when reading the asks fails', async () => {
     const kit = await alphaWithLine(true);
     const files = new FaultyFiles(kit.files).fail('list', join(ASKS, 'alpha'), systemError('EACCES'));
@@ -229,6 +254,18 @@ describe('hook wake-lines: the mod hands a busy session its --wake now lines (#2
     assert.deepEqual(await asksOf(kit), [], 'the wake check does not wake the tab for a line it handed');
     assert.deepEqual(await kit.run(['hook', 'wake-lines'], { stdin: PROMPT }), NO_OUTPUT);
     assert.equal(linesOf(await kit.run(['hook', 'tool-end'], { stdin: BASH_END, env: TITLE_ON })), undefined, 'the tool-end hook does not repeat them');
+  });
+
+  it('keeps the ask and its line when the answer cannot be written, so the next look takes them (#4003)', async () => {
+    const kit = await alphaWithLine(true);
+    const closed = (): void => {
+      throw systemError('EPIPE');
+    };
+    await runCli(['hook', 'wake-lines'], kit.runtime({ stdin: PROMPT }, { stdout: closed, stderr: () => undefined })).catch(() => undefined);
+    assert.equal((await asksOf(kit)).length, 1);
+    const next = await kit.run(['hook', 'wake-lines'], { stdin: PROMPT });
+    assert.match(next.stdout[0] ?? '', /bravo: the api is ready/);
+    assert.deepEqual(await asksOf(kit), []);
   });
 
   it('answers nothing for a line without an ask, nor for input that is no request', async () => {

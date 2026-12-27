@@ -24,14 +24,17 @@ export interface OpenAdvisory {
 export type HostAdvisories = { readonly kind: 'read'; readonly advisories: readonly OpenAdvisory[] } | { readonly kind: 'failed'; readonly reason: string };
 
 /**
- * A repository's private security advisories (T7373): the open ones read with who collaborates on each, and one's
- * collaborators set. The set replaces both lists whole, so a caller reads them first and sends every user and team
- * the advisory keeps, its reporter among them; nothing else of an advisory (its text, severity, state or credits) is
- * changed. A port of its own, not a tracker capability: few trackers keep private advisories (owner decision on T7373).
+ * A repository's private security advisories (T7373): the open ones read with who collaborates on each, one's
+ * collaborators set, and a report in triage accepted as a draft (T7616). The set replaces both lists whole, so a caller
+ * reads them first and sends every user and team the advisory keeps, its reporter among them; the accept changes the
+ * state alone, from triage to draft, and nothing else of an advisory (its text, severity or credits) is changed. A port
+ * of its own, not a tracker capability: few trackers keep private advisories (owner decision on T7373).
  */
 export interface Advisories {
   /** The open advisories of `repo`, with who collaborates on each. */
   openAdvisories(repo: string): Promise<HostAdvisories>;
   /** Sets who collaborates on the advisory `id` of `repo` to `collaborators`, both lists whole. */
   setCollaborators(repo: string, id: string, collaborators: AdvisoryCollaborators): Promise<HostEnd>;
+  /** Accepts the report `id` of `repo`, still in triage, as a draft advisory: still private, now the maintainers' to fix and publish. */
+  acceptReport(repo: string, id: string): Promise<HostEnd>;
 }

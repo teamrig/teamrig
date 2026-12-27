@@ -1,4 +1,4 @@
-import type { TaskFilesGit } from '../overlap/task-files.ts';
+import type { TaskFilesGit } from '../overlap/task-files-git.ts';
 import type { WorktreeEntry } from '../worktree/git.ts';
 
 interface FakeRepo {

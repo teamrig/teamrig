@@ -215,9 +215,11 @@ sequenceDiagram
   or shells, and
   small and recent enough to resume.
   The tab runs `teamrig launch`, which sets `$TEAMRIG_SESSION` and starts `claude --name <name> "<first prompt>"`,
-  with `--model` and `--effort` from the session's `launch` entry in the config. The lead, for each it leaves unset,
-  starts on `opus` (Claude Code's newest Opus) at `xhigh` effort; the others on Claude Code's own. The `OPENED` and
-  `Starting` lines name the model and effort a tab starts on, and `launch.<id>` in the config changes either one.
+  with `--model` and `--effort` from the session's `launch` entry in the config, else from the team's defaults,
+  `open.model` and `open.effort`. The lead, for each it leaves unset and the team sets no default for, starts on `opus`
+  (Claude Code's newest Opus) at `xhigh` effort; the others on Claude Code's own. The
+  `OPENED` and `Starting` lines name the model and effort a tab starts on; `launch.<id>` changes them for one session,
+  `open` for every session that sets none of its own.
   An `/effort` you type in a session's tab is written to its `launch.<id>.effort`, and its leader is told.
   When no terminal opens, it prints the command to paste and exits 3. `teamrig open web/lead` opens a session of
   another team in the same tree.

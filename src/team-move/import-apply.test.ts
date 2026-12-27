@@ -8,7 +8,8 @@ import { FaultyFiles } from '../testing/faulty-files.ts';
 import { MemoryFiles, memoryFileBytes, normalisePath } from '../testing/memory-files.ts';
 import { textFileBytes } from '../testing/text-file-bytes.ts';
 import { applyImport, type ImportTarget } from './import-apply.ts';
-import { IMPORT_RECORD_PATH, type ImportWrite, type TeamImportWrites } from './import-writes.ts';
+import { IMPORT_RECORD_PATH } from './import-places.ts';
+import type { ImportWrite, TeamImportWrites } from './import-writes.ts';
 
 const HOME = join('/', 'w', '.teamrig');
 const TEAMS = join(HOME, 'teams');

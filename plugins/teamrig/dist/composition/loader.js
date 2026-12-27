@@ -1,20 +1,10 @@
-var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExtension) || function (path, preserveJsx) {
-    if (typeof path === "string" && /^\.\.?\//.test(path)) {
-        return path.replace(/\.(tsx)$|((?:\.d)?)((?:\.[^./]+?)?)\.([cm]?)ts$/i, function (m, tsx, d, ext, cm) {
-            return tsx ? preserveJsx ? ".jsx" : ".js" : d && (!ext || !cm) ? m : (d + ext + "." + cm.toLowerCase() + "js");
-        });
-    }
-    return path;
-};
 import { errorMessage, isRecord } from "../core/guards.js";
 import { API_VERSION, apiVersionNotice, connectorAdapterProblems, connectorDeclarationProblems, hostAdapterProblems, hostDeclarationProblems, isConnectorAdapter, isConnectorDeclaration, isHostAdapter, isHostDeclaration, isTerminalAdapter, isTerminalDeclaration, terminalAdapterProblems, terminalDeclarationProblems, } from "../plugin-api/index.js";
+import { importAdapterModule } from "./adapter-modules.js";
 import { CONNECTOR_ADAPTERS, HOST_ADAPTERS, TERMINAL_ADAPTERS } from "./adapters.js";
 import { stepTextsProblems } from "../features/steps.js";
-/**
- * The importer teamrig runs with. It lives in this file because a relative specifier resolves against the file
- * whose `import()` takes it, and the table's folders are relative to this folder.
- */
-export const importModule = (specifier) => import(__rewriteRelativeImportExtension(specifier));
+/** The importer teamrig runs with: the adapters' own tables of written-out imports. */
+export const importModule = importAdapterModule;
 const DECLARATION_FILE = 'declaration.ts';
 const ENTRY_FILE = 'index.ts';
 const HOST_DECLARATION = {

@@ -9,7 +9,8 @@ import { isProjectSegment } from "./bundle-format.js";
 import { bundlePathProblem } from "./bundle-manifest.js";
 import { linkOnPath } from "./import-apply.js";
 import { EVENTS_PATH } from "./import-checks.js";
-import { IMPORT_RECORD_FORMAT, IMPORT_RECORD_PATH, taskIdsIn } from "./import-writes.js";
+import { IMPORT_RECORD_PATH } from "./import-places.js";
+import { IMPORT_RECORD_FORMAT, taskIdsIn } from "./import-writes.js";
 const SHA256 = /^[0-9a-f]{64}$/;
 /** The record format before T6608, which lists no AI CLI file; the undo still reads it. */
 const RECORD_FORMAT_TEAMS_ONLY = 1;

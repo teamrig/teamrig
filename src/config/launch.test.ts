@@ -10,6 +10,7 @@ import {
   isModel,
   isSandboxName,
   isTerminalName,
+  launchModelKey,
   launchModelProblem,
   launchOf,
   MODEL_NAME_MAX_LENGTH,
@@ -86,6 +87,35 @@ describe('launchOf', () => {
 
   it('never reads an id from the object prototype', () => {
     assert.deepEqual(launchOf(testConfig(), 'constructor', LEAD_DEFAULT), {});
+  });
+
+  it("fills each key a session leaves unset with the team's, its own value first", () => {
+    const open = { model: 'sonnet', effort: 'medium' };
+    assert.deepEqual(launchOf(testConfig({ open }), 'bravo', LEAD_DEFAULT), open, 'no entry at all');
+    assert.deepEqual(launchOf(testConfig({ open, launch: { alpha: { model: 'haiku' } } }), 'alpha', LEAD_DEFAULT), { model: 'haiku', effort: 'medium' });
+    assert.deepEqual(launchOf(testConfig({ open, launch: { alpha: { effort: 'max' } } }), 'alpha', LEAD_DEFAULT), { model: 'sonnet', effort: 'max' });
+    assert.deepEqual(launchOf(testConfig({ open: { effort: 'low' } }), 'bravo', LEAD_DEFAULT), { effort: 'low' }, 'one key alone');
+  });
+
+  it("keeps a session on its host's own model when its entry says default, over the team's model", () => {
+    const config = testConfig({ open: { model: 'sonnet' }, launch: { alpha: { model: 'default' } } });
+    assert.deepEqual(launchOf(config, 'alpha', LEAD_DEFAULT), { model: 'default' });
+  });
+
+  it("starts the lead on the team's values over the host's lead default, each key on its own", () => {
+    assert.deepEqual(launchOf(testConfig({ open: { model: 'sonnet', effort: 'medium' } }), 'lead', LEAD_DEFAULT), { model: 'sonnet', effort: 'medium' });
+    assert.deepEqual(launchOf(testConfig({ open: { effort: 'high' } }), 'lead', LEAD_DEFAULT), { model: 'opus', effort: 'high' });
+    assert.deepEqual(launchOf(testConfig({ open: { model: 'sonnet' }, launch: { lead: { model: 'haiku' } } }), 'lead', LEAD_DEFAULT), { model: 'haiku', effort: 'xhigh' });
+    assert.deepEqual(launchOf(testConfig(), 'lead', LEAD_DEFAULT), LEAD_DEFAULT, 'neither set');
+  });
+});
+
+describe('launchModelKey', () => {
+  it("names the session's own key when it sets a model, else the team's", () => {
+    const config = testConfig({ open: { model: 'sonnet' }, launch: { alpha: { model: 'haiku' }, bravo: { effort: 'low' } } });
+    assert.equal(launchModelKey(config, 'alpha'), 'launch.alpha.model');
+    assert.equal(launchModelKey(config, 'bravo'), 'open.model');
+    assert.equal(launchModelKey(testConfig(), 'bravo'), 'launch.bravo.model', 'no team model: the key that would set one');
   });
 });
 

@@ -29,7 +29,7 @@ or the week's pace end) and the week's spare; no flag is raised while the spare 
    (lowercase letters, digits and dashes, not on the team yet).
 2. Preview it, which writes nothing:
    `teamrig hire <id> --scope "<its job>" --reason "<why>" --session lead`
-   It shows its name, model and effort (yours unless `--model` or `--effort`) and its review day. It gets no fixed
+   It shows its name, model and effort (the team's `open.model` and `open.effort`, else yours, unless `--model` or `--effort`) and its review day. It gets no fixed
    daily budget: its part of the team's follows its share and queued work, like any session's.
 3. Under `hiring.policy` `owner`, show the user the preview and ask; on a yes, add `--approved-by "<who>"`. Under
    `lead` or `automatic`, decide yourself: a hire is staffing, your call, never a question for the

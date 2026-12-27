@@ -1,26 +1,10 @@
 import type { DeliveryRepoConfig } from '../config/types.ts';
-import { query } from '../core/git-run.ts';
 import type { TeamPaths } from '../core/home.ts';
 import { teamPlace } from '../delivery/places.ts';
-import { GIT_PULLS } from '../sync/pull-conflicts.ts';
-import { GIT_WORKTREES, parseStatus, type WorktreeEntry } from '../worktree/git.ts';
 import { branchTaskOf } from '../worktree/owner.ts';
 import type { CommittedPathsCache } from './committed-cache.ts';
 import type { WorkFiles } from './overlap.ts';
-
-/** The git reads that find what each task's branches change. */
-export interface TaskFilesGit {
-  /** Every worktree of the repository `dir` belongs to, the main one first. */
-  worktrees(dir: string): readonly WorktreeEntry[] | undefined;
-  /** The branch `origin/HEAD` names, such as `origin/main`. */
-  defaultBase(dir: string): string | undefined;
-  /** The code host's `owner/name` the `origin` remote of `dir` names, lower case; undefined for an unknown host or none. */
-  hostRepo(dir: string): string | undefined;
-  /** The paths the HEAD at `top` changes since its merge base with `base`. */
-  committedPaths(top: string, base: string): readonly string[] | undefined;
-  /** The paths with uncommitted changes, and the untracked ones, in the worktree at `top`. */
-  uncommittedPaths(top: string): readonly string[] | undefined;
-}
+import type { TaskFilesGit } from './task-files-git.ts';
 
 /** A repository whose worktrees hold the team's branches: its `delivery.repos` name and its main checkout. */
 export interface TaskRepo {
@@ -105,20 +89,3 @@ export function taskFilesOf(repos: readonly TaskRepo[], ask: TaskFilesAsk, git: 
   }
   return { files, unread };
 }
-
-/** The git CLI. */
-export const GIT_TASK_FILES: TaskFilesGit = {
-  worktrees: (dir) => GIT_WORKTREES.worktrees(dir),
-  defaultBase: (dir) => GIT_WORKTREES.defaultBase(dir),
-  // The pull-request read parses the remote URL by its code host already: one parser, outside this host-neutral module.
-  hostRepo: (dir) => GIT_PULLS.remoteRepo(dir, 'origin'),
-  committedPaths(top, base) {
-    // Three dots: what HEAD changes since it left base, not what base gained since.
-    const committed = query(top, ['diff', '--name-only', '-z', '--no-renames', '--end-of-options', `${base}...HEAD`]);
-    return committed?.split('\0').filter((path) => path !== '');
-  },
-  uncommittedPaths(top) {
-    const status = query(top, ['status', '--porcelain=v1', '-z', '--untracked-files=normal']);
-    return status === undefined ? undefined : parseStatus(status);
-  },
-};

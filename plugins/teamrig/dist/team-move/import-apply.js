@@ -1,17 +1,5 @@
 import { join, relative } from 'node:path';
 import { sha256Of } from "../setup/backup.js";
-/**
- * The write of a team import (T5476 design, section 2; T5950 slice I2): every team's files go into a staging folder
- * first, each created only where nothing is and read back against its sha256, the import record last; only then is
- * each staged team folder moved into its place, a move that never replaces a folder already there. A crash or a
- * refusal while staging leaves the teams folder as it was; one between moves leaves whole teams only, each with the
- * import record an undo reads.
- */
-/**
- * The folder under the kit home where an import stages its teams before it moves them into place: outside the teams
- * folder, which reads each folder in it as a team. The install guard refuses a session's write in it.
- */
-export const STAGING_FOLDER = 'import-staging';
 function placed(folder, path) {
     return join(folder, ...path.split('/'));
 }

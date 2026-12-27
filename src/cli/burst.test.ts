@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { formatConfig } from '../config/load.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { BurstLog } from '../budget/burst-log.ts';
-import type { Burst } from '../budget/burst.ts';
+import type { Burst } from '../budget/burst-record.ts';
 import { NO_OWNER_PROOF, type OwnerProofAdapter } from '../owner-proof/port.ts';
 import { APP, CliHarness, TEAM, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testing/fake-owner-proof.ts';

@@ -2693,7 +2693,7 @@ is only read. Exit 1 when a repository could not be read or a link not added, 2 
 
 Flags:
 
-- `--repo <owner/name>`: only that repository, one of `github.repos`.
+- `--repo <owner/name>`: only that repository, one of the team's listed repositories.
 - `--yes`: add the links shown.
 
 Example:
@@ -2744,6 +2744,37 @@ Output:
 REPO acme/web: 1 open advisory(ies) to change, 0 already as asked
 ADD octocat GHSA-abcd-efgh-ijkl (triage): Path traversal in the export route
 WROTE 1 advisory change(s)
+```
+
+### teamrig github advisory accept
+
+Accepts a private vulnerability report still in triage as a draft advisory, on whichever of the team's listed
+repositories holds it, so a team takes in a report through its CLI rather than the host's page. The draft stays private;
+its text, severity and credits are kept, and only the state changes. Without `--yes` it finds the report and shows what
+it would do, writing nothing. Accepting a report is the security reviewer's verdict, so `--yes` needs `--task`: a
+task of yours your leader approved with a note naming the advisory id as a whole word (a root team's lead acts alone).
+A report already a draft is left as it is, so a rerun changes nothing. Answering the reporter stays on the advisory's
+page. Exit 1 when no listed repository holds the report open, or a read or the accept failed, 2 when refused.
+
+Flags:
+
+- `--session <id|name>`: the caller.
+- `--advisory <id>`: the report to accept (its `GHSA-` id).
+- `--repo <owner/name>`: only that repository, one of the team's listed repositories.
+- `--task <id>`: the approved task the accept rests on; needed with `--yes`.
+- `--yes`: accept it.
+
+Example:
+
+```sh
+teamrig github advisory accept --advisory GHSA-abcd-efgh-ijkl --task T12 --yes
+```
+
+Output:
+
+```text
+ACCEPT acme/web GHSA-abcd-efgh-ijkl (triage to draft): Path traversal in the export route
+WROTE GHSA-abcd-efgh-ijkl accepted as a draft
 ```
 
 ### teamrig follow
@@ -4698,8 +4729,9 @@ Adds a worker the leader is sure the team needs (`teamrig hire <id> --scope "<it
 lead only: the team's lead, or a sub-lead, whose hire joins its own group (`leads`, the preview says "led by"), within
 the team's `hiring` policy. Without `--yes` it shows the hire and writes
 nothing. With it, the hire goes into the hire log (`state/hires.jsonl`), the old config into the backups folder, and
-the session into the config: `sessions`, `names` with `--name` and `launch` (its model and effort, the lead's own
-unless given); no daily budget, as its part of the team's follows its share and queued work. Its name is
+the session into the config: `sessions`, `names` with `--name` and `launch` (its model and effort when given; one left
+out follows the team's default [open.model] or [open.effort] and stays unwritten, or is the lead's own where the team
+sets none); no daily budget, as its part of the team's follows its share and queued work. Its name is
 `<team>-<id>` unless `--name` gives one; a name another team's session has is refused, as Claude Code session
 names are machine-wide.
 
@@ -4732,8 +4764,8 @@ names are machine-wide.
   refused: hire without `--role` (no command frees or moves a role yet).
 - A burst hire (`--burst`) is for the burst in force ([teamrig burst start](#teamrig-burst-start)), within that burst's
   `--hires`. It runs on the lead's model at no lower effort: another `--model` or a lower
-  `--effort` is refused. Under `hiring.policy` `owner` the burst's approver approves it unless `--approved-by`
-  names one; once an owner key is enrolled, the owner's key signs each burst hire, as a burst's approver is typed. `teamrig check` flags it RETIRE-DUE once the burst is over.
+  `--effort` is refused, and where the team's default differs its entry holds the lead's. Under `hiring.policy` `owner`
+  the burst's approver approves it unless `--approved-by` names one; once an owner key is enrolled, the owner's key signs each burst hire, as a burst's approver is typed. `teamrig check` flags it RETIRE-DUE once the burst is over.
 
 Hiring a retired id again is a rehire: the same command. It shows the retire it comes back
 from and its handover, and measures its last Claude Code session (the one that last ran `inbox read` as it): it can
@@ -6078,8 +6110,10 @@ Output:
 OPENED shop-web (session web) in a new Windows Terminal tab in /home/you/shop, on the default model and effort
 ```
 
-A session with no `launch` entry starts on Claude Code's default model and effort; the lead's unset keys default to
-model `opus` at `xhigh` effort, and `launch.<lead id>` in the config changes either one.
+Each key a session's `launch` entry leaves unset takes the team's default, [open.model] or [open.effort]. Where the team
+sets none either, the lead's unset keys default to model `opus` at `xhigh` effort, and any other session starts on
+Claude Code's own. The entry's model `default` keeps one session on its AI CLI's own model over the team's, as a team on
+more than one AI CLI needs.
 
 When no terminal can be opened (or `--terminal print`), it prints `MANUAL no terminal opened (<why>); open a
 new terminal and run this:` and the command, and exits 3. Show the user that command.
@@ -7310,9 +7344,10 @@ Agent effort, and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` set to 1 beats every per-ca
 variable gets neither finding. `settings-json` is one of those files that is not a JSON object, so its block went
 unchecked. `launch-model` is a session whose `launch` model this host does not run: the config takes any model
 name, so a team config loads on every host, and the host's own check runs where the name is used, so `open` refuses
-to start that session and `hire --model` refuses the name. `launch-effort` is a session whose `launch` entry names a
-model but no effort: it starts at that model's default effort (medium on Opus, Sonnet and Haiku 5.5), so set
-`launch.<id>.effort`. The lead's unset effort takes the lead's default, so the lead is not flagged.
+to start that session and `hire --model` refuses the name. `launch-effort` is a session whose `launch` entry or
+team default names a model while neither sets an effort: it starts at that model's default effort (medium on Opus,
+Sonnet and Haiku 5.5), so set `launch.<id>.effort` or [open.effort]. The lead's unset effort takes the lead's default,
+so the lead is not flagged. Each finding names the key the model came from, the session's own or the team's.
 
 ```text
 WARN launch-effort shop-web (session web) launches on model opus with no effort, so it runs at that model's default effort (medium on Opus, Sonnet and Haiku 5.5): set launch.web.effort in the team config
@@ -9152,10 +9187,11 @@ rule never hands the folder over to stay given. One a step's run record names is
 it; it hands over once they end. A stop that fails is told once in the dispatcher's log. Each step a dispatcher
 takes runs under its claim, a file in the detached folder, and at each poll a dispatcher adopts the steps an older
 release's live dispatcher claims while their runs still wait for their turn: it runs them under the same id and log
-at their first place in the line (`--arrived-at`), the old run lets its turn go and reports nothing, and the old
-dispatcher is stopped once no claim or run record names it, so an older dispatcher's waiting steps never wait on its
-retiring. When a dispatcher ended after it took a step and before the step's run began, as when it was killed, the
-next dispatcher adopts that step as new, so no step is lost. While it runs,
+at their first place in the line (`--arrived-at`), however often they are adopted; the old run's place in the host
+lock's line is removed at once (an adopted merge's old run keeps its place until its turn and then lets it go), it
+reports nothing, and the old dispatcher is stopped once no claim or run record names it, so an older dispatcher's
+waiting steps never wait on its retiring. When a dispatcher ended after it took a step and before the step's run
+began, as when it was killed, the next dispatcher adopts that step as new, so no step is lost. While it runs,
 it samples the host lock's line once a minute into `<delivery dir>/line-samples.jsonl`: what ran against the team's
 `maxHeavyParallel` and `maxSmallParallel` caps, how many steps waited and on what cause, and the step at the front.
 The ledger sums a step's wait only when it starts; the samples say why the line waited while capacity looked free. The
@@ -11992,9 +12028,9 @@ title as `hook tab-status` does, and records the session in `<home>/restore/sess
 `hook restore-track` does, at most every 5 minutes, marking it working unless a helper made the call. In a team,
 once an [urgent line](hooks.md#urgent-lines) (an `inbox add --wake now` line, say) waits to wake the session, it
 also shows the busy session its new inbox lines, at its own tool call's end and never a helper's, recorded as
-shown, and takes the session's wake asks, so its turn's end wakes nothing for lines it already saw; while a wake
-check holds the session's wake lock, the next tool end looks again. All of it comes from one process, since a
-tool's end is the most frequent hook event.
+shown once printed (a run cut short before that loses none), and takes the session's wake asks, so its turn's end
+wakes nothing for lines it already saw; while a wake check holds the session's wake lock, the next tool end looks
+again. All of it comes from one process, since a tool's end is the most frequent hook event.
 
 Flags: none.
 
@@ -12242,9 +12278,10 @@ Output: nothing, exit 0.
 ### teamrig hook wake-lines
 
 Run by the plugin's mod while its tab is in a turn and the session's asks folder changed: takes the inbox lines a
-tool-end hook would show for the session's due wake asks, records them as shown and spends the asks, under the
-session's wake lock. The mod adds them to the main loop's next tool result, or submits them as a prompt once the turn
-ends without one, so a line posted mid-turn no longer waits on a tool-end hook process that a loaded host can time out.
+tool-end hook would show for the session's due wake asks, prints them, then records them as shown and spends the
+asks, under the session's wake lock. The mod adds them to the main loop's next tool result, or submits them as a
+prompt once the turn ends without one, so a line posted mid-turn no longer waits on a tool-end hook process that a
+loaded host can time out.
 Stdin: `{"session_id", "cwd"}`.
 
 Flags: none.

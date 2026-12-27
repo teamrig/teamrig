@@ -1,5 +1,5 @@
 import { basename, dirname } from 'node:path';
-import { activeRush, type Rush } from '../budget/burst.ts';
+import { activeRush, type Rush } from '../budget/burst-record.ts';
 import { BurstLog } from '../budget/burst-log.ts';
 import { rushOverlay } from '../budget/rush.ts';
 import { ConfigLock } from '../config/config-lock.ts';

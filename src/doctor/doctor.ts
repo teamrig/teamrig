@@ -1,4 +1,4 @@
-import { quietSpanOf } from '../budget/warn.ts';
+import { quietSpanOf } from '../budget/holds.ts';
 import { isDefaultModel } from '../config/launch.ts';
 import type { Roster } from '../config/roster.ts';
 import { describeNameClash, describeTreeProblem, type NameClash, type TreeProblem } from '../config/tree.ts';
@@ -191,8 +191,10 @@ export interface CliPathState {
 /** A session and the model and effort it starts on. */
 export interface SessionLaunch {
   readonly id: string;
-  /** As `launchOf` resolves it: the lead's unset keys filled in. */
+  /** As `launchOf` resolves it: the keys its entry leaves unset filled in. */
   readonly launch: LaunchConfig;
+  /** The config key its model comes from (`launchModelKey`); absent, its own `launch.<id>.model`. */
+  readonly modelKey?: string;
   /** Why the host would not run its model (`launchModelProblem`); absent when it would. */
   readonly modelProblem?: string;
 }
@@ -563,18 +565,19 @@ function routingEnvFindings({ env, settingsEnv, routingOverrides }: DoctorInput)
 
 /**
  * A session whose launch names a model the host does not run, which `open` refuses; else one that names a model but no
- * effort: it starts at that model's default effort, whatever the team meant.
+ * effort: it starts at that model's default effort, whatever the team meant. Each names the key to fix: the team's when
+ * the model came from there.
  */
 function launchFindings({ launches, roster }: DoctorInput): Finding[] {
-  return launches.flatMap(({ id, launch, modelProblem }): Finding[] => {
+  return launches.flatMap(({ id, launch, modelProblem, modelKey = `launch.${id}.model` }): Finding[] => {
     const name = roster.nameOf(id) ?? id;
     if (modelProblem !== undefined) {
-      return [{ kind: 'launch-model', detail: `${name} (session ${id}) launches on model ${launch.model ?? ''}, which this host does not run (${modelProblem}): \`open\` refuses it until launch.${id}.model is fixed in the team config` }];
+      return [{ kind: 'launch-model', detail: `${name} (session ${id}) launches on model ${launch.model ?? ''}, which this host does not run (${modelProblem}): \`open\` refuses it until ${modelKey} is fixed in the team config` }];
     }
     if (isDefaultModel(launch.model) || launch.effort !== undefined) {
       return [];
     }
-    const detail = `${name} (session ${id}) launches on model ${launch.model} with no effort, so it runs at that model's default effort (medium on Opus, Sonnet and Haiku 5.5): set launch.${id}.effort in the team config`;
+    const detail = `${name} (session ${id}) launches on model ${launch.model} with no effort, so it runs at that model's default effort (medium on Opus, Sonnet and Haiku 5.5): set ${modelKey.replace(/\.model$/u, '.effort')} in the team config`;
     return [{ kind: 'launch-effort', detail }];
   });
 }

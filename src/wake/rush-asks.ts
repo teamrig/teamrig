@@ -1,4 +1,4 @@
-import { activeRush } from '../budget/burst.ts';
+import { activeRush } from '../budget/burst-record.ts';
 import { BurstLog } from '../budget/burst-log.ts';
 import type { Files } from '../core/files.ts';
 import { errorMessage } from '../core/guards.ts';

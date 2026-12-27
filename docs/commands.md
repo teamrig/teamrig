@@ -694,7 +694,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       [--review <YYYY-MM-DD>] [--approved-by "<who>"] [--burst] [--yes]
   hire <id> --role security|delivery [--scope "<its job>"] [--reason "<why>"] [...the flags above]
       (a lead: the lead, or a sub-lead into its own group) adds a worker the leader is sure the team needs,
-      or hires a retired one back, within hiring.policy, on the lead's model and effort unless given;
+      or hires a retired one back, within hiring.policy, on the team's default model and effort
+      (open.model, open.effort), else the lead's, unless given;
       without --yes it shows the hire and writes nothing; under hiring.policy owner once an owner key is
       enrolled, --yes runs only in the owner's own terminal, the owner's key signing the hire;
       --role: a hire for the team's unheld security reviewer or delivery owner, written as its holder
@@ -907,6 +908,11 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       without --yes it reads them and shows what it would change, writing nothing; --advisory limits it
       to one; --add --yes needs --task, a task of yours your leader approved with a note naming the login;
       the token needs Repository security advisories (read to preview, write to change)
+  github advisory accept --advisory <id> [--repo <owner/name>] [--task <id>] [--yes]
+      accepts a private vulnerability report still in triage on a listed repository as a draft,
+      its text, severity and credits kept; without --yes it finds it and shows what it would do,
+      writing nothing; a draft is left as it is; --yes needs --task, a task of yours your leader
+      approved with a note naming the advisory id; the token needs Repository security advisories
   budget [<id|name>] [--loops|--burn|--misses] [--day <YYYY-MM-DD>] [--all]
       each session's use today, measured from the Claude Code transcripts, against the week's pace,
       the team's spend by class against priorities.allocation, and the use outside the team by folder;

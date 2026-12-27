@@ -6,6 +6,7 @@ import { eventRecord, TASK_LINE_VERSION } from "../register/events.js";
 import { TASK_ID } from "../register/model.js";
 import { sha256Of } from "../setup/backup.js";
 import { EVENTS_PATH } from "./import-checks.js";
+import { IMPORT_RECORD_PATH } from "./import-places.js";
 import { withoutBudgetKeys } from "./parent-supply.js";
 /**
  * The files a team import writes (T5476 design, section 2; T5950 slice I2): each team's planned files, with the
@@ -17,8 +18,6 @@ import { withoutBudgetKeys } from "./parent-supply.js";
 /** The team config's and rules' files in a team's folder, as the import plan and checks name them. */
 const CONFIG_PATH = 'config.json';
 const RULES_PATH = 'rules.md';
-/** The import record's file in a team's folder; the install guard refuses a session's write to it. */
-export const IMPORT_RECORD_PATH = 'state/imported.json';
 /**
  * The import record's format, raised when a field changes meaning, so an undo never misreads a newer record. Format 2
  * (T6608) adds `hostFiles`, the AI CLIs' own files the import wrote outside the teams folder; a format 1 record has

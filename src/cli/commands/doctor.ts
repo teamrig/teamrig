@@ -1,4 +1,4 @@
-import { launchModelProblem, launchOf, ownLaunchOf, type LaunchHost } from '../../config/launch.ts';
+import { launchModelKey, launchModelProblem, launchOf, ownLaunchOf, type LaunchHost } from '../../config/launch.ts';
 import { Roster } from '../../config/roster.ts';
 import type { ContextFilesConfig, KitConfig } from '../../config/types.ts';
 import { KIT_NAME, resolveKitHome } from '../../core/home.ts';
@@ -112,7 +112,7 @@ function sessionLaunches(config: KitConfig, ids: readonly string[], host: Launch
   return ids.map((id) => {
     const launch = launchOf(config, id, host.leadDefault);
     const modelProblem = launchModelProblem(launch, host);
-    return { id, launch, ...(modelProblem === undefined ? {} : { modelProblem }) };
+    return { id, launch, modelKey: launchModelKey(config, id), ...(modelProblem === undefined ? {} : { modelProblem }) };
   });
 }
 

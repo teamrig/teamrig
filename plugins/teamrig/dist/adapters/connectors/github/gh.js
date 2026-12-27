@@ -23,8 +23,9 @@ export const GH_PROGRAM = 'gh';
  * refuses any other command line before it starts: no title or state edit besides the close and the bare reopen,
  * removal of more than one assignee at once, label create but teamrig's own, label edit or delete, blocker removal,
  * sub-issue reorder, a merge not pinned to a head, a review other than that approval, branch delete, run rerun or
- * cancel, or log download. It also reads a repository's open security advisories and sets who collaborates on one
- * (`github advisory collaborators`, T7373), never an advisory's text, severity, state or credits.
+ * cancel, or log download. It also reads a repository's open security advisories, sets who collaborates on one
+ * (`github advisory collaborators`, T7373) and accepts a report in triage as a draft (`github advisory accept`,
+ * T7616), never an advisory's text, severity or credits, nor any other state.
  *
  * isIssueQuery is true for `gh api graphql -f query=<a text of queries.ts> -f <variable>=<value> ...` and nothing more: the query
  * word for word, each variable one it declares and given once, every field raw (`-f`). Any other flag (`-F`,
@@ -812,6 +813,28 @@ export function isAdvisoryCollaboratorsEdit(call) {
         isStringList(teams) &&
         teams.every((slug) => TEAM_SLUG.test(slug)));
 }
+/** The state a report in triage takes when it is accepted: a draft, still private, that maintainers can then edit and publish. */
+export const ACCEPTED_ADVISORY_STATE = 'draft';
+/**
+ * The run that accepts the report `ghsaId` of `repo` (T7616): GitHub's PATCH moves an advisory in triage to a draft,
+ * as the Accept button on its page does. Only the state is sent, so the report's text, severity and credits stay.
+ */
+export function advisoryAcceptCall(repo, ghsaId) {
+    return { args: ['api', `repos/${repo}/security-advisories/${ghsaId}`, '-X', 'PATCH', ...STDIN_BODY], input: JSON.stringify({ state: ACCEPTED_ADVISORY_STATE }) };
+}
+/**
+ * True for `gh api repos/<owner>/<name>/security-advisories/<GHSA id> -X PATCH --input -` with a stdin of JSON holding
+ * exactly `{"state":"draft"}`, and nothing more: one report accepted. Another state (published, closed), another key
+ * in the body, a field or flag on the command line, or `--input` naming a file is refused, so the accept cannot
+ * publish, close or rewrite the advisory.
+ */
+export function isAdvisoryAccept(call) {
+    const match = ADVISORY_PATH.exec(call.args[1] ?? '');
+    if (call.args[0] !== 'api' || match === null || !REPO_NAME.test(match[1] ?? '') || !isGhsaId(match[2] ?? '')) {
+        return false;
+    }
+    return sameArgs(call.args.slice(2), ['-X', 'PATCH', ...STDIN_BODY]) && bodyFields(call.input, ['state'])?.['state'] === ACCEPTED_ADVISORY_STATE;
+}
 /** A host id as a link write sends it: 1 to 15 digits, so it stays an exact JavaScript number. */
 export const HOST_ID = /^[1-9][0-9]{0,14}$/;
 /** The id field of each link endpoint: a sub-issue's, and the blocking issue's. */
@@ -1072,23 +1095,23 @@ export function isPullMerge(args) {
     const head = field.startsWith('sha=') ? field.slice('sha='.length) : '';
     return target !== undefined && FULL_SHA.test(head) && sameArgs(args, pullMergeArgs(target, head));
 }
-/** A command line the runner will not start: none of a shipped query's page, a watch probe, one issue's creation, comment, body, labels, close, reopen, move, link, type or field, one comment's read or edit, a failed job's log, a CI run's read or re-run, the open security advisories' read or one's collaborators set, a mention scan's read, or a pull request's changed files, stand read, approval or landing. */
+/** A command line the runner will not start: none of a shipped query's page, a watch probe, one issue's creation, comment, body, labels, close, reopen, move, link, type or field, one comment's read or edit, a failed job's log, a CI run's read or re-run, the open security advisories' read, one's collaborators set or a report's accept, a mention scan's read, or a pull request's changed files, stand read, approval or landing. */
 export class GhRefusedError extends Error {
     name = 'GhRefusedError';
     constructor(args) {
-        super(`teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, move, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories and set who collaborates on one, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh ${args.slice(0, 2).join(' ')} with these arguments`);
+        super(`teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, move, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories, set who collaborates on one and accept a report as a draft, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh ${args.slice(0, 2).join(' ')} with these arguments`);
     }
 }
 /**
  * True for each fixed run the runner starts with stdin (isAllowedGh for one without): the four that send an issue's
- * text there, an issue's create, a comment, a body edit and a comment's edit, and an advisory's collaborator lists
- * (T7373), and nothing else.
+ * text there, an issue's create, a comment, a body edit and a comment's edit, an advisory's collaborator lists
+ * (T7373) and a report's accept as a draft (T7616), and nothing else.
  */
 export function isAllowedGhCall(call) {
     if (call.input === undefined) {
         return isAllowedGh(call.args);
     }
-    return isIssueCreate(call) || isIssueComment(call) || isIssueBodyEdit(call) || isCommentEdit(call) || isAdvisoryCollaboratorsEdit(call);
+    return isIssueCreate(call) || isIssueComment(call) || isIssueBodyEdit(call) || isCommentEdit(call) || isAdvisoryCollaboratorsEdit(call) || isAdvisoryAccept(call);
 }
 /**
  * True for each fixed command line the runner starts with no stdin, an area label's create among them; it also makes a

@@ -8,6 +8,7 @@ import {
   isCommentEdit,
   isAdvisoryList,
   isAdvisoryCollaboratorsEdit,
+  isAdvisoryAccept,
   COMMENTS_PAGE,
   isUserRead,
   isViewerRead,
@@ -589,12 +590,13 @@ export class FakeGh implements GhRunner {
   private readonly taken = new Map<string, Took>();
   /** By `<repo> <id>`: the posted comments one comment's read answers and its edit changes. */
   private readonly postedComments = new Map<string, FakePostedComment>();
-  /** By repository: its security advisories, which an advisory list read answers and a collaborator edit changes. */
+  /** By repository: its security advisories, which an advisory list read answers and a collaborator edit or an accept changes. */
   private readonly advisories = new Map<string, FakeAdvisory[]>();
 
   /**
    * From now on, `repo` holds `advisories`: a list read of one state answers those in it in REST's shape, and a
-   * collaborator edit replaces both lists of the one it names; an id it does not hold answers Not Found, as GitHub does.
+   * collaborator edit replaces both lists of the one it names, an accept moves a report in triage to a draft; an id it
+   * does not hold answers Not Found, as GitHub does.
    */
   holdsAdvisories(repo: string, advisories: readonly FakeAdvisory[]): this {
     this.advisories.set(repo, advisories.map((advisory) => ({ ...advisory })));
@@ -928,6 +930,9 @@ export class FakeGh implements GhRunner {
     }
     if (isAdvisoryCollaboratorsEdit(request)) {
       return this.writeFailure ?? this.advisoryEdit(request);
+    }
+    if (isAdvisoryAccept(request)) {
+      return this.writeFailure ?? this.advisoryAccept(request.args[1] ?? '');
     }
     if (isIssueRead(request.args)) {
       return this.issueRead(request.args[1] ?? '');
@@ -1288,6 +1293,26 @@ export class FakeGh implements GhRunner {
     const edited: FakeAdvisory = { ...advisory, users: stringsOf(sent['collaborating_users']), teams: stringsOf(sent['collaborating_teams']) };
     held[index] = edited;
     return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(restAdvisory(edited)), stderr: '' };
+  }
+
+  /**
+   * One report's accept as GitHub takes it: a report in triage becomes a draft; Not Found for one it does not hold, and
+   * Unprocessable Entity for one in another state, as GitHub refuses a move it does not allow.
+   */
+  private advisoryAccept(path: string): GhResult {
+    const [, repo = '', id = ''] = /^repos\/([^/]+\/[^/]+)\/security-advisories\/(.+)$/u.exec(path) ?? [];
+    const held = this.advisoryAt(repo);
+    const index = held.findIndex((advisory) => advisory.id === id);
+    const advisory = held[index];
+    if (advisory === undefined) {
+      return { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' };
+    }
+    if (advisory.state !== 'triage') {
+      return { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Validation Failed (HTTP 422)\n' };
+    }
+    const accepted: FakeAdvisory = { ...advisory, state: 'draft' };
+    held[index] = accepted;
+    return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(restAdvisory(accepted)), stderr: '' };
   }
 
   private advisoryAt(repo: string): FakeAdvisory[] {

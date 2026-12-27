@@ -32,7 +32,7 @@ import { nodeHostTerminal } from "../overlay/node-terminal.js";
 import { nodeFolderRunner } from "../overlay/folder-runner.js";
 import { CONNECTOR_RUN_MAX_BYTES, CONNECTOR_RUN_TIMEOUT_MS } from "../plugin-api/index.js";
 import { GIT_PULLS } from "../sync/pull-conflicts.js";
-import { GIT_TASK_FILES } from "../overlap/task-files.js";
+import { GIT_TASK_FILES } from "../overlap/task-files-git.js";
 import { GIT_MERGE, gitVersionIn } from "../merge/git.js";
 import { nodeProcesses } from "../open/processes.js";
 import { LOOKUP_TIMEOUT_MS, nodeSessionProcesses } from "../open/session-processes.js";

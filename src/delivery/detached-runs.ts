@@ -47,7 +47,7 @@ export interface DetachedRunRecord {
   readonly log: string;
   /** The run's own process. */
   readonly pid: number;
-  /** An ISO time: when the run began to wait for its turn. */
+  /** An ISO time: when its step first began to wait for its turn, in an earlier run if this one took it on. */
   readonly startedAt: string;
   /** An ISO time: when its step got its turn and began to run. */
   readonly runningAt?: string;

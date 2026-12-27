@@ -58,7 +58,7 @@ import type { FolderSignals } from '../core/folder-signals.ts';
 import type { StepRunner } from '../delivery/steps.ts';
 import type { HookRunner } from '../deploy/hooks.ts';
 import type { PullGit } from '../sync/pull-conflicts.ts';
-import type { TaskFilesGit } from '../overlap/task-files.ts';
+import type { TaskFilesGit } from '../overlap/task-files-git.ts';
 import type { MergeGit } from '../merge/git.ts';
 import type { TreeState } from '../delivery/push-pass.ts';
 import type { PackageRegistry } from '../package-guard/registry.ts';

@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { DEFAULT_HOST } from "../../composition/adapters.js";
-import { describeLaunch, describeRestriction, launchModelProblem, launchOf, ownLaunchOf, restrictionOf, terminalOf } from "../../config/launch.js";
+import { describeLaunch, describeRestriction, launchModelKey, launchModelProblem, launchOf, ownLaunchOf, restrictionOf, terminalOf } from "../../config/launch.js";
 import { isEffortLevel, isTerminalChoice, TERMINALS } from "../../config/types.js";
 import { splitAddress } from "../../core/address.js";
 import { errorMessage } from "../../core/guards.js";
@@ -625,7 +625,7 @@ async function firstStartOf(ctx, flags) {
     // the host starts and fails on it.
     const modelProblem = launchModelProblem(settings, launchHostOf(runtime));
     if (modelProblem !== undefined) {
-        throw new RefusedError(`launch.${id}.model ${settings.model ?? ''}: ${modelProblem}; fix it in the team config, or \`${KIT_NAME} doctor\` lists each`);
+        throw new RefusedError(`${launchModelKey(ctx.config, id)} ${settings.model ?? ''}: ${modelProblem}; fix it in the team config, or \`${KIT_NAME} doctor\` lists each`);
     }
     const { programName } = ctx.launcher;
     const resumed = resume === undefined ? '' : `, resuming ${programName} session ${resume}`;

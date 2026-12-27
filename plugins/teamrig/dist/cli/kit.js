@@ -1,5 +1,5 @@
 import { basename, dirname } from 'node:path';
-import { activeRush } from "../budget/burst.js";
+import { activeRush } from "../budget/burst-record.js";
 import { BurstLog } from "../budget/burst-log.js";
 import { rushOverlay } from "../budget/rush.js";
 import { ConfigLock } from "../config/config-lock.js";

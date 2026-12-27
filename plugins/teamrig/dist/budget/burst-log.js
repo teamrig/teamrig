@@ -1,6 +1,6 @@
 import { isNonNegativeInteger, isStringArray, stringField } from "../core/guards.js";
 import { assertWritable, parseJsonl, toJsonlLine, VERSION_FIELD } from "../core/jsonl.js";
-import { isBurstKind } from "./burst.js";
+import { isBurstKind } from "./burst-record.js";
 /**
  * The team's append-only log of bursts, `<state>/usage/bursts.jsonl`, oldest first: each burst the lead
  * starts, and the lead's end of one before its time. Instants are stored as ISO strings, like the lift log.

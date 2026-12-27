@@ -873,9 +873,21 @@ export class HostLock {
      * step is kept, its ticket left, as removing it would only cost the step its place.
      */
     async withdraw(session, chosen) {
+        return await this.withdrawWhere((waiter) => waiter.session === session && chosen(waiter));
+    }
+    /**
+     * Withdraws the waiting tickets of `runs` ({@link withdraw}), whatever their session: each only where both its process
+     * and its detached run match, as one dispatcher's runs share its pid and a run taken on by another process waits there
+     * under the same id. A ticket that names no run matches none.
+     */
+    async withdrawRuns(runs) {
+        return await this.withdrawWhere(({ pid, request }) => runs.some((one) => one.pid === pid && one.run === request?.run));
+    }
+    /** Withdraws the waiting steps `chosen` picks, as {@link withdraw} says. */
+    async withdrawWhere(chosen) {
         const done = [];
         for (const { name, waiter } of await this.tickets()) {
-            if (waiter.session !== session || !chosen(waiter)) {
+            if (!chosen(waiter)) {
                 continue;
             }
             if (waiter.stopsOnWithdraw !== true) {

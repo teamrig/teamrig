@@ -1,4 +1,4 @@
-import { isDefaultModel, isModel, launchModelProblem, launchOf } from "../config/launch.js";
+import { isDefaultModel, isModel, launchModelProblem, launchOf, teamLaunchOf } from "../config/launch.js";
 import { LeadTree } from "../config/lead-tree.js";
 import { ownerAsk } from "../config/tree.js";
 import { isRecord } from "../core/guards.js";
@@ -60,9 +60,30 @@ function policyProblem(config, request) {
     }
 }
 /**
+ * What a hire told neither way writes for one launch key: nothing where the team has a default, so a later change of
+ * it reaches the session, else the lead's own value. A burst hire is held to the lead's (src/hiring/burst-hire.ts), so
+ * it writes that where the team's differs.
+ */
+function unaskedValue(team, leads, burst) {
+    return team === undefined || (burst && team !== leads) ? leads : undefined;
+}
+/** The new session's `launch` entry: each flag as given, a key left out as `unaskedValue` has it. */
+function hiredLaunch(config, request, leadDefault) {
+    const { lead } = config.roles;
+    const leads = lead === undefined ? {} : launchOf(config, lead, leadDefault);
+    const team = teamLaunchOf(config);
+    const burst = request.burst !== undefined;
+    const model = request.model ?? unaskedValue(team.model, leads.model, burst);
+    const effort = request.effort ?? unaskedValue(team.effort, leads.effort, burst);
+    // `default` says nothing the unset key does not, unless the team's model would fill that key.
+    const unsaid = model === undefined || (isDefaultModel(model) && team.model === undefined);
+    return { ...(unsaid ? {} : { model }), ...(effort === undefined ? {} : { effort }) };
+}
+/**
  * The new session written into `sessions`, `names` and `launch`, and its hire record; or why not. A sub-lead's hire is
- * also listed under it in `leads`, and a hire for an unheld oversight role (`role`) is written as its holder. It launches on the lead's own model and effort unless told otherwise, whoever hires
- * it, so a burst hire stays on the lead's (src/hiring/burst-hire.ts). It gets no fixed daily budget: like any session,
+ * also listed under it in `leads`, and a hire for an unheld oversight role (`role`) is written as its holder. Unless
+ * told otherwise it launches on the team's default model and effort, or on the lead's own where the team sets none,
+ * whoever hires it; a burst hire stays on the lead's. It gets no fixed daily budget: like any session,
  * its part of the team's daily budget follows its share and its queued work (src/budget/parts.ts).
  */
 export function planHire(file, config, request, host) {
@@ -96,12 +117,8 @@ export function planHire(file, config, request, host) {
     if (!reviewBy.ok) {
         return reviewBy;
     }
-    const lead = config.roles.lead;
-    const leads = lead === undefined ? {} : launchOf(config, lead, host.leadDefault);
-    const model = request.model ?? leads.model;
-    const effort = request.effort ?? leads.effort;
-    const launch = { ...(isDefaultModel(model) ? {} : { model }), ...(effort === undefined ? {} : { effort }) };
-    const subLead = request.by === lead ? undefined : request.by;
+    const launch = hiredLaunch(config, request, host.leadDefault);
+    const subLead = request.by === config.roles.lead ? undefined : request.by;
     const next = {
         ...file,
         sessions: [...sessions, request.id],

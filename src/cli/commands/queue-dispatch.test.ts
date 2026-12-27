@@ -17,7 +17,7 @@ import type { ParsedArgs } from '../args.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { MERGE_FLAGS, MERGE_SWITCHES } from './merge-args.ts';
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from './queue-args.ts';
-import { DISPATCH_POLL_MS, DISPATCHER_LOG, DISPATCHER_NEXT, DISPATCHER_RECORD, dispatch, ensureDispatcher, isDispatcherLine, LINE_SAMPLE_EVERY_MS, parkStep, type DetachedRunners, type LineSampler, type StepRun } from './queue-dispatch.ts';
+import { DISPATCH_POLL_MS, DISPATCHER_LOG, DISPATCHER_NEXT, DISPATCHER_RECORD, dispatch, ensureDispatcher, isDispatcherLine, LINE_SAMPLE_EVERY_MS, parkStep, type DetachedRunners, type LineLeaver, type LineSampler, type StepRun } from './queue-dispatch.ts';
 
 const DETACHED = resolve('/', 'deploys', 'detached');
 const PARKED = parkedDirOf(DETACHED);
@@ -98,11 +98,11 @@ function cappedSleep(kit: CliHarness): Sleep {
 async function runDispatcher(
   kit: CliHarness,
   run: StepRun,
-  options: { readonly files?: MemoryFiles; readonly sessionProcesses?: FakeSessionProcesses; readonly env?: Record<string, string>; readonly host?: HostSource; readonly merge?: StepRun } = {},
+  options: { readonly files?: MemoryFiles; readonly sessionProcesses?: FakeSessionProcesses; readonly env?: Record<string, string>; readonly host?: HostSource; readonly merge?: StepRun; readonly leave?: LineLeaver } = {},
 ): Promise<{ code: ExitCode; lines: string[] }> {
   const lines: string[] = [];
   const runtime = kit.runtime({ ...options, sleep: cappedSleep(kit), env: { GH_TOKEN: 'dispatcher-token', ...options.env } }, { stdout: (line) => lines.push(line), stderr: (line) => lines.push(line) });
-  const code = await dispatch(runtime, DETACHED, runnersOf(run, options.merge));
+  const code = await dispatch(runtime, DETACHED, runnersOf(run, options.merge), undefined, options.leave);
   return { code, lines };
 }
 
@@ -758,6 +758,56 @@ describe('a dispatcher adopts steps another one claims (T7748)', () => {
     );
     assert.deepEqual(sessionProcesses.ends, [{ pid: 5100, how: 'force' }]);
     assert.deepEqual(await kit.files.list(CLAIMS), []);
+  });
+
+  /** An older live dispatcher, pid 5100, that runs `TEST` while `BUILD` and `LINT` wait in the line. */
+  async function olderWithTwoWaiting(kit: CliHarness): Promise<FakeSessionProcesses> {
+    for (const step of [BUILD, TEST, LINT]) {
+      await claimOf(kit.files, 5100, OLDER, '0.1.0', step);
+      await recordOf(kit.files, step, 5100, step === TEST);
+    }
+    return dispatchersOf([5100, OLDER]);
+  }
+
+  it("takes the adopted steps' old copies out of the line at once, their claims gone and before their own runs start, though the older dispatcher still runs a step (T7971)", async () => {
+    const kit = new CliHarness();
+    const sessionProcesses = await olderWithTwoWaiting(kit);
+    const events: string[] = [];
+    const leave: LineLeaver = async (runs) => {
+      const claimed = runs.filter(({ pid, run }) => kit.files.get(claimPathOf(CLAIMS, run, pid)) !== undefined);
+      events.push(`left ${runs.map(({ pid, run }) => `${pid} ${run}`).join(', ')}; ${claimed.length} still claimed`);
+    };
+    const run = taking([], async (id) => {
+      events.push(`ran ${id ?? ''}`);
+    });
+    const { code } = await runDispatcher(kit, run, { sessionProcesses, leave });
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual(events, [`left 5100 ${BUILD.id}, 5100 ${LINT.id}; 0 still claimed`, `ran ${BUILD.id}`, `ran ${LINT.id}`]);
+    assert.deepEqual(sessionProcesses.ends, [], 'the older dispatcher runs its own step on');
+  });
+
+  it('runs the adopted steps all the same, saying why, when their old copies cannot be taken out of the line (T7971)', async () => {
+    const kit = new CliHarness();
+    const sessionProcesses = await olderWithTwoWaiting(kit);
+    const seen: Taken[] = [];
+    const leave: LineLeaver = async () => {
+      throw new Error('line unreadable');
+    };
+    const { code, lines } = await runDispatcher(kit, taking(seen), { sessionProcesses, leave });
+    assert.deepEqual([code, seen.map(({ id }) => id)], [EXIT.ok, [BUILD.id, LINT.id]]);
+    assert.deepEqual(lines.filter((line) => line.startsWith('could not ')), ['could not take 2 adopted step(s) out of their old place in the line: line unreadable']);
+  });
+
+  it('leaves the line alone for a step whose dispatcher ended, as its ticket ended with it (T7971)', async () => {
+    const kit = new CliHarness();
+    await claimOf(kit.files, 5100, OLDER, '0.1.0', BUILD);
+    const seen: Taken[] = [];
+    let asked = 0;
+    const leave: LineLeaver = async () => {
+      asked += 1;
+    };
+    const { code } = await runDispatcher(kit, taking(seen), { sessionProcesses: new FakeSessionProcesses(), leave });
+    assert.deepEqual([code, seen.map(({ id }) => id), asked], [EXIT.ok, [BUILD.id], 0]);
   });
 
   it('runs no step whose older claim another adopter removed first, and drops its own claim', async () => {

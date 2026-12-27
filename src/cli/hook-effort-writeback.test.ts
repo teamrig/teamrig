@@ -96,6 +96,15 @@ describe('the Stop hook writes a typed /effort back to the launch entry (T2441)'
     assert.equal(changesOf(kit).length, 1);
   });
 
+  it("writes the level to the session's own entry when it started on the team's effort, which stays as it was", async () => {
+    const team: JsonRecord = { ...TEAM, open: { effort: 'high' } };
+    const kit = new CliHarness(team);
+    await stopAs(kit, 'alpha', 'high');
+    await typeEffort(kit, 'medium');
+    assert.equal(noticeOf(await stopAs(kit, 'alpha', 'medium')), ALPHA_TO_MEDIUM);
+    assert.equal(kit.files.get(CONFIG_PATH), formatConfig({ ...team, launch: { alpha: { effort: 'medium' } } }));
+  });
+
   it('tells a root lead itself, and the lead of a child team the lead above it', async () => {
     const root = new CliHarness({ ...TEAM, ...LEAD_XHIGH });
     await stopAs(root, 'lead', 'xhigh');

@@ -1,4 +1,4 @@
-import { activeRush } from "../budget/burst.js";
+import { activeRush } from "../budget/burst-record.js";
 import { BurstLog } from "../budget/burst-log.js";
 import { errorMessage } from "../core/guards.js";
 import { WakeAsks } from "./asks.js";

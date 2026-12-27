@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
-import { describeLaunch } from "../../config/launch.js";
+import { describeLaunch, teamLaunchOf } from "../../config/launch.js";
 import { describeNameClash, teamNodeOf } from "../../config/tree.js";
 import { EFFORT_LEVELS, isEffortLevel } from "../../config/types.js";
-import { activeBurst } from "../../budget/burst.js";
+import { activeBurst } from "../../budget/burst-record.js";
 import { KIT_NAME } from "../../core/home.js";
 import { burstHireOf } from "../../hiring/burst-hire.js";
 import { planKeep } from "../../hiring/keep.js";
@@ -276,7 +276,7 @@ export async function hire(args, runtime) {
         const { log } = inputs;
         const { hire: record, leader } = plan;
         const ledBy = leader === config.roles.lead ? '' : `, led by ${nextRoster.nameOf(leader) ?? leader}`;
-        const what = `${record.session} (name ${nextRoster.nameOf(record.session) ?? record.session}) for "${record.scope}"${ledBy}: ${describeLaunch(record)}, review by ${record.reviewBy}${record.burst === undefined ? '' : `, for the burst started ${teamZone(config, runtime).weekdayMinute(new Date(record.burst))}`}`;
+        const what = `${record.session} (name ${nextRoster.nameOf(record.session) ?? record.session}) for "${record.scope}"${ledBy}: ${describeLaunch({ ...teamLaunchOf(config), ...record })}, review by ${record.reviewBy}${record.burst === undefined ? '' : `, for the burst started ${teamZone(config, runtime).weekdayMinute(new Date(record.burst))}`}`;
         const from = retiredSessions(records).find((record) => record.session === request.id);
         // Measured before anything is written, so the preview shows it too.
         const rehire = from === undefined ? undefined : { from, host: hostNameOf(runtime), verdict: await resumeVerdictOf(runtime, kit.paths, config.hiring, request.id, await sessionProjectOf(runtime, config, request.id, undefined, found.from)) };

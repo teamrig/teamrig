@@ -397,5 +397,5 @@ closes and reopens (`readSessionLog`, then `sessionLogBySession`, and `closedOf`
 records `teamrig close`, the idle pass and `teamrig open` write, so it counts them and shows the last one.
 It words a session as the tab titles do, `[acme] lead`, through `sessionDisplay` (and `bareName`, the name without
 its team's prefix), so the reader and the titles cannot drift. It reads the model and effort a session starts on with
-`launchOf` (its `launch` entry, the lead's defaults under the keys it leaves unset) and words them with
+`launchOf` (its `launch` entry, then the team's `open.model` and `open.effort`, then the lead's defaults) and words them with
 `describeLaunch`, as teamrig launches the session.

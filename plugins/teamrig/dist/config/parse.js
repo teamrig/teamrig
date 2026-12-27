@@ -1984,8 +1984,12 @@ function overlayKeyRefusal(name) {
 }
 function parseOpen(read, raw, sessions) {
     const terminal = read.string(raw, 'terminal', 'open', DEFAULT_OPEN.terminal, isTerminalName);
+    const model = read.optionalString(raw, 'model', 'open', isModel);
+    const effort = read.optionalString(raw, 'effort', 'open', isEffort);
     return {
         terminal: isTerminalChoice(terminal) ? terminal : DEFAULT_OPEN.terminal,
+        ...(model === undefined ? {} : { model }),
+        ...(isEffortLevel(effort) ? { effort } : {}),
         teamWindow: read.boolean(raw, 'teamWindow', 'open', DEFAULT_OPEN.teamWindow),
         overlay: read.boolean(raw, 'overlay', 'open', DEFAULT_OPEN.overlay),
         overlayKey: read.string(raw, 'overlayKey', 'open', DEFAULT_OPEN.overlayKey, overlayKeyRefusal),

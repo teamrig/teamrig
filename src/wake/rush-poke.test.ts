@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { Rush } from '../budget/burst.ts';
+import type { Rush } from '../budget/burst-record.ts';
 import { RUN_RECORD_FORMAT, type DetachedRunRecord } from '../delivery/detached-runs.ts';
 import type { LedgerRecord } from '../delivery/ledger.ts';
 import { testTask } from '../testing/task.ts';

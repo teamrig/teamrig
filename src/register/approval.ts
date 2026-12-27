@@ -97,7 +97,8 @@ const NOT_LOGIN_CHARS = /[^A-Za-z0-9-]+/u;
 /**
  * Whether the task's answer note names `login` as a whole word, case aside (a host's logins ignore case): what `advisory
  * collaborators --add` holds an approval to (T7373), so an approval to add one person never lets in another, and a
- * login inside a longer one (`ann` in `anna`) does not count.
+ * login inside a longer one (`ann` in `anna`) does not count. An advisory id (`GHSA-xxxx-xxxx-xxxx`) is such a word
+ * too, which `advisory accept` holds its approval to (T7616).
  */
 export function answerNamesLogin(task: Pick<Task, 'answer'>, login: string): boolean {
   const wanted = login.toLowerCase();

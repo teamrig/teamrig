@@ -312,6 +312,12 @@ describe('settingRows over the shipped schema', async () => {
     assert.deepEqual([...editable].filter((path) => !LEAD_KEYS.has(path)), []);
   });
 
+  it("shows the team's default model and effort, off the lead list as they move the budget", () => {
+    for (const path of ['open.model', 'open.effort']) {
+      assert.deepEqual([path, rowAt(rows, path).editable, LEAD_KEYS.has(path)], [path, false, false]);
+    }
+  });
+
   it('gates the keys that run a program, page the owner, grant rights or share the host (security verdict T2899)', () => {
     const gates = new Map([
       ['refresh.endCommand', 'permissions'],

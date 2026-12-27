@@ -3,6 +3,7 @@ import { resolveKitHome } from "../core/home.js";
 import { endAndWait, tabProcessOf } from "../open/end-tab.js";
 import { RestoreRegistry, restoreSessionsDir } from "../restore/registry.js";
 import { SessionLog } from "../sessions/log.js";
+import { TabNeedStore } from "../tabs/need.js";
 import { enderOf } from "./idle-check.js";
 /**
  * Ends a closable session's Claude Code and its tab (asked, then forced: up to about 20 s) and logs the close in
@@ -12,8 +13,9 @@ import { enderOf } from "./idle-check.js";
  */
 export async function closeSession(runtime, paths, closing) {
     const { id, by, closable } = closing;
+    const { claude: cli } = closable;
     const ender = enderOf(runtime);
-    const problem = await endAndWait(ender, await tabProcessOf(ender, closable.claude), closable.claude.pid);
+    const problem = await endAndWait(ender, await tabProcessOf(ender, cli), cli.pid);
     if (problem !== undefined) {
         return problem;
     }
@@ -29,7 +31,21 @@ export async function closeSession(runtime, paths, closing) {
         ...(closable.resumeStalled ? { resumeStalled: true } : {}),
     });
     await dropRestoreEntry(runtime, id, closable.record.hostSession);
+    await dropTabFile(runtime, paths, id, cli.pid);
     return undefined;
+}
+/**
+ * Removes the closed session's tab file, as its session's end would: the end leaves the AI CLI no time to run that
+ * hook, so the file went on naming the ended process as working or ready, and the pane drew a closed session as live
+ * (T7746). A failure only warns, as the session is closed and logged by then.
+ */
+async function dropTabFile(runtime, paths, id, pid) {
+    try {
+        await new TabNeedStore(runtime.files, paths).removeOf(id, pid);
+    }
+    catch (error) {
+        runtime.out.stderr(`WARN the tab file of ${id} was not dropped, so the pane may still show it open: ${errorMessage(error)}`);
+    }
 }
 /** Takes a closed session off the restore registry; a failure only warns, as the session is closed and logged by then. */
 async function dropRestoreEntry(runtime, id, hostSession) {

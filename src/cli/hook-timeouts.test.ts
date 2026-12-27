@@ -105,6 +105,11 @@ describe('HOOK_TIMEOUT_MS (#737)', () => {
     assert.ok(PUT_BACK_GRACE_MS <= PUT_BACK_MIN_MS, 'the prompt hook may still run when the ask is judged');
   });
 
+  it('gives a tool end, failed or not, the time of the other hooks, so a loaded host cuts none short (#4003)', async () => {
+    const given = (await shippedHooks()).filter(({ args }) => args?.includes('tool-end') === true).map(({ timeout }) => timeout);
+    assert.deepEqual(given, [60, 60]);
+  });
+
   it('has an entry for every hook command, and none for a command that is gone', () => {
     const hooks = Object.keys(COMMAND_FLAGS)
       .filter((command) => command.startsWith('hook '))

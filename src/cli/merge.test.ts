@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { formatSnapshot } from '../budget/snapshot.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { PIPELINE_FREEZES_FILE } from '../delivery/pipeline-freezes.ts';
+import { parseRunRecord } from '../delivery/detached-runs.ts';
 import type { CommitStat } from '../push-guard/commit-size.ts';
 import { passRecordPath } from '../push-guard/pass-record.ts';
 import { parkedDirOf, parseParked, PARKED_SUFFIX, type ParkedStep } from '../delivery/parked.ts';
@@ -405,8 +406,10 @@ describe('teamrig merge --detach (T5419)', () => {
     await kit.files.write(LOCK, heldBy());
     const firstArrival = String(Date.parse('2030-01-08T09:55:00.000Z'));
     const seen: string[] = [];
+    const recorded: unknown[] = [];
     const look = async (ms: number): Promise<void> => {
       seen.push(...(await kit.files.list(`${LOCK}.queue`)));
+      recorded.push(parseRunRecord(kit.files.get(DETACHED_RECORD) ?? '')?.startedAt);
       await kit.clock.sleep(ms);
       await kit.files.remove(LOCK);
     };
@@ -414,6 +417,7 @@ describe('teamrig merge --detach (T5419)', () => {
     const result = await kit.run([...DETACHED_MERGE, '--arrived-at', firstArrival], { ...IN_WORKTREE, mergeGit: git, steps, sleep: look, sessionProcesses: otherRuns() });
     assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
     assert.deepEqual([...new Set(seen.map((name) => name.split('-')[0]))], [firstArrival.padStart(15, '0')], 'one ticket, named by the first arrival');
+    assert.equal(recorded[0], '2030-01-08T09:55:00.000Z', 'its run record keeps that arrival for the next adopter (T7971)');
   });
 
   it('prints the usage for --detach in a folder with no branch checked out, parking nothing', async () => {

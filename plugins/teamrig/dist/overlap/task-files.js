@@ -1,7 +1,4 @@
-import { query } from "../core/git-run.js";
 import { teamPlace } from "../delivery/places.js";
-import { GIT_PULLS } from "../sync/pull-conflicts.js";
-import { GIT_WORKTREES, parseStatus } from "../worktree/git.js";
 import { branchTaskOf } from "../worktree/owner.js";
 /** The team's `delivery.repos`, each with its main checkout as a place (a relative one is in the team's folder). */
 export function teamReposOf(repos, paths) {
@@ -66,19 +63,3 @@ export function taskFilesOf(repos, ask, git, cache) {
     }
     return { files, unread };
 }
-/** The git CLI. */
-export const GIT_TASK_FILES = {
-    worktrees: (dir) => GIT_WORKTREES.worktrees(dir),
-    defaultBase: (dir) => GIT_WORKTREES.defaultBase(dir),
-    // The pull-request read parses the remote URL by its code host already: one parser, outside this host-neutral module.
-    hostRepo: (dir) => GIT_PULLS.remoteRepo(dir, 'origin'),
-    committedPaths(top, base) {
-        // Three dots: what HEAD changes since it left base, not what base gained since.
-        const committed = query(top, ['diff', '--name-only', '-z', '--no-renames', '--end-of-options', `${base}...HEAD`]);
-        return committed?.split('\0').filter((path) => path !== '');
-    },
-    uncommittedPaths(top) {
-        const status = query(top, ['status', '--porcelain=v1', '-z', '--untracked-files=normal']);
-        return status === undefined ? undefined : parseStatus(status);
-    },
-};

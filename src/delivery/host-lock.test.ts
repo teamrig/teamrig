@@ -794,6 +794,21 @@ describe('HostLock.withdraw', () => {
     assert.deepEqual(await lineOf(files), [old, build, theirs, gone].map(([path]) => path.slice(QUEUE.length + 1)));
   });
 
+  it("withdraws a run's ticket only in the process named, whatever its session, leaving its other copy, the process's other runs and a ticket that names no run (T7971)", async () => {
+    const request = { ...REQUEST, needMb: 2048, heavy: true, exclusive: false };
+    const inLine = (id: string, minute: string, overrides: Partial<LockWaiter>): [string, string] => ticket(waiterOf(`2030-01-08T09:${minute}:00.000Z`, { id, stopsOnWithdraw: true, ...overrides }));
+    const old = inLine('old', '51', { request: { ...request, run: 'r1' } });
+    const oldOfOther = inLine('charlies', '52', { session: 'charlie', request: { ...request, run: 'r2' } });
+    const adopted = inLine('adopted', '53', { pid: ME, request: { ...request, run: 'r1' } });
+    const itsOwn = inLine('its-own', '54', { request: { ...request, run: 'r3' } });
+    const noRun = inLine('no-run', '55', { request });
+    const olderKit = inLine('older-kit', '56', { stopsOnWithdraw: false, request: { ...request, run: 'r4' } });
+    const { files, lock } = world(Object.fromEntries([old, oldOfOther, adopted, itsOwn, noRun, olderKit]));
+    const done = await lock.withdrawRuns(['r1', 'r2', 'r4'].map((run) => ({ pid: OTHER, run })));
+    assert.deepEqual(done.map(({ kind, waiter }) => `${kind} ${waiter.id}`), ['withdrawn old', 'withdrawn charlies', 'kept older-kit']);
+    assert.deepEqual(await lineOf(files), [adopted, itsOwn, noRun, olderKit].map(([path]) => path.slice(QUEUE.length + 1)));
+  });
+
   it('lists the live waiters oldest first, leaving a stale or unreadable ticket to the next waiter', async () => {
     const first = waiterOf('2030-01-08T09:58:00.000Z', { id: 'first' });
     const second = waiterOf('2030-01-08T09:59:00.000Z', { id: 'second', session: 'alpha', stopsOnWithdraw: true });

@@ -11,13 +11,17 @@ export interface AdvisoryCall {
 /**
  * Private security advisories in memory (T7373): a read gives the open ones a test gave the repository (holds), oldest
  * first; a collaborators set is recorded, ends done unless a test made it fail, and a done one replaces both held
- * lists whole, as GitHub's PATCH does. Repositories are matched case aside, as GitHub's are.
+ * lists whole, as GitHub's PATCH does. An accept (T7616) is recorded too, and a done one turns the held report into a
+ * draft. Repositories are matched case aside, as GitHub's are.
  */
 export class FakeAdvisories implements Advisories {
   readonly calls: AdvisoryCall[] = [];
+  /** Each accept taken, as `<repo> <id>`. */
+  readonly accepts: string[] = [];
   private readonly held = new Map<string, OpenAdvisory[]>();
   private readFailure: string | undefined;
   private editEnd: HostEnd = { kind: 'done' };
+  private acceptEnd: HostEnd = { kind: 'done' };
 
   openAdvisories(repo: string): Promise<HostAdvisories> {
     if (this.readFailure !== undefined) {
@@ -34,6 +38,16 @@ export class FakeAdvisories implements Advisories {
       this.held.set(key, held.map((advisory) => (advisory.id === id ? { ...advisory, collaborators } : advisory)));
     }
     return Promise.resolve(this.editEnd);
+  }
+
+  acceptReport(repo: string, id: string): Promise<HostEnd> {
+    this.accepts.push(`${repo} ${id}`);
+    const key = repo.toLowerCase();
+    const held = this.held.get(key);
+    if (this.acceptEnd.kind === 'done' && held !== undefined) {
+      this.held.set(key, held.map((advisory) => (advisory.id === id ? { ...advisory, state: 'draft' } : advisory)));
+    }
+    return Promise.resolve(this.acceptEnd);
   }
 
   /** From now on, `repo` holds the open advisory `advisory`, after any it held. */
@@ -57,6 +71,12 @@ export class FakeAdvisories implements Advisories {
   /** From now on, a collaborators set fails for `reason`. */
   failsEdit(reason: string): this {
     this.editEnd = { kind: 'failed', reason };
+    return this;
+  }
+
+  /** From now on, an accept fails for `reason`. */
+  failsAccept(reason: string): this {
+    this.acceptEnd = { kind: 'failed', reason };
     return this;
   }
 }

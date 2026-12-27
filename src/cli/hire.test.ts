@@ -59,6 +59,13 @@ describe('hire', () => {
     assert.equal(kit.files.get(HIRES), undefined);
   });
 
+  it("says the model and effort a hire left to the team's defaults starts on", async () => {
+    const kit = new CliHarness({ ...LEAD_TEAM, open: { model: 'sonnet', effort: 'medium' } });
+    const result = await hire(kit, 'helper', ...JOB);
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    assert.match(result.stdout.join('\n'), /^PREVIEW hire helper \(name app-helper\) for "port the importer": model sonnet at medium effort, review by/);
+  });
+
   it('logs the hire and writes the session with --yes, keeping the old config first', async () => {
     const kit = new CliHarness(LEAD_TEAM);
     const result = await hire(kit, 'helper', ...JOB, '--name', 'hand', '--effort', 'xhigh', '--review', '2030-01-10', '--yes');

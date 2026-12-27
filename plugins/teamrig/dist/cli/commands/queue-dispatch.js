@@ -445,6 +445,24 @@ export async function adoptWaitingSteps(runtime, dir) {
     return adopted;
 }
 /**
+ * Takes the old copy of each step in `adopted` out of the host lock's line (T7971): its dispatcher may live on for as
+ * long as a step of its own runs, and the copy would hold a second place meanwhile. Called once the old claim is gone,
+ * so the old run finds it is no longer its step's and ends without recording that the step was withdrawn. A failure
+ * is said in the log and stops nothing: the old copy then lets its turn go when it comes, as its claim is gone.
+ */
+async function leaveOldPlaces(runtime, adopted, leave) {
+    const runs = adopted.flatMap(({ step, from }) => (from === undefined ? [] : [{ pid: from, run: step.id }]));
+    if (runs.length === 0) {
+        return;
+    }
+    try {
+        await leave(runs);
+    }
+    catch (error) {
+        runtime.out.stdout(`could not take ${runs.length} adopted step(s) out of their old place in the line: ${errorMessage(error)}`);
+    }
+}
+/**
  * Stops each dispatcher in `from` that this one adopted steps from (T7748), once no claim or run record of the
  * detached folder `dir` names it: its adopted runs then wait in it for nothing, as their records name the adopter.
  * One still running a step of its own, or holding a claim not adopted, is left until it holds none. A pid that ended
@@ -535,9 +553,10 @@ async function dropOwnWait(runtime, dir) {
  * each poll it adopts the steps an older teamrig's live dispatcher claims while their runs still wait for their turn,
  * runs them under the same id and log at their first place in the line, and stops that dispatcher once nothing names
  * it, so an older dispatcher's waiting steps never wait on its retiring. Given `sample`, it samples the host lock's
- * line once a minute while it holds the folder (T4266).
+ * line once a minute while it holds the folder (T4266). Given `leave`, it takes each adopted step's old copy out of the
+ * line before it runs the step (T7971).
  */
-export async function dispatch(runtime, dir, runners, sample) {
+export async function dispatch(runtime, dir, runners, sample, leave) {
     const failedStops = new Set();
     await retireOlderDispatchers(runtime, dir, failedStops);
     if (!(await holdFolder(runtime, dir)) && !(await awaitHandOver(runtime, dir, failedStops))) {
@@ -563,7 +582,11 @@ export async function dispatch(runtime, dir, runners, sample) {
     let handedTo;
     for (;;) {
         if (handedTo === undefined) {
-            for (const adopted of await adoptWaitingSteps(runtime, dir)) {
+            const taken = await adoptWaitingSteps(runtime, dir);
+            if (leave !== undefined) {
+                await leaveOldPlaces(runtime, taken, leave);
+            }
+            for (const adopted of taken) {
                 if (adopted.from !== undefined) {
                     adoptedFrom.add(adopted.from);
                 }

@@ -1,4 +1,4 @@
-import { quietSpanOf } from "../budget/warn.js";
+import { quietSpanOf } from "../budget/holds.js";
 import { isDefaultModel } from "../config/launch.js";
 import { describeNameClash, describeTreeProblem } from "../config/tree.js";
 import { privacyProblem } from "../core/folder-privacy.js";
@@ -268,18 +268,19 @@ function routingEnvFindings({ env, settingsEnv, routingOverrides }) {
 }
 /**
  * A session whose launch names a model the host does not run, which `open` refuses; else one that names a model but no
- * effort: it starts at that model's default effort, whatever the team meant.
+ * effort: it starts at that model's default effort, whatever the team meant. Each names the key to fix: the team's when
+ * the model came from there.
  */
 function launchFindings({ launches, roster }) {
-    return launches.flatMap(({ id, launch, modelProblem }) => {
+    return launches.flatMap(({ id, launch, modelProblem, modelKey = `launch.${id}.model` }) => {
         const name = roster.nameOf(id) ?? id;
         if (modelProblem !== undefined) {
-            return [{ kind: 'launch-model', detail: `${name} (session ${id}) launches on model ${launch.model ?? ''}, which this host does not run (${modelProblem}): \`open\` refuses it until launch.${id}.model is fixed in the team config` }];
+            return [{ kind: 'launch-model', detail: `${name} (session ${id}) launches on model ${launch.model ?? ''}, which this host does not run (${modelProblem}): \`open\` refuses it until ${modelKey} is fixed in the team config` }];
         }
         if (isDefaultModel(launch.model) || launch.effort !== undefined) {
             return [];
         }
-        const detail = `${name} (session ${id}) launches on model ${launch.model} with no effort, so it runs at that model's default effort (medium on Opus, Sonnet and Haiku 5.5): set launch.${id}.effort in the team config`;
+        const detail = `${name} (session ${id}) launches on model ${launch.model} with no effort, so it runs at that model's default effort (medium on Opus, Sonnet and Haiku 5.5): set ${modelKey.replace(/\.model$/u, '.effort')} in the team config`;
         return [{ kind: 'launch-effort', detail }];
     });
 }

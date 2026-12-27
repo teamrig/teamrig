@@ -155,6 +155,13 @@ describe('teamrig restore', () => {
     okResult(result);
     assert.equal(result.stdout[0], `RESTORE  ${ALPHA}  app-alpha  killed without exiting; idle; effort medium (config)  ${APP}`);
   });
+
+  it("keeps a session with no effort of its own on the level it last ran at, over the team's default", async () => {
+    const kit = await restoreKit(undefined, { ...TEAM, open: { effort: 'medium' } });
+    const result = await kit.run(['restore'], machine(kit, new FakeProcesses()));
+    okResult(result);
+    assert.equal(result.stdout[0], `RESTORE  ${ALPHA}  app-alpha  killed without exiting; idle; effort high (last run)  ${APP}`);
+  });
 });
 
 describe('teamrig restore check', () => {
