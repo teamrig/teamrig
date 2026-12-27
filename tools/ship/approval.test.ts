@@ -5,6 +5,7 @@ import { EXIT, RefusedError } from '../../src/cli/runtime.ts';
 import { mergeStandingOf, type MergeStanding } from '../../src/cli/ship-approval.ts';
 import { CLAUDE_SESSION, CliHarness, TEAM, TEAM_HOME } from '../../src/testing/cli-harness.ts';
 import { shippedHostGlobs } from './host-globs.ts';
+import { gitSyncIn } from '../lib/git.ts';
 import { TempRepo } from '../lib/temp-repo.ts';
 import { landedRun, type WorkCommit, workChanges } from '../../src/merge/work-commits.ts';
 import { DEFAULT_SENSITIVE_PATHS } from '../../src/config/defaults.ts';
@@ -492,7 +493,7 @@ describe('clearMerge', () => {
 
 describe('changedPathsOf: the paths a head changes over main, as the review gate lists them (T3448)', () => {
   let repo: TempRepo;
-  const git = (args: readonly string[]): string => repo.git(...args);
+  const git = (args: readonly string[], input?: string): string => gitSyncIn(repo.dir, repo.env)(args, input);
   const commitFiles = (subject: string, files: Readonly<Record<string, string>>): void => {
     for (const [path, text] of Object.entries(files)) repo.write(path, text);
     repo.git('add', '-A');
@@ -588,7 +589,7 @@ describe('changePatch on a repo with no src/core/version.ts, as teamrig-pane is 
 
   it('fingerprints a head whose diff changes a Markdown file, which read teamrig\'s version file and threw before', () => {
     const writes = teamrigShipWritesOf(['dist/', PANE_MANIFEST, TEAMRIG_RELEASE_MANIFEST.path]);
-    const git = (args: readonly string[]): string => repo.git(...args);
+    const git = (args: readonly string[], input?: string): string => gitSyncIn(repo.dir, repo.env)(args, input);
     const approved = changePatch(git, 'HEAD', 'main', writes);
     assert.match(approved, /^[0-9a-f]{64}$/);
     repo.write(README, '# Pane\n\nRuns on Node 24 (since 0.85.0).\n');
@@ -600,7 +601,7 @@ describe('changePatch on a repo with no src/core/version.ts, as teamrig-pane is 
 describe('changePatch: the fingerprint of what a branch changes over main', () => {
   const WRITES = shipWritesOf(['dist/', MANIFEST, VERSION_TS], TEAMRIG_VERSION_FILES, TEAMRIG_RELEASE_STAMPS);
   let repo: TempRepo;
-  const git = (args: readonly string[]): string => repo.git(...args);
+  const git = (args: readonly string[], input?: string): string => gitSyncIn(repo.dir, repo.env)(args, input);
   const commitFiles = (subject: string, files: Readonly<Record<string, string>>): string => {
     for (const [path, text] of Object.entries(files)) repo.write(path, text);
     repo.git('add', '--', ...Object.keys(files));
@@ -891,13 +892,44 @@ describe('changePatch: the fingerprint of what a branch changes over main', () =
         { subject: 'side: c', merge: false, empty: false },
       ]);
     });
+
+    it('starts as many gits for a long range as for a short one (T8187)', () => {
+      let starts = 0;
+      const counted = (args: readonly string[], input?: string): string => {
+        starts += 1;
+        return git(args, input);
+      };
+      const startsOf = (): number => {
+        starts = 0;
+        workCommitsOf(counted, 'HEAD', 'main', WRITES);
+        return starts;
+      };
+      const short = startsOf();
+      for (const name of ['b', 'c', 'd', 'e']) commitFiles(`core: ${name}`, { [`src/${name}.ts`]: `${name}, longer\n` });
+      assert.equal(work().length, 5);
+      assert.equal(startsOf(), short);
+    });
+
+    it('reads each commit of a range as it reads that commit alone, a line of the diff that is a sha too (T8187)', () => {
+      const first = repo.git('rev-parse', 'HEAD').trim();
+      commitFiles('docs: a sha', { 'src/b.ts': `${first}\n` });
+      commitFiles('docs: no newline', { 'src/c.ts': `one\n${first}` });
+      commitFiles('docs: no sha', { 'src/b.ts': 'b\n' });
+      const range = work();
+      assert.equal(range.length, 4);
+      assert.deepEqual(range, range.flatMap((commit) => workCommitsOf(git, commit.sha, `${commit.sha}~1`, WRITES)));
+    });
+
+    it('throws when git printed no diff for a commit, never reading it as one that changes nothing (T8187)', () => {
+      assert.throws(() => workCommitsOf((args) => git(args, ''), 'HEAD', 'main', WRITES), /git diff-tree printed nothing for the commit [0-9a-f]{40}/);
+    });
   });
 });
 
 describe('a branch stacked on a parent that merged first keeps its approval once rebased past the parent (T3343)', () => {
   const WRITES = shipWritesOf(['dist/', MANIFEST, VERSION_TS], TEAMRIG_VERSION_FILES, TEAMRIG_RELEASE_STAMPS);
   let repo: TempRepo;
-  const git = (args: readonly string[]): string => repo.git(...args);
+  const git = (args: readonly string[], input?: string): string => gitSyncIn(repo.dir, repo.env)(args, input);
   const commitFiles = (subject: string, files: Readonly<Record<string, string>>): string => {
     for (const [path, text] of Object.entries(files)) repo.write(path, text);
     repo.git('add', '--', ...Object.keys(files));

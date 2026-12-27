@@ -244,8 +244,8 @@ function mergeContextOf(env: Env, reader: KitReader, changes: ChangeReads, hostG
   };
 }
 
-/** Runs git in the repo and returns its stdout; throws when git fails. */
-export type GitText = (args: readonly string[]) => string;
+/** Runs git in the repo, `input` on its stdin when given, and returns its stdout; throws when git fails. */
+export type GitText = (args: readonly string[], input?: string) => string;
 
 /**
  * The paths a ship writes again on every run, split by how an approval hashes them (security verdict T2914, F1):
@@ -450,16 +450,60 @@ function changesNothing(hunk: readonly string[]): boolean {
  * of context, blob ids and hunk positions dropped; whitespace counts, unlike in git's, so a whitespace edit moves it.
  */
 export function workCommitsOf(git: GitText, rev: string, mainRef: string, writes: ShipWrites): WorkCommit[] {
-  const rows = git(['rev-list', '--reverse', '--parents', rev, `^${mainRef}`]).split('\n').filter((row) => row.trim() !== '');
+  const commits = commitRowsOf(git(['rev-list', '--reverse', '--parents', '--format=subject %s', rev, `^${mainRef}`]));
   const shipsIn = shipsInAt(git, git(['merge-base', rev, mainRef]).trim(), rev);
-  return rows.flatMap((row): WorkCommit[] => {
-    const [sha = '', ...parents] = row.trim().split(' ');
-    const subject = (): string => git(['log', '-1', '--format=%s', sha]).trim();
-    if (parents.length > 1) return [{ sha, subject: subject(), merge: true, patch: '' }];
-    const diff = git(['diff-tree', '-p', '-r', '--root', '--no-commit-id', '--unified=3', ...DIFF_OPTIONS, sha, '--', '.', ...excludedOf(writes.generated)]);
+  const diffs = commitDiffsOf(git, commits.filter((commit) => !commit.merge).map((commit) => commit.sha), writes.generated);
+  return commits.flatMap(({ sha, subject, merge }): WorkCommit[] => {
+    if (merge) return [{ sha, subject, merge, patch: '' }];
+    const diff = diffs.get(sha);
+    if (diff === undefined) throw new Error(`git diff-tree printed nothing for the commit ${sha}: its work cannot be told`);
     const changes = normalizedOf(diff, writes, shipsIn).some((line) => line.trim() !== '');
-    return changes ? [{ sha, subject: subject(), merge: false, patch: diffHash(diff, writes, shipsIn) }] : [];
+    return changes ? [{ sha, subject, merge, patch: diffHash(diff, writes, shipsIn) }] : [];
   });
+}
+
+/** The commits of a `rev-list --parents --format=subject %s`: a `commit <sha> <parents>` line each, then its subject's. */
+function commitRowsOf(listed: string): Omit<WorkCommit, 'patch'>[] {
+  const lines = listed.split('\n');
+  return lines.flatMap((line, i) => {
+    if (!line.startsWith('commit ')) return [];
+    const [sha = '', ...parents] = line.slice('commit '.length).trim().split(' ');
+    return [{ sha, subject: (lines[i + 1] ?? '').replace(/^subject /, '').trim(), merge: parents.length > 1 }];
+  });
+}
+
+/** How many commits one git reads the diffs of, so a branch far behind main keeps each answer well inside git.ts's buffer. */
+const DIFFS_PER_GIT = 200;
+
+/**
+ * Each commit's diff over its parent, less the `generated` folders, by sha. One git reads DIFFS_PER_GIT of them from its
+ * stdin: a git a commit took a merge minutes on a loaded host for a main some hundred commits on (T8187). `--always`
+ * heads each commit by its sha even when it has no diff, so one git never read is missing here, not empty. A sha alone
+ * on a line is always such a head: every line of a diff starts with a mark or a word of its header.
+ */
+function commitDiffsOf(git: GitText, shas: readonly string[], generated: readonly string[]): ReadonlyMap<string, string> {
+  const diffs = new Map<string, string>();
+  for (let from = 0; from < shas.length; from += DIFFS_PER_GIT) {
+    const batch = shas.slice(from, from + DIFFS_PER_GIT);
+    const heads = new Set(batch);
+    const printed = git(['diff-tree', '--stdin', '--always', '-p', '-r', '--root', '--unified=3', ...DIFF_OPTIONS, '--', '.', ...excludedOf(generated)], `${batch.join('\n')}\n`);
+    let sha: string | null = null;
+    let lines: string[] = [];
+    const close = (): void => {
+      if (sha !== null) diffs.set(sha, lines.join('\n'));
+    };
+    for (const line of linesOf(printed)) {
+      if (heads.has(line)) {
+        close();
+        sha = line;
+        lines = [];
+      } else {
+        lines.push(line);
+      }
+    }
+    close();
+  }
+  return diffs;
 }
 
 /** What `approvedRebase` reads of a head against main. */

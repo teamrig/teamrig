@@ -72,8 +72,8 @@ export function createGit(cwd: string, env?: Readonly<Record<string, string>>): 
  * (T7253). A success passes git's stderr on as before; a failure carries it only on the `GitError`, whose message
  * names it.
  */
-export function gitSyncIn(cwd: string, env?: Readonly<Record<string, string>>): (args: readonly string[]) => string {
-  return (args) => runSync(cwd, env, args, 'pipe');
+export function gitSyncIn(cwd: string, env?: Readonly<Record<string, string>>): (args: readonly string[], input?: string) => string {
+  return (args, input) => runSync(cwd, env, args, 'pipe', input);
 }
 
 /**
@@ -82,18 +82,19 @@ export function gitSyncIn(cwd: string, env?: Readonly<Record<string, string>>): 
  * merge killed at its cap lost every line of it (T7856). A refused push's `GitError` so carries no stdout tail: the
  * gate's reason stands in the output right above it. Every other command is captured, as its caller reads it.
  */
-export function gitWithLivePushIn(cwd: string, env?: Readonly<Record<string, string>>): (args: readonly string[]) => string {
-  return (args) => runSync(cwd, env, args, args[0] === 'push' ? 'inherit' : 'pipe');
+export function gitWithLivePushIn(cwd: string, env?: Readonly<Record<string, string>>): (args: readonly string[], input?: string) => string {
+  return (args, input) => runSync(cwd, env, args, args[0] === 'push' ? 'inherit' : 'pipe', input);
 }
 
-/** Runs git to its end with its stdout captured ('pipe') or shown as it comes ('inherit', which returns ''). */
-function runSync(cwd: string, env: Readonly<Record<string, string>> | undefined, args: readonly string[], stdout: 'pipe' | 'inherit'): string {
+/** Runs git to its end with its stdout captured ('pipe') or shown as it comes ('inherit', which returns ''), and `input` as its stdin. */
+function runSync(cwd: string, env: Readonly<Record<string, string>> | undefined, args: readonly string[], stdout: 'pipe' | 'inherit', input?: string): string {
   const run = spawnSync('git', [...args], {
     cwd,
     encoding: 'utf8',
     maxBuffer: MAX_OUTPUT_BYTES,
     windowsHide: true,
     stdio: ['pipe', stdout, 'pipe'],
+    ...(input === undefined ? {} : { input }),
     ...(env === undefined ? {} : { env }),
   });
   // Node types an inherited stdout as text, yet answers null for it.

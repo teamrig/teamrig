@@ -69,6 +69,11 @@ describe('gitSyncIn', () => {
     assert.match(repo.git('ls-remote', '--heads', 'origin', 'refs/heads/t-bounded'), /\trefs\/heads\/t-bounded\n$/);
   });
 
+  it('gives git its input on stdin (T8187)', () => {
+    const head = repo.git('rev-parse', 'HEAD').trim();
+    assert.equal(gitSyncIn(repo.dir, repo.env)(['cat-file', '--batch-check=%(objecttype)'], `${head}\n`), 'commit\n');
+  });
+
   it('returns stdout as text and throws a GitError with no stdout tail when git fails silently', () => {
     const git = gitSyncIn(repo.dir, repo.env);
     assert.equal(git(['rev-parse', 'HEAD']).trim(), repo.git('rev-parse', 'HEAD').trim());
@@ -213,5 +218,10 @@ try {
 
   it('returns the stdout of every other command', () => {
     assert.equal(gitWithLivePushIn(repo.dir, repo.env)(['rev-parse', 'HEAD']), repo.git('rev-parse', 'HEAD'));
+  });
+
+  it('gives git its input on stdin (T8187)', () => {
+    const head = repo.git('rev-parse', 'HEAD').trim();
+    assert.equal(gitWithLivePushIn(repo.dir, repo.env)(['cat-file', '--batch-check=%(objecttype)'], `${head}\n`), 'commit\n');
   });
 });
