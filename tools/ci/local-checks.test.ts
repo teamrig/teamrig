@@ -126,7 +126,7 @@ describe('shortChecks (T3414, T8077)', () => {
     const witnesses = ['tools/ci/a.test.ts', 'tools/ship/b.test.ts'];
     const checks = shortChecks('upstream/main', witnesses, false);
     assert.deepEqual(names(checks), [...commit, 'CI witness specs']);
-    assert.deepEqual(checks.at(-1), { name: 'CI witness specs', argv: ['node', '--test', ...witnesses], needs: witnesses });
+    assert.deepEqual(checks.at(-1), { name: 'CI witness specs', argv: ['node', '--test'], specs: witnesses, needs: witnesses });
   });
 
   it("adds the build and the plugin's tests for a build input, as CI never runs those tests (G3)", () => {
@@ -146,7 +146,7 @@ describe('gateChecks (T7839)', () => {
   it('runs the light checks, which hold the build and the plugin tests, then the gate specs (G4)', () => {
     const checks = gateChecks('upstream/main', ['tools/ci/a.test.ts', 'src/b.test.ts']);
     assert.deepEqual(names(checks), [...names(prePushChecks('upstream/main')), 'gate specs']);
-    assert.deepEqual(checks.at(-1)?.argv, ['node', '--test', 'tools/ci/a.test.ts', 'src/b.test.ts']);
+    assert.deepEqual(checks.at(-1), { name: 'gate specs', argv: ['node', '--test'], specs: ['tools/ci/a.test.ts', 'src/b.test.ts'] });
   });
 
   it('leaves the specs out when there are none', () => {

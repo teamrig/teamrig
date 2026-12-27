@@ -313,7 +313,9 @@ dependency review, which reads GitHub's dependency graph ([Security checks](#sec
   `tsconfig*.json`) could make CI run less and still pass, so it adds the specs that witness CI itself
   (`CI_WITNESS_SPECS` in `tools/ci/gate-specs.ts`), which hold it to running every spec on every OS. When
   `tools/build/`, the package, the lockfile or a tsconfig changed, it also adds the build and the plugin's tests, as CI
-  never runs those tests. `tools/ship/ship.ts --merge` proves the tree the same way in place of the full run, then
+  never runs those tests. Each spec file of the gate runs by itself: one that prints nothing for 5 minutes, or any other
+  check for 20 (up to three times that on a busy host), is ended with every process it started, and the refusal names
+  it (`tools/ci/check-run.ts`, T8191). `tools/ship/ship.ts --merge` proves the tree the same way in place of the full run, then
   pushes and merges once the required CI checks pass, so the merge holds the ship slot only for those steps. A short
   pass is recorded apart (`local-ci/short/<tree>.json`), never taken for a full one; a full pass counts as a short
   one. A run without `--merge`, and every repository left at `"full"`, run every check as above.
