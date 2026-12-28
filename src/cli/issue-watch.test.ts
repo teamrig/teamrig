@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { JsonRecord } from '../core/guards.ts';
 import type { Sleep } from '../core/lock.ts';
 import { KIT_VERSION } from '../core/version.ts';
-import { BEAT_MS, formatWatchLease, LIFETIME_MS, parseWatchLease } from '../sync/watch.ts';
+import { BEAT_MS, BEAT_WORK_MAX_MS, formatWatchLease, LIFETIME_MS, parseWatchLease } from '../sync/watch.ts';
 import type { HiddenRequest, StartOutcome } from '../open/processes.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
 import { APP, CLAUDE_SESSION, CLI_PID, CliHarness, CONFIG_PATH, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
@@ -313,6 +313,23 @@ describe('teamrig issue watch', () => {
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
     assert.deepEqual(started(processes), []);
     assert.ok(timer.started.every((ms) => ms === BEAT_MS), timer.started.join(' '));
+    assert.equal(timer.running, 0);
+  });
+
+  it('beats its lease no longer than the limit, so a sync that does not return leaves the watch to the next hook (T8209)', async () => {
+    const kit = new CliHarness(WATCH_TEAM);
+    await leadRuns(kit);
+    kit.sessionProcesses.add({ pid: CLI_PID, parentPid: 1, name: 'node', commandLine: 'node teamrig issue watch' });
+    const processes = new FakeProcesses();
+    const timer = new FakeEvery();
+    const gh = slowSync(new FakeGh().holds('acme/web', []).holds('acme/api', []), async () => {
+      kit.clock.advance(BEAT_WORK_MAX_MS);
+      await timer.tick();
+      await stop(kit, processes);
+    });
+    const result = await kit.run(['issue', 'watch'], { gh, every: timer.every });
+    assert.equal(started(processes).length, 1);
+    assert.equal(result.stdout.at(-1), 'STOP another watch holds the lease');
     assert.equal(timer.running, 0);
   });
 

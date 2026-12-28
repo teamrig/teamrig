@@ -6,6 +6,7 @@ import { SecretScanner } from '../../core/secrets.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import {
   BEAT_MS,
+  BEAT_WORK_MAX_MS,
   formatWatchLease,
   idleDone,
   leaseHeld,
@@ -201,7 +202,7 @@ async function watchLoop(runtime: CliRuntime, startedAt: number): Promise<string
 }
 
 /**
- * Runs `work` while the lease's beat is renewed every BEAT_MS, one renewal at a time. A renewal that fails (another
+ * Runs `work` while the lease's beat is renewed every BEAT_MS, for BEAT_WORK_MAX_MS at most, one renewal at a time. A renewal that fails (another
  * session's hook held the lock) is dropped: the next tick tries again, and the round's own beat after the work says
  * whether the lease is still this watch's.
  */
@@ -210,8 +211,11 @@ async function whileBeating<T>(runtime: CliRuntime, renew: () => Promise<boolean
   const settled = (): void => {
     renewing = undefined;
   };
+  const startedAt = runtime.clock.now();
   const stop = runtime.every(BEAT_MS, () => {
-    renewing ??= renew().then(settled, settled);
+    if (runtime.clock.now() - startedAt < BEAT_WORK_MAX_MS) {
+      renewing ??= renew().then(settled, settled);
+    }
   });
   try {
     return await work();

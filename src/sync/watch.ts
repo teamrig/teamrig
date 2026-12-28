@@ -19,6 +19,11 @@ const LEASE_GRACE_MS = 2 * MINUTE_MS;
  * the same news again (T8209). Well inside LEASE_GRACE_MS alone, so it holds the lease at any probe interval.
  */
 export const BEAT_MS = 30_000;
+/**
+ * How long a probe round or a sync is beaten for. A sync that never returns would otherwise hold the lease for as long
+ * as its process lives, and no hook would start a watch in its place; past this the lease lapses as without the beats.
+ */
+export const BEAT_WORK_MAX_MS = 30 * MINUTE_MS;
 /** After a full sync that failed, a change waits this long for the next one, as does a failing probe for any. */
 export const RETRY_MS = 15 * MINUTE_MS;
 /** A watch stops once no session of its team has run for this long; the next session's hook starts it again. */
