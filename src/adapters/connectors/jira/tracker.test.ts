@@ -999,10 +999,10 @@ describe("reading a Jira issue's comments with their text", () => {
 
   it('says an issue Jira does not show is missing, and fails when the read fails or the answer is no list', async () => {
     const { tracker, http } = kit();
-    http.answers('GET', LEVEL, 404).answers('GET', LEVEL, 500);
+    // Queued in one go: the last answer of a route repeats, so one queued after it was read would come behind the 500.
+    http.answers('GET', LEVEL, 404).answers('GET', LEVEL, 500).answers('GET', LEVEL, 200, OPEN_TO_ALL);
     assert.deepEqual(await tracker.commentReads.threadComments(TARGET), { kind: 'missing' });
     assert.deepEqual(await tracker.commentReads.threadComments(TARGET), failed('Jira answered 500'));
-    http.answers('GET', LEVEL, 200, OPEN_TO_ALL).answers('GET', LEVEL, 200, OPEN_TO_ALL).answers('GET', LEVEL, 200, OPEN_TO_ALL);
     http.answers('GET', COMMENTS, 404).answers('GET', COMMENTS, 500).answers('GET', COMMENTS, 200, '{"total":0}');
     assert.deepEqual(await tracker.commentReads.threadComments(TARGET), { kind: 'missing' });
     assert.deepEqual(await tracker.commentReads.threadComments(TARGET), failed('Jira answered 500'));
