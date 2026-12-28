@@ -766,6 +766,21 @@ describe('a Jira issue limited by a security level (T7802)', () => {
     assert.equal(sent(http).length, 2);
   });
 
+  it('never has its comments asked for, its level said, settled by a search or not settled', async () => {
+    const { tracker, http } = kit();
+    http
+      .answers('GET', ID, 200, JSON.stringify(jiraIssue('ENG-12', { security: LEVEL })))
+      .answers('GET', ID, 200, JSON.stringify(unsaid('ENG-12')))
+      .answers('GET', ID, 200, JSON.stringify(unsaid('ENG-12')))
+      .answers('POST', SEARCH, 200, page([]))
+      .answers('POST', SEARCH, 500);
+    assert.deepEqual(await tracker.commentReads.threadComments(TARGET), LIMITED);
+    assert.deepEqual(await tracker.commentReads.threadComments(TARGET), LIMITED);
+    assert.deepEqual(await tracker.commentReads.threadComments(TARGET), failed('Jira answered 500'));
+    const level = ['GET', '/issue/ENG-12?fields=security'];
+    assert.deepEqual(sent(http), [level, level, settling('ENG-12'), level, settling('ENG-12')]);
+  });
+
   it('is read by its key when the level is left out and the settling search gives it back, and not otherwise', async () => {
     const { tracker, http } = kit();
     http.answers('GET', THREAD, 200, JSON.stringify(unsaid('ENG-12', { labels: [] }))).answers('GET', ID, 200, '{"id":"10042","key":"ENG-12"}');
@@ -935,6 +950,8 @@ describe('editing a posted comment of a Jira issue (T5081)', () => {
 
 describe("reading a Jira issue's comments with their text", () => {
   const COMMENTS = `${ISSUE}/comment?orderBy=created&maxResults=${COMMENT_PAGE}`;
+  const LEVEL = `${ISSUE}?fields=security`;
+  const OPEN_TO_ALL = JSON.stringify(jiraIssue('ENG-12'));
   const ada = { accountId: 'a1', accountType: 'atlassian' };
   const app = { accountId: 'a3', accountType: 'app' };
   const at = '2026-11-20T09:00:00.000+0000';
@@ -953,7 +970,7 @@ describe("reading a Jira issue's comments with their text", () => {
       { created: at, updated: at, author: ada, body: doc('Words') },
       'not a comment',
     ];
-    http.answers('GET', COMMENTS, 200, JSON.stringify({ comments }));
+    http.answers('GET', LEVEL, 200, OPEN_TO_ALL).answers('GET', COMMENTS, 200, JSON.stringify({ comments }));
     assertSameHeld(await tracker.commentReads.threadComments(TARGET), {
       kind: 'read',
       comments: [
@@ -966,19 +983,26 @@ describe("reading a Jira issue's comments with their text", () => {
       ],
       more: false,
     });
-    assert.deepEqual(sent(http), [['GET', `/issue/ENG-12/comment?orderBy=created&maxResults=${COMMENT_PAGE}`]]);
+    assert.deepEqual(sent(http), [
+      ['GET', '/issue/ENG-12?fields=security'],
+      ['GET', `/issue/ENG-12/comment?orderBy=created&maxResults=${COMMENT_PAGE}`],
+    ]);
   });
 
   it('says when a page came full, counting a comment it leaves out', async () => {
     const { tracker, http } = kit();
     const comment = { created: at, author: ada, body: doc('Words') };
-    http.answers('GET', COMMENTS, 200, JSON.stringify({ comments: ['not a comment', ...Array.from({ length: COMMENT_PAGE - 1 }, () => comment)] }));
+    http.answers('GET', LEVEL, 200, OPEN_TO_ALL).answers('GET', COMMENTS, 200, JSON.stringify({ comments: ['not a comment', ...Array.from({ length: COMMENT_PAGE - 1 }, () => comment)] }));
     const got = await tracker.commentReads.threadComments(TARGET);
     assert.ok(got.kind === 'read' && got.more && got.comments.length === COMMENT_PAGE - 1);
   });
 
   it('says an issue Jira does not show is missing, and fails when the read fails or the answer is no list', async () => {
     const { tracker, http } = kit();
+    http.answers('GET', LEVEL, 404).answers('GET', LEVEL, 500);
+    assert.deepEqual(await tracker.commentReads.threadComments(TARGET), { kind: 'missing' });
+    assert.deepEqual(await tracker.commentReads.threadComments(TARGET), failed('Jira answered 500'));
+    http.answers('GET', LEVEL, 200, OPEN_TO_ALL).answers('GET', LEVEL, 200, OPEN_TO_ALL).answers('GET', LEVEL, 200, OPEN_TO_ALL);
     http.answers('GET', COMMENTS, 404).answers('GET', COMMENTS, 500).answers('GET', COMMENTS, 200, '{"total":0}');
     assert.deepEqual(await tracker.commentReads.threadComments(TARGET), { kind: 'missing' });
     assert.deepEqual(await tracker.commentReads.threadComments(TARGET), failed('Jira answered 500'));

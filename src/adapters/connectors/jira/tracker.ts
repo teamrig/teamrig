@@ -916,12 +916,24 @@ export class JiraTracker implements Tracker {
     return { kind: 'read', comments: oldestFirst(comments.flatMap((value: unknown) => readComment(value, since) ?? [])) };
   }
 
-  /** The comments of a thread with their text (tracker.comment-reads): one page from the oldest, a full one saying there may be more. */
+  /**
+   * The comments of a thread with their text (tracker.comment-reads): one page from the oldest, a full one saying there
+   * may be more. The answer for comments names no level of their issue, so the issue's own is read first, and the
+   * comments of one a security level limits are never asked for.
+   */
   readonly commentReads: CommentReads = {
     threadComments: async (target: IssueTarget): Promise<HostThreadComments> => {
       const place = this.place(target);
       if (place.kind === 'failed') {
         return place;
+      }
+      const level = await this.client.get(place.project.site, `/issue/${place.key}?fields=${LEVEL_FIELD}`);
+      if (level.kind !== 'ok') {
+        return level;
+      }
+      const limited = await this.limited(target, place, level.body);
+      if (limited !== undefined) {
+        return limited;
       }
       const answer = await this.client.get(place.project.site, `/issue/${place.key}/comment?orderBy=created&maxResults=${COMMENT_PAGE}`);
       if (answer.kind !== 'ok') {
