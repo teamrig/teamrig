@@ -1726,6 +1726,58 @@ describe('teamrig queue --detached-run (T2227)', () => {
     ]);
   });
 
+  for (const [label, end] of [
+    ['passes', { kind: 'exited', code: 0 }],
+    ['fails', { kind: 'exited', code: 3 }],
+    ['is killed at its limit', { kind: 'timedOut' }],
+  ] as const) {
+    for (const [hold, config] of [['share', PIPELINE], ['lock', SERIAL]] as const) {
+      it(`gives its host ${hold} back before its end is recorded and told, when its step ${label} (T8264)`, async () => {
+        const { kit, steps } = harness(config);
+        const held = async (): Promise<number> => (kit.files.get(LOCK) === undefined ? 0 : 1) + (await kit.files.list(SHARED)).length;
+        const whileRunning: number[] = [];
+        steps.ends(end).whileRunning(async () => {
+          whileRunning.push(await held());
+        });
+        const files = new FaultyFiles(kit.files);
+        const telling = files.stall('write', runEndPathOf(DETACHED_DIR, DETACHED_ID));
+        const run = kit.run(DETACHED_BUILD, { steps, files });
+        // The run ends first only if it never reached its end record, which the stall holds open for good.
+        assert.equal(await Promise.race([telling.then(() => 'telling'), run.then(() => 'ended')]), 'telling');
+        assert.deepEqual([whileRunning, await held()], [[1], 0]);
+      });
+    }
+  }
+
+  it('charges its class to its step\'s end, not to the end of a slow report (T8264)', async () => {
+    const { kit, steps } = harness(PIPELINE);
+    const mark = `${LOCK}.ended/id-1.json`;
+    const marks: (string | undefined)[] = [];
+    class SlowReport extends FaultyFiles {
+      override async write(path: string, text: string): Promise<void> {
+        if (path === runEndPathOf(DETACHED_DIR, DETACHED_ID)) {
+          marks.push(kit.files.get(mark));
+          kit.clock.advance(3 * MINUTE);
+        }
+        return super.write(path, text);
+      }
+    }
+    await kit.run(DETACHED_BUILD, { steps: steps.ends(0, MINUTE), files: new SlowReport(kit.files) });
+    assert.equal(marks.length, 1);
+    assert.notEqual(marks[0], undefined, 'its end is marked before it is told');
+    assert.equal(kit.files.get(mark), marks[0], 'and the mark stays as it was');
+  });
+
+  it('keeps its result when its host share cannot be given back, and says so in its log (T8264)', async () => {
+    const { kit, steps } = harness(PIPELINE);
+    const files = new FaultyFiles(kit.files).fail('remove', `${SHARED}/id-1.json`, systemError('EACCES', 'EACCES: permission denied'));
+    const result = await kit.run(DETACHED_BUILD, { steps: steps.ends(0), files });
+    assert.notEqual(kit.files.get(`${SHARED}/id-1.json`), undefined, 'the share could not be removed');
+    assert.equal(result.code, 0);
+    assert.equal(result.stdout.filter((line) => line.endsWith('its hold on the host was not given back: EACCES: permission denied')).length, 2, 'tried as its step ended and as the run closed');
+    assert.deepEqual([(await alphaLines(kit)).at(-1), (await readRunEnd(kit.files, DETACHED_DIR, DETACHED_ID))?.last], [`queue ${DETACHED_ID} ended: build api: DONE exit 0; log ${DETACHED_LOG}`, 'DONE exit 0']);
+  });
+
   it('runs its step as before when it still holds its claim (--claimed), and lets the claim go (T7748)', async () => {
     const { kit, steps } = harness();
     const claim = claimPathOf(claimsDirOf(DETACHED_DIR), DETACHED_ID, 4242);

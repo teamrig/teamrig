@@ -442,10 +442,15 @@ function endedOf(say: Say, { end, signal }: StoppableEnd, maxRunMinutes: number,
   }
 }
 
-/** Prints the run's last line and tells its reporting (a detached run's session); its exit code. */
-async function report(runtime: CliRuntime, say: Say, end: StoppableEnd, step: Step): Promise<ExitCode> {
+/**
+ * Prints the run's last line, gives its hold on the host back (`letGo`), then tells its reporting (a detached run's
+ * session); its exit code. The hold goes first, so no step in line waits while an ended step's line and wake are posted
+ * (T8264).
+ */
+async function report(runtime: CliRuntime, say: Say, end: StoppableEnd, step: Step, letGo: () => Promise<void>): Promise<ExitCode> {
   const ended = endedOf(say, end, step.maxRunMinutes, step.watching);
   runtime.out.stdout(ended.last);
+  await letGo();
   await step.reporting.ended(ended.last);
   return ended.code;
 }
@@ -567,7 +572,8 @@ async function runUnderParent(runtime: CliRuntime, say: Say, parent: string, ste
   say(`${STEP_RUNNING}${what} under the host lock of ${parent} (killed after ${minutesText(maxRunMinutes)})`);
   await step.reporting.started();
   const end = await runStoppable(runtime, watching, (stop) => runtime.steps.run({ command: commandLine(words, runtime.platform), cwd: runtime.cwd, env, timeoutMs: maxRunMinutes * MINUTE_MS, stop, cpu: 'inherited' }));
-  return report(runtime, say, end, { ...step, maxRunMinutes });
+  // The hold is its parent's, which still runs.
+  return report(runtime, say, end, { ...step, maxRunMinutes }, async () => undefined);
 }
 
 /**
@@ -921,6 +927,20 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     const { taking } = start;
     const waited = waits.end();
     const waitedMs = runtime.clock.now() - waited.queuedAt;
+    // Let go once: a second release would mark the step's end later, and charge its class for the time its end took to tell.
+    // One that fails is said in the log, never changing the step's result, and is tried again as the run closes.
+    let holds = true;
+    const letGo = async (): Promise<void> => {
+      if (!holds) {
+        return;
+      }
+      try {
+        await lock.release(taking.lock);
+        holds = false;
+      } catch (error) {
+        say(`its hold on the host was not given back: ${errorMessage(error)}`);
+      }
+    };
     try {
       // Adopted by a newer dispatcher while it waited (T7748): it lets its turn go and its adopter runs the step.
       await refuseAdopted(reporting);
@@ -958,10 +978,10 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       const end = await runStoppable(runtime, watching, (stop) =>
         runRecorded(runtime, { places, delivery, opened: (start) => reporting.opened({ ledger: places.ledger, start }) }, { ...mark, request: { ...asked, stop } }),
       );
-      const code = await report(runtime, say, end, { ...step, maxRunMinutes: limit.minutes });
+      const code = await report(runtime, say, end, { ...step, maxRunMinutes: limit.minutes }, letGo);
       return prePush === undefined ? code : await afterPrePush(runtime, prePush, what, code, waitedMs);
     } finally {
-      await lock.release(taking.lock);
+      await letGo();
     }
   } catch (error) {
     // A step refused, or a queue that broke, ends with no last line of its own; a detached run's session hears why.
