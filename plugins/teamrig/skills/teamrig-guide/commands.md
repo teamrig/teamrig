@@ -4653,8 +4653,12 @@ A team past [open.headroom.maxTabs] (its sessions running and its tabs still loa
 lowest-ranked sessions close with work they could start, as many as it has tabs over the cap: first one with no work,
 then the least urgent top task, the newest of equals; the line says so (`its work held: the team has 8 tabs open, over
 its cap of 6 (open.headroom.maxTabs)`). Every other check still keeps them open. Without `--yes` it shows the close
-and ends nothing. A tab [teamrig open](#teamrig-open) started closes with it: its launch finds the close in the log, says
-why and exits 0, so the tab is never left on an error that offers to run its old launch again.
+and ends nothing. A tab [teamrig open](#teamrig-open) started closes with it: the close is marked in
+`state/closing/<id>.json` before the end and logged after it, and the tab's launch finds the mark or the log line, says
+why and exits 0, so the tab is never left on an error that offers to run its old launch again. An end that failed drops
+the mark, and one older than 5 minutes counts for nothing, so a later crash still shows as one. When the mark cannot be
+written (`WARN the close of <id> was not marked`), the session is still closed, but its tab may stay open as failed:
+close that tab by hand.
 A close also takes the session off the restore list, so a reboot's [restore](#teamrig-restore-run) leaves it closed.
 When it cannot (`WARN the restore entry of <id> was not dropped`), the session is still closed, but the next restore
 may reopen it: close it again then.
@@ -6537,7 +6541,8 @@ Flags:
 - `--resume <session>`: the Claude Code session to resume, as `open --resume` gives it; on its first start only.
 - `--effort <level>`: the effort to start on instead of the configured one, as the restore reopens a session at its last.
 - `--step`: the session launcher's call: hand it one start of the session's program to run, then exit.
-- `--ended <how>`: with `--step`, how the last start ended, as the session launcher saw it.
+- `--ended <how>`: with `--step`, how the last start ended, as the session launcher saw it. A close by teamrig or a
+  crash is told before the project folder, the config or the program is checked, so one gone since the start hides neither.
 - `--started-at <ms>`: with `--ended`, when that start began, in milliseconds since 1970.
 
 Example:
