@@ -1,4 +1,4 @@
-import { flagOf, ghCommandSlotOf } from '../hooks/gh-writes.ts';
+import { apiFlagOf, flagOf, ghCommandSlotOf } from '../hooks/gh-writes.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 
 /**
@@ -141,7 +141,7 @@ function apiTextsOf(words: readonly ShellWord[]): GhText[] {
     if (word === undefined || !word.text.startsWith('-')) {
       continue;
     }
-    const flag = flagOf(word.text);
+    const flag = apiFlagOf(word.text);
     const raw = API_RAW_FIELDS.has(flag.name);
     if (raw || API_FIELDS.has(flag.name)) {
       const value = valueAt(words, index, flag.value);

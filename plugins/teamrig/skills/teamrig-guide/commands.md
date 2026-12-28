@@ -10318,7 +10318,9 @@ REFUSED, before any key is read: the tool or `git` not on PATH, found by a relat
 that config folder holding a login (`hosts.yml`) or any setting but the format's version; a call that reaches more than one owner (one run uses one owner's key: name one
 repository with `-R`), or none teamrig can tell (a remote in a form it cannot read, such as an SSH alias); the
 `auth`, `config`, `alias` and `extension` groups and any alias or extension, which would change the tool or run
-code with the key; a `GH_HOST` other than the host the keys are for; and a write on one of the team's
+code with the key; a command that starts git (`pr checkout`, `pr create`, `issue develop`, `repo clone`, `repo create`,
+`repo fork`, `repo sync`, `gist clone`, and `pr merge` or `pr close` with `--delete-branch`), naming the git or `api` line
+to run in its place; a word of several short flags that may hold `-R` (`-wR`): write `-R` as a word of its own; a `GH_HOST` other than the host the keys are for; and a write on one of the team's
 repositories, which names the teamrig command to run instead, as those check who may write there. The tool runs up
 to 60 s and 32 MB of output. Exit 0 when it did, 1 otherwise; when it says the key lacks a right or is no longer
 good, a line names the key and the command that saves a new one.

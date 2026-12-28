@@ -4249,7 +4249,7 @@ var KIT_VERSION;
 var init_version3 = __esm({
   "plugins/teamrig/dist/core/version.js"() {
     "use strict";
-    KIT_VERSION = "0.610.1";
+    KIT_VERSION = "0.610.2";
   }
 });
 
@@ -66240,6 +66240,9 @@ function flagOf2(text2) {
   }
   return text2.length > 2 ? { name: text2.slice(0, 2), value: text2.slice(2) } : { name: text2, value: void 0 };
 }
+function apiFlagOf(text2) {
+  return flagOf2(text2.replace(/^-[ih]+(?=[^ih])/u, "-"));
+}
 function apiCallOf(words) {
   let endpoint;
   let method;
@@ -66254,7 +66257,7 @@ function apiCallOf(words) {
       endpoint ??= word;
       continue;
     }
-    const flag4 = flagOf2(word.text);
+    const flag4 = apiFlagOf(word.text);
     if (!API_VALUE_FLAGS.has(flag4.name)) {
       continue;
     }
@@ -66348,6 +66351,9 @@ function repoFlagsOf(words) {
   let given2 = false;
   for (let index = 0; index < words.length; index += 1) {
     const word = words[index];
+    if (word !== void 0 && MAY_HOLD_REPO_FLAG.test(word.text)) {
+      return { kind: "unread", why: `\`${word.text}\` may hold \`-R\` among other short flags; write \`-R <owner>/<name>\`, and a flag's value, as words of their own` };
+    }
     const flag4 = word === void 0 ? void 0 : flagOf2(word.text);
     if (flag4 === void 0 || flag4.name !== "-R" && flag4.name !== "--repo") {
       continue;
@@ -66356,7 +66362,7 @@ function repoFlagsOf(words) {
     index += flag4.value === void 0 ? 1 : 0;
     const value = text2 === void 0 ? void 0 : repoValueOf(text2);
     if (value === void 0) {
-      return void 0;
+      return { kind: "invalid", why: "its `-R` value names no repository" };
     }
     repos.push(value.repo);
     if (value.host !== void 0) {
@@ -66364,7 +66370,7 @@ function repoFlagsOf(words) {
     }
     given2 = true;
   }
-  return { repos, hosts: hosts2, given: given2 };
+  return { kind: "flags", repos, hosts: hosts2, given: given2 };
 }
 function repoWriteOf(group, what, words) {
   if (words.some((word) => word.dynamic)) {
@@ -66374,8 +66380,8 @@ function repoWriteOf(group, what, words) {
     return { kind: "unplaced", what, why: "it writes on an organization or user, outside any one repository" };
   }
   const flags = repoFlagsOf(words);
-  if (flags === void 0) {
-    return { kind: "unplaced", what, why: "its `-R` value names no repository" };
+  if (flags.kind !== "flags") {
+    return { kind: "unplaced", what, why: flags.why };
   }
   const named5 = words.flatMap((word) => {
     const repo = word.text.startsWith("-") ? void 0 : repoInWord(word.text);
@@ -66383,12 +66389,20 @@ function repoWriteOf(group, what, words) {
   });
   return { kind: "write", what, target: { repos: [.../* @__PURE__ */ new Set([...flags.repos, ...named5])], folder: !flags.given } };
 }
+function isBareHelp(word) {
+  return !word.dynamic && (word.text === "-h" || word.text === "--help");
+}
+function helpDoubtOf(words) {
+  const doubt = words.find((word) => word.dynamic || HELP_WITH_VALUE.test(word.text));
+  return doubt === void 0 ? void 0 : `\`${doubt.text}\` may turn its help flag off, and its command then runs`;
+}
 function ghCommandSlotOf(afterGroup) {
   let index = 0;
   for (let word = afterGroup[index]; word?.text.startsWith("-") === true; word = afterGroup[index]) {
     const flag4 = flagOf2(word.text);
-    if (flag4.name === "-h" || flag4.name === "--help") {
-      return { kind: "help" };
+    if (isBareHelp(word)) {
+      const doubt = helpDoubtOf(afterGroup);
+      return doubt === void 0 ? { kind: "help" } : { kind: "unread", why: doubt };
     }
     if (flag4.name !== "-R" && flag4.name !== "--repo") {
       return { kind: "unread", why: `\`${word.text}\` before its command may hide which command it is` };
@@ -66399,7 +66413,11 @@ function ghCommandSlotOf(afterGroup) {
   if (before.some((word) => word.dynamic)) {
     return { kind: "unread", why: "a word only known when it runs, before its command, may change which command it is" };
   }
-  return { kind: "command", command: afterGroup[index], rest: [...before, ...afterGroup.slice(index + 1)] };
+  const command = afterGroup[index];
+  if (command?.text === "") {
+    return { kind: "unread", why: "an empty word before its command may hide which command it is" };
+  }
+  return { kind: "command", command, rest: [...before, ...afterGroup.slice(index + 1)] };
 }
 function ghCallOf(words) {
   const [group] = words;
@@ -66410,7 +66428,8 @@ function ghCallOf(words) {
     return { kind: "unplaced", what: `gh ${group.text}`, why: "its group is only known when it runs" };
   }
   if (group.text.startsWith("-")) {
-    return group.text === "--version" || group.text === "--help" || group.text === "-h" ? { kind: "read" } : { kind: "unplaced", what: `gh ${words.slice(0, 2).map((word) => word.text).join(" ")}`, why: "gh takes no flag before its command" };
+    const asksHelp = isBareHelp(group) && helpDoubtOf(words) === void 0;
+    return group.text === "--version" || asksHelp ? { kind: "read" } : { kind: "unplaced", what: `gh ${words.slice(0, 2).map((word) => word.text).join(" ")}`, why: "gh takes no flag before its command" };
   }
   if (group.text === "api") {
     return apiCallKind(words.slice(1));
@@ -66447,6 +66466,14 @@ function ghCallOf(words) {
   }
   return { kind: "unplaced", what, why: LOCAL_GROUPS.has(group.text) ? "it changes gh's own login, settings, aliases or extensions" : "the guard knows no repository it writes on" };
 }
+function unreadCommandOf(words) {
+  const [group] = words;
+  if (group === void 0 || group.text === "api" || READ_GROUPS.has(group.text)) {
+    return void 0;
+  }
+  const slot = ghCommandSlotOf(words.slice(1));
+  return slot.kind === "unread" ? slot.why : void 0;
+}
 function mayBeGhCall(words) {
   const [group] = words;
   return group !== void 0 && !group.dynamic && GH_GROUPS.has(group.text);
@@ -66482,7 +66509,7 @@ function remoteReposOf(listing2) {
   }
   return [...repos];
 }
-var setOf, GH_READS, READ_GROUPS, REPO_GROUPS, ORG_GROUPS, ORG_FLAGS, ACCOUNT_GROUPS, LOCAL_GROUPS, GH_GROUPS, API_VALUE_FLAGS, API_BODY_FLAGS, FOLDER_OWNER, FOLDER_NAME;
+var setOf, GH_READS, READ_GROUPS, REPO_GROUPS, ORG_GROUPS, ORG_FLAGS, ACCOUNT_GROUPS, LOCAL_GROUPS, GH_GROUPS, API_VALUE_FLAGS, API_BODY_FLAGS, FOLDER_OWNER, FOLDER_NAME, MAY_HOLD_REPO_FLAG, HELP_WITH_VALUE;
 var init_gh_writes = __esm({
   "plugins/teamrig/dist/hooks/gh-writes.js"() {
     "use strict";
@@ -66522,6 +66549,8 @@ var init_gh_writes = __esm({
     API_BODY_FLAGS = /* @__PURE__ */ new Set(["-f", "--raw-field", "-F", "--field", "--input"]);
     FOLDER_OWNER = setOf("{owner}", ":owner");
     FOLDER_NAME = setOf("{repo}", ":repo");
+    MAY_HOLD_REPO_FLAG = /^-[A-QS-Za-z][A-Za-z]*R/u;
+    HELP_WITH_VALUE = /^(?:--help|-[A-Za-z]*h)=/u;
   }
 });
 
@@ -117953,6 +117982,53 @@ var init_client_launch = __esm({
   }
 });
 
+// plugins/teamrig/dist/hooks/gh-git-runs.js
+function ghGitRunOf(words) {
+  const [group] = words;
+  if (group === void 0) {
+    return void 0;
+  }
+  if (group.text === "co") {
+    return { what: "gh co", instead: CHECKOUT };
+  }
+  const slot = ghCommandSlotOf(words.slice(1));
+  if (slot.kind !== "command" || slot.command === void 0) {
+    return void 0;
+  }
+  const command = `${group.text} ${slot.command.text}`;
+  const instead = GIT_RUNS.get(command);
+  if (instead !== void 0) {
+    return { what: `gh ${command}`, instead };
+  }
+  return BRANCH_DELETERS.has(command) && slot.rest.some((word) => DELETES_BRANCH.test(word.text)) ? { what: `gh ${command} --delete-branch`, instead: "the same line without `-d`/`--delete-branch` (and each short flag and its value in a word of its own), then delete the branch with git" } : void 0;
+}
+var WEB_HOST, CHECKOUT, CREATE_PR, CREATE_REPO, GIT_RUNS, BRANCH_DELETERS, DELETES_BRANCH;
+var init_gh_git_runs = __esm({
+  "plugins/teamrig/dist/hooks/gh-git-runs.js"() {
+    "use strict";
+    init_gh_writes();
+    WEB_HOST = "github.com";
+    CHECKOUT = "`git fetch origin pull/<number>/head`, then `git switch --detach FETCH_HEAD`";
+    CREATE_PR = "push the branch with `git push`, then open it with `teamrig gh -- api repos/<owner>/<name>/pulls -f title=<title> -f head=<branch> -f base=<branch> -f body=<text>`";
+    CREATE_REPO = "`teamrig gh -- api orgs/<owner>/repos -f name=<name>` (`api user/repos` for your own account), then `git clone` or `git push`";
+    GIT_RUNS = /* @__PURE__ */ new Map([
+      ["pr checkout", CHECKOUT],
+      ["pr co", CHECKOUT],
+      ["pr create", CREATE_PR],
+      ["pr new", CREATE_PR],
+      ["issue develop", "`git switch -c <branch>`, then `git push -u origin <branch>`"],
+      ["repo clone", `\`git clone https://${WEB_HOST}/<owner>/<name>.git\``],
+      ["repo create", CREATE_REPO],
+      ["repo new", CREATE_REPO],
+      ["repo fork", "`teamrig gh -- api -X POST repos/<owner>/<name>/forks`, then `git clone` the fork"],
+      ["repo sync", "`git pull --ff-only` in the folder, or `teamrig gh -- api repos/<owner>/<name>/merge-upstream -f branch=<branch>` for a fork on its host"],
+      ["gist clone", `\`git clone https://gist.${WEB_HOST}/<id>.git\``]
+    ]);
+    BRANCH_DELETERS = /* @__PURE__ */ new Set(["pr merge", "pr close"]);
+    DELETES_BRANCH = /^(?:--delete-branch(?:=.*)?|-[A-Za-z]*d.*)$/su;
+  }
+});
+
 // plugins/teamrig/dist/hooks/gh-reach.js
 function refused11(why) {
   return { kind: "refused", why };
@@ -118004,8 +118080,8 @@ function apiReach(rest) {
 }
 function groupReach(group, rest) {
   const flags = repoFlagsOf(rest);
-  if (flags === void 0) {
-    return refused11("its `-R` value names no repository");
+  if (flags.kind !== "flags") {
+    return flags.kind === "unread" ? { kind: "unread", why: flags.why } : refused11(flags.why);
   }
   if (flags.given) {
     const offHost2 = flags.hosts.map((host) => repoHostRefusal(host, "its `-R` value")).find((why) => why !== void 0);
@@ -118323,6 +118399,9 @@ function teamOwnersOf(read6, teamOwners, folder) {
   if (read6.opaque) {
     return [];
   }
+  if (reach.kind === "unread") {
+    return void 0;
+  }
   const repos = folder();
   return repos === void 0 ? void 0 : [...new Set(repos.map(ownerOfRepo))].filter((owner) => teamOwners.has(owner));
 }
@@ -118339,6 +118418,10 @@ function readRefusalOf(read6, teamOwners, folder) {
   }
   if (hit.length === 0) {
     return void 0;
+  }
+  const gitRun = ghGitRunOf(read6.args);
+  if (gitRun !== void 0) {
+    return `\`${what}\` reads ${hit.join(", ")}'s repositories with this machine's own gh login, which may be another project's key. It starts git, so run git itself, which takes the key the team saved: ${gitRun.instead}.`;
   }
   return `\`${what}\` reads ${hit.join(", ")}'s repositories with this machine's own gh login, which may be another project's key. Run it on the key the team saved for ${hit.join(", ")}: ${route}.`;
 }
@@ -118365,6 +118448,7 @@ var PLAIN_WORD4;
 var init_gh_read_refusals = __esm({
   "plugins/teamrig/dist/hooks/gh-read-refusals.js"() {
     "use strict";
+    init_gh_git_runs();
     init_gh_reach();
     init_gh_write_refusals();
     init_gh_writes();
@@ -118433,7 +118517,7 @@ function apiTextsOf(words) {
     if (word === void 0 || !word.text.startsWith("-")) {
       continue;
     }
-    const flag4 = flagOf2(word.text);
+    const flag4 = apiFlagOf(word.text);
     const raw = API_RAW_FIELDS.has(flag4.name);
     if (raw || API_FIELDS.has(flag4.name)) {
       const value = valueAt(words, index, flag4.value);
@@ -146234,8 +146318,8 @@ function folderReposOf2(ports, git) {
   };
 }
 async function targetFor(named5, folder) {
-  if (named5.kind === "refused") {
-    return named5;
+  if (named5.kind === "refused" || named5.kind === "unread") {
+    return refused17(named5.why);
   }
   let targets = named5.kind === "targets" ? named5.targets : [];
   if (named5.kind === "folder") {
@@ -146295,8 +146379,12 @@ async function ghPass(args, ports) {
   }
   const words = args.map((text2) => ({ text: text2, dynamic: false }));
   const reach = ghReachOf(words);
-  if (reach.kind === "refused") {
-    return reach;
+  if (reach.kind === "refused" || reach.kind === "unread") {
+    return refused17(reach.why);
+  }
+  const unread2 = unreadCommandOf(words);
+  if (unread2 !== void 0) {
+    return refused17(unread2);
   }
   const [gh2, git] = await Promise.all([programOutsideCheckout("gh", ports.cwd, ports.search), programOutsideCheckout("git", ports.cwd, ports.search)]);
   if (gh2.kind === "refused") {
@@ -146317,6 +146405,10 @@ async function ghPass(args, ports) {
   const write2 = await writeRefusal(words, ports.github, folder);
   if (write2 !== void 0) {
     return refused17(write2);
+  }
+  const gitRun = ghGitRunOf(words);
+  if (gitRun !== void 0) {
+    return refused17(`\`${gitRun.what}\` starts git, which takes its key from \`teamrig git-credential\`, not from teamrig gh. Run in its place: ${gitRun.instead}`);
   }
   const access = await accessOf(picked2, ports.keys);
   if (access instanceof NoAccessError) {
@@ -146342,6 +146434,7 @@ var init_gh_pass = __esm({
     "use strict";
     init_tokens();
     init_guards();
+    init_gh_git_runs();
     init_gh_reach();
     init_gh_routes();
     init_gh_writes();

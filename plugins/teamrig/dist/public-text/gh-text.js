@@ -1,4 +1,4 @@
-import { flagOf, ghCommandSlotOf } from "../hooks/gh-writes.js";
+import { apiFlagOf, flagOf, ghCommandSlotOf } from "../hooks/gh-writes.js";
 /** The flags of gh's non-api commands whose value is text the call sends, by every spelling, to the long name. */
 const TEXT_FLAGS = new Map([
     ['--title', '--title'],
@@ -111,7 +111,7 @@ function apiTextsOf(words) {
         if (word === undefined || !word.text.startsWith('-')) {
             continue;
         }
-        const flag = flagOf(word.text);
+        const flag = apiFlagOf(word.text);
         const raw = API_RAW_FIELDS.has(flag.name);
         if (raw || API_FIELDS.has(flag.name)) {
             const value = valueAt(words, index, flag.value);

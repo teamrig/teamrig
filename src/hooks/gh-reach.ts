@@ -15,8 +15,15 @@ export interface GhTarget {
   readonly repo: string | undefined;
 }
 
-/** The targets a call's words name, that gh picks one from the folder, or why teamrig will not run it. */
-export type GhReach = { readonly kind: 'targets'; readonly targets: readonly GhTarget[] } | { readonly kind: 'folder' } | { readonly kind: 'refused'; readonly why: string };
+/**
+ * The targets a call's words name, that gh picks one from the folder, why teamrig will not run it, or why its words may
+ * name a repository teamrig cannot read (`unread`), which the exec guard refuses too.
+ */
+export type GhReach =
+  | { readonly kind: 'targets'; readonly targets: readonly GhTarget[] }
+  | { readonly kind: 'folder' }
+  | { readonly kind: 'refused'; readonly why: string }
+  | { readonly kind: 'unread'; readonly why: string };
 
 const FOLDER: GhReach = { kind: 'folder' };
 
@@ -100,8 +107,8 @@ function apiReach(rest: readonly ShellWord[]): GhReach {
 /** What a group's call reaches: its `-R` values, a `gh repo` command's repository word, else the folder's. */
 function groupReach(group: string, rest: readonly ShellWord[]): GhReach {
   const flags = repoFlagsOf(rest);
-  if (flags === undefined) {
-    return refused('its `-R` value names no repository');
+  if (flags.kind !== 'flags') {
+    return flags.kind === 'unread' ? { kind: 'unread', why: flags.why } : refused(flags.why);
   }
   if (flags.given) {
     const offHost = flags.hosts.map((host) => repoHostRefusal(host, 'its `-R` value')).find((why) => why !== undefined);

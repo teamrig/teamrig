@@ -1061,7 +1061,8 @@ them (`echo "exec approve R1"`). A command word only known when it runs counts o
   (`acme/web` makes every `acme/...` count, as keys are saved per owner), placed the way a write is: its `-R`, an
   `api` path (`orgs/<owner>` and `users/<owner>` too) or a `repo` command's repository, else `GH_REPO` or the
   folder's git remotes. The raw call reads with this machine's own login, which may be another project's key, so the
-  reason names the line that runs the same words on the key the team saved for that owner: `teamrig gh -- <args>`.
+  reason names the line that runs the same words on the key the team saved for that owner: `teamrig gh -- <args>`, or
+  the git line for a read that starts git (`pr checkout`, `repo clone`).
   A folder's read the guard cannot place is refused too, as a write is; name the repository with `-R`. A call that
   route refuses itself passes (the tool's own login, settings, aliases and extensions, `--hostname`), as does a
   folder's read through a program only known when it runs (`$TOOL api user`), since `run`, `status` and `api` are

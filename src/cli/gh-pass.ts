@@ -4,10 +4,11 @@ import { errorMessage } from '../core/guards.ts';
 import type { Env } from '../core/home.ts';
 import type { PathSearchDeps } from '../core/path-search.ts';
 import type { ProgramRunner } from '../core/program-runner.ts';
+import { ghGitRunOf } from '../hooks/gh-git-runs.ts';
 import { ghReachOf, repoHostRefusal, repoTarget, type GhReach } from '../hooks/gh-reach.ts';
 import { ghRouteOf } from '../hooks/gh-routes.ts';
 import type { GithubRepos } from '../hooks/gh-write-refusals.ts';
-import { ghCallOf, remoteReposOf, repoValueOf } from '../hooks/gh-writes.ts';
+import { ghCallOf, remoteReposOf, repoValueOf, unreadCommandOf } from '../hooks/gh-writes.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { configDirRefusal, programOutsideCheckout } from './gh-child.ts';
 import type { Output } from './runtime.ts';
@@ -19,7 +20,8 @@ import type { Output } from './runtime.ts';
  * remotes; a run that reaches several repositories of one owner, none with a key of its own, or an owner's `orgs/` or
  * `users/` path, takes the owner's key; a run that reaches more than one owner, a host other than github.com, or none
  * teamrig can tell, is refused, as is a group that changes gh itself (auth, config, alias, extension) or runs code that
- * is not gh's (an alias or an extension would hold the key). A write on one of the team's repositories
+ * is not gh's (an alias or an extension would hold the key), and a command that starts git on a checkout or a clone
+ * (hooks/gh-git-runs.ts, T7103). A write on one of the team's repositories
  * (`github.repos`) stays with teamrig's own commands, which check who may write. What the words reach is read in
  * hooks/gh-reach.ts, which the exec guard shares. gh and git run by an absolute path found outside the checkout, in an
  * environment built for them (cli/gh-child.ts, T4961).
@@ -68,7 +70,7 @@ function refused(why: string): { readonly kind: 'refused'; readonly why: string 
 
 /**
  * The repositories gh picks one from when the words name none: `GH_REPO`, else the folder's remotes; undefined when
- * teamrig cannot tell, or `GH_REPO` names a host other than github.com.
+ * teamrig cannot tell, or `GH_REPO` names a host the keys are not for.
  */
 type FolderRepos = () => Promise<readonly string[] | undefined>;
 
@@ -97,8 +99,8 @@ interface Picked {
 
 /** The owner whose key the run uses and the repositories it reaches, or why there is none: every target must be of one owner. */
 async function targetFor(named: GhReach, folder: FolderRepos): Promise<Picked | { readonly kind: 'refused'; readonly why: string }> {
-  if (named.kind === 'refused') {
-    return named;
+  if (named.kind === 'refused' || named.kind === 'unread') {
+    return refused(named.why);
   }
   let targets = named.kind === 'targets' ? named.targets : [];
   if (named.kind === 'folder') {
@@ -166,8 +168,13 @@ export async function ghPass(args: readonly string[], ports: GhPassPorts): Promi
   }
   const words: readonly ShellWord[] = args.map((text) => ({ text, dynamic: false }));
   const reach = ghReachOf(words);
-  if (reach.kind === 'refused') {
-    return reach;
+  if (reach.kind === 'refused' || reach.kind === 'unread') {
+    return refused(reach.why);
+  }
+  // Whatever the team's repositories: a command left untold may be one that starts git (T7103).
+  const unread = unreadCommandOf(words);
+  if (unread !== undefined) {
+    return refused(unread);
   }
   // Found once, before git reads the remotes, so neither program is ever started by a bare name.
   const [gh, git] = await Promise.all([programOutsideCheckout('gh', ports.cwd, ports.search), programOutsideCheckout('git', ports.cwd, ports.search)]);
@@ -189,6 +196,10 @@ export async function ghPass(args: readonly string[], ports: GhPassPorts): Promi
   const write = await writeRefusal(words, ports.github, folder);
   if (write !== undefined) {
     return refused(write);
+  }
+  const gitRun = ghGitRunOf(words);
+  if (gitRun !== undefined) {
+    return refused(`\`${gitRun.what}\` starts git, which takes its key from \`teamrig git-credential\`, not from teamrig gh. Run in its place: ${gitRun.instead}`);
   }
   const access = await accessOf(picked, ports.keys);
   if (access instanceof NoAccessError) {

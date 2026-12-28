@@ -1,8 +1,9 @@
 import { NoAccessError } from "../adapters/connectors/github/tokens.js";
 import { errorMessage } from "../core/guards.js";
+import { ghGitRunOf } from "../hooks/gh-git-runs.js";
 import { ghReachOf, repoHostRefusal, repoTarget } from "../hooks/gh-reach.js";
 import { ghRouteOf } from "../hooks/gh-routes.js";
-import { ghCallOf, remoteReposOf, repoValueOf } from "../hooks/gh-writes.js";
+import { ghCallOf, remoteReposOf, repoValueOf, unreadCommandOf } from "../hooks/gh-writes.js";
 import { configDirRefusal, programOutsideCheckout } from "./gh-child.js";
 /** The errors gh prints when the key it used lacks a right or is no longer good. */
 const KEY_FAILURE = /HTTP 40[13]\b|Bad credentials|Resource not accessible|requires authentication/iu;
@@ -26,8 +27,8 @@ function folderReposOf(ports, git) {
 }
 /** The owner whose key the run uses and the repositories it reaches, or why there is none: every target must be of one owner. */
 async function targetFor(named, folder) {
-    if (named.kind === 'refused') {
-        return named;
+    if (named.kind === 'refused' || named.kind === 'unread') {
+        return refused(named.why);
     }
     let targets = named.kind === 'targets' ? named.targets : [];
     if (named.kind === 'folder') {
@@ -91,8 +92,13 @@ export async function ghPass(args, ports) {
     }
     const words = args.map((text) => ({ text, dynamic: false }));
     const reach = ghReachOf(words);
-    if (reach.kind === 'refused') {
-        return reach;
+    if (reach.kind === 'refused' || reach.kind === 'unread') {
+        return refused(reach.why);
+    }
+    // Whatever the team's repositories: a command left untold may be one that starts git (T7103).
+    const unread = unreadCommandOf(words);
+    if (unread !== undefined) {
+        return refused(unread);
     }
     // Found once, before git reads the remotes, so neither program is ever started by a bare name.
     const [gh, git] = await Promise.all([programOutsideCheckout('gh', ports.cwd, ports.search), programOutsideCheckout('git', ports.cwd, ports.search)]);
@@ -114,6 +120,10 @@ export async function ghPass(args, ports) {
     const write = await writeRefusal(words, ports.github, folder);
     if (write !== undefined) {
         return refused(write);
+    }
+    const gitRun = ghGitRunOf(words);
+    if (gitRun !== undefined) {
+        return refused(`\`${gitRun.what}\` starts git, which takes its key from \`teamrig git-credential\`, not from teamrig gh. Run in its place: ${gitRun.instead}`);
     }
     const access = await accessOf(picked, ports.keys);
     if (access instanceof NoAccessError) {

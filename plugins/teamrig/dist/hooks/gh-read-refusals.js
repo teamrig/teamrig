@@ -1,3 +1,4 @@
+import { ghGitRunOf } from "./gh-git-runs.js";
 import { ghReachOf, ownerOfRepo } from "./gh-reach.js";
 import { folderReposOf, placementInDoubt, teamrigIssueCall } from "./gh-write-refusals.js";
 import { ghCallOf, ghCommandSlotOf, mayBeGhCall } from "./gh-writes.js";
@@ -44,6 +45,9 @@ function teamOwnersOf(read, teamOwners, folder) {
     if (read.opaque) {
         return [];
     }
+    if (reach.kind === 'unread') {
+        return undefined;
+    }
     const repos = folder();
     return repos === undefined ? undefined : [...new Set(repos.map(ownerOfRepo))].filter((owner) => teamOwners.has(owner));
 }
@@ -61,6 +65,10 @@ function readRefusalOf(read, teamOwners, folder) {
     }
     if (hit.length === 0) {
         return undefined;
+    }
+    const gitRun = ghGitRunOf(read.args);
+    if (gitRun !== undefined) {
+        return `\`${what}\` reads ${hit.join(', ')}'s repositories with this machine's own gh login, which may be another project's key. It starts git, so run git itself, which takes the key the team saved: ${gitRun.instead}.`;
     }
     return `\`${what}\` reads ${hit.join(', ')}'s repositories with this machine's own gh login, which may be another project's key. Run it on the key the team saved for ${hit.join(', ')}: ${route}.`;
 }

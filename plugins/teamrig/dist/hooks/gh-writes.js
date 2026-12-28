@@ -72,6 +72,13 @@ export function flagOf(text) {
     }
     return text.length > 2 ? { name: text.slice(0, 2), value: text.slice(2) } : { name: text, value: undefined };
 }
+/**
+ * What one flag word of a `gh api` call sets, past the switches a word of short flags may start with: `-i` and `-h`
+ * are api's only short flags with no value, so `-iXPATCH` sets `-X` (T7103).
+ */
+export function apiFlagOf(text) {
+    return flagOf(text.replace(/^-[ih]+(?=[^ih])/u, '-'));
+}
 /** Reads a `gh api` call's words after `api`, all known before it runs. */
 function apiCallOf(words) {
     let endpoint;
@@ -87,7 +94,7 @@ function apiCallOf(words) {
             endpoint ??= word;
             continue;
         }
-        const flag = flagOf(word.text);
+        const flag = apiFlagOf(word.text);
         if (!API_VALUE_FLAGS.has(flag.name)) {
             continue;
         }
@@ -204,15 +211,20 @@ export function repoInWord(text) {
     return named === null ? undefined : repoFromParts(named[1], named[2]);
 }
 /**
- * The repositories a call's words name through `-R`/`--repo`, the hosts those values name, and whether one is given;
- * undefined when a value names none.
+ * A word of short flags with an `R` past its first letter (`-wR`). Which short flags take a value differs per command,
+ * so the `R` may be `-R` or part of a value (`-tREADME`).
  */
+const MAY_HOLD_REPO_FLAG = /^-[A-QS-Za-z][A-Za-z]*R/u;
+/** The repositories a call's words name through `-R`/`--repo`, or why they cannot be told. */
 export function repoFlagsOf(words) {
     const repos = [];
     const hosts = [];
     let given = false;
     for (let index = 0; index < words.length; index += 1) {
         const word = words[index];
+        if (word !== undefined && MAY_HOLD_REPO_FLAG.test(word.text)) {
+            return { kind: 'unread', why: `\`${word.text}\` may hold \`-R\` among other short flags; write \`-R <owner>/<name>\`, and a flag's value, as words of their own` };
+        }
         const flag = word === undefined ? undefined : flagOf(word.text);
         if (flag === undefined || (flag.name !== '-R' && flag.name !== '--repo')) {
             continue;
@@ -221,7 +233,7 @@ export function repoFlagsOf(words) {
         index += flag.value === undefined ? 1 : 0;
         const value = text === undefined ? undefined : repoValueOf(text);
         if (value === undefined) {
-            return undefined;
+            return { kind: 'invalid', why: 'its `-R` value names no repository' };
         }
         repos.push(value.repo);
         if (value.host !== undefined) {
@@ -229,7 +241,7 @@ export function repoFlagsOf(words) {
         }
         given = true;
     }
-    return { repos, hosts, given };
+    return { kind: 'flags', repos, hosts, given };
 }
 /** A write of a group that acts on one repository, placed by its words. */
 function repoWriteOf(group, what, words) {
@@ -240,8 +252,8 @@ function repoWriteOf(group, what, words) {
         return { kind: 'unplaced', what, why: 'it writes on an organization or user, outside any one repository' };
     }
     const flags = repoFlagsOf(words);
-    if (flags === undefined) {
-        return { kind: 'unplaced', what, why: 'its `-R` value names no repository' };
+    if (flags.kind !== 'flags') {
+        return { kind: 'unplaced', what, why: flags.why };
     }
     const named = words.flatMap((word) => {
         const repo = word.text.startsWith('-') ? undefined : repoInWord(word.text);
@@ -249,17 +261,30 @@ function repoWriteOf(group, what, words) {
     });
     return { kind: 'write', what, target: { repos: [...new Set([...flags.repos, ...named])], folder: !flags.given } };
 }
+/** A help flag given a value, alone or last in a word of short flags: gh reads the value as on or off, and the last one wins. */
+const HELP_WITH_VALUE = /^(?:--help|-[A-Za-z]*h)=/u;
+/** True for a help flag with no value, the one spelling that asks for help by itself. */
+function isBareHelp(word) {
+    return !word.dynamic && (word.text === '-h' || word.text === '--help');
+}
+/** Why a bare help flag among a call's words may not make gh print its help, or undefined when it does. */
+function helpDoubtOf(words) {
+    const doubt = words.find((word) => word.dynamic || HELP_WITH_VALUE.test(word.text));
+    return doubt === undefined ? undefined : `\`${doubt.text}\` may turn its help flag off, and its command then runs`;
+}
 /**
  * A group's command from its words after the group. gh takes `-R`/`--repo` before the command as well as after it
- * (`gh pr --repo=o/n merge 5`), so the command is the first word past them; any other flag there, or a word only known
- * when it runs, which may split into a command and more, leaves the command unread.
+ * (`gh pr --repo=o/n merge 5`), so the command is the first word past them; any other flag there, a help flag that may
+ * be off, an empty word, which gh skips, or a word only known when it runs, which may split into a command and more,
+ * leaves the command unread.
  */
 export function ghCommandSlotOf(afterGroup) {
     let index = 0;
     for (let word = afterGroup[index]; word?.text.startsWith('-') === true; word = afterGroup[index]) {
         const flag = flagOf(word.text);
-        if (flag.name === '-h' || flag.name === '--help') {
-            return { kind: 'help' };
+        if (isBareHelp(word)) {
+            const doubt = helpDoubtOf(afterGroup);
+            return doubt === undefined ? { kind: 'help' } : { kind: 'unread', why: doubt };
         }
         if (flag.name !== '-R' && flag.name !== '--repo') {
             return { kind: 'unread', why: `\`${word.text}\` before its command may hide which command it is` };
@@ -270,7 +295,11 @@ export function ghCommandSlotOf(afterGroup) {
     if (before.some((word) => word.dynamic)) {
         return { kind: 'unread', why: 'a word only known when it runs, before its command, may change which command it is' };
     }
-    return { kind: 'command', command: afterGroup[index], rest: [...before, ...afterGroup.slice(index + 1)] };
+    const command = afterGroup[index];
+    if (command?.text === '') {
+        return { kind: 'unread', why: 'an empty word before its command may hide which command it is' };
+    }
+    return { kind: 'command', command, rest: [...before, ...afterGroup.slice(index + 1)] };
 }
 /**
  * What a gh call's words (after `gh`) do: `gh pr view 3`, `gh api repos/o/n/pulls` and a GraphQL query read; `gh issue
@@ -287,7 +316,8 @@ export function ghCallOf(words) {
         return { kind: 'unplaced', what: `gh ${group.text}`, why: 'its group is only known when it runs' };
     }
     if (group.text.startsWith('-')) {
-        return group.text === '--version' || group.text === '--help' || group.text === '-h' ? { kind: 'read' } : { kind: 'unplaced', what: `gh ${words.slice(0, 2).map((word) => word.text).join(' ')}`, why: 'gh takes no flag before its command' };
+        const asksHelp = isBareHelp(group) && helpDoubtOf(words) === undefined;
+        return group.text === '--version' || asksHelp ? { kind: 'read' } : { kind: 'unplaced', what: `gh ${words.slice(0, 2).map((word) => word.text).join(' ')}`, why: 'gh takes no flag before its command' };
     }
     if (group.text === 'api') {
         return apiCallKind(words.slice(1));
@@ -323,6 +353,18 @@ export function ghCallOf(words) {
         return { kind: 'unplaced', what, why: 'it writes on the GitHub account, outside any one repository' };
     }
     return { kind: 'unplaced', what, why: LOCAL_GROUPS.has(group.text) ? "it changes gh's own login, settings, aliases or extensions" : 'the guard knows no repository it writes on' };
+}
+/**
+ * Why a call's words (after `gh`) leave its command untold, or undefined when they tell it. `api` and the groups that
+ * only read take their flags anywhere and have no command to hide.
+ */
+export function unreadCommandOf(words) {
+    const [group] = words;
+    if (group === undefined || group.text === 'api' || READ_GROUPS.has(group.text)) {
+        return undefined;
+    }
+    const slot = ghCommandSlotOf(words.slice(1));
+    return slot.kind === 'unread' ? slot.why : undefined;
 }
 /** True when an unnamed program's words may be a gh call: their first word names a gh group. A group only known when it runs too would read every `$PROGRAM $SCRIPT` line as one. */
 export function mayBeGhCall(words) {
