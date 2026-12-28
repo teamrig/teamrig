@@ -51,8 +51,8 @@ keeping a backup; without `--yes` it only shows the change. `teamrig doctor` and
 are missing, gone after something rewrote your settings, or blocked by a rule of yours.
 
 Not sure teamrig is running? Run `teamrig doctor` in a terminal: it checks every install step and prints the fix
-for any that is missing. The first session start lists the secret deny lines your Claude settings lack, for you to
-paste: teamrig never writes your permissions.
+for any that is missing. The first session start lists the secret deny lines your Claude settings lack: type
+`teamrig install` in a terminal to see each change and add them on your yes.
 
 On Codex CLI or Antigravity, download
 [install-teamrig.ts](https://raw.githubusercontent.com/teamrig/teamrig/release/src/install/install-teamrig.ts) and
@@ -205,8 +205,9 @@ Guards stop force-pushes, leaked secrets and unvetted packages, and risky steps 
 <summary>What the guards cover</summary>
 
 Pushes to your main branch ask for approval. Commands that need extra rights go through a security reviewer role
-before they run, and steps you must run by hand come as a reviewed file, never as code pasted in chat. teamrig never
-writes your AI CLI's permissions: it lists the deny lines your settings lack for you to add.
+before they run, and steps you must run by hand come as a reviewed file, never as code pasted in chat. teamrig
+changes your AI CLI's permissions only on your yes: `teamrig install` first shows each change, the secret deny lines
+your settings lack among them.
 
 </details>
 

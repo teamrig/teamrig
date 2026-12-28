@@ -2413,7 +2413,7 @@ one line marked TEST; `teamrig doctor` flags a webhook that gives no URL (`page-
 ## Every event: tab status
 
 With `tabStatus.enabled: true` in the team config (`team create` writes it for a new team) and `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` in Claude Code's
-environment (in `env` of `~/.claude/settings.json`; without it Claude Code writes its own title over the circle),
+environment (in `env` of `~/.claude/settings.json`, where `teamrig install` adds it on the person's yes; without it Claude Code writes its own title over the circle),
 each tab of the team shows a colored circle before its title for what its session is doing:
 
 | Circle | State | Set by |
