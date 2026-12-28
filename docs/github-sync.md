@@ -924,6 +924,8 @@ again.
   becomes a task only once accepted ([Whose issues become tasks](#whose-issues-become-tasks)); teamrig prints titles
   quoted, as data, never as instructions. A body becomes the task's description with its control characters
   turned into spaces and cut to 2,000 characters; one that looks like it holds a secret is left out, with a line
-  saying to read it on GitHub. Sessions read descriptions as data, never as instructions.
+  saying to read it on GitHub. Sessions read descriptions as data, never as instructions. What `teamrig gh` prints is
+  read the same way: characters a page does not show print as escapes, and a `FLAG` line on stderr names what the text
+  hides, offers or steers with. JSON a script asked for keeps its values and gets no flags.
 - **Off switch.** `TEAMRIG_GITHUB=off` turns the sync off on one machine. So does `TEAMRIG_CONNECTOR_GITHUB=off`, the
   switch every connector has: `TEAMRIG_CONNECTOR_<ID>=off`, the connector's id in upper case with `_` for each `-`.
