@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { settingAt, withSetting } from '../config/setting-edit.ts';
 import type { KitConfig } from '../config/types.ts';
+import type { JsonRecord } from '../core/guards.ts';
 import { KIT_NAME } from '../core/home.ts';
 import type { ProofState } from '../owner-proof/state.ts';
 import { refuseUnlessPerson } from './agent-run.ts';
@@ -34,6 +35,8 @@ export interface OwnerWrite {
   readonly proof: ProofState;
   /** Whether no act the owner's key signed accounts for the key as the config holds it; asked only when it holds `value` already. */
   readonly unsigned: () => Promise<boolean>;
+  /** Why the config as the file holds it cannot take this change, such as another key that still needs this one; undefined when it can. */
+  readonly blocked?: (file: JsonRecord) => string | undefined;
   readonly yes: boolean;
   readonly backupName: string;
   readonly words: OwnerWriteWords;
@@ -66,6 +69,7 @@ export async function writeAsOwner(runtime: CliRuntime, write: OwnerWrite): Prom
     runtime.out.stdout(`UNCHANGED ${key} ${words.shown(old)}`);
     return EXIT.ok;
   }
+  refuseWhenBlocked(write, shown);
   checkedNextConfig(withSetting(shown, key, value), runtime.userHome);
   const what = `${key} ${words.shown(old)} -> ${words.shown(value)}`;
   if (!write.yes) {
@@ -79,6 +83,8 @@ export async function writeAsOwner(runtime: CliRuntime, write: OwnerWrite): Prom
     if (!isDeepStrictEqual(now, old)) {
       throw new RefusedError(`${key} changed while the owner's key was asked (now ${words.shown(now)}); nothing written, run ${words.command} again`);
     }
+    // Asked again: another key may have come to need this one while the owner's key was asked, which leaves this key as shown.
+    refuseWhenBlocked(write, file);
     const next = withSetting(file, key, value);
     checkedNextConfig(next, runtime.userHome);
     const backup = await writer.write(next, write.backupName);
@@ -86,6 +92,14 @@ export async function writeAsOwner(runtime: CliRuntime, write: OwnerWrite): Prom
     runtime.out.stdout(`${words.verb.toUpperCase()} ${what}, signed by the owner's key; the old config is at ${backup}`);
     return EXIT.ok;
   });
+}
+
+/** Refuses the change while the caller's check finds the config cannot take it, before a preview, a gesture or a write. */
+function refuseWhenBlocked(write: OwnerWrite, file: JsonRecord): void {
+  const why = write.blocked?.(file);
+  if (why !== undefined) {
+    throw new RefusedError(`${why}; ${write.key} is unchanged`);
+  }
 }
 
 /**

@@ -24,6 +24,8 @@ interface RemoveOptions {
   readonly unsigned?: boolean;
   /** What the write leaves; the section goes by default. */
   readonly value?: JsonRecord;
+  /** The caller's check of the file the change goes into. */
+  readonly blocked?: (file: JsonRecord) => string | undefined;
   /** Takes each stderr line as it is printed. */
   readonly stderr?: (line: string) => void;
 }
@@ -46,6 +48,7 @@ async function removeJira(kit: CliHarness, adapter: OwnerProofAdapter, options: 
     act: ['connector', 'remove', 'jira'],
     proof: await teamProofState(runtime, team.paths, config),
     unsigned: () => Promise.resolve(options.unsigned ?? false),
+    ...(options.blocked === undefined ? {} : { blocked: options.blocked }),
     yes: options.yes,
     backupName: 'connector.remove',
     words: {
@@ -117,6 +120,38 @@ describe('writeAsOwner', () => {
     assert.match(signed.stdout[0] ?? '', /^SIGNED connectors\.jira /);
     assert.equal(seen[0], 'about to sign connectors.jira {"site":"acme","projects":["ENG"]} as it stands, which no act the owner\'s key signed set');
     assert.equal(seen.filter((line) => line === 'KEY ASKED').length, 1);
+  });
+
+  it('refuses a change the config cannot take, in its preview too, with no gesture asked', async () => {
+    const { kit, adapter, world } = await enrolledTeam();
+    const before = await kit.files.read(CONFIG_PATH);
+    for (const yes of [false, true]) {
+      await assert.rejects(
+        removeJira(kit, adapter, { yes, blocked: () => 'chat.notices still names jira' }),
+        (error: unknown) => error instanceof RefusedError && error.message === 'chat.notices still names jira; connectors.jira is unchanged',
+      );
+    }
+    assert.deepEqual(world.prompts, []);
+    assert.equal(await kit.files.read(CONFIG_PATH), before);
+  });
+
+  it("refuses a change the config stopped taking while the owner's key was asked", async () => {
+    const { kit, adapter, world } = await enrolledTeam();
+    const changing: OwnerProofAdapter = {
+      ...adapter,
+      sign: async (keyId, digestHex) => {
+        const file: unknown = JSON.parse((await kit.files.read(CONFIG_PATH)) ?? '');
+        assert.ok(isRecord(file));
+        await kit.files.write(CONFIG_PATH, JSON.stringify({ ...file, note: 'needs jira' }));
+        return adapter.sign(keyId, digestHex);
+      },
+    };
+    await assert.rejects(
+      removeJira(kit, changing, { yes: true, blocked: (file) => (file['note'] === undefined ? undefined : 'the note needs jira') }),
+      (error: unknown) => error instanceof RefusedError && error.message === 'the note needs jira; connectors.jira is unchanged',
+    );
+    assert.equal(world.prompts.length, 1);
+    assert.deepEqual(await sectionOf(kit), SECTION);
   });
 
   it('previews with no key enrolled, and refuses the write, which nothing could sign', async () => {
