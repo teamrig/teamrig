@@ -856,7 +856,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
         waitForFollows(
           followWaitsOf(runtime, places.hostLock),
           runtime,
-          { session, purpose: `heavy: ${what}`, follows, arrivedAt: new Date(arrivedAt).toISOString(), pollMs: delivery.wait.pollSeconds * 1_000, alertAfterMs: delivery.queue.afterAlertMinutes * MINUTE_MS },
+          { session, purpose: `heavy: ${what}`, follows, arrivedAt: new Date(arrivedAt).toISOString(), pollMs: delivery.wait.pollSeconds * 1_000, alertAfterMs: delivery.queue.afterAlertMinutes * MINUTE_MS, ...(detachedId === undefined ? {} : { run: detachedId }) },
           {
             look: followLookOf({ files: runtime.files, register, ledger: places.ledger, merges: places.merges, team: kit.paths.team }, line.task, follows),
             onWait: (told) => {
