@@ -43,8 +43,10 @@ const set = (path: string, text: string | undefined): OwnerActChange => ({ kind:
 const dated = (minute: number, change: OwnerActChange): DatedChange => ({ issuedAt: `2026-12-24T05:${String(minute).padStart(2, '0')}:00.000Z`, change });
 
 function findings(raw: JsonRecord, changes: readonly OwnerActChange[], roles: Readonly<Record<string, ServiceRoleConfig>> = {}): readonly string[] {
-  return ownerGateFindings({ changes, rows: settingRows(SCHEMA, raw, []), roles }).map((finding) => finding.target);
+  return ownerGateFindings({ changes, rows: settingRows(SCHEMA, raw, []), roles, connectors: {} }).map((finding) => finding.target);
 }
+
+const REMOVE_JIRA: OwnerActChange = { kind: 'connector-remove', id: 'jira' };
 
 describe('ownerGateFindings', () => {
   it('finds nothing in a config at its defaults with no act', () => {
@@ -88,7 +90,7 @@ describe('ownerGateFindings', () => {
 
   it('checks no key when the schema could not be read, roles still', () => {
     const roles = { ship: { holders: ['s-1'], commands: ['queue ship'] } } satisfies Record<string, ServiceRoleConfig>;
-    const result = ownerGateFindings({ changes: [], rows: undefined, roles }).map((finding) => finding.target);
+    const result = ownerGateFindings({ changes: [], rows: undefined, roles, connectors: {} }).map((finding) => finding.target);
     assert.deepEqual(result, ['serviceRoles.ship.holders.s-1', 'serviceRoles.ship.commands.queue ship']);
   });
 
@@ -136,8 +138,20 @@ describe('ownerGateFindings', () => {
   });
 
   it('says what is wrong in words', () => {
-    const [finding] = ownerGateFindings({ changes: [set('budget.overAction', 'ask')], rows: settingRows(SCHEMA, { budget: { overAction: 'block' } }, []), roles: {} });
+    const [finding] = ownerGateFindings({ changes: [set('budget.overAction', 'ask')], rows: settingRows(SCHEMA, { budget: { overAction: 'block' } }, []), roles: {}, connectors: {} });
     assert.equal(finding?.text, `budget.overAction is "block", but the owner's key last signed "ask"`);
+  });
+
+  it('finds a connector section put back by hand after its signed removal, and no other section', () => {
+    const connectors = { jira: { site: 'acme' }, slack: {} };
+    assert.deepEqual(ownerGateFindings({ changes: [REMOVE_JIRA], rows: undefined, roles: {}, connectors }), [
+      { target: 'connectors.jira', text: "connectors.jira is in the config, but the owner's key last signed its removal" },
+    ]);
+  });
+
+  it('finds nothing for a removed section that stays out, or for a section no act removed', () => {
+    assert.deepEqual(ownerGateFindings({ changes: [REMOVE_JIRA], rows: undefined, roles: {}, connectors: { slack: {} } }), []);
+    assert.deepEqual(ownerGateFindings({ changes: [], rows: undefined, roles: {}, connectors: { jira: {} } }), []);
   });
 });
 
@@ -150,6 +164,10 @@ describe('bySignedTime', () => {
 });
 
 describe('targetsOf', () => {
+  it('names the whole section of a connector remove', () => {
+    assert.deepEqual(targetsOf(REMOVE_JIRA), ['connectors.jira']);
+  });
+
   it('names each key a settings act sets, and the whole role of a grant or a revoke', () => {
     const settings: OwnerActChange = { kind: 'settings', sets: [{ path: 'budget.enabled', text: 'true' }, { path: 'budget.overAction', text: 'ask' }] };
     assert.deepEqual(targetsOf(settings), ['budget.enabled', 'budget.overAction']);
@@ -184,6 +202,11 @@ describe('rolledBackTargets', () => {
   it('gives nothing once the owner signed past the missing act', () => {
     assert.deepEqual(targets([dated(1, grant), dated(3, revoke)], [dated(2, revoke)]), []);
     assert.deepEqual(targets([dated(3, set('budget.overAction', 'block'))], [dated(2, set('budget.overAction', 'ask'))]), []);
+  });
+
+  it('gives the connector whose removal is missing, until the owner signs it again', () => {
+    assert.deepEqual(targets([], [dated(1, REMOVE_JIRA)]), ['connectors.jira']);
+    assert.deepEqual(targets([dated(2, REMOVE_JIRA)], [dated(1, REMOVE_JIRA)]), []);
   });
 
   it('gives a role whose holders are the same and whose commands differ', () => {

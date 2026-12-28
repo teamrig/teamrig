@@ -77,8 +77,15 @@ describe('ownerActChange', () => {
     assert.deepEqual(ownerActChange(rolesRevokeAct('ship', undefined)), { kind: 'revoke', role: 'ship', holder: undefined });
   });
 
+  it('reads connector remove as the one section removed', () => {
+    assert.deepEqual(ownerActChange(['connector', 'remove', 'jira']), { kind: 'connector-remove', id: 'jira' });
+  });
+
   it('claims nothing for an act this teamrig does not write, or one out of form', () => {
     for (const act of [
+      ['connector', 'remove'],
+      ['connector', 'remove', 'jira', 'extra'],
+      ['connector', 'drop', 'jira'],
       ['config', 'unset', 'owner.proof.mode'],
       ['config', 'set', 'owner.proof.mode'],
       ['config', 'set', 'owner.proof.mode', 'required', 'extra'],

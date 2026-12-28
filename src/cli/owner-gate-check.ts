@@ -32,15 +32,18 @@ export interface OwnerGateCheck {
   /** The schema's rows read against the team's file; undefined when the schema could not be read. */
   readonly rows: () => Promise<readonly SettingRow[] | undefined>;
   readonly roles: Readonly<Record<string, ServiceRoleConfig>>;
+  /** Each connector's section of the config under its id. */
+  readonly connectors: KitConfig['connectors'];
 }
 
 /** What every OWNER-GATE-UNPROVEN warning ends with: who decides it. */
-const OWNER_CALL = "Only the owner's key sets an owner-gated key or a service role: the owner signs it again (config set, roles grant) or it is set back.";
+const OWNER_CALL =
+  "Only the owner's key sets an owner-gated key, a service role or a connector: the owner signs it again (config set, roles grant) or it is set back (a connector by connector remove).";
 
 const SOURCE = 'the owner gate check [owner.proof]';
 
 /** What the warning about missing acts ends with: the way back is the act itself, run again. */
-const OWNER_REPEAT = "The owner runs each named change again (config set, roles grant, roles revoke); one the config holds already is signed as it stands.";
+const OWNER_REPEAT = "The owner runs each named change again (config set, roles grant, roles revoke, connector remove); one the config holds already is signed as it stands.";
 
 function warning(target: string, text: string, names: readonly string[], call = OWNER_CALL): UnownedWarning {
   return { key: `owner-gate-unproven ${target}`, source: SOURCE, text: `OWNER-GATE-UNPROVEN ${text} ${call}`, names };
@@ -49,7 +52,7 @@ function warning(target: string, text: string, names: readonly string[], call = 
 /** What one read of the owner gate finds: its warnings, and the targets the owner has yet to sign as the config holds them. */
 interface OwnerGateReading {
   readonly warnings: readonly UnownedWarning[];
-  /** Owner-settable key paths, and service roles by role, holder or command, as gate-check.ts names them. */
+  /** Owner-settable key paths, service roles by role, holder or command, and connector sections, as gate-check.ts names them. */
   readonly targets: ReadonlySet<string>;
 }
 
@@ -164,7 +167,7 @@ async function readOwnerGate(check: OwnerGateCheck): Promise<OwnerGateReading> {
   const missing = missingActs(check, await check.kept(), lines);
   const failed =
     lines.failed.length === 0 ? [] : [warning('lines', `${check.logPath} holds acts whose owner proof does not hold, so their changes count for nothing: ${lines.failed.join('; ')}.`, [check.logPath])];
-  const findings = ownerGateFindings({ changes: bySignedTime(lines.verified), rows: await check.rows(), roles: check.roles });
+  const findings = ownerGateFindings({ changes: bySignedTime(lines.verified), rows: await check.rows(), roles: check.roles, connectors: check.connectors });
   return {
     warnings: [...unpinned, ...failed, ...missing.warnings, ...findings.map((finding) => warning(finding.target, `${finding.text}.`, [finding.target]))],
     targets: new Set([...missing.targets, ...findings.map((finding) => finding.target)]),
@@ -183,7 +186,8 @@ async function ownerGateReading(check: OwnerGateCheck): Promise<OwnerGateReading
 
 /**
  * OWNER-GATE-UNPROVEN (T7521), for `check`: while the team's owner proof is on, every owner-settable key and service
- * role grant the config holds must be what the newest act the owner's key signed left, each line's proof checked
+ * role grant the config holds must be what the newest act the owner's key signed left, and a connector section a
+ * signed act removed must stay out (T7386), each line's proof checked
  * again here against its own words and this host, never trusted, since any process of the owner's user can edit the
  * config or the log. A line whose proof fails gives no change and is named in one warning, so a rotated key does not
  * warn once per line. The newest act is the one signed last, by the time its own signature covers, and each counts
@@ -231,5 +235,6 @@ function teamGateCheck(runtime: CliRuntime, own: GateTeam, rows: OwnerGateCheck[
     kept: () => ownerProofLedger(runtime, own.paths, own.config).keptActs(),
     rows,
     roles: own.config.serviceRoles,
+    connectors: own.config.connectors,
   };
 }
