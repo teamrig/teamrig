@@ -19,7 +19,7 @@ export interface StartRequest extends ProgramRequest {
   readonly mode: StartMode;
   /**
    * Windows, an `exit` launcher only: the command and its arguments are joined by spaces as written, none of them quoted, for
-   * cmd's own command line. A command whose path holds a space would be cut at it, so name it alone (`cmd.exe`).
+   * cmd's own command line. Name the command by its full path, which may hold a space; its arguments bring their own quotes.
    */
   readonly verbatim?: boolean;
 }
