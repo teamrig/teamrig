@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.610.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.610.0...teamrig-v0.610.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **core:** read the settings git applies in the caller's environment ([04ac940](https://github.com/teamrig/teamrig/commit/04ac940eedc14e42234f1178f408b36070bbe2e5))
+* **git-credential:** answer only when git runs it in a plain context ([3426059](https://github.com/teamrig/teamrig/commit/34260590f76a03b54ff17c25510e2493d3f1422f))
+* **git-credential:** judge whether git runs the helper in a plain context ([540ef16](https://github.com/teamrig/teamrig/commit/540ef160beecfb089e717e4e6d569df76379650a))
+
 ## [0.610.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.609.0...teamrig-v0.610.0) (2026-12-28)
 
 
