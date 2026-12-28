@@ -29,13 +29,18 @@ export interface ChatBody {
   readonly marks: readonly ChatMark[];
 }
 
-/** What `start` found. Only a refused credential ends the connector; a missing or locked one waits and is read again. */
+/**
+ * What `start` found. Only a refused credential ends the connector; a missing or locked one, or an app that cannot be
+ * reached, waits and is tried again.
+ */
 export type ChatStart =
   | { readonly kind: 'ready' }
   /** Another reader holds the same credential (Telegram's 409): a real alarm, the credential may have leaked. */
   | { readonly kind: 'conflict'; readonly reason: string }
   | { readonly kind: 'credential-missing'; readonly name: string }
   | { readonly kind: 'credential-locked'; readonly reason: string }
+  /** The app gave no answer, or one that says nothing of the credential (a server error): not the credential's fault. */
+  | { readonly kind: 'unreachable'; readonly reason: string }
   | { readonly kind: 'credential-refused'; readonly reason: string };
 
 /**
@@ -75,7 +80,7 @@ export interface ChatPage {
 
 /** The port a chat connector builds. */
 export interface ChatPort {
-  /** Makes the app ready (Telegram: drops any webhook) and says whether another reader holds its credential. */
+  /** Reads the credential and asks the app whether it takes it. It changes nothing in the app. */
   readonly start: () => Promise<ChatStart>;
   readonly send: (body: ChatBody) => Promise<ChatSend>;
   /** The replies past `cursor` (undefined: from now). Core wires it in slice 3. */

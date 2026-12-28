@@ -392,6 +392,21 @@ describe('the notice table (#2473)', () => {
 });
 
 describe('starting the chat connectors (#2473)', () => {
+  it('waits on an app that cannot be reached, or a start that throws, and blames no credential', async () => {
+    const throwing = new FakeChat();
+    const chats = {
+      down: new FakeChat().startsWith({ kind: 'unreachable', reason: 'no answer' }),
+      broken: { start: () => Promise.reject(new Error('bug')), send: throwing.send, poll: throwing.poll },
+    };
+    const started = await startChats(chats);
+    assert.deepEqual(started.ready, {});
+    assert.deepEqual(started.outcomes, { down: 'waits', broken: 'waits' });
+    assert.deepEqual(started.lines, [
+      'chat connector down: its app could not be reached (no answer); it waits and tries again at the next start',
+      'chat connector broken: its app could not be reached (bug); it waits and tries again at the next start',
+    ]);
+  });
+
   it("tells the three credential results apart: only a refused one ends the connector", async () => {
     const chats = {
       ready: new FakeChat(),
