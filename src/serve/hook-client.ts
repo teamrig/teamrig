@@ -20,7 +20,9 @@ import { parseServeRecord } from './record.ts';
  * The hooks the entries send to the service: the ones every tool call or prompt runs, whose answer is all they do and
  * which may run twice without harm. A client that gave up waiting runs the hook itself while the service may still be
  * running it, so a hook that changes a session's state once (session-start, stop, restore-track, pre-compact,
- * effort-writeback, the subagent hooks) or waits long (refresh-wake's 30 s rewake) stays in its own process.
+ * effort-writeback, the subagent hooks) or waits long (refresh-wake's 30 s rewake) stays in its own process. So does
+ * cold-send: it holds a message once and lets its next send go, so a second run would let a held message through, and
+ * a message to a closed session would be posted twice (T8057).
  */
 export const SERVED_HOOKS: ReadonlySet<string> = new Set([
   'guards',
@@ -36,7 +38,6 @@ export const SERVED_HOOKS: ReadonlySet<string> = new Set([
   'readonly-allow',
   'route-allow',
   'sandbox-writer',
-  'cold-send',
   'helper-gate',
   'after',
   'secret-redact',

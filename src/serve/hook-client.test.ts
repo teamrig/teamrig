@@ -79,6 +79,7 @@ describe('isServedHook', () => {
       ['hook', 'session-start', '--host', 'claude-code'],
       ['hook', 'refresh-wake', '--host', 'claude-code'],
       ['hook', 'stop', '--host', 'claude-code'],
+      ['hook', 'cold-send', '--host', 'claude-code'],
       ['hook', 'tab-status'],
       ['hook', 'tab-status', '--host', 'claude-code', '--host-event', 'PreToolUse'],
       ['hook', 'tab-status', '--host', 'Claude Code'],
