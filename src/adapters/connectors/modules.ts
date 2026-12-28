@@ -10,4 +10,6 @@ export const CONNECTOR_MODULES: Readonly<Record<string, () => Promise<unknown>>>
   'jira/index.ts': () => import('./jira/index.ts'),
   'local/declaration.ts': () => import('./local/declaration.ts'),
   'local/index.ts': () => import('./local/index.ts'),
+  'telegram/declaration.ts': () => import('./telegram/declaration.ts'),
+  'telegram/index.ts': () => import('./telegram/index.ts'),
 };

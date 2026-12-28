@@ -13,7 +13,7 @@ const NOT_A_CODE_HOST: Support = { kind: 'unsupported', notice: 'Telegram is a c
 
 /** What the Telegram connector says of itself: what this adapter does today, not what Telegram could do. */
 export const declaration: ConnectorDeclaration = {
-  apiVersion: '2.0.0',
+  apiVersion: '3.0.0',
   id: 'telegram',
   name: 'Telegram',
   kinds: ['chat'],
