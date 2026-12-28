@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.610.2](https://github.com/teamrig/teamrig/compare/teamrig-v0.610.1...teamrig-v0.610.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **gh:** read grouped short flags and leave git commands to git ([0159548](https://github.com/teamrig/teamrig/commit/015954843dab99e992b8f5c7d6b4279746b2cc2c))
+* **gh:** refuse a call whose command a flag before it may hide, before any key is read (T7103) ([73dd072](https://github.com/teamrig/teamrig/commit/73dd072fd79d4fca454454df579abb7e10e15ce8))
+* **gh:** tell a call's command only when no help flag or empty word may hide it (T7103) ([f163049](https://github.com/teamrig/teamrig/commit/f16304954800801d6e1f5085c9e6a0085150d143))
+
 ## [0.610.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.610.0...teamrig-v0.610.1) (2026-12-28)
 
 
