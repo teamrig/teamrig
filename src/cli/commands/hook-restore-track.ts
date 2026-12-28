@@ -18,7 +18,7 @@ import { errorNameOf, TURN_TAIL_BYTES, turnErrorOf } from '../../restore/turn-er
 import type { UserPath } from '../../restore/user-path.ts';
 import { LAUNCHER_SCRIPT, launcherPath } from '../../statusline/launcher.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { trackCutOff, type ScopeLookup } from '../cut-off.ts';
+import type { ScopeLookup } from '../cut-off.ts';
 import { fileLockOf } from '../file-locks.ts';
 import { openKit } from '../kit.ts';
 import { DEFAULT_HOST } from '../../composition/adapters.ts';
@@ -400,8 +400,24 @@ function joinedNotes(notes: readonly (string | undefined)[]): string | undefined
 }
 
 /**
+ * Keeps the session's cut-off note at a failed turn, and at the first good end after one, which `before` (its restore
+ * entry before the event) marks `cutOff`. What writes the note is loaded only then: a tool's end and an ordinary turn
+ * end come through here too, and must not pay for it.
+ */
+async function trackCutOffNote(event: TrackEvent, facts: TrackFacts, before: Promise<RestoreEntry | undefined>, scopeOf: ScopeLookup, runtime: CliRuntime): Promise<void> {
+  if (event.kind !== 'error' && event.kind !== 'ready') {
+    return;
+  }
+  const entry = await before;
+  if (event.kind === 'error' || entry?.cutOff === true) {
+    const { trackCutOff } = await import('../cut-off.ts');
+    await trackCutOff(event, facts, entry, scopeOf, runtime);
+  }
+}
+
+/**
  * Records what the hook event `hook` reports in its session's restore entry, at a turn's end in the login marker and, for
- * a turn that failed or the first good one after it, in the session's cut-off note (`trackCutOff`), at
+ * a turn that failed or the first good one after it, in the session's cut-off note (`trackCutOffNote`), at
  * a reply in the day-start probe, and at a session start refreshes the launchers and installs the running client into
  * the kit home; an event of no session, or one it skips, writes nothing. A marker, note, probe, refresh or install that
  * cannot be written (its lock busy) never keeps the entry from its update; an entry that cannot be written fails the
@@ -450,7 +466,7 @@ export async function trackRestore(hook: HookEvent, runtime: CliRuntime): Promis
   const autoInstall = trackAutoInstall(event, facts, lookup, kit, runtime, kitHome).catch(() => undefined);
   const registry = new RestoreRegistry(runtime.files, restoreSessionsDir(kitHome));
   const before = registry.read(hostSession);
-  const cutOff = trackCutOff(event, facts, before, scopeOf, runtime).catch(() => undefined);
+  const cutOff = trackCutOffNote(event, facts, before, scopeOf, runtime).catch(() => undefined);
   try {
     await trackEntry(event, facts, registry, before, lookup, runtime, kitHome);
   } finally {

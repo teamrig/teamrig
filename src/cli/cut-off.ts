@@ -30,18 +30,10 @@ async function phaseOf(store: RefreshStore, id: string): Promise<CutOffPhase> {
 
 /**
  * Keeps a team session's cut-off note (src/restore/cut-off-note.ts) through its turn ends: a failed turn writes it, and
- * the next good turn end of the same conversation removes it. `before` is the session's restore entry as it was before
- * the event: a good end looks the team up only when that is marked `cutOff`, so an ordinary turn end reads nothing
- * more. A tab of no team gets no note, as it has no handover folder.
+ * the next good turn end of the same conversation removes it. `entry` is the session's restore entry as it was before
+ * the event. A tab of no team gets no note, as it has no handover folder.
  */
-export async function trackCutOff(event: TrackEvent, facts: TrackFacts, before: Promise<RestoreEntry | undefined>, scopeOf: ScopeLookup, runtime: CliRuntime): Promise<void> {
-  if (event.kind !== 'error' && event.kind !== 'ready') {
-    return;
-  }
-  const entry = await before;
-  if (event.kind === 'ready' && entry?.cutOff !== true) {
-    return;
-  }
+export async function trackCutOff(event: Extract<TrackEvent, { kind: 'error' | 'ready' }>, facts: TrackFacts, entry: RestoreEntry | undefined, scopeOf: ScopeLookup, runtime: CliRuntime): Promise<void> {
   const scope = await scopeOf();
   if (scope === undefined) {
     return;
