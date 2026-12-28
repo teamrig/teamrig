@@ -6,7 +6,7 @@ import { realSleep, systemClock } from '../../src/core/lock.ts';
 import { createGit, gitSyncIn } from '../lib/git.ts';
 import type { ScrubRule } from '../scrub/rules.ts';
 import { scrubRules } from '../scrub/run.ts';
-import { type ClearMerge, clearMergeFrom, originRepoChanges } from './approval.ts';
+import { type ClearMerge, type RebaseReads, approvalReads, approvedRebase, clearMergeFrom, originRepoChanges, teamrigShipWritesOf } from './approval.ts';
 import { shippedHostGlobs } from './host-globs.ts';
 import { type Gh, ghWithToken } from './github.ts';
 import { type Credential, SHIP_TOKEN_TARGET, readCredential, windowsPowerShell } from './keychain.ts';
@@ -24,15 +24,16 @@ import { describeCredential } from './token-check.ts';
  * `ship.ts pr`: opens the pull request of a head already pushed and approved, with the ship token, and prints its URL
  * (T4364). A branch pushed outside ship.ts (its push hook ran the local gate) gets no pull request from a session's own
  * gh login, since only the ship token may create one, so the owner opened it by hand. This runs no gate and merges
- * nothing: origin's head must be the approved sha and clear on that approval as a merge would (approval.ts), and the
- * note must hold the template's sections (missingSections); an open pull request of that head is found, not opened again.
+ * nothing: origin's head must be the approved sha, or that head only rebased (T8200), and clear on that approval as a
+ * merge would (approval.ts), and the note must hold the template's sections (missingSections); an open pull request of
+ * that head is found, not opened again.
  * Either way it is dressed from the branch's task as a merge dresses it (pull-task.ts, T4796).
  */
 
 export interface OpenPullArgs {
   dir: string;
   head: string;
-  /** The head sha the caller's approver approved; origin's head of `head` must be it. */
+  /** The head sha the caller's approver approved; origin's head of `head` must be it, or a rebase of it (`approvedRebase`). */
   approved: string;
   /** The Markdown file opening the pull request's body; null for none. */
   noteFile: string | null;
@@ -67,6 +68,8 @@ export interface OpenPullDeps {
   ghFor: (token: string) => Gh;
   /** Whether the caller may merge the branch at its head on the approval it names (approval.ts, T2788). */
   clearMerge: ClearMerge;
+  /** The work commits a head carries over the profile's main, which tell a rebase of the approved head (T8200). */
+  rebaseReads: (profile: RepoProfile) => RebaseReads;
   /** The register's task of a head branch, which dresses its pull request (pull-task.ts, T4796). */
   pullTask: PullTaskRead;
   /** A file's text, or null when there is none. */
@@ -92,7 +95,9 @@ export async function runOpenPull(args: OpenPullArgs, deps: OpenPullDeps): Promi
   git('fetch', '--quiet', 'origin', head, profile.main);
   // Origin's head, not a local branch: the branch may have been pushed from another worktree.
   const sha = git('rev-parse', `refs/remotes/origin/${head}`);
-  if (!sha.startsWith(approved)) return refuse(deps, `origin's ${head} is at ${sha.slice(0, 9)}, not the approved ${approved.slice(0, 9)}: push the approved head, or ask for approval of ${sha.slice(0, 9)}`);
+  // Main moving under an approved branch needs no new approval, here as at the merge (T8200).
+  const rebase = sha.startsWith(approved) ? null : approvedRebase(gitArgs => git(...gitArgs), deps.rebaseReads(profile), approved, sha);
+  if (rebase !== null && rebase.kind !== 'rebased') return refuse(deps, `${rebase.reason}. Push the approved head to ${head}, or ask for approval of ${sha.slice(0, 9)}`);
   const subjects = git('log', '--reverse', '--format=%s', `refs/remotes/origin/${profile.main}..${sha}`).split('\n').filter(line => line !== '');
   if (subjects.length === 0) throw new Error(`${head} has nothing that ${profile.main} lacks`);
   const note = args.noteFile === null ? null : deps.readText(args.noteFile);
@@ -100,8 +105,9 @@ export async function runOpenPull(args: OpenPullArgs, deps: OpenPullDeps): Promi
   const unscrubbed = postedTextRefusal(postedTextsOf(subjects, args.noteFile, note), await deps.scrubRules());
   if (unscrubbed !== null) return refuse(deps, unscrubbed);
 
-  const clearance = await deps.clearMerge(head, sha, approved);
+  const clearance = await deps.clearMerge(head, rebase === null ? sha : rebase.approved, approved);
   if (clearance.kind === 'refused') return refuse(deps, clearance.reason);
+  if (rebase !== null) deps.out(`${head} ${sha.slice(0, 9)} carries the approved ${rebase.approved.slice(0, 9)}'s ${rebase.work} work commit(s), patch for patch`);
   const credential = deps.credential();
   if (credential.kind !== 'found') {
     deps.err(describeCredential(credential));
@@ -146,6 +152,7 @@ export function realOpenPullDeps(dir: string): OpenPullDeps {
     credential: () => readCredential(SHIP_TOKEN_TARGET, windowsPowerShell),
     ghFor: ghWithToken,
     clearMerge: clearMergeFrom(process.env, kitReader, originRepoChanges(runGit, profiles), shippedHostGlobs()),
+    rebaseReads: profile => approvalReads(runGit, `refs/remotes/origin/${profile.main}`, () => teamrigShipWritesOf(profile.regenerated)),
     pullTask: pullTaskFrom(process.env, kitReader),
     readText: path => (existsSync(path) ? readFileSync(path, 'utf8') : null),
     scrubRules: () => scrubRules(undefined, { git: createGit(dir), readFile: path => readFile(path) }),

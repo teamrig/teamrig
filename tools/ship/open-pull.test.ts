@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import type { MergeClearance } from '../../src/cli/approval-clearance.ts';
+import type { WorkCommit } from '../../src/merge/work-commits.ts';
 import type { Gh } from './github.ts';
 import type { Credential } from './keychain.ts';
 import { type OpenPullArgs, type OpenPullDeps, openPullCommand, parseOpenPullArgs, realOpenPullDeps, runOpenPull } from './open-pull.ts';
 import type { PullTask } from './pull-task.ts';
-import { parseProfiles } from './repos.ts';
+import { parseProfiles, profileFor } from './repos.ts';
 import { parseDenylist } from '../scrub/denylist.ts';
 import { GENERIC_RULES, type ScrubRule } from '../scrub/rules.ts';
 import { TempRepo } from '../lib/temp-repo.ts';
@@ -15,6 +16,15 @@ const REPO = 'Owner/repo';
 const BRANCH = 'feat/t1-a';
 const SHA = 'abc1234def5678';
 const OTHER = 'fff9999eee0000';
+/** The work commits of the approved head SHA, and the same ones rebased, as OTHER carries them. */
+const APPROVED_WORK: readonly WorkCommit[] = [
+  { sha: 'aaaa1111aaaa', subject: 'cli: a', merge: false, patch: 'patch-a' },
+  { sha: 'bbbb2222bbbb', subject: 'docs: b', merge: false, patch: 'patch-b' },
+];
+const REBASED_WORK: readonly WorkCommit[] = [
+  { sha: 'cccc3333cccc', subject: 'cli: a', merge: false, patch: 'patch-a' },
+  { sha: 'dddd4444dddd', subject: 'docs: b', merge: false, patch: 'patch-b' },
+];
 const GH_SECRET = ['github', '_pat_', 'x'].join('');
 const NOTE_FILE = 'C:/notes/pr.md';
 const NOTE = '## What\n\nA thing.\n\n## Reach\n\nplugin.';
@@ -32,6 +42,10 @@ interface Fixture {
   /** The head GitHub opens the new pull request at. */
   openedSha?: string;
   clearance?: MergeClearance;
+  /** The work commits OTHER carries over main (T8200); the approved head's own, rebased, unless given. */
+  otherWork?: readonly WorkCommit[];
+  /** Whether the approved sha names no commit in the repo dir. */
+  approvedUnknown?: boolean;
   credential?: Credential;
   note?: string | null;
   /** An earlier push's open pull request #5, on `${BRANCH}-2` at OLDER, carrying these commit subjects. */
@@ -73,6 +87,7 @@ function fixture(options: Fixture = {}): {
     [`fetch --quiet origin ${BRANCH} main`]: '',
     [`rev-parse refs/remotes/origin/${BRANCH}`]: pushed,
     [`log --reverse --format=%s refs/remotes/origin/main..${pushed}`]: options.subjects ?? 'cli: a\ndocs: b',
+    ...(options.approvedUnknown === true ? {} : { 'rev-parse --verify --quiet abc1234^{commit}': SHA }),
     'fetch --quiet origin refs/pull/5/head': '',
     [workOf(pushed)]: workLog((options.subjects ?? 'cli: a\ndocs: b').split('\n')),
     [workOf(OLDER)]: workLog(options.older ?? []),
@@ -107,6 +122,10 @@ function fixture(options: Fixture = {}): {
     credential: () => options.credential ?? { kind: 'found', secret: GH_SECRET },
     ghFor,
     clearMerge,
+    rebaseReads: () => ({
+      workOf: rev => (rev === SHA ? APPROVED_WORK : rev === OTHER ? (options.otherWork ?? REBASED_WORK) : []),
+      landedOf: () => [],
+    }),
     pullTask,
     readText: path => (path === NOTE_FILE ? (options.note === undefined ? NOTE : options.note) : null),
     scrubRules: () => Promise.resolve(options.scrubRules ?? GENERIC_RULES),
@@ -237,12 +256,32 @@ test('refuses an open pull request at another head', async () => {
   assert.deepEqual(err, [`REFUSED pull request #7 https://github.com/${REPO}/pull/7 is at fff9999ee, not abc1234de`]);
 });
 
-test("refuses when origin's head is not the approved sha, before any approval read or GitHub call", async () => {
-  const { deps, err, ghFor, clearMerge } = fixture({ pushed: OTHER });
-  assert.equal(await runOpenPull(ARGS, deps), 1);
-  assert.deepEqual(err, [`REFUSED origin's ${BRANCH} is at fff9999ee, not the approved abc1234: push the approved head, or ask for approval of fff9999ee`]);
-  assert.equal(clearMerge.mock.callCount(), 0);
-  assert.equal(ghFor.mock.callCount(), 0);
+test('opens the pull request of an approved head that was only rebased, clearing on the approved sha (T8200)', async () => {
+  const { deps, out, err, writes, clearMerge } = fixture({ pushed: OTHER });
+  assert.equal(await runOpenPull(ARGS, deps), 0, err.join('\n'));
+  assert.deepEqual(clearMerge.mock.calls.map(call => call.arguments), [[BRANCH, SHA, 'abc1234']]);
+  assert.equal(writes.length, 1);
+  assert.deepEqual(out, [`${BRANCH} fff9999ee carries the approved abc1234de's 2 work commit(s), patch for patch`, `opened pull request #7 https://github.com/${REPO}/pull/7`]);
+});
+
+test("refuses a head whose work is not the approved head's, before any approval read or GitHub call (T8200)", async () => {
+  const extra: WorkCommit = { sha: 'eeee5555eeee', subject: 'cli: c', merge: false, patch: 'patch-c' };
+  const [first, second] = REBASED_WORK;
+  assert.ok(first !== undefined && second !== undefined);
+  const cases: readonly { options: Fixture; refusal: RegExp }[] = [
+    { options: { otherWork: [...REBASED_WORK, extra] }, refusal: /^REFUSED the head fff9999ee is not the approved abc1234de rebased: added eeee5555e "cli: c"\. Push the approved head to feat\/t1-a, or ask for approval of fff9999ee$/ },
+    { options: { otherWork: [first, { ...second, patch: 'patch-b2' }] }, refusal: /^REFUSED the head fff9999ee is not the approved abc1234de rebased: .*docs: b/ },
+    { options: { approvedUnknown: true }, refusal: /^REFUSED --approved abc1234 is not the branch head fff9999ee, nor a commit here to compare its work with\. Push/ },
+  ];
+  for (const { options, refusal } of cases) {
+    const { deps, err, writes, ghFor, clearMerge } = fixture({ pushed: OTHER, ...options });
+    assert.equal(await runOpenPull(ARGS, deps), 1);
+    assert.equal(err.length, 1, err.join('\n'));
+    assert.match(err[0] ?? '', refusal);
+    assert.equal(clearMerge.mock.callCount(), 0);
+    assert.equal(ghFor.mock.callCount(), 0);
+    assert.deepEqual(writes, []);
+  }
 });
 
 test('refuses a head its approval does not clear, before the token is read', async () => {
@@ -312,6 +351,13 @@ test('the real deps run git in the repo dir and read a note file, or null when i
     assert.equal(deps.git('rev-parse', 'HEAD'), repo.git('rev-parse', 'HEAD').trim());
     assert.equal(deps.readText(join(repo.dir, 'a.txt')), 'a\n');
     assert.equal(deps.readText(join(repo.dir, 'no-such.md')), null);
+    repo.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    repo.write('b.txt', 'b\n');
+    repo.git('add', '-A');
+    repo.git('commit', '-q', '-m', 'b');
+    const reads = deps.rebaseReads(profileFor(deps.profiles, 'teamrig/teamrig'));
+    assert.deepEqual(reads.workOf('HEAD').map(commit => commit.subject), ['b'], "a head's work is read against origin's main");
+    assert.deepEqual(reads.landedOf('HEAD'), []);
     const log = mock.method(console, 'log', () => undefined);
     const error = mock.method(console, 'error', () => undefined);
     try {
