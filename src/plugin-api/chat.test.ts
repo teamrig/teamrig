@@ -127,12 +127,13 @@ describe('defineChatConnector (#2473 review C2)', () => {
 });
 
 describe("a chat credential's digest (#2473 slice 2)", () => {
-  it('is 64 hex characters, the same for the same credential and another for another, and never the credential', () => {
+  it('is marked sha256, the same for the same credential and another for another, and never the credential', () => {
     const digest = chatCredentialDigest('a-credential');
+    assert.match(digest, /^sha256:[0-9a-f]{64}$/);
     assert.ok(isChatCredentialDigest(digest));
     assert.equal(chatCredentialDigest('a-credential'), digest);
     assert.notEqual(chatCredentialDigest('another'), digest);
-    for (const raw of ['', 'a-credential', digest.toUpperCase(), `${digest}0`, `${digest}\n`]) {
+    for (const raw of ['', 'a-credential', 'a1'.repeat(32), digest.toUpperCase(), `${digest}0`, `${digest}\n`]) {
       assert.equal(isChatCredentialDigest(raw), false, JSON.stringify(raw));
     }
   });

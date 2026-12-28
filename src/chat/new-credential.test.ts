@@ -105,9 +105,10 @@ describe("a new credential's test notice (#2473 slice 2)", () => {
     const started = await startChats({
       none: new FakeChat(),
       raw: new FakeChat().startsWith({ kind: 'ready', credential: 'the-raw-credential' }),
+      hex: new FakeChat().startsWith({ kind: 'ready', credential: 'a1'.repeat(32) }),
       good: new FakeChat().startsWith({ kind: 'ready', credential: FIRST }),
     });
-    assert.deepEqual(Object.keys(started.ready), ['none', 'raw', 'good'], 'each may send');
+    assert.deepEqual(Object.keys(started.ready), ['none', 'raw', 'hex', 'good'], 'each may send');
     assert.deepEqual(started.credentials, { good: FIRST });
     assert.deepEqual(await testNewCredentials({}, deps), []);
     assert.equal(await files.read(credentialSeenPath(DIR)), undefined);

@@ -135,11 +135,17 @@ export function isChatCredentialName(id: string, name: string): boolean {
   return name === prefix || (name.startsWith(`${prefix}.`) && name.length > prefix.length + 1);
 }
 
-const CREDENTIAL_DIGEST = /^[0-9a-f]{64}$/;
+/** The digest's own mark: some apps' keys are 64 hex characters themselves, so bare hex is never taken for a digest. */
+const DIGEST_MARK = 'sha256:';
+const CREDENTIAL_DIGEST = /^sha256:[0-9a-f]{64}$/;
 
-/** The one-way sign of a credential a `ready` start carries: its SHA-256 in hex. The credential itself never leaves the connector. */
+/**
+ * The one-way sign of a credential a `ready` start carries: `sha256:` and its SHA-256 in hex. The credential itself never
+ * leaves the connector. For a long random key an app issued, never a password a person chose: a short one can be guessed
+ * from its digest.
+ */
 export function chatCredentialDigest(credential: string): string {
-  return createHash('sha256').update(credential, 'utf8').digest('hex');
+  return `${DIGEST_MARK}${createHash('sha256').update(credential, 'utf8').digest('hex')}`;
 }
 
 /** Whether `value` has the shape of `chatCredentialDigest`'s answer. */
