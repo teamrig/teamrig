@@ -32,6 +32,16 @@ export function useNonce(entries, nonce, spentBy) {
     return { entries: entries.map((each) => (each === entry ? { ...each, spentBy } : each)), used: true };
 }
 /**
+ * The ledger with the act a spent nonce signed kept beside it; refused (thrown) for a nonce it does not hold or that
+ * no act spent, since only an act that ran is kept.
+ */
+export function keepAct(entries, nonce, kept) {
+    const entry = entries.find((each) => each.nonce === nonce);
+    if (entry === undefined || entry.spentBy === null)
+        throw new Error('only an act that spent its nonce is kept');
+    return entries.map((each) => (each === entry ? { ...each, kept } : each));
+}
+/**
  * The ledger without unused entries expired before `now` less the grace: an expired nonce verifies as expired by its
  * own challenge, and once gone it verifies as unknown, refused either way. A spent entry stays, since the act its
  * Decided event approved checks the recorded proof against it when it runs, which may be long after the expiry.

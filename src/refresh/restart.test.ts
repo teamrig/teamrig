@@ -13,7 +13,8 @@ import type { EffortLevel } from '../config/types.ts';
 import type { Files } from '../core/files.ts';
 import { askFileOf, holdWhyFileOf, outcomeFileOf, type ClearMode } from '../mod/clear-hand.ts';
 import { ClearAsks, type ClearAsk, type PostedClearAsk } from './clear-asks.ts';
-import { CLAIM_WAIT_MS, CLAIMED_NO_CLEAR, CLEAR_TAKEN_WAIT_MS, GIVE_UP_MS, LOOKUP_FAILED, NO_HOLD_REASON, personHoldOf, restartMayAct, runRestart, SILENT_MOD, type RestartDeps, type RestartPlan, type TabOpening } from './restart.ts';
+import type { HelpersHold } from './helper-hold.ts';
+import { CLAIM_WAIT_MS, CLAIMED_NO_CLEAR, CLEAR_TAKEN_WAIT_MS, GIVE_UP_MS, LOOKUP_FAILED, NO_HOLD_REASON, personHoldOf, restartMayAct, restartStillActs, runRestart, SILENT_MOD, type RestartDeps, type RestartPlan, type RestartResult, type TabOpening } from './restart.ts';
 import type { RestoreEntry } from '../restore/entry.ts';
 import type { PromptOrigin, RestartRequest } from './state.ts';
 import { RefreshStore } from './store.ts';
@@ -31,7 +32,7 @@ const ASK_DIR = '/kit/clear-asks';
 const LIVE_HELPER = '1 agent of this session still live';
 /** What a give-up says of a session that stayed busy. */
 const BUSY_HOUR = 'it stayed busy for 60 minutes';
-const PLAN: RestartPlan = { team: 'app', id: 'alpha', at: AT, delayMs: DELAY_MS, endCommand: ['node', 'tracker.cjs', 'end'], endEnv: { PATH: '/bin' }, fallbackCwd: '/project', hold: { countdownMs: 20_000, afterActivityMs: 300_000 } };
+const PLAN: RestartPlan = { team: 'app', id: 'alpha', at: AT, delayMs: DELAY_MS, endCommand: ['node', 'tracker.cjs', 'end'], endEnv: { PATH: '/bin' }, fallbackCwd: '/project', hold: { countdownMs: 20_000, afterActivityMs: 300_000 }, helperCap: { maxMs: 0, action: 'ask' } };
 
 /** A model reply's line, as Claude Code writes one. */
 const REPLY = JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } });
@@ -96,6 +97,10 @@ class World {
   busy = false;
   /** The effort level the team config starts the session on; undefined: it sets none. */
   launchEffort: EffortLevel | undefined = undefined;
+  /** Each line to the leader about helpers that hold the restart past the cap, and when it was posted. */
+  readonly told: (HelpersHold & { readonly at: number })[] = [];
+  /** Why the next line to the leader is refused; undefined: it is posted. */
+  tellProblem: string | undefined;
   /** The ask the tab's mod claimed. */
   claimed: ClearAsk | undefined;
   /** That ask's file as the restart wrote it, with what only the mod reads. */
@@ -132,6 +137,12 @@ class World {
         return this.opening;
       },
       launchEffort: async () => this.launchEffort,
+      tellLeader: async (hold) => {
+        this.told.push({ ...hold, at: this.clock.now() });
+        const problem = this.tellProblem;
+        this.tellProblem = undefined;
+        return problem;
+      },
     };
   }
 
@@ -796,6 +807,202 @@ describe('runRestart while the tab holds its ask (a helper still runs)', () => {
     assert.deepEqual(await runRestart(deps, PLAN), { kind: 'failed', why: BUSY_HOUR }, 'busy at the hour, not held: no hold reason');
     assert.ok(world.clock.now() - START < GIVE_UP_MS + 2 * DELAY_MS);
     assert.deepEqual(world.processes.ends, []);
+  });
+});
+
+const MINUTE = 60_000;
+
+/** What the tab says of an ask: helpers hold it, since when unless it could not list them, or something else does; undefined: nothing. */
+type TabHold = { readonly why: string; readonly since?: number } | undefined;
+
+/** Asks answered as they are posted, as the tab's mod does: held for what `holds` says, unless the ask's cap on helpers passed, else a /clear. */
+class AnsweredByTab extends ClearAsks {
+  readonly posted: PostedClearAsk[] = [];
+  private readonly world: World;
+  private readonly holds: (now: number) => TabHold;
+
+  constructor(world: World, holds: (now: number) => TabHold) {
+    super(world.files, ASK_DIR);
+    this.world = world;
+    this.holds = holds;
+  }
+
+  override async post(hostSession: string, ask: PostedClearAsk): Promise<void> {
+    this.posted.push(ask);
+    await super.post(hostSession, ask);
+    const now = this.world.clock.now();
+    const hold = this.holds(now);
+    const { since } = hold ?? {};
+    const past = ask.mode === 'clear' && since !== undefined && ask.helperHoldMaxMs !== undefined && now - since >= ask.helperHoldMaxMs;
+    if (hold === undefined || past) {
+      await this.world.claimAsk();
+      return;
+    }
+    await this.hold(hostSession, hold.why, ask.helpersSince === true ? since : undefined);
+  }
+}
+
+describe('runRestart under a cap on a hold by helpers', () => {
+  const CAP_MS = 120 * MINUTE;
+  const ASKS: RestartPlan = { ...PLAN, helperCap: { maxMs: CAP_MS, action: 'ask' } };
+  const CLEARS: RestartPlan = { ...PLAN, helperCap: { maxMs: CAP_MS, action: 'clear' } };
+  const SINCE = START + DELAY_MS;
+  const HELPER: HelpersHold = { why: LIVE_HELPER, since: SINCE };
+
+  /** A run whose tab holds for a helper from the first ask until `until`. */
+  async function heldRun(plan: RestartPlan, until = Number.POSITIVE_INFINITY): Promise<{ readonly world: World; readonly asks: AnsweredByTab; readonly result: RestartResult }> {
+    const world = await new World().arm();
+    const asks = new AnsweredByTab(world, (now) => (now < until ? HELPER : undefined));
+    return { world, asks, result: await runRestart({ ...world.deps, asks }, plan) };
+  }
+
+  /** The shortest and the longest time between two asks posted from `from` to `to`, in ms. */
+  function gaps(asks: AnsweredByTab, from: number, to: number): readonly [number, number] {
+    const times = asks.posted.map((ask) => Date.parse(ask.askedAt)).filter((time) => time >= from && time <= to);
+    const between = times.slice(1).map((time, i) => time - (times[i] ?? time));
+    return [Math.min(...between), Math.max(...between)];
+  }
+
+  it('tells the leader once past the cap, runs no /clear, and refreshes once the helper ends hours later', async () => {
+    const end = START + 5 * 60 * MINUTE;
+    const { world, asks, result } = await heldRun(ASKS, end);
+    assert.deepEqual(result, { kind: 'cleared' });
+    assert.ok(Date.parse(world.claimed?.askedAt ?? '') >= end, 'not before the helper ended');
+    assert.deepEqual(world.told.map(({ since, why }) => ({ since, why })), [HELPER]);
+    const [told] = world.told;
+    assert.ok(told !== undefined && told.at >= SINCE + CAP_MS && told.at < SINCE + CAP_MS + 2 * MINUTE, `told at ${told?.at}`);
+    assert.ok(asks.posted.every((ask) => ask.helpersSince === true && ask.helperHoldMaxMs === undefined));
+    assert.deepEqual([world.processes.ends, world.opened], [[], []]);
+    assert.equal(await world.store.hold('alpha'), undefined, 'its record goes with it');
+  });
+
+  it('asks at the quiet delay in its first hour, once a minute up to the cap and every 5 minutes once the leader was told', async () => {
+    const { asks } = await heldRun(ASKS, START + 5 * 60 * MINUTE);
+    assert.deepEqual(gaps(asks, START, START + 59 * MINUTE), [DELAY_MS + 500, DELAY_MS + 500]);
+    assert.deepEqual(gaps(asks, START + 62 * MINUTE, SINCE + CAP_MS - 2 * MINUTE), [MINUTE + 500, MINUTE + 500]);
+    assert.deepEqual(gaps(asks, SINCE + CAP_MS + 2 * MINUTE, START + 5 * 60 * MINUTE), [5 * MINUTE + 500, 5 * MINUTE + 500]);
+    assert.deepEqual([...new Set(asks.posted.map((ask) => ask.askEveryMs))], [DELAY_MS, MINUTE, 5 * MINUTE], 'each ask says its interval, for the band');
+  });
+
+  it('tells no second time in the run that takes over from one that died', async () => {
+    const world = await new World().arm();
+    await world.store.setHold('alpha', { at: '2030-01-08T07:00:00.000Z', hostSession: SESSION, aliveUntil: AT, helpers: HELPER, toldOf: SINCE });
+    const asks = new AnsweredByTab(world, (now) => (now < START + 4 * 60 * MINUTE ? HELPER : undefined));
+    assert.deepEqual(await runRestart({ ...world.deps, asks }, ASKS), { kind: 'cleared' });
+    assert.deepEqual(world.told, []);
+  });
+
+  it('tells again at the next ask when the line could not be posted', async () => {
+    const world = await new World().arm();
+    world.tellProblem = 'no inbox';
+    const asks = new AnsweredByTab(world, (now) => (now < START + 4 * 60 * MINUTE ? HELPER : undefined));
+    await runRestart({ ...world.deps, asks }, ASKS);
+    assert.equal(world.told.length, 2);
+  });
+
+  it('runs the /clear through the helper once the cap passed and not before, where the team chose so, telling nobody', async () => {
+    const { world, asks, result } = await heldRun(CLEARS);
+    assert.deepEqual(result, { kind: 'cleared' });
+    const cleared = Date.parse(world.claimed?.askedAt ?? '');
+    assert.ok(cleared >= SINCE + CAP_MS && cleared < SINCE + CAP_MS + 2 * MINUTE, `cleared at ${cleared}`);
+    assert.ok(asks.posted.every((ask) => ask.helperHoldMaxMs === CAP_MS));
+    assert.deepEqual([world.told, world.processes.ends], [[], []]);
+    assert.equal((await world.store.state('alpha'))?.phase, 'refreshed', 'the fresh session reads the handover');
+  });
+
+  it('asks for a /clear past the cap, never an end, though the session starts at another effort level', async () => {
+    const world = await new World().arm({ effort: 'xhigh' });
+    world.launchEffort = 'medium';
+    const asks = new AnsweredByTab(world, () => HELPER);
+    assert.deepEqual(await runRestart({ ...world.deps, asks }, CLEARS), { kind: 'cleared' });
+    assert.deepEqual([asks.posted[0]?.mode, asks.posted.at(-1)?.mode], ['end', 'clear']);
+    assert.deepEqual(world.processes.ends, []);
+  });
+
+  it('works for a cap shorter than the hour', async () => {
+    const cap = 10 * MINUTE;
+    const told = await heldRun({ ...PLAN, helperCap: { maxMs: cap, action: 'ask' } }, START + 30 * MINUTE);
+    assert.deepEqual([told.result.kind, told.world.told.length], ['cleared', 1]);
+    assert.ok((told.world.told[0]?.at ?? 0) < SINCE + cap + MINUTE);
+    const cleared = await heldRun({ ...PLAN, helperCap: { maxMs: cap, action: 'clear' } });
+    assert.equal(cleared.result.kind, 'cleared');
+    assert.ok(cleared.world.clock.now() < SINCE + cap + MINUTE);
+  });
+
+  it('refreshes as ever, telling nobody, when the helper ends right before the cap', async () => {
+    const { world, result } = await heldRun(ASKS, SINCE + CAP_MS - 90_000);
+    assert.deepEqual([result, world.told], [{ kind: 'cleared' }, []]);
+  });
+
+  it('with no cap gives up at the hour as before it: no line, no /clear and no record', async () => {
+    const { world, asks, result } = await heldRun(PLAN);
+    assert.deepEqual(result, { kind: 'failed', why: `${BUSY_HOUR} (its tab last held the /clear: ${LIVE_HELPER})` });
+    assert.deepEqual([world.told, world.claimed, await world.store.hold('alpha')], [[], undefined, undefined]);
+    assert.ok(asks.posted.every((ask) => ask.helpersSince === undefined && ask.helperHoldMaxMs === undefined && ask.askEveryMs === DELAY_MS));
+  });
+
+  it('counts a list of helpers that failed towards the hour and never the cap', async () => {
+    for (const plan of [ASKS, CLEARS]) {
+      const world = await new World().arm();
+      const asks = new AnsweredByTab(world, () => ({ why: 'Claude Code would not list its agents' }));
+      const result = await runRestart({ ...world.deps, asks }, plan);
+      assert.deepEqual(result, { kind: 'failed', why: `${BUSY_HOUR} (its tab last held the /clear: Claude Code would not list its agents)` });
+      assert.deepEqual([world.told, world.claimed], [[], undefined], plan.helperCap.action);
+    }
+  });
+
+  it('types nothing and tells nobody at the cap while a draft holds the /clear', async () => {
+    const draftAtCap = (now: number): TabHold => (now < SINCE + CAP_MS - 2 * MINUTE ? HELPER : { why: 'the prompt box holds an unsent draft' });
+    for (const plan of [ASKS, CLEARS]) {
+      const world = await new World().arm();
+      const asks = new AnsweredByTab(world, draftAtCap);
+      assert.equal((await runRestart({ ...world.deps, asks }, plan)).kind, 'failed');
+      assert.deepEqual([world.told, world.claimed, world.processes.ends], [[], undefined, []], plan.helperCap.action);
+    }
+  });
+
+  it("does not count the time helpers held it towards the hour, which plain work then uses up", async () => {
+    const world = await new World().arm();
+    const heldUntil = START + 90 * MINUTE;
+    const asks = new AnsweredByTab(world, () => HELPER);
+    const sleep = async (ms: number): Promise<void> => {
+      world.busy = world.clock.now() >= heldUntil;
+      await world.deps.sleep(ms);
+    };
+    assert.deepEqual(await runRestart({ ...world.deps, asks, sleep }, ASKS), { kind: 'failed', why: BUSY_HOUR });
+    const ran = world.clock.now() - START;
+    assert.ok(ran >= 149 * MINUTE && ran <= 152 * MINUTE, `gave up at ${ran / MINUTE} min`);
+  });
+
+  it('stops a day after it started, or an hour past a cap as long, with the hold as its reason', async () => {
+    const day = 24 * 60;
+    for (const { capMinutes, lastMinutes } of [
+      { capMinutes: 120, lastMinutes: day },
+      { capMinutes: day, lastMinutes: day + 60 },
+    ]) {
+      const { world, result } = await heldRun({ ...PLAN, helperCap: { maxMs: capMinutes * MINUTE, action: 'ask' } });
+      assert.deepEqual(result, { kind: 'failed', why: `it stayed busy for ${lastMinutes} minutes (its tab last held the /clear: ${LIVE_HELPER})` });
+      assert.equal(world.told.length, 1);
+      assert.deepEqual([await world.store.restart('alpha'), await world.store.hold('alpha')], [undefined, undefined]);
+    }
+  });
+
+  it('counts as acting at every wait of a run its helpers hold, at the longest quiet delay too, and no more once it stops', async () => {
+    for (const delayMs of [DELAY_MS, 10 * MINUTE]) {
+      const world = await new World().arm();
+      const asks = new AnsweredByTab(world, () => HELPER);
+      const died = new Error('the computer went down');
+      const sleep = async (ms: number): Promise<void> => {
+        if (world.clock.now() > START + 6 * 60 * MINUTE) {
+          throw died;
+        }
+        await world.deps.sleep(ms);
+        const request = await world.store.restart('alpha');
+        assert.ok(await restartStillActs(world.store, 'alpha', request, world.clock.now()), `alive after ${ms} ms at ${world.clock.now() - START}`);
+      };
+      await assert.rejects(runRestart({ ...world.deps, asks, sleep }, { ...ASKS, delayMs }), died);
+      assert.equal(await restartStillActs(world.store, 'alpha', await world.store.restart('alpha'), world.clock.now()), false);
+    }
   });
 });
 

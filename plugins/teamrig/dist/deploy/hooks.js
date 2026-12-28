@@ -11,9 +11,12 @@ import { endOf } from "../core/shell-end.js";
  * failed; a deploy check also reads 2 as a refusal.
  */
 export const HOOK_WAIT_EXIT = 75;
-/** `hooks`, each hook started without the credential variables (core/child-env.ts) but those `pass` names. */
-export function credentialFreeHooks(hooks, pass) {
-    return { run: (request) => hooks.run({ ...request, env: withoutCredentials(request.env, pass) }) };
+/**
+ * `hooks`, each hook started without the credential variables (core/child-env.ts) and those the team's terminal hosts
+ * keep a secret in (`hidden`), but those `pass` names.
+ */
+export function credentialFreeHooks(hooks, pass, hidden) {
+    return { run: (request) => hooks.run({ ...request, env: withoutCredentials(request.env, pass, hidden) }) };
 }
 /** True when the hook exited 0. */
 export function succeeded(end) {

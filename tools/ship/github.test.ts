@@ -157,6 +157,26 @@ test('reads the newest runs\' latest jobs and the commit statuses of the sha', (
   assert.equal(gh.mock.callCount(), 3);
 });
 
+test('a read awaits a runner only while the unfinished required jobs are all queued and no required status is pending (T8230)', () => {
+  const read = (jobs: readonly (readonly [name: string, status: string])[], statuses: readonly (readonly [context: string, state: string])[] = []): boolean => {
+    const gh: Gh = args => {
+      const path = args[1] ?? '';
+      if (path.startsWith(`repos/${REPO}/actions/runs?head_sha=${SHA}`)) return JSON.stringify({ workflow_runs: [{ id: 11, workflow_id: 1, event: 'push', run_number: 2, run_attempt: 1, head_branch: 'dev' }] });
+      if (path.startsWith(`repos/${REPO}/actions/runs/11/jobs`)) return JSON.stringify({ jobs: jobs.map(([name, status]) => ({ name, status, conclusion: status === 'completed' ? 'success' : null })) });
+      if (path === `repos/${REPO}/commits/${SHA}/status`) return JSON.stringify({ statuses: statuses.map(([context, state]) => ({ context, state })) });
+      throw new Error(`unexpected ${path}`);
+    };
+    return readChecks(gh, REPO, SHA, 'dev', { names: ['gates', 'macos', 'ext/ci'], summary: null, flaky: [], conditional: [], checkMinutes: 30 }, NOW).awaitsRunner;
+  };
+  assert.equal(read([['gates', 'completed'], ['macos', 'queued']]), true);
+  assert.equal(read([['gates', 'queued'], ['macos', 'queued']], [['ext/ci', 'success']]), true);
+  assert.equal(read([['gates', 'in_progress'], ['macos', 'queued']]), false, 'a check still runs');
+  assert.equal(read([['gates', 'completed'], ['macos', 'queued']], [['ext/ci', 'pending']]), false, 'a required status is under way');
+  assert.equal(read([['gates', 'completed'], ['macos', 'completed']]), false, 'nothing is unfinished');
+  assert.equal(read([['gates', 'completed'], ['macos', 'completed'], ['optional', 'queued']]), false, 'a job no merge requires holds nothing');
+  assert.equal(read([['macos', 'queued'], ['optional', 'in_progress']]), true, 'a job no merge requires runs unseen');
+});
+
 test('a jobs memo spares the jobs call of a run GitHub has not changed, and reads again once it changes or grows old (T6376)', () => {
   let runFields: Record<string, unknown> = { run_attempt: 1, status: 'in_progress', updated_at: '2026-12-02T16:00:00Z' };
   const gh = mock.fn<Gh>(args => {
@@ -363,18 +383,23 @@ test('a run read as completed settles only its own attempt\'s jobs, so a re-run\
   assert.equal(parsed?.jobAttempt, 2);
 });
 
-test('a job queued or running for checkMinutes or more fails, naming its minutes and the limit (#1341)', () => {
-  const queued = { ...job('test', null, 'queued'), createdAt: at(0) };
+test('a job running for checkMinutes or more fails, naming its minutes and the limit (#1341)', () => {
   const running = { ...job('test', null, 'in_progress'), createdAt: at(0), startedAt: at(10) };
-  const [late] = settleJobs([queued], [run('queued')], T0 + 31 * 60_000, 30);
-  assert.deepEqual([late?.status, late?.conclusion, late?.note, late?.limited], ['completed', 'failure', 'queued 31 min, past the 30 min limit (checkMinutes)', true]);
-  assert.ok(late);
-  assert.equal(evaluate(['test'], [late], [])[0]?.detail, 'failure, queued 31 min, past the 30 min limit (checkMinutes)');
   assert.equal(settleJobs([running], [run('in_progress')], T0 + 31 * 60_000, 30)[0]?.status, 'in_progress', 'a running job counts from its start');
-  assert.equal(settleJobs([running], [run('in_progress')], T0 + 40 * 60_000, 30)[0]?.note, 'in_progress 30 min, past the 30 min limit (checkMinutes)');
-  assert.equal(settleJobs([queued], [run('queued')], T0 + 5 * 60_000, 5)[0]?.limited, true, 'the limit is the repository\'s');
-  assert.equal(settleJobs([queued], [run('queued')], undefined, 30)[0], queued, 'with no time now the job stays as listed');
-  assert.equal(settleJobs([job('test', null, 'queued')], [run('queued')], T0 + 99 * 60_000, 30)[0]?.status, 'queued', 'with no time to count from it stays too');
+  const [late] = settleJobs([running], [run('in_progress')], T0 + 40 * 60_000, 30);
+  assert.deepEqual([late?.status, late?.conclusion, late?.note, late?.limited], ['completed', 'failure', 'in_progress 30 min, past the 30 min limit (checkMinutes)', true]);
+  assert.ok(late);
+  assert.equal(evaluate(['test'], [late], [])[0]?.detail, 'failure, in_progress 30 min, past the 30 min limit (checkMinutes)');
+  assert.equal(settleJobs([running], [run('in_progress')], T0 + 15 * 60_000, 5)[0]?.limited, true, 'the limit is the repository\'s');
+  assert.equal(settleJobs([running], [run('in_progress')], undefined, 30)[0], running, 'with no time now the job stays as listed');
+  assert.equal(settleJobs([job('test', null, 'in_progress')], [run('in_progress')], T0 + 99 * 60_000, 30)[0]?.status, 'in_progress', 'with no time to count from it stays too');
+});
+
+test('a job no runner has taken stays as listed past checkMinutes, though GitHub dates its start from the queue (T8231)', () => {
+  for (const status of ['queued', 'waiting', 'pending']) {
+    const unstarted = { ...job('test', null, status), createdAt: at(0), startedAt: at(0) };
+    assert.equal(settleJobs([unstarted], [run('in_progress')], T0 + 99 * 60_000, 30)[0], unstarted, status);
+  }
 });
 
 test('a check failed by the time limit is never re-run as flaky (#1341)', () => {

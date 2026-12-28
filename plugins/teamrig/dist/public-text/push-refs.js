@@ -1,7 +1,7 @@
 import { onLocalDrive } from "../core/local-drive.js";
 import { gitBoolean } from "../push-guard/mirror-remote.js";
 import { globs } from "../push-guard/tokenizer.js";
-import { remoteOf, sendsSubmodules } from "./push-destination.js";
+import { refsMayMove, remoteOf, sendsSubmodules } from "./push-destination.js";
 const failed = (reason) => ({ ok: false, reason });
 const read = (value) => ({ ok: true, value });
 const HEADS = 'refs/heads/';
@@ -21,7 +21,7 @@ export async function pushRefs(push, before, reads) {
 }
 async function sentBy(push, before, reads) {
     const { dir, sends } = push;
-    if (before.placing || before.commits || push.configOverride) {
+    if (before.placing || before.otherConfig || push.configOverride || (await refsMayMove(push, before, reads))) {
         return failed('an earlier command or a setting on the line may change what it sends');
     }
     if (dir === undefined || !onLocalDrive(dir, reads.platform)) {

@@ -1,17 +1,7 @@
 import { grantAct } from "../delegations/owner-act.js";
-import { instantOf } from "../owner-proof/challenge-shape.js";
 import { recordSignature } from "../owner-proof/record-bytes.js";
-import { ISSUED_AT_SKEW_MS, MAX_LIFETIME_MS, verifyRecordedProof } from "../owner-proof/verify.js";
+import { issuedNear, verifyRecordedProof } from "../owner-proof/verify.js";
 import { proveRefusalText } from "./owner-proof-act.js";
-/**
- * Whether the challenge was issued when the grant says it was written: the command dates the grant, then asks the key
- * at once, so a proof issued well before or after `at` was made for some other moment than the one the line shows.
- */
-function issuedWithGrant(grant, issuedAt) {
-    const at = Date.parse(grant.at);
-    const issued = instantOf(issuedAt);
-    return issued !== undefined && issued >= at - ISSUED_AT_SKEW_MS && issued <= at + MAX_LIFETIME_MS;
-}
 /**
  * The read-time check of a grant's owner proof (T7417): while the team's owner proof is not off, a grant stands only
  * with the proof the owner's key made for it, checked again on every read (verifyRecordedProof) against grantAct
@@ -42,6 +32,6 @@ export function grantOwnerCheck(check) {
         });
         if (!verdict.ok)
             return `its owner proof does not hold (${verdict.reason})`;
-        return issuedWithGrant(grant, challenge.issuedAt) ? undefined : `its owner proof was issued at ${challenge.issuedAt}, not when the grant was written`;
+        return issuedNear(grant.at, challenge.issuedAt) ? undefined : `its owner proof was issued at ${challenge.issuedAt}, not when the grant was written`;
     };
 }

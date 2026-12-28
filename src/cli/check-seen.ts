@@ -5,6 +5,7 @@ import type { TeamPaths } from '../core/home.ts';
 import { parseObject, toJsonlLine, VERSION_FIELD } from '../core/jsonl.ts';
 import type { TimeZone } from '../core/zone.ts';
 import type { CheckReport } from './reports.ts';
+import { heldFlagKey } from './restart-held-check.ts';
 
 /**
  * What `start` and `check --new` last showed a session of the check flags (T2536, the T2217 F3 fix): one small file
@@ -25,7 +26,7 @@ export interface SeenFlags {
 
 /**
  * Each flag's key in a report: its kind and what it is on (a task with its team, a skill, a hired session or an area,
- * the session a duty falls to, an unowned warning's own key), never its detail, which may change while the flag stands (an OVERDUE's days late).
+ * the session a duty falls to, a held refresh with since when, an unowned warning's own key), never its detail, which may change while the flag stands (an OVERDUE's days late).
  */
 export function checkKeys(report: CheckReport): Set<string> {
   return new Set([
@@ -33,6 +34,7 @@ export function checkKeys(report: CheckReport): Set<string> {
     ...report.skills.map((flag) => `skill ${flag.kind} ${flag.skill}`),
     ...report.hires.map((flag) => `hire ${flag.kind} ${flag.session}`),
     ...report.duties.map((flag) => `duty ${flag.kind} ${flag.session}`),
+    ...report.held.map(heldFlagKey),
     ...report.unowned.map((warning) => `unowned ${warning.key}`),
   ]);
 }
@@ -52,6 +54,7 @@ export function newFlags(report: CheckReport, seen: ReadonlySet<string>): CheckR
     skills: report.skills.filter((flag) => !seen.has(`skill ${flag.kind} ${flag.skill}`)),
     hires: report.hires.filter((flag) => !seen.has(`hire ${flag.kind} ${flag.session}`)),
     duties: report.duties.filter((flag) => !seen.has(`duty ${flag.kind} ${flag.session}`)),
+    held: report.held.filter((flag) => !seen.has(heldFlagKey(flag))),
     unowned: report.unowned.filter((warning) => !seen.has(`unowned ${warning.key}`)),
   };
 }

@@ -33,9 +33,7 @@ const COORDINATION_SUBCOMMANDS = new Set([
 const NEUTRAL_PROGRAMS = new Set(['echo', 'date', 'printf', 'true', 'export', 'write-output', 'write-host', 'get-date']);
 /** Programs that count as coordination only on a handover, which is the session's own hand-off, not a file of the work. */
 const HANDOVER_PROGRAMS = new Set(['cat', 'sed', 'head', 'tail', 'type', 'get-content', 'cp', 'tee', 'mv']);
-const HANDOVER_TOOLS = new Set(['Read', 'Edit', 'Write']);
 export const HANDOVER_PATH = /[\\/]handover[\\/]/;
-const MESSAGE_TOOLS = new Set(['SendMessage', 'ListAgents']);
 const COORDINATION_SKILLS = new Set([
     'team-start-of-block',
     'team-assign-task',
@@ -86,11 +84,11 @@ export function isCoordinationTool(tool) {
     if (lineRuns !== undefined) {
         return lineRuns.opaque.length === 0 && lineRuns.fedShells.length === 0 && !lineRuns.bare.some(runsScript) && lineRuns.programs.every(isCoordinationRun);
     }
-    if (HANDOVER_TOOLS.has(tool.name)) {
+    if (tool.kind === 'read' || tool.kind === 'edit') {
         return tool.path !== undefined && HANDOVER_PATH.test(tool.path);
     }
-    if (tool.name === 'Skill') {
+    if (tool.kind === 'skill') {
         return tool.skill !== undefined && COORDINATION_SKILLS.has(tool.skill);
     }
-    return MESSAGE_TOOLS.has(tool.name);
+    return tool.kind === 'message';
 }

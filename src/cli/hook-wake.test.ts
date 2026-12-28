@@ -578,6 +578,22 @@ describe('hook wake-check', () => {
     }
   });
 
+  it('starts no second runner beside one its helpers hold past the hour, and starts one once that one stopped', async () => {
+    const { kit, store } = await deadRestart(AUTO_RESTART_TEAM);
+    const at = (await store.restart('alpha'))?.at ?? '';
+    // The longest quiet delay, 10 minutes: the runner's next word may be that far off.
+    const aliveUntil = kit.clock.now() + 35 * 60 * SECOND;
+    await store.setHold('alpha', { at, hostSession: ALPHA_TAB, aliveUntil: new Date(aliveUntil).toISOString(), helpers: { since: 1, why: 'a helper' }, toldOf: null });
+    const processes = new FakeProcesses();
+    assert.equal((await checkUnder(kit, processes)).stdout[0]?.includes('"kind":"wake"'), true, 'a wake goes through the held restart, as within the hour');
+    assert.deepEqual([processes.hidden, (await store.restart('alpha'))?.at], [[], at]);
+    kit.clock.advance(aliveUntil - kit.clock.now());
+    await hand(kit, 'Fix the logout', 'p1');
+    await checkUnder(kit, processes);
+    assert.equal(processes.hidden.length, 1);
+    assert.notEqual((await store.restart('alpha'))?.at, at);
+  });
+
   it('clears a restart whose runner died when it cannot start again, and wakes the session (T1088)', async () => {
     const failing = await deadRestart(AUTO_RESTART_TEAM);
     const missing = new FakeProcesses().onStart('/usr/bin/node', { kind: 'missing' });
@@ -1378,6 +1394,14 @@ describe('hook wake-check runs the idle pass', () => {
     const told = (await new WakeAsks(kit.files, ASKS).read('bravo')).map((stored) => stored.ask?.text);
     assert.equal(kit.files.get(record), undefined);
     assert.deepEqual(told.map((text) => text?.startsWith('queue r1 died while it waited for its turn: build api: ')), [true]);
+  });
+
+  it('drops, on a due pass, the tab file a killed tab left, so the pane draws it busy no more (T7746)', async () => {
+    const kit = await idleTeam();
+    const file = join(STATE, 'tabs', 'bravo.json');
+    await kit.files.write(file, formatTabNeed({ session: 'bravo', state: 'working', kind: null, text: null, task: null, pid: 5150, since: '2030-01-08T08:45:00.000Z' }));
+    assert.deepEqual(answerOf(await passCheck(kit)), WAIT);
+    assert.equal(kit.files.get(file), undefined);
   });
 
   it('pages the owner, on a due pass, for a tab held on a permission prompt, and warns on stderr when the page fails (T2927)', async () => {

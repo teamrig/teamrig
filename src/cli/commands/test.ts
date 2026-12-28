@@ -14,6 +14,7 @@ import type { ParsedArgs } from '../args.ts';
 import { sessionRef, shellWordsOf } from '../inputs.ts';
 import { openKit, rosterOf, teamFolders } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode, type SelfLocation } from '../runtime.ts';
+import { hiddenVariablesOf } from '../secret-env.ts';
 import { STEP_RUNNING } from './queue.ts';
 
 /** Where a run's log goes, whose it is, and how much of its failures is printed. */
@@ -26,6 +27,8 @@ interface LogPlace {
   readonly idleStopSeconds: number;
   /** The team's `delivery.passEnv`: the credential variables the command still gets; none outside a team. */
   readonly passEnv: readonly string[];
+  /** The variables the team's terminal hosts keep a secret in, which the command does not get; none outside a team. */
+  readonly hidden: readonly string[];
   /** Whether the run goes through the host queue: in a team whose config loads, which the queue reads. */
   readonly queued: boolean;
 }
@@ -48,15 +51,15 @@ function givenSession(args: ParsedArgs, runtime: CliRuntime): string | null {
 async function logPlace(runtime: CliRuntime, session: string | null): Promise<LogPlace> {
   const found = await resolveTeam(runtime.files, runtime.env, teamFolders(runtime, [runtime.cwd]));
   if (found.kind !== 'team') {
-    return { dir: join(resolveKitHome(runtime.env, runtime.userHome), 'logs'), session, maxFailureChars: DEFAULT_TESTS.maxFailureChars, idleStopSeconds: DEFAULT_TESTS.idleStopSeconds, passEnv: DEFAULT_PASS_ENV, queued: false };
+    return { dir: join(resolveKitHome(runtime.env, runtime.userHome), 'logs'), session, maxFailureChars: DEFAULT_TESTS.maxFailureChars, idleStopSeconds: DEFAULT_TESTS.idleStopSeconds, passEnv: DEFAULT_PASS_ENV, hidden: [], queued: false };
   }
   const kit = await openKit(runtime, found.team);
   if (kit.load.status !== 'loaded') {
-    return { dir: kit.paths.logs, session, maxFailureChars: DEFAULT_TESTS.maxFailureChars, idleStopSeconds: DEFAULT_TESTS.idleStopSeconds, passEnv: DEFAULT_PASS_ENV, queued: false };
+    return { dir: kit.paths.logs, session, maxFailureChars: DEFAULT_TESTS.maxFailureChars, idleStopSeconds: DEFAULT_TESTS.idleStopSeconds, passEnv: DEFAULT_PASS_ENV, hidden: [], queued: false };
   }
   const { config } = kit.load;
   const known = session === null ? undefined : (await rosterOf(runtime, kit, config)).lookup(session);
-  return { dir: kit.paths.logs, session: known?.ok === true ? known.id : session, maxFailureChars: config.tests.maxFailureChars, idleStopSeconds: config.tests.idleStopSeconds, passEnv: config.delivery.passEnv, queued: true };
+  return { dir: kit.paths.logs, session: known?.ok === true ? known.id : session, maxFailureChars: config.tests.maxFailureChars, idleStopSeconds: config.tests.idleStopSeconds, passEnv: config.delivery.passEnv, hidden: await hiddenVariablesOf(runtime, config), queued: true };
 }
 
 /** A spec file's name, and the characters of a glob, which may match many. */
@@ -123,7 +126,7 @@ export async function test(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
   // Only the line's start is matched: the label reaches the queue through a shell line, which may print it otherwise
   // (cmd.exe expands %NAME% even inside double quotes), and before its step starts the queue prints nothing of the step's.
   const idleFrom = place.queued ? { idleFrom: STEP_RUNNING } : {};
-  const result = await runLogged(runtime, { command: run, cwd: runtime.cwd, env: withoutCredentials(runtime.env, place.passEnv), idleMs: place.idleStopSeconds * 1000, ...idleFrom }, log, live);
+  const result = await runLogged(runtime, { command: run, cwd: runtime.cwd, env: withoutCredentials(runtime.env, place.passEnv, place.hidden), idleMs: place.idleStopSeconds * 1000, ...idleFrom }, log, live);
   const tookMs = runtime.clock.now() - started;
   const output = cleanOutput(result.output);
   await live.end(result.end, result.heldOpen === true);

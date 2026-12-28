@@ -61,7 +61,8 @@ import { describeCredential } from './token-check.ts';
 
 export interface Waiter {
   now(): number;
-  sleep(ms: number): Promise<void>;
+  /** `waitsFor` names what the sleep waits on when that is no work of the merge: a GitHub runner for its queued checks. */
+  sleep(ms: number, waitsFor?: 'runner'): Promise<void>;
 }
 
 export interface Polling {
@@ -184,7 +185,7 @@ export async function waitForChecks(
       }
     }
     if (waiter.now() >= deadline) return { verdict: 'timeout', outcomes, passedOnRerun: recovered(outcomes) };
-    await waiter.sleep(Math.min(polling.intervalMs, Math.max(deadline - waiter.now(), 0)));
+    await waiter.sleep(Math.min(polling.intervalMs, Math.max(deadline - waiter.now(), 0)), read.awaitsRunner ? 'runner' : undefined);
   }
 }
 
@@ -653,19 +654,49 @@ export function stepShareOf(env: Readonly<Record<string, string | undefined>>, r
   };
 }
 
-/** `share` with the time its `back` waits added up in `waitedMs`, read on `now`. */
-function timedShare(share: StepShare, now: () => number): { readonly share: StepShare; readonly waitedMs: () => number } {
-  let waited = 0;
+/**
+ * `share` with the merge's landing turn given up while `back` waits in the host line, and taken again once it ends: a
+ * merge that waits for the host cannot land, so it holds no other merge meanwhile (landing-turn.ts, T8230).
+ */
+function asideInLine(share: StepShare, turn: LandingTurn): StepShare {
   return {
-    share: {
-      away: () => share.away(),
-      back: async () => {
-        const from = now();
-        try {
-          return await share.back();
-        } finally {
-          waited += now() - from;
-        }
+    away: () => share.away(),
+    back: async () => {
+      turn.stepAside();
+      try {
+        return await share.back();
+      } finally {
+        turn.stepIn();
+      }
+    },
+  };
+}
+
+/**
+ * `given` with the time the merge spends waiting on others added up in `waitedMs`: in the host line for its share, for
+ * its landing turn behind older merges, and for a runner while its unfinished checks are all queued (T8230). The waits
+ * never nest, so no time counts twice.
+ */
+function apartFromMerge(given: MergeDeps): { readonly deps: MergeDeps; readonly waitedMs: () => number } {
+  const { waiter, turn } = given;
+  const share = asideInLine(given.share, turn);
+  let waited = 0;
+  const apart = async <T>(wait: () => Promise<T>): Promise<T> => {
+    const from = waiter.now();
+    try {
+      return await wait();
+    } finally {
+      waited += waiter.now() - from;
+    }
+  };
+  return {
+    deps: {
+      ...given,
+      share: { away: () => share.away(), back: () => apart(() => share.back()) },
+      turn: { ...turn, wait: log => apart(() => turn.wait(log)) },
+      waiter: {
+        now: () => waiter.now(),
+        sleep: (ms, waitsFor) => (waitsFor === 'runner' ? apart(() => waiter.sleep(ms, waitsFor)) : waiter.sleep(ms)),
       },
     },
     waitedMs: () => waited,
@@ -926,6 +957,21 @@ function approvedRelease(deps: MergeDeps, approved: string): ApprovedRelease {
   return { kind: 'release', sha };
 }
 
+/**
+ * The move with main's tip as it is now: main goes on moving while a merge waits in the host line for its share, and a
+ * catch-up onto the tip read before that wait is behind main again at once, for one more wait and one more CI run
+ * (T8230). The move in hand stands when main cannot be read.
+ */
+function ontoNewestMain(deps: MergeDeps, move: MainMove): MainMove {
+  const { main } = profileFor(deps.profiles, slugOf(deps.git('remote', 'get-url', 'origin')));
+  try {
+    return { ...move, tip: mainBranchOf(deps.git, main).tip() };
+  } catch (error) {
+    deps.out(`could not read ${main} again before the catch-up, which goes onto ${move.tip.slice(0, 7)}: ${messageOf(error)}`);
+    return move;
+  }
+}
+
 /** Catches up the release head `gate` cleared onto main's tip `move` names (release-catch-up.ts, T5055). */
 function catchUpReleaseHead(deps: MergeDeps, gate: ReleaseGate, move: MainMove): CatchUp {
   const profile = profileFor(deps.profiles, slugOf(deps.git('remote', 'get-url', 'origin')));
@@ -964,9 +1010,10 @@ function catchUpChangeHead(args: MergeArgs, deps: MergeDeps, move: MainMove): Ca
  * How long, on its own time, a `ship.ts merge` goes on catching up a head main keeps moving past (T5134). No count of
  * moves stops it: each catch-up goes on only clean and with the same patches (catch-up.ts refuses any other), so a
  * move costs a CI run, never the approval, and a busy evening moved main past healthy merges more than any fixed count
- * allowed (T5027, T4916 refused at 3 on 11-22). Three hours holds a line of older merges, each holding the turn at
- * most TURN_TIMES.timeoutMs per head it proves; only a main that never stops moving reaches it. The wait in the host
- * line for its share is left out: a long line says nothing of main, and it refused merges at their second move (T8152).
+ * allowed (T5027, T4916 refused at 3 on 11-22). Only a main that never stops moving reaches three hours. The waits on
+ * others are left out, as they say nothing of main: the one in the host line for its share, which refused merges at
+ * their second move (T8152), the one for its landing turn behind older merges, and the one for a GitHub runner while
+ * its checks are only queued (T8230).
  */
 export const MERGE_MOVING_MS = 3 * 60 * 60_000;
 
@@ -982,8 +1029,8 @@ export const MERGE_MOVING_MS = 3 * 60 * 60_000;
  */
 export async function runMerge(args: MergeArgs, given: MergeDeps): Promise<number> {
   if (args.preflight) return preflightRun(args, given);
-  const line = timedShare(given.share, () => given.waiter.now());
-  const deps: MergeDeps = { ...given, share: line.share };
+  const own = apartFromMerge(given);
+  const { deps } = own;
   let current = args;
   const release = args.release === null ? null : releaseGate(args.release, args, deps);
   const gate = release === null ? approvalGate(args, deps) : release.gate;
@@ -1019,7 +1066,7 @@ export async function runMerge(args: MergeArgs, given: MergeDeps): Promise<numbe
       }
     }
     moves += 1;
-    const ranMs = deps.waiter.now() - started - line.waitedMs();
+    const ranMs = deps.waiter.now() - started - own.waitedMs();
     if (ranMs >= MERGE_MOVING_MS) {
       deps.err(`REFUSED ${move.reason} (main moved ${moves} times in ${Math.floor(ranMs / 60_000)} min of this merge's own time, past its ${MERGE_MOVING_MS / 60_000} min bound: run merge again)`);
       return 1;
@@ -1031,7 +1078,8 @@ export async function runMerge(args: MergeArgs, given: MergeDeps): Promise<numbe
       deps.err(`REFUSED ${move.reason}, and its host share was not taken back for the catch-up: ${lost}`);
       return 1;
     }
-    const caught: CatchUp = release === null ? catchUpChangeHead(current, deps, move) : catchUpReleaseHead(deps, release, move);
+    const newest = ontoNewestMain(deps, move);
+    const caught: CatchUp = release === null ? catchUpChangeHead(current, deps, newest) : catchUpReleaseHead(deps, release, newest);
     if (caught.kind === 'refused') {
       deps.err(`REFUSED ${caught.reason}`);
       return 1;
@@ -1342,7 +1390,7 @@ export function mergeBranch(argv: readonly string[], depsFor: (dir: string) => M
  */
 async function shipExit(exit: RunExit, deps: MergeDeps): Promise<MergeExit> {
   if (exit.kind === 'moved') {
-    const lost = await deps.share.back();
+    const lost = await asideInLine(deps.share, deps.turn).back();
     if (lost === null) return exit;
     deps.err(`REFUSED ${exit.reason}, and its host share was not taken back to ship again: ${lost}`);
     return done(1);

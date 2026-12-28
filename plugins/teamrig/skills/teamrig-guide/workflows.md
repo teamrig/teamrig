@@ -297,8 +297,9 @@ so it never loses work to a compaction.
 4. End your turn and start nothing new. The user types `/clear` once done with your screen, which a `/clear`
    wipes. With `refresh.autoRestart: true` (the default is `"lead"`: the lead only) the title reads `[shop] web: restarting` instead: once the tab has been
    idle 15 s (`refresh.restartDelaySeconds`), teamrig's
-   mod runs `/clear` in this tab, after asking Claude Code that no helper of yours still runs (it waits while one does),
-   and once the user is away: it waits while the prompt box holds a draft and for 30 minutes after their last key or
+   mod runs `/clear` in this tab, after asking Claude Code that no helper of yours still runs (it waits while one does;
+   past 2 hours of that your leader gets one inbox line, or the refresh runs even so:
+   `refresh.helperHoldMaxMinutes`, `refresh.helperHoldAction`), and once the user is away: it waits while the prompt box holds a draft and for 30 minutes after their last key or
    prompt, which a band above the prompt shows with the time left, then counts 20 s down there with
    `1: Refresh now` and `2: Hold 10 min`
    (`refresh.holdAfterActivityMinutes`, `refresh.countdownSeconds`); where it cannot, teamrig ends this Claude Code and starts it again, in the same
@@ -606,7 +607,8 @@ teamrig team export shop --subtree --out ./shop-dry --skip-file ./shop-skip.txt 
 1. Run the dry run on the real team, never a copy or a test team: a real team's notes, logs and AI CLI files hold
    what no test does (secret-like lines, files too big or unreadable, thousands of paths under no root).
 2. Judge every line it prints before move day: each `REFUSED` file is fixed at its source or left out, each count of
-   files teamrig does not know is checked, and each `UNRESOLVED` file is read for a path the new machine needs. Write
+   files teamrig does not know is checked, each `UNRESOLVED` file is read for a path the new machine needs, and each `ABOVE` line names a team that stays
+   here whose rules and week keys leave with the bundle. Write
    each path to leave out in the skip file, one per line, with a `#` line saying why, and rerun until it exits 0.
 3. Add a task for each fix the dry run asks of teamrig itself, so it can land before move day.
 4. On move day the owner runs the same command with `--yes` in their own terminal, keeping the same skip file, and

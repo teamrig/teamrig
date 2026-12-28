@@ -57,7 +57,7 @@ import { readContextTokens } from '../../refresh/usage.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { agedLogOf } from '../aged-logs.ts';
 import { handoverCaseLines } from '../case-draft.ts';
-import { contextSourceIfTold, fileRoutesOf, hostHomeIfKnown, hostNameIfKnown, hostNameOf, leadLaunchFrom, modelsIfKnown, pathsIfKnown, transcriptsIfKept, transcriptsOf } from '../host.ts';
+import { contextSourceIfTold, fileRoutesOf, hostHomeIfKnown, hostNameIfKnown, hostNameOf, leadLaunchFrom, modelsIfKnown, pathsIfKnown, toolCallIfShaped, transcriptsIfKept, transcriptsOf } from '../host.ts';
 import { openKit, renameDepsOf, rosterOf, rulesClockOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readStatus, seatOf } from '../status.ts';
@@ -314,12 +314,17 @@ async function missedStartText(runtime: CliRuntime, kit: Kit, team: string, rost
   if (missed === undefined) {
     return undefined;
   }
+  const start = missed.resumed === hostSession ? 'resumed' : 'new';
+  // The record first, before the hint and the start's heavy reads: a hook cut at its timeout after marking the hint
+  // left the record on the closed tab's process for good, and the idle pass reopened the session again (T7807). The
+  // start below records again and finds this run its own, so its notes are the ones given.
+  await recordSessionStart(runtime, kit, roster.ids, id, hostSession, event.transcript, start);
   // Recorded before the start runs: a start whose record cannot be written gives its rules once, not at every prompt.
   const log = new JsonlHintLog(agedLogOf(runtime, kit.paths, 'bind-hints'));
   if (!(await firstHint(log, hostSession, `missed-start ${new Date(missed.at).toISOString()}`, new Date(runtime.clock.now())))) {
     return undefined;
   }
-  const { context, parts } = await startContextOf(runtime, kit, team, { ...event, start: missed.resumed === hostSession ? 'resumed' : 'new' });
+  const { context, parts } = await startContextOf(runtime, kit, team, { ...event, start });
   const notes = [parts.duplicateNote, parts.modelNote, parts.recordNote, parts.modesNote, parts.envBindNote].filter((note): note is string => note !== undefined);
   return [`${KIT_NAME}: this tab's start hook did not run, so its start comes with this prompt.`, context, ...notes].join('\n');
 }
@@ -796,10 +801,11 @@ async function leadStopLines(runtime: CliRuntime, scope: SessionScope, transcrip
     return [];
   }
   const text = await runtime.files.readTail(transcript, TRANSCRIPT_TAIL_BYTES);
-  if (text === undefined) {
+  const toolCall = toolCallIfShaped(runtime);
+  if (text === undefined || toolCall === undefined) {
     return [];
   }
-  const turn = turnToolsOf(transcriptsOf(runtime), text, Buffer.byteLength(text, 'utf8') >= TRANSCRIPT_TAIL_BYTES, undefined);
+  const turn = turnToolsOf(transcriptsOf(runtime), toolCall, text, Buffer.byteLength(text, 'utf8') >= TRANSCRIPT_TAIL_BYTES, undefined);
   const line = leadStopLine(leadTallyOf(turn, await turnLeadPathsOf(runtime, kit, config, await loadTree(runtime), turn)), config.leadBoundary.searchNudgeAt);
   return line === undefined ? [] : [line];
 }

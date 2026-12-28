@@ -18,6 +18,8 @@ import { rerunRefusal, runStateOf } from "./run-state.js";
 import { NoAccessError } from "./tokens.js";
 /** A failed job's log read, as a failure line words it: the Actions permission lets a token read it. */
 const JOB_LOG_READ = { noun: 'failed job logs', permission: 'Actions', command: 'gh run view' };
+/** gh's refusal of a job's log before its run has ended, even when the job itself has (T5091). */
+const RUN_IN_PROGRESS = /\b(?:run|job) \d+ is still in progress\b/;
 /** A CI run's read before its re-run, as a failure line words it: the Actions permission lets a token read it. */
 const RUN_READ = { noun: 'CI runs', permission: 'Actions', command: 'gh api' };
 /** What each use does with an access, as its ACCESS line words it. */
@@ -124,7 +126,7 @@ export class GitHubIssueHost {
         }
         const run = await runRead(this.gh, access, repo, jobLogArgs(repo, jobId), JOB_LOG_READ);
         if (run.kind === 'failed') {
-            return { kind: 'failed', reason: this.scanner.redact(run.reason) };
+            return RUN_IN_PROGRESS.test(run.reason) ? { kind: 'running' } : { kind: 'failed', reason: this.scanner.redact(run.reason) };
         }
         return { kind: 'read', ...failedLogExcerpt(run.stdout, (text) => this.scanner.redact(text)) };
     }

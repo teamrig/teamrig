@@ -101,7 +101,7 @@ const EVERY_KEY = {
   serviceRoles: { github: { holders: ['bravo'], commands: ['issue close'] } },
   // An empty section: the keys under an id are the connector's own, so the schema lists none of them.
   connectors: { tracker2: {}, phone: { senders: [{ id: '42', role: 'owner' }] } },
-  terminalHosts: { term: { manifest: '/opt/term/teamrig-host.json', sha256: 'a'.repeat(64), args: ['--serve'], staged: true, previous: { path: '/opt/term/host', sha256: 'b'.repeat(64), args: ['--old'] } } },
+  terminalHosts: { term: { manifest: '/opt/term/teamrig-host.json', sha256: 'a'.repeat(64), args: ['--serve'], secretEnv: ['TERM_KEY'], staged: true, previous: { path: '/opt/term/host', sha256: 'b'.repeat(64), args: ['--old'], secretEnv: ['OLD_KEY'] } } },
   chat: { notices: { blocker: ['phone'] }, caps: { digestMinutes: 5, perSenderPerHour: 6, treePerHour: 20 }, aliases: { web: 'Web' } },
   paths: { state: '/s', inbox: '/i', skills: '/k' },
   exec: { path: ['C:/tools'], webhookEnv: 'EXEC_WEBHOOK_URL' },
@@ -251,6 +251,7 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   maxBytesPerHook: 'budget.maxBytesPerHook',
   budgetResets: 'budget.resets',
   budgetResetCount: 'budget.resets[].count',
+  refreshHelperHoldMinutes: 'refresh.helperHoldMaxMinutes',
   hiringReviewDays: 'hiring.reviewDays',
   hiringResumeMaxTokens: 'hiring.resumeMaxTokens',
   hiringResumeMaxIdleDays: 'hiring.resumeMaxIdleDays',
@@ -702,6 +703,14 @@ describe('config.schema.json', () => {
       const item = args['items'];
       assert.ok(isRecord(item));
       assert.equal(item['maxLength'], TERMINAL_HOST_LIMITS.argMaxLength);
+      const secretEnv = named['secretEnv'];
+      assert.ok(isRecord(secretEnv) && isRecord(secretEnv['items']));
+      assert.equal(secretEnv['maxItems'], TERMINAL_HOST_LIMITS.maxSecretEnv);
+      const name = new RegExp(String(secretEnv['items']['pattern']));
+      for (const text of ['TERM_KEY', '_a9', 'A'.repeat(64), 'A'.repeat(65), '9KEY', 'TERM-KEY', 'A B']) {
+        const { issues } = parseConfig({ ...ROSTER, terminalHosts: { term: { path: '/opt/host', sha256: 'a'.repeat(64), secretEnv: [text] } } });
+        assert.equal(name.test(text), issues.length === 0, text);
+      }
     }
   });
 

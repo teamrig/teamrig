@@ -48,7 +48,7 @@ function skillFlag(skill: string): SkillFlag {
 }
 
 function report(overrides: Partial<CheckReport>): CheckReport {
-  return { sections: [], scope: 'week 2030-01-07', skills: [], skillsDir: 'skills-dir', hires: [], duties: [], unowned: [], covered: [], lead: 'lead', decisions: undefined, ...overrides };
+  return { sections: [], scope: 'week 2030-01-07', skills: [], skillsDir: 'skills-dir', hires: [], duties: [], held: [], unowned: [], covered: [], lead: 'lead', decisions: undefined, ...overrides };
 }
 
 /** `count` tasks numbered from T1, each with `title` (a long one by default), cycling through three owners. */
@@ -198,6 +198,15 @@ describe('checkLines', () => {
       `  ${line}`,
       'SKILLS 0 flag(s) in skills-dir',
     ]);
+  });
+
+  it('shows each refresh held past the cap in both forms, counts it toward the hint, and keeps it for the session and its leader', () => {
+    const held = [{ session: 'bravo', since: 1, text: "app/bravo's refresh is held" }];
+    const flagged = report({ sections: [{ team: undefined, tree: TREE, flags: [] }], held });
+    const line = "RESTART-HELD app/bravo's refresh is held";
+    assert.deepEqual(checkLines(flagged, true), ['CHECK 0 flag(s), week 2030-01-07', line, 'SKILLS 0 flag(s) in skills-dir']);
+    assert.deepEqual(checkLines(flagged, false), ['CHECK 0 flag(s), week 2030-01-07 (short form; --all for every flag in full)', line, 'SKILLS 0 flag(s) in skills-dir']);
+    assert.deepEqual([ownCheck(flagged, 'bravo', []).held, ownCheck(flagged, 'alpha', ['bravo']).held, ownCheck(flagged, 'alpha', []).held], [held, held, []]);
   });
 
   it('prints the unowned warnings after the hire flags under the lead they go to, in both forms, and counts them toward the hint (T951)', () => {

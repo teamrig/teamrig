@@ -121,6 +121,8 @@ export const CLAUDE_SESSION = '0123abcd-0000-4000-8000-00000000000a';
 export const CLI_PID = 4242;
 /** A team in the current config format, as `team create` writes it: an older one has a pending step. */
 export const TEAM: JsonRecord = { configVersion: CONFIG_VERSION, sessions: ['lead', 'alpha', 'bravo'], roles: { lead: 'lead' } };
+/** A pinned terminal host that keeps its secret in `TERM_CHANNEL`. */
+export const HIDING_HOSTS: JsonRecord = { terminalHosts: { term: { path: '/opt/term/host', sha256: 'a'.repeat(64), secretEnv: ['TERM_CHANNEL'] } } };
 /** {@link TEAM}'s roles with alpha its security reviewer and bravo its delivery owner. */
 export const OVERSEEN_ROLES: JsonRecord = { lead: 'lead', securityReviewer: 'alpha', deliveryOwner: 'bravo' };
 /** {@link TEAM} holding both oversight roles ({@link OVERSEEN_ROLES}), so `check` raises no ROLE-MISSING (T5477). */

@@ -1,4 +1,3 @@
-import { callLineOf } from "../budget/line.js";
 import { roleHolderOf } from "../config/roster.js";
 import { parseObject, toJsonlLine, VERSION_FIELD } from "../core/jsonl.js";
 import { MS_PER_MINUTE } from "../core/time.js";
@@ -92,9 +91,10 @@ export function lastReplyAt(reader, lines) {
     let turnAt;
     for (const raw of lines) {
         const entry = reader.entry(raw, REPLY_ONLY);
-        const line = entry?.kind === 'reply' ? callLineOf(entry) : undefined;
-        if (line !== undefined && line.at !== undefined && line.mainThread) {
-            turnAt = Math.max(turnAt ?? line.at, line.at);
+        // A reply with no readable usage is one the meter skips (a line the host made up), so it marks no turn either.
+        const readable = entry?.kind === 'reply' && entry.usage !== undefined && entry.usage !== 'unreadable';
+        if (readable && entry.at !== undefined && entry.thread === 'main') {
+            turnAt = Math.max(turnAt ?? entry.at, entry.at);
         }
     }
     return turnAt;

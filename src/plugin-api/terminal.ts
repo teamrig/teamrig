@@ -40,6 +40,12 @@ export interface TerminalCapabilities {
   readonly interfaces: readonly string[];
   /** Whether it can see a pane's input. One that cannot is never sure a pane holds no draft. */
   readonly seesDraft: boolean;
+  /**
+   * The environment variables that hold a secret of its own, by name (since interface 1.25). Once the owner pins the
+   * host, teamrig leaves them out of the commands, hooks and queue steps it starts, but none of the names the system,
+   * teamrig or an AI CLI needs. Left out: it has none. A built-in terminal has none to list.
+   */
+  readonly secretEnv?: readonly string[];
 }
 
 /** The pane to open for a session. */

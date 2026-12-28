@@ -38,9 +38,7 @@ const COORDINATION_SUBCOMMANDS: ReadonlySet<string> = new Set([
 const NEUTRAL_PROGRAMS: ReadonlySet<string> = new Set(['echo', 'date', 'printf', 'true', 'export', 'write-output', 'write-host', 'get-date']);
 /** Programs that count as coordination only on a handover, which is the session's own hand-off, not a file of the work. */
 const HANDOVER_PROGRAMS: ReadonlySet<string> = new Set(['cat', 'sed', 'head', 'tail', 'type', 'get-content', 'cp', 'tee', 'mv']);
-const HANDOVER_TOOLS: ReadonlySet<string> = new Set(['Read', 'Edit', 'Write']);
 export const HANDOVER_PATH = /[\\/]handover[\\/]/;
-const MESSAGE_TOOLS: ReadonlySet<string> = new Set(['SendMessage', 'ListAgents']);
 const COORDINATION_SKILLS: ReadonlySet<string> = new Set([
   'team-start-of-block',
   'team-assign-task',
@@ -91,16 +89,16 @@ function runsScript(bare: BareCommand): boolean {
  * it runs: `opaque`, `fedShells` and a script a shell runs count as work. Any other bare command is a keyword or an
  * assignment, which runs nothing. `bash < script.sh` leaves no trace in `runsOf`, so it reads as coordination.
  */
-export function isCoordinationTool(tool: Pick<ToolUse, 'name' | 'command' | 'path' | 'skill'>): boolean {
+export function isCoordinationTool(tool: Pick<ToolUse, 'kind' | 'dialect' | 'command' | 'path' | 'skill'>): boolean {
   const lineRuns = shellLineRunsOf(tool);
   if (lineRuns !== undefined) {
     return lineRuns.opaque.length === 0 && lineRuns.fedShells.length === 0 && !lineRuns.bare.some(runsScript) && lineRuns.programs.every(isCoordinationRun);
   }
-  if (HANDOVER_TOOLS.has(tool.name)) {
+  if (tool.kind === 'read' || tool.kind === 'edit') {
     return tool.path !== undefined && HANDOVER_PATH.test(tool.path);
   }
-  if (tool.name === 'Skill') {
+  if (tool.kind === 'skill') {
     return tool.skill !== undefined && COORDINATION_SKILLS.has(tool.skill);
   }
-  return MESSAGE_TOOLS.has(tool.name);
+  return tool.kind === 'message';
 }

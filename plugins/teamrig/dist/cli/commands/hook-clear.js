@@ -1,6 +1,6 @@
 import { resolveKitHome } from "../../core/home.js";
-import { CLAIM_END, CLAIM_HELD, CLAIM_TAKEN, END_SWITCH, HOLD_SWITCH, isClaudeSessionId, WHY_FLAG } from "../../mod/clear-hand.js";
-import { ClearAsks, clearAskDir } from "../../refresh/clear-asks.js";
+import { CLAIM_END, CLAIM_HELD, CLAIM_TAKEN, END_SWITCH, HELPERS_SINCE_FLAG, HOLD_SWITCH, isClaudeSessionId, WHY_FLAG } from "../../mod/clear-hand.js";
+import { ClearAsks, clearAskDir, pastTimeOf } from "../../refresh/clear-asks.js";
 import { RefreshStore } from "../../refresh/store.js";
 import { noPositionals } from "../args.js";
 import { openKit } from "../kit.js";
@@ -31,7 +31,7 @@ async function answeredProblem(asks, hostSession) {
 async function won(asks, hostSession, ask, answer) {
     switch (answer.kind) {
         case 'hold':
-            return (await asks.hold(hostSession, answer.why)) ? CLAIM_HELD : undefined;
+            return (await asks.hold(hostSession, answer.why, answer.since)) ? CLAIM_HELD : undefined;
         case 'end':
             return ask.mode === 'end' && (await asks.claimEnd(hostSession)) ? CLAIM_END : undefined;
         case 'claim':
@@ -64,9 +64,10 @@ async function claimOf(runtime, asks, hostSession, answer) {
     }
     return { claimed };
 }
-function tabAnswerOf(args) {
+function tabAnswerOf(args, now) {
     if (args.switches.has(HOLD_SWITCH)) {
-        return { kind: 'hold', why: args.flags.get(WHY_FLAG) };
+        // A time it cannot take counts as none given: the hold stands, and never counts towards the cap.
+        return { kind: 'hold', why: args.flags.get(WHY_FLAG), since: pastTimeOf(args.flags.get(HELPERS_SINCE_FLAG) ?? '', now) };
     }
     return args.switches.has(END_SWITCH) ? { kind: 'end' } : { kind: 'claim' };
 }
@@ -76,14 +77,15 @@ function tabAnswerOf(args) {
  * (the mod then runs /clear) or `declined: <why>`. With `--hold` (a helper the /clear or an end could cut
  * off, a draft, the person or the band's count holds it) it holds the ask instead and prints `held`: the
  * request stays pending and the restart, seeing `held`, ends nothing and asks again once the session is
- * quiet. `--why <reason>` is the hold's reason, which the restart names if it gives up. With `--end` it
+ * quiet. `--why <reason>` is the hold's reason, which the restart names if it gives up; `--helpers-since <ms>` says
+ * since when live helpers hold it, which the restart counts towards the team's cap. With `--end` it
  * claims an ask in `end` mode and prints `end`: the request stays pending and the restart ends the session
  * and starts it again, as a /clear would keep its effort level. Whichever of the tab's answer and the
  * restart's withdraw comes first wins.
  */
 export async function clearClaim(args, runtime) {
     noPositionals(args);
-    const answer = tabAnswerOf(args);
+    const answer = tabAnswerOf(args, runtime.clock.now());
     const hostSession = (await readHookInput(runtime)).event?.session;
     const result = hostSession === undefined || !isClaudeSessionId(hostSession)
         ? { problem: 'no Claude Code session id on stdin' }

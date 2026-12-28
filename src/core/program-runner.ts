@@ -21,6 +21,8 @@ export interface ProgramResult {
   readonly end: ShellEnd;
   readonly stdout: string;
   readonly stderr: string;
+  /** The time limit ended the run, so what it printed may not be all of it, whatever its end says. */
+  readonly cut?: true;
 }
 
 /** Runs a program to its end, with the request's input as its stdin or none. It rejects when the program cannot start, such as when it is not installed. */
@@ -55,7 +57,8 @@ export class ProgramOutputCapError extends Error {
  *
  * The time limit bounds the whole run, not only the program: one that exits but leaves a child holding its stdout or
  * stderr open (a helper or a compiler it started) would keep `close` from coming until that child ends, so at the
- * limit the runner stops the program if it still runs and stops reading its pipes, and the run ends with what came.
+ * limit the runner stops the program if it still runs and stops reading its pipes, and the run ends with what came,
+ * marked as cut.
  */
 export function nodeProgramRunner(timeoutMs: number, maxBytes: number = Number.POSITIVE_INFINITY, defaults: ProgramDefaults = {}): ProgramRunner {
   return (request) =>
@@ -68,7 +71,9 @@ export function nodeProgramRunner(timeoutMs: number, maxBytes: number = Number.P
       if (child.pid !== undefined) {
         defaults.started?.(child.pid);
       }
+      let cut = false;
       const limit = setTimeout(() => {
+        cut = true;
         child.kill();
         child.stdout.destroy();
         child.stderr.destroy();
@@ -109,7 +114,7 @@ export function nodeProgramRunner(timeoutMs: number, maxBytes: number = Number.P
           return;
         }
         // Joined before decoding, so a character split across two chunks reads whole.
-        resolve({ end: endOf(code, signal), stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8') });
+        resolve({ end: endOf(code, signal), stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8'), ...(cut ? { cut } : {}) });
       });
     });
 }

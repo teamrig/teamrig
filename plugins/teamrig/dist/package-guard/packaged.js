@@ -159,6 +159,18 @@ const STARTS = new Map([
     ['nvm', nvmStart],
     ['uv', (args) => wordsOf(uvRunWords(args))],
 ]);
+/** The options with which a package runner starts its command in each package they pick, so maybe more than once. */
+const NPM_PICKS = new Set(['-w', '--workspace', '-ws', '--workspaces']);
+const PER_PACKAGE = new Map([
+    ['npx', NPM_PICKS],
+    ['npm', NPM_PICKS],
+    ['pnpm', new Set(['-r', '--recursive', '-F', '--filter'])],
+]);
+/** True when the program `name` may start its command once per package; it reads the command's own options too, so it may say so of more. */
+export function startsPerPackage(name, args) {
+    const picks = PER_PACKAGE.get(name);
+    return picks !== undefined && args.some(({ text }) => picks.has(text.replace(/=.*$/s, '')));
+}
 /** The package runners and version managers, by program name (`programName`). */
 export const PACKAGE_STARTERS = new Set(STARTS.keys());
 /**

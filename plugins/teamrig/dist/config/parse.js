@@ -30,7 +30,7 @@ import { APPLY_FLAG_PATTERN, BUDGET_ACCOUNT_MAX_LENGTH, CLIENT_RECEIVER_PATTERN,
 import { HIRE_CAP_DROPPED, IDLE_RETIRE_DROPPED, LARGE_WINDOW_DROPPED } from "./migrate.js";
 import { ConfigReader, describe, isValidRegex, shortLine } from "./reader.js";
 import { splitAreaGlob } from "./areas.js";
-import { AUTO_RESTART_LEAD, AD_HOC_RUNNERS, PACKAGE_INSTALLS, BURST_POLICIES, CONFLICT_WINNERS, DB_CLIENT_VOCABULARIES, DB_PROGRAM_SHAPES, DB_WRITES, ESCALATIONS, GOALS_MODES, isDbClientVocabulary, isDbProgramShape, isDbWrites, HIRING_POLICIES, isAdHocRunners, isPackageInstalls, isBurstPolicy, isCommitGate, isCoAuthorChoice, isConflictWinner, isEffortLevel, EFFORT_LEVELS, WORK_KINDS, isWorkKind, isEscalation, isGoalsMode, isHiringPolicy, isOverAction, isWeekTrimDefault, isWeekTrimMode, isHookAsks, isIdleLeaderKeep, isIdleMode, isOtherAreaListing, isPushToProtected, isReviewClass, isReviewPathMode, isRefusalTriage, isRouteAllow, isSecretReads, isSecretWrites, isSkipHooks, isTerminalChoice, isLaunchSandbox, isExpiringResetKind, isResetKind, isReviewMode, isVerifyGate, isWeekday, RESET_KINDS, HOOK_ASKS, IDLE_LEADER_KEEPS, IDLE_MODES, OTHER_AREA_LISTINGS, OVER_ACTIONS, WEEK_TRIM_DEFAULTS, WEEK_TRIMS, PUSH_TO_PROTECTED, REVIEW_CLASSES, REVIEW_PATH_MODES, REFUSAL_TRIAGES, ROUTE_ALLOWS, SECRET_READS, SECRET_WRITES, SKIP_HOOKS, REVIEW_MODES, VERIFY_GATES, WEEKDAYS, isWipMode, WIP_MODES, ALLOCATION_POLICIES, isAllocationPolicy, UI_MODES, isUiMode, UPDATE_CHANNELS, isUpdateChannel, } from "./types.js";
+import { AUTO_RESTART_LEAD, AD_HOC_RUNNERS, PACKAGE_INSTALLS, BURST_POLICIES, CONFLICT_WINNERS, DB_CLIENT_VOCABULARIES, DB_PROGRAM_SHAPES, DB_WRITES, ESCALATIONS, GOALS_MODES, isDbClientVocabulary, isDbProgramShape, isDbWrites, HELPER_HOLD_ACTIONS, HIRING_POLICIES, isAdHocRunners, isPackageInstalls, isBurstPolicy, isCommitGate, isCoAuthorChoice, isConflictWinner, isEffortLevel, EFFORT_LEVELS, WORK_KINDS, isWorkKind, isEscalation, isGoalsMode, isHelperHoldAction, isHiringPolicy, isOverAction, isWeekTrimDefault, isWeekTrimMode, isHookAsks, isIdleLeaderKeep, isIdleMode, isOtherAreaListing, isPushToProtected, isReviewClass, isReviewPathMode, isRefusalTriage, isRouteAllow, isSecretReads, isSecretWrites, isSkipHooks, isTerminalChoice, isLaunchSandbox, isExpiringResetKind, isResetKind, isReviewMode, isVerifyGate, isWeekday, RESET_KINDS, HOOK_ASKS, IDLE_LEADER_KEEPS, IDLE_MODES, OTHER_AREA_LISTINGS, OVER_ACTIONS, WEEK_TRIM_DEFAULTS, WEEK_TRIMS, PUSH_TO_PROTECTED, REVIEW_CLASSES, REVIEW_PATH_MODES, REFUSAL_TRIAGES, ROUTE_ALLOWS, SECRET_READS, SECRET_WRITES, SKIP_HOOKS, REVIEW_MODES, VERIFY_GATES, WEEKDAYS, isWipMode, WIP_MODES, ALLOCATION_POLICIES, isAllocationPolicy, UI_MODES, isUiMode, UPDATE_CHANNELS, isUpdateChannel, } from "./types.js";
 const isSessionName = (name) => SESSION_NAME.test(name) ? undefined : 'expected a lowercase name: a letter, then letters, digits or -, at most 32';
 /** A role a team may leave to a team above it (ANCESTOR_ROLES): one of its sessions, or `<team>/<id>` (T1143). */
 const isRoleHolder = (holder) => SESSION_NAME.test(holder) || ADDRESS_PATTERN.test(holder) ? undefined : 'expected a session id of the team, or <team>/<id> of a team above it';
@@ -895,13 +895,17 @@ function parsePinnedHost(read, entry, at) {
     if ((entry['path'] === undefined) === (entry['manifest'] === undefined)) {
         read.report(at, 'expected one of path (a host of one file) and manifest (its teamrig-host.json)');
     }
+    // Only the names' shape: which ones are never left out may grow, and is checked at the pin and at use, so no config
+    // stops loading for a name it was pinned with.
+    const secretEnv = read.stringList(entry, 'secretEnv', at, [], ENV_VARIABLE, TERMINAL_HOST_LIMITS.maxSecretEnv);
     if (read.issues.length > issues) {
         return undefined;
     }
+    const rest = { sha256, args, ...(secretEnv.length === 0 ? {} : { secretEnv }) };
     if (manifest !== undefined) {
-        return { manifest, sha256, args };
+        return { manifest, ...rest };
     }
-    return path === undefined ? undefined : { path, sha256, args };
+    return path === undefined ? undefined : { path, ...rest };
 }
 /**
  * `chat` (#2473 slice 1): each notice kind's chat connector ids, the caps and the teams' aliases; and the `senders`
@@ -2460,6 +2464,7 @@ function parseRefresh(read, raw, sessions) {
     const path = 'refresh';
     const defaults = DEFAULT_REFRESH;
     const handoverDir = read.optionalString(raw, 'handoverDir', path);
+    const helperHoldAction = read.string(raw, 'helperHoldAction', path, defaults.helperHoldAction, oneOf(HELPER_HOLD_ACTIONS));
     read.dropped(raw, 'largeWindowContextTokens', path, LARGE_WINDOW_DROPPED);
     return {
         enabled: read.boolean(raw, 'enabled', path, defaults.enabled),
@@ -2472,6 +2477,8 @@ function parseRefresh(read, raw, sessions) {
         restartDelaySeconds: read.integer(raw, 'restartDelaySeconds', path, defaults.restartDelaySeconds, RESTART_DELAY_SECONDS),
         holdAfterActivityMinutes: read.integer(raw, 'holdAfterActivityMinutes', path, defaults.holdAfterActivityMinutes, HOLD_AFTER_ACTIVITY_MINUTES),
         countdownSeconds: read.integer(raw, 'countdownSeconds', path, defaults.countdownSeconds, COUNTDOWN_SECONDS),
+        helperHoldMaxMinutes: read.integer(raw, 'helperHoldMaxMinutes', path, defaults.helperHoldMaxMinutes, CONFIG_LIMITS.refreshHelperHoldMinutes),
+        helperHoldAction: isHelperHoldAction(helperHoldAction) ? helperHoldAction : defaults.helperHoldAction,
         compactCeilingTokens: read.integer(raw, 'compactCeilingTokens', path, defaults.compactCeilingTokens, COMPACT_CEILING_TOKENS),
         handoverMaxBytes: read.integer(raw, 'handoverMaxBytes', path, defaults.handoverMaxBytes, HANDOVER_MAX_BYTES),
         handoverWarnBytes: read.integer(raw, 'handoverWarnBytes', path, defaults.handoverWarnBytes, HANDOVER_MAX_BYTES),

@@ -13,20 +13,21 @@ import { pagedAfter } from "./security-alert.js";
  */
 /**
  * The format of the sync state file this code writes: 2 added `leftOut`, 3 `pulls`, 4 `paged`, 5 `mentions` and
- * `mentionWakes`, 6 `issues`. It reads format 1 as having left nothing out, formats 1 and 2 as having watched no pull
- * request, so the next read of each is a first read, formats 1 to 3 as having paged no security issue, so each one open
- * pages once, formats 1 to 4 as having watched no mention, so each repository's scan starts at its next read, and
- * formats 1 to 5 as having marked no issue, so each watched one is first seen at its next read; a file in another
- * format reads as no sync yet.
+ * `mentionWakes`, 6 `issues`, 7 a pull request mark's `logOwed`. It reads format 1 as having left nothing out,
+ * formats 1 and 2 as having watched no pull request, so the next read of each is a first read, formats 1 to 3 as
+ * having paged no security issue, so each one open pages once, formats 1 to 4 as having watched no mention, so each
+ * repository's scan starts at its next read, formats 1 to 5 as having marked no issue, so each watched one is first seen
+ * at its next read, and format 6 as owing no log read; a file in another format reads as no sync yet.
  */
-export const SYNC_STATE_FORMAT = 6;
+export const SYNC_STATE_FORMAT = 7;
 /** The older formats this code still reads. */
 const NO_LEFT_OUT_FORMAT = 1;
 const NO_PULLS_FORMAT = 2;
 const NO_PAGED_FORMAT = 3;
 const NO_MENTIONS_FORMAT = 4;
 const NO_ISSUE_MARKS_FORMAT = 5;
-const READ_FORMATS = [NO_LEFT_OUT_FORMAT, NO_PULLS_FORMAT, NO_PAGED_FORMAT, NO_MENTIONS_FORMAT, NO_ISSUE_MARKS_FORMAT, SYNC_STATE_FORMAT];
+const NO_LOG_OWED_FORMAT = 6;
+const READ_FORMATS = [NO_LEFT_OUT_FORMAT, NO_PULLS_FORMAT, NO_PAGED_FORMAT, NO_MENTIONS_FORMAT, NO_ISSUE_MARKS_FORMAT, NO_LOG_OWED_FORMAT, SYNC_STATE_FORMAT];
 /** The new tasks one inbox line names; the rest are counted. */
 const NAMED_TASKS = 5;
 /** The new left-out issues the lead's line names; the rest are counted. */
@@ -51,11 +52,12 @@ export function parseSyncState(text) {
     const repos = failing.filter((repo) => typeof repo === 'string');
     const leftOut = format === NO_LEFT_OUT_FORMAT ? new Map() : parseNumbers(record['leftOut']);
     const pulls = format === NO_LEFT_OUT_FORMAT || format === NO_PULLS_FORMAT ? new Map() : parsePulls(record['pulls']);
-    const scans = format === SYNC_STATE_FORMAT || format === NO_ISSUE_MARKS_FORMAT;
+    const marksIssues = format === SYNC_STATE_FORMAT || format === NO_LOG_OWED_FORMAT;
+    const scans = marksIssues || format === NO_ISSUE_MARKS_FORMAT;
     const paged = scans || format === NO_MENTIONS_FORMAT ? parseNumbers(record['paged']) : new Map();
     const mentions = scans ? parseMentions(record['mentions']) : new Map();
     const mentionWakes = scans ? parseWakes(record['mentionWakes']) : new Map();
-    const issues = format === SYNC_STATE_FORMAT ? parseIssueMarks(record['issues']) : new Map();
+    const issues = marksIssues ? parseIssueMarks(record['issues']) : new Map();
     return repos.length === failing.length && leftOut !== undefined && pulls !== undefined && paged !== undefined && mentions !== undefined && mentionWakes !== undefined && issues !== undefined
         ? { startedAt, finishedAt, failing: repos, leftOut, pulls, paged, mentions, mentionWakes, issues }
         : undefined;
@@ -94,11 +96,11 @@ function parseMark(value) {
     if (!isRecord(value)) {
         return undefined;
     }
-    const { number, mergeable, checks, review } = value;
-    if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) {
+    const { number, mergeable, checks, review, logOwed } = value;
+    if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1 || !(logOwed === undefined || logOwed === true)) {
         return undefined;
     }
-    return isOneOf(PULL_MERGEABLE, mergeable) && isOneOf(PULL_CHECKS, checks) && isOneOf(PULL_REVIEWS, review) ? { number, mergeable, checks, review } : undefined;
+    return isOneOf(PULL_MERGEABLE, mergeable) && isOneOf(PULL_CHECKS, checks) && isOneOf(PULL_REVIEWS, review) ? { number, mergeable, checks, review, ...(logOwed === undefined ? {} : { logOwed }) } : undefined;
 }
 /** The stored `mentions` object, which a file holds only once some repository's posts were read; undefined when damaged. */
 function parseMentions(value) {

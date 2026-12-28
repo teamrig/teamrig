@@ -1,14 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { shippedToolUse } from '../testing/shipped-transcripts.ts';
 import type { ToolUse } from './line.ts';
 import { NO_TURN, parseOpenTurn, TASKS_PER_TURN, tasksNamedBy, TurnTasks } from './tasks.ts';
 
 function bash(command: string): ToolUse {
-  return { id: 'toolu_1', name: 'Bash', command };
+  return shippedToolUse('Bash', { command }, 'toolu_1');
 }
 
 function edit(path: string): ToolUse {
-  return { id: 'toolu_2', name: 'Edit', command: undefined, path };
+  return shippedToolUse('Edit', { file_path: path }, 'toolu_2');
 }
 
 /** A turn whose released W is recorded as `day task w` lines. */
@@ -39,7 +40,7 @@ describe('tasksNamedBy', () => {
     assert.deepEqual(tasksNamedBy([bash('teamrig set T7 --note "worktree t5-x removed"')]), ['T7']);
     assert.deepEqual(tasksNamedBy([bash('teamrig set T7 --cause "T5 broke it" --missed-test "T6 adds the test"')]), ['T7']);
     assert.deepEqual(tasksNamedBy([bash('node C:/kit/plugins/teamrig/dist/cli/main.js set T7 --note T5')]), ['T7']);
-    assert.deepEqual(tasksNamedBy([{ id: 'toolu_3', name: 'PowerShell', command: "teamrig.cmd inbox add --to lead --text 'T5 is done'" }]), []);
+    assert.deepEqual(tasksNamedBy([shippedToolUse('PowerShell', { command: "teamrig.cmd inbox add --to lead --text 'T5 is done'" }, 'toolu_3')]), []);
   });
 
   it('names no task a heredoc built into a teamrig message mentions', () => {

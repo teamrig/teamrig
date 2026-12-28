@@ -7,45 +7,78 @@ import { ownBranchTask } from "./pull-news.js";
  * checks, the end of each failed job's log goes to a file, one per pull request, and the inbox line names the job,
  * its failed step and that file. An inbox line is one line, so the log's lines can only travel in a file; there they
  * sit fenced, as data. An outsider's pull request gets no log read: its red checks are the outsider's to fix.
+ * A code host may give a failed job's log only once its whole run has ended (T5091), so a pull request with such a job
+ * stays owed a read: each later run tries again, and a `ci-log` line tells the session once every log is read.
  */
 /** Failed jobs whose logs one run reads at most: each is one gh run, and a red CI matrix can fail many jobs at once. */
 export const LOG_READS_PER_RUN = 5;
 /**
  * `events` with each `checks-failing` of a session's own pull request (one of our authors' branch naming a task)
  * carrying its excerpt: the logs of its failed jobs read, at most LOG_READS_PER_RUN in the whole run, and written to
- * its file. A file that cannot be written leaves its event as it was, and says so in a line.
+ * its file. A file that cannot be written leaves its event as it was, and says so in a line. A `ci-log` (a read owed
+ * from an earlier run) reads all its failed jobs again, those that failed since too, after the new failures: it stops at the
+ * first job whose run still goes, and is put off, its file as it was, unless every log was read and written.
  */
 export async function withCiExcerpts(deps, events) {
     let left = LOG_READS_PER_RUN;
     const read = [];
     const lines = [];
-    for (const event of events) {
-        const failed = event.kind === 'checks-failing' && ownBranchTask(event.pull, deps.ours) !== undefined ? event.pull.failedJobs : [];
-        const jobs = failed.slice(0, left);
-        if (jobs.length === 0) {
-            read.push(event);
+    const owed = new Set();
+    const retried = events.filter((event) => event.kind === 'ci-log');
+    for (const event of [...events.filter((other) => other.kind !== 'ci-log'), ...retried]) {
+        const retry = event.kind === 'ci-log';
+        const failed = (retry || event.kind === 'checks-failing') && ownBranchTask(event.pull, deps.ours) !== undefined ? event.pull.failedJobs : [];
+        if (failed.length === 0) {
+            read.push(...(retry ? [] : [event]));
             continue;
         }
-        left -= jobs.length;
+        const ref = issueRef(event.pull.repo, event.pull.number);
+        const jobs = failed.slice(0, left);
+        if (jobs.length < Math.min(failed.length, LOG_READS_PER_RUN)) {
+            // This run has too few reads left for it: a later one reads it whole.
+            owed.add(ref);
+            if (retry || jobs.length === 0) {
+                read.push(...(retry ? [] : [event]));
+                continue;
+            }
+        }
         const logs = [];
         for (const job of jobs) {
-            logs.push({ job, log: await deps.host.jobLog(event.pull.repo, job.id) });
+            left -= 1;
+            const log = await deps.host.jobLog(event.pull.repo, job.id);
+            logs.push({ job, log });
+            if (retry && log.kind === 'running') {
+                break;
+            }
         }
-        const ref = issueRef(event.pull.repo, event.pull.number);
+        const running = logs.filter(({ log }) => log.kind === 'running').length;
+        if (running > 0) {
+            owed.add(ref);
+            if (retry) {
+                continue;
+            }
+        }
         const file = join(deps.dir, ciExcerptName(event.pull));
         try {
             await deps.files.write(file, ciExcerptText(event.pull, logs, deps.now));
         }
         catch (error) {
             lines.push(`FAILED CI LOG ${ref}: ${file} could not be written: ${errorMessage(error)}`);
-            read.push(event);
+            if (retry) {
+                owed.add(ref);
+            }
+            else {
+                read.push(event);
+            }
             continue;
         }
         const unread = failed.length - jobs.length;
-        lines.push(`CI LOG ${ref}: ${jobs.length} failed job log(s) read into ${file}${unread > 0 ? `; ${unread} more left unread (at most ${LOG_READS_PER_RUN} a run)` : ''}`);
-        read.push({ ...event, ci: { file, jobs: logs.map(({ job, log }) => ({ name: job.name, step: log.kind === 'read' ? log.step : undefined })) } });
+        const later = running > 0 ? `; ${running} not out before the run ends, read again at a later run` : '';
+        lines.push(`CI LOG ${ref}: ${jobs.length - running} failed job log(s) read into ${file}${later}${unread > 0 ? `; ${unread} more left unread (at most ${LOG_READS_PER_RUN} a run)` : ''}`);
+        const named = logs.map(({ job, log }) => ({ name: job.name, step: log.kind === 'read' ? log.step : undefined }));
+        read.push({ ...event, ci: { file, jobs: named, ...(owed.has(ref) ? { waiting: true } : {}) } });
     }
-    return { events: read, lines };
+    return { events: read, lines, owed };
 }
 /** A pull request's excerpt file name: one per pull request, its newest failure replacing the last. */
 export function ciExcerptName(pull) {
@@ -67,6 +100,9 @@ export function ciExcerptText(pull, logs, now) {
 }
 function jobSection({ job, log }) {
     const title = `## Job ${JSON.stringify(job.name)}`;
+    if (log.kind === 'running') {
+        return ['', `${title}: its log is not out before the whole run ends; a later sync reads it into this file and says so in the inbox`];
+    }
     if (log.kind === 'failed') {
         return ['', `${title}: its log could not be read: ${log.reason}`];
     }

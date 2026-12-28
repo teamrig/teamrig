@@ -88,6 +88,12 @@ export interface ChildEnvironment {
    */
   readonly folders?: readonly string[];
   /**
+   * The other variables the adapter reads of a run's environment, in none of the groups above. A terminal host may
+   * have teamrig leave out neither these nor those of the other groups but `login`. Left out, the adapter reads no
+   * other.
+   */
+  readonly reads?: readonly string[];
+  /**
    * The variables that start a session in a mode of the host's, such as an experimental one, which a session started
    * in it resumes only in. teamrig records those a session runs with and sets them again when it resumes that
    * session (src/open/host-modes.ts), so a resume from another environment keeps the mode. What is named here lands

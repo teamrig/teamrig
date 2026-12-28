@@ -12,6 +12,7 @@ import { findTeam, openKit, requireConfig, rosterOf, sessionIdOf, teamZone } fro
 import { ownerProofReader, teamProofState } from "../owner-proof-act.js";
 import { refuseUnderParentLock } from "../parent-lock.js";
 import { EXIT, RefusedError } from "../runtime.js";
+import { hiddenVariablesOf } from "../secret-env.js";
 import { credentialFreeHooks } from "../../deploy/hooks.js";
 import { stoppableHooks, stoppableLock, stoppableSleep, stoppedWhileWaiting, unlessStopped, watchStarters } from "../stoppable.js";
 /** The deploy `--targets` asks for, with its `--what` and the command after `--`; undefined for a plain deploy. */
@@ -56,7 +57,7 @@ export async function deploy(args, runtime) {
         const setup = { team, delivery, places, zone, inTeam: (path) => teamPlace(kit.paths, path), focus: config.priorities, ownerApproval: { team: kit.paths.team, owner: config.register.ownerSource, state: await teamProofState(runtime, kit.paths, config) } };
         const ports = {
             git: runtime.mergeGit,
-            hooks: credentialFreeHooks(stoppableHooks(runtime.hooks, stop), delivery.passEnv),
+            hooks: credentialFreeHooks(stoppableHooks(runtime.hooks, stop), delivery.passEnv, await hiddenVariablesOf(runtime, config)),
             files: runtime.files,
             memory: runtime.memory,
             pid: runtime.pid,

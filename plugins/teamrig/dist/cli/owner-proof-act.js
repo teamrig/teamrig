@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { readHostId } from "../core/host-id.js";
+import { OwnerActLog } from "../owner-acts/log.js";
 import { enrolmentRecorded } from "../owner-proof/enrolment.js";
 import { NonceLedger } from "../owner-proof/nonce-store.js";
 import { proveAct } from "../owner-proof/prove.js";
@@ -65,6 +66,20 @@ export async function proveOwnerAct(runtime, paths, config, state, act) {
     // The act id is proveAct's own random UUID: a proof record refuses any other form, which runtime.newId need not give.
     const deps = { state, adapter: runtime.ownerProof(proof.adapter), ledger, clock: runtime.clock, ttlSeconds: proof.ttlSeconds, show };
     return proveAct(deps, { binding: { ...act, hostId } });
+}
+/**
+ * Appends an act the owner's key signed to the team's owner-act log (T7521), once its change is written, so a later
+ * reader can check the config still holds what the owner signed. The nonce ledger then keeps the act too, so a line
+ * the log no longer holds shows; the line goes first, so a run that stops between the two never reads as a lost line.
+ * An act run with the proof off has no proof to keep.
+ */
+export async function recordOwnerAct(runtime, paths, config, ran) {
+    if (ran.outcome.kind !== 'proved')
+        return;
+    const { record } = ran.outcome;
+    const log = new OwnerActLog({ files: runtime.files, mutex: fileLockOf(runtime, paths.ownerActsLock, config.lock) }, paths.ownerActs);
+    await log.append({ at: new Date(ran.at).toISOString(), act: ran.act, ownerProof: record });
+    await ownerProofLedger(runtime, paths, config).keep(record.challenge.nonce, { issuedAt: record.challenge.issuedAt, act: ran.act });
 }
 /**
  * What the owner reads just before the key's prompt (T4758 C6). The prompt itself is not known to name the act, so a

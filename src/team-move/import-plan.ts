@@ -1,6 +1,6 @@
 import { posix, win32 } from 'node:path';
 import { sha256Of } from '../setup/backup.ts';
-import { bundleFilePath, bundleHostFilePath } from './bundle-format.ts';
+import { ABOVE_CONTEXT, ABOVE_RULES, bundleAbovePath, bundleFilePath, bundleHostFilePath } from './bundle-format.ts';
 import type { BundleManifest } from './bundle-manifest.ts';
 import { textOfBytes } from './file-text.ts';
 import { isTokenName, resolveTokens, type FolderNamings } from './path-tokens.ts';
@@ -78,9 +78,21 @@ export interface ImportRefusal {
   readonly reason: string;
 }
 
+/**
+ * A team above an imported one that stayed behind (T5979): what its teams followed from it, with every token resolved.
+ * The import reads it and writes no file of it; `rules` or `context` is undefined when the bundle holds none.
+ */
+export interface PlannedAboveTeam {
+  readonly name: string;
+  readonly parent: string | undefined;
+  readonly rules: string | undefined;
+  readonly context: string | undefined;
+}
+
 export interface ImportPlan {
   readonly teams: readonly PlannedTeam[];
   readonly files: readonly PlannedImportFile[];
+  readonly above: readonly PlannedAboveTeam[];
   readonly tokens: readonly TokenValue[];
   readonly refusals: readonly ImportRefusal[];
   /** The id floor: no task this home numbers after the import may take an id at or below it. */
@@ -94,13 +106,14 @@ function pathRules(platform: NodeJS.Platform): typeof posix {
 }
 
 /**
- * Every bundle entry is a regular file the manifest lists, a team's or an AI CLI's; a link, junction or unlisted
- * file refuses the bundle.
+ * Every bundle entry is a regular file the manifest lists, a team's, an AI CLI's or a team above's; a link, junction
+ * or unlisted file refuses the bundle.
  */
 function checkEntries(input: ImportInput, refuse: Refuse): Map<string, BundleEntry> {
   const listed = new Set([
     ...input.manifest.files.map((file) => bundleFilePath(file.team, file.path)),
     ...input.manifest.hostFiles.map((file) => bundleHostFilePath(file.host, file.kind, file.project, file.path)),
+    ...input.manifest.above.flatMap((team) => team.files.map((file) => bundleAbovePath(team.name, file.path))),
   ]);
   const entries = new Map<string, BundleEntry>();
   for (const entry of input.entries) {
@@ -292,10 +305,14 @@ export class LeftAsWritten {
   }
 }
 
-function planFiles(input: ImportInput, entries: ReadonlyMap<string, BundleEntry>, tokens: readonly TokenValue[], refuse: Refuse): PlannedImportFile[] {
+function planFiles(
+  input: ImportInput,
+  entries: ReadonlyMap<string, BundleEntry>,
+  paths: ReadonlyMap<string, string>,
+  left: LeftAsWritten,
+  refuse: Refuse,
+): PlannedImportFile[] {
   const rules = pathRules(input.platform);
-  const paths = new Map(tokens.map((token) => [token.name, token.path]));
-  const left = new LeftAsWritten();
   const files: PlannedImportFile[] = [];
   for (const file of input.manifest.files) {
     const at = bundleFilePath(file.team, file.path);
@@ -308,10 +325,31 @@ function planFiles(input: ImportInput, entries: ReadonlyMap<string, BundleEntry>
     const target = rules.join(input.folderOf(file.team), ...file.path.split('/'));
     files.push({ team: file.team, path: file.path, target, text: resolved.text, bytes: resolved.bytes, size: resolved.size, sha256: resolved.sha256 });
   }
-  for (const refusal of left.refusals()) {
-    refuse(refusal.subject, refusal.reason);
-  }
   return files;
+}
+
+/** Each team above that stayed behind, its files checked and resolved as a team's are. */
+function planAbove(
+  input: ImportInput,
+  entries: ReadonlyMap<string, BundleEntry>,
+  paths: ReadonlyMap<string, string>,
+  left: LeftAsWritten,
+  refuse: Refuse,
+): PlannedAboveTeam[] {
+  return input.manifest.above.map((team) => {
+    const texts = new Map<string, string>();
+    for (const file of team.files) {
+      const at = bundleAbovePath(team.name, file.path);
+      const resolved = resolvedTextEntry(entries, at, file, paths, input.platform, input.namings);
+      if ('problem' in resolved) {
+        refuse(at, resolved.problem);
+        continue;
+      }
+      left.add(resolved, at);
+      texts.set(file.path, resolved.text);
+    }
+    return { name: team.name, parent: team.parent, rules: texts.get(ABOVE_RULES), context: texts.get(ABOVE_CONTEXT) };
+  });
 }
 
 /** The import's plan: refusals first, so a dry run lists everything that stops it at once. */
@@ -323,6 +361,12 @@ export function planImport(input: ImportInput): ImportPlan {
   const entries = checkEntries(input, refuse);
   const teams = planTeams(input, refuse);
   const tokens = planTokens(input, refuse);
-  const files = planFiles(input, entries, tokens, refuse);
-  return { teams, files, tokens, refusals, highestId: input.manifest.highestId };
+  const paths = new Map(tokens.map((token) => [token.name, token.path]));
+  const left = new LeftAsWritten();
+  const files = planFiles(input, entries, paths, left, refuse);
+  const above = planAbove(input, entries, paths, left, refuse);
+  for (const refusal of left.refusals()) {
+    refuse(refusal.subject, refusal.reason);
+  }
+  return { teams, files, above, tokens, refusals, highestId: input.manifest.highestId };
 }

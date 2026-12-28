@@ -8,7 +8,7 @@ import type { ProcessInfo } from '../open/session-processes.ts';
 import { askFileOf } from '../mod/clear-hand.ts';
 import { ClearAsks, clearAskDir } from '../refresh/clear-asks.ts';
 import { RefreshStore } from '../refresh/store.ts';
-import { APP, AUTO_RESTART_TEAM, CLAUDE_SESSION, CliHarness, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
+import { APP, AUTO_RESTART_TEAM, CLAUDE_SESSION, CliHarness, HIDING_HOSTS, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { FakeProcesses, NO_POWERSHELL } from '../testing/fake-processes.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
@@ -133,6 +133,13 @@ describe('teamrig restart', () => {
     assert.deepEqual([processes.fed[0]?.env['GH_TOKEN'], processes.fed[0]?.env['NPM_TOKEN']], [undefined, 'not-a-real-credential']);
   });
 
+  it('runs refresh.endCommand without the variables a pinned terminal host says hold its secret', async () => {
+    const { kit, processes } = await armed(true, { ...TEAM, ...HIDING_HOSTS, refresh: { autoRestart: true, endCommand: ['node', 'end.cjs'] } });
+    const env = { TERM_CHANNEL: 'not-a-real-secret', TERM: 'xterm' };
+    assert.equal((await kit.run(RESTART_ALPHA, { sessionProcesses: processes, platform: 'win32', env })).code, EXIT.ok);
+    assert.deepEqual([processes.fed[0]?.env['TERM_CHANNEL'], processes.fed[0]?.env['TERM']], [undefined, 'xterm']);
+  });
+
   it("restarts the lead by default and cancels a member's restart, the default automatic restart being on for the lead only", async () => {
     const lead = await armed(true, TEAM, null, 'lead');
     const restarted = await lead.kit.run(['restart', 'lead', '--team', 'app', '--at', AT, '--project', APP], { sessionProcesses: lead.processes, platform: 'win32' });
@@ -181,6 +188,73 @@ describe('teamrig restart', () => {
     const result = await kit.run(RESTART_ALPHA, { sessionProcesses: processes, platform: 'win32', files });
     assert.deepEqual(result, { code: EXIT.ok, stdout: ['RESTARTED app-alpha in the same tab'], stderr: ['WARN the restart log was not written: EACCES: permission denied'] });
     assert.deepEqual(processes.ends, [{ pid: CLAUDE.pid, how: 'ask' }]);
+  });
+
+  /** Runs the restart of `session` while its tab holds each ask for `why`, a helper that ends after 3 hours. */
+  async function heldByHelper(session: string, config: JsonRecord, why: string): Promise<CliHarness> {
+    const { kit, store, processes } = await armed(true, config, null, session);
+    const asks = new ClearAsks(kit.files, clearAskDir(KIT));
+    const since = kit.clock.now();
+    const sleep = async (ms: number): Promise<void> => {
+      await kit.clock.sleep(ms);
+      if ((await asks.ask(CLAUDE_SESSION)) === undefined) {
+        return;
+      }
+      if (kit.clock.now() - since < 3 * 3_600_000) {
+        await asks.hold(CLAUDE_SESSION, why, since);
+      } else if (await asks.claim(CLAUDE_SESSION)) {
+        await store.clearRestart(session);
+        await store.setState(session, { phase: 'refreshed', task: 'T3', at: AT });
+      }
+    };
+    const result = await kit.run(['restart', session, '--team', 'app', '--at', AT, '--project', APP], { sessionProcesses: processes, platform: 'win32', sleep });
+    assert.deepEqual([result.code, result.stderr], [EXIT.ok, []]);
+    return kit;
+  }
+
+  /** The lines of a session's inbox. */
+  function inboxLines(kit: CliHarness, session: string): readonly string[] {
+    return (kit.files.get(join(TEAM_HOME, 'state', 'inbox', `${session}.md`)) ?? '').split('\n').filter((line) => line !== '');
+  }
+
+  it("tells the session's own leader once that a helper holds its refresh past 2 hours, by default", async () => {
+    const why = '1 agent of this session still live: Explore running "Find the band"';
+    const led = { ...AUTO_RESTART_TEAM, leads: { bravo: ['alpha'] } };
+    for (const { session, config, leader } of [
+      { session: 'alpha', config: AUTO_RESTART_TEAM, leader: 'lead' },
+      { session: 'alpha', config: led, leader: 'bravo' },
+      { session: 'lead', config: AUTO_RESTART_TEAM, leader: 'lead' },
+    ]) {
+      const kit = await heldByHelper(session, config, why);
+      const [line, ...more] = inboxLines(kit, leader);
+      assert.deepEqual(more, [], `${session} to ${leader}`);
+      assert.match(line ?? '', new RegExp(`teamrig: app-${session}'s refresh is held since \\d\\d:\\d\\d \\S+, past refresh\\.helperHoldMaxMinutes \\(120 min\\): ${why}\\. Its restart still waits`));
+      assert.deepEqual(['lead', 'alpha', 'bravo'].filter((id) => id !== leader).flatMap((id) => inboxLines(kit, id)), [], 'nobody else');
+    }
+  });
+
+  it("leaves the helpers' descriptions out of a line the secret check refuses", async () => {
+    const token = ['xoxb', '-', '1'.repeat(12), '-abc'].join('');
+    const kit = await heldByHelper('alpha', AUTO_RESTART_TEAM, `1 agent of this session still live: Explore running "try ${token}"`);
+    const lines = inboxLines(kit, 'lead');
+    assert.equal(lines.length, 1);
+    assert.match(lines[0] ?? '', /\(120 min\): 1 agent of this session still live\. Its restart still waits/);
+    assert.equal(lines[0]?.includes(token), false);
+  });
+
+  it('tells nobody with refresh.helperHoldMaxMinutes 0', async () => {
+    const { kit, processes } = await armed(true, { ...TEAM, refresh: { autoRestart: true, helperHoldMaxMinutes: 0 } });
+    const asks = new ClearAsks(kit.files, clearAskDir(KIT));
+    const since = kit.clock.now();
+    const sleep = async (ms: number): Promise<void> => {
+      await kit.clock.sleep(ms);
+      if ((await asks.ask(CLAUDE_SESSION)) !== undefined) {
+        await asks.hold(CLAUDE_SESSION, 'a helper', since);
+      }
+    };
+    const result = await kit.run(RESTART_ALPHA, { sessionProcesses: processes, platform: 'win32', sleep });
+    assert.match(result.stdout[0] ?? '', /^FAILED the restart of app-alpha: it stayed busy for 60 minutes/);
+    assert.deepEqual(inboxLines(kit, 'lead'), []);
   });
 
   it('refuses a time that is not one', async () => {

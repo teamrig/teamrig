@@ -204,6 +204,20 @@ const STARTS: ReadonlyMap<string, (args: readonly ShellWord[], shells: NamedShel
   ['uv', (args: readonly ShellWord[]) => wordsOf(uvRunWords(args))],
 ]);
 
+/** The options with which a package runner starts its command in each package they pick, so maybe more than once. */
+const NPM_PICKS: ReadonlySet<string> = new Set(['-w', '--workspace', '-ws', '--workspaces']);
+const PER_PACKAGE: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['npx', NPM_PICKS],
+  ['npm', NPM_PICKS],
+  ['pnpm', new Set(['-r', '--recursive', '-F', '--filter'])],
+]);
+
+/** True when the program `name` may start its command once per package; it reads the command's own options too, so it may say so of more. */
+export function startsPerPackage(name: string, args: readonly ShellWord[]): boolean {
+  const picks = PER_PACKAGE.get(name);
+  return picks !== undefined && args.some(({ text }) => picks.has(text.replace(/=.*$/s, '')));
+}
+
 /** The package runners and version managers, by program name (`programName`). */
 export const PACKAGE_STARTERS: ReadonlySet<string> = new Set(STARTS.keys());
 

@@ -1,16 +1,22 @@
 import type { Files } from '../core/files.ts';
-import { isRecord, numberField, stringField, type JsonRecord } from '../core/guards.ts';
+import { isRecord, isStringArray, numberField, stringField, type JsonRecord } from '../core/guards.ts';
 import type { Clock, Mutex } from '../core/lock.ts';
-import { isHex64 } from './challenge-shape.ts';
-import { issueNonce, newNonce, nonceState, pruneNonces, useNonce, type NonceEntry } from './nonces.ts';
+import { instantOf, isHex64 } from './challenge-shape.ts';
+import { issueNonce, keepAct, newNonce, nonceState, pruneNonces, useNonce, type KeptAct, type NonceEntry } from './nonces.ts';
 import type { NonceState } from './verify.ts';
 
 /**
  * The version of the ledger file's shape; a file of another version is refused, never guessed at. Version 2 records
  * the event that spent each nonce; version 1 had only a used mark and was never written outside tests (the proof
- * adapter shipped as none), so it is refused like any other.
+ * adapter shipped as none), so it is refused like any other. Version 3 adds the act a spent nonce signed (T7521).
  */
-export const NONCE_LEDGER_VERSION = 2;
+export const NONCE_LEDGER_VERSION = 3;
+
+/**
+ * The version of a ledger that keeps no act, read and still written as such: an older teamrig reads it until the first
+ * act is kept, and from then on refuses the file instead of dropping that act on its next write.
+ */
+const NO_KEPT_ACT_VERSION = 2;
 
 /** A ledger file teamrig cannot read: every proof is refused while it stays so, since a lost "used" mark is a replay. */
 export class NonceLedgerError extends Error {
@@ -31,6 +37,19 @@ export interface NonceLedgerDeps {
   readonly random?: ((size: number) => Buffer) | undefined;
 }
 
+/** An act the ledger kept, with the nonce that signed it. */
+export interface KeptNonce extends KeptAct {
+  readonly nonce: string;
+}
+
+function keptOf(value: unknown): KeptAct | undefined {
+  if (!isRecord(value)) return undefined;
+  const issuedAt = stringField(value, 'issuedAt');
+  const act = value['act'];
+  if (issuedAt === undefined || instantOf(issuedAt) === undefined || !isStringArray(act) || act.length === 0) return undefined;
+  return { issuedAt, act };
+}
+
 function entryOf(value: unknown): NonceEntry | undefined {
   if (!isRecord(value)) return undefined;
   const nonce = stringField(value, 'nonce');
@@ -39,7 +58,9 @@ function entryOf(value: unknown): NonceEntry | undefined {
   const spentBy = value['spentBy'];
   if (nonce === undefined || !isHex64(nonce) || actDigest === undefined || !isHex64(actDigest)) return undefined;
   if (expires === undefined || !(spentBy === null || (typeof spentBy === 'string' && spentBy.length > 0))) return undefined;
-  return { nonce, actDigest, expires, spentBy };
+  if (!('kept' in value)) return { nonce, actDigest, expires, spentBy };
+  const kept = keptOf(value['kept']);
+  return kept === undefined || spentBy === null ? undefined : { nonce, actDigest, expires, spentBy, kept };
 }
 
 /** The ledger's entries from its file's text; missing text is an empty ledger, anything unreadable throws. */
@@ -51,7 +72,7 @@ export function parseLedger(text: string | undefined, path: string): readonly No
   } catch {
     throw new NonceLedgerError(path, 'not JSON');
   }
-  if (!isRecord(parsed) || parsed['v'] !== NONCE_LEDGER_VERSION) throw new NonceLedgerError(path, 'unknown version');
+  if (!isRecord(parsed) || (parsed['v'] !== NONCE_LEDGER_VERSION && parsed['v'] !== NO_KEPT_ACT_VERSION)) throw new NonceLedgerError(path, 'unknown version');
   const nonces = parsed['nonces'];
   if (!Array.isArray(nonces)) throw new NonceLedgerError(path, 'no nonce list');
   return nonces.map((value: unknown, index) => {
@@ -63,8 +84,15 @@ export function parseLedger(text: string | undefined, path: string): readonly No
 
 /** The ledger file's text. */
 export function ledgerText(entries: readonly NonceEntry[]): string {
-  const nonces: JsonRecord[] = entries.map((each) => ({ nonce: each.nonce, actDigest: each.actDigest, expires: each.expires, spentBy: each.spentBy }));
-  return `${JSON.stringify({ v: NONCE_LEDGER_VERSION, nonces })}\n`;
+  const nonces: JsonRecord[] = entries.map((each) => ({
+    nonce: each.nonce,
+    actDigest: each.actDigest,
+    expires: each.expires,
+    spentBy: each.spentBy,
+    ...(each.kept === undefined ? {} : { kept: { issuedAt: each.kept.issuedAt, act: each.kept.act } }),
+  }));
+  const v = entries.some((each) => each.kept !== undefined) ? NONCE_LEDGER_VERSION : NO_KEPT_ACT_VERSION;
+  return `${JSON.stringify({ v, nonces })}\n`;
 }
 
 /**
@@ -98,10 +126,24 @@ export class NonceLedger {
     });
   }
 
+  /** Keeps the act the spent nonce signed, once its line is in the owner-act log (T7521). */
+  keep(nonce: string, kept: KeptAct): Promise<void> {
+    return this.change((entries) => ({ entries: keepAct(entries, nonce, kept), result: undefined }));
+  }
+
   /** What the ledger knows of the nonce, changing nothing: for `verifyRecordedProof` when an approved act runs. */
   read(nonce: string): Promise<NonceState> {
+    return this.look((entries) => nonceState(entries, nonce));
+  }
+
+  /** Every act kept, in the order the nonces were issued, changing nothing: what the owner-act log must still hold. */
+  keptActs(): Promise<readonly KeptNonce[]> {
+    return this.look((entries) => entries.flatMap(({ nonce, kept }) => (kept === undefined ? [] : [{ nonce, issuedAt: kept.issuedAt, act: kept.act }])));
+  }
+
+  private look<T>(ask: (entries: readonly NonceEntry[]) => T): Promise<T> {
     const { files, mutex, clock, path, graceMs } = this.deps;
-    return mutex.run(async () => nonceState(pruneNonces(parseLedger(await files.read(path), path), clock.now(), graceMs), nonce));
+    return mutex.run(async () => ask(pruneNonces(parseLedger(await files.read(path), path), clock.now(), graceMs)));
   }
 
   private change<T>(step: (entries: readonly NonceEntry[]) => { readonly entries: readonly NonceEntry[]; readonly result: T }): Promise<T> {

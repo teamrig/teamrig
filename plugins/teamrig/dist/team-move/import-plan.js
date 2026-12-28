@@ -1,19 +1,20 @@
 import { posix, win32 } from 'node:path';
 import { sha256Of } from "../setup/backup.js";
-import { bundleFilePath, bundleHostFilePath } from "./bundle-format.js";
+import { ABOVE_CONTEXT, ABOVE_RULES, bundleAbovePath, bundleFilePath, bundleHostFilePath } from "./bundle-format.js";
 import { textOfBytes } from "./file-text.js";
 import { isTokenName, resolveTokens } from "./path-tokens.js";
 function pathRules(platform) {
     return platform === 'win32' ? win32 : posix;
 }
 /**
- * Every bundle entry is a regular file the manifest lists, a team's or an AI CLI's; a link, junction or unlisted
- * file refuses the bundle.
+ * Every bundle entry is a regular file the manifest lists, a team's, an AI CLI's or a team above's; a link, junction
+ * or unlisted file refuses the bundle.
  */
 function checkEntries(input, refuse) {
     const listed = new Set([
         ...input.manifest.files.map((file) => bundleFilePath(file.team, file.path)),
         ...input.manifest.hostFiles.map((file) => bundleHostFilePath(file.host, file.kind, file.project, file.path)),
+        ...input.manifest.above.flatMap((team) => team.files.map((file) => bundleAbovePath(team.name, file.path))),
     ]);
     const entries = new Map();
     for (const entry of input.entries) {
@@ -166,10 +167,8 @@ export class LeftAsWritten {
         return [...this.#first.values()];
     }
 }
-function planFiles(input, entries, tokens, refuse) {
+function planFiles(input, entries, paths, left, refuse) {
     const rules = pathRules(input.platform);
-    const paths = new Map(tokens.map((token) => [token.name, token.path]));
-    const left = new LeftAsWritten();
     const files = [];
     for (const file of input.manifest.files) {
         const at = bundleFilePath(file.team, file.path);
@@ -182,10 +181,24 @@ function planFiles(input, entries, tokens, refuse) {
         const target = rules.join(input.folderOf(file.team), ...file.path.split('/'));
         files.push({ team: file.team, path: file.path, target, text: resolved.text, bytes: resolved.bytes, size: resolved.size, sha256: resolved.sha256 });
     }
-    for (const refusal of left.refusals()) {
-        refuse(refusal.subject, refusal.reason);
-    }
     return files;
+}
+/** Each team above that stayed behind, its files checked and resolved as a team's are. */
+function planAbove(input, entries, paths, left, refuse) {
+    return input.manifest.above.map((team) => {
+        const texts = new Map();
+        for (const file of team.files) {
+            const at = bundleAbovePath(team.name, file.path);
+            const resolved = resolvedTextEntry(entries, at, file, paths, input.platform, input.namings);
+            if ('problem' in resolved) {
+                refuse(at, resolved.problem);
+                continue;
+            }
+            left.add(resolved, at);
+            texts.set(file.path, resolved.text);
+        }
+        return { name: team.name, parent: team.parent, rules: texts.get(ABOVE_RULES), context: texts.get(ABOVE_CONTEXT) };
+    });
 }
 /** The import's plan: refusals first, so a dry run lists everything that stops it at once. */
 export function planImport(input) {
@@ -196,6 +209,12 @@ export function planImport(input) {
     const entries = checkEntries(input, refuse);
     const teams = planTeams(input, refuse);
     const tokens = planTokens(input, refuse);
-    const files = planFiles(input, entries, tokens, refuse);
-    return { teams, files, tokens, refusals, highestId: input.manifest.highestId };
+    const paths = new Map(tokens.map((token) => [token.name, token.path]));
+    const left = new LeftAsWritten();
+    const files = planFiles(input, entries, paths, left, refuse);
+    const above = planAbove(input, entries, paths, left, refuse);
+    for (const refusal of left.refusals()) {
+        refuse(refusal.subject, refusal.reason);
+    }
+    return { teams, files, above, tokens, refusals, highestId: input.manifest.highestId };
 }

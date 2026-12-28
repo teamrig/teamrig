@@ -46,6 +46,8 @@ export interface ClearanceRequest {
   readonly zone: TimeZone;
   /** When the step first joined the lock's line (epoch ms), for a run that took it over: it keeps that place (T7748). */
   readonly arrivedAt?: number;
+  /** The detached run the step runs in, carried by its ticket and lock (`StepAsk.run`); unset for a step run in a tab. */
+  readonly run?: string;
 }
 
 export interface ClearancePorts {
@@ -95,7 +97,13 @@ export async function takeWhenClear(readiness: (phase: ClearancePhase) => Promis
       Math.max(0, deadline - clock.now()),
       request.pollMs,
       (holder, ahead, arrivedAfter) => request.onWait({ cause: causeOfLockWait(holder), text: `the host lock: ${waitText(holder, ahead, request.zone, arrivedAfter)}` }),
-      { request: request.line, exclusive: true, outlastRunning: true, ...(request.arrivedAt === undefined ? {} : { arrivedAt: request.arrivedAt }) },
+      {
+        request: request.line,
+        exclusive: true,
+        outlastRunning: true,
+        ...(request.arrivedAt === undefined ? {} : { arrivedAt: request.arrivedAt }),
+        ...(request.run === undefined ? {} : { run: request.run }),
+      },
     );
     if (taking.kind === 'busy') {
       return { kind: 'gaveUp', reason: busyText(taking.holder, request.zone) };

@@ -1,7 +1,7 @@
 import { isNonNegativeInteger, isRecord, isStringArray, stringField } from "../core/guards.js";
 import { ID_PATTERN, ID_RULE } from "../core/ids.js";
 import { HOST_MOVE_KINDS, isHostMoveKind } from "../ports/host/move-files.js";
-import { BUNDLE_MANIFEST, bundleHostFolder, isProjectSegment, WRITER_FIELD } from "./bundle-format.js";
+import { ABOVE_CONTEXT, ABOVE_RULES, BUNDLE_MANIFEST, bundleAboveFolder, bundleHostFolder, isProjectSegment, WRITER_FIELD, } from "./bundle-format.js";
 import { isTokenName } from "./path-tokens.js";
 /** A Windows device name, which a file name opens as the device whatever its extension or trailing spaces. */
 const DEVICE_NAME = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])\s*(?:\..*)?$/i;
@@ -188,6 +188,60 @@ function hostFilesOf(value) {
     }
     return ok(files);
 }
+function aboveFilesOf(value, place) {
+    if (!Array.isArray(value)) {
+        return fail(`"above" holds ${place} with no list of files`);
+    }
+    const files = [];
+    for (const entry of value) {
+        const path = isRecord(entry) ? stringField(entry, 'path') : undefined;
+        if (!isRecord(entry) || (path !== ABOVE_RULES && path !== ABOVE_CONTEXT)) {
+            return fail(`"above" holds a file of ${place} that is neither ${ABOVE_RULES} nor ${ABOVE_CONTEXT}`);
+        }
+        if (files.some((file) => file.path === path)) {
+            return fail(`"above" names file ${path} of ${place} twice`);
+        }
+        const size = entry['size'];
+        const sha256 = stringField(entry, 'sha256');
+        if (!isNonNegativeInteger(size) || sha256 === undefined || !SHA256.test(sha256)) {
+            return fail(`file ${path} of ${place} has no size or sha256`);
+        }
+        files.push({ path, size, sha256 });
+    }
+    return ok(files);
+}
+/** The manifest's teams above that stay behind: none when the field is absent, as in a bundle before format 5. */
+function aboveOf(value, teams) {
+    if (value === undefined) {
+        return ok([]);
+    }
+    if (!Array.isArray(value)) {
+        return fail('"above" is no list of teams');
+    }
+    const above = [];
+    for (const entry of value) {
+        const name = isRecord(entry) ? stringField(entry, 'name') : undefined;
+        if (!isRecord(entry) || name === undefined || !ID_PATTERN.test(name)) {
+            return fail(`"above" holds an entry with no team id (${ID_RULE})`);
+        }
+        const parent = entry['parent'];
+        if (parent !== undefined && (typeof parent !== 'string' || !ID_PATTERN.test(parent))) {
+            return fail(`"above" holds team ${name}, whose "parent" is no team id (${ID_RULE})`);
+        }
+        if (teams.some((team) => team.name === name)) {
+            return fail(`"above" names team ${name}, which "teams" holds`);
+        }
+        if (above.some((team) => team.name === name)) {
+            return fail(`"above" names team ${name} twice`);
+        }
+        const files = aboveFilesOf(entry['files'], bundleAboveFolder(name));
+        if (!files.ok) {
+            return files;
+        }
+        above.push({ name, parent, files: files.value });
+    }
+    return ok(above);
+}
 /**
  * The manifest `readManifest` read, checked field by field: a field missing or of the wrong shape refuses the
  * bundle and names the field, as does any file path `bundlePathProblem` refuses.
@@ -214,6 +268,19 @@ export function parseBundleManifest(format, manifest) {
     if (!hostFiles.ok) {
         return refused(hostFiles.problem);
     }
+    const above = aboveOf(manifest['above'], teams.value);
+    if (!above.ok) {
+        return refused(above.problem);
+    }
     const writer = stringField(manifest, WRITER_FIELD);
-    return ok({ format, writer, teams: teams.value, highestId, tokens: [...tokens], files: files.value, hostFiles: hostFiles.value });
+    return ok({
+        format,
+        writer,
+        teams: teams.value,
+        highestId,
+        tokens: [...tokens],
+        files: files.value,
+        hostFiles: hostFiles.value,
+        above: above.value,
+    });
 }

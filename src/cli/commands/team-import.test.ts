@@ -61,6 +61,8 @@ interface BundleShape {
   readonly hosts?: readonly BundledHostFile[];
   /** The bundle format the manifest names; 1 by default. */
   readonly format?: number;
+  /** The files of the parent that stayed behind, by name; with none the manifest has no "above", as before format 5. */
+  readonly above?: Readonly<Record<string, string>>;
 }
 
 /** An AI CLI's file in the bundle, under its host, kind and project's place. */
@@ -85,6 +87,11 @@ function hostManifestLine(file: BundledHostFile): JsonRecord {
   return { host: file.host, kind: file.kind, ...(file.project === undefined ? {} : { project: file.project }), path: file.path, size: bytes.length, sha256: sha256Of(bytes) };
 }
 
+function aboveManifestLine([path, text]: [string, string]): JsonRecord {
+  const bytes = Buffer.from(text, 'utf8');
+  return { path, size: bytes.length, sha256: sha256Of(bytes) };
+}
+
 /** A tree with the schema beside the CLI and a bundle of team `shop`, each file as the manifest names it. */
 async function withBundle(shape: BundleShape = {}): Promise<CliHarness> {
   return bundleInto(await treeHarness(shape.root), shape);
@@ -105,6 +112,7 @@ async function bundleInto(kit: CliHarness, shape: BundleShape = {}): Promise<Cli
       return { team: 'shop', path: file.path, size: bytes.length, sha256: sha256Of(bytes), ...(file.bytes === undefined ? {} : { binary: true }) };
     }),
     ...(shape.hosts === undefined ? {} : { hostFiles: shape.hosts.map(hostManifestLine) }),
+    ...(shape.above === undefined ? {} : { above: [{ name: shape.parent, files: Object.entries(shape.above).map(aboveManifestLine) }] }),
   };
   await kit.files.write(join(BUNDLE, BUNDLE_MANIFEST), JSON.stringify(manifest));
   for (const file of files) {
@@ -113,6 +121,9 @@ async function bundleInto(kit: CliHarness, shape: BundleShape = {}): Promise<Cli
     } else {
       await kit.files.writeBytes(onDiskOf(file.path), file.bytes, false);
     }
+  }
+  for (const [path, text] of Object.entries(shape.above ?? {})) {
+    await kit.files.write(join(BUNDLE, 'above', shape.parent ?? '', path), text);
   }
   for (const file of shape.hosts ?? []) {
     await kit.files.write(hostOnDiskOf(file), file.text);
@@ -230,6 +241,14 @@ describe('teamrig team import', () => {
     assert.ok(startingWith(result, 'DETACH ').length > 0, printed(result));
   });
 
+  it('names a team above that stayed behind, and carries its rules and week keys into the detach (T5979)', async () => {
+    const above = { 'rules.md': '- Ship on Fridays only.\n', 'context.json': JSON.stringify({ ruleConflicts: [], budget: { weeklyLimitW: 2_000_000 } }) };
+    const result = await importOf(await withBundle({ parent: 'gone', format: 5, above }));
+    assert.deepEqual(startingWith(result, 'REFUSED '), [], printed(result));
+    assert.deepEqual(startingWith(result, 'ABOVE '), ['ABOVE gone: stayed behind; the bundle holds its rules, kept rules and week keys']);
+    assert.ok(startingWith(result, 'DETACH ').some((line) => line.includes('weeklyLimitW')), printed(result));
+  });
+
   it('refuses a session that is not the lead', async () => {
     const result = await importOf(await withBundle(), [], 'alpha');
     assert.equal(result.code, EXIT.refused, printed(result));
@@ -267,6 +286,15 @@ describe('teamrig team import', () => {
     assert.match(result.stdout[0] ?? '', /^BUNDLE .+: format 2, /);
     assert.deepEqual(startingWith(result, 'WROTE '), ['WROTE shop: 2 file(s) and state/imported.json']);
     assert.deepEqual(await kit.files.readBytes(join(teamHomeOf('shop'), 'notes', 'shot.png')), IMAGE_BYTES);
+  });
+
+  it('imports a format-4 bundle of a team whose parent stayed behind, which names no team above (T5979)', async () => {
+    const kit = await withBundle({ parent: 'gone', format: 4 });
+    const result = await importOf(kit, ['--yes', '--manifest-sha', await manifestShaOf(kit)]);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.match(result.stdout[0] ?? '', /^BUNDLE .+: format 4, /);
+    assert.deepEqual(startingWith(result, 'ABOVE '), []);
+    assert.equal(startingWith(result, 'WROTE ').length, 1, printed(result));
   });
 
   it('carries a ~ path key as written, with no token, and the new home reads it from its own folder', async () => {

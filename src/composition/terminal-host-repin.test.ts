@@ -173,6 +173,18 @@ describe('terminalHostOps.serves', () => {
     assert.deepEqual((await readdir(dir)).sort(), [pin.sha256, `${pin.sha256}.json`]);
   });
 
+  it('tells the variables the host says hold a secret, unchecked, and what of them it could not read', async () => {
+    const { root, dir, ops } = await place();
+    const answered = async (version: string, secretEnv: unknown): Promise<unknown> => {
+      const pin = await install(root, version, { 'host.mjs': program(JSON.stringify({ interface: '1.0', requests: [], interfaces: ['1.0'], seesDraft: true, secretEnv })) });
+      return await ops.serves(dir, pin);
+    };
+    const serves = { kind: 'serves', interfaces: ['1.0'], requests: [], compatible: true };
+    assert.deepEqual(await answered('1.4.0', ['TERM_KEY', 'PATH']), { ...serves, secretEnv: ['TERM_KEY', 'PATH'] });
+    assert.deepEqual(await answered('1.4.1', ['TERM_KEY', 1]), { ...serves, secretEnv: ['TERM_KEY'], secretEnvUnread: '1 item of secretEnv that is no text' });
+    assert.deepEqual(await answered('1.4.2', 'TERM_KEY'), { ...serves, secretEnvUnread: 'secretEnv, which is no list' });
+  });
+
   it('tells a host of another major as incompatible, and one that fails with why', async () => {
     const { root, dir, ops } = await place();
     const other = await install(root, '2.0.0', { 'host.mjs': capable(['2.0'], ['open']) });

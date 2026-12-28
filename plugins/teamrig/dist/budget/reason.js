@@ -17,7 +17,6 @@ const SECURITY_SKILL = /^(?:security-|teamrig:security$)/;
 // The plugin's own intake skill: a repository's wrapper of it (teamrig's dev-*) runs it, so naming one here would tie
 // shipped code to one repository.
 const OUTSIDE_PR_SKILLS = new Set(['teamrig:intake']);
-const HANDOVER_TOOLS = new Set(['Read', 'Edit', 'Write']);
 /** The `teamrig exec` verbs of the security reviewer's verdict. */
 const SECURITY_VERDICTS = new Set(['approve', 'refuse', 'escalate']);
 const PR_REVIEW_VERBS = new Set(['view', 'diff', 'review', 'checkout']);
@@ -119,11 +118,11 @@ function runReasonOf(run, context) {
     return touchesHandover(run) ? 'refresh' : undefined;
 }
 function toolReasonsOf(tool, context) {
-    if (tool.name === 'Skill') {
+    if (tool.kind === 'skill') {
         const skill = tool.skill ?? '';
         return skill === 'teamrig:approvals' ? ['review:lead-approval'] : SECURITY_SKILL.test(skill) ? ['review:security'] : OUTSIDE_PR_SKILLS.has(skill) ? ['review:outside-pr'] : [];
     }
-    if (HANDOVER_TOOLS.has(tool.name)) {
+    if (tool.kind === 'read' || tool.kind === 'edit') {
         return tool.path !== undefined && HANDOVER_PATH.test(tool.path) ? ['refresh'] : [];
     }
     return shellRunsOf(tool).flatMap((run) => {

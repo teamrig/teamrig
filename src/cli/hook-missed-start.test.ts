@@ -9,6 +9,7 @@ import { APP, CLAUDE_SESSION, CliHarness, TEAM, TEAM_HOME, type CliResult } from
 
 const LOG = join(TEAM_HOME, 'state', 'session-log.jsonl');
 const SESSIONS = join(TEAM_HOME, 'state', 'sessions');
+const HINTS = join(TEAM_HOME, 'state', 'bind-hints.jsonl');
 const AS_ALPHA = { TEAMRIG_SESSION: 'alpha' };
 const MISSED = "this tab's start hook did not run";
 
@@ -46,6 +47,18 @@ describe('a prompt in a reopened tab whose start hook did not run (T7644)', () =
     assert.equal(record?.hostSession, CLAUDE_SESSION);
     kit.clock.advance(60_000);
     assert.ok(!promptContext(await prompt(kit, 'and again')).includes(MISSED), 'the second prompt gives no start');
+  });
+
+  it('records the session on its tab though an earlier prompt, cut at its timeout, marked the start given (T7807)', async () => {
+    const kit = await reopened();
+    // The first prompt's hook marked its once-only hint, then was cut before the start it was building wrote a record.
+    await kit.files.write(HINTS, `${JSON.stringify({ v: 1, claudeSession: CLAUDE_SESSION, reason: 'missed-start 2030-01-08T09:59:00.000Z', at: '2030-01-08T09:59:40.000Z' })}\n`);
+    const result = await prompt(kit, 'carry on');
+    assert.equal(result.code, 0, result.stderr.join('\n'));
+    const record = await new SessionRecordStore(kit.files, { sessions: SESSIONS }).read('alpha');
+    assert.equal(record?.claudePid, 6900);
+    assert.equal(record?.hostSession, CLAUDE_SESSION);
+    assert.ok(!promptContext(result).includes(MISSED), 'the start the hint gave is not given twice');
   });
 
   it('gives none when the tab recorded a start after the close', async () => {

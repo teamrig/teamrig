@@ -77,7 +77,8 @@ import {
  * counts `refresh.countdownSeconds` down, with `1: Refresh now` (the next ask is claimed, unless a draft or a live
  * helper holds it) and `2: Hold 10 min`, which a bare digit in an empty prompt box presses. Through every hold before
  * the count the band shows what holds the /clear, and the time the person's own hold has left, with the same
- * buttons but no digits, which stay the person's. A helper's hold says since when; once the runner gave up on a
+ * buttons but no digits, which stay the person's. A helper's hold says since when, and with
+ * `refresh.helperHoldAction` `clear` when the /clear runs even so; once the runner gave up on a
  * helper that still lives, the band says so, with no button, until the helper ends, a turn or prompt starts or the
  * tab has a new session. The band's value is the session's `band` (types/index.d.ts), written each time what it
  * draws changes, so the drawing redraws.

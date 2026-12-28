@@ -1,3 +1,4 @@
+import { SECRET_ENV_LIMITS } from "../core/secret-env-limits.js";
 /**
  * Bounds on config values: the parser enforces them and the JSON schema states them. For the values
  * the core rule pack prints, the pack's budget test renders their extremes, so the always-loaded
@@ -122,6 +123,8 @@ export const CONFIG_LIMITS = {
     maxBytesPerHook: { min: 100_000, max: 100_000_000 },
     budgetResets: { maxItems: 20 },
     budgetResetCount: { min: 1, max: 20 },
+    /** 0 turns the cap off; a day at most, as long as a restart its helpers hold waits. */
+    refreshHelperHoldMinutes: { min: 0, max: 1440 },
     hiringReviewDays: { min: 1, max: 90 },
     hiringResumeMaxTokens: { min: 10_000, max: 1_000_000 },
     hiringResumeMaxIdleDays: { min: 1, max: 90 },
@@ -246,13 +249,14 @@ export const CONNECTOR_LIMITS = {
     maxConnectors: 16,
     idPattern: /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/,
 };
-/** Bounds on `terminalHosts`: how many outside hosts a team pins, a host's name, its sha256 and its arguments. */
+/** Bounds on `terminalHosts`: how many outside hosts a team pins, a host's name, its sha256, its arguments and its list of secret variables. */
 export const TERMINAL_HOST_LIMITS = {
     maxHosts: 8,
     namePattern: /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/,
     sha256Pattern: /^[0-9a-f]{64}$/,
     maxArgs: 32,
     argMaxLength: 1024,
+    maxSecretEnv: SECRET_ENV_LIMITS.names,
 };
 /** Bounds on `licenses`: a license name with its `!` and exception, how many packages it takes, a `name@version` and its reason. */
 export const LICENSE_LIMITS = {

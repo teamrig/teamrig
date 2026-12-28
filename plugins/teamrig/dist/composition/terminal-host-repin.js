@@ -79,8 +79,16 @@ export function terminalHostOps(ports) {
             if (answer.kind !== 'known') {
                 return { kind: 'failed', why: answer.why };
             }
-            const { interfaces, requests } = answer.capabilities;
-            return { kind: 'serves', interfaces, requests, compatible: speaksOurMajor(answer.capabilities) };
+            const { capabilities, secretEnvUnread } = answer;
+            const { interfaces, requests, secretEnv } = capabilities;
+            return {
+                kind: 'serves',
+                interfaces,
+                requests,
+                compatible: speaksOurMajor(capabilities),
+                ...(secretEnv === undefined ? {} : { secretEnv }),
+                ...(secretEnvUnread === undefined ? {} : { secretEnvUnread }),
+            };
         },
         prune,
     };

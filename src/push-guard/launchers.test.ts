@@ -186,6 +186,26 @@ describe('launch: programs and wrappers', () => {
     }
   });
 
+  it('says when a launcher brings the git config of another user or another system', () => {
+    const rows: readonly (readonly [boolean, ShellDialect, readonly string[]])[] = [
+      [true, 'bash', ['sudo git push', 'su bob -c "git push"', 'wsl git push', 'wsl --cd /srv -- git push', 'chroot /srv/root git push', 'nsenter -t 1 -a git push', 'env X=1 wsl git push']],
+      [true, 'bash', ['setpriv --reuid 1000 git push', 'setpriv --ruid=1000 git push', 'setpriv --nnp --euid=1000 git push', 'setpriv --reui=1000 git push', 'setpriv --reset-env git push']],
+      [true, 'bash', ['systemd-run git push', 'systemd-run --uid=1000 git push', 'systemd-run --user --uid 1000 git push', 'systemd-run --user -M web git push', 'systemd-run --user --capsule=x git push', 'systemd-run -H web git push']],
+      [false, 'bash', ['git push', 'env X=1 git push', 'setpriv --nnp git push', 'setpriv --regid=1000 --clear-groups git push', 'systemd-run --user git push', 'systemd-run --user --wait -d git push']],
+      [true, 'powershell', ['Start-Process git push -Credential $c', 'Start-Process -Cred $c git push', 'saps git push -Verb RunAs', 'start -verb runas git push', 'Start-Process git push -Verb:RunAs', 'Start-Process git push -Verb $v', 'wsl git push']],
+      [false, 'powershell', ['Start-Process git push -Wait', 'Start-Process -Verb Open git push', 'Start-Process git push -Verb:Open', 'Start-Process git -ArgumentList push -NoNewWindow', 'Start-Process git push -WorkingDirectory credential']],
+      [true, 'cmd', ['wsl git push', 'start wsl git push']],
+      [false, 'cmd', ['start git push']],
+    ];
+    for (const [expected, dialect, lines] of rows) {
+      for (const line of lines) {
+        const launched = launch(parseShell(line, dialect).commands[0]?.words ?? [], dialect);
+        assert.ok(launched.kind === 'program' || launched.kind === 'script', line);
+        assert.equal(launched.otherConfig, expected, line);
+      }
+    }
+  });
+
   it('keeps a teamrig runner opaque when a word before its first literal -- is only known when it runs (T5346)', () => {
     const unknownStart = 'opaque: where the command teamrig runs starts is only known when it runs';
     const rows = [

@@ -13,6 +13,7 @@ import type { TaskStatus } from '../register/model.ts';
 import { planOrder, type TaskTree, type WaitingOnYou } from '../register/tree.ts';
 import { aheadText, formatShortTask, formatTask, formatWaitingOnYou, type PlacedRow } from '../register/views.ts';
 import { formatSkillFlag, type SkillFlag } from '../skills/lint.ts';
+import { formatHeldFlag, type HeldFlag } from './restart-held-check.ts';
 import { coveredHeading, coveredRow, unownedHeading, unownedRow, type CoveredWarning, type UnownedWarning } from './unowned.ts';
 
 /**
@@ -61,10 +62,13 @@ export interface CheckReport {
   readonly hires: readonly HireFlag[];
   /** The duty flags: a role's recurring job come due (src/core/duty.ts); printed only when there are some. */
   readonly duties: readonly DutyFlag[];
+  /** The own team's sessions whose refresh their live helpers hold past the cap (RESTART-HELD); printed only when there are some. */
+  readonly held: readonly HeldFlag[];
   /**
    * The warnings no session owns (src/cli/unowned.ts): doctor's context-size, context-lists, allow-wide and deny-missing findings,
-   * the skill flags with no owner on the team, the idle pass's FLEET-STALE, a repository's SECRET-HOOK and STAMP-HOOK, SECRET-GUARD-OFF
-   * and the five-hour window's FIVE-HOUR; they go to the lead, printed only when there are some.
+   * the skill flags with no owner on the team, the idle pass's FLEET-STALE, a repository's SECRET-HOOK and STAMP-HOOK, SECRET-GUARD-OFF,
+   * the owner-gated config no signed act accounts for (OWNER-GATE-UNPROVEN) and the five-hour window's FIVE-HOUR; they go to
+   * the lead, printed only when there are some.
    */
   readonly unowned: readonly UnownedWarning[];
   /** The warnings no session owns that an open task already covers (#814), printed apart, naming the task, and never told to the lead. */
@@ -95,6 +99,7 @@ export function sessionCheck(report: CheckReport, session: string, tree: Pick<Le
  * order (T782). An UNTRIAGED flag is its task's leader's to act on, so it stays off the task owner's own report. The
  * scope names the session and its group, so the CHECK line says whose flags these are. The warnings no session owns go
  * to the lead, so a narrowed report has none (T951).
+ * A held refresh shows on the session's own report and its sub-lead's, as either may end the helper that holds it.
  */
 export function ownCheck(report: CheckReport, owner: string, group: readonly string[]): CheckReport {
   const owners = new Set([owner, ...group]);
@@ -107,6 +112,7 @@ export function ownCheck(report: CheckReport, owner: string, group: readonly str
     skills: report.skills.filter((flag) => flag.owner === owner),
     hires: report.hires.filter((flag) => flag.session === owner),
     duties: report.duties.filter((flag) => flag.session === owner),
+    held: report.held.filter((flag) => owners.has(flag.session)),
     unowned: [],
     covered: [],
     decisions: report.decisions?.lead === owner ? report.decisions : undefined,
@@ -224,6 +230,11 @@ function dutyLines({ duties }: CheckReport, indent: string): string[] {
   return duties.length === 0 ? [] : [`DUTIES ${duties.length} flag(s)`, ...duties.map((flag) => `${indent}${formatDutyFlag(flag)}`)];
 }
 
+/** Each session's RESTART-HELD line; nothing while no refresh is held past the cap. */
+function heldLines({ held }: CheckReport): string[] {
+  return held.map(formatHeldFlag);
+}
+
 /** The `UNOWNED` heading, naming the lead they go to, then the first `shown` warnings, each with its source; nothing while no warning is unowned. */
 function unownedLines({ unowned, lead }: CheckReport, indent: string, shown: number): string[] {
   return unowned.length === 0 ? [] : [unownedHeading(unowned.length, lead), ...firstOf(unowned.map((warning) => `${indent}${unownedRow(warning)}`), shown)];
@@ -239,7 +250,7 @@ function decisionLines({ decisions }: CheckReport): string[] {
   return decisions === undefined ? [] : checkDecisionLines(decisions.batch, KIT_NAME, decisions.lead, decisions.zone);
 }
 
-/** Each register's `CHECK` line and flags, then the hire flags, the unowned warnings, the lead's due batch of decisions, then the skill flags: every flag, every field. */
+/** Each register's `CHECK` line and flags, then the hire flags, the held refreshes, the unowned warnings, the lead's due batch of decisions, then the skill flags: every flag, every field. */
 function longCheck(report: CheckReport): string[] {
   return [
     ...report.sections.flatMap(({ team, flags, tree }) => [
@@ -248,6 +259,7 @@ function longCheck(report: CheckReport): string[] {
     ]),
     ...hireLines(report, ''),
     ...dutyLines(report, ''),
+    ...heldLines(report),
     ...unownedLines(report, '', report.unowned.length),
     ...coveredLines(report, '', report.covered.length),
     ...decisionLines(report),
@@ -269,7 +281,7 @@ function kindLines(kind: FlagKind, rows: readonly TeamFlag[], shown: number): st
 
 /**
  * The short `check`: one `CHECK` line over every register, then each kind with its count and its first flags in plan
- * order, then every hire flag (at most two per hired session), the unowned warnings and the skill flags the same way as the kinds, with the lead's due batch of decisions between them. Each kind shows MAX_FLAGS_PER_KIND flags, or fewer, the same number for
+ * order, then every hire flag (at most two per hired session), the held refreshes, the unowned warnings and the skill flags the same way as the kinds, with the lead's due batch of decisions between them. Each kind shows MAX_FLAGS_PER_KIND flags, or fewer, the same number for
  * every kind, so the whole fits in SHORT_FORM_CHARS; at one each, lines past the budget give way to a `+N more` line.
  */
 function shortCheck(report: CheckReport): string[] {
@@ -279,13 +291,14 @@ function shortCheck(report: CheckReport): string[] {
     rows: flags.filter(({ flag }) => flag.kind === kind).sort((x, y) => planOrder(x.tree.placeOf(x.flag.task), y.tree.placeOf(y.flag.task))),
   })).filter(({ rows }) => rows.length > 0);
   const teams = report.sections.length > 1 ? ` in ${report.sections.length} team(s)` : '';
-  const hint = flags.length + report.skills.length + report.hires.length + report.duties.length + report.unowned.length + report.covered.length > 0 ? ' (short form; --all for every flag in full)' : '';
+  const hint = flags.length + report.skills.length + report.hires.length + report.duties.length + report.held.length + report.unowned.length + report.covered.length > 0 ? ' (short form; --all for every flag in full)' : '';
   const head = `CHECK ${flags.length} flag(s)${teams}, ${report.scope}${hint}`;
   const linesShowing = (shown: number): string[] => [
     head,
     ...kinds.flatMap(({ kind, rows }) => kindLines(kind, rows, shown)),
     ...hireLines(report, '  '),
     ...dutyLines(report, '  '),
+    ...firstOf(heldLines(report), shown),
     ...unownedLines(report, '  ', shown),
     ...coveredLines(report, '  ', shown),
     ...decisionLines(report),

@@ -887,7 +887,15 @@ not call `teamrig stamp commit`, with the line to add (`teamrig stamp commit "$1
 read is SECRET-HOOK's alone), and SECRET-GUARD-OFF: a secret check turned off, which is the owner's call: `secretGuard.secretReads` or
 `secretGuard.writes` at `allow`, `secretGuard.redact` at `false`, or a Claude Code settings file the team's sessions
 run under (the user's, the project folder's, each `delivery.repos` repository's and its worktrees') that sets
-`disableAllHooks`, which stops every teamrig hook, the secret guard's included, HOOK-DRIFT: a host in the team's
+`disableAllHooks`, which stops every teamrig hook, the secret guard's included, OWNER-GATE-UNPROVEN: while the owner
+proof is on (`owner.proof`), an owner-gated key off its default, or a service role's holder or command, that is not
+what the newest act the owner's key signed left (the newest by when it was signed, wherever its line stands), or a line
+of the team's owner-act log that counts for nothing: its proof does not hold, it copies an act counted already, or it
+was signed at the same instant as another. It also shows a signed act the log no longer holds, while that act still
+decides a key or a role, and an owner-proof nonce ledger that cannot be read. A value set before the key was enrolled
+shows too, until the owner signs it as it stands (`config set`, `roles grant`) or sets it back (the
+`owner.proof.adapter` that `owner enrol` wrote does not show); for a lost act the owner runs the same `config set`,
+`roles grant` or `roles revoke` again, HOOK-DRIFT: a host in the team's
 `hosts` whose hooks live in a file of the person's (Codex CLI's `hooks.json`, `config.toml` and its profiles) where
 `teamrig setup hooks --host <name>` would write anything today: a teamrig handler missing, changed or stale, the file
 gone, or a setting the guards need taken out, so that host's sessions may run unguarded; it is planned afresh at each
@@ -1852,7 +1860,8 @@ Flags:
   repository's owner or a login in `github.owners`, when `wake.enabled`; an outsider's new pull request wakes no one, as
   it is the watcher's intake work). When its own pull request's checks start failing, it reads the
   end of each failed job's log (at most 5 a run) into `state/connectors/github/ci/<owner>-<name>-<number>.md` and the line names
-  the job, its failed step and that file. A conflict names the way out: the team's own change is rebased onto the
+  the job, its failed step and that file; a log not out before its whole CI run ends is read at a later sync, which
+  tells it in a second line. A conflict names the way out: the team's own change is rebased onto the
   newest base and goes back to the same branch; an outsider's gets the `teamrig pr conflicts`
   line that names its files, for a comment on the rebase it needs, or is taken over. An open issue labelled `security` wakes the session it routes to and pages
   the owner through the `alerts` page webhook, once per issue ever and for at most 3 issues a run (the rest go to the
@@ -1861,7 +1870,8 @@ Flags:
   `github.owners` to one session: the task owner of the item, else its area owner, else the login's session, else
   `github.watcher`, with the link and up to 300 characters around it, quoted; it wakes that session at most once per
   item every 30 minutes. With [github.activity] on (the default) it also tells the task's owner, and each session
-  following the item, every other new comment, review comment and review on it, in one line per session (a question
+  following the item, every other new comment, review comment and review on it but the team's own, told from a person's or
+  another team's on the same account by the footer teamrig posts with, in one line per session (a question
   wakes the owner, in the same 30-minute gap), and each close, reopen and label put on or taken off an issue, in one
   line that never wakes: a close of a task already done or dropped, teamrig's own labels and a label put on by a login
   in `github.owners` are not told, and the first read of an issue only marks it. A read cut short (over 10 pages of 100 posts per list, or the reviews of 20 pull requests)
@@ -3434,9 +3444,16 @@ one), read, tokened and scanned like the team's files. A `HOST` line counts each
 folders teamrig cannot name yet carries none, and a `HOST` line says its files stay on this machine; the
 parity page (`docs/parity.md` in teamrig's repo) shows which AI CLIs carry them, in its `move.host-files` row.
 
+A team above an exported one that is not exported itself stays on this machine, but what the exported team follows from
+it goes in: its `rules.md`, and a `context.json` with its kept rules (`ruleConflicts`) and the account's week keys as it
+reads them, nothing else of its config. They are tokened and scanned like the team's files, by that team's own secret
+patterns too. An `ABOVE` line names each such team and its files. `--skip` with the path of that team's `rules.md` or
+config file leaves that one out. A team above whose config does not load stays behind whole, and an `ABOVE` line says so.
+
 The write is the owner's step: `--yes` is refused where an agent runs it (an agent's tool call, a script it runs or a
 hook), so the owner types `/teamrig team export ... --yes` in a tab or runs it in their own terminal. It writes each
-file under `teams/<team>/` in the folder and each AI CLI file under `hosts/<ai cli>/`, then `bundle.json`, the
+file under `teams/<team>/` in the folder, each AI CLI file under `hosts/<ai cli>/` and the files of each team above that
+stays behind under `above/<team>/`, then `bundle.json`, the
 manifest, last, and prints the manifest's sha256, which the owner gives `team import --yes --manifest-sha` on the new
 machine. In the owner's own terminal, the dry run and the write need no `--session`: the owner may export any team
 of this machine, or only the teams of one tree with `--team`.
@@ -3493,7 +3510,9 @@ bundle's manifest first and refuses one in a newer format than this teamrig read
 folder against it: a link, an entry the manifest does not list, a missing file, one it cannot read (the refusal says
 why: the OS error's code and message, or its size past the limit) or one whose size or sha256 differs stops it. Each team keeps its bundle parent when that parent came along, else it becomes a root team, planned as
 `team detach` plans one (the roles a team above held go to its lead, its ids go on past the tree's highest, the rules
-above are appended); `--layout` chooses another place. Each token gets this machine's path: `--map` first, then the
+above are appended, the week keys it inherited are written into its config); for a team above that stayed behind, both
+come from what the bundle holds of it, listed in an `ABOVE` line and never written as a team here (a bundle of format 4
+or older holds none); `--layout` chooses another place. Each token gets this machine's path: `--map` first, then the
 kit home, your home and each team's new folder. Each team config is read as this teamrig reads it: a key it does not
 describe or a value it cannot read stops it (a comment key starting with `_`, which the loader ignores, passes), and
 the owner-gated keys a config sets are listed for your check. Audits, open owner cards and approvals not yet used were
@@ -3847,7 +3866,7 @@ answered.
 
 Every document carries:
 
-- `interface`: the interface version that wrote it (`1.24`). Ignore fields you do not know: a minor version adds some.
+- `interface`: the interface version that wrote it (`1.25`). Ignore fields you do not know: a minor version adds some.
 - `document`: its name.
 - `revision`: 16 characters that stay the same while the files the document is read from, what you asked and the
   teamrig version stay the same. Compare it with the one you hold to know whether to draw again; it has no other
@@ -4942,7 +4961,10 @@ grant or revoke first, as `teamrig config set` of an owner-gated key: a declined
 and roles changed while the key was asked refuse the write. With no key enrolled, a write says so in a `NOTE` line.
 
 `roles grant <role> --holder <id|name|team> [--commands <a,b>]` creates the role (it needs `--commands`), or adds
-the holder and any new commands to it. It refuses a grant that changes nothing. Its preview and its result add a
+the holder and any new commands to it. It refuses a grant that changes nothing, except while the owner proof is on
+(`owner.proof`) and no act the owner's key signed accounts for what the grant names (it was granted before the key was
+enrolled, or by hand): the key then signs the grant as it stands, the config stays as it is, and `teamrig check` no
+longer shows its OWNER-GATE-UNPROVEN. Its preview and its result add a
 `REACH` line for each command of the role, saying what it acts on: GitHub numbers issues and pull requests as one,
 so `issue close` reaches every pull request of `github.repos` too, an outside author's included.
 
@@ -4971,6 +4993,10 @@ NOTE no owner key is enrolled (owner.proof), so only the host's ask held this ch
 Takes a service role off one holder (`teamrig roles revoke <role> --holder <id|name>`), or the whole role off the
 team without `--holder`; the last holder's leaving drops the role. A session cannot be taken off a role `team`
 holds: revoke the role. The owner runs it, as for a grant (see `teamrig roles grant`).
+
+It refuses a revoke that changes nothing, except while the owner proof is on (`owner.proof`) and the team's owner-act
+log no longer holds a signed act that still decides the role: the key then signs the revoke as it stands, the config
+stays as it is, and `teamrig check` no longer shows its OWNER-GATE-UNPROVEN.
 
 A revoke also rewrites the team's auto mode lines (`teamrig automode install`) where they are installed in the
 settings of the person running it, routes only, keeping the old file: a revoke left only in the config would still
@@ -6286,15 +6312,22 @@ differ where the pinned version's copy is kept, and, having run the new version 
 interface versions it speaks and the requests it serves; then it writes the new pin to the team's config, keeping the
 old config in the backups folder. That run goes by the rules of any run of a pinned host: the checked copy in the
 team's `terminal-hosts` folder, the short environment, the time limit and the output cap. It refuses a host it has
-no entry for, files that do not match their own manifest or are pinned already, a host whose manifest's runtime is
-`node` (node may load code from outside the pinned files), a version that does not answer or speaks no interface of
-teamrig's major, and an entry that changed while it ran. A host gets its first entry by the owner's edit of the config;
-this command changes one that is there.
+no entry for, files that do not match their own manifest, files pinned already unless the host now lists other
+variables to hide, a host whose manifest's runtime is `node` (node may load code from outside the pinned files), a
+version that does not answer or speaks no interface of teamrig's major, and an entry that changed while it ran. A host
+gets its first entry by the owner's edit of the config; this command changes one that is there.
+
+A host may say which environment variables hold a secret of its own (`secretEnv` in its capabilities). The `hides`
+line shows them, and after `pinned:` the list pinned until now where it differs; the pin keeps them (`secretEnv` in
+its entry) [terminalHosts]. A `drops` line names what is not taken and why: a wrong name, a name the system, teamrig
+or an AI CLI needs, or one past the first 16. What the host lists later changes nothing until the next pin.
 
 The pin it replaces is kept beside the new one (`previous`), and its copy in the folder, so `--rollback` goes back
 with no file of the host's: it shows the same the other way round, runs the kept copy, puts the pin before back and
 marks it `staged`, so the host runs from the team's copy until the owner pins its folder's files again. A pin that
-was never run has no copy to go back to. Copies no pin names, now or before, are removed at each pin.
+was never run has no copy to go back to. The pin before goes back with its own list of variables to hide, none if it
+was made before teamrig kept them; an `asks` line says what the copy lists where that is not the same. Copies no pin
+names, now or before, are removed at each pin.
 
 It writes as the owner, so the exec guard refuses it from an agent's tool call, and it refuses itself under
 `$CLAUDECODE`, as `owner note` does; `--preview` too, as it runs code the owner has not pinned.
@@ -6320,6 +6353,7 @@ example-host
   ran the new version once, for its capabilities
   speaks  interface 1.0, 1.2; teamrig needs 1.x: compatible
   serves  open focus close restart rename deliver isIdle list
+  hides   EXAMPLE_HOST_KEY (pinned: nothing)
 PINNED example-host 1.5.0; the old config is at .../teams/shop/backups/config.owner-pin.json
 ```
 
@@ -7689,6 +7723,11 @@ shows the change; `--yes` runs only in the owner's own terminal (refused under `
 cannot be told), shows the act on stderr and asks the key's gesture, and a declined, turned-down or unverified proof
 writes nothing. The gesture runs outside the config lock; a value changed meanwhile refuses the write.
 
+Set to the value it already holds, an owner-gated key is signed as it stands when no act the owner's key signed
+accounts for that value (it was set before the key was enrolled, or by hand, or the owner-act log no longer holds an
+act that still decides it): the config stays as it is, the signed act is kept, and `teamrig check` no longer shows its
+OWNER-GATE-UNPROVEN. Else the key is unchanged and no gesture is asked.
+
 Flags:
 
 - `--unset`: removes the key, so it reads its default; takes no value.
@@ -8968,12 +9007,13 @@ at a time instead of competing for its CPU and memory. The step starts without t
 `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
 `GOOGLE_API_KEY`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `SLACK_TOKEN`, `SLACK_BOT_TOKEN`,
 `STRIPE_SECRET_KEY`, named in any case), nor any variable whose name ends in `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`,
-`API_KEY`, `APIKEY`, `PRIVATE_KEY`, `ACCESS_KEY`, `SECRET_KEY` or `CREDENTIALS`, but those the owner lists in
-[delivery.passEnv]; its log names the ones held back (`credentials held back from the step ...`). So does each program
-teamrig starts for the team's code: `test` and the hooks of `merge`, `deploy` and `worktree add`, and
-[refresh.endCommand]. The sessions `launch` starts leave out only the named list, as their own tools may need a key of
-the user's. A build or a test runs the repository's code, which needs none of the session's tokens. It waits for the lock until its line has not moved
-for `delivery.queue.waitMinutes` (60 by default) with no step running on the host. Waiters take it in their turn: each joins a line of tickets in `<lock>.queue` and only the
+`API_KEY`, `APIKEY`, `PRIVATE_KEY`, `ACCESS_KEY`, `SECRET_KEY` or `CREDENTIALS`, nor any a pinned terminal host says
+holds its secret (`secretEnv` of its pin in [terminalHosts], see [teamrig owner pin](#teamrig-owner-pin)), but those
+the owner lists in [delivery.passEnv]; its log names the ones held back (`credentials held back from the step ...`).
+So does each program teamrig starts for the team's code: `test` and the hooks of `merge`, `deploy` and
+`worktree add`, and [refresh.endCommand]. The sessions `launch` starts leave out only the named list, as their own
+tools may need a key of the user's. A build or a test runs the repository's code, which needs none of the session's
+tokens. It waits for the lock until its line has not moved for `delivery.queue.waitMinutes` (60 by default) with no step running on the host. Waiters take it in their turn: each joins a line of tickets in `<lock>.queue` and only the
 first live one may take the lock, looking every 2 s; the rest look every `delivery.wait.pollSeconds` (30). With
 `delivery.queue.admission` `pipeline` the line is in admission order: a step of the task its lead put at the
 [front](#teamrig-pipeline-front) first, then a p0 step, then by class
@@ -12136,7 +12176,11 @@ Flags:
   ([hooks.md](hooks.md#the-mod-the-refreshs-clear)). The request stays pending: the restart ends nothing and asks
   again once the session is quiet.
 - `--why <reason>`: with `--hold`, why the mod holds the ask (one line, up to 200 characters). The restart names
-  the last one when it gives up after an hour, in its log row and the session's inbox line.
+  the last one when it gives up, in its log row and the session's inbox line.
+- `--helpers-since <ms>`: with `--hold`, since when live helpers hold the ask, in milliseconds since 1970. The mod says
+  it only for an ask that reads it, and only while helpers hold it. The restart counts
+  `refresh.helperHoldMaxMinutes` from it. A value that is no whole number, or later than now, counts as not given: the
+  ask is held all the same, and nothing counts towards the cap.
 - `--end`: claim an ask in `end` mode, which the restart posts when the session must start again at a changed
   effort level (a `/clear` keeps the level). It prints `end`; the request stays pending, the mod runs no `/clear`
   and the restart ends the session and starts it again in its tab. On an ask for a `/clear` it declines. An

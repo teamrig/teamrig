@@ -40,6 +40,7 @@ import { identityOf } from "../host.js";
 import { sessionRef, shellWordsOf } from "../inputs.js";
 import { openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone } from "../kit.js";
 import { parentLockOf } from "../parent-lock.js";
+import { hiddenVariablesOf } from "../secret-env.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { rerunAdvice, stoppedWhileWaiting, unlessStopped, watchStarters } from "../stoppable.js";
 import { SHIP_TOOL_READS, SHIP_TOOL_REREAD_MS, shipKindRefusal, shipSlotRepoOf, shipTaskOfWords, shipToolOfWords, shipToolPinOf, shipToolStartRead, shipToolStartRefusal, unreadShipToolText, } from "../ship-role-check.js";
@@ -612,8 +613,9 @@ export async function queue(args, runtime) {
     }
     const watching = detachedId === undefined ? await watchStarters(runtime, say) : unwatched();
     try {
-        const step = { what, words, maxRunMinutes, watching, reporting, env: withoutCredentials(runtime.env, delivery.passEnv) };
-        const heldBack = heldBackCredentials(runtime.env, delivery.passEnv);
+        const hidden = await hiddenVariablesOf(runtime, config);
+        const step = { what, words, maxRunMinutes, watching, reporting, env: withoutCredentials(runtime.env, delivery.passEnv, hidden) };
+        const heldBack = heldBackCredentials(runtime.env, delivery.passEnv, hidden);
         if (heldBack.length > 0) {
             // Names only: a step that fails for want of one shows which, and delivery.passEnv is how its owner hands it on.
             say(`credentials held back from the step (delivery.passEnv passes one): ${heldBack.join(', ')}`);

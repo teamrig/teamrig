@@ -181,6 +181,36 @@ test('proving marks a new head on the ticket, its ready time kept', async () => 
   assert.deepEqual(line.tickets.get(7), { pid: 7, startedAt: 1_000_000, beatAt: 1_005_000, readyAt: 1_000_000, headAt: 1_005_000 });
 });
 
+test('a ready merge that stepped aside holds no newer one, its beats included, until it steps in on a fresh head (T8230)', async () => {
+  const line = fakeLine();
+  const both = alive(new Set([5, 7]));
+  const older = landingTurn({ store: line.store, pid: 5, pidAlive: both, clock: line.clock }, TIMES);
+  await older.wait(() => undefined);
+  await line.clock.sleep(1000);
+  const newer = landingTurn({ store: line.store, pid: 7, pidAlive: both, clock: line.clock }, TIMES);
+  line.clock.slept.length = 0;
+
+  older.stepAside();
+  older.beat();
+  assert.equal(line.tickets.get(5)?.readyAt, null, 'a beat while aside keeps it aside');
+  await newer.wait(() => undefined);
+  assert.deepEqual(line.clock.slept, [], 'the newer merge lands at once');
+
+  older.stepIn();
+  assert.deepEqual(line.tickets.get(5), { pid: 5, startedAt: 1_000_000, beatAt: 1_001_000, readyAt: 1_000_000, headAt: 1_001_000 });
+  line.clock.at(3000, () => older.end());
+  await newer.wait(() => undefined);
+  assert.deepEqual(line.clock.slept, [1000, 1000], 'it holds the turn again through its catch-up');
+});
+
+test('a merge that was never ready is not made ready by stepping aside and in (T8230)', () => {
+  const line = fakeLine();
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([7])), clock: line.clock }, TIMES);
+  turn.stepAside();
+  turn.stepIn();
+  assert.equal(line.tickets.get(7)?.readyAt, null);
+});
+
 test('a store that cannot write or remove never stops the merge', async () => {
   const line = fakeLine();
   line.tickets.set(5, ready(5, 999_000, 1_000_000));

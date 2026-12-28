@@ -10,7 +10,7 @@ import { refuseUnlessPerson } from "../agent-run.js";
 import { noPositionals, UsageError } from "../args.js";
 import { callerOf } from "../inputs.js";
 import { checkedNextConfig, configFileJson, configLockOf, leadOnly, openTeamKit, requireConfig, rosterOf } from "../kit.js";
-import { proveOwnerAct, proveRefusalText, teamProofState } from "../owner-proof-act.js";
+import { proveOwnerAct, proveRefusalText, recordOwnerAct, teamProofState } from "../owner-proof-act.js";
 import { wakeReleased } from "../release-wake.js";
 import { EXIT, RefusedError } from "../runtime.js";
 /**
@@ -179,6 +179,7 @@ async function ownerSetup(runtime, kit, config, run) {
         return { next: plan.next, by: undefined };
     }
     const act = { team: kit.paths.team, act: budgetSetupAct(run.choices), commit: null, cardDigest: null };
+    const at = runtime.clock.now();
     const outcome = await proveOwnerAct(runtime, kit.paths, config, run.proof, act);
     if (outcome.kind === 'refused') {
         throw new RefusedError(`${proveRefusalText(outcome.refusal)}; the budget is unchanged`);
@@ -191,6 +192,7 @@ async function ownerSetup(runtime, kit, config, run) {
         // Planned again on the file under the lock, so a hire or retire written meanwhile is kept.
         const locked = plannedOf(file, run.choices, runtime.userHome);
         const backup = await writer.write(locked.file, BUDGET_BACKUP_NAME);
+        await recordOwnerAct(runtime, kit.paths, config, { at, act: act.act, outcome });
         runtime.out.stdout(`WROTE ${load.path}: ${locked.counts}, signed by the owner's key; the old file is at ${backup}`);
         locked.keys.forEach((key) => runtime.out.stdout(keyLine(key)));
         return { next: locked.next, by: OWNER_SENDER };

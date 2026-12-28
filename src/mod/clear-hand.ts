@@ -24,10 +24,13 @@
  * person's own holds, how long they have left, so the person never waits on a count that does not start.
  * The person's last key and Hold are kept in the session too (#919), so the hand a /reload-plugins loads keeps them.
  *
- * A live helper's hold also says since when, from the request's first ask it held. The runner gives up an hour after
- * it started and asks no more, so the hand then looks for itself: while a helper still lives the band says that the
- * refresh gave up and that /clear is the person's to type. That hold is kept in the session as well: no ask comes
- * after a give-up, so a hand a reload loads could learn of it from nothing else.
+ * A live helper's hold also says since when: the first ask it held, whichever request that was for, until an ask finds
+ * no live helper, a turn runs or the person sends a prompt. The team may cap that hold: an ask of a restart that reads
+ * it gets the time with the hold (`--helpers-since`), and one that carries `helperHoldMaxMs` passes the helpers once
+ * they held it that long, though never the person's holds. Once the runner gives up it asks no more, so the hand then
+ * looks for itself: while a helper still lives the band says that the refresh gave up and that /clear is the person's
+ * to type. That hold is kept in the session as well: no ask comes after a give-up, so a hand a reload loads could learn
+ * of it from nothing else.
  *
  * The mod runs inside Claude Code without Node, so this file imports nothing at run time: it compiles to
  * a module the mod imports as it is, and the CLI shares its file names from here.
@@ -59,6 +62,8 @@ export const END_SWITCH = 'end';
 export type ClearMode = 'clear' | 'end';
 /** The flag that gives a hold the hand's reason, which the restart names when it gives up. */
 export const WHY_FLAG = 'why';
+/** The flag that says since when live helpers hold the ask, in whole milliseconds since the epoch. */
+export const HELPERS_SINCE_FLAG = 'helpers-since';
 
 /**
  * How the tab's hand keeps a /clear from landing under the person, from the team's config: the restart's ask
@@ -103,8 +108,9 @@ export function isPersonHoldRecord(value: unknown): value is PersonHoldRecord {
 
 /**
  * What the hand keeps in the session of a live helper's hold, null once it ended: the id of the session it is for,
- * the last ask it held as the restart wrote it and when, since when helpers hold that request, and the reason. Times
- * are in milliseconds since the epoch.
+ * the last ask it held as the restart wrote it and when, since when helpers hold the refresh, and the reason. Times
+ * are in milliseconds since the epoch. `listed`: the host listed them since then, so the hold counts towards the
+ * team's cap; absent or false when it never would.
  */
 export interface HelperHoldRecord {
   readonly session: string;
@@ -112,6 +118,7 @@ export interface HelperHoldRecord {
   readonly at: number;
   readonly since: number;
   readonly why: string;
+  readonly listed?: boolean;
 }
 
 /** Whether a kept value is a HelperHoldRecord. */
@@ -119,7 +126,8 @@ export function isHelperHoldRecord(value: unknown): value is HelperHoldRecord {
   return (
     isRecord(value) &&
     [value['session'], value['ask'], value['why']].every((text) => typeof text === 'string') &&
-    [value['at'], value['since']].every((time) => typeof time === 'number' && Number.isFinite(time))
+    [value['at'], value['since']].every((time) => typeof time === 'number' && Number.isFinite(time)) &&
+    (value['listed'] === undefined || typeof value['listed'] === 'boolean')
   );
 }
 
@@ -158,6 +166,10 @@ export interface HandAsk {
   readonly mode: ClearMode;
   /** When the restart gives up, in milliseconds since the epoch; absent from an ask that does not say (an older restart's). */
   readonly givesUpAt?: number;
+  /** The restart reads since when live helpers hold the ask; absent from an older restart's ask, or with no cap. */
+  readonly helpersSince?: true;
+  /** How long live helpers may hold it, in ms, before the /clear runs through them; absent unless the team chose so. */
+  readonly helperHoldMaxMs?: number;
 }
 
 /** Which of the person's holds holds the /clear: their keys or prompt in the tab, or their "Hold". */
@@ -166,14 +178,14 @@ export type PersonHoldBy = 'activity' | 'button';
 /**
  * What the band above the prompt shows while the restart asks for the /clear: the count to it (`counting`);
  * that it comes with the next ask (`refreshing`); the person's hold and the whole seconds it has left
- * (`waiting`); or a live helper's or a draft's hold, with the hand's reason and since when the helper holds it
- * (`held`). `gaveUp`: the restart gave up on a helper that still lives, so only the person's /clear refreshes now.
+ * (`waiting`); or a live helper's or a draft's hold, with the hand's reason, since when the helper holds it and when
+ * the /clear runs through it, if the team chose so (`held`). `gaveUp`: the restart gave up on a helper that still lives, so only the person's /clear refreshes now.
  */
 export type BandView =
   | { readonly kind: 'counting'; readonly secondsLeft: number }
   | { readonly kind: 'refreshing' }
   | { readonly kind: 'waiting'; readonly by: PersonHoldBy; readonly secondsLeft: number }
-  | { readonly kind: 'held'; readonly why: string; readonly since?: number }
+  | { readonly kind: 'held'; readonly why: string; readonly since?: number; readonly clearsAt?: number }
   | { readonly kind: 'gaveUp'; readonly why: string; readonly since: number };
 
 /** A wait as the band reads it: whole minutes, rounded up, from a minute on; seconds below it. */
@@ -181,14 +193,15 @@ function waitText(secondsLeft: number): string {
   return secondsLeft >= 60 ? `${Math.ceil(secondsLeft / 60)} min` : `${secondsLeft} s`;
 }
 
-/** A reason and since when it holds, as `(since 14:05)` on this computer's clock: the ask carries no time zone. */
+/** A time as `14:05` on this computer's clock: the ask carries no time zone. */
+function clockText(time: number): string {
+  const date = new Date(time);
+  return [date.getHours(), date.getMinutes()].map((part) => String(part).padStart(2, '0')).join(':');
+}
+
+/** A reason and since when it holds, as `(since 14:05)`. */
 function whySince(why: string, since: number | undefined): string {
-  if (since === undefined) {
-    return why;
-  }
-  const date = new Date(since);
-  const [hours, minutes] = [date.getHours(), date.getMinutes()].map((part) => String(part).padStart(2, '0'));
-  return `${why} (since ${hours}:${minutes})`;
+  return since === undefined ? why : `${why} (since ${clockText(since)})`;
 }
 
 /** The band's line above the prompt for what it shows. */
@@ -202,8 +215,10 @@ export function bandLine(view: BandView): string {
       const who = view.by === 'button' ? 'you pressed Hold' : 'you were active in this tab';
       return `teamrig: this session refreshes from its handover; ${who}, so it waits ${waitText(view.secondsLeft)} more`;
     }
-    case 'held':
-      return `teamrig: this session refreshes from its handover once nothing holds it: ${whySince(view.why, view.since)}`;
+    case 'held': {
+      const evenSo = view.clearsAt === undefined ? '' : `; it refreshes at ${clockText(view.clearsAt)} even so`;
+      return `teamrig: this session refreshes from its handover once nothing holds it: ${whySince(view.why, view.since)}${evenSo}`;
+    }
     case 'gaveUp':
       return `teamrig: the automatic refresh gave up: ${whySince(view.why, view.since)}; type /clear to refresh this session from its handover`;
   }
@@ -270,7 +285,16 @@ export function outcomeFileOf(dir: string, hostSession: string): string | undefi
  * started under an older teamrig reads.
  */
 export function holdWhyFileOf(dir: string, hostSession: string): string | undefined {
-  return isClaudeSessionId(hostSession) ? `${dir}/${hostSession}.held` : undefined;
+  return heldFileOf(dir, hostSession, 'held');
+}
+
+/** Since when live helpers hold the ask, as `<ms>`, written before its `held` outcome when the mod says it. */
+export function heldSinceFileOf(dir: string, hostSession: string): string | undefined {
+  return heldFileOf(dir, hostSession, 'since');
+}
+
+function heldFileOf(dir: string, hostSession: string, ending: 'held' | 'since'): string | undefined {
+  return isClaudeSessionId(hostSession) ? `${dir}/${hostSession}.${ending}` : undefined;
 }
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -299,7 +323,7 @@ const DAMAGED_ASK: HandAsk = { request: undefined, hold: DEFAULT_PERSON_HOLD, as
 /**
  * The ask file's request, hold, delay and mode; DEFAULT_PERSON_HOLD when it carries no hold or a damaged one,
  * DEFAULT_ASK_EVERY_MS when it carries no delay or a damaged one, `clear` when it names no `end` mode. When the
- * restart gives up comes with it only where the ask says so.
+ * restart gives up, and what it says of the cap on a hold by helpers, come with it only where the ask says so.
  */
 export function parseHandAsk(text: string): HandAsk {
   let value: unknown;
@@ -311,13 +335,15 @@ export function parseHandAsk(text: string): HandAsk {
   if (!isRecord(value)) {
     return DAMAGED_ASK;
   }
-  const { at, hold, askEveryMs, mode, givesUpAt } = value;
+  const { at, hold, askEveryMs, mode, givesUpAt, helpersSince, helperHoldMaxMs } = value;
   return {
     request: typeof at === 'string' ? at : undefined,
     hold: holdOf(hold),
     askEveryMs: isDuration(askEveryMs) ? askEveryMs : DEFAULT_ASK_EVERY_MS,
     mode: clearModeOf(mode),
     ...(isDuration(givesUpAt) ? { givesUpAt } : {}),
+    ...(helpersSince === true ? { helpersSince } : {}),
+    ...(isDuration(helperHoldMaxMs) && helperHoldMaxMs > 0 ? { helperHoldMaxMs } : {}),
   };
 }
 
@@ -393,8 +419,8 @@ interface Hold {
   readonly why: string;
   /** A live helper's or a draft's reason, which the band names as it is; undefined for the person's or the count's, whose time left it draws live. */
   readonly named: string | undefined;
-  /** A live helper holds it, or a list of the agents that failed: not a draft or the person. */
-  readonly byHelper: boolean;
+  /** What holds it when neither a draft nor the person does: live helpers the host listed, or a list of them that failed. */
+  readonly helpers?: 'listed' | 'unlisted';
 }
 
 /** The last ask the hand held: the restart still asked then, and asks again about `askEveryMs` later. */
@@ -404,6 +430,13 @@ interface HeldAsk {
   readonly named: string | undefined;
   /** The helper's hold as the session keeps it; undefined for a draft's, the person's or the count's. */
   readonly helper: HelperHoldRecord | undefined;
+  /** When the /clear runs through the helpers; undefined when it does not, or the host would not list them. */
+  readonly clearsAt: number | undefined;
+}
+
+/** When an ask's /clear runs through helpers that hold it since `since`; undefined when the team did not choose so. */
+function clearsAtOf(ask: HandAsk, since: number): number | undefined {
+  return ask.helperHoldMaxMs === undefined ? undefined : since + ask.helperHoldMaxMs;
 }
 
 /** Whether the restart's next ask is ASK_LATE_MS overdue: it ended, gave up or is busy looking for quiet. */
@@ -430,6 +463,8 @@ export class ClearHand {
   private countdown: { readonly request: string | undefined; readonly endsAt: number } | undefined;
   /** The last ask the hand held, which the band shows while the restart's next ask is not overdue. */
   private lastHeld: HeldAsk | undefined;
+  /** Since when helpers the host listed hold the session's refresh, whichever request asks for it. */
+  private helpersHold: { readonly session: string; readonly since: number } | undefined;
   /** The hand's last look at the helpers after the restart gave up on them, and the band it found. */
   private afterGiveUp: { readonly lookedAt: number; readonly view: BandView } | undefined;
   /** The last key or prompt the hand kept in the session, so it keeps one per KEEP_ACTIVITY_GAP_MS. */
@@ -448,7 +483,10 @@ export class ClearHand {
     if (isHelperHoldRecord(held) && !this.busy) {
       // The ask was answered: read again in the moment before the restart removes it, it is no new one.
       this.seen = held.ask;
-      this.lastHeld = { at: held.at, ask: parseHandAsk(held.ask), named: held.why, helper: held };
+      const ask = parseHandAsk(held.ask);
+      const listed = held.listed === true;
+      this.lastHeld = { at: held.at, ask, named: held.why, helper: held, clearsAt: listed ? clearsAtOf(ask, held.since) : undefined };
+      this.helpersHold = listed ? { session: held.session, since: held.since } : undefined;
     }
     const kept = await this.host.recallHold().catch(() => undefined);
     if (isPersonHoldRecord(kept)) {
@@ -467,6 +505,7 @@ export class ClearHand {
   /** A turn starts: the band hides, and the ask that comes after the turn starts a new count. */
   turnStarted(): void {
     this.busy = true;
+    this.helpersHold = undefined;
     this.release();
   }
 
@@ -490,6 +529,7 @@ export class ClearHand {
    */
   promptSent(): void {
     this.personActed();
+    this.helpersHold = undefined;
     this.release();
   }
 
@@ -521,7 +561,8 @@ export class ClearHand {
       return this.afterGiveUp?.view;
     }
     if (lastHeld.named !== undefined) {
-      return { kind: 'held', why: lastHeld.named, ...(lastHeld.helper === undefined ? {} : { since: lastHeld.helper.since }) };
+      const { helper, clearsAt } = lastHeld;
+      return { kind: 'held', why: lastHeld.named, ...(helper === undefined ? {} : { since: helper.since }), ...(clearsAt === undefined ? {} : { clearsAt }) };
     }
     if (this.nowAskedAt === undefined) {
       const wait = this.personWait(lastHeld.ask.hold);
@@ -579,16 +620,17 @@ export class ClearHand {
     if (this.afterGiveUp !== undefined && now - this.afterGiveUp.lookedAt < askEveryMs) {
       return;
     }
-    const why = await this.helperHold();
+    const hold = await this.helperHold();
     if (this.lastHeld !== lastHeld) {
       // A turn or a prompt ended the hold while the agents were listed.
       return;
     }
-    if (why === undefined) {
+    if (hold === undefined) {
+      this.helpersHold = undefined;
       this.release();
       return;
     }
-    this.afterGiveUp = { lookedAt: now, view: { kind: 'gaveUp', why, since: lastHeld.helper.since } };
+    this.afterGiveUp = { lookedAt: now, view: { kind: 'gaveUp', why: hold.why, since: lastHeld.helper.since } };
   }
 
   async tick(): Promise<TickResult> {
@@ -623,14 +665,17 @@ export class ClearHand {
     }
     const stdin = JSON.stringify({ session_id: hostSession });
     const handAsk = parseHandAsk(text);
-    const held = await this.heldBy(handAsk);
+    const held = await this.heldBy(handAsk, hostSession);
     if (held !== undefined) {
-      const hold = await this.host.cli(['hook', 'clear-claim', `--${HOLD_SWITCH}`, `--${WHY_FLAG}`, held.why], stdin);
+      const since = this.helpersHold?.since;
+      const says = held.helpers === 'listed' && handAsk.helpersSince === true && since !== undefined ? [`--${HELPERS_SINCE_FLAG}`, String(since)] : [];
+      const hold = await this.host.cli(['hook', 'clear-claim', `--${HOLD_SWITCH}`, `--${WHY_FLAG}`, held.why, ...says], stdin);
       if (answered(hold, CLAIM_HELD)) {
         const at = this.host.now();
         const before = this.lastHeld?.ask.request === handAsk.request ? this.lastHeld?.helper : undefined;
-        const helper = held.byHelper ? { session: hostSession, ask: text, at, since: before?.since ?? at, why: held.why } : undefined;
-        this.setHeld({ at, ask: handAsk, named: held.named, helper });
+        const helper = held.helpers === undefined ? undefined : { session: hostSession, ask: text, at, since: since ?? before?.since ?? at, why: held.why, listed: since !== undefined };
+        const clearsAt = held.helpers === 'listed' && since !== undefined ? clearsAtOf(handAsk, since) : undefined;
+        this.setHeld({ at, ask: handAsk, named: held.named, helper, clearsAt });
         return { kind: 'held', why: held.why };
       }
       // The restart is no longer pending: no /clear follows this hold.
@@ -653,15 +698,26 @@ export class ClearHand {
   }
 
   /**
-   * Why the hand holds this ask, in order: a live helper; an unsent draft; then, unless the person pressed
-   * "Refresh now", their "Hold", their activity in the tab and the band's count. Undefined: claim it.
+   * Why the hand holds this ask, in order: a live helper, unless the ask's cap on its hold passed; an unsent draft;
+   * then, unless the person pressed "Refresh now", their "Hold", their activity in the tab and the band's count.
+   * Undefined: claim it.
    */
-  private async heldBy(ask: HandAsk): Promise<Hold | undefined> {
+  private async heldBy(ask: HandAsk, hostSession: string): Promise<Hold | undefined> {
     const helper = await this.helperHold();
-    const named = helper ?? (await this.draftHold());
-    if (named !== undefined) {
+    if (helper === undefined || this.helpersHold?.session !== hostSession) {
+      this.helpersHold = undefined;
+    }
+    if (helper?.helpers === 'listed') {
+      this.helpersHold ??= { session: hostSession, since: this.host.now() };
+    }
+    if (helper !== undefined && !(helper.helpers === 'listed' && this.isPastCap(ask))) {
       this.endCount();
-      return { why: named, named, byHelper: helper !== undefined };
+      return helper;
+    }
+    const draft = await this.draftHold();
+    if (draft !== undefined) {
+      this.endCount();
+      return { why: draft, named: draft };
     }
     if (this.nowAskedAt !== undefined) {
       return undefined;
@@ -669,22 +725,30 @@ export class ClearHand {
     const person = this.personHold(ask.hold);
     if (person !== undefined) {
       this.countdown = undefined;
-      return { why: person, named: undefined, byHelper: false };
+      return { why: person, named: undefined };
     }
     const count = this.countHold(ask);
-    return count === undefined ? undefined : { why: count, named: undefined, byHelper: false };
+    return count === undefined ? undefined : { why: count, named: undefined };
+  }
+
+  /** Whether helpers held the refresh as long as the ask lets them. Never for an `end` ask, which ends more than they. */
+  private isPastCap(ask: HandAsk): boolean {
+    const clearsAt = this.helpersHold === undefined ? undefined : clearsAtOf(ask, this.helpersHold.since);
+    return ask.mode === 'clear' && clearsAt !== undefined && this.host.now() >= clearsAt;
   }
 
   /** Why a /clear would cut off a helper now, or undefined when the session runs none: a list that fails counts as one. */
-  private async helperHold(): Promise<string | undefined> {
+  private async helperHold(): Promise<Hold | undefined> {
     try {
       const live = await this.host.liveAgents();
       if (live.length === 0) {
         return undefined;
       }
-      return `${live.length} ${live.length === 1 ? 'agent' : 'agents'} of this session still live: ${live.map(agentLineOf).join('; ')}`;
+      const why = `${live.length} ${live.length === 1 ? 'agent' : 'agents'} of this session still live: ${live.map(agentLineOf).join('; ')}`;
+      return { why, named: why, helpers: 'listed' };
     } catch (error) {
-      return `Claude Code would not list this session's agents: ${messageOf(error)}`;
+      const why = `Claude Code would not list this session's agents: ${messageOf(error)}`;
+      return { why, named: why, helpers: 'unlisted' };
     }
   }
 

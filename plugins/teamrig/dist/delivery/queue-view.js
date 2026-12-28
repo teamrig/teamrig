@@ -118,15 +118,31 @@ function outcomeOf(record, tail) {
     }
     return 'failed';
 }
+/** The run of each process that runs just one of `runs`, by pid: a dispatcher runs many under one pid, which then names none. */
+function soleRunsByPid(runs) {
+    const sole = new Map();
+    const shared = new Set();
+    for (const run of runs) {
+        if (sole.has(run.pid)) {
+            shared.add(run.pid);
+        }
+        sole.set(run.pid, run);
+    }
+    for (const pid of shared) {
+        sole.delete(pid);
+    }
+    return sole;
+}
 /** Builds `teamrig queue --json`'s document from what was read; pure, so a part that could not be read only shows less. */
 export function queueView(input) {
     const latest = latestById(input.ledger);
     const estimates = estimatesOf(input.ledger);
-    const runOfPid = new Map(input.runs.map((run) => [run.pid, run]));
+    const runOfPid = soleRunsByPid(input.runs);
     const runOfId = new Map(input.runs.map((run) => [run.id, run]));
     /**
      * The step's fields; `run` found by its ledger record, else by its ticket, else by the process that holds its ticket,
-     * which names it only where one process runs one step (a dispatcher runs many under one pid).
+     * which names it only while that process runs a single detached run ({@link soleRunsByPid}). A step whose run none of
+     * them names shows its own purpose, and no team, run or log.
      */
     function stepOf(held) {
         const started = latest.get(held.id);

@@ -24,10 +24,13 @@ const PROMPT_VARIABLES = new Set(Object.keys(NO_PROMPTS));
  * repository's config may start a program there.
  */
 export const GIT_HARDENING_ARGS = ['-c', 'core.fsmonitor=false'];
+/** `env` with git's prompts off and all else kept, the variables that redirect git too. */
+export function withoutPrompts(env) {
+    return { ...Object.fromEntries(Object.entries(env).filter(([name]) => !PROMPT_VARIABLES.has(name.toUpperCase()))), ...NO_PROMPTS };
+}
 /** The process environment without the variables that redirect git, and with git's prompts off. */
 export function gitEnvironment(env) {
-    const kept = Object.entries(env).filter(([name]) => !REPOSITORY_VARIABLES.has(name.toUpperCase()) && !PROMPT_VARIABLES.has(name.toUpperCase()));
-    return { ...Object.fromEntries(kept), ...NO_PROMPTS };
+    return withoutPrompts(Object.fromEntries(Object.entries(env).filter(([name]) => !REPOSITORY_VARIABLES.has(name.toUpperCase()))));
 }
 /** The highest code a program's own exit gives; Windows reports a process that died starting as an NTSTATUS above it. */
 const HIGHEST_EXIT_CODE = 255;

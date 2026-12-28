@@ -18,6 +18,7 @@ import { openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone } from "../
 import { ownerProofReader, teamProofState } from "../owner-proof-act.js";
 import { refuseUnderParentLock } from "../parent-lock.js";
 import { EXIT, RefusedError } from "../runtime.js";
+import { hiddenVariablesOf } from "../secret-env.js";
 import { credentialFreeHooks } from "../../deploy/hooks.js";
 import { stoppableHooks, stoppableLock, stoppableSleep, stoppableSteps, stoppedWhileWaiting, unlessStopped, watchStarters } from "../stoppable.js";
 import { arrivedAtOf, claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, startDetached, startedOnTurn, UNREPORTED, unwatched } from "./detached-run.js";
@@ -93,7 +94,7 @@ export async function merge(args, runtime) {
         }, {
             git: runtime.mergeGit,
             steps: stoppableSteps(runtime.steps, stop),
-            hooks: credentialFreeHooks(stoppableHooks(runtime.hooks, stop), config.delivery.passEnv),
+            hooks: credentialFreeHooks(stoppableHooks(runtime.hooks, stop), config.delivery.passEnv, await hiddenVariablesOf(runtime, config)),
             scanner: new SecretScanner(config.register.secretPatterns),
             files: runtime.files,
             memory: runtime.memory,
@@ -113,7 +114,14 @@ export async function merge(args, runtime) {
             nextReset: nextResetFrom(runtime, budget, snapshotDirOf(budget, kit.paths)),
             newId: () => runtime.newId(),
             say,
-        }, { session, dir: runtime.cwd, keepRemote: args.switches.has('keep-remote'), keepLocal: args.switches.has('no-delete-local'), ...(arrivedAt === undefined ? {} : { arrivedAt }) }));
+        }, {
+            session,
+            dir: runtime.cwd,
+            keepRemote: args.switches.has('keep-remote'),
+            keepLocal: args.switches.has('no-delete-local'),
+            ...(arrivedAt === undefined ? {} : { arrivedAt }),
+            ...(detachedId === undefined ? {} : { run: detachedId }),
+        }));
         if (end === undefined) {
             return stoppedWhileWaiting(runtime, say, watching);
         }

@@ -107,6 +107,21 @@ describe('teamrig hook clear-claim --hold', () => {
     assert.equal(await asks.heldWhy(CLAUDE_SESSION), why);
   });
 
+  it('keeps since when helpers hold it, and holds all the same for a time it cannot take', async () => {
+    const kit = new CliHarness();
+    const { asks } = await asked(kit);
+    const now = kit.clock.now();
+    for (const { given, kept } of [
+      { given: String(now - 1), kept: now - 1 },
+      { given: String(now + 1), kept: undefined },
+      { given: 'soon', kept: undefined },
+    ]) {
+      await asks.post(CLAUDE_SESSION, { team: 'app', id: 'alpha', at: AT, askedAt: AT, hold: PERSON_HOLD, askEveryMs: 15_000, givesUpAt: Date.parse(AT) + 3_600_000, helpersSince: true, mode: 'clear' });
+      assert.deepEqual(await kit.run([...HOLD, '--why', 'a helper', '--helpers-since', given], FROM_TAB), { code: EXIT.ok, stdout: ['held'], stderr: [] }, given);
+      assert.equal(await asks.heldSince(CLAUDE_SESSION, now), kept, given);
+    }
+  });
+
   it('declines once the runner took its ask back', async () => {
     const kit = new CliHarness();
     const { asks } = await asked(kit);

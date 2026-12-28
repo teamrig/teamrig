@@ -71,6 +71,7 @@ import { handStepPin, readRunFiles } from '../hand-step-file.ts';
 import { KitTreeGoals } from '../tree-goals.ts';
 import { addInputOf, callerOf, cardEditOf, changesOf, criticalOf, deadlineOf, dropApprovalOf, exemptOf, listFilterOf, NONE, oneCommitOf, pinOf, setInputOf, taskIdOf, taskRefOf, weekOf, withSecurityCard, type TypedTimes } from '../inputs.ts';
 import { findTeam, openKit, pastOrPresentIdOf, projectFolder, sessionIdOf, teamZone } from '../kit.ts';
+import { teamOwnerGateWarnings } from '../owner-gate-check.ts';
 import { teamProofState } from '../owner-proof-act.ts';
 import { checkLines, listLines, SHORT_TITLE_CHARS, waitingOnLines, type CheckReport, type CheckSection, type LeadDecisions, type TaskRow } from '../reports.ts';
 import { fiveHourWarnings } from '../five-hour-check.ts';
@@ -83,6 +84,7 @@ import { githubLateWarnings } from '../github-late-check.ts';
 import { areaLabelWarnings } from '../area-label-check.ts';
 import { teamOwnerFirst } from './issue-clock.ts';
 import { promptHoldWarnings } from '../prompt-hold-page.ts';
+import { restartHeldFlags } from '../restart-held-check.ts';
 import { restartStalledWarnings } from '../restart-stalled-check.ts';
 import { hostSessionRunOf } from '../session-process.ts';
 import { resetExpiryWarnings } from '../reset-expiry-check.ts';
@@ -112,6 +114,7 @@ import { readWPerPct } from '../stored-week.ts';
 import { readSizeBase, readTaskSpend } from '../task-spend.ts';
 import { taskFilesLine } from '../task-files.ts';
 import { teamRanking } from '../team-ranking.ts';
+import { teamSettingRows } from './config.ts';
 import { readContextInput, readSecretDeny } from './doctor.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
 import { markBoundary } from './refresh.ts';
@@ -1429,7 +1432,8 @@ function withOverLimit(sections: readonly CheckSection[], fit: WeekFit): CheckSe
  * src/cli/idle-pass-check.ts), each of its repositories whose git hooks skip the secret scan (SECRET-HOOK,
  * src/cli/secret-hook-check.ts) or, while `commits.stamp` is on, the commit stamp (STAMP-HOOK, src/cli/stamp-hook-check.ts),
  * each secret guard key or settings file that turns a secret check off
- * (SECRET-GUARD-OFF, src/cli/secret-guard-off-check.ts), a five-hour window near full (FIVE-HOUR,
+ * (SECRET-GUARD-OFF, src/cli/secret-guard-off-check.ts), each owner-gated key or service role grant no act the owner's
+ * key signed accounts for (OWNER-GATE-UNPROVEN, src/cli/owner-gate-check.ts), a five-hour window near full (FIVE-HOUR,
  * src/cli/five-hour-check.ts), a reset grant about to expire unused (RESET-EXPIRING, src/cli/reset-expiry-check.ts),
  * each GitHub thread past its answer target (GH-LATE, src/cli/github-late-check.ts), each part of this machine that
  * starts the restore and starts a file gone or something install did not set up (RESTORE-DEAD, RESTORE-STRAY,
@@ -1441,6 +1445,8 @@ function withOverLimit(sections: readonly CheckSection[], fit: WeekFit): CheckSe
  * ROLE-UNREACHABLE, src/cli/oversight-role-check.ts) and the chat config's gaps (CHAT-UNROUTED, CHAT-UNKNOWN,
  * CHAT-UNGATED, src/cli/chat-check.ts) are the unowned
  * warnings, which go to the lead (src/cli/unowned.ts, T951).
+ * A session whose helpers hold its refresh past the cap (RESTART-HELD, src/cli/restart-held-check.ts) is a flag on
+ * that session: its restart tells its leader itself.
  */
 export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promise<CheckReport> {
   const now = new Date(runtime.clock.now());
@@ -1535,6 +1541,7 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const stamps = await stampHookWarnings(runtime.files, runtime.secretsGit, runtime.gitHooks, own.paths, own.config);
   const settings = await knownSettingsScope(runtime, { paths: own.paths, config: own.config, project });
   const off = await secretGuardOffWarnings(runtime.files, own.config.secretGuard, settings);
+  const ownerGate = await teamOwnerGateWarnings(runtime, own, () => teamSettingRows(runtime, own.team));
   const drift = await hookDriftWarnings(runtime, own.config.hosts, own.team);
   const fiveHour = await fiveHourWarnings(runtime.files, snapshotDirOf(own.config.budget, own.paths), own.config.budget, zone, now.getTime());
   const resets = resetExpiryWarnings(own.config.budget, zone, now.getTime());
@@ -1551,12 +1558,13 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   // A tab the system would not describe may still run: the warning stays, since leaving it out hides a stalled tab.
   const sessionRuns = async (pid: number): Promise<boolean> => (await hostSessionRunOf(runtime, pid)) !== 'other';
   const stalled = await restartStalledWarnings(transcriptsIfKept(runtime), runtime.files, sessionRuns, own.paths, own.config, zone, now.getTime());
+  const held = await restartHeldFlags(runtime.files, sessionRuns, own.paths, own.config, zone, now.getTime());
   const autoMode = [...(await autoModeStaleWarnings(runtime, own.paths, own.config)), ...(await autoModeInstallWarnings(runtime, own.paths, own.config, project))];
   const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
   const chat = chatConfigWarnings(own.team, own.config.chat, own.config.connectors, await teamChatConnectors(own.config));
   const lead = own.config.roles.lead;
-  const cover = coverUnowned([...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles, ...chat], own.snapshot.state.tasks.values(), runtime.userHome);
-  return { sections, scope, skills, skillsDir: own.paths.skills, hires, duties, unowned: cover.unowned, covered: cover.covered, lead, decisions };
+  const cover = coverUnowned([...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...ownerGate, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles, ...chat], own.snapshot.state.tasks.values(), runtime.userHome);
+  return { sections, scope, skills, skillsDir: own.paths.skills, hires, duties, held, unowned: cover.unowned, covered: cover.covered, lead, decisions };
 }
 
 /**

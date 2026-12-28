@@ -64,6 +64,25 @@ teamrig's first request asks what your host serves, and it uses nothing the answ
 | `requests` | The requests you serve, by the names below. One you leave out is never sent: teamrig answers it as unserved itself. A host without `deliver` gets no wakes; its sessions see new work at their next prompt |
 | `interfaces` | The interface versions you speak, as `1.0` |
 | `seesDraft` | Whether you can see a pane's input box. With `false`, teamrig treats your panes as never sure to be free of a person's unsent text |
+| `secretEnv` | Optional, since interface 1.25: the names of the environment variables that hold a secret of your own, as `["MYTERM_KEY"]` ([below](#variables-that-hold-your-secret)) |
+
+### Variables that hold your secret
+
+A pane of yours may carry a variable only your own program should read, such as the key of your app's channel. Every
+program started in the pane gets it too, and so would what teamrig starts there: a team's `test` command, its hooks
+and its queue steps. Name such a variable in `secretEnv`, and once the owner has pinned your host, teamrig leaves it
+out of those. A session's own environment stays as it is.
+
+- **The owner sees the list.** `teamrig owner pin` shows it and keeps it with the pin. A list your program changes
+  later has no effect until the owner pins it again, which works for a list alone too, with the same files.
+- **Only plain names, at most 16.** A name is letters, digits and `_`, no digit first, at most 64 characters. teamrig
+  drops any other, and those past the first 16 good ones, says so at the pin, and takes the rest.
+- **Never a name others need.** teamrig drops the names the system works by (`PATH`, `HOME`, `TEMP` and the like),
+  its own (`TEAMRIG_*` and the few others it reads), those that tell git and `gh` where to work (`GIT_*`,
+  `GH_CONFIG_DIR`) and those an AI CLI sets for its session. Names are compared without case.
+- **Do not list a name a push or a download needs**, such as `SSH_AUTH_SOCK` or a proxy variable (`HTTPS_PROXY`,
+  `NO_PROXY`). teamrig takes it as you say, and the team's hooks and queue steps then run without it.
+- **A team can still ask for one.** A name in the team's `delivery.passEnv` is passed on, listed or not.
 
 ## The requests
 
@@ -136,8 +155,9 @@ Ship that manifest beside the files, and tell your users the sha256 of the relea
 `native`: teamrig refuses to run a `node` one until node can be held to the files listed.
 
 After an update, `teamrig check` says HOST-CHANGED with what differs, and the owner runs `teamrig owner pin <host>`:
-it shows the two versions, runs yours once for its capabilities, and pins it when it speaks an interface of teamrig's
-major. `--preview` pins nothing; `--rollback` goes back to the version before, from the copy teamrig kept
+it shows the two versions and the variables you [keep secret](#variables-that-hold-your-secret), runs yours once for
+its capabilities, and pins it when it speaks an interface of teamrig's major. `--preview` pins nothing; `--rollback`
+goes back to the version before, from the copy teamrig kept
 ([owner pin](../../plugins/teamrig/skills/teamrig-guide/commands.md#teamrig-owner-pin)).
 
 ## Testing your host

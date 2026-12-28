@@ -1,22 +1,27 @@
 import { launchOf, terminalOf } from '../../config/launch.ts';
+import { LeadTree } from '../../config/lead-tree.ts';
 import { autoRestartOf } from '../../config/refresh.ts';
+import type { KitConfig } from '../../config/types.ts';
 import { errorMessage } from '../../core/guards.ts';
 import { withoutCredentials } from '../../core/child-env.ts';
 import { KIT_NAME } from '../../core/home.ts';
+import { plainLine } from '../../core/printable.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { postLine } from '../../inbox/inbox.ts';
 import { focusLostNote } from '../../open/open-tab.ts';
 import { refreshPrompt } from '../../open/prompt.ts';
 import { ClearAsks, clearAskDir } from '../../refresh/clear-asks.ts';
+import { helperCapOf, type HelpersHold } from '../../refresh/helper-hold.ts';
 import { personHoldOf, runRestart, type RestartResult } from '../../refresh/restart.ts';
 import { RestartLog, type RestartRecord } from '../../refresh/restart-log.ts';
 import { RefreshStore } from '../../refresh/store.ts';
 import { RestoreRegistry, restoreSessionsDir } from '../../restore/registry.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { hostProgramsOf, leadLaunchOf, sessionProcessCheckOf, transcriptsOf } from '../host.ts';
-import { openKit, reloadTeamConfig, requireConfig, rosterOf } from '../kit.ts';
+import { openKit, reloadTeamConfig, requireConfig, rosterOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
+import { hiddenVariablesOf } from '../secret-env.ts';
 import { idFlag, openSessionTab, type SessionTab } from './open.ts';
 
 /** What the session must know about its restart, as an inbox line: why none happened, or what failed after it. */
@@ -52,6 +57,35 @@ export function resultLineOf(result: RestartResult, name: string): string {
     case 'restarted':
       return `RESTARTED ${name} in ${result.where === 'same tab' ? 'the same tab' : 'a new tab'}${focusLostNote(result.focusLost)}`;
   }
+}
+
+/** The session whose refresh its live helpers hold. */
+interface HeldSession {
+  readonly kit: Kit;
+  readonly config: KitConfig;
+  readonly id: string;
+  readonly name: string;
+}
+
+/**
+ * Tells the session's leader (the lead of its own refresh) once that live helpers hold the refresh past
+ * `refresh.helperHoldMaxMinutes`; why it could not, undefined once told. The helpers' descriptions are the session's
+ * words, so when the secret check refuses the line it goes without them.
+ */
+async function tellHeld(runtime: CliRuntime, held: HeldSession, hold: HelpersHold): Promise<string | undefined> {
+  const { kit, config, id, name } = held;
+  const to = new LeadTree(config).leaderOf(id) ?? config.roles.lead;
+  const since = teamZone(config, runtime).clock(new Date(hold.since));
+  const lineOf = (why: string): string =>
+    `${name}'s refresh is held since ${since}, past refresh.helperHoldMaxMinutes (${config.refresh.helperHoldMaxMinutes} min): ${plainLine(why)}. Its restart still waits for them: stop them in its tab, or type /clear there, which ends them`;
+  const post = (why: string): Promise<string | undefined> =>
+    postLine(inboxDepsOf(runtime, kit.paths).inboxes, new SecretScanner(config.register.secretPatterns), { to, from: KIT_NAME, text: lineOf(why), now: new Date(runtime.clock.now()) });
+  const [count = hold.why] = hold.why.split(': ');
+  const problem = (await post(hold.why)) === undefined ? undefined : await post(count);
+  if (problem !== undefined) {
+    runtime.out.stderr(`WARN the inbox line to ${to} was not written: ${problem}`);
+  }
+  return problem;
 }
 
 /**
@@ -110,8 +144,9 @@ export async function restart(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
         const load = await reloadTeamConfig(runtime, kit);
         return load.status === 'loaded' ? launchOf(load.config, id, leadLaunchOf(runtime)).effort : undefined;
       },
+      tellLeader: (hold) => tellHeld(runtime, { kit, config, id, name }, hold),
     },
-    { team, id, at, delayMs: config.refresh.restartDelaySeconds * 1000, endCommand: config.refresh.endCommand, endEnv: withoutCredentials(runtime.env, config.delivery.passEnv), fallbackCwd: project, hold: personHoldOf(config.refresh) },
+    { team, id, at, delayMs: config.refresh.restartDelaySeconds * 1000, endCommand: config.refresh.endCommand, endEnv: withoutCredentials(runtime.env, config.delivery.passEnv, await hiddenVariablesOf(runtime, config)), fallbackCwd: project, hold: personHoldOf(config.refresh), helperCap: helperCapOf(config.refresh) },
   );
   const line = inboxLineOf(result);
   if (line !== undefined) {

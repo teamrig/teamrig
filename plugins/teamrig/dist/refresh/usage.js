@@ -1,4 +1,3 @@
-import { callLineOf } from "../budget/line.js";
 import { TRANSCRIPT_TAIL_BYTES } from "../names/title.js";
 /**
  * The bytes `contextEstimateOf` counts as one token in the lines after the last reply: fewer than the four or so that
@@ -10,12 +9,12 @@ export const ESTIMATE_BYTES_PER_TOKEN = 3;
  * The context of one transcript line: what the host's meter says a main-thread reply read. Undefined
  * for any other line, a helper thread's reply, damaged usage, and a reply that read nothing, such as one the host
  * made up itself. The reader is asked for replies only, so most lines, prompts and tool results, are never parsed;
- * the reply's usage is read as the meter reads it (`callLineOf`), so both read a reply the same way.
+ * a reply whose usage the reader marks unreadable reads nothing, as the meter skips it.
  */
 function contextOf(source, line) {
     const entry = source.reader.entry(line, ['reply']);
-    const call = entry?.kind === 'reply' ? callLineOf(entry) : undefined;
-    const total = call === undefined || !call.mainThread ? 0 : source.usage.contextReading(call.usage);
+    const usage = entry?.kind === 'reply' && entry.thread === 'main' ? entry.usage : undefined;
+    const total = usage === undefined || usage === 'unreadable' ? 0 : source.usage.contextReading(usage);
     return total > 0 ? total : undefined;
 }
 /** The last main-thread reply's context and the index of its line, from line `first` on; undefined when no line tells. */

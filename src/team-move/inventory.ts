@@ -67,6 +67,10 @@ export const TEAM_FILES: Readonly<Record<TeamFileKey, FileKind>> = {
   ownerProofNoncesLock: machine(),
   // It travels with the config's pins, so a moved team whose pins are later emptied still reads turned down.
   ownerProofEnrolment: team(),
+  // The owner's signed acts are the team's record, as its grants are; each proof names the host it was signed on, so on
+  // a new machine they read unproven until the owner signs them again there, as a moved grant does.
+  ownerActs: team(),
+  ownerActsLock: machine(),
   // The owner's grants are the team's record, so they move with it; their lock is this machine's.
   delegations: team(),
   delegationsLock: machine(),

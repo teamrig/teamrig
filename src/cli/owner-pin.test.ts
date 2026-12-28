@@ -23,6 +23,12 @@ const OTHER_PIN = { path: '/opt/other/host', sha256: OTHER_SHA };
 const OLD: HostVersion = { pin: OLD_PIN, version: '1.4.0', files: new Map([['host.mjs', '1'], ['wire.mjs', '2'], ['gone.mjs', '3']]) };
 const NEW: HostVersion = { pin: NEW_PIN, version: '1.5.0', files: new Map([['host.mjs', '4'], ['wire.mjs', '2'], ['meta.mjs', '5']]) };
 const SERVES: HostServes = { kind: 'serves', interfaces: ['1.0', '1.2'], requests: ['open', 'focus'], compatible: true };
+
+/** What a host that serves both answers with `secretEnv` as its list, and `unread` as what of it teamrig could not read. */
+function answering(secretEnv: readonly string[] | undefined, unread?: string): HostServes {
+  return { kind: 'serves', interfaces: ['1.0', '1.2'], requests: ['open', 'focus'], compatible: true, ...(secretEnv === undefined ? {} : { secretEnv }), ...(unread === undefined ? {} : { secretEnvUnread: unread }) };
+}
+
 /** What Claude Code sets for an agent's tool call, a script that call runs and a hook command. */
 const UNDER_CLAUDE_CODE = { CLAUDECODE: '1' };
 
@@ -160,14 +166,26 @@ describe('teamrig owner pin', () => {
     assert.equal(mute.stdout.at(-3), '  speaks  no interface; teamrig needs 1.x: incompatible');
   });
 
-  it('refuses files that cannot be pinned and files already pinned, running nothing', async () => {
+  it('refuses files that cannot be pinned, running nothing', async () => {
     const broken = world();
     broken.hosts.now = { kind: 'refused', why: 'its manifest is refused: it is no JSON' };
     await assertRefused(broken, ['term'], /^REFUSED term cannot be pinned: its manifest is refused: it is no JSON$/);
-    const same = world();
-    same.hosts.now = { kind: 'found', version: OLD };
-    await assertRefused(same, ['term'], /^REFUSED term is pinned to its files as they are now \(1\.4\.0 {2}manifest aaaa…aaaa\); nothing to pin$/);
-    assert.deepEqual([...broken.hosts.ran, ...same.hosts.ran], []);
+    assert.deepEqual(broken.hosts.ran, []);
+  });
+
+  it('refuses files already pinned once the host, asked again, keeps the same variables secret', async () => {
+    const lists: readonly (readonly [readonly string[] | undefined, readonly string[] | undefined])[] = [
+      [undefined, undefined],
+      [undefined, []],
+      [['TERM_KEY', 'OTHER_KEY'], ['other_key', 'TERM_KEY', 'PATH']],
+    ];
+    for (const [pinned, answered] of lists) {
+      const same = world(pinned === undefined ? OLD_PIN : { ...OLD_PIN, secretEnv: pinned });
+      same.hosts.now = { kind: 'found', version: OLD };
+      same.hosts.answer = answering(answered);
+      await assertRefused(same, ['term'], /^REFUSED term is pinned to its files as they are now \(1\.4\.0 {2}manifest aaaa…aaaa\); nothing to pin$/);
+      assert.equal(same.hosts.ran.length, 1);
+    }
   });
 
   it('refuses when the entry changed while the host ran', async () => {
@@ -269,6 +287,91 @@ describe('teamrig owner pin --rollback', () => {
     const gone = world(PINNED);
     gone.hosts.answer = { kind: 'failed', why: 'its manifest is not there' };
     await assertRefused(gone, ['term', '--rollback'], /^REFUSED term is not pinned: the kept copy did not answer for its capabilities$/);
+  });
+});
+
+describe('teamrig owner pin and the variables a host keeps secret', () => {
+  const LISTED = { ...OLD_PIN, secretEnv: ['TERM_KEY'] };
+
+  /** The lines about those variables: after what the host serves, before the call's last. */
+  function secretLines(result: CliResult): readonly string[] {
+    return result.stdout.slice(result.stdout.findIndex((line) => line.startsWith('  serves')) + 1, -1);
+  }
+
+  it('shows the names a host lists and pins them, the pin before keeping its own', async () => {
+    const { kit, hosts, run } = world(LISTED);
+    hosts.answer = answering(['TERM_KEY', 'TERM_SOCKET']);
+    const shown = ok(await run(['term', '--preview']));
+    assert.deepEqual(secretLines(shown), ['  hides   TERM_KEY TERM_SOCKET (pinned: TERM_KEY)']);
+    assert.deepEqual(hostsOf(kit)['term'], LISTED);
+    assert.deepEqual(secretLines(ok(await run(['term']))), secretLines(shown));
+    assert.deepEqual(hostsOf(kit)['term'], { ...NEW_PIN, secretEnv: ['TERM_KEY', 'TERM_SOCKET'], previous: LISTED });
+    ok(await kit.run(['config', 'validate']));
+  });
+
+  it("pins what the new version lists, never the old version's names", async () => {
+    for (const answered of [undefined, []]) {
+      const { kit, hosts, run } = world(LISTED);
+      hosts.answer = answering(answered);
+      assert.deepEqual(secretLines(ok(await run(['term']))), ['  hides   nothing (pinned: TERM_KEY)']);
+      assert.deepEqual(hostsOf(kit)['term'], { ...NEW_PIN, previous: LISTED });
+    }
+  });
+
+  it('says nothing of a pin before when the names are the same, in any order and case', async () => {
+    const { hosts, run } = world({ ...OLD_PIN, secretEnv: ['TERM_KEY', 'OTHER_KEY'] });
+    hosts.answer = answering(['other_key', 'TERM_KEY']);
+    assert.deepEqual(secretLines(ok(await run(['term']))), ['  hides   other_key TERM_KEY']);
+  });
+
+  it('records a new or another list of files already pinned, and the pin before stays', async () => {
+    for (const secretEnv of [undefined, ['OTHER_KEY']]) {
+      const pin = { ...OLD_PIN, ...(secretEnv === undefined ? {} : { secretEnv }), previous: OLDEST_PIN };
+      const { kit, hosts, run } = world(pin);
+      hosts.now = { kind: 'found', version: OLD };
+      hosts.answer = answering(['TERM_KEY']);
+      const result = ok(await run(['term']));
+      assert.deepEqual(secretLines(result), [`  hides   TERM_KEY (pinned: ${secretEnv?.join(' ') ?? 'nothing'})`]);
+      assert.deepEqual(hostsOf(kit)['term'], { ...LISTED, previous: OLDEST_PIN });
+    }
+  });
+
+  it('drops the names it does not take, quoted, cut short and with why, and pins the rest', async () => {
+    const { kit, hosts, run } = world();
+    const many = Array.from({ length: 17 }, (_, index) => `KEY_${index}`);
+    hosts.answer = answering(['A B', `9${'x'.repeat(60)}`, 'bad\u001b[31m\n', 'path', 'CLAUDE_PID', ...many], '1 item of secretEnv that is no text');
+    const result = ok(await run(['term']));
+    assert.deepEqual(secretLines(result), [
+      `  hides   ${many.slice(0, 16).join(' ')} (pinned: nothing)`,
+      `  drops   "A B", "9${'x'.repeat(39)}...", "bad\\u001b[31m\\n": no variable name of at most 64 letters, digits and _`,
+      '  drops   "path", "CLAUDE_PID": the system, teamrig or an AI CLI needs it',
+      '  drops   "KEY_16": past the 16 a host may list',
+      '  drops   1 item of secretEnv that is no text',
+    ]);
+    assert.deepEqual(hostsOf(kit)['term'], { ...NEW_PIN, secretEnv: many.slice(0, 16), previous: OLD_PIN });
+  });
+
+  it('names at most five of many dropped names, and counts the rest', async () => {
+    const { hosts, run } = world();
+    hosts.answer = answering(['1', '2', '3', '4', '5', '6', '7']);
+    assert.deepEqual(secretLines(ok(await run(['term', '--preview']))), ['  drops   "1", "2", "3", "4", "5" and 2 more: no variable name of at most 64 letters, digits and _']);
+  });
+
+  it('puts the list of the pin before back with it, whatever the kept copy answers now', async () => {
+    const { kit, hosts, run } = world({ ...NEW_PIN, secretEnv: ['NEW_KEY'], previous: LISTED });
+    hosts.answer = answering(['TERM_KEY', 'LATER_KEY']);
+    const result = ok(await run(['term', '--rollback']));
+    assert.deepEqual(secretLines(result), ['  hides   TERM_KEY (pinned: NEW_KEY)', '  asks    TERM_KEY LATER_KEY; the pin before goes back with its own list']);
+    assert.deepEqual(hostsOf(kit)['term'], { ...LISTED, staged: true, previous: { ...NEW_PIN, secretEnv: ['NEW_KEY'] } });
+    ok(await kit.run(['config', 'validate']));
+  });
+
+  it('says a pin from before it kept a list goes back with none', async () => {
+    const { kit, hosts, run } = world({ ...NEW_PIN, secretEnv: ['NEW_KEY'], previous: OLD_PIN });
+    hosts.answer = answering(undefined);
+    assert.deepEqual(secretLines(ok(await run(['term', '--rollback', '--preview']))), ['  hides   nothing (pinned: NEW_KEY)']);
+    ok(await run(['term', '--rollback']));
+    assert.deepEqual(hostsOf(kit)['term'], { ...OLD_PIN, staged: true, previous: { ...NEW_PIN, secretEnv: ['NEW_KEY'] } });
   });
 });
 

@@ -38,8 +38,8 @@ function request(script: string, overrides: Partial<HookRequest> = {}): { readon
 describe('credentialFreeHooks', () => {
   it('runs each hook without the credential variables but those it passes on, the rest of the request as it was', async () => {
     const inner = new FakeHooks();
-    const request = { argv: ['node', 'deploy.js'], cwd: '/srv/app', env: { PATH: '/usr/bin', GH_TOKEN: 'not-a-real-credential', NPM_TOKEN: 'not-a-real-credential' }, timeoutMs: 1000, onLine: () => undefined };
-    await credentialFreeHooks(inner, ['NPM_TOKEN']).run(request);
+    const request = { argv: ['node', 'deploy.js'], cwd: '/srv/app', env: { PATH: '/usr/bin', GH_TOKEN: 'not-a-real-credential', NPM_TOKEN: 'not-a-real-credential', TERM_CHANNEL: 'not-a-real-secret' }, timeoutMs: 1000, onLine: () => undefined };
+    await credentialFreeHooks(inner, ['NPM_TOKEN'], ['TERM_CHANNEL']).run(request);
     assert.deepEqual(inner.ran, [{ ...request, env: { PATH: '/usr/bin', NPM_TOKEN: 'not-a-real-credential' } }]);
   });
 });

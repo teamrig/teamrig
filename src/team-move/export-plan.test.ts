@@ -5,7 +5,7 @@ import { SecretScanner } from '../core/secrets.ts';
 import { fileSecretFindersOf } from '../secret-guard/finders.ts';
 import { sha256Of } from '../setup/backup.ts';
 import { BUNDLE_FORMAT } from './bundle-format.ts';
-import { isCarried, planExport, type ExportFile, type ExportHostFolder, type ExportInput, type ExportTeam } from './export-plan.ts';
+import { isCarried, planExport, type ExportAbove, type ExportFile, type ExportHostFolder, type ExportInput, type ExportTeam } from './export-plan.ts';
 import type { InventoryEntry } from './inventory.ts';
 
 const FOLDER = '/u/.teamrig/teams/a';
@@ -449,6 +449,91 @@ describe('planExport with an AI CLI folder', () => {
   it('lists a loose path in a host file under its place', () => {
     const plan = planExport(input([], { hostFolders: [hostFolder([{ path: `${MEMORY}/m.md`, text: 'see /srv/x' }])] }));
     assert.deepEqual(plan.loosePaths, [{ team: 'hosts/claude-code/project-memory/api', file: 'm.md', path: '/srv/x', line: 1 }]);
+  });
+});
+
+describe('planExport with a team above that stays behind (T5979)', () => {
+  const HOME = '/u/.teamrig/teams/top';
+  const RULES = `${HOME}/rules.md`;
+  const CONFIG = `${HOME}/config.json`;
+  const CONTEXT_TEXT = '{\n  "ruleConflicts": [],\n  "budget": {\n    "account": "main"\n  }\n}\n';
+
+  function above(extra: Partial<ExportAbove> = {}): ExportAbove {
+    return {
+      name: 'top',
+      parent: undefined,
+      rules: { path: RULES, text: 'Read /u/code/README.md first.\n' },
+      config: { path: CONFIG, text: '{"sessions":["lead"],"budget":{"account":"main"}}\n' },
+      context: { ruleConflicts: [], budget: { account: 'main' } },
+      ...extra,
+    };
+  }
+
+  it('plans its rules and its context tokenized, and names both in the manifest', () => {
+    const plan = planExport(input([team([])], { above: [above(), above({ name: 'mid', parent: 'top', rules: undefined })] }));
+    assert.deepEqual(plan.refusals, []);
+    assert.deepEqual(
+      plan.above.map(({ name, parent, files }) => ({ name, parent, files: files.map((file) => [file.path, file.text]) })),
+      [
+        { name: 'top', parent: undefined, files: [['rules.md', 'Read {{tr:userHome}}/code/README.md first.\n'], ['context.json', CONTEXT_TEXT]] },
+        { name: 'mid', parent: 'top', files: [['context.json', CONTEXT_TEXT]] },
+      ],
+    );
+    const [top, mid] = plan.above.map(({ files }) => files.map(({ path, size, sha256 }) => ({ path, size, sha256 })));
+    assert.deepEqual(plan.manifest['above'], [
+      { name: 'top', files: top },
+      { name: 'mid', parent: 'top', files: mid },
+    ]);
+    assert.deepEqual(plan.manifest['tokens'], ['userHome']);
+  });
+
+  it('writes an empty list when no team stays behind', () => {
+    assert.deepEqual(planExport(input([team([])])).manifest['above'], []);
+  });
+
+  it('leaves out the one file --skip names, the context by its config file, and keeps the team in the manifest', () => {
+    const noRules = planExport(input([team([])], { above: [above()], skip: [RULES] }));
+    assert.deepEqual(noRules.above[0]?.files.map((file) => file.path), ['context.json']);
+    assert.deepEqual(noRules.skipped, [{ team: 'above/top', path: 'rules.md' }]);
+    const noContext = planExport(input([team([])], { above: [above()], skip: [CONFIG] }));
+    assert.deepEqual(noContext.above[0]?.files.map((file) => file.path), ['rules.md']);
+    const neither = planExport(input([team([])], { above: [above()], skip: [HOME] }));
+    assert.deepEqual(neither.manifest['above'], [{ name: 'top', files: [] }]);
+    assert.deepEqual(neither.unusedSkips, []);
+  });
+
+  it('refuses a secret in its rules, and carries them once reviewed', () => {
+    const text = 'the key is INTERNAL-1234\n';
+    const held = above({ rules: { path: RULES, text } });
+    const refused = planExport(input([team([])], { above: [held] }));
+    assert.deepEqual(refused.refusals.map((refusal) => [refusal.team, refusal.path]), [['above/top', 'rules.md']]);
+    assert.doesNotMatch(refused.refusals[0]?.reason ?? '', /INTERNAL-1234/);
+    const carried = planExport(input([team([])], { above: [held], reviewed: [{ path: RULES, sha256: sha256Of(Buffer.from(text)) }] }));
+    assert.deepEqual(carried.refusals, []);
+    assert.deepEqual(carried.reviewed.map((file) => [file.team, file.path]), [['above/top', 'rules.md']]);
+  });
+
+  it("pins a review of its context to its config file's bytes, which the owner can hash", () => {
+    const text = '{"ruleConflicts":[{"reason":"INTERNAL-1234"}]}';
+    const held = above({ config: { path: CONFIG, text }, context: { ruleConflicts: [{ reason: 'INTERNAL-1234' }] } });
+    const sha256 = sha256Of(Buffer.from(text));
+    const refused = planExport(input([team([])], { above: [held] }));
+    const reason = refused.refusals[0]?.reason ?? '';
+    assert.ok(reason.includes(`--reviewed ${CONFIG}@${sha256} `), reason);
+    assert.deepEqual(planExport(input([team([])], { above: [held], reviewed: [{ path: CONFIG, sha256 }] })).refusals, []);
+  });
+
+  it('refuses a file of it that could not be read or is no text', () => {
+    const broken = above({ rules: { path: RULES, text: undefined, unread: 'EIO: i/o error, read' }, config: { path: CONFIG, bytes: Uint8Array.from([0xff]) } });
+    const plan = planExport(input([team([])], { above: [broken] }));
+    assert.deepEqual(plan.refusals.map((refusal) => refusal.path), ['context.json', 'rules.md']);
+    assert.match(plan.refusals[0]?.reason ?? '', /no UTF-8 text/);
+    assert.match(plan.refusals[1]?.reason ?? '', /could not be read \(EIO/);
+  });
+
+  it('lists a loose path in its rules under its place', () => {
+    const plan = planExport(input([team([])], { above: [above({ rules: { path: RULES, text: 'see /srv/app/log' } })] }));
+    assert.deepEqual(plan.loosePaths, [{ team: 'above/top', file: 'rules.md', path: '/srv/app/log', line: 1 }]);
   });
 });
 

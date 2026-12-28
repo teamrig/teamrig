@@ -1,10 +1,8 @@
 import { isNonNegativeInteger, isRecord, stringField } from "../core/guards.js";
 import { TURN_TRIGGERS } from "./line.js";
-import { runWorkOf, SHELL_DIALECTS, shellRunsOf } from "./run-work.js";
+import { runWorkOf, shellRunsOf } from "./run-work.js";
 /** What one tool call did, as far as the loop patterns care. */
 export const TOOL_KINDS = ['edit', 'editTest', 'testFull', 'testTargeted', 'build', 'teamrigCli', 'git', 'read', 'other'];
-const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
-const READ_TOOLS = new Set(['Read', 'Grep', 'Glob']);
 /** A shell call whose first program is one of these, and that does nothing the other kinds count, only reads. */
 const SHELL_READS = new Set(['cat', 'sed', 'head', 'tail', 'grep', 'rg', 'ls', 'find', 'wc', 'awk', 'cut']);
 /** Output cut by a pipe: a failure can fall outside what the pipe keeps. */
@@ -49,15 +47,17 @@ function shellKind(runs) {
     }
     return first !== undefined && SHELL_READS.has(first) ? 'read' : 'other';
 }
-/** What a tool call did, from its tool name and, for a shell, the programs its command line starts. */
+/** What a tool call did, from its kind (a file read or search counts as a read) and, for a shell, the programs its command line starts. */
 export function kindOf(tool) {
-    if (EDIT_TOOLS.has(tool.name)) {
-        return 'edit';
+    switch (tool.kind) {
+        case 'edit':
+            return 'edit';
+        case 'read':
+        case 'search':
+            return 'read';
+        default:
+            return tool.dialect === undefined ? 'other' : shellKind(shellRunsOf(tool));
     }
-    if (READ_TOOLS.has(tool.name)) {
-        return 'read';
-    }
-    return SHELL_DIALECTS.has(tool.name) ? shellKind(shellRunsOf(tool)) : 'other';
 }
 function isEdit(kind) {
     return kind === 'edit' || kind === 'editTest';

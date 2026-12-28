@@ -1,10 +1,10 @@
-import { toolUseFrom } from "../../budget/line.js";
+import { toolUseOf } from "../../budget/line.js";
 import { leadNudgeLine, leadWorkOf, taskOwnersOf } from "../../hooks/lead-boundary.js";
 import { chainOf, nudgeLine, turnTasksOf, turnToolsOf } from "../../hooks/loop-nudge.js";
 import { TRANSCRIPT_TAIL_BYTES } from "../../names/title.js";
 import { JsonlEventLog } from "../../register/store.js";
 import { noPositionals } from "../args.js";
-import { transcriptsOf, usageIfMetered } from "../host.js";
+import { toolCallIfShaped, transcriptsOf, usageIfMetered } from "../host.js";
 import { openKit, rosterOf } from "../kit.js";
 import { EXIT } from "../runtime.js";
 import { meterTabMidTurn } from "./hook-budget.js";
@@ -14,7 +14,7 @@ import { writeReply } from "../hook-reply.js";
 /** The tool the hook fires for, from the event's call; undefined for an event with no call or a call with no id. */
 function currentToolOf(event) {
     const { call } = event;
-    return call?.id === undefined ? undefined : toolUseFrom(call.id, call.name, call.input);
+    return call?.id === undefined ? undefined : toolUseOf(call.id, call);
 }
 /**
  * The team session of this tab, looked up only when the budget or the lead boundary needs it; undefined for a tab
@@ -42,12 +42,12 @@ async function promptTaskOwners(runtime, kit, config, tasks) {
  * tasks the turn's prompt names, whom the line asks the lead to send the question to; an unreadable register leaves
  * it generic.
  */
-async function leadBoundaryLine(runtime, kit, config, text, cut, current) {
+async function leadBoundaryLine(runtime, kit, config, toolCall, text, cut, current) {
     const reader = transcriptsOf(runtime);
-    const turn = turnToolsOf(reader, text, cut, current);
+    const turn = turnToolsOf(reader, toolCall, text, cut, current);
     const paths = await turnLeadPathsOf(runtime, kit, config, await loadTree(runtime), turn);
     const research = leadWorkOf(current, paths) === 'research';
-    const owners = research ? await promptTaskOwners(runtime, kit, config, turnTasksOf(reader, text, cut)).catch(() => []) : [];
+    const owners = research ? await promptTaskOwners(runtime, kit, config, turnTasksOf(reader, toolCall, text, cut)).catch(() => []) : [];
     return leadNudgeLine(turn, current, paths, config.leadBoundary.searchNudgeAt, owners);
 }
 /**
@@ -74,15 +74,17 @@ async function loopNudgeLines(event, runtime) {
     // A failed lookup counts as another session.
     const lead = config.leadBoundary.enabled && tab?.id === config.roles.lead;
     const text = at > 0 || lead ? await runtime.files.readTail(transcript, TRANSCRIPT_TAIL_BYTES) : undefined;
-    if (text === undefined) {
+    // A host whose calls teamrig cannot read gets neither nudge: both count the turn's calls by what each is for.
+    const toolCall = toolCallIfShaped(runtime);
+    if (text === undefined || toolCall === undefined) {
         return [];
     }
     const cut = Buffer.byteLength(text, 'utf8') >= TRANSCRIPT_TAIL_BYTES;
     const current = currentToolOf(event);
     // A host whose calls teamrig cannot price gets no chain nudge: the line is the price of the re-reads.
     const usage = at > 0 ? usageIfMetered(runtime) : undefined;
-    const chain = usage === undefined ? undefined : nudgeLine(usage, chainOf(transcriptsOf(runtime), usage, text, cut, current), at);
-    const boundary = lead && current !== undefined ? await leadBoundaryLine(runtime, kit, config, text, cut, current) : undefined;
+    const chain = usage === undefined ? undefined : nudgeLine(usage, chainOf(transcriptsOf(runtime), toolCall, usage, text, cut, current), at);
+    const boundary = lead && current !== undefined ? await leadBoundaryLine(runtime, kit, config, toolCall, text, cut, current) : undefined;
     return [chain, boundary].filter((line) => line !== undefined);
 }
 /**

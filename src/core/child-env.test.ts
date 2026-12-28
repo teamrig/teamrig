@@ -20,7 +20,7 @@ const HOST_PARKED = ['AGENT_RUN', 'AGENT_SESSION', 'AGENT_ROOT'];
 describe('withoutCredentials', () => {
   it('leaves every credential variable out and keeps the rest as they were', () => {
     const credentials = Object.fromEntries(CREDENTIAL_VARIABLES.map((name) => [name, VALUE]));
-    assert.deepEqual(withoutCredentials({ ...credentials, PATH: '/usr/bin', TERM: 'xterm', NPM_CONFIG_CACHE: '/cache' }, []), {
+    assert.deepEqual(withoutCredentials({ ...credentials, PATH: '/usr/bin', TERM: 'xterm', NPM_CONFIG_CACHE: '/cache' }, [], []), {
       PATH: '/usr/bin',
       TERM: 'xterm',
       NPM_CONFIG_CACHE: '/cache',
@@ -28,11 +28,11 @@ describe('withoutCredentials', () => {
   });
 
   it('compares names without case, as Windows reads them', () => {
-    assert.deepEqual(withoutCredentials({ gh_token: VALUE, Github_Token: VALUE, Path: 'C:/Windows' }, []), { Path: 'C:/Windows' });
+    assert.deepEqual(withoutCredentials({ gh_token: VALUE, Github_Token: VALUE, Path: 'C:/Windows' }, [], []), { Path: 'C:/Windows' });
   });
 
   it('keeps the credential variables pass names, in any case', () => {
-    assert.deepEqual(withoutCredentials({ NPM_TOKEN: VALUE, GH_TOKEN: VALUE, PATH: '/usr/bin' }, ['npm_token']), { NPM_TOKEN: VALUE, PATH: '/usr/bin' });
+    assert.deepEqual(withoutCredentials({ NPM_TOKEN: VALUE, GH_TOKEN: VALUE, PATH: '/usr/bin' }, ['npm_token'], []), { NPM_TOKEN: VALUE, PATH: '/usr/bin' });
   });
 
   it('leaves out a credential the list does not name, by the ending of its name', () => {
@@ -49,7 +49,7 @@ describe('withoutCredentials', () => {
       JWT_SECRET: VALUE,
       GOOGLE_APPLICATION_CREDENTIALS: VALUE,
     };
-    assert.deepEqual(withoutCredentials({ ...named, PATH: '/usr/bin' }, []), { PATH: '/usr/bin' });
+    assert.deepEqual(withoutCredentials({ ...named, PATH: '/usr/bin' }, [], []), { PATH: '/usr/bin' });
   });
 
   it('keeps a name that only holds a credential word inside it or past its end', () => {
@@ -61,13 +61,23 @@ describe('withoutCredentials', () => {
       PASSWORD_STORE_DIR: '/store',
       SSH_AUTH_SOCK: '/tmp/agent.sock',
     };
-    assert.deepEqual(withoutCredentials(kept, []), kept);
+    assert.deepEqual(withoutCredentials(kept, [], []), kept);
   });
 
   it('keeps a credential named by its ending that pass names', () => {
-    assert.deepEqual(withoutCredentials({ GITHUB_PACKAGE_TOKEN: VALUE, DB_PASSWORD: VALUE }, ['github_package_token']), {
+    assert.deepEqual(withoutCredentials({ GITHUB_PACKAGE_TOKEN: VALUE, DB_PASSWORD: VALUE }, ['github_package_token'], []), {
       GITHUB_PACKAGE_TOKEN: VALUE,
     });
+  });
+
+  it('leaves out the variables a terminal host keeps a secret in, in any case, but those pass names', () => {
+    const env = { TERM_CHANNEL: VALUE, term_pairing: VALUE, TERM_OTHER: VALUE, TERM: 'xterm' };
+    assert.deepEqual(withoutCredentials(env, ['Term_Other'], ['term_channel', 'TERM_PAIRING', 'TERM_OTHER']), { TERM_OTHER: VALUE, TERM: 'xterm' });
+  });
+
+  it('lets no credential through for a terminal host naming it too', () => {
+    const env = { GH_TOKEN: VALUE, DB_PASSWORD: VALUE, PATH: '/usr/bin' };
+    assert.deepEqual(withoutCredentials(env, [], ['GH_TOKEN', 'TERM_CHANNEL']), { PATH: '/usr/bin' });
   });
 });
 
@@ -89,11 +99,12 @@ describe('withoutListedCredentials', () => {
 describe('heldBackCredentials', () => {
   it('names the variables a program does not get, sorted, and none that pass keeps', () => {
     const env = { PATH: '/usr/bin', NPM_TOKEN: VALUE, DB_PASSWORD: VALUE, GITHUB_PACKAGE_TOKEN: VALUE };
-    assert.deepEqual(heldBackCredentials(env, ['db_password']), ['GITHUB_PACKAGE_TOKEN', 'NPM_TOKEN']);
+    assert.deepEqual(heldBackCredentials(env, ['db_password'], []), ['GITHUB_PACKAGE_TOKEN', 'NPM_TOKEN']);
+    assert.deepEqual(heldBackCredentials({ ...env, TERM_CHANNEL: VALUE }, ['db_password'], ['TERM_CHANNEL', 'TERM_ABSENT']), ['GITHUB_PACKAGE_TOKEN', 'NPM_TOKEN', 'TERM_CHANNEL']);
   });
 
   it('names none when the environment holds no credential', () => {
-    assert.deepEqual(heldBackCredentials({ PATH: '/usr/bin' }, []), []);
+    assert.deepEqual(heldBackCredentials({ PATH: '/usr/bin' }, [], []), []);
   });
 });
 

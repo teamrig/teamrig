@@ -149,6 +149,8 @@ export function teamPaths(kitHome, team, hostSkills, overrides = {}) {
         ownerProofNonces: join(state, 'owner-proof-nonces.json'),
         ownerProofNoncesLock: join(state, 'owner-proof-nonces.lock'),
         ownerProofEnrolment: join(state, 'owner-proof-enrolment.json'),
+        ownerActs: join(state, 'owner-acts.jsonl'),
+        ownerActsLock: join(state, 'owner-acts.lock'),
         delegations: join(state, 'delegations.jsonl'),
         delegationsLock: join(state, 'delegations.lock'),
         skills: inHome(overrides.skills) ?? hostSkills ?? join(home, 'skills'),

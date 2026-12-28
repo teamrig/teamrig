@@ -80,6 +80,8 @@ export interface MergeRequest {
   readonly keepLocal: boolean;
   /** When the merge first joined the host lock's line (epoch ms), for a detached run that took it over (T7748). */
   readonly arrivedAt?: number;
+  /** The detached run the merge runs in (`teamrig merge --detach`), which its ticket and its records name; unset in a tab. */
+  readonly run?: string;
 }
 
 export interface MergeSetup {
@@ -788,7 +790,8 @@ export async function mergeBranch(setup: MergeSetup, ports: MergePorts, request:
   // Every step a merge runs (its checks, its push or merge command) is recorded as merge work for the branch's task, at
   // the priority that task has as the merge queues; only its ticket in the host lock's line carries the task's class.
   const line = await lineRequestOf(processRequest('merge', taskOfBranch(plan.branch)), (id) => ports.taskOf(id), setup.focus);
-  const owner: StepOwner = { session: request.session, ...processRequest(line.kind, line.task, line.priority) };
+  const run = request.run === undefined ? {} : { run: request.run };
+  const owner: StepOwner = { session: request.session, ...processRequest(line.kind, line.task, line.priority), ...run };
   const waits = new WaitLog(ports.clock, ports.memory.freeMb());
   const clearance = await takeWhenClear(readinessOf(setup, ports, repo), ports, {
     session: request.session,
@@ -799,6 +802,7 @@ export async function mergeBranch(setup: MergeSetup, ports: MergePorts, request:
     zone: setup.zone,
     onWait: sayingWaits(waits, ports.say),
     ...(request.arrivedAt === undefined ? {} : { arrivedAt: request.arrivedAt }),
+    ...run,
   });
   if (clearance.kind !== 'taken') {
     return { kind: 'refused', reason: await recordRefusal(ports, setup.places.ledger, waits, refusalOf(clearance, { ...owner, what: `merge ${repo.name}: ${plan.branch}` })) };

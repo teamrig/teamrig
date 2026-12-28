@@ -14,7 +14,7 @@ import { applyImport } from '../../team-move/import-apply.ts';
 import { checkImport, type ImportChecks } from '../../team-move/import-checks.ts';
 import { applyHostImport } from '../../team-move/import-host-apply.ts';
 import { planHostImport, type HostImportPlan, type HostPlaces } from '../../team-move/import-host-plan.ts';
-import { planImport, type BundleEntry, type ImportPlan, type ImportRefusal, type PlannedTeam } from '../../team-move/import-plan.ts';
+import { planImport, type BundleEntry, type ImportPlan, type ImportRefusal, type PlannedAboveTeam, type PlannedTeam } from '../../team-move/import-plan.ts';
 import { applyUndo, planUndo, type RecordedHostFile, type UndoApplied, type UndoPlan } from '../../team-move/import-undo.ts';
 import { IMPORT_RECORD_PATH, STAGING_FOLDER } from '../../team-move/import-places.ts';
 import { importWrites, type ImportedBy, type TeamImportWrites } from '../../team-move/import-writes.ts';
@@ -245,6 +245,12 @@ function hostLines(hosts: HostImportPlan): string[] {
   return [...counts].map(([line, count]) => `${line}: ${count} file(s)`);
 }
 
+/** What the bundle brought of a team above that stayed behind; a team made root here takes it over in its detach. */
+function aboveLine({ name, rules, context }: PlannedAboveTeam): string {
+  const held = [...(rules === undefined ? [] : ['rules']), ...(context === undefined ? [] : ['kept rules and week keys'])];
+  return `ABOVE ${name}: stayed behind; the bundle holds ${held.length === 0 ? 'nothing of it' : `its ${held.join(', ')}`}`;
+}
+
 export function importLines(dir: string, manifest: BundleManifest, plan: ImportPlan, checks: ImportChecks, hosts: HostImportPlan, markers: MarkerPlan, writes = false): string[] {
   const bytes = plan.files.reduce((sum, file) => sum + file.size, 0);
   const writer = manifest.writer === undefined ? '' : `, written by teamrig ${manifest.writer}`;
@@ -253,6 +259,7 @@ export function importLines(dir: string, manifest: BundleManifest, plan: ImportP
     ...(writes ? [] : ['DRY RUN nothing is written']),
     `BUNDLE ${dir}: format ${manifest.format}${writer}; ${plan.files.length} file(s), ${bytes} byte(s); highest id ${highest}`,
     ...plan.teams.map((team) => `TEAM ${team.name}: ${placeOf(team)}, into ${team.folder}`),
+    ...plan.above.map(aboveLine),
     ...plan.tokens.map((token) => `TOKEN ${token.name} = ${token.path} (${token.from})`),
     ...hostLines(hosts),
     ...markerLines(markers.steps),

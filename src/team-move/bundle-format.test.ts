@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { KIT_VERSION } from '../core/version.ts';
-import { BUNDLE_FORMAT, BUNDLE_MANIFEST, bundleHostFilePath, bundleHostFolder, bundleStamp, readManifest } from './bundle-format.ts';
+import {
+  BUNDLE_FORMAT,
+  BUNDLE_MANIFEST,
+  bundleAboveFolder,
+  bundleAbovePath,
+  bundleHostFilePath,
+  bundleHostFolder,
+  bundleStamp,
+  readManifest,
+} from './bundle-format.ts';
 
 describe('bundleHostFolder', () => {
   it("places a project's host folder by host, kind and project, and the person's own under -", () => {
@@ -12,6 +21,13 @@ describe('bundleHostFolder', () => {
   it('places a host file below its folder', () => {
     assert.equal(bundleHostFilePath('h', 'k', undefined, 'p/SKILL.md'), 'hosts/h/k/-/p/SKILL.md');
     assert.equal(bundleHostFilePath('h', 'k', 'api', 'MEMORY.md'), 'hosts/h/k/api/MEMORY.md');
+  });
+});
+
+describe('bundleAbovePath', () => {
+  it('places the files of a team above that stays behind under above/<team>/', () => {
+    assert.equal(bundleAboveFolder('core'), 'above/core');
+    assert.equal(bundleAbovePath('core', 'rules.md'), 'above/core/rules.md');
   });
 });
 
@@ -41,10 +57,10 @@ describe('readManifest', () => {
     assert.equal(readManifest(JSON.stringify({ v: 1 }), 3).kind, 'read');
   });
 
-  it('writes format 4, which a format-3 importer refuses for its folder-form tokens, and still reads format 3', () => {
-    assert.equal(BUNDLE_FORMAT, 4);
-    assert.equal(readManifest(JSON.stringify({ v: 4 }), 3).kind, 'refused');
-    assert.equal(readManifest(JSON.stringify({ v: 3 })).kind, 'read');
+  it('writes format 5, which a format-4 importer refuses for its teams above, and still reads format 4', () => {
+    assert.equal(BUNDLE_FORMAT, 5);
+    assert.equal(readManifest(JSON.stringify({ v: 5 }), 4).kind, 'refused');
+    assert.equal(readManifest(JSON.stringify({ v: 4 })).kind, 'read');
   });
 
   it('refuses a newer format and names the writer and the version to update to', () => {

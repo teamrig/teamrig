@@ -114,7 +114,8 @@ batches asked, which a plan reader need not pay for; 1.24: `budget`, the numbers
 its own since it reads the account's usage stores and week files, and every tree register for its counts, and ages
 with the clock as `stats` does; its `week` serves where the pace line starts, `start` and `startPct`, and where it
 ends, `paceEnd` and `targetPct`, not a sampled line: the line rises with the active time, which the quiet hours
-`config` serves bend, so a reader draws it from those); [the commands page](../commands.md) has its usage and the
+`config` serves bend, so a reader draws it from those; 1.25 added no document but `secretEnv` to a terminal host's
+capabilities, [below](#terminals-as-a-protocol)); [the commands page](../commands.md) has its usage and the
 plugin's guide describes every field. What the design above left open is settled this way:
 
 - **One line a document.** Each document asked is one JSON object on one line of stdout, in the order asked, and
@@ -304,6 +305,13 @@ terminal a **host**: a program teamrig runs, speaking a small protocol, in the m
   own channel. This works the same on Windows, macOS and Linux.
 - **Capabilities.** The host's first answer lists the requests it serves and the interface versions it speaks; teamrig
   uses nothing else. A host without `deliver` gets no wakes; the session sees new work at its next prompt.
+- **A host names its own secrets.** The same answer may list, in `secretEnv`, the environment variables that hold a
+  secret of the host's own, such as the key of the running app's channel, which its panes hand every program started
+  in them. The owner sees the list at the pin, it is kept with the pin, and teamrig leaves those variables out of
+  queued steps, tested commands, the hooks of `merge`, `deploy` and `worktree add`, and `refresh.endCommand`. The
+  answer is outside data, so at most 16 names count, each a plain variable name of at most 64 characters, and none the
+  system, teamrig or an AI CLI needs; the pin says what it dropped. A host that answers another list later changes
+  nothing until the owner pins it again.
 - **Pinned by the owner.** The team's config (`terminalHosts`) names a host by its path and its sha256, and only the
   owner sets them. teamrig refuses to run a host whose file no longer matches, and says so.
 - **A host of more files is pinned by its manifest.** `teamrig-host.json` beside the files lists each one by its path

@@ -10,7 +10,7 @@ import { autoRestartOf } from "../../config/refresh.js";
 import { errorMessage, stringField } from "../../core/guards.js";
 import { LockBusyError } from "../../core/lock.js";
 import { MeetingStore, phaseOf } from "../../meeting/state.js";
-import { restartMayAct } from "../../refresh/restart.js";
+import { restartStillActs } from "../../refresh/restart.js";
 import { RefreshStore } from "../../refresh/store.js";
 import { seenLinesOf, unseenLinesOf } from "../../inbox/inbox.js";
 import { dayProbeClaimLine, dayProbePath } from "../../restore/day-probe.js";
@@ -173,7 +173,7 @@ export const RESTART_NEXT_LINE = 'Your automatic restart runs when this turn end
  */
 export const DAY_PROBE_RECHECK_MS = MINUTE_MS;
 /**
- * While the session's automatic restart may still act (src/refresh/restart.ts), it is held: a fresh start is due, and
+ * While the session's automatic restart may still act (src/refresh/restart.ts `restartStillActs`), it is held: a fresh start is due, and
  * the work handed meanwhile stays new, so it wakes the fresh session. A restart still pending past
  * RESTART_WAKE_GRACE_MS, which the tab holds for activity, is woken through (#2996): the wake's prompt is marked as sent
  * through that request, so the prompt hook leaves it armed (`hook prompt`), and the restart acts once the woken turn
@@ -183,7 +183,7 @@ export const DAY_PROBE_RECHECK_MS = MINUTE_MS;
 async function restartHoldOf(runtime, store, rearm) {
     const request = await store.restart(rearm.id);
     const now = runtime.clock.now();
-    if (request !== undefined && restartMayAct(request, now)) {
+    if (request !== undefined && (await restartStillActs(store, rearm.id, request, now))) {
         return request.phase === 'pending' && now - Date.parse(request.at) >= RESTART_WAKE_GRACE_MS ? { kind: 'through', at: request.at } : { kind: 'held' };
     }
     return (await rearmDeadRestart(runtime, store, rearm, request)) ? { kind: 'held' } : { kind: 'none' };

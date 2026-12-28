@@ -72,9 +72,16 @@ describe('nodeProgramRunner', () => {
     await assert.rejects(nodeProgramRunner(LIMIT_MS)({ program: 'teamrig-no-such-program', args: [] }), { code: 'ENOENT' });
   });
 
-  it('stops a program that outlives its time limit and gives the signal', async () => {
+  it('stops a program that outlives its time limit, gives the signal and marks the run as cut', async () => {
     const result = await nodeProgramRunner(200)({ program: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'] });
-    assert.deepEqual(result, { end: { kind: 'signal', signal: 'SIGTERM' }, stdout: '', stderr: '' });
+    assert.deepEqual(result, { end: { kind: 'signal', signal: 'SIGTERM' }, stdout: '', stderr: '', cut: true });
+  });
+
+  it('marks no run that ends by itself as cut, stopped by a signal or not', async () => {
+    const done = await nodeProgramRunner(LIMIT_MS)({ program: process.execPath, args: ['-e', 'process.stdout.write("all")'] });
+    assert.deepEqual(done, { end: { kind: 'exited', code: 0 }, stdout: 'all', stderr: '' });
+    const stopped = await nodeProgramRunner(LIMIT_MS)({ program: process.execPath, args: ['-e', 'process.kill(process.pid, "SIGKILL"); setInterval(() => {}, 1000)'] });
+    assert.equal('cut' in stopped, false);
   });
 
   it('ends at its time limit a run whose program exited but left a child holding its output open', async () => {
@@ -88,6 +95,7 @@ describe('nodeProgramRunner', () => {
     const took = Date.now() - started;
     process.kill(Number(result.stdout));
     assert.deepEqual(result.end, { kind: 'exited', code: 0 });
+    assert.equal(result.cut, true);
     assert.match(result.stdout, /^\d+$/u);
     assert.ok(took < 20_000, `the run took ${took} ms past its 1000 ms limit`);
   });

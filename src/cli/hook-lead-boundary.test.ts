@@ -8,7 +8,7 @@ import { APP, CLAUDE_SESSION, CliHarness, EVENTS_PATH, TEAM, TEAM_HOME, USER_HOM
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { NO_PATHS_HOST, UNKNOWN_PLACES_HOST } from '../testing/host.ts';
 import { teamHomeOf, treeHarness } from '../testing/team-tree.ts';
-import { promptLine, replyLine, resultsLine, transcript, type FixtureTool } from '../testing/transcript-lines.ts';
+import { promptLine, replyLine, resultsLine, toolInputOf, transcript, type FixtureTool } from '../testing/transcript-lines.ts';
 
 const AT = '2030-01-08T10:00:00.000Z';
 const TRANSCRIPT = join(USER_HOME, '.claude', 'projects', 'work-app', `${CLAUDE_SESSION}.jsonl`);
@@ -35,7 +35,7 @@ function afterTool(kit: CliHarness, tool: FixtureTool, env: Readonly<Record<stri
     transcript_path: TRANSCRIPT,
     tool_name: tool.name,
     tool_use_id: tool.id,
-    tool_input: { ...(tool.path === undefined ? {} : { file_path: tool.path }), ...(tool.url === undefined ? {} : { url: tool.url }) },
+    tool_input: toolInputOf(tool),
   });
   return kit.run(['hook', 'loop-nudge'], { stdin, env, ...(files === undefined ? {} : { files }), ...(host === undefined ? {} : { host }) });
 }

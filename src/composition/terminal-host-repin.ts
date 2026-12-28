@@ -24,9 +24,19 @@ export interface HostVersion {
 
 export type FoundVersion = { readonly kind: 'found'; readonly version: HostVersion } | { readonly kind: 'refused'; readonly why: string };
 
-/** What a host answered for its capabilities; `compatible` when it speaks an interface of teamrig's major. */
+/**
+ * What a host answered for its capabilities; `compatible` when it speaks an interface of teamrig's major, `secretEnv`
+ * the texts it lists there, not checked yet, and `secretEnvUnread` what of that list could not be read.
+ */
 export type HostServes =
-  | { readonly kind: 'serves'; readonly interfaces: readonly string[]; readonly requests: readonly string[]; readonly compatible: boolean }
+  | {
+      readonly kind: 'serves';
+      readonly interfaces: readonly string[];
+      readonly requests: readonly string[];
+      readonly compatible: boolean;
+      readonly secretEnv?: readonly string[];
+      readonly secretEnvUnread?: string;
+    }
   | { readonly kind: 'failed'; readonly why: string };
 
 /** What `teamrig owner pin` does with a host's files; `dir` is the team's folder of copies (`terminalHostsDir`). */
@@ -113,8 +123,16 @@ export function terminalHostOps(ports: HostRunPorts): TerminalHostOps {
       if (answer.kind !== 'known') {
         return { kind: 'failed', why: answer.why };
       }
-      const { interfaces, requests } = answer.capabilities;
-      return { kind: 'serves', interfaces, requests, compatible: speaksOurMajor(answer.capabilities) };
+      const { capabilities, secretEnvUnread } = answer;
+      const { interfaces, requests, secretEnv } = capabilities;
+      return {
+        kind: 'serves',
+        interfaces,
+        requests,
+        compatible: speaksOurMajor(capabilities),
+        ...(secretEnv === undefined ? {} : { secretEnv }),
+        ...(secretEnvUnread === undefined ? {} : { secretEnvUnread }),
+      };
     },
     prune,
   };

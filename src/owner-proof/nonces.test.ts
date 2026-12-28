@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { isHex64 } from './challenge-shape.ts';
-import { issueNonce, newNonce, nonceState, pruneNonces, useNonce, type NonceEntry } from './nonces.ts';
+import { issueNonce, keepAct, newNonce, nonceState, pruneNonces, useNonce, type NonceEntry } from './nonces.ts';
 
 const first = { nonce: 'a'.repeat(64), actDigest: 'f'.repeat(64), expires: 1_000 };
 
@@ -50,5 +50,18 @@ describe('owner proof nonces', () => {
   it('keeps a spent entry past its expiry, for the recorded check of the act it approved', () => {
     const spent = useNonce(issueNonce([], first), first.nonce, 'ev-1').entries;
     assert.deepEqual(pruneNonces(spent, 1_000_000), spent);
+  });
+
+  it('keeps the act beside the nonce that signed it, which stays spent and is never pruned', () => {
+    const kept = { issuedAt: '2030-01-08T10:00:00.000Z', act: ['roles', 'revoke', 'ship'] };
+    const entries = keepAct(useNonce(issueNonce([], first), first.nonce, 'ev-1').entries, first.nonce, kept);
+    assert.deepEqual(entries, [{ ...first, spentBy: 'ev-1', kept }]);
+    assert.deepEqual(pruneNonces(entries, 1_000_000), entries);
+  });
+
+  it('refuses to keep an act for a nonce no act spent, or one never issued', () => {
+    const kept = { issuedAt: '2030-01-08T10:00:00.000Z', act: ['roles', 'revoke', 'ship'] };
+    assert.throws(() => keepAct(issueNonce([], first), first.nonce, kept), /spent its nonce/u);
+    assert.throws(() => keepAct([], first.nonce, kept), /spent its nonce/u);
   });
 });

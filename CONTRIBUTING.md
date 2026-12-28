@@ -551,10 +551,11 @@ as how teamrig works today.
   push, so one that is approved and green enters the merge queue with no click. It runs `main`'s copy of the file
   (`pull_request_target`), checks out no code, holds no secret and uses the job's own token, which is on no
   ruleset's bypass list: the review and every required check still hold, and a push after the approval dismisses it.
-- **A stuck check**: an awaited check queued or running for `checkMinutes` (in `tools/ship/repos.json`, 30 when not
-  listed) counts failed, its detail naming the minutes, and is never re-run as flaky; a job GitHub still lists running
-  after its run completed counts done with its conclusion, else failed. So a stuck check frees the ship slot; a long
-  runner queue counts too, so raise `checkMinutes` for a repository whose runners often queue that long.
+- **A stuck check**: an awaited check running for `checkMinutes` (in `tools/ship/repos.json`, 30 when not listed)
+  counts failed, its detail naming the minutes, and is never re-run as flaky; a job GitHub still lists running after
+  its run completed counts done with its conclusion, else failed. So a stuck check frees the ship slot. The wait for a
+  runner does not count: a check still queued is waited for until `--timeout-min`, so raise that when runners are
+  scarce.
 - **No CI at all**: when the head's run list shows no run, the merge reads its runs from the head commit's check
   suites. A head with no run, check suite or commit status 10 minutes after the wait began stops the merge, naming
   [githubstatus.com](https://www.githubstatus.com) and the by-hand restart: push the branch again, or close and

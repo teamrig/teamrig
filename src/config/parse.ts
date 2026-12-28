@@ -133,6 +133,7 @@ import {
   isDbClientVocabulary,
   isDbProgramShape,
   isDbWrites,
+  HELPER_HOLD_ACTIONS,
   HIRING_POLICIES,
   isAdHocRunners,
   isPackageInstalls,
@@ -150,6 +151,7 @@ import {
   isWorkKind,
   isEscalation,
   isGoalsMode,
+  isHelperHoldAction,
   isHiringPolicy,
   isOverAction,
   isWeekTrimDefault,
@@ -1281,13 +1283,17 @@ function parsePinnedHost(read: ConfigReader, entry: JsonRecord, at: string): Pin
   if ((entry['path'] === undefined) === (entry['manifest'] === undefined)) {
     read.report(at, 'expected one of path (a host of one file) and manifest (its teamrig-host.json)');
   }
+  // Only the names' shape: which ones are never left out may grow, and is checked at the pin and at use, so no config
+  // stops loading for a name it was pinned with.
+  const secretEnv = read.stringList(entry, 'secretEnv', at, [], ENV_VARIABLE, TERMINAL_HOST_LIMITS.maxSecretEnv);
   if (read.issues.length > issues) {
     return undefined;
   }
+  const rest = { sha256, args, ...(secretEnv.length === 0 ? {} : { secretEnv }) };
   if (manifest !== undefined) {
-    return { manifest, sha256, args };
+    return { manifest, ...rest };
   }
-  return path === undefined ? undefined : { path, sha256, args };
+  return path === undefined ? undefined : { path, ...rest };
 }
 
 /**
@@ -3024,6 +3030,7 @@ function parseRefresh(read: ConfigReader, raw: JsonRecord, sessions: readonly st
   const path = 'refresh';
   const defaults = DEFAULT_REFRESH;
   const handoverDir = read.optionalString(raw, 'handoverDir', path);
+  const helperHoldAction = read.string(raw, 'helperHoldAction', path, defaults.helperHoldAction, oneOf(HELPER_HOLD_ACTIONS));
   read.dropped(raw, 'largeWindowContextTokens', path, LARGE_WINDOW_DROPPED);
   return {
     enabled: read.boolean(raw, 'enabled', path, defaults.enabled),
@@ -3036,6 +3043,8 @@ function parseRefresh(read: ConfigReader, raw: JsonRecord, sessions: readonly st
     restartDelaySeconds: read.integer(raw, 'restartDelaySeconds', path, defaults.restartDelaySeconds, RESTART_DELAY_SECONDS),
     holdAfterActivityMinutes: read.integer(raw, 'holdAfterActivityMinutes', path, defaults.holdAfterActivityMinutes, HOLD_AFTER_ACTIVITY_MINUTES),
     countdownSeconds: read.integer(raw, 'countdownSeconds', path, defaults.countdownSeconds, COUNTDOWN_SECONDS),
+    helperHoldMaxMinutes: read.integer(raw, 'helperHoldMaxMinutes', path, defaults.helperHoldMaxMinutes, CONFIG_LIMITS.refreshHelperHoldMinutes),
+    helperHoldAction: isHelperHoldAction(helperHoldAction) ? helperHoldAction : defaults.helperHoldAction,
     compactCeilingTokens: read.integer(raw, 'compactCeilingTokens', path, defaults.compactCeilingTokens, COMPACT_CEILING_TOKENS),
     handoverMaxBytes: read.integer(raw, 'handoverMaxBytes', path, defaults.handoverMaxBytes, HANDOVER_MAX_BYTES),
     handoverWarnBytes: read.integer(raw, 'handoverWarnBytes', path, defaults.handoverWarnBytes, HANDOVER_MAX_BYTES),

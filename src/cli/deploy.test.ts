@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { PIPELINE_FREEZES_FILE } from '../delivery/pipeline-freezes.ts';
-import { CliHarness, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
+import { CliHarness, HIDING_HOSTS, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { FakeHooks } from '../testing/fake-hooks.ts';
 import { FakeMergeGit, MAIN_CHECKOUT } from '../testing/fake-merge-git.ts';
 import { FakeStarterWatch } from '../testing/fake-starter-watch.ts';
@@ -80,6 +80,13 @@ describe('teamrig deploy', () => {
     assert.equal((await kit.run(DEPLOY, { ...ELSEWHERE, env, mergeGit: git, hooks })).code, 0);
     assert.deepEqual(hooks.commands, ['node tools/deploy.js']);
     assert.deepEqual([hooks.ran[0]?.env['GH_TOKEN'], hooks.ran[0]?.env['NPM_TOKEN']], [undefined, 'not-a-real-credential']);
+  });
+
+  it('starts the deploy command without the variables a pinned terminal host says hold its secret', async () => {
+    const { kit, git, hooks } = world({ ...DEPLOYING, ...HIDING_HOSTS });
+    const env = { ...ELSEWHERE.env, TERM_CHANNEL: 'not-a-real-secret', TERM: 'xterm' };
+    assert.equal((await kit.run(DEPLOY, { ...ELSEWHERE, env, mergeGit: git, hooks })).code, 0);
+    assert.deepEqual(hooks.ran.map((ran) => [ran.env['TERM_CHANNEL'], ran.env['TERM']]), [[undefined, 'xterm']]);
   });
 
   it('is DONE with nothing run when nothing is pending', async () => {

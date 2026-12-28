@@ -133,10 +133,12 @@ function finishedByAnotherSince(id, session, tasks, elsewhere, seen) {
  * set its status, finished a task it comes after or waits on, answered an approval it waits on, or recorded the
  * owner's decision on its card (T1366); or when a time it waits for falls after that touch (the caller asks only once
  * the task can go on, so that time has come). The owner's own changes are never news to it. A task it comes after or
- * waits on may be another register's of the team tree (`elsewhere`).
+ * waits on may be another register's of the team tree (`elsewhere`). `seenBy`, epoch ms, is a moment the owner saw
+ * the task by other than a touch, such as a close of its open tab (src/sessions/idle.ts, T7878): a change before it
+ * is no news either.
  */
-export function isNews(task, session, tasks, elsewhere, zone) {
-    const seen = timeOf(task.ownerSeenAt);
+export function isNews(task, session, tasks, elsewhere, zone, seenBy = Number.NEGATIVE_INFINITY) {
+    const seen = Math.max(timeOf(task.ownerSeenAt), seenBy);
     if (Math.max(timeOf(task.assignedAt), timeOf(task.priorityAt), timeOf(task.statusAt)) > seen) {
         return true;
     }

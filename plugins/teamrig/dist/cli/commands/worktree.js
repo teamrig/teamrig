@@ -17,6 +17,7 @@ import { hostNameOf, identityOf } from "../host.js";
 import { taskIdOf } from "../inputs.js";
 import { rosterOf } from "../kit.js";
 import { EXIT, RefusedError } from "../runtime.js";
+import { hiddenVariablesOf } from "../secret-env.js";
 import { repoAt, reposOf, teamAt } from "../team-repos.js";
 import { worktreeFolderOf } from "../worktree-folder.js";
 import { tabSessionOf } from "./tab-session.js";
@@ -33,7 +34,8 @@ export async function add(args, runtime) {
     const branch = await branchToAdd(args, runtime, team);
     const place = addPlace(args.flags.get('repo'), runtime, team);
     const { git, files } = runtime.worktrees;
-    const end = await createWorktree({ branch, ...place, env: runtime.env, branches: team?.config.delivery.branches }, { git, files, hooks: credentialFreeHooks(runtime.hooks, team?.config.delivery.passEnv ?? []) }, (line) => runtime.out.stdout(line));
+    const hooks = credentialFreeHooks(runtime.hooks, team?.config.delivery.passEnv ?? [], team === undefined ? [] : await hiddenVariablesOf(runtime, team.config));
+    const end = await createWorktree({ branch, ...place, env: runtime.env, branches: team?.config.delivery.branches }, { git, files, hooks }, (line) => runtime.out.stdout(line));
     switch (end.kind) {
         case 'refused':
             throw new RefusedError(end.reason);

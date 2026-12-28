@@ -453,6 +453,9 @@ export function runsOfReadings(readings, context) {
         envEdits: each.flatMap((runs) => runs.envEdits),
         files: each.flatMap((runs) => runs.files),
         moves: each.flatMap((runs) => runs.moves),
+        unreadEvals: each.flatMap((runs) => runs.unreadEvals),
+        shellScripts: each.flatMap((runs) => runs.shellScripts),
+        loneRedirections: each.flatMap((runs) => runs.loneRedirections),
     };
 }
 /** A teamrig command as the line names it, `owner grant` or `hook`, its group alone when the line names none the CLI has. */

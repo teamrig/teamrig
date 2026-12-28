@@ -1,11 +1,6 @@
 import { runsOf } from "../package-guard/programs.js";
 import { NPM_VALUED } from "../package-guard/runners.js";
 import { programName } from "../push-guard/launchers.js";
-/** The shells whose calls start programs, by tool name. */
-export const SHELL_DIALECTS = new Map([
-    ['Bash', 'bash'],
-    ['PowerShell', 'powershell'],
-]);
 /** A command is read long after it ran, in no known folder: no work here depends on one. */
 const NO_FOLDER = { cwd: undefined, home: '/' };
 /** git's options before its subcommand that take the next word as their value. */
@@ -77,9 +72,9 @@ const DEVICE = /^\/dev\/|^nul$/i;
 /** Programs that search files; one that reads a pipe filters output instead. */
 const SEARCHES = new Set(['grep', 'rg', 'find', 'select-string']);
 const NO_VALUED = new Set();
-/** All a shell tool call runs, with what could not be read; undefined for any other tool or a call without a command. */
+/** All a shell call runs, with what could not be read; undefined for any other call (no dialect) or a call without a command. */
 export function shellLineRunsOf(tool) {
-    const dialect = SHELL_DIALECTS.get(tool.name);
+    const { dialect } = tool;
     return dialect === undefined || tool.command === undefined ? undefined : runsOf(tool.command, { ...NO_FOLDER, dialect });
 }
 /** The programs a shell tool call starts, in the order it starts them; none for any other tool or a call without a command. */

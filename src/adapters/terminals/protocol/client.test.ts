@@ -119,6 +119,13 @@ describe('askCapabilities', () => {
     assert.deepEqual(methods, ['capabilities']);
   });
 
+  it('tells what of a secretEnv it could not read beside what the program serves', async () => {
+    const answer = (secretEnv: string): Transport => scripted({ capabilities: `{"interface":"1.0","requests":[],"interfaces":["1.0"],"seesDraft":true,"secretEnv":${secretEnv}}` }).transport;
+    const capabilities = { requests: [], interfaces: ['1.0'], seesDraft: true };
+    assert.deepEqual(await askCapabilities(answer('["TERM_KEY"]')), { kind: 'known', capabilities: { ...capabilities, secretEnv: ['TERM_KEY'] } });
+    assert.deepEqual(await askCapabilities(answer('"TERM_KEY"')), { kind: 'known', capabilities, secretEnvUnread: 'secretEnv, which is no list' });
+  });
+
   it('answers failed with the transport why, or when the answer lists no capabilities', async () => {
     assert.deepEqual(await askCapabilities(() => Promise.resolve({ kind: 'failed', why: 'it would not start' })), { kind: 'failed', why: 'it would not start' });
     assert.deepEqual(await askCapabilities(scripted({ capabilities: '{"interface":"1.0"}' }).transport), {

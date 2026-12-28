@@ -1,4 +1,3 @@
-import { stringField } from "../core/guards.js";
 import { BLOCK_START_WORDS, isBlockStartLine } from "../core/work-block.js";
 import { isPushedPrompt, isStopFeedback } from "./turn-origin.js";
 /**
@@ -6,41 +5,37 @@ import { isPushedPrompt, isStopFeedback } from "./turn-origin.js";
  * helper's handback), a scheduled wake, a subagent's own prompt, or anything else.
  */
 export const TURN_TRIGGERS = ['owner', 'peer', 'notification', 'scheduled', 'subagent', 'other'];
-/**
- * A tool call from its id, name and input, as a transcript line or a hook payload carries them; with the host's
- * tool-call shape it also lists the files the call edits.
- */
-export function toolUseFrom(id, name, input, toolCall) {
-    const path = input === undefined ? undefined : toolPathOf(input);
-    const edits = toolCall === undefined ? undefined : editedFilesOf(toolCall, name, input ?? {});
-    const skill = name === SKILL_TOOL && input !== undefined ? stringField(input, 'skill') : undefined;
-    const url = name === WEB_FETCH_TOOL && input !== undefined ? stringField(input, 'url') : undefined;
-    const agent = name === AGENT_TOOL ? ((input === undefined ? undefined : stringField(input, 'subagent_type')) ?? DEFAULT_AGENT) : undefined;
-    return {
-        id,
-        name,
-        command: input === undefined ? undefined : stringField(input, 'command'),
-        ...(path === undefined ? {} : { path }),
-        ...(skill === undefined ? {} : { skill }),
-        ...(agent === undefined ? {} : { agent }),
-        ...(url === undefined ? {} : { url }),
-        ...(input?.['run_in_background'] === true ? { background: true } : {}),
-        ...(edits === undefined ? {} : { edits }),
-    };
+/** The fields of a call that a ToolUse carries, by its kind. */
+function fieldsOf(call) {
+    const plain = { command: undefined, edits: [] };
+    switch (call.kind) {
+        case 'shell':
+            return { dialect: call.dialect, command: call.command, edits: [] };
+        case 'read':
+        case 'search':
+            return { ...plain, ...(call.path === undefined ? {} : { path: call.path }) };
+        case 'edit': {
+            const edits = call.files.flatMap((file) => (file.path === undefined ? [] : [file.path]));
+            return { command: undefined, edits, ...(edits[0] === undefined ? {} : { path: edits[0] }) };
+        }
+        case 'skill':
+            return { ...plain, ...(call.skill === undefined ? {} : { skill: call.skill }) };
+        case 'helper':
+            return { ...plain, ...(call.type === undefined ? {} : { agent: call.type }) };
+        case 'web':
+            return { ...plain, ...(call.url === undefined ? {} : { url: call.url }) };
+        case 'message':
+        case 'ask':
+        case 'schedule':
+        case 'task-input':
+        case 'other':
+            return plain;
+    }
 }
-/** The files a call edits, as the host reads it; a file the host could not name is left out. */
-function editedFilesOf(toolCall, name, input) {
-    const call = toolCall.normalize(name, input);
-    return call.kind === 'edit' ? call.files.flatMap((file) => (file.path === undefined ? [] : [file.path])) : [];
+/** A tool call as the budget reads it, from the host's id of the call and the call as the host's tool-call shape reads it. */
+export function toolUseOf(id, call) {
+    return { id, name: call.name, kind: call.kind, ...fieldsOf(call), ...(call.background === true ? { background: true } : {}) };
 }
-/** The tool that loads a skill: its input's `skill` names it. */
-export const SKILL_TOOL = 'Skill';
-/** The tool that starts a subagent: its input's `subagent_type` names the agent type. */
-export const AGENT_TOOL = 'Agent';
-/** The agent type an `Agent` call with no `subagent_type` runs. */
-const DEFAULT_AGENT = 'general-purpose';
-/** The tool that reads a web page: its input's `url` names it. */
-export const WEB_FETCH_TOOL = 'WebFetch';
 const COMMAND_NAME = /<command-name>\/?([^<\s]+)<\/command-name>/g;
 /** A register task id as a word: `T` and a number with no leading zero. */
 const TASK_MENTION = /\bT[1-9]\d*\b/g;
@@ -52,12 +47,8 @@ export function commandsIn(text) {
 export function tasksIn(text) {
     return [...new Set(text.match(TASK_MENTION) ?? [])];
 }
-/** The file or folder a tool's input names: `file_path`, `notebook_path` or a search's `path`. */
-export function toolPathOf(input) {
-    return stringField(input, 'file_path') ?? stringField(input, 'notebook_path') ?? stringField(input, 'path');
-}
 const TOOL_USE_ID = /<tool-use-id>([^<\s]+)<\/tool-use-id>/;
-/** A reply entry as a call (each tool's edited files listed with the host's tool-call shape); undefined for a reply without readable usage. */
+/** A reply entry as a call, each tool read with the host's tool-call shape; undefined for a reply without readable usage. */
 export function callLineOf(entry, toolCall) {
     const { usage, model, effort } = entry;
     if (usage === undefined || usage === 'unreadable') {
@@ -69,7 +60,7 @@ export function callLineOf(entry, toolCall) {
         at: entry.at,
         mainThread: entry.thread === 'main',
         usage,
-        tools: entry.calls.map((call) => toolUseFrom(call.id, call.name, call.input, toolCall)),
+        tools: entry.calls.map((call) => toolUseOf(call.id, toolCall.normalize(call.name, call.input ?? {}))),
         ...(model === undefined ? {} : { model }),
         ...(effort === undefined ? {} : { effort }),
     };
@@ -144,8 +135,8 @@ const COUNTED_KINDS_AND_NOTES = [...COUNTED_KINDS, 'hook-note'];
 /**
  * One transcript line as what the meter counts; undefined for the many lines it ignores (notes other than a
  * work-block start, a reply without readable usage, text the host adds itself, every other kind) and for a damaged
- * or torn line. The reader is asked for the few kinds counted, so most other lines are never parsed. Given the host's
- * tool-call shape, each call also lists the files it edits.
+ * or torn line. The reader is asked for the few kinds counted, so most other lines are never parsed; each call is read
+ * with the host's tool-call shape.
  */
 export function transcriptLineOf(reader, raw, toolCall) {
     const entry = reader.entry(raw, raw.includes(BLOCK_START_WORDS) ? COUNTED_KINDS_AND_NOTES : COUNTED_KINDS);

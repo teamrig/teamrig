@@ -12,8 +12,8 @@ import { isCoordinationTool } from "./use-class.js";
 /** The longest time one call is charged: a foreground Bash call stops at 10 minutes, so a longer gap is an idle session. */
 const MAX_CALL_MS = 600_000;
 /** One line of a transcript as the rollup reads it: the meter's lines, and the Stop hook's push that starts a turn here only. */
-export function rollupLineOf(reader, raw) {
-    return transcriptLineOf(reader, raw) ?? stopFeedbackOf(reader, raw);
+export function rollupLineOf(reader, raw, toolCall) {
+    return transcriptLineOf(reader, raw, toolCall) ?? stopFeedbackOf(reader, raw);
 }
 function heldCallOf(line, at, w) {
     const { usage } = line;

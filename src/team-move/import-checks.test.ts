@@ -6,7 +6,7 @@ import { toJsonlLine } from '../core/jsonl.ts';
 import { EVENT_VERSION } from '../register/events.ts';
 import { TEST_CARD } from '../testing/card.ts';
 import { checkImport, type ImportChecks } from './import-checks.ts';
-import type { ImportPlan, PlannedImportFile, PlannedTeam } from './import-plan.ts';
+import type { ImportPlan, PlannedAboveTeam, PlannedImportFile, PlannedTeam } from './import-plan.ts';
 
 async function schemaOf(): Promise<JsonRecord> {
   const raw: unknown = JSON.parse(await readFile(new URL('../../plugins/teamrig/config.schema.json', import.meta.url), 'utf8'));
@@ -32,8 +32,8 @@ const WEB: JsonRecord = { team: { id: 'web', parent: 'app' }, sessions: ['ann'],
 
 const DAY = '2030-01-08';
 
-function planOf(teams: readonly PlannedTeam[], files: readonly PlannedImportFile[]): ImportPlan {
-  return { teams, files, tokens: [], refusals: [], highestId: 41 };
+function planOf(teams: readonly PlannedTeam[], files: readonly PlannedImportFile[], above: readonly PlannedAboveTeam[] = []): ImportPlan {
+  return { teams, files, above, tokens: [], refusals: [], highestId: 41 };
 }
 
 function reasons(checks: ImportChecks): string[] {
@@ -227,5 +227,54 @@ describe('checkImport detaches', () => {
     const [detach] = checks.detaches;
     assert.equal(detach?.rulesAppend, `## Rules kept from team app at detach, ${DAY}\n\n- Ship on Fridays only.\n`);
     assert.deepEqual(detach?.leftBehind, [{ team: 'app', task: 'T1', kind: 'after', on: 'T2' }]);
+  });
+});
+
+const KEPT: JsonRecord = { file: '~/notes.md', text: 'Push on green.', rule: 'push', wins: 'local' };
+
+/** Team `app` left behind above an imported team, with the texts given. */
+function leftApp(texts: { readonly rules?: string; readonly context?: string }, parent?: string): PlannedAboveTeam {
+  return { name: 'app', parent, rules: texts.rules, context: texts.context };
+}
+
+describe('checkImport of a team whose parent stayed behind (T5979)', () => {
+  const files = [configOf('web', WEB), eventsOf('web', createLine('T2', 'ann'))];
+  const teams = [teamOf('web', undefined, 'app')];
+
+  it('keeps the rules, kept rules and week keys of the team left behind in the detach', async () => {
+    const context = JSON.stringify({ ruleConflicts: [KEPT], budget: { weeklyLimitW: 2_000_000 } });
+    const plan = planOf(teams, files, [leftApp({ rules: '- Ship on Fridays only.\n', context })]);
+    const checks = await checkImport({ day: DAY, plan, schema: await schemaOf() });
+    assert.deepEqual(checks.refusals, []);
+    assert.equal(checks.configs[0]?.config.budget.weeklyLimitW, 2_000_000);
+    const [detach] = checks.detaches;
+    assert.ok(detach?.rulesAppend?.includes('- Ship on Fridays only.'), detach?.rulesAppend);
+    assert.ok(JSON.stringify(detach).includes('Push on green.'), JSON.stringify(detach));
+    assert.ok(detach?.budgetWritten.includes('weeklyLimitW'), detach?.budgetWritten.join(', '));
+  });
+
+  it('walks on through a team left behind to an imported one above it, the root first', async () => {
+    const ops: JsonRecord = { team: { id: 'ops' }, sessions: ['lead'], roles: { lead: 'lead' } };
+    const plan = planOf(
+      [teamOf('ops', undefined), ...teams],
+      [...files, configOf('ops', ops), fileOf('ops', 'rules.md', '- Rule of ops.\n')],
+      [leftApp({ rules: '- Rule of app.\n' }, 'ops')],
+    );
+    const checks = await checkImport({ day: DAY, plan, schema: await schemaOf() });
+    assert.deepEqual(checks.refusals, []);
+    const appended = checks.detaches[0]?.rulesAppend ?? '';
+    assert.ok(appended.includes('- Rule of ops.') && appended.includes('- Rule of app.'), appended);
+    assert.ok(appended.indexOf('- Rule of ops.') < appended.indexOf('- Rule of app.'), appended);
+  });
+
+  it('refuses a context that is no JSON object, holds an unknown key or a value it cannot read', async () => {
+    const schema = await schemaOf();
+    const broken = await checkImport({ day: DAY, plan: planOf(teams, files, [leftApp({ context: '[1]' })]), schema });
+    assert.deepEqual(reasons(broken), ['above/app/context.json: is no JSON object']);
+    const context = JSON.stringify({ notAKey: 1, budget: { weeklyLimitW: 'many' } });
+    const found = reasons(await checkImport({ day: DAY, plan: planOf(teams, files, [leftApp({ context })]), schema }));
+    assert.equal(found[0], "above/app/context.json: sets notAKey, a key this teamrig's config schema does not describe");
+    assert.ok(found[1]?.startsWith('above/app/context.json: budget.weeklyLimitW'), found.join('\n'));
+    assert.equal(found.length, 2, found.join('\n'));
   });
 });

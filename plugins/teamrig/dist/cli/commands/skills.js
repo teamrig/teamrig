@@ -6,7 +6,7 @@ import { SCAN_MAX_BYTES, scanTranscripts } from "../../skills/scorecard-scan.js"
 import { ScorecardStore } from "../../skills/scorecard-store.js";
 import { signatureOf } from "../../skills/signature.js";
 import { noPositionals, UsageError } from "../args.js";
-import { sessionTranscriptsOf, skillOfIfTold, toolCallIfShaped, transcriptsOf } from "../host.js";
+import { sessionTranscriptsOf, skillOfIfTold, toolCallOf, transcriptsOf } from "../host.js";
 import { openTeamKit, requireConfig } from "../kit.js";
 import { EXIT } from "../runtime.js";
 import { loadTree, skillOwnersElsewhere } from "../tree.js";
@@ -32,7 +32,7 @@ export async function scorecard(args, runtime) {
     const result = await scanTranscripts({
         source: runtime.transcripts,
         reader: transcriptsOf(runtime),
-        toolCall: toolCallIfShaped(runtime),
+        toolCall: toolCallOf(runtime),
         store: new ScorecardStore(runtime.files, kit.paths.skillsScorecard),
         clock: runtime.clock,
     }, {

@@ -87,7 +87,7 @@ const COMMENT_PATH = `repos/${REPO}/issues/3/comments`;
  * makes its next attempt, or throws `rerun` when given. Each merge call answers the next of `merges` (the last
  * repeats) when given, else `merge`. Each read of the open pull requests answers at the next of `openPullShas` (the
  * last repeats, null for none open) when given, else at `openPullSha`. A comment on the pull request
- * throws `comment` when given.
+ * throws `comment` when given. `startedAt` is each job's queue time too, as GitHub dates a job no runner has taken.
  */
 function fakeGitHub(options: { rounds: readonly (readonly JobState[])[]; startedAt?: string; runStatus?: string; runUpdatedAt?: string; openPullSha?: string | null; openPullShas?: readonly (string | null)[]; noCiReads?: number; openedSha?: string; merge?: string | Error; merges?: readonly (string | Error)[]; rerun?: Error; comment?: Error; branch?: string; heads?: readonly PushedHead[]; repoLabels?: readonly string[] }): FakeGitHub {
   const writes: string[][] = [];
@@ -132,7 +132,7 @@ function fakeGitHub(options: { rounds: readonly (readonly JobState[])[]; started
     if (path.includes('/actions/runs/1/jobs')) {
       const jobs = options.rounds[Math.min(round, options.rounds.length - 1)] ?? [];
       round += 1;
-      return JSON.stringify({ jobs: jobs.map(([name, status, conclusion, unstarted]) => ({ name, status, conclusion, steps: unstarted === undefined ? [{ name: 'Set up job' }] : [], ...(options.startedAt === undefined ? {} : { started_at: options.startedAt }) })) });
+      return JSON.stringify({ jobs: jobs.map(([name, status, conclusion, unstarted]) => ({ name, status, conclusion, steps: unstarted === undefined ? [{ name: 'Set up job' }] : [], ...(options.startedAt === undefined ? {} : { created_at: options.startedAt, started_at: options.startedAt }) })) });
     }
     if (path.endsWith('/status')) return '{"statuses":[]}';
     if (path === ISSUE_PATH) return JSON.stringify({ title: 'Ship titles', labels: [{ name: 'area:cli' }, { name: 'p3' }] });
@@ -248,6 +248,18 @@ test('a check running past its time limit fails the wait, so a stuck job frees t
   const longAgo = await waitForChecks(fakeGitHub({ rounds: [stuck], startedAt: new Date(-60 * MINUTE).toISOString() }).gh, REPO, SHA, HEAD, CHECKS, waiter, POLLING);
   assert.equal(longAgo.verdict, 'failed', 'past the default 30 minutes at the first read');
   assert.deepEqual(waiter.slept, []);
+});
+
+test('a check queued for a runner past the time limit is waited for: it lands once green, else the wait times out (T8231)', async () => {
+  // PR 4123: its macOS job waited over 30 min for a runner, every other check green, and the merge was refused.
+  const queued: readonly JobState[] = [['gates', 'completed', 'success'], ['test', 'queued', null]];
+  const startedAt = new Date(-60 * MINUTE).toISOString();
+  const late = await waitForChecks(fakeGitHub({ rounds: [queued, queued, green], startedAt }).gh, REPO, SHA, HEAD, CHECKS, fakeWaiter(), POLLING);
+  assert.equal(late.verdict, 'passed');
+  const waiter = fakeWaiter();
+  const never = await waitForChecks(fakeGitHub({ rounds: [queued], startedAt }).gh, REPO, SHA, HEAD, CHECKS, waiter, POLLING);
+  assert.equal(never.verdict, 'timeout');
+  assert.equal(waiter.slept.reduce((sum, ms) => sum + ms, 0), POLLING.timeoutMs);
 });
 
 test('opens the pull request, waits for green and rebase-merges the checked sha', async () => {
@@ -970,7 +982,13 @@ function runFixture(fixture: RunFixture = {}): {
   const releaseProfile = fixture.release === undefined && !releaseQueued ? '' : `,"release":{"head":"${RELEASE}","changelog":"CHANGELOG.md"${releaseQueued ? ',"queue":true' : ''}}`;
   const answersOfCatchUp = fixture.catchUp ?? [CAUGHT_UP_REFUSED];
   let caughtUp = 0;
-  const catchUp = mock.fn<MergeDeps['catchUp']>(() => answersOfCatchUp[Math.min(caughtUp++, answersOfCatchUp.length - 1)] ?? CAUGHT_UP_REFUSED);
+  // Main as the last catch-up left it: at the tip it says main moved to, until the next one goes through.
+  let movedTo: string | null = null;
+  const noteMove = (answer: CatchUp): CatchUp => {
+    movedTo = answer.kind === 'moved' ? answer.tip : null;
+    return answer;
+  };
+  const catchUp = mock.fn<MergeDeps['catchUp']>(() => noteMove(answersOfCatchUp[Math.min(caughtUp++, answersOfCatchUp.length - 1)] ?? CAUGHT_UP_REFUSED));
   // The release branch as origin has it: the release tool's SHA (or the head it wrote again), until a catch-up pushes it.
   let releaseSha = fixture.releaseAt ?? SHA;
   const answersOfReleaseCatchUp = fixture.releaseCatchUp ?? [RELEASE_REFUSED];
@@ -978,19 +996,20 @@ function runFixture(fixture: RunFixture = {}): {
   const releaseCatchUp = mock.fn<MergeDeps['releaseCatchUp']>(() => {
     const answer = answersOfReleaseCatchUp[Math.min(releaseCaughtUp++, answersOfReleaseCatchUp.length - 1)] ?? RELEASE_REFUSED;
     if (answer.kind === 'rebased') releaseSha = fixture.releaseRewritten ?? answer.sha;
-    return answer;
+    return noteMove(answer);
   });
   const answersOfReleaseRepush = fixture.releaseRepush ?? [RELEASE_REPUSHED];
   let releaseRepushed = 0;
   const releaseRepush = mock.fn<MergeDeps['releaseRepush']>(() => {
     const answer = answersOfReleaseRepush[Math.min(releaseRepushed++, answersOfReleaseRepush.length - 1)] ?? RELEASE_REPUSHED;
     if (answer.kind === 'rebased') releaseSha = answer.sha;
-    return answer;
+    return noteMove(answer);
   });
   const deps: MergeDeps = {
     git: (...args) => {
       const key = args.join(' ');
       gitCalls.push(key);
+      if (movedTo !== null && key === 'rev-parse refs/remotes/origin/main') return movedTo;
       if (fixture.movesDuringWait === true && key === 'rev-parse refs/remotes/origin/main') return mainReads++ === 0 ? BASE : MOVED;
       if (key === `rev-parse refs/remotes/origin/${RELEASE}`) return releaseSha;
       if (key === 'fetch --quiet origin main' && ++mainFetches >= 3 && raced > 0) {
@@ -1036,6 +1055,8 @@ function runFixture(fixture: RunFixture = {}): {
         gitCalls.push('turn wait');
         return Promise.resolve();
       },
+      stepAside: () => undefined,
+      stepIn: () => undefined,
       beat: () => undefined,
       end: () => undefined,
     },
@@ -1394,6 +1415,79 @@ test('the wait in the host line for the share is left out of the bound, so a mer
   assert.equal(fixture.out.at(-1), 'MERGED #3 into main, now at main999');
 });
 
+/** The fixture's deps on a clock only the waits for the landing turn move, each by the whole bound. */
+function waitingForTurn(fixture: ReturnType<typeof runFixture>): MergeDeps {
+  const { turn } = fixture.deps;
+  let turnMs = 0;
+  return {
+    ...fixture.deps,
+    waiter: { now: () => turnMs, sleep: () => Promise.resolve() },
+    turn: {
+      ...turn,
+      wait: log => {
+        turnMs += MERGE_MOVING_MS;
+        return turn.wait(log);
+      },
+    },
+  };
+}
+
+test('the wait for the landing turn behind older merges is left out of the bound, so a merge that waited past it still lands (T8230)', async () => {
+  const fixture = runFixture({ movesDuringWait: true, catchUp: [CAUGHT_UP] });
+  assert.equal(await runMerge(ARGS, waitingForTurn(fixture)), 0, fixture.err.join('\n'));
+  assert.equal(fixture.catchUp.mock.callCount(), 1);
+  assert.equal(fixture.out.at(-1), 'MERGED #3 into main, now at main999');
+});
+
+/** Checks whose macOS-like `test` job reads `status` once, three hours before the next read finds them green. */
+const slowTest = (status: string): readonly (readonly JobState[])[] => [[['gates', 'completed', 'success'], ['test', status, null]], green];
+/** Polls once in the whole bound. */
+const SLOW_POLL: MergeArgs = { ...ARGS, timeoutMin: 2 * (MERGE_MOVING_MS / MINUTE), intervalS: MERGE_MOVING_MS / 1000 };
+
+test('the wait for a runner while the unfinished checks are only queued is left out of the bound (T8230)', async () => {
+  const fixture = runFixture({ rounds: slowTest('queued'), movesDuringWait: true, catchUp: [CAUGHT_UP] });
+  assert.equal(await runMerge(SLOW_POLL, fixture.deps), 0, fixture.err.join('\n'));
+  assert.equal(fixture.deps.waiter.now(), MERGE_MOVING_MS);
+  assert.equal(fixture.out.at(-1), 'MERGED #3 into main, now at main999');
+});
+
+test("a running check's time is the merge's own, so a move past the bound is refused (T8230)", async () => {
+  const fixture = runFixture({ rounds: slowTest('in_progress'), movesDuringWait: true, catchUp: [CAUGHT_UP] });
+  assert.equal(await runMerge(SLOW_POLL, fixture.deps), 1);
+  assert.equal(fixture.catchUp.mock.callCount(), 0);
+  assert.match(fixture.err.join('\n'), /main moved 1 times in 180 min of this merge's own time, past its 180 min bound/);
+});
+
+test('a merge that waits in the host line, for its turn and for a runner is still refused once its own time reaches the bound (T8230)', async () => {
+  const fixture = runFixture({ rounds: slowTest('queued'), movesDuringWait: true, catchUp: [MOVED_AGAIN] });
+  const { share, turn } = fixture.deps;
+  let othersMs = 0;
+  const wait = (ms: number): void => {
+    othersMs += ms;
+  };
+  const deps: MergeDeps = {
+    ...fixture.deps,
+    waiter: { now: () => fixture.catchUp.mock.callCount() * HOUR + othersMs, sleep: async ms => { wait(ms); } },
+    share: {
+      away: () => share.away(),
+      back: () => {
+        wait(MERGE_MOVING_MS);
+        return share.back();
+      },
+    },
+    turn: {
+      ...turn,
+      wait: log => {
+        wait(MERGE_MOVING_MS);
+        return turn.wait(log);
+      },
+    },
+  };
+  assert.equal(await runMerge(SLOW_POLL, deps), 1);
+  assert.equal(fixture.catchUp.mock.callCount(), MERGE_MOVING_MS / HOUR);
+  assert.match(fixture.err.join('\n'), /main moved 4 times in 180 min of this merge's own time, past its 180 min bound/);
+});
+
 test('a merge that waits in the host line is still refused once its own time reaches the bound (T8152)', async () => {
   const fixture = runFixture({ mainTip: MOVED, catchUp: [MOVED_AGAIN] });
   assert.equal(await runMerge(ARGS, waitingInLine(fixture)), 1);
@@ -1630,6 +1724,69 @@ test('a main that moved during the wait takes the share back before the catch-up
   const { deps, shareCalls } = runFixture({ movesDuringWait: true, catchUp: [CAUGHT_UP] });
   assert.equal(await runMerge(ARGS, deps), 0);
   assert.deepEqual(shareCalls, ['away after 0 catch-up(s)', 'back after 0 catch-up(s)', 'away after 1 catch-up(s)']);
+});
+
+/** A main that moved during the wait, with the turn's steps aside and in listed around each take-back of the share. */
+function turnAroundShare(lostShare: string | null): { readonly deps: MergeDeps; readonly steps: string[] } {
+  const { deps } = runFixture({ movesDuringWait: true, catchUp: [CAUGHT_UP] });
+  const steps: string[] = [];
+  const turn = { ...deps.turn, stepAside: () => void steps.push('aside'), stepIn: () => void steps.push('in') };
+  const back = (): Promise<string | null> => {
+    steps.push('back');
+    return Promise.resolve(lostShare);
+  };
+  return { deps: { ...deps, turn, share: { away: () => deps.share.away(), back } }, steps };
+}
+
+test('a merge holds no landing turn while it waits in the host line for its share, a ship\'s own merge and a lost share included (T8230)', async () => {
+  const caught = turnAroundShare(null);
+  assert.equal(await runMerge(ARGS, caught.deps), 0);
+  assert.deepEqual(caught.steps, ['aside', 'back', 'in']);
+
+  const lost = turnAroundShare('teamrig step-back exited 1');
+  assert.equal(await runMerge(ARGS, lost.deps), 1);
+  assert.deepEqual(lost.steps, ['aside', 'back', 'in']);
+
+  const shipped = turnAroundShare(null);
+  assert.equal((await mergeBranch(['C:/repo', '--head', BRANCH], () => shipped.deps)).kind, 'moved');
+  assert.deepEqual(shipped.steps, ['aside', 'back', 'in']);
+});
+
+/** A main at MOVED that a merge finds as `read` answers once its share is back. */
+function mainAfterShare(fixture: ReturnType<typeof runFixture>, read: () => string): MergeDeps {
+  const { git, share } = fixture.deps;
+  let shareBack = false;
+  return {
+    ...fixture.deps,
+    git: (...args) => (shareBack && fixture.catchUp.mock.callCount() === 0 && args.join(' ') === 'rev-parse refs/remotes/origin/main' ? read() : git(...args)),
+    share: {
+      away: () => share.away(),
+      back: () => {
+        shareBack = true;
+        return share.back();
+      },
+    },
+  };
+}
+
+test('a catch-up goes onto main as it is once the share is back, not as it was before that wait (T8230)', async () => {
+  const change = runFixture({ mainTip: MOVED, catchUp: [CAUGHT_UP] });
+  assert.equal(await runMerge(ARGS, mainAfterShare(change, () => AGAIN)), 0, change.err.join('\n'));
+  assert.deepEqual(change.catchUp.mock.calls.map(call => call.arguments[0].tip), [AGAIN]);
+
+  const release = runFixture({ release: {}, mainTip: MOVED, releaseCatchUp: [RELEASE_REFUSED] });
+  assert.equal(await runMerge(RELEASE_ARGS, mainAfterShare(release, () => AGAIN)), 1);
+  assert.deepEqual(release.releaseCatchUp.mock.calls.map(call => call.arguments[0].tip), [AGAIN]);
+});
+
+test('a main that cannot be read once the share is back leaves the catch-up on the tip in hand, and says so (T8230)', async () => {
+  const fixture = runFixture({ mainTip: MOVED, catchUp: [CAUGHT_UP] });
+  const deps = mainAfterShare(fixture, () => {
+    throw new Error('no route to host');
+  });
+  assert.equal(await runMerge(ARGS, deps), 0, fixture.err.join('\n'));
+  assert.deepEqual(fixture.catchUp.mock.calls.map(call => call.arguments[0].tip), [MOVED]);
+  assert.ok(fixture.out.includes(`could not read main again before the catch-up, which goes onto ${MOVED.slice(0, 7)}: no route to host`), fixture.out.join('\n'));
 });
 
 test('a head already behind main takes its share back before the catch-up, as a --light step starts away; a share not taken back refuses the catch-up (T3336, T7350)', async () => {

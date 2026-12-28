@@ -8,6 +8,7 @@ import { DEFAULT_LEVEL_NAMES } from "../register/level-names.js";
 import { planOrder } from "../register/tree.js";
 import { aheadText, formatShortTask, formatTask, formatWaitingOnYou } from "../register/views.js";
 import { formatSkillFlag } from "../skills/lint.js";
+import { formatHeldFlag } from "./restart-held-check.js";
 import { coveredHeading, coveredRow, unownedHeading, unownedRow } from "./unowned.js";
 /**
  * What `list` and `check` print. A session's reads stay in its context and are re-read on every later call, so by
@@ -35,6 +36,7 @@ export function sessionCheck(report, session, tree) {
  * order (T782). An UNTRIAGED flag is its task's leader's to act on, so it stays off the task owner's own report. The
  * scope names the session and its group, so the CHECK line says whose flags these are. The warnings no session owns go
  * to the lead, so a narrowed report has none (T951).
+ * A held refresh shows on the session's own report and its sub-lead's, as either may end the helper that holds it.
  */
 export function ownCheck(report, owner, group) {
     const owners = new Set([owner, ...group]);
@@ -47,6 +49,7 @@ export function ownCheck(report, owner, group) {
         skills: report.skills.filter((flag) => flag.owner === owner),
         hires: report.hires.filter((flag) => flag.session === owner),
         duties: report.duties.filter((flag) => flag.session === owner),
+        held: report.held.filter((flag) => owners.has(flag.session)),
         unowned: [],
         covered: [],
         decisions: report.decisions?.lead === owner ? report.decisions : undefined,
@@ -140,6 +143,10 @@ function hireLines({ hires }, indent) {
 function dutyLines({ duties }, indent) {
     return duties.length === 0 ? [] : [`DUTIES ${duties.length} flag(s)`, ...duties.map((flag) => `${indent}${formatDutyFlag(flag)}`)];
 }
+/** Each session's RESTART-HELD line; nothing while no refresh is held past the cap. */
+function heldLines({ held }) {
+    return held.map(formatHeldFlag);
+}
 /** The `UNOWNED` heading, naming the lead they go to, then the first `shown` warnings, each with its source; nothing while no warning is unowned. */
 function unownedLines({ unowned, lead }, indent, shown) {
     return unowned.length === 0 ? [] : [unownedHeading(unowned.length, lead), ...firstOf(unowned.map((warning) => `${indent}${unownedRow(warning)}`), shown)];
@@ -152,7 +159,7 @@ function coveredLines({ covered }, indent, shown) {
 function decisionLines({ decisions }) {
     return decisions === undefined ? [] : checkDecisionLines(decisions.batch, KIT_NAME, decisions.lead, decisions.zone);
 }
-/** Each register's `CHECK` line and flags, then the hire flags, the unowned warnings, the lead's due batch of decisions, then the skill flags: every flag, every field. */
+/** Each register's `CHECK` line and flags, then the hire flags, the held refreshes, the unowned warnings, the lead's due batch of decisions, then the skill flags: every flag, every field. */
 function longCheck(report) {
     return [
         ...report.sections.flatMap(({ team, flags, tree }) => [
@@ -161,6 +168,7 @@ function longCheck(report) {
         ]),
         ...hireLines(report, ''),
         ...dutyLines(report, ''),
+        ...heldLines(report),
         ...unownedLines(report, '', report.unowned.length),
         ...coveredLines(report, '', report.covered.length),
         ...decisionLines(report),
@@ -180,7 +188,7 @@ function kindLines(kind, rows, shown) {
 }
 /**
  * The short `check`: one `CHECK` line over every register, then each kind with its count and its first flags in plan
- * order, then every hire flag (at most two per hired session), the unowned warnings and the skill flags the same way as the kinds, with the lead's due batch of decisions between them. Each kind shows MAX_FLAGS_PER_KIND flags, or fewer, the same number for
+ * order, then every hire flag (at most two per hired session), the held refreshes, the unowned warnings and the skill flags the same way as the kinds, with the lead's due batch of decisions between them. Each kind shows MAX_FLAGS_PER_KIND flags, or fewer, the same number for
  * every kind, so the whole fits in SHORT_FORM_CHARS; at one each, lines past the budget give way to a `+N more` line.
  */
 function shortCheck(report) {
@@ -190,13 +198,14 @@ function shortCheck(report) {
         rows: flags.filter(({ flag }) => flag.kind === kind).sort((x, y) => planOrder(x.tree.placeOf(x.flag.task), y.tree.placeOf(y.flag.task))),
     })).filter(({ rows }) => rows.length > 0);
     const teams = report.sections.length > 1 ? ` in ${report.sections.length} team(s)` : '';
-    const hint = flags.length + report.skills.length + report.hires.length + report.duties.length + report.unowned.length + report.covered.length > 0 ? ' (short form; --all for every flag in full)' : '';
+    const hint = flags.length + report.skills.length + report.hires.length + report.duties.length + report.held.length + report.unowned.length + report.covered.length > 0 ? ' (short form; --all for every flag in full)' : '';
     const head = `CHECK ${flags.length} flag(s)${teams}, ${report.scope}${hint}`;
     const linesShowing = (shown) => [
         head,
         ...kinds.flatMap(({ kind, rows }) => kindLines(kind, rows, shown)),
         ...hireLines(report, '  '),
         ...dutyLines(report, '  '),
+        ...firstOf(heldLines(report), shown),
         ...unownedLines(report, '  ', shown),
         ...coveredLines(report, '  ', shown),
         ...decisionLines(report),

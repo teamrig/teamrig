@@ -9,7 +9,7 @@ import { JsonlMarkLog } from "../../inbox/store.js";
 import { noPositionals, UsageError } from "../args.js";
 import { openTeamKit, requireConfig, rosterOf } from "../kit.js";
 import { logRollupRun } from "../rollup-start.js";
-import { sessionTranscriptsOf, transcriptsOf, usageOf } from "../host.js";
+import { sessionTranscriptsOf, toolCallOf, transcriptsOf, usageOf } from "../host.js";
 import { EXIT } from "../runtime.js";
 import { loadTree } from "../tree.js";
 /**
@@ -88,7 +88,7 @@ export async function rollup(args, runtime) {
     const sessions = await sessionTranscriptsOf(runtime).sessionsSince(since);
     const tree = await treeMembersOf(runtime, await loadTree(runtime), team);
     const byTeamSession = await attributeInTree({ own: team, tree, sessions, titleOf: (path) => transcriptTitleOf(reader, runtime.transcripts, path) });
-    const rollups = await foldTeam({ bytes: runtime.transcripts, reader, usage }, { byTeamSession, lead: roster.holderOf('lead'), chunkBytes: CATCH_UP_CHUNK_BYTES });
+    const rollups = await foldTeam({ bytes: runtime.transcripts, reader, toolCall: toolCallOf(runtime), usage }, { byTeamSession, lead: roster.holderOf('lead'), chunkBytes: CATCH_UP_CHUNK_BYTES });
     const plans = await planDays(runtime.files, { folder: kit.paths.rollup, team, range, rollups });
     const { inserted, unchanged, changed } = outcomeCounts(plans);
     const counts = `${inserted} inserted, ${unchanged} unchanged, ${changed} changed`;

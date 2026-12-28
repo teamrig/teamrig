@@ -13,10 +13,10 @@ export function sessionFilesOf(paths: TeamPaths, id: string): string[] {
     join(paths.inbox, `${id}.md`),
     // RefreshStore, src/refresh/store.ts: the handover the session writes before a refresh, the refresh phase, a
     // restart, a request and what a refresh carried; the handover sits in a folder of its own (T6412), where a
-    // teamrig before it wrote it straight in the handover folder
+    // teamrig before it wrote it straight in the handover folder. `hold.json` is a restart's hold by helpers
     join(paths.handover, id),
     join(paths.handover, `${id}.md`),
-    ...['json', 'restart.json', 'request.json', 'carried.json'].map((suffix) => join(paths.refresh, `${id}.${suffix}`)),
+    ...['json', 'restart.json', 'hold.json', 'request.json', 'carried.json'].map((suffix) => join(paths.refresh, `${id}.${suffix}`)),
     // ModelNoticeStore, src/hooks/model-notices.ts
     join(paths.modelNotices, `${id}.json`),
     // UsageStore, src/budget/store.ts, and WarnStore, src/budget/warn-store.ts

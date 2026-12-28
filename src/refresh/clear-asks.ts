@@ -10,6 +10,7 @@ import {
   CLAIM_TAKEN,
   CLAIM_WITHDRAWN,
   clearModeOf,
+  heldSinceFileOf,
   holdWhyFileOf,
   outcomeFileOf,
   type ClaimOutcome,
@@ -42,6 +43,10 @@ export interface PostedClearAsk extends ClearAsk {
   readonly askEveryMs: number;
   /** When the restart gives up, in milliseconds since the epoch: the mod tells by it a give-up from any other end. */
   readonly givesUpAt: number;
+  /** The restart reads since when live helpers hold the ask, so the mod may say it; absent under no cap, and from an older restart. */
+  readonly helpersSince?: true;
+  /** Past this many ms of a hold by live helpers the mod runs the /clear through them; absent unless the team chose so. */
+  readonly helperHoldMaxMs?: number;
 }
 
 /**
@@ -82,12 +87,19 @@ function holdWhyLine(why: string): string {
   return why.replace(/\s+/g, ' ').trim().slice(0, HOLD_WHY_MAX_CHARS);
 }
 
+/** A time in whole milliseconds since the epoch that is not past `now`, as the mod gives it; undefined for anything else. */
+export function pastTimeOf(text: string, now: number): number | undefined {
+  const time = /^\d{1,15}$/.test(text) ? Number(text) : undefined;
+  return time !== undefined && time <= now ? time : undefined;
+}
+
 /**
  * Each host session's ask and its outcome (`<session>.ask`, `<session>.outcome`). The outcome is
  * created once (`createExclusive`): the mod's claim writes `taken`, its hold (a helper, a draft, the person
  * or the band's count) `held`, the restart's withdraw `withdrawn`, and whichever comes later learns that it
  * lost, so a tab is never both cleared and ended, nor ended while it held the ask. A hold's reason goes in
- * `<session>.held` first, so the restart reads it once it sees `held`. Callers check the session id with
+ * `<session>.held` and since when live helpers hold it in `<session>.since` first, so the restart reads them once it
+ * sees `held`. Callers check the session id with
  * `isClaudeSessionId` (src/mod/clear-hand.ts) first; an unsafe one throws.
  */
 export class ClearAsks {
@@ -99,10 +111,11 @@ export class ClearAsks {
     this.dir = dir;
   }
 
-  /** Posts a new ask, first removing an outcome (and hold reason) a run that stopped before its close left, so the ask starts unclaimed. */
+  /** Posts a new ask, first removing an outcome (and the hold's files) a run that stopped before its close left, so the ask starts unclaimed. */
   async post(hostSession: string, ask: PostedClearAsk): Promise<void> {
     await this.files.remove(this.outcomePath(hostSession));
     await this.files.remove(this.holdWhyPath(hostSession));
+    await this.files.remove(this.heldSincePath(hostSession));
     await this.files.write(this.askPath(hostSession), `${JSON.stringify(ask)}\n`);
   }
 
@@ -124,15 +137,23 @@ export class ClearAsks {
 
   /**
    * True when this hold won the ask, so the restart neither clears nor ends the session; false when it was
-   * answered first. `why`, the mod's reason, is written before the outcome, so it is there when the restart
-   * sees `held`.
+   * answered first. `why`, the mod's reason, and `since`, since when live helpers hold it, are written before the
+   * outcome, so they are there when the restart sees `held`.
    */
-  async hold(hostSession: string, why: string | undefined): Promise<boolean> {
+  async hold(hostSession: string, why: string | undefined, since?: number): Promise<boolean> {
     const line = why === undefined ? '' : holdWhyLine(why);
     if (line !== '') {
       await this.files.write(this.holdWhyPath(hostSession), `${line}\n`);
     }
+    if (since !== undefined) {
+      await this.files.write(this.heldSincePath(hostSession), `${since}\n`);
+    }
     return this.files.createExclusive(this.outcomePath(hostSession), CLAIM_HELD);
+  }
+
+  /** Since when live helpers hold the ask, in milliseconds since the epoch; undefined when the mod did not say, or gave no time up to `now`. */
+  async heldSince(hostSession: string, now: number): Promise<number | undefined> {
+    return pastTimeOf(((await this.files.read(this.heldSincePath(hostSession))) ?? '').trim(), now);
   }
 
   /** Why the tab held the ask; undefined when it gave no reason (a mod older than the reason) or did not hold it. */
@@ -152,11 +173,12 @@ export class ClearAsks {
     return text === undefined ? undefined : outcomeOf(text);
   }
 
-  /** Removes the ask, then its outcome and hold reason, so a tab looking meanwhile finds no ask before the outcome goes. */
+  /** Removes the ask, then its outcome and the hold's files, so a tab looking meanwhile finds no ask before the outcome goes. */
   async close(hostSession: string): Promise<void> {
     await this.files.remove(this.askPath(hostSession));
     await this.files.remove(this.outcomePath(hostSession));
     await this.files.remove(this.holdWhyPath(hostSession));
+    await this.files.remove(this.heldSincePath(hostSession));
   }
 
   private askPath(hostSession: string): string {
@@ -169,6 +191,10 @@ export class ClearAsks {
 
   private holdWhyPath(hostSession: string): string {
     return this.checked(holdWhyFileOf(this.dir, hostSession), hostSession);
+  }
+
+  private heldSincePath(hostSession: string): string {
+    return this.checked(heldSinceFileOf(this.dir, hostSession), hostSession);
   }
 
   private checked(path: string | undefined, hostSession: string): string {

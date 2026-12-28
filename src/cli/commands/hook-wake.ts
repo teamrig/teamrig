@@ -11,7 +11,7 @@ import type { KitConfig } from '../../config/types.ts';
 import { errorMessage, stringField } from '../../core/guards.ts';
 import { LockBusyError } from '../../core/lock.ts';
 import { MeetingStore, phaseOf } from '../../meeting/state.ts';
-import { restartMayAct } from '../../refresh/restart.ts';
+import { restartStillActs } from '../../refresh/restart.ts';
 import { RefreshStore } from '../../refresh/store.ts';
 import { seenLinesOf, unseenLinesOf } from '../../inbox/inbox.ts';
 import { dayProbeClaimLine, dayProbePath } from '../../restore/day-probe.ts';
@@ -234,7 +234,7 @@ export const DAY_PROBE_RECHECK_MS = MINUTE_MS;
 type RestartHold = { readonly kind: 'held' } | { readonly kind: 'through'; readonly at: string } | { readonly kind: 'none' };
 
 /**
- * While the session's automatic restart may still act (src/refresh/restart.ts), it is held: a fresh start is due, and
+ * While the session's automatic restart may still act (src/refresh/restart.ts `restartStillActs`), it is held: a fresh start is due, and
  * the work handed meanwhile stays new, so it wakes the fresh session. A restart still pending past
  * RESTART_WAKE_GRACE_MS, which the tab holds for activity, is woken through (#2996): the wake's prompt is marked as sent
  * through that request, so the prompt hook leaves it armed (`hook prompt`), and the restart acts once the woken turn
@@ -244,7 +244,7 @@ type RestartHold = { readonly kind: 'held' } | { readonly kind: 'through'; reado
 async function restartHoldOf(runtime: CliRuntime, store: RefreshStore, rearm: RearmScope): Promise<RestartHold> {
   const request = await store.restart(rearm.id);
   const now = runtime.clock.now();
-  if (request !== undefined && restartMayAct(request, now)) {
+  if (request !== undefined && (await restartStillActs(store, rearm.id, request, now))) {
     return request.phase === 'pending' && now - Date.parse(request.at) >= RESTART_WAKE_GRACE_MS ? { kind: 'through', at: request.at } : { kind: 'held' };
   }
   return (await rearmDeadRestart(runtime, store, rearm, request)) ? { kind: 'held' } : { kind: 'none' };

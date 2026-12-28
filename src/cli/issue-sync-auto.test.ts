@@ -6,7 +6,7 @@ import { parseSyncState, SYNC_STATE_FORMAT } from '../sync/auto.ts';
 import { formatFollows } from '../sync/follows.ts';
 import { REVIEW_READS_MAX } from '../issues/scan-caps.ts';
 import { isIssueQuery } from '../adapters/connectors/github/gh.ts';
-import { APP, CLAUDE_SESSION, CliHarness, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
+import { APP, CLAUDE_SESSION, CliHarness, KIT, TEAM, TEAM_HOME, teamStamped } from '../testing/cli-harness.ts';
 import { SECURITY_ALERTS_PER_RUN } from '../sync/security-alert.ts';
 import { FakeGh, ghIssue, ghPull, restComment, restIssue } from '../testing/fake-gh.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
@@ -186,6 +186,33 @@ describe('teamrig issue sync --auto', () => {
     assert.equal((await new WakeAsks(kit.files, join(TEAM_HOME, 'state', 'wake-asks')).read('bravo')).length, 1);
   });
 
+  it('reads a log its run held back once the run has ended, telling and waking the owner again only then (T5091)', async () => {
+    const kit = await takenKit({ ...WIDE_TEAM, wake: { enabled: true }, github: { repos: ['acme/web'], owners: { octocat: 'bravo' } } });
+    const issues = [ghIssue('acme/web', 7, { title: 'Fix login', assignees: ['octocat'] })];
+    const red = ghPull('acme/web', 20, { head: 't1-login', checks: 'FAILURE', contexts: [{ __typename: 'CheckRun', name: 'test', conclusion: 'FAILURE', databaseId: 41 }], updatedAt: '2030-01-02T00:00:00Z' });
+    const run = async (gh: FakeGh): Promise<string[]> => {
+      kit.clock.advance(15 * MINUTE);
+      const before = githubLines(kit, 'bravo').length;
+      const result = await kit.run(['issue', 'sync', '--auto'], { gh: gh.holds('acme/web', issues) });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      return githubLines(kit, 'bravo').slice(before);
+    };
+    const file = join(TEAM_HOME, 'state', 'connectors', 'github', 'ci', 'acme-web-20.md');
+    await run(new FakeGh().holdsPulls('acme/web', [ghPull('acme/web', 20, { head: 't1-login', checks: 'SUCCESS' })]));
+    assert.deepEqual(await run(new FakeGh().holdsPulls('acme/web', [red]).runsJob(41)), [
+      `GitHub pull requests: gh:acme/web#20 "Change 20": checks failing ("test"; not every log could be read yet: a line follows once they are; those read are in ${file})`,
+    ]);
+    assert.deepEqual(await run(new FakeGh().holdsPulls('acme/web', [red]).runsJob(41)), [], 'its run still goes');
+    const log = 'test\tRun tests\t2030-01-02T00:00:00.0000000Z not ok 3 - reads\n';
+    const ended = (): FakeGh => new FakeGh().holdsPulls('acme/web', [red]).holdsJobLog(41, log);
+    const byHand = await kit.run(['issue', 'sync'], { gh: ended().holds('acme/web', issues) });
+    assert.ok(!byHand.stdout.join('\n').includes('PULL NEWS'), byHand.stdout.join('\n'));
+    assert.deepEqual(await run(ended()), [`GitHub pull requests: gh:acme/web#20 "Change 20": log of its failing checks is out ("test" at "Run tests"; log end in ${file})`]);
+    assert.match(kit.files.get(file) ?? '', /not ok 3 - reads/);
+    assert.equal((await new WakeAsks(kit.files, join(TEAM_HOME, 'state', 'wake-asks')).read('bravo')).length, 2);
+    assert.deepEqual(await run(ended()), [], 'nothing is owed any more');
+  });
+
   it('wakes the session a security issue routes to and pages the owner once per issue, a label set later too', async () => {
     const hookFile = '/chat/page-url';
     const kit = await takenKit({ ...WIDE_TEAM, timeZone: 'UTC', wake: { enabled: true }, alerts: { pageWebhookFile: hookFile }, github: { repos: ['acme/web'], owners: { octocat: 'bravo' } } });
@@ -306,7 +333,7 @@ describe('teamrig issue sync --auto, mentions of our users (T3070)', () => {
     const issues = [ghIssue('acme/web', 7, { title: 'Fix login', assignees: ['hubber'] })];
     const posts = [
       restComment('acme/web', 7, 1, { author: 'visitor', body: '@octocat is this yours?', updatedAt: '2030-01-08T10:20:00Z' }),
-      restComment('acme/web', 7, 2, { author: 'HUBBER', body: '@octocat have a look', updatedAt: '2030-01-08T10:21:00Z' }),
+      restComment('acme/web', 7, 2, { author: 'HUBBER', body: teamStamped('@octocat have a look'), updatedAt: '2030-01-08T10:21:00Z' }),
     ];
     for (const held of [[], posts]) {
       await run(kit, new FakeGh().holds('acme/web', issues).holdsPosts('acme/web', 'issues/comments', held));
@@ -381,7 +408,7 @@ describe('teamrig issue sync --auto, the activity on a task\'s or a followed ite
     const kit = await linkedTeam(ACTIVITY_TEAM);
     const posts = [
       ask,
-      restComment('acme/web', 9, 2, { author: 'octocat', body: 'Yes, this week.', updatedAt: '2030-01-08T10:21:00Z' }),
+      restComment('acme/web', 9, 2, { author: 'octocat', body: teamStamped('Yes, this week.'), updatedAt: '2030-01-08T10:21:00Z' }),
       restComment('acme/web', 4, 3, { author: 'visitor', body: 'Unrelated item.', updatedAt: '2030-01-08T10:22:00Z' }),
     ];
     await run(kit, new FakeGh().holds('acme/web', []));
@@ -395,6 +422,18 @@ describe('teamrig issue sync --auto, the activity on a task\'s or a followed ite
     await run(kit, new FakeGh().holds('acme/web', []).holdsPosts('acme/web', 'issues/comments', posts));
     assert.equal(githubLines(kit, 'alpha').length, 1);
     assert.equal(githubLines(kit, 'charlie').length, 1);
+  });
+
+  it("tells a person's unstamped post on an account of ours, and with github.stamp off tells none, as it may be our own", async () => {
+    const answer = restComment('acme/web', 9, 2, { author: 'octocat', body: 'Can it land this week?', updatedAt: '2030-01-08T10:21:00Z' });
+    const linesWith = async (github: JsonRecord): Promise<string[]> => {
+      const kit = await linkedTeam({ ...ACTIVITY_TEAM, github: { repos: ['acme/web'], owners: { octocat: 'bravo' }, ...github } });
+      await run(kit, new FakeGh().holds('acme/web', []));
+      await run(kit, new FakeGh().holds('acme/web', []).holdsPosts('acme/web', 'issues/comments', [answer]));
+      return githubLines(kit, 'alpha');
+    };
+    assert.deepEqual(await linesWith({}), ['GitHub activity: gh:acme/web#9 comment by octocat (a person: no teamrig stamp) (asks a question) at https://github.com/acme/web/issues/9#issuecomment-2']);
+    assert.deepEqual(await linesWith({ stamp: false }), []);
   });
 
   it("tells the owner of a task whose issue a pull request closes that pull request's news and posts, whatever its branch", async () => {

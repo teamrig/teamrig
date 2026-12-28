@@ -3,6 +3,7 @@ import type { Files } from '../core/files.ts';
 import type { TeamPaths } from '../core/home.ts';
 import { writableObject } from '../core/jsonl.ts';
 import { formatCarriedJobs, parseCarriedJobs, type CarriedJobs } from './carry.ts';
+import { formatRestartHold, holdAlive, parseRestartHold, type RestartHold } from './helper-hold.ts';
 import { RestartLog } from './restart-log.ts';
 import {
   formatParkedRestart,
@@ -31,7 +32,8 @@ import {
  * write ever overwrites the other's; so is the automatic restart (`<id>.restart.json`), which the
  * session's hooks, its restart and `teamrig launch` share, and the restart held back until work comes
  * (`<id>.parked.json`), which its Stop hook writes and its wake check arms; what cancelled a pending restart
- * (`<id>.cancel.json`) is written by its prompt hook for the restart's runner to log. The jobs a /clear left live in the session's process
+ * (`<id>.cancel.json`) is written by its prompt hook for the restart's runner to log; a runner that the session's
+ * helpers hold says in `<id>.hold.json` that it still runs. The jobs a /clear left live in the session's process
  * (`<id>.carried.json`) are written by its SessionStart hook. Ids are session ids, checked by the roster, so they
  * are safe in a path.
  */
@@ -218,6 +220,25 @@ export class RefreshStore {
     return cancel;
   }
 
+  /** What a restart held by the session's helpers says of itself; undefined when none, or the file is damaged. */
+  async hold(id: string): Promise<RestartHold | undefined> {
+    const text = await this.files.read(this.holdPath(id));
+    return text === undefined ? undefined : parseRestartHold(text);
+  }
+
+  /** Whether the restart asked `at` still runs by its hold record (`holdAlive`). */
+  async heldRestartAlive(id: string, at: string, now: number): Promise<boolean> {
+    return holdAlive(await this.hold(id), await this.files.modifiedAt(this.holdPath(id)), at, now);
+  }
+
+  setHold(id: string, hold: RestartHold): Promise<void> {
+    return this.files.write(this.holdPath(id), formatRestartHold(hold));
+  }
+
+  async clearHold(id: string): Promise<void> {
+    await this.files.remove(this.holdPath(id));
+  }
+
   /** The restart held back until work comes; undefined when none, or the file is damaged. */
   async parked(id: string): Promise<ParkedRestart | undefined> {
     const text = await this.files.read(this.parkedPath(id));
@@ -265,6 +286,10 @@ export class RefreshStore {
 
   private cancelPath(id: string): string {
     return join(this.paths.refresh, `${id}.cancel.json`);
+  }
+
+  private holdPath(id: string): string {
+    return join(this.paths.refresh, `${id}.hold.json`);
   }
 
   private parkedPath(id: string): string {

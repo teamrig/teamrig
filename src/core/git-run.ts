@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { errorCode } from './guards.ts';
+import type { Env } from './home.ts';
 import { atNormalPriority } from './priority.ts';
 import { scaledLimitMs } from './time-limit.ts';
 
@@ -43,10 +44,14 @@ const PROMPT_VARIABLES = new Set(Object.keys(NO_PROMPTS));
  */
 export const GIT_HARDENING_ARGS = ['-c', 'core.fsmonitor=false'] as const;
 
+/** `env` with git's prompts off and all else kept, the variables that redirect git too. */
+export function withoutPrompts(env: Env): Env {
+  return { ...Object.fromEntries(Object.entries(env).filter(([name]) => !PROMPT_VARIABLES.has(name.toUpperCase()))), ...NO_PROMPTS };
+}
+
 /** The process environment without the variables that redirect git, and with git's prompts off. */
 export function gitEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const kept = Object.entries(env).filter(([name]) => !REPOSITORY_VARIABLES.has(name.toUpperCase()) && !PROMPT_VARIABLES.has(name.toUpperCase()));
-  return { ...Object.fromEntries(kept), ...NO_PROMPTS };
+  return withoutPrompts(Object.fromEntries(Object.entries(env).filter(([name]) => !REPOSITORY_VARIABLES.has(name.toUpperCase()))));
 }
 
 export interface GitRun {

@@ -20,8 +20,8 @@ export interface ScanDeps {
   readonly source: TranscriptSource;
   /** The host's reader of a transcript's lines. */
   readonly reader: TranscriptReader;
-  /** The host's tool-call shape, which names the files a call edits; undefined on a host whose calls it cannot read. */
-  readonly toolCall: ToolCallShape | undefined;
+  /** The host's tool-call shape, which names the files a call edits and the skill it runs. */
+  readonly toolCall: ToolCallShape;
   readonly store: ScorecardStore;
   readonly clock: Clock;
 }

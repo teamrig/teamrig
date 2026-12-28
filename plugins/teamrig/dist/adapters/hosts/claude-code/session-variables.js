@@ -9,5 +9,7 @@ export const SESSION_ID = 'CLAUDE_CODE_SESSION_ID';
 export const PROJECT_DIR = 'CLAUDE_PROJECT_DIR';
 /** How Claude Code was started: `cli` for a terminal tab. */
 export const ENTRYPOINT = 'CLAUDE_CODE_ENTRYPOINT';
+/** `bg` for a background session; unset for any other. */
+export const SESSION_KIND = 'CLAUDE_CODE_SESSION_KIND';
 /** What Claude Code tells a run about its session by: its one mark, then which session it is and where it started. */
 export const SESSION_VARIABLES = { marks: [AGENT_MARK], identity: [SESSION_ID, PROJECT_DIR] };

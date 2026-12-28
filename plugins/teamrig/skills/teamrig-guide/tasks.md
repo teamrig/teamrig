@@ -415,6 +415,11 @@ the job falls to, so its own `start` shows it.
 | --- | --- | --- |
 | `STACK-CHECK-DUE` | no stack check was recorded yet, or 30 days [stackCheck.everyDays] passed since the last one (0 never flags it). On the team's security reviewer, else its lead: a child team whose reviewer is a team above's checks its own stack under its own lead | Run the security skill's Monthly stack check, open a task per finding, then record it (`teamrig stack-check --done --findings <T<id>,...\|none>`). |
 
+Then the held refreshes: `RESTART-HELD <team>/<session>'s refresh is held since <time> ...`, on that session's `check`
+and its leader's, when its live helpers hold its automatic refresh for longer than `refresh.helperHoldMaxMinutes`
+(120; 0 never flags it), whichever way `refresh.helperHoldAction` goes on. The line names the helpers and what
+frees the refresh in its tab. It goes once nothing holds the refresh, or the session or its restart has ended.
+
 `check` then lints the skills folder: `SKILL <KIND> (<detail>) <owner|-> <skill>`. A skill a session of another team of
 the tree owns, when that team reads the same folder, is left to that team's `check`, so each flag shows once.
 

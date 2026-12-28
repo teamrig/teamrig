@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { sha256Of } from '../setup/backup.ts';
-import { bundleFilePath } from './bundle-format.ts';
-import type { BundleManifest, ManifestFile, ManifestTeam } from './bundle-manifest.ts';
+import { bundleAbovePath, bundleFilePath } from './bundle-format.ts';
+import type { BundleManifest, ManifestAbove, ManifestFile, ManifestTeam } from './bundle-manifest.ts';
 import { planImport, resolvedEntry, type BundleEntry, type ImportInput, type ImportPlan } from './import-plan.ts';
 
 interface Bundled {
@@ -31,7 +31,7 @@ const FILES: readonly Bundled[] = [
 ];
 
 function manifest(files: readonly Bundled[] = FILES, extra: Partial<BundleManifest> = {}): BundleManifest {
-  return { format: 1, writer: '9.9.9', teams: TEAMS, highestId: 42, tokens: ['kitHome', 'team:a'], files: files.map(manifestFile), hostFiles: [], ...extra };
+  return { format: 1, writer: '9.9.9', teams: TEAMS, highestId: 42, tokens: ['kitHome', 'team:a'], files: files.map(manifestFile), hostFiles: [], above: [], ...extra };
 }
 
 function input(extra: Partial<ImportInput> = {}): ImportInput {
@@ -47,6 +47,15 @@ function input(extra: Partial<ImportInput> = {}): ImportInput {
     layout: new Map(),
     map: new Map(),
     ...extra,
+  };
+}
+
+/** The team above `a` that stayed behind, with the files given, and the bundle entries that hold them. */
+function aboveTop(texts: Readonly<Record<string, string>>): { readonly above: readonly ManifestAbove[]; readonly entries: readonly BundleEntry[] } {
+  const files = Object.entries(texts).map(([path, text]) => ({ path, bytes: Buffer.from(text, 'utf8') }));
+  return {
+    above: [{ name: 'top', parent: undefined, files: files.map(({ path, bytes }) => ({ path, size: bytes.length, sha256: sha256Of(bytes) })) }],
+    entries: files.map(({ path, bytes }) => ({ path: bundleAbovePath('top', path), kind: 'file', bytes })),
   };
 }
 
@@ -146,6 +155,39 @@ describe('planImport', () => {
     assert.deepEqual(reasons(planImport(input({ manifest: manifest(FILES, { hostFiles: [skill] }), entries }))), [
       'hosts/cli/team-skill/-/b-other/SKILL.md: is not in the manifest; the bundle was changed after its export',
     ]);
+  });
+
+  it('reads the rules and context of a team above that stayed behind, and writes no file of it (T5979)', () => {
+    const { above, entries } = aboveTop({ 'rules.md': 'home {{tr:kitHome}}', 'context.json': '{"home":"{{tr:kitHome|json}}"}' });
+    const plan = planImport(input({ manifest: manifest(FILES, { above }), entries: [...FILES.map(entryOf), ...entries] }));
+    assert.deepEqual(plan.refusals, []);
+    assert.deepEqual(plan.above, [{ name: 'top', parent: undefined, rules: 'home /w/.teamrig', context: '{"home":"/w/.teamrig"}' }]);
+    assert.deepEqual(plan.files.map((file) => file.team), ['a', 'b']);
+  });
+
+  it('keeps a team above whose files were left out of the bundle, with neither text (T5979)', () => {
+    const { above } = aboveTop({});
+    const plan = planImport(input({ manifest: manifest(FILES, { above }) }));
+    assert.deepEqual(plan.refusals, []);
+    assert.deepEqual(plan.above, [{ name: 'top', parent: undefined, rules: undefined, context: undefined }]);
+  });
+
+  it('refuses a file of a team above that is unlisted, missing or changed (T5979)', () => {
+    const { above, entries } = aboveTop({ 'rules.md': 'rules' });
+    const missing = planImport(input({ manifest: manifest(FILES, { above }) }));
+    assert.deepEqual(reasons(missing), ['above/top/rules.md: is in the manifest but not in the bundle folder']);
+    const unlisted = planImport(input({ entries: [...FILES.map(entryOf), ...entries] }));
+    assert.deepEqual(reasons(unlisted), ['above/top/rules.md: is not in the manifest; the bundle was changed after its export']);
+    const changed = entries.map((entry): BundleEntry => ({ ...entry, bytes: Buffer.from('other', 'utf8') }));
+    const plan = planImport(input({ manifest: manifest(FILES, { above }), entries: [...FILES.map(entryOf), ...changed] }));
+    assert.deepEqual(reasons(plan), ['above/top/rules.md: differs from the size or sha256 the manifest records; the bundle was changed after its export']);
+  });
+
+  it('refuses a token once when a team file and a file of a team above both name it (T5979)', () => {
+    const files: readonly Bundled[] = [{ team: 'a', path: 'notes/n.md', text: '{{tr:team:top}}/x' }];
+    const { above, entries } = aboveTop({ 'rules.md': 'see {{tr:team:top}}/y' });
+    const plan = planImport(input({ manifest: manifest(files, { above, tokens: ['team:top'] }), entries: [...files.map(entryOf), ...entries] }));
+    assert.deepEqual(reasons(plan), ['token team:top: has no path on this machine (first in teams/a/notes/n.md); give one with --map team:top=<path>']);
   });
 
   it('refuses a missing, unreadable or changed file', () => {

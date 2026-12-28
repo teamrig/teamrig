@@ -165,9 +165,13 @@ sequenceDiagram
   While Claude Code lists a live agent of the session (`$.agent.list()`:
   a helper or teammate not completed, failed or killed), or will not list them, the mod holds the ask instead
   (`hook clear-claim --hold --why <reason>`) and runs nothing: the restart ends nothing, waits for quiet and asks
-  again, and an hour after it started gives up as it does for a busy session. Each hold's reason goes in
-  `<session>.held` beside the ask's outcome, which stays the one word `held` that an older restart reads, and the
-  give-up's why names the last one; a helper's hold names each live agent's type, status and task. A mod that held
+  again. The time live helpers hold it does not count towards the hour after which it gives up on a busy session, up
+  to 24 hours in all. Once they held it for `refresh.helperHoldMaxMinutes` (120), the session's leader gets one inbox
+  line that names them, or, with `refresh.helperHoldAction: "clear"`, the `/clear` runs and ends them; `0` for the
+  minutes turns both off, and the restart gives up after its hour. The restart keeps who holds it, and that it still
+  runs, in `refresh/<session>.hold.json` of the team's state folder. Each hold's reason goes in
+  `<session>.held` beside the ask's outcome, which stays the one word `held` that an older restart reads, since when
+  helpers hold it in `<session>.since`, and the give-up's why names the last one; a helper's hold names each live agent's type, status and task. A mod that held
   an ask of the run and then answers none (as one did after a `/reload-plugins`) counts as holding too: the restart
   ends nothing, and its give-up says the mod went silent. When no mod claims the ask within 10 s (a Claude Code that does not
   load mods), the restart ends the session's Claude Code and starts it again: in the same tab when `teamrig open`
@@ -175,7 +179,7 @@ sequenceDiagram
   again first. It never ends a Claude Code that still runs a background shell (a background command or a monitor),
   since the end would take that too: the session gets an inbox line to type `/clear`, which keeps it. A `/clear`
   keeps the effort level too, so a session that runs at another level than its `launch` entry asks is ended and
-  started again at the config's level, once the mod claims its ask with `--end` after the same holds. A prompt you send first cancels it and keeps the context; text typed but not sent holds the mod's `/clear`, and is lost only where the restart ends the process. When it is off or cannot start, you type `/clear`. A restart whose own process was killed leaves its request behind: 70 minutes after it was asked, when no restart could still act on it, the tab's mod starts the restart again at its next wake check while the session still waits for its fresh start. On Windows an ended process runs no
+  started again at the config's level, once the mod claims its ask with `--end` after the same holds. A prompt you send first cancels it and keeps the context; text typed but not sent holds the mod's `/clear`, and is lost only where the restart ends the process. When it is off or cannot start, you type `/clear`. A restart whose own process was killed leaves its request behind: 70 minutes after it was asked, or once its hold record says it no longer runs when helpers held it for longer, the tab's mod starts the restart again at its next wake check while the session still waits for its fresh start. On Windows an ended process runs no
   SessionEnd hooks, so `refresh.endCommand` can name a program to run in their place. A compact or a resume
   keeps the handover waiting for the next fresh start.
 - The fresh session keeps who it is and carries on by itself. The restart starts it with a prompt to read its

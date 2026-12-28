@@ -27,7 +27,8 @@ import { formatIdlePassTrouble, type IdlePassTrouble } from './idle-pass-log.ts'
  * on a team it cannot reach (ROLE-MISSING, ROLE-UNREACHABLE, T5477), is a gap in the team config, which only the
  * lead sets, as is an area label on open issues that the area map routes to no one (AREA-UNMAPPED); a chat
  * kind mapped to no chat connector, or to an id that is none (CHAT-UNROUTED, CHAT-UNKNOWN, #2473), is the owner's
- * config, which the lead takes to the owner. Such a
+ * config, which the lead takes to the owner, as is an owner-gated key or service role grant no act the owner's key
+ * signed accounts for (OWNER-GATE-UNPROVEN, T7521). Such a
  * warning goes to the team's lead, with the check it came from, so it never reaches no one: the lead fixes it, hands
  * it on or settles the check.
  */

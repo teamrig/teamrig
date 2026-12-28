@@ -12,6 +12,7 @@ import {
   paneAnswerOf,
   replyOf,
   requestLine,
+  secretEnvUnreadOf,
   splitAnswerOf,
   splitParams,
 } from './wire.ts';
@@ -69,6 +70,26 @@ describe('the terminal protocol wire', () => {
     assert.deepEqual(capabilitiesOf({ requests: ['open', 'paint', 'open', 'list'], interfaces: ['1.0', 'one', '1.2'], seesDraft: false }), { requests: ['open', 'list'], interfaces: ['1.0', '1.2'], seesDraft: false });
     assert.equal(capabilitiesOf({ requests: ['open'], interfaces: ['1.0'] }), undefined);
     assert.equal(capabilitiesOf({ requests: 'open', interfaces: ['1.0'], seesDraft: true }), undefined);
+  });
+
+  const CAPABLE = { requests: ['open'], interfaces: ['1.0'], seesDraft: false };
+
+  it('keeps the texts a program lists in secretEnv as they came, and tells nothing of a program that lists none', () => {
+    const secretEnv = ['TERM_KEY', 'no name', 'PATH', 'TERM_KEY'];
+    assert.deepEqual(capabilitiesOf({ ...CAPABLE, secretEnv }), { ...CAPABLE, secretEnv });
+    assert.deepEqual(capabilitiesOf({ ...CAPABLE, secretEnv: [] }), { ...CAPABLE, secretEnv: [] });
+    assert.deepEqual(capabilitiesOf(CAPABLE), CAPABLE);
+    assert.deepEqual([secretEnvUnreadOf({ ...CAPABLE, secretEnv }), secretEnvUnreadOf(CAPABLE)], [undefined, undefined]);
+  });
+
+  it('reads the rest of an answer whose secretEnv is no list or holds what is no text, and says what it left out', () => {
+    for (const secretEnv of ['TERM_KEY', 7, null, true, { 0: 'TERM_KEY' }]) {
+      assert.deepEqual(capabilitiesOf({ ...CAPABLE, secretEnv }), CAPABLE, JSON.stringify(secretEnv));
+      assert.equal(secretEnvUnreadOf({ ...CAPABLE, secretEnv }), 'secretEnv, which is no list');
+    }
+    assert.deepEqual(capabilitiesOf({ ...CAPABLE, secretEnv: [1, 'TERM_KEY', null, ['X']] }), { ...CAPABLE, secretEnv: ['TERM_KEY'] });
+    assert.equal(secretEnvUnreadOf({ ...CAPABLE, secretEnv: [1, 'TERM_KEY', null, ['X']] }), '3 items of secretEnv that are no text');
+    assert.equal(secretEnvUnreadOf({ ...CAPABLE, secretEnv: [1] }), '1 item of secretEnv that is no text');
   });
 
   it('reads each answer kind its request may give, and unserved or a quoted failure for any', () => {

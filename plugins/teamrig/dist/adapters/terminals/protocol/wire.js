@@ -64,10 +64,12 @@ function parsed(text) {
 }
 /**
  * What a program serves, from its first answer. A request the protocol does not have is dropped, and an interface
- * text that names no version, so what teamrig uses is only what it knows. Undefined: the answer is no capabilities.
+ * text that names no version, so what teamrig uses is only what it knows. Of `secretEnv` it keeps the texts, and one
+ * that is no list counts as none given (`secretEnvUnreadOf` says so): a wrong list costs a host no request it serves.
+ * Undefined: the answer is no capabilities.
  */
 export function capabilitiesOf(result) {
-    const { requests, interfaces, seesDraft } = result;
+    const { requests, interfaces, seesDraft, secretEnv } = result;
     if (!isStringArray(requests) || !isStringArray(interfaces) || typeof seesDraft !== 'boolean') {
         return undefined;
     }
@@ -75,7 +77,22 @@ export function capabilitiesOf(result) {
         requests: [...new Set(requests.filter(isTerminalRequest))],
         interfaces: interfaces.filter((text) => parseInterfaceVersion(text) !== undefined),
         seesDraft,
+        ...(Array.isArray(secretEnv) ? { secretEnv: secretEnv.filter((name) => typeof name === 'string') } : {}),
     };
+}
+/** What `capabilitiesOf` left out of an answer's `secretEnv`, as a line names it; undefined when it read all of it. */
+export function secretEnvUnreadOf({ secretEnv }) {
+    if (secretEnv === undefined) {
+        return undefined;
+    }
+    if (!Array.isArray(secretEnv)) {
+        return 'secretEnv, which is no list';
+    }
+    const unread = secretEnv.filter((name) => typeof name !== 'string').length;
+    if (unread === 0) {
+        return undefined;
+    }
+    return unread === 1 ? '1 item of secretEnv that is no text' : `${unread} items of secretEnv that are no text`;
 }
 /** Whether the program speaks an interface version teamrig serves: one of its major. */
 export function speaksOurMajor(capabilities) {

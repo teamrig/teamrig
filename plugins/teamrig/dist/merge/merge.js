@@ -583,7 +583,8 @@ export async function mergeBranch(setup, ports, request) {
     // Every step a merge runs (its checks, its push or merge command) is recorded as merge work for the branch's task, at
     // the priority that task has as the merge queues; only its ticket in the host lock's line carries the task's class.
     const line = await lineRequestOf(processRequest('merge', taskOfBranch(plan.branch)), (id) => ports.taskOf(id), setup.focus);
-    const owner = { session: request.session, ...processRequest(line.kind, line.task, line.priority) };
+    const run = request.run === undefined ? {} : { run: request.run };
+    const owner = { session: request.session, ...processRequest(line.kind, line.task, line.priority), ...run };
     const waits = new WaitLog(ports.clock, ports.memory.freeMb());
     const clearance = await takeWhenClear(readinessOf(setup, ports, repo), ports, {
         session: request.session,
@@ -594,6 +595,7 @@ export async function mergeBranch(setup, ports, request) {
         zone: setup.zone,
         onWait: sayingWaits(waits, ports.say),
         ...(request.arrivedAt === undefined ? {} : { arrivedAt: request.arrivedAt }),
+        ...run,
     });
     if (clearance.kind !== 'taken') {
         return { kind: 'refused', reason: await recordRefusal(ports, setup.places.ledger, waits, refusalOf(clearance, { ...owner, what: `merge ${repo.name}: ${plan.branch}` })) };

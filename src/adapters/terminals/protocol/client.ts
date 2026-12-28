@@ -11,6 +11,7 @@ import {
   paneAnswerOf,
   replyOf,
   requestLine,
+  secretEnvUnreadOf,
   speaksOurMajor,
   splitAnswerOf,
   splitParams,
@@ -31,7 +32,8 @@ const NOTHING: TerminalCapabilities = { requests: [], interfaces: [], seesDraft:
 
 const UNSERVED: Unserved = { kind: 'unserved' };
 
-export type Known = { readonly kind: 'known'; readonly capabilities: TerminalCapabilities } | TerminalFailure;
+/** What a program serves; `secretEnvUnread` is what of its `secretEnv` could not be read, as a line names it. */
+export type Known = { readonly kind: 'known'; readonly capabilities: TerminalCapabilities; readonly secretEnvUnread?: string } | TerminalFailure;
 
 /** The id of the first request, its capabilities. */
 const FIRST_ID = 1;
@@ -44,7 +46,11 @@ export async function askCapabilities(transport: Transport): Promise<Known> {
     return reply;
   }
   const capabilities = capabilitiesOf(reply.result);
-  return capabilities === undefined ? failed("the terminal's first answer lists no capabilities") : { kind: 'known', capabilities };
+  if (capabilities === undefined) {
+    return failed("the terminal's first answer lists no capabilities");
+  }
+  const secretEnvUnread = secretEnvUnreadOf(reply.result);
+  return { kind: 'known', capabilities, ...(secretEnvUnread === undefined ? {} : { secretEnvUnread }) };
 }
 
 /**

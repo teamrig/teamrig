@@ -1,12 +1,14 @@
 import { isDeepStrictEqual } from 'node:util';
-import { describeRole, granted, revoked } from "../../config/service-role-edits.js";
+import { describeRole, granted, heldSo, revoked, revokedSo } from "../../config/service-role-edits.js";
 import { KIT_NAME } from "../../core/home.js";
+import { roleCommandTarget, roleHolderTarget, roleTarget } from "../../owner-acts/gate-check.js";
 import { isServiceCommand, SERVICE_COMMAND_REACH, SERVICE_COMMANDS } from "../../permissions/service-commands.js";
 import { refuseUnlessPerson } from "../agent-run.js";
 import { noPositionals, onePositional, UsageError } from "../args.js";
 import { listOf } from "../inputs.js";
 import { checkedNextConfig, checkedWholeConfig, configFileJson, configLockOf, openTeamKit, requireConfig, rosterOf, sessionIdOf } from "../kit.js";
-import { proveOwnerAct, proveRefusalText, teamProofState } from "../owner-proof-act.js";
+import { teamUnsignedTargets } from "../owner-gate-check.js";
+import { proveOwnerAct, proveRefusalText, recordOwnerAct, teamProofState } from "../owner-proof-act.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { rewriteInstalledLines } from "./automode.js";
 /**
@@ -77,6 +79,13 @@ async function changeRoles(args, runtime, name, change) {
     // A service role is a permission, an owner gate: once a key is enrolled, the host's ask alone no longer writes it.
     const proof = await teamProofState(runtime, kit.paths, config);
     const yes = args.switches.has('yes');
+    if (proof.kind !== 'off') {
+        const shown = await configFileJson(runtime, kit.load.path);
+        const standing = checkedWholeConfig(shown, runtime.userHome);
+        if (await unsignedStanding(runtime, kit, standing, change.standing(standing.serviceRoles))) {
+            return signAsItStands(runtime, kit, standing, { proof, name, change }, { shown, yes });
+        }
+    }
     if (yes && proof.kind !== 'off') {
         return ownerChange(runtime, kit, config, { proof, name, change });
     }
@@ -99,10 +108,10 @@ async function changeRoles(args, runtime, name, change) {
  */
 async function ownerChange(runtime, kit, config, run) {
     const { change, name } = run;
-    const command = `${KIT_NAME} roles ${change.verb}`;
-    refuseUnlessPerson(runtime, command, (mark) => `a service role is a permission, an owner gate, so ${command} --yes is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner types it in their own terminal`);
+    refuseAgentRun(runtime, change);
     const shown = await configFileJson(runtime, kit.load.path);
     plannedRoles(shown, runtime, name, change);
+    const at = runtime.clock.now();
     const outcome = await proveOwnerAct(runtime, kit.paths, config, run.proof, { team: kit.paths.team, act: change.act, commit: null, cardDigest: null });
     if (outcome.kind === 'refused') {
         throw new RefusedError(`${proveRefusalText(outcome.refusal)}; the roles are unchanged`);
@@ -113,7 +122,52 @@ async function ownerChange(runtime, kit, config, run) {
             throw new RefusedError(`the roles changed while the owner's key was asked; nothing written, run roles ${change.verb} again`);
         }
         // Planned again on the file under the lock, so a hire or retire written meanwhile is kept.
-        return writeRoles(runtime, kit, writer, change, plannedRoles(file, runtime, name, change), true);
+        const written = await writeRoles(runtime, kit, writer, change, plannedRoles(file, runtime, name, change), true);
+        await recordOwnerAct(runtime, kit.paths, config, { at, act: change.act, outcome });
+        return written;
+    });
+}
+/** --yes of a roles change takes the owner's key, so only the person's own run may ask it. */
+function refuseAgentRun(runtime, change) {
+    const command = `${KIT_NAME} roles ${change.verb}`;
+    refuseUnlessPerson(runtime, command, (mark) => `a service role is a permission, an owner gate, so ${command} --yes is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner types it in their own terminal`);
+}
+/** Whether the owner gate check flags any of `targets`: a grant no signed act accounts for, or a revoke whose act the log lost. */
+async function unsignedStanding(runtime, kit, config, targets) {
+    if (targets === undefined) {
+        return false;
+    }
+    // Roles only: the settings' rows are not read, so none of their warnings shows here.
+    const unsigned = await teamUnsignedTargets(runtime, { paths: kit.paths, config }, async () => undefined);
+    return targets.some((target) => unsigned.has(target));
+}
+/**
+ * A grant the roles already hold, which no act the owner's key signed accounts for (one written before the key was
+ * enrolled, or by hand), or a revoke already in effect whose signed act the log no longer holds, is signed as it stands
+ * (T7521): the owner's way to clear its OWNER-GATE-UNPROVEN. Nothing is written to the config; the act is kept only
+ * while the roles are still as they were read when the owner's key signed.
+ */
+async function signAsItStands(runtime, kit, config, run, read) {
+    const { change, name } = run;
+    const what = `roles ${change.verb} ${describeRole(name, config.serviceRoles[name])} as it stands`;
+    if (!read.yes) {
+        runtime.out.stdout(`PREVIEW sign ${what}, ${change.unsigned}; nothing written (add --yes: the owner's key signs it)`);
+        return EXIT.ok;
+    }
+    refuseAgentRun(runtime, change);
+    const at = runtime.clock.now();
+    const outcome = await proveOwnerAct(runtime, kit.paths, config, run.proof, { team: kit.paths.team, act: change.act, commit: null, cardDigest: null });
+    if (outcome.kind === 'refused') {
+        throw new RefusedError(`${proveRefusalText(outcome.refusal)}; the roles stay unsigned`);
+    }
+    return configLockOf(runtime, kit, config).run(async () => {
+        const file = await configFileJson(runtime, kit.load.path);
+        if (!isDeepStrictEqual(file['serviceRoles'], read.shown['serviceRoles'])) {
+            throw new RefusedError(`the roles changed while the owner's key was asked; nothing kept, run roles ${change.verb} again`);
+        }
+        await recordOwnerAct(runtime, kit.paths, config, { at, act: change.act, outcome });
+        runtime.out.stdout(`SIGNED ${what}, by the owner's key; the config is unchanged`);
+        return EXIT.ok;
     });
 }
 /** `roles grant <role> --holder <id|name|team> [--commands <a,b>] [--yes]`. */
@@ -131,7 +185,16 @@ export async function grant(args, runtime) {
         holder = { kind: 'session', id: sessionIdOf(roster, holderText) };
     }
     const act = rolesGrantAct(name, holder, commands);
-    return changeRoles(args, runtime, name, { verb: 'grant', backupName: GRANT_BACKUP_NAME, act, plan: (roles) => granted(roles, name, holder, commands) });
+    const holderWord = holder.kind === 'team' ? 'team' : holder.id;
+    const standing = (roles) => heldSo(roles, name, holder, commands) ? [roleHolderTarget(name, holderWord), ...commands.map((command) => roleCommandTarget(name, command))] : undefined;
+    return changeRoles(args, runtime, name, {
+        verb: 'grant',
+        backupName: GRANT_BACKUP_NAME,
+        act,
+        plan: (roles) => granted(roles, name, holder, commands),
+        standing,
+        unsigned: "which no act the owner's key signed granted",
+    });
 }
 /** The words of `roles grant` the owner's key signs: the holder by session id, so a rename cannot shift it. */
 export function rolesGrantAct(name, holder, commands) {
@@ -151,7 +214,14 @@ export async function revoke(args, runtime) {
         holder = sessionIdOf(await rosterOf(runtime, kit, requireConfig(kit, runtime, 'write')), holderText);
     }
     const act = rolesRevokeAct(name, holder);
-    return changeRoles(args, runtime, name, { verb: 'revoke', backupName: REVOKE_BACKUP_NAME, act, plan: (roles) => revoked(roles, name, holder) });
+    return changeRoles(args, runtime, name, {
+        verb: 'revoke',
+        backupName: REVOKE_BACKUP_NAME,
+        act,
+        plan: (roles) => revoked(roles, name, holder),
+        standing: (roles) => (revokedSo(roles, name, holder) ? [roleTarget(name)] : undefined),
+        unsigned: 'whose signed act the owner-act log no longer holds',
+    });
 }
 /** `roles list`: each role, who holds it and what it runs. */
 export async function list(args, runtime) {

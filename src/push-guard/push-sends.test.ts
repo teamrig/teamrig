@@ -20,13 +20,14 @@ const show = (word: ShellWord): string => (word.dynamic ? `~${word.text}` : word
 
 /** What the options of the push say it sends, the fields that stand at their empty value left out. */
 function sends(command: string): Readonly<Record<string, unknown>> {
-  const { tags, followTags, recurseSubmodules, pushOptions, repo, unsettledOptions } = pushOf(command).sends;
+  const { tags, followTags, recurseSubmodules, pushOptions, repo, receivePack, unsettledOptions } = pushOf(command).sends;
   return {
     ...(tags ? { tags } : {}),
     ...(followTags === undefined ? {} : { followTags }),
     ...(recurseSubmodules === undefined ? {} : { recurseSubmodules: show(recurseSubmodules) }),
     ...(pushOptions.length === 0 ? {} : { pushOptions: pushOptions.map(show) }),
     ...(repo === undefined ? {} : { repo: show(repo) }),
+    ...(receivePack ? { receivePack } : {}),
     ...(unsettledOptions ? { unsettledOptions } : {}),
   };
 }
@@ -84,6 +85,17 @@ describe('parsePush: what the options say the push sends', () => {
       ['git push --repo one', { repo: 'one' }],
       ['git push --repo=one --repo two', { repo: 'two' }],
       ['git push --repo=one --no-repo', {}],
+    ]);
+  });
+
+  it('says when an option names the program that takes the push', () => {
+    expectSends([
+      ['git push --receive-pack=x origin', { receivePack: true }],
+      ['git push --exec x origin', { receivePack: true }],
+      ['git push --exec=x --no-receive-pack origin', {}],
+      ['git push --receive-pack=x --no-receive-pack origin', {}],
+      ['git send-pack --receive-pack=x origin', { receivePack: true }],
+      ['git http-push --exec=x origin', { receivePack: true }],
     ]);
   });
 

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { askFileOf, holdWhyFileOf, outcomeFileOf } from '../mod/clear-hand.ts';
+import { askFileOf, heldSinceFileOf, holdWhyFileOf, outcomeFileOf } from '../mod/clear-hand.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { ClearAsks, clearAskDir, HOLD_WHY_MAX_CHARS, type ClearAsk, type PostedClearAsk } from './clear-asks.ts';
 
@@ -63,6 +63,25 @@ describe('ClearAsks', () => {
       await files.write(ASK_PATH, text);
       assert.equal(await asks.ask(SESSION), undefined, text);
     }
+  });
+
+  it('keeps since when helpers hold an ask until the next ask or its close, and reads no time that is not one up to now', async () => {
+    const files = new MemoryFiles();
+    const asks = new ClearAsks(files, DIR);
+    const path = heldSinceFileOf(DIR, SESSION) ?? '';
+    await asks.post(SESSION, POSTED);
+    assert.equal(await asks.heldSince(SESSION, 5_000), undefined);
+    assert.equal(await asks.hold(SESSION, LIVE, 5_000), true);
+    assert.deepEqual([await asks.heldSince(SESSION, 5_000), await asks.heldSince(SESSION, 4_999)], [5_000, undefined]);
+    for (const text of ['', 'soon', '-1', '1.5', '1e3', '9'.repeat(20)]) {
+      await files.write(path, text);
+      assert.equal(await asks.heldSince(SESSION, Number.MAX_SAFE_INTEGER), undefined, text);
+    }
+    await asks.post(SESSION, POSTED);
+    assert.equal(files.get(path), undefined, 'a new ask');
+    await asks.hold(SESSION, LIVE, 5_000);
+    await asks.close(SESSION);
+    assert.equal(files.get(path), undefined, 'the close');
   });
 
   it('lets the first of a claim and a withdraw win', async () => {

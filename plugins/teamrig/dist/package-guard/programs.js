@@ -1,6 +1,6 @@
 import { launch, programName, staticWord } from "../push-guard/launchers.js";
 import { lateCommands } from "./late-commands.js";
-import { packagedStartOf } from "./packaged.js";
+import { packagedStartOf, startsPerPackage } from "./packaged.js";
 import { Location } from "../push-guard/location.js";
 import { redirectsInput, stdinUse } from "../push-guard/stdin.js";
 import { parseShell } from "../push-guard/tokenizer.js";
@@ -8,7 +8,7 @@ import { resolveLiteralVariables } from "../push-guard/variables.js";
 /** The outlet of the line's own commands: the screen. */
 const SCREEN = { pipe: undefined, substitution: undefined };
 /** The scope of the line's own commands: its shell starts them. */
-const TOP = { runner: false, runnerArgs: undefined, packageRunner: undefined, late: false };
+const TOP = { runner: false, runnerArgs: undefined, packageRunner: undefined, late: false, otherConfig: false };
 /** Nested scripts deeper than this are not read, as in the push guard. */
 const MAX_SCRIPT_DEPTH = 8;
 /** A separator that pipes a command's output into the next one: `|`, `|&`, `)|` after a group, or `|(` before a subshell, not `||`. */
@@ -38,12 +38,12 @@ export function runsCutBefore(command, context, picks) {
     return [...parts, takenRuns(walk)];
 }
 function noRuns() {
-    return { programs: [], bare: [], opaque: [], fedShells: [], foreignShells: [], envEdits: [], files: [], moves: [] };
+    return { programs: [], bare: [], opaque: [], fedShells: [], foreignShells: [], envEdits: [], files: [], moves: [], unreadEvals: [], shellScripts: [], loneRedirections: [] };
 }
 /** Takes what `runs` holds, leaving it empty. */
 function takenRuns(runs) {
-    const { programs, bare, opaque, fedShells, foreignShells, envEdits, files, moves } = runs;
-    const shells = { fedShells: fedShells.splice(0), foreignShells: foreignShells.splice(0) };
+    const { programs, bare, opaque, fedShells, foreignShells, envEdits, files, moves, unreadEvals, shellScripts, loneRedirections } = runs;
+    const shells = { fedShells: fedShells.splice(0), foreignShells: foreignShells.splice(0), unreadEvals: unreadEvals.splice(0), shellScripts: shellScripts.splice(0), loneRedirections: loneRedirections.splice(0) };
     return { programs: programs.splice(0), bare: bare.splice(0), opaque: opaque.splice(0), ...shells, envEdits: envEdits.splice(0), files: files.splice(0), moves: moves.splice(0) };
 }
 function walkLine(command, context, runs) {
@@ -125,14 +125,27 @@ function visitCommand(command, inlet, outlet, dialect, location, depth, scope, r
         runs.moves.push(command.words);
         return undefined;
     }
+    if (command.words.length === 0) {
+        runs.loneRedirections.push(...command.redirections);
+    }
     const launched = launch(command.words, dialect, inlet.text);
+    runs.shellScripts.push(...launched.shellScripts);
     if (launched.edits.set.length > 0 || launched.edits.unset.length > 0 || launched.edits.emptied) {
         runs.envEdits.push(launched.edits);
     }
     if (launched.kind === 'script') {
         const inner = location.child();
         launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
-        const started = { ...scope, runner: scope.runner || launched.runner, runnerArgs: launched.runnerArgs ?? scope.runnerArgs, late: scope.late || launched.late === true };
+        if (launched.sameShell && launched.script.dynamic && launched.late !== true) {
+            runs.unreadEvals.push(launched.script);
+        }
+        const started = {
+            ...scope,
+            runner: scope.runner || launched.runner,
+            runnerArgs: launched.runnerArgs ?? scope.runnerArgs,
+            late: scope.late || launched.late === true || launched.loose === true,
+            otherConfig: scope.otherConfig || launched.otherConfig,
+        };
         visitScript(launched.script, launched.dialect, inner, depth + 1, started, runs, outlet, inlet.fed);
         if (launched.sameShell) {
             location.adopt(inner);
@@ -157,7 +170,8 @@ function visitCommand(command, inlet, outlet, dialect, location, depth, scope, r
             pipe: outlet.pipe,
             captured: launched.captured,
             substitution: outlet.substitution,
-            late: scope.late,
+            late: scope.late || launched.loose === true,
+            otherConfig: scope.otherConfig || launched.otherConfig,
         };
         runs.starting?.(run);
         runs.programs.push(run);
@@ -192,7 +206,7 @@ function visitCommand(command, inlet, outlet, dialect, location, depth, scope, r
  */
 function visitPackaged(run, env, command, inlet, outlet, location, depth, runs) {
     const starts = depth < MAX_SCRIPT_DEPTH ? packagedStartOf(run.name, run.args, env) : [];
-    const scope = { runner: run.runner, runnerArgs: run.runnerArgs, packageRunner: run.packageRunner ?? run.program, late: run.late };
+    const scope = { runner: run.runner, runnerArgs: run.runnerArgs, packageRunner: run.packageRunner ?? run.program, late: run.late || startsPerPackage(run.name, run.args), otherConfig: run.otherConfig };
     for (const start of starts) {
         switch (start.kind) {
             case 'words':

@@ -2,7 +2,7 @@ import { isEffortLevel } from "../../config/types.js";
 import { ENV } from "../../core/home.js";
 import { CARRY_TAIL_BYTES, carryOf } from "../../refresh/carry.js";
 import { noticeOf } from "../../refresh/decide.js";
-import { restartMayAct } from "../../refresh/restart.js";
+import { restartStillActs } from "../../refresh/restart.js";
 import { parkRulesOf } from "../../register/park.js";
 import { startableTasks } from "../../wake/day-start.js";
 import { startableUnderGate } from "../../wake/start-gate.js";
@@ -195,7 +195,7 @@ export async function armParkedRestart(runtime, store, scope, parked) {
 }
 /**
  * Re-arms a restart whose runner died (T1088): a runner that gives up or is cancelled clears its request, so a
- * request no runner may act on any more (`restartMayAct`) was left by one that ended without a word, and the
+ * request no runner may act on any more (`restartStillActs`) was left by one that ended without a word, and the
  * session sits with its handover written and no fresh start. When that request was made for this tab and the
  * session still waits for its fresh start ('ready'), it is recorded again from now for the Claude Code the check
  * runs under, and a new `restart` is started for it; whether one started. One that cannot start clears the request,
@@ -203,7 +203,10 @@ export async function armParkedRestart(runtime, store, scope, parked) {
  */
 export async function rearmDeadRestart(runtime, store, scope, request) {
     const { id, tab, refresh } = scope;
-    if (request === undefined || restartMayAct(request, runtime.clock.now()) || request.hostSession !== tab || !refresh.enabled || !refresh.autoRestart) {
+    if (request === undefined || request.hostSession !== tab || !refresh.enabled || !refresh.autoRestart) {
+        return false;
+    }
+    if (await restartStillActs(store, id, request, runtime.clock.now())) {
         return false;
     }
     if ((await store.state(id))?.phase !== 'ready') {

@@ -3,7 +3,7 @@ import type { TranscriptSource } from '../budget/discover.ts';
 import { transcriptLineOf } from '../budget/line.ts';
 import { kindOf } from '../budget/patterns.ts';
 import { pathKey } from '../core/paths.ts';
-import type { SessionTranscripts, TranscriptReader } from '../ports/host/index.ts';
+import type { SessionTranscripts, ToolCallShape, TranscriptReader } from '../ports/host/index.ts';
 import { posix, win32 } from 'node:path';
 
 /** The most transcript bytes one audit reads; the window's older lines past it go uncounted, and the report says so. */
@@ -14,6 +14,8 @@ export const MEMORY_SCAN_CHUNK_BYTES = 16 * 1024 * 1024;
 export interface MemoryReadDeps {
   readonly source: TranscriptSource;
   readonly reader: TranscriptReader;
+  /** How the host shapes a tool call, so a read counts by what the call is for, whatever the host names it. */
+  readonly toolCall: ToolCallShape;
   readonly sessions: SessionTranscripts;
 }
 
@@ -63,7 +65,7 @@ export async function countMemoryReads(deps: MemoryReadDeps, scan: MemoryReadSca
       budget -= batch.bytes;
       bytesRead += batch.bytes;
       for (const raw of batch.lines) {
-        const line = transcriptLineOf(deps.reader, raw);
+        const line = transcriptLineOf(deps.reader, raw, deps.toolCall);
         if (line?.kind !== 'call' || (line.at !== undefined && line.at < scan.since)) {
           continue;
         }

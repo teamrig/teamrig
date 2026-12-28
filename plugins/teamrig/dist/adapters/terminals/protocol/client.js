@@ -1,5 +1,5 @@
 import { INTERFACE_VERSION } from "../../../plugin-api/index.js";
-import { capabilitiesOf, deliverAnswerOf, deliverParams, failed, idleAnswerOf, listAnswerOf, openAnswerOf, openParams, paneAnswerOf, replyOf, requestLine, speaksOurMajor, splitAnswerOf, splitParams, } from "./wire.js";
+import { capabilitiesOf, deliverAnswerOf, deliverParams, failed, idleAnswerOf, listAnswerOf, openAnswerOf, openParams, paneAnswerOf, replyOf, requestLine, secretEnvUnreadOf, speaksOurMajor, splitAnswerOf, splitParams, } from "./wire.js";
 /** What teamrig knows of a program that answered no capabilities: it serves nothing, so nothing is asked of it. */
 const NOTHING = { requests: [], interfaces: [], seesDraft: false };
 const UNSERVED = { kind: 'unserved' };
@@ -13,7 +13,11 @@ export async function askCapabilities(transport) {
         return reply;
     }
     const capabilities = capabilitiesOf(reply.result);
-    return capabilities === undefined ? failed("the terminal's first answer lists no capabilities") : { kind: 'known', capabilities };
+    if (capabilities === undefined) {
+        return failed("the terminal's first answer lists no capabilities");
+    }
+    const secretEnvUnread = secretEnvUnreadOf(reply.result);
+    return { kind: 'known', capabilities, ...(secretEnvUnread === undefined ? {} : { secretEnvUnread }) };
 }
 /**
  * A terminal reached through the terminal protocol: the port an outside program serves, so the same contract holds

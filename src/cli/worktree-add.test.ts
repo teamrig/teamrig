@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import type { JsonRecord } from '../core/guards.ts';
 import { cliLauncherPath } from '../restore/cli-launcher.ts';
-import { APP, CliHarness, KIT, TEAM, type CliResult } from '../testing/cli-harness.ts';
+import { APP, CliHarness, HIDING_HOSTS, KIT, TEAM, type CliResult } from '../testing/cli-harness.ts';
 import { FakeCredentials } from '../testing/fake-credentials.ts';
 import { FakeHttp } from '../testing/fake-http.ts';
 import { FakeHooks } from '../testing/fake-hooks.ts';
@@ -67,6 +67,15 @@ describe('runCli: worktree add (T1305)', () => {
     const result = await new CliHarness(config).run(['worktree', 'add', 'feat/t9-parser'], { worktrees: ports, hooks, cwd: '/w/t4', env });
     assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
     assert.deepEqual([hooks.ran[0]?.env['GH_TOKEN'], hooks.ran[0]?.env['NPM_TOKEN']], [undefined, 'not-a-real-credential']);
+  });
+
+  it('runs the setup without the variables a pinned terminal host says hold its secret', async () => {
+    const { ports } = world();
+    const hooks = new FakeHooks().answer(SETUP, { lines: [] });
+    const env = { ...IN_TEAM, TERM_CHANNEL: 'not-a-real-secret', TERM: 'xterm' };
+    const result = await new CliHarness({ ...LISTED, ...HIDING_HOSTS }).run(['worktree', 'add', 'feat/t9-parser'], { worktrees: ports, hooks, cwd: '/w/t4', env });
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.deepEqual([hooks.ran[0]?.env['TERM_CHANNEL'], hooks.ran[0]?.env['TERM']], [undefined, 'xterm']);
   });
 
   it('adds to the repository --repo names from any folder, and refuses one the team does not list', async () => {

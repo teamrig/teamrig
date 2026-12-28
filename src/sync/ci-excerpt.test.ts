@@ -92,6 +92,53 @@ describe('withCiExcerpts', () => {
     assert.equal(ci.events[2]?.ci, undefined);
   });
 
+  it('owes a later read to a pull request whose run still goes, its line saying one follows (T5091)', async () => {
+    const files = new MemoryFiles();
+    const failedJobs = [{ name: 'lint', id: 1 }, { name: 'test', id: 2 }];
+    const host = new FakeIssueHost().holdsJobLog(1, { kind: 'read', step: 'Lint', lines: ['bad'] }).holdsJobLog(2, { kind: 'running' });
+    const ci = await withCiExcerpts(deps(host, files), [{ kind: 'checks-failing', pull: pull(12, { failedJobs }) }]);
+    const file = join(DIR, 'acme-web-12.md');
+    assert.deepEqual([...ci.owed], ['gh:acme/web#12']);
+    assert.deepEqual(ci.events[0]?.ci, { file, jobs: [{ name: 'lint', step: 'Lint' }, { name: 'test', step: undefined }], waiting: true });
+    assert.deepEqual(ci.lines, [`CI LOG gh:acme/web#12: 1 failed job log(s) read into ${file}; 1 not out before the run ends, read again at a later run`]);
+    assert.match((await files.read(file)) ?? '', /## Job "test": its log is not out before the whole run ends/);
+  });
+
+  it('puts an owed read off at its first job still running, its file and the session left alone (T5091)', async () => {
+    const files = new MemoryFiles();
+    const host = new FakeIssueHost().holdsJobLog(1, { kind: 'running' });
+    const ci = await withCiExcerpts(deps(host, files), [{ kind: 'ci-log', pull: pull(12, { failedJobs: jobs(3, 1) }) }]);
+    assert.deepEqual([ci.events, ci.lines, [...ci.owed]], [[], [], ['gh:acme/web#12']]);
+    assert.deepEqual(host.jobLogReads.map(({ jobId }) => jobId), [1]);
+    assert.equal(await files.read(join(DIR, 'acme-web-12.md')), undefined);
+  });
+
+  it('reads every failed job of an owed pull request once its run ended, one that failed since too, and owes nothing more (T5091)', async () => {
+    const host = new FakeIssueHost().holdsJobLog(1, { kind: 'read', step: 'Lint', lines: ['bad'] }).holdsJobLog(2, { kind: 'read', step: 'Test', lines: ['worse'] });
+    const ci = await withCiExcerpts(deps(host), [{ kind: 'ci-log', pull: pull(12, { failedJobs: jobs(2, 1) }) }]);
+    assert.deepEqual(ci.events[0]?.ci, { file: join(DIR, 'acme-web-12.md'), jobs: [{ name: 'job 1', step: 'Lint' }, { name: 'job 2', step: 'Test' }] });
+    assert.equal(ci.owed.size, 0);
+  });
+
+  it('reads new failures before owed ones, and owes a later read to each the run had too few reads for (T5091)', async () => {
+    const host = new FakeIssueHost();
+    const ci = await withCiExcerpts(deps(host), [
+      { kind: 'ci-log', pull: pull(1, { failedJobs: jobs(2, 1) }) },
+      { kind: 'checks-failing', pull: pull(2, { failedJobs: jobs(4, 11) }) },
+    ]);
+    assert.deepEqual(host.jobLogReads.map(({ jobId }) => jobId), [11, 12, 13, 14]);
+    assert.deepEqual([ci.events.map(({ kind }) => kind), [...ci.owed]], [['checks-failing'], ['gh:acme/web#1']]);
+    const many = await withCiExcerpts(deps(new FakeIssueHost()), [{ kind: 'checks-failing', pull: pull(3, { failedJobs: jobs(LOG_READS_PER_RUN + 2, 1) }) }]);
+    assert.equal(many.owed.size, 0, 'more failed jobs than one run ever reads are never owed, or it would read them for good');
+  });
+
+  it('keeps an owed read owed when its file cannot be written, and drops one with no failed job left (T5091)', async () => {
+    const unwritten = await withCiExcerpts(deps(new FakeIssueHost(), new FullDisk()), [{ kind: 'ci-log', pull: pull(12) }]);
+    assert.deepEqual([unwritten.events, [...unwritten.owed], unwritten.lines.length], [[], ['gh:acme/web#12'], 1]);
+    const none = await withCiExcerpts(deps(new FakeIssueHost()), [{ kind: 'ci-log', pull: pull(12, { failedJobs: [] }) }]);
+    assert.deepEqual([none.events, none.owed.size], [[], 0]);
+  });
+
   it('leaves the event as it was when the file cannot be written, and says so', async () => {
     const events: PullEvent[] = [{ kind: 'checks-failing', pull: pull(12) }];
     const ci = await withCiExcerpts(deps(new FakeIssueHost(), new FullDisk()), events);

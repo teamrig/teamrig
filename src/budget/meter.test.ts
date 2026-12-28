@@ -5,7 +5,7 @@ import { blockStartLines } from '../hooks/live-tasks.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
-import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
+import { shippedToolCall, shippedTranscripts } from '../testing/shipped-transcripts.ts';
 import { shippedUsage } from '../testing/shipped-usage.ts';
 import {
   promptLine,
@@ -61,7 +61,7 @@ function world(now: string, transcripts: Readonly<Record<string, string>> = {}):
     files,
     clock,
     run: (maxBytes = 10_000_000, transcripts = BOTH, subagentWeight = 1, modelWeights = []) =>
-      runMeter({ bytes, reader: shippedTranscripts(), usage: shippedUsage(), store, clock },{ session: SESSION, transcripts, subagentWeight, modelWeights, maxBytes }),
+      runMeter({ bytes, reader: shippedTranscripts(), toolCall: shippedToolCall(), usage: shippedUsage(), store, clock },{ session: SESSION, transcripts, subagentWeight, modelWeights, maxBytes }),
   };
 }
 
@@ -111,7 +111,7 @@ describe('runMeter', () => {
     const bytes = new MemoryTranscripts({ [MAIN]: transcript([promptLine(at(9)), replyLine(R1), replyLine(R1_MORE)]) });
     const store = new UsageStore(new MemoryFiles(), DIR);
     const result = await runMeter(
-      { bytes, reader: shippedTranscripts(), usage: flat, store, clock: new FakeClock(at(12)) },
+      { bytes, reader: shippedTranscripts(), toolCall: shippedToolCall(), usage: flat, store, clock: new FakeClock(at(12)) },
       { session: SESSION, transcripts: { main: [MAIN], subagents: [] }, subagentWeight: 1, modelWeights: [], maxBytes: 10_000 },
     );
     // R1 has 10 output tokens and 10 input tokens; R1_MORE brings the same call to 50 output tokens.
@@ -360,7 +360,7 @@ describe('runMeter', () => {
     const bytes = new MemoryTranscripts({ [MAIN]: transcript([replyLine(R1)]) });
     const clock = new FakeClock(at(12));
     const store = new UsageStore(files, DIR);
-    const run = (): Promise<MeterResult> => runMeter({ bytes, reader: shippedTranscripts(), usage: shippedUsage(), store, clock },{ session: SESSION, transcripts: { main: [MAIN], subagents: [] }, subagentWeight: 1, modelWeights: [], maxBytes: 10_000 });
+    const run = (): Promise<MeterResult> => runMeter({ bytes, reader: shippedTranscripts(), toolCall: shippedToolCall(), usage: shippedUsage(), store, clock },{ session: SESSION, transcripts: { main: [MAIN], subagents: [] }, subagentWeight: 1, modelWeights: [], maxBytes: 10_000 });
     files.race = async () => {
       await run();
       bytes.append(MAIN, transcript([replyLine(R2)]));

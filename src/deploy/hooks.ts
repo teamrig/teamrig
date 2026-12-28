@@ -38,9 +38,12 @@ export interface HookRunner {
   run(request: HookRequest): Promise<HookEnd>;
 }
 
-/** `hooks`, each hook started without the credential variables (core/child-env.ts) but those `pass` names. */
-export function credentialFreeHooks(hooks: HookRunner, pass: readonly string[]): HookRunner {
-  return { run: (request) => hooks.run({ ...request, env: withoutCredentials(request.env, pass) }) };
+/**
+ * `hooks`, each hook started without the credential variables (core/child-env.ts) and those the team's terminal hosts
+ * keep a secret in (`hidden`), but those `pass` names.
+ */
+export function credentialFreeHooks(hooks: HookRunner, pass: readonly string[], hidden: readonly string[]): HookRunner {
+  return { run: (request) => hooks.run({ ...request, env: withoutCredentials(request.env, pass, hidden) }) };
 }
 
 /** True when the hook exited 0. */

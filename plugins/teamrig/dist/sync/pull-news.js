@@ -18,6 +18,8 @@ const FRESH = { mergeable: 'mergeable', checks: 'none', review: 'none' };
  * news too, from none (no run seen) not; GitHub's `unknown` mergeable (not worked out yet) keeps the last known value. A
  * merged or closed one is news when it was marked open, or ended after the cursor. A mark of one neither open nor
  * ended in this read is dropped, as an open read cut at its limit leaves it out; it marks again silently when read.
+ * A mark that owes a log read gives `ci-log` while its checks still fail, for ci-excerpt.ts to read or put off again;
+ * the new mark owes nothing until `owingLogs` says so.
  */
 export function pullEvents(before, open, changed) {
     const marks = new Map((before?.open ?? []).map((mark) => [mark.number, mark]));
@@ -42,6 +44,9 @@ export function pullEvents(before, open, changed) {
         const now = { number: pull.number, mergeable: pull.mergeable === 'unknown' ? (last?.mergeable ?? 'unknown') : pull.mergeable, checks: pull.checks, review: pull.review };
         if (last !== undefined) {
             events.push(...changes(last, now).map((kind) => ({ kind, pull })));
+            if (last.logOwed === true && now.checks === 'failing') {
+                events.push({ kind: 'ci-log', pull });
+            }
         }
         after.push(now);
     }
@@ -53,6 +58,10 @@ export function pullEvents(before, open, changed) {
         }
     }
     return { events, after: { cursor: newest([...open, ...changed].map((pull) => pull.updatedAt), before?.cursor), open: after } };
+}
+/** `watch` of `repo` with the marks of the pull requests in `owed` (their refs) owing a log read. */
+export function owingLogs(repo, watch, owed) {
+    return { ...watch, open: watch.open.map((mark) => (owed.has(issueRef(repo, mark.number)) ? { ...mark, logOwed: true } : mark)) };
 }
 /** The events a mark's change makes: each state that starts with it. */
 function changes(last, now) {
@@ -168,6 +177,7 @@ const EVENT_WORDS = {
     closed: 'closed unmerged',
     conflict: 'conflicts with its base',
     'checks-failing': 'checks failing',
+    'ci-log': 'log of its failing checks is out',
     'checks-passing': 'checks passing',
     approved: 'approved',
     'changes-requested': 'changes requested',
@@ -176,7 +186,7 @@ const EVENT_WORDS = {
  * The inbox line for `events`, one entry per pull request in the order first seen, at most NAMED_PULLS named and
  * the rest counted. A title is outside input: quoted, as data, and cut short. Failing checks with an excerpt name
  * each failed job and step, quoted and cut the same way, and the file holding its log's end. It wakes the session only for what
- * needs its hand now (T3021 section 3): a conflict, failing checks or changes requested on a session's own pull
+ * needs its hand now (T3021 section 3): a conflict, failing checks, their log once it is out or changes requested on a session's own pull
  * request (one of our authors' branch that names a task, `ownBranchTask`). The rest (a merge, a close, an approval,
  * checks passing, an outsider's conflict or red checks, which are the outsider's to fix, anything a follower hears,
  * and an outsider's new pull request, which is intake work for the watcher, githubWatcher, answered by its target, not
@@ -203,6 +213,7 @@ function wakes(kind, pull, ours) {
     switch (kind) {
         case 'conflict':
         case 'checks-failing':
+        case 'ci-log':
         case 'changes-requested':
             return ownBranchTask(pull, ours) !== undefined;
         case 'opened':
@@ -224,9 +235,9 @@ function conflictFix(pull, ours) {
         : `teamrig pr conflicts ${pull.repo}#${pull.number} names its files: comment the rebase it needs, or take it over`;
 }
 function eventWords({ kind, pull, ci }, ours) {
-    if (kind === 'checks-failing' && ci !== undefined) {
+    if ((kind === 'checks-failing' || kind === 'ci-log') && ci !== undefined) {
         const jobs = ci.jobs.map(({ name, step }) => `${JSON.stringify(cut(name, JOB_CHARS))}${step === undefined ? '' : ` at ${JSON.stringify(cut(step, JOB_CHARS))}`}`);
-        return `${EVENT_WORDS[kind]} (${jobs.join(', ')}; log end in ${ci.file})`;
+        return `${EVENT_WORDS[kind]} (${jobs.join(', ')}; ${ci.waiting === true ? `not every log could be read yet: a line follows once they are; those read are in ${ci.file}` : `log end in ${ci.file}`})`;
     }
     if (kind === 'conflict') {
         return `${EVENT_WORDS[kind]} (${conflictFix(pull, ours)})`;

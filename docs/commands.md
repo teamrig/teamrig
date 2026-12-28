@@ -25,7 +25,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       [--skip <paths>] [--skip-file <file>] [--reviewed <file>@<sha256>,...] [--yes]
       the lead's dry run of a team move's bundle: walks each team's folder, never into a link, keeps
       the team's files, a binary one byte for byte, and the AI CLIs' own files a move needs
-      (each project's memory, the teams' own skills), rewrites machine paths to tokens, lists
+      (each project's memory, the teams' own skills), and the rules and week keys of each team above
+      that stays behind, rewrites machine paths to tokens, lists
       paths under no root (carried as written) and prints what the bundle would hold; exit 2 on
       a file holding a secret or one it cannot read (--skip leaves out any file or folder, --skip-file each path it
       lists, one per line, # comments ignored; --reviewed carries a file you read and found holding
@@ -37,7 +38,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       [--drop-keys <team>=<key>+<key>,...] [--yes --manifest-sha <sha256>]
       the lead's dry run of a team move's import: checks every entry of the bundle against its
       manifest, places each team (one whose parent stayed behind becomes a root, planned as team
-      detach plans it), each token and each AI CLI file's folder here, reads each config as this
+      detach plans it, from the rules and week keys the bundle holds of the teams above), each token and each AI CLI file's folder here, reads each config as this
       teamrig does and lists what does not cross; a team hung under a new parent lists the week keys
       it sets that the parent would supply, kept unless --drop-keys names them (budget.<key>); exit 2
       on any refusal, an AI CLI file already there too; --yes, the owner's alone, writes the teams of
@@ -119,7 +120,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   owner pin <host> [--preview] [--rollback]   the owner pins an outside terminal host (terminalHosts) to its
       files as they are now, or with --rollback back to the pin before it: shows the two versions and the
       files that differ, runs that version once for its capabilities, and refuses one that does not answer
-      or speaks no interface teamrig needs; the pin replaced is kept to go back to; --preview pins nothing;
+      or speaks no interface teamrig needs; shows and pins the variables the host says hold a secret of
+      its own; the pin replaced is kept to go back to; --preview pins nothing;
       every form is refused where an agent runs it, as each runs code not pinned yet
   owner wake <[team/]id|name> [--terminal <name>] [--project <dir>]   the owner wakes one session from the
       pane: a running idle tab gets an inbox line that wakes it at once to work its list (none more while
@@ -1362,7 +1364,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   hook guards <guard> ... | hook after <hook> ... | hook push-guard | hook package-guard | hook secret-guard | hook db-write-guard | hook exec-guard | hook pass-record-guard | hook install-guard | hook service-role-guard | hook cold-send | hook failed-send | hook missing-cli | hook route-reminder | hook loop-nudge | hook secret-redact | hook helper-gate | hook inbox-reminder | hook session-start | hook stop | hook subagent-start | hook subagent-stop | hook refresh-wake | hook restore-track | hook effort-writeback | hook tab-status | hook pre-compact | hook tool-end | hook readonly-allow | hook picker-guard | hook prompt-refuse | hook route-allow
       (run by the host with --host <id>, hook JSON on stdin; a host whose JSON does not name its event passes
       --host-event <Event>, such as Antigravity's hooks file)
-  hook clear-dir | hook clear-claim [--hold [--why <reason>]] [--end]
+  hook clear-dir | hook clear-claim [--hold [--why <reason>] [--helpers-since <ms>]] [--end]
       (run by the plugin's mod: the automatic restart's /clear in the tab)
   hook wake-check | hook wake-dropped | hook wake-lines
       (run by the plugin's mod: wakes an idle tab when unblocked urgent work is handed to its session, and hands

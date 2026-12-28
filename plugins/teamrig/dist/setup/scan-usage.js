@@ -1,23 +1,21 @@
 import { readLines } from "../budget/cursor.js";
-import { AGENT_TOOL, SKILL_TOOL, transcriptLineOf } from "../budget/line.js";
+import { transcriptLineOf } from "../budget/line.js";
 import { stringField } from "../core/guards.js";
 import { parseObject } from "../core/jsonl.js";
 import { isAtOrBelow, pathKey } from "../core/paths.js";
 import { addHookRun, hookRunOf, mayRecordHookRun } from "./scan-hook-output.js";
 /** The bytes read at a time: a transcript runs to hundreds of MB, and is never held whole. */
 export const USE_CHUNK_BYTES = 8 * 1024 * 1024;
-/** A cheap test before parsing: only a line naming the Skill or Agent tool or a slash command can show a use. */
-function mayNameUse(line) {
-    return line.includes(`"${SKILL_TOOL}"`) || line.includes(`"${AGENT_TOOL}"`) || line.includes('<command-name>');
-}
 function addCwd(line, one) {
     if (one.cwd === undefined && line.includes('"cwd"')) {
         const entry = parseObject(line);
         one.cwd = entry === undefined ? undefined : stringField(entry, 'cwd');
     }
 }
-function addUses(reader, line, one) {
-    const parsed = transcriptLineOf(reader, line);
+// Every line goes to the reader, which skips the kinds it does not count before parsing, as the meter's read does: a
+// skill or helper call is known by its kind, which a host's own tool name in the raw text cannot tell.
+function addUses(reader, toolCall, line, one) {
+    const parsed = transcriptLineOf(reader, line, toolCall);
     if (parsed?.kind === 'call') {
         for (const tool of parsed.tools) {
             if (tool.skill !== undefined) {
@@ -32,15 +30,13 @@ function addUses(reader, line, one) {
         parsed.commands.forEach((command) => one.skills.add(command));
     }
 }
-async function readOne({ source, reader }, path, one, chunkBytes) {
+async function readOne({ source, reader, toolCall }, path, one, chunkBytes) {
     const size = (await source.size(path)) ?? 0;
     for (let offset = 0; offset < size;) {
         const batch = await readLines(source, path, offset, size, chunkBytes);
         for (const line of batch.lines) {
             addCwd(line, one);
-            if (mayNameUse(line)) {
-                addUses(reader, line, one);
-            }
+            addUses(reader, toolCall, line, one);
             const run = mayRecordHookRun(line) ? hookRunOf(line) : undefined;
             if (run !== undefined) {
                 addHookRun(one.hooks, run);

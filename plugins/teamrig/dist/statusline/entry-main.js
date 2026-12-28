@@ -212,19 +212,19 @@ var init_move_files = __esm({
 import { posix, win32 } from "node:path";
 function userHooksCounts(before, after) {
   let inserted = 0;
-  let unchanged = 0;
+  let unchanged2 = 0;
   let changed2 = 0;
   for (const [key, handler] of after) {
     const old = before.get(key);
     if (old === void 0)
       inserted += 1;
     else if (old === handler)
-      unchanged += 1;
+      unchanged2 += 1;
     else
       changed2 += 1;
   }
   const removed3 = [...before.keys()].filter((key) => !after.has(key)).length;
-  return { inserted, unchanged, changed: changed2, removed: removed3 };
+  return { inserted, unchanged: unchanged2, changed: changed2, removed: removed3 };
 }
 function skippedUserHookLine(skipped2) {
   const where = skipped2.matcher === void 0 ? skipped2.event : `${skipped2.event} (${skipped2.matcher})`;
@@ -1864,6 +1864,8 @@ function teamPaths(kitHome, team2, hostSkills, overrides = {}) {
     ownerProofNonces: join2(state, "owner-proof-nonces.json"),
     ownerProofNoncesLock: join2(state, "owner-proof-nonces.lock"),
     ownerProofEnrolment: join2(state, "owner-proof-enrolment.json"),
+    ownerActs: join2(state, "owner-acts.jsonl"),
+    ownerActsLock: join2(state, "owner-acts.lock"),
     delegations: join2(state, "delegations.jsonl"),
     delegationsLock: join2(state, "delegations.lock"),
     skills: inHome(overrides.skills) ?? hostSkills ?? join2(home, "skills"),
@@ -2379,7 +2381,7 @@ var init_version2 = __esm({
   "plugins/teamrig/dist/interface/version.js"() {
     "use strict";
     INTERFACE_MAJOR = 1;
-    INTERFACE_MINOR = 24;
+    INTERFACE_MINOR = 25;
     INTERFACE_VERSION = `${INTERFACE_MAJOR}.${INTERFACE_MINOR}`;
     VERSION_TEXT = /^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$/u;
   }
@@ -2390,7 +2392,7 @@ var KIT_VERSION;
 var init_version3 = __esm({
   "plugins/teamrig/dist/core/version.js"() {
     "use strict";
-    KIT_VERSION = "0.609.0";
+    KIT_VERSION = "0.610.0";
   }
 });
 
@@ -2413,6 +2415,11 @@ function withStampFooter(body, version = KIT_VERSION, team2) {
   return bare5 === "" ? stampFooter(version, team2) : `${bare5}
 
 ${stampFooter(version, team2)}`;
+}
+function stampOf(body) {
+  const text3 = body.trimEnd();
+  const last = [...text3.matchAll(FOOTER)].at(-1);
+  return last === void 0 || last.index + last[0].length !== text3.length ? { kind: "none" } : { kind: "stamped", team: last[1] };
 }
 function stampTrailer(version = KIT_VERSION) {
   return `${STAMP_TRAILER_KEY}: ${KIT_NAME} ${version}`;
@@ -2464,7 +2471,7 @@ var init_stamp = __esm({
     init_version3();
     STAMP_LINK = "https://github.com/teamrig/teamrig";
     STAMP_MARKER = "<!-- teamrig-stamp -->";
-    MARKER = "<!-- teamrig-stamp(?: team=([a-z][a-z0-9-]{0,64}))? -->";
+    MARKER = `<!-- teamrig-stamp(?: team=(${NAME_PATTERN.source.replace(/^\^|\$$/gu, "")}))? -->`;
     STAMP_ICON = "";
     STAMP_TRAILER_KEY = "Made-with";
     FOOTER = new RegExp(`(?:\\r?\\n)*(?:^<sub>[^\\r\\n]*</sub>[ \\t]*\\r?\\n)?^[ \\t]*${MARKER}[ \\t]*(?:(?:\\r?\\n)+|$)`, "gmu");
@@ -3209,7 +3216,7 @@ function planPush(repo, issues, tasks, limits = SESSION_PUSH, who2, openPulls = 
   const keptOpen = [];
   const unlisted = [];
   const pulls = [];
-  let unchanged = 0;
+  let unchanged2 = 0;
   let wantsViewer = false;
   const held3 = holders(repo, tasks);
   for (const [target, task] of [...held3.speakers].sort(([a], [b]) => a - b).map(([number, holder]) => [{ repo, number }, holder])) {
@@ -3218,7 +3225,7 @@ function planPush(repo, issues, tasks, limits = SESSION_PUSH, who2, openPulls = 
       if (issueGoal(task, { assigned: false, design: false }).open) {
         (openPulls.numbers.has(target.number) ? pulls : unlisted).push({ target, task: task.id, status: task.status });
       } else {
-        unchanged += 1;
+        unchanged2 += 1;
       }
       continue;
     }
@@ -3233,7 +3240,7 @@ function planPush(repo, issues, tasks, limits = SESSION_PUSH, who2, openPulls = 
       }
     } else if (plan2.kind === "unchanged") {
       wantsViewer ||= plan2.wantsViewer;
-      unchanged += 1;
+      unchanged2 += 1;
     } else {
       wantsViewer ||= plan2.wantsViewer;
       planned3.push(plan2.change);
@@ -3243,7 +3250,7 @@ function planPush(repo, issues, tasks, limits = SESSION_PUSH, who2, openPulls = 
   const sendable = limits.closes ? planned3 : planned3.filter((change2) => change2.close === void 0);
   const { changes: changes4, deferred } = withinRun(sendable, limits.writesPerRun);
   const shared = [...held3.shared].sort(([a], [b]) => a - b).map(([number, ids]) => ({ target: { repo, number }, tasks: ids }));
-  return { repo, changes: changes4, deferred, heldCloses, unchanged, closedActive, keptOpen, unlisted, shared, openPulls: pulls, wantsViewer };
+  return { repo, changes: changes4, deferred, heldCloses, unchanged: unchanged2, closedActive, keptOpen, unlisted, shared, openPulls: pulls, wantsViewer };
 }
 function heldGoal(goal, labelName) {
   return goal.open && goal.label !== void 0 ? { ...goal, label: labelName(goal.label) } : goal;
@@ -3916,25 +3923,25 @@ var init_posted = __esm({
 
 // plugins/teamrig/dist/issues/write.js
 async function editIssueBody(host, write2, say) {
-  const shown7 = targetText(write2.target);
+  const shown8 = targetText(write2.target);
   const reach = await host.reach(write2.target.repo, "write");
   if (reach.kind === "unreachable") {
-    say(`FAILED ${shown7}: ${reach.reason}; nothing was changed`);
+    say(`FAILED ${shown8}: ${reach.reason}; nothing was changed`);
     return false;
   }
   say(`ACCESS ${reach.access}`);
   const edited2 = await host.editBody(write2.target, write2.body);
   if (edited2.kind === "failed") {
-    say(`FAILED ${shown7}: ${edited2.reason}; the body is as it was`);
+    say(`FAILED ${shown8}: ${edited2.reason}; the body is as it was`);
     return false;
   }
-  say(`EDITED ${shown7}: its body is now ${write2.body.length} characters`);
+  say(`EDITED ${shown8}: its body is now ${write2.body.length} characters`);
   return true;
 }
 async function editPostedComment(host, write2, say) {
-  const shown7 = targetText(write2.target);
+  const shown8 = targetText(write2.target);
   const failed8 = (reason) => {
-    say(`FAILED ${shown7}: ${reason}; nothing was changed`);
+    say(`FAILED ${shown8}: ${reason}; nothing was changed`);
     return { kind: "failed" };
   };
   const edits = host.commentEdits;
@@ -3962,22 +3969,22 @@ async function editPostedComment(host, write2, say) {
     return failed8(`it holds no comment ${id} the access can see`);
   }
   if (posted.author.toLowerCase() !== viewer.login.toLowerCase()) {
-    return { kind: "refused", reason: `comment ${id} of ${shown7} was written by ${posted.author}, not ${viewer.login} whose access writes: only a comment that access posted is edited` };
+    return { kind: "refused", reason: `comment ${id} of ${shown8} was written by ${posted.author}, not ${viewer.login} whose access writes: only a comment that access posted is edited` };
   }
   if (posted.body === write2.body) {
-    say(`SAME ${shown7}: comment ${id} already says that`);
+    say(`SAME ${shown8}: comment ${id} already says that`);
     return { kind: "shown" };
   }
   if (!write2.confirmed) {
-    say(`DRY RUN ${shown7}: comment ${id}, now ${posted.body.length} characters, would become ${write2.body.length}; rerun with --yes to edit it`);
+    say(`DRY RUN ${shown8}: comment ${id}, now ${posted.body.length} characters, would become ${write2.body.length}; rerun with --yes to edit it`);
     return { kind: "shown" };
   }
   const edited2 = await edits.editComment(write2.target, id, write2.body);
   if (edited2.kind === "failed") {
-    say(`FAILED ${shown7}: ${edited2.reason}; comment ${id} is as it was`);
+    say(`FAILED ${shown8}: ${edited2.reason}; comment ${id} is as it was`);
     return { kind: "failed" };
   }
-  say(`EDITED ${shown7}: comment ${id} is now ${write2.body.length} characters`);
+  say(`EDITED ${shown8}: comment ${id} is now ${write2.body.length} characters`);
   return { kind: "edited" };
 }
 function labelRefusal(label) {
@@ -4016,10 +4023,10 @@ async function missingLabel(repo, label, from, labelName) {
   return `${repo} has no label ${JSON.stringify(label)}, and ${where}: add it to that file or make it there first, as adding it here would make a new one`;
 }
 async function labelIssue(host, files2, write2, say) {
-  const shown7 = targetText(write2.target);
+  const shown8 = targetText(write2.target);
   const reach = await host.reach(write2.target.repo, "write");
   if (reach.kind === "unreachable") {
-    say(`FAILED ${shown7}: ${reach.reason}; nothing was changed`);
+    say(`FAILED ${shown8}: ${reach.reason}; nothing was changed`);
     return false;
   }
   say(`ACCESS ${reach.access}`);
@@ -4036,14 +4043,14 @@ async function labelIssue(host, files2, write2, say) {
     }
     const make = found2.kind === "failed" ? found2.reason : await missingLabel(write2.target.repo, label, from, labelName);
     if (typeof make === "string") {
-      say(`FAILED ${shown7}: ${make}; nothing was changed`);
+      say(`FAILED ${shown8}: ${make}; nothing was changed`);
       return false;
     }
     toMake.push(make);
   }
   const done2 = [];
   const failed8 = (reason) => {
-    say(`FAILED ${shown7}: ${reason}${done2.length === 0 ? "; nothing was changed" : `; it already ${done2.join(", ")}`}`);
+    say(`FAILED ${shown8}: ${reason}${done2.length === 0 ? "; nothing was changed" : `; it already ${done2.join(", ")}`}`);
     return false;
   };
   for (const { label, source } of toMake) {
@@ -4059,16 +4066,16 @@ async function labelIssue(host, files2, write2, say) {
     if (added3.kind === "failed") {
       return failed8(added3.reason);
     }
-    say(`LABELED ${shown7}: ${labelsText(add5)}`);
+    say(`LABELED ${shown8}: ${labelsText(add5)}`);
     done2.push(`added ${labelsText(add5)}`);
   }
   for (const label of remove2) {
     const removed3 = await host.removeLabel(write2.target, label);
     if (removed3.kind === "failed") {
-      say(`FAILED ${shown7}: ${removed3.reason}${done2.length === 0 ? "" : `; it already ${done2.join(", ")}`}`);
+      say(`FAILED ${shown8}: ${removed3.reason}${done2.length === 0 ? "" : `; it already ${done2.join(", ")}`}`);
       return false;
     }
-    say(`UNLABELED ${shown7}: ${JSON.stringify(label)}`);
+    say(`UNLABELED ${shown8}: ${JSON.stringify(label)}`);
     done2.push(`took off ${JSON.stringify(label)}`);
   }
   return true;
@@ -4092,98 +4099,98 @@ function postRefusal(subject, text3, scanner) {
   return named5 === void 0 ? void 0 : `${subject} names the task id ${named5}: a task id is the team's own, so nothing posted shows one (name issues by #number)`;
 }
 async function writeIssue(host, write2, say) {
-  const shown7 = targetText(write2.target);
+  const shown8 = targetText(write2.target);
   const reach = await host.reach(write2.target.repo, "write");
   if (reach.kind === "unreachable") {
-    say(`FAILED ${shown7}: ${reach.reason}; nothing was written`);
+    say(`FAILED ${shown8}: ${reach.reason}; nothing was written`);
     return false;
   }
   say(`ACCESS ${reach.access}`);
   const duplicate = write2.close && write2.duplicateOf !== void 0 ? await duplicateIdOf(host, write2.duplicateOf) : void 0;
   if (duplicate?.kind === "refused") {
-    say(`FAILED ${shown7}: ${duplicate.reason}; nothing was written`);
+    say(`FAILED ${shown8}: ${duplicate.reason}; nothing was written`);
     return false;
   }
   if (write2.comment !== void 0) {
     const commented = await host.comment(write2.target, write2.comment);
     if (commented.kind === "failed") {
-      say(`FAILED ${shown7}: ${commented.reason}${write2.close ? "; it was not closed" : ""}`);
+      say(`FAILED ${shown8}: ${commented.reason}${write2.close ? "; it was not closed" : ""}`);
       return false;
     }
-    say(`COMMENTED ${shown7}`);
+    say(`COMMENTED ${shown8}`);
   }
   if (!write2.close) {
     return true;
   }
   const closed = await host.close(write2.target, write2.reason, duplicate?.id);
   if (closed.kind === "failed") {
-    const rerun = write2.comment === void 0 ? "" : `; the comment was posted: rerun ${KIT_NAME} issue close ${shown7} without --comment`;
-    say(`FAILED ${shown7}: ${closed.reason}${rerun}`);
+    const rerun = write2.comment === void 0 ? "" : `; the comment was posted: rerun ${KIT_NAME} issue close ${shown8} without --comment`;
+    say(`FAILED ${shown8}: ${closed.reason}${rerun}`);
     return false;
   }
   const of = write2.duplicateOf === void 0 ? "" : ` of ${targetText(write2.duplicateOf)}`;
-  say(`CLOSED ${shown7}${write2.reason === void 0 ? "" : ` as ${write2.reason}${of}`}`);
+  say(`CLOSED ${shown8}${write2.reason === void 0 ? "" : ` as ${write2.reason}${of}`}`);
   return true;
 }
 async function reopenIssue(host, write2, say) {
-  const shown7 = targetText(write2.target);
+  const shown8 = targetText(write2.target);
   const reopen2 = host.reopen;
   if (reopen2 === void 0) {
-    say(`FAILED ${shown7}: its tracker cannot reopen an issue (plugin API 0.7.0 adds it); nothing was written`);
+    say(`FAILED ${shown8}: its tracker cannot reopen an issue (plugin API 0.7.0 adds it); nothing was written`);
     return false;
   }
   const reach = await host.reach(write2.target.repo, "write");
   if (reach.kind === "unreachable") {
-    say(`FAILED ${shown7}: ${reach.reason}; nothing was written`);
+    say(`FAILED ${shown8}: ${reach.reason}; nothing was written`);
     return false;
   }
   say(`ACCESS ${reach.access}`);
   if (write2.comment !== void 0) {
     const commented = await host.comment(write2.target, write2.comment);
     if (commented.kind === "failed") {
-      say(`FAILED ${shown7}: ${commented.reason}; it was not reopened`);
+      say(`FAILED ${shown8}: ${commented.reason}; it was not reopened`);
       return false;
     }
-    say(`COMMENTED ${shown7}`);
+    say(`COMMENTED ${shown8}`);
   }
   const reopened = await reopen2.reopenIssue(write2.target);
   if (reopened.kind === "failed") {
-    const rerun = write2.comment === void 0 ? "" : `; the comment was posted: rerun ${KIT_NAME} issue reopen ${shown7} without --comment`;
-    say(`FAILED ${shown7}: ${reopened.reason}${rerun}`);
+    const rerun = write2.comment === void 0 ? "" : `; the comment was posted: rerun ${KIT_NAME} issue reopen ${shown8} without --comment`;
+    say(`FAILED ${shown8}: ${reopened.reason}${rerun}`);
     return false;
   }
-  say(`REOPENED ${shown7}`);
+  say(`REOPENED ${shown8}`);
   return true;
 }
 async function transferIssue(host, write2, say) {
-  const shown7 = targetText(write2.target);
+  const shown8 = targetText(write2.target);
   const transfers = host.transfers;
   if (transfers === void 0) {
-    say(`FAILED ${shown7}: its tracker cannot move an issue to another repository; nothing was written`);
+    say(`FAILED ${shown8}: its tracker cannot move an issue to another repository; nothing was written`);
     return FAILED_TRANSFER;
   }
   if (write2.toRepo.toLowerCase() === write2.target.repo.toLowerCase()) {
-    say(`FAILED ${shown7}: it is in ${write2.toRepo} already; nothing was written`);
+    say(`FAILED ${shown8}: it is in ${write2.toRepo} already; nothing was written`);
     return FAILED_TRANSFER;
   }
   for (const repo of /* @__PURE__ */ new Set([write2.target.repo, write2.toRepo])) {
     const reach = await host.reach(repo, "write");
     if (reach.kind === "unreachable") {
-      say(`FAILED ${shown7}: ${reach.reason}; nothing was written`);
+      say(`FAILED ${shown8}: ${reach.reason}; nothing was written`);
       return FAILED_TRANSFER;
     }
     say(`ACCESS ${reach.access}`);
   }
   if (!write2.confirmed) {
-    say(`WOULD MOVE ${shown7} -> ${write2.toRepo}: rerun with --yes to move it`);
+    say(`WOULD MOVE ${shown8} -> ${write2.toRepo}: rerun with --yes to move it`);
     return { kind: "said" };
   }
   const moved = await transfers.transferIssue(write2.target, write2.toRepo);
   if (moved.kind !== "moved") {
-    say(`FAILED ${shown7}: ${moved.reason}${moved.kind === "refused" ? "; nothing was written" : ""}`);
+    say(`FAILED ${shown8}: ${moved.reason}${moved.kind === "refused" ? "; nothing was written" : ""}`);
     return FAILED_TRANSFER;
   }
-  say(`MOVED ${shown7} -> ${targetText(moved.target)}`);
+  say(`MOVED ${shown8} -> ${targetText(moved.target)}`);
   return { kind: "moved", target: moved.target };
 }
 async function duplicateIdOf(host, original) {
@@ -4502,7 +4509,9 @@ function nodeProgramRunner(timeoutMs, maxBytes = Number.POSITIVE_INFINITY, defau
     if (child.pid !== void 0) {
       defaults.started?.(child.pid);
     }
+    let cut7 = false;
     const limit = setTimeout(() => {
+      cut7 = true;
       child.kill();
       child.stdout.destroy();
       child.stderr.destroy();
@@ -4537,7 +4546,7 @@ function nodeProgramRunner(timeoutMs, maxBytes = Number.POSITIVE_INFINITY, defau
         reject(new ProgramOutputCapError(request2.program, maxBytes));
         return;
       }
-      resolve39({ end: endOf(code, signal), stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8") });
+      resolve39({ end: endOf(code, signal), stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8"), ...cut7 ? { cut: cut7 } : {} });
     });
   });
 }
@@ -4602,7 +4611,7 @@ var init_plugin_api = __esm({
 });
 
 // plugins/teamrig/dist/adapters/hosts/claude-code/session-variables.js
-var AGENT_MARK, SESSION_ID, PROJECT_DIR, ENTRYPOINT, SESSION_VARIABLES;
+var AGENT_MARK, SESSION_ID, PROJECT_DIR, ENTRYPOINT, SESSION_KIND, SESSION_VARIABLES;
 var init_session_variables = __esm({
   "plugins/teamrig/dist/adapters/hosts/claude-code/session-variables.js"() {
     "use strict";
@@ -4610,6 +4619,7 @@ var init_session_variables = __esm({
     SESSION_ID = "CLAUDE_CODE_SESSION_ID";
     PROJECT_DIR = "CLAUDE_PROJECT_DIR";
     ENTRYPOINT = "CLAUDE_CODE_ENTRYPOINT";
+    SESSION_KIND = "CLAUDE_CODE_SESSION_KIND";
     SESSION_VARIABLES = { marks: [AGENT_MARK], identity: [SESSION_ID, PROJECT_DIR] };
   }
 });
@@ -5749,7 +5759,7 @@ var init_secret_files = __esm({
 });
 
 // plugins/teamrig/dist/adapters/hosts/claude-code/child-env.js
-var SESSION, PARKED, LOGIN2, MODES, TOOL_OUTPUT, FOLDERS, CHILD_ENVIRONMENT;
+var SESSION, PARKED, LOGIN2, MODES, TOOL_OUTPUT, FOLDERS, READS, CHILD_ENVIRONMENT;
 var init_child_env = __esm({
   "plugins/teamrig/dist/adapters/hosts/claude-code/child-env.js"() {
     "use strict";
@@ -5772,7 +5782,8 @@ var init_child_env = __esm({
     MODES = ["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"];
     TOOL_OUTPUT = ["NO_COLOR"];
     FOLDERS = [CONFIG_DIR, TEMP_DIR];
-    CHILD_ENVIRONMENT = { session: SESSION, parked: PARKED, login: LOGIN2, toolOutput: TOOL_OUTPUT, modes: MODES, modesOnResume: "kept", folders: FOLDERS };
+    READS = [SESSION_KIND];
+    CHILD_ENVIRONMENT = { session: SESSION, parked: PARKED, login: LOGIN2, toolOutput: TOOL_OUTPUT, modes: MODES, modesOnResume: "kept", folders: FOLDERS, reads: READS };
   }
 });
 
@@ -5909,7 +5920,7 @@ function sessionLauncher(env) {
     wake: NO_WAKE
   };
 }
-var SESSION_KIND, EFFORT_LEVEL, NO_WAKE;
+var EFFORT_LEVEL, NO_WAKE;
 var init_session_launcher = __esm({
   "plugins/teamrig/dist/adapters/hosts/claude-code/session-launcher.js"() {
     "use strict";
@@ -5921,7 +5932,6 @@ var init_session_launcher = __esm({
     init_session_place();
     init_session_process();
     init_session_variables();
-    SESSION_KIND = "CLAUDE_CODE_SESSION_KIND";
     EFFORT_LEVEL = "CLAUDE_CODE_EFFORT_LEVEL";
     NO_WAKE = unsupported("Claude Code's tab submits a wake through the teamrig mod");
   }
@@ -6172,12 +6182,13 @@ function toolCallShape(platform) {
   return {
     normalize: (name, input) => {
       const reader = Object.hasOwn(READERS, name) ? READERS[name] : void 0;
-      return reader === void 0 ? { kind: "other", name, input } : reader(name, input, platform);
+      const call = reader === void 0 ? { kind: "other", name, input } : reader(name, input, platform);
+      return input["run_in_background"] === true ? { ...call, background: true } : call;
     },
     fileRoutes: FILE_ROUTES
   };
 }
-var WRITTEN_TEXT_KEYS, wholeText, oneReplacement, eachReplacement, noTextChange, schedule, helper, web, READERS, FILE_ROUTES;
+var WRITTEN_TEXT_KEYS, wholeText, oneReplacement, eachReplacement, noTextChange, schedule, DEFAULT_AGENT, helper, web, READERS, FILE_ROUTES;
 var init_tool_call2 = __esm({
   "plugins/teamrig/dist/adapters/hosts/claude-code/tool-call.js"() {
     "use strict";
@@ -6205,7 +6216,8 @@ var init_tool_call2 = __esm({
     };
     noTextChange = () => void 0;
     schedule = (name, input) => ({ kind: "schedule", name, input });
-    helper = (name, input) => ({ kind: "helper", name, input, type: stringField(input, "subagent_type") });
+    DEFAULT_AGENT = "general-purpose";
+    helper = (name, input) => ({ kind: "helper", name, input, type: stringField(input, "subagent_type") ?? DEFAULT_AGENT });
     web = (name, input) => ({ kind: "web", name, input, url: stringField(input, "url") });
     READERS = {
       Bash: shell("bash"),
@@ -6236,7 +6248,9 @@ var init_tool_call2 = __esm({
       ExitPlanMode: ask("plan"),
       CronCreate: schedule,
       ScheduleWakeup: schedule,
-      SendMessage: (name, input) => ({ kind: "message", name, input, to: receiverOf(input), text: stringField(input, "message") })
+      SendMessage: (name, input) => ({ kind: "message", name, input, to: receiverOf(input), text: stringField(input, "message") }),
+      // Lists who a message can reach: part of sending one, though it names no receiver and sends no text.
+      ListAgents: (name, input) => ({ kind: "message", name, input, to: void 0, text: void 0 })
     };
     FILE_ROUTES = {
       read: "the Read tool",
@@ -10783,8 +10797,8 @@ function planInstall2(settings, launcher) {
     return { ok: true, value: { settings: withCommand2(settings, own), before, after: own } };
   }
   if (isLaunchedBy2(before, own)) {
-    const settled = isOn(settings) ? void 0 : withCommand2(settings, before);
-    return { ok: true, value: { settings: settled, before, after: before } };
+    const settled2 = isOn(settings) ? void 0 : withCommand2(settings, before);
+    return { ok: true, value: { settings: settled2, before, after: before } };
   }
   const operator = compoundOperator2(before);
   if (operator !== void 0) {
@@ -13324,14 +13338,15 @@ var init_permissions5 = __esm({
 });
 
 // plugins/teamrig/dist/adapters/hosts/opencode/child-env.js
-var SESSION4, PARKED4, LOGIN5, CHILD_ENVIRONMENT4;
+var SESSION4, PARKED4, LOGIN5, READS2, CHILD_ENVIRONMENT4;
 var init_child_env4 = __esm({
   "plugins/teamrig/dist/adapters/hosts/opencode/child-env.js"() {
     "use strict";
     SESSION4 = ["OPENCODE", "OPENCODE_SESSION_ID", "OPENCODE_TERMINAL", "AGENT", "AI_AGENT"];
     PARKED4 = ["OPENCODE_SESSION_ID", "AI_AGENT"];
     LOGIN5 = [];
-    CHILD_ENVIRONMENT4 = { session: SESSION4, parked: PARKED4, login: LOGIN5 };
+    READS2 = ["OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG"];
+    CHILD_ENVIRONMENT4 = { session: SESSION4, parked: PARKED4, login: LOGIN5, reads: READS2 };
   }
 });
 
@@ -13591,8 +13606,8 @@ function writtenLoadStamp(current, node, now) {
   if (read6.kind === "invalid") {
     return { ok: false, problem: read6.problem };
   }
-  const unchanged = read6.kind === "read" && read6.stamp.v === LOAD_STAMP_FORMAT && read6.stamp.node === node && read6.stamp.serverVersion === "";
-  const stamp = { v: LOAD_STAMP_FORMAT, at: unchanged && read6.kind === "read" ? read6.stamp.at : now, node, serverVersion: "" };
+  const unchanged2 = read6.kind === "read" && read6.stamp.v === LOAD_STAMP_FORMAT && read6.stamp.node === node && read6.stamp.serverVersion === "";
+  const stamp = { v: LOAD_STAMP_FORMAT, at: unchanged2 && read6.kind === "read" ? read6.stamp.at : now, node, serverVersion: "" };
   const text3 = `${JSON.stringify(stamp, null, 2)}
 `;
   return { ok: true, text: current === text3 ? void 0 : text3 };
@@ -15655,8 +15670,8 @@ function isFieldValueSet(args) {
   const id = args[5] ?? "";
   const value = args[7] ?? "";
   const valuePrefix = `${FIELD_VALUE_KEY}=`;
-  const shown7 = value.slice(valuePrefix.length);
-  const valueOk = value.startsWith(valuePrefix) && (args[6] === RAW_FIELD && FIELD_TEXT.test(shown7) || args[6] === TYPED_FIELD && FIELD_NUMBER.test(shown7));
+  const shown8 = value.slice(valuePrefix.length);
+  const valueOk = value.startsWith(valuePrefix) && (args[6] === RAW_FIELD && FIELD_TEXT.test(shown8) || args[6] === TYPED_FIELD && FIELD_NUMBER.test(shown8));
   return args.length === 8 && args[0] === "api" && repo !== void 0 && REPO_NAME.test(repo) && args[2] === "-X" && args[3] === "POST" && args[4] === TYPED_FIELD && id.startsWith(`${FIELD_ID_KEY}=`) && HOST_ID.test(id.slice(FIELD_ID_KEY.length + 1)) && valueOk;
 }
 function issueTypeSetArgs(target, type) {
@@ -17145,13 +17160,13 @@ async function nodeRead(calls, via, args, what, read6) {
   return node === void 0 ? { kind: "refused", reason: `gh printed ${what} in a shape a move cannot take` } : { kind: "found", node };
 }
 async function transferThrough(calls, target, toRepo) {
-  const shown7 = targetText(target);
-  const issue = await nodeRead(calls, target.repo, issueReadArgs(target), shown7, issueNodeIn);
+  const shown8 = targetText(target);
+  const issue = await nodeRead(calls, target.repo, issueReadArgs(target), shown8, issueNodeIn);
   if (issue.kind !== "found") {
     return issue;
   }
   if (issue.node.pull) {
-    return { kind: "refused", reason: `${shown7} is a pull request, which GitHub does not move` };
+    return { kind: "refused", reason: `${shown8} is a pull request, which GitHub does not move` };
   }
   const from = await nodeRead(calls, target.repo, repoReadArgs(target.repo), `the repository ${target.repo}`, repoNodeIn);
   if (from.kind !== "found") {
@@ -17172,7 +17187,7 @@ async function transferThrough(calls, target, toRepo) {
     return moved;
   }
   const number = movedNumberIn(moved.stdout);
-  return number === void 0 ? { kind: "failed", reason: `GitHub took the move of ${shown7} to ${to.node.name} but gh printed no new number: look on GitHub before a rerun` } : { kind: "moved", target: { repo: to.node.name, number } };
+  return number === void 0 ? { kind: "failed", reason: `GitHub took the move of ${shown8} to ${to.node.name} but gh printed no new number: look on GitHub before a rerun` } : { kind: "moved", target: { repo: to.node.name, number } };
 }
 var init_transfer = __esm({
   "plugins/teamrig/dist/adapters/connectors/github/transfer.js"() {
@@ -17265,18 +17280,18 @@ function runStateOf(stdout) {
   return typeof conclusion === "string" && STATE_WORD.test(conclusion) ? { status: status3, conclusion, workflow, event, attempt } : void 0;
 }
 function rerunRefusal(repo, runId, state) {
-  const shown7 = `run ${String(runId)} of ${repo} (${state.workflow}, ${state.event}, attempt ${String(state.attempt)})`;
+  const shown8 = `run ${String(runId)} of ${repo} (${state.workflow}, ${state.event}, attempt ${String(state.attempt)})`;
   if (state.status !== "completed") {
-    return `${shown7} is ${state.status}, not ended: re-run it once it ends failed, cancelled or timed out; nothing was re-run`;
+    return `${shown8} is ${state.status}, not ended: re-run it once it ends failed, cancelled or timed out; nothing was re-run`;
   }
   if (state.conclusion === null || !RERUN_ENDINGS.has(state.conclusion)) {
-    return `${shown7} ended ${state.conclusion ?? "with no conclusion"}: only a failed, cancelled or timed-out run is re-run (a passed release run would publish again); nothing was re-run`;
+    return `${shown8} ended ${state.conclusion ?? "with no conclusion"}: only a failed, cancelled or timed-out run is re-run (a passed release run would publish again); nothing was re-run`;
   }
   if (!RERUN_EVENTS.has(state.event)) {
-    return `${shown7} was started by ${state.event}: only a push, pull_request, merge_group or schedule run is re-run (a re-run takes the run's old workflow file with its token); nothing was re-run`;
+    return `${shown8} was started by ${state.event}: only a push, pull_request, merge_group or schedule run is re-run (a re-run takes the run's old workflow file with its token); nothing was re-run`;
   }
   if (state.attempt >= REFUSED_ATTEMPT) {
-    return `${shown7} has run ${String(state.attempt)} times: a run is re-run at most twice; look at why it keeps failing; nothing was re-run`;
+    return `${shown8} has run ${String(state.attempt)} times: a run is re-run at most twice; look at why it keeps failing; nothing was re-run`;
   }
   return void 0;
 }
@@ -17409,7 +17424,7 @@ function listNotes(state, list5) {
   ];
 }
 function writeFailureText(target, what, code, stderr, access) {
-  const shown7 = targetText(target);
+  const shown8 = targetText(target);
   const token = `the token saved as ${access.credential}`;
   switch (ghFailureKind(code, stderr)) {
     case "unreachable":
@@ -17417,15 +17432,15 @@ function writeFailureText(target, what, code, stderr, access) {
     case "no-login":
       return `GitHub refused ${token} (expired or revoked?): create a new one and save it again with: ${access.save}`;
     case "no-permission":
-      return `${token} may not ${what} ${shown7}: on GitHub, edit that token and set Issues and Pull requests to Read and write; its text stays the same, so nothing needs saving again`;
+      return `${token} may not ${what} ${shown8}: on GitHub, edit that token and set Issues and Pull requests to Read and write; its text stays the same, so nothing needs saving again`;
     case "not-visible":
-      return `${shown7} is not there for ${token}: check the number, and that the token reaches ${target.repo}`;
+      return `${shown8} is not there for ${token}: check the number, and that the token reaches ${target.repo}`;
     case void 0:
-      return plainLine(`gh api to ${what} ${shown7} ${exitText(code, stderr)}`);
+      return plainLine(`gh api to ${what} ${shown8} ${exitText(code, stderr)}`);
   }
 }
 function rerunFailureText(repo, runId, code, stderr, access) {
-  const shown7 = `run ${String(runId)} of ${repo}`;
+  const shown8 = `run ${String(runId)} of ${repo}`;
   const token = `the token saved as ${access.credential}`;
   switch (ghFailureKind(code, stderr)) {
     case "unreachable":
@@ -17433,11 +17448,11 @@ function rerunFailureText(repo, runId, code, stderr, access) {
     case "no-login":
       return `GitHub refused ${token} (expired or revoked?): create a new one and save it again with: ${access.save}`;
     case "no-permission":
-      return `${token} may not re-run ${shown7}: on GitHub, edit that token and set Actions to Read and write; its text stays the same, so nothing needs saving again`;
+      return `${token} may not re-run ${shown8}: on GitHub, edit that token and set Actions to Read and write; its text stays the same, so nothing needs saving again`;
     case "not-visible":
-      return `${shown7} is not there for ${token}: check the run id (the number after /runs/ in its address), and that the token reaches ${repo}`;
+      return `${shown8} is not there for ${token}: check the run id (the number after /runs/ in its address), and that the token reaches ${repo}`;
     case void 0:
-      return plainLine(`gh api to re-run ${shown7} ${exitText(code, stderr)}`);
+      return plainLine(`gh api to re-run ${shown8} ${exitText(code, stderr)}`);
   }
 }
 function githubCommentId(text3) {
@@ -17600,7 +17615,7 @@ function labelNamesIn(stdout) {
   }
   return names2;
 }
-var JOB_LOG_READ, RUN_READ, USE_VERB, GitHubIssueHost, LINK_CYCLE, COMMENT_LINK;
+var JOB_LOG_READ, RUN_IN_PROGRESS, RUN_READ, USE_VERB, GitHubIssueHost, LINK_CYCLE, COMMENT_LINK;
 var init_host4 = __esm({
   "plugins/teamrig/dist/adapters/connectors/github/host.js"() {
     "use strict";
@@ -17623,6 +17638,7 @@ var init_host4 = __esm({
     init_run_state();
     init_tokens();
     JOB_LOG_READ = { noun: "failed job logs", permission: "Actions", command: "gh run view" };
+    RUN_IN_PROGRESS = /\b(?:run|job) \d+ is still in progress\b/;
     RUN_READ = { noun: "CI runs", permission: "Actions", command: "gh api" };
     USE_VERB = { read: "read with", open: "opens issues with", write: "writes with" };
     GitHubIssueHost = class {
@@ -17718,7 +17734,7 @@ var init_host4 = __esm({
         }
         const run3 = await runRead2(this.gh, access, repo, jobLogArgs(repo, jobId), JOB_LOG_READ);
         if (run3.kind === "failed") {
-          return { kind: "failed", reason: this.scanner.redact(run3.reason) };
+          return RUN_IN_PROGRESS.test(run3.reason) ? { kind: "running" } : { kind: "failed", reason: this.scanner.redact(run3.reason) };
         }
         return { kind: "read", ...failedLogExcerpt(run3.stdout, (text3) => this.scanner.redact(text3)) };
       }
@@ -17873,7 +17889,7 @@ var init_host4 = __esm({
        * access cannot see), else failed with gh's own line, or when the answer holds no id.
        */
       async issueId(target) {
-        const shown7 = targetText(target);
+        const shown8 = targetText(target);
         const access = await this.tokens.accessFor(target.repo);
         if (access instanceof NoAccessError) {
           return { kind: "failed", reason: access.message };
@@ -17885,13 +17901,13 @@ var init_host4 = __esm({
           return { kind: "failed", reason: startFailureText(error) };
         }
         if (result2.end.kind === "signal") {
-          return { kind: "failed", reason: `gh was stopped (${result2.end.signal}) while reading ${shown7}` };
+          return { kind: "failed", reason: `gh was stopped (${result2.end.signal}) while reading ${shown8}` };
         }
         if (result2.end.code !== 0) {
-          return ghFailureKind(result2.end.code, result2.stderr) === "not-visible" ? { kind: "missing" } : { kind: "failed", reason: this.scanner.redact(plainLine(`gh api to read ${shown7} ${exitText(result2.end.code, result2.stderr)}`)) };
+          return ghFailureKind(result2.end.code, result2.stderr) === "not-visible" ? { kind: "missing" } : { kind: "failed", reason: this.scanner.redact(plainLine(`gh api to read ${shown8} ${exitText(result2.end.code, result2.stderr)}`)) };
         }
         const id = issueIdIn(result2.stdout);
-        return id === void 0 ? { kind: "failed", reason: `gh printed no id for ${shown7}` } : { kind: "found", id };
+        return id === void 0 ? { kind: "failed", reason: `gh printed no id for ${shown8}` } : { kind: "found", id };
       }
       /** A label here takes any name, a space too, so each is held as it is. */
       labelName(label) {
@@ -17903,13 +17919,13 @@ var init_host4 = __esm({
        * when the answer has no issue's shape.
        */
       async thread(target) {
-        const shown7 = targetText(target);
-        const read6 = await this.read(target.repo, issueReadArgs(target), shown7);
+        const shown8 = targetText(target);
+        const read6 = await this.read(target.repo, issueReadArgs(target), shown8);
         if (read6.kind !== "found") {
           return read6;
         }
         const thread = threadIn(read6.stdout);
-        return thread === void 0 ? { kind: "failed", reason: `gh printed no issue for ${shown7}` } : { kind: "read", thread };
+        return thread === void 0 ? { kind: "failed", reason: `gh printed no issue for ${shown8}` } : { kind: "read", thread };
       }
       /** The whole read of a thread the stale-write check marks (T3211). */
       threadReads = { threadRead: (target) => this.wholeRead(target) };
@@ -17936,28 +17952,28 @@ var init_host4 = __esm({
        * or have no shape, fails, as a mark without its head would let a push go unseen.
        */
       async wholeRead(target) {
-        const shown7 = targetText(target);
-        const issue = await this.read(target.repo, issueReadArgs(target), shown7);
+        const shown8 = targetText(target);
+        const issue = await this.read(target.repo, issueReadArgs(target), shown8);
         if (issue.kind !== "found") {
           return issue;
         }
         const fields2 = threadReadIn(issue.stdout);
         if (fields2 === void 0) {
-          return { kind: "failed", reason: `gh printed no issue for ${shown7}` };
+          return { kind: "failed", reason: `gh printed no issue for ${shown8}` };
         }
         if (!fields2.pull) {
           return { kind: "read", read: { ...fields2.read, pull: null } };
         }
-        const pull = await this.found(target.repo, pullReadArgs(target), `pull request ${shown7}`);
+        const pull = await this.found(target.repo, pullReadArgs(target), `pull request ${shown8}`);
         if (pull.kind === "failed") {
           return pull;
         }
-        const reviews = await this.found(target.repo, reviewListArgs(target.repo, target.number), `reviews of ${shown7}`);
+        const reviews = await this.found(target.repo, reviewListArgs(target.repo, target.number), `reviews of ${shown8}`);
         if (reviews.kind === "failed") {
           return reviews;
         }
         const mark = pullMarkIn(pull.stdout, reviews.stdout);
-        return mark === void 0 ? { kind: "failed", reason: `gh printed no pull request for ${shown7}` } : { kind: "read", read: { ...fields2.read, pull: mark } };
+        return mark === void 0 ? { kind: "failed", reason: `gh printed no pull request for ${shown8}` } : { kind: "read", read: { ...fields2.read, pull: mark } };
       }
       /** A read that must find what it reads: Not Found is a failure too, naming `what`. */
       async found(repo, args, what) {
@@ -17994,16 +18010,16 @@ var init_host4 = __esm({
        * with its text matched for a claim line and dropped. An issue GitHub no longer shows fails the read.
        */
       async newComments(target, since2) {
-        const shown7 = `the new comments of ${targetText(target)}`;
-        const read6 = await this.read(target.repo, commentsReadArgs(target, new Date(since2).toISOString()), shown7);
+        const shown8 = `the new comments of ${targetText(target)}`;
+        const read6 = await this.read(target.repo, commentsReadArgs(target, new Date(since2).toISOString()), shown8);
         if (read6.kind === "missing") {
-          return { kind: "failed", reason: `GitHub shows no ${targetText(target)} to read ${shown7} of` };
+          return { kind: "failed", reason: `GitHub shows no ${targetText(target)} to read ${shown8} of` };
         }
         if (read6.kind === "failed") {
           return read6;
         }
         const comments = readCommentsIn(read6.stdout);
-        return comments === void 0 ? { kind: "failed", reason: `gh printed no comment list for ${shown7}` } : { kind: "read", comments };
+        return comments === void 0 ? { kind: "failed", reason: `gh printed no comment list for ${shown8}` } : { kind: "read", comments };
       }
       /** Its posts marked for the response clock (tracker.clocks): the team's by its logins or the tie to the repository. */
       clocks = githubPostMarks;
@@ -18020,8 +18036,8 @@ var init_host4 = __esm({
        * no pull request, or one GitHub does not show, fails the read.
        */
       async pullFiles(target) {
-        const shown7 = `the changed files of ${targetText(target)}`;
-        const read6 = await this.read(target.repo, pullFilesArgs(target), shown7);
+        const shown8 = `the changed files of ${targetText(target)}`;
+        const read6 = await this.read(target.repo, pullFilesArgs(target), shown8);
         if (read6.kind === "missing") {
           return { kind: "failed", reason: `GitHub shows no pull request ${targetText(target)}: it is an issue, or one this access cannot see` };
         }
@@ -18029,7 +18045,7 @@ var init_host4 = __esm({
           return read6;
         }
         const files2 = readPullFilesIn(read6.stdout);
-        return files2 === void 0 ? { kind: "failed", reason: `gh printed no file list for ${shown7}` } : { kind: "read", ...files2, perRead: PULL_FILES_PAGE };
+        return files2 === void 0 ? { kind: "failed", reason: `gh printed no file list for ${shown8}` } : { kind: "read", ...files2, perRead: PULL_FILES_PAGE };
       }
       /**
        * Reads whether the login may be assigned, as GitHub spells it. GitHub's assignee check matches a login's case
@@ -18080,13 +18096,13 @@ var init_host4 = __esm({
        * Found, else failed with gh's own line, or when the answer holds no label list.
        */
       async issueLabels(target) {
-        const shown7 = targetText(target);
-        const read6 = await this.read(target.repo, issueReadArgs(target), `the labels of ${shown7}`);
+        const shown8 = targetText(target);
+        const read6 = await this.read(target.repo, issueReadArgs(target), `the labels of ${shown8}`);
         if (read6.kind !== "found") {
           return read6;
         }
         const labels = labelNamesIn(read6.stdout);
-        return labels === void 0 ? { kind: "failed", reason: `gh printed no label list for ${shown7}` } : { kind: "read", labels };
+        return labels === void 0 ? { kind: "failed", reason: `gh printed no label list for ${shown8}` } : { kind: "read", labels };
       }
       /**
        * The user `login` names, with the login as GitHub keeps its case: GitHub's assignee checks match that case only,
@@ -18134,7 +18150,7 @@ var init_host4 = __esm({
        * finds; a refused access says how to give it the write.
        */
       async createLabel(repo, label) {
-        const shown7 = `the label ${JSON.stringify(label.name)} in ${repo}`;
+        const shown8 = `the label ${JSON.stringify(label.name)} in ${repo}`;
         const access = await this.tokens.accessFor(repo);
         if (access instanceof NoAccessError) {
           return { kind: "failed", reason: access.message };
@@ -18146,10 +18162,10 @@ var init_host4 = __esm({
           return { kind: "failed", reason: startFailureText(error) };
         }
         if (result2.end.kind === "signal") {
-          return { kind: "failed", reason: `gh was stopped (${result2.end.signal}) while making ${shown7}` };
+          return { kind: "failed", reason: `gh was stopped (${result2.end.signal}) while making ${shown8}` };
         }
         if (result2.end.code !== 0) {
-          return { kind: "failed", reason: this.scanner.redact(plainLine(`gh api to make ${shown7} ${exitText(result2.end.code, result2.stderr)}`)) };
+          return { kind: "failed", reason: this.scanner.redact(plainLine(`gh api to make ${shown8} ${exitText(result2.end.code, result2.stderr)}`)) };
         }
         return { kind: "done" };
       }
@@ -18158,8 +18174,8 @@ var init_host4 = __esm({
       }
       /** Takes the label off; Not Found here means the issue does not carry it (or is not there), which the reason says. */
       removeLabel(target, label) {
-        const shown7 = JSON.stringify(label);
-        return this.write(target, { args: issueLabelRemoveArgs(target, label) }, `take ${shown7} off`, `${targetText(target)} does not carry the label ${shown7}, or is not there`);
+        const shown8 = JSON.stringify(label);
+        return this.write(target, { args: issueLabelRemoveArgs(target, label) }, `take ${shown8} off`, `${targetText(target)} does not carry the label ${shown8}, or is not there`);
       }
       /** Every issue of the repository with its links, read with the same access as a list. */
       async links(repo) {
@@ -18275,13 +18291,13 @@ var init_host4 = __esm({
        * GitHub answers Not Found or null, else failed with gh's own line or when the answer has no pull request's shape.
        */
       async pullStand(target) {
-        const shown7 = targetText(target);
-        const read6 = await this.read(target.repo, pullStandArgs(target), `where ${shown7} stands`);
+        const shown8 = targetText(target);
+        const read6 = await this.read(target.repo, pullStandArgs(target), `where ${shown8} stands`);
         if (read6.kind !== "found") {
           return read6;
         }
         const answer9 = pullStandIn(read6.stdout);
-        return answer9.kind === "unreadable" ? { kind: "failed", reason: `gh printed no pull request for ${shown7}` } : answer9;
+        return answer9.kind === "unreadable" ? { kind: "failed", reason: `gh printed no pull request for ${shown8}` } : answer9;
       }
       /**
        * The commits `head` carries over `base` (T5117): the compare's list, then each commit read for its files' patches.
@@ -18289,26 +18305,26 @@ var init_host4 = __esm({
        * COMMIT_FILES_MAX files; missing on Not Found; failed on any other end or an answer off its shape.
        */
       async pullWork(target, base, head) {
-        const shown7 = `${head.slice(0, 9)} over ${base} in ${target.repo}`;
+        const shown8 = `${head.slice(0, 9)} over ${base} in ${target.repo}`;
         if (!BASE_BRANCH.test(base)) {
           return { kind: "partial", reason: `the branch name ${base} is not one a compare read takes` };
         }
-        const read6 = await this.read(target.repo, pullCompareArgs(target.repo, base, head), `the commits of ${shown7}`);
+        const read6 = await this.read(target.repo, pullCompareArgs(target.repo, base, head), `the commits of ${shown8}`);
         if (read6.kind !== "found") {
           return read6;
         }
         const compare = compareIn(read6.stdout);
         if (compare === void 0) {
-          return { kind: "failed", reason: `gh printed no compare for ${shown7}` };
+          return { kind: "failed", reason: `gh printed no compare for ${shown8}` };
         }
         if (compare.total > compare.shas.length || compare.total > COMPARE_COMMITS_MAX) {
-          return { kind: "partial", reason: `${shown7} carries ${String(compare.total)} commits, more than one landing compares (${String(Math.min(compare.shas.length, COMPARE_COMMITS_MAX))})` };
+          return { kind: "partial", reason: `${shown8} carries ${String(compare.total)} commits, more than one landing compares (${String(Math.min(compare.shas.length, COMPARE_COMMITS_MAX))})` };
         }
         const commits = [];
         for (const sha of compare.shas) {
           const one = await this.read(target.repo, commitReadArgs(target.repo, sha), `the commit ${sha.slice(0, 9)} of ${target.repo}`);
           if (one.kind !== "found") {
-            return one.kind === "missing" ? { kind: "failed", reason: `GitHub listed the commit ${sha.slice(0, 9)} of ${shown7} but no longer shows it` } : one;
+            return one.kind === "missing" ? { kind: "failed", reason: `GitHub listed the commit ${sha.slice(0, 9)} of ${shown8} but no longer shows it` } : one;
           }
           const commit2 = commitIn(one.stdout);
           if (commit2 === void 0) {
@@ -22521,8 +22537,8 @@ var init_zone = __esm({
         const asUtc = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute) + secondMs;
         const before = this.offsetMs(new Date(asUtc - MS_PER_DAY2));
         const after = this.offsetMs(new Date(asUtc + MS_PER_DAY2));
-        const shown7 = [asUtc - before, asUtc - after].filter((ms) => this.sameMinute(this.wall(new Date(ms)), wall));
-        return new Date(shown7.length > 0 ? Math.min(...shown7) : asUtc - before);
+        const shown8 = [asUtc - before, asUtc - after].filter((ms) => this.sameMinute(this.wall(new Date(ms)), wall));
+        return new Date(shown8.length > 0 ? Math.min(...shown8) : asUtc - before);
       }
       /** `YYYY-MM-DD` of the instant's day in this zone. */
       day(date) {
@@ -22964,20 +22980,20 @@ var init_schedule = __esm({
 
 // plugins/teamrig/dist/meeting/status-line.js
 function statusLineMeetingOf(input) {
-  const { shown: shown7, own, above, booked, now, tab } = input;
-  if (!shown7.enabled) {
+  const { shown: shown8, own, above, booked, now, tab } = input;
+  if (!shown8.enabled) {
     return void 0;
   }
   const open5 = (meeting) => meeting !== void 0 && phaseOf(meeting, now).kind === "open";
   if (open5(own) && own.by === tab) {
-    return { kind: "tab", colour: shown7.colour, title: MEETING_TITLES[own.kind] };
+    return { kind: "tab", colour: shown8.colour, title: MEETING_TITLES[own.kind] };
   }
   const inTab = tab === void 0 ? void 0 : meetingInTabOf(booked, tab, now);
   if (inTab !== void 0) {
-    return { kind: "tab", colour: shown7.colour, title: meetingTitleOf(inTab) };
+    return { kind: "tab", colour: shown8.colour, title: meetingTitleOf(inTab) };
   }
   const covering3 = [own, ...above].find(open5);
-  return covering3 === void 0 ? void 0 : { kind: "other", colour: shown7.colour, text: shown7.heldText, title: MEETING_TITLES[covering3.kind] };
+  return covering3 === void 0 ? void 0 : { kind: "other", colour: shown8.colour, text: shown8.heldText, title: MEETING_TITLES[covering3.kind] };
 }
 function otherTabLabel(text3, title) {
   return `${text3}: ${title}`;
@@ -23138,8 +23154,8 @@ function datedSnapshot(snapshot, previous) {
   if (limits === null || previous === void 0 || previous.sessionId !== snapshot.sessionId) {
     return snapshot;
   }
-  const shown7 = previous.rateLimits;
-  if (shown7 !== null && sameWindow(limits.fiveHour, shown7.fiveHour) && sameWindow(limits.sevenDay, shown7.sevenDay)) {
+  const shown8 = previous.rateLimits;
+  if (shown8 !== null && sameWindow(limits.fiveHour, shown8.fiveHour) && sameWindow(limits.sevenDay, shown8.sevenDay)) {
     return { ...snapshot, rateLimitsSince: previous.rateLimitsSince ?? previous.ts, rateLimitsAfter: previous.rateLimitsAfter };
   }
   return { ...snapshot, rateLimitsAfter: Date.parse(previous.ts) < Date.parse(snapshot.ts) ? previous.ts : null };
@@ -23514,6 +23530,9 @@ function isEscalation(value) {
 function isExpiringResetKind(value) {
   return EXPIRING_RESET_KINDS.some((kind) => kind === value);
 }
+function isHelperHoldAction(value) {
+  return HELPER_HOLD_ACTIONS.some((action) => action === value);
+}
 function isHiringPolicy(value) {
   return HIRING_POLICIES.some((policy2) => policy2 === value);
 }
@@ -23544,7 +23563,7 @@ function isEffortLevel(value) {
 function isWorkKind(value) {
   return WORK_KINDS.some((kind) => kind === value);
 }
-var CONFIG_VERSION, VERIFY_GATES, GOALS_MODES, REVIEW_MODES, CONFLICT_WINNERS, OTHER_AREA_LISTINGS, PUSH_TO_PROTECTED, REVIEW_PATH_MODES, REVIEW_CLASSES, DB_PROGRAM_SHAPES, DB_CLIENT_VOCABULARIES, AD_HOC_RUNNERS, PACKAGE_INSTALLS, SKIP_HOOKS, HOOK_ASKS, ROUTE_ALLOWS, REFUSAL_TRIAGES, SECRET_READS, SECRET_WRITES, DB_WRITES, COMMIT_GATES, CO_AUTHOR_CHOICES, UI_MODES, UPDATE_CHANNELS, WEEKDAYS2, OVER_ACTIONS, WEEK_TRIMS, WEEK_TRIM_DEFAULTS, ESCALATIONS, EXPIRING_RESET_KINDS, RESET_KINDS, ACCOUNT_BUDGET_KEYS, AUTO_RESTART_LEAD, HIRING_POLICIES, BURST_POLICIES, TERMINALS, IDLE_MODES, IDLE_LEADER_KEEPS, LAUNCH_SANDBOXES, WIP_MODES, ALLOCATION_POLICIES, EFFORT_LEVELS, WORK_KINDS;
+var CONFIG_VERSION, VERIFY_GATES, GOALS_MODES, REVIEW_MODES, CONFLICT_WINNERS, OTHER_AREA_LISTINGS, PUSH_TO_PROTECTED, REVIEW_PATH_MODES, REVIEW_CLASSES, DB_PROGRAM_SHAPES, DB_CLIENT_VOCABULARIES, AD_HOC_RUNNERS, PACKAGE_INSTALLS, SKIP_HOOKS, HOOK_ASKS, ROUTE_ALLOWS, REFUSAL_TRIAGES, SECRET_READS, SECRET_WRITES, DB_WRITES, COMMIT_GATES, CO_AUTHOR_CHOICES, UI_MODES, UPDATE_CHANNELS, WEEKDAYS2, OVER_ACTIONS, WEEK_TRIMS, WEEK_TRIM_DEFAULTS, ESCALATIONS, EXPIRING_RESET_KINDS, RESET_KINDS, ACCOUNT_BUDGET_KEYS, AUTO_RESTART_LEAD, HELPER_HOLD_ACTIONS, HIRING_POLICIES, BURST_POLICIES, TERMINALS, IDLE_MODES, IDLE_LEADER_KEEPS, LAUNCH_SANDBOXES, WIP_MODES, ALLOCATION_POLICIES, EFFORT_LEVELS, WORK_KINDS;
 var init_types = __esm({
   "plugins/teamrig/dist/config/types.js"() {
     "use strict";
@@ -23582,6 +23601,7 @@ var init_types = __esm({
     RESET_KINDS = [...EXPIRING_RESET_KINDS, "account"];
     ACCOUNT_BUDGET_KEYS = ["enabled", "account", "accountLead", "weeklyLimitW", "pinRateToLimit", "homePartPct", "subagentWeight", "modelWeights", "extraWPerUsd", "reset", "resets"];
     AUTO_RESTART_LEAD = "lead";
+    HELPER_HOLD_ACTIONS = ["ask", "clear"];
     HIRING_POLICIES = ["off", "owner", "lead", "automatic"];
     BURST_POLICIES = ["off", "owner", "lead"];
     TERMINALS = ["auto", ...TERMINAL_IDS, "print"];
@@ -23840,200 +23860,6 @@ var init_context2 = __esm({
   }
 });
 
-// plugins/teamrig/dist/core/work-block.js
-function isBlockStartLine(line) {
-  return line.startsWith("START ") && line.includes(`: ${BLOCK_START_WORDS}`);
-}
-var BLOCK_START_WORDS;
-var init_work_block = __esm({
-  "plugins/teamrig/dist/core/work-block.js"() {
-    "use strict";
-    BLOCK_START_WORDS = "this note is your work block's start";
-  }
-});
-
-// plugins/teamrig/dist/budget/turn-origin.js
-function isPushedPrompt(text3) {
-  const head = text3.replace(PASTED_BLOCK, "").trimStart().slice(0, ORIGIN_CHARS);
-  if (head.startsWith(STOP_FEEDBACK)) {
-    return true;
-  }
-  if (SLASH_COMMAND.test(head)) {
-    return false;
-  }
-  if (PUSH_WORDS.some((words) => head.includes(words))) {
-    return true;
-  }
-  if (head.startsWith(TASK_NOTIFICATION)) {
-    return head.includes(STARTED_FRESH) || head.includes(`<summary>${STOP_FEEDBACK}</summary>`);
-  }
-  return LATE_PUSH_WORDS.some((words) => head.includes(words));
-}
-function isStopFeedback(text3) {
-  return text3.startsWith(STOP_FEEDBACK);
-}
-var ORIGIN_CHARS, STOP_FEEDBACK, SLASH_COMMAND, TASK_NOTIFICATION, STARTED_FRESH, PUSH_WORDS, LATE_PUSH_WORDS, PASTED_BLOCK;
-var init_turn_origin = __esm({
-  "plugins/teamrig/dist/budget/turn-origin.js"() {
-    "use strict";
-    ORIGIN_CHARS = 1200;
-    STOP_FEEDBACK = "Stop hook feedback";
-    SLASH_COMMAND = /<command-name>\/?[^<]+<\/command-name>/;
-    TASK_NOTIFICATION = "<task-notification>";
-    STARTED_FRESH = "You were started fresh";
-    PUSH_WORDS = [
-      "being continued from a previous conversation",
-      "The day started at",
-      "The lead started",
-      "Urgent lines were posted",
-      "closed while idle",
-      "handed to you while this tab was idle"
-    ];
-    LATE_PUSH_WORDS = [STARTED_FRESH, "handover", "Stop hook", "plugin sent a message"];
-    PASTED_BLOCK = /<pasted_content(?: id="([^"]*)")?>[\s\S]*?<\/pasted_content(?: id="\1")?>/g;
-  }
-});
-
-// plugins/teamrig/dist/budget/line.js
-function toolUseFrom(id, name, input, toolCall) {
-  const path = input === void 0 ? void 0 : toolPathOf(input);
-  const edits = toolCall === void 0 ? void 0 : editedFilesOf(toolCall, name, input ?? {});
-  const skill = name === SKILL_TOOL && input !== void 0 ? stringField(input, "skill") : void 0;
-  const url = name === WEB_FETCH_TOOL && input !== void 0 ? stringField(input, "url") : void 0;
-  const agent = name === AGENT_TOOL ? (input === void 0 ? void 0 : stringField(input, "subagent_type")) ?? DEFAULT_AGENT : void 0;
-  return {
-    id,
-    name,
-    command: input === void 0 ? void 0 : stringField(input, "command"),
-    ...path === void 0 ? {} : { path },
-    ...skill === void 0 ? {} : { skill },
-    ...agent === void 0 ? {} : { agent },
-    ...url === void 0 ? {} : { url },
-    ...input?.["run_in_background"] === true ? { background: true } : {},
-    ...edits === void 0 ? {} : { edits }
-  };
-}
-function editedFilesOf(toolCall, name, input) {
-  const call = toolCall.normalize(name, input);
-  return call.kind === "edit" ? call.files.flatMap((file2) => file2.path === void 0 ? [] : [file2.path]) : [];
-}
-function commandsIn(text3) {
-  return Array.from(text3.matchAll(COMMAND_NAME), (match) => match[1] ?? "").filter((name) => name !== "");
-}
-function tasksIn(text3) {
-  return [...new Set(text3.match(TASK_MENTION) ?? [])];
-}
-function toolPathOf(input) {
-  return stringField(input, "file_path") ?? stringField(input, "notebook_path") ?? stringField(input, "path");
-}
-function callLineOf(entry, toolCall) {
-  const { usage, model, effort } = entry;
-  if (usage === void 0 || usage === "unreadable") {
-    return void 0;
-  }
-  return {
-    kind: "call",
-    key: entry.key,
-    at: entry.at,
-    mainThread: entry.thread === "main",
-    usage,
-    tools: entry.calls.map((call) => toolUseFrom(call.id, call.name, call.input, toolCall)),
-    ...model === void 0 ? {} : { model },
-    ...effort === void 0 ? {} : { effort }
-  };
-}
-function inputText(entry) {
-  return entry.text ?? entry.parts.join("");
-}
-function inputTrigger(entry, text3) {
-  if (entry.continuation) {
-    return "continuation";
-  }
-  if (entry.thread === "helper") {
-    return "subagent";
-  }
-  const { origin, turnOrigin } = entry;
-  if (turnOrigin === "scheduled") {
-    return "scheduled";
-  }
-  if (origin === "handback") {
-    return "notification";
-  }
-  if (origin === "peer") {
-    return "peer";
-  }
-  if (origin === "notification" || turnOrigin === "notification" || text3.includes("<task-notification")) {
-    return "notification";
-  }
-  if (origin === "person" || turnOrigin === "person") {
-    return "owner";
-  }
-  return turnOrigin === "peer" || text3.startsWith("<cross-session-message") ? "peer" : "other";
-}
-function promptLineOf(entry) {
-  const text3 = inputText(entry);
-  const trigger = inputTrigger(entry, text3);
-  const answers = trigger === "notification" ? TOOL_USE_ID.exec(text3)?.[1] : void 0;
-  const tasks = tasksIn(text3);
-  return {
-    kind: "prompt",
-    at: entry.at,
-    trigger,
-    commands: commandsIn(text3),
-    ...answers === void 0 ? {} : { answers },
-    ...tasks.length === 0 ? {} : { tasks },
-    ...isPushedPrompt(text3) ? { pushed: true } : {}
-  };
-}
-function inputLineOf(entry) {
-  if (entry.meta) {
-    return void 0;
-  }
-  const results = entry.results.flatMap((result2) => result2.call === void 0 ? [] : [{ id: result2.call, isError: result2.isError, text: result2.text }]);
-  return results.length > 0 ? { kind: "results", at: entry.at, results } : promptLineOf(entry);
-}
-function startNoteLineOf(entry) {
-  return entry.atStart && entry.texts.some((text3) => text3.split("\n").some(isBlockStartLine)) ? { kind: "start-note", at: entry.at } : void 0;
-}
-function transcriptLineOf(reader, raw, toolCall) {
-  const entry = reader.entry(raw, raw.includes(BLOCK_START_WORDS) ? COUNTED_KINDS_AND_NOTES : COUNTED_KINDS);
-  switch (entry?.kind) {
-    case "reply":
-      return callLineOf(entry, toolCall);
-    case "input":
-      return inputLineOf(entry);
-    case "compact":
-      return { kind: "compact", at: entry.at };
-    case "hook-note":
-      return startNoteLineOf(entry);
-    default:
-      return void 0;
-  }
-}
-function stopFeedbackOf(reader, raw) {
-  const entry = reader.entry(raw, ["input"]);
-  return entry?.kind === "input" && entry.meta && isStopFeedback(inputText(entry)) ? promptLineOf(entry) : void 0;
-}
-var TURN_TRIGGERS, SKILL_TOOL, AGENT_TOOL, DEFAULT_AGENT, WEB_FETCH_TOOL, COMMAND_NAME, TASK_MENTION, TOOL_USE_ID, COUNTED_KINDS, COUNTED_KINDS_AND_NOTES;
-var init_line = __esm({
-  "plugins/teamrig/dist/budget/line.js"() {
-    "use strict";
-    init_guards();
-    init_work_block();
-    init_turn_origin();
-    TURN_TRIGGERS = ["owner", "peer", "notification", "scheduled", "subagent", "other"];
-    SKILL_TOOL = "Skill";
-    AGENT_TOOL = "Agent";
-    DEFAULT_AGENT = "general-purpose";
-    WEB_FETCH_TOOL = "WebFetch";
-    COMMAND_NAME = /<command-name>\/?([^<\s]+)<\/command-name>/g;
-    TASK_MENTION = /\bT[1-9]\d*\b/g;
-    TOOL_USE_ID = /<tool-use-id>([^<\s]+)<\/tool-use-id>/;
-    COUNTED_KINDS = ["reply", "input", "compact"];
-    COUNTED_KINDS_AND_NOTES = [...COUNTED_KINDS, "hook-note"];
-  }
-});
-
 // plugins/teamrig/dist/core/address.js
 function splitAddress(text3) {
   const parts2 = text3.split("/");
@@ -24197,9 +24023,9 @@ function lastReplyAt(reader, lines4) {
   let turnAt;
   for (const raw of lines4) {
     const entry = reader.entry(raw, REPLY_ONLY);
-    const line = entry?.kind === "reply" ? callLineOf(entry) : void 0;
-    if (line !== void 0 && line.at !== void 0 && line.mainThread) {
-      turnAt = Math.max(turnAt ?? line.at, line.at);
+    const readable3 = entry?.kind === "reply" && entry.usage !== void 0 && entry.usage !== "unreadable";
+    if (readable3 && entry.at !== void 0 && entry.thread === "main") {
+      turnAt = Math.max(turnAt ?? entry.at, entry.at);
     }
   }
   return turnAt;
@@ -24237,7 +24063,6 @@ var HOOKLESS_STATE_FORMAT, HOOKLESS_MS, HOOKLESS_CHECK_MS, HOOKLESS_TAIL_BYTES, 
 var init_hookless = __esm({
   "plugins/teamrig/dist/restore/hookless.js"() {
     "use strict";
-    init_line();
     init_roster();
     init_jsonl();
     init_time();
@@ -26156,7 +25981,7 @@ function nodeStepRunner(platform, kill = nodeTreeKill(platform), priorities = NO
       };
       const limit = startLimit(request2.timeoutMs, request2.awayMs, () => killAs("timedOut"));
       const onStop = () => killAs("stopped");
-      const settled = () => {
+      const settled2 = () => {
         limit.stop();
         request2.stop?.removeEventListener("abort", onStop);
       };
@@ -26166,11 +25991,11 @@ function nodeStepRunner(platform, kill = nodeTreeKill(platform), priorities = NO
         request2.stop?.addEventListener("abort", onStop, { once: true });
       }
       child.once("error", (error) => {
-        settled();
+        settled2();
         reject(error);
       });
       child.once("close", (code, signal) => {
-        settled();
+        settled2();
         if (killed2 === void 0) {
           const { pid } = child;
           const ended = pid === void 0 ? Promise.resolve() : leftovers(pid, startedMs, Date.now()).catch(() => void 0);
@@ -26249,15 +26074,29 @@ function parsed12(text3) {
   }
 }
 function capabilitiesOf(result2) {
-  const { requests, interfaces, seesDraft } = result2;
+  const { requests, interfaces, seesDraft, secretEnv } = result2;
   if (!isStringArray(requests) || !isStringArray(interfaces) || typeof seesDraft !== "boolean") {
     return void 0;
   }
   return {
     requests: [...new Set(requests.filter(isTerminalRequest))],
     interfaces: interfaces.filter((text3) => parseInterfaceVersion(text3) !== void 0),
-    seesDraft
+    seesDraft,
+    ...Array.isArray(secretEnv) ? { secretEnv: secretEnv.filter((name) => typeof name === "string") } : {}
   };
+}
+function secretEnvUnreadOf({ secretEnv }) {
+  if (secretEnv === void 0) {
+    return void 0;
+  }
+  if (!Array.isArray(secretEnv)) {
+    return "secretEnv, which is no list";
+  }
+  const unread2 = secretEnv.filter((name) => typeof name !== "string").length;
+  if (unread2 === 0) {
+    return void 0;
+  }
+  return unread2 === 1 ? "1 item of secretEnv that is no text" : `${unread2} items of secretEnv that are no text`;
 }
 function speaksOurMajor(capabilities) {
   return capabilities.interfaces.some((text3) => parseInterfaceVersion(text3)?.major === INTERFACE_MAJOR);
@@ -26970,7 +26809,11 @@ async function askCapabilities(transport) {
     return reply2;
   }
   const capabilities = capabilitiesOf(reply2.result);
-  return capabilities === void 0 ? failed3("the terminal's first answer lists no capabilities") : { kind: "known", capabilities };
+  if (capabilities === void 0) {
+    return failed3("the terminal's first answer lists no capabilities");
+  }
+  const secretEnvUnread = secretEnvUnreadOf(reply2.result);
+  return { kind: "known", capabilities, ...secretEnvUnread === void 0 ? {} : { secretEnvUnread } };
 }
 function protocolTerminal(transport) {
   let next = FIRST_ID;
@@ -27221,8 +27064,16 @@ function terminalHostOps(ports) {
       if (answer9.kind !== "known") {
         return { kind: "failed", why: answer9.why };
       }
-      const { interfaces, requests } = answer9.capabilities;
-      return { kind: "serves", interfaces, requests, compatible: speaksOurMajor(answer9.capabilities) };
+      const { capabilities, secretEnvUnread } = answer9;
+      const { interfaces, requests, secretEnv } = capabilities;
+      return {
+        kind: "serves",
+        interfaces,
+        requests,
+        compatible: speaksOurMajor(capabilities),
+        ...secretEnv === void 0 ? {} : { secretEnv },
+        ...secretEnvUnread === void 0 ? {} : { secretEnvUnread }
+      };
     },
     prune
   };
@@ -28448,9 +28299,9 @@ async function installKitVersion(install4) {
   if (wanted2 === void 0) {
     return { kind: "refused", why: `${version} is no release version` };
   }
-  const settled = await settledWithoutLock(install4, wanted2);
-  if (settled !== void 0) {
-    return settled;
+  const settled2 = await settledWithoutLock(install4, wanted2);
+  if (settled2 !== void 0) {
+    return settled2;
   }
   const held3 = await underLock(install4.lock, () => installUnderLock(install4, wanted2));
   return held3.kind === "done" ? held3.result : held3;
@@ -29407,11 +29258,11 @@ function parseHolders(text3, bytesPerUnit, listed5 = "program") {
   for (const line of text3.split(/\r?\n/)) {
     const match = HOLDER_LINE.exec(line);
     const amount = Number(match?.[1]);
-    const shown7 = match?.[2];
-    if (shown7 === void 0 || !Number.isSafeInteger(amount)) {
+    const shown8 = match?.[2];
+    if (shown8 === void 0 || !Number.isSafeInteger(amount)) {
       continue;
     }
-    const name = programOf2(listed5 === "commandLine" ? shown7.split(/\s/)[0] ?? shown7 : shown7);
+    const name = programOf2(listed5 === "commandLine" ? shown8.split(/\s/)[0] ?? shown8 : shown8);
     const sum5 = held3.get(name) ?? { bytes: 0, processes: 0 };
     held3.set(name, { bytes: sum5.bytes + amount * bytesPerUnit, processes: sum5.processes + 1 });
   }
@@ -29672,14 +29523,15 @@ function without2(env, pass2, drop) {
     return kept2.has(upper) || !drop(upper);
   }));
 }
-function withoutCredentials(env, pass2) {
-  return without2(env, pass2, (upper) => CREDENTIAL_VARIABLES.includes(upper) || hasCredentialEnding(upper));
+function withoutCredentials(env, pass2, hidden) {
+  const hosts2 = upperCased(hidden);
+  return without2(env, pass2, (upper) => CREDENTIAL_VARIABLES.includes(upper) || hasCredentialEnding(upper) || hosts2.has(upper));
 }
 function withoutListedCredentials(env, pass2) {
   return without2(env, pass2, (upper) => CREDENTIAL_VARIABLES.includes(upper));
 }
-function heldBackCredentials(env, pass2) {
-  const kept2 = new Set(Object.keys(withoutCredentials(env, pass2)));
+function heldBackCredentials(env, pass2, hidden) {
+  const kept2 = new Set(Object.keys(withoutCredentials(env, pass2, hidden)));
   return Object.keys(env).filter((name) => !kept2.has(name)).sort();
 }
 function isTeamrigVariable(name) {
@@ -29788,8 +29640,8 @@ __export(hooks_exports, {
 });
 import { spawn as spawn5 } from "node:child_process";
 import { createInterface } from "node:readline";
-function credentialFreeHooks(hooks2, pass2) {
-  return { run: (request2) => hooks2.run({ ...request2, env: withoutCredentials(request2.env, pass2) }) };
+function credentialFreeHooks(hooks2, pass2, hidden) {
+  return { run: (request2) => hooks2.run({ ...request2, env: withoutCredentials(request2.env, pass2, hidden) }) };
 }
 function succeeded(end2) {
   return end2.kind === "exited" && end2.code === 0;
@@ -29819,10 +29671,10 @@ function nodeHookRunner(platform, kill = nodeTreeKill(platform), priorities = NO
         resolve39({ kind: "notStarted", error: "no program to run" });
         return;
       }
-      let settled = false;
+      let settled2 = false;
       const settle5 = (end2) => {
-        if (!settled) {
-          settled = true;
+        if (!settled2) {
+          settled2 = true;
           resolve39(end2);
         }
       };
@@ -29911,9 +29763,11 @@ var init_time_limit = __esm({
 // plugins/teamrig/dist/core/git-run.js
 import { spawnSync } from "node:child_process";
 import { statSync as statSync2 } from "node:fs";
+function withoutPrompts(env) {
+  return { ...Object.fromEntries(Object.entries(env).filter(([name]) => !PROMPT_VARIABLES.has(name.toUpperCase()))), ...NO_PROMPTS };
+}
 function gitEnvironment(env) {
-  const kept2 = Object.entries(env).filter(([name]) => !REPOSITORY_VARIABLES.has(name.toUpperCase()) && !PROMPT_VARIABLES.has(name.toUpperCase()));
-  return { ...Object.fromEntries(kept2), ...NO_PROMPTS };
+  return withoutPrompts(Object.fromEntries(Object.entries(env).filter(([name]) => !REPOSITORY_VARIABLES.has(name.toUpperCase()))));
 }
 function unansweredOf(end2) {
   if (end2.error !== void 0) {
@@ -31590,8 +31444,8 @@ function runGit2(priorities, dir, args) {
     return void 0;
   }
 }
-function nativeTop(shown7, resolvePath = resolve2) {
-  return resolvePath(shown7);
+function nativeTop(shown8, resolvePath = resolve2) {
+  return resolvePath(shown8);
 }
 function gitTrees(priorities = NODE_PRIORITIES) {
   const git = (dir, args) => runGit2(priorities, dir, args);
@@ -31605,11 +31459,11 @@ function gitTrees(priorities = NODE_PRIORITIES) {
       return status3 === "" ? { kind: "clean", tree, commit: commit2, gitDir } : { kind: "changed" };
     },
     ranIn: (dir) => {
-      const shown7 = git(dir, ["rev-parse", "--show-toplevel"])?.trim();
-      if (shown7 === void 0 || shown7 === "") {
+      const shown8 = git(dir, ["rev-parse", "--show-toplevel"])?.trim();
+      if (shown8 === void 0 || shown8 === "") {
         return { kind: "outside" };
       }
-      const top = nativeTop(shown7);
+      const top = nativeTop(shown8);
       const head = git(dir, ["rev-parse", "--verify", "--quiet", "HEAD"])?.trim();
       const status3 = git(dir, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"]);
       return { kind: "git", top, head: head === void 0 || head === "" ? null : head, dirty: status3 !== "" };
@@ -32517,12 +32371,12 @@ function hookPool(parts2) {
       resolve39({ kind: "failed" });
       return;
     }
-    let settled = false;
+    let settled2 = false;
     const job2 = {
       call,
       settle: (outcome2) => {
-        if (!settled) {
-          settled = true;
+        if (!settled2) {
+          settled2 = true;
           job2.cancelTimer();
           resolve39(outcome2);
         }
@@ -36622,6 +36476,8 @@ var init_defaults = __esm({
       restartDelaySeconds: 15,
       holdAfterActivityMinutes: 30,
       countdownSeconds: 20,
+      helperHoldMaxMinutes: 120,
+      helperHoldAction: "ask",
       compactCeilingTokens: 185e3,
       handoverMaxBytes: 2e4,
       handoverWarnBytes: 1e4,
@@ -37701,6 +37557,13 @@ function pathsIfKnown(runtime) {
   const { paths } = hostOf2(runtime);
   return isUnsupported(paths) ? void 0 : paths;
 }
+function toolCallOf(runtime) {
+  const { toolCall } = hostOf2(runtime);
+  if (isUnsupported(toolCall)) {
+    throw new RefusedError(toolCall.notice);
+  }
+  return toolCall;
+}
 function toolCallIfShaped(runtime) {
   const { toolCall } = hostOf2(runtime);
   return isUnsupported(toolCall) ? void 0 : toolCall;
@@ -37816,6 +37679,22 @@ function hookCallVariablesOf(runtime) {
     ])
   ];
   return [...new Set(named5)];
+}
+function reliedVariablesOf(runtime) {
+  const seen = { env: runtime.env, platform: runtime.platform };
+  const named5 = sourcesOf(runtime).flatMap((source) => {
+    const { launcher, models, hooks: hooks2 } = source(seen);
+    return [
+      ...isUnsupported(launcher) ? [] : reliedChildEnv(launcher.childEnv),
+      ...isUnsupported(models) ? [] : models.routingOverrides.map(({ variable }) => variable),
+      ...isUnsupported(hooks2) || hooks2.titleSwitch === void 0 ? [] : [hooks2.titleSwitch.variable]
+    ];
+  });
+  const { marks, identity } = sessionVariablesOf(runtime);
+  return [.../* @__PURE__ */ new Set([...marks, ...identity, ...named5])];
+}
+function reliedChildEnv({ session, parked, toolOutput = [], folders = [], modes = [], reads: reads2 = [] }) {
+  return [...session, ...parked, ...toolOutput, ...folders, ...modes, ...reads2];
 }
 function tabOpenerOf(runtime) {
   return { ...runtime, hostVariables: childEnvOf(runtime) };
@@ -38164,8 +38043,8 @@ function isSettingsWriter(command) {
 }
 function settingsWriteRefusal(command, mark) {
   const line = `${KIT_NAME} ${command} --${WRITE_SWITCH}`;
-  const shown7 = mark === void 0 ? "" : `${mark} is set: `;
-  return `\`${line}\` ${writeEffectOf(command)}, so it is refused where an agent runs it (${shown7}an agent's tool call, a script it runs or a hook); run it without --${WRITE_SWITCH} for its preview, and the owner types \`/${line}\` in a tab or runs it in their own terminal.`;
+  const shown8 = mark === void 0 ? "" : `${mark} is set: `;
+  return `\`${line}\` ${writeEffectOf(command)}, so it is refused where an agent runs it (${shown8}an agent's tool call, a script it runs or a hook); run it without --${WRITE_SWITCH} for its preview, and the owner types \`/${line}\` in a tab or runs it in their own terminal.`;
 }
 function isPersonWriter(command) {
   const [group, action, ...more] = command.split(" ");
@@ -38173,8 +38052,8 @@ function isPersonWriter(command) {
 }
 function personWriteRefusal(command, mark) {
   const effect = PERSON_WRITERS.get(command.split(" ")[0] ?? "")?.effect ?? "is a person's own act";
-  const shown7 = mark === void 0 ? "" : `${mark} is set: `;
-  return `\`${KIT_NAME} ${command}\` ${effect}, so it is refused where an agent runs it (${shown7}an agent's tool call, a script it runs or a hook); the person runs it in their own terminal.`;
+  const shown8 = mark === void 0 ? "" : `${mark} is set: `;
+  return `\`${KIT_NAME} ${command}\` ${effect}, so it is refused where an agent runs it (${shown8}an agent's tool call, a script it runs or a hook); the person runs it in their own terminal.`;
 }
 function agentWriteRefusal(command, mark) {
   return PERSON_WRITERS.has(command.split(" ")[0] ?? "") ? personWriteRefusal(command, mark) : settingsWriteRefusal(command, mark);
@@ -41457,8 +41336,8 @@ function splitOptions(text3) {
   return options;
 }
 function optionsSplitText(options) {
-  const shown7 = options.map((option) => `"${option}"`).join(" / ");
-  return `--options split into ${options.length} choice${options.length === 1 ? "" : "s"} at each ${OPTION_SEPARATOR}: ${shown7}; write ${OPTION_SEPARATOR_ESCAPE} for a ${OPTION_SEPARATOR} inside a choice`;
+  const shown8 = options.map((option) => `"${option}"`).join(" / ");
+  return `--options split into ${options.length} choice${options.length === 1 ? "" : "s"} at each ${OPTION_SEPARATOR}: ${shown8}; write ${OPTION_SEPARATOR_ESCAPE} for a ${OPTION_SEPARATOR} inside a choice`;
 }
 function cardTexts(card) {
   return [
@@ -42890,7 +42769,7 @@ function imported(task, { at: at2, by }) {
 }
 function withChanges(task, { changes: changes4, note, at: at2, by, verdict, waits, decided, decidedOf: decidedOf2, ownerProof, answer: ownerAnswer, sizeBase, audit: audit2, securityVerdict, card }) {
   const priorityAt = changes4.priority === void 0 || changes4.priority === task.priority ? task.priorityAt : at2;
-  const shown7 = note !== null && by === task.owner ? note : task.note;
+  const shown8 = note !== null && by === task.owner ? note : task.note;
   const answer9 = verdict === void 0 ? task.answer : { verdict, by, at: at2, note };
   const waitable = WAIT_STATUSES.includes(task.status);
   const kept2 = waits !== void 0 && waitable ? waits : task.waits;
@@ -42910,7 +42789,7 @@ function withChanges(task, { changes: changes4, note, at: at2, by, verdict, wait
     ...task,
     ...changes4,
     descriptionCut: changes4.description === void 0 ? task.descriptionCut : null,
-    note: shown7,
+    note: shown8,
     answer: answer9,
     decided: decision,
     approvals,
@@ -43709,21 +43588,21 @@ function readBack(source, compaction, markerText) {
   const rebuilt = assemble(plan2, [], tail);
   const retired = new Set(compaction.retiredNow);
   const problems = countProblems("the new working set", rebuilt, source);
-  let unchanged = 0;
+  let unchanged2 = 0;
   for (const [id, task] of source.state.tasks) {
     const after = rebuilt.state.tasks.get(id);
     if (retired.has(id)) {
       if (after !== void 0)
         problems.push(`${id} is retired and still in the new working set`);
     } else if (after !== void 0 && sameButCut(after, task)) {
-      unchanged += 1;
+      unchanged2 += 1;
     } else {
       problems.push(`${id} folds otherwise from the new files`);
     }
   }
   const extra2 = [...taskIds(rebuilt)].filter((id) => !source.state.tasks.has(id));
   problems.push(...extra2.map((id) => `${id} is in the new working set and not in the old`));
-  return { unchanged, problems };
+  return { unchanged: unchanged2, problems };
 }
 function historyProblems(working, history) {
   const problems = countProblems("the working set", working, history);
@@ -44546,12 +44425,18 @@ function startProcessParameter(text3) {
   const found2 = [...START_PROCESS_PARAMETERS].filter(([name, aliases]) => name === option || aliases.includes(option) || option.length >= 3 && name.startsWith(option));
   return found2.length === 1 ? found2[0]?.[0] : void 0;
 }
+function changesAccount(text3, next) {
+  const [, name = "", joined6] = /^(-[A-Za-z]+)(?::(.+))?$/.exec(text3) ?? [];
+  const parameter = startProcessParameter(name);
+  const verb = joined6 ?? (next?.dynamic === true ? "$" : next?.text);
+  return parameter === "credential" || parameter === "verb" && verb !== void 0 && /^(?:runas|\$)/i.test(verb);
+}
 function launch(words, dialect, stdin) {
   const reader = new LaunchReader(dialect, stdin);
   const launched = reader.read(words);
-  return { ...launched, edits: reader.edits() };
+  return { ...launched, edits: reader.edits(), shellScripts: reader.shellScripts };
 }
-var ENV_TARGET, WRAPPERS, COMMAND_OPTION_PROGRAMS, FIND_EXEC, FIND_EXEC_IN_DIR, UNKNOWN_DIR, POSIX_SHELLS, POWERSHELLS, POSIX_SHELL_VALUED, BASH_SKIPPED, BASH_DATA, PS_SKIPPED, PS_DATA, NAMED_BLOCKS, CMD_SKIPPED, CMD_DATA, CMD_IF_TESTS, CMD_IF_OPERATORS, PS_VALUED_NAMES, PS_VALUED_ALIASES, START_PROCESS_PARAMETERS, START_PROCESS_FLAGS, CMD_START_VALUED, TEAMRIG_RUNNERS, TEAMRIG_WRAPPERS, SPAWN_SHELL, MAX_STEPS, NOTHING2, STDIN_SCRIPT, COMMAND_OPTIONS, LaunchReader;
+var ENV_TARGET, WRAPPERS, COMMAND_OPTION_PROGRAMS, FIND_EXEC, FIND_EXEC_IN_DIR, UNKNOWN_DIR, POSIX_SHELLS, POWERSHELLS, POSIX_SHELL_VALUED, CONFIG_CHANGERS, BASH_SKIPPED, BASH_DATA, PS_SKIPPED, PS_DATA, NAMED_BLOCKS, CMD_SKIPPED, CMD_DATA, CMD_IF_TESTS, CMD_IF_OPERATORS, PS_VALUED_NAMES, PS_VALUED_ALIASES, START_PROCESS_PARAMETERS, START_PROCESS_FLAGS, CMD_START_VALUED, TEAMRIG_RUNNERS, TEAMRIG_WRAPPERS, SPAWN_SHELL, MAX_STEPS, NOTHING2, STDIN_SCRIPT, SHELL_SCRIPTS, PROGRAM_FILE, COMMAND_OPTIONS, LaunchReader;
 var init_launchers = __esm({
   "plugins/teamrig/dist/push-guard/launchers.js"() {
     "use strict";
@@ -44568,7 +44453,7 @@ var init_launchers = __esm({
       ["jobs", { runs: ["-x"] }],
       ["exec", { valued: ["-a"] }],
       ["nohup", {}],
-      ["setsid", {}],
+      ["setsid", { loose: true }],
       ["busybox", {}],
       ["unbuffer", {}],
       ["chronic", {}],
@@ -44595,6 +44480,7 @@ var init_launchers = __esm({
           valued: ["-u", "-g", "-h", "-p", "-C", "-r", "-t", "-U", "-T", "--user", "--group", "--host", "--prompt", "--close-from", "--role", "--type", "--other-user", "--command-timeout"],
           chdir: ["-D", "--chdir"],
           inspect: ["-l", "--list", "-e", "--edit", "-V", "--version", "-K", "--remove-timestamp", "-v", "--validate", "--help"],
+          loosens: ["-b", "--background"],
           assignments: true
         }
       ],
@@ -44606,7 +44492,8 @@ var init_launchers = __esm({
         {
           valued: ["-a", "-E", "-I", "-L", "-n", "-P", "-s", "-d", "--arg-file", "--max-lines", "--max-args", "--max-procs", "--max-chars", "--delimiter", "--process-slot-var"],
           replace: ["-I", "-i", "--replace"],
-          stdinArgs: true
+          stdinArgs: true,
+          loose: true
         }
       ],
       ["wsl", { valued: ["-d", "--distribution", "-u", "--user", "--shell-type", "--distribution-id"], chdir: ["--cd"] }],
@@ -44616,8 +44503,18 @@ var init_launchers = __esm({
       ["nsenter", {}],
       ["chroot", { leading: 1 }],
       ["unshare", { chdir: ["-w", "--wd"] }],
-      ["setpriv", {}],
-      ["systemd-run", { chdir: ["--working-directory"], sameDir: ["--same-dir", "-d"] }],
+      // `--reset-env` sets the home folder anew, by the user's record.
+      ["setpriv", { otherConfig: ["--reuid", "--ruid", "--euid", "--reset-env"] }],
+      [
+        "systemd-run",
+        {
+          chdir: ["--working-directory"],
+          sameDir: ["--same-dir", "-d"],
+          loose: true,
+          otherConfig: ["--uid", "--system", "--host", "-H", "--machine", "-M", "--capsule", "-C", "--root-directory"],
+          ownConfig: ["--user"]
+        }
+      ],
       ["runuser", {}],
       ["flock", { leading: 1 }],
       ["strace", {}],
@@ -44632,6 +44529,7 @@ var init_launchers = __esm({
     POSIX_SHELLS = /* @__PURE__ */ new Set(["sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "fish"]);
     POWERSHELLS = /* @__PURE__ */ new Set(["pwsh", "powershell", "pwsh-preview"]);
     POSIX_SHELL_VALUED = /* @__PURE__ */ new Set(["-o", "+o", "-O", "+O", "--rcfile", "--init-file"]);
+    CONFIG_CHANGERS = /* @__PURE__ */ new Set(["sudo", "doas", "su", "runuser", "wsl", "chroot", "nsenter"]);
     BASH_SKIPPED = /* @__PURE__ */ new Set(["!", "{", "}", "then", "else", "elif", "do", "if", "while", "until", "coproc"]);
     BASH_DATA = /* @__PURE__ */ new Set(["for", "select", "case", "fi", "done", "esac"]);
     PS_SKIPPED = /* @__PURE__ */ new Set(["if", "elseif", "else", "while", "do", "until", "try", "finally", "begin", "process", "end", "clean", "dynamicparam", "return", "throw", "trap"]);
@@ -44668,6 +44566,8 @@ var init_launchers = __esm({
     MAX_STEPS = 16;
     NOTHING2 = { kind: "nothing" };
     STDIN_SCRIPT = { kind: "opaque", reason: "a shell reads its commands from stdin", gated: true, stdinScript: true };
+    SHELL_SCRIPTS = { bash: void 0, powershell: /\.ps1$/i, cmd: /\.(?:bat|cmd)$/i };
+    PROGRAM_FILE = /\.(?:exe|com)$/i;
     COMMAND_OPTIONS = /* @__PURE__ */ new Set(["-c", "--command", "--session-command"]);
     LaunchReader = class {
       env = [];
@@ -44695,6 +44595,12 @@ var init_launchers = __esm({
       runnerArgs;
       /** True once a PowerShell assignment is read: its right side's output goes into a variable. */
       captured = false;
+      /** True once a launcher that brings another git config is read. */
+      otherConfig = false;
+      /** True once a launcher is read that may run its program more than once, or return before it ends. */
+      loose = false;
+      /** The script files read so far that the shell runs in its own process; see {@link SHELL_SCRIPTS}. */
+      shellScripts = [];
       constructor(dialect, stdin) {
         this.dialect = dialect;
         this.stdin = stdin;
@@ -44737,6 +44643,7 @@ var init_launchers = __esm({
           const started2 = processStartWords(words);
           if (started2 !== void 0) {
             this.called = true;
+            this.loose = true;
             return started2.length === 0 ? NOTHING2 : { kind: "next", words: started2 };
           }
         }
@@ -44769,6 +44676,7 @@ var init_launchers = __esm({
        */
       dynamicHead(words, head) {
         if (this.dialect !== "powershell" || this.called) {
+          this.noteScript(head);
           return { kind: "opaque", reason: "the program it runs is only known when it runs", gated: true, command: { program: head, args: words.slice(1) } };
         }
         const right = assignedWords(words);
@@ -44783,7 +44691,15 @@ var init_launchers = __esm({
         this.captured = true;
         return { kind: "next", words: right };
       }
+      noteScript(head) {
+        const scripts = SHELL_SCRIPTS[this.dialect];
+        if (scripts !== void 0 && (head.dynamic ? !PROGRAM_FILE.test(head.text) : scripts.test(head.text))) {
+          this.shellScripts.push(head);
+        }
+      }
       named(name, args, head) {
+        this.otherConfig ||= CONFIG_CHANGERS.has(name);
+        this.noteScript(head);
         const commanded = this.dialect === "bash" && COMMAND_OPTION_PROGRAMS.has(name) ? this.commandOption(name, args) : void 0;
         if (commanded !== void 0) {
           return commanded;
@@ -44832,7 +44748,7 @@ var init_launchers = __esm({
         if (name === "teamrig") {
           return this.teamrig(args, head);
         }
-        return { kind: "program", program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
+        return { kind: "program", program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherConfig: this.otherConfig, loose: this.loose };
       }
       /**
        * The command su, runuser, flock or script runs from its words, or undefined to read the program as usual (a
@@ -44929,6 +44845,7 @@ var init_launchers = __esm({
         if (command === void 0) {
           return NOTHING2;
         }
+        this.loose = true;
         return shell4 ? this.script(command, "bash", false, [command]) : { kind: "next", words: args.slice(index) };
       }
       /**
@@ -44948,15 +44865,16 @@ var init_launchers = __esm({
         if (FIND_EXEC_IN_DIR.has(args[start3]?.text ?? "")) {
           this.chdirs.push(UNKNOWN_DIR);
         }
+        this.loose = true;
         const rest = args.slice(start3 + 1);
         const end2 = rest.findIndex((arg) => arg.text === ";" || arg.text === "+");
         return { kind: "next", words: end2 === -1 ? rest : rest.slice(0, end2) };
       }
       script(script3, dialect, sameShell2, from) {
-        return { kind: "script", script: script3, dialect, sameShell: sameShell2, from, env: this.env, chdirs: this.chdirs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
+        return { kind: "script", script: script3, dialect, sameShell: sameShell2, from, env: this.env, chdirs: this.chdirs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherConfig: this.otherConfig, loose: this.loose };
       }
       file(file2, dialect, command) {
-        return { kind: "file", file: file2, dialect, command, env: this.env, chdirs: this.chdirs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
+        return { kind: "file", file: file2, dialect, command, env: this.env, chdirs: this.chdirs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherConfig: this.otherConfig };
       }
       /**
        * A shell that reads its commands from stdin runs the heredoc or here-string the line gives it, in a shell
@@ -44972,12 +44890,14 @@ var init_launchers = __esm({
        */
       wrapper(name, spec2, args) {
         this.stdinArgs ||= spec2.stdinArgs === true;
+        this.loose ||= spec2.loose === true;
         const table = this.dialect === "bash" ? OPTION_TABLES.get(name) : void 0;
         const unknown = { kind: "opaque", reason: `${name} gets an option the guard does not know, so the program it runs is unclear`, gated: true };
         const has = (list5, option) => list5?.includes(option) === true;
         const takesValue = (option) => has(spec2.valued, option) || has(spec2.chdir, option) || has(spec2.split, option);
         let leading = spec2.leading ?? 0;
         let ownDir = spec2.sameDir !== void 0;
+        let otherConfig = spec2.ownConfig !== void 0;
         let running = spec2.runs === void 0;
         let index = 0;
         for (; index < args.length; index += 1) {
@@ -45007,6 +44927,7 @@ var init_launchers = __esm({
               argument = found2.argument;
             }
             running ||= has(spec2.runs, option);
+            this.loose ||= has(spec2.loosens, option);
             if (equals !== -1 && argument !== "none") {
               value = { text: text3.slice(equals + 1), dynamic: word.dynamic };
             } else if (argument === "required") {
@@ -45020,6 +44941,7 @@ var init_launchers = __esm({
               }
               this.emptied ||= has(spec2.emptyEnv, short8);
               running ||= has(spec2.runs, short8);
+              this.loose ||= has(spec2.loosens, short8);
               ownDir &&= !has(spec2.sameDir, short8);
               const argument = table === void 0 ? takesValue(short8) ? "required" : "none" : shortArgument(table, text3.charAt(at2));
               if (argument === void 0) {
@@ -45046,6 +44968,8 @@ var init_launchers = __esm({
           if (option !== void 0 && has(spec2.inspect, option)) {
             return NOTHING2;
           }
+          this.otherConfig ||= option !== void 0 && has(spec2.otherConfig, option);
+          otherConfig &&= option === void 0 || !has(spec2.ownConfig, option);
           if (option !== void 0 && value !== void 0 && has(spec2.chdir, option)) {
             this.chdirs.push(value);
             ownDir = false;
@@ -45073,6 +44997,7 @@ var init_launchers = __esm({
         if (!running) {
           return NOTHING2;
         }
+        this.otherConfig ||= otherConfig;
         if (ownDir) {
           this.chdirs.push(UNKNOWN_DIR);
         }
@@ -45176,9 +45101,12 @@ var init_launchers = __esm({
         let program;
         const programArgs = [];
         let listing2 = false;
+        let waits = false;
         for (let index = 0; index < args.length; index += 1) {
           const word = args[index] ?? staticWord("");
           const parameter = word.dynamic ? void 0 : startProcessParameter(word.text);
+          waits ||= parameter === "wait";
+          this.otherConfig ||= changesAccount(word.text, args[index + 1]);
           if (parameter === void 0) {
             if (!listing2 && program === void 0) {
               program = word;
@@ -45202,6 +45130,7 @@ var init_launchers = __esm({
           return NOTHING2;
         }
         this.called = true;
+        this.loose ||= !waits;
         const split2 = programArgs.flatMap((arg) => arg.dynamic ? [arg] : arg.text.split(/[ \t]+/).filter((part) => part !== "").map(staticWord));
         return { kind: "next", words: [program, ...split2] };
       }
@@ -45209,9 +45138,11 @@ var init_launchers = __esm({
       cmdStart(args) {
         let index = 0;
         let titled = false;
+        let waits = false;
         for (; index < args.length; index += 1) {
           const word = args[index] ?? staticWord("");
           const lower2 = word.text.toLowerCase();
+          waits ||= lower2 === "/wait";
           if (lower2 === "/d") {
             const value = args[index += 1];
             if (value !== void 0) {
@@ -45229,6 +45160,7 @@ var init_launchers = __esm({
           }
         }
         this.called = true;
+        this.loose ||= !waits;
         return { kind: "next", words: args.slice(index) };
       }
       /**
@@ -45251,7 +45183,7 @@ var init_launchers = __esm({
           return { kind: "opaque", reason: "where the command teamrig runs starts is only known when it runs", gated: true, command: { program: head, args } };
         }
         if (!wraps) {
-          return { kind: "program", program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
+          return { kind: "program", program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherConfig: this.otherConfig, loose: this.loose };
         }
         const shell4 = subcommand.text === "redact-exec" ? redactExecShell(args) : SPAWN_SHELL;
         if (shell4 === void 0) {
@@ -45270,7 +45202,7 @@ var init_launchers = __esm({
           }
         }
         if (end2 === -1) {
-          return { kind: "program", program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
+          return { kind: "program", program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherConfig: this.otherConfig, loose: this.loose };
         }
         const words = args.slice(end2 + 1);
         const [only2] = words;
@@ -45283,6 +45215,7 @@ var init_launchers = __esm({
         if (TEAMRIG_RUNNERS.has(subcommand.text)) {
           this.runner = true;
           this.runnerArgs = args.slice(0, end2);
+          this.loose ||= this.runnerArgs.some((arg) => arg.text === "--detach");
         }
         if (words.length === 1) {
           return this.script(only2, shell4, false, [only2]);
@@ -45305,6 +45238,9 @@ function lateCommands(commands, dialect) {
     const closedAt = (...closers) => closers.find((closer) => closer >= index) ?? end2;
     if (dialect === "powershell" && opens(command, PIPED_LOOPS, dialect) && command.words.some((word) => word.text.startsWith("{"))) {
       return lastPiped[index];
+    }
+    if (dialect === "powershell" && opens(command, JOBS, dialect)) {
+      return index;
     }
     if (opens(command, LOOPS[dialect], dialect)) {
       return dialect === "bash" ? closedAt(lastDone) : dialect === "cmd" ? end2 : closedAt(lastBrace, lastBracket);
@@ -45349,7 +45285,7 @@ function opens({ words }, openers, dialect) {
   const head = command.find((word) => isOpener(word.text) || !(BASH_SKIPPED.has(word.text) || word.text === "time"));
   return head !== void 0 && isOpener(head.text);
 }
-var BACKGROUND, LOOPS, PIPED_LOOPS, PIPES_ON, DEFERRED;
+var BACKGROUND, LOOPS, PIPED_LOOPS, JOBS, PIPES_ON, DEFERRED;
 var init_late_commands = __esm({
   "plugins/teamrig/dist/package-guard/late-commands.js"() {
     "use strict";
@@ -45360,7 +45296,8 @@ var init_late_commands = __esm({
       powershell: /* @__PURE__ */ new Set(["for", "foreach", "while", "until", "do"]),
       cmd: /* @__PURE__ */ new Set(["for"])
     };
-    PIPED_LOOPS = /* @__PURE__ */ new Set(["foreach-object", "foreach", "%"]);
+    PIPED_LOOPS = /* @__PURE__ */ new Set(["foreach-object", "foreach", "%", "where-object", "where", "?"]);
+    JOBS = /* @__PURE__ */ new Set(["start-job", "sajb", "start-threadjob", "register-objectevent", "register-engineevent"]);
     PIPES_ON = /(?:^|[^|])\|(?!\|)/;
     DEFERRED = {
       bash: /* @__PURE__ */ new Set(["function", "coproc"]),
@@ -45654,10 +45591,14 @@ function nvmStart(args) {
   const head = words[0];
   return wordsOf3(head !== void 0 && !head.dynamic && NVM_VERSION.test(head.text) ? words.slice(1) : words);
 }
+function startsPerPackage(name, args) {
+  const picks = PER_PACKAGE.get(name);
+  return picks !== void 0 && args.some(({ text: text3 }) => picks.has(text3.replace(/=.*$/s, "")));
+}
 function packagedStartOf(name, args, env) {
   return STARTS.get(name)?.(args, shellsSetBy(env)) ?? [];
 }
-var SCRIPT_DIALECTS, SHELL_VARIABLE, NO_VALUES, COREPACK_TOOLS, VOLTA_VALUED, FNM_VALUED, FNM_EXEC_VALUED, NVM_VERSION, PLAIN_WORD, STARTS, PACKAGE_STARTERS;
+var SCRIPT_DIALECTS, SHELL_VARIABLE, NO_VALUES, COREPACK_TOOLS, VOLTA_VALUED, FNM_VALUED, FNM_EXEC_VALUED, NVM_VERSION, PLAIN_WORD, STARTS, NPM_PICKS, PER_PACKAGE, PACKAGE_STARTERS;
 var init_packaged = __esm({
   "plugins/teamrig/dist/package-guard/packaged.js"() {
     "use strict";
@@ -45686,6 +45627,12 @@ var init_packaged = __esm({
       ["fnm", fnmStart],
       ["nvm", nvmStart],
       ["uv", (args) => wordsOf3(uvRunWords(args))]
+    ]);
+    NPM_PICKS = /* @__PURE__ */ new Set(["-w", "--workspace", "-ws", "--workspaces"]);
+    PER_PACKAGE = /* @__PURE__ */ new Map([
+      ["npx", NPM_PICKS],
+      ["npm", NPM_PICKS],
+      ["pnpm", /* @__PURE__ */ new Set(["-r", "--recursive", "-F", "--filter"])]
     ]);
     PACKAGE_STARTERS = new Set(STARTS.keys());
   }
@@ -46380,7 +46327,7 @@ function runsOf(command, context) {
   return runs;
 }
 function noRuns() {
-  return { programs: [], bare: [], opaque: [], fedShells: [], foreignShells: [], envEdits: [], files: [], moves: [] };
+  return { programs: [], bare: [], opaque: [], fedShells: [], foreignShells: [], envEdits: [], files: [], moves: [], unreadEvals: [], shellScripts: [], loneRedirections: [] };
 }
 function walkLine(command, context, runs) {
   visitScript(staticWord(command), context.dialect, new Location(context.cwd, context.home), 0, TOP, runs, SCREEN, false);
@@ -46448,14 +46395,27 @@ function visitCommand(command, inlet, outlet, dialect, location, depth, scope, r
     runs.moves.push(command.words);
     return void 0;
   }
+  if (command.words.length === 0) {
+    runs.loneRedirections.push(...command.redirections);
+  }
   const launched = launch(command.words, dialect, inlet.text);
+  runs.shellScripts.push(...launched.shellScripts);
   if (launched.edits.set.length > 0 || launched.edits.unset.length > 0 || launched.edits.emptied) {
     runs.envEdits.push(launched.edits);
   }
   if (launched.kind === "script") {
     const inner = location.child();
     launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
-    const started2 = { ...scope, runner: scope.runner || launched.runner, runnerArgs: launched.runnerArgs ?? scope.runnerArgs, late: scope.late || launched.late === true };
+    if (launched.sameShell && launched.script.dynamic && launched.late !== true) {
+      runs.unreadEvals.push(launched.script);
+    }
+    const started2 = {
+      ...scope,
+      runner: scope.runner || launched.runner,
+      runnerArgs: launched.runnerArgs ?? scope.runnerArgs,
+      late: scope.late || launched.late === true || launched.loose === true,
+      otherConfig: scope.otherConfig || launched.otherConfig
+    };
     visitScript(launched.script, launched.dialect, inner, depth + 1, started2, runs, outlet, inlet.fed);
     if (launched.sameShell) {
       location.adopt(inner);
@@ -46479,7 +46439,8 @@ function visitCommand(command, inlet, outlet, dialect, location, depth, scope, r
       pipe: outlet.pipe,
       captured: launched.captured,
       substitution: outlet.substitution,
-      late: scope.late
+      late: scope.late || launched.loose === true,
+      otherConfig: scope.otherConfig || launched.otherConfig
     };
     runs.starting?.(run3);
     runs.programs.push(run3);
@@ -46504,7 +46465,7 @@ function visitCommand(command, inlet, outlet, dialect, location, depth, scope, r
 }
 function visitPackaged(run3, env, command, inlet, outlet, location, depth, runs) {
   const starts = depth < MAX_SCRIPT_DEPTH ? packagedStartOf(run3.name, run3.args, env) : [];
-  const scope = { runner: run3.runner, runnerArgs: run3.runnerArgs, packageRunner: run3.packageRunner ?? run3.program, late: run3.late };
+  const scope = { runner: run3.runner, runnerArgs: run3.runnerArgs, packageRunner: run3.packageRunner ?? run3.program, late: run3.late || startsPerPackage(run3.name, run3.args), otherConfig: run3.otherConfig };
   for (const start3 of starts) {
     switch (start3.kind) {
       case "words":
@@ -46551,7 +46512,7 @@ var init_programs = __esm({
     init_tokenizer();
     init_variables();
     SCREEN = { pipe: void 0, substitution: void 0 };
-    TOP = { runner: false, runnerArgs: void 0, packageRunner: void 0, late: false };
+    TOP = { runner: false, runnerArgs: void 0, packageRunner: void 0, late: false, otherConfig: false };
     MAX_SCRIPT_DEPTH = 8;
     PIPE_END = /(?:^|[^|])\|&?[\n(]*$/;
   }
@@ -46559,7 +46520,7 @@ var init_programs = __esm({
 
 // plugins/teamrig/dist/budget/run-work.js
 function shellLineRunsOf(tool) {
-  const dialect = SHELL_DIALECTS2.get(tool.name);
+  const { dialect } = tool;
   return dialect === void 0 || tool.command === void 0 ? void 0 : runsOf(tool.command, { ...NO_FOLDER, dialect });
 }
 function shellRunsOf(tool) {
@@ -46706,17 +46667,13 @@ function runWorkOf(run3) {
       return checkWork(run3.name, run3.args) ?? (SEARCHES.has(run3.name) && run3.args.length > 0 && !run3.piped ? "search" : void 0);
   }
 }
-var SHELL_DIALECTS2, NO_FOLDER, GIT_VALUED, GIT_WRITES, NPM_TESTS, NPM_RUN, TEST_SCRIPT, BUILD_SCRIPT, CHECK_PROGRAMS, TEST_RUNNER_VALUED, VITEST_COMMANDS, PATH_FILTER, NODE_EVAL, FULL_SUITE, TEAMRIG_BUILD, SCRIPT_EXTENSION, TEAMRIG_REGISTER, WRITE_CMDLETS2, IN_PLACE, FILE_WRITE2, DEVICE2, SEARCHES, NO_VALUED;
+var NO_FOLDER, GIT_VALUED, GIT_WRITES, NPM_TESTS, NPM_RUN, TEST_SCRIPT, BUILD_SCRIPT, CHECK_PROGRAMS, TEST_RUNNER_VALUED, VITEST_COMMANDS, PATH_FILTER, NODE_EVAL, FULL_SUITE, TEAMRIG_BUILD, SCRIPT_EXTENSION, TEAMRIG_REGISTER, WRITE_CMDLETS2, IN_PLACE, FILE_WRITE2, DEVICE2, SEARCHES, NO_VALUED;
 var init_run_work = __esm({
   "plugins/teamrig/dist/budget/run-work.js"() {
     "use strict";
     init_programs();
     init_runners();
     init_launchers();
-    SHELL_DIALECTS2 = /* @__PURE__ */ new Map([
-      ["Bash", "bash"],
-      ["PowerShell", "powershell"]
-    ]);
     NO_FOLDER = { cwd: void 0, home: "/" };
     GIT_VALUED = /* @__PURE__ */ new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
     GIT_WRITES = /* @__PURE__ */ new Set(["commit", "push", "merge", "rebase", "cherry-pick", "revert", "reset", "apply", "am"]);
@@ -46768,372 +46725,6 @@ var init_run_work = __esm({
     DEVICE2 = /^\/dev\/|^nul$/i;
     SEARCHES = /* @__PURE__ */ new Set(["grep", "rg", "find", "select-string"]);
     NO_VALUED = /* @__PURE__ */ new Set();
-  }
-});
-
-// plugins/teamrig/dist/budget/patterns.js
-function shellKind(runs) {
-  const works = new Set(runs.map(runWorkOf));
-  const tests2 = works.has("testFull") || works.has("testTargeted");
-  if (works.has("edit") || works.has("gitPatch")) {
-    return tests2 ? "editTest" : "edit";
-  }
-  if (works.has("testFull")) {
-    return "testFull";
-  }
-  if (tests2) {
-    return "testTargeted";
-  }
-  if (works.has("build")) {
-    return "build";
-  }
-  if (works.has("teamrig")) {
-    return "teamrigCli";
-  }
-  const first = runs[0]?.name;
-  if (first === "git") {
-    return "git";
-  }
-  return first !== void 0 && SHELL_READS.has(first) ? "read" : "other";
-}
-function kindOf2(tool) {
-  if (EDIT_TOOLS.has(tool.name)) {
-    return "edit";
-  }
-  if (READ_TOOLS.has(tool.name)) {
-    return "read";
-  }
-  return SHELL_DIALECTS2.has(tool.name) ? shellKind(shellRunsOf(tool)) : "other";
-}
-function isEdit(kind) {
-  return kind === "edit" || kind === "editTest";
-}
-function isTest(kind) {
-  return kind === "testFull" || kind === "testTargeted" || kind === "editTest";
-}
-function isLookup(kind) {
-  return kind === "read" || kind === "git" || kind === "teamrigCli";
-}
-function testFailed(result2) {
-  return result2.isError || TEST_FAILED.test(result2.text);
-}
-function emptyPatterns() {
-  return { ...ZERO_COUNTS };
-}
-function summaryOf(tool) {
-  return { id: tool.id, kind: kindOf2(tool), piped: PIPED.test(tool.command ?? ""), failed: null };
-}
-function kindField(record, key) {
-  const value = record[key];
-  return TOOL_KINDS2.find((kind) => kind === value);
-}
-function finiteNonNegative(value) {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0;
-}
-function summaryFrom(value) {
-  if (!isRecord(value)) {
-    return void 0;
-  }
-  const id = stringField(value, "id");
-  const kind = kindField(value, "kind");
-  const piped = value["piped"];
-  const failed8 = value["failed"];
-  if (id === void 0 || kind === void 0 || typeof piped !== "boolean" || !(failed8 === null || typeof failed8 === "boolean")) {
-    return void 0;
-  }
-  return { id, kind, piped, failed: failed8 };
-}
-function summariesFrom(value) {
-  if (value === null) {
-    return null;
-  }
-  if (!Array.isArray(value)) {
-    return void 0;
-  }
-  const summaries = value.map(summaryFrom);
-  return summaries.every((summary) => summary !== void 0) ? summaries.filter((summary) => summary !== void 0) : void 0;
-}
-function previousFrom(value) {
-  if (value === null) {
-    return null;
-  }
-  if (!isRecord(value) || !isNonNegativeInteger(value["turn"])) {
-    return void 0;
-  }
-  const single2 = value["single"];
-  if (single2 === null) {
-    return { turn: value["turn"], single: null };
-  }
-  const kind = kindField(value, "single");
-  return kind === void 0 ? void 0 : { turn: value["turn"], single: kind };
-}
-function parsePatternState(value) {
-  if (!isRecord(value)) {
-    return void 0;
-  }
-  const { turn, rentTokens, lastContext } = value;
-  const prev = previousFrom(value["prev"]);
-  const open5 = summariesFrom(value["open"]);
-  const rawTest = value["turnTest"];
-  const turnTest = rawTest === null ? null : summaryFrom(rawTest);
-  const rawTrigger = value["trigger"];
-  const trigger = rawTrigger === void 0 ? "other" : TURN_TRIGGERS.find((each) => each === rawTrigger);
-  if (!isNonNegativeInteger(turn) || !finiteNonNegative(rentTokens) || !finiteNonNegative(lastContext) || prev === void 0 || open5 === void 0 || turnTest === void 0 || trigger === void 0) {
-    return void 0;
-  }
-  return { turn, prev, open: open5, turnTest, rentTokens, lastContext, trigger };
-}
-function parsePatternCounts(value) {
-  const record = isRecord(value) ? value : void 0;
-  if (record === void 0) {
-    return void 0;
-  }
-  const counts2 = emptyPatterns();
-  for (const field2 of PATTERN_FIELDS) {
-    const count4 = record[field2];
-    if (count4 === void 0 && ADDED_LATER.has(field2)) {
-      continue;
-    }
-    if (!finiteNonNegative(count4)) {
-      return void 0;
-    }
-    counts2[field2] = count4;
-  }
-  return counts2;
-}
-var TOOL_KINDS2, EDIT_TOOLS, READ_TOOLS, SHELL_READS, PIPED, TEST_FAILED, COMPACTED_BELOW, COLD_MIN_TOKENS, COLD_MIN_SHARE, BURN_FIELDS, MISS_FIELDS, PATTERN_FIELDS, ZERO_COUNTS, ADDED_LATER, INITIAL_PATTERN_STATE, PatternTracker;
-var init_patterns = __esm({
-  "plugins/teamrig/dist/budget/patterns.js"() {
-    "use strict";
-    init_guards();
-    init_line();
-    init_run_work();
-    TOOL_KINDS2 = ["edit", "editTest", "testFull", "testTargeted", "build", "teamrigCli", "git", "read", "other"];
-    EDIT_TOOLS = /* @__PURE__ */ new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
-    READ_TOOLS = /* @__PURE__ */ new Set(["Read", "Grep", "Glob"]);
-    SHELL_READS = /* @__PURE__ */ new Set(["cat", "sed", "head", "tail", "grep", "rg", "ls", "find", "wc", "awk", "cut"]);
-    PIPED = /\|\s*(?:tail|head|grep|Select-Object|findstr)\b/;
-    TEST_FAILED = /(?:^|\n)\s*(?:#|ℹ)\s*fail\s+[1-9]|✖|\bnot ok \d|Tests?:?\s+\d+ failed|FAIL\s/;
-    COMPACTED_BELOW = 0.65;
-    COLD_MIN_TOKENS = 2e4;
-    COLD_MIN_SHARE = 0.5;
-    BURN_FIELDS = [
-      "ownerTurns",
-      "ownerW",
-      "peerTurns",
-      "peerW",
-      "notificationTurns",
-      "notificationW",
-      "scheduledTurns",
-      "scheduledW",
-      "subagentTurns",
-      "subagentW",
-      "otherTurns",
-      "otherW",
-      "coldCalls",
-      "coldW",
-      "compactions"
-    ];
-    MISS_FIELDS = [
-      "missCalls",
-      "workBlocks",
-      "missNoStart",
-      "followupsNone",
-      "missFollowupWords",
-      "worktreeRemoves",
-      "missGitWorktreeRemove",
-      "missAdHocFetch",
-      "heavySteps",
-      "missHeavyOutside"
-    ];
-    PATTERN_FIELDS = [
-      "readChain",
-      "readChainW",
-      "editChain",
-      "editChainSavedW",
-      "editThenTest",
-      "editThenTestSavedW",
-      "editTestJoined",
-      "rerunFailedPiped",
-      "rerunFailedPipedW",
-      "rerunFailedFull",
-      "rerunFailedFullW",
-      "rerunAfterPass",
-      "rerunAfterPassW",
-      "passRuns",
-      "passTokens",
-      "passRentW",
-      ...BURN_FIELDS,
-      ...MISS_FIELDS
-    ];
-    ZERO_COUNTS = {
-      readChain: 0,
-      readChainW: 0,
-      editChain: 0,
-      editChainSavedW: 0,
-      editThenTest: 0,
-      editThenTestSavedW: 0,
-      editTestJoined: 0,
-      rerunFailedPiped: 0,
-      rerunFailedPipedW: 0,
-      rerunFailedFull: 0,
-      rerunFailedFullW: 0,
-      rerunAfterPass: 0,
-      rerunAfterPassW: 0,
-      passRuns: 0,
-      passTokens: 0,
-      passRentW: 0,
-      ownerTurns: 0,
-      ownerW: 0,
-      peerTurns: 0,
-      peerW: 0,
-      notificationTurns: 0,
-      notificationW: 0,
-      scheduledTurns: 0,
-      scheduledW: 0,
-      subagentTurns: 0,
-      subagentW: 0,
-      otherTurns: 0,
-      otherW: 0,
-      coldCalls: 0,
-      coldW: 0,
-      compactions: 0,
-      missCalls: 0,
-      workBlocks: 0,
-      missNoStart: 0,
-      followupsNone: 0,
-      missFollowupWords: 0,
-      worktreeRemoves: 0,
-      missGitWorktreeRemove: 0,
-      missAdHocFetch: 0,
-      heavySteps: 0,
-      missHeavyOutside: 0
-    };
-    ADDED_LATER = /* @__PURE__ */ new Set([...BURN_FIELDS, ...MISS_FIELDS]);
-    INITIAL_PATTERN_STATE = { turn: 0, prev: null, open: null, turnTest: null, rentTokens: 0, lastContext: 0, trigger: "other" };
-    PatternTracker = class {
-      current;
-      /** What one W of this transcript costs in W of a main session: the W worked out here is multiplied by it, the W the meter hands in is weighted already. */
-      weight;
-      /** The host's price of a token: a saving is priced at a re-read from the cache, test output kept in the context at an hour's cache write. */
-      usage;
-      constructor(state, usage, weight = 1) {
-        this.current = state;
-        this.usage = usage;
-        this.weight = weight;
-      }
-      /** The W of reading `tokens` again from the cache, in W of a main session. */
-      reread(tokens2) {
-        return tokens2 * this.usage.weights.cacheRead * this.weight;
-      }
-      state() {
-        return this.current;
-      }
-      /**
-       * A new turn: chains and re-runs never span two. It counts under what started it; the turn that resumes
-       * a compacted session (`continuation`) goes on under the trigger of the turn it compacted.
-       */
-      prompt(trigger, count4) {
-        if (trigger !== "continuation") {
-          count4(`${trigger}Turns`, 1);
-        }
-        const next = trigger === "continuation" ? this.current.trigger : trigger;
-        this.current = { ...this.current, turn: this.current.turn + 1, turnTest: null, trigger: next };
-      }
-      /**
-       * A new call begins: it re-reads the passing test output still in the context, unless its context
-       * dropped, which means a compaction removed that output. A call that re-wrote most of its context to
-       * the cache is counted cold, with the W of those writes.
-       */
-      callStarted(usage, tools, count4) {
-        const context = this.usage.contextReading(usage);
-        const written3 = usage.cacheWrite5m + usage.cacheWrite1h + usage.cacheWriteUnsplit;
-        if (written3 >= COLD_MIN_TOKENS && written3 >= context * COLD_MIN_SHARE) {
-          count4("coldCalls", 1);
-          const { weights } = this.usage;
-          const writeW = usage.cacheWrite5m * weights.cacheWrite5m + usage.cacheWrite1h * weights.cacheWrite1h + usage.cacheWriteUnsplit * weights.cacheWriteUnsplit;
-          count4("coldW", writeW * this.weight);
-        }
-        const { lastContext, rentTokens } = this.current;
-        const compacted = lastContext > 0 && context < lastContext * COMPACTED_BELOW;
-        if (!compacted && rentTokens > 0) {
-          count4("passRentW", this.reread(rentTokens));
-        }
-        this.current = { ...this.current, open: tools.map(summaryOf), rentTokens: compacted ? 0 : rentTokens, lastContext: context };
-      }
-      /** More tools of the call being read (a later line of the same reply). */
-      callJoined(tools) {
-        this.current = { ...this.current, open: [...this.current.open ?? [], ...tools.map(summaryOf)] };
-      }
-      /**
-       * W the meter charged to the call being read, at its start or for output it gained: it goes to the turn's
-       * trigger as it is charged, so the triggers' W adds up to the day's W.
-       */
-      charged(w, count4) {
-        count4(`${this.current.trigger}W`, w);
-      }
-      /** The call being read is complete: judge its patterns against the previous call of the same turn. */
-      callClosed(context, w, count4) {
-        const tools = this.current.open ?? [];
-        const { prev, turn } = this.current;
-        const sameTurn = prev !== null && prev.turn === turn;
-        const single2 = tools.length === 1 ? tools[0]?.kind ?? null : null;
-        const edits = tools.some((tool) => isEdit(tool.kind));
-        const test2 = tools.find((tool) => isTest(tool.kind));
-        if (edits && test2 !== void 0) {
-          count4("editTestJoined", 1);
-        }
-        if (sameTurn && test2 !== void 0 && !edits && prev.single === "edit") {
-          count4("editThenTest", 1);
-          count4("editThenTestSavedW", this.reread(context));
-        }
-        if (sameTurn && single2 === "edit" && prev.single === "edit") {
-          count4("editChain", 1);
-          count4("editChainSavedW", this.reread(context));
-        }
-        if (sameTurn && isLookup(single2) && isLookup(prev.single)) {
-          count4("readChain", 1);
-          count4("readChainW", w);
-        }
-        const last = this.current.turnTest;
-        if (test2 !== void 0 && !edits && last !== null && last.failed !== null) {
-          const field2 = last.failed === true ? last.piped ? "rerunFailedPiped" : "rerunFailedFull" : "rerunAfterPass";
-          count4(field2, 1);
-          count4(`${field2}W`, w);
-        }
-        let turnTest = last;
-        if (test2 !== void 0) {
-          turnTest = test2;
-        } else if (edits) {
-          turnTest = null;
-        }
-        this.current = { ...this.current, prev: { turn, single: single2 }, open: null, turnTest };
-      }
-      /** Tool results came back: a test's outcome is kept for the re-run counters, a passing one's output starts its rent. */
-      results(results, count4) {
-        for (const result2 of results) {
-          const open5 = this.current.open?.find((tool2) => tool2.id === result2.id);
-          const tool = open5 ?? (this.current.turnTest?.id === result2.id ? this.current.turnTest : void 0);
-          if (tool === void 0 || !isTest(tool.kind)) {
-            continue;
-          }
-          const failed8 = testFailed(result2);
-          const settled = { ...tool, failed: failed8 };
-          this.current = {
-            ...this.current,
-            open: this.current.open?.map((entry) => entry.id === result2.id ? settled : entry) ?? null,
-            turnTest: this.current.turnTest?.id === result2.id ? settled : this.current.turnTest
-          };
-          if (!failed8) {
-            const tokens2 = result2.text.length / this.usage.charsPerToken;
-            count4("passRuns", 1);
-            count4("passTokens", tokens2);
-            count4("passRentW", tokens2 * this.usage.weights.cacheWrite1h * this.weight);
-            this.current = { ...this.current, rentTokens: this.current.rentTokens + tokens2 };
-          }
-        }
-      }
-    };
   }
 });
 
@@ -47206,28 +46797,24 @@ function hostOf3(url) {
   return url !== void 0 && URL.canParse(url) ? new URL(url).host : "a web page";
 }
 function callWorkOf(tool, paths) {
-  if (tool.name === WEB_FETCH_TOOL) {
-    return { work: "research", name: hostOf3(tool.url) };
+  if (tool.kind === "web") {
+    return { work: "research", name: tool.url === void 0 ? "a web search" : hostOf3(tool.url) };
   }
-  if (tool.name === WEB_SEARCH_TOOL) {
-    return { work: "research", name: "a web search" };
-  }
-  const dialect = SHELL_DIALECTS2.get(tool.name);
-  if (dialect !== void 0) {
-    return shellWorkOf(tool.command ?? "", dialect, paths);
+  if (tool.dialect !== void 0) {
+    return shellWorkOf(tool.command ?? "", tool.dialect, paths);
   }
   const path = tool.path;
   const task = path === void 0 ? void 0 : paths.team.taskNamed(path);
   const mine = path !== void 0 && (paths.own.owns(path) || task !== void 0 && paths.team.leadsTask(task));
   const name = path === void 0 ? "shell" : basename12(path.replace(/\\/g, "/"));
   const named5 = task === void 0 ? {} : { task };
-  if (kindOf2(tool) === "edit") {
+  if (tool.kind === "edit") {
     return mine ? void 0 : { work: "edit", name, ...named5 };
   }
-  if (tool.name === "Read") {
+  if (tool.kind === "read") {
     return path !== void 0 && CODE_FILE.test(path) && !mine ? { work: "search", name, ...named5 } : void 0;
   }
-  if (!SEARCH_TOOLS.has(tool.name)) {
+  if (tool.kind !== "search") {
     return void 0;
   }
   const research = path === void 0 ? void 0 : paths.team.researchOf(path);
@@ -47331,18 +46918,14 @@ function leadStopLine(tally2, searchNudgeAt) {
   ];
   return parts2.length === 0 ? void 0 : `Lead boundary: this turn the lead did ${parts2.join(", ")} itself; it delegates such work [leadBoundary].`;
 }
-var CODE_FILE, SEARCH_TOOLS, WEB_SEARCH_TOOL, MAX_NAMES, HAND_OFF, OwnPaths, PATH_END, TeamFolders;
+var CODE_FILE, MAX_NAMES, HAND_OFF, OwnPaths, PATH_END, TeamFolders;
 var init_lead_boundary = __esm({
   "plugins/teamrig/dist/hooks/lead-boundary.js"() {
     "use strict";
-    init_line();
-    init_patterns();
     init_run_work();
     init_programs();
     init_model();
     CODE_FILE = /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|cs|rb|php|sh|ps1|sql)$/i;
-    SEARCH_TOOLS = /* @__PURE__ */ new Set(["Grep", "Glob"]);
-    WEB_SEARCH_TOOL = "WebSearch";
     MAX_NAMES = 3;
     HAND_OFF = "The lead hands such work to the owning session (a register task), a helper or a hired worker, and keeps to deciding and briefing [leadBoundary].";
     OwnPaths = class {
@@ -49137,11 +48720,21 @@ var init_key_name = __esm({
   }
 });
 
+// plugins/teamrig/dist/core/secret-env-limits.js
+var SECRET_ENV_LIMITS;
+var init_secret_env_limits = __esm({
+  "plugins/teamrig/dist/core/secret-env-limits.js"() {
+    "use strict";
+    SECRET_ENV_LIMITS = { names: 16, nameLength: 64 };
+  }
+});
+
 // plugins/teamrig/dist/config/limits.js
 var CONFIG_LIMITS, RULE_CONFLICT_LIMITS, MEETING_HELD_TEXT_MAX_LENGTH, MEETING_COLOUR_PATTERN, DB_WRITE_ENTRYPOINT_LIMITS, DB_WRITE_NAME_LIMITS, APPLY_FLAG_PATTERN, DB_PROGRAM_NAME_PATTERN, NODE_MODULE_PATTERN, CLIENT_RECEIVER_PATTERN, BUDGET_ACCOUNT_MAX_LENGTH, GITHUB_LABEL_MAX_LENGTH, ISSUE_FIELD_NAME_MAX_LENGTH, SERVICE_ROLE_LIMITS, CONNECTOR_LIMITS, TERMINAL_HOST_LIMITS, LICENSE_LIMITS, CHAT_LIMITS, REVIEW_PATH_LIMITS, TREE_LIMITS;
 var init_limits = __esm({
   "plugins/teamrig/dist/config/limits.js"() {
     "use strict";
+    init_secret_env_limits();
     CONFIG_LIMITS = {
       maxLines: { min: 3, max: 50 },
       coldAfterMinutes: { min: 0, max: 1440 },
@@ -49260,6 +48853,8 @@ var init_limits = __esm({
       maxBytesPerHook: { min: 1e5, max: 1e8 },
       budgetResets: { maxItems: 20 },
       budgetResetCount: { min: 1, max: 20 },
+      /** 0 turns the cap off; a day at most, as long as a restart its helpers hold waits. */
+      refreshHelperHoldMinutes: { min: 0, max: 1440 },
       hiringReviewDays: { min: 1, max: 90 },
       hiringResumeMaxTokens: { min: 1e4, max: 1e6 },
       hiringResumeMaxIdleDays: { min: 1, max: 90 },
@@ -49362,7 +48957,8 @@ var init_limits = __esm({
       namePattern: /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/,
       sha256Pattern: /^[0-9a-f]{64}$/,
       maxArgs: 32,
-      argMaxLength: 1024
+      argMaxLength: 1024,
+      maxSecretEnv: SECRET_ENV_LIMITS.names
     };
     LICENSE_LIMITS = {
       namePattern: /^!?[A-Za-z0-9][A-Za-z0-9.:-]*\+?(?: WITH [A-Za-z0-9][A-Za-z0-9.:-]*)?$/,
@@ -50201,13 +49797,15 @@ function parsePinnedHost(read6, entry, at2) {
   if (entry["path"] === void 0 === (entry["manifest"] === void 0)) {
     read6.report(at2, "expected one of path (a host of one file) and manifest (its teamrig-host.json)");
   }
+  const secretEnv = read6.stringList(entry, "secretEnv", at2, [], ENV_VARIABLE, TERMINAL_HOST_LIMITS.maxSecretEnv);
   if (read6.issues.length > issues) {
     return void 0;
   }
+  const rest = { sha256: sha2562, args, ...secretEnv.length === 0 ? {} : { secretEnv } };
   if (manifest !== void 0) {
-    return { manifest, sha256: sha2562, args };
+    return { manifest, ...rest };
   }
-  return path === void 0 ? void 0 : { path, sha256: sha2562, args };
+  return path === void 0 ? void 0 : { path, ...rest };
 }
 function parseChat(read6, raw, connectors) {
   const d = DEFAULT_CHAT;
@@ -51546,6 +51144,7 @@ function parseRefresh(read6, raw, sessions2) {
   const path = "refresh";
   const defaults = DEFAULT_REFRESH;
   const handoverDir = read6.optionalString(raw, "handoverDir", path);
+  const helperHoldAction = read6.string(raw, "helperHoldAction", path, defaults.helperHoldAction, oneOf(HELPER_HOLD_ACTIONS));
   read6.dropped(raw, "largeWindowContextTokens", path, LARGE_WINDOW_DROPPED);
   return {
     enabled: read6.boolean(raw, "enabled", path, defaults.enabled),
@@ -51558,6 +51157,8 @@ function parseRefresh(read6, raw, sessions2) {
     restartDelaySeconds: read6.integer(raw, "restartDelaySeconds", path, defaults.restartDelaySeconds, RESTART_DELAY_SECONDS),
     holdAfterActivityMinutes: read6.integer(raw, "holdAfterActivityMinutes", path, defaults.holdAfterActivityMinutes, HOLD_AFTER_ACTIVITY_MINUTES),
     countdownSeconds: read6.integer(raw, "countdownSeconds", path, defaults.countdownSeconds, COUNTDOWN_SECONDS),
+    helperHoldMaxMinutes: read6.integer(raw, "helperHoldMaxMinutes", path, defaults.helperHoldMaxMinutes, CONFIG_LIMITS.refreshHelperHoldMinutes),
+    helperHoldAction: isHelperHoldAction(helperHoldAction) ? helperHoldAction : defaults.helperHoldAction,
     compactCeilingTokens: read6.integer(raw, "compactCeilingTokens", path, defaults.compactCeilingTokens, COMPACT_CEILING_TOKENS),
     handoverMaxBytes: read6.integer(raw, "handoverMaxBytes", path, defaults.handoverMaxBytes, HANDOVER_MAX_BYTES),
     handoverWarnBytes: read6.integer(raw, "handoverWarnBytes", path, defaults.handoverWarnBytes, HANDOVER_MAX_BYTES),
@@ -52308,9 +51909,9 @@ function checkedNextConfig(json, home) {
 }
 function checkedWholeConfig(json, home) {
   const { config, warnings } = checkedRead(json, home);
-  const [warning3] = warnings;
-  if (warning3 !== void 0) {
-    throw new RefusedError(`nothing written: ${issueText(warning3)}; a write from this tab would drop it`);
+  const [warning4] = warnings;
+  if (warning4 !== void 0) {
+    throw new RefusedError(`nothing written: ${issueText(warning4)}; a write from this tab would drop it`);
   }
   return config;
 }
@@ -52344,12 +51945,12 @@ function requireConfig(kit2, runtime, access) {
       throw new RefusedError(`the team config has ${blocking.length} problem(s) on a permissions key (first: ${issueText(first)}); run: teamrig config validate`);
     }
   }
-  for (const warning4 of configWarnings(load2)) {
-    runtime.out.stderr(`WARN ${warning4}`);
+  for (const warning5 of configWarnings(load2)) {
+    runtime.out.stderr(`WARN ${warning5}`);
   }
-  const [warning3] = load2.warnings;
-  if (warning3 !== void 0) {
-    runtime.out.stderr(`WARN config: ${load2.warnings.length} warning(s) (first: ${issueText(warning3)}); run: teamrig config validate`);
+  const [warning4] = load2.warnings;
+  if (warning4 !== void 0) {
+    runtime.out.stderr(`WARN config: ${load2.warnings.length} warning(s) (first: ${issueText(warning4)}); run: teamrig config validate`);
   }
   return load2.config;
 }
@@ -52607,12 +52208,12 @@ function compactedShownMark(area, hostSession, at2) {
 function lastShownOf(marks, area) {
   return marks.findLast((mark) => mark.area === area) ?? null;
 }
-function unshownOf(area, lines4, read6, shown7, hash) {
+function unshownOf(area, lines4, read6, shown8, hash) {
   const unread2 = unreadOf(area, lines4, read6, hash).lines;
-  if (shown7 === null) {
+  if (shown8 === null) {
     return unread2;
   }
-  const after = unreadOf(area, lines4, shown7, hash);
+  const after = unreadOf(area, lines4, shown8, hash);
   return after.resume !== "rewritten" && after.lines.length < unread2.length ? after.lines : unread2;
 }
 function cutWhenShown(line, caps = INJECT_CAPS) {
@@ -52672,8 +52273,8 @@ async function readInbox(deps, input) {
   const { byArea } = indexMarks((await deps.marks.read()).marks);
   const read6 = byArea.get(input.area) ?? null;
   const unread2 = unreadOf(input.area, lines4, read6, lineHash);
-  const shown7 = newestShownOf((await deps.shown.read()).marks, input.area, input.hostSession);
-  const unshown = unshownOf(input.area, lines4, read6, shown7, lineHash);
+  const shown8 = newestShownOf((await deps.shown.read()).marks, input.area, input.hostSession);
+  const unshown = unshownOf(input.area, lines4, read6, shown8, lineHash);
   const before = unread2.lines.slice(0, unread2.lines.length - unshown.length);
   const printed = [...before.filter((line) => cutWhenShown(line)), ...unshown];
   const last = lines4.at(-1);
@@ -52716,14 +52317,14 @@ async function inboxStatus(deps, area) {
 async function unseenLinesOf(deps, area) {
   const lines4 = await deps.inboxes.lines(area) ?? [];
   const read6 = indexMarks((await deps.marks.read()).marks).byArea.get(area) ?? null;
-  const shown7 = lastShownOf((await deps.shown.read()).marks, area);
-  return new Set(unshownOf(area, lines4, read6, shown7, lineHash).map(lineHash));
+  const shown8 = lastShownOf((await deps.shown.read()).marks, area);
+  return new Set(unshownOf(area, lines4, read6, shown8, lineHash).map(lineHash));
 }
 async function seenLinesOf(deps, area, notShownBy) {
   const hashes = (await deps.inboxes.lines(area) ?? []).map(lineHash);
   const unseen = await unseenLinesOf(deps, area);
-  const shown7 = notShownBy === void 0 ? /* @__PURE__ */ new Set() : await shownByOf(deps, area, notShownBy);
-  return new Set(hashes.filter((hash) => !unseen.has(hash) && !shown7.has(hash)));
+  const shown8 = notShownBy === void 0 ? /* @__PURE__ */ new Set() : await shownByOf(deps, area, notShownBy);
+  return new Set(hashes.filter((hash) => !unseen.has(hash) && !shown8.has(hash)));
 }
 async function shownByOf(deps, area, at2) {
   const lines4 = await deps.inboxes.lines(area) ?? [];
@@ -52859,7 +52460,7 @@ function countLines(lines4) {
   return lines4.filter((line) => line.trim() !== "").length;
 }
 function supersededIn(lines4, { keyOf: keyOf7, beforeMs }) {
-  const settled = /* @__PURE__ */ new Set();
+  const settled2 = /* @__PURE__ */ new Set();
   const superseded = /* @__PURE__ */ new Set();
   for (let index = lines4.length - 1; index >= 0; index -= 1) {
     const line = lines4[index] ?? "";
@@ -52868,10 +52469,10 @@ function supersededIn(lines4, { keyOf: keyOf7, beforeMs }) {
     if (key === void 0) {
       continue;
     }
-    if (settled.has(key)) {
+    if (settled2.has(key)) {
       superseded.add(index);
     } else if ((dateOf(line) ?? Number.POSITIVE_INFINITY) < beforeMs) {
-      settled.add(key);
+      settled2.add(key);
     }
   }
   return superseded;
@@ -53733,7 +53334,7 @@ function doneGroups(input) {
     if (task.source !== input.ownerMarker && goal !== void 0) {
       pushTo(byGoal, goal, task);
     } else {
-      pushTo(byKind, kindOf3(task, at2, input), task);
+      pushTo(byKind, kindOf2(task, at2, input), task);
     }
   }
   const groups = [];
@@ -53764,7 +53365,7 @@ function doneGroupTitle(group) {
       return "Other work";
   }
 }
-function kindOf3(task, doneAt, input) {
+function kindOf2(task, doneAt, input) {
   if (task.source === input.ownerMarker) {
     return "owner";
   }
@@ -54568,8 +54169,8 @@ function neededByText(task, tree) {
     return "";
   }
   const due = tree.effectiveDue(first.id);
-  const shown7 = due !== void 0 && tree.effectiveDue(task.id)?.from === (due.from ?? first.id);
-  const facts = due === void 0 || shown7 ? [first.owner] : [first.owner, `due ${showStored(due.due, tree.zone)}`];
+  const shown8 = due !== void 0 && tree.effectiveDue(task.id)?.from === (due.from ?? first.id);
+  const facts = due === void 0 || shown8 ? [first.owner] : [first.owner, `due ${showStored(due.due, tree.zone)}`];
   return ` \xB7 needed by ${first.id} (${facts.join(", ")})${rest.length > 0 ? ` +${rest.length}` : ""}`;
 }
 function aheadReason(row, next) {
@@ -54732,9 +54333,9 @@ function formatEvent(event, zone) {
   }
 }
 function historyLines(events2, zone, all) {
-  const shown7 = all ? events2 : events2.slice(-SHOWN_HISTORY_EVENTS);
-  const header = shown7.length === events2.length ? "history:" : `history (last ${shown7.length} of ${events2.length}; --history prints all):`;
-  return [header, ...shown7.map((event) => `  ${formatEvent(event, zone)}`)];
+  const shown8 = all ? events2 : events2.slice(-SHOWN_HISTORY_EVENTS);
+  const header = shown8.length === events2.length ? "history:" : `history (last ${shown8.length} of ${events2.length}; --history prints all):`;
+  return [header, ...shown8.map((event) => `  ${formatEvent(event, zone)}`)];
 }
 function featurePartsText(task, tree) {
   if (task.after.length === 0) {
@@ -54837,17 +54438,17 @@ function formatTaskTree(task, tree, titleChars, team2 = void 0, names2 = DEFAULT
   };
   return [...part("needs", down), ...part("needed by", up), formatNextMove(task, tree, team2)];
 }
-function branchLines(id, next, node, shown7, path) {
+function branchLines(id, next, node, shown8, path) {
   const indent = "  ".repeat(path.length);
   return next(id).flatMap((child) => {
     if (path.includes(child)) {
       return [`${indent}${child} (loop)`];
     }
-    if (shown7.has(child)) {
+    if (shown8.has(child)) {
       return [`${indent}${child} (shown above)`];
     }
-    shown7.add(child);
-    return [`${indent}${node(child)}`, ...branchLines(child, next, node, shown7, [...path, child])];
+    shown8.add(child);
+    return [`${indent}${node(child)}`, ...branchLines(child, next, node, shown8, [...path, child])];
   });
 }
 function formatNextMove(task, tree, team2 = void 0) {
@@ -56351,12 +55952,12 @@ function noticeOf(state, context, next, handover) {
   const { name } = context.session;
   const { text: text3, mark } = NEXT_TEXT[next](context);
   const finished = state.task === null ? "" : ` finished ${state.task} and`;
-  const warning3 = handoverWarning(handover, context.handoverPath, context.settings.handoverWarnBytes);
+  const warning4 = handoverWarning(handover, context.handoverPath, context.settings.handoverWarnBytes);
   return {
     kind: "notice",
     state: { ...state, noticed: true, transcript: context.transcript },
-    message: `${context.command}: ${name}${finished} wrote its handover; ${text3}${warning3 === null ? "" : `
-${context.command}: ${warning3}.`}`,
+    message: `${context.command}: ${name}${finished} wrote its handover; ${text3}${warning4 === null ? "" : `
+${context.command}: ${warning4}.`}`,
     title: context.settings.tabTitle ? `${sessionDisplay(context.session.team, name)}: ${mark}` : void 0,
     restart: next === "restart"
   };
@@ -56850,7 +56451,7 @@ function tabChangeOf(event, idle) {
     case "session-start":
       return event.start !== void 0 && OPENING_STARTS.has(event.start) ? "ready" : void 0;
     case "prompt":
-      return SLASH_COMMAND2.test(event.prompt ?? "") ? "ready" : "working";
+      return SLASH_COMMAND.test(event.prompt ?? "") ? "ready" : "working";
     case "tool-start":
       return event.call?.kind === "ask" ? "waiting" : void 0;
     case "permission-prompt":
@@ -56943,7 +56544,7 @@ function topicOf(reader, event, tail, fallback) {
   }
   return fallback;
 }
-var TAB_CIRCLES, TITLE_MAX_CHARS, HELPER_KINDS, KINDS3, OPENING_STARTS, SLASH_COMMAND2, DECISION_MARKER, DECISION_LINE, FENCE2, CONTROLS2;
+var TAB_CIRCLES, TITLE_MAX_CHARS, HELPER_KINDS, KINDS3, OPENING_STARTS, SLASH_COMMAND, DECISION_MARKER, DECISION_LINE, FENCE2, CONTROLS2;
 var init_status = __esm({
   "plugins/teamrig/dist/tabs/status.js"() {
     "use strict";
@@ -56960,7 +56561,7 @@ var init_status = __esm({
     HELPER_KINDS = /* @__PURE__ */ new Set(["helper", "workflow"]);
     KINDS3 = ["input"];
     OPENING_STARTS = /* @__PURE__ */ new Set(["new", "resumed", "cleared", "forked"]);
-    SLASH_COMMAND2 = /^\/[A-Za-z][\w:.-]*(\s|$)/;
+    SLASH_COMMAND = /^\/[A-Za-z][\w:.-]*(\s|$)/;
     DECISION_MARKER = "Decision needed:";
     DECISION_LINE = new RegExp(String.raw`^(?:\*\*|#{1,6} +)?${DECISION_MARKER}`);
     FENCE2 = /^ {0,3}(```|~~~)/;
@@ -56993,14 +56594,14 @@ function list(items) {
 }
 function shortList(items) {
   let text3 = "";
-  let shown7 = 0;
+  let shown8 = 0;
   for (const item of items) {
-    const next = shown7 === 0 ? item : `${text3}, ${item}`;
-    if (shown7 > 0 && next.length > LIST_MAX_CHARS) {
-      return `${text3} and ${items.length - shown7} more`;
+    const next = shown8 === 0 ? item : `${text3}, ${item}`;
+    if (shown8 > 0 && next.length > LIST_MAX_CHARS) {
+      return `${text3} and ${items.length - shown8} more`;
     }
     text3 = next;
-    shown7 += 1;
+    shown8 += 1;
   }
   return text3;
 }
@@ -57203,7 +56804,7 @@ function rulesTitleOf(rules2) {
 }
 function teamRulesPart(files2, used, command) {
   let part = "";
-  let shown7 = 0;
+  let shown8 = 0;
   for (const rules2 of files2) {
     const text3 = rules2.text.trim();
     if (text3 === "") {
@@ -57215,12 +56816,12 @@ function teamRulesPart(files2, used, command) {
 # ${title}
 `;
     const before = used + part.length + heading.length;
-    if (shown7 + text3.length <= TEAM_RULES_MAX_CHARS && before + text3.length <= CONTEXT_MAX_CHARS) {
+    if (shown8 + text3.length <= TEAM_RULES_MAX_CHARS && before + text3.length <= CONTEXT_MAX_CHARS) {
       part = `${part}${heading}${text3}`;
-      shown7 += text3.length;
+      shown8 += text3.length;
       continue;
     }
-    const room = Math.max(0, Math.min(TEAM_RULES_MAX_CHARS - shown7, CONTEXT_MAX_CHARS - before));
+    const room = Math.max(0, Math.min(TEAM_RULES_MAX_CHARS - shown8, CONTEXT_MAX_CHARS - before));
     const pointer = `
 
 ${title} are in ${rules2.path} (${text3.length} characters; this start has room for ${room}): read them now.`;
@@ -57410,7 +57011,7 @@ function inboxFindings(input) {
   });
 }
 function pointedByShare(teamRules) {
-  const shown7 = [];
+  const shown8 = [];
   let used = 0;
   const pointed = [];
   for (const rules2 of teamRules) {
@@ -57418,18 +57019,18 @@ function pointedByShare(teamRules) {
       continue;
     }
     if (used + rules2.chars <= TEAM_RULES_MAX_CHARS) {
-      shown7.push(rules2.path);
+      shown8.push(rules2.path);
       used += rules2.chars;
       continue;
     }
-    pointed.push({ path: rules2.path, chars: rules2.chars, shown: [...shown7], used });
+    pointed.push({ path: rules2.path, chars: rules2.chars, shown: [...shown8], used });
   }
   return pointed;
 }
 function rulesFindings(input) {
-  return pointedByShare(input.teamRules).map(({ path, chars, shown: shown7, used }) => ({
+  return pointedByShare(input.teamRules).map(({ path, chars, shown: shown8, used }) => ({
     kind: "rules-long",
-    detail: chars > TEAM_RULES_MAX_CHARS ? `${path} is ${chars} characters, more than the ${TEAM_RULES_MAX_CHARS} a session is shown at start, so sessions get only a pointer to it: shorten it to keep it in every session's context` : `${path} is ${chars} characters, but the team rules shown before it (${shown7.join(", ")}) take ${used} of the ${TEAM_RULES_MAX_CHARS} a session is shown at start, so sessions get only a pointer to it: shorten one of them`
+    detail: chars > TEAM_RULES_MAX_CHARS ? `${path} is ${chars} characters, more than the ${TEAM_RULES_MAX_CHARS} a session is shown at start, so sessions get only a pointer to it: shorten it to keep it in every session's context` : `${path} is ${chars} characters, but the team rules shown before it (${shown8.join(", ")}) take ${used} of the ${TEAM_RULES_MAX_CHARS} a session is shown at start, so sessions get only a pointer to it: shorten one of them`
   }));
 }
 function leadStartFindings(input) {
@@ -57612,8 +57213,8 @@ function kitHomeFindings({ kitHome, command }) {
 }
 function handoverFindings({ handovers: { files: files2, warnBytes }, roster }) {
   return files2.flatMap(({ session, path, bytes: bytes2 }) => {
-    const warning3 = handoverSizeWarning(bytes2, path, warnBytes);
-    return warning3 === null ? [] : [{ kind: "handover-long", detail: `${roster.nameOf(session) ?? session} (session ${session}): ${warning3}` }];
+    const warning4 = handoverSizeWarning(bytes2, path, warnBytes);
+    return warning4 === null ? [] : [{ kind: "handover-long", detail: `${roster.nameOf(session) ?? session} (session ${session}): ${warning4}` }];
   });
 }
 function quietHoursFindings({ budget: budget2, now, zone }) {
@@ -58402,8 +58003,8 @@ function finishedByAnotherSince(id, session, tasks, elsewhere, seen) {
   const other = elsewhere.get(id)?.task;
   return other !== void 0 && timeOf2(other.statusAt) > seen;
 }
-function isNews(task, session, tasks, elsewhere, zone) {
-  const seen = timeOf2(task.ownerSeenAt);
+function isNews(task, session, tasks, elsewhere, zone, seenBy = Number.NEGATIVE_INFINITY) {
+  const seen = Math.max(timeOf2(task.ownerSeenAt), seenBy);
   if (Math.max(timeOf2(task.assignedAt), timeOf2(task.priorityAt), timeOf2(task.statusAt)) > seen) {
     return true;
   }
@@ -58469,9 +58070,9 @@ function decideWake(input) {
   const worthy = worthyTasksOf(input);
   const known = worthy.map((task) => task.id);
   const none = { kind: "none" };
-  const settled = previous?.settled ?? NO_SETTLED_MOMENTS;
+  const settled2 = previous?.settled ?? NO_SETTLED_MOMENTS;
   if (previous?.tab !== tab) {
-    return { verdict: none, state: { tab, known, pending: void 0, lastWakeAt: previous?.lastWakeAt, settled } };
+    return { verdict: none, state: { tab, known, pending: void 0, lastWakeAt: previous?.lastWakeAt, settled: settled2 } };
   }
   const wasKnown = new Set(previous.known);
   const pendingIds = new Set(previous.pending?.ids ?? []);
@@ -58479,16 +58080,16 @@ function decideWake(input) {
   const fresh = worthy.filter((task) => !wasKnown.has(task.id) && isNews(task, session, tasks, elsewhere, input.zone));
   const due = [...kept2, ...fresh].sort(byUrgency);
   if (due.length === 0) {
-    return { verdict: none, state: { tab, known, pending: void 0, lastWakeAt: previous.lastWakeAt, settled } };
+    return { verdict: none, state: { tab, known, pending: void 0, lastWakeAt: previous.lastWakeAt, settled: settled2 } };
   }
   const since2 = kept2.length > 0 && previous.pending !== void 0 ? previous.pending.since : now;
   const gapEnd = previous.lastWakeAt === void 0 ? Number.NEGATIVE_INFINITY : previous.lastWakeAt + wakeGapMs(due, input.minGapMs, input.maxGapMs);
   const at2 = Math.max(since2 + input.batchMs, gapEnd);
   const ids = due.map((task) => task.id);
   if (now < at2) {
-    return { verdict: { kind: "later", at: at2, ids }, state: { tab, known, pending: { since: since2, ids }, lastWakeAt: previous.lastWakeAt, settled } };
+    return { verdict: { kind: "later", at: at2, ids }, state: { tab, known, pending: { since: since2, ids }, lastWakeAt: previous.lastWakeAt, settled: settled2 } };
   }
-  return { verdict: { kind: "wake", tasks: due }, state: { tab, known, pending: void 0, lastWakeAt: now, settled } };
+  return { verdict: { kind: "wake", tasks: due }, state: { tab, known, pending: void 0, lastWakeAt: now, settled: settled2 } };
 }
 function isPausedNow(facts) {
   return facts.paused && facts.burst === void 0;
@@ -58816,14 +58417,14 @@ async function wakeForRush(team2, target, task, line) {
   }
   return { kind: "woken", goal };
 }
-function rushWakeNote(wake, shown7, id) {
+function rushWakeNote(wake, shown8, id) {
   switch (wake.kind) {
     case "none":
       return void 0;
     case "woken":
-      return `NOTE ${shown7} is woken at once for ${id}: rush on ${wake.goal}`;
+      return `NOTE ${shown8} is woken at once for ${id}: rush on ${wake.goal}`;
     case "failed":
-      return `WARN ${shown7}'s wake for ${id} (rush on ${wake.goal}) could not be asked (${wake.error}): its line is posted; wake it with --wake now`;
+      return `WARN ${shown8}'s wake for ${id} (rush on ${wake.goal}) could not be asked (${wake.error}): its line is posted; wake it with --wake now`;
   }
 }
 var init_rush_asks = __esm({
@@ -60844,15 +60445,15 @@ function nextDayStartAt(dayStartUtc, now) {
   const latest = dayStartAt(dayStartUtc, now);
   return latest === void 0 ? void 0 : latest + MS_PER_DAY3;
 }
-function dayStartSettled(settled, dayStart) {
-  return settled !== void 0 && (settled >= dayStart || Math.floor(settled / MS_PER_DAY3) === Math.floor(dayStart / MS_PER_DAY3));
+function dayStartSettled(settled2, dayStart) {
+  return settled2 !== void 0 && (settled2 >= dayStart || Math.floor(settled2 / MS_PER_DAY3) === Math.floor(dayStart / MS_PER_DAY3));
 }
-function dueMoments(now, dayStart, burst2, settled) {
+function dueMoments(now, dayStart, burst2, settled2) {
   const due = [];
-  if (dayStart !== void 0 && dayStart <= now && !dayStartSettled(settled.dayStart, dayStart)) {
+  if (dayStart !== void 0 && dayStart <= now && !dayStartSettled(settled2.dayStart, dayStart)) {
     due.push({ kind: "day-start", at: dayStart });
   }
-  if (burst2 !== void 0 && burst2.at <= now && settled.burst !== burst2.at) {
+  if (burst2 !== void 0 && burst2.at <= now && settled2.burst !== burst2.at) {
     due.push({ kind: "burst", at: burst2.at, burst: burst2 });
   }
   return due;
@@ -60861,25 +60462,25 @@ function startableTasks(tasks, elsewhere, session, now, zone, parking, maxPriori
   const context = wakeContext(tasks, elsewhere, now, zone, parking, exemption, awake);
   return [...tasks.values()].filter((task) => isWakeWorthy(task, session, maxPriority, context)).sort(byUrgency);
 }
-function settle(settled, moments) {
-  return moments.reduce((kept2, moment) => moment.kind === "day-start" ? { ...kept2, dayStart: moment.at } : { ...kept2, burst: moment.at }, settled);
+function settle(settled2, moments) {
+  return moments.reduce((kept2, moment) => moment.kind === "day-start" ? { ...kept2, dayStart: moment.at } : { ...kept2, burst: moment.at }, settled2);
 }
 function decideDayStart(input) {
   const { due, lastTurnAt, rest, now, login } = input;
   const hadTurn = (moment) => lastTurnAt !== void 0 && lastTurnAt >= moment.at;
-  const settled = settle(input.settled, due.filter(hadTurn));
+  const settled2 = settle(input.settled, due.filter(hadTurn));
   const open5 = due.filter((moment) => !hadTurn(moment));
   if (open5.length === 0 || rest.quiet || rest.held || input.startable.length === 0 || login.kind === "expired") {
-    return { verdict: { kind: "none" }, settled };
+    return { verdict: { kind: "none" }, settled: settled2 };
   }
   const gapEnd = input.lastWakeAt === void 0 ? Number.NEGATIVE_INFINITY : input.lastWakeAt + input.minGapMs;
   if (now < gapEnd) {
-    return { verdict: { kind: "later", at: gapEnd }, settled };
+    return { verdict: { kind: "later", at: gapEnd }, settled: settled2 };
   }
   if (login.kind === "probing") {
-    return { verdict: { kind: "later", at: login.recheckAt }, settled };
+    return { verdict: { kind: "later", at: login.recheckAt }, settled: settled2 };
   }
-  return { verdict: { kind: "wake", moments: open5, tasks: input.startable }, settled: settle(settled, open5) };
+  return { verdict: { kind: "wake", moments: open5, tasks: input.startable }, settled: settle(settled2, open5) };
 }
 function momentLine(moment, name, zone) {
   return moment.kind === "day-start" ? `The day started at ${zone.clock(new Date(moment.at))} and this tab has had no turn since.` : `The lead started ${burstText(moment.burst, [name], zone, moment.burst.dailyPct)}`;
@@ -61064,14 +60665,14 @@ function unknownGoalFlags(tasks, recorded) {
     return [];
   }
   const tags = [...recorded].sort();
-  const shown7 = tags.length > SHOWN_GOAL_TAGS ? `${tags.slice(0, SHOWN_GOAL_TAGS).join(", ")} and ${tags.length - SHOWN_GOAL_TAGS} more` : tags.join(", ");
+  const shown8 = tags.length > SHOWN_GOAL_TAGS ? `${tags.slice(0, SHOWN_GOAL_TAGS).join(", ")} and ${tags.length - SHOWN_GOAL_TAGS} more` : tags.join(", ");
   return [...tasks].flatMap((task) => {
     const unknown = ACTIVE_STATUSES.includes(task.status) ? task.goals.filter((goal) => !recorded.has(goal)) : [];
     return unknown.length === 0 ? [] : [
       {
         kind: "UNKNOWN-GOAL",
         task,
-        detail: `goal ${unknown.join(", ")} has no goal record (recorded: ${shown7}): update ${task.id} --goals with a recorded one, or record it (goal add)`
+        detail: `goal ${unknown.join(", ")} has no goal record (recorded: ${shown8}): update ${task.id} --goals with a recorded one, or record it (goal add)`
       }
     ];
   });
@@ -61810,8 +61411,8 @@ var init_similar_tasks = __esm({
 });
 
 // plugins/teamrig/dist/cli/card-texts.js
-async function withDescriptions(snapshot, history, shown7) {
-  const cut7 = [...snapshot.state.tasks.values()].filter((task) => task.descriptionCut !== null && shown7(task));
+async function withDescriptions(snapshot, history, shown8) {
+  const cut7 = [...snapshot.state.tasks.values()].filter((task) => task.descriptionCut !== null && shown8(task));
   if (cut7.length === 0) {
     return snapshot;
   }
@@ -62590,10 +62191,10 @@ function stopgapFlags(tags, tasks, zone) {
     if (task === void 0 || task.status !== "done" && task.status !== "dropped") {
       return [];
     }
-    const shown7 = at2.slice(0, MAX_PLACES_SHOWN).join(", ");
+    const shown8 = at2.slice(0, MAX_PLACES_SHOWN).join(", ");
     const more = at2.length > MAX_PLACES_SHOWN ? ` and ${at2.length - MAX_PLACES_SHOWN} more` : "";
     const ask3 = task.status === "done" ? "remove the stopgap" : "replace the task or keep the stopgap by a decision";
-    return [{ kind: "STOPGAP-DONE", task, detail: `tagged in ${shown7}${more}; ${ask3}` }];
+    return [{ kind: "STOPGAP-DONE", task, detail: `tagged in ${shown8}${more}; ${ask3}` }];
   });
   return flags.sort((a, b) => byPlanOrder(a.task, b.task, zone));
 }
@@ -62744,7 +62345,7 @@ function namesRead(pattern, text3) {
   return Array.from(text3.matchAll(pattern), (match) => match[1] ?? "");
 }
 function envReads({ name, text: text3 }) {
-  const shell4 = JS_FILE.test(name) ? [...namesRead(UNBRACED_SHELL_READS, text3), ...shellBraceReads(text3)] : namesRead(SHELL_READS2, text3);
+  const shell4 = JS_FILE.test(name) ? [...namesRead(UNBRACED_SHELL_READS, text3), ...shellBraceReads(text3)] : namesRead(SHELL_READS, text3);
   return [...shell4, ...LANGUAGE_READS.flatMap((pattern) => namesRead(pattern, text3))];
 }
 function readsSecretEnv(script3) {
@@ -62791,7 +62392,7 @@ function grantGaps(text3, scripts) {
   }
   return gaps;
 }
-var GRANT_KINDS, SCRIPT_FILE, SPEC_FILE, GRANTS_LINE, SECRET_SEGMENTS, SHELL_READS2, UNBRACED_SHELL_READS, LANGUAGE_READS, JS_FILE, KEYCHAIN_READS, DETECTORS;
+var GRANT_KINDS, SCRIPT_FILE, SPEC_FILE, GRANTS_LINE, SECRET_SEGMENTS, SHELL_READS, UNBRACED_SHELL_READS, LANGUAGE_READS, JS_FILE, KEYCHAIN_READS, DETECTORS;
 var init_grants = __esm({
   "plugins/teamrig/dist/skills/grants.js"() {
     "use strict";
@@ -62801,7 +62402,7 @@ var init_grants = __esm({
     SPEC_FILE = /\.(?:test|spec)\.[cm]?[jt]s$|^test_[^/]*\.py$|_test\.py$/;
     GRANTS_LINE = /^Grants:[ \t]*(.*)$/gm;
     SECRET_SEGMENTS = /* @__PURE__ */ new Set(["KEY", "KEYS", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "PASS", "CREDENTIAL", "CREDENTIALS", "URI"]);
-    SHELL_READS2 = /\$(?:env:)?\{?([A-Z][A-Z0-9_]*)/g;
+    SHELL_READS = /\$(?:env:)?\{?([A-Z][A-Z0-9_]*)/g;
     UNBRACED_SHELL_READS = /\$(?:env:)?([A-Z][A-Z0-9_]*)/g;
     LANGUAGE_READS = [
       /\bprocess\.env\.([A-Za-z_][A-Za-z0-9_]*)/g,
@@ -71158,70 +70759,797 @@ var init_inputs = __esm({
   }
 });
 
-// plugins/teamrig/dist/core/host-id.js
-import { join as join53 } from "node:path";
-function hostIdFile(kitHome) {
-  return join53(kitHome, HOST_ID_FILE);
+// plugins/teamrig/dist/owner-acts/claims.js
+function configSet(words) {
+  const [path, text3] = words;
+  if (words.length !== 2 || path === void 0 || text3 === void 0)
+    return void 0;
+  return { kind: "settings", sets: [{ path, text: text3 === UNSET_WORD ? void 0 : text3 }] };
 }
-async function readHostId(files2, kitHome, newHex) {
-  const path = hostIdFile(kitHome);
-  const existing2 = await files2.read(path);
-  if (existing2 !== void 0) {
-    return checkedHostId(existing2, path);
+function quietSets(value) {
+  if (value === "off") {
+    return ["startUtc", "endUtc", "action"].map((key) => ({ path: `budget.quietHours.${key}`, text: void 0 }));
   }
-  const made = newHex();
-  if (!HOST_ID2.test(made)) {
-    throw new Error(`a new host id must be 32 lowercase hex digits, not "${made}"`);
-  }
-  if (await files2.createExclusive(path, `${made}
-`)) {
-    return made;
-  }
-  const winner = await files2.read(path);
-  if (winner === void 0) {
-    throw new Error(`${path} was made by another run and is gone again`);
-  }
-  return checkedHostId(winner, path);
+  const parts2 = value.split("-");
+  const [startUtc, endUtc] = parts2;
+  if (parts2.length !== 2 || startUtc === void 0 || endUtc === void 0 || startUtc === "" || endUtc === "")
+    return void 0;
+  return [
+    { path: "budget.quietHours.startUtc", text: startUtc },
+    { path: "budget.quietHours.endUtc", text: endUtc }
+  ];
 }
-function checkedHostId(text3, path) {
-  const id = text3.trim();
-  if (!HOST_ID2.test(id)) {
-    throw new Error(`${path} does not hold a host id (32 lowercase hex digits); fix or remove it by hand`);
+function budgetSetup(words) {
+  const seen = /* @__PURE__ */ new Set();
+  let enabled = true;
+  const sets = [];
+  for (let index = 0; index < words.length; index += 1) {
+    const flag4 = words[index];
+    if (flag4 === void 0 || seen.has(flag4))
+      return void 0;
+    seen.add(flag4);
+    if (flag4 === "--off") {
+      enabled = false;
+      continue;
+    }
+    const value = words[index + 1];
+    if (value === void 0)
+      return void 0;
+    index += 1;
+    if (flag4 === "--quiet") {
+      const quiet2 = quietSets(value);
+      if (quiet2 === void 0)
+        return void 0;
+      sets.push(...quiet2);
+      continue;
+    }
+    const path = BUDGET_FLAGS.get(flag4);
+    if (path === void 0)
+      return void 0;
+    sets.push({ path, text: value });
   }
-  return id;
+  return { kind: "settings", sets: [{ path: "budget.enabled", text: enabled ? "true" : "false" }, ...sets] };
 }
-var HOST_ID_FILE, HOST_ID2;
-var init_host_id = __esm({
-  "plugins/teamrig/dist/core/host-id.js"() {
+function rolesGrant(words) {
+  const [role, holderFlag, holder, commandsFlag, commands] = words;
+  if (role === void 0 || holderFlag !== "--holder" || holder === void 0)
+    return void 0;
+  if (words.length === 3)
+    return { kind: "grant", role, holder, commands: [] };
+  if (words.length !== 5 || commandsFlag !== "--commands" || commands === void 0)
+    return void 0;
+  return { kind: "grant", role, holder, commands: commands.split(",") };
+}
+function rolesRevoke(words) {
+  const [role, holderFlag, holder] = words;
+  if (role === void 0)
+    return void 0;
+  if (words.length === 1)
+    return { kind: "revoke", role, holder: void 0 };
+  if (words.length !== 3 || holderFlag !== "--holder" || holder === void 0)
+    return void 0;
+  return { kind: "revoke", role, holder };
+}
+function ownerActChange(act) {
+  const [command, verb, ...rest] = act;
+  if (command === "config" && verb === "set")
+    return configSet(rest);
+  if (command === "budget" && verb === "setup")
+    return budgetSetup(rest);
+  if (command === "roles" && verb === "grant")
+    return rolesGrant(rest);
+  if (command === "roles" && verb === "revoke")
+    return rolesRevoke(rest);
+  return void 0;
+}
+var UNSET_WORD, BUDGET_FLAGS;
+var init_claims = __esm({
+  "plugins/teamrig/dist/owner-acts/claims.js"() {
     "use strict";
-    HOST_ID_FILE = "host-id";
-    HOST_ID2 = /^[0-9a-f]{32}$/u;
+    UNSET_WORD = "--unset";
+    BUDGET_FLAGS = /* @__PURE__ */ new Map([
+      ["--over", "budget.overAction"],
+      ["--escalate", "budget.escalate"],
+      ["--quiet-action", "budget.quietHours.action"]
+    ]);
   }
 });
 
-// plugins/teamrig/dist/owner-proof/enrolment.js
-import { createHash as createHash13 } from "node:crypto";
-function enrolmentText(pins, at2) {
-  const keys = pins.map((pin) => ({ keyId: pin.keyId, algorithm: pin.algorithm, publicKeySha256: createHash13("sha256").update(pin.publicKeyPem).digest("hex") }));
-  return `${JSON.stringify({ v: ENROLMENT_RECORD_VERSION, firstSeen: new Date(at2).toISOString(), keys })}
-`;
+// plugins/teamrig/dist/config/setting-edit.js
+function settingValueOf(row, text3) {
+  if (row.type === "array") {
+    const items = listItemsOf(text3);
+    if (!items.ok) {
+      return { ok: false, problem: `${row.path} takes a list: ${items.problem}` };
+    }
+    const values = [];
+    for (const item of items.value) {
+      const value = scalarOf({ path: row.path, type: row.items ?? "string" }, item);
+      if (!value.ok) {
+        return value;
+      }
+      values.push(value.value);
+    }
+    return { ok: true, value: values };
+  }
+  return scalarOf(row, text3);
 }
-async function enrolmentOnRecord(files2, path) {
-  return await files2.read(path) !== void 0;
+function listItemsOf(text3) {
+  const trimmed2 = text3.trim();
+  if (!trimmed2.startsWith("[")) {
+    return { ok: true, value: trimmed2 === "" ? [] : trimmed2.split(",").map((item) => item.trim()) };
+  }
+  let parsed15;
+  try {
+    parsed15 = JSON.parse(trimmed2);
+  } catch {
+    return { ok: false, problem: `${text3} is not a JSON array` };
+  }
+  if (!Array.isArray(parsed15)) {
+    return { ok: false, problem: `${text3} is not a JSON array` };
+  }
+  return { ok: true, value: parsed15.map((item) => typeof item === "string" ? item : JSON.stringify(item)) };
 }
-async function enrolmentRecorded(deps, pins) {
-  if (await enrolmentOnRecord(deps.files, deps.path))
-    return true;
-  if (pins.length === 0)
-    return false;
-  await deps.files.createExclusive(deps.path, enrolmentText(pins, deps.now()));
-  return true;
+function scalarOf(row, text3) {
+  const typed = typedOf(row.type, text3);
+  const choice = row.enum === void 0 ? typed : row.enum.find((one) => one === typed || choiceText(one) === text3);
+  if (choice === void 0) {
+    return typed === void 0 ? { ok: false, problem: `${row.path} takes ${articleOf(row.type)} ${row.type}, not ${JSON.stringify(text3)}` } : { ok: false, problem: `${row.path} takes one of ${(row.enum ?? []).map((one) => JSON.stringify(one)).join(", ")}, not ${JSON.stringify(text3)}` };
+  }
+  if (typeof choice === "number" && (row.min !== void 0 && choice < row.min || row.max !== void 0 && choice > row.max)) {
+    return { ok: false, problem: `${row.path} takes ${boundsText(row.min, row.max)}, not ${text3}` };
+  }
+  return { ok: true, value: choice };
 }
-var ENROLMENT_RECORD_VERSION;
-var init_enrolment = __esm({
-  "plugins/teamrig/dist/owner-proof/enrolment.js"() {
+function choiceText(choice) {
+  return typeof choice === "string" ? choice : JSON.stringify(choice);
+}
+function typedOf(type, text3) {
+  switch (type) {
+    case "string":
+      return text3;
+    case "boolean":
+      return text3 === "true" ? true : text3 === "false" ? false : void 0;
+    case "integer":
+      return /^-?\d+$/.test(text3.trim()) ? Number(text3) : void 0;
+    case "number": {
+      const value = text3.trim() === "" ? Number.NaN : Number(text3);
+      return Number.isFinite(value) ? value : void 0;
+    }
+    default:
+      return void 0;
+  }
+}
+function articleOf(type) {
+  return /^[aeiou]/.test(type) ? "an" : "a";
+}
+function boundsText(min, max) {
+  if (min !== void 0 && max !== void 0) {
+    return `${min} to ${max}`;
+  }
+  return min !== void 0 ? `${min} or more` : `${max ?? ""} or less`;
+}
+function settingAt(file2, path) {
+  let node = file2;
+  for (const key of path.split(".")) {
+    if (!isRecord(node)) {
+      return void 0;
+    }
+    node = node[key];
+  }
+  return node;
+}
+function withSetting(file2, path, value) {
+  const [key, ...rest] = path.split(".");
+  if (key === void 0) {
+    return file2;
+  }
+  if (rest.length === 0) {
+    return value === void 0 ? withoutKey2(file2, key) : { ...file2, [key]: value };
+  }
+  const below2 = file2[key];
+  const child = withSetting(isRecord(below2) ? below2 : {}, rest.join("."), value);
+  return Object.keys(child).length === 0 && value === void 0 ? withoutKey2(file2, key) : { ...file2, [key]: child };
+}
+function withoutKey2(record, key) {
+  return Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
+}
+var init_setting_edit = __esm({
+  "plugins/teamrig/dist/config/setting-edit.js"() {
     "use strict";
-    ENROLMENT_RECORD_VERSION = 1;
+    init_guards();
+  }
+});
+
+// plugins/teamrig/dist/config/lead-keys.js
+var LEAD_KEYS;
+var init_lead_keys = __esm({
+  "plugins/teamrig/dist/config/lead-keys.js"() {
+    "use strict";
+    LEAD_KEYS = /* @__PURE__ */ new Set([
+      "messages.maxLines",
+      "messages.coldAfterMinutes",
+      "register.goalPattern",
+      "register.goals",
+      "register.maxTitle",
+      "register.maxText",
+      "register.requireDescription",
+      "register.raiseWaitedOn",
+      "register.similarThreshold",
+      "register.requireEvidenceOnDone",
+      "register.requireSkillOnDone",
+      "register.requireNoteOn",
+      "register.requireFollowupsOn",
+      "register.autoArchive",
+      "register.requireDecisionCard",
+      "register.requireProofOnVerifying",
+      "register.verifyGate",
+      "register.maxVerifying",
+      "register.maxReparks",
+      "register.check.staleAfterHours",
+      "register.check.caseDraftAfterHours",
+      "register.check.notPickedUpAfterHours",
+      "register.check.blockerOpenAfterHours",
+      "register.check.prioritySkipAfterHours",
+      "register.check.maxSelfMadePerDay",
+      "register.check.goalProgressDays",
+      "register.check.overSizeMultiple",
+      "register.check.leftoverBranches",
+      "register.check.weekLengthDays",
+      "register.check.stopgapFiles",
+      "register.review.mode",
+      "register.review.requireOn",
+      "register.review.hintPattern",
+      "skills.sharedPrefix",
+      "skills.maxDescriptionWords",
+      "skills.maxPerArea",
+      "skills.maxVerifiedAgeDays",
+      "skills.otherAreas",
+      "contextFiles.maxClaudeMdChars",
+      "contextFiles.maxMemoryIndexChars",
+      "contextFiles.maxSkillListingChars",
+      "contextFiles.maxSessionListsChars",
+      "memory.auditDays",
+      "memory.procedureReads",
+      "lock.ttlMs",
+      "lock.pollMs",
+      "lock.waitMs",
+      "commits.maxLines",
+      "commits.maxFiles",
+      "commits.largeCommitTrailer",
+      "commits.testPatterns",
+      "commits.sourcePatterns",
+      "commits.stamp",
+      "commits.coAuthor",
+      "delivery.checkTimeoutSeconds",
+      "delivery.freezes.maxMinutes",
+      "delivery.stablePeriods.settleMinutes",
+      "delivery.stablePeriods.assumedDeployMinutes",
+      "delivery.stablePeriods.minMinutes",
+      "delivery.wait.pollSeconds",
+      "delivery.wait.maxMinutes",
+      "delivery.schedule.resetBlackoutHours",
+      "delivery.schedule.queueCutoffUtc",
+      "loops.chainNudgeAt",
+      "wake.enabled",
+      "wake.priority",
+      "wake.batchSeconds",
+      "wake.minGapMinutes",
+      "wake.maxGapMinutes",
+      "wake.pileUpTasks",
+      "wake.pileUpHours",
+      "wake.dayStartUtc",
+      "tests.maxFailureChars",
+      "tests.idleStopSeconds",
+      "github.repos",
+      "github.watcher",
+      "github.closedDays",
+      "github.probeSeconds",
+      "github.similarThreshold",
+      "github.acceptLabel",
+      "sync.scope.all",
+      "sync.scope.assigned",
+      "sync.scope.labels",
+      "sync.maxOpen",
+      "sync.maxNewPerSync",
+      "decisions.batchTimesUtc",
+      "decisions.batchAt",
+      "tabStatus.enabled",
+      "autoUpdate.suggestedChannel",
+      "needsYou.enabled",
+      "needsYou.kinds",
+      "needsYou.osToast",
+      "meeting.panel.enabled",
+      "meeting.spotlight.enabled",
+      "meeting.spotlight.dim",
+      "meeting.spotlight.breakthroughSeconds",
+      "meeting.statusLine.enabled",
+      "meeting.statusLine.colour",
+      "meeting.statusLine.heldText",
+      "turnLog.enabled",
+      "turnLog.keepHours",
+      "replies.targetHours.security",
+      "replies.targetHours.bug",
+      "replies.targetHours.pull",
+      "replies.targetHours.comment",
+      "replies.targetHours.feature",
+      "replies.activeTargetHours",
+      "replies.activeDays",
+      "replies.contributors",
+      "meetingNotices.enabled",
+      "meetingNotices.beforeMinutes",
+      "meetingNotices.atStart",
+      "meetingNotices.missedAfterMinutes",
+      "meetingNotices.osToast",
+      "meetingNotices.tabToast",
+      "meetingNotices.leadInbox",
+      "open.terminal",
+      "open.teamWindow",
+      "ui.mode",
+      "statusLine.folder",
+      "statusLine.branch",
+      "statusLine.pace",
+      "priorities.classes",
+      "priorities.roadmapClass",
+      "priorities.maintenanceClass",
+      "priorities.defaultClass",
+      "priorities.maxActiveKeyResults",
+      "priorities.slicesPerSession",
+      "priorities.maxOwnerDecisions",
+      "priorities.score.rankValues",
+      "priorities.score.roadmapUnranked",
+      "priorities.score.maintenanceValue",
+      "priorities.score.maintenanceBug",
+      "priorities.score.maintenanceCritical",
+      "priorities.score.improvementsValue",
+      "priorities.score.overdueValue",
+      "priorities.score.dueSoonValue",
+      "priorities.score.dueSoonDays",
+      "priorities.score.unblocksShare",
+      "priorities.score.ownerOrderValues",
+      "priorities.score.defaultSizePct",
+      "priorities.score.minSizePct",
+      "priorities.expedite.critical",
+      "priorities.expedite.ownerP1",
+      "priorities.startHold.mode",
+      "priorities.startHold.maxInProgress",
+      "priorities.leaderWaitMinutes",
+      "priorities.parkAfterDays",
+      "priorities.plannedTargetPct",
+      "priorities.improvementsDay",
+      "refresh.enabled",
+      "refresh.autoRestart",
+      "refresh.contextTokens",
+      "refresh.everyTasks",
+      "refresh.everyTasksMinTokens",
+      "refresh.tabTitle",
+      "refresh.restartDelaySeconds",
+      "refresh.holdAfterActivityMinutes",
+      "refresh.countdownSeconds",
+      "refresh.helperHoldMaxMinutes",
+      "refresh.helperHoldAction",
+      "refresh.compactCeilingTokens",
+      "refresh.handoverMaxBytes",
+      "refresh.handoverWarnBytes",
+      "hiring.reviewDays",
+      "hiring.resumeMaxTokens",
+      "hiring.resumeMaxIdleDays",
+      "hiring.scaleOut.windowDays",
+      "hiring.scaleOut.minDone",
+      "hiring.scaleOut.topPriorities"
+    ]);
+  }
+});
+
+// plugins/teamrig/dist/config/settings.js
+import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
+function settingRows(schema, raw, issues, leadKeys = LEAD_KEYS) {
+  const rows = [];
+  eachSetting(schema, raw, (path, group, node, written3) => rows.push(rowOf3(path, group, node, written3, issues, leadKeys)));
+  return rows;
+}
+function settingNodes(schema) {
+  const nodes = /* @__PURE__ */ new Map();
+  eachSetting(schema, {}, (path, _group, node) => nodes.set(path, node));
+  return nodes;
+}
+function definitionsOf(schema) {
+  return isRecord(schema["$defs"]) ? schema["$defs"] : {};
+}
+function eachSetting(schema, raw, visit) {
+  const definitions = definitionsOf(schema);
+  const walk4 = (properties, parent, group, values) => {
+    for (const [key, child] of Object.entries(properties)) {
+      const path = parent === "" ? key : `${parent}.${key}`;
+      const node = resolvedNode(child, definitions);
+      if (node === void 0 || SKIPPED_KEYS.has(path)) {
+        continue;
+      }
+      const top = group ?? key;
+      const nested = isRecord(node["properties"]) ? node["properties"] : void 0;
+      if (node["type"] === "object" && nested !== void 0 && Object.keys(nested).length > 0) {
+        const below2 = values[key];
+        walk4(nested, path, top, isRecord(below2) ? below2 : {});
+        continue;
+      }
+      visit(path, top, node, values[key]);
+    }
+  };
+  if (isRecord(schema["properties"])) {
+    walk4(schema["properties"], "", void 0, raw);
+  }
+}
+function rowsUnder(rows, path) {
+  return rows.filter((row) => row.path === path || row.path.startsWith(`${path}.`));
+}
+function entryRows(schema, raw, issues, path) {
+  const definitions = definitionsOf(schema);
+  const parts2 = path.split(".");
+  const group = parts2[0] ?? path;
+  let node = { type: "object", properties: isRecord(schema["properties"]) ? schema["properties"] : {} };
+  let value = raw;
+  let throughEntry = false;
+  for (const part of parts2) {
+    const properties = node !== void 0 && isRecord(node["properties"]) ? node["properties"] : {};
+    const entry = node === void 0 ? void 0 : node["additionalProperties"];
+    const values = isRecord(value) ? value : {};
+    if (Object.hasOwn(properties, part)) {
+      node = resolvedNode(properties[part], definitions);
+    } else if (isRecord(entry) && Object.hasOwn(values, part)) {
+      node = resolvedNode(entry, definitions);
+      throughEntry = true;
+    } else {
+      return [];
+    }
+    value = values[part];
+  }
+  if (!throughEntry || node === void 0) {
+    return [];
+  }
+  const rows = [];
+  const walk4 = (at2, here, written3) => {
+    const nested = isRecord(here["properties"]) ? here["properties"] : void 0;
+    if (here["type"] !== "object" || nested === void 0 || Object.keys(nested).length === 0) {
+      rows.push(rowOf3(at2, group, here, written3, issues, /* @__PURE__ */ new Set(), ENTRY_NOTE));
+      return;
+    }
+    const values = isRecord(written3) ? written3 : {};
+    for (const [key, child] of Object.entries(nested)) {
+      const resolved2 = resolvedNode(child, definitions);
+      if (resolved2 !== void 0) {
+        walk4(`${at2}.${key}`, resolved2, values[key]);
+      }
+    }
+  };
+  walk4(path, node, value);
+  return rows;
+}
+function rowOf3(path, group, node, written3, issues, leadKeys, unlisted = UNLISTED_NOTE) {
+  const fallback = node["default"];
+  const value = written3 === void 0 ? fallback : written3;
+  const anyOf = anyOfChoices(node);
+  const choices = anyOf ?? (Array.isArray(node["enum"]) ? node["enum"] : void 0);
+  const type = typeOf2(anyOf === void 0 ? node : { enum: anyOf });
+  const items = isRecord(node["items"]) ? typeOf2(node["items"]) : void 0;
+  const gatedBy = gateOf3(path);
+  const readOnly = gatedBy !== void 0 && !ROSTER_KEYS.has(group) ? `owner gate: ${gatedBy}` : readOnlyNote(path, group, type, items) ?? (leadKeys.has(path) ? void 0 : unlisted);
+  const problem = issues.find((issue) => isAtOrUnder(issue.path, path));
+  return {
+    path,
+    group,
+    type,
+    ...items === void 0 ? {} : { items },
+    ...choices === void 0 ? {} : { enum: choices },
+    ...boundsOf(node),
+    ...value === void 0 ? {} : { value },
+    ...fallback === void 0 ? {} : { default: fallback },
+    isDefault: written3 === void 0 || isDeepStrictEqual2(written3, fallback),
+    meaning: typeof node["description"] === "string" ? node["description"] : "",
+    editable: readOnly === void 0,
+    ...gatedBy === void 0 ? {} : { gatedBy },
+    ...readOnly === void 0 ? {} : { readOnly },
+    ...problem === void 0 ? {} : { problem: problem.message }
+  };
+}
+function readOnlyNote(path, group, type, items) {
+  if (ROSTER_KEYS.has(group)) {
+    return ROSTER_NOTE;
+  }
+  if (path === "configVersion") {
+    return VERSION_NOTE;
+  }
+  if (FOLDER_KEYS.has(path)) {
+    return FOLDER_NOTE;
+  }
+  if (isStructure(type, items)) {
+    return STRUCTURE_NOTE;
+  }
+  return void 0;
+}
+function isStructure(type, items) {
+  return type === "object" || type === "array" && (items === "object" || items === "array");
+}
+function isOwnerSettable(row) {
+  return row.gatedBy !== void 0 && row.readOnly === `owner gate: ${row.gatedBy}` && !isStructure(row.type, row.items);
+}
+function isOwnerOnly(row) {
+  return row.readOnly === UNLISTED_NOTE || row.gatedBy !== void 0 && row.readOnly === `owner gate: ${row.gatedBy}`;
+}
+function resolvedNode(node, definitions) {
+  if (!isRecord(node)) {
+    return void 0;
+  }
+  const ref = node["$ref"];
+  if (typeof ref !== "string") {
+    return node;
+  }
+  const target = definitions[ref.replace(/^#\/\$defs\//, "")];
+  return isRecord(target) ? { ...target, ...node } : node;
+}
+function anyOfChoices(node) {
+  const branches = node["anyOf"];
+  if (!Array.isArray(branches) || branches.length === 0) {
+    return void 0;
+  }
+  const choices = [];
+  for (const branch of branches) {
+    const values = branchChoices(branch);
+    if (values === void 0) {
+      return void 0;
+    }
+    choices.push(...values.filter((value) => !choices.includes(value)));
+  }
+  return choices;
+}
+function branchChoices(branch) {
+  if (!isRecord(branch)) {
+    return void 0;
+  }
+  const values = branch["enum"];
+  if (values === void 0) {
+    return branch["type"] === "boolean" ? [true, false] : void 0;
+  }
+  return Array.isArray(values) && values.length > 0 && values.every(isPlainValue) ? values : void 0;
+}
+function isPlainValue(value) {
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+}
+function typeOf2(node) {
+  const stated = node["type"];
+  if (typeof stated === "string") {
+    return stated;
+  }
+  const choices = node["enum"];
+  if (Array.isArray(choices) && choices.length > 0) {
+    const kinds = new Set(choices.map((choice) => Number.isInteger(choice) ? "integer" : typeof choice));
+    return kinds.size === 1 ? [...kinds][0] ?? "string" : "string";
+  }
+  return "object";
+}
+function boundsOf(node) {
+  const min = node["minimum"];
+  const max = node["maximum"];
+  return { ...typeof min === "number" ? { min } : {}, ...typeof max === "number" ? { max } : {} };
+}
+function isAtOrUnder(issuePath, path) {
+  return issuePath === path || issuePath.startsWith(`${path}.`) || issuePath.startsWith(`${path}[`);
+}
+var FOLDER_KEYS, FOLDER_NOTE, UNLISTED_NOTE, ROSTER_KEYS, ROSTER_NOTE, VERSION_NOTE, STRUCTURE_NOTE, ENTRY_NOTE, SKIPPED_KEYS;
+var init_settings = __esm({
+  "plugins/teamrig/dist/config/settings.js"() {
+    "use strict";
+    init_guards();
+    init_lead_keys();
+    init_gates();
+    FOLDER_KEYS = /* @__PURE__ */ new Set(["paths.state", "paths.inbox", "paths.skills", "delivery.dir", "refresh.handoverDir"]);
+    FOLDER_NOTE = "a folder teamrig keeps records in: set it when the team is made, or in config.json";
+    UNLISTED_NOTE = "not on the list of keys the lead may set: the owner decides it, in config.json";
+    ROSTER_KEYS = /* @__PURE__ */ new Set(["team", "sessions", "names", "leads", "roles"]);
+    ROSTER_NOTE = "the roster: changed only by teamrig hire, retire, rename, promote and demote";
+    VERSION_NOTE = "the config format: teamrig config migrate writes it";
+    STRUCTURE_NOTE = "a list of records or a map: edit it in config.json or with its own command";
+    ENTRY_NOTE = "an entry of a map: edit it in config.json or with its own command";
+    SKIPPED_KEYS = /* @__PURE__ */ new Set(["$schema"]);
+  }
+});
+
+// plugins/teamrig/dist/owner-acts/gate-check.js
+import { isDeepStrictEqual as isDeepStrictEqual3 } from "node:util";
+function signedOf(changes4) {
+  const settings = /* @__PURE__ */ new Map();
+  const roles = /* @__PURE__ */ new Map();
+  for (const change2 of changes4) {
+    switch (change2.kind) {
+      case "settings":
+        for (const set4 of change2.sets)
+          settings.set(set4.path, set4.text);
+        break;
+      case "grant": {
+        const role = roles.get(change2.role) ?? { holders: /* @__PURE__ */ new Set(), commands: /* @__PURE__ */ new Set() };
+        if (change2.holder === TEAM_HOLDER)
+          role.holders.clear();
+        role.holders.add(change2.holder);
+        for (const command of change2.commands)
+          role.commands.add(command);
+        roles.set(change2.role, role);
+        break;
+      }
+      case "revoke": {
+        const role = roles.get(change2.role);
+        if (change2.holder === void 0 || role === void 0) {
+          roles.delete(change2.role);
+          break;
+        }
+        role.holders.delete(change2.holder);
+        if (role.holders.size === 0)
+          roles.delete(change2.role);
+        break;
+      }
+    }
+  }
+  return { settings, roles };
+}
+function shown4(value) {
+  return value === void 0 ? "unset" : JSON.stringify(value);
+}
+function expectedOf(row, text3) {
+  if (text3 === void 0)
+    return { value: row.default };
+  const typed = settingValueOf(row, text3);
+  return typed.ok ? { value: typed.value } : void 0;
+}
+function settingFindings(rows, settings) {
+  const findings = [];
+  for (const row of rows) {
+    if (!isOwnerSettable(row))
+      continue;
+    const expected = settings.has(row.path) ? expectedOf(row, settings.get(row.path)) : void 0;
+    if (expected !== void 0) {
+      if (!isDeepStrictEqual3(row.value, expected.value)) {
+        findings.push({ target: row.path, text: `${row.path} is ${shown4(row.value)}, but the owner's key last signed ${shown4(expected.value)}` });
+      }
+      continue;
+    }
+    if (!row.isDefault && row.path !== ENROLMENT_KEY) {
+      findings.push({ target: row.path, text: `${row.path} is ${shown4(row.value)}, which no act the owner's key signed set` });
+    }
+  }
+  return findings;
+}
+function roleFindings(roles, signed3) {
+  const findings = [];
+  for (const [name, role] of Object.entries(roles)) {
+    const granted2 = signed3.get(name);
+    const holders2 = role.holders === TEAM_HOLDER ? [TEAM_HOLDER] : role.holders;
+    for (const holder of holders2) {
+      if (granted2?.holders.has(holder) === true)
+        continue;
+      findings.push({ target: roleHolderTarget(name, holder), text: `${holder} holds the service role ${name}, which no act the owner's key signed granted` });
+    }
+    for (const command of role.commands) {
+      if (granted2?.commands.has(command) === true)
+        continue;
+      findings.push({ target: roleCommandTarget(name, command), text: `the service role ${name} runs ${command}, which no act the owner's key signed granted` });
+    }
+  }
+  return findings;
+}
+function roleTarget(name) {
+  return `serviceRoles.${name}`;
+}
+function roleHolderTarget(name, holder) {
+  return `${roleTarget(name)}.holders.${holder}`;
+}
+function roleCommandTarget(name, command) {
+  return `${roleTarget(name)}.commands.${command}`;
+}
+function bySignedTime(dated2) {
+  return dated2.toSorted((a, b) => a.issuedAt === b.issuedAt ? 0 : a.issuedAt < b.issuedAt ? -1 : 1).map((entry) => entry.change);
+}
+function targetsOf2(change2) {
+  return change2.kind === "settings" ? change2.sets.map((set4) => set4.path) : [roleTarget(change2.role)];
+}
+function sameSetting(path, a, b) {
+  return a.settings.has(path) === b.settings.has(path) && a.settings.get(path) === b.settings.get(path);
+}
+function rolledBackTargets(verified, missing2) {
+  const held3 = signedOf(bySignedTime(verified));
+  const whole = signedOf(bySignedTime([...verified, ...missing2]));
+  const targets = /* @__PURE__ */ new Set();
+  for (const path of /* @__PURE__ */ new Set([...held3.settings.keys(), ...whole.settings.keys()])) {
+    if (!sameSetting(path, held3, whole))
+      targets.add(path);
+  }
+  for (const name of /* @__PURE__ */ new Set([...held3.roles.keys(), ...whole.roles.keys()])) {
+    if (!isDeepStrictEqual3(held3.roles.get(name), whole.roles.get(name)))
+      targets.add(roleTarget(name));
+  }
+  return targets;
+}
+function ownerGateFindings(input) {
+  const signed3 = signedOf(input.changes);
+  return [...input.rows === void 0 ? [] : settingFindings(input.rows, signed3.settings), ...roleFindings(input.roles, signed3.roles)];
+}
+var TEAM_HOLDER, ENROLMENT_KEY;
+var init_gate_check = __esm({
+  "plugins/teamrig/dist/owner-acts/gate-check.js"() {
+    "use strict";
+    init_setting_edit();
+    init_settings();
+    TEAM_HOLDER = "team";
+    ENROLMENT_KEY = "owner.proof.adapter";
+  }
+});
+
+// plugins/teamrig/dist/owner-acts/log.js
+function parseOwnerActLine(text3) {
+  let value;
+  try {
+    value = JSON.parse(text3);
+  } catch {
+    return "not JSON";
+  }
+  if (!isRecord(value))
+    return "not a JSON object";
+  if (value["v"] !== OWNER_ACT_FORMAT)
+    return `format ${JSON.stringify(value["v"])}, not ${OWNER_ACT_FORMAT}`;
+  const extra2 = Object.keys(value).find((key) => !FIELDS2.has(key));
+  if (extra2 !== void 0)
+    return `unknown field "${extra2}"`;
+  const at2 = stringField(value, "at");
+  if (at2 === void 0 || !Number.isFinite(Date.parse(at2)))
+    return "no valid at";
+  const act = value["act"];
+  if (!isStringArray(act) || act.length === 0)
+    return "no act words";
+  const ownerProof = parseOwnerProofRecord(value["ownerProof"]);
+  if (typeof ownerProof === "string")
+    return ownerProof;
+  return { at: at2, act, ownerProof };
+}
+function readOwnerActs(text3) {
+  const entries = [];
+  text3.split("\n").forEach((raw, index) => {
+    const line = raw.trim();
+    if (line === "")
+      return;
+    const parsed15 = parseOwnerActLine(line);
+    entries.push(typeof parsed15 === "string" ? { kind: "unreadable", number: index + 1, why: parsed15 } : { kind: "act", line: parsed15 });
+  });
+  return entries;
+}
+var OWNER_ACT_FORMAT, FIELDS2, OwnerActLog;
+var init_log3 = __esm({
+  "plugins/teamrig/dist/owner-acts/log.js"() {
+    "use strict";
+    init_guards();
+    init_record2();
+    OWNER_ACT_FORMAT = 1;
+    FIELDS2 = /* @__PURE__ */ new Set(["v", "at", "act", "ownerProof"]);
+    OwnerActLog = class {
+      path;
+      ports;
+      constructor(ports, path) {
+        this.ports = ports;
+        this.path = path;
+      }
+      /** Every line as it stands; no file reads as no acts. */
+      async read() {
+        return readOwnerActs(await this.ports.files.read(this.path) ?? "");
+      }
+      /**
+       * Appends one whole line under the log's lock; a last line written by hand without its newline gets one first, so
+       * the two never run together into one line that reads as neither.
+       */
+      async append(line) {
+        await this.ports.mutex.run(async () => {
+          const current = await this.ports.files.read(this.path) ?? "";
+          const separator = current === "" || current.endsWith("\n") ? "" : "\n";
+          await this.ports.files.append(this.path, `${separator}${JSON.stringify({ v: OWNER_ACT_FORMAT, at: line.at, act: line.act, ownerProof: line.ownerProof })}
+`);
+        });
+      }
+    };
   }
 });
 
@@ -71251,6 +71579,12 @@ function useNonce(entries, nonce, spentBy) {
     return { entries, used: false };
   return { entries: entries.map((each) => each === entry ? { ...each, spentBy } : each), used: true };
 }
+function keepAct(entries, nonce, kept2) {
+  const entry = entries.find((each) => each.nonce === nonce);
+  if (entry === void 0 || entry.spentBy === null)
+    throw new Error("only an act that spent its nonce is kept");
+  return entries.map((each) => each === entry ? { ...each, kept: kept2 } : each);
+}
 function pruneNonces(entries, now, graceMs = 0) {
   return entries.filter((each) => each.spentBy !== null || each.expires + graceMs > now);
 }
@@ -71261,6 +71595,15 @@ var init_nonces = __esm({
 });
 
 // plugins/teamrig/dist/owner-proof/nonce-store.js
+function keptOf(value) {
+  if (!isRecord(value))
+    return void 0;
+  const issuedAt = stringField(value, "issuedAt");
+  const act = value["act"];
+  if (issuedAt === void 0 || instantOf2(issuedAt) === void 0 || !isStringArray(act) || act.length === 0)
+    return void 0;
+  return { issuedAt, act };
+}
 function entryOf4(value) {
   if (!isRecord(value))
     return void 0;
@@ -71272,7 +71615,10 @@ function entryOf4(value) {
     return void 0;
   if (expires === void 0 || !(spentBy === null || typeof spentBy === "string" && spentBy.length > 0))
     return void 0;
-  return { nonce, actDigest: actDigest2, expires, spentBy };
+  if (!("kept" in value))
+    return { nonce, actDigest: actDigest2, expires, spentBy };
+  const kept2 = keptOf(value["kept"]);
+  return kept2 === void 0 || spentBy === null ? void 0 : { nonce, actDigest: actDigest2, expires, spentBy, kept: kept2 };
 }
 function parseLedger2(text3, path) {
   if (text3 === void 0)
@@ -71283,7 +71629,7 @@ function parseLedger2(text3, path) {
   } catch {
     throw new NonceLedgerError(path, "not JSON");
   }
-  if (!isRecord(parsed15) || parsed15["v"] !== NONCE_LEDGER_VERSION)
+  if (!isRecord(parsed15) || parsed15["v"] !== NONCE_LEDGER_VERSION && parsed15["v"] !== NO_KEPT_ACT_VERSION)
     throw new NonceLedgerError(path, "unknown version");
   const nonces = parsed15["nonces"];
   if (!Array.isArray(nonces))
@@ -71296,18 +71642,26 @@ function parseLedger2(text3, path) {
   });
 }
 function ledgerText(entries) {
-  const nonces = entries.map((each) => ({ nonce: each.nonce, actDigest: each.actDigest, expires: each.expires, spentBy: each.spentBy }));
-  return `${JSON.stringify({ v: NONCE_LEDGER_VERSION, nonces })}
+  const nonces = entries.map((each) => ({
+    nonce: each.nonce,
+    actDigest: each.actDigest,
+    expires: each.expires,
+    spentBy: each.spentBy,
+    ...each.kept === void 0 ? {} : { kept: { issuedAt: each.kept.issuedAt, act: each.kept.act } }
+  }));
+  const v = entries.some((each) => each.kept !== void 0) ? NONCE_LEDGER_VERSION : NO_KEPT_ACT_VERSION;
+  return `${JSON.stringify({ v, nonces })}
 `;
 }
-var NONCE_LEDGER_VERSION, NonceLedgerError, NonceLedger;
+var NONCE_LEDGER_VERSION, NO_KEPT_ACT_VERSION, NonceLedgerError, NonceLedger;
 var init_nonce_store = __esm({
   "plugins/teamrig/dist/owner-proof/nonce-store.js"() {
     "use strict";
     init_guards();
     init_challenge_shape();
     init_nonces();
-    NONCE_LEDGER_VERSION = 2;
+    NONCE_LEDGER_VERSION = 3;
+    NO_KEPT_ACT_VERSION = 2;
     NonceLedgerError = class extends Error {
       constructor(path, why) {
         super(`the owner-proof nonce ledger ${path} cannot be read (${why}); no owner proof is taken until it is fixed`);
@@ -71337,10 +71691,21 @@ var init_nonce_store = __esm({
           return { entries: useNonce(entries, nonce, spentBy).entries, result: state };
         });
       }
+      /** Keeps the act the spent nonce signed, once its line is in the owner-act log (T7521). */
+      keep(nonce, kept2) {
+        return this.change((entries) => ({ entries: keepAct(entries, nonce, kept2), result: void 0 }));
+      }
       /** What the ledger knows of the nonce, changing nothing: for `verifyRecordedProof` when an approved act runs. */
       read(nonce) {
+        return this.look((entries) => nonceState(entries, nonce));
+      }
+      /** Every act kept, in the order the nonces were issued, changing nothing: what the owner-act log must still hold. */
+      keptActs() {
+        return this.look((entries) => entries.flatMap(({ nonce, kept: kept2 }) => kept2 === void 0 ? [] : [{ nonce, issuedAt: kept2.issuedAt, act: kept2.act }]));
+      }
+      look(ask3) {
         const { files: files2, mutex, clock, path, graceMs } = this.deps;
-        return mutex.run(async () => nonceState(pruneNonces(parseLedger2(await files2.read(path), path), clock.now(), graceMs), nonce));
+        return mutex.run(async () => ask3(pruneNonces(parseLedger2(await files2.read(path), path), clock.now(), graceMs)));
       }
       change(step) {
         const { files: files2, mutex, clock, path, graceMs } = this.deps;
@@ -71352,6 +71717,23 @@ var init_nonce_store = __esm({
         });
       }
     };
+  }
+});
+
+// plugins/teamrig/dist/owner-proof/record-bytes.js
+function ownerProofRecord(actId, challenge, signature) {
+  if (!isActId(actId)) {
+    throw new Error(`an act id is a lowercase UUID, not "${actId}"`);
+  }
+  return { actId, challenge, signature: signature.toString("base64") };
+}
+function recordSignature(record) {
+  return Buffer.from(record.signature, "base64");
+}
+var init_record_bytes = __esm({
+  "plugins/teamrig/dist/owner-proof/record-bytes.js"() {
+    "use strict";
+    init_record2();
   }
 });
 
@@ -71393,7 +71775,7 @@ var init_jcs = __esm({
 });
 
 // plugins/teamrig/dist/owner-proof/challenge.js
-import { createHash as createHash14 } from "node:crypto";
+import { createHash as createHash13 } from "node:crypto";
 function challengeText(challenge) {
   return jcs({
     domain: challenge.domain,
@@ -71409,7 +71791,7 @@ function challengeText(challenge) {
   });
 }
 function challengeDigest(challenge) {
-  return createHash14("sha256").update(challengeText(challenge), "utf8").digest();
+  return createHash13("sha256").update(challengeText(challenge), "utf8").digest();
 }
 function challengeHex(challenge) {
   return challengeDigest(challenge).toString("hex");
@@ -71425,25 +71807,13 @@ var init_challenge = __esm({
   }
 });
 
-// plugins/teamrig/dist/owner-proof/record-bytes.js
-function ownerProofRecord(actId, challenge, signature) {
-  if (!isActId(actId)) {
-    throw new Error(`an act id is a lowercase UUID, not "${actId}"`);
-  }
-  return { actId, challenge, signature: signature.toString("base64") };
-}
-function recordSignature(record) {
-  return Buffer.from(record.signature, "base64");
-}
-var init_record_bytes = __esm({
-  "plugins/teamrig/dist/owner-proof/record-bytes.js"() {
-    "use strict";
-    init_record2();
-  }
-});
-
 // plugins/teamrig/dist/owner-proof/verify.js
-import { createHash as createHash15, createPublicKey as createPublicKey3, verify } from "node:crypto";
+import { createHash as createHash14, createPublicKey as createPublicKey3, verify } from "node:crypto";
+function issuedNear(atIso, issuedAt) {
+  const at2 = Date.parse(atIso);
+  const issued = instantOf2(issuedAt);
+  return issued !== void 0 && issued >= at2 - ISSUED_AT_SKEW_MS && issued <= at2 + MAX_LIFETIME_MS;
+}
 function actDigest(binding) {
   const text3 = jcs({
     team: binding.team,
@@ -71452,7 +71822,7 @@ function actDigest(binding) {
     commit: binding.commit,
     cardDigest: binding.cardDigest
   });
-  return createHash15("sha256").update(text3, "utf8").digest("hex");
+  return createHash14("sha256").update(text3, "utf8").digest("hex");
 }
 function sameAct(challenge, expected) {
   return actDigest(challenge) === actDigest(expected);
@@ -71561,6 +71931,73 @@ var init_verify2 = __esm({
     init_pin();
     ISSUED_AT_SKEW_MS = 3e4;
     MAX_LIFETIME_MS = 6e5;
+  }
+});
+
+// plugins/teamrig/dist/core/host-id.js
+import { join as join53 } from "node:path";
+function hostIdFile(kitHome) {
+  return join53(kitHome, HOST_ID_FILE);
+}
+async function readHostId(files2, kitHome, newHex) {
+  const path = hostIdFile(kitHome);
+  const existing2 = await files2.read(path);
+  if (existing2 !== void 0) {
+    return checkedHostId(existing2, path);
+  }
+  const made = newHex();
+  if (!HOST_ID2.test(made)) {
+    throw new Error(`a new host id must be 32 lowercase hex digits, not "${made}"`);
+  }
+  if (await files2.createExclusive(path, `${made}
+`)) {
+    return made;
+  }
+  const winner = await files2.read(path);
+  if (winner === void 0) {
+    throw new Error(`${path} was made by another run and is gone again`);
+  }
+  return checkedHostId(winner, path);
+}
+function checkedHostId(text3, path) {
+  const id = text3.trim();
+  if (!HOST_ID2.test(id)) {
+    throw new Error(`${path} does not hold a host id (32 lowercase hex digits); fix or remove it by hand`);
+  }
+  return id;
+}
+var HOST_ID_FILE, HOST_ID2;
+var init_host_id = __esm({
+  "plugins/teamrig/dist/core/host-id.js"() {
+    "use strict";
+    HOST_ID_FILE = "host-id";
+    HOST_ID2 = /^[0-9a-f]{32}$/u;
+  }
+});
+
+// plugins/teamrig/dist/owner-proof/enrolment.js
+import { createHash as createHash15 } from "node:crypto";
+function enrolmentText(pins, at2) {
+  const keys = pins.map((pin) => ({ keyId: pin.keyId, algorithm: pin.algorithm, publicKeySha256: createHash15("sha256").update(pin.publicKeyPem).digest("hex") }));
+  return `${JSON.stringify({ v: ENROLMENT_RECORD_VERSION, firstSeen: new Date(at2).toISOString(), keys })}
+`;
+}
+async function enrolmentOnRecord(files2, path) {
+  return await files2.read(path) !== void 0;
+}
+async function enrolmentRecorded(deps, pins) {
+  if (await enrolmentOnRecord(deps.files, deps.path))
+    return true;
+  if (pins.length === 0)
+    return false;
+  await deps.files.createExclusive(deps.path, enrolmentText(pins, deps.now()));
+  return true;
+}
+var ENROLMENT_RECORD_VERSION;
+var init_enrolment = __esm({
+  "plugins/teamrig/dist/owner-proof/enrolment.js"() {
+    "use strict";
+    ENROLMENT_RECORD_VERSION = 1;
   }
 });
 
@@ -71680,18 +72117,26 @@ async function proveOwnerAct(runtime, paths, config, state, act) {
   const hostId = await ownerProofHostId(runtime, paths);
   const ledger = ownerProofLedger(runtime, paths, config);
   const { proof: proof2 } = config.owner;
-  const show4 = (shown7) => {
-    for (const line of shownActLines(shown7, proof2.ttlSeconds))
+  const show4 = (shown8) => {
+    for (const line of shownActLines(shown8, proof2.ttlSeconds))
       runtime.out.stderr(line);
   };
   const deps = { state, adapter: runtime.ownerProof(proof2.adapter), ledger, clock: runtime.clock, ttlSeconds: proof2.ttlSeconds, show: show4 };
   return proveAct(deps, { binding: { ...act, hostId } });
 }
-function shownActLines(shown7, ttlSeconds) {
+async function recordOwnerAct(runtime, paths, config, ran) {
+  if (ran.outcome.kind !== "proved")
+    return;
+  const { record } = ran.outcome;
+  const log = new OwnerActLog({ files: runtime.files, mutex: fileLockOf(runtime, paths.ownerActsLock, config.lock) }, paths.ownerActs);
+  await log.append({ at: new Date(ran.at).toISOString(), act: ran.act, ownerProof: record });
+  await ownerProofLedger(runtime, paths, config).keep(record.challenge.nonce, { issuedAt: record.challenge.issuedAt, act: ran.act });
+}
+function shownActLines(shown8, ttlSeconds) {
   return [
-    `the owner's key is asked to sign: teamrig ${shown7.act.join(" ")}`,
-    ...shown7.commit === null ? [] : [`  commit ${shown7.commit}`],
-    `  code ${shown7.code}, signable for ${ttlSeconds} s`,
+    `the owner's key is asked to sign: teamrig ${shown8.act.join(" ")}`,
+    ...shown8.commit === null ? [] : [`  commit ${shown8.commit}`],
+    `  code ${shown8.code}, signable for ${ttlSeconds} s`,
     "  decline any key prompt you did not start here"
   ];
 }
@@ -71718,6 +72163,7 @@ var init_owner_proof_act = __esm({
   "plugins/teamrig/dist/cli/owner-proof-act.js"() {
     "use strict";
     init_host_id();
+    init_log3();
     init_enrolment();
     init_nonce_store();
     init_prove();
@@ -71733,6 +72179,151 @@ var init_owner_proof_act = __esm({
   }
 });
 
+// plugins/teamrig/dist/cli/owner-gate-check.js
+function warning(target, text3, names2, call = OWNER_CALL) {
+  return { key: `owner-gate-unproven ${target}`, source: SOURCE, text: `OWNER-GATE-UNPROVEN ${text3} ${call}`, names: names2 };
+}
+async function lineRefusal(check4, line) {
+  const { ownerProof } = line;
+  const { challenge } = ownerProof;
+  const verdict = verifyRecordedProof({
+    challenge,
+    signature: recordSignature(ownerProof),
+    pins: check4.pins,
+    expected: { team: check4.team, hostId: await check4.reads.hostId(), act: line.act, commit: null, cardDigest: null },
+    nonce: await check4.reads.nonceOf(challenge.nonce),
+    actId: ownerProof.actId
+  });
+  if (!verdict.ok)
+    return verdict.reason;
+  return issuedNear(line.at, challenge.issuedAt) ? void 0 : `issued at ${challenge.issuedAt}, not when the line was written`;
+}
+function lineWords(line, why) {
+  return `the ${line.act.slice(0, 2).join(" ")} at ${line.at} (${why})`;
+}
+function sharedTimes(lines4) {
+  const seen = /* @__PURE__ */ new Set();
+  const shared = /* @__PURE__ */ new Set();
+  for (const { ownerProof } of lines4) {
+    const { issuedAt } = ownerProof.challenge;
+    if (seen.has(issuedAt))
+      shared.add(issuedAt);
+    seen.add(issuedAt);
+  }
+  return shared;
+}
+async function countLines2(check4) {
+  const failed8 = [];
+  const nonces = /* @__PURE__ */ new Set();
+  const counted4 = /* @__PURE__ */ new Set();
+  const held3 = [];
+  for (const entry of await check4.entries()) {
+    if (entry.kind === "unreadable") {
+      failed8.push(`line ${entry.number} (${entry.why})`);
+      continue;
+    }
+    const { line } = entry;
+    const { nonce } = line.ownerProof.challenge;
+    nonces.add(nonce);
+    const refusal2 = await lineRefusal(check4, line) ?? (counted4.has(nonce) ? "a copy of an act counted already" : void 0);
+    if (refusal2 !== void 0) {
+      failed8.push(lineWords(line, refusal2));
+      continue;
+    }
+    counted4.add(nonce);
+    held3.push(line);
+  }
+  const shared = sharedTimes(held3);
+  const verified = [];
+  for (const line of held3) {
+    const { issuedAt } = line.ownerProof.challenge;
+    if (shared.has(issuedAt)) {
+      failed8.push(lineWords(line, "signed at the same instant as another act, so neither is known to be the newest"));
+      continue;
+    }
+    const change2 = ownerActChange(line.act);
+    if (change2 !== void 0)
+      verified.push({ issuedAt, change: change2 });
+  }
+  return { verified, failed: failed8, nonces };
+}
+function missingActs(check4, kept2, lines4) {
+  const missing2 = kept2.flatMap(({ nonce, issuedAt, act }) => {
+    const change2 = lines4.nonces.has(nonce) ? void 0 : ownerActChange(act);
+    return change2 === void 0 ? [] : [{ issuedAt, act, change: change2 }];
+  });
+  const targets = rolledBackTargets(lines4.verified, missing2);
+  if (targets.size === 0)
+    return { targets, warnings: [] };
+  const told7 = missing2.filter(({ change: change2 }) => targetsOf2(change2).some((target) => targets.has(target))).map(({ act, issuedAt }) => `${JSON.stringify(act.join(" "))} signed at ${issuedAt}`);
+  const names2 = [...targets];
+  const text3 = `${check4.logPath} no longer holds acts the owner's key signed, which decide ${names2.join(", ")}: ${told7.join("; ")}.`;
+  return { targets, warnings: [warning("acts", text3, [check4.logPath, ...names2], OWNER_REPEAT)] };
+}
+async function readOwnerGate(check4) {
+  const state = await check4.state();
+  if (state.kind === "off")
+    return NOTHING_UNPROVEN;
+  const unpinned = state.kind === "turned-down" && state.why === "no-pins" ? [warning("proof", `no owner act can be checked: ${proveRefusalText({ kind: "turned-down", why: state.why })}.`, ["owner.proof"])] : [];
+  const lines4 = await countLines2(check4);
+  const missing2 = missingActs(check4, await check4.kept(), lines4);
+  const failed8 = lines4.failed.length === 0 ? [] : [warning("lines", `${check4.logPath} holds acts whose owner proof does not hold, so their changes count for nothing: ${lines4.failed.join("; ")}.`, [check4.logPath])];
+  const findings = ownerGateFindings({ changes: bySignedTime(lines4.verified), rows: await check4.rows(), roles: check4.roles });
+  return {
+    warnings: [...unpinned, ...failed8, ...missing2.warnings, ...findings.map((finding) => warning(finding.target, `${finding.text}.`, [finding.target]))],
+    targets: /* @__PURE__ */ new Set([...missing2.targets, ...findings.map((finding) => finding.target)])
+  };
+}
+async function ownerGateReading(check4) {
+  try {
+    return await readOwnerGate(check4);
+  } catch (error) {
+    if (!(error instanceof NonceLedgerError))
+      throw error;
+    return { ...NOTHING_UNPROVEN, warnings: [warning("ledger", `no owner act can be checked: ${error.message}.`, [check4.ledgerPath])] };
+  }
+}
+async function ownerGateWarnings(check4) {
+  return [...(await ownerGateReading(check4)).warnings];
+}
+function teamOwnerGateWarnings(runtime, own, rows) {
+  return ownerGateWarnings(teamGateCheck(runtime, own, rows));
+}
+async function teamUnsignedTargets(runtime, own, rows) {
+  return (await ownerGateReading(teamGateCheck(runtime, own, rows))).targets;
+}
+function teamGateCheck(runtime, own, rows) {
+  return {
+    team: own.paths.team,
+    logPath: own.paths.ownerActs,
+    ledgerPath: own.paths.ownerProofNonces,
+    state: () => teamProofState(runtime, own.paths, own.config),
+    pins: own.config.owner.proof.pins,
+    reads: ownerProofReader(runtime, own.paths, own.config),
+    entries: async () => readOwnerActs(await runtime.files.read(own.paths.ownerActs) ?? ""),
+    kept: () => ownerProofLedger(runtime, own.paths, own.config).keptActs(),
+    rows,
+    roles: own.config.serviceRoles
+  };
+}
+var OWNER_CALL, SOURCE, OWNER_REPEAT, NOTHING_UNPROVEN;
+var init_owner_gate_check = __esm({
+  "plugins/teamrig/dist/cli/owner-gate-check.js"() {
+    "use strict";
+    init_claims();
+    init_gate_check();
+    init_log3();
+    init_nonce_store();
+    init_record_bytes();
+    init_verify2();
+    init_owner_proof_act();
+    OWNER_CALL = "Only the owner's key sets an owner-gated key or a service role: the owner signs it again (config set, roles grant) or it is set back.";
+    SOURCE = "the owner gate check [owner.proof]";
+    OWNER_REPEAT = "The owner runs each named change again (config set, roles grant, roles revoke); one the config holds already is signed as it stands.";
+    NOTHING_UNPROVEN = { warnings: [], targets: /* @__PURE__ */ new Set() };
+  }
+});
+
 // plugins/teamrig/dist/core/duty.js
 function formatDutyFlag(flag4) {
   return `DUTY ${flag4.kind} (${flag4.detail}) ${flag4.session}: ${flag4.action}`;
@@ -71743,820 +72334,192 @@ var init_duty = __esm({
   }
 });
 
-// plugins/teamrig/dist/cli/idle-pass-log.js
-function isPassKind(value) {
-  return typeof value === "string" && Object.hasOwn(PASS_KINDS, value);
+// plugins/teamrig/dist/refresh/helper-hold.js
+function helperCapOf(refresh2) {
+  return { maxMs: refresh2.helperHoldMaxMinutes * 6e4, action: refresh2.helperHoldAction };
 }
-function isPendingAct(value) {
-  if (!isRecord(value)) {
-    return false;
-  }
-  const { act, at: at2 } = value;
-  return (act === "close" || act === "reopen") && typeof at2 === "number" && Number.isFinite(at2);
-}
-function pendingOf(value) {
-  if (value === void 0) {
-    return {};
+function helpersOf(value) {
+  if (value === null) {
+    return null;
   }
   if (!isRecord(value)) {
     return void 0;
   }
-  const entries = Object.entries(value);
-  const known = entries.filter((entry) => isPendingAct(entry[1]));
-  return known.length === entries.length ? Object.fromEntries(known) : void 0;
+  const { since: since2 } = value;
+  const why = stringField(value, "why");
+  return isNonNegativeInteger(since2) && why !== void 0 ? { since: since2, why } : void 0;
 }
-function isTime3(value) {
-  return typeof value === "number" && Number.isFinite(value);
-}
-function toldOf(value) {
-  if (value === void 0) {
-    return {};
-  }
-  if (!isRecord(value)) {
-    return void 0;
-  }
-  const entries = Object.entries(value);
-  const known = entries.filter((entry) => isTime3(entry[1]));
-  return known.length === entries.length ? Object.fromEntries(known) : void 0;
-}
-function isWokenMark(value) {
-  if (!isRecord(value)) {
-    return false;
-  }
-  const { at: at2, ids, posted } = value;
-  return isTime3(at2) && Array.isArray(ids) && ids.every((id) => typeof id === "string") && typeof posted === "boolean";
-}
-function wokenOf(value) {
-  if (value === void 0) {
-    return {};
-  }
-  if (!isRecord(value)) {
-    return void 0;
-  }
-  const entries = Object.entries(value);
-  const known = entries.filter((entry) => isWokenMark(entry[1]));
-  return known.length === entries.length ? Object.fromEntries(known.map(([id, { at: at2, ids, posted }]) => [id, { at: at2, ids: [...ids], posted }])) : void 0;
-}
-function parseIdlePassState(text3) {
+function parseRestartHold(text3) {
   const record = parseObject(text3.trim());
-  if (record === void 0 || !READ_STATE_FORMATS.includes(record[VERSION_FIELD])) {
+  if (record === void 0 || record[VERSION_FIELD] !== HOLD_FORMAT) {
     return void 0;
   }
-  const { at: at2, kinds, failed: failed8, logged } = record;
-  const pending = pendingOf(record["pending"]);
-  const told7 = toldOf(record["told"]);
-  const woken = wokenOf(record["woken"]);
-  if (!isTime3(at2) || !isRecord(kinds) || failed8 !== void 0 && typeof failed8 !== "string" || logged !== void 0 && !isTime3(logged) || pending === void 0 || told7 === void 0 || woken === void 0) {
+  const at2 = stringField(record, "at");
+  const hostSession = stringField(record, "hostSession");
+  const aliveUntil = stringField(record, "aliveUntil");
+  const helpers = helpersOf(record["helpers"]);
+  const toldOf3 = record["toldOf"];
+  if (at2 === void 0 || hostSession === void 0 || aliveUntil === void 0 || Number.isNaN(Date.parse(aliveUntil)) || helpers === void 0) {
     return void 0;
   }
-  const entries = Object.entries(kinds);
-  const known = entries.filter((entry) => isPassKind(entry[1]));
-  if (known.length !== entries.length) {
-    return void 0;
+  return toldOf3 === null || isNonNegativeInteger(toldOf3) ? { at: at2, hostSession, aliveUntil, helpers, toldOf: toldOf3 } : void 0;
+}
+function formatRestartHold(hold2) {
+  return toJsonlLine({ [VERSION_FIELD]: HOLD_FORMAT, ...hold2 });
+}
+function holdAlive(hold2, writtenAt, at2, now) {
+  const until = hold2 === void 0 ? void 0 : Date.parse(hold2.aliveUntil);
+  if (hold2 === void 0 || until === void 0 || until - now > ALIVE_MAX_MS) {
+    return writtenAt !== void 0 && Math.abs(now - writtenAt) < ALIVE_MAX_MS;
   }
-  return { at: at2, kinds: Object.fromEntries(known), ...failed8 === void 0 ? {} : { failed: failed8 }, ...loggedField(logged), ...pendingField(pending), ...toldField2(told7), ...wokenField(woken) };
+  return hold2.at === at2 && now < until;
 }
-function loggedField(logged) {
-  return logged === void 0 ? {} : { logged };
-}
-function pendingField(pending) {
-  return pending === void 0 || Object.keys(pending).length === 0 ? {} : { pending };
-}
-function toldField2(told7) {
-  return told7 === void 0 || Object.keys(told7).length === 0 ? {} : { told: told7 };
-}
-function wokenField(woken) {
-  return woken === void 0 || Object.keys(woken).length === 0 ? {} : { woken };
-}
-function formatIdlePassState(state) {
-  const pending = Object.fromEntries(Object.entries(state.pending ?? {}).map(([id, { act, at: at2 }]) => [id, { act, at: at2 }]));
-  const told7 = { ...state.told };
-  const woken = Object.fromEntries(Object.entries(state.woken ?? {}).map(([id, { at: at2, ids, posted }]) => [id, { at: at2, ids: [...ids], posted }]));
-  return toJsonlLine({
-    [VERSION_FIELD]: IDLE_PASS_STATE_FORMAT,
-    at: state.at,
-    kinds: { ...state.kinds },
-    ...state.failed === void 0 ? {} : { failed: state.failed },
-    ...loggedField(state.logged),
-    ...pendingField(pending),
-    ...toldField2(told7),
-    ...wokenField(woken)
-  });
-}
-function isPassDue(state, now) {
-  return state === void 0 || now < state.at || now - state.at >= IDLE_PASS_EVERY_MS;
-}
-function isTreePassDue(state, now) {
-  return state === void 0 || now < state.at || now - state.at >= TREE_PASS_AFTER_MS;
-}
-function idlePassTrouble(state, now) {
-  if (state === void 0) {
-    return void 0;
-  }
-  if (now - state.at > IDLE_PASS_STALE_MS) {
-    return { kind: "stale", at: state.at };
-  }
-  return state.failed === void 0 ? void 0 : { kind: "failed", at: state.at, error: state.failed };
-}
-function minutesAgo(at2, now) {
-  return `${Math.floor((now - at2) / MS_PER_MINUTE)} min ago`;
-}
-function formatIdlePassTrouble(trouble, mode, now) {
-  const head = `FLEET-STALE the idle pass (open.idle.mode ${mode})`;
-  if (trouble.kind === "failed") {
-    return `${head} failed at its last run, ${minutesAgo(trouble.at, now)}: ${trouble.error}; state/idle-pass.jsonl logs each new failure`;
-  }
-  return `${head} last ran ${minutesAgo(trouble.at, now)}: an idle tab's hook wake-check runs it at least every 10 minutes, so check wake.enabled and that the tabs' teamrig hooks run`;
-}
-function changedSteps(previous, steps) {
-  return steps.filter((step) => previous?.kinds[step.id] !== step.kind);
-}
-function stepsToLog(previous, steps, now) {
-  const logged = previous?.logged;
-  return logged === void 0 || now < logged || now - logged >= IDLE_PASS_LOG_EVERY_MS ? [...steps] : changedSteps(previous, steps);
-}
-function passedState(now, steps, pending = {}, told7 = {}, logged, woken = {}) {
-  return {
-    at: now,
-    kinds: Object.fromEntries(steps.map((step) => [step.id, step.kind])),
-    ...loggedField(logged),
-    ...pendingField(pending),
-    ...toldField2(told7),
-    ...wokenField(woken)
-  };
-}
-function wokenAfter(previous, steps, now, posted) {
-  const woken = {};
-  for (const step of steps) {
-    const mark = previous?.[step.id];
-    if (step.kind === "wake") {
-      woken[step.id] = { at: now, ids: [...step.ids], posted: posted.has(step.id) };
-    } else if (step.kind === "keep" && mark !== void 0) {
-      woken[step.id] = mark;
-    }
-  }
-  return woken;
-}
-function failedState(previous, now, error) {
-  return { at: now, kinds: previous?.kinds ?? {}, failed: error, ...loggedField(previous?.logged), ...pendingField(previous?.pending), ...toldField2(previous?.told), ...wokenField(previous?.woken) };
-}
-function stillAsks(step, act) {
-  return act === "close" ? step.kind === "close" : step.kind === "reopen" || step.kind === "later";
-}
-function heldActs(pending, steps, now) {
-  const stepById = new Map(steps.map((step) => [step.id, step]));
-  return Object.fromEntries(Object.entries(pending ?? {}).filter(([id, mark]) => {
-    const step = stepById.get(id);
-    return step !== void 0 && stillAsks(step, mark.act) && now >= mark.at && now - mark.at < IDLE_ACT_HOLD_MS;
-  }));
-}
-function actsToStart(steps, held3) {
-  return steps.flatMap((step) => {
-    if (step.kind !== "close" && step.kind !== "reopen" || Object.hasOwn(held3, step.id)) {
-      return [];
-    }
-    return [{ act: step.kind, id: step.id, project: step.project }];
-  });
-}
-function commitField(key, commit2) {
-  return commit2 === void 0 ? {} : { [key]: { usedMb: commit2.usedMb, limitMb: commit2.limitMb } };
-}
-function formatIdlePassRecord(record) {
-  const base = { [VERSION_FIELD]: IDLE_PASS_LOG_FORMAT, at: new Date(record.at).toISOString(), kind: record.kind, mode: record.mode };
-  switch (record.kind) {
-    case "failed":
-      return toJsonlLine({ ...base, error: record.error });
-    case "act":
-      return toJsonlLine({ ...base, act: record.act, id: record.id, outcome: record.outcome, line: record.line, ...commitField("before", record.before), ...commitField("after", record.after) });
-    case "hookless":
-      return toJsonlLine({ ...base, id: record.id, line: record.line, seen: record.seen, ...record.problem === void 0 ? {} : { problem: record.problem } });
-    case "wake":
-      return toJsonlLine({ ...base, id: record.id, line: record.line, ...record.problem === void 0 ? {} : { problem: record.problem } });
-    case "pass":
-      return toJsonlLine({ ...base, ...commitField("commit", record.commit), steps: record.steps.map((step) => ({ kind: step.kind, id: step.id, line: step.line })) });
-  }
-}
-var IDLE_PASS_STATE_FORMAT, READ_STATE_FORMATS, IDLE_PASS_LOG_FORMAT, IDLE_PASS_EVERY_MS, IDLE_PASS_LOG_EVERY_MS, PASS_KINDS, TREE_PASS_AFTER_MS, IDLE_PASS_STALE_MS, IDLE_ACT_HOLD_MS;
-var init_idle_pass_log = __esm({
-  "plugins/teamrig/dist/cli/idle-pass-log.js"() {
+var HOLD_FORMAT, LATE_ASK_MS, TOLD_ASK_MS, LAST_END_MS, CAP_ROOM_MS, ALIVE_SLACK_MS, ALIVE_MAX_MS, HelperHoldWatch;
+var init_helper_hold = __esm({
+  "plugins/teamrig/dist/refresh/helper-hold.js"() {
     "use strict";
     init_guards();
     init_jsonl();
-    init_time();
-    IDLE_PASS_STATE_FORMAT = 2;
-    READ_STATE_FORMATS = [1, IDLE_PASS_STATE_FORMAT];
-    IDLE_PASS_LOG_FORMAT = 1;
-    IDLE_PASS_EVERY_MS = MS_PER_MINUTE;
-    IDLE_PASS_LOG_EVERY_MS = MS_PER_HOUR;
-    PASS_KINDS = { close: true, keep: true, wake: true, reopen: true, later: true, closed: true, away: true };
-    TREE_PASS_AFTER_MS = 5 * IDLE_PASS_EVERY_MS;
-    IDLE_PASS_STALE_MS = 15 * MS_PER_MINUTE;
-    IDLE_ACT_HOLD_MS = 5 * MS_PER_MINUTE;
-  }
-});
-
-// plugins/teamrig/dist/cli/unowned.js
-import { isAbsolute as isAbsolute9 } from "node:path";
-function findingWarning(finding) {
-  const text3 = formatFinding(finding);
-  switch (finding.kind) {
-    case "allow-wide":
-      return { key: "permissions allow-wide", source: "the permissions check [permissions.keepAllow]", text: text3 };
-    case "deny-missing":
-      return { key: "permissions deny-missing", source: "the secret deny check of the AI CLI's deny rules", text: text3 };
-    default:
-      return {
-        key: `context ${finding.budget}`,
-        source: `the context check [contextFiles.${finding.budget}]`,
-        text: text3,
-        names: [`contextFiles.${finding.budget}`, ...ONE_FILE_BUDGETS.has(finding.budget) ? finding.paths ?? [] : []]
-      };
-  }
-}
-function skillWarning(flag4, skillsDir) {
-  return { key: `skill ${flag4.kind} ${flag4.skill}`, source: `the skill check of ${skillsDir}`, text: formatSkillFlag(flag4) };
-}
-function idlePassWarning(trouble, mode, now) {
-  return { key: `idle-pass ${trouble.kind}`, source: "the idle pass check [open.idle.mode]", text: formatIdlePassTrouble(trouble, mode, now) };
-}
-function splitUnowned(findings, skills2, sessions2, skillsDir) {
-  const owned = (flag4) => flag4.owner !== null && sessions2.has(flag4.owner);
-  return {
-    skills: skills2.filter(owned),
-    unowned: [...findings.map(findingWarning), ...skills2.filter((flag4) => !owned(flag4)).map((flag4) => skillWarning(flag4, skillsDir))]
-  };
-}
-function coverUnowned(warnings, tasks, userHome) {
-  const open5 = [...tasks].filter((task) => ACTIVE_STATUSES.includes(task.status));
-  const formsOf2 = (name) => isAbsolute9(name) ? [name, homeRelative(name, userHome)] : [name];
-  const unowned = [];
-  const covered = [];
-  for (const warning3 of warnings) {
-    const names2 = (warning3.names ?? []).flatMap(formsOf2);
-    const task = open5.find(({ title, description }) => names2.some((name) => title.includes(name) || (description ?? "").includes(name)));
-    if (task === void 0) {
-      unowned.push(warning3);
-    } else {
-      covered.push({ warning: warning3, task });
-    }
-  }
-  return { unowned, covered };
-}
-function coveredHeading(count4) {
-  return `COVERED ${count4} warning(s) an open task already covers, so no new task: work them in that task`;
-}
-function coveredRow({ warning: warning3, task }) {
-  return `${unownedRow(warning3)}; covered by ${task.id} (${task.owner})`;
-}
-function unownedHeading(count4, lead) {
-  return `UNOWNED ${count4} warning(s) no session owns, so they go to the lead (${lead}): fix each, hand it on (${KIT_NAME} add --owner <session>) or settle its check`;
-}
-function unownedRow(warning3) {
-  return `from ${warning3.source}: ${warning3.text}`;
-}
-function unownedNotice(warning3) {
-  const text3 = clipEnd(warning3.text.replace(/\s+/g, " ").trim(), UNOWNED_NOTICE_CHARS);
-  return `${warning3.source} raised a warning no session owns, so it is yours as lead: ${text3}; fix it, hand it on (${KIT_NAME} add --owner <session>) or settle the check (${KIT_NAME} check --all prints it in full)`;
-}
-var UNOWNED_NOTICE_CHARS, ONE_FILE_BUDGETS;
-var init_unowned = __esm({
-  "plugins/teamrig/dist/cli/unowned.js"() {
-    "use strict";
-    init_clip();
-    init_home();
-    init_paths();
-    init_model();
-    init_doctor();
-    init_lint();
-    init_idle_pass_log();
-    UNOWNED_NOTICE_CHARS = 300;
-    ONE_FILE_BUDGETS = /* @__PURE__ */ new Set(["maxMemoryIndexChars"]);
-  }
-});
-
-// plugins/teamrig/dist/cli/reports.js
-function sessionCheck(report4, session, tree) {
-  return session === tree.lead ? report4 : ownCheck(report4, session, tree.groupOf(session));
-}
-function ownCheck(report4, owner, group) {
-  const owners = /* @__PURE__ */ new Set([owner, ...group]);
-  const groupScope = group.length === 0 ? "" : `its group's tasks (${group.join(", ")}), `;
-  const actsOn = (flag4) => owners.has(flag4.task.owner) && !(flag4.kind === "UNTRIAGED" && flag4.task.owner === owner);
-  return {
-    ...report4,
-    sections: report4.sections.map((section) => ({ ...section, flags: section.flags.filter(actsOn) })),
-    scope: `${owner}'s tasks and skills, ${groupScope}${report4.scope}`,
-    skills: report4.skills.filter((flag4) => flag4.owner === owner),
-    hires: report4.hires.filter((flag4) => flag4.session === owner),
-    duties: report4.duties.filter((flag4) => flag4.session === owner),
-    unowned: [],
-    covered: [],
-    decisions: report4.decisions?.lead === owner ? report4.decisions : void 0
-  };
-}
-function byRowPlanOrder(a, b) {
-  return planOrder(a.tree.placeOf(a.task), b.tree.placeOf(b.task));
-}
-function printedChars(lines4) {
-  return lines4.reduce((sum5, line) => sum5 + line.length + 1, 0);
-}
-function fitBudget(lines4, budget2, more) {
-  if (printedChars(lines4) <= budget2) {
-    return [...lines4];
-  }
-  const kept2 = [];
-  let used = 0;
-  for (const line of lines4) {
-    const after = used + line.length + 1;
-    if (after + more(lines4.length - kept2.length - 1).length + 1 > budget2) {
-      break;
-    }
-    kept2.push(line);
-    used = after;
-  }
-  return [...kept2, more(lines4.length - kept2.length)];
-}
-function firstOf(lines4, shown7) {
-  return lines4.length <= shown7 ? [...lines4] : [...lines4.slice(0, shown7), `  +${lines4.length - shown7} more`];
-}
-function listLines(rows, all, names2 = DEFAULT_LEVEL_NAMES) {
-  return all ? rows.map((row, index) => `${formatTask(row.task, row.team, row.tree, names2)}${aheadText(row, rows[index + 1])}`) : shortList2(rows, names2);
-}
-function ownerOf2({ task, team: team2 }) {
-  return team2 === void 0 ? task.owner : `${team2}/${task.owner}`;
-}
-function ownerLine(owner, rows) {
-  const counts2 = SUMMARY_STATUSES.flatMap((status3) => {
-    const count4 = rows.filter(({ task }) => task.status === status3).length;
-    return count4 > 0 ? [`${count4} ${status3}`] : [];
-  });
-  return `  ${owner} ${rows.length}: ${counts2.join(", ")}`;
-}
-function shortList2(rows, names2) {
-  const owners = /* @__PURE__ */ new Map();
-  for (const row of rows) {
-    owners.set(ownerOf2(row), [...owners.get(ownerOf2(row)) ?? [], row]);
-  }
-  const ownerCount = owners.size > 1 ? ` of ${owners.size} owners` : "";
-  const hint = rows.length > 0 ? " (short rows; --all for every field)" : "";
-  const summary = owners.size > 1 ? [...owners].sort(([a, x], [b, y]) => y.length - x.length || a.localeCompare(b)).map(([owner, owned]) => ownerLine(owner, owned)) : [];
-  const grouped = groupUnderFeatures([...rows].sort(byRowPlanOrder));
-  const tops = grouped.filter(({ depth }) => depth === 0).map(({ row }) => row);
-  const nextTop = new Map(tops.map((row, index) => [row, tops[index + 1]]));
-  const line = ({ row, depth }) => {
-    const ahead = depth === 0 ? aheadText(row, nextTop.get(row)) : "";
-    return `${"  ".repeat(depth)}${formatShortTask(row.task, SHORT_TITLE_CHARS, row.team, row.tree, names2)}${ahead}`;
-  };
-  return fitBudget([`LIST ${rows.length} task(s)${ownerCount}${hint}`, ...summary, ...grouped.map(line)], SHORT_FORM_CHARS, (left) => `+${left} more (--all lists every task in full)`);
-}
-function checkLines(report4, all) {
-  return all ? longCheck(report4) : shortCheck(report4);
-}
-function skillsLine({ skills: skills2, skillsDir }) {
-  return `SKILLS ${skills2.length} flag(s) in ${skillsDir}`;
-}
-function hireLines({ hires }, indent) {
-  return hires.length === 0 ? [] : [`HIRES ${hires.length} flag(s)`, ...hires.map((flag4) => `${indent}${formatHireFlag(flag4)}`)];
-}
-function dutyLines({ duties }, indent) {
-  return duties.length === 0 ? [] : [`DUTIES ${duties.length} flag(s)`, ...duties.map((flag4) => `${indent}${formatDutyFlag(flag4)}`)];
-}
-function unownedLines({ unowned, lead }, indent, shown7) {
-  return unowned.length === 0 ? [] : [unownedHeading(unowned.length, lead), ...firstOf(unowned.map((warning3) => `${indent}${unownedRow(warning3)}`), shown7)];
-}
-function coveredLines({ covered }, indent, shown7) {
-  return covered.length === 0 ? [] : [coveredHeading(covered.length), ...firstOf(covered.map((one) => `${indent}${coveredRow(one)}`), shown7)];
-}
-function decisionLines2({ decisions: decisions2 }) {
-  return decisions2 === void 0 ? [] : checkDecisionLines(decisions2.batch, KIT_NAME, decisions2.lead, decisions2.zone);
-}
-function longCheck(report4) {
-  return [
-    ...report4.sections.flatMap(({ team: team2, flags, tree }) => [
-      `CHECK${team2 === void 0 ? "" : ` ${team2}:`} ${flags.length} flag(s), ${report4.scope}`,
-      ...flags.map((flag4) => formatFlag(flag4, team2, tree))
-    ]),
-    ...hireLines(report4, ""),
-    ...dutyLines(report4, ""),
-    ...unownedLines(report4, "", report4.unowned.length),
-    ...coveredLines(report4, "", report4.covered.length),
-    ...decisionLines2(report4),
-    skillsLine(report4),
-    ...report4.skills.map(formatSkillFlag)
-  ];
-}
-function kindLines(kind, rows, shown7) {
-  const details = new Set(rows.map(({ flag: flag4 }) => flag4.detail));
-  const [shared] = details.size === 1 ? [...details] : [];
-  const lines4 = rows.map(({ flag: flag4, team: team2, tree }) => {
-    const detail = shared === void 0 ? `(${flag4.detail}) ` : "";
-    return `  ${detail}${formatShortTask(flag4.task, SHORT_TITLE_CHARS, team2, tree)}`;
-  });
-  return [`${kind} ${rows.length}${shared === void 0 ? "" : ` (${shared})`}`, ...firstOf(lines4, shown7)];
-}
-function shortCheck(report4) {
-  const flags = report4.sections.flatMap(({ team: team2, flags: own, tree }) => own.map((flag4) => ({ flag: flag4, team: team2, tree })));
-  const kinds = FLAG_KINDS.map((kind) => ({
-    kind,
-    rows: flags.filter(({ flag: flag4 }) => flag4.kind === kind).sort((x, y) => planOrder(x.tree.placeOf(x.flag.task), y.tree.placeOf(y.flag.task)))
-  })).filter(({ rows }) => rows.length > 0);
-  const teams = report4.sections.length > 1 ? ` in ${report4.sections.length} team(s)` : "";
-  const hint = flags.length + report4.skills.length + report4.hires.length + report4.duties.length + report4.unowned.length + report4.covered.length > 0 ? " (short form; --all for every flag in full)" : "";
-  const head = `CHECK ${flags.length} flag(s)${teams}, ${report4.scope}${hint}`;
-  const linesShowing = (shown7) => [
-    head,
-    ...kinds.flatMap(({ kind, rows }) => kindLines(kind, rows, shown7)),
-    ...hireLines(report4, "  "),
-    ...dutyLines(report4, "  "),
-    ...unownedLines(report4, "  ", shown7),
-    ...coveredLines(report4, "  ", shown7),
-    ...decisionLines2(report4),
-    skillsLine(report4),
-    ...firstOf(report4.skills.map((flag4) => `  ${formatSkillFlag(flag4)}`), shown7)
-  ];
-  for (let shown7 = MAX_FLAGS_PER_KIND; shown7 > 1; shown7 -= 1) {
-    const lines4 = linesShowing(shown7);
-    if (printedChars(lines4) <= SHORT_FORM_CHARS) {
-      return lines4;
-    }
-  }
-  return fitBudget(linesShowing(1), SHORT_FORM_CHARS, (left) => `+${left} more line(s) (--all for every flag in full)`);
-}
-function waitingOnLines(owner, waiting, tree, all) {
-  if (waiting.length === 0) {
-    return [];
-  }
-  const rows = waiting.map((entry) => `  ${formatWaitingOnYou(entry, SHORT_TITLE_CHARS, tree)}`);
-  const shown7 = all || rows.length <= MAX_WAITING_ROWS ? rows : [...rows.slice(0, MAX_WAITING_ROWS), `  +${rows.length - MAX_WAITING_ROWS} more (--all lists every one)`];
-  return [`WAITING ON YOU ${waiting.length} task(s) of other sessions wait on ${owner}`, ...shown7];
-}
-var SHORT_FORM_CHARS, SHORT_TITLE_CHARS, MAX_FLAGS_PER_KIND, MAX_WAITING_ROWS, SUMMARY_STATUSES;
-var init_reports = __esm({
-  "plugins/teamrig/dist/cli/reports.js"() {
-    "use strict";
-    init_home();
-    init_duty();
-    init_lines();
-    init_due();
-    init_check();
-    init_feature2();
-    init_level_names();
-    init_tree();
-    init_views();
-    init_lint();
-    init_unowned();
-    SHORT_FORM_CHARS = 3e3;
-    SHORT_TITLE_CHARS = 60;
-    MAX_FLAGS_PER_KIND = 5;
-    MAX_WAITING_ROWS = 5;
-    SUMMARY_STATUSES = ["in-progress", "verifying", "waiting", "open", "done", "dropped"];
-  }
-});
-
-// plugins/teamrig/dist/budget/five-hour-forecast.js
-function fiveHourForecast(fold) {
-  const span = fold.at - fold.firstAt;
-  if (span < FIVE_HOUR_RATE_SPAN_MS || fold.usedPct >= 100) {
-    return void 0;
-  }
-  const rise = fold.usedPct - fold.firstPct;
-  const endPct = fold.usedPct + rise * (fold.resetsAt - fold.at) / span;
-  return { ptsPerHour: rise * MS_PER_HOUR / span, fullAt: endPct > 100 ? fold.at + (100 - fold.usedPct) * span / rise : void 0, endPct };
-}
-function fiveHourWarns(fold, forecast, budget2) {
-  return fold.usedPct >= budget2.fiveHourWarnPct || forecast?.fullAt !== void 0;
-}
-function fiveHourLine(fold, zone) {
-  const used = `Five-hour window: ${formatPct(fold.usedPct)} used at ${zone.clock(new Date(fold.at))}. Resets ${zone.clock(new Date(fold.resetsAt))}.`;
-  const forecast = fiveHourForecast(fold);
-  if (forecast === void 0) {
-    return used;
-  }
-  const rise = `At its rise of ${forecast.ptsPerHour.toFixed(1)} points an hour`;
-  return forecast.fullAt === void 0 ? `${used} ${rise}, it ends near ${Math.round(forecast.endPct)}%.` : `${used} ${rise}, it reaches 100% ${zone.clock(new Date(forecast.fullAt))}.`;
-}
-var FIVE_HOUR_RATE_SPAN_MS;
-var init_five_hour_forecast = __esm({
-  "plugins/teamrig/dist/budget/five-hour-forecast.js"() {
-    "use strict";
-    init_time();
-    init_format();
-    FIVE_HOUR_RATE_SPAN_MS = 15 * MS_PER_MINUTE;
-  }
-});
-
-// plugins/teamrig/dist/cli/five-hour-check.js
-function fiveHourText(fold, forecast, zone) {
-  const clock = (at2) => zone.clock(new Date(at2));
-  const rise = forecast === void 0 ? "" : `, rising ${forecast.ptsPerHour.toFixed(1)} points an hour`;
-  const full = forecast?.fullAt === void 0 ? "" : `, full by ${clock(forecast.fullAt)}`;
-  return `FIVE-HOUR the account's five-hour window read ${formatPct(fold.usedPct)} at ${clock(fold.at)}${rise}${full}; at 100% every session stalls until it resets ${clock(fold.resetsAt)}`;
-}
-async function fiveHourWarnings(files2, dir, budget2, zone, now) {
-  if (!budget2.enabled) {
-    return [];
-  }
-  const fold = await readFolderFiveHour(files2, dir, now);
-  if (fold === void 0) {
-    return [];
-  }
-  const forecast = fiveHourForecast(fold);
-  if (!fiveHourWarns(fold, forecast, budget2)) {
-    return [];
-  }
-  return [{ key: `five-hour ${fold.resetsAt}`, source: "the five-hour check [budget.fiveHourWarnPct]", text: fiveHourText(fold, forecast, zone) }];
-}
-var init_five_hour_check = __esm({
-  "plugins/teamrig/dist/cli/five-hour-check.js"() {
-    "use strict";
-    init_five_hour_forecast();
-    init_five_hour_summary();
-    init_format();
-  }
-});
-
-// plugins/teamrig/dist/delivery/detached-runs.js
-import { join as join54 } from "node:path";
-function isDetachedCommand(word) {
-  return DETACHED_COMMANDS.some((command) => command === word);
-}
-function diedEndOf(start3, endedAt) {
-  return { ...start3, endedAt, exitCode: DIED_EXIT };
-}
-function runRecordPathOf(dir, id) {
-  return join54(dir, `${id}${RUN_RECORD_SUFFIX}`);
-}
-function formatRunRecord(record) {
-  return `${JSON.stringify(record)}
-`;
-}
-function parseRunRecord(text3) {
-  let value;
-  try {
-    value = JSON.parse(text3);
-  } catch {
-    return void 0;
-  }
-  if (!isRecord(value) || value["v"] !== 1 && value["v"] !== 2 && value["v"] !== RUN_RECORD_FORMAT && value["v"] !== RUN_RECORD_QUIET_FORMAT) {
-    return void 0;
-  }
-  const quiet2 = value["v"] === RUN_RECORD_QUIET_FORMAT;
-  if (quiet2 && value["quiet"] !== true) {
-    return void 0;
-  }
-  const command = quiet2 || value["v"] === RUN_RECORD_FORMAT ? value["command"] : "queue";
-  if (!isDetachedCommand(command)) {
-    return void 0;
-  }
-  const [id, team2, session, what, log, startedAt2, pid] = [
-    stringField(value, "id"),
-    stringField(value, "team"),
-    stringField(value, "session"),
-    stringField(value, "what"),
-    stringField(value, "log"),
-    stringField(value, "startedAt"),
-    numberField(value, "pid")
-  ];
-  if (id === void 0 || team2 === void 0 || session === void 0 || what === void 0 || log === void 0 || startedAt2 === void 0 || pid === void 0 || !Number.isSafeInteger(pid)) {
-    return void 0;
-  }
-  const runningAt = stringField(value, "runningAt");
-  const step = value["v"] === 1 ? void 0 : ledgerStepOf(value["step"]);
-  const record = { v: RUN_RECORD_FORMAT, command, id, team: team2, session, what, log, pid, startedAt: startedAt2, ...runningAt === void 0 ? {} : { runningAt }, ...step === void 0 ? {} : { step } };
-  return quiet2 ? { ...record, v: RUN_RECORD_QUIET_FORMAT, quiet: quiet2 } : record;
-}
-function ledgerStepOf(value) {
-  if (!isRecord(value)) {
-    return void 0;
-  }
-  const [ledger, start3] = [stringField(value, "ledger"), parseQueuedStep(value["start"])];
-  return ledger === void 0 || start3 === void 0 ? void 0 : { ledger, start: start3 };
-}
-async function deadRunsOf(ports, dir, team2) {
-  return (await runsOf2(ports, dir, team2)).filter(({ alive }) => !alive).map(({ path, record }) => ({ path, record }));
-}
-async function liveRunsOf(ports, dir, team2) {
-  return (await runsOf2(ports, dir, team2)).filter(({ alive }) => alive).map(({ record }) => record);
-}
-async function runsOf2(ports, dir, team2) {
-  const runs = [];
-  for (const name of await ports.files.list(dir)) {
-    if (!name.endsWith(RUN_RECORD_SUFFIX)) {
-      continue;
-    }
-    const path = join54(dir, name);
-    const text3 = await ports.files.read(path);
-    const record = text3 === void 0 ? void 0 : parseRunRecord(text3);
-    if (record !== void 0 && record.team === team2) {
-      runs.push({ path, record, alive: ports.alive(record.pid) });
-    }
-  }
-  return runs;
-}
-function diedText(record) {
-  const stage = record.runningAt === void 0 ? "while it waited for its turn" : "while its step ran";
-  return `${record.command} ${record.id} died ${stage}: ${record.what}: its process (pid ${record.pid}) ended with no end of its own, so nothing else reports it; re-run it; log ${record.log}`;
-}
-var RUN_RECORD_SUFFIX, RUN_RECORD_FORMAT, RUN_RECORD_QUIET_FORMAT, DETACHED_COMMANDS, DIED_EXIT;
-var init_detached_runs = __esm({
-  "plugins/teamrig/dist/delivery/detached-runs.js"() {
-    "use strict";
-    init_guards();
-    init_ledger();
-    RUN_RECORD_SUFFIX = ".run.json";
-    RUN_RECORD_FORMAT = 3;
-    RUN_RECORD_QUIET_FORMAT = 4;
-    DETACHED_COMMANDS = ["queue", "merge"];
-    DIED_EXIT = 1;
-  }
-});
-
-// plugins/teamrig/dist/hiring/rehire.js
-function resumeVerdict(facts, hiring, now) {
-  const { host, hostSession, changedAt: changedAt2, tokens: tokens2 } = facts;
-  if (hostSession === void 0) {
-    return { kind: "fresh", detail: `no ${host} session of it is on record` };
-  }
-  const last = `its last ${host} session ${hostSession}`;
-  if (changedAt2 === void 0) {
-    return { kind: "fresh", detail: `${last} has no transcript in this project folder` };
-  }
-  if (tokens2 === void 0) {
-    return { kind: "fresh", detail: `the context of ${last} could not be read` };
-  }
-  const idle = Math.max(0, now - changedAt2);
-  const days2 = (idle / DAY_MS6).toFixed(1);
-  const size = `${tokens2} tokens of context, idle ${days2} day(s)`;
-  if (tokens2 > hiring.resumeMaxTokens) {
-    return { kind: "fresh", detail: `${last} holds ${size}: over hiring.resumeMaxTokens ${hiring.resumeMaxTokens}` };
-  }
-  if (idle > hiring.resumeMaxIdleDays * DAY_MS6) {
-    return { kind: "fresh", detail: `${last} holds ${size}: over hiring.resumeMaxIdleDays ${hiring.resumeMaxIdleDays}` };
-  }
-  return { kind: "resume", hostSession, detail: `${last} holds ${size}` };
-}
-var DAY_MS6;
-var init_rehire = __esm({
-  "plugins/teamrig/dist/hiring/rehire.js"() {
-    "use strict";
-    DAY_MS6 = 864e5;
-  }
-});
-
-// plugins/teamrig/dist/open/end-tab.js
-async function goneWithin(ender, pid, ms) {
-  const deadline = ender.clock.now() + ms;
-  while (ender.processes.alive(pid)) {
-    if (ender.clock.now() >= deadline) {
-      return false;
-    }
-    await ender.sleep(END_POLL_MS);
-  }
-  return true;
-}
-async function endAndWait(ender, target, watched2) {
-  for (const how of ["ask", "force"]) {
-    const ended = await ender.processes.end(target, how);
-    if (ended.kind === "failed") {
-      return `could not end process ${target}: ${ended.error}`;
-    }
-    if (await goneWithin(ender, watched2, END_WAIT_MS)) {
-      return void 0;
-    }
-  }
-  return `process ${watched2} still runs after it was ended`;
-}
-async function tabProcessOf(ender, claude) {
-  if (ender.platform !== "win32") {
-    return claude.pid;
-  }
-  const parent = await ender.processes.describe(claude.parentPid);
-  if (parent === void 0 || !TAB_SHELL.test(parent.name)) {
-    return claude.pid;
-  }
-  return ender.hostPrograms.some((program) => namesProgram2(parent.commandLine, program)) ? parent.pid : claude.pid;
-}
-function namesProgram2(commandLine3, program) {
-  if (program === "") {
-    return false;
-  }
-  const escaped3 = program.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?<!${NAME_CHAR})${escaped3}${RUNNABLE_EXTENSION}(?!${NAME_CHAR})`, "i").test(commandLine3);
-}
-async function shellsUnder(ender, pid) {
-  return (await ender.processes.children(pid))?.filter((info) => COMMAND_SHELL.test(info.name));
-}
-async function workCutOffBy(ender, claude) {
-  const unknown = `teamrig could not list what its AI CLI (${claude.pid}) runs`;
-  const seen = await shellsUnder(ender, claude.pid);
-  if (seen === void 0) {
-    return unknown;
-  }
-  if (seen.length === 0) {
-    return void 0;
-  }
-  if (ender.lookDeadline !== void 0 && ender.clock.now() + SHELL_RECHECK_MS > ender.lookDeadline) {
-    return `ending its AI CLI may also end the background shells it runs (pid ${seen.map((shell4) => shell4.pid).join(", ")}), and no time was left for a second look`;
-  }
-  await ender.sleep(SHELL_RECHECK_MS);
-  const again = await shellsUnder(ender, claude.pid);
-  if (again === void 0) {
-    return unknown;
-  }
-  const lasting = again.filter((shell4) => seen.some((first) => first.pid === shell4.pid));
-  return lasting.length === 0 ? void 0 : `ending its AI CLI would also end the background shells it runs (pid ${lasting.map((shell4) => shell4.pid).join(", ")})`;
-}
-var END_WAIT_MS, END_POLL_MS, TAB_SHELL, COMMAND_SHELL, SHELL_RECHECK_MS, NAME_CHAR, RUNNABLE_EXTENSION;
-var init_end_tab = __esm({
-  "plugins/teamrig/dist/open/end-tab.js"() {
-    "use strict";
-    END_WAIT_MS = 1e4;
-    END_POLL_MS = 500;
-    TAB_SHELL = /^(powershell|pwsh|cmd)(\.exe)?$/i;
-    COMMAND_SHELL = /^-?(bash|sh|dash|zsh|fish|ksh|powershell|pwsh)(\.exe)?$/i;
-    SHELL_RECHECK_MS = 2e3;
-    NAME_CHAR = "[a-z0-9_.-]";
-    RUNNABLE_EXTENSION = "(?:\\.(?:exe|cmd|bat|ps1|com))?";
-  }
-});
-
-// plugins/teamrig/dist/refresh/running.js
-function endedCallsOf(line) {
-  return line.split(NOTIFICATION).slice(1).flatMap((part) => {
-    const call = TOOL_USE_ID2.exec(part)?.[1];
-    const status3 = STATUS.exec(part)?.[1];
-    return call !== void 0 && status3 !== void 0 && FINAL_STATUSES.has(status3) ? [call] : [];
-  });
-}
-function noteCalls(scan4, reply2) {
-  for (const { id, name } of reply2.calls) {
-    const kind = TASK_TOOLS.get(name);
-    if (kind !== void 0) {
-      scan4.taskCalls.set(id, kind);
-    } else if (name === STOP_TOOL) {
-      scan4.stopCalls.add(id);
-    }
-  }
-}
-function startedKindOf(mark, call, taskCalls) {
-  return mark.started === "task" ? taskCalls.get(call) : mark.started;
-}
-function noteAnswer(scan4, input) {
-  const mark = input.background;
-  const call = input.results[0]?.call;
-  if (mark === void 0 || call === void 0) {
-    return;
-  }
-  if (mark.stopped !== void 0 && scan4.stopCalls.has(call)) {
-    scan4.stopped.add(mark.stopped);
-  }
-  const kind = startedKindOf(mark, call, scan4.taskCalls);
-  if (kind !== void 0) {
-    scan4.started.set(call, { kind, task: mark.task, at: input.at });
-  }
-}
-function runningKindsOf(reader, text3, cut7, now) {
-  const scan4 = { started: /* @__PURE__ */ new Map(), ended: /* @__PURE__ */ new Set(), stopped: /* @__PURE__ */ new Set(), taskCalls: /* @__PURE__ */ new Map(), stopCalls: /* @__PURE__ */ new Set() };
-  for (const line of text3.split("\n").slice(cut7 ? 1 : 0)) {
-    if (line.includes(NOTIFICATION)) {
-      endedCallsOf(line).forEach((call) => scan4.ended.add(call));
-    }
-    const entry = line.includes(ANSWER_WORDS) || line.includes(CALL_WORDS) ? reader.entry(line, ["input", "reply"]) : void 0;
-    if (entry?.kind === "reply") {
-      noteCalls(scan4, entry);
-    } else if (entry?.kind === "input") {
-      noteAnswer(scan4, entry);
-    }
-  }
-  return [...scan4.started].filter(([call, { task, at: at2 }]) => !scan4.ended.has(call) && (task === void 0 || !scan4.stopped.has(task)) && (at2 === void 0 || now - at2 <= RUNNING_MAX_AGE_MS)).map(([, { kind }]) => kind);
-}
-function runningWorkOf(reader, text3, cut7, now) {
-  return runningKindsOf(reader, text3, cut7, now).length;
-}
-async function readRunningKinds(reader, files2, transcript, now) {
-  const text3 = await files2.readTail(transcript, RUNNING_TAIL_BYTES);
-  return text3 === void 0 ? [] : runningKindsOf(reader, text3, Buffer.byteLength(text3, "utf8") >= RUNNING_TAIL_BYTES, now);
-}
-async function readRunningWork(reader, files2, transcript, now) {
-  return (await readRunningKinds(reader, files2, transcript, now)).length;
-}
-var RUNNING_TAIL_BYTES, RUNNING_MAX_AGE_MS, TASK_TOOLS, STOP_TOOL, FINAL_STATUSES, NOTIFICATION, TOOL_USE_ID2, STATUS, ANSWER_WORDS, CALL_WORDS;
-var init_running = __esm({
-  "plugins/teamrig/dist/refresh/running.js"() {
-    "use strict";
-    RUNNING_TAIL_BYTES = 8 * 1024 * 1024;
-    RUNNING_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
-    TASK_TOOLS = /* @__PURE__ */ new Map([
-      ["Monitor", "monitor"],
-      ["Workflow", "workflow"]
-    ]);
-    STOP_TOOL = "TaskStop";
-    FINAL_STATUSES = /* @__PURE__ */ new Set(["completed", "failed", "killed", "stopped"]);
-    NOTIFICATION = "<task-notification>";
-    TOOL_USE_ID2 = /<tool-use-id>([^<]+)<\/tool-use-id>/;
-    STATUS = /<status>([a-z_]+)<\/status>/;
-    ANSWER_WORDS = '"toolUseResult"';
-    CALL_WORDS = '"tool_use"';
+    HOLD_FORMAT = 1;
+    LATE_ASK_MS = 6e4;
+    TOLD_ASK_MS = 5 * 6e4;
+    LAST_END_MS = 24 * 60 * 6e4;
+    CAP_ROOM_MS = 60 * 6e4;
+    ALIVE_SLACK_MS = 15 * 6e4;
+    ALIVE_MAX_MS = 60 * 6e4;
+    HelperHoldWatch = class {
+      deps;
+      plan;
+      hostSession;
+      started;
+      giveUpMs;
+      /** How long helpers held the run so far, which does not count towards its give-up. */
+      heldMs = 0;
+      /** When the tab last held an ask: a hold counts from there on. */
+      lastHeldAt;
+      helpers = null;
+      toldOf = null;
+      /** The hold passed the cap at the last answer that named one, so a count after it still leads to a /clear. */
+      wasPast = false;
+      /** The interval the last ask carried. */
+      asked;
+      recorded = false;
+      constructor(deps, plan2, run3) {
+        this.deps = deps;
+        this.plan = plan2;
+        this.hostSession = run3.hostSession;
+        this.started = run3.started;
+        this.giveUpMs = run3.giveUpMs;
+        this.lastHeldAt = run3.started;
+        this.asked = plan2.delayMs;
+      }
+      /** Takes over whether the leader was told from a restart of this tab that died, so a hold is told of once. */
+      async begin() {
+        const before = this.capped ? await this.deps.store.hold(this.plan.id) : void 0;
+        this.toldOf = before?.hostSession === this.hostSession ? before.toldOf : null;
+      }
+      /** When the run gives up: its hour, plus the time helpers held it, up to its last end. */
+      get givesUpAt() {
+        const { maxMs } = this.plan.helperCap;
+        return Math.min(this.started + this.giveUpMs + this.heldMs, this.started + Math.max(LAST_END_MS, maxMs + CAP_ROOM_MS));
+      }
+      /** The minutes the run was kept from its restart, for its give-up: its hour, or all of it at its last end. */
+      get givenUpMinutes() {
+        return Math.round((this.givesUpAt - this.started - this.heldMs < this.giveUpMs ? this.givesUpAt - this.started : this.giveUpMs) / 6e4);
+      }
+      /** Whether the next ask lets a /clear end the helpers: they held it past the cap, and the team chose so. */
+      get clears() {
+        return this.plan.helperCap.action === "clear" && this.past;
+      }
+      /** What the next ask carries of the cap, and the interval it says. */
+      askFields() {
+        const { maxMs, action } = this.plan.helperCap;
+        this.asked = this.interval();
+        return {
+          askEveryMs: this.asked,
+          givesUpAt: this.givesUpAt,
+          ...this.capped ? { helpersSince: true } : {},
+          ...this.capped && action === "clear" ? { helperHoldMaxMs: maxMs } : {}
+        };
+      }
+      /** How long the run waits before its next look: as its last ask said while helpers hold, else the quiet delay. */
+      get nextWaitMs() {
+        return this.helpers === null ? this.plan.delayMs : this.asked;
+      }
+      /** The tab held the last ask, for live helpers when it says `since`. */
+      async held(why, since2, pending) {
+        if (!this.capped) {
+          return;
+        }
+        const now = this.deps.clock.now();
+        this.helpers = since2 === void 0 ? null : { since: since2, why };
+        if (since2 !== void 0) {
+          this.heldMs += Math.max(0, now - Math.max(this.lastHeldAt, since2));
+          this.wasPast = this.past;
+        }
+        this.lastHeldAt = now;
+        if (since2 !== void 0 || this.recorded) {
+          await this.write();
+        }
+        await this.tell(pending);
+      }
+      /** Records, before a wait of `waitMs`, that the run is alive; only once helpers held it, as its hour covers it until then. */
+      async beat(waitMs) {
+        if (this.recorded) {
+          await this.write(waitMs);
+        }
+      }
+      /** The run is over: its record goes, unless a newer request waits, whose run takes over what the leader was told. */
+      async end() {
+        const { store } = this.deps;
+        const { id, at: at2 } = this.plan;
+        const [hold2, request2] = [await store.hold(id), await store.restart(id)];
+        if (hold2?.at === at2 && (request2 === void 0 || request2.at === at2)) {
+          await store.clearHold(id);
+        }
+      }
+      get capped() {
+        return this.plan.helperCap.maxMs > 0;
+      }
+      get past() {
+        return this.helpers === null ? this.wasPast : this.capped && this.deps.clock.now() - this.helpers.since >= this.plan.helperCap.maxMs;
+      }
+      interval() {
+        const { delayMs } = this.plan;
+        if (this.helpers === null) {
+          return delayMs;
+        }
+        if (this.toldOf === this.helpers.since) {
+          return Math.max(TOLD_ASK_MS, delayMs);
+        }
+        return this.deps.clock.now() - this.started < this.giveUpMs ? delayMs : Math.max(LATE_ASK_MS, delayMs);
+      }
+      /** Tells the leader once per hold past the cap; recorded first, so a run that dies meanwhile never leads to a second line. */
+      async tell(pending) {
+        const { helpers } = this;
+        if (this.plan.helperCap.action !== "ask" || helpers === null || this.toldOf === helpers.since || !this.past || !await pending()) {
+          return;
+        }
+        this.toldOf = helpers.since;
+        const problem = await this.write() ? await this.deps.tellLeader(helpers).catch(errorMessage) : "the hold was not recorded";
+        if (problem !== void 0) {
+          this.toldOf = null;
+          await this.write();
+        }
+      }
+      /** Whether the record was written; one it cannot write is no reason to end a restart. */
+      async write(waitMs = this.nextWaitMs) {
+        const { id, at: at2, delayMs } = this.plan;
+        const aliveUntil = new Date(this.deps.clock.now() + waitMs + delayMs + ALIVE_SLACK_MS).toISOString();
+        try {
+          await this.deps.store.setHold(id, { at: at2, hostSession: this.hostSession, aliveUntil, helpers: this.helpers, toldOf: this.toldOf });
+          this.recorded = true;
+          return true;
+        } catch {
+          return false;
+        }
+      }
+    };
   }
 });
 
@@ -73109,8 +73072,8 @@ var init_carry = __esm({
 });
 
 // plugins/teamrig/dist/refresh/restart-log.js
-import { join as join55 } from "node:path";
-function rowOf3(line) {
+import { join as join54 } from "node:path";
+function rowOf4(line) {
   const record = parseObject(line.trim());
   if (record === void 0) {
     return void 0;
@@ -73135,7 +73098,7 @@ var init_restart_log = __esm({
       path;
       constructor(files2, paths) {
         this.files = files2;
-        this.path = join55(paths.refresh, "restarts.jsonl");
+        this.path = join54(paths.refresh, "restarts.jsonl");
       }
       record(entry) {
         return this.files.append(this.path, `${JSON.stringify(entry)}
@@ -73145,7 +73108,7 @@ var init_restart_log = __esm({
       async lastRowOf(session) {
         const lines4 = (await this.files.read(this.path) ?? "").split("\n");
         for (let index = lines4.length - 1; index >= 0; index -= 1) {
-          const row = rowOf3(lines4[index] ?? "");
+          const row = rowOf4(lines4[index] ?? "");
           if (row !== void 0 && row.session === session) {
             return row;
           }
@@ -73157,13 +73120,14 @@ var init_restart_log = __esm({
 });
 
 // plugins/teamrig/dist/refresh/store.js
-import { join as join56 } from "node:path";
+import { join as join55 } from "node:path";
 var RefreshStore;
 var init_store5 = __esm({
   "plugins/teamrig/dist/refresh/store.js"() {
     "use strict";
     init_jsonl();
     init_carry();
+    init_helper_hold();
     init_restart_log();
     init_state3();
     RefreshStore = class {
@@ -73178,11 +73142,11 @@ var init_store5 = __esm({
        * folder a write-limited start may be granted (T6381 R1).
        */
       handoverFolder(id) {
-        return join56(this.paths.handover, id);
+        return join55(this.paths.handover, id);
       }
       /** Where the session writes its handover before a refresh. */
       handoverPath(id) {
-        return join56(this.handoverFolder(id), `${id}.md`);
+        return join55(this.handoverFolder(id), `${id}.md`);
       }
       /**
        * Moves the handover a teamrig before T6412 wrote straight in the handover folder into the session's own folder,
@@ -73226,7 +73190,7 @@ var init_store5 = __esm({
       }
       /** Where a fresh start finds what the owner typed in the session its refresh replaced (owner-turns.ts). */
       ownerTurnsPath(id) {
-        return join56(this.paths.handover, `${id}.owner.md`);
+        return join55(this.paths.handover, `${id}.owner.md`);
       }
       /**
        * Where the handover of a session whose refresh is ready is: a start of the session takes it then, so its reopen
@@ -73326,6 +73290,21 @@ var init_store5 = __esm({
         await this.files.remove(this.cancelPath(id));
         return cancel;
       }
+      /** What a restart held by the session's helpers says of itself; undefined when none, or the file is damaged. */
+      async hold(id) {
+        const text3 = await this.files.read(this.holdPath(id));
+        return text3 === void 0 ? void 0 : parseRestartHold(text3);
+      }
+      /** Whether the restart asked `at` still runs by its hold record (`holdAlive`). */
+      async heldRestartAlive(id, at2, now) {
+        return holdAlive(await this.hold(id), await this.files.modifiedAt(this.holdPath(id)), at2, now);
+      }
+      setHold(id, hold2) {
+        return this.files.write(this.holdPath(id), formatRestartHold(hold2));
+      }
+      async clearHold(id) {
+        await this.files.remove(this.holdPath(id));
+      }
       /** The restart held back until work comes; undefined when none, or the file is damaged. */
       async parked(id) {
         const text3 = await this.files.read(this.parkedPath(id));
@@ -73350,27 +73329,893 @@ var init_store5 = __esm({
       }
       /** Where a teamrig before T6412 wrote the session's handover: straight in the handover folder. */
       olderHandoverPath(id) {
-        return join56(this.paths.handover, `${id}.md`);
+        return join55(this.paths.handover, `${id}.md`);
       }
       statePath(id) {
-        return join56(this.paths.refresh, `${id}.json`);
+        return join55(this.paths.refresh, `${id}.json`);
       }
       requestPath(id) {
-        return join56(this.paths.refresh, `${id}.request.json`);
+        return join55(this.paths.refresh, `${id}.request.json`);
       }
       restartPath(id) {
-        return join56(this.paths.refresh, `${id}.restart.json`);
+        return join55(this.paths.refresh, `${id}.restart.json`);
       }
       cancelPath(id) {
-        return join56(this.paths.refresh, `${id}.cancel.json`);
+        return join55(this.paths.refresh, `${id}.cancel.json`);
+      }
+      holdPath(id) {
+        return join55(this.paths.refresh, `${id}.hold.json`);
       }
       parkedPath(id) {
-        return join56(this.paths.refresh, `${id}.parked.json`);
+        return join55(this.paths.refresh, `${id}.parked.json`);
       }
       carriedPath(id) {
-        return join56(this.paths.refresh, `${id}.carried.json`);
+        return join55(this.paths.refresh, `${id}.carried.json`);
       }
     };
+  }
+});
+
+// plugins/teamrig/dist/cli/restart-held-check.js
+function formatHeldFlag(flag4) {
+  return `RESTART-HELD ${flag4.text}`;
+}
+function heldFlagKey({ session, since: since2 }) {
+  return `held ${session} ${since2}`;
+}
+async function restartHeldFlags(files2, sessionRuns, paths, config, zone, now) {
+  const { maxMs, action } = helperCapOf(config.refresh);
+  if (maxMs === 0) {
+    return [];
+  }
+  const store = new RefreshStore(files2, paths);
+  const secrets = new SecretScanner(config.register.secretPatterns);
+  const flags = await Promise.all(config.sessions.map(async (session) => {
+    const [hold2, request2] = [await store.hold(session), await store.restart(session)];
+    const helpers = hold2?.helpers ?? null;
+    if (helpers === null || request2 === void 0 || now - helpers.since < maxMs) {
+      return [];
+    }
+    if (!await store.heldRestartAlive(session, request2.at, now) || !await sessionRuns(request2.pid)) {
+      return [];
+    }
+    const next = action === "clear" ? "its next ask runs /clear, which ends them" : "stop them in its tab, or type /clear there, which ends them";
+    const text3 = `${paths.team}/${session}'s refresh is held since ${zone.clock(new Date(helpers.since))}, past refresh.helperHoldMaxMinutes (${config.refresh.helperHoldMaxMinutes} min): ${secrets.redact(plainLine(helpers.why))}; ${next}`;
+    return [{ session, since: helpers.since, text: text3 }];
+  }));
+  return flags.flat();
+}
+var init_restart_held_check = __esm({
+  "plugins/teamrig/dist/cli/restart-held-check.js"() {
+    "use strict";
+    init_printable();
+    init_secrets();
+    init_helper_hold();
+    init_store5();
+  }
+});
+
+// plugins/teamrig/dist/cli/idle-pass-log.js
+function isPassKind(value) {
+  return typeof value === "string" && Object.hasOwn(PASS_KINDS, value);
+}
+function isPendingAct(value) {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const { act, at: at2 } = value;
+  return (act === "close" || act === "reopen") && typeof at2 === "number" && Number.isFinite(at2);
+}
+function pendingOf(value) {
+  if (value === void 0) {
+    return {};
+  }
+  if (!isRecord(value)) {
+    return void 0;
+  }
+  const entries = Object.entries(value);
+  const known = entries.filter((entry) => isPendingAct(entry[1]));
+  return known.length === entries.length ? Object.fromEntries(known) : void 0;
+}
+function isTime3(value) {
+  return typeof value === "number" && Number.isFinite(value);
+}
+function toldOf(value) {
+  if (value === void 0) {
+    return {};
+  }
+  if (!isRecord(value)) {
+    return void 0;
+  }
+  const entries = Object.entries(value);
+  const known = entries.filter((entry) => isTime3(entry[1]));
+  return known.length === entries.length ? Object.fromEntries(known) : void 0;
+}
+function isWokenMark(value) {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const { at: at2, ids, posted } = value;
+  return isTime3(at2) && Array.isArray(ids) && ids.every((id) => typeof id === "string") && typeof posted === "boolean";
+}
+function wokenOf(value) {
+  if (value === void 0) {
+    return {};
+  }
+  if (!isRecord(value)) {
+    return void 0;
+  }
+  const entries = Object.entries(value);
+  const known = entries.filter((entry) => isWokenMark(entry[1]));
+  return known.length === entries.length ? Object.fromEntries(known.map(([id, { at: at2, ids, posted }]) => [id, { at: at2, ids: [...ids], posted }])) : void 0;
+}
+function parseIdlePassState(text3) {
+  const record = parseObject(text3.trim());
+  if (record === void 0 || !READ_STATE_FORMATS.includes(record[VERSION_FIELD])) {
+    return void 0;
+  }
+  const { at: at2, kinds, failed: failed8, logged } = record;
+  const pending = pendingOf(record["pending"]);
+  const told7 = toldOf(record["told"]);
+  const woken = wokenOf(record["woken"]);
+  if (!isTime3(at2) || !isRecord(kinds) || failed8 !== void 0 && typeof failed8 !== "string" || logged !== void 0 && !isTime3(logged) || pending === void 0 || told7 === void 0 || woken === void 0) {
+    return void 0;
+  }
+  const entries = Object.entries(kinds);
+  const known = entries.filter((entry) => isPassKind(entry[1]));
+  if (known.length !== entries.length) {
+    return void 0;
+  }
+  return { at: at2, kinds: Object.fromEntries(known), ...failed8 === void 0 ? {} : { failed: failed8 }, ...loggedField(logged), ...pendingField(pending), ...toldField2(told7), ...wokenField(woken) };
+}
+function loggedField(logged) {
+  return logged === void 0 ? {} : { logged };
+}
+function pendingField(pending) {
+  return pending === void 0 || Object.keys(pending).length === 0 ? {} : { pending };
+}
+function toldField2(told7) {
+  return told7 === void 0 || Object.keys(told7).length === 0 ? {} : { told: told7 };
+}
+function wokenField(woken) {
+  return woken === void 0 || Object.keys(woken).length === 0 ? {} : { woken };
+}
+function formatIdlePassState(state) {
+  const pending = Object.fromEntries(Object.entries(state.pending ?? {}).map(([id, { act, at: at2 }]) => [id, { act, at: at2 }]));
+  const told7 = { ...state.told };
+  const woken = Object.fromEntries(Object.entries(state.woken ?? {}).map(([id, { at: at2, ids, posted }]) => [id, { at: at2, ids: [...ids], posted }]));
+  return toJsonlLine({
+    [VERSION_FIELD]: IDLE_PASS_STATE_FORMAT,
+    at: state.at,
+    kinds: { ...state.kinds },
+    ...state.failed === void 0 ? {} : { failed: state.failed },
+    ...loggedField(state.logged),
+    ...pendingField(pending),
+    ...toldField2(told7),
+    ...wokenField(woken)
+  });
+}
+function isPassDue(state, now) {
+  return state === void 0 || now < state.at || now - state.at >= IDLE_PASS_EVERY_MS;
+}
+function isTreePassDue(state, now) {
+  return state === void 0 || now < state.at || now - state.at >= TREE_PASS_AFTER_MS;
+}
+function idlePassTrouble(state, now) {
+  if (state === void 0) {
+    return void 0;
+  }
+  if (now - state.at > IDLE_PASS_STALE_MS) {
+    return { kind: "stale", at: state.at };
+  }
+  return state.failed === void 0 ? void 0 : { kind: "failed", at: state.at, error: state.failed };
+}
+function minutesAgo(at2, now) {
+  return `${Math.floor((now - at2) / MS_PER_MINUTE)} min ago`;
+}
+function formatIdlePassTrouble(trouble, mode, now) {
+  const head = `FLEET-STALE the idle pass (open.idle.mode ${mode})`;
+  if (trouble.kind === "failed") {
+    return `${head} failed at its last run, ${minutesAgo(trouble.at, now)}: ${trouble.error}; state/idle-pass.jsonl logs each new failure`;
+  }
+  return `${head} last ran ${minutesAgo(trouble.at, now)}: an idle tab's hook wake-check runs it at least every 10 minutes, so check wake.enabled and that the tabs' teamrig hooks run`;
+}
+function changedSteps(previous, steps) {
+  return steps.filter((step) => previous?.kinds[step.id] !== step.kind);
+}
+function stepsToLog(previous, steps, now) {
+  const logged = previous?.logged;
+  return logged === void 0 || now < logged || now - logged >= IDLE_PASS_LOG_EVERY_MS ? [...steps] : changedSteps(previous, steps);
+}
+function passedState(now, steps, pending = {}, told7 = {}, logged, woken = {}) {
+  return {
+    at: now,
+    kinds: Object.fromEntries(steps.map((step) => [step.id, step.kind])),
+    ...loggedField(logged),
+    ...pendingField(pending),
+    ...toldField2(told7),
+    ...wokenField(woken)
+  };
+}
+function wokenAfter(previous, steps, now, posted) {
+  const woken = {};
+  for (const step of steps) {
+    const mark = previous?.[step.id];
+    if (step.kind === "wake") {
+      woken[step.id] = { at: now, ids: [...step.ids], posted: posted.has(step.id) };
+    } else if (step.kind === "keep" && mark !== void 0) {
+      woken[step.id] = mark;
+    }
+  }
+  return woken;
+}
+function failedState(previous, now, error) {
+  return { at: now, kinds: previous?.kinds ?? {}, failed: error, ...loggedField(previous?.logged), ...pendingField(previous?.pending), ...toldField2(previous?.told), ...wokenField(previous?.woken) };
+}
+function stillAsks(step, act) {
+  return act === "close" ? step.kind === "close" : step.kind === "reopen" || step.kind === "later";
+}
+function heldActs(pending, steps, now) {
+  const stepById = new Map(steps.map((step) => [step.id, step]));
+  return Object.fromEntries(Object.entries(pending ?? {}).filter(([id, mark]) => {
+    const step = stepById.get(id);
+    return step !== void 0 && stillAsks(step, mark.act) && now >= mark.at && now - mark.at < IDLE_ACT_HOLD_MS;
+  }));
+}
+function actsToStart(steps, held3) {
+  return steps.flatMap((step) => {
+    if (step.kind !== "close" && step.kind !== "reopen" || Object.hasOwn(held3, step.id)) {
+      return [];
+    }
+    return [{ act: step.kind, id: step.id, project: step.project }];
+  });
+}
+function commitField(key, commit2) {
+  return commit2 === void 0 ? {} : { [key]: { usedMb: commit2.usedMb, limitMb: commit2.limitMb } };
+}
+function formatIdlePassRecord(record) {
+  const base = { [VERSION_FIELD]: IDLE_PASS_LOG_FORMAT, at: new Date(record.at).toISOString(), kind: record.kind, mode: record.mode };
+  switch (record.kind) {
+    case "failed":
+      return toJsonlLine({ ...base, error: record.error });
+    case "act":
+      return toJsonlLine({ ...base, act: record.act, id: record.id, outcome: record.outcome, line: record.line, ...commitField("before", record.before), ...commitField("after", record.after) });
+    case "hookless":
+      return toJsonlLine({ ...base, id: record.id, line: record.line, seen: record.seen, ...record.problem === void 0 ? {} : { problem: record.problem } });
+    case "wake":
+      return toJsonlLine({ ...base, id: record.id, line: record.line, ...record.problem === void 0 ? {} : { problem: record.problem } });
+    case "pass":
+      return toJsonlLine({ ...base, ...commitField("commit", record.commit), steps: record.steps.map((step) => ({ kind: step.kind, id: step.id, line: step.line })) });
+  }
+}
+var IDLE_PASS_STATE_FORMAT, READ_STATE_FORMATS, IDLE_PASS_LOG_FORMAT, IDLE_PASS_EVERY_MS, IDLE_PASS_LOG_EVERY_MS, PASS_KINDS, TREE_PASS_AFTER_MS, IDLE_PASS_STALE_MS, IDLE_ACT_HOLD_MS;
+var init_idle_pass_log = __esm({
+  "plugins/teamrig/dist/cli/idle-pass-log.js"() {
+    "use strict";
+    init_guards();
+    init_jsonl();
+    init_time();
+    IDLE_PASS_STATE_FORMAT = 2;
+    READ_STATE_FORMATS = [1, IDLE_PASS_STATE_FORMAT];
+    IDLE_PASS_LOG_FORMAT = 1;
+    IDLE_PASS_EVERY_MS = MS_PER_MINUTE;
+    IDLE_PASS_LOG_EVERY_MS = MS_PER_HOUR;
+    PASS_KINDS = { close: true, keep: true, wake: true, reopen: true, later: true, closed: true, away: true };
+    TREE_PASS_AFTER_MS = 5 * IDLE_PASS_EVERY_MS;
+    IDLE_PASS_STALE_MS = 15 * MS_PER_MINUTE;
+    IDLE_ACT_HOLD_MS = 5 * MS_PER_MINUTE;
+  }
+});
+
+// plugins/teamrig/dist/cli/unowned.js
+import { isAbsolute as isAbsolute9 } from "node:path";
+function findingWarning(finding) {
+  const text3 = formatFinding(finding);
+  switch (finding.kind) {
+    case "allow-wide":
+      return { key: "permissions allow-wide", source: "the permissions check [permissions.keepAllow]", text: text3 };
+    case "deny-missing":
+      return { key: "permissions deny-missing", source: "the secret deny check of the AI CLI's deny rules", text: text3 };
+    default:
+      return {
+        key: `context ${finding.budget}`,
+        source: `the context check [contextFiles.${finding.budget}]`,
+        text: text3,
+        names: [`contextFiles.${finding.budget}`, ...ONE_FILE_BUDGETS.has(finding.budget) ? finding.paths ?? [] : []]
+      };
+  }
+}
+function skillWarning(flag4, skillsDir) {
+  return { key: `skill ${flag4.kind} ${flag4.skill}`, source: `the skill check of ${skillsDir}`, text: formatSkillFlag(flag4) };
+}
+function idlePassWarning(trouble, mode, now) {
+  return { key: `idle-pass ${trouble.kind}`, source: "the idle pass check [open.idle.mode]", text: formatIdlePassTrouble(trouble, mode, now) };
+}
+function splitUnowned(findings, skills2, sessions2, skillsDir) {
+  const owned = (flag4) => flag4.owner !== null && sessions2.has(flag4.owner);
+  return {
+    skills: skills2.filter(owned),
+    unowned: [...findings.map(findingWarning), ...skills2.filter((flag4) => !owned(flag4)).map((flag4) => skillWarning(flag4, skillsDir))]
+  };
+}
+function coverUnowned(warnings, tasks, userHome) {
+  const open5 = [...tasks].filter((task) => ACTIVE_STATUSES.includes(task.status));
+  const formsOf2 = (name) => isAbsolute9(name) ? [name, homeRelative(name, userHome)] : [name];
+  const unowned = [];
+  const covered = [];
+  for (const warning4 of warnings) {
+    const names2 = (warning4.names ?? []).flatMap(formsOf2);
+    const task = open5.find(({ title, description }) => names2.some((name) => title.includes(name) || (description ?? "").includes(name)));
+    if (task === void 0) {
+      unowned.push(warning4);
+    } else {
+      covered.push({ warning: warning4, task });
+    }
+  }
+  return { unowned, covered };
+}
+function coveredHeading(count4) {
+  return `COVERED ${count4} warning(s) an open task already covers, so no new task: work them in that task`;
+}
+function coveredRow({ warning: warning4, task }) {
+  return `${unownedRow(warning4)}; covered by ${task.id} (${task.owner})`;
+}
+function unownedHeading(count4, lead) {
+  return `UNOWNED ${count4} warning(s) no session owns, so they go to the lead (${lead}): fix each, hand it on (${KIT_NAME} add --owner <session>) or settle its check`;
+}
+function unownedRow(warning4) {
+  return `from ${warning4.source}: ${warning4.text}`;
+}
+function unownedNotice(warning4) {
+  const text3 = clipEnd(warning4.text.replace(/\s+/g, " ").trim(), UNOWNED_NOTICE_CHARS);
+  return `${warning4.source} raised a warning no session owns, so it is yours as lead: ${text3}; fix it, hand it on (${KIT_NAME} add --owner <session>) or settle the check (${KIT_NAME} check --all prints it in full)`;
+}
+var UNOWNED_NOTICE_CHARS, ONE_FILE_BUDGETS;
+var init_unowned = __esm({
+  "plugins/teamrig/dist/cli/unowned.js"() {
+    "use strict";
+    init_clip();
+    init_home();
+    init_paths();
+    init_model();
+    init_doctor();
+    init_lint();
+    init_idle_pass_log();
+    UNOWNED_NOTICE_CHARS = 300;
+    ONE_FILE_BUDGETS = /* @__PURE__ */ new Set(["maxMemoryIndexChars"]);
+  }
+});
+
+// plugins/teamrig/dist/cli/reports.js
+function sessionCheck(report4, session, tree) {
+  return session === tree.lead ? report4 : ownCheck(report4, session, tree.groupOf(session));
+}
+function ownCheck(report4, owner, group) {
+  const owners = /* @__PURE__ */ new Set([owner, ...group]);
+  const groupScope = group.length === 0 ? "" : `its group's tasks (${group.join(", ")}), `;
+  const actsOn = (flag4) => owners.has(flag4.task.owner) && !(flag4.kind === "UNTRIAGED" && flag4.task.owner === owner);
+  return {
+    ...report4,
+    sections: report4.sections.map((section) => ({ ...section, flags: section.flags.filter(actsOn) })),
+    scope: `${owner}'s tasks and skills, ${groupScope}${report4.scope}`,
+    skills: report4.skills.filter((flag4) => flag4.owner === owner),
+    hires: report4.hires.filter((flag4) => flag4.session === owner),
+    duties: report4.duties.filter((flag4) => flag4.session === owner),
+    held: report4.held.filter((flag4) => owners.has(flag4.session)),
+    unowned: [],
+    covered: [],
+    decisions: report4.decisions?.lead === owner ? report4.decisions : void 0
+  };
+}
+function byRowPlanOrder(a, b) {
+  return planOrder(a.tree.placeOf(a.task), b.tree.placeOf(b.task));
+}
+function printedChars(lines4) {
+  return lines4.reduce((sum5, line) => sum5 + line.length + 1, 0);
+}
+function fitBudget(lines4, budget2, more) {
+  if (printedChars(lines4) <= budget2) {
+    return [...lines4];
+  }
+  const kept2 = [];
+  let used = 0;
+  for (const line of lines4) {
+    const after = used + line.length + 1;
+    if (after + more(lines4.length - kept2.length - 1).length + 1 > budget2) {
+      break;
+    }
+    kept2.push(line);
+    used = after;
+  }
+  return [...kept2, more(lines4.length - kept2.length)];
+}
+function firstOf(lines4, shown8) {
+  return lines4.length <= shown8 ? [...lines4] : [...lines4.slice(0, shown8), `  +${lines4.length - shown8} more`];
+}
+function listLines(rows, all, names2 = DEFAULT_LEVEL_NAMES) {
+  return all ? rows.map((row, index) => `${formatTask(row.task, row.team, row.tree, names2)}${aheadText(row, rows[index + 1])}`) : shortList2(rows, names2);
+}
+function ownerOf2({ task, team: team2 }) {
+  return team2 === void 0 ? task.owner : `${team2}/${task.owner}`;
+}
+function ownerLine(owner, rows) {
+  const counts2 = SUMMARY_STATUSES.flatMap((status3) => {
+    const count4 = rows.filter(({ task }) => task.status === status3).length;
+    return count4 > 0 ? [`${count4} ${status3}`] : [];
+  });
+  return `  ${owner} ${rows.length}: ${counts2.join(", ")}`;
+}
+function shortList2(rows, names2) {
+  const owners = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    owners.set(ownerOf2(row), [...owners.get(ownerOf2(row)) ?? [], row]);
+  }
+  const ownerCount = owners.size > 1 ? ` of ${owners.size} owners` : "";
+  const hint = rows.length > 0 ? " (short rows; --all for every field)" : "";
+  const summary = owners.size > 1 ? [...owners].sort(([a, x], [b, y]) => y.length - x.length || a.localeCompare(b)).map(([owner, owned]) => ownerLine(owner, owned)) : [];
+  const grouped = groupUnderFeatures([...rows].sort(byRowPlanOrder));
+  const tops = grouped.filter(({ depth }) => depth === 0).map(({ row }) => row);
+  const nextTop = new Map(tops.map((row, index) => [row, tops[index + 1]]));
+  const line = ({ row, depth }) => {
+    const ahead = depth === 0 ? aheadText(row, nextTop.get(row)) : "";
+    return `${"  ".repeat(depth)}${formatShortTask(row.task, SHORT_TITLE_CHARS, row.team, row.tree, names2)}${ahead}`;
+  };
+  return fitBudget([`LIST ${rows.length} task(s)${ownerCount}${hint}`, ...summary, ...grouped.map(line)], SHORT_FORM_CHARS, (left) => `+${left} more (--all lists every task in full)`);
+}
+function checkLines(report4, all) {
+  return all ? longCheck(report4) : shortCheck(report4);
+}
+function skillsLine({ skills: skills2, skillsDir }) {
+  return `SKILLS ${skills2.length} flag(s) in ${skillsDir}`;
+}
+function hireLines({ hires }, indent) {
+  return hires.length === 0 ? [] : [`HIRES ${hires.length} flag(s)`, ...hires.map((flag4) => `${indent}${formatHireFlag(flag4)}`)];
+}
+function dutyLines({ duties }, indent) {
+  return duties.length === 0 ? [] : [`DUTIES ${duties.length} flag(s)`, ...duties.map((flag4) => `${indent}${formatDutyFlag(flag4)}`)];
+}
+function heldLines({ held: held3 }) {
+  return held3.map(formatHeldFlag);
+}
+function unownedLines({ unowned, lead }, indent, shown8) {
+  return unowned.length === 0 ? [] : [unownedHeading(unowned.length, lead), ...firstOf(unowned.map((warning4) => `${indent}${unownedRow(warning4)}`), shown8)];
+}
+function coveredLines({ covered }, indent, shown8) {
+  return covered.length === 0 ? [] : [coveredHeading(covered.length), ...firstOf(covered.map((one) => `${indent}${coveredRow(one)}`), shown8)];
+}
+function decisionLines2({ decisions: decisions2 }) {
+  return decisions2 === void 0 ? [] : checkDecisionLines(decisions2.batch, KIT_NAME, decisions2.lead, decisions2.zone);
+}
+function longCheck(report4) {
+  return [
+    ...report4.sections.flatMap(({ team: team2, flags, tree }) => [
+      `CHECK${team2 === void 0 ? "" : ` ${team2}:`} ${flags.length} flag(s), ${report4.scope}`,
+      ...flags.map((flag4) => formatFlag(flag4, team2, tree))
+    ]),
+    ...hireLines(report4, ""),
+    ...dutyLines(report4, ""),
+    ...heldLines(report4),
+    ...unownedLines(report4, "", report4.unowned.length),
+    ...coveredLines(report4, "", report4.covered.length),
+    ...decisionLines2(report4),
+    skillsLine(report4),
+    ...report4.skills.map(formatSkillFlag)
+  ];
+}
+function kindLines(kind, rows, shown8) {
+  const details = new Set(rows.map(({ flag: flag4 }) => flag4.detail));
+  const [shared] = details.size === 1 ? [...details] : [];
+  const lines4 = rows.map(({ flag: flag4, team: team2, tree }) => {
+    const detail = shared === void 0 ? `(${flag4.detail}) ` : "";
+    return `  ${detail}${formatShortTask(flag4.task, SHORT_TITLE_CHARS, team2, tree)}`;
+  });
+  return [`${kind} ${rows.length}${shared === void 0 ? "" : ` (${shared})`}`, ...firstOf(lines4, shown8)];
+}
+function shortCheck(report4) {
+  const flags = report4.sections.flatMap(({ team: team2, flags: own, tree }) => own.map((flag4) => ({ flag: flag4, team: team2, tree })));
+  const kinds = FLAG_KINDS.map((kind) => ({
+    kind,
+    rows: flags.filter(({ flag: flag4 }) => flag4.kind === kind).sort((x, y) => planOrder(x.tree.placeOf(x.flag.task), y.tree.placeOf(y.flag.task)))
+  })).filter(({ rows }) => rows.length > 0);
+  const teams = report4.sections.length > 1 ? ` in ${report4.sections.length} team(s)` : "";
+  const hint = flags.length + report4.skills.length + report4.hires.length + report4.duties.length + report4.held.length + report4.unowned.length + report4.covered.length > 0 ? " (short form; --all for every flag in full)" : "";
+  const head = `CHECK ${flags.length} flag(s)${teams}, ${report4.scope}${hint}`;
+  const linesShowing = (shown8) => [
+    head,
+    ...kinds.flatMap(({ kind, rows }) => kindLines(kind, rows, shown8)),
+    ...hireLines(report4, "  "),
+    ...dutyLines(report4, "  "),
+    ...firstOf(heldLines(report4), shown8),
+    ...unownedLines(report4, "  ", shown8),
+    ...coveredLines(report4, "  ", shown8),
+    ...decisionLines2(report4),
+    skillsLine(report4),
+    ...firstOf(report4.skills.map((flag4) => `  ${formatSkillFlag(flag4)}`), shown8)
+  ];
+  for (let shown8 = MAX_FLAGS_PER_KIND; shown8 > 1; shown8 -= 1) {
+    const lines4 = linesShowing(shown8);
+    if (printedChars(lines4) <= SHORT_FORM_CHARS) {
+      return lines4;
+    }
+  }
+  return fitBudget(linesShowing(1), SHORT_FORM_CHARS, (left) => `+${left} more line(s) (--all for every flag in full)`);
+}
+function waitingOnLines(owner, waiting, tree, all) {
+  if (waiting.length === 0) {
+    return [];
+  }
+  const rows = waiting.map((entry) => `  ${formatWaitingOnYou(entry, SHORT_TITLE_CHARS, tree)}`);
+  const shown8 = all || rows.length <= MAX_WAITING_ROWS ? rows : [...rows.slice(0, MAX_WAITING_ROWS), `  +${rows.length - MAX_WAITING_ROWS} more (--all lists every one)`];
+  return [`WAITING ON YOU ${waiting.length} task(s) of other sessions wait on ${owner}`, ...shown8];
+}
+var SHORT_FORM_CHARS, SHORT_TITLE_CHARS, MAX_FLAGS_PER_KIND, MAX_WAITING_ROWS, SUMMARY_STATUSES;
+var init_reports = __esm({
+  "plugins/teamrig/dist/cli/reports.js"() {
+    "use strict";
+    init_home();
+    init_duty();
+    init_lines();
+    init_due();
+    init_check();
+    init_feature2();
+    init_level_names();
+    init_tree();
+    init_views();
+    init_lint();
+    init_restart_held_check();
+    init_unowned();
+    SHORT_FORM_CHARS = 3e3;
+    SHORT_TITLE_CHARS = 60;
+    MAX_FLAGS_PER_KIND = 5;
+    MAX_WAITING_ROWS = 5;
+    SUMMARY_STATUSES = ["in-progress", "verifying", "waiting", "open", "done", "dropped"];
+  }
+});
+
+// plugins/teamrig/dist/budget/five-hour-forecast.js
+function fiveHourForecast(fold) {
+  const span = fold.at - fold.firstAt;
+  if (span < FIVE_HOUR_RATE_SPAN_MS || fold.usedPct >= 100) {
+    return void 0;
+  }
+  const rise = fold.usedPct - fold.firstPct;
+  const endPct = fold.usedPct + rise * (fold.resetsAt - fold.at) / span;
+  return { ptsPerHour: rise * MS_PER_HOUR / span, fullAt: endPct > 100 ? fold.at + (100 - fold.usedPct) * span / rise : void 0, endPct };
+}
+function fiveHourWarns(fold, forecast, budget2) {
+  return fold.usedPct >= budget2.fiveHourWarnPct || forecast?.fullAt !== void 0;
+}
+function fiveHourLine(fold, zone) {
+  const used = `Five-hour window: ${formatPct(fold.usedPct)} used at ${zone.clock(new Date(fold.at))}. Resets ${zone.clock(new Date(fold.resetsAt))}.`;
+  const forecast = fiveHourForecast(fold);
+  if (forecast === void 0) {
+    return used;
+  }
+  const rise = `At its rise of ${forecast.ptsPerHour.toFixed(1)} points an hour`;
+  return forecast.fullAt === void 0 ? `${used} ${rise}, it ends near ${Math.round(forecast.endPct)}%.` : `${used} ${rise}, it reaches 100% ${zone.clock(new Date(forecast.fullAt))}.`;
+}
+var FIVE_HOUR_RATE_SPAN_MS;
+var init_five_hour_forecast = __esm({
+  "plugins/teamrig/dist/budget/five-hour-forecast.js"() {
+    "use strict";
+    init_time();
+    init_format();
+    FIVE_HOUR_RATE_SPAN_MS = 15 * MS_PER_MINUTE;
+  }
+});
+
+// plugins/teamrig/dist/cli/five-hour-check.js
+function fiveHourText(fold, forecast, zone) {
+  const clock = (at2) => zone.clock(new Date(at2));
+  const rise = forecast === void 0 ? "" : `, rising ${forecast.ptsPerHour.toFixed(1)} points an hour`;
+  const full = forecast?.fullAt === void 0 ? "" : `, full by ${clock(forecast.fullAt)}`;
+  return `FIVE-HOUR the account's five-hour window read ${formatPct(fold.usedPct)} at ${clock(fold.at)}${rise}${full}; at 100% every session stalls until it resets ${clock(fold.resetsAt)}`;
+}
+async function fiveHourWarnings(files2, dir, budget2, zone, now) {
+  if (!budget2.enabled) {
+    return [];
+  }
+  const fold = await readFolderFiveHour(files2, dir, now);
+  if (fold === void 0) {
+    return [];
+  }
+  const forecast = fiveHourForecast(fold);
+  if (!fiveHourWarns(fold, forecast, budget2)) {
+    return [];
+  }
+  return [{ key: `five-hour ${fold.resetsAt}`, source: "the five-hour check [budget.fiveHourWarnPct]", text: fiveHourText(fold, forecast, zone) }];
+}
+var init_five_hour_check = __esm({
+  "plugins/teamrig/dist/cli/five-hour-check.js"() {
+    "use strict";
+    init_five_hour_forecast();
+    init_five_hour_summary();
+    init_format();
+  }
+});
+
+// plugins/teamrig/dist/delivery/detached-runs.js
+import { join as join56 } from "node:path";
+function isDetachedCommand(word) {
+  return DETACHED_COMMANDS.some((command) => command === word);
+}
+function diedEndOf(start3, endedAt) {
+  return { ...start3, endedAt, exitCode: DIED_EXIT };
+}
+function runRecordPathOf(dir, id) {
+  return join56(dir, `${id}${RUN_RECORD_SUFFIX}`);
+}
+function formatRunRecord(record) {
+  return `${JSON.stringify(record)}
+`;
+}
+function parseRunRecord(text3) {
+  let value;
+  try {
+    value = JSON.parse(text3);
+  } catch {
+    return void 0;
+  }
+  if (!isRecord(value) || value["v"] !== 1 && value["v"] !== 2 && value["v"] !== RUN_RECORD_FORMAT && value["v"] !== RUN_RECORD_QUIET_FORMAT) {
+    return void 0;
+  }
+  const quiet2 = value["v"] === RUN_RECORD_QUIET_FORMAT;
+  if (quiet2 && value["quiet"] !== true) {
+    return void 0;
+  }
+  const command = quiet2 || value["v"] === RUN_RECORD_FORMAT ? value["command"] : "queue";
+  if (!isDetachedCommand(command)) {
+    return void 0;
+  }
+  const [id, team2, session, what, log, startedAt2, pid] = [
+    stringField(value, "id"),
+    stringField(value, "team"),
+    stringField(value, "session"),
+    stringField(value, "what"),
+    stringField(value, "log"),
+    stringField(value, "startedAt"),
+    numberField(value, "pid")
+  ];
+  if (id === void 0 || team2 === void 0 || session === void 0 || what === void 0 || log === void 0 || startedAt2 === void 0 || pid === void 0 || !Number.isSafeInteger(pid)) {
+    return void 0;
+  }
+  const runningAt = stringField(value, "runningAt");
+  const step = value["v"] === 1 ? void 0 : ledgerStepOf(value["step"]);
+  const record = { v: RUN_RECORD_FORMAT, command, id, team: team2, session, what, log, pid, startedAt: startedAt2, ...runningAt === void 0 ? {} : { runningAt }, ...step === void 0 ? {} : { step } };
+  return quiet2 ? { ...record, v: RUN_RECORD_QUIET_FORMAT, quiet: quiet2 } : record;
+}
+function ledgerStepOf(value) {
+  if (!isRecord(value)) {
+    return void 0;
+  }
+  const [ledger, start3] = [stringField(value, "ledger"), parseQueuedStep(value["start"])];
+  return ledger === void 0 || start3 === void 0 ? void 0 : { ledger, start: start3 };
+}
+async function deadRunsOf(ports, dir, team2) {
+  return (await runsOf2(ports, dir, team2)).filter(({ alive }) => !alive).map(({ path, record }) => ({ path, record }));
+}
+async function liveRunsOf(ports, dir, team2) {
+  return (await runsOf2(ports, dir, team2)).filter(({ alive }) => alive).map(({ record }) => record);
+}
+async function runsOf2(ports, dir, team2) {
+  const runs = [];
+  for (const name of await ports.files.list(dir)) {
+    if (!name.endsWith(RUN_RECORD_SUFFIX)) {
+      continue;
+    }
+    const path = join56(dir, name);
+    const text3 = await ports.files.read(path);
+    const record = text3 === void 0 ? void 0 : parseRunRecord(text3);
+    if (record !== void 0 && record.team === team2) {
+      runs.push({ path, record, alive: ports.alive(record.pid) });
+    }
+  }
+  return runs;
+}
+function diedText(record) {
+  const stage = record.runningAt === void 0 ? "while it waited for its turn" : "while its step ran";
+  return `${record.command} ${record.id} died ${stage}: ${record.what}: its process (pid ${record.pid}) ended with no end of its own, so nothing else reports it; re-run it; log ${record.log}`;
+}
+var RUN_RECORD_SUFFIX, RUN_RECORD_FORMAT, RUN_RECORD_QUIET_FORMAT, DETACHED_COMMANDS, DIED_EXIT;
+var init_detached_runs = __esm({
+  "plugins/teamrig/dist/delivery/detached-runs.js"() {
+    "use strict";
+    init_guards();
+    init_ledger();
+    RUN_RECORD_SUFFIX = ".run.json";
+    RUN_RECORD_FORMAT = 3;
+    RUN_RECORD_QUIET_FORMAT = 4;
+    DETACHED_COMMANDS = ["queue", "merge"];
+    DIED_EXIT = 1;
+  }
+});
+
+// plugins/teamrig/dist/hiring/rehire.js
+function resumeVerdict(facts, hiring, now) {
+  const { host, hostSession, changedAt: changedAt2, tokens: tokens2 } = facts;
+  if (hostSession === void 0) {
+    return { kind: "fresh", detail: `no ${host} session of it is on record` };
+  }
+  const last = `its last ${host} session ${hostSession}`;
+  if (changedAt2 === void 0) {
+    return { kind: "fresh", detail: `${last} has no transcript in this project folder` };
+  }
+  if (tokens2 === void 0) {
+    return { kind: "fresh", detail: `the context of ${last} could not be read` };
+  }
+  const idle = Math.max(0, now - changedAt2);
+  const days2 = (idle / DAY_MS6).toFixed(1);
+  const size = `${tokens2} tokens of context, idle ${days2} day(s)`;
+  if (tokens2 > hiring.resumeMaxTokens) {
+    return { kind: "fresh", detail: `${last} holds ${size}: over hiring.resumeMaxTokens ${hiring.resumeMaxTokens}` };
+  }
+  if (idle > hiring.resumeMaxIdleDays * DAY_MS6) {
+    return { kind: "fresh", detail: `${last} holds ${size}: over hiring.resumeMaxIdleDays ${hiring.resumeMaxIdleDays}` };
+  }
+  return { kind: "resume", hostSession, detail: `${last} holds ${size}` };
+}
+var DAY_MS6;
+var init_rehire = __esm({
+  "plugins/teamrig/dist/hiring/rehire.js"() {
+    "use strict";
+    DAY_MS6 = 864e5;
+  }
+});
+
+// plugins/teamrig/dist/open/end-tab.js
+async function goneWithin(ender, pid, ms) {
+  const deadline = ender.clock.now() + ms;
+  while (ender.processes.alive(pid)) {
+    if (ender.clock.now() >= deadline) {
+      return false;
+    }
+    await ender.sleep(END_POLL_MS);
+  }
+  return true;
+}
+async function endAndWait(ender, target, watched2) {
+  for (const how of ["ask", "force"]) {
+    const ended = await ender.processes.end(target, how);
+    if (ended.kind === "failed") {
+      return `could not end process ${target}: ${ended.error}`;
+    }
+    if (await goneWithin(ender, watched2, END_WAIT_MS)) {
+      return void 0;
+    }
+  }
+  return `process ${watched2} still runs after it was ended`;
+}
+async function tabProcessOf(ender, claude) {
+  if (ender.platform !== "win32") {
+    return claude.pid;
+  }
+  const parent = await ender.processes.describe(claude.parentPid);
+  if (parent === void 0 || !TAB_SHELL.test(parent.name)) {
+    return claude.pid;
+  }
+  return ender.hostPrograms.some((program) => namesProgram2(parent.commandLine, program)) ? parent.pid : claude.pid;
+}
+function namesProgram2(commandLine3, program) {
+  if (program === "") {
+    return false;
+  }
+  const escaped3 = program.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<!${NAME_CHAR})${escaped3}${RUNNABLE_EXTENSION}(?!${NAME_CHAR})`, "i").test(commandLine3);
+}
+async function shellsUnder(ender, pid) {
+  return (await ender.processes.children(pid))?.filter((info) => COMMAND_SHELL.test(info.name));
+}
+async function workCutOffBy(ender, claude) {
+  const unknown = `teamrig could not list what its AI CLI (${claude.pid}) runs`;
+  const seen = await shellsUnder(ender, claude.pid);
+  if (seen === void 0) {
+    return unknown;
+  }
+  if (seen.length === 0) {
+    return void 0;
+  }
+  if (ender.lookDeadline !== void 0 && ender.clock.now() + SHELL_RECHECK_MS > ender.lookDeadline) {
+    return `ending its AI CLI may also end the background shells it runs (pid ${seen.map((shell4) => shell4.pid).join(", ")}), and no time was left for a second look`;
+  }
+  await ender.sleep(SHELL_RECHECK_MS);
+  const again = await shellsUnder(ender, claude.pid);
+  if (again === void 0) {
+    return unknown;
+  }
+  const lasting = again.filter((shell4) => seen.some((first) => first.pid === shell4.pid));
+  return lasting.length === 0 ? void 0 : `ending its AI CLI would also end the background shells it runs (pid ${lasting.map((shell4) => shell4.pid).join(", ")})`;
+}
+var END_WAIT_MS, END_POLL_MS, TAB_SHELL, COMMAND_SHELL, SHELL_RECHECK_MS, NAME_CHAR, RUNNABLE_EXTENSION;
+var init_end_tab = __esm({
+  "plugins/teamrig/dist/open/end-tab.js"() {
+    "use strict";
+    END_WAIT_MS = 1e4;
+    END_POLL_MS = 500;
+    TAB_SHELL = /^(powershell|pwsh|cmd)(\.exe)?$/i;
+    COMMAND_SHELL = /^-?(bash|sh|dash|zsh|fish|ksh|powershell|pwsh)(\.exe)?$/i;
+    SHELL_RECHECK_MS = 2e3;
+    NAME_CHAR = "[a-z0-9_.-]";
+    RUNNABLE_EXTENSION = "(?:\\.(?:exe|cmd|bat|ps1|com))?";
+  }
+});
+
+// plugins/teamrig/dist/refresh/running.js
+function endedCallsOf(line) {
+  return line.split(NOTIFICATION).slice(1).flatMap((part) => {
+    const call = TOOL_USE_ID.exec(part)?.[1];
+    const status3 = STATUS.exec(part)?.[1];
+    return call !== void 0 && status3 !== void 0 && FINAL_STATUSES.has(status3) ? [call] : [];
+  });
+}
+function noteCalls(scan4, reply2) {
+  for (const { id, name } of reply2.calls) {
+    const kind = TASK_TOOLS.get(name);
+    if (kind !== void 0) {
+      scan4.taskCalls.set(id, kind);
+    } else if (name === STOP_TOOL) {
+      scan4.stopCalls.add(id);
+    }
+  }
+}
+function startedKindOf(mark, call, taskCalls) {
+  return mark.started === "task" ? taskCalls.get(call) : mark.started;
+}
+function noteAnswer(scan4, input) {
+  const mark = input.background;
+  const call = input.results[0]?.call;
+  if (mark === void 0 || call === void 0) {
+    return;
+  }
+  if (mark.stopped !== void 0 && scan4.stopCalls.has(call)) {
+    scan4.stopped.add(mark.stopped);
+  }
+  const kind = startedKindOf(mark, call, scan4.taskCalls);
+  if (kind !== void 0) {
+    scan4.started.set(call, { kind, task: mark.task, at: input.at });
+  }
+}
+function runningKindsOf(reader, text3, cut7, now) {
+  const scan4 = { started: /* @__PURE__ */ new Map(), ended: /* @__PURE__ */ new Set(), stopped: /* @__PURE__ */ new Set(), taskCalls: /* @__PURE__ */ new Map(), stopCalls: /* @__PURE__ */ new Set() };
+  for (const line of text3.split("\n").slice(cut7 ? 1 : 0)) {
+    if (line.includes(NOTIFICATION)) {
+      endedCallsOf(line).forEach((call) => scan4.ended.add(call));
+    }
+    const entry = line.includes(ANSWER_WORDS) || line.includes(CALL_WORDS) ? reader.entry(line, ["input", "reply"]) : void 0;
+    if (entry?.kind === "reply") {
+      noteCalls(scan4, entry);
+    } else if (entry?.kind === "input") {
+      noteAnswer(scan4, entry);
+    }
+  }
+  return [...scan4.started].filter(([call, { task, at: at2 }]) => !scan4.ended.has(call) && (task === void 0 || !scan4.stopped.has(task)) && (at2 === void 0 || now - at2 <= RUNNING_MAX_AGE_MS)).map(([, { kind }]) => kind);
+}
+function runningWorkOf(reader, text3, cut7, now) {
+  return runningKindsOf(reader, text3, cut7, now).length;
+}
+async function readRunningKinds(reader, files2, transcript, now) {
+  const text3 = await files2.readTail(transcript, RUNNING_TAIL_BYTES);
+  return text3 === void 0 ? [] : runningKindsOf(reader, text3, Buffer.byteLength(text3, "utf8") >= RUNNING_TAIL_BYTES, now);
+}
+async function readRunningWork(reader, files2, transcript, now) {
+  return (await readRunningKinds(reader, files2, transcript, now)).length;
+}
+var RUNNING_TAIL_BYTES, RUNNING_MAX_AGE_MS, TASK_TOOLS, STOP_TOOL, FINAL_STATUSES, NOTIFICATION, TOOL_USE_ID, STATUS, ANSWER_WORDS, CALL_WORDS;
+var init_running = __esm({
+  "plugins/teamrig/dist/refresh/running.js"() {
+    "use strict";
+    RUNNING_TAIL_BYTES = 8 * 1024 * 1024;
+    RUNNING_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
+    TASK_TOOLS = /* @__PURE__ */ new Map([
+      ["Monitor", "monitor"],
+      ["Workflow", "workflow"]
+    ]);
+    STOP_TOOL = "TaskStop";
+    FINAL_STATUSES = /* @__PURE__ */ new Set(["completed", "failed", "killed", "stopped"]);
+    NOTIFICATION = "<task-notification>";
+    TOOL_USE_ID = /<tool-use-id>([^<]+)<\/tool-use-id>/;
+    STATUS = /<status>([a-z_]+)<\/status>/;
+    ANSWER_WORDS = '"toolUseResult"';
+    CALL_WORDS = '"tool_use"';
   }
 });
 
@@ -73506,7 +74351,7 @@ function reopenVerdict(input) {
   if (waiting.length > 0) {
     return { kind: "needed", waiting };
   }
-  const news = startableTasks(tasks, elsewhere, session, now, zone, parking, input.maxPriority, input.exemption, isAwake(input.rest)).filter((task) => isNews(task, session, tasks, elsewhere, zone));
+  const news = startableTasks(tasks, elsewhere, session, now, zone, parking, input.maxPriority, input.exemption, isAwake(input.rest)).filter((task) => isNews(task, session, tasks, elsewhere, zone, input.closedAt));
   const handed = startableUnderGate(news, tasks, elsewhere, now, zone, input.startGate);
   if (handed.length > 0) {
     return { kind: "handed", tasks: handed };
@@ -73680,7 +74525,7 @@ function readSessionLog(text3) {
   return { records, skipped: parse4.unreadable + parse4.records.length - records.length };
 }
 var SESSION_LOG_FORMAT, SESSION_LOG_NEXT_FORMAT, SessionLog;
-var init_log3 = __esm({
+var init_log4 = __esm({
   "plugins/teamrig/dist/sessions/log.js"() {
     "use strict";
     init_guards();
@@ -74169,8 +75014,8 @@ function sessionsTitled(own, title) {
     return [];
   }
   const key = titleKey(parts2.name);
-  const shown7 = parts2.team === void 0 ? void 0 : bareName(team2, key);
-  return roster.ids.filter((id) => id === key || roster.nameOf(id) === key || shown7 !== void 0 && bareName(team2, roster.nameOf(id) ?? id) === shown7);
+  const shown8 = parts2.team === void 0 ? void 0 : bareName(team2, key);
+  return roster.ids.filter((id) => id === key || roster.nameOf(id) === key || shown8 !== void 0 && bareName(team2, roster.nameOf(id) ?? id) === shown8);
 }
 function bindMarkOf(newest2, area, hostSession, now) {
   return {
@@ -74359,6 +75204,199 @@ var init_attribute = __esm({
     init_bind();
     init_title();
     NO_TRANSCRIPTS = { main: [], subagents: [] };
+  }
+});
+
+// plugins/teamrig/dist/core/work-block.js
+function isBlockStartLine(line) {
+  return line.startsWith("START ") && line.includes(`: ${BLOCK_START_WORDS}`);
+}
+var BLOCK_START_WORDS;
+var init_work_block = __esm({
+  "plugins/teamrig/dist/core/work-block.js"() {
+    "use strict";
+    BLOCK_START_WORDS = "this note is your work block's start";
+  }
+});
+
+// plugins/teamrig/dist/budget/turn-origin.js
+function isPushedPrompt(text3) {
+  const head = text3.replace(PASTED_BLOCK, "").trimStart().slice(0, ORIGIN_CHARS);
+  if (head.startsWith(STOP_FEEDBACK)) {
+    return true;
+  }
+  if (SLASH_COMMAND2.test(head)) {
+    return false;
+  }
+  if (PUSH_WORDS.some((words) => head.includes(words))) {
+    return true;
+  }
+  if (head.startsWith(TASK_NOTIFICATION)) {
+    return head.includes(STARTED_FRESH) || head.includes(`<summary>${STOP_FEEDBACK}</summary>`);
+  }
+  return LATE_PUSH_WORDS.some((words) => head.includes(words));
+}
+function isStopFeedback(text3) {
+  return text3.startsWith(STOP_FEEDBACK);
+}
+var ORIGIN_CHARS, STOP_FEEDBACK, SLASH_COMMAND2, TASK_NOTIFICATION, STARTED_FRESH, PUSH_WORDS, LATE_PUSH_WORDS, PASTED_BLOCK;
+var init_turn_origin = __esm({
+  "plugins/teamrig/dist/budget/turn-origin.js"() {
+    "use strict";
+    ORIGIN_CHARS = 1200;
+    STOP_FEEDBACK = "Stop hook feedback";
+    SLASH_COMMAND2 = /<command-name>\/?[^<]+<\/command-name>/;
+    TASK_NOTIFICATION = "<task-notification>";
+    STARTED_FRESH = "You were started fresh";
+    PUSH_WORDS = [
+      "being continued from a previous conversation",
+      "The day started at",
+      "The lead started",
+      "Urgent lines were posted",
+      "closed while idle",
+      "handed to you while this tab was idle"
+    ];
+    LATE_PUSH_WORDS = [STARTED_FRESH, "handover", "Stop hook", "plugin sent a message"];
+    PASTED_BLOCK = /<pasted_content(?: id="([^"]*)")?>[\s\S]*?<\/pasted_content(?: id="\1")?>/g;
+  }
+});
+
+// plugins/teamrig/dist/budget/line.js
+function fieldsOf(call) {
+  const plain3 = { command: void 0, edits: [] };
+  switch (call.kind) {
+    case "shell":
+      return { dialect: call.dialect, command: call.command, edits: [] };
+    case "read":
+    case "search":
+      return { ...plain3, ...call.path === void 0 ? {} : { path: call.path } };
+    case "edit": {
+      const edits = call.files.flatMap((file2) => file2.path === void 0 ? [] : [file2.path]);
+      return { command: void 0, edits, ...edits[0] === void 0 ? {} : { path: edits[0] } };
+    }
+    case "skill":
+      return { ...plain3, ...call.skill === void 0 ? {} : { skill: call.skill } };
+    case "helper":
+      return { ...plain3, ...call.type === void 0 ? {} : { agent: call.type } };
+    case "web":
+      return { ...plain3, ...call.url === void 0 ? {} : { url: call.url } };
+    case "message":
+    case "ask":
+    case "schedule":
+    case "task-input":
+    case "other":
+      return plain3;
+  }
+}
+function toolUseOf(id, call) {
+  return { id, name: call.name, kind: call.kind, ...fieldsOf(call), ...call.background === true ? { background: true } : {} };
+}
+function commandsIn(text3) {
+  return Array.from(text3.matchAll(COMMAND_NAME), (match) => match[1] ?? "").filter((name) => name !== "");
+}
+function tasksIn(text3) {
+  return [...new Set(text3.match(TASK_MENTION) ?? [])];
+}
+function callLineOf(entry, toolCall) {
+  const { usage, model, effort } = entry;
+  if (usage === void 0 || usage === "unreadable") {
+    return void 0;
+  }
+  return {
+    kind: "call",
+    key: entry.key,
+    at: entry.at,
+    mainThread: entry.thread === "main",
+    usage,
+    tools: entry.calls.map((call) => toolUseOf(call.id, toolCall.normalize(call.name, call.input ?? {}))),
+    ...model === void 0 ? {} : { model },
+    ...effort === void 0 ? {} : { effort }
+  };
+}
+function inputText(entry) {
+  return entry.text ?? entry.parts.join("");
+}
+function inputTrigger(entry, text3) {
+  if (entry.continuation) {
+    return "continuation";
+  }
+  if (entry.thread === "helper") {
+    return "subagent";
+  }
+  const { origin, turnOrigin } = entry;
+  if (turnOrigin === "scheduled") {
+    return "scheduled";
+  }
+  if (origin === "handback") {
+    return "notification";
+  }
+  if (origin === "peer") {
+    return "peer";
+  }
+  if (origin === "notification" || turnOrigin === "notification" || text3.includes("<task-notification")) {
+    return "notification";
+  }
+  if (origin === "person" || turnOrigin === "person") {
+    return "owner";
+  }
+  return turnOrigin === "peer" || text3.startsWith("<cross-session-message") ? "peer" : "other";
+}
+function promptLineOf(entry) {
+  const text3 = inputText(entry);
+  const trigger = inputTrigger(entry, text3);
+  const answers = trigger === "notification" ? TOOL_USE_ID2.exec(text3)?.[1] : void 0;
+  const tasks = tasksIn(text3);
+  return {
+    kind: "prompt",
+    at: entry.at,
+    trigger,
+    commands: commandsIn(text3),
+    ...answers === void 0 ? {} : { answers },
+    ...tasks.length === 0 ? {} : { tasks },
+    ...isPushedPrompt(text3) ? { pushed: true } : {}
+  };
+}
+function inputLineOf(entry) {
+  if (entry.meta) {
+    return void 0;
+  }
+  const results = entry.results.flatMap((result2) => result2.call === void 0 ? [] : [{ id: result2.call, isError: result2.isError, text: result2.text }]);
+  return results.length > 0 ? { kind: "results", at: entry.at, results } : promptLineOf(entry);
+}
+function startNoteLineOf(entry) {
+  return entry.atStart && entry.texts.some((text3) => text3.split("\n").some(isBlockStartLine)) ? { kind: "start-note", at: entry.at } : void 0;
+}
+function transcriptLineOf(reader, raw, toolCall) {
+  const entry = reader.entry(raw, raw.includes(BLOCK_START_WORDS) ? COUNTED_KINDS_AND_NOTES : COUNTED_KINDS);
+  switch (entry?.kind) {
+    case "reply":
+      return callLineOf(entry, toolCall);
+    case "input":
+      return inputLineOf(entry);
+    case "compact":
+      return { kind: "compact", at: entry.at };
+    case "hook-note":
+      return startNoteLineOf(entry);
+    default:
+      return void 0;
+  }
+}
+function stopFeedbackOf(reader, raw) {
+  const entry = reader.entry(raw, ["input"]);
+  return entry?.kind === "input" && entry.meta && isStopFeedback(inputText(entry)) ? promptLineOf(entry) : void 0;
+}
+var TURN_TRIGGERS, COMMAND_NAME, TASK_MENTION, TOOL_USE_ID2, COUNTED_KINDS, COUNTED_KINDS_AND_NOTES;
+var init_line = __esm({
+  "plugins/teamrig/dist/budget/line.js"() {
+    "use strict";
+    init_work_block();
+    init_turn_origin();
+    TURN_TRIGGERS = ["owner", "peer", "notification", "scheduled", "subagent", "other"];
+    COMMAND_NAME = /<command-name>\/?([^<\s]+)<\/command-name>/g;
+    TASK_MENTION = /\bT[1-9]\d*\b/g;
+    TOOL_USE_ID2 = /<tool-use-id>([^<\s]+)<\/tool-use-id>/;
+    COUNTED_KINDS = ["reply", "input", "compact"];
+    COUNTED_KINDS_AND_NOTES = [...COUNTED_KINDS, "hook-note"];
   }
 });
 
@@ -74570,6 +75608,372 @@ var init_misses = __esm({
           blockCount("missNoStart", 1);
         }
         this.current = { ...this.current, block: null };
+      }
+    };
+  }
+});
+
+// plugins/teamrig/dist/budget/patterns.js
+function shellKind(runs) {
+  const works = new Set(runs.map(runWorkOf));
+  const tests2 = works.has("testFull") || works.has("testTargeted");
+  if (works.has("edit") || works.has("gitPatch")) {
+    return tests2 ? "editTest" : "edit";
+  }
+  if (works.has("testFull")) {
+    return "testFull";
+  }
+  if (tests2) {
+    return "testTargeted";
+  }
+  if (works.has("build")) {
+    return "build";
+  }
+  if (works.has("teamrig")) {
+    return "teamrigCli";
+  }
+  const first = runs[0]?.name;
+  if (first === "git") {
+    return "git";
+  }
+  return first !== void 0 && SHELL_READS2.has(first) ? "read" : "other";
+}
+function kindOf3(tool) {
+  switch (tool.kind) {
+    case "edit":
+      return "edit";
+    case "read":
+    case "search":
+      return "read";
+    default:
+      return tool.dialect === void 0 ? "other" : shellKind(shellRunsOf(tool));
+  }
+}
+function isEdit(kind) {
+  return kind === "edit" || kind === "editTest";
+}
+function isTest(kind) {
+  return kind === "testFull" || kind === "testTargeted" || kind === "editTest";
+}
+function isLookup(kind) {
+  return kind === "read" || kind === "git" || kind === "teamrigCli";
+}
+function testFailed(result2) {
+  return result2.isError || TEST_FAILED.test(result2.text);
+}
+function emptyPatterns() {
+  return { ...ZERO_COUNTS };
+}
+function summaryOf(tool) {
+  return { id: tool.id, kind: kindOf3(tool), piped: PIPED.test(tool.command ?? ""), failed: null };
+}
+function kindField(record, key) {
+  const value = record[key];
+  return TOOL_KINDS2.find((kind) => kind === value);
+}
+function finiteNonNegative(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+function summaryFrom(value) {
+  if (!isRecord(value)) {
+    return void 0;
+  }
+  const id = stringField(value, "id");
+  const kind = kindField(value, "kind");
+  const piped = value["piped"];
+  const failed8 = value["failed"];
+  if (id === void 0 || kind === void 0 || typeof piped !== "boolean" || !(failed8 === null || typeof failed8 === "boolean")) {
+    return void 0;
+  }
+  return { id, kind, piped, failed: failed8 };
+}
+function summariesFrom(value) {
+  if (value === null) {
+    return null;
+  }
+  if (!Array.isArray(value)) {
+    return void 0;
+  }
+  const summaries = value.map(summaryFrom);
+  return summaries.every((summary) => summary !== void 0) ? summaries.filter((summary) => summary !== void 0) : void 0;
+}
+function previousFrom(value) {
+  if (value === null) {
+    return null;
+  }
+  if (!isRecord(value) || !isNonNegativeInteger(value["turn"])) {
+    return void 0;
+  }
+  const single2 = value["single"];
+  if (single2 === null) {
+    return { turn: value["turn"], single: null };
+  }
+  const kind = kindField(value, "single");
+  return kind === void 0 ? void 0 : { turn: value["turn"], single: kind };
+}
+function parsePatternState(value) {
+  if (!isRecord(value)) {
+    return void 0;
+  }
+  const { turn, rentTokens, lastContext } = value;
+  const prev = previousFrom(value["prev"]);
+  const open5 = summariesFrom(value["open"]);
+  const rawTest = value["turnTest"];
+  const turnTest = rawTest === null ? null : summaryFrom(rawTest);
+  const rawTrigger = value["trigger"];
+  const trigger = rawTrigger === void 0 ? "other" : TURN_TRIGGERS.find((each) => each === rawTrigger);
+  if (!isNonNegativeInteger(turn) || !finiteNonNegative(rentTokens) || !finiteNonNegative(lastContext) || prev === void 0 || open5 === void 0 || turnTest === void 0 || trigger === void 0) {
+    return void 0;
+  }
+  return { turn, prev, open: open5, turnTest, rentTokens, lastContext, trigger };
+}
+function parsePatternCounts(value) {
+  const record = isRecord(value) ? value : void 0;
+  if (record === void 0) {
+    return void 0;
+  }
+  const counts2 = emptyPatterns();
+  for (const field2 of PATTERN_FIELDS) {
+    const count4 = record[field2];
+    if (count4 === void 0 && ADDED_LATER.has(field2)) {
+      continue;
+    }
+    if (!finiteNonNegative(count4)) {
+      return void 0;
+    }
+    counts2[field2] = count4;
+  }
+  return counts2;
+}
+var TOOL_KINDS2, SHELL_READS2, PIPED, TEST_FAILED, COMPACTED_BELOW, COLD_MIN_TOKENS, COLD_MIN_SHARE, BURN_FIELDS, MISS_FIELDS, PATTERN_FIELDS, ZERO_COUNTS, ADDED_LATER, INITIAL_PATTERN_STATE, PatternTracker;
+var init_patterns = __esm({
+  "plugins/teamrig/dist/budget/patterns.js"() {
+    "use strict";
+    init_guards();
+    init_line();
+    init_run_work();
+    TOOL_KINDS2 = ["edit", "editTest", "testFull", "testTargeted", "build", "teamrigCli", "git", "read", "other"];
+    SHELL_READS2 = /* @__PURE__ */ new Set(["cat", "sed", "head", "tail", "grep", "rg", "ls", "find", "wc", "awk", "cut"]);
+    PIPED = /\|\s*(?:tail|head|grep|Select-Object|findstr)\b/;
+    TEST_FAILED = /(?:^|\n)\s*(?:#|ℹ)\s*fail\s+[1-9]|✖|\bnot ok \d|Tests?:?\s+\d+ failed|FAIL\s/;
+    COMPACTED_BELOW = 0.65;
+    COLD_MIN_TOKENS = 2e4;
+    COLD_MIN_SHARE = 0.5;
+    BURN_FIELDS = [
+      "ownerTurns",
+      "ownerW",
+      "peerTurns",
+      "peerW",
+      "notificationTurns",
+      "notificationW",
+      "scheduledTurns",
+      "scheduledW",
+      "subagentTurns",
+      "subagentW",
+      "otherTurns",
+      "otherW",
+      "coldCalls",
+      "coldW",
+      "compactions"
+    ];
+    MISS_FIELDS = [
+      "missCalls",
+      "workBlocks",
+      "missNoStart",
+      "followupsNone",
+      "missFollowupWords",
+      "worktreeRemoves",
+      "missGitWorktreeRemove",
+      "missAdHocFetch",
+      "heavySteps",
+      "missHeavyOutside"
+    ];
+    PATTERN_FIELDS = [
+      "readChain",
+      "readChainW",
+      "editChain",
+      "editChainSavedW",
+      "editThenTest",
+      "editThenTestSavedW",
+      "editTestJoined",
+      "rerunFailedPiped",
+      "rerunFailedPipedW",
+      "rerunFailedFull",
+      "rerunFailedFullW",
+      "rerunAfterPass",
+      "rerunAfterPassW",
+      "passRuns",
+      "passTokens",
+      "passRentW",
+      ...BURN_FIELDS,
+      ...MISS_FIELDS
+    ];
+    ZERO_COUNTS = {
+      readChain: 0,
+      readChainW: 0,
+      editChain: 0,
+      editChainSavedW: 0,
+      editThenTest: 0,
+      editThenTestSavedW: 0,
+      editTestJoined: 0,
+      rerunFailedPiped: 0,
+      rerunFailedPipedW: 0,
+      rerunFailedFull: 0,
+      rerunFailedFullW: 0,
+      rerunAfterPass: 0,
+      rerunAfterPassW: 0,
+      passRuns: 0,
+      passTokens: 0,
+      passRentW: 0,
+      ownerTurns: 0,
+      ownerW: 0,
+      peerTurns: 0,
+      peerW: 0,
+      notificationTurns: 0,
+      notificationW: 0,
+      scheduledTurns: 0,
+      scheduledW: 0,
+      subagentTurns: 0,
+      subagentW: 0,
+      otherTurns: 0,
+      otherW: 0,
+      coldCalls: 0,
+      coldW: 0,
+      compactions: 0,
+      missCalls: 0,
+      workBlocks: 0,
+      missNoStart: 0,
+      followupsNone: 0,
+      missFollowupWords: 0,
+      worktreeRemoves: 0,
+      missGitWorktreeRemove: 0,
+      missAdHocFetch: 0,
+      heavySteps: 0,
+      missHeavyOutside: 0
+    };
+    ADDED_LATER = /* @__PURE__ */ new Set([...BURN_FIELDS, ...MISS_FIELDS]);
+    INITIAL_PATTERN_STATE = { turn: 0, prev: null, open: null, turnTest: null, rentTokens: 0, lastContext: 0, trigger: "other" };
+    PatternTracker = class {
+      current;
+      /** What one W of this transcript costs in W of a main session: the W worked out here is multiplied by it, the W the meter hands in is weighted already. */
+      weight;
+      /** The host's price of a token: a saving is priced at a re-read from the cache, test output kept in the context at an hour's cache write. */
+      usage;
+      constructor(state, usage, weight = 1) {
+        this.current = state;
+        this.usage = usage;
+        this.weight = weight;
+      }
+      /** The W of reading `tokens` again from the cache, in W of a main session. */
+      reread(tokens2) {
+        return tokens2 * this.usage.weights.cacheRead * this.weight;
+      }
+      state() {
+        return this.current;
+      }
+      /**
+       * A new turn: chains and re-runs never span two. It counts under what started it; the turn that resumes
+       * a compacted session (`continuation`) goes on under the trigger of the turn it compacted.
+       */
+      prompt(trigger, count4) {
+        if (trigger !== "continuation") {
+          count4(`${trigger}Turns`, 1);
+        }
+        const next = trigger === "continuation" ? this.current.trigger : trigger;
+        this.current = { ...this.current, turn: this.current.turn + 1, turnTest: null, trigger: next };
+      }
+      /**
+       * A new call begins: it re-reads the passing test output still in the context, unless its context
+       * dropped, which means a compaction removed that output. A call that re-wrote most of its context to
+       * the cache is counted cold, with the W of those writes.
+       */
+      callStarted(usage, tools, count4) {
+        const context = this.usage.contextReading(usage);
+        const written3 = usage.cacheWrite5m + usage.cacheWrite1h + usage.cacheWriteUnsplit;
+        if (written3 >= COLD_MIN_TOKENS && written3 >= context * COLD_MIN_SHARE) {
+          count4("coldCalls", 1);
+          const { weights } = this.usage;
+          const writeW = usage.cacheWrite5m * weights.cacheWrite5m + usage.cacheWrite1h * weights.cacheWrite1h + usage.cacheWriteUnsplit * weights.cacheWriteUnsplit;
+          count4("coldW", writeW * this.weight);
+        }
+        const { lastContext, rentTokens } = this.current;
+        const compacted = lastContext > 0 && context < lastContext * COMPACTED_BELOW;
+        if (!compacted && rentTokens > 0) {
+          count4("passRentW", this.reread(rentTokens));
+        }
+        this.current = { ...this.current, open: tools.map(summaryOf), rentTokens: compacted ? 0 : rentTokens, lastContext: context };
+      }
+      /** More tools of the call being read (a later line of the same reply). */
+      callJoined(tools) {
+        this.current = { ...this.current, open: [...this.current.open ?? [], ...tools.map(summaryOf)] };
+      }
+      /**
+       * W the meter charged to the call being read, at its start or for output it gained: it goes to the turn's
+       * trigger as it is charged, so the triggers' W adds up to the day's W.
+       */
+      charged(w, count4) {
+        count4(`${this.current.trigger}W`, w);
+      }
+      /** The call being read is complete: judge its patterns against the previous call of the same turn. */
+      callClosed(context, w, count4) {
+        const tools = this.current.open ?? [];
+        const { prev, turn } = this.current;
+        const sameTurn = prev !== null && prev.turn === turn;
+        const single2 = tools.length === 1 ? tools[0]?.kind ?? null : null;
+        const edits = tools.some((tool) => isEdit(tool.kind));
+        const test2 = tools.find((tool) => isTest(tool.kind));
+        if (edits && test2 !== void 0) {
+          count4("editTestJoined", 1);
+        }
+        if (sameTurn && test2 !== void 0 && !edits && prev.single === "edit") {
+          count4("editThenTest", 1);
+          count4("editThenTestSavedW", this.reread(context));
+        }
+        if (sameTurn && single2 === "edit" && prev.single === "edit") {
+          count4("editChain", 1);
+          count4("editChainSavedW", this.reread(context));
+        }
+        if (sameTurn && isLookup(single2) && isLookup(prev.single)) {
+          count4("readChain", 1);
+          count4("readChainW", w);
+        }
+        const last = this.current.turnTest;
+        if (test2 !== void 0 && !edits && last !== null && last.failed !== null) {
+          const field2 = last.failed === true ? last.piped ? "rerunFailedPiped" : "rerunFailedFull" : "rerunAfterPass";
+          count4(field2, 1);
+          count4(`${field2}W`, w);
+        }
+        let turnTest = last;
+        if (test2 !== void 0) {
+          turnTest = test2;
+        } else if (edits) {
+          turnTest = null;
+        }
+        this.current = { ...this.current, prev: { turn, single: single2 }, open: null, turnTest };
+      }
+      /** Tool results came back: a test's outcome is kept for the re-run counters, a passing one's output starts its rent. */
+      results(results, count4) {
+        for (const result2 of results) {
+          const open5 = this.current.open?.find((tool2) => tool2.id === result2.id);
+          const tool = open5 ?? (this.current.turnTest?.id === result2.id ? this.current.turnTest : void 0);
+          if (tool === void 0 || !isTest(tool.kind)) {
+            continue;
+          }
+          const failed8 = testFailed(result2);
+          const settled2 = { ...tool, failed: failed8 };
+          this.current = {
+            ...this.current,
+            open: this.current.open?.map((entry) => entry.id === result2.id ? settled2 : entry) ?? null,
+            turnTest: this.current.turnTest?.id === result2.id ? settled2 : this.current.turnTest
+          };
+          if (!failed8) {
+            const tokens2 = result2.text.length / this.usage.charsPerToken;
+            count4("passRuns", 1);
+            count4("passTokens", tokens2);
+            count4("passRentW", tokens2 * this.usage.weights.cacheWrite1h * this.weight);
+            this.current = { ...this.current, rentTokens: this.current.rentTokens + tokens2 };
+          }
+        }
       }
     };
   }
@@ -75081,9 +76485,11 @@ var init_meter = __esm({
       weight;
       modelWeights;
       reader;
+      toolCall;
       usage;
       constructor(cursor, tally2, transcript, host) {
         this.reader = host.reader;
+        this.toolCall = host.toolCall;
         this.usage = host.usage;
         this.call = cursor.call;
         this.tracker = new PatternTracker(cursor.patterns, host.usage, transcript.weight);
@@ -75098,7 +76504,7 @@ var init_meter = __esm({
         return this.weight * modelWeightOf(line.model, this.modelWeights);
       }
       line(raw) {
-        const line = transcriptLineOf(this.reader, raw);
+        const line = transcriptLineOf(this.reader, raw, this.toolCall);
         if (line === void 0) {
           return;
         }
@@ -75184,7 +76590,7 @@ function outsideUsageDir(usage) {
 async function meterSession(deps, store, session, transcripts, input) {
   let state = (await store.load(session)).state;
   for (let run3 = 0; run3 < input.maxRuns; run3 += 1) {
-    const result2 = await runMeter({ bytes: deps.transcripts, reader: deps.reader, usage: deps.usage, store, clock: deps.clock }, { session, transcripts, subagentWeight: input.subagentWeight, modelWeights: input.modelWeights, maxBytes: input.chunkBytes });
+    const result2 = await runMeter({ bytes: deps.transcripts, reader: deps.reader, toolCall: deps.toolCall, usage: deps.usage, store, clock: deps.clock }, { session, transcripts, subagentWeight: input.subagentWeight, modelWeights: input.modelWeights, maxBytes: input.chunkBytes });
     if (result2.saved) {
       state = result2.state;
       if (!result2.catchingUp) {
@@ -75599,8 +77005,8 @@ var init_idle_pass_check = __esm({
 // plugins/teamrig/dist/refresh/usage.js
 function contextOf2(source, line) {
   const entry = source.reader.entry(line, ["reply"]);
-  const call = entry?.kind === "reply" ? callLineOf(entry) : void 0;
-  const total2 = call === void 0 || !call.mainThread ? 0 : source.usage.contextReading(call.usage);
+  const usage = entry?.kind === "reply" && entry.thread === "main" ? entry.usage : void 0;
+  const total2 = usage === void 0 || usage === "unreadable" ? 0 : source.usage.contextReading(usage);
   return total2 > 0 ? total2 : void 0;
 }
 function lastContextOf(source, lines4, first) {
@@ -75638,7 +77044,6 @@ var ESTIMATE_BYTES_PER_TOKEN;
 var init_usage4 = __esm({
   "plugins/teamrig/dist/refresh/usage.js"() {
     "use strict";
-    init_line();
     init_title();
     ESTIMATE_BYTES_PER_TOKEN = 3;
   }
@@ -76634,7 +78039,7 @@ var init_idle_check = __esm({
     init_idle();
     init_leader_hold();
     init_measure();
-    init_log3();
+    init_log4();
     init_session_places();
     init_reply();
     init_inbox2();
@@ -77181,16 +78586,16 @@ function formatUnownedNotices(told7) {
 function freshUnowned(standing, told7, max) {
   const seen = new Set(told7);
   const fresh = [];
-  for (const warning3 of standing) {
-    if (fresh.length < max && !seen.has(warning3.key)) {
-      seen.add(warning3.key);
-      fresh.push(warning3);
+  for (const warning4 of standing) {
+    if (fresh.length < max && !seen.has(warning4.key)) {
+      seen.add(warning4.key);
+      fresh.push(warning4);
     }
   }
   return fresh;
 }
 function toldAfter(told7, standing, posted, now) {
-  const keys = new Set(standing.map((warning3) => warning3.key));
+  const keys = new Set(standing.map((warning4) => warning4.key));
   const next = /* @__PURE__ */ new Map();
   for (const [key, seenAt] of told7) {
     if (keys.has(key) || seenAt === void 0) {
@@ -77199,7 +78604,7 @@ function toldAfter(told7, standing, posted, now) {
       next.set(key, seenAt);
     }
   }
-  posted.forEach((warning3) => next.set(warning3.key, now));
+  posted.forEach((warning4) => next.set(warning4.key, now));
   return next;
 }
 var UNOWNED_NOTICES_FORMAT, UNOWNED_FORGET_AFTER_MS, UNOWNED_SEEN_REFRESH_MS, NONE_TOLD, UnownedNotices;
@@ -77239,12 +78644,12 @@ var init_unowned_notices = __esm({
           const told7 = await this.told();
           const posted = [];
           const failed8 = [];
-          for (const warning3 of freshUnowned(standing, told7.keys(), max)) {
-            const problem = await post(warning3);
+          for (const warning4 of freshUnowned(standing, told7.keys(), max)) {
+            const problem = await post(warning4);
             if (problem === void 0) {
-              posted.push(warning3);
+              posted.push(warning4);
             } else {
-              failed8.push({ warning: warning3, problem });
+              failed8.push({ warning: warning4, problem });
             }
           }
           const next = toldAfter(told7, standing, posted, now);
@@ -77259,7 +78664,7 @@ var init_unowned_notices = __esm({
        * UNOWNED_SEEN_REFRESH_MS, each other one within UNOWNED_FORGET_AFTER_MS, and none without a seen time.
        */
       settled(told7, standing, now) {
-        const keys = new Set(standing.map((warning3) => warning3.key));
+        const keys = new Set(standing.map((warning4) => warning4.key));
         return freshUnowned(standing, told7.keys(), 1).length === 0 && [...told7].every(([key, seenAt]) => seenAt !== void 0 && now - seenAt < (keys.has(key) ? UNOWNED_SEEN_REFRESH_MS : UNOWNED_FORGET_AFTER_MS));
       }
     };
@@ -77389,11 +78794,11 @@ async function recordAreaLabels(runtime, kit2, config, read6) {
 async function areaLabelWarnings(files2, paths, areaOwners) {
   const labels = parseAreaLabels(await files2.read(githubState(paths).areas) ?? "");
   return unmappedAreaLabels(labels, new Map(Object.entries(areaOwners))).map(({ label, ref }) => {
-    const shown7 = plainLine(label);
+    const shown8 = plainLine(label);
     return {
-      key: `${KEY_WORD4} ${shown7}`,
+      key: `${KEY_WORD4} ${shown8}`,
       source: "the area map [github.areaOwners]",
-      text: `AREA-UNMAPPED ${shown7} is on open issues (first ${ref}) but github.areaOwners maps it to no session, so each goes to its repository's session or the lead: add "${shown7}": "<session>" under github.areaOwners`
+      text: `AREA-UNMAPPED ${shown8} is on open issues (first ${ref}) but github.areaOwners maps it to no session, so each goes to its repository's session or the lead: add "${shown8}": "<session>" under github.areaOwners`
     };
   });
 }
@@ -78968,16 +80373,16 @@ function isPast(w, budgetPct, week) {
 }
 function sessionRows(sessions2, all, when, row) {
   const used = [...sessions2].filter((session) => session.w > 0).sort((a, b) => b.w - a.w);
-  const shown7 = all ? used : used.slice(0, SESSION_ROWS_SHOWN);
+  const shown8 = all ? used : used.slice(0, SESSION_ROWS_SHOWN);
   const notes = [];
-  if (shown7.length < used.length) {
-    notes.push(`+${used.length - shown7.length} more sessions with use ${when} (--all lists them).`);
+  if (shown8.length < used.length) {
+    notes.push(`+${used.length - shown8.length} more sessions with use ${when} (--all lists them).`);
   }
   const idle = sessions2.filter((session) => session.w === 0).map((session) => session.name);
   if (all && idle.length > 0) {
     notes.push(`No use ${when}: ${idle.join(", ")}.`);
   }
-  return { rows: shown7.map(row), notes };
+  return { rows: shown8.map(row), notes };
 }
 function indented(lines4) {
   return lines4.map((line) => `${TABLE_INDENT}${line}`);
@@ -79053,9 +80458,9 @@ function liftLines(report4) {
   return [`Lifts, today only: ${terms}`, ...indented([...table, ...notes])];
 }
 function outsideSessionsText(outside2, all) {
-  const shown7 = all ? outside2.top : outside2.top.slice(0, OUTSIDE_TITLES_SHOWN);
-  const more = outside2.top.length - shown7.length;
-  const titles = shown7.length === 0 ? "" : ` (top by W: ${shown7.map(({ title, w }) => `${title} ${formatW(w)}`).join(", ")}${more > 0 ? `, +${more} more titled` : ""})`;
+  const shown8 = all ? outside2.top : outside2.top.slice(0, OUTSIDE_TITLES_SHOWN);
+  const more = outside2.top.length - shown8.length;
+  const titles = shown8.length === 0 ? "" : ` (top by W: ${shown8.map(({ title, w }) => `${title} ${formatW(w)}`).join(", ")}${more > 0 ? `, +${more} more titled` : ""})`;
   return `${outside2.sessions} Claude Code session${outside2.sessions === 1 ? "" : "s"}${titles}`;
 }
 function outsidePlaceLines(places, when) {
@@ -79063,9 +80468,9 @@ function outsidePlaceLines(places, when) {
     return [];
   }
   const sessionsText = (count4) => `${count4} session${count4 === 1 ? "" : "s"}`;
-  const shown7 = places.slice(0, OUTSIDE_PLACES_SHOWN);
+  const shown8 = places.slice(0, OUTSIDE_PLACES_SHOWN);
   const rest = places.slice(OUTSIDE_PLACES_SHOWN);
-  const rows = shown7.map(({ place, sessions: sessions2, w }) => [place ?? "(no folder named)", `${formatW(w)} W`, sessionsText(sessions2)]);
+  const rows = shown8.map(({ place, sessions: sessions2, w }) => [place ?? "(no folder named)", `${formatW(w)} W`, sessionsText(sessions2)]);
   if (rest.length > 0) {
     const restSessions = rest.reduce((sum5, each) => sum5 + each.sessions, 0);
     rows.push([`${rest.length} more folder${rest.length === 1 ? "" : "s"}`, `${formatW(rest.reduce((sum5, each) => sum5 + each.w, 0))} W`, sessionsText(restSessions)]);
@@ -79149,11 +80554,11 @@ function rateLine(week, zone) {
     return `${W_EXPLAINED} 1% of the week is about ${formatW(wPerPct)} W, estimated from the status line.`;
   }
   const learned = `${W_EXPLAINED} 1% of the week is about ${formatW(wPerPct)} W, learned from ${formatCount(fit.readings)} meter readings, which it misses by ${fit.errorPts.toFixed(1)} points.`;
-  const shown7 = periods.slice(-FORECAST_PERIODS_SHOWN);
-  if (shown7.length === 0) {
+  const shown8 = periods.slice(-FORECAST_PERIODS_SHOWN);
+  if (shown8.length === 0) {
     return learned;
   }
-  const misses = shown7.map((period) => `${period.errorPts.toFixed(1)} points in the period from ${zone.day(new Date(period.start)).slice(5)}`);
+  const misses = shown8.map((period) => `${period.errorPts.toFixed(1)} points in the period from ${zone.day(new Date(period.start)).slice(5)}`);
   return `${learned} Its forecasts missed the status line by ${misses.join(", ")}.`;
 }
 function recountLines(day, report4) {
@@ -79206,22 +80611,22 @@ function countRow(row) {
   };
 }
 function dayTable(header, rows, days2, totals, leftOut) {
-  const shown7 = [];
+  const shown8 = [];
   const skipped2 = /* @__PURE__ */ new Map();
   for (const [index, day] of days2.entries()) {
     const usage = totals[index] ?? { w: 0, calls: 0, patterns: emptyPatterns() };
     const reason = leftOut(usage);
     if (reason === void 0) {
-      shown7.push({ day, usage });
+      shown8.push({ day, usage });
     } else {
       skipped2.set(reason, [...skipped2.get(reason) ?? [], day]);
     }
   }
   const notes = [...skipped2].map(([reason, each]) => `Left out, ${reason}: ${each.map((day) => day.slice(5)).join(", ")} (add --day ${each[0]} to read one).`);
-  if (shown7.length === 0) {
+  if (shown8.length === 0) {
     return [header, ...notes];
   }
-  const table = [["", ...shown7.map(({ day }) => day.slice(5))], ...rows.map((row) => [row.label, ...shown7.map(({ usage }) => row.cell(usage))])];
+  const table = [["", ...shown8.map(({ day }) => day.slice(5))], ...rows.map((row) => [row.label, ...shown8.map(({ usage }) => row.cell(usage))])];
   return [header, ...aligned(table), ...notes];
 }
 function aligned(table, align = []) {
@@ -79264,10 +80669,10 @@ function outsideBurnLines(day, places) {
   if (!places.some(({ place }) => place !== void 0)) {
     return [];
   }
-  const shown7 = places.slice(0, OUTSIDE_PLACES_SHOWN);
+  const shown8 = places.slice(0, OUTSIDE_PLACES_SHOWN);
   const rest = places.slice(OUTSIDE_PLACES_SHOWN);
   const rows = [
-    ...shown7.map(({ place, usage }) => ({ label: place ?? "(no folder named)", usage })),
+    ...shown8.map(({ place, usage }) => ({ label: place ?? "(no folder named)", usage })),
     ...rest.length === 0 ? [] : [{ label: `${rest.length} more folder${rest.length === 1 ? "" : "s"}`, usage: sumUsage(rest.map(({ usage }) => usage)) }]
   ];
   const turnW = TURN_ROWS.flatMap(({ label, w }) => w === void 0 ? [] : [{ head: label.slice(0, label.indexOf(",")), w }]);
@@ -79828,9 +81233,9 @@ function githubWLines(tasks, wByTask) {
     return [];
   }
   const total2 = spent.reduce((sum5, task) => sum5 + task.w, 0);
-  const shown7 = spent.slice(0, GITHUB_TASKS_SHOWN).map((task) => `${task.id} ${task.ref} ${formatW(task.w)}`);
+  const shown8 = spent.slice(0, GITHUB_TASKS_SHOWN).map((task) => `${task.id} ${task.ref} ${formatW(task.w)}`);
   const more = spent.length > GITHUB_TASKS_SHOWN ? `, ${spent.length - GITHUB_TASKS_SHOWN} more` : "";
-  return [`GITHUB ${spent.length} linked task(s) used ${formatW(total2)} W as metered: ${shown7.join(", ")}${more}; internal, never posted`];
+  return [`GITHUB ${spent.length} linked task(s) used ${formatW(total2)} W as metered: ${shown8.join(", ")}${more}; internal, never posted`];
 }
 async function githubUseLines(runtime, team2, tasks, session) {
   const wByTask = taskWOf((await readStoredUsage(runtime, team2.paths, team2.config.sessions)).values());
@@ -80311,8 +81716,8 @@ function projectOf3(teams, userHome, { team: team2, session }) {
   if (folder === void 0) {
     return "no project";
   }
-  const shown7 = userHome === "" ? folder : homeRelative(folder, userHome);
-  return shown7.startsWith("~") ? shown7 : folder;
+  const shown8 = userHome === "" ? folder : homeRelative(folder, userHome);
+  return shown8.startsWith("~") ? shown8 : folder;
 }
 async function usageCutsOf(runtime, teams, days2, filter) {
   const first = days2[0] ?? "";
@@ -80483,8 +81888,8 @@ var init_root_team = __esm({
 
 // plugins/teamrig/dist/cli/statusline-meeting.js
 async function statusLineMeetingFor(runtime, own, hostSession) {
-  const shown7 = own.config.meeting.statusLine;
-  if (!shown7.enabled) {
+  const shown8 = own.config.meeting.statusLine;
+  if (!shown8.enabled) {
     return void 0;
   }
   const now = runtime.clock.now();
@@ -80493,7 +81898,7 @@ async function statusLineMeetingFor(runtime, own, hostSession) {
   const above = await Promise.all((await teamsAboveOf(runtime, own) ?? []).map(read6));
   const booked = meetingsOnOf((await new MeetingSchedule(runtime.files, own.kit.paths.meetings).read()).meetings, now);
   const tab = phaseOf(ownMeeting, now).kind === "open" || booked.length > 0 ? await teamSessionOf(runtime, own.kit, await rosterOf(runtime, own.kit, own.config), hostSession) : void 0;
-  return statusLineMeetingOf({ shown: shown7, own: ownMeeting, above, booked, now, tab });
+  return statusLineMeetingOf({ shown: shown8, own: ownMeeting, above, booked, now, tab });
 }
 var init_statusline_meeting = __esm({
   "plugins/teamrig/dist/cli/statusline-meeting.js"() {
@@ -80569,6 +81974,7 @@ async function readBudget(runtime, kit2, config, roster, options) {
   const measured = await measure({
     transcripts: runtime.transcripts,
     reader,
+    toolCall: toolCallOf(runtime),
     usage: usageOf4(runtime),
     titleOf: (path) => transcriptTitleOf(reader, runtime.transcripts, path),
     team: recount ? new MemoryUsageStore() : new UsageStore(files2, kit2.paths.usage),
@@ -81079,20 +82485,20 @@ async function statusline(args, runtime) {
   }
   const stamping = new ReadStampingFiles(runtime.files);
   const fromTeam = { ...runtime, files: stamping };
-  let shown7 = { show: DEFAULT_STATUS_LINE, paceSource: void 0, team: void 0 };
+  let shown8 = { show: DEFAULT_STATUS_LINE, paceSource: void 0, team: void 0 };
   let snapshotDir;
   try {
     const setup2 = await statusLineSetup(fromTeam, snapshot.cwd);
-    shown7 = setup2;
+    shown8 = setup2;
     snapshotDir = setup2.snapshotDir;
     await saveSnapshot(runtime, setup2.snapshotDir, snapshot, "teamrig statusline");
   } catch (error) {
     runtime.out.stderr(`teamrig statusline: the snapshot was not saved: ${errorMessage(error)}`);
   }
-  const meeting = await meetingMarkOf(fromTeam, shown7.team, snapshot.sessionId);
-  const rush = rushSegmentOf(runtime, shown7.team);
+  const meeting = await meetingMarkOf(fromTeam, shown8.team, snapshot.sessionId);
+  const rush = rushSegmentOf(runtime, shown8.team);
   if (snapshotDir !== void 0) {
-    await keepContext(runtime, snapshot, { cwd: snapshot.cwd, writtenAt: runtime.clock.now(), snapshotDir, show: shown7.show, pace: shown7.paceSource, meeting, rush, ...stamping.recorded() });
+    await keepContext(runtime, snapshot, { cwd: snapshot.cwd, writtenAt: runtime.clock.now(), snapshotDir, show: shown8.show, pace: shown8.paceSource, meeting, rush, ...stamping.recorded() });
   }
   if (pass2) {
     runtime.out.stdout(passed3);
@@ -81104,12 +82510,12 @@ async function statusline(args, runtime) {
   const reading = {
     host,
     effort: effortOfStatus(statusLine3, input),
-    pacePct: await pacePctOf(runtime.files, warn, runtime.clock.now(), snapshot, shown7.show, shown7.paceSource),
+    pacePct: await pacePctOf(runtime.files, warn, runtime.clock.now(), snapshot, shown8.show, shown8.paceSource),
     meeting,
     rush,
     hooksOff: await hooksOffShown(reads2, warn, snapshot.sessionId, transcriptOfStatus(statusLine3, input), runtime.clock.now())
   };
-  runtime.out.stdout(statusLineText(snapshot, statusLineView(runtime.checkout, dir, shown7.show, reading)));
+  runtime.out.stdout(statusLineText(snapshot, statusLineView(runtime.checkout, dir, shown8.show, reading)));
   return EXIT.ok;
 }
 var LOOP_DAYS_SHOWN;
@@ -81182,7 +82588,7 @@ async function subagentsOf(folders, transcript) {
 }
 async function meterTab(runtime, store, id, transcript, budget2) {
   const transcripts = { main: [transcript], subagents: await subagentsOf(runtime.transcripts, transcript) };
-  await runMeter({ bytes: runtime.transcripts, reader: transcriptsOf(runtime), usage: usageOf4(runtime), store, clock: runtime.clock }, { session: id, transcripts, subagentWeight: budget2.subagentWeight, modelWeights: budget2.modelWeights, maxBytes: budget2.maxBytesPerHook });
+  await runMeter({ bytes: runtime.transcripts, reader: transcriptsOf(runtime), toolCall: toolCallOf(runtime), usage: usageOf4(runtime), store, clock: runtime.clock }, { session: id, transcripts, subagentWeight: budget2.subagentWeight, modelWeights: budget2.modelWeights, maxBytes: budget2.maxBytesPerHook });
 }
 async function meterTabMidTurn(runtime, scope, transcript) {
   const { kit: kit2, config, id } = scope;
@@ -81953,7 +83359,7 @@ function holdText(hold2, nameOf6, zone) {
 }
 function holdRecord(hold2) {
   return {
-    [VERSION_FIELD]: HOLD_FORMAT,
+    [VERSION_FIELD]: HOLD_FORMAT2,
     leader: hold2.leader,
     endsAt: new Date(hold2.endsAt).toISOString(),
     reason: hold2.reason,
@@ -81977,14 +83383,14 @@ function parseHold2(record) {
   }
   return { leader, endsAt, reason, by, at: at2 };
 }
-var HOLD_FORMAT, HoldLog;
+var HOLD_FORMAT2, HoldLog;
 var init_hold = __esm({
   "plugins/teamrig/dist/sessions/hold.js"() {
     "use strict";
     init_format();
     init_guards();
     init_jsonl();
-    HOLD_FORMAT = 1;
+    HOLD_FORMAT2 = 1;
     HoldLog = class {
       files;
       path;
@@ -81996,7 +83402,7 @@ var init_hold = __esm({
         const parse4 = parseJsonl(await this.files.read(this.path) ?? "");
         const holds5 = [];
         for (const { record, version } of parse4.records) {
-          const hold2 = version === HOLD_FORMAT ? parseHold2(record) : void 0;
+          const hold2 = version === HOLD_FORMAT2 ? parseHold2(record) : void 0;
           if (hold2 !== void 0) {
             holds5.push(hold2);
           }
@@ -82006,7 +83412,7 @@ var init_hold = __esm({
       /** One whole line in one append; refused beside records from a newer teamrig. */
       async append(hold2) {
         const text3 = await this.files.read(this.path) ?? "";
-        assertWritable(this.path, parseJsonl(text3), HOLD_FORMAT);
+        assertWritable(this.path, parseJsonl(text3), HOLD_FORMAT2);
         const separator = text3 === "" || text3.endsWith("\n") ? "" : "\n";
         await this.files.append(this.path, `${separator}${toJsonlLine(holdRecord(hold2))}`);
       }
@@ -82246,7 +83652,7 @@ var init_idle_pass = __esm({
     init_views();
     init_headroom();
     init_idle();
-    init_log3();
+    init_log4();
     init_asks();
     init_decide2();
     init_exempt();
@@ -82369,7 +83775,7 @@ var init_closed_wake = __esm({
     init_file_locks();
     init_idle_pass_check();
     init_idle_pass_log();
-    init_log3();
+    init_log4();
     init_record5();
     init_session_places();
   }
@@ -82462,7 +83868,7 @@ var init_refresh = __esm({
 });
 
 // plugins/teamrig/dist/effort/typed-effort.js
-function typedOf(reader, line, hostSession) {
+function typedOf2(reader, line, hostSession) {
   const entry = reader.entry(line, ["input"]);
   if (entry?.kind !== "input" || entry.thread !== "main" || entry.meta || entry.origin !== void 0 || entry.session !== hostSession) {
     return void 0;
@@ -82476,7 +83882,7 @@ function typedEffortsOf(reader, text3, hostSession) {
     if (!line.includes(COMMAND_MARK) && !line.includes(REPLY_MARK)) {
       continue;
     }
-    const typed = typedOf(reader, line, hostSession);
+    const typed = typedOf2(reader, line, hostSession);
     if (typed === void 0) {
       continue;
     }
@@ -82516,12 +83922,18 @@ function outcomeFileOf(dir, hostSession) {
   return isClaudeSessionId(hostSession) ? `${dir}/${hostSession}.outcome` : void 0;
 }
 function holdWhyFileOf(dir, hostSession) {
-  return isClaudeSessionId(hostSession) ? `${dir}/${hostSession}.held` : void 0;
+  return heldFileOf(dir, hostSession, "held");
+}
+function heldSinceFileOf(dir, hostSession) {
+  return heldFileOf(dir, hostSession, "since");
+}
+function heldFileOf(dir, hostSession, ending) {
+  return isClaudeSessionId(hostSession) ? `${dir}/${hostSession}.${ending}` : void 0;
 }
 function clearModeOf(value) {
   return value === "end" ? "end" : "clear";
 }
-var CLAIM_TAKEN, CLAIM_HELD, CLAIM_WITHDRAWN, CLAIM_END, HOLD_SWITCH, END_SWITCH, WHY_FLAG, DEFAULT_PERSON_HOLD, HOLD_BUTTON_MS, CLAUDE_SESSION_ID2;
+var CLAIM_TAKEN, CLAIM_HELD, CLAIM_WITHDRAWN, CLAIM_END, HOLD_SWITCH, END_SWITCH, WHY_FLAG, HELPERS_SINCE_FLAG, DEFAULT_PERSON_HOLD, HOLD_BUTTON_MS, CLAUDE_SESSION_ID2;
 var init_clear_hand = __esm({
   "plugins/teamrig/dist/mod/clear-hand.js"() {
     "use strict";
@@ -82532,6 +83944,7 @@ var init_clear_hand = __esm({
     HOLD_SWITCH = "hold";
     END_SWITCH = "end";
     WHY_FLAG = "why";
+    HELPERS_SINCE_FLAG = "helpers-since";
     DEFAULT_PERSON_HOLD = { countdownMs: 2e4, afterActivityMs: 30 * 6e4 };
     HOLD_BUTTON_MS = 10 * 6e4;
     CLAUDE_SESSION_ID2 = /^[A-Za-z0-9-]{1,64}$/;
@@ -82571,6 +83984,9 @@ function personHoldOf(refresh2) {
 }
 function restartMayAct(request2, now) {
   return request2 !== void 0 && now - Date.parse(request2.at) < GIVE_UP_MS + LAST_ROUND_SLACK_MS;
+}
+async function restartStillActs(store, id, request2, now) {
+  return restartMayAct(request2, now) || request2 !== void 0 && await store.heldRestartAlive(id, request2.at, now);
 }
 function promptOriginText(origin) {
   switch (origin.kind) {
@@ -82614,19 +84030,20 @@ async function idleAt(deps, transcript) {
   const tail = await deps.files.readTail(transcript, TURN_TAIL_BYTES);
   return !turnRunning(deps.reader, tail ?? "") && await readRunningWork(deps.reader, deps.files, transcript, deps.clock.now()) === 0;
 }
-async function gaveUp(deps, plan2, started2, last) {
-  if (deps.clock.now() - started2 < GIVE_UP_MS) {
+async function gaveUp(deps, plan2, watch2, last) {
+  if (deps.clock.now() < watch2.givesUpAt) {
     return void 0;
   }
   await deps.store.clearRestart(plan2.id);
-  const busy = `it stayed busy for ${GIVE_UP_MS / 6e4} minutes`;
+  const busy = `it stayed busy for ${watch2.givenUpMinutes} minutes`;
   return { kind: "failed", why: last === void 0 ? busy : `${busy} (${last})` };
 }
-async function waitForQuiet(deps, plan2, transcript, started2) {
+async function waitForQuiet(deps, plan2, transcript, watch2) {
   await deps.sleep(Math.min(SETTLE_MS, plan2.delayMs));
   let before = await deps.files.readTail(transcript, QUIET_TAIL_BYTES);
-  let wait2 = Math.max(plan2.delayMs - SETTLE_MS, POLL_MS);
+  let wait2 = Math.max(watch2.nextWaitMs - SETTLE_MS, POLL_MS);
   for (; ; ) {
+    await watch2.beat(wait2);
     await deps.sleep(wait2);
     const request2 = await pendingOf2(deps, plan2);
     if (request2 === void 0) {
@@ -82640,7 +84057,7 @@ async function waitForQuiet(deps, plan2, transcript, started2) {
     if (after === before && await idleAt(deps, transcript)) {
       return request2;
     }
-    const given2 = await gaveUp(deps, plan2, started2, void 0);
+    const given2 = await gaveUp(deps, plan2, watch2, void 0);
     if (given2 !== void 0) {
       return given2;
     }
@@ -82651,7 +84068,7 @@ async function waitForQuiet(deps, plan2, transcript, started2) {
 async function tabAnswerOf(deps, hostSession, outcome2) {
   switch (outcome2) {
     case CLAIM_HELD:
-      return { kind: "held", why: await deps.asks.heldWhy(hostSession) ?? NO_HOLD_REASON };
+      return { kind: "held", why: await deps.asks.heldWhy(hostSession) ?? NO_HOLD_REASON, since: await deps.asks.heldSince(hostSession, deps.clock.now()) };
     case CLAIM_END:
       return { kind: "end" };
     default:
@@ -82673,9 +84090,9 @@ async function modeOf(deps, request2, claude, transcript) {
   }
   return await workCutOffBy(deps, claude) === void 0 ? "end" : "clear";
 }
-async function handToTab(deps, plan2, hostSession, mode, started2) {
+async function handToTab(deps, plan2, hostSession, mode, watch2) {
   const askedAt = new Date(deps.clock.now()).toISOString();
-  await deps.asks.post(hostSession, { team: plan2.team, id: plan2.id, at: plan2.at, askedAt, hold: plan2.hold, askEveryMs: plan2.delayMs, givesUpAt: started2 + GIVE_UP_MS, mode });
+  await deps.asks.post(hostSession, { team: plan2.team, id: plan2.id, at: plan2.at, askedAt, hold: plan2.hold, ...watch2.askFields(), mode });
   try {
     const deadline = deps.clock.now() + CLAIM_WAIT_MS;
     for (; ; ) {
@@ -82747,11 +84164,18 @@ async function runRestart(deps, plan2) {
     await deps.store.clearRestart(plan2.id);
     return { kind: "failed", why: "its transcript is unknown, so teamrig cannot tell when it is idle" };
   }
-  const transcript = armed.transcript;
-  const started2 = deps.clock.now();
+  const watch2 = new HelperHoldWatch(deps, plan2, { hostSession: armed.hostSession, started: deps.clock.now(), giveUpMs: GIVE_UP_MS });
+  await watch2.begin();
+  try {
+    return await runRounds(deps, plan2, armed.transcript, watch2);
+  } finally {
+    await watch2.end();
+  }
+}
+async function runRounds(deps, plan2, transcript, watch2) {
   let modHeld = false;
   for (; ; ) {
-    const quiet2 = await waitForQuiet(deps, plan2, transcript, started2);
+    const quiet2 = await waitForQuiet(deps, plan2, transcript, watch2);
     if ("kind" in quiet2) {
       return quiet2;
     }
@@ -82762,7 +84186,7 @@ async function runRestart(deps, plan2) {
         await deps.store.clearRestart(plan2.id);
         return { kind: "cancelled", why: "its Claude Code has already ended" };
       }
-      const given2 = await gaveUp(deps, plan2, started2, `${LOOKUP_FAILED} ${request2.pid}`);
+      const given2 = await gaveUp(deps, plan2, watch2, `${LOOKUP_FAILED} ${request2.pid}`);
       if (given2 !== void 0) {
         return given2;
       }
@@ -82778,7 +84202,8 @@ async function runRestart(deps, plan2) {
     if (!isClaudeSessionId(request2.hostSession)) {
       return endSession(deps, plan2, request2, claude);
     }
-    const answer9 = await handToTab(deps, plan2, request2.hostSession, await modeOf(deps, request2, claude, transcript), started2);
+    const mode = watch2.clears ? "clear" : await modeOf(deps, request2, claude, transcript);
+    const answer9 = await handToTab(deps, plan2, request2.hostSession, mode, watch2);
     switch (answer9.kind) {
       case "cleared":
         if (await pendingOf2(deps, plan2) !== void 0) {
@@ -82791,7 +84216,8 @@ async function runRestart(deps, plan2) {
         return cancelledOf(deps, plan2);
       case "held": {
         modHeld = true;
-        const given2 = await gaveUp(deps, plan2, started2, `its tab last held the /clear: ${answer9.why}`);
+        await watch2.held(answer9.why, answer9.since, async () => await pendingOf2(deps, plan2) !== void 0);
+        const given2 = await gaveUp(deps, plan2, watch2, `its tab last held the /clear: ${answer9.why}`);
         if (given2 !== void 0) {
           return given2;
         }
@@ -82801,7 +84227,7 @@ async function runRestart(deps, plan2) {
         if (!modHeld) {
           break;
         }
-        const given2 = await gaveUp(deps, plan2, started2, SILENT_MOD);
+        const given2 = await gaveUp(deps, plan2, watch2, SILENT_MOD);
         if (given2 !== void 0) {
           return given2;
         }
@@ -82824,6 +84250,7 @@ var init_restart = __esm({
     init_typed_effort();
     init_clear_hand();
     init_end_tab();
+    init_helper_hold();
     init_running();
     init_turn();
     SETTLE_MS = 3e3;
@@ -83572,8 +84999,8 @@ function settledOf(record) {
   const value = { dayStart: dayStart.value, burst: burst2.value, poke: poke.value };
   return { ok: dayStart.ok && burst2.ok && poke.ok && mark.ok, value: mark.value === void 0 ? value : { ...value, pokeMark: mark.value } };
 }
-function pokeMarkFrom(settled) {
-  const raw = settled["pokeMark"];
+function pokeMarkFrom(settled2) {
+  const raw = settled2["pokeMark"];
   if (raw === void 0) {
     return { ok: true, value: void 0 };
   }
@@ -83591,11 +85018,11 @@ function parseWakeState(text3) {
   const known = record["known"];
   const pending = pendingOf3(record);
   const last = optionalTimeOf(record, "lastWakeAt");
-  const settled = settledOf(record);
-  if (tab === void 0 || !isStringArray(known) || !pending.ok || !last.ok || !settled.ok) {
+  const settled2 = settledOf(record);
+  if (tab === void 0 || !isStringArray(known) || !pending.ok || !last.ok || !settled2.ok) {
     return void 0;
   }
-  return { tab, known, pending: pending.value, lastWakeAt: last.value, settled: settled.value };
+  return { tab, known, pending: pending.value, lastWakeAt: last.value, settled: settled2.value };
 }
 function formatSettled({ dayStart, burst: burst2, poke, pokeMark }) {
   return {
@@ -83606,14 +85033,14 @@ function formatSettled({ dayStart, burst: burst2, poke, pokeMark }) {
   };
 }
 function formatWakeState(state) {
-  const settled = formatSettled(state.settled);
+  const settled2 = formatSettled(state.settled);
   return toJsonlLine({
     [VERSION_FIELD]: WAKE_FORMAT,
     tab: state.tab,
     known: [...state.known],
     ...state.pending === void 0 ? {} : { pending: { since: state.pending.since, ids: [...state.pending.ids] } },
     ...state.lastWakeAt === void 0 ? {} : { lastWakeAt: state.lastWakeAt },
-    ...Object.keys(settled).length === 0 ? {} : { settled }
+    ...Object.keys(settled2).length === 0 ? {} : { settled: settled2 }
   });
 }
 function formatWakeRecord(record) {
@@ -84171,7 +85598,7 @@ async function listClaims(files2, dir) {
   return found2.sort((a, b) => a.claim.claimedAt.localeCompare(b.claim.claimedAt));
 }
 var CLAIMS_DIR, CLAIM_SUFFIX, CLAIM_FORMAT, AdoptedError;
-var init_claims = __esm({
+var init_claims2 = __esm({
   "plugins/teamrig/dist/delivery/claims.js"() {
     "use strict";
     init_files();
@@ -84686,7 +86113,7 @@ var init_queue_dispatch = __esm({
     init_guards();
     init_release_version();
     init_version3();
-    init_claims();
+    init_claims2();
     init_detached_runs();
     init_parked();
     init_run_ends();
@@ -84911,7 +86338,7 @@ var init_detached_run = __esm({
   "plugins/teamrig/dist/cli/commands/detached-run.js"() {
     "use strict";
     init_detached_runs();
-    init_claims();
+    init_claims2();
     init_ledger();
     init_parked();
     init_run_ends();
@@ -85171,6 +86598,41 @@ var init_need = __esm({
         return join80(this.folder, `${id}.json`);
       }
     };
+  }
+});
+
+// plugins/teamrig/dist/cli/dead-tab-sweep.js
+async function deadTabsOf(runtime, store, ids) {
+  const tabs = await Promise.all(ids.map(async (id) => ({ id, pid: (await store.read(id))?.pid ?? null })));
+  return tabs.flatMap(({ id, pid }) => pid === null || runtime.sessionProcesses.alive(pid) ? [] : [{ id, pid }]);
+}
+async function sweepDeadTabs(runtime, paths, ids) {
+  const store = new TabNeedStore(runtime.files, paths);
+  const problems = [];
+  try {
+    const dead = await deadTabsOf(runtime, store, ids);
+    const found2 = dead.length === 0 ? void 0 : await sessionPlacesOf(runtime, paths, dead.map(({ id }) => id));
+    if (found2 === void 0) {
+      return problems;
+    }
+    for (const { id, pid } of dead.filter((tab) => !runsIn(found2.places, tab.id))) {
+      try {
+        await store.removeOf(id, pid);
+      } catch (error) {
+        problems.push(`the tab file of ${id} was not dropped, so the pane may still show it open: ${errorMessage(error)}`);
+      }
+    }
+  } catch (error) {
+    problems.push(`the dead tabs were not swept: ${errorMessage(error)}`);
+  }
+  return problems;
+}
+var init_dead_tab_sweep = __esm({
+  "plugins/teamrig/dist/cli/dead-tab-sweep.js"() {
+    "use strict";
+    init_guards();
+    init_need();
+    init_session_places();
   }
 });
 
@@ -86390,6 +87852,7 @@ async function runIdlePass(runtime, kit2, config, roster, folderOf2) {
         ran = true;
         await files2.write(kit2.paths.idlePass, formatIdlePassState(await passOnce(runtime, kit2, config, roster, folderOf2, previous, now)));
         (await sweepDeadDetachedRuns(runtime, kit2, config)).problems.forEach((problem) => runtime.out.stderr(`WARN ${problem}`));
+        (await sweepDeadTabs(runtime, kit2.paths, roster.ids)).forEach((problem) => runtime.out.stderr(`WARN ${problem}`));
         (await pagePromptHolds(runtime, kit2, new SecretScanner(config.register.secretPatterns), now)).forEach((problem) => runtime.out.stderr(`WARN ${problem}`));
         (await wakeHostedSessions(runtime, kit2, config, roster, roster.ids)).forEach((problem) => runtime.out.stderr(problem));
       }
@@ -86410,7 +87873,7 @@ var init_hook_idle_pass = __esm({
     init_lock();
     init_secrets();
     init_hookless();
-    init_log3();
+    init_log4();
     init_record5();
     init_holder_team();
     init_host5();
@@ -86424,6 +87887,7 @@ var init_hook_idle_pass = __esm({
     init_aged_logs();
     init_file_locks();
     init_detached_sweep();
+    init_dead_tab_sweep();
     init_prompt_hold_page();
     init_hosted_wake();
     ACT_COMMANDS = { close: "idle-close", reopen: "idle-open" };
@@ -86856,12 +88320,12 @@ function notedTabOf(text3) {
   }
   const state = stringField(tab, "state");
   const kind = nullableText3(tab, "kind");
-  const shown7 = nullableText3(tab, "text");
+  const shown8 = nullableText3(tab, "text");
   const task = nullableText3(tab, "task");
   if (state === void 0 || !isTabState(state) || !onEmptyPrompt(state) || kind === void 0 || kind !== null && !isNeedKind(kind)) {
     return void 0;
   }
-  return shown7 === void 0 || task === void 0 ? void 0 : { state, kind, text: shown7, task };
+  return shown8 === void 0 || task === void 0 ? void 0 : { state, kind, text: shown8, task };
 }
 var IDLE_COMPACTION_FORMAT, IDLE_STATES, IdleCompactionStore;
 var init_idle_compaction = __esm({
@@ -87063,17 +88527,17 @@ ${lines4.join("\n")}`;
   const pointers = withNotes(notes.map((note) => typeof note === "string" ? note : note.pointer));
   const team2 = teamRulesPart(files2, pointers.length, command);
   let room = CONTEXT_MAX_CHARS - pointers.length - team2.length;
-  const shown7 = [];
+  const shown8 = [];
   for (const note of notes) {
     if (typeof note === "string") {
-      shown7.push(note);
+      shown8.push(note);
       continue;
     }
     const form = [note.text, ...note.shorter ?? []].find((text3) => text3.length - note.pointer.length <= room) ?? note.pointer;
-    shown7.push(form);
+    shown8.push(form);
     room -= form.length - note.pointer.length;
   }
-  return `${withNotes(shown7)}${team2}`;
+  return `${withNotes(shown8)}${team2}`;
 }
 function movedFact(team2, moved, zone) {
   return `team ${team2} moved to ${moved.to} on ${zone.minute(new Date(moved.at))}: it is frozen here`;
@@ -87138,8 +88602,8 @@ function opensSession(start3) {
   return start3 === void 0 || OPENED_STARTS.has(start3);
 }
 function sessionStartReply2(context, notices = []) {
-  const shown7 = notices.filter((notice) => notice !== void 0);
-  return { context, notice: shown7.length === 0 ? void 0 : shown7.join("\n") };
+  const shown8 = notices.filter((notice) => notice !== void 0);
+  return { context, notice: shown8.length === 0 ? void 0 : shown8.join("\n") };
 }
 var OPENED_STARTS;
 var init_session_start2 = __esm({
@@ -87728,7 +89192,7 @@ var init_hook_tree_idle_pass = __esm({
     "use strict";
     init_launch();
     init_guards();
-    init_log3();
+    init_log4();
     init_idle_pass_check();
     init_idle_pass_log();
     init_runtime();
@@ -88046,7 +89510,10 @@ async function armParkedRestart(runtime, store, scope, parked) {
 }
 async function rearmDeadRestart(runtime, store, scope, request2) {
   const { id, tab, refresh: refresh2 } = scope;
-  if (request2 === void 0 || restartMayAct(request2, runtime.clock.now()) || request2.hostSession !== tab || !refresh2.enabled || !refresh2.autoRestart) {
+  if (request2 === void 0 || request2.hostSession !== tab || !refresh2.enabled || !refresh2.autoRestart) {
+    return false;
+  }
+  if (await restartStillActs(store, id, request2, runtime.clock.now())) {
     return false;
   }
   if ((await store.state(id))?.phase !== "ready") {
@@ -88159,7 +89626,7 @@ async function meetingHoldsWake(runtime, scope) {
 async function restartHoldOf(runtime, store, rearm) {
   const request2 = await store.restart(rearm.id);
   const now = runtime.clock.now();
-  if (request2 !== void 0 && restartMayAct(request2, now)) {
+  if (request2 !== void 0 && await restartStillActs(store, rearm.id, request2, now)) {
     return request2.phase === "pending" && now - Date.parse(request2.at) >= RESTART_WAKE_GRACE_MS ? { kind: "through", at: request2.at } : { kind: "held" };
   }
   return await rearmDeadRestart(runtime, store, rearm, request2) ? { kind: "held" } : { kind: "none" };
@@ -88690,7 +90157,7 @@ async function postUrgentLine(runtime, kit2, config, line) {
   if (problem !== void 0) {
     return `posted to the inbox, but ${problem}`;
   }
-  (await wakeHostedSessions(runtime, kit2, config, await rosterOf(runtime, kit2, config), [line.to])).forEach((warning3) => runtime.out.stderr(warning3));
+  (await wakeHostedSessions(runtime, kit2, config, await rosterOf(runtime, kit2, config), [line.to])).forEach((warning4) => runtime.out.stderr(warning4));
   return void 0;
 }
 async function askWake(runtime, place, line, at2, rightNow = false) {
@@ -88707,7 +90174,7 @@ async function askWake(runtime, place, line, at2, rightNow = false) {
   }
   return void 0;
 }
-async function postAtOnce(runtime, kit2, config, line, shown7) {
+async function postAtOnce(runtime, kit2, config, line, shown8) {
   const asks = new WakeAsks(runtime.files, kit2.paths.wakeAsks);
   const now = runtime.clock.now();
   const same = (await asks.read(line.to)).filter(({ ask: ask3 }) => ask3?.from === line.from && ask3.text === line.text);
@@ -88717,7 +90184,7 @@ async function postAtOnce(runtime, kit2, config, line, shown7) {
   }
   const problem = await postUrgentLine(runtime, kit2, config, { ...line, atOnce: true });
   if (problem !== void 0) {
-    throw new RefusedError(`${shown7} was not woken: ${problem}`);
+    throw new RefusedError(`${shown8} was not woken: ${problem}`);
   }
   await asks.remove(line.to, same);
   return { kind: "posted" };
@@ -89227,8 +90694,8 @@ var init_settings_env = __esm({
 });
 
 // plugins/teamrig/dist/cli/secret-guard-off-check.js
-function warning(key, text3) {
-  return { key: `secret-guard-off ${key}`, source: "the secret guard check [secretGuard]", text: `SECRET-GUARD-OFF ${text3} ${OWNER_CALL}` };
+function warning2(key, text3) {
+  return { key: `secret-guard-off ${key}`, source: "the secret guard check [secretGuard]", text: `SECRET-GUARD-OFF ${text3} ${OWNER_CALL2}` };
 }
 function keysOff(config) {
   const keys = [
@@ -89236,7 +90703,7 @@ function keysOff(config) {
     { key: "secretGuard.writes", off: config.writes === "allow", text: "is allow: a command line or a written file that holds a secret as text runs unasked." },
     { key: "secretGuard.redact", off: !config.redact, text: "is false: a secret a call prints reaches the session unredacted." }
   ];
-  return keys.filter(({ off }) => off).map(({ key, text: text3 }) => warning(key, `${key} ${text3}`));
+  return keys.filter(({ off }) => off).map(({ key, text: text3 }) => warning2(key, `${key} ${text3}`));
 }
 async function disablesHooks(files2, path) {
   const text3 = await files2.read(path);
@@ -89246,17 +90713,17 @@ async function secretGuardOffWarnings(files2, config, settings) {
   const unhooked = [];
   for (const { path } of settings) {
     if (await disablesHooks(files2, path)) {
-      unhooked.push(warning(`disableAllHooks ${path}`, `${path} sets disableAllHooks: no teamrig hook runs for a session under it, the secret guard included.`));
+      unhooked.push(warning2(`disableAllHooks ${path}`, `${path} sets disableAllHooks: no teamrig hook runs for a session under it, the secret guard included.`));
     }
   }
   return [...keysOff(config), ...unhooked];
 }
-var OWNER_CALL;
+var OWNER_CALL2;
 var init_secret_guard_off_check = __esm({
   "plugins/teamrig/dist/cli/secret-guard-off-check.js"() {
     "use strict";
     init_settings_env();
-    OWNER_CALL = "Turning a secret check off is the owner's call: set it back unless the owner chose it.";
+    OWNER_CALL2 = "Turning a secret check off is the owner's call: set it back unless the owner chose it.";
   }
 });
 
@@ -89291,9 +90758,9 @@ async function hookLauncherProblem(files2, kitHome) {
   return void 0;
 }
 async function syncKitLauncher(files2, kitHome, lock) {
-  const settled = await launcherSettled(files2, kitHome);
-  if (settled !== void 0) {
-    return settled;
+  const settled2 = await launcherSettled(files2, kitHome);
+  if (settled2 !== void 0) {
+    return settled2;
   }
   try {
     return await lock.run(() => launcherSynced(files2, kitHome));
@@ -89711,7 +91178,7 @@ async function hostDrift(runtime, listed5, pluginRoot, team2) {
   const answer9 = await hooksPlanOf(runtime, listed5, pluginRoot, team2);
   return (answer9.ok ? driftOf(answer9.plan) : [answer9.unread]).map(({ file: file2, why }) => ({
     key: `hook-drift ${listed5.id} ${file2}`,
-    source: SOURCE,
+    source: SOURCE2,
     text: `HOOK-DRIFT ${file2} ${why}, so ${listed5.id} sessions may run without ${KIT_NAME}'s guards. Heal it with ${hookHealOf(listed5)} (the owner's step: it writes the person's hooks file).`
   }));
 }
@@ -89719,8 +91186,8 @@ function hooklessOf(plan2) {
   if (!plan2.answer.ok) {
     return { file: plan2.target, why: `cannot be merged into (${plan2.answer.problem})` };
   }
-  const { inserted, unchanged, changed: changed2, removed: removed3 } = plan2.answer.value.counts;
-  if (inserted === 0 || unchanged + changed2 + removed3 > 0) {
+  const { inserted, unchanged: unchanged2, changed: changed2, removed: removed3 } = plan2.answer.value.counts;
+  if (inserted === 0 || unchanged2 + changed2 + removed3 > 0) {
     return void 0;
   }
   return { file: plan2.target, why: plan2.existed ? `holds none of ${KIT_NAME}'s hooks` : "is missing" };
@@ -89750,7 +91217,7 @@ async function hookDriftWarnings(runtime, hosts2, team2) {
   }
   return warnings;
 }
-var SOURCE;
+var SOURCE2;
 var init_hook_drift_check = __esm({
   "plugins/teamrig/dist/cli/hook-drift-check.js"() {
     "use strict";
@@ -89759,7 +91226,7 @@ var init_hook_drift_check = __esm({
     init_host5();
     init_plugin_root();
     init_runtime();
-    SOURCE = "the hook drift check [hosts]";
+    SOURCE2 = "the hook drift check [hosts]";
   }
 });
 
@@ -89790,13 +91257,13 @@ var init_hook_lines = __esm({
 });
 
 // plugins/teamrig/dist/cli/hook-line-check.js
-function warning2(check4, name, text3) {
+function warning3(check4, name, text3) {
   return { key: `${check4.flag.toLowerCase()} ${name}`, source: check4.source, text: `${check4.flag} ${name} ${text3}` };
 }
 async function repoWarning(files2, git, places, check4, name, main) {
   const hooksDir = git.hooksDir(main);
   if (hooksDir === void 0) {
-    return check4.unreadable === void 0 ? void 0 : warning2(check4, name, check4.unreadable(main));
+    return check4.unreadable === void 0 ? void 0 : warning3(check4, name, check4.unreadable(main));
   }
   const scripts = hookScriptsDir(hooksDir);
   const missing2 = await missingHookLines(files2, scripts, check4.lines);
@@ -89806,7 +91273,7 @@ async function repoWarning(files2, git, places, check4, name, main) {
   const adds = missing2.map((hook) => `\`${hook.line}\` to ${hook.hook}`).join(", ");
   const place = await places.place(main);
   const installs2 = place.kind === "git" && place.dir === scripts;
-  return warning2(check4, name, `${check4.missing(scripts, missing2, adds)}${installs2 ? INSTALL_FIX : ""}`);
+  return warning3(check4, name, `${check4.missing(scripts, missing2, adds)}${installs2 ? INSTALL_FIX : ""}`);
 }
 async function hookLineWarnings(files2, git, places, paths, repos, check4) {
   const warnings = [];
@@ -90672,29 +92139,29 @@ function issueRow(raw, id, scanner) {
   return { ok: true, value: { decision: "issue", id, repo: repo.trim().toLowerCase(), type: kind, priority: label, ...text3.value } };
 }
 function publicIssueText(who2, title, body, scanner) {
-  const shown7 = title.trim();
-  if (shown7 === "" || shown7.length > MAX_TITLE || /[\r\n]/u.test(shown7)) {
+  const shown8 = title.trim();
+  if (shown8 === "" || shown8.length > MAX_TITLE || /[\r\n]/u.test(shown8)) {
     return { ok: false, error: `${who2}: the title is one line of 1 to ${MAX_TITLE} characters` };
   }
   if (body.trim() === "") {
     return { ok: false, error: `${who2}: the body is empty` };
   }
-  const secret = scanner.refusal(`${who2}'s title or body`, `${shown7}
+  const secret = scanner.refusal(`${who2}'s title or body`, `${shown8}
 ${body}`);
   if (secret !== void 0) {
     return { ok: false, error: secret };
   }
-  const shape = privateShapeIn(`${shown7}
+  const shape = privateShapeIn(`${shown8}
 ${body}`);
   if (shape !== void 0) {
     return { ok: false, error: `${who2}'s title or body holds private data (${shape.description}): take it out, as a post may be read by anyone` };
   }
-  const named5 = taskIdIn(`${shown7}
+  const named5 = taskIdIn(`${shown8}
 ${body}`);
   if (named5 !== void 0) {
     return { ok: false, error: `${who2}: the title or body names the task id ${named5}: a task id is the team's own, so a posted issue shows none (link issues by #number)` };
   }
-  return { ok: true, value: { title: shown7, body: body.trim() } };
+  return { ok: true, value: { title: shown8, body: body.trim() } };
 }
 function rowLabels(row) {
   return issueLabels(row.type, row.priority);
@@ -90825,11 +92292,11 @@ function reasonPlan(reasonFlag, reason, asksIssue, ref) {
   if (ref !== void 0) {
     return { ok: false, error: `${flag4} writes the task's ref as the reason; give ${flag4} or --ref, not both` };
   }
-  const shown7 = reason.trim();
-  if (shown7 === "" || /[\r\n]/u.test(shown7)) {
+  const shown8 = reason.trim();
+  if (shown8 === "" || /[\r\n]/u.test(shown8)) {
     return { ok: false, error: `${flag4} is one line saying ${says}` };
   }
-  return { ok: true, value: { kind, ref: `${prefix}${shown7}` } };
+  return { ok: true, value: { kind, ref: `${prefix}${shown8}` } };
 }
 function openPlan(ask3, github, scanner) {
   if (ask3.title === void 0 || ask3.body === void 0) {
@@ -91057,19 +92524,49 @@ var init_mentions = __esm({
   }
 });
 
+// plugins/teamrig/dist/sync/post-writer.js
+function postWriter(post, at2) {
+  const author = post.author.toLowerCase();
+  if (!at2.ours.has(author) && author !== at2.self?.toLowerCase()) {
+    return { kind: "outside" };
+  }
+  const stamp = stampOf(post.text);
+  if (stamp.kind === "stamped") {
+    return stamp.team === void 0 || stamp.team === at2.team ? { kind: "own" } : { kind: "team", team: stamp.team };
+  }
+  return at2.stamped && post.text.trim() !== "" ? { kind: "person" } : { kind: "own" };
+}
+function writerText(post) {
+  const account = post.author === "" ? "a deleted account" : post.author;
+  switch (post.writer.kind) {
+    case "team":
+      return `a session of team ${post.writer.team} as ${account}`;
+    case "person":
+      return `${account} (a person: no teamrig stamp)`;
+    case "outside":
+    case "own":
+      return account;
+  }
+}
+var init_post_writer = __esm({
+  "plugins/teamrig/dist/sync/post-writer.js"() {
+    "use strict";
+    init_stamp();
+  }
+});
+
 // plugins/teamrig/dist/sync/activity.js
 function activityKind(key) {
   return [...KIND_OF_PREFIX].find(([prefix]) => key.startsWith(prefix))?.[1];
 }
 function activityRoutes(repo, posts, seen, audienceOf, mentioned, routing) {
   const told7 = new Set(mentioned.map((route) => `${route.to} ${route.url}`));
-  const self = routing.self?.toLowerCase();
   const routes = [];
   const marks = /* @__PURE__ */ new Map();
   for (const post of posts) {
     const kind = activityKind(post.key);
-    const author = post.author.toLowerCase();
-    if (kind === void 0 || seen.has(post.key) || routing.ours.has(author) || author === self) {
+    const writer = postWriter(post, routing);
+    if (kind === void 0 || seen.has(post.key) || writer.kind === "own") {
       continue;
     }
     const { owner, followers } = audienceOf(post.number);
@@ -91080,7 +92577,7 @@ function activityRoutes(repo, posts, seen, audienceOf, mentioned, routing) {
     marks.set(post.key, { logins: [], updatedAt: post.updatedAt });
     const question = isQuestion(post.text);
     const ref = issueRef2(repo, post.number);
-    routes.push(...sessions2.map((to) => ({ to, ref, url: post.url, author: post.author, kind, wake: question && to === owner })));
+    routes.push(...sessions2.map((to) => ({ to, ref, url: post.url, author: post.author, writer, kind, wake: question && to === owner })));
   }
   return { routes, marks };
 }
@@ -91095,7 +92592,7 @@ function routesBySession(routes) {
   return bySession2;
 }
 function activityLine(routes) {
-  const named5 = routes.slice(0, NAMED_POSTS).map((route) => `${route.ref} ${route.kind} by ${route.author === "" ? "a deleted account" : route.author}${route.wake ? " (asks a question)" : ""} at ${route.url}`);
+  const named5 = routes.slice(0, NAMED_POSTS).map((route) => `${route.ref} ${route.kind} by ${writerText(route)}${route.wake ? " (asks a question)" : ""} at ${route.url}`);
   const more = routes.length - named5.length;
   return `GitHub activity: ${named5.join("; ")}${more > 0 ? `; and ${more} more` : ""}`;
 }
@@ -91105,6 +92602,7 @@ var init_activity = __esm({
     "use strict";
     init_map();
     init_mentions();
+    init_post_writer();
     KIND_OF_PREFIX = /* @__PURE__ */ new Map([
       ["comment:", "comment"],
       ["review-comment:", "review comment"],
@@ -91191,11 +92689,12 @@ function parseSyncState(text3) {
   const repos = failing.filter((repo) => typeof repo === "string");
   const leftOut = format2 === NO_LEFT_OUT_FORMAT ? /* @__PURE__ */ new Map() : parseNumbers(record["leftOut"]);
   const pulls = format2 === NO_LEFT_OUT_FORMAT || format2 === NO_PULLS_FORMAT ? /* @__PURE__ */ new Map() : parsePulls(record["pulls"]);
-  const scans = format2 === SYNC_STATE_FORMAT || format2 === NO_ISSUE_MARKS_FORMAT;
+  const marksIssues = format2 === SYNC_STATE_FORMAT || format2 === NO_LOG_OWED_FORMAT;
+  const scans = marksIssues || format2 === NO_ISSUE_MARKS_FORMAT;
   const paged2 = scans || format2 === NO_MENTIONS_FORMAT ? parseNumbers(record["paged"]) : /* @__PURE__ */ new Map();
   const mentions2 = scans ? parseMentions(record["mentions"]) : /* @__PURE__ */ new Map();
   const mentionWakes = scans ? parseWakes(record["mentionWakes"]) : /* @__PURE__ */ new Map();
-  const issues = format2 === SYNC_STATE_FORMAT ? parseIssueMarks(record["issues"]) : /* @__PURE__ */ new Map();
+  const issues = marksIssues ? parseIssueMarks(record["issues"]) : /* @__PURE__ */ new Map();
   return repos.length === failing.length && leftOut !== void 0 && pulls !== void 0 && paged2 !== void 0 && mentions2 !== void 0 && mentionWakes !== void 0 && issues !== void 0 ? { startedAt: startedAt2, finishedAt, failing: repos, leftOut, pulls, paged: paged2, mentions: mentions2, mentionWakes, issues } : void 0;
 }
 function parsePulls(value) {
@@ -91231,11 +92730,11 @@ function parseMark2(value) {
   if (!isRecord(value)) {
     return void 0;
   }
-  const { number, mergeable, checks, review: review2 } = value;
-  if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1) {
+  const { number, mergeable, checks, review: review2, logOwed } = value;
+  if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1 || !(logOwed === void 0 || logOwed === true)) {
     return void 0;
   }
-  return isOneOf2(PULL_MERGEABLE, mergeable) && isOneOf2(PULL_CHECKS, checks) && isOneOf2(PULL_REVIEWS, review2) ? { number, mergeable, checks, review: review2 } : void 0;
+  return isOneOf2(PULL_MERGEABLE, mergeable) && isOneOf2(PULL_CHECKS, checks) && isOneOf2(PULL_REVIEWS, review2) ? { number, mergeable, checks, review: review2, ...logOwed === void 0 ? {} : { logOwed } } : void 0;
 }
 function parseMentions(value) {
   if (value === void 0) {
@@ -91410,7 +92909,7 @@ function leftOutNews(before, now, acceptLabel) {
   const more = fresh.length - NAMED_LEFT_OUT;
   return `GitHub sync left out ${fresh.length} new open issue(s) by people outside the repository: ${fresh.slice(0, NAMED_LEFT_OUT).join(", ")}${more > 0 ? `, and ${more} more` : ""}; add the ${JSON.stringify(acceptLabel)} label to one on GitHub to make it a task at the next sync`;
 }
-var SYNC_STATE_FORMAT, NO_LEFT_OUT_FORMAT, NO_PULLS_FORMAT, NO_PAGED_FORMAT, NO_MENTIONS_FORMAT, NO_ISSUE_MARKS_FORMAT, READ_FORMATS2, NAMED_TASKS2, NAMED_LEFT_OUT, TITLE_CHARS2;
+var SYNC_STATE_FORMAT, NO_LEFT_OUT_FORMAT, NO_PULLS_FORMAT, NO_PAGED_FORMAT, NO_MENTIONS_FORMAT, NO_ISSUE_MARKS_FORMAT, NO_LOG_OWED_FORMAT, READ_FORMATS2, NAMED_TASKS2, NAMED_LEFT_OUT, TITLE_CHARS2;
 var init_auto = __esm({
   "plugins/teamrig/dist/sync/auto.js"() {
     "use strict";
@@ -91420,13 +92919,14 @@ var init_auto = __esm({
     init_views();
     init_map();
     init_security_alert();
-    SYNC_STATE_FORMAT = 6;
+    SYNC_STATE_FORMAT = 7;
     NO_LEFT_OUT_FORMAT = 1;
     NO_PULLS_FORMAT = 2;
     NO_PAGED_FORMAT = 3;
     NO_MENTIONS_FORMAT = 4;
     NO_ISSUE_MARKS_FORMAT = 5;
-    READ_FORMATS2 = [NO_LEFT_OUT_FORMAT, NO_PULLS_FORMAT, NO_PAGED_FORMAT, NO_MENTIONS_FORMAT, NO_ISSUE_MARKS_FORMAT, SYNC_STATE_FORMAT];
+    NO_LOG_OWED_FORMAT = 6;
+    READ_FORMATS2 = [NO_LEFT_OUT_FORMAT, NO_PULLS_FORMAT, NO_PAGED_FORMAT, NO_MENTIONS_FORMAT, NO_ISSUE_MARKS_FORMAT, NO_LOG_OWED_FORMAT, SYNC_STATE_FORMAT];
     NAMED_TASKS2 = 5;
     NAMED_LEFT_OUT = 10;
     TITLE_CHARS2 = 60;
@@ -91567,6 +93067,9 @@ function pullEvents(before, open5, changed2) {
     const now = { number: pull.number, mergeable: pull.mergeable === "unknown" ? last?.mergeable ?? "unknown" : pull.mergeable, checks: pull.checks, review: pull.review };
     if (last !== void 0) {
       events2.push(...changes(last, now).map((kind) => ({ kind, pull })));
+      if (last.logOwed === true && now.checks === "failing") {
+        events2.push({ kind: "ci-log", pull });
+      }
     }
     after.push(now);
   }
@@ -91578,6 +93081,9 @@ function pullEvents(before, open5, changed2) {
     }
   }
   return { events: events2, after: { cursor: newest([...open5, ...changed2].map((pull) => pull.updatedAt), before?.cursor), open: after } };
+}
+function owingLogs(repo, watch2, owed) {
+  return { ...watch2, open: watch2.open.map((mark) => owed.has(issueRef2(repo, mark.number)) ? { ...mark, logOwed: true } : mark) };
 }
 function changes(last, now) {
   return [
@@ -91620,14 +93126,14 @@ function pullTaskInput(pull, ref, at2) {
   const by = pull.author === "" ? "a deleted account" : pull.author;
   const inside2 = isInsideAuthor(pull.authorAssociation);
   const title = plainLine(pull.title);
-  const shown7 = inside2 && title !== "" && at2.rules.secrets.find(title) === void 0 ? `Pull request: ${title}` : `Pull request ${pull.repo}#${pull.number} by ${by}`;
+  const shown8 = inside2 && title !== "" && at2.rules.secrets.find(title) === void 0 ? `Pull request: ${title}` : `Pull request ${pull.repo}#${pull.number} by ${by}`;
   const where = [...isOurAuthor(pull.authorAssociation, pull.author, at2.ours) ? [] : ["outside"], ...pull.fork ? ["fork"] : []];
   const description = [
     `Pull request ${pull.url} opened by ${by}${where.length > 0 ? ` (${where.join(", ")})` : ""} at ${formatUtcMinute(new Date(opened3))} UTC:`,
     `answer it on GitHub by ${due} UTC, its ${at2.targetHours} h target.${inside2 ? "" : " Its title stays on GitHub: its author is outside the repository."}`
   ].join(" ");
   const exempt = isOutsidePerson(pull, at2.ours) ? { exempt: true } : {};
-  return { title: cutTitle(shown7, at2.rules.maxTitle), description, owner: at2.watcher, ref, priority: issuePriority([], at2.rules.priorities), due, ...exempt };
+  return { title: cutTitle(shown8, at2.rules.maxTitle), description, owner: at2.watcher, ref, priority: issuePriority([], at2.rules.priorities), due, ...exempt };
 }
 function pullListeners(recipient, linked, followers) {
   const listeners = [{ to: recipient, followed: false }];
@@ -91669,6 +93175,7 @@ function wakes(kind, pull, ours) {
   switch (kind) {
     case "conflict":
     case "checks-failing":
+    case "ci-log":
     case "changes-requested":
       return ownBranchTask(pull, ours) !== void 0;
     case "opened":
@@ -91683,9 +93190,9 @@ function conflictFix(pull, ours) {
   return isOurAuthor(pull.authorAssociation, pull.author, ours) ? "rebase it onto the newest base and push it back to the same branch with --force-with-lease" : `teamrig pr conflicts ${pull.repo}#${pull.number} names its files: comment the rebase it needs, or take it over`;
 }
 function eventWords({ kind, pull, ci }, ours) {
-  if (kind === "checks-failing" && ci !== void 0) {
+  if ((kind === "checks-failing" || kind === "ci-log") && ci !== void 0) {
     const jobs = ci.jobs.map(({ name, step }) => `${JSON.stringify(cut4(name, JOB_CHARS))}${step === void 0 ? "" : ` at ${JSON.stringify(cut4(step, JOB_CHARS))}`}`);
-    return `${EVENT_WORDS2[kind]} (${jobs.join(", ")}; log end in ${ci.file})`;
+    return `${EVENT_WORDS2[kind]} (${jobs.join(", ")}; ${ci.waiting === true ? `not every log could be read yet: a line follows once they are; those read are in ${ci.file}` : `log end in ${ci.file}`})`;
   }
   if (kind === "conflict") {
     return `${EVENT_WORDS2[kind]} (${conflictFix(pull, ours)})`;
@@ -91718,6 +93225,7 @@ var init_pull_news = __esm({
       closed: "closed unmerged",
       conflict: "conflicts with its base",
       "checks-failing": "checks failing",
+      "ci-log": "log of its failing checks is out",
       "checks-passing": "checks passing",
       approved: "approved",
       "changes-requested": "changes requested"
@@ -92100,9 +93608,9 @@ async function taskFilesLine(runtime, kitHome, team2, id) {
   if (names2.length === 0) {
     return `files in ${folder}: none yet`;
   }
-  const shown7 = await Promise.all(names2.slice(0, FILES_LINE_MAX_NAMES).map(async (name) => await runtime.probe.kind(join94(folder, name)) === "folder" ? `${name}/` : name));
-  const more = names2.length - shown7.length;
-  return `files in ${folder}: ${shown7.join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
+  const shown8 = await Promise.all(names2.slice(0, FILES_LINE_MAX_NAMES).map(async (name) => await runtime.probe.kind(join94(folder, name)) === "folder" ? `${name}/` : name));
+  const more = names2.length - shown8.length;
+  return `files in ${folder}: ${shown8.join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
 }
 var FILES_LINE_MAX_NAMES;
 var init_task_files = __esm({
@@ -92113,8 +93621,530 @@ var init_task_files = __esm({
   }
 });
 
+// plugins/teamrig/dist/cli/config-migration.js
+function writeConfigMigration(runtime, kit2, config) {
+  return configLockOf(runtime, kit2, config).run(async (writer) => {
+    const now = await reloadTeamConfig(runtime, kit2);
+    if (now.status !== "loaded" || now.pending === void 0) {
+      return { status: "unchanged" };
+    }
+    const backup2 = await writer.write(now.pending.migrated, migrationBackupName(now.pending));
+    return { status: "migrated", pending: now.pending, backup: backup2 };
+  });
+}
+var init_config_migration = __esm({
+  "plugins/teamrig/dist/cli/config-migration.js"() {
+    "use strict";
+    init_load();
+    init_kit();
+  }
+});
+
+// plugins/teamrig/dist/cli/commands/owner-enrol.js
+var owner_enrol_exports = {};
+__export(owner_enrol_exports, {
+  DEFAULT_OWNER_KEY: () => DEFAULT_OWNER_KEY,
+  ENROL_BACKUP_NAME: () => ENROL_BACKUP_NAME,
+  enrolCommand: () => enrolCommand,
+  enrolPreviewLine: () => enrolPreviewLine,
+  enrolledLine: () => enrolledLine,
+  makeOwnerKey: () => makeOwnerKey,
+  nextKeyId: () => nextKeyId,
+  ownerEnrol: () => ownerEnrol,
+  pinOwnerKey: () => pinOwnerKey,
+  readyEnrolment: () => readyEnrolment
+});
+function adapterOf2(text3) {
+  if (!isOwnerProofAdapterId(text3) || text3 === "none") {
+    throw new UsageError(`--adapter takes the adapter that makes the owner's key, one of ${KEYED_ADAPTERS}, not "${text3}"`);
+  }
+  return text3;
+}
+function keyIdOf(text3) {
+  const keyId = text3 ?? DEFAULT_OWNER_KEY;
+  if (!KEY_NAME2.test(keyId)) {
+    throw new UsageError(`--key takes 1 to 64 letters, digits, dots, dashes or underscores, not "${keyId}"`);
+  }
+  return keyId;
+}
+function refuseIfPinned(pins) {
+  const why = pinnedWhy(pins);
+  if (why !== void 0) {
+    throw new RefusedError(why);
+  }
+}
+function pinnedWhy(pins) {
+  return pins.length > 0 ? `owner.proof.pins holds a key already; ${KIT_NAME} owner enrol makes the first key only, and replacing a pinned key is not supported yet` : void 0;
+}
+async function refuseIfEnrolled(runtime, path) {
+  const why = await enrolledWhy(runtime, path);
+  if (why !== void 0) {
+    throw new RefusedError(why);
+  }
+}
+async function enrolledWhy(runtime, path) {
+  return await enrolmentOnRecord(runtime.files, path) ? `an owner key was enrolled for this team before, so the owner proof is turned down, not unset; ${KIT_NAME} owner enrol makes the first key only, and replacing an enrolled key is not supported yet` : void 0;
+}
+function pinsInFile(file2) {
+  const pins = settingAt(file2, "owner.proof.pins");
+  return Array.isArray(pins) ? pins : [];
+}
+function enrolCommand(adapterId, keyId = DEFAULT_OWNER_KEY) {
+  const named5 = keyId === DEFAULT_OWNER_KEY ? "" : ` --key ${keyId}`;
+  return `${KIT_NAME} owner enrol --adapter ${adapterId}${named5} --yes`;
+}
+function nextKeyId(keyId) {
+  const [, stem = keyId, count4 = "1"] = COUNTED_KEY.exec(keyId) ?? [];
+  const end2 = `-${Number(count4) + 1}`;
+  return `${stem.slice(0, KEY_NAME_MAX - end2.length)}${end2}`;
+}
+function afterNoKey(adapterId, keyId, { fix, keyTaken }) {
+  const again = `${enrolCommand(adapterId, keyTaken === true ? nextKeyId(keyId) : keyId)} in your own terminal`;
+  const mend = fix === void 0 ? `no fix is known; to try again later, run ${again}` : `fix: ${fix}, then run ${again}`;
+  return `${mend}; or skip it: ${KIT_NAME} works without an owner key`;
+}
+function enrolledLine(key, adapter, backup2) {
+  return `ENROLLED ${key.keyId} (${key.algorithm}) with ${adapter}: owner.proof.adapter and owner.proof.pins are set; the old config is at ${backup2}`;
+}
+function enrolPreviewLine(keyId, adapter) {
+  return `PREVIEW owner enrol: ${adapter} makes the key ${keyId} after the owner's gesture, and it is pinned as owner.proof.pins with owner.proof.adapter ${adapter}; nothing asked or written (add --yes)`;
+}
+async function ownerEnrol(args, runtime) {
+  const yes = args.switches.has("yes");
+  if (yes) {
+    refuseUnlessPerson(runtime, `${KIT_NAME} owner enrol`, (mark) => `${KIT_NAME} owner enrol makes the owner's key, so it is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner types it in their own terminal`);
+  }
+  noPositionals(args);
+  const adapterId = adapterOf2(requiredFlag(args.flags, "adapter"));
+  const keyId = keyIdOf(args.flags.get("key"));
+  const look = await readyEnrolment(runtime, adapterId, keyId);
+  if (look.kind !== "ready") {
+    throw new RefusedError(look.why);
+  }
+  const { ready } = look;
+  if (!yes) {
+    runtime.out.stdout(enrolPreviewLine(keyId, adapterId));
+    return EXIT.ok;
+  }
+  const made = await makeOwnerKey(ready, keyId);
+  if (made.kind === "not-made") {
+    throw new RefusedError(made.why);
+  }
+  return pinOwnerKey(runtime, ready, made.key);
+}
+async function readyEnrolment(runtime, adapterId, keyId) {
+  const kit2 = await openTeamKit(runtime);
+  const config = requireConfig(kit2, runtime, "read");
+  const load2 = rewritableConfig(kit2);
+  const held3 = pinnedWhy(config.owner.proof.pins) ?? await enrolledWhy(runtime, kit2.paths.ownerProofEnrolment);
+  if (held3 !== void 0) {
+    return { kind: "held", why: held3 };
+  }
+  const adapter = runtime.ownerProof(adapterId);
+  const readiness = await adapter.readiness();
+  if (readiness.kind === "unavailable") {
+    return { kind: "unavailable", why: `${adapterId} cannot make a key on this system: ${readiness.why}; ${afterNoKey(adapterId, keyId, readiness)}` };
+  }
+  return { kind: "ready", ready: { kit: kit2, config, load: load2, adapterId, adapter } };
+}
+async function makeOwnerKey(ready, keyId) {
+  const { adapterId, adapter } = ready;
+  const outcome2 = await adapter.enrol(keyId);
+  switch (outcome2.kind) {
+    case "enrolled":
+      return { kind: "made", key: outcome2.key };
+    case "declined":
+      return {
+        kind: "not-made",
+        why: `the owner declined ${adapterId}'s prompt, so no key was made and nothing was written; to enrol it later, run ${enrolCommand(adapterId, keyId)} in your own terminal; or skip it: ${KIT_NAME} works without an owner key`
+      };
+    case "unavailable":
+      return { kind: "not-made", why: `${adapterId} made no key: ${outcome2.why}; nothing was written; ${afterNoKey(adapterId, keyId, outcome2)}` };
+  }
+}
+async function pinOwnerKey(runtime, ready, key) {
+  const { kit: kit2, config, load: load2, adapterId } = ready;
+  return configLockOf(runtime, kit2, config).run(async (writer) => {
+    const file2 = await configFileJson(runtime, load2.path);
+    refuseIfPinned(pinsInFile(file2));
+    await refuseIfEnrolled(runtime, kit2.paths.ownerProofEnrolment);
+    const pinned = { keyId: key.keyId, algorithm: key.algorithm, publicKeyPem: key.publicKeyPem };
+    const next = withSetting(withSetting(file2, "owner.proof.adapter", adapterId), "owner.proof.pins", [pinned]);
+    checkedNextConfig(next, runtime.userHome);
+    const backup2 = await writer.write(next, ENROL_BACKUP_NAME);
+    runtime.out.stdout(enrolledLine(key, adapterId, backup2));
+    return EXIT.ok;
+  });
+}
+var DEFAULT_OWNER_KEY, ENROL_BACKUP_NAME, KEY_NAME2, KEY_NAME_MAX, KEYED_ADAPTERS, COUNTED_KEY;
+var init_owner_enrol = __esm({
+  "plugins/teamrig/dist/cli/commands/owner-enrol.js"() {
+    "use strict";
+    init_setting_edit();
+    init_home();
+    init_enrolment();
+    init_port9();
+    init_agent_run();
+    init_args();
+    init_kit();
+    init_runtime();
+    DEFAULT_OWNER_KEY = `${KIT_NAME}-owner`;
+    ENROL_BACKUP_NAME = "owner.enrol";
+    KEY_NAME2 = /^[A-Za-z0-9._-]{1,64}$/;
+    KEY_NAME_MAX = 64;
+    KEYED_ADAPTERS = OWNER_PROOF_ADAPTERS.filter((id) => id !== "none").join(", ");
+    COUNTED_KEY = /^(.+)-(\d{1,4})$/;
+  }
+});
+
+// plugins/teamrig/dist/cli/commands/config.js
+var config_exports = {};
+__export(config_exports, {
+  SET_BACKUP_NAME: () => SET_BACKUP_NAME,
+  configSchemaPathOf: () => configSchemaPathOf,
+  configSetAct: () => configSetAct,
+  get: () => get,
+  migrate: () => migrate,
+  schemaSettingsOf: () => schemaSettingsOf,
+  set: () => set,
+  teamSettingRows: () => teamSettingRows,
+  validate: () => validate
+});
+import { extname as extname2, join as join95 } from "node:path";
+import { isDeepStrictEqual as isDeepStrictEqual4 } from "node:util";
+function configSchemaPathOf(script3) {
+  const root = clientRootOf(script3);
+  return extname2(script3) === ".ts" ? join95(root, "plugins", "teamrig", "config.schema.json") : join95(root, "config.schema.json");
+}
+async function get(args, runtime) {
+  const [key, extra2] = args.positionals;
+  if (extra2 !== void 0) {
+    throw new UsageError(`unexpected "${extra2}"`);
+  }
+  const { load: load2 } = await readKitOf(runtime, args.flags.get("team"));
+  if (load2.status === "missing") {
+    throw new RefusedError(`no team config at ${load2.path}`);
+  }
+  if (load2.status === "unreadable") {
+    throw new RefusedError(`${load2.path} cannot be read: ${issueText(load2.issue)}; teamrig config validate shows it`);
+  }
+  const all = await settingRowsOf(runtime, load2, key);
+  const rows = key === void 0 ? all : rowsUnder(all, key);
+  if (rows.length === 0) {
+    throw new RefusedError(`the config has no key ${key ?? ""}; teamrig config get lists them`);
+  }
+  if (args.switches.has("json")) {
+    runtime.out.stdout(JSON.stringify({ file: load2.path, rows }));
+    return EXIT.ok;
+  }
+  rows.forEach((row) => runtime.out.stdout(settingLine(row)));
+  return EXIT.ok;
+}
+async function readKitOf(runtime, team2) {
+  if (team2 === void 0) {
+    return openTeamKit(runtime);
+  }
+  const found2 = await lookForTeam(runtime);
+  if (found2.kind === "none") {
+    const kit2 = ID_PATTERN.test(team2) ? await openKit(runtime, team2) : void 0;
+    if (kit2 === void 0 || kit2.load.status === "missing") {
+      throw new RefusedError(`no team ${team2} with a config in this kit home`);
+    }
+    return kit2;
+  }
+  const own = foundTeamOf(found2).team;
+  if (team2 === own) {
+    return openKit(runtime, own);
+  }
+  const { tree } = await loadTree(runtime);
+  if (tree.leadOf(team2) === void 0) {
+    throw new RefusedError(`no team ${team2} with a config in this kit home`);
+  }
+  if (!tree.sameTree(own, team2)) {
+    throw new RefusedError(`team ${team2} is not in team ${own}'s tree: --team names a team above, below or beside yours`);
+  }
+  return openKit(runtime, team2);
+}
+async function schemaSettingsOf(runtime, load2) {
+  const schema = parsedRecord(await runtime.files.read(configSchemaPathOf(runtime.self.script)));
+  if (schema === void 0) {
+    return void 0;
+  }
+  const raw = load2.pending?.migrated ?? parsedRecord(await runtime.files.read(load2.path)) ?? {};
+  return { schema, rows: settingRows(schema, raw, load2.issues) };
+}
+async function teamSettingRows(runtime, team2) {
+  const kit2 = await openKit(runtime, team2);
+  return kit2.load.status === "loaded" ? (await schemaSettingsOf(runtime, kit2.load))?.rows : void 0;
+}
+async function settingRowsOf(runtime, load2, key) {
+  const settings = await schemaSettingsOf(runtime, load2);
+  if (settings === void 0) {
+    throw new RefusedError(`no config schema at ${configSchemaPathOf(runtime.self.script)}; reinstall teamrig`);
+  }
+  if (key === void 0 || rowsUnder(settings.rows, key).length > 0) {
+    return settings.rows;
+  }
+  const raw = load2.pending?.migrated ?? parsedRecord(await runtime.files.read(load2.path)) ?? {};
+  return entryRows(settings.schema, raw, load2.issues, key);
+}
+async function set(args, runtime) {
+  const [key, text3, extra2] = args.positionals;
+  const unset = args.switches.has("unset");
+  if (key === void 0) {
+    throw new UsageError("config set needs <key> <value>, or <key> --unset");
+  }
+  if (unset && text3 !== void 0) {
+    throw new UsageError(`--unset takes no value, not "${text3}"`);
+  }
+  if (!unset && text3 === void 0) {
+    throw new UsageError(`config set ${key} needs a value, or --unset to read its default`);
+  }
+  if (extra2 !== void 0) {
+    throw new UsageError(`unexpected "${extra2}"; quote a value with spaces`);
+  }
+  const kit2 = await openTeamKit(runtime);
+  const config = requireConfig(kit2, runtime, "read");
+  const load2 = rewritableConfig(kit2);
+  const rows = await settingRowsOf(runtime, load2);
+  const row = keyRowOf(rows, key);
+  const proof2 = isOwnerSettable(row) ? await teamProofState(runtime, kit2.paths, config) : void 0;
+  if (row.readOnly !== void 0 && (proof2 === void 0 || proof2.kind === "off")) {
+    const step = isOwnerOnly(row) ? `; ${await ownerStep(runtime, load2.path, row, text3)}` : "";
+    throw new RefusedError(`${key} is read-only: ${row.readOnly}${step}`);
+  }
+  const typed = text3 === void 0 ? void 0 : settingValueOf(row, text3);
+  if (typed !== void 0 && !typed.ok) {
+    throw new RefusedError(typed.problem);
+  }
+  const value = typed?.value;
+  if (proof2 !== void 0) {
+    return ownerSet(runtime, { kit: kit2, config, path: load2.path, rows, row, key, value, text: text3, act: configSetAct(key, text3), proof: proof2, yes: args.switches.has("yes") });
+  }
+  leadOnly(await rosterOf(runtime, kit2, config), callerOf(args.flags, runtime.env), "changes the team config");
+  return configLockOf(runtime, kit2, config).run(async (writer) => {
+    const file2 = await configFileJson(runtime, load2.path);
+    const old = settingAt(file2, key);
+    if (isDeepStrictEqual4(old, value)) {
+      runtime.out.stdout(`UNCHANGED ${key} ${shownSetting(old, row)}`);
+      return EXIT.ok;
+    }
+    const next = withSetting(file2, key, value);
+    checkedNextConfig(next, runtime.userHome);
+    const what = `${key} ${shownSetting(old, row)} -> ${shownSetting(value, row)}`;
+    if (!args.switches.has("yes")) {
+      runtime.out.stdout(`PREVIEW set ${what}; nothing written (add --yes to write)`);
+      return EXIT.ok;
+    }
+    const backup2 = await writer.write(next, SET_BACKUP_NAME);
+    runtime.out.stdout(`SET ${what}; the old config is at ${backup2}`);
+    return EXIT.ok;
+  });
+}
+function ownerSetLine(key, text3) {
+  const value = text3 === void 0 ? "--unset" : PLAIN_VALUE.test(text3) ? text3 : "<value>";
+  return `${KIT_NAME} config set ${key} ${value}`;
+}
+async function ownerStep(runtime, path, row, text3) {
+  const edit3 = text3 === void 0 ? `remove ${row.path} from ${path}` : `set ${row.path} in ${path}`;
+  const byHand = `only the owner changes it: in your own editor, ${edit3}, then run ${KIT_NAME} config validate`;
+  const adapterId = isOwnerSettable(row) ? ownerProofAdapterOf(runtime.platform) : void 0;
+  if (adapterId === void 0) {
+    return byHand;
+  }
+  const readiness = await runtime.ownerProof(adapterId).readiness();
+  if (readiness.kind === "unavailable" && readiness.fix === void 0) {
+    return byHand;
+  }
+  const first = readiness.kind === "unavailable" ? `${readiness.fix}, then ` : "";
+  return `${byHand}; or ${first}enrol an owner key once (${enrolCommand(adapterId)}), then run ${ownerSetLine(row.path, text3)}, both in your own terminal`;
+}
+function configSetAct(key, text3) {
+  return ["config", "set", key, text3 ?? "--unset"];
+}
+async function ownerSet(runtime, set4) {
+  const { kit: kit2, config, row, key, value } = set4;
+  if (set4.yes) {
+    refuseUnlessPerson(runtime, `${KIT_NAME} config set ${key}`, (mark) => `${key} is an owner gate, so ${KIT_NAME} config set of it is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner types it in their own terminal: ${ownerSetLine(key, set4.text)}`);
+  }
+  const shown8 = await configFileJson(runtime, set4.path);
+  const old = settingAt(shown8, key);
+  if (isDeepStrictEqual4(old, value)) {
+    return await unproven(runtime, set4) ? signAsItStands(runtime, set4, old) : unchanged(runtime, key, old, row);
+  }
+  checkedNextConfig(withSetting(shown8, key, value), runtime.userHome);
+  const what = `${key} ${shownSetting(old, row)} -> ${shownSetting(value, row)}`;
+  if (!set4.yes) {
+    runtime.out.stdout(`PREVIEW set ${what}; nothing written (add --yes: the owner's key signs it)`);
+    return EXIT.ok;
+  }
+  const at2 = runtime.clock.now();
+  const outcome2 = await proveOwnerAct(runtime, kit2.paths, config, set4.proof, { team: kit2.paths.team, act: set4.act, commit: null, cardDigest: null });
+  if (outcome2.kind === "refused") {
+    throw new RefusedError(`${proveRefusalText(outcome2.refusal)}; ${key} is unchanged`);
+  }
+  return configLockOf(runtime, kit2, config).run(async (writer) => {
+    const file2 = await configFileJson(runtime, set4.path);
+    if (!isDeepStrictEqual4(settingAt(file2, key), old)) {
+      throw new RefusedError(`${key} changed while the owner's key was asked (now ${shownSetting(settingAt(file2, key), row)}); nothing written, run config set again`);
+    }
+    const next = withSetting(file2, key, value);
+    checkedNextConfig(next, runtime.userHome);
+    const backup2 = await writer.write(next, SET_BACKUP_NAME);
+    await recordOwnerAct(runtime, kit2.paths, config, { at: at2, act: set4.act, outcome: outcome2 });
+    runtime.out.stdout(`SET ${what}, signed by the owner's key; the old config is at ${backup2}`);
+    return EXIT.ok;
+  });
+}
+function unchanged(runtime, key, value, row) {
+  runtime.out.stdout(`UNCHANGED ${key} ${shownSetting(value, row)}`);
+  return EXIT.ok;
+}
+async function unproven(runtime, set4) {
+  const unsigned = await teamUnsignedTargets(runtime, { paths: set4.kit.paths, config: set4.config }, async () => set4.rows);
+  return unsigned.has(set4.key);
+}
+async function signAsItStands(runtime, set4, old) {
+  const { kit: kit2, config, row, key } = set4;
+  const what = `${key} ${shownSetting(old, row)} as it stands, which no act the owner's key signed set`;
+  if (!set4.yes) {
+    runtime.out.stdout(`PREVIEW sign ${what}; nothing written (add --yes: the owner's key signs it)`);
+    return EXIT.ok;
+  }
+  const at2 = runtime.clock.now();
+  const outcome2 = await proveOwnerAct(runtime, kit2.paths, config, set4.proof, { team: kit2.paths.team, act: set4.act, commit: null, cardDigest: null });
+  if (outcome2.kind === "refused") {
+    throw new RefusedError(`${proveRefusalText(outcome2.refusal)}; ${key} stays unsigned`);
+  }
+  return configLockOf(runtime, kit2, config).run(async () => {
+    const now = settingAt(await configFileJson(runtime, set4.path), key);
+    if (!isDeepStrictEqual4(now, old)) {
+      throw new RefusedError(`${key} changed while the owner's key was asked (now ${shownSetting(now, row)}); nothing kept, run config set again`);
+    }
+    await recordOwnerAct(runtime, kit2.paths, config, { at: at2, act: set4.act, outcome: outcome2 });
+    runtime.out.stdout(`SIGNED ${key} ${shownSetting(old, row)} as it stands, by the owner's key; the config is unchanged`);
+    return EXIT.ok;
+  });
+}
+function keyRowOf(rows, key) {
+  const row = rows.find((candidate2) => candidate2.path === key);
+  if (row === void 0) {
+    const under2 = rowsUnder(rows, key);
+    throw new RefusedError(under2.length === 0 ? `the config has no key ${key}; teamrig config get lists them` : `${key} holds ${under2.length} keys; set one: ${under2.map((one) => one.path).join(", ")}`);
+  }
+  return row;
+}
+function shownSetting(value, row) {
+  if (value !== void 0) {
+    return JSON.stringify(value);
+  }
+  return row.default === void 0 ? "(unset)" : `(unset: default ${JSON.stringify(row.default)})`;
+}
+function settingLine(row) {
+  const value = row.value === void 0 ? "(unset)" : JSON.stringify(row.value);
+  const notes = [
+    ...row.isDefault || row.default === void 0 ? [] : [`default ${JSON.stringify(row.default)}`],
+    ...row.readOnly === void 0 ? [] : [`read-only: ${row.readOnly}`],
+    ...row.problem === void 0 ? [] : [`problem: ${row.problem}, read as its default`]
+  ];
+  return notes.length === 0 ? `${row.path} ${value}` : `${row.path} ${value}  (${notes.join("; ")})`;
+}
+function parsedRecord(text3) {
+  if (text3 === void 0) {
+    return void 0;
+  }
+  try {
+    const value = JSON.parse(text3);
+    return isRecord(value) ? value : void 0;
+  } catch {
+    return void 0;
+  }
+}
+async function validate(args, runtime) {
+  noPositionals(args);
+  const { load: load2 } = await readKitOf(runtime, args.flags.get("team"));
+  switch (load2.status) {
+    case "missing":
+      throw new RefusedError(`no team config at ${load2.path}`);
+    case "unreadable":
+      runtime.out.stdout(`INVALID ${load2.path}`);
+      runtime.out.stdout(`  ${issueText(load2.issue)}`);
+      return EXIT.failed;
+    case "loaded":
+      break;
+  }
+  if (load2.newerVersion !== void 0) {
+    runtime.out.stdout(`NOTE config version ${load2.newerVersion} is from a newer teamrig: only the fields this one knows are checked`);
+  }
+  if (load2.pending !== void 0) {
+    runtime.out.stdout(`NOTE config version ${load2.pending.fromVersion} is older than ${load2.pending.toVersion}, read as ${load2.pending.toVersion} in memory; teamrig config migrate shows the rewrite`);
+  }
+  if (load2.issues.length > 0) {
+    runtime.out.stdout(`INVALID ${load2.path}: ${load2.issues.length} problem(s), each read as its default until fixed`);
+    load2.issues.forEach((issue) => runtime.out.stdout(`  ${issueText(issue)}`));
+    return EXIT.failed;
+  }
+  runtime.out.stdout(load2.warnings.length === 0 ? `VALID ${load2.path}` : `VALID ${load2.path}, with ${load2.warnings.length} warning(s)`);
+  load2.warnings.forEach((warning4) => runtime.out.stdout(`  ${issueText(warning4)}`));
+  return EXIT.ok;
+}
+async function migrate(args, runtime) {
+  noPositionals(args);
+  const kit2 = await openTeamKit(runtime);
+  const { load: load2 } = kit2;
+  if (load2.status === "loaded" && load2.newerVersion !== void 0) {
+    throw new RefusedError(`${load2.path} is config version ${load2.newerVersion}, from a newer teamrig; update teamrig instead`);
+  }
+  const config = requireConfig(kit2, runtime, "read");
+  if (load2.status !== "loaded" || load2.pending === void 0) {
+    runtime.out.stdout(`UNCHANGED ${load2.path} needs no migration`);
+    return EXIT.ok;
+  }
+  const { pending } = load2;
+  if (!args.switches.has("yes")) {
+    runtime.out.stdout(`PREVIEW ${load2.path} from version ${pending.fromVersion} to ${pending.toVersion}; nothing written`);
+    pending.changes.forEach((change2) => runtime.out.stdout(`  ${change2}`));
+    runtime.out.stdout(`NOTE every command reads it as version ${pending.toVersion} already; once written, a tab on a teamrig before ${releaseName(pending.firstRelease)} refuses every write until it restarts. Restart those tabs, then: teamrig config migrate --yes`);
+    return EXIT.ok;
+  }
+  const written3 = await writeConfigMigration(runtime, kit2, config);
+  if (written3.status === "unchanged") {
+    runtime.out.stdout(`UNCHANGED ${load2.path} needs no migration`);
+    return EXIT.ok;
+  }
+  runtime.out.stdout(`MIGRATED ${load2.path} from version ${written3.pending.fromVersion} to ${written3.pending.toVersion}; the old file is at ${written3.backup}`);
+  written3.pending.changes.forEach((change2) => runtime.out.stdout(`  ${change2}`));
+  return EXIT.ok;
+}
+var SET_BACKUP_NAME, PLAIN_VALUE;
+var init_config2 = __esm({
+  "plugins/teamrig/dist/cli/commands/config.js"() {
+    "use strict";
+    init_migrate();
+    init_setting_edit();
+    init_settings();
+    init_guards();
+    init_home();
+    init_ids();
+    init_client_integrity();
+    init_port9();
+    init_agent_run();
+    init_args();
+    init_config_migration();
+    init_inputs();
+    init_kit();
+    init_owner_gate_check();
+    init_owner_proof_act();
+    init_runtime();
+    init_tree3();
+    init_owner_enrol();
+    SET_BACKUP_NAME = "config.set";
+    PLAIN_VALUE = /^[A-Za-z0-9._/-]+$/;
+  }
+});
+
 // plugins/teamrig/dist/doctor/context-files.js
-import { dirname as dirname24, join as join95 } from "node:path";
+import { dirname as dirname24, join as join96 } from "node:path";
 function foldersUp(project) {
   const folders = [project];
   for (let parent = dirname24(project); parent !== folders.at(-1); parent = dirname24(parent)) {
@@ -92127,7 +94157,7 @@ function instructionPaths(paths, userHome, project) {
   return [.../* @__PURE__ */ new Set([paths.userInstructions(userHome), ...nearby])];
 }
 function skillFolders(paths, teamSkills, project) {
-  return [.../* @__PURE__ */ new Set([join95(teamSkills), ...paths === void 0 ? [] : [paths.projectSkills(project)]])];
+  return [.../* @__PURE__ */ new Set([join96(teamSkills), ...paths === void 0 ? [] : [paths.projectSkills(project)]])];
 }
 async function measure2(files2, path) {
   const text3 = await files2.read(path);
@@ -92328,27 +94358,27 @@ var init_session_lists = __esm({
 });
 
 // plugins/teamrig/dist/doctor/shell-history.js
-import { join as join96 } from "node:path";
+import { join as join97 } from "node:path";
 function envPath(env, name) {
   const value = env[name]?.trim();
   return value === void 0 || value === "" ? void 0 : value;
 }
 function psReadLineHistory({ env, userHome, platform }) {
   if (platform === "win32") {
-    const appData = envPath(env, "APPDATA") ?? join96(userHome, "AppData", "Roaming");
-    return join96(appData, "Microsoft", "Windows", "PowerShell", "PSReadLine", HISTORY_FILE);
+    const appData = envPath(env, "APPDATA") ?? join97(userHome, "AppData", "Roaming");
+    return join97(appData, "Microsoft", "Windows", "PowerShell", "PSReadLine", HISTORY_FILE);
   }
-  const data = envPath(env, "XDG_DATA_HOME") ?? join96(userHome, ".local", "share");
-  return join96(data, "powershell", "PSReadLine", HISTORY_FILE);
+  const data = envPath(env, "XDG_DATA_HOME") ?? join97(userHome, ".local", "share");
+  return join97(data, "powershell", "PSReadLine", HISTORY_FILE);
 }
 function powerShellProfiles({ env, userHome, platform }) {
   if (platform !== "win32") {
-    const config = envPath(env, "XDG_CONFIG_HOME") ?? join96(userHome, ".config");
-    return PROFILE_FILES.map((file2) => join96(config, "powershell", file2));
+    const config = envPath(env, "XDG_CONFIG_HOME") ?? join97(userHome, ".config");
+    return PROFILE_FILES.map((file2) => join97(config, "powershell", file2));
   }
   const oneDrives = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"].flatMap((name) => envPath(env, name) ?? []);
-  const documents = [...new Set([userHome, ...oneDrives, join96(userHome, "OneDrive")].map((folder) => join96(folder, "Documents")))];
-  return documents.flatMap((folder) => PROFILE_FOLDERS.flatMap((shell4) => PROFILE_FILES.map((file2) => join96(folder, shell4, file2))));
+  const documents = [...new Set([userHome, ...oneDrives, join97(userHome, "OneDrive")].map((folder) => join97(folder, "Documents")))];
+  return documents.flatMap((folder) => PROFILE_FOLDERS.flatMap((shell4) => PROFILE_FILES.map((file2) => join97(folder, shell4, file2))));
 }
 function setsHistoryGate(profile) {
   const code = profile.replace(/\0/g, "").replace(/<#[\s\S]*?#>/g, "").split(/\r?\n/).filter((line) => !line.trimStart().startsWith("#")).join("\n");
@@ -92848,21 +94878,21 @@ var init_archive = __esm({
 });
 
 // plugins/teamrig/dist/ui/install.js
-import { join as join97 } from "node:path";
+import { join as join98 } from "node:path";
 function uiFolder(home, version, pin) {
-  return join97(home, "ui", `${version}-${pin.toLowerCase()}`);
+  return join98(home, "ui", `${version}-${pin.toLowerCase()}`);
 }
 function stagingFolder(home, nonce) {
-  return join97(home, "ui", `.staging-${nonce}`);
+  return join98(home, "ui", `.staging-${nonce}`);
 }
 function pathIn(folder, path) {
-  return join97(folder, ...path.split("/"));
+  return join98(folder, ...path.split("/"));
 }
 async function filesUnder(files2, folder, prefix = "") {
   const found2 = [];
   for (const name of await files2.list(folder)) {
     const path = prefix === "" ? name : `${prefix}/${name}`;
-    const full = join97(folder, name);
+    const full = join98(folder, name);
     if (await files2.size(full) === void 0)
       found2.push(...await filesUnder(files2, full, path));
     else
@@ -92871,7 +94901,7 @@ async function filesUnder(files2, folder, prefix = "") {
   return found2;
 }
 async function installedEntry(files2, folder, pin) {
-  const mark = await files2.read(join97(folder, INSTALLED_MARK));
+  const mark = await files2.read(join98(folder, INSTALLED_MARK));
   if (mark === void 0) {
     return (await files2.list(folder)).length === 0 ? { state: "none" } : { state: "changed", reason: `its mark ${INSTALLED_MARK} is missing` };
   }
@@ -92900,7 +94930,7 @@ async function installArchive(files2, folder, staging, archive, source) {
       written3.push(path);
       await files2.write(path, file2.text);
     }
-    const mark = join97(staging, INSTALLED_MARK);
+    const mark = join98(staging, INSTALLED_MARK);
     written3.push(mark);
     await files2.write(mark, source);
     await files2.move(staging, folder);
@@ -93041,13 +95071,13 @@ var init_settings_hooks = __esm({
 });
 
 // plugins/teamrig/dist/rules/places.js
-import { extname as extname2, isAbsolute as isAbsolute11, join as join98, resolve as resolve11 } from "node:path";
+import { extname as extname3, isAbsolute as isAbsolute11, join as join99, resolve as resolve11 } from "node:path";
 function isPlaceKind(text3) {
   return PLACE_KINDS.some((kind) => kind === text3);
 }
 async function subfolders(files2, probe, folder) {
   const names2 = (await files2.list(folder)).filter((name) => !name.startsWith(".") && !SKIPPED_FOLDERS.has(name)).sort();
-  const kinds = await Promise.all(names2.map(async (name) => ({ path: join98(folder, name), kind: await probe.kind(join98(folder, name)) })));
+  const kinds = await Promise.all(names2.map(async (name) => ({ path: join99(folder, name), kind: await probe.kind(join99(folder, name)) })));
   return kinds.filter((entry) => entry.kind === "folder").map((entry) => entry.path);
 }
 async function nestedInstructions(files2, probe, project, instructionsIn) {
@@ -93077,9 +95107,9 @@ async function nestedInstructions(files2, probe, project, instructionsIn) {
 async function markdownBelow(files2, probe, folder, depth = 1) {
   const found2 = [];
   for (const name of (await files2.list(folder)).sort()) {
-    const path = join98(folder, name);
+    const path = join99(folder, name);
     const kind = await probe.kind(path);
-    if (kind === "file" && extname2(name).toLowerCase() === ".md") {
+    if (kind === "file" && extname3(name).toLowerCase() === ".md") {
       found2.push(path);
     } else if (kind === "folder" && depth < MARKDOWN_DEPTH && !name.startsWith(".")) {
       found2.push(...await markdownBelow(files2, probe, path, depth + 1));
@@ -93108,7 +95138,7 @@ async function hookScripts(files2, settingsPaths, at2) {
     for (const words of settings === void 0 ? [] : hookCommandWords(settings)) {
       for (const word of words) {
         const expanded2 = expandWord(word, at2);
-        if (expanded2 !== void 0 && SCRIPT_EXTENSIONS.has(extname2(expanded2).toLowerCase())) {
+        if (expanded2 !== void 0 && SCRIPT_EXTENSIONS.has(extname3(expanded2).toLowerCase())) {
           scripts.push(isAbsolute11(expanded2) ? expanded2 : resolve11(at2.project, expanded2));
         }
       }
@@ -93330,7 +95360,7 @@ __export(rule_conflicts_exports, {
   scan: () => scan2
 });
 import { isAbsolute as isAbsolute12, resolve as resolve12 } from "node:path";
-import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
+import { isDeepStrictEqual as isDeepStrictEqual5 } from "node:util";
 function kindFlag(args) {
   const text3 = args.flags.get("kind");
   if (text3 !== void 0 && !isPlaceKind(text3)) {
@@ -93471,7 +95501,7 @@ async function leadConfig(args, runtime, what) {
 async function saveConflicts(args, runtime, kit2, change2, what, done2) {
   await configLockOf(runtime, kit2, change2.config).run(async (writer) => {
     const current = await configFileJson(runtime, kit2.load.path);
-    if (!isDeepStrictEqual2(checkedNextConfig(current, runtime.userHome).ruleConflicts, change2.config.ruleConflicts)) {
+    if (!isDeepStrictEqual5(checkedNextConfig(current, runtime.userHome).ruleConflicts, change2.config.ruleConflicts)) {
       throw new RefusedError(`the team's kept local rules changed while this ran; run \`${KIT_NAME} rules\` again`);
     }
     const json = { ...current, ruleConflicts: change2.conflicts };
@@ -93631,7 +95661,7 @@ var init_rule_conflicts = __esm({
 });
 
 // plugins/teamrig/dist/cli/status.js
-import { join as join99 } from "node:path";
+import { join as join100 } from "node:path";
 async function installResults(runtime, team2) {
   const { env, platform, probe, requirements, self, userHome } = runtime;
   const kitHome = resolveKitHome(env, userHome);
@@ -93661,7 +95691,7 @@ async function dockedPaneOf(runtime) {
   if (plugin === void 0 || pluginsFolder === void 0) {
     return void 0;
   }
-  const text3 = await runtime.files.read(join99(pluginsFolder, plugin.listFile));
+  const text3 = await runtime.files.read(join100(pluginsFolder, plugin.listFile));
   const installs2 = text3 === void 0 ? [] : plugin.installs(text3) ?? [];
   for (const name of PANE_PLUGINS) {
     const install4 = installs2.find((each) => each.plugin === name);
@@ -93928,18 +95958,18 @@ function foldDelegations(text3, rules2, now) {
   const today = rules2.zone.day(now);
   const classes = [...latest.values()].map(({ grant: grant2, revoke: revoke2 }) => {
     const delegate = rules2.delegateOf(grant2.to);
-    const shown7 = { class: grant2.class, grant: grant2, delegate };
+    const shown8 = { class: grant2.class, grant: grant2, delegate };
     if (revoke2 !== void 0) {
-      return { ...shown7, status: "revoked", reason: `revoked ${revoke2.at}${revoke2.note === void 0 ? "" : `: ${revoke2.note}`}` };
+      return { ...shown8, status: "revoked", reason: `revoked ${revoke2.at}${revoke2.note === void 0 ? "" : `: ${revoke2.note}`}` };
     }
     const problem = grantProblem(grant2, rules2, now);
     if (problem !== void 0) {
-      return { ...shown7, status: "invalid", reason: problem };
+      return { ...shown8, status: "invalid", reason: problem };
     }
     if (today > grant2.until) {
-      return { ...shown7, status: "lapsed", reason: `lapsed after ${grant2.until}` };
+      return { ...shown8, status: "lapsed", reason: `lapsed after ${grant2.until}` };
     }
-    return { ...shown7, status: "active", reason: void 0 };
+    return { ...shown8, status: "active", reason: void 0 };
   });
   return { suspended, classes };
 }
@@ -93971,7 +96001,7 @@ function activeDelegations(fold) {
   return fold.suspended === void 0 ? fold.classes.filter((entry) => entry.status === "active") : [];
 }
 var DELEGATION_FORMAT, PROVED_GRANT_FORMAT, UNDELEGABLE_GATES, gateKey, MAX_GRANT_DAYS, CLASS_PATTERN, EVIDENCE_NAME, LEAD_ROLE, DAY_PATTERN2, SHA256_PATTERN, MS_PER_DAY4, MAX_CLOCK_SKEW_MS, GRANT_FIELDS, PROVED_GRANT_FIELDS, REVOKE_FIELDS;
-var init_log4 = __esm({
+var init_log5 = __esm({
   "plugins/teamrig/dist/delegations/log.js"() {
     "use strict";
     init_guards();
@@ -94022,7 +96052,7 @@ var DelegationLog;
 var init_store10 = __esm({
   "plugins/teamrig/dist/delegations/store.js"() {
     "use strict";
-    init_log4();
+    init_log5();
     DelegationLog = class {
       path;
       ports;
@@ -94071,11 +96101,6 @@ var init_store10 = __esm({
 });
 
 // plugins/teamrig/dist/cli/delegation-owner-check.js
-function issuedWithGrant(grant2, issuedAt) {
-  const at2 = Date.parse(grant2.at);
-  const issued = instantOf2(issuedAt);
-  return issued !== void 0 && issued >= at2 - ISSUED_AT_SKEW_MS && issued <= at2 + MAX_LIFETIME_MS;
-}
 function grantOwnerCheck(check4) {
   let state;
   return async (grant2) => {
@@ -94099,14 +96124,13 @@ function grantOwnerCheck(check4) {
     });
     if (!verdict.ok)
       return `its owner proof does not hold (${verdict.reason})`;
-    return issuedWithGrant(grant2, challenge.issuedAt) ? void 0 : `its owner proof was issued at ${challenge.issuedAt}, not when the grant was written`;
+    return issuedNear(grant2.at, challenge.issuedAt) ? void 0 : `its owner proof was issued at ${challenge.issuedAt}, not when the grant was written`;
   };
 }
 var init_delegation_owner_check = __esm({
   "plugins/teamrig/dist/cli/delegation-owner-check.js"() {
     "use strict";
     init_owner_act();
-    init_challenge_shape();
     init_record_bytes();
     init_verify2();
     init_owner_proof_act();
@@ -95165,17 +97189,17 @@ async function teamOf2(runtime, kit2, access) {
 async function openTeam(runtime, access) {
   return teamOf2(runtime, await openTeamKit(runtime), access);
 }
-async function tellAssigned(runtime, team2, by, task, shown7 = task.owner, mayWake = true) {
+async function tellAssigned(runtime, team2, by, task, shown8 = task.owner, mayWake = true) {
   const text3 = assignedNotice(task, team2.zone);
-  const posted = await tellLine(runtime, team2, by, task.owner, text3, `${shown7} was not told of ${task.id}`, shown7);
+  const posted = await tellLine(runtime, team2, by, task.owner, text3, `${shown8} was not told of ${task.id}`, shown8);
   if (!posted) {
     return false;
   }
-  if (await reopenForUrgent(runtime, team2, { by, mayWake }, task, text3, shown7)) {
+  if (await reopenForUrgent(runtime, team2, { by, mayWake }, task, text3, shown8)) {
     return true;
   }
   if (task.priority <= HELD_PRIORITY && team2.config.wake.enabled) {
-    runtime.out.stderr(`NOTE ${shown7} is woken at its idle prompt for ${task.id}, a ${priorityText(task.priority)}, so no --wake now is needed`);
+    runtime.out.stderr(`NOTE ${shown8} is woken at its idle prompt for ${task.id}, a ${priorityText(task.priority)}, so no --wake now is needed`);
     return true;
   }
   if (!mayWake) {
@@ -95183,7 +97207,7 @@ async function tellAssigned(runtime, team2, by, task, shown7 = task.owner, mayWa
   }
   const target = { wakeAsks: team2.paths.wakeAsks, wakeEnabled: team2.config.wake.enabled };
   const wake = await wakeForRush({ files: runtime.files, bursts: team2.paths.bursts }, target, task, { to: task.owner, from: by, text: text3, at: runtime.clock.now() });
-  const note = rushWakeNote(wake, shown7, task.id);
+  const note = rushWakeNote(wake, shown8, task.id);
   if (note !== void 0) {
     runtime.out.stderr(note);
   }
@@ -95197,7 +97221,7 @@ function urgentWhy(team2, task, now) {
   const today = due !== void 0 && (due <= now || team2.zone.day(new Date(due)) === team2.zone.day(new Date(now)));
   return today && team2.config.open.idle.reopenForDueToday ? "is due today" : void 0;
 }
-async function reopenForUrgent(runtime, team2, adder, task, text3, shown7) {
+async function reopenForUrgent(runtime, team2, adder, task, text3, shown8) {
   const now = runtime.clock.now();
   const why = urgentWhy(team2, task, now);
   if (why === void 0 || !team2.config.wake.enabled || !await closedByTeamrig(runtime, team2, task.owner)) {
@@ -95205,16 +97229,16 @@ async function reopenForUrgent(runtime, team2, adder, task, text3, shown7) {
   }
   const { by } = adder;
   if (!adder.mayWake) {
-    runtime.out.stderr(`NOTE ${shown7} is closed and ${task.id} ${why}: its line is posted with no wake ask and no reopen, since ${by} may not wake it (a wake reaches another team only from a team lead); the idle pass reopens it for the line, or ask your lead to wake it`);
+    runtime.out.stderr(`NOTE ${shown8} is closed and ${task.id} ${why}: its line is posted with no wake ask and no reopen, since ${by} may not wake it (a wake reaches another team only from a team lead); the idle pass reopens it for the line, or ask your lead to wake it`);
     return true;
   }
   try {
     await new WakeAsks(runtime.files, team2.paths.wakeAsks).post(task.owner, { from: by, text: text3, at: now });
   } catch (error) {
-    runtime.out.stderr(`WARN ${shown7} is closed and its line has no wake ask (${errorMessage(error)}): ${KIT_NAME} open ${task.owner}`);
+    runtime.out.stderr(`WARN ${shown8} is closed and its line has no wake ask (${errorMessage(error)}): ${KIT_NAME} open ${task.owner}`);
     return true;
   }
-  const said3 = closedWakeLine(await wakeClosedSession(runtime, team2, team2.config, team2.roster, task.owner), shown7, task.owner, isRightNow(task.priority));
+  const said3 = closedWakeLine(await wakeClosedSession(runtime, team2, team2.config, team2.roster, task.owner), shown8, task.owner, isRightNow(task.priority));
   if (said3 !== void 0) {
     runtime.out.stderr(`${said3} (${task.id} ${why})`);
   }
@@ -95311,25 +97335,25 @@ async function tellWaitedOnOwners(runtime, team2, by, note, verdict, told7, woke
   }
   return reached;
 }
-async function tellAnswer(runtime, team2, by, to, text3, unsent, shown7 = to) {
-  const posted = await tellLine(runtime, team2, by, to, text3, unsent, shown7);
+async function tellAnswer(runtime, team2, by, to, text3, unsent, shown8 = to) {
+  const posted = await tellLine(runtime, team2, by, to, text3, unsent, shown8);
   if (!posted || !team2.config.wake.enabled) {
     return posted;
   }
   try {
     await new WakeAsks(runtime.files, team2.paths.wakeAsks).post(to, { from: by, text: text3, at: runtime.clock.now() });
   } catch (error) {
-    runtime.out.stderr(`WARN ${shown7} has the line, but its idle tab is not woken for it (${errorMessage(error)}): ${KIT_NAME} inbox add --to ${shown7} --text "..." --wake now`);
+    runtime.out.stderr(`WARN ${shown8} has the line, but its idle tab is not woken for it (${errorMessage(error)}): ${KIT_NAME} inbox add --to ${shown8} --text "..." --wake now`);
   }
   return true;
 }
-async function tellLine(runtime, team2, by, to, text3, unsent, shown7 = to) {
-  return postNamed(runtime, team2.paths, new SecretScanner(team2.config.register.secretPatterns), { to, from: by, text: text3 }, unsent, shown7);
+async function tellLine(runtime, team2, by, to, text3, unsent, shown8 = to) {
+  return postNamed(runtime, team2.paths, new SecretScanner(team2.config.register.secretPatterns), { to, from: by, text: text3 }, unsent, shown8);
 }
-async function postNamed(runtime, paths, secrets, line, unsent, shown7) {
+async function postNamed(runtime, paths, secrets, line, unsent, shown8) {
   const { inboxes } = inboxDepsOf(runtime, paths);
   const problem = await postNotice(inboxes, secrets, { ...line, now: new Date(runtime.clock.now()) });
-  runtime.out.stderr(problem === void 0 ? `NOTE ${shown7} has an inbox line: ${line.text}` : `WARN ${unsent}: ${problem}`);
+  runtime.out.stderr(problem === void 0 ? `NOTE ${shown8} has an inbox line: ${line.text}` : `WARN ${unsent}: ${problem}`);
   return problem === void 0;
 }
 async function postNotice(inboxes, secrets, input) {
@@ -95557,7 +97581,7 @@ var init_delegation = __esm({
     init_home();
     init_local_path();
     init_printable();
-    init_log4();
+    init_log5();
     init_owner_act();
     init_store10();
     init_agent_run();
@@ -95620,10 +97644,10 @@ function liveTasksNote({ tasks, owner, tree, waiting, command }, rows = FULL_ROW
   if (active.length === 0) {
     return [`${source}: none active; ${wins}.`, ...waitingRows].join("\n");
   }
-  const shown7 = active.slice(0, rows.tasks).map((task) => liveRow(task, tree));
-  const left = active.length - shown7.length;
+  const shown8 = active.slice(0, rows.tasks).map((task) => liveRow(task, tree));
+  const left = active.length - shown8.length;
   const more = left > 0 ? [`  +${left} more: \`${command} list --session ${owner}\``] : [];
-  return [`${source} (${active.length} active; ${wins}):`, ...shown7, ...more, ...waitingRows].join("\n");
+  return [`${source} (${active.length} active; ${wins}):`, ...shown8, ...more, ...waitingRows].join("\n");
 }
 function liveTasksForms(head, input) {
   const formOf2 = (rows) => [...head, liveTasksNote(input, rows)].join("\n");
@@ -95787,8 +97811,8 @@ function isoOrNull(at2) {
   return at2 === null ? null : new Date(at2).toISOString();
 }
 function meetingRows(input) {
-  const shown7 = byTime(input.all ? input.meetings : input.meetings.filter(isOpenMeeting));
-  return shown7.map((meeting) => {
+  const shown8 = byTime(input.all ? input.meetings : input.meetings.filter(isOpenMeeting));
+  return shown8.map((meeting) => {
     const at2 = new Date(meeting.at);
     return {
       id: meeting.id,
@@ -95982,9 +98006,9 @@ var init_open_tab = __esm({
 });
 
 // plugins/teamrig/dist/meeting/spotlight.js
-import { join as join100 } from "node:path";
+import { join as join101 } from "node:path";
 function spotlightHolderPath(kitHome) {
-  return join100(kitHome, "meeting-spotlight.json");
+  return join101(kitHome, "meeting-spotlight.json");
 }
 function spotlightRequest(target, env, cwd) {
   const { program, args } = powerShellRequest(WINDOWS_SPOTLIGHT_SCRIPT);
@@ -96412,9 +98436,9 @@ var init_session_env = __esm({
 });
 
 // plugins/teamrig/dist/open/session-launcher.js
-import { join as join101 } from "node:path";
+import { join as join102 } from "node:path";
 function sessionLauncherPath(kitHome) {
-  return join101(kitHome, "bin", "session-launch.mjs");
+  return join102(kitHome, "bin", "session-launch.mjs");
 }
 var HANDOFF_PIPE, SESSION_LAUNCHER_SCRIPT;
 var init_session_launcher5 = __esm({
@@ -96565,7 +98589,7 @@ var init_listing = __esm({
 });
 
 // plugins/teamrig/dist/cli/skill-listing.js
-import { join as join102 } from "node:path";
+import { join as join103 } from "node:path";
 function launchAttribution(config, team2) {
   return {
     ...config.github.stamp ? { pr: stampFooter(void 0, team2) } : {},
@@ -96584,7 +98608,7 @@ async function launchListing(runtime, kit2, config, roster, id) {
   if (Object.keys(settings).length === 0) {
     return { settingsFile: void 0, note: "" };
   }
-  const path = join102(kit2.paths.launchSettings, `${id}.settings.json`);
+  const path = join103(kit2.paths.launchSettings, `${id}.settings.json`);
   await runtime.files.write(path, `${JSON.stringify(settings, null, 2)}
 `);
   const skillsWord = count4 === 1 ? "skill" : "skills";
@@ -97307,7 +99331,7 @@ var init_open = __esm({
     init_store5();
     init_prompt_marks();
     init_headroom();
-    init_log3();
+    init_log4();
     init_record5();
     init_terminals();
     init_asks();
@@ -97382,7 +99406,7 @@ __export(meetings_exports, {
   postponeToOf: () => postponeToOf,
   startMeetingLine: () => startMeetingLine
 });
-import { join as join103 } from "node:path";
+import { join as join104 } from "node:path";
 async function meetingsKit(args, runtime, access) {
   const found2 = await findTeam(runtime);
   const kit2 = await openKit(runtime, found2.team);
@@ -97472,11 +99496,11 @@ function startClockOf(meeting, zone) {
   return meeting.status === "started" && meeting.startedAt !== null ? `started ${zone.clock(new Date(meeting.startedAt))}` : zone.clock(new Date(meeting.at));
 }
 function startMeetingLine(meetings, zone, now, session, lead) {
-  const shown7 = meetingsToday(meetings, zone, now).filter((meeting) => lead || meeting.session === session || meeting.with.includes(session));
-  if (shown7.length === 0) {
+  const shown8 = meetingsToday(meetings, zone, now).filter((meeting) => lead || meeting.session === session || meeting.with.includes(session));
+  if (shown8.length === 0) {
     return void 0;
   }
-  const entries = shown7.map((meeting) => {
+  const entries = shown8.map((meeting) => {
     const when = isMissed(meeting, now) ? `missed (${zone.weekdayMinute(new Date(meeting.at))})` : startClockOf(meeting, zone);
     const joining = meeting.with.length === 0 ? "" : ` with ${meeting.with.join(", ")}`;
     const tasks = meeting.tasks.length === 0 ? "" : ` on ${meeting.tasks.join(" ")}`;
@@ -97618,9 +99642,9 @@ async function meetingList(args, runtime) {
     runtime.out.stdout(JSON.stringify({ meetings: rows }));
     return EXIT.ok;
   }
-  const shown7 = byTime(all ? meetings : meetings.filter(isOpenMeeting));
-  runtime.out.stdout(`MEETINGS ${shown7.length} ${all ? "of the last week and ahead" : "scheduled or started"}`);
-  for (const meeting of shown7) {
+  const shown8 = byTime(all ? meetings : meetings.filter(isOpenMeeting));
+  runtime.out.stdout(`MEETINGS ${shown8.length} ${all ? "of the last week and ahead" : "scheduled or started"}`);
+  for (const meeting of shown8) {
     runtime.out.stdout(`  ${meetingLine(meeting, mk.zone, mk.now)}`);
     detailLines(meeting).forEach((line) => runtime.out.stdout(line));
   }
@@ -97678,7 +99702,7 @@ async function spotlightMeeting(runtime, mk, meeting) {
     until: spotlitUntil(meeting, mk.now),
     // A break-through lifts only the daily meeting's spotlight: the file names that meeting's start, never this one.
     breakthroughFile: mk.kit.paths.meetingBreakthrough,
-    log: join103(mk.kit.paths.logs, SPOTLIGHT_LOG),
+    log: join104(mk.kit.paths.logs, SPOTLIGHT_LOG),
     holderFile: spotlightHolderPath(mk.kit.paths.kitHome)
   };
   const { spotlight } = mk.config.meeting;
@@ -98370,9 +100394,9 @@ async function refresh(args, runtime) {
     }
     const next = autoRestartOf(config, by) ? `End your turn now: ${KIT_NAME} starts you fresh once you are idle, or asks the user to type /clear` : "Ask the user to type /clear";
     runtime.out.stdout(`Ready. ${next}; your next start reads ${store.handoverPath(by)}.`);
-    const warning3 = handoverWarning(handover, store.handoverPath(by), config.refresh.handoverWarnBytes);
-    if (warning3 !== null) {
-      runtime.out.stdout(`NOTE ${warning3}.`);
+    const warning4 = handoverWarning(handover, store.handoverPath(by), config.refresh.handoverWarnBytes);
+    if (warning4 !== null) {
+      runtime.out.stdout(`NOTE ${warning4}.`);
     }
     return EXIT.ok;
   }
@@ -98398,7 +100422,7 @@ var init_refresh2 = __esm({
 });
 
 // plugins/teamrig/dist/core/session-asks.js
-import { join as join104 } from "node:path";
+import { join as join105 } from "node:path";
 function parseSessionAsk(text3) {
   const record = parseObject(text3.trim());
   if (record === void 0 || record[VERSION_FIELD] !== SESSION_ASK_FORMAT) {
@@ -98437,7 +100461,7 @@ var init_session_asks = __esm({
         await this.files.remove(this.pathOf(id));
       }
       pathOf(id) {
-        return join104(this.folder, `${id}.json`);
+        return join105(this.folder, `${id}.json`);
       }
     };
   }
@@ -98909,8 +100933,8 @@ async function askTeam(runtime, caller, ask3, input) {
     const owner = formatAddress({ team: asked, id: task.owner });
     await tellAssigned(runtime, target, from, task, owner, mayWakeOwner(caller, target, asked, task.owner));
     if (task.owner !== lead) {
-      const shown7 = formatAddress({ team: asked, id: lead });
-      await tellLine(runtime, target, from, lead, askedNotice(task, target.zone), `${shown7} was not told of ${task.id}`, shown7);
+      const shown8 = formatAddress({ team: asked, id: lead });
+      await tellLine(runtime, target, from, lead, askedNotice(task, target.zone), `${shown8} was not told of ${task.id}`, shown8);
     }
   }
   return { verdict, target };
@@ -98939,9 +100963,9 @@ var init_team_ask = __esm({
 });
 
 // plugins/teamrig/dist/config/user-file.js
-import { join as join105 } from "node:path";
+import { join as join106 } from "node:path";
 function userFilePath(kitHome) {
-  return join105(kitHome, USER_FILE_NAME);
+  return join106(kitHome, USER_FILE_NAME);
 }
 async function readUserFile(files2, kitHome) {
   const text3 = await files2.read(userFilePath(kitHome));
@@ -99009,7 +101033,7 @@ var init_level_labels = __esm({
 });
 
 // plugins/teamrig/dist/meeting/merges.js
-function rowOf4(merge2, zone, team2) {
+function rowOf5(merge2, zone, team2) {
   const range2 = `${merge2.base.slice(0, 8)}..${merge2.head.slice(0, 8)}`;
   const checks = merge2.checks.length === 0 ? "no checks" : `checks ${merge2.checks.join(", ")}`;
   const mark = merge2.review === "checked" ? ", CHECK-CLEAN" : "";
@@ -99032,8 +101056,8 @@ function mergeDigestLines(input) {
   const checked2 = below2.reduce((sum5, team2) => sum5 + team2.checked, own.checked);
   const skipped2 = [input.own, ...input.below].filter(({ log }) => log.skipped > 0).map(({ log, path }) => `; ${log.skipped} unreadable line(s) skipped in ${path}`).join("");
   return [
-    ...listed(`MERGES ${total2} merged with no approval since ${zone.weekdayMinute(new Date(since2))}, ${checked2} CHECK-CLEAN (security samples those weekly)${skipped2}`, own.merged.map((merge2) => rowOf4(merge2, zone, void 0)), input.own.path),
-    ...below2.flatMap(({ entry, merged: merged4, checked: teamChecked }) => teamPart(merged4.map((merge2) => rowOf4(merge2, zone, entry.team)), `  ${entry.team}: ${merged4.length} merged with no approval, ${teamChecked} CHECK-CLEAN: ${entry.path}`))
+    ...listed(`MERGES ${total2} merged with no approval since ${zone.weekdayMinute(new Date(since2))}, ${checked2} CHECK-CLEAN (security samples those weekly)${skipped2}`, own.merged.map((merge2) => rowOf5(merge2, zone, void 0)), input.own.path),
+    ...below2.flatMap(({ entry, merged: merged4, checked: teamChecked }) => teamPart(merged4.map((merge2) => rowOf5(merge2, zone, entry.team)), `  ${entry.team}: ${merged4.length} merged with no approval, ${teamChecked} CHECK-CLEAN: ${entry.path}`))
   ];
 }
 var isSelfMerge;
@@ -99095,7 +101119,7 @@ var init_review_gate = __esm({
 
 // plugins/teamrig/dist/merge/review-holds.js
 import { createHash as createHash19 } from "node:crypto";
-import { join as join106 } from "node:path";
+import { join as join107 } from "node:path";
 function changeHash(change2) {
   const { repo, branch, base, head, tree } = change2;
   return createHash19("sha256").update([repo, branch, base, head, tree].join("\0")).digest("hex").slice(0, 12);
@@ -99186,7 +101210,7 @@ var init_review_holds = __esm({
         return this.files.remove(this.pathOf(repo, branch));
       }
       pathOf(repo, branch) {
-        return join106(this.dir, `${encodeURIComponent(repo)}~${encodeURIComponent(branch)}.json`);
+        return join107(this.dir, `${encodeURIComponent(repo)}~${encodeURIComponent(branch)}.json`);
       }
     };
     HOLD_TEXT_FIELDS = ["id", "repo", "branch", "base", "head", "tree", "task", "session", "createdAt"];
@@ -99210,9 +101234,9 @@ function short2(sha) {
   return sha.slice(0, 8);
 }
 function hitsText(hits) {
-  const shown7 = hits.slice(0, HITS_SHOWN).map(({ path, glob }) => path === glob ? path : `${path} (${glob})`);
-  const left = hits.length - shown7.length;
-  return [...shown7, ...left > 0 ? [`${left} more`] : []].join(", ");
+  const shown8 = hits.slice(0, HITS_SHOWN).map(({ path, glob }) => path === glob ? path : `${path} (${glob})`);
+  const left = hits.length - shown8.length;
+  return [...shown8, ...left > 0 ? [`${left} more`] : []].join(", ");
 }
 function causeOf2(hits, check4, unchecked) {
   const changes4 = `it changes ${hitsText(hits)}`;
@@ -99403,9 +101427,9 @@ function testsMiss(change2, rule) {
   if (sources.length === 0 || paths.some(isTest2)) {
     return void 0;
   }
-  const shown7 = sources.slice(0, SOURCES_SHOWN);
-  const left = sources.length - shown7.length;
-  const named5 = [...shown7, ...left > 0 ? [`${left} more`] : []].join(", ");
+  const shown8 = sources.slice(0, SOURCES_SHOWN);
+  const left = sources.length - shown8.length;
+  const named5 = [...shown8, ...left > 0 ? [`${left} more`] : []].join(", ");
   return { gate: "tests", why: `it changes source (${named5}) and no test: add or change the tests that cover it` };
 }
 function reviewMiss(change2) {
@@ -99532,12 +101556,12 @@ function changeLines(change2, entry, zone) {
   const { removedShown, addedShown } = diffShares(removed3.length, added3.length);
   const hiddenRemoved = removed3.length - removedShown;
   const hiddenAdded = added3.length - addedShown;
-  const shown7 = [...removed3.slice(0, removedShown).map((line) => `    - ${line}`), ...added3.slice(0, addedShown).map((line) => `    + ${line}`)];
+  const shown8 = [...removed3.slice(0, removedShown).map((line) => `    - ${line}`), ...added3.slice(0, addedShown).map((line) => `    + ${line}`)];
   const more = hiddenRemoved + hiddenAdded > 0 ? [`    +${hiddenRemoved + hiddenAdded} more lines (${hiddenRemoved} removed, ${hiddenAdded} added): the whole text before and after is in ${entry.path}`] : [];
   return [
     `  ${zone.weekdayMinute(new Date(change2.at))} ${session}: ${change2.before.length} -> ${change2.after.length} characters, ${removed3.length} line(s) removed, ${added3.length} added`,
     // A hand edit of rules.md skips the write's check: escape what it holds so the owner sees what a model reads (T6132 N2).
-    ...shown7.map((line) => clipEnd(printable(line), DIFF_LINE_MAX_CHARS)),
+    ...shown8.map((line) => clipEnd(printable(line), DIFF_LINE_MAX_CHARS)),
     ...more
   ];
 }
@@ -99890,7 +101914,7 @@ function valueOf7(value, scan4) {
   return null;
 }
 var KEPT_NOTE, SETTING_PROBLEM, AS_WRITTEN;
-var init_config2 = __esm({
+var init_config3 = __esm({
   "plugins/teamrig/dist/interface/config.js"() {
     "use strict";
     init_guards();
@@ -101004,7 +103028,7 @@ var init_interface = __esm({
     "use strict";
     init_budget3();
     init_card2();
-    init_config2();
+    init_config3();
     init_connector3();
     init_envelope();
     init_events4();
@@ -101440,7 +103464,7 @@ __export(meeting_exports, {
   meetingPostpone: () => meetingPostpone,
   meetingStart: () => meetingStart
 });
-import { join as join107 } from "node:path";
+import { join as join108 } from "node:path";
 async function teamOfMeeting(runtime, access) {
   const kit2 = await openTeamKit(runtime);
   const config = requireConfig(kit2, runtime, access);
@@ -101626,7 +103650,7 @@ async function meetingStart(args, runtime) {
     startedAt: meeting.startedAt,
     until: Date.parse(meeting.startedAt) + MEETING_LAPSE_MS,
     breakthroughFile: mk.kit.paths.meetingBreakthrough,
-    log: join107(mk.kit.paths.logs, SPOTLIGHT_LOG),
+    log: join108(mk.kit.paths.logs, SPOTLIGHT_LOG),
     holderFile: spotlightHolderPath(mk.kit.paths.kitHome)
   };
   const { spotlight } = mk.config.meeting;
@@ -101821,7 +103845,7 @@ __export(register_exports, {
   readRegisters: () => readRegisters,
   report: () => report,
   reportRotation: () => reportRotation,
-  set: () => set,
+  set: () => set2,
   show: () => show,
   taskTreeOf: () => taskTreeOf,
   update: () => update,
@@ -102106,10 +104130,10 @@ async function wakeReviewerForRush(runtime, team2, by, task, receiver, above, te
   }
 }
 async function tellAcross(runtime, team2, by, to, text3) {
-  const shown7 = formatAddress(to.address);
+  const shown8 = formatAddress(to.address);
   const secrets = new SecretScanner([...team2.config.register.secretPatterns, ...to.home.config.register.secretPatterns]);
   const from = formatAddress({ team: team2.paths.team, id: by });
-  return postNamed(runtime, to.home.kit.paths, secrets, { to: to.address.id, from, text: text3 }, `${shown7} was not told of the wait on it`, shown7);
+  return postNamed(runtime, to.home.kit.paths, secrets, { to: to.address.id, from, text: text3 }, `${shown8} was not told of the wait on it`, shown8);
 }
 async function atOnceAtRoot(runtime, team2, by, id, root, posted) {
   const name = root.home.roster.nameOf(root.address.id) ?? formatAddress(root.address);
@@ -102178,9 +104202,9 @@ async function tellAskerOfEnd(runtime, team2, by, verdict) {
     return;
   }
   const to = home.config.sessions.includes(asker.session) ? asker.session : home.config.roles.lead;
-  const shown7 = formatAddress({ team: asker.team, id: to });
+  const shown8 = formatAddress({ team: asker.team, id: to });
   const secrets = new SecretScanner([...team2.config.register.secretPatterns, ...home.config.register.secretPatterns]);
-  await postNamed(runtime, home.kit.paths, secrets, { to, from: formatAddress({ team: here, id: by }), text: endedNotice(task, here) }, `${shown7} was not told that ${ended}`, shown7);
+  await postNamed(runtime, home.kit.paths, secrets, { to, from: formatAddress({ team: here, id: by }), text: endedNotice(task, here) }, `${shown8} was not told that ${ended}`, shown8);
 }
 async function withSpentClasses(runtime, team2, input) {
   const { config, paths, register } = team2;
@@ -102194,7 +104218,7 @@ async function runOf2(flags, runtime) {
   const typed = flags.get("run");
   return typed === void 0 ? {} : { run: await handStepPin(runtime, "run", typed) };
 }
-async function set(args, runtime) {
+async function set2(args, runtime) {
   const id = taskIdOf(onePositional(args, "id"));
   if (!args.flags.has("status") && args.flags.has("note")) {
     throw new UsageError(`--status is required; a note alone goes through ${KIT_NAME} update ${id} --note "..", which keeps the status and any answer given (a set restating the same waits asks again)`);
@@ -102459,8 +104483,8 @@ async function approveBelow(args, runtime, caller, below2, id) {
   const code = report(runtime, written3, verdict.toUpperCase(), target, below2);
   const answered3 = written3.ok ? written3.value.task : null;
   if (answered3 !== null && answered3.answer !== null) {
-    const shown7 = formatAddress({ team: below2, id: answered3.owner });
-    await tellAnswer(runtime, target, from, answered3.owner, approvalNotice({ id: `${below2}/${answered3.id}` }, answered3.answer), `${shown7} was not told of the answer on ${below2}/${answered3.id}`, shown7);
+    const shown8 = formatAddress({ team: below2, id: answered3.owner });
+    await tellAnswer(runtime, target, from, answered3.owner, approvalNotice({ id: `${below2}/${answered3.id}` }, answered3.answer), `${shown8} was not told of the answer on ${below2}/${answered3.id}`, shown8);
   }
   return code;
 }
@@ -102499,13 +104523,13 @@ async function readRegisters(args, runtime) {
   return args.switches.has("tree") ? rollUp(runtime, callerOf(args.flags, runtime.env)) : ownRegister(runtime);
 }
 async function settle3(runtime, { own, teams }, needsHistory) {
-  const settled = [];
+  const settled2 = [];
   for (const rolled of teams) {
     const snapshot = needsHistory(rolled.snapshot) ? await rolled.history() : rolled.snapshot;
     warnDamage(runtime, snapshot, rolled.paths.events);
-    settled.push({ ...rolled, snapshot });
+    settled2.push({ ...rolled, snapshot });
   }
-  return { own: settled.find((rolled) => rolled.team === own.team) ?? own, teams: settled };
+  return { own: settled2.find((rolled) => rolled.team === own.team) ?? own, teams: settled2 };
 }
 function taskTreeOf({ snapshot, config, elsewhere, ranking }, runtime) {
   const now = new Date(runtime.clock.now());
@@ -102560,12 +104584,12 @@ async function list2(args, runtime) {
 async function show(args, runtime) {
   const ids = [...new Set(somePositionals(args, "id").map(taskIdOf))];
   const { own } = await settle3(runtime, await ownRegister(runtime), showNeedsHistory(ids));
-  const shown7 = ids.map((id) => ({ id, task: own.snapshot.state.tasks.get(id), away: own.elsewhere.get(id) }));
-  const unknown = shown7.filter(({ task, away }) => task === void 0 && away === void 0).map(({ id }) => id);
+  const shown8 = ids.map((id) => ({ id, task: own.snapshot.state.tasks.get(id), away: own.elsewhere.get(id) }));
+  const unknown = shown8.filter(({ task, away }) => task === void 0 && away === void 0).map(({ id }) => id);
   if (unknown.length > 0) {
     throw new RefusedError(`no task ${unknown.join(", ")}`);
   }
-  for (const { id, task, away } of shown7) {
+  for (const { id, task, away } of shown8) {
     if (task !== void 0) {
       await showOwn(task, own, { withTree: args.switches.has("tree"), allHistory: args.switches.has("history") }, runtime);
     } else if (away !== void 0) {
@@ -102744,6 +104768,7 @@ async function checkReport(args, runtime) {
   const stamps = await stampHookWarnings(runtime.files, runtime.secretsGit, runtime.gitHooks, own.paths, own.config);
   const settings = await knownSettingsScope(runtime, { paths: own.paths, config: own.config, project });
   const off = await secretGuardOffWarnings(runtime.files, own.config.secretGuard, settings);
+  const ownerGate = await teamOwnerGateWarnings(runtime, own, () => teamSettingRows(runtime, own.team));
   const drift = await hookDriftWarnings(runtime, own.config.hosts, own.team);
   const fiveHour = await fiveHourWarnings(runtime.files, snapshotDirOf(own.config.budget, own.paths), own.config.budget, zone, now.getTime());
   const resets = resetExpiryWarnings(own.config.budget, zone, now.getTime());
@@ -102759,12 +104784,13 @@ async function checkReport(args, runtime) {
   }, (id) => own.roster.nameOf(id) ?? id);
   const sessionRuns = async (pid) => await hostSessionRunOf(runtime, pid) !== "other";
   const stalled = await restartStalledWarnings(transcriptsIfKept(runtime), runtime.files, sessionRuns, own.paths, own.config, zone, now.getTime());
+  const held3 = await restartHeldFlags(runtime.files, sessionRuns, own.paths, own.config, zone, now.getTime());
   const autoMode = [...await autoModeStaleWarnings(runtime, own.paths, own.config), ...await autoModeInstallWarnings(runtime, own.paths, own.config, project)];
   const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
   const chat = chatConfigWarnings(own.team, own.config.chat, own.config.connectors, await teamChatConnectors(own.config));
   const lead = own.config.roles.lead;
-  const cover = coverUnowned([...unowned, ...idle, ...hooks2, ...leftover, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore2, ...late, ...areas, ...holds5, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles, ...chat], own.snapshot.state.tasks.values(), runtime.userHome);
-  return { sections, scope, skills: skills2, skillsDir: own.paths.skills, hires, duties, unowned: cover.unowned, covered: cover.covered, lead, decisions: decisions2 };
+  const cover = coverUnowned([...unowned, ...idle, ...hooks2, ...leftover, ...stamps, ...off, ...ownerGate, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore2, ...late, ...areas, ...holds5, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles, ...chat], own.snapshot.state.tasks.values(), runtime.userHome);
+  return { sections, scope, skills: skills2, skillsDir: own.paths.skills, hires, duties, held: held3, unowned: cover.unowned, covered: cover.covered, lead, decisions: decisions2 };
 }
 async function leadDecisionsOf(runtime, own, loaded, now, zone) {
   if (loaded.tree.ownerLeadAbove(own.team) !== void 0) {
@@ -102780,14 +104806,14 @@ async function plan(args, runtime) {
   const read6 = await readRegisters(args, runtime);
   const zone = teamZone(read6.own.config, runtime);
   const week = weekFor(args, read6.own.snapshot, now, zone);
-  const settled = await settle3(runtime, read6, week === null ? () => false : weekMayBeRetired(week));
+  const settled2 = await settle3(runtime, read6, week === null ? () => false : weekMayBeRetired(week));
   if (week === null) {
     throw new RefusedError("no week plan tagged yet; pass --week <YYYY-MM-DD>");
   }
-  const fit = week === currentWeekOf(settled.own.snapshot, now, zone) ? fitLines(await weekFitOf(runtime, settled, week, tree)) : [];
+  const fit = week === currentWeekOf(settled2.own.snapshot, now, zone) ? fitLines(await weekFitOf(runtime, settled2, week, tree)) : [];
   const bySlice = args.switches.has("by-slice");
-  const goals = bySlice ? await Promise.all(settled.teams.map(async (rolled) => ownGoalsOf(runtime, rolled))) : [];
-  const sections = settled.teams.map((rolled, index) => renderPlan(rolled.snapshot.state.tasks.values(), week, now, teamZone(rolled.config, runtime), {
+  const goals = bySlice ? await Promise.all(settled2.teams.map(async (rolled) => ownGoalsOf(runtime, rolled))) : [];
+  const sections = settled2.teams.map((rolled, index) => renderPlan(rolled.snapshot.state.tasks.values(), week, now, teamZone(rolled.config, runtime), {
     team: tree ? rolled.team : void 0,
     fit: index === 0 ? fit : [],
     elsewhere: rolled.elsewhere,
@@ -102865,6 +104891,7 @@ var init_register2 = __esm({
     init_tree_goals();
     init_inputs();
     init_kit();
+    init_owner_gate_check();
     init_owner_proof_act();
     init_reports();
     init_five_hour_check();
@@ -102877,6 +104904,7 @@ var init_register2 = __esm({
     init_area_label_check();
     init_issue_clock();
     init_prompt_hold_page();
+    init_restart_held_check();
     init_restart_stalled_check();
     init_session_process5();
     init_reset_expiry_check();
@@ -102906,6 +104934,7 @@ var init_register2 = __esm({
     init_task_spend();
     init_task_files();
     init_team_ranking();
+    init_config2();
     init_doctor2();
     init_inbox_deps();
     init_refresh2();
@@ -102933,7 +104962,7 @@ function weekTrim(input) {
   const { nextWeek, nextStart } = nextWeekOf(week, tree);
   const toDo = toDoOf(tasks, tree, week);
   const forecast = forecastOf3(input, toDo);
-  const kept2 = keptOf(input, toDo, nextStart);
+  const kept2 = keptOf2(input, toDo, nextStart);
   if (forecast.kind === "none") {
     return { week, nextWeek, targetPct, forecast, moves: [], kept: kept2, afterPct: void 0, gapPct: 0 };
   }
@@ -102943,7 +104972,7 @@ function weekTrim(input) {
 }
 function keptAt(input) {
   const { nextStart } = nextWeekOf(input.week, input.tree);
-  const kept2 = keptOf(input, toDoOf(input.tasks, input.tree, input.week), nextStart);
+  const kept2 = keptOf2(input, toDoOf(input.tasks, input.tree, input.week), nextStart);
   return new Map(kept2.map((entry) => [entry.task.id, entry]));
 }
 function nextWeekOf(week, tree) {
@@ -102989,7 +105018,7 @@ function typicalOf(tasks, week, sizes) {
   const past = median(done2);
   return past === null ? void 0 : { pct: past, from: "history" };
 }
-function keptOf({ tasks, tree, elsewhere, keep: keep3 }, toDo, nextStart) {
+function keptOf2({ tasks, tree, elsewhere, keep: keep3 }, toDo, nextStart) {
   const waitedOn = waitedOnByOthers(tasks, elsewhere);
   const exempted = exemptedWork(tasks, elsewhere);
   const reasonOf9 = (task) => {
@@ -103518,7 +105547,7 @@ __export(week_trim_exports, {
   trimDay: () => trimDay,
   trimUndo: () => trimUndo
 });
-import { join as join108 } from "node:path";
+import { join as join109 } from "node:path";
 async function trimNow(args, runtime, keep3 = {}) {
   const now = new Date(runtime.clock.now());
   const { own } = await readRegisters(args, runtime);
@@ -103574,7 +105603,7 @@ async function trim2(args, runtime) {
   return EXIT.ok;
 }
 function recordPathOf(team2, day) {
-  return join108(team2.paths.weekTrims, recordFileOf(day));
+  return join109(team2.paths.weekTrims, recordFileOf(day));
 }
 async function recordOf11(runtime, team2, day) {
   const path = recordPathOf(team2, day);
@@ -103811,7 +105840,7 @@ async function applyParts(runtime, team2, lead, root) {
   const rootPaths = (await openKit(runtime, root)).paths;
   const lines4 = [];
   for (const day of recordDaysOf(await runtime.files.list(rootPaths.weekTrims)).slice(0, PART_DAYS)) {
-    const text3 = await runtime.files.read(join108(rootPaths.weekTrims, recordFileOf(day)));
+    const text3 = await runtime.files.read(join109(rootPaths.weekTrims, recordFileOf(day)));
     const rootRecord = text3 === void 0 ? void 0 : parseTrimRecord(text3);
     if (rootRecord === void 0 || rootRecord.day !== day) {
       lines4.push(`WARN ${root}'s week trim record of ${day} is no record: its parts wait until it is fixed`);
@@ -103967,14 +105996,15 @@ var init_week_trim2 = __esm({
 });
 
 // plugins/teamrig/dist/cli/check-seen.js
-import { join as join109 } from "node:path";
+import { join as join110 } from "node:path";
 function checkKeys(report4) {
   return /* @__PURE__ */ new Set([
     ...report4.sections.flatMap(({ team: team2, flags }) => flags.map((flag4) => taskFlagKey(flag4.kind, team2, flag4.task.id))),
     ...report4.skills.map((flag4) => `skill ${flag4.kind} ${flag4.skill}`),
     ...report4.hires.map((flag4) => `hire ${flag4.kind} ${flag4.session}`),
     ...report4.duties.map((flag4) => `duty ${flag4.kind} ${flag4.session}`),
-    ...report4.unowned.map((warning3) => `unowned ${warning3.key}`)
+    ...report4.held.map(heldFlagKey),
+    ...report4.unowned.map((warning4) => `unowned ${warning4.key}`)
   ]);
 }
 function taskFlagKey(kind, team2, task) {
@@ -103987,7 +106017,8 @@ function newFlags(report4, seen) {
     skills: report4.skills.filter((flag4) => !seen.has(`skill ${flag4.kind} ${flag4.skill}`)),
     hires: report4.hires.filter((flag4) => !seen.has(`hire ${flag4.kind} ${flag4.session}`)),
     duties: report4.duties.filter((flag4) => !seen.has(`duty ${flag4.kind} ${flag4.session}`)),
-    unowned: report4.unowned.filter((warning3) => !seen.has(`unowned ${warning3.key}`))
+    held: report4.held.filter((flag4) => !seen.has(heldFlagKey(flag4))),
+    unowned: report4.unowned.filter((warning4) => !seen.has(`unowned ${warning4.key}`))
   };
 }
 function parseCheckSeen(text3) {
@@ -104003,7 +106034,7 @@ function formatCheckSeen(seen) {
   return toJsonlLine({ [VERSION_FIELD]: CHECK_SEEN_FORMAT, at: new Date(seen.at).toISOString(), keys: [...seen.keys] });
 }
 function checkSeenOf(files2, paths, session) {
-  return new CheckSeen(files2, join109(paths.checkSeen, `${session}.json`));
+  return new CheckSeen(files2, join110(paths.checkSeen, `${session}.json`));
 }
 function newSinceLine(session, seen, zone) {
   return seen === void 0 ? `NEW every flag: no start or check --new of ${session} recorded what it showed yet` : `NEW since ${zone.weekdayMinute(new Date(seen.at))}, the last start or check --new of ${session} (check --all: every flag)`;
@@ -104014,6 +106045,7 @@ var init_check_seen = __esm({
     "use strict";
     init_guards();
     init_jsonl();
+    init_restart_held_check();
     CHECK_SEEN_FORMAT = 1;
     CheckSeen = class {
       files;
@@ -104568,8 +106600,8 @@ async function settleCase(args, runtime, settle5) {
     throw new RefusedError(`${id} is ${settle5 === "confirm" ? "confirmed" : "dropped"} by its owning session, ${owner}, not ${by}`);
   }
   try {
-    const settled = await store.update(id, settle5 === "confirm" ? { confirm: { why } } : { drop: { why } });
-    runtime.out.stdout(`${SETTLED2[settle5].word} ${id} (${settled.header.kind}) ${settled.header.title}`);
+    const settled2 = await store.update(id, settle5 === "confirm" ? { confirm: { why } } : { drop: { why } });
+    runtime.out.stdout(`${SETTLED2[settle5].word} ${id} (${settled2.header.kind}) ${settled2.header.title}`);
     return EXIT.ok;
   } catch (error) {
     if (error instanceof CaseStoreError) {
@@ -104684,986 +106716,6 @@ var init_replies3 = __esm({
     init_replies_state();
     init_runtime();
     init_inbox_deps();
-  }
-});
-
-// plugins/teamrig/dist/config/setting-edit.js
-function settingValueOf(row, text3) {
-  if (row.type === "array") {
-    const items = listItemsOf(text3);
-    if (!items.ok) {
-      return { ok: false, problem: `${row.path} takes a list: ${items.problem}` };
-    }
-    const values = [];
-    for (const item of items.value) {
-      const value = scalarOf({ path: row.path, type: row.items ?? "string" }, item);
-      if (!value.ok) {
-        return value;
-      }
-      values.push(value.value);
-    }
-    return { ok: true, value: values };
-  }
-  return scalarOf(row, text3);
-}
-function listItemsOf(text3) {
-  const trimmed2 = text3.trim();
-  if (!trimmed2.startsWith("[")) {
-    return { ok: true, value: trimmed2 === "" ? [] : trimmed2.split(",").map((item) => item.trim()) };
-  }
-  let parsed15;
-  try {
-    parsed15 = JSON.parse(trimmed2);
-  } catch {
-    return { ok: false, problem: `${text3} is not a JSON array` };
-  }
-  if (!Array.isArray(parsed15)) {
-    return { ok: false, problem: `${text3} is not a JSON array` };
-  }
-  return { ok: true, value: parsed15.map((item) => typeof item === "string" ? item : JSON.stringify(item)) };
-}
-function scalarOf(row, text3) {
-  const typed = typedOf2(row.type, text3);
-  const choice = row.enum === void 0 ? typed : row.enum.find((one) => one === typed || choiceText(one) === text3);
-  if (choice === void 0) {
-    return typed === void 0 ? { ok: false, problem: `${row.path} takes ${articleOf(row.type)} ${row.type}, not ${JSON.stringify(text3)}` } : { ok: false, problem: `${row.path} takes one of ${(row.enum ?? []).map((one) => JSON.stringify(one)).join(", ")}, not ${JSON.stringify(text3)}` };
-  }
-  if (typeof choice === "number" && (row.min !== void 0 && choice < row.min || row.max !== void 0 && choice > row.max)) {
-    return { ok: false, problem: `${row.path} takes ${boundsText(row.min, row.max)}, not ${text3}` };
-  }
-  return { ok: true, value: choice };
-}
-function choiceText(choice) {
-  return typeof choice === "string" ? choice : JSON.stringify(choice);
-}
-function typedOf2(type, text3) {
-  switch (type) {
-    case "string":
-      return text3;
-    case "boolean":
-      return text3 === "true" ? true : text3 === "false" ? false : void 0;
-    case "integer":
-      return /^-?\d+$/.test(text3.trim()) ? Number(text3) : void 0;
-    case "number": {
-      const value = text3.trim() === "" ? Number.NaN : Number(text3);
-      return Number.isFinite(value) ? value : void 0;
-    }
-    default:
-      return void 0;
-  }
-}
-function articleOf(type) {
-  return /^[aeiou]/.test(type) ? "an" : "a";
-}
-function boundsText(min, max) {
-  if (min !== void 0 && max !== void 0) {
-    return `${min} to ${max}`;
-  }
-  return min !== void 0 ? `${min} or more` : `${max ?? ""} or less`;
-}
-function settingAt(file2, path) {
-  let node = file2;
-  for (const key of path.split(".")) {
-    if (!isRecord(node)) {
-      return void 0;
-    }
-    node = node[key];
-  }
-  return node;
-}
-function withSetting(file2, path, value) {
-  const [key, ...rest] = path.split(".");
-  if (key === void 0) {
-    return file2;
-  }
-  if (rest.length === 0) {
-    return value === void 0 ? withoutKey2(file2, key) : { ...file2, [key]: value };
-  }
-  const below2 = file2[key];
-  const child = withSetting(isRecord(below2) ? below2 : {}, rest.join("."), value);
-  return Object.keys(child).length === 0 && value === void 0 ? withoutKey2(file2, key) : { ...file2, [key]: child };
-}
-function withoutKey2(record, key) {
-  return Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
-}
-var init_setting_edit = __esm({
-  "plugins/teamrig/dist/config/setting-edit.js"() {
-    "use strict";
-    init_guards();
-  }
-});
-
-// plugins/teamrig/dist/config/lead-keys.js
-var LEAD_KEYS;
-var init_lead_keys = __esm({
-  "plugins/teamrig/dist/config/lead-keys.js"() {
-    "use strict";
-    LEAD_KEYS = /* @__PURE__ */ new Set([
-      "messages.maxLines",
-      "messages.coldAfterMinutes",
-      "register.goalPattern",
-      "register.goals",
-      "register.maxTitle",
-      "register.maxText",
-      "register.requireDescription",
-      "register.raiseWaitedOn",
-      "register.similarThreshold",
-      "register.requireEvidenceOnDone",
-      "register.requireSkillOnDone",
-      "register.requireNoteOn",
-      "register.requireFollowupsOn",
-      "register.autoArchive",
-      "register.requireDecisionCard",
-      "register.requireProofOnVerifying",
-      "register.verifyGate",
-      "register.maxVerifying",
-      "register.maxReparks",
-      "register.check.staleAfterHours",
-      "register.check.caseDraftAfterHours",
-      "register.check.notPickedUpAfterHours",
-      "register.check.blockerOpenAfterHours",
-      "register.check.prioritySkipAfterHours",
-      "register.check.maxSelfMadePerDay",
-      "register.check.goalProgressDays",
-      "register.check.overSizeMultiple",
-      "register.check.leftoverBranches",
-      "register.check.weekLengthDays",
-      "register.check.stopgapFiles",
-      "register.review.mode",
-      "register.review.requireOn",
-      "register.review.hintPattern",
-      "skills.sharedPrefix",
-      "skills.maxDescriptionWords",
-      "skills.maxPerArea",
-      "skills.maxVerifiedAgeDays",
-      "skills.otherAreas",
-      "contextFiles.maxClaudeMdChars",
-      "contextFiles.maxMemoryIndexChars",
-      "contextFiles.maxSkillListingChars",
-      "contextFiles.maxSessionListsChars",
-      "memory.auditDays",
-      "memory.procedureReads",
-      "lock.ttlMs",
-      "lock.pollMs",
-      "lock.waitMs",
-      "commits.maxLines",
-      "commits.maxFiles",
-      "commits.largeCommitTrailer",
-      "commits.testPatterns",
-      "commits.sourcePatterns",
-      "commits.stamp",
-      "commits.coAuthor",
-      "delivery.checkTimeoutSeconds",
-      "delivery.freezes.maxMinutes",
-      "delivery.stablePeriods.settleMinutes",
-      "delivery.stablePeriods.assumedDeployMinutes",
-      "delivery.stablePeriods.minMinutes",
-      "delivery.wait.pollSeconds",
-      "delivery.wait.maxMinutes",
-      "delivery.schedule.resetBlackoutHours",
-      "delivery.schedule.queueCutoffUtc",
-      "loops.chainNudgeAt",
-      "wake.enabled",
-      "wake.priority",
-      "wake.batchSeconds",
-      "wake.minGapMinutes",
-      "wake.maxGapMinutes",
-      "wake.pileUpTasks",
-      "wake.pileUpHours",
-      "wake.dayStartUtc",
-      "tests.maxFailureChars",
-      "tests.idleStopSeconds",
-      "github.repos",
-      "github.watcher",
-      "github.closedDays",
-      "github.probeSeconds",
-      "github.similarThreshold",
-      "github.acceptLabel",
-      "sync.scope.all",
-      "sync.scope.assigned",
-      "sync.scope.labels",
-      "sync.maxOpen",
-      "sync.maxNewPerSync",
-      "decisions.batchTimesUtc",
-      "decisions.batchAt",
-      "tabStatus.enabled",
-      "autoUpdate.suggestedChannel",
-      "needsYou.enabled",
-      "needsYou.kinds",
-      "needsYou.osToast",
-      "meeting.panel.enabled",
-      "meeting.spotlight.enabled",
-      "meeting.spotlight.dim",
-      "meeting.spotlight.breakthroughSeconds",
-      "meeting.statusLine.enabled",
-      "meeting.statusLine.colour",
-      "meeting.statusLine.heldText",
-      "turnLog.enabled",
-      "turnLog.keepHours",
-      "replies.targetHours.security",
-      "replies.targetHours.bug",
-      "replies.targetHours.pull",
-      "replies.targetHours.comment",
-      "replies.targetHours.feature",
-      "replies.activeTargetHours",
-      "replies.activeDays",
-      "replies.contributors",
-      "meetingNotices.enabled",
-      "meetingNotices.beforeMinutes",
-      "meetingNotices.atStart",
-      "meetingNotices.missedAfterMinutes",
-      "meetingNotices.osToast",
-      "meetingNotices.tabToast",
-      "meetingNotices.leadInbox",
-      "open.terminal",
-      "open.teamWindow",
-      "ui.mode",
-      "statusLine.folder",
-      "statusLine.branch",
-      "statusLine.pace",
-      "priorities.classes",
-      "priorities.roadmapClass",
-      "priorities.maintenanceClass",
-      "priorities.defaultClass",
-      "priorities.maxActiveKeyResults",
-      "priorities.slicesPerSession",
-      "priorities.maxOwnerDecisions",
-      "priorities.score.rankValues",
-      "priorities.score.roadmapUnranked",
-      "priorities.score.maintenanceValue",
-      "priorities.score.maintenanceBug",
-      "priorities.score.maintenanceCritical",
-      "priorities.score.improvementsValue",
-      "priorities.score.overdueValue",
-      "priorities.score.dueSoonValue",
-      "priorities.score.dueSoonDays",
-      "priorities.score.unblocksShare",
-      "priorities.score.ownerOrderValues",
-      "priorities.score.defaultSizePct",
-      "priorities.score.minSizePct",
-      "priorities.expedite.critical",
-      "priorities.expedite.ownerP1",
-      "priorities.startHold.mode",
-      "priorities.startHold.maxInProgress",
-      "priorities.leaderWaitMinutes",
-      "priorities.parkAfterDays",
-      "priorities.plannedTargetPct",
-      "priorities.improvementsDay",
-      "refresh.enabled",
-      "refresh.autoRestart",
-      "refresh.contextTokens",
-      "refresh.everyTasks",
-      "refresh.everyTasksMinTokens",
-      "refresh.tabTitle",
-      "refresh.restartDelaySeconds",
-      "refresh.holdAfterActivityMinutes",
-      "refresh.countdownSeconds",
-      "refresh.compactCeilingTokens",
-      "refresh.handoverMaxBytes",
-      "refresh.handoverWarnBytes",
-      "hiring.reviewDays",
-      "hiring.resumeMaxTokens",
-      "hiring.resumeMaxIdleDays",
-      "hiring.scaleOut.windowDays",
-      "hiring.scaleOut.minDone",
-      "hiring.scaleOut.topPriorities"
-    ]);
-  }
-});
-
-// plugins/teamrig/dist/config/settings.js
-import { isDeepStrictEqual as isDeepStrictEqual3 } from "node:util";
-function settingRows(schema, raw, issues, leadKeys = LEAD_KEYS) {
-  const rows = [];
-  eachSetting(schema, raw, (path, group, node, written3) => rows.push(rowOf5(path, group, node, written3, issues, leadKeys)));
-  return rows;
-}
-function settingNodes(schema) {
-  const nodes = /* @__PURE__ */ new Map();
-  eachSetting(schema, {}, (path, _group, node) => nodes.set(path, node));
-  return nodes;
-}
-function definitionsOf(schema) {
-  return isRecord(schema["$defs"]) ? schema["$defs"] : {};
-}
-function eachSetting(schema, raw, visit) {
-  const definitions = definitionsOf(schema);
-  const walk4 = (properties, parent, group, values) => {
-    for (const [key, child] of Object.entries(properties)) {
-      const path = parent === "" ? key : `${parent}.${key}`;
-      const node = resolvedNode(child, definitions);
-      if (node === void 0 || SKIPPED_KEYS.has(path)) {
-        continue;
-      }
-      const top = group ?? key;
-      const nested = isRecord(node["properties"]) ? node["properties"] : void 0;
-      if (node["type"] === "object" && nested !== void 0 && Object.keys(nested).length > 0) {
-        const below2 = values[key];
-        walk4(nested, path, top, isRecord(below2) ? below2 : {});
-        continue;
-      }
-      visit(path, top, node, values[key]);
-    }
-  };
-  if (isRecord(schema["properties"])) {
-    walk4(schema["properties"], "", void 0, raw);
-  }
-}
-function rowsUnder(rows, path) {
-  return rows.filter((row) => row.path === path || row.path.startsWith(`${path}.`));
-}
-function entryRows(schema, raw, issues, path) {
-  const definitions = definitionsOf(schema);
-  const parts2 = path.split(".");
-  const group = parts2[0] ?? path;
-  let node = { type: "object", properties: isRecord(schema["properties"]) ? schema["properties"] : {} };
-  let value = raw;
-  let throughEntry = false;
-  for (const part of parts2) {
-    const properties = node !== void 0 && isRecord(node["properties"]) ? node["properties"] : {};
-    const entry = node === void 0 ? void 0 : node["additionalProperties"];
-    const values = isRecord(value) ? value : {};
-    if (Object.hasOwn(properties, part)) {
-      node = resolvedNode(properties[part], definitions);
-    } else if (isRecord(entry) && Object.hasOwn(values, part)) {
-      node = resolvedNode(entry, definitions);
-      throughEntry = true;
-    } else {
-      return [];
-    }
-    value = values[part];
-  }
-  if (!throughEntry || node === void 0) {
-    return [];
-  }
-  const rows = [];
-  const walk4 = (at2, here, written3) => {
-    const nested = isRecord(here["properties"]) ? here["properties"] : void 0;
-    if (here["type"] !== "object" || nested === void 0 || Object.keys(nested).length === 0) {
-      rows.push(rowOf5(at2, group, here, written3, issues, /* @__PURE__ */ new Set(), ENTRY_NOTE));
-      return;
-    }
-    const values = isRecord(written3) ? written3 : {};
-    for (const [key, child] of Object.entries(nested)) {
-      const resolved2 = resolvedNode(child, definitions);
-      if (resolved2 !== void 0) {
-        walk4(`${at2}.${key}`, resolved2, values[key]);
-      }
-    }
-  };
-  walk4(path, node, value);
-  return rows;
-}
-function rowOf5(path, group, node, written3, issues, leadKeys, unlisted = UNLISTED_NOTE) {
-  const fallback = node["default"];
-  const value = written3 === void 0 ? fallback : written3;
-  const anyOf = anyOfChoices(node);
-  const choices = anyOf ?? (Array.isArray(node["enum"]) ? node["enum"] : void 0);
-  const type = typeOf2(anyOf === void 0 ? node : { enum: anyOf });
-  const items = isRecord(node["items"]) ? typeOf2(node["items"]) : void 0;
-  const gatedBy = gateOf3(path);
-  const readOnly = gatedBy !== void 0 && !ROSTER_KEYS.has(group) ? `owner gate: ${gatedBy}` : readOnlyNote(path, group, type, items) ?? (leadKeys.has(path) ? void 0 : unlisted);
-  const problem = issues.find((issue) => isAtOrUnder(issue.path, path));
-  return {
-    path,
-    group,
-    type,
-    ...items === void 0 ? {} : { items },
-    ...choices === void 0 ? {} : { enum: choices },
-    ...boundsOf(node),
-    ...value === void 0 ? {} : { value },
-    ...fallback === void 0 ? {} : { default: fallback },
-    isDefault: written3 === void 0 || isDeepStrictEqual3(written3, fallback),
-    meaning: typeof node["description"] === "string" ? node["description"] : "",
-    editable: readOnly === void 0,
-    ...gatedBy === void 0 ? {} : { gatedBy },
-    ...readOnly === void 0 ? {} : { readOnly },
-    ...problem === void 0 ? {} : { problem: problem.message }
-  };
-}
-function readOnlyNote(path, group, type, items) {
-  if (ROSTER_KEYS.has(group)) {
-    return ROSTER_NOTE;
-  }
-  if (path === "configVersion") {
-    return VERSION_NOTE;
-  }
-  if (FOLDER_KEYS.has(path)) {
-    return FOLDER_NOTE;
-  }
-  if (isStructure(type, items)) {
-    return STRUCTURE_NOTE;
-  }
-  return void 0;
-}
-function isStructure(type, items) {
-  return type === "object" || type === "array" && (items === "object" || items === "array");
-}
-function isOwnerSettable(row) {
-  return row.gatedBy !== void 0 && row.readOnly === `owner gate: ${row.gatedBy}` && !isStructure(row.type, row.items);
-}
-function isOwnerOnly(row) {
-  return row.readOnly === UNLISTED_NOTE || row.gatedBy !== void 0 && row.readOnly === `owner gate: ${row.gatedBy}`;
-}
-function resolvedNode(node, definitions) {
-  if (!isRecord(node)) {
-    return void 0;
-  }
-  const ref = node["$ref"];
-  if (typeof ref !== "string") {
-    return node;
-  }
-  const target = definitions[ref.replace(/^#\/\$defs\//, "")];
-  return isRecord(target) ? { ...target, ...node } : node;
-}
-function anyOfChoices(node) {
-  const branches = node["anyOf"];
-  if (!Array.isArray(branches) || branches.length === 0) {
-    return void 0;
-  }
-  const choices = [];
-  for (const branch of branches) {
-    const values = branchChoices(branch);
-    if (values === void 0) {
-      return void 0;
-    }
-    choices.push(...values.filter((value) => !choices.includes(value)));
-  }
-  return choices;
-}
-function branchChoices(branch) {
-  if (!isRecord(branch)) {
-    return void 0;
-  }
-  const values = branch["enum"];
-  if (values === void 0) {
-    return branch["type"] === "boolean" ? [true, false] : void 0;
-  }
-  return Array.isArray(values) && values.length > 0 && values.every(isPlainValue) ? values : void 0;
-}
-function isPlainValue(value) {
-  return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
-}
-function typeOf2(node) {
-  const stated = node["type"];
-  if (typeof stated === "string") {
-    return stated;
-  }
-  const choices = node["enum"];
-  if (Array.isArray(choices) && choices.length > 0) {
-    const kinds = new Set(choices.map((choice) => Number.isInteger(choice) ? "integer" : typeof choice));
-    return kinds.size === 1 ? [...kinds][0] ?? "string" : "string";
-  }
-  return "object";
-}
-function boundsOf(node) {
-  const min = node["minimum"];
-  const max = node["maximum"];
-  return { ...typeof min === "number" ? { min } : {}, ...typeof max === "number" ? { max } : {} };
-}
-function isAtOrUnder(issuePath, path) {
-  return issuePath === path || issuePath.startsWith(`${path}.`) || issuePath.startsWith(`${path}[`);
-}
-var FOLDER_KEYS, FOLDER_NOTE, UNLISTED_NOTE, ROSTER_KEYS, ROSTER_NOTE, VERSION_NOTE, STRUCTURE_NOTE, ENTRY_NOTE, SKIPPED_KEYS;
-var init_settings = __esm({
-  "plugins/teamrig/dist/config/settings.js"() {
-    "use strict";
-    init_guards();
-    init_lead_keys();
-    init_gates();
-    FOLDER_KEYS = /* @__PURE__ */ new Set(["paths.state", "paths.inbox", "paths.skills", "delivery.dir", "refresh.handoverDir"]);
-    FOLDER_NOTE = "a folder teamrig keeps records in: set it when the team is made, or in config.json";
-    UNLISTED_NOTE = "not on the list of keys the lead may set: the owner decides it, in config.json";
-    ROSTER_KEYS = /* @__PURE__ */ new Set(["team", "sessions", "names", "leads", "roles"]);
-    ROSTER_NOTE = "the roster: changed only by teamrig hire, retire, rename, promote and demote";
-    VERSION_NOTE = "the config format: teamrig config migrate writes it";
-    STRUCTURE_NOTE = "a list of records or a map: edit it in config.json or with its own command";
-    ENTRY_NOTE = "an entry of a map: edit it in config.json or with its own command";
-    SKIPPED_KEYS = /* @__PURE__ */ new Set(["$schema"]);
-  }
-});
-
-// plugins/teamrig/dist/cli/config-migration.js
-function writeConfigMigration(runtime, kit2, config) {
-  return configLockOf(runtime, kit2, config).run(async (writer) => {
-    const now = await reloadTeamConfig(runtime, kit2);
-    if (now.status !== "loaded" || now.pending === void 0) {
-      return { status: "unchanged" };
-    }
-    const backup2 = await writer.write(now.pending.migrated, migrationBackupName(now.pending));
-    return { status: "migrated", pending: now.pending, backup: backup2 };
-  });
-}
-var init_config_migration = __esm({
-  "plugins/teamrig/dist/cli/config-migration.js"() {
-    "use strict";
-    init_load();
-    init_kit();
-  }
-});
-
-// plugins/teamrig/dist/cli/commands/owner-enrol.js
-var owner_enrol_exports = {};
-__export(owner_enrol_exports, {
-  DEFAULT_OWNER_KEY: () => DEFAULT_OWNER_KEY,
-  ENROL_BACKUP_NAME: () => ENROL_BACKUP_NAME,
-  enrolCommand: () => enrolCommand,
-  enrolPreviewLine: () => enrolPreviewLine,
-  enrolledLine: () => enrolledLine,
-  makeOwnerKey: () => makeOwnerKey,
-  nextKeyId: () => nextKeyId,
-  ownerEnrol: () => ownerEnrol,
-  pinOwnerKey: () => pinOwnerKey,
-  readyEnrolment: () => readyEnrolment
-});
-function adapterOf2(text3) {
-  if (!isOwnerProofAdapterId(text3) || text3 === "none") {
-    throw new UsageError(`--adapter takes the adapter that makes the owner's key, one of ${KEYED_ADAPTERS}, not "${text3}"`);
-  }
-  return text3;
-}
-function keyIdOf(text3) {
-  const keyId = text3 ?? DEFAULT_OWNER_KEY;
-  if (!KEY_NAME2.test(keyId)) {
-    throw new UsageError(`--key takes 1 to 64 letters, digits, dots, dashes or underscores, not "${keyId}"`);
-  }
-  return keyId;
-}
-function refuseIfPinned(pins) {
-  const why = pinnedWhy(pins);
-  if (why !== void 0) {
-    throw new RefusedError(why);
-  }
-}
-function pinnedWhy(pins) {
-  return pins.length > 0 ? `owner.proof.pins holds a key already; ${KIT_NAME} owner enrol makes the first key only, and replacing a pinned key is not supported yet` : void 0;
-}
-async function refuseIfEnrolled(runtime, path) {
-  const why = await enrolledWhy(runtime, path);
-  if (why !== void 0) {
-    throw new RefusedError(why);
-  }
-}
-async function enrolledWhy(runtime, path) {
-  return await enrolmentOnRecord(runtime.files, path) ? `an owner key was enrolled for this team before, so the owner proof is turned down, not unset; ${KIT_NAME} owner enrol makes the first key only, and replacing an enrolled key is not supported yet` : void 0;
-}
-function pinsInFile(file2) {
-  const pins = settingAt(file2, "owner.proof.pins");
-  return Array.isArray(pins) ? pins : [];
-}
-function enrolCommand(adapterId, keyId = DEFAULT_OWNER_KEY) {
-  const named5 = keyId === DEFAULT_OWNER_KEY ? "" : ` --key ${keyId}`;
-  return `${KIT_NAME} owner enrol --adapter ${adapterId}${named5} --yes`;
-}
-function nextKeyId(keyId) {
-  const [, stem = keyId, count4 = "1"] = COUNTED_KEY.exec(keyId) ?? [];
-  const end2 = `-${Number(count4) + 1}`;
-  return `${stem.slice(0, KEY_NAME_MAX - end2.length)}${end2}`;
-}
-function afterNoKey(adapterId, keyId, { fix, keyTaken }) {
-  const again = `${enrolCommand(adapterId, keyTaken === true ? nextKeyId(keyId) : keyId)} in your own terminal`;
-  const mend = fix === void 0 ? `no fix is known; to try again later, run ${again}` : `fix: ${fix}, then run ${again}`;
-  return `${mend}; or skip it: ${KIT_NAME} works without an owner key`;
-}
-function enrolledLine(key, adapter, backup2) {
-  return `ENROLLED ${key.keyId} (${key.algorithm}) with ${adapter}: owner.proof.adapter and owner.proof.pins are set; the old config is at ${backup2}`;
-}
-function enrolPreviewLine(keyId, adapter) {
-  return `PREVIEW owner enrol: ${adapter} makes the key ${keyId} after the owner's gesture, and it is pinned as owner.proof.pins with owner.proof.adapter ${adapter}; nothing asked or written (add --yes)`;
-}
-async function ownerEnrol(args, runtime) {
-  const yes = args.switches.has("yes");
-  if (yes) {
-    refuseUnlessPerson(runtime, `${KIT_NAME} owner enrol`, (mark) => `${KIT_NAME} owner enrol makes the owner's key, so it is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner types it in their own terminal`);
-  }
-  noPositionals(args);
-  const adapterId = adapterOf2(requiredFlag(args.flags, "adapter"));
-  const keyId = keyIdOf(args.flags.get("key"));
-  const look = await readyEnrolment(runtime, adapterId, keyId);
-  if (look.kind !== "ready") {
-    throw new RefusedError(look.why);
-  }
-  const { ready } = look;
-  if (!yes) {
-    runtime.out.stdout(enrolPreviewLine(keyId, adapterId));
-    return EXIT.ok;
-  }
-  const made = await makeOwnerKey(ready, keyId);
-  if (made.kind === "not-made") {
-    throw new RefusedError(made.why);
-  }
-  return pinOwnerKey(runtime, ready, made.key);
-}
-async function readyEnrolment(runtime, adapterId, keyId) {
-  const kit2 = await openTeamKit(runtime);
-  const config = requireConfig(kit2, runtime, "read");
-  const load2 = rewritableConfig(kit2);
-  const held3 = pinnedWhy(config.owner.proof.pins) ?? await enrolledWhy(runtime, kit2.paths.ownerProofEnrolment);
-  if (held3 !== void 0) {
-    return { kind: "held", why: held3 };
-  }
-  const adapter = runtime.ownerProof(adapterId);
-  const readiness = await adapter.readiness();
-  if (readiness.kind === "unavailable") {
-    return { kind: "unavailable", why: `${adapterId} cannot make a key on this system: ${readiness.why}; ${afterNoKey(adapterId, keyId, readiness)}` };
-  }
-  return { kind: "ready", ready: { kit: kit2, config, load: load2, adapterId, adapter } };
-}
-async function makeOwnerKey(ready, keyId) {
-  const { adapterId, adapter } = ready;
-  const outcome2 = await adapter.enrol(keyId);
-  switch (outcome2.kind) {
-    case "enrolled":
-      return { kind: "made", key: outcome2.key };
-    case "declined":
-      return {
-        kind: "not-made",
-        why: `the owner declined ${adapterId}'s prompt, so no key was made and nothing was written; to enrol it later, run ${enrolCommand(adapterId, keyId)} in your own terminal; or skip it: ${KIT_NAME} works without an owner key`
-      };
-    case "unavailable":
-      return { kind: "not-made", why: `${adapterId} made no key: ${outcome2.why}; nothing was written; ${afterNoKey(adapterId, keyId, outcome2)}` };
-  }
-}
-async function pinOwnerKey(runtime, ready, key) {
-  const { kit: kit2, config, load: load2, adapterId } = ready;
-  return configLockOf(runtime, kit2, config).run(async (writer) => {
-    const file2 = await configFileJson(runtime, load2.path);
-    refuseIfPinned(pinsInFile(file2));
-    await refuseIfEnrolled(runtime, kit2.paths.ownerProofEnrolment);
-    const pinned = { keyId: key.keyId, algorithm: key.algorithm, publicKeyPem: key.publicKeyPem };
-    const next = withSetting(withSetting(file2, "owner.proof.adapter", adapterId), "owner.proof.pins", [pinned]);
-    checkedNextConfig(next, runtime.userHome);
-    const backup2 = await writer.write(next, ENROL_BACKUP_NAME);
-    runtime.out.stdout(enrolledLine(key, adapterId, backup2));
-    return EXIT.ok;
-  });
-}
-var DEFAULT_OWNER_KEY, ENROL_BACKUP_NAME, KEY_NAME2, KEY_NAME_MAX, KEYED_ADAPTERS, COUNTED_KEY;
-var init_owner_enrol = __esm({
-  "plugins/teamrig/dist/cli/commands/owner-enrol.js"() {
-    "use strict";
-    init_setting_edit();
-    init_home();
-    init_enrolment();
-    init_port9();
-    init_agent_run();
-    init_args();
-    init_kit();
-    init_runtime();
-    DEFAULT_OWNER_KEY = `${KIT_NAME}-owner`;
-    ENROL_BACKUP_NAME = "owner.enrol";
-    KEY_NAME2 = /^[A-Za-z0-9._-]{1,64}$/;
-    KEY_NAME_MAX = 64;
-    KEYED_ADAPTERS = OWNER_PROOF_ADAPTERS.filter((id) => id !== "none").join(", ");
-    COUNTED_KEY = /^(.+)-(\d{1,4})$/;
-  }
-});
-
-// plugins/teamrig/dist/cli/commands/config.js
-var config_exports = {};
-__export(config_exports, {
-  SET_BACKUP_NAME: () => SET_BACKUP_NAME,
-  configSchemaPathOf: () => configSchemaPathOf,
-  configSetAct: () => configSetAct,
-  get: () => get,
-  migrate: () => migrate,
-  schemaSettingsOf: () => schemaSettingsOf,
-  set: () => set2,
-  validate: () => validate
-});
-import { extname as extname3, join as join110 } from "node:path";
-import { isDeepStrictEqual as isDeepStrictEqual4 } from "node:util";
-function configSchemaPathOf(script3) {
-  const root = clientRootOf(script3);
-  return extname3(script3) === ".ts" ? join110(root, "plugins", "teamrig", "config.schema.json") : join110(root, "config.schema.json");
-}
-async function get(args, runtime) {
-  const [key, extra2] = args.positionals;
-  if (extra2 !== void 0) {
-    throw new UsageError(`unexpected "${extra2}"`);
-  }
-  const { load: load2 } = await readKitOf(runtime, args.flags.get("team"));
-  if (load2.status === "missing") {
-    throw new RefusedError(`no team config at ${load2.path}`);
-  }
-  if (load2.status === "unreadable") {
-    throw new RefusedError(`${load2.path} cannot be read: ${issueText(load2.issue)}; teamrig config validate shows it`);
-  }
-  const all = await settingRowsOf(runtime, load2, key);
-  const rows = key === void 0 ? all : rowsUnder(all, key);
-  if (rows.length === 0) {
-    throw new RefusedError(`the config has no key ${key ?? ""}; teamrig config get lists them`);
-  }
-  if (args.switches.has("json")) {
-    runtime.out.stdout(JSON.stringify({ file: load2.path, rows }));
-    return EXIT.ok;
-  }
-  rows.forEach((row) => runtime.out.stdout(settingLine(row)));
-  return EXIT.ok;
-}
-async function readKitOf(runtime, team2) {
-  if (team2 === void 0) {
-    return openTeamKit(runtime);
-  }
-  const found2 = await lookForTeam(runtime);
-  if (found2.kind === "none") {
-    const kit2 = ID_PATTERN.test(team2) ? await openKit(runtime, team2) : void 0;
-    if (kit2 === void 0 || kit2.load.status === "missing") {
-      throw new RefusedError(`no team ${team2} with a config in this kit home`);
-    }
-    return kit2;
-  }
-  const own = foundTeamOf(found2).team;
-  if (team2 === own) {
-    return openKit(runtime, own);
-  }
-  const { tree } = await loadTree(runtime);
-  if (tree.leadOf(team2) === void 0) {
-    throw new RefusedError(`no team ${team2} with a config in this kit home`);
-  }
-  if (!tree.sameTree(own, team2)) {
-    throw new RefusedError(`team ${team2} is not in team ${own}'s tree: --team names a team above, below or beside yours`);
-  }
-  return openKit(runtime, team2);
-}
-async function schemaSettingsOf(runtime, load2) {
-  const schema = parsedRecord(await runtime.files.read(configSchemaPathOf(runtime.self.script)));
-  if (schema === void 0) {
-    return void 0;
-  }
-  const raw = load2.pending?.migrated ?? parsedRecord(await runtime.files.read(load2.path)) ?? {};
-  return { schema, rows: settingRows(schema, raw, load2.issues) };
-}
-async function settingRowsOf(runtime, load2, key) {
-  const settings = await schemaSettingsOf(runtime, load2);
-  if (settings === void 0) {
-    throw new RefusedError(`no config schema at ${configSchemaPathOf(runtime.self.script)}; reinstall teamrig`);
-  }
-  if (key === void 0 || rowsUnder(settings.rows, key).length > 0) {
-    return settings.rows;
-  }
-  const raw = load2.pending?.migrated ?? parsedRecord(await runtime.files.read(load2.path)) ?? {};
-  return entryRows(settings.schema, raw, load2.issues, key);
-}
-async function set2(args, runtime) {
-  const [key, text3, extra2] = args.positionals;
-  const unset = args.switches.has("unset");
-  if (key === void 0) {
-    throw new UsageError("config set needs <key> <value>, or <key> --unset");
-  }
-  if (unset && text3 !== void 0) {
-    throw new UsageError(`--unset takes no value, not "${text3}"`);
-  }
-  if (!unset && text3 === void 0) {
-    throw new UsageError(`config set ${key} needs a value, or --unset to read its default`);
-  }
-  if (extra2 !== void 0) {
-    throw new UsageError(`unexpected "${extra2}"; quote a value with spaces`);
-  }
-  const kit2 = await openTeamKit(runtime);
-  const config = requireConfig(kit2, runtime, "read");
-  const load2 = rewritableConfig(kit2);
-  const row = keyRowOf(await settingRowsOf(runtime, load2), key);
-  const proof2 = isOwnerSettable(row) ? await teamProofState(runtime, kit2.paths, config) : void 0;
-  if (row.readOnly !== void 0 && (proof2 === void 0 || proof2.kind === "off")) {
-    const step = isOwnerOnly(row) ? `; ${await ownerStep(runtime, load2.path, row, text3)}` : "";
-    throw new RefusedError(`${key} is read-only: ${row.readOnly}${step}`);
-  }
-  const typed = text3 === void 0 ? void 0 : settingValueOf(row, text3);
-  if (typed !== void 0 && !typed.ok) {
-    throw new RefusedError(typed.problem);
-  }
-  const value = typed?.value;
-  if (proof2 !== void 0) {
-    return ownerSet(runtime, { kit: kit2, config, path: load2.path, row, key, value, text: text3, act: configSetAct(key, text3), proof: proof2, yes: args.switches.has("yes") });
-  }
-  leadOnly(await rosterOf(runtime, kit2, config), callerOf(args.flags, runtime.env), "changes the team config");
-  return configLockOf(runtime, kit2, config).run(async (writer) => {
-    const file2 = await configFileJson(runtime, load2.path);
-    const old = settingAt(file2, key);
-    if (isDeepStrictEqual4(old, value)) {
-      runtime.out.stdout(`UNCHANGED ${key} ${shownSetting(old, row)}`);
-      return EXIT.ok;
-    }
-    const next = withSetting(file2, key, value);
-    checkedNextConfig(next, runtime.userHome);
-    const what = `${key} ${shownSetting(old, row)} -> ${shownSetting(value, row)}`;
-    if (!args.switches.has("yes")) {
-      runtime.out.stdout(`PREVIEW set ${what}; nothing written (add --yes to write)`);
-      return EXIT.ok;
-    }
-    const backup2 = await writer.write(next, SET_BACKUP_NAME);
-    runtime.out.stdout(`SET ${what}; the old config is at ${backup2}`);
-    return EXIT.ok;
-  });
-}
-function ownerSetLine(key, text3) {
-  const value = text3 === void 0 ? "--unset" : PLAIN_VALUE.test(text3) ? text3 : "<value>";
-  return `${KIT_NAME} config set ${key} ${value}`;
-}
-async function ownerStep(runtime, path, row, text3) {
-  const edit3 = text3 === void 0 ? `remove ${row.path} from ${path}` : `set ${row.path} in ${path}`;
-  const byHand = `only the owner changes it: in your own editor, ${edit3}, then run ${KIT_NAME} config validate`;
-  const adapterId = isOwnerSettable(row) ? ownerProofAdapterOf(runtime.platform) : void 0;
-  if (adapterId === void 0) {
-    return byHand;
-  }
-  const readiness = await runtime.ownerProof(adapterId).readiness();
-  if (readiness.kind === "unavailable" && readiness.fix === void 0) {
-    return byHand;
-  }
-  const first = readiness.kind === "unavailable" ? `${readiness.fix}, then ` : "";
-  return `${byHand}; or ${first}enrol an owner key once (${enrolCommand(adapterId)}), then run ${ownerSetLine(row.path, text3)}, both in your own terminal`;
-}
-function configSetAct(key, text3) {
-  return ["config", "set", key, text3 ?? "--unset"];
-}
-async function ownerSet(runtime, set4) {
-  const { kit: kit2, config, row, key, value } = set4;
-  if (set4.yes) {
-    refuseUnlessPerson(runtime, `${KIT_NAME} config set ${key}`, (mark) => `${key} is an owner gate, so ${KIT_NAME} config set of it is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner types it in their own terminal: ${ownerSetLine(key, set4.text)}`);
-  }
-  const shown7 = await configFileJson(runtime, set4.path);
-  const old = settingAt(shown7, key);
-  if (isDeepStrictEqual4(old, value)) {
-    runtime.out.stdout(`UNCHANGED ${key} ${shownSetting(old, row)}`);
-    return EXIT.ok;
-  }
-  checkedNextConfig(withSetting(shown7, key, value), runtime.userHome);
-  const what = `${key} ${shownSetting(old, row)} -> ${shownSetting(value, row)}`;
-  if (!set4.yes) {
-    runtime.out.stdout(`PREVIEW set ${what}; nothing written (add --yes: the owner's key signs it)`);
-    return EXIT.ok;
-  }
-  const outcome2 = await proveOwnerAct(runtime, kit2.paths, config, set4.proof, { team: kit2.paths.team, act: set4.act, commit: null, cardDigest: null });
-  if (outcome2.kind === "refused") {
-    throw new RefusedError(`${proveRefusalText(outcome2.refusal)}; ${key} is unchanged`);
-  }
-  return configLockOf(runtime, kit2, config).run(async (writer) => {
-    const file2 = await configFileJson(runtime, set4.path);
-    if (!isDeepStrictEqual4(settingAt(file2, key), old)) {
-      throw new RefusedError(`${key} changed while the owner's key was asked (now ${shownSetting(settingAt(file2, key), row)}); nothing written, run config set again`);
-    }
-    const next = withSetting(file2, key, value);
-    checkedNextConfig(next, runtime.userHome);
-    const backup2 = await writer.write(next, SET_BACKUP_NAME);
-    runtime.out.stdout(`SET ${what}, signed by the owner's key; the old config is at ${backup2}`);
-    return EXIT.ok;
-  });
-}
-function keyRowOf(rows, key) {
-  const row = rows.find((candidate2) => candidate2.path === key);
-  if (row === void 0) {
-    const under2 = rowsUnder(rows, key);
-    throw new RefusedError(under2.length === 0 ? `the config has no key ${key}; teamrig config get lists them` : `${key} holds ${under2.length} keys; set one: ${under2.map((one) => one.path).join(", ")}`);
-  }
-  return row;
-}
-function shownSetting(value, row) {
-  if (value !== void 0) {
-    return JSON.stringify(value);
-  }
-  return row.default === void 0 ? "(unset)" : `(unset: default ${JSON.stringify(row.default)})`;
-}
-function settingLine(row) {
-  const value = row.value === void 0 ? "(unset)" : JSON.stringify(row.value);
-  const notes = [
-    ...row.isDefault || row.default === void 0 ? [] : [`default ${JSON.stringify(row.default)}`],
-    ...row.readOnly === void 0 ? [] : [`read-only: ${row.readOnly}`],
-    ...row.problem === void 0 ? [] : [`problem: ${row.problem}, read as its default`]
-  ];
-  return notes.length === 0 ? `${row.path} ${value}` : `${row.path} ${value}  (${notes.join("; ")})`;
-}
-function parsedRecord(text3) {
-  if (text3 === void 0) {
-    return void 0;
-  }
-  try {
-    const value = JSON.parse(text3);
-    return isRecord(value) ? value : void 0;
-  } catch {
-    return void 0;
-  }
-}
-async function validate(args, runtime) {
-  noPositionals(args);
-  const { load: load2 } = await readKitOf(runtime, args.flags.get("team"));
-  switch (load2.status) {
-    case "missing":
-      throw new RefusedError(`no team config at ${load2.path}`);
-    case "unreadable":
-      runtime.out.stdout(`INVALID ${load2.path}`);
-      runtime.out.stdout(`  ${issueText(load2.issue)}`);
-      return EXIT.failed;
-    case "loaded":
-      break;
-  }
-  if (load2.newerVersion !== void 0) {
-    runtime.out.stdout(`NOTE config version ${load2.newerVersion} is from a newer teamrig: only the fields this one knows are checked`);
-  }
-  if (load2.pending !== void 0) {
-    runtime.out.stdout(`NOTE config version ${load2.pending.fromVersion} is older than ${load2.pending.toVersion}, read as ${load2.pending.toVersion} in memory; teamrig config migrate shows the rewrite`);
-  }
-  if (load2.issues.length > 0) {
-    runtime.out.stdout(`INVALID ${load2.path}: ${load2.issues.length} problem(s), each read as its default until fixed`);
-    load2.issues.forEach((issue) => runtime.out.stdout(`  ${issueText(issue)}`));
-    return EXIT.failed;
-  }
-  runtime.out.stdout(load2.warnings.length === 0 ? `VALID ${load2.path}` : `VALID ${load2.path}, with ${load2.warnings.length} warning(s)`);
-  load2.warnings.forEach((warning3) => runtime.out.stdout(`  ${issueText(warning3)}`));
-  return EXIT.ok;
-}
-async function migrate(args, runtime) {
-  noPositionals(args);
-  const kit2 = await openTeamKit(runtime);
-  const { load: load2 } = kit2;
-  if (load2.status === "loaded" && load2.newerVersion !== void 0) {
-    throw new RefusedError(`${load2.path} is config version ${load2.newerVersion}, from a newer teamrig; update teamrig instead`);
-  }
-  const config = requireConfig(kit2, runtime, "read");
-  if (load2.status !== "loaded" || load2.pending === void 0) {
-    runtime.out.stdout(`UNCHANGED ${load2.path} needs no migration`);
-    return EXIT.ok;
-  }
-  const { pending } = load2;
-  if (!args.switches.has("yes")) {
-    runtime.out.stdout(`PREVIEW ${load2.path} from version ${pending.fromVersion} to ${pending.toVersion}; nothing written`);
-    pending.changes.forEach((change2) => runtime.out.stdout(`  ${change2}`));
-    runtime.out.stdout(`NOTE every command reads it as version ${pending.toVersion} already; once written, a tab on a teamrig before ${releaseName(pending.firstRelease)} refuses every write until it restarts. Restart those tabs, then: teamrig config migrate --yes`);
-    return EXIT.ok;
-  }
-  const written3 = await writeConfigMigration(runtime, kit2, config);
-  if (written3.status === "unchanged") {
-    runtime.out.stdout(`UNCHANGED ${load2.path} needs no migration`);
-    return EXIT.ok;
-  }
-  runtime.out.stdout(`MIGRATED ${load2.path} from version ${written3.pending.fromVersion} to ${written3.pending.toVersion}; the old file is at ${written3.backup}`);
-  written3.pending.changes.forEach((change2) => runtime.out.stdout(`  ${change2}`));
-  return EXIT.ok;
-}
-var SET_BACKUP_NAME, PLAIN_VALUE;
-var init_config3 = __esm({
-  "plugins/teamrig/dist/cli/commands/config.js"() {
-    "use strict";
-    init_migrate();
-    init_setting_edit();
-    init_settings();
-    init_guards();
-    init_home();
-    init_ids();
-    init_client_integrity();
-    init_port9();
-    init_agent_run();
-    init_args();
-    init_config_migration();
-    init_inputs();
-    init_kit();
-    init_owner_proof_act();
-    init_runtime();
-    init_tree3();
-    init_owner_enrol();
-    SET_BACKUP_NAME = "config.set";
-    PLAIN_VALUE = /^[A-Za-z0-9._/-]+$/;
   }
 });
 
@@ -106180,7 +107232,7 @@ var init_stop_model = __esm({
 // plugins/teamrig/dist/hooks/loop-nudge.js
 function stepKind(call) {
   const tool = call.tools.length === 1 ? call.tools[0] : void 0;
-  const kind = tool === void 0 ? void 0 : kindOf2(tool);
+  const kind = tool === void 0 ? void 0 : kindOf3(tool);
   return kind === "other" ? void 0 : kind;
 }
 function isEditKind(kind) {
@@ -106189,12 +107241,12 @@ function isEditKind(kind) {
 function isTestKind(kind) {
   return kind === "testFull" || kind === "testTargeted" || kind === "editTest";
 }
-function turnOf(reader, text3, cut7) {
+function turnOf(reader, toolCall, text3, cut7) {
   const lines4 = text3.split("\n");
   let calls = [];
   let tasks = [];
   for (const raw of cut7 ? lines4.slice(1) : lines4) {
-    const line = transcriptLineOf(reader, raw);
+    const line = transcriptLineOf(reader, raw, toolCall);
     if (line?.kind === "prompt") {
       calls = [];
       tasks = line.tasks ?? [];
@@ -106209,22 +107261,22 @@ function turnOf(reader, text3, cut7) {
   }
   return { calls, tasks };
 }
-function callsWith(reader, text3, cut7, current) {
-  const { calls } = turnOf(reader, text3, cut7);
+function callsWith(reader, toolCall, text3, cut7, current) {
+  const { calls } = turnOf(reader, toolCall, text3, cut7);
   const written3 = current === void 0 || calls.some((call) => call.tools.some((tool) => tool.id === current.id));
   if (!written3) {
     calls.push({ key: void 0, tools: [current], usage: calls.at(-1)?.usage });
   }
   return calls;
 }
-function turnToolsOf(reader, text3, cut7, current) {
-  return callsWith(reader, text3, cut7, current).flatMap((call) => call.tools);
+function turnToolsOf(reader, toolCall, text3, cut7, current) {
+  return callsWith(reader, toolCall, text3, cut7, current).flatMap((call) => call.tools);
 }
-function turnTasksOf(reader, text3, cut7) {
-  return turnOf(reader, text3, cut7).tasks;
+function turnTasksOf(reader, toolCall, text3, cut7) {
+  return turnOf(reader, toolCall, text3, cut7).tasks;
 }
-function chainOf(reader, usage, text3, cut7, current) {
-  const calls = callsWith(reader, text3, cut7, current);
+function chainOf(reader, toolCall, usage, text3, cut7, current) {
+  const calls = callsWith(reader, toolCall, text3, cut7, current);
   const kinds = [];
   for (let index = calls.length - 1; index >= 0; index -= 1) {
     const call = calls[index];
@@ -106530,7 +107582,7 @@ function injectionOf(input, caps = INJECT_CAPS) {
     ...cut7 ? [`The line above was cut at ${caps.maxChars} characters; \`${readAll2}\` prints it whole.`] : [],
     ...more > 0 ? [`+${more} more at your next prompt, or all now with: ${readAll2}`] : []
   ];
-  const shown7 = {
+  const shown8 = {
     v: MARK_VERSION,
     area: input.area,
     line: through,
@@ -106538,7 +107590,7 @@ function injectionOf(input, caps = INJECT_CAPS) {
     hostSession: input.hostSession,
     lastLineHash: last === void 0 ? null : lineHash(last)
   };
-  return { text: text3.join("\n"), shown: shown7 };
+  return { text: text3.join("\n"), shown: shown8 };
 }
 async function injectionFor(deps, input) {
   const lines4 = await deps.inboxes.lines(input.area);
@@ -106546,8 +107598,8 @@ async function injectionFor(deps, input) {
     return void 0;
   }
   const { byArea } = indexMarks((await deps.marks.read()).marks);
-  const shown7 = newestShownOf((await deps.shown.read()).marks, input.area, input.hostSession);
-  return injectionOf({ ...input, path: deps.inboxes.pathOf(input.area), lines: lines4, read: byArea.get(input.area) ?? null, shown: shown7 });
+  const shown8 = newestShownOf((await deps.shown.read()).marks, input.area, input.hostSession);
+  return injectionOf({ ...input, path: deps.inboxes.pathOf(input.area), lines: lines4, read: byArea.get(input.area) ?? null, shown: shown8 });
 }
 async function injectFor(deps, input) {
   const injection = await injectionFor(deps, input);
@@ -107183,32 +108235,59 @@ async function withCiExcerpts(deps, events2) {
   let left = LOG_READS_PER_RUN;
   const read6 = [];
   const lines4 = [];
-  for (const event of events2) {
-    const failed8 = event.kind === "checks-failing" && ownBranchTask(event.pull, deps.ours) !== void 0 ? event.pull.failedJobs : [];
-    const jobs = failed8.slice(0, left);
-    if (jobs.length === 0) {
-      read6.push(event);
+  const owed = /* @__PURE__ */ new Set();
+  const retried = events2.filter((event) => event.kind === "ci-log");
+  for (const event of [...events2.filter((other) => other.kind !== "ci-log"), ...retried]) {
+    const retry = event.kind === "ci-log";
+    const failed8 = (retry || event.kind === "checks-failing") && ownBranchTask(event.pull, deps.ours) !== void 0 ? event.pull.failedJobs : [];
+    if (failed8.length === 0) {
+      read6.push(...retry ? [] : [event]);
       continue;
     }
-    left -= jobs.length;
+    const ref = issueRef2(event.pull.repo, event.pull.number);
+    const jobs = failed8.slice(0, left);
+    if (jobs.length < Math.min(failed8.length, LOG_READS_PER_RUN)) {
+      owed.add(ref);
+      if (retry || jobs.length === 0) {
+        read6.push(...retry ? [] : [event]);
+        continue;
+      }
+    }
     const logs = [];
     for (const job2 of jobs) {
-      logs.push({ job: job2, log: await deps.host.jobLog(event.pull.repo, job2.id) });
+      left -= 1;
+      const log = await deps.host.jobLog(event.pull.repo, job2.id);
+      logs.push({ job: job2, log });
+      if (retry && log.kind === "running") {
+        break;
+      }
     }
-    const ref = issueRef2(event.pull.repo, event.pull.number);
+    const running = logs.filter(({ log }) => log.kind === "running").length;
+    if (running > 0) {
+      owed.add(ref);
+      if (retry) {
+        continue;
+      }
+    }
     const file2 = join112(deps.dir, ciExcerptName(event.pull));
     try {
       await deps.files.write(file2, ciExcerptText(event.pull, logs, deps.now));
     } catch (error) {
       lines4.push(`FAILED CI LOG ${ref}: ${file2} could not be written: ${errorMessage(error)}`);
-      read6.push(event);
+      if (retry) {
+        owed.add(ref);
+      } else {
+        read6.push(event);
+      }
       continue;
     }
     const unread2 = failed8.length - jobs.length;
-    lines4.push(`CI LOG ${ref}: ${jobs.length} failed job log(s) read into ${file2}${unread2 > 0 ? `; ${unread2} more left unread (at most ${LOG_READS_PER_RUN} a run)` : ""}`);
-    read6.push({ ...event, ci: { file: file2, jobs: logs.map(({ job: job2, log }) => ({ name: job2.name, step: log.kind === "read" ? log.step : void 0 })) } });
+    const later2 = running > 0 ? `; ${running} not out before the run ends, read again at a later run` : "";
+    lines4.push(`CI LOG ${ref}: ${jobs.length - running} failed job log(s) read into ${file2}${later2}${unread2 > 0 ? `; ${unread2} more left unread (at most ${LOG_READS_PER_RUN} a run)` : ""}`);
+    const named5 = logs.map(({ job: job2, log }) => ({ name: job2.name, step: log.kind === "read" ? log.step : void 0 }));
+    read6.push({ ...event, ci: { file: file2, jobs: named5, ...owed.has(ref) ? { waiting: true } : {} } });
   }
-  return { events: read6, lines: lines4 };
+  return { events: read6, lines: lines4, owed };
 }
 function ciExcerptName(pull) {
   return `${pull.repo.replace(/[^A-Za-z0-9_.-]/g, "-")}-${pull.number}.md`;
@@ -107225,6 +108304,9 @@ function ciExcerptText(pull, logs, now) {
 }
 function jobSection({ job: job2, log }) {
   const title = `## Job ${JSON.stringify(job2.name)}`;
+  if (log.kind === "running") {
+    return ["", `${title}: its log is not out before the whole run ends; a later sync reads it into this file and says so in the inbox`];
+  }
   if (log.kind === "failed") {
     return ["", `${title}: its log could not be read: ${log.reason}`];
   }
@@ -107759,13 +108841,13 @@ async function pushFields(step, say) {
   }
   return { planned: planned3, writes: written3, sent: changed2.size, failed: void 0 };
 }
-function fieldPlanLines(repo, plan2, shown7 = SHOWN_FIELD_WRITES) {
+function fieldPlanLines(repo, plan2, shown8 = SHOWN_FIELD_WRITES) {
   const counts2 = [`${plan2.writes.length} to write`, ...plan2.deferred === 0 ? [] : [`${plan2.deferred} left for the next run`]];
   const writes = plan2.writes.map(fieldWriteLine);
-  const more = writes.length - shown7;
+  const more = writes.length - shown8;
   return [
     `FIELDS ${repo}: ${counts2.join(", ")}`,
-    ...more > 0 ? [...writes.slice(0, shown7), `... and ${more} more`] : writes,
+    ...more > 0 ? [...writes.slice(0, shown8), `... and ${more} more`] : writes,
     ...plan2.notes.map((note) => `NOTE ${repo}: ${note}`)
   ];
 }
@@ -108286,7 +109368,7 @@ function refusedReason(outcomes) {
 function previewLines(repo, plan2, cut7) {
   return [
     `REPO ${repo}: ${addCountText(plan2.inserted, cut7)} to add, ${plan2.changed} to change, ${plan2.unchanged} unchanged`,
-    ...shown4(plan2.steps.map((step) => stepLine(step, step.kind === "add" ? "new" : step.id)))
+    ...shown5(plan2.steps.map((step) => stepLine(step, step.kind === "add" ? "new" : step.id)))
   ];
 }
 function resultLines(repo, plan2, outcomes) {
@@ -108296,7 +109378,7 @@ function resultLines(repo, plan2, outcomes) {
   const refused19 = outcomes.length - done2.length;
   return [
     `REPO ${repo}: ${added3} added, ${changed2} changed, ${plan2.unchanged} unchanged${refused19 > 0 ? `, ${refused19} refused` : ""}`,
-    ...shown4(done2.map((outcome2) => stepLine(outcome2.step, outcome2.result.ok ? outcome2.result.value : ""))),
+    ...shown5(done2.map((outcome2) => stepLine(outcome2.step, outcome2.result.ok ? outcome2.result.value : ""))),
     ...outcomes.flatMap((outcome2) => outcome2.result.ok ? [] : [`SKIPPED ${outcome2.step.ref}: ${outcome2.result.error}`])
   ];
 }
@@ -108305,7 +109387,7 @@ function pullTaskLines(repo, outcomes) {
   const refused19 = outcomes.length - done2.length;
   return [
     `PULL TASKS ${repo}: ${done2.length} added${refused19 > 0 ? `, ${refused19} refused` : ""}`,
-    ...shown4(done2.map((outcome2) => stepLine(outcome2.step, outcome2.result.ok ? outcome2.result.value : ""))),
+    ...shown5(done2.map((outcome2) => stepLine(outcome2.step, outcome2.result.ok ? outcome2.result.value : ""))),
     ...outcomes.flatMap((outcome2) => outcome2.result.ok ? [] : [`SKIPPED ${outcome2.step.ref}: ${outcome2.result.error}`])
   ];
 }
@@ -108319,7 +109401,7 @@ function leftOutLines(repo, leftOut, acceptLabel) {
     `LEFT OUT ${repo}: ${leftOut.length} open issue(s) by people outside the repository wait for someone to add the ${JSON.stringify(acceptLabel)} label: ${numbers3}${more > 0 ? ` and ${more} more` : ""}`
   ];
 }
-function shown4(lines4) {
+function shown5(lines4) {
   const more = lines4.length - SHOWN_STEPS;
   return more > 0 ? [...lines4.slice(0, SHOWN_STEPS), `... and ${more} more`] : [...lines4];
 }
@@ -108598,9 +109680,9 @@ function failedReasons(failed8) {
   }
   const ranked = [...failed8].sort(([a, x], [b, y]) => y - x || a.localeCompare(b));
   const single2 = ranked.length === 1 && ranked[0]?.[1] === 1;
-  const shown7 = ranked.slice(0, SHOWN_FAILED_REASONS).map(([reason, count4]) => single2 ? reason : `${reason} x${count4}`);
+  const shown8 = ranked.slice(0, SHOWN_FAILED_REASONS).map(([reason, count4]) => single2 ? reason : `${reason} x${count4}`);
   const more = ranked.length - SHOWN_FAILED_REASONS;
-  return ` (${shown7.join("; ")}${more > 0 ? `; and ${more} more` : ""})`;
+  return ` (${shown8.join("; ")}${more > 0 ? `; and ${more} more` : ""})`;
 }
 function leftOutLine(target, refs) {
   if (refs.length === 0) {
@@ -108824,12 +109906,12 @@ async function issueSync(args, runtime) {
         end2 = "refused";
       }
     } else if (pullSteps.length > 0) {
-      [`PULL TASKS ${repo}: ${pullSteps.length} to add`, ...shown4(pullSteps.map((step) => stepLine(step, "new")))].forEach(say);
+      [`PULL TASKS ${repo}: ${pullSteps.length} to add`, ...shown5(pullSteps.map((step) => stepLine(step, "new")))].forEach(say);
     }
     if (auto) {
       const items = mentionItems(repo, { issues: read6.issues, pulls: watch2.pulls }, { ofRef: (ref) => holders3.get(ref)?.owner, ofTask: (id) => tasks.find((held3) => held3.id === id)?.owner }, ours);
       const audienceOf = config.github.activity ? (number) => ({ owner: items(number).taskOwner, followers: followers.get(issueRef2(repo, number)) ?? [] }) : void 0;
-      const scan4 = await readMentions(codeHost, repo, scanned.get(repo), { readAt: mentionTime(runtime.clock.now()), cutoffMs: Date.parse(since2), itemOf: items, routing, audienceOf });
+      const scan4 = await readMentions(codeHost, repo, scanned.get(repo), { readAt: mentionTime(runtime.clock.now()), cutoffMs: Date.parse(since2), itemOf: items, routing, stamps: { team: kit2.paths.team, stamped: config.github.stamp }, audienceOf });
       scan4.lines.forEach(say);
       if (scan4.kind === "failed") {
         if (end2 === "ok") {
@@ -108850,8 +109932,11 @@ async function issueSync(args, runtime) {
   const finalTasks = [...(await register.snapshot()).state.tasks.values()];
   const owners = new Map(finalTasks.map((task) => [task.id, task.owner]));
   const holders2 = refHolders(finalTasks);
-  const ci = auto ? await withCiExcerpts({ host: codeHost, files: runtime.files, dir: githubState(kit2.paths).ci, now: new Date(runtime.clock.now()).toISOString(), ours }, pullNews) : { events: pullNews, lines: [] };
+  const ci = auto ? await withCiExcerpts({ host: codeHost, files: runtime.files, dir: githubState(kit2.paths).ci, now: new Date(runtime.clock.now()).toISOString(), ours }, pullNews) : { events: pullNews.filter((event) => event.kind !== "ci-log"), lines: [], owed: /* @__PURE__ */ new Set() };
   ci.lines.forEach(say);
+  for (const [repo, watch2] of pulls) {
+    pulls.set(repo, owingLogs(repo, watch2, ci.owed));
+  }
   const heard = config.github.activity ? ci.events : ci.events.filter((event) => event.kind !== "checks-passing");
   const news = eventsByRecipient(heard, (pull) => {
     const recipient = pullRecipient(pull, ours, (task) => owners.get(task), watcher);
@@ -108928,7 +110013,7 @@ async function readMentions(host, repo, before, at2) {
     return { kind: "failed", reason, lines: [`FAILED ${repo} ${reason}; the scan goes on from where it was`] };
   }
   const step = mentionStep(repo, before, read6, at2.readAt, at2.itemOf, at2.routing, at2.cutoffMs);
-  const activity = at2.audienceOf === void 0 ? { routes: [], marks: /* @__PURE__ */ new Map() } : activityRoutes(repo, read6.posts, before.seen, at2.audienceOf, step.routes, at2.routing);
+  const activity = at2.audienceOf === void 0 ? { routes: [], marks: /* @__PURE__ */ new Map() } : activityRoutes(repo, read6.posts, before.seen, at2.audienceOf, step.routes, { ...at2.routing, ...at2.stamps });
   return {
     kind: "read",
     // A mention's mark keeps its logins, so it wins over the plain mark of the same post.
@@ -108939,7 +110024,7 @@ async function readMentions(host, repo, before, at2) {
     lines: [
       ...read6.notes.map((note) => `NOTE ${repo}: ${note}`),
       ...step.routes.map((route) => `MENTION ${route.to}: ${route.ref} names ${route.logins.map((login) => `@${login}`).join(", ")}, by ${route.author}`),
-      ...activity.routes.map((route) => `ACTIVITY ${route.to}${route.wake ? " (wakes)" : ""}: ${route.ref} ${route.kind} by ${route.author}`),
+      ...activity.routes.map((route) => `ACTIVITY ${route.to}${route.wake ? " (wakes)" : ""}: ${route.ref} ${route.kind} by ${writerText(route)}`),
       ...read6.cutAt === void 0 ? [] : [`NOTE ${repo}: the mention read was cut off; it read through ${read6.cutAt} and the next run goes on from there`]
     ]
   };
@@ -108962,6 +110047,7 @@ var init_issue_sync = __esm({
     init_home();
     init_secrets();
     init_activity();
+    init_post_writer();
     init_auto();
     init_follows();
     init_issue_marks();
@@ -109283,10 +110369,10 @@ function digestLines(input) {
   if (changes4.length === 0) {
     return [];
   }
-  const shown7 = changes4.slice(0, DIGEST_MAX_LINES).map(lineOf7);
-  const more = changes4.length - shown7.length;
+  const shown8 = changes4.slice(0, DIGEST_MAX_LINES).map(lineOf7);
+  const more = changes4.length - shown8.length;
   const count4 = `${changes4.length} ${changes4.length === 1 ? "task" : "tasks"}`;
-  return [`${KIT_NAME}: register changes in your tree since your last prompt (${count4}):`, ...shown7, ...more > 0 ? [`...(+${more} more: ${KIT_NAME} list)`] : []];
+  return [`${KIT_NAME}: register changes in your tree since your last prompt (${count4}):`, ...shown8, ...more > 0 ? [`...(+${more} more: ${KIT_NAME} list)`] : []];
 }
 function parseDigestCursor(text3) {
   const record = parseObject(text3.trim());
@@ -109413,7 +110499,7 @@ var init_hook_closed_send = __esm({
     init_home();
     init_permission();
     init_marks();
-    init_log3();
+    init_log4();
     init_record5();
     init_kit();
     init_urgent_line();
@@ -111179,11 +112265,13 @@ async function missedStartText(runtime, kit2, team2, roster, session, event) {
   if (missed === void 0) {
     return void 0;
   }
+  const start3 = missed.resumed === hostSession ? "resumed" : "new";
+  await recordSessionStart(runtime, kit2, roster.ids, id, hostSession, event.transcript, start3);
   const log = new JsonlHintLog(agedLogOf(runtime, kit2.paths, "bind-hints"));
   if (!await firstHint(log, hostSession, `missed-start ${new Date(missed.at).toISOString()}`, new Date(runtime.clock.now()))) {
     return void 0;
   }
-  const { context, parts: parts2 } = await startContextOf(runtime, kit2, team2, { ...event, start: missed.resumed === hostSession ? "resumed" : "new" });
+  const { context, parts: parts2 } = await startContextOf(runtime, kit2, team2, { ...event, start: start3 });
   const notes = [parts2.duplicateNote, parts2.modelNote, parts2.recordNote, parts2.modesNote, parts2.envBindNote].filter((note) => note !== void 0);
   return [`${KIT_NAME}: this tab's start hook did not run, so its start comes with this prompt.`, context, ...notes].join("\n");
 }
@@ -111495,10 +112583,11 @@ async function leadStopLines(runtime, scope, transcript) {
     return [];
   }
   const text3 = await runtime.files.readTail(transcript, TRANSCRIPT_TAIL_BYTES);
-  if (text3 === void 0) {
+  const toolCall = toolCallIfShaped(runtime);
+  if (text3 === void 0 || toolCall === void 0) {
     return [];
   }
-  const turn = turnToolsOf(transcriptsOf(runtime), text3, Buffer.byteLength(text3, "utf8") >= TRANSCRIPT_TAIL_BYTES, void 0);
+  const turn = turnToolsOf(transcriptsOf(runtime), toolCall, text3, Buffer.byteLength(text3, "utf8") >= TRANSCRIPT_TAIL_BYTES, void 0);
   const line = leadStopLine(leadTallyOf(turn, await turnLeadPathsOf(runtime, kit2, config, await loadTree(runtime), turn)), config.leadBoundary.searchNudgeAt);
   return line === void 0 ? [] : [line];
 }
@@ -111554,12 +112643,12 @@ async function windowWarningLinesOf(runtime, scope, hostSession) {
     return [];
   }
   const store = new RefreshStore(runtime.files, kit2.paths);
-  const warning3 = windowWarningOf(config, id, await store.window(id, hostSession), KIT_NAME);
-  if (warning3 === void 0) {
+  const warning4 = windowWarningOf(config, id, await store.window(id, hostSession), KIT_NAME);
+  if (warning4 === void 0) {
     return [];
   }
-  await store.setWindow(id, { windowWarned: warning3.warned });
-  return [warning3.line];
+  await store.setWindow(id, { windowWarned: warning4.warned });
+  return [warning4.line];
 }
 async function modelNoticesOf(runtime, scope, event) {
   const hostSession = event.session;
@@ -111715,7 +112804,7 @@ var init_hook = __esm({
     init_failed_send();
     init_route_reminder();
     init_hint_log();
-    init_log3();
+    init_log4();
     init_record5();
     init_hookless_reopen();
     init_live_tasks();
@@ -111880,8 +112969,8 @@ function skipOption(args, options) {
     }
   }
   if (unread2 === void 0) {
-    const settled = globbed2 ? written3 : skip;
-    return settled === void 0 ? void 0 : { by: settled, doubt: false };
+    const settled2 = globbed2 ? written3 : skip;
+    return settled2 === void 0 ? void 0 : { by: settled2, doubt: false };
   }
   return written3 === void 0 ? { by: unread2.text, doubt: true } : { by: written3, doubt: false };
 }
@@ -112295,7 +113384,7 @@ function longOption2(name) {
   return negated === void 0 ? void 0 : { option: negated, negated: true };
 }
 function sendsOf(options, unsettledOptions) {
-  let { tags, followTags, recurseSubmodules, repo } = NO_SENDS;
+  let { tags, followTags, recurseSubmodules, repo, receivePack } = NO_SENDS;
   const pushOptions = [];
   for (const { option, negated, value } of options) {
     if (option === "tags") {
@@ -112306,13 +113395,15 @@ function sendsOf(options, unsettledOptions) {
       recurseSubmodules = negated ? { text: "no", dynamic: false } : value;
     } else if (option === "repo") {
       repo = negated ? void 0 : value;
+    } else if (option === "receive-pack" || option === "exec") {
+      receivePack = !negated;
     } else if (option === "push-option" && negated) {
       pushOptions.length = 0;
     } else if (option === "push-option" && value !== void 0) {
       pushOptions.push(value);
     }
   }
-  return { tags, followTags, recurseSubmodules, pushOptions, repo, unsettledOptions };
+  return { tags, followTags, recurseSubmodules, pushOptions, repo, receivePack, unsettledOptions };
 }
 function readPushArgs(invocation) {
   const { args } = invocation;
@@ -112384,9 +113475,10 @@ function readSendPack(invocation) {
     }
   }
   const flags = settledFlags(settings, invocation.args.some(unsettled));
+  const receivePack = invocation.args.some((arg) => SEND_PACK_RECEIVER.test(arg.text));
   const [remote, ...refs] = positionals;
   const refspecs = stdin ? [...refs, { text: "<stdin>", dynamic: true }] : refs;
-  return { dir: invocation.dir, ...flags, remote, remoteUnsettled: remoteMoves(invocation.args, remote), rewrites: false, refspecs, configOverride: invocation.configOverride, matching: refspecs.length === 0, mapsNamed: false, sends: NO_SENDS };
+  return { dir: invocation.dir, ...flags, remote, remoteUnsettled: remoteMoves(invocation.args, remote), rewrites: false, refspecs, configOverride: invocation.configOverride, matching: refspecs.length === 0, mapsNamed: false, sends: { ...NO_SENDS, receivePack } };
 }
 function readSubtreePush(invocation) {
   const operands2 = [];
@@ -112513,7 +113605,7 @@ function leasedReason(protectedBranches) {
 function doubtReason(doubt, protectedBranches) {
   return `The guard cannot tell whether this command pushes to a protected branch (${protectedBranches.join(", ")}): ${doubt}. Write the push out plainly, a branch named and no command built at run time.`;
 }
-var PUSH_LONG_OPTIONS, PUSH_VALUED, LONG_FLAGS, SHORT_FLAGS, SEND_PACK_FLAGS, SUBTREE_VALUED, CURRENT_BRANCH_QUERY, CURRENT_BRANCH, NO_FLAGS2, NO_SENDS, NO_WORD, SOFT_WHEN_ON, ALLOW2, ASK_UNLISTED, reachedPart, denyOn, doubted, askInDoubt, wordOf, folderOf, DYNAMIC_REMOTE, CONFIG_OVERRIDE, GLOB_REFSPEC, NO_TARGET, PushJudge;
+var PUSH_LONG_OPTIONS, PUSH_VALUED, LONG_FLAGS, SHORT_FLAGS, SEND_PACK_FLAGS, SUBTREE_VALUED, CURRENT_BRANCH_QUERY, CURRENT_BRANCH, NO_FLAGS2, NO_SENDS, SEND_PACK_RECEIVER, NO_WORD, SOFT_WHEN_ON, ALLOW2, ASK_UNLISTED, reachedPart, denyOn, doubted, askInDoubt, wordOf, folderOf, DYNAMIC_REMOTE, CONFIG_OVERRIDE, GLOB_REFSPEC, NO_TARGET, PushJudge;
 var init_push = __esm({
   "plugins/teamrig/dist/push-guard/push.js"() {
     "use strict";
@@ -112581,7 +113673,8 @@ var init_push = __esm({
     CURRENT_BRANCH_QUERY = String.raw`\s*git\s+(?:branch\s+--show-current|rev-parse\s+--abbrev-ref\s+HEAD|symbolic-ref\s+(?:-q\s+)?--short\s+(?:-q\s+)?HEAD)\s*`;
     CURRENT_BRANCH = new RegExp(String.raw`\$\(${CURRENT_BRANCH_QUERY}\)|` + "`" + CURRENT_BRANCH_QUERY + "`", "g");
     NO_FLAGS2 = { force: false, leased: false, delete: false, dryRun: false, all: false, mirror: false, prune: false, help: false };
-    NO_SENDS = { tags: false, followTags: void 0, recurseSubmodules: void 0, pushOptions: [], repo: void 0, unsettledOptions: false };
+    NO_SENDS = { tags: false, followTags: void 0, recurseSubmodules: void 0, pushOptions: [], repo: void 0, receivePack: false, unsettledOptions: false };
+    SEND_PACK_RECEIVER = /^--(?:rec|e)/;
     NO_WORD = { text: "", dynamic: false };
     SOFT_WHEN_ON = /* @__PURE__ */ new Set(["dryRun", "help"]);
     ALLOW2 = { decision: "allow", updates: [] };
@@ -113108,7 +114201,7 @@ var init_ad_hoc = __esm({
 });
 
 // plugins/teamrig/dist/merge/manifest.js
-import { isDeepStrictEqual as isDeepStrictEqual5 } from "node:util";
+import { isDeepStrictEqual as isDeepStrictEqual6 } from "node:util";
 function parseManifest(text3) {
   try {
     const parsed15 = JSON.parse(text3);
@@ -113151,13 +114244,13 @@ function classifyManifestChange(before, after) {
   if (old === void 0 || next === void 0) {
     return "install";
   }
-  const fields2 = [.../* @__PURE__ */ new Set([...Object.keys(old), ...Object.keys(next)])].filter((field2) => field2 !== "scripts" && !isDeepStrictEqual5(old[field2], next[field2]));
+  const fields2 = [.../* @__PURE__ */ new Set([...Object.keys(old), ...Object.keys(next)])].filter((field2) => field2 !== "scripts" && !isDeepStrictEqual6(old[field2], next[field2]));
   if (fields2.some((field2) => !NO_INSTALL_FIELDS.includes(field2))) {
     return "install";
   }
   const oldScripts = scriptsOf2(old);
   const nextScripts = scriptsOf2(next);
-  const changed2 = [.../* @__PURE__ */ new Set([...Object.keys(oldScripts), ...Object.keys(nextScripts)])].filter((name) => !isDeepStrictEqual5(oldScripts[name], nextScripts[name]));
+  const changed2 = [.../* @__PURE__ */ new Set([...Object.keys(oldScripts), ...Object.keys(nextScripts)])].filter((name) => !isDeepStrictEqual6(oldScripts[name], nextScripts[name]));
   if (changed2.length === 0) {
     return fields2.length === 0 ? "none" : "no-install";
   }
@@ -113593,18 +114686,18 @@ async function registryProblems(targets, ports, limits, signal) {
       continue;
     }
     const { version, publishedAt } = resolution;
-    const shown7 = `${target.name}@${version}`;
+    const shown8 = `${target.name}@${version}`;
     if (publishedAt === void 0) {
-      problems.push(byVersion(`${shown7}: not a published version`));
+      problems.push(byVersion(`${shown8}: not a published version`));
       continue;
     }
     if (now - publishedAt < cooldownDays * DAY_MS10) {
       const age = daysText(Math.max(0, Math.floor((now - publishedAt) / DAY_MS10)));
-      problems.push(byVersion(`${shown7}: published ${age} ago (${new Date(publishedAt).toISOString().slice(0, 10)}), inside the ${cooldownDays}-day cooldown`));
+      problems.push(byVersion(`${shown8}: published ${age} ago (${new Date(publishedAt).toISOString().slice(0, 10)}), inside the ${cooldownDays}-day cooldown`));
     }
     const license = packageLicenseProblem({ name: target.name, version, license: docs.get(target.name)?.licenses.get(version) }, licenses, held3);
     if (license !== void 0) {
-      problems.push({ line: `${shown7}: ${license.why}`, answer: license.kind });
+      problems.push({ line: `${shown8}: ${license.why}`, answer: license.kind });
     }
     versions.set(target.name, (versions.get(target.name) ?? /* @__PURE__ */ new Set()).add(version));
   }
@@ -114380,8 +115473,8 @@ function namedFindings(texts, run3, rules2, { reading, source }) {
 function gitFindings(run3, rules2, picks) {
   const named5 = gitNamed(run3.args);
   const bySpec = namedFindings(named5.pathspecs, run3, rules2, GIT_NAMED);
-  const settled = bySpec.length > 0 && named5.search !== void 0 && run3.dir !== void 0 ? picks.files(run3.dir, named5.search) : void 0;
-  const picksSecret = settled === void 0 || settled.some((file2) => rules2.paths.listed(file2, BY_NAME));
+  const settled2 = bySpec.length > 0 && named5.search !== void 0 && run3.dir !== void 0 ? picks.files(run3.dir, named5.search) : void 0;
+  const picksSecret = settled2 === void 0 || settled2.some((file2) => rules2.paths.listed(file2, BY_NAME));
   return [...namedFindings(named5.before, run3, rules2, GIT_NAMED), ...picksSecret ? bySpec : []];
 }
 function fileWords(word) {
@@ -114767,7 +115860,7 @@ function inlineFindings(run3, rules2) {
     return [];
   }
   const findings = DUMPS[family].test(inline.code) ? [{ kind: "environment" }] : [];
-  for (const name of printed.flatMap((text3) => READS[family].flatMap((read6) => [...text3.matchAll(read6)].map((match) => match.groups?.["name"] ?? "")))) {
+  for (const name of printed.flatMap((text3) => READS3[family].flatMap((read6) => [...text3.matchAll(read6)].map((match) => match.groups?.["name"] ?? "")))) {
     if (rules2.names.secret(name)) {
       findings.push({ kind: "variable", name });
     }
@@ -114845,7 +115938,7 @@ function printedArguments(code, calls) {
     return code.slice(start3 + 1);
   });
 }
-var JS, PYTHON, INTERPRETERS, PRINT_CALLS, DUMPS, READS, HOME_HINT, EXPANDS2, FAMILY_EXPANDS, LITERAL;
+var JS, PYTHON, INTERPRETERS, PRINT_CALLS, DUMPS, READS3, HOME_HINT, EXPANDS2, FAMILY_EXPANDS, LITERAL;
 var init_inline = __esm({
   "plugins/teamrig/dist/secret-guard/inline.js"() {
     "use strict";
@@ -114881,7 +115974,7 @@ var init_inline = __esm({
       perl: /(?<!\bkeys\s*\(?\s*)%ENV\b/,
       php: /\$_(?:ENV|SERVER)\b(?!\s*\[)|\bgetenv\s*\(\s*\)/
     };
-    READS = {
+    READS3 = {
       js: [
         /\b(?:process|Bun)\s*\.\s*env\s*\??\.\s*(?<name>[A-Za-z_]\w*)/g,
         /\b(?:process|Bun)\s*\.\s*env\s*(?:\?\.)?\s*\[\s*(['"`])(?<name>\w+)\1\s*\]/g,
@@ -116178,9 +117271,9 @@ function filesSettled(run3, { command, runs }) {
 }
 async function writesOfRun(run3, line, context, scan4) {
   const own = await inputOf2(run3, line.runs, (dir, path) => readAt(dir, path, context.home, scan4.readText));
-  const settled = filesSettled(run3, line);
+  const settled2 = filesSettled(run3, line);
   const ownExact = own.length === 0 || own.length === 1 && // What a pipe hands on may be all a group or a loop writes out, of which the line's runs show the last command alone.
-  !run3.piped && !run3.stdinArgs && !line.redirectsGroup && (run3.stdin === void 0 ? settled : !run3.stdin.dynamic) && // One shell takes the last of two, another hands the program both.
+  !run3.piped && !run3.stdinArgs && !line.redirectsGroup && (run3.stdin === void 0 ? settled2 : !run3.stdin.dynamic) && // One shell takes the last of two, another hands the program both.
   run3.redirections.filter((redirection) => /^0?</.test(redirection.operator)).length <= 1;
   const input = own.length > 0 || run3.piped ? { texts: own, exact: ownExact } : scan4.inherited;
   const remote = remoteLineOf(run3);
@@ -116193,7 +117286,7 @@ async function writesOfRun(run3, line, context, scan4) {
   const write2 = (program, writes, entrypoint = false) => writes.length === 0 ? [] : [{ program, writes, entrypoint, elsewhere: scan4.elsewhere }];
   const reading = readingOf2(call.name, context.rules.programs);
   if (reading !== void 0) {
-    return write2(call.name, unique2(await programWrites(reading, call.args, { ...input, exact: input.exact && !scan4.wholeSql }, read6, settled)));
+    return write2(call.name, unique2(await programWrites(reading, call.args, { ...input, exact: input.exact && !scan4.wholeSql }, read6, settled2)));
   }
   if (NODE_RUNTIMES.has(call.name)) {
     return nodeWrites(call, input.texts, read6, context.rules, write2);
@@ -116208,12 +117301,12 @@ function readingOf2(name, programs) {
   const builtIn = BUILT_IN_PROGRAMS.find((program) => programName(program.name) === name);
   return builtIn === void 0 ? void 0 : { shape: builtIn.reads, sql: builtIn.sql };
 }
-async function programWrites({ shape, sql: client }, args, input, read6, settled) {
+async function programWrites({ shape, sql: client }, args, input, read6, settled2) {
   const texts = args.map((arg) => arg.text);
   const sqlWrites = async (onLine, paths = []) => {
     const files2 = await readAll(paths, read6);
     const sql = [...onLine, ...files2, ...input.texts];
-    const seen = input.exact && files2.length === paths.length && (settled || paths.length === 0) && !args.some((arg) => arg.dynamic && onLine.some((text3) => arg.text.endsWith(text3)));
+    const seen = input.exact && files2.length === paths.length && (settled2 || paths.length === 0) && !args.some((arg) => arg.dynamic && onLine.some((text3) => arg.text.endsWith(text3)));
     return sqlWritesIn(sql, seen && !readsItsOwnWay(client, texts, onLine, sql) ? client : "unknown");
   };
   switch (shape) {
@@ -116725,11 +117818,11 @@ var init_gh_child = __esm({
 
 // plugins/teamrig/dist/issues/voice.js
 function insideWordsOf(sessions2, repos) {
-  const shown7 = new Set(repos.flatMap((repo) => repo.toLowerCase().split("/")));
+  const shown8 = new Set(repos.flatMap((repo) => repo.toLowerCase().split("/")));
   const words = /* @__PURE__ */ new Set();
   for (const session of sessions2) {
     for (const word of [session.id, session.name]) {
-      if (word !== void 0 && !PLAIN_WORD3.test(word) && word !== "" && !shown7.has(word.toLowerCase())) {
+      if (word !== void 0 && !PLAIN_WORD3.test(word) && word !== "" && !shown8.has(word.toLowerCase())) {
         words.add(word.toLowerCase());
       }
     }
@@ -116975,7 +118068,7 @@ function ownerOfRepo(repo) {
 function repoTarget(repo) {
   return { owner: ownerOfRepo(repo), repo: repo.toLowerCase() };
 }
-function targetsOf2(repos) {
+function targetsOf3(repos) {
   return { kind: "targets", targets: repos.map(repoTarget) };
 }
 function urlHostOf(text3) {
@@ -117003,7 +118096,7 @@ function apiReach(rest) {
     return FOLDER;
   }
   if (repo !== void 0) {
-    return targetsOf2([repo]);
+    return targetsOf3([repo]);
   }
   const [first, owner] = path.split("/");
   if (first === "repos") {
@@ -117018,7 +118111,7 @@ function groupReach(group, rest) {
   }
   if (flags.given) {
     const offHost2 = flags.hosts.map((host) => repoHostRefusal(host, "its `-R` value")).find((why) => why !== void 0);
-    return offHost2 === void 0 ? targetsOf2(flags.repos) : refused11(offHost2);
+    return offHost2 === void 0 ? targetsOf3(flags.repos) : refused11(offHost2);
   }
   if (group !== "repo") {
     return FOLDER;
@@ -117035,7 +118128,7 @@ function groupReach(group, rest) {
     return FOLDER;
   }
   const offHost = repoHostRefusal(value.host, `its repository \`${value.repo}\``);
-  return offHost === void 0 ? targetsOf2([value.repo]) : refused11(offHost);
+  return offHost === void 0 ? targetsOf3([value.repo]) : refused11(offHost);
 }
 function ghReachOf(words) {
   const [group] = words;
@@ -117950,7 +119043,10 @@ function runsOfReadings(readings, context) {
     foreignShells: each.flatMap((runs) => runs.foreignShells),
     envEdits: each.flatMap((runs) => runs.envEdits),
     files: each.flatMap((runs) => runs.files),
-    moves: each.flatMap((runs) => runs.moves)
+    moves: each.flatMap((runs) => runs.moves),
+    unreadEvals: each.flatMap((runs) => runs.unreadEvals),
+    shellScripts: each.flatMap((runs) => runs.shellScripts),
+    loneRedirections: each.flatMap((runs) => runs.loneRedirections)
   };
 }
 function commandWords3(group, command) {
@@ -119324,7 +120420,7 @@ function nestedRun(command, launched, dialect, held3) {
     return fed.kind === "script" ? fed : void 0;
   }
   if (dialect === "bash" && launched.kind === "program" && !launched.program.dynamic && SOURCES2.has(programName(launched.program.text))) {
-    return { kind: "script", script: body, dialect, sameShell: true, from: [], env: launched.env, chdirs: [], runner: launched.runner, runnerArgs: launched.runnerArgs, captured: launched.captured };
+    return { kind: "script", script: body, dialect, sameShell: true, from: [], env: launched.env, chdirs: [], runner: launched.runner, runnerArgs: launched.runnerArgs, captured: launched.captured, otherConfig: launched.otherConfig };
   }
   return void 0;
 }
@@ -119948,7 +121044,7 @@ __export(hook_loop_nudge_exports, {
 });
 function currentToolOf(event) {
   const { call } = event;
-  return call?.id === void 0 ? void 0 : toolUseFrom(call.id, call.name, call.input);
+  return call?.id === void 0 ? void 0 : toolUseOf(call.id, call);
 }
 async function tabSessionOf2(runtime, kit2, config, event) {
   if (!config.budget.enabled && !config.leadBoundary.enabled) {
@@ -119965,12 +121061,12 @@ async function promptTaskOwners(runtime, kit2, config, tasks) {
   const { state } = await new JsonlEventLog(runtime.files, kit2.paths.events).read();
   return taskOwnersOf(tasks, state.tasks, config.roles.lead);
 }
-async function leadBoundaryLine(runtime, kit2, config, text3, cut7, current) {
+async function leadBoundaryLine(runtime, kit2, config, toolCall, text3, cut7, current) {
   const reader = transcriptsOf(runtime);
-  const turn = turnToolsOf(reader, text3, cut7, current);
+  const turn = turnToolsOf(reader, toolCall, text3, cut7, current);
   const paths = await turnLeadPathsOf(runtime, kit2, config, await loadTree(runtime), turn);
   const research = leadWorkOf(current, paths) === "research";
-  const owners = research ? await promptTaskOwners(runtime, kit2, config, turnTasksOf(reader, text3, cut7)).catch(() => []) : [];
+  const owners = research ? await promptTaskOwners(runtime, kit2, config, turnTasksOf(reader, toolCall, text3, cut7)).catch(() => []) : [];
   return leadNudgeLine(turn, current, paths, config.leadBoundary.searchNudgeAt, owners);
 }
 async function loopNudgeLines(event, runtime) {
@@ -119991,14 +121087,15 @@ async function loopNudgeLines(event, runtime) {
   const at2 = config.loops.chainNudgeAt;
   const lead = config.leadBoundary.enabled && tab?.id === config.roles.lead;
   const text3 = at2 > 0 || lead ? await runtime.files.readTail(transcript, TRANSCRIPT_TAIL_BYTES) : void 0;
-  if (text3 === void 0) {
+  const toolCall = toolCallIfShaped(runtime);
+  if (text3 === void 0 || toolCall === void 0) {
     return [];
   }
   const cut7 = Buffer.byteLength(text3, "utf8") >= TRANSCRIPT_TAIL_BYTES;
   const current = currentToolOf(event);
   const usage = at2 > 0 ? usageIfMetered(runtime) : void 0;
-  const chain = usage === void 0 ? void 0 : nudgeLine(usage, chainOf(transcriptsOf(runtime), usage, text3, cut7, current), at2);
-  const boundary = lead && current !== void 0 ? await leadBoundaryLine(runtime, kit2, config, text3, cut7, current) : void 0;
+  const chain = usage === void 0 ? void 0 : nudgeLine(usage, chainOf(transcriptsOf(runtime), toolCall, usage, text3, cut7, current), at2);
+  const boundary = lead && current !== void 0 ? await leadBoundaryLine(runtime, kit2, config, toolCall, text3, cut7, current) : void 0;
   return [chain, boundary].filter((line) => line !== void 0);
 }
 async function loopNudge(args, runtime) {
@@ -125974,6 +127071,10 @@ function outcomeOf3(text3) {
 function holdWhyLine(why) {
   return why.replace(/\s+/g, " ").trim().slice(0, HOLD_WHY_MAX_CHARS);
 }
+function pastTimeOf(text3, now) {
+  const time = /^\d{1,15}$/.test(text3) ? Number(text3) : void 0;
+  return time !== void 0 && time <= now ? time : void 0;
+}
 var OUTCOMES, HOLD_WHY_MAX_CHARS, ClearAsks;
 var init_clear_asks = __esm({
   "plugins/teamrig/dist/refresh/clear-asks.js"() {
@@ -125991,10 +127092,11 @@ var init_clear_asks = __esm({
         this.files = files2;
         this.dir = dir;
       }
-      /** Posts a new ask, first removing an outcome (and hold reason) a run that stopped before its close left, so the ask starts unclaimed. */
+      /** Posts a new ask, first removing an outcome (and the hold's files) a run that stopped before its close left, so the ask starts unclaimed. */
       async post(hostSession, ask3) {
         await this.files.remove(this.outcomePath(hostSession));
         await this.files.remove(this.holdWhyPath(hostSession));
+        await this.files.remove(this.heldSincePath(hostSession));
         await this.files.write(this.askPath(hostSession), `${JSON.stringify(ask3)}
 `);
       }
@@ -126013,16 +127115,24 @@ var init_clear_asks = __esm({
       }
       /**
        * True when this hold won the ask, so the restart neither clears nor ends the session; false when it was
-       * answered first. `why`, the mod's reason, is written before the outcome, so it is there when the restart
-       * sees `held`.
+       * answered first. `why`, the mod's reason, and `since`, since when live helpers hold it, are written before the
+       * outcome, so they are there when the restart sees `held`.
        */
-      async hold(hostSession, why) {
+      async hold(hostSession, why, since2) {
         const line = why === void 0 ? "" : holdWhyLine(why);
         if (line !== "") {
           await this.files.write(this.holdWhyPath(hostSession), `${line}
 `);
         }
+        if (since2 !== void 0) {
+          await this.files.write(this.heldSincePath(hostSession), `${since2}
+`);
+        }
         return this.files.createExclusive(this.outcomePath(hostSession), CLAIM_HELD);
+      }
+      /** Since when live helpers hold the ask, in milliseconds since the epoch; undefined when the mod did not say, or gave no time up to `now`. */
+      async heldSince(hostSession, now) {
+        return pastTimeOf((await this.files.read(this.heldSincePath(hostSession)) ?? "").trim(), now);
       }
       /** Why the tab held the ask; undefined when it gave no reason (a mod older than the reason) or did not hold it. */
       async heldWhy(hostSession) {
@@ -126038,11 +127148,12 @@ var init_clear_asks = __esm({
         const text3 = await this.files.read(this.outcomePath(hostSession));
         return text3 === void 0 ? void 0 : outcomeOf3(text3);
       }
-      /** Removes the ask, then its outcome and hold reason, so a tab looking meanwhile finds no ask before the outcome goes. */
+      /** Removes the ask, then its outcome and the hold's files, so a tab looking meanwhile finds no ask before the outcome goes. */
       async close(hostSession) {
         await this.files.remove(this.askPath(hostSession));
         await this.files.remove(this.outcomePath(hostSession));
         await this.files.remove(this.holdWhyPath(hostSession));
+        await this.files.remove(this.heldSincePath(hostSession));
       }
       askPath(hostSession) {
         return this.checked(askFileOf(this.dir, hostSession), hostSession);
@@ -126052,6 +127163,9 @@ var init_clear_asks = __esm({
       }
       holdWhyPath(hostSession) {
         return this.checked(holdWhyFileOf(this.dir, hostSession), hostSession);
+      }
+      heldSincePath(hostSession) {
+        return this.checked(heldSinceFileOf(this.dir, hostSession), hostSession);
       }
       checked(path, hostSession) {
         if (path === void 0) {
@@ -126087,7 +127201,7 @@ async function answeredProblem(asks, hostSession) {
 async function won(asks, hostSession, ask3, answer9) {
   switch (answer9.kind) {
     case "hold":
-      return await asks.hold(hostSession, answer9.why) ? CLAIM_HELD : void 0;
+      return await asks.hold(hostSession, answer9.why, answer9.since) ? CLAIM_HELD : void 0;
     case "end":
       return ask3.mode === "end" && await asks.claimEnd(hostSession) ? CLAIM_END : void 0;
     case "claim":
@@ -126117,15 +127231,15 @@ async function claimOf2(runtime, asks, hostSession, answer9) {
   }
   return { claimed };
 }
-function tabAnswerOf2(args) {
+function tabAnswerOf2(args, now) {
   if (args.switches.has(HOLD_SWITCH)) {
-    return { kind: "hold", why: args.flags.get(WHY_FLAG) };
+    return { kind: "hold", why: args.flags.get(WHY_FLAG), since: pastTimeOf(args.flags.get(HELPERS_SINCE_FLAG) ?? "", now) };
   }
   return args.switches.has(END_SWITCH) ? { kind: "end" } : { kind: "claim" };
 }
 async function clearClaim(args, runtime) {
   noPositionals(args);
-  const answer9 = tabAnswerOf2(args);
+  const answer9 = tabAnswerOf2(args, runtime.clock.now());
   const hostSession = (await readHookInput(runtime)).event?.session;
   const result2 = hostSession === void 0 || !isClaudeSessionId(hostSession) ? { problem: "no Claude Code session id on stdin" } : await claimOf2(runtime, asksOf(runtime), hostSession, answer9);
   runtime.out.stdout("problem" in result2 ? `declined: ${result2.problem}` : result2.claimed);
@@ -126561,7 +127675,7 @@ async function needsYou(args, runtime) {
   }
   const asks = await liveAsks(runtime, scope, scope.id);
   const focus = await focusGateOf(runtime, scope, asks);
-  const shown7 = asks.map((need) => ({
+  const shown8 = asks.map((need) => ({
     session: need.session,
     tab: tabOf(scope, need.session),
     kind: need.kind,
@@ -126570,8 +127684,8 @@ async function needsYou(args, runtime) {
     since: need.since,
     focus: focus(need)
   }));
-  const recheckAt = shown7.length === 0 ? null : runtime.clock.now() + ASKS_RECHECK_MS;
-  return answer6(runtime, { kind: "asks", asks: shown7, watch: watchOf(scope), recheckAt });
+  const recheckAt = shown8.length === 0 ? null : runtime.clock.now() + ASKS_RECHECK_MS;
+  return answer6(runtime, { kind: "asks", asks: shown8, watch: watchOf(scope), recheckAt });
 }
 function focusText(outcome2, title) {
   switch (outcome2.kind) {
@@ -126636,8 +127750,8 @@ function summaryOf3(task) {
   const text3 = oneLine2(task.card?.question ?? task.description ?? "");
   return text3 === "" ? null : cut4(text3, SUMMARY_CHARS);
 }
-function itemOf(team2, task, decision, settled) {
-  return { id: cardLabel(team2, task.id), title: oneLine2(task.title), summary: summaryOf3(task), settled, decision };
+function itemOf(team2, task, decision, settled2) {
+  return { id: cardLabel(team2, task.id), title: oneLine2(task.title), summary: summaryOf3(task), settled: settled2, decision };
 }
 function decisionOf(note, ownerMarker) {
   if (note === null) {
@@ -126659,10 +127773,10 @@ function settledOf2(register, since2, ownerMarker) {
 }
 function meetingPanelOf(input) {
   const since2 = Date.parse(input.meeting.startedAt);
-  const settled = input.registers.flatMap((register) => settledOf2(register, since2, input.ownerMarker)).sort((a, b) => a.at - b.at).map(({ item }) => item);
-  const done2 = new Set(settled.map((item) => item.id));
+  const settled2 = input.registers.flatMap((register) => settledOf2(register, since2, input.ownerMarker)).sort((a, b) => a.at - b.at).map(({ item }) => item);
+  const done2 = new Set(settled2.map((item) => item.id));
   const asked = [...input.asked.daily, ...input.asked.batch].map((card) => itemOf(card.team, card.task, null, false)).filter((item) => !done2.has(item.id));
-  return { startedAt: input.meeting.startedAt, items: [...settled, ...asked], current: asked[0]?.id ?? null, left: asked.length };
+  return { startedAt: input.meeting.startedAt, items: [...settled2, ...asked], current: asked[0]?.id ?? null, left: asked.length };
 }
 var SUMMARY_CHARS;
 var init_panel = __esm({
@@ -126920,8 +128034,8 @@ var init_check3 = __esm({
         if (sha === void 0) {
           return void 0;
         }
-        const unchanged = before !== void 0 && before.sha === sha && Object.keys(before.remotes).length === 0 && Object.entries(before.refs).every(([ref, seen]) => heads.get(`refs/heads/${ref}`) === seen);
-        if (unchanged && plugins.every((plugin) => before.versions[plugin] !== void 0)) {
+        const unchanged2 = before !== void 0 && before.sha === sha && Object.keys(before.remotes).length === 0 && Object.entries(before.refs).every(([ref, seen]) => heads.get(`refs/heads/${ref}`) === seen);
+        if (unchanged2 && plugins.every((plugin) => before.versions[plugin] !== void 0)) {
           return before;
         }
         const found2 = await this.versionsOnBranches({ marketplace, repo, url, marketRef, sha, heads }, plugins);
@@ -127491,7 +128605,7 @@ var init_close_session = __esm({
     init_home();
     init_end_tab();
     init_registry2();
-    init_log3();
+    init_log4();
     init_need();
     init_idle_check();
   }
@@ -128097,7 +129211,7 @@ async function readChanges(deps, registry, ask3) {
     until,
     read: sources.map((source) => source.id),
     entries: withoutRepeats(bySource).map(shownEntry).sort(byShowOrder),
-    warnings: reads2.flatMap(({ source, read: read6 }) => read6.kind === "read" ? read6.warnings.map((warning3) => `${source.id}: ${printable(warning3)}`) : []),
+    warnings: reads2.flatMap(({ source, read: read6 }) => read6.kind === "read" ? read6.warnings.map((warning4) => `${source.id}: ${printable(warning4)}`) : []),
     failed: reads2.flatMap(({ source, read: read6 }) => read6.kind === "failed" ? [{ source: source.id, error: printable(read6.error) }] : []),
     releases: releases2
   };
@@ -128335,14 +129449,14 @@ function kindOf7(task, kinds) {
 }
 function entryOf7(task, commits) {
   const reads2 = commits.map((commit2) => readSubject(commit2.subject, commit2.body));
-  const shown7 = reads2.filter((read6) => !read6.hidden);
-  const first = shown7.at(-1) ?? reads2.at(-1);
+  const shown8 = reads2.filter((read6) => !read6.hidden);
+  const first = shown8.at(-1) ?? reads2.at(-1);
   return {
     source: "register",
     version: void 0,
     at: commits[0]?.at,
     area: first?.area ?? "general",
-    kind: kindOf7(task, shown7.map((read6) => read6.kind)),
+    kind: kindOf7(task, shown8.map((read6) => read6.kind)),
     audience: "lead",
     text: task.title,
     action: void 0,
@@ -128440,15 +129554,15 @@ function formatChanges(report4, zone) {
   const lines4 = [`CHANGES ${range2}: ${report4.entries.length} change(s) from ${report4.read.length === 0 ? "no source" : report4.read.join(", ")}`];
   let version = null;
   for (const entry of report4.entries) {
-    const shown7 = entry.version ?? "";
-    if (shown7 !== version) {
-      version = shown7;
+    const shown8 = entry.version ?? "";
+    if (shown8 !== version) {
+      version = shown8;
       const release = report4.releases.find((candidate2) => candidate2.version === entry.version);
       lines4.push(entry.version === void 0 ? "NOT RELEASED YET" : `${entry.version}${release === void 0 ? "" : ` (${zone.day(new Date(release.at))})`}`);
     }
     lines4.push(...entryLines(entry));
   }
-  lines4.push(...report4.warnings.map((warning3) => `WARN ${warning3}`));
+  lines4.push(...report4.warnings.map((warning4) => `WARN ${warning4}`));
   lines4.push(...report4.failed.map((failed8) => `FAILED ${failed8.source}: ${failed8.error}`));
   return lines4;
 }
@@ -129284,10 +130398,10 @@ async function noteUiFailure(runtime, kitHome) {
   if (text3 === void 0) {
     return;
   }
-  const shown7 = uiFailureShownPath(kitHome);
-  await runtime.files.write(shown7, text3);
+  const shown8 = uiFailureShownPath(kitHome);
+  await runtime.files.write(shown8, text3);
   await runtime.files.remove(uiFailurePath(kitHome));
-  runtime.out.stdout(`NOTE the last UI run failed; why, with its error output, is in ${shown7}`);
+  runtime.out.stdout(`NOTE the last UI run failed; why, with its error output, is in ${shown8}`);
 }
 function modeOf2(args, config) {
   const named5 = args.flags.get("mode");
@@ -130286,8 +131400,8 @@ async function carryOut(plan2, ports, tell2) {
     }
     if (await files2.kindOf(link2.path) !== "missing") {
       const put = await putBack(files2, unlinked, tell2);
-      const unchanged = put.lost.length === 0 ? "; nothing else changed" : "";
-      throw new Error(`${link2.name} is still in ${plan2.top} after its unlink, so git was not run${putBackText(put)}${unchanged}`);
+      const unchanged2 = put.lost.length === 0 ? "; nothing else changed" : "";
+      throw new Error(`${link2.name} is still in ${plan2.top} after its unlink, so git was not run${putBackText(put)}${unchanged2}`);
     }
     unlinked.push(link2);
     tell2(`unlinked ${link2.name} (the link only, to ${link2.target})`);
@@ -130335,6 +131449,121 @@ var init_git_helper_request = __esm({
     init_home();
     init_cli_launcher();
     init_credential_helper();
+  }
+});
+
+// plugins/teamrig/dist/core/secret-env.js
+function neverTaken(relied) {
+  const terminals = relied.terminals.map((name) => name.toUpperCase());
+  const names2 = /* @__PURE__ */ new Set([...[...SYSTEM_VARIABLES, ...OWN_VARIABLES, ...PARKED_VARIABLES, ...relied.names].map((name) => name.toUpperCase()), ...terminals]);
+  const prefixes = [...NEVER_TAKEN_PREFIXES, ...terminals.map((name) => `${name}_`)];
+  return (upper) => names2.has(upper) || prefixes.some((prefix) => upper.startsWith(prefix));
+}
+function takenSecretEnv(names2, relied) {
+  const needed = neverTaken(relied);
+  const taken2 = /* @__PURE__ */ new Map();
+  const dropped = [];
+  for (const name of names2) {
+    const upper = name.toUpperCase();
+    if (name.length > SECRET_ENV_LIMITS.nameLength || !VARIABLE_NAME3.test(name)) {
+      dropped.push({ name, why: "name" });
+    } else if (needed(upper)) {
+      dropped.push({ name, why: "needed" });
+    } else if (taken2.has(upper)) {
+      continue;
+    } else if (taken2.size === SECRET_ENV_LIMITS.names) {
+      dropped.push({ name, why: "count" });
+    } else {
+      taken2.set(upper, name);
+    }
+  }
+  return { taken: [...taken2.values()], dropped };
+}
+function secretEnvInForce(lists, relied) {
+  const needed = neverTaken(relied);
+  const names2 = /* @__PURE__ */ new Map();
+  for (const name of lists.flat()) {
+    const upper = name.toUpperCase();
+    if (!needed(upper) && !names2.has(upper)) {
+      names2.set(upper, name);
+    }
+  }
+  return [...names2.values()];
+}
+var VARIABLE_NAME3, SYSTEM_VARIABLES, OWN_VARIABLES, NEVER_TAKEN_PREFIXES;
+var init_secret_env = __esm({
+  "plugins/teamrig/dist/core/secret-env.js"() {
+    "use strict";
+    init_child_env5();
+    init_secret_env_limits();
+    VARIABLE_NAME3 = /^[A-Za-z_][A-Za-z0-9_]*$/;
+    SYSTEM_VARIABLES = [
+      // Windows
+      "COMSPEC",
+      "PATHEXT",
+      "SYSTEMROOT",
+      "WINDIR",
+      "SYSTEMDRIVE",
+      "PROGRAMFILES",
+      "PROGRAMW6432",
+      "COMMONPROGRAMFILES",
+      "COMMONPROGRAMW6432",
+      "PROGRAMDATA",
+      "ALLUSERSPROFILE",
+      "PUBLIC",
+      "APPDATA",
+      "LOCALAPPDATA",
+      "USERPROFILE",
+      "HOMEDRIVE",
+      "HOMEPATH",
+      "PSMODULEPATH",
+      // macOS and Linux
+      "HOME",
+      "SHELL",
+      "PWD",
+      "OLDPWD",
+      "LD_LIBRARY_PATH",
+      "DYLD_LIBRARY_PATH",
+      "DYLD_FALLBACK_LIBRARY_PATH",
+      "XDG_CONFIG_HOME",
+      "XDG_DATA_HOME",
+      "XDG_CACHE_HOME",
+      "XDG_STATE_HOME",
+      "XDG_RUNTIME_DIR",
+      "XDG_CONFIG_DIRS",
+      "XDG_DATA_DIRS"
+    ];
+    OWN_VARIABLES = [
+      "NODE_OPTIONS",
+      "NODE_COMPILE_CACHE",
+      "GH_CONFIG_DIR",
+      "GH_HOST",
+      "GH_REPO",
+      "TERM",
+      "COLORTERM",
+      "LANGUAGE",
+      "ONEDRIVE",
+      "ONEDRIVECONSUMER",
+      "ONEDRIVECOMMERCIAL"
+    ];
+    NEVER_TAKEN_PREFIXES = [TEAMRIG_VARIABLE_PREFIX, "GIT_", "LC_"];
+  }
+});
+
+// plugins/teamrig/dist/cli/secret-env.js
+async function neededVariablesOf(runtime) {
+  return { names: reliedVariablesOf(runtime), terminals: await terminalInsideVariables() };
+}
+async function hiddenVariablesOf(runtime, config) {
+  const lists = Object.values(config.terminalHosts).map((pin) => pin.secretEnv ?? []);
+  return lists.every((list5) => list5.length === 0) ? [] : secretEnvInForce(lists, await neededVariablesOf(runtime));
+}
+var init_secret_env2 = __esm({
+  "plugins/teamrig/dist/cli/secret-env.js"() {
+    "use strict";
+    init_secret_env();
+    init_open_tab();
+    init_host5();
   }
 });
 
@@ -130396,7 +131625,8 @@ async function add4(args, runtime) {
   const branch = await branchToAdd(args, runtime, team2);
   const place = addPlace(args.flags.get("repo"), runtime, team2);
   const { git, files: files2 } = runtime.worktrees;
-  const end2 = await createWorktree({ branch, ...place, env: runtime.env, branches: team2?.config.delivery.branches }, { git, files: files2, hooks: credentialFreeHooks(runtime.hooks, team2?.config.delivery.passEnv ?? []) }, (line) => runtime.out.stdout(line));
+  const hooks2 = credentialFreeHooks(runtime.hooks, team2?.config.delivery.passEnv ?? [], team2 === void 0 ? [] : await hiddenVariablesOf(runtime, team2.config));
+  const end2 = await createWorktree({ branch, ...place, env: runtime.env, branches: team2?.config.delivery.branches }, { git, files: files2, hooks: hooks2 }, (line) => runtime.out.stdout(line));
   switch (end2.kind) {
     case "refused":
       throw new RefusedError(end2.reason);
@@ -130559,6 +131789,7 @@ var init_worktree = __esm({
     init_inputs();
     init_kit();
     init_runtime();
+    init_secret_env2();
     init_team_repos();
     init_worktree_folder();
     init_tab_session();
@@ -130670,10 +131901,10 @@ function sessionFilesOf(paths, id) {
     join143(paths.inbox, `${id}.md`),
     // RefreshStore, src/refresh/store.ts: the handover the session writes before a refresh, the refresh phase, a
     // restart, a request and what a refresh carried; the handover sits in a folder of its own (T6412), where a
-    // teamrig before it wrote it straight in the handover folder
+    // teamrig before it wrote it straight in the handover folder. `hold.json` is a restart's hold by helpers
     join143(paths.handover, id),
     join143(paths.handover, `${id}.md`),
-    ...["json", "restart.json", "request.json", "carried.json"].map((suffix) => join143(paths.refresh, `${id}.${suffix}`)),
+    ...["json", "restart.json", "hold.json", "request.json", "carried.json"].map((suffix) => join143(paths.refresh, `${id}.${suffix}`)),
     // ModelNoticeStore, src/hooks/model-notices.ts
     join143(paths.modelNotices, `${id}.json`),
     // UsageStore, src/budget/store.ts, and WarnStore, src/budget/warn-store.ts
@@ -131424,6 +132655,12 @@ var init_team_split2 = __esm({
 function bundleFilePath(team2, path) {
   return `${BUNDLE_TEAMS}/${team2}/${path}`;
 }
+function bundleAboveFolder(team2) {
+  return `${BUNDLE_ABOVE}/${team2}`;
+}
+function bundleAbovePath(team2, path) {
+  return `${bundleAboveFolder(team2)}/${path}`;
+}
 function isProjectSegment(project) {
   return project !== NO_PROJECT && PROJECT_SEGMENT.test(project);
 }
@@ -131455,17 +132692,20 @@ function readManifest2(text3, known = BUNDLE_FORMAT) {
 function refused14(reason) {
   return { kind: "refused", reason };
 }
-var BUNDLE_MANIFEST, BUNDLE_FORMAT, BUNDLE_FILE_MAX_BYTES, WRITER_FIELD, BUNDLE_TEAMS, BUNDLE_HOSTS, NO_PROJECT, PROJECT_SEGMENT;
+var BUNDLE_MANIFEST, BUNDLE_FORMAT, BUNDLE_FILE_MAX_BYTES, WRITER_FIELD, BUNDLE_TEAMS, BUNDLE_ABOVE, ABOVE_RULES, ABOVE_CONTEXT, BUNDLE_HOSTS, NO_PROJECT, PROJECT_SEGMENT;
 var init_bundle_format = __esm({
   "plugins/teamrig/dist/team-move/bundle-format.js"() {
     "use strict";
     init_jsonl();
     init_version3();
     BUNDLE_MANIFEST = "bundle.json";
-    BUNDLE_FORMAT = 4;
+    BUNDLE_FORMAT = 5;
     BUNDLE_FILE_MAX_BYTES = 64 * 1024 * 1024;
     WRITER_FIELD = "teamrig";
     BUNDLE_TEAMS = "teams";
+    BUNDLE_ABOVE = "above";
+    ABOVE_RULES = "rules.md";
+    ABOVE_CONTEXT = "context.json";
     BUNDLE_HOSTS = "hosts";
     NO_PROJECT = "-";
     PROJECT_SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
@@ -131877,7 +133117,8 @@ function bundleWrites(plan2) {
   return {
     files: [
       ...plan2.files.map((file2) => ({ path: bundleFilePath(file2.team, file2.path), bytes: file2.bytes })),
-      ...plan2.hostFiles.map((file2) => ({ path: bundleHostFilePath(file2.host, file2.kind, file2.project, file2.path), bytes: file2.bytes }))
+      ...plan2.hostFiles.map((file2) => ({ path: bundleHostFilePath(file2.host, file2.kind, file2.project, file2.path), bytes: file2.bytes })),
+      ...plan2.above.flatMap((team2) => team2.files.map((file2) => ({ path: bundleAbovePath(team2.name, file2.path), bytes: file2.bytes })))
     ],
     manifest: { path: BUNDLE_MANIFEST, bytes: bytes2, sha256: sha256Of4(bytes2) }
   };
@@ -132029,6 +133270,10 @@ var init_inventory = __esm({
       ownerProofNoncesLock: machine(),
       // It travels with the config's pins, so a moved team whose pins are later emptied still reads turned down.
       ownerProofEnrolment: team(),
+      // The owner's signed acts are the team's record, as its grants are; each proof names the host it was signed on, so on
+      // a new machine they read unproven until the owner signs them again there, as a moved grant does.
+      ownerActs: team(),
+      ownerActsLock: machine(),
       // The owner's grants are the team's record, so they move with it; their lock is this machine's.
       delegations: team(),
       delegationsLock: machine(),
@@ -132304,7 +133549,7 @@ function planBinary(bytes2, input, place, rules2, ledger) {
   }
   return { kind: "in", text: void 0, bytes: bytes2, size: bytes2.length, sha256: sha256Of4(bytes2), tokens: /* @__PURE__ */ new Map(), loose: [] };
 }
-function planText(read6, input, unread2, place, rules2, ledger) {
+function planText(read6, input, unread2, place, rules2, ledger, pinned) {
   if (read6 === void 0) {
     const why = unread2 === void 0 ? "" : ` (${unread2})`;
     return { kind: "refused", reason: `could not be read${why}; name it in --skip to leave it out, or fix it and export again` };
@@ -132315,7 +133560,7 @@ function planText(read6, input, unread2, place, rules2, ledger) {
   }
   const { text: text3, replaced: replaced2 } = tokenizeText(read6, input.roots, input.platform, input.namings);
   const secret = firstSecret(text3, input.finders);
-  const hit = secret === void 0 ? void 0 : { original: Uint8Array.from(Buffer.from(read6, "utf8")), description: secret.description, line: secretLine(text3, input.finders) };
+  const hit = secret === void 0 ? void 0 : { original: Uint8Array.from(Buffer.from(pinned ?? read6, "utf8")), description: secret.description, line: secretLine(text3, input.finders) };
   const refused19 = hit === void 0 ? void 0 : secretRefusal(place, hit, input, rules2, ledger);
   if (refused19 !== void 0) {
     return refused19;
@@ -132392,6 +133637,38 @@ function planHostFolder(folder, input, rules2, ledger) {
   }
   return { ...result2, count: { place, files: result2.files.length, skipped: result2.skipped.length } };
 }
+function contextText(context) {
+  return `${JSON.stringify(context, null, 2)}
+`;
+}
+function planAbove(team2, input, rules2, ledger) {
+  const place = bundleAboveFolder(team2.name);
+  const files2 = [];
+  const result2 = { above: { name: team2.name, parent: team2.parent, files: files2 }, refusals: [], loosePaths: [], skipped: [] };
+  const sources = [
+    ...team2.rules === void 0 ? [] : [{ path: ABOVE_RULES, file: team2.rules, textOf: (read6) => read6 }],
+    { path: ABOVE_CONTEXT, file: team2.config, textOf: () => contextText(team2.context) }
+  ];
+  for (const { path, file: file2, textOf: textOf6 } of sources) {
+    if (isSkipped(file2.path, input, rules2, ledger)) {
+      result2.skipped.push({ team: place, path });
+      continue;
+    }
+    if ("bytes" in file2) {
+      result2.refusals.push({ team: place, path, reason: `comes from ${file2.path}, which is no UTF-8 text; name that file in --skip` });
+      continue;
+    }
+    const text3 = file2.text === void 0 ? void 0 : textOf6(file2.text);
+    const planned3 = planText(text3, input, file2.unread, { team: place, file: file2.path, path }, rules2, ledger, file2.text);
+    if (planned3.kind === "refused") {
+      result2.refusals.push({ team: place, path, reason: planned3.reason });
+      continue;
+    }
+    files2.push({ path, text: planned3.text, bytes: planned3.bytes, size: planned3.size, sha256: planned3.sha256, tokens: planned3.tokens });
+    result2.loosePaths.push(...planned3.loose.map((loose) => ({ team: place, file: path, path: loose.path, line: loose.line })));
+  }
+  return result2;
+}
 function isCarried(folder, file2, namePrefixes, rules2 = nodePath6) {
   if (namePrefixes === void 0) {
     return true;
@@ -132413,17 +133690,20 @@ function planExport(input) {
   const ledger = { usedSkips: /* @__PURE__ */ new Set(), usedReviews: /* @__PURE__ */ new Set(), reviewed: [] };
   const results = input.teams.map((team2) => ({ team: team2, result: planTeam(team2, input, rules2, ledger) }));
   const hosts2 = (input.hostFolders ?? []).map((folder) => planHostFolder(folder, input, rules2, ledger));
+  const aboves = (input.above ?? []).map((team2) => planAbove(team2, input, rules2, ledger));
+  const above = aboves.map((result2) => result2.above);
   const files2 = results.flatMap(({ result: result2 }) => result2.files).sort(byTeamAndPath);
   const hostFiles = hosts2.flatMap((host) => host.files).sort((a, b) => byText2(hostPlace(a), hostPlace(b)));
-  const refusals = [...results.flatMap(({ result: result2 }) => result2.refusals), ...hosts2.flatMap((host) => host.refusals)].sort(byTeamAndPath);
-  const loosePaths = [...results.flatMap(({ result: result2 }) => result2.loosePaths), ...hosts2.flatMap((host) => host.loosePaths)];
-  const skipped2 = [...results.flatMap(({ result: result2 }) => result2.skipped), ...hosts2.flatMap((host) => host.skipped)].sort(byTeamAndPath);
+  const parts2 = [...results.map(({ result: result2 }) => result2), ...hosts2, ...aboves];
+  const refusals = parts2.flatMap((part) => part.refusals).sort(byTeamAndPath);
+  const loosePaths = parts2.flatMap((part) => part.loosePaths);
+  const skipped2 = parts2.flatMap((part) => part.skipped).sort(byTeamAndPath);
   const unknown = results.flatMap(({ result: result2 }) => result2.unknown).sort(byTeamAndPath);
   const unusedSkips = input.skip.filter((skip) => !ledger.usedSkips.has(skip));
   const reviewed2 = [...ledger.reviewed].sort(byTeamAndPath);
   const unusedReviews = input.reviewed.map(({ path }) => path).filter((path) => !ledger.usedReviews.has(path));
   const leftOut = new Map(results.map(({ team: team2, result: result2 }) => [team2.name, result2.leftOut]));
-  const tokens2 = [...new Set([...files2, ...hostFiles].flatMap((file2) => [...file2.tokens.keys()]))].sort();
+  const tokens2 = [...new Set([...files2, ...hostFiles, ...above.flatMap((team2) => team2.files)].flatMap((file2) => [...file2.tokens.keys()]))].sort();
   const manifest = {
     ...bundleStamp(input.writer),
     teams: input.teams.map((team2) => team2.parent === void 0 ? { name: team2.name } : { name: team2.name, parent: team2.parent }),
@@ -132439,9 +133719,14 @@ function planExport(input) {
       size: file2.size,
       sha256: file2.sha256
     })),
+    above: above.map((team2) => ({
+      name: team2.name,
+      ...team2.parent === void 0 ? {} : { parent: team2.parent },
+      files: team2.files.map((file2) => ({ path: file2.path, size: file2.size, sha256: file2.sha256 }))
+    })),
     leftOut: Object.fromEntries([...leftOut].map(([name, counts2]) => [name, { ...counts2 }]))
   };
-  return { files: files2, hostFiles, hostFolders: hosts2.map((host) => host.count), refusals, loosePaths, skipped: skipped2, unknown, unusedSkips, reviewed: reviewed2, unusedReviews, leftOut, manifest };
+  return { files: files2, hostFiles, hostFolders: hosts2.map((host) => host.count), above, refusals, loosePaths, skipped: skipped2, unknown, unusedSkips, reviewed: reviewed2, unusedReviews, leftOut, manifest };
 }
 var init_export_plan = __esm({
   "plugins/teamrig/dist/team-move/export-plan.js"() {
@@ -132597,6 +133882,32 @@ function chosenTeams(names2, subtree, loaded, reach) {
   }
   return chosen;
 }
+function teamsAbove(chosen, loaded) {
+  const taken2 = new Set(chosen.map(({ name }) => name));
+  const names2 = [...new Set(chosen.flatMap(({ name }) => loaded.tree.ancestorsOf(name)))].filter((name) => !taken2.has(name));
+  return names2.flatMap((name) => {
+    const found2 = loaded.teams.get(name);
+    return found2 === void 0 ? [] : [{ name, found: found2 }];
+  });
+}
+async function readAbove(runtime, { name, found: found2 }, loaded) {
+  const { teamRules, config } = found2.kit.paths;
+  const hasRules = await runtime.probe.kind(teamRules) !== "none";
+  const { budget: budget2, ruleConflicts } = found2.config;
+  return {
+    name,
+    parent: loaded.tree.parentOf(name),
+    rules: hasRules ? await fileOf4(runtime, teamRules) : void 0,
+    config: await fileOf4(runtime, config),
+    context: { ruleConflicts, budget: Object.fromEntries(ACCOUNT_BUDGET_KEYS.map((key) => [key, budget2[key]])) }
+  };
+}
+function unreadAboveLines(teams, loaded) {
+  return teams.flatMap(({ name }) => {
+    const parent = loaded.tree.node(name)?.parent;
+    return parent === void 0 || loaded.tree.parentOf(name) !== void 0 ? [] : [`ABOVE ${parent}: the team above ${name} has no config that loads, so its rules and week keys stay behind`];
+  });
+}
 function rootsOf(runtime, loaded, projects) {
   const roots = [
     { name: "kitHome", path: resolveKitHome(runtime.env, runtime.userHome) },
@@ -132671,8 +133982,12 @@ async function readTeam2(runtime, name, paths, config, parent) {
   const snapshot = await teamRegister(runtime, paths, config).snapshot();
   return { team: { name, parent, folder: paths.home, inventory, files: files2 }, links: walked2.links, highestId: taskNumber(snapshot.state.nextId) - 1 };
 }
-function planLines3(plan2, out, reads2, hosts2, highestId, writes) {
-  const all = [...plan2.files, ...plan2.hostFiles];
+function aboveLine2(team2) {
+  const files2 = team2.files.length === 0 ? "nothing" : team2.files.map((file2) => file2.path).join(", ");
+  return `ABOVE ${team2.name}: ${files2} in; the team itself stays on this machine`;
+}
+function planLines3(plan2, out, reads2, hosts2, unreadAbove, highestId, writes) {
+  const all = [...plan2.files, ...plan2.hostFiles, ...plan2.above.flatMap((team2) => team2.files)];
   const tokens2 = [...new Set(all.flatMap((file2) => [...file2.tokens.keys()]))].sort();
   const bytes2 = all.reduce((sum5, file2) => sum5 + file2.size, 0);
   const binary = plan2.files.filter((file2) => file2.text === void 0).length;
@@ -132688,6 +134003,8 @@ function planLines3(plan2, out, reads2, hosts2, highestId, writes) {
     }),
     ...plan2.hostFolders.map((folder) => `HOST ${folder.place}: ${folder.files} file(s) in; left out: skipped ${folder.skipped}`),
     ...hosts2.notices,
+    ...plan2.above.map(aboveLine2),
+    ...unreadAbove,
     ...[...reads2.flatMap(({ links }) => links), ...hosts2.links].map((link2) => `LINK ${link2}: a link, never followed or copied`),
     `TOKENS ${tokens2.length === 0 ? "none" : tokens2.join(", ")}`,
     `HIGHEST ID ${highestId === 0 ? "none" : `T${highestId}`}`,
@@ -132758,10 +134075,17 @@ async function teamExport(args, runtime) {
   const reads2 = [];
   const patterns = /* @__PURE__ */ new Set();
   const envNames = /* @__PURE__ */ new Set();
-  for (const { name, found: found2 } of chosen) {
+  const staying = teamsAbove(chosen, loaded);
+  for (const { found: found2 } of [...chosen, ...staying]) {
     found2.config.register.secretPatterns.forEach((pattern) => patterns.add(pattern));
     found2.config.secretGuard.envNames.forEach((envName) => envNames.add(envName));
+  }
+  for (const { name, found: found2 } of chosen) {
     reads2.push(await readTeam2(runtime, name, found2.kit.paths, found2.config, loaded.tree.parentOf(name)));
+  }
+  const above = [];
+  for (const team2 of staying) {
+    above.push(await readAbove(runtime, team2, loaded));
   }
   const highestId = Math.max(0, ...reads2.map((read6) => read6.highestId));
   const scope = moveScopeOf(runtime.userHome, chosen.map(({ name, found: found2 }) => ({ team: name, folder: found2.kit.paths.home, config: found2.config })));
@@ -132769,6 +134093,7 @@ async function teamExport(args, runtime) {
   const plan2 = planExport({
     teams: reads2.map((read6) => read6.team),
     hostFolders: hosts2.folders,
+    above,
     roots: rootsOf(runtime, loaded, scope.projects),
     platform: runtime.platform,
     namings: hostFolderNamings(runtime),
@@ -132779,7 +134104,7 @@ async function teamExport(args, runtime) {
     highestId
   });
   const writes = args.switches.has(WRITE_SWITCH);
-  planLines3(plan2, out, reads2, hosts2, highestId, writes).forEach((line) => runtime.out.stdout(line));
+  planLines3(plan2, out, reads2, hosts2, unreadAboveLines([...chosen, ...staying], loaded), highestId, writes).forEach((line) => runtime.out.stdout(line));
   if (plan2.unusedSkips.length > 0) {
     throw new RefusedError(`--skip or --skip-file names no file of the teams exported: ${plan2.unusedSkips.join(", ")}; check the path`);
   }
@@ -132815,6 +134140,7 @@ var SHA2568;
 var init_team_export = __esm({
   "plugins/teamrig/dist/cli/commands/team-export.js"() {
     "use strict";
+    init_types();
     init_guards();
     init_home();
     init_folder_walk();
@@ -132990,8 +134316,8 @@ function planTeamDetach(team2, tree, choices) {
   });
 }
 function listed2(ids) {
-  const shown7 = ids.slice(0, LISTED_IDS).join(", ");
-  return ids.length > LISTED_IDS ? `${shown7} and ${ids.length - LISTED_IDS} more` : shown7;
+  const shown8 = ids.slice(0, LISTED_IDS).join(", ");
+  return ids.length > LISTED_IDS ? `${shown8} and ${ids.length - LISTED_IDS} more` : shown8;
 }
 function detachLines(plan2) {
   const { team: team2, detached } = plan2;
@@ -133213,6 +134539,59 @@ function hostFilesOf(value) {
   }
   return ok5(files2);
 }
+function aboveFilesOf(value, place) {
+  if (!Array.isArray(value)) {
+    return fail5(`"above" holds ${place} with no list of files`);
+  }
+  const files2 = [];
+  for (const entry of value) {
+    const path = isRecord(entry) ? stringField(entry, "path") : void 0;
+    if (!isRecord(entry) || path !== ABOVE_RULES && path !== ABOVE_CONTEXT) {
+      return fail5(`"above" holds a file of ${place} that is neither ${ABOVE_RULES} nor ${ABOVE_CONTEXT}`);
+    }
+    if (files2.some((file2) => file2.path === path)) {
+      return fail5(`"above" names file ${path} of ${place} twice`);
+    }
+    const size = entry["size"];
+    const sha2562 = stringField(entry, "sha256");
+    if (!isNonNegativeInteger(size) || sha2562 === void 0 || !SHA2569.test(sha2562)) {
+      return fail5(`file ${path} of ${place} has no size or sha256`);
+    }
+    files2.push({ path, size, sha256: sha2562 });
+  }
+  return ok5(files2);
+}
+function aboveOf(value, teams) {
+  if (value === void 0) {
+    return ok5([]);
+  }
+  if (!Array.isArray(value)) {
+    return fail5('"above" is no list of teams');
+  }
+  const above = [];
+  for (const entry of value) {
+    const name = isRecord(entry) ? stringField(entry, "name") : void 0;
+    if (!isRecord(entry) || name === void 0 || !ID_PATTERN.test(name)) {
+      return fail5(`"above" holds an entry with no team id (${ID_RULE})`);
+    }
+    const parent = entry["parent"];
+    if (parent !== void 0 && (typeof parent !== "string" || !ID_PATTERN.test(parent))) {
+      return fail5(`"above" holds team ${name}, whose "parent" is no team id (${ID_RULE})`);
+    }
+    if (teams.some((team2) => team2.name === name)) {
+      return fail5(`"above" names team ${name}, which "teams" holds`);
+    }
+    if (above.some((team2) => team2.name === name)) {
+      return fail5(`"above" names team ${name} twice`);
+    }
+    const files2 = aboveFilesOf(entry["files"], bundleAboveFolder(name));
+    if (!files2.ok) {
+      return files2;
+    }
+    above.push({ name, parent, files: files2.value });
+  }
+  return ok5(above);
+}
 function parseBundleManifest(format2, manifest) {
   const refused19 = (problem) => fail5(`${BUNDLE_MANIFEST}: ${problem}`);
   const teams = teamsOf(manifest["teams"]);
@@ -133235,8 +134614,21 @@ function parseBundleManifest(format2, manifest) {
   if (!hostFiles.ok) {
     return refused19(hostFiles.problem);
   }
+  const above = aboveOf(manifest["above"], teams.value);
+  if (!above.ok) {
+    return refused19(above.problem);
+  }
   const writer = stringField(manifest, WRITER_FIELD);
-  return ok5({ format: format2, writer, teams: teams.value, highestId, tokens: [...tokens2], files: files2.value, hostFiles: hostFiles.value });
+  return ok5({
+    format: format2,
+    writer,
+    teams: teams.value,
+    highestId,
+    tokens: [...tokens2],
+    files: files2.value,
+    hostFiles: hostFiles.value,
+    above: above.value
+  });
 }
 var DEVICE_NAME3, REFUSED_CHARACTER, SHA2569;
 var init_bundle_manifest = __esm({
@@ -133556,8 +134948,8 @@ function checkParentSupplies(input, refuse5) {
     for (const key of dropped.filter((name) => !keys.some((supplied) => supplied.key === name))) {
       refuse5(`--drop-keys ${team2.name}=${suppliedKeyPath(key)}`, `is no key ${team2.name} sets that ${team2.parent} would supply`);
     }
-    const alone = new Set(parseConfig(record).issues.map((issue) => `${issue.path}: ${issue.message}`));
-    for (const issue of parseConfig(withoutBudgetKeys(record, dropped), above).issues.filter((found2) => !alone.has(`${found2.path}: ${found2.message}`))) {
+    const before = new Set(parseConfig(record, input.budgetsBefore.get(team2.name)).issues.map((issue) => `${issue.path}: ${issue.message}`));
+    for (const issue of parseConfig(withoutBudgetKeys(record, dropped), above).issues.filter((found2) => !before.has(`${found2.path}: ${found2.message}`))) {
       refuse5(`team ${team2.name}`, `under ${team2.parent} its config would not read at ${issue.path}: ${issue.message}`);
     }
     return keys.length === 0 ? [] : [{ team: team2.name, parent: team2.parent, keys }];
@@ -133606,6 +134998,32 @@ function recordsOf(plan2, refuse5) {
   }
   return records;
 }
+function isOfContext(path) {
+  return /^(budget|ruleConflicts)\b/.test(path);
+}
+function aboveContextsOf(plan2, schema, refuse5) {
+  const contexts = /* @__PURE__ */ new Map();
+  for (const { name, context } of plan2.above) {
+    if (context === void 0) {
+      continue;
+    }
+    const at2 = bundleAbovePath(name, ABOVE_CONTEXT);
+    const record = parseObject(context);
+    if (record === void 0) {
+      refuse5(at2, "is no JSON object");
+      continue;
+    }
+    for (const key of unknownConfigKeys(schema, record)) {
+      refuse5(at2, `sets ${key}, a key this teamrig's config schema does not describe`);
+    }
+    const parsed15 = parseConfig(record);
+    for (const issue of [...parsed15.issues, ...parsed15.warnings].filter(({ path }) => isOfContext(path))) {
+      refuse5(at2, `${issue.path}: ${issue.message}`);
+    }
+    contexts.set(name, parsed15.config);
+  }
+  return contexts;
+}
 function checkConfig(team2, record, above, schema, refuse5) {
   const at2 = bundleFilePath(team2.name, CONFIG_PATH);
   for (const key of unknownConfigKeys(schema, record)) {
@@ -133624,7 +135042,7 @@ function checkConfig(team2, record, above, schema, refuse5) {
   }
   return parsed15.config;
 }
-function checkConfigs(input, refuse5) {
+function checkConfigs(input, contexts, refuse5) {
   const records = recordsOf(input.plan, refuse5);
   const byName3 = new Map(input.plan.teams.map((team2) => [team2.name, team2]));
   const checked2 = /* @__PURE__ */ new Map();
@@ -133635,9 +135053,10 @@ function checkConfigs(input, refuse5) {
       return done2;
     }
     const parent = team2.bundleParent === void 0 ? void 0 : byName3.get(team2.bundleParent);
-    const above = parent === void 0 ? void 0 : visit(parent, depth + 1)?.config.budget;
-    const config = checkConfig(team2, record, above, input.schema, refuse5);
-    const imported2 = { team: team2.name, config, record, gatedKeys: gatedKeysOf(record) };
+    const left = team2.bundleParent === void 0 ? void 0 : contexts.get(team2.bundleParent);
+    const budgetAbove = parent === void 0 ? left?.budget : visit(parent, depth + 1)?.config.budget;
+    const config = checkConfig(team2, record, budgetAbove, input.schema, refuse5);
+    const imported2 = { team: team2.name, config, record, budgetAbove, gatedKeys: gatedKeysOf(record) };
     checked2.set(team2.name, imported2);
     return imported2;
   };
@@ -133666,23 +135085,30 @@ async function tasksOf2(plan2, configs, refuse5) {
   return tasks;
 }
 function ancestorsOf(team2, plan2) {
-  const byName3 = new Map(plan2.teams.map((planned3) => [planned3.name, planned3]));
+  const parents = new Map([
+    ...plan2.above.map(({ name, parent }) => [name, parent]),
+    ...plan2.teams.map(({ name, bundleParent }) => [name, bundleParent])
+  ]);
   const above = [];
-  let at2 = team2.bundleParent === void 0 ? void 0 : byName3.get(team2.bundleParent);
-  while (at2 !== void 0 && !above.includes(at2)) {
+  let at2 = team2.bundleParent;
+  while (at2 !== void 0 && parents.has(at2) && !above.includes(at2)) {
     above.unshift(at2);
-    at2 = at2.bundleParent === void 0 ? void 0 : byName3.get(at2.bundleParent);
+    at2 = parents.get(at2);
   }
   return above;
 }
 function rulesAboveOf(above, plan2) {
   return above.flatMap((ancestor) => {
-    const file2 = plan2.files.find((planned3) => planned3.team === ancestor.name && planned3.path === RULES_PATH);
-    return file2?.text === void 0 ? [] : [{ ancestor: ancestor.name, path: file2.target, text: file2.text }];
+    const file2 = plan2.files.find((planned3) => planned3.team === ancestor && planned3.path === RULES_PATH);
+    if (file2?.text !== void 0) {
+      return [{ ancestor, path: file2.target, text: file2.text }];
+    }
+    const left = plan2.above.find(({ name }) => name === ancestor)?.rules;
+    return left === void 0 ? [] : [{ ancestor, path: bundleAbovePath(ancestor, ABOVE_RULES), text: left }];
   });
 }
-function keptAboveOf(above, configs) {
-  return above.flatMap((ancestor) => (configs.get(ancestor.name)?.config.ruleConflicts ?? []).map((rule) => ({ ...rule, team: ancestor.name })));
+function keptAboveOf(above, keptOf3) {
+  return above.flatMap((ancestor) => keptOf3(ancestor).map((rule) => ({ ...rule, team: ancestor })));
 }
 function elsewhereOf(team2, tasks) {
   const elsewhere = /* @__PURE__ */ new Map();
@@ -133696,9 +135122,10 @@ function elsewhereOf(team2, tasks) {
   }
   return elsewhere;
 }
-function checkDetaches(input, configs, tasks, refuse5) {
+function checkDetaches(input, configs, contexts, tasks, refuse5) {
   const { plan: plan2 } = input;
   const byTeam = new Map(configs.map((config) => [config.team, config]));
+  const keptOf3 = (team2) => (byTeam.get(team2)?.config ?? contexts.get(team2))?.ruleConflicts ?? [];
   const madeRoot = plan2.teams.filter((team2) => team2.madeRoot && byTeam.has(team2.name));
   return madeRoot.flatMap((team2) => {
     const imported2 = byTeam.get(team2.name);
@@ -133716,7 +135143,7 @@ function checkDetaches(input, configs, tasks, refuse5) {
     };
     const tree = {
       rulesAbove: rulesAboveOf(above, plan2),
-      keptAbove: keptAboveOf(above, byTeam),
+      keptAbove: keptAboveOf(above, keptOf3),
       tasks: own,
       elsewhere: elsewhereOf(team2.name, tasks),
       highest: plan2.highestId
@@ -133743,13 +135170,15 @@ async function checkImport(input) {
     refusals.push({ subject, reason });
   };
   binaryTextFilesOf(input.plan, refuse5);
-  const configs = checkConfigs(input, refuse5);
+  const contexts = aboveContextsOf(input.plan, input.schema, refuse5);
+  const configs = checkConfigs(input, contexts, refuse5);
   const tasks = await tasksOf2(input.plan, configs, refuse5);
-  const detaches = checkDetaches(input, configs, tasks, refuse5);
+  const detaches = checkDetaches(input, configs, contexts, tasks, refuse5);
   const supplies = checkParentSupplies({
     plan: input.plan,
     records: new Map(configs.map((config) => [config.team, config.record])),
     detaches,
+    budgetsBefore: new Map(configs.map((config) => [config.team, config.budgetAbove])),
     budgetsHere: input.budgetsHere ?? /* @__PURE__ */ new Map(),
     drops: input.drops ?? /* @__PURE__ */ new Map()
   }, refuse5);
@@ -133841,7 +135270,8 @@ function pathRules3(platform) {
 function checkEntries(input, refuse5) {
   const listed5 = /* @__PURE__ */ new Set([
     ...input.manifest.files.map((file2) => bundleFilePath(file2.team, file2.path)),
-    ...input.manifest.hostFiles.map((file2) => bundleHostFilePath(file2.host, file2.kind, file2.project, file2.path))
+    ...input.manifest.hostFiles.map((file2) => bundleHostFilePath(file2.host, file2.kind, file2.project, file2.path)),
+    ...input.manifest.above.flatMap((team2) => team2.files.map((file2) => bundleAbovePath(team2.name, file2.path)))
   ]);
   const entries = /* @__PURE__ */ new Map();
   for (const entry of input.entries) {
@@ -133962,10 +135392,8 @@ function leftRefusals(resolved2, at2) {
     }))
   ];
 }
-function planFiles(input, entries, tokens2, refuse5) {
+function planFiles(input, entries, paths, left, refuse5) {
   const rules2 = pathRules3(input.platform);
-  const paths = new Map(tokens2.map((token) => [token.name, token.path]));
-  const left = new LeftAsWritten();
   const files2 = [];
   for (const file2 of input.manifest.files) {
     const at2 = bundleFilePath(file2.team, file2.path);
@@ -133978,10 +135406,23 @@ function planFiles(input, entries, tokens2, refuse5) {
     const target = rules2.join(input.folderOf(file2.team), ...file2.path.split("/"));
     files2.push({ team: file2.team, path: file2.path, target, text: resolved2.text, bytes: resolved2.bytes, size: resolved2.size, sha256: resolved2.sha256 });
   }
-  for (const refusal2 of left.refusals()) {
-    refuse5(refusal2.subject, refusal2.reason);
-  }
   return files2;
+}
+function planAbove2(input, entries, paths, left, refuse5) {
+  return input.manifest.above.map((team2) => {
+    const texts = /* @__PURE__ */ new Map();
+    for (const file2 of team2.files) {
+      const at2 = bundleAbovePath(team2.name, file2.path);
+      const resolved2 = resolvedTextEntry(entries, at2, file2, paths, input.platform, input.namings);
+      if ("problem" in resolved2) {
+        refuse5(at2, resolved2.problem);
+        continue;
+      }
+      left.add(resolved2, at2);
+      texts.set(file2.path, resolved2.text);
+    }
+    return { name: team2.name, parent: team2.parent, rules: texts.get(ABOVE_RULES), context: texts.get(ABOVE_CONTEXT) };
+  });
 }
 function planImport(input) {
   const refusals = [];
@@ -133991,8 +135432,14 @@ function planImport(input) {
   const entries = checkEntries(input, refuse5);
   const teams = planTeams(input, refuse5);
   const tokens2 = planTokens(input, refuse5);
-  const files2 = planFiles(input, entries, tokens2, refuse5);
-  return { teams, files: files2, tokens: tokens2, refusals, highestId: input.manifest.highestId };
+  const paths = new Map(tokens2.map((token) => [token.name, token.path]));
+  const left = new LeftAsWritten();
+  const files2 = planFiles(input, entries, paths, left, refuse5);
+  const above = planAbove2(input, entries, paths, left, refuse5);
+  for (const refusal2 of left.refusals()) {
+    refuse5(refusal2.subject, refusal2.reason);
+  }
+  return { teams, files: files2, above, tokens: tokens2, refusals, highestId: input.manifest.highestId };
 }
 var LeftAsWritten;
 var init_import_plan = __esm({
@@ -134732,6 +136179,10 @@ function hostLines(hosts2) {
   }
   return [...counts2].map(([line, count4]) => `${line}: ${count4} file(s)`);
 }
+function aboveLine3({ name, rules: rules2, context }) {
+  const held3 = [...rules2 === void 0 ? [] : ["rules"], ...context === void 0 ? [] : ["kept rules and week keys"]];
+  return `ABOVE ${name}: stayed behind; the bundle holds ${held3.length === 0 ? "nothing of it" : `its ${held3.join(", ")}`}`;
+}
 function importLines(dir, manifest, plan2, checks, hosts2, markers, writes = false) {
   const bytes2 = plan2.files.reduce((sum5, file2) => sum5 + file2.size, 0);
   const writer = manifest.writer === void 0 ? "" : `, written by teamrig ${manifest.writer}`;
@@ -134740,6 +136191,7 @@ function importLines(dir, manifest, plan2, checks, hosts2, markers, writes = fal
     ...writes ? [] : ["DRY RUN nothing is written"],
     `BUNDLE ${dir}: format ${manifest.format}${writer}; ${plan2.files.length} file(s), ${bytes2} byte(s); highest id ${highest}`,
     ...plan2.teams.map((team2) => `TEAM ${team2.name}: ${placeOf4(team2)}, into ${team2.folder}`),
+    ...plan2.above.map(aboveLine3),
     ...plan2.tokens.map((token) => `TOKEN ${token.name} = ${token.path} (${token.from})`),
     ...hostLines(hosts2),
     ...markerLines(markers.steps),
@@ -134849,7 +136301,7 @@ async function teamImport(args, runtime) {
   }
   if (writes) {
     const writesOfTeams = importWrites({ plan: plan2, checks, hostFiles: hosts2.files, manifestSha256: sha2562, at: now.toISOString(), by: importedByOf(caller) });
-    await writeTeams(runtime, kitHome, join153(kitHome, STAGING_FOLDER, stampOf(now)), plan2, writesOfTeams);
+    await writeTeams(runtime, kitHome, join153(kitHome, STAGING_FOLDER, stampOf2(now)), plan2, writesOfTeams);
     await writeHosts(runtime, plan2, hosts2);
     await writeMarkers(runtime, markers);
   }
@@ -134867,7 +136319,7 @@ async function writeMarkers(runtime, markers) {
 function importedByOf(caller) {
   return caller.kind === "lead" ? { kind: "session", id: caller.id } : { kind: "owner" };
 }
-function stampOf(now) {
+function stampOf2(now) {
   return now.toISOString().replace(/[:.]/g, "-");
 }
 async function writeTeams(runtime, home, staging, plan2, writes) {
@@ -134926,7 +136378,7 @@ var init_team_import = __esm({
     init_move_caller();
     init_runtime();
     init_tree3();
-    init_config3();
+    init_config2();
     ROOT_WORD = "root";
     KEY_JOIN = "+";
     SHA256_PATTERN2 = /^[0-9a-f]{64}$/;
@@ -135995,7 +137447,7 @@ async function scorecard(args, runtime) {
   const result2 = await scanTranscripts({
     source: runtime.transcripts,
     reader: transcriptsOf(runtime),
-    toolCall: toolCallIfShaped(runtime),
+    toolCall: toolCallOf(runtime),
     store: new ScorecardStore(runtime.files, kit2.paths.skillsScorecard),
     clock: runtime.clock
   }, {
@@ -136248,12 +137700,12 @@ async function countMemoryReads(deps, scan4) {
       budget2 -= batch.bytes;
       bytesRead += batch.bytes;
       for (const raw of batch.lines) {
-        const line = transcriptLineOf(deps.reader, raw);
+        const line = transcriptLineOf(deps.reader, raw, deps.toolCall);
         if (line?.kind !== "call" || line.at !== void 0 && line.at < scan4.since) {
           continue;
         }
         for (const tool of line.tools) {
-          const name = tool.path === void 0 || kindOf2(tool) !== "read" ? void 0 : byKey2.get(pathKey(tool.path, scan4.platform));
+          const name = tool.path === void 0 || kindOf3(tool) !== "read" ? void 0 : byKey2.get(pathKey(tool.path, scan4.platform));
           if (name !== void 0) {
             counts2.set(name, (counts2.get(name) ?? 0) + 1);
           }
@@ -136369,7 +137821,7 @@ async function memoryAudit(args, runtime) {
   }
   const files2 = await memoryFiles2(runtime, folder, indexPath);
   const now = runtime.clock.now();
-  const reads2 = await countMemoryReads({ source: runtime.transcripts, reader: transcriptsOf(runtime), sessions: sessionTranscriptsOf(runtime) }, { folder, files: files2.map((file2) => file2.name), since: now - days2 * MS_PER_DAY3, maxBytes: MEMORY_SCAN_MAX_BYTES, platform: runtime.platform });
+  const reads2 = await countMemoryReads({ source: runtime.transcripts, reader: transcriptsOf(runtime), toolCall: toolCallOf(runtime), sessions: sessionTranscriptsOf(runtime) }, { folder, files: files2.map((file2) => file2.name), since: now - days2 * MS_PER_DAY3, maxBytes: MEMORY_SCAN_MAX_BYTES, platform: runtime.platform });
   const report4 = auditMemory({
     files: files2,
     index: await runtime.files.read(indexPath),
@@ -136638,9 +138090,9 @@ async function targetOf3(runtime, text3, access) {
 }
 async function wakeLine(runtime, target, to, text3) {
   const { config } = target.team;
-  const shown7 = target.names.session(to);
+  const shown8 = target.names.session(to);
   const problem = await postUrgentLine(runtime, target.kit, config, { to, from: config.register.ownerSource, text: text3 });
-  runtime.out.stderr(problem === void 0 ? `NOTE ${shown7} has an inbox line that wakes its idle tab: ${text3}` : `WARN ${shown7} was not woken: ${problem}`);
+  runtime.out.stderr(problem === void 0 ? `NOTE ${shown8} has an inbox line that wakes its idle tab: ${text3}` : `WARN ${shown8} was not woken: ${problem}`);
 }
 function ownerNoteLine(owner, task, note) {
   return `${owner}'s Note on ${task}: ${note}`;
@@ -136678,8 +138130,8 @@ async function ownerNote(args, runtime) {
     if (task.status === "in-progress") {
       await wakeLine(runtime, target, task.owner, text3);
     } else {
-      const shown7 = names2.session(task.owner);
-      await tellLine(runtime, team2, owner, task.owner, text3, `${shown7} was not told of ${owner}'s Note`, shown7);
+      const shown8 = names2.session(task.owner);
+      await tellLine(runtime, team2, owner, task.owner, text3, `${shown8} was not told of ${owner}'s Note`, shown8);
     }
   }
   return code;
@@ -136788,9 +138240,9 @@ async function ownerLater2(args, runtime) {
   if (written3.ok) {
     const { task } = written3.value;
     const owner = team2.config.register.ownerSource;
-    const shown7 = names2.session(task.owner);
+    const shown8 = names2.session(task.owner);
     const line = ownerLaterLine(owner, names2.task(task.id), storedText(until, team2.zone));
-    await tellLine(runtime, team2, owner, task.owner, line, `${shown7} was not told ${owner} put off ${names2.task(task.id)}`, shown7);
+    await tellLine(runtime, team2, owner, task.owner, line, `${shown8} was not told ${owner} put off ${names2.task(task.id)}`, shown8);
     await endDailyIfAnswered(runtime, { kind: "owner" });
   }
   return code;
@@ -136830,10 +138282,42 @@ function entryOf10(file2, name) {
   const hosts2 = file2["terminalHosts"];
   return isRecord(hosts2) && Object.hasOwn(hosts2, name) ? hosts2[name] : void 0;
 }
-function plain2(pin) {
+function programOf6(pin) {
   return "path" in pin ? { path: pin.path, sha256: pin.sha256, args: pin.args } : { manifest: pin.manifest, sha256: pin.sha256, args: pin.args };
 }
-function shown5(version) {
+function secretEnvOf(pin) {
+  return pin.secretEnv ?? [];
+}
+function plain2(pin) {
+  const secretEnv = secretEnvOf(pin);
+  return { ...programOf6(pin), ...secretEnv.length === 0 ? {} : { secretEnv } };
+}
+function sameNames2(one, other) {
+  const key = (names2) => [...new Set(names2.map((name) => name.toUpperCase()))].sort().join(" ");
+  return key(one) === key(other);
+}
+function shownName(name) {
+  return printable(JSON.stringify(name.length > SHOWN_NAME_LENGTH ? `${name.slice(0, SHOWN_NAME_LENGTH)}...` : name));
+}
+function listedOf2(serves, relied) {
+  if (serves.kind === "failed") {
+    return { names: [], drops: [] };
+  }
+  const { taken: taken2, dropped } = takenSecretEnv(serves.secretEnv ?? [], relied);
+  const drops = DROP_REASONS.flatMap(([why, reason]) => {
+    const names2 = dropped.filter((drop) => drop.why === why).map((drop) => drop.name);
+    if (names2.length === 0) {
+      return [];
+    }
+    const more = names2.length > SHOWN_NAMES ? ` and ${names2.length - SHOWN_NAMES} more` : "";
+    return [`${names2.slice(0, SHOWN_NAMES).map(shownName).join(", ")}${more}: ${reason}`];
+  });
+  return { names: taken2, drops: [...drops, ...serves.secretEnvUnread === void 0 ? [] : [serves.secretEnvUnread]] };
+}
+function settled(plan2, listed5) {
+  return plan2.move === "back" || listed5.names.length === 0 ? plan2 : { ...plan2, next: { ...plan2.next, secretEnv: listed5.names } };
+}
+function shown6(version) {
   const { pin } = version;
   return "path" in pin ? `sha256 ${shortSha(pin.sha256)}` : `${version.version ?? "version unknown"}  manifest ${shortSha(pin.sha256)}`;
 }
@@ -136849,9 +138333,18 @@ function filesLine(before, after) {
   const counts2 = `${count4((was, now) => was && now)} changed, ${count4((was, now) => !was && now)} added, ${count4((was, now) => was && !now)} removed`;
   return paths.length === 0 ? counts2 : `${counts2} (${named2(paths)})`;
 }
-function compareLines(plan2, serves) {
+function secretEnvLines(plan2, listed5) {
+  const [was, now] = [secretEnvOf(plan2.before.pin), secretEnvOf(plan2.next)];
+  const said3 = (names2) => names2.length === 0 ? "nothing" : names2.join(" ");
+  const lines4 = was.length === 0 && now.length === 0 ? [] : [`  hides   ${said3(now)}${sameNames2(was, now) ? "" : ` (pinned: ${said3(was)})`}`];
+  if (plan2.move === "new") {
+    return [...lines4, ...listed5.drops.map((drop) => `  drops   ${drop}`)];
+  }
+  return sameNames2(now, listed5.names) ? lines4 : [...lines4, `  asks    ${said3(listed5.names)}; the pin before goes back with its own list`];
+}
+function compareLines(plan2, serves, listed5) {
   const files2 = filesLine(plan2.before, plan2.after);
-  const lines4 = [plan2.name, `  pinned  ${shown5(plan2.before)}`, `  ${plan2.move === "new" ? "new   " : "back  "}  ${shown5(plan2.after)}`];
+  const lines4 = [plan2.name, `  pinned  ${shown6(plan2.before)}`, `  ${plan2.move === "new" ? "new   " : "back  "}  ${shown6(plan2.after)}`];
   if (files2 !== void 0) {
     lines4.push(`  files   ${files2}`);
   }
@@ -136863,19 +138356,24 @@ function compareLines(plan2, serves) {
   const interfaces = serves.interfaces.length === 0 ? "no interface" : `interface ${serves.interfaces.join(", ")}`;
   lines4.push(`  speaks  ${interfaces}; ${KIT_NAME} needs ${INTERFACE_MAJOR}.x: ${serves.compatible ? "compatible" : "incompatible"}`);
   lines4.push(`  serves  ${serves.requests.length === 0 ? "nothing" : serves.requests.join(" ")}`);
-  return lines4;
+  return [...lines4, ...secretEnvLines(plan2, listed5)];
 }
 async function planNew(runtime, dir, name, pin) {
-  const found2 = await runtime.terminalHosts.found(plain2(pin));
+  const found2 = await runtime.terminalHosts.found(programOf6(pin));
   if (found2.kind === "refused") {
     throw new RefusedError(`${name} cannot be pinned: ${found2.why}`);
   }
   const after = found2.version;
-  if (after.pin.sha256 === pin.sha256 && pin.staged !== true) {
-    throw new RefusedError(`${name} is pinned to its files as they are now (${shown5(after)}); nothing to pin`);
-  }
-  const previous = after.pin.sha256 === pin.sha256 ? pin.previous : plain2(pin);
-  return { name, move: "new", before: await runtime.terminalHosts.pinned(dir, plain2(pin)), after, next: { ...after.pin, ...previous === void 0 ? {} : { previous } } };
+  const sameVersion = after.pin.sha256 === pin.sha256;
+  const previous = sameVersion ? pin.previous : plain2(pin);
+  return {
+    name,
+    move: "new",
+    before: await runtime.terminalHosts.pinned(dir, plain2(pin)),
+    after,
+    next: { ...after.pin, ...previous === void 0 ? {} : { previous } },
+    sameFiles: sameVersion && pin.staged !== true
+  };
 }
 async function planBack(runtime, dir, name, pin) {
   const { previous } = pin;
@@ -136888,18 +138386,23 @@ async function planBack(runtime, dir, name, pin) {
     move: "back",
     before: await terminalHosts.pinned(dir, plain2(pin)),
     after: await terminalHosts.pinned(dir, previous),
-    next: { ...previous, staged: true, previous: plain2(pin) }
+    next: { ...previous, staged: true, previous: plain2(pin) },
+    sameFiles: false
   };
 }
 function pinRefusal(plan2, serves) {
   if (serves.kind === "failed") {
     return `${plan2.name} is not pinned: ${plan2.move === "new" ? "the new version" : "the kept copy"} did not answer for its capabilities`;
   }
-  return serves.compatible ? void 0 : `${plan2.name} is not pinned: it speaks no interface of ${INTERFACE_MAJOR}.x`;
+  if (!serves.compatible) {
+    return `${plan2.name} is not pinned: it speaks no interface of ${INTERFACE_MAJOR}.x`;
+  }
+  const nothingNew = plan2.sameFiles && sameNames2(secretEnvOf(plan2.before.pin), secretEnvOf(plan2.next));
+  return nothingNew ? `${plan2.name} is pinned to its files as they are now (${shown6(plan2.after)}); nothing to pin` : void 0;
 }
 function pinJson(pin) {
-  const { args, ...named5 } = plain2(pin);
-  return args.length === 0 ? named5 : { ...named5, args: [...args] };
+  const { args, secretEnv, ...named5 } = plain2(pin);
+  return { ...named5, ...args.length === 0 ? {} : { args: [...args] }, ...secretEnv === void 0 ? {} : { secretEnv: [...secretEnv] } };
 }
 function entryJson(pin) {
   return { ...pinJson(pin), ...pin.staged === true ? { staged: true } : {}, ...pin.previous === void 0 ? {} : { previous: pinJson(pin.previous) } };
@@ -136940,14 +138443,16 @@ async function ownerPin(args, runtime) {
     throw new UsageError(`"${name}" is no host in terminalHosts; ${known.length === 0 ? "the team pins none" : `one of: ${known.join(", ")}`}`);
   }
   const dir = terminalHostsDir(kit2.paths.kitHome, team2);
-  const plan2 = await (back ? planBack : planNew)(runtime, dir, name, pin);
-  const serves = await runtime.terminalHosts.serves(dir, plan2.next);
-  compareLines(plan2, serves).forEach((line) => runtime.out.stdout(line));
+  const planned3 = await (back ? planBack : planNew)(runtime, dir, name, pin);
+  const serves = await runtime.terminalHosts.serves(dir, planned3.next);
+  const listed5 = listedOf2(serves, await neededVariablesOf(runtime));
+  const plan2 = settled(planned3, listed5);
+  compareLines(plan2, serves, listed5).forEach((line) => runtime.out.stdout(line));
   const refusal2 = pinRefusal(plan2, serves);
   if (refusal2 !== void 0) {
     throw new RefusedError(refusal2);
   }
-  const target = plan2.after.version ?? shown5(plan2.after);
+  const target = plan2.after.version ?? shown6(plan2.after);
   if (preview2) {
     runtime.out.stdout(`PREVIEW nothing pinned; run \`${KIT_NAME} owner pin ${name}${back ? " --rollback" : ""}\` to ${back ? "go back to" : "pin"} ${target}.`);
     return EXIT.ok;
@@ -136956,19 +138461,30 @@ async function ownerPin(args, runtime) {
   runtime.out.stdout(`PINNED ${name} ${target}${back ? ", the pin before" : ""}; the old config is at ${backup2}`);
   return EXIT.ok;
 }
-var PIN_BACKUP_NAME;
+var PIN_BACKUP_NAME, SHOWN_NAMES, SHOWN_NAME_LENGTH, DROP_REASONS;
 var init_owner_pin = __esm({
   "plugins/teamrig/dist/cli/commands/owner-pin.js"() {
     "use strict";
     init_terminal_host_pins();
     init_guards();
     init_home();
+    init_printable();
+    init_secret_env_limits();
+    init_secret_env();
     init_version2();
     init_args();
     init_kit();
     init_runtime();
+    init_secret_env2();
     init_owner2();
     PIN_BACKUP_NAME = "config.owner-pin";
+    SHOWN_NAMES = 5;
+    SHOWN_NAME_LENGTH = 40;
+    DROP_REASONS = [
+      ["name", `no variable name of at most ${SECRET_ENV_LIMITS.nameLength} letters, digits and _`],
+      ["needed", `the system, ${KIT_NAME} or an AI CLI needs it`],
+      ["count", `past the ${SECRET_ENV_LIMITS.names} a host may list`]
+    ];
   }
 });
 
@@ -136993,7 +138509,7 @@ async function ownerWake(args, runtime) {
   const kit2 = await openKit(runtime, team2);
   const { config, roster } = await teamOf2(runtime, kit2, "write");
   const id = sessionIdOf4(roster, address.session);
-  const shown7 = `${roster.nameOf(id) ?? id} (session ${namesOf7(team2 === found2.team ? void 0 : team2).session(id)})`;
+  const shown8 = `${roster.nameOf(id) ?? id} (session ${namesOf7(team2 === found2.team ? void 0 : team2).session(id)})`;
   const project = await sessionProjectOf(runtime, config, id, args.flags.get("project"), found2.from);
   const running = await runningSessionOf(runtime, kit2.paths, roster.ids, id);
   if (running === void 0) {
@@ -137001,20 +138517,20 @@ async function ownerWake(args, runtime) {
     return printOpenResult(runtime, await openSession(runtime, kit2, config, roster, { team: team2, id, project, terminal, asked: false, focus: await tabFocusOf(runtime) }));
   }
   if (!config.wake.enabled) {
-    throw new RefusedError(`${shown7} was not woken: wake.enabled is false on team ${team2}, so no inbox line wakes its tab; type in its tab instead`);
+    throw new RefusedError(`${shown8} was not woken: wake.enabled is false on team ${team2}, so no inbox line wakes its tab; type in its tab instead`);
   }
   const activity = running.record === void 0 ? void 0 : await tabActivityNow(runtime, running.record, project);
   if (activity !== void 0 && activity !== "idle") {
-    throw new RefusedError(`${shown7} ${TAB_ACTIVITY_CLAUSES[activity]}, so nothing was posted: it reads its list once that step ends; post it a Note on its task to add to that`);
+    throw new RefusedError(`${shown8} ${TAB_ACTIVITY_CLAUSES[activity]}, so nothing was posted: it reads its list once that step ends; post it a Note on its task to add to that`);
   }
   const owner = config.register.ownerSource;
-  const posted = await postAtOnce(runtime, kit2, config, { to: id, from: owner, text: ownerWakeLine(owner, id) }, shown7);
+  const posted = await postAtOnce(runtime, kit2, config, { to: id, from: owner, text: ownerWakeLine(owner, id) }, shown8);
   if (posted.kind === "waiting") {
     const at2 = teamZone(config, runtime).clock(new Date(posted.at));
-    runtime.out.stdout(`ASKED ${shown7} at ${at2}: that ask still waits for its tab's next wake check, so no second line was posted`);
+    runtime.out.stdout(`ASKED ${shown8} at ${at2}: that ask still waits for its tab's next wake check, so no second line was posted`);
     return EXIT.ok;
   }
-  runtime.out.stdout(`WAKES ${shown7} within about ${Math.ceil(WAKE_TICK_MS / SECOND_MS5)} s: an inbox line from ${owner} asks it to work its task list in plan order`);
+  runtime.out.stdout(`WAKES ${shown8} within about ${Math.ceil(WAKE_TICK_MS / SECOND_MS5)} s: an inbox line from ${owner} asks it to work its task list in plan order`);
   return EXIT.ok;
 }
 var SECOND_MS5;
@@ -137077,6 +138593,19 @@ function resultLineOf(result2, name) {
       return `RESTARTED ${name} in ${result2.where === "same tab" ? "the same tab" : "a new tab"}${focusLostNote(result2.focusLost)}`;
   }
 }
+async function tellHeld(runtime, held3, hold2) {
+  const { kit: kit2, config, id, name } = held3;
+  const to = new LeadTree(config).leaderOf(id) ?? config.roles.lead;
+  const since2 = teamZone(config, runtime).clock(new Date(hold2.since));
+  const lineOf8 = (why) => `${name}'s refresh is held since ${since2}, past refresh.helperHoldMaxMinutes (${config.refresh.helperHoldMaxMinutes} min): ${plainLine(why)}. Its restart still waits for them: stop them in its tab, or type /clear there, which ends them`;
+  const post = (why) => postLine(inboxDepsOf(runtime, kit2.paths).inboxes, new SecretScanner(config.register.secretPatterns), { to, from: KIT_NAME, text: lineOf8(why), now: new Date(runtime.clock.now()) });
+  const [count4 = hold2.why] = hold2.why.split(": ");
+  const problem = await post(hold2.why) === void 0 ? void 0 : await post(count4);
+  if (problem !== void 0) {
+    runtime.out.stderr(`WARN the inbox line to ${to} was not written: ${problem}`);
+  }
+  return problem;
+}
 async function restart(args, runtime) {
   const id = idFlag("session", onePositional(args, "id"));
   const team2 = idFlag("--team", requiredFlag(args.flags, "team"));
@@ -137121,8 +138650,9 @@ async function restart(args, runtime) {
     launchEffort: async () => {
       const load2 = await reloadTeamConfig(runtime, kit2);
       return load2.status === "loaded" ? launchOf(load2.config, id, leadLaunchOf(runtime)).effort : void 0;
-    }
-  }, { team: team2, id, at: at2, delayMs: config.refresh.restartDelaySeconds * 1e3, endCommand: config.refresh.endCommand, endEnv: withoutCredentials(runtime.env, config.delivery.passEnv), fallbackCwd: project, hold: personHoldOf(config.refresh) });
+    },
+    tellLeader: (hold2) => tellHeld(runtime, { kit: kit2, config, id, name }, hold2)
+  }, { team: team2, id, at: at2, delayMs: config.refresh.restartDelaySeconds * 1e3, endCommand: config.refresh.endCommand, endEnv: withoutCredentials(runtime.env, config.delivery.passEnv, await hiddenVariablesOf(runtime, config)), fallbackCwd: project, hold: personHoldOf(config.refresh), helperCap: helperCapOf(config.refresh) });
   const line = inboxLineOf2(result2);
   if (line !== void 0) {
     const secrets = new SecretScanner(config.register.secretPatterns);
@@ -137146,15 +138676,18 @@ var init_restart2 = __esm({
   "plugins/teamrig/dist/cli/commands/restart.js"() {
     "use strict";
     init_launch();
+    init_lead_tree();
     init_refresh();
     init_guards();
     init_child_env5();
     init_home();
+    init_printable();
     init_secrets();
     init_inbox2();
     init_open_tab();
     init_prompt();
     init_clear_asks();
+    init_helper_hold();
     init_restart();
     init_restart_log();
     init_store5();
@@ -137164,6 +138697,7 @@ var init_restart2 = __esm({
     init_kit();
     init_runtime();
     init_inbox_deps();
+    init_secret_env2();
     init_open();
   }
 });
@@ -137293,7 +138827,7 @@ var init_idle_act = __esm({
     init_launch();
     init_guards();
     init_home();
-    init_log3();
+    init_log4();
     init_inbox2();
     init_asks();
     init_args();
@@ -137384,7 +138918,7 @@ __export(budget_setup_exports, {
   budgetSetupAct: () => budgetSetupAct,
   setup: () => setup
 });
-import { isDeepStrictEqual as isDeepStrictEqual6 } from "node:util";
+import { isDeepStrictEqual as isDeepStrictEqual7 } from "node:util";
 function overActionFlag(flags, name) {
   const text3 = flags.get(name);
   if (text3 !== void 0 && !isOverAction(text3)) {
@@ -137512,25 +139046,27 @@ async function ownerSetup(runtime, kit2, config, run3) {
   if (run3.yes) {
     refuseUnlessPerson(runtime, `${KIT_NAME} budget setup`, (mark) => `the budget is an owner gate, so ${KIT_NAME} budget setup --yes is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner types it in their own terminal`);
   }
-  const shown7 = await configFileJson(runtime, load2.path);
-  const plan2 = plannedOf(shown7, run3.choices, runtime.userHome);
+  const shown8 = await configFileJson(runtime, load2.path);
+  const plan2 = plannedOf(shown8, run3.choices, runtime.userHome);
   if (!run3.yes || plan2.changed === 0) {
     runtime.out.stdout(run3.yes ? `UNCHANGED ${load2.path}: the budget already reads this way` : `PREVIEW ${load2.path}: ${plan2.counts}; nothing written (add --yes: the owner's key signs it)`);
     plan2.keys.forEach((key) => runtime.out.stdout(keyLine(key)));
     return { next: plan2.next, by: void 0 };
   }
   const act = { team: kit2.paths.team, act: budgetSetupAct(run3.choices), commit: null, cardDigest: null };
+  const at2 = runtime.clock.now();
   const outcome2 = await proveOwnerAct(runtime, kit2.paths, config, run3.proof, act);
   if (outcome2.kind === "refused") {
     throw new RefusedError(`${proveRefusalText(outcome2.refusal)}; the budget is unchanged`);
   }
   return configLockOf(runtime, kit2, config).run(async (writer) => {
     const file2 = await configFileJson(runtime, load2.path);
-    if (!isDeepStrictEqual6(file2["budget"], shown7["budget"])) {
+    if (!isDeepStrictEqual7(file2["budget"], shown8["budget"])) {
       throw new RefusedError("the budget changed while the owner's key was asked; nothing written, run budget setup again");
     }
     const locked = plannedOf(file2, run3.choices, runtime.userHome);
     const backup2 = await writer.write(locked.file, BUDGET_BACKUP_NAME);
+    await recordOwnerAct(runtime, kit2.paths, config, { at: at2, act: act.act, outcome: outcome2 });
     runtime.out.stdout(`WROTE ${load2.path}: ${locked.counts}, signed by the owner's key; the old file is at ${backup2}`);
     locked.keys.forEach((key) => runtime.out.stdout(keyLine(key)));
     return { next: locked.next, by: OWNER_SENDER };
@@ -137592,15 +139128,15 @@ function isCoordinationTool(tool) {
   if (lineRuns !== void 0) {
     return lineRuns.opaque.length === 0 && lineRuns.fedShells.length === 0 && !lineRuns.bare.some(runsScript) && lineRuns.programs.every(isCoordinationRun);
   }
-  if (HANDOVER_TOOLS.has(tool.name)) {
+  if (tool.kind === "read" || tool.kind === "edit") {
     return tool.path !== void 0 && HANDOVER_PATH.test(tool.path);
   }
-  if (tool.name === "Skill") {
+  if (tool.kind === "skill") {
     return tool.skill !== void 0 && COORDINATION_SKILLS.has(tool.skill);
   }
-  return MESSAGE_TOOLS.has(tool.name);
+  return tool.kind === "message";
 }
-var COORDINATION_SUBCOMMANDS, NEUTRAL_PROGRAMS, HANDOVER_PROGRAMS, HANDOVER_TOOLS, HANDOVER_PATH, MESSAGE_TOOLS, COORDINATION_SKILLS, TEAMRIG_SOURCE;
+var COORDINATION_SUBCOMMANDS, NEUTRAL_PROGRAMS, HANDOVER_PROGRAMS, HANDOVER_PATH, COORDINATION_SKILLS, TEAMRIG_SOURCE;
 var init_use_class = __esm({
   "plugins/teamrig/dist/budget/use-class.js"() {
     "use strict";
@@ -137631,9 +139167,7 @@ var init_use_class = __esm({
     ]);
     NEUTRAL_PROGRAMS = /* @__PURE__ */ new Set(["echo", "date", "printf", "true", "export", "write-output", "write-host", "get-date"]);
     HANDOVER_PROGRAMS = /* @__PURE__ */ new Set(["cat", "sed", "head", "tail", "type", "get-content", "cp", "tee", "mv"]);
-    HANDOVER_TOOLS = /* @__PURE__ */ new Set(["Read", "Edit", "Write"]);
     HANDOVER_PATH = /[\\/]handover[\\/]/;
-    MESSAGE_TOOLS = /* @__PURE__ */ new Set(["SendMessage", "ListAgents"]);
     COORDINATION_SKILLS = /* @__PURE__ */ new Set([
       "team-start-of-block",
       "team-assign-task",
@@ -137727,11 +139261,11 @@ function runReasonOf(run3, context) {
   return touchesHandover(run3) ? "refresh" : void 0;
 }
 function toolReasonsOf(tool, context) {
-  if (tool.name === "Skill") {
+  if (tool.kind === "skill") {
     const skill = tool.skill ?? "";
     return skill === "teamrig:approvals" ? ["review:lead-approval"] : SECURITY_SKILL.test(skill) ? ["review:security"] : OUTSIDE_PR_SKILLS.has(skill) ? ["review:outside-pr"] : [];
   }
-  if (HANDOVER_TOOLS2.has(tool.name)) {
+  if (tool.kind === "read" || tool.kind === "edit") {
     return tool.path !== void 0 && HANDOVER_PATH.test(tool.path) ? ["refresh"] : [];
   }
   return shellRunsOf(tool).flatMap((run3) => {
@@ -137787,7 +139321,7 @@ function reasonsOf(turn, context) {
   const reReview = turn.tasks.some((task) => context.approvalDropped(task));
   return callReasonsOf(turn, context).map((reason) => reReview && REVIEWS2.has(reason) ? "review:re-review" : reason);
 }
-var NO_REASON_CONTEXT, REVIEWS2, HELD, OPENING, SECURITY_SKILL, OUTSIDE_PR_SKILLS, HANDOVER_TOOLS2, SECURITY_VERDICTS, PR_REVIEW_VERBS, RUN_REVIEW_VERBS, PR_URL, PR_NUMBER, STATUS_SUBCOMMANDS, QUEUE_SUBCOMMANDS, STATUS_GIT, STATUS_PROGRAMS;
+var NO_REASON_CONTEXT, REVIEWS2, HELD, OPENING, SECURITY_SKILL, OUTSIDE_PR_SKILLS, SECURITY_VERDICTS, PR_REVIEW_VERBS, RUN_REVIEW_VERBS, PR_URL, PR_NUMBER, STATUS_SUBCOMMANDS, QUEUE_SUBCOMMANDS, STATUS_GIT, STATUS_PROGRAMS;
 var init_reason = __esm({
   "plugins/teamrig/dist/budget/reason.js"() {
     "use strict";
@@ -137805,7 +139339,6 @@ var init_reason = __esm({
     OPENING = /* @__PURE__ */ new Set(["wake", "refresh"]);
     SECURITY_SKILL = /^(?:security-|teamrig:security$)/;
     OUTSIDE_PR_SKILLS = /* @__PURE__ */ new Set(["teamrig:intake"]);
-    HANDOVER_TOOLS2 = /* @__PURE__ */ new Set(["Read", "Edit", "Write"]);
     SECURITY_VERDICTS = /* @__PURE__ */ new Set(["approve", "refuse", "escalate"]);
     PR_REVIEW_VERBS = /* @__PURE__ */ new Set(["view", "diff", "review", "checkout"]);
     RUN_REVIEW_VERBS = /* @__PURE__ */ new Set(["view", "rerun", "watch"]);
@@ -137819,8 +139352,8 @@ var init_reason = __esm({
 });
 
 // plugins/teamrig/dist/budget/rollup.js
-function rollupLineOf(reader, raw) {
-  return transcriptLineOf(reader, raw) ?? stopFeedbackOf(reader, raw);
+function rollupLineOf(reader, raw, toolCall) {
+  return transcriptLineOf(reader, raw, toolCall) ?? stopFeedbackOf(reader, raw);
 }
 function heldCallOf(line, at2, w) {
   const { usage } = line;
@@ -138091,14 +139624,14 @@ async function attributeInTree(input) {
   });
   return attribution.byTeamSession;
 }
-async function readInto({ bytes: bytes2, reader }, path, fold, source, chunkBytes) {
+async function readInto({ bytes: bytes2, reader, toolCall }, path, fold, source, chunkBytes) {
   const transcript = fold.transcript(source);
   const size = await bytes2.size(path) ?? 0;
   let offset = 0;
   while (offset < size) {
     const batch = await readLines(bytes2, path, offset, size, chunkBytes);
     for (const raw of batch.lines) {
-      const line = rollupLineOf(reader, raw);
+      const line = rollupLineOf(reader, raw, toolCall);
       if (line !== void 0) {
         transcript.line(line);
       }
@@ -138234,10 +139767,10 @@ async function rollup(args, runtime) {
   const sessions2 = await sessionTranscriptsOf(runtime).sessionsSince(since2);
   const tree = await treeMembersOf(runtime, await loadTree(runtime), team2);
   const byTeamSession = await attributeInTree({ own: team2, tree, sessions: sessions2, titleOf: (path) => transcriptTitleOf(reader, runtime.transcripts, path) });
-  const rollups = await foldTeam2({ bytes: runtime.transcripts, reader, usage }, { byTeamSession, lead: roster.holderOf("lead"), chunkBytes: CATCH_UP_CHUNK_BYTES });
+  const rollups = await foldTeam2({ bytes: runtime.transcripts, reader, toolCall: toolCallOf(runtime), usage }, { byTeamSession, lead: roster.holderOf("lead"), chunkBytes: CATCH_UP_CHUNK_BYTES });
   const plans = await planDays(runtime.files, { folder: kit2.paths.rollup, team: team2, range: range2, rollups });
-  const { inserted, unchanged, changed: changed2 } = outcomeCounts(plans);
-  const counts2 = `${inserted} inserted, ${unchanged} unchanged, ${changed2} changed`;
+  const { inserted, unchanged: unchanged2, changed: changed2 } = outcomeCounts(plans);
+  const counts2 = `${inserted} inserted, ${unchanged2} unchanged, ${changed2} changed`;
   const days2 = `${range2.from} to ${range2.to}`;
   if (apply7) {
     const written3 = await applyPlans(runtime.files, plans, rewrite5);
@@ -138280,7 +139813,7 @@ __export(burst_exports, {
   start: () => start
 });
 import { join as join157 } from "node:path";
-import { isDeepStrictEqual as isDeepStrictEqual7 } from "node:util";
+import { isDeepStrictEqual as isDeepStrictEqual8 } from "node:util";
 function countFlag(flags, name) {
   const text3 = flags.get(name);
   if (text3 === void 0) {
@@ -138478,7 +140011,7 @@ async function start(args, runtime) {
   }
   if (starter.kind === "owner-key") {
     await proveStart(runtime, kit2, config, starter.proof, started2);
-    if (!isDeepStrictEqual7((await log.read()).records, records)) {
+    if (!isDeepStrictEqual8((await log.read()).records, records)) {
       throw new RefusedError("the bursts changed while the owner's key was asked; nothing written, run burst start again");
     }
   }
@@ -138791,17 +140324,17 @@ async function settingsChangeOf(runtime, port, target, plan2) {
 }
 function settingsChangeLine(change2) {
   const { plan: plan2 } = change2;
-  return plan2.settings === void 0 ? void 0 : `CHANGE ${change2.target.settingsPath} ${change2.setting}.command: ${shown6(plan2.before)} -> ${shown6(plan2.after)}`;
+  return plan2.settings === void 0 ? void 0 : `CHANGE ${change2.target.settingsPath} ${change2.setting}.command: ${shown7(plan2.before)} -> ${shown7(plan2.after)}`;
 }
 async function writeSettingsChange(runtime, change2) {
   const next = change2.plan.settings;
   return next === void 0 ? void 0 : writeUserSettings(runtime, change2.target, change2.settings, next);
 }
-async function apply2(args, runtime, change2, unchanged) {
+async function apply2(args, runtime, change2, unchanged2) {
   const { settings, write: write2, remove: remove2 } = change2;
   const settingsLine = settingsChangeLine(settings);
   if (settingsLine === void 0 && write2 === void 0 && remove2 === void 0) {
-    runtime.out.stdout(`UNCHANGED ${settings.target.settingsPath}: ${unchanged}`);
+    runtime.out.stdout(`UNCHANGED ${settings.target.settingsPath}: ${unchanged2}`);
     return EXIT.ok;
   }
   const steps = [
@@ -138825,7 +140358,7 @@ async function apply2(args, runtime, change2, unchanged) {
   steps.forEach((line) => runtime.out.stdout(line));
   return EXIT.ok;
 }
-function shown6(command) {
+function shown7(command) {
   return command ?? "(none)";
 }
 var init_statusline = __esm({
@@ -138964,8 +140497,8 @@ async function install2(args, runtime) {
   const permissions = permissionsOf3(runtime);
   const facts = await factsOf(runtime);
   const launchers = cliShimPaths(resolveKitHome(runtime.env, runtime.userHome), runtime.platform);
-  const unchanged = permissions.routes === void 0 ? "teamrig's allow rules are already there" : `team ${facts.team}'s lines and teamrig's allow rules are already there`;
-  return apply3(args, runtime, permissions.document, installPlanner(permissions, facts, launchers), unchanged);
+  const unchanged2 = permissions.routes === void 0 ? "teamrig's allow rules are already there" : `team ${facts.team}'s lines and teamrig's allow rules are already there`;
+  return apply3(args, runtime, permissions.document, installPlanner(permissions, facts, launchers), unchanged2);
 }
 function installPlanner(permissions, facts, launchers) {
   const { programPins: programPins2 } = permissions;
@@ -139097,7 +140630,7 @@ async function writePermissionsChange(runtime, change2) {
   }
   return backup2;
 }
-async function apply3(args, runtime, document, plan2, unchanged) {
+async function apply3(args, runtime, document, plan2, unchanged2) {
   const change2 = await permissionsChangeOf(runtime, document, plan2);
   const { notices } = change2;
   const yes = args.switches.has("yes");
@@ -139106,7 +140639,7 @@ async function apply3(args, runtime, document, plan2, unchanged) {
     if (yes) {
       await writePermissionsChange(runtime, change2);
     }
-    runtime.out.stdout(`UNCHANGED ${path}: ${unchanged}`);
+    runtime.out.stdout(`UNCHANGED ${path}: ${unchanged2}`);
     printNotices(runtime, notices);
     return EXIT.ok;
   }
@@ -139416,17 +140949,14 @@ var init_scan_hook_output = __esm({
 });
 
 // plugins/teamrig/dist/setup/scan-usage.js
-function mayNameUse(line) {
-  return line.includes(`"${SKILL_TOOL}"`) || line.includes(`"${AGENT_TOOL}"`) || line.includes("<command-name>");
-}
 function addCwd(line, one) {
   if (one.cwd === void 0 && line.includes('"cwd"')) {
     const entry = parseObject(line);
     one.cwd = entry === void 0 ? void 0 : stringField(entry, "cwd");
   }
 }
-function addUses(reader, line, one) {
-  const parsed15 = transcriptLineOf(reader, line);
+function addUses(reader, toolCall, line, one) {
+  const parsed15 = transcriptLineOf(reader, line, toolCall);
   if (parsed15?.kind === "call") {
     for (const tool of parsed15.tools) {
       if (tool.skill !== void 0) {
@@ -139440,15 +140970,13 @@ function addUses(reader, line, one) {
     parsed15.commands.forEach((command) => one.skills.add(command));
   }
 }
-async function readOne2({ source, reader }, path, one, chunkBytes) {
+async function readOne2({ source, reader, toolCall }, path, one, chunkBytes) {
   const size = await source.size(path) ?? 0;
   for (let offset = 0; offset < size; ) {
     const batch = await readLines(source, path, offset, size, chunkBytes);
     for (const line of batch.lines) {
       addCwd(line, one);
-      if (mayNameUse(line)) {
-        addUses(reader, line, one);
-      }
+      addUses(reader, toolCall, line, one);
       const run3 = mayRecordHookRun(line) ? hookRunOf(line) : void 0;
       if (run3 !== void 0) {
         addHookRun(one.hooks, run3);
@@ -139857,11 +141385,11 @@ function hookFindings(path, settings, hooks2, secrets, plugin) {
     if (output === void 0 || output.printed === 0) {
       return [];
     }
-    const shown7 = clipEnd(secrets.redact(hookCommandLine(hook)), HOOK_COMMAND_MAX_CHARS);
+    const shown8 = clipEnd(secrets.redact(hookCommandLine(hook)), HOOK_COMMAND_MAX_CHARS);
     const average = output.chars / output.runs;
     const printed = `printed ~${formatCount(average)} chars (~${formatCount(tokensOf3(average))} tokens) a run on average over ${output.runs} run(s) read, something in ${output.printed}`;
     const owner = plugin === void 0 ? "" : ` of plugin ${plugin}`;
-    return [{ kind: "context-hook", path, what: `${hook.event} hook "${shown7}"${owner}: ${printed}; it enters the context` }];
+    return [{ kind: "context-hook", path, what: `${hook.event} hook "${shown8}"${owner}: ${printed}; it enters the context` }];
   });
 }
 function fileFindings2(path, settings, reading, hooks2, secrets) {
@@ -140002,7 +141530,7 @@ async function scanSetup(ports, at2) {
   const context = await readSessionContext(ports.files, ports.probe, at2);
   const rules2 = await scanRules(ports.files, ports.probe, at2, at2.conflicts);
   const [usage, doctor2] = await Promise.all([
-    readTranscriptUse({ source: ports.transcripts, reader: ports.reader, paths: ports.paths }, at2.sessions, { since: at2.since, maxBytes: at2.maxBytes }),
+    readTranscriptUse({ source: ports.transcripts, reader: ports.reader, toolCall: ports.toolCall, paths: ports.paths }, at2.sessions, { since: at2.since, maxBytes: at2.maxBytes }),
     ports.doctor.read(at2.project)
   ]);
   const recorded = await readSessionLists(ports.transcripts, at2.sessions, at2.project);
@@ -140036,7 +141564,7 @@ var init_scan2 = __esm({
 });
 
 // plugins/teamrig/dist/setup/skill-doctor.js
-function listedOf2(text3) {
+function listedOf3(text3) {
   if (text3 === "-") {
     return 0;
   }
@@ -140055,7 +141583,7 @@ function rowOf7(line) {
   if (name === void 0 || source === void 0 || context === void 0 || uses === void 0 || lastUsed === void 0 || rest.length > 0) {
     return void 0;
   }
-  const listed5 = listedOf2(context);
+  const listed5 = listedOf3(context);
   const count4 = USES.exec(uses)?.[1];
   if (listed5 === void 0 || count4 === void 0) {
     return void 0;
@@ -140207,7 +141735,7 @@ async function scan3(args, runtime) {
     program: launcherIfTold(runtime)?.program
   });
   const permissions = permissionsOf3(runtime);
-  const found2 = await scanSetup({ files: runtime.files, permissions, plugin: pluginIfKept(runtime), probe: runtime.probe, transcripts: runtime.transcripts, reader: transcriptsOf(runtime), paths: host, doctor: doctor2 }, {
+  const found2 = await scanSetup({ files: runtime.files, permissions, plugin: pluginIfKept(runtime), probe: runtime.probe, transcripts: runtime.transcripts, reader: transcriptsOf(runtime), toolCall: toolCallOf(runtime), paths: host, doctor: doctor2 }, {
     paths: host,
     claudeDir,
     userHome: runtime.userHome,
@@ -140331,7 +141859,7 @@ function cleanOutput(raw) {
   return raw.replace(ANSI, "").replaceAll("\r\n", "\n").split("\n").map(overprint).join("\n");
 }
 function overprint(line) {
-  return line.split("\r").reduce((shown7, part) => part + shown7.slice(part.length));
+  return line.split("\r").reduce((shown8, part) => part + shown8.slice(part.length));
 }
 function parseTestOutput(output) {
   const lines4 = output.split("\n");
@@ -140726,21 +142254,21 @@ function startOf5(text3, maxChars) {
 \u2026`;
 }
 function failureBlocks(blocks, total2, maxChars) {
-  const shown7 = [];
+  const shown8 = [];
   let used = 0;
   for (const block of blocks) {
-    used += block.length + (shown7.length > 0 ? 2 : 0);
+    used += block.length + (shown8.length > 0 ? 2 : 0);
     if (used > maxChars) {
       break;
     }
-    shown7.push(block);
+    shown8.push(block);
   }
   const [first] = blocks;
-  if (shown7.length === 0 && first !== void 0) {
-    shown7.push(startOf5(first, maxChars));
+  if (shown8.length === 0 && first !== void 0) {
+    shown8.push(startOf5(first, maxChars));
   }
-  const more = Math.max(total2, blocks.length) - shown7.length;
-  return more > 0 ? [...shown7, failures(more)] : shown7;
+  const more = Math.max(total2, blocks.length) - shown8.length;
+  return more > 0 ? [...shown8, failures(more)] : shown8;
 }
 function outputTail(output, maxChars) {
   const lines4 = output.replace(/\n+$/, "").split("\n").slice(-TAIL_LINES2);
@@ -140912,10 +142440,24 @@ function outcomeOf4(record, tail) {
   }
   return "failed";
 }
+function soleRunsByPid(runs) {
+  const sole = /* @__PURE__ */ new Map();
+  const shared = /* @__PURE__ */ new Set();
+  for (const run3 of runs) {
+    if (sole.has(run3.pid)) {
+      shared.add(run3.pid);
+    }
+    sole.set(run3.pid, run3);
+  }
+  for (const pid of shared) {
+    sole.delete(pid);
+  }
+  return sole;
+}
 function queueView(input) {
   const latest = latestById(input.ledger);
   const estimates = estimatesOf(input.ledger);
-  const runOfPid = new Map(input.runs.map((run3) => [run3.pid, run3]));
+  const runOfPid = soleRunsByPid(input.runs);
   const runOfId = new Map(input.runs.map((run3) => [run3.id, run3]));
   function stepOf3(held3) {
     const started2 = latest.get(held3.id);
@@ -141871,8 +143413,8 @@ async function linkedInstallCheck(files2, folder, platform = process.platform) {
   const where = shared ? `the install its node_modules links to (${real})` : `its install (${modules})`;
   const refresh2 = shared ? `bring that install's checkout up to this branch's base and reinstall there (such as npm ci); every worktree linking to it shares the install` : `reinstall in ${folder} (such as npm ci)`;
   const refusal2 = drift.missing.length === 0 ? void 0 : `${folder}'s ${LOCKFILE} names ${drift.missing.length} package(s) missing from ${where}: ${listOf11(drift.missing)}; a step there fails on each module it cannot find. Refresh: ${refresh2}`;
-  const warning3 = drift.differing.length === 0 ? void 0 : `${where} holds ${drift.differing.length} package(s) at another version than ${folder}'s ${LOCKFILE}: ${listOf11(drift.differing)}`;
-  return { refusal: refusal2, warning: warning3 };
+  const warning4 = drift.differing.length === 0 ? void 0 : `${where} holds ${drift.differing.length} package(s) at another version than ${folder}'s ${LOCKFILE}: ${listOf11(drift.differing)}`;
+  return { refusal: refusal2, warning: warning4 };
 }
 var LISTED3, INSTALL_RECORD, CLEAN;
 var init_linked_install = __esm({
@@ -141988,7 +143530,13 @@ async function takeWhenClear(readiness, ports, request2) {
       }
       continue;
     }
-    const taking = await lock.acquire(request2.session, request2.purpose, Math.max(0, deadline - clock.now()), request2.pollMs, (holder, ahead, arrivedAfter) => request2.onWait({ cause: causeOfLockWait(holder), text: `the host lock: ${waitText2(holder, ahead, request2.zone, arrivedAfter)}` }), { request: request2.line, exclusive: true, outlastRunning: true, ...request2.arrivedAt === void 0 ? {} : { arrivedAt: request2.arrivedAt } });
+    const taking = await lock.acquire(request2.session, request2.purpose, Math.max(0, deadline - clock.now()), request2.pollMs, (holder, ahead, arrivedAfter) => request2.onWait({ cause: causeOfLockWait(holder), text: `the host lock: ${waitText2(holder, ahead, request2.zone, arrivedAfter)}` }), {
+      request: request2.line,
+      exclusive: true,
+      outlastRunning: true,
+      ...request2.arrivedAt === void 0 ? {} : { arrivedAt: request2.arrivedAt },
+      ...request2.run === void 0 ? {} : { run: request2.run }
+    });
     if (taking.kind === "busy") {
       return { kind: "gaveUp", reason: busyText(taking.holder, request2.zone) };
     }
@@ -142019,8 +143567,8 @@ var init_clearance = __esm({
 
 // plugins/teamrig/dist/deploy/checks.js
 function shownLine(scanner, line) {
-  const shown7 = scanner.redact(line);
-  return shown7.length <= HOOK_LINE_MAX_CHARS ? shown7 : `${shown7.slice(0, HOOK_LINE_MAX_CHARS - 1)}\u2026`;
+  const shown8 = scanner.redact(line);
+  return shown8.length <= HOOK_LINE_MAX_CHARS ? shown8 : `${shown8.slice(0, HOOK_LINE_MAX_CHARS - 1)}\u2026`;
 }
 function checkReadiness(name, end2, reason, timeoutSeconds) {
   const because = reason === void 0 ? "" : `: ${reason}`;
@@ -142306,7 +143854,7 @@ function refused15(refusal2) {
   return { refusal: refusal2, note: void 0 };
 }
 function refusalOf5(problems) {
-  const lines4 = [...problems].map(([shown7, { why }]) => `${shown7}: ${why}`);
+  const lines4 = [...problems].map(([shown8, { why }]) => `${shown8}: ${why}`);
   const more = lines4.length > LISTED4 ? `; and ${lines4.length - LISTED4} more` : "";
   const answers = [...new Set([...problems.values()].map(({ kind }) => LICENSE_ADVICE[kind]))];
   return `${LOCKFILE} brings in ${lines4.length} package(s) whose license the team has not taken: ${lines4.slice(0, LISTED4).join("; ")}${more}. ${answers.join(" ")}`;
@@ -142324,8 +143872,8 @@ function lockfileLicenseCheck(base, head, licenses) {
   for (const { name, version, entry } of locked) {
     const problem = packageLicenseProblem({ name, version: version ?? "", license: declaredLicenseOf(entry) }, licenses, held3);
     if (problem !== void 0) {
-      const shown7 = version === void 0 ? name : `${name}@${version}`;
-      problems.set(SHOWABLE.test(shown7) ? shown7 : "a package whose name or version is not a valid one", problem);
+      const shown8 = version === void 0 ? name : `${name}@${version}`;
+      problems.set(SHOWABLE.test(shown8) ? shown8 : "a package whose name or version is not a valid one", problem);
     }
   }
   return problems.size === 0 ? CLEAR : refused15(refusalOf5(problems));
@@ -142495,11 +144043,11 @@ async function runReviewCheck(hooks2, check4) {
     env: { ...env, [REVIEW_BASE_ENV]: base },
     timeoutMs,
     onLine: (line) => {
-      const shown7 = redact2(line);
-      onLine(shown7);
+      const shown8 = redact2(line);
+      onLine(shown8);
       printed += 1;
       if (kept2.length < REVIEW_FINDINGS_LIMITS.maxLines) {
-        kept2.push(shown7.slice(0, REVIEW_FINDINGS_LIMITS.maxLineLength));
+        kept2.push(shown8.slice(0, REVIEW_FINDINGS_LIMITS.maxLineLength));
       }
     }
   });
@@ -142871,9 +144419,9 @@ async function mergeByCommand(setup2, ports, plan2, taking, merging) {
     env: { ...underLock2(gitEnvironment(ports.env), taking.lock), [MERGE_ENV.branch]: branch, [MERGE_ENV.base]: defaultBranch, [MERGE_ENV.head]: head, [MERGE_ENV.checks]: checks, [ENV.session]: taking.session },
     timeoutMs: setup2.delivery.queue.maxRunMinutes * MINUTE_MS10,
     onLine: (line) => {
-      const shown7 = shownLine(ports.scanner, line);
-      ports.say(`  ${shown7}`);
-      last = shown7.trim() === "" ? last : shown7.trim();
+      const shown8 = shownLine(ports.scanner, line);
+      ports.say(`  ${shown8}`);
+      last = shown8.trim() === "" ? last : shown8.trim();
     }
   }), hookExitCode);
   if (end2.kind === "exited" && end2.code === HOOK_WAIT_EXIT) {
@@ -142983,7 +144531,8 @@ async function mergeBranch(setup2, ports, request2) {
   }
   const { wait: wait2 } = setup2.delivery;
   const line = await lineRequestOf(processRequest("merge", taskOfBranch(plan2.branch)), (id) => ports.taskOf(id), setup2.focus);
-  const owner = { session: request2.session, ...processRequest(line.kind, line.task, line.priority) };
+  const run3 = request2.run === void 0 ? {} : { run: request2.run };
+  const owner = { session: request2.session, ...processRequest(line.kind, line.task, line.priority), ...run3 };
   const waits = new WaitLog(ports.clock, ports.memory.freeMb());
   const clearance = await takeWhenClear(readinessOf(setup2, ports, repo), ports, {
     session: request2.session,
@@ -142993,7 +144542,8 @@ async function mergeBranch(setup2, ports, request2) {
     pollMs: wait2.pollSeconds * 1e3,
     zone: setup2.zone,
     onWait: sayingWaits(waits, ports.say),
-    ...request2.arrivedAt === void 0 ? {} : { arrivedAt: request2.arrivedAt }
+    ...request2.arrivedAt === void 0 ? {} : { arrivedAt: request2.arrivedAt },
+    ...run3
   });
   if (clearance.kind !== "taken") {
     return { kind: "refused", reason: await recordRefusal(ports, setup2.places.ledger, waits, refusalOf4(clearance, { ...owner, what: `merge ${repo.name}: ${plan2.branch}` })) };
@@ -143146,7 +144696,7 @@ async function merge(args, runtime) {
     }, {
       git: runtime.mergeGit,
       steps: stoppableSteps(runtime.steps, stop2),
-      hooks: credentialFreeHooks(stoppableHooks(runtime.hooks, stop2), config.delivery.passEnv),
+      hooks: credentialFreeHooks(stoppableHooks(runtime.hooks, stop2), config.delivery.passEnv, await hiddenVariablesOf(runtime, config)),
       scanner: new SecretScanner(config.register.secretPatterns),
       files: runtime.files,
       memory: runtime.memory,
@@ -143166,7 +144716,14 @@ async function merge(args, runtime) {
       nextReset: nextResetFrom(runtime, budget2, snapshotDirOf(budget2, kit2.paths)),
       newId: () => runtime.newId(),
       say
-    }, { session, dir: runtime.cwd, keepRemote: args.switches.has("keep-remote"), keepLocal: args.switches.has("no-delete-local"), ...arrivedAt === void 0 ? {} : { arrivedAt } }));
+    }, {
+      session,
+      dir: runtime.cwd,
+      keepRemote: args.switches.has("keep-remote"),
+      keepLocal: args.switches.has("no-delete-local"),
+      ...arrivedAt === void 0 ? {} : { arrivedAt },
+      ...detachedId === void 0 ? {} : { run: detachedId }
+    }));
     if (end2 === void 0) {
       return stoppedWhileWaiting(runtime, say, watching);
     }
@@ -143215,6 +144772,7 @@ var init_merge2 = __esm({
     init_owner_proof_act();
     init_parent_lock();
     init_runtime();
+    init_secret_env2();
     init_hooks2();
     init_stoppable();
     init_detached_run();
@@ -143611,8 +145169,9 @@ async function queue(args, runtime) {
   }
   const watching = detachedId === void 0 ? await watchStarters(runtime, say) : unwatched();
   try {
-    const step = { what, words, maxRunMinutes, watching, reporting, env: withoutCredentials(runtime.env, delivery.passEnv) };
-    const heldBack2 = heldBackCredentials(runtime.env, delivery.passEnv);
+    const hidden = await hiddenVariablesOf(runtime, config);
+    const step = { what, words, maxRunMinutes, watching, reporting, env: withoutCredentials(runtime.env, delivery.passEnv, hidden) };
+    const heldBack2 = heldBackCredentials(runtime.env, delivery.passEnv, hidden);
     if (heldBack2.length > 0) {
       say(`credentials held back from the step (delivery.passEnv passes one): ${heldBack2.join(", ")}`);
     }
@@ -143786,6 +145345,7 @@ var init_queue = __esm({
     init_inputs();
     init_kit();
     init_parent_lock();
+    init_secret_env2();
     init_runtime();
     init_stoppable();
     init_ship_role_check();
@@ -143823,15 +145383,15 @@ function givenSession(args, runtime) {
 async function logPlace(runtime, session) {
   const found2 = await resolveTeam(runtime.files, runtime.env, teamFolders(runtime, [runtime.cwd]));
   if (found2.kind !== "team") {
-    return { dir: join171(resolveKitHome(runtime.env, runtime.userHome), "logs"), session, maxFailureChars: DEFAULT_TESTS.maxFailureChars, idleStopSeconds: DEFAULT_TESTS.idleStopSeconds, passEnv: DEFAULT_PASS_ENV, queued: false };
+    return { dir: join171(resolveKitHome(runtime.env, runtime.userHome), "logs"), session, maxFailureChars: DEFAULT_TESTS.maxFailureChars, idleStopSeconds: DEFAULT_TESTS.idleStopSeconds, passEnv: DEFAULT_PASS_ENV, hidden: [], queued: false };
   }
   const kit2 = await openKit(runtime, found2.team);
   if (kit2.load.status !== "loaded") {
-    return { dir: kit2.paths.logs, session, maxFailureChars: DEFAULT_TESTS.maxFailureChars, idleStopSeconds: DEFAULT_TESTS.idleStopSeconds, passEnv: DEFAULT_PASS_ENV, queued: false };
+    return { dir: kit2.paths.logs, session, maxFailureChars: DEFAULT_TESTS.maxFailureChars, idleStopSeconds: DEFAULT_TESTS.idleStopSeconds, passEnv: DEFAULT_PASS_ENV, hidden: [], queued: false };
   }
   const { config } = kit2.load;
   const known = session === null ? void 0 : (await rosterOf(runtime, kit2, config)).lookup(session);
-  return { dir: kit2.paths.logs, session: known?.ok === true ? known.id : session, maxFailureChars: config.tests.maxFailureChars, idleStopSeconds: config.tests.idleStopSeconds, passEnv: config.delivery.passEnv, queued: true };
+  return { dir: kit2.paths.logs, session: known?.ok === true ? known.id : session, maxFailureChars: config.tests.maxFailureChars, idleStopSeconds: config.tests.idleStopSeconds, passEnv: config.delivery.passEnv, hidden: await hiddenVariablesOf(runtime, config), queued: true };
 }
 function runsOneSpecFile(words) {
   const tokens2 = words.flatMap((word) => word.split(/\s+/)).map((token) => token.replaceAll(/["']/g, "")).filter((token) => token !== "");
@@ -143866,7 +145426,7 @@ async function test(args, runtime) {
   const started2 = runtime.clock.now();
   const live = new LiveLog(runtime.files, log);
   const idleFrom = place.queued ? { idleFrom: STEP_RUNNING } : {};
-  const result2 = await runLogged(runtime, { command: run3, cwd: runtime.cwd, env: withoutCredentials(runtime.env, place.passEnv), idleMs: place.idleStopSeconds * 1e3, ...idleFrom }, log, live);
+  const result2 = await runLogged(runtime, { command: run3, cwd: runtime.cwd, env: withoutCredentials(runtime.env, place.passEnv, place.hidden), idleMs: place.idleStopSeconds * 1e3, ...idleFrom }, log, live);
   const tookMs = runtime.clock.now() - started2;
   const output = cleanOutput(result2.output);
   await live.end(result2.end, result2.heldOpen === true);
@@ -143895,6 +145455,7 @@ var init_test = __esm({
     init_inputs();
     init_kit();
     init_runtime();
+    init_secret_env2();
     init_queue();
     SPEC_FILE2 = /\.test\.[cm]?[jt]sx?$/;
     GLOB3 = /[*?[]/;
@@ -144086,12 +145647,12 @@ function textCells(text3) {
 }
 function edgeOf(left, text3, right, width) {
   const inside2 = width - 2;
-  const shown7 = printable(text3);
-  const cells = Math.min(textCells(shown7), inside2 - LABEL_FRAME);
-  if (shown7 === "" || cells <= 0) {
+  const shown8 = printable(text3);
+  const cells = Math.min(textCells(shown8), inside2 - LABEL_FRAME);
+  if (shown8 === "" || cells <= 0) {
     return `${left}${"\u2500".repeat(inside2)}${right}`;
   }
-  return `${left}\u2500 ${fitCells(shown7, cells)} ${"\u2500".repeat(inside2 - LABEL_FRAME - cells)}${right}`;
+  return `${left}\u2500 ${fitCells(shown8, cells)} ${"\u2500".repeat(inside2 - LABEL_FRAME - cells)}${right}`;
 }
 function drawBox(content, size) {
   const width = boxWidth(size.cols);
@@ -145484,7 +147045,7 @@ function liarDenyRules(lines4) {
   };
 }
 function nothingPermissions() {
-  const unchanged = () => ({ ok: true, value: { settings: void 0, removed: [], added: [] } });
+  const unchanged2 = () => ({ ok: true, value: { settings: void 0, removed: [], added: [] } });
   return {
     world: WORLD3,
     port: {
@@ -145496,7 +147057,7 @@ function nothingPermissions() {
       writeAllow: (settings) => ({ ok: true, value: settings }),
       prefixAllowRules: () => [],
       allowGrammar: void 0,
-      routes: { routesSetting: ROUTES_SETTING, installRoutes: unchanged, uninstallRoutes: unchanged },
+      routes: { routesSetting: ROUTES_SETTING, installRoutes: unchanged2, uninstallRoutes: unchanged2 },
       programPins: void 0,
       bypassFiles: void 0,
       blockRules: () => []
@@ -145978,14 +147539,14 @@ function yesModels() {
     }
   };
 }
-var EFFORT_LEVELS2, NOT_MODELS, VARIABLE_NAME3, CASES5, WORLD5, MODELS_CONTRACT;
+var EFFORT_LEVELS2, NOT_MODELS, VARIABLE_NAME4, CASES5, WORLD5, MODELS_CONTRACT;
 var init_models5 = __esm({
   "plugins/teamrig/dist/conformance/host/models.js"() {
     "use strict";
     init_contract();
     EFFORT_LEVELS2 = ["low", "medium", "high", "xhigh", "max"];
     NOT_MODELS = ["", "not a model", "opus; rm -rf /"];
-    VARIABLE_NAME3 = /^[A-Za-z_][A-Za-z0-9_]*$/;
+    VARIABLE_NAME4 = /^[A-Za-z_][A-Za-z0-9_]*$/;
     CASES5 = [
       {
         id: "models.names",
@@ -146076,7 +147637,7 @@ var init_models5 = __esm({
         run: ({ port }) => {
           const variables2 = port.routingOverrides.map(({ variable }) => variable);
           for (const { variable, effect } of port.routingOverrides) {
-            assert5.match(variable, VARIABLE_NAME3, `${JSON.stringify(variable)} is no environment variable name`);
+            assert5.match(variable, VARIABLE_NAME4, `${JSON.stringify(variable)} is no environment variable name`);
             assert5.notEqual(effect("high").trim(), "", `${variable} says nothing of what it does`);
           }
           assert5.equal(new Set(variables2).size, variables2.length, `a variable is named twice: ${variables2.join(", ")}`);
@@ -146425,8 +147986,8 @@ function planned2(port, change2, settings) {
   return { plan: answer9.value, left: answer9.value.settings ?? settings };
 }
 function nothingStatusLine() {
-  const unchanged = () => ({ ok: true, value: { settings: void 0, before: void 0, after: void 0 } });
-  return { world: WORLD8, port: { setting: "line", parse: () => void 0, install: unchanged, uninstall: unchanged } };
+  const unchanged2 = () => ({ ok: true, value: { settings: void 0, before: void 0, after: void 0 } });
+  return { world: WORLD8, port: { setting: "line", parse: () => void 0, install: unchanged2, uninstall: unchanged2 } };
 }
 function yesStatusLine() {
   const reading = { sessionId: "session", cwd: "/", agentName: "agent", model: "model", effort: "max", hostVersion: "1.0.0", costUsd: 1, contextUsedPct: 1, contextInputTokens: 1, transcriptPath: "/transcript.jsonl" };
@@ -147063,8 +148624,8 @@ var init_terminal3 = __esm({
       run: async (subject) => {
         const pane = await opened2(subject);
         assert11.deepEqual(await subject.port.split(splitOf2()), { kind: "split" });
-        const shown7 = await subject.world.panes();
-        assert11.deepEqual(shown7.filter((each) => each.pane !== pane).map(({ folder, argv, window }) => ({ folder, argv, window })), [{ folder: "/work/repo", argv: ["teamrig", "ui"], window: void 0 }]);
+        const shown8 = await subject.world.panes();
+        assert11.deepEqual(shown8.filter((each) => each.pane !== pane).map(({ folder, argv, window }) => ({ folder, argv, window })), [{ folder: "/work/repo", argv: ["teamrig", "ui"], window: void 0 }]);
       }
     };
     SPLIT_KEEPS_THE_FOCUS = {
@@ -147085,7 +148646,7 @@ var init_terminal3 = __esm({
         await opened2(subject, { window: "crew" });
         await opened2(subject, { title: "reviewer", wakeToken: "token-of-reviewer", window: "crew" });
         await opened2(subject, { title: "guest", wakeToken: "token-of-guest", window: "visitors" });
-        assert11.deepEqual((await subject.world.panes()).map((shown7) => shown7.window), ["crew", "crew", "visitors"]);
+        assert11.deepEqual((await subject.world.panes()).map((shown8) => shown8.window), ["crew", "crew", "visitors"]);
       }
     };
     OPEN_IDS_DIFFER = {
@@ -147096,7 +148657,7 @@ var init_terminal3 = __esm({
         const first = await opened2(subject);
         const second = await opened2(subject, { title: "reviewer", wakeToken: "token-of-reviewer" });
         assert11.notEqual(first, second);
-        assert11.deepEqual((await subject.world.panes()).map((shown7) => shown7.pane), [first, second]);
+        assert11.deepEqual((await subject.world.panes()).map((shown8) => shown8.pane), [first, second]);
       }
     };
     SAYS_WHAT_IT_SERVES = {
@@ -147156,7 +148717,7 @@ var init_terminal3 = __esm({
         const pane = await opened2(subject);
         const other = await opened2(subject, { title: "reviewer", wakeToken: "token-of-reviewer" });
         assert11.deepEqual(await subject.port.close(pane), { kind: "done" });
-        assert11.deepEqual((await subject.world.panes()).map((shown7) => shown7.pane), [other]);
+        assert11.deepEqual((await subject.world.panes()).map((shown8) => shown8.pane), [other]);
         assert11.deepEqual(await subject.port.close(pane), { kind: "gone" });
       }
     };
@@ -147169,7 +148730,7 @@ var init_terminal3 = __esm({
         assert11.deepEqual(await subject.port.restart(pane, false), { kind: "done" });
         assert11.deepEqual(await subject.port.restart(pane, true), { kind: "done" });
         assert11.deepEqual(await subject.world.restarts(pane), [false, true]);
-        assert11.deepEqual((await subject.world.panes()).map((shown7) => shown7.pane), [pane]);
+        assert11.deepEqual((await subject.world.panes()).map((shown8) => shown8.pane), [pane]);
       }
     };
     RENAME_CHANGES_THE_TITLE = {
@@ -147179,9 +148740,9 @@ var init_terminal3 = __esm({
       run: async (subject) => {
         const pane = await opened2(subject);
         assert11.deepEqual(await subject.port.rename(pane, "worker, waiting"), { kind: "done" });
-        assert11.deepEqual((await subject.world.panes()).map((shown7) => shown7.title), ["worker, waiting"]);
+        assert11.deepEqual((await subject.world.panes()).map((shown8) => shown8.title), ["worker, waiting"]);
         assert11.deepEqual(await subject.port.rename(pane, "worker"), { kind: "done" });
-        assert11.deepEqual((await subject.world.panes()).map((shown7) => shown7.title), ["worker"]);
+        assert11.deepEqual((await subject.world.panes()).map((shown8) => shown8.title), ["worker"]);
       }
     };
     DELIVER_REACHES_AN_IDLE_PANE = {
@@ -148566,8 +150127,8 @@ async function reportCheck(runtime, scope, secret) {
     case "valid": {
       const text3 = keyCheckText(check4, runtime.clock.now());
       runtime.out.stdout(`${scope.scope}  ${scope.credential}  ${text3.summary}`);
-      for (const warning3 of text3.warnings) {
-        runtime.out.stdout(`  warning: ${warning3}`);
+      for (const warning4 of text3.warnings) {
+        runtime.out.stdout(`  warning: ${warning4}`);
       }
       return EXIT.ok;
     }
@@ -148961,19 +150522,19 @@ async function staleMarkers(files2, markers) {
 }
 function countsOf3(before, after) {
   let inserted = 0;
-  let unchanged = 0;
+  let unchanged2 = 0;
   let changed2 = 0;
   for (const [relative16, text3] of after) {
     const old = before.get(relative16);
     if (old === void 0)
       inserted += 1;
     else if (old === text3)
-      unchanged += 1;
+      unchanged2 += 1;
     else
       changed2 += 1;
   }
   const removed3 = [...before.keys()].filter((relative16) => !after.has(relative16)).length;
-  return { inserted, unchanged, changed: changed2, removed: removed3 };
+  return { inserted, unchanged: unchanged2, changed: changed2, removed: removed3 };
 }
 async function movedAside2(runtime, folder, host, path) {
   const stamp = new Date(runtime.clock.now()).toISOString().replace(/[-:.]/gu, "");
@@ -149977,12 +151538,12 @@ function channelOf3(args, command) {
   }
   return named5;
 }
-async function programOf6(runtime, name) {
+async function programOf7(runtime, name) {
   const found2 = await findProgram2({ env: runtime.env, platform: runtime.platform, probe: runtime.probe, files: runtime.files, node: runtime.self.node }, name);
   return found2.kind === "missing" || found2.program.prefix.length > 0 ? void 0 : found2.program.command;
 }
 async function gitOf(runtime) {
-  const git = await programOf6(runtime, "git");
+  const git = await programOf7(runtime, "git");
   if (git === void 0) {
     throw new RefusedError("teamrig kit update: no git program is on PATH; install git and run this again; nothing written");
   }
@@ -150093,7 +151654,7 @@ async function kitAutoInstall(args, runtime) {
   }
   const { channel } = choice;
   const log = kitLogOf(runtime, kitHome, "kit auto-install");
-  const git = await programOf6(runtime, "git");
+  const git = await programOf7(runtime, "git");
   if (git === void 0)
     return autoInstallFailed(runtime, log, "no git program is on PATH");
   const ports = { git: { git, run: runtime.run }, attestation: attestationPortsOf(runtime), files: runtime.files, tree: runtime.kitTree, kitHome, pid: runtime.pid };
@@ -150774,9 +152335,9 @@ async function scheduleReadiness(setup2, ports, targets) {
 }
 function shownBy(ports) {
   return (line) => {
-    const shown7 = shownLine(ports.scanner, line);
-    ports.say(`  ${shown7}`);
-    return shown7;
+    const shown8 = shownLine(ports.scanner, line);
+    ports.say(`  ${shown8}`);
+    return shown8;
   };
 }
 function readinessOf2(setup2, ports, request2, repo, view2) {
@@ -150864,10 +152425,10 @@ async function pullAndDeploy(setup2, ports, request2, repo, pending, tag, lock) 
     env,
     timeoutMs,
     onLine: (line) => {
-      const shown7 = show4(line);
+      const shown8 = show4(line);
       noDeploy ||= line.trim() === NO_DEPLOY_LINE;
-      if (shown7.trim() !== "") {
-        lastLine2 = shown7.trim();
+      if (shown8.trim() !== "") {
+        lastLine2 = shown8.trim();
       }
     }
   });
@@ -151053,9 +152614,9 @@ async function runCommand(setup2, ports, request2, env) {
     env,
     timeoutMs: setup2.delivery.queue.maxRunMinutes * MINUTE_MS15,
     onLine: (line) => {
-      const shown7 = show4(line).trim();
-      if (shown7 !== "") {
-        lastLine2 = shown7;
+      const shown8 = show4(line).trim();
+      if (shown8 !== "") {
+        lastLine2 = shown8;
       }
     }
   });
@@ -151182,7 +152743,7 @@ async function deploy(args, runtime) {
     const setup2 = { team: team2, delivery, places, zone, inTeam: (path) => teamPlace(kit2.paths, path), focus: config.priorities, ownerApproval: { team: kit2.paths.team, owner: config.register.ownerSource, state: await teamProofState(runtime, kit2.paths, config) } };
     const ports = {
       git: runtime.mergeGit,
-      hooks: credentialFreeHooks(stoppableHooks(runtime.hooks, stop2), delivery.passEnv),
+      hooks: credentialFreeHooks(stoppableHooks(runtime.hooks, stop2), delivery.passEnv, await hiddenVariablesOf(runtime, config)),
       files: runtime.files,
       memory: runtime.memory,
       pid: runtime.pid,
@@ -151235,6 +152796,7 @@ var init_deploy2 = __esm({
     init_owner_proof_act();
     init_parent_lock();
     init_runtime();
+    init_secret_env2();
     init_hooks2();
     init_stoppable();
   }
@@ -152196,10 +153758,10 @@ function isDesignAssignee(listed5, login) {
   return listed5.some((entry) => entry.toLowerCase() === key);
 }
 async function assignIssue(host, write2, say) {
-  const shown7 = targetText(write2.target);
+  const shown8 = targetText(write2.target);
   const reach = await host.reach(write2.target.repo, "write");
   if (reach.kind === "unreachable") {
-    say(`FAILED ${shown7}: ${reach.reason}; nothing was changed`);
+    say(`FAILED ${shown8}: ${reach.reason}; nothing was changed`);
     return "failed";
   }
   say(`ACCESS ${reach.access}`);
@@ -152207,24 +153769,24 @@ async function assignIssue(host, write2, say) {
   if (write2.add.length > 0) {
     const labels = await host.issueLabels(write2.target);
     if (labels.kind !== "read") {
-      say(`FAILED ${shown7}: ${labels.kind === "failed" ? labels.reason : `${host.name} shows no such issue or pull request`}; nothing was changed`);
+      say(`FAILED ${shown8}: ${labels.kind === "failed" ? labels.reason : `${host.name} shows no such issue or pull request`}; nothing was changed`);
       return "failed";
     }
     const outsider = labels.labels.includes(DESIGN_LABEL) ? write2.add.find((login) => !isDesignAssignee(write2.designAssignees, login)) : void 0;
     if (outsider !== void 0) {
       const who2 = write2.designAssignees.length === 0 ? "no one" : `no one but github.designAssignees (${write2.designAssignees.join(", ")})`;
       const why = write2.designAssignees.length === 0 ? "" : `, and ${outsider} is not one of them`;
-      say(`REFUSED ${shown7}: it is a design issue, talk and not work to take, so ${who2} is assigned until it is agreed and the ${JSON.stringify(DESIGN_LABEL)} label comes off${why}; nothing was changed`);
+      say(`REFUSED ${shown8}: it is a design issue, talk and not work to take, so ${who2} is assigned until it is agreed and the ${JSON.stringify(DESIGN_LABEL)} label comes off${why}; nothing was changed`);
       return "refused";
     }
     for (const login of write2.add) {
       const found2 = await host.assignableOn(write2.target, login);
       if (found2.kind === "missing") {
-        say(`REFUSED ${shown7}: ${login} may not be assigned to it: ${host.name} assigns only someone with access to the repository, or someone who took part in the item; nothing was changed`);
+        say(`REFUSED ${shown8}: ${login} may not be assigned to it: ${host.name} assigns only someone with access to the repository, or someone who took part in the item; nothing was changed`);
         return "refused";
       }
       if (found2.kind === "failed") {
-        say(`FAILED ${shown7}: ${found2.reason}; nothing was changed`);
+        say(`FAILED ${shown8}: ${found2.reason}; nothing was changed`);
         return "failed";
       }
       spelled3.push(found2.login);
@@ -152232,7 +153794,7 @@ async function assignIssue(host, write2, say) {
   }
   const done2 = [];
   const failed8 = (reason) => {
-    say(`FAILED ${shown7}: ${reason}${done2.length === 0 ? "; nothing was changed" : `; it already ${done2.join(", ")}`}`);
+    say(`FAILED ${shown8}: ${reason}${done2.length === 0 ? "; nothing was changed" : `; it already ${done2.join(", ")}`}`);
     return "failed";
   };
   if (spelled3.length > 0) {
@@ -152240,7 +153802,7 @@ async function assignIssue(host, write2, say) {
     if (assigned.kind === "failed") {
       return failed8(assigned.reason);
     }
-    say(`ASSIGNED ${shown7}: ${spelled3.join(", ")}`);
+    say(`ASSIGNED ${shown8}: ${spelled3.join(", ")}`);
     done2.push(`assigned ${spelled3.join(", ")}`);
   }
   for (const login of write2.remove) {
@@ -152248,7 +153810,7 @@ async function assignIssue(host, write2, say) {
     if (removed3.kind === "failed") {
       return failed8(removed3.reason);
     }
-    say(`UNASSIGNED ${shown7}: ${login}`);
+    say(`UNASSIGNED ${shown8}: ${login}`);
     done2.push(`took off ${login}`);
   }
   return "done";
@@ -152419,24 +153981,24 @@ async function searchIssues(tracker, repo, query3, say) {
   return "read";
 }
 async function showIssue(tracker, target, say) {
-  const shown7 = targetText(target);
+  const shown8 = targetText(target);
   const reach = await tracker.reach(target.repo, "read");
   if (reach.kind === "unreachable") {
-    say(`FAILED ${shown7}: ${reach.reason}; nothing was read`);
+    say(`FAILED ${shown8}: ${reach.reason}; nothing was read`);
     return "failed";
   }
   say(`ACCESS ${reach.access}`);
   const read6 = await tracker.thread(target);
   if (read6.kind === "missing") {
-    say(`MISSING ${shown7}: the tracker shows no such issue or pull request to this access`);
+    say(`MISSING ${shown8}: the tracker shows no such issue or pull request to this access`);
     return "missing";
   }
   if (read6.kind === "failed") {
-    say(`FAILED ${shown7}: ${read6.reason}`);
+    say(`FAILED ${shown8}: ${read6.reason}`);
     return "failed";
   }
   const { thread } = read6;
-  say(`SHOW ${shown7}: ${thread.state} ${kindText(thread.pull)}`);
+  say(`SHOW ${shown8}: ${thread.state} ${kindText(thread.pull)}`);
   say(`TITLE ${plainLine(thread.title ?? "")}`);
   say(`LABELS ${listText(thread.labels)}`);
   say(`ASSIGNEES ${thread.assignees.length === 0 ? "none" : thread.assignees.map(plainLine).join(", ")}`);
@@ -152502,31 +154064,31 @@ async function checkReply(host, write2, say) {
   return { kind: "read", reads: { issue: issue.thread, pull, logins } };
 }
 async function threadOf2(host, target, pull) {
-  const shown7 = targetText(target);
+  const shown8 = targetText(target);
   const read6 = await host.thread(target);
   if (read6.kind === "failed") {
     return { kind: "refused", reason: read6.reason };
   }
   if (read6.kind === "missing") {
-    return { kind: "refused", reason: `${shown7} is no issue or pull request the access can see` };
+    return { kind: "refused", reason: `${shown8} is no issue or pull request the access can see` };
   }
   if (pull === true && !read6.thread.pull) {
-    return { kind: "refused", reason: `${shown7} is an issue, not a pull request: --pr names the pull request that answers it` };
+    return { kind: "refused", reason: `${shown8} is an issue, not a pull request: --pr names the pull request that answers it` };
   }
   return read6;
 }
 async function sendReply(host, write2, reads2, task, logins, say) {
   const { target } = write2;
-  const shown7 = targetText(target);
+  const shown8 = targetText(target);
   const done2 = [];
   const failed8 = (reason) => {
-    say(`FAILED ${shown7}: ${reason}${done2.length === 0 ? "" : `; it already ${done2.join(", ")}`}; the comment was not posted`);
+    say(`FAILED ${shown8}: ${reason}${done2.length === 0 ? "" : `; it already ${done2.join(", ")}`}; the comment was not posted`);
     return false;
   };
   if (task !== void 0) {
     const issue = { ...reads2.issue, closingPull: reads2.pull !== void 0 };
     if (planIssue(target, task, issue).kind === "closed-active") {
-      return failed8(`${shown7} is closed while ${task.id} is ${task.status}: reopen it, or end the task, before replying`);
+      return failed8(`${shown8} is closed while ${task.id} is ${task.status}: reopen it, or end the task, before replying`);
     }
     const planned3 = await planAssigned(host, target.repo, (who2) => issuePushPlan(target, task, issue, who2, (label) => host.labelName(label)), pushAssignees(logins, VIEWER_UNREAD), () => viewerOf(host, target.repo, say), say);
     if (planned3.kind === "failed") {
@@ -152546,7 +154108,7 @@ async function sendReply(host, write2, reads2, task, logins, say) {
     if (assigned.kind === "failed") {
       return failed8(assigned.reason);
     }
-    say(`ASSIGNED ${shown7}: ${toAssign.join(", ")}`);
+    say(`ASSIGNED ${shown8}: ${toAssign.join(", ")}`);
     done2.push(`assigned ${toAssign.join(", ")}`);
   }
   if (write2.pull !== void 0 && reads2.pull !== void 0) {
@@ -152564,7 +154126,7 @@ Split from #${target.number}.`.trim(), labels: [] });
     if (opened3.kind === "failed") {
       return failed8(opened3.reason);
     }
-    say(`OPENED ${targetText(opened3.target)}: the follow-up of ${shown7}`);
+    say(`OPENED ${targetText(opened3.target)}: the follow-up of ${shown8}`);
     done2.push(`opened the follow-up #${opened3.target.number}`);
     comment2 = `${comment2.trimEnd()}
 
@@ -152574,11 +154136,11 @@ Follow-up: #${opened3.target.number}`;
   if (commented.kind === "failed") {
     return failed8(commented.reason);
   }
-  say(`COMMENTED ${shown7}`);
+  say(`COMMENTED ${shown8}`);
   return true;
 }
 async function linkPull(host, target, pull, reads2, say) {
-  const shown7 = targetText(pull);
+  const shown8 = targetText(pull);
   const pullThread2 = reads2.pull;
   if (pullThread2 === void 0) {
     return { kind: "done", done: [] };
@@ -152592,8 +154154,8 @@ Closes #${target.number}`.trimStart();
     if (edited2.kind === "failed") {
       return { kind: "failed", reason: edited2.reason };
     }
-    say(`LINKED ${shown7}: its body now closes #${target.number}`);
-    done2.push(`linked ${shown7}`);
+    say(`LINKED ${shown8}: its body now closes #${target.number}`);
+    done2.push(`linked ${shown8}`);
   }
   const labels = reads2.issue.labels.filter((label) => !label.startsWith(STATUS_LABEL_PREFIX) && label !== DESIGN_LABEL && !pullThread2.labels.includes(label));
   if (labels.length > 0) {
@@ -152601,8 +154163,8 @@ Closes #${target.number}`.trimStart();
     if (added3.kind === "failed") {
       return { kind: "failed", reason: added3.reason };
     }
-    say(`LABELED ${shown7}: ${labels.map((label) => JSON.stringify(label)).join(", ")}`);
-    done2.push(`labelled ${shown7}`);
+    say(`LABELED ${shown8}: ${labels.map((label) => JSON.stringify(label)).join(", ")}`);
+    done2.push(`labelled ${shown8}`);
   }
   return { kind: "done", done: done2 };
 }
@@ -152878,25 +154440,25 @@ var init_stale_guard = __esm({
         return check4;
       }
       async firstCheck(target, ref) {
-        const shown7 = targetText(target);
+        const shown8 = targetText(target);
         const reads2 = this.inner.threadReads;
         if (reads2 === void 0) {
-          return { kind: "failed", reason: `${this.inner.name} cannot read a thread whole (tracker.threadReads), so no write on ${shown7} can be checked as you read it` };
+          return { kind: "failed", reason: `${this.inner.name} cannot read a thread whole (tracker.threadReads), so no write on ${shown8} can be checked as you read it` };
         }
         const read6 = await reads2.threadRead(target);
         if (read6.kind === "missing") {
-          return { kind: "failed", reason: `found no ${shown7} to check it is as you read it` };
+          return { kind: "failed", reason: `found no ${shown8} to check it is as you read it` };
         }
         if (read6.kind === "failed") {
-          return { kind: "failed", reason: `could not read ${shown7} to check it is as you read it: ${read6.reason}` };
+          return { kind: "failed", reason: `could not read ${shown8} to check it is as you read it: ${read6.reason}` };
         }
         const now = markOf3(read6.read);
         const check4 = staleCheck(this.seen.get(ref), now);
         if (check4.kind === "unread") {
-          return { kind: "stale", reason: `this session has not read ${shown7}: run teamrig issue read ${shown7}, then write again` };
+          return { kind: "stale", reason: `this session has not read ${shown8}: run teamrig issue read ${shown8}, then write again` };
         }
         if (check4.kind === "changed") {
-          return { kind: "stale", reason: `${shown7} changed since your read (${check4.changes.join("; ")}): run teamrig issue read ${shown7}, then write again` };
+          return { kind: "stale", reason: `${shown8} changed since your read (${check4.changes.join("; ")}): run teamrig issue read ${shown8}, then write again` };
         }
         this.marks.set(ref, now);
         return now;
@@ -153121,7 +154683,7 @@ async function sendChecked(hosts2, ask3) {
   if (status3 !== void 0) {
     const wanted2 = TASK_STATUS_OF_LABEL[status3] ?? status3;
     if (wanted2 !== before.status || passed3.length > 0) {
-      const setExit = await set({ command: "set", positionals: [before.id], flags: setFlagsOf(args.flags, wanted2, passed3), switches: /* @__PURE__ */ new Set(), rest: [], help: false, common: /* @__PURE__ */ new Map() }, runtime);
+      const setExit = await set2({ command: "set", positionals: [before.id], flags: setFlagsOf(args.flags, wanted2, passed3), switches: /* @__PURE__ */ new Set(), rest: [], help: false, common: /* @__PURE__ */ new Map() }, runtime);
       if (setExit !== EXIT.ok) {
         say(`STOPPED ${targetText(target)}: ${before.id} was not set, so nothing was written to the thread`);
         return setExit;
@@ -153451,8 +155013,8 @@ async function issueOpen(args, runtime) {
   }
   if (labels.includes(DESIGN_LABEL)) {
     const design = issueAssigneesOf(checked2.config).design;
-    const shown7 = targetText(opened3);
-    (await assignDesign(hosts2.tracker, opened3, design, shown7, `assign it with ${KIT_NAME} issue assign ${shown7} --add ${design.join(",")}`)).forEach(say);
+    const shown8 = targetText(opened3);
+    (await assignDesign(hosts2.tracker, opened3, design, shown8, `assign it with ${KIT_NAME} issue assign ${shown8} --add ${design.join(",")}`)).forEach(say);
   }
   return EXIT.ok;
 }
@@ -153498,16 +155060,16 @@ async function issueRead(args, runtime) {
   if (hosts2 === void 0) {
     return EXIT.ok;
   }
-  const shown7 = targetText(target);
+  const shown8 = targetText(target);
   const say = (line) => runtime.out.stdout(line);
   const reads2 = hosts2.tracker.threadReads;
   if (reads2 === void 0) {
-    say(`FAILED ${shown7}: ${hosts2.tracker.name} cannot read a thread whole (tracker.threadReads); nothing was marked read`);
+    say(`FAILED ${shown8}: ${hosts2.tracker.name} cannot read a thread whole (tracker.threadReads); nothing was marked read`);
     return EXIT.failed;
   }
   const read6 = await reads2.threadRead(target);
   if (read6.kind !== "read") {
-    say(`FAILED ${shown7}: ${read6.kind === "missing" ? "the tracker has no such issue or pull request the key can see" : read6.reason}; nothing was marked read`);
+    say(`FAILED ${shown8}: ${read6.kind === "missing" ? "the tracker has no such issue or pull request the key can see" : read6.reason}; nothing was marked read`);
     return EXIT.failed;
   }
   const store = new SeenStore(runtime.files, checked2.team.paths.seen);
@@ -153518,7 +155080,7 @@ async function issueRead(args, runtime) {
   const changes4 = before === void 0 ? void 0 : markChanges(before.mark, mark);
   say(changes4 === void 0 ? "  first read of it by this session" : `  since your last read: ${changes4.length === 0 ? "nothing changed" : changes4.join("; ")}`);
   await store.keep(checked2.caller, [{ ref, at: runtime.clock.now(), mark }]);
-  say(`MARKED ${shown7}: your writes on it go while it stays as read here`);
+  say(`MARKED ${shown8}: your writes on it go while it stays as read here`);
   return EXIT.ok;
 }
 function readLines2(target, read6) {
@@ -153587,48 +155149,48 @@ function intakePlan(input) {
 }
 function listedPlan(input, files2) {
   const { target, areas, caller } = input;
-  const shown7 = targetText(target);
+  const shown8 = targetText(target);
   const split2 = areas.split(target.repo, files2.paths);
   const own = split2.owners.find((share) => share.session === caller)?.paths ?? [];
   const asks = split2.owners.filter((share) => share.session !== caller).map((share) => ({
     kind: "area",
     owner: share.session,
     // The register refuses an active task's title again whoever owns it, so each owner's ask names that owner.
-    title: `Best-fix and overlap review of outside PR ${shown7} for ${share.session}`,
-    description: described2(`Review outside PR ${shown7} in your area: is its fix the best one, and does it overlap your open tasks? Say your verdict on this task; ${caller} replies to the author once every review is in. Your paths, as the PR names them:`, share.paths)
+    title: `Best-fix and overlap review of outside PR ${shown8} for ${share.session}`,
+    description: described2(`Review outside PR ${shown8} in your area: is its fix the best one, and does it overlap your open tasks? Say your verdict on this task; ${caller} replies to the author once every review is in. Your paths, as the PR names them:`, share.paths)
   }));
   const guarded = files2.paths.filter((path) => input.isSecurityPath(path));
   const unseen = unseenNotes(files2);
   const reviewer = input.securityReviewer;
   if ((guarded.length > 0 || unseen.length > 0) && reviewer !== void 0) {
     const why = guarded.length > 0 ? "which changes guarded paths" : "whose files the read could not all see";
-    const head = `Security review of outside PR ${shown7}, ${why}, in parallel with its area reviews. Say your verdict on this task; ${caller} replies to the author once every review is in. ${unseen.join(" ")}`.trimEnd();
+    const head = `Security review of outside PR ${shown8}, ${why}, in parallel with its area reviews. Say your verdict on this task; ${caller} replies to the author once every review is in. ${unseen.join(" ")}`.trimEnd();
     asks.push({
       kind: "security",
       owner: reviewer,
-      title: `Security review of outside PR ${shown7}`,
+      title: `Security review of outside PR ${shown8}`,
       description: guarded.length === 0 ? head : described2(`${head} The guarded paths, as the PR names them:`, guarded)
     });
   }
-  return { asks, reply: { title: intakeReplyTitle(target), description: replyDescription(files2, input.sharing, shown7, [...own, ...split2.unowned], guarded.length > 0 && reviewer === void 0) } };
+  return { asks, reply: { title: intakeReplyTitle(target), description: replyDescription(files2, input.sharing, shown8, [...own, ...split2.unowned], guarded.length > 0 && reviewer === void 0) } };
 }
 function unlistedPlan(input) {
   const { target, areas, caller } = input;
-  const shown7 = targetText(target);
+  const shown8 = targetText(target);
   const unlisted = "The code host cannot list its changed files (no codehost.pull-files), so every area owner is asked: read them on the host.";
   const asks = areas.sessionsOf(target.repo).filter((session) => session !== caller).map((session) => ({
     kind: "area",
     owner: session,
-    title: `Best-fix and overlap review of outside PR ${shown7} for ${session}`,
-    description: `Review outside PR ${shown7} where it changes your area, if it does: is its fix the best one, and does it overlap your open tasks? Say your verdict on this task; ${caller} replies to the author once every review is in. ${unlisted}`
+    title: `Best-fix and overlap review of outside PR ${shown8} for ${session}`,
+    description: `Review outside PR ${shown8} where it changes your area, if it does: is its fix the best one, and does it overlap your open tasks? Say your verdict on this task; ${caller} replies to the author once every review is in. ${unlisted}`
   }));
   const reviewer = input.securityReviewer;
   if (reviewer !== void 0) {
     asks.push({
       kind: "security",
       owner: reviewer,
-      title: `Security review of outside PR ${shown7}`,
-      description: `Security review of outside PR ${shown7}, whose files the code host cannot list, in parallel with its area reviews. Say your verdict on this task; ${caller} replies to the author once every review is in. ${unlisted}`
+      title: `Security review of outside PR ${shown8}`,
+      description: `Security review of outside PR ${shown8}, whose files the code host cannot list, in parallel with its area reviews. Say your verdict on this task; ${caller} replies to the author once every review is in. ${unlisted}`
     });
   }
   const notes = [unlisted, ...reviewer === void 0 ? ["No one but you reviews its guarded paths, if any: set roles.securityReviewer."] : []];
@@ -153636,17 +155198,17 @@ function unlistedPlan(input) {
     asks,
     reply: {
       title: intakeReplyTitle(target),
-      description: `Answer the author of outside PR ${shown7} once every review task this depends on is done: the best fix, or the change asked. Review what no other area owns. ${notes.join(" ")}`
+      description: `Answer the author of outside PR ${shown8} once every review task this depends on is done: the best fix, or the change asked. Review what no other area owns. ${notes.join(" ")}`
     }
   };
 }
-function replyDescription(files2, sharing, shown7, yours, guardedUnasked) {
+function replyDescription(files2, sharing, shown8, yours, guardedUnasked) {
   const notes = [
     ...unseenNotes(files2),
     ...guardedUnasked ? ["It changes guarded paths and no one but you reviews them: set roles.securityReviewer."] : [],
     ...sharing.length === 0 ? [] : [sharingNote(sharing)]
   ];
-  const head = `Answer the author of outside PR ${shown7} once every review task this depends on is done: the best fix, or the change asked. ${notes.join(" ")}`.trimEnd();
+  const head = `Answer the author of outside PR ${shown8} once every review task this depends on is done: the best fix, or the change asked. ${notes.join(" ")}`.trimEnd();
   return yours.length === 0 ? head : described2(`${head} Yours to review, owned by no other area:`, yours);
 }
 function unseenNotes(files2) {
@@ -154327,7 +155889,7 @@ async function issueLinks(args, runtime) {
     }
     read6.notes.forEach((note) => say(`NOTE ${repo}: ${note}`));
     const plan2 = planLinks(tasks, repo, read6.issues);
-    [...planLines5(repo, plan2), ...shown4(plan2.writes.map(linkLine))].forEach(say);
+    [...planLines5(repo, plan2), ...shown5(plan2.writes.map(linkLine))].forEach(say);
     if (write2) {
       const end2 = await addLinks(host, plan2.writes, say);
       added3 += end2.added;
@@ -154422,7 +155984,7 @@ var init_issue_links = __esm({
 function githubAdvisoriesOf(run3, credentials, env, scanner) {
   return new GitHubAdvisories(ghRunnerOver(run3), new RepoTokens(credentials, env), scanner);
 }
-function advisoryFailureText(shown7, verb, run3) {
+function advisoryFailureText(shown8, verb, run3) {
   const token = `the token saved as ${run3.access.credential}`;
   switch (ghFailureKind(run3.code, run3.stderr)) {
     case "unreachable":
@@ -154430,11 +155992,11 @@ function advisoryFailureText(shown7, verb, run3) {
     case "no-login":
       return `GitHub refused ${token} (expired or revoked?): create a new one and save it again with: ${run3.access.save}`;
     case "no-permission":
-      return `${token} may not ${verb} ${shown7}: on GitHub, edit that token and set Repository security advisories to Read and write; its text stays the same, so nothing needs saving again`;
+      return `${token} may not ${verb} ${shown8}: on GitHub, edit that token and set Repository security advisories to Read and write; its text stays the same, so nothing needs saving again`;
     case "not-visible":
-      return `${shown7} is not there for ${token}: check the id, and that the token reaches the repository with Repository security advisories`;
+      return `${shown8} is not there for ${token}: check the id, and that the token reaches the repository with Repository security advisories`;
     case void 0:
-      return plainLine(`gh api to ${verb} ${shown7} ${exitText(run3.code, run3.stderr)}`);
+      return plainLine(`gh api to ${verb} ${shown8} ${exitText(run3.code, run3.stderr)}`);
   }
 }
 function advisoriesIn(stdout, state) {
@@ -154518,37 +156080,37 @@ var init_advisories = __esm({
         if (!isGhsaId(id)) {
           return { kind: "failed", reason: `${JSON.stringify(id)} is no GitHub advisory id: one reads GHSA-xxxx-xxxx-xxxx` };
         }
-        const shown7 = `the advisory ${id} of ${repo}`;
-        const run3 = await this.run(repo, advisoryCollaboratorsCall(repo, id, collaborators.users, collaborators.teams), `set who collaborates on ${shown7}`);
+        const shown8 = `the advisory ${id} of ${repo}`;
+        const run3 = await this.run(repo, advisoryCollaboratorsCall(repo, id, collaborators.users, collaborators.teams), `set who collaborates on ${shown8}`);
         if (run3.kind !== "exited") {
           return run3.kind === "done" ? { kind: "done" } : run3;
         }
-        return { kind: "failed", reason: this.scanner.redact(advisoryFailureText(shown7, "set who collaborates on", run3)) };
+        return { kind: "failed", reason: this.scanner.redact(advisoryFailureText(shown8, "set who collaborates on", run3)) };
       }
       async acceptReport(repo, id) {
         if (!isGhsaId(id)) {
           return { kind: "failed", reason: `${JSON.stringify(id)} is no GitHub advisory id: one reads GHSA-xxxx-xxxx-xxxx` };
         }
-        const shown7 = `the report ${id} of ${repo}`;
-        const run3 = await this.run(repo, advisoryAcceptCall(repo, id), `accept ${shown7}`);
+        const shown8 = `the report ${id} of ${repo}`;
+        const run3 = await this.run(repo, advisoryAcceptCall(repo, id), `accept ${shown8}`);
         if (run3.kind !== "exited") {
           return run3.kind === "done" ? { kind: "done" } : run3;
         }
-        return { kind: "failed", reason: this.scanner.redact(advisoryFailureText(shown7, "accept", run3)) };
+        return { kind: "failed", reason: this.scanner.redact(advisoryFailureText(shown8, "accept", run3)) };
       }
       /** One page of `repo`'s advisories in `state`; a full page fails, since a grant over every open advisory must miss none. */
       async readPage(repo, state) {
-        const shown7 = `the ${state} security advisories of ${repo}`;
-        const run3 = await this.run(repo, { args: advisoryListArgs(repo, state) }, `read ${shown7}`);
+        const shown8 = `the ${state} security advisories of ${repo}`;
+        const run3 = await this.run(repo, { args: advisoryListArgs(repo, state) }, `read ${shown8}`);
         if (run3.kind === "failed") {
           return run3;
         }
         if (run3.kind === "exited") {
-          return { kind: "failed", reason: this.scanner.redact(advisoryFailureText(shown7, "read", run3)) };
+          return { kind: "failed", reason: this.scanner.redact(advisoryFailureText(shown8, "read", run3)) };
         }
         const advisories = advisoriesIn(run3.stdout, state);
         if (advisories === void 0) {
-          return { kind: "failed", reason: `gh printed no list of advisories for ${shown7}` };
+          return { kind: "failed", reason: `gh printed no list of advisories for ${shown8}` };
         }
         if (advisories.length >= ADVISORY_PAGE) {
           return { kind: "failed", reason: `${repo} has ${String(ADVISORY_PAGE)} or more ${state} advisories, more than one read takes: close some on GitHub first` };
@@ -154590,19 +156152,19 @@ var init_advisories2 = __esm({
 // plugins/teamrig/dist/issues/advisory-plan.js
 function planCollaborators(advisories, change2) {
   const writes = [];
-  const unchanged = [];
+  const unchanged2 = [];
   const wanted2 = change2.login.toLowerCase();
   for (const advisory of advisories) {
     const { users, teams } = advisory.collaborators;
     const listed5 = users.some((user) => user.toLowerCase() === wanted2);
     if (listed5 === (change2.kind === "add")) {
-      unchanged.push(advisory);
+      unchanged2.push(advisory);
       continue;
     }
     const next = change2.kind === "add" ? [...users, change2.login] : users.filter((user) => user.toLowerCase() !== wanted2);
     writes.push({ advisory, collaborators: { users: next, teams: [...teams] } });
   }
-  return { writes, unchanged };
+  return { writes, unchanged: unchanged2 };
 }
 var init_advisory_plan = __esm({
   "plugins/teamrig/dist/issues/advisory-plan.js"() {
@@ -154913,12 +156475,12 @@ async function start2(args, runtime) {
   }
   const rewires = await rewireTeamHelpers(runtime, kit2, config);
   rewires.lines.forEach((line) => runtime.out.stdout(line));
-  rewires.warnings.forEach((warning3) => runtime.out.stderr(`WARN ${warning3}`));
+  rewires.warnings.forEach((warning4) => runtime.out.stderr(`WARN ${warning4}`));
   (await sweepDeadDetachedRuns(runtime, kit2, config)).problems.forEach((problem) => runtime.out.stderr(`WARN ${problem}`));
   if (id === tree.lead) {
     const swept = await sweepOldStepBackups(runtime, kit2, config);
     swept.lines.forEach((line) => runtime.out.stdout(line));
-    swept.warnings.forEach((warning3) => runtime.out.stderr(`WARN ${warning3}`));
+    swept.warnings.forEach((warning4) => runtime.out.stderr(`WARN ${warning4}`));
     if (swept.problem !== void 0) {
       runtime.out.stderr(`WARN ${swept.problem}`);
     }
@@ -154946,8 +156508,8 @@ async function tellLead3(runtime, kit2, config, report4) {
   const secrets = new SecretScanner(config.register.secretPatterns);
   const now = new Date(clock.now());
   try {
-    const told7 = await notices.tell(report4.unowned, MAX_UNOWNED_NOTICES, (warning3) => postLine(inboxes, secrets, { to: report4.lead, from: KIT_NAME, text: unownedNotice(warning3), now }), now.getTime());
-    told7.failed.forEach(({ warning: warning3, problem }) => runtime.out.stderr(`WARN ${report4.lead} was not told of a warning no session owns (${warning3.key}): ${problem}`));
+    const told7 = await notices.tell(report4.unowned, MAX_UNOWNED_NOTICES, (warning4) => postLine(inboxes, secrets, { to: report4.lead, from: KIT_NAME, text: unownedNotice(warning4), now }), now.getTime());
+    told7.failed.forEach(({ warning: warning4, problem }) => runtime.out.stderr(`WARN ${report4.lead} was not told of a warning no session owns (${warning4.key}): ${problem}`));
     if (told7.posted.length > 0) {
       runtime.out.stderr(`NOTE ${report4.lead} has ${told7.posted.length} new inbox line(s) on warnings no session owns`);
     }
@@ -155265,7 +156827,7 @@ __export(hire_exports, {
   hire: () => hire,
   hireAct: () => hireAct
 });
-import { isDeepStrictEqual as isDeepStrictEqual8 } from "node:util";
+import { isDeepStrictEqual as isDeepStrictEqual9 } from "node:util";
 function effortFlag2(flags) {
   const text3 = flags.get("effort");
   if (text3 !== void 0 && !isEffortLevel(text3)) {
@@ -155384,12 +156946,12 @@ async function plannedHire({ runtime, kit: kit2, config, log, asked, burst: burs
 }
 async function proveHire(inputs, proof2) {
   const { runtime, kit: kit2, config } = inputs;
-  const shown7 = await plannedHire(inputs);
-  const outcome2 = await proveOwnerAct(runtime, kit2.paths, config, proof2, { team: kit2.paths.team, act: shown7.act, commit: null, cardDigest: null });
+  const shown8 = await plannedHire(inputs);
+  const outcome2 = await proveOwnerAct(runtime, kit2.paths, config, proof2, { team: kit2.paths.team, act: shown8.act, commit: null, cardDigest: null });
   if (outcome2.kind === "refused") {
     throw new RefusedError(`${proveRefusalText(outcome2.refusal)}; nothing written`);
   }
-  return shown7;
+  return shown8;
 }
 async function keep2(args, runtime, kit2, config, id, by) {
   const { flags } = args;
@@ -155456,7 +157018,7 @@ async function hire(args, runtime) {
   const signed3 = yes && proof2 !== void 0 ? await proveHire(inputs, proof2) : void 0;
   return configLockOf(runtime, kit2, config).run(async (writer) => {
     const planned3 = await plannedHire(inputs);
-    if (signed3 !== void 0 && (!isDeepStrictEqual8(planned3.act, signed3.act) || !isDeepStrictEqual8(planned3.sessions, signed3.sessions))) {
+    if (signed3 !== void 0 && (!isDeepStrictEqual9(planned3.act, signed3.act) || !isDeepStrictEqual9(planned3.sessions, signed3.sessions))) {
       throw new RefusedError("the hire or the team changed while the owner's key was asked; nothing written, run hire again");
     }
     const { request: request2, plan: plan2, nextRoster, records, skipped: skipped2 } = planned3;
@@ -155516,7 +157078,7 @@ var init_hire = __esm({
     init_oversight();
     init_plan5();
     init_headroom();
-    init_log3();
+    init_log4();
     init_agent_run();
     init_args();
     init_burst_reading();
@@ -155921,13 +157483,21 @@ function granted(roles, name, holder, commands) {
   if (held3 === "team" && holder.kind === "session") {
     return { ok: false, problem: `every session of the team holds ${name} already` };
   }
+  if (heldSo(roles, name, holder, commands)) {
+    return { ok: false, problem: `${name} is held so already; nothing to change` };
+  }
   const holders2 = holder.kind === "team" ? "team" : held3 === "team" || held3.includes(holder.id) ? held3 : [...held3, holder.id];
   const listed5 = current?.commands ?? [];
   const next = { holders: holders2, commands: [...listed5, ...commands.filter((command) => !listed5.includes(command))] };
-  if (current !== void 0 && sameRole(current, next)) {
-    return { ok: false, problem: `${name} is held so already; nothing to change` };
-  }
   return { ok: true, value: { ...roles, [name]: next } };
+}
+function heldSo(roles, name, holder, commands) {
+  const role = roles[name];
+  if (role === void 0) {
+    return false;
+  }
+  const holds5 = holder.kind === "team" ? role.holders === "team" : role.holders !== "team" && role.holders.includes(holder.id);
+  return holds5 && commands.every((command) => role.commands.includes(command));
 }
 function revoked(roles, name, holder) {
   const current = roles[name];
@@ -155947,15 +157517,19 @@ function revoked(roles, name, holder) {
   const holders2 = current.holders.filter((id) => id !== holder);
   return { ok: true, value: holders2.length === 0 ? rest : { ...roles, [name]: { ...current, holders: holders2 } } };
 }
+function revokedSo(roles, name, holder) {
+  const role = roles[name];
+  if (role === void 0) {
+    return true;
+  }
+  return holder !== void 0 && role.holders !== "team" && !role.holders.includes(holder);
+}
 function describeRole(name, role) {
   if (role === void 0) {
     return `${name}: no role`;
   }
   const holders2 = role.holders === "team" ? "every session of the team" : role.holders.join(", ");
   return `${name}: held by ${holders2}; runs ${role.commands.join(", ")}`;
-}
-function sameRole(left, right) {
-  return JSON.stringify(left) === JSON.stringify(right);
 }
 var init_service_role_edits = __esm({
   "plugins/teamrig/dist/config/service-role-edits.js"() {
@@ -155975,7 +157549,7 @@ __export(roles_exports, {
   rolesGrantAct: () => rolesGrantAct,
   rolesRevokeAct: () => rolesRevokeAct
 });
-import { isDeepStrictEqual as isDeepStrictEqual9 } from "node:util";
+import { isDeepStrictEqual as isDeepStrictEqual10 } from "node:util";
 function withRoles(file2, roles) {
   const rest = Object.fromEntries(Object.entries(file2).filter(([key]) => key !== "serviceRoles"));
   return Object.keys(roles).length === 0 ? rest : { ...rest, serviceRoles: roles };
@@ -156021,6 +157595,13 @@ async function changeRoles(args, runtime, name, change2) {
   const config = requireConfig(kit2, runtime, "write");
   const proof2 = await teamProofState(runtime, kit2.paths, config);
   const yes = args.switches.has("yes");
+  if (proof2.kind !== "off") {
+    const shown8 = await configFileJson(runtime, kit2.load.path);
+    const standing = checkedWholeConfig(shown8, runtime.userHome);
+    if (await unsignedStanding(runtime, kit2, standing, change2.standing(standing.serviceRoles))) {
+      return signAsItStands2(runtime, kit2, standing, { proof: proof2, name, change: change2 }, { shown: shown8, yes });
+    }
+  }
   if (yes && proof2.kind !== "off") {
     return ownerChange(runtime, kit2, config, { proof: proof2, name, change: change2 });
   }
@@ -156038,20 +157619,56 @@ async function changeRoles(args, runtime, name, change2) {
 }
 async function ownerChange(runtime, kit2, config, run3) {
   const { change: change2, name } = run3;
-  const command = `${KIT_NAME} roles ${change2.verb}`;
-  refuseUnlessPerson(runtime, command, (mark) => `a service role is a permission, an owner gate, so ${command} --yes is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner types it in their own terminal`);
-  const shown7 = await configFileJson(runtime, kit2.load.path);
-  plannedRoles(shown7, runtime, name, change2);
+  refuseAgentRun(runtime, change2);
+  const shown8 = await configFileJson(runtime, kit2.load.path);
+  plannedRoles(shown8, runtime, name, change2);
+  const at2 = runtime.clock.now();
   const outcome2 = await proveOwnerAct(runtime, kit2.paths, config, run3.proof, { team: kit2.paths.team, act: change2.act, commit: null, cardDigest: null });
   if (outcome2.kind === "refused") {
     throw new RefusedError(`${proveRefusalText(outcome2.refusal)}; the roles are unchanged`);
   }
   return configLockOf(runtime, kit2, config).run(async (writer) => {
     const file2 = await configFileJson(runtime, kit2.load.path);
-    if (!isDeepStrictEqual9(file2["serviceRoles"], shown7["serviceRoles"])) {
+    if (!isDeepStrictEqual10(file2["serviceRoles"], shown8["serviceRoles"])) {
       throw new RefusedError(`the roles changed while the owner's key was asked; nothing written, run roles ${change2.verb} again`);
     }
-    return writeRoles(runtime, kit2, writer, change2, plannedRoles(file2, runtime, name, change2), true);
+    const written3 = await writeRoles(runtime, kit2, writer, change2, plannedRoles(file2, runtime, name, change2), true);
+    await recordOwnerAct(runtime, kit2.paths, config, { at: at2, act: change2.act, outcome: outcome2 });
+    return written3;
+  });
+}
+function refuseAgentRun(runtime, change2) {
+  const command = `${KIT_NAME} roles ${change2.verb}`;
+  refuseUnlessPerson(runtime, command, (mark) => `a service role is a permission, an owner gate, so ${command} --yes is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner types it in their own terminal`);
+}
+async function unsignedStanding(runtime, kit2, config, targets) {
+  if (targets === void 0) {
+    return false;
+  }
+  const unsigned = await teamUnsignedTargets(runtime, { paths: kit2.paths, config }, async () => void 0);
+  return targets.some((target) => unsigned.has(target));
+}
+async function signAsItStands2(runtime, kit2, config, run3, read6) {
+  const { change: change2, name } = run3;
+  const what = `roles ${change2.verb} ${describeRole(name, config.serviceRoles[name])} as it stands`;
+  if (!read6.yes) {
+    runtime.out.stdout(`PREVIEW sign ${what}, ${change2.unsigned}; nothing written (add --yes: the owner's key signs it)`);
+    return EXIT.ok;
+  }
+  refuseAgentRun(runtime, change2);
+  const at2 = runtime.clock.now();
+  const outcome2 = await proveOwnerAct(runtime, kit2.paths, config, run3.proof, { team: kit2.paths.team, act: change2.act, commit: null, cardDigest: null });
+  if (outcome2.kind === "refused") {
+    throw new RefusedError(`${proveRefusalText(outcome2.refusal)}; the roles stay unsigned`);
+  }
+  return configLockOf(runtime, kit2, config).run(async () => {
+    const file2 = await configFileJson(runtime, kit2.load.path);
+    if (!isDeepStrictEqual10(file2["serviceRoles"], read6.shown["serviceRoles"])) {
+      throw new RefusedError(`the roles changed while the owner's key was asked; nothing kept, run roles ${change2.verb} again`);
+    }
+    await recordOwnerAct(runtime, kit2.paths, config, { at: at2, act: change2.act, outcome: outcome2 });
+    runtime.out.stdout(`SIGNED ${what}, by the owner's key; the config is unchanged`);
+    return EXIT.ok;
   });
 }
 async function grant(args, runtime) {
@@ -156068,7 +157685,16 @@ async function grant(args, runtime) {
     holder = { kind: "session", id: sessionIdOf4(roster, holderText2) };
   }
   const act = rolesGrantAct(name, holder, commands);
-  return changeRoles(args, runtime, name, { verb: "grant", backupName: GRANT_BACKUP_NAME, act, plan: (roles) => granted(roles, name, holder, commands) });
+  const holderWord = holder.kind === "team" ? "team" : holder.id;
+  const standing = (roles) => heldSo(roles, name, holder, commands) ? [roleHolderTarget(name, holderWord), ...commands.map((command) => roleCommandTarget(name, command))] : void 0;
+  return changeRoles(args, runtime, name, {
+    verb: "grant",
+    backupName: GRANT_BACKUP_NAME,
+    act,
+    plan: (roles) => granted(roles, name, holder, commands),
+    standing,
+    unsigned: "which no act the owner's key signed granted"
+  });
 }
 function rolesGrantAct(name, holder, commands) {
   return ["roles", "grant", name, "--holder", holder.kind === "team" ? "team" : holder.id, ...commands.length === 0 ? [] : ["--commands", commands.join(",")]];
@@ -156085,7 +157711,14 @@ async function revoke(args, runtime) {
     holder = sessionIdOf4(await rosterOf(runtime, kit2, requireConfig(kit2, runtime, "write")), holderText2);
   }
   const act = rolesRevokeAct(name, holder);
-  return changeRoles(args, runtime, name, { verb: "revoke", backupName: REVOKE_BACKUP_NAME, act, plan: (roles) => revoked(roles, name, holder) });
+  return changeRoles(args, runtime, name, {
+    verb: "revoke",
+    backupName: REVOKE_BACKUP_NAME,
+    act,
+    plan: (roles) => revoked(roles, name, holder),
+    standing: (roles) => revokedSo(roles, name, holder) ? [roleTarget(name)] : void 0,
+    unsigned: "whose signed act the owner-act log no longer holds"
+  });
 }
 async function list4(args, runtime) {
   noPositionals(args);
@@ -156106,11 +157739,13 @@ var init_roles = __esm({
     "use strict";
     init_service_role_edits();
     init_home();
+    init_gate_check();
     init_service_commands();
     init_agent_run();
     init_args();
     init_inputs();
     init_kit();
+    init_owner_gate_check();
     init_owner_proof_act();
     init_runtime();
     init_automode();
@@ -157344,7 +158979,7 @@ var init_restore = __esm({
     init_log_file();
     init_marks();
     init_store2();
-    init_log3();
+    init_log4();
     init_open_tab();
     init_terminals();
     init_prompt();
@@ -157386,10 +159021,10 @@ async function restoreInstall(args, runtime) {
 async function installRestore(runtime, write2) {
   const machine2 = machineOf(runtime, "set up");
   return underRecordLockWhen(write2, runtime, machine2.kitHome, async () => {
-    const { steps, unchanged, after } = await restorePlan(machine2, "install");
+    const { steps, unchanged: unchanged2, after } = await restorePlan(machine2, "install");
     const now = runtime.clock.now();
     const lower2 = steps.length === 0 ? [] : await lowerRecordSteps(machine2.files, machine2.kitHome, KIT_VERSION, now);
-    return apply4(write2, runtime, [...lower2, ...steps, ...await surveyRecordSteps(machine2.files, machine2.kitHome, after, now)], unchanged);
+    return apply4(write2, runtime, [...lower2, ...steps, ...await surveyRecordSteps(machine2.files, machine2.kitHome, after, now)], unchanged2);
   });
 }
 async function restoreUninstall(args, runtime) {
@@ -157399,7 +159034,7 @@ async function restoreUninstall(args, runtime) {
     const { check: check4, run: run3 } = restoreLaunchers(kitHome);
     const before = await logon.read();
     const steps = before === void 0 ? [] : [{ line: `REMOVE ${logon.where}: ${before}`, act: () => logon.remove() }];
-    const unchanged = [`${logon.where}: the restore check does not run at logon`];
+    const unchanged2 = [`${logon.where}: the restore check does not run at logon`];
     const kept2 = [];
     if (shortcuts !== void 0) {
       const scan4 = await shortcuts.scan();
@@ -157410,11 +159045,11 @@ async function restoreUninstall(args, runtime) {
       for (const found2 of scan4.found.filter((shortcut) => !removed3.includes(shortcut))) {
         kept2.push({ kind: "shortcut", where: found2.path, runs: shortcutLine(found2) });
       }
-      unchanged.push(`no ${RESTORE_SHORTCUT_NAME} runs ${run3.path}`);
+      unchanged2.push(`no ${RESTORE_SHORTCUT_NAME} runs ${run3.path}`);
     }
     steps.push(...await removeIfThere(runtime, check4.path), ...await removeIfThere(runtime, run3.path));
     const survey = await surveyRecordSteps(runtime.files, kitHome, { registered: [], found: kept2 }, runtime.clock.now());
-    return apply4(args.switches.has("yes"), runtime, [...steps, ...survey], unchanged);
+    return apply4(args.switches.has("yes"), runtime, [...steps, ...survey], unchanged2);
   });
 }
 async function removeIfThere(runtime, path) {
@@ -157430,9 +159065,9 @@ async function removeIfThere(runtime, path) {
     }
   ];
 }
-async function apply4(write2, runtime, steps, unchanged) {
+async function apply4(write2, runtime, steps, unchanged2) {
   if (steps.length === 0) {
-    unchanged.forEach((line) => runtime.out.stdout(`UNCHANGED ${line}`));
+    unchanged2.forEach((line) => runtime.out.stdout(`UNCHANGED ${line}`));
     return EXIT.ok;
   }
   if (!write2) {
@@ -157729,7 +159364,7 @@ async function requestFileJson(runtime, path) {
     throw new RefusedError(`${path} is not JSON: ${errorMessage(error)}`);
   }
 }
-async function programOf7(field2, argv, team2, node) {
+async function programOf8(field2, argv, team2, node) {
   const [argv0 = ""] = argv;
   const program = await resolveProgram(argv0, team2.search, node);
   if (program === void 0) {
@@ -157749,8 +159384,8 @@ async function request(args, runtime) {
   }
   const { draft } = parsed15;
   const node = await runtimeFile(runtime);
-  const program = await programOf7("argv", draft.argv, team2, node);
-  const dryRunProgram = draft.dryRunArgv === null ? null : await programOf7("dryRunArgv", draft.dryRunArgv, team2, node);
+  const program = await programOf8("argv", draft.argv, team2, node);
+  const dryRunProgram = draft.dryRunArgv === null ? null : await programOf8("dryRunArgv", draft.dryRunArgv, team2, node);
   const createdAt = new Date(runtime.clock.now()).toISOString();
   const line = await appendOrRefuse(team2.audit, (state) => ({
     type: "request",
@@ -157895,9 +159530,9 @@ async function review(args, runtime, decision) {
   const owner = team2.config.register.ownerSource;
   const kit2 = { reviewers: { owner, security: team2.config.roles.securityReviewer }, signer: new UnsignedReviews(), nonces: RANDOM_NONCES };
   const line = await appendOrRefuse(team2.audit, (state) => decideReview(state, ask3, runtime.clock.now(), kit2));
-  const settled = appendedEvent(line, "review").review;
-  const head = reviewHead(settled, owner);
-  runtime.out.stdout(settled.decision === "approved" ? `${head}; next: teamrig exec run ${id}` : head);
+  const settled2 = appendedEvent(line, "review").review;
+  const head = reviewHead(settled2, owner);
+  runtime.out.stdout(settled2.decision === "approved" ? `${head}; next: teamrig exec run ${id}` : head);
   await announce2(runtime, team2, id, head);
   return EXIT.ok;
 }
@@ -157907,9 +159542,9 @@ function pinReviewHead(review2, pin) {
 async function reviewPin(runtime, team2, ask3) {
   const reviewers = { owner: team2.config.register.ownerSource, security: team2.config.roles.securityReviewer };
   const line = await appendOrRefuse(team2.audit, (state) => decidePinReview(state, ask3, { reviewers, signer: new UnsignedReviews() }));
-  const settled = appendedEvent(line, "pin-review").review;
-  const pinned = (await stateOf2(team2)).pins.get(settled.id);
-  const head = pinned === void 0 ? `${settled.decision.toUpperCase()} ${settled.id}` : pinReviewHead(settled, pinned.pin);
+  const settled2 = appendedEvent(line, "pin-review").review;
+  const pinned = (await stateOf2(team2)).pins.get(settled2.id);
+  const head = pinned === void 0 ? `${settled2.decision.toUpperCase()} ${settled2.id}` : pinReviewHead(settled2, pinned.pin);
   runtime.out.stdout(head);
   await announce2(runtime, team2, ask3.id, head);
   return EXIT.ok;
@@ -157924,19 +159559,19 @@ async function escalate(args, runtime) {
   return review(args, runtime, "escalated");
 }
 function stageOf(record, now) {
-  const { request: asked, dryRun: dry, escalation, review: settled, runStart, runEnd } = record;
+  const { request: asked, dryRun: dry, escalation, review: settled2, runStart, runEnd } = record;
   if (runEnd !== void 0) {
     return `ran, ${endOf4(runEnd)}`;
   }
   if (runStart !== void 0) {
     return `running since ${runStart.at}, or stopped before its end was logged`;
   }
-  if (settled !== void 0) {
-    if (settled.decision !== "approved") {
-      return `refused by ${settled.reviewer}`;
+  if (settled2 !== void 0) {
+    if (settled2.decision !== "approved") {
+      return `refused by ${settled2.reviewer}`;
     }
-    const expired = settled.expiresAt !== null && Date.parse(settled.expiresAt) <= now;
-    return expired ? `approved by ${settled.reviewer}, expired at ${settled.expiresAt ?? ""}` : `approved by ${settled.reviewer} until ${settled.expiresAt ?? "unset"}: ready to run`;
+    const expired = settled2.expiresAt !== null && Date.parse(settled2.expiresAt) <= now;
+    return expired ? `approved by ${settled2.reviewer}, expired at ${settled2.expiresAt ?? ""}` : `approved by ${settled2.reviewer} until ${settled2.expiresAt ?? "unset"}: ready to run`;
   }
   if (escalation !== void 0) {
     return `escalated by ${escalation.reviewer}: waits for the owner`;
@@ -157985,24 +159620,24 @@ function detailLines2(record, now) {
   ];
 }
 function pinStageOf(record, state) {
-  const { review: settled } = record;
-  if (settled === void 0) {
+  const { review: settled2 } = record;
+  if (settled2 === void 0) {
     return "waits for review";
   }
-  if (settled.decision === "refused") {
-    return `refused by ${settled.reviewer}`;
+  if (settled2.decision === "refused") {
+    return `refused by ${settled2.reviewer}`;
   }
-  return state.activePin === record.pin.id ? `approved by ${settled.reviewer}: dry runs and runs start under it` : `approved by ${settled.reviewer}, replaced by ${state.activePin ?? "none"}`;
+  return state.activePin === record.pin.id ? `approved by ${settled2.reviewer}: dry runs and runs start under it` : `approved by ${settled2.reviewer}, replaced by ${state.activePin ?? "none"}`;
 }
 function pinDetailLines(record, state) {
-  const { pin, review: settled } = record;
+  const { pin, review: settled2 } = record;
   return [
     `${pin.id} runtime pin, asked by ${pin.requester} at ${pin.createdAt}: ${pinStageOf(record, state)}`,
     `  path: ${pin.path}`,
     `  SHA-256: ${pin.sha256}`,
     `  version: ${pin.version}`,
     `  check before approving: the SHA-256 is this platform's binary in ${shasumsUrl(pin.version)}, or a distro build's package manager verifies the file`,
-    ...settled === void 0 ? [] : [`  ${settled.decision} by ${settled.reviewer} at ${settled.at}: ${settled.note}`]
+    ...settled2 === void 0 ? [] : [`  ${settled2.decision} by ${settled2.reviewer} at ${settled2.at}: ${settled2.note}`]
   ];
 }
 async function status2(args, runtime) {
@@ -158336,7 +159971,7 @@ function sweepCounts(rows) {
   }
   return teams;
 }
-function countLines2(rows) {
+function countLines3(rows) {
   return [...sweepCounts(rows)].map(([team2, classes]) => `${team2}: ${[...classes].map(([name, count4]) => `${name} ${String(count4)}`).join(", ")}`);
 }
 function isText4(value) {
@@ -158431,9 +160066,9 @@ function changesText(changes4) {
   return parts2.join(", ");
 }
 function tallyText(tally2) {
-  const { inserted, changed: changed2, unchanged, unconfirmed, refused: refused19 } = tally2;
+  const { inserted, changed: changed2, unchanged: unchanged2, unconfirmed, refused: refused19 } = tally2;
   const left = [...unconfirmed > 0 ? [`unconfirmed ${String(unconfirmed)}`] : [], ...refused19 > 0 ? [`refused ${String(refused19)}`] : []];
-  return [`inserted ${String(inserted)}`, `changed ${String(changed2)}`, `unchanged ${String(unchanged)}`, ...left].join(", ");
+  return [`inserted ${String(inserted)}`, `changed ${String(changed2)}`, `unchanged ${String(unchanged2)}`, ...left].join(", ");
 }
 function planLine5(plan2, wrote) {
   const name = `${plan2.row.team}/${plan2.row.id}`;
@@ -158514,12 +160149,12 @@ async function sweep2(args, runtime) {
   const out = args.flags.get("out");
   if (out === void 0) {
     rows.forEach((row) => runtime.out.stdout(JSON.stringify(row)));
-    countLines2(rows).forEach((line) => runtime.out.stderr(line));
+    countLines3(rows).forEach((line) => runtime.out.stderr(line));
     return EXIT.ok;
   }
   const path = resolve38(runtime.cwd, out);
   await runtime.files.write(path, formatSweepRows(rows));
-  countLines2(rows).forEach((line) => runtime.out.stdout(line));
+  countLines3(rows).forEach((line) => runtime.out.stdout(line));
   runtime.out.stdout(`WROTE ${String(rows.length)} row(s) to ${path}: set confirm to yes on the rows you agree with, then teamrig sweep apply`);
   return EXIT.ok;
 }
@@ -158769,8 +160404,8 @@ function unchangedOf(plan2) {
   return plan2.files.filter((file2) => file2.action === "unchanged").length;
 }
 function planLines6(plan2, removeNew) {
-  const unchanged = unchangedOf(plan2);
-  return [...plannedLines(plan2), ...damagedLines(plan2), ...newLines(plan2, removeNew), ...unchanged === 0 ? [] : [`  UNCHANGED ${unchanged} file(s)`]];
+  const unchanged2 = unchangedOf(plan2);
+  return [...plannedLines(plan2), ...damagedLines(plan2), ...newLines(plan2, removeNew), ...unchanged2 === 0 ? [] : [`  UNCHANGED ${unchanged2} file(s)`]];
 }
 function outcomeLine(outcome2) {
   return outcome2.failed === void 0 ? `  ${DONE2[outcome2.step]} ${outcome2.path}` : `  FAILED ${outcome2.path}: ${outcome2.failed}`;
@@ -158813,9 +160448,9 @@ async function restore(args, runtime) {
   const damaged = plan2.files.some((file2) => file2.action === "damaged");
   const writes = plan2.files.filter((file2) => file2.action === "restore" || file2.action === "recreate").length + (removeNew ? plan2.added.length : 0);
   if (writes === 0) {
-    const settled = !damaged && plan2.added.length === 0;
-    runtime.out.stdout(settled ? `UNCHANGED the setup matches setup backup ${stamp}: ${manifest.files.length} file(s)` : `UNCHANGED nothing to write from ${aboutLine(stamp, manifest)}`);
-    (settled ? [] : planLines6(plan2, removeNew)).forEach((line) => runtime.out.stdout(line));
+    const settled2 = !damaged && plan2.added.length === 0;
+    runtime.out.stdout(settled2 ? `UNCHANGED the setup matches setup backup ${stamp}: ${manifest.files.length} file(s)` : `UNCHANGED nothing to write from ${aboutLine(stamp, manifest)}`);
+    (settled2 ? [] : planLines6(plan2, removeNew)).forEach((line) => runtime.out.stdout(line));
     return damaged ? EXIT.failed : EXIT.ok;
   }
   if (!yes) {
@@ -159840,8 +161475,8 @@ async function reportAudit(runtime, written3, team2, by, subject, label) {
   const { task } = written3.value;
   const id = label === void 0 ? task.id : `${label}/${task.id}`;
   if (task.owner !== by) {
-    const shown7 = label === void 0 ? task.owner : formatAddress({ team: label, id: task.owner });
-    await tellLine(runtime, team2, by, task.owner, auditedNotice(by, id, subject), `${shown7} was not told of the audit on ${id}`, shown7);
+    const shown8 = label === void 0 ? task.owner : formatAddress({ team: label, id: task.owner });
+    await tellLine(runtime, team2, by, task.owner, auditedNotice(by, id, subject), `${shown8} was not told of the audit on ${id}`, shown8);
   }
   return code;
 }
@@ -160064,7 +161699,7 @@ var init_read_config = __esm({
     init_interface();
     init_kit();
     init_tree3();
-    init_config3();
+    init_config2();
     init_once();
     init_read_source();
     SCHEMA_PROBLEM = "the config schema beside this teamrig cannot be read, so no setting is served; reinstall teamrig";
@@ -161482,12 +163117,12 @@ function printedLines(lines4) {
   const printed = [];
   let bytes2 = 0;
   for (const line of lines4) {
-    const shown7 = `${line.number}	${line.text}`;
-    bytes2 += Buffer.byteLength(shown7, "utf8") + 1;
+    const shown8 = `${line.number}	${line.text}`;
+    bytes2 += Buffer.byteLength(shown8, "utf8") + 1;
     if (printed.length === VIEW_MAX_LINES || bytes2 > VIEW_MAX_BYTES) {
       return [...printed, `[cut at line ${line.number}: read on with --lines ${line.number}-${line.number + VIEW_MAX_LINES - 1}]`];
     }
-    printed.push(shown7);
+    printed.push(shown8);
   }
   return printed;
 }
@@ -162453,7 +164088,7 @@ var init_events_route = __esm({
 
 // plugins/teamrig/dist/serve/hook-env.js
 function hookEnvListOf(named5, platform) {
-  return { names: [.../* @__PURE__ */ new Set([...SYSTEM_VARIABLES, ...named5])], prefix: TEAMRIG_VARIABLE_PREFIX2, foldCase: platform === "win32" };
+  return { names: [.../* @__PURE__ */ new Set([...SYSTEM_VARIABLES2, ...named5])], prefix: TEAMRIG_VARIABLE_PREFIX2, foldCase: platform === "win32" };
 }
 function hookEnvAllows(list5) {
   const fold = list5.foldCase ? (name) => name.toUpperCase() : (name) => name;
@@ -162471,13 +164106,13 @@ function parseHookEnvList(value) {
   }
   return { names: names2, prefix, foldCase };
 }
-var TEAMRIG_VARIABLE_PREFIX2, SYSTEM_VARIABLES;
+var TEAMRIG_VARIABLE_PREFIX2, SYSTEM_VARIABLES2;
 var init_hook_env = __esm({
   "plugins/teamrig/dist/serve/hook-env.js"() {
     "use strict";
     init_guards();
     TEAMRIG_VARIABLE_PREFIX2 = "TEAMRIG_";
-    SYSTEM_VARIABLES = [
+    SYSTEM_VARIABLES2 = [
       "PATH",
       "PATHEXT",
       "HOME",
@@ -163331,7 +164966,7 @@ var init_run3 = __esm({
     inboxCommands = () => Promise.resolve().then(() => (init_inbox3(), inbox_exports));
     repliesCommands = () => Promise.resolve().then(() => (init_replies3(), replies_exports));
     overviewCommand = () => Promise.resolve().then(() => (init_overview(), overview_exports));
-    configCommands = () => Promise.resolve().then(() => (init_config3(), config_exports));
+    configCommands = () => Promise.resolve().then(() => (init_config2(), config_exports));
     stepsCommands = () => Promise.resolve().then(() => (init_steps9(), steps_exports2));
     hookCommands = () => Promise.resolve().then(() => (init_hook(), hook_exports));
     pushGuardCommand = () => Promise.resolve().then(() => (init_hook_push_guard(), hook_push_guard_exports));
@@ -163793,7 +165428,7 @@ var init_run3 = __esm({
       "hook prompt-refuse": { effect: "internal", flags: [], load: async () => (await promptRefuseCommand()).promptRefuse({ table: COMMAND_TABLE }) },
       "hook route-allow": { effect: "internal", flags: [], load: async () => (await routeAllowCommand()).routeAllow({ table: COMMAND_TABLE }) },
       "hook clear-dir": { effect: "internal", flags: [], load: async () => (await clearCommands()).clearDir },
-      "hook clear-claim": { effect: "internal", flags: ["why"], switches: ["hold", "end"], load: async () => (await clearCommands()).clearClaim },
+      "hook clear-claim": { effect: "internal", flags: ["why", "helpers-since"], switches: ["hold", "end"], load: async () => (await clearCommands()).clearClaim },
       "hook wake-check": { effect: "internal", flags: [], load: async () => (await wakeCommands()).wakeCheck },
       "hook wake-dropped": { effect: "internal", flags: [], load: async () => (await wakeCommands()).wakeDropped },
       "hook wake-lines": { effect: "internal", flags: [], load: async () => (await askedLinesCommands()).wakeLines },
@@ -163833,7 +165468,8 @@ var init_run3 = __esm({
       [--skip <paths>] [--skip-file <file>] [--reviewed <file>@<sha256>,...] [--yes]
       the lead's dry run of a team move's bundle: walks each team's folder, never into a link, keeps
       the team's files, a binary one byte for byte, and the AI CLIs' own files a move needs
-      (each project's memory, the teams' own skills), rewrites machine paths to tokens, lists
+      (each project's memory, the teams' own skills), and the rules and week keys of each team above
+      that stays behind, rewrites machine paths to tokens, lists
       paths under no root (carried as written) and prints what the bundle would hold; exit 2 on
       a file holding a secret or one it cannot read (--skip leaves out any file or folder, --skip-file each path it
       lists, one per line, # comments ignored; --reviewed carries a file you read and found holding
@@ -163845,7 +165481,7 @@ var init_run3 = __esm({
       [--drop-keys <team>=<key>+<key>,...] [--yes --manifest-sha <sha256>]
       the lead's dry run of a team move's import: checks every entry of the bundle against its
       manifest, places each team (one whose parent stayed behind becomes a root, planned as team
-      detach plans it), each token and each AI CLI file's folder here, reads each config as this
+      detach plans it, from the rules and week keys the bundle holds of the teams above), each token and each AI CLI file's folder here, reads each config as this
       teamrig does and lists what does not cross; a team hung under a new parent lists the week keys
       it sets that the parent would supply, kept unless --drop-keys names them (budget.<key>); exit 2
       on any refusal, an AI CLI file already there too; --yes, the owner's alone, writes the teams of
@@ -163927,7 +165563,8 @@ var init_run3 = __esm({
   owner pin <host> [--preview] [--rollback]   the owner pins an outside terminal host (terminalHosts) to its
       files as they are now, or with --rollback back to the pin before it: shows the two versions and the
       files that differ, runs that version once for its capabilities, and refuses one that does not answer
-      or speaks no interface teamrig needs; the pin replaced is kept to go back to; --preview pins nothing;
+      or speaks no interface teamrig needs; shows and pins the variables the host says hold a secret of
+      its own; the pin replaced is kept to go back to; --preview pins nothing;
       every form is refused where an agent runs it, as each runs code not pinned yet
   owner wake <[team/]id|name> [--terminal <name>] [--project <dir>]   the owner wakes one session from the
       pane: a running idle tab gets an inbox line that wakes it at once to work its list (none more while
@@ -165170,7 +166807,7 @@ var init_run3 = __esm({
   hook guards <guard> ... | hook after <hook> ... | hook push-guard | hook package-guard | hook secret-guard | hook db-write-guard | hook exec-guard | hook pass-record-guard | hook install-guard | hook service-role-guard | hook cold-send | hook failed-send | hook missing-cli | hook route-reminder | hook loop-nudge | hook secret-redact | hook helper-gate | hook inbox-reminder | hook session-start | hook stop | hook subagent-start | hook subagent-stop | hook refresh-wake | hook restore-track | hook effort-writeback | hook tab-status | hook pre-compact | hook tool-end | hook readonly-allow | hook picker-guard | hook prompt-refuse | hook route-allow
       (run by the host with --host <id>, hook JSON on stdin; a host whose JSON does not name its event passes
       --host-event <Event>, such as Antigravity's hooks file)
-  hook clear-dir | hook clear-claim [--hold [--why <reason>]] [--end]
+  hook clear-dir | hook clear-claim [--hold [--why <reason>] [--helpers-since <ms>]] [--end]
       (run by the plugin's mod: the automatic restart's /clear in the tab)
   hook wake-check | hook wake-dropped | hook wake-lines
       (run by the plugin's mod: wakes an idle tab when unblocked urgent work is handed to its session, and hands

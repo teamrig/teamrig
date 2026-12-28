@@ -1,4 +1,3 @@
-import { callLineOf } from '../budget/line.ts';
 import { roleHolderOf } from '../config/roster.ts';
 import type { RolesConfig } from '../config/types.ts';
 import type { SessionAddress } from '../core/address.ts';
@@ -144,9 +143,10 @@ export function lastReplyAt(reader: TranscriptReader, lines: readonly string[]):
   let turnAt: number | undefined;
   for (const raw of lines) {
     const entry = reader.entry(raw, REPLY_ONLY);
-    const line = entry?.kind === 'reply' ? callLineOf(entry) : undefined;
-    if (line !== undefined && line.at !== undefined && line.mainThread) {
-      turnAt = Math.max(turnAt ?? line.at, line.at);
+    // A reply with no readable usage is one the meter skips (a line the host made up), so it marks no turn either.
+    const readable = entry?.kind === 'reply' && entry.usage !== undefined && entry.usage !== 'unreadable';
+    if (readable && entry.at !== undefined && entry.thread === 'main') {
+      turnAt = Math.max(turnAt ?? entry.at, entry.at);
     }
   }
   return turnAt;

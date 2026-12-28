@@ -104,9 +104,9 @@ export function checkParentSupplies(input, refuse) {
         for (const key of dropped.filter((name) => !keys.some((supplied) => supplied.key === name))) {
             refuse(`--drop-keys ${team.name}=${suppliedKeyPath(key)}`, `is no key ${team.name} sets that ${team.parent} would supply`);
         }
-        // An issue the config has read alone is refused by the config check already: only what its new place adds is new.
-        const alone = new Set(parseConfig(record).issues.map((issue) => `${issue.path}: ${issue.message}`));
-        for (const issue of parseConfig(withoutBudgetKeys(record, dropped), above).issues.filter((found) => !alone.has(`${found.path}: ${found.message}`))) {
+        // An issue the config has in its old place is refused by the config check already: only what its new place adds is new.
+        const before = new Set(parseConfig(record, input.budgetsBefore.get(team.name)).issues.map((issue) => `${issue.path}: ${issue.message}`));
+        for (const issue of parseConfig(withoutBudgetKeys(record, dropped), above).issues.filter((found) => !before.has(`${found.path}: ${found.message}`))) {
             refuse(`team ${team.name}`, `under ${team.parent} its config would not read at ${issue.path}: ${issue.message}`);
         }
         return keys.length === 0 ? [] : [{ team: team.name, parent: team.parent, keys }];

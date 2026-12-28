@@ -2,7 +2,15 @@ import { isNonNegativeInteger, isRecord, isStringArray, stringField, type JsonRe
 import { ID_PATTERN, ID_RULE } from '../core/ids.ts';
 import { HOST_MOVE_KINDS, isHostMoveKind, type HostMoveKind } from '../ports/host/move-files.ts';
 import type { Checked } from '../setup/team-create.ts';
-import { BUNDLE_MANIFEST, bundleHostFolder, isProjectSegment, WRITER_FIELD } from './bundle-format.ts';
+import {
+  ABOVE_CONTEXT,
+  ABOVE_RULES,
+  BUNDLE_MANIFEST,
+  bundleAboveFolder,
+  bundleHostFolder,
+  isProjectSegment,
+  WRITER_FIELD,
+} from './bundle-format.ts';
 import { isTokenName } from './path-tokens.ts';
 
 /**
@@ -41,6 +49,20 @@ export interface ManifestHostFile {
   readonly sha256: string;
 }
 
+/** A file of a team above that stays behind: `rules.md` or `context.json`, its size and sha256. */
+export interface ManifestAboveFile {
+  readonly path: string;
+  readonly size: number;
+  readonly sha256: string;
+}
+
+/** A team above an exported one that stays behind (T5979), with the team above it, and the files carrying its context. */
+export interface ManifestAbove {
+  readonly name: string;
+  readonly parent: string | undefined;
+  readonly files: readonly ManifestAboveFile[];
+}
+
 export interface BundleManifest {
   readonly format: number;
   /** The teamrig version that wrote the bundle; undefined when the manifest names none. */
@@ -51,6 +73,8 @@ export interface BundleManifest {
   readonly files: readonly ManifestFile[];
   /** The AI CLIs' own files; none in a format-1 or format-2 bundle, which has no such field. */
   readonly hostFiles: readonly ManifestHostFile[];
+  /** The teams above that stay behind; none in a bundle before format 5, which has no such field. */
+  readonly above: readonly ManifestAbove[];
 }
 
 /** A Windows device name, which a file name opens as the device whatever its extension or trailing spaces. */
@@ -250,6 +274,63 @@ function hostFilesOf(value: unknown): Checked<ManifestHostFile[]> {
   return ok(files);
 }
 
+function aboveFilesOf(value: unknown, place: string): Checked<ManifestAboveFile[]> {
+  if (!Array.isArray(value)) {
+    return fail(`"above" holds ${place} with no list of files`);
+  }
+  const files: ManifestAboveFile[] = [];
+  for (const entry of value) {
+    const path = isRecord(entry) ? stringField(entry, 'path') : undefined;
+    if (!isRecord(entry) || (path !== ABOVE_RULES && path !== ABOVE_CONTEXT)) {
+      return fail(`"above" holds a file of ${place} that is neither ${ABOVE_RULES} nor ${ABOVE_CONTEXT}`);
+    }
+    if (files.some((file) => file.path === path)) {
+      return fail(`"above" names file ${path} of ${place} twice`);
+    }
+    const size = entry['size'];
+    const sha256 = stringField(entry, 'sha256');
+    if (!isNonNegativeInteger(size) || sha256 === undefined || !SHA256.test(sha256)) {
+      return fail(`file ${path} of ${place} has no size or sha256`);
+    }
+    files.push({ path, size, sha256 });
+  }
+
+  return ok(files);
+}
+
+/** The manifest's teams above that stay behind: none when the field is absent, as in a bundle before format 5. */
+function aboveOf(value: unknown, teams: readonly ManifestTeam[]): Checked<ManifestAbove[]> {
+  if (value === undefined) {
+    return ok([]);
+  }
+  if (!Array.isArray(value)) {
+    return fail('"above" is no list of teams');
+  }
+  const above: ManifestAbove[] = [];
+  for (const entry of value) {
+    const name = isRecord(entry) ? stringField(entry, 'name') : undefined;
+    if (!isRecord(entry) || name === undefined || !ID_PATTERN.test(name)) {
+      return fail(`"above" holds an entry with no team id (${ID_RULE})`);
+    }
+    const parent = entry['parent'];
+    if (parent !== undefined && (typeof parent !== 'string' || !ID_PATTERN.test(parent))) {
+      return fail(`"above" holds team ${name}, whose "parent" is no team id (${ID_RULE})`);
+    }
+    if (teams.some((team) => team.name === name)) {
+      return fail(`"above" names team ${name}, which "teams" holds`);
+    }
+    if (above.some((team) => team.name === name)) {
+      return fail(`"above" names team ${name} twice`);
+    }
+    const files = aboveFilesOf(entry['files'], bundleAboveFolder(name));
+    if (!files.ok) {
+      return files;
+    }
+    above.push({ name, parent, files: files.value });
+  }
+  return ok(above);
+}
+
 /**
  * The manifest `readManifest` read, checked field by field: a field missing or of the wrong shape refuses the
  * bundle and names the field, as does any file path `bundlePathProblem` refuses.
@@ -276,6 +357,19 @@ export function parseBundleManifest(format: number, manifest: JsonRecord): Check
   if (!hostFiles.ok) {
     return refused(hostFiles.problem);
   }
+  const above = aboveOf(manifest['above'], teams.value);
+  if (!above.ok) {
+    return refused(above.problem);
+  }
   const writer = stringField(manifest, WRITER_FIELD);
-  return ok({ format, writer, teams: teams.value, highestId, tokens: [...tokens], files: files.value, hostFiles: hostFiles.value });
+  return ok({
+    format,
+    writer,
+    teams: teams.value,
+    highestId,
+    tokens: [...tokens],
+    files: files.value,
+    hostFiles: hostFiles.value,
+    above: above.value,
+  });
 }

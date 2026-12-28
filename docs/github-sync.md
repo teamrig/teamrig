@@ -382,6 +382,9 @@ while it lasts; the first run on a repository only notes what is there.
   data. The inbox line names each job, its step and that file, for example
   `checks failing ("test" at "Run tests"; log end in .../acme-web-20.md)`. An outsider's or a fork's red checks get no
   log read. Reading the logs needs **Actions: Read-only** on the token; without it the file says why.
+- GitHub gives a failed job's log only once its whole run has ended. Until then the file and the line say so, and each
+  later automatic run tries again while the checks still fail. Once every log is read, a second line,
+  `log of its failing checks is out`, names the jobs that failed by then, and wakes the session as the first did.
 - A run by hand prints the news as `PULL NEWS <session>` lines and keeps nothing, so the automatic run still tells it.
 - A repository whose pull requests cannot be read gets a `FAILED <repo> pull requests:` line; its issues still sync,
   and what was last read of its pull requests is kept, so nothing is missed once it reads again.
@@ -418,8 +421,15 @@ request what else happened on it since the last run. It uses what the run alread
 - Each new comment, review comment and review goes to the task's owner, in one inbox line per session per run, for
   example `github: GitHub activity: gh:acme/web#9 comment by visitor at https://github.com/acme/web/issues/9#issuecomment-4`.
   A post that asks a question (a `?` outside code and quotes) wakes the owner (when `wake.enabled`), at most once per
-  item every 30 minutes; the rest wait for its next turn. A post already told as a mention is not told again, and a
-  post by one of your users (a login in `github.owners`) is not told at all.
+  item every 30 minutes; the rest wait for its next turn. A post already told as a mention is not told again.
+- One account may post for a person and for the sessions of several teams, so a post by one of your users (a login in
+  `github.owners`) or by the account the sync reads with goes by the footer it ends with
+  ([its hidden marker](#commenting-on-labelling-and-closing) names the team). A post with this team's footer, or one naming no team,
+  is your own and is not told. One with no footer is a person's and is told like any other, as
+  `comment by octocat (a person: no teamrig stamp)`; one naming another team is told as
+  `comment by a session of team core as octocat`. A review with no words is not told, and with `github.stamp` off no
+  post without a footer is: nothing tells it from your own. On any other account the footer counts for nothing, as
+  anyone can paste one.
 - A close, a reopen, and each label put on or taken off an issue a task holds go to its owner in one line that never
   wakes, for example `github: GitHub issue changes: gh:acme/web#9 closed, labelled "help wanted"`. Not told: a close
   while the task is already done or dropped (the team closed it) and a reopen while it is still open, teamrig's own
@@ -569,8 +579,10 @@ Each text teamrig posts (a comment, a close comment, a claim reply, a migrated i
 one-line footer, `Made with teamrig <version>` linking to the project, then a hidden marker naming the team that posted it,
 `<!-- teamrig-stamp team=<team> -->` (a text posted outside a team carries the bare `<!-- teamrig-stamp -->`). The
 marker is how a later write finds the footer: posting a stamped text again, or editing a body read back with its
-footer, keeps one footer, at the current version and naming the team that wrote it last. A text the footer would push past the 65,536 characters GitHub holds
-is posted without it. A team that wants no footer sets `github.stamp` to false.
+footer, keeps one footer, at the current version and naming the team that wrote it last. It also
+tells the sync your team's own posts from a person's on the same account
+([Activity on your tasks](#activity-on-your-tasks)). A text the footer would push past the 65,536 characters GitHub
+holds is posted without it. A team that wants no footer sets `github.stamp` to false.
 
 ```sh
 teamrig issue reply acme/web#7 --body-file reply.md --status 'in review' --followups none --pr 9

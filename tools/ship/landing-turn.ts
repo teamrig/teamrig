@@ -13,6 +13,10 @@ import { isRecord } from './json.ts';
  * held a green merge the whole `timeoutMs` behind merges that were themselves waiting, after which all of them landed
  * at once and main moved past each again (T4196, T4270 and T4259 merges refused 11-18).
  *
+ * A ready merge that waits in the host line for its share steps aside meanwhile: it is behind main already and replays
+ * once however many others land first, so holding them gained it nothing and cost them up to `timeoutMs` each (T8230).
+ * Its ticket then reads as not ready, which a merge on code from before this takes as not holding too.
+ *
  * A ticket is live while its process runs and its heartbeat is fresh: Windows hands an ended process's id to a new
  * one within seconds under load (T990), so a running id alone could hold every newer merge back. A process that
  * ended without removing its ticket frees the turn at once, one whose id was reused at most `staleMs` after its
@@ -82,6 +86,10 @@ export interface LandingTurn {
    * catch-ups, so newer merges wait on them.
    */
   wait(log: (line: string) => void): Promise<void>;
+  /** Holds no newer merge from now on, ready or not, until `stepIn`: this merge waits for its host share. */
+  stepAside(): void;
+  /** Holds newer merges again when it was ready, its current head counted from now. */
+  stepIn(): void;
   /** Marks this merge live now. */
   beat(): void;
   /** Leaves the line. */
@@ -108,7 +116,8 @@ export function landingTurn(deps: TurnDeps, times: TurnTimes = TURN_TIMES): Land
   };
   let readyAt: number | null = null;
   let headAt: number | null = null;
-  const beat = (): void => tried(() => store.write({ pid, startedAt, beatAt: clock.now(), readyAt, headAt }));
+  let aside = false;
+  const beat = (): void => tried(() => store.write({ pid, startedAt, beatAt: clock.now(), readyAt: aside ? null : readyAt, headAt }));
   beat();
   const own = { pid, startedAt };
 
@@ -129,6 +138,15 @@ export function landingTurn(deps: TurnDeps, times: TurnTimes = TURN_TIMES): Land
   return {
     beat,
     proving: () => {
+      headAt = clock.now();
+      beat();
+    },
+    stepAside: () => {
+      aside = true;
+      beat();
+    },
+    stepIn: () => {
+      aside = false;
       headAt = clock.now();
       beat();
     },

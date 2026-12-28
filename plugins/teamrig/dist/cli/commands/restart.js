@@ -1,22 +1,26 @@
 import { launchOf, terminalOf } from "../../config/launch.js";
+import { LeadTree } from "../../config/lead-tree.js";
 import { autoRestartOf } from "../../config/refresh.js";
 import { errorMessage } from "../../core/guards.js";
 import { withoutCredentials } from "../../core/child-env.js";
 import { KIT_NAME } from "../../core/home.js";
+import { plainLine } from "../../core/printable.js";
 import { SecretScanner } from "../../core/secrets.js";
 import { postLine } from "../../inbox/inbox.js";
 import { focusLostNote } from "../../open/open-tab.js";
 import { refreshPrompt } from "../../open/prompt.js";
 import { ClearAsks, clearAskDir } from "../../refresh/clear-asks.js";
+import { helperCapOf } from "../../refresh/helper-hold.js";
 import { personHoldOf, runRestart } from "../../refresh/restart.js";
 import { RestartLog } from "../../refresh/restart-log.js";
 import { RefreshStore } from "../../refresh/store.js";
 import { RestoreRegistry, restoreSessionsDir } from "../../restore/registry.js";
 import { onePositional, requiredFlag, UsageError } from "../args.js";
 import { hostProgramsOf, leadLaunchOf, sessionProcessCheckOf, transcriptsOf } from "../host.js";
-import { openKit, reloadTeamConfig, requireConfig, rosterOf } from "../kit.js";
+import { openKit, reloadTeamConfig, requireConfig, rosterOf, teamZone } from "../kit.js";
 import { EXIT } from "../runtime.js";
 import { inboxDepsOf } from "../inbox-deps.js";
+import { hiddenVariablesOf } from "../secret-env.js";
 import { idFlag, openSessionTab } from "./open.js";
 /** What the session must know about its restart, as an inbox line: why none happened, or what failed after it. */
 function inboxLineOf(result) {
@@ -50,6 +54,24 @@ export function resultLineOf(result, name) {
         case 'restarted':
             return `RESTARTED ${name} in ${result.where === 'same tab' ? 'the same tab' : 'a new tab'}${focusLostNote(result.focusLost)}`;
     }
+}
+/**
+ * Tells the session's leader (the lead of its own refresh) once that live helpers hold the refresh past
+ * `refresh.helperHoldMaxMinutes`; why it could not, undefined once told. The helpers' descriptions are the session's
+ * words, so when the secret check refuses the line it goes without them.
+ */
+async function tellHeld(runtime, held, hold) {
+    const { kit, config, id, name } = held;
+    const to = new LeadTree(config).leaderOf(id) ?? config.roles.lead;
+    const since = teamZone(config, runtime).clock(new Date(hold.since));
+    const lineOf = (why) => `${name}'s refresh is held since ${since}, past refresh.helperHoldMaxMinutes (${config.refresh.helperHoldMaxMinutes} min): ${plainLine(why)}. Its restart still waits for them: stop them in its tab, or type /clear there, which ends them`;
+    const post = (why) => postLine(inboxDepsOf(runtime, kit.paths).inboxes, new SecretScanner(config.register.secretPatterns), { to, from: KIT_NAME, text: lineOf(why), now: new Date(runtime.clock.now()) });
+    const [count = hold.why] = hold.why.split(': ');
+    const problem = (await post(hold.why)) === undefined ? undefined : await post(count);
+    if (problem !== undefined) {
+        runtime.out.stderr(`WARN the inbox line to ${to} was not written: ${problem}`);
+    }
+    return problem;
 }
 /**
  * `restart <id> --team <team> --at <time> --project <dir>`: the automatic context refresh's restart,
@@ -106,7 +128,8 @@ export async function restart(args, runtime) {
             const load = await reloadTeamConfig(runtime, kit);
             return load.status === 'loaded' ? launchOf(load.config, id, leadLaunchOf(runtime)).effort : undefined;
         },
-    }, { team, id, at, delayMs: config.refresh.restartDelaySeconds * 1000, endCommand: config.refresh.endCommand, endEnv: withoutCredentials(runtime.env, config.delivery.passEnv), fallbackCwd: project, hold: personHoldOf(config.refresh) });
+        tellLeader: (hold) => tellHeld(runtime, { kit, config, id, name }, hold),
+    }, { team, id, at, delayMs: config.refresh.restartDelaySeconds * 1000, endCommand: config.refresh.endCommand, endEnv: withoutCredentials(runtime.env, config.delivery.passEnv, await hiddenVariablesOf(runtime, config)), fallbackCwd: project, hold: personHoldOf(config.refresh), helperCap: helperCapOf(config.refresh) });
     const line = inboxLineOf(result);
     if (line !== undefined) {
         const secrets = new SecretScanner(config.register.secretPatterns);

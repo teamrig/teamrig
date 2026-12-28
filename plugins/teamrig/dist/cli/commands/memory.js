@@ -10,7 +10,7 @@ import { coreRuleTexts } from "../../rules/pack.js";
 import { RULE_HASH_CLOCK } from "../../rules/verdicts.js";
 import { SkillDir } from "../../skills/store.js";
 import { noPositionals, UsageError } from "../args.js";
-import { pathsIfKnown, sessionTranscriptsOf, transcriptsOf } from "../host.js";
+import { pathsIfKnown, sessionTranscriptsOf, toolCallOf, transcriptsOf } from "../host.js";
 import { openTeamKit, projectFolder, requireConfig } from "../kit.js";
 import { EXIT } from "../runtime.js";
 import { readTeamRules } from "../team-rules.js";
@@ -39,7 +39,7 @@ export async function memoryAudit(args, runtime) {
     }
     const files = await memoryFiles(runtime, folder, indexPath);
     const now = runtime.clock.now();
-    const reads = await countMemoryReads({ source: runtime.transcripts, reader: transcriptsOf(runtime), sessions: sessionTranscriptsOf(runtime) }, { folder, files: files.map((file) => file.name), since: now - days * MS_PER_DAY, maxBytes: MEMORY_SCAN_MAX_BYTES, platform: runtime.platform });
+    const reads = await countMemoryReads({ source: runtime.transcripts, reader: transcriptsOf(runtime), toolCall: toolCallOf(runtime), sessions: sessionTranscriptsOf(runtime) }, { folder, files: files.map((file) => file.name), since: now - days * MS_PER_DAY, maxBytes: MEMORY_SCAN_MAX_BYTES, platform: runtime.platform });
     const report = auditMemory({
         files,
         index: await runtime.files.read(indexPath),

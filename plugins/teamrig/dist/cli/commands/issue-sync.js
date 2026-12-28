@@ -1,6 +1,7 @@
 import { KIT_NAME } from "../../core/home.js";
 import { SecretScanner } from "../../core/secrets.js";
 import { activityRoutes } from "../../sync/activity.js";
+import { writerText } from "../../sync/post-writer.js";
 import { addedTasks } from "../../sync/auto.js";
 import { followersOf, parseFollows } from "../../sync/follows.js";
 import { issueMarkStep } from "../../sync/issue-marks.js";
@@ -11,7 +12,7 @@ import { historyOnce, syncHolders } from "../../sync/retired.js";
 import { withCiExcerpts } from "../../sync/ci-excerpt.js";
 import { firstMentionWatch, mentionItems, mentionReadSince, mentionStep, mentionTime, } from "../../sync/mention-route.js";
 import { securityIssues } from "../../sync/security-alert.js";
-import { eventsByRecipient, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks } from "../../sync/pull-news.js";
+import { eventsByRecipient, owingLogs, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks } from "../../sync/pull-news.js";
 import { ourLogins } from "../../sync/trust.js";
 import { applySteps, closedSince } from "../../sync/sync.js";
 import { GITHUB_REPOS_HOST } from "../../issues/host.js";
@@ -283,7 +284,7 @@ export async function issueSync(args, runtime) {
         if (auto) {
             const items = mentionItems(repo, { issues: read.issues, pulls: watch.pulls }, { ofRef: (ref) => holders.get(ref)?.owner, ofTask: (id) => tasks.find((held) => held.id === id)?.owner }, ours);
             const audienceOf = config.github.activity ? (number) => ({ owner: items(number).taskOwner, followers: followers.get(issueRef(repo, number)) ?? [] }) : undefined;
-            const scan = await readMentions(codeHost, repo, scanned.get(repo), { readAt: mentionTime(runtime.clock.now()), cutoffMs: Date.parse(since), itemOf: items, routing, audienceOf });
+            const scan = await readMentions(codeHost, repo, scanned.get(repo), { readAt: mentionTime(runtime.clock.now()), cutoffMs: Date.parse(since), itemOf: items, routing, stamps: { team: kit.paths.team, stamped: config.github.stamp }, audienceOf });
             scan.lines.forEach(say);
             if (scan.kind === 'failed') {
                 if (end === 'ok') {
@@ -305,8 +306,11 @@ export async function issueSync(args, runtime) {
     const owners = new Map(finalTasks.map((task) => [task.id, task.owner]));
     const holders = refHolders(finalTasks);
     // Only --auto tells the news, so only it reads the failed jobs' logs for it and writes their excerpts.
-    const ci = auto ? await withCiExcerpts({ host: codeHost, files: runtime.files, dir: githubState(kit.paths).ci, now: new Date(runtime.clock.now()).toISOString(), ours }, pullNews) : { events: pullNews, lines: [] };
+    const ci = auto ? await withCiExcerpts({ host: codeHost, files: runtime.files, dir: githubState(kit.paths).ci, now: new Date(runtime.clock.now()).toISOString(), ours }, pullNews) : { events: pullNews.filter((event) => event.kind !== 'ci-log'), lines: [], owed: new Set() };
     ci.lines.forEach(say);
+    for (const [repo, watch] of pulls) {
+        pulls.set(repo, owingLogs(repo, watch, ci.owed));
+    }
     // Checks turning green, and the copies for a linked task's owner and the followers, are activity (github.activity).
     const heard = config.github.activity ? ci.events : ci.events.filter((event) => event.kind !== 'checks-passing');
     const news = eventsByRecipient(heard, (pull) => {
@@ -404,7 +408,7 @@ async function readMentions(host, repo, before, at) {
     }
     const step = mentionStep(repo, before, read, at.readAt, at.itemOf, at.routing, at.cutoffMs);
     // Against the marks before this read, so a post its mention marked just now is still new to its other sessions.
-    const activity = at.audienceOf === undefined ? { routes: [], marks: new Map() } : activityRoutes(repo, read.posts, before.seen, at.audienceOf, step.routes, at.routing);
+    const activity = at.audienceOf === undefined ? { routes: [], marks: new Map() } : activityRoutes(repo, read.posts, before.seen, at.audienceOf, step.routes, { ...at.routing, ...at.stamps });
     return {
         kind: 'read',
         // A mention's mark keeps its logins, so it wins over the plain mark of the same post.
@@ -415,7 +419,7 @@ async function readMentions(host, repo, before, at) {
         lines: [
             ...read.notes.map((note) => `NOTE ${repo}: ${note}`),
             ...step.routes.map((route) => `MENTION ${route.to}: ${route.ref} names ${route.logins.map((login) => `@${login}`).join(', ')}, by ${route.author}`),
-            ...activity.routes.map((route) => `ACTIVITY ${route.to}${route.wake ? ' (wakes)' : ''}: ${route.ref} ${route.kind} by ${route.author}`),
+            ...activity.routes.map((route) => `ACTIVITY ${route.to}${route.wake ? ' (wakes)' : ''}: ${route.ref} ${route.kind} by ${writerText(route)}`),
             ...(read.cutAt === undefined ? [] : [`NOTE ${repo}: the mention read was cut off; it read through ${read.cutAt} and the next run goes on from there`]),
         ],
     };

@@ -104,9 +104,11 @@ class TranscriptFold {
     weight;
     modelWeights;
     reader;
+    toolCall;
     usage;
     constructor(cursor, tally, transcript, host) {
         this.reader = host.reader;
+        this.toolCall = host.toolCall;
         this.usage = host.usage;
         this.call = cursor.call;
         this.tracker = new PatternTracker(cursor.patterns, host.usage, transcript.weight);
@@ -121,7 +123,7 @@ class TranscriptFold {
         return this.weight * modelWeightOf(line.model, this.modelWeights);
     }
     line(raw) {
-        const line = transcriptLineOf(this.reader, raw);
+        const line = transcriptLineOf(this.reader, raw, this.toolCall);
         if (line === undefined) {
             return;
         }

@@ -625,7 +625,28 @@ describe("ClearHand: since when a live helper holds the /clear", () => {
     assert.deepEqual(hand.band(), { kind: 'held', why: '1 agent of this session still live: Explore running "Find the band"', since: 1_000 });
   });
 
-  it('starts anew for a new request, and once a draft held the /clear in between', async () => {
+  it('starts anew for a new request once a turn ran or the person sent a prompt', async () => {
+    const between: readonly ((hand: ClearHand) => void)[] = [
+      (hand) => {
+        hand.turnStarted();
+        hand.turnEnded();
+      },
+      (hand) => hand.promptSent(),
+    ];
+    for (const acts of between) {
+      const { host, hand } = personHand();
+      host.live = [READER];
+      host.ask(askOf(1, HOLD));
+      await hand.tick();
+      acts(hand);
+      host.time = 15_000;
+      host.ask(askOf(2, HOLD, LATER_REQUEST));
+      await hand.tick();
+      assert.deepEqual(hand.band(), { kind: 'held', why: READER_HOLD, since: 15_000 }, String(acts));
+    }
+  });
+
+  it('keeps it for a request armed again with no turn between, and starts anew once no helper lived in between', async () => {
     const { host, hand } = personHand();
     host.live = [READER];
     host.ask(askOf(1, HOLD));
@@ -633,7 +654,7 @@ describe("ClearHand: since when a live helper holds the /clear", () => {
     host.time = 15_000;
     host.ask(askOf(2, HOLD, LATER_REQUEST));
     await hand.tick();
-    assert.deepEqual(hand.band(), { kind: 'held', why: READER_HOLD, since: 15_000 });
+    assert.deepEqual(hand.band(), { kind: 'held', why: READER_HOLD, since: 0 });
     host.time = 30_000;
     host.live = [];
     host.prompt = 'wait';
@@ -645,6 +666,140 @@ describe("ClearHand: since when a live helper holds the /clear", () => {
     host.ask(askOf(4, HOLD, LATER_REQUEST));
     await hand.tick();
     assert.deepEqual(hand.band(), { kind: 'held', why: READER_HOLD, since: 45_000 });
+  });
+});
+
+/** An ask of a restart under a cap on a hold by helpers: it reads since when, and says the cap only where the /clear runs past it. */
+function capAsk(n: number, extra: { readonly helperHoldMaxMs?: number; readonly mode?: 'clear' | 'end'; readonly hold?: PersonHold } = {}): string {
+  const { hold = NO_HOLD, ...said } = extra;
+  return JSON.stringify({ ...JSON.parse(askOf(n, hold)), mode: 'clear', helpersSince: true, ...said });
+}
+
+describe('ClearHand: the cap on a hold by helpers', () => {
+  const MAX = 60_000;
+  const UNLISTED = new Error('no agents');
+
+  /** The flags of the last answer the hand gave. */
+  function lastAnswer(host: FakeHost): readonly string[] {
+    return host.claims().at(-1)?.args.slice(2) ?? [];
+  }
+
+  it('says since when the helpers hold the ask, only to a restart that reads it', async () => {
+    const { host, hand } = personHand();
+    host.time = 1_000;
+    host.live = [READER];
+    host.ask(capAsk(1));
+    await hand.tick();
+    assert.deepEqual(lastAnswer(host), ['--hold', '--why', READER_HOLD, '--helpers-since', '1000']);
+    host.time = 16_000;
+    host.ask(capAsk(2));
+    await hand.tick();
+    assert.deepEqual(lastAnswer(host), ['--hold', '--why', READER_HOLD, '--helpers-since', '1000'], 'the first ask they held');
+    host.ask(askOf(3));
+    await hand.tick();
+    assert.deepEqual(lastAnswer(host), ['--hold', '--why', READER_HOLD], "an older restart's ask");
+    host.live = [];
+    host.prompt = 'wait';
+    host.ask(capAsk(4));
+    await hand.tick();
+    assert.deepEqual(lastAnswer(host), ['--hold', '--why', 'the prompt box holds an unsent draft'], 'a draft is no hold by helpers');
+  });
+
+  it('runs the /clear through them once they held it that long, and not before', async () => {
+    const { host, hand } = personHand();
+    host.live = [READER];
+    host.ask(capAsk(1, { helperHoldMaxMs: MAX }));
+    await hand.tick();
+    assert.deepEqual(hand.band(), { kind: 'held', why: READER_HOLD, since: 0, clearsAt: MAX });
+    host.time = MAX - 1;
+    host.ask(capAsk(2, { helperHoldMaxMs: MAX }));
+    assert.deepEqual(await hand.tick(), { kind: 'held', why: READER_HOLD });
+    host.time = MAX;
+    host.ask(capAsk(3, { helperHoldMaxMs: MAX }));
+    assert.deepEqual(await hand.tick(), { kind: 'cleared' });
+    assert.equal(host.clears, 1);
+  });
+
+  it('holds on however long when the ask names no cap, or ends the session', async () => {
+    for (const extra of [{}, { helperHoldMaxMs: MAX, mode: 'end' }] as const) {
+      const { host, hand } = personHand();
+      host.live = [READER];
+      host.ask(capAsk(1, extra));
+      await hand.tick();
+      host.time = 10 * MAX;
+      host.ask(capAsk(2, extra));
+      assert.deepEqual(await hand.tick(), { kind: 'held', why: READER_HOLD }, JSON.stringify(extra));
+      assert.equal(host.clears, 0);
+    }
+  });
+
+  it("keeps the person's holds past the cap: a draft, their activity and the band's count", async () => {
+    const { host, hand } = personHand();
+    host.live = [READER];
+    host.ask(capAsk(1, { helperHoldMaxMs: MAX, hold: HOLD }));
+    await hand.tick();
+    host.time = MAX;
+    host.prompt = 'wait';
+    host.ask(capAsk(2, { helperHoldMaxMs: MAX, hold: HOLD }));
+    assert.deepEqual(await hand.tick(), { kind: 'held', why: 'the prompt box holds an unsent draft' });
+    host.prompt = '';
+    hand.personActed();
+    host.time = MAX + 15_000;
+    host.ask(capAsk(3, { helperHoldMaxMs: MAX, hold: HOLD }));
+    assert.deepEqual(await hand.tick(), { kind: 'held', why: 'the person was active in this tab 15 s ago' });
+    host.time = MAX + HOLD.afterActivityMs;
+    host.ask(capAsk(4, { helperHoldMaxMs: MAX, hold: HOLD }));
+    assert.deepEqual(await hand.tick(), { kind: 'held', why: 'the band counts down: 20 s left' });
+    host.time += HOLD.countdownMs;
+    host.ask(capAsk(5, { helperHoldMaxMs: MAX, hold: HOLD }));
+    assert.deepEqual(await hand.tick(), { kind: 'cleared' }, 'the draft and the keys did not start their hold anew');
+  });
+
+  it('never counts a list of agents that failed: it says no time, names none for the /clear and runs none', async () => {
+    const { host, hand } = personHand();
+    host.live = UNLISTED;
+    const why = "Claude Code would not list this session's agents: no agents";
+    host.ask(capAsk(1, { helperHoldMaxMs: MAX }));
+    await hand.tick();
+    assert.deepEqual(lastAnswer(host), ['--hold', '--why', why]);
+    assert.deepEqual(hand.band(), { kind: 'held', why, since: 0 });
+    host.time = 10 * MAX;
+    host.ask(capAsk(2, { helperHoldMaxMs: MAX }));
+    assert.deepEqual(await hand.tick(), { kind: 'held', why });
+    host.live = [READER];
+    host.ask(capAsk(3, { helperHoldMaxMs: MAX }));
+    await hand.tick();
+    assert.deepEqual(lastAnswer(host), ['--hold', '--why', READER_HOLD, '--helpers-since', String(10 * MAX)], 'it counts from the first good list');
+    assert.equal(host.clears, 0);
+  });
+
+  it('keeps the time through a failed list between two good ones', async () => {
+    const { host, hand } = personHand();
+    host.live = [READER];
+    host.ask(capAsk(1, { helperHoldMaxMs: MAX }));
+    await hand.tick();
+    host.live = UNLISTED;
+    host.time = MAX;
+    host.ask(capAsk(2, { helperHoldMaxMs: MAX }));
+    assert.equal((await hand.tick()).kind, 'held', 'past the cap, yet nothing says who lives');
+    host.live = [READER];
+    host.ask(capAsk(3, { helperHoldMaxMs: MAX }));
+    assert.deepEqual(await hand.tick(), { kind: 'cleared' });
+  });
+
+  it('keeps the time over a reload, and counts none from a hold kept without a good list', async () => {
+    for (const { live, since } of [{ live: [READER], since: '0' }, { live: UNLISTED, since: '15000' }]) {
+      const { host, hand } = personHand();
+      host.live = live;
+      host.ask(capAsk(1));
+      await hand.tick();
+      const after = await reloaded(host);
+      host.live = [READER];
+      host.time = 15_000;
+      host.ask(capAsk(2));
+      await after.tick();
+      assert.deepEqual(lastAnswer(host).slice(-2), ['--helpers-since', since]);
+    }
   });
 });
 
@@ -820,7 +975,7 @@ describe('ClearHand: after the restart gave up on a live helper', () => {
     const { host } = await heldUntil(GIVES_UP);
     const kept = host.storedHeld;
     assert.ok(typeof kept === 'object' && kept !== null);
-    const malformed: readonly unknown[] = [undefined, 'held', [], {}, { ...kept, since: '0' }, { ...kept, at: Number.NaN }, { ...kept, why: 3 }, { ...kept, ask: null }, { ...kept, session: 1 }, { ...kept, session: 'another' }];
+    const malformed: readonly unknown[] = [undefined, 'held', [], {}, { ...kept, since: '0' }, { ...kept, at: Number.NaN }, { ...kept, why: 3 }, { ...kept, ask: null }, { ...kept, session: 1 }, { ...kept, listed: 1 }, { ...kept, session: 'another' }];
     for (const stored of malformed) {
       host.storedHeld = stored;
       const hand = await reloaded(host);
@@ -938,6 +1093,8 @@ describe('the band', () => {
   it("says since when a helper holds it, on this computer's clock, and that the refresh gave up", () => {
     const since = new Date(2030, 0, 8, 9, 5).getTime();
     assert.equal(bandLine({ kind: 'held', why: READER_HOLD, since }), `teamrig: this session refreshes from its handover once nothing holds it: ${READER_HOLD} (since 09:05)`);
+    const clearsAt = new Date(2030, 0, 8, 11, 5).getTime();
+    assert.equal(bandLine({ kind: 'held', why: READER_HOLD, since, clearsAt }), `teamrig: this session refreshes from its handover once nothing holds it: ${READER_HOLD} (since 09:05); it refreshes at 11:05 even so`);
     assert.equal(bandLine({ kind: 'gaveUp', why: READER_HOLD, since }), `teamrig: the automatic refresh gave up: ${READER_HOLD} (since 09:05); type /clear to refresh this session from its handover`);
   });
 

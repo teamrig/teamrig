@@ -61,14 +61,14 @@ export async function attributeInTree(input) {
     return attribution.byTeamSession;
 }
 /** Folds one transcript, a chunk at a time; a last line Claude Code is still writing is left for the next run. */
-async function readInto({ bytes, reader }, path, fold, source, chunkBytes) {
+async function readInto({ bytes, reader, toolCall }, path, fold, source, chunkBytes) {
     const transcript = fold.transcript(source);
     const size = (await bytes.size(path)) ?? 0;
     let offset = 0;
     while (offset < size) {
         const batch = await readLines(bytes, path, offset, size, chunkBytes);
         for (const raw of batch.lines) {
-            const line = rollupLineOf(reader, raw);
+            const line = rollupLineOf(reader, raw, toolCall);
             if (line !== undefined) {
                 transcript.line(line);
             }

@@ -1,10 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { HostSource } from '../composition/host-ports.ts';
+import { SHORT_ENV_NAMES } from '../adapters/terminals/protocol/spawn.ts';
+import { loadShippedHosts, type HostSource } from '../composition/host-ports.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
 import { isUnsupported, unsupported, type HostPorts } from '../ports/host/index.ts';
 import type { SecretGuardConfig } from '../config/types.ts';
 import { CREDENTIAL_VARIABLES } from '../core/child-env.ts';
+import { takenSecretEnv } from '../core/secret-env.ts';
+import { hostDeps } from '../testing/adapter-deps.ts';
 import { DEFAULT_SECRET_PATHS } from '../secret-guard/paths.ts';
 import { secretRulesOf } from '../secret-guard/rules.ts';
 import { codexUserHooks } from '../adapters/hosts/codex-cli/user-hooks.ts';
@@ -27,6 +30,7 @@ import {
   hostNameIfKnown,
   hostNameOf,
   recordHostNameOf,
+  reliedVariablesOf,
   UNNAMED_HOST,
   hostOf,
   hostPortsById,
@@ -61,6 +65,7 @@ import {
   usageOf,
 } from './host.ts';
 import { RefusedError } from './runtime.ts';
+import { neededVariablesOf } from './secret-env.ts';
 
 /** One bare host, kept so a case can tell the very ports it handed in from a copy. */
 const BARE: HostPorts = bareHost();
@@ -737,6 +742,77 @@ describe('hookCallVariablesOf', () => {
 
   it('carries nothing on a host that tells nothing of its sessions, with no shipped host', () => {
     assert.deepEqual(hookCallVariablesOf({ host: bare, shippedHosts: {}, env: {}, platform: 'linux' }), []);
+  });
+});
+
+describe('reliedVariablesOf', () => {
+  /** What each shipped host sets for a session or teamrig reads of it; a new host adds its row. */
+  const RELIED: Readonly<Record<string, readonly string[]>> = {
+    'claude-code': [
+      'CLAUDECODE',
+      'CLAUDE_CODE_SESSION_ID',
+      'CLAUDE_CODE_CHILD_SESSION',
+      'CLAUDE_CODE_ENTRYPOINT',
+      'CLAUDE_CODE_EXECPATH',
+      'CLAUDE_CODE_MESSAGING_SOCKET',
+      'CLAUDE_CODE_MESSAGING_TOKEN',
+      'CLAUDE_CODE_SESSION_ATTENDED',
+      'CLAUDE_PID',
+      'CLAUDE_PROJECT_DIR',
+      'CLAUDE_CODE_EXPERIMENTAL_CODE_MODE',
+      'NO_COLOR',
+      'CLAUDE_CONFIG_DIR',
+      'CLAUDE_CODE_TMPDIR',
+      'CLAUDE_CODE_SESSION_KIND',
+      'CLAUDE_CODE_EFFORT_LEVEL',
+      'CLAUDE_CODE_DISABLE_TERMINAL_TITLE',
+    ],
+    'codex-cli': ['CODEX_THREAD_ID', 'CODEX_TOOL_CALL_ID', 'CODEX_HOME'],
+    'antigravity-cli': [
+      'ANTIGRAVITY_CONVERSATION_ID',
+      'ANTIGRAVITY_AGENT',
+      'ANTIGRAVITY_AGENTAPI_EXE',
+      'ANTIGRAVITY_APP_DATA_DIR',
+      'ANTIGRAVITY_CSRF_TOKEN',
+      'ANTIGRAVITY_LS_ADDRESS',
+      'ANTIGRAVITY_LS_VERSION',
+      'ANTIGRAVITY_PROJECT_ID',
+      'ANTIGRAVITY_SOURCE_METADATA',
+      'ANTIGRAVITY_TRAJECTORY_ID',
+    ],
+    opencode: ['OPENCODE', 'OPENCODE_SESSION_ID', 'OPENCODE_TERMINAL', 'AGENT', 'AI_AGENT', 'OPENCODE_CONFIG_DIR', 'OPENCODE_CONFIG'],
+  };
+
+  it('names what every shipped host sets or teamrig reads of it, each once, whatever host the run works in', async () => {
+    const shippedHosts = await loadShippedHosts(hostDeps().run);
+    assert.deepEqual(Object.keys(shippedHosts).sort(), Object.keys(RELIED).sort());
+    const running = [...RUNNING_HOSTS, ...Object.entries(shippedHosts).map(([id, { ports }]) => [id, ports] as const)];
+    for (const [name, host] of running) {
+      const relied = reliedVariablesOf({ host, shippedHosts, env: {}, platform: 'linux' });
+      for (const [id, names] of Object.entries(RELIED)) {
+        assert.deepEqual(names.filter((variable) => !relied.includes(variable)), [], `${id}, running in ${name}`);
+      }
+      assert.equal(new Set(relied).size, relied.length);
+    }
+  });
+
+  it('names every group a host declares but its login, and the names of one whose launcher is not built', () => {
+    const grouped = hostNaming(
+      { marks: ['OTHER_AGENT'], identity: ['OTHER_SESSION'] },
+      {},
+      { session: ['OTHER_SOCKET'], parked: ['OTHER_TAB'], login: ['OTHER_LOGIN'], modes: ['OTHER_MODE'], toolOutput: ['OTHER_PLAIN'], folders: ['OTHER_HOME'], reads: ['OTHER_KIND'] },
+    );
+    const relied = reliedVariablesOf({ host: grouped, shippedHosts: {}, env: {}, platform: 'linux' });
+    assert.deepEqual(relied.filter((name) => name.startsWith('OTHER_')).sort(), ['OTHER_AGENT', 'OTHER_HOME', 'OTHER_KIND', 'OTHER_MODE', 'OTHER_PLAIN', 'OTHER_SESSION', 'OTHER_SOCKET', 'OTHER_TAB']);
+    const unbuilt = { ...shippedHost(bare), sessionVariables: { marks: ['UNBUILT_AGENT'], identity: ['UNBUILT_SESSION'] } };
+    assert.deepEqual(reliedVariablesOf({ host: bare, shippedHosts: { unbuilt }, env: {}, platform: 'linux' }), ['UNBUILT_AGENT', 'UNBUILT_SESSION']);
+  });
+
+  it('leaves a terminal host none of them to take, nor one its own process gets or a shipped terminal tells its panes by', async () => {
+    const shippedHosts = await loadShippedHosts(hostDeps().run);
+    const needed = await neededVariablesOf({ host: SHIPPED_HOST, shippedHosts, env: {}, platform: 'linux' });
+    assert.notDeepEqual(needed.terminals, []);
+    assert.deepEqual(takenSecretEnv([...needed.names, ...needed.terminals, ...SHORT_ENV_NAMES], needed).taken, []);
   });
 });
 

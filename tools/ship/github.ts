@@ -165,9 +165,10 @@ function msOf(text: string | undefined): number | undefined {
 /**
  * The jobs as the merge reads them, so no check holds the ship slot to the overall deadline (#1341). A job GitHub
  * still lists queued or in progress after its run completed, or with its completion time set, is completed: its
- * conclusion when GitHub gave one, else failed, its detail saying so. A job still queued (since its queue time) or
- * running (since its start) for `checkMinutes` or more at `now` is failed, naming its minutes and the limit; no re-run
- * proves it. With no `now`, or no time to count from, the job stays as listed.
+ * conclusion when GitHub gave one, else failed, its detail saying so. A job running (since its start) for
+ * `checkMinutes` or more at `now` is failed, naming its minutes and the limit; no re-run proves it. One no runner has
+ * taken yet stays as listed however long it waits: that says nothing about the change, and the merge's own timeout
+ * bounds it (T8231). With no `now`, or no time to count from, the job stays as listed too.
  */
 export function settleJobs(jobs: readonly Job[], runs: readonly Run[], now: number | undefined, checkMinutes: number): Job[] {
   const doneRuns = new Map(runs.filter(run => run.status === 'completed').map(run => [run.id, run.runAttempt]));
@@ -180,7 +181,8 @@ export function settleJobs(jobs: readonly Job[], runs: readonly Run[], now: numb
       const why = runDone(job) ? 'its run completed' : 'its completion time was set';
       return { ...job, status: 'completed', conclusion: job.conclusion ?? 'failure', note: `listed ${job.status} after ${why}${job.conclusion === null ? ', with no conclusion' : ''}` };
     }
-    const since = msOf(job.status === 'queued' ? job.createdAt : (job.startedAt ?? job.createdAt));
+    if (job.status !== 'in_progress') return job;
+    const since = msOf(job.startedAt ?? job.createdAt);
     if (now === undefined || since === undefined || now - since < checkMinutes * 60_000) return job;
     const minutes = Math.floor((now - since) / 60_000);
     return { ...job, status: 'completed', conclusion: 'failure', note: `${job.status} ${minutes} min, past the ${checkMinutes} min limit (checkMinutes)`, limited: true };
@@ -217,7 +219,7 @@ export interface RequiredChecks {
   readonly summary: string | null;
   /** Checks a failure of which is re-run once before it fails the merge (repos.ts `flaky`). */
   readonly flaky: readonly string[];
-  /** The minutes a check may stay queued or running before it counts failed (repos.ts `checkMinutes`, which fills in the default). */
+  /** The minutes a check may run before it counts failed (repos.ts `checkMinutes`, which fills in the default). */
   readonly checkMinutes: number;
   /** Checks the summary's run makes only for some changes, not waited for once the summary passed without them (repos.ts `conditional`). */
   readonly conditional: readonly string[];
@@ -396,13 +398,22 @@ function runsFromSuites(gh: Gh, repo: string, sha: string, branch: string): { ru
   return { runs: ids.map(id => parseRun(gh(['api', `repos/${repo}/actions/runs/${id}`]))), suites: suites.length };
 }
 
-/**
- * The checks of a read, and whether GitHub shows any CI of the branch for the sha: false only when it surely shows
- * none (no run listed, no check suite of the branch, no commit status).
- */
 export interface ChecksRead {
   outcomes: CheckOutcome[];
+  /**
+   * Whether GitHub shows any CI of the branch for the sha: false only when it surely shows none (no run listed, no
+   * check suite of the branch, no commit status).
+   */
   ciStarted: boolean;
+  /** Whether the required checks wait on nothing but a runner: some of their jobs are unfinished, and each of those is queued. */
+  awaitsRunner: boolean;
+}
+
+/** `ChecksRead.awaitsRunner` of the settled `jobs`; a required status still pending is work under way elsewhere. */
+function awaitsRunner(required: readonly string[], jobs: readonly Job[], statuses: readonly CommitStatus[]): boolean {
+  const unfinished = jobs.filter(job => required.includes(job.name) && job.status !== 'completed');
+  const pending = statuses.some(status => required.includes(status.context) && status.state === 'pending');
+  return unfinished.length > 0 && unfinished.every(job => job.status === 'queued') && !pending;
 }
 
 /**
@@ -445,5 +456,5 @@ export function readChecks(gh: Gh, repo: string, sha: string, branch: string, re
   const jobs = settleJobs(listed, runs, now, required.checkMinutes);
   const statuses = parseStatuses(gh(['api', `repos/${repo}/commits/${sha}/status`]));
   const outcomes = plannedOut(evaluate(required.names, jobs, statuses, required.summary, required.flaky), required.summary, required.conditional);
-  return { outcomes, ciStarted: fromSuites?.suites !== 0 || statuses.length > 0 };
+  return { outcomes, ciStarted: fromSuites?.suites !== 0 || statuses.length > 0, awaitsRunner: awaitsRunner(required.names, jobs, statuses) };
 }

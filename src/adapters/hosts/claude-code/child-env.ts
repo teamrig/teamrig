@@ -1,5 +1,5 @@
 import type { ChildEnvironment } from '../../../plugin-api/index.ts';
-import { AGENT_MARK, ENTRYPOINT, PROJECT_DIR, SESSION_ID } from './session-variables.ts';
+import { AGENT_MARK, ENTRYPOINT, PROJECT_DIR, SESSION_ID, SESSION_KIND } from './session-variables.ts';
 import { CONFIG_DIR, TEMP_DIR } from './paths.ts';
 
 /**
@@ -46,5 +46,8 @@ const TOOL_OUTPUT: readonly string[] = ['NO_COLOR'];
 /** The variables that move Claude Code's own folder and its temporary files. */
 const FOLDERS: readonly string[] = [CONFIG_DIR, TEMP_DIR];
 
+/** The kind of session a run is in. Its models and its title switch name the other variables teamrig reads. */
+const READS: readonly string[] = [SESSION_KIND];
+
 /** What a program started from a Claude Code session may inherit of the session's variables. */
-export const CHILD_ENVIRONMENT: ChildEnvironment = { session: SESSION, parked: PARKED, login: LOGIN, toolOutput: TOOL_OUTPUT, modes: MODES, modesOnResume: 'kept', folders: FOLDERS };
+export const CHILD_ENVIRONMENT: ChildEnvironment = { session: SESSION, parked: PARKED, login: LOGIN, toolOutput: TOOL_OUTPUT, modes: MODES, modesOnResume: 'kept', folders: FOLDERS, reads: READS };

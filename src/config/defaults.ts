@@ -486,7 +486,8 @@ export const DEFAULT_SYNC: SyncConfig = { scope: DEFAULT_SCOPE, ...DEFAULT_CAPS 
  * handover is pending, the compaction at 167k waits up to 185k: 18k of
  * room to finish the step and write it, and 15k under the window for a large tool result. A handover over 20 KB is
  * refused: on 10-24 most were 4 to 8 KB, and one appended
- * to section by section (29 of them) reached 88 KB, which its every fresh start read whole.
+ * to section by section (29 of them) reached 88 KB, which its every fresh start read whole. A helper may hold the
+ * restart 2 hours, longer than most run, before the leader is asked; ending one is the leader's call, so not a default.
  */
 export const DEFAULT_REFRESH: RefreshConfig = {
   enabled: true,
@@ -499,6 +500,8 @@ export const DEFAULT_REFRESH: RefreshConfig = {
   restartDelaySeconds: 15,
   holdAfterActivityMinutes: 30,
   countdownSeconds: 20,
+  helperHoldMaxMinutes: 120,
+  helperHoldAction: 'ask',
   compactCeilingTokens: 185_000,
   handoverMaxBytes: 20_000,
   handoverWarnBytes: 10_000,

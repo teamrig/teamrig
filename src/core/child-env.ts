@@ -69,10 +69,12 @@ function without(env: Env, pass: readonly string[], drop: (upper: string) => boo
  * `env` without the credential variables, by the list or by a credential ending of their name, but those `pass` names:
  * the environment of a program that runs the team's code (a queued or tested command, a hook, `refresh.endCommand`),
  * which needs no credential the owner did not name. Names compare without case, so `gh_token` is left out as well and
- * a `pass` entry in any case keeps its variable.
+ * a `pass` entry in any case keeps its variable. `hidden`, the variables the team's terminal hosts keep a secret in
+ * (core/secret-env.ts), are left out the same way; every caller says which they are, so none forgets them.
  */
-export function withoutCredentials(env: Env, pass: readonly string[]): Env {
-  return without(env, pass, (upper) => CREDENTIAL_VARIABLES.includes(upper) || hasCredentialEnding(upper));
+export function withoutCredentials(env: Env, pass: readonly string[], hidden: readonly string[]): Env {
+  const hosts = upperCased(hidden);
+  return without(env, pass, (upper) => CREDENTIAL_VARIABLES.includes(upper) || hasCredentialEnding(upper) || hosts.has(upper));
 }
 
 /**
@@ -85,8 +87,8 @@ export function withoutListedCredentials(env: Env, pass: readonly string[]): Env
 }
 
 /** The names `withoutCredentials` leaves out of `env`, sorted, for a run's log to say what its program did not get. */
-export function heldBackCredentials(env: Env, pass: readonly string[]): readonly string[] {
-  const kept = new Set(Object.keys(withoutCredentials(env, pass)));
+export function heldBackCredentials(env: Env, pass: readonly string[], hidden: readonly string[]): readonly string[] {
+  const kept = new Set(Object.keys(withoutCredentials(env, pass, hidden)));
   return Object.keys(env)
     .filter((name) => !kept.has(name))
     .sort();

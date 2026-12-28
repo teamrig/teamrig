@@ -41,7 +41,7 @@ import { TASK_ID } from "../../register/model.js";
 import { accountWeekOn, kitHomeAccountsOf, otherTeamsOnAccount, peerMarksOf } from "../account-teams.js";
 import { UsageError, onePositional, requiredFlag } from "../args.js";
 import { budgetUsage, usageOnlyFlags } from "../budget-usage.js";
-import { hostNameIfKnown, hostOf, sessionTranscriptsIfKnown, transcriptsOf, usageIfMetered, usageOf } from "../host.js";
+import { hostNameIfKnown, hostOf, sessionTranscriptsIfKnown, toolCallOf, transcriptsOf, usageIfMetered, usageOf } from "../host.js";
 import { isUnsupported } from "../../ports/host/index.js";
 import { callerOf } from "../inputs.js";
 import { rushLine, rushSegment } from "../../budget/rush.js";
@@ -78,6 +78,7 @@ async function readBudget(runtime, kit, config, roster, options) {
     const measured = await measure({
         transcripts: runtime.transcripts,
         reader,
+        toolCall: toolCallOf(runtime),
         usage: usageOf(runtime),
         titleOf: (path) => transcriptTitleOf(reader, runtime.transcripts, path),
         team: recount ? new MemoryUsageStore() : new UsageStore(files, kit.paths.usage),

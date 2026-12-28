@@ -23,7 +23,7 @@ interface PushFlags {
 
 /**
  * What the options of a `git push` say it sends beside its refspecs, as the line gives them; every other push command
- * has {@link NO_SENDS}. The guard's verdict reads none of it.
+ * has {@link NO_SENDS}, but for `receivePack`. The guard's verdict reads none of it.
  */
 export interface PushSends {
   /** `--tags`: every tag goes too. */
@@ -36,6 +36,8 @@ export interface PushSends {
   readonly pushOptions: readonly ShellWord[];
   /** The value of `--repo`. */
   readonly repo: ShellWord | undefined;
+  /** True when `--receive-pack` or `--exec` names the program that takes the push; `send-pack` and `http-push` set it too. */
+  readonly receivePack: boolean;
   /** True when a word only known when the line runs may change which words are options, so any field here may be off. */
   readonly unsettledOptions: boolean;
 }
@@ -165,7 +167,9 @@ const CURRENT_BRANCH_QUERY = String.raw`\s*git\s+(?:branch\s+--show-current|rev-
 const CURRENT_BRANCH = new RegExp(String.raw`\$\(${CURRENT_BRANCH_QUERY}\)|` + '`' + CURRENT_BRANCH_QUERY + '`', 'g');
 
 const NO_FLAGS: PushFlags = { force: false, leased: false, delete: false, dryRun: false, all: false, mirror: false, prune: false, help: false };
-const NO_SENDS: PushSends = { tags: false, followTags: undefined, recurseSubmodules: undefined, pushOptions: [], repo: undefined, unsettledOptions: false };
+const NO_SENDS: PushSends = { tags: false, followTags: undefined, recurseSubmodules: undefined, pushOptions: [], repo: undefined, receivePack: false, unsettledOptions: false };
+/** `send-pack`'s two names for the option that names the program taking the push, cut short as git allows. */
+const SEND_PACK_RECEIVER = /^--(?:rec|e)/;
 const NO_WORD: ShellWord = { text: '', dynamic: false };
 
 /** True for a word bash may hand git as other text, or as more or fewer words: one only known when it runs, or a glob. */
@@ -227,7 +231,7 @@ interface OptionSetting {
 
 /** What `options` say the push sends: the last setting of each wins, and every push option since a `--no-push-option` counts. */
 function sendsOf(options: readonly OptionSetting[], unsettledOptions: boolean): PushSends {
-  let { tags, followTags, recurseSubmodules, repo } = NO_SENDS;
+  let { tags, followTags, recurseSubmodules, repo, receivePack } = NO_SENDS;
   const pushOptions: ShellWord[] = [];
   for (const { option, negated, value } of options) {
     if (option === 'tags') {
@@ -238,13 +242,15 @@ function sendsOf(options: readonly OptionSetting[], unsettledOptions: boolean): 
       recurseSubmodules = negated ? { text: 'no', dynamic: false } : value;
     } else if (option === 'repo') {
       repo = negated ? undefined : value;
+    } else if (option === 'receive-pack' || option === 'exec') {
+      receivePack = !negated;
     } else if (option === 'push-option' && negated) {
       pushOptions.length = 0;
     } else if (option === 'push-option' && value !== undefined) {
       pushOptions.push(value);
     }
   }
-  return { tags, followTags, recurseSubmodules, pushOptions, repo, unsettledOptions };
+  return { tags, followTags, recurseSubmodules, pushOptions, repo, receivePack, unsettledOptions };
 }
 
 function readPushArgs(invocation: GitInvocation): PushCommand {
@@ -324,9 +330,10 @@ function readSendPack(invocation: GitInvocation): PushCommand {
     }
   }
   const flags = settledFlags(settings, invocation.args.some(unsettled));
+  const receivePack = invocation.args.some((arg) => SEND_PACK_RECEIVER.test(arg.text));
   const [remote, ...refs] = positionals;
   const refspecs = stdin ? [...refs, { text: '<stdin>', dynamic: true }] : refs;
-  return { dir: invocation.dir, ...flags, remote, remoteUnsettled: remoteMoves(invocation.args, remote), rewrites: false, refspecs, configOverride: invocation.configOverride, matching: refspecs.length === 0, mapsNamed: false, sends: NO_SENDS };
+  return { dir: invocation.dir, ...flags, remote, remoteUnsettled: remoteMoves(invocation.args, remote), rewrites: false, refspecs, configOverride: invocation.configOverride, matching: refspecs.length === 0, mapsNamed: false, sends: { ...NO_SENDS, receivePack } };
 }
 
 /** `git subtree push --prefix=<dir> <remote> <branch>`, which pushes a split history to `<branch>`. */

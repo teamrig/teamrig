@@ -44,6 +44,7 @@ import { identityOf } from '../host.ts';
 import { sessionRef, shellWordsOf } from '../inputs.ts';
 import { openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
 import { parentLockOf } from '../parent-lock.ts';
+import { hiddenVariablesOf } from '../secret-env.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { rerunAdvice, stoppedWhileWaiting, unlessStopped, watchStarters } from '../stoppable.ts';
 import {
@@ -757,8 +758,9 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   }
   const watching = detachedId === undefined ? await watchStarters(runtime, say) : unwatched();
   try {
-    const step: Step = { what, words, maxRunMinutes, watching, reporting, env: withoutCredentials(runtime.env, delivery.passEnv) };
-    const heldBack = heldBackCredentials(runtime.env, delivery.passEnv);
+    const hidden = await hiddenVariablesOf(runtime, config);
+    const step: Step = { what, words, maxRunMinutes, watching, reporting, env: withoutCredentials(runtime.env, delivery.passEnv, hidden) };
+    const heldBack = heldBackCredentials(runtime.env, delivery.passEnv, hidden);
     if (heldBack.length > 0) {
       // Names only: a step that fails for want of one shows which, and delivery.passEnv is how its owner hands it on.
       say(`credentials held back from the step (delivery.passEnv passes one): ${heldBack.join(', ')}`);

@@ -20,7 +20,7 @@ function taskFlag(kind: FlagKind, task: Partial<Task>, detail = 'due 01-07'): Ch
 }
 
 function report(overrides: Partial<CheckReport>): CheckReport {
-  return { sections: [], scope: 'week 2030-01-07', skills: [], skillsDir: 'skills-dir', hires: [], duties: [], unowned: [], covered: [], lead: 'lead', decisions: undefined, ...overrides };
+  return { sections: [], scope: 'week 2030-01-07', skills: [], skillsDir: 'skills-dir', hires: [], duties: [], held: [], unowned: [], covered: [], lead: 'lead', decisions: undefined, ...overrides };
 }
 
 const FULL = report({
@@ -55,6 +55,13 @@ describe('checkKeys and newFlags (T2536)', () => {
     assert.deepEqual(fresh.unowned, []);
     assert.equal(fresh.scope, FULL.scope);
     assert.equal(fresh.lead, FULL.lead);
+  });
+
+  it('keys a held refresh by its session and since when, so a later hold of the same session is new', () => {
+    const heldSince = (since: number): CheckReport => report({ held: [{ session: 'alpha', since, text: 'held' }] });
+    const seen = checkKeys(heldSince(5));
+    assert.deepEqual([...seen], ['held alpha 5']);
+    assert.deepEqual([newFlags(heldSince(5), seen).held.length, newFlags(heldSince(6), seen).held.length], [0, 1]);
   });
 
   it('shows the same kind on another task, and another kind on the same task, as new', () => {

@@ -3,7 +3,7 @@ import { onLocalDrive } from '../core/local-drive.ts';
 import { gitBoolean } from '../push-guard/mirror-remote.ts';
 import type { PushCommand } from '../push-guard/push.ts';
 import { globs } from '../push-guard/tokenizer.ts';
-import { remoteOf, sendsSubmodules, type BeforePush, type PushReads } from './push-destination.ts';
+import { refsMayMove, remoteOf, sendsSubmodules, type BeforePush, type PushReads } from './push-destination.ts';
 
 /**
  * Which refs a push sends, for the public-text check (#3599 slice 2a): each name it gives a ref on the other side, with
@@ -91,7 +91,7 @@ export async function pushRefs(push: PushCommand, before: BeforePush, reads: Pus
 
 async function sentBy(push: PushCommand, before: BeforePush, reads: PushReads): Promise<GitRead<{ readonly refs: readonly SentRef[]; readonly submodules: boolean }>> {
   const { dir, sends } = push;
-  if (before.placing || before.commits || push.configOverride) {
+  if (before.placing || before.otherConfig || push.configOverride || (await refsMayMove(push, before, reads))) {
     return failed('an earlier command or a setting on the line may change what it sends');
   }
   if (dir === undefined || !onLocalDrive(dir, reads.platform)) {

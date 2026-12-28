@@ -34,7 +34,7 @@ export async function countMemoryReads(deps, scan) {
             budget -= batch.bytes;
             bytesRead += batch.bytes;
             for (const raw of batch.lines) {
-                const line = transcriptLineOf(deps.reader, raw);
+                const line = transcriptLineOf(deps.reader, raw, deps.toolCall);
                 if (line?.kind !== 'call' || (line.at !== undefined && line.at < scan.since)) {
                     continue;
                 }

@@ -23,8 +23,8 @@ export const STAMP_MARKER = '<!-- teamrig-stamp -->';
 export function stampMarker(team) {
     return team === undefined || !NAME_PATTERN.test(team) ? STAMP_MARKER : `<!-- teamrig-stamp team=${team} -->`;
 }
-/** Either marker, the team's name caught when it has one; NAME_PATTERN's characters, so it never runs past the line. */
-const MARKER = '<!-- teamrig-stamp(?: team=([a-z][a-z0-9-]{0,64}))? -->';
+/** Either marker, the team's name caught when it has one: NAME_PATTERN without its anchors, so what is read is what is written. */
+const MARKER = `<!-- teamrig-stamp(?: team=(${NAME_PATTERN.source.replace(/^\^|\$$/gu, '')}))? -->`;
 /**
  * What goes in front of the name in the footer: nothing until the logo lands (its own issue under #1104), then the
  * icon, 14 px high, with a space after it. The icon carries teamrig's palette in its own SVG, so the footer sets no
@@ -66,10 +66,14 @@ export function withStampFooter(body, version = KIT_VERSION, team) {
     const bare = withoutStampFooter(body);
     return bare === '' ? stampFooter(version, team) : `${bare}\n\n${stampFooter(version, team)}`;
 }
-/** The stamp of `body`, read from its last footer (withStampFooter keeps one, at the end). */
+/**
+ * The stamp of `body`, read from the footer it ends with, where withStampFooter puts it. A footer with text below it
+ * is no stamp of the whole: a person who pasted a stamped text and wrote under it wrote that text.
+ */
 export function stampOf(body) {
-    const found = [...body.matchAll(FOOTER)].at(-1);
-    return found === undefined ? { kind: 'none' } : { kind: 'stamped', team: found[1] };
+    const text = body.trimEnd();
+    const last = [...text.matchAll(FOOTER)].at(-1);
+    return last === undefined || last.index + last[0].length !== text.length ? { kind: 'none' } : { kind: 'stamped', team: last[1] };
 }
 /** The commit trailer: `Made-with: teamrig <version>`. */
 export function stampTrailer(version = KIT_VERSION) {

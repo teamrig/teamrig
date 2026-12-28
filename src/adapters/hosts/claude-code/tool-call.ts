@@ -93,7 +93,10 @@ function ask(asks: AskCall['asks']): Reader {
 
 const schedule: Reader = (name, input) => ({ kind: 'schedule', name, input });
 
-const helper: Reader = (name, input) => ({ kind: 'helper', name, input, type: stringField(input, 'subagent_type') });
+/** The agent type an Agent call with no `subagent_type` runs. */
+const DEFAULT_AGENT = 'general-purpose';
+
+const helper: Reader = (name, input) => ({ kind: 'helper', name, input, type: stringField(input, 'subagent_type') ?? DEFAULT_AGENT });
 
 const web: Reader = (name, input) => ({ kind: 'web', name, input, url: stringField(input, 'url') });
 
@@ -137,14 +140,20 @@ const READERS: Readonly<Record<string, Reader>> = {
   CronCreate: schedule,
   ScheduleWakeup: schedule,
   SendMessage: (name, input) => ({ kind: 'message', name, input, to: receiverOf(input), text: stringField(input, 'message') }),
+  // Lists who a message can reach: part of sending one, though it names no receiver and sends no text.
+  ListAgents: (name, input) => ({ kind: 'message', name, input, to: undefined, text: undefined }),
 };
 
-/** The tool-call port of Claude Code on `platform`, which decides what a Bash command's readings are. */
+/**
+ * The tool-call port of Claude Code on `platform`, which decides what a Bash command's readings are. Any of its tools
+ * that takes `run_in_background` (Bash, PowerShell, Agent) runs in the background with it set.
+ */
 export function toolCallShape(platform: NodeJS.Platform): ToolCallShape {
   return {
     normalize: (name, input) => {
       const reader = Object.hasOwn(READERS, name) ? READERS[name] : undefined;
-      return reader === undefined ? { kind: 'other', name, input } : reader(name, input, platform);
+      const call: ToolCall = reader === undefined ? { kind: 'other', name, input } : reader(name, input, platform);
+      return input['run_in_background'] === true ? { ...call, background: true } : call;
     },
     fileRoutes: FILE_ROUTES,
   };

@@ -24,7 +24,7 @@ import { RefreshStore } from '../refresh/store.ts';
 import { type Meeting, MeetingStore } from '../meeting/state.ts';
 import { SessionLog, type CloseRecord } from '../sessions/log.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
-import { APP, CLAUDE_SESSION, CliHarness, CONFIG_PATH, KIT, SKILLS_DIR, TEAM, TEAM_HOME, teamStampFooter, USER_HOME, type RunOptions } from '../testing/cli-harness.ts';
+import { APP, CLAUDE_SESSION, CliHarness, CONFIG_PATH, HIDING_HOSTS, KIT, SKILLS_DIR, TEAM, TEAM_HOME, teamStampFooter, USER_HOME, type RunOptions } from '../testing/cli-harness.ts';
 import { SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../testing/team-tree.ts';
 import { TimeZone } from '../core/zone.ts';
 import { movedRefusal } from './moved-guard.ts';
@@ -766,6 +766,13 @@ describe('teamrig launch', () => {
     const env = { PATH: '/usr/local/bin', ANTHROPIC_API_KEY: value, GH_TOKEN: value, NPM_TOKEN: value, AWS_SECRET_ACCESS_KEY: value };
     await new CliHarness({ ...TEAM, delivery: { passEnv: ['GH_TOKEN'] } }).run(LAUNCH, { probe: ON_PATH, processes, env });
     assert.deepEqual(processes.ran.map((run) => run.env), [{ ...SESSION_ENV, ANTHROPIC_API_KEY: value, GH_TOKEN: value }]);
+  });
+
+  it('starts the session with the variables a pinned terminal host says hold its secret, as its pane set them', async () => {
+    const processes = new FakeProcesses();
+    const env = { PATH: '/usr/local/bin', TERM_CHANNEL: 'not-a-real-secret' };
+    await new CliHarness({ ...TEAM, ...HIDING_HOSTS }).run(LAUNCH, { probe: ON_PATH, processes, env });
+    assert.deepEqual(processes.ran.map((run) => run.env), [{ ...SESSION_ENV, TERM_CHANNEL: 'not-a-real-secret' }]);
   });
 
   it("starts the session with the running host's login and no other host's, and with no session variable of any host", async () => {

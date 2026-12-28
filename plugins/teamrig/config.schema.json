@@ -1162,7 +1162,7 @@
           "default": 20
         },
         "passEnv": {
-          "description": "Credential variables the programs teamrig starts still get. teamrig leaves a fixed list (GH_TOKEN, GITHUB_TOKEN, NPM_TOKEN, NODE_AUTH_TOKEN, cloud and AI provider keys) out of the environment of queued and tested commands, merge, deploy and worktree hooks, refresh.endCommand and the team's sessions, and from all but the sessions also any variable whose name ends in TOKEN, SECRET, PASSWORD, PASSWD, API_KEY, APIKEY, PRIVATE_KEY, ACCESS_KEY, SECRET_KEY or CREDENTIALS; a name here passes that one on, as a private registry's npm ci needs NPM_TOKEN. Only the owner sets it.",
+          "description": "Credential variables the programs teamrig starts still get. teamrig leaves a fixed list (GH_TOKEN, GITHUB_TOKEN, NPM_TOKEN, NODE_AUTH_TOKEN, cloud and AI provider keys) out of the environment of queued and tested commands, merge, deploy and worktree hooks, refresh.endCommand and the team's sessions, and from all but the sessions also any variable whose name ends in TOKEN, SECRET, PASSWORD, PASSWD, API_KEY, APIKEY, PRIVATE_KEY, ACCESS_KEY, SECRET_KEY or CREDENTIALS and any the secretEnv of a terminalHosts pin names; a name here passes that one on, as a private registry's npm ci needs NPM_TOKEN. Only the owner sets it.",
           "type": "array",
           "maxItems": 32,
           "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$" },
@@ -1809,7 +1809,7 @@
           "default": false
         },
         "stamp": {
-          "description": "Whether each text teamrig posts to GitHub (a comment, a close comment, a claim reply, a migrated issue, a replaced body) ends with a one-line footer naming teamrig, its version and a link to the project, then a hidden marker that keeps a rerun or an edit to one footer; a pull request a session teamrig launches opens ends with the same footer, in place of the AI program's own line (Claude Code; Codex CLI loads no per-session settings file, so these settings do not reach a Codex session). On by default; false posts the text as given and leaves the program's pull request line.",
+          "description": "Whether each text teamrig posts to GitHub (a comment, a close comment, a claim reply, a migrated issue, a replaced body) ends with a one-line footer naming teamrig, its version and a link to the project, then a hidden marker that keeps a rerun or an edit to one footer; a pull request a session teamrig launches opens ends with the same footer, in place of the AI program's own line (Claude Code; Codex CLI loads no per-session settings file, so these settings do not reach a Codex session). On by default; false posts the text as given and leaves the program's pull request line, and the automatic sync then tells no unstamped post by a login in github.owners or by its own account, as it may be the team's own.",
           "type": "boolean",
           "default": true
         },
@@ -2081,6 +2081,13 @@
             "items": { "type": "string", "minLength": 1, "maxLength": 1024 },
             "default": []
           },
+          "secretEnv": {
+            "description": "The environment variables this version of the host said hold a secret of its own, as teamrig owner pin showed them. teamrig leaves them out of the environment of queued and tested commands, merge, deploy and worktree hooks and refresh.endCommand, except a name the system, teamrig or an AI CLI needs or delivery.passEnv lists.",
+            "type": "array",
+            "maxItems": 16,
+            "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$" },
+            "default": []
+          },
           "staged": {
             "description": "The host runs as the team's own copy of the pinned files, since teamrig owner pin --rollback put back a version its folder no longer holds.",
             "type": "boolean",
@@ -2111,6 +2118,13 @@
                 "type": "array",
                 "maxItems": 32,
                 "items": { "type": "string", "minLength": 1, "maxLength": 1024 },
+                "default": []
+              },
+              "secretEnv": {
+                "description": "The environment variables that version said hold a secret of its own: in force again once it is put back, not before.",
+                "type": "array",
+                "maxItems": 16,
+                "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$" },
                 "default": []
               }
             }
@@ -2882,6 +2896,18 @@
           "minimum": 0,
           "maximum": 120,
           "default": 20
+        },
+        "helperHoldMaxMinutes": {
+          "description": "How long live helpers of a session (its background agents and teammates) may hold its automatic refresh before helperHoldAction applies. While they hold it, the restart keeps asking past the hour after which it otherwise gives up. 0: no cap, and it gives up after that hour.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440,
+          "default": 120
+        },
+        "helperHoldAction": {
+          "description": "What happens once helpers held a session's automatic refresh for helperHoldMaxMinutes. ask: its leader gets one inbox line that names the helpers, and the refresh goes on waiting. clear: the refresh runs anyway, which ends the helpers; a draft, the person's own hold and the countdown still hold it.",
+          "enum": ["ask", "clear"],
+          "default": "ask"
         },
         "compactCeilingTokens": {
           "x-teamrig-served": "value",

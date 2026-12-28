@@ -5,10 +5,8 @@ import { launchArgs, PLUGIN_MANIFEST, PROGRAM } from './launch-args.ts';
 import { backgroundJobSession, isForkOf } from './session-command-lines.ts';
 import { sessionPlaceOf } from './session-place.ts';
 import { isSessionProcess } from './session-process.ts';
-import { ENTRYPOINT, PROJECT_DIR, SESSION_ID, SESSION_VARIABLES } from './session-variables.ts';
+import { ENTRYPOINT, PROJECT_DIR, SESSION_ID, SESSION_KIND, SESSION_VARIABLES } from './session-variables.ts';
 
-/** `bg` for a background session; unset for any other. */
-const SESSION_KIND = 'CLAUDE_CODE_SESSION_KIND';
 /** Forces one effort level on every session Claude Code starts, whatever the session picked. */
 const EFFORT_LEVEL = 'CLAUDE_CODE_EFFORT_LEVEL';
 /** Claude Code has no command that hands a running session a prompt: the teamrig mod in its tab submits a wake. */

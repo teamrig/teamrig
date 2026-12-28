@@ -12,5 +12,8 @@ const PARKED: readonly string[] = ['OPENCODE_SESSION_ID', 'AI_AGENT'];
 /** OpenCode keeps its login in its own auth file, so it sets no login variable of its own. */
 const LOGIN: readonly string[] = [];
 
+/** The variables that move OpenCode's config folder and name its config file, which teamrig reads to find them. */
+const READS: readonly string[] = ['OPENCODE_CONFIG_DIR', 'OPENCODE_CONFIG'];
+
 /** What a program started from an OpenCode session may inherit of the session's variables. */
-export const CHILD_ENVIRONMENT: ChildEnvironment = { session: SESSION, parked: PARKED, login: LOGIN };
+export const CHILD_ENVIRONMENT: ChildEnvironment = { session: SESSION, parked: PARKED, login: LOGIN, reads: READS };

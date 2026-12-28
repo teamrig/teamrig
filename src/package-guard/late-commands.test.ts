@@ -93,4 +93,86 @@ describe('lateCommands', () => {
       ['if exist x for %i in (1 2) do (a & b)', '1 a b'],
     ], 'cmd');
   });
+
+  it('marks what PowerShell runs per value, in a job or on an event, not what follows it', () => {
+    expectLate([
+      ['x | Where-Object { a }; c', 'a where-object'],
+      ['x | where { a }; c', 'a where'],
+      ['x | ? { a }; c', 'a ?'],
+      ['Start-Job { a }; c', 'a start-job'],
+      ['$j = Start-Job -ScriptBlock { a; b }; c', 'a b start-job'],
+      ['sajb { a }; c', 'a sajb'],
+      ['Start-ThreadJob { a }; c', 'a start-threadjob'],
+      ['Register-ObjectEvent $w Changed -Action { a }; c', 'a register-objectevent'],
+      ['Register-EngineEvent PowerShell.Exiting -Action { a }; c', 'a register-engineevent'],
+    ], 'powershell');
+  });
+});
+
+describe('programs started by one that may run them again or not wait for them', () => {
+  it('marks what a launcher may run more than once', () => {
+    expectLate([
+      ['x | xargs a; c', 'a'],
+      ["x | xargs -n1 sh -c 'a; b'; c", 'a b'],
+      ['x | entr a; c', 'a'],
+      ["x | entr -s 'a; b'; c", 'a b'],
+      ['find . -exec a {} \\; ; c', 'a'],
+      ['find . -execdir a {} + ; c', 'a'],
+      ['find . -ok a {} \\; ; c', 'a'],
+      ['find . -okdir a {} \\; ; c', 'a'],
+    ]);
+  });
+
+  it('marks what a launcher may not wait for, also with an option that makes it wait, which is not read', () => {
+    expectLate([
+      ['setsid a; c', 'a'],
+      ["setsid sh -c 'a'; c", 'a'],
+      ['nohup setsid a; c', 'a'],
+      ['systemd-run a; c', 'a'],
+      ['sudo -b a; c', 'a'],
+      ['sudo -nb a; c', 'a'],
+      ['sudo --background a; c', 'a'],
+      ['teamrig queue --what x --detach -- a b; c', 'a'],
+      ['setsid -w a; setsid --wait b; systemd-run --wait d; systemd-run --scope e', 'a b d e'],
+    ]);
+  });
+
+  it('marks what PowerShell starts and may not wait for', () => {
+    expectLate([
+      ['Start-Process a; c', 'a'],
+      ['Start-Process -FilePath a -ArgumentList b; c', 'a'],
+      ["[Diagnostics.Process]::Start('a', 'b'); c", 'a'],
+    ], 'powershell');
+  });
+
+  it("marks what cmd's start may not wait for", () => {
+    expectLate([
+      ['start a & c', 'a'],
+      ['start "" /b a & c', 'a'],
+    ], 'cmd');
+  });
+
+  it('marks what a package runner may start once per package', () => {
+    expectLate([
+      ['npm exec --workspaces -- a; c', 'a'],
+      ['npm exec -ws -- a; c', 'a'],
+      ['npm exec -w x -w y -- a; c', 'a'],
+      ['npm exec --workspace=x -- a; c', 'a'],
+      ['npx --workspaces a; c', 'a'],
+      ['pnpm -r exec a; c', 'a'],
+      ['pnpm --recursive exec a; c', 'a'],
+      ['pnpm --filter x exec a; c', 'a'],
+      ['pnpm -F x exec a; c', 'a'],
+    ]);
+  });
+
+  it('marks nothing a launcher runs once and waits for', () => {
+    const once = [
+      ...['nohup a', 'timeout 5 a', 'env X=1 a', 'time a', 'nice -n 5 a', 'command a', 'exec a', 'stdbuf -oL a', 'flock /x a', "sh -c 'a'", 'eval a'],
+      ...['sudo a', 'sudo -u b a', 'sudo -E a', 'find . -name a', 'teamrig queue --what x -- a b', 'npm exec -- a', 'npx a', 'pnpm exec a'],
+    ];
+    expectLate(once.map((line) => [`${line}; c`, '']));
+    expectLate([['Start-Process -Wait a; c', ''], ['Start-Process a -ArgumentList b -Wait; c', ''], ['a; c', '']], 'powershell');
+    expectLate([['start /wait a & c', ''], ['start "" /b /WAIT a & c', '']], 'cmd');
+  });
 });

@@ -1123,6 +1123,36 @@ describe('parseConfig', () => {
     }
   });
 
+  it('reads the variables a terminal host keeps secret, of the pin and of the one before it, and an empty list as none', () => {
+    const host = { path: '/opt/term/host', sha256: HOST_SHA };
+    const read = (pin: unknown): unknown => {
+      const { config, issues } = parseConfig({ ...ROSTER, terminalHosts: { term: pin } });
+      assert.deepEqual(issues, []);
+      return config.terminalHosts['term'];
+    };
+    // Which names teamrig never takes may grow, so a config that holds one still loads (core/secret-env.ts).
+    const listed = { ...host, args: [], secretEnv: ['TERM_KEY', 'PATH'] };
+    assert.deepEqual(read({ ...listed, previous: { ...host, secretEnv: ['OLD_KEY'] } }), { ...listed, previous: { ...host, args: [], secretEnv: ['OLD_KEY'] } });
+    assert.deepEqual(read({ ...host, secretEnv: [] }), { ...host, args: [] });
+  });
+
+  it('leaves out a terminal host whose list of secret variables is wrong, as an issue', () => {
+    const host = { path: '/opt/host', sha256: HOST_SHA };
+    const names = (count: number): readonly string[] => Array.from({ length: count }, (_, index) => `KEY_${index}`);
+    const wrong: readonly (readonly [unknown, string])[] = [
+      [{ ...host, secretEnv: 'TERM_KEY' }, 'terminalHosts.term.secretEnv'],
+      [{ ...host, secretEnv: ['TERM-KEY'] }, 'terminalHosts.term.secretEnv[0]'],
+      [{ ...host, secretEnv: ['A'.repeat(65)] }, 'terminalHosts.term.secretEnv[0]'],
+      [{ ...host, secretEnv: names(TERMINAL_HOST_LIMITS.maxSecretEnv + 1) }, 'terminalHosts.term.secretEnv'],
+      [{ ...host, previous: { ...host, secretEnv: [7] } }, 'terminalHosts.term.previous.secretEnv[0]'],
+    ];
+    for (const [pin, at] of wrong) {
+      const parsed = parseConfig({ ...ROSTER, terminalHosts: { term: pin } });
+      assert.deepEqual([paths(parsed.issues), parsed.config.terminalHosts], [[at], {}], JSON.stringify(pin));
+    }
+    assert.deepEqual(parseConfig({ ...ROSTER, terminalHosts: { term: { ...host, secretEnv: names(TERMINAL_HOST_LIMITS.maxSecretEnv) } } }).issues, []);
+  });
+
   it('refuses more terminal hosts than the limit', () => {
     const many = Object.fromEntries(Array.from({ length: TERMINAL_HOST_LIMITS.maxHosts + 1 }, (_, index) => [`t${index}`, { path: '/opt/host', sha256: HOST_SHA }]));
     const parsed = parseConfig({ ...ROSTER, terminalHosts: many });
@@ -2408,6 +2438,8 @@ describe('parseConfig', () => {
       restartDelaySeconds: 30,
       holdAfterActivityMinutes: 0,
       countdownSeconds: 0,
+      helperHoldMaxMinutes: 0,
+      helperHoldAction: 'clear',
       compactCeilingTokens: 0,
       handoverMaxBytes: 0,
       handoverWarnBytes: 0,
@@ -2430,6 +2462,8 @@ describe('parseConfig', () => {
         restartDelaySeconds: 4,
         holdAfterActivityMinutes: 61,
         countdownSeconds: -1,
+        helperHoldMaxMinutes: -1,
+        helperHoldAction: 'end',
         compactCeilingTokens: -1,
         handoverMaxBytes: -1,
         handoverWarnBytes: -1,
@@ -2449,6 +2483,8 @@ describe('parseConfig', () => {
       'refresh.handoverDir',
       'refresh.handoverMaxBytes',
       'refresh.handoverWarnBytes',
+      'refresh.helperHoldAction',
+      'refresh.helperHoldMaxMinutes',
       'refresh.holdAfterActivityMinutes',
       'refresh.restartDelaySeconds',
       'refresh.tabTitle',
@@ -2461,6 +2497,14 @@ describe('parseConfig', () => {
     assert.deepEqual(paths(parseConfig({ ...ROSTER, refresh: { handoverWarnBytes: 1_000_001 } }).issues), ['refresh.handoverWarnBytes']);
     assert.deepEqual(bad.config.refresh, DEFAULT_REFRESH);
     assert.deepEqual(paths(parseConfig({ ...ROSTER, refresh: { contextTokens: 10_000_001 } }).issues), ['refresh.contextTokens']);
+  });
+
+  it('caps a hold by helpers at 2 hours and asks by default, up to a day, and names the actions it takes', () => {
+    const { helperHoldMaxMinutes, helperHoldAction } = parseConfig(ROSTER).config.refresh;
+    assert.deepEqual([helperHoldMaxMinutes, helperHoldAction], [120, 'ask']);
+    assert.deepEqual(parseConfig({ ...ROSTER, refresh: { helperHoldMaxMinutes: 1440 } }).issues, []);
+    assert.deepEqual(paths(parseConfig({ ...ROSTER, refresh: { helperHoldMaxMinutes: 1441 } }).issues), ['refresh.helperHoldMaxMinutes']);
+    assert.match(parseConfig({ ...ROSTER, refresh: { helperHoldAction: 'end' } }).issues[0]?.message ?? '', /ask, clear/);
   });
 
   it('reads the hiring settings, defaulting each and refusing a bad policy or scale-out measure', () => {

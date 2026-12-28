@@ -13,7 +13,9 @@ const LOOPS = {
     cmd: new Set(['for']),
 };
 /** PowerShell's commands that run a block of their own words once per value piped to them. */
-const PIPED_LOOPS = new Set(['foreach-object', 'foreach', '%']);
+const PIPED_LOOPS = new Set(['foreach-object', 'foreach', '%', 'where-object', 'where', '?']);
+/** PowerShell's commands that return before a block of their own words has run, or that run it on each event. */
+const JOBS = new Set(['start-job', 'sajb', 'start-threadjob', 'register-objectevent', 'register-engineevent']);
 /** A `|` that pipes on to the next command, not one that is part of `||`. */
 const PIPES_ON = /(?:^|[^|])\|(?!\|)/;
 /** The words that open a block the shell runs later, or on an event. */
@@ -39,6 +41,9 @@ export function lateCommands(commands, dialect) {
         if (dialect === 'powershell' && opens(command, PIPED_LOOPS, dialect) && command.words.some((word) => word.text.startsWith('{'))) {
             // Each value goes down the whole pipeline before the next one, so the blocks behind this one take turns with it.
             return lastPiped[index];
+        }
+        if (dialect === 'powershell' && opens(command, JOBS, dialect)) {
+            return index;
         }
         if (opens(command, LOOPS[dialect], dialect)) {
             // The `do` of cmd's `for` takes the rest of its line. PowerShell's `do { } while ( )` ends at a bracket.

@@ -1,6 +1,7 @@
 import { typedEffortsOf } from "../effort/typed-effort.js";
 import { CLAIM_END, CLAIM_HELD, CLAIM_TAKEN, isClaudeSessionId } from "../mod/clear-hand.js";
 import { endAndWait, tabProcessOf, workCutOffBy } from "../open/end-tab.js";
+import { HelperHoldWatch } from "./helper-hold.js";
 import { readRunningWork } from "./running.js";
 import { TURN_TAIL_BYTES, turnRunning } from "./turn.js";
 /** The team's `refresh.countdownSeconds` and `refresh.holdAfterActivityMinutes` as the hold an ask carries, in ms. */
@@ -9,7 +10,10 @@ export function personHoldOf(refresh) {
 }
 /** Lets Claude Code finish writing the turn's end before the first look at the transcript. */
 export const SETTLE_MS = 3_000;
-/** A session busy this long since its restart started (held by a helper included) keeps its context, and is told to type /clear. */
+/**
+ * A session busy this long since its restart started keeps its context, and is told to type /clear. Time its helpers
+ * hold it counts too, unless the team caps that hold (`RestartPlan.helperCap`).
+ */
 export const GIVE_UP_MS = 60 * 60_000;
 /** How long past GIVE_UP_MS a restart may still act on its request: its last round's quiet window, ask and end. */
 const LAST_ROUND_SLACK_MS = 10 * 60_000;
@@ -21,6 +25,10 @@ const POLL_MS = 500;
  */
 export function restartMayAct(request, now) {
     return request !== undefined && now - Date.parse(request.at) < GIVE_UP_MS + LAST_ROUND_SLACK_MS;
+}
+/** As `restartMayAct`, or past that time while its hold record says the session's helpers hold it and it still runs. */
+export async function restartStillActs(store, id, request, now) {
+    return restartMayAct(request, now) || (request !== undefined && (await store.heldRestartAlive(id, request.at, now)));
 }
 /** Enough of the transcript to see that a line was added. */
 const QUIET_TAIL_BYTES = 4_096;
@@ -97,28 +105,30 @@ export const SILENT_MOD = 'its mod held an earlier ask and has answered none sin
 /** What a give-up says, before the pid, when the last look at the session's running process failed. */
 export const LOOKUP_FAILED = 'the system would not describe its process';
 /**
- * GIVE_UP_MS after the run `started`, the session keeps its context and is told to type /clear; undefined
- * before. `last`: what kept the session from its restart at this look when it was not plain work, the tab's
- * hold of the last ask or a look at its process the system failed.
+ * Once the run's time is over (GIVE_UP_MS and, under a cap, the time helpers held it), the session keeps its context
+ * and is told to type /clear; undefined before. `last`: what kept the session from its restart at this look when it
+ * was not plain work, the tab's hold of the last ask or a look at its process the system failed.
  */
-async function gaveUp(deps, plan, started, last) {
-    if (deps.clock.now() - started < GIVE_UP_MS) {
+async function gaveUp(deps, plan, watch, last) {
+    if (deps.clock.now() < watch.givesUpAt) {
         return undefined;
     }
     await deps.store.clearRestart(plan.id);
-    const busy = `it stayed busy for ${GIVE_UP_MS / 60_000} minutes`;
+    const busy = `it stayed busy for ${watch.givenUpMinutes} minutes`;
     return { kind: 'failed', why: last === undefined ? busy : `${busy} (${last})` };
 }
 /**
  * The session is quiet when its transcript gained nothing over one whole delay, its last turn has ended
- * (a long foreground command writes nothing while it runs) and no background work runs. It gives up
- * GIVE_UP_MS after the run `started`, however many rounds that took.
+ * (a long foreground command writes nothing while it runs) and no background work runs. After a hold by helpers
+ * the first look comes when the last ask said (`HelperHoldWatch.nextWaitMs`). It gives up once the run's time is
+ * over (`gaveUp`), however many rounds that took.
  */
-async function waitForQuiet(deps, plan, transcript, started) {
+async function waitForQuiet(deps, plan, transcript, watch) {
     await deps.sleep(Math.min(SETTLE_MS, plan.delayMs));
     let before = await deps.files.readTail(transcript, QUIET_TAIL_BYTES);
-    let wait = Math.max(plan.delayMs - SETTLE_MS, POLL_MS);
+    let wait = Math.max(watch.nextWaitMs - SETTLE_MS, POLL_MS);
     for (;;) {
+        await watch.beat(wait);
         await deps.sleep(wait);
         const request = await pendingOf(deps, plan);
         if (request === undefined) {
@@ -133,7 +143,7 @@ async function waitForQuiet(deps, plan, transcript, started) {
             return request;
         }
         // Busy at work, not held: a reason an earlier round's hold gave no longer says why.
-        const given = await gaveUp(deps, plan, started, undefined);
+        const given = await gaveUp(deps, plan, watch, undefined);
         if (given !== undefined) {
             return given;
         }
@@ -148,7 +158,7 @@ async function waitForQuiet(deps, plan, transcript, started) {
 async function tabAnswerOf(deps, hostSession, outcome) {
     switch (outcome) {
         case CLAIM_HELD:
-            return { kind: 'held', why: (await deps.asks.heldWhy(hostSession)) ?? NO_HOLD_REASON };
+            return { kind: 'held', why: (await deps.asks.heldWhy(hostSession)) ?? NO_HOLD_REASON, since: await deps.asks.heldSince(hostSession, deps.clock.now()) };
         case CLAIM_END:
             return { kind: 'end' };
         default:
@@ -187,11 +197,12 @@ async function modeOf(deps, request, claude, transcript) {
  * count holds the /clear; `unclaimed` when no mod answered: the tab has none (an older Claude Code, mods off),
  * a turn ran, or its mod stopped answering. An older mod takes an `end` ask as a /clear (`cleared`). The ask,
  * its outcome and the hold's reason are gone when this returns, so the next round asks afresh; an earlier run's
- * are removed with the new ask's posting. The ask says when the run `started` gives up, for the mod's band.
+ * are removed with the new ask's posting. The ask says when the run gives up, for the mod's band, and what the mod
+ * needs of the cap on a hold by helpers (`HelperHoldWatch.askFields`).
  */
-async function handToTab(deps, plan, hostSession, mode, started) {
+async function handToTab(deps, plan, hostSession, mode, watch) {
     const askedAt = new Date(deps.clock.now()).toISOString();
-    await deps.asks.post(hostSession, { team: plan.team, id: plan.id, at: plan.at, askedAt, hold: plan.hold, askEveryMs: plan.delayMs, givesUpAt: started + GIVE_UP_MS, mode });
+    await deps.asks.post(hostSession, { team: plan.team, id: plan.id, at: plan.at, askedAt, hold: plan.hold, ...watch.askFields(), mode });
     try {
         const deadline = deps.clock.now() + CLAIM_WAIT_MS;
         for (;;) {
@@ -278,10 +289,12 @@ async function endSession(deps, plan, request, claude) {
  *   again at the config's level;
  * - when the mod holds the ask (Claude Code says a helper of the session is still live, or would not list
  *   them; or a draft, the person or the band's count holds the /clear), counts the session as busy: it ends
- *   nothing, waits for quiet and asks again, until GIVE_UP_MS, whose why then names the mod's last reason;
+ *   nothing, waits for quiet and asks again, until it gives up, whose why then names the mod's last reason. Under a
+ *   cap on a hold by live helpers (`HelperHoldWatch`) the time they hold it does not count towards the give-up, and
+ *   past the cap their leader is told once, or the mod runs the /clear through them;
  * - when no mod answers an ask after the tab's mod held an earlier one of this run, counts the session as held
  *   too: the silence says nothing of the person (it held for them before), so it ends nothing and asks again
- *   until GIVE_UP_MS, whose why then says the mod went silent;
+ *   until it gives up, whose why then says the mod went silent;
  * - when no mod claims the ask and the session is still idle, ends the process, unless it still runs a
  *   background shell, which the end would take too: then the session is told to type /clear. Under `teamrig launch`
  *   (supervised) it marks the request `ending`, and launch starts Claude Code again in the same tab once
@@ -299,12 +312,21 @@ export async function runRestart(deps, plan) {
         await deps.store.clearRestart(plan.id);
         return { kind: 'failed', why: 'its transcript is unknown, so teamrig cannot tell when it is idle' };
     }
-    const transcript = armed.transcript;
-    const started = deps.clock.now();
+    const watch = new HelperHoldWatch(deps, plan, { hostSession: armed.hostSession, started: deps.clock.now(), giveUpMs: GIVE_UP_MS });
+    await watch.begin();
+    try {
+        return await runRounds(deps, plan, armed.transcript, watch);
+    }
+    finally {
+        await watch.end();
+    }
+}
+/** `runRestart`'s rounds, each a wait for quiet and, once quiet, an ask or an end, until the run is over. */
+async function runRounds(deps, plan, transcript, watch) {
     /** The tab's mod held an ask of this run: the tab has a mod, so a later silence is no leave to end it. */
     let modHeld = false;
     for (;;) {
-        const quiet = await waitForQuiet(deps, plan, transcript, started);
+        const quiet = await waitForQuiet(deps, plan, transcript, watch);
         if ('kind' in quiet) {
             return quiet;
         }
@@ -316,7 +338,7 @@ export async function runRestart(deps, plan) {
                 return { kind: 'cancelled', why: 'its Claude Code has already ended' };
             }
             // It runs, but the system would not describe it (a lookup that failed or timed out): look again after the next quiet window.
-            const given = await gaveUp(deps, plan, started, `${LOOKUP_FAILED} ${request.pid}`);
+            const given = await gaveUp(deps, plan, watch, `${LOOKUP_FAILED} ${request.pid}`);
             if (given !== undefined) {
                 return given;
             }
@@ -333,7 +355,9 @@ export async function runRestart(deps, plan) {
         if (!isClaudeSessionId(request.hostSession)) {
             return endSession(deps, plan, request, claude);
         }
-        const answer = await handToTab(deps, plan, request.hostSession, await modeOf(deps, request, claude, transcript), started);
+        // Past the cap the helpers' hold gives way to a /clear only, which the team chose; never to an end.
+        const mode = watch.clears ? 'clear' : await modeOf(deps, request, claude, transcript);
+        const answer = await handToTab(deps, plan, request.hostSession, mode, watch);
         switch (answer.kind) {
             case 'cleared':
                 // The claim clears the request; this clears it only when the claim stopped before that.
@@ -349,7 +373,8 @@ export async function runRestart(deps, plan) {
             case 'held': {
                 // A helper may still run, which the transcript may not show: busy, never ended, however idle the transcript looks.
                 modHeld = true;
-                const given = await gaveUp(deps, plan, started, `its tab last held the /clear: ${answer.why}`);
+                await watch.held(answer.why, answer.since, async () => (await pendingOf(deps, plan)) !== undefined);
+                const given = await gaveUp(deps, plan, watch, `its tab last held the /clear: ${answer.why}`);
                 if (given !== undefined) {
                     return given;
                 }
@@ -361,7 +386,7 @@ export async function runRestart(deps, plan) {
                 }
                 // A mod that held for the person and then fell silent (as one after a /reload-plugins did, T2544) no longer
                 // sees their draft or keys: an end now could land under their typing.
-                const given = await gaveUp(deps, plan, started, SILENT_MOD);
+                const given = await gaveUp(deps, plan, watch, SILENT_MOD);
                 if (given !== undefined) {
                     return given;
                 }

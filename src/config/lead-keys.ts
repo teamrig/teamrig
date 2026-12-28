@@ -54,6 +54,7 @@ export const LEAD_KEYS: ReadonlySet<string> = new Set([
   'priorities.leaderWaitMinutes', 'priorities.parkAfterDays', 'priorities.plannedTargetPct', 'priorities.improvementsDay',
   'refresh.enabled', 'refresh.autoRestart', 'refresh.contextTokens', 'refresh.everyTasks', 'refresh.everyTasksMinTokens', 'refresh.tabTitle',
   'refresh.restartDelaySeconds', 'refresh.holdAfterActivityMinutes', 'refresh.countdownSeconds',
+  'refresh.helperHoldMaxMinutes', 'refresh.helperHoldAction',
   'refresh.compactCeilingTokens', 'refresh.handoverMaxBytes', 'refresh.handoverWarnBytes',
   'hiring.reviewDays', 'hiring.resumeMaxTokens', 'hiring.resumeMaxIdleDays', 'hiring.scaleOut.windowDays',
   'hiring.scaleOut.minDone', 'hiring.scaleOut.topPriorities',

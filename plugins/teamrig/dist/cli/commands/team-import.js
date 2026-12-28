@@ -216,6 +216,11 @@ function hostLines(hosts) {
     }
     return [...counts].map(([line, count]) => `${line}: ${count} file(s)`);
 }
+/** What the bundle brought of a team above that stayed behind; a team made root here takes it over in its detach. */
+function aboveLine({ name, rules, context }) {
+    const held = [...(rules === undefined ? [] : ['rules']), ...(context === undefined ? [] : ['kept rules and week keys'])];
+    return `ABOVE ${name}: stayed behind; the bundle holds ${held.length === 0 ? 'nothing of it' : `its ${held.join(', ')}`}`;
+}
 export function importLines(dir, manifest, plan, checks, hosts, markers, writes = false) {
     const bytes = plan.files.reduce((sum, file) => sum + file.size, 0);
     const writer = manifest.writer === undefined ? '' : `, written by teamrig ${manifest.writer}`;
@@ -224,6 +229,7 @@ export function importLines(dir, manifest, plan, checks, hosts, markers, writes 
         ...(writes ? [] : ['DRY RUN nothing is written']),
         `BUNDLE ${dir}: format ${manifest.format}${writer}; ${plan.files.length} file(s), ${bytes} byte(s); highest id ${highest}`,
         ...plan.teams.map((team) => `TEAM ${team.name}: ${placeOf(team)}, into ${team.folder}`),
+        ...plan.above.map(aboveLine),
         ...plan.tokens.map((token) => `TOKEN ${token.name} = ${token.path} (${token.from})`),
         ...hostLines(hosts),
         ...markerLines(markers.steps),

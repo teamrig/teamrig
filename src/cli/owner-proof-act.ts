@@ -3,6 +3,7 @@ import type { KitConfig } from '../config/types.ts';
 import type { TeamPaths } from '../core/home.ts';
 import { readHostId } from '../core/host-id.ts';
 import type { OwnerApprovalPorts } from '../merge/owner-approval.ts';
+import { OwnerActLog } from '../owner-acts/log.ts';
 import { enrolmentRecorded } from '../owner-proof/enrolment.ts';
 import { NonceLedger } from '../owner-proof/nonce-store.ts';
 import { proveAct, type ProveOutcome, type ProveRefusal, type ShownAct } from '../owner-proof/prove.ts';
@@ -85,6 +86,33 @@ export async function proveOwnerAct(runtime: OwnerProofRuntime, paths: TeamPaths
   // The act id is proveAct's own random UUID: a proof record refuses any other form, which runtime.newId need not give.
   const deps = { state, adapter: runtime.ownerProof(proof.adapter), ledger, clock: runtime.clock, ttlSeconds: proof.ttlSeconds, show };
   return proveAct(deps, { binding: { ...act, hostId } });
+}
+
+/** An owner-only act that ran: when it was dated (just before the key was asked), its signed words and how it was proved. */
+export interface RanOwnerAct {
+  /** Epoch ms, as the clock reads it. */
+  readonly at: number;
+  readonly act: readonly string[];
+  readonly outcome: Exclude<ProveOutcome, { readonly kind: 'refused' }>;
+}
+
+/**
+ * Appends an act the owner's key signed to the team's owner-act log (T7521), once its change is written, so a later
+ * reader can check the config still holds what the owner signed. The nonce ledger then keeps the act too, so a line
+ * the log no longer holds shows; the line goes first, so a run that stops between the two never reads as a lost line.
+ * An act run with the proof off has no proof to keep.
+ */
+export async function recordOwnerAct(
+  runtime: FileLockRuntime,
+  paths: Pick<TeamPaths, 'ownerActs' | 'ownerActsLock' | 'ownerProofNonces' | 'ownerProofNoncesLock'>,
+  config: Pick<KitConfig, 'lock'>,
+  ran: RanOwnerAct,
+): Promise<void> {
+  if (ran.outcome.kind !== 'proved') return;
+  const { record } = ran.outcome;
+  const log = new OwnerActLog({ files: runtime.files, mutex: fileLockOf(runtime, paths.ownerActsLock, config.lock) }, paths.ownerActs);
+  await log.append({ at: new Date(ran.at).toISOString(), act: ran.act, ownerProof: record });
+  await ownerProofLedger(runtime, paths, config).keep(record.challenge.nonce, { issuedAt: record.challenge.issuedAt, act: ran.act });
 }
 
 /**

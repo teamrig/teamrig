@@ -1,20 +1,68 @@
 import { differing, named, shortSha, terminalHostsDir } from "../../composition/terminal-host-pins.js";
 import { errorMessage, isRecord } from "../../core/guards.js";
 import { KIT_NAME } from "../../core/home.js";
+import { printable } from "../../core/printable.js";
+import { SECRET_ENV_LIMITS } from "../../core/secret-env-limits.js";
+import { takenSecretEnv } from "../../core/secret-env.js";
 import { INTERFACE_MAJOR } from "../../interface/version.js";
 import { onePositional, UsageError } from "../args.js";
 import { checkedNextConfig, checkedWholeConfig, configFileJson, configLockOf, findTeam, openKit, requireConfig } from "../kit.js";
 import { EXIT, RefusedError } from "../runtime.js";
+import { neededVariablesOf } from "../secret-env.js";
 import { refuseUnlessOwner } from "./owner.js";
 /** The backup name of a config before `owner pin` changed a pin. */
 export const PIN_BACKUP_NAME = 'config.owner-pin';
+/** The most dropped names a line shows, and the most characters it shows of one: they are the host's own text. */
+const SHOWN_NAMES = 5;
+const SHOWN_NAME_LENGTH = 40;
+const DROP_REASONS = [
+    ['name', `no variable name of at most ${SECRET_ENV_LIMITS.nameLength} letters, digits and _`],
+    ['needed', `the system, ${KIT_NAME} or an AI CLI needs it`],
+    ['count', `past the ${SECRET_ENV_LIMITS.names} a host may list`],
+];
 function entryOf(file, name) {
     const hosts = file['terminalHosts'];
     return isRecord(hosts) && Object.hasOwn(hosts, name) ? hosts[name] : undefined;
 }
+/** The program a pin names and how it runs, without the variables it keeps secret. */
+function programOf(pin) {
+    return 'path' in pin ? { path: pin.path, sha256: pin.sha256, args: pin.args } : { manifest: pin.manifest, sha256: pin.sha256, args: pin.args };
+}
+function secretEnvOf(pin) {
+    return pin.secretEnv ?? [];
+}
 /** What a pin names, without its staged copy or the pin before. */
 function plain(pin) {
-    return 'path' in pin ? { path: pin.path, sha256: pin.sha256, args: pin.args } : { manifest: pin.manifest, sha256: pin.sha256, args: pin.args };
+    const secretEnv = secretEnvOf(pin);
+    return { ...programOf(pin), ...(secretEnv.length === 0 ? {} : { secretEnv }) };
+}
+/** Whether two lists name the same variables, in any order and case. */
+function sameNames(one, other) {
+    const key = (names) => [...new Set(names.map((name) => name.toUpperCase()))].sort().join(' ');
+    return key(one) === key(other);
+}
+/** A name the host gave as a line shows it: quoted, cut short, no character of it unseen. */
+function shownName(name) {
+    return printable(JSON.stringify(name.length > SHOWN_NAME_LENGTH ? `${name.slice(0, SHOWN_NAME_LENGTH)}...` : name));
+}
+function listedOf(serves, relied) {
+    if (serves.kind === 'failed') {
+        return { names: [], drops: [] };
+    }
+    const { taken, dropped } = takenSecretEnv(serves.secretEnv ?? [], relied);
+    const drops = DROP_REASONS.flatMap(([why, reason]) => {
+        const names = dropped.filter((drop) => drop.why === why).map((drop) => drop.name);
+        if (names.length === 0) {
+            return [];
+        }
+        const more = names.length > SHOWN_NAMES ? ` and ${names.length - SHOWN_NAMES} more` : '';
+        return [`${names.slice(0, SHOWN_NAMES).map(shownName).join(', ')}${more}: ${reason}`];
+    });
+    return { names: taken, drops: [...drops, ...(serves.secretEnvUnread === undefined ? [] : [serves.secretEnvUnread])] };
+}
+/** The plan with the variables its pin keeps secret: a new pin's as the host lists them now, a pin put back its own. */
+function settled(plan, listed) {
+    return plan.move === 'back' || listed.names.length === 0 ? plan : { ...plan, next: { ...plan.next, secretEnv: listed.names } };
 }
 /** A version as a line names it: its version text and its manifest's hash, or a one-file host's hash. */
 function shown(version) {
@@ -33,8 +81,22 @@ function filesLine(before, after) {
     const counts = `${count((was, now) => was && now)} changed, ${count((was, now) => !was && now)} added, ${count((was, now) => was && !now)} removed`;
     return paths.length === 0 ? counts : `${counts} (${named(paths)})`;
 }
+/**
+ * The variables teamrig leaves out of the team's commands it starts once the pin is written, beside the pinned ones
+ * where they differ, and what it dropped of the host's list. A pin put back keeps its own list, so there a line says
+ * what the copy asks for now, where that is not the same.
+ */
+function secretEnvLines(plan, listed) {
+    const [was, now] = [secretEnvOf(plan.before.pin), secretEnvOf(plan.next)];
+    const said = (names) => (names.length === 0 ? 'nothing' : names.join(' '));
+    const lines = was.length === 0 && now.length === 0 ? [] : [`  hides   ${said(now)}${sameNames(was, now) ? '' : ` (pinned: ${said(was)})`}`];
+    if (plan.move === 'new') {
+        return [...lines, ...listed.drops.map((drop) => `  drops   ${drop}`)];
+    }
+    return sameNames(now, listed.names) ? lines : [...lines, `  asks    ${said(listed.names)}; the pin before goes back with its own list`];
+}
 /** The comparison every form shows, the same either way round. */
-function compareLines(plan, serves) {
+function compareLines(plan, serves, listed) {
     const files = filesLine(plan.before, plan.after);
     const lines = [plan.name, `  pinned  ${shown(plan.before)}`, `  ${plan.move === 'new' ? 'new   ' : 'back  '}  ${shown(plan.after)}`];
     if (files !== undefined) {
@@ -48,20 +110,25 @@ function compareLines(plan, serves) {
     const interfaces = serves.interfaces.length === 0 ? 'no interface' : `interface ${serves.interfaces.join(', ')}`;
     lines.push(`  speaks  ${interfaces}; ${KIT_NAME} needs ${INTERFACE_MAJOR}.x: ${serves.compatible ? 'compatible' : 'incompatible'}`);
     lines.push(`  serves  ${serves.requests.length === 0 ? 'nothing' : serves.requests.join(' ')}`);
-    return lines;
+    return [...lines, ...secretEnvLines(plan, listed)];
 }
 async function planNew(runtime, dir, name, pin) {
-    const found = await runtime.terminalHosts.found(plain(pin));
+    const found = await runtime.terminalHosts.found(programOf(pin));
     if (found.kind === 'refused') {
         throw new RefusedError(`${name} cannot be pinned: ${found.why}`);
     }
     const after = found.version;
-    if (after.pin.sha256 === pin.sha256 && pin.staged !== true) {
-        throw new RefusedError(`${name} is pinned to its files as they are now (${shown(after)}); nothing to pin`);
-    }
-    // The same version again, from the host's own folder: the pin before it stays the one to go back to.
-    const previous = after.pin.sha256 === pin.sha256 ? pin.previous : plain(pin);
-    return { name, move: 'new', before: await runtime.terminalHosts.pinned(dir, plain(pin)), after, next: { ...after.pin, ...(previous === undefined ? {} : { previous }) } };
+    const sameVersion = after.pin.sha256 === pin.sha256;
+    // The same version again, from the host's own folder or with another list: the pin before it stays the one to go back to.
+    const previous = sameVersion ? pin.previous : plain(pin);
+    return {
+        name,
+        move: 'new',
+        before: await runtime.terminalHosts.pinned(dir, plain(pin)),
+        after,
+        next: { ...after.pin, ...(previous === undefined ? {} : { previous }) },
+        sameFiles: sameVersion && pin.staged !== true,
+    };
 }
 async function planBack(runtime, dir, name, pin) {
     const { previous } = pin;
@@ -75,6 +142,7 @@ async function planBack(runtime, dir, name, pin) {
         before: await terminalHosts.pinned(dir, plain(pin)),
         after: await terminalHosts.pinned(dir, previous),
         next: { ...previous, staged: true, previous: plain(pin) },
+        sameFiles: false,
     };
 }
 /** Why a version that answered so is not pinned, or undefined. */
@@ -82,12 +150,16 @@ function pinRefusal(plan, serves) {
     if (serves.kind === 'failed') {
         return `${plan.name} is not pinned: ${plan.move === 'new' ? 'the new version' : 'the kept copy'} did not answer for its capabilities`;
     }
-    return serves.compatible ? undefined : `${plan.name} is not pinned: it speaks no interface of ${INTERFACE_MAJOR}.x`;
+    if (!serves.compatible) {
+        return `${plan.name} is not pinned: it speaks no interface of ${INTERFACE_MAJOR}.x`;
+    }
+    const nothingNew = plan.sameFiles && sameNames(secretEnvOf(plan.before.pin), secretEnvOf(plan.next));
+    return nothingNew ? `${plan.name} is pinned to its files as they are now (${shown(plan.after)}); nothing to pin` : undefined;
 }
-/** The pin as the config file holds it: no empty argument list. */
+/** The pin as the config file holds it: no empty list of arguments or of secret variables. */
 function pinJson(pin) {
-    const { args, ...named } = plain(pin);
-    return args.length === 0 ? named : { ...named, args: [...args] };
+    const { args, secretEnv, ...named } = plain(pin);
+    return { ...named, ...(args.length === 0 ? {} : { args: [...args] }), ...(secretEnv === undefined ? {} : { secretEnv: [...secretEnv] }) };
 }
 function entryJson(pin) {
     return { ...pinJson(pin), ...(pin.staged === true ? { staged: true } : {}), ...(pin.previous === undefined ? {} : { previous: pinJson(pin.previous) }) };
@@ -120,9 +192,11 @@ async function writePin(runtime, kit, dir, plan, seen) {
  * `owner pin <host> [--preview] [--rollback]` (#2282): the owner pins an outside terminal host to its files as they are
  * now, or with `--rollback` back to the pin before. Both show the pinned and the other version, run that one once for
  * its capabilities on the rules of a pinned run, and refuse one that does not answer or speaks no interface of
- * teamrig's major; with `--preview` nothing is pinned. A pin replaced is kept as `previous`, its copy in the team's
- * folder, so going back needs no file of the host's; copies no pin names are removed. Every form is the owner's alone
- * (`refuseUnlessOwner`), the preview too, as it runs code the owner has not pinned.
+ * teamrig's major; with `--preview` nothing is pinned. The variables the version says hold a secret of its own are
+ * shown and kept with the pin (core/secret-env.ts); files already pinned are pinned again only for another such list.
+ * A pin replaced is kept as `previous` with its own list, its copy in the team's folder, so going back needs no file of
+ * the host's; copies no pin names are removed. Every form is the owner's alone (`refuseUnlessOwner`), the preview too,
+ * as it runs code the owner has not pinned.
  */
 export async function ownerPin(args, runtime) {
     refuseUnlessOwner(runtime, 'pin');
@@ -139,9 +213,11 @@ export async function ownerPin(args, runtime) {
         throw new UsageError(`"${name}" is no host in terminalHosts; ${known.length === 0 ? 'the team pins none' : `one of: ${known.join(', ')}`}`);
     }
     const dir = terminalHostsDir(kit.paths.kitHome, team);
-    const plan = await (back ? planBack : planNew)(runtime, dir, name, pin);
-    const serves = await runtime.terminalHosts.serves(dir, plan.next);
-    compareLines(plan, serves).forEach((line) => runtime.out.stdout(line));
+    const planned = await (back ? planBack : planNew)(runtime, dir, name, pin);
+    const serves = await runtime.terminalHosts.serves(dir, planned.next);
+    const listed = listedOf(serves, await neededVariablesOf(runtime));
+    const plan = settled(planned, listed);
+    compareLines(plan, serves, listed).forEach((line) => runtime.out.stdout(line));
     const refusal = pinRefusal(plan, serves);
     if (refusal !== undefined) {
         throw new RefusedError(refusal);

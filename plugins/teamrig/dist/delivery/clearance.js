@@ -40,7 +40,13 @@ export async function takeWhenClear(readiness, ports, request) {
             }
             continue;
         }
-        const taking = await lock.acquire(request.session, request.purpose, Math.max(0, deadline - clock.now()), request.pollMs, (holder, ahead, arrivedAfter) => request.onWait({ cause: causeOfLockWait(holder), text: `the host lock: ${waitText(holder, ahead, request.zone, arrivedAfter)}` }), { request: request.line, exclusive: true, outlastRunning: true, ...(request.arrivedAt === undefined ? {} : { arrivedAt: request.arrivedAt }) });
+        const taking = await lock.acquire(request.session, request.purpose, Math.max(0, deadline - clock.now()), request.pollMs, (holder, ahead, arrivedAfter) => request.onWait({ cause: causeOfLockWait(holder), text: `the host lock: ${waitText(holder, ahead, request.zone, arrivedAfter)}` }), {
+            request: request.line,
+            exclusive: true,
+            outlastRunning: true,
+            ...(request.arrivedAt === undefined ? {} : { arrivedAt: request.arrivedAt }),
+            ...(request.run === undefined ? {} : { run: request.run }),
+        });
         if (taking.kind === 'busy') {
             return { kind: 'gaveUp', reason: busyText(taking.holder, request.zone) };
         }

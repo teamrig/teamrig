@@ -18,23 +18,24 @@ export type TeamrigClearHold = { readonly lastActivity: number | null; readonly 
 
 /**
  * A live helper's hold of a refresh's /clear in this session (src/mod/clear-hand.ts HelperHoldRecord): the session it
- * is for, the last ask held and when, since when helpers hold it, and the reason, null once it ended. The mod a
- * /reload-plugins loads reads it back, checking its shape, so the band still says what held a refresh that gave up.
+ * is for, the last ask held and when, since when helpers hold it, the reason, and whether Claude Code listed them since
+ * then (`listed`), null once it ended. The mod a /reload-plugins loads reads it back, checking its shape, so the band
+ * still says what held a refresh that gave up and the time still counts towards the team's cap.
  */
-export type TeamrigClearHeld = { readonly session: string; readonly ask: string; readonly at: number; readonly since: number; readonly why: string }
+export type TeamrigClearHeld = { readonly session: string; readonly ask: string; readonly at: number; readonly since: number; readonly why: string; readonly listed?: boolean }
 
 /**
  * The band above the prompt while a refresh's /clear is near (src/mod/clear-hand.ts BandView): the count to the
  * /clear in whole seconds, that it comes with the restart's next ask, the person's hold (their keys in the tab or
- * their Hold) with the seconds it has left, what else holds it (a live helper, and since when, or a draft), or that
- * the restart gave up on a helper still live. The clear hand writes it each time what it draws changes, null when
+ * their Hold) with the seconds it has left, what else holds it (a live helper, since when, and when the /clear runs
+ * even so if the team chose that, or a draft), or that the restart gave up on a helper still live. The clear hand writes it each time what it draws changes, null when
  * there is no band, and the band's drawing reads it, so a write redraws the band.
  */
 export type TeamrigBand =
   | { readonly kind: 'counting'; readonly secondsLeft: number }
   | { readonly kind: 'refreshing' }
   | { readonly kind: 'waiting'; readonly by: 'activity' | 'button'; readonly secondsLeft: number }
-  | { readonly kind: 'held'; readonly why: string; readonly since?: number }
+  | { readonly kind: 'held'; readonly why: string; readonly since?: number; readonly clearsAt?: number }
   | { readonly kind: 'gaveUp'; readonly why: string; readonly since: number }
 
 /** An update the band names (src/mod/update-hand.ts UpdateNotice): the plugin, its marketplace, installed and newest. */
