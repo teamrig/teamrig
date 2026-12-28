@@ -117,6 +117,11 @@ describe('the GH-DRIFT line', () => {
     assert.match(driftText(row({ shown: [], assigned: true })), /yet it shows no status label, not status:in review/);
   });
 
+  it('shows a label holding control characters as one plain line', () => {
+    const escape = String.fromCharCode(27);
+    assert.match(driftText(row({ shown: [`status:${escape}[2Jopen\r\nnow`, 'status:blocked'] })), /yet it shows status: \[2Jopen now, status:blocked and no assignee/);
+  });
+
   it('names an outside pull request no one labelled and the fix', () => {
     assert.equal(driftKey(pullRow()), 'gh-drift gh:acme/web#12 pull-unlabelled');
     assert.equal(driftText(pullRow()), 'GH-DRIFT gh:acme/web#12: an outside pull request no one labelled, so no maintainer took it in: label it as you take it in, or close it saying why');

@@ -8,6 +8,7 @@
 
 import { isRecord } from '../core/guards.ts';
 import { parseObject, toJsonlLine, VERSION_FIELD } from '../core/jsonl.ts';
+import { plainLine } from '../core/printable.ts';
 import type { HostIssue } from '../issues/issue.ts';
 import type { HostPull } from '../issues/pull.ts';
 import { STATUS_LABEL_PREFIX, STATUS_LABELS } from '../issues/status-push.ts';
@@ -97,12 +98,12 @@ export function driftKey(drift: Pick<Drift, 'ref' | 'kind'>): string {
   return `gh-drift ${drift.ref} ${drift.kind}`;
 }
 
-/** The lead's GH-DRIFT line for a row. */
+/** The lead's GH-DRIFT line for a row: one plain line, whatever characters the host's label names hold. */
 export function driftText(drift: Drift): string {
   if (isPullDrift(drift)) {
     return `GH-DRIFT ${drift.ref}: an outside pull request no one labelled, so no maintainer took it in: label it as you take it in, or close it saying why`;
   }
-  const shows = drift.shown.length === 0 ? 'no status label' : drift.shown.join(', ');
+  const shows = drift.shown.length === 0 ? 'no status label' : drift.shown.map(plainLine).join(', ');
   const assignee = drift.assigned ? '' : ' and no assignee';
   return (
     `GH-DRIFT ${drift.ref}: an open pull request closes it, yet it shows ${shows}${assignee}, not ${STATUS_LABELS.verifying}: ` +
