@@ -197,6 +197,13 @@ describe('connector remove, the credentials it leaves (T7386)', () => {
     assert.deepEqual(removed.stdout.slice(1), ['teamrig does not ship the connector "slack", so it cannot name a credential saved for it: look for one in the test store']);
   });
 
+  it('says where the keys are listed that stay after a shipped connector that declares no credential', async () => {
+    const { kit, options } = await rig({ connectors: { github: {} } });
+    const removed = await kit.run(['connector', 'remove', 'github', '--yes'], options);
+    assert.equal(removed.code, EXIT.ok, removed.stdout.join('\n'));
+    assert.deepEqual(removed.stdout.slice(1), ["GitHub declares no credential of its own; a key saved with teamrig key add stays saved: teamrig key list names the team's"]);
+  });
+
   it('reads no credential for a preview or a refused write', async () => {
     const { kit, options } = await rig();
     const store = new FakeCredentials().saves(TOKEN, 'k');

@@ -72,6 +72,9 @@ async function savedCredentialLines(store: CredentialStore, id: string, section:
   if (declaration === undefined) {
     return [`${KIT_NAME} does not ship the connector "${id}", so it cannot name a credential saved for it: look for one in ${store.label}`];
   }
+  if (declaration.credentials === undefined) {
+    return [`${declaration.name} declares no credential of its own; a key saved with ${KIT_NAME} key add stays saved: ${KIT_NAME} key list names the team's`];
+  }
   const lines: string[] = [];
   for (const { name, what, revokeAt } of credentialsOf(declaration, section)) {
     const read = await store.read(name);
