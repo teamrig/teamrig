@@ -61,7 +61,9 @@ On Windows, in PowerShell:
 ```
 
 Take the `id` of the line with your own name and the type `private`. Anyone who finds the bot can write to it, so a
-line with another name is not yours: its id would send the team's notices to that person.
+line with another name is not yours: its id would send the team's notices to that person. A name can be copied, too: if
+more than one line could be yours, do not guess. Delete the bot with BotFather's `/deletebot`, make a new one and write
+to it first.
 
 If nothing is printed, send the bot a new message and run the command again: Telegram keeps a message for a bot for
 a day at most. If it is still empty, or PowerShell says `404` or `401`, the token was not pasted whole.
