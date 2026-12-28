@@ -45,6 +45,7 @@ export type HostWorld = Pick<
   | 'launcherFiles'
   | 'folderPrivacy'
   | 'idleSleep'
+  | 'every'
   | 'releasedUi'
   | 'folderSignals'
 >;
@@ -98,6 +99,8 @@ export function quietHost(stdin: string): HostWorld {
     // Every folder is the user's alone, so a serve start records itself.
     folderPrivacy: new FakeFolderPrivacy(),
     idleSleep: () => new Promise<void>(() => undefined),
+    // A repeating timer that never ticks, as in a run shorter than its interval.
+    every: () => () => undefined,
     // No released task UI, so the setup check never asks a spec to install one it cannot.
     releasedUi: undefined,
     // No folder can be watched, so `teamrig events` looks every second and a spec's change shows at the next wait.

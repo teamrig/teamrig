@@ -5,6 +5,7 @@ import type { FileLock } from '../../core/lock.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import {
+  BEAT_MS,
   formatWatchLease,
   idleDone,
   leaseHeld,
@@ -183,9 +184,10 @@ async function watchLoop(runtime: CliRuntime, startedAt: number): Promise<string
     if (idleDone(idleSince, now)) {
       return 'no session of the team ran for 10 minutes; the next one starts the watch again';
     }
-    const { round, pending } = await probeRound(runtime, config, kit.paths.team, marks);
+    const renew = (): Promise<boolean> => beat(runtime, kit, config);
+    const { round, pending } = await whileBeating(runtime, renew, () => probeRound(runtime, config, kit.paths.team, marks));
     if (readDue(last, round, now)) {
-      const code = await issueSync(AUTO_SYNC, runtime);
+      const code = await whileBeating(runtime, renew, () => issueSync(AUTO_SYNC, runtime));
       last = { at: now, ok: code !== EXIT.failed };
       if (last.ok) {
         pending.forEach((seen, repo) => marks.set(repo, seen));
@@ -195,6 +197,28 @@ async function watchLoop(runtime: CliRuntime, startedAt: number): Promise<string
       }
     }
     await runtime.sleep(config.github.probeSeconds * 1000);
+  }
+}
+
+/**
+ * Runs `work` while the lease's beat is renewed every BEAT_MS, one renewal at a time. A renewal that fails (another
+ * session's hook held the lock) is dropped: the next tick tries again, and the round's own beat after the work says
+ * whether the lease is still this watch's.
+ */
+async function whileBeating<T>(runtime: CliRuntime, renew: () => Promise<boolean>, work: () => Promise<T>): Promise<T> {
+  let renewing: Promise<void> | undefined;
+  const settled = (): void => {
+    renewing = undefined;
+  };
+  const stop = runtime.every(BEAT_MS, () => {
+    renewing ??= renew().then(settled, settled);
+  });
+  try {
+    return await work();
+  } finally {
+    stop();
+    // A renewal still writing would put the lease back after the watch ended and removed it.
+    await renewing;
   }
 }
 
