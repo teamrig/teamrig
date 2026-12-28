@@ -112,6 +112,7 @@ const EXPECTED = {
   cleanup: 'write',
   rename: 'write',
   queue: 'write',
+  'queue logs': 'read',
   withdraw: 'write',
   'step-away': 'write',
   'step-back': 'write',

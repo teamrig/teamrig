@@ -28,6 +28,22 @@ export interface LogTrim {
   readonly failure?: string;
 }
 
+/** Some of a detached folder's run logs, summed up. */
+export interface LogGroup {
+  readonly count: number;
+  readonly bytes: number;
+  /** When the oldest of them was last written, in ms; none for an empty group. */
+  readonly oldestAt?: number;
+}
+
+/** What a trim of a detached folder would do now. */
+export interface LogTrimPreview {
+  readonly trimmed: LogGroup;
+  readonly kept: LogGroup;
+  /** Why the first log that could not be looked at was not; it counts as kept. */
+  readonly failure?: string;
+}
+
 interface RunLog {
   readonly id: string;
   readonly path: string;
@@ -35,10 +51,23 @@ interface RunLog {
   readonly writtenAt: number;
 }
 
-type TrimFiles = Pick<Files, 'list' | 'size' | 'modifiedAt' | 'remove'>;
+/** All a look at the logs needs: nothing in it can change a file. */
+type LookFiles = Pick<Files, 'list' | 'size' | 'modifiedAt'>;
+
+type TrimFiles = LookFiles & Pick<Files, 'remove'>;
+
+function bytesOf(logs: readonly RunLog[]): number {
+  return logs.reduce((sum, { bytes }) => sum + bytes, 0);
+}
+
+/** `logs`, oldest first, summed up. */
+function groupOf(logs: readonly RunLog[]): LogGroup {
+  const oldest = logs[0];
+  return { count: logs.length, bytes: bytesOf(logs), ...(oldest === undefined ? {} : { oldestAt: oldest.writtenAt }) };
+}
 
 /** The logs of detached runs in `dir`, oldest first: only names a run's id makes, so no other file is ever one. */
-async function runLogsIn(files: TrimFiles, dir: string): Promise<readonly RunLog[]> {
+async function runLogsIn(files: LookFiles, dir: string): Promise<readonly RunLog[]> {
   const logs: RunLog[] = [];
   for (const name of await files.list(dir)) {
     const id = name.endsWith(LOG_SUFFIX) ? name.slice(0, -LOG_SUFFIX.length) : '';
@@ -59,7 +88,7 @@ async function runLogsIn(files: TrimFiles, dir: string): Promise<readonly RunLog
  * looked for in the order a step moves through them, each written before the one before it goes, so a step taken
  * between two looks is still seen. A file there counts even when it cannot be read as what its name says.
  */
-async function mayStillRun(files: TrimFiles, dir: string, id: string): Promise<boolean> {
+async function mayStillRun(files: LookFiles, dir: string, id: string): Promise<boolean> {
   if ((await files.size(parkedPathOf(parkedDirOf(dir), id))) !== undefined) {
     return true;
   }
@@ -69,16 +98,23 @@ async function mayStillRun(files: TrimFiles, dir: string, id: string): Promise<b
   return (await files.size(runRecordPathOf(dir, id))) !== undefined;
 }
 
+/** The logs one pass over a detached folder took and those it left, each oldest first. */
+interface Sweep {
+  readonly taken: readonly RunLog[];
+  readonly kept: readonly RunLog[];
+  readonly failure?: string;
+}
+
 /**
- * Removes the logs of ended detached runs in the detached folder `dir`: those last written over
- * {@link RUN_LOG_MAX_KEEP_MS} ago, then the oldest while all together hold more than {@link RUN_LOGS_MAX_BYTES}. The
- * log of a run that may still write it stays however old, and so does any log younger than
- * {@link RUN_LOG_MIN_KEEP_MS}. A log that cannot be removed is left and the rest are still trimmed.
+ * Gives `take` the logs of ended detached runs in the detached folder `dir` that are past keeping: those last written
+ * over {@link RUN_LOG_MAX_KEEP_MS} ago, then the oldest while all together hold more than {@link RUN_LOGS_MAX_BYTES}.
+ * The log of a run that may still write it stays however old, and so does any log younger than
+ * {@link RUN_LOG_MIN_KEEP_MS}. A log `take` fails on is kept, and the rest are still looked at.
  */
-export async function trimRunLogs(files: TrimFiles, dir: string, now: number): Promise<LogTrim> {
+async function sweepRunLogs(files: LookFiles, dir: string, now: number, take: (log: RunLog) => Promise<void>): Promise<Sweep> {
   const logs = await runLogsIn(files, dir);
-  let held = logs.reduce((sum, { bytes }) => sum + bytes, 0);
-  let [removed, bytes] = [0, 0];
+  let held = bytesOf(logs);
+  const taken = new Set<RunLog>();
   let failure: string | undefined;
   for (const log of logs) {
     const age = now - log.writtenAt;
@@ -90,13 +126,26 @@ export async function trimRunLogs(files: TrimFiles, dir: string, now: number): P
       if (await mayStillRun(files, dir, log.id)) {
         continue;
       }
-      await files.remove(log.path);
+      await take(log);
       held -= log.bytes;
-      removed += 1;
-      bytes += log.bytes;
+      taken.add(log);
     } catch (error) {
       failure ??= `${log.path}: ${errorMessage(error)}`;
     }
   }
-  return { removed, bytes, ...(failure === undefined ? {} : { failure }) };
+  return { taken: [...taken], kept: logs.filter((log) => !taken.has(log)), ...(failure === undefined ? {} : { failure }) };
+}
+
+/** Removes the logs of ended detached runs in `dir` that are past keeping; one that cannot be removed is left. */
+export async function trimRunLogs(files: TrimFiles, dir: string, now: number): Promise<LogTrim> {
+  const { taken, failure } = await sweepRunLogs(files, dir, now, async ({ path }) => {
+    await files.remove(path);
+  });
+  return { removed: taken.length, bytes: bytesOf(taken), ...(failure === undefined ? {} : { failure }) };
+}
+
+/** What {@link trimRunLogs} would do in `dir` at `now`, by the same choice of logs. It only looks: `files` cannot remove. */
+export async function previewRunLogs(files: LookFiles, dir: string, now: number): Promise<LogTrimPreview> {
+  const { taken, kept, failure } = await sweepRunLogs(files, dir, now, async () => undefined);
+  return { trimmed: groupOf(taken), kept: groupOf(kept), ...(failure === undefined ? {} : { failure }) };
 }

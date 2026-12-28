@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { claimPathOf, claimsDirOf } from './claims.ts';
-import { RUN_LOG_MAX_KEEP_MS, RUN_LOG_MIN_KEEP_MS, RUN_LOGS_MAX_BYTES, trimRunLogs } from './detached-logs.ts';
+import { RUN_LOG_MAX_KEEP_MS, RUN_LOG_MIN_KEEP_MS, RUN_LOGS_MAX_BYTES, previewRunLogs, trimRunLogs } from './detached-logs.ts';
 import { runRecordPathOf } from './detached-runs.ts';
 import { parkedDirOf, parkedPathOf } from './parked.ts';
 
@@ -136,5 +136,52 @@ describe('trimRunLogs (T8087)', () => {
 
   it('finds nothing to trim in a folder not there yet', async () => {
     assert.deepEqual(await trimRunLogs(new MemoryFiles(), DIR, NOW), { removed: 0, bytes: 0 });
+  });
+});
+
+describe('previewRunLogs (T8087)', () => {
+  /** Logs past the keep time, past the total, of a run still parked and too young to go. */
+  async function mixed(): Promise<AgedFiles> {
+    const files = new AgedFiles();
+    const half = RUN_LOGS_MAX_BYTES / 2;
+    await files.log('20300101-100000-1', OLD + HOUR_MS, 5);
+    await files.log('20300101-100000-2', OLD, 9);
+    await files.write(parkedPathOf(parkedDirOf(DIR), '20300101-100000-2'), 'step');
+    await files.log('20300215-100000-3', 5 * RUN_LOG_MIN_KEEP_MS, half);
+    await files.log('20300216-100000-4', 4 * RUN_LOG_MIN_KEEP_MS, half - 9);
+    await files.log('20300220-090000-5', HOUR_MS, half);
+    return files;
+  }
+
+  it('counts what a trim would remove and keep, and removes nothing', async () => {
+    const files = await mixed();
+    const before = await left(files);
+    assert.deepEqual(await previewRunLogs(files, DIR, NOW), {
+      trimmed: { count: 2, bytes: RUN_LOGS_MAX_BYTES / 2 + 5, oldestAt: NOW - OLD - HOUR_MS },
+      kept: { count: 3, bytes: RUN_LOGS_MAX_BYTES, oldestAt: NOW - OLD },
+    });
+    assert.deepEqual(await left(files), before);
+  });
+
+  it('names just what the trim then removes', async () => {
+    const files = await mixed();
+    const { trimmed, kept } = await previewRunLogs(files, DIR, NOW);
+    assert.deepEqual(await trimRunLogs(files, DIR, NOW), { removed: trimmed.count, bytes: trimmed.bytes });
+    assert.deepEqual(await previewRunLogs(files, DIR, NOW), { trimmed: { count: 0, bytes: 0 }, kept });
+  });
+
+  it('counts a log it cannot look at as kept, and says why', async () => {
+    const parked = parkedPathOf(parkedDirOf(DIR), '20300101-100000-1');
+    class Unreadable extends AgedFiles {
+      override async size(path: string): Promise<number | undefined> {
+        if (path === parked) {
+          throw new Error('EACCES: no look');
+        }
+        return super.size(path);
+      }
+    }
+    const files = new Unreadable();
+    const log = await files.log('20300101-100000-1', OLD);
+    assert.deepEqual(await previewRunLogs(files, DIR, NOW), { trimmed: { count: 0, bytes: 0 }, kept: { count: 1, bytes: 7, oldestAt: NOW - OLD }, failure: `${log}: EACCES: no look` });
   });
 });

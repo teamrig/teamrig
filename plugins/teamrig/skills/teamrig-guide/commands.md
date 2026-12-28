@@ -9303,7 +9303,7 @@ file rolls to `line-samples.1.jsonl` once its first sample is a day old, so abou
 is told once in the dispatcher's log and never holds a step. Once an hour while it runs, the dispatcher also removes
 the logs of ended runs: those last written over 14 days ago, then the oldest while all together hold more than 192
 MiB. A log written to within a day stays, and so does the log of any run still parked, claimed or with a run record.
-It tells in its own log how many it removed; a failed trim is told once there and never holds a step. Steps left parked with no dispatcher running, as after a
+It tells in its own log how many it removed; a failed trim is told once there and never holds a step. [teamrig queue logs](#teamrig-queue-logs) shows ahead what the next trim would remove. Steps left parked with no dispatcher running, as after a
 reboot, get a new one from the next `teamrig start` of any session of the team or the next idle pass. The hidden run
 outlives the shell, so it watches no shell; it waits for memory and the lock like any step, and its output and the
 queue's own lines go to
@@ -9461,6 +9461,30 @@ DONE exit 0
 The build's own output comes between the last two lines. A step killed at its limit ends with
 `TIMED OUT killed, recorded as exit 124`, one killed as its shell ended with `STOPPED killed, recorded as exit 129`
 and the re-run advice above, a failed one with `FAILED exit <code>`.
+
+### teamrig queue logs
+
+Shows what the next trim of the ended detached runs' logs would do, removing nothing: how many logs it would remove
+and how many it would keep, with the size of each and when the oldest was last written. It chooses the logs as the trim
+does (see [teamrig queue](#teamrig-queue)), so run it before a trim that may remove a lot, and copy a log you need as
+proof. Exit 1 when a log could not be looked at; that one counts as kept.
+
+Flags: none.
+
+Example:
+
+```sh
+teamrig queue logs
+```
+
+Output:
+
+```text
+LOGS ~/.teamrig/teams/app/state/deploys/detached
+WOULD REMOVE 412 logs, 96.4 MiB, the oldest last written 2029-12-09 11:20 IST
+WOULD KEEP 188 logs, 41.7 MiB, the oldest last written 2029-12-25 12:04 IST
+nothing was removed: the queue's dispatcher trims once an hour while it runs, logs last written over 14 days ago, then the oldest past 192 MiB in all, never one written to in the last 24 hours or of a run not ended
+```
 
 ### teamrig withdraw
 

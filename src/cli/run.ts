@@ -158,6 +158,7 @@ const kitCommands = () => import('./commands/kit.ts');
 const kitSweepCommands = () => import('./commands/kit-sweep.ts');
 const kitSelfInstallCommands = () => import('./commands/kit-self-install.ts');
 const queueCommand = () => import('./commands/queue.ts');
+const queueLogsCommand = () => import('./commands/queue-logs.ts');
 const withdrawCommand = () => import('./commands/withdraw.ts');
 const stepAsideCommands = () => import('./commands/step-aside.ts');
 const pipelineCommand = () => import('./commands/pipeline.ts');
@@ -478,6 +479,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'key remove': { effect: 'internal', flags: [], load: async () => (await keyCommands()).keyRemove },
   'key check': { effect: 'read', flags: [], load: async () => (await keyCommands()).keyCheck },
   queue: { effect: 'write', flags: QUEUE_FLAGS, switches: QUEUE_SWITCHES, rest: true, load: async () => (await queueCommand()).queue },
+  'queue logs': { effect: 'read', flags: [], load: async () => (await queueLogsCommand()).queueLogs },
   withdraw: { effect: 'write', flags: ['session', 'what'], switches: ['all'], load: async () => (await withdrawCommand()).withdraw },
   'step-away': { effect: 'write', flags: [], load: async () => (await stepAsideCommands()).stepAway },
   'step-back': { effect: 'write', flags: [], load: async () => (await stepAsideCommands()).stepBack },
@@ -1749,6 +1751,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       --what, step flags or command): prints the host queue as one JSON object and runs nothing: the running steps
       with their run limit, an estimate and a merge's read of its checks, the line with what each waits on, the last
       20 ended (docs/queue-json.md)
+  queue logs                  what the dispatcher's next trim of the ended detached runs' logs would
+      do, removing nothing: how many it would remove and keep, their MiB and when the oldest of each
+      was last written. Exit 1 when a log could not be looked at
   withdraw (--what <text> | --all) [--session <id|name>]   takes this session's steps waiting for the
       host lock (queue, merge, deploy) out of its line, and those still waiting on the tasks they
       follow (queue --after) out of that wait, so a re-ordered or abandoned step leaves it:
