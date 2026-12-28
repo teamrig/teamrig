@@ -88,12 +88,13 @@ describe('openTab', () => {
   });
 
   it('opens a console window on Windows with no Windows Terminal, rather than printing a line to paste (T3272)', async () => {
-    const processes = new FakeProcesses().onStart('cmd.exe', { kind: 'started', end: 'exited' });
+    const cmd = 'C:\\Windows\\System32\\cmd.exe';
+    const processes = new FakeProcesses().onStart(cmd, { kind: 'started', end: 'exited' });
     const outcome = await openTab({ processes, env: {}, platform: 'win32', cwd: CWD, hostVariables: NO_HOST }, 'auto', TAB);
     assert.deepEqual(outcome, { kind: 'opened', terminal: 'windows-console', label: 'console window', pane: TAB.title });
     assert.deepEqual(
       processes.started.map((request) => request.command),
-      ['wt.exe', 'cmd.exe'],
+      ['wt.exe', cmd],
     );
   });
 

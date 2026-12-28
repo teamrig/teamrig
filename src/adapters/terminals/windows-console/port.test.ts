@@ -5,6 +5,7 @@ import { terminalDeps } from '../../../testing/adapter-deps.ts';
 import { FakeProcesses } from '../../../testing/fake-processes.ts';
 import { windowsConsolePort } from './port.ts';
 
+const DEFAULT_CMD = 'C:\\Windows\\System32\\cmd.exe';
 const TITLE = '[shop] api';
 const PANE: PaneOpen = {
   title: TITLE,
@@ -17,7 +18,7 @@ const PANE: PaneOpen = {
 };
 
 function opening(): FakeProcesses {
-  return new FakeProcesses().onStart('cmd.exe', { kind: 'started', end: 'exited' });
+  return new FakeProcesses().onStart(DEFAULT_CMD, { kind: 'started', end: 'exited' });
 }
 
 describe('the Windows console port', () => {
@@ -26,13 +27,21 @@ describe('the Windows console port', () => {
     assert.deepEqual(await windowsConsolePort(terminalDeps({ processes })).open(PANE), { kind: 'opened', pane: TITLE });
     assert.deepEqual(processes.started, [
       {
-        command: 'cmd.exe',
+        command: DEFAULT_CMD,
         args: ['/d', '/v:off', '/s', '/c', '"start "[shop] api" /d "C:\\w\\shop & co" "C:\\node dir\\node.exe" "launch" "--home" "C:\\\\""'],
         cwd: PANE.folder,
         mode: 'exit',
         verbatim: true,
       },
     ]);
+  });
+
+  it('starts the cmd ComSpec names by a full path, and the one in System32 for a bare name, never a file of the pane folder', async () => {
+    for (const [ComSpec, command] of [['D:\\Win\\System32\\cmd.exe', 'D:\\Win\\System32\\cmd.exe'], ['cmd.exe', DEFAULT_CMD]] as const) {
+      const processes = new FakeProcesses().onStart(command, { kind: 'started', end: 'exited' });
+      assert.equal((await windowsConsolePort(terminalDeps({ env: { ComSpec }, processes })).open(PANE)).kind, 'opened');
+      assert.deepEqual(processes.started.map((request) => request.command), [command]);
+    }
   });
 
   it('will not hand cmd a text it would expand or end early, and starts nothing', async () => {
@@ -55,7 +64,7 @@ describe('the Windows console port', () => {
 
   it('answers failed, with why, when cmd.exe is missing or its start fails', async () => {
     assert.deepEqual(await windowsConsolePort(terminalDeps()).open(PANE), { kind: 'failed', why: 'cmd.exe is not installed' });
-    const failing = new FakeProcesses().onStart('cmd.exe', { kind: 'failed', error: 'exited with code 1' });
+    const failing = new FakeProcesses().onStart(DEFAULT_CMD, { kind: 'failed', error: 'exited with code 1' });
     assert.deepEqual(await windowsConsolePort(terminalDeps({ processes: failing })).open(PANE), { kind: 'failed', why: 'exited with code 1' });
   });
 

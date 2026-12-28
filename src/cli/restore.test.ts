@@ -262,10 +262,11 @@ describe('teamrig restore run', () => {
 
   it('reopens each session in a console window of its own on a Windows host with no Windows Terminal, as staggered as tabs (T3272)', async () => {
     const kit = await restoreKit();
-    const processes = new FakeProcesses().onStart('cmd.exe', { kind: 'started', end: 'exited' });
+    const cmd = 'C:\\Windows\\System32\\cmd.exe';
+    const processes = new FakeProcesses().onStart(cmd, { kind: 'started', end: 'exited' });
     const result = await kit.run(['restore', 'run'], machine(kit, processes));
     okResult(result);
-    const windows = processes.started.filter(({ command }) => command === 'cmd.exe').map(({ args }) => args.at(-1) ?? '');
+    const windows = processes.started.filter(({ command }) => command === cmd).map(({ args }) => args.at(-1) ?? '');
     assert.equal(windows.length, 2);
     const [alpha = '', notes = ''] = windows;
     assert.ok(alpha.includes('"[app] alpha"') && alpha.includes(ALPHA) && !alpha.includes(NOTES), alpha);

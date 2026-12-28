@@ -19,7 +19,7 @@ class FakeWindowsConsole implements TerminalProcesses {
 
   async start(request: StartRequest): Promise<StartOutcome> {
     const [, title, folder, command] = START_LINE.exec(request.args.at(-1) ?? '') ?? [];
-    if (request.command !== 'cmd.exe' || request.verbatim !== true || title === undefined || folder === undefined || command === undefined) {
+    if (request.command !== 'C:\\Windows\\System32\\cmd.exe' || request.verbatim !== true || title === undefined || folder === undefined || command === undefined) {
       return { kind: 'failed', error: `fake Windows console cannot read ${request.args.join(' ')}` };
     }
     this.shown.push({ pane: title, title, folder, argv: argvOf(command), window: undefined });
