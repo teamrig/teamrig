@@ -690,7 +690,12 @@ a session that only captures a key (`T=$(gh auth token)`) holds it all the same:
 `keyring get` and `Get-Secret`; and a line that anywhere names a store API (`CredRead`, `CredEnumerate`,
 `PasswordVault`, `Get-StoredCredential`, `keyring.get_password`, `keytar`) or a credential teamrig saves its GitHub
 tokens under (`teamrig-gh-<owner>`, `teamrig-ship-gh`), or asks teamrig's own git credential helper for a key
-(`git-credential get`, however teamrig is launched; a `git config` line that only names the helper passes). Without this any session could read every key its user saved,
+(`git-credential get`, however teamrig is launched; a `git config` line that only names the helper passes). That call
+counts however the shell lets its words be spelled, and a word only known when the line runs, or added by `xargs` or
+`find -exec`, counts as the ask; the helper's `store` and `erase` pass when written out. A search or listing (`grep`,
+`rg`, `ls`, `Select-String`, `git grep`, `git log`; not `find`) or a teamrig record command (`teamrig add`, `set`,
+`update`, `approve`, `inbox add`) may still name the helper beside such a word, unless the line changes what its
+program names start or feeds a shell. Without this any session could read every key its user saved,
 so a key kept for one tool drew no line between sessions; teamrig's own commands still read theirs, in their own
 process. The script file such a line starts is read for the same words too (`node x.js`, `bash x.sh`,
 `pwsh -File x.ps1`, a script run as its program): only that entry file, not what it imports or sources, up to 1 MB,
@@ -727,7 +732,8 @@ built when the line runs (`cmdkey /delete:$N`) reads as no teamrig credential: `
 `git credential-<helper> store` or `erase`, a forge CLI's `auth login` or `logout`, `security add-generic-password`
 (and `add-internet-password`, `delete-*-password`, `delete-keychain`), `secret-tool store` or `clear`, every `cmdkey`
 but `/list`, `vaultcmd /addcreds` or `/deletecreds`, `keyring set` or `del` and `Set-Secret` or `Remove-Secret`; a
-store program run with a word only known when the line runs (`security $op`, `git credential $VERB`); and a
+store program run with a word only known when the line runs (`security $op`, `git credential $VERB`), or whose
+deciding word `xargs` or `find -exec` adds (`xargs git credential`); and a
 line that names a store write API (`CredWrite`, `CredDelete`, `New-StoredCredential`, `Remove-StoredCredential`,
 `keyring.set_password`, `keyring.delete_password`), but for a line that only lists or searches files, as above. The
 script file a line starts is read for the same commands and APIs. teamrig's own `teamrig git-credential store` and
