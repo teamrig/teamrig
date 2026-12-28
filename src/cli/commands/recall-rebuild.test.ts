@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { hostPaths } from '../../adapters/hosts/claude-code/paths.ts';
 import { formatCaseFile } from '../../cases/record.ts';
 import { formatConfig } from '../../config/load.ts';
+import { slashed } from '../../core/local-path.ts';
 import { TEAM_POINTER } from '../../core/team.ts';
 import { SECRET_SKIP } from '../../recall/documents.ts';
 import { caseHeader } from '../../testing/case-records.ts';
@@ -85,7 +86,7 @@ describe('teamrig recall on a real disk', () => {
         'case: 1 read, 1 indexed, 0 skipped',
         'memory: 7 read, 7 indexed, 0 skipped',
         'skill: 2 read, 1 indexed, 1 skipped',
-        `  skipped ${team.secretFile}: ${SECRET_SKIP}`,
+        `  skipped ${slashed(team.secretFile)}: ${SECRET_SKIP}`,
         'task: 1 read, 1 indexed, 0 skipped',
       ],
       stderr: [],
@@ -94,7 +95,7 @@ describe('teamrig recall on a real disk', () => {
 
     const asked = await team.run('recall', 'which address does the relay bind, loopback?', '--json');
     assert.equal(asked.code, EXIT.ok, [...asked.stdout, ...asked.stderr].join('\n'));
-    for (const place of [team.caseFile, team.memoryFile, team.skillFile, 'T1']) {
+    for (const place of [slashed(team.caseFile), slashed(team.memoryFile), slashed(team.skillFile), 'T1']) {
       assert.ok(asked.stdout[0]?.includes(`"path": ${JSON.stringify(place)}`), `${place} is not among ${asked.stdout[0]}`);
     }
     assert.ok(!asked.stdout[0]?.includes('relay-key'));
@@ -105,9 +106,10 @@ describe('teamrig recall on a real disk', () => {
   it('shows a file or task that changed since the build only once the index is built anew', async () => {
     const team = await diskTeam();
     assert.equal((await team.run('add', '--title', 'Bind it', '--description', 'what and why', '--priority', 'p2', '--owner', 'alpha')).code, EXIT.ok);
+    const places = [slashed(team.caseFile), slashed(team.memoryFile), slashed(team.skillFile), 'T1'];
     const shown = async (): Promise<readonly boolean[]> => {
       const { stdout } = await team.run('recall', 'which address does the relay bind, loopback?', '--json');
-      return [team.caseFile, team.memoryFile, team.skillFile, 'T1'].map((place) => stdout[0]?.includes(`"path": ${JSON.stringify(place)}`) === true);
+      return places.map((place) => stdout[0]?.includes(`"path": ${JSON.stringify(place)}`) === true);
     };
     assert.equal((await team.run('set', 'T1', '--status', 'in-progress', '--note', FACT)).code, EXIT.ok);
     assert.equal((await team.run('recall', '--rebuild')).code, EXIT.ok);
