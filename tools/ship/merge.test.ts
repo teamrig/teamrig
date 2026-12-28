@@ -1752,13 +1752,18 @@ test('a merge holds no landing turn while it waits in the host line for its shar
   assert.deepEqual(shipped.steps, ['aside', 'back', 'in']);
 });
 
-/** A main at MOVED that a merge finds as `read` answers once its share is back. */
+/** A main that moved while the merge waited for its share: a fetch after that wait finds it as `read` answers. */
 function mainAfterShare(fixture: ReturnType<typeof runFixture>, read: () => string): MergeDeps {
   const { git, share } = fixture.deps;
   let shareBack = false;
+  let fetched = false;
   return {
     ...fixture.deps,
-    git: (...args) => (shareBack && fixture.catchUp.mock.callCount() === 0 && args.join(' ') === 'rev-parse refs/remotes/origin/main' ? read() : git(...args)),
+    git: (...args) => {
+      const key = args.join(' ');
+      if (shareBack && key === 'fetch --quiet origin main') fetched = true;
+      return fetched && fixture.catchUp.mock.callCount() === 0 && key === 'rev-parse refs/remotes/origin/main' ? read() : git(...args);
+    },
     share: {
       away: () => share.away(),
       back: () => {
@@ -1777,6 +1782,19 @@ test('a catch-up goes onto main as it is once the share is back, not as it was b
   const release = runFixture({ release: {}, mainTip: MOVED, releaseCatchUp: [RELEASE_REFUSED] });
   assert.equal(await runMerge(RELEASE_ARGS, mainAfterShare(release, () => AGAIN)), 1);
   assert.deepEqual(release.releaseCatchUp.mock.calls.map(call => call.arguments[0].tip), [AGAIN]);
+});
+
+test('a held release head is pushed again onto main as it is once the share is back, or onto the tip in hand when main cannot be read (T8178)', async () => {
+  const moved = runFixture({ release: {}, heldAt: [SHA], releaseRepush: [RELEASE_REFUSED] });
+  assert.equal(await runMerge(RELEASE_ARGS, mainAfterShare(moved, () => AGAIN)), 1);
+  assert.deepEqual(moved.releaseRepush.mock.calls.map(call => call.arguments[0].tip), [AGAIN]);
+
+  const unread = runFixture({ release: {}, heldAt: [SHA], releaseRepush: [RELEASE_REFUSED] });
+  const deps = mainAfterShare(unread, () => {
+    throw new Error('no route to host');
+  });
+  assert.equal(await runMerge(RELEASE_ARGS, deps), 1);
+  assert.deepEqual(unread.releaseRepush.mock.calls.map(call => call.arguments[0].tip), [BASE]);
 });
 
 test('a main that cannot be read once the share is back leaves the catch-up on the tip in hand, and says so (T8230)', async () => {
