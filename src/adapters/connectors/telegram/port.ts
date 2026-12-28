@@ -129,7 +129,7 @@ export class TelegramChat implements ChatPort {
         return { kind: 'credential-locked', reason: read.reason };
       case 'found':
         if (!isTokenShaped(read.secret)) {
-          return { kind: 'credential-refused', reason: `what is saved as ${name} holds characters no bot token has, so it was not sent` };
+          return { kind: 'credential-refused', reason: `what is saved as ${name} is not shaped as a bot's token, so it was not sent` };
         }
         this.held = read.secret;
         return { kind: 'found', token: read.secret };

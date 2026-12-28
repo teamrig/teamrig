@@ -72,9 +72,9 @@ describe('the Bot API client (T5809)', () => {
     }
   });
 
-  it('takes as a token only characters that leave the address as it is', () => {
+  it("takes as a token only a bot's id, one colon and characters that leave the address as it is", () => {
     assert.ok(isTokenShaped('123456:AbC_d-9'));
-    for (const text of ['', ' ', '12 3', '123:a/b', '123:a?b', '123:a#b', '123:a%2F', '123:a\n', '../getMe', '123:é']) {
+    for (const text of ['', ' ', '12 3', '123:a/b', '123:a?b', '123:a#b', '123:a%2F', '123:a\n', '../getMe', '123:é', '123456', '123:', ':abc', '123:a:b', 'a1:b', 'abcDEF-9']) {
       assert.equal(isTokenShaped(text), false, JSON.stringify(text));
     }
   });

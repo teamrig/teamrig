@@ -76,8 +76,16 @@ describe('the Telegram start (T5809)', () => {
 
   it('refuses a saved value that is no token, without sending it or quoting it', async () => {
     const { chat, http } = kit(new FakeCredentials().saves(NAME, '../oops?x'));
-    assert.deepEqual(await chat.start(), { kind: 'credential-refused', reason: `what is saved as ${NAME} holds characters no bot token has, so it was not sent` });
+    assert.deepEqual(await chat.start(), { kind: 'credential-refused', reason: `what is saved as ${NAME} is not shaped as a bot's token, so it was not sent` });
     assert.deepEqual(http.requests, []);
+  });
+
+  it("refuses another service's key saved under the bot's name, with no request made", async () => {
+    for (const saved of ['no-colon-here', '123:one:two', 'key9:the-rest']) {
+      const { chat, http } = kit(new FakeCredentials().saves(NAME, saved));
+      assert.equal((await chat.start()).kind, 'credential-refused', saved);
+      assert.deepEqual(http.requests, [], saved);
+    }
   });
 
   it('reads 401 and 404 as a refused token, and any other failure as an app out of reach', async () => {
@@ -135,7 +143,7 @@ describe('the Telegram send (T5809)', () => {
       [kit(undefined, { chat: undefined }), PLAIN, 'no private chat is configured'],
       [kit(new FakeCredentials()), PLAIN, `the credential ${NAME} is not saved`],
       [kit(new FakeCredentials().failsOn(NAME, 'the keyring is locked')), PLAIN, 'the keyring is locked'],
-      [kit(new FakeCredentials().saves(NAME, 'a b')), PLAIN, `what is saved as ${NAME} holds characters no bot token has, so it was not sent`],
+      [kit(new FakeCredentials().saves(NAME, 'a b')), PLAIN, `what is saved as ${NAME} is not shaped as a bot's token, so it was not sent`],
       [kit(), { text: ' \n ', marks: [] }, 'the message holds no text'],
     ];
     for (const [{ chat, http }, body, reason] of cases) {

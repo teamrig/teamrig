@@ -15,8 +15,11 @@ export type ApiAnswer =
   | { readonly kind: 'refused'; readonly status: number; readonly reason: string; /** Seconds, when the app named them. */ readonly retryAfter?: number }
   | { readonly kind: 'none'; readonly reason: string };
 
-/** The characters a bot's token is written in; anything else would change the address it is put into. */
-const TOKEN = /^[A-Za-z0-9:_-]+$/;
+/**
+ * A bot's token: the bot's id in digits, one colon, then its secret half. Any other text is not sent: it could change the
+ * address it is put into, or be another service's key saved under this name by mistake.
+ */
+const TOKEN = /^\d+:[A-Za-z0-9_-]+$/;
 
 export function isTokenShaped(token: string): boolean {
   return TOKEN.test(token);
