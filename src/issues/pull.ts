@@ -12,8 +12,8 @@ import type { IssueComment } from './issue.ts';
  * for it: on GitHub a check run's id is its Actions job's id, which the failed-log read takes (gh.ts).
  */
 export interface FailedJob {
-  /** The check's name as the host shows it (an Actions job's name, such as `check (ubuntu-latest)`): outside input. */
-  readonly name: string;
+  /** The check's name as the host has it (an Actions job's name, such as `check (ubuntu-latest)`). */
+  readonly name: OutsideText;
   readonly id: number;
 }
 

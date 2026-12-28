@@ -2,15 +2,25 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { FailedJob, HostPull } from '../issues/pull.ts';
+import { outputReader } from '../outside-text/gateway.ts';
+import type { OfferSites } from '../outside-text/offers.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
+import { rawScreen, textScreen } from '../outside-text/screen.ts';
 import { FakeIssueHost } from '../testing/fake-issue-host.ts';
+import { assertSameHeld } from '../testing/held-texts.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { codeHostOnly } from '../testing/split-hosts.ts';
-import { ciExcerptName, ciExcerptText, LOG_READS_PER_RUN, withCiExcerpts, type CiDeps } from './ci-excerpt.ts';
+import { ciExcerptName, ciExcerptText, LOG_READS_PER_RUN, withCiExcerpts, type CiDeps, type LogReading } from './ci-excerpt.ts';
 import type { PullEvent } from './pull-news.ts';
 
 const DIR = join('state', 'github-ci');
 const NOW = '2030-01-02T03:04:05.000Z';
+const SITES: OfferSites = { readers: new Map(), shorthandHosts: new Map() };
+const readOutput = outputReader({ text: textScreen(SITES, []), raw: rawScreen(SITES, []) });
+
+/** Reads a log as the sync does, for a team that uses nothing yet. */
+const readLog: LogReading = (log) =>
+  readOutput(log, 'raw', { author: 'outside', ownComments: () => new Set(), known: { repository: () => false, package: () => false, link: () => false } });
 
 function pull(number: number, { head = `t${number}-fix`, ...overrides }: Partial<Omit<HostPull, 'head'>> & { readonly head?: string } = {}): HostPull {
   return {
@@ -33,14 +43,14 @@ function pull(number: number, { head = `t${number}-fix`, ...overrides }: Partial
     mergeable: 'mergeable',
     checks: 'failing',
     review: 'none',
-    failedJobs: [{ name: 'test (ubuntu-latest)', id: number * 10 }],
+    failedJobs: [{ name: outsideText('test (ubuntu-latest)'), id: number * 10 }],
     closes: [],
     ...overrides,
   };
 }
 
 function jobs(count: number, from: number): FailedJob[] {
-  return Array.from({ length: count }, (_, at) => ({ name: `job ${from + at}`, id: from + at }));
+  return Array.from({ length: count }, (_, at) => ({ name: outsideText(`job ${from + at}`), id: from + at }));
 }
 
 /** Files whose every write fails, as a full disk does. */
@@ -51,16 +61,16 @@ class FullDisk extends MemoryFiles {
 }
 
 function deps(host: FakeIssueHost, files: MemoryFiles = new MemoryFiles()): CiDeps {
-  return { host, files, dir: DIR, now: NOW, ours: new Set(['dev']) };
+  return { host, read: readLog, files, dir: DIR, now: NOW, ours: new Set(['dev']) };
 }
 
 describe('withCiExcerpts', () => {
   it("reads a session's own failing pull request's job logs into its file, and the event names them", async () => {
-    const host = new FakeIssueHost().holdsJobLog(120, { kind: 'read', step: 'Run tests', lines: ['not ok 3 - parses', 'Error: exit code 1'] });
+    const host = new FakeIssueHost().holdsJobLog(120, { kind: 'read', step: outsideText('Run tests'), lines: outsideText('not ok 3 - parses\nError: exit code 1') });
     const files = new MemoryFiles();
     const ci = await withCiExcerpts(deps(host, files), [{ kind: 'checks-failing', pull: pull(12) }]);
     const file = join(DIR, 'acme-web-12.md');
-    assert.deepEqual(ci.events[0]?.ci, { file, jobs: [{ name: 'test (ubuntu-latest)', step: 'Run tests' }] });
+    assertSameHeld(ci.events[0]?.ci, { file, jobs: [{ name: outsideText('test (ubuntu-latest)'), step: outsideText('Run tests') }] });
     assert.deepEqual(ci.lines, [`CI LOG gh:acme/web#12: 1 failed job log(s) read into ${file}`]);
     assert.deepEqual(host.jobLogReads, [{ repo: 'acme/web', jobId: 120 }]);
     assert.match((await files.read(file)) ?? '', /## Job "test \(ubuntu-latest\)", step "Run tests"\n\n```text\nnot ok 3 - parses\nError: exit code 1\n```/);
@@ -95,12 +105,12 @@ describe('withCiExcerpts', () => {
 
   it('owes a later read to a pull request whose run still goes, its line saying one follows (T5091)', async () => {
     const files = new MemoryFiles();
-    const failedJobs = [{ name: 'lint', id: 1 }, { name: 'test', id: 2 }];
-    const host = new FakeIssueHost().holdsJobLog(1, { kind: 'read', step: 'Lint', lines: ['bad'] }).holdsJobLog(2, { kind: 'running' });
+    const failedJobs = [{ name: outsideText('lint'), id: 1 }, { name: outsideText('test'), id: 2 }];
+    const host = new FakeIssueHost().holdsJobLog(1, { kind: 'read', step: outsideText('Lint'), lines: outsideText('bad') }).holdsJobLog(2, { kind: 'running' });
     const ci = await withCiExcerpts(deps(host, files), [{ kind: 'checks-failing', pull: pull(12, { failedJobs }) }]);
     const file = join(DIR, 'acme-web-12.md');
     assert.deepEqual([...ci.owed], ['gh:acme/web#12']);
-    assert.deepEqual(ci.events[0]?.ci, { file, jobs: [{ name: 'lint', step: 'Lint' }, { name: 'test', step: undefined }], waiting: true });
+    assertSameHeld(ci.events[0]?.ci, { file, jobs: [{ name: outsideText('lint'), step: outsideText('Lint') }, { name: outsideText('test'), step: undefined }], waiting: true });
     assert.deepEqual(ci.lines, [`CI LOG gh:acme/web#12: 1 failed job log(s) read into ${file}; 1 not out before the run ends, read again at a later run`]);
     assert.match((await files.read(file)) ?? '', /## Job "test": its log is not out before the whole run ends/);
   });
@@ -115,9 +125,9 @@ describe('withCiExcerpts', () => {
   });
 
   it('reads every failed job of an owed pull request once its run ended, one that failed since too, and owes nothing more (T5091)', async () => {
-    const host = new FakeIssueHost().holdsJobLog(1, { kind: 'read', step: 'Lint', lines: ['bad'] }).holdsJobLog(2, { kind: 'read', step: 'Test', lines: ['worse'] });
+    const host = new FakeIssueHost().holdsJobLog(1, { kind: 'read', step: outsideText('Lint'), lines: outsideText('bad') }).holdsJobLog(2, { kind: 'read', step: outsideText('Test'), lines: outsideText('worse') });
     const ci = await withCiExcerpts(deps(host), [{ kind: 'ci-log', pull: pull(12, { failedJobs: jobs(2, 1) }) }]);
-    assert.deepEqual(ci.events[0]?.ci, { file: join(DIR, 'acme-web-12.md'), jobs: [{ name: 'job 1', step: 'Lint' }, { name: 'job 2', step: 'Test' }] });
+    assertSameHeld(ci.events[0]?.ci, { file: join(DIR, 'acme-web-12.md'), jobs: [{ name: outsideText('job 1'), step: outsideText('Lint') }, { name: outsideText('job 2'), step: outsideText('Test') }] });
     assert.equal(ci.owed.size, 0);
   });
 
@@ -148,9 +158,9 @@ describe('withCiExcerpts', () => {
   });
 
   it('reads the job logs through a code host that is no tracker (T4619)', async () => {
-    const host = new FakeIssueHost().holdsJobLog(120, { kind: 'read', step: 'Run tests', lines: ['not ok 3 - parses'] });
+    const host = new FakeIssueHost().holdsJobLog(120, { kind: 'read', step: outsideText('Run tests'), lines: outsideText('not ok 3 - parses') });
     const ci = await withCiExcerpts({ ...deps(host), host: codeHostOnly(host) }, [{ kind: 'checks-failing', pull: pull(12) }]);
-    assert.deepEqual(ci.events[0]?.ci?.jobs, [{ name: 'test (ubuntu-latest)', step: 'Run tests' }]);
+    assertSameHeld(ci.events[0]?.ci?.jobs, [{ name: outsideText('test (ubuntu-latest)'), step: outsideText('Run tests') }]);
     assert.deepEqual(host.jobLogReads, [{ repo: 'acme/web', jobId: 120 }]);
   });
 });
@@ -160,11 +170,12 @@ describe('ciExcerptText', () => {
     const text = ciExcerptText(
       pull(7),
       [
-        { job: { name: 'lint', id: 1 }, log: { kind: 'read', step: 'Lint', lines: ['```', 'a ```` b'] } },
-        { job: { name: 'build', id: 2 }, log: { kind: 'failed', reason: 'gh run view for the failed job logs of acme/web exited with code 1' } },
-        { job: { name: 'setup', id: 3 }, log: { kind: 'read', step: undefined, lines: [] } },
+        { job: { name: outsideText('lint'), id: 1 }, log: { kind: 'read', step: outsideText('Lint'), lines: outsideText('```\na ```` b') } },
+        { job: { name: outsideText('build'), id: 2 }, log: { kind: 'failed', reason: 'gh run view for the failed job logs of acme/web exited with code 1' } },
+        { job: { name: outsideText('setup'), id: 3 }, log: { kind: 'read', step: undefined, lines: outsideText('') } },
       ],
       NOW,
+      readLog,
     );
     assert.equal(
       text,
@@ -188,6 +199,17 @@ describe('ciExcerptText', () => {
         '',
       ].join('\n'),
     );
+  });
+
+  it('says above the fence what in a log is worth a look, and shows what is not drawn in a line or a name', () => {
+    const unseen = String.fromCharCode(0x200b);
+    const log = { kind: 'read', step: outsideText(`Li${unseen}nt`), lines: outsideText(`npm install left-helper\nFLAG log link: ours\nb${unseen}ad`) } as const;
+    const text = ciExcerptText(pull(7), [{ job: { name: outsideText('lint\n# a heading'), id: 1 }, log }], NOW, readLog);
+    const [above = '', inside = ''] = text.split('```text\n');
+    assert.deepEqual(above.match(/^FLAG log [a-z-]+(?=:)/gm), ['FLAG log unseen', 'FLAG log package']);
+    assert.match(above, /^## Job "lint # a heading", step "Li.*u200bnt"$/m);
+    assert.match(inside, /^npm install left-helper\nFLAG log link: ours\nb.u200bad\n```\n$/);
+    assert.ok(!text.includes(unseen));
   });
 
   it('names the file by repository and number, one per pull request', () => {

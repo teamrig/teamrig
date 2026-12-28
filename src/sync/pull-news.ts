@@ -2,6 +2,7 @@ import { plainLine } from '../core/printable.ts';
 import { formatUtcMinute, MS_PER_HOUR } from '../core/time.ts';
 import type { HostPull, PullChecks, PullMergeable, PullReview } from '../issues/pull.ts';
 import { branchTaskIn, shownLine, storedText } from '../outside-text/gateway.ts';
+import type { OutsideText } from '../outside-text/outside-text.ts';
 import type { ImportInput } from '../register/policy.ts';
 import { cut } from '../register/views.ts';
 import { isOutsidePerson } from './contributors.ts';
@@ -49,7 +50,7 @@ export interface PullEvent {
 /** Where a pull request's failed jobs' log ends were written, and each job's name and failed step (undefined when unread). */
 export interface CiExcerpt {
   readonly file: string;
-  readonly jobs: readonly { readonly name: string; readonly step: string | undefined }[];
+  readonly jobs: readonly { readonly name: OutsideText; readonly step: OutsideText | undefined }[];
   /** Some log was not out yet: a `ci-log` event follows once it is read. */
   readonly waiting?: true;
 }
@@ -333,7 +334,7 @@ function conflictFix(pull: HostPull, ours: OurLogins): string {
 
 function eventWords({ kind, pull, ci }: PullEvent, ours: OurLogins): string {
   if ((kind === 'checks-failing' || kind === 'ci-log') && ci !== undefined) {
-    const jobs = ci.jobs.map(({ name, step }) => `${JSON.stringify(cut(name, JOB_CHARS))}${step === undefined ? '' : ` at ${JSON.stringify(cut(step, JOB_CHARS))}`}`);
+    const jobs = ci.jobs.map(({ name, step }) => `${JSON.stringify(cut(shownLine(name), JOB_CHARS))}${step === undefined ? '' : ` at ${JSON.stringify(cut(shownLine(step), JOB_CHARS))}`}`);
     return `${EVENT_WORDS[kind]} (${jobs.join(', ')}; ${ci.waiting === true ? `not every log could be read yet: a line follows once they are; those read are in ${ci.file}` : `log end in ${ci.file}`})`;
   }
   if (kind === 'conflict') {

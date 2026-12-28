@@ -157,11 +157,11 @@ describe('pullOf', () => {
       { __typename: 'StatusContext', context: 'ci/external', state: 'FAILURE' },
       'junk',
     ];
-    assert.deepEqual(pullOf(ghPull('acme/web', 1, { checks: 'FAILURE', contexts }), 'acme/web')?.failedJobs, [
-      { name: 'test (ubuntu-latest)', id: 41 },
-      { name: 'test (windows-latest)', id: 43 },
-      { name: 'build', id: 44 },
-      { name: 'setup', id: 45 },
+    assertSameHeld(pullOf(ghPull('acme/web', 1, { checks: 'FAILURE', contexts }), 'acme/web')?.failedJobs, [
+      { name: outsideText('test (ubuntu-latest)'), id: 41 },
+      { name: outsideText('test (windows-latest)'), id: 43 },
+      { name: outsideText('build'), id: 44 },
+      { name: outsideText('setup'), id: 45 },
     ]);
     assert.deepEqual(pullOf(ghPull('acme/web', 1, { checks: null }), 'acme/web')?.failedJobs, []);
   });

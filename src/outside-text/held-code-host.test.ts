@@ -22,15 +22,20 @@ interface Read {
 }
 
 const PULLS: Read = { given: (answer) => ({ pulls: () => Promise.resolve(answer) }), ask: (codeHost) => codeHost.pulls(REPO, undefined) };
+const JOB_LOG: Read = { given: (answer) => ({ jobLog: () => Promise.resolve(answer) }), ask: (codeHost) => codeHost.jobLog(REPO, 41) };
 
 describe('heldCodeHost', () => {
   it('fails a read that gives a bare string, naming what it is and no word of it', async () => {
-    const pull = { title: HELD, head: HELD };
+    const pull = { title: HELD, head: HELD, failedJobs: [{ name: HELD, id: 41 }] };
     const cases: readonly (readonly [Read, unknown, string])[] = [
       [PULLS, { kind: 'listed', open: [pull, { ...pull, title: WORDS }], changed: [], notes: [] }, "a pull request's title"],
       [PULLS, { kind: 'listed', open: [{ ...pull, head: WORDS }], changed: [], notes: [] }, "a pull request's branch name"],
       [PULLS, { kind: 'listed', open: [pull], changed: [{ ...pull, title: WORDS }], notes: [] }, "a pull request's title"],
       [PULLS, { kind: 'listed', open: [], changed: [{ ...pull, head: WORDS }], notes: [] }, "a pull request's branch name"],
+      [PULLS, { kind: 'listed', open: [{ ...pull, failedJobs: [...pull.failedJobs, { name: WORDS, id: 42 }] }], changed: [], notes: [] }, "a failed job's name"],
+      [JOB_LOG, { kind: 'read', step: WORDS, lines: HELD }, "a failed step's name"],
+      [JOB_LOG, { kind: 'read', step: HELD, lines: WORDS }, "a job's log"],
+      [JOB_LOG, { kind: 'read', step: undefined, lines: [WORDS] }, "a job's log"],
     ];
     for (const [read, answer, what] of cases) {
       assert.deepEqual(await read.ask(heldCodeHost(codeHostWith(read.given(answer)))), {
@@ -41,8 +46,12 @@ describe('heldCodeHost', () => {
   });
 
   it('gives the very answer of a read that held its texts, or that read none', async () => {
-    const pull = { title: HELD, head: HELD };
+    const pull = { title: HELD, head: HELD, failedJobs: [{ name: HELD, id: 41 }] };
     const cases: readonly (readonly [Read, unknown])[] = [
+      [JOB_LOG, { kind: 'read', step: HELD, lines: HELD }],
+      [JOB_LOG, { kind: 'read', step: undefined, lines: HELD }],
+      [JOB_LOG, { kind: 'running' }],
+      [JOB_LOG, { kind: 'failed', reason: 'the host is down' }],
       [PULLS, { kind: 'listed', open: [pull], changed: [pull], notes: ['one note'] }],
       [PULLS, { kind: 'listed', open: [], changed: [], notes: [] }],
       [PULLS, { kind: 'failed', reason: 'the host is down' }],

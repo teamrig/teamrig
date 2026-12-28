@@ -29,6 +29,7 @@ import { applySteps, closedSince, type StepOutcome } from '../../sync/sync.ts';
 import { GITHUB_REPOS_HOST, type HostRepoName, type PullRequests, type ReviewPosts } from '../../issues/host.ts';
 import type { HostPull } from '../../issues/pull.ts';
 import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
+import { outputReadingOf } from '../../composition/outside-reader.ts';
 import type { Task } from '../../register/fold.ts';
 import { ACTIVE_STATUSES, GITHUB_SOURCE } from '../../register/model.ts';
 import { parseRef } from '../../issues/ref.ts';
@@ -328,7 +329,8 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   const owners = new Map(finalTasks.map((task) => [task.id, task.owner]));
   const holders = refHolders(finalTasks);
   // Only --auto tells the news, so only it reads the failed jobs' logs for it and writes their excerpts.
-  const ci = auto ? await withCiExcerpts({ host: codeHost, files: runtime.files, dir: githubState(kit.paths).ci, now: new Date(runtime.clock.now()).toISOString(), ours }, pullNews) : { events: pullNews.filter((event) => event.kind !== 'ci-log'), lines: [], owed: new Set<string>() };
+  const readOutput = outputReadingOf({ kind: 'repos', repos: new Set(config.github.repos) }, runtime.shippedHosts);
+  const ci = auto ? await withCiExcerpts({ host: codeHost, read: (log) => readOutput(log, 'raw'), files: runtime.files, dir: githubState(kit.paths).ci, now: new Date(runtime.clock.now()).toISOString(), ours }, pullNews) : { events: pullNews.filter((event) => event.kind !== 'ci-log'), lines: [], owed: new Set<string>() };
   ci.lines.forEach(say);
   for (const [repo, watch] of pulls) {
     pulls.set(repo, owingLogs(repo, watch, ci.owed));

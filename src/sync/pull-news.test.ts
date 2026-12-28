@@ -224,15 +224,23 @@ describe('pullNewsText', () => {
   });
 
   it('names each failed job, its step and the excerpt file of failing checks that carry one', () => {
-    const ci = { file: '/state/github-ci/acme-web-2.md', jobs: [{ name: 'test (ubuntu-latest)', step: 'Run tests' }, { name: `j${'x'.repeat(60)}`, step: undefined }] };
+    const ci = { file: '/state/github-ci/acme-web-2.md', jobs: [{ name: outsideText('test (ubuntu-latest)'), step: outsideText('Run tests') }, { name: outsideText(`j${'x'.repeat(60)}`), step: undefined }] };
     const news = pullNewsText([{ kind: 'checks-failing', pull: pull(2), ci }], OURS);
     assert.equal(news.text, `GitHub pull requests: gh:acme/web#2 "Change 2": checks failing ("test (ubuntu-latest)" at "Run tests", "j${'x'.repeat(38)}…"; log end in /state/github-ci/acme-web-2.md)`);
   });
 
+  it("shows what is not drawn in a job's or a step's name, each kept on the one line", () => {
+    const unseen = String.fromCharCode(0x200b);
+    const ci = { file: '/ci/acme-web-2.md', jobs: [{ name: outsideText(`te${unseen}st`), step: outsideText(`Run\n${unseen}tests`) }] };
+    const { text } = pullNewsText([{ kind: 'checks-failing', pull: pull(2), ci }], OURS);
+    assert.ok(!text.includes(unseen) && !text.includes('\n'), text);
+    assert.equal(text.match(/u200b/g)?.length, 2, text);
+  });
+
   it('says a line follows while a log is owed, then that it is out (T5091)', () => {
-    const ci = { file: '/ci/acme-web-2.md', jobs: [{ name: 'test', step: undefined }] };
+    const ci = { file: '/ci/acme-web-2.md', jobs: [{ name: outsideText('test'), step: undefined }] };
     assert.equal(pullNewsText([{ kind: 'checks-failing', pull: pull(2), ci: { ...ci, waiting: true } }], OURS).text, 'GitHub pull requests: gh:acme/web#2 "Change 2": checks failing ("test"; not every log could be read yet: a line follows once they are; those read are in /ci/acme-web-2.md)');
-    assert.equal(pullNewsText([{ kind: 'ci-log', pull: pull(2), ci: { ...ci, jobs: [{ name: 'test', step: 'Run' }] } }], OURS).text, 'GitHub pull requests: gh:acme/web#2 "Change 2": log of its failing checks is out ("test" at "Run"; log end in /ci/acme-web-2.md)');
+    assert.equal(pullNewsText([{ kind: 'ci-log', pull: pull(2), ci: { ...ci, jobs: [{ name: outsideText('test'), step: outsideText('Run') }] } }], OURS).text, 'GitHub pull requests: gh:acme/web#2 "Change 2": log of its failing checks is out ("test" at "Run"; log end in /ci/acme-web-2.md)');
   });
 
   it('says who opened one and from where', () => {

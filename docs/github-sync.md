@@ -379,7 +379,8 @@ while it lasts; the first run on a repository only notes what is there.
   (`gh run view --job <id> --log-failed`, at most 5 jobs a run) and writes it to
   `~/.teamrig/teams/<team>/state/connectors/github/ci/<owner>-<name>-<number>.md`, one file per pull request, the newest
   failure replacing the last: per job its name, its failed step and the last 20 lines, secrets redacted, fenced as
-  data. The inbox line names each job, its step and that file, for example
+  data. A `FLAG log ...` line above the fence names what in those lines is worth a look before anyone acts on it, such
+  as a command that installs a package the team does not use. The inbox line names each job, its step and that file, for example
   `checks failing ("test" at "Run tests"; log end in .../acme-web-20.md)`. An outsider's or a fork's red checks get no
   log read. Reading the logs needs **Actions: Read-only** on the token; without it the file says why.
 - GitHub gives a failed job's log only once its whole run has ended. Until then the file and the line say so, and each

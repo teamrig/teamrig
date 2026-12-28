@@ -266,7 +266,8 @@ export class GitHubIssueHost implements IssueHost {
     if (run.kind === 'failed') {
       return RUN_IN_PROGRESS.test(run.reason) ? { kind: 'running' } : { kind: 'failed', reason: this.scanner.redact(run.reason) };
     }
-    return { kind: 'read', ...failedLogExcerpt(run.stdout, (text) => this.scanner.redact(text)) };
+    const { step, lines } = failedLogExcerpt(run.stdout, (text) => this.scanner.redact(text));
+    return { kind: 'read', step: step === undefined ? undefined : outsideText(step), lines: outsideText(lines.join('\n')) };
   }
 
   /**

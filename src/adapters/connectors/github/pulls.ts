@@ -185,7 +185,7 @@ function failedJobsOf(rollup: JsonRecord | undefined): FailedJob[] {
     const name = stringField(node, 'name');
     const id = node['databaseId'];
     if (name !== undefined && typeof id === 'number' && Number.isSafeInteger(id) && id > 0) {
-      jobs.push({ name, id });
+      jobs.push({ name: outsideText(name), id });
     }
   }
   return jobs;

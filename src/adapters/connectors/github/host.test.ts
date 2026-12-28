@@ -308,7 +308,7 @@ describe('GitHubIssueHost.jobLog', () => {
     const stdout = ['check\tRun tests\t2030-01-01T00:00:00.0000000Z not ok 1 - reads', 'check\tRun tests\t2030-01-01T00:00:01.0000000Z token tok_abcdefgh leaked'].join('\n');
     const gh = new FakeGh().holdsJobLog(41, stdout);
     const log = await hostWith(gh, new FakeCredentials().saves('teamrig-gh-acme', 'tok_zzzzzzzz')).jobLog('acme/web', 41);
-    assert.deepEqual(log, { kind: 'read', step: 'Run tests', lines: ['not ok 1 - reads', 'token [redacted secret pattern from the team config] leaked'] });
+    assertSameHeld(log, { kind: 'read', step: outsideText('Run tests'), lines: outsideText('not ok 1 - reads\ntoken [redacted secret pattern from the team config] leaked') });
     assert.deepEqual(
       gh.ran.map((request) => [request.args, request.env['GH_TOKEN']]),
       [[['run', 'view', '--job', '41', '--log-failed', '--repo', 'acme/web'], 'tok_zzzzzzzz']],
