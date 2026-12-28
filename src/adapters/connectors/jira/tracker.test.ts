@@ -676,7 +676,7 @@ describe('a Jira issue limited by a security level (T7802)', () => {
     const { tracker, http } = kit();
     http.answers('POST', SEARCH, 200, page([jiraIssue('ENG-1'), jiraIssue('ENG-2', { summary: 'The leak', security: LEVEL, reporter: { accountId: 'a1', accountType: 'atlassian' } })]));
     const list = await tracker.list(REPO, '2026-11-10');
-    assert.deepEqual(list, { kind: 'listed', issues: [hostIssue(1)], notes: ['1 issue(s) limited by a Jira security level were left out'], cut: false });
+    assertSameHeld(list, { kind: 'listed', issues: [hostIssue(1)], notes: ['1 issue(s) limited by a Jira security level were left out'], cut: false });
     assert.equal(signed(http).length, 1);
   });
 
@@ -687,8 +687,8 @@ describe('a Jira issue limited by a security level (T7802)', () => {
       .answers('POST', BULK, 200, JSON.stringify({ issues: [jiraIssue('ENG-3'), jiraIssue('ENG-4')] }))
       .answers('POST', BULK, 200, JSON.stringify({ issues: [jiraIssue('ENG-3'), jiraIssue('ENG-4', { security: LEVEL })] }));
     const gone = "Jira gave no issue for 1 held key(s), deleted, moved or out of the sign-in's sight: ENG-5";
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10', REQUEST), { kind: 'listed', issues: [hostIssue(3), hostIssue(4)], notes: [gone], cut: false, people: ['me'] });
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10', REQUEST), {
+    assertSameHeld(await tracker.list(REPO, '2026-11-10', REQUEST), { kind: 'listed', issues: [hostIssue(3), hostIssue(4)], notes: [gone], cut: false, people: ['me'] });
+    assertSameHeld(await tracker.list(REPO, '2026-11-10', REQUEST), {
       kind: 'listed',
       issues: [hostIssue(3)],
       notes: [gone, '1 issue(s) limited by a Jira security level were left out'],
@@ -703,7 +703,7 @@ describe('a Jira issue limited by a security level (T7802)', () => {
       .answers('GET', `${API}/myself`, 200, '{"accountId":"me"}')
       .answers('POST', SEARCH, 200, page([jiraIssue('ENG-3', { security: LEVEL })]))
       .answers('POST', BULK, 200, JSON.stringify({ issues: [jiraIssue('ENG-4', { security: LEVEL }), jiraIssue('ENG-5')] }));
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10', { ...REQUEST, scope: { ...REQUEST.scope, labels: ['teamrig'] } }), {
+    assertSameHeld(await tracker.list(REPO, '2026-11-10', { ...REQUEST, scope: { ...REQUEST.scope, labels: ['teamrig'] } }), {
       kind: 'listed',
       issues: [hostIssue(5)],
       notes: ['2 issue(s) limited by a Jira security level were left out'],
@@ -716,7 +716,7 @@ describe('a Jira issue limited by a security level (T7802)', () => {
   it('is settled by one search of a page\x27s keys when the answer leaves the level out, and left out when that search does not give it back', async () => {
     const { tracker, http } = kit();
     http.answers('POST', SEARCH, 200, page([unsaid('ENG-1'), jiraIssue('ENG-2'), unsaid('ENG-3')])).answers('POST', SEARCH, 200, page([{ key: 'ENG-1' }, { key: 'OPS-3' }, 'text']));
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10'), {
+    assertSameHeld(await tracker.list(REPO, '2026-11-10'), {
       kind: 'listed',
       issues: [hostIssue(1), hostIssue(2)],
       notes: ['1 issue(s) limited by a Jira security level were left out'],
@@ -733,7 +733,7 @@ describe('a Jira issue limited by a security level (T7802)', () => {
       .answers('POST', SEARCH, 200, page([{ key: 'ENG-3' }], 't1'))
       .answers('POST', SEARCH, 200, page([{ key: 'ENG-5' }]));
     const list = await tracker.list(REPO, '2026-11-10', REQUEST);
-    assert.deepEqual(list, { kind: 'listed', issues: [hostIssue(3), hostIssue(5)], notes: ['1 issue(s) limited by a Jira security level were left out'], cut: false, people: ['me'] });
+    assertSameHeld(list, { kind: 'listed', issues: [hostIssue(3), hostIssue(5)], notes: ['1 issue(s) limited by a Jira security level were left out'], cut: false, people: ['me'] });
   });
 
   it('gives nothing of a project whose settling search fails, so nothing is judged on a guess', async () => {
@@ -748,9 +748,9 @@ describe('a Jira issue limited by a security level (T7802)', () => {
   it('is not found by a search, its level said or left out', async () => {
     const { tracker, http } = kit();
     http.answers('POST', SEARCH, 200, page([jiraIssue('ENG-1'), jiraIssue('ENG-2', { security: LEVEL }), unsaid('ENG-3'), unsaid('ENG-4')])).answers('POST', SEARCH, 200, page([{ key: 'ENG-4' }]));
-    assert.deepEqual(await tracker.search.searchIssues(REPO, ALL), {
+    assertSameHeld(await tracker.search.searchIssues(REPO, ALL), {
       kind: 'found',
-      issues: [1, 4].map((number) => ({ target: { repo: REPO, number }, title: 'A title', state: 'open', pull: false })),
+      issues: [1, 4].map((number) => ({ target: { repo: REPO, number }, title: outsideText('A title'), state: 'open', pull: false })),
       more: false,
     });
     const broken = kit();
