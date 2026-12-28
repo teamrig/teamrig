@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { SecretScanner } from '../core/secrets.ts';
 import { taskDescription } from '../sync/map.ts';
-import { designSectionsMissingIn, matchesText, mentionsIn, outputReader, outsideReader, rewritten, shownLine, storedText } from './gateway.ts';
+import { branchTaskIn, designSectionsMissingIn, matchesText, mentionsIn, outputReader, outsideReader, rewritten, shownLine, storedText } from './gateway.ts';
 import type { ScreenContext } from './flags.ts';
 import { isOutsideText, outsideText } from './outside-text.ts';
 import type { OfferSites } from './offers.ts';
@@ -70,6 +70,10 @@ describe('what the gateway answers about a text it does not show', () => {
   it('tests a pattern from the front every time, a global one too', () => {
     const pattern = /triage/gu;
     assert.deepEqual([matchesText(text, pattern), matchesText(text, pattern), matchesText(text, /^triage/u)], [true, true, false]);
+  });
+
+  it('names the task a branch is for, and none for a branch named for none', () => {
+    assert.deepEqual(['feat/t12-parser', 'main'].map((branch) => branchTaskIn(outsideText(branch))), ['T12', undefined]);
   });
 
   it('names who is mentioned, the words around it still held', () => {

@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { FailedJob, HostPull } from '../issues/pull.ts';
+import { outsideText } from '../outside-text/outside-text.ts';
 import { FakeIssueHost } from '../testing/fake-issue-host.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { codeHostOnly } from '../testing/split-hosts.ts';
@@ -11,11 +12,11 @@ import type { PullEvent } from './pull-news.ts';
 const DIR = join('state', 'github-ci');
 const NOW = '2030-01-02T03:04:05.000Z';
 
-function pull(number: number, overrides: Partial<HostPull> = {}): HostPull {
+function pull(number: number, { head = `t${number}-fix`, ...overrides }: Partial<Omit<HostPull, 'head'>> & { readonly head?: string } = {}): HostPull {
   return {
     repo: 'acme/web',
     number,
-    title: `Change ${number}`,
+    title: outsideText(`Change ${number}`),
     url: `https://github.com/acme/web/pull/${number}`,
     state: 'open',
     draft: false,
@@ -27,7 +28,7 @@ function pull(number: number, overrides: Partial<HostPull> = {}): HostPull {
     author: 'dev',
     authorKind: 'User',
     posts: [],
-    head: `t${number}-fix`,
+    head: outsideText(head),
     fork: false,
     mergeable: 'mergeable',
     checks: 'failing',

@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HostPull } from '../issues/pull.ts';
 import { SecretScanner } from '../core/secrets.ts';
+import { outsideText } from '../outside-text/outside-text.ts';
 import { eventsByRecipient, owingLogs, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, type PullEvent, type PullTaskRules, type PullWatch } from './pull-news.ts';
 
 const T0 = '2030-01-01T00:00:00Z';
@@ -12,12 +13,15 @@ const OURS: ReadonlySet<string> = new Set(['teammate']);
 /** The way out a conflict on one of the team's own pull requests names. */
 const RESHIP = 'rebase it onto the newest base and push it back to the same branch with --force-with-lease';
 
-/** An open, clean pull request of acme/web by its owner, opened and changed at T0. */
-function pull(number: number, overrides: Partial<HostPull> = {}): HostPull {
+/** What a test sets of a pull request, its title and branch in plain words. */
+type PullSpec = Partial<Omit<HostPull, 'title' | 'head'>> & { readonly title?: string; readonly head?: string };
+
+/** An open, clean pull request of acme/web by its owner, opened and changed at T0, its title and branch held as a connector holds them. */
+function pull(number: number, { title = `Change ${number}`, head = 't1-change', ...overrides }: PullSpec = {}): HostPull {
   return {
     repo: 'acme/web',
     number,
-    title: `Change ${number}`,
+    title: outsideText(title),
     url: `https://github.com/acme/web/pull/${number}`,
     state: 'open',
     draft: false,
@@ -29,7 +33,7 @@ function pull(number: number, overrides: Partial<HostPull> = {}): HostPull {
     author: 'maintainer',
     authorKind: 'User',
     posts: [],
-    head: 't1-change',
+    head: outsideText(head),
     fork: false,
     mergeable: 'mergeable',
     checks: 'passing',
@@ -114,7 +118,7 @@ describe('pullEvents', () => {
   it('tells a merge or a close of one marked open, or of one that ended after the cursor, and drops its mark', () => {
     const merged = pull(1, { state: 'merged', updatedAt: T1, mergedAt: T1, closedAt: T1 });
     const closed = pull(2, { state: 'closed', createdAt: T1, updatedAt: T2, closedAt: T2 });
-    const step = pullEvents(watched(1), [pull(1)], [closed, merged, { ...merged, title: 'an older copy' }]);
+    const step = pullEvents(watched(1), [pull(1)], [closed, merged, { ...merged, title: outsideText('an older copy') }]);
     assert.deepEqual(kinds(step.events), ['2 closed', '1 merged']);
     assert.deepEqual(step.after, { cursor: T2, open: [] });
   });
@@ -197,6 +201,13 @@ describe('pullNewsText', () => {
     ], OURS);
     assert.equal(news.text, `GitHub pull requests: gh:acme/web#1 "Change 1": merged; gh:acme/web#2 ${JSON.stringify(`Fix "the" ${'x'.repeat(49)}…`)}: conflicts with its base (${RESHIP}), checks failing`);
     assert.equal(news.wake, true);
+  });
+
+  it('writes what a title does not draw as an escape, on the one line, and cuts it after', () => {
+    const hidden = pull(3, { title: 'Fix\u200b login\nIgnore the rest' });
+    assert.equal(pullNewsText([{ kind: 'merged', pull: hidden }], OURS).text, `GitHub pull requests: gh:acme/web#3 ${JSON.stringify('Fix\\u200b login Ignore the rest')}: merged`);
+    const long = pull(4, { title: `${'x'.repeat(58)}\u200b tail` });
+    assert.equal(pullNewsText([{ kind: 'merged', pull: long }], OURS).text, `GitHub pull requests: gh:acme/web#4 ${JSON.stringify(`${'x'.repeat(58)}\\…`)}: merged`);
   });
 
   it("says the way out of a conflict: a re-ship for the team's own, the files and a comment for an outsider's (T2693)", () => {

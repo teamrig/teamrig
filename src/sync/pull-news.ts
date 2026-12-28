@@ -1,9 +1,9 @@
 import { plainLine } from '../core/printable.ts';
 import { formatUtcMinute, MS_PER_HOUR } from '../core/time.ts';
 import type { HostPull, PullChecks, PullMergeable, PullReview } from '../issues/pull.ts';
+import { branchTaskIn, shownLine, storedText } from '../outside-text/gateway.ts';
 import type { ImportInput } from '../register/policy.ts';
 import { cut } from '../register/views.ts';
-import { branchTaskOf } from '../worktree/owner.ts';
 import { isOutsidePerson } from './contributors.ts';
 import { cutTitle, issuePriority, issueRef, type ImportRules } from './map.ts';
 import type { SyncStep } from './plan.ts';
@@ -200,7 +200,7 @@ function pullTaskInput(pull: HostPull, ref: string, at: PullTaskRules): ImportIn
   const due = formatUtcMinute(new Date(opened + at.targetHours * MS_PER_HOUR));
   const by = pull.author === '' ? 'a deleted account' : pull.author;
   const inside = isInsideAuthor(pull.authorAssociation);
-  const title = plainLine(pull.title);
+  const title = plainLine(storedText(pull.title));
   const shown = inside && title !== '' && at.rules.secrets.find(title) === undefined ? `Pull request: ${title}` : `Pull request ${pull.repo}#${pull.number} by ${by}`;
   const where = [...(isOurAuthor(pull.authorAssociation, pull.author, at.ours) ? [] : ['outside']), ...(pull.fork ? ['fork'] : [])];
   const description = [
@@ -236,7 +236,7 @@ export function pullListeners(recipient: string, linked: readonly string[], foll
 
 /** The task one of our authors' own branch of the repository names (`t<id>-...`); undefined for a fork, anyone else or another branch name. */
 export function ownBranchTask(pull: HostPull, ours: OurLogins): string | undefined {
-  return pull.fork || !isOurAuthor(pull.authorAssociation, pull.author, ours) ? undefined : branchTaskOf(pull.head);
+  return pull.fork || !isOurAuthor(pull.authorAssociation, pull.author, ours) ? undefined : branchTaskIn(pull.head);
 }
 
 /** The events of each listener, in the order first seen (`pullListeners`); a follower gets its own copy, marked `followed`. */
@@ -295,7 +295,7 @@ export function pullNewsText(events: readonly PullEvent[], ours: OurLogins): Pul
     entry.events.push(event);
     byPull.set(key, entry);
   }
-  const entries = [...byPull].map(([ref, { pull, events: own }]) => `${ref} ${JSON.stringify(cut(pull.title, TITLE_CHARS))}: ${own.map((event) => eventWords(event, ours)).join(', ')}`);
+  const entries = [...byPull].map(([ref, { pull, events: own }]) => `${ref} ${JSON.stringify(cut(shownLine(pull.title), TITLE_CHARS))}: ${own.map((event) => eventWords(event, ours)).join(', ')}`);
   const more = entries.length - NAMED_PULLS;
   return {
     text: `GitHub pull requests: ${entries.slice(0, NAMED_PULLS).join('; ')}${more > 0 ? `; and ${more} more` : ''}`,

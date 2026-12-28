@@ -283,7 +283,7 @@ export function pullThread(tracker: string, pull: HostPull, ref: string, owner: 
     return undefined;
   }
   const opening = { at: pull.createdAt, login: pull.author, authorAssociation: pull.authorAssociation, authorKind: pull.authorKind };
-  return { tracker, repo: pull.repo, ref, kind: 'pull', owner, title: pull.title, posts: threadPosts([opening, ...pull.posts], mark) };
+  return { tracker, repo: pull.repo, ref, kind: 'pull', owner, title: storedText(pull.title), posts: threadPosts([opening, ...pull.posts], mark) };
 }
 
 /** A thread's posts as `mark` has them, one marked none (it neither starts nor stops a clock) left out. */

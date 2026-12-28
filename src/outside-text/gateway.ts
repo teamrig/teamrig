@@ -1,6 +1,7 @@
 import { designSectionsMissing } from '../issues/design-sections.ts';
 import { mentionsOf } from '../sync/mentions.ts';
 import type { OurLogins } from '../sync/trust.ts';
+import { branchTaskOf } from '../worktree/owner.ts';
 import { readOutput } from './command-output.ts';
 import type { Flag, OutputForm, Screen, Screened, ScreenContext, Screens } from './flags.ts';
 import { openOutsideText, outsideText, type OutsideText } from './outside-text.ts';
@@ -75,6 +76,11 @@ export function designSectionsMissingIn(text: OutsideText): readonly string[] {
  */
 export function rewritten<T>(text: OutsideText, addition: string, write: (body: string) => T): T {
   return write(`${openOutsideText(text).trimEnd()}\n\n${addition}`.trimStart());
+}
+
+/** The task a branch name, read from a host, is named for (worktree/owner.ts `branchTaskOf`); undefined when it names none. */
+export function branchTaskIn(branch: OutsideText): string | undefined {
+  return branchTaskOf(openOutsideText(branch));
 }
 
 /** One of our users a text mentions: the login lowercased, and the words around its first mention, held in turn. */

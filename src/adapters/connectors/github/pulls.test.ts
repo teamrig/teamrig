@@ -1,8 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { commentNode, FakeGh, ghPull, reviewNode } from '../../../testing/fake-gh.ts';
+import { assertSameHeld } from '../../../testing/held-texts.ts';
 import { isIssueQuery } from './gh.ts';
-import type { HostPull } from '../../../plugin-api/index.ts';
+import { outsideText, type HostPull } from '../../../plugin-api/index.ts';
 import { listPulls, pullOf, type PullListRequest } from './pulls.ts';
 import type { RepoAccess } from './tokens.ts';
 
@@ -14,7 +15,7 @@ function readPull(number: number, overrides: Partial<HostPull> = {}): HostPull {
   return {
     repo: 'acme/web',
     number,
-    title: `Change ${number}`,
+    title: outsideText(`Change ${number}`),
     url: `https://github.com/acme/web/pull/${number}`,
     state: 'open',
     draft: false,
@@ -26,7 +27,7 @@ function readPull(number: number, overrides: Partial<HostPull> = {}): HostPull {
     author: 'maintainer',
     authorKind: 'User',
     posts: [],
-    head: 't1-change',
+    head: outsideText('t1-change'),
     fork: false,
     mergeable: 'mergeable',
     checks: 'none',
@@ -60,7 +61,7 @@ describe('listPulls', () => {
   it('stops at the first one changed before since, so a run reads only what changed', async () => {
     const gh = new FakeGh().pages(1).holdsPulls('acme/web', changed(5));
     const list = await listPulls(gh, TOKEN,{ ...ALL, since: '2030-01-04T00:00:00Z' });
-    assert.deepEqual(list, { kind: 'listed', pulls: [readPull(5, { updatedAt: '2030-01-05T00:00:00Z' }), readPull(4, { updatedAt: '2030-01-04T00:00:00Z' })], unreadable: 0, full: false });
+    assertSameHeld(list, { kind: 'listed', pulls: [readPull(5, { updatedAt: '2030-01-05T00:00:00Z' }), readPull(4, { updatedAt: '2030-01-04T00:00:00Z' })], unreadable: 0, full: false });
     assert.equal(gh.ran.length, 3, 'the third page held the first older one');
   });
 
@@ -118,7 +119,7 @@ describe('pullOf', () => {
       checks: 'ERROR',
       isDraft: true,
     });
-    assert.deepEqual(
+    assertSameHeld(
       pullOf(merged, 'acme/web'),
       readPull(7, {
         state: 'merged',
@@ -128,7 +129,7 @@ describe('pullOf', () => {
         closedAt: '2030-01-02T00:00:00Z',
         authorAssociation: 'NONE',
         author: 'outsider',
-        head: 'patch-1',
+        head: outsideText('patch-1'),
         fork: true,
         mergeable: 'conflicting',
         review: 'changes-requested',

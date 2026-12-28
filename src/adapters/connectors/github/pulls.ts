@@ -1,5 +1,6 @@
 import {
   isRecord,
+  outsideText,
   plainLine,
   recordField,
   stringField,
@@ -126,7 +127,7 @@ export function pullOf(item: unknown, repo: string): HostPull | null {
   return {
     repo,
     number,
-    title,
+    title: outsideText(title),
     url,
     state,
     draft: item['isDraft'] === true,
@@ -138,7 +139,7 @@ export function pullOf(item: unknown, repo: string): HostPull | null {
     author: loginOf(recordField(item, 'author')),
     authorKind: kindOf(recordField(item, 'author')),
     posts: postsOf(item),
-    head,
+    head: outsideText(head),
     fork: item['isCrossRepository'] === true,
     mergeable: MERGEABLE[stringField(item, 'mergeable') ?? ''] ?? 'unknown',
     checks: rollupChecks(rollupStateOf(item)) ?? 'none',

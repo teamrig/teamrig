@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { SecretScanner } from '../core/secrets.ts';
 import type { HostPost } from '../issues/post.ts';
 import type { HostPull } from '../issues/pull.ts';
+import { outsideText } from '../outside-text/outside-text.ts';
 import {
   firstMentionWatch,
   MENTION_WAKE_GAP_MINUTES,
@@ -107,7 +108,7 @@ describe('mentionItems', () => {
   const pull = (number: number, head: string, author: string, fork = false, closes: readonly number[] = []): HostPull => ({
     repo: 'acme/web',
     number,
-    title: `Change ${number}`,
+    title: outsideText(`Change ${number}`),
     url: `https://github.com/acme/web/pull/${number}`,
     state: 'merged',
     draft: false,
@@ -119,7 +120,7 @@ describe('mentionItems', () => {
     author,
     authorKind: 'User',
     posts: [],
-    head,
+    head: outsideText(head),
     fork,
     mergeable: 'unknown',
     checks: 'none',
