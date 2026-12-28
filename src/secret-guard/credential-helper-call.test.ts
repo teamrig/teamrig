@@ -253,12 +253,18 @@ describe("the parsed call of teamrig's git credential helper", () => {
       [`git grep -nO ${NAME} $X`],
       [`git grep "-O$P" ${NAME} $X`],
       [`git grep --open-files-in-pager=teamrig ${NAME} $X`],
+      [`git grep -e -- -Oteamrig ${NAME} $X`],
+      [`git grep -f -- -Oteamrig ${NAME} $X`],
+      [`git grep -ne -- --open-files-in-pager=teamrig ${NAME} $X`],
+      // A path that only looks like the option, after a `--` that does end the options, is refused with them.
+      [`git grep ${NAME} -- $X -Odd`],
       [`git -C "$W" grep --op=teamrig ${NAME} $X`],
     ]);
     assertNoneRead([
       [`git grep -no --or ${NAME} $X`],
       [`git grep -eTODO -e ${NAME} $X`],
-      [`git grep ${NAME} -- $X -Odd`],
+      [`git grep -n ${NAME} -- $X`],
+      [`git grep -e ${NAME} -- $X`],
       [`git log -Oorder --grep ${NAME} $X`],
     ]);
   });

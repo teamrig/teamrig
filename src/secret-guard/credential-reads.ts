@@ -307,10 +307,12 @@ function namesOnly(run: ProgramRun): boolean {
   return GIT_SEARCHES.has(words[at] ?? '') && !(words[at] === 'grep' && opensFiles(run.args.slice(at + 1)));
 }
 
-/** True when an option among the `args` of a `git grep` starts a program; `-O$P` does whatever `$P` holds. */
+/**
+ * True when a word among the `args` of a `git grep` may be the option that starts a program; `-O$P` does whatever `$P`
+ * holds. A `--` ends the options only where it is no value of the option before it (`-e --`), so words after one count too.
+ */
 function opensFiles(args: readonly ShellWord[]): boolean {
-  const end = args.findIndex((arg) => arg.text === '--');
-  return args.slice(0, end < 0 ? args.length : end).some((arg) => GREP_OPENS.test(arg.text));
+  return args.some((arg) => GREP_OPENS.test(arg.text));
 }
 
 /**
