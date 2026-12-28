@@ -867,8 +867,9 @@ describe('decideStart', () => {
   it('points a fresh start before the handover was finished at it with a warning, and leaves the ask open (T8061)', () => {
     const warning = `You were started fresh before your handover was finished: read ${HANDOVER} first, but it may be old or partly edited, so check it against the register and your worktree.`;
     const forgotten: RefreshState = { ...ASKED, tokens: null };
+    const asks: readonly RefreshState[] = [ASKED, forgotten];
     for (const source of ['cleared', 'new'] as const) {
-      for (const state of [ASKED, forgotten]) {
+      for (const state of asks) {
         assert.deepEqual(decideStart(state, source, DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'unfinished', note: `${warning} ${READ_BEFORE_EDIT}`, state: forgotten }, source);
       }
     }
