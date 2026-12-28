@@ -33,7 +33,8 @@ export function titleHoldOf(runtime: HostOfRun): TitleHold {
   if (titleSwitch === undefined || titleSwitch.on(runtime.env)) {
     return { kind: 'hooks' };
   }
-  return { kind: 'host', hostName: hostNameOf(runtime), variable: titleSwitch.variable, value: titleSwitch.value };
+  const { variable, value, settingsEnv } = titleSwitch;
+  return { kind: 'host', hostName: hostNameOf(runtime), variable, value, settingsEnv };
 }
 
 /** Whether the host leaves the tab title to hooks: otherwise it writes its own over the circle. */

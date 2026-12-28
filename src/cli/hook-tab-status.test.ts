@@ -55,16 +55,19 @@ describe('titleHoldOf', () => {
 
   it("asks the host's hook port which switch leaves the title to hooks, and names the host's program", () => {
     const host = hostTitledBy(testTitleSwitch('OTHER_TITLE_OFF'));
-    assert.deepEqual(titleHoldOf(runOn(host)), { kind: 'host', hostName: TEST_PROGRAM, variable: 'OTHER_TITLE_OFF', value: 'yes' });
-    assert.deepEqual(titleHoldOf(runOn(host, TITLE_OFF)), { kind: 'host', hostName: TEST_PROGRAM, variable: 'OTHER_TITLE_OFF', value: 'yes' }, "another host's switch is no switch here");
+    const held = { kind: 'host', hostName: TEST_PROGRAM, variable: 'OTHER_TITLE_OFF', value: 'yes', settingsEnv: undefined };
+    assert.deepEqual(titleHoldOf(runOn(host)), held);
+    assert.deepEqual(titleHoldOf(runOn(host, TITLE_OFF)), held, "another host's switch is no switch here");
     assert.deepEqual(titleHoldOf(runOn(host, { OTHER_TITLE_OFF: 'yes' })), { kind: 'hooks' });
+    const settable = hostTitledBy({ ...testTitleSwitch('OTHER_TITLE_OFF'), settingsEnv: 'environment' });
+    assert.deepEqual(titleHoldOf(runOn(settable)), { ...held, settingsEnv: 'environment' }, 'the settings key teamrig install writes comes along');
   });
 
   it("names the host as its adapter's declaration does, an unshipped one by its launcher, never another host (T5079)", () => {
     const host = hostTitledBy(testTitleSwitch('OTHER_TITLE_OFF'));
-    assert.deepEqual(titleHoldOf(runOn(host, {}, 'Antigravity CLI')), { kind: 'host', hostName: 'Antigravity CLI', variable: 'OTHER_TITLE_OFF', value: 'yes' });
+    assert.deepEqual(titleHoldOf(runOn(host, {}, 'Antigravity CLI')), { kind: 'host', hostName: 'Antigravity CLI', variable: 'OTHER_TITLE_OFF', value: 'yes', settingsEnv: undefined });
     const unshipped = { host, env: {}, platform: 'linux' as const, shippedHosts: {} };
-    assert.deepEqual(titleHoldOf(unshipped), { kind: 'host', hostName: TEST_PROGRAM, variable: 'OTHER_TITLE_OFF', value: 'yes' });
+    assert.deepEqual(titleHoldOf(unshipped), { kind: 'host', hostName: TEST_PROGRAM, variable: 'OTHER_TITLE_OFF', value: 'yes', settingsEnv: undefined });
   });
 
   it('leaves the title to hooks on a host that writes none of its own, and to no one on a host that calls no hook', () => {
