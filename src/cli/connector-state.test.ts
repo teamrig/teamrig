@@ -26,6 +26,7 @@ describe('connectorState', () => {
         reporters: join(state.dir, 'reporters.json'),
         areas: join(state.dir, 'area-labels.json'),
         contributors: join(state.dir, 'contributors.json'),
+        drift: join(state.dir, 'drift.json'),
       },
     );
   });
