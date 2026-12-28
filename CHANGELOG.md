@@ -1,5 +1,70 @@
 # Changelog
 
+## [0.610.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.609.0...teamrig-v0.610.0) (2026-12-28)
+
+
+### Features
+
+* **check:** the owner gate check counts each signed act once, by when it was signed (T7521) ([26e72c6](https://github.com/teamrig/teamrig/commit/26e72c6a974352ebcddd3145464e3afb589d08c5))
+* **cli:** check names a refresh its helpers hold past the cap ([#2896](https://github.com/teamrig/teamrig/issues/2896)) ([7809704](https://github.com/teamrig/teamrig/commit/7809704c7315d29670ed67725cd161ea02bac040))
+* **cli:** owner pin shows and keeps the variables a terminal host says hold its secrets ([6954fca](https://github.com/teamrig/teamrig/commit/6954fcad20440e459e9c5ce9592896afa159288e))
+* **cli:** steps, tests and hooks go without the variables a pinned terminal host hides ([ec16c4e](https://github.com/teamrig/teamrig/commit/ec16c4e0e3a8848314dfbc60dcef03ce8729f51a))
+* **config:** two keys cap how long helpers may hold a refresh ([#2896](https://github.com/teamrig/teamrig/issues/2896)) ([427f4e8](https://github.com/teamrig/teamrig/commit/427f4e88d9a8ef21e085d368c386b72aafb2527a))
+* **core:** the variable names a terminal host may say hold its secrets ([c1abc72](https://github.com/teamrig/teamrig/commit/c1abc72e8fcd299c9037416a2221a764dbc9e40c))
+* **host:** a tool call says it runs in the background, and Claude Code's helper its default agent (T7705) ([155e08d](https://github.com/teamrig/teamrig/commit/155e08de5ffe545a433e4ac9600f6a132dc27106))
+* **host:** Claude Code's agent list reads as a message call (T7705) ([d8f59e3](https://github.com/teamrig/teamrig/commit/d8f59e3df27e35a5b3a3b110a52512f0a19a5832))
+* **owner-acts:** name the targets a signed act missing from the log still decides (T7521) ([302b934](https://github.com/teamrig/teamrig/commit/302b934858079eac2471d82c12fe316a37c06b64))
+* **owner-proof:** a nonce ledger that keeps an act is written as version 3 (T7521) ([e301afb](https://github.com/teamrig/teamrig/commit/e301afb6aec0bc66de1abd1061a9473231099cfb))
+* **owner-proof:** an append-only log of the owner acts the owner's key signed (T7521) ([96c6355](https://github.com/teamrig/teamrig/commit/96c63559c9ff4314f43fb445f5d2bc583438abec))
+* **owner-proof:** check shows the owner-gated config no signed owner act accounts for (T7521) ([00f95d5](https://github.com/teamrig/teamrig/commit/00f95d584fe40ed0597e4796044fde041fa92931))
+* **owner-proof:** config set signs an owner-gated value as it stands when no signed act accounts for it (T7521) ([771b258](https://github.com/teamrig/teamrig/commit/771b258d6e24e3bc88a97a0b68ac34956765c1dc))
+* **owner-proof:** config set, roles grant and revoke and budget setup keep the act the owner's key signed (T7521) ([ec66c9e](https://github.com/teamrig/teamrig/commit/ec66c9e2f42caffccf53b4bbf2deb57a4c75ea5b))
+* **owner-proof:** find the owner-gated config the owner's signed acts do not account for (T7521) ([5559347](https://github.com/teamrig/teamrig/commit/55593478e3ae3fdc665128fe6b9359055cd87fa5))
+* **owner-proof:** read the config change an owner act's signed words make (T7521) ([ee5dad7](https://github.com/teamrig/teamrig/commit/ee5dad7dc3c1cef60c7b67f81bd8992469d71e6e))
+* **owner-proof:** roles grant signs a role the roles hold as it stands when no signed act granted it (T7521) ([cd57fcc](https://github.com/teamrig/teamrig/commit/cd57fccbdbb21f12eb5575fb9cadaa89c966f559))
+* **owner-proof:** the nonce ledger keeps the act a spent nonce signed (T7521) ([a6ed947](https://github.com/teamrig/teamrig/commit/a6ed947383e0e832c5489680363d99b42ec06a61))
+* **public-text:** count every git command not known to move no ref ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([f60e585](https://github.com/teamrig/teamrig/commit/f60e585a3f4b5af888a047600ade0d5092db7a86))
+* **public-text:** count every script and file that may change what git reads ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([c9b526b](https://github.com/teamrig/teamrig/commit/c9b526bbcd616f0550bfd0392e6cf6a87cc9b50f))
+* **public-text:** count more launchers that bring another git config ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([7f675aa](https://github.com/teamrig/teamrig/commit/7f675aa850b37527eab19b3d41e85f2b512fc6d1))
+* **public-text:** count more of the line when it places a push ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([8e951ae](https://github.com/teamrig/teamrig/commit/8e951aeaae39f0e61fa6bfbd2d3959875035085f))
+* **public-text:** list what a repository already shows to anyone ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([4eb26d4](https://github.com/teamrig/teamrig/commit/4eb26d47ef5e4f4a5cb1b941b63ef95d96b77bf0))
+* **public-text:** read git for a push within one deadline ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([de561be](https://github.com/teamrig/teamrig/commit/de561be9273bea42cd10233b0dd4c0c9dc32dda8))
+* **public-text:** weigh a push that runs again or later than its line ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([afeb8af](https://github.com/teamrig/teamrig/commit/afeb8af1aa97ea781e82012a70e381920e8c6dc8))
+* **refresh:** a refresh held by helpers waits on past its hour, and tells their leader at the cap ([#2896](https://github.com/teamrig/teamrig/issues/2896)) ([042be57](https://github.com/teamrig/teamrig/commit/042be57fc47935122aa492dc2d69724dd6298d93))
+* **refresh:** a restart held by helpers can record that it still runs ([#2896](https://github.com/teamrig/teamrig/issues/2896)) ([8eeb086](https://github.com/teamrig/teamrig/commit/8eeb0861d00d993bfed1a821b73a274c4be8e942))
+* **refresh:** the tab says since when helpers hold an ask, and can clear past a cap ([#2896](https://github.com/teamrig/teamrig/issues/2896)) ([4f4cb27](https://github.com/teamrig/teamrig/commit/4f4cb276f8707b352915a4cc7aec6d2ceb41d8c3))
+* **roles:** a revoke whose signed act the log lost is signed as it stands (T7521) ([5270d09](https://github.com/teamrig/teamrig/commit/5270d0933f94bd6dd975ca321af3a43eaa7baba4))
+* **sync:** a person's or another team's post on our account is told to the task's owner (T7496) ([6a14d7e](https://github.com/teamrig/teamrig/commit/6a14d7e3d47fb580d7dff009e924b63f8f7fd6cb))
+* **sync:** a post's writer is read from its account and its stamp (T7496) ([e6778ad](https://github.com/teamrig/teamrig/commit/e6778ad3aabdac94b41cea2602fa9cbc428fdbae))
+* **team-move:** a team made root keeps what it followed from the teams left behind ([#2721](https://github.com/teamrig/teamrig/issues/2721)) ([e321e96](https://github.com/teamrig/teamrig/commit/e321e969d9234721cbb5b3ce0e5fe732ba2b06c3))
+* **team-move:** bundle format 5 names the teams above that stay behind ([#2721](https://github.com/teamrig/teamrig/issues/2721)) ([a3cfd21](https://github.com/teamrig/teamrig/commit/a3cfd214705d4414b0929ee1ed9b460e74ad6788))
+* **team-move:** team export carries the rules and week keys of the teams above ([#2721](https://github.com/teamrig/teamrig/issues/2721)) ([b7b2ccd](https://github.com/teamrig/teamrig/commit/b7b2ccd5cf687d568ae91dc271107516e950b975))
+* **team-move:** team import reads what the teams above that stayed behind gave ([#2721](https://github.com/teamrig/teamrig/issues/2721)) ([b8e12f3](https://github.com/teamrig/teamrig/commit/b8e12f36216f9b9e8048fdfc54f93e6eacca571c))
+* **terminals:** a host's capabilities may name the variables that hold its secrets ([82053d3](https://github.com/teamrig/teamrig/commit/82053d3e0c03fcb359105421f775239dad984179))
+
+
+### Bug Fixes
+
+* **budget:** the lead boundary and the budget line read a call by what it does on every AI CLI (T7705) ([6f6a1a4](https://github.com/teamrig/teamrig/commit/6f6a1a41946206bd1d9cc78f2bd7fe0cefc72a54))
+* **core:** never take the names that tell git and gh where to work ([#1985](https://github.com/teamrig/teamrig/issues/1985)) ([4886b52](https://github.com/teamrig/teamrig/commit/4886b52930df98284f8b240055e0fd0baefe58a2))
+* **core:** say when a time limit cut a program's output ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([da39886](https://github.com/teamrig/teamrig/commit/da398868ebe5c08579e3340d6679416ef508a8d3))
+* **hook:** a prompt that finds a missed start records the session before marking its start given (T7807) ([d6a6f8e](https://github.com/teamrig/teamrig/commit/d6a6f8ed0dd80be3e06d35a9ef3b736270887752))
+* **merge:** a detached merge names its run on its ticket and its records (T7764) ([8c4e782](https://github.com/teamrig/teamrig/commit/8c4e7826612c6023839435ec58c6c6e48a0e85f5))
+* **owner-proof:** the gate check leaves the adapter enrolment wrote to the proof's own state (T7521) ([a7528c1](https://github.com/teamrig/teamrig/commit/a7528c129505787be9e0ea3fdac547c96faad1bf))
+* **public-text:** read a long row of a remote in linear time ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([9cb1fcd](https://github.com/teamrig/teamrig/commit/9cb1fcd084ea5ec16df17dc8ed43fd28abaa8102))
+* **public-text:** read the objects and the config a push goes by ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([7e85861](https://github.com/teamrig/teamrig/commit/7e858612ea236ef9927ec99275c08271436b6e64))
+* **queue:** a process that runs several detached runs names none of them (T7764) ([e365770](https://github.com/teamrig/teamrig/commit/e36577031651fdffd506f486cf527a55518d49a7))
+* **sessions:** the idle pass drops the tab file of a dead tab, so the pane draws it busy no more (T7746) ([7d96f32](https://github.com/teamrig/teamrig/commit/7d96f3228d1af612ec8c5db794c95255f90dab6f))
+* **ship:** a catch-up goes onto main as it is once the host share is back (T8230) ([8606e54](https://github.com/teamrig/teamrig/commit/8606e543eec2ea93ac018f6e4a0409e7ce0f7c22))
+* **ship:** a merge waiting in the host line for its share holds no landing turn (T8230) ([c990f47](https://github.com/teamrig/teamrig/commit/c990f47c4ed41d0e5325badc63f21cfe48b2858a))
+* **ship:** a merge's wait for a runner is not its own time (T8230) ([f994f88](https://github.com/teamrig/teamrig/commit/f994f885553c990b39a14dca3bb3cab685c997a3))
+* **ship:** a merge's wait for its landing turn is not its own time (T8230) ([2ac6c35](https://github.com/teamrig/teamrig/commit/2ac6c35e9b9fc427249ada7516cf784fd0d40332))
+* **ship:** the wait for a runner no longer fails a check of a merge ([#4127](https://github.com/teamrig/teamrig/issues/4127)) ([68d90f5](https://github.com/teamrig/teamrig/commit/68d90f5e641cc56904fa0e2466b3a1795baa3527))
+* **stamp:** a text's stamp is the footer it ends with, not one pasted above other words (T7496) ([93be841](https://github.com/teamrig/teamrig/commit/93be841092a7a66e639c26a2b66f26d7544387c5))
+* **sync:** a failed job's log is read again once its CI run has ended (T5091) ([223ca39](https://github.com/teamrig/teamrig/commit/223ca398c40b4b0c971973f55985fb63405f1c33)), closes [#2286](https://github.com/teamrig/teamrig/issues/2286)
+* **sync:** the pull request watch can owe a failed job's log read to a later run (T5091) ([895a014](https://github.com/teamrig/teamrig/commit/895a014a03fe1880548385b1d8a40a223d336fcf)), closes [#2286](https://github.com/teamrig/teamrig/issues/2286)
+* **wake:** a closed session reopens only for news after its close (T7878) ([3f95073](https://github.com/teamrig/teamrig/commit/3f950732a4a28739bc7c1690a76f2ffee671f2b4))
+
 ## [0.609.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.608.1...teamrig-v0.609.0) (2026-12-27)
 
 
