@@ -4,7 +4,7 @@ import type { Declarations } from '../../src/composition/loader.ts';
 import { readDeclarations } from '../../src/composition/loader.ts';
 import { type TextFile, hitLine, isTermFile, termHits, termNames, termRules } from './term-words.ts';
 
-const RULES = termRules({ services: ['GitHub', 'Jira', 'Local'], clis: ['Claude Code', 'Codex CLI', 'Codex'] });
+const RULES = termRules({ services: ['GitHub', 'Jira', 'Local', 'Mastodon'], clis: ['Claude Code', 'Codex CLI', 'Codex'] });
 const lines = (files: readonly TextFile[]): readonly string[] => termHits(files, RULES).map(hitLine);
 
 describe('term-words', () => {
@@ -22,7 +22,7 @@ describe('term-words', () => {
 
   it('takes the names from the declarations, with the short form of an AI CLI named "<name> CLI"', async () => {
     assert.deepEqual(termNames(await readDeclarations()), {
-      services: ['GitHub', 'Jira', 'Local'],
+      services: ['GitHub', 'Jira', 'Local', 'Mastodon'],
       clis: ['Claude Code', 'Codex CLI', 'Codex', 'Antigravity CLI', 'Antigravity', 'OpenCode'],
     });
   });
