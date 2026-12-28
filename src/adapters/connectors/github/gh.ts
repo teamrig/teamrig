@@ -979,13 +979,13 @@ export function isAdvisoryRead(args: readonly string[]): boolean {
 /** How many secret-scanning alerts one read takes: GitHub's most per page. */
 export const SECRET_ALERT_PAGE = 100;
 
-/** The command line that reads one page of `repo`'s open secret-scanning alerts (T7083): a GET, never a write. */
+/** The command line that reads one page of `repo`'s open secret-scanning alerts (T7083): a GET, never a write, that asks GitHub to leave each secret out of its answer. */
 export function secretAlertListArgs(repo: string): string[] {
-  return ['api', `repos/${repo}/secret-scanning/alerts?state=open&per_page=${String(SECRET_ALERT_PAGE)}`];
+  return ['api', `repos/${repo}/secret-scanning/alerts?state=open&per_page=${String(SECRET_ALERT_PAGE)}&hide_secret=true`];
 }
 
-/** `repos/<owner>/<name>/secret-scanning/alerts?state=open&per_page=100`: the open alerts, one page. */
-const SECRET_ALERT_LIST_PATH = /^repos\/([^/]+\/[^/?]+)\/secret-scanning\/alerts\?state=open&per_page=100$/u;
+/** `repos/<owner>/<name>/secret-scanning/alerts?state=open&per_page=100&hide_secret=true`: the open alerts, one page, without their secrets. */
+const SECRET_ALERT_LIST_PATH = /^repos\/([^/]+\/[^/?]+)\/secret-scanning\/alerts\?state=open&per_page=100&hide_secret=true$/u;
 
 /** True for secretAlertListArgs's line and nothing more: one page of one repository's open secret-scanning alerts read, no method, field or flag. */
 export function isSecretAlertList(args: readonly string[]): boolean {

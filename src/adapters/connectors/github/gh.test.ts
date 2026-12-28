@@ -1415,20 +1415,22 @@ describe('isAdvisoryRead', () => {
 describe('isSecretAlertList', () => {
   it("takes one page of a repository's open secret-scanning alerts, as secretAlertListArgs makes it", () => {
     const args = secretAlertListArgs('acme/web.site');
-    assert.deepEqual(args, ['api', 'repos/acme/web.site/secret-scanning/alerts?state=open&per_page=100']);
+    assert.deepEqual(args, ['api', 'repos/acme/web.site/secret-scanning/alerts?state=open&per_page=100&hide_secret=true']);
     assert.equal(isSecretAlertList(args), true);
     assert.equal(isAllowedGh(args), true);
   });
 
-  it('refuses resolved alerts, another page or query, one alert, a method, field or flag, or a repository that is not one', () => {
+  it('refuses alerts with their secrets, resolved alerts, another page or query, one alert, a method, field or flag, or a repository that is not one', () => {
     const READ = secretAlertListArgs('acme/web');
     const refused: string[][] = [
-      ['api', 'repos/acme/web/secret-scanning/alerts?state=resolved&per_page=100'],
-      ['api', 'repos/acme/web/secret-scanning/alerts?per_page=100'],
-      ['api', 'repos/acme/web/secret-scanning/alerts?state=open&per_page=100&page=2'],
+      ['api', 'repos/acme/web/secret-scanning/alerts?state=open&per_page=100'],
+      ['api', 'repos/acme/web/secret-scanning/alerts?state=open&per_page=100&hide_secret=false'],
+      ['api', 'repos/acme/web/secret-scanning/alerts?state=resolved&per_page=100&hide_secret=true'],
+      ['api', 'repos/acme/web/secret-scanning/alerts?per_page=100&hide_secret=true'],
+      ['api', 'repos/acme/web/secret-scanning/alerts?state=open&per_page=100&hide_secret=true&page=2'],
       ['api', 'repos/acme/web/secret-scanning/alerts/7'],
       ['api', 'repos/acme/web/secret-scanning/alerts/7/locations'],
-      ['api', 'repos/acme/../secret-scanning/alerts?state=open&per_page=100'],
+      ['api', 'repos/acme/../secret-scanning/alerts?state=open&per_page=100&hide_secret=true'],
       [...READ, '-X', 'PATCH'],
       [...READ, '-f', 'state=resolved'],
       [...READ, '--paginate'],

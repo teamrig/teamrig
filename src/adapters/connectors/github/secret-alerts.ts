@@ -13,7 +13,7 @@ export function githubSecretAlertsOf(run: ProgramRunner, credentials: Credential
  * A repository's open secret-scanning alerts on GitHub (T7083), one allowlisted page (gh.ts isSecretAlertList) read
  * with the owner's saved token. GitHub refuses the list outright, unlike private advisories: a token without Secret
  * scanning alerts read gets 403, and a repository with scanning off gets 404, so both come back blind with the fix.
- * Only each alert's number and page are kept: GitHub's answer holds the secret itself, which nothing here passes on.
+ * The read asks GitHub to leave the secrets out, and only each alert's number and page are kept of its answer.
  */
 export class GitHubSecretAlerts implements SecretAlerts {
   private readonly gh: GhRunner;
