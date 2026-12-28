@@ -122,7 +122,7 @@ The injected context holds:
    With refresh on or off, a start after a turn that an API error cut off also gets one line on what that turn left:
    `The last turn of this conversation was cut off by an error at <time>.` at a resume, a compaction or any other
    start of the same conversation, or `The last turn of your conversation before this one was cut off ...`, once, at a
-   `/clear` or in a new process. The line goes on with the outcome of its tool calls, what to check before a push, merge, post or
+   start that clears the conversation or in a new process. The line goes on with the outcome of its tool calls, what to check before a push, merge, post or
    delete, and its tasks in progress. A fork, or another conversation resumed, gets no such line.
 7. **Live tasks**: at that fresh start after a refresh, and at every start after a compaction (Claude Code's
    `/compact` or its automatic one), what `teamrig start` prints first, then the session's active tasks as the
@@ -2441,7 +2441,7 @@ teamrig never runs a cut-off call again itself; the note only tells the session 
 words are in each prompt that sends the turn on (after an expired login, an API error or the usage limit), in the
 continue prompt of `teamrig restore run` and in the [note at a start](#session-start). With no note to read,
 those prompts say the outcome is unknown, never that nothing ran. The next good turn end of the same conversation
-removes the note; a `/clear` or a new process takes it over, says it once and removes it.
+removes the note; a cleared conversation or a new process takes it over, says it once and removes it.
 
 ## Every event: tab status
 
