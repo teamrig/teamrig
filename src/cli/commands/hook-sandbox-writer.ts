@@ -236,9 +236,18 @@ function withId(call: ShellCall): (ShellCall & { readonly id: string }) | undefi
 const NO_ID = 'the host gave this call no id to keep its result under';
 
 /**
+ * Whether this run gave its call back to the client before the act, as a resident teamrig's run must (T8057): a result
+ * is kept only once the line ended, so a client that gave up waiting would run a line still running a second time.
+ */
+function handedBack(runtime: CliRuntime): boolean {
+  runtime.handBack?.();
+  return runtime.handBack !== undefined;
+}
+
+/**
  * The writer's reply to a call: undefined where it does not run (no rewrite, no sandbox, no team session, no teamrig
- * line); a refusal for a teamrig line it will not take; else a rewrite to the stored result's read, after one run of
- * the line, which a repeat of the same call id reads back instead of running again.
+ * line) or hands the call back; a refusal for a teamrig line it will not take; else a rewrite to the stored result's
+ * read, after one run of the line, which a repeat of the same call id reads back instead of running again.
  */
 export async function sandboxWriterReplyOf(runtime: CliRuntime, guard: GuardLoad, event: HookEvent, deps: SandboxWriterDeps): Promise<HookReply | undefined> {
   const call = writerCallOf(runtime, event);
@@ -286,6 +295,9 @@ export async function sandboxWriterReplyOf(runtime: CliRuntime, guard: GuardLoad
   }
   const results = new WriterResults(runtime.files, runtime.clock, resultsFolder(kit.paths.state, session));
   if ((await results.read(kept.id)) === undefined) {
+    if (handedBack(runtime)) {
+      return undefined;
+    }
     await results.write(kept.id, await runAs(runtime, event, session, run.argv, deps));
   }
   return rewriteTo(kept, line, session);
@@ -332,13 +344,14 @@ function unmadeReply(line: WriterTake, run: Omit<WriterResult, 'at'>): HookReply
 }
 
 /**
- * The writer's reply to a call in a folder tied to no team (security D4): undefined where it does not run; a refusal
- * for any teamrig line but the bootstrap, `team create` of a new top-level team on this folder. The bootstrap runs
- * once per call id, outside the sandbox; when it made the team, the hook binds this tab to the new team's lead, the
- * only binding the writer ever makes, keeps the run's result for that lead and rewrites the call to read it. A team
- * that already exists is refused before anything runs, and the run's `--new` refuses one made meanwhile, so no tab binds
- * itself to a team someone else made; the team is tied to the folder checked, which must be a git top folder or empty
- * (D1). A run that made none (a dry run, a refusal) is refused with what it printed, and binds nothing.
+ * The writer's reply to a call in a folder tied to no team (security D4): undefined where it does not run or hands the
+ * call back; a refusal for any teamrig line but the bootstrap, `team create` of a new top-level team on this folder.
+ * The bootstrap runs once per call id, outside the sandbox; when it made the team, the hook binds this tab to the new
+ * team's lead, the only binding the writer ever makes, keeps the run's result for that lead and rewrites the call to
+ * read it. A team that already exists is refused before anything runs, and the run's `--new` refuses one made
+ * meanwhile, so no tab binds itself to a team someone else made; the team is tied to the folder checked, which must be
+ * a git top folder or empty (D1). A run that made none (a dry run, a refusal) is refused with what it printed, and
+ * binds nothing.
  */
 export async function sandboxBootstrapReplyOf(runtime: CliRuntime, event: HookEvent, deps: SandboxWriterDeps): Promise<HookReply | undefined> {
   const call = writerCallOf(runtime, event);
@@ -377,6 +390,9 @@ export async function sandboxBootstrapReplyOf(runtime: CliRuntime, event: HookEv
   const pinned = writerRunOf(line, restriction, approvalOrderOf(runtime));
   if (!pinned.ok) {
     return pinned.reply;
+  }
+  if (handedBack(runtime)) {
+    return undefined;
   }
   const run = await runWith(runtime, event, runtime.env, [...pinned.argv, '--new', '--project', folder], deps);
   const made = await openKit(runtime, line.team);

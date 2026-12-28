@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import type { SessionRestriction } from '../../ports/host/index.ts';
 import type { PathProbe } from '../../core/path-probe.ts';
-import { APP, CLAUDE_SESSION, CliHarness, CONFIG_PATH, KIT, POINTER, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
+import { APP, CLAUDE_SESSION, CliHarness, CONFIG_PATH, KIT, POINTER, TEAM, TEAM_HOME, type CliResult, type RunOptions } from '../../testing/cli-harness.ts';
 import { FakePathProbe, FakeProcesses } from '../../testing/fake-processes.ts';
 import { FakeHostMemory } from '../../testing/fake-host-memory.ts';
 import { SessionLog } from '../../sessions/log.ts';
@@ -14,6 +14,7 @@ import { hostReadingRestriction, hostRestricting, hostTelling, SHIPPED_HOST, shi
 import type { ShippedHosts } from '../../composition/host-ports.ts';
 import { SUB_TEAMS, teamConfigOf, treeHarness } from '../../testing/team-tree.ts';
 import { formatConfig } from '../../config/load.ts';
+import { runCli } from '../run.ts';
 import { resultLine } from './hook-sandbox-writer.ts';
 
 const TRANSCRIPT = join(APP, 'rollout.jsonl');
@@ -80,9 +81,9 @@ interface WriterOptions {
   readonly shippedHosts?: ShippedHosts;
 }
 
-async function writer(kit: CliHarness, command: string, options: WriterOptions = {}): Promise<CliResult> {
-  await (options.files ?? kit.files).write(TRANSCRIPT, '{}\n');
-  return kit.run([...SET, ...(options.hookArgs ?? [])], {
+/** What the harness gives the run of the hook line that asks about `command`. */
+function runOptionsOf(command: string, options: WriterOptions): RunOptions {
+  return {
     stdin: payload(command, 'id' in options ? options.id : CALL, options.cwd),
     env: options.env ?? LEAD_AGENT,
     host: options.host ?? SANDBOXED_HOST,
@@ -93,7 +94,28 @@ async function writer(kit: CliHarness, command: string, options: WriterOptions =
     ...(options.memory === undefined ? {} : { memory: options.memory }),
     ...(options.platform === undefined ? {} : { platform: options.platform }),
     ...(options.shippedHosts === undefined ? {} : { shippedHosts: options.shippedHosts }),
+  };
+}
+
+async function writer(kit: CliHarness, command: string, options: WriterOptions = {}): Promise<CliResult> {
+  await (options.files ?? kit.files).write(TRANSCRIPT, '{}\n');
+  return kit.run([...SET, ...(options.hookArgs ?? [])], runOptionsOf(command, options));
+}
+
+/** The same hook line as a resident teamrig runs it: what it printed, and how often it handed the call back. */
+async function servedWriter(kit: CliHarness, command: string, options: WriterOptions = {}): Promise<{ readonly handedBack: number; readonly result: CliResult }> {
+  await (options.files ?? kit.files).write(TRANSCRIPT, '{}\n');
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  let handedBack = 0;
+  const runtime = kit.runtime(runOptionsOf(command, options), { stdout: (line) => stdout.push(line), stderr: (line) => stderr.push(line) });
+  const code = await runCli([...SET, ...(options.hookArgs ?? [])], {
+    ...runtime,
+    handBack: () => {
+      handedBack += 1;
+    },
   });
+  return { handedBack, result: { code, stdout, stderr } };
 }
 
 function hookOutput(result: CliResult): JsonRecord | undefined {
@@ -152,6 +174,22 @@ describe('the sandbox writer (T6012 W1)', () => {
     assert.equal(rewrittenOf(again)?.['command'], `teamrig result ${CALL} --session lead`);
     const list = await kit.run(['list', '--session', 'lead'], { env: LEAD_AGENT });
     assert.equal(list.stdout.join('\n').match(/Once/g)?.length, 1, 'one task, not two');
+  });
+
+  it('hands a call a resident teamrig answers back before it runs the line, so the client alone runs it (T8057)', async () => {
+    const kit = new CliHarness(TEAM);
+    const add = 'teamrig add --title "Served" --description "Why" --priority p1 --session lead';
+    const resultFile = join(TEAM_HOME, 'state', 'results', 'lead', `${CALL}.json`);
+    const tasks = async (): Promise<number> => (await kit.run(['list', '--session', 'lead'], { env: LEAD_AGENT })).stdout.join('\n').match(/Served/g)?.length ?? 0;
+    const served = await servedWriter(kit, add);
+    assert.deepEqual([served.handedBack, rewrittenOf(served.result)], [1, undefined]);
+    assert.deepEqual([await kit.files.read(resultFile), await tasks()], [undefined, 0], 'the served run did nothing');
+    assert.equal(rewrittenOf(await writer(kit, add))?.['command'], `teamrig result ${CALL} --session lead`);
+    assert.equal(await tasks(), 1);
+    const again = await servedWriter(kit, add);
+    assert.equal(again.handedBack, 0, 'a kept result is only read, so the resident teamrig answers it');
+    assert.equal(rewrittenOf(again.result)?.['command'], `teamrig result ${CALL} --session lead`);
+    assert.equal(await tasks(), 1);
   });
 
   it('refuses a teamrig line it will not take, and runs nothing', async () => {
@@ -552,6 +590,16 @@ describe('the sandbox writer: bootstrap (T6012 W2, D4)', () => {
     assert.equal(decisionOf(again), 'allow', reasonOf(again));
     assert.equal(rewrittenOf(again)?.['command'], `teamrig result ${CALL} --session lead`);
     assert.equal(await kit.files.read(resultFile), first, 'the kept result is the first run, not a second');
+  });
+
+  it('hands a bootstrap a resident teamrig answers back before it makes the team, so the client alone makes it (T8057)', async () => {
+    const kit = unbound();
+    const served = await servedWriter(kit, CREATE, options);
+    assert.deepEqual([served.handedBack, rewrittenOf(served.result)], [1, undefined]);
+    assert.deepEqual([await kit.files.read(WEB_CONFIG), await kit.files.read(MARKS)], [undefined, undefined]);
+    const own = await writer(kit, CREATE, options);
+    assert.equal(decisionOf(own), 'allow', reasonOf(own));
+    assert.notEqual(await kit.files.read(WEB_CONFIG), undefined);
   });
 
   it('refuses team create of a team that already exists, binding nothing', async () => {

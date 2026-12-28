@@ -148,6 +148,8 @@ secret to those guards, and holding the port alone gives nothing.
   stands in for a guard that did not run. A run may also hand its call back (409, unsigned, its thread kept): `tool-end`
   does when a wake ask is due, since the client may have given up on the answer, and a line recorded as shown by the
   service's run would then reach no one. That run records nothing, and the client's own run shows the line (T8057).
+  The sandbox writer hands its call back before it runs the model's `teamrig` line, whose result it keeps only at the
+  end: a client that gave up meanwhile would run the line twice. A call whose result is kept is answered as before.
 - **The hook client.** `main.js` and `guard-main.js` ask the service first, before they load the CLI, for a line of
   the hooks every tool call or prompt runs, whose answer is all they do and which may run twice without harm (the
   guards, the allows, the `after` set, `tool-end`, `tab-status` and the like). A hook that changes a session's state
