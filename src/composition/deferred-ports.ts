@@ -9,6 +9,7 @@ import type { RuntimeProbe } from '../exec/runtime-pin.ts';
 import type { InstallMark } from '../kit/install-mark.ts';
 import type { ReleaseAttestations } from '../kit/kit-attestation.ts';
 import type { OwnerProofAdapter, OwnerProofAdapters } from '../owner-proof/port.ts';
+import type { ChatSource } from './chat-ports.ts';
 import type { TerminalHostOps } from './terminal-host-repin.ts';
 import type { TerminalPrograms } from './terminal-programs.ts';
 
@@ -51,6 +52,15 @@ export function deferredHttpClient(load: () => Promise<HttpClient>): HttpClient 
 export function deferredChatWebhook(load: () => Promise<ChatWebhook>): ChatWebhook {
   const real = once(load);
   return { post: async (url, content) => (await real()).post(url, content) };
+}
+
+/** Where the team's chat connectors come from: their ids and their ports, both from the one load. */
+export function deferredChatSource(load: () => Promise<ChatSource>): ChatSource {
+  const real = once(load);
+  return {
+    ids: async (config) => (await real()).ids(config),
+    ports: async (config, deps) => (await real()).ports(config, deps),
+  };
 }
 
 export function deferredReleaseAttestations(load: () => Promise<ReleaseAttestations>): ReleaseAttestations {

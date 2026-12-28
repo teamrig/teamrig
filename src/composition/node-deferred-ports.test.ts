@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { GIT_CHECKOUT } from '../exec/binding.ts';
 import { PACKAGES_NOT_INSTALLED } from '../overlay/overlay-ports.ts';
 import {
+  loadChatSource,
   loadChatWebhook,
   loadCheckoutProbe,
   loadExecSpawner,
@@ -59,6 +60,10 @@ describe('the node adapters of the few-command ports, each built by its loader (
     assert.equal(await hosts.prune(join(userHome, 'no-such-copies'), new Set()), undefined);
   });
 
+  it('loads the shipped chat connectors: a team with no connector section has none (T7932)', async () => {
+    assert.deepEqual(await (await loadChatSource()).ids({ connectors: {} }), []);
+  });
+
   it('loads the HTTP client, the webhook and the release checks', async () => {
     assert.equal(typeof (await loadHttpClient()).send, 'function');
     assert.equal(typeof (await loadChatWebhook()).post, 'function');
@@ -104,5 +109,6 @@ describe('nodeDeferredPorts (T7036)', () => {
     assert.equal(typeof ports.exec.checkout.head, 'function');
     assert.equal(typeof ports.exec.runtime.current, 'function');
     assert.equal(typeof ports.webhook.post, 'function');
+    assert.equal(typeof ports.chats.ids, 'function');
   });
 });

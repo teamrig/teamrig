@@ -16,7 +16,9 @@ import type { BundleVerifier, ReleaseAttestations } from '../kit/kit-attestation
 import type { OverlayPorts } from '../overlay/overlay-ports.ts';
 import type { OwnerProofAdapters } from '../owner-proof/port.ts';
 import type { MarkExecutable } from '../restore/cli-on-path.ts';
+import type { ChatSource } from './chat-ports.ts';
 import {
+  deferredChatSource,
   deferredChatWebhook,
   deferredCheckoutProbe,
   deferredExecSpawner,
@@ -35,7 +37,7 @@ import type { TerminalHostOps } from './terminal-host-repin.ts';
 import type { TerminalPrograms } from './terminal-programs.ts';
 
 /**
- * The node adapters of the ports only a few commands call (hooks, steps, exec, the owner's proof, installs, release
+ * The node adapters of the ports only a few commands call (hooks, steps, exec, chats, the owner's proof, installs, release
  * checks), each loaded by its own `load<Port>` at the port's first call (T7036); serve's load through
  * cli/on-use-ports.ts (T7171). Apart from node-main.ts, which
  * every CLI start and every guard hook runs, so each loader is specced without a CLI run; this module imports each
@@ -66,6 +68,7 @@ export interface NodeDeferredPorts {
   readonly hooks: HookRunner;
   readonly exec: ExecPorts;
   readonly webhook: ChatWebhook;
+  readonly chats: ChatSource;
   readonly ownerProof: OwnerProofAdapters;
 }
 
@@ -129,6 +132,10 @@ export async function loadChatWebhook(): Promise<ChatWebhook> {
   return (await import('../core/webhook.ts')).chatWebhook();
 }
 
+export async function loadChatSource(): Promise<ChatSource> {
+  return (await import('./chat-ports.ts')).shippedChats();
+}
+
 export async function loadOwnerProof(facts: NodeProcessFacts): Promise<OwnerProofAdapters> {
   const { nodeLoadedModules, systemOwnerProof } = await import('../owner-proof/system.ts');
   return systemOwnerProof({ platform: facts.platform, runner: nodeProgramRunner, loadedModules: nodeLoadedModules });
@@ -153,6 +160,7 @@ export function nodeDeferredPorts(facts: NodeProcessFacts): NodeDeferredPorts {
       runtime: deferredRuntimeProbe(loadRuntimeProbe.bind(undefined, facts)),
     },
     webhook: deferredChatWebhook(loadChatWebhook),
+    chats: deferredChatSource(loadChatSource),
     ownerProof: deferredOwnerProof(loadOwnerProof.bind(undefined, facts)),
   };
 }
