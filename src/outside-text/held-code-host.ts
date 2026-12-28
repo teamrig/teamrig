@@ -1,11 +1,12 @@
 import type { CodeHost, HostJobLog, HostPulls } from '../issues/host.ts';
+import type { HostPosts } from '../issues/post.ts';
 import type { HostPull } from '../issues/pull.ts';
 import { heldOrFailed, withReads, type GivenText } from './held-port.ts';
 
 /** A connector's code host as the core is given it, checked as its tracker is (`heldTracker`). */
 
 /** The reads of a code host that give text someone outside wrote. A read added to the port that gives one belongs here. */
-type TextReads = { readonly [Name in 'pulls' | 'jobLog']: CodeHost[Name] };
+type TextReads = { readonly [Name in 'pulls' | 'jobLog' | 'posts']: CodeHost[Name] };
 
 function pullTexts({ title, head, failedJobs }: HostPull): GivenText[] {
   return [["a pull request's title", title], ["a pull request's branch name", head], ...failedJobs.map(({ name }): GivenText => ["a failed job's name", name])];
@@ -21,8 +22,13 @@ function heldJobLog(codeHost: CodeHost, log: HostJobLog): HostJobLog {
   return heldOrFailed(codeHost.name, log, log.kind === 'read' ? [...step, ["a job's log", log.lines]] : []);
 }
 
+function heldPosts(codeHost: CodeHost, read: HostPosts): HostPosts {
+  return heldOrFailed(codeHost.name, read, read.kind === 'read' ? read.posts.map(({ text }) => ["a post's text", text] as const) : []);
+}
+
 function checkedReads(codeHost: CodeHost): TextReads {
   return {
+    posts: async (repo, since) => heldPosts(codeHost, await codeHost.posts(repo, since)),
     pulls: async (repo, since) => heldPulls(codeHost, await codeHost.pulls(repo, since)),
     jobLog: async (repo, jobId) => heldJobLog(codeHost, await codeHost.jobLog(repo, jobId)),
   };

@@ -2,7 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { withStampFooter } from '../core/stamp.ts';
 import type { HostPost } from '../issues/post.ts';
-import { activityKind, activityLine, activityRoutes, isQuestion, routesBySession, type ActivityAudience, type ActivityRoute, type ActivityRouting } from './activity.ts';
+import { outsideText } from '../outside-text/outside-text.ts';
+import { activityKind, activityLine, activityRoutes, routesBySession, type ActivityAudience, type ActivityRoute, type ActivityRouting } from './activity.ts';
 import type { StampReading } from './post-writer.ts';
 
 const ROUTING: ActivityRouting & StampReading = { ours: new Set(['octocat']), self: 'teamrig-key', team: 'web', stamped: true };
@@ -10,7 +11,7 @@ const HELD: ActivityAudience = { owner: 'alpha', followers: [] };
 const NOBODY: ActivityAudience = { owner: undefined, followers: [] };
 
 function post(key: string, text: string, overrides: Partial<HostPost> = {}): HostPost {
-  return { key, number: 7, url: `https://github.com/acme/web/issues/7#${key}`, author: 'visitor', text, updatedAt: '2030-01-10T00:00:00Z', ...overrides };
+  return { key, number: 7, url: `https://github.com/acme/web/issues/7#${key}`, author: 'visitor', text: outsideText(text), updatedAt: '2030-01-10T00:00:00Z', ...overrides };
 }
 
 function route(to: string, key: string, overrides: Partial<ActivityRoute> = {}): ActivityRoute {
@@ -27,14 +28,6 @@ describe('activityKind', () => {
     assert.equal(activityKind('review-comment:2'), 'review comment');
     assert.equal(activityKind('review:3'), 'review');
     assert.equal(activityKind('body:7'), undefined);
-  });
-});
-
-describe('isQuestion', () => {
-  it('reads a question mark in the text, not one in code', () => {
-    assert.equal(isQuestion('Is this ready?'), true);
-    assert.equal(isQuestion('Looks good.'), false);
-    assert.equal(isQuestion('Run it:\n```\nwhy?\n```\nDone.'), false);
   });
 });
 

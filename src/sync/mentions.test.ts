@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { excerptAt, MENTION_EXCERPT_MAX, mentionsOf, visibleText } from './mentions.ts';
+import { excerptAt, isQuestion, MENTION_EXCERPT_MAX, mentionsOf, visibleText } from './mentions.ts';
 
 const OURS: ReadonlySet<string> = new Set(['octocat', 'hubber']);
 
@@ -59,6 +59,14 @@ describe('visibleText', () => {
     assert.equal(visible.length, text.length);
     assert.deepEqual(visible.split('\n').length, text.split('\n').length);
     assert.equal(visible, 'a     c\n   \n   \n \n   \nd');
+  });
+});
+
+describe('isQuestion', () => {
+  it('reads a question mark in the text, not one in code', () => {
+    assert.equal(isQuestion('Is this ready?'), true);
+    assert.equal(isQuestion('Looks good.'), false);
+    assert.equal(isQuestion('Run it:\n```\nwhy?\n```\nDone.'), false);
   });
 });
 

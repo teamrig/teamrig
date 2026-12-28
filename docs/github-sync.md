@@ -401,7 +401,7 @@ repository written or edited since the last automatic run, and looks for an `@` 
   a team author's `t<id>-` branch names, else of the task holding an issue it closes), else the session `github.areaOwners` gives one of its labels, else
   the session `github.owners` maps the mentioned login to, else the watcher (above). The inbox line
   names the item, the logins, the author and the link, with up to 300 characters of the text around the mention,
-  quoted as data: `github: GitHub gh:acme/web#9 mentions @octocat: visitor wrote at https://github.com/acme/web/issues/9#issuecomment-2, it says "could you look?"`.
+  quoted as data, a character that is not drawn standing as its escape: `github: GitHub gh:acme/web#9 mentions @octocat: visitor wrote at https://github.com/acme/web/issues/9#issuecomment-2, it says "could you look?"`.
   Text that looks like it holds a secret is left out, with only the link.
 - A mention wakes its session (when `wake.enabled`), but at most once per issue or pull request every 30 minutes; the
   rest arrive unwoken.

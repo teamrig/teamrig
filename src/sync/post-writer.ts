@@ -1,5 +1,5 @@
-import { stampOf } from '../core/stamp.ts';
 import type { HostPost } from '../issues/post.ts';
+import { matchesText, stampIn } from '../outside-text/gateway.ts';
 import type { OurLogins } from './trust.ts';
 
 /**
@@ -41,11 +41,11 @@ export function postWriter(post: Pick<HostPost, 'author' | 'text'>, at: OurAccou
   if (!at.ours.has(author) && author !== at.self?.toLowerCase()) {
     return { kind: 'outside' };
   }
-  const stamp = stampOf(post.text);
+  const stamp = stampIn(post.text);
   if (stamp.kind === 'stamped') {
     return stamp.team === undefined || stamp.team === at.team ? { kind: 'own' } : { kind: 'team', team: stamp.team };
   }
-  return at.stamped && post.text.trim() !== '' ? { kind: 'person' } : { kind: 'own' };
+  return at.stamped && matchesText(post.text, /\S/u) ? { kind: 'person' } : { kind: 'own' };
 }
 
 /** The writer as an inbox line names it: the account, and on an account of ours who used it. */
