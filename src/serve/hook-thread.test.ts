@@ -24,6 +24,16 @@ post({ kind: 'loaded' });
 port.on('message', (run) => post({ kind: 'answered', stdout: run.argv.join(' ') + ' ' + run.stdin + '\\n', stderr: 'from ' + run.script + '\\n', exitCode: 2 }));
 `;
 
+/** Hands its first run back and answers the later ones. */
+const HANDING_BACK_ONCE = `
+let runs = 0;
+post({ kind: 'loaded' });
+port.on('message', () => {
+  runs += 1;
+  post(runs === 1 ? { kind: 'handed-back' } : { kind: 'answered', stdout: 'second', stderr: '', exitCode: 0 });
+});
+`;
+
 describe('hookWorkerUrl', () => {
   it('names hook-worker in the serve folder beside the entry script, with the entry\'s extension', () => {
     const script = join(folder, 'kit', 'dist', 'cli', 'main.js');
@@ -41,8 +51,18 @@ describe('nodeHookThread', () => {
   it('waits for the loaded thread, then answers each run in turn with its output and exit code', async () => {
     const thread = nodeHookThread(threadScript('answering', ANSWERING));
     try {
-      assert.deepEqual(await thread.run(RUN), { stdout: 'hook guards {"a":1}\n', stderr: 'from /kit/main.js\n', exitCode: 2 });
-      assert.deepEqual(await thread.run({ ...RUN, argv: ['hook', 'status'] }), { stdout: 'hook status {"a":1}\n', stderr: 'from /kit/main.js\n', exitCode: 2 });
+      assert.deepEqual(await thread.run(RUN), { kind: 'ran', stdout: 'hook guards {"a":1}\n', stderr: 'from /kit/main.js\n', exitCode: 2 });
+      assert.deepEqual(await thread.run({ ...RUN, argv: ['hook', 'status'] }), { kind: 'ran', stdout: 'hook status {"a":1}\n', stderr: 'from /kit/main.js\n', exitCode: 2 });
+    } finally {
+      thread.terminate();
+    }
+  });
+
+  it('answers a run its thread hands back, and the thread serves the next run', async () => {
+    const thread = nodeHookThread(threadScript('handing-back', HANDING_BACK_ONCE));
+    try {
+      assert.deepEqual(await thread.run(RUN), { kind: 'handed-back' });
+      assert.deepEqual(await thread.run(RUN), { kind: 'ran', stdout: 'second', stderr: '', exitCode: 0 });
     } finally {
       thread.terminate();
     }

@@ -1,12 +1,8 @@
 import type { HookCall, HookOutcome, HookRunner } from './hook-route.ts';
 import type { HookThreadRun } from './hook-thread-messages.ts';
 
-/** What a thread answered for one run: its whole output and exit code. */
-export interface HookThreadAnswer {
-  readonly stdout: string;
-  readonly stderr: string;
-  readonly exitCode: number;
-}
+/** What a thread answered for one run, after which it serves the next: its whole output, or the call handed back. */
+export type HookThreadAnswer = Extract<HookOutcome, { readonly kind: 'ran' | 'handed-back' }>;
 
 /**
  * One hook thread (hook-thread.ts on node): `loaded` settles once the thread loaded the CLI or failed to; `run`
@@ -125,7 +121,7 @@ export function hookPool(parts: HookPoolParts): HookPool {
           return;
         }
         idle.push(thread);
-        job.settle({ kind: 'ran', ...answer });
+        job.settle(answer);
         drain();
       },
       () => {

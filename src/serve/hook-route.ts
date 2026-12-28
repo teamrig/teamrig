@@ -25,11 +25,13 @@ export interface HookCall {
 }
 
 /**
- * What a hook run came to: what it printed and its exit code, that it ran past its time and was stopped, or that its
- * thread failed or the server is closing, so nothing ran to an answer.
+ * What a hook run came to: what it printed and its exit code, that the hook handed the call back since only its
+ * client's own run can show what it would record as shown (T8057), that it ran past its time and was stopped, or that
+ * its thread failed or the server is closing, so nothing ran to an answer.
  */
 export type HookOutcome =
   | { readonly kind: 'ran'; readonly stdout: string; readonly stderr: string; readonly exitCode: number }
+  | { readonly kind: 'handed-back' }
   | { readonly kind: 'timed-out' }
   | { readonly kind: 'failed' };
 
@@ -89,6 +91,9 @@ export function hookRoute(parts: HookRouteParts): Route {
       return textAnswer(400, 'no hook call\n');
     }
     const outcome = await parts.run(call);
+    if (outcome.kind === 'handed-back') {
+      return textAnswer(409, 'the hook must run in its client\'s own process\n');
+    }
     if (outcome.kind === 'timed-out') {
       return textAnswer(504, 'the hook ran past its time\n');
     }

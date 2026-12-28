@@ -66,6 +66,21 @@ describe('serveHookRuns', () => {
     assert.deepEqual(answers.map((message) => message.kind === 'answered' && message.stdout).sort(), ['/work/one one\n', '/work/two two\n']);
   });
 
+  it('answers handed-back, without the output, for a run that hands its call back, and answers the next run whole', async () => {
+    const main: HookMain = async (_argv, entry, context) => {
+      if (context.cwd === '/work/one') {
+        entry.handBack?.();
+      }
+      entry.out.stdout('a title');
+      return 0;
+    };
+    assert.deepEqual(await served(main, [RUN, { ...RUN, cwd: '/work/two' }], 3), [
+      { kind: 'loaded' },
+      { kind: 'handed-back' },
+      { kind: 'answered', stdout: 'a title\n', stderr: '', exitCode: 0 },
+    ]);
+  });
+
   it('answers crashed when the run throws, and when a run cannot be read', async () => {
     const main: HookMain = () => Promise.reject(new Error('it broke'));
     assert.deepEqual(await served(main, [RUN, { argv: 'no' }], 3), [
@@ -84,6 +99,7 @@ describe('hook thread messages', () => {
   it('reads each message kind and refuses a malformed one', () => {
     assert.equal(isHookThreadMessage({ kind: 'answered', stdout: '', stderr: '', exitCode: 0 }), true);
     assert.equal(isHookThreadMessage({ kind: 'answered', stdout: '', stderr: '' }), false);
+    assert.equal(isHookThreadMessage({ kind: 'handed-back' }), true);
     assert.equal(isHookThreadMessage({ kind: 'crashed' }), false);
     assert.equal(isHookThreadMessage({ kind: 'other' }), false);
     assert.equal(isHookThreadMessage(null), false);

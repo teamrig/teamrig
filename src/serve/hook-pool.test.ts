@@ -49,7 +49,11 @@ class FakeThread implements HookThread {
   }
 
   answer(stdout: string): void {
-    this.#answer?.({ stdout, stderr: '', exitCode: 0 });
+    this.#answer?.({ kind: 'ran', stdout, stderr: '', exitCode: 0 });
+  }
+
+  handBack(): void {
+    this.#answer?.({ kind: 'handed-back' });
   }
 
   fail(): void {
@@ -128,6 +132,22 @@ describe('hookPool', () => {
     await settle();
     threadAt(threads, 0).answer('two');
     assert.equal((await second).kind, 'ran');
+    assert.equal(threads.length, 1);
+  });
+
+  it('answers a call its thread hands back handed-back, and keeps the thread for the next call', async () => {
+    const { threads, pool: built } = pool(1);
+    const first = built.run(CALL);
+    const second = built.run({ ...CALL, cwd: '/work/second' });
+    await settle();
+    const thread = threadAt(threads, 0);
+    thread.handBack();
+    assert.deepEqual(await first, { kind: 'handed-back' });
+    await settle();
+    assert.equal(thread.terminated, false);
+    assert.deepEqual(thread.runs.map((run) => run.cwd), ['/work/app', '/work/second']);
+    thread.answer('second');
+    assert.deepEqual(await second, { kind: 'ran', stdout: 'second', stderr: '', exitCode: 0 });
     assert.equal(threads.length, 1);
   });
 

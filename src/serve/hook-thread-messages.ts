@@ -15,11 +15,15 @@ export interface HookThreadRun {
   readonly script: string;
 }
 
-/** What a thread tells the server: loaded or load-failed once, then per run its whole output or that it crashed. */
+/**
+ * What a thread tells the server: loaded or load-failed once, then per run its whole output, that the hook handed the
+ * call back for its client to run (`NodeEntry.handBack`, T8057), or that it crashed.
+ */
 export type HookThreadMessage =
   | { readonly kind: 'loaded' }
   | { readonly kind: 'load-failed'; readonly message: string }
   | { readonly kind: 'answered'; readonly stdout: string; readonly stderr: string; readonly exitCode: number }
+  | { readonly kind: 'handed-back' }
   | { readonly kind: 'crashed'; readonly message: string };
 
 function isFields(value: unknown): value is { readonly [key: string]: unknown } {
@@ -36,6 +40,7 @@ export function isHookThreadMessage(value: unknown): value is HookThreadMessage 
   }
   switch (value['kind']) {
     case 'loaded':
+    case 'handed-back':
       return true;
     case 'load-failed':
     case 'crashed':

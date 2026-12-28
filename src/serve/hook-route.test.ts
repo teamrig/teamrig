@@ -139,6 +139,11 @@ describe('hookRoute', () => {
     assert.deepEqual([reply.status, reply.headers[HOOK_ANSWER_MAC_HEADER]], [502, undefined]);
   });
 
+  it('answers a call the hook handed back 409, unsigned, so the client runs the hook itself', async () => {
+    const reply = answered(await running({ kind: 'handed-back' }).route(signed(JSON.stringify(CALL))));
+    assert.deepEqual([reply.status, reply.headers[HOOK_ANSWER_MAC_HEADER]], [409, undefined]);
+  });
+
   it('takes POST alone', async () => {
     const { ran, route } = running();
     const body = JSON.stringify(CALL);
