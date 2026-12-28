@@ -43,7 +43,8 @@ export interface OwnerWrite {
  * Writes an owner-gated key of the team config (T5900 S4): without --yes a preview, in any run; with --yes only in the
  * person's own run, after their key signed the act, so a team with no key enrolled is refused. The gesture runs outside
  * the config lock, as the owner may take long; the file is read again under it, and a value changed meanwhile refuses
- * the write, since the owner signed against the value they were shown. A value the key already holds is signed as it
+ * the write, since the owner signed against the value they were shown: the run says the change itself before the key's
+ * prompt, as an earlier preview may be old (T7386 C1). A value the key already holds is signed as it
  * stands when no act the owner's key signed accounts for it (T7521), such as one set before the key was enrolled: the
  * owner's way to clear its OWNER-GATE-UNPROVEN; else it is unchanged and asks no gesture.
  */
@@ -71,7 +72,7 @@ export async function writeAsOwner(runtime: CliRuntime, write: OwnerWrite): Prom
     runtime.out.stdout(`PREVIEW ${words.verb} ${what}; nothing written (add --yes: the owner's key signs it)`);
     return EXIT.ok;
   }
-  const ran = await signedAct(runtime, write, `${key} is unchanged`);
+  const ran = await signedAct(runtime, write, { doing: `${words.verb} ${what}`, left: `${key} is unchanged` });
   return configLockOf(runtime, kit, config).run(async (writer) => {
     const file = await configFileJson(runtime, path);
     const now = settingAt(file, key);
@@ -98,7 +99,7 @@ async function signAsItStands(runtime: CliRuntime, write: OwnerWrite, old: unkno
     runtime.out.stdout(`PREVIEW sign ${what}; nothing written (add --yes: the owner's key signs it)`);
     return EXIT.ok;
   }
-  const ran = await signedAct(runtime, write, `${key} stays unsigned`);
+  const ran = await signedAct(runtime, write, { doing: `sign ${what}`, left: `${key} stays unsigned` });
   return configLockOf(runtime, kit, config).run(async () => {
     const now = settingAt(await configFileJson(runtime, path), key);
     if (!isDeepStrictEqual(now, old)) {
@@ -110,9 +111,21 @@ async function signAsItStands(runtime: CliRuntime, write: OwnerWrite, old: unkno
   });
 }
 
-/** Asks the owner's key to sign the act; refused, ending in `left`, when it did not, or when no key is enrolled. */
-async function signedAct(runtime: CliRuntime, write: OwnerWrite, left: string): Promise<RanOwnerAct> {
+/** What the owner reads of an act besides its signed words. */
+interface ActWords {
+  /** What the run is about to do, said before the key's prompt. */
+  readonly doing: string;
+  /** How the key stands when nothing was signed, which ends the refusal. */
+  readonly left: string;
+}
+
+/**
+ * Asks the owner's key to sign the act, after saying on stderr what the run is about to do; refused when it did not
+ * sign, or when no key is enrolled. A proof that cannot ask is refused with nothing announced.
+ */
+async function signedAct(runtime: CliRuntime, write: OwnerWrite, { doing, left }: ActWords): Promise<RanOwnerAct> {
   const { kit, config, act, words } = write;
+  if (write.proof.kind === 'on') runtime.out.stderr(`about to ${doing}`);
   const at = runtime.clock.now();
   const outcome = await proveOwnerAct(runtime, kit.paths, config, write.proof, { team: kit.paths.team, act, commit: null, cardDigest: null });
   if (outcome.kind !== 'proved') {
