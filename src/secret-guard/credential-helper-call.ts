@@ -53,9 +53,9 @@ function helperAsked(words: readonly Reading[], added: boolean): boolean {
 /** A program that adds words from stdin to the command it is given, which the walker reads as plain arguments of its own. */
 const ARGV_RUNNER = 'parallel';
 
-/** The programs that run teamrig's entry file by its path. */
+/** The programs that run teamrig's entry file by its path: a version's own, or the kit launcher every shim runs. */
 const RUNTIMES: ReadonlySet<string> = new Set(['node', 'bun', 'tsx']);
-const ENTRY_FILE = /(?:^|[\\/])main\.[cm]?[jt]s$/i;
+const ENTRY_FILE = /(?:^|[\\/])(?:main\.[cm]?[jt]s|teamrig\.mjs)$/i;
 
 /** The words teamrig itself gets from `call`: its subcommand first; undefined when `call` starts another program. */
 function teamrigWords(call: ProgramRun | OpaqueRun): readonly ShellWord[] | undefined {

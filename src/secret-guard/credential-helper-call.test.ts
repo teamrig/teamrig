@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { KIT_LAUNCHER_NAME } from '../core/launcher-script.ts';
 import { runsOf } from '../package-guard/programs.ts';
 import type { ShellDialect } from '../push-guard/tokenizer.ts';
 import { assertGrowsLinearly } from '../testing/time-bound.ts';
@@ -103,6 +104,19 @@ describe("the parsed call of teamrig's git credential helper", () => {
       [`teamrig {${NAME},${ASK}}`],
       [`teamrig {g,s}it-credential ${ASK}`],
       [`xargs -I% teamrig % ${ASK}`],
+    ]);
+  });
+
+  it('reads the kit launcher run by its path as teamrig, and no other script', () => {
+    assertAllRead([
+      [`node C:/x/bin/${KIT_LAUNCHER_NAME} $C ${ASK}`],
+      [`node C:\\x\\bin\\${KIT_LAUNCHER_NAME} $c ${ASK}`, 'powershell'],
+      [`xargs node C:/x/bin/${KIT_LAUNCHER_NAME}`],
+      [`xargs -I{} node C:/x/bin/${KIT_LAUNCHER_NAME} {} ${ASK}`],
+    ]);
+    assertNoneRead([
+      [`node C:/x/my-${KIT_LAUNCHER_NAME} $C ${ASK}`],
+      [`xargs node C:/x/bin/${KIT_LAUNCHER_NAME} show`],
     ]);
   });
 
