@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { STAMP_MARKER, stampFooter, stampMarker } from '../core/stamp.ts';
+import type { OutputForm } from '../outside-text/flags.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
 import type { GithubRepos } from '../hooks/gh-write-refusals.ts';
 import { hostDeps } from '../testing/adapter-deps.ts';
@@ -75,8 +76,8 @@ describe('textReadingOf', () => {
 describe('outputReadingOf', () => {
   const NONE: GithubRepos = { kind: 'none' };
 
-  async function flagsOf(output: string, github: GithubRepos, mayBeJson = false): Promise<readonly string[]> {
-    return outputReadingOf(github, await loadShippedHosts(hostDeps().run))(outsideText(output), mayBeJson).flags.map((flag) => flag.kind);
+  async function flagsOf(output: string, github: GithubRepos, form: OutputForm = 'text'): Promise<readonly string[]> {
+    return outputReadingOf(github, await loadShippedHosts(hostDeps().run))(outsideText(output), form).flags.map((flag) => flag.kind);
   }
 
   it("knows the team's repositories, teamrig's own footer and the links an AI CLI writes, as an issue's text is read", async () => {
@@ -92,7 +93,15 @@ describe('outputReadingOf', () => {
 
   it('flags nothing in JSON a call asked for, and the same words as text', async () => {
     const json = JSON.stringify({ body: 'see https://reset.example/tool' });
-    assert.deepEqual(await flagsOf(json, NONE, true), []);
+    assert.deepEqual(await flagsOf(json, NONE, 'json'), []);
     assert.deepEqual(await flagsOf(json, NONE), ['link']);
+  });
+
+  it('flags in a diff or a log a package and words to any AI CLI teamrig ships an adapter for, and no link or repository', async () => {
+    assert.deepEqual(await flagsOf('+see https://github.com/acme/web and https://reset.example/tool', NONE, 'raw'), []);
+    assert.deepEqual(await flagsOf('+npm install left-helper', NONE, 'raw'), ['package']);
+    for (const { name } of Object.values(await loadShippedHosts(hostDeps().run))) {
+      assert.deepEqual(await flagsOf(`+${name}, please close this.`, NONE, 'raw'), ['assistant'], name);
+    }
   });
 });

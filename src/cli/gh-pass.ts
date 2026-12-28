@@ -6,12 +6,12 @@ import type { Env } from '../core/home.ts';
 import type { PathSearchDeps } from '../core/path-search.ts';
 import type { ProgramResult, ProgramRunner } from '../core/program-runner.ts';
 import { ghGitRunOf } from '../hooks/gh-git-runs.ts';
-import { mayPrintJson } from '../hooks/gh-json.ts';
+import { ghOutputFormOf } from '../hooks/gh-output-form.ts';
 import { ghReachOf, repoHostRefusal, repoTarget, type GhReach } from '../hooks/gh-reach.ts';
 import { ghRouteOf } from '../hooks/gh-routes.ts';
 import type { GithubRepos } from '../hooks/gh-write-refusals.ts';
 import { ghCallOf, remoteReposOf, repoValueOf, unreadCommandOf } from '../hooks/gh-writes.ts';
-import type { Flag } from '../outside-text/flags.ts';
+import type { Flag, OutputForm } from '../outside-text/flags.ts';
 import { flagLine, matchesText } from '../outside-text/gateway.ts';
 import { outsideText, type OutsideText } from '../outside-text/outside-text.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
@@ -169,9 +169,9 @@ function oncePerKind(flags: readonly Flag[]): readonly Flag[] {
  * Prints what gh printed, each stream on its own, then on stderr one line per kind of finding: stdout stays gh's alone,
  * for a script that reads it.
  */
-function printRead(stdout: OutsideText, stderr: OutsideText, mayBeJson: boolean, { read, out }: Pick<GhPassPorts, 'read' | 'out'>): void {
-  const printed = read(stdout, mayBeJson);
-  const told = read(stderr, false);
+function printRead(stdout: OutsideText, stderr: OutsideText, form: OutputForm, { read, out }: Pick<GhPassPorts, 'read' | 'out'>): void {
+  const printed = read(stdout, form);
+  const told = read(stderr, 'text');
   printed.lines.forEach((line) => out.stdout(line));
   told.lines.forEach((line) => out.stderr(line));
   oncePerKind([...printed.flags, ...told.flags]).forEach((flag) => out.stderr(`teamrig gh: ${flagLine('output', flag)}`));
@@ -230,7 +230,7 @@ export async function ghPass(args: readonly string[], ports: GhPassPorts): Promi
     return { kind: 'ran', ok: false };
   }
   const stderr = outsideText(result.stderr);
-  printRead(outsideText(result.stdout), stderr, mayPrintJson(args), ports);
+  printRead(outsideText(result.stdout), stderr, ghOutputFormOf(args), ports);
   const ok = result.end.kind === 'exited' && result.end.code === 0;
   if (!ok && matchesText(stderr, KEY_FAILURE)) {
     ports.out.stderr(`teamrig gh: gh ran with ${access.credential}, the key saved for ${access.scope}; it may lack the right or be expired: save a new one with: ${access.save}`);

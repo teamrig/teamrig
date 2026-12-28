@@ -1,27 +1,37 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readOutput } from './command-output.ts';
-import type { ScreenContext } from './flags.ts';
-import { textScreen } from './screen.ts';
+import type { OutputForm, ScreenContext } from './flags.ts';
+import type { OfferSites } from './offers.ts';
+import { rawScreen, textScreen } from './screen.ts';
 
 const CONTEXT: ScreenContext = {
   author: 'outside',
   ownComments: () => new Set(),
   known: { repository: () => false, package: () => false, link: () => false },
 };
-const screen = textScreen({ readers: new Map(), shorthandHosts: new Map() }, []);
+const SITES: OfferSites = { readers: new Map(), shorthandHosts: new Map() };
+const SCREENS = { text: textScreen(SITES, []), raw: rawScreen(SITES, []) };
 
 /** A backslash, so an expected escape is told from the character it stands for. */
 const B = '\\';
 
-function asText(raw: string): { readonly lines: readonly string[]; readonly kinds: readonly string[] } {
-  const { lines, flags } = readOutput(raw, false, screen, CONTEXT);
+interface Read {
+  readonly lines: readonly string[];
+  readonly kinds: readonly string[];
+}
+
+function readAs(form: OutputForm, raw: string): Read {
+  const { lines, flags } = readOutput(raw, form, SCREENS, CONTEXT);
   return { lines, kinds: flags.map((flag) => flag.kind) };
 }
 
-function asJson(raw: string): { readonly lines: readonly string[]; readonly kinds: readonly string[] } {
-  const { lines, flags } = readOutput(raw, true, screen, CONTEXT);
-  return { lines, kinds: flags.map((flag) => flag.kind) };
+function asText(raw: string): Read {
+  return readAs('text', raw);
+}
+
+function asJson(raw: string): Read {
+  return readAs('json', raw);
 }
 
 describe('readOutput of text', () => {
@@ -76,6 +86,20 @@ describe('readOutput of text', () => {
   });
 });
 
+describe('readOutput of a diff or a log', () => {
+  it('prints it as text is printed, with the flags of its own screen', () => {
+    const diff = '+a\tlink https://else.test/x\r\n+\n-npm install left-helper\n';
+    assert.deepEqual(readAs('raw', diff), { lines: ['+a\tlink https://else.test/x', '+', '-npm install left-helper'], kinds: ['package'] });
+    assert.deepEqual(asText(diff).lines, readAs('raw', diff).lines);
+    assert.deepEqual(asText('+see https://else.test/x\n').kinds, ['link']);
+  });
+
+  it('sees the start of a line behind a colour code and a byte order mark', () => {
+    const [escape, mark] = [0x1b, 0xfeff].map((code) => String.fromCharCode(code));
+    assert.deepEqual(readAs('raw', `${escape}[32m+${mark}npm install left-helper${escape}[m`).kinds, ['package']);
+  });
+});
+
 describe('readOutput of JSON', () => {
   const VALUE = { body: 'a\u200bb \u{e0041} \ufe01\ufe02 \u2028 \u009b2J \u001b[8m \\ "x" \t\r\n', text: 'שלום \u{1f600}', links: ['https://else.test/x'] };
 
@@ -102,5 +126,6 @@ describe('readOutput of JSON', () => {
     for (const raw of ['{"a":"\u200b"} and more', '\ufeff{"a":"\u200b"}', 'gh: a\u200bb']) {
       assert.deepEqual(asJson(raw).kinds, ['unseen'], JSON.stringify(raw));
     }
+    assert.deepEqual(asJson('see https://else.test/x').kinds, ['link']);
   });
 });

@@ -2,7 +2,7 @@ import { designSectionsMissing } from '../issues/design-sections.ts';
 import { mentionsOf } from '../sync/mentions.ts';
 import type { OurLogins } from '../sync/trust.ts';
 import { readOutput } from './command-output.ts';
-import type { Flag, Screened, ScreenContext } from './flags.ts';
+import type { Flag, OutputForm, Screen, Screened, ScreenContext, Screens } from './flags.ts';
 import { openOutsideText, outsideText, type OutsideText } from './outside-text.ts';
 import { drawnLines, plainText } from './unseen.ts';
 
@@ -23,18 +23,18 @@ export interface OutsideRead {
 
 export type OutsideReader = (text: OutsideText, context: ScreenContext) => OutsideRead;
 
-export function outsideReader(screen: (text: string, context: ScreenContext) => Screened): OutsideReader {
+export function outsideReader(screen: Screen): OutsideReader {
   return (text, context) => {
     const raw = openOutsideText(text);
     return { ...screen(raw, context), stored: plainText(raw) };
   };
 }
 
-/** Reads what a command printed; `mayBeJson` tells whether the call asked for JSON, so its values are kept for a parser. */
-export type OutputReader = (output: OutsideText, mayBeJson: boolean, context: ScreenContext) => Screened;
+/** Reads what a command printed, in the form its call asked for. */
+export type OutputReader = (output: OutsideText, form: OutputForm, context: ScreenContext) => Screened;
 
-export function outputReader(screen: (text: string, context: ScreenContext) => Screened): OutputReader {
-  return (output, mayBeJson, context) => readOutput(openOutsideText(output), mayBeJson, screen, context);
+export function outputReader(screens: Screens): OutputReader {
+  return (output, form, context) => readOutput(openOutsideText(output), form, screens, context);
 }
 
 /** The line that tells a session of one finding in `part` of what it reads, the same wherever a text is shown. */

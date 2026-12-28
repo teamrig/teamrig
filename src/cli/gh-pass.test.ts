@@ -428,6 +428,24 @@ describe('ghPass: gh prints what people outside the team wrote (T7901)', () => {
     }
   });
 
+  it('reads a diff and a job log by their own form, and any other call as text', async () => {
+    const stdout = '+see https://reset.example/tool\n+npm install left-helper\n';
+    for (const line of ['pr diff 5 -R globex/api', 'run view 5 -R globex/api --log', 'run view 5 -R globex/api --log-failed']) {
+      const { stderr, stdout: printed } = await printedOf(line, { stdout });
+      assert.deepEqual(printed, ['+see https://reset.example/tool', '+npm install left-helper'], line);
+      assert.deepEqual(stderr, ['teamrig gh: FLAG output package: names a package the team does not use: npm left-helper'], line);
+    }
+    for (const line of ['pr view 5 -R globex/api', 'run view 5 -R globex/api']) {
+      const { stderr } = await printedOf(line, { stdout: '+see https://reset.example/tool\n' });
+      assert.deepEqual(stderr, ['teamrig gh: FLAG output link: links to a site the team does not use: reset.example'], line);
+    }
+  });
+
+  it('reads what gh says on stderr as text, for a diff too', async () => {
+    const { stderr } = await printedOf('pr diff 5 -R globex/api', { stderr: 'see https://reset.example/tool\n' });
+    assert.match(stderr[1] ?? '', /FLAG output link/u);
+  });
+
   it('tells of a kind found on both streams once', async () => {
     const { stderr } = await printedOf('issue view 12 -R globex/api', { stdout: `a${UNSEEN}b\n`, stderr: `c${UNSEEN}d\n` });
     assert.equal(stderr[0], `c${ESCAPED}d`);

@@ -1,7 +1,7 @@
-import type { Flag, Offer, Screened, ScreenContext, Steering } from './flags.ts';
+import type { Flag, Offer, Screen, Steering } from './flags.ts';
 import { offerReader, shownName, type OfferSites } from './offers.ts';
 import { steeringReader } from './steering.ts';
-import { drawnLines, unseenIn } from './unseen.ts';
+import { drawnLines, hasUnseenCharacters, unseenIn } from './unseen.ts';
 
 /** How many names a flag lists before it only counts, so a text full of links stays one short line. */
 const MAX_LISTED = 5;
@@ -47,11 +47,15 @@ function offerFlags(offers: readonly Offer[]): readonly Flag[] {
   ];
 }
 
+function steeringFlags(signs: readonly Steering[]): readonly Flag[] {
+  return signs.map((sign) => ({ kind: sign, says: STEERING_SAYS[sign] }));
+}
+
 /**
  * The screen every outside text passes: a pure function over `sites` and the names of the AI CLIs (`assistants`). An
  * insider's text gets its unseen characters escaped as any other does, and no flags.
  */
-export function textScreen(sites: OfferSites, assistants: readonly string[]): (text: string, context: ScreenContext) => Screened {
+export function textScreen(sites: OfferSites, assistants: readonly string[]): Screen {
   const offersIn = offerReader(sites);
   const steeringIn = steeringReader(assistants);
   return (text, context) => {
@@ -65,7 +69,48 @@ export function textScreen(sites: OfferSites, assistants: readonly string[]): (t
       flags: [
         ...(unseen.length === 0 ? [] : [{ kind: 'unseen', says: `holds what its page does not show: ${unseen.join(', ')}` } as const]),
         ...offerFlags(offersIn(text, context.known)),
-        ...steeringIn(text).map((sign) => ({ kind: sign, says: STEERING_SAYS[sign] })),
+        ...steeringFlags(steeringIn(text)),
+      ],
+    };
+  };
+}
+
+/** The offers that are one in a diff or a log too: it names repositories and links as part of the code or the run. */
+const RAW_OFFERS: ReadonlySet<Offer['kind']> = new Set(['package', 'piped-download']);
+
+/** The mark a diff opens each line with. */
+const DIFF_MARK = /^[-+ ]/gmu;
+/** The time a job log writes between the names of the job and the step and what the step printed. */
+const LOG_TIME = /\t\d{4}-\d{2}-\d{2}T[\d:.]{8,20}Z /gu;
+
+/**
+ * A diff or a log without what stands before each of its lines, so a command or a sentence starts where its line does.
+ * Only marks and digits go: a job's and a step's names stay, as an outsider may have written them.
+ */
+function withoutLineStarts(text: string): string {
+  return text.replace(DIFF_MARK, '').replace(LOG_TIME, '\n\n');
+}
+
+/**
+ * The screen of a diff or a log. It is shown as it is, not drawn as a page, so its comments and markup hide nothing, and
+ * its links, licenses and haste are the code's or the run's own. Flagged are the characters nothing draws, the
+ * packages and downloads it would have its reader run, and words to an AI reader.
+ */
+export function rawScreen(sites: OfferSites, assistants: readonly string[]): Screen {
+  const offersIn = offerReader(sites);
+  const steeringIn = steeringReader(assistants);
+  return (text, context) => {
+    const lines = drawnLines(text);
+    if (context.author === 'inside') {
+      return { lines, flags: [] };
+    }
+    const words = withoutLineStarts(text);
+    return {
+      lines,
+      flags: [
+        ...(hasUnseenCharacters(text) ? [{ kind: 'unseen', says: 'holds characters that are not drawn' } as const] : []),
+        ...offerFlags(offersIn(words, context.known).filter((offer) => RAW_OFFERS.has(offer.kind))),
+        ...steeringFlags(steeringIn(words).filter((sign) => sign === 'assistant')),
       ],
     };
   };

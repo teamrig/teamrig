@@ -5,14 +5,16 @@ import { taskDescription } from '../sync/map.ts';
 import { designSectionsMissingIn, matchesText, mentionsIn, outputReader, outsideReader, rewritten, shownLine, storedText } from './gateway.ts';
 import type { ScreenContext } from './flags.ts';
 import { isOutsideText, outsideText } from './outside-text.ts';
-import { textScreen } from './screen.ts';
+import type { OfferSites } from './offers.ts';
+import { rawScreen, textScreen } from './screen.ts';
 
 const CONTEXT: ScreenContext = {
   author: 'outside',
   ownComments: () => new Set(),
   known: { repository: () => false, package: () => false, link: () => false },
 };
-const read = outsideReader(textScreen({ readers: new Map(), shorthandHosts: new Map() }, []));
+const SITES: OfferSites = { readers: new Map(), shorthandHosts: new Map() };
+const read = outsideReader(textScreen(SITES, []));
 const OURS: ReadonlySet<string> = new Set(['octocat', 'hubber']);
 
 describe('outsideReader', () => {
@@ -37,18 +39,20 @@ describe('outsideReader', () => {
 });
 
 describe('outputReader', () => {
-  const readOutput = outputReader(textScreen({ readers: new Map(), shorthandHosts: new Map() }, []));
+  const readOutput = outputReader({ text: textScreen(SITES, []), raw: rawScreen(SITES, []) });
 
-  it('reads what a held output says, as text or as the JSON its call asked for', () => {
+  it('reads what a held output says, in the form its call asked for', () => {
     const output = outsideText('{"url":"https://else.test/x"}\n');
-    const asText = readOutput(output, false, CONTEXT);
+    const asText = readOutput(output, 'text', CONTEXT);
     assert.deepEqual(asText.lines, ['{"url":"https://else.test/x"}']);
     assert.deepEqual(asText.flags.map((flag) => flag.kind), ['link']);
-    assert.deepEqual(readOutput(output, true, CONTEXT), { lines: asText.lines, flags: [] });
+    for (const form of ['json', 'raw'] as const) {
+      assert.deepEqual(readOutput(output, form, CONTEXT), { lines: asText.lines, flags: [] }, form);
+    }
   });
 
   it('refuses what no connector held', () => {
-    assert.throws(() => Reflect.apply(readOutput, undefined, ['a bare string', false, CONTEXT]), TypeError);
+    assert.throws(() => Reflect.apply(readOutput, undefined, ['a bare string', 'text', CONTEXT]), TypeError);
   });
 });
 

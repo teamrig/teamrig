@@ -1,4 +1,4 @@
-import type { Screened, ScreenContext } from './flags.ts';
+import type { OutputForm, Screened, ScreenContext, Screens } from './flags.ts';
 import { drawnLine, unseenWritten } from './unseen.ts';
 import { linesOf } from './visible-code.ts';
 
@@ -78,20 +78,16 @@ function drawnColumns(line: string): string {
 }
 
 /**
- * A command's output as a session may read it. Output that `mayBeJson` and parses keeps every value a parser reads
+ * A command's output as a session may read it. Output of the `json` form that parses keeps every value a parser reads
  * from it: what is not drawn stands as its JSON escape, and it gets no flags, as a flag on data helps no parser. All
- * other output is text, screened as an outsider's, but for the colour codes and byte order marks programs write: those
- * are escaped like the rest and raise no flag.
+ * other output is screened as an outsider's, by the screen of its form (JSON that does not parse is text), but for the
+ * colour codes and byte order marks programs write: those are escaped like the rest and raise no flag.
  */
-export function readOutput(
-  raw: string,
-  mayBeJson: boolean,
-  screen: (text: string, context: ScreenContext) => Screened,
-  context: ScreenContext,
-): Screened {
-  if (mayBeJson && parses(raw)) {
+export function readOutput(raw: string, form: OutputForm, screens: Screens, context: ScreenContext): Screened {
+  if (form === 'json' && parses(raw)) {
     // Valid JSON holds no unseen character after a backslash, nor a control inside a string, so each is replaced in place.
     return { lines: printedLines(raw).map((line) => unseenWritten(line, (mark) => (mark === '\t' ? mark : jsonEscape(mark)))), flags: [] };
   }
+  const screen = screens[form === 'json' ? 'text' : form];
   return { lines: printedLines(raw).map(drawnColumns), flags: screen(withoutProgramMarks(raw), context).flags };
 }
