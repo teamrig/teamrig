@@ -74,7 +74,9 @@ dropped, and goes once the hour has room.
 
 A connector that asks to wait (`retry-after`) is waited out, three tries at most. One that refuses a message or
 fails to send it is told to the lead once and the message is not sent again, since a failed send may still have
-arrived. At start a missing or locked credential waits and is read again at the next notice, and an app that
+arrived. A long message goes in parts: once one part has arrived, a later one that fails ends the send, and the lead
+is told how many arrived. Formatting the app refuses is dropped and the same words go once more as plain text, which
+the lead is told too. At start a missing or locked credential waits and is read again at the next notice, and an app that
 cannot be reached waits and is tried again then; a refused credential ends the connector until the owner replaces it;
 another reader holding the same credential is an alarm, since the credential
 may have leaked. The lead hears of a connector that did not start when a notice could not go for it.

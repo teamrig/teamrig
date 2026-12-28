@@ -48,9 +48,16 @@ export type ChatStart =
  * `unknown` left and got no answer (a timeout after the request was written), so it may have arrived: core reports it
  * once and never sends it again. `refused` is the app's no; `marks` is true only when the app definitely refused the
  * body's formatting, and then core sends one plain-text resend and no other.
+ *
+ * A body the connector split is one send. Core sends a whole body again after `retry-after` and a `refused` with
+ * `marks`, so those, `refused` and `failed` are answers only while no part has arrived. Once one has, a later part that
+ * fails, for any cause, makes the send `unknown`, its reason saying how many of the parts arrived. One case goes on: a
+ * later part the app definitely refused did not arrive, so the connector sends that part once more with the same words
+ * and no formatting, then the rest, and the send is `sent` with `unformatted`.
  */
 export type ChatSend =
-  | { readonly kind: 'sent'; readonly messageIds: readonly string[] }
+  /** `unformatted` is true when some of the body arrived without the formatting its marks ask for: core tells the lead. */
+  | { readonly kind: 'sent'; readonly messageIds: readonly string[]; readonly unformatted?: boolean }
   | { readonly kind: 'retry-after'; readonly seconds: number }
   | { readonly kind: 'refused'; readonly reason: string; readonly marks: boolean }
   | { readonly kind: 'unknown'; readonly reason: string }
