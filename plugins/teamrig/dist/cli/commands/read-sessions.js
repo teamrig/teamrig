@@ -7,6 +7,7 @@ import { Roster } from "../../config/roster.js";
 import { PlainLogFile } from "../../core/log-file.js";
 import { SecretScanner } from "../../core/secrets.js";
 import { HiringLog } from "../../hiring/log.js";
+import { accountKeyOf } from "../../budget/account-key.js";
 import { parseTeamWeek } from "../../budget/team-week-summary.js";
 import { activeHires, rehiredFrom, retiredSessions } from "../../hiring/record.js";
 import { lineHash } from "../../inbox/line-hash.js";
@@ -87,6 +88,7 @@ export function servedWeekOf(text) {
         resetsAt: iso(week.resetsAt),
         start: week.start === undefined ? null : iso(week.start),
         at: iso(week.at),
+        account: week.account === undefined ? null : accountKeyOf(week.account),
     };
 }
 /** Where `team` stands to the caller's `own`: only its own team's and the ones above it serve their words. */

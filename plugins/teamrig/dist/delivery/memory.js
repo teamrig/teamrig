@@ -32,6 +32,26 @@ export function treeCommittedMb(root, rows) {
     }
     return Math.round(total / MB);
 }
+/** One process told from an ended one that had its id: its pid and, where the host says, when it started. */
+function processKey(row) {
+    return `${row.pid}@${row.startedMs ?? ''}`;
+}
+/**
+ * The CPU time the tree of `root` used from the list `before` to the list `after`, in ms: each process of the tree in
+ * `after` counts what it used since `before` listed it, all of its time when it started in between. A process that
+ * ended in between is missed. Undefined when a process of it is listed without its CPU time.
+ */
+export function treeCpuDeltaMs(root, before, after) {
+    const earlier = new Map(before.map((row) => [processKey(row), row.cpuMs ?? 0]));
+    let total = 0;
+    for (const row of treeOf(root, after)) {
+        if (row.cpuMs === undefined) {
+            return undefined;
+        }
+        total += Math.max(0, row.cpuMs - (earlier.get(processKey(row)) ?? 0));
+    }
+    return total;
+}
 /**
  * Watches the tree of `root`: a sample now and every `intervalMs`, a tick skipped while the last sample still runs
  * (a slow process list never piles up), and one last look at free memory when stopped. While `root` reads undefined,
@@ -39,6 +59,8 @@ export function treeCommittedMb(root, rows) {
  */
 export function watchMemory(probe, root, intervalMs, every) {
     let peakTreeMb;
+    // Keyed by pid and start: a pid the host reuses for a new process of the tree is another process, its time its own.
+    const cpuByProcess = new Map();
     const startFreeMb = probe.freeMb();
     let lowFreeMb = startFreeMb;
     let inFlight;
@@ -51,6 +73,12 @@ export function watchMemory(probe, root, intervalMs, every) {
         const rows = await probe.processes();
         if (rows !== undefined) {
             peakTreeMb = Math.max(peakTreeMb ?? 0, treeMb(pid, rows));
+            for (const row of treeOf(pid, rows)) {
+                if (row.cpuMs !== undefined) {
+                    const key = processKey(row);
+                    cpuByProcess.set(key, Math.max(cpuByProcess.get(key) ?? 0, row.cpuMs));
+                }
+            }
         }
     };
     const tick = () => {
@@ -67,20 +95,55 @@ export function watchMemory(probe, root, intervalMs, every) {
             cancel();
             await inFlight;
             lowFreeMb = Math.min(lowFreeMb, probe.freeMb());
-            return peakTreeMb === undefined ? { lowFreeMb, startFreeMb } : { peakTreeMb, lowFreeMb, startFreeMb };
+            const cpu = cpuByProcess.size === 0 ? {} : { cpuMs: [...cpuByProcess.values()].reduce((total, ms) => total + ms, 0) };
+            return peakTreeMb === undefined ? { lowFreeMb, startFreeMb, ...cpu } : { peakTreeMb, lowFreeMb, startFreeMb, ...cpu };
         },
     };
 }
 /**
- * Rows of `<pid>,<parent>,<bytes>[,<started ms>[,<committed bytes>]]` lines; a line that is not three to five whole
- * numbers is left out.
+ * Rows of `<pid>,<parent>,<bytes>[,<started ms>[,<committed bytes>[,<cpu ms>]]]` lines; a line that is not three to
+ * six whole numbers is left out.
  */
 export function parseProcessRows(text) {
-    return wholeNumberLines(text, [3, 4, 5]).flatMap(([pid, parent, bytes, startedMs, committed]) => {
+    return wholeNumberLines(text, [3, 4, 5, 6]).flatMap(([pid, parent, bytes, startedMs, committed, cpuMs]) => {
         if (pid === undefined || parent === undefined || bytes === undefined) {
             return [];
         }
-        return [{ pid, parent, bytes, ...(startedMs === undefined ? {} : { startedMs }), ...(committed === undefined ? {} : { committed }) }];
+        return [
+            {
+                pid,
+                parent,
+                bytes,
+                ...(startedMs === undefined ? {} : { startedMs }),
+                ...(committed === undefined ? {} : { committed }),
+                ...(cpuMs === undefined ? {} : { cpuMs }),
+            },
+        ];
+    });
+}
+/**
+ * `ps`'s `time` (CPU time) in ms: `[dd-]hh:mm:ss` on Linux, `[h:]m:ss.cc` on macOS, whose minutes may pass 59;
+ * undefined when it is neither.
+ */
+export function psTimeMs(text) {
+    const match = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)(?:\.(\d+))?$/.exec(text);
+    if (match === null) {
+        return undefined;
+    }
+    const [, days, hours, minutes, seconds, fraction] = match;
+    const wholeSeconds = Number(days ?? 0) * 86_400 + Number(hours ?? 0) * 3_600 + Number(minutes) * 60 + Number(seconds);
+    return wholeSeconds * 1000 + (fraction === undefined ? 0 : Math.round(Number(`0.${fraction}`) * 1000));
+}
+/** Rows of `ps -o pid=,ppid=,rss=,time=` lines, the resident set in KB as printed; any other line is left out. */
+export function parsePsRows(text) {
+    return text.split(/\r?\n/).flatMap((line) => {
+        const [pidText, parentText, rssText, timeText, ...rest] = line.trim().split(/\s+/);
+        const [pid, parent, bytes] = [pidText, parentText, rssText].map(Number);
+        const cpuMs = timeText === undefined ? undefined : psTimeMs(timeText);
+        if (rest.length > 0 || pid === undefined || parent === undefined || bytes === undefined || cpuMs === undefined || ![pid, parent, bytes].every(Number.isSafeInteger)) {
+            return [];
+        }
+        return [{ pid, parent, bytes, cpuMs }];
     });
 }
 /** A listed row with its memory in bytes, from the lister's unit (KB for `ps`). */
@@ -167,16 +230,18 @@ export function parseMeminfoCommit(text) {
     return usedKb === undefined || limitKb === undefined || limitKb === 0 ? undefined : { usedMb: Math.round(usedKb / 1024), limitMb: Math.round(limitKb / 1024) };
 }
 /**
- * Win32_Process lists every process with its parent, working set, start and private bytes (`PrivatePageCount`, in
- * bytes despite its name); `ps` prints the resident set in KB and has no column for what a process committed.
+ * Win32_Process lists every process with its parent, working set, start, private bytes (`PrivatePageCount`, in bytes
+ * despite its name) and CPU time (KernelModeTime plus UserModeTime, in 100 ns units); `ps` prints the resident set in
+ * KB and the CPU time, and has no column for what a process committed or when it started.
  */
 function listCommand(platform) {
     if (platform === 'win32') {
         const started = '$(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 })';
-        const script = `Get-CimInstance Win32_Process | ForEach-Object { '{0},{1},{2},{3},{4}' -f $_.ProcessId,$_.ParentProcessId,$_.WorkingSetSize,${started},$_.PrivatePageCount }`;
-        return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command', script], bytesPerUnit: 1 };
+        const cpu = '[long][math]::Floor(([double]$_.KernelModeTime + [double]$_.UserModeTime) / 10000)';
+        const script = `Get-CimInstance Win32_Process | ForEach-Object { '{0},{1},{2},{3},{4},{5}' -f $_.ProcessId,$_.ParentProcessId,$_.WorkingSetSize,${started},$_.PrivatePageCount,${cpu} }`;
+        return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command', script], rows: parseProcessRows };
     }
-    return { file: 'ps', args: ['-A', '-o', 'pid=,ppid=,rss='], bytesPerUnit: 1024 };
+    return { file: 'ps', args: ['-A', '-o', 'pid=,ppid=,rss=,time='], rows: (stdout) => parsePsRows(stdout).map((row) => inBytes(row, 1024)) };
 }
 /** A `<memory> <name>` or `<memory>,<name>` line of a named process list. */
 const HOLDER_LINE = /^\s*(\d+)(?:,|\s+)(.*\S)\s*$/;
@@ -325,7 +390,7 @@ export function freeMbOf(platform, run, nodeFreeBytes) {
  * started are left out, so a watch does not count its own sampling.
  */
 export function nodeMemoryProbe(platform, run = nodeRunSync) {
-    const { file, args, bytesPerUnit } = listCommand(platform);
+    const { file, args, rows: rowsOf } = listCommand(platform);
     return {
         freeMb: () => freeMbOf(platform, run, freemem),
         totalMb: () => Math.round(totalmem() / MB),
@@ -335,7 +400,7 @@ export function nodeMemoryProbe(platform, run = nodeRunSync) {
                     resolve(undefined);
                     return;
                 }
-                const rows = parseProcessRows(stdout).map((row) => inBytes(row, bytesPerUnit));
+                const rows = rowsOf(stdout);
                 const own = new Set(lister.pid === undefined ? [] : treeOf(lister.pid, rows).map((row) => row.pid));
                 resolve(rows.filter((row) => !own.has(row.pid)));
             });

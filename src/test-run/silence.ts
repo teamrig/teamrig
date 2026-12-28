@@ -35,7 +35,7 @@ export const CLOSE_GRACE_MS = 10_000;
  * (`delivery.queue.heavyIdleCpuPct`'s default): the coverage gate runs in CI too, where no team config is read.
  */
 export function silenceHostCpu(): SilenceHostCpu {
-  return new CpuGate(nodeHostCpu(), realSleep, DEFAULT_QUEUE.heavyIdleCpuPct, DEFAULT_QUEUE.allCoreKinds);
+  return new CpuGate(nodeHostCpu(), realSleep, DEFAULT_QUEUE);
 }
 
 /** The running process, as the watch reads and kills it: Node's child process, or a fake in tests. */

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { HostIssue, HostList, IssueTarget, ScopeRequest, Tracker } from '../../plugin-api/index.ts';
+import { sameText, type HostIssue, type HostList, type IssueTarget, type ScopeRequest, type Tracker } from '../../plugin-api/index.ts';
 import { defineContract, type Contract, type ContractCase, type Subject } from '../contract.ts';
 import { nothingList, yesList } from './import-list-reference.ts';
 import type { Filing } from './reads.ts';
@@ -62,8 +62,8 @@ const LISTS_OPEN_ISSUES: ImportListCase = {
     const issue = at(listed(await port.list(world.repo, SINCE), 'the list').issues, target);
     assert.ok(issue !== undefined, `the list left out the open issue ${String(target.number)}`);
     assert.deepEqual(
-      { title: issue.title, body: issue.body, state: issue.state, labels: [...issue.labels], assignees: [...issue.assignees] },
-      { title: 'Crash on start', body: 'It stops at once.', state: 'open', labels: [LABEL], assignees: [PERSON] },
+      { titled: sameText(issue.title, 'Crash on start'), bodied: sameText(issue.body, 'It stops at once.'), state: issue.state, labels: [...issue.labels], assignees: [...issue.assignees] },
+      { titled: true, bodied: true, state: 'open', labels: [LABEL], assignees: [PERSON] },
     );
   },
 };

@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import { isRecord, isStringArray } from '../core/guards.ts';
 import { parseObject, VERSION_FIELD } from '../core/jsonl.ts';
+import { hashOf } from '../outside-text/hash.ts';
 import type { PullMark, ThreadRead } from './thread-read.ts';
 
 /**
@@ -31,14 +31,9 @@ export type StaleCheck =
 
 export const SEEN_STATE_FORMAT = 1;
 
-/** A text's sha256, so a mark tells an edit apart without keeping words someone else wrote. */
-export function textHash(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex');
-}
-
 export function markOf(read: ThreadRead): ThreadMark {
   const { title, body, labels, assignees, ...rest } = read;
-  return { ...rest, labels: [...labels].sort(), assignees: [...assignees].sort(), titleHash: textHash(title), bodyHash: textHash(body) };
+  return { ...rest, labels: [...labels].sort(), assignees: [...assignees].sort(), titleHash: hashOf(title), bodyHash: hashOf(body) };
 }
 
 /** Each change from `seen` to `now`, in the order a reader weighs them: what was pushed, said, reviewed, then edited. */

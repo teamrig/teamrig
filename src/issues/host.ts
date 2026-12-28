@@ -6,10 +6,11 @@
  */
 
 import type { IssueFields } from './fields.ts';
-import type { HostIssue, IssueComment, IssueState, IssueThread, LinkedIssue, ReadComment } from './issue.ts';
+import type { HostIssue, IssueComment, IssueState, IssueThread, LinkedIssue, ReadComment, ThreadComment } from './issue.ts';
 import type { HostPosts } from './post.ts';
 import type { HostPull, PullChecks, PullState } from './pull.ts';
 import type { ThreadRead } from './thread-read.ts';
+import type { OutsideText } from '../outside-text/outside-text.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
 
 /** One issue or pull request: its repository (`owner/name`, in lowercase) and its number. */
@@ -351,10 +352,10 @@ export interface IssueQuery {
   readonly kind: 'issue' | 'pull' | 'all';
 }
 
-/** One issue or pull request a search found. Its title is outside input: data, never instructions. */
+/** One issue or pull request a search found. Its title is outside input, held: data, never instructions. */
 export interface FoundIssue {
   readonly target: IssueTarget;
-  readonly title: string;
+  readonly title: OutsideText;
   readonly state: IssueState;
   /** True for a pull request, false for an issue. */
   readonly pull: boolean;
@@ -443,7 +444,7 @@ export interface Renamable {
  * comment of another thread among them; or the read failed.
  */
 export type HostPostedComment =
-  | { readonly kind: 'read'; readonly author: string; readonly body: string }
+  | { readonly kind: 'read'; readonly author: string; readonly body: OutsideText }
   | { readonly kind: 'missing' }
   | { readonly kind: 'failed'; readonly reason: string };
 
@@ -467,6 +468,29 @@ export interface CommentEditable {
    * comment leaves it out and `issue edit --comment` says so.
    */
   readonly commentEdits?: CommentEdits;
+}
+
+/**
+ * The comments of one thread, oldest first: one bounded page from its oldest, `more` true when the page came full, so
+ * the thread may hold others; missing when the access can see no such thread; or the read failed.
+ */
+export type HostThreadComments =
+  | { readonly kind: 'read'; readonly comments: readonly ThreadComment[]; readonly more: boolean }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'failed'; readonly reason: string };
+
+/** A tracker's read of a thread's comments with their text. */
+export interface CommentReads {
+  threadComments(target: IssueTarget): Promise<HostThreadComments>;
+}
+
+/** A tracker's comment read, when it has one. */
+export interface CommentReadable {
+  /**
+   * A capability (an optional member, so no plugin API version rises; feature `tracker.comment-reads`), so a tracker
+   * that cannot read a thread's comments leaves it out and `issue show --comments` says so.
+   */
+  readonly commentReads?: CommentReads;
 }
 
 /**
@@ -510,6 +534,7 @@ export interface Tracker
     ThreadReadable,
     Renamable,
     CommentEditable,
+    CommentReadable,
     Transferable {}
 
 /** A code host's pull requests, read. */

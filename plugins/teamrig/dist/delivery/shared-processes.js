@@ -2,40 +2,67 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { nodeFiles } from "../core/files.js";
 import { FileLock, realSleep, systemClock } from "../core/lock.js";
-import { parseProcessRows, watchMemory } from "./memory.js";
-/** The host's last process list, in the kit home beside the host lock, shared by every queued step's memory watch. */
-export const PROCESS_SAMPLE_FILE = 'process-sample.txt';
+import { watchMemory } from "./memory.js";
+/**
+ * The host's last process list, in the kit home beside the host lock, shared by every queued step's memory watch. Its
+ * second format (T7734), apart from the first's `process-sample.txt`: every teamrig version on a host reads the one
+ * sample by position, and a `ps` row has no start or commit to place its CPU time after, so the columns moved to a new
+ * file that an older version never reads, which keeps its own.
+ */
+export const PROCESS_SAMPLE_FILE = 'process-sample-v2.txt';
 /** The claim a step holds while it lists the processes for the others, beside the sample. */
-export const PROCESS_SAMPLE_CLAIM_FILE = 'process-sample.claim';
+export const PROCESS_SAMPLE_CLAIM_FILE = 'process-sample-v2.claim';
+/** What a sample writes for a number its lister does not give. */
+const UNKNOWN_CELL = '-';
 /**
  * How many sampling intervals old a sample may be and still stand in while another step lists: past it, a step lists
  * on its own rather than measure from a list that may predate its whole tree.
  */
 const STAND_IN_INTERVALS = 3;
-/** A sample as written: a `taken <ms>` line, then a `<pid>,<parent>,<bytes>[,<started ms>[,<committed bytes>]]` line per process. */
+/**
+ * A sample as written: a `taken <ms>` line, then a `<pid>,<parent>,<bytes>,<started ms>,<committed bytes>,<cpu ms>`
+ * line per process, `-` for a number its lister does not give.
+ */
 export function sampleText(takenAt, rows) {
-    const lines = rows.map((row) => {
-        const cells = [row.pid, row.parent, row.bytes];
-        if (row.committed !== undefined) {
-            // Only Windows tells what a process committed, and it always tells the start too (0 when it has none).
-            cells.push(row.startedMs ?? 0, row.committed);
-        }
-        else if (row.startedMs !== undefined) {
-            cells.push(row.startedMs);
-        }
-        return cells.join(',');
-    });
+    const cell = (value) => (value === undefined ? UNKNOWN_CELL : String(value));
+    const lines = rows.map((row) => [row.pid, row.parent, row.bytes, cell(row.startedMs), cell(row.committed), cell(row.cpuMs)].join(','));
     return [`taken ${takenAt}`, ...lines, ''].join('\n');
 }
-/** A sample read back: when it was taken and its rows; undefined when its first line names no time. */
+/** A whole number cell of a sample line; `-` is unknown (null), anything else is damage (undefined). */
+function sampleCell(text) {
+    if (text === UNKNOWN_CELL) {
+        return null;
+    }
+    const value = Number(text);
+    return text !== '' && Number.isSafeInteger(value) ? value : undefined;
+}
+/** A sample line's row; undefined when it is not six cells with a known pid, parent and bytes. */
+function sampleRowOf(line) {
+    const cells = line.trim().split(',').map(sampleCell);
+    if (cells.length !== 6 || cells.includes(undefined)) {
+        return undefined;
+    }
+    const [pid, parent, bytes, startedMs, committed, cpuMs] = cells.map((cell) => (cell === null ? undefined : cell));
+    if (pid === undefined || parent === undefined || bytes === undefined) {
+        return undefined;
+    }
+    return {
+        pid,
+        parent,
+        bytes,
+        ...(startedMs === undefined ? {} : { startedMs }),
+        ...(committed === undefined ? {} : { committed }),
+        ...(cpuMs === undefined ? {} : { cpuMs }),
+    };
+}
+/** A sample read back: when it was taken and its rows, a damaged line left out; undefined when its first line names no time. */
 export function parseSample(text) {
-    const newline = text.indexOf('\n');
-    const first = newline === -1 ? text : text.slice(0, newline);
-    const match = /^taken (\d+)\r?$/.exec(first);
+    const [first = '', ...lines] = text.split(/\r?\n/);
+    const match = /^taken (\d+)$/.exec(first);
     if (match?.[1] === undefined) {
         return undefined;
     }
-    return { takenAt: Number(match[1]), rows: parseProcessRows(newline === -1 ? '' : text.slice(newline + 1)) };
+    return { takenAt: Number(match[1]), rows: lines.flatMap((line) => sampleRowOf(line) ?? []) };
 }
 /**
  * The host's processes as every queued step's memory watch reads them, listed once per `maxAgeMs` for the whole host

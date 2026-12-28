@@ -36,7 +36,7 @@ export { MODELS_CONTRACT, nothingModels, yesModels, type ModelsCase, type Models
 export { STEPS_CONTRACT, nothingSteps, yesSteps, type StepsCase, type StepsSubject, type StepsWorld } from './host/steps.ts';
 export { TRACKER_CONTRACT, type TrackerCase, type TrackerPort, type TrackerSubject, type TrackerWorld, type WorldIssue } from './connector/tracker.ts';
 export { nothingTracker, referenceTracker, TRACKER_WRITES, yesTracker, type TrackerOptions, type TrackerWrite } from './connector/reference.ts';
-export { TRACKER_READS_CONTRACT, type Filing, type TrackerReadsCase, type TrackerReadsPort, type TrackerReadsSubject, type TrackerReadsWorld } from './connector/reads.ts';
+export { TRACKER_READS_CONTRACT, type Filing, type Remark, type TrackerReadsCase, type TrackerReadsPort, type TrackerReadsSubject, type TrackerReadsWorld } from './connector/reads.ts';
 export { nothingReads, READS_LIES, referenceReads, yesReads, type ReadsLie, type ReadsOptions } from './connector/reads-reference.ts';
 export { IMPORT_LIST_CONTRACT, type ImportListCase, type ImportListPort, type ImportListSubject, type ImportListWorld, type Listing } from './connector/import-list.ts';
 export { LIST_LIES, nothingList, referenceList, yesList, type ListLie, type ListOptions } from './connector/import-list-reference.ts';

@@ -14,10 +14,10 @@ A cell reads:
 
 The AI CLIs a session runs in.
 
-- Claude Code (`claude-code`), built on plugin API 2.0.0
-- Codex CLI (`codex-cli`), built on plugin API 2.0.0
-- Antigravity CLI (`antigravity-cli`), built on plugin API 2.0.0
-- OpenCode (`opencode`), built on plugin API 2.0.0
+- Claude Code (`claude-code`), built on plugin API 3.0.0
+- Codex CLI (`codex-cli`), built on plugin API 3.0.0
+- Antigravity CLI (`antigravity-cli`), built on plugin API 3.0.0
+- OpenCode (`opencode`), built on plugin API 3.0.0
 
 ### rules
 
@@ -159,9 +159,9 @@ The AI CLIs a session runs in.
 
 The outside tools holding a team's issues (the `tracker` rows) or its code and pull requests (the `codehost` rows).
 
-- GitHub (`github`), built on plugin API 2.0.0
-- Jira (`jira`), built on plugin API 2.0.0
-- Local (`local`), built on plugin API 2.0.0
+- GitHub (`github`), built on plugin API 3.0.0
+- Jira (`jira`), built on plugin API 3.0.0
+- Local (`local`), built on plugin API 3.0.0
 
 ### tracker
 
@@ -170,6 +170,7 @@ The outside tools holding a team's issues (the `tracker` rows) or its code and p
 | `tracker.issue-import` | a task per open issue, kept in step with it (`issue sync`) | supported, proved on [windows](proofs/github.md#trackerissue-import); unproved on linux, macos | partial (missing: a description's formatting, and the reporter's tie to the project), built, not proven live | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
 | `tracker.issue-read` | one issue read as it is now: its title, body, state, labels and assignees (`issue show`) | supported, built, not proven live | partial (missing: a description's formatting), built, not proven live | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
 | `tracker.thread-read` | a thread read whole and marked, so each write first checks no one changed it (`issue read`) | supported, built, not proven live | unsupported: the Jira connector does not read an issue whole for the stale-write check yet | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
+| `tracker.comment-reads` | a thread's comments read with their text, oldest first (`issue show --comments`) | supported, built, not proven live | partial (missing: a comment's formatting), built, not proven live | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
 | `tracker.accept-label` | an outsider's issue is taken once one of the team's people labels it accepted | supported, built, not proven live | unsupported: the Jira connector does not read who put a label on an issue yet, so the accept label takes no issue | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
 | `tracker.watch` | a look for changes every few seconds, a sync only after one (`issue watch`) | supported, proved on [windows](proofs/github.md#trackerwatch); unproved on linux, macos | partial (missing: a free look for a change), built, not proven live | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
 | `tracker.issue-open` | opening a task's issue with its labels (`add --issue`, `issue migrate`) | supported, built, not proven live | partial (missing: Markdown, and a type chosen for one issue), built, not proven live | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
@@ -219,14 +220,14 @@ The outside tools holding a team's issues (the `tracker` rows) or its code and p
 
 The programs whose panes the sessions run in.
 
-- tmux (`tmux`), built on plugin API 2.0.0
-- Windows Terminal (`windows-terminal`), built on plugin API 2.0.0
-- macOS Terminal (`macos-terminal`), built on plugin API 2.0.0
-- iTerm2 (`iterm2`), built on plugin API 2.0.0
-- GNOME Terminal (`gnome-terminal`), built on plugin API 2.0.0
-- Konsole (`konsole`), built on plugin API 2.0.0
-- x-terminal-emulator (`x-terminal-emulator`), built on plugin API 2.0.0
-- headless (`headless`), built on plugin API 2.0.0
+- tmux (`tmux`), built on plugin API 3.0.0
+- Windows Terminal (`windows-terminal`), built on plugin API 3.0.0
+- macOS Terminal (`macos-terminal`), built on plugin API 3.0.0
+- iTerm2 (`iterm2`), built on plugin API 3.0.0
+- GNOME Terminal (`gnome-terminal`), built on plugin API 3.0.0
+- Konsole (`konsole`), built on plugin API 3.0.0
+- x-terminal-emulator (`x-terminal-emulator`), built on plugin API 3.0.0
+- headless (`headless`), built on plugin API 3.0.0
 
 ### pane
 

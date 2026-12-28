@@ -4,6 +4,7 @@ import { refusalOf, takeWhenClear } from "../delivery/clearance.js";
 import { underLock } from "../delivery/host-lock.js";
 import { appendDeploy } from "../delivery/ledger.js";
 import { lineRequest, processRequest } from "../delivery/process-request.js";
+import { startIdleOf } from "../delivery/cpu.js";
 import { NOT_STARTED_EXIT, recordQueuedStep, recordRefusal } from "../delivery/recorded-step.js";
 import { sayingWaits, WaitLog } from "../delivery/wait-log.js";
 import { pipelineFrozenRefusal } from "../delivery/pipeline-freezes.js";
@@ -349,7 +350,7 @@ export async function deployRepo(setup, ports, request) {
         const { tag } = view;
         const startedAt = new Date(ports.clock.now()).toISOString();
         ports.say(`clear; pulling ${plural(pending.commits.length, 'commit')} (${pending.range}) into ${repo.main}`);
-        const run = await recordQueuedStep(ports, setup, { session: request.session, kind: 'deploy', what: `deploy ${repo.name} ${pending.range}`, ...waits.end() }, () => pullAndDeploy(setup, ports, request, repo, pending, tag, clearance.lock), runExitCode);
+        const run = await recordQueuedStep(ports, setup, { session: request.session, kind: 'deploy', what: `deploy ${repo.name} ${pending.range}`, ...waits.end(), ...startIdleOf(clearance) }, () => pullAndDeploy(setup, ports, request, repo, pending, tag, clearance.lock), runExitCode);
         return await settle(setup, ports, request, repo, pending, tag, startedAt, run);
     }
     finally {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { testHostIssue } from '../testing/host-issue.ts';
+import { testHostIssue, type GivenIssue } from '../testing/host-issue.ts';
 import { CLAIM_DAYS, CLAIMS_PER_DAY, claimCandidates, claimKey, formatClaims, isClaim, parseClaims, planClaims } from './claim.ts';
 import type { Claim, ClaimPass, ClaimPlan } from './claim.ts';
 import type { HostIssue, ReadComment } from './issue.ts';
@@ -16,7 +16,7 @@ function claimComment(overrides: Partial<ReadComment> = {}): ReadComment {
   return { at: new Date(NOW - 1_000).toISOString(), login: 'ada', authorAssociation: 'NONE', authorKind: 'User', claims: true, ...overrides };
 }
 
-function issue(number: number, overrides: Partial<HostIssue> = {}): HostIssue {
+function issue(number: number, overrides: Partial<GivenIssue> = {}): HostIssue {
   return testHostIssue(number, overrides);
 }
 
@@ -26,7 +26,7 @@ interface Commented {
   readonly comments: readonly ReadComment[];
 }
 
-function commented(number: number, comments: readonly ReadComment[], overrides: Partial<HostIssue> = {}): Commented {
+function commented(number: number, comments: readonly ReadComment[], overrides: Partial<GivenIssue> = {}): Commented {
   return { issue: issue(number, { ...overrides, comments }), comments };
 }
 
@@ -140,7 +140,7 @@ describe('planClaims', () => {
 
   it('claims an outsider issue only once someone else accepted it', () => {
     const outsider = { authorAssociation: 'NONE', author: 'stranger' };
-    const acceptedBy = (actor: string): Partial<HostIssue> => ({
+    const acceptedBy = (actor: string): Partial<GivenIssue> => ({
       ...outsider,
       labels: [ACCEPT],
       labelEvents: [{ label: ACCEPT, at: new Date(NOW - DAY).toISOString(), actor, actorKind: 'User' }],

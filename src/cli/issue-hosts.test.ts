@@ -64,9 +64,12 @@ function onlyDeps(given: readonly ConnectorDeps[]): ConnectorDeps {
   return deps;
 }
 
+/** The name of the tracker an adapter here builds: the command gets it with its reads checked, so a spec knows it by name. */
+const BUILT = 'the tracker the adapter built';
+
 function bothPorts(): Required<Pick<ConnectorPorts, 'tracker' | 'codeHost'>> {
   const fake = new FakeIssueHost();
-  return { tracker: trackerOnly(fake), codeHost: codeHostOnly(fake) };
+  return { tracker: { ...trackerOnly(fake), name: BUILT }, codeHost: codeHostOnly(fake) };
 }
 
 describe('hostsOf', () => {
@@ -74,7 +77,7 @@ describe('hostsOf', () => {
     const ports = bothPorts();
     const { load } = serving(ports);
     const hosts = await hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, load);
-    assert.equal(hosts.tracker, ports.tracker);
+    assert.equal(hosts.tracker.name, BUILT);
     assert.equal(hosts.codeHost, ports.codeHost);
   });
 
@@ -159,12 +162,12 @@ describe('trackerOf', () => {
   it('gives the tracker of an adapter that builds no code host, as Jira does (T4912)', async () => {
     const { tracker } = bothPorts();
     const got = await trackerOf(JIRA, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, serving({ tracker }).load);
-    assert.equal(got, tracker);
+    assert.equal(got.name, BUILT);
   });
 
   it('gives the tracker of an adapter that builds both ports (T4912)', async () => {
-    const ports = bothPorts();
-    assert.equal(await trackerOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, serving(ports).load), ports.tracker);
+    const got = await trackerOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, serving(bothPorts()).load);
+    assert.equal(got.name, BUILT);
   });
 
   it('fails, naming the connector, when its adapter builds no tracker (T4912)', async () => {
@@ -215,7 +218,9 @@ describe('trackerPortsOf', () => {
   it('gives the tracker, the places and the refs the adapter builds (T4912)', async () => {
     const { tracker } = bothPorts();
     const got = await trackerPortsOf(JIRA, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, serving({ tracker, targets: ['acme.atlassian.net/eng'], refs: NO_REFS }).load);
-    assert.deepEqual(got, { tracker, targets: ['acme.atlassian.net/eng'], refs: NO_REFS });
+    assert.equal(got.tracker.name, BUILT);
+    assert.deepEqual(got.targets, ['acme.atlassian.net/eng']);
+    assert.equal(got.refs, NO_REFS);
   });
 
   it('gives no place when the adapter names none (T4912)', async () => {
@@ -236,6 +241,38 @@ describe('trackerPortsOf', () => {
     const got = await trackerPortsOf(JIRA, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: { jira: { site: 'acme', projects: ['ENG'] } } });
     assert.equal(got.tracker.name, 'Jira');
     assert.equal(got.targets.length, 1);
+  });
+});
+
+/** A thread's address, for a read whose answer the adapter below fixes. */
+const TARGET = { repo: 'acme/web', number: 12 };
+
+/** A loader of an adapter built with no types, as one from outside teamrig may be: the loader reads any module. */
+function untyped(tracker: unknown): ConnectorLoader {
+  return (id) => loadConnector(id, () => Promise.resolve({ default: { declaration: connectorDeclarationData({ id }), configure: () => () => ({ tracker }) } }));
+}
+
+describe('a tracker whose adapter did not hold a text it read (T7893)', () => {
+  const answers = {
+    name: 'Loose',
+    list: () => Promise.resolve({ kind: 'listed', issues: [{ title: 'bare words' }], notes: [] }),
+  };
+
+  it('gives a failed read from every way a command gets it', async () => {
+    const load = untyped(answers);
+    const both: ConnectorLoader = (id) =>
+      loadConnector(id, () => Promise.resolve({ default: { declaration: connectorDeclarationData({ id }), configure: () => () => ({ tracker: answers, codeHost: codeHostOnly(new FakeIssueHost()), refs: NO_REFS }) } }));
+    const trackers = [
+      await trackerOf(JIRA, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, load),
+      (await hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, both)).tracker,
+      (await trackerPortsOf(JIRA, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, both)).tracker,
+    ];
+    for (const tracker of trackers) {
+      assert.deepEqual(await tracker.list(TARGET.repo, '2026-12-01'), {
+        kind: 'failed',
+        reason: "the Loose connector gave an issue's title it did not hold: it must pass each text it reads through outsideText",
+      });
+    }
   });
 });
 

@@ -2,7 +2,8 @@ import type { TimeZone } from '../../core/zone.ts';
 import { holderText, isHeavyShare, sharesCount, type HostShare, type LockState, type LockWaiter } from '../../delivery/host-lock.ts';
 import { parseLedger, type LedgerRecord, type RefusalRecord } from '../../delivery/ledger.ts';
 import { hostFloorMb, tabsText } from '../../delivery/memory-gate.ts';
-import { holdersText, treeMb, type HostMemory, type ProcessRow } from '../../delivery/memory.ts';
+import { CPU_READ_GAP_MS, idlePctBetween } from '../../delivery/cpu.ts';
+import { holdersText, treeCpuDeltaMs, treeMb, type HostMemory, type ProcessRow } from '../../delivery/memory.ts';
 import type { FollowWaiter } from '../../delivery/follow-waits.ts';
 import { deliveryPlaces } from '../../delivery/places.ts';
 import { liveFreezes, parsePipelineFreezes, pipelineFreezeText, type HolderAlive } from '../../delivery/pipeline-freezes.ts';
@@ -40,11 +41,57 @@ interface HostHolds {
   readonly tabs: readonly TabHold[];
 }
 
-async function hostLines(memory: HostMemory, floorMb: number, { shares, tabs }: HostHolds, pids: readonly number[], rows: readonly ProcessRow[] | undefined): Promise<string[]> {
+/**
+ * What the host's CPU did over one gap of `CPU_READ_GAP_MS`: the share of its CPU time idle (undefined when it did not
+ * move), and the CPU time the running steps' trees used (undefined when the host lists no processes or no CPU time).
+ */
+interface CpuSpan {
+  readonly idlePct: number | undefined;
+  readonly treesMs: number | undefined;
+}
+
+/** The CPU time the trees of `pids` used from the list `before` to `after`; undefined when either is unknown. */
+function treesCpuMs(pids: readonly number[], before: readonly ProcessRow[] | undefined, after: readonly ProcessRow[] | undefined): number | undefined {
+  if (before === undefined || after === undefined) {
+    return undefined;
+  }
+  let total = 0;
+  for (const pid of pids) {
+    const ms = treeCpuDeltaMs(pid, before, after);
+    if (ms === undefined) {
+      return undefined;
+    }
+    total += ms;
+  }
+  return total;
+}
+
+/**
+ * Reads the host's CPU time, and its processes while steps run, then again `CPU_READ_GAP_MS` later: a test run fans
+ * out over every core in bursts, so one read alone shows no share. The rows are the second list's.
+ */
+async function readCpuSpan(runtime: CliRuntime, pids: readonly number[]): Promise<{ readonly span: CpuSpan; readonly rows: readonly ProcessRow[] | undefined }> {
+  const cpuBefore = runtime.cpu.times();
+  const rowsBefore = pids.length === 0 ? [] : await runtime.memory.processes();
+  await runtime.sleep(CPU_READ_GAP_MS);
+  const cpuAfter = runtime.cpu.times();
+  const rows = pids.length === 0 ? [] : await runtime.memory.processes();
+  return { rows, span: { idlePct: idlePctBetween(cpuBefore, cpuAfter), treesMs: treesCpuMs(pids, rowsBefore, rows) } };
+}
+
+/** CPU time over the read gap as the cores it kept busy, to a tenth (`3.2 cores`). */
+function coresText(ms: number): string {
+  return `${(ms / CPU_READ_GAP_MS).toFixed(1)} cores`;
+}
+
+async function hostLines(memory: HostMemory, floorMb: number, { shares, tabs }: HostHolds, pids: readonly number[], rows: readonly ProcessRow[] | undefined, span: CpuSpan): Promise<string[]> {
   const hostMb = memory.totalMb();
   const keptMb = hostFloorMb(floorMb, hostMb);
   const kept = keptMb < floorMb ? `${keptMb} MB kept free (an eighth of the host, under delivery.queue.memoryFloorMb's ${floorMb})` : `${floorMb} MB kept free (delivery.queue.memoryFloorMb)`;
   const parts = [`${memory.freeMb()} MB free of ${hostMb} MB, ${kept}`];
+  if (span.idlePct !== undefined) {
+    parts.push(`CPU ${span.idlePct}% idle`);
+  }
   const commit = await memory.commit();
   if (commit !== undefined) {
     parts.push(`commit charge ${commit.usedMb} of ${commit.limitMb} MB`);
@@ -58,7 +105,7 @@ async function hostLines(memory: HostMemory, floorMb: number, { shares, tabs }: 
     parts.push(`${heldMb} MB held for ${tabsText(tabs.length)} still loading (${tabs.map((tab) => `${tab.team}/${tab.session}`).join(', ')})`);
   }
   if (pids.length > 0) {
-    parts.push(rows === undefined ? "the running steps' trees unknown (the host lists no processes)" : `the running steps' trees use ${pids.reduce((total, pid) => total + treeMb(pid, rows), 0)} MB`);
+    parts.push(rows === undefined ? "the running steps' trees unknown (the host lists no processes)" : `the running steps' trees use ${pids.reduce((total, pid) => total + treeMb(pid, rows), 0)} MB${span.treesMs === undefined ? '' : `, ${coresText(span.treesMs)}`}`);
   }
   const holders = await memory.holders();
   const named = holders === undefined ? undefined : holdersText(holders);
@@ -134,8 +181,9 @@ function refusalLine(record: RefusalRecord, zone: TimeZone): string {
 
 /**
  * `teamrig pipeline`: the host's steps now, in one read, taking and removing nothing. HOST: free memory, RAM and the
- * floor, the commit charge, the MB held for the steps sharing the host (by kind: heavy, small) and for the tabs still
- * loading (each named by its team and session), what the running steps' process trees use, and the programs holding
+ * floor, the share of CPU idle over `CPU_READ_GAP_MS` (T7734), the commit charge, the MB held for the steps sharing the host (by kind: heavy, small) and for the tabs still
+ * loading (each named by its team and session), what the running steps' process trees use (MB, and the cores
+ * their CPU time over the same gap kept busy, where the host lists it), and the programs holding
  * the most memory. FROZEN: the pipeline freezes not yet ended (`teamrig pipeline freeze`), each marked when it holds
  * now. RUNNING: the lock's holder and each step sharing the
  * host (a heavy one named so), with its run time, the MB held for it and what its tree uses. WAITING: the line in the
@@ -156,11 +204,11 @@ export async function pipeline(_args: ParsedArgs, runtime: CliRuntime): Promise<
   const shares = await lock.shares();
   const tabs = await new TabHolds(tabHoldsDir(places.hostLock), runtime).held();
   const pids = runningPids(state, shares);
-  const rows = pids.length === 0 ? [] : await runtime.memory.processes();
+  const { rows, span } = await readCpuSpan(runtime, pids);
   const line = await lock.line();
   const refused = parseLedger((await runtime.files.read(places.ledger)) ?? '').filter((record) => isRecentRefusal(record, nowMs - REFUSED_SPAN_MS));
   const lines = [
-    ...(await hostLines(runtime.memory, delivery.queue.memoryFloorMb, { shares, tabs }, pids, rows)),
+    ...(await hostLines(runtime.memory, delivery.queue.memoryFloorMb, { shares, tabs }, pids, rows, span)),
     ...frozenLines(await runtime.files.read(places.pipelineFreezes), places.pipelineFreezes, nowMs, zone, (pid) => runtime.sessionProcesses.alive(pid)),
     ...runningLines(state, shares, rows, nowMs, zone),
     `WAITING ${line.length === 0 ? 'none' : line.length}`,

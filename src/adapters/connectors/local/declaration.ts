@@ -4,7 +4,7 @@ import type { ConnectorDeclaration, Support } from '../../../plugin-api/index.ts
 const NONE: Support = { kind: 'unsupported', notice: 'the local connector keeps tasks in the register: it has no outside tracker or code host' };
 
 export const declaration: ConnectorDeclaration = {
-  apiVersion: '2.0.0',
+  apiVersion: '3.0.0',
   id: 'local',
   name: 'Local',
   kinds: ['tracker'],
@@ -14,6 +14,7 @@ export const declaration: ConnectorDeclaration = {
     'tracker.issue-import': NONE,
     'tracker.issue-read': NONE,
     'tracker.thread-read': NONE,
+    'tracker.comment-reads': NONE,
     'tracker.accept-label': NONE,
     'tracker.watch': NONE,
     'tracker.issue-open': NONE,

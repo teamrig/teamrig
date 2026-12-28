@@ -166,11 +166,12 @@ export function isPullRead(args) {
     const repo = PULL_PATH.exec(args[1] ?? '')?.[1];
     return args.length === 4 && args[0] === 'api' && repo !== undefined && REPO_NAME.test(repo) && args[2] === '-X' && args[3] === 'GET';
 }
-/** The comments one read of an issue's new comments gives at most, oldest first: the first claim among them wins. */
+/** The comments one read of an issue's comments gives at most, oldest first: the first claim among them wins. */
 export const COMMENTS_PAGE = 30;
 /**
  * The command line that reads the comments of one issue updated at or after `since` (an ISO time), oldest first, at
- * most COMMENTS_PAGE: the only read of comment text, which the claim pass matches and drops (host.ts).
+ * most COMMENTS_PAGE. The claim pass matches each text and drops it; `issue show --comments` reads from the first
+ * comment on and keeps each text held as outside text (host.ts).
  */
 export function commentsReadArgs(target, since) {
     return ['api', `repos/${target.repo}/issues/${target.number}/comments`, '-X', 'GET', RAW_FIELD, `since=${since}`, RAW_FIELD, `per_page=${COMMENTS_PAGE}`];
@@ -407,7 +408,7 @@ export function isIssueSearch(args) {
 }
 /**
  * True for `gh api repos/<owner>/<name>/issues/<number>/comments -X GET -f since=<ISO time> -f per_page=30` and
- * nothing more: one page of one issue's newest comments. Another field (which gh sends as a query), page size,
+ * nothing more: one page of one issue's comments, oldest first. Another field (which gh sends as a query), page size,
  * `--paginate` or method is refused, so the read stays one bounded page.
  */
 export function isCommentsRead(args) {

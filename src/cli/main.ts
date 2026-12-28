@@ -3,7 +3,7 @@ import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 import { isServedHook } from '../serve/hook-client.ts';
 import { nodeAskServe } from '../serve/hook-client-node.ts';
-import { exitHook, isHookRun } from './hook-exit.ts';
+import { endsOnceAnswered, exitOnceFlushed } from './hook-exit.ts';
 import { ignoreClosedPipe, processOutput } from './closed-pipe.ts';
 import { nodeEntryParts } from './entry-host.ts';
 import { routeEntry } from './entry-route.ts';
@@ -30,7 +30,7 @@ const code = await routeEntry(
     script: fileURLToPath(import.meta.url),
   }),
 );
-if (isHookRun(argv)) {
-  await exitHook(code, [process.stdout, process.stderr], process.exit);
+if (endsOnceAnswered(argv)) {
+  await exitOnceFlushed(code, [process.stdout, process.stderr], process.exit);
 }
 process.exitCode = code;

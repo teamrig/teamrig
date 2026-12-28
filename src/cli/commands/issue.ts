@@ -20,7 +20,10 @@ import { SeenStore, seenRef } from '../../issues/seen-store.ts';
 import { StaleGuardTracker } from '../../issues/stale-guard.ts';
 import { holderOf } from '../../issues/status-push.ts';
 import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
+import { textReadingOf } from '../../composition/outside-reader.ts';
 import { editIssueBody, editPostedComment, labelIssue, labelRefusal, postRefusal, reopenIssue, transferIssue, writeIssue, type IssueWrite, type ReopenWrite } from '../../issues/write.ts';
+import { shownLine } from '../../outside-text/gateway.ts';
+import { lengthOf } from '../../outside-text/outside-text.ts';
 import type { Task } from '../../register/fold.ts';
 import { publicIssueText, replacedRefNote } from '../../sync/migrate.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
@@ -522,17 +525,22 @@ function choiceOf<T extends string>(flags: Flags, flag: string, choices: readonl
 }
 
 /**
- * `issue show <owner/name#n>` (T4860): one issue or pull request of the team's repositories as its tracker holds it
- * now: state, kind, title, labels, assignees and body (issues/read.ts), all outside text printed so it cannot add
- * lines of its own. Exit 1 when the tracker shows no such item or the read failed, else 0.
+ * `issue show <owner/name#n> [--comments]` (T4860): one issue or pull request of the team's repositories as its
+ * tracker holds it now: state, kind, title, labels, assignees, author and body (issues/read.ts), all outside text
+ * printed so it cannot add lines of its own, with a flag for each thing an outsider's text hides, offers or presses
+ * for; `--comments` adds the thread's comments, read the same way. Exit 1 when the tracker shows no such item or a
+ * read failed, else 0.
  */
 export async function issueShow(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const target = targetOf(args);
-  const hosts = await hostsAfter(await checkedRepo(args, runtime, target.repo), runtime, undefined, 'read');
+  const checked = await checkedRepo(args, runtime, target.repo);
+  const hosts = await hostsAfter(checked, runtime, undefined, 'read');
   if (hosts === undefined) {
     return EXIT.ok;
   }
-  return (await showIssue(hosts.tracker, target, (line) => runtime.out.stdout(line))) === 'read' ? EXIT.ok : EXIT.failed;
+  const reading = textReadingOf(checked.config, runtime.shippedHosts);
+  const comments = args.switches.has('comments');
+  return (await showIssue(hosts.tracker, target, reading, (line) => runtime.out.stdout(line), comments)) === 'read' ? EXIT.ok : EXIT.failed;
 }
 
 /**
@@ -665,10 +673,10 @@ function readLines(target: IssueTarget, read: ThreadRead): string[] {
   const kind = read.pull === null ? 'issue' : 'pull request';
   const names = (list: readonly string[]): string => (list.length === 0 ? 'none' : list.map(plainLine).join(', '));
   return [
-    `READ ${targetText(target)}: ${kind}, ${read.state}, ${JSON.stringify(plainLine(read.title))}`,
+    `READ ${targetText(target)}: ${kind}, ${read.state}, ${JSON.stringify(shownLine(read.title))}`,
     `  labels: ${names(read.labels)}`,
     `  assignees: ${names(read.assignees)}`,
-    `  comments: ${read.comments}; body: ${read.body.length} characters`,
+    `  comments: ${read.comments}; body: ${lengthOf(read.body)} characters`,
     ...(read.pull === null
       ? []
       : [`  head ${read.pull.head.slice(0, 7)} on ${plainLine(read.pull.base)}: ${read.pull.commits} commits, ${read.pull.reviews} reviews, ${read.pull.reviewComments} review comments`]),

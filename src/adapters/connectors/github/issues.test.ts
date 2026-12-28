@@ -1,9 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ProgramOutputCapError, type HostIssue, type JsonRecord } from '../../../plugin-api/index.ts';
+import { outsideText, ProgramOutputCapError, type HostIssue, type JsonRecord } from '../../../plugin-api/index.ts';
 import { commentNode, FakeGh, ghIssue, labeledEvent, renamedEvent } from '../../../testing/fake-gh.ts';
+import { assertSameHeld } from '../../../testing/held-texts.ts';
+import { heldIssue, type GivenIssue } from '../../../testing/host-issue.ts';
 import { GH_PROGRAM, isIssueQuery, type GhRequest, type GhResult, type GhRunner } from './gh.ts';
-import { createdNumber, issuePageArgs, latestIssues, listIssues, parseIssuePage, readCommentsIn, readPullFilesIn, PULL_PATH_MAX, startFailureText, type IssueListRequest } from './issues.ts';
+import { createdNumber, issuePageArgs, latestIssues, listIssues, parseIssuePage, readCommentsIn, readPullFilesIn, PULL_PATH_MAX, startFailureText, threadCommentsIn, type IssueListRequest } from './issues.ts';
 import { closedPageArgs, openPageArgs } from './queries.ts';
 import type { RepoAccess } from './tokens.ts';
 
@@ -17,8 +19,8 @@ function spawnError(message: string, code: string): Error {
 }
 
 /** An issue of acme/web as read from what ghIssue gives when a test sets nothing. */
-function readIssue(number: number, overrides: Partial<HostIssue> = {}): HostIssue {
-  return {
+function readIssue(number: number, overrides: Partial<GivenIssue> = {}): HostIssue {
+  return heldIssue({
     repo: 'acme/web',
     number,
     title: `Issue ${number}`,
@@ -42,7 +44,7 @@ function readIssue(number: number, overrides: Partial<HostIssue> = {}): HostIssu
     linkedPulls: 0,
     ruled: undefined,
     ...overrides,
-  };
+  });
 }
 
 /** Issues 1 to `count` of acme/web, all open. */
@@ -113,7 +115,7 @@ describe('listIssues', () => {
     ]);
     const list = await listIssues(gh, TOKEN, OPEN);
     assert.equal(list.kind, 'listed');
-    assert.deepEqual(list.kind === 'listed' ? list.issues : [], [
+    assertSameHeld(list.kind === 'listed' ? list.issues : [], [
       readIssue(7, {
         createdAt: '2030-01-01T08:00:00Z',
         linkedPulls: 2,
@@ -147,7 +149,7 @@ describe('listIssues', () => {
       }),
       ghIssue('acme/web', 8, { state: 'CLOSED', stateReason: 'COMPLETED' }),
     ]);
-    assert.deepEqual(await listIssues(gh, TOKEN, OPEN), {
+    assertSameHeld(await listIssues(gh, TOKEN, OPEN), {
       kind: 'listed',
       issues: [
         readIssue(7, {
@@ -274,7 +276,7 @@ describe('listIssues', () => {
       ghIssue('acme/web', 10, { state: 'CLOSED', updatedAt: '2030-01-02T00:00:00Z', closedAt: '2029-12-25T00:00:00Z' }),
     ]);
     const list = await listIssues(gh, TOKEN, CLOSED);
-    assert.deepEqual(list.kind === 'listed' && list.issues, [
+    assertSameHeld(list.kind === 'listed' && list.issues, [
       readIssue(8, { state: 'closed', stateReason: 'COMPLETED', closedAt: '2030-01-01T00:00:00Z' }),
       readIssue(10, { state: 'closed', updatedAt: '2030-01-02T00:00:00Z', closedAt: '2029-12-25T00:00:00Z' }),
     ]);
@@ -408,7 +410,7 @@ describe('parseIssuePage', () => {
       'an issue',
     ];
     const read = { repo: 'cli/cli', url: 'https://github.com/cli/cli/issues/14704' };
-    assert.deepEqual(parseIssuePage(pageText(items, { hasNextPage: true, endCursor: 'Y3Vyc29yOjg=' }), { ...OPEN, repo: 'cli/cli' }), {
+    assertSameHeld(parseIssuePage(pageText(items, { hasNextPage: true, endCursor: 'Y3Vyc29yOjg=' }), { ...OPEN, repo: 'cli/cli' }), {
       kind: 'page',
       issues: [
         readIssue(14704, {
@@ -500,10 +502,33 @@ describe('readCommentsIn', () => {
   });
 });
 
+describe('threadCommentsIn', () => {
+  it("holds each comment's text and counts what GitHub listed, a comment without a time included", () => {
+    const stdout = JSON.stringify([
+      { created_at: '2030-01-01T09:00:00Z', author_association: 'NONE', user: { login: 'ada', type: 'User' }, body: 'It fails here too' },
+      { created_at: 'not a time', author_association: 'NONE', user: { login: 'eve', type: 'User' }, body: 'left out' },
+      { created_at: '2030-01-01T10:00:00Z', author_association: 'NONE', user: null },
+    ]);
+    assertSameHeld(threadCommentsIn(stdout), {
+      comments: [
+        { at: '2030-01-01T09:00:00Z', login: 'ada', authorAssociation: 'NONE', authorKind: 'User', body: outsideText('It fails here too') },
+        { at: '2030-01-01T10:00:00Z', login: '', authorAssociation: 'NONE', authorKind: '', body: outsideText('') },
+      ],
+      listed: 3,
+    });
+  });
+
+  it('reads no list from text that is not a JSON list', () => {
+    for (const stdout of ['', 'not json', '{"message":"Not Found"}']) {
+      assert.equal(threadCommentsIn(stdout), undefined, stdout);
+    }
+  });
+});
+
 describe('latestIssues', () => {
   it('keeps each issue once, the closed read winning over the earlier open one', () => {
     const closed = readIssue(2, { state: 'closed', stateReason: 'COMPLETED' });
-    assert.deepEqual(latestIssues([readIssue(1), readIssue(2)], [closed]), [readIssue(1), closed]);
+    assertSameHeld(latestIssues([readIssue(1), readIssue(2)], [closed]), [readIssue(1), closed]);
   });
 });
 

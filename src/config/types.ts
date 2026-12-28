@@ -1388,7 +1388,7 @@ export interface QueueConfig {
    * While a queued step runs, its process tree's memory and the host's free memory are sampled this often, for its
    * ledger record's `peakTreeMb`, `startFreeMb` and `lowFreeMb`, and for a killed step the host's free memory
    * (`endFreeMb`) and commit charge (`commitMb`, `commitLimitMb`) at the kill; 0 samples nothing and records none. The
-   * running steps of the host share one list of its processes per interval (`process-sample.txt` in the kit home), so
+   * running steps of the host share one list of its processes per interval (`process-sample-v2.txt` in the kit home), so
    * it is listed about once an interval however many steps run.
    */
   readonly memorySampleSeconds: number;
@@ -1444,9 +1444,17 @@ export interface QueueConfig {
   /**
    * In `pipeline` admission, a heavy queued step joins another heavy one already sharing the host only while at least
    * this % of the host's CPU time is idle (read over 2 seconds), as two test runs fanned out over every core slow each
-   * other until their time limits fire; a heavy step alone on the host never waits on CPU; 0 reads no CPU.
+   * other until their time limits fire; 0 reads no CPU, for busyIdleCpuPct too.
    */
   readonly heavyIdleCpuPct: number;
+  /**
+   * A small queued step, or a heavy one with no other heavy step beside it, waits while less than this % of the host's
+   * CPU time is idle (read over 2 seconds), whatever program keeps it busy, for cpuWaitMinutes at most; 0 turns this
+   * wait off.
+   */
+  readonly busyIdleCpuPct: number;
+  /** The longest the line waits on busyIdleCpuPct in all, counted from its first such wait; its steps then start on the busy host for 30 minutes without another. */
+  readonly cpuWaitMinutes: number;
   /**
    * The kinds of queued step (`teamrig queue --kind`) whose runner starts a worker per core, such as a test suite or a
    * push or merge running the local gate: in `pipeline` admission a heavy step of one of them waits while another

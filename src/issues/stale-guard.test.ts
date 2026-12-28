@@ -1,24 +1,30 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { FakeIssueHost } from '../testing/fake-issue-host.ts';
+import { outsideText } from '../outside-text/outside-text.ts';
+import { FakeIssueHost, heldRead, type GivenRead } from '../testing/fake-issue-host.ts';
+import { assertSameHeld } from '../testing/held-texts.ts';
 import type { IssueTarget } from './host.ts';
-import { markOf, type Seen } from './seen.ts';
-import type { ThreadRead } from './thread-read.ts';
+import { markOf, type Seen, type ThreadMark } from './seen.ts';
 import { seenRef } from './seen-store.ts';
 import { StaleGuardTracker } from './stale-guard.ts';
 
 const TARGET: IssueTarget = { repo: 'acme/web', number: 7 };
 
-const READ: ThreadRead = { state: 'open', title: 'Fix it', body: 'Steps', labels: ['bug'], assignees: [], comments: 2, pull: null };
+const READ: GivenRead = { state: 'open', title: 'Fix it', body: 'Steps', labels: ['bug'], assignees: [], comments: 2, pull: null };
 
 const NOW = 5_000;
 
-/** The session's marks, holding TARGET as `read` showed it. */
-function marksOf(read: ThreadRead): Map<string, Seen> {
-  return new Map([[seenRef(TARGET), { ref: seenRef(TARGET), at: 1_000, mark: markOf(read) }]]);
+/** The mark of `read` once the host handed it on. */
+function givenMark(read: GivenRead): ThreadMark {
+  return markOf(heldRead(read));
 }
 
-function guarded(host: FakeIssueHost, read: ThreadRead = READ): StaleGuardTracker {
+/** The session's marks, holding TARGET as `read` showed it. */
+function marksOf(read: GivenRead): Map<string, Seen> {
+  return new Map([[seenRef(TARGET), { ref: seenRef(TARGET), at: 1_000, mark: givenMark(read) }]]);
+}
+
+function guarded(host: FakeIssueHost, read: GivenRead = READ): StaleGuardTracker {
   return new StaleGuardTracker(host, marksOf(read), NOW);
 }
 
@@ -99,7 +105,7 @@ describe('the stale-write gate (T3211)', () => {
     const host = new FakeIssueHost().holdsRead(7, READ).failsComment('gh: rate limited');
     const guard = guarded(host);
     assert.deepEqual(await guard.comment(TARGET, 'Thanks'), { kind: 'failed', reason: 'gh: rate limited' });
-    assert.deepEqual(guard.kept().map((seen) => seen.mark), [markOf(READ)]);
+    assert.deepEqual(guard.kept().map((seen) => seen.mark), [givenMark(READ)]);
   });
 
   it('guards a link on the thread, and passes a write on no thread and every read straight through', async () => {
@@ -127,7 +133,7 @@ describe('the stale-write gate (T3211)', () => {
   });
 
   it('guards a reopen and moves its mark to open, so the next write on the reopened thread goes', async () => {
-    const closed: ThreadRead = { ...READ, state: 'closed' };
+    const closed: GivenRead = { ...READ, state: 'closed' };
     const host = new FakeIssueHost().holdsRead(7, closed);
     const guard = guarded(host, closed);
     assert.deepEqual(await guard.reopen?.reopenIssue(TARGET), { kind: 'done' });
@@ -152,7 +158,7 @@ describe('the stale-write gate (T3211)', () => {
     const host = new FakeIssueHost().holdsRead(7, READ).failsTransfer({ kind: 'refused', reason: 'a pull request' });
     const guard = guarded(host);
     assert.deepEqual(await guard.transfers?.transferIssue(TARGET, 'acme/ui'), { kind: 'refused', reason: 'a pull request' });
-    assert.deepEqual(guard.kept().map((seen) => seen.mark), [markOf(READ)]);
+    assert.deepEqual(guard.kept().map((seen) => seen.mark), [givenMark(READ)]);
   });
 
   it('stops every guarded write on a tracker with no whole read, and carries the capabilities it lacks as absent', async () => {
@@ -172,14 +178,22 @@ describe('the stale-write gate (T3211)', () => {
     const host = new FakeIssueHost().holdsRead(7, READ).holdsComment(TARGET, '42', 'sync-bot', 'Old words');
     const guard = guarded(host);
     assert.equal(guard.commentEdits?.commentId('https://github.com/acme/web/issues/7#issuecomment-42'), '42');
-    assert.deepEqual(await guard.commentEdits?.commentOf(TARGET, '42'), { kind: 'read', author: 'sync-bot', body: 'Old words' });
+    assertSameHeld(await guard.commentEdits?.commentOf(TARGET, '42'), { kind: 'read', author: 'sync-bot', body: outsideText('Old words') });
     assert.deepEqual(await guard.commentEdits?.editComment(TARGET, '42', 'New words'), { kind: 'done' });
-    assert.deepEqual(guard.kept().map((seen) => seen.mark), [markOf(READ)]);
+    assert.deepEqual(guard.kept().map((seen) => seen.mark), [givenMark(READ)]);
     assert.equal(host.commentText(TARGET, '42'), 'New words');
     const stale = new FakeIssueHost().holdsRead(7, { ...READ, comments: 3 }).holdsComment(TARGET, '42', 'sync-bot', 'Old words');
     assert.equal((await guarded(stale).commentEdits?.editComment(TARGET, '42', 'New words'))?.kind, 'failed');
     assert.deepEqual(stale.calls, []);
     assert.equal(guarded(new FakeIssueHost().withoutCommentEdits()).commentEdits, undefined);
+  });
+
+  it("passes the read of a thread's comments straight through, and has none when the tracker has none", async () => {
+    const comment = { at: '2026-12-01T09:00:00Z', login: 'ada', authorAssociation: 'NONE', authorKind: 'User' };
+    const guard = guarded(new FakeIssueHost().holdsComments(7, [{ ...comment, body: 'It fails here too' }]));
+    assertSameHeld(await guard.commentReads?.threadComments(TARGET), { kind: 'read', comments: [{ ...comment, body: outsideText('It fails here too') }], more: false });
+    assert.deepEqual(guard.kept(), []);
+    assert.equal(guarded(new FakeIssueHost().withoutCommentReads()).commentReads, undefined);
   });
 
   it('has no sub-issue take-off when the tracker has none (T3155)', () => {

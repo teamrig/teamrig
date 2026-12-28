@@ -1,5 +1,6 @@
 import { targetText } from "./host.js";
-import { markOf, staleCheck, textHash } from "./seen.js";
+import { markOf, staleCheck } from "./seen.js";
+import { textHash } from "../core/text-hash.js";
 import { seenRef } from "./seen-store.js";
 /**
  * The stale-write gate (T3211, an owner order): a tracker whose every write on a thread first checks that the thread
@@ -21,6 +22,7 @@ export class StaleGuardTracker {
     reopen;
     renames;
     commentEdits;
+    commentReads;
     transfers;
     removeSubIssue;
     inner;
@@ -45,6 +47,9 @@ export class StaleGuardTracker {
         }
         if (inner.threadReads !== undefined) {
             this.threadReads = inner.threadReads;
+        }
+        if (inner.commentReads !== undefined) {
+            this.commentReads = inner.commentReads;
         }
         if (inner.renames !== undefined) {
             this.renames = inner.renames;

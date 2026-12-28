@@ -1,3 +1,4 @@
+import { outsideText } from "../../plugin-api/index.js";
 /** The ways a reference tracker's list can be told to lie, each one a mistake a real adapter could make. */
 export const LIST_LIES = ['dropsLabels', 'staleState', 'keepsOldClosed', 'onePage', 'twice', 'missingAsEmpty', 'dropsHeld'];
 const REPO = 'acme/app';
@@ -20,8 +21,8 @@ function hostIssue(issue, lies) {
     return {
         repo: REPO,
         number: issue.number,
-        title: issue.title,
-        body: issue.body,
+        title: outsideText(issue.title),
+        body: outsideText(issue.body),
         state: closed ? 'closed' : 'open',
         stateReason: closed ? 'COMPLETED' : '',
         labels: lies.has('dropsLabels') ? [] : [...issue.labels],
@@ -32,7 +33,7 @@ function hostIssue(issue, lies) {
         lastEditedAt: undefined,
         authorAssociation: '',
         author: '',
-        authorName: '',
+        authorName: outsideText(''),
         authorKind: '',
         labelEvents: [],
         renamedAt: undefined,

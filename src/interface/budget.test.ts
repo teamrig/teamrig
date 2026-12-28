@@ -132,7 +132,7 @@ describe('budgetBody', () => {
 
   it("serves each tree team's week as its hooks wrote it and how far through it the answer is, from the last reset when no start is named", () => {
     const resetsAt = new Date(NOW + MS_PER_WEEK / 4).toISOString();
-    const week = { usedPct: 10, plannedPct: 30, accountUsedPct: 57, resetsAt, start: null, at: '2026-10-15T10:55:00.000Z' };
+    const week = { usedPct: 10, plannedPct: 30, accountUsedPct: 57, resetsAt, start: null, at: '2026-10-15T10:55:00.000Z', account: '5f0c2a9be41d7c36' };
     const [team] = budgetBody(input({ teams: [{ team: 'web', week, active: 5, finishedThisWeek: 7 }] })).teams;
     assert.deepEqual(team, { team: 'web', week, elapsedPct: 75, active: 5, finishedThisWeek: 7 });
     const [unread] = budgetBody(input({ teams: [{ team: 'web', week: { ...week, resetsAt: 'soon' }, active: 5, finishedThisWeek: 7 }] })).teams;

@@ -226,6 +226,19 @@ function git(args: readonly string[]): RunRequest {
 /** Copies the folder `from` to `to` with this Node, so the step runs as every other one does, with no shell. */
 const COPY_FOLDER = "require('node:fs').cpSync(process.argv[1], process.argv[2], { recursive: true })";
 
+/**
+ * Turns the queue's CPU wait off in the scratch team's config file: a busy host would hold the queued step for
+ * `delivery.queue.cpuWaitMinutes`, past the time limit the run gives each step (#3839). It writes the file itself, as
+ * `config set` leaves the queue's keys to the owner.
+ */
+const CPU_WAIT_OFF = [
+  "const { readFileSync, writeFileSync } = require('node:fs')",
+  'const path = process.argv[1]',
+  "const config = JSON.parse(readFileSync(path, 'utf8'))",
+  'const queue = { ...config.delivery?.queue, busyIdleCpuPct: 0 }',
+  'writeFileSync(path, JSON.stringify({ ...config, delivery: { ...config.delivery, queue } }, null, 2))',
+].join(';');
+
 /** Every step of the first run but the hooks, which hooks.json in the clone names. */
 export function installSteps(input: InstallInput): readonly InstallStep[] {
   const { clone, plugin, project } = layoutOf(input.home);
@@ -247,6 +260,11 @@ export function installSteps(input: InstallInput): readonly InstallStep[] {
     // A new project holds no file yet, and team create needs a first commit to cut worktrees from.
     { label: 'git commit the project', request: git(['commit', '-q', '--allow-empty', '-m', 'init']), cwd: project },
     teamrig('team create', ['team', 'create', TEAM, '--sessions', `${LEAD},${WORKER}`, '--project', project], 'ADDED T1 Set up the team'),
+    {
+      label: "turn the queue's CPU wait off",
+      request: { file: input.nodePath, args: ['-e', CPU_WAIT_OFF, join(kitHomeUnder(input.home), 'teams', TEAM, 'config.json')], input: '' },
+      cwd: project,
+    },
     teamrig('start', ['start', '--session', LEAD], `START ${LEAD}`),
     teamrig(
       'add',

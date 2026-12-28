@@ -1,4 +1,5 @@
 import { KIT_VERSION } from "../core/version.js";
+import { startIdleOf } from "./cpu.js";
 import { appendRecord } from "./ledger.js";
 import { holdersText } from "./memory.js";
 import { processRequest } from "./process-request.js";
@@ -7,7 +8,8 @@ import { exitCodeOf, STOPPED_EXIT, TIMED_OUT_EXIT } from "./steps.js";
 export const NOT_STARTED_EXIT = 1;
 /**
  * Marks for the queued steps one taking of the host lock runs, in order: only the first carries the taking's wait (when
- * it began, the ms by cause and the host's free memory then), since a later step's wait would count the steps before it.
+ * it began, the ms by cause and the host's free memory then) and the idle CPU it was let in on, since a later step's
+ * wait would count the steps before it, and the CPU was read before they ran.
  */
 export function marksOfTaking(owner, waited) {
     let first = waited;
@@ -61,6 +63,7 @@ async function recordWatched(ports, setup, mark, root, work, exitOf) {
         ...requestFieldsOf(mark),
         kit: KIT_VERSION,
         ...waitFieldsOf(mark),
+        ...startIdleOf(mark),
         ...(mark.shared === true ? { shared: true } : {}),
         ...mark.ranIn,
         startedAt: new Date(ports.clock.now()).toISOString(),

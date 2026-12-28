@@ -1,4 +1,4 @@
-import { isRecord, stringField } from "../../../plugin-api/index.js";
+import { isRecord, outsideText, stringField } from "../../../plugin-api/index.js";
 /**
  * Whether an item's `repository_url` (`https://api.github.com/repos/<owner>/<name>`) is `repo`'s, case aside as
  * GitHub's names are. The query keeps a search to `repo`, but the item is checked too, so the scope never rests on
@@ -23,7 +23,7 @@ function foundIn(repo, item) {
         return undefined;
     }
     const pull = item['pull_request'];
-    return { target: { repo, number }, title, state, pull: pull !== undefined && pull !== null };
+    return { target: { repo, number }, title: outsideText(title), state, pull: pull !== undefined && pull !== null };
 }
 /**
  * One page of a search of `repo` as gh printed it (`total_count` and a list of `items`), else undefined. The search

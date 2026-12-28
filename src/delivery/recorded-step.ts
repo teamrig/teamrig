@@ -2,6 +2,7 @@ import type { QueueConfig } from '../config/types.ts';
 import type { Files } from '../core/files.ts';
 import type { Clock } from '../core/lock.ts';
 import { KIT_VERSION } from '../core/version.ts';
+import { startIdleOf, type StartIdleCpu } from './cpu.ts';
 import { appendRecord, type QueuedStepRecord, type RefusalOutcome } from './ledger.ts';
 import { holdersText, type HostMemory, type MemoryPeaks, type WatchRoot } from './memory.ts';
 import type { DeliveryPlaces } from './places.ts';
@@ -60,7 +61,7 @@ export interface StepOwner extends ProcessRequest {
 }
 
 /** A queued step as the ledger names it. */
-export interface StepMark extends StepOwner {
+export interface StepMark extends StepOwner, StartIdleCpu {
   /**
    * The id its start and end records take: the host lock's ticket for its step (`teamrig queue`), so a reader joins a
    * running step's share, its records and its status file by one id; a new one when unset.
@@ -81,10 +82,11 @@ export interface StepMark extends StepOwner {
 
 /**
  * Marks for the queued steps one taking of the host lock runs, in order: only the first carries the taking's wait (when
- * it began, the ms by cause and the host's free memory then), since a later step's wait would count the steps before it.
+ * it began, the ms by cause and the host's free memory then) and the idle CPU it was let in on, since a later step's
+ * wait would count the steps before it, and the CPU was read before they ran.
  */
-export function marksOfTaking(owner: StepOwner, waited: Waited): (what: string) => StepMark {
-  let first: Waited | undefined = waited;
+export function marksOfTaking(owner: StepOwner, waited: Waited & StartIdleCpu): (what: string) => StepMark {
+  let first: (Waited & StartIdleCpu) | undefined = waited;
   return (what) => {
     const mark: StepMark = first === undefined ? { ...owner, what } : { ...owner, what, ...first };
     first = undefined;
@@ -146,6 +148,7 @@ async function recordWatched<T>(ports: StepRecordPorts, setup: StepRecordSetup, 
     ...requestFieldsOf(mark),
     kit: KIT_VERSION,
     ...waitFieldsOf(mark),
+    ...startIdleOf(mark),
     ...(mark.shared === true ? { shared: true } : {}),
     ...mark.ranIn,
     startedAt: new Date(ports.clock.now()).toISOString(),

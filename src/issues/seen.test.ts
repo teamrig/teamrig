@@ -1,12 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatSeen, markChanges, markOf, parseSeen, staleCheck, textHash, type Seen } from './seen.ts';
+import { textHash } from '../core/text-hash.ts';
+import { outsideText } from '../outside-text/outside-text.ts';
+import { formatSeen, markChanges, markOf, parseSeen, staleCheck, type Seen } from './seen.ts';
 import type { ThreadRead } from './thread-read.ts';
 
 const PR: ThreadRead = {
   state: 'open',
-  title: 'Fix the parser',
-  body: 'Closes #4',
+  title: outsideText('Fix the parser'),
+  body: outsideText('Closes #4'),
   labels: ['bug', 'status:in review'],
   assignees: ['octocat'],
   comments: 2,
@@ -31,8 +33,8 @@ describe('the stale-write check (T3211)', () => {
   it('names each change to a pull request: a push, a comment, a review, a review comment, an edit, labels, the base', () => {
     const now: ThreadRead = {
       state: 'open',
-      title: 'Fix the parser, take two',
-      body: 'Closes #4 and #5',
+      title: outsideText('Fix the parser, take two'),
+      body: outsideText('Closes #4 and #5'),
       labels: ['bug', 'blocked'],
       assignees: ['octocat'],
       comments: 3,

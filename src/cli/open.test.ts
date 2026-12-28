@@ -22,6 +22,7 @@ import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import type { RestartRequest } from '../refresh/state.ts';
 import { RefreshStore } from '../refresh/store.ts';
 import { type Meeting, MeetingStore } from '../meeting/state.ts';
+import { CLOSE_MARK_FRESH_MS, CloseMarks } from '../sessions/close-mark.ts';
 import { SessionLog, type CloseRecord } from '../sessions/log.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
 import { APP, CLAUDE_SESSION, CliHarness, CONFIG_PATH, HIDING_HOSTS, KIT, SKILLS_DIR, TEAM, TEAM_HOME, teamStampFooter, USER_HOME, type RunOptions } from '../testing/cli-harness.ts';
@@ -1220,6 +1221,56 @@ describe('teamrig launch', () => {
         assert.deepEqual([result.code, result.stderr], [EXIT.failed, ['FAILED Claude Code exited with code 1']], `${logged.length} close(s) logged`);
         assert.equal(kit.clock.now() - Date.parse('2030-01-08T10:00:00Z'), CLOSE_LOG_WAIT_MS, 'it looked for the close until the wait ran out');
       }
+    });
+
+    describe('by its mark, before or without a logged close (T8281)', () => {
+      const STARTED = Date.parse('2030-01-08T10:00:00Z');
+      const ENDED_STEP = [...LAUNCH, '--step', '--ended', 'exited:1', '--started-at'];
+      const marksOf = (kit: CliHarness): CloseMarks => new CloseMarks(kit.files, { closing: join(TEAM_HOME, 'state', 'closing') });
+
+      /** The launcher's step after alpha's Claude Code, started at `startedAt`, exited 1. */
+      function endedStep(kit: CliHarness, startedAt: number, probe: FakePathProbe = ON_PATH) {
+        return kit.run([...ENDED_STEP, String(startedAt)], { probe, processes: new FakeProcesses(), env: { PATH: '/usr/local/bin' }, stepHandoff: new FakeStepHandoff() });
+      }
+
+      it('exits 0 at once on the mark alone, as its closer logs the close later or never', async () => {
+        const kit = new CliHarness(TEAM);
+        await marksOf(kit).write({ ...CLOSE, at: new Date(STARTED).toISOString() });
+        const result = await endedStep(kit, STARTED - 1_000);
+        assert.deepEqual([result.code, result.stdout, result.stderr, kit.clock.sleeps], [EXIT.ok, [CLOSED_LINE], [], []]);
+      });
+
+      it('exits 0 on a close a reopen was logged after, as this run ended all the same', async () => {
+        const kit = new CliHarness(TEAM);
+        const log = new SessionLog(kit.files, SESSION_LOG);
+        await log.append(CLOSE);
+        await log.append({ kind: 'reopen', session: 'alpha', at: '2030-01-08T10:00:02.000Z', resumed: 'c1' });
+        const result = await endedStep(kit, STARTED);
+        assert.deepEqual([result.code, result.stdout, result.stderr], [EXIT.ok, [CLOSED_LINE], []]);
+      });
+
+      it('still fails on a mark from before this run, and on one too old to explain its end', async () => {
+        const cases = [
+          { markedAt: STARTED - 2_000, startedAt: STARTED - 1_000 },
+          { markedAt: STARTED - CLOSE_MARK_FRESH_MS - 1, startedAt: STARTED - 2 * CLOSE_MARK_FRESH_MS },
+        ];
+        for (const { markedAt, startedAt } of cases) {
+          const kit = new CliHarness(TEAM);
+          await marksOf(kit).write({ ...CLOSE, at: new Date(markedAt).toISOString() });
+          const result = await endedStep(kit, startedAt);
+          assert.deepEqual([result.code, result.stderr], [EXIT.failed, ['FAILED Claude Code exited with code 1']]);
+        }
+      });
+
+      it('tells a close, and a crash, though the project folder is gone since the start', async () => {
+        const kit = new CliHarness(TEAM);
+        const gone = new FakePathProbe({ files: [CLAUDE] });
+        const crashed = await endedStep(kit, STARTED, gone);
+        assert.deepEqual([crashed.code, crashed.stderr], [EXIT.failed, ['FAILED Claude Code exited with code 1']]);
+        await new SessionLog(kit.files, SESSION_LOG).append(CLOSE);
+        const closed = await endedStep(kit, STARTED, gone);
+        assert.deepEqual([closed.code, closed.stdout, closed.stderr], [EXIT.ok, [CLOSED_LINE], []]);
+      });
     });
 
     it('never looks for a close after a clean exit', async () => {

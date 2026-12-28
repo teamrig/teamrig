@@ -7,6 +7,10 @@ import { CASE_RECORD_FORMAT, formatCaseFile, headerProblems, headerRecord, parse
 export const CASE_SLUG_MAX = 48;
 /** A record file's name: `C<n>-<slug>.md`, the slug from the title when it was written and never renamed after. */
 const CASE_FILE = /^(C[1-9]\d{0,8})(?:-[a-z0-9]+(?:-[a-z0-9]+)*)?\.md$/;
+/** The id a record file's name claims, or undefined for a file that is no record: how a reader names the file to open. */
+export function caseFileId(name) {
+    return CASE_FILE.exec(name)?.[1];
+}
 /** A store call refused: a bad header, an unknown id, a confirmed record confirmed again. */
 export class CaseStoreError extends Error {
     constructor(message) {
@@ -44,7 +48,7 @@ export class FileCaseStore {
             if (isTemporaryName(name)) {
                 continue;
             }
-            const id = CASE_FILE.exec(name)?.[1];
+            const id = caseFileId(name);
             if (id === undefined) {
                 others.push(name);
             }

@@ -20,7 +20,7 @@ function provedOnWindows(feature: string): Support {
 }
 
 export const declaration: ConnectorDeclaration = {
-  apiVersion: '2.0.0',
+  apiVersion: '3.0.0',
   id: 'github',
   name: 'GitHub',
   kinds: ['tracker', 'codehost'],
@@ -42,6 +42,7 @@ export const declaration: ConnectorDeclaration = {
     'tracker.issue-import': provedOnWindows('tracker.issue-import'),
     'tracker.issue-read': SUPPORTED,
     'tracker.thread-read': SUPPORTED,
+    'tracker.comment-reads': SUPPORTED,
     'tracker.accept-label': SUPPORTED,
     'tracker.watch': provedOnWindows('tracker.watch'),
     'tracker.issue-open': SUPPORTED,

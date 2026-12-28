@@ -1427,6 +1427,8 @@ function parseQueue(read, raw) {
         maxHeavyParallel: read.integer(raw, 'maxHeavyParallel', path, DEFAULT_QUEUE.maxHeavyParallel, CONFIG_LIMITS.queueMaxHeavyParallel),
         maxSmallParallel: read.integer(raw, 'maxSmallParallel', path, DEFAULT_QUEUE.maxSmallParallel, CONFIG_LIMITS.queueMaxSmallParallel),
         heavyIdleCpuPct: read.integer(raw, 'heavyIdleCpuPct', path, DEFAULT_QUEUE.heavyIdleCpuPct, CONFIG_LIMITS.queueHeavyIdleCpuPct),
+        busyIdleCpuPct: read.integer(raw, 'busyIdleCpuPct', path, DEFAULT_QUEUE.busyIdleCpuPct, CONFIG_LIMITS.queueBusyIdleCpuPct),
+        cpuWaitMinutes: read.integer(raw, 'cpuWaitMinutes', path, DEFAULT_QUEUE.cpuWaitMinutes, CONFIG_LIMITS.queueCpuWaitMinutes),
         allCoreKinds: read.list(raw, 'allCoreKinds', path, DEFAULT_QUEUE.allCoreKinds, stepKind, STEP_KINDS.length),
         waitOnAfter: read.boolean(raw, 'waitOnAfter', path, DEFAULT_QUEUE.waitOnAfter),
         afterAlertMinutes: read.integer(raw, 'afterAlertMinutes', path, DEFAULT_QUEUE.afterAlertMinutes, CONFIG_LIMITS.queueAfterAlertMinutes),

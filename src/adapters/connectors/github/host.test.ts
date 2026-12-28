@@ -1,11 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { MANAGED_LABEL_SPECS, MAX_COMMENT, withStampFooter, type HostPull, type IssueDraft, type JsonRecord } from '../../../plugin-api/index.ts';
+import { MANAGED_LABEL_SPECS, MAX_COMMENT, outsideText, withStampFooter, type HostPull, type IssueDraft, type JsonRecord } from '../../../plugin-api/index.ts';
 import { secretScanner } from '../../../testing/adapter-deps.ts';
 import { FakeCredentials, TEST_OWNERS } from '../../../testing/fake-credentials.ts';
 import { commentNode, FakeGh, ghCommit, ghIssue, ghPull, ghPullStand, labeledEvent, restComment, sentBody, sentOf, STAND_HEAD } from '../../../testing/fake-gh.ts';
+import { assertSameHeld } from '../../../testing/held-texts.ts';
 import {
   assigneeReadArgs,
+  COMMENTS_PAGE,
   commentReadArgs,
   commitReadArgs,
   isAssigneeRead,
@@ -218,9 +220,9 @@ describe('GitHubIssueHost.search (T4860)', () => {
 
   it('searches one page of the repository through the allowlisted search, and reads what it found', async () => {
     const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { title: 'Login fails' }), ghIssue('acme/web', 8, { title: 'Docs' })]);
-    assert.deepEqual(await hostWith(gh).search.searchIssues('acme/web', QUERY), {
+    assertSameHeld(await hostWith(gh).search.searchIssues('acme/web', QUERY), {
       kind: 'found',
-      issues: [{ target: { repo: 'acme/web', number: 7 }, title: 'Login fails', state: 'open', pull: false }],
+      issues: [{ target: { repo: 'acme/web', number: 7 }, title: outsideText('Login fails'), state: 'open', pull: false }],
       more: false,
     });
     assert.deepEqual(gh.ran.map((request) => request.args), [issueSearchArgs('acme/web', QUERY)]);
@@ -230,9 +232,9 @@ describe('GitHubIssueHost.search (T4860)', () => {
   it('searches both kinds as two searches, issues then pull requests, since GitHub refuses a query of neither', async () => {
     const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { title: 'Login fails' })]);
     const all = { ...QUERY, kind: 'all' } as const;
-    assert.deepEqual(await hostWith(gh).search.searchIssues('acme/web', all), {
+    assertSameHeld(await hostWith(gh).search.searchIssues('acme/web', all), {
       kind: 'found',
-      issues: [{ target: { repo: 'acme/web', number: 7 }, title: 'Login fails', state: 'open', pull: false }],
+      issues: [{ target: { repo: 'acme/web', number: 7 }, title: outsideText('Login fails'), state: 'open', pull: false }],
       more: false,
     });
     assert.deepEqual(
@@ -543,7 +545,7 @@ describe('GitHubIssueHost.commentEdits (T5081)', () => {
   it('reads a comment of the thread through the allowlisted read, missing for another thread, a bad id or one GitHub does not show', async () => {
     const gh = new FakeGh().holdsPostedComment('acme/web', 41, { issue: 7, author: 'octo', body: 'Old' }).holdsPostedComment('acme/web', 42, { issue: 8, author: 'octo', body: 'Other' });
     const edits = hostWith(gh).commentEdits;
-    assert.deepEqual(await edits.commentOf(TARGET, '41'), { kind: 'read', author: 'octo', body: 'Old' });
+    assertSameHeld(await edits.commentOf(TARGET, '41'), { kind: 'read', author: 'octo', body: outsideText('Old') });
     assert.deepEqual(await edits.commentOf(TARGET, '42'), { kind: 'missing' });
     assert.deepEqual(await edits.commentOf(TARGET, '43'), { kind: 'missing' });
     assert.deepEqual(await edits.commentOf(TARGET, '4x'), { kind: 'missing' });
@@ -567,7 +569,7 @@ describe('GitHubIssueHost.commentEdits (T5081)', () => {
 
   it('reads a stamped comment as the text the team wrote, so the same text again is no change', async () => {
     const gh = new FakeGh().holdsPostedComment('acme/web', 41, { issue: 7, author: 'octo', body: withStampFooter('Done.\n\nMore.', '0.1.0') });
-    assert.deepEqual(await hostWith(gh).commentEdits.commentOf(TARGET, '41'), { kind: 'read', author: 'octo', body: 'Done.\n\nMore.' });
+    assertSameHeld(await hostWith(gh).commentEdits.commentOf(TARGET, '41'), { kind: 'read', author: 'octo', body: outsideText('Done.\n\nMore.') });
   });
 });
 
@@ -668,6 +670,30 @@ describe('GitHubIssueHost', () => {
     assert.deepEqual(odd, { kind: 'failed', reason: 'gh printed no comment list for the new comments of acme/web#7' });
   });
 
+  it("reads a thread's comments from the first with their text held, by the claim pass's own line, and says when a page came full", async () => {
+    const comments = [
+      commentNode('2030-01-01T11:00:00Z', 'MEMBER', 'User', { login: 'maintainer', body: 'Thanks.' }),
+      commentNode('2030-01-01T09:00:00Z', 'NONE', 'User', { login: 'ada', body: 'It fails here too' }),
+    ];
+    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { comments })]);
+    const host = hostWith(gh);
+    assertSameHeld(await host.commentReads.threadComments(TARGET), {
+      kind: 'read',
+      comments: [
+        { at: '2030-01-01T09:00:00Z', login: 'ada', authorAssociation: 'NONE', authorKind: 'User', body: outsideText('It fails here too') },
+        { at: '2030-01-01T11:00:00Z', login: 'maintainer', authorAssociation: 'MEMBER', authorKind: 'User', body: outsideText('Thanks.') },
+      ],
+      more: false,
+    });
+    assert.ok(gh.ran.every((request) => isCommentsRead(request.args)));
+    assert.deepEqual(await host.commentReads.threadComments({ repo: 'acme/web', number: 8 }), { kind: 'missing' });
+    const many = Array.from({ length: COMMENTS_PAGE }, () => commentNode('2030-01-01T09:00:00Z', 'NONE', 'User', { login: 'ada', body: 'again' }));
+    const full = await hostWith(new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { comments: many })])).commentReads.threadComments(TARGET);
+    assert.ok(full.kind === 'read' && full.more && full.comments.length === COMMENTS_PAGE);
+    const odd = await hostWith(new FakeGh().answers('acme/web', { end: { kind: 'exited', code: 0 }, stdout: '{}', stderr: '' })).commentReads.threadComments(TARGET);
+    assert.deepEqual(odd, { kind: 'failed', reason: 'gh printed no comment list for the comments of acme/web#7' });
+  });
+
   it("reads a pull request's changed paths through the one files read, and fails on one GitHub does not show (T3187)", async () => {
     const gh = new FakeGh().pullFiles('acme/web#7', ['src/a.ts', { filename: 'docs/b.md', from: 'src/b.md' }]);
     const host = hostWith(gh, new FakeCredentials().saves('teamrig-gh-acme', 'acme-issues-token'));
@@ -723,7 +749,8 @@ describe('GitHubIssueHost', () => {
   it("reads an issue as it is now through the id's allowlisted read: missing on Not Found, failed when gh prints no issue", async () => {
     const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { labels: ['bug', 'status:open'], assignees: ['octo'], body: 'Steps' })]);
     const host = hostWith(gh);
-    assert.deepEqual(await host.thread(TARGET), { kind: 'read', thread: { state: 'open', labels: ['bug', 'status:open'], assignees: ['octo'], pull: false, body: 'Steps', title: 'Issue 7' } });
+    const opener = { at: '2030-01-01T00:00:00Z', login: 'maintainer', authorAssociation: 'OWNER', authorKind: 'User' };
+    assertSameHeld(await host.thread(TARGET), { kind: 'read', thread: { state: 'open', labels: ['bug', 'status:open'], assignees: ['octo'], pull: false, body: outsideText('Steps'), title: outsideText('Issue 7'), opener } });
     assert.deepEqual(await host.thread({ repo: 'acme/web', number: 8 }), { kind: 'missing' });
     assert.ok(gh.ran.every((request) => isIssueRead(request.args)));
     const blank = new FakeGh().answers('acme/web', { end: { kind: 'exited', code: 0 }, stdout: '{"id":7}', stderr: '' });
@@ -732,9 +759,9 @@ describe('GitHubIssueHost', () => {
 
   it('reads a pull request whole through its three allowlisted reads, an issue through one (T3211)', async () => {
     const gh = new PathGh({ 'repos/acme/web/issues/7': REST_PULL, 'repos/acme/web/pulls/7': PULL_FIELDS, [REVIEWS_PATH]: [{ id: 1 }, { id: 2 }] });
-    assert.deepEqual(await hostWith(gh).threadReads.threadRead(TARGET), {
+    assertSameHeld(await hostWith(gh).threadReads.threadRead(TARGET), {
       kind: 'read',
-      read: { state: 'open', title: 'Fix it', body: 'Closes #4', labels: ['bug'], assignees: [], comments: 3, pull: { head: 'f'.repeat(40), base: 'main', commits: 2, reviews: 2, reviewComments: 5 } },
+      read: { state: 'open', title: outsideText('Fix it'), body: outsideText('Closes #4'), labels: ['bug'], assignees: [], comments: 3, pull: { head: 'f'.repeat(40), base: 'main', commits: 2, reviews: 2, reviewComments: 5 } },
     });
     assert.deepEqual(gh.paths, ['repos/acme/web/issues/7', 'repos/acme/web/pulls/7', REVIEWS_PATH]);
     assert.ok(gh.ran.every((args) => isIssueRead(args) || isPullRead(args) || isReviewRead(args)));
@@ -756,7 +783,7 @@ describe('GitHubIssueHost', () => {
   });
 
   it("takes a whole read's fields only in the REST shape", () => {
-    assert.deepEqual(threadReadIn(JSON.stringify(REST_PULL)), { read: { state: 'open', title: 'Fix it', body: 'Closes #4', labels: ['bug'], assignees: [], comments: 3 }, pull: true });
+    assertSameHeld(threadReadIn(JSON.stringify(REST_PULL)), { read: { state: 'open', title: outsideText('Fix it'), body: outsideText('Closes #4'), labels: ['bug'], assignees: [], comments: 3 }, pull: true });
     for (const odd of [{ ...REST_PULL, title: 3 }, { ...REST_PULL, comments: -1 }, { ...REST_PULL, comments: 1.5 }, { ...REST_PULL, state: 'OPEN' }]) {
       assert.equal(threadReadIn(JSON.stringify(odd)), undefined, JSON.stringify(odd));
     }
@@ -771,10 +798,15 @@ describe('GitHubIssueHost', () => {
 
   it('takes a printed issue only in the REST shape, telling a pull request by its pull_request field, with its title when it is text', () => {
     const rest = { state: 'closed', labels: [{ name: 'p1' }], assignees: [{ login: 'octo' }], body: null, pull_request: { url: 'x' } };
-    assert.deepEqual(threadIn(JSON.stringify(rest)), { state: 'closed', labels: ['p1'], assignees: ['octo'], pull: true, body: '' });
-    assert.deepEqual(threadIn(JSON.stringify({ ...rest, pull_request: null, body: 'b' })), { state: 'closed', labels: ['p1'], assignees: ['octo'], pull: false, body: 'b' });
-    assert.deepEqual(threadIn(JSON.stringify({ ...rest, title: 'Crash on start' })), { state: 'closed', labels: ['p1'], assignees: ['octo'], pull: true, body: '', title: 'Crash on start' });
-    assert.deepEqual(threadIn(JSON.stringify({ ...rest, title: 4 })), { state: 'closed', labels: ['p1'], assignees: ['octo'], pull: true, body: '' });
+    assertSameHeld(threadIn(JSON.stringify(rest)), { state: 'closed', labels: ['p1'], assignees: ['octo'], pull: true, body: outsideText('') });
+    assertSameHeld(threadIn(JSON.stringify({ ...rest, pull_request: null, body: 'b' })), { state: 'closed', labels: ['p1'], assignees: ['octo'], pull: false, body: outsideText('b') });
+    assertSameHeld(threadIn(JSON.stringify({ ...rest, title: 'Crash on start' })), { state: 'closed', labels: ['p1'], assignees: ['octo'], pull: true, body: outsideText(''), title: outsideText('Crash on start') });
+    assertSameHeld(threadIn(JSON.stringify({ ...rest, title: 4 })), { state: 'closed', labels: ['p1'], assignees: ['octo'], pull: true, body: outsideText('') });
+    const opened = { ...rest, user: { login: 'octo', type: 'User' }, author_association: 'NONE', created_at: '2030-01-01T00:00:00Z' };
+    assert.deepEqual(threadIn(JSON.stringify(opened))?.opener, { at: '2030-01-01T00:00:00Z', login: 'octo', authorAssociation: 'NONE', authorKind: 'User' });
+    for (const half of [{ ...opened, user: null }, { ...opened, user: { login: 'octo' } }, { ...opened, author_association: null }, { ...opened, created_at: 3 }]) {
+      assert.equal(threadIn(JSON.stringify(half))?.opener, undefined, JSON.stringify(half));
+    }
     for (const odd of [{ ...rest, state: 'OPEN' }, { ...rest, labels: [{}] }, { ...rest, labels: 'p1' }, { ...rest, assignees: [{ login: 3 }] }, { ...rest, body: 4 }]) {
       assert.equal(threadIn(JSON.stringify(odd)), undefined, JSON.stringify(odd));
     }

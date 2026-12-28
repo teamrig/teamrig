@@ -112,6 +112,7 @@ describe('teamPaths', () => {
     assert.equal(paths.idlePassLogLock, join(TEAM_HOME, 'state', 'idle-pass-log.lock'));
     assert.equal(paths.handTraceLog, join(TEAM_HOME, 'state', 'hand-trace.jsonl'));
     assert.equal(paths.launchSettings, join(TEAM_HOME, 'state', 'launch'));
+    assert.equal(paths.recall, join(TEAM_HOME, 'state', 'recall'));
     assert.equal(paths.sessions, join(TEAM_HOME, 'state', 'sessions'));
     assert.equal(paths.sessionLog, join(TEAM_HOME, 'state', ...SESSION_LOG_IN_STATE), 'where the read side says the session log is');
     assert.equal(paths.secretIncidents, join(TEAM_HOME, 'state', 'secret-incidents.jsonl'));

@@ -4,6 +4,7 @@ import { refusalOf, takeWhenClear } from "../delivery/clearance.js";
 import { underLock } from "../delivery/host-lock.js";
 import { appendDeploy, rangeText } from "../delivery/ledger.js";
 import { lineRequestOf, processRequest } from "../delivery/process-request.js";
+import { startIdleOf } from "../delivery/cpu.js";
 import { marksOfTaking, recordQueuedStep, recordRefusal, runRecorded } from "../delivery/recorded-step.js";
 import { sayingWaits, WaitLog } from "../delivery/wait-log.js";
 import { pipelineFrozenRefusal } from "../delivery/pipeline-freezes.js";
@@ -602,7 +603,7 @@ export async function mergeBranch(setup, ports, request) {
     }
     let outcome;
     try {
-        outcome = await pushOrMerge(setup, ports, plan, { lock: clearance.lock, session: request.session, markOf: marksOfTaking(owner, waits.end()) });
+        outcome = await pushOrMerge(setup, ports, plan, { lock: clearance.lock, session: request.session, markOf: marksOfTaking(owner, { ...waits.end(), ...startIdleOf(clearance) }) });
         if (outcome.kind === 'merged' && repo.config.merge !== undefined) {
             await removePendingMerge(ports.files, setup.places, repo.name, plan.branch);
         }

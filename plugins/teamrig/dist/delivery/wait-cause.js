@@ -5,8 +5,8 @@
  * the free lock goes to first (`line`), the steps sharing the host ending before a step that took the lock runs
  * (`draining`), the host's free memory or commit charge too short (`memory`, `commit`), a deploy freeze (`freeze`), a
  * deploy check holding the step (`check`), its own session running its cap of steps (`session`, T2210), or the heavy
- * steps sharing the host at their cap (`heavyCap`, T2210), the host's CPU too busy for one more heavy step (`cpu`,
- * T2700), or, for a step that moves a main branch, another such step holding the host's one ship slot (`shipSlot`,
+ * steps sharing the host at their cap (`heavyCap`, T2210), the host's CPU too busy for the step (`cpu`,
+ * T2700, T7734), or, for a step that moves a main branch, another such step holding the host's one ship slot (`shipSlot`,
  * T2727), the small steps sharing the host at their cap (`smallCap`, T3286), the queue cutoff holding the line
  * (`cutoff`, T2896), for a step whose runner uses every core, another such step sharing the host (`allCore`, T6513),
  * or, before it joined the line, the tasks it must follow not yet landed (`after`, T3461). A new cause goes at the

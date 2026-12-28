@@ -14,11 +14,13 @@ const LAUNCHERS = [POSIX_LAUNCHER, `${POSIX_LAUNCHER}.cmd`];
 
 /**
  * A stand-in for the built CLI: it takes its arguments as the real one does, rebuilt from the cmd shim's line, checks
- * it runs in the new team with the title whole, and prints what the real one prints for each step; `fail` names a
- * command it fails instead.
+ * it runs in the new team with the title whole, and prints what the real one prints for each step; `team` writes the
+ * team's config file too, as a later step edits it. `fail` names a command it fails instead.
  */
 function main(fail: string): string {
-  return `import { CMD_SHIM_LINE_ENV, shimArgs } from ${JSON.stringify(new URL('../../src/cli/cmd-shim.ts', import.meta.url).href)};
+  return `import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { CMD_SHIM_LINE_ENV, shimArgs } from ${JSON.stringify(new URL('../../src/cli/cmd-shim.ts', import.meta.url).href)};
 const args = shimArgs(process.argv.slice(2), process.env[CMD_SHIM_LINE_ENV]) ?? [];
 const said = {
   '--version': 'teamrig 1.2.3',
@@ -35,6 +37,11 @@ if (args[0] === ${JSON.stringify(fail)} || process.env.TEAMRIG_TEAM !== 'demo') 
   console.error(args[0] + ' failed in team ' + process.env.TEAMRIG_TEAM);
   process.exitCode = 1;
 } else {
+  if (args[0] === 'team') {
+    const folder = join(process.env.TEAMRIG_HOME, 'teams', 'demo');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'config.json'), '{}');
+  }
   console.log(said[args[0]] ?? 'unknown command');
 }
 `;

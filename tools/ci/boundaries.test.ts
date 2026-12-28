@@ -127,6 +127,30 @@ describe('boundaryFindings: lines naming a tool', () => {
   });
 });
 
+describe('boundaryFindings: who opens an outside text', () => {
+  /** Built from two parts, so that this spec is no finding of the repo's own check. */
+  const opener = ['open', 'OutsideText'].join('');
+
+  it('finds an import, an alias, a call and a comment naming the opener, in src, an adapter, a fake, a spec and the tools', () => {
+    const lines = [`import { ${opener} as raw } from '../outside-text/outside-text.ts';`, 'const plain = 1;', `const text = held.${opener}(body);`, `// ${opener}`];
+    for (const path of ['src/cli/run.ts', 'src/adapters/connectors/first/index.ts', 'src/testing/fake.ts', 'src/cli/run.test.ts', 'tools/ci/run.ts', 'src/outside-text/screen.ts']) {
+      const openers = boundaryFindings([file(path, ...lines)]).filter(({ rule }) => rule === 'outside-text-reach');
+      assert.deepEqual(openers.map(({ line, detail }) => [line, detail]), [[1, opener], [3, opener], [4, opener]], path);
+    }
+  });
+
+  it('lets the module that makes it, the gateway, the hash and their specs name it', () => {
+    for (const name of ['outside-text.ts', 'outside-text.test.ts', 'gateway.ts', 'gateway.test.ts', 'hash.ts', 'hash.test.ts']) {
+      assert.deepEqual(found(file(`src/outside-text/${name}`, `${opener}(text);`)), [], name);
+    }
+    assert.deepEqual(found(file('src/issues/gateway.ts', `${opener}(text);`)), [`1 outside-text-reach ${opener}`]);
+  });
+
+  it('finds no longer word that only holds the name', () => {
+    assert.deepEqual(found(file('src/cli/run.ts', `re${opener}();`, `${opener}s();`)), []);
+  });
+});
+
 describe('boundaryCounts', () => {
   it('counts the findings of each rule, in the rules order', () => {
     const findings = boundaryFindings([file('src/core/run.ts', "import { b } from '../cli/b.ts';", 'const jiraKey = 1;', 'const grokKey = 2;'), file('src/adapters/hosts/first/index.ts', "import { isRecord } from '../../../core/guards.ts';")]);
@@ -136,6 +160,7 @@ describe('boundaryCounts', () => {
       '1 imports by an adapter beyond its own folder and the plugin API',
       '0 imports of src/testing by shipped code of src',
       '2 lines naming a tool outside src/adapters and src/composition',
+      '0 lines opening an outside text beyond the gateway',
     ]);
   });
 
@@ -153,6 +178,7 @@ describe('ruleCounts', () => {
       ['adapter-imports', 0],
       ['fakes-reach', 0],
       ['tool-names', 2],
+      ['outside-text-reach', 0],
     ]);
   });
 });

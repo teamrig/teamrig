@@ -2,10 +2,10 @@ import { posix } from 'node:path';
 
 /**
  * The layer boundaries of `src/`, checked over file text alone: what the core may import, who may import an
- * adapter, what an adapter may import, who may import a fake, and which lines outside the adapters still name a
- * tool. Each rule's count is held to the count measured at the base commit, or its baseline in
- * `tools/ci/boundaries.json` where lower, so it can fall but never rise; the tool names are the backlog of the move
- * into adapters.
+ * adapter, what an adapter may import, who may import a fake, which lines outside the adapters still name a tool, and
+ * which lines open a text someone outside wrote beyond its gateway. Each rule's count is held to the count measured
+ * at the base commit, or its baseline in `tools/ci/boundaries.json` where lower, so it can fall but never rise; the
+ * tool names are the backlog of the move into adapters.
  */
 
 /** One source file: its path from the repo root with `/` separators, and its text. */
@@ -20,6 +20,7 @@ export const BOUNDARY_RULES = [
   { id: 'adapter-imports', title: 'imports by an adapter beyond its own folder and the plugin API' },
   { id: 'fakes-reach', title: 'imports of src/testing by shipped code of src' },
   { id: 'tool-names', title: 'lines naming a tool outside src/adapters and src/composition' },
+  { id: 'outside-text-reach', title: 'lines opening an outside text beyond the gateway' },
 ] as const;
 
 export type BoundaryRule = (typeof BOUNDARY_RULES)[number]['id'];
@@ -29,7 +30,7 @@ export interface BoundaryFinding {
   readonly path: string;
   /** From 1. */
   readonly line: number;
-  /** The import's target from the repo root, or the tools the line names. */
+  /** The import's target from the repo root, the tools the line names, or the opener it names. */
   readonly detail: string;
 }
 
@@ -45,6 +46,10 @@ const SPEC = /\.test\.ts$/;
 const RELATIVE_IMPORT = /(?:\bfrom\s+|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"]+)['"]/g;
 /** No word boundary: `claudeSession` and `GITHUB_TOKEN` name a tool as much as the bare word does. */
 const TOOL_NAME = /claude|codex|github|jira|grok/gi;
+/** The one function that opens an outside text; grouped so that this line does not find itself. */
+const OPENER = /\bopen(?:OutsideText)\b/;
+/** The files that may name the opener: where it is made, the gateway, the hash, and their specs. */
+const OPENER_FILES: ReadonlySet<string> = new Set(['outside-text', 'gateway', 'hash'].flatMap((name) => [`src/outside-text/${name}.ts`, `src/outside-text/${name}.test.ts`]));
 
 interface ImportLine {
   readonly line: number;
@@ -128,9 +133,20 @@ function toolNameFindings(file: SourceFile): readonly BoundaryFinding[] {
   });
 }
 
-/** Every finding in the files, in their order, a file's imports before its tool names. */
+/** An import, a call or a comment alike, and an alias too, as its import names the opener: no other file needs the word. */
+function openerFindings(file: SourceFile): readonly BoundaryFinding[] {
+  if (OPENER_FILES.has(file.path)) {
+    return [];
+  }
+  return file.text.split('\n').flatMap((text, index) => {
+    const name = OPENER.exec(text)?.[0];
+    return name === undefined ? [] : [{ rule: 'outside-text-reach' as const, path: file.path, line: index + 1, detail: name }];
+  });
+}
+
+/** Every finding in the files, in their order, a file's imports first, then its tool names, then its openers. */
 export function boundaryFindings(files: readonly SourceFile[]): readonly BoundaryFinding[] {
-  return files.flatMap((file) => [...importFindings(file), ...toolNameFindings(file)]);
+  return files.flatMap((file) => [...importFindings(file), ...toolNameFindings(file), ...openerFindings(file)]);
 }
 
 /** How many findings each rule has, every rule listed (one with none at 0), in the order of `BOUNDARY_RULES`. */

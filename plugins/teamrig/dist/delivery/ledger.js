@@ -99,7 +99,8 @@ function parsedTreeFieldsOf(record) {
 }
 /** The optional fields a record carries, each left out when it is missing or bad, since they only add to it. */
 function queuedStepExtrasOf(record) {
-    const [kit, queuedAt, waits] = [stringField(record, 'kit'), timeField(record, 'queuedAt'), waitsField(record)];
+    const [kit, queuedAt, waits, cpuMs] = [stringField(record, 'kit'), timeField(record, 'queuedAt'), waitsField(record), wholeField(record, 'cpuMs')];
+    const startIdleCpuPct = wholeField(record, 'startIdleCpuPct');
     const memory = {};
     for (const field of STEP_MEMORY_FIELDS) {
         const mb = wholeField(record, field);
@@ -116,6 +117,8 @@ function queuedStepExtrasOf(record) {
         ...parsedTreeFieldsOf(record),
         ...memory,
         ...(record['ownPeak'] === true && memory.peakTreeMb !== undefined ? { ownPeak: true } : {}),
+        ...(cpuMs === undefined ? {} : { cpuMs }),
+        ...(startIdleCpuPct === undefined || startIdleCpuPct > 100 ? {} : { startIdleCpuPct }),
     };
 }
 /** An end that may not have come yet: null, else an ISO time; undefined when it is neither. */

@@ -1,5 +1,6 @@
 import { KIT_NAME } from "../core/home.js";
 import { privateShapeIn } from "../core/private-shapes.js";
+import { lengthOf, sameText } from "../outside-text/outside-text.js";
 import { targetText } from "./host.js";
 import { LABEL_FILE } from "./label-file.js";
 import { areaLabelSpec, MANAGED_LABEL_SPECS, specHeldAs } from "./managed-labels.js";
@@ -70,12 +71,12 @@ export async function editPostedComment(host, write, say) {
     if (posted.author.toLowerCase() !== viewer.login.toLowerCase()) {
         return { kind: 'refused', reason: `comment ${id} of ${shown} was written by ${posted.author}, not ${viewer.login} whose access writes: only a comment that access posted is edited` };
     }
-    if (posted.body === write.body) {
+    if (sameText(posted.body, write.body)) {
         say(`SAME ${shown}: comment ${id} already says that`);
         return { kind: 'shown' };
     }
     if (!write.confirmed) {
-        say(`DRY RUN ${shown}: comment ${id}, now ${posted.body.length} characters, would become ${write.body.length}; rerun with --yes to edit it`);
+        say(`DRY RUN ${shown}: comment ${id}, now ${lengthOf(posted.body)} characters, would become ${write.body.length}; rerun with --yes to edit it`);
         return { kind: 'shown' };
     }
     const edited = await edits.editComment(write.target, id, write.body);

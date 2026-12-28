@@ -9,6 +9,7 @@
  */
 import { isRecord } from "../core/guards.js";
 import { parseObject, toJsonlLine, VERSION_FIELD } from "../core/jsonl.js";
+import { storedText } from "../outside-text/gateway.js";
 /** The kinds of thread, each with its own answer target. */
 export const THREAD_KINDS = ['security', 'bug', 'pull', 'comment', 'feature'];
 const HOUR_MS = 3_600_000;
@@ -160,7 +161,7 @@ export function issueThread(tracker, issue, ref, owner, held, mark) {
         return undefined;
     }
     const opening = issue.createdAt === undefined ? [] : [{ at: issue.createdAt, login: issue.author, authorAssociation: issue.authorAssociation, authorKind: issue.authorKind }];
-    return { tracker, repo: issue.repo, ref, kind: issueKind(issue.labels, held), owner, title: issue.title, posts: threadPosts([...opening, ...issue.comments], mark) };
+    return { tracker, repo: issue.repo, ref, kind: issueKind(issue.labels, held), owner, title: storedText(issue.title), posts: threadPosts([...opening, ...issue.comments], mark) };
 }
 /**
  * An open pull request as a `pull` thread: its opening and its comments and reviews read, each as `mark` has it, as

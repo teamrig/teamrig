@@ -1,3 +1,4 @@
+import { startIdleOf } from "./cpu.js";
 import { busyText, waitText } from "./host-lock.js";
 import { causeOfLockWait } from "./wait-log.js";
 /** The refusal record of a step whose wait for clearance ended without the lock (`recordRefusal`). */
@@ -55,7 +56,7 @@ export async function takeWhenClear(readiness, ports, request) {
         }
         const under = await readiness('locked');
         if (under.kind === 'go') {
-            return { kind: 'taken', lock: taking.lock };
+            return { kind: 'taken', lock: taking.lock, ...startIdleOf(taking) };
         }
         await lock.release(taking.lock);
         told = undefined;

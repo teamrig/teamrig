@@ -1,6 +1,7 @@
 import type {
   CloseReason,
   CommentEdits,
+  CommentReads,
   HostAssignee,
   HostComments,
   HostEnd,
@@ -32,7 +33,8 @@ import type {
 import type { IssueFields } from './fields.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
 import { targetText } from './host.ts';
-import { markOf, staleCheck, textHash, type Seen, type ThreadMark } from './seen.ts';
+import { markOf, staleCheck, type Seen, type ThreadMark } from './seen.ts';
+import { textHash } from '../core/text-hash.ts';
 import { seenRef } from './seen-store.ts';
 
 /**
@@ -64,6 +66,7 @@ export class StaleGuardTracker implements Tracker {
   readonly reopen?: IssueReopen;
   readonly renames?: RepoRenames;
   readonly commentEdits?: CommentEdits;
+  readonly commentReads?: CommentReads;
   readonly transfers?: IssueTransfers;
   readonly removeSubIssue?: (parent: IssueTarget, childId: number) => Promise<LinkEnd>;
   private readonly inner: Tracker;
@@ -89,6 +92,9 @@ export class StaleGuardTracker implements Tracker {
     }
     if (inner.threadReads !== undefined) {
       this.threadReads = inner.threadReads;
+    }
+    if (inner.commentReads !== undefined) {
+      this.commentReads = inner.commentReads;
     }
     if (inner.renames !== undefined) {
       this.renames = inner.renames;

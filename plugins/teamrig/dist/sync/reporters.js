@@ -1,5 +1,6 @@
 import { isRecord } from "../core/guards.js";
 import { plainLine } from "../core/printable.js";
+import { storedText } from "../outside-text/gateway.js";
 /** The version of the reporters file; a file of another reads as no reporter seen. */
 export const REPORTERS_FILE_FORMAT = 1;
 /**
@@ -14,7 +15,7 @@ export function insideReporters(issues) {
             continue;
         }
         const seen = found.get(issue.author);
-        found.set(issue.author, { id: issue.author, name: seen?.name ?? issue.authorName, count: (seen?.count ?? 0) + 1 });
+        found.set(issue.author, { id: issue.author, name: seen?.name ?? storedText(issue.authorName), count: (seen?.count ?? 0) + 1 });
     }
     return [...found.values()].sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
 }

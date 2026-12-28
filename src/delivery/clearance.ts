@@ -1,5 +1,6 @@
 import type { Clock, Sleep } from '../core/lock.ts';
 import type { TimeZone } from '../core/zone.ts';
+import { startIdleOf, type StartIdleCpu } from './cpu.ts';
 import { busyText, waitText, type HostLock, type HostLockInfo } from './host-lock.ts';
 import type { LineRequest } from './process-request.ts';
 import type { RefusalMark } from './recorded-step.ts';
@@ -17,7 +18,7 @@ export type ClearancePhase = 'before' | 'locked';
 
 /** How the wait for clearance ended: the host lock taken with nothing holding the step, refused, withdrawn from the lock's line, or out of time. */
 export type Clearance =
-  | { readonly kind: 'taken'; readonly lock: HostLockInfo }
+  | ({ readonly kind: 'taken'; readonly lock: HostLockInfo } & StartIdleCpu)
   | { readonly kind: 'refused'; readonly reason: string }
   | { readonly kind: 'withdrawn'; readonly reason: string }
   | { readonly kind: 'gaveUp'; readonly reason: string };
@@ -113,7 +114,7 @@ export async function takeWhenClear(readiness: (phase: ClearancePhase) => Promis
     }
     const under = await readiness('locked');
     if (under.kind === 'go') {
-      return { kind: 'taken', lock: taking.lock };
+      return { kind: 'taken', lock: taking.lock, ...startIdleOf(taking) };
     }
     await lock.release(taking.lock);
     told = undefined;

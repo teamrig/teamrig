@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { NewerDataError } from '../core/jsonl.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { closedOf, homeCloseOf, lastReopenOf, readSessionLog, SESSION_LOG_FORMAT, SessionLog, type CloseRecord, type ReopenRecord } from './log.ts';
+import { closedOf, homeCloseOf, lastCloseOf, lastReopenOf, readSessionLog, SESSION_LOG_FORMAT, SessionLog, sessionLogLine, type CloseRecord, type ReopenRecord } from './log.ts';
 
 const PATH = '/team/state/session-log.jsonl';
 const CLOSE: CloseRecord = { kind: 'close', session: 'alpha', by: 'lead', at: '2030-01-08T10:00:00.000Z', hostSession: 'claude-1', idleMinutes: 75, freedMb: 1300 };
@@ -49,6 +49,19 @@ describe('the session log', () => {
     assert.equal(closedOf([CLOSE, RESUMED], 'alpha'), undefined);
     assert.equal(closedOf([CLOSE, RESUMED, { ...CLOSE, at: '2030-01-09T10:00:00.000Z' }], 'alpha')?.at, '2030-01-09T10:00:00.000Z');
     assert.equal(closedOf([CLOSE], 'bravo'), undefined);
+  });
+
+  it("tells a session's newest close past a later reopen, and none of another session's (T8281)", () => {
+    const later: CloseRecord = { ...CLOSE, at: '2030-01-09T10:00:00.000Z' };
+    assert.equal(lastCloseOf([CLOSE, RESUMED], 'alpha'), CLOSE);
+    assert.equal(lastCloseOf([CLOSE, RESUMED, later, { ...CLOSE, session: 'bravo' }], 'alpha'), later);
+    assert.equal(lastCloseOf([CLOSE, RESUMED], 'bravo'), undefined);
+  });
+
+  it('gives a record as the very line it appends (T8281)', async () => {
+    const files = new MemoryFiles();
+    await new SessionLog(files, PATH).append(CLOSE);
+    assert.equal(sessionLogLine(CLOSE), files.get(PATH));
   });
 
   it("tells when teamrig last reopened a session, a later close kept, another session's reopen not (T6922)", () => {

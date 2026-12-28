@@ -1,4 +1,4 @@
-import { isClaim, isRecord, isStringArray, NO_TRUST_RULE, recordField, resolveTrust, SEARCH_PAGE, stampCredit, stringField, } from "../../../plugin-api/index.js";
+import { isClaim, isRecord, isStringArray, NO_TRUST_RULE, outsideText, recordField, resolveTrust, SEARCH_PAGE, stampCredit, stringField, } from "../../../plugin-api/index.js";
 import { adfText, textAdf, withoutCredit } from "./adf.js";
 import { jiraPostMarks } from "./post-marks.js";
 import { pickText } from "./config.js";
@@ -25,7 +25,7 @@ export const MAX_PAGES = 50;
 export const BULK_KEYS = 100;
 /** The held keys a note names before it counts the rest, so a project that lost many cannot flood the line. */
 export const LISTED_MISSING = 10;
-/** The comments one read of an issue's new comments asks for: one bounded page, the newest. */
+/** The comments one read of an issue's comments asks for, one bounded page: the newest for the claim pass, the oldest for a reader. */
 export const COMMENT_PAGE = 100;
 /** The fields a list asks of each issue: what a HostIssue is made of, and nothing else. */
 const LIST_FIELDS = ['summary', 'description', 'status', 'resolution', 'labels', 'assignee', 'reporter', 'updated', 'created', 'resolutiondate', 'statuscategorychangedate', 'comment'];
@@ -108,6 +108,29 @@ function commentOf(value) {
     const author = recordField(value, 'author');
     return at === undefined ? undefined : { at, login: accountId(author), authorAssociation: '', authorKind: accountKind(author) };
 }
+/**
+ * Who last changed the comment `value`, when that is not its author. An update author Jira gives no account for is
+ * someone else, and so is one it leaves out of a comment changed since it was posted: a reader must not weigh words
+ * by the tie of a person who may not have written them.
+ */
+function editorOf(value, comment) {
+    const changed = isoTime(value['updated']) ?? comment.at;
+    const user = recordField(value, 'updateAuthor');
+    const login = accountId(user);
+    if (user === undefined ? changed === comment.at : login !== '' && login === comment.login) {
+        return undefined;
+    }
+    return { at: changed, login, authorAssociation: '', authorKind: accountKind(user) };
+}
+/** One comment with its text as plain lines, held as outside text; undefined when it does not read as one. */
+function threadComment(value) {
+    const comment = commentOf(value);
+    if (comment === undefined || !isRecord(value)) {
+        return undefined;
+    }
+    const editor = editorOf(value, comment);
+    return { ...comment, body: outsideText(adfText(value['body'])), ...(editor === undefined ? {} : { editor }) };
+}
 function oldestFirst(comments) {
     return [...comments].sort((a, b) => a.at.localeCompare(b.at));
 }
@@ -138,8 +161,8 @@ function hostIssue(repo, project, value) {
     return {
         repo,
         number,
-        title: stringField(fields, 'summary') ?? '',
-        body: adfText(fields['description']),
+        title: outsideText(stringField(fields, 'summary') ?? ''),
+        body: outsideText(adfText(fields['description'])),
         state: closed ? 'closed' : 'open',
         stateReason: closed && resolution !== undefined ? stateReasonOf(stringField(resolution, 'name') ?? '') : '',
         labels: isStringArray(labels) ? labels : [],
@@ -150,7 +173,7 @@ function hostIssue(repo, project, value) {
         lastEditedAt: undefined,
         authorAssociation: '',
         author: accountId(reporter),
-        authorName: (reporter === undefined ? undefined : stringField(reporter, 'displayName')) ?? '',
+        authorName: outsideText((reporter === undefined ? undefined : stringField(reporter, 'displayName')) ?? ''),
         authorKind: accountKind(reporter),
         labelEvents: [],
         renamedAt: undefined,
@@ -179,8 +202,8 @@ function issueThread(body) {
         labels,
         assignees: assignee === '' ? [] : [assignee],
         pull: false,
-        body: adfText(fields['description']),
-        ...(summary === undefined ? {} : { title: summary }),
+        body: outsideText(adfText(fields['description'])),
+        ...(summary === undefined ? {} : { title: outsideText(summary) }),
     };
 }
 /** One issue a search found, or undefined when it does not read as an issue of `project` with a summary and a status. */
@@ -193,7 +216,7 @@ function foundIssue(repo, project, value) {
     if (number === undefined || status === undefined || title === undefined) {
         return undefined;
     }
-    return { target: { repo, number }, title, state: isDoneStatus(status) ? 'closed' : 'open', pull: false };
+    return { target: { repo, number }, title: outsideText(title), state: isDoneStatus(status) ? 'closed' : 'open', pull: false };
 }
 /** A Jira comment id: digits, the first not 0. */
 const COMMENT_ID = /^[1-9][0-9]{0,18}$/u;
@@ -341,7 +364,7 @@ export class JiraTracker {
                 return answer.kind === 'missing' ? { kind: 'missing' } : answer;
             }
             const author = isRecord(answer.body) ? accountId(recordField(answer.body, 'author')) : '';
-            return author === '' || !isRecord(answer.body) ? failed(`Jira's answer for the comment ${id} of ${place.key} names no author`) : { kind: 'read', author, body: withoutCredit(adfText(answer.body['body']), stampCredit().name) };
+            return author === '' || !isRecord(answer.body) ? failed(`Jira's answer for the comment ${id} of ${place.key} names no author`) : { kind: 'read', author, body: outsideText(withoutCredit(adfText(answer.body['body']), stampCredit().name)) };
         },
         editComment: async (target, id, body) => {
             const place = this.place(target);
@@ -658,6 +681,24 @@ export class JiraTracker {
         }
         return { kind: 'read', comments: oldestFirst(comments.flatMap((value) => readComment(value, since) ?? [])) };
     }
+    /** The comments of a thread with their text (tracker.comment-reads): one page from the oldest, a full one saying there may be more. */
+    commentReads = {
+        threadComments: async (target) => {
+            const place = this.place(target);
+            if (place.kind === 'failed') {
+                return place;
+            }
+            const answer = await this.client.get(place.project.site, `/issue/${place.key}/comment?orderBy=created&maxResults=${COMMENT_PAGE}`);
+            if (answer.kind !== 'ok') {
+                return answer.kind === 'missing' ? { kind: 'missing' } : answer;
+            }
+            const comments = isRecord(answer.body) ? answer.body['comments'] : undefined;
+            if (!Array.isArray(comments)) {
+                return failed(`Jira's answer for the comments of ${place.key} did not read as a list of comments`);
+            }
+            return { kind: 'read', comments: oldestFirst(comments.flatMap((value) => threadComment(value) ?? [])), more: comments.length >= COMMENT_PAGE };
+        },
+    };
     /** A Jira label holds no space, so each run of white space in a name is held as one hyphen: `status:in progress` as `status:in-progress`. */
     labelName(label) {
         return label.replace(/\s+/gu, '-');

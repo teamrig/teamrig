@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { sameText } from "../../plugin-api/index.js";
 import { defineContract } from "../contract.js";
 import { nothingList, yesList } from "./import-list-reference.js";
 const LABEL = 'bug';
@@ -28,7 +29,7 @@ const LISTS_OPEN_ISSUES = {
         const target = await world.file({ title: 'Crash on start', body: 'It stops at once.', labels: [LABEL], assignees: [PERSON] });
         const issue = at(listed(await port.list(world.repo, SINCE), 'the list').issues, target);
         assert.ok(issue !== undefined, `the list left out the open issue ${String(target.number)}`);
-        assert.deepEqual({ title: issue.title, body: issue.body, state: issue.state, labels: [...issue.labels], assignees: [...issue.assignees] }, { title: 'Crash on start', body: 'It stops at once.', state: 'open', labels: [LABEL], assignees: [PERSON] });
+        assert.deepEqual({ titled: sameText(issue.title, 'Crash on start'), bodied: sameText(issue.body, 'It stops at once.'), state: issue.state, labels: [...issue.labels], assignees: [...issue.assignees] }, { titled: true, bodied: true, state: 'open', labels: [LABEL], assignees: [PERSON] });
     },
 };
 const LISTS_LATELY_CLOSED = {

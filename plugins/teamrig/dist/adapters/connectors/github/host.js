@@ -1,7 +1,7 @@
-import { exitText, isLogin, isRecord, LABEL_FILE, MAX_COMMENT, parseLabelFile, plainLine, targetText, withoutStampFooter, withStampFooter, } from "../../../plugin-api/index.js";
-import { assigneeReadArgs, blockedByAddArgs, commentEditCall, commentReadArgs, subIssueRemoveArgs, commentsReadArgs, isCommentIdText, fieldValueSetArgs, pullFilesArgs, issueAssignArgs, issueAssigneeReadArgs, issueUnassignArgs, issueBodyCall, issueCloseArgs, issueReopenArgs, issueCommentCall, issueCreateCall, issueLabelAddArgs, issueLabelRemoveArgs, issueReadArgs, issueSearchArgs, searchTerms, widensSearch, issueTypeSetArgs, jobLogArgs, pullApproveArgs, pullEnqueueArgs, pullMergeArgs, pullReadArgs, pullStandArgs, reviewListArgs, BASE_BRANCH, commitReadArgs, pullCompareArgs, runReadArgs, runRerunArgs, labelReadArgs, labelCreateArgs, labelFileReadArgs, subIssueAddArgs, PULL_FILES_PAGE, WATCH_PATHS, watchProbeArgs, userReadArgs, viewerReadArgs, isRepoName, repoReadArgs, } from "./gh.js";
+import { exitText, isLogin, isRecord, LABEL_FILE, MAX_COMMENT, outsideText, parseLabelFile, plainLine, targetText, withoutStampFooter, withStampFooter, } from "../../../plugin-api/index.js";
+import { assigneeReadArgs, blockedByAddArgs, commentEditCall, commentReadArgs, subIssueRemoveArgs, commentsReadArgs, isCommentIdText, fieldValueSetArgs, pullFilesArgs, issueAssignArgs, issueAssigneeReadArgs, issueUnassignArgs, issueBodyCall, issueCloseArgs, issueReopenArgs, issueCommentCall, issueCreateCall, issueLabelAddArgs, issueLabelRemoveArgs, issueReadArgs, issueSearchArgs, searchTerms, widensSearch, issueTypeSetArgs, jobLogArgs, pullApproveArgs, pullEnqueueArgs, pullMergeArgs, pullReadArgs, pullStandArgs, reviewListArgs, BASE_BRANCH, commitReadArgs, pullCompareArgs, runReadArgs, runRerunArgs, labelReadArgs, labelCreateArgs, labelFileReadArgs, subIssueAddArgs, PULL_FILES_PAGE, WATCH_PATHS, watchProbeArgs, userReadArgs, viewerReadArgs, isRepoName, repoReadArgs, COMMENTS_PAGE, } from "./gh.js";
 import { probeAnswerOf } from "./probe.js";
-import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, latestIssues, listIssues, readCommentsIn, readPullFilesIn, runRead, startFailureText, unreachableText } from "./issues.js";
+import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, latestIssues, listIssues, readCommentsIn, readPullFilesIn, runRead, startFailureText, threadCommentsIn, unreachableText } from "./issues.js";
 import { readFields } from "./fields.js";
 import { readBranchPulls } from "./branch-pulls.js";
 import { searchIn } from "./search.js";
@@ -279,7 +279,7 @@ export class GitHubIssueHost {
         if (posted === 'elsewhere') {
             return { kind: 'missing' };
         }
-        return posted === undefined ? { kind: 'failed', reason: `gh printed no author and text for the comment ${id}` } : { kind: 'read', author: posted.author, body: withoutStampFooter(posted.body) };
+        return posted === undefined ? { kind: 'failed', reason: `gh printed no author and text for the comment ${id}` } : { kind: 'read', author: posted.author, body: outsideText(withoutStampFooter(posted.body)) };
     }
     /**
      * Reads the one issue for its `id`: found with it, missing when GitHub answers Not Found (no such issue, or one the
@@ -421,6 +421,23 @@ export class GitHubIssueHost {
         }
         const comments = readCommentsIn(read.stdout);
         return comments === undefined ? { kind: 'failed', reason: `gh printed no comment list for ${shown}` } : { kind: 'read', comments };
+    }
+    /** The comments of a thread with their text (tracker.comment-reads), read as threadComments reads them. */
+    commentReads = { threadComments: (target) => this.threadComments(target) };
+    /**
+     * Reads the thread's first page of comments, oldest first: the claim pass's own command line, from the first moment
+     * a comment can have, so no new line is allowed to gh. A full page says the thread may hold more.
+     */
+    async threadComments(target) {
+        const shown = `the comments of ${targetText(target)}`;
+        const read = await this.read(target.repo, commentsReadArgs(target, new Date(0).toISOString()), shown);
+        if (read.kind !== 'found') {
+            return read;
+        }
+        const got = threadCommentsIn(read.stdout);
+        return got === undefined
+            ? { kind: 'failed', reason: `gh printed no comment list for ${shown}` }
+            : { kind: 'read', comments: got.comments, more: got.listed >= COMMENTS_PAGE };
     }
     /** Its posts marked for the response clock (tracker.clocks): the team's by its logins or the tie to the repository. */
     clocks = githubPostMarks;
@@ -904,11 +921,21 @@ export function loginIn(stdout) {
     const { login } = parsed;
     return typeof login === 'string' && isLogin(login) ? login : undefined;
 }
+/** Who opened a printed issue; undefined when any part is missing, so half an answer never reads as one of the team. */
+function openerIn(printed) {
+    const { user, author_association: authorAssociation, created_at: at } = printed;
+    if (!isRecord(user) || typeof authorAssociation !== 'string' || typeof at !== 'string') {
+        return undefined;
+    }
+    const { login, type } = user;
+    return typeof login === 'string' && typeof type === 'string' ? { at, login, authorAssociation, authorKind: type } : undefined;
+}
 /**
  * An issue or pull request as GitHub's REST API prints it (`state` open or closed, `labels` of names, `assignees` of
- * logins, a `pull_request` field on a pull request only, `body` null when empty, its `title`), else undefined.
+ * logins, a `pull_request` field on a pull request only, `body` null when empty, its `title` and its opener), else
+ * undefined.
  */
-export function threadIn(stdout) {
+function printedThreadIn(stdout) {
     let parsed;
     try {
         parsed = JSON.parse(stdout);
@@ -926,14 +953,32 @@ export function threadIn(stdout) {
         return undefined;
     }
     const pull = parsed['pull_request'];
-    return { state, labels: names, assignees: logins, pull: pull !== undefined && pull !== null, body: body ?? '', ...(typeof title === 'string' ? { title } : {}) };
+    const opener = openerIn(parsed);
+    return {
+        state,
+        labels: names,
+        assignees: logins,
+        pull: pull !== undefined && pull !== null,
+        body: body ?? '',
+        ...(typeof title === 'string' ? { title } : {}),
+        ...(opener === undefined ? {} : { opener }),
+    };
+}
+/** What printedThreadIn reads, its title and body held as the outside texts they are. */
+export function threadIn(stdout) {
+    const printed = printedThreadIn(stdout);
+    if (printed === undefined) {
+        return undefined;
+    }
+    const { title, body, ...rest } = printed;
+    return { ...rest, body: outsideText(body), ...(title === undefined ? {} : { title: outsideText(title) }) };
 }
 /**
- * An issue or pull request as GitHub's REST API prints it, with what threadIn reads and its `title` and `comments`
- * (the count), for the stale-write check's mark; `pull` says whether the pull request's own reads must follow.
+ * An issue or pull request as GitHub's REST API prints it, with what printedThreadIn reads and its `title` and `comments`
+ * (the count), its texts held, for the stale-write check's mark; `pull` says whether the pull request's own reads must follow.
  */
 export function threadReadIn(stdout) {
-    const thread = threadIn(stdout);
+    const thread = printedThreadIn(stdout);
     let parsed;
     try {
         parsed = JSON.parse(stdout);
@@ -949,7 +994,7 @@ export function threadReadIn(stdout) {
         return undefined;
     }
     const { state, labels, assignees, body, pull } = thread;
-    return { read: { state, title, body, labels, assignees, comments }, pull };
+    return { read: { state, title: outsideText(title), body: outsideText(body), labels, assignees, comments }, pull };
 }
 /**
  * A pull request's mark from its REST read (`head.sha`, `base.ref`, `commits`, `review_comments`) and one page of

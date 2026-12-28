@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
-import { SEARCH_PAGE, type FoundIssue, type HostSearch, type IssueQuery, type IssueState, type IssueTarget, type Tracker } from '../../plugin-api/index.ts';
+import { sameText, SEARCH_PAGE, type FoundIssue, type HostSearch, type IssueQuery, type IssueState, type IssueTarget, type Tracker } from '../../plugin-api/index.ts';
 import { defineContract, type Contract, type ContractCase, type Subject } from '../contract.ts';
 import { nothingReads, yesReads } from './reads-reference.ts';
 
 type Awaitable<T> = T | Promise<T>;
 
 /**
- * The part of a tracker this contract holds: the reads a skill makes of a team's issues, one issue by its number and
- * a search by its text. Search is a capability a tracker may lack (`Tracker.search`); an adapter that binds this
- * contract has it.
+ * The part of a tracker this contract holds: the reads a skill makes of a team's issues, one issue by its number, its
+ * comments, and a search by its text. Search is a capability a tracker may lack (`Tracker.search`); an adapter that
+ * binds this contract has it. The comment read stays optional here: a tracker that claims `tracker.comment-reads` and
+ * has none fails its cases.
  */
-export type TrackerReadsPort = Pick<Tracker, 'thread'> & { readonly search: NonNullable<Tracker['search']> };
+export type TrackerReadsPort = Pick<Tracker, 'thread' | 'commentReads'> & { readonly search: NonNullable<Tracker['search']> };
 
 /** An issue as a person files it on the tracker by hand: open with no labels or assignees unless it says so. */
 export interface Filing {
@@ -22,6 +23,13 @@ export interface Filing {
   readonly assignees?: readonly string[];
 }
 
+/** A comment as a person posts it on the tracker by hand. */
+export interface Remark {
+  /** By the login or account id the port names a person by. */
+  readonly by: string;
+  readonly body: string;
+}
+
 /**
  * What a tracker's reads see, as a case scripts it: the tracker itself, faked (GitHub's gh, Jira's REST API). A case
  * files its issues here, past the port, and holds the port's answers to what it filed.
@@ -31,14 +39,20 @@ export interface TrackerReadsWorld {
   readonly repo: string;
   /** Files an issue on the tracker by hand, as a person does, and answers where it is. */
   readonly file: (issue: Filing) => Awaitable<IssueTarget>;
+  /**
+   * Posts a comment on an issue the case filed, by hand and later than the ones before it. Only the cases of
+   * `tracker.comment-reads` call it, so the world of a tracker that does not claim that feature leaves it out.
+   */
+  readonly remark?: (target: IssueTarget, comment: Remark) => Awaitable<void>;
 }
 
 export type TrackerReadsSubject = Subject<TrackerReadsPort, TrackerReadsWorld>;
 export type TrackerReadsCase = ContractCase<TrackerReadsPort, TrackerReadsWorld, 'connector'>;
 
-/** A label and a person with no space or capital letter, which every tracker takes as they are. */
+/** A label and two people with no space or capital letter, which every tracker takes as they are. */
 const LABEL = 'bug';
 const PERSON = 'ana';
+const OTHER_PERSON = 'ben';
 
 /** The issues a search found, or the case fails with why the search did not answer found. */
 function found(answer: HostSearch, what: string): { readonly issues: readonly FoundIssue[]; readonly more: boolean } {
@@ -59,7 +73,7 @@ function query(words: string, state: IssueQuery['state'] = 'all', kind: IssueQue
 
 const THREAD_READS_THE_ISSUE: TrackerReadsCase = {
   id: 'tracker-reads.thread-reads-the-issue',
-  title: 'reads an issue as the tracker holds it: its title, body, state, labels and assignees, and that it is no pull request',
+  title: 'reads an issue as the tracker holds it: its title and body, each held as outside text, its state, labels and assignees, and that it is no pull request',
   features: ['tracker.issue-read'],
   run: async ({ port, world }) => {
     const target = await world.file({ title: 'Crash on start', body: 'It stops at once.', labels: [LABEL], assignees: [PERSON] });
@@ -67,9 +81,11 @@ const THREAD_READS_THE_ISSUE: TrackerReadsCase = {
     if (answer.kind !== 'read') {
       assert.fail(`thread answered ${answer.kind}${answer.kind === 'failed' ? `: ${answer.reason}` : ''}`);
     }
+    const { title, body, labels, assignees, ...rest } = answer.thread;
+    // `sameText` throws on a bare string, so an adapter that hands a text on unheld fails here too.
     assert.deepEqual(
-      { ...answer.thread, labels: [...answer.thread.labels], assignees: [...answer.thread.assignees] },
-      { title: 'Crash on start', body: 'It stops at once.', state: 'open', labels: [LABEL], assignees: [PERSON], pull: false },
+      { ...rest, titled: title !== undefined && sameText(title, 'Crash on start'), bodied: sameText(body, 'It stops at once.'), labels: [...labels], assignees: [...assignees] },
+      { titled: true, bodied: true, state: 'open', labels: [LABEL], assignees: [PERSON], pull: false },
     );
   },
 };
@@ -95,15 +111,56 @@ const THREAD_OF_A_MISSING_ISSUE_IS_MISSING: TrackerReadsCase = {
   },
 };
 
+/** The tracker's comment read, or the case fails: only a tracker that claims the feature is held to its cases. */
+function commentReadsOf(port: TrackerReadsPort): NonNullable<TrackerReadsPort['commentReads']> {
+  return port.commentReads ?? assert.fail('the tracker claims tracker.comment-reads and has no comment read');
+}
+
+const COMMENTS_READ_OLDEST_FIRST: TrackerReadsCase = {
+  id: 'tracker-reads.comments-read-oldest-first',
+  title: 'reads the comments of an issue oldest first, each with its author and its text held as outside text, and no editor for one nobody changed',
+  features: ['tracker.comment-reads'],
+  run: async ({ port, world }) => {
+    const remark = world.remark ?? assert.fail('the world posts no comment, so nothing holds the comment read');
+    const target = await world.file({ title: 'Crash on start', body: 'It stops at once.' });
+    const posted: readonly Remark[] = [
+      { by: PERSON, body: 'It stops here too.' },
+      { by: OTHER_PERSON, body: 'Only after the update.' },
+    ];
+    for (const comment of posted) {
+      await remark(target, comment);
+    }
+    const answer = await commentReadsOf(port).threadComments(target);
+    if (answer.kind !== 'read') {
+      assert.fail(`threadComments answered ${answer.kind}${answer.kind === 'failed' ? `: ${answer.reason}` : ''}`);
+    }
+    // `sameText` throws on a bare string, so an adapter that hands a comment on unheld fails here too.
+    const comments = answer.comments.map(({ login, body, editor }, at) => ({ login, worded: sameText(body, posted[at]?.body ?? ''), edited: editor !== undefined }));
+    assert.deepEqual({ comments, more: answer.more }, { comments: posted.map(({ by }) => ({ login: by, worded: true, edited: false })), more: false });
+  },
+};
+
+const COMMENTS_OF_A_MISSING_ISSUE_ARE_MISSING: TrackerReadsCase = {
+  id: 'tracker-reads.comments-of-a-missing-issue-are-missing',
+  title: 'answers missing for the comments of an issue the tracker does not hold',
+  features: ['tracker.comment-reads'],
+  run: async ({ port, world }) => {
+    await world.file({ title: 'Crash on start', body: 'It stops at once.' });
+    assert.equal((await commentReadsOf(port).threadComments({ repo: world.repo, number: 9999 })).kind, 'missing');
+  },
+};
+
 const SEARCH_FINDS_BY_WORDS: TrackerReadsCase = {
   id: 'tracker-reads.search-finds-by-words',
-  title: 'finds the issues whose title or body holds every word, and leaves out the rest',
+  title: 'finds the issues whose title or body holds every word, each title held as outside text, and leaves out the rest',
   features: ['tracker.search'],
   run: async ({ port, world }) => {
     const wanted = await world.file({ title: 'Add a dark theme', body: 'The pane is too bright at night.' });
     await world.file({ title: 'Crash on start', body: 'It stops at once.' });
     const byTitle = found(await port.search.searchIssues(world.repo, query('dark theme')), 'a search by title');
-    assert.deepEqual(byTitle, { issues: [{ target: wanted, title: 'Add a dark theme', state: 'open', pull: false }], more: false });
+    // `sameText` throws on a bare string, so an adapter that hands a title on unheld fails here too.
+    const issues = byTitle.issues.map(({ title, ...rest }) => ({ ...rest, titled: sameText(title, 'Add a dark theme') }));
+    assert.deepEqual({ issues, more: byTitle.more }, { issues: [{ target: wanted, titled: true, state: 'open', pull: false }], more: false });
     const byBody = found(await port.search.searchIssues(world.repo, query('bright')), 'a search by body');
     assert.deepEqual(numbers(byBody.issues), [wanted.number]);
   },
@@ -159,6 +216,8 @@ export const TRACKER_READS_CONTRACT: Contract<TrackerReadsPort, TrackerReadsWorl
     THREAD_READS_THE_ISSUE,
     THREAD_READS_A_CLOSED_ISSUE,
     THREAD_OF_A_MISSING_ISSUE_IS_MISSING,
+    COMMENTS_READ_OLDEST_FIRST,
+    COMMENTS_OF_A_MISSING_ISSUE_ARE_MISSING,
     SEARCH_FINDS_BY_WORDS,
     SEARCH_KEEPS_TO_THE_STATE,
     SEARCH_OF_PULLS_FINDS_NO_ISSUE,

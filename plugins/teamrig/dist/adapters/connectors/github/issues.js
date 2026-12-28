@@ -1,4 +1,4 @@
-import { CONNECTOR_RUN_TIMEOUT_MS, errorCode, errorMessage, exitText, isClaim, isRecord, plainLine, ProgramOutputCapError, recordField, stringField, } from "../../../plugin-api/index.js";
+import { CONNECTOR_RUN_TIMEOUT_MS, errorCode, errorMessage, exitText, isClaim, isRecord, outsideText, plainLine, ProgramOutputCapError, recordField, stringField, } from "../../../plugin-api/index.js";
 import { closedPageArgs, LIST_PAGE_SIZE, LIST_PAGE_SIZES, openPageArgs } from "./queries.js";
 /**
  * The most issues one list reads before it stops asking for pages; a list stopped with more on GitHub says so. The
@@ -288,8 +288,8 @@ function issueOf(item, repo) {
     return {
         repo,
         number,
-        title,
-        body: stringField(item, 'body') ?? '',
+        title: outsideText(title),
+        body: outsideText(stringField(item, 'body') ?? ''),
         state,
         stateReason: stringField(item, 'stateReason') ?? '',
         labels: namesOf(item['labels'], 'name'),
@@ -301,7 +301,7 @@ function issueOf(item, repo) {
         authorAssociation: stringField(item, 'authorAssociation') ?? '',
         author: loginOf(recordField(item, 'author')),
         // The issue query reads no display name; nothing GitHub's import prints needs one.
-        authorName: '',
+        authorName: outsideText(''),
         authorKind: kindOf(recordField(item, 'author')),
         labelEvents: events.flatMap(labelEventOf),
         renamedAt: latestRename(events),
@@ -402,12 +402,8 @@ export function readPullFilesIn(stdout) {
     const plain = names.filter((name) => name !== undefined && isPlainPath(name));
     return { paths: [...new Set(plain)], leftOut: names.length - plain.length, listed: items.length };
 }
-/**
- * The comments one REST read of an issue's comments printed (gh.ts commentsReadArgs), each with its text matched for
- * a claim line and dropped, so no outsider's words leave this function; undefined when gh printed no list. A comment
- * lacking its time is left out, and a deleted author reads as an empty login and kind.
- */
-export function readCommentsIn(stdout) {
+/** The items of the list one REST read of an issue's comments printed; undefined when gh printed no list. */
+function commentItems(stdout) {
     let parsed;
     try {
         parsed = JSON.parse(stdout);
@@ -415,26 +411,45 @@ export function readCommentsIn(stdout) {
     catch {
         return undefined;
     }
-    if (!Array.isArray(parsed)) {
+    return Array.isArray(parsed) ? parsed : undefined;
+}
+/** What REST says of a comment beside its text; undefined without its time. A deleted author has an empty login and kind. */
+function commentFacts(item) {
+    const at = timeField(item, 'created_at');
+    const user = recordField(item, 'user');
+    return at === undefined
+        ? undefined
+        : {
+            at,
+            login: user === undefined ? '' : (stringField(user, 'login') ?? ''),
+            authorAssociation: stringField(item, 'author_association') ?? '',
+            authorKind: user === undefined ? '' : (stringField(user, 'type') ?? ''),
+        };
+}
+/**
+ * The comments one REST read of an issue's comments printed (gh.ts commentsReadArgs), each with its text matched for
+ * a claim line and dropped, so no outsider's words leave this function; undefined when gh printed no list. A comment
+ * lacking its time is left out, and a deleted author reads as an empty login and kind.
+ */
+export function readCommentsIn(stdout) {
+    return commentItems(stdout)?.flatMap((item) => {
+        const facts = isRecord(item) ? commentFacts(item) : undefined;
+        return !isRecord(item) || facts === undefined ? [] : [{ ...facts, claims: isClaim(stringField(item, 'body') ?? '') }];
+    });
+}
+/**
+ * The comments the same read printed, each with its text held as outside text, and the count GitHub listed, before a
+ * comment lacking its time is left out: a full page shows by that count. No comment names an editor, as REST names
+ * none: on GitHub only its author or someone with write access can change it. Undefined when gh printed no list.
+ */
+export function threadCommentsIn(stdout) {
+    const items = commentItems(stdout);
+    if (items === undefined) {
         return undefined;
     }
-    const items = parsed;
-    return items.flatMap((item) => {
-        if (!isRecord(item)) {
-            return [];
-        }
-        const at = timeField(item, 'created_at');
-        const user = recordField(item, 'user');
-        return at === undefined
-            ? []
-            : [
-                {
-                    at,
-                    login: user === undefined ? '' : (stringField(user, 'login') ?? ''),
-                    authorAssociation: stringField(item, 'author_association') ?? '',
-                    authorKind: user === undefined ? '' : (stringField(user, 'type') ?? ''),
-                    claims: isClaim(stringField(item, 'body') ?? ''),
-                },
-            ];
+    const comments = items.flatMap((item) => {
+        const facts = isRecord(item) ? commentFacts(item) : undefined;
+        return !isRecord(item) || facts === undefined ? [] : [{ ...facts, body: outsideText(stringField(item, 'body') ?? '') }];
     });
+    return { comments, listed: items.length };
 }

@@ -23,7 +23,8 @@ import { SESSION_LAUNCHER_SCRIPT, sessionLauncherPath } from "../../open/session
 import { RefreshStore } from "../../refresh/store.js";
 import { PromptMarks, promptMarksDir } from "../../restore/prompt-marks.js";
 import { noRoomText } from "../../sessions/headroom.js";
-import { closedOf, SessionLog } from "../../sessions/log.js";
+import { CloseMarks } from "../../sessions/close-mark.js";
+import { closedOf, lastCloseOf, SessionLog } from "../../sessions/log.js";
 import { SessionRecordStore } from "../../sessions/record.js";
 import { teamWindowOf } from "../../open/terminals.js";
 import { urgentFirstPrompt } from "../../wake/asks.js";
@@ -462,16 +463,25 @@ export const CLOSE_LOG_WAIT_MS = 5_000;
 const CLOSE_LOG_POLL_MS = 500;
 /**
  * The close teamrig logged for `id` since `since`, when Claude Code ended with an error: `teamrig close` and the idle
- * pass end it (src/cli/close-session.ts), so it exits nonzero, and log the close once they see it gone, so launch
- * looks for it until `CLOSE_LOG_WAIT_MS`. Undefined after a clean exit, or when no close came.
+ * pass end it (src/cli/close-session.ts), so it exits nonzero. They mark the close before the end and log it once they
+ * see it gone, so launch reads both, and looks until `CLOSE_LOG_WAIT_MS` for the log of a closer that marked none. A
+ * reopen logged since hides no close here: this tab's run ended all the same (T8281). Undefined after a clean exit, or
+ * when no close came.
  */
-async function closeSince(runtime, log, id, result, since) {
+async function closeSince(runtime, paths, id, result, since) {
     if (result.kind !== 'exited' || result.code === 0) {
         return undefined;
     }
+    const log = new SessionLog(runtime.files, paths.sessionLog);
+    const marks = new CloseMarks(runtime.files, paths);
     const deadline = runtime.clock.now() + CLOSE_LOG_WAIT_MS;
     for (;;) {
-        const close = closedOf((await log.read()).records, id);
+        // The mark first: its closer drops it only after the log holds the close, so one of the two reads finds it.
+        const marked = await marks.read(id, since, runtime.clock.now());
+        if (marked !== undefined) {
+            return marked;
+        }
+        const close = lastCloseOf((await log.read()).records, id);
         if (close !== undefined && Date.parse(close.at) >= since) {
             return close;
         }
@@ -607,7 +617,6 @@ async function launchContextOf(args, runtime, id, team) {
         pluginDirs,
         leadDefault: launchHostOf(runtime).leadDefault,
         store: new RefreshStore(runtime.files, kit.paths),
-        closes: new SessionLog(runtime.files, kit.paths.sessionLog),
         sent: new WakePrompts(runtime.files, kit.paths.wake),
     };
 }
@@ -718,17 +727,20 @@ async function startEnvOf(ctx, resuming) {
     const record = await new SessionRecordStore(ctx.runtime.files, ctx.kit.paths).read(ctx.id);
     return record?.hostSession === resuming ? withModes(ctx.hostEnv, names, record.modes) : ctx.hostEnv;
 }
-/** What follows the host program's end, which started at `startedAt`: a restart, or the tab's exit, a close said. */
-async function afterRunOf(ctx, result, startedAt) {
-    const { runtime, id } = ctx;
-    if (await restartTaken(ctx.store, id)) {
+/**
+ * What follows the host program's end: a restart, or the tab's exit, a close said. It reads only the team's own files,
+ * so a project folder or a config gone since the start never leaves a closed session's tab on screen (T8281).
+ */
+async function afterRunOf(runtime, paths, run) {
+    const { id, command, result, startedAt } = run;
+    if (await restartTaken(new RefreshStore(runtime.files, paths), id)) {
         return 'restart';
     }
-    const close = await closeSince(runtime, ctx.closes, id, result, startedAt);
+    const close = await closeSince(runtime, paths, id, result, startedAt);
     if (close === undefined) {
-        return hostExit(runtime, ctx.command, result);
+        return hostExit(runtime, command, result);
     }
-    runtime.out.stdout(`${ctx.launcher.programName} was closed by ${close.by} after ${close.idleMinutes} min idle (${close.freedMb} MB freed): \`${KIT_NAME} open ${id}\` resumes it`);
+    runtime.out.stdout(`${launcherOf(runtime).programName} was closed by ${close.by} after ${close.idleMinutes} min idle (${close.freedMb} MB freed): \`${KIT_NAME} open ${id}\` resumes it`);
     return EXIT.ok;
 }
 /** How `--ended` says the host program ended: `exited:<code>`, `missing`, or `failed:<why>`. */
@@ -780,19 +792,19 @@ export async function handStep(runtime, run, command, rerun) {
 /**
  * One step of the session launcher (src/open/session-launcher.ts), which stays in the tab while this process exits:
  * the first start's plan, or, with `--ended`, what follows the host program's end: a restart's plan, or the tab's exit.
+ * The end is told before anything a new start needs is checked, as an exit needs none of it.
  */
-async function launchStep(ctx, flags, ended) {
-    let start;
-    if (ended === undefined) {
-        start = await firstStartOf(ctx, flags);
-    }
-    else {
-        const after = await afterRunOf(ctx, ended.result, ended.startedAt);
+async function launchStep(args, runtime, who, flags, ended) {
+    const { id, team } = who;
+    if (ended !== undefined) {
+        const { paths } = await openKit(homeRuntimeOf(args, runtime), team);
+        const after = await afterRunOf(runtime, paths, { ...ended, id, command: launcherOf(runtime).program });
         if (after !== 'restart') {
             return after;
         }
-        start = await restartOf(ctx);
     }
+    const ctx = await launchContextOf(args, runtime, id, team);
+    const start = ended === undefined ? await firstStartOf(ctx, flags) : await restartOf(ctx);
     return handStep(ctx.runtime, await runOf(ctx, start), 'launch', `${KIT_NAME} open ${ctx.id}`);
 }
 /**
@@ -816,15 +828,15 @@ export async function launch(args, runtime) {
     const team = idFlag('--team', requiredFlag(args.flags, 'team'));
     const { step, ended } = stepFlagsOf(args);
     const flags = firstStartFlagsOf(args, team, id);
-    const ctx = await launchContextOf(args, runtime, id, team);
     if (step) {
-        return launchStep(ctx, flags, ended);
+        return launchStep(args, runtime, { id, team }, flags, ended);
     }
+    const ctx = await launchContextOf(args, runtime, id, team);
     let start = await firstStartOf(ctx, flags);
     for (;;) {
         const run = await runOf(ctx, start);
         const startedAt = runtime.clock.now();
-        const after = await afterRunOf(ctx, await runHostInTab(runtime, run), startedAt);
+        const after = await afterRunOf(runtime, ctx.kit.paths, { id, command: ctx.command, result: await runHostInTab(runtime, run), startedAt });
         if (after !== 'restart') {
             return after;
         }

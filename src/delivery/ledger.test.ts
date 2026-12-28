@@ -103,6 +103,17 @@ describe('parseLedger', () => {
     assert.deepEqual(parseLedger([JSON.stringify(measured), JSON.stringify(damaged)].join('\n')), [measured, queuedStep]);
   });
 
+  it("reads the CPU time a queued step's tree used, and leaves out one that is not a whole number of ms (T7734)", () => {
+    const lines = [{ ...queuedStep, cpuMs: 412_500 }, { ...queuedStep, cpuMs: -1 }, { ...queuedStep, cpuMs: '9' }, { ...queuedStep, cpuMs: 1.5 }];
+    assert.deepEqual(parseLedger(lines.map((line) => JSON.stringify(line)).join('\n')), [{ ...queuedStep, cpuMs: 412_500 }, queuedStep, queuedStep, queuedStep]);
+  });
+
+  it('reads the idle CPU a queued step was let in on, and leaves out one that is not a whole percent (T7734)', () => {
+    const good = [0, 37, 100].map((startIdleCpuPct) => ({ ...queuedStep, startIdleCpuPct }));
+    const bad = [-1, '9', 1.5, 101].map((startIdleCpuPct) => ({ ...queuedStep, startIdleCpuPct }));
+    assert.deepEqual(parseLedger([...good, ...bad].map((line) => JSON.stringify(line)).join('\n')), [...good, ...bad.map(() => queuedStep)]);
+  });
+
   it("reads the folder a queued step ran in, its repository's top level, HEAD's commit and dirty flag, and leaves out bad ones (#708)", () => {
     const ranIn = { ...queuedStep, cwd: '/work/app/src', gitTop: '/work/app', head: 'c0ffee12345', dirty: true };
     const outside = { ...queuedStep, cwd: '/tmp/scratch' };

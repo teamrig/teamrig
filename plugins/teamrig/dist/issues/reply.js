@@ -1,3 +1,4 @@
+import { matchesText, rewritten } from "../outside-text/gateway.js";
 import { DESIGN_LABEL } from "./design-label.js";
 import { targetText } from "./host.js";
 import { applyPush } from "./push-apply.js";
@@ -149,8 +150,7 @@ async function linkPull(host, target, pull, reads, say) {
     }
     const done = [];
     if (!closesIssue(pullThread.body, target)) {
-        const body = `${pullThread.body.trimEnd()}\n\nCloses #${target.number}`.trimStart();
-        const edited = await host.editBody(pull, body);
+        const edited = await rewritten(pullThread.body, `Closes #${target.number}`, (body) => host.editBody(pull, body));
         if (edited.kind === 'failed') {
             return { kind: 'failed', reason: edited.reason };
         }
@@ -175,5 +175,5 @@ async function linkPull(host, target, pull, reads, say) {
 export function closesIssue(body, target) {
     const repo = target.repo.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&');
     const named = `(?:#|${repo}#|https://github\\.com/${repo}/issues/)${target.number}(?![0-9])`;
-    return new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\b:?\\s+${named}`, 'iu').test(body);
+    return matchesText(body, new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\b:?\\s+${named}`, 'iu'));
 }

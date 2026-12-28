@@ -22,7 +22,7 @@ function unsupported(notice) {
 /** An assign names an account by its id, and Jira keeps one per issue. */
 const ONE_ASSIGNEE = partial('a second assignee', 'a Jira issue holds one assignee, named by its account id, so an assign replaces who held it');
 export const declaration = {
-    apiVersion: '2.0.0',
+    apiVersion: '3.0.0',
     id: 'jira',
     name: 'Jira',
     kinds: ['tracker'],
@@ -40,6 +40,7 @@ export const declaration = {
         'tracker.issue-import': partial("a description's formatting, and the reporter's tie to the project", 'a Jira description is read as plain text, and Jira names no tie between a reporter and the project: every issue is read as an outsider\'s'),
         'tracker.issue-read': partial("a description's formatting", 'a Jira description is read as plain text, and a Jira issue is never a pull request'),
         'tracker.thread-read': unsupported('the Jira connector does not read an issue whole for the stale-write check yet'),
+        'tracker.comment-reads': partial("a comment's formatting", 'a Jira comment is read as plain text'),
         'tracker.accept-label': unsupported('the Jira connector does not read who put a label on an issue yet, so the accept label takes no issue'),
         'tracker.watch': partial('a free look for a change', 'each look for a change is one Jira search, which counts against the site\'s rate limit'),
         'tracker.issue-open': partial('Markdown, and a type chosen for one issue', "an issue opens in Jira as the type the team's connectors.jira.issueType names, without it as a Task, or as the project's first type that is no sub-task when it has no Task, its body as plain paragraphs: its Markdown marks show as typed"),

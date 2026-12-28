@@ -1,6 +1,7 @@
 import { KIT_NAME } from '../core/home.ts';
 import { privateShapeIn } from '../core/private-shapes.ts';
 import type { SecretScanner } from '../core/secrets.ts';
+import { lengthOf, sameText } from '../outside-text/outside-text.ts';
 import { targetText, type Assignees, type CloseReason, type CommentEditable, type Comments, type HostAccess, type IssueStore, type IssueTarget, type LabelFiles, type Labels, type Reopenable, type Transferable } from './host.ts';
 import type { HostLabelFile, LabelNaming, LabelSpec } from './host.ts';
 import { LABEL_FILE } from './label-file.ts';
@@ -108,12 +109,12 @@ export async function editPostedComment(host: HostAccess & Assignees & CommentEd
   if (posted.author.toLowerCase() !== viewer.login.toLowerCase()) {
     return { kind: 'refused', reason: `comment ${id} of ${shown} was written by ${posted.author}, not ${viewer.login} whose access writes: only a comment that access posted is edited` };
   }
-  if (posted.body === write.body) {
+  if (sameText(posted.body, write.body)) {
     say(`SAME ${shown}: comment ${id} already says that`);
     return { kind: 'shown' };
   }
   if (!write.confirmed) {
-    say(`DRY RUN ${shown}: comment ${id}, now ${posted.body.length} characters, would become ${write.body.length}; rerun with --yes to edit it`);
+    say(`DRY RUN ${shown}: comment ${id}, now ${lengthOf(posted.body)} characters, would become ${write.body.length}; rerun with --yes to edit it`);
     return { kind: 'shown' };
   }
   const edited = await edits.editComment(write.target, id, write.body);

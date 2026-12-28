@@ -1,6 +1,7 @@
 import { isRecord } from '../core/guards.ts';
 import { plainLine } from '../core/printable.ts';
 import type { HostIssue } from '../issues/issue.ts';
+import { storedText } from '../outside-text/gateway.ts';
 
 /** The version of the reporters file; a file of another reads as no reporter seen. */
 export const REPORTERS_FILE_FORMAT = 1;
@@ -9,7 +10,7 @@ export const REPORTERS_FILE_FORMAT = 1;
 export interface InsideReporter {
   /** The tracker's account id: what the rule matched, so what the list names first. */
   readonly id: string;
-  /** The display name as the tracker gave it, raw: printed only through plainLine, never matched. */
+  /** The display name as the gateway keeps it: printed only through plainLine, never matched. */
   readonly name: string;
   readonly count: number;
 }
@@ -26,7 +27,7 @@ export function insideReporters(issues: readonly HostIssue[]): InsideReporter[] 
       continue;
     }
     const seen = found.get(issue.author);
-    found.set(issue.author, { id: issue.author, name: seen?.name ?? issue.authorName, count: (seen?.count ?? 0) + 1 });
+    found.set(issue.author, { id: issue.author, name: seen?.name ?? storedText(issue.authorName), count: (seen?.count ?? 0) + 1 });
   }
   return [...found.values()].sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
 }

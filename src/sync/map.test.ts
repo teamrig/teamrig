@@ -4,6 +4,7 @@ import { testConfig } from '../testing/config.ts';
 import type { HostIssue } from '../issues/issue.ts';
 import { MAX_DESCRIPTION } from '../config/defaults.ts';
 import { SecretScanner } from '../core/secrets.ts';
+import { heldIssue, type GivenIssue } from '../testing/host-issue.ts';
 import { describedTask, GITHUB_TRACKER, importRules, issueOutcome, issueOwner, issuePriority, issueRef, issueTask, isSecretBody, secretBody, taskDescription, taskTitle, type ImportRules, type ImportTracker } from './map.ts';
 
 const RULES: ImportRules = importRules(testConfig({ github: { repos: ['acme/web'], owners: { octocat: 'bravo', hubot: 'alpha' } } }));
@@ -14,8 +15,8 @@ function credentialUrl(): string {
   return ['https://', 'user', ':', 'hunter2', '@', 'example.test'].join('');
 }
 
-function issue(overrides: Partial<HostIssue> = {}): HostIssue {
-  return {
+function issue(overrides: Partial<GivenIssue> = {}): HostIssue {
+  return heldIssue({
     repo: 'acme/web',
     number: 7,
     title: 'Fix login',
@@ -39,7 +40,7 @@ function issue(overrides: Partial<HostIssue> = {}): HostIssue {
     linkedPulls: 0,
     ruled: undefined,
     ...overrides,
-  };
+  });
 }
 
 describe('importRules', () => {

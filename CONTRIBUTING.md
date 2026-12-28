@@ -29,7 +29,8 @@ team, [the configuration reference](docs/configuration.md) from each key's `desc
 `src/features/terminal`), so none can drift from the code or from what the CLI prints: the checks fail until they are
 redrawn. To change a key's text, edit its `description` and run `npm run docs:config`; to change what a tool supports,
 edit its adapter's declaration and run `npm run docs:parity`. The layer boundaries of `src` (what the core and an
-adapter may import, who may import an adapter or a fake of `src/testing`, where a tool is named) are counted by
+adapter may import, who may import an adapter or a fake of `src/testing`, where a tool is named, where a text someone
+outside wrote is opened beyond its gateway) are counted by
 `node tools/ci/boundaries-cli.ts`: a rule's count may fall, never rise, and `--list` prints each finding. Each count is
 held to the lower of `tools/ci/boundaries.json` and the count measured at the base commit (CI's pull request base,
 else where your branch left `origin/HEAD`), so a fall needs no record and two changes that each lower a count never
@@ -200,9 +201,10 @@ Every change ships tests, so the next change cannot break it unnoticed:
   A connector binds the tracker contract over a fake of its tool that keeps what each call changes, as the tool does
   (`src/testing/github-world.ts` behind `gh`, `src/testing/jira-world.ts` behind Jira's REST API), and builds its
   tracker through its own `defineConnector` entry; a case a partial feature cannot pass is left out in `without`, with
-  the reason the manifest gives. A tracker's reads (`tracker.issue-read`, `tracker.search`) are a contract of their
-  own, `tracker-reads`, bound apart from the writes over the same fake's `readsWorld()`, whose cases file issues by
-  hand in any state; `readsPortOf` (`src/testing/reads-port.ts`) gives the port of a tracker that has a search. The
+  the reason the manifest gives. A tracker's reads (`tracker.issue-read`, `tracker.comment-reads`,
+  `tracker.search`) are a contract of their own, `tracker-reads`, bound apart from the writes over the same fake's
+  `readsWorld()`, whose cases file issues by hand in any state and post comments on them; `readsPortOf`
+  (`src/testing/reads-port.ts`) gives the port of a tracker that has a search. The
   list the issue import reads (`tracker.issue-import`) is the `import-list` contract, bound over the fake's
   `importWorld()`: its cases file open and closed issues past one page and hold the list to them, whole or scoped.
 

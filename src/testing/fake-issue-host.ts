@@ -1,6 +1,7 @@
-import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type HostPostedComment, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type IssueTransfers, type HostTransfer, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
+import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type CommentReads, type HostPostedComment, type HostThreadComments, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type IssueTransfers, type HostTransfer, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
 import type { FieldValue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
-import type { HostIssue, IssueComment, IssueThread, LinkedIssue } from '../issues/issue.ts';
+import type { HostIssue, IssueComment, IssueThread, LinkedIssue, ThreadComment } from '../issues/issue.ts';
+import { outsideText } from '../outside-text/outside-text.ts';
 import { isInsideAuthor, isOurAuthor } from '../sync/trust.ts';
 import type { HostPost, HostPosts } from '../issues/post.ts';
 import type { HostPull } from '../issues/pull.ts';
@@ -10,8 +11,26 @@ import type { PullMark, ThreadRead } from '../issues/thread-read.ts';
 /** The login a fake host's access, and FakeGh's token, belong to until a test says otherwise: the account the sync runs as. */
 export const FAKE_VIEWER = 'sync-bot';
 
+/** A thread as a test gives it, its title and body plain; the fake holds them as it is read, as a connector does. */
+type GivenThread = Omit<IssueThread, 'title' | 'body'> & { readonly title?: string; readonly body: string };
+
 /** An issue as the fake reads one a test did not give: open, with no labels, assignees or body. */
-const BLANK_THREAD: IssueThread = { state: 'open', labels: [], assignees: [], pull: false, body: '' };
+const BLANK_THREAD: GivenThread = { state: 'open', labels: [], assignees: [], pull: false, body: '' };
+
+function heldThread({ title, body, ...rest }: GivenThread): IssueThread {
+  return { ...rest, body: outsideText(body), ...(title === undefined ? {} : { title: outsideText(title) }) };
+}
+
+/** A whole read as a test gives it, its title and body plain; the fake holds them as it is read. */
+export type GivenRead = Omit<ThreadRead, 'title' | 'body'> & { readonly title: string; readonly body: string };
+
+/** `given` as a connector hands it on: its title and body held. */
+export function heldRead(given: GivenRead): ThreadRead {
+  return { ...given, title: outsideText(given.title), body: outsideText(given.body) };
+}
+
+/** A comment as a test gives it, its text plain; the fake holds it as it is read. */
+export type GivenComment = Omit<ThreadComment, 'body'> & { readonly body: string };
 
 /** A pull request as the fake reads one whole that a test gave no head: one commit on main, nothing reviewed. */
 export const BLANK_PULL: PullMark = { head: 'a'.repeat(40), base: 'main', commits: 1, reviews: 0, reviewComments: 0 };
@@ -150,7 +169,7 @@ export class FakeIssueHost implements IssueHost {
         return Promise.resolve({ kind: 'failed', reason: this.commentReadFailure });
       }
       const held = this.postedComments.get(postedKey(target, id));
-      return Promise.resolve(held === undefined ? { kind: 'missing' } : { kind: 'read', ...held });
+      return Promise.resolve(held === undefined ? { kind: 'missing' } : { kind: 'read', author: held.author, body: outsideText(held.body) });
     },
     editComment: (target: IssueTarget, id: string, body: string) => {
       this.calls.push({ kind: 'comment-edit', target, id, body });
@@ -268,10 +287,12 @@ export class FakeIssueHost implements IssueHost {
     };
     return this;
   }
-  private readonly threads = new Map<number, IssueThread>();
+  private readonly threads = new Map<number, GivenThread>();
   private threadEnd: HostThread | undefined;
-  private readonly wholeReads = new Map<number, ThreadRead>();
+  private readonly wholeReads = new Map<number, GivenRead>();
   private wholeEnd: HostThreadRead | undefined;
+  private readonly threadTalk = new Map<number, { readonly comments: readonly GivenComment[]; readonly more: boolean }>();
+  private talkEnd: HostThreadComments | undefined;
 
   private readonly files = new Map<string, HostPullFiles>();
   /**
@@ -655,7 +676,7 @@ export class FakeIssueHost implements IssueHost {
   }
 
   /** From now on, a read of `number` in any repository gives `thread`. */
-  holdsThread(number: number, thread: Partial<IssueThread>): this {
+  holdsThread(number: number, thread: Partial<GivenThread>): this {
     this.threads.set(number, { ...BLANK_THREAD, ...thread });
     return this;
   }
@@ -670,7 +691,7 @@ export class FakeIssueHost implements IssueHost {
    * From now on, a whole read of `number` in any repository gives `read`, its other fields those of an open issue
    * with no title, text or comment. Call it again to show a change someone else made.
    */
-  holdsRead(number: number, read: Partial<ThreadRead>): this {
+  holdsRead(number: number, read: Partial<GivenRead>): this {
     this.wholeReads.set(number, { state: 'open', title: '', body: '', labels: [], assignees: [], comments: 0, pull: null, ...read });
     return this;
   }
@@ -686,7 +707,7 @@ export class FakeIssueHost implements IssueHost {
    * show it; else the thread a test gave it, read whole with no title or comment (a pull request at BLANK_PULL).
    */
   threadReads?: ThreadReads = {
-    threadRead: (target: IssueTarget): Promise<HostThreadRead> => Promise.resolve(this.wholeEnd ?? { kind: 'read', read: this.wholeOf(target.number) }),
+    threadRead: (target: IssueTarget): Promise<HostThreadRead> => Promise.resolve(this.wholeEnd ?? { kind: 'read', read: heldRead(this.wholeOf(target.number)) }),
   };
 
   /** From now on, it has no whole read of a thread, as a tracker without tracker.threadReads has none. */
@@ -695,7 +716,34 @@ export class FakeIssueHost implements IssueHost {
     return this;
   }
 
-  private wholeOf(number: number): ThreadRead {
+  /** From now on, a read of the comments of `number` in any repository gives `comments`, and whether it may hold more. */
+  holdsComments(number: number, comments: readonly GivenComment[], more = false): this {
+    this.threadTalk.set(number, { comments, more });
+    return this;
+  }
+
+  /** From now on, every read of a thread's comments ends as `end`. */
+  readsComments(end: HostThreadComments): this {
+    this.talkEnd = end;
+    return this;
+  }
+
+  /** The comments a test gave the thread (holdsComments), each text held; none for any other thread. */
+  commentReads?: CommentReads = {
+    threadComments: (target: IssueTarget): Promise<HostThreadComments> => {
+      const { comments, more } = this.threadTalk.get(target.number) ?? { comments: [], more: false };
+      const held = comments.map((comment): ThreadComment => ({ ...comment, body: outsideText(comment.body) }));
+      return Promise.resolve(this.talkEnd ?? { kind: 'read', comments: held, more });
+    },
+  };
+
+  /** From now on, it cannot read a thread's comments, as a tracker without tracker.comment-reads. */
+  withoutCommentReads(): this {
+    delete this.commentReads;
+    return this;
+  }
+
+  private wholeOf(number: number): GivenRead {
     const held = this.wholeReads.get(number);
     if (held !== undefined) {
       return held;
@@ -705,7 +753,7 @@ export class FakeIssueHost implements IssueHost {
   }
 
   /** Keeps a done write in the number's later whole reads; a failed one changes nothing. */
-  private took(end: HostEnd, number: number, change: (read: ThreadRead) => ThreadRead): HostEnd {
+  private took(end: HostEnd, number: number, change: (read: GivenRead) => GivenRead): HostEnd {
     if (end.kind === 'done') {
       this.wholeReads.set(number, change(this.wholeOf(number)));
     }
@@ -714,7 +762,7 @@ export class FakeIssueHost implements IssueHost {
 
   /** The thread a test gave the number, else an open issue with no labels, assignees or body. */
   thread(target: IssueTarget): Promise<HostThread> {
-    return Promise.resolve(this.threadEnd ?? { kind: 'read', thread: this.threads.get(target.number) ?? BLANK_THREAD });
+    return Promise.resolve(this.threadEnd ?? { kind: 'read', thread: heldThread(this.threads.get(target.number) ?? BLANK_THREAD) });
   }
 
   labelName(label: string): string {

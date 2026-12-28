@@ -1,6 +1,8 @@
+import type { OutsideText } from '../outside-text/outside-text.ts';
+
 /**
- * A GitHub thread as a host read returns it (T3211): plain types only, so the host contract and the plugin API reach
- * them without the stale-write check's hashing, which needs node:crypto (issues/seen.ts).
+ * A GitHub thread as a host read returns it (T3211): types only, so the host contract and the plugin API reach them
+ * without the stale-write check's hashing, which needs node:crypto (issues/seen.ts).
  */
 
 /** What a pull request has beyond an issue's fields. */
@@ -16,8 +18,8 @@ export interface PullMark {
 /** One issue or pull request as it was read, its text included. */
 export interface ThreadRead {
   readonly state: 'open' | 'closed';
-  readonly title: string;
-  readonly body: string;
+  readonly title: OutsideText;
+  readonly body: OutsideText;
   readonly labels: readonly string[];
   readonly assignees: readonly string[];
   readonly comments: number;

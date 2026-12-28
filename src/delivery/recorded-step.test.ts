@@ -180,6 +180,14 @@ describe('recordQueuedStep: the wait', () => {
     assert.deepEqual(records(files), [start, { ...start, endedAt: '2030-01-08T10:01:00.000Z', exitCode: 0 }]);
   });
 
+  it('records the idle CPU the step was let in on, on its start and end records (T7734)', async () => {
+    const { files, steps, ports } = world();
+    steps.ends(0, 1_000);
+    await runRecorded(ports, UNSAMPLED, { ...STEP, startIdleCpuPct: 12 });
+    const start = { ...START, startIdleCpuPct: 12 };
+    assert.deepEqual(records(files), [start, { ...start, endedAt: '2030-01-08T10:00:01.000Z', exitCode: 0 }]);
+  });
+
   it('leaves out the waits of a step that waited on no cause', async () => {
     const { files, steps, ports } = world();
     steps.ends(0, 1_000);
@@ -189,8 +197,8 @@ describe('recordQueuedStep: the wait', () => {
 });
 
 describe('marksOfTaking', () => {
-  it('puts the wait on the first step a taking of the lock runs, never on the steps after it', () => {
-    const waited = { queuedAt: Date.parse('2030-01-08T09:58:00Z'), waits: { freeze: 60_000, lock: 30_000 }, queueFreeMb: 5200 };
+  it('gives the wait, and the idle CPU it was let in on, to the first step a taking of the lock runs, never on the steps after it', () => {
+    const waited = { queuedAt: Date.parse('2030-01-08T09:58:00Z'), waits: { freeze: 60_000, lock: 30_000 }, queueFreeMb: 5200, startIdleCpuPct: 40 };
     const owner = { session: 'api', kind: 'merge', task: 'T7' } as const;
     const markOf = marksOfTaking(owner, waited);
     assert.deepEqual([markOf('check'), markOf('push'), markOf('push again')], [

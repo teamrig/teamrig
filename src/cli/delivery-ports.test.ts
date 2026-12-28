@@ -16,7 +16,7 @@ import { admissionRulesOf, freezesLockOf, hostLockOf, teamAdmissionOf } from './
 import type { CliRuntime } from './runtime.ts';
 
 const PATH = '/kit/host.lock';
-const QUEUE = { lockTtlMinutes: 150, memoryFloorMb: 4096, heavyReserveMb: 4096, admission: 'pipeline', agingMinutes: 15, memoryPassMinutes: 15, perSessionRunning: 1, maxHeavyParallel: 2, maxSmallParallel: 4, heavyIdleCpuPct: 25, allCoreKinds: ['test'] } as const;
+const QUEUE = { lockTtlMinutes: 150, memoryFloorMb: 4096, heavyReserveMb: 4096, admission: 'pipeline', agingMinutes: 15, memoryPassMinutes: 15, perSessionRunning: 1, maxHeavyParallel: 2, maxSmallParallel: 4, heavyIdleCpuPct: 25, busyIdleCpuPct: 10, cpuWaitMinutes: 5, allCoreKinds: ['test'] } as const;
 const HEADROOM = { commitMaxPct: 92 };
 const FOCUS = { defaultClass: 'Improvements' };
 const PID = 4242;
@@ -126,7 +126,7 @@ describe('hostLockOf (T2700)', () => {
       results.push(second.kind === 'busy' ? second.holder : second.kind, first);
     }
     const [busy, running25, taken] = results;
-    assert.deepEqual([busy, taken], [{ kind: 'cpu', idlePct: 10, needPct: 25, running: [running25] }, 'taken']);
+    assert.deepEqual([busy, taken], [{ kind: 'cpu', key: 'heavyIdleCpuPct', idlePct: 10, needPct: 25, running: [running25] }, 'taken']);
   });
 });
 

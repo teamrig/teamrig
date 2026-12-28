@@ -1,14 +1,10 @@
-import { createHash } from 'node:crypto';
 import { isRecord, isStringArray } from "../core/guards.js";
 import { parseObject, VERSION_FIELD } from "../core/jsonl.js";
+import { hashOf } from "../outside-text/hash.js";
 export const SEEN_STATE_FORMAT = 1;
-/** A text's sha256, so a mark tells an edit apart without keeping words someone else wrote. */
-export function textHash(text) {
-    return createHash('sha256').update(text, 'utf8').digest('hex');
-}
 export function markOf(read) {
     const { title, body, labels, assignees, ...rest } = read;
-    return { ...rest, labels: [...labels].sort(), assignees: [...assignees].sort(), titleHash: textHash(title), bodyHash: textHash(body) };
+    return { ...rest, labels: [...labels].sort(), assignees: [...assignees].sort(), titleHash: hashOf(title), bodyHash: hashOf(body) };
 }
 /** Each change from `seen` to `now`, in the order a reader weighs them: what was pushed, said, reviewed, then edited. */
 export function markChanges(seen, now) {

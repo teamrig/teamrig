@@ -48,7 +48,7 @@ function tab(state: TabState, input: Partial<TabNeed> = {}): TabNeed {
   return { session: 'alpha', state, kind: null, text: null, task: null, pid: 77, since: '2030-01-08T09:58:00.000Z', ...input };
 }
 
-const WEEK = { usedPct: 4.5, plannedPct: 10, accountUsedPct: 48, resetsAt: '2030-01-09T01:00:00.000Z', start: null, at: '2030-01-08T09:00:00.000Z' };
+const WEEK = { usedPct: 4.5, plannedPct: 10, accountUsedPct: 48, resetsAt: '2030-01-09T01:00:00.000Z', start: null, at: '2030-01-08T09:00:00.000Z', account: '5f0c2a9be41d7c36' };
 
 function bodyOf(teams: readonly TeamInput[], input: Partial<SessionsInput> = {}): SessionsBody {
   return sessionsBody({ self: null, teams, failures: [], shapes: new SecretScanner(), ...input });

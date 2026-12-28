@@ -381,7 +381,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'issue label': { effect: 'write', flags: ['session', 'add', 'remove'], load: async () => (await issueCommands()).issueLabel },
   'issue similar': { effect: 'read', flags: [], load: async () => (await issueCommands()).issueSimilar },
   'issue search': { effect: 'read', flags: ['session', 'repo', 'state', 'kind'], load: async () => (await issueCommands()).issueSearch },
-  'issue show': { effect: 'read', flags: ['session'], load: async () => (await issueCommands()).issueShow },
+  'issue show': { effect: 'read', flags: ['session'], switches: ['comments'], load: async () => (await issueCommands()).issueShow },
   'issue open': { effect: 'write', flags: ['session', 'repo', 'title', 'body-file', 'label'], load: async () => (await issueCommands()).issueOpen },
   'issue assign': { effect: 'write', flags: ['session', 'add', 'remove'], load: async () => (await issueCommands()).issueAssign },
   'issue intake': { effect: 'write', flags: ['session', 'priority', 'due', 'goals'], load: async () => (await issueIntakeCommands()).issueIntake },
@@ -1407,8 +1407,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the issues of one of the team's repositories whose text holds the words, best match first, at
       most 30 of each kind, through its tracker's own search: open issues unless --state, --kind say
       otherwise; fails when the tracker has no search
-  issue show <owner/name#n>   one issue or pull request of the team's repositories as its tracker
-      holds it now: state, kind, title, labels, assignees and body
+  issue show <owner/name#n> [--comments]   one issue or pull request of the team's repositories as
+      its tracker holds it now: state, kind, title, labels, assignees, author and body, and a flag
+      for each thing an outsider's text hides, offers or presses for; --comments adds its comments,
+      oldest first, each read the same way
   issue open --repo <owner/name> --title <text> --body-file <path> [--label <label,...>]
       opens one issue on one of the team's repositories, adding no task: each label must already be
       the repository's, and the title and body pass the checks of every issue teamrig opens; one
@@ -1719,7 +1721,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       under pipeline at most delivery.queue.maxSmallParallel at once, and is killed after
       delivery.queue.smallMaxRunMinutes (--max-minutes up to it). A step without --small shares the host as a heavy step under
       delivery.queue.admission pipeline (the default), at most delivery.queue.maxHeavyParallel at once,
-      joining another only while delivery.queue.heavyIdleCpuPct of the host's CPU is idle, and one of delivery.queue.allCoreKinds never another such step; under serial, with --exclusive (a step that must run alone; never with --small), or as a --kind merge, ship or deploy step (never with --small) or a push one (its pre-push gate; not with --small), it takes the whole host and waits for every
+      joining another only while delivery.queue.heavyIdleCpuPct of the host's CPU is idle, and one of delivery.queue.allCoreKinds never another such step; any other step waits, at most
+      delivery.queue.cpuWaitMinutes for the whole line, while less than delivery.queue.busyIdleCpuPct of the CPU is idle; under serial, with --exclusive (a step that must run alone; never with --small), or as a --kind merge, ship or deploy step (never with --small) or a push one (its pre-push gate; not with --small), it takes the whole host and waits for every
       step sharing it to end, and a step waiting behind it is told which. --light (a merge that mostly waits on remote
       checks): starts at once holding nothing, as if stepped away; its command runs teamrig step-back before local work,
       which takes the whole host in its turn, and step-away after (never with --small, --exclusive or --pre-push). --pre-push (a git pre-push hook's checks): on a clean tree
@@ -1759,8 +1762,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the place of its first taking, waiting as queue does. BACK exit 0, or NONE when none is set
       aside; GAVE UP or WITHDRAWN exit 1; refused outside a queued step
   pipeline                    the host's queued steps now, taking nothing: HOST (free memory, RAM,
-      the floor, the commit charge, the MB held for the steps sharing the host and for the tabs still
-      loading, what the running steps' process trees use, the top memory holders), FROZEN (the pipeline
+      the floor, the CPU idle share over 2 s, the commit charge, the MB held for the steps sharing
+      the host and for the tabs still loading, what the running steps' process trees use (MB, and
+      cores kept busy over the same 2 s), the top memory holders), FROZEN (the pipeline
       freezes not yet ended, each marked when it holds now), RUNNING (the lock's holder and each step
       sharing the host, a heavy one named so: run time, MB held, tree use), WAITING (the line in the
       order steps are let in: how long each waited and what its ticket says it waits on, with that

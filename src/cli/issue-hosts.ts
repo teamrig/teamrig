@@ -2,6 +2,7 @@ import { loadConnector, type Load } from '../composition/loader.ts';
 import type { KitConfig } from '../config/types.ts';
 import type { SecretScanner } from '../core/secrets.ts';
 import type { CodeHost, HostKind, Tracker } from '../issues/host.ts';
+import { heldTracker } from '../outside-text/held-tracker.ts';
 import type { ConnectorAdapter, ConnectorPorts, JsonRecord, RefCodec } from '../plugin-api/index.ts';
 import { RefusedError, type CliRuntime } from './runtime.ts';
 
@@ -127,7 +128,11 @@ export async function trackerPortsOf(
   return { tracker, targets: targets ?? [], refs };
 }
 
-/** The ports the adapter of `id` builds from its section of the team config, the shared step of hostsOf, trackerOf and trackerPortsOf. */
+/**
+ * The ports the adapter of `id` builds from its section of the team config, the shared step of hostsOf, trackerOf and
+ * trackerPortsOf. Its tracker is given with its text reads checked (outside-text/held-tracker.ts), so no command can
+ * reach one that is not.
+ */
 async function portsOf(
   id: string,
   runtime: HostRuntime,
@@ -144,7 +149,7 @@ async function portsOf(
   if (problems.length > 0) {
     throw new RefusedError(problems.join('; '));
   }
-  return build({
+  const ports = build({
     run: runtime.run,
     http: runtime.http,
     credentials: runtime.credentials,
@@ -153,6 +158,7 @@ async function portsOf(
     stamp: team.stamp,
     team: team.name,
   });
+  return ports.tracker === undefined ? ports : { ...ports, tracker: heldTracker(ports.tracker) };
 }
 
 /** The repositories to read: every one of `github.repos`, or the one `--repo` names, which must be among them. */

@@ -1,6 +1,7 @@
 import { refusalOf, takeWhenClear } from "../delivery/clearance.js";
 import { underLock } from "../delivery/host-lock.js";
 import { appendDeploy } from "../delivery/ledger.js";
+import { startIdleOf } from "../delivery/cpu.js";
 import { recordQueuedStep, recordRefusal } from "../delivery/recorded-step.js";
 import { sayingWaits, WaitLog } from "../delivery/wait-log.js";
 import { askChecks, shownLine } from "./checks.js";
@@ -101,7 +102,7 @@ export async function redeployTargets(setup, ports, request) {
         const head = ports.git.sha(repo.main, 'HEAD') ?? early;
         ports.say(`clear; deploying ${targets} of ${repo.name}: ${request.argv.join(' ')}`);
         const what = `deploy ${request.targets.join(',')} of ${repo.name}`;
-        const run = await recordQueuedStep(ports, setup, { session: request.session, kind: 'deploy', what, ...waits.end() }, () => runCommand(setup, ports, request, underLock(env, clearance.lock)), (ran) => hookExitCode(ran.end));
+        const run = await recordQueuedStep(ports, setup, { session: request.session, kind: 'deploy', what, ...waits.end(), ...startIdleOf(clearance) }, () => runCommand(setup, ports, request, underLock(env, clearance.lock)), (ran) => hookExitCode(ran.end));
         const why = shownLine(ports.scanner, request.why);
         const said = run.lastLine === undefined ? '' : `: ${run.lastLine}`;
         if (run.end.kind === 'notStarted') {

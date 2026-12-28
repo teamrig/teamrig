@@ -492,6 +492,8 @@ export const DEFAULT_QUEUE = {
     maxHeavyParallel: 2,
     maxSmallParallel: 4,
     heavyIdleCpuPct: 25,
+    busyIdleCpuPct: 10,
+    cpuWaitMinutes: 5,
     allCoreKinds: ['test', 'push', 'merge', 'ship'],
     waitOnAfter: true,
     afterAlertMinutes: 120,

@@ -625,6 +625,61 @@ describe('teamrig close', () => {
     assert.equal(alpha.kit.files.get(LOG), undefined);
     assert.equal((await registry.read(CLAUDE_SESSION))?.hostSession, CLAUDE_SESSION);
   });
+
+  describe("the close mark the tab's launcher reads (T8281)", () => {
+    const MARK = join(TEAM_HOME, 'state', 'closing', 'alpha.json');
+    const DENIED = systemError('EACCES', 'EACCES: permission denied');
+
+    /** A sweep that ends the AI CLI, then fails, as a process list that times out after the kill. */
+    class EndsThenFails extends FakeSessionProcesses {
+      override async end(): ReturnType<FakeSessionProcesses['end']> {
+        this.exit(CLAUDE.pid);
+        return { kind: 'failed', error: 'the process list timed out' };
+      }
+    }
+
+    it('is on disk, saying the close, when the AI CLI ends, and gone once the close is logged', async () => {
+      const alpha = await runningAlpha();
+      const seen: { readonly mark: string | undefined; readonly log: string | undefined }[] = [];
+      alpha.processes.whenEnded(() => seen.push({ mark: alpha.kit.files.get(MARK), log: alpha.kit.files.get(LOG) }));
+      const closed = await close(alpha, ['alpha', '--yes', '--session', 'lead']);
+      assert.equal(closed.code, 0, closed.stderr.join('\n'));
+      const logged = alpha.kit.files.get(LOG);
+      assert.ok(logged !== undefined, 'the close is logged');
+      assert.deepEqual(seen[0], { mark: logged, log: undefined });
+      assert.equal(alpha.kit.files.get(MARK), undefined);
+    });
+
+    it('is dropped when the end fails and the AI CLI runs on, so a later crash is no close', async () => {
+      const alpha = await runningAlpha();
+      alpha.processes.failEnd(TAB.pid, 'access denied');
+      assertRefused(await close(alpha, ['alpha', '--yes', '--session', 'lead']), /was not closed/);
+      assert.equal(alpha.kit.files.get(MARK), undefined);
+    });
+
+    it('counts an end reported failed as a close once the AI CLI is gone all the same', async () => {
+      const alpha = await runningAlpha();
+      const processes = new EndsThenFails().add(TAB).add(CLAUDE);
+      const closed = await alpha.kit.run(['close', 'alpha', '--yes', '--session', 'lead'], { ...alpha.options, sessionProcesses: processes });
+      assert.equal(closed.code, 0, [...closed.stdout, ...closed.stderr].join('\n'));
+      assert.deepEqual((await new SessionLog(alpha.kit.files, LOG).read()).records.map((record) => record.kind), ['close']);
+      assert.equal(alpha.kit.files.get(MARK), undefined);
+    });
+
+    it('only warns when it cannot be written or dropped: the session closes, logged', async () => {
+      const cases = [
+        ['write', 'WARN the close of alpha was not marked, so its tab may stay open as failed: EACCES: permission denied'],
+        ['remove', 'WARN the close mark of alpha was not dropped: EACCES: permission denied'],
+      ] as const;
+      for (const [operation, warning] of cases) {
+        const alpha = await runningAlpha();
+        const files = new FaultyFiles(alpha.kit.files).fail(operation, MARK, DENIED);
+        const closed = await alpha.kit.run(['close', 'alpha', '--yes', '--session', 'lead'], { ...alpha.options, files });
+        assert.deepEqual([closed.code, closed.stderr], [0, [warning]]);
+        assert.ok(alpha.kit.files.get(LOG) !== undefined, 'the close is logged');
+      }
+    });
+  });
 });
 
 const PASS_LOG = join(TEAM_HOME, 'state', 'idle-pass.jsonl');

@@ -15,6 +15,7 @@ import type { TimeZone } from '../core/zone.ts';
 import type { PostMark } from '../issues/host.ts';
 import type { HostIssue, IssueComment } from '../issues/issue.ts';
 import type { HostPull } from '../issues/pull.ts';
+import { storedText } from '../outside-text/gateway.ts';
 
 /** The kinds of thread, each with its own answer target. */
 export const THREAD_KINDS = ['security', 'bug', 'pull', 'comment', 'feature'] as const;
@@ -269,7 +270,7 @@ export function issueThread(tracker: string, issue: HostIssue, ref: string, owne
     return undefined;
   }
   const opening = issue.createdAt === undefined ? [] : [{ at: issue.createdAt, login: issue.author, authorAssociation: issue.authorAssociation, authorKind: issue.authorKind }];
-  return { tracker, repo: issue.repo, ref, kind: issueKind(issue.labels, held), owner, title: issue.title, posts: threadPosts([...opening, ...issue.comments], mark) };
+  return { tracker, repo: issue.repo, ref, kind: issueKind(issue.labels, held), owner, title: storedText(issue.title), posts: threadPosts([...opening, ...issue.comments], mark) };
 }
 
 /**

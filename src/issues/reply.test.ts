@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FAKE_VIEWER, FakeIssueHost } from '../testing/fake-issue-host.ts';
+import { outsideText } from '../outside-text/outside-text.ts';
 import { trackerOnly } from '../testing/split-hosts.ts';
 import { testTask } from '../testing/task.ts';
 import { checkReply, closesIssue, sendReply, type ReplyWrite } from './reply.ts';
@@ -167,17 +168,17 @@ describe('issue reply (T3169)', () => {
 describe('closesIssue (T3169)', () => {
   it('reads each closing keyword form GitHub does, and no other number or word', () => {
     for (const body of ['Closes #922', 'fixes: #922', 'Resolved acme/web#922.', 'fix https://github.com/acme/web/issues/922', 'x\nCLOSE #922']) {
-      assert.ok(closesIssue(body, TARGET), body);
+      assert.ok(closesIssue(outsideText(body), TARGET), body);
     }
     for (const body of ['Closes #9220', 'Refs #922', 'closes #92', 'Closes other/web#922', 'Disclosed #922']) {
-      assert.ok(!closesIssue(body, TARGET), body);
+      assert.ok(!closesIssue(outsideText(body), TARGET), body);
     }
   });
 
   it('reads a repository name with a dot as written, the dot matching only a dot', () => {
     const dotted = { repo: 'acme/web.site', number: 922 };
-    assert.ok(closesIssue('Closes acme/web.site#922', dotted));
-    assert.ok(!closesIssue('Closes acme/webXsite#922', dotted));
-    assert.ok(!closesIssue('fix https://github.com/acme/webXsite/issues/922', dotted));
+    assert.ok(closesIssue(outsideText('Closes acme/web.site#922'), dotted));
+    assert.ok(!closesIssue(outsideText('Closes acme/webXsite#922'), dotted));
+    assert.ok(!closesIssue(outsideText('fix https://github.com/acme/webXsite/issues/922'), dotted));
   });
 });

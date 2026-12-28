@@ -37,6 +37,9 @@ export { stampCredit, withStampFooter, withoutStampFooter } from "../core/stamp.
 export { folderGlob, movedFolderSecrets } from "../secret-guard/folder-glob.js";
 // Whether a comment's text is a claim line: a tracker matches it as it reads the comment, and drops the text.
 export { isClaim } from "../issues/claim.js";
+// What a connector makes of each text someone outside wrote, as it reads it, and the one question its specs and the
+// conformance cases ask of a held text. Opening one stays teamrig's own.
+export { isOutsideText, outsideText, sameText } from "../outside-text/outside-text.js";
 export { parseRef } from "../issues/ref.js";
 export { issuePage, targetText, SEARCH_PAGE, } from "../issues/host.js";
 // A tracker's trust rule: whose issues become tasks as written, judged the same for every connector (sync/trust-rule.ts).

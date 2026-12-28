@@ -10,6 +10,7 @@ import { deliveryPlaces, detachedDirOf, detachedLogOf } from '../../delivery/pla
 import { queueJson } from './queue-json.ts';
 import { passOf, PRE_PUSH_MAX_WAIT_MS, recordPass, type CheckedTree, type CleanTree } from '../../delivery/push-pass.ts';
 import { isStepKind, kindOfCommand, processRequest, STEP_KINDS, takesShipSlot, takesWholeHost, taskOfLabel, type LineRequest, type ProcessRequest, type StepKind } from '../../delivery/process-request.ts';
+import { startIdleOf } from '../../delivery/cpu.ts';
 import { recordRefusal, recordRefusalAlways, runRecorded, type RefusalMark, type StepOwner } from '../../delivery/recorded-step.ts';
 import { treeFieldsOf, treeHeader, treeText, type RunTree } from '../../delivery/run-tree.ts';
 import { smallReserveOf } from '../../delivery/memory-gate.ts';
@@ -681,7 +682,7 @@ async function refuseStaleInstall(runtime: CliRuntime, kind: StepKind, folder: s
  * shares the host with other small steps, holding its need or `smallReserveMb`, in a line of its own under `pipeline`
  * (never behind a heavy step) and at most `maxSmallParallel` at once; a heavy step shares it too under
  * `pipeline` admission, at most `maxHeavyParallel` at once and joining another only while `heavyIdleCpuPct` of the
- * host's CPU is idle (`hostLockOf`'s CPU gate), and takes the lock, waiting for every share to end, under
+ * host's CPU is idle (`hostLockOf`'s CPU gate, which holds any other step a bounded time on a host with next to none idle), and takes the lock, waiting for every share to end, under
  * `serial` or with `--exclusive`. A small step is killed after `smallMaxRunMinutes` instead, and its `--max-minutes`
  * goes no higher. Once the shell that started it ends (Claude Code's
  * reaper ends a Bash tool's shell alone), it kills a running step, records exit 129 and frees the lock; a waiting step
@@ -898,7 +899,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       // in line to take its share back, does not count against its limit (T4218).
       const awayMs = (): Promise<number> => lock.awayMs(taking.lock.id);
       const asked = { command: commandLine(words, runtime.platform), cwd: runtime.cwd, env: { ...underLock(step.env, taking.lock), [ENV.stepStatus]: lock.statusPathOf(taking.lock.id) }, timeoutMs: maxRunMinutes * MINUTE_MS, awayMs };
-      const mark = { ...owner, id: taking.lock.id, what, ...waited, ...(taking.sharing === undefined || taking.sharing.heavy ? {} : { shared: true as const }), ranIn: treeFieldsOf(folder, tree) };
+      const mark = { ...owner, id: taking.lock.id, what, ...waited, ...startIdleOf(taking), ...(taking.sharing === undefined || taking.sharing.heavy ? {} : { shared: true as const }), ranIn: treeFieldsOf(folder, tree) };
       const end = await runStoppable(runtime, watching, (stop) =>
         runRecorded(runtime, { places, delivery, opened: (start) => reporting.opened({ ledger: places.ledger, start }) }, { ...mark, request: { ...asked, stop } }),
       );

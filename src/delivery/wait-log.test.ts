@@ -57,7 +57,7 @@ describe('causeOfLockWait', () => {
       [{ kind: 'sessionCap', cap: 2, running: [INFO] }, 'session'],
       [{ kind: 'heavyCap', cap: 2, running: [{ ...INFO, reserveMb: 4096, heavy: true }] }, 'heavyCap'],
       [{ kind: 'smallCap', cap: 4, running: [{ ...INFO, reserveMb: 2048 }] }, 'smallCap'],
-      [{ kind: 'cpu', idlePct: 10, needPct: 25, running: [{ ...INFO, reserveMb: 4096, heavy: true }] }, 'cpu'],
+      [{ kind: 'cpu', key: 'heavyIdleCpuPct', idlePct: 10, needPct: 25, running: [{ ...INFO, reserveMb: 4096, heavy: true }] }, 'cpu'],
       [{ kind: 'shipSlot', running: [{ ...INFO, reserveMb: 4096, heavy: true }] }, 'shipSlot'],
       [{ kind: 'admitting' }, 'line'],
       [{ kind: 'cutoff', from: Date.parse('2030-01-08T22:30:00.000Z'), until: Date.parse('2030-01-09T00:00:00.000Z') }, 'cutoff'],

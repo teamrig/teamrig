@@ -6,6 +6,7 @@ import { underLock, type HostLock, type HostLockInfo } from '../delivery/host-lo
 import { appendDeploy, rangeText } from '../delivery/ledger.ts';
 import type { DeliveryPlaces } from '../delivery/places.ts';
 import { lineRequestOf, processRequest, type LineTask, type RequestFocus } from '../delivery/process-request.ts';
+import { startIdleOf } from '../delivery/cpu.ts';
 import { marksOfTaking, recordQueuedStep, recordRefusal, runRecorded, type StepMark, type StepOwner, type StepRecordPorts } from '../delivery/recorded-step.ts';
 import { sayingWaits, WaitLog } from '../delivery/wait-log.ts';
 import { pipelineFrozenRefusal } from '../delivery/pipeline-freezes.ts';
@@ -809,7 +810,7 @@ export async function mergeBranch(setup: MergeSetup, ports: MergePorts, request:
   }
   let outcome: MergeOutcome;
   try {
-    outcome = await pushOrMerge(setup, ports, plan, { lock: clearance.lock, session: request.session, markOf: marksOfTaking(owner, waits.end()) });
+    outcome = await pushOrMerge(setup, ports, plan, { lock: clearance.lock, session: request.session, markOf: marksOfTaking(owner, { ...waits.end(), ...startIdleOf(clearance) }) });
     if (outcome.kind === 'merged' && repo.config.merge !== undefined) {
       await removePendingMerge(ports.files, setup.places, repo.name, plan.branch);
     }

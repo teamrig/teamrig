@@ -2,6 +2,7 @@ import { errorMessage } from "../core/guards.js";
 import { resolveKitHome } from "../core/home.js";
 import { endAndWait, tabProcessOf } from "../open/end-tab.js";
 import { RestoreRegistry, restoreSessionsDir } from "../restore/registry.js";
+import { CloseMarks } from "../sessions/close-mark.js";
 import { SessionLog } from "../sessions/log.js";
 import { TabNeedStore } from "../tabs/need.js";
 import { enderOf } from "./idle-check.js";
@@ -10,16 +11,32 @@ import { enderOf } from "./idle-check.js";
  * `state/session-log.jsonl`, which `teamrig open` resumes from; why it was not closed, or undefined once it is. It
  * drops the session's restore entry too, as an end Claude Code records itself does: ending the tab leaves Claude Code
  * no time to record one, so a reboot's restore would take the closed session for one the shutdown killed (T1425).
+ *
+ * It marks the close before the end (src/sessions/close-mark.ts), so the tab's launcher, which sees the AI CLI gone
+ * first, closes the tab instead of leaving it on screen as failed (T8281). An end reported failed whose AI CLI is gone
+ * all the same is a close like any other.
  */
 export async function closeSession(runtime, paths, closing) {
-    const { id, by, closable } = closing;
+    const { id, closable } = closing;
     const { claude: cli } = closable;
     const ender = enderOf(runtime);
-    const problem = await endAndWait(ender, await tabProcessOf(ender, cli), cli.pid);
-    if (problem !== undefined) {
+    const target = await tabProcessOf(ender, cli);
+    const marks = new CloseMarks(runtime.files, paths);
+    await markClose(runtime, marks, closeRecordOf(runtime, closing));
+    const problem = await endAndWait(ender, target, cli.pid);
+    if (problem !== undefined && runtime.sessionProcesses.alive(cli.pid)) {
+        await dropMark(runtime, marks, id);
         return problem;
     }
-    await new SessionLog(runtime.files, paths.sessionLog).append({
+    await new SessionLog(runtime.files, paths.sessionLog).append(closeRecordOf(runtime, closing));
+    await dropMark(runtime, marks, id);
+    await dropRestoreEntry(runtime, id, closable.record.hostSession);
+    await dropTabFile(runtime, paths, id, cli.pid);
+    return undefined;
+}
+/** The close as the session log says it, stamped now. */
+function closeRecordOf(runtime, { id, by, closable }) {
+    return {
         kind: 'close',
         session: id,
         by,
@@ -29,10 +46,25 @@ export async function closeSession(runtime, paths, closing) {
         freedMb: closable.heldMb,
         folder: closable.folder,
         ...(closable.resumeStalled ? { resumeStalled: true } : {}),
-    });
-    await dropRestoreEntry(runtime, id, closable.record.hostSession);
-    await dropTabFile(runtime, paths, id, cli.pid);
-    return undefined;
+    };
+}
+/** Marks the close to come; a failure only warns, as the launcher still looks for the logged close. */
+async function markClose(runtime, marks, close) {
+    try {
+        await marks.write(close);
+    }
+    catch (error) {
+        runtime.out.stderr(`WARN the close of ${close.session} was not marked, so its tab may stay open as failed: ${errorMessage(error)}`);
+    }
+}
+/** Drops the mark; a failure only warns, as a mark left behind explains no end once it is old. */
+async function dropMark(runtime, marks, id) {
+    try {
+        await marks.drop(id);
+    }
+    catch (error) {
+        runtime.out.stderr(`WARN the close mark of ${id} was not dropped: ${errorMessage(error)}`);
+    }
 }
 /**
  * Removes the closed session's tab file, as its session's end would: the end leaves the AI CLI no time to run that

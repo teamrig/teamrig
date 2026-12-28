@@ -20,7 +20,8 @@ import { JERUSALEM } from '../testing/zone.ts';
 import type { AdmissionRules, AdmissionSource } from './admission.ts';
 import { fixedAdmission, SettableAdmission } from '../testing/fixed-admission.ts';
 import type { OpenCharge } from './class-turns.ts';
-import { CpuGate } from './cpu.ts';
+import { CPU_PASS_MS } from './cpu-wait-file.ts';
+import { CpuGate, type CpuGateConfig } from './cpu.ts';
 import {
   busyText,
   FIRST_IN_LINE_POLL_MS,
@@ -36,6 +37,7 @@ import {
   type HostShare,
   type LockWait,
   type LockWaiter,
+  type StepAsk,
   type StepNeed,
   type Taking,
   type TicketRequest,
@@ -43,7 +45,7 @@ import {
   type Withdrawal,
 } from './host-lock.ts';
 import { MemoryGate, type MemoryGateConfig } from './memory-gate.ts';
-import type { LineRequest, ProcessRequest, RequestSource, StepKind } from './process-request.ts';
+import type { LineRequest, ProcessRequest, RequestSource } from './process-request.ts';
 
 const PATH = '/kit/host.lock';
 const QUEUE = `${PATH}.queue`;
@@ -91,17 +93,14 @@ const SMALL: StepNeed = { shares: true, reserveMb: 2048 };
 /** The gate's gaps between its reads take no time here (memory-gate.test.ts times them), so a spec's sleeps stay the lock's own. */
 const noGap: Sleep = async () => undefined;
 
-/** The CPU gate's idle share in these specs: the config default of `delivery.queue.heavyIdleCpuPct`. */
-const CPU_NEED_PCT = 25;
-
-/** The step kinds whose runner uses every core in these specs (`delivery.queue.allCoreKinds`). */
-const ALL_CORE_KINDS: readonly StepKind[] = ['test', 'push'];
+/** The CPU gate's keys in these specs: the config defaults, but for the kinds whose runner uses every core. */
+const CPU_GATE: CpuGateConfig = { heavyIdleCpuPct: 25, busyIdleCpuPct: 10, cpuWaitMinutes: 5, allCoreKinds: ['test', 'push'] };
 
 /**
  * The host lock over files in memory at 10:00, with this process and `OTHER` running; `sleep` default the clock's.
  * With `memory`, every step passes a memory gate ({@link GATE}) over that host first; with `admission`, the line is
- * ordered by those rules, or by the ones that source gives at each look; with `cpu`, a heavy step joining another passes a CPU gate over that host needing
- * {@link CPU_NEED_PCT} idle; with `requests`, a waiting step reads its request again from that source.
+ * ordered by those rules, or by the ones that source gives at each look; with `cpu`, every step passes a CPU gate over that host
+ * ({@link CPU_GATE}); with `requests`, a waiting step reads its request again from that source.
  */
 function world(
   initial: Readonly<Record<string, string>> = {},
@@ -128,7 +127,7 @@ function world(
     },
     ...(memory === undefined ? {} : { memory: new MemoryGate(memory, noGap, GATE, noLoadingTabs) }),
     ...(admission === undefined ? {} : { admission: 'rules' in admission ? admission : fixedAdmission(admission) }),
-    ...(cpu === undefined ? {} : { cpu: new CpuGate(cpu, noGap, CPU_NEED_PCT, ALL_CORE_KINDS) }),
+    ...(cpu === undefined ? {} : { cpu: new CpuGate(cpu, noGap, CPU_GATE) }),
     ...(requests === undefined ? {} : { requests }),
   });
   return { files, clock, running, lock };
@@ -2465,19 +2464,148 @@ describe('HostLock CPU room for a second heavy step (T2700)', () => {
     const running = heavyOf();
     const { files, lock } = world(Object.fromEntries([shareFile(running)]), undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(10));
     const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, { request: REQUEST });
-    assert.deepEqual([taking, await files.list(SHARED)], [{ kind: 'busy', holder: { kind: 'cpu', idlePct: 10, needPct: 25, running: [running] } }, ['other.json']]);
-    const holder: LockWait = { kind: 'cpu', idlePct: 10, needPct: 25, running: [running] };
+    assert.deepEqual([taking, await files.list(SHARED)], [{ kind: 'busy', holder: { kind: 'cpu', key: 'heavyIdleCpuPct', idlePct: 10, needPct: 25, running: [running] } }, ['other.json']]);
+    const holder: LockWait = { kind: 'cpu', key: 'heavyIdleCpuPct', idlePct: 10, needPct: 25, running: [running] };
     assert.deepEqual([holderText(holder, TimeZone.UTC), busyText(holder, TimeZone.UTC), waitText(holder, 1, TimeZone.UTC)], [busyCpuText, `host CPU still busy: ${busyCpuText}`, `${busyCpuText}; 1 ahead in line`]);
   });
 
-  it('never reads the CPU for a heavy step alone on the host, nor for a small step beside a heavy one', async () => {
-    const lone = new FakeHostCpu(0);
-    const alone = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, lone);
+  it('needs only busyIdleCpuPct for a heavy step alone on the host, and for a small step beside a heavy one (T7734)', async () => {
+    const alone = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(10));
     const heavy = await alone.lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, { request: REQUEST });
-    const beside = new FakeHostCpu(0);
-    const shared = world(Object.fromEntries([shareFile(heavyOf())]), undefined, new FakeHostMemory(16_000), PIPELINE, beside);
+    const shared = world(Object.fromEntries([shareFile(heavyOf())]), undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(10));
     const small = await shared.lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL, request: REQUEST });
-    assert.deepEqual([heavy.kind, small.kind, lone.reads, beside.reads], ['taken', 'taken', 0, 0]);
+    assert.deepEqual([heavy.kind, small.kind], ['taken', 'taken']);
+  });
+});
+
+describe('HostLock on a host another program keeps busy (T7734)', () => {
+  const BOUND_MS = CPU_GATE.cpuWaitMinutes * 60_000;
+  const busyLine = 'host CPU 5% idle, 10% needed (delivery.queue.busyIdleCpuPct)';
+  const steps: readonly (readonly [string, StepAsk])[] = [
+    ['a small step', { need: SMALL, request: REQUEST }],
+    ['a heavy step alone', { request: REQUEST }],
+    ['a step that takes the whole host', { request: REQUEST, exclusive: true }],
+  ];
+
+  for (const [label, ask] of steps) {
+    it(`keeps ${label} waiting, its line naming the CPU, and starts it once cpuWaitMinutes ran out`, async () => {
+      const { clock, lock } = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(5));
+      const from = clock.now();
+      const told: string[] = [];
+      const taking = await lock.acquire('alpha', 'heavy: x', 60 * 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), ask);
+      assert.deepEqual([taking.kind, clock.now() - from, told], ['taken', BOUND_MS, [busyLine]]);
+    });
+
+    it(`starts ${label} at once on an idle host`, async () => {
+      const { clock, lock } = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu());
+      const taking = await lock.acquire('alpha', 'heavy: x', 60 * 60_000, 30_000, () => undefined, ask);
+      assert.deepEqual([taking.kind, clock.sleeps], ['taken', []]);
+    });
+  }
+
+  /** The minutes each of alpha's `count` small steps waited, one started after the other. */
+  async function waitsOf(lock: HostLock, clock: FakeClock, count: number): Promise<number[]> {
+    const waits: number[] = [];
+    for (let step = 0; step < count; step += 1) {
+      const from = clock.now();
+      const taking = await lock.acquire('alpha', 'heavy: specs', 60 * 60_000, 30_000, () => undefined, { need: SMALL, request: REQUEST });
+      assert.equal(taking.kind, 'taken');
+      waits.push((clock.now() - from) / 60_000);
+    }
+    return waits;
+  }
+
+  it('makes four steps in line on a host with no idle CPU wait one bound in all, not one each', async () => {
+    const cpu = new FakeHostCpu(0);
+    const { clock, lock } = world({}, undefined, new FakeHostMemory(64_000), { ...PIPELINE, maxSmallParallel: 8, perSessionRunning: 0 }, cpu);
+    assert.deepEqual(await waitsOf(lock, clock, 4), [CPU_GATE.cpuWaitMinutes, 0, 0, 0]);
+  });
+
+  it('waits again once the pass after the bound is over, and once a look found the CPU idle', async () => {
+    const cpu = new FakeHostCpu(0);
+    const { files, clock, lock } = world({}, undefined, new FakeHostMemory(64_000), { ...PIPELINE, maxSmallParallel: 8, perSessionRunning: 0 }, cpu);
+    const first = await waitsOf(lock, clock, 1);
+    clock.advance(CPU_PASS_MS);
+    const afterPass = await waitsOf(lock, clock, 1);
+    clock.advance(CPU_PASS_MS);
+    cpu.idles(0, 50);
+    await waitsOf(lock, clock, 1);
+    assert.deepEqual([first, afterPass, files.get(`${PATH}.cpu-wait`)], [[5], [5], undefined]);
+  });
+
+  it('starts a waiting step as soon as enough of the CPU is idle', async () => {
+    const { clock, lock } = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(10).idles(5, 9));
+    const taking = await lock.acquire('alpha', 'heavy: specs', 60 * 60_000, 30_000, () => undefined, { need: SMALL, request: REQUEST });
+    assert.deepEqual([taking.kind, clock.sleeps], ['taken', [FIRST_IN_LINE_POLL_MS, FIRST_IN_LINE_POLL_MS]]);
+  });
+
+  it('counts the bound from the first CPU wait, also when memory was short in between', async () => {
+    const memory = new FakeHostMemory(16_000);
+    const causes: string[] = [];
+    const { clock, lock } = world(
+      {},
+      (time) => async (ms) => {
+        await time.sleep(ms);
+        const waited = time.now() - Date.parse('2030-01-08T10:00:00Z');
+        memory.free = waited >= 60_000 && waited < 120_000 ? 100 : 16_000;
+      },
+      memory,
+      PIPELINE,
+      new FakeHostCpu(5),
+    );
+    const from = clock.now();
+    const taking = await lock.acquire('alpha', 'heavy: specs', 60 * 60_000, 30_000, (holder) => causes.push(holder.kind), { need: SMALL, request: REQUEST });
+    assert.deepEqual([taking.kind, causes, clock.now() - from], ['taken', ['cpu', 'memory', 'cpu'], BOUND_MS]);
+  });
+
+  it('takes the lock for a step that runs alone without a CPU look while steps still share the host, as it waits for them to end', async () => {
+    const cpu = new FakeHostCpu(0);
+    const { files, lock } = world(Object.fromEntries([shareFile(heavyOf())]), undefined, new FakeHostMemory(16_000), PIPELINE, cpu);
+    const told: string[] = [];
+    await lock.acquire('alpha', 'heavy: merge', 0, 30_000, (holder) => told.push(holder.kind), { request: REQUEST, exclusive: true });
+    assert.deepEqual([told, cpu.reads, files.get(PATH)], [['draining'], 0, undefined]);
+  });
+});
+
+describe('HostLock: the idle CPU a step was let in on (T7734)', () => {
+  const WHOLE: StepAsk = { request: REQUEST, exclusive: true };
+
+  /** The idle CPU the taking of alpha's step `ask` names on `host`, or how the step ended when it took nothing. */
+  async function startIdleOn(host: { readonly lock: HostLock }, ask: StepAsk): Promise<number | string | undefined> {
+    const taking = await host.lock.acquire('alpha', 'heavy: x', 60 * 60_000, 30_000, () => undefined, ask);
+    return taking.kind === 'taken' ? taking.startIdleCpuPct : taking.kind;
+  }
+
+  const admitted: readonly (readonly [string, readonly HostShare[], StepAsk])[] = [
+    ['a small step', [], { need: SMALL, request: REQUEST }],
+    ['a heavy step beside a heavy one', [heavyOf()], { request: REQUEST }],
+    ['a step that takes the whole host', [], WHOLE],
+  ];
+  for (const [label, shares, ask] of admitted) {
+    it(`names the reading of the look that let ${label} in, not an earlier one`, async () => {
+      const host = world(Object.fromEntries(shares.map((share) => shareFile(share))), undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(40).idles(5));
+      assert.equal(await startIdleOn(host, ask), 40);
+    });
+  }
+
+  it('names none for a step let in unread once cpuWaitMinutes ran out, nor with no CPU gate', async () => {
+    const pastBound = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(5));
+    const ungated = world({}, undefined, new FakeHostMemory(16_000), PIPELINE);
+    assert.deepEqual([await startIdleOn(pastBound, WHOLE), await startIdleOn(ungated, WHOLE)], [undefined, undefined]);
+  });
+
+  it('names none for a step that waited for shares to end after it took the whole host', async () => {
+    const host = world(
+      Object.fromEntries([shareFile(heavyOf())]),
+      (time, store) => async (ms) => {
+        await time.sleep(ms);
+        await store.remove(`${SHARED}/other.json`);
+      },
+      new FakeHostMemory(16_000),
+      PIPELINE,
+      new FakeHostCpu(40),
+    );
+    assert.equal(await startIdleOn(host, WHOLE), undefined);
   });
 });
 
@@ -2517,7 +2645,7 @@ describe('HostLock all-core steps never share the host (T6513)', () => {
       newId: () => 't1',
       memory: new MemoryGate(new FakeHostMemory(16_000), noGap, GATE, noLoadingTabs),
       admission: fixedAdmission(PIPELINE),
-      cpu: new CpuGate(new FakeHostCpu(100), noGap, CPU_NEED_PCT, []),
+      cpu: new CpuGate(new FakeHostCpu(100), noGap, { ...CPU_GATE, allCoreKinds: [] }),
     });
     const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: REQUEST });
     assert.equal(taking.kind, 'taken');

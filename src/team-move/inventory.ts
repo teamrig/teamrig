@@ -80,6 +80,8 @@ export const TEAM_FILES: Readonly<Record<TeamFileKey, FileKind>> = {
   tasks: team(true),
   cases: team(true),
   notes: team(true),
+  // Built from the team's files, so a moved team builds its own.
+  recall: machine(true),
   verifyNotices: machine(),
   modelNotices: machine(true),
   leaderDigest: machine(true),
@@ -137,6 +139,7 @@ export const TEAM_FILES: Readonly<Record<TeamFileKey, FileKind>> = {
   needsYouLock: machine(),
   promptHoldsPaged: machine(),
   sessionLog: machine(),
+  closing: machine(true),
   // A leader's hold is the team's decision, so a team moved mid-hold stays held until the end it set.
   holds: team(),
   // An applied trim's record moves with the register it retagged, so an undo still finds its moves.

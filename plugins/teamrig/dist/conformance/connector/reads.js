@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { SEARCH_PAGE } from "../../plugin-api/index.js";
+import { sameText, SEARCH_PAGE } from "../../plugin-api/index.js";
 import { defineContract } from "../contract.js";
 import { nothingReads, yesReads } from "./reads-reference.js";
-/** A label and a person with no space or capital letter, which every tracker takes as they are. */
+/** A label and two people with no space or capital letter, which every tracker takes as they are. */
 const LABEL = 'bug';
 const PERSON = 'ana';
+const OTHER_PERSON = 'ben';
 /** The issues a search found, or the case fails with why the search did not answer found. */
 function found(answer, what) {
     if (answer.kind !== 'found') {
@@ -21,7 +22,7 @@ function query(words, state = 'all', kind = 'issue') {
 }
 const THREAD_READS_THE_ISSUE = {
     id: 'tracker-reads.thread-reads-the-issue',
-    title: 'reads an issue as the tracker holds it: its title, body, state, labels and assignees, and that it is no pull request',
+    title: 'reads an issue as the tracker holds it: its title and body, each held as outside text, its state, labels and assignees, and that it is no pull request',
     features: ['tracker.issue-read'],
     run: async ({ port, world }) => {
         const target = await world.file({ title: 'Crash on start', body: 'It stops at once.', labels: [LABEL], assignees: [PERSON] });
@@ -29,7 +30,9 @@ const THREAD_READS_THE_ISSUE = {
         if (answer.kind !== 'read') {
             assert.fail(`thread answered ${answer.kind}${answer.kind === 'failed' ? `: ${answer.reason}` : ''}`);
         }
-        assert.deepEqual({ ...answer.thread, labels: [...answer.thread.labels], assignees: [...answer.thread.assignees] }, { title: 'Crash on start', body: 'It stops at once.', state: 'open', labels: [LABEL], assignees: [PERSON], pull: false });
+        const { title, body, labels, assignees, ...rest } = answer.thread;
+        // `sameText` throws on a bare string, so an adapter that hands a text on unheld fails here too.
+        assert.deepEqual({ ...rest, titled: title !== undefined && sameText(title, 'Crash on start'), bodied: sameText(body, 'It stops at once.'), labels: [...labels], assignees: [...assignees] }, { titled: true, bodied: true, state: 'open', labels: [LABEL], assignees: [PERSON], pull: false });
     },
 };
 const THREAD_READS_A_CLOSED_ISSUE = {
@@ -51,15 +54,53 @@ const THREAD_OF_A_MISSING_ISSUE_IS_MISSING = {
         assert.equal((await port.thread({ repo: world.repo, number: 9999 })).kind, 'missing');
     },
 };
+/** The tracker's comment read, or the case fails: only a tracker that claims the feature is held to its cases. */
+function commentReadsOf(port) {
+    return port.commentReads ?? assert.fail('the tracker claims tracker.comment-reads and has no comment read');
+}
+const COMMENTS_READ_OLDEST_FIRST = {
+    id: 'tracker-reads.comments-read-oldest-first',
+    title: 'reads the comments of an issue oldest first, each with its author and its text held as outside text, and no editor for one nobody changed',
+    features: ['tracker.comment-reads'],
+    run: async ({ port, world }) => {
+        const remark = world.remark ?? assert.fail('the world posts no comment, so nothing holds the comment read');
+        const target = await world.file({ title: 'Crash on start', body: 'It stops at once.' });
+        const posted = [
+            { by: PERSON, body: 'It stops here too.' },
+            { by: OTHER_PERSON, body: 'Only after the update.' },
+        ];
+        for (const comment of posted) {
+            await remark(target, comment);
+        }
+        const answer = await commentReadsOf(port).threadComments(target);
+        if (answer.kind !== 'read') {
+            assert.fail(`threadComments answered ${answer.kind}${answer.kind === 'failed' ? `: ${answer.reason}` : ''}`);
+        }
+        // `sameText` throws on a bare string, so an adapter that hands a comment on unheld fails here too.
+        const comments = answer.comments.map(({ login, body, editor }, at) => ({ login, worded: sameText(body, posted[at]?.body ?? ''), edited: editor !== undefined }));
+        assert.deepEqual({ comments, more: answer.more }, { comments: posted.map(({ by }) => ({ login: by, worded: true, edited: false })), more: false });
+    },
+};
+const COMMENTS_OF_A_MISSING_ISSUE_ARE_MISSING = {
+    id: 'tracker-reads.comments-of-a-missing-issue-are-missing',
+    title: 'answers missing for the comments of an issue the tracker does not hold',
+    features: ['tracker.comment-reads'],
+    run: async ({ port, world }) => {
+        await world.file({ title: 'Crash on start', body: 'It stops at once.' });
+        assert.equal((await commentReadsOf(port).threadComments({ repo: world.repo, number: 9999 })).kind, 'missing');
+    },
+};
 const SEARCH_FINDS_BY_WORDS = {
     id: 'tracker-reads.search-finds-by-words',
-    title: 'finds the issues whose title or body holds every word, and leaves out the rest',
+    title: 'finds the issues whose title or body holds every word, each title held as outside text, and leaves out the rest',
     features: ['tracker.search'],
     run: async ({ port, world }) => {
         const wanted = await world.file({ title: 'Add a dark theme', body: 'The pane is too bright at night.' });
         await world.file({ title: 'Crash on start', body: 'It stops at once.' });
         const byTitle = found(await port.search.searchIssues(world.repo, query('dark theme')), 'a search by title');
-        assert.deepEqual(byTitle, { issues: [{ target: wanted, title: 'Add a dark theme', state: 'open', pull: false }], more: false });
+        // `sameText` throws on a bare string, so an adapter that hands a title on unheld fails here too.
+        const issues = byTitle.issues.map(({ title, ...rest }) => ({ ...rest, titled: sameText(title, 'Add a dark theme') }));
+        assert.deepEqual({ issues, more: byTitle.more }, { issues: [{ target: wanted, titled: true, state: 'open', pull: false }], more: false });
         const byBody = found(await port.search.searchIssues(world.repo, query('bright')), 'a search by body');
         assert.deepEqual(numbers(byBody.issues), [wanted.number]);
     },
@@ -108,6 +149,8 @@ export const TRACKER_READS_CONTRACT = defineContract({
         THREAD_READS_THE_ISSUE,
         THREAD_READS_A_CLOSED_ISSUE,
         THREAD_OF_A_MISSING_ISSUE_IS_MISSING,
+        COMMENTS_READ_OLDEST_FIRST,
+        COMMENTS_OF_A_MISSING_ISSUE_ARE_MISSING,
         SEARCH_FINDS_BY_WORDS,
         SEARCH_KEEPS_TO_THE_STATE,
         SEARCH_OF_PULLS_FINDS_NO_ISSUE,

@@ -1,9 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { SEARCH_PAGE, stampCredit, type HostIssue, type HttpRequest, type JsonRecord, type SiteTrust } from '../../../plugin-api/index.ts';
+import { outsideText, SEARCH_PAGE, stampCredit, type HostIssue, type HttpRequest, type JsonRecord, type SiteTrust } from '../../../plugin-api/index.ts';
 import { connectorDeps } from '../../../testing/adapter-deps.ts';
 import { FakeCredentials } from '../../../testing/fake-credentials.ts';
 import { FakeHttp } from '../../../testing/fake-http.ts';
+import { assertSameHeld } from '../../../testing/held-texts.ts';
+import { heldIssue, type GivenIssue } from '../../../testing/host-issue.ts';
 import { textAdf } from './adf.ts';
 import { JiraClient } from './client.ts';
 import type { JiraProjectEntry } from './config.ts';
@@ -99,8 +101,8 @@ function openLine(given: string): string {
 const ANONYMOUS = { trusted: false, why: 'the reporter is anonymous or hidden', failed: undefined } as const;
 
 /** The issue `jiraIssue` reads as, then `over`. */
-function hostIssue(number: number, over: Partial<HostIssue> = {}): HostIssue {
-  return {
+function hostIssue(number: number, over: Partial<GivenIssue> = {}): HostIssue {
+  return heldIssue({
     repo: REPO,
     number,
     title: 'A title',
@@ -124,7 +126,7 @@ function hostIssue(number: number, over: Partial<HostIssue> = {}): HostIssue {
     linkedPulls: 0,
     ruled: ANONYMOUS,
     ...over,
-  };
+  });
 }
 
 /** One page of a search: its issues, and the token of the next page when there is one. */
@@ -203,7 +205,7 @@ describe('listing a Jira project', () => {
       },
     });
     http.answers('POST', SEARCH, 200, page([issue]));
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10'), {
+    assertSameHeld(await tracker.list(REPO, '2026-11-10'), {
       kind: 'listed',
       cut: false,
       issues: [
@@ -255,7 +257,7 @@ describe('listing a Jira project', () => {
         jiraIssue('ENG-7', { status: 'no status' }),
       ]),
     );
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10'), {
+    assertSameHeld(await tracker.list(REPO, '2026-11-10'), {
       kind: 'listed',
       cut: false,
       issues: [
@@ -276,7 +278,7 @@ describe('listing a Jira project', () => {
     const { tracker, http } = kit();
     http.answers('POST', SEARCH, 200, page([jiraIssue('ENG-1')], 't1')).answers('POST', SEARCH, 200, page([jiraIssue('ENG-2')], ''));
     const list = await tracker.list(REPO, '2026-11-10');
-    assert.deepEqual(list, { kind: 'listed', issues: [hostIssue(1), hostIssue(2)], notes: [], cut: false });
+    assertSameHeld(list, { kind: 'listed', issues: [hostIssue(1), hostIssue(2)], notes: [], cut: false });
     assert.deepEqual(
       sent(http).map(([, , body]) => (typeof body === 'object' && body !== null && 'nextPageToken' in body ? body.nextPageToken : undefined)),
       [undefined, 't1'],
@@ -293,7 +295,7 @@ describe('listing a Jira project', () => {
   it('leaves out what does not read as an issue of the project, and says how many', async () => {
     const { tracker, http } = kit();
     http.answers('POST', SEARCH, 200, page(['text', { key: 'OPS-3', fields: {} }, { key: 'ENG-7' }, { fields: {} }, jiraIssue('ENG-8')]));
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10'), {
+    assertSameHeld(await tracker.list(REPO, '2026-11-10'), {
       kind: 'listed',
       cut: false,
       issues: [hostIssue(8)],
@@ -334,7 +336,7 @@ describe('listing a Jira project in an import scope (T5013)', () => {
   it("asks one search for the signed-in account's, the people's and the labelled issues, and names the people", async () => {
     const { tracker, http } = kit({ people: ['p-config'] });
     http.answers('GET', MYSELF, 200, '{"accountId":"me"}').answers('POST', SEARCH, 200, page([jiraIssue('ENG-1')]));
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10', { scope: TEAM, people: ['p-asked'], held: [1] }), {
+    assertSameHeld(await tracker.list(REPO, '2026-11-10', { scope: TEAM, people: ['p-asked'], held: [1] }), {
       kind: 'listed',
       issues: [hostIssue(1)],
       notes: [],
@@ -374,7 +376,7 @@ describe('listing a Jira project in an import scope (T5013)', () => {
       .answers('GET', MYSELF, 200, '{"accountId":"me"}')
       .answers('POST', SEARCH, 200, page([jiraIssue('ENG-1')]))
       .answers('POST', BULK, 200, JSON.stringify({ issues: [jiraIssue('ENG-3', { status: CLOSED, statuscategorychangedate: '2026-01-01T00:00:00.000+0000' }), 'text'], issueErrors: [] }));
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10', { scope: TEAM, people: [], held: [1, 3, 4, 3] }), {
+    assertSameHeld(await tracker.list(REPO, '2026-11-10', { scope: TEAM, people: [], held: [1, 3, 4, 3] }), {
       kind: 'listed',
       issues: [hostIssue(1), hostIssue(3, { state: 'closed', closedAt: '2026-01-01T00:00:00.000Z' })],
       notes: [
@@ -412,7 +414,7 @@ describe('listing a Jira project in an import scope (T5013)', () => {
   it('searches nothing for a scope with no assignee and no label, reading only the held issues', async () => {
     const { tracker, http } = kit();
     http.answers('GET', MYSELF, 200, '{"accountId":"me"}').answers('POST', BULK, 200, JSON.stringify({ issues: [jiraIssue('ENG-2')] }));
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10', { scope: { all: false, assigned: 'none', labels: [] }, people: [], held: [2] }), {
+    assertSameHeld(await tracker.list(REPO, '2026-11-10', { scope: { all: false, assigned: 'none', labels: [] }, people: [], held: [2] }), {
       kind: 'listed',
       issues: [hostIssue(2)],
       notes: [],
@@ -428,7 +430,7 @@ describe('listing a Jira project in an import scope (T5013)', () => {
   it('lists the whole project, with no read of the account, for a scope of all', async () => {
     const { tracker, http } = kit();
     http.answers('POST', SEARCH, 200, page([jiraIssue('ENG-1')]));
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10', { scope: { ...TEAM, all: true }, people: [], held: [9] }), { kind: 'listed', issues: [hostIssue(1)], notes: [], cut: false });
+    assertSameHeld(await tracker.list(REPO, '2026-11-10', { scope: { ...TEAM, all: true }, people: [], held: [9] }), { kind: 'listed', issues: [hostIssue(1)], notes: [], cut: false });
     assert.deepEqual(sent(http), [['POST', '/search/jql', { jql: BASE, fields: LIST_FIELDS, maxResults: PAGE_SIZE }]]);
   });
 
@@ -466,7 +468,7 @@ describe('listing a Jira project in an import scope (T5013)', () => {
   it("searches a project by its JQL pick in place of the scope's people and labels, reads the held ones it left out, and names the pick (T5917)", async () => {
     const { tracker, http } = kit({ projects: [{ key: 'ENG', pick: { jql: OPS_JQL } }] });
     http.answers('POST', SEARCH, 200, page([jiraIssue('ENG-1')])).answers('POST', BULK, 200, JSON.stringify({ issues: [jiraIssue('ENG-5')] }));
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10', { scope: TEAM, people: ['p-asked'], held: [1, 5] }), {
+    assertSameHeld(await tracker.list(REPO, '2026-11-10', { scope: TEAM, people: ['p-asked'], held: [1, 5] }), {
       kind: 'listed',
       issues: [hostIssue(1), hostIssue(5)],
       notes: [],
@@ -504,11 +506,11 @@ describe('searching a Jira project (T4860)', () => {
   it('asks one page of the project for issues whose text holds the words, and reads each one found', async () => {
     const { tracker, http } = kit();
     http.answers('POST', SEARCH, 200, page([jiraIssue('ENG-12', { summary: 'Login fails' }), jiraIssue('ENG-3', { status: CLOSED })]));
-    assert.deepEqual(await tracker.search.searchIssues(REPO, ALL), {
+    assertSameHeld(await tracker.search.searchIssues(REPO, ALL), {
       kind: 'found',
       issues: [
-        { target: { repo: REPO, number: 12 }, title: 'Login fails', state: 'open', pull: false },
-        { target: { repo: REPO, number: 3 }, title: 'A title', state: 'closed', pull: false },
+        { target: { repo: REPO, number: 12 }, title: outsideText('Login fails'), state: 'open', pull: false },
+        { target: { repo: REPO, number: 3 }, title: outsideText('A title'), state: 'closed', pull: false },
       ],
       more: false,
     });
@@ -545,10 +547,10 @@ describe('searching a Jira project (T4860)', () => {
   it('says there is more when a page follows or an item did not read, leaving that item out', async () => {
     const next = kit();
     next.http.answers('POST', SEARCH, 200, page([jiraIssue('ENG-1')], 't1'));
-    assert.deepEqual(await next.tracker.search.searchIssues(REPO, ALL), { kind: 'found', issues: [{ target: { repo: REPO, number: 1 }, title: 'A title', state: 'open', pull: false }], more: true });
+    assertSameHeld(await next.tracker.search.searchIssues(REPO, ALL), { kind: 'found', issues: [{ target: { repo: REPO, number: 1 }, title: outsideText('A title'), state: 'open', pull: false }], more: true });
     const odd = kit();
     odd.http.answers('POST', SEARCH, 200, page([jiraIssue('ENG-1'), jiraIssue('OTHER-2'), { key: 'ENG-3' }, 'not an issue']));
-    assert.deepEqual(await odd.tracker.search.searchIssues(REPO, ALL), { kind: 'found', issues: [{ target: { repo: REPO, number: 1 }, title: 'A title', state: 'open', pull: false }], more: true });
+    assertSameHeld(await odd.tracker.search.searchIssues(REPO, ALL), { kind: 'found', issues: [{ target: { repo: REPO, number: 1 }, title: outsideText('A title'), state: 'open', pull: false }], more: true });
   });
 
   it('fails on words with a control character, unsent, and on a failed or unreadable answer', async () => {
@@ -771,7 +773,7 @@ describe('editing a posted comment of a Jira issue (T5081)', () => {
   it("reads a comment on the issue's own comment path for its author's account and text, missing when Jira does not show it", async () => {
     const { tracker, http } = kit();
     http.answers('GET', COMMENT, 200, JSON.stringify({ id: '10041', author: { accountId: 'acc-1' }, body: doc('Old text') })).answers('GET', `${ISSUE}/comment/10042`, 404);
-    assert.deepEqual(await tracker.commentEdits.commentOf(TARGET, '10041'), { kind: 'read', author: 'acc-1', body: 'Old text' });
+    assertSameHeld(await tracker.commentEdits.commentOf(TARGET, '10041'), { kind: 'read', author: 'acc-1', body: outsideText('Old text') });
     assert.deepEqual(await tracker.commentEdits.commentOf(TARGET, '10042'), { kind: 'missing' });
     assert.deepEqual(await tracker.commentEdits.commentOf(TARGET, '1/../2'), { kind: 'missing' });
     assert.deepEqual(sent(http), [['GET', '/issue/ENG-12/comment/10041'], ['GET', '/issue/ENG-12/comment/10042']]);
@@ -780,7 +782,7 @@ describe('editing a posted comment of a Jira issue (T5081)', () => {
   it('reads a stamped comment as the text the team wrote, its credit paragraph left out', async () => {
     const { tracker, http } = kit();
     http.answers('GET', COMMENT, 200, JSON.stringify({ id: '10041', author: { accountId: 'acc-1' }, body: textAdf('Done.\n\nMade with care', stampCredit('0.1.0')) }));
-    assert.deepEqual(await tracker.commentEdits.commentOf(TARGET, '10041'), { kind: 'read', author: 'acc-1', body: 'Done.\n\nMade with care' });
+    assertSameHeld(await tracker.commentEdits.commentOf(TARGET, '10041'), { kind: 'read', author: 'acc-1', body: outsideText('Done.\n\nMade with care') });
   });
 
   it('fails a comment read whose answer names no author, and one of no project', async () => {
@@ -802,6 +804,59 @@ describe('editing a posted comment of a Jira issue (T5081)', () => {
       ['PUT', '/issue/ENG-12/comment/10041', { body: { type: 'doc', version: 1, content: [text, CREDIT_PARAGRAPH] } }],
       ['PUT', '/issue/ENG-12/comment/10042', { body: { type: 'doc', version: 1, content: [text, CREDIT_PARAGRAPH] } }],
     ]);
+  });
+});
+
+describe("reading a Jira issue's comments with their text", () => {
+  const COMMENTS = `${ISSUE}/comment?orderBy=created&maxResults=${COMMENT_PAGE}`;
+  const ada = { accountId: 'a1', accountType: 'atlassian' };
+  const app = { accountId: 'a3', accountType: 'app' };
+  const at = '2026-11-20T09:00:00.000+0000';
+  const later = '2026-11-20T11:00:00.000+0000';
+  const read = { at: '2026-11-20T09:00:00.000Z', login: 'a1', authorAssociation: '', authorKind: 'User', body: outsideText('Words') };
+  const edited = { at: '2026-11-20T11:00:00.000Z', login: '', authorAssociation: '', authorKind: '' };
+
+  it('gives them oldest first, each text held, and names who changed one when that is not its author', async () => {
+    const { tracker, http } = kit();
+    const comments = [
+      { created: later, updated: later, author: app, updateAuthor: app, body: doc('Words') },
+      { created: at, updated: later, author: ada, updateAuthor: ada, body: doc('Words') },
+      { created: at, updated: later, author: ada, updateAuthor: app, body: doc('Words') },
+      { created: at, updated: later, author: ada, updateAuthor: { displayName: 'Gone' }, body: doc('Words') },
+      { created: at, updated: later, author: ada, body: doc('Words') },
+      { created: at, updated: at, author: ada, body: doc('Words') },
+      'not a comment',
+    ];
+    http.answers('GET', COMMENTS, 200, JSON.stringify({ comments }));
+    assertSameHeld(await tracker.commentReads.threadComments(TARGET), {
+      kind: 'read',
+      comments: [
+        read,
+        { ...read, editor: { ...edited, login: 'a3', authorKind: 'Bot' } },
+        { ...read, editor: edited },
+        { ...read, editor: edited },
+        read,
+        { ...read, at: '2026-11-20T11:00:00.000Z', login: 'a3', authorKind: 'Bot' },
+      ],
+      more: false,
+    });
+    assert.deepEqual(sent(http), [['GET', `/issue/ENG-12/comment?orderBy=created&maxResults=${COMMENT_PAGE}`]]);
+  });
+
+  it('says when a page came full, counting a comment it leaves out', async () => {
+    const { tracker, http } = kit();
+    const comment = { created: at, author: ada, body: doc('Words') };
+    http.answers('GET', COMMENTS, 200, JSON.stringify({ comments: ['not a comment', ...Array.from({ length: COMMENT_PAGE - 1 }, () => comment)] }));
+    const got = await tracker.commentReads.threadComments(TARGET);
+    assert.ok(got.kind === 'read' && got.more && got.comments.length === COMMENT_PAGE - 1);
+  });
+
+  it('says an issue Jira does not show is missing, and fails when the read fails or the answer is no list', async () => {
+    const { tracker, http } = kit();
+    http.answers('GET', COMMENTS, 404).answers('GET', COMMENTS, 500).answers('GET', COMMENTS, 200, '{"total":0}');
+    assert.deepEqual(await tracker.commentReads.threadComments(TARGET), { kind: 'missing' });
+    assert.deepEqual(await tracker.commentReads.threadComments(TARGET), failed('Jira answered 500'));
+    assert.deepEqual(await tracker.commentReads.threadComments(TARGET), failed("Jira's answer for the comments of ENG-12 did not read as a list of comments"));
   });
 });
 
@@ -1033,9 +1088,9 @@ describe('a Jira issue as it is now (T4754)', () => {
     const { tracker, http } = kit();
     const fields = { description: doc('What is wrong.'), labels: ['bug', 'status:in-review'], assignee: { accountId: '712020:0a1b2c3d' } };
     http.answers('GET', READ, 200, JSON.stringify(jiraIssue('ENG-12', fields)));
-    assert.deepEqual(await tracker.thread(TARGET), {
+    assertSameHeld(await tracker.thread(TARGET), {
       kind: 'read',
-      thread: { state: 'open', labels: ['bug', 'status:in-review'], assignees: ['712020:0a1b2c3d'], pull: false, body: 'What is wrong.', title: 'A title' },
+      thread: { state: 'open', labels: ['bug', 'status:in-review'], assignees: ['712020:0a1b2c3d'], pull: false, body: outsideText('What is wrong.'), title: outsideText('A title') },
     });
     assert.deepEqual(sent(http), [['GET', '/issue/ENG-12?fields=summary,description,status,labels,assignee']]);
   });
@@ -1045,8 +1100,8 @@ describe('a Jira issue as it is now (T4754)', () => {
     http
       .answers('GET', READ, 200, JSON.stringify(jiraIssue('ENG-12', { status: CLOSED, labels: [], assignee: null, description: null })))
       .answers('GET', READ, 200, JSON.stringify(jiraIssue('ENG-12', { labels: ['bug'], assignee: { displayName: 'No id' }, summary: 7 })));
-    assert.deepEqual(await tracker.thread(TARGET), { kind: 'read', thread: { state: 'closed', labels: [], assignees: [], pull: false, body: '', title: 'A title' } });
-    assert.deepEqual(await tracker.thread(TARGET), { kind: 'read', thread: { state: 'open', labels: ['bug'], assignees: [], pull: false, body: '' } });
+    assertSameHeld(await tracker.thread(TARGET), { kind: 'read', thread: { state: 'closed', labels: [], assignees: [], pull: false, body: outsideText(''), title: outsideText('A title') } });
+    assertSameHeld(await tracker.thread(TARGET), { kind: 'read', thread: { state: 'open', labels: ['bug'], assignees: [], pull: false, body: outsideText('') } });
   });
 
   it('is missing for an issue Jira does not show', async () => {

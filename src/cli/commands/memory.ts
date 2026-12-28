@@ -1,10 +1,10 @@
-import { join } from 'node:path';
 import type { KitConfig } from '../../config/types.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { formatUtcDay, MS_PER_DAY } from '../../core/time.ts';
 import { instructionPaths, listingLine, skillFolders } from '../../doctor/context-files.ts';
-import { auditMemory, type MemoryFile } from '../../memory/audit.ts';
+import { auditMemory } from '../../memory/audit.ts';
+import { memoryFiles } from '../../memory/files.ts';
 import { countMemoryReads, MEMORY_SCAN_MAX_BYTES } from '../../memory/reads.ts';
 import { memoryPlan, memoryReportLines } from '../../memory/report.ts';
 import type { HostPaths } from '../../ports/host/index.ts';
@@ -41,7 +41,7 @@ export async function memoryAudit(args: ParsedArgs, runtime: CliRuntime): Promis
     runtime.out.stdout(NO_MEMORY);
     return EXIT.ok;
   }
-  const files = await memoryFiles(runtime, folder, indexPath);
+  const files = await memoryFiles(runtime.files, folder, indexPath);
   const now = runtime.clock.now();
   const reads = await countMemoryReads(
     { source: runtime.transcripts, reader: transcriptsOf(runtime), toolCall: toolCallOf(runtime), sessions: sessionTranscriptsOf(runtime) },
@@ -79,22 +79,6 @@ function daysFlag(text: string | undefined): number | undefined {
     throw new UsageError(`--days "${text}" is not a whole number of days from ${min} to ${max}`);
   }
   return days;
-}
-
-/** The plain `.md` files of the memory folder, the index left out: a link or a folder is not a memory file. */
-async function memoryFiles(runtime: CliRuntime, folder: string, indexPath: string): Promise<MemoryFile[]> {
-  const files: MemoryFile[] = [];
-  for (const name of await runtime.files.list(folder)) {
-    const path = join(folder, name);
-    if (!name.endsWith('.md') || path === indexPath || !(await runtime.files.isPlainFile(path))) {
-      continue;
-    }
-    const text = await runtime.files.read(path);
-    if (text !== undefined) {
-      files.push({ name, text, size: (await runtime.files.size(path)) ?? text.length, modifiedAt: (await runtime.files.modifiedAt(path)) ?? 0 });
-    }
-  }
-  return files;
 }
 
 /** The lines every session already loads: the core rules, the team rules, the instruction files and the skill listing. */

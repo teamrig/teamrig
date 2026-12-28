@@ -1,5 +1,5 @@
 import { isRecord, isStringArray, recordField, stringField, type CloseReason, type IssueTarget } from '../plugin-api/index.ts';
-import type { Filing, ImportListWorld, Listing, TrackerReadsWorld, TrackerWorld, WorldIssue } from '../conformance/index.ts';
+import type { Filing, ImportListWorld, Listing, Remark, TrackerReadsWorld, TrackerWorld, WorldIssue } from '../conformance/index.ts';
 import type { HttpClient, HttpRequest, HttpResult } from '../core/http.ts';
 import { PAGE_SIZE } from '../adapters/connectors/jira/tracker.ts';
 
@@ -14,7 +14,7 @@ interface JiraIssue {
   closedAt: string | undefined;
   labels: string[];
   assignee: string | null;
-  readonly comments: string[];
+  readonly comments: Remark[];
 }
 
 /** The type every issue of the project opens as. */
@@ -25,6 +25,16 @@ const VIEWER = 'the-signed-in-account';
 
 /** When every issue of the fake was created, as a list's answer gives it. */
 const CREATED = '2026-01-01T09:00:00.000Z';
+
+/** The first page of an issue's comments from its oldest, as the tracker asks for one with their text. */
+const OLDEST_COMMENTS = /^\?orderBy=created&maxResults=([1-9][0-9]*)$/u;
+
+/** A comment as Jira gives one back, unchanged since `by` posted it: a minute after the one at `at` - 1. */
+function commentOf({ by, body }: Remark, at: number): unknown {
+  const posted = new Date(Date.parse(CREATED) + at * 60_000).toISOString();
+  const author = { accountId: by, accountType: 'atlassian' };
+  return { body: docOf(body), created: posted, updated: posted, author, updateAuthor: author };
+}
 
 /** The one closing transition of the project's workflow, from any status, and the resolutions its screen offers. */
 const CLOSE_TRANSITION = '31';
@@ -198,7 +208,7 @@ function parsed(request: HttpRequest): unknown {
  * One Jira Cloud project, faked behind its REST API as the Jira connector calls it: open an issue, comment on it,
  * replace its description, close it by its workflow's transition, change its labels and its one assignee, and read
  * what those need first. It holds what those requests change, as Jira does, so the tracker contract reads the result
- * past the port. It also answers the reads: one issue with its summary and description, and a text search of the
+ * past the port. It also answers the reads: one issue with its summary and description, its comments, and a text search of the
  * project, one page at a time; and the issue import's list, page by page, scoped or whole, with its held issues read
  * by key, the signed-in account and a Not Found to anyone unsigned. Jira's own answers are kept where the contracts
  * can see them: an issue it does not hold is Not Found, an account that may not be assigned is refused, a label exists
@@ -258,20 +268,23 @@ export class JiraWorld implements HttpClient {
           reason: held.resolution === undefined ? undefined : RESOLUTIONS.get(held.resolution)?.reason,
           labels: [...held.labels],
           assignees: held.assignee === null ? [] : [held.assignee],
-          comments: [...held.comments],
+          comments: held.comments.map(({ body }) => body),
         };
       },
     };
   }
 
   /**
-   * The tracker reads contract's view of this project: issues a person files by hand, in any state. A Jira issue
+   * The tracker reads contract's view of this project: issues a person files by hand, in any state, and comments. A Jira issue
    * holds one assignee, so a filing naming more is refused here rather than read back as less.
    */
   readsWorld(): TrackerReadsWorld {
     return {
       repo: this.repo,
       file: (filing: Filing) => this.fileAsFiled(filing, new Date().toISOString()),
+      remark: (target, comment) => {
+        this.issues.get(target.number)?.comments.push(comment);
+      },
     };
   }
 
@@ -419,7 +432,7 @@ export class JiraWorld implements HttpClient {
         updated: issue.closedAt ?? CREATED,
         resolutiondate: issue.closedAt ?? null,
         statuscategorychangedate: issue.closedAt ?? CREATED,
-        comment: { comments: issue.comments.map((text) => ({ body: docOf(text), created: CREATED, author: null })) },
+        comment: { comments: issue.comments.map(({ body }) => ({ body: docOf(body), created: CREATED, author: null })) },
       },
     };
   }
@@ -463,12 +476,16 @@ export class JiraWorld implements HttpClient {
     if (request.method === 'POST' && rest === '/transitions') {
       return this.transition(issue, body);
     }
+    const oldest = request.method === 'GET' && rest === '/comment' ? OLDEST_COMMENTS.exec(query) : null;
+    if (oldest !== null) {
+      return answered(200, { comments: issue.comments.map(commentOf).slice(0, Number(oldest[1])), total: issue.comments.length });
+    }
     if (request.method === 'POST' && rest === '/comment') {
       const text = isRecord(body) ? docText(body['body']) : undefined;
       if (text === undefined) {
         return undefined;
       }
-      issue.comments.push(text);
+      issue.comments.push({ by: VIEWER, body: text });
       return answered(201, { id: '1' });
     }
     if (request.method === 'PUT' && rest === '') {
