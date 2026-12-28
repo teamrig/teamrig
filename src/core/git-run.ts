@@ -188,6 +188,21 @@ export function queryBytes(dir: string, args: readonly string[], input: string, 
   return result.unanswered === undefined && result.status === 0 ? result.stdout : undefined;
 }
 
+/**
+ * Every setting git applies in `dir` under `env`, as `git config -z --show-scope --list` prints it, for a program git
+ * itself started that must see what that git sees; undefined unless git exits 0. Unlike {@link runGit} it keeps the
+ * variables that name a repository (`git --git-dir` passes GIT_DIR on), and drops GIT_CONFIG alone: that one points
+ * `git config`, and no other git command, at another file. Asked again once when git stalled on it.
+ */
+export function effectiveGitSettings(dir: string, env: NodeJS.ProcessEnv): string | undefined {
+  const kept = Object.fromEntries(Object.entries(env).filter(([name]) => name.toUpperCase() !== 'GIT_CONFIG'));
+  const result = againIfUnanswered(() => {
+    const run = spawnSync('git', [...GIT_HARDENING_ARGS, 'config', '-z', '--show-scope', '--list'], { cwd: dir, windowsHide: true, env: kept, encoding: 'utf8', timeout: scaledLimitMs(QUERY_TIMEOUT_MS), maxBuffer: 16 * 1024 * 1024 });
+    return { status: run.status, stdout: run.stdout, ...unansweredIn(dir, run) };
+  });
+  return result.unanswered === undefined && result.status === 0 ? result.stdout : undefined;
+}
+
 /** A query's stdout when git exits 0, else undefined; a query git stalled on is asked again once. */
 export function query(dir: string, args: readonly string[]): string | undefined {
   return GIT_QUERIES.query(dir, args);

@@ -4572,7 +4572,7 @@ var KIT_VERSION;
 var init_version3 = __esm({
   "plugins/teamrig/dist/core/version.js"() {
     "use strict";
-    KIT_VERSION = "0.610.0";
+    KIT_VERSION = "0.610.1";
   }
 });
 
@@ -10750,6 +10750,14 @@ function queriesBy(run3) {
 function queryBytes(dir, args, input, maxBuffer, timeout = QUERY_TIMEOUT_MS) {
   const result2 = againIfUnanswered(() => {
     const run3 = atNormalPriority(() => spawnSync("git", [...GIT_HARDENING_ARGS, ...args], { cwd: dir, windowsHide: true, env: gitEnvironment(process.env), input, timeout: scaledLimitMs(timeout), maxBuffer }));
+    return { status: run3.status, stdout: run3.stdout, ...unansweredIn(dir, run3) };
+  });
+  return result2.unanswered === void 0 && result2.status === 0 ? result2.stdout : void 0;
+}
+function effectiveGitSettings(dir, env) {
+  const kept2 = Object.fromEntries(Object.entries(env).filter(([name]) => name.toUpperCase() !== "GIT_CONFIG"));
+  const result2 = againIfUnanswered(() => {
+    const run3 = spawnSync("git", [...GIT_HARDENING_ARGS, "config", "-z", "--show-scope", "--list"], { cwd: dir, windowsHide: true, env: kept2, encoding: "utf8", timeout: scaledLimitMs(QUERY_TIMEOUT_MS), maxBuffer: 16 * 1024 * 1024 });
     return { status: run3.status, stdout: run3.stdout, ...unansweredIn(dir, run3) };
   });
   return result2.unanswered === void 0 && result2.status === 0 ? result2.stdout : void 0;
@@ -59590,11 +59598,11 @@ function groupUnderFeatures(rows) {
       }
     }
   }
-  const partsOf4 = /* @__PURE__ */ new Map();
+  const partsOf5 = /* @__PURE__ */ new Map();
   for (const row of rows) {
     const feature = featureOf.get(rowKey(row.team, row.task.id));
     if (feature !== void 0) {
-      partsOf4.set(feature, [...partsOf4.get(feature) ?? [], row]);
+      partsOf5.set(feature, [...partsOf5.get(feature) ?? [], row]);
     }
   }
   const emitted = /* @__PURE__ */ new Set();
@@ -59604,7 +59612,7 @@ function groupUnderFeatures(rows) {
       return [];
     }
     emitted.add(key);
-    return [{ row, depth }, ...(partsOf4.get(key) ?? []).flatMap((part) => emit(part, depth + 1))];
+    return [{ row, depth }, ...(partsOf5.get(key) ?? []).flatMap((part) => emit(part, depth + 1))];
   };
   const top = rows.flatMap((row) => featureOf.has(rowKey(row.team, row.task.id)) ? [] : emit(row, 0));
   return [...top, ...rows.flatMap((row) => emit(row, 0))];
@@ -96984,7 +96992,7 @@ function wakeWhenOf(wake, wakeBy, now, zone) {
   }
   return wakeByOf(at2, now, zone);
 }
-async function blockerWakeOf(reads2, team2, text3, recipients, group, refusalOf6) {
+async function blockerWakeOf(reads2, team2, text3, recipients, group, refusalOf7) {
   const loaded = await reads2.treeRegisters();
   const registers = loaded?.map(({ team: holder, snapshot }) => ({ team: holder, tasks: snapshot.state.tasks }));
   const held3 = registers === void 0 ? void 0 : blockerNamedIn(text3, registers, team2);
@@ -96993,7 +97001,7 @@ async function blockerWakeOf(reads2, team2, text3, recipients, group, refusalOf6
   }
   const work = `${held3.task.id} is ${priorityText(held3.task.priority)} work`;
   if (recipients.length === 1) {
-    const refusal3 = await refusalOf6(WAKE_AT_ONCE, recipients, group);
+    const refusal3 = await refusalOf7(WAKE_AT_ONCE, recipients, group);
     return refusal3 === void 0 ? { when: WAKE_AT_ONCE, note: `NOTE ${work}, so the line wakes as --wake ${WAKE_NOW}`, woken: recipients } : { when: void 0, note: `NOTE ${work}, but the line posts with no wake: ${refusal3}`, woken: [] };
   }
   const actors = new Set(actorsOf(held3, registers).map((actor) => `${actor.team}/${actor.id}`));
@@ -97006,7 +97014,7 @@ async function blockerWakeOf(reads2, team2, text3, recipients, group, refusalOf6
       woken
     };
   }
-  const refusal2 = await refusalOf6(WAKE_AT_ONCE, woken, false);
+  const refusal2 = await refusalOf7(WAKE_AT_ONCE, woken, false);
   const labels = woken.map((recipient) => recipient.label).join(", ");
   const rest = others === 0 ? "" : `; the other ${others} read it at their next prompt`;
   return refusal2 === void 0 ? {
@@ -97062,14 +97070,14 @@ async function add2(args, runtime) {
   const asked = noAsk === void 0 ? requested : void 0;
   const recipients = await recipientsOf(runtime, own, items, to, reads2);
   const group = items.some((item) => item.kind !== "session");
-  const refusalOf6 = async (asked2, woken2, asGroup) => wakeRefusal(await wakeSenderOf(own, woken2, reads2), asGroup, woken2.map((recipient) => wakeTargetOf(own, recipient)), asked2);
+  const refusalOf7 = async (asked2, woken2, asGroup) => wakeRefusal(await wakeSenderOf(own, woken2, reads2), asGroup, woken2.map((recipient) => wakeTargetOf(own, recipient)), asked2);
   if (asked !== void 0) {
-    const refusal2 = await refusalOf6(asked, recipients, group);
+    const refusal2 = await refusalOf7(asked, recipients, group);
     if (refusal2 !== void 0) {
       throw new RefusedError(refusal2);
     }
   }
-  const { when, note, woken } = noAsk !== void 0 ? { when: void 0, note: noAsk, woken: [] } : asked === void 0 ? await blockerWakeOf(reads2, team2, text3, recipients, group, refusalOf6) : { when: asked, note: void 0, woken: recipients };
+  const { when, note, woken } = noAsk !== void 0 ? { when: void 0, note: noAsk, woken: [] } : asked === void 0 ? await blockerWakeOf(reads2, team2, text3, recipients, group, refusalOf7) : { when: asked, note: void 0, woken: recipients };
   const secrets = new SecretScanner([
     ...config.register.secretPatterns,
     ...recipients.filter((recipient) => recipient.crossing).flatMap((recipient) => recipient.config.register.secretPatterns)
@@ -149862,6 +149870,118 @@ var init_conformance_client = __esm({
   }
 });
 
+// plugins/teamrig/dist/core/git-context.js
+function parseGitSettings(text3) {
+  const fields2 = text3.split("\0");
+  if (fields2.pop() !== "" || fields2.length % 2 !== 0) {
+    return void 0;
+  }
+  const settings = [];
+  for (let at2 = 0; at2 < fields2.length; at2 += 2) {
+    const scope = fields2[at2];
+    const entry = fields2[at2 + 1];
+    if (scope === void 0 || entry === void 0 || scope === "" || entry === "") {
+      return void 0;
+    }
+    const end2 = entry.indexOf("\n");
+    settings.push(end2 < 0 ? { scope, key: entry, value: void 0 } : { scope, key: entry.slice(0, end2), value: entry.slice(end2 + 1) });
+  }
+  return settings;
+}
+function partsOf4(key) {
+  const first = key.indexOf(".");
+  const last = key.lastIndexOf(".");
+  return { section: key.slice(0, Math.max(first, 0)).toLowerCase(), pattern: first === last ? void 0 : key.slice(first + 1, last), name: key.slice(last + 1).toLowerCase() };
+}
+function shownKey(key) {
+  const { section, pattern, name } = partsOf4(key);
+  return pattern === void 0 ? `${section}.${name}` : `${section}.<pattern>.${name}`;
+}
+function plainUrlOf(text3) {
+  const groups = PLAIN_URL.exec(text3)?.groups;
+  if (groups === void 0) {
+    return void 0;
+  }
+  return { scheme: (groups["scheme"] ?? "").toLowerCase(), host: (groups["host"] ?? "").toLowerCase(), port: groups["port"] ?? HTTPS_PORT, path: groups["path"] ?? "/" };
+}
+function matchOf(pattern, target) {
+  if (pattern === void 0) {
+    return "yes";
+  }
+  const url = plainUrlOf(pattern);
+  if (url === void 0) {
+    return "maybe";
+  }
+  if (url.scheme !== target.scheme || url.host !== target.host || url.port !== target.port) {
+    return "no";
+  }
+  return url.path === "/" ? "yes" : "maybe";
+}
+function isHarmless({ key, value }) {
+  const name = key.toLowerCase();
+  return name === "core.fsmonitor" && value === "false" || name === "core.quotepath" || name.startsWith("advice.");
+}
+function isClearlyTrue(value) {
+  return value === void 0 || TRUE_WORDS2.has(value.toLowerCase());
+}
+function mayDropTls(setting, target) {
+  const { section, pattern, name } = partsOf4(setting.key);
+  return section === "http" && name === "sslverify" && !isClearlyTrue(setting.value) && matchOf(pattern, target) !== "no";
+}
+function helperCount(settings, target) {
+  let count4 = 0;
+  for (const { key, value } of settings) {
+    const { section, pattern, name } = partsOf4(key);
+    const match = section === "credential" && name === "helper" ? matchOf(pattern, target) : "no";
+    if (match === "no") {
+      continue;
+    }
+    if (value !== "") {
+      count4 += 1;
+    } else if (match === "yes") {
+      count4 = 0;
+    }
+  }
+  return count4;
+}
+function gitContextProblem(ask3, context) {
+  if (ask3.protocol !== "https") {
+    return `teamrig answers https only, not ${ask3.protocol ?? "no protocol"}`;
+  }
+  const target = plainUrlOf(`https://${ask3.host ?? ""}`);
+  if (target === void 0) {
+    return "the request names no plain host";
+  }
+  if (Object.entries(context.env).some(([name, value]) => name.toUpperCase() === NO_VERIFY2 && value !== void 0)) {
+    return `${NO_VERIFY2} is set, which turns git's TLS check off: unset it`;
+  }
+  const settings = context.settings === void 0 ? void 0 : parseGitSettings(context.settings);
+  if (settings === void 0) {
+    return "git's effective config could not be read";
+  }
+  const given2 = settings.find((setting) => setting.scope === COMMAND_SCOPE && !isHarmless(setting));
+  if (given2 !== void 0) {
+    return `git runs with ${shownKey(given2.key)} set on its command line or in its environment: run it without`;
+  }
+  const untrusted2 = settings.find((setting) => mayDropTls(setting, target));
+  if (untrusted2 !== void 0) {
+    return `${shownKey(untrusted2.key)} in git's ${untrusted2.scope} config is not true, so git may skip its TLS check: remove it`;
+  }
+  const helpers = helperCount(settings, target);
+  return helpers === 1 ? void 0 : `git has ${helpers} credential helpers for this host, and teamrig answers only as the one`;
+}
+var PLAIN_URL, HTTPS_PORT, COMMAND_SCOPE, TRUE_WORDS2, NO_VERIFY2;
+var init_git_context = __esm({
+  "plugins/teamrig/dist/core/git-context.js"() {
+    "use strict";
+    PLAIN_URL = /^(?<scheme>[a-z][a-z0-9+.-]*):\/\/(?<host>[a-z0-9.-]+)(?::(?<port>\d+))?(?<path>\/.*)?$/iu;
+    HTTPS_PORT = "443";
+    COMMAND_SCOPE = "command";
+    TRUE_WORDS2 = /* @__PURE__ */ new Set(["true", "yes", "on", "1"]);
+    NO_VERIFY2 = "GIT_SSL_NO_VERIFY";
+  }
+});
+
 // plugins/teamrig/dist/cli/commands/git-credential.js
 var git_credential_exports = {};
 __export(git_credential_exports, {
@@ -149877,7 +149997,8 @@ async function gitCredential(args, runtime) {
     return EXIT.ok;
   }
   const parsed15 = parseCredentialRequest(request3);
-  const answer9 = parsed15.kind === "refused" ? { stdout: CREDENTIAL_QUIT, note: `teamrig git-credential: no key given: ${parsed15.why}` } : await gitKeys(runtime.credentials).answer(parsed15.ask);
+  const refusal2 = refusalOf6(parsed15, runtime);
+  const answer9 = parsed15.kind === "refused" || refusal2 !== void 0 ? { stdout: CREDENTIAL_QUIT, note: `teamrig git-credential: no key given: ${refusal2}` } : await gitKeys(runtime.credentials).answer(parsed15.ask);
   for (const line of answer9.stdout.split("\n")) {
     if (line !== "") {
       runtime.out.stdout(line);
@@ -149888,10 +150009,14 @@ async function gitCredential(args, runtime) {
   }
   return EXIT.ok;
 }
+function refusalOf6(request3, runtime) {
+  return request3.kind === "refused" ? request3.why : gitContextProblem(request3.ask, { settings: runtime.gitSettings(runtime.cwd, runtime.env), env: runtime.env });
+}
 var init_git_credential3 = __esm({
   "plugins/teamrig/dist/cli/commands/git-credential.js"() {
     "use strict";
     init_git_keys();
+    init_git_context();
     init_git_credential();
     init_args();
     init_runtime();
@@ -166798,6 +166923,7 @@ async function nodeRuntimeOf(entry, context) {
     releasedUi: RELEASED_UI,
     git: GIT_CLI,
     checkout: HEAD_FILE_CHECKOUT,
+    gitSettings: effectiveGitSettings,
     pointerGit: GIT_POINTER,
     commitLog: GIT_COMMIT_LOG,
     secretsGit: gitSecrets(env),

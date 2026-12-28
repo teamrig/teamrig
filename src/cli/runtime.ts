@@ -101,6 +101,8 @@ export interface CliRuntime {
    * reads `git`.
    */
   readonly checkout: Checkout;
+  /** Every setting git applies in a folder under an environment, for `git-credential` (`effectiveGitSettings`, core/git-run.ts). */
+  readonly gitSettings: (dir: string, env: Env) => string | undefined;
   /** Whether git tracks or ignores a team pointer, for `team create`. */
   readonly pointerGit: PointerGit;
   /** The commits of a range, for the small-commits rule. */

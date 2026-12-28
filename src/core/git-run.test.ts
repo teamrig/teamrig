@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NODE_PRIORITIES, STEP_PRIORITY } from './priority.ts';
-import { gitEnvironment, outcome, queriesBy, query, queryBytes, queryLine, runGit, unansweredIn, unansweredOf, type GitRun, type GitRunner } from './git-run.ts';
+import { effectiveGitSettings, gitEnvironment, outcome, queriesBy, query, queryBytes, queryLine, runGit, unansweredIn, unansweredOf, type GitRun, type GitRunner } from './git-run.ts';
 
 describe('git hardening (T6144)', () => {
   /** A repo whose own config names an fsmonitor program that leaves a marker file outside it when git starts it. */
@@ -71,6 +71,35 @@ describe('gitEnvironment', () => {
       assert.equal(asked.signal, null, 'git ended by itself, waiting on no prompt');
       assert.match(asked.stderr, /terminal prompts disabled/u);
       assert.doesNotMatch(asked.stderr, /no-such/u, 'no askpass program was run');
+    } finally {
+      repo.remove();
+    }
+  });
+});
+
+describe('effectiveGitSettings', () => {
+  it('shows what git applies: settings from the environment, and the repository GIT_DIR names', () => {
+    const here = new TempRepo('git-settings-here').init();
+    const other = new TempRepo('git-settings-other').init();
+    try {
+      other.git('config', 'http.sslVerify', 'false');
+      const given = effectiveGitSettings(here.dir, { ...here.env, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.proxy', GIT_CONFIG_VALUE_0: 'x' });
+      assert.match(given ?? '', /command\0http\.proxy\nx\0/u);
+      assert.doesNotMatch(effectiveGitSettings(here.dir, here.env) ?? 'unread http.sslverify', /http\.sslverify/u);
+      assert.match(effectiveGitSettings(here.dir, { ...here.env, GIT_DIR: join(other.dir, '.git') }) ?? '', /local\0http\.sslverify\nfalse\0/u);
+    } finally {
+      here.remove();
+      other.remove();
+    }
+  });
+
+  it('reads past GIT_CONFIG, which only git config obeys, and reads undefined when git fails', () => {
+    const repo = new TempRepo('git-settings-file').init();
+    try {
+      repo.git('config', 'http.sslVerify', 'false');
+      const plain = repo.write('../outside/plain', '[user]\n\tname = plain\n');
+      assert.match(effectiveGitSettings(repo.dir, { ...repo.env, GIT_CONFIG: plain }) ?? '', /local\0http\.sslverify\nfalse\0/u);
+      assert.equal(effectiveGitSettings(repo.dir, { ...repo.env, GIT_CONFIG_COUNT: 'x' }), undefined);
     } finally {
       repo.remove();
     }
