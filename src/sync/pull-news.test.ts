@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { HostPull } from '../issues/pull.ts';
 import { SecretScanner } from '../core/secrets.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
-import { eventsByRecipient, owingLogs, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, type PullEvent, type PullTaskRules, type PullWatch } from './pull-news.ts';
+import { eventsByRecipient, owingLogs, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, untoldNews, type PullEvent, type PullTaskRules, type PullWatch } from './pull-news.ts';
 
 const T0 = '2030-01-01T00:00:00Z';
 const T1 = '2030-01-02T00:00:00Z';
@@ -52,6 +52,34 @@ function watched(...numbers: number[]): PullWatch {
 function kinds(events: readonly PullEvent[]): string[] {
   return events.map((event) => `${event.pull.number} ${event.kind}`);
 }
+
+describe('untoldNews', () => {
+  const red = pull(1, { mergeable: 'conflicting', checks: 'failing', review: 'changes-requested' });
+  const opened = pull(2, { createdAt: T1, updatedAt: T1 });
+  const merged = pull(3, { state: 'merged', updatedAt: T1, mergedAt: T1, closedAt: T1 });
+  const before = watched(1, 3);
+  const { events, after } = pullEvents(before, [red, opened], [opened, merged]);
+  const news = new Map([['alpha', events]]);
+
+  it('keeps every event while the state is the one the events were made from, or holds no watch of the repository', () => {
+    assert.equal(events.length, 5);
+    assert.deepEqual(untoldNews(news, new Map([['acme/web', before]])), news);
+    assert.deepEqual(untoldNews(news, new Map()), news);
+  });
+
+  it('drops what another sync marked meanwhile, and a session left with nothing', () => {
+    assert.deepEqual(untoldNews(news, new Map([['acme/web', after]])), new Map());
+    const conflictTold: PullWatch = { ...before, open: before.open.map((mark) => (mark.number === 1 ? { ...mark, mergeable: 'conflicting' } : mark)) };
+    assert.deepEqual(kinds(untoldNews(news, new Map([['acme/web', conflictTold]])).get('alpha') ?? []), ['1 checks-failing', '1 changes-requested', '2 opened', '3 merged']);
+  });
+
+  it('tells the log another sync said would follow, once this one read it whole', () => {
+    const owing = new Map([['acme/web', owingLogs('acme/web', after, new Set(['gh:acme/web#1']))]]);
+    const failing = (waiting: boolean): PullEvent => ({ kind: 'checks-failing', pull: red, ci: { file: 'ci.md', jobs: [], ...(waiting ? { waiting: true } : {}) } });
+    assert.deepEqual(untoldNews(new Map([['alpha', [failing(false)]]]), owing), new Map([['alpha', [{ ...failing(false), kind: 'ci-log' }]]]));
+    assert.deepEqual(untoldNews(new Map([['alpha', [failing(true)]]]), owing), new Map());
+  });
+});
 
 describe('pullEvents', () => {
   it('only marks on the first read of a repository, so its history is never news', () => {

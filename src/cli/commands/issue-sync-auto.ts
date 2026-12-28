@@ -18,7 +18,7 @@ import {
 import { issueChangeLine, issueRoutesBySession } from '../../sync/issue-marks.ts';
 import { issueRef } from '../../sync/map.ts';
 import { mentionCutLine, mentionLine, wakeRoutes } from '../../sync/mention-route.ts';
-import { pullNewsText } from '../../sync/pull-news.ts';
+import { pullNewsText, untoldNews } from '../../sync/pull-news.ts';
 import { ourLogins } from '../../sync/trust.ts';
 import { capAlerts, overCapLine, overCapPageText, securityLine, securityPageText, unpagedIssues, unpagedLine } from '../../sync/security-alert.ts';
 import { errorMessage } from '../../core/guards.ts';
@@ -104,7 +104,8 @@ export async function reportAutoSync(runtime: CliRuntime, kit: Kit, config: KitC
     }
   }
   const ours = ourLogins(config.github);
-  for (const [to, events] of run.pullNews) {
+  // A watch and a sync by hand can read side by side: what the other told meanwhile is in the state read under the lock.
+  for (const [to, events] of untoldNews(run.pullNews, before?.pulls ?? new Map())) {
     posts.push({ to, ...pullNewsText(events, ours) });
   }
   // A mention is an ask addressed to one of ours, so it wakes; wakeRoutes holds a busy item to one wake per gap.

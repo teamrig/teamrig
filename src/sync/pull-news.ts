@@ -122,6 +122,30 @@ export function owingLogs(repo: string, watch: PullWatch, owed: ReadonlySet<stri
   return { ...watch, open: watch.open.map((mark) => (owed.has(issueRef(repo, mark.number)) ? { ...mark, logOwed: true } : mark)) };
 }
 
+/**
+ * `news` (each session's events) without what another sync told since this one read the state it compared with:
+ * `told` is the watch of each repository as the state holds it now, under the lock. An event stays while the same
+ * pull request compared with that watch is still that news, so an unchanged state drops nothing. A session left with
+ * no event is left out.
+ */
+export function untoldNews(news: ReadonlyMap<string, readonly PullEvent[]>, told: ReadonlyMap<string, PullWatch>): ReadonlyMap<string, readonly PullEvent[]> {
+  return new Map([...news].map(([to, events]) => [to, events.flatMap((event) => untoldEvent(event, told.get(event.pull.repo)))] as const).filter(([, events]) => events.length > 0));
+}
+
+/** `event` while `watch` does not show it told; a failure whose log the other sync said would follow becomes that log's line. */
+function untoldEvent(event: PullEvent, watch: PullWatch | undefined): PullEvent[] {
+  if (watch === undefined) {
+    return [event];
+  }
+  const { pull } = event;
+  const still = (pull.state === 'open' ? pullEvents(watch, [pull], []) : pullEvents(watch, [], [pull])).events.map(({ kind }) => kind);
+  if (still.includes(event.kind)) {
+    return [event];
+  }
+  const logRead = event.kind === 'checks-failing' && event.ci !== undefined && event.ci.waiting !== true;
+  return logRead && still.includes('ci-log') ? [{ ...event, kind: 'ci-log' }] : [];
+}
+
 /** The events a mark's change makes: each state that starts with it. */
 function changes(last: PullMark, now: PullMark): PullEventKind[] {
   return [

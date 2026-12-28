@@ -5,7 +5,7 @@ import type { JsonRecord } from '../core/guards.ts';
 import { parseSyncState, SYNC_STATE_FORMAT } from '../sync/auto.ts';
 import { formatFollows } from '../sync/follows.ts';
 import { REVIEW_READS_MAX } from '../issues/scan-caps.ts';
-import { isIssueQuery } from '../adapters/connectors/github/gh.ts';
+import { type GhRunner, isIssueQuery, isJobLogRead } from '../adapters/connectors/github/gh.ts';
 import { APP, CLAUDE_SESSION, CliHarness, KIT, TEAM, TEAM_HOME, teamStamped } from '../testing/cli-harness.ts';
 import { SECURITY_ALERTS_PER_RUN } from '../sync/security-alert.ts';
 import { FakeGh, ghIssue, ghPull, restComment, restIssue } from '../testing/fake-gh.ts';
@@ -183,6 +183,30 @@ describe('teamrig issue sync --auto', () => {
     const file = join(TEAM_HOME, 'state', 'connectors', 'github', 'ci', 'acme-web-20.md');
     assert.deepEqual(githubLines(kit, 'bravo').at(-1), `GitHub pull requests: gh:acme/web#20 "Change 20": checks failing ("test" at "Run tests"; log end in ${file})`);
     assert.match(kit.files.get(file) ?? '', /## Job "test", step "Run tests"\n\n```text\nnot ok 3 - reads\nError: exit code 1\n```/);
+    assert.equal((await new WakeAsks(kit.files, join(TEAM_HOME, 'state', 'wake-asks')).read('bravo')).length, 1);
+  });
+
+  it('tells and wakes a session once when another sync told the same failing checks while this one read (T8209)', async () => {
+    const kit = await takenKit({ ...WIDE_TEAM, wake: { enabled: true }, github: { repos: ['acme/web'], owners: { octocat: 'bravo' } } });
+    const issues = [ghIssue('acme/web', 7, { title: 'Fix login', assignees: ['octocat'] })];
+    const red = ghPull('acme/web', 20, { head: 't1-login', checks: 'FAILURE', contexts: [{ __typename: 'CheckRun', name: 'test', conclusion: 'FAILURE', databaseId: 41 }], updatedAt: '2030-01-02T00:00:00Z' });
+    const reads = (pull: JsonRecord): FakeGh => new FakeGh().holds('acme/web', issues).holdsPulls('acme/web', [pull]).holdsJobLog(41, 'test\tRun tests\t2030-01-02T00:00:00.0000000Z not ok 3 - reads\n');
+    await kit.run(['issue', 'sync', '--auto'], { gh: reads(ghPull('acme/web', 20, { head: 't1-login', checks: 'SUCCESS' })) });
+    kit.clock.advance(15 * MINUTE);
+    const slow = reads(red);
+    let beside: number | undefined;
+    const gh: GhRunner = {
+      run: async (request) => {
+        if (beside === undefined && isJobLogRead(request.args)) {
+          beside = EXIT.failed;
+          beside = (await kit.run(['issue', 'sync', '--auto'], { gh: reads(red) })).code;
+        }
+        return slow.run(request);
+      },
+    };
+    const result = await kit.run(['issue', 'sync', '--auto'], { gh });
+    assert.deepEqual([result.code, beside], [EXIT.ok, EXIT.ok], result.stderr.join('\n'));
+    assert.equal(githubLines(kit, 'bravo').filter((line) => line.includes('checks failing')).length, 1);
     assert.equal((await new WakeAsks(kit.files, join(TEAM_HOME, 'state', 'wake-asks')).read('bravo')).length, 1);
   });
 
