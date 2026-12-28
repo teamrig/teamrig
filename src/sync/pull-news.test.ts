@@ -79,6 +79,13 @@ describe('untoldNews', () => {
     assert.deepEqual(untoldNews(new Map([['alpha', [failing(false)]]]), owing), new Map([['alpha', [{ ...failing(false), kind: 'ci-log' }]]]));
     assert.deepEqual(untoldNews(new Map([['alpha', [failing(true)]]]), owing), new Map());
   });
+
+  it('drops a failure another sync told for the same head and jobs, though that sync read the checks pending since (T8209)', () => {
+    const failed = pull(1, { checks: 'failing', headCommit: 'aaa', failedJobs: [{ name: outsideText('test'), id: 41 }] });
+    const own = pullEvents(watched(1), [failed], []);
+    const pending = pullEvents(own.after, [{ ...failed, checks: 'pending' }], []).after;
+    assert.deepEqual(untoldNews(new Map([['alpha', own.events]]), new Map([['acme/web', pending]])), new Map());
+  });
 });
 
 describe('pullEvents', () => {
@@ -97,6 +104,51 @@ describe('pullEvents', () => {
     assert.deepEqual([kinds(next.events), next.after], [['1 ci-log'], red]);
     assert.deepEqual(kinds(pullEvents(owing, [pull(1, { checks: 'pending' })], []).events), []);
     assert.deepEqual(kinds(pullEvents(owing, [pull(1, { checks: 'passing' })], []).events), ['1 checks-passing']);
+  });
+
+  describe('failing checks of one head (T8209)', () => {
+    const job = (id: number) => ({ name: outsideText(`job ${id}`), id });
+    const at = (headCommit: string, checks: HostPull['checks'], ...ids: number[]): HostPull => pull(1, { headCommit, checks, failedJobs: ids.map(job) });
+    /** What each read of `reads` told, one after the other, from `watch` on. */
+    const told = (watch: PullWatch | undefined, ...reads: HostPull[]): string[][] => {
+      let before = watch;
+      return reads.map((read) => {
+        const step = pullEvents(before, [read], []);
+        before = step.after;
+        return kinds(step.events);
+      });
+    };
+
+    it('tells a failed job once, though the checks read pending or passing between', () => {
+      assert.deepEqual(told(watched(1), at('aaa', 'failing', 41), at('aaa', 'pending', 41), at('aaa', 'failing', 41)), [['1 checks-failing'], [], []]);
+      assert.deepEqual(told(watched(1), at('aaa', 'failing', 41), at('aaa', 'passing'), at('aaa', 'failing', 41)), [['1 checks-failing'], ['1 checks-passing'], []]);
+    });
+
+    it('tells a job that failed since, as a re-run that fails again has a new id, and keeps the ones told', () => {
+      assert.deepEqual(told(watched(1), at('aaa', 'failing', 41), at('aaa', 'pending'), at('aaa', 'failing', 52), at('aaa', 'pending'), at('aaa', 'failing', 41, 52)), [['1 checks-failing'], [], ['1 checks-failing'], [], []]);
+    });
+
+    it('tells a new head that fails, also when no read saw its checks pending', () => {
+      assert.deepEqual(told(watched(1), at('aaa', 'failing', 41), at('bbb', 'failing', 61)), [['1 checks-failing'], ['1 checks-failing']]);
+    });
+
+    it('tells a failure that names no job, a status context, each time it starts', () => {
+      assert.deepEqual(told(watched(1), at('aaa', 'failing', 41), at('aaa', 'pending'), at('aaa', 'failing')), [['1 checks-failing'], [], ['1 checks-failing']]);
+    });
+
+    it('takes the jobs failing at a first read, or under a mark that kept none, as told', () => {
+      assert.deepEqual(told(undefined, at('aaa', 'failing', 41), at('aaa', 'pending'), at('aaa', 'failing', 41)), [[], [], []]);
+      const older: PullWatch = { cursor: T0, open: [{ number: 1, mergeable: 'mergeable', checks: 'failing', review: 'none' }] };
+      assert.deepEqual(told(older, at('aaa', 'failing', 41), at('aaa', 'pending'), at('aaa', 'failing', 41)), [[], [], []]);
+    });
+
+    it('keeps an owed log through pending checks, and tells a new failure instead of that log, not beside it', () => {
+      const owing = owingLogs('acme/web', pullEvents(watched(1), [at('aaa', 'failing', 41)], []).after, new Set(['gh:acme/web#1']));
+      assert.deepEqual(told(owing, at('aaa', 'pending'), at('aaa', 'failing', 41)), [[], ['1 ci-log']]);
+      assert.deepEqual(told(owing, at('aaa', 'pending'), at('aaa', 'failing', 52)), [[], ['1 checks-failing']]);
+      assert.deepEqual(told(owing, at('bbb', 'pending'), at('bbb', 'failing', 61)), [[], ['1 checks-failing']]);
+      assert.deepEqual(told(owing, at('aaa', 'passing'), at('aaa', 'failing', 41)), [['1 checks-passing'], []]);
+    });
   });
 
   it('tells one opened since the cursor, with a conflict or failing checks it opened with', () => {

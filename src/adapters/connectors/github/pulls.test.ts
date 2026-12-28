@@ -166,6 +166,14 @@ describe('pullOf', () => {
     assert.deepEqual(pullOf(ghPull('acme/web', 1, { checks: null }), 'acme/web')?.failedJobs, []);
   });
 
+  it('reads the sha of its last commit, with or without checks, and leaves it out when GitHub sends none (T8209)', () => {
+    for (const checks of ['FAILURE', null] as const) {
+      assert.equal(pullOf(ghPull('acme/web', 1, { checks, oid: 'aaa' }), 'acme/web')?.headCommit, 'aaa', String(checks));
+    }
+    const pull = pullOf(ghPull('acme/web', 1, { checks: 'FAILURE' }), 'acme/web');
+    assert.ok(pull !== null && !('headCommit' in pull));
+  });
+
   it('reads its comments and submitted reviews as posts, oldest first, without their text (#1351)', () => {
     const item = ghPull('acme/web', 1, {
       authorKind: 'Bot',

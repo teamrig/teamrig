@@ -124,6 +124,7 @@ export function pullOf(item: unknown, repo: string): HostPull | null {
   if (state === undefined || createdAt === undefined || updatedAt === undefined || head === undefined) {
     return null;
   }
+  const headCommit = stringField(commitOf(item) ?? {}, 'oid');
   return {
     repo,
     number,
@@ -140,6 +141,7 @@ export function pullOf(item: unknown, repo: string): HostPull | null {
     authorKind: kindOf(recordField(item, 'author')),
     posts: postsOf(item),
     head: outsideText(head),
+    ...(headCommit === undefined ? {} : { headCommit }),
     fork: item['isCrossRepository'] === true,
     mergeable: MERGEABLE[stringField(item, 'mergeable') ?? ''] ?? 'unknown',
     checks: rollupChecks(rollupStateOf(item)) ?? 'none',
@@ -197,11 +199,16 @@ function rollupStateOf(item: JsonRecord): string | undefined {
   return rollup === undefined ? undefined : stringField(rollup, 'state');
 }
 
-/** The check rollup of the last commit (`commits(last: 1)`); undefined when it has no checks. */
+/** The check rollup of the last commit; undefined when it has no checks. */
 function rollupOf(item: JsonRecord): JsonRecord | undefined {
+  const commit = commitOf(item);
+  return commit === undefined ? undefined : recordField(commit, 'statusCheckRollup');
+}
+
+/** The last commit (`commits(last: 1)`); undefined when the answer holds none. */
+function commitOf(item: JsonRecord): JsonRecord | undefined {
   const commits = recordField(item, 'commits');
   const nodes = commits?.['nodes'];
   const last: unknown = Array.isArray(nodes) ? nodes.at(-1) : undefined;
-  const commit = isRecord(last) ? recordField(last, 'commit') : undefined;
-  return commit === undefined ? undefined : recordField(commit, 'statusCheckRollup');
+  return isRecord(last) ? recordField(last, 'commit') : undefined;
 }

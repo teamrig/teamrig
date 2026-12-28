@@ -62,6 +62,8 @@ export interface HostPull {
   readonly posts: readonly IssueComment[];
   /** The branch it would merge, by the name its author gave it: outside input. */
   readonly head: OutsideText;
+  /** The sha of its last commit, whose checks `checks` and `failedJobs` are; left out when the host gave none. */
+  readonly headCommit?: string;
   /** True when that branch lives in another repository (a fork): its name then says nothing about this team's tasks. */
   readonly fork: boolean;
   readonly mergeable: PullMergeable;

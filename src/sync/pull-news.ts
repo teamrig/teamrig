@@ -22,8 +22,13 @@ export interface PullMark {
   readonly mergeable: PullMergeable;
   readonly checks: PullChecks;
   readonly review: PullReview;
-  /** Its checks fail and a failed job's log was not out yet, so the next read tries again (ci-excerpt.ts, T5091). */
+  /**
+   * A failed job's log was not out yet, so the next read that sees its checks fail tries again (ci-excerpt.ts, T5091).
+   * Checks of the same head turning pending keep it, as their failing again is not told again.
+   */
   readonly logOwed?: true;
+  /** The head commit whose failing checks were told, and the ids of the failed jobs told for it (T8209). */
+  readonly told?: { readonly head: string; readonly jobs: readonly number[] };
 }
 
 /**
@@ -70,13 +75,15 @@ const FRESH = { mergeable: 'mergeable', checks: 'none', review: 'none' } as cons
  *
  * With no `before` (the first read of a repository) nothing is news: it only marks, so the history is never replayed.
  * An open one with no mark opened since the cursor, unless it was opened before it (reopened, or past an open read
- * cut at its limit): that one is marked silently. A conflict, failing checks or a review state is news when it
- * starts, never again while it lasts; checks turning passing from failing or pending (a CI run that ended green) are
+ * cut at its limit): that one is marked silently. A conflict or a review state is news when it starts, never again
+ * while it lasts; failing checks once per head commit and failed job (`failureStep`); checks turning passing from
+ * failing or pending (a CI run that ended green) are
  * news too, from none (no run seen) not; GitHub's `unknown` mergeable (not worked out yet) keeps the last known value. A
  * merged or closed one is news when it was marked open, or ended after the cursor. A mark of one neither open nor
  * ended in this read is dropped, as an open read cut at its limit leaves it out; it marks again silently when read.
- * A mark that owes a log read gives `ci-log` while its checks still fail, for ci-excerpt.ts to read or put off again;
- * the new mark owes nothing until `owingLogs` says so.
+ * A mark that owes a log read gives `ci-log` while its checks still fail, for ci-excerpt.ts to read or put off again,
+ * unless they are told as a new failure, whose own log read covers it; the new mark owes nothing until `owingLogs`
+ * says so, but for one whose checks are pending meanwhile.
  */
 export function pullEvents(before: PullWatch | undefined, open: readonly HostPull[], changed: readonly HostPull[]): PullStep {
   const marks = new Map((before?.open ?? []).map((mark) => [mark.number, mark]));
@@ -98,10 +105,11 @@ export function pullEvents(before: PullWatch | undefined, open: readonly HostPul
       events.push({ kind: 'opened', pull });
     }
     const last = mark ?? (fresh ? { number: pull.number, ...FRESH } : undefined);
-    const now: PullMark = { number: pull.number, mergeable: pull.mergeable === 'unknown' ? (last?.mergeable ?? 'unknown') : pull.mergeable, checks: pull.checks, review: pull.review };
+    const failure = failureStep(last, pull);
+    const now: PullMark = { number: pull.number, mergeable: pull.mergeable === 'unknown' ? (last?.mergeable ?? 'unknown') : pull.mergeable, checks: pull.checks, review: pull.review, ...failure.kept };
     if (last !== undefined) {
-      events.push(...changes(last, now).map((kind) => ({ kind, pull })));
-      if (last.logOwed === true && now.checks === 'failing') {
+      events.push(...changes(last, now, failure.starts).map((kind) => ({ kind, pull })));
+      if (last.logOwed === true && now.checks === 'failing' && !failure.starts) {
         events.push({ kind: 'ci-log', pull });
       }
     }
@@ -146,11 +154,49 @@ function untoldEvent(event: PullEvent, watch: PullWatch | undefined): PullEvent[
   return logRead && still.includes('ci-log') ? [{ ...event, kind: 'ci-log' }] : [];
 }
 
-/** The events a mark's change makes: each state that starts with it. */
-function changes(last: PullMark, now: PullMark): PullEventKind[] {
+/** Whether `pull`'s checks failing is news, and what its new mark keeps of the failures told. */
+interface FailureStep {
+  readonly starts: boolean;
+  readonly kept: Pick<PullMark, 'logOwed' | 'told'>;
+}
+
+/**
+ * Failing checks are news once per head commit and failed job: a run's jobs end one by one and a re-run turns the
+ * checks pending, so their state alone would tell one failure again and again (T8209). On the head already told,
+ * checks failing again are news only for a failed job not told yet (a re-run's job has a new id) or when no failed job
+ * is named (a status context); another head's failure always is. Without a head read, or a head told before, they are
+ * news when they start. The jobs failing at a first read, or under a mark that kept none, count as told.
+ */
+function failureStep(last: PullMark | undefined, pull: HostPull): FailureStep {
+  const failing = pull.checks === 'failing';
+  const failed = failing ? pull.failedJobs.map(({ id }) => id) : [];
+  const head = pull.headCommit;
+  const toldHere = last?.told !== undefined && last.told.head === head ? last.told.jobs : undefined;
+  const starts = last !== undefined && failing && startsFailing(last, head, toldHere, failed);
+  const countsAsTold = last === undefined || (last.checks === 'failing' && last.told === undefined);
+  const jobs = [...new Set([...(toldHere ?? []), ...(starts || countsAsTold ? failed : [])])];
+  return {
+    starts,
+    kept: {
+      ...(last?.logOwed === true && toldHere !== undefined && pull.checks === 'pending' ? { logOwed: true } : {}),
+      ...(head === undefined || jobs.length === 0 ? {} : { told: { head, jobs } }),
+    },
+  };
+}
+
+/** Whether checks failing at `head` are a failure not told yet: `toldHere` is the jobs told for that head, `failed` those failing now. */
+function startsFailing(last: PullMark, head: string | undefined, toldHere: readonly number[] | undefined, failed: readonly number[]): boolean {
+  if (head !== undefined && last.told !== undefined && toldHere === undefined) {
+    return true;
+  }
+  return last.checks !== 'failing' && (toldHere === undefined || failed.length === 0 || failed.some((id) => !toldHere.includes(id)));
+}
+
+/** The events a mark's change makes: each state that starts with it; `failureStarts` says whether its failing checks do. */
+function changes(last: PullMark, now: PullMark, failureStarts: boolean): PullEventKind[] {
   return [
     ...(now.mergeable === 'conflicting' && last.mergeable !== 'conflicting' ? ['conflict' as const] : []),
-    ...(now.checks === 'failing' && last.checks !== 'failing' ? ['checks-failing' as const] : []),
+    ...(failureStarts ? ['checks-failing' as const] : []),
     ...(now.checks === 'passing' && (last.checks === 'failing' || last.checks === 'pending') ? ['checks-passing' as const] : []),
     ...(now.review !== last.review && now.review === 'approved' ? ['approved' as const] : []),
     ...(now.review !== last.review && now.review === 'changes-requested' ? ['changes-requested' as const] : []),

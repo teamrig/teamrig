@@ -1833,7 +1833,8 @@ Pull requests: each run also reads every open pull request of each repository, a
 `--auto` read, and compares them with what that read kept. The news is a pull request opened, merged or closed
 unmerged, or one that starts to conflict with its base, to fail its checks, or gets approved or changes requested,
 and with [github.activity] on one whose checks pass after failing or running; each is told once, never again while
-it lasts, and the first read of a repository only marks what is there. It goes to the owner of the task the pull
+it lasts, and the first read of a repository only marks what is there. Failing checks are told once per head commit
+and failed job; a new commit or a re-run that fails is told again. It goes to the owner of the task the pull
 request's branch names (`t<id>-...`) when an author inside the repository pushed that branch to the repository
 itself, else to `[github.watcher]` (unset: the first holder of a service role holding `issue close`, else the
 lead). That answerer approves an outside change at its head alone, and teamrig's own ship merge takes that

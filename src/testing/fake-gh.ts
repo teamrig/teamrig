@@ -289,6 +289,8 @@ export interface PullSpec {
   readonly fork?: boolean;
   readonly mergeable?: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';
   readonly reviewDecision?: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null;
+  /** The last commit's sha; none unless set. */
+  readonly oid?: string;
   /** The last commit's check rollup; null for a commit with no checks. */
   readonly checks?: 'SUCCESS' | 'FAILURE' | 'ERROR' | 'PENDING' | 'EXPECTED' | null;
   /** The rollup's contexts, as GitHub sends them (a CheckRun's `name`, `conclusion`, `databaseId`); none unless set. */
@@ -320,7 +322,7 @@ export function ghPull(repo: string, number: number, spec: PullSpec = {}): JsonR
     isCrossRepository: spec.fork ?? false,
     mergeable: spec.mergeable ?? 'MERGEABLE',
     reviewDecision: spec.reviewDecision ?? null,
-    commits: { nodes: [{ commit: { statusCheckRollup: spec.checks === null || spec.checks === undefined ? null : { state: spec.checks, contexts: { nodes: [...(spec.contexts ?? [])] } } } }] },
+    commits: { nodes: [{ commit: { ...(spec.oid === undefined ? {} : { oid: spec.oid }), statusCheckRollup: spec.checks === null || spec.checks === undefined ? null : { state: spec.checks, contexts: { nodes: [...(spec.contexts ?? [])] } } } }] },
     closingIssuesReferences: { nodes: (spec.closes ?? []).map(closingNode(repo)) },
   };
 }

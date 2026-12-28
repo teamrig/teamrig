@@ -340,7 +340,9 @@ Each run also reads every open pull request of each repository, and those change
 compares them with what that run kept. The news is a pull request opened, merged or closed unmerged, or one that
 starts to conflict with its base, to fail its checks, or gets approved or changes requested, and, with
 `github.activity` on (the default), one whose checks pass after failing or running. Each is told once, never again
-while it lasts; the first run on a repository only notes what is there.
+while it lasts; the first run on a repository only notes what is there. Failing checks are told once per head commit and
+failed job, though the checks read pending in between: a new commit that fails is told again, and so is a re-run that
+fails again.
 
 - It goes to the owner of the task the pull request's branch names (`t42-login` names T42) when one of the team's
   own authors pushed that branch to the repository itself: the repository's owner, or a login in `owners`. A
