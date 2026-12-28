@@ -23,6 +23,7 @@ export {
   type ChatConnectorSpec,
   type ConfigReport,
   type ConnectorAdapter,
+  type ConnectorCredential,
   type ConnectorDeclaration,
   type ConnectorDeps,
   type ConnectorPorts,
