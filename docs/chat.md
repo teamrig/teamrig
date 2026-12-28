@@ -4,7 +4,7 @@ A team can tell you what needs you on a chat app you read on your phone. A chat 
 reaches the app; teamrig decides everything else, once for every app: which events send a notice, what a notice
 holds, who may send, how notices fold and how many go out in an hour. The notices go beside the local ones (the
 OS notification, the tab's band, the lead's inbox, the webhook page), never in their place: with no chat connector
-configured nothing changes.
+configured nothing changes. To set one up, follow its guide: [Get the team's notices on Telegram](guides/telegram.md).
 
 Only the owner sets this up. The `connectors` section and the whole `chat` section are owner-gated
 ([Every config key](configuration.md#chat)): a session that could add a connector or map a kind could send the
