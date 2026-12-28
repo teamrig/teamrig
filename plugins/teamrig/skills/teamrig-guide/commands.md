@@ -7795,19 +7795,24 @@ Flags:
 Example:
 
 ```sh
-teamrig connector remove jira
+teamrig connector remove acme-tracker
 ```
 
 Output:
 
 ```text
-PREVIEW remove connectors.jira {"site":"acme"} -> (unset); nothing written (add --yes: the owner's key signs it)
+PREVIEW remove connectors.acme-tracker {"site":"acme"} -> (unset); nothing written (add --yes: the owner's key signs it)
 ```
 
 It refuses an id the config does not hold, naming the ones it does; a connector that `chat.notices` still names, until
 it is taken out there; the write while no owner key is enrolled; and an older config until it is updated. A connector
 already gone whose signed removal the owner-act log lost is signed again as it stands, which clears its
 OWNER-GATE-UNPROVEN.
+
+The connector's saved credentials stay in this computer's store, as another team may use them. After the write it names
+each one still saved, or that it could not read, with the page to revoke it on, which is what ends it, and the
+[key remove](#teamrig-key-remove) line that deletes it here; it never prints the secret. For a connector teamrig does
+not ship it says that it cannot name its credential.
 
 ### teamrig steps
 
@@ -10543,11 +10548,16 @@ acme  teamrig-gh-acme  octo, classic, scopes repo, workflow, no expiry
 
 ### teamrig key remove
 
-Removes the saved key for an owner or one repository, from a person's own terminal only (REFUSED from a session, a
-pipe or a script, as [key add](#teamrig-key-add) is). Nothing saved is no failure. It prints the store it removed the key from; the key still works at
-the code host until you revoke it there, which it says with the page to do it on.
+Removes the saved key for an owner or one repository, or a connector's saved credential, from a person's own terminal
+only (REFUSED from a session, a pipe or a script, as [key add](#teamrig-key-add) is). Nothing saved is no failure. It
+prints the store it removed the key from; the key still works until you revoke it where it was made, which it says with
+the page to do it on.
 
-Flags: none.
+Flags:
+
+- `--credential <name>`: in place of the owner or repository, the full name of a credential a connector teamrig ships
+  reads, as [connector remove](#teamrig-connector-remove) prints it. Any other name is REFUSED. It is deleted for every
+  team on this computer that uses it.
 
 Example, run by a session:
 

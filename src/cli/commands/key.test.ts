@@ -189,9 +189,50 @@ describe('teamrig key remove', () => {
   });
 
   it('refuses a run with no person at a terminal', async () => {
-    const store = new FakeCredentials().saves(tokenName('acme'), 'k');
-    const run = await new CliHarness(TEAM).run(['key', 'remove', 'acme'], { credentials: store, keys: { keeper: store, terminal: new FakeTerminal(false) } });
-    assert.equal(run.code, EXIT.refused);
+    const store = new FakeCredentials().saves(tokenName('acme'), 'k').saves('teamrig-jira-acme', 'k');
+    for (const which of [['acme'], ['--credential', 'teamrig-jira-acme']]) {
+      const run = await new CliHarness(TEAM).run(['key', 'remove', ...which], { credentials: store, keys: { keeper: store, terminal: new FakeTerminal(false) } });
+      assert.equal(run.code, EXIT.refused, which.join(' '));
+    }
+    assert.deepEqual(store.removes, []);
+  });
+});
+
+describe('teamrig key remove --credential (T7386)', () => {
+  const TOKEN = 'teamrig-jira-acme';
+  const SIGN_IN = 'teamrig-jira-oauth-acme';
+
+  it("removes the one credential named and says that credential's own page to revoke it on", async () => {
+    const store = new FakeCredentials().saves(TOKEN, 'token-secret').saves(SIGN_IN, 'sign-in-secret');
+    const options = { credentials: store, keys: { keeper: store, terminal: new FakeTerminal(true) } };
+    const signIn = await new CliHarness(TEAM).run(['key', 'remove', '--credential', SIGN_IN], options);
+    assert.equal(signIn.code, EXIT.ok);
+    assert.deepEqual(store.removes, [SIGN_IN]);
+    assert.match(signIn.stdout.join('\n'), /^removed teamrig-jira-oauth-acme, the site's OAuth sign-in, .* from the test store; it works until you revoke it at https:\/\/id\.atlassian\.com\//u);
+
+    const token = await new CliHarness(TEAM).run(['key', 'remove', '--credential', TOKEN], options);
+    assert.deepEqual(store.removes, [SIGN_IN, TOKEN]);
+    assert.match(token.stdout.join('\n'), /^removed teamrig-jira-acme, the site's API token, from the test store; /u);
+    assert.doesNotMatch([...signIn.stdout, ...signIn.stderr, ...token.stdout, ...token.stderr].join('\n'), /-secret|github\.com/u);
+  });
+
+  it('removes nothing when nothing is saved under the name, which is no failure', async () => {
+    const empty = new FakeCredentials();
+    const none = await new CliHarness(TEAM).run(['key', 'remove', '--credential', TOKEN], { credentials: empty, keys: { keeper: empty, terminal: new FakeTerminal(true) } });
+    assert.deepEqual([none.code, none.stdout], [EXIT.ok, ["nothing is saved as teamrig-jira-acme, the site's API token; nothing to remove"]]);
+    assert.deepEqual(empty.removes, []);
+  });
+
+  it('refuses a name no shipped connector declares, and a scope beside the flag', async () => {
+    const names = ['git:https://github.com', tokenName('acme'), 'teamrig-jira-', 'teamrig-jira-acme/x', 'jira'];
+    const store = names.reduce((held, name) => held.saves(name, 'k'), new FakeCredentials().saves(TOKEN, 'k'));
+    const options = { credentials: store, keys: { keeper: store, terminal: new FakeTerminal(true) } };
+    for (const name of names) {
+      const refused = await new CliHarness(TEAM).run(['key', 'remove', '--credential', name], options);
+      assert.deepEqual([refused.code, refused.stdout], [EXIT.refused, [`REFUSED ${JSON.stringify(name)} is no credential a connector teamrig ships reads; nothing removed`]]);
+    }
+    const both = await new CliHarness(TEAM).run(['key', 'remove', 'acme', '--credential', TOKEN], options);
+    assert.equal(both.code, EXIT.usage);
     assert.deepEqual(store.removes, []);
   });
 });

@@ -6,7 +6,8 @@ import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import { readOwnerActs } from '../../owner-acts/log.ts';
 import { NO_OWNER_PROOF, type OwnerProofAdapter } from '../../owner-proof/port.ts';
 import { CliHarness, CONFIG_PATH, TEAM, TEAM_HOME, type RunOptions } from '../../testing/cli-harness.ts';
-import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../../testing/fake-owner-proof.ts';
+import { FakeCredentials } from '../../testing/fake-credentials.ts';
+import { fakeOwnerProof,ownerProofWorld, type OwnerProofWorld } from '../../testing/fake-owner-proof.ts';
 import { NO_SESSION_HOST } from '../../testing/host.ts';
 import { EXIT } from '../runtime.ts';
 import { connectorRemoveAct } from './connector.ts';
@@ -37,7 +38,7 @@ async function rig(extra: JsonRecord = {}, wrap: (adapter: OwnerProofAdapter, ki
     ...extra,
   });
   const asked = wrap(adapter, () => kit);
-  return { kit, world, options: { env: {}, ownerProof: (id) => (id === 'windows-hello' ? asked : NO_OWNER_PROOF) } };
+  return { kit, world, options: { env: {}, credentials: new FakeCredentials(), ownerProof: (id) => (id === 'windows-hello' ? asked : NO_OWNER_PROOF) } };
 }
 
 async function fileOf(kit: CliHarness): Promise<JsonRecord> {
@@ -147,5 +148,48 @@ describe('connector remove (T7386)', () => {
     const refused = await keyless.run([...REMOVE, '--yes'], { env: {} });
     assert.equal(refused.code, EXIT.refused);
     assert.match(refused.stdout[0] ?? '', /no owner key is enrolled, so nothing can sign teamrig connector remove; connectors\.jira is unchanged$/);
+  });
+});
+
+describe('connector remove, the credentials it leaves (T7386)', () => {
+  const TOKEN = 'teamrig-jira-acme';
+  const SIGN_IN = 'teamrig-jira-oauth-acme';
+
+  it('names each one still saved, its page to revoke it on and the line that deletes it, and removes none', async () => {
+    const { kit, options } = await rig();
+    const store = new FakeCredentials().saves(TOKEN, 'token-secret').saves(SIGN_IN, 'sign-in-secret');
+    const removed = await kit.run([...REMOVE, '--yes'], { ...options, credentials: store });
+    assert.equal(removed.code, EXIT.ok);
+    assert.equal(removed.stdout.length, 3, removed.stdout.join('\n'));
+    for (const [line, name] of [[removed.stdout[1], TOKEN], [removed.stdout[2], SIGN_IN]] as const) {
+      assert.ok(line?.startsWith(`still saved in the test store: ${name}, the site's `), line);
+      assert.match(line, /; it works until you revoke it at https:\/\/id\.atlassian\.com\//u);
+      assert.ok(line.includes(`; teamrig key remove --credential ${name} deletes it here`), line);
+    }
+    assert.doesNotMatch([...removed.stdout, ...removed.stderr].join('\n'), /-secret/u);
+    assert.deepEqual(store.removes, []);
+  });
+
+  it('says nothing of one that is not saved, and says so of one that could not be read', async () => {
+    const { kit, options } = await rig();
+    const store = new FakeCredentials().failsOn(SIGN_IN, 'keyring locked');
+    const removed = await kit.run([...REMOVE, '--yes'], { ...options, credentials: store });
+    assert.equal(removed.code, EXIT.ok);
+    assert.equal(removed.stdout.length, 2, removed.stdout.join('\n'));
+    assert.match(removed.stdout[1] ?? '', /^teamrig-jira-oauth-acme, .* may still be saved: the test store could not be read \(keyring locked\); /u);
+  });
+
+  it('says it cannot name the credential of a connector teamrig does not ship', async () => {
+    const { kit, options } = await rig();
+    const removed = await kit.run(['connector', 'remove', 'slack', '--yes'], options);
+    assert.deepEqual(removed.stdout.slice(1), ['teamrig does not ship the connector "slack", so it cannot name a credential saved for it: look for one in the test store']);
+  });
+
+  it('reads no credential for a preview or a refused write', async () => {
+    const { kit, options } = await rig();
+    const store = new FakeCredentials().saves(TOKEN, 'k');
+    assert.equal((await kit.run(REMOVE, { ...options, credentials: store })).code, EXIT.ok);
+    assert.equal((await kit.run([...REMOVE, '--yes'], { ...options, credentials: store, env: { CLAUDECODE: '1' } })).code, EXIT.refused);
+    assert.deepEqual(store.reads, []);
   });
 });

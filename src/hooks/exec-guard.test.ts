@@ -551,6 +551,7 @@ describe('execGuardReply', () => {
     for (const [payload, command] of [
       [bash('teamrig key add acme'), 'key add'],
       [bash('teamrig key remove acme/web'), 'key remove'],
+      [bash('teamrig key remove --credential teamrig-jira-acme'), 'key remove'],
       [powershell('teamrig key add acme'), 'key add'],
       [bash(`node ${INSTALL}/dist/cli/main.js key add acme`), 'key add'],
       [bash("bash -c 'teamrig key remove acme'"), 'key remove'],

@@ -1,3 +1,5 @@
+import { declaredCredential } from '../../composition/connector-credentials.ts';
+import { SHIPPED_CONNECTOR_DECLARATIONS } from '../../composition/connector-switches.ts';
 import type { CredentialRead } from '../../core/credentials.ts';
 import type { ShellEnd } from '../../core/shell-end.ts';
 import { githubReposOf, type GithubRepos } from '../../hooks/gh-write-refusals.ts';
@@ -176,28 +178,59 @@ async function teamScopes(runtime: CliRuntime, verb: 'list' | 'check'): Promise<
   return repos.kind === 'none' ? [] : scopesOf([...repos.repos]);
 }
 
-/**
- * `teamrig key remove <owner|owner/name>`: removes the saved key, from a person at a terminal only; the key still works
- * until it is revoked at GitHub, which it says. Nothing saved is no failure.
- */
-export async function keyRemove(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
-  const scope = scopeArg(args);
-  requirePerson(runtime, 'remove');
-  return removeSaved(runtime, scope);
+/** A saved credential `key remove` may take out of the store, and the page that ends it. */
+interface RemovableKey {
+  readonly credential: string;
+  /** What it is, as a line says it after its name. */
+  readonly what: string;
+  readonly revokeAt: string;
 }
 
-async function removeSaved(runtime: KeyRuntime, scope: KeyScope): Promise<ExitCode> {
-  const before = await runtime.credentials.read(scope.credential);
+/**
+ * `teamrig key remove <owner|owner/name>`, or `--credential <name>` for one a shipped connector declares: removes the
+ * saved key, from a person at a terminal only; the key still works until it is revoked where it was made, which it
+ * says. Nothing saved is no failure.
+ */
+export async function keyRemove(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
+  const key = removableArg(args);
+  requirePerson(runtime, 'remove');
+  return removeSaved(runtime, key);
+}
+
+/**
+ * The credential the line names. A connector's goes by a flag, never as a bare word, which could as well be a
+ * repository owner of that name; one no shipped connector declares is refused, so the flag reaches no other program's
+ * entry.
+ */
+function removableArg(args: ParsedArgs): RemovableKey {
+  const name = args.flags.get('credential');
+  if (name === undefined) {
+    const { scope, credential } = scopeArg(args);
+    return { credential, what: `the key for ${scope}`, revokeAt: GITHUB_TOKENS_PAGE };
+  }
+  if (args.positionals.length > 0) {
+    throw new UsageError(`teamrig key remove takes an owner or repository, or --credential, not both: unexpected "${args.positionals.join(' ')}"`);
+  }
+  const declared = declaredCredential(name, SHIPPED_CONNECTOR_DECLARATIONS);
+  if (declared === undefined) {
+    throw new RefusedError(`${JSON.stringify(name)} is no credential a connector teamrig ships reads; nothing removed`);
+  }
+  return { credential: declared.name, what: `the ${declared.what}`, revokeAt: declared.revokeAt };
+}
+
+async function removeSaved(runtime: KeyRuntime, { credential, what, revokeAt }: RemovableKey): Promise<ExitCode> {
+  const before = await runtime.credentials.read(credential);
   if (before.kind === 'missing') {
-    runtime.out.stdout(`no key is saved for ${scope.scope} as ${scope.credential}; nothing to remove`);
+    runtime.out.stdout(`nothing is saved as ${credential}, ${what}; nothing to remove`);
     return EXIT.ok;
   }
-  const removed = await runtime.keys.keeper.remove(scope.credential);
+  const { keeper } = runtime.keys;
+  const removed = await keeper.remove(credential);
   if (removed.kind === 'failed') {
-    runtime.out.stderr(`teamrig key remove: could not remove ${scope.credential} from ${runtime.keys.keeper.label}: ${removed.reason}`);
+    runtime.out.stderr(`teamrig key remove: could not remove ${credential} from ${keeper.label}: ${removed.reason}`);
     return EXIT.failed;
   }
-  runtime.out.stdout(`removed ${scope.credential} from ${runtime.keys.keeper.label}; the key works until you revoke it at ${GITHUB_TOKENS_PAGE}`);
+  runtime.out.stdout(`removed ${credential}, ${what}, from ${keeper.label}; it works until you revoke it at ${revokeAt}`);
   return EXIT.ok;
 }
 
