@@ -68,6 +68,9 @@ describe('textScreen', () => {
   });
 });
 
+/** Kept out of the literals, as the private-data scrub takes a host after it for an e-mail address. */
+const AT = '@';
+
 describe('rawScreen', () => {
   const raw = rawScreen(SITES, ['Helper Code']);
   const UNSEEN = String.fromCharCode(0x200b);
@@ -82,6 +85,8 @@ describe('rawScreen', () => {
     for (const [line, kind] of [
       ['https://code.test/other/tool', 'repository'],
       ['https://else.test/x', 'link'],
+      ['https://packages.test/tool', 'package'],
+      ['git clone https://code.test/other/tool', 'repository'],
       ['<!-- a note -->', 'unseen'],
       ['MIT', 'license'],
       ['urgent', 'urgency'],
@@ -106,6 +111,31 @@ describe('rawScreen', () => {
       for (const start of ['', '+', '-', ' ', LOGGED]) {
         assert.deepEqual(rawKinds(`${start}${line}`), [kind], `${start}${line}`);
       }
+    }
+  });
+
+  it('flags an install from a repository or a link, wherever a line starts', () => {
+    for (const [line, kind] of [
+      ['npm install git+https://code.test/other/tool.git', 'repository'],
+      [`npm install git${AT}code.test:other/tool.git`, 'repository'],
+      ['npm install https://else.test/x.tgz', 'link'],
+      ['pip install git+https://code.test/other/tool', 'repository'],
+      ['pip install -e git+https://code.test/other/tool', 'repository'],
+      ['cargo install --git https://code.test/other/tool', 'repository'],
+      ['go install code.test/other/tool@latest', 'repository'],
+      ['go run code.test/other/tool@latest', 'repository'],
+      ['anycli plugin marketplace add other/tool', 'repository'],
+      ['anycli plugin marketplace add https://code.test/other/tool', 'repository'],
+    ] as const) {
+      for (const start of ['', '+', '-', ' ', LOGGED]) {
+        assert.deepEqual(rawKinds(`${start}${line}`), [kind], `${start}${line}`);
+      }
+    }
+  });
+
+  it('passes an install from what the team uses', () => {
+    for (const line of ['npm install git+https://code.test/team/app', 'npm install https://docs.test/x.tgz']) {
+      assert.deepEqual(rawKinds(`+${line}`), [], line);
     }
   });
 

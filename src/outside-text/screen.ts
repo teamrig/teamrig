@@ -1,5 +1,5 @@
 import type { Flag, Offer, Screen, Steering } from './flags.ts';
-import { offerReader, shownName, type OfferSites } from './offers.ts';
+import { commandOfferReader, offerReader, shownName, type OfferSites } from './offers.ts';
 import { steeringReader } from './steering.ts';
 import { drawnLines, hasUnseenCharacters, unseenIn } from './unseen.ts';
 
@@ -75,9 +75,6 @@ export function textScreen(sites: OfferSites, assistants: readonly string[]): Sc
   };
 }
 
-/** The offers that are one in a diff or a log too: it names repositories and links as part of the code or the run. */
-const RAW_OFFERS: ReadonlySet<Offer['kind']> = new Set(['package', 'piped-download']);
-
 /** The mark a diff opens each line with. */
 const DIFF_MARK = /^[-+ ]/gmu;
 /** The time a job log writes between the names of the job and the step and what the step printed. */
@@ -93,11 +90,11 @@ function withoutLineStarts(text: string): string {
 
 /**
  * The screen of a diff or a log. It is shown as it is, not drawn as a page, so its comments and markup hide nothing, and
- * its links, licenses and haste are the code's or the run's own. Flagged are the characters nothing draws, the
- * packages and downloads it would have its reader run, and words to an AI reader.
+ * the links it only names, its licenses and its haste are the code's or the run's own. Flagged are the characters
+ * nothing draws, what its commands would have its reader install or run, by name or by link, and words to an AI reader.
  */
 export function rawScreen(sites: OfferSites, assistants: readonly string[]): Screen {
-  const offersIn = offerReader(sites);
+  const offersIn = commandOfferReader(sites);
   const steeringIn = steeringReader(assistants);
   return (text, context) => {
     const lines = drawnLines(text);
@@ -109,7 +106,7 @@ export function rawScreen(sites: OfferSites, assistants: readonly string[]): Scr
       lines,
       flags: [
         ...(hasUnseenCharacters(text) ? [{ kind: 'unseen', says: 'holds characters that are not drawn' } as const] : []),
-        ...offerFlags(offersIn(words, context.known).filter((offer) => RAW_OFFERS.has(offer.kind))),
+        ...offerFlags(offersIn(words, context.known)),
         ...steeringFlags(steeringIn(words).filter((sign) => sign === 'assistant')),
       ],
     };

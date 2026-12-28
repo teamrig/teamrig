@@ -1,11 +1,25 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { assertGrowsLinearly } from '../testing/time-bound.ts';
-import { installNamesIn, joinedLines } from './install-names.ts';
+import { installNamesIn, joinedLines, type InstallName } from './install-names.ts';
 
-/** Each name as `registry:name`, a repository as `repository:owner/name`. */
+/** Kept out of the literals, as the private-data scrub takes a host after it for an e-mail address. */
+const AT = '@';
+
+function shown(name: InstallName): string {
+  switch (name.kind) {
+    case 'package':
+      return `${name.registry}:${name.name}`;
+    case 'repository':
+      return `repository:${name.name}`;
+    case 'link':
+      return `link:${name.written}`;
+  }
+}
+
+/** Each name as `registry:name`, a repository as `repository:owner/name`, a link as `link:` and what was written. */
 function named(text: string): readonly string[] {
-  return installNamesIn(text).map((name) => (name.kind === 'package' ? `${name.registry}:${name.name}` : `repository:${name.name}`));
+  return installNamesIn(text).map(shown);
 }
 
 function fenced(text: string): string {
@@ -87,8 +101,30 @@ describe('installNamesIn', () => {
     assert.deepEqual(named('`npm install again`'), ['npm:again']);
   });
 
-  it('passes local files, folders and links, which are read as links', () => {
-    for (const text of ['npm install ./one', 'npm install one.tgz', 'pip install -e .', 'npm install https://example.com/one', 'npm install one > two']) {
+  it('names the link an install fetches from, also where an option holds it', () => {
+    for (const [text, link] of [
+      ['npm install https://example.com/one.tgz', 'https://example.com/one.tgz'],
+      ['npm install git+https://example.com/o/one.git', 'git+https://example.com/o/one.git'],
+      [`npm install git${AT}example.com:o/one.git`, `git${AT}example.com:o/one.git`],
+      ['npx https://example.com/one.tgz https://example.com/argument', 'https://example.com/one.tgz'],
+      ['pip install -e "git+https://example.com/o/one"', 'git+https://example.com/o/one'],
+      ['pip install -r https://example.com/one.txt', 'https://example.com/one.txt'],
+      ['cargo install --git https://example.com/o/one', 'https://example.com/o/one'],
+      ['cargo install --git=https://example.com/o/one', 'https://example.com/o/one'],
+      ['uv run https://example.com/one.py https://example.com/argument', 'https://example.com/one.py'],
+      ['anycli plugin marketplace add https://example.com/o/one', 'https://example.com/o/one'],
+    ] as const) {
+      assert.deepEqual(named(fenced(text)), [`link:${link}`], text);
+    }
+  });
+
+  it('passes a link that is a setting of a container, and one that only stands in the sentence', () => {
+    assert.deepEqual(named(fenced('docker run -e PAGE=https://example.com/a --env=PAGE=https://example.com/b one')), ['docker:one']);
+    assert.deepEqual(named('Run npm install as https://example.com/a says'), []);
+  });
+
+  it('passes local files and folders', () => {
+    for (const text of ['npm install ./one', 'npm install one.tgz', 'npm install file:///srv/one', 'pip install -e .', 'npm install one > two']) {
       assert.deepEqual(named(fenced(text)).filter((name) => name !== 'npm:one'), [], text);
     }
   });
