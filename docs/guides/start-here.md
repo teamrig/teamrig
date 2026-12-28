@@ -3,7 +3,7 @@
 New to teamrig? This page takes you from nothing to a working team: what teamrig is, how to install it on your AI
 CLI, how to see that it is running, how to ask for a first team, and the five words every other page uses. Each step
 says what to type and what you should see. Under each one, a closed **Steps for your AI CLI** box holds the same step
-written for an AI CLI to follow, if you would rather ask yours to do it.
+written for an AI CLI to follow, if you would rather ask yours for help; it says which lines only you can type.
 
 - [What teamrig is](#what-teamrig-is)
 - [Install](#install)
@@ -123,10 +123,12 @@ does](#what-the-install-file-does) lists each step.
 2. From the home folder, download
    `https://raw.githubusercontent.com/teamrig/teamrig/release/src/install/install-teamrig.ts` to
    `Downloads/install-teamrig.ts` with the Windows or the macOS and Linux line above.
-3. From the home folder, run `node Downloads/install-teamrig.ts --host codex-cli --yes`.
+3. Never run the install with `--yes` yourself: it changes the person's setup, and teamrig refuses it from an agent.
+   Tell the person to open their own terminal, type `cd ~`, then
+   `node Downloads/install-teamrig.ts --host codex-cli --yes`, and to paste you what it prints.
 4. Read its last line. `PASS teamrig ...`: show the person each numbered `BY HAND` step and wait until they say each
-   is done. `FAILED ...`: show the person the `FAILED` lines with their fixes, apply a fix only on their yes, and run
-   step 3 again.
+   is done. `FAILED ...`: show the person the `FAILED` lines with their fixes, apply a fix only on their yes, then ask
+   them to type the install line again.
 5. Ask the person to open a new terminal and follow [Check it is running](#check-it-is-running).
 
 </details>
@@ -286,8 +288,8 @@ small files it writes, if you'd rather write them yourself.
 <details><summary>Steps for your AI CLI</summary>
 
 1. Match what the person sees to a row above and tell them its meaning and what to do.
-2. Never run the install or `teamrig automode install --yes` for the person: both change their setup, and teamrig
-   refuses them from an agent. Tell the person the line to type.
+2. Never run the install file with `--yes` or `teamrig automode install --yes` yourself: both change the person's setup,
+   and teamrig refuses them from an agent. Tell the person the line to type.
 3. If no row matches, run `teamrig doctor` and show the person each `PROBLEM` line with its fix.
 
 </details>

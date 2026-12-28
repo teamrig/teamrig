@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { verdictLines } from '../../src/cli/commands/install.ts';
 import { HOST_ADAPTERS } from '../../src/composition/adapters.ts';
 import { readDeclarations } from '../../src/composition/loader.ts';
+import { isSettingsWriter } from '../../src/core/settings-writers.ts';
 import { isRecord, stringField } from '../lib/guards.ts';
 import { MARKETPLACE, readCatalog } from '../lib/marketplace.ts';
 
@@ -47,6 +48,12 @@ function section(heading: string): string {
   const level = heading.indexOf(' ');
   const next = new RegExp(`^#{1,${level}} `, 'm').exec(body);
   return next === null ? body : body.slice(0, next.index);
+}
+
+/** Each numbered step, its wrapped lines joined, of every closed box for an AI CLI in `page`. */
+function machineSteps(page: string): string[] {
+  const boxes = page.split(MACHINE_STEPS).slice(1).map((rest) => rest.slice(0, rest.indexOf('</details>')));
+  return boxes.flatMap((box) => box.split(/^\d+\. /m).slice(1)).map((step) => step.replace(/\s+/g, ' ').trim());
 }
 
 /** Every line of every fenced block of `language` in `text`, blank lines left out. */
@@ -125,6 +132,17 @@ describe('docs/guides/start-here.md', () => {
       assert.ok(text.slice(box).includes('</details>'), `${heading}: its box closes`);
     }
     assert.doesNotMatch(PAGE, /<details open/, 'every box starts closed');
+  });
+
+  it('has no AI CLI type a --yes line teamrig refuses from an agent: each box leaves it to the person (T7634)', () => {
+    for (const command of ['install', 'kit install', 'automode install']) {
+      assert.ok(isSettingsWriter(command), `teamrig ${command} --yes is refused where an agent runs it`);
+    }
+    const withYes = [PAGE, read('docs/setup-by-hand.md')].flatMap(machineSteps).filter((step) => step.includes('--yes'));
+    assert.equal(withYes.length, 3, 'the install step, the troubleshooting one and the one of the setup by hand');
+    for (const step of withYes) {
+      assert.match(step, /^Never run .*`[^`]*--yes`.* yourself: .*teamrig refuses (it|them) from an agent\. Tell the person /);
+    }
   });
 
   it("troubleshoots a failed install by the lines the install prints, its self-check's too (T7634, T7631)", () => {
