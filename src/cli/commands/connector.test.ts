@@ -69,6 +69,18 @@ describe('connector remove (T7386)', () => {
     assert.deepEqual(acts.map((entry) => (entry.kind === 'act' ? entry.line.act : entry.why)), [connectorRemoveAct('jira')]);
   });
 
+  it('shows a control or format character of the section as an escape, before the prompt too, and still removes it', async () => {
+    const [csi, override] = [String.fromCodePoint(0x9b), String.fromCodePoint(0x202e)];
+    const { kit, options } = await rig({ connectors: { slack: { channel: `ops${csi}2J${override}x` } } });
+    const shown = 'remove connectors.slack {"channel":"ops\\x9b2J\\u202ex"} -> (unset)';
+    const preview = await kit.run(['connector', 'remove', 'slack'], options);
+    assert.deepEqual(preview.stdout, [`PREVIEW ${shown}; nothing written (add --yes: the owner's key signs it)`]);
+    const removed = await kit.run(['connector', 'remove', 'slack', '--yes'], options);
+    assert.equal(removed.code, EXIT.ok, removed.stdout.join('\n'));
+    assert.ok(removed.stderr.includes(`about to ${shown}`), removed.stderr.join('\n'));
+    assert.equal((await fileOf(kit))['connectors'], undefined, 'the last section takes the empty key with it');
+  });
+
   it('refuses an id that is no connector id, so a dotted path never removes one key of a section', async () => {
     const { kit, world, options } = await rig();
     const before = await kit.files.read(CONFIG_PATH);

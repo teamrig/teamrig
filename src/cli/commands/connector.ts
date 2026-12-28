@@ -5,6 +5,7 @@ import { settingAt } from '../../config/setting-edit.ts';
 import type { CredentialStore } from '../../core/credentials.ts';
 import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import { KIT_NAME } from '../../core/home.ts';
+import { printable } from '../../core/printable.ts';
 import { onePositional, type ParsedArgs } from '../args.ts';
 import { configFileJson, openTeamKit, requireConfig, rewritableConfig } from '../kit.ts';
 import { writeAsOwner } from '../owner-config-write.ts';
@@ -105,6 +106,10 @@ function noticesBlock(file: JsonRecord, id: string): string | undefined {
   return kinds.length === 0 ? undefined : `${kinds.join(', ')} still ${kinds.length === 1 ? 'names' : 'name'} ${id}; take it out there first`;
 }
 
+/**
+ * The section as the owner reads it before the key's prompt. JSON leaves DEL, the C1 controls and the format characters
+ * as they are, so each is escaped here: none can redraw the line. Escaped, never refused, so the section can still go.
+ */
 function shownSection(value: unknown): string {
-  return value === undefined ? '(unset)' : JSON.stringify(value);
+  return value === undefined ? '(unset)' : printable(JSON.stringify(value));
 }
