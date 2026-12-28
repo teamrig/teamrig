@@ -1279,6 +1279,25 @@ describe('runCli: the start note after a turn that was cut off (T8061)', () => {
     assert.notEqual(await kit.files.read(NOTE_FILE), undefined);
   });
 
+  it('starts with its rules and no line on the cut-off turn when the note cannot be read', async () => {
+    const kit = new CliHarness();
+    await cutOff(kit, CLAUDE_SESSION);
+    const files = new FaultyFiles(kit.files).fail('read', NOTE_FILE, systemError('EACCES'));
+    const text = contextOf(await kit.run(['hook', 'session-start'], { ...AS_ALPHA, stdin: startPayload('resume'), files }));
+    assert.match(text, /^# Team rules \(teamrig core\)/);
+    assert.ok(!text.includes('was cut off by an error'), text);
+    assert.ok(!text.includes('could not check for a refresh handover'), text);
+  });
+
+  it('still tells a fresh start of the cut-off turn when the note cannot be removed', async () => {
+    const kit = new CliHarness();
+    await cutOff(kit, OLD_CONVERSATION);
+    const files = new FaultyFiles(kit.files).fail('remove', NOTE_FILE, systemError('EPERM'));
+    const text = contextOf(await kit.run(['hook', 'session-start'], { ...AS_ALPHA, stdin: startPayload('clear'), files }));
+    assert.ok(text.includes(BEFORE), text);
+    assert.notEqual(await kit.files.read(NOTE_FILE), undefined, 'the note stays for the next fresh start');
+  });
+
   it('points a fresh start at a handover that was asked for and not finished only when there is a file', async () => {
     const kit = new CliHarness();
     await kit.files.write(TRANSCRIPT, transcript(300_000));
