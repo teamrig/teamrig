@@ -81,5 +81,9 @@ cannot be reached waits and is tried again then; a refused credential ends the c
 another reader holding the same credential is an alarm, since the credential
 may have leaked. The lead hears of a connector that did not start when a notice could not go for it.
 
+The first time a connector starts with a new credential, just before the team's next notice, one test notice goes to
+its chat, so you see that it works. To tell a new credential, teamrig keeps a one-way digest of the last one, never
+the credential, in `state/chat/`. A test notice that does not arrive is told to the lead and not sent again.
+
 Each message sent is a row of the notice table (ids only, kept 30 days) under the team's state folder, `chat/`,
 beside the outbox.

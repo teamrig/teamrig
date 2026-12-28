@@ -100,7 +100,7 @@ async function writeOutbox(deps: ChatNoticeDeps, state: OutboxState): Promise<vo
 }
 
 /** The app's reason, cut to one short line with any secret shape redacted: it goes into the lead's inbox. */
-function reasonLine(reason: string, deps: ChatNoticeDeps): string {
+export function reasonLine(reason: string, deps: Pick<ChatNoticeDeps, 'scanner'>): string {
   return deps.scanner.redact(reason.replace(/\s+/g, ' ').trim()).slice(0, 200);
 }
 

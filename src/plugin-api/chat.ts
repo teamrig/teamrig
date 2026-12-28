@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { CredentialRead, CredentialStore } from '../core/credentials.ts';
 import type { Env } from '../core/home.ts';
 import type { HttpClient, HttpRequest, HttpResult } from '../core/http.ts';
@@ -34,7 +35,11 @@ export interface ChatBody {
  * reached, waits and is tried again.
  */
 export type ChatStart =
-  | { readonly kind: 'ready' }
+  /**
+   * `credential` is `chatCredentialDigest` of the credential the app took, so core can tell a new one and send one test
+   * notice with it. Left out, there is no test notice; anything but such a digest is dropped, never stored.
+   */
+  | { readonly kind: 'ready'; readonly credential?: string }
   /** Another reader holds the same credential (Telegram's 409): a real alarm, the credential may have leaked. */
   | { readonly kind: 'conflict'; readonly reason: string }
   | { readonly kind: 'credential-missing'; readonly name: string }
@@ -128,6 +133,18 @@ export function chatCredentialPrefix(id: string): string {
 export function isChatCredentialName(id: string, name: string): boolean {
   const prefix = chatCredentialPrefix(id);
   return name === prefix || (name.startsWith(`${prefix}.`) && name.length > prefix.length + 1);
+}
+
+const CREDENTIAL_DIGEST = /^[0-9a-f]{64}$/;
+
+/** The one-way sign of a credential a `ready` start carries: its SHA-256 in hex. The credential itself never leaves the connector. */
+export function chatCredentialDigest(credential: string): string {
+  return createHash('sha256').update(credential, 'utf8').digest('hex');
+}
+
+/** Whether `value` has the shape of `chatCredentialDigest`'s answer. */
+export function isChatCredentialDigest(value: string): boolean {
+  return CREDENTIAL_DIGEST.test(value);
 }
 
 /** The lower-case host of `url`, or undefined when it does not parse. */

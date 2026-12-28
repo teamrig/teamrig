@@ -30,8 +30,10 @@ export {
   type RefCodec,
 } from './connector.ts';
 export {
+  chatCredentialDigest,
   chatCredentialPrefix,
   hostLimitedHttp,
+  isChatCredentialDigest,
   isChatCredentialName,
   ownKeyCredentials,
   type ChatBody,

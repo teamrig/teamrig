@@ -1,4 +1,4 @@
-import type { ChatPort, ChatStart } from '../plugin-api/chat.ts';
+import { isChatCredentialDigest, type ChatPort, type ChatStart } from '../plugin-api/chat.ts';
 
 /**
  * Starts the configured chat connectors (#2473 slice 1) and says which may send. The three credential results are told
@@ -14,6 +14,8 @@ export interface StartedChats {
   /** The connectors that may send now, by id. */
   readonly ready: Readonly<Record<string, ChatPort>>;
   readonly outcomes: Readonly<Record<string, StartOutcome>>;
+  /** The digest of the credential each ready connector started with, by id; one that gave none, or no digest, is left out. */
+  readonly credentials: Readonly<Record<string, string>>;
   /** One line for the lead for each connector not ready. */
   readonly lines: readonly string[];
 }
@@ -53,6 +55,7 @@ function lineOf(id: string, start: ChatStart): string | undefined {
 export async function startChats(connectors: Readonly<Record<string, ChatPort>>): Promise<StartedChats> {
   const ready: Record<string, ChatPort> = {};
   const outcomes: Record<string, StartOutcome> = {};
+  const credentials: Record<string, string> = {};
   const lines: string[] = [];
   for (const [id, port] of Object.entries(connectors)) {
     let start: ChatStart;
@@ -64,11 +67,14 @@ export async function startChats(connectors: Readonly<Record<string, ChatPort>>)
     outcomes[id] = outcomeOf(start);
     if (start.kind === 'ready') {
       ready[id] = port;
+      if (start.credential !== undefined && isChatCredentialDigest(start.credential)) {
+        credentials[id] = start.credential;
+      }
     }
     const line = lineOf(id, start);
     if (line !== undefined) {
       lines.push(line);
     }
   }
-  return { ready, outcomes, lines };
+  return { ready, outcomes, credentials, lines };
 }
