@@ -66,4 +66,10 @@ describe('withSetting', () => {
     assert.equal(settingAt(FILE, 'messages.maxLines.deeper'), undefined);
     assert.equal(settingAt(FILE, 'priorities.startHold'), undefined);
   });
+
+  it('reads no key the file only inherits', () => {
+    for (const word of ['constructor', '__proto__', 'toString']) {
+      assert.equal(settingAt(FILE, `messages.${word}`), undefined, word);
+    }
+  });
 });
