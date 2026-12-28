@@ -105,13 +105,17 @@ describe('routeOf, an address with its prefix', () => {
     assert.deepEqual(world.loaded, ['two', 'two']);
   });
 
-  it('hands over the ports as built, a tracker with no code host among them (T7831)', async () => {
-    const one = await routeOf('one:acme/web', worldOf(BOTH));
-    const two = await routeOf('two:acme/api', worldOf(BOTH));
-    assert.ok(one.kind === 'routed' && two.kind === 'routed');
-    assert.notEqual(one.ports.codeHost, undefined);
-    assert.equal(two.ports.tracker, TRACKER.tracker);
-    assert.equal(two.ports.codeHost, undefined);
+  it('hands over the ports of the connector it leads to, a tracker with no code host among them (T7831)', async () => {
+    const viewer = { kind: 'found', login: 'two-bot' } as const;
+    const two = connector('two', 'Two', 'two:', { tracker: trackerOnly(new FakeIssueHost().runsAs(viewer)) });
+    const world = worldOf(BOTH, [ONE, two]);
+    const toOne = await routeOf('one:acme/web', world);
+    const toTwo = await routeOf('two:acme/api', world);
+    assert.ok(toOne.kind === 'routed' && toTwo.kind === 'routed');
+    assert.notEqual(toOne.ports.codeHost, undefined);
+    // The core wraps each tracker to check its text, so a call that reaches the connector's own shows it, not identity.
+    assert.deepEqual(await toTwo.ports.tracker?.viewer('acme/api'), viewer);
+    assert.equal(toTwo.ports.codeHost, undefined);
   });
 
   it("builds the connector for the team, its posts stamped as the team's config says (T7831)", async () => {
