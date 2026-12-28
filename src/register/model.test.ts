@@ -1,6 +1,18 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { IMPORT_SOURCE_IDS, IMPORT_SOURCES, isFeature, isImportSource, isTrackerRef, LOCAL_REF_PREFIX } from './model.ts';
+import { IMPORT_SOURCE_IDS, IMPORT_SOURCES, isFeature, isImportSource, isTrackerRef, LOCAL_REF_PREFIX, taskIdsIn } from './model.ts';
+
+describe('taskIdsIn', () => {
+  it('finds each id once, in order, whatever stands around it', () => {
+    const long = `T${12}`;
+    assert.deepEqual(taskIdsIn(`${long}: as T3 said (${long}),\nsee web/T4, T5-fix and _T6_.`), [long, 'T3', 'T4', 'T5', 'T6']);
+  });
+
+  it('takes no word that only looks like an id', () => {
+    assert.deepEqual(taskIdsIn(`T0 T0${1} t1 T T1a AT1 C1 1`), []);
+    assert.deepEqual(taskIdsIn(''), []);
+  });
+});
 
 describe('isFeature', () => {
   it('takes a task at the feature level, and no task without a level', () => {

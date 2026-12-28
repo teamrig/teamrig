@@ -1,9 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import type { CaseHeader, CaseRecord } from '../cases/record.ts';
 import { formatConfig } from '../config/load.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { toJsonlLine } from '../core/jsonl.ts';
 import type { RecallHit } from '../recall/recall-index.ts';
+import { LOCAL_REF_PREFIX } from '../register/model.ts';
+import { caseHeader } from '../testing/case-records.ts';
 import { RENAMES_PATH, type CliHarness } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { renameOf } from '../testing/rename.ts';
@@ -12,28 +15,46 @@ import { UsageError } from './args.ts';
 import { recallAccessOf, type RecallTeam } from './recall-access.ts';
 import { RefusedError } from './runtime.ts';
 
+/** What the rule reads of a task, and the id it stands under. */
+interface FakeTask {
+  readonly id: string;
+  readonly owner: string;
+  readonly ref: string | null;
+}
+
+const onTracker = (id: string): FakeTask => ({ id, owner: 'bravo', ref: 'gh:acme/web#7' });
+const keptOff = (id: string, owner = 'bravo'): FakeTask => ({ id, owner, ref: `${LOCAL_REF_PREFIX}not public yet` });
+const byId = (tasks: readonly FakeTask[]): ReadonlyMap<string, FakeTask> => new Map(tasks.map((task) => [task.id, task]));
+
 /** A register whose working set holds `recent` and leaves `old` to the archive, counting each read of either. */
 class FakeRegister {
   snapshotReads = 0;
   historyReads = 0;
-  private readonly recent: readonly string[];
-  private readonly old: readonly string[];
+  private readonly recent: readonly FakeTask[];
+  private readonly old: readonly FakeTask[];
 
-  constructor(recent: readonly string[] = [], old: readonly string[] = []) {
+  constructor(recent: readonly FakeTask[] = [], old: readonly FakeTask[] = []) {
     this.recent = recent;
     this.old = old;
   }
 
   snapshot(): ReturnType<RecallTeam['register']['snapshot']> {
     this.snapshotReads += 1;
-    return Promise.resolve({ state: { tasks: new Set(this.recent) }, retired: this.old.length === 0 ? null : { count: this.old.length } });
+    return Promise.resolve({ state: { tasks: byId(this.recent) }, retired: this.old.length === 0 ? null : { count: this.old.length } });
   }
 
   history(): ReturnType<RecallTeam['register']['history']> {
     this.historyReads += 1;
-    return Promise.resolve({ state: { tasks: new Set([...this.recent, ...this.old]) }, retired: null });
+    return Promise.resolve({ state: { tasks: byId([...this.recent, ...this.old]) }, retired: null });
   }
 }
+
+/** A team's records held by id; a read of any other id finds none. */
+function recordsOf(...records: readonly CaseRecord[]): RecallTeam['cases'] {
+  return { read: (id) => Promise.resolve(records.find(({ header }) => header.id === id)) };
+}
+
+const hitOf = (path: string, source: RecallHit['source'] = 'memory'): RecallHit => ({ path, source, outside: false, score: 1, lines: ['one', 'two'], context: { at: 0 } });
 
 interface Asked {
   /** The team asked for; app when left out. */
@@ -49,7 +70,7 @@ async function answerOf(kit: CliHarness, { team = 'app', flag, variable, teamVar
   const env = { ...(variable === undefined ? {} : { TEAMRIG_SESSION: variable }), ...(teamVariable === undefined ? {} : { TEAMRIG_TEAM: teamVariable }) };
   const runtime = kit.runtime({ env });
   try {
-    return (await recallAccessOf(runtime, { team, register: new FakeRegister() }, flag)).session;
+    return (await recallAccessOf(runtime, { team, register: new FakeRegister(), cases: recordsOf() }, flag)).session;
   } catch (error) {
     if (error instanceof UsageError) return `usage: ${error.message}`;
     if (error instanceof RefusedError) return `refused: ${error.message}`;
@@ -139,8 +160,6 @@ describe('recallAccessOf: a config that does not say who reviews', () => {
 });
 
 describe('recallAccessOf: which hits are shown', () => {
-  const hitOf = (path: string, source: RecallHit['source'] = 'memory'): RecallHit => ({ path, source, outside: false, score: 1, lines: ['one', 'two'], context: { at: 0 } });
-
   /** The paths shown of `hits`, and the count left out, for a session of a team with `register`. */
   async function shownOf(hits: readonly RecallHit[], register: RecallTeam['register'] = new FakeRegister()): Promise<readonly [readonly string[], number]> {
     const kit = await treeHarness();
@@ -148,7 +167,7 @@ describe('recallAccessOf: which hits are shown', () => {
     await kit.files.write('/notes/empty.md', '');
     await kit.files.write('/notes/closed.md', 'closed');
     const files = new FaultyFiles(kit.files).fail('readHead', '/notes/closed.md', systemError('EACCES'));
-    const access = await recallAccessOf(kit.runtime({ files }), { team: 'app', register }, 'alpha');
+    const access = await recallAccessOf(kit.runtime({ files }), { team: 'app', register, cases: recordsOf() }, 'alpha');
     const { hits: shown, leftOut } = await access.readable(hits);
     return [shown.map((hit) => hit.path), leftOut];
   }
@@ -159,33 +178,126 @@ describe('recallAccessOf: which hits are shown', () => {
   });
 
   it('shows a task the working set holds without reading the history', async () => {
-    const register = new FakeRegister(['T1'], ['T2']);
+    const register = new FakeRegister([onTracker('T1')], [onTracker('T2')]);
     assert.deepEqual(await shownOf([hitOf('T1', 'task')], register), [['T1'], 0]);
     assert.equal(register.historyReads, 0);
   });
 
   it('reads the history once for the tasks the working set left to the archive', async () => {
-    const register = new FakeRegister(['T1'], ['T2', 'T3']);
+    const register = new FakeRegister([onTracker('T1')], [onTracker('T2'), onTracker('T3')]);
     const hits = ['T3', 'T9', 'T1', 'T2'].map((id) => hitOf(id, 'task'));
     assert.deepEqual(await shownOf(hits, register), [['T3', 'T1', 'T2'], 1]);
     assert.equal(register.historyReads, 1);
   });
 
   it('reads no history when the working set holds every task ever written', async () => {
-    const register = new FakeRegister(['T1']);
+    const register = new FakeRegister([onTracker('T1')]);
     assert.deepEqual(await shownOf([hitOf('T9', 'task')], register), [[], 1]);
     assert.equal(register.historyReads, 0);
   });
 
   it('reads no register when no hit is a task', async () => {
-    const register = new FakeRegister(['T1'], ['T2']);
+    const register = new FakeRegister([onTracker('T1')], [onTracker('T2')]);
     assert.deepEqual(await shownOf([hitOf('/notes/kept.md')], register), [['/notes/kept.md'], 0]);
     assert.deepEqual([register.snapshotReads, register.historyReads], [0, 0]);
   });
 
   it('keeps the tasks it found when the history does not read, and counts the rest', async () => {
-    const recent = new FakeRegister(['T1'], ['T2']);
+    const recent = new FakeRegister([onTracker('T1')], [onTracker('T2')]);
     const register = { snapshot: () => recent.snapshot(), history: () => Promise.reject(new Error('a segment is missing')) };
     assert.deepEqual(await shownOf([hitOf('T1', 'task'), hitOf('T2', 'task')], register), [['T1'], 1]);
+  });
+});
+
+/** The sessions of the harness's team, with charlie leading bravo, who owns the tasks kept off the tracker below. */
+const LED: JsonRecord = { sessions: ['lead', 'alpha', 'bravo', 'charlie'], leads: { charlie: ['bravo'] } };
+const EVERYONE = ['lead', 'charlie', 'bravo', 'alpha'];
+/** Who sees what is about a task bravo keeps off the tracker. */
+const ITS_OWN = ['lead', 'charlie', 'bravo'];
+
+describe('recallAccessOf: a task kept off the tracker', () => {
+  const RECORD = '/cases/C3-a-record.md';
+  const NEWER = '/cases/C4-a-newer-record.md';
+  const recordOf = (header: Partial<CaseHeader>, body = 'The relay binds the loopback address.\n'): CaseRecord => ({ header: caseHeader({ title: 'A record', tasks: [], ...header }), body });
+
+  interface Judged {
+    readonly hit: RecallHit;
+    readonly register?: RecallTeam['register'];
+    readonly cases?: RecallTeam['cases'];
+  }
+
+  /** The sessions of `asking` that are shown the hit; each other one gets only the count of 1. */
+  async function seenBy({ hit, register = new FakeRegister(), cases = recordsOf() }: Judged, asking: readonly string[] = EVERYONE, kit?: CliHarness): Promise<readonly string[]> {
+    const own = kit ?? (await treeHarness(LED));
+    await own.files.write(RECORD, 'the record');
+    const seen: string[] = [];
+    for (const session of asking) {
+      const { hits, leftOut } = await (await recallAccessOf(own.runtime(), { team: 'app', register, cases }, session)).readable([hit]);
+      assert.equal(hits.length + leftOut, 1, session);
+      if (hits.length === 1) seen.push(session);
+    }
+    return seen;
+  }
+
+  const task = hitOf('T1', 'task');
+  const record = hitOf(RECORD, 'case');
+  const mixed = new FakeRegister([keptOff('T1'), onTracker('T2')]);
+  const rows: readonly (Judged & { readonly name: string; readonly seen: readonly string[] })[] = [
+    { name: 'its own note', hit: task, register: mixed, seen: ITS_OWN },
+    { name: "a public task's note", hit: hitOf('T2', 'task'), register: mixed, seen: EVERYONE },
+    { name: 'a record of it', hit: record, register: mixed, cases: recordsOf(recordOf({ tasks: ['T1'] })), seen: ITS_OWN },
+    { name: 'a record of a public task', hit: record, register: mixed, cases: recordsOf(recordOf({ tasks: ['T2'] })), seen: EVERYONE },
+    { name: 'a record of no task', hit: record, register: mixed, cases: recordsOf(recordOf({})), seen: EVERYONE },
+    { name: 'a record of it and of a public task', hit: record, register: mixed, cases: recordsOf(recordOf({ tasks: ['T2', 'T1'] })), seen: ITS_OWN },
+    { name: "a record that names it in its text only", hit: record, register: mixed, cases: recordsOf(recordOf({ tasks: ['T2'] }, 'The relay, as in (T1).\n')), seen: ITS_OWN },
+    { name: 'a record that names it in its title only', hit: record, register: mixed, cases: recordsOf(recordOf({ title: 'Relay fix of T1', tasks: ['T2'] })), seen: ITS_OWN },
+    { name: 'a record replaced by one of it', hit: { ...record, supersededBy: NEWER }, register: mixed, cases: recordsOf(recordOf({ tasks: ['T2'] }), recordOf({ id: 'C4', tasks: ['T1'] })), seen: ITS_OWN },
+    { name: 'a record replaced by one of a public task', hit: { ...record, supersededBy: NEWER }, register: mixed, cases: recordsOf(recordOf({}), recordOf({ id: 'C4', tasks: ['T2'] })), seen: EVERYONE },
+    { name: 'a record of a task the register does not hold', hit: record, register: mixed, cases: recordsOf(recordOf({ tasks: ['T9'] })), seen: [] },
+    { name: 'a record that is gone', hit: record, register: mixed, seen: [] },
+    { name: 'a record whose folder does not read', hit: record, register: mixed, cases: { read: () => Promise.reject(systemError('EACCES')) }, seen: [] },
+    { name: 'a record under a name no record has', hit: hitOf('/cases/notes.md', 'case'), register: mixed, cases: recordsOf(recordOf({})), seen: [] },
+    { name: 'its own note, from the archive', hit: task, register: new FakeRegister([], [keptOff('T1')]), seen: ITS_OWN },
+    { name: 'a record of it, from the archive', hit: record, register: new FakeRegister([], [keptOff('T1')]), cases: recordsOf(recordOf({ tasks: ['T1'] })), seen: ITS_OWN },
+    { name: 'a record of a public task, from the archive', hit: record, register: new FakeRegister([], [onTracker('T1')]), cases: recordsOf(recordOf({ tasks: ['T1'] })), seen: EVERYONE },
+    { name: 'its own note, its owner no longer on the team', hit: task, register: new FakeRegister([keptOff('T1', 'gone')]), seen: ['lead'] },
+    { name: "its own note, the lead's own task", hit: task, register: new FakeRegister([keptOff('T1', 'lead')]), seen: ['lead'] },
+  ];
+  for (const { name, seen, ...judged } of rows) {
+    it(`shows ${name} to ${seen.length === 0 ? 'nobody' : seen.join(', ')}`, async () => {
+      assert.deepEqual(await seenBy(judged), seen);
+    });
+  }
+
+  it('goes by the mark as it is when asked, set or lifted since the build', async () => {
+    let now = onTracker('T1');
+    const register = { snapshot: () => new FakeRegister([now]).snapshot(), history: () => new FakeRegister([now]).history() };
+    const cases = recordsOf(recordOf({ tasks: ['T1'] }));
+    assert.deepEqual([await seenBy({ hit: task, register }), await seenBy({ hit: record, register, cases })], [EVERYONE, EVERYONE]);
+    now = keptOff('T1');
+    assert.deepEqual([await seenBy({ hit: task, register }), await seenBy({ hit: record, register, cases })], [ITS_OWN, ITS_OWN]);
+    now = onTracker('T1');
+    assert.deepEqual([await seenBy({ hit: task, register }), await seenBy({ hit: record, register, cases })], [EVERYONE, EVERYONE]);
+  });
+
+  it('knows its owner by a new name and by a former one', async () => {
+    const kit = await treeHarness({ ...LED, names: { bravo: 'relay' } });
+    await kit.files.write(RENAMES_PATH, toJsonlLine({ ...renameOf('bravo', 'socket', 'relay') }));
+    assert.deepEqual(await seenBy({ hit: task, register: mixed }, ['bravo', 'relay', 'socket', 'alpha'], kit), ['bravo', 'relay', 'socket']);
+  });
+
+  it('gives nothing of it to a session that names its owner by the flag', async () => {
+    const kit = await treeHarness(LED);
+    const access = await recallAccessOf(kit.runtime({ env: { TEAMRIG_SESSION: 'alpha' } }), { team: 'app', register: mixed, cases: recordsOf() }, 'bravo');
+    assert.deepEqual(await access.readable([task]), { hits: [], leftOut: 1 });
+  });
+
+  it('reads the history once for all the hits of a question', async () => {
+    const kit = await treeHarness(LED);
+    await kit.files.write(RECORD, 'the record');
+    const register = new FakeRegister([], [keptOff('T1'), onTracker('T2'), onTracker('T3')]);
+    const access = await recallAccessOf(kit.runtime(), { team: 'app', register, cases: recordsOf(recordOf({ tasks: ['T2', 'T3'] })) }, 'alpha');
+    assert.deepEqual(await access.readable([task, record, hitOf('T3', 'task')]), { hits: [record, hitOf('T3', 'task')], leftOut: 1 });
+    assert.deepEqual([register.snapshotReads, register.historyReads], [1, 1]);
   });
 });

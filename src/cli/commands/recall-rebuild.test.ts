@@ -48,7 +48,7 @@ async function diskTeam(team: Readonly<Record<string, unknown>> = {}): Promise<D
   const files: readonly (readonly [string, string])[] = [
     [join(home, 'config.json'), formatConfig({ ...TEAM, team: { id: 'app', ...team } })],
     [join(project, TEAM_POINTER), '{"team": "app"}'],
-    [places.caseFile, formatCaseFile({ header: caseHeader({ id: 'C1', status: 'confirmed', supersedes: [] }), body: `## Situation\n${FACT}\n` })],
+    [places.caseFile, formatCaseFile({ header: caseHeader({ id: 'C1', status: 'confirmed', tasks: ['T1'], supersedes: [] }), body: `## Situation\n${FACT}\n` })],
     [places.memoryFile, `${FACT}\n`],
     [places.skillFile, `---\nname: relay\ndescription: how the relay runs\n---\n${FACT}\n`],
     [places.secretFile, `---\nname: relay-key\ndescription: the relay key\n---\n${FACT} ${TOKEN}\n`],

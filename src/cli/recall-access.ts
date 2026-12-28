@@ -1,16 +1,24 @@
+import { basename } from 'node:path';
+import { caseFileId, type CaseStore } from '../cases/store.ts';
+import { LeadTree } from '../config/lead-tree.ts';
 import type { ConfigIssue } from '../config/reader.ts';
 import { roleHolderOf } from '../config/roster.ts';
 import { ENV, KIT_NAME } from '../core/home.ts';
 import type { RecallHit } from '../recall/recall-index.ts';
+import type { Task } from '../register/fold.ts';
+import { isLocalRef, taskIdsIn } from '../register/model.ts';
 import { UsageError } from './args.ts';
 import { sessionRef } from './inputs.ts';
 import { sessionIdOf, type KitReader } from './kit.ts';
 import { RefusedError } from './runtime.ts';
 import { loadTree, type KitTree } from './tree.ts';
 
+/** What tells who may see a hit about a task. */
+type JudgedTask = Pick<Task, 'owner' | 'ref'>;
+
 /** The tasks a read of the register holds; `retired` is null when that is every task it ever held. */
 interface HeldTasks {
-  readonly state: { readonly tasks: Pick<ReadonlyMap<string, unknown>, 'has'> };
+  readonly state: { readonly tasks: Pick<ReadonlyMap<string, JudgedTask>, 'get'> };
   readonly retired: object | null;
 }
 
@@ -18,9 +26,10 @@ interface HeldTasks {
 export interface RecallTeam {
   readonly team: string;
   readonly register: { snapshot(): Promise<HeldTasks>; history(): Promise<HeldTasks> };
+  readonly cases: Pick<CaseStore, 'read'>;
 }
 
-/** The hits a session may see, and how many were left out because their source can no longer be read. */
+/** The hits a session may see, and how many were left out, never for which reason. */
 export interface ReadableHits {
   readonly hits: readonly RecallHit[];
   readonly leftOut: number;
@@ -30,7 +39,10 @@ export interface ReadableHits {
 export interface RecallAccess {
   /** The caller's id. */
   readonly session: string;
-  /** Drops each hit whose source cannot be read now; call it on the few hits about to be shown, as it opens each file. */
+  /**
+   * Drops each hit whose source cannot be read now, or that is about a task kept off the tracker which this session may
+   * not see; call it on the few hits about to be shown, as it opens each file.
+   */
   readable(hits: readonly RecallHit[]): Promise<ReadableHits>;
 }
 
@@ -46,8 +58,13 @@ const REVIEWER_KEY = 'roles.securityReviewer';
  *
  * A session's id says who it is only within its own team, so a caller whose team variable names another team than
  * `team` is refused too; with no team variable, `team` stands.
+ *
+ * A hit about a task kept off the tracker (`isLocalRef`) is for the sessions that may lift that mark: the task's owner
+ * and the leaders above it, and only the lead once the owner left the team. A caller with two names must be such a
+ * session by both. This limits what recall brings up by itself and is no access control: `teamrig show` gives such a
+ * task to any session of the team.
  */
-export async function recallAccessOf(runtime: KitReader, { team, register }: RecallTeam, flag: string | undefined): Promise<RecallAccess> {
+export async function recallAccessOf(runtime: KitReader, { team, register, cases }: RecallTeam, flag: string | undefined): Promise<RecallAccess> {
   const variable = runtime.env[ENV.session]?.trim();
   const named = [
     ...(flag === undefined ? [] : [sessionRef('--session', flag)]),
@@ -72,7 +89,9 @@ export async function recallAccessOf(runtime: KitReader, { team, register }: Rec
     throw new RefusedError(`${reviewer} reviews security (${REVIEWER_KEY}), and a session that does gets nothing from recall: it reads each source itself`);
   }
   const [session = ''] = ids;
-  return { session, readable: (hits) => readableHits(runtime, register, hits) };
+  const leads = new LeadTree(own.config);
+  const maySee = ({ owner, ref }: JudgedTask): boolean => !isLocalRef(ref) || ids.every((id) => id === owner || id === leads.lead || leads.leads(id, owner));
+  return { session, readable: (hits) => readableHits(runtime, { register, cases, maySee }, hits) };
 }
 
 /** The sessions of `team` that review security for it or for a team below it; refused when a config leaves that unknown. */
@@ -109,12 +128,25 @@ function unknownReviewer(team: string): RefusedError {
   return new RefusedError(`the config of team ${team} does not say clearly who reviews security (${REVIEWER_KEY}), so recall is closed until it does; run there: ${KIT_NAME} config validate`);
 }
 
-async function readableHits({ files }: KitReader, register: RecallTeam['register'], hits: readonly RecallHit[]): Promise<ReadableHits> {
-  const held = await heldTasks(register, hits.filter((hit) => hit.source === 'task').map((hit) => hit.path));
-  const shown: RecallHit[] = [];
+/** What a hit is judged by: the team's register and records, and who may see a task. */
+interface HitJudge extends Pick<RecallTeam, 'register' | 'cases'> {
+  readonly maySee: (task: JudgedTask) => boolean;
+}
+
+/** The hits whose every task the register gives and `maySee` allows, and whose file opens. */
+async function readableHits({ files }: KitReader, { register, cases, maySee }: HitJudge, hits: readonly RecallHit[]): Promise<ReadableHits> {
+  const judged: { readonly hit: RecallHit; readonly tasks: readonly string[] | undefined }[] = [];
   for (const hit of hits) {
-    const readable = hit.source === 'task' ? held.has(hit.path) : await succeeds(async () => (await files.readHead(hit.path, 1)) !== undefined);
-    if (readable) {
+    judged.push({ hit, tasks: await tasksOf(cases, hit) });
+  }
+  const held = await heldTasks(register, [...new Set(judged.flatMap(({ tasks }) => tasks ?? []))]);
+  const allowed = (id: string): boolean => {
+    const task = held.get(id);
+    return task !== undefined && maySee(task);
+  };
+  const shown: RecallHit[] = [];
+  for (const { hit, tasks } of judged) {
+    if (tasks?.every(allowed) === true && (hit.source === 'task' || (await succeeds(async () => (await files.readHead(hit.path, 1)) !== undefined)))) {
       shown.push(hit);
     }
   }
@@ -122,15 +154,60 @@ async function readableHits({ files }: KitReader, register: RecallTeam['register
 }
 
 /**
- * Which of `ids` the register still holds. The working set answers for a task active or finished recently; only for an
+ * The tasks a hit is about, or undefined when that cannot be told: a task's own id, and for a case record those it
+ * names, and those the newer record it is shown with names, as that one's path holds words of its title. A memory file
+ * or a skill names no task in a field, so it is about none.
+ */
+async function tasksOf(cases: RecallTeam['cases'], { source, path, supersededBy }: RecallHit): Promise<readonly string[] | undefined> {
+  switch (source) {
+    case 'task':
+      return [path];
+    case 'case': {
+      const named: string[] = [];
+      for (const record of [path, ...(supersededBy === undefined ? [] : [supersededBy])]) {
+        const tasks = await tasksNamedIn(cases, record);
+        if (tasks === undefined) {
+          return undefined;
+        }
+        named.push(...tasks);
+      }
+      return named;
+    }
+    case 'memory':
+    case 'skill':
+      return [];
+  }
+}
+
+/**
+ * The tasks the record at `path` names now, in its `tasks`, its title or its text; undefined when it does not read. It
+ * is read when the question is asked, as a copy in the index would be out of date once the record changes.
+ */
+async function tasksNamedIn(cases: RecallTeam['cases'], path: string): Promise<readonly string[] | undefined> {
+  const id = caseFileId(basename(path));
+  try {
+    const record = id === undefined ? undefined : await cases.read(id);
+    return record === undefined ? undefined : [...record.header.tasks, ...taskIdsIn(`${record.header.title}\n${record.body}`)];
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Those of `ids` the register still holds. The working set answers for a task active or finished recently; only for an
  * id it lacks is the whole history read, once, as its cost grows with every task the team ever wrote.
  */
-async function heldTasks(register: RecallTeam['register'], ids: readonly string[]): Promise<ReadonlySet<string>> {
-  const held = new Set<string>();
+async function heldTasks(register: RecallTeam['register'], ids: readonly string[]): Promise<ReadonlyMap<string, JudgedTask>> {
+  const held = new Map<string, JudgedTask>();
   const readFrom = (read: () => Promise<HeldTasks>): Promise<boolean> =>
     succeeds(async () => {
       const { state, retired } = await read();
-      ids.filter((id) => state.tasks.has(id)).forEach((id) => held.add(id));
+      for (const id of ids) {
+        const task = state.tasks.get(id);
+        if (task !== undefined) {
+          held.set(id, task);
+        }
+      }
       return retired === null;
     });
   if (ids.length > 0 && !(await readFrom(() => register.snapshot())) && ids.some((id) => !held.has(id))) {

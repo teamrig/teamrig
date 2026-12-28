@@ -3,6 +3,7 @@ import { plainLine, printable } from '../../core/printable.ts';
 import type { TimeZone } from '../../core/zone.ts';
 import type { RecallAnswer, RecallHit, RecallIndex } from '../../recall/recall-index.ts';
 import { onePositional, UsageError, type ParsedArgs } from '../args.ts';
+import { caseStoreOf } from '../case-draft.ts';
 import { recallAccessOf, type ReadableHits } from '../recall-access.ts';
 import { recallIndexOf, type RecallHome } from '../recall-index.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -30,7 +31,7 @@ export function recallWith(indexOf: (runtime: CliRuntime, team: RecallHome) => R
   return async (args, runtime) => {
     const question = questionOf(args);
     const team = await openTeam(runtime, question === undefined ? 'write' : 'read');
-    const access = await recallAccessOf(runtime, { team: team.paths.team, register: team.register }, args.flags.get('session'));
+    const access = await recallAccessOf(runtime, { team: team.paths.team, register: team.register, cases: caseStoreOf(runtime, team) }, args.flags.get('session'));
     const index = indexOf(runtime, team);
     if (question === undefined) {
       const { lines, code } = rebuildAnswer(await index.rebuild());
@@ -85,7 +86,8 @@ function answered(answer: RecallAnswer): Extract<RecallAnswer, { state: 'answere
 function answerLines({ hits, leftOut }: ReadableHits, builtAt: number, zone: TimeZone): readonly string[] {
   const built = dateOf(builtAt);
   const age = built === undefined ? 'the index does not say when it was built' : `the index was built ${zone.minute(built)}`;
-  const left = leftOut === 0 ? [] : [`${leftOut} ${leftOut === 1 ? 'hit' : 'hits'} left out: ${leftOut === 1 ? 'its source' : 'their sources'} can no longer be read`];
+  // One sentence for every reason, so that it never tells of a task the asker may not see.
+  const left = leftOut === 0 ? [] : [`${leftOut} ${leftOut === 1 ? 'hit' : 'hits'} left out`];
   if (hits.length === 0) {
     return [leftOut === 0 ? `Nothing the team wrote matches the question; ${age}.` : `None of the hits can be shown; ${age}.`, ...left];
   }

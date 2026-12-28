@@ -1,10 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { formatCaseFile } from '../../cases/record.ts';
 import { SecretShapes } from '../../core/secret-shapes.ts';
 import type { RecallDocument, SourceRead } from '../../recall/documents.ts';
 import type { RebuildReport, RecallAnswer, RecallIndex } from '../../recall/recall-index.ts';
 import { readable } from '../../slash/plan.ts';
+import { caseHeader } from '../../testing/case-records.ts';
 import { CliHarness, EVENTS_PATH, OVERSEEN_TEAM, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
 import { MemoryRecallIndex } from '../../testing/memory-recall-index.ts';
 import { caseDocument, readsOf, recallDocument } from '../../testing/recall-documents.ts';
@@ -21,10 +23,18 @@ function answering(answer: RecallAnswer): RecallIndex {
   return { rebuild: () => Promise.resolve({ state: 'busy' }), query: () => Promise.resolve(answer) };
 }
 
-/** A harness holding the file of each document, and the index built from them. */
+const recordPath = (id: string): string => join(TEAM_HOME, 'cases', `${id}-a-record.md`);
+
+/** A record's document at its place in the team's own folder, where the command reads the record itself. */
+function teamRecord(id: string, body: string, supersedes: readonly string[] = []): RecallDocument {
+  return { ...caseDocument(id, body, { supersedes }), path: recordPath(id) };
+}
+
+/** A harness holding the file of each document, a record as a record file, and the index built from them. */
 async function built(documents: readonly RecallDocument[], kit = new CliHarness()): Promise<{ kit: CliHarness; index: MemoryRecallIndex }> {
-  for (const { path, source, body } of documents) {
-    if (source !== 'task') await kit.files.write(path, body);
+  for (const { path, source, body, record } of documents) {
+    const header = record === undefined ? undefined : caseHeader({ id: record.id, title: 'A record', tasks: [], supersedes: record.supersedes });
+    if (source !== 'task') await kit.files.write(path, header === undefined ? body : formatCaseFile({ header, body }));
   }
   const index = new MemoryRecallIndex({ sources: () => Promise.resolve(readsOf(...documents)), secrets: new SecretShapes(), clock: kit.clock });
   assert.equal((await index.rebuild()).state, 'built');
@@ -80,10 +90,10 @@ describe('teamrig recall: a question', () => {
   });
 
   it('names the newer record of a replaced one', async () => {
-    const { kit, index } = await built([caseDocument('C1', 'The relay binds the loopback address.'), caseDocument('C2', 'Use a socket.', { supersedes: ['C1'] })]);
+    const { kit, index } = await built([teamRecord('C1', 'The relay binds the loopback address.'), teamRecord('C2', 'Use a socket.', ['C1'])]);
     const { stdout } = await ask(kit, index);
-    assert.equal(stdout[2], '1. score 1.00, case, 2030-01-07: /cases/C1.md');
-    assert.equal(stdout[3], '   replaced by a newer record: /cases/C2.md');
+    assert.equal(stdout[2], `1. score 1.00, case, 2030-01-07: ${recordPath('C1')}`);
+    assert.equal(stdout[3], `   replaced by a newer record: ${recordPath('C2')}`);
   });
 
   it("keeps a text that imitates the command's own lines inside its quote", async () => {
@@ -126,20 +136,34 @@ describe('teamrig recall: a question', () => {
     await kit.files.remove('/m/gone.md');
     const { stdout } = await ask(kit, index);
     assert.ok(!stdout.some((line) => line.includes('/m/gone.md')));
-    assert.equal(stdout.at(-1), '1 hit left out: its source can no longer be read');
+    assert.equal(stdout.at(-1), '1 hit left out');
     await kit.files.remove('/m/relay.md');
     assert.deepEqual((await ask(kit, index)).stdout, [
       'None of the hits can be shown; the index was built 2030-01-08 10:00 UTC.',
-      '2 hits left out: their sources can no longer be read',
+      '2 hits left out',
     ]);
+  });
+
+  it('shows a task kept off the tracker to its owner, and only the count to another session', async () => {
+    const kit = new CliHarness();
+    const added = await kit.run(['add', '--title', 'Bind the relay', '--description', 'what and why', '--priority', 'p2', '--owner', 'alpha', '--ref', 'local: not public yet', '--session', 'alpha']);
+    assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
+    const { index } = await built([recallDocument({ source: 'task', path: 'T1', title: 'T1 Bind the relay' })], kit);
+    assert.equal((await ask(kit, index)).stdout[2], '1. score 1.00, task, 2030-01-07: T1');
+    assert.deepEqual((await ask(kit, index, [QUESTION], 'bravo')).stdout, [
+      'None of the hits can be shown; the index was built 2030-01-08 10:00 UTC.',
+      '1 hit left out',
+    ]);
+    const json: unknown = JSON.parse((await ask(kit, index, [QUESTION, '--json'], 'bravo')).stdout[0] ?? '');
+    assert.deepEqual(json, { builtAt: '2030-01-08T10:00:00.000Z', leftOut: 1, hits: [] });
   });
 });
 
 describe('teamrig recall --json', () => {
   it('gives where each hit is and what it is, with none of its text', async () => {
     const { kit, index } = await built([
-      caseDocument('C1', 'The relay binds the loopback address.'),
-      caseDocument('C2', 'Use a socket.', { supersedes: ['C1'] }),
+      teamRecord('C1', 'The relay binds the loopback address.'),
+      teamRecord('C2', 'Use a socket.', ['C1']),
       recallDocument({ outside: true, at: 0 }),
     ]);
     const { stdout } = await ask(kit, index, [QUESTION, '--json']);
@@ -149,7 +173,7 @@ describe('teamrig recall --json', () => {
       builtAt: '2030-01-08T10:00:00.000Z',
       leftOut: 0,
       hits: [
-        { score: 1, source: 'case', path: '/cases/C1.md', outside: false, date: '2030-01-07T09:00:00.000Z', model: 'some-model', supersededBy: '/cases/C2.md' },
+        { score: 1, source: 'case', path: recordPath('C1'), outside: false, date: '2030-01-07T09:00:00.000Z', model: 'some-model', supersededBy: recordPath('C2') },
         { score: 1, source: 'memory', path: '/m/relay.md', outside: true, date: null, model: null, supersededBy: null },
       ],
     });
