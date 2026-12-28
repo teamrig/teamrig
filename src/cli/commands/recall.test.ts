@@ -30,16 +30,43 @@ function teamRecord(id: string, body: string, supersedes: readonly string[] = []
   return { ...caseDocument(id, body, { supersedes }), path: recordPath(id) };
 }
 
-/** A harness holding the file of each document, a record as a record file, and the index built from them. */
+/**
+ * A harness holding the file of each document, a record as a record file, and the index built from them, each document
+ * with the size its file has and written now, as a task's note is.
+ */
 async function built(documents: readonly RecallDocument[], kit = new CliHarness()): Promise<{ kit: CliHarness; index: MemoryRecallIndex }> {
-  for (const { path, source, body, record } of documents) {
+  const read: RecallDocument[] = [];
+  for (const document of documents) {
+    const { path, source, body, record } = document;
     const header = record === undefined ? undefined : caseHeader({ id: record.id, title: 'A record', tasks: [], supersedes: record.supersedes });
-    if (source !== 'task') await kit.files.write(path, header === undefined ? body : formatCaseFile({ header, body }));
+    const text = header === undefined ? body : formatCaseFile({ header, body });
+    if (source !== 'task') await kit.files.write(path, text);
+    read.push({ ...document, size: Buffer.byteLength(text), changedAt: kit.clock.now() });
   }
-  const index = new MemoryRecallIndex({ sources: () => Promise.resolve(readsOf(...documents)), secrets: new SecretShapes(), clock: kit.clock });
+  const index = new MemoryRecallIndex({ sources: () => Promise.resolve(readsOf(...read)), secrets: new SecretShapes(), clock: kit.clock });
   assert.equal((await index.rebuild()).state, 'built');
   return { kit, index };
 }
+
+/** The document of the task {@link withTask} adds. */
+const TASK = recallDocument({ source: 'task', path: 'T1', title: '' });
+
+/** A harness whose register holds one task of alpha's, its note the text of {@link TASK}. */
+async function withTask(...flags: readonly string[]): Promise<CliHarness> {
+  const kit = new CliHarness();
+  await done(kit, 'add', '--title', 'Bind the relay', '--description', 'what and why', '--priority', 'p2', '--owner', 'alpha', ...flags);
+  await done(kit, 'set', 'T1', '--status', 'in-progress', '--note', TASK.body);
+  return kit;
+}
+
+/** Runs a command as alpha and holds it to have worked. */
+async function done(kit: CliHarness, ...argv: readonly string[]): Promise<void> {
+  const { code, stdout, stderr } = await kit.run([...argv, '--session', 'alpha']);
+  assert.equal(code, EXIT.ok, [...stdout, ...stderr].join('\n'));
+}
+
+/** The one line about hits left out, whatever the reason. */
+const leftOutLine = (count: string): string => `${count} left out; to bring the index up to date: teamrig recall --rebuild`;
 
 /** The command on `index`, its line read by the CLI's own table; a refusal or a usage error comes as its text. */
 async function ask(kit: CliHarness, index: RecallIndex, words: readonly string[] = [QUESTION], session = 'alpha'): Promise<CliResult> {
@@ -82,9 +109,7 @@ describe('teamrig recall: a question', () => {
   });
 
   it('marks a hit with text the team did not write, and names a task by its id', async () => {
-    const kit = new CliHarness();
-    await kit.run(['add', '--title', 'Bind the relay', '--description', 'what and why', '--priority', 'p2', '--owner', 'alpha', '--session', 'alpha']);
-    const { index } = await built([recallDocument({ source: 'task', path: 'T1', title: 'T1 Bind the relay', outside: true })], kit);
+    const { kit, index } = await built([{ ...TASK, outside: true }], await withTask());
     const { stdout } = await ask(kit, index);
     assert.equal(stdout[2], '1. score 1.00, task, 2030-01-07, outside: T1');
   });
@@ -109,7 +134,7 @@ describe('teamrig recall: a question', () => {
     const kit = new CliHarness();
     const path = '/m/a\n1. score 9.00\u001b[2J\u202e.md';
     await kit.files.write(path, 'x');
-    const hit = { path, source: 'memory', outside: false, score: 1, lines: ['one\n2. two\u001b[2J', ''], context: { at: kit.clock.now() }, supersededBy: '/c/b\r.md' } as const;
+    const hit = { path, source: 'memory', outside: false, score: 1, lines: ['one\n2. two\u001b[2J', ''], context: { at: kit.clock.now() }, indexed: { size: 1, changedAt: kit.clock.now() }, supersededBy: '/c/b\r.md' } as const;
     const { stdout } = await ask(kit, answering({ state: 'answered', hits: [hit], builtAt: kit.clock.now() }));
     assert.deepEqual(stdout.slice(2), [
       '1. score 1.00, memory, 2030-01-08: /m/a\\n1. score 9.00\\x1b[2J\\u202e.md',
@@ -136,27 +161,37 @@ describe('teamrig recall: a question', () => {
     await kit.files.remove('/m/gone.md');
     const { stdout } = await ask(kit, index);
     assert.ok(!stdout.some((line) => line.includes('/m/gone.md')));
-    assert.equal(stdout.at(-1), '1 hit left out');
+    assert.equal(stdout.at(-1), leftOutLine('1 hit'));
     await kit.files.remove('/m/relay.md');
     assert.deepEqual((await ask(kit, index)).stdout, [
       'None of the hits can be shown; the index was built 2030-01-08 10:00 UTC.',
-      '2 hits left out',
+      leftOutLine('2 hits'),
     ]);
   });
 
-  it('shows a task kept off the tracker to its owner, and only the count to another session', async () => {
-    const kit = new CliHarness();
-    const added = await kit.run(['add', '--title', 'Bind the relay', '--description', 'what and why', '--priority', 'p2', '--owner', 'alpha', '--ref', 'local: not public yet', '--session', 'alpha']);
-    assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
-    const { index } = await built([recallDocument({ source: 'task', path: 'T1', title: 'T1 Bind the relay' })], kit);
-    assert.equal((await ask(kit, index)).stdout[2], '1. score 1.00, task, 2030-01-07: T1');
-    assert.deepEqual((await ask(kit, index, [QUESTION], 'bravo')).stdout, [
-      'None of the hits can be shown; the index was built 2030-01-08 10:00 UTC.',
-      '1 hit left out',
-    ]);
-    const json: unknown = JSON.parse((await ask(kit, index, [QUESTION, '--json'], 'bravo')).stdout[0] ?? '');
-    assert.deepEqual(json, { builtAt: '2030-01-08T10:00:00.000Z', leftOut: 1, hits: [] });
-  });
+  const KEPT_OFF = ['--ref', 'local: not public yet'];
+  const reasons: readonly { readonly name: string; readonly document?: RecallDocument; readonly flags?: readonly string[]; readonly session?: string; change(kit: CliHarness): Promise<unknown> }[] = [
+    { name: 'a file that is gone', document: recallDocument(), change: (kit) => kit.files.remove('/m/relay.md') },
+    { name: 'a file of another length', document: recallDocument(), change: (kit) => kit.files.write('/m/relay.md', 'The relay binds every address.') },
+    { name: 'a file written later with as many letters', document: recallDocument(), change: (kit) => { kit.clock.advance(1); return kit.files.write('/m/relay.md', 'The relay binds the localhost address'); } },
+    { name: 'a record written anew', document: teamRecord('C1', TASK.body), change: (kit) => kit.files.write(recordPath('C1'), formatCaseFile({ header: caseHeader({ id: 'C1', title: 'A record', tasks: [], supersedes: [] }), body: 'Use a socket.' })) },
+    { name: 'a task with another note', change: (kit) => done(kit, 'update', 'T1', '--note', 'The relay binds every address.') },
+    { name: 'a task with another title only', change: (kit) => { kit.clock.advance(1); return done(kit, 'update', 'T1', '--title', 'Bind it'); } },
+    { name: "another session's task kept off the tracker", flags: KEPT_OFF, session: 'bravo', change: () => Promise.resolve() },
+  ];
+  for (const { name, document = TASK, flags = [], session = 'alpha', change } of reasons) {
+    it(`shows a hit, then only the same sentence and count once it is ${name}`, async () => {
+      const { kit, index } = await built([document], await withTask(...flags));
+      assert.match((await ask(kit, index)).stdout[0] ?? '', /^1 hit, best first; /);
+      await change(kit);
+      assert.deepEqual((await ask(kit, index, [QUESTION], session)).stdout, [
+        'None of the hits can be shown; the index was built 2030-01-08 10:00 UTC.',
+        leftOutLine('1 hit'),
+      ]);
+      const json: unknown = JSON.parse((await ask(kit, index, [QUESTION, '--json'], session)).stdout[0] ?? '');
+      assert.deepEqual(json, { builtAt: '2030-01-08T10:00:00.000Z', leftOut: 1, hits: [] });
+    });
+  }
 });
 
 describe('teamrig recall --json', () => {
@@ -177,6 +212,12 @@ describe('teamrig recall --json', () => {
         { score: 1, source: 'memory', path: '/m/relay.md', outside: true, date: null, model: null, supersededBy: null },
       ],
     });
+  });
+
+  it('says when the index was built also when nothing matches', async () => {
+    const { kit, index } = await built([recallDocument()]);
+    const parsed: unknown = JSON.parse((await ask(kit, index, ['violet submarine', '--json'])).stdout[0] ?? '');
+    assert.deepEqual(parsed, { builtAt: '2030-01-08T10:00:00.000Z', leftOut: 0, hits: [] });
   });
 });
 
@@ -229,8 +270,9 @@ describe('teamrig recall --rebuild', () => {
 
   it('fails when the counts do not add up, and the index built before still answers', async () => {
     const kit = new CliHarness();
-    await kit.files.write('/m/relay.md', 'x');
-    let reads: readonly SourceRead[] = readsOf(recallDocument());
+    const relay = recallDocument({ changedAt: kit.clock.now() });
+    await kit.files.write(relay.path, relay.body);
+    let reads: readonly SourceRead[] = readsOf(relay);
     const index = new MemoryRecallIndex({ sources: () => Promise.resolve(reads), secrets: new SecretShapes(), clock: kit.clock });
     assert.equal((await ask(kit, index, ['--rebuild'])).code, EXIT.ok);
     reads = [{ source: 'memory', read: 3, documents: [recallDocument({ body: 'violet submarine' })], skipped: [] }];

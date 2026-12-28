@@ -102,6 +102,25 @@ describe('teamrig recall on a real disk', () => {
     assert.equal(recallActs(team.home).length, 1, 'the build is a write the log keeps, the question is none');
   });
 
+  it('shows a file or task that changed since the build only once the index is built anew', async () => {
+    const team = await diskTeam();
+    assert.equal((await team.run('add', '--title', 'Bind it', '--description', 'what and why', '--priority', 'p2', '--owner', 'alpha')).code, EXIT.ok);
+    const shown = async (): Promise<readonly boolean[]> => {
+      const { stdout } = await team.run('recall', 'which address does the relay bind, loopback?', '--json');
+      return [team.caseFile, team.memoryFile, team.skillFile, 'T1'].map((place) => stdout[0]?.includes(`"path": ${JSON.stringify(place)}`) === true);
+    };
+    assert.equal((await team.run('set', 'T1', '--status', 'in-progress', '--note', FACT)).code, EXIT.ok);
+    assert.equal((await team.run('recall', '--rebuild')).code, EXIT.ok);
+    assert.deepEqual(await shown(), [true, true, true, true]);
+    writeFileSync(team.memoryFile, `${FACT} So does its twin.\n`);
+    assert.equal((await team.run('update', 'T1', '--note', `${FACT} So does its twin.`)).code, EXIT.ok);
+    assert.deepEqual(await shown(), [true, false, true, false]);
+    // Each run of the harness counts its ids from the first again, so a second build would meet the first one's file.
+    rmSync(join(team.home, 'state', 'recall'), { recursive: true });
+    assert.equal((await team.run('recall', '--rebuild')).code, EXIT.ok);
+    assert.deepEqual(await shown(), [true, true, true, true]);
+  });
+
   it('builds nothing for a team that moved to another machine, whose index a question may still read', async () => {
     const team = await diskTeam({ moved: { to: 'office-pc', at: '2030-01-08T09:00:00.000Z' } });
     const { code, stdout } = await team.run('recall', '--rebuild');

@@ -14,7 +14,7 @@ import type { RegisterSnapshot } from '../register/snapshot.ts';
 import { descriptionOf, splitFrontmatter } from '../skills/lint.ts';
 import { SKILL_NAME, SkillDir } from '../skills/store.ts';
 import type { RecallDocument, SourceRead } from './documents.ts';
-import type { RecallSourceName, SkippedDocument } from './recall-index.ts';
+import type { RecallSourceName, SkippedDocument, SourceState } from './recall-index.ts';
 
 export interface SourceDeps {
   readonly files: Files;
@@ -43,6 +43,36 @@ const NO_RECORD = 'it does not read as a case record';
 /** Why a file the system would not give is skipped. */
 function unreadWhy(error: unknown): string {
   return `it could not be read (${errorCode(error) ?? errorMessage(error)})`;
+}
+
+/** The state a build gives a file that went away while it was read, so a later look finds it gone or changed. */
+const GONE: SourceState = { size: 0, changedAt: 0 };
+
+/**
+ * A file's state now, or undefined when none is there. A build takes it before it reads the text, so a write in
+ * between makes the document look changed, never up to date.
+ */
+export async function fileState(files: Pick<Files, 'size' | 'modifiedAt'>, path: string): Promise<SourceState | undefined> {
+  const size = await files.size(path);
+  const changedAt = await files.modifiedAt(path);
+  return size === undefined || changedAt === undefined ? undefined : { size, changedAt };
+}
+
+/** What recall reads of a task. */
+export type RecalledTask = Pick<Task, 'note' | 'evidence' | 'review' | 'updatedAt'>;
+
+/** What a session wrote on the task: its note, its evidence and a bug's review, never its title or description. */
+function taskBody(task: RecalledTask): string {
+  return [task.note, task.evidence, ...REVIEW_ORDER.map((part) => task.review[part])]
+    .filter((text): text is string => typeof text === 'string' && text.trim() !== '')
+    .join('\n');
+}
+
+/** A task's state: the size of its recalled text, and the time of its last event of any kind. */
+export function taskState(task: RecalledTask): SourceState {
+  const updatedAt = Date.parse(task.updatedAt);
+  // One event with a time that does not read must not keep the whole index from being built.
+  return { size: Buffer.byteLength(taskBody(task), 'utf8'), changedAt: Number.isFinite(updatedAt) ? updatedAt : 0 };
 }
 
 /** Every source of the team, read. The register's history is read once, for the tasks and for which an import wrote. */
@@ -90,6 +120,7 @@ async function readCases({ files, cases, paths }: SourceDeps, imported: Readonly
   for (const id of ids) {
     const path = join(paths.cases, names.find((name) => caseFileId(name) === id) ?? id);
     try {
+      const state = (await fileState(files, path)) ?? GONE;
       const record = await cases.read(id);
       if (record?.header.status !== 'confirmed') {
         if (listing !== undefined) {
@@ -107,8 +138,7 @@ async function readCases({ files, cases, paths }: SourceDeps, imported: Readonly
         body: header.areas.length === 0 ? body : `${body}\nAreas: ${header.areas.join(', ')}\n`,
         outside: QUOTED_LINE.test(body) || header.tasks.some((task) => imported.has(task)),
         at: header.at,
-        size: (await files.size(path)) ?? 0,
-        changedAt: (await files.modifiedAt(path)) ?? 0,
+        ...state,
         record: { id, kind: header.kind, model: header.context.model, supersedes: header.supersedes },
       });
     } catch (error) {
@@ -163,15 +193,14 @@ async function readNamed(files: Files, source: RecallSourceName, named: readonly
         skipped.push({ path, why: NOT_PLAIN });
         continue;
       }
+      const state = (await fileState(files, path)) ?? GONE;
       const text = await files.read(path);
       if (text === undefined) {
         skipped.push(...missing(path));
         continue;
       }
       const about = descriptionOf(splitFrontmatter(text).front);
-      const changedAt = (await files.modifiedAt(path)) ?? 0;
-      const size = (await files.size(path)) ?? 0;
-      documents.push({ source, path, title: about === null ? name : `${name}: ${about}`, body: text, outside: QUOTED_LINE.test(text), at: changedAt, size, changedAt });
+      documents.push({ source, path, title: about === null ? name : `${name}: ${about}`, body: text, outside: QUOTED_LINE.test(text), at: state.changedAt, ...state });
     } catch (error) {
       skipped.push({ path, why: unreadWhy(error) });
     }
@@ -179,20 +208,16 @@ async function readNamed(files: Files, source: RecallSourceName, named: readonly
   return { source, read: documents.length + skipped.length, documents, skipped };
 }
 
-/** The tasks a session wrote something on: its note, its evidence and a bug's review, never its title or description. */
+/** The tasks a session wrote something on. */
 function readTasks(tasks: readonly Task[]): SourceRead {
   const documents = tasks.flatMap((task): RecallDocument[] => {
-    const body = [task.note, task.evidence, ...REVIEW_ORDER.map((part) => task.review[part])]
-      .filter((text): text is string => typeof text === 'string' && text.trim() !== '')
-      .join('\n');
+    const body = taskBody(task);
     if (body === '') {
       return [];
     }
-    const updatedAt = Date.parse(task.updatedAt);
-    // One event with a time that does not read must not keep the whole index from being built.
-    const changedAt = Number.isFinite(updatedAt) ? updatedAt : 0;
+    const state = taskState(task);
     const outside = isImportSource(task.source) || QUOTED_LINE.test(body);
-    return [{ source: 'task', path: task.id, title: '', body, outside, at: changedAt, size: Buffer.byteLength(body, 'utf8'), changedAt }];
+    return [{ source: 'task', path: task.id, title: '', body, outside, at: state.changedAt, ...state }];
   });
   return { source: 'task', read: documents.length, documents, skipped: [] };
 }

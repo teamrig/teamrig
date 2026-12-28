@@ -41,7 +41,7 @@ export class MemoryRecallIndex implements RecallIndex {
     const { documents, records, builtAt } = this.built;
     const newest = newestRecords(records);
     const asked = wordsOf(text);
-    const hits = documents.flatMap(({ source, path, title, body, outside, at, record }): RecallHit[] => {
+    const hits = documents.flatMap(({ source, path, title, body, outside, at, size, changedAt, record }): RecallHit[] => {
       const held = wordsOf(`${title} ${body}`);
       const score = asked.size === 0 ? 0 : [...asked].filter((word) => held.has(word)).length / asked.size;
       if (score === 0 || score < minScore || (kinds !== undefined && (record === undefined || !kinds.includes(record.kind)))) {
@@ -54,6 +54,7 @@ export class MemoryRecallIndex implements RecallIndex {
         path, source, outside, score,
         lines: [lines[0] ?? '', lines[1] ?? ''],
         context: { at, ...(record === undefined ? {} : { model: record.model }) },
+        indexed: { size, changedAt },
         ...(supersededBy === undefined ? {} : { supersededBy }),
       }];
     });

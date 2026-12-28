@@ -86,8 +86,8 @@ function answered(answer: RecallAnswer): Extract<RecallAnswer, { state: 'answere
 function answerLines({ hits, leftOut }: ReadableHits, builtAt: number, zone: TimeZone): readonly string[] {
   const built = dateOf(builtAt);
   const age = built === undefined ? 'the index does not say when it was built' : `the index was built ${zone.minute(built)}`;
-  // One sentence for every reason, so that it never tells of a task the asker may not see.
-  const left = leftOut === 0 ? [] : [`${leftOut} ${leftOut === 1 ? 'hit' : 'hits'} left out`];
+  // One sentence for every reason, the build it names too, so that it never tells of a task the asker may not see.
+  const left = leftOut === 0 ? [] : [`${leftOut} ${leftOut === 1 ? 'hit' : 'hits'} left out; to bring the index up to date: ${REBUILD}`];
   if (hits.length === 0) {
     return [leftOut === 0 ? `Nothing the team wrote matches the question; ${age}.` : `None of the hits can be shown; ${age}.`, ...left];
   }

@@ -4,7 +4,8 @@ import { LeadTree } from '../config/lead-tree.ts';
 import type { ConfigIssue } from '../config/reader.ts';
 import { roleHolderOf } from '../config/roster.ts';
 import { ENV, KIT_NAME } from '../core/home.ts';
-import type { RecallHit } from '../recall/recall-index.ts';
+import type { RecallHit, SourceState } from '../recall/recall-index.ts';
+import { fileState, taskState, type RecalledTask } from '../recall/sources.ts';
 import type { Task } from '../register/fold.ts';
 import { isLocalRef, taskIdsIn } from '../register/model.ts';
 import { UsageError } from './args.ts';
@@ -13,8 +14,8 @@ import { sessionIdOf, type KitReader } from './kit.ts';
 import { RefusedError } from './runtime.ts';
 import { loadTree, type KitTree } from './tree.ts';
 
-/** What tells who may see a hit about a task. */
-type JudgedTask = Pick<Task, 'owner' | 'ref'>;
+/** What tells who may see a hit about a task, and whether its text is still the one the index holds. */
+type JudgedTask = Pick<Task, 'owner' | 'ref'> & RecalledTask;
 
 /** The tasks a read of the register holds; `retired` is null when that is every task it ever held. */
 interface HeldTasks {
@@ -40,8 +41,8 @@ export interface RecallAccess {
   /** The caller's id. */
   readonly session: string;
   /**
-   * Drops each hit whose source cannot be read now, or that is about a task kept off the tracker which this session may
-   * not see; call it on the few hits about to be shown, as it opens each file.
+   * Drops each hit whose source cannot be read now or changed since the index was built, and each about a task kept off
+   * the tracker which this session may not see; call it on the few hits about to be shown, as it opens each file.
    */
   readable(hits: readonly RecallHit[]): Promise<ReadableHits>;
 }
@@ -63,6 +64,10 @@ const REVIEWER_KEY = 'roles.securityReviewer';
  * and the leaders above it, and only the lead once the owner left the team. A caller with two names must be such a
  * session by both. This limits what recall brings up by itself and is no access control: `teamrig show` gives such a
  * task to any session of the team.
+ *
+ * A hit is shown only while its source is as the index took it in, so no text is recalled that its source no longer
+ * holds. A task counts as changed after any event on it, a new status too, as its time of change is all that moves
+ * when its note is put in other words of the same length.
  */
 export async function recallAccessOf(runtime: KitReader, { team, register, cases }: RecallTeam, flag: string | undefined): Promise<RecallAccess> {
   const variable = runtime.env[ENV.session]?.trim();
@@ -133,7 +138,7 @@ interface HitJudge extends Pick<RecallTeam, 'register' | 'cases'> {
   readonly maySee: (task: JudgedTask) => boolean;
 }
 
-/** The hits whose every task the register gives and `maySee` allows, and whose file opens. */
+/** The hits whose every task the register gives and `maySee` allows, and whose source is as the index took it in. */
 async function readableHits({ files }: KitReader, { register, cases, maySee }: HitJudge, hits: readonly RecallHit[]): Promise<ReadableHits> {
   const judged: { readonly hit: RecallHit; readonly tasks: readonly string[] | undefined }[] = [];
   for (const hit of hits) {
@@ -146,11 +151,24 @@ async function readableHits({ files }: KitReader, { register, cases, maySee }: H
   };
   const shown: RecallHit[] = [];
   for (const { hit, tasks } of judged) {
-    if (tasks?.every(allowed) === true && (hit.source === 'task' || (await succeeds(async () => (await files.readHead(hit.path, 1)) !== undefined)))) {
+    if (tasks?.every(allowed) === true && (await succeeds(async () => isAsIndexed(hit, await stateNow(files, held, hit))))) {
       shown.push(hit);
     }
   }
   return { hits: shown, leftOut: hits.length - shown.length };
+}
+
+/** The state of a hit's source now, read as a build reads it; undefined for one that is gone or does not open. */
+async function stateNow(files: KitReader['files'], held: ReadonlyMap<string, JudgedTask>, { source, path }: RecallHit): Promise<SourceState | undefined> {
+  if (source === 'task') {
+    const task = held.get(path);
+    return task === undefined ? undefined : taskState(task);
+  }
+  return (await files.readHead(path, 1)) === undefined ? undefined : fileState(files, path);
+}
+
+function isAsIndexed({ indexed }: RecallHit, now: SourceState | undefined): boolean {
+  return now !== undefined && now.size === indexed.size && now.changedAt === indexed.changedAt;
 }
 
 /**
