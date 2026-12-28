@@ -19,9 +19,25 @@ describe('textReadingOf', () => {
     assert.deepEqual(await flagsOf('see https://github.com/acme/other'), ['repository']);
   });
 
-  it('knows no package and no site as yet, so each one is flagged', async () => {
+  it('knows no package and no whole site, so each one is flagged', async () => {
     assert.deepEqual(await flagsOf('```\nnpm install left-helper\n```'), ['package']);
     assert.deepEqual(await flagsOf('see https://reset.example/tool'), ['link']);
+  });
+
+  it('knows each link a shipped AI CLI writes in what it posts, as it writes it and in no other form (T7901)', async () => {
+    const links = Object.values(await loadShippedHosts(hostDeps().run)).flatMap((host) => host.ownLinks ?? []);
+    assert.notEqual(links.length, 0);
+    for (const link of links) {
+      const { host, pathname } = new URL(link);
+      assert.deepEqual(await flagsOf(`Made with [the CLI](${link})`), [], link);
+      for (const other of [`${link}/more`, `${link}?to=x`, `${link}#x`, `https://dana@${host}${pathname}`, `https://${host}:8443${pathname}`, `https://${host}`, `https://${host}.reset.example${pathname}`]) {
+        assert.deepEqual(await flagsOf(`Made with [the CLI](${other})`), ['link'], other);
+      }
+    }
+  });
+
+  it('flags a page a person publishes on the site of an AI CLI (T7901)', async () => {
+    assert.deepEqual(await flagsOf('see https://claude.ai/public/artifacts/1f0c'), ['link']);
   });
 
   it("raises no flag for the footer another team's teamrig ends its posts with, and still flags any other comment", async () => {

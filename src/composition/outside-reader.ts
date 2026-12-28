@@ -13,10 +13,14 @@ import { GITHUB, OFFER_SITES } from './offer-sites.ts';
 /** teamrig's own repository, which the footer of every text teamrig posts links to, with its host. */
 const STAMP_REPOSITORY = STAMP_LINK.replace(/^https:\/\//u, '');
 
-/** What the team already uses: teamrig itself and, as its config tells, its own repositories; for now no package and no site. */
-function knownOf(repos: readonly string[]): Known {
+/**
+ * What the team already uses: teamrig itself and, as its config tells, its own repositories, with the links an AI CLI
+ * writes in what it posts (`links`), each known only whole, as the CLI writes it; for now no package and no site.
+ */
+function knownOf(repos: readonly string[], links: readonly string[]): Known {
   const names = new Set([STAMP_REPOSITORY, ...repos.map((repo) => `${GITHUB}/${repo}`)].map((name) => name.toLowerCase()));
-  return { repository: (name) => names.has(name), package: () => false, link: () => false };
+  const ownLinks = new Set(links);
+  return { repository: (name) => names.has(name), package: () => false, link: (url) => ownLinks.has(url.href) };
 }
 
 /**
@@ -33,6 +37,8 @@ function stampCommentsOf(text: string): ReadonlySet<string> {
 
 /** How a command reads the texts of an issue it shows, by the team's config and the AI CLIs teamrig ships with. */
 export function textReadingOf({ github }: { readonly github: Pick<KitConfig['github'], 'owners' | 'repos'> }, hosts: ShippedHosts): TextReading {
-  const assistants = Object.values(hosts).map((host) => host.name);
-  return { read: outsideReader(textScreen(OFFER_SITES, assistants)), team: ourLogins(github), known: knownOf(github.repos), ownComments: stampCommentsOf };
+  const shipped = Object.values(hosts);
+  const assistants = shipped.map((host) => host.name);
+  const links = shipped.flatMap((host) => host.ownLinks ?? []);
+  return { read: outsideReader(textScreen(OFFER_SITES, assistants)), team: ourLogins(github), known: knownOf(github.repos, links), ownComments: stampCommentsOf };
 }

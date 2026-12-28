@@ -50,6 +50,32 @@ describe('a host declaration', () => {
     }
     assert.deepEqual(hostDeclarationProblems(hostDeclarationData({ repoGlobs: ['SOME.md', '**/.some/**'] })), []);
   });
+
+  it('may name the links its tool writes, each one whole page and never a site (T7901)', () => {
+    const problem = 'its ownLinks must be whole https links, each with a path and no user name, port, query or fragment';
+    const page = 'https://some.example/cli';
+    for (const ownLinks of [
+      page,
+      [1],
+      [page, 'some.example/cli'],
+      ['http://some.example/cli'],
+      ['https://some.example'],
+      ['https://some.example/'],
+      ['https://dana@localhost/cli'],
+      ['https://some.example:8443/cli'],
+      ['https://some.example/cli?'],
+      ['https://some.example/cli?from=pr'],
+      ['https://some.example/cli#top'],
+      ['https://SOME.example/cli'],
+      ['https://some.example/x/../cli'],
+    ]) {
+      const data = hostDeclarationData({ ownLinks });
+      assert.deepEqual(hostDeclarationProblems(data), [problem], JSON.stringify(ownLinks));
+      assert.equal(isHostDeclaration(data), false, JSON.stringify(ownLinks));
+    }
+    assert.deepEqual(hostDeclarationProblems(hostDeclarationData({ ownLinks: [page] })), []);
+    assert.deepEqual(hostDeclarationProblems(hostDeclarationData({ ownLinks: [] })), []);
+  });
 });
 
 describe('defineHost', () => {

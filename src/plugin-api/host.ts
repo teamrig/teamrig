@@ -19,6 +19,12 @@ export interface HostDeclaration extends AdapterDeclaration<'host'> {
    * names them: an empty list when it has none.
    */
   readonly repoGlobs: readonly string[];
+  /**
+   * The links the tool itself puts in what it posts, such as the line it ends a pull request with: each a whole https
+   * link, known only as it stands here, so outside text that holds one raises no flag for it (T7901). Never a page a
+   * person may publish. Left out when the tool is known to write none.
+   */
+  readonly ownLinks?: readonly string[];
 }
 
 /** What the loader hands a host adapter to build its ports from: nothing else of teamrig reaches it. */
@@ -77,8 +83,28 @@ function repoGlobProblems(value: unknown): readonly string[] {
   return !isRecord(value) || isStringArray(value['repoGlobs']) ? [] : ['its repoGlobs must be review globs, an empty list when it has none'];
 }
 
+/**
+ * Whether `link` is one whole page over https, as a URL parser writes it: no user name, port, query or fragment, and a
+ * path of its own, so a host cannot declare a whole site known.
+ */
+function isWholePage(link: string): boolean {
+  if (!URL.canParse(link)) {
+    return false;
+  }
+  const { hostname, pathname } = new URL(link);
+  return pathname !== '/' && link === `https://${hostname}${pathname}`;
+}
+
+/** What is wrong with the links a host declares as its own; a declaration that is no object is told so elsewhere. */
+function ownLinkProblems(value: unknown): readonly string[] {
+  const links = isRecord(value) ? value['ownLinks'] : undefined;
+  return links === undefined || (isStringArray(links) && links.every(isWholePage))
+    ? []
+    : ['its ownLinks must be whole https links, each with a path and no user name, port, query or fragment'];
+}
+
 export function hostDeclarationProblems(value: unknown): readonly string[] {
-  return [...declarationProblems('host', value), ...sessionVariableProblems(value), ...repoGlobProblems(value)];
+  return [...declarationProblems('host', value), ...sessionVariableProblems(value), ...repoGlobProblems(value), ...ownLinkProblems(value)];
 }
 
 export function isHostDeclaration(value: unknown): value is HostDeclaration {
