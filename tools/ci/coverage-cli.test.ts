@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ENV } from '../../src/core/home.ts';
-import { NO_COVERAGE_REPORT, runDirPrefix } from './coverage.ts';
+import { COVERAGE_USAGE, NO_COVERAGE_REPORT, runDirPrefix } from './coverage.ts';
 
 const CLI = fileURLToPath(new URL('./coverage-cli.ts', import.meta.url));
 
@@ -76,7 +76,7 @@ describe('coverage-cli', () => {
   it('exits 2 on an unknown option before it runs anything', () => {
     const result = spawnSync(process.execPath, [CLI, '--fix'], { cwd: tmpdir(), encoding: 'utf8' });
     assert.equal(result.status, 2, result.stdout);
-    assert.equal(result.stderr, 'coverage: unknown option --fix (usage: coverage-cli.ts [--root <repo>] [--alone])\n');
+    assert.equal(result.stderr, `coverage: unknown option --fix (usage: ${COVERAGE_USAGE})\n`);
   });
 
   it('fails a new file that no test loads, before it is committed', () => {
