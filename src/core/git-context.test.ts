@@ -67,6 +67,41 @@ describe('gitContextProblem', () => {
     assert.match(problem([ONE_HELPER], ASK, { git_ssl_no_verify: '' }) ?? '', /GIT_SSL_NO_VERIFY is set/u);
   });
 
+  it('refuses a git that traces, naming the variable in any case and never its value', () => {
+    const traced: readonly (readonly [name: string, value: string])[] = [
+      ['GIT_TRACE', '1'],
+      ['GIT_TRACE', '/tmp/hidden.log'],
+      ['git_trace_curl', 'true'],
+      ['GIT_TRACE_PACKET', '2'],
+      ['GIT_TRACE2', 'hidden'],
+      ['GIT_TRACE2_EVENT', '/tmp/hidden'],
+      // git traces the transfer for any value of this one.
+      ['GIT_CURL_VERBOSE', '1'],
+      ['GIT_CURL_VERBOSE', '0'],
+      ['GIT_CURL_VERBOSE', ''],
+      ['GIT_TRACE_REDACT', '0'],
+      ['GIT_TRACE_REDACT', 'false'],
+      ['GIT_TRACE_REDACT', ''],
+    ];
+    for (const [name, value] of traced) {
+      const why = problem([ONE_HELPER], ASK, { [name]: value }) ?? '';
+      assert.ok(why.startsWith(`${name.toUpperCase()} is set so that git may write the key to a trace`), `${name}=${value}: ${why}`);
+      assert.doesNotMatch(why, /hidden/u, name);
+    }
+  });
+
+  it('finds none with each trace off, or with what git hands a helper while its config sets a trace2 target', () => {
+    for (const env of [
+      { GIT_TRACE: '', GIT_TRACE_CURL: '0', GIT_TRACE2: 'False' },
+      { GIT_TRACE_REDACT: '1' },
+      { GIT_TRACE: undefined, GIT_CURL_VERBOSE: undefined },
+      { GIT_TRACE2_PARENT_SID: '20261228T104400Z-H1-P1', GIT_TRACE2_PARENT_NAME: 'fetch' },
+      { GIT_TRACER: '1', MY_GIT_TRACE: '1' },
+    ]) {
+      assert.equal(problem([ONE_HELPER], ASK, env), undefined, JSON.stringify(env));
+    }
+  });
+
   it('refuses settings it cannot read, and a request with no https or plain host', () => {
     assert.match(gitContextProblem(ASK, { settings: undefined, env: {} }) ?? '', /could not be read/u);
     assert.match(gitContextProblem(ASK, { settings: 'local', env: {} }) ?? '', /could not be read/u);

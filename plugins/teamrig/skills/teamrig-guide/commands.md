@@ -10503,8 +10503,10 @@ request git itself never writes (a carriage return, an unknown key, a key given 
 reason on standard error, so git asks no later helper and no prompt. So does a git that does not run it in a plain
 context: a setting given with `-c` or in the environment (but `core.fsmonitor=false`, `core.quotePath` and
 `advice.*`), more or fewer than one credential helper for the host, `GIT_SSL_NO_VERIFY` set, an `http.sslVerify`
-that is not true, or a config git cannot list. `store` and `erase` keep and change nothing: only teamrig saves the
-keys. Exit 0 for each of them; any other word is a usage error, exit 64.
+that is not true, a git trace on in the environment (`GIT_TRACE`, any `GIT_TRACE_*` or `GIT_TRACE2*` not empty, `0` or
+`false`, `GIT_CURL_VERBOSE` with any value, or `GIT_TRACE_REDACT` off), or a config git cannot list. `store` and
+`erase` keep and change nothing: only teamrig saves the keys. Exit 0 for each of them; any other word is a usage
+error, exit 64.
 
 Flags: none.
 

@@ -2,7 +2,7 @@ import type { CredentialAsk } from './git-credential.ts';
 
 /**
  * Whether git runs a credential helper in a plain context: no command-line config beyond a few harmless settings, one
- * helper for the URL, and TLS checks on. Provider-neutral and pure: the caller reads git's effective settings
+ * helper for the URL, TLS checks on, and no trace. Provider-neutral and pure: the caller reads git's effective settings
  * ({@link effectiveGitSettings} in git-run.ts) and its environment, and gives no key when a reason comes back.
  */
 
@@ -145,6 +145,38 @@ function helperCount(settings: readonly GitSetting[], target: PlainUrl): number 
 /** The variable that turns git's TLS check off by being there, whatever its value. */
 const NO_VERIFY = 'GIT_SSL_NO_VERIFY';
 
+/** A variable that starts a git trace or shapes one, such as `GIT_TRACE`, `GIT_TRACE_CURL` or `GIT_TRACE2_EVENT`. */
+const TRACE_VARIABLE = /^GIT_TRACE2?(?:_\w*)?$/u;
+/** What git itself hands each program it starts while a trace2 target is on, in its config too: they start no trace. */
+const TRACE_PARENTS: ReadonlySet<string> = new Set(['GIT_TRACE2_PARENT_SID', 'GIT_TRACE2_PARENT_NAME']);
+/** The values git reads as no trace; any other names a target, or is one git does not know. */
+const TRACE_OFF: ReadonlySet<string> = new Set(['', '0', 'false']);
+/** Keeps credentials out of a trace unless it is turned off. */
+const TRACE_REDACT = 'GIT_TRACE_REDACT';
+/** Traces the transfer by being there: git reads no value of it, an empty one and `0` included. */
+const CURL_VERBOSE = 'GIT_CURL_VERBOSE';
+
+function mayTrace(name: string, value: string): boolean {
+  if (name === CURL_VERBOSE) {
+    return true;
+  }
+  if (name === TRACE_REDACT) {
+    return !isClearlyTrue(value);
+  }
+  return TRACE_VARIABLE.test(name) && !TRACE_PARENTS.has(name) && !TRACE_OFF.has(value.toLowerCase());
+}
+
+/** The first variable of `env` with which git may write what it sends to a trace, its name in capitals. */
+function traceVariable(env: GitContext['env']): string | undefined {
+  for (const [key, value] of Object.entries(env)) {
+    const name = key.toUpperCase();
+    if (value !== undefined && mayTrace(name, value)) {
+      return name;
+    }
+  }
+  return undefined;
+}
+
 /** Why a helper must give git no key for `ask` in this context, or undefined when the context is plain. */
 export function gitContextProblem(ask: CredentialAsk, context: GitContext): string | undefined {
   if (ask.protocol !== 'https') {
@@ -156,6 +188,10 @@ export function gitContextProblem(ask: CredentialAsk, context: GitContext): stri
   }
   if (Object.entries(context.env).some(([name, value]) => name.toUpperCase() === NO_VERIFY && value !== undefined)) {
     return `${NO_VERIFY} is set, which turns git's TLS check off: unset it`;
+  }
+  const traced = traceVariable(context.env);
+  if (traced !== undefined) {
+    return `${traced} is set so that git may write the key to a trace: unset it`;
   }
   const settings = context.settings === undefined ? undefined : parseGitSettings(context.settings);
   if (settings === undefined) {
