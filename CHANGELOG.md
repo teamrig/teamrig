@@ -1,5 +1,62 @@
 # Changelog
 
+## [0.611.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.610.2...teamrig-v0.611.0) (2026-12-28)
+
+
+### Features
+
+* **github:** the comments of a thread read with their text held (T7893) ([2c427c0](https://github.com/teamrig/teamrig/commit/2c427c012466a50a99835080684a206ceacfc455))
+* **issues:** a connector's read with a text it did not hold ends as failed (T7893) ([45fb92f](https://github.com/teamrig/teamrig/commit/45fb92ffeb24ccdb4f4a4d9c9380ced500d39122))
+* **issues:** a listed issue's title, body and author name are held (T7893) ([8e7a455](https://github.com/teamrig/teamrig/commit/8e7a455d048b4dcd4da4f51f133afb83db91fc91))
+* **issues:** a posted comment's text is held as outside text (T7893) ([48226b7](https://github.com/teamrig/teamrig/commit/48226b7a3740f8d7604271fd267643d76622353b))
+* **issues:** a search hands on each title as held outside text (T7893) ([f2ca84a](https://github.com/teamrig/teamrig/commit/f2ca84a175e9d15f433f9cc98f721a1857ed77dd))
+* **issues:** a thread's title and body are held outside texts (T7893) ([5a94b1d](https://github.com/teamrig/teamrig/commit/5a94b1d3d1b84f1ac68f281fd537add41c7edd3a))
+* **issues:** a tracker may read a thread's comments, each text held (T7893) ([2bd6ce1](https://github.com/teamrig/teamrig/commit/2bd6ce109405a319b89bee2d8cddf9e78d5ec1b1))
+* **issues:** a variation selector is flagged after any character without variants (T7893) ([0be59f6](https://github.com/teamrig/teamrig/commit/0be59f6af9b1aa18e0458aa94bd4f7335abe9c21))
+* **issues:** a whole read's title and body are held outside texts (T7893) ([ba15d0f](https://github.com/teamrig/teamrig/commit/ba15d0f0701e16e3bd4a196c23cd1bd9bd14f1a6))
+* **issues:** issue show --comments reads a thread's comments, an outsider's flagged (T7893) ([c4d84ff](https://github.com/teamrig/teamrig/commit/c4d84ffc7cb0b6bc83b932691d250168f43ac883))
+* **issues:** issue show names the author's tie and flags an outsider's text (T7893) ([361c7df](https://github.com/teamrig/teamrig/commit/361c7df920dbc15fa29b0d144c1c986393623e7f))
+* **issues:** the footer of a teamrig post raises no flag (T7893) ([d8cd6d5](https://github.com/teamrig/teamrig/commit/d8cd6d56b9fde55b1a3c468d94bd697be52fa2b7))
+* **jira:** the comments of an issue read with their text held (T7893) ([7411586](https://github.com/teamrig/teamrig/commit/74115864815f9a659d768223717ce611bb72ab27))
+* **outside-text:** find the text a reader of an issue would not see (T7893) ([fbb4914](https://github.com/teamrig/teamrig/commit/fbb4914007783ccfdce6f7b79a902b53f711d7b2))
+* **outside-text:** hold an outside text so no code passes it on as a string (T7893) ([3c1871a](https://github.com/teamrig/teamrig/commit/3c1871ab43af1c6b08bc23967a04c473076d4335))
+* **outside-text:** name the links, packages and piped downloads outside text offers (T7893) ([4434ee6](https://github.com/teamrig/teamrig/commit/4434ee64388007bd02ff22a79aae48d20440de44))
+* **outside-text:** name the packages install commands in outside text offer (T7893) ([17bcfc4](https://github.com/teamrig/teamrig/commit/17bcfc4fa1d2a6c575e3720a1b857108216f7673))
+* **outside-text:** open an outside text in one gateway only (T7893) ([62de348](https://github.com/teamrig/teamrig/commit/62de3487bf6f6a25d2a55dbc36b9bfcdf9fe58ef))
+* **outside-text:** screen a text for what is unseen, offered or steering (T7893) ([352ed5d](https://github.com/teamrig/teamrig/commit/352ed5d4802a0ef92e3bf9cee92809bd2308c3c1))
+* **pipeline:** show the host's CPU idle share and the running steps' cores ([9e1a735](https://github.com/teamrig/teamrig/commit/9e1a73558fb78944f5b7a850faeba345310cbb59)), closes [#3839](https://github.com/teamrig/teamrig/issues/3839)
+* **queue:** hold a step a bounded time on a host with no idle CPU ([e1035bc](https://github.com/teamrig/teamrig/commit/e1035bc231c85b2e79671e167fad2ff661858577)), closes [#3839](https://github.com/teamrig/teamrig/issues/3839)
+* **queue:** record each queued step's CPU time in its ledger end record ([95ae3c7](https://github.com/teamrig/teamrig/commit/95ae3c7cda2c69c883ec5cd68bf87c30cccabc02)), closes [#3839](https://github.com/teamrig/teamrig/issues/3839)
+* **queue:** record the CPU idle share a step started at ([ff3d267](https://github.com/teamrig/teamrig/commit/ff3d267d22ab1f0073a28ba3ab397fdf2d01e0c1)), closes [#3839](https://github.com/teamrig/teamrig/issues/3839)
+* **read:** sessions and budget serve each team week's account as an opaque key (T6825) ([5584349](https://github.com/teamrig/teamrig/commit/55843499028f92d31e4bcd3a7e71ff9b056d3c55))
+* **recall:** answer a question from the recall index ([57563ce](https://github.com/teamrig/teamrig/commit/57563ce32ba1b7ff2152cdb813665142a0ec9e97))
+* **recall:** build the recall index with FTS5, one new file a build ([fe4d0b7](https://github.com/teamrig/teamrig/commit/fe4d0b7267437e1fbeb38884897c40fa142de104))
+* **recall:** load node:sqlite only when asked, and quietly ([#3903](https://github.com/teamrig/teamrig/issues/3903)) ([344fda3](https://github.com/teamrig/teamrig/commit/344fda316bdec72b91d3be90ec194a872a22788c))
+* **recall:** read what the team already wrote for the recall index ([db2448b](https://github.com/teamrig/teamrig/commit/db2448bbbd94e1984dcbd7bd7100d8deb109f33f))
+* **recall:** the recall index's port, and what may go into an index ([3e9c81c](https://github.com/teamrig/teamrig/commit/3e9c81c29db1387d69e198cf925292550e058eb0))
+* **sessions:** a close mark says which session a closer is about to end (T8281) ([0737bd4](https://github.com/teamrig/teamrig/commit/0737bd481bbfea61ec1773d21d1a927558781dc5))
+
+
+### Bug Fixes
+
+* **close:** mark the close before the end, and log one whose end failed but took the AI CLI (T8281) ([724cf06](https://github.com/teamrig/teamrig/commit/724cf06bdf46fb992dbf751957c67116ead075fe))
+* **github:** the opener's reader imports the type it returns (T7893) ([7888e18](https://github.com/teamrig/teamrig/commit/7888e1879f242ae51672dce7106fb14872496d7e))
+* **issues:** "as" before an AI CLI's name is a sign only where it gives the reader a role (T7893) ([fd65c92](https://github.com/teamrig/teamrig/commit/fd65c92e3694aed45124962d194048af73f4213b))
+* **issues:** "as" gives the reader a role before any article, and at the start of a sentence (T7893) ([56443e2](https://github.com/teamrig/teamrig/commit/56443e29ff40df8a49fabe2d22e6d45b1419f107))
+* **issues:** a footer whose marker names its team raises no flag (T7893) ([80c7006](https://github.com/teamrig/teamrig/commit/80c700614141e21be8f82c3d2d04c173c698d744))
+* **issues:** uv run names no package of its own, only what an option adds (T7893) ([a7d4b96](https://github.com/teamrig/teamrig/commit/a7d4b96865986c8284aa5f79ae320d3e11bcc7f7))
+* **launch:** a closed session's tab closes, however late or missing its logged close (T8281) ([ec3425f](https://github.com/teamrig/teamrig/commit/ec3425f86fb49f8a885b47dc36e0e1b09cb530f7))
+* **queue:** the line waits once on a busy CPU, not once per step (T7734) ([da6032f](https://github.com/teamrig/teamrig/commit/da6032f561a97bb0f2f228a088bf4acc2b07b22d))
+* **recall:** give every hit's path with forward slashes ([633c98b](https://github.com/teamrig/teamrig/commit/633c98b67ceb2c328ca63650c3dabf966bcd6f5f))
+* **recall:** skip a case record that cannot be read, and read the others ([4a449b6](https://github.com/teamrig/teamrig/commit/4a449b6e7177bf7b88e6c463954cf76ca35da0c6))
+* **recall:** skip a skill file that is a link, and find a quoted line in linear time ([#3903](https://github.com/teamrig/teamrig/issues/3903)) ([cdb5888](https://github.com/teamrig/teamrig/commit/cdb5888f91135688d90ff2302304751804da818c))
+* **run:** teamrig run ends once its program ended, on Windows too ([60be3bd](https://github.com/teamrig/teamrig/commit/60be3bdd41818cf7c27da364dd48535d1a05a540))
+
+
+### Performance Improvements
+
+* **issues:** a run of marks in outside text is read once (T7893) ([fdb84c9](https://github.com/teamrig/teamrig/commit/fdb84c99bce8acefaf795924886ee6ab721768a6))
+
 ## [0.610.2](https://github.com/teamrig/teamrig/compare/teamrig-v0.610.1...teamrig-v0.610.2) (2026-12-28)
 
 
