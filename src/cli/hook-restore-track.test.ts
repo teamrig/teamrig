@@ -898,16 +898,16 @@ describe('hook restore-track: the launcher refresh', () => {
     const folder = new RecordingPrivateFolder(
       (path) => ({ kind: 'tightened', path, from: 0o755 }),
       async () => {
-        logAtEnsure.push(await kit.files.read(restoreLogPath(KIT)));
+        logAtEnsure.push(await kit.files.read(restoreLogPath(DEFAULT_KIT)));
       },
     );
-    const before = (await kit.files.read(restoreLogPath(KIT))) ?? '';
+    const before = (await kit.files.read(restoreLogPath(DEFAULT_KIT))) ?? '';
     const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, platform: 'win32', privateFolder: folder });
     assert.deepEqual([result.code, result.stderr], [0, []]);
-    assert.deepEqual(folder.ensured, [KIT]);
+    assert.deepEqual(folder.ensured, [DEFAULT_KIT]);
     assert.deepEqual(logAtEnsure.map((log) => log ?? ''), [before], 'the session start wrote no restore log line before the kit home was private');
-    const log = (await kit.files.read(restoreLogPath(KIT))) ?? '';
-    assert.ok(log.includes(` kit: tightened the kit home ${KIT} from 755 to 700, so only your account reads it\n`), log);
+    const log = (await kit.files.read(restoreLogPath(DEFAULT_KIT))) ?? '';
+    assert.ok(log.includes(` kit: tightened the kit home ${DEFAULT_KIT} from 755 to 700, so only your account reads it\n`), log);
   });
 
   it('logs nothing about a kit home already private (T7239)', async () => {
@@ -915,8 +915,8 @@ describe('hook restore-track: the launcher refresh', () => {
     const folder = new RecordingPrivateFolder((path) => ({ kind: 'private', path }));
     const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, platform: 'win32', privateFolder: folder });
     assert.deepEqual([result.code, result.stderr], [0, []]);
-    assert.deepEqual(folder.ensured, [KIT]);
-    assert.ok(!((await kit.files.read(restoreLogPath(KIT))) ?? '').includes('the kit home'));
+    assert.deepEqual(folder.ensured, [DEFAULT_KIT]);
+    assert.ok(!((await kit.files.read(restoreLogPath(DEFAULT_KIT))) ?? '').includes('the kit home'));
   });
 
   it('keeps the folder off the PATH while no intact version is current, writes no record, and a later start adds it (T5842)', async () => {
