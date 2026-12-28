@@ -244,6 +244,12 @@ export interface CliRuntime {
   readonly cmdShimLine?: string | undefined;
   /** Told how long a guard may take to answer (limitGuardAnswer, hook-guard-load.ts); undefined outside the guard entry. */
   readonly guardLimit?: ((ms: number) => void) | undefined;
+  /**
+   * Set only in a hook run a resident teamrig (`teamrig serve`) answers, whose output may reach no one: its client may
+   * have given up and run the hook itself. A hook about to record what it shows calls this in place of showing and
+   * recording it, and the client then runs the hook in its own process (hook-asked-lines.ts).
+   */
+  readonly handBack?: (() => void) | undefined;
   /** All of stdin, for hooks, which Claude Code feeds one JSON object. */
   readStdin(): Promise<string>;
   /**

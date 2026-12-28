@@ -24,7 +24,9 @@ import { fileLockOf } from '../file-locks.ts';
  * whose prompt quotes it: the lines here would leave it out. `deliver` hands the lines to the host, and only then are
  * they recorded as shown and their asks taken: a run the host cuts before that shows its lines again and never loses
  * them (#4003). It is not called when no ask is due, at a helper's tool end, outside a
- * team session or with `wake.enabled` false, which posts no asks.
+ * team session or with `wake.enabled` false, which posts no asks. Nor is it in a run a resident teamrig answers, where
+ * no hand-over is seen: with an ask due, that run records and takes nothing and hands the hook back to its client
+ * (`runtime.handBack`), whose own run shows the lines.
  */
 export async function deliverAskedLines(runtime: CliRuntime, event: HookEvent, deliver: (text: string) => void): Promise<void> {
   // A helper's tool call carries the helper's id; its context is not the session's.
@@ -62,6 +64,11 @@ export async function deliverAskedLines(runtime: CliRuntime, event: HookEvent, d
       const found = await look();
       if (found.asks.length === 0) {
         await asks.remove(id, found.spent);
+        return;
+      }
+      // Asked here, not at the first look: an ask that falls due between the two looks is handed back too.
+      if (runtime.handBack !== undefined) {
+        runtime.handBack();
         return;
       }
       const injection = await injectionFor(inbox, { area: id, hostSession: tab, now: new Date(clock.now()), zone: teamZone(config, runtime), command: KIT_NAME });

@@ -73,6 +73,21 @@ function asksOf(kit: CliHarness): Promise<readonly unknown[]> {
   return new WakeAsks(kit.files, ASKS).read('alpha');
 }
 
+/** A tool end as a resident teamrig runs it: how often it handed the hook back, and the lines it would have shown. */
+async function servedToolEnd(kit: CliHarness): Promise<{ readonly handedBack: number; readonly lines: string | undefined }> {
+  const stdout: string[] = [];
+  let handedBack = 0;
+  const runtime = kit.runtime({ stdin: BASH_END, env: TITLE_ON }, { stdout: (line) => stdout.push(line), stderr: () => undefined });
+  const code = await runCli(['hook', 'tool-end'], {
+    ...runtime,
+    handBack: () => {
+      handedBack += 1;
+    },
+  });
+  assert.equal(code, EXIT.ok);
+  return { handedBack, lines: linesOf({ code: EXIT.ok, stdout, stderr: [] })?.lines };
+}
+
 const PROMPT = JSON.stringify({ cwd: APP, session_id: CLAUDE_SESSION });
 const LINE = /^INBOX alpha, new in .*\n- 2030-01-08 10:00 UTC bravo: the api is ready$/;
 
@@ -229,6 +244,23 @@ describe('hook tool-end: a busy session sees its --wake now lines', () => {
     assert.match(linesOf(first)?.lines ?? '', LINE);
     assert.deepEqual(await asksOf(kit), [], 'a record that keeps failing does not repeat them at every tool end');
     assert.match(titledPromptOf(await kit.run(['hook', 'inbox-reminder'], { stdin: PROMPT })).context ?? '', LINE);
+  });
+
+  it('hands a run a resident teamrig answers back to its client while an ask is due, recording nothing, so the client shows the lines (T8057)', async () => {
+    const kit = await alphaWithLine(true);
+    const served = await servedToolEnd(kit);
+    assert.deepEqual([served.handedBack, served.lines], [1, undefined]);
+    assert.equal((await asksOf(kit)).length, 1, 'the ask waits for the run whose output the session gets');
+    assert.match(linesOf(await kit.run(['hook', 'tool-end'], { stdin: BASH_END, env: TITLE_ON }))?.lines ?? '', LINE);
+    assert.deepEqual(await asksOf(kit), []);
+  });
+
+  it('answers a run a resident teamrig runs itself when no ask is due, and takes the spent ones', async () => {
+    const kit = await alphaWithLine(false);
+    assert.equal((await servedToolEnd(kit)).handedBack, 0);
+    await kit.files.write(join(ASKS, 'alpha', '1-0.json'), 'not an ask');
+    assert.equal((await servedToolEnd(kit)).handedBack, 0);
+    assert.deepEqual(await asksOf(kit), []);
   });
 
   it('still titles the tab when reading the asks fails', async () => {

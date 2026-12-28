@@ -88,6 +88,8 @@ export interface NodeEntry {
   readonly readStdin: () => Promise<string>;
   /** Told how long a guard may take to answer, once it has read the team's config; only the guard entry's runs set it (T7817). */
   readonly guardLimit?: (ms: number) => void;
+  /** Told that the caller must run this hook itself; only a resident teamrig's hook runs set it (T8057, `CliRuntime.handBack`). */
+  readonly handBack?: () => void;
 }
 
 /**
@@ -267,6 +269,7 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     ownerProof: deferred.ownerProof,
     cmdShimLine,
     guardLimit: entry.guardLimit,
+    handBack: entry.handBack,
     readStdin: entry.readStdin,
     readLine: nodeLineReader(process.stdin),
     newId: randomUUID,
