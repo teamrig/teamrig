@@ -116,6 +116,8 @@ describe("the parsed call of teamrig's git credential helper", () => {
       [`xargs teamrig queue --what "$X" -- ${CALL}`],
       [`find . -name ${ASK} -exec ${CALL} {} \\;`],
       [`find . -exec sh -c '${CALL} $1' _ {} \\;`],
+      [`xargs -I{} sh -c '${CALL} {}'`],
+      [`echo ${ASK} | xargs -I% sh -c '${CALL} %'`],
     ]);
   });
 

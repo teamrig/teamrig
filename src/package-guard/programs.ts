@@ -343,24 +343,26 @@ function visitCommand(
   if (launched.edits.set.length > 0 || launched.edits.unset.length > 0 || launched.edits.emptied) {
     runs.envEdits.push(launched.edits);
   }
-  if (launched.kind === 'script') {
+  const script = launched.kind === 'opaque' ? launched.template : launched.kind === 'script' ? launched : undefined;
+  if (script !== undefined) {
     const inner = location.child();
-    launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
-    if (launched.sameShell && launched.script.dynamic && launched.late !== true) {
-      runs.unreadEvals.push(launched.script);
+    script.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
+    if (script.sameShell && script.script.dynamic && script.late !== true) {
+      runs.unreadEvals.push(script.script);
     }
     const started: Scope = {
       ...scope,
-      runner: scope.runner || launched.runner,
-      runnerArgs: launched.runnerArgs ?? scope.runnerArgs,
-      late: scope.late || launched.late === true || launched.loose === true,
-      otherConfig: scope.otherConfig || launched.otherConfig,
+      runner: scope.runner || script.runner,
+      runnerArgs: script.runnerArgs ?? scope.runnerArgs,
+      late: scope.late || script.late === true || script.loose === true,
+      otherConfig: scope.otherConfig || script.otherConfig,
     };
-    visitScript(launched.script, launched.dialect, inner, depth + 1, started, runs, outlet, inlet.fed);
-    if (launched.sameShell) {
+    visitScript(script.script, script.dialect, inner, depth + 1, started, runs, outlet, inlet.fed);
+    if (script.sameShell) {
       location.adopt(inner);
     }
-  } else if (launched.kind === 'program' && !launched.program.dynamic) {
+  }
+  if (launched.kind === 'program' && !launched.program.dynamic) {
     const inner = location.child();
     launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
     const run: Draft<ProgramRun> = {

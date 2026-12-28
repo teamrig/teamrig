@@ -105,6 +105,11 @@ export interface OpaqueLaunch {
   readonly stdinScript?: true;
   /** True when a subscript has no end among the words, so text the parser took for a comment may be part of the command. */
   readonly unendedSubscript?: true;
+  /**
+   * The script an `xargs -I` shell runs, a positional parameter in place of each replace string: what the line itself
+   * shows of it. What stdin puts there may hold commands of its own, so the launch stays opaque.
+   */
+  readonly template?: ScriptLaunch;
 }
 
 /** What one simple command starts: nothing (a keyword line, an expression), a script file, a program, a script, or something unreadable. */
@@ -311,6 +316,8 @@ const MAX_STEPS = 16;
 
 const NOTHING: Launch = { kind: 'nothing' };
 const STDIN_SCRIPT: OpaqueLaunch = { kind: 'opaque', reason: 'a shell reads its commands from stdin', gated: true, stdinScript: true };
+/** What stands for an `xargs -I` replace string in a bash script: a parameter no line can assign, so every reader takes it as unknown. */
+const REPLACED = '${1}';
 
 /** A word whose text is known. */
 export function staticWord(text: string): ShellWord {
@@ -1032,11 +1039,17 @@ class LaunchReader {
     if (command) {
       // Under xargs, a script that is one word without a blank, such as `{}`, is a placeholder
       // for what stdin hands it: `echo X | xargs -I{} sh -c {}`; so is one that holds the replace string.
-      const replaced = this.replace !== undefined && operand !== undefined && operand.text.includes(this.replace);
-      if (this.stdinArgs && (operand === undefined || !/\s/.test(operand.text) || replaced)) {
+      if (this.stdinArgs && (operand === undefined || !/\s/.test(operand.text))) {
         return STDIN_SCRIPT;
       }
-      return operand === undefined ? NOTHING : this.script(operand, 'bash', false, [operand]);
+      if (operand === undefined) {
+        return NOTHING;
+      }
+      if (this.replace !== undefined && operand.text.includes(this.replace)) {
+        const text = operand.text.replaceAll(this.replace, () => REPLACED);
+        return { ...STDIN_SCRIPT, template: this.script({ text, dynamic: true }, 'bash', false, [operand]) };
+      }
+      return this.script(operand, 'bash', false, [operand]);
     }
     return operand === undefined || stdin ? this.fromStdin('bash') : this.file(operand, 'bash', [head, ...args]);
   }
