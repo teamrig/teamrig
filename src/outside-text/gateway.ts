@@ -37,6 +37,11 @@ export function outputReader(screen: (text: string, context: ScreenContext) => S
   return (output, mayBeJson, context) => readOutput(openOutsideText(output), mayBeJson, screen, context);
 }
 
+/** The line that tells a session of one finding in `part` of what it reads, the same wherever a text is shown. */
+export function flagLine(part: string, { kind, says }: Flag): string {
+  return `FLAG ${part} ${kind}: ${says}`;
+}
+
 /**
  * The text on one line, for a row of a list: its line breaks, tabs and runs of spaces are one space each, so it adds no
  * row of its own, and what is not drawn stands as an escape. It is not screened: a list names no author to weigh it by.

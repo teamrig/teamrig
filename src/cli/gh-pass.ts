@@ -1,14 +1,19 @@
 import { NoAccessError, type RepoAccess } from '../adapters/connectors/github/tokens.ts';
+import type { OutputReading } from '../composition/outside-reader.ts';
 import type { Files } from '../core/files.ts';
 import { errorMessage } from '../core/guards.ts';
 import type { Env } from '../core/home.ts';
 import type { PathSearchDeps } from '../core/path-search.ts';
-import type { ProgramRunner } from '../core/program-runner.ts';
+import type { ProgramResult, ProgramRunner } from '../core/program-runner.ts';
 import { ghGitRunOf } from '../hooks/gh-git-runs.ts';
+import { mayPrintJson } from '../hooks/gh-json.ts';
 import { ghReachOf, repoHostRefusal, repoTarget, type GhReach } from '../hooks/gh-reach.ts';
 import { ghRouteOf } from '../hooks/gh-routes.ts';
 import type { GithubRepos } from '../hooks/gh-write-refusals.ts';
 import { ghCallOf, remoteReposOf, repoValueOf, unreadCommandOf } from '../hooks/gh-writes.ts';
+import type { Flag } from '../outside-text/flags.ts';
+import { flagLine, matchesText } from '../outside-text/gateway.ts';
+import { outsideText, type OutsideText } from '../outside-text/outside-text.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { configDirRefusal, programOutsideCheckout } from './gh-child.ts';
 import type { Output } from './runtime.ts';
@@ -24,7 +29,8 @@ import type { Output } from './runtime.ts';
  * (hooks/gh-git-runs.ts, T7103). A write on one of the team's repositories
  * (`github.repos`) stays with teamrig's own commands, which check who may write. What the words reach is read in
  * hooks/gh-reach.ts, which the exec guard shares. gh and git run by an absolute path found outside the checkout, in an
- * environment built for them (cli/gh-child.ts, T4961).
+ * environment built for them (cli/gh-child.ts, T4961). What gh prints holds words of people outside the team, so it is
+ * printed as the outside text gateway reads it, with what the screen found in it on stderr (T7901).
  */
 
 /**
@@ -55,6 +61,8 @@ export interface GhPassPorts {
   /** The folder gh runs in. */
   readonly cwd: string;
   readonly github: GithubRepos;
+  /** How gh's output is read before it is printed. */
+  readonly read: OutputReading;
   readonly out: Output;
 }
 
@@ -152,12 +160,21 @@ async function writeRefusal(words: readonly ShellWord[], github: GithubRepos, fo
   return hit.length === 0 ? undefined : `\`${call.what}\` writes on ${hit.join(', ')}, a repository of the team. ${instead}`;
 }
 
-/** Prints a program's output, line by line, dropping the line break it ends with. */
-function printLines(text: string, print: (line: string) => void): void {
-  if (text === '') {
-    return;
-  }
-  text.replace(/\r?\n$/u, '').split(/\r?\n/u).forEach(print);
+/** The first flag of each kind, so a kind found on both streams is told once. */
+function oncePerKind(flags: readonly Flag[]): readonly Flag[] {
+  return flags.filter((flag, index) => flags.findIndex(({ kind }) => kind === flag.kind) === index);
+}
+
+/**
+ * Prints what gh printed, each stream on its own, then on stderr one line per kind of finding: stdout stays gh's alone,
+ * for a script that reads it.
+ */
+function printRead(stdout: OutsideText, stderr: OutsideText, mayBeJson: boolean, { read, out }: Pick<GhPassPorts, 'read' | 'out'>): void {
+  const printed = read(stdout, mayBeJson);
+  const told = read(stderr, false);
+  printed.lines.forEach((line) => out.stdout(line));
+  told.lines.forEach((line) => out.stderr(line));
+  oncePerKind([...printed.flags, ...told.flags]).forEach((flag) => out.stderr(`teamrig gh: ${flagLine('output', flag)}`));
 }
 
 /** Runs one gh call with its repository's or owner's saved key; a call teamrig will not run is refused before any key is read. */
@@ -205,17 +222,18 @@ export async function ghPass(args: readonly string[], ports: GhPassPorts): Promi
   if (access instanceof NoAccessError) {
     return refused(access.message);
   }
+  let result: ProgramResult;
   try {
-    const result = await ports.run({ program: gh.path, args, env: access.env });
-    printLines(result.stdout, (line) => ports.out.stdout(line));
-    printLines(result.stderr, (line) => ports.out.stderr(line));
-    const ok = result.end.kind === 'exited' && result.end.code === 0;
-    if (!ok && KEY_FAILURE.test(result.stderr)) {
-      ports.out.stderr(`teamrig gh: gh ran with ${access.credential}, the key saved for ${access.scope}; it may lack the right or be expired: save a new one with: ${access.save}`);
-    }
-    return { kind: 'ran', ok };
+    result = await ports.run({ program: gh.path, args, env: access.env });
   } catch (error) {
     ports.out.stderr(`teamrig gh: gh did not run: ${errorMessage(error)}`);
     return { kind: 'ran', ok: false };
   }
+  const stderr = outsideText(result.stderr);
+  printRead(outsideText(result.stdout), stderr, mayPrintJson(args), ports);
+  const ok = result.end.kind === 'exited' && result.end.code === 0;
+  if (!ok && matchesText(stderr, KEY_FAILURE)) {
+    ports.out.stderr(`teamrig gh: gh ran with ${access.credential}, the key saved for ${access.scope}; it may lack the right or be expired: save a new one with: ${access.save}`);
+  }
+  return { kind: 'ran', ok };
 }

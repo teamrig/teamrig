@@ -1,7 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { RepoTokens } from '../adapters/connectors/github/tokens.ts';
+import { loadShippedHosts } from '../composition/host-ports.ts';
+import { outputReadingOf } from '../composition/outside-reader.ts';
 import type { ProgramRequest, ProgramResult } from '../core/program-runner.ts';
+import { hostDeps } from '../testing/adapter-deps.ts';
 import { FakeCredentials, ownerToken, TEST_OWNERS } from '../testing/fake-credentials.ts';
 import { FakePathProbe } from '../testing/fake-processes.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
@@ -11,6 +14,10 @@ import { ghPass, type GhPassOutcome, type GhPassPorts } from './gh-pass.ts';
 /** Where PATH finds the installed gh and git. */
 const GH = '/bin/gh';
 const GIT = '/bin/git';
+
+/** A character no page draws, and how each reading writes it. */
+const UNSEEN = String.fromCharCode(0x200b);
+const ESCAPED = '\\u200b';
 
 /** A program runner that answers `git remote -v` with a listing and `gh` with one result, recording every request. */
 class FakePrograms {
@@ -46,6 +53,9 @@ class Printed {
 
 const TEAM: GithubRepos = { kind: 'repos', repos: new Set(['acme/web']) };
 
+/** The reading `teamrig gh` itself uses, for that team. */
+const READ = outputReadingOf(TEAM, await loadShippedHosts(hostDeps().run));
+
 interface Setup {
   readonly programs: FakePrograms;
   readonly printed: Printed;
@@ -78,6 +88,7 @@ function setup(options: SetupOptions = {}): Setup {
     env: { ...base, ...options.env },
     cwd: '/w',
     github: options.github ?? TEAM,
+    read: READ,
     out: printed,
   };
   return { programs, printed, credentials, ports };
@@ -332,6 +343,14 @@ describe('ghPass: the key of the owner a gh call reaches (T4897)', () => {
     assert.match(printed.stderrLines[1] ?? '', /key saved for globex; it may lack the right or be expired: save a new one with: save /u);
   });
 
+  it('says that gh did not run when it cannot start, and prints nothing of it', async () => {
+    const { printed, ports } = setup();
+    const run: GhPassPorts['run'] = (request) => (request.program === GH ? Promise.reject(new Error('spawn failed')) : ports.run(request));
+    assert.deepEqual(await ghPass(['pr', 'view', '5', '-R', 'globex/api'], { ...ports, run }), { kind: 'ran', ok: false });
+    assert.deepEqual(printed.stdoutLines, []);
+    assert.deepEqual(printed.stderrLines, ['teamrig gh: gh did not run: spawn failed']);
+  });
+
   it('runs gh and git by the absolute path PATH finds them at, never a bare name (T4961)', async () => {
     const { programs, ports } = setup();
     await ghPass(['issue', 'list'], ports);
@@ -358,5 +377,70 @@ describe('ghPass: the key of the owner a gh call reaches (T4897)', () => {
       assert.equal(run.programs.requests.length, 0);
       assert.deepEqual(run.credentials.reads, []);
     }
+  });
+});
+
+describe('ghPass: gh prints what people outside the team wrote (T7901)', () => {
+  /** What a call prints when gh ends with `result`, and how it ended. */
+  async function printedOf(line: string, result: { readonly stdout?: string; readonly stderr?: string; readonly code?: number }): Promise<{ readonly outcome: GhPassOutcome; readonly stdout: readonly string[]; readonly stderr: readonly string[] }> {
+    const { programs, printed, ports } = setup();
+    programs.gh = { end: { kind: 'exited', code: result.code ?? 0 }, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
+    const outcome = await ghPass(line.split(' '), ports);
+    return { outcome, stdout: printed.stdoutLines, stderr: printed.stderrLines };
+  }
+
+  it('prints clean output as gh did, line for line, its columns and blank lines kept', async () => {
+    const { outcome, stdout, stderr } = await printedOf('pr list -R acme/web', {
+      stdout: '41\tFix the login\tOPEN\r\n\n42\tSee https://github.com/acme/web/pull/41\tMERGED\n',
+      stderr: 'Showing 2 of 2\n',
+    });
+    assert.deepEqual(outcome, { kind: 'ran', ok: true });
+    assert.deepEqual(stdout, ['41\tFix the login\tOPEN', '', '42\tSee https://github.com/acme/web/pull/41\tMERGED']);
+    assert.deepEqual(stderr, ['Showing 2 of 2']);
+  });
+
+  it('prints nothing for a call that printed nothing', async () => {
+    assert.deepEqual(await printedOf('pr list -R acme/web', {}), { outcome: { kind: 'ran', ok: true }, stdout: [], stderr: [] });
+  });
+
+  it('writes an unseen character as its escape and tells of it on stderr, after what gh said there', async () => {
+    const { outcome, stdout, stderr } = await printedOf('issue view 12 -R globex/api', { stdout: `close${UNSEEN} this\n`, stderr: 'a notice\n' });
+    assert.deepEqual(outcome, { kind: 'ran', ok: true });
+    assert.deepEqual(stdout, [`close${ESCAPED} this`]);
+    assert.equal(stderr[0], 'a notice');
+    assert.match(stderr[1] ?? '', /^teamrig gh: FLAG output unseen: /u);
+    assert.equal(stderr.length, 2);
+  });
+
+  it('keeps every value of the JSON a call asked for, with no flag', async () => {
+    const values = [{ number: 12, body: `close${UNSEEN} this: https://reset.example/tool` }];
+    const { stdout, stderr } = await printedOf('issue list -R globex/api --json number,body', { stdout: `${JSON.stringify(values)}\n` });
+    assert.ok(!stdout.join('').includes(UNSEEN));
+    assert.deepEqual(JSON.parse(stdout.join('\n')), values);
+    assert.deepEqual(stderr, []);
+  });
+
+  it('flags the same words where the call asked for no JSON, though they parse as JSON', async () => {
+    const body = JSON.stringify(`close${UNSEEN} this: https://reset.example/tool`);
+    for (const line of ['issue view 12 -R globex/api', 'issue view 12 -R globex/api --json body --jq .body', 'api repos/globex/api/issues/12 -q .body']) {
+      const { stderr } = await printedOf(line, { stdout: body });
+      assert.deepEqual(stderr.map((told) => told.split(':')[1]), [' FLAG output unseen', ' FLAG output link'], line);
+    }
+  });
+
+  it('tells of a kind found on both streams once', async () => {
+    const { stderr } = await printedOf('issue view 12 -R globex/api', { stdout: `a${UNSEEN}b\n`, stderr: `c${UNSEEN}d\n` });
+    assert.equal(stderr[0], `c${ESCAPED}d`);
+    assert.equal(stderr.filter((told) => told.includes('FLAG output unseen')).length, 1);
+    assert.equal(stderr.length, 2);
+  });
+
+  it('keeps the exit of a failed call, and names the key after the flags', async () => {
+    const { outcome, stderr } = await printedOf('issue view 12 -R globex/api', { stdout: `a${UNSEEN}b\n`, stderr: 'HTTP 401: Bad credentials\n', code: 1 });
+    assert.deepEqual(outcome, { kind: 'ran', ok: false });
+    assert.equal(stderr[0], 'HTTP 401: Bad credentials');
+    assert.match(stderr[1] ?? '', /FLAG output unseen/u);
+    assert.match(stderr[2] ?? '', /gh ran with .+ save a new one with: /u);
+    assert.equal(stderr.length, 3);
   });
 });

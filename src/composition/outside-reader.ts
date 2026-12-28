@@ -1,9 +1,11 @@
 import type { KitConfig } from '../config/types.ts';
 import { ID_PATTERN } from '../core/ids.ts';
 import { STAMP_LINK, STAMP_MARKER, stampMarker, stampOf } from '../core/stamp.ts';
+import type { GithubRepos } from '../hooks/gh-write-refusals.ts';
 import type { TextReading } from '../issues/read.ts';
-import type { Known } from '../outside-text/flags.ts';
-import { outsideReader } from '../outside-text/gateway.ts';
+import type { Known, Screened } from '../outside-text/flags.ts';
+import { outputReader, outsideReader } from '../outside-text/gateway.ts';
+import type { OutsideText } from '../outside-text/outside-text.ts';
 import { textScreen } from '../outside-text/screen.ts';
 import { commentsIn } from '../outside-text/unseen.ts';
 import { ourLogins } from '../sync/trust.ts';
@@ -35,10 +37,29 @@ function stampCommentsOf(text: string): ReadonlySet<string> {
   return new Set([STAMP_MARKER, stampMarker(team)].flatMap(commentsIn));
 }
 
+/** The screen for texts that may speak to any of the AI CLIs in `hosts`, and what it knows of a team with `repos`. */
+function screeningOf(repos: readonly string[], hosts: ShippedHosts): { readonly screen: ReturnType<typeof textScreen>; readonly known: Known } {
+  const shipped = Object.values(hosts);
+  const links = shipped.flatMap((host) => host.ownLinks ?? []);
+  return { screen: textScreen(OFFER_SITES, shipped.map((host) => host.name)), known: knownOf(repos, links) };
+}
+
 /** How a command reads the texts of an issue it shows, by the team's config and the AI CLIs teamrig ships with. */
 export function textReadingOf({ github }: { readonly github: Pick<KitConfig['github'], 'owners' | 'repos'> }, hosts: ShippedHosts): TextReading {
-  const shipped = Object.values(hosts);
-  const assistants = shipped.map((host) => host.name);
-  const links = shipped.flatMap((host) => host.ownLinks ?? []);
-  return { read: outsideReader(textScreen(OFFER_SITES, assistants)), team: ourLogins(github), known: knownOf(github.repos, links), ownComments: stampCommentsOf };
+  const { screen, known } = screeningOf(github.repos, hosts);
+  return { read: outsideReader(screen), team: ourLogins(github), known, ownComments: stampCommentsOf };
+}
+
+/** Reads what a program printed of a tracker; `mayBeJson` tells whether the call asked for JSON. */
+export type OutputReading = (output: OutsideText, mayBeJson: boolean) => Screened;
+
+/**
+ * How a command that hands on a program's output reads it, for the team that works on `github`: outside a team, or where
+ * the config did not load, no repository is known. The output names no author teamrig could check, so all of it is read
+ * as an outsider's.
+ */
+export function outputReadingOf(github: GithubRepos, hosts: ShippedHosts): OutputReading {
+  const { screen, known } = screeningOf(github.kind === 'repos' ? [...github.repos] : [], hosts);
+  const read = outputReader(screen);
+  return (output, mayBeJson) => read(output, mayBeJson, { author: 'outside', ownComments: stampCommentsOf, known });
 }

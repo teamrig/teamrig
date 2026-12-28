@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { GhRequest, GhResult, GhRunner } from '../../adapters/connectors/github/gh.ts';
-import { CliHarness, KIT } from '../../testing/cli-harness.ts';
+import { CliHarness, KIT, TEAM } from '../../testing/cli-harness.ts';
 import { FakeCredentials, ownerToken, TEST_OWNERS } from '../../testing/fake-credentials.ts';
 import { FakePathProbe } from '../../testing/fake-processes.ts';
 import { ghConfigDirOf } from '../gh-child.ts';
@@ -68,6 +68,16 @@ describe('teamrig gh', () => {
     assert.equal(env['GH_CONFIG_DIR'], ghConfigDirOf(KIT, 'linux'));
     assert.equal(env['GH_BROWSER'], '"/usr/bin/node" --eval=process.exit(1)');
     assert.equal(env['GH_TOKEN'], ownerToken('acme'));
+  });
+
+  it("knows the team's repositories in what gh printed, and none outside a team (T7901)", async () => {
+    const gh = new OneAnswerGh({ end: { kind: 'exited', code: 0 }, stdout: 'see https://github.com/acme/app/issues/4\n', stderr: '' });
+    const options = { gh, ...INSTALLED, credentials: new FakeCredentials().savesTokensFor(TEST_OWNERS) };
+    const inTeam = await new CliHarness({ ...TEAM, github: { repos: ['acme/app'] } }).run(VIEW, options);
+    assert.deepEqual([inTeam.stdout, inTeam.stderr], [['see https://github.com/acme/app/issues/4'], []]);
+    const outside = await new CliHarness().run(VIEW, { ...options, cwd: '/elsewhere' });
+    assert.deepEqual(outside.stdout, ['see https://github.com/acme/app/issues/4']);
+    assert.match(outside.stderr.join('\n'), /^teamrig gh: FLAG output repository: /u);
   });
 
   it('refuses when PATH has no gh, reading no key (T4961)', async () => {

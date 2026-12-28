@@ -1,6 +1,6 @@
 import { plainLine } from '../core/printable.ts';
 import type { Known, OwnComments, ScreenContext } from '../outside-text/flags.ts';
-import { shownLine, type OutsideRead, type OutsideReader } from '../outside-text/gateway.ts';
+import { flagLine, shownLine, type OutsideRead, type OutsideReader } from '../outside-text/gateway.ts';
 import { sameText } from '../outside-text/outside-text.ts';
 import type { OurLogins } from '../sync/trust.ts';
 import { targetText, type CommentReads, type IssueQuery, type IssueTarget, type Tracker } from './host.ts';
@@ -166,7 +166,7 @@ function sayText(name: string, { lines }: OutsideRead, say: (line: string) => vo
 }
 
 function sayFlags(part: string, { flags }: OutsideRead, say: (line: string) => void): void {
-  flags.forEach((flag) => say(`FLAG ${part} ${flag.kind}: ${flag.says}`));
+  flags.forEach((flag) => say(flagLine(part, flag)));
 }
 
 /** Labels on one line, each plain and quoted, as issue label prints them; `none` for an empty list. */

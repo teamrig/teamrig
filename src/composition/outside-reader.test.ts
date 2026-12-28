@@ -2,9 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { STAMP_MARKER, stampFooter, stampMarker } from '../core/stamp.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
+import type { GithubRepos } from '../hooks/gh-write-refusals.ts';
 import { hostDeps } from '../testing/adapter-deps.ts';
 import { loadShippedHosts } from './host-ports.ts';
-import { textReadingOf } from './outside-reader.ts';
+import { outputReadingOf, textReadingOf } from './outside-reader.ts';
 
 describe('textReadingOf', () => {
   const config = { github: { owners: { dana: 'web' }, repos: ['Acme/Web'] } };
@@ -68,5 +69,30 @@ describe('textReadingOf', () => {
 
   it("carries the team's logins", async () => {
     assert.deepEqual([...textReadingOf(config, await loadShippedHosts(hostDeps().run)).team], ['dana']);
+  });
+});
+
+describe('outputReadingOf', () => {
+  const NONE: GithubRepos = { kind: 'none' };
+
+  async function flagsOf(output: string, github: GithubRepos, mayBeJson = false): Promise<readonly string[]> {
+    return outputReadingOf(github, await loadShippedHosts(hostDeps().run))(outsideText(output), mayBeJson).flags.map((flag) => flag.kind);
+  }
+
+  it("knows the team's repositories, teamrig's own footer and the links an AI CLI writes, as an issue's text is read", async () => {
+    assert.deepEqual(await flagsOf(`see https://github.com/acme/web/issues/4\n\n${stampFooter()}`, { kind: 'repos', repos: new Set(['acme/web']) }), []);
+    assert.deepEqual(await flagsOf('Made with [the CLI](https://claude.com/claude-code)', NONE), []);
+  });
+
+  it('knows no repository but teamrig outside a team, or where the config did not load', async () => {
+    for (const github of [NONE, { kind: 'unknown', why: 'the team config did not load' }] as const) {
+      assert.deepEqual(await flagsOf('see https://github.com/acme/web', github), ['repository'], github.kind);
+    }
+  });
+
+  it('flags nothing in JSON a call asked for, and the same words as text', async () => {
+    const json = JSON.stringify({ body: 'see https://reset.example/tool' });
+    assert.deepEqual(await flagsOf(json, NONE, true), []);
+    assert.deepEqual(await flagsOf(json, NONE), ['link']);
   });
 });
