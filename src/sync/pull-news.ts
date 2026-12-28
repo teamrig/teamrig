@@ -170,7 +170,8 @@ interface FailureStep {
 function failureStep(last: PullMark | undefined, pull: HostPull): FailureStep {
   const failing = pull.checks === 'failing';
   const failed = failing ? pull.failedJobs.map(({ id }) => id) : [];
-  const head = pull.headCommit;
+  // An empty head names no commit, and a mark holding one would not read back (auto.ts parseTold).
+  const head = pull.headCommit === '' ? undefined : pull.headCommit;
   const toldHere = last?.told !== undefined && last.told.head === head ? last.told.jobs : undefined;
   const starts = last !== undefined && failing && startsFailing(last, head, toldHere, failed);
   const countsAsTold = last === undefined || (last.checks === 'failing' && last.told === undefined);

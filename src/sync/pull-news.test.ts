@@ -136,6 +136,12 @@ describe('pullEvents', () => {
       assert.deepEqual(told(watched(1), at('aaa', 'failing', 41), at('aaa', 'pending'), at('aaa', 'failing')), [['1 checks-failing'], [], ['1 checks-failing']]);
     });
 
+    it('takes an empty head as none, so no mark holds a head that does not read back', () => {
+      const step = pullEvents(watched(1), [at('', 'failing', 41)], []);
+      assert.deepEqual(kinds(step.events), ['1 checks-failing']);
+      assert.equal(step.after.open[0]?.told, undefined);
+    });
+
     it('takes the jobs failing at a first read, or under a mark that kept none, as told', () => {
       assert.deepEqual(told(undefined, at('aaa', 'failing', 41), at('aaa', 'pending'), at('aaa', 'failing', 41)), [[], [], []]);
       const older: PullWatch = { cursor: T0, open: [{ number: 1, mergeable: 'mergeable', checks: 'failing', review: 'none' }] };
