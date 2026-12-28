@@ -115,7 +115,8 @@ its own since it reads the account's usage stores and week files, and every tree
 with the clock as `stats` does; its `week` serves where the pace line starts, `start` and `startPct`, and where it
 ends, `paceEnd` and `targetPct`, not a sampled line: the line rises with the active time, which the quiet hours
 `config` serves bend, so a reader draws it from those; 1.25 added no document but `secretEnv` to a terminal host's
-capabilities, [below](#terminals-as-a-protocol)); [the commands page](../commands.md) has its usage and the
+capabilities, [below](#terminals-as-a-protocol); 1.27: `conversations` and `turns`, what the team's turn log keeps of
+its sessions' talks); [the commands page](../commands.md) has its usage and the
 plugin's guide describes every field. What the design above left open is settled this way:
 
 - **One line a document.** Each document asked is one JSON object on one line of stdout, in the order asked, and
@@ -217,6 +218,15 @@ plugin's guide describes every field. What the design above left open is settled
   to 7 days, `null` past that, and the reader prices with it. The clock moves the range at the UTC day's end, given
   in `validUntil`; the revision covers the config, the rollup files of the range and the days before, and the
   account's meter log.
+- **`conversations` and `turns` (1.27).** The turn log keeps each session's prompts and replies, and a program that
+  showed them read its files itself. `conversations` lists the talks inside the kept hours, each with its opening line
+  and the tasks its session worked in it, told from the register's events; `turns` serves the lines of the one talk
+  `--turns-of` names. They are two documents since a list is read often and a talk can be long. Both hold people's own
+  words, so they are the asking team's alone, as `inbox` is, and `events --publish` never writes them to the shared
+  folder. A page of `turns` runs from the newest line back, since a reader opens a talk at its end, and is asked by a
+  line's place in the log, which never changes; a place whose lines were pruned since answers no older line. The
+  clock drops the oldest line, at `validUntil`. An empty answer says why in `empty`: the log is off, nothing was logged
+  yet, or nothing is left inside the kept hours.
 
 ## Act
 

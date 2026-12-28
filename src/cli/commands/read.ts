@@ -14,6 +14,7 @@ import {
   DOCUMENTS,
   inboxBody,
   isDocumentName,
+  isTurnId,
   parseInterfaceVersion,
   revisionText,
   tasksBody,
@@ -23,6 +24,7 @@ import {
   type InterfaceVersion,
   type RevisionParts,
   type TasksPage,
+  type TurnsPage,
 } from '../../interface/index.ts';
 import { DOCUMENT_CONNECTORS } from '../../composition/document-connectors.ts';
 import type { Roster } from '../../config/roster.ts';
@@ -36,6 +38,7 @@ import { foundTeamOf, loadedConfig, lookForTeam, openKit, pastOrPresentIdOf, ros
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree } from '../tree.ts';
 import { configSource, teamlessConfigSource } from './read-config.ts';
+import { conversationsSource } from './read-conversations.ts';
 import { budgetSource } from './read-budget.ts';
 import { goalsSource } from './read-goals.ts';
 import { historySource } from './read-history.ts';
@@ -45,12 +48,13 @@ import { repliesSource } from './read-replies.ts';
 import { usageSource } from './read-usage.ts';
 import { statsSource } from './read-stats.ts';
 import { stepsSource } from './read-steps.ts';
+import { turnsSource } from './read-turns.ts';
 import { rangeOf } from './stats.ts';
 import { meetingsSource } from './read-meetings.ts';
 import { planSource } from './read-plan.ts';
 import { selfOf, sessionsSource } from './read-sessions.ts';
 import { once } from '../../core/once.ts';
-import { configProblemsOf, ScopeInputs, skippedOf, stampsOf, workingSetOf, type DocumentSource, type ReadScope, type ScopeMoved } from './read-source.ts';
+import { configProblemsOf, ScopeInputs, skippedOf, stampsOf, workingSetOf, type ConversationRef, type DocumentSource, type ReadScope, type ScopeMoved } from './read-source.ts';
 
 /** How far back `inbox` serves the lines already read, when `--since` names no other reach. */
 const READ_LINES_HOURS = 24;
@@ -76,8 +80,10 @@ export interface ReadRequest {
   readonly task: string | undefined;
   /** The range of calendar days `stats` counts over. */
   readonly range: StatsRange;
-  /** The one page of `tasks` asked (`--max-bytes`, `--after`); null serves every task in one answer. */
-  readonly page: TasksPage | null;
+  /** The one page of `tasks` or `turns` asked (`--max-bytes`, `--after`); null serves each whole in one answer. */
+  readonly page: TasksPage | TurnsPage | null;
+  /** The one conversation `turns` is asked of, its session as typed (an id or a name). */
+  readonly turnsOf: ConversationRef | undefined;
   /** How many days back `tasks` serves done and dropped tasks (`--finished-within`); null serves every one. */
   readonly finishedWithinDays: number | null;
   /** The revision the reader already holds of a document, for each it named with `--unless`. */
@@ -109,6 +115,8 @@ const SOURCES: Record<DocumentName, (scope: ReadScope) => DocumentSource> = {
   usage: usageSource,
   'owner-batch': ownerBatchSource,
   budget: budgetSource,
+  conversations: conversationsSource,
+  turns: turnsSource,
 };
 
 /** The documents a run with no team is still answered: what a setup screen reads before there is a team to read. */
@@ -175,13 +183,14 @@ export function scopeFlagsOf(args: ParsedArgs, env: Env): ScopeFlags {
 }
 
 /** What one document is asked of: the flags only a run naming that document takes, at their defaults when not given. */
-export type DocumentFlags = Pick<ReadRequest, 'task' | 'range' | 'page' | 'finishedWithinDays'>;
+export type DocumentFlags = Pick<ReadRequest, 'task' | 'range' | 'page' | 'turnsOf' | 'finishedWithinDays'>;
 
 export function documentFlagsOf(args: ParsedArgs, documents: readonly DocumentName[]): DocumentFlags {
   return {
     task: taskOf(args.flags.get('task'), documents),
     range: statsRangeOf(args.flags.get('range'), documents),
     page: pageOf(args.flags.get('max-bytes'), args.flags.get('after'), documents),
+    turnsOf: turnsOfOf(args.flags.get('turns-of'), documents),
     finishedWithinDays: finishedWithinOf(args.flags.get('finished-within'), documents),
   };
 }
@@ -205,25 +214,33 @@ function finishedWithinOf(typed: string | undefined, documents: readonly Documen
 }
 
 /**
- * `--max-bytes` and `--after`: one page of `tasks`, for a reader whose run output is capped. `--max-bytes` asks for
- * the page and `--after` continues it from the `next` the page before answered, so `--after` alone is refused, and
- * both are refused on a run that does not ask for `tasks`, as `--task` is without `history`.
+ * `--max-bytes` and `--after`: one page of `tasks` or `turns`, for a reader whose run output is capped.
+ * `--max-bytes` asks for the page and `--after` continues it from the `next` the page before answered, so `--after`
+ * alone is refused, and both are refused on a run that asks for neither, as `--task` is without `history`. A run
+ * asking for both may take the first page of each, but one `--after` names a place in one of them alone.
  */
-function pageOf(maxBytes: string | undefined, after: string | undefined, documents: readonly DocumentName[]): TasksPage | null {
+function pageOf(maxBytes: string | undefined, after: string | undefined, documents: readonly DocumentName[]): TasksPage | TurnsPage | null {
   if (maxBytes === undefined) {
     if (after !== undefined) {
-      throw new UsageError('--after continues a page of tasks: give it with --max-bytes');
+      throw new UsageError('--after continues a page of tasks or turns: give it with --max-bytes');
     }
     return null;
   }
-  if (!documents.includes('tasks')) {
-    throw new UsageError('--max-bytes pages tasks, and this run does not ask for tasks');
+  const [tasks, turns] = [documents.includes('tasks'), documents.includes('turns')];
+  if (!tasks && !turns) {
+    throw new UsageError('--max-bytes pages tasks and turns, and this run asks for neither');
   }
   if (!/^[1-9]\d{0,9}$/.test(maxBytes)) {
     throw new UsageError(`--max-bytes takes a whole number of bytes, such as 1000000; got "${maxBytes}"`);
   }
-  if (after !== undefined && !TASK_ID.test(after)) {
+  if (after !== undefined && tasks && turns) {
+    throw new UsageError('--after continues the page of one document, and this run asks for both tasks and turns: ask for them apart');
+  }
+  if (after !== undefined && tasks && !TASK_ID.test(after)) {
     throw new UsageError(`--after takes a task id, such as T12; got "${after}"`);
+  }
+  if (after !== undefined && turns && !isTurnId(after)) {
+    throw new UsageError(`--after takes the id of a line of turns, such as 2030-01-08T09.12; got "${after}"`);
   }
   return { after: after ?? null, maxBytes: Number(maxBytes) };
 }
@@ -297,6 +314,25 @@ function statsRangeOf(typed: string | undefined, documents: readonly DocumentNam
     throw new UsageError('--range names the days stats and usage are counted over, and this run asks for neither');
   }
   return rangeOf(typed);
+}
+
+/**
+ * `--turns-of <session>/<conversation id>`: the one conversation `turns` serves, both halves as a `conversations` row
+ * gives them. It is refused on a run that does not ask for `turns`, as `--task` is without `history`.
+ */
+function turnsOfOf(typed: string | undefined, documents: readonly DocumentName[]): ConversationRef | undefined {
+  if (typed === undefined) {
+    return undefined;
+  }
+  const slash = typed.indexOf('/');
+  const conversation = typed.slice(slash + 1);
+  if (slash < 1 || !CONVERSATION_PATTERN.test(conversation)) {
+    throw new UsageError(`--turns-of takes <session>/<conversation id>, as a row of conversations names them; got "${typed}"`);
+  }
+  if (!documents.includes('turns')) {
+    throw new UsageError('--turns-of names the conversation turns is asked of, and this run does not ask for turns');
+  }
+  return { session: sessionRef('--turns-of', typed.slice(0, slash)), conversation };
 }
 
 function conversationOf(typed: string | undefined): string | undefined {
@@ -403,6 +439,7 @@ function answerKeyOf(team: string | null, document: DocumentName, request: ReadR
     request.task ?? null,
     request.range,
     request.page,
+    request.turnsOf ?? null,
     request.finishedWithinDays,
   ]);
 }
@@ -466,7 +503,7 @@ async function callerTeamOf(
  * The documents `events --publish` writes for the whole team (T5655), so each tab reads one built copy instead of
  * spawning a `read` of its own. Each is the team-wide view: no owner, no conversation. `inbox` is one session's and
  * `meetings`, `goals`, `history`, `stats`, `replies`, `decisions` and `usage` are read on demand, so none of them is
- * published.
+ * published. `conversations` and `turns` never may be: they are people's own words, which stay out of the shared folder.
  */
 export const PUBLISHED_DOCUMENTS = ['tasks', 'sessions', 'config', 'plan', 'steps'] as const satisfies readonly DocumentName[];
 
@@ -506,6 +543,7 @@ export async function publishedSourcesOf(flags: PublishFlags, runtime: CliRuntim
     task: undefined,
     range: rangeOf(undefined),
     page: null,
+    turnsOf: undefined,
     finishedWithinDays: flags.finishedWithinDays ?? PUBLISHED_FINISHED_WITHIN_DAYS,
     unless: new Map(),
     speaks: undefined,
@@ -552,6 +590,7 @@ async function scopeOf(request: ReadRequest, runtime: CliRuntime, scopeRuntime: 
     task: request.task ?? null,
     range: request.range,
     page: request.page,
+    turnsOf: request.turnsOf === undefined ? null : { ...request.turnsOf, session: pastOrPresentIdOf(roster, request.turnsOf.session) },
     finishedWithinDays: request.finishedWithinDays,
     warnings: configProblemsOf(kit.paths, load),
   };

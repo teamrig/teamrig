@@ -4,7 +4,7 @@ import { SecretScanner } from '../../core/secrets.ts';
 import type { HookEvent, StartKind } from '../../ports/host/index.ts';
 import type { PromptOrigin } from '../../refresh/state.ts';
 import { LastTypedStore } from '../../sessions/last-typed.ts';
-import { cappedText, type TurnLogEntry, type TurnLogKind } from '../../turn-log/entry.ts';
+import { cappedText, type PromptSender, type TurnLogEntry, type TurnLogKind } from '../../turn-log/entry.ts';
 import { REPLY_TAIL_BYTES, replyOf, type Reply } from '../../turn-log/reply.ts';
 import { TurnLog } from '../../turn-log/store.ts';
 import { WakePrompts } from '../../wake/prompts.ts';
@@ -25,7 +25,7 @@ interface Said {
   readonly text: string;
   readonly cut?: boolean;
   readonly upTo?: string;
-  readonly from?: 'teamrig';
+  readonly from?: PromptSender;
 }
 
 /** What a session start logs: a clear or a compaction, which wipe what the tab showed. */
@@ -93,12 +93,21 @@ export function promptOriginOf(sent: SentPrompt | undefined): PromptOrigin {
   return peer === null ? { kind: 'person' } : { kind: 'peer', from: peer[1] ?? null };
 }
 
-/** UserPromptSubmit: the prompt the person sent, or the wake teamrig submitted in that tab, marked `from: teamrig`; nothing with the log off. */
+/** Who submitted a sent prompt when no person typed it; undefined for a person's. */
+function senderOf({ woke, byHost }: SentPrompt): PromptSender | undefined {
+  if (woke) {
+    return 'teamrig';
+  }
+  return byHost ? 'host' : undefined;
+}
+
+/** UserPromptSubmit: the prompt sent in the tab, marked `from` when teamrig (a wake) or the AI CLI itself submitted it; nothing with the log off. */
 export async function logPrompt(runtime: CliRuntime, scope: TurnLogScope, sent: SentPrompt): Promise<void> {
   if (!scope.config.turnLog.enabled) {
     return;
   }
-  const said: Said = { kind: 'prompt', claude: sent.tab, text: sent.text, ...(sent.woke ? { from: 'teamrig' } : {}) };
+  const from = senderOf(sent);
+  const said: Said = { kind: 'prompt', claude: sent.tab, text: sent.text, ...(from === undefined ? {} : { from }) };
   await logOf(runtime, scope).append(scope.id, entryOf(runtime, scope, said));
 }
 

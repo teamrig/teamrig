@@ -2426,7 +2426,8 @@ So that a refresh never takes away what the person was reading, three hooks keep
 
 - `hook inbox-reminder` (a prompt) writes the prompt sent. A prompt the wake check had that tab submit (its text
   kept in `state/wake/<id>.prompt.json` until a prompt of that tab matches it exactly, outer white space aside) is
-  marked `from: teamrig`, so a wake never reads as the person's words.
+  marked `from: teamrig`, and one the AI CLI submitted itself (a background task's notice, another session's message)
+  `from: host`, so neither reads as the person's words.
 - `hook stop` (a turn's end) writes the reply: the text of every model entry since the turn's prompt, read from the
   last MiB of the transcript, ending with Claude Code's `last_assistant_message` when the transcript does not hold
   it yet. A stop a hook sent back (the handover ask) ends part of a turn: the entry records the last transcript

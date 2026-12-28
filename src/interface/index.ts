@@ -33,6 +33,15 @@ export {
   type SettingInput,
 } from './config.ts';
 export { type Connector, type ConnectorItem, type ConnectorName } from './connector.ts';
+export {
+  conversationsBody,
+  OPENING_CHARS,
+  type ConversationsBody,
+  type ConversationsInput,
+  type NoTurnsReason,
+  type ServedConversation,
+  type ServedOpening,
+} from './conversations.ts';
 export { answerOf, DOCUMENTS, isDocumentName, unchangedAnswer, type Answer, type DocumentName, type EnvelopeHead, type UnchangedAnswer } from './envelope.ts';
 export { changedFrame, EVENTS, helloFrame, movedDocuments, type DocumentRevision, type EventFrame, type EventName } from './events.ts';
 export { goalsBody, type GoalsBody, type GoalsInput, type HeldGoals, type ServedGoal, type ServedSlip } from './goals.ts';
@@ -141,4 +150,5 @@ export {
   type TasksPage,
 } from './tasks.ts';
 export { cutText, ServedText, type Cut, type MarkedText, type SecretShapes, type TextSource } from './text.ts';
+export { isTurnId, turnsBody, type HourEntries, type ServedTurn, type TurnsBody, type TurnsInput, type TurnsPage } from './turns.ts';
 export { checkInterfaceRange, INTERFACE_MAJOR, INTERFACE_MINOR, INTERFACE_VERSION, parseInterfaceVersion, type InterfaceVersion, type RangeCheck } from './version.ts';

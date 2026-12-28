@@ -17,6 +17,9 @@ export const MAX_TEXT_CHARS = 64_000;
 /** What a line records: the prompt the person sent, the reply the session showed, or a clear or compaction of its context. */
 export type TurnLogKind = 'prompt' | 'reply' | 'clear';
 
+/** Who submits a prompt no person typed. */
+export type PromptSender = 'teamrig' | 'host';
+
 const KINDS: ReadonlySet<string> = new Set<TurnLogKind>(['prompt', 'reply', 'clear']);
 
 function isKind(value: string | undefined): value is TurnLogKind {
@@ -39,8 +42,8 @@ export interface TurnLogEntry {
   readonly truncated?: true;
   /** A reply's last transcript entry (its `uuid`): a later reply of the same turn starts after it. */
   readonly upTo?: string;
-  /** A prompt teamrig submitted itself (a wake, src/wake/prompts.ts), not one the person typed. */
-  readonly from?: 'teamrig';
+  /** Who submitted a prompt no person typed: teamrig (a wake, src/wake/prompts.ts), or the AI CLI itself (`HookEvent.hostPrompt`). */
+  readonly from?: PromptSender;
 }
 
 /** `text` cut to its last MAX_TEXT_CHARS, with whether it was cut. */
@@ -67,6 +70,7 @@ export function parseEntry(record: JsonRecord): TurnLogEntry | undefined {
     return undefined;
   }
   const upTo = stringField(record, 'upTo');
+  const from = record['from'];
   return {
     at,
     kind,
@@ -74,6 +78,6 @@ export function parseEntry(record: JsonRecord): TurnLogEntry | undefined {
     claude,
     ...(record['truncated'] === true ? { truncated: true } : {}),
     ...(upTo === undefined ? {} : { upTo }),
-    ...(record['from'] === 'teamrig' ? { from: 'teamrig' } : {}),
+    ...(from === 'teamrig' || from === 'host' ? { from } : {}),
   };
 }

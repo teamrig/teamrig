@@ -29,8 +29,8 @@ import { PUBLISHED_DOCUMENTS, PUBLISHED_FINISHED_WITHIN_DAYS } from './read.ts';
 const EVENTS = ['events', '--json', '--session', 'alpha'] as const;
 const ALPHA_INBOX = teamInboxOf('app', 'alpha');
 const REVISION = /^[0-9a-f]{16}$/;
-/** What a run with no --documents follows: history is one task's, so it is followed only when --task names one. */
-const UNNAMED = DOCUMENTS.filter((document) => document !== 'history');
+/** What a run with no --documents follows: history and turns are of one task and one conversation, so each is followed only when its flag names one. */
+const UNNAMED = DOCUMENTS.filter((document) => document !== 'history' && document !== 'turns');
 
 /** What one wait of the follower does to the world, by the wait's number from 0; a wait with no step changes nothing. */
 type Step = () => Promise<void> | void;
@@ -191,6 +191,7 @@ describe('teamrig events', () => {
     ['a document named twice', ['events', '--json', '--documents', 'tasks,tasks'], /--documents names tasks twice/],
     ['an inbox with no session to serve', ['events', '--json'], /inbox is one session's/],
     ['history named with no task', ['events', '--json', '--documents', 'history'], /history is one task's: name it with --task T<id>/],
+    ['turns named with no conversation', ['events', '--json', '--documents', 'turns'], /turns is one conversation's: name it with --turns-of/],
     ['a --task with no history followed', ['events', '--json', '--documents', 'tasks', '--task', 'T1'], /--task names the task history is asked of, and this run does not ask for history/],
     ['a --range with no stats followed', ['events', '--json', '--documents', 'tasks', '--range', '30d'], /--range names the days stats and usage are counted over, and this run asks for neither/],
   ] as const) {
@@ -208,7 +209,7 @@ describe('teamrig events', () => {
     const starters = new FakeStarterWatch();
     const { sleep } = waits(starters, []);
     const [hello] = framesOf(await kit.run([...EVENTS, '--task', 'T1'], { starters, sleep }));
-    assert.deepEqual(namedIn(hello), [...DOCUMENTS]);
+    assert.deepEqual(namedIn(hello), DOCUMENTS.filter((document) => document !== 'turns'));
     const read = served(await kit.run(['read', 'history', '--json', '--task', 'T1', '--session', 'alpha']))['revision'];
     assert.match(String(read), REVISION);
     assert.equal(revisionIn(hello, 'history'), read);
@@ -660,6 +661,7 @@ describe('teamrig events', () => {
       ['conversation', 'c1'],
       ['task', 'T1'],
       ['range', '30d'],
+      ['turns-of', 'alpha/c1'],
     ] as const) {
       it(`takes --${flag} as a usage error: a publisher serves its own team's team-wide view`, async () => {
         const kit = new CliHarness();

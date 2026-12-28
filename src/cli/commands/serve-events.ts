@@ -7,7 +7,7 @@ import { sourcesOf } from './read.ts';
 import { queryArgsOf, queryRefusalOf } from './serve-query.ts';
 
 /** The flags of `teamrig events` a query may give, each once and by the same name: every one but `--json`, which is implied, and `--publish`. */
-export const EVENTS_QUERY_FLAGS = ['documents', 'team', 'session', 'owner', 'since', 'conversation', 'task', 'range', 'finished-within'] as const;
+export const EVENTS_QUERY_FLAGS = ['documents', 'team', 'session', 'owner', 'since', 'conversation', 'task', 'range', 'finished-within', 'turns-of'] as const;
 
 const ACCEPTED: ReadonlySet<string> = new Set(EVENTS_QUERY_FLAGS);
 

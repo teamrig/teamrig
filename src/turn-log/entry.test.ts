@@ -23,6 +23,9 @@ describe('turn log entry', () => {
     const wokeRecord = parseObject(lineOf(woke));
     assert.equal(wokeRecord?.['v'], 1);
     assert.deepEqual(wokeRecord === undefined ? undefined : parseEntry(wokeRecord), woke);
+    const noticed: TurnLogEntry = { at: AT, kind: 'prompt', text: 'A background step ended.', claude: CLAUDE, from: 'host' };
+    const noticedRecord = parseObject(lineOf(noticed));
+    assert.deepEqual(noticedRecord === undefined ? undefined : parseEntry(noticedRecord), noticed);
   });
 
   it('writes a line as it does today, version 1 naming the session claude (T4762)', () => {
@@ -36,7 +39,7 @@ describe('turn log entry', () => {
     assert.equal(parseEntry({ v: 2, at: AT, kind: 'prompt', text: 'go' }), undefined);
   });
 
-  it('refuses a line of another version, an unknown kind or a missing field, and reads only truncated true and from teamrig', () => {
+  it('refuses a line of another version, an unknown kind or a missing field, and reads only truncated true and a known sender', () => {
     const base = { v: 1, at: AT, kind: 'clear', text: 'context cleared (/clear)', claude: CLAUDE };
     assert.equal(parseEntry({ ...base, v: 3 }), undefined);
     assert.equal(parseEntry({ ...base, kind: 'thought' }), undefined);

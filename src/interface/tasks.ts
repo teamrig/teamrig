@@ -2,6 +2,7 @@ import type { Task } from '../register/fold.ts';
 import type { WaitReason } from '../register/waits.ts';
 import { servedCard, type ServedCard } from './card.ts';
 import type { Connector } from './connector.ts';
+import { jsonBytesOf } from './json-bytes.ts';
 import { refOf, type ServedRef } from './ref.ts';
 import { sourceOf, type ServedSource, type SourceNames } from './source.ts';
 import { ServedText, type Cut, type MarkedText, type SecretShapes } from './text.ts';
@@ -149,9 +150,6 @@ export interface TasksPage {
   readonly maxBytes: number;
 }
 
-/** Measures a page's JSON with the web's encoder: the interface imports no Node built-in, so any reader can run it. */
-const UTF8 = new TextEncoder();
-
 /** A page asked after a task the document does not serve: the set changed under the reader, or the id is wrong. */
 export class UnknownCursorError extends Error {
   readonly after: string;
@@ -203,7 +201,7 @@ export function tasksBody(input: TasksInput): TasksBody {
     const built = servedTask(task, served, input);
     const last = tasks.at(-1);
     if (input.page !== null) {
-      bytes += UTF8.encode(JSON.stringify(built)).byteLength + (last === undefined ? 0 : 1);
+      bytes += jsonBytesOf(built) + (last === undefined ? 0 : 1);
       if (last !== undefined && bytes > input.page.maxBytes) {
         return { tasks, retired: input.retired, next: last.id, finishedSince, cuts };
       }

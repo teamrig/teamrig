@@ -586,8 +586,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       as the lead tree when the team has sub-leads)
   read <document>... --json [--session <id|name>] [--conversation <id>] [--team <id>] [--owner <id|name>]
       [--task T<id>] [--range 7d|30d|90d|180d|1y|all] [--since <hours>]
-      [--unless <document>=<revision>[,...]] [--max-bytes <n> [--after T<id>]] [--finished-within <days>]
-      [--interface <major.minor>]   the public interface's read side, for a program: each document
+      [--unless <document>=<revision>[,...]] [--max-bytes <n> [--after <next>]] [--finished-within <days>]
+      [--turns-of <session>/<conversation id>] [--interface <major.minor>]   the public interface's read side, for a program: each document
       asked is one JSON line on stdout, in the order asked, with its revision and what could not be
       served (problems); a refusal goes to stderr, so stdout holds answers only.
       Documents: tasks (the register's working set; --owner keeps one session's), plan (the team's
@@ -627,27 +627,33 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       scheduled and started meetings by time, as meeting list --json prints them), config (the team,
       its zone, its priorities and every key of the team config as config get --json reads it, a key
       naming where a secret is kept without its value; with no team here config alone is answered,
-      with the teams of this machine to join).
+      with the teams of this machine to join), conversations (each conversation the turn log keeps, the
+      newest first: its session, first and last line's time, line count, opening words and the tasks the
+      session worked in it; --owner keeps one session's), turns (the lines of the one conversation
+      --turns-of names, oldest first: each prompt, reply and clear, when, and who submitted a prompt).
+      Both reach back turnLog.keepHours, and validUntil says when their oldest line passes it.
       --conversation: the host's id of the conversation the program runs in; sessions then names the
       session holding it (self), and inbox serves that session's when no --session is given. --team: a
-      team above yours, for tasks, plan, goals, history, stats, meetings and config. --task: the one
-      task history is asked of. --range: the days stats counts over, 7d unless given. --unless: the
+      team above yours, for tasks, plan, goals, history, stats, meetings and config, never for inbox,
+      conversations or turns, which hold people's own words. --task: the one task history is asked of.
+      --turns-of: the one conversation turns is asked of, as a row of conversations names it. --range: the days stats counts over, 7d unless given. --unless: the
       revision you hold of a document asked; one still at that revision is answered with unchanged:
-      true in place of its body, from its files' stamps alone. --max-bytes: serve tasks a page at a
-      time, as many tasks as fit in that many bytes of their JSON and at least one; next names the
-      last task served while more remain, null on the last page. --after: the next a page gave, the
-      task the next page starts after; every page carries the same revision while nothing changed.
+      true in place of its body, from its files' stamps alone. --max-bytes: serve tasks or turns a page
+      at a time, as many as fit in that many bytes of their JSON and at least one; next names where the
+      next page starts while more remain, null on the last page. A page of turns runs from the newest
+      line back. --after: the next a page gave, refused on a run asking both tasks and turns; every page
+      carries the same revision while nothing changed.
       --finished-within: serve tasks with only the done and dropped tasks of the last that many whole
       days, counted from the start of today's UTC day; finishedSince names that moment.
       --interface: the version you speak, refused when this teamrig does not serve it. It writes nothing
   events --json [--documents <document>[,...]] [--session <id|name>] [--conversation <id>] [--team <id>]
       [--owner <id|name>] [--since <hours>] [--task <id>] [--range <days>] [--finished-within <days>]
-      [--publish]   the public interface's
+      [--turns-of <session>/<conversation id>] [--publish]   the public interface's
       events side, for a program that starts it and reads its stdout: one JSON line a frame, first
       hello with every followed document's revision, then a changed frame naming the documents whose
       revision moved, at most one a second. A frame holds documents and revisions only: read --unless
       serves what changed. --documents: the documents to follow (every one unless given, history
-      only with --task); the other flags are read's, and so are its refusals, on stderr before the
+      only with --task and turns only with --turns-of); the other flags are read's, and so are its refusals, on stderr before the
       first frame. It ends with exit 0 once the
       program that started it is gone or reads its stdout no more. It writes nothing, but with
       --publish: it then also writes tasks, sessions, config, plan and steps, team-wide, to the
@@ -655,7 +661,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       revision, rewritten at least every 30 s; tasks with the last 8 days' finished ones unless
       --finished-within says otherwise. It holds state/publisher.lock while it runs: a second one
       ends with an ENDED line and exit 0. --publish refuses --documents, --team, --owner,
-      --conversation, --task and --range
+      --conversation, --task, --range and --turns-of
   serve [--port <port>] [--open]   the local service the teamrig app reads: read's and events' answers
       over HTTP on 127.0.0.1 only, for every team under the kit home, built once per revision. One per
       machine: a start that finds a recorded service proving it holds its token prints its address and
