@@ -205,6 +205,64 @@ describe("the parsed call of teamrig's git credential helper", () => {
     ]);
   });
 
+  it('reads a search as any program once the shell may hold another program under its name, and only then', () => {
+    assertAllRead([
+      [`hash -p C:/x/teamrig grep; grep ${NAME} $X`],
+      [`enable -f ./x.so grep; grep ${NAME} $X`],
+      [`Import-Module ./m; sls ${NAME} $x`, 'powershell'],
+    ]);
+    assertNoneRead([
+      [`grep -rn hash src; grep ${NAME} $X`],
+      [`Get-Module m; sls ${NAME} $x`, 'powershell'],
+    ]);
+  });
+
+  it('reads a search as any program once the line writes an item of the alias or function drive, and only then', () => {
+    assertAllRead([
+      [`Set-Item alias:sls teamrig; sls ${NAME} $x`, 'powershell'],
+      [`Set-Item -Path:Alias:sls teamrig; sls ${NAME} $x`, 'powershell'],
+      [`Set-Item "alias:$n" teamrig; sls ${NAME} $x`, 'powershell'],
+      [`Copy-Item function:a function:sls; sls ${NAME} $x`, 'powershell'],
+      [`Set-Content function:sls $b; sls ${NAME} $x`, 'powershell'],
+      [`$alias:sls = 'teamrig'; sls ${NAME} $x`, 'powershell'],
+      [`Set-Location alias:; Set-Item sls teamrig; sls ${NAME} $x`, 'powershell'],
+    ]);
+    assertNoneRead([
+      [`Get-Item alias:sls; sls ${NAME} $x`, 'powershell'],
+      [`Set-Item alias.txt x; sls ${NAME} $x`, 'powershell'],
+      [`Set-Location src; sls ${NAME} $x`, 'powershell'],
+    ]);
+  });
+
+  it('reads a search as any program once a script runs in the shell of the line, and only then', () => {
+    assertAllRead([
+      [`. ./f; grep ${NAME} $X`],
+      [`source "$F"; grep ${NAME} $X`],
+      [`. .\\f.ps1; sls ${NAME} $x`, 'powershell'],
+      [`call f.bat & findstr ${NAME} %F%`, 'cmd'],
+    ]);
+    assertNoneRead([
+      [`bash ./f; grep ${NAME} $X`],
+      [`powershell -File f.ps1; sls ${NAME} $x`, 'powershell'],
+    ]);
+  });
+
+  it('reads a git grep that starts a program on what it finds as any program, and only that', () => {
+    assertAllRead([
+      [`git grep -Oteamrig ${NAME} $X`],
+      [`git grep -nO ${NAME} $X`],
+      [`git grep "-O$P" ${NAME} $X`],
+      [`git grep --open-files-in-pager=teamrig ${NAME} $X`],
+      [`git -C "$W" grep --op=teamrig ${NAME} $X`],
+    ]);
+    assertNoneRead([
+      [`git grep -no --or ${NAME} $X`],
+      [`git grep -eTODO -e ${NAME} $X`],
+      [`git grep ${NAME} -- $X -Odd`],
+      [`git log -Oorder --grep ${NAME} $X`],
+    ]);
+  });
+
   it('reads a search as any program once the line moves where programs are looked up, and only then', () => {
     assertAllRead([
       [`PATH=C:/x:$PATH; grep -rn ${NAME} $D`],
