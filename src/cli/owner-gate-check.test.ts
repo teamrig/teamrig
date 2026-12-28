@@ -13,6 +13,7 @@ import { fakeOwnerProof, ownerProofWorld } from '../testing/fake-owner-proof.ts'
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { configSetAct } from './commands/config.ts';
+import { connectorRemoveAct } from './commands/connector.ts';
 import { rolesGrantAct, rolesRevokeAct } from './commands/roles.ts';
 import { ownerGateWarnings, type OwnerGateCheck } from './owner-gate-check.ts';
 import { ownerProofLedger, ownerProofReader, proveOwnerAct, recordOwnerAct, teamProofState, type OwnerProofRuntime } from './owner-proof-act.ts';
@@ -214,7 +215,7 @@ describe('ownerGateWarnings', () => {
 
   it('warns of a connector section put back by hand after its signed removal, naming the way back', async () => {
     const r = await rig();
-    await r.sign(['connector', 'remove', 'jira']);
+    await r.sign(connectorRemoveAct('jira'));
     assert.deepEqual(await keysOf(checkOf(r, { connectors: { slack: {} } })), []);
     const [warning, ...rest] = await ownerGateWarnings(checkOf(r, { connectors: { jira: { site: 'acme' } } }));
     assert.deepEqual(rest, []);
@@ -278,7 +279,7 @@ describe('ownerGateWarnings, on a log whose lines were copied, moved or removed'
 
   it('names a signed connector remove the log no longer holds', async () => {
     const r = await rig();
-    await signAll(r, [GRANT, ['connector', 'remove', 'jira']]);
+    await signAll(r, [GRANT, connectorRemoveAct('jira')]);
     await rewriteLog(r, keepFirst);
     const [warning, ...rest] = await ownerGateWarnings(checkOf(r, { roles: HELD, connectors: { jira: {} } }));
     assert.deepEqual(rest, []);

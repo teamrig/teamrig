@@ -27,7 +27,7 @@ const WRITERS = [...[...SETTINGS_WRITERS].flatMap(([group, actions]) => [...acti
 
 describe('settings writers where an agent runs them (T3083)', () => {
   it('names only write commands of the CLI that take --yes, and knows none else', () => {
-    assert.equal(WRITERS.length, 23);
+    assert.equal(WRITERS.length, 24);
     // install runs kit install's and setup hosts' writes in one (T7017).
     assert.ok(isSettingsWriter('install'));
     // setup hosts installs the plugin or writes a host's hooks, as setup hooks does (T6961); setup skills writes neither.

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { budgetSetupAct } from '../cli/commands/budget-setup.ts';
 import { configSetAct } from '../cli/commands/config.ts';
+import { connectorRemoveAct } from '../cli/commands/connector.ts';
 import { rolesGrantAct, rolesRevokeAct } from '../cli/commands/roles.ts';
 import { ownerActChange } from './claims.ts';
 
@@ -78,7 +79,7 @@ describe('ownerActChange', () => {
   });
 
   it('reads connector remove as the one section removed', () => {
-    assert.deepEqual(ownerActChange(['connector', 'remove', 'jira']), { kind: 'connector-remove', id: 'jira' });
+    assert.deepEqual(ownerActChange(connectorRemoveAct('jira')), { kind: 'connector-remove', id: 'jira' });
   });
 
   it('claims nothing for an act this teamrig does not write, or one out of form', () => {

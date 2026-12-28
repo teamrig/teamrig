@@ -1069,6 +1069,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   config validate [--team <id>] | config migrate [--yes]   validate takes --team as config get does;
       migrate shows an older config rewritten in this format and the first teamrig that reads it, as a
       tab on an older one refuses every write after; --yes writes it
+  connector remove <id> [--yes]   takes a connector's section out of the team config, once the owner
+      enrolled a key: shows the change, and --yes asks that key's proof, for the owner in their own
+      terminal (REFUSED where an agent runs it); REFUSED while chat.notices still names the connector
   steps | steps run <id> [--yes]   the one-time steps teamrig needs you to take, such as updating the
       team settings' layout: what each changes and what to type; run without --yes shows the change and
       where its backup goes, --yes takes it after the backup, removing the step's earlier backups; --yes

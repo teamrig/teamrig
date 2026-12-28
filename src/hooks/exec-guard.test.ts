@@ -535,6 +535,8 @@ describe('execGuardReply', () => {
       [bash(`node ${INSTALL}/dist/cli/main.js install --yes`), 'install'],
       [bash('teamrig channel preview --yes'), 'channel preview'],
       [powershell('teamrig channel stable --yes'), 'channel stable'],
+      [bash('teamrig connector remove jira --yes'), 'connector remove'],
+      [powershell('teamrig connector remove jira --yes'), 'connector remove'],
     ] as const) {
       const found = await verdict(payload, quiet);
       assert.equal(found?.decision, 'deny', JSON.stringify(payload));

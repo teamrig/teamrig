@@ -892,10 +892,10 @@ proof is on (`owner.proof`), an owner-gated key off its default, or a service ro
 what the newest act the owner's key signed left (the newest by when it was signed, wherever its line stands), or a line
 of the team's owner-act log that counts for nothing: its proof does not hold, it copies an act counted already, or it
 was signed at the same instant as another. It also shows a signed act the log no longer holds, while that act still
-decides a key or a role, and an owner-proof nonce ledger that cannot be read. A value set before the key was enrolled
+decides a key, a role or a connector, a connector section put back after its signed removal, and an owner-proof nonce ledger that cannot be read. A value set before the key was enrolled
 shows too, until the owner signs it as it stands (`config set`, `roles grant`) or sets it back (the
 `owner.proof.adapter` that `owner enrol` wrote does not show); for a lost act the owner runs the same `config set`,
-`roles grant` or `roles revoke` again, HOOK-DRIFT: a host in the team's
+`roles grant`, `roles revoke` or `connector remove` again, and that last one takes out a connector put back, HOOK-DRIFT: a host in the team's
 `hosts` whose hooks live in a file of the person's (Codex CLI's `hooks.json`, `config.toml` and its profiles) where
 `teamrig setup hooks --host <name>` would write anything today: a teamrig handler missing, changed or stale, the file
 gone, or a setting the guards need taken out, so that host's sessions may run unguarded; it is planned afresh at each
@@ -7778,6 +7778,36 @@ NOTE every command reads it as version 4 already; once written, a tab on a teamr
 ```
 
 A current config prints `UNCHANGED <path> needs no migration`, and one from a newer teamrig is refused.
+
+### teamrig connector remove
+
+Takes a connector's whole section (`connectors.<id>`) out of the team config. What the team may reach outside is the
+owner's to change, so the owner's enrolled key (`owner.proof`) signs it. Without `--yes` any run shows the change and
+writes nothing. `--yes` runs only in the owner's own terminal: it is refused where an agent runs it (`$CLAUDECODE` is
+set there) or where that cannot be told, and the [exec guard](hooks.md#before-a-shell-command-the-exec-guard) refuses a
+tool call that runs it. It says the change on stderr, asks the key's gesture, checks the whole new config, and keeps the
+old file in `backups/`; a declined, turned-down or unverified proof writes nothing.
+
+Flags:
+
+- `--yes`: writes the change after the owner's key signed it.
+
+Example:
+
+```sh
+teamrig connector remove jira
+```
+
+Output:
+
+```text
+PREVIEW remove connectors.jira {"site":"acme"} -> (unset); nothing written (add --yes: the owner's key signs it)
+```
+
+It refuses an id the config does not hold, naming the ones it does; a connector that `chat.notices` still names, until
+it is taken out there; the write while no owner key is enrolled; and an older config until it is updated. A connector
+already gone whose signed removal the owner-act log lost is signed again as it stands, which clears its
+OWNER-GATE-UNPROVEN.
 
 ### teamrig steps
 

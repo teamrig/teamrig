@@ -5,6 +5,7 @@ import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { NO_OWNER_PROOF, type OwnerProofAdapter } from '../owner-proof/port.ts';
 import { CliHarness, CONFIG_PATH, TEAM } from '../testing/cli-harness.ts';
 import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testing/fake-owner-proof.ts';
+import { connectorRemoveAct } from './commands/connector.ts';
 import { openTeamKit, requireConfig } from './kit.ts';
 import { writeAsOwner } from './owner-config-write.ts';
 import { teamProofState } from './owner-proof-act.ts';
@@ -45,7 +46,7 @@ async function removeJira(kit: CliHarness, adapter: OwnerProofAdapter, options: 
     path: CONFIG_PATH,
     key: 'connectors.jira',
     value: options.value,
-    act: ['connector', 'remove', 'jira'],
+    act: connectorRemoveAct('jira'),
     proof: await teamProofState(runtime, team.paths, config),
     unsigned: () => Promise.resolve(options.unsigned ?? false),
     ...(options.blocked === undefined ? {} : { blocked: options.blocked }),

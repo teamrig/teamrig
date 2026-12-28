@@ -61,6 +61,7 @@ const inboxCommands = () => import('./commands/inbox.ts');
 const repliesCommands = () => import('./commands/replies.ts');
 const overviewCommand = () => import('./commands/overview.ts');
 const configCommands = () => import('./commands/config.ts');
+const connectorCommands = () => import('./commands/connector.ts');
 const stepsCommands = () => import('./commands/steps.ts');
 const hookCommands = () => import('./commands/hook.ts');
 const pushGuardCommand = () => import('./commands/hook-push-guard.ts');
@@ -450,6 +451,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'config set': { effect: 'write', flags: ['session'], switches: ['unset', 'yes'], load: async () => (await configCommands()).set },
   'config validate': { effect: 'read', flags: ['team'], load: async () => (await configCommands()).validate },
   'config migrate': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await configCommands()).migrate },
+  'connector remove': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await connectorCommands()).remove },
   steps: { effect: 'read', flags: [], load: async () => (await stepsCommands()).list },
   'steps run': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await stepsCommands()).run },
   'commits check': { effect: 'read', flags: ['base', 'tip'], load: async () => (await commitsCommands()).check },
@@ -1617,6 +1619,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   config validate [--team <id>] | config migrate [--yes]   validate takes --team as config get does;
       migrate shows an older config rewritten in this format and the first teamrig that reads it, as a
       tab on an older one refuses every write after; --yes writes it
+  connector remove <id> [--yes]   takes a connector's section out of the team config, once the owner
+      enrolled a key: shows the change, and --yes asks that key's proof, for the owner in their own
+      terminal (REFUSED where an agent runs it); REFUSED while chat.notices still names the connector
   steps | steps run <id> [--yes]   the one-time steps teamrig needs you to take, such as updating the
       team settings' layout: what each changes and what to type; run without --yes shows the change and
       where its backup goes, --yes takes it after the backup, removing the step's earlier backups; --yes

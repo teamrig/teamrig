@@ -1006,9 +1006,9 @@ them (`echo "exec approve R1"`). A command word only known when it runs counts o
   it, `$T owner next ...` too: it writes as the owner whoever runs it. The owner runs it in their own terminal, or types `/teamrig owner next T<n>` in a tab,
   which [the mod](#the-mod-the-teamrig-command) runs as a write only when the person types it.
 - **a settings writer's write**: `automode install` or `uninstall`, `permissions trim`, `statusline install`,
-  `setup restore`, `setup hooks`, `setup hosts`, `config migrate`, `restore install` or `channel stable` or `preview`
+  `setup restore`, `setup hooks`, `setup hosts`, `config migrate`, `connector remove`, `restore install` or `channel stable` or `preview`
   with `--yes` (or a word only known when the line runs after the command), whatever client starts it: each changes
-  Claude Code's settings, a host's hooks, the team config's format, the teamrig version the hooks run or what runs at
+  Claude Code's settings, a host's hooks, the team config's format or a connector in it, the teamrig version the hooks run or what runs at
   login, permissions only the owner changes. The CLI refuses the same `--yes` wherever `$CLAUDECODE` is set, and on a
   host whose adapter names no such mark, where an agent's run cannot be told from the owner's (the refusal says what
   the adapter must name). Its preview, without `--yes`, runs; the owner types `/teamrig permissions trim --yes` in a
