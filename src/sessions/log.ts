@@ -125,6 +125,16 @@ export function closedOf(records: readonly SessionLogRecord[], session: string):
   return newest?.kind === 'close' ? newest : undefined;
 }
 
+/** `session`'s newest close record, whatever came after it, a reopen too; undefined when teamrig never closed it. */
+export function lastCloseOf(records: readonly SessionLogRecord[], session: string): CloseRecord | undefined {
+  return records.findLast((record): record is CloseRecord => record.kind === 'close' && record.session === session);
+}
+
+/** One record as the log stores it, its line end included. */
+export function sessionLogLine(record: SessionLogRecord): string {
+  return toJsonlLine(recordOf(record));
+}
+
 /**
  * `session`'s newest reopen record, whatever came after it; undefined when teamrig never reopened it. The idle check
  * counts a reopened tab quiet from its instant at the earliest (T6922): a resumed tab may write nothing for minutes, and
@@ -190,6 +200,6 @@ export class SessionLog {
     const text = (await this.files.read(this.path)) ?? '';
     assertWritable(this.path, parseJsonl(text), SESSION_LOG_NEXT_FORMAT);
     const separator = text === '' || text.endsWith('\n') ? '' : '\n';
-    await this.files.append(this.path, `${separator}${toJsonlLine(recordOf(record))}`);
+    await this.files.append(this.path, `${separator}${sessionLogLine(record)}`);
   }
 }

@@ -323,6 +323,8 @@ export interface TeamPaths {
   readonly promptHoldsPaged: string;
   /** Each session `teamrig close` ended and `teamrig open` started again, an append-only log (src/sessions/log.ts). */
   readonly sessionLog: string;
+  /** The close a closer is about to make of each session, `<id>.json` each, so its tab's launcher tells it from a crash (src/sessions/close-mark.ts). */
+  readonly closing: string;
   /** Each kind of secret a tool's result held and the task that has it rotated, an append-only audit log nothing trims (src/secret-guard/incidents.ts). */
   readonly secretIncidents: string;
   /** Held while the secret redactor reads the incident log, files a rotation task and appends the incident. */
@@ -481,6 +483,7 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     needsYouLock: join(state, 'needs-you.lock'),
     promptHoldsPaged: join(state, 'prompt-holds-paged.json'),
     sessionLog: join(state, 'session-log.jsonl'),
+    closing: join(state, 'closing'),
     secretIncidents: join(state, 'secret-incidents.jsonl'),
     secretIncidentsLock: join(state, 'secret-incidents.lock'),
     execAudit: join(home, 'exec', 'audit.jsonl'),
