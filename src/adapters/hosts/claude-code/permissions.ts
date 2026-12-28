@@ -5,7 +5,7 @@ import { claudeAllowGrammar } from './allow-grammar.ts';
 /**
  * Claude Code's permission rules: `permissions.allow` and `permissions.deny` in a settings file, the deny lines that
  * keep a session's tools off the credential homes, and auto mode's `autoMode.environment`, the trusted facts its
- * classifier reads. teamrig never writes a deny line: doctor and `check` print the missing ones for the user to paste.
+ * classifier reads. Doctor and `check` print the missing deny lines; only `teamrig install` adds them, on the person's yes.
  */
 
 const PERMISSIONS_KEY = 'permissions';
@@ -74,7 +74,7 @@ function allowOf(permissions: JsonRecord): PermissionsAnswer<readonly string[]> 
   return isStringArray(allow) ? { ok: true, value: allow } : { ok: false, problem: `${PERMISSIONS_KEY}.${ALLOW_KEY} is not a list of texts` };
 }
 
-/** Reads the deny list leniently: a deny line is only ever added by hand, so the texts in it are what holds. */
+/** Reads the deny list leniently: a person may edit it by hand, so an item that is no text is skipped and the texts are what holds. */
 function read(settings: JsonRecord): PermissionsReading {
   const permissions = settings[PERMISSIONS_KEY];
   const rules = isRecord(permissions) ? permissions : {};
