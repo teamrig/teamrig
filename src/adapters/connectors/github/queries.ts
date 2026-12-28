@@ -163,7 +163,7 @@ export const CLOSING_REFS = 5;
  * issues it closes once merged route its news to the tasks holding them, whatever its branch is named. With `posts`
  * (the open read only: the changed read also pages merged and closed ones, which never become threads), its newest
  * comments and reviews give only when and by whom, so the response clock sees who spoke last (clock.ts).
- * Its labels only as a count, for GH-DRIFT's outside pull request no one labelled (github/drift.ts).
+ * Its labels only as a count, for GH-DRIFT's outside pull request no one labelled (src/sync/drift.ts).
  */
 function pullNode(posts: boolean): string {
   const postFields = posts
