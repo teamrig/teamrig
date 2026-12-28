@@ -471,8 +471,11 @@ alert is told, the first read's too. When no page goes, the lead is woken with w
 GitHub lists only the advisories a token may see, with no refusal, so a token that lost **Repository security
 advisories: Read-only** reads an empty list, never an error. When a read that held open advisories comes back empty,
 the watch reads one of them alone: if the token no longer sees it, the lead is told once that the advisories are
-hidden from teamrig. A read that fails, and secret-scanning alerts the token may not read, are told to the lead once
-too, and again only after they read in between. `"probeSeconds": 0` stops the watch, and with it this read.
+hidden from teamrig. A token that never had the right lists none from its first read, with no known advisory to ask
+about, so an empty first read proves nothing: check the token's rights when you set it up.
+
+A read that fails, and secret-scanning alerts the token may not read, are told to the lead once too, and again only
+after they read in between. `"probeSeconds": 0` stops the watch, and with it this read.
 
 ## Answer times
 
