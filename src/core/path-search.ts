@@ -37,6 +37,11 @@ export function pathList(value: string | undefined, delimiter: string): string[]
   });
 }
 
+/** Whether a Windows path names one place wherever a run stands: from a drive's root or a share, not `\tools` or `C:tools`. */
+export function isFullWindowsPath(path: string): boolean {
+  return win32.parse(path).root.length > 1 && win32.isAbsolute(path);
+}
+
 /**
  * PATH's folders a search for a program teamrig starts reads, in order: the fully qualified ones alone (`/usr/bin`,
  * `C:\Git\cmd`, `\\server\share\bin`). A relative folder (`.`, `bin`), and on Windows one rooted only on the current
@@ -46,7 +51,7 @@ export function pathList(value: string | undefined, delimiter: string): string[]
 export function programFolders(env: Env, platform: NodeJS.Platform): string[] {
   const windows = platform === 'win32';
   const folders = pathList(envVariable(env, 'PATH', platform), windows ? ';' : ':');
-  return folders.filter((folder) => (windows ? win32.parse(folder).root.length > 1 && win32.isAbsolute(folder) : posix.isAbsolute(folder)));
+  return folders.filter((folder) => (windows ? isFullWindowsPath(folder) : posix.isAbsolute(folder)));
 }
 
 /**
