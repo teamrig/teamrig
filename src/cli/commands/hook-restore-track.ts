@@ -14,7 +14,7 @@ import { LOGIN_LOCK, loginLogLine, loginMarkerPath, type LoginEvent } from '../.
 import { LoginStore } from '../../restore/login-store.ts';
 import { PromptMarks, promptMarksDir, type PromptMarkKey } from '../../restore/prompt-marks.ts';
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from '../../restore/registry.ts';
-import { TURN_TAIL_BYTES, turnErrorOf } from '../../restore/turn-error.ts';
+import { errorNameOf, TURN_TAIL_BYTES, turnErrorOf } from '../../restore/turn-error.ts';
 import type { UserPath } from '../../restore/user-path.ts';
 import { LAUNCHER_SCRIPT, launcherPath } from '../../statusline/launcher.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
@@ -143,7 +143,7 @@ async function trackEntry(
 /**
  * The event with a failed turn's error, read from the transcript when the hook event named none
  * (src/restore/turn-error.ts), and the class the host sorts it into; a transcript that cannot be read names none, and
- * never keeps the entry from its update.
+ * never keeps the entry from its update. An error that is no plain word is taken as unnamed (`errorNameOf`).
  */
 async function codedEvent(event: TrackEvent, facts: TrackFacts, runtime: CliRuntime): Promise<TrackEvent> {
   const { transcriptPath } = facts;
@@ -151,7 +151,7 @@ async function codedEvent(event: TrackEvent, facts: TrackFacts, runtime: CliRunt
     return event;
   }
   const tailOf = async (): Promise<string | undefined> => (transcriptPath === undefined ? undefined : runtime.files.readTail(transcriptPath, TURN_TAIL_BYTES));
-  const code = await turnErrorOf(transcriptsIfKept(runtime), event.code, tailOf).catch(() => undefined);
+  const code = errorNameOf(await turnErrorOf(transcriptsIfKept(runtime), event.code, tailOf).catch(() => undefined));
   return { kind: 'error', code, failure: turnFailureOf(runtime, code) };
 }
 

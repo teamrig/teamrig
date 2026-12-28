@@ -290,6 +290,15 @@ describe('formatEntry and parseEntry', () => {
     assert.deepEqual(read?.apiError, { code: 'server_error', failedAt: T0, retries: 2, retriedAt: undefined });
   });
 
+  it('reads a code that is no plain word as none, keeping the retry count and the class (T8061)', () => {
+    const record = JSON.parse(formatEntry(ENTRY));
+    for (const code of ['server_error\nsecond line', 'x'.repeat(65)]) {
+      const apiError = { code, failure: 'unnamed', failedAt: '2030-01-08T09:00:00Z', retries: 1 };
+      const read = parseEntry(JSON.stringify({ ...record, apiError }));
+      assert.deepEqual(read?.apiError, { code: undefined, failure: 'unnamed', failedAt: T0, retries: 1, retriedAt: undefined }, JSON.stringify(code));
+    }
+  });
+
   it("keeps an entry whose failed turn's state is damaged, losing only that state", () => {
     const record = JSON.parse(formatEntry(ENTRY));
     const damaged = [{ failedAt: 'soon', retries: 0 }, { failedAt: '2030-01-08T09:00:00Z', retries: -1 }, { failedAt: '2030-01-08T09:00:00Z', retries: 0, code: 7 }, { failedAt: '2030-01-08T09:00:00Z', retries: 0, retriedAt: 'later' }, 'x'];

@@ -606,6 +606,17 @@ describe('hook restore-track: a transient API error', () => {
     assert.deepEqual(entry.apiError, { code: undefined, failure: 'unnamed', failedAt: kit.clock.now(), retries: 0, retriedAt: undefined });
     assert.equal(await kit.files.read(MARKER_FILE), undefined, 'an unnamed error is no expired login');
   });
+
+  it('takes an error that is no plain word as unnamed, so its text reaches neither the entry nor the log (T8061)', async () => {
+    for (const error of ['odd_error\nsecond line', 'x'.repeat(65)]) {
+      const kit = new CliHarness();
+      await retriedTab(kit, 'odd_error', 1);
+      await track(kit, payload('StopFailure', { error }));
+      const apiError = (await entryOf(kit))?.apiError;
+      assert.deepEqual([apiError?.code, apiError?.failure], [undefined, 'unnamed'], JSON.stringify(error));
+      assert.deepEqual(await apiErrorLines(kit), [`api-error: gave up on ${TAB}: its turn ended on unnamed after 1 retry`]);
+    }
+  });
 });
 
 const NOTE_FILE = join(TEAM_HOME, 'handover', 'alpha', 'alpha.cut-off.json');

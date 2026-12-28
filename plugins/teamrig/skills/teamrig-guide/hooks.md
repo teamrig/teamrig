@@ -1880,7 +1880,8 @@ A tab whose last turn ended on an API error a later try may not meet comes next:
 for a 5xx answer, no answer in time, or a network failure) or `overloaded`. Claude Code already retried the request
 within the turn, so the check waits 1 minute after the failure before it sends the turn on, then 5 and 15 minutes
 after the last retry (or a later failure), 3 retries in all. A turn whose error has no name teamrig knows is sent on
-once, after 5 minutes, and one whose answer passed its length limit (`max_output_tokens`) once, after 1 minute. The
+once, after 5 minutes (a name that is not one plain word of at most 64 characters is dropped, and the error reads
+`unnamed`), and one whose answer passed its length limit (`max_output_tokens`) once, after 1 minute. The
 tab's restore entry counts the retries, and its next good turn clears the count. A tab closed and reopened between two
 retries keeps the ones it has left, up to 6 hours after the failure; one that `teamrig restore run` reopens gets its
 continue prompt instead. An expired login and every other error are not retried this way. The

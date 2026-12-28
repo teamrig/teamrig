@@ -7,6 +7,7 @@ import { hostModesField, type HostModes } from '../open/host-modes.ts';
 import { isTurnFailure, type ModesOnResume, type TurnFailure } from '../ports/host/index.ts';
 import { owesApiRetry } from './api-error.ts';
 import { holdsLimitStop } from './limit-resume.ts';
+import { errorNameOf } from './turn-error.ts';
 
 /**
  * A Claude Code session as the restore after a reboot sees it: where it runs and what it was doing at its
@@ -347,7 +348,7 @@ function activityOf(text: string | undefined): ActivityState | undefined {
 /**
  * The failed turn's state a file holds; undefined when there is none or it is damaged. A damaged one never skips the
  * entry, which the restore after a reboot needs: it only loses the retry count. A class this teamrig does not know, as
- * a later one may write, loses the class alone.
+ * a later one may write, loses the class alone, and a code that is no plain word (`errorNameOf`) loses the code alone.
  */
 function apiErrorOf(value: unknown): ApiErrorState | undefined {
   if (!isRecord(value)) {
@@ -361,7 +362,7 @@ function apiErrorOf(value: unknown): ApiErrorState | undefined {
     return undefined;
   }
   const failure = value['failure'];
-  return { code, ...(isTurnFailure(failure) ? { failure } : {}), failedAt, retries, retriedAt };
+  return { code: errorNameOf(code), ...(isTurnFailure(failure) ? { failure } : {}), failedAt, retries, retriedAt };
 }
 
 /** An entry file's text; undefined when it is damaged or of another shape, which the restore then skips. */
