@@ -1,6 +1,7 @@
 import { designSectionsMissing } from '../issues/design-sections.ts';
 import { mentionsOf } from '../sync/mentions.ts';
 import type { OurLogins } from '../sync/trust.ts';
+import { readOutput } from './command-output.ts';
 import type { Flag, Screened, ScreenContext } from './flags.ts';
 import { openOutsideText, outsideText, type OutsideText } from './outside-text.ts';
 import { drawnLines, plainText } from './unseen.ts';
@@ -27,6 +28,13 @@ export function outsideReader(screen: (text: string, context: ScreenContext) => 
     const raw = openOutsideText(text);
     return { ...screen(raw, context), stored: plainText(raw) };
   };
+}
+
+/** Reads what a command printed; `mayBeJson` tells whether the call asked for JSON, so its values are kept for a parser. */
+export type OutputReader = (output: OutsideText, mayBeJson: boolean, context: ScreenContext) => Screened;
+
+export function outputReader(screen: (text: string, context: ScreenContext) => Screened): OutputReader {
+  return (output, mayBeJson, context) => readOutput(openOutsideText(output), mayBeJson, screen, context);
 }
 
 /**

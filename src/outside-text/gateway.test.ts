@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { SecretScanner } from '../core/secrets.ts';
 import { taskDescription } from '../sync/map.ts';
-import { designSectionsMissingIn, matchesText, mentionsIn, outsideReader, rewritten, shownLine, storedText } from './gateway.ts';
+import { designSectionsMissingIn, matchesText, mentionsIn, outputReader, outsideReader, rewritten, shownLine, storedText } from './gateway.ts';
 import type { ScreenContext } from './flags.ts';
 import { isOutsideText, outsideText } from './outside-text.ts';
 import { textScreen } from './screen.ts';
@@ -33,6 +33,22 @@ describe('outsideReader', () => {
 
   it('refuses what no connector held', () => {
     assert.throws(() => Reflect.apply(read, undefined, ['a bare string', CONTEXT]), TypeError);
+  });
+});
+
+describe('outputReader', () => {
+  const readOutput = outputReader(textScreen({ readers: new Map(), shorthandHosts: new Map() }, []));
+
+  it('reads what a held output says, as text or as the JSON its call asked for', () => {
+    const output = outsideText('{"url":"https://else.test/x"}\n');
+    const asText = readOutput(output, false, CONTEXT);
+    assert.deepEqual(asText.lines, ['{"url":"https://else.test/x"}']);
+    assert.deepEqual(asText.flags.map((flag) => flag.kind), ['link']);
+    assert.deepEqual(readOutput(output, true, CONTEXT), { lines: asText.lines, flags: [] });
+  });
+
+  it('refuses what no connector held', () => {
+    assert.throws(() => Reflect.apply(readOutput, undefined, ['a bare string', false, CONTEXT]), TypeError);
   });
 });
 

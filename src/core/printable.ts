@@ -44,7 +44,12 @@ function escapeOf(mark: string): string {
  * Other text is left as it is.
  */
 export function printable(text: string): string {
-  return text.replace(UNPRINTABLE, escapeOf);
+  return unprintableWritten(text, escapeOf);
+}
+
+/** `text` with every character `printable` would escape written by `write` instead, for a reader with escapes of its own. */
+export function unprintableWritten(text: string, write: (mark: string) => string): string {
+  return text.replace(UNPRINTABLE, (mark) => write(mark));
 }
 
 /** Text from outside on one plain line: control and format characters (escapes, bidi overrides) become spaces. */
