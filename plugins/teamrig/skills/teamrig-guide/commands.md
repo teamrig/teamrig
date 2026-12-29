@@ -4707,37 +4707,48 @@ Output:
 CLOSED shop-api (session api): quiet 75 min, its AI CLI holds 1300 MB, now free; teamrig open shop-api resumes it
 ```
 
-### teamrig cleanup launchers
+### teamrig cleanup
 
-Lists every `teamrig launch` process on this machine, the root of a session's tab that runs and restarts its Claude
-Code, and marks one ORPHANED when its tab is gone: the terminal that started it has ended, or a later process now
-holds that terminal's id. Each line gives the process id, the team and session, when it started and what started it,
-then a count. Without `--yes` it ends nothing; with `--yes` it ends each orphaned launcher and every process it
-started, after checking that its id still holds the same process: that session's launch, the same starter and, on
-Windows, the same start (an id the system gave to another program, or to a reopened tab of that session, is left
-alone and shown `GONE`). ORPHANED means the starter ended, not that a window closed: a launcher run through a
-starter that exits while its window stays (a script or shortcut) is marked too, so read the starter on each line
-before `--yes`. Its own tab's launcher is never offered. It changes this machine, not a team, so it
-takes no `--session`. Exit 0, or 1 when the machine's processes cannot be listed (it then ends nothing) or an end
-failed.
+Lists every teamrig process on this machine it can tell and stops the stale ones that are yours to stop. Two kinds are
+listed: each `teamrig launch` process, the root of a session's tab that runs and restarts its AI CLI, and each queue
+dispatcher, which runs the steps `teamrig queue --detach` parked. Each line gives its state, kind, process id, whose
+it is, when it started and why it stands so:
+
+- `LIVE`: a tab that is open, a dispatcher its team's queue folder names, or one started in the last 30 seconds. While
+  a team's config does not load, a dispatcher no folder names stays `LIVE` too, as it may be that team's: fix the
+  config (`teamrig config validate`) and run it again.
+- `STALE`: a tab whose terminal has ended, or a dispatcher no team's queue folder names. A launcher run through a
+  starter that exits while its window stays (a script or shortcut) is marked too, so read the list before `--yes`.
+- `HOLDS`: a dispatcher holding a step or running one. It is never stopped, so no queued step is lost.
+
+Whose you may stop follows the team tree: a team's lead its whole team's and those of the teams below it, and a root
+team's lead also those naming no team, as older versions started them; a sub-lead its own tab and its group's; any other
+session its own. The rest end in `(not yours)`. Without `--yes` or `--pid` it ends nothing. Before each end it
+looks again: an id another process took is left alone and shown `GONE`, and a dispatcher that took a step since is
+`KEPT`. The tab it runs in is never ended. Exit 0, 1 when the processes cannot be listed or an end failed, or 2 when
+`--pid` is refused: it is no teamrig process, not in your scope, holds a step, or runs this very command.
 
 Flags:
 
-- `--yes`: end the orphaned launchers.
+- `--session <id|name>`: the caller, whose scope applies.
+- `--yes`: end each stale process in your scope, with what it started.
+- `--pid <n>`: end that one process in your scope, even when it is live.
 
 Example:
 
 ```sh
-teamrig cleanup launchers
+teamrig cleanup --session lead
 ```
 
 Output:
 
 ```text
-LIVE pid 4120 shop/api, started 11-17 09:12, starter 3880 WindowsTerminal.exe
-ORPHANED pid 5236 shop/web, started 11-16 22:40, starter 4904 (gone): its terminal has ended
-2 launcher(s), 1 orphaned
-DRY RUN ended nothing; run it again with --yes to end the 1 orphaned
+LIVE launcher pid 4120 shop/api, started 11-17 09:12: its tab is open
+STALE launcher pid 5236 shop/web, started 11-16 22:40: its terminal has ended
+LIVE dispatcher pid 6010 shop, started 11-17 08:55: its detached folder names it
+STALE dispatcher pid 6644 (no team), started 11-15 19:03: no team's detached folder names it
+4 teamrig process(es), 2 stale, 2 of them yours to stop
+DRY RUN ended nothing; run it again with --yes to end the 2 stale
 ```
 
 ### teamrig rename

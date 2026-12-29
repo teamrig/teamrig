@@ -345,7 +345,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   sessions: { effect: 'read', flags: ['project'], switches: ['pass'], load: async () => (await sessionsCommands()).sessions },
   hold: { effect: 'write', flags: ['session', 'until', 'reason'], switches: ['end'], load: async () => (await holdCommands()).hold },
   close: { effect: 'write', flags: ['session', 'project'], switches: ['yes'], load: async () => (await closeCommands()).close },
-  'cleanup launchers': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await cleanupCommands()).cleanupLaunchers },
+  cleanup: { effect: 'write', flags: ['session', 'pid'], switches: ['yes'], load: async () => (await cleanupCommands()).cleanup },
   rename: { effect: 'write', flags: ['session'], load: async () => (await teamCommands()).rename },
   hire: {
     effect: 'write',
@@ -1236,9 +1236,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       refresh is ready: its reopen starts fresh on its handover and takes them), in a turn, at a tool call or waiting on a decision it put to the
       person, running background work or shells, or too big or old to resume with no refresh ready;
       without --yes it shows the close and ends nothing
-  cleanup launchers [--yes]    lists each teamrig launch process on this host (a tab's root, which runs
-      its AI CLI) and which lost their tab: the terminal that started it has ended; without --yes
-      it ends nothing, with --yes it ends each orphaned one and what it started, never its own tab's
+  cleanup [--yes] [--pid <n>]  lists each teamrig process on this host: each launch (a tab's root, which
+      runs its AI CLI; stale once its terminal ended) and each queue dispatcher (stale once no team's
+      detached folder names it), whose it is and which are yours to stop: a lead's whole team and the
+      teams below, a sub-lead's group, else your own; without --yes it ends nothing, --yes ends each
+      stale one of yours, --pid ends that one of yours even when live; a dispatcher holding a step
+      and its own tab are never ended
   rename <id|name> <new-name>  records a session's new name; its old names keep finding it
       (the session itself or the lead); then prints the follow-up steps under the new name
   hire <id> --scope "<its job>" --reason "<why>" [--name <name>] [--model <model>] [--effort <level>]
