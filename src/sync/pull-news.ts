@@ -1,6 +1,6 @@
 import { plainLine } from '../core/printable.ts';
 import { formatUtcMinute, MS_PER_HOUR } from '../core/time.ts';
-import type { HostPull, PullChecks, PullMergeable, PullReview } from '../issues/pull.ts';
+import type { FailedJob, HostPull, PullChecks, PullMergeable, PullReview } from '../issues/pull.ts';
 import { branchTaskIn, shownLine, storedText } from '../outside-text/gateway.ts';
 import type { OutsideText } from '../outside-text/outside-text.ts';
 import type { ImportInput } from '../register/policy.ts';
@@ -48,6 +48,8 @@ export interface PullEvent {
   readonly pull: HostPull;
   /** For failing checks of a session's own pull request: the file its failed jobs' log ends went to (ci-excerpt.ts). */
   readonly ci?: CiExcerpt;
+  /** The jobs its failing checks come down to, each cancelled before any step ran: nothing to fix, so it never wakes. */
+  readonly untaken?: readonly OutsideText[];
   /** A copy of the event for a session that only follows the pull request (`eventsByRecipient`): it never wakes. */
   readonly followed?: true;
 }
@@ -164,7 +166,9 @@ interface FailureStep {
  * Failing checks are news once per head commit and failed job: a run's jobs end one by one and a re-run turns the
  * checks pending, so their state alone would tell one failure again and again (T8209). On the head already told,
  * checks failing again are news only for a failed job not told yet (a re-run's job has a new id) or when no failed job
- * is named (a status context); another head's failure always is. Without a head read, or a head told before, they are
+ * is named (a status context); another head's failure always is. Checks that never stopped failing are news again for
+ * a job not told yet only while every told one still failing is a cancelled job, as such a job may say nothing of the
+ * change and would hide the first real failure. Without a head read, or a head told before, they are
  * news when they start. The jobs failing at a first read, or under a mark that kept none, count as told.
  */
 function failureStep(last: PullMark | undefined, pull: HostPull): FailureStep {
@@ -173,7 +177,7 @@ function failureStep(last: PullMark | undefined, pull: HostPull): FailureStep {
   // An empty head names no commit, and a mark holding one would not read back (auto.ts parseTold).
   const head = pull.headCommit === '' ? undefined : pull.headCommit;
   const toldHere = last?.told !== undefined && last.told.head === head ? last.told.jobs : undefined;
-  const starts = last !== undefined && failing && startsFailing(last, head, toldHere, failed);
+  const starts = last !== undefined && failing && startsFailing(last, head, toldHere, pull.failedJobs);
   const countsAsTold = last === undefined || (last.checks === 'failing' && last.told === undefined);
   const jobs = [...new Set([...(toldHere ?? []), ...(starts || countsAsTold ? failed : [])])];
   return {
@@ -186,11 +190,16 @@ function failureStep(last: PullMark | undefined, pull: HostPull): FailureStep {
 }
 
 /** Whether checks failing at `head` are a failure not told yet: `toldHere` is the jobs told for that head, `failed` those failing now. */
-function startsFailing(last: PullMark, head: string | undefined, toldHere: readonly number[] | undefined, failed: readonly number[]): boolean {
-  if (head !== undefined && last.told !== undefined && toldHere === undefined) {
-    return true;
+function startsFailing(last: PullMark, head: string | undefined, toldHere: readonly number[] | undefined, failed: readonly FailedJob[]): boolean {
+  if (toldHere === undefined) {
+    return last.checks !== 'failing' || (head !== undefined && last.told !== undefined);
   }
-  return last.checks !== 'failing' && (toldHere === undefined || failed.length === 0 || failed.some((id) => !toldHere.includes(id)));
+  const untold = failed.some(({ id }) => !toldHere.includes(id));
+  if (last.checks !== 'failing') {
+    return untold || failed.length === 0;
+  }
+  const still = failed.filter(({ id }) => toldHere.includes(id));
+  return untold && still.length > 0 && still.every(({ cancelled }) => cancelled === true);
 }
 
 /** The events a mark's change makes: each state that starts with it; `failureStarts` says whether its failing checks do. */
@@ -357,7 +366,8 @@ export interface PullNews {
  * checks passing, an outsider's conflict or red checks, which are the outsider's to fix, anything a follower hears,
  * and an outsider's new pull request, which is intake work for the watcher, githubWatcher, answered by its target, not
  * at once; waking the lead for each cost a full turn of its context) waits for the session's next turn. Anyone not
- * one of `ours` counts as an outsider, a collaborator too.
+ * one of `ours` counts as an outsider, a collaborator too. Checks failing only for jobs no step of which ran
+ * (`PullEvent.untaken`) wake no one either: the change has nothing to fix.
  */
 export function pullNewsText(events: readonly PullEvent[], ours: OurLogins): PullNews {
   const byPull = new Map<string, { pull: HostPull; events: PullEvent[] }>();
@@ -371,7 +381,7 @@ export function pullNewsText(events: readonly PullEvent[], ours: OurLogins): Pul
   const more = entries.length - NAMED_PULLS;
   return {
     text: `GitHub pull requests: ${entries.slice(0, NAMED_PULLS).join('; ')}${more > 0 ? `; and ${more} more` : ''}`,
-    wake: events.some(({ kind, pull, followed }) => followed !== true && wakes(kind, pull, ours)),
+    wake: events.some(({ kind, pull, untaken, followed }) => followed !== true && untaken === undefined && wakes(kind, pull, ours)),
   };
 }
 
@@ -403,7 +413,18 @@ function conflictFix(pull: HostPull, ours: OurLogins): string {
     : `teamrig pr conflicts ${pull.repo}#${pull.number} names its files: comment the rebase it needs, or take it over`;
 }
 
-function eventWords({ kind, pull, ci }: PullEvent, ours: OurLogins): string {
+/** Failing checks that say nothing of the change: the jobs no step of which ran, and the summary job red because of them. */
+function untakenWords(untaken: readonly OutsideText[], pull: HostPull): string {
+  const quoted = (names: readonly OutsideText[]): string => names.map((name) => JSON.stringify(cut(shownLine(name), JOB_CHARS))).join(', ');
+  const summary = pull.failedJobs.filter(({ cancelled }) => cancelled !== true).map(({ name }) => name);
+  const beside = summary.length === 0 ? '' : `, and ${quoted(summary)}, which started after every other check had ended`;
+  return `checks failing only for ${quoted(untaken)}, cancelled before any step ran${beside}: nothing of the change failed; teamrig ci rerun starts it again`;
+}
+
+function eventWords({ kind, pull, ci, untaken }: PullEvent, ours: OurLogins): string {
+  if (untaken !== undefined) {
+    return untakenWords(untaken, pull);
+  }
   if ((kind === 'checks-failing' || kind === 'ci-log') && ci !== undefined) {
     const jobs = ci.jobs.map(({ name, step }) => `${JSON.stringify(cut(shownLine(name), JOB_CHARS))}${step === undefined ? '' : ` at ${JSON.stringify(cut(shownLine(step), JOB_CHARS))}`}`);
     return `${EVENT_WORDS[kind]} (${jobs.join(', ')}; ${ci.waiting === true ? `not every log could be read yet: a line follows once they are; those read are in ${ci.file}` : `log end in ${ci.file}`})`;

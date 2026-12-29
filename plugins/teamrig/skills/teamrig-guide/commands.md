@@ -1862,7 +1862,8 @@ Flags:
   it is the watcher's intake work). When its own pull request's checks start failing, it reads the
   end of each failed job's log (at most 5 a run) into `state/connectors/github/ci/<owner>-<name>-<number>.md` and the line names
   the job, its failed step and that file; a log not out before its whole CI run ends is read at a later sync, which
-  tells it in a second line. A conflict names the way out: the team's own change is rebased onto the
+  tells it in a second line. Checks failing only for a job cancelled before any step ran (no runner took it) are told
+  with `teamrig ci rerun` as the way out and wake no one. A conflict names the way out: the team's own change is rebased onto the
   newest base and goes back to the same branch; an outsider's gets the `teamrig pr conflicts`
   line that names its files, for a comment on the rebase it needs, or is taken over. An open issue labelled `security` wakes the session it routes to and pages
   the owner through the `alerts` page webhook, once per issue ever and for at most 3 issues a run (the rest go to the

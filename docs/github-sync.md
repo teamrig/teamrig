@@ -388,6 +388,9 @@ fails again.
 - GitHub gives a failed job's log only once its whole run has ended. Until then the file and the line say so, and each
   later automatic run tries again while the checks still fail. Once every log is read, a second line,
   `log of its failing checks is out`, names the jobs that failed by then, and wakes the session as the first did.
+- Checks that fail only because GitHub cancelled a job before any step of it ran (no runner took it, for one), and a
+  summary job that failed after it, say nothing of the change: the line says so, names the jobs and
+  `teamrig ci rerun`, and wakes no one. A job of the same commit that really fails later is told and wakes as usual.
 - A run by hand prints the news as `PULL NEWS <session>` lines and keeps nothing, so the automatic run still tells it.
 - A repository whose pull requests cannot be read gets a `FAILED <repo> pull requests:` line; its issues still sync,
   and what was last read of its pull requests is kept, so nothing is missed once it reads again.
@@ -875,7 +878,8 @@ again.
 
 - **Read-only sync.** The sync runs only the issue queries and the pull request queries teamrig ships, word for word,
   through `gh api graphql`, the read of one failed CI job's log
-  (`gh run view --job <id> --log-failed --repo <owner>/<name>`, exactly those arguments), and the mention scan's
+  (`gh run view --job <id> --log-failed --repo <owner>/<name>`, exactly those arguments), the read of one cancelled
+  CI job (`repos/<owner>/<name>/actions/jobs/<id>`), and the mention scan's
   GET pages (`repos/<owner>/<name>/issues/comments`, `.../pulls/comments` and `.../issues`, each with only its
   `since`, sort, `per_page=100` and page, and `.../pulls/<number>/reviews?per_page=100`), so a token with
   **Issues: Read-only**, **Pull requests: Read-only** and **Actions: Read-only** is all it needs. Of an issue's newest

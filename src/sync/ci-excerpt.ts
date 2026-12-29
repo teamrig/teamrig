@@ -29,7 +29,7 @@ export interface JobLogRead {
 }
 
 /**
- * What the CI read adds to the events: the events, some carrying their excerpt file and without each `ci-log` still
+ * What the CI read adds to the events: the events, some carrying their excerpt file or `untaken` jobs and without each `ci-log` still
  * put off, a line per pull request read, and the refs of the pull requests a later run owes a read.
  */
 export interface CiRead {
@@ -57,7 +57,9 @@ export interface CiDeps {
  * carrying its excerpt: the logs of its failed jobs read, at most LOG_READS_PER_RUN in the whole run, and written to
  * its file. A file that cannot be written leaves its event as it was, and says so in a line. A `ci-log` (a read owed
  * from an earlier run) reads all its failed jobs again, those that failed since too, after the new failures: it stops at the
- * first job whose run still goes, and is put off, its file as it was, unless every log was read and written.
+ * first job whose run still goes, and is put off, its file as it was, unless every log was read and written. Either
+ * kind whose only failures are jobs cancelled before any step ran (`HostPull.cancelledOnly`, each job then read) gets
+ * their names as `untaken` instead of a file, and owes nothing (T8209).
  */
 export async function withCiExcerpts(deps: CiDeps, events: readonly PullEvent[]): Promise<CiRead> {
   let left = LOG_READS_PER_RUN;
@@ -73,7 +75,16 @@ export async function withCiExcerpts(deps: CiDeps, events: readonly PullEvent[])
       continue;
     }
     const ref = issueRef(event.pull.repo, event.pull.number);
-    const jobs = failed.slice(0, left);
+    const cancelled = event.pull.cancelledOnly === true ? failed.filter((job) => job.cancelled === true) : [];
+    const known = cancelled.length <= left ? await untakenFirst(deps.host, event.pull.repo, cancelled) : new Map<number, HostJobLog>();
+    left -= known.size;
+    if (cancelled.length > 0 && cancelled.every(({ id }) => known.get(id)?.kind === 'untaken')) {
+      // The summary job's log is left unread: it is red only for these, and one not out yet would owe a read that wakes.
+      read.push({ ...event, untaken: cancelled.map(({ name }) => name) });
+      lines.push(`CI LOG ${ref}: no log to read, ${cancelled.length} job(s) cancelled before any step ran`);
+      continue;
+    }
+    const jobs = [...failed.filter(({ id }) => known.has(id)), ...failed.filter(({ id }) => !known.has(id))].slice(0, known.size + left);
     if (jobs.length < Math.min(failed.length, LOG_READS_PER_RUN)) {
       // This run has too few reads left for it: a later one reads it whole.
       owed.add(ref);
@@ -84,8 +95,9 @@ export async function withCiExcerpts(deps: CiDeps, events: readonly PullEvent[])
     }
     const logs: JobLogRead[] = [];
     for (const job of jobs) {
-      left -= 1;
-      const log = await deps.host.jobLog(event.pull.repo, job.id);
+      const before = known.get(job.id);
+      left -= before === undefined ? 1 : 0;
+      const log = before ?? (await deps.host.jobLog(event.pull.repo, job.id, job.cancelled));
       logs.push({ job, log });
       if (retry && log.kind === 'running') {
         break;
@@ -117,6 +129,19 @@ export async function withCiExcerpts(deps: CiDeps, events: readonly PullEvent[])
     read.push({ ...event, ci: { file, jobs: named, ...(owed.has(ref) ? { waiting: true } : {}) } });
   }
   return { events: read, lines, owed };
+}
+
+/** The reads of `cancelled` in order, by job id, up to the first that is not `untaken`: that one makes it a failure like any other. */
+async function untakenFirst(host: Checks, repo: string, cancelled: readonly FailedJob[]): Promise<ReadonlyMap<number, HostJobLog>> {
+  const logs = new Map<number, HostJobLog>();
+  for (const { id } of cancelled) {
+    const log = await host.jobLog(repo, id, true);
+    logs.set(id, log);
+    if (log.kind !== 'untaken') {
+      break;
+    }
+  }
+  return logs;
 }
 
 /** A pull request's excerpt file name: one per pull request, its newest failure replacing the last. */

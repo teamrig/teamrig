@@ -155,6 +155,12 @@ describe('pullEvents', () => {
       assert.deepEqual(told(owing, at('bbb', 'pending'), at('bbb', 'failing', 61)), [[], ['1 checks-failing']]);
       assert.deepEqual(told(owing, at('aaa', 'passing'), at('aaa', 'failing', 41)), [['1 checks-passing'], []]);
     });
+
+    it('tells a job that fails after only cancelled ones were told, though the checks never stopped failing, and none after a real failure', () => {
+      const cancelled = (...real: number[]): HostPull => pull(1, { headCommit: 'aaa', checks: 'failing', failedJobs: [{ ...job(41), cancelled: true }, ...real.map(job)] });
+      assert.deepEqual(told(watched(1), cancelled(), cancelled(), cancelled(52), cancelled(52), cancelled(52, 53)), [['1 checks-failing'], [], ['1 checks-failing'], [], []]);
+      assert.deepEqual(told(watched(1), at('aaa', 'failing', 41), at('aaa', 'failing', 41, 52)), [['1 checks-failing'], []]);
+    });
   });
 
   it('tells one opened since the cursor, with a conflict or failing checks it opened with', () => {
@@ -327,6 +333,25 @@ describe('pullNewsText', () => {
     const ci = { file: '/ci/acme-web-2.md', jobs: [{ name: outsideText('test'), step: undefined }] };
     assert.equal(pullNewsText([{ kind: 'checks-failing', pull: pull(2), ci: { ...ci, waiting: true } }], OURS).text, 'GitHub pull requests: gh:acme/web#2 "Change 2": checks failing ("test"; not every log could be read yet: a line follows once they are; those read are in /ci/acme-web-2.md)');
     assert.equal(pullNewsText([{ kind: 'ci-log', pull: pull(2), ci: { ...ci, jobs: [{ name: outsideText('test'), step: outsideText('Run') }] } }], OURS).text, 'GitHub pull requests: gh:acme/web#2 "Change 2": log of its failing checks is out ("test" at "Run"; log end in /ci/acme-web-2.md)');
+  });
+
+  it('says a job no step of which ran is no failure of the change, names the summary that failed with it, and wakes no one (T8209)', () => {
+    const macos = { name: outsideText('test (macos)'), id: 1, cancelled: true } as const;
+    const own = (failedJobs: HostPull['failedJobs']): HostPull => pull(2, { head: 't12-fix', checks: 'failing', failedJobs, cancelledOnly: true });
+    for (const kind of ['checks-failing', 'ci-log'] as const) {
+      assert.deepEqual(pullNewsText([{ kind, pull: own([macos]), untaken: [outsideText('test (macos)')] }], OURS), {
+        text: 'GitHub pull requests: gh:acme/web#2 "Change 2": checks failing only for "test (macos)", cancelled before any step ran: nothing of the change failed; teamrig ci rerun starts it again',
+        wake: false,
+      });
+    }
+    const event: PullEvent = { kind: 'checks-failing', pull: own([macos, { name: outsideText('every check passed'), id: 9 }]), untaken: [outsideText('test (macos)'), outsideText(`j${'x'.repeat(60)}`)] };
+    assert.equal(
+      pullNewsText([event], OURS).text,
+      `GitHub pull requests: gh:acme/web#2 "Change 2": checks failing only for "test (macos)", "j${'x'.repeat(38)}…", cancelled before any step ran, and "every check passed", which started after every other check had ended: nothing of the change failed; teamrig ci rerun starts it again`,
+    );
+    const unseen = String.fromCharCode(0x200b);
+    assert.doesNotMatch(pullNewsText([{ ...event, untaken: [outsideText(`te${unseen}st\nnext`)] }], OURS).text, new RegExp(`[\\n${unseen}]`), 'a job name is shown on one line, what is not drawn spelled out');
+    assert.equal(pullNewsText([event, { kind: 'conflict', pull: event.pull }], OURS).wake, true, 'a conflict beside it still wakes');
   });
 
   it('says who opened one and from where', () => {

@@ -186,6 +186,27 @@ describe('teamrig issue sync --auto', () => {
     assert.equal((await new WakeAsks(kit.files, join(TEAM_HOME, 'state', 'wake-asks')).read('bravo')).length, 1);
   });
 
+  it('tells a job no runner took without waking its session, and wakes it once a job of the same commit really fails (T8209)', async () => {
+    const kit = await takenKit({ ...WIDE_TEAM, wake: { enabled: true }, github: { repos: ['acme/web'], owners: { octocat: 'bravo' } } });
+    const issues = [ghIssue('acme/web', 7, { title: 'Fix login', assignees: ['octocat'] })];
+    const check = (name: string, conclusion: string, databaseId: number, from: string, to: string): JsonRecord => ({ __typename: 'CheckRun', name, conclusion, databaseId, startedAt: `2030-01-02T00:${from}:00Z`, completedAt: `2030-01-02T00:${to}:00Z` });
+    const macos = check('test (macos)', 'CANCELLED', 41, '00', '20');
+    const red = (...contexts: JsonRecord[]): JsonRecord => ghPull('acme/web', 20, { head: 't1-login', oid: 'aaa', checks: 'FAILURE', contexts, updatedAt: '2030-01-02T00:00:00Z' });
+    const told: (string | undefined)[] = [];
+    const wakes: number[] = [];
+    for (const pull of [ghPull('acme/web', 20, { head: 't1-login', checks: 'SUCCESS' }), red(macos, check('every check passed', 'FAILURE', 42, '20', '21')), red(macos, check('test (linux)', 'FAILURE', 43, '00', '09'))]) {
+      kit.clock.advance(15 * MINUTE);
+      const gh = new FakeGh().holds('acme/web', issues).holdsPulls('acme/web', [pull]).holdsJob(41, 'cancelled', []).holdsJobLog(43, 'test (linux)\tRun tests\t2030-01-02T00:00:00.0000000Z not ok 3 - reads\n');
+      const result = await kit.run(['issue', 'sync', '--auto'], { gh });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      told.push(githubLines(kit, 'bravo').at(-1));
+      wakes.push((await new WakeAsks(kit.files, join(TEAM_HOME, 'state', 'wake-asks')).read('bravo')).length);
+    }
+    assert.equal(told[1], 'GitHub pull requests: gh:acme/web#20 "Change 20": checks failing only for "test (macos)", cancelled before any step ran, and "every check passed", which started after every other check had ended: nothing of the change failed; teamrig ci rerun starts it again');
+    assert.match(told[2] ?? '', /checks failing \("test \(macos\)".*"test \(linux\)" at "Run tests"/);
+    assert.deepEqual(wakes.map((count) => count - (wakes[0] ?? 0)), [0, 0, 1]);
+  });
+
   it('tells and wakes a session once when another sync told the same failing checks while this one read (T8209)', async () => {
     const kit = await takenKit({ ...WIDE_TEAM, wake: { enabled: true }, github: { repos: ['acme/web'], owners: { octocat: 'bravo' } } });
     const issues = [ghIssue('acme/web', 7, { title: 'Fix login', assignees: ['octocat'] })];
