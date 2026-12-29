@@ -22,7 +22,7 @@ export const BOUNDARY_RULES = [
   { id: 'fakes-reach', title: 'imports of src/testing by shipped code of src' },
   { id: 'tool-names', title: 'lines naming a tool outside src/adapters and src/composition' },
   { id: 'outside-text-reach', title: 'lines opening an outside text beyond the gateway' },
-  { id: 'post-text-reach', title: 'names of the maker or the opener of a checked post beyond its gate and what sends one' },
+  { id: 'post-text-reach', title: 'names of what makes, gates or opens a checked post beyond its gate and what sends one' },
   { id: 'unchecked-send', title: 'ways to send a text out in shipped code of src not listed as a sender' },
 ] as const;
 
@@ -66,6 +66,12 @@ const POST_MAKERS = outsideTextFiles('post-text', 'post-gate');
 const POST_OPENERS: ReadonlySet<string> = new Set([...POST_MAKERS, ...outsideTextFiles('hash'), PLUGIN_API, PLUGIN_API.replace(/\.ts$/, '.test.ts')]);
 /** The folders of what sends a post, or stands in for what does. */
 const POST_SENDERS: readonly string[] = [`${ADAPTERS}connectors/`, TESTING, 'src/conformance/'];
+/** Where a post is made whose whole is not checked, as an outsider wrote the rest: the gate, and the reply that writes it back. */
+const POST_REWRITERS: ReadonlySet<string> = new Set([...outsideTextFiles('post-gate'), 'src/issues/reply.ts']);
+/** Where a gate is built: one that knows the team, for what a command posts, and one that knows none, for the cases and the fakes. */
+const GATE_BUILDERS: ReadonlySet<string> = new Set([...outsideTextFiles('post-gate', 'case-post'), 'src/cli/team-post-gate.ts']);
+/** Where a post of no team's gate is asked for: the plugin API hands it on, and a conformance case posts it. */
+const CASE_POSTERS: ReadonlySet<string> = new Set([...outsideTextFiles('case-post'), PLUGIN_API, PLUGIN_API.replace(/\.ts$/, '.test.ts')]);
 
 /** Words only some files may name. */
 interface GuardedName {
@@ -149,6 +155,9 @@ const GUARDED_NAMES: readonly GuardedName[] = [
   { rule: 'outside-text-reach', name: /\bopen(?:OutsideText)\b/, mayName: (path) => OUTSIDE_TEXT_OPENERS.has(path) },
   { rule: 'post-text-reach', name: /\bchecked(?:PostText)\b/, mayName: (path) => POST_MAKERS.has(path) },
   { rule: 'post-text-reach', name: /\bopen(?:PostText)\b/, mayName: (path) => POST_OPENERS.has(path) || POST_SENDERS.some((folder) => path.startsWith(folder)) },
+  { rule: 'post-text-reach', name: /\brewritten(?:Post)\b/, mayName: (path) => POST_REWRITERS.has(path) },
+  { rule: 'post-text-reach', name: /\bpost(?:Gate)\b/, mayName: (path) => GATE_BUILDERS.has(path) || path.startsWith(TESTING) },
+  { rule: 'post-text-reach', name: /\bcase(?:Post)\b/, mayName: (path) => CASE_POSTERS.has(path) || path.startsWith('src/conformance/') },
   ...SEND_WAYS.map(sendGuard),
 ];
 

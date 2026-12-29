@@ -182,6 +182,39 @@ describe('boundaryFindings: who makes and who opens a checked post', () => {
   it('finds no longer word that only holds a name', () => {
     assert.deepEqual(found(file('src/cli/run.ts', `un${maker}();`, `${opener}s();`)), []);
   });
+
+  /** Each way to a checked post beside the maker, the files that may name it, and some that may not. */
+  const ways = [
+    {
+      name: ['rewritten', 'Post'].join(''),
+      may: ['src/outside-text/post-gate.ts', 'src/outside-text/post-gate.test.ts', 'src/issues/reply.ts'],
+      mayNot: ['src/issues/write.ts', 'src/cli/commands/issue.ts', 'src/adapters/connectors/first/host.ts', 'src/testing/fake-host.ts', 'src/plugin-api/index.ts'],
+    },
+    {
+      name: ['post', 'Gate'].join(''),
+      may: ['src/outside-text/post-gate.ts', 'src/outside-text/case-post.ts', 'src/cli/team-post-gate.ts', 'src/testing/open-gate.ts'],
+      mayNot: ['src/cli/commands/issue.ts', 'src/issues/reply.ts', 'src/adapters/connectors/first/host.ts', 'src/conformance/connector/tracker.ts', 'src/plugin-api/index.ts'],
+    },
+    {
+      name: ['case', 'Post'].join(''),
+      may: ['src/outside-text/case-post.ts', 'src/outside-text/case-post.test.ts', 'src/plugin-api/index.ts', 'src/plugin-api/index.test.ts', 'src/conformance/connector/tracker.ts'],
+      mayNot: ['src/cli/commands/issue.ts', 'src/issues/reply.ts', 'src/adapters/connectors/first/host.ts', 'src/outside-text/post-gate.ts', 'tools/ci/run.ts'],
+    },
+  ];
+  for (const { name, may, mayNot } of ways) {
+    it(`holds ${name} to the files that need it`, () => {
+      for (const path of may) {
+        assert.deepEqual(found(file(path, `${name}(text);`)), [], path);
+      }
+      for (const path of mayNot) {
+        assert.deepEqual(found(file(path, `${name}(text);`)), [`1 post-text-reach ${name}`], path);
+      }
+    });
+  }
+
+  it('takes the type of a gate, which any command is handed', () => {
+    assert.deepEqual(found(file('src/cli/run.ts', `const gate: ${['Post', 'Gate'].join('')} = given;`)), []);
+  });
 });
 
 describe('boundaryFindings: what could send a text out unchecked', () => {
@@ -243,7 +276,7 @@ describe('boundaryCounts', () => {
       '0 imports of src/testing by shipped code of src',
       '2 lines naming a tool outside src/adapters and src/composition',
       '0 lines opening an outside text beyond the gateway',
-      '0 names of the maker or the opener of a checked post beyond its gate and what sends one',
+      '0 names of what makes, gates or opens a checked post beyond its gate and what sends one',
       '0 ways to send a text out in shipped code of src not listed as a sender',
     ]);
   });
