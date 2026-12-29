@@ -125,7 +125,7 @@ describe('isPureRebase, on a real repository', () => {
   }
 
   /** The branch's one commit, `content` in src/a.ts, made on top of main's tip. */
-  function change(branch: string, content: string): string {
+  function change(branch: string, content: string | Uint8Array): string {
     repo.git('checkout', '-q', '-B', branch, 'main');
     repo.write('src/a.ts', content);
     return commit(`${branch}: a`);
@@ -159,6 +159,17 @@ describe('isPureRebase, on a real repository', () => {
     moveMain();
     const after = change('new', "export const a = '2 ';\n");
     assert.equal(await isPureRebase(createGit(repo.dir, repo.env), push(before, after)), false);
+  });
+
+  it('is false for a rebase that also swapped one byte outside UTF-8 for another, true when the byte stayed (T8325)', async () => {
+    const line = (letter: number): Buffer => Buffer.concat([Buffer.from("export const a = '"), Buffer.from([letter]), Buffer.from("';\n")]);
+    const before = change('old', line(0xe8));
+    moveMain();
+    const kept = change('kept', line(0xe8));
+    const swapped = change('swapped', line(0xe9));
+    const git = createGit(repo.dir, repo.env);
+    assert.equal(await isPureRebase(git, push(before, kept)), true);
+    assert.equal(await isPureRebase(git, push(before, swapped)), false);
   });
 
   it("is false for a rebase plus a merge commit carrying code that is in no commit's diff", async () => {

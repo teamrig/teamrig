@@ -58,6 +58,14 @@ export function rebaseNeutral(diff: string): string {
     .join('\n');
 }
 
+/**
+ * A commit's diff, rebase-neutral, read as latin1: one character per byte. Read as UTF-8, every byte outside it turns
+ * into the same U+FFFD, so two commits that differ only there compared equal (T8325).
+ */
+async function ownDiffOf(git: Git, sha: string): Promise<string> {
+  return rebaseNeutral((await git.bytes(commitDiffArgs(sha))).toString('latin1'));
+}
+
 /** The commits of `fork..head`, oldest first; null when the range holds a merge, whose own content no diff shows. */
 async function ownCommits(git: Git, fork: string, head: string): Promise<string[] | null> {
   const range = `${fork}..${head}`;
@@ -84,8 +92,8 @@ export async function isPureRebase(git: Git, push: PullPush): Promise<boolean> {
     for (const [index, oldSha] of oldOwn.entries()) {
       const newSha = newOwn[index];
       if (newSha === undefined) return false;
-      const [oldDiff, newDiff] = await Promise.all([git.text(commitDiffArgs(oldSha)), git.text(commitDiffArgs(newSha))]);
-      if (rebaseNeutral(oldDiff) !== rebaseNeutral(newDiff)) return false;
+      const [oldDiff, newDiff] = await Promise.all([ownDiffOf(git, oldSha), ownDiffOf(git, newSha)]);
+      if (oldDiff !== newDiff) return false;
     }
     return true;
   } catch {
