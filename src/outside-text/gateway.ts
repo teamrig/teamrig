@@ -1,4 +1,4 @@
-import { stampOf, type StampRead } from '../core/stamp.ts';
+import { stampOf, type StampRead } from '../core/stamp-read.ts';
 import { designSectionsMissing } from '../issues/design-sections.ts';
 import { isQuestion, mentionsOf } from '../sync/mentions.ts';
 import type { OurLogins } from '../sync/trust.ts';
