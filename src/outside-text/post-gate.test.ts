@@ -1,0 +1,99 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { SecretScanner } from '../core/secrets.ts';
+import { insideWordsOf } from '../issues/voice.ts';
+import { publicWordsOf } from '../public-text/words.ts';
+import { postGate, type Gated, type PostKind } from './post-gate.ts';
+import { openPostText } from './post-text.ts';
+
+const KINDS: readonly PostKind[] = ['comment', 'issue', 'note', 'subject', 'label'];
+const ZERO_WIDTH_SPACE = String.fromCodePoint(0x200b);
+const BYTE_ORDER_MARK = String.fromCodePoint(0xfeff);
+
+const gate = postGate({
+  scanner: new SecretScanner(['hunter-\\d+']),
+  sessions: insideWordsOf([{ id: 'tr-dev', name: 'acme-tr-dev' }], ['acme/web']),
+  owner: publicWordsOf([], ['acme/web'], { words: ['Project Falcon'], allow: [] }),
+  withheld: new Set(['github.com/mallory/tool', 'evil.example']),
+});
+
+/** What the gate did with a text: `post`, or the reason it gave. */
+function told(gated: Gated): string {
+  return gated.kind === 'post' ? 'post' : gated.reason;
+}
+
+/** A text, the kinds that refuse it, and how their reason goes on after the subject. */
+const ROWS: readonly { readonly what: string; readonly text: string; readonly refusedBy: readonly PostKind[]; readonly reason: RegExp }[] = [
+  { what: 'nothing but white space', text: ' \n', refusedBy: ['comment', 'issue', 'note'], reason: /^--text is empty$/u },
+  { what: 'more than a comment holds', text: 'a'.repeat(65_537), refusedBy: ['comment', 'issue', 'note'], reason: /^--text is 65537 characters, over the 65536/u },
+  { what: 'a secret shape', text: 'It is hunter-22.', refusedBy: ['comment', 'issue', 'note', 'subject'], reason: /^--text looks like it holds a secret/u },
+  { what: 'an e-mail address', text: `Ask ${['jane', 'corp-mail.test'].join('@')}.`, refusedBy: ['comment', 'issue', 'note', 'subject'], reason: /^--text holds private data/u },
+  { what: 'a task id', text: 'Fixed by T12.', refusedBy: ['comment', 'issue'], reason: /^--text names the task id T12/u },
+  { what: 'a session', text: 'Ask tr-dev.', refusedBy: ['comment', 'issue', 'note'], reason: /^--text names "tr-dev", which only means something inside the team/u },
+  { what: 'the split of sides', text: 'We track it on our side.', refusedBy: ['comment', 'issue', 'note'], reason: /^--text names "our side", which only/u },
+  { what: 'a role', text: 'It waits on the lead.', refusedBy: ['comment'], reason: /^--text names "the lead", which only/u },
+  { what: "an owner's word", text: 'As in project falcon.', refusedBy: ['comment', 'issue', 'note'], reason: /^--text holds one of the owner's private words/u },
+  { what: 'a character that is not drawn', text: `Fix${ZERO_WIDTH_SPACE}ed.`, refusedBy: KINDS, reason: /^--text holds characters that are not drawn/u },
+  { what: 'a withheld repository', text: 'See https://GitHub.com/mallory/tool.', refusedBy: ['comment', 'issue', 'note'], reason: /^--text names a link or a package of an outside text that is held back/u },
+  { what: 'a page of a withheld host', text: 'See evil.example/setup', refusedBy: ['comment', 'issue', 'note'], reason: /^--text names a link or a package/u },
+];
+
+describe('postGate', () => {
+  for (const { what, text, refusedBy, reason } of ROWS) {
+    it(`refuses ${what} as ${refusedBy.join(', ')}`, () => {
+      for (const kind of refusedBy) {
+        assert.match(told(gate({ subject: '--text', kind, text })), reason, kind);
+      }
+    });
+
+    // What a label name may not be is its own rule, below.
+    const takenBy = KINDS.filter((kind) => !refusedBy.includes(kind) && kind !== 'label');
+    if (takenBy.length > 0) {
+      it(`takes ${what} as ${takenBy.join(', ')}`, () => {
+        assert.deepEqual(takenBy.map((kind) => told(gate({ subject: '--text', kind, text }))), takenBy.map(() => 'post'));
+      });
+    }
+  }
+
+  it('hands a clean text on as it was written, for every kind, with no note', () => {
+    for (const kind of KINDS) {
+      const gated = gate({ subject: '--text', kind, text: 'We fixed the names' });
+      assert.ok(gated.kind === 'post', kind);
+      assert.deepEqual([openPostText(gated.text), gated.notes], ['We fixed the names', []], kind);
+    }
+  });
+
+  it('tells the writer of an issue or a note that names a role, and posts it', () => {
+    for (const kind of ['issue', 'note'] as const) {
+      const gated = gate({ subject: '--text', kind, text: 'It waits on the lead.' });
+      assert.ok(gated.kind === 'post', kind);
+      assert.equal(gated.notes.length, 1, kind);
+      assert.match(gated.notes.join(), /^--text names "the lead": keep it only where it describes the product/u, kind);
+    }
+  });
+
+  it("holds a label's name to the rule of label names", () => {
+    assert.equal(told(gate({ subject: '--label', kind: 'label', text: ' bug' })), 'the label " bug" starts or ends with a space');
+    assert.equal(told(gate({ subject: '--label', kind: 'label', text: 'the lead' })), 'post');
+  });
+
+  it('takes the byte order mark off the start of a text, and refuses one inside it', () => {
+    const gated = gate({ subject: '--text', kind: 'comment', text: `${BYTE_ORDER_MARK}Fixed.` });
+    assert.ok(gated.kind === 'post');
+    assert.equal(openPostText(gated.text), 'Fixed.');
+    assert.match(told(gate({ subject: '--text', kind: 'comment', text: `Fix${BYTE_ORDER_MARK}ed.` })), /not drawn/u);
+  });
+
+  it('gives the refusal a command gave before for a text with several faults', () => {
+    const faults = `hunter-22 T12 tr-dev${ZERO_WIDTH_SPACE}`;
+    assert.match(told(gate({ subject: '--text', kind: 'comment', text: faults })), /holds a secret/u);
+    assert.match(told(gate({ subject: '--text', kind: 'comment', text: faults.replace('hunter-22 ', '') })), /task id T12/u);
+  });
+
+  it('finds a withheld name as a whole name only, and none in an empty ledger', () => {
+    const names = 'See github.com/mallory/tools and notevil.example.';
+    assert.equal(told(gate({ subject: '--text', kind: 'comment', text: names })), 'post');
+    const nothingHeld = postGate({ scanner: new SecretScanner(), sessions: new Set(), owner: publicWordsOf([], [], { words: [], allow: [] }), withheld: new Set() });
+    assert.equal(told(nothingHeld({ subject: '--text', kind: 'comment', text: 'See evil.example/setup' })), 'post');
+  });
+});

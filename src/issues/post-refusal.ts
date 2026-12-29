@@ -32,7 +32,7 @@ export function postRefusal(subject: string, text: string, scanner: SecretScanne
 }
 
 /** Why `text` is no length a comment may have: nothing but white space, or over MAX_COMMENT. */
-function lengthRefusal(subject: string, text: string): string | undefined {
+export function lengthRefusal(subject: string, text: string): string | undefined {
   if (text.trim() === '') {
     return `${subject} is empty`;
   }
@@ -40,7 +40,7 @@ function lengthRefusal(subject: string, text: string): string | undefined {
 }
 
 /** Why `text` tells what only the team may read: a secret's shape first, then private data. */
-function privateRefusal(subject: string, text: string, scanner: SecretScanner): string | undefined {
+export function privateRefusal(subject: string, text: string, scanner: SecretScanner): string | undefined {
   const secret = scanner.refusal(subject, text);
   if (secret !== undefined) {
     return secret;
@@ -50,7 +50,7 @@ function privateRefusal(subject: string, text: string, scanner: SecretScanner): 
 }
 
 /** Why `text` names one of the team's own task ids, which a reader outside the team cannot look up. */
-function taskIdRefusal(subject: string, text: string): string | undefined {
+export function taskIdRefusal(subject: string, text: string): string | undefined {
   const named = taskIdIn(text);
   return named === undefined ? undefined : `${subject} names the task id ${named}: a task id is the team's own, so nothing posted shows one (name issues by #number)`;
 }
