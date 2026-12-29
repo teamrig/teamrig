@@ -2,10 +2,11 @@ import { posix } from 'node:path';
 
 /**
  * The layer boundaries of `src/`, checked over file text alone: what the core may import, who may import an
- * adapter, what an adapter may import, who may import a fake, which lines outside the adapters still name a tool, and
- * which lines open a text someone outside wrote beyond its gateway. Each rule's count is held to the count measured
- * at the base commit, or its baseline in `tools/ci/boundaries.json` where lower, so it can fall but never rise; the
- * tool names are the backlog of the move into adapters.
+ * adapter, what an adapter may import, who may import a fake, which lines outside the adapters still name a tool,
+ * which lines open a text someone outside wrote beyond its gateway, and which make or open a text of ours that may be
+ * posted beyond its gate and what sends it. Each rule's count is held to the count measured at the base commit, or its
+ * baseline in `tools/ci/boundaries.json` where lower, so it can fall but never rise; the tool names are the backlog of
+ * the move into adapters.
  */
 
 /** One source file: its path from the repo root with `/` separators, and its text. */
@@ -21,6 +22,7 @@ export const BOUNDARY_RULES = [
   { id: 'fakes-reach', title: 'imports of src/testing by shipped code of src' },
   { id: 'tool-names', title: 'lines naming a tool outside src/adapters and src/composition' },
   { id: 'outside-text-reach', title: 'lines opening an outside text beyond the gateway' },
+  { id: 'post-text-reach', title: 'names of the maker or the opener of a checked post beyond its gate and what sends one' },
 ] as const;
 
 export type BoundaryRule = (typeof BOUNDARY_RULES)[number]['id'];
@@ -30,7 +32,7 @@ export interface BoundaryFinding {
   readonly path: string;
   /** From 1. */
   readonly line: number;
-  /** The import's target from the repo root, the tools the line names, or the opener it names. */
+  /** The import's target from the repo root, the tools the line names, or the guarded function it names. */
   readonly detail: string;
 }
 
@@ -46,10 +48,34 @@ const SPEC = /\.test\.ts$/;
 const RELATIVE_IMPORT = /(?:\bfrom\s+|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"]+)['"]/g;
 /** No word boundary: `claudeSession` and `GITHUB_TOKEN` name a tool as much as the bare word does. */
 const TOOL_NAME = /claude|codex|github|jira|grok/gi;
-/** The one function that opens an outside text; grouped so that this line does not find itself. */
-const OPENER = /\bopen(?:OutsideText)\b/;
-/** The files that may name the opener: where it is made, the gateway, the hash, and their specs. */
-const OPENER_FILES: ReadonlySet<string> = new Set(['outside-text', 'gateway', 'hash'].flatMap((name) => [`src/outside-text/${name}.ts`, `src/outside-text/${name}.test.ts`]));
+
+/** The files of `src/outside-text` with these names, each with its spec. */
+function outsideTextFiles(...names: readonly string[]): ReadonlySet<string> {
+  return new Set(names.flatMap((name) => [`src/outside-text/${name}.ts`, `src/outside-text/${name}.test.ts`]));
+}
+
+/** Where an outside text is opened: where the opener is made, the gateway and the hash. */
+const OUTSIDE_TEXT_OPENERS = outsideTextFiles('outside-text', 'gateway', 'hash');
+/** Where a checked post is made: where the maker is, and the gate. A fake or a spec elsewhere asks a gate for its post. */
+const POST_MAKERS = outsideTextFiles('post-text', 'post-gate');
+/** Where a checked post is opened, besides what sends one: the files that make it, the hash, and the plugin API for the connectors. */
+const POST_OPENERS: ReadonlySet<string> = new Set([...POST_MAKERS, ...outsideTextFiles('hash'), PLUGIN_API]);
+/** The folders of what sends a post, or stands in for what does. */
+const POST_SENDERS: readonly string[] = [`${ADAPTERS}connectors/`, TESTING, 'src/conformance/'];
+
+/** A function only some files may name. */
+interface GuardedName {
+  readonly rule: BoundaryRule;
+  /** Grouped in two, so that its own line here is no finding. */
+  readonly name: RegExp;
+  readonly mayName: (path: string) => boolean;
+}
+
+const GUARDED_NAMES: readonly GuardedName[] = [
+  { rule: 'outside-text-reach', name: /\bopen(?:OutsideText)\b/, mayName: (path) => OUTSIDE_TEXT_OPENERS.has(path) },
+  { rule: 'post-text-reach', name: /\bchecked(?:PostText)\b/, mayName: (path) => POST_MAKERS.has(path) },
+  { rule: 'post-text-reach', name: /\bopen(?:PostText)\b/, mayName: (path) => POST_OPENERS.has(path) || POST_SENDERS.some((folder) => path.startsWith(folder)) },
+];
 
 interface ImportLine {
   readonly line: number;
@@ -133,20 +159,20 @@ function toolNameFindings(file: SourceFile): readonly BoundaryFinding[] {
   });
 }
 
-/** An import, a call or a comment alike, and an alias too, as its import names the opener: no other file needs the word. */
-function openerFindings(file: SourceFile): readonly BoundaryFinding[] {
-  if (OPENER_FILES.has(file.path)) {
-    return [];
-  }
-  return file.text.split('\n').flatMap((text, index) => {
-    const name = OPENER.exec(text)?.[0];
-    return name === undefined ? [] : [{ rule: 'outside-text-reach' as const, path: file.path, line: index + 1, detail: name }];
-  });
+/** An import, a call or a comment alike, and an alias too, as its import names the function: no other file needs the word. */
+function guardedNameFindings(file: SourceFile): readonly BoundaryFinding[] {
+  const guarded = GUARDED_NAMES.filter(({ mayName }) => !mayName(file.path));
+  return file.text.split('\n').flatMap((text, index) =>
+    guarded.flatMap(({ rule, name }) => {
+      const named = name.exec(text)?.[0];
+      return named === undefined ? [] : [{ rule, path: file.path, line: index + 1, detail: named }];
+    }),
+  );
 }
 
-/** Every finding in the files, in their order, a file's imports first, then its tool names, then its openers. */
+/** Every finding in the files, in their order, a file's imports first, then its tool names, then its guarded names. */
 export function boundaryFindings(files: readonly SourceFile[]): readonly BoundaryFinding[] {
-  return files.flatMap((file) => [...importFindings(file), ...toolNameFindings(file), ...openerFindings(file)]);
+  return files.flatMap((file) => [...importFindings(file), ...toolNameFindings(file), ...guardedNameFindings(file)]);
 }
 
 /** How many findings each rule has, every rule listed (one with none at 0), in the order of `BOUNDARY_RULES`. */

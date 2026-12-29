@@ -151,6 +151,39 @@ describe('boundaryFindings: who opens an outside text', () => {
   });
 });
 
+describe('boundaryFindings: who makes and who opens a checked post', () => {
+  /** Built from two parts, so that this spec is no finding of the repo's own check. */
+  const maker = ['checked', 'PostText'].join('');
+  const opener = ['open', 'PostText'].join('');
+  const made = `${maker}(text);`;
+  const opened = `${opener}(post);`;
+
+  it('finds an import, an alias, a call and a comment naming either, in a command, a host adapter, a spec and the tools', () => {
+    const lines = [`import { ${maker} as pass, ${opener} } from '../outside-text/post-text.ts';`, 'const plain = 1;', `// ${maker}`, opened];
+    for (const path of ['src/cli/run.ts', 'src/adapters/hosts/first/index.ts', 'src/cli/run.test.ts', 'tools/ci/run.ts', 'src/outside-text/gateway.ts']) {
+      const named = boundaryFindings([file(path, ...lines)]).filter(({ rule }) => rule === 'post-text-reach');
+      assert.deepEqual(named.map(({ line, detail }) => [line, detail]), [[1, maker], [1, opener], [3, maker], [4, opener]], path);
+    }
+  });
+
+  it('lets the module that makes a post, the gate and their specs name both', () => {
+    for (const name of ['post-text.ts', 'post-text.test.ts', 'post-gate.ts', 'post-gate.test.ts']) {
+      assert.deepEqual(found(file(`src/outside-text/${name}`, made, opened)), [], name);
+    }
+    assert.deepEqual(found(file('src/issues/post-gate.ts', made, opened)), [`1 post-text-reach ${maker}`, `2 post-text-reach ${opener}`]);
+  });
+
+  it('lets the hash, the plugin API, a connector, a fake and the conformance kit open a post, and none of them make one', () => {
+    for (const path of ['src/outside-text/hash.ts', 'src/outside-text/hash.test.ts', 'src/plugin-api/index.ts', 'src/adapters/connectors/first/host.ts', 'src/adapters/connectors/first/host.test.ts', 'src/testing/fake-host.ts', 'src/conformance/connector/posts.ts']) {
+      assert.deepEqual(found(file(path, opened, made)), [`2 post-text-reach ${maker}`], path);
+    }
+  });
+
+  it('finds no longer word that only holds a name', () => {
+    assert.deepEqual(found(file('src/cli/run.ts', `un${maker}();`, `${opener}s();`)), []);
+  });
+});
+
 describe('boundaryCounts', () => {
   it('counts the findings of each rule, in the rules order', () => {
     const findings = boundaryFindings([file('src/core/run.ts', "import { b } from '../cli/b.ts';", 'const jiraKey = 1;', 'const grokKey = 2;'), file('src/adapters/hosts/first/index.ts', "import { isRecord } from '../../../core/guards.ts';")]);
@@ -161,6 +194,7 @@ describe('boundaryCounts', () => {
       '0 imports of src/testing by shipped code of src',
       '2 lines naming a tool outside src/adapters and src/composition',
       '0 lines opening an outside text beyond the gateway',
+      '0 names of the maker or the opener of a checked post beyond its gate and what sends one',
     ]);
   });
 
@@ -179,6 +213,7 @@ describe('ruleCounts', () => {
       ['fakes-reach', 0],
       ['tool-names', 2],
       ['outside-text-reach', 0],
+      ['post-text-reach', 0],
     ]);
   });
 });

@@ -6,6 +6,7 @@
     "core-imports": 5,
     "fakes-reach": 0,
     "outside-text-reach": 0,
+    "post-text-reach": 0,
     "tool-names": 1904
   }
 }
