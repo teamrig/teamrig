@@ -56,6 +56,7 @@ describe('heldCodeHost', () => {
       [JOB_LOG, { kind: 'read', step: HELD, lines: HELD }],
       [JOB_LOG, { kind: 'read', step: undefined, lines: HELD }],
       [JOB_LOG, { kind: 'running' }],
+      [JOB_LOG, { kind: 'untaken' }],
       [JOB_LOG, { kind: 'failed', reason: 'the host is down' }],
       [POSTS, { kind: 'read', posts: [{ text: HELD }], cutAt: undefined, notes: ['one note'] }],
       [POSTS, { kind: 'failed', reason: 'the host is down' }],
@@ -69,6 +70,21 @@ describe('heldCodeHost', () => {
     for (const [read, answer] of cases) {
       assert.equal(await read.ask(heldCodeHost(codeHostWith(read.given(answer)))), answer);
     }
+  });
+
+  it('asks the connector with every argument its caller gave, the ones a read may leave out too (T8209)', async () => {
+    const asked: unknown[][] = [];
+    const read = (...args: unknown[]): Promise<unknown> => {
+      asked.push(args);
+      return Promise.resolve({ kind: 'failed', reason: 'the host is down' });
+    };
+    const codeHost = heldCodeHost(codeHostWith({ jobLog: read, posts: read, pulls: read, pullWork: read }));
+    const target = { repo: REPO, number: 12 };
+    await codeHost.jobLog(REPO, 41, true);
+    await codeHost.posts(REPO, '2030-01-10T00:00:00Z');
+    await codeHost.pulls(REPO, '2030-01-10T00:00:00Z');
+    await codeHost.pullWork(target, 'main', 'c'.repeat(40));
+    assert.deepEqual(asked, [[REPO, 41, true], [REPO, '2030-01-10T00:00:00Z'], [REPO, '2030-01-10T00:00:00Z'], [target, 'main', 'c'.repeat(40)]]);
   });
 
   it('passes every other part on as the connector built it, and leaves out what it leaves out', async () => {
