@@ -268,6 +268,22 @@ describe('teamrig recall --rebuild', () => {
     ]);
   });
 
+  it('names a skipped case record by its id alone, as its file name holds words of its title', async () => {
+    const skipped = [
+      { path: recordPath('C5'), why: 'it holds a value that looks like a secret' },
+      { path: '/cases/notes on the relay.md', why: 'its name is not C<n>-<slug>.md' },
+    ];
+    const sources = [{ source: 'case', read: 2, indexed: 0, skipped }] as const;
+    for (const report of [{ state: 'built', sources, left: 0 }, { state: 'kept', why: 'the disk is full', sources }] as const) {
+      const { stdout } = await ask(new CliHarness(), building(report), ['--rebuild']);
+      assert.deepEqual(stdout.slice(1), [
+        'case: 2 read, 0 indexed, 2 skipped',
+        '  skipped C5: it holds a value that looks like a secret',
+        '  skipped a case file without a record id: its name is not C<n>-<slug>.md',
+      ], report.state);
+    }
+  });
+
   it('fails when the counts do not add up, and the index built before still answers', async () => {
     const kit = new CliHarness();
     const relay = recallDocument({ changedAt: kit.clock.now() });

@@ -1499,12 +1499,13 @@ The second rule limits what recall brings up by itself and is no access control:
 to any session of the team. Not judged by it: another task's note that mentions such a task, and memory files and
 skills, which name no task in a field.
 
-A build says what each source gave, and names every document it left out with why:
+A build says what each source gave, and names every document it left out with why, a case record by its id alone, as its
+file name holds words of its title:
 
 ```text
 BUILT the recall index
 case: 4 read, 3 indexed, 1 skipped
-  skipped <kit home>/teams/shop/cases/C5-keep-the-old-parser.md: it holds a value that looks like a secret
+  skipped C5: it holds a value that looks like a secret
 memory: 12 read, 12 indexed, 0 skipped
 skill: 6 read, 6 indexed, 0 skipped
 task: 85 read, 85 indexed, 0 skipped

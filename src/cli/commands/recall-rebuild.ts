@@ -1,3 +1,5 @@
+import { basename } from 'node:path';
+import { caseFileId } from '../../cases/store.ts';
 import { plainLine, printable } from '../../core/printable.ts';
 import type { RebuildReport, SourceCount } from '../../recall/recall-index.ts';
 import { EXIT, type ExitCode } from '../runtime.ts';
@@ -24,7 +26,15 @@ export function rebuildAnswer(report: RebuildReport): RebuildAnswer {
 }
 
 function sourceLines({ source, read, indexed, skipped }: SourceCount): readonly string[] {
-  return [`${source}: ${read} read, ${indexed} indexed, ${skipped.length} skipped`, ...skipped.map(({ path, why }) => `  skipped ${printable(path)}: ${plainLine(why)}`)];
+  return [`${source}: ${read} read, ${indexed} indexed, ${skipped.length} skipped`, ...skipped.map(({ path, why }) => `  skipped ${source === 'case' ? recordName(path) : printable(path)}: ${plainLine(why)}`)];
+}
+
+/**
+ * How a skipped case record is named: by its id alone, as its file name holds words of its title, and the record may be
+ * about a task kept off the tracker, which an answer leaves out for most sessions.
+ */
+function recordName(path: string): string {
+  return caseFileId(basename(path)) ?? 'a case file without a record id';
 }
 
 function leftLines(left: number): readonly string[] {
