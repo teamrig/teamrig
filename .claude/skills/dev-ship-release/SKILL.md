@@ -64,7 +64,11 @@ opened: one the job token opened is closed once, so the next release run opens i
 - To stop a release from merging by itself, put the label `release: hold` on it (T8213) with
   `teamrig issue label <owner/name#n> --add "release: hold"`, which makes the label where the repository lacks it.
   The `release merge` run then pauses, whatever the checks say. Once the label is off, start `release slot` by hand,
-  or the release waits for its next hourly run, which can come hours late. `ship.ts merge --release` does not read
-  the label: it is a person's approved merge, so check for a hold before you queue it.
+  or the release waits for its next hourly run, which can come hours late.
+- Two routes a person approves do not read that label: `ship.ts merge --release`, and the auto-merge the `auto-merge`
+  workflow switches on, which lands a release once it is approved on the site and green. So approve no held release
+  there, look for an approval already given when you set the hold and dismiss it, and check for a hold before you queue
+  `ship.ts merge --release`.
+- The hold belongs to one number: a release closed and opened again under a new one has no hold until you set it again.
 
 Last verified: 2026-12-29
