@@ -606,7 +606,7 @@ export async function issueOpen(args: ParsedArgs, runtime: CliRuntime): Promise<
   if (hosts === undefined) {
     return EXIT.ok;
   }
-  const say =(line: string): void => runtime.out.stdout(line);
+  const say = (line: string): void => runtime.out.stdout(line);
   const opened = await openIssue(hosts.tracker, { repo, title: title.text, body: described.text, labels }, say);
   if (opened === undefined) {
     return EXIT.failed;

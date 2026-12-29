@@ -72,6 +72,6 @@ export async function hostsAfter(checked: CheckedRepo, runtime: CliRuntime, post
     runtime.out.stdout(`OFF ${offBy}=${CONNECTOR_OFF} turns GitHub off on this machine; nothing was ${effect === 'read' ? 'read' : 'written'}`);
     return undefined;
   }
-  posts.flatMap(({ notes }) => notes).forEach((note) =>runtime.out.stderr(`NOTE ${note}`));
+  posts.flatMap(({ notes }) => notes).forEach((note) => runtime.out.stderr(`NOTE ${note}`));
   return hostsOf(kind, runtime, new SecretScanner(config.register.secretPatterns), connectorTeamOf(checked.team.paths.team, config));
 }
