@@ -285,16 +285,10 @@ export {
 export type { FolderEntry, HostSessionFiles, SessionTranscripts, TranscriptFiles, TranscriptFolders, TranscriptPlaces, TranscriptSet } from '../ports/host/index.ts';
 export type { CredentialRead, CredentialStore } from '../core/credentials.ts';
 // A browser sign-in's machine side: one run at a time per lock name, the loopback redirect, the system's URL opener.
+// Types alone: every guard's start loads this file, and a value from here would load the sign-in's modules with it.
 export type { SignInPorts } from '../core/sign-in.ts';
-export { SignInBusyError, type SignInLock } from '../core/sign-in-lock.ts';
-export {
-  CallbackBindError,
-  judgeRedirect,
-  type CallbackListener,
-  type CallbackOutcome,
-  type CallbackResult,
-  type PendingCallback,
-} from '../core/loopback-callback.ts';
+export type { SignInLock } from '../core/sign-in-lock.ts';
+export type { CallbackListener, CallbackOutcome, CallbackResult, PendingCallback } from '../core/loopback-callback.ts';
 export type { OpenOutcome, UrlOpener } from '../core/url-opener.ts';
 // What an adapter reads outside JSON with, an API's answer or a host's own line: it is narrowed, never cast. And a
 // thrown value's code and text.

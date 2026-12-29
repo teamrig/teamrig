@@ -60,6 +60,8 @@ const DEFERRED_PORT_MODULES = [
   'outside-text/held-port.ts',
   'sign-in-ports.ts',
   'core/node-callback-listener.ts',
+  'core/sign-in-lock.ts',
+  'core/loopback-callback.ts',
 ];
 
 /**
