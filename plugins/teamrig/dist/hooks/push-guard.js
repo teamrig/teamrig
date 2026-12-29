@@ -161,6 +161,7 @@ export async function pushGuardReply(event, env) {
         protectedBranches: env.protectedBranches,
         pushToProtected: env.pushToProtected,
         repo: env.repo,
+        cdPath: env.cdPath,
     };
     const readings = call.readings.map((text) => {
         const found = findGitInvocations(text, finderContextOf(context));

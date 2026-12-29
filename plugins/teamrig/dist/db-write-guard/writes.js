@@ -1,7 +1,7 @@
 import { NODE_CODE, NODE_NO_SCRIPT, NODE_VALUED } from "../core/node-options.js";
 import { programsOf } from "../package-guard/programs.js";
+import { resolveDir } from "../push-guard/folder-paths.js";
 import { programName } from "../push-guard/launchers.js";
-import { resolveDir } from "../push-guard/location.js";
 import { remoteLineOf, skipOptions } from "../secret-guard/remote.js";
 import { clientWritesIn, documentShellWritesIn, isKeyValueWrite, keyValueCommandWritesIn, luaWritesIn, sqlWritesIn } from "./verbs.js";
 /** One write as a phrase: "psql runs DROP", "node scripts/backfill.ts runs with --apply". */

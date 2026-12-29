@@ -7,6 +7,11 @@ import { CLIENT_MANIFEST, clientFileHash } from '../exec/client-integrity.ts';
 import { MemoryLauncherFiles } from '../testing/memory-launcher-files.ts';
 import { kitCurrentPath, kitCurrentRecordPath, kitSourcePath, kitVersionFolder, kitVersionsFolder } from './kit-versions.ts';
 import {
+  watchStdoutWrites,
+  BLOCK_REASON_MARK,
+  BLOCK_REPLIES,
+  type BlockReplies,
+  blockReply,
   checkInstall,
   checkKept,
   ENTRY_FLAG,
@@ -25,6 +30,7 @@ import {
   type LauncherProcess,
   type LauncherStat,
   LIST_PATH,
+  parseBlockReplies,
   parseVerified,
   readWords,
   textHash,
@@ -436,25 +442,93 @@ describe('failureExit', () => {
   });
 });
 
+/** A host whose PreToolUse block is a printed reply, as the build writes one into the launcher. */
+const REPLYING: BlockReplies = parseBlockReplies(JSON.stringify({ replying: { PreToolUse: `{"refuse":"${BLOCK_REASON_MARK}"}` } }));
+
+describe('the block replies', () => {
+  it('leave out what does not read as a reply with a place for the reason', () => {
+    for (const text of ['', 'no json', '[]', '{}', 'null']) assert.equal(parseBlockReplies(text).size, 0, text);
+    const read = parseBlockReplies(JSON.stringify({ a: 'text', b: { PreToolUse: 1, Stop: '{"refuse":"no mark"}' }, c: { Stop: BLOCK_REASON_MARK } }));
+    assert.deepEqual([...read].map(([host, events]) => [host, [...events.keys()]]), [['a', []], ['b', []], ['c', ['Stop']]]);
+  });
+
+  it('give the host and event their reply, the reason written as JSON text', () => {
+    const reason = 'say "no"\n$& C:\\x';
+    assert.deepEqual(JSON.parse(blockReply(REPLYING, ['hook', 'x', '--host', 'replying'], 'PreToolUse', reason) ?? ''), { refuse: reason });
+  });
+
+  it('give none for another host, event, or a line that names no host', () => {
+    assert.equal(blockReply(REPLYING, ['hook', 'x', '--host', 'other'], 'PreToolUse', 'r'), undefined);
+    assert.equal(blockReply(REPLYING, ['hook', 'x', '--host', 'replying'], 'Stop', 'r'), undefined);
+    assert.equal(blockReply(REPLYING, ['hook', 'x', '--host', 'replying'], undefined, 'r'), undefined);
+    assert.equal(blockReply(REPLYING, ['hook', 'x', '--host'], 'PreToolUse', 'r'), undefined);
+    assert.equal(blockReply(REPLYING, ['hook', 'x'], 'PreToolUse', 'r'), undefined);
+  });
+
+  it('are empty in a checkout, which no build has filled', () => {
+    assert.equal(BLOCK_REPLIES.size, 0);
+  });
+});
+
+describe('watchStdoutWrites', () => {
+  it('says so once a write to standard output took bytes, and passes every write on', () => {
+    const seen: number[] = [];
+    let taken = 0;
+    const fs = {
+      writeSync: (fd: number): number => {
+        seen.push(fd);
+        return taken;
+      },
+    };
+    let shared = 0;
+    const wrote = watchStdoutWrites(fs, () => {
+      shared += 1;
+    });
+    assert.equal(shared, 1);
+    fs.writeSync(1);
+    taken = 3;
+    assert.equal(fs.writeSync(2), 3);
+    assert.equal(wrote(), false);
+    assert.equal(fs.writeSync(1), 3);
+    assert.equal(wrote(), true);
+    assert.deepEqual(seen, [1, 2, 1]);
+  });
+});
+
+interface FakeProcess extends LauncherProcess {
+  runs: [string, readonly string[]][];
+  errors: string[];
+  replies: string[];
+  exits: number[];
+  fix?: (code: number) => number;
+}
+
 /** A process for `launch`, recording what it ran, wrote and how it ended. */
-function fakeProcess(argv: readonly string[], files: MemoryLauncherFiles, run?: () => Promise<void>): LauncherProcess & { runs: [string, readonly string[]][]; errors: string[]; exits: number[]; fix?: (code: number) => number } {
-  const host: LauncherProcess & { runs: [string, readonly string[]][]; errors: string[]; exits: number[]; fix?: (code: number) => number } = {
+function fakeProcess(argv: readonly string[], files: MemoryLauncherFiles, run?: () => Promise<void>, over: Partial<LauncherProcess> = {}): FakeProcess {
+  const host: FakeProcess = {
     argv,
     kitHome: KIT,
     launcherHash: LAUNCHER_HASH,
     files,
     runs: [],
     errors: [],
+    replies: [],
     exits: [],
+    blockReplies: REPLYING,
     run: async (entry, words) => {
       host.runs.push([entry, words]);
       await run?.();
     },
     writeError: (text) => host.errors.push(text),
+    writeReply: (text) => {
+      host.replies.push(text);
+    },
+    hasReplied: () => host.replies.length > 0,
     onEnd: (fix) => {
       host.fix = fix;
     },
     exit: (code) => host.exits.push(code),
+    ...over,
   };
   return host;
 }
@@ -506,6 +580,55 @@ describe('launch', () => {
     const context = fakeProcess([EVENT_FLAG, 'Stop', 'hook', 'stop'], installed());
     await launch(context);
     assert.equal(context.fix?.(1), 0);
+  });
+
+  const GUARD_CALL = [EVENT_FLAG, 'PreToolUse', 'hook', 'exec-guard', '--host', 'replying'];
+
+  it('blocks by the reply a host is given one on: a broken install, a failed import, a crash and a refusal', async () => {
+    const files = installed();
+    files.put(join(FOLDER, MAIN), 'changed');
+    const broken = fakeProcess(GUARD_CALL, files);
+    await launch(broken);
+    assert.deepEqual([broken.runs, broken.exits, broken.replies.length], [[], [0], 1]);
+    assert.match(broken.replies.join(''), /^\{"refuse":"teamrig: teamrig files changed: dist\/cli\/main\.js; .*"\}\n$/);
+    assert.match(broken.errors.join(''), /teamrig files changed/);
+
+    const failing = fakeProcess(GUARD_CALL, installed(), () => Promise.reject(new Error('boom')));
+    await launch(failing);
+    assert.deepEqual(failing.exits, [0]);
+    assert.match(failing.replies.join(''), /could not start: boom/);
+
+    for (const [code, said] of [[1, /ended with exit 1/], [2, /a hook refused this/]] as const) {
+      const host = fakeProcess(GUARD_CALL, installed());
+      await launch(host);
+      assert.equal(host.fix?.(code), 0);
+      assert.match(host.replies.join(''), said);
+    }
+  });
+
+  it('writes no block reply for a run that passes, a context event or another host', async () => {
+    for (const [argv, code, exit] of [
+      [GUARD_CALL, 0, 0],
+      [[EVENT_FLAG, 'Stop', 'hook', 'stop', '--host', 'replying'], 1, 0],
+      [[EVENT_FLAG, 'PreToolUse', 'hook', 'exec-guard', '--host', 'other'], 1, 2],
+    ] as const) {
+      const host = fakeProcess(argv, installed());
+      await launch(host);
+      assert.deepEqual([host.fix?.(code), host.replies], [exit, []]);
+    }
+  });
+
+  it('keeps exit 2 when the reply cannot be written, or the entry has written one', async () => {
+    const closed = fakeProcess(GUARD_CALL, installed(), undefined, {
+      writeReply: () => {
+        throw new Error('EPIPE');
+      },
+    });
+    await launch(closed);
+    assert.equal(closed.fix?.(2), 2);
+    const replied = fakeProcess(GUARD_CALL, installed(), undefined, { hasReplied: () => true });
+    await launch(replied);
+    assert.deepEqual([replied.fix?.(1), replied.replies], [2, []]);
   });
 
   it('on a broken current, names the kept versions in the refusal', async () => {

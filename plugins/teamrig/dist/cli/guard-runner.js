@@ -2,7 +2,8 @@
  * The fail-closed runner around teamrig's guard hooks (T1818). Claude Code lets a tool call through when a PreToolUse
  * command hook exits with anything but 0 or 2, or outlives its timeout, so a guard that cannot load, throws, hangs or
  * prints something other than its answer stops guarding with no sign. The runner turns each of those into exit 2,
- * which blocks the call and shows the model a line naming the guard, what went wrong and the fix.
+ * which blocks the call and shows the model a line naming the guard, what went wrong and the fix. For a host that is
+ * given its blocks as a printed reply (`HookBridge.blocksByReply`), it writes that reply and ends 0.
  *
  * It imports nothing at run time (the imports above are types), so the code that can break under it is the CLI it loads.
  * A running `teamrig serve` answers first when it can (T7567); its answer is judged as the CLI's, and any failure to
@@ -132,6 +133,8 @@ const HOST_EVENT_WORD = /^[A-Za-z]+$/u;
 export const ANSWER_LIMIT_FLAG = '--answer-within';
 /** Whole seconds from 1 to 999: never 0, a sign or a fraction. */
 const ANSWER_LIMIT_WORD = /^[1-9][0-9]{0,2}$/u;
+/** The event every guard hook runs on, for a line that names none since its host's input does. */
+const GUARD_EVENT = 'PreToolUse';
 /** The flags a hook line may carry after the guard's name, each with the shape its value must have. */
 const HOOK_FLAGS = new Map([
     [HOST_FLAG, HOST_ID_WORD],
@@ -216,6 +219,34 @@ async function askedServe(argv, readStdin, host) {
     }
 }
 /**
+ * Writes the verdict and gives the exit that tells it. A block goes out as the host's own reply, exit 0, where it is
+ * given one; with none, or when that reply cannot be written, it is exit 2. Its reason goes to stderr either way.
+ */
+function tell(argv, verdict, host) {
+    if (verdict.stdout !== '') {
+        host.write(verdict.stdout);
+    }
+    if (verdict.stderr !== '') {
+        host.writeError(verdict.stderr);
+    }
+    if (verdict.exitCode === 0) {
+        return 0;
+    }
+    const at = argv.indexOf(HOST_EVENT_FLAG);
+    const event = at === -1 ? GUARD_EVENT : (argv[at + 1] ?? GUARD_EVENT);
+    const reply = host.blockReply(argv, event, verdict.stderr.trim() === '' ? 'teamrig blocked this call' : verdict.stderr.trim());
+    if (reply === undefined) {
+        return 2;
+    }
+    try {
+        host.write(`${reply}\n`);
+        return 0;
+    }
+    catch {
+        return 2;
+    }
+}
+/**
  * Runs the guard `hook <name>`, or the set `hook guards <name> ...`, that `argv` names, and blocks any other argv before
  * it loads anything: loads the CLI with `load` once, runs it with its stdout kept back, and
  * tells Claude Code the verdict. The first outcome decides; once the answer is out, the process may finish its work
@@ -224,29 +255,15 @@ async function askedServe(argv, readStdin, host) {
  */
 export async function runGuard(argv, script, load, host, limitMs = guardLimitMs(argv)) {
     if (!isHookArgv(argv)) {
-        const refused = judgeGuard('entry', { kind: 'not-a-hook', argv });
-        host.writeError(refused.stderr);
-        host.exit(refused.exitCode);
+        host.exit(tell(argv, judgeGuard('entry', { kind: 'not-a-hook', argv }), host));
         return;
     }
     const subject = guardSubject(argv);
     const hookLine = withoutAnswerLimit(argv);
-    let verdict;
-    const settle = (outcome) => {
-        if (verdict !== undefined) {
-            return verdict;
-        }
-        const judged = judgeGuard(subject, outcome);
-        if (judged.stdout !== '') {
-            host.write(judged.stdout);
-        }
-        if (judged.stderr !== '') {
-            host.writeError(judged.stderr);
-        }
-        verdict = judged;
-        return judged;
-    };
-    const end = (outcome) => host.exit(settle(outcome).exitCode);
+    let told;
+    // A write that throws leaves `told` unset, so the crash it causes is judged and told in its place.
+    const settle = (outcome) => (told ??= tell(argv, judgeGuard(subject, outcome), host));
+    const end = (outcome) => host.exit(settle(outcome));
     host.onFatal((cause) => end({ kind: 'crashed', cause }));
     const startedAt = host.now();
     const limits = [host.startLimit(limitMs, () => end({ kind: 'timed-out', limitMs }))];
@@ -256,12 +273,12 @@ export async function runGuard(argv, script, load, host, limitMs = guardLimitMs(
     // line's own, which stays as the ceiling, and it counts from the run's start: the time the config took to read is
     // time the call waited. It bounds only the wait for an answer, so the work after one keeps the line's whole limit.
     const shorten = (ms) => {
-        if (verdict !== undefined || ms >= shortestMs) {
+        if (told !== undefined || ms >= shortestMs) {
             return;
         }
         shortestMs = ms;
         const fire = () => {
-            if (verdict === undefined) {
+            if (told === undefined) {
                 end({ kind: 'timed-out', limitMs: ms });
             }
         };
@@ -276,7 +293,7 @@ export async function runGuard(argv, script, load, host, limitMs = guardLimitMs(
             host.writeError(served.stderr);
         }
         // The service's answer is judged as an in-process one, so a wrong answer still blocks the call.
-        host.setExitCode(settle({ kind: 'answered', code: served.exitCode, stdout: served.stdout === '' ? [] : [served.stdout.replace(/\n$/u, '')] }).exitCode);
+        host.setExitCode(settle({ kind: 'answered', code: served.exitCode, stdout: served.stdout === '' ? [] : [served.stdout.replace(/\n$/u, '')] }));
         releaseLimits();
         return;
     }
@@ -292,7 +309,7 @@ export async function runGuard(argv, script, load, host, limitMs = guardLimitMs(
     const entry = { out: { stdout: (line) => stdout.push(line), stderr: (line) => host.writeError(`${line}\n`) }, script, readStdin, guardLimit: shorten };
     try {
         const code = await main(hookLine, entry);
-        host.setExitCode(settle({ kind: 'answered', code, stdout }).exitCode);
+        host.setExitCode(settle({ kind: 'answered', code, stdout }));
         releaseLimits();
     }
     catch (cause) {

@@ -7,7 +7,7 @@ const NAMED = ['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'WT_SESSION'];
 describe('hookEnvAllowlist', () => {
   it('lets through teamrig\'s own, the system\'s and the named variables', () => {
     const allowed = hookEnvAllowlist(NAMED, 'linux');
-    for (const name of ['TEAMRIG_TEAM', 'TEAMRIG_SESSION', 'PATH', 'HOME', 'XDG_RUNTIME_DIR', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'WT_SESSION']) {
+    for (const name of ['TEAMRIG_TEAM', 'TEAMRIG_SESSION', 'PATH', 'CDPATH', 'HOME', 'XDG_RUNTIME_DIR', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'WT_SESSION']) {
       assert.equal(allowed(name), true, name);
     }
   });

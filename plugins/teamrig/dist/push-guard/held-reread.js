@@ -1,4 +1,4 @@
-import { isAssignment, launch, programName } from "./launchers.js";
+import { launch, programName } from "./launchers.js";
 /**
  * Every bash builtin (bash 5.2 and 5.3, `enable -a`). Any of them may read a word's held text again: several evaluate
  * the array subscript in a name argument (`read 'a[$(cmd)]'`, `printf -v`, `unset`, `test -v`), others store text they
@@ -19,10 +19,6 @@ const STDIN_WRITERS = new Set(['tee', 'sponge', 'dd']);
 const PIPE = /^\)*\|&?\n*$/;
 /** A descriptor copy that writes to the terminal's streams or closes one: `2>&1`, `>&2`, `>&-`. */
 const STREAM_COPY = /^\d*>&(?:[012]|-)$/;
-/** True for a bash assignment word, `NAME=value`, `NAME+=value` or `NAME[sub]=value`, whose value bash may read again. */
-export function isAssignmentWord(text) {
-    return isAssignment(text) || /^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/.test(text);
-}
 /**
  * True when a redirection may write the command's output to a file a later line reads: any output redirection but a
  * literal `/dev/null` or a copy onto stdout, stderr or a closed descriptor. A variable target, a process substitution
@@ -179,7 +175,7 @@ function isExternal(program, defined) {
  * inside a substitution or `(( ))`, whose output or value is read again; and text written for a later line, by an output
  * redirection, a pipe into `tee` or anything else that stores or reads it, or an in-place edit. A plain argument of any
  * other program, such as a perl or sed script, is data bash never reads again. Assignment words count everywhere (see
- * {@link isAssignmentWord}). Where it is unsure, it counts.
+ * `isAssignment`). Where it is unsure, it counts.
  */
 export function rereadingCommands(commands, defined) {
     const launches = commands.map((command) => launch(command.words, 'bash', command.stdin));

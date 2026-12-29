@@ -508,7 +508,7 @@ export function evaluatePushes(command, context) {
 }
 /** How the guard's finder reads a line for `context`. */
 export function finderContextOf(context) {
-    return { cwd: context.cwd, home: context.home, dialect: context.dialect, git: context.repo };
+    return { cwd: context.cwd, home: context.home, dialect: context.dialect, git: context.repo, cdPath: context.cdPath };
 }
 /** {@link evaluatePushes} for the git commands already found in a line, so a caller that also reads them finds them once. */
 export function judgePushes(found, context) {

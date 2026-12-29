@@ -1,5 +1,5 @@
 import * as nodePath from 'node:path';
-import { bashDrivePath, resolveDir } from '../push-guard/location.ts';
+import { bashDrivePath, resolveDir } from '../push-guard/folder-paths.ts';
 import type { ShellDialect } from '../push-guard/tokenizer.ts';
 import { characterClasses, GlobAutomaton, telltaleCharacters } from './glob-automaton.ts';
 import { globNodes, globRegExp, hasWildcard, type GlobOptions } from './glob.ts';

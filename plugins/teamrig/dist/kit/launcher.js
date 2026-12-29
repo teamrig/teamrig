@@ -7,8 +7,9 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
     return path;
 };
 import { createHash } from 'node:crypto';
-import { readFileSync, realpathSync } from 'node:fs';
+import nodeFs, { readFileSync, realpathSync, writeSync } from 'node:fs';
 import { lstat, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 /**
@@ -351,6 +352,33 @@ export function failureExit(words, why, kept) {
 export function isHookAnswer(code) {
     return code === 0 || code === 2;
 }
+/** Where a block's reason goes in a reply {@link BLOCK_REPLIES} holds. */
+export const BLOCK_REASON_MARK = '@@teamrig-block-reason@@';
+/** The replies in the text the build writes; whatever does not read as one is left out, so exit 2 stays its block. */
+export function parseBlockReplies(text) {
+    const hosts = parseJson(text);
+    const replies = new Map();
+    for (const [host, events] of Object.entries(isRecord(hosts) ? hosts : {})) {
+        const byEvent = new Map();
+        for (const [event, reply] of Object.entries(isRecord(events) ? events : {})) {
+            if (typeof reply === 'string' && reply.includes(BLOCK_REASON_MARK))
+                byEvent.set(event, reply);
+        }
+        replies.set(host, byEvent);
+    }
+    return replies;
+}
+/** Filled by the build from each shipped host's hook bridge (tools/build/block-replies-cli.ts); empty in a checkout. */
+const BLOCK_REPLIES_JSON = "{\"codex-cli\":{\"PreToolUse\":\"{\\\"hookSpecificOutput\\\":{\\\"hookEventName\\\":\\\"PreToolUse\\\",\\\"permissionDecision\\\":\\\"deny\\\",\\\"permissionDecisionReason\\\":\\\"@@teamrig-block-reason@@\\\"}}\",\"PermissionRequest\":\"{\\\"hookSpecificOutput\\\":{\\\"hookEventName\\\":\\\"PermissionRequest\\\",\\\"decision\\\":{\\\"behavior\\\":\\\"deny\\\",\\\"message\\\":\\\"@@teamrig-block-reason@@\\\"}}}\",\"UserPromptSubmit\":\"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"@@teamrig-block-reason@@\\\"}\"},\"antigravity-cli\":{\"PreToolUse\":\"{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"@@teamrig-block-reason@@\\\"}\"}}";
+export const BLOCK_REPLIES = parseBlockReplies(BLOCK_REPLIES_JSON);
+/** The reply that blocks a hook call on `event` for the host its words name; undefined where exit 2 is the block. */
+export function blockReply(replies, hookWords, event, reason) {
+    const at = hookWords.indexOf('--host');
+    const host = at === -1 ? undefined : hookWords[at + 1];
+    const reply = host === undefined || event === undefined ? undefined : replies.get(host)?.get(event);
+    // The mark sits inside a JSON string, so the reason goes in as one, its own quotes left off.
+    return reply?.replaceAll(BLOCK_REASON_MARK, () => JSON.stringify(reason).slice(1, -1));
+}
 /** The real file system, read as the launcher reads it. */
 export const nodeLauncherFiles = {
     read: (path) => readFile(path, 'utf8').catch(() => undefined),
@@ -372,6 +400,39 @@ export const nodeLauncherFiles = {
         await rename(temp, path);
     },
 };
+const STDOUT = 1;
+/**
+ * Writes all of `text`, going on after a short write: half a reply is no answer a host can read, so a write that
+ * takes nothing throws.
+ */
+export function writeWhole(write, fd, text) {
+    const bytes = Buffer.from(text, 'utf8');
+    for (let offset = 0; offset < bytes.length;) {
+        const written = write(fd, bytes, offset);
+        if (written <= 0)
+            throw new Error('the output takes no more');
+        offset += written;
+    }
+}
+/**
+ * Puts a watch on `fs.writeSync` and gives whether it has written to standard output since. The guard entry answers
+ * through it, as its process may end right after, and `process.stdout.bytesWritten` counts none of that. The entry
+ * is its own module graph, so the watch sits on the one `node:fs` both load; `share` hands it to named imports.
+ */
+export function watchStdoutWrites(fs, share) {
+    let wrote = false;
+    const watched = new Proxy(fs.writeSync, {
+        apply: (target, self, args) => {
+            const written = Reflect.apply(target, self, args);
+            if (args[0] === STDOUT && written > 0)
+                wrote = true;
+            return written;
+        },
+    });
+    Object.assign(fs, { writeSync: watched });
+    share();
+    return () => wrote;
+}
 /**
  * The install a call runs: current when intact; on a broken current, the kept version a shell `kit use <version>`
  * names, when that one is intact, so the command that moves current still runs. Any other call stays refused.
@@ -384,13 +445,29 @@ async function runnable(host, words, entry) {
     const kept = await checkKept(host.files, host.kitHome, asked, entry, host.launcherHash);
     return kept.kind === 'intact' ? kept : { kind: 'broken', why: `${check.why}, and kept ${asked}: ${kept.why}` };
 }
+/**
+ * The exit that blocks the call: 0 once the host's own reply is written, else 2. `reason` is what the reply says.
+ * With no reply for the host and event, one already written, or a write that fails, the exit is all there is.
+ */
+function blockExit(host, words, reason) {
+    const reply = blockReply(host.blockReplies, words.rest, words.event, reason);
+    if (reply === undefined || host.hasReplied())
+        return 2;
+    try {
+        host.writeReply(`${reply}\n`);
+        return 0;
+    }
+    catch {
+        return 2;
+    }
+}
 /** One run: check the install, then run its entry; a failure or a crash ends with the event's failure exit. */
 export async function launch(host) {
     const words = readWords(host.argv);
     const fail = (why, kept) => {
         const exit = failureExit(words, why, kept);
         host.writeError(`${exit.note}\n`);
-        host.exit(exit.code);
+        host.exit(exit.code === 2 ? blockExit(host, words, exit.note) : exit.code);
     };
     if (words.entry === undefined)
         return fail('the hook line names an entry script teamrig does not have');
@@ -399,11 +476,13 @@ export async function launch(host) {
         return fail(check.why, await keptVersions(host.files, host.kitHome));
     if (words.rest[0] === 'hook') {
         host.onEnd((code) => {
+            if (code === 2)
+                return blockExit(host, words, 'teamrig: a hook refused this; its error output says why');
             if (isHookAnswer(code))
                 return code;
             const exit = failureExit(words, `teamrig ended with exit ${code}`);
             host.writeError(`${exit.note}\n`);
-            return exit.code;
+            return exit.code === 2 ? blockExit(host, words, exit.note) : exit.code;
         });
     }
     try {
@@ -423,17 +502,24 @@ function kitHomeOf(script) {
  */
 export function processLauncher(script) {
     const head = process.argv.slice(0, 2);
+    let wroteSync = () => false;
     return {
         argv: process.argv.slice(2),
         kitHome: kitHomeOf(script),
         launcherHash: textHash(readFileSync(script, 'utf8')),
         files: nodeLauncherFiles,
+        blockReplies: BLOCK_REPLIES,
         run: async (entry, words) => {
             process.argv = [...head.slice(0, 1), entry, ...words];
             await import(__rewriteRelativeImportExtension(pathToFileURL(entry).href));
         },
         writeError: (text) => process.stderr.write(text),
+        writeReply: (text) => {
+            writeWhole(writeSync, STDOUT, text);
+        },
+        hasReplied: () => wroteSync() || process.stdout.bytesWritten > 0,
         onEnd: (fix) => {
+            wroteSync = watchStdoutWrites(nodeFs, syncBuiltinESMExports);
             const crash = (error) => {
                 process.stderr.write(`teamrig: ${error instanceof Error ? error.message : String(error)}\n`);
                 process.exitCode = 1;

@@ -92,6 +92,8 @@ export interface GuardContext {
    */
   readonly pushToProtected: PushToProtected;
   readonly repo: RepoState;
+  /** `CDPATH` in the environment the line starts with; undefined when it has none. */
+  readonly cdPath?: string | undefined;
 }
 
 /** A protected branch a push updates: the commits of `source` not yet on `base` are what it sends. */
@@ -690,7 +692,7 @@ export function evaluatePushes(command: string, context: GuardContext): PushVerd
 
 /** How the guard's finder reads a line for `context`. */
 export function finderContextOf(context: GuardContext): FinderContext {
-  return { cwd: context.cwd, home: context.home, dialect: context.dialect, git: context.repo };
+  return { cwd: context.cwd, home: context.home, dialect: context.dialect, git: context.repo, cdPath: context.cdPath };
 }
 
 /** {@link evaluatePushes} for the git commands already found in a line, so a caller that also reads them finds them once. */

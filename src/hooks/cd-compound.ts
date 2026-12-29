@@ -1,7 +1,7 @@
 import * as nodePath from 'node:path';
 import { KIT_NAME } from '../core/home.ts';
 import type { HookEvent } from '../ports/host/index.ts';
-import { bashDrivePath, resolveDir } from '../push-guard/location.ts';
+import { bashDrivePath, resolveDir } from '../push-guard/folder-paths.ts';
 import { isStaticWord, parseShell, type ShellCommand } from '../push-guard/tokenizer.ts';
 import { rerunOf } from './rerun-forms.ts';
 

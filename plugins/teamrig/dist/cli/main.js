@@ -529,6 +529,7 @@ var init_hook_env = __esm({
     TEAMRIG_VARIABLE_PREFIX = "TEAMRIG_";
     SYSTEM_VARIABLES = [
       "PATH",
+      "CDPATH",
       "PATHEXT",
       "HOME",
       "USERPROFILE",
@@ -4617,7 +4618,7 @@ var KIT_VERSION;
 var init_version3 = __esm({
   "plugins/teamrig/dist/core/version.js"() {
     "use strict";
-    KIT_VERSION = "0.613.0";
+    KIT_VERSION = "0.614.0";
   }
 });
 
@@ -5451,10 +5452,10 @@ function planIssue(target, task, issue, who2, labelName = (label) => label) {
     return { kind: "kept-open", why: kept2, wantsViewer: who2?.viewer.kind === "unread" };
   }
   const unassigned = goal.open && who2 !== void 0 && issue.assignees.length === 0;
-  const assigns = unassigned && goal.claim;
-  const sessionLogin = assigns ? assigneeOf(task.owner, who2) : void 0;
+  const assigns2 = unassigned && goal.claim;
+  const sessionLogin = assigns2 ? assigneeOf(task.owner, who2) : void 0;
   const assign2 = design ? unassigned ? designAssigneesOf(who2) : void 0 : sessionLogin === void 0 ? void 0 : [sessionLogin];
-  const wantsViewer = assigns && assign2 === void 0 && who2.viewer.kind === "unread" || unassignWantsViewer;
+  const wantsViewer = assigns2 && assign2 === void 0 && who2.viewer.kind === "unread" || unassignWantsViewer;
   const change2 = changeFor(target, task, issue, goal, { assign: assign2, unassign });
   return change2 === void 0 ? { kind: "unchanged", wantsViewer } : { kind: "change", change: change2, wantsViewer };
 }
@@ -14803,8 +14804,11 @@ function hookBridge2(shape) {
     titleSwitch: void 0,
     // PreToolUse runs the call with the `updatedInput` an allow carries (Codex's output parser; reply.test.ts models it).
     inputRewrite: true,
-    // A handler line runs under `cmd /C` or `$SHELL -lc` (`codex-rs/hooks/src/engine/command_runner.rs`, 0.170.0).
-    hookParent: "shell"
+    // A handler line runs in the session's shell, PowerShell on Windows, or in `cmd /C` or `$SHELL -lc` when Codex
+    // names none (`codex-rs/hooks/src/engine/command_runner.rs`, 0.172.0).
+    hookParent: "shell",
+    // The events a hook can refuse before anything runs: Codex reads the refusal from the reply on every shell.
+    blocksByReply: { PreToolUse: "tool-start", PermissionRequest: "permission-prompt", UserPromptSubmit: "prompt" }
   };
 }
 var HOST_NAMES2, START_KINDS_BY_WORD2, SESSION_ID3, BLOCKED_AT_TOP2, TAKES_CONTEXT2, UNEXPLAINED, PERMISSION_WORDS2, NO_REWRITE_ON_APPROVAL;
@@ -17234,6 +17238,9 @@ function codexHooksFile(source, options) {
   if (!ABSOLUTE_PATH.test(options.launcher.path)) {
     return { ok: false, reason: "the kit launcher path is not an absolute path" };
   }
+  if (WINDOWS_PATH.test(options.launcher.path) && POWERSHELL_UNSAFE.test(options.launcher.path)) {
+    return { ok: false, reason: "the kit launcher path holds a backtick, a curly quote or a dollar sign before a name, which PowerShell does not read as text" };
+  }
   try {
     return rewrite(readSource(source), options);
   } catch (error) {
@@ -17243,7 +17250,7 @@ function codexHooksFile(source, options) {
     throw error;
   }
 }
-var EVENTS_CODEX_LACKS, CONTEXT_EVENTS, NO_CONTEXT_LIMIT, EVENT_TIMEOUT_CAPS, PLUGIN_ROOT, DEFAULT_TIMEOUT_SECONDS, HOST_FLAG, CODEX_CLI_HOST, FILE_KEYS, GROUP_KEYS, HANDLER_KEYS, CODEX_TOOL_ALIASES, PLAIN_NAME_LIST, ABSOLUTE_PATH, POSIX_PLAIN_WORD, CMD_PLAIN_WORD, TRAILING_BACKSLASHES, CMD_UNSAFE, POSIX_UNSAFE, UnknownSource;
+var EVENTS_CODEX_LACKS, CONTEXT_EVENTS, NO_CONTEXT_LIMIT, EVENT_TIMEOUT_CAPS, PLUGIN_ROOT, DEFAULT_TIMEOUT_SECONDS, HOST_FLAG, CODEX_CLI_HOST, FILE_KEYS, GROUP_KEYS, HANDLER_KEYS, CODEX_TOOL_ALIASES, PLAIN_NAME_LIST, ABSOLUTE_PATH, POSIX_PLAIN_WORD, CMD_PLAIN_WORD, TRAILING_BACKSLASHES, CMD_UNSAFE, POSIX_UNSAFE, WINDOWS_PATH, POWERSHELL_UNSAFE, UnknownSource;
 var init_hooks_file = __esm({
   "plugins/teamrig/dist/adapters/hosts/codex-cli/hooks-file.js"() {
     "use strict";
@@ -17268,6 +17275,8 @@ var init_hooks_file = __esm({
     TRAILING_BACKSLASHES = /\\+$/u;
     CMD_UNSAFE = ['"', "%", "!", "\r", "\n", "\0"];
     POSIX_UNSAFE = ["\r", "\n", "\0"];
+    WINDOWS_PATH = /^(?:[A-Za-z]:[\\/]|\\\\)/u;
+    POWERSHELL_UNSAFE = /[`\u201C-\u201E]|\$[\p{L}\p{N}_$^?:({]/u;
     UnknownSource = class extends Error {
     };
   }
@@ -18112,7 +18121,9 @@ function hookBridge3(shape) {
     hookParent: "shell",
     // agy reads a PostToolUse reply as a strict proto: a field it does not know drops the whole reply, and it has none
     // for text the model or the human reads, so that text goes with the next PreInvocation reply (T5583).
-    toolEndText: "next-prompt"
+    toolEndText: "next-prompt",
+    // PreInvocation stays out: it comes before every model call, and its refusal ends the whole turn.
+    blocksByReply: { PreToolUse: "tool-start" }
   };
 }
 var EVENT_PAIRS, REVERSE_HOST_NAMES, NO_REWRITE;
@@ -32960,19 +32971,18 @@ var init_push_range = __esm({
   }
 });
 
-// plugins/teamrig/dist/push-guard/location.js
+// plugins/teamrig/dist/push-guard/folder-paths.js
 import * as nodePath from "node:path";
-function onlyStack(args) {
-  const end2 = args.findIndex((word) => word.text === "--");
-  return (end2 < 0 ? args : args.slice(0, end2)).some((word) => !word.dynamic && word.text === "-n");
-}
 function resolveDir(current, target, home, host = nodePath) {
-  const expanded2 = target === "~" || /^~[\\/]/.test(target) ? pathRules(host, home).join(home, target.slice(1)) : target;
+  const expanded2 = startsAtHome(target) ? pathRules(host, home).join(home, target.slice(1)) : target;
   const rules2 = pathRules(host, current, expanded2);
   if (current !== void 0) {
     return rules2.resolve(current, expanded2);
   }
   return rules2.isAbsolute(expanded2) ? rules2.resolve(expanded2) : void 0;
+}
+function startsAtHome(path) {
+  return /^~(?:$|[\\/])/.test(path);
 }
 function bashDrivePath(path, home) {
   const drive = /^[A-Za-z]:/.test(home) ? /^\/([A-Za-z])(\/|$)/.exec(path) : null;
@@ -32986,228 +32996,18 @@ function bashNativeWord(word, home) {
   const text3 = option === null ? bashDrivePath(word.text, home) : `${option[1] ?? ""}${bashDrivePath(option[2] ?? "", home)}`;
   return text3 === word.text ? word : { text: text3, dynamic: false };
 }
-function pathRules(host, ...paths) {
-  return paths.some((path) => driveOf(path) !== void 0 || path?.startsWith("\\\\") === true) ? nodePath.win32 : host;
-}
 function absoluteDir(dir, host) {
   return pathRules(host, dir).resolve(dir);
-}
-function shellPath(text3, dialect, home) {
-  return dialect === "bash" ? bashDrivePath(text3, home) : text3.replaceAll("\\", "/");
 }
 function driveOf(path) {
   return /^([A-Za-z]):/.exec(path ?? "")?.[1]?.toLowerCase();
 }
-var CHANGE_DIR, PUSH_DIR, POP_DIR, PS_PATH_PARAMETERS, Location;
-var init_location = __esm({
-  "plugins/teamrig/dist/push-guard/location.js"() {
+function pathRules(host, ...paths) {
+  return paths.some((path) => driveOf(path) !== void 0 || path?.startsWith("\\\\") === true) ? nodePath.win32 : host;
+}
+var init_folder_paths = __esm({
+  "plugins/teamrig/dist/push-guard/folder-paths.js"() {
     "use strict";
-    CHANGE_DIR = {
-      bash: /* @__PURE__ */ new Set(["cd"]),
-      powershell: /* @__PURE__ */ new Set(["cd", "chdir", "sl", "set-location"]),
-      cmd: /* @__PURE__ */ new Set(["cd", "chdir"])
-    };
-    PUSH_DIR = {
-      bash: /* @__PURE__ */ new Set(["pushd"]),
-      powershell: /* @__PURE__ */ new Set(["pushd", "push-location"]),
-      cmd: /* @__PURE__ */ new Set(["pushd"])
-    };
-    POP_DIR = {
-      bash: /* @__PURE__ */ new Set(["popd"]),
-      powershell: /* @__PURE__ */ new Set(["popd", "pop-location"]),
-      cmd: /* @__PURE__ */ new Set(["popd"])
-    };
-    PS_PATH_PARAMETERS = /* @__PURE__ */ new Set(["-path", "-literalpath", "-lp", "-pspath"]);
-    Location = class _Location {
-      frames;
-      /** The folder `~` names. */
-      home;
-      /** The path rules of the host the line runs on, for every path that names no drive. */
-      host;
-      constructor(dir, home, host = nodePath) {
-        this.host = host;
-        this.frames = [{ id: void 0, dir: dir === void 0 ? void 0 : absoluteDir(dir, host), previous: void 0, stack: [] }];
-        this.home = absoluteDir(home, host);
-      }
-      /** The folder the next command runs in; undefined when it is only known when the line runs. */
-      get dir() {
-        return this.top.dir;
-      }
-      get top() {
-        const top = this.frames[this.frames.length - 1];
-        if (top === void 0) {
-          throw new Error("a location always keeps its top-level frame");
-        }
-        return top;
-      }
-      /** Steps into the subshells a command runs in, outermost first, leaving any subshell it is no longer in. */
-      enter(subshells) {
-        let shared = 0;
-        while (shared < subshells.length && this.frames[shared + 1]?.id === subshells[shared]) {
-          shared += 1;
-        }
-        this.frames = this.frames.slice(0, shared + 1);
-        for (const id of subshells.slice(shared)) {
-          const { dir, previous, stack } = this.top;
-          this.frames.push({ id, dir, previous, stack: [...stack] });
-        }
-      }
-      /** A location for a nested shell started here, such as `bash -c`: it starts in this folder and moves on its own. */
-      child() {
-        return new _Location(this.dir, this.home, this.host);
-      }
-      /** Takes on where a script run in this same shell (`eval`, `Invoke-Expression`) left its location. */
-      adopt(child) {
-        const [root] = child.frames;
-        if (root !== void 0) {
-          Object.assign(this.top, { dir: root.dir, previous: root.previous, stack: [...root.stack] });
-        }
-      }
-      /** Moves to a folder a launcher in a `dialect` line names, such as `env -C dir` or `-WorkingDirectory dir`. */
-      moveTo(target, dialect) {
-        this.change(target.dynamic ? void 0 : resolveDir(this.dir, shellPath(target.text, dialect, this.home), this.home, this.host));
-      }
-      /** Applies a command if it changes the folder; false for any other command. */
-      apply(words, dialect) {
-        const head = words[0];
-        if (head === void 0 || head.dynamic) {
-          return false;
-        }
-        const name = head.text.toLowerCase();
-        const args = words.slice(1);
-        if (dialect === "bash" && name === "dirs") {
-          if (args.some((word) => /^-[a-z]*c/.test(word.text))) {
-            this.top.stack = [];
-          }
-          return false;
-        }
-        const folderCommand = CHANGE_DIR[dialect].has(name) || PUSH_DIR[dialect].has(name) || POP_DIR[dialect].has(name);
-        if (folderCommand && dialect === "powershell" && args.some((word) => word.text.length >= 2 && "-stackname".startsWith(word.text.toLowerCase()))) {
-          this.lose();
-          return true;
-        }
-        if (CHANGE_DIR[dialect].has(name)) {
-          this.changeDir(args, dialect);
-        } else if (PUSH_DIR[dialect].has(name)) {
-          this.pushDir(args, dialect);
-        } else if (POP_DIR[dialect].has(name)) {
-          this.popDir(args, dialect);
-        } else {
-          return false;
-        }
-        return true;
-      }
-      change(dir) {
-        const top = this.top;
-        top.previous = top.dir;
-        top.dir = dir;
-      }
-      /**
-       * Stops trusting the folder and every folder it could return to: after a stack change the guard does not follow, a
-       * `popd` or `cd -` that read a stale entry would name a known folder the line is not in.
-       */
-      lose() {
-        const top = this.top;
-        top.dir = void 0;
-        top.previous = void 0;
-        top.stack = top.stack.map(() => void 0);
-      }
-      /** The target folder of a `cd`-like command; `null` when there is none, so the command keeps or resets the folder. */
-      target(args, dialect) {
-        const operands2 = [];
-        let options = true;
-        for (let index = 0; index < args.length; index += 1) {
-          const word = args[index];
-          if (word === void 0) {
-            break;
-          }
-          const lower2 = word.text.toLowerCase();
-          if (options && dialect === "powershell" && PS_PATH_PARAMETERS.has(lower2)) {
-            return args[index + 1] ?? null;
-          }
-          if (options && word.text === "--") {
-            options = false;
-          } else if (options && !word.dynamic && (dialect === "cmd" ? /^\/[A-Za-z]$/ : /^-[A-Za-z@]/).test(word.text)) {
-            continue;
-          } else {
-            operands2.push(word);
-          }
-        }
-        if (operands2.length === 0) {
-          return null;
-        }
-        return dialect === "cmd" ? { text: operands2.map((word) => word.text).join(" "), dynamic: operands2.some((word) => word.dynamic) } : operands2[0] ?? null;
-      }
-      resolveTarget(target, dialect) {
-        if (target.dynamic) {
-          return void 0;
-        }
-        if (target.text === "-") {
-          return this.top.previous;
-        }
-        return resolveDir(this.dir, shellPath(target.text, dialect, this.home), this.home, this.host);
-      }
-      changeDir(args, dialect) {
-        const target = this.target(args, dialect);
-        if (target === null) {
-          if (dialect === "bash") {
-            this.change(this.home);
-          }
-          return;
-        }
-        if (target.text === "+" && dialect === "powershell") {
-          this.change(void 0);
-          return;
-        }
-        const explicitDrive = args.some((word) => word.text.toLowerCase() === "/d");
-        const drive = driveOf(target.text);
-        if (dialect === "cmd" && !target.dynamic && drive !== void 0 && drive !== driveOf(this.dir) && !explicitDrive) {
-          return;
-        }
-        this.change(this.resolveTarget(target, dialect));
-      }
-      pushDir(args, dialect) {
-        const top = this.top;
-        const target = this.target(args, dialect);
-        if (target === null) {
-          if (dialect === "bash" && onlyStack(args)) {
-            this.lose();
-          } else if (dialect === "powershell") {
-            top.stack.push(top.dir);
-          } else if (dialect === "bash" && top.stack.length > 0) {
-            const other = top.stack.pop();
-            top.stack.push(top.dir);
-            this.change(other);
-          }
-          return;
-        }
-        if (dialect === "bash" && /^[+-]\d+$/.test(target.text)) {
-          this.lose();
-          return;
-        }
-        const dir = this.resolveTarget(target, dialect);
-        if (dialect === "bash" && onlyStack(args)) {
-          top.stack.push(dir);
-          return;
-        }
-        top.stack.push(top.dir);
-        this.change(dir);
-      }
-      popDir(args, dialect) {
-        const top = this.top;
-        if (this.target(args, dialect) !== null) {
-          this.lose();
-          return;
-        }
-        if (dialect === "bash" && onlyStack(args)) {
-          top.stack.pop();
-          return;
-        }
-        if (top.stack.length > 0) {
-          this.change(top.stack.pop());
-        }
-      }
-    };
   }
 });
 
@@ -33896,7 +33696,7 @@ var DEFAULT_SECRET_PATHS, UNKNOWN, MAX_WALK_STATES, FROM_DISK, BY_NAME, SecretPa
 var init_paths5 = __esm({
   "plugins/teamrig/dist/secret-guard/paths.js"() {
     "use strict";
-    init_location();
+    init_folder_paths();
     init_glob_automaton();
     init_glob();
     init_public_key();
@@ -34472,8 +34272,8 @@ function capPlan(plan2, issues, refOf5, request3, caps, open5) {
 function addOrder(issues, refOf5, request3) {
   const people2 = lower(request3.people);
   const ordered = [...issues].sort((a, b) => {
-    const assigned = Number(isAssigned(b, people2)) - Number(isAssigned(a, people2));
-    return assigned !== 0 ? assigned : changedAt(a) - changedAt(b) || a.number - b.number;
+    const assigned2 = Number(isAssigned(b, people2)) - Number(isAssigned(a, people2));
+    return assigned2 !== 0 ? assigned2 : changedAt(a) - changedAt(b) || a.number - b.number;
   });
   const byRef = /* @__PURE__ */ new Map();
   ordered.forEach((issue, index) => {
@@ -42923,12 +42723,61 @@ function isShell(text3) {
   const name = programName(text3);
   return POSIX_SHELLS.has(name) || POWERSHELLS.has(name);
 }
-function isAssignment(text3) {
-  return /^[A-Za-z_][A-Za-z0-9_]*=/.test(text3);
+function assignedName(text3) {
+  return ASSIGNMENT2.exec(text3)?.[1];
 }
-function assignmentOf(word) {
+function isAssignment(text3) {
+  return ASSIGNMENT2.test(text3);
+}
+function leadingAssignments(words) {
+  const assignments = [];
+  let at2 = 0;
+  for (let head = words[at2]; head !== void 0; head = words[at2]) {
+    const count4 = subscriptWords(words, at2);
+    const word = count4 === 1 ? head : { text: words.slice(at2, at2 + count4).map(({ text: text3 }) => text3).join(" "), dynamic: true };
+    if (count4 === 0 || !isAssignment(word.text)) {
+      return { assignments, rest: words.slice(at2), unended: count4 !== 1 };
+    }
+    assignments.push(word);
+    at2 += count4;
+  }
+  return { assignments, rest: [], unended: false };
+}
+function subscriptWords(words, at2) {
+  const head = words[at2];
+  if (head === void 0 || !SUBSCRIPT_START.test(unquotedText(head))) {
+    return 1;
+  }
+  let depth = 0;
+  for (let index = at2; index < words.length; index += 1) {
+    for (const [bracket] of unquotedText(words[index] ?? head).matchAll(/[[\]]/g)) {
+      depth += bracket === "[" ? 1 : -1;
+      if (depth === 0) {
+        return index - at2 + 1;
+      }
+    }
+  }
+  return 0;
+}
+function unquotedText({ text: text3, parts: parts2 }) {
+  return parts2 === void 0 ? text3 : parts2.map((part) => part.kind === "text" && !part.quoted ? part.text : "").join("");
+}
+function shellAssignment(word) {
+  const [written3, name, partial3] = ASSIGNMENT2.exec(word.text) ?? [];
+  if (written3 === void 0 || name === void 0) {
+    return void 0;
+  }
+  return { name, value: { text: word.text.slice(written3.length), dynamic: word.dynamic || partial3 !== void 0 } };
+}
+function argumentAssignment(word, takes) {
+  if (!(word.dynamic ? isAssignment(word.text) : takes.test(word.text))) {
+    return void 0;
+  }
   const equals = word.text.indexOf("=");
   return { name: word.text.slice(0, equals), value: { text: word.text.slice(equals + 1), dynamic: word.dynamic } };
+}
+function assignmentWord({ name, value }) {
+  return { text: `${name}=${value.text}`, dynamic: value.dynamic };
 }
 function permutedOptions(table, args) {
   const read6 = { operands: [] };
@@ -43085,7 +42934,7 @@ function launch(words, dialect, stdin) {
   const launched = reader.read(words);
   return { ...launched, edits: reader.edits(), shellScripts: reader.shellScripts };
 }
-var ENV_TARGET, WRAPPERS, COMMAND_OPTION_PROGRAMS, FIND_EXEC, FIND_EXEC_IN_DIR, UNKNOWN_DIR, POSIX_SHELLS, POWERSHELLS, POSIX_SHELL_VALUED, CONFIG_CHANGERS, BASH_SKIPPED, BASH_DATA, PS_SKIPPED, PS_DATA, NAMED_BLOCKS, CMD_SKIPPED, CMD_DATA, CMD_IF_TESTS, CMD_IF_OPERATORS, PS_VALUED_NAMES, PS_VALUED_ALIASES, START_PROCESS_PARAMETERS, START_PROCESS_FLAGS, CMD_START_VALUED, TEAMRIG_RUNNERS, TEAMRIG_WRAPPERS, SPAWN_SHELL, MAX_STEPS, NOTHING2, STDIN_SCRIPT, SHELL_SCRIPTS, PROGRAM_FILE, COMMAND_OPTIONS, LaunchReader;
+var ENV_TARGET, WRAPPERS, COMMAND_OPTION_PROGRAMS, FIND_EXEC, FIND_EXEC_IN_DIR, UNKNOWN_DIR, POSIX_SHELLS, POWERSHELLS, POSIX_SHELL_VALUED, CONFIG_CHANGERS, BASH_SKIPPED, BASH_DATA, PS_SKIPPED, PS_DATA, NAMED_BLOCKS, CMD_SKIPPED, CMD_DATA, CMD_IF_TESTS, CMD_IF_OPERATORS, PS_VALUED_NAMES, PS_VALUED_ALIASES, START_PROCESS_PARAMETERS, START_PROCESS_FLAGS, CMD_START_VALUED, TEAMRIG_RUNNERS, TEAMRIG_WRAPPERS, SPAWN_SHELL, MAX_STEPS, NOTHING2, STDIN_SCRIPT, SHELL_SCRIPTS, PROGRAM_FILE, ASSIGNMENT2, SUBSCRIPT_START, COMMAND_OPTIONS, LaunchReader;
 var init_launchers = __esm({
   "plugins/teamrig/dist/push-guard/launchers.js"() {
     "use strict";
@@ -43118,7 +42967,7 @@ var init_launchers = __esm({
           valued: ["-u", "--unset", "-a", "--argv0"],
           chdir: ["-C", "--chdir"],
           split: ["-S", "--split-string"],
-          assignments: true,
+          assignments: /=/,
           unset: ["-u", "--unset"],
           emptyEnv: ["-i", "--ignore-environment", "-"]
         }
@@ -43130,7 +42979,8 @@ var init_launchers = __esm({
           chdir: ["-D", "--chdir"],
           inspect: ["-l", "--list", "-e", "--edit", "-V", "--version", "-K", "--remove-timestamp", "-v", "--validate", "--help"],
           loosens: ["-b", "--background"],
-          assignments: true
+          // sudo takes a word that starts with `/` as the program, whatever else it holds.
+          assignments: /^(?!\/)[^=]*=/
         }
       ],
       ["doas", { valued: ["-u", "-C"] }],
@@ -43217,6 +43067,8 @@ var init_launchers = __esm({
     STDIN_SCRIPT = { kind: "opaque", reason: "a shell reads its commands from stdin", gated: true, stdinScript: true };
     SHELL_SCRIPTS = { bash: void 0, powershell: /\.ps1$/i, cmd: /\.(?:bat|cmd)$/i };
     PROGRAM_FILE = /\.(?:exe|com)$/i;
+    ASSIGNMENT2 = /^([A-Za-z_]\w*)(\[[\s\S]*?\]\+?|\+)?=/;
+    SUBSCRIPT_START = /^[A-Za-z_]\w*\[/;
     COMMAND_OPTIONS = /* @__PURE__ */ new Set(["-c", "--command", "--session-command"]);
     LaunchReader = class {
       env = [];
@@ -43280,9 +43132,15 @@ var init_launchers = __esm({
             return keyword;
           }
         }
-        if (this.dialect === "bash" && isAssignment(head.text)) {
-          this.env.push(assignmentOf(head));
-          return { kind: "next", words: words.slice(1) };
+        if (this.dialect === "bash") {
+          const { assignments, rest, unended: unended2 } = leadingAssignments(words);
+          this.env.push(...assignments.flatMap((word) => shellAssignment(word) ?? []));
+          if (unended2) {
+            return { kind: "opaque", reason: "where the subscript in front of the program ends is unclear", gated: true, unendedSubscript: true };
+          }
+          if (assignments.length > 0) {
+            return { kind: "next", words: rest };
+          }
         }
         if (this.dialect === "powershell" && !head.dynamic && (head.text === "&" || head.text === ".") && !this.called) {
           this.called = true;
@@ -43549,12 +43407,21 @@ var init_launchers = __esm({
         let otherConfig = spec2.ownConfig !== void 0;
         let running = spec2.runs === void 0;
         let index = 0;
+        const assigns2 = (word) => {
+          const assignment = word === void 0 || spec2.assignments === void 0 ? void 0 : argumentAssignment(word, spec2.assignments);
+          if (assignment !== void 0) {
+            this.env.push(assignment);
+          }
+          return assignment !== void 0;
+        };
         for (; index < args.length; index += 1) {
           const word = args[index] ?? staticWord("");
           const text3 = word.text;
           running ||= word.dynamic;
           if (text3 === "--") {
-            index += 1;
+            do {
+              index += 1;
+            } while (assigns2(args[index]));
             break;
           }
           if (has(spec2.emptyEnv, text3)) {
@@ -43605,8 +43472,7 @@ var init_launchers = __esm({
             }
           } else if (spec2.numericOption === true && /^-\d+$/.test(text3)) {
             continue;
-          } else if (spec2.assignments === true && isAssignment(text3)) {
-            this.env.push(assignmentOf(word));
+          } else if (assigns2(word)) {
             continue;
           } else if (leading > 0) {
             leading -= 1;
@@ -44287,6 +44153,568 @@ var init_packaged = __esm({
   }
 });
 
+// plugins/teamrig/dist/push-guard/open-blocks.js
+var RUNS_AT_ONCE, MAY_SKIP, BRANCHES, CLOSES, OpenBlocks;
+var init_open_blocks = __esm({
+  "plugins/teamrig/dist/push-guard/open-blocks.js"() {
+    "use strict";
+    RUNS_AT_ONCE = /* @__PURE__ */ new Set(["{", "if"]);
+    MAY_SKIP = /* @__PURE__ */ new Set(["while", "until", "for", "select", "case"]);
+    BRANCHES = /* @__PURE__ */ new Set(["then", "elif", "else", "do"]);
+    CLOSES = /* @__PURE__ */ new Map([
+      ["}", ["{"]],
+      ["fi", ["if"]],
+      ["done", ["while", "until", "for", "select"]],
+      ["esac", ["case"]]
+    ]);
+    OpenBlocks = class {
+      open = [];
+      /** True between a function's name or a `case` pattern and the block that is its body. */
+      body = false;
+      /** Takes the keywords in front of the next command, and tells what its blocks say of it. */
+      read({ keywords, words }, run3) {
+        let undone = false;
+        for (const keyword of keywords) {
+          if (keyword === "function" || keyword === "coproc") {
+            this.body = true;
+          } else if (RUNS_AT_ONCE.has(keyword) || MAY_SKIP.has(keyword)) {
+            this.open.push({ opener: keyword, skippable: this.body || MAY_SKIP.has(keyword), chained: run3.chained, moved: false });
+            this.body = false;
+          } else if (BRANCHES.has(keyword)) {
+            const top = this.open[this.open.length - 1];
+            if (top !== void 0) {
+              top.skippable = true;
+            }
+          } else {
+            undone = this.close(keyword, run3) || undone;
+          }
+        }
+        this.body = run3.opensBody || this.body && words.length === 0;
+        return { unsure: run3.apart || keywords.includes("coproc") || this.open.some((block) => block.skippable), undone };
+      }
+      /** Notes that the command just read changed the folder. */
+      moved() {
+        for (const block of this.open) {
+          block.moved = true;
+        }
+      }
+      /** Closes the innermost block if `keyword` ends it; true when it changed the folder and may not have run in this shell. */
+      close(keyword, run3) {
+        const top = this.open[this.open.length - 1];
+        if (top === void 0 || CLOSES.get(keyword)?.includes(top.opener) !== true) {
+          return false;
+        }
+        this.open.pop();
+        return top.moved && (top.chained || run3.apart);
+      }
+    };
+  }
+});
+
+// plugins/teamrig/dist/push-guard/watched-variables.js
+function watchedVariables(...names2) {
+  const any = names2.join("|");
+  return {
+    names: new Set(names2),
+    argument: new RegExp(`^(?:-[A-Za-z]+?)?(?:${any})(?:$|[[=+])`),
+    expansion: new RegExp(`\\$\\{(?:${any}):?=`)
+  };
+}
+function programText(words) {
+  const [program] = words;
+  return program === void 0 || program.dynamic ? "" : program.text;
+}
+function assigns({ names: names2 }, word) {
+  return names2.has(ASSIGNMENT_LIKE.exec(word.text)?.[1] ?? "");
+}
+function setsUnseenValue(watched2, assignments, words) {
+  if ([...assignments, ...words].some((word) => word.dynamic && watched2.expansion.test(word.text))) {
+    return true;
+  }
+  const [program, ...args] = words;
+  if (program !== void 0 && assigns(watched2, program)) {
+    return true;
+  }
+  const names2 = (word) => watched2.argument.test(word.text);
+  const name = programText(words);
+  if (name === "for" || name === "select") {
+    return args[0] !== void 0 && names2(args[0]);
+  }
+  const flag4 = name === "printf" ? "-v" : name === "set" ? "-A" : "";
+  return NAMING.has(name) && args.some((word) => word.text.startsWith(flag4)) && args.some(names2);
+}
+function maySet(watched2, assignments, words) {
+  if (setsUnseenValue(watched2, assignments, words)) {
+    return true;
+  }
+  const name = programText(words);
+  const args = words.slice(1);
+  const lasting = [...words.length === 0 || KEEPING.has(name) ? assignments : [], ...DECLARING.has(name) ? args : []];
+  return lasting.some((word) => assigns(watched2, word)) || name === "unset" && args.some((word) => watched2.names.has(word.text));
+}
+var DECLARING, KEEPING, NAMING;
+var init_watched_variables = __esm({
+  "plugins/teamrig/dist/push-guard/watched-variables.js"() {
+    "use strict";
+    init_setters();
+    DECLARING = /* @__PURE__ */ new Set(["export", "declare", "typeset", "readonly", "local"]);
+    KEEPING = /* @__PURE__ */ new Set([":", ".", "source", "eval", "export", "readonly", "set", "shift", "trap", "unset", "times"]);
+    NAMING = /* @__PURE__ */ new Set(["read", "mapfile", "readarray", "getopts", "let", "wait", "printf", "set"]);
+  }
+});
+
+// plugins/teamrig/dist/push-guard/search-path.js
+function commandRun(commands, index) {
+  const own = commands[index]?.terminator ?? "";
+  const before = commands[index - 1]?.terminator;
+  return {
+    chained: before !== void 0 && (!/[;\n]/.test(before) || /[&|]/.test(before)),
+    apart: /(?<![&|])[&|](?![&|])|\|&/.test(own) || /(?<!\|)\|(?!\|)/.test(before ?? ""),
+    opensBody: own.startsWith("()") || /^\)\n*$/.test(own)
+  };
+}
+function unblocked(command) {
+  let at2 = 0;
+  for (let word = command[at2]; word?.dynamic === false; word = command[at2]) {
+    if (word.text === "function") {
+      at2 += 2;
+    } else if (BASH_SKIPPED.has(word.text) || word.text === "time" || word.text === "-p" && command[at2 - 1]?.text === "time") {
+      at2 += 1;
+    } else {
+      break;
+    }
+  }
+  const head = command[at2]?.text ?? "";
+  const led = command.slice(0, BLOCK_KEYWORDS.has(head) || CLOSING_KEYWORDS.has(head) ? at2 + 1 : at2);
+  const keywords = led.filter((word, index) => led[index - 1]?.text !== "function" && !(CLOSING_KEYWORDS.has(word.text) && isQuoted(word)));
+  return { words: command.slice(at2), inBlock: at2 > 0 || BLOCK_KEYWORDS.has(command[0]?.text ?? ""), keywords: keywords.map((word) => word.text) };
+}
+function isQuoted(word) {
+  return word.parts?.some((part) => part.quoted) === true;
+}
+function assigned(word) {
+  const [, name = "", operator] = ASSIGNMENT_LIKE.exec(word.text) ?? [];
+  if (!SEARCH_PATH2.names.has(name)) {
+    return void 0;
+  }
+  if (name !== "CDPATH" || operator === "[" || word.dynamic) {
+    return "set";
+  }
+  if (searchPathOf(word.text.slice(word.text.indexOf("=") + 1)) === "set") {
+    return "set";
+  }
+  return operator === "=" ? "clear" : void 0;
+}
+function searchPathOf(value) {
+  return (value ?? "").split(":").some((entry) => entry !== "" && entry !== ".") ? "set" : "clear";
+}
+function together(effects) {
+  return effects.includes("set") ? "set" : effects.find((effect) => effect !== void 0);
+}
+function searchPathFor(assignments) {
+  return together(assignments.map(assigned));
+}
+function searchPathWith(search2, env) {
+  return search2 === "ignored" ? search2 : searchPathFor(env.map(assignmentWord)) ?? search2;
+}
+function searchPathAfter(assignments, words) {
+  if (setsUnseenValue(SEARCH_PATH2, assignments, words)) {
+    return "set";
+  }
+  if (words.length === 0) {
+    return together(assignments.map((word) => assigned(word) === "clear" && unquotedBindingName(word) === void 0 ? void 0 : assigned(word)));
+  }
+  const name = programText(words);
+  const args = words.slice(1);
+  if (KEEPING.has(name) && searchPathFor(assignments) === "set") {
+    return "set";
+  }
+  if (DECLARING.has(name)) {
+    return together(args.map(assigned));
+  }
+  return name === "unset" && !args.some((word) => word.dynamic || /^-\w*f/.test(word.text)) && args.some((word) => word.text === "CDPATH") ? "clear" : void 0;
+}
+function skipsSearchPath(target) {
+  return /^(?:\/|[A-Za-z]:[\\/]|~(?:\/|$)|\.{1,2}(?:\/|$))/.test(target);
+}
+var HOME_FOLDER, PREVIOUS_FOLDER, UNSURE_RUN, SEARCH_PATH2, BLOCK_KEYWORDS, CLOSING_KEYWORDS;
+var init_search_path = __esm({
+  "plugins/teamrig/dist/push-guard/search-path.js"() {
+    "use strict";
+    init_launchers();
+    init_setters();
+    init_watched_variables();
+    HOME_FOLDER = watchedVariables("HOME");
+    PREVIOUS_FOLDER = watchedVariables("OLDPWD");
+    UNSURE_RUN = { chained: true, apart: false, opensBody: false };
+    SEARCH_PATH2 = watchedVariables("CDPATH", "cdpath");
+    BLOCK_KEYWORDS = /* @__PURE__ */ new Set(["for", "select", "case", "function"]);
+    CLOSING_KEYWORDS = /* @__PURE__ */ new Set(["}", "fi", "done", "esac"]);
+  }
+});
+
+// plugins/teamrig/dist/push-guard/location.js
+import * as nodePath3 from "node:path";
+function bareCommand(command) {
+  const { assignments, rest: words } = leadingAssignments(command);
+  let at2 = 0;
+  let unsure = false;
+  for (let prefix = words[at2]; prefix?.dynamic === false && (prefix.text === "builtin" || prefix.text === "command"); prefix = words[at2]) {
+    unsure ||= prefix.text === "command";
+    at2 += 1;
+    while (words[at2]?.text === "--" || prefix.text === "command" && words[at2]?.text === "-p") {
+      at2 += 1;
+    }
+  }
+  return { words: words.slice(at2), assignments, unsure };
+}
+function losesFolder(before, after) {
+  const unknown = (stack) => stack.filter((dir) => dir === void 0).length;
+  return before.dir !== void 0 && after.dir === void 0 || unknown(after.stack) > unknown(before.stack);
+}
+function onlyStack(args) {
+  const end2 = args.findIndex((word) => word.text === "--");
+  return (end2 < 0 ? args : args.slice(0, end2)).some((word) => !word.dynamic && word.text === "-n");
+}
+function shellPath(text3, dialect, home) {
+  return dialect === "bash" ? bashDrivePath(text3, home) : text3.replaceAll("\\", "/");
+}
+var CHANGE_DIR, PUSH_DIR, POP_DIR, PS_PATH_PARAMETERS, UNREAD_VALUE, Location;
+var init_location = __esm({
+  "plugins/teamrig/dist/push-guard/location.js"() {
+    "use strict";
+    init_folder_paths();
+    init_launchers();
+    init_open_blocks();
+    init_search_path();
+    init_watched_variables();
+    CHANGE_DIR = {
+      bash: /* @__PURE__ */ new Set(["cd"]),
+      powershell: /* @__PURE__ */ new Set(["cd", "chdir", "sl", "set-location"]),
+      cmd: /* @__PURE__ */ new Set(["cd", "chdir"])
+    };
+    PUSH_DIR = {
+      bash: /* @__PURE__ */ new Set(["pushd"]),
+      powershell: /* @__PURE__ */ new Set(["pushd", "push-location"]),
+      cmd: /* @__PURE__ */ new Set(["pushd"])
+    };
+    POP_DIR = {
+      bash: /* @__PURE__ */ new Set(["popd"]),
+      powershell: /* @__PURE__ */ new Set(["popd", "pop-location"]),
+      cmd: /* @__PURE__ */ new Set(["popd"])
+    };
+    PS_PATH_PARAMETERS = /* @__PURE__ */ new Set(["-path", "-literalpath", "-lp", "-pspath"]);
+    UNREAD_VALUE = { text: "", dynamic: true };
+    Location = class _Location {
+      frames;
+      /** The folder `~` names. */
+      home;
+      /** The path rules of the host the line runs on, for every path that names no drive. */
+      host;
+      /** How the command last entered runs. */
+      run = UNSURE_RUN;
+      /** True when the command last applied may not run in this shell; see {@link OpenBlocks}. */
+      unsureRun = false;
+      constructor(dir, home, host = nodePath3, search2 = "ignored", homeMoved = false) {
+        this.host = host;
+        const start3 = dir === void 0 ? void 0 : absoluteDir(dir, host);
+        this.frames = [{ id: void 0, dir: start3, previous: void 0, stack: [], search: search2, homeMoved, inBlock: false, blocks: new OpenBlocks() }];
+        this.home = absoluteDir(home, host);
+      }
+      /** The folder the next command runs in; undefined when it is only known when the line runs. */
+      get dir() {
+        return this.top.dir;
+      }
+      /** The search path a program started here inherits. */
+      get search() {
+        return this.top.search;
+      }
+      /** Whether a program started here may inherit another `HOME` than the user's own. */
+      get homeMoved() {
+        return this.top.homeMoved;
+      }
+      get top() {
+        const top = this.frames[this.frames.length - 1];
+        if (top === void 0) {
+          throw new Error("a location always keeps its top-level frame");
+        }
+        return top;
+      }
+      /**
+       * Steps into the subshells a command runs in, outermost first, leaving any subshell it is no longer in. `run`
+       * tells how the command runs there.
+       */
+      enter(subshells, run3 = UNSURE_RUN) {
+        let shared = 0;
+        while (shared < subshells.length && this.frames[shared + 1]?.id === subshells[shared]) {
+          shared += 1;
+        }
+        this.frames = this.frames.slice(0, shared + 1);
+        for (const id of subshells.slice(shared)) {
+          this.frames.push({ ...this.top, id, stack: [...this.top.stack], blocks: new OpenBlocks() });
+        }
+        this.run = run3;
+        this.top.inBlock ||= run3.opensBody;
+      }
+      /**
+       * A location for a program or nested shell started here, such as `bash -c`, with the variables `env` its launcher
+       * sets: it starts in this folder and moves on its own.
+       */
+      child(env = []) {
+        const { search: search2, homeMoved } = this.inherited(env);
+        return new _Location(this.dir, this.home, this.host, search2, homeMoved);
+      }
+      /**
+       * Takes a variable that a PowerShell or cmd line sets for the shells and programs it starts later. Those shells
+       * match its name in any case, and its value is not read, so one that empties it counts as setting it.
+       */
+      setInherited(name) {
+        Object.assign(this.top, this.inherited([{ name: name.toUpperCase(), value: UNREAD_VALUE }]));
+      }
+      /** What a program started here with the variables `env` set inherits for its folder commands. */
+      inherited(env) {
+        return {
+          search: searchPathWith(this.search, env),
+          homeMoved: this.homeMoved || this.search !== "ignored" && env.some(({ name }) => HOME_FOLDER.names.has(name))
+        };
+      }
+      /** A word of a command here, only known when it runs where its `~` names a home folder the line may have moved. */
+      homeWord(word) {
+        return this.homeMoved && !word.dynamic && startsAtHome(word.text) ? { text: word.text, dynamic: true } : word;
+      }
+      /** Takes on where a script run in this same shell (`eval`, `Invoke-Expression`) left its location. */
+      adopt(child) {
+        const [root] = child.frames;
+        if (root !== void 0) {
+          const moved = root.dir !== this.top.dir || root.stack.length > 0;
+          Object.assign(this.top, {
+            dir: root.dir,
+            previous: root.previous,
+            stack: [...root.stack],
+            search: root.search === "set" ? "set" : this.top.search,
+            homeMoved: this.top.homeMoved || root.homeMoved
+          });
+          if (moved) {
+            this.top.blocks.moved();
+            if (this.unsureRun) {
+              this.lose();
+            }
+          }
+        }
+      }
+      /** Moves to a folder a launcher in a `dialect` line names, such as `env -C dir` or `-WorkingDirectory dir`. */
+      moveTo(target, dialect) {
+        this.change(this.folderOf(target, dialect));
+      }
+      /** The folder a target leads to from here, the search path aside; undefined when it is only known when the line runs. */
+      folderOf(target, dialect) {
+        const { text: text3, dynamic } = this.homeWord(target);
+        return dynamic ? void 0 : resolveDir(this.dir, shellPath(text3, dialect, this.home), this.home, this.host);
+      }
+      /**
+       * Applies a command if it changes the folder; false for any other command, and for one behind a prefix
+       * that only a location following the search path reads (see {@link Location}).
+       */
+      apply(command, dialect) {
+        if (dialect === "bash" && this.top.search !== "ignored") {
+          const followed = this.follow(command);
+          return this.move(followed, dialect, searchPathFor(followed.assignments) ?? this.top.search);
+        }
+        const bare5 = dialect === "bash" ? bareCommand(command) : { words: command, assignments: [], unsure: false };
+        if (bare5.words.length === command.length) {
+          return this.move(bare5, dialect, "ignored");
+        }
+        const before = { ...this.top, stack: [...this.top.stack] };
+        const moved = this.move(bare5, dialect, "ignored");
+        if (!losesFolder(before, this.top)) {
+          return moved;
+        }
+        this.frames[this.frames.length - 1] = before;
+        return false;
+      }
+      /** Moves as a command does that changes the folder; false for any other command. */
+      move({ words, assignments, unsure }, dialect, search2) {
+        const head = words[0];
+        if (head === void 0 || head.dynamic) {
+          return false;
+        }
+        const name = head.text.toLowerCase();
+        const args = words.slice(1);
+        if (dialect === "bash" && name === "dirs") {
+          if (args.some((word) => /^-[a-z]*c/.test(word.text))) {
+            this.top.stack = this.unsureRun ? this.top.stack.map(() => void 0) : [];
+          }
+          return false;
+        }
+        const folderCommand = CHANGE_DIR[dialect].has(name) || PUSH_DIR[dialect].has(name) || POP_DIR[dialect].has(name);
+        if (folderCommand) {
+          this.top.blocks.moved();
+        }
+        if (folderCommand && dialect === "powershell" && args.some((word) => word.text.length >= 2 && "-stackname".startsWith(word.text.toLowerCase()))) {
+          this.lose();
+          return true;
+        }
+        if (folderCommand && unsure) {
+          this.lose();
+          return true;
+        }
+        if (CHANGE_DIR[dialect].has(name)) {
+          this.changeDir(args, dialect, assignments, search2);
+        } else if (PUSH_DIR[dialect].has(name)) {
+          this.pushDir(args, dialect, search2);
+        } else if (POP_DIR[dialect].has(name)) {
+          this.popDir(args, dialect);
+        } else {
+          return false;
+        }
+        return true;
+      }
+      /**
+       * Takes what a bash command does to its shell's blocks and to the variables its folder commands read, and gives the
+       * command past its keywords, for a location that follows the search path.
+       */
+      follow(command) {
+        const top = this.top;
+        const unkeyed = unblocked(command);
+        const block = top.blocks.read(unkeyed, this.run);
+        this.unsureRun = block.unsure;
+        if (block.undone) {
+          this.lose();
+        }
+        top.inBlock ||= unkeyed.inBlock;
+        const { words, assignments, unsure } = bareCommand(unkeyed.words);
+        const after = searchPathAfter(assignments, words);
+        if (after === "set" || after === "clear" && !this.run.chained && !this.run.apart && !top.inBlock && !unsure) {
+          top.search = after;
+        }
+        top.homeMoved ||= maySet(HOME_FOLDER, assignments, words);
+        if (maySet(PREVIOUS_FOLDER, assignments, words)) {
+          top.previous = void 0;
+        }
+        return { words, assignments, unsure: unsure || block.unsure };
+      }
+      change(dir) {
+        const top = this.top;
+        top.previous = top.dir;
+        top.dir = dir;
+      }
+      /**
+       * Stops trusting the folder and every folder it could return to: after a stack change the guard does not follow, a
+       * `popd` or `cd -` that read a stale entry would name a known folder the line is not in.
+       */
+      lose() {
+        const top = this.top;
+        top.dir = void 0;
+        top.previous = void 0;
+        top.stack = top.stack.map(() => void 0);
+      }
+      /** The target folder of a `cd`-like command; `null` when there is none, so the command keeps or resets the folder. */
+      target(args, dialect) {
+        const operands2 = [];
+        let options = true;
+        for (let index = 0; index < args.length; index += 1) {
+          const word = args[index];
+          if (word === void 0) {
+            break;
+          }
+          const lower2 = word.text.toLowerCase();
+          if (options && dialect === "powershell" && PS_PATH_PARAMETERS.has(lower2)) {
+            return args[index + 1] ?? null;
+          }
+          if (options && word.text === "--") {
+            options = false;
+          } else if (options && !word.dynamic && (dialect === "cmd" ? /^\/[A-Za-z]$/ : /^-[A-Za-z@]/).test(word.text)) {
+            continue;
+          } else {
+            operands2.push(word);
+          }
+        }
+        if (operands2.length === 0) {
+          return null;
+        }
+        return dialect === "cmd" ? { text: operands2.map((word) => word.text).join(" "), dynamic: operands2.some((word) => word.dynamic) } : operands2[0] ?? null;
+      }
+      resolveTarget(target, dialect, search2) {
+        if (target.dynamic) {
+          return void 0;
+        }
+        if (target.text === "-") {
+          return this.top.previous;
+        }
+        if (search2 === "set" && !skipsSearchPath(target.text)) {
+          return void 0;
+        }
+        return this.folderOf(target, dialect);
+      }
+      changeDir(args, dialect, assignments, search2) {
+        const target = this.target(args, dialect);
+        const bound2 = new Set(assignments.map((word) => assignedName(word.text)));
+        if (target === null && bound2.has("HOME") || target?.text === "-" && bound2.has("OLDPWD")) {
+          this.change(void 0);
+          return;
+        }
+        if (target === null) {
+          if (dialect === "bash") {
+            this.change(this.homeMoved ? void 0 : this.home);
+          }
+          return;
+        }
+        if (target.text === "+" && dialect === "powershell") {
+          this.change(void 0);
+          return;
+        }
+        const explicitDrive = args.some((word) => word.text.toLowerCase() === "/d");
+        const drive = driveOf(target.text);
+        if (dialect === "cmd" && !target.dynamic && drive !== void 0 && drive !== driveOf(this.dir) && !explicitDrive) {
+          return;
+        }
+        this.change(this.resolveTarget(target, dialect, search2));
+      }
+      pushDir(args, dialect, search2) {
+        const top = this.top;
+        const target = this.target(args, dialect);
+        if (target === null) {
+          if (dialect === "bash" && onlyStack(args)) {
+            this.lose();
+          } else if (dialect === "powershell") {
+            top.stack.push(top.dir);
+          } else if (dialect === "bash" && top.stack.length > 0) {
+            const other = top.stack.pop();
+            top.stack.push(top.dir);
+            this.change(other);
+          }
+          return;
+        }
+        if (dialect === "bash" && /^[+-]\d+$/.test(target.text)) {
+          this.lose();
+          return;
+        }
+        const dir = this.resolveTarget(target, dialect, search2);
+        if (dialect === "bash" && onlyStack(args)) {
+          top.stack.push(dir);
+          return;
+        }
+        top.stack.push(top.dir);
+        this.change(dir);
+      }
+      popDir(args, dialect) {
+        const top = this.top;
+        if (this.target(args, dialect) !== null) {
+          this.lose();
+          return;
+        }
+        if (dialect === "bash" && onlyStack(args)) {
+          top.stack.pop();
+          return;
+        }
+        if (top.stack.length > 0) {
+          this.change(top.stack.pop());
+        }
+      }
+    };
+  }
+});
+
 // plugins/teamrig/dist/push-guard/stdin.js
 function redirectsInput(command) {
   return command.redirections.some((redirection) => /^0?</.test(redirection.operator));
@@ -44446,11 +44874,11 @@ function boundNames(commands) {
       }
     }
     for (const word of statement === void 0 ? words : []) {
-      const assigned = ASSIGNMENT_LIKE.exec(word.text);
-      if (assigned?.[2] === "[" || assigned?.[1] === "IFS") {
+      const assigned2 = ASSIGNMENT_LIKE.exec(word.text);
+      if (assigned2?.[2] === "[" || assigned2?.[1] === "IFS") {
         return void 0;
       }
-      const name = assigned?.[1] ?? NAMED_FD.exec(word.text)?.[1];
+      const name = assigned2?.[1] ?? NAMED_FD.exec(word.text)?.[1];
       if (name !== void 0) {
         taint(name);
       }
@@ -44562,7 +44990,7 @@ function valueBinding(word, name, quotedVariables) {
   if (parts2 === void 0 || SHELL_NAMES.has(name) || SHELL_PREFIXES.test(name)) {
     return void 0;
   }
-  const home = startsAtHome(parts2);
+  const home = startsAtHome2(parts2);
   const rest = home ? dropText(parts2, 1) : parts2;
   if (rest === void 0) {
     return void 0;
@@ -44579,7 +45007,7 @@ function valueBinding(word, name, quotedVariables) {
   }
   return { name, value };
 }
-function startsAtHome(parts2) {
+function startsAtHome2(parts2) {
   const [first] = parts2;
   return first?.kind === "text" && !first.quoted && (first.text.startsWith("~/") || first.text === "~" && parts2.length === 1);
 }
@@ -48292,11 +48720,11 @@ function parseSync(read6, raw) {
       labels.push(label);
     }
   }
-  const assigned = read6.string(scope, "assigned", "sync.scope", DEFAULT_SYNC.scope.assigned, oneOf(ASSIGNED_SCOPES));
+  const assigned2 = read6.string(scope, "assigned", "sync.scope", DEFAULT_SYNC.scope.assigned, oneOf(ASSIGNED_SCOPES));
   return {
     scope: {
       all: read6.boolean(scope, "all", "sync.scope", DEFAULT_SYNC.scope.all),
-      assigned: isAssignedScope(assigned) ? assigned : DEFAULT_SYNC.scope.assigned,
+      assigned: isAssignedScope(assigned2) ? assigned2 : DEFAULT_SYNC.scope.assigned,
       labels
     },
     maxOpen: read6.integer(raw, "maxOpen", "sync", DEFAULT_SYNC.maxOpen, CONFIG_LIMITS.syncMaxOpen),
@@ -53960,8 +54388,8 @@ function waitsForWeeklyBatch(task, tree, focus) {
 }
 function decisionOrder(reads2) {
   const ranked = reads2.flatMap(({ tasks, tree, team: team2, focus }) => tasks.map((task) => {
-    const unblocked = unblockedBy(task, tree);
-    return { decision: { task, tree, team: team2 }, rank: rankOver(unblocked, tree, focus), batched: waitsForBatch(unblocked, tree, focus) };
+    const unblocked2 = unblockedBy(task, tree);
+    return { decision: { task, tree, team: team2 }, rank: rankOver(unblocked2, tree, focus), batched: waitsForBatch(unblocked2, tree, focus) };
   })).sort((a, b) => byRank(a.rank, b.rank));
   return {
     daily: ranked.filter((row) => !row.batched).map((row) => row.decision),
@@ -60302,8 +60730,8 @@ function overPaces(all, active, top, at2) {
   const firstAssigned = /* @__PURE__ */ new Map();
   const finished = /* @__PURE__ */ new Map();
   for (const task of all) {
-    const assigned = Date.parse(task.assignedAt);
-    firstAssigned.set(task.owner, Math.min(assigned, firstAssigned.get(task.owner) ?? assigned));
+    const assigned2 = Date.parse(task.assignedAt);
+    firstAssigned.set(task.owner, Math.min(assigned2, firstAssigned.get(task.owner) ?? assigned2));
     const status3 = Date.parse(task.statusAt);
     if (task.priority <= top && FINISHED_STATUSES.includes(task.status) && !isFeature(task) && status3 > since2 && status3 <= at2) {
       finished.set(task.owner, (finished.get(task.owner) ?? 0) + 1);
@@ -63762,6 +64190,7 @@ var FIRST_AWAY_KIT, ATTEMPTS2, FIRST_IN_LINE_POLL_MS, TICKET_GRACE_MS, REQUEST_R
 var init_host_lock = __esm({
   "plugins/teamrig/dist/delivery/host-lock.js"() {
     "use strict";
+    init_defaults();
     init_guards();
     init_home();
     init_retry();
@@ -63967,13 +64396,40 @@ var init_host_lock = __esm({
         const patience = new Patience(this.ports.clock.now(), maxWaitMs);
         const ticket = await this.joinLine(session, purpose, patience.deadline, this.ticketRequestOf(ask3, await this.rulesNow()), ask3.arrivedAt, ask3.back?.id, ask3.back !== void 0);
         const reports = new WaitReports(onWait, this.ports.zone);
+        let result2;
         try {
           const waited = await this.waitInLine(ticket, patience, pollMs, reports, ask3, stop2);
-          const result2 = waited.kind === "taken" && waited.sharing === void 0 ? await this.drain(waited, ticket, patience, reports, ask3, stop2) : waited;
-          return result2.kind === "taken" ? await this.commit(result2, ticket) : result2;
-        } finally {
+          result2 = waited.kind === "taken" ? await this.orGiveUp(waited.lock, () => this.settleIn(waited, ticket, patience, reports, ask3, stop2)) : waited;
+        } catch (error) {
+          await this.leaveLine(ticket);
+          throw error;
+        }
+        if (result2.kind !== "taken") {
           await this.ports.files.remove(join46(this.queue, ticket.name));
         }
+        return result2;
+      }
+      /** From a hold just taken to its step's run: the whole host waits for the shares to end ({@link drain}), then the ticket goes ({@link commit}). */
+      async settleIn(taken2, ticket, patience, reports, ask3, stop2) {
+        const result2 = taken2.sharing === void 0 ? await this.drain(taken2, ticket, patience, reports, ask3, stop2) : taken2;
+        return result2.kind === "taken" ? this.commit(result2, ticket) : result2;
+      }
+      /**
+       * Runs `go` for the hold `lock` just taken, and gives the hold up when it throws: its step never runs, and a hold
+       * naming a live process, such as the queue's dispatcher, would else keep every step out until it expires (T7087).
+       * The error thrown is `go`'s; a giving up that fails too says nothing more of it, and leaves the hold to its expiry.
+       */
+      async orGiveUp(lock, go) {
+        try {
+          return await go();
+        } catch (error) {
+          await this.dropHeld(lock.id).catch(() => false);
+          throw error;
+        }
+      }
+      /** Removes the ticket of a wait that threw, whose error stands: a ticket that cannot be removed goes stale with its wait's end. */
+      async leaveLine(ticket) {
+        await this.ports.files.remove(join46(this.queue, ticket.name)).catch(() => false);
       }
       /**
        * Releases a lock or share this step took; false when it is no longer the holder (it expired and another step took
@@ -64012,9 +64468,22 @@ var init_host_lock = __esm({
         }
         return found2.sort(byAcquiredAt);
       }
-      /** Marks the end of the step holding `id` and removes its lock file or share; false when it holds neither. */
+      /**
+       * Marks the end of the step holding `id` and removes its lock file or share; false when it holds neither. A taking
+       * that ends before its step runs is given up through this, not {@link release}: a step taking back its share still
+       * has the record of the one it set aside, which a release would drop in place of the lock (T7087).
+       */
       async dropHeld(id) {
-        await this.markEnded(id);
+        let dropped = false;
+        try {
+          await this.markEnded(id);
+        } finally {
+          dropped = await this.removeHeld(id);
+        }
+        return dropped;
+      }
+      /** Removes the lock file or share the taking with `id` holds; false when it holds neither. */
+      async removeHeld(id) {
         if (await this.removeAt(this.path, (text3) => parseLock(text3)?.id === id)) {
           return true;
         }
@@ -64117,7 +64586,7 @@ var init_host_lock = __esm({
         };
         const taking = await this.acquire(share.session, share.purpose, maxWaitMs, pollMs, onWait, ask3, stop2);
         if (taking.kind === "taken") {
-          await files2.remove(path);
+          await this.orGiveUp(taking.lock, () => files2.remove(path));
         }
         return taking;
       }
@@ -64293,7 +64762,7 @@ var init_host_lock = __esm({
        * admission order (`pipeline`), where a
        * step that finds itself first looks again under the admit file and takes its turn there, keeping the class turns
        * ({@link keepTurns}); while another step holds that file, it waits on it (`admitting`). Undefined once its ticket is
-       * gone, withdrawn.
+       * gone, withdrawn. A look that took its turn and then throws gives it up, so the next look finds no hold of its own to wait on.
        */
       async lookInLine(ticket, removeUnknown, ask3, admission) {
         if (admission === void 0 || admission.mode === "serial") {
@@ -64311,17 +64780,27 @@ var init_host_lock = __esm({
         if (claim2 === void 0) {
           return { ahead: [], look: { kind: "busy", holder: { kind: "admitting" } } };
         }
+        let looked;
         try {
-          const again = await this.placeOf(ticket, admission);
-          if (again === void 0) {
-            return void 0;
-          }
-          const looked = await this.lookFrom(again.place, ticket, removeUnknown, ask3, admission);
-          await this.keepTurns(again, looked.look.kind === "taken" ? this.openCharge(ticket.waiter, ask3.need) : void 0);
-          return looked;
-        } finally {
-          await this.admit.release(claim2);
+          looked = await this.lookAdmitting(ticket, removeUnknown, ask3, admission);
+        } catch (error) {
+          await this.admit.release(claim2).catch(() => void 0);
+          throw error;
         }
+        const release = () => this.admit.release(claim2);
+        await (looked?.look.kind === "taken" ? this.orGiveUp(looked.look.lock, release) : release());
+        return looked;
+      }
+      /** {@link lookInLine}'s look of a step first in line, under the admit file it claimed. */
+      async lookAdmitting(ticket, removeUnknown, ask3, admission) {
+        const view2 = await this.placeOf(ticket, admission);
+        if (view2 === void 0) {
+          return void 0;
+        }
+        const looked = await this.lookFrom(view2.place, ticket, removeUnknown, ask3, admission);
+        const { look } = looked;
+        await (look.kind === "taken" ? this.orGiveUp(look.lock, () => this.keepTurns(view2, this.openCharge(ticket.waiter, ask3.need))) : this.keepTurns(view2, void 0));
+        return looked;
       }
       /** One look from `place`: its session's cap when reached, else its turn behind the waiters ahead ({@link inTurn}). */
       async lookFrom(place, ticket, removeUnknown, ask3, rules2) {
@@ -64461,8 +64940,8 @@ var init_host_lock = __esm({
        * Holds a lock just taken until the small steps sharing the host end, looking every `FIRST_IN_LINE_POLL_MS`; no new
        * one is let in meanwhile, as the lock is held. Gives up, releasing the lock, when its wait runs out (no small step
        * ended for its whole length, unless the step outlasts the running ones) or the lock would expire, so it never goes stale while held, and when its ticket was
-       * withdrawn meanwhile. A lock that waited is renewed, so its step gets its whole time. Once `stop` aborts it releases
-       * the lock and rejects with the stop's reason.
+       * withdrawn meanwhile. A lock that waited is renewed, so its step gets its whole time. Once `stop` aborts it rejects
+       * with the stop's reason; that, like any error it throws, gives the lock up ({@link orGiveUp}).
        */
       async drain(taken2, ticket, patience, reports, ask3, stop2) {
         const { clock, sleep: sleep3 } = this.ports;
@@ -64470,10 +64949,7 @@ var init_host_lock = __esm({
         const expiry = Date.parse(lock.expiresAt);
         let waited = false;
         for (; ; ) {
-          if (stop2?.aborted === true) {
-            await this.release(lock);
-            stop2.throwIfAborted();
-          }
+          stop2?.throwIfAborted();
           const shares = await this.liveShares();
           if (shares.length === 0) {
             return waited ? { kind: "taken", lock: await this.renew(lock) } : taken2;
@@ -64482,18 +64958,18 @@ var init_host_lock = __esm({
           ticket.waitedOn = holder;
           const waitingOn = reports.report(holder, 0, 0, clock.now());
           if (!await this.waitOn(ticket, patience, standingBehind([], holder), waitingOn) || !await this.outlast(ticket, patience, ask3)) {
-            await this.release(lock);
+            await this.dropHeld(lock.id);
             return this.outOfLine(ticket);
           }
           const left = Math.min(patience.deadline, expiry) - clock.now();
           if (left <= 0) {
-            await this.release(lock);
+            await this.dropHeld(lock.id);
             return { kind: "busy", holder };
           }
           waited = true;
           await sleep3(Math.min(FIRST_IN_LINE_POLL_MS, left));
           if (await this.ports.files.read(join46(this.queue, ticket.name)) === void 0) {
-            await this.release(lock);
+            await this.dropHeld(lock.id);
             return this.outOfLine(ticket);
           }
         }
@@ -64506,7 +64982,7 @@ var init_host_lock = __esm({
         if (await this.ports.files.remove(join46(this.queue, ticket.name))) {
           return taken2;
         }
-        await this.release(taken2.lock);
+        await this.dropHeld(taken2.lock.id);
         return this.outOfLine(ticket);
       }
       /**
@@ -64605,10 +65081,25 @@ var init_host_lock = __esm({
         const { files: files2 } = this.ports;
         return await files2.remove(path) || (await files2.list(this.queue)).includes(name) && await files2.remove(path);
       }
-      /** The lock this step holds, its expiry moved to a whole TTL from now. */
+      /**
+       * The lock this step holds, its expiry moved to a whole TTL from now. The renew replaces the file every waiter polls,
+       * which Windows refuses while any process holds it open; the write already retries for about 10 s, yet a merge died
+       * on it once (T6816). A refused renew keeps the lock as taken while it still outlives the step's longest run (the TTL
+       * less QUEUE_TTL_MARGIN_MINUTES, the bound every step's run is held to), so the step goes on; past that the error is
+       * thrown, as a lock expiring mid-run would let a second step start beside it.
+       */
       async renew(lock) {
-        const renewed = { ...lock, expiresAt: new Date(this.ports.clock.now() + this.ttlMs).toISOString() };
-        await this.ports.files.write(this.path, stored(renewed));
+        const now = this.ports.clock.now();
+        const renewed = { ...lock, expiresAt: new Date(now + this.ttlMs).toISOString() };
+        try {
+          await this.ports.files.write(this.path, stored(renewed));
+        } catch (error) {
+          const longestRunMs = this.ttlMs - QUEUE_TTL_MARGIN_MINUTES * 6e4;
+          if (isTransientFileError(error) && Date.parse(lock.expiresAt) - now >= longestRunMs) {
+            return lock;
+          }
+          throw error;
+        }
         return renewed;
       }
       /**
@@ -66091,9 +66582,6 @@ var init_gnu_parallel = __esm({
 });
 
 // plugins/teamrig/dist/push-guard/held-reread.js
-function isAssignmentWord(text3) {
-  return isAssignment(text3) || /^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/.test(text3);
-}
 function writesFile2(redirection) {
   const { operator, target } = redirection;
   if (!operator.includes(">")) {
@@ -66311,23 +66799,28 @@ function shellVariables(words, dialect) {
   if (head === void 0) {
     return [];
   }
-  const assigned = capturedName(/^([A-Za-z_]\w*)=/);
   switch (dialect) {
-    case "bash":
+    case "bash": {
+      const assigned2 = (word) => {
+        const name = assignedName(word.text);
+        return name === void 0 ? [] : [name];
+      };
       if (BASH_SETTERS.has(head.text)) {
-        return rest.flatMap(assigned);
+        return rest.flatMap(assigned2);
       }
-      return words.every((word) => isAssignment(word.text)) ? words.flatMap(assigned) : [];
+      const { assignments, rest: program } = leadingAssignments(words);
+      return program.length === 0 ? assignments.flatMap(assigned2) : [];
+    }
     case "powershell": {
       if (PS_ENV_SETTERS.test(head.text)) {
         return rest.flatMap(capturedName(/^env:\\?([A-Za-z_]\w*)$/i));
       }
       const target = /^\$env:([A-Za-z_]\w*)(\s*[-+*/]?=)?/i.exec(head.text);
-      const assigns = target?.[2] !== void 0 || /^[-+*/]?=/.test(rest[0]?.text ?? "");
-      return target?.[1] !== void 0 && assigns ? [target[1]] : [];
+      const assigns2 = target?.[2] !== void 0 || /^[-+*/]?=/.test(rest[0]?.text ?? "");
+      return target?.[1] !== void 0 && assigns2 ? [target[1]] : [];
     }
     case "cmd":
-      return head.text.toLowerCase() === "set" ? rest.flatMap(assigned) : [];
+      return head.text.toLowerCase() === "set" ? rest.flatMap(capturedName(/^([A-Za-z_]\w*)=/)) : [];
   }
 }
 function hooksVariable({ name, value }) {
@@ -66542,12 +67035,14 @@ var init_invocations = __esm({
   "plugins/teamrig/dist/push-guard/invocations.js"() {
     "use strict";
     init_packaged();
+    init_folder_paths();
     init_gnu_parallel();
     init_held_reread();
     init_launchers();
     init_location();
     init_program_split();
     init_record_commands();
+    init_search_path();
     init_stdin();
     init_tokenizer();
     init_variables();
@@ -66634,7 +67129,8 @@ var init_invocations = __esm({
         this.budget = budget2;
       }
       find(command) {
-        this.visitScript(staticWord(command), this.context.dialect, new Location(this.context.cwd, this.context.home), 0);
+        const start3 = this.startIn(this.context.cwd, { search: searchPathOf(this.context.cdPath), homeMoved: false });
+        this.visitScript(staticWord(command), this.context.dialect, start3, 0);
         if (this.budget.left < 0) {
           this.doubt("it nests more commands than the guard reads in one line", false);
         }
@@ -66647,6 +67143,10 @@ var init_invocations = __esm({
       spendRead() {
         this.budget.left -= 1;
         return this.budget.left >= 0;
+      }
+      /** A shell's location in `dir` that inherits `folders`, and follows the search path and home folder a line sets. */
+      startIn(dir, { search: search2, homeMoved }) {
+        return new Location(dir, this.context.home, void 0, search2, homeMoved);
       }
       doubt(reason, gated2) {
         this.doubts.push({ reason, gated: gated2 });
@@ -66709,11 +67209,14 @@ var init_invocations = __esm({
             pipeText = command.redirections.some((redirection) => WRITE_REDIRECTION.test(redirection.operator)) ? void 0 : echoedText(command.words);
             pipeSplit = splitHere;
           }
-          location.enter(command.subshells);
+          location.enter(command.subshells, commandRun(commands, index));
           if (dialect === "bash") {
             this.noteLaterCode(command, stdin, location, depth);
           }
           const launched = this.visitCommand(command.words, dialect, location, depth, stdin, fedByPipe, fedText);
+          if (launched?.kind === "opaque" && launched.unendedSubscript === true) {
+            this.mention(source);
+          }
           this.visitHeld(command, launched, rereading[index] ?? true, location, depth);
           if (stdin !== void 0) {
             const use = launched === void 0 ? "read" : stdinUse(command, launched);
@@ -66755,7 +67258,7 @@ var init_invocations = __esm({
           if (word.held === void 0 || from.includes(word) || prose?.has(word) === true) {
             continue;
           }
-          this.readHeld(word.held, rereads || isAssignmentWord(word.text), location, depth);
+          this.readHeld(word.held, rereads || isAssignment(word.text), location, depth);
         }
       }
       /**
@@ -66784,6 +67287,9 @@ var init_invocations = __esm({
           this.shellMovesRepo ||= GIT_DIR_VARIABLES.test(name);
           this.shellOverridesConfig ||= GIT_CONFIG_VARIABLES.test(name);
           this.shellHooksOverride ??= HOOKS_VARIABLES.test(name) ? `${name} set in its shell` : void 0;
+          if (dialect !== "bash") {
+            location.setInherited(name);
+          }
         }
         if (location.apply(words, dialect)) {
           return void 0;
@@ -66797,7 +67303,7 @@ var init_invocations = __esm({
             this.doubt(launched.reason, launched.gated);
             break;
           case "script": {
-            const inner = location.child();
+            const inner = location.child(launched.env);
             launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
             if (launched.script.dynamic && launched.dialect !== dialect) {
               this.doubt(`it hands ${DIALECT_NAMES[launched.dialect]} a command line built from ${DIALECT_NAMES[dialect]} variables`, true);
@@ -66820,12 +67326,13 @@ var init_invocations = __esm({
             if (name !== "git" && (subcommand === void 0 || !GIT_BUILTINS.has(subcommand))) {
               break;
             }
-            const inner = location.child();
+            const inner = location.child(launched.env);
             launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
-            const words2 = dialect === "bash" ? launched.args.map((word) => bashNativeWord(word, location.home)) : launched.args;
+            const words2 = launched.args.map((word) => location.homeWord(dialect === "bash" ? bashNativeWord(word, location.home) : word));
+            const env = launched.env.map(({ name: variable, value }) => ({ name: variable, value: location.homeWord(value) }));
             const args = subcommand === void 0 ? words2 : [staticWord(subcommand), ...words2];
             const tail = launched.stdinArgs ? [...args, { text: "<stdin>", dynamic: true }] : args;
-            this.visitGit(tail, this.gitState(inner.dir, launched.env), depth, 0);
+            this.visitGit(tail, this.gitState(inner, env), depth, 0);
           }
         }
         return launched;
@@ -66935,7 +67442,7 @@ var init_invocations = __esm({
         const start3 = this.invocations.length;
         const ends = [];
         for (const packaged of starts) {
-          const inner = location.child();
+          const inner = location.child(runner.env);
           runner.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
           this.visitPackagedReading(packaged, runner, dialect, inner, depth, stdin);
           ends.push(this.invocations.length);
@@ -66957,8 +67464,7 @@ var init_invocations = __esm({
             this.doubt(start3.shell.dynamic ? "a package runner hands its command line to a shell only known when it runs" : `a package runner hands its command line to ${programName(start3.shell.text)}, a shell the guard cannot read`, false);
             return;
           case "words": {
-            const env = runner.env.map(({ name, value }) => ({ text: `${name}=${value.text}`, dynamic: value.dynamic }));
-            this.visitCommand(env.length === 0 ? start3.words : [staticWord("env"), ...env, ...start3.words], dialect, inner, depth + 1, stdin);
+            this.visitCommand(runner.env.length === 0 ? start3.words : [staticWord("env"), ...runner.env.map(assignmentWord), ...start3.words], dialect, inner, depth + 1, stdin);
           }
         }
       }
@@ -66975,12 +67481,12 @@ var init_invocations = __esm({
         }
       }
       /**
-       * What a git run inherits from its shell and from the variables its launcher sets: `GIT_DIR` moves it,
+       * What a git run started in `location` inherits from its shell and from the variables its launcher sets: `GIT_DIR` moves it,
        * `GIT_CONFIG*` overrides config, a hooks variable may turn its hooks off. One set in the shell earlier in the
        * line is treated as unknown: the guard resolves an earlier literal only where a word reads it (`$NAME`), never
        * in the environment git inherits.
        */
-      gitState(dir, env) {
+      gitState({ dir, search: search2, homeMoved }, env) {
         let gitDir = this.shellMovesRepo ? UNKNOWN_WORD2 : void 0;
         let overridden = this.shellOverridesConfig;
         for (const { name, value } of env) {
@@ -66990,7 +67496,7 @@ var init_invocations = __esm({
           overridden ||= GIT_CONFIG_VARIABLES.test(name);
         }
         const hooksOverride = hooksVariableOf(env) ?? this.shellHooksOverride;
-        return { dir, gitDir, configOverride: overridden, aliases: /* @__PURE__ */ new Map(), aliasesUnknown: overridden, hooksOverride };
+        return { dir, gitDir, configOverride: overridden, aliases: /* @__PURE__ */ new Map(), aliasesUnknown: overridden, hooksOverride, folders: { search: search2, homeMoved } };
       }
       /** The folder git runs in: its `-C` folder, moved to its git dir when it has one. */
       repoDir(state) {
@@ -67051,42 +67557,45 @@ var init_invocations = __esm({
           this.doubt("the git command it runs is only known when it runs", true);
           return;
         }
-        const state = { dir, gitDir, configOverride, aliases, aliasesUnknown, hooksOverride };
+        const state = { dir, gitDir, configOverride, aliases, aliasesUnknown, hooksOverride, folders: start3.folders };
         const args = words.slice(index + 1);
         if (GIT_BUILTINS.has(sub.text)) {
           const hooks2 = hooksOverride === void 0 ? {} : { hooksOverride };
-          this.builtin({ dir: this.repoDir(state), subcommand: sub.text, args, configOverride, ...hooks2 }, depth);
+          this.builtin({ dir: this.repoDir(state), subcommand: sub.text, args, configOverride, ...hooks2 }, state.folders, depth);
         } else {
           this.alias(sub.text, args, state, depth, aliasDepth);
         }
       }
-      builtin(invocation, depth) {
+      builtin(invocation, folders, depth) {
         this.invocations.push(invocation);
-        this.inheriting(invocation.hooksOverride, false, () => this.runsCommands(invocation, depth));
+        this.inheriting(invocation.hooksOverride, false, () => this.runsCommands(invocation, folders, depth));
       }
-      /** Reads the commands a git builtin runs itself, and records a `git config` alias; they inherit its hooks override. */
-      runsCommands(invocation, depth) {
+      /**
+       * Reads the commands a git builtin runs itself, and records a `git config` alias; they inherit its hooks override
+       * and `folders`, what its shell's folder commands read.
+       */
+      runsCommands(invocation, folders, depth) {
         const { args, dir } = invocation;
         switch (invocation.subcommand) {
           case "config":
             this.registerAlias(args);
             return;
           case "submodule":
-            this.submoduleForeach(args, depth);
+            this.submoduleForeach(args, folders, depth);
             return;
           case "rebase":
-            this.rebaseExec(args, dir, depth);
+            this.rebaseExec(args, this.startIn(dir, folders), depth);
             return;
           case "bisect":
             if (args[0]?.text === "run" && args.length > 1) {
-              this.visitCommand(args.slice(1), "bash", new Location(dir, this.context.home), depth + 1);
+              this.visitCommand(args.slice(1), "bash", this.startIn(dir, folders), depth + 1);
             }
             return;
           case "filter-branch":
             args.forEach((arg, index) => {
               const filter = args[index + 1];
               if (FILTER_OPTIONS.has(arg.text) && filter !== void 0) {
-                this.visitScript(filter, "bash", new Location(void 0, this.context.home), depth + 1);
+                this.visitScript(filter, "bash", this.startIn(void 0, folders), depth + 1);
               }
             });
         }
@@ -67128,7 +67637,7 @@ var init_invocations = __esm({
         this.mention(value);
         if (value.startsWith("!")) {
           const script3 = [value.slice(1), ...args.map(shellQuote)].join(" ");
-          this.inheriting(state.hooksOverride, false, () => this.visitScript(staticWord(script3), "bash", new Location(repoDir, this.context.home), depth + 1));
+          this.inheriting(state.hooksOverride, false, () => this.visitScript(staticWord(script3), "bash", this.startIn(repoDir, state.folders), depth + 1));
           return;
         }
         const expanded2 = splitGitAlias(value);
@@ -67146,7 +67655,7 @@ var init_invocations = __esm({
         }
       }
       /** `git submodule [options] foreach [--recursive] <command>`: one word is a shell command, more are a program and its arguments. */
-      submoduleForeach(args, depth) {
+      submoduleForeach(args, folders, depth) {
         let index = args.findIndex((arg) => !arg.text.startsWith("-"));
         if (index === -1 || args[index]?.text !== "foreach") {
           return;
@@ -67156,7 +67665,7 @@ var init_invocations = __esm({
           index += 1;
         }
         const command = args.slice(index);
-        const location = new Location(void 0, this.context.home);
+        const location = this.startIn(void 0, folders);
         const [only2] = command;
         if (command.length === 1 && only2 !== void 0) {
           this.visitScript(only2, "bash", location, depth + 1);
@@ -67164,8 +67673,8 @@ var init_invocations = __esm({
           this.visitCommand(command, "bash", location, depth + 1);
         }
       }
-      /** `git rebase -x <cmd>` / `--exec <cmd>` runs each command in the shell after each commit. */
-      rebaseExec(args, dir, depth) {
+      /** `git rebase -x <cmd>` / `--exec <cmd>` runs each command in a shell of its own at `location` after each commit. */
+      rebaseExec(args, location, depth) {
         for (let index = 0; index < args.length; index += 1) {
           const word = args[index] ?? staticWord("");
           const [name, attached] = splitOption(word.text);
@@ -67176,7 +67685,7 @@ var init_invocations = __esm({
             command = { text: word.text.slice(2), dynamic: word.dynamic };
           }
           if (command !== void 0) {
-            this.visitScript(command, "bash", new Location(dir, this.context.home), depth + 1);
+            this.visitScript(command, "bash", location.child(), depth + 1);
           }
         }
       }
@@ -78590,10 +79099,10 @@ function assignRefusal(tree, caller, answerer, to) {
 }
 function replyRowText(row, now, zone) {
   const { clock } = row;
-  const assigned = clock.assignedTo === "" ? "" : `, assigned from ${clock.owner}`;
+  const assigned2 = clock.assignedTo === "" ? "" : `, assigned from ${clock.owner}`;
   const title = plainLine(clock.title);
   const author = plainLine(clock.author);
-  return `${clock.ref} (${clock.kind}, ${row.answerer}${assigned})${title === "" ? "" : ` ${JSON.stringify(title)}`}${author === "" ? "" : ` by ${author}`}: waited ${waitedHours(clock, now)} h, ${row.late ? "LATE, was due" : "due"} ${zone.shortMinute(new Date(row.due))}`;
+  return `${clock.ref} (${clock.kind}, ${row.answerer}${assigned2})${title === "" ? "" : ` ${JSON.stringify(title)}`}${author === "" ? "" : ` by ${author}`}: waited ${waitedHours(clock, now)} h, ${row.late ? "LATE, was due" : "due"} ${zone.shortMinute(new Date(row.due))}`;
 }
 function owedLine(rows, zone) {
   const [first] = rows;
@@ -84095,7 +84604,7 @@ function withoutTrailingSlash(path) {
   return path.slice(0, end2);
 }
 function samePath5(a, b) {
-  if (WINDOWS_PATH.test(a) || WINDOWS_PATH.test(b)) {
+  if (WINDOWS_PATH2.test(a) || WINDOWS_PATH2.test(b)) {
     const windows = (path) => withoutTrailingSlash(path.replaceAll("\\", "/")).toLowerCase();
     return windows(a) === windows(b);
   }
@@ -84105,11 +84614,11 @@ function appliesTo(install4, projectRoot) {
   const { reach } = install4;
   return reach.kind === "every project" || reach.kind === "project" && samePath5(reach.path, projectRoot);
 }
-var WINDOWS_PATH;
+var WINDOWS_PATH2;
 var init_installs = __esm({
   "plugins/teamrig/dist/plugin-store/installs.js"() {
     "use strict";
-    WINDOWS_PATH = /^(?:[A-Za-z]:|[\\/]{2})/;
+    WINDOWS_PATH2 = /^(?:[A-Za-z]:|[\\/]{2})/;
   }
 });
 
@@ -89360,7 +89869,7 @@ var init_idle_compaction = __esm({
 });
 
 // plugins/teamrig/dist/hooks/cd-compound.js
-import * as nodePath3 from "node:path";
+import * as nodePath4 from "node:path";
 function guardsCdCompound(enabled, event) {
   const { call } = event;
   return enabled && event.name === "tool-start" && call?.kind === "shell" && call.dialect === "bash";
@@ -89403,7 +89912,7 @@ function isCd(command) {
   return programOf5(command) === "cd";
 }
 function programOf5(command) {
-  return command.words.find((word) => !ASSIGNMENT2.test(word.text))?.text;
+  return command.words.find((word) => !ASSIGNMENT3.test(word.text))?.text;
 }
 function cdMovingOut(commands, place) {
   const cwd = sessionFolder(place);
@@ -89432,25 +89941,25 @@ function sessionFolder(place) {
   return resolveFrom(void 0, place.cwd, place);
 }
 function resolveFrom(from, folder, place) {
-  return resolveDir(from, bashDrivePath(folder, place.home), place.home, place.host ?? nodePath3);
+  return resolveDir(from, bashDrivePath(folder, place.home), place.home, place.host ?? nodePath4);
 }
 function outside(cwd, target, place) {
   if (cwd === void 0 || target === void 0) {
     return true;
   }
-  const rules2 = [cwd, target].some((path) => /^[A-Za-z]:/.test(path)) ? nodePath3.win32 : place.host ?? nodePath3;
+  const rules2 = [cwd, target].some((path) => /^[A-Za-z]:/.test(path)) ? nodePath4.win32 : place.host ?? nodePath4;
   const relative16 = rules2.relative(cwd, target);
   return relative16 === ".." || relative16.startsWith(`..${rules2.sep}`) || rules2.isAbsolute(relative16);
 }
-var ASSIGNMENT2;
+var ASSIGNMENT3;
 var init_cd_compound = __esm({
   "plugins/teamrig/dist/hooks/cd-compound.js"() {
     "use strict";
     init_home();
-    init_location();
+    init_folder_paths();
     init_tokenizer();
     init_rerun_forms();
-    ASSIGNMENT2 = /^[A-Za-z_]\w*=/;
+    ASSIGNMENT3 = /^[A-Za-z_]\w*=/;
   }
 });
 
@@ -105602,9 +106111,9 @@ async function setAsking(runtime, team2, by, id, ask3, input) {
     runtime.out.stdout(`ADDED ${formatTask(asked, void 0, new TaskTree(state.tasks, new Date(runtime.clock.now()), team2.zone, void 0, elsewhere))}`);
   }
   const exit = report(runtime, verdict, "SET", team2);
-  const assigned = verdict.ok && verdict.value.asked.owner !== by && await tellAssigned(runtime, team2, by, verdict.value.asked) ? [verdict.value.asked.owner] : [];
+  const assigned2 = verdict.ok && verdict.value.asked.owner !== by && await tellAssigned(runtime, team2, by, verdict.value.asked) ? [verdict.value.asked.owner] : [];
   const told7 = await tellLeadersOfWaits(runtime, team2, by, verdict);
-  const lined = [...assigned, ...told7, ...await tellRaised(runtime, team2, by, verdict, [...assigned, ...told7])];
+  const lined = [...assigned2, ...told7, ...await tellRaised(runtime, team2, by, verdict, [...assigned2, ...told7])];
   noteRegisterOnly(runtime, team2, by, input.note, verdict, [...lined, ...await wakeWaitedOn(runtime, team2, by, verdict, lined)]);
   if (verdict.ok) {
     await markKeepWorkingAsk(runtime, team2.paths, verdict.value);
@@ -107996,21 +108505,21 @@ async function assign(args, runtime) {
       return refusal2;
     }
     const after = assignReply(clocks, ref, to);
-    const assigned2 = after?.get(ref);
-    if (after === void 0 || assigned2 === void 0) {
+    const assigned3 = after?.get(ref);
+    if (after === void 0 || assigned3 === void 0) {
       return noClock;
     }
     await runtime.files.write(kit2.paths.replies, formatClocks(after));
-    return assigned2;
+    return assigned3;
   });
   if (typeof outcome2 === "string") {
     throw new RefusedError(outcome2);
   }
-  const assigned = outcome2;
-  const back = assigned.assignedTo === "";
-  runtime.out.stdout(back ? `ASSIGNED ${ref} back to ${to}, its routed owner, until this wait ends` : `ASSIGNED ${ref} to ${to} in place of ${assigned.owner}, until this wait ends`);
+  const assigned2 = outcome2;
+  const back = assigned2.assignedTo === "";
+  runtime.out.stdout(back ? `ASSIGNED ${ref} back to ${to}, its routed owner, until this wait ends` : `ASSIGNED ${ref} to ${to} in place of ${assigned2.owner}, until this wait ends`);
   if (to !== caller) {
-    const text3 = `${caller} assigned you the answer ${ref} waits on (${assigned.kind}); ${KIT_NAME} replies lists it with its due time`;
+    const text3 = `${caller} assigned you the answer ${ref} waits on (${assigned2.kind}); ${KIT_NAME} replies lists it with its due time`;
     const problem = await postLine(inboxDepsOf(runtime, kit2.paths).inboxes, new SecretScanner(config.register.secretPatterns), { to, from: caller, text: text3, now: new Date(runtime.clock.now()) });
     if (problem !== void 0) {
       runtime.out.stdout(`INBOX ${to}: not posted: ${problem}`);
@@ -110558,14 +111067,14 @@ function normal3(values) {
   return [...new Set(values.map((value) => value.toLowerCase()))].sort();
 }
 function scopeMark(request3) {
-  const { all, assigned, labels } = request3.scope;
+  const { all, assigned: assigned2, labels } = request3.scope;
   if (all) {
-    return { all, assigned, labels: [], people: [] };
+    return { all, assigned: assigned2, labels: [], people: [] };
   }
   if (request3.pick !== void 0) {
-    return { all, assigned, labels: [], people: [], pick: request3.pick };
+    return { all, assigned: assigned2, labels: [], people: [], pick: request3.pick };
   }
-  return { all, assigned, labels: normal3(labels), people: assigned === "team" ? normal3(request3.people) : [] };
+  return { all, assigned: assigned2, labels: normal3(labels), people: assigned2 === "team" ? normal3(request3.people) : [] };
 }
 function widens(before, now) {
   if (before === void 0) {
@@ -110617,11 +111126,11 @@ function markOf(value) {
   if (!isRecord(value)) {
     return void 0;
   }
-  const { all, assigned, labels, people: people2, pick: pick2 } = { all: value["all"], assigned: value["assigned"], labels: value["labels"], people: value["people"], pick: value["pick"] };
-  if (typeof all !== "boolean" || !isAssignedScope(assigned) || !isStrings2(labels) || !isStrings2(people2) || pick2 !== void 0 && typeof pick2 !== "string") {
+  const { all, assigned: assigned2, labels, people: people2, pick: pick2 } = { all: value["all"], assigned: value["assigned"], labels: value["labels"], people: value["people"], pick: value["pick"] };
+  if (typeof all !== "boolean" || !isAssignedScope(assigned2) || !isStrings2(labels) || !isStrings2(people2) || pick2 !== void 0 && typeof pick2 !== "string") {
     return void 0;
   }
-  return pick2 === void 0 ? { all, assigned, labels, people: people2 } : { all, assigned, labels, people: people2, pick: pick2 };
+  return pick2 === void 0 ? { all, assigned: assigned2, labels, people: people2 } : { all, assigned: assigned2, labels, people: people2, pick: pick2 };
 }
 function parseScopeFile(text3) {
   const places = /* @__PURE__ */ new Map();
@@ -110790,9 +111299,9 @@ function targetOf2(claim2) {
 }
 async function makeClaim(via, claim2, labels, say) {
   const target = targetOf2(claim2);
-  const assigned = await via.host.assign(target, [claim2.login]);
-  if (assigned.kind === "failed") {
-    say(`FAILED ${targetText(target)}: ${claim2.login}'s claim: ${assigned.reason}; no claim was made, a person may assign by hand`);
+  const assigned2 = await via.host.assign(target, [claim2.login]);
+  if (assigned2.kind === "failed") {
+    say(`FAILED ${targetText(target)}: ${claim2.login}'s claim: ${assigned2.reason}; no claim was made, a person may assign by hand`);
     return false;
   }
   say(`CLAIMED ${targetText(target)}: ${claim2.login} took it by a comment and is assigned for ${CLAIM_DAYS} days, or until a linked pull request lands`);
@@ -111218,9 +111727,9 @@ async function sendChange(host, change2) {
     }
   }
   if (change2.assign !== void 0) {
-    const assigned = await host.assign(change2.target, change2.assign);
-    if (assigned.kind === "failed") {
-      return assigned.reason;
+    const assigned2 = await host.assign(change2.target, change2.assign);
+    if (assigned2.kind === "failed") {
+      return assigned2.reason;
     }
   }
   for (const login of change2.unassign ?? []) {
@@ -111282,8 +111791,8 @@ async function assignDesign(host, target, designAssignees, which, later2) {
   if (logins.length === 0) {
     return lines4;
   }
-  const assigned = await host.assign(target, logins);
-  return [...lines4, assigned.kind === "failed" ? `UNASSIGNED ${which}: ${assigned.reason}; ${later2}` : `ASSIGNED ${which} to ${logins.join(", ")}`];
+  const assigned2 = await host.assign(target, logins);
+  return [...lines4, assigned2.kind === "failed" ? `UNASSIGNED ${which}: ${assigned2.reason}; ${later2}` : `ASSIGNED ${which} to ${logins.join(", ")}`];
 }
 var DESIGN_ASSIGNEE_FIX;
 var init_assignable = __esm({
@@ -111302,8 +111811,8 @@ async function planAssigned(host, repo, planOf4, start3, readViewer, say) {
       who2 = { ...who2, viewer: viewerRead(await readViewer()) };
       continue;
     }
-    const assigned = [...plan2.changes, ...plan2.deferred].flatMap((change2) => change2.assign ?? []);
-    const unread2 = [...new Set(assigned)].filter((login) => !who2.refused.has(login.toLowerCase()) && !who2.spelled.has(login.toLowerCase()));
+    const assigned2 = [...plan2.changes, ...plan2.deferred].flatMap((change2) => change2.assign ?? []);
+    const unread2 = [...new Set(assigned2)].filter((login) => !who2.refused.has(login.toLowerCase()) && !who2.spelled.has(login.toLowerCase()));
     if (unread2.length === 0) {
       return { kind: "planned", plan: plan2, who: who2 };
     }
@@ -111317,7 +111826,7 @@ async function planAssigned(host, repo, planOf4, start3, readViewer, say) {
       }
       if (found2.kind === "missing") {
         refused19.add(login.toLowerCase());
-        say(unassignedLine(repo, login, assigned.filter((one) => one === login).length, who2));
+        say(unassignedLine(repo, login, assigned2.filter((one) => one === login).length, who2));
       } else {
         spelled3.set(login.toLowerCase(), found2.login);
       }
@@ -111440,12 +111949,12 @@ async function pushRepos(run3, say) {
     };
     const openPulls = await readOpenPulls(run3, repo, say);
     const planFor = (who2) => planPush(repo, read6.issues, tasks, limits, who2, openPulls, (label) => run3.host.labelName(label));
-    const assigned = await planAssigned(run3.host, repo, planFor, pushAssignees(run3.logins, VIEWER_UNREAD, run3.design), readViewer, say);
-    if (assigned.kind === "failed") {
-      failures2.push({ repo, reason: assigned.reason });
+    const assigned2 = await planAssigned(run3.host, repo, planFor, pushAssignees(run3.logins, VIEWER_UNREAD, run3.design), readViewer, say);
+    if (assigned2.kind === "failed") {
+      failures2.push({ repo, reason: assigned2.reason });
       continue;
     }
-    const { plan: plan2 } = assigned;
+    const { plan: plan2 } = assigned2;
     planLines(plan2, read6.cut === true).forEach(say);
     const planned3 = plan2.changes.reduce((sum5, change2) => sum5 + changeWrites(change2), 0);
     left -= planned3;
@@ -115726,7 +116235,7 @@ function unansweredDoubt(reason) {
   return reason.startsWith("the working folder ") ? reason : `git did not answer a read of where it pushes (${reason})`;
 }
 function finderContextOf(context) {
-  return { cwd: context.cwd, home: context.home, dialect: context.dialect, git: context.repo };
+  return { cwd: context.cwd, home: context.home, dialect: context.dialect, git: context.repo, cdPath: context.cdPath };
 }
 function judgePushes(found2, context) {
   const protectedBranches = new Set(context.protectedBranches);
@@ -116165,7 +116674,8 @@ async function pushGuardReply(event, env) {
     dialect: call.dialect,
     protectedBranches: env.protectedBranches,
     pushToProtected: env.pushToProtected,
-    repo: env.repo
+    repo: env.repo,
+    cdPath: env.cdPath
   };
   const readings = call.readings.map((text3) => {
     const found2 = findGitInvocations(text3, finderContextOf(context));
@@ -116289,6 +116799,7 @@ function pushGuardReplyOf(runtime, guard, event) {
   return pushGuardReply(event, {
     cwd: runtime.cwd,
     home: runtime.userHome,
+    cdPath: runtime.env["CDPATH"],
     repo: runtime.git,
     protectedBranches: protectedBranchesOf(load2),
     pushToProtected: pushToProtectedOf(load2),
@@ -116334,9 +116845,9 @@ var init_unique_by = __esm({
 });
 
 // plugins/teamrig/dist/package-guard/local-bin.js
-import * as nodePath4 from "node:path";
+import * as nodePath5 from "node:path";
 function pathRules2(dir) {
-  return /^[A-Za-z]:/.test(dir) ? nodePath4.win32 : nodePath4;
+  return /^[A-Za-z]:/.test(dir) ? nodePath5.win32 : nodePath5;
 }
 async function hasLocalBin(files2, dir, bin) {
   const rules2 = pathRules2(dir);
@@ -116381,7 +116892,7 @@ async function adHocCallsOf(command, context, files2) {
 var init_ad_hoc = __esm({
   "plugins/teamrig/dist/package-guard/ad-hoc.js"() {
     "use strict";
-    init_location();
+    init_folder_paths();
     init_local_bin();
     init_programs();
     init_runners();
@@ -116534,7 +117045,7 @@ var NPM_WRITES, MANAGERS2;
 var init_linked_modules = __esm({
   "plugins/teamrig/dist/package-guard/linked-modules.js"() {
     "use strict";
-    init_location();
+    init_folder_paths();
     init_installs2();
     init_local_bin();
     init_programs();
@@ -117729,7 +118240,7 @@ function readsEnvironment(bare5) {
 }
 function environmentReads(command, secrets) {
   const calls = command.matchAll(/(\$[\w:{}]+\s*=\s*)?\[(?:System\.)?Environment\]::GetEnvironmentVariable\s*\(\s*(['"])(\w+)\2/gi);
-  return variables([...calls].flatMap(([, assigned, , name]) => assigned === void 0 ? [name ?? ""] : []), secrets);
+  return variables([...calls].flatMap(([, assigned2, , name]) => assigned2 === void 0 ? [name ?? ""] : []), secrets);
 }
 var ECHOES, ENV_DRIVE_READERS, ENVIRONMENT_DUMP, ENVIRONMENT_READ, BASH_REFERENCE, POWERSHELL_REFERENCE, CMD_REFERENCE, COMPARISON, CONDITIONS, ENV_EMPTIED, ANSWERS_ONLY;
 var init_env = __esm({
@@ -118300,7 +118811,7 @@ var init_script_reads = __esm({
     "use strict";
     init_local_drive();
     init_node_options();
-    init_location();
+    init_folder_paths();
     init_credential_reads();
     init_credential_writes();
     NO_SCRIPTS = { text: () => void 0 };
@@ -118565,7 +119076,7 @@ var init_secret_guard = __esm({
   "plugins/teamrig/dist/hooks/secret-guard.js"() {
     "use strict";
     init_defaults();
-    init_location();
+    init_folder_paths();
     init_credential_reads();
     init_findings();
     init_glob();
@@ -119482,8 +119993,8 @@ var init_writes = __esm({
     "use strict";
     init_node_options();
     init_programs();
+    init_folder_paths();
     init_launchers();
-    init_location();
     init_remote();
     init_verbs();
     PSQL_SETTING = /client_?encoding|psqlrc/i;
@@ -119962,7 +120473,7 @@ var init_client_launch = __esm({
   "plugins/teamrig/dist/exec/client-launch.js"() {
     "use strict";
     init_path_search();
-    init_location();
+    init_folder_paths();
     BASH_LAUNCHER = "bin/teamrig";
     CLIENT_ENTRIES = [BASH_LAUNCHER, "bin/teamrig.cmd", "dist/cli/main.js"];
     VERSION_FOLDER = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
@@ -121958,8 +122469,8 @@ function bindingsOf(commands) {
     const safe = program === void 0 || program.dynamic ? void 0 : DECLARATION_BUILTINS.get(program.text);
     const operands2 = safe === void 0 ? [] : words.slice(start3 + 1);
     for (const word of [...leading, ...operands2]) {
-      const assigned = ASSIGNMENT_LIKE.exec(word.text);
-      if (assigned?.[2] === "[" || assigned?.[1] === "IFS") {
+      const assigned2 = ASSIGNMENT_LIKE.exec(word.text);
+      if (assigned2?.[2] === "[" || assigned2?.[1] === "IFS") {
         return void 0;
       }
       const binding = leading.includes(word) ? plainBinding(word) : exportedBinding(word);
@@ -122012,14 +122523,14 @@ function addValue(values, name, value) {
     values.set(name, [...known, value]);
   }
 }
-function readNames2(commands, assigned) {
+function readNames2(commands, assigned2) {
   const words = commands.flatMap((command) => [...command.words, ...command.redirections.flatMap((redirection) => redirection.target === void 0 ? [] : [redirection.target])]);
   const pending = words.flatMap((word) => word.parts ?? []).flatMap((part) => part.kind === "variable" ? [part.name] : []);
   const read6 = /* @__PURE__ */ new Set();
   for (let name = pending.pop(); name !== void 0; name = pending.pop()) {
     if (!read6.has(name)) {
       read6.add(name);
-      pending.push(...(assigned.get(name) ?? []).flat().flatMap((part) => part.kind === "variable" ? [part.name] : []));
+      pending.push(...(assigned2.get(name) ?? []).flat().flatMap((part) => part.kind === "variable" ? [part.name] : []));
     }
   }
   return [...read6];
@@ -123292,13 +123803,13 @@ function isPlainValue2(value) {
     return EXACT_PLACEHOLDER.test(value);
   return isPlaceholderValue(value) || isIdentifierName(value) || NUMBER3.test(value) || PATH.test(value) || PLAIN_WORD5.test(value);
 }
-var ASSIGNMENT3, MAPPING, FLOW_OPENER, BLANK, STRING_QUOTE, LINE_END, COMMENT, WORD_GAP2, PROSE_WORD, CLAUSE_WORD, SPACE, SENTENCE_END2, REFERENCE2, CODE_MEMBER, SPACED, CODE_CHAIN, BLOCK_SCALAR, EXACT_PLACEHOLDER, PLACEHOLDER_OPENING, TEXT_ESCAPE, URL_PARTS, TOKEN_SEGMENT, NUMBER3, PATH, PLAIN_WORD5, GIT_CONFIG_KEY, GIT_SETTING, CALLEE, CALLEE_HUMP, VOWEL, EnvAssignments, EDITED_EXPANSION, BRACKET, BRACKET_SYNTAX, GLOB_CHAR, SHORT_PIECE, MAX_OPERAND_ALNUM;
+var ASSIGNMENT4, MAPPING, FLOW_OPENER, BLANK, STRING_QUOTE, LINE_END, COMMENT, WORD_GAP2, PROSE_WORD, CLAUSE_WORD, SPACE, SENTENCE_END2, REFERENCE2, CODE_MEMBER, SPACED, CODE_CHAIN, BLOCK_SCALAR, EXACT_PLACEHOLDER, PLACEHOLDER_OPENING, TEXT_ESCAPE, URL_PARTS, TOKEN_SEGMENT, NUMBER3, PATH, PLAIN_WORD5, GIT_CONFIG_KEY, GIT_SETTING, CALLEE, CALLEE_HUMP, VOWEL, EnvAssignments, EDITED_EXPANSION, BRACKET, BRACKET_SYNTAX, GLOB_CHAR, SHORT_PIECE, MAX_OPERAND_ALNUM;
 var init_env_assignments = __esm({
   "plugins/teamrig/dist/secret-guard/env-assignments.js"() {
     "use strict";
     init_secret_patterns();
     init_secret_shapes();
-    ASSIGNMENT3 = /(?<![\w$])([A-Z][A-Z0-9_]*)=(<[^\s<>"'`;,&|()]*>[^\s"'`;,&|()<>]*|[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s"'`;,|()<>]+|[^\s"'`;,&|()<>]+)/g;
+    ASSIGNMENT4 = /(?<![\w$])([A-Z][A-Z0-9_]*)=(<[^\s<>"'`;,&|()]*>[^\s"'`;,&|()<>]*|[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s"'`;,|()<>]+|[^\s"'`;,&|()<>]+)/g;
     MAPPING = /(?<![\w$])(["']?)([A-Z][A-Z0-9_]*)\1:(?:[ \t]+|(?<=["']:))(?:"([^"\r\n]*)"|'([^'\r\n]*)'|(\$\{[^\s{}]*\}[^\s"'`#,;{}[\]()<>]*|<[^\s<>"'`]*>[^\s"'`#,;{}[\]()<>]*|[^\s"'`#,;{}[\]()<>]+|(?=[();<])))/g;
     FLOW_OPENER = /[{,]/;
     BLANK = /[ \t]/;
@@ -123343,7 +123854,7 @@ var init_env_assignments = __esm({
       /** The secret values `NAME=value` assigns in `text`, each with where its assignment starts. */
       assignedIn(text3) {
         const found2 = [];
-        for (const match of text3.matchAll(ASSIGNMENT3)) {
+        for (const match of text3.matchAll(ASSIGNMENT4)) {
           const [whole, name = "", value = ""] = match;
           const escape = TEXT_ESCAPE.exec(value);
           if (escape !== null && !this.holdsSecret(name, value.slice(0, escape.index))) {
@@ -123661,11 +124172,11 @@ var init_finders = __esm({
 function fixtureKinds(secrets, source, isSecretFile) {
   if (source === void 0)
     return /* @__PURE__ */ new Set();
-  const assigned = secrets.filter(({ kind }) => kind === ASSIGNED_SECRET.description);
-  if (assigned.length === 0)
+  const assigned2 = secrets.filter(({ kind }) => kind === ASSIGNED_SECRET.description);
+  if (assigned2.length === 0)
     return /* @__PURE__ */ new Set();
   const qualifies = (secret) => isFixtureValue(secret) && cameFromTest(secret.value, source, isSecretFile);
-  return assigned.every(qualifies) ? /* @__PURE__ */ new Set([ASSIGNED_SECRET.description]) : /* @__PURE__ */ new Set();
+  return assigned2.every(qualifies) ? /* @__PURE__ */ new Set([ASSIGNED_SECRET.description]) : /* @__PURE__ */ new Set();
 }
 function isFixtureValue({ value, shapes }) {
   return shapes.length === 1 && shapes[0] === ASSIGNED_SECRET.id && value.length <= MAX_FIXTURE_LENGTH && holdsMarker(value);
@@ -124302,6 +124813,10 @@ async function runInProcess(launcher) {
       },
       // The child run below says the same refusal, so this one stays quiet.
       writeError: () => {},
+      // Parts of a hook call's answer, which a status line never gives.
+      blockReplies: new Map(),
+      writeReply: () => {},
+      hasReplied: () => false,
       onEnd: () => {},
       exit: () => {
         refused = true;
@@ -125692,9 +126207,9 @@ function bareText(word) {
 function isKeyword(word) {
   return KEYWORDS2.has(bareText(word) ?? "");
 }
-function assignmentOf2(word) {
+function assignmentOf(word) {
   const head = word.parts === void 0 ? word.text : word.parts[0]?.kind === "text" && !word.parts[0].quoted ? word.parts[0].text : "";
-  const match = ASSIGNMENT4.exec(head);
+  const match = ASSIGNMENT5.exec(head);
   const name = match?.[1];
   return name === void 0 ? void 0 : { name, subscript: match?.[2] === "[", word };
 }
@@ -125756,10 +126271,10 @@ function callReads(words, rules2, valueOf10) {
   const [program, ...args] = words;
   return program !== void 0 && !program.dynamic && programReads(program.text, args.map((arg) => boundArgumentOf(arg, valueOf10)));
 }
-function leadingAssignments(words) {
+function leadingAssignments2(words) {
   const found2 = [];
   for (const word of words) {
-    const assignment = assignmentOf2(word);
+    const assignment = assignmentOf(word);
     if (assignment === void 0) {
       break;
     }
@@ -125783,7 +126298,7 @@ function commandReads(command, rules2, valueOf10) {
   if (bareText(first) === "for") {
     return loopReads(words.slice(1), rules2);
   }
-  const assignments = leadingAssignments(words);
+  const assignments = leadingAssignments2(words);
   const call = words.slice(assignments.length);
   if (call.length === 0) {
     return assignments.every((assignment) => !assignment.subscript && mayAssign(assignment.name, rules2));
@@ -125797,7 +126312,7 @@ function namesSet(command) {
     const variable = name === void 0 ? void 0 : bareText(name);
     return variable === void 0 ? [] : [variable];
   }
-  return leadingAssignments(words).map((assignment) => assignment.name);
+  return leadingAssignments2(words).map((assignment) => assignment.name);
 }
 function staticText({ name, subscript, word }) {
   const text3 = word.text.slice(name.length + 1);
@@ -125816,7 +126331,7 @@ function staticValues(commands, rules2) {
       return;
     }
     const { keywords, words } = splitKeywords(command);
-    const assignments = leadingAssignments(words);
+    const assignments = leadingAssignments2(words);
     const always = depth === 0 && keywords.length === 0 && command.subshells.length === 0 && UNCONDITIONAL.test(before) && !SUBSHELL_SEPARATOR.test(command.terminator);
     if (always && assignments.length === words.length) {
       for (const assignment of assignments) {
@@ -125849,7 +126364,7 @@ function bashLineReads(line, rules2) {
     return commandReads(command, rules2, valueOf10);
   });
 }
-var KEYWORDS2, BLOCK_OPENERS, BLOCK_CLOSERS, ENV_PREFIXES, ASSIGNMENT4, NAME5, GLOB2, BRACKET2, DESCRIPTOR2, PLAIN_VALUE2, UNCONDITIONAL, SUBSHELL_SEPARATOR;
+var KEYWORDS2, BLOCK_OPENERS, BLOCK_CLOSERS, ENV_PREFIXES, ASSIGNMENT5, NAME5, GLOB2, BRACKET2, DESCRIPTOR2, PLAIN_VALUE2, UNCONDITIONAL, SUBSHELL_SEPARATOR;
 var init_bash = __esm({
   "plugins/teamrig/dist/readonly-shell/bash.js"() {
     "use strict";
@@ -125861,7 +126376,7 @@ var init_bash = __esm({
     BLOCK_OPENERS = /* @__PURE__ */ new Set(["if", "while", "until", "{"]);
     BLOCK_CLOSERS = /* @__PURE__ */ new Set(["fi", "done", "}"]);
     ENV_PREFIXES = /* @__PURE__ */ new Set(["MSYS_NO_PATHCONV", "MSYS2_ARG_CONV_EXCL"]);
-    ASSIGNMENT4 = /^([A-Za-z_]\w*)(\[|\+?=)/;
+    ASSIGNMENT5 = /^([A-Za-z_]\w*)(\[|\+?=)/;
     NAME5 = /^[A-Za-z_]\w*$/;
     GLOB2 = /[*?[]/;
     BRACKET2 = /\[([\d*])\]/g;
@@ -126004,11 +126519,11 @@ function statementsRead(text3, context) {
     const parts2 = statement.split("|");
     for (const [index, part] of parts2.entries()) {
       const trimmed2 = part.trim();
-      const assigned = index === 0 ? LEADING_ASSIGNMENT.exec(trimmed2) : null;
-      if (assigned?.[1] !== void 0 && SHELL_VARIABLES.test(assigned[1])) {
+      const assigned2 = index === 0 ? LEADING_ASSIGNMENT.exec(trimmed2) : null;
+      if (assigned2?.[1] !== void 0 && SHELL_VARIABLES.test(assigned2[1])) {
         return false;
       }
-      const segment = assigned === null ? trimmed2 : trimmed2.slice(assigned[0].length);
+      const segment = assigned2 === null ? trimmed2 : trimmed2.slice(assigned2[0].length);
       if (segment === "") {
         if (parts2.length > 1) {
           return false;
@@ -126631,7 +127146,7 @@ function plainWordsIn(command, terminator = "") {
   }
   const words = command.words.map((word) => word.text);
   const [program] = words;
-  return program === void 0 || ASSIGNMENT5.test(program) ? void 0 : words;
+  return program === void 0 || ASSIGNMENT6.test(program) ? void 0 : words;
 }
 function readsClear(parse4) {
   return parse4.complete && !parse4.skipped && !parse4.bindingsUnclear && parse4.unreadBodies.length === 0;
@@ -126647,7 +127162,7 @@ function pipedCommandsOf(parse4) {
 function isPlainCommand(command, terminator) {
   return command.nesting === 0 && command.subshells.length === 0 && command.terminator === terminator && command.stdin === void 0 && command.redirections.every((redirection) => redirection.operator === "2>&1" && redirection.target === void 0) && command.words.length > 0 && command.words.every((word) => isStaticWord(word) && word.held === void 0);
 }
-var STDERR_TO_STDOUT, PULL_TARGET_WORD, JOINS, FILTER_REFUSES, ASSIGNMENT5;
+var STDERR_TO_STDOUT, PULL_TARGET_WORD, JOINS, FILTER_REFUSES, ASSIGNMENT6;
 var init_route_line = __esm({
   "plugins/teamrig/dist/permissions/route-line.js"() {
     "use strict";
@@ -126656,7 +127171,7 @@ var init_route_line = __esm({
     PULL_TARGET_WORD = /(?<=^|[ \t])[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9_.-]+#[1-9][0-9]{0,9}(?=[ \t]|$)/g;
     JOINS = /[;&|<>`#]|\$[({'"]/;
     FILTER_REFUSES = /[>&"]/;
-    ASSIGNMENT5 = /^[A-Za-z_]\w*=/;
+    ASSIGNMENT6 = /^[A-Za-z_]\w*=/;
   }
 });
 
@@ -127601,7 +128116,7 @@ var init_route_context = __esm({
   "plugins/teamrig/dist/permissions/route-context.js"() {
     "use strict";
     init_branch_name();
-    init_location();
+    init_folder_paths();
     SAME_NAME_PUSH_DEFAULTS = /* @__PURE__ */ new Set(["simple", "current", "matching", "nothing"]);
   }
 });
@@ -128070,7 +128585,7 @@ function namesKit(word) {
   return programName2(head) === KIT_NAME;
 }
 function programIndex(words) {
-  const index = words.findIndex((word) => !ASSIGNMENT6.test(word.text));
+  const index = words.findIndex((word) => !ASSIGNMENT7.test(word.text));
   return index === -1 ? words.length : index;
 }
 function runsKit(command) {
@@ -128223,7 +128738,7 @@ function bootstrapLineOf(command, dialect, programs) {
   }
   return { kind: "take", command: BOOTSTRAP_NAME, program: run3.program, argv: run3.argv, team: team2 };
 }
-var OPEN_COMMAND, HIRE_COMMAND, TASK_FIELDS, REVIEW_FLAGS2, WRITER_COMMANDS, CALLER_FLAGS, ASSIGNMENT6, WRAPPERS2, PROGRAM_ENDINGS, BOOTSTRAP_NAME, BOOTSTRAP_COMMAND;
+var OPEN_COMMAND, HIRE_COMMAND, TASK_FIELDS, REVIEW_FLAGS2, WRITER_COMMANDS, CALLER_FLAGS, ASSIGNMENT7, WRAPPERS2, PROGRAM_ENDINGS, BOOTSTRAP_NAME, BOOTSTRAP_COMMAND;
 var init_sandbox_writer = __esm({
   "plugins/teamrig/dist/hooks/sandbox-writer.js"() {
     "use strict";
@@ -128288,7 +128803,7 @@ var init_sandbox_writer = __esm({
       "rules write": { flags: ["session", "text"], switches: ["yes"], rule: rulesWriteRule }
     };
     CALLER_FLAGS = { session: "session", team: "team" };
-    ASSIGNMENT6 = /^[A-Za-z_]\w*=/;
+    ASSIGNMENT7 = /^[A-Za-z_]\w*=/;
     WRAPPERS2 = /* @__PURE__ */ new Set([
       "env",
       "call",
@@ -135308,7 +135823,7 @@ var init_line_front_store = __esm({
 });
 
 // plugins/teamrig/dist/team-move/inventory.js
-import * as nodePath5 from "node:path";
+import * as nodePath6 from "node:path";
 function isTeamFileKey(key) {
   return Object.hasOwn(TEAM_FILES, key);
 }
@@ -135330,7 +135845,7 @@ function matchLength(entry, file2, rules2) {
   const outside2 = rel === ".." || rel.startsWith(`..${rules2.sep}`) || rules2.isAbsolute(rel);
   return entry.kind.folder && !outside2 ? entry.path.length : void 0;
 }
-function sideOf(inventory, file2, rules2 = nodePath5) {
+function sideOf(inventory, file2, rules2 = nodePath6) {
   let best;
   for (const entry of inventory) {
     const length = matchLength(entry, file2, rules2);
@@ -135621,7 +136136,7 @@ var init_path_tokens = __esm({
 });
 
 // plugins/teamrig/dist/team-move/export-plan.js
-import * as nodePath6 from "node:path";
+import * as nodePath7 from "node:path";
 function bundlePath(folder, file2, rules2) {
   const rel = rules2.relative(folder, file2);
   if (rel === "" || rel === ".." || rel.startsWith(`..${rules2.sep}`) || rules2.isAbsolute(rel)) {
@@ -135787,7 +136302,7 @@ function planAbove(team2, input, rules2, ledger) {
   }
   return result2;
 }
-function isCarried(folder, file2, namePrefixes, rules2 = nodePath6) {
+function isCarried(folder, file2, namePrefixes, rules2 = nodePath7) {
   if (namePrefixes === void 0) {
     return true;
   }
@@ -135804,7 +136319,7 @@ function hostPlace(file2) {
   return `${bundleHostFolder(file2.host, file2.kind, file2.project)}/${file2.path}`;
 }
 function planExport(input) {
-  const rules2 = input.rules ?? nodePath6;
+  const rules2 = input.rules ?? nodePath7;
   const ledger = { usedSkips: /* @__PURE__ */ new Set(), usedReviews: /* @__PURE__ */ new Set(), reviewed: [] };
   const results = input.teams.map((team2) => ({ team: team2, result: planTeam(team2, input, rules2, ledger) }));
   const hosts2 = (input.hostFolders ?? []).map((folder) => planHostFolder(folder, input, rules2, ledger));
@@ -151725,12 +152240,12 @@ var init_import_list = __esm({
       features: ["tracker.issue-import"],
       run: async ({ port, world }) => {
         const labelled = await world.file({ title: "Labelled", body: "In scope by its label.", labels: ["teamrig"] });
-        const assigned = await world.file({ title: "Assigned", body: "In scope by its assignee.", assignees: [PERSON5] });
+        const assigned2 = await world.file({ title: "Assigned", body: "In scope by its assignee.", assignees: [PERSON5] });
         const held3 = await world.file({ title: "Held", body: "Neither, but imported already." });
         await world.file({ title: "Outside", body: "Out of scope: a tracker may list it or not." });
         const request3 = { scope: { all: false, assigned: "team", labels: ["teamrig"] }, people: [PERSON5], held: [held3.number] };
         const { issues } = listed4(await port.list(world.repo, SINCE, request3), "a scoped list");
-        const wanted2 = [labelled, assigned, held3];
+        const wanted2 = [labelled, assigned2, held3];
         assert14.deepEqual(numbers2(issues.filter((issue) => wanted2.some((target) => target.number === issue.number))), numbers2(wanted2));
       }
     };
@@ -156136,9 +156651,9 @@ async function assignIssue(host, write2, say) {
     return "failed";
   };
   if (spelled3.length > 0) {
-    const assigned = await host.assign(write2.target, spelled3);
-    if (assigned.kind === "failed") {
-      return failed8(assigned.reason);
+    const assigned2 = await host.assign(write2.target, spelled3);
+    if (assigned2.kind === "failed") {
+      return failed8(assigned2.reason);
     }
     say(`ASSIGNED ${shown8}: ${spelled3.join(", ")}`);
     done2.push(`assigned ${spelled3.join(", ")}`);
@@ -156449,9 +156964,9 @@ async function sendReply(host, write2, reads2, task, logins, say) {
   }
   const toAssign = reads2.logins.filter((login) => !reads2.issue.assignees.some((now) => now.toLowerCase() === login.toLowerCase()));
   if (toAssign.length > 0) {
-    const assigned = await host.assign(target, toAssign);
-    if (assigned.kind === "failed") {
-      return failed8(assigned.reason);
+    const assigned2 = await host.assign(target, toAssign);
+    if (assigned2.kind === "failed") {
+      return failed8(assigned2.reason);
     }
     say(`ASSIGNED ${shown8}: ${toAssign.join(", ")}`);
     done2.push(`assigned ${toAssign.join(", ")}`);

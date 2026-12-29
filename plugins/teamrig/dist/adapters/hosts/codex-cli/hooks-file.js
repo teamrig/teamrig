@@ -3,9 +3,10 @@
  *
  * Codex reads a hooks file with every unknown top-level field refused (`HooksFile` in
  * `codex-rs/config/src/hook_config.rs`, tag rust-v0.170.0), so teamrig's own file, with its `modules` key, does not
- * load there at all. A handler is one command line, `command` run by `$SHELL -lc` and `commandWindows` by `cmd /C`
- * (`codex-rs/hooks/src/engine/command_runner.rs`); there is no `args` list and no rewake
- * (`HookHandlerConfig` in `codex-rs/protocol/src/hooks.rs`).
+ * load there at all. A handler is one command line, `command` on Linux and macOS and `commandWindows` on Windows, run
+ * in the session's shell: on Windows that is PowerShell, and `cmd /C` only when Codex names no shell
+ * (`core/src/session/mod.rs` and `hooks/src/engine/command_runner.rs` in `codex-rs`, tag rust-v0.172.0). There is no
+ * `args` list and no rewake (`HookHandlerConfig` in `codex-rs/protocol/src/hooks.rs`).
  *
  * A hooks file that lost a guard on the way would look like a working one, so a source this module does not know in
  * full is refused whole with a reason: a key, an event or a handler field it has no rule for, or a word neither shell
@@ -51,6 +52,14 @@ const TRAILING_BACKSLASHES = /\\+$/u;
  */
 const CMD_UNSAFE = ['"', '%', '!', '\r', '\n', '\0'];
 const POSIX_UNSAFE = ['\r', '\n', '\0'];
+const WINDOWS_PATH = /^(?:[A-Za-z]:[\\/]|\\\\)/u;
+/**
+ * What Windows PowerShell reads as more than text inside double quotes: a backtick, a curly double quote, which ends
+ * the quoting like a plain one, and a `$` that starts a variable or an expression. A `$` before anything else is
+ * text, such as the one ending an admin share's name (measured on 5.1, T7850). No quoting carries these through both
+ * PowerShell and `cmd`, and the hook line does not know which of them runs it.
+ */
+const POWERSHELL_UNSAFE = /[`\u201C-\u201E]|\$[\p{L}\p{N}_$^?:({]/u;
 class UnknownSource extends Error {
 }
 function isRecord(value) {
@@ -267,6 +276,10 @@ export function codexHooksFile(source, options) {
     // A relative path would be read from the folder the hook starts in, which is the project's, not the kit's.
     if (!ABSOLUTE_PATH.test(options.launcher.path)) {
         return { ok: false, reason: 'the kit launcher path is not an absolute path' };
+    }
+    // Only on Windows: a POSIX shell takes the same characters as text in single quotes.
+    if (WINDOWS_PATH.test(options.launcher.path) && POWERSHELL_UNSAFE.test(options.launcher.path)) {
+        return { ok: false, reason: 'the kit launcher path holds a backtick, a curly quote or a dollar sign before a name, which PowerShell does not read as text' };
     }
     try {
         return rewrite(readSource(source), options);

@@ -57,6 +57,10 @@ async function runInProcess(launcher) {
       },
       // The child run below says the same refusal, so this one stays quiet.
       writeError: () => {},
+      // Parts of a hook call's answer, which a status line never gives.
+      blockReplies: new Map(),
+      writeReply: () => {},
+      hasReplied: () => false,
       onEnd: () => {},
       exit: () => {
         refused = true;

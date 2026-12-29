@@ -1,5 +1,5 @@
 import { DEFAULT_SECRET_GUARD } from "../config/defaults.js";
-import { resolveDir } from "../push-guard/location.js";
+import { resolveDir } from "../push-guard/folder-paths.js";
 import { gitWorkTree } from "../secret-guard/credential-reads.js";
 import { describeFinding, reachedOf, uniqueFindings } from "../secret-guard/findings.js";
 import { braceAlternatives, hasWildcard } from "../secret-guard/glob.js";

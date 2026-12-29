@@ -13,10 +13,11 @@ npm run docs:check    # checks relative links, anchors and Mermaid diagram types
 node tools/ci/local.ts # the local gate: every CI check on the committed tree, once per tree (--light: the pre-push hook's checks)
 ```
 
-`npm run build` writes `plugins/teamrig/dist` in four steps under `tools/build/`: tsc compiles `src`, `bundle.ts`
+`npm run build` writes `plugins/teamrig/dist` in five steps under `tools/build/`: tsc compiles `src`, `bundle.ts`
 rebuilds in place each script a hook, worker thread or the status line runs by its path as one file (esbuild, lazy
 imports kept lazy inside it), so a hook run opens a handful of files, not hundreds, `vendor.ts` copies the runtime
-dependencies in, and `integrity.ts` writes the integrity list. tsc's tree stays beside the bundles. A module that
+dependencies in, `block-replies-cli.ts` puts each host's block replies into the kit launcher, and `integrity.ts` writes
+the integrity list. tsc's tree stays beside the bundles. A module that
 reads its own `import.meta.url` must be one of those entries or a tree script the bundles import (`TREE_SCRIPTS` in
 `tools/build/bundle-plan.ts`), as inlined it would name the bundle; `tools/build/bundle-plan.test.ts` holds that. A
 lazily imported module that imports packages goes in `TREE_MODULES`, as esbuild hoists a lazy module's package imports
@@ -291,7 +292,8 @@ dependency review, which reads GitHub's dependency graph ([Security checks](#sec
   and the docs checks. GitHub CI is the full gate: the whole suite with its coverage gate, the dist checks and the
   fresh install run there, on every OS, before anything lands, and so does the kit gate (`tools/ci/kit-gate-cli.ts`):
   the built release installed into a scratch kit home, upgraded from each older release `tools/ci/kit-gate.json` pins
-  and rolled back, every call through the kit launcher. It runs in CI (on Windows in a leg of its own, part `kit`, as it
+  and rolled back, every call through the kit launcher, and each AI CLI's guard hook shown to block when the install
+  record is not the one installed. It runs in CI (on Windows in a leg of its own, part `kit`, as it
   takes about 10 minutes there), in the release workflow before the preview
   publish and in `npm run check` (the full local gate), never in the light checks: it clones the pinned releases, and
   on Windows kit install writes the user's Path in the registry, which the tool reads first and writes back. Move its
@@ -539,10 +541,11 @@ as how teamrig works today.
   merge stops waiting for it, and one that does show must pass.
 - **The landing turn**: merges of one repository on the `ci` gate land one at a time. A merge whose checks passed, or
   whose head is behind main, takes the turn before it lands or catches up, the oldest first, and keeps it until it
-  lands or ends, at most 2 hours on one head, so one landing never restarts the checks of every other ready merge. A
-  head that already holds main lands past those still waiting to catch up when no one holds the turn, or its holder
-  waits for the host. The merge of the task at the front (`teamrig pipeline front`) goes before older ones that wait,
-  but never interrupts the holder's checks.
+  lands or ends, at most 2 hours on one head, so one landing never restarts the checks of every other ready merge. It
+  gives the turn up as soon as it landed, before it sweeps the leftover branches. A head that already holds main lands
+  past those still waiting to catch up when no one holds the turn, or its holder waits for the host. The merge of the
+  task at the front (`teamrig pipeline front`) goes before older ones that wait, but never interrupts the holder's
+  checks.
 - **The merge queue** (off by default): when the repository's entry in `tools/ship/repos.json` says `"queue": true`,
   which needs the `ci` gate, the merge puts the pull request in GitHub's merge queue at the checked head once its
   checks pass, in place of its own merge call, and waits for the queue to land it. The queue orders the landings,

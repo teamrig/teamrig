@@ -85,7 +85,7 @@ describe('prePushChecks (T4344)', () => {
   it('runs the scrubs, the invisible characters, the commit checks, the typechecks, the casts, the boundaries, the provider words, the host words, the terminal words, the build, the plugin tests and the docs checks, in that order', () => {
     assert.deepEqual(
       checks.map((check) => check.name),
-      ['scrub: tree', 'invisible characters', 'scrub: commits', 'DCO', 'size rule', 'commit subjects', 'typecheck', 'typecheck: mod', 'casts', 'boundaries', 'provider words', 'host words', 'terminal words', 'build: clean', 'build: compile', 'build: bundle', 'build: vendor', 'build: integrity', 'plugin tests', 'doc pictures', 'doc config reference', 'doc parity page', 'doc links', 'release stamps'],
+      ['scrub: tree', 'invisible characters', 'scrub: commits', 'DCO', 'size rule', 'commit subjects', 'typecheck', 'typecheck: mod', 'casts', 'boundaries', 'provider words', 'host words', 'terminal words', 'build: clean', 'build: compile', 'build: bundle', 'build: vendor', 'build: block replies', 'build: integrity', 'plugin tests', 'doc pictures', 'doc config reference', 'doc parity page', 'doc links', 'release stamps'],
     );
   });
 
@@ -114,7 +114,7 @@ const names = (checks: readonly { readonly name: string }[]): string[] => checks
 describe('shortChecks (T3414, T8077)', () => {
   const full = new Map(localChecks('upstream/main').map((check) => [check.name, check]));
   const commit = ['scrub: tree', 'invisible characters', 'scrub: commits', 'DCO', 'size rule', 'commit subjects'];
-  const build = ['build: clean', 'build: compile', 'build: bundle', 'build: vendor', 'build: integrity'];
+  const build = ['build: clean', 'build: compile', 'build: bundle', 'build: vendor', 'build: block replies', 'build: integrity'];
 
   it('runs only the commit checks of the full list on a change outside the gate (T4080 C1)', () => {
     const checks = shortChecks('upstream/main', [], false);

@@ -42,6 +42,7 @@ function env(branch = 'feature') {
   return {
     cwd: '/fallback',
     home: '/u',
+    cdPath: undefined,
     repo: fakeRepo(branch),
     protectedBranches: ['main'],
     pushToProtected: 'ask',
@@ -137,6 +138,14 @@ describe('pushGuardOutput', () => {
     const without = env('main');
     await pushGuardOutput({ tool_name: 'Bash', tool_input: { command: 'git -C sub push' } }, without);
     assert.equal(without.repo.branch.mock.calls[0]?.arguments[0], resolve('/fallback', 'sub'));
+  });
+
+  it('reads a relative cd by the search path of its environment', async () => {
+    const push = 'cd sub && git push origin HEAD';
+    assert.equal(decisionOf(await pushGuardOutput(payload(push), { ...env(), cdPath: '/srv' })), 'deny');
+    assert.equal(await pushGuardOutput(payload('cd ./sub && git push origin HEAD'), { ...env(), cdPath: '/srv' }), '');
+    assert.equal(await pushGuardOutput(payload(push), { ...env(), cdPath: '.:' }), '');
+    assert.equal(await pushGuardOutput(payload(push), env()), '');
   });
 
   it('refuses a push it cannot read with confidence, saying what it cannot read and the route (T3356)', async () => {

@@ -773,6 +773,13 @@ describe('runCli: hook push-guard', () => {
     assert.equal(decisionOf(await kit.run(['hook', 'push-guard'], { stdin: bash('git push origin dev') })), undefined);
   });
 
+  it('reads a relative cd by the search path of its own environment', async () => {
+    const kit = new CliHarness();
+    const push = (env: Record<string, string>) => kit.run(['hook', 'push-guard'], { stdin: bash('cd sub && git push origin HEAD'), env });
+    assert.equal(decisionOf(await push({ CDPATH: '/srv' })), 'deny');
+    assert.equal(decisionOf(await push({})), undefined);
+  });
+
   it('takes the protected branches from the team config', async () => {
     const kit = new CliHarness({ ...TEAM, pushGuard: { protectedBranches: ['release'] } });
     assert.equal(decisionOf(await kit.run(['hook', 'push-guard'], { stdin: bash('git push origin main') })), undefined);

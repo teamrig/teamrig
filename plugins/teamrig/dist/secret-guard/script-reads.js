@@ -1,7 +1,7 @@
 import { extname } from 'node:path';
 import { onLocalDrive } from "../core/local-drive.js";
 import { NODE_CODE, NODE_NO_SCRIPT, NODE_VALUED } from "../core/node-options.js";
-import { bashDrivePath, resolveDir } from "../push-guard/location.js";
+import { bashDrivePath, resolveDir } from "../push-guard/folder-paths.js";
 import { scriptCredentialFindings } from "./credential-reads.js";
 import { scriptCredentialWriteFindings } from "./credential-writes.js";
 /** For a line run somewhere else (a container, a remote host), whose script files are not on this host. */

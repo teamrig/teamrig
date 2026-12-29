@@ -491,6 +491,10 @@ describe('shellVariables', () => {
   it('reads bash setters and bare assignments, not a program prefix', () => {
     assert.deepEqual(variables('export A=1 B=2 C', 'bash'), ['A', 'B']);
     assert.deepEqual(variables('A=1 B=2', 'bash'), ['A', 'B']);
+    assert.deepEqual(variables('A+=1 b[0]=2', 'bash'), ['A', 'b']);
+    assert.deepEqual(variables('a[b[0]]=1 b[1 + 2]=2', 'bash'), ['a', 'b']);
+    assert.deepEqual(variables('b[1 + 2]=2 echo', 'bash'), []);
+    assert.deepEqual(variables('export A+=1', 'bash'), ['A']);
     assert.deepEqual(variables('A=1 echo', 'bash'), []);
     assert.deepEqual(variables('echo A=1', 'bash'), []);
     assert.deepEqual(shellVariables([], 'bash'), []);
@@ -555,5 +559,51 @@ describe('findGitInvocations: hooks overrides', () => {
     assert.deepEqual(overrides('export HUSKY_SKIP_HOOKS=1; git status; git log'), ['HUSKY_SKIP_HOOKS set in its shell', 'HUSKY_SKIP_HOOKS set in its shell']);
     assert.deepEqual(overrides('HUSKY=0 git sp'), ['HUSKY=0'], 'a shell alias stands for the git it runs, which keeps the override');
     assert.deepEqual(overrides('HUSKY=1 git status; git -c user.name=x status'), [undefined, undefined]);
+  });
+});
+
+describe('findGitInvocations: the search path of cd in a script git runs', () => {
+  it('knows no folder after a relative cd in one that inherits a search path', () => {
+    for (const line of [
+      'CDPATH=/srv git rebase --exec "cd sub; git status" base',
+      'export CDPATH=/srv; git rebase -x "cd sub; git status" base',
+      'CDPATH=/srv git bisect run bash -c "cd sub; git status"',
+      'CDPATH=/srv git cd2',
+    ]) {
+      assert.equal(invocations(line).at(-1), '?|status|', line);
+    }
+  });
+
+  it('follows the cd in one that inherits none, or whose cd does not search', () => {
+    for (const line of [
+      'git rebase --exec "cd sub; git status" base',
+      'CDPATH=/srv git rebase --exec "cd ./sub; git status" base',
+      'export CDPATH=/srv; CDPATH= git rebase --exec "cd sub; git status" base',
+      'git bisect run bash -c "cd sub; git status"',
+      'git cd2',
+    ]) {
+      assert.equal(invocations(line).at(-1), `${resolve(CWD, 'sub')}|status|`, line);
+    }
+  });
+});
+
+describe('findGitInvocations: a home folder the line sets', () => {
+  it('knows no folder for a ~ git is handed, or for a script git runs that goes home', () => {
+    for (const line of [
+      'HOME=/srv; git -C ~/x status',
+      'HOME=/srv; git -C ~ status',
+      'HOME=/srv; git --git-dir ~/x/.git status',
+      'HOME=/srv; GIT_DIR=~/x/.git git status',
+      'HOME=/srv git rebase --exec "cd; git status" base',
+      'export HOME=/srv; git rebase -x "cd ~/x; git status" base',
+    ]) {
+      assert.equal(invocations(line).at(-1), '?|status|', line);
+    }
+  });
+
+  it("reads the words of a command by its shell's own home folder, not by the one set for git", () => {
+    assert.equal(invocations('HOME=/srv git -C /abs status').at(-1), `${resolve('/abs')}|status|`);
+    assert.equal(invocations('HOME=/srv git -C ~/x status').at(-1), invocations('git -C ~/x status').at(-1));
+    assert.notEqual(invocations('git -C ~/x status').at(-1), '?|status|');
   });
 });

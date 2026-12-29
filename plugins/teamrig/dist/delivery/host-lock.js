@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { QUEUE_TTL_MARGIN_MINUTES } from "../config/defaults.js";
 import { isNonNegativeInteger, isRecord } from "../core/guards.js";
 import { ENV } from "../core/home.js";
 import { isTransientFileError } from "../core/retry.js";
@@ -655,14 +656,42 @@ export class HostLock {
         const patience = new Patience(this.ports.clock.now(), maxWaitMs);
         const ticket = await this.joinLine(session, purpose, patience.deadline, this.ticketRequestOf(ask, await this.rulesNow()), ask.arrivedAt, ask.back?.id, ask.back !== undefined);
         const reports = new WaitReports(onWait, this.ports.zone);
+        let result;
         try {
             const waited = await this.waitInLine(ticket, patience, pollMs, reports, ask, stop);
-            const result = waited.kind === 'taken' && waited.sharing === undefined ? await this.drain(waited, ticket, patience, reports, ask, stop) : waited;
-            return result.kind === 'taken' ? await this.commit(result, ticket) : result;
+            result = waited.kind === 'taken' ? await this.orGiveUp(waited.lock, () => this.settleIn(waited, ticket, patience, reports, ask, stop)) : waited;
         }
-        finally {
+        catch (error) {
+            await this.leaveLine(ticket);
+            throw error;
+        }
+        if (result.kind !== 'taken') {
             await this.ports.files.remove(join(this.queue, ticket.name));
         }
+        return result;
+    }
+    /** From a hold just taken to its step's run: the whole host waits for the shares to end ({@link drain}), then the ticket goes ({@link commit}). */
+    async settleIn(taken, ticket, patience, reports, ask, stop) {
+        const result = taken.sharing === undefined ? await this.drain(taken, ticket, patience, reports, ask, stop) : taken;
+        return result.kind === 'taken' ? this.commit(result, ticket) : result;
+    }
+    /**
+     * Runs `go` for the hold `lock` just taken, and gives the hold up when it throws: its step never runs, and a hold
+     * naming a live process, such as the queue's dispatcher, would else keep every step out until it expires (T7087).
+     * The error thrown is `go`'s; a giving up that fails too says nothing more of it, and leaves the hold to its expiry.
+     */
+    async orGiveUp(lock, go) {
+        try {
+            return await go();
+        }
+        catch (error) {
+            await this.dropHeld(lock.id).catch(() => false);
+            throw error;
+        }
+    }
+    /** Removes the ticket of a wait that threw, whose error stands: a ticket that cannot be removed goes stale with its wait's end. */
+    async leaveLine(ticket) {
+        await this.ports.files.remove(join(this.queue, ticket.name)).catch(() => false);
     }
     /**
      * Releases a lock or share this step took; false when it is no longer the holder (it expired and another step took
@@ -702,9 +731,24 @@ export class HostLock {
         }
         return found.sort(byAcquiredAt);
     }
-    /** Marks the end of the step holding `id` and removes its lock file or share; false when it holds neither. */
+    /**
+     * Marks the end of the step holding `id` and removes its lock file or share; false when it holds neither. A taking
+     * that ends before its step runs is given up through this, not {@link release}: a step taking back its share still
+     * has the record of the one it set aside, which a release would drop in place of the lock (T7087).
+     */
     async dropHeld(id) {
-        await this.markEnded(id);
+        let dropped = false;
+        try {
+            await this.markEnded(id);
+        }
+        finally {
+            // A mark that cannot be written costs its class one correction; a hold left behind would cost every step its turn.
+            dropped = await this.removeHeld(id);
+        }
+        return dropped;
+    }
+    /** Removes the lock file or share the taking with `id` holds; false when it holds neither. */
+    async removeHeld(id) {
         if (await this.removeAt(this.path, (text) => parseLock(text)?.id === id)) {
             return true;
         }
@@ -808,7 +852,7 @@ export class HostLock {
         };
         const taking = await this.acquire(share.session, share.purpose, maxWaitMs, pollMs, onWait, ask, stop);
         if (taking.kind === 'taken') {
-            await files.remove(path);
+            await this.orGiveUp(taking.lock, () => files.remove(path));
         }
         return taking;
     }
@@ -990,7 +1034,7 @@ export class HostLock {
      * admission order (`pipeline`), where a
      * step that finds itself first looks again under the admit file and takes its turn there, keeping the class turns
      * ({@link keepTurns}); while another step holds that file, it waits on it (`admitting`). Undefined once its ticket is
-     * gone, withdrawn.
+     * gone, withdrawn. A look that took its turn and then throws gives it up, so the next look finds no hold of its own to wait on.
      */
     async lookInLine(ticket, removeUnknown, ask, admission) {
         if (admission === undefined || admission.mode === 'serial') {
@@ -1008,18 +1052,28 @@ export class HostLock {
         if (claim === undefined) {
             return { ahead: [], look: { kind: 'busy', holder: { kind: 'admitting' } } };
         }
+        let looked;
         try {
-            const again = await this.placeOf(ticket, admission);
-            if (again === undefined) {
-                return undefined;
-            }
-            const looked = await this.lookFrom(again.place, ticket, removeUnknown, ask, admission);
-            await this.keepTurns(again, looked.look.kind === 'taken' ? this.openCharge(ticket.waiter, ask.need) : undefined);
-            return looked;
+            looked = await this.lookAdmitting(ticket, removeUnknown, ask, admission);
         }
-        finally {
-            await this.admit.release(claim);
+        catch (error) {
+            await this.admit.release(claim).catch(() => undefined);
+            throw error;
         }
+        const release = () => this.admit.release(claim);
+        await (looked?.look.kind === 'taken' ? this.orGiveUp(looked.look.lock, release) : release());
+        return looked;
+    }
+    /** {@link lookInLine}'s look of a step first in line, under the admit file it claimed. */
+    async lookAdmitting(ticket, removeUnknown, ask, admission) {
+        const view = await this.placeOf(ticket, admission);
+        if (view === undefined) {
+            return undefined;
+        }
+        const looked = await this.lookFrom(view.place, ticket, removeUnknown, ask, admission);
+        const { look } = looked;
+        await (look.kind === 'taken' ? this.orGiveUp(look.lock, () => this.keepTurns(view, this.openCharge(ticket.waiter, ask.need))) : this.keepTurns(view, undefined));
+        return looked;
     }
     /** One look from `place`: its session's cap when reached, else its turn behind the waiters ahead ({@link inTurn}). */
     async lookFrom(place, ticket, removeUnknown, ask, rules) {
@@ -1159,8 +1213,8 @@ export class HostLock {
      * Holds a lock just taken until the small steps sharing the host end, looking every `FIRST_IN_LINE_POLL_MS`; no new
      * one is let in meanwhile, as the lock is held. Gives up, releasing the lock, when its wait runs out (no small step
      * ended for its whole length, unless the step outlasts the running ones) or the lock would expire, so it never goes stale while held, and when its ticket was
-     * withdrawn meanwhile. A lock that waited is renewed, so its step gets its whole time. Once `stop` aborts it releases
-     * the lock and rejects with the stop's reason.
+     * withdrawn meanwhile. A lock that waited is renewed, so its step gets its whole time. Once `stop` aborts it rejects
+     * with the stop's reason; that, like any error it throws, gives the lock up ({@link orGiveUp}).
      */
     async drain(taken, ticket, patience, reports, ask, stop) {
         const { clock, sleep } = this.ports;
@@ -1168,10 +1222,7 @@ export class HostLock {
         const expiry = Date.parse(lock.expiresAt);
         let waited = false;
         for (;;) {
-            if (stop?.aborted === true) {
-                await this.release(lock);
-                stop.throwIfAborted();
-            }
+            stop?.throwIfAborted();
             const shares = await this.liveShares();
             if (shares.length === 0) {
                 return waited ? { kind: 'taken', lock: await this.renew(lock) } : taken;
@@ -1180,18 +1231,18 @@ export class HostLock {
             ticket.waitedOn = holder;
             const waitingOn = reports.report(holder, 0, 0, clock.now());
             if (!(await this.waitOn(ticket, patience, standingBehind([], holder), waitingOn)) || !(await this.outlast(ticket, patience, ask))) {
-                await this.release(lock);
+                await this.dropHeld(lock.id);
                 return this.outOfLine(ticket);
             }
             const left = Math.min(patience.deadline, expiry) - clock.now();
             if (left <= 0) {
-                await this.release(lock);
+                await this.dropHeld(lock.id);
                 return { kind: 'busy', holder };
             }
             waited = true;
             await sleep(Math.min(FIRST_IN_LINE_POLL_MS, left));
             if ((await this.ports.files.read(join(this.queue, ticket.name))) === undefined) {
-                await this.release(lock);
+                await this.dropHeld(lock.id);
                 return this.outOfLine(ticket);
             }
         }
@@ -1204,7 +1255,7 @@ export class HostLock {
         if (await this.ports.files.remove(join(this.queue, ticket.name))) {
             return taken;
         }
-        await this.release(taken.lock);
+        await this.dropHeld(taken.lock.id);
         return this.outOfLine(ticket);
     }
     /**
@@ -1304,10 +1355,26 @@ export class HostLock {
         const { files } = this.ports;
         return (await files.remove(path)) || ((await files.list(this.queue)).includes(name) && (await files.remove(path)));
     }
-    /** The lock this step holds, its expiry moved to a whole TTL from now. */
+    /**
+     * The lock this step holds, its expiry moved to a whole TTL from now. The renew replaces the file every waiter polls,
+     * which Windows refuses while any process holds it open; the write already retries for about 10 s, yet a merge died
+     * on it once (T6816). A refused renew keeps the lock as taken while it still outlives the step's longest run (the TTL
+     * less QUEUE_TTL_MARGIN_MINUTES, the bound every step's run is held to), so the step goes on; past that the error is
+     * thrown, as a lock expiring mid-run would let a second step start beside it.
+     */
     async renew(lock) {
-        const renewed = { ...lock, expiresAt: new Date(this.ports.clock.now() + this.ttlMs).toISOString() };
-        await this.ports.files.write(this.path, stored(renewed));
+        const now = this.ports.clock.now();
+        const renewed = { ...lock, expiresAt: new Date(now + this.ttlMs).toISOString() };
+        try {
+            await this.ports.files.write(this.path, stored(renewed));
+        }
+        catch (error) {
+            const longestRunMs = this.ttlMs - QUEUE_TTL_MARGIN_MINUTES * 60_000;
+            if (isTransientFileError(error) && Date.parse(lock.expiresAt) - now >= longestRunMs) {
+                return lock;
+            }
+            throw error;
+        }
         return renewed;
     }
     /**

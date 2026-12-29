@@ -335,6 +335,20 @@ describe('a hooks file the rewrite does not know in full is refused whole', () =
     assert.match(reasonOf(fileWith({}), '/opt/100%/bin/teamrig.mjs'), /a cmd line cannot carry as text/u);
   });
 
+  for (const folder of ['$HOME', 'a$1', 'a$_b', 'a$$b', 'a$^b', 'a$(b)', 'a$é', 'a`b', 'a\u201cb', 'a\u201db', 'a\u201eb']) {
+    it(`refuses the Windows launcher folder ${folder}, which PowerShell reads as more than text, and takes it on POSIX (T7850)`, () => {
+      assert.match(reasonOf(fileWith({}), `D:\\${folder}\\teamrig.mjs`), /which PowerShell does not read as text/u);
+      const handler = onlyHandler(fileWith({}), `/opt/${folder}/teamrig.mjs`);
+      assert.ok(handler.command.startsWith(`node '/opt/${folder}/teamrig.mjs' `), handler.command);
+    });
+  }
+
+  for (const path of ['\\\\host\\c$\\kit\\teamrig.mjs', 'D:\\a$ b\\teamrig.mjs', "D:\\it's\\teamrig.mjs", 'D:\\a\u2018b\\teamrig.mjs']) {
+    it(`takes the Windows launcher path ${path}, which PowerShell and cmd both read as text (T7850)`, () => {
+      assert.ok(onlyHandler(fileWith({}), path).commandWindows.startsWith(`node "${path}" `));
+    });
+  }
+
   for (const path of ['', 'bin/teamrig.mjs', './teamrig.mjs', 'C:teamrig.mjs']) {
     it(`refuses the launcher path "${path}", which is not absolute`, () => {
       assert.equal(reasonOf({ hooks: {} }, path), 'the kit launcher path is not an absolute path');

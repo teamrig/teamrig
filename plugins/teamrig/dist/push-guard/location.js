@@ -1,4 +1,9 @@
 import * as nodePath from 'node:path';
+import { absoluteDir, bashDrivePath, driveOf, resolveDir, startsAtHome } from "./folder-paths.js";
+import { assignedName, leadingAssignments } from "./launchers.js";
+import { OpenBlocks } from "./open-blocks.js";
+import { HOME_FOLDER, PREVIOUS_FOLDER, searchPathAfter, searchPathFor, searchPathWith, skipsSearchPath, unblocked, UNSURE_RUN, } from "./search-path.js";
+import { maySet } from "./watched-variables.js";
 const CHANGE_DIR = {
     bash: new Set(['cd']),
     powershell: new Set(['cd', 'chdir', 'sl', 'set-location']),
@@ -16,57 +21,32 @@ const POP_DIR = {
 };
 /** PowerShell location parameters whose value is the target folder; `-StackName` never reaches them (see Location.apply). */
 const PS_PATH_PARAMETERS = new Set(['-path', '-literalpath', '-lp', '-pspath']);
+/** The value of a variable whose setting shows only its name. */
+const UNREAD_VALUE = { text: '', dynamic: true };
+/** `command` past the assignments, `builtin` and `command` that leave a bash folder command a folder command. */
+function bareCommand(command) {
+    const { assignments, rest: words } = leadingAssignments(command);
+    let at = 0;
+    let unsure = false;
+    for (let prefix = words[at]; prefix?.dynamic === false && (prefix.text === 'builtin' || prefix.text === 'command'); prefix = words[at]) {
+        unsure ||= prefix.text === 'command';
+        at += 1;
+        // `-p` only picks where `command` looks; `-v` and `-V` run nothing, so they stay and name no folder command.
+        while (words[at]?.text === '--' || (prefix.text === 'command' && words[at]?.text === '-p')) {
+            at += 1;
+        }
+    }
+    return { words: words.slice(at), assignments, unsure };
+}
+/** Whether a shell that was in `before` and is now in `after` no longer knows its folder, or one its stack returns to. */
+function losesFolder(before, after) {
+    const unknown = (stack) => stack.filter((dir) => dir === undefined).length;
+    return (before.dir !== undefined && after.dir === undefined) || unknown(after.stack) > unknown(before.stack);
+}
 /** Whether a bash `pushd` or `popd` takes `-n`, which changes only the stack and leaves the folder where it is. */
 function onlyStack(args) {
     const end = args.findIndex((word) => word.text === '--');
     return (end < 0 ? args : args.slice(0, end)).some((word) => !word.dynamic && word.text === '-n');
-}
-/**
- * Where a `cd` target leads from `current`; `~` is the home folder. A path with a drive letter resolves by
- * Windows rules on every host (see {@link pathRules}), any other by `host`'s, the host's own unless a test
- * names another. Undefined when `current` is unknown and the target is relative.
- *
- * A target is resolved from `current` even when absolute: a Windows path rooted without a drive (`\x`, `/c/x` in
- * PowerShell) is on the current folder's drive, which resolving it alone would take from the guard process's own
- * folder instead (another drive, or none on a POSIX host).
- */
-export function resolveDir(current, target, home, host = nodePath) {
-    const expanded = target === '~' || /^~[\\/]/.test(target) ? pathRules(host, home).join(home, target.slice(1)) : target;
-    const rules = pathRules(host, current, expanded);
-    if (current !== undefined) {
-        return rules.resolve(current, expanded);
-    }
-    return rules.isAbsolute(expanded) ? rules.resolve(expanded) : undefined;
-}
-/** A Bash path as Windows names it on a Windows host (whose home names a drive): Git Bash's `/c/x` is `C:/x`; any other path as it is. */
-export function bashDrivePath(path, home) {
-    const drive = /^[A-Za-z]:/.test(home) ? /^\/([A-Za-z])(\/|$)/.exec(path) : null;
-    return drive === null ? path : `${(drive[1] ?? '').toUpperCase()}:/${path.slice(drive[0].length)}`;
-}
-/**
- * An argument as Git Bash hands it to a Windows program such as git: MSYS turns a word naming `/c/x`, or an option's
- * `=/c/x` value, into `C:/x`, so `git -C /c/x push` runs in `C:\x` (T2764). A word only known when it runs stays as it is.
- */
-export function bashNativeWord(word, home) {
-    if (word.dynamic) {
-        return word;
-    }
-    const option = /^(--?[\w-]+=)(.*)$/s.exec(word.text);
-    const text = option === null ? bashDrivePath(word.text, home) : `${option[1] ?? ''}${bashDrivePath(option[2] ?? '', home)}`;
-    return text === word.text ? word : { text, dynamic: false };
-}
-/**
- * The rules that resolve `paths`: Windows rules when any of them names a drive or a `\\` share or device root, since
- * only Windows writes one (so `cd /d D:\x` leads to `D:\x` on every host, and a file in the `\\host\share\` that
- * `cd //host/share` reached from a drive stays in it rather than under the guard's own folder), and the host's
- * rules otherwise.
- */
-function pathRules(host, ...paths) {
-    return paths.some((path) => driveOf(path) !== undefined || path?.startsWith('\\\\') === true) ? nodePath.win32 : host;
-}
-/** `dir` resolved and normalised, so a folder the line never leaves compares equal to one it returns to. */
-function absoluteDir(dir, host) {
-    return pathRules(host, dir).resolve(dir);
 }
 /**
  * A folder command's target as its shell reads it: PowerShell and cmd take `\` as a separator on every host
@@ -76,15 +56,19 @@ function absoluteDir(dir, host) {
 function shellPath(text, dialect, home) {
     return dialect === 'bash' ? bashDrivePath(text, home) : text.replaceAll('\\', '/');
 }
-/** The drive letter a Windows path names, lower case, if any. */
-function driveOf(path) {
-    return /^([A-Za-z]):/.exec(path ?? '')?.[1]?.toLowerCase();
-}
 /**
  * The folder a command line's commands run in, as `cd`, `pushd`, `popd`, `Set-Location`, `Push-Location`
  * and `Pop-Location` move it. Each bash subshell (`( )`, `$( )`) gets its own copy, so a `cd` inside one never
  * moves the commands after it; a nested shell (`bash -c`) starts from a {@link child}. Every folder it gives,
  * the start folder and home included, is resolved and normalised.
+ *
+ * A location started with a `search` other than `ignored` also follows bash's search path (`CDPATH`): while one is
+ * set, a relative `cd` may land in any folder it names, so the folder is unknown. Clearing it counts only where the
+ * command surely runs, which {@link enter} is told.
+ * Such a location alone takes the folder as unknown behind a prefix that may change it (`command cd sub`), after a
+ * bare `cd` or a `~` once the line may have set `HOME`, and after a `cd -` once it may have set `OLDPWD`. It alone
+ * reads a folder command behind a keyword too: `{ cd sub` moves the shell, while one that may not run (`then cd sub`)
+ * or runs in a shell of its own (`cd sub | x`) leaves the folder unknown.
  */
 export class Location {
     frames;
@@ -92,14 +76,27 @@ export class Location {
     home;
     /** The path rules of the host the line runs on, for every path that names no drive. */
     host;
-    constructor(dir, home, host = nodePath) {
+    /** How the command last entered runs. */
+    run = UNSURE_RUN;
+    /** True when the command last applied may not run in this shell; see {@link OpenBlocks}. */
+    unsureRun = false;
+    constructor(dir, home, host = nodePath, search = 'ignored', homeMoved = false) {
         this.host = host;
-        this.frames = [{ id: undefined, dir: dir === undefined ? undefined : absoluteDir(dir, host), previous: undefined, stack: [] }];
+        const start = dir === undefined ? undefined : absoluteDir(dir, host);
+        this.frames = [{ id: undefined, dir: start, previous: undefined, stack: [], search, homeMoved, inBlock: false, blocks: new OpenBlocks() }];
         this.home = absoluteDir(home, host);
     }
     /** The folder the next command runs in; undefined when it is only known when the line runs. */
     get dir() {
         return this.top.dir;
+    }
+    /** The search path a program started here inherits. */
+    get search() {
+        return this.top.search;
+    }
+    /** Whether a program started here may inherit another `HOME` than the user's own. */
+    get homeMoved() {
+        return this.top.homeMoved;
     }
     get top() {
         const top = this.frames[this.frames.length - 1];
@@ -108,35 +105,101 @@ export class Location {
         }
         return top;
     }
-    /** Steps into the subshells a command runs in, outermost first, leaving any subshell it is no longer in. */
-    enter(subshells) {
+    /**
+     * Steps into the subshells a command runs in, outermost first, leaving any subshell it is no longer in. `run`
+     * tells how the command runs there.
+     */
+    enter(subshells, run = UNSURE_RUN) {
         let shared = 0;
         while (shared < subshells.length && this.frames[shared + 1]?.id === subshells[shared]) {
             shared += 1;
         }
         this.frames = this.frames.slice(0, shared + 1);
         for (const id of subshells.slice(shared)) {
-            const { dir, previous, stack } = this.top;
-            this.frames.push({ id, dir, previous, stack: [...stack] });
+            this.frames.push({ ...this.top, id, stack: [...this.top.stack], blocks: new OpenBlocks() });
         }
+        this.run = run;
+        this.top.inBlock ||= run.opensBody;
     }
-    /** A location for a nested shell started here, such as `bash -c`: it starts in this folder and moves on its own. */
-    child() {
-        return new Location(this.dir, this.home, this.host);
+    /**
+     * A location for a program or nested shell started here, such as `bash -c`, with the variables `env` its launcher
+     * sets: it starts in this folder and moves on its own.
+     */
+    child(env = []) {
+        const { search, homeMoved } = this.inherited(env);
+        return new Location(this.dir, this.home, this.host, search, homeMoved);
+    }
+    /**
+     * Takes a variable that a PowerShell or cmd line sets for the shells and programs it starts later. Those shells
+     * match its name in any case, and its value is not read, so one that empties it counts as setting it.
+     */
+    setInherited(name) {
+        Object.assign(this.top, this.inherited([{ name: name.toUpperCase(), value: UNREAD_VALUE }]));
+    }
+    /** What a program started here with the variables `env` set inherits for its folder commands. */
+    inherited(env) {
+        return {
+            search: searchPathWith(this.search, env),
+            homeMoved: this.homeMoved || (this.search !== 'ignored' && env.some(({ name }) => HOME_FOLDER.names.has(name))),
+        };
+    }
+    /** A word of a command here, only known when it runs where its `~` names a home folder the line may have moved. */
+    homeWord(word) {
+        return this.homeMoved && !word.dynamic && startsAtHome(word.text) ? { text: word.text, dynamic: true } : word;
     }
     /** Takes on where a script run in this same shell (`eval`, `Invoke-Expression`) left its location. */
     adopt(child) {
         const [root] = child.frames;
         if (root !== undefined) {
-            Object.assign(this.top, { dir: root.dir, previous: root.previous, stack: [...root.stack] });
+            const moved = root.dir !== this.top.dir || root.stack.length > 0;
+            // A search path the script cleared stays set here, as a variable before `eval` holds for the eval alone.
+            Object.assign(this.top, {
+                dir: root.dir,
+                previous: root.previous,
+                stack: [...root.stack],
+                search: root.search === 'set' ? 'set' : this.top.search,
+                homeMoved: this.top.homeMoved || root.homeMoved,
+            });
+            if (moved) {
+                this.top.blocks.moved();
+                if (this.unsureRun) {
+                    this.lose();
+                }
+            }
         }
     }
     /** Moves to a folder a launcher in a `dialect` line names, such as `env -C dir` or `-WorkingDirectory dir`. */
     moveTo(target, dialect) {
-        this.change(target.dynamic ? undefined : resolveDir(this.dir, shellPath(target.text, dialect, this.home), this.home, this.host));
+        this.change(this.folderOf(target, dialect));
     }
-    /** Applies a command if it changes the folder; false for any other command. */
-    apply(words, dialect) {
+    /** The folder a target leads to from here, the search path aside; undefined when it is only known when the line runs. */
+    folderOf(target, dialect) {
+        const { text, dynamic } = this.homeWord(target);
+        return dynamic ? undefined : resolveDir(this.dir, shellPath(text, dialect, this.home), this.home, this.host);
+    }
+    /**
+     * Applies a command if it changes the folder; false for any other command, and for one behind a prefix
+     * that only a location following the search path reads (see {@link Location}).
+     */
+    apply(command, dialect) {
+        if (dialect === 'bash' && this.top.search !== 'ignored') {
+            const followed = this.follow(command);
+            return this.move(followed, dialect, searchPathFor(followed.assignments) ?? this.top.search);
+        }
+        const bare = dialect === 'bash' ? bareCommand(command) : { words: command, assignments: [], unsure: false };
+        if (bare.words.length === command.length) {
+            return this.move(bare, dialect, 'ignored');
+        }
+        const before = { ...this.top, stack: [...this.top.stack] };
+        const moved = this.move(bare, dialect, 'ignored');
+        if (!losesFolder(before, this.top)) {
+            return moved;
+        }
+        this.frames[this.frames.length - 1] = before;
+        return false;
+    }
+    /** Moves as a command does that changes the folder; false for any other command. */
+    move({ words, assignments, unsure }, dialect, search) {
         const head = words[0];
         if (head === undefined || head.dynamic) {
             return false;
@@ -146,22 +209,29 @@ export class Location {
         if (dialect === 'bash' && name === 'dirs') {
             // `dirs -c` empties the stack, so a later popd stays where it is; dirs starts its own program run all the same.
             if (args.some((word) => /^-[a-z]*c/.test(word.text))) {
-                this.top.stack = [];
+                this.top.stack = this.unsureRun ? this.top.stack.map(() => undefined) : [];
             }
             return false;
         }
         const folderCommand = CHANGE_DIR[dialect].has(name) || PUSH_DIR[dialect].has(name) || POP_DIR[dialect].has(name);
+        if (folderCommand) {
+            this.top.blocks.moved();
+        }
         if (folderCommand && dialect === 'powershell' && args.some((word) => word.text.length >= 2 && '-stackname'.startsWith(word.text.toLowerCase()))) {
             // A named stack (`-StackName`, or any prefix PowerShell takes for it) is one the guard does not follow, and
             // Set-Location -StackName makes it the stack later Push-Location and Pop-Location use.
             this.lose();
             return true;
         }
+        if (folderCommand && unsure) {
+            this.lose();
+            return true;
+        }
         if (CHANGE_DIR[dialect].has(name)) {
-            this.changeDir(args, dialect);
+            this.changeDir(args, dialect, assignments, search);
         }
         else if (PUSH_DIR[dialect].has(name)) {
-            this.pushDir(args, dialect);
+            this.pushDir(args, dialect, search);
         }
         else if (POP_DIR[dialect].has(name)) {
             this.popDir(args, dialect);
@@ -170,6 +240,31 @@ export class Location {
             return false;
         }
         return true;
+    }
+    /**
+     * Takes what a bash command does to its shell's blocks and to the variables its folder commands read, and gives the
+     * command past its keywords, for a location that follows the search path.
+     */
+    follow(command) {
+        const top = this.top;
+        const unkeyed = unblocked(command);
+        const block = top.blocks.read(unkeyed, this.run);
+        this.unsureRun = block.unsure;
+        if (block.undone) {
+            this.lose();
+        }
+        top.inBlock ||= unkeyed.inBlock;
+        const { words, assignments, unsure } = bareCommand(unkeyed.words);
+        const after = searchPathAfter(assignments, words);
+        if (after === 'set' || (after === 'clear' && !this.run.chained && !this.run.apart && !top.inBlock && !unsure)) {
+            top.search = after;
+        }
+        top.homeMoved ||= maySet(HOME_FOLDER, assignments, words);
+        if (maySet(PREVIOUS_FOLDER, assignments, words)) {
+            // The next folder command sets it again.
+            top.previous = undefined;
+        }
+        return { words, assignments, unsure: unsure || block.unsure };
     }
     change(dir) {
         const top = this.top;
@@ -215,21 +310,30 @@ export class Location {
         // cmd's cd joins its operands, so `cd Program Files` needs no quotes.
         return dialect === 'cmd' ? { text: operands.map((word) => word.text).join(' '), dynamic: operands.some((word) => word.dynamic) } : (operands[0] ?? null);
     }
-    resolveTarget(target, dialect) {
+    resolveTarget(target, dialect, search) {
         if (target.dynamic) {
             return undefined;
         }
         if (target.text === '-') {
             return this.top.previous;
         }
-        return resolveDir(this.dir, shellPath(target.text, dialect, this.home), this.home, this.host);
+        if (search === 'set' && !skipsSearchPath(target.text)) {
+            return undefined;
+        }
+        return this.folderOf(target, dialect);
     }
-    changeDir(args, dialect) {
+    changeDir(args, dialect, assignments, search) {
         const target = this.target(args, dialect);
+        const bound = new Set(assignments.map((word) => assignedName(word.text)));
+        if ((target === null && bound.has('HOME')) || (target?.text === '-' && bound.has('OLDPWD'))) {
+            // The command's own HOME or OLDPWD names the folder, not the ones the guard knows.
+            this.change(undefined);
+            return;
+        }
         if (target === null) {
             // A bare `cd` goes home in bash; PowerShell's and cmd's keep (or only print) the folder.
             if (dialect === 'bash') {
-                this.change(this.home);
+                this.change(this.homeMoved ? undefined : this.home);
             }
             return;
         }
@@ -243,9 +347,9 @@ export class Location {
             // Without /d, cmd's cd only sets that drive's folder and stays where it is.
             return;
         }
-        this.change(this.resolveTarget(target, dialect));
+        this.change(this.resolveTarget(target, dialect, search));
     }
-    pushDir(args, dialect) {
+    pushDir(args, dialect, search) {
         const top = this.top;
         const target = this.target(args, dialect);
         if (target === null) {
@@ -268,7 +372,7 @@ export class Location {
             this.lose();
             return;
         }
-        const dir = this.resolveTarget(target, dialect);
+        const dir = this.resolveTarget(target, dialect, search);
         if (dialect === 'bash' && onlyStack(args)) {
             // `pushd -n dir` adds dir under the current folder and stays where it is.
             top.stack.push(dir);

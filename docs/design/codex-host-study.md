@@ -170,7 +170,7 @@ named.
 | teamrig feature | Claude Code | Codex 0.170.0 | On Codex |
 | --- | --- | --- | --- |
 | Native Windows sessions, Windows Terminal tabs | yes | native CLI under PowerShell, its own sandbox | works |
-| Hooks on Windows | one `node` command | run by `cmd /C`, `commandWindows` per handler (`hooks/src/engine/command_runner.rs`) | with change: quoting for `cmd`, unproven live |
+| Hooks on Windows | one `node` command | `commandWindows` per handler, run in the session's shell: PowerShell as of 0.172, or `cmd /C` when Codex names none (`hooks/src/engine/command_runner.rs`) | with change: one line both shells read the same |
 
 ## Hook events
 
@@ -277,8 +277,8 @@ post what each one shows on #634. Each runs in a throwaway project whose git rem
 nothing a guard misses can reach a real repository or package.
 
 - **Guards**
-  - The Codex hooks file loads under `cmd /C` with `commandWindows` and a short timeout, and Codex takes every output
-    field teamrig sends without calling the reply invalid.
+  - The Codex hooks file loads and its `commandWindows` lines run in PowerShell with a short timeout, and Codex takes
+    every output field teamrig sends without calling the reply invalid.
   - Record the shell and `apply_patch` inputs Codex really sends to PreToolUse, PowerShell commands included, and
     keep them as the fixtures for the fake-host tests.
   - A guard refuses a harmless fixture: a `git push` to the bare remote's `main`, and an `apply_patch` touching a file

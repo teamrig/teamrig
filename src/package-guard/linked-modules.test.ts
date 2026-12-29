@@ -72,6 +72,18 @@ describe('linkedModulesWritesOf', () => {
     assert.deepEqual(await writesOf('npm ci', join(APP, 'sub')), [`npm ci @ ${join(APP, 'node_modules')}`]);
   });
 
+  it('still finds the link after a folder command behind a prefix (T8082)', async () => {
+    for (const prefixed of ['command cd .', 'HOME=/w cd', 'OLDPWD=/w cd -', 'builtin cd "$D"']) {
+      assert.deepEqual(await writesOf(`${prefixed}; npm ci`), [`npm ci @ ${join(APP, 'node_modules')}`], prefixed);
+    }
+  });
+
+  it('still finds the link after a folder command in a block, a pipe or behind a set OLDPWD (T8138)', async () => {
+    for (const moved of ['if a; then cd sub; fi', 'cd . | a', '{ cd .; } | a', 'cd .; OLDPWD=/srv; cd -']) {
+      assert.deepEqual(await writesOf(`${moved}; npm ci`), [`npm ci @ ${join(APP, 'node_modules')}`], moved);
+    }
+  });
+
   it('reads the folder a call names instead of the one it starts in', async () => {
     const link = join(APP, 'node_modules');
     const cases: readonly (readonly [string, string])[] = [

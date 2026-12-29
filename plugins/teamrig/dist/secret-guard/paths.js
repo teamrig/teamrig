@@ -1,5 +1,5 @@
 import * as nodePath from 'node:path';
-import { bashDrivePath, resolveDir } from "../push-guard/location.js";
+import { bashDrivePath, resolveDir } from "../push-guard/folder-paths.js";
 import { characterClasses, GlobAutomaton, telltaleCharacters } from "./glob-automaton.js";
 import { globNodes, globRegExp, hasWildcard } from "./glob.js";
 import { holdsPublicKeysOnly, PEM_GLOB, PUBLIC_PEM_SUFFIX } from "./public-key.js";

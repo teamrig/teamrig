@@ -1,4 +1,4 @@
-import { resolveDir } from '../push-guard/location.ts';
+import { resolveDir } from '../push-guard/folder-paths.ts';
 import type { WorktreeFiles } from '../worktree/files.ts';
 import { BUN_INSTALL_VALUED, installWordsOf, NPM_INSTALL_VALUED, NPM_INSTALLS, NPM_UPDATES, PNPM_INSTALL_VALUED, YARN_INSTALL_VALUED } from './installs.ts';
 import { pathRules } from './local-bin.ts';

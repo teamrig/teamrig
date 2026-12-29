@@ -1,4 +1,4 @@
-import { resolveDir } from "../push-guard/location.js";
+import { resolveDir } from "../push-guard/folder-paths.js";
 import { hasLocalBin } from "./local-bin.js";
 import { programsOf } from "./programs.js";
 import { runnerCallOf } from "./runners.js";

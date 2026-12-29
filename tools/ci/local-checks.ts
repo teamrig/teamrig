@@ -74,14 +74,15 @@ function countChecks(base: string): readonly LocalCheck[] {
 }
 
 /**
- * `npm run build`'s five steps: the dist cleared, compiled, each script a hook runs by path bundled into one file, its
- * runtime dependencies copied in and its integrity list written.
+ * `npm run build`'s six steps: the dist cleared, compiled, each script a hook runs by path bundled into one file, its
+ * runtime dependencies copied in, the hosts' block replies put into the kit launcher, and its integrity list written.
  */
 const BUILD: readonly LocalCheck[] = [
   { name: 'build: clean', argv: ['node', 'tools/build/clean.ts'] },
   { name: 'build: compile', argv: ['node', TSC, '-p', 'tsconfig.build.json'] },
   { name: 'build: bundle', argv: ['node', 'tools/build/bundle.ts'] },
   { name: 'build: vendor', argv: ['node', 'tools/build/vendor.ts'] },
+  { name: 'build: block replies', argv: ['node', 'tools/build/block-replies-cli.ts'] },
   { name: 'build: integrity', argv: ['node', 'tools/build/integrity.ts'] },
 ];
 

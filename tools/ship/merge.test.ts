@@ -2079,6 +2079,20 @@ test('each step line of a merge ends in the time it was printed, its start kept 
   assert.deepEqual(lines, ['PREFLIGHT OK t1-change 0123456 [2026-01-05 09:30:07 UTC]', 'MERGED #7 into main, now at 89abcde [2026-01-05 09:31:12 UTC]']);
 });
 
+test('a landed merge, drifted or not, leaves the landing line before it sweeps, so the next one does not wait for the sweep (T8347)', async () => {
+  for (const fixture of [runFixture(), runFixture({ mergedTree: 'tree-other' })]) {
+    const steps: string[] = [];
+    const deps: MergeDeps = {
+      ...fixture.deps,
+      turn: { ...fixture.deps.turn, end: () => void steps.push('turn end') },
+      sweep: () => void steps.push('sweep'),
+      out: line => void (line.startsWith('MERGED') && steps.push('merged')),
+    };
+    await runMerge(ARGS, deps);
+    assert.deepEqual(steps, ['merged', 'turn end', 'sweep']);
+  }
+});
+
 test("once merged, drifted or not, it sweeps the merged head's leftovers; a refusal sweeps nothing", async () => {
   const merged = runFixture();
   assert.equal(await runMerge(ARGS, merged.deps), 0);

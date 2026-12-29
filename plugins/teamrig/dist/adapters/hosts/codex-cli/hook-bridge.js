@@ -210,7 +210,10 @@ export function hookBridge(shape) {
         titleSwitch: undefined,
         // PreToolUse runs the call with the `updatedInput` an allow carries (Codex's output parser; reply.test.ts models it).
         inputRewrite: true,
-        // A handler line runs under `cmd /C` or `$SHELL -lc` (`codex-rs/hooks/src/engine/command_runner.rs`, 0.170.0).
+        // A handler line runs in the session's shell, PowerShell on Windows, or in `cmd /C` or `$SHELL -lc` when Codex
+        // names none (`codex-rs/hooks/src/engine/command_runner.rs`, 0.172.0).
         hookParent: 'shell',
+        // The events a hook can refuse before anything runs: Codex reads the refusal from the reply on every shell.
+        blocksByReply: { PreToolUse: 'tool-start', PermissionRequest: 'permission-prompt', UserPromptSubmit: 'prompt' },
     };
 }

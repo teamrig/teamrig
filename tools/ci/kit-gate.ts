@@ -10,7 +10,8 @@ import type { SpawnOptions } from './spawn-run.ts';
  * host with no plugin run). fresh-install.ts runs the plugin's own bin and never the launcher, so a launcher that
  * refuses every call (0.562.0) and a `kit use` that keeps the old launcher (T7072) both passed it. Three runs, each in
  * its own scratch home:
- * - fresh: the built release installed by `kit install`, then the calls;
+ * - fresh: the built release installed by `kit install`, then the calls, then the install record changed, on which the
+ *   guard hook entry of each shipped AI CLI must block the same harmless tool call;
  * - upgrade and rollback, per older release FROM (current stable and the oldest one supported): FROM installed by its
  *   own code, the calls; the built release installed over it, the calls; `kit use FROM` back, the calls; `kit use
  *   --latest` by the built release's code, as a session's plugin runs it, the calls; FROM's `kit install` again, which
@@ -39,6 +40,8 @@ export interface GateInput {
   readonly built: GateRelease;
   /** The older releases upgraded from and rolled back to, each cloned at its tag. */
   readonly from: readonly GateRelease[];
+  /** The AI CLIs that take a blocked tool call from the hook's printed reply on exit 0; the others take exit 2. */
+  readonly replyHosts: readonly string[];
   /** The PATH programs are found on (git, node). */
   readonly path: string;
 }
@@ -103,8 +106,15 @@ function exitsZero(label: string): (result: RunResult) => string | undefined {
   return (result) => (result.status === 0 ? undefined : `${label}: exit ${result.status ?? 'none'}: ${said(result)}`);
 }
 
+/** A thrown error's own line in a program's output, `Error: EPERM: ...` or `TypeError [CODE]: ...`. */
+const ERROR_LINE = /^\w*Error\b.*:/u;
+
+/** The end of what a step said, after its error's own line when the stack below it pushed that line out of the end. */
 function said(result: RunResult): string {
-  return `${result.stdout}${result.stderr}`.trim().split('\n').slice(-3).join(' | ');
+  const lines = `${result.stdout}${result.stderr}`.trim().split('\n');
+  const end = lines.slice(-3);
+  const error = lines.slice(0, -3).findLast((line) => ERROR_LINE.test(line));
+  return [...(error === undefined ? [] : [error.trim()]), ...end].join(' | ');
 }
 
 /** The release's own CLI, as its plugin runs it: `node <plugin>/dist/cli/main.js`. */
@@ -197,18 +207,57 @@ export function callSteps(input: GateInput, home: string, version: string, title
     call('doctor', ['doctor', '--team', TEAM], (result) =>
       (result.status === 0 || result.status === 1) && !REFUSALS.test(said(result)) ? undefined : `doctor ${at}: exit ${result.status ?? 'none'}: ${said(result)}`,
     ),
-    ...hosts.map((host) =>
-      call(
-        `${host}'s guard hook`,
-        ['--launcher-entry', 'guard-main', '--launcher-event', 'PreToolUse', 'hook', 'guards', 'push-guard', 'secret-guard', '--host', host],
-        exitsZero(`${host}'s guard hook ${at}`),
-        hookPayload(project),
-      ),
-    ),
+    ...hosts.map((host) => call(`${host}'s guard hook`, guardWords(host), exitsZero(`${host}'s guard hook ${at}`), hookPayload(project))),
   ];
 }
 
-/** The built release installed into an empty kit home, then the calls. */
+/** The launcher's words for the guard hook entry of `host`, as its hook line has them. */
+function guardWords(host: string): readonly string[] {
+  return ['--launcher-entry', 'guard-main', '--launcher-event', 'PreToolUse', 'hook', 'guards', 'push-guard', 'secret-guard', '--host', host];
+}
+
+/**
+ * Replaces the kit home's `current.json` (argv[1] is the kit home) by one whose list hash is no list's, the version
+ * kept. The file itself is marked read-only (src/kit/install-mark.ts), its folder is not, so a new file is renamed over
+ * it. Removing it first fails on Node 22 for Windows (EPERM): its unlink opens the file asking to write attributes too,
+ * which the mark denies; Node 24's does not ask.
+ */
+const BREAK_INSTALL =
+  "const fs = require('node:fs'); const file = require('node:path').join(process.argv[1], 'current.json'); const version = fs.readFileSync(require('node:path').join(process.argv[1], 'current'), 'utf8').trim(); fs.writeFileSync(file + '.new', JSON.stringify({ format: 1, version, listHash: '0'.repeat(64) })); fs.renameSync(file + '.new', file);";
+
+/** What the launcher says of an install whose record does not match its files. */
+const BROKEN_REASON = 'install record changed';
+
+/** What is wrong with a guard hook's answer on the broken install, or undefined when `host` reads it as a block. */
+function blocks(label: string, replies: boolean): GateStep['check'] {
+  return (result) => {
+    const blocked = replies ? result.status === 0 && isJsonObject(result.stdout) && result.stdout.includes(BROKEN_REASON) : result.status === 2 && result.stderr.includes(BROKEN_REASON);
+    return blocked ? undefined : `${label}: no block by ${replies ? 'a printed reply' : 'exit 2'}: exit ${result.status ?? 'none'}: ${said(result)}`;
+  };
+}
+
+function isJsonObject(text: string): boolean {
+  try {
+    return isRecord(JSON.parse(text));
+  } catch {
+    return false;
+  }
+}
+
+/** The install record changed, then the guard hook of each AI CLI, which must now block what it let through before. */
+export function brokenSteps(input: GateInput, home: string, hosts: readonly string[]): readonly GateStep[] {
+  const { kit, project } = homeLayout(home);
+  const broken = 'the install record is changed';
+  return [
+    { label: broken, request: { file: input.nodePath, args: ['-e', BREAK_INSTALL, kit], input: '' }, cwd: project, check: exitsZero(broken) },
+    ...hosts.map((host): GateStep => {
+      const label = `${host}'s guard on the changed install`;
+      return { label, request: viaLauncher(input, home, guardWords(host), hookPayload(project)), cwd: project, check: blocks(label, input.replyHosts.includes(host)) };
+    }),
+  ];
+}
+
+/** The built release installed into an empty kit home, then the calls, then the guards on a changed install record. */
 export function freshRun(input: GateInput): GateRun {
   const home = join(input.root, 'fresh');
   const titles = [taskTitle(input.built.version, 1)];
@@ -220,6 +269,7 @@ export function freshRun(input: GateInput): GateRun {
       kitInstall(input, home, input.built),
       ...teamSteps(input, home, input.built.hosts),
       ...callSteps(input, home, input.built.version, titles, input.built.hosts),
+      ...brokenSteps(input, home, input.built.hosts),
     ],
   };
 }

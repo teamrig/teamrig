@@ -62,14 +62,15 @@ interface JudgeOptions extends RepoFake {
   readonly cwd?: string;
   readonly protectedBranches?: readonly string[];
   readonly pushToProtected?: PushToProtected;
+  readonly cdPath?: string;
 }
 
 function judge(
   command: string,
-  { dialect = 'bash', cwd = CWD, protectedBranches = ['main', 'master'], pushToProtected = 'ask', ...state }: JudgeOptions = {},
+  { dialect = 'bash', cwd = CWD, protectedBranches = ['main', 'master'], pushToProtected = 'ask', cdPath, ...state }: JudgeOptions = {},
 ) {
   const repo = fakeRepo(state);
-  const verdict = evaluatePushes(command, { cwd, home: HOME, dialect, protectedBranches, pushToProtected, repo });
+  const verdict = evaluatePushes(command, { cwd, home: HOME, dialect, protectedBranches, pushToProtected, repo, cdPath });
   const decision: PushDecision = verdict.decision;
   const protectedPush: ProtectedPush | undefined = verdict.protectedPush;
   return { decision, doubt: verdict.doubt, protectedPush, updates: verdict.updates, repo };
@@ -1340,5 +1341,175 @@ describe('evaluatePushes in a working folder that does not exist (#3642)', () =>
     } finally {
       rmSync(base, { recursive: true, force: true });
     }
+  });
+});
+
+describe('evaluatePushes: a search path for cd', () => {
+  it('asks when a push follows a relative cd that the search path may take elsewhere', () => {
+    expectRows([
+      ['CDPATH=/srv; cd sub; git push origin HEAD', 'ask', 'doubt'],
+      ['CDPATH=/srv cd sub; git push origin HEAD', 'ask', 'doubt'],
+      ['export CDPATH=/srv && cd sub && git push origin HEAD', 'ask', 'doubt'],
+      ['CDPATH=/srv; bash -c "cd sub; git push origin HEAD"', 'ask', 'doubt'],
+      ['CDPATH=/srv; if true; then cd sub; fi; git push origin HEAD', 'ask', 'doubt'],
+    ]);
+  });
+
+  it('asks when the search path reaches the shell a launcher or git starts', () => {
+    expectRows([
+      ['CDPATH=/srv bash -c "cd sub; git push origin HEAD"', 'ask', 'doubt'],
+      ['env CDPATH=/srv bash -c "cd sub; git push origin HEAD"', 'ask', 'doubt'],
+      ['CDPATH=/srv eval "cd sub; git push origin HEAD"', 'ask', 'doubt'],
+      ['CDPATH=/srv npx -c "cd sub; git push origin HEAD"', 'ask', 'doubt'],
+      ['CDPATH=/srv git submodule foreach "cd /abs; cd sub; git push origin HEAD"', 'ask', 'doubt'],
+      ['CDPATH=/srv git filter-branch --tree-filter "cd /abs; cd sub; git push origin HEAD"', 'ask', 'doubt'],
+      ['CDPATH=/srv git -c "alias.x=!cd sub; git push origin HEAD" x', 'ask', 'doubt'],
+    ]);
+  });
+
+  it('follows the cd in a shell started with no search path, or with one its cd does not use', () => {
+    expectRows([
+      ['CDPATH=/srv; CDPATH= bash -c "cd sub; git push origin HEAD"', 'allow'],
+      ['CDPATH=/srv bash -c "cd ./sub; git push origin HEAD"', 'allow'],
+      ['CDPATH=/srv git status; cd sub; git push origin HEAD', 'allow'],
+    ]);
+  });
+
+  it('starts with the search path of the environment, in every shell the line starts', () => {
+    expectRows(
+      [
+        ['cd sub; git push origin HEAD', 'ask', 'doubt'],
+        ['bash -c "cd sub; git push origin HEAD"', 'ask', 'doubt'],
+        ['cd ./sub; git push origin HEAD', 'allow'],
+        ['unset CDPATH; cd sub; git push origin HEAD', 'allow'],
+        ['CDPATH= cd sub; git push origin HEAD', 'allow'],
+        ['git push origin HEAD', 'allow'],
+      ],
+      { cdPath: '/srv' },
+    );
+    expectRows([["bash -c 'cd sub; git push origin HEAD'", 'ask', 'doubt'], ['cd sub; git push origin HEAD', 'allow']], { cdPath: '/srv', dialect: 'powershell' });
+    expectRows([['cd sub; git push origin HEAD', 'allow']], { cdPath: '.:' });
+  });
+
+  it('judges the folder as before where the search path plays no part', () => {
+    expectRows([
+      ['cd sub; git push origin HEAD', 'allow'],
+      ['CDPATH=/srv; cd ./sub; git push origin HEAD', 'allow'],
+      ['CDPATH=/srv; cd /abs; git push origin HEAD', 'allow'],
+      ['CDPATH=/srv; CDPATH=; cd sub; git push origin HEAD', 'allow'],
+      ['CDPATH=/srv; git push origin HEAD', 'allow'],
+    ]);
+  });
+});
+
+describe('evaluatePushes: a folder command in a block', () => {
+  it('asks when a push follows a cd that may not have moved its shell', () => {
+    expectRows([
+      ['if a; then cd sub; fi; git push origin HEAD', 'ask', 'doubt'],
+      ['for x in a; do cd sub; git push origin HEAD; done', 'ask', 'doubt'],
+      ['{ cd sub; } | a; git push origin HEAD', 'ask', 'doubt'],
+      ['if a; then eval "cd sub"; fi; git push origin HEAD', 'ask', 'doubt'],
+    ]);
+  });
+
+  it('judges the folder where the cd ran if the push does, and where none moved the shell', () => {
+    expectRows([
+      ['{ cd sub; git push origin HEAD; }', 'allow'],
+      ['if cd sub; then git push origin HEAD; fi', 'allow'],
+      ['if a; then (cd sub && git push origin HEAD); fi', 'allow'],
+      ['if a; then b; fi; git push origin HEAD', 'allow'],
+      ['cd sub && git push origin HEAD | b', 'allow'],
+    ]);
+  });
+});
+
+describe('evaluatePushes: a home folder or a last folder the line sets', () => {
+  it('asks when a push follows a cd that reads the variable the line set', () => {
+    expectRows([
+      ['HOME=/srv; cd; git push origin HEAD', 'ask', 'doubt'],
+      ['export HOME=/srv && cd ~/x && git push origin HEAD', 'ask', 'doubt'],
+      ['HOME=/srv; git -C ~/x push origin HEAD', 'ask', 'doubt'],
+      ['HOME=/srv bash -c "cd; git push origin HEAD"', 'ask', 'doubt'],
+      ['HOME=/srv eval "cd; git push origin HEAD"', 'ask', 'doubt'],
+      ['cd /abs; OLDPWD=/srv; cd -; git push origin HEAD', 'ask', 'doubt'],
+    ]);
+  });
+
+  it('judges the folder as before where the cd reads neither', () => {
+    expectRows([
+      ['HOME=/srv; git push origin HEAD', 'allow'],
+      ['HOME=/srv; cd sub; git push origin HEAD', 'allow'],
+      ['HOME=/srv git status; cd sub; git push origin HEAD', 'allow'],
+      ['OLDPWD=/srv; cd /abs; cd -; git push origin HEAD', 'allow'],
+    ]);
+  });
+});
+
+describe('evaluatePushes: a folder variable a PowerShell or cmd line sets for a bash', () => {
+  it('asks when the bash pushes after a cd that reads the variable', () => {
+    expectRows(
+      [
+        ["$env:CDPATH = '/srv'; bash -c 'cd sub; git push origin HEAD'", 'ask', 'doubt'],
+        ["Set-Item env:CDPATH /srv; bash -c 'cd sub; git push origin HEAD'", 'ask', 'doubt'],
+        ["$env:Home = '/srv'; bash -c 'cd; git push origin HEAD'", 'ask', 'doubt'],
+      ],
+      { dialect: 'powershell' },
+    );
+    expectRows(
+      [
+        ['set CDPATH=/srv& bash -c "cd sub; git push origin HEAD"', 'ask', 'doubt'],
+        ['set "HOME=/srv" && bash -c "cd ~/x; git push origin HEAD"', 'ask', 'doubt'],
+        // The value is not read, so emptying the variable asks too.
+        ['set CDPATH=& bash -c "cd sub; git push origin HEAD"', 'ask', 'doubt'],
+      ],
+      { dialect: 'cmd' },
+    );
+  });
+
+  it('judges the folder as before where no cd of a bash reads it', () => {
+    expectRows(
+      [
+        ["$env:CDPATH = '/srv'; cd sub; git push origin HEAD", 'allow'],
+        ["$env:CDPATH = '/srv'; bash -c 'cd ./sub; git push origin HEAD'", 'allow'],
+        ["$env:HOME = '/srv'; bash -c 'cd sub; git push origin HEAD'", 'allow'],
+        ["$env:CDPATH; bash -c 'cd sub; git push origin HEAD'", 'allow'],
+      ],
+      { dialect: 'powershell' },
+    );
+    expectRows([['set CDPATH=/srv& cd sub& git push origin HEAD', 'allow']], { dialect: 'cmd' });
+  });
+});
+
+describe('evaluatePushes: an assignment with a subscript in front of the push', () => {
+  it('judges the push behind a nested, quoted or spaced subscript', () => {
+    for (const prefix of ['a[b[0]]=1', 'a[b[0]]+=1', 'a[1 + 2]=1', 'a["x]"]=1']) {
+      expectRows([
+        [`${prefix} git push origin main`, 'ask'],
+        [`${prefix} git push --force origin main`, 'deny'],
+        [`${prefix} git push origin feature`, 'allow'],
+        [`${prefix} git status`, 'allow'],
+      ]);
+    }
+    expectRows([['echo a[b[0]]=1', 'allow']]);
+  });
+
+  it('asks where the end of the subscript is not among the words of the command', () => {
+    expectRows([
+      ['a[1 | 2]=1 git push origin main', 'ask', 'doubt'],
+      ['a[1 + 2 git push origin main', 'ask', 'doubt'],
+      ['a[1 | 2]=1 git status', 'allow'],
+    ]);
+  });
+
+  it('asks where a hash in the subscript hides the push from the words', () => {
+    expectRows([
+      ['a[1 # 2]=1 git push origin main', 'ask', 'doubt'],
+      ['a[1 # 2]=1 git push --force origin main', 'ask', 'doubt'],
+      ['a[1 #]=1 git push origin main', 'ask', 'doubt'],
+      ['a[1 #]=1 git push --force origin main', 'ask', 'doubt'],
+      ['a[1 # 2]=1 git status', 'allow'],
+      ['b=1 # git push origin main', 'allow'],
+      ['git status # then git push origin main', 'allow'],
+    ]);
   });
 });

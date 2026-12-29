@@ -1,4 +1,4 @@
-import { resolveDir } from "../push-guard/location.js";
+import { resolveDir } from "../push-guard/folder-paths.js";
 import { BUN_INSTALL_VALUED, installWordsOf, NPM_INSTALL_VALUED, NPM_INSTALLS, NPM_UPDATES, PNPM_INSTALL_VALUED, YARN_INSTALL_VALUED } from "./installs.js";
 import { pathRules } from "./local-bin.js";
 import { programsOf } from "./programs.js";

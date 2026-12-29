@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { posix, resolve, win32 } from 'node:path';
-import { bashDrivePath, bashNativeWord, Location, resolveDir } from './location.ts';
+import { Location } from './location.ts';
+import { commandRun } from './search-path.ts';
 import { parseShell, type ShellDialect, type ShellWord } from './tokenizer.ts';
 
 const CWD = '/work/app';
@@ -18,57 +19,9 @@ function walk(line: string, dialect: ShellDialect = 'bash', location = new Locat
 
 /** The folder after `line` runs in a location that starts in `start`. */
 const dirAfter = (line: string, dialect: ShellDialect = 'bash', start = CWD): string | undefined => walk(line, dialect, new Location(start, HOME)).dir;
+/** The folder after `line` runs in a location that follows the search path. */
+const askingDirAfter = (line: string): string | undefined => walk(line, 'bash', new Location(CWD, HOME, undefined, 'clear')).dir;
 const word = (text: string, dynamic = false): ShellWord => ({ text, dynamic });
-
-describe('resolveDir', () => {
-  it("puts a Windows path rooted without a drive on the current folder's drive, not the guard process's", () => {
-    assert.equal(resolveDir('D:\\work', '\\x', 'C:/u', win32), 'D:\\x');
-    assert.equal(resolveDir('D:\\work', '/c/x', 'C:/u', win32), 'D:\\c\\x');
-    assert.equal(resolveDir('D:\\work', 'E:\\y', 'C:/u', win32), 'E:\\y');
-  });
-
-  it('resolves relative, absolute and home targets', () => {
-    assert.equal(resolveDir(CWD, 'sub', HOME), resolve(CWD, 'sub'));
-    assert.equal(resolveDir(CWD, '~', HOME), resolve(HOME));
-    assert.equal(resolveDir(CWD, '~/x', HOME), resolve(HOME, 'x'));
-    assert.equal(resolveDir(undefined, '/abs', HOME), resolve('/abs'));
-    assert.equal(resolveDir(undefined, 'sub', HOME), undefined);
-  });
-
-  it('resolves a path with a drive letter by Windows rules on every host', () => {
-    assert.equal(resolveDir(CWD, 'D:\\x', HOME), 'D:\\x');
-    assert.equal(resolveDir('C:\\work', 'sub', HOME), 'C:\\work\\sub');
-    assert.equal(resolveDir('C:\\work', '..\\other', HOME), 'C:\\other');
-    assert.equal(resolveDir(CWD, '~/x', 'C:/u'), 'C:\\u\\x');
-  });
-
-  it('keeps a path in the \\\\ share a drive folder led to by Windows rules, never under the guard\'s own folder, on every host', () => {
-    const share = resolveDir('C:/w', '//host/share', 'C:/u', posix);
-    assert.equal(share, '\\\\host\\share\\');
-    assert.equal(resolveDir(share, 'x.sh', 'C:/u', posix), '\\\\host\\share\\x.sh');
-    assert.equal(resolveDir(undefined, '\\\\?\\UNC\\host\\share', 'C:/u', posix), '\\\\?\\UNC\\host\\share');
-  });
-});
-
-describe('bashDrivePath', () => {
-  it('names a Git Bash drive path as Windows does only on a host whose home names a drive, and any other path as it is', () => {
-    assert.equal(bashDrivePath('/c/kit/bin/teamrig', 'C:/u'), 'C:/kit/bin/teamrig');
-    assert.equal(bashDrivePath('/d', 'C:/u'), 'D:/');
-    assert.equal(bashDrivePath('/usr/bin/git', 'C:/u'), '/usr/bin/git');
-    assert.equal(bashDrivePath('kit/bin/teamrig', 'C:/u'), 'kit/bin/teamrig');
-    assert.equal(bashDrivePath('/c/kit', '/u'), '/c/kit', 'a POSIX host has no drives');
-  });
-});
-
-describe('bashNativeWord', () => {
-  it('turns a /c/x word or an option value into C:/x on a Windows home, as MSYS hands it to git', () => {
-    assert.deepEqual(bashNativeWord(word('/c/x'), 'C:/u'), word('C:/x'));
-    assert.deepEqual(bashNativeWord(word('--git-dir=/d/r/.git'), 'C:/u'), word('--git-dir=D:/r/.git'));
-    assert.deepEqual(bashNativeWord(word('t1-x'), 'C:/u'), word('t1-x'));
-    assert.deepEqual(bashNativeWord(word('/c/x', true), 'C:/u'), word('/c/x', true));
-    assert.deepEqual(bashNativeWord(word('/c/x'), '/u'), word('/c/x'));
-  });
-});
 
 describe('Location: the start folder', () => {
   it('resolves and normalises the start folder and home', () => {
@@ -86,6 +39,54 @@ describe('Location: bash', () => {
     assert.equal(dirAfter('cd'), resolve(HOME));
     assert.equal(dirAfter('cd -P -- sub other'), resolve(CWD, 'sub'));
     assert.equal(dirAfter('cd "$X"'), undefined);
+  });
+
+  it('follows a folder command behind assignments and builtin', () => {
+    assert.equal(dirAfter('FOO=1 cd sub'), resolve(CWD, 'sub'));
+    assert.equal(dirAfter('FOO=1 BAR+="$X" cd sub'), resolve(CWD, 'sub'));
+    assert.equal(dirAfter('builtin cd sub'), resolve(CWD, 'sub'));
+    assert.equal(dirAfter('FOO=1 builtin -- cd sub'), resolve(CWD, 'sub'));
+    assert.equal(dirAfter('FOO=1 pushd a; FOO=1 popd'), resolve(CWD));
+  });
+
+  it("takes no known folder from a cd that reads the command's own HOME or OLDPWD", () => {
+    assert.equal(askingDirAfter('HOME=/srv cd'), undefined);
+    assert.equal(askingDirAfter('OLDPWD=/srv cd -'), undefined);
+    assert.equal(askingDirAfter('HOME=/srv cd sub'), resolve(CWD, 'sub'));
+    assert.equal(askingDirAfter('HOME=/srv cd /abs; cd -'), resolve(CWD));
+  });
+
+  it('trusts no folder after command cd, which moves bash and not zsh', () => {
+    assert.equal(askingDirAfter('command cd /abs'), undefined);
+    assert.equal(askingDirAfter('builtin command -p -- cd sub'), undefined);
+    assert.equal(askingDirAfter('command cd sub; cd -'), undefined);
+    assert.equal(askingDirAfter('command cd sub; cd /abs'), resolve('/abs'));
+  });
+
+  it('keeps the folder it had behind a prefix unless asked to follow the search path', () => {
+    for (const line of [
+      'command cd .',
+      'command cd /abs',
+      'HOME=/srv cd',
+      'OLDPWD=/srv cd -',
+      'FOO=1 cd "$X"',
+      'builtin cd "$X"',
+      'FOO=1 pushd "$X"',
+      'FOO=1 pushd +1',
+      'FOO=1 pushd -n "$X"; popd',
+    ]) {
+      assert.equal(dirAfter(line), resolve(CWD), line);
+    }
+    assert.equal(dirAfter('pushd a; command popd; popd'), resolve(CWD));
+    assert.equal(dirAfter('cd "$X"'), undefined, 'one with no prefix is read as before');
+    assert.equal(new Location(CWD, HOME).apply([word('command'), word('cd'), word('.')], 'bash'), false);
+  });
+
+  it('stays where it is when a prefix runs no folder command', () => {
+    assert.equal(dirAfter('command -v cd'), resolve(CWD));
+    assert.equal(dirAfter('command git status'), resolve(CWD));
+    assert.equal(dirAfter('env FOO=1 cd sub'), resolve(CWD));
+    assert.equal(dirAfter('FOO=1'), resolve(CWD));
   });
 
   it('follows pushd and popd, and stops trusting a rotated stack', () => {
@@ -222,5 +223,245 @@ describe('Location: Git Bash drive paths', () => {
     assert.equal(location.dir, 'C:\\x');
     assert.equal(walk('cd /c/x', 'bash', new Location(CWD, HOME, posix)).dir, '/c/x');
     assert.equal(walk('cd /c/x', 'powershell', new Location('C:\\work', 'C:/u')).dir, 'C:\\c\\x');
+  });
+});
+
+describe('Location: the search path of cd', () => {
+  /** The folder after a bash `line`, read as the push guard does: following the search path, `clear` at its start. */
+  const searching = (line: string): string | undefined => {
+    const location = new Location(CWD, HOME, undefined, 'clear');
+    const { commands } = parseShell(line, 'bash');
+    for (const [index, command] of commands.entries()) {
+      location.enter(command.subshells, commandRun(commands, index));
+      location.apply(command.words, 'bash');
+    }
+    return location.dir;
+  };
+  const SUB = resolve(CWD, 'sub');
+
+  it('knows no folder after a relative cd or pushd once the line sets one', () => {
+    for (const line of [
+      'CDPATH=/srv; cd sub',
+      'export CDPATH=/srv; pushd sub',
+      'declare -x CDPATH=/srv && cd sub',
+      'CDPATH+=:/srv; cd sub',
+      'CDPATH="$X"; cd sub',
+      'CDPATH[0]=/srv; cd sub',
+      'read -r CDPATH; cd sub',
+      'printf -v CDPATH x; cd sub',
+      ': ${CDPATH:=/srv}; cd sub',
+      'for CDPATH in a; do :; done; cd sub',
+      'cdpath=(/srv); cd sub',
+      'if a; then CDPATH=/srv; fi; cd sub',
+    ]) {
+      assert.equal(searching(line), undefined, line);
+    }
+  });
+
+  it('reads one in front of the command for that command alone', () => {
+    assert.equal(searching('CDPATH=/srv cd sub'), undefined);
+    assert.equal(searching('CDPATH=/srv cd /abs; cd sub'), resolve('/abs', 'sub'));
+    assert.equal(searching('CDPATH=/srv; CDPATH= cd sub'), SUB);
+  });
+
+  it('follows a target bash takes without searching', () => {
+    assert.equal(searching('CDPATH=/srv; cd ./sub'), SUB);
+    assert.equal(searching('CDPATH=/srv; cd ../x'), resolve(CWD, '../x'));
+    assert.equal(searching('CDPATH=/srv; cd ..'), resolve(CWD, '..'));
+    assert.equal(searching('CDPATH=/srv; cd .'), resolve(CWD));
+    assert.equal(searching('CDPATH=/srv; cd /abs'), resolve('/abs'));
+    assert.equal(searching('CDPATH=/srv; cd ~/x'), resolve(HOME, 'x'));
+  });
+
+  it('follows a relative cd again once the line surely clears it', () => {
+    assert.equal(searching('CDPATH=/srv; CDPATH=; cd sub'), SUB);
+    assert.equal(searching('CDPATH=/srv; export CDPATH=.:; cd sub'), SUB);
+    assert.equal(searching('CDPATH=/srv; unset CDPATH; cd sub'), SUB);
+  });
+
+  it('keeps it set where the clearing may not run in this shell', () => {
+    for (const clearing of ['a && CDPATH=', 'CDPATH= | x', 'CDPATH= &', 'if a; then CDPATH=; fi', 'f() { echo; CDPATH=; }', 'unset -f CDPATH', "'CDPATH='", '(CDPATH=)', 'command unset CDPATH']) {
+      assert.equal(searching(`CDPATH=/srv; ${clearing}\ncd sub`), undefined, clearing);
+    }
+  });
+
+  it('knows no folder after a folder command that may not have run', () => {
+    for (const line of [
+      'CDPATH=/srv; if a; then cd sub; fi',
+      'if a; then cd /abs; fi',
+      'if a; then b; cd sub; fi',
+      'if a; then b; else cd sub; fi',
+      'if a; then b; elif cd sub; then c; fi',
+      'if a; then { cd sub; }; fi',
+      'while a; do cd sub; done',
+      'for x in a b; do pushd sub; done',
+      'case x in a) cd sub;; esac',
+      'case x in a) b;; fi|done) cd sub;; esac',
+      "if a; then 'fi'; cd sub; fi",
+      'f() { cd sub; }',
+      'f() { x=$(cd y; pwd); cd sub; }',
+      'function f { cd sub; }',
+      'function f\n{ cd sub; }',
+      'f() if a; then b; else cd sub; fi',
+      'pushd sub; if a; then dirs -c; fi; popd',
+    ]) {
+      assert.equal(searching(line), undefined, line);
+    }
+  });
+
+  it('follows a folder command behind a keyword that surely moves the shell', () => {
+    for (const line of ['{ cd sub; }', '{ a; cd sub; }', '! cd sub', 'time cd sub', 'time -p cd sub', 'if cd sub; then a; fi', 'if a; then b; fi; cd sub', 'f() { a; }; cd sub', 'for x in a; do b; done && cd sub']) {
+      assert.equal(searching(line), SUB, line);
+    }
+    assert.equal(searching('if a; then cd /x; fi; cd /abs'), resolve('/abs'));
+  });
+
+  it('keeps a cd in a block to its subshell, where it ran if the commands after it did', () => {
+    assert.equal(searching('if a; then (cd sub; echo); fi'), resolve(CWD));
+    const inner = new Location(CWD, HOME, undefined, 'clear');
+    const { commands } = parseShell('if a; then (cd sub && b); fi', 'bash');
+    const seen: (string | undefined)[] = [];
+    for (const [index, command] of commands.entries()) {
+      inner.enter(command.subshells, commandRun(commands, index));
+      if (command.words[0]?.text === 'b') {
+        seen.push(inner.dir);
+      }
+      inner.apply(command.words, 'bash');
+    }
+    assert.deepEqual(seen, [SUB]);
+  });
+
+  it('knows no folder after a folder command that ran in a shell of its own, or in a group that may not have run', () => {
+    for (const line of ['cd sub | a', 'a | cd sub', 'cd sub & a', '{ cd sub; } | a', '{ cd sub; } & a', 'a | { b; cd sub; }', 'a && { cd sub; }', '{ { cd sub; }; b; } | a', 'coproc cd sub', 'coproc { cd sub; }']) {
+      assert.equal(searching(line), undefined, line);
+    }
+    assert.equal(searching('{ a; } | b; cd sub'), SUB);
+    assert.equal(searching('cd sub && a | b'), SUB);
+  });
+
+  it('takes no folder from an eval that may not have run', () => {
+    const parent = new Location(CWD, HOME, undefined, 'clear');
+    const { commands } = parseShell('if a; then eval b; fi', 'bash');
+    for (const [index, command] of commands.slice(0, 2).entries()) {
+      parent.enter(command.subshells, commandRun(commands, index));
+      parent.apply(command.words, 'bash');
+    }
+    parent.adopt(parent.child());
+    assert.equal(parent.dir, resolve(CWD));
+    const child = parent.child();
+    child.apply([word('cd'), word('sub')], 'bash');
+    parent.adopt(child);
+    assert.equal(parent.dir, undefined);
+  });
+
+  it('reads no block for a reader that does not follow the search path', () => {
+    for (const line of ['if a; then cd sub; fi', '{ cd sub; }', '{ cd sub; } | a']) {
+      assert.equal(dirAfter(line), resolve(CWD), line);
+    }
+    assert.equal(dirAfter('if a; then b; cd sub; fi'), SUB);
+    assert.equal(dirAfter('cd sub | a'), SUB);
+  });
+
+  it('leaves the word alone in another program, and a subshell keeps its own', () => {
+    assert.equal(searching('grep CDPATH f; cd sub'), SUB);
+    assert.equal(searching('(CDPATH=/srv; cd sub); cd sub'), SUB);
+  });
+
+  it('hands it to a nested shell and takes one an eval set, never one it cleared', () => {
+    const parent = new Location(CWD, HOME, undefined, 'clear');
+    const child = parent.child();
+    child.apply([word('CDPATH=/srv')], 'bash');
+    parent.adopt(child);
+    assert.equal(parent.child().apply([word('cd'), word('sub')], 'bash'), true);
+    parent.adopt(new Location(CWD, HOME, undefined, 'clear'));
+    parent.apply([word('cd'), word('sub')], 'bash');
+    assert.equal(parent.dir, undefined);
+  });
+
+  it('starts to follow it only when asked to', () => {
+    assert.equal(dirAfter('CDPATH=/srv; cd sub'), SUB);
+    assert.equal(dirAfter('CDPATH=/srv cd sub'), SUB);
+  });
+
+  it('follows a cd behind an assignment to an array element', () => {
+    for (const line of ['a[0]=1 cd /usr', 'a[b[0]]=1 cd /usr', 'a[1 + 2]=1 cd /usr', 'a["x]"]=1 cd /usr']) {
+      assert.equal(searching(line), resolve('/usr'), line);
+    }
+  });
+
+  it('knows no home folder once the line may have set HOME', () => {
+    for (const line of [
+      'HOME=/srv; cd',
+      'HOME=/srv; cd ~',
+      'HOME=/srv; cd ~/x',
+      'HOME=/srv; pushd ~/x',
+      'export HOME=/srv && cd',
+      'declare HOME=/srv; cd',
+      'read -r HOME; cd',
+      'printf -v HOME x; cd',
+      ': ${HOME:=/srv}; cd',
+      'for HOME in /srv; do :; done; cd',
+      'if a; then HOME=/srv; fi; cd',
+      'unset HOME; cd',
+      'HOME=/srv; (cd ~/x; echo); cd ~',
+    ]) {
+      assert.equal(searching(line), undefined, line);
+    }
+  });
+
+  it('keeps the home folder where the line set HOME for one command, or in a subshell', () => {
+    for (const line of ['HOME=/srv true; cd', 'HOME=/srv cd ~', '(HOME=/srv); cd', 'grep HOME f; cd', 'echo "$HOME"; cd ~']) {
+      assert.equal(searching(line), resolve(HOME), line);
+    }
+    assert.equal(searching('HOME=/srv; cd /abs'), resolve('/abs'));
+    assert.equal(searching('HOME=/srv; cd sub'), SUB);
+  });
+
+  it('knows no folder to return to once the line may have set OLDPWD, until the next cd', () => {
+    for (const line of ['cd /abs; OLDPWD=/srv; cd -', 'cd /abs; export OLDPWD=/srv; cd -', 'cd /abs; read OLDPWD; cd -', 'cd /abs; unset OLDPWD; cd -']) {
+      assert.equal(searching(line), undefined, line);
+    }
+    assert.equal(searching('OLDPWD=/srv; cd /abs; cd -'), resolve(CWD));
+    assert.equal(searching('cd /abs; OLDPWD=/srv true; cd -'), resolve(CWD));
+  });
+
+  it('hands a moved home folder to a nested shell, to a launcher folder and back from an eval', () => {
+    const parent = new Location(CWD, HOME, undefined, 'clear');
+    const child = parent.child([{ name: 'HOME', value: word('/srv') }]);
+    assert.equal(parent.homeMoved, false);
+    assert.equal(child.child().homeMoved, true);
+    child.moveTo(word('~/x'), 'bash');
+    assert.equal(child.dir, undefined);
+    parent.adopt(child);
+    assert.equal(parent.homeMoved, true);
+    assert.deepEqual(parent.homeWord(word('~/x')), word('~/x', true));
+    assert.deepEqual(parent.homeWord(word('x~')), word('x~'));
+  });
+
+  it('hands a variable a PowerShell or cmd line sets to the shells started after it', () => {
+    const parent = new Location(CWD, HOME, undefined, 'clear');
+    parent.setInherited('PATH');
+    assert.deepEqual([parent.search, parent.homeMoved], ['clear', false]);
+    parent.setInherited('CdPath');
+    assert.deepEqual([parent.search, parent.homeMoved], ['set', false]);
+    parent.setInherited('home');
+    assert.deepEqual([parent.child().search, parent.child().homeMoved], ['set', true]);
+    assert.equal(walk('cd sub', 'bash', parent.child()).dir, undefined);
+    assert.equal(walk('cd', 'bash', parent.child()).dir, undefined);
+    assert.equal(walk('cd sub', 'powershell', parent).dir, SUB);
+  });
+
+  it('takes no variable from a PowerShell or cmd line for a reader that does not follow the search path', () => {
+    const parent = new Location(CWD, HOME);
+    parent.setInherited('CDPATH');
+    parent.setInherited('HOME');
+    assert.deepEqual([parent.search, parent.homeMoved], ['ignored', false]);
+  });
+
+  it('keeps the home folder and the one before for a reader that does not follow the search path', () => {
+    assert.equal(dirAfter('HOME=/srv; cd'), resolve(HOME));
+    assert.equal(dirAfter('HOME=/srv; cd ~/x'), resolve(HOME, 'x'));
+    assert.equal(dirAfter('cd /abs; OLDPWD=/srv; cd -'), resolve(CWD));
+    assert.equal(new Location(CWD, HOME).child([{ name: 'HOME', value: word('/srv') }]).homeMoved, false);
   });
 });

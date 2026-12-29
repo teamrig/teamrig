@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { editsInPlace, isAssignmentWord, LineCommands, rereadingCommands, writesFile } from './held-reread.ts';
+import { editsInPlace, LineCommands, rereadingCommands, writesFile } from './held-reread.ts';
 import { launch } from './launchers.ts';
 import { parseShell } from './tokenizer.ts';
 
@@ -80,11 +80,5 @@ describe('editsInPlace', () => {
     for (const line of ['sed -e s/i/j/ f', 'sed -n s/a/b/p f', 'sed -fi.sed f', 'perl -ple 1 f', 'perl -Mstrict -e 1', 'ruby -e 1', 'awk 1 f', 'grep -i x f', 'sed "s/$a/b/" f', 'sed --debug s/a/b/ f', 'sed -- -x f', 'gawk -i ord 1 f', 'gawk --incl=ord 1 f']) {
       assert.equal(inPlace(line), false, line);
     }
-  });
-});
-
-describe('isAssignmentWord', () => {
-  it('reads plain, appending and subscripted assignments', () => {
-    assert.deepEqual(['A=1', 'a_1+=x', 'a[$(x)]=1', 'a[1]+=2', '1A=x', 'a-b=1', 's/a=b/', '=x'].map(isAssignmentWord), [true, true, true, true, false, false, false, false]);
   });
 });

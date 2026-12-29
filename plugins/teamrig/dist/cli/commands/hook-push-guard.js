@@ -70,6 +70,7 @@ export function pushGuardReplyOf(runtime, guard, event) {
     return pushGuardReply(event, {
         cwd: runtime.cwd,
         home: runtime.userHome,
+        cdPath: runtime.env['CDPATH'],
         repo: runtime.git,
         protectedBranches: protectedBranchesOf(load),
         pushToProtected: pushToProtectedOf(load),

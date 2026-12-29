@@ -1,6 +1,6 @@
 import * as nodePath from 'node:path';
 import { KIT_NAME } from "../core/home.js";
-import { bashDrivePath, resolveDir } from "../push-guard/location.js";
+import { bashDrivePath, resolveDir } from "../push-guard/folder-paths.js";
 import { isStaticWord, parseShell } from "../push-guard/tokenizer.js";
 import { rerunOf } from "./rerun-forms.js";
 /** A leading `NAME=value` word, which sets a variable for the command instead of naming its program. */

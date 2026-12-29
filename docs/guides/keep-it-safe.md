@@ -88,7 +88,13 @@ PowerShell or cmd, each measured on the real shell), so it finds a push wherever
 - git aliases (from `-c alias.x=`, from a `git config alias.x` earlier in the line, or from git config, `!` shell
   aliases included) and the commands git runs itself (`submodule foreach`, `rebase --exec`, `bisect run`);
 - folder and branch moves earlier in the line: `cd sub && git push`, `git checkout main && git push`; on Windows a
-  Git Bash drive folder (`cd /c/work && git push`, `git -C /c/work push`, `env -C /c/work`) is the folder `C:\work`;
+  Git Bash drive folder (`cd /c/work && git push`, `git -C /c/work push`, `env -C /c/work`) is the folder `C:\work`.
+  While `CDPATH` is set, on the line or in the environment, a relative `cd sub` counts as a folder only known when
+  the line runs; `cd ./sub`, `cd ../x`, an absolute path, `cd ~/x` or an emptied `CDPATH=` is followed as usual.
+  The same holds for a bare `cd` or a `~` once the line may have set `HOME`, for `cd -` once it may have set
+  `OLDPWD`, and after a folder command that may not run in the shell itself: in a branch, a loop, a function or a
+  pipe. `{ cd sub; }` and `if cd sub; then` are followed. A `CDPATH` or `HOME` that a PowerShell or cmd line sets
+  counts for the bash it starts;
 - a branch named alone, which goes where git sends it: under `push.default upstream`, `git push origin t1-x` counts
   as a push to that branch's upstream when it is protected, and is refused outright with `--force`. A bare push
   whose branch or upstream git gives no answer for is refused in doubt, never read as a branch with no upstream. It

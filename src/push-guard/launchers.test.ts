@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { isAssignment, isShell, launch, programName, staticWord, type Launch } from './launchers.ts';
+import { assignedName, isAssignment, isShell, launch, programName, staticWord, type Launch } from './launchers.ts';
 import { parseShell, type ShellDialect, type ShellWord } from './tokenizer.ts';
 
 const show = (word: ShellWord): string => (word.dynamic ? `~${word.text}` : word.text);
@@ -56,7 +56,9 @@ describe('programName, isAssignment and staticWord', () => {
   });
 
   it('knows the assignments', () => {
-    assert.deepEqual(['A=1', '_b=', '1A=1', '=x', 'a-b=1'].map(isAssignment), [true, true, false, false, false]);
+    const words = ['A=1', '_b=', 'a_1+=x', 'a[$(x)]=1', 'a[1]+=2', '1A=1', '=x', 'a-b=1', 's/a=b/', 'a[1]'];
+    assert.deepEqual(words.map(assignedName), ['A', '_b', 'a_1', 'a', 'a', undefined, undefined, undefined, undefined, undefined]);
+    assert.deepEqual(words.map(isAssignment), [true, true, true, true, true, false, false, false, false, false]);
     assert.deepEqual(staticWord('x'), { text: 'x', dynamic: false });
   });
 });
@@ -88,6 +90,51 @@ describe('launch: programs and wrappers', () => {
     expectLaunches([
       ['git push origin main', 'program git push origin main'],
       ['A=1 B=$x git push', 'program git push env=A=1,B=~$x'],
+    ]);
+  });
+
+  it('reads an appending or subscripted prefix as an assignment whose value is not known (T8138)', () => {
+    expectLaunches([
+      ['A+=1 git push', 'program git push env=A=~1'],
+      ['a[0]=1 git push', 'program git push env=a=~1'],
+      ["A+=1 bash -c 'git push'", 'script(bash) git push env=A=~1'],
+    ]);
+  });
+
+  it('reads a subscript to the bracket that ends it, over nested, quoted and spaced ones (T8138)', () => {
+    expectLaunches([
+      ['a[b[0]]=1 git push', 'program git push env=a=~1'],
+      ['a[b[0]]+=1 git push', 'program git push env=a=~1'],
+      ['a["x]"]=1 git push', 'program git push env=a=~1'],
+      ['a[1 + 2]=1 git push', 'program git push env=a=~1'],
+      ['a["]" + 1]=1 B=2 git push', 'program git push env=a=~1,B=2'],
+      ['a[$i + 1]=1 git push', 'program git push env=a=~1'],
+      ['if a[1 + 2]=1 git push', 'program git push env=a=~1'],
+      ['a[1 + 2]=1', 'nothing'],
+      ['echo a[1 + 2]=1', 'program echo a[1 + 2]=1'],
+      ['a[12].sh x', 'program a[12].sh x'],
+      ['"a["1 x', 'program a[1 x'],
+    ]);
+  });
+
+  it('is in doubt where the words do not show the end of a subscript (T8138)', () => {
+    const unended = 'opaque: where the subscript in front of the program ends is unclear';
+    expectLaunches([
+      ['a[1 + 2 git push', unended],
+      ['A=1 a[1 | 2]=1 git push', unended],
+      ['a[b[0]=1 git push', unended],
+      ['a[1 + 2]x git push', unended],
+    ]);
+  });
+
+  it('takes as an assignment every word env and sudo take as one (T8138)', () => {
+    expectLaunches([
+      ['env A+=1 git push', 'program git push env=A+=1'],
+      ['env 1-a=x git push', 'program git push env=1-a=x'],
+      ['env -- 1-a=x B=2 git push', 'program git push env=1-a=x,B=2'],
+      ['sudo A+=1 git push', 'program git push env=A+=1'],
+      ['sudo /opt/a=b/git push', 'program /opt/a=b/git push'],
+      ['env "$X=1" git push', UNKNOWN_PROGRAM],
     ]);
   });
 

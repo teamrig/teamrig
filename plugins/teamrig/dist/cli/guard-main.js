@@ -457,10 +457,18 @@ import { extname } from "node:path";
 import { performance as performance2 } from "node:perf_hooks";
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
+import { BLOCK_REPLIES, blockReply } from "../kit/launcher.js";
 
 // plugins/teamrig/dist/cli/guard-host.js
+import { writeWhole } from "../kit/launcher.js";
 function nodeGuardHost(deps) {
   const own = deps.process;
+  let answered = false;
+  const writeAnswer = (fd, bytes, offset) => {
+    const written = deps.writeSync(fd, bytes, offset);
+    answered ||= written > 0;
+    return written;
+  };
   return {
     onFatal: (listener) => {
       own.on("uncaughtException", listener);
@@ -471,8 +479,9 @@ function nodeGuardHost(deps) {
       return { release: () => timer.unref() };
     },
     now: () => deps.clock.now(),
-    write: (text2) => deps.writeSync(1, text2),
-    writeError: (text2) => deps.writeSync(2, text2),
+    write: (text2) => writeWhole(writeAnswer, 1, text2),
+    writeError: (text2) => writeWhole(deps.writeSync, 2, text2),
+    blockReply: (argv, event, reason) => answered ? void 0 : deps.blockReply(argv, event, reason),
     exit: (code) => own.exit(code),
     setExitCode: (code) => {
       own.exitCode = code;
@@ -579,6 +588,7 @@ var HOST_EVENT_FLAG = "--host-event";
 var HOST_EVENT_WORD = /^[A-Za-z]+$/u;
 var ANSWER_LIMIT_FLAG = "--answer-within";
 var ANSWER_LIMIT_WORD = /^[1-9][0-9]{0,2}$/u;
+var GUARD_EVENT = "PreToolUse";
 var HOOK_FLAGS = /* @__PURE__ */ new Map([
   [HOST_FLAG, HOST_ID_WORD],
   [HOST_EVENT_FLAG, HOST_EVENT_WORD],
@@ -642,43 +652,52 @@ async function askedServe(argv, readStdin, host2) {
     return void 0;
   }
 }
+function tell(argv, verdict, host2) {
+  if (verdict.stdout !== "") {
+    host2.write(verdict.stdout);
+  }
+  if (verdict.stderr !== "") {
+    host2.writeError(verdict.stderr);
+  }
+  if (verdict.exitCode === 0) {
+    return 0;
+  }
+  const at = argv.indexOf(HOST_EVENT_FLAG);
+  const event = at === -1 ? GUARD_EVENT : argv[at + 1] ?? GUARD_EVENT;
+  const reply = host2.blockReply(argv, event, verdict.stderr.trim() === "" ? "teamrig blocked this call" : verdict.stderr.trim());
+  if (reply === void 0) {
+    return 2;
+  }
+  try {
+    host2.write(`${reply}
+`);
+    return 0;
+  } catch {
+    return 2;
+  }
+}
 async function runGuard(argv, script2, load, host2, limitMs = guardLimitMs(argv)) {
   if (!isHookArgv(argv)) {
-    const refused = judgeGuard("entry", { kind: "not-a-hook", argv });
-    host2.writeError(refused.stderr);
-    host2.exit(refused.exitCode);
+    host2.exit(tell(argv, judgeGuard("entry", { kind: "not-a-hook", argv }), host2));
     return;
   }
   const subject = guardSubject(argv);
   const hookLine = withoutAnswerLimit(argv);
-  let verdict;
-  const settle = (outcome) => {
-    if (verdict !== void 0) {
-      return verdict;
-    }
-    const judged = judgeGuard(subject, outcome);
-    if (judged.stdout !== "") {
-      host2.write(judged.stdout);
-    }
-    if (judged.stderr !== "") {
-      host2.writeError(judged.stderr);
-    }
-    verdict = judged;
-    return judged;
-  };
-  const end = (outcome) => host2.exit(settle(outcome).exitCode);
+  let told;
+  const settle = (outcome) => told ??= tell(argv, judgeGuard(subject, outcome), host2);
+  const end = (outcome) => host2.exit(settle(outcome));
   host2.onFatal((cause) => end({ kind: "crashed", cause }));
   const startedAt = host2.now();
   const limits = [host2.startLimit(limitMs, () => end({ kind: "timed-out", limitMs }))];
   const releaseLimits = () => limits.forEach((limit) => limit.release());
   let shortestMs = limitMs;
   const shorten = (ms) => {
-    if (verdict !== void 0 || ms >= shortestMs) {
+    if (told !== void 0 || ms >= shortestMs) {
       return;
     }
     shortestMs = ms;
     const fire = () => {
-      if (verdict === void 0) {
+      if (told === void 0) {
         end({ kind: "timed-out", limitMs: ms });
       }
     };
@@ -691,7 +710,7 @@ async function runGuard(argv, script2, load, host2, limitMs = guardLimitMs(argv)
     if (served.stderr !== "") {
       host2.writeError(served.stderr);
     }
-    host2.setExitCode(settle({ kind: "answered", code: served.exitCode, stdout: served.stdout === "" ? [] : [served.stdout.replace(/\n$/u, "")] }).exitCode);
+    host2.setExitCode(settle({ kind: "answered", code: served.exitCode, stdout: served.stdout === "" ? [] : [served.stdout.replace(/\n$/u, "")] }));
     releaseLimits();
     return;
   }
@@ -707,7 +726,7 @@ async function runGuard(argv, script2, load, host2, limitMs = guardLimitMs(argv)
 `) }, script: script2, readStdin, guardLimit: shorten };
   try {
     const code = await main(hookLine, entry);
-    host2.setExitCode(settle({ kind: "answered", code, stdout }).exitCode);
+    host2.setExitCode(settle({ kind: "answered", code, stdout }));
     releaseLimits();
   } catch (cause) {
     end({ kind: "crashed", cause });
@@ -803,6 +822,15 @@ function threadGuardLoad(workerScript) {
 
 // plugins/teamrig/dist/cli/guard-main.js
 var extension = extname(fileURLToPath(import.meta.url));
-var host = nodeGuardHost({ process, setTimeout, clock: performance2, writeSync, text, homedir, loadClient: () => Promise.resolve().then(() => (init_hook_client_node(), hook_client_node_exports)) });
+var host = nodeGuardHost({
+  process,
+  setTimeout,
+  clock: performance2,
+  writeSync,
+  text,
+  homedir,
+  blockReply: (argv, event, reason) => blockReply(BLOCK_REPLIES, argv, event, reason),
+  loadClient: () => Promise.resolve().then(() => (init_hook_client_node(), hook_client_node_exports))
+});
 var script = fileURLToPath(new URL(`./main${extension}`, import.meta.url));
 void runGuard(process.argv.slice(2), script, threadGuardLoad(new URL(`./guard-worker${extension}`, import.meta.url)), host);

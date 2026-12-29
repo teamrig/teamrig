@@ -215,5 +215,7 @@ export function hookBridge(shape) {
         // agy reads a PostToolUse reply as a strict proto: a field it does not know drops the whole reply, and it has none
         // for text the model or the human reads, so that text goes with the next PreInvocation reply (T5583).
         toolEndText: 'next-prompt',
+        // PreInvocation stays out: it comes before every model call, and its refusal ends the whole turn.
+        blocksByReply: { PreToolUse: 'tool-start' },
     };
 }

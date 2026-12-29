@@ -1,7 +1,7 @@
 import type { BranchesConfig } from '../config/types.ts';
 import type { GitConfigReader } from '../push-guard/invocations.ts';
 import { branchPatternRefusal } from '../worktree/branch-name.ts';
-import { bashDrivePath, resolveDir } from '../push-guard/location.ts';
+import { bashDrivePath, resolveDir } from '../push-guard/folder-paths.ts';
 import type { GitContext } from './route-git.ts';
 
 /**

@@ -12,7 +12,7 @@ import { KIT_VERSION } from '../core/version.ts';
 import { ENV } from '../core/home.ts';
 import { TimeZone } from '../core/zone.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
-import { systemError } from '../testing/faulty-files.ts';
+import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { MemoryFiles, normalisePath } from '../testing/memory-files.ts';
 import type { Files } from '../core/files.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
@@ -250,6 +250,30 @@ class Interleaved extends MemoryFiles {
       this.other = undefined;
       await other(this);
     }
+  }
+}
+
+/**
+ * Files in memory where replacing the lock at `path` once it exists fails with `code`, past the real write's own
+ * retries, as Windows refuses to replace a file another process holds open (T6816); creating it still works.
+ */
+class RefusedRenew extends MemoryFiles {
+  refused = 0;
+  private readonly path: string;
+  private readonly code: string;
+
+  constructor(initial: Readonly<Record<string, string>>, path: string, code: string) {
+    super(initial);
+    this.path = normalisePath(path);
+    this.code = code;
+  }
+
+  override async write(path: string, text: string): Promise<void> {
+    if (normalisePath(path) === this.path && this.get(path) !== undefined) {
+      this.refused += 1;
+      throw systemError(this.code, `${this.code}: operation not permitted, rename '${path}.1.1.tmp' -> '${path}'`);
+    }
+    await super.write(path, text);
   }
 }
 
@@ -965,6 +989,41 @@ describe('HostLock shares', () => {
     assert.deepEqual([clock.sleeps, holders], [[FIRST_IN_LINE_POLL_MS, FIRST_IN_LINE_POLL_MS], ['alpha', 'alpha']], 'it holds the lock while it waits');
     const renewed = { id: 't1', pid: ME, session: 'alpha', purpose: 'heavy: build', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T12:30:04.000Z' };
     assert.deepEqual([taking, fileOf(files)], [{ kind: 'taken', lock: renewed }, onDisk(renewed)]);
+  });
+
+  it('keeps the lock it took when Windows refuses the renew and the lock still outlives its longest run (T6816)', async () => {
+    const [path, text] = shareFile(shareOf());
+    const files = new RefusedRenew({ [path]: text }, PATH, 'EPERM');
+    const clock = new FakeClock('2030-01-08T10:00:00Z');
+    const lock = lockOver(files, clock, ME, async (ms) => {
+      await clock.sleep(ms);
+      await files.remove(path);
+    });
+    const taking = await lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, () => undefined);
+    const taken = { id: 't1', pid: ME, session: 'alpha', purpose: 'heavy: build', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T12:30:00.000Z' };
+    assert.deepEqual([taking, fileOf(files), files.refused], [{ kind: 'taken', lock: taken }, onDisk(taken), 1]);
+  });
+
+  it('throws a refused renew once the lock it took would expire before its longest run ends (T6816)', async () => {
+    const [path, text] = shareFile(shareOf());
+    const files = new RefusedRenew({ [path]: text }, PATH, 'EPERM');
+    const clock = new FakeClock('2030-01-08T10:00:00Z');
+    const lock = lockOver(files, clock, ME, async () => {
+      await clock.sleep(11 * 60_000);
+      await files.remove(path);
+    });
+    await assert.rejects(lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, () => undefined), /EPERM/);
+  });
+
+  it('throws a renew that fails with an error no reader causes (T6816)', async () => {
+    const [path, text] = shareFile(shareOf());
+    const files = new RefusedRenew({ [path]: text }, PATH, 'ENOSPC');
+    const clock = new FakeClock('2030-01-08T10:00:00Z');
+    const lock = lockOver(files, clock, ME, async (ms) => {
+      await clock.sleep(ms);
+      await files.remove(path);
+    });
+    await assert.rejects(lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, () => undefined), /ENOSPC/);
   });
 
   it('gives up when the shares outlast its wait, releasing the lock it took', async () => {
@@ -2415,6 +2474,17 @@ describe('HostLock a step admitted away, which takes the whole host only for its
     assert.deepEqual([files.get(PATH), await files.list(AWAY)], [undefined, []]);
   });
 
+  it('gives up the whole host it took back when the shares outlast its wait, and stays away to ask again (T7087)', async () => {
+    const [path, text] = shareFile(shareOf());
+    const { files, lock } = world({ [path]: text }, undefined, undefined, PIPELINE);
+    const light = await lock.startAway('alpha', 'light: merge', { reserveMb: 900, request: MERGE });
+    const busy = await lock.takeBack(light.id, 0, 30_000, () => undefined);
+    assert.equal(busy.kind === 'busy' ? busy.holder.kind : busy.kind, 'draining');
+    assert.deepEqual([files.get(PATH), await files.list(AWAY)], [undefined, ['t1.json']], 'no lock is left, and its record is kept');
+    await files.remove(path);
+    assert.equal((await lock.takeBack(light.id, 0, 30_000, () => undefined)).kind, 'taken');
+  });
+
   it('removes its record on its release while away, and once its process is gone at the next look', async () => {
     const { files, lock } = world({}, undefined, undefined, PIPELINE);
     const light = await lock.startAway('alpha', 'light: merge', { reserveMb: 0 });
@@ -2833,5 +2903,94 @@ describe('HostLock through the queue cutoff (T2896)', () => {
   it('names the cutoff as still holding it once its wait runs out', () => {
     const cutoff: LockWait = { kind: 'cutoff', from: Date.parse('2030-01-08T22:30:00.000Z'), until: MIDNIGHT };
     assert.equal(busyText(cutoff, TimeZone.UTC), 'still held by the queue cutoff 22:30-00:00 UTC, held in its place until 00:00 UTC');
+  });
+});
+
+describe('HostLock a taking that throws holds nothing (T7087)', () => {
+  const AWAY = `${PATH}.away`;
+  /** Alpha's ticket at 10:00, the first its lock names. */
+  const [OWN_TICKET] = ticket(waiterOf('2030-01-08T10:00:00.000Z', { id: 't1' }));
+
+  /** What is held under the lock and as shares. */
+  async function heldIn(files: MemoryFiles): Promise<unknown> {
+    return [files.get(PATH), await files.list(SHARED)];
+  }
+
+  it('gives up the lock whose renew failed, and the next step takes it', async () => {
+    const [path, text] = shareFile(shareOf());
+    const files = new RefusedRenew({ [path]: text }, PATH, 'ENOSPC');
+    const clock = new FakeClock('2030-01-08T10:00:00Z');
+    const lock = lockOver(files, clock, ME, async (ms) => {
+      await clock.sleep(ms);
+      await files.remove(path);
+    });
+    await assert.rejects(lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, () => undefined), /ENOSPC/);
+    assert.deepEqual([await heldIn(files), await lineOf(files)], [[undefined, []], []]);
+    assert.equal((await lock.acquire('bravo', 'heavy: lint', 0, 30_000, () => undefined)).kind, 'taken');
+  });
+
+  it('throws the first error when giving the lock up fails too', async () => {
+    const [path, text] = shareFile(shareOf());
+    const memory = new MemoryFiles({ [path]: text });
+    const files = new FaultyFiles(memory).fail('write', PATH, systemError('ENOSPC')).fail('remove', PATH, systemError('EPERM'));
+    const clock = new FakeClock('2030-01-08T10:00:00Z');
+    const lock = lockOver(files, clock, ME, async (ms) => {
+      await clock.sleep(ms);
+      await memory.remove(path);
+    });
+    await assert.rejects(lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, () => undefined), /ENOSPC/);
+  });
+
+  for (const [label, admission] of [
+    ['the lock', undefined],
+    ['a share', PIPELINE],
+  ] as const) {
+    it(`gives up ${label} when its own ticket cannot be removed`, async () => {
+      const memory = new MemoryFiles({});
+      const files = new FaultyFiles(memory).fail('remove', OWN_TICKET, systemError('EPERM'));
+      const clock = new FakeClock('2030-01-08T10:00:00Z');
+      const lock = lockOver(files, clock, ME, clock.sleep, admission);
+      await assert.rejects(lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: REQUEST }), /EPERM/);
+      assert.deepEqual(await heldIn(memory), [undefined, []]);
+    });
+  }
+
+  for (const [label, operation, path, takenAt] of [
+    ['the class turns cannot be written', 'write', TURNS, '2030-01-08T10:00:02.000Z'],
+    // Its claim of the admit file stays behind, so it is admitted again once that runs out.
+    ['the admit file cannot be released', 'remove', ADMIT, '2030-01-08T10:00:30.000Z'],
+  ] as const) {
+    it(`takes its turn at a later look when ${label} at the first, never waiting on its own lock`, async () => {
+      const memory = new MemoryFiles({});
+      const files = new FaultyFiles(memory).fail(operation, path, systemError('EPERM'));
+      const clock = new FakeClock('2030-01-08T10:00:00Z');
+      const lock = lockOver(files, clock, ME, async (ms) => {
+        files.mend(operation, path);
+        await clock.sleep(ms);
+      }, PIPELINE);
+      const taking = await lock.acquire('alpha', 'heavy: deploy', 10 * 60_000, 2_000, () => undefined, { request: REQUEST, exclusive: true });
+      assert.deepEqual([taking.kind, taking.kind === 'taken' ? taking.lock.acquiredAt : undefined], ['taken', takenAt]);
+    });
+  }
+
+  it('gives up the host taken back when its away record cannot be removed, and stays away', async () => {
+    const memory = new MemoryFiles({});
+    const files = new FaultyFiles(memory);
+    const lock = lockOver(files, new FakeClock('2030-01-08T10:00:00Z'), ME, undefined, PIPELINE);
+    const light = await lock.startAway('alpha', 'light: merge', { reserveMb: 0 });
+    files.fail('remove', `${AWAY}/${light.id}.json`, systemError('EPERM'));
+    await assert.rejects(lock.takeBack(light.id, 0, 30_000, () => undefined), /EPERM/);
+    assert.deepEqual([await heldIn(memory), await memory.list(AWAY)], [[undefined, []], ['t1.json']]);
+  });
+
+  it("frees the host on a release whose end cannot be marked, telling the mark's error", async () => {
+    const memory = new MemoryFiles({});
+    const files = new FaultyFiles(memory).fail('write', `${ENDED}/t1.json`, systemError('EPERM'));
+    const clock = new FakeClock('2030-01-08T10:00:00Z');
+    const lock = lockOver(files, clock, ME, clock.sleep, PIPELINE);
+    const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: REQUEST });
+    assert.ok(taking.kind === 'taken');
+    await assert.rejects(lock.release(taking.lock), /EPERM/);
+    assert.deepEqual(await heldIn(memory), [undefined, []]);
   });
 });
