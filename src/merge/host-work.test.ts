@@ -47,6 +47,14 @@ describe('hostWorkCommits: a code host read of commits as work commits (T5117)',
     assert.equal(patchOf(commit('a1', [one, two])), patchOf(commit('a2', [two, one])));
   });
 
+  it('counts the content id of a file whose patch lost a byte, and only of such a file (T8325)', () => {
+    const lost = String.fromCharCode(0xfffd);
+    const idOf = (patch: string, blob: string): string => patchOf(commit('a1', [file('src/a.txt', patch, { blob })]));
+    assert.notEqual(idOf(`@@ -1 +1 @@\n+caf${lost}`, 'b1'), idOf(`@@ -1 +1 @@\n+caf${lost}`, 'b2'));
+    assert.equal(idOf(`@@ -1 +1 @@ caf${lost}\n+x`, 'b1'), idOf(`@@ -1 +1 @@ caf${lost}\n+x`, 'b2'), 'a hunk heading is dropped whole');
+    assert.equal(idOf('@@ -1 +1 @@\n+x', 'b1'), idOf('@@ -1 +1 @@\n+x', 'b2'));
+  });
+
   it('keeps a merge commit as one, with no patch', () => {
     assert.deepEqual(workOf([commit('m1', [], 2, 'merge main')]), [{ sha: 'm1', subject: 'merge main', merge: true, patch: '' }]);
   });

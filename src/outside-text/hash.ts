@@ -23,3 +23,14 @@ export function postHash(post: PostText): string {
 export function hunksHash(patch: OutsideText): string {
   return textHash(cutHunkHeaders(openOutsideText(patch)));
 }
+
+/** U+FFFD, the character a decoder puts where a byte is not valid in the text's encoding. */
+const REPLACEMENT = String.fromCharCode(0xfffd);
+
+/**
+ * Whether a patch's lines hold U+FFFD, so {@link hunksHash} cannot tell which byte stood there. A hunk heading does not
+ * count: the hash drops it, and git may cut one in the middle of a character.
+ */
+export function hunksLoseBytes(patch: OutsideText): boolean {
+  return cutHunkHeaders(openOutsideText(patch)).includes(REPLACEMENT);
+}
