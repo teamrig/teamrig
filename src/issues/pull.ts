@@ -15,6 +15,8 @@ export interface FailedJob {
   /** The check's name as the host has it (an Actions job's name, such as `check (ubuntu-latest)`). */
   readonly name: OutsideText;
   readonly id: number;
+  /** It ended cancelled, maybe before any step ran (HostJobLog `untaken`), so it may say nothing of the change. */
+  readonly cancelled?: true;
 }
 
 /** Whether a pull request is open, merged, or closed without merging. */
@@ -71,6 +73,11 @@ export interface HostPull {
   readonly review: PullReview;
   /** The failed checks of its last commit, at most the first the query reads (queries.ts); empty when none failed. */
   readonly failedJobs: readonly FailedJob[];
+  /**
+   * Every failure of its last commit is a cancelled job, or the one other failed check that started after all the rest
+   * had ended (a summary of them). Left out when the host cannot tell.
+   */
+  readonly cancelledOnly?: true;
   /** The issues of its own repository it closes once merged, at most the first the query reads (queries.ts). */
   readonly closes: readonly number[];
 }

@@ -72,6 +72,7 @@ import {
   widensSearch,
   isIssueUnassign,
   isJobLogRead,
+  isJobRead,
   isLabelAdd,
   isFileLabelCreate,
   isLabelCreate,
@@ -106,6 +107,7 @@ import {
   isRepoRead,
   repoReadArgs,
   jobLogArgs,
+  jobReadArgs,
   labelCreateArgs,
   LabelFileReads,
   labelFileReadArgs,
@@ -1311,6 +1313,37 @@ describe('isRunRead', () => {
     ];
     for (const args of refused) {
       assert.equal(isRunRead(args), false, args.join(' '));
+      assert.equal(isAllowedGh(args), false, args.join(' '));
+    }
+  });
+});
+
+describe('isJobRead', () => {
+  it('takes the read of one job, as jobReadArgs makes it (T8209)', () => {
+    const args = jobReadArgs('acme/web', 40123456789);
+    assert.deepEqual(args, ['api', 'repos/acme/web/actions/jobs/40123456789']);
+    assert.equal(isJobRead(args), true);
+    assert.equal(isAllowedGh(args), true);
+  });
+
+  it("refuses a write, a flag, a job's logs or re-run, a query string, or a job or repository that is not one (T8209)", () => {
+    const READ = jobReadArgs('acme/web', 7);
+    const refused: string[][] = [
+      [...READ, '-X', 'POST'],
+      [...READ, '-f', 'status=completed'],
+      [...READ, '--paginate'],
+      ['api', 'repos/acme/web/actions/jobs'],
+      ['api', 'repos/acme/web/actions/jobs/7/logs'],
+      ['api', 'repos/acme/web/actions/jobs/7/rerun'],
+      ['api', 'repos/acme/web/actions/jobs/7?per_page=1'],
+      ['api', 'repos/acme/web/actions/jobs/07'],
+      ['api', 'repos/acme/web/actions/jobs/0'],
+      ['api', 'repos/acme/../actions/jobs/7'],
+      ['api', '/repos/acme/web/actions/jobs/7'],
+      READ.slice(0, 1),
+    ];
+    for (const args of refused) {
+      assert.equal(isJobRead(args), false, args.join(' '));
       assert.equal(isAllowedGh(args), false, args.join(' '));
     }
   });

@@ -166,6 +166,11 @@ describe('withCiExcerpts', () => {
 });
 
 describe('ciExcerptText', () => {
+  it('says a job cancelled before any step ran has no log (T8209)', () => {
+    const text = ciExcerptText(pull(7), [{ job: { name: outsideText('build'), id: 2, cancelled: true }, log: { kind: 'untaken' } }], NOW, readLog);
+    assert.ok(text.endsWith('\n\n## Job "build": cancelled before any step ran, so it has no log\n'), text);
+  });
+
   it('fences each log so no line of it can close the block, and says what could not be read', () => {
     const text = ciExcerptText(
       pull(7),

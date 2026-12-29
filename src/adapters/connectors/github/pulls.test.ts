@@ -160,10 +160,59 @@ describe('pullOf', () => {
     assertSameHeld(pullOf(ghPull('acme/web', 1, { checks: 'FAILURE', contexts }), 'acme/web')?.failedJobs, [
       { name: outsideText('test (ubuntu-latest)'), id: 41 },
       { name: outsideText('test (windows-latest)'), id: 43 },
-      { name: outsideText('build'), id: 44 },
+      { name: outsideText('build'), id: 44, cancelled: true },
       { name: outsideText('setup'), id: 45 },
     ]);
     assert.deepEqual(pullOf(ghPull('acme/web', 1, { checks: null }), 'acme/web')?.failedJobs, []);
+  });
+
+  describe('cancelledOnly (T8209)', () => {
+    /** A check run that ran from minute `from` to minute `to`, or still runs. */
+    const run = (name: string, conclusion: string | null, databaseId: unknown, from: number, to: number) => ({
+      __typename: 'CheckRun',
+      name,
+      conclusion,
+      databaseId,
+      startedAt: `2030-01-01T00:${String(from).padStart(2, '0')}:00Z`,
+      completedAt: conclusion === null ? null : `2030-01-01T00:${String(to).padStart(2, '0')}:00Z`,
+    });
+    const status = (state: string) => ({ __typename: 'StatusContext', state });
+    const lint = run('lint', 'SUCCESS', 1, 0, 5);
+    const untaken = run('test (macos)', 'CANCELLED', 2, 0, 20);
+    const summary = run('every check passed', 'FAILURE', 3, 20, 21);
+    const cancelledOnly = (contexts: readonly unknown[], moreContexts = false): unknown => pullOf(ghPull('acme/web', 1, { checks: 'FAILURE', contexts, moreContexts }), 'acme/web')?.cancelledOnly;
+
+    it('is set when every failure is a cancelled job, or the one check that started after all the others ended', () => {
+      const cases: Record<string, readonly unknown[]> = {
+        'one cancelled job': [lint, untaken],
+        'its summary beside it': [lint, untaken, summary, run('docs', 'SKIPPED', 4, 0, 0), run('size', 'NEUTRAL', 5, 0, 1)],
+        'a passing status context': [untaken, summary, status('SUCCESS')],
+        'another check still running': [untaken, run('slow', null, 6, 0, 0)],
+      };
+      for (const [what, contexts] of Object.entries(cases)) {
+        assert.equal(cancelledOnly(contexts), true, what);
+      }
+    });
+
+    it('is left out when another check failed, and on any doubt', () => {
+      const cases: Record<string, readonly unknown[]> = {
+        'no cancelled job': [lint, summary],
+        'a failure while others still ran': [untaken, run('test (linux)', 'FAILURE', 7, 0, 9)],
+        'two failures': [untaken, run('test (linux)', 'FAILURE', 7, 0, 9), summary],
+        'a last check that timed out': [untaken, run('every check passed', 'TIMED_OUT', 3, 20, 21)],
+        'a summary beside a check still running': [untaken, summary, run('slow', null, 6, 0, 0)],
+        'a failed summary with no start': [untaken, { ...summary, startedAt: null }],
+        'a cancelled job with no id': [run('test (macos)', 'CANCELLED', null, 0, 20)],
+        'a conclusion that does not read': [untaken, { ...lint, conclusion: 7 }],
+        'a failed status context': [untaken, status('FAILURE')],
+        'a pending status context': [untaken, status('PENDING')],
+        'a node that does not read': [untaken, 'junk'],
+      };
+      for (const [what, contexts] of Object.entries(cases)) {
+        assert.equal(cancelledOnly(contexts), undefined, what);
+      }
+      assert.equal(cancelledOnly([lint, untaken], true), undefined, 'contexts cut');
+    });
   });
 
   it('reads the sha of its last commit, with or without checks, and leaves it out when GitHub sends none (T8209)', () => {

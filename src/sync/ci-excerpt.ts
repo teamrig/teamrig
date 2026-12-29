@@ -144,6 +144,9 @@ function jobSection({ job, log }: JobLogRead, read: LogReading): string[] {
   if (log.kind === 'running') {
     return ['', `${title}: its log is not out before the whole run ends; a later sync reads it into this file and says so in the inbox`];
   }
+  if (log.kind === 'untaken') {
+    return ['', `${title}: cancelled before any step ran, so it has no log`];
+  }
   if (log.kind === 'failed') {
     return ['', `${title}: its log could not be read: ${log.reason}`];
   }

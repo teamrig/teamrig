@@ -176,11 +176,13 @@ export type HostPulls =
 /**
  * The end of one failed CI job's log as a read found it: the step that failed last and its last lines, one text with a
  * line break between each two and any secret shape redacted, to show as data; or that the host gives it only once the
- * job's whole run has ended, so a later read gets it; or why it could not be read.
+ * job's whole run has ended, so a later read gets it; or that the job was cancelled before any step ran (no runner took
+ * it), so there is no log and never will be; or why it could not be read.
  */
 export type HostJobLog =
   | { readonly kind: 'read'; readonly step: OutsideText | undefined; readonly lines: OutsideText }
   | { readonly kind: 'running' }
+  | { readonly kind: 'untaken' }
   | { readonly kind: 'failed'; readonly reason: string };
 
 /**
@@ -583,8 +585,11 @@ export interface BranchPullRead {
 
 /** A code host's CI checks: a failed job's log, read, and a whole run started again. */
 export interface Checks {
-  /** The end of the log of the failed CI job `jobId` of `repo` (a pull request's FailedJob id). */
-  jobLog(repo: string, jobId: number): Promise<HostJobLog>;
+  /**
+   * The end of the log of the failed CI job `jobId` of `repo` (a pull request's FailedJob id). With `cancelled` (the
+   * job's FailedJob says so) a host that can tell looks first whether any step of it ran, and gives `untaken` if none did.
+   */
+  jobLog(repo: string, jobId: number, cancelled?: boolean): Promise<HostJobLog>;
   /**
    * Starts the failed jobs of the CI run `runId` of `repo` again, as `ci rerun` asks after a glitch on the host's side
    * (T5063), only once a read shows the run may be re-run (HostRerun); any other run is refused unwritten.

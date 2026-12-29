@@ -913,6 +913,22 @@ export function isRunRead(args: readonly string[]): boolean {
   return REPO_NAME.test(repo) && JOB_ID.test(runId) && sameArgs(args, runReadArgs(repo, Number(runId)));
 }
 
+/** The command line that reads one Actions job of `repo`, how it ended and the steps it ran, before its log (T8209). */
+export function jobReadArgs(repo: string, jobId: number): string[] {
+  return ['api', `repos/${repo}/actions/jobs/${String(jobId)}`];
+}
+
+/** `repos/<owner>/<name>/actions/jobs/<id>`: the job itself, never its logs or its re-run. */
+const JOB_READ_PATH = /^repos\/([^/]+\/[^/]+)\/actions\/jobs\/([^/]+)$/u;
+
+/** True for jobReadArgs's line and nothing more: one job of one repository read, a GET, held as isRunRead holds a run's. */
+export function isJobRead(args: readonly string[]): boolean {
+  const match = JOB_READ_PATH.exec(args[1] ?? '');
+  const repo = match?.[1] ?? '';
+  const jobId = match?.[2] ?? '';
+  return REPO_NAME.test(repo) && JOB_ID.test(jobId) && sameArgs(args, jobReadArgs(repo, Number(jobId)));
+}
+
 /**
  * The command line that re-runs the failed jobs of one Actions run of `repo`, and the jobs that need them, the run
  * named by its id (T5063). Never the whole run: the jobs that passed (a release's publish or tag) stay done (T5077 C2).
@@ -1422,6 +1438,7 @@ export function isAllowedGh(args: readonly string[]): boolean {
     isWatchProbe(args) ||
     isJobLogRead(args) ||
     isRunRead(args) ||
+    isJobRead(args) ||
     isRunRerun(args) ||
     isAdvisoryList(args) ||
     isMentionRead(args) ||

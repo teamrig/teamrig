@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { rerunRefusal, runStateOf, type RunState } from './run-state.ts';
+import { isUntakenJob, rerunRefusal, runStateOf, type RunState } from './run-state.ts';
 
 const FAILED: RunState = { status: 'completed', conclusion: 'failure', workflow: 'ci.yml', event: 'push', attempt: 1 };
 
@@ -35,6 +35,16 @@ describe('runStateOf', () => {
     ];
     for (const stdout of ['', 'not json', '[]', '{}', ...broken.map((run) => JSON.stringify(run))]) {
       assert.equal(runStateOf(stdout), undefined, stdout);
+    }
+  });
+});
+
+describe('isUntakenJob', () => {
+  it('takes only a cancelled job whose list of steps is there and empty (T8209)', () => {
+    assert.equal(isUntakenJob(JSON.stringify({ id: 7, status: 'completed', conclusion: 'cancelled', steps: [] })), true);
+    const others = [{ conclusion: 'cancelled', steps: [{ name: 'Set up job' }] }, { conclusion: 'failure', steps: [] }, { conclusion: null, steps: [] }, { conclusion: 'cancelled' }, { conclusion: 'cancelled', steps: null }];
+    for (const stdout of ['', 'not json', '[]', '{}', ...others.map((job) => JSON.stringify(job))]) {
+      assert.equal(isUntakenJob(stdout), false, stdout);
     }
   });
 });
