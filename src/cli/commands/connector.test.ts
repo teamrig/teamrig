@@ -173,8 +173,8 @@ describe('connector remove, the credentials it leaves (T7386)', () => {
     const removed = await kit.run([...REMOVE, '--yes'], { ...options, credentials: store });
     assert.equal(removed.code, EXIT.ok);
     assert.equal(removed.stdout.length, 3, removed.stdout.join('\n'));
-    for (const [line, name] of [[removed.stdout[1], TOKEN], [removed.stdout[2], SIGN_IN]] as const) {
-      assert.ok(line?.startsWith(`still saved in the test store: ${name}, the site's `), line);
+    for (const [line, name] of [[removed.stdout[1] ?? '', TOKEN], [removed.stdout[2] ?? '', SIGN_IN]] as const) {
+      assert.ok(line.startsWith(`still saved in the test store: ${name}, the site's `), line);
       assert.match(line, /; it works until you revoke it at https:\/\/id\.atlassian\.com\//u);
       assert.ok(line.includes(`; teamrig key remove --credential ${name} deletes it here`), line);
     }
