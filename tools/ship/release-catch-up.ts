@@ -101,7 +101,7 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
  * it to the release branch with a lease on `request.sha`, the repo dir then back on what it had checked out. The
  * pre-push gate proves the pushed tree there, as it is checked out (local-gate.ts `provePush`).
  */
-export function catchUpRelease(deps: Pick<CatchUpDeps, 'git' | 'log'>, request: ReleaseCatchUpRequest): CatchUp {
+export function catchUpRelease(deps: Pick<CatchUpDeps, 'git' | 'gitBytes' | 'log'>, request: ReleaseCatchUpRequest): CatchUp {
   const { sha, tip, main } = request;
   return pushRebased(deps, request, {
     why: `${main} moved to ${tip.slice(0, 7)}, which the release pull request's head ${sha.slice(0, 7)} does not contain`,
@@ -122,7 +122,7 @@ export interface HeldReleaseRequest extends ReleaseCatchUpRequest {
  * `--force-rebase`, which writes its commit again with a new committer stamp, so the pushed sha is new and its runs
  * start; the same move, diff and lease checks as a catch-up hold it to the approved release.
  */
-export function repushHeldRelease(deps: Pick<CatchUpDeps, 'git' | 'log'>, request: HeldReleaseRequest): CatchUp {
+export function repushHeldRelease(deps: Pick<CatchUpDeps, 'git' | 'gitBytes' | 'log'>, request: HeldReleaseRequest): CatchUp {
   const { sha, tip, main, held } = request;
   return pushRebased(deps, request, {
     why: `GitHub holds the release pull request's head ${sha.slice(0, 7)}'s runs for a maintainer's approval (${held.join(', ')})`,
@@ -137,8 +137,8 @@ interface PushWords {
 }
 
 /** The rebase and leased push catchUpRelease and repushHeldRelease share; `words` say why it runs. */
-function pushRebased(deps: Pick<CatchUpDeps, 'git' | 'log'>, request: ReleaseCatchUpRequest, words: PushWords): CatchUp {
-  const { git, log } = deps;
+function pushRebased(deps: Pick<CatchUpDeps, 'git' | 'gitBytes' | 'log'>, request: ReleaseCatchUpRequest, words: PushWords): CatchUp {
+  const { git, gitBytes, log } = deps;
   const { head, sha, tip, main } = request;
   const past = words.why;
   const refuse = (why: string): CatchUp => ({ kind: 'refused', reason: `${past}, and ${why}` });
@@ -150,7 +150,7 @@ function pushRebased(deps: Pick<CatchUpDeps, 'git' | 'log'>, request: ReleaseCat
   const restore = (): void => {
     git('switch', '--quiet', ...back);
   };
-  const own = ownDiff(git, git('merge-base', sha, tip), sha);
+  const own = ownDiff(gitBytes, git('merge-base', sha, tip), sha);
   git('switch', '--quiet', '--detach', sha);
   try {
     // --force-rebase writes the commit again even on a head already on tip, so a held head gets a new sha (T5915).
@@ -165,7 +165,7 @@ function pushRebased(deps: Pick<CatchUpDeps, 'git' | 'log'>, request: ReleaseCat
     restore();
     return refuse('rebasing it wrote the same sha, so a push would start no runs: merge again in a second');
   }
-  if (ownDiff(git, tip, rebased) !== own) {
+  if (ownDiff(gitBytes, tip, rebased) !== own) {
     restore();
     return refuse('its diff changes when rebased onto that tip: the release tool must write it again');
   }

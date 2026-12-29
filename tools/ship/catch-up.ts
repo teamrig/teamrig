@@ -26,6 +26,8 @@ import { mainMovedPast } from './sync.ts';
 export interface CatchUpDeps {
   /** Runs git in the repo dir and returns its trimmed stdout; throws when git fails. */
   git: (...args: string[]) => string;
+  /** Runs git in the repo dir and returns its stdout byte for byte, for the diffs `ownDiff` compares; throws when git fails. */
+  gitBytes: (...args: string[]) => Buffer;
   log: (line: string) => void;
   /** Writes a file of the repo dir, by its path in the repo (regenerate.ts). */
   writeText: (path: string, text: string) => void;
@@ -62,10 +64,13 @@ const HUNK_LINES = /^@@ -\d+(,\d+)? \+\d+(,\d+)? @@/;
  * edit right above an added check (`parse(cmd)` becoming `parse(cmd).slice(1)`) left the diff equal while the check
  * now tests another value (the security review's F1). `--no-textconv` diffs the stored bytes: a repo's attributes
  * can name a textconv that prints the same text for two different contents, which made two changes read equal
- * (T3358). `pathspec`, when given, limits it to those paths.
+ * (T3358). `--text` prints a binary file's content too, not one "Binary files differ" line that any swap keeps, and
+ * the diff is read as latin1, one character per byte: a byte outside UTF-8 or a blank at its end counts (T8325).
+ * `pathspec`, when given, limits it to those paths.
  */
-export function ownDiff(git: CatchUpDeps['git'], from: string, to: string, pathspec: readonly string[] = []): string {
-  return git('diff', '--unified=3', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', from, to, ...(pathspec.length > 0 ? ['--', ...pathspec] : []))
+export function ownDiff(gitBytes: CatchUpDeps['gitBytes'], from: string, to: string, pathspec: readonly string[] = []): string {
+  return gitBytes('diff', '--unified=3', '--no-color', '--no-ext-diff', '--text', '--no-textconv', '--no-renames', from, to, ...(pathspec.length > 0 ? ['--', ...pathspec] : []))
+    .toString('latin1')
     .split('\n')
     .filter((line) => !line.startsWith('index '))
     .map((line) => line.replace(HUNK_LINES, (_header, old: string | undefined, now: string | undefined) => `@@ -${old ?? ''} +${now ?? ''} @@`))
@@ -137,8 +142,8 @@ type Caught = { readonly kind: 'caught'; readonly done: string | null; readonly 
  * again); a stacked head (`fromParent`) only from its parent's tip, `base`.
  */
 function rebase(deps: CatchUpDeps, request: CatchUpRequest, base: string, sha: string, fromParent: boolean): Caught {
-  const { git } = deps;
-  const own = ownDiff(git, base, sha);
+  const { git, gitBytes } = deps;
+  const own = ownDiff(gitBytes, base, sha);
   const undo = (): void => {
     git('reset', '--quiet', '--hard', sha);
   };
@@ -154,7 +159,7 @@ function rebase(deps: CatchUpDeps, request: CatchUpRequest, base: string, sha: s
       `rebasing it onto that tip conflicts: rebase it by hand, push it with --force-with-lease and merge again (a change that raises the plugin version ships again with its plan, which sets the raise on main's)`,
     );
   }
-  if (ownDiff(git, request.tip, git('rev-parse', 'HEAD')) !== own) return giveUp('its diff changes when rebased onto that tip: rebase it by hand, check it, push it with --force-with-lease and merge again');
+  if (ownDiff(gitBytes, request.tip, git('rev-parse', 'HEAD')) !== own) return giveUp('its diff changes when rebased onto that tip: rebase it by hand, check it, push it with --force-with-lease and merge again');
   return { kind: 'caught', done: null, undo };
 }
 
@@ -166,9 +171,9 @@ interface Replay {
 
 /** The head's work commits replayed on the tip in place, then its raise and dist made again there (regenerate.ts). */
 function replay(deps: CatchUpDeps, regeneration: Regeneration, plan: ReplayPlan, at: Replay): Caught {
-  const { git } = deps;
+  const { git, gitBytes } = deps;
   const pathspec = workPathspec(regeneration);
-  const own = ownDiff(git, at.base, at.sha, pathspec);
+  const own = ownDiff(gitBytes, at.base, at.sha, pathspec);
   git('reset', '--quiet', '--hard', at.tip);
   // A failed build may leave new files in the dist, which only this replay made.
   const undo = (): void => {
@@ -187,7 +192,7 @@ function replay(deps: CatchUpDeps, regeneration: Regeneration, plan: ReplayPlan,
       return giveUp(`replaying its commit ${commit.slice(0, 9)} onto that tip conflicts: rebase it by hand, ${WITH_PLAN}`);
     }
   }
-  if (ownDiff(git, at.tip, git('rev-parse', 'HEAD'), pathspec) !== own) return giveUp(`its work diff changes when replayed onto that tip: rebase it by hand, check it, ${WITH_PLAN}`);
+  if (ownDiff(gitBytes, at.tip, git('rev-parse', 'HEAD'), pathspec) !== own) return giveUp(`its work diff changes when replayed onto that tip: rebase it by hand, check it, ${WITH_PLAN}`);
   // workPathspec leaves the version files out, so work in one (T5869) is held equal outside the version the raise sets.
   const changed = plan.edited.find((file) => maskedAt(git, 'HEAD', file) !== maskedAt(git, at.sha, file));
   if (changed !== undefined) return giveUp(`its work in ${changed.path} reads otherwise when replayed onto that tip: rebase it by hand, check it, ${WITH_PLAN}`);

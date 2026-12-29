@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { nodeFiles } from '../../src/core/files.ts';
-import { gitWithLivePushIn } from '../lib/git.ts';
+import { gitBytesIn, gitWithLivePushIn } from '../lib/git.ts';
 import { realSleep, systemClock } from '../../src/core/lock.ts';
 import { approvalReads, clearMergeFrom, repoChanges, teamrigShipWritesOf } from './approval.ts';
 import { shippedHostGlobs } from './host-globs.ts';
@@ -53,6 +53,6 @@ export function realShipDeps(repo: string, noteFile: string | null): ShipDeps {
     merge: (branch) => mergeBranch([repo, '--head', branch, ...(noteFile === null ? [] : ['--note-file', noteFile])]),
     mainMove: () => mainMovedPast(gitLine, profile.main),
     clearMerge: clearMergeFrom(process.env, { env: process.env, userHome: homedir(), files: nodeFiles(realSleep), clock: systemClock }, repoChanges(git, profile.main, profile.regenerated), shippedHostGlobs()),
-    ...approvalReads(git, `refs/remotes/origin/${profile.main}`, () => teamrigShipWritesOf(profile.regenerated)),
+    ...approvalReads({ text: git, bytes: gitBytesIn(repo) }, `refs/remotes/origin/${profile.main}`, () => teamrigShipWritesOf(profile.regenerated)),
   };
 }
