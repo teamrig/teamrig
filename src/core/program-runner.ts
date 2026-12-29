@@ -15,6 +15,8 @@ export interface ProgramRequest {
   readonly cwd?: string;
   /** Text written to the program's standard input, which is then closed; without it the program gets no stdin. */
   readonly input?: string;
+  /** `latin1` gives stdout one character for each byte, for an answer that need not be UTF-8; else it is read as UTF-8. */
+  readonly stdoutAs?: 'latin1';
 }
 
 export interface ProgramResult {
@@ -114,7 +116,7 @@ export function nodeProgramRunner(timeoutMs: number, maxBytes: number = Number.P
           return;
         }
         // Joined before decoding, so a character split across two chunks reads whole.
-        resolve({ end: endOf(code, signal), stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8'), ...(cut ? { cut } : {}) });
+        resolve({ end: endOf(code, signal), stdout: Buffer.concat(stdout).toString(request.stdoutAs ?? 'utf8'), stderr: Buffer.concat(stderr).toString('utf8'), ...(cut ? { cut } : {}) });
       });
     });
 }

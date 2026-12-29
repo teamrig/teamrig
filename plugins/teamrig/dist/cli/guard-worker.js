@@ -802,6 +802,11 @@ var init_home = __esm({
        * processes it starts; `teamrig queue --json` shows it while the step runs.
        */
       stepStatus: "TEAMRIG_STEP_STATUS",
+      /**
+       * How many processes a queued step should run at once, set for the processes it starts when it was let in on a host
+       * with few idle cores (`CpuFit`); a runner that starts a worker per core reads it. Unset on an idle host.
+       */
+      cpuWorkers: "TEAMRIG_CPU_WORKERS",
       /** The session `teamrig launch` runs Claude Code for: it starts Claude Code again after an automatic restart. */
       launched: "TEAMRIG_LAUNCHED",
       /**
@@ -1046,7 +1051,7 @@ function nodeProgramRunner(timeoutMs, maxBytes = Number.POSITIVE_INFINITY, defau
         reject(new ProgramOutputCapError(request2.program, maxBytes));
         return;
       }
-      resolve39({ end: endOf(code, signal), stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8"), ...cut7 ? { cut: cut7 } : {} });
+      resolve39({ end: endOf(code, signal), stdout: Buffer.concat(stdout).toString(request2.stdoutAs ?? "utf8"), stderr: Buffer.concat(stderr).toString("utf8"), ...cut7 ? { cut: cut7 } : {} });
     });
   });
 }
@@ -3062,8 +3067,19 @@ function sessionVariableProblems(value) {
 function repoGlobProblems(value) {
   return !isRecord(value) || isStringArray(value["repoGlobs"]) ? [] : ["its repoGlobs must be review globs, an empty list when it has none"];
 }
+function isWholePage(link2) {
+  if (!URL.canParse(link2)) {
+    return false;
+  }
+  const { hostname: hostname2, pathname } = new URL(link2);
+  return pathname !== "/" && link2 === `https://${hostname2}${pathname}`;
+}
+function ownLinkProblems(value) {
+  const links = isRecord(value) ? value["ownLinks"] : void 0;
+  return links === void 0 || isStringArray(links) && links.every(isWholePage) ? [] : ["its ownLinks must be whole https links, each with a path and no user name, port, query or fragment"];
+}
 function hostDeclarationProblems(value) {
-  return [...declarationProblems("host", value), ...sessionVariableProblems(value), ...repoGlobProblems(value)];
+  return [...declarationProblems("host", value), ...sessionVariableProblems(value), ...repoGlobProblems(value), ...ownLinkProblems(value)];
 }
 function isHostDeclaration(value) {
   return hostDeclarationProblems(value).length === 0;
@@ -4110,7 +4126,10 @@ function escapeOf(mark) {
   return code <= LAST_BMP ? `\\u${hex.padStart(UNICODE_HEX_WIDTH, "0")}` : `\\u{${hex}}`;
 }
 function printable(text2) {
-  return text2.replace(UNPRINTABLE, escapeOf);
+  return unprintableWritten(text2, escapeOf);
+}
+function unprintableWritten(text2, write2) {
+  return text2.replace(UNPRINTABLE, (mark) => write2(mark));
 }
 function plainLine(text2) {
   return text2.replace(/[\p{Cc}\p{Cf}]+/gu, " ").replace(/\s+/g, " ").trim();
@@ -4216,7 +4235,7 @@ var KIT_VERSION;
 var init_version3 = __esm({
   "plugins/teamrig/dist/core/version.js"() {
     "use strict";
-    KIT_VERSION = "0.611.0";
+    KIT_VERSION = "0.612.0";
   }
 });
 
@@ -9020,81 +9039,6 @@ var init_install_mark = __esm({
   }
 });
 
-// plugins/teamrig/dist/delivery/cpu.js
-import { cpus } from "node:os";
-function nodeHostCpu() {
-  return {
-    times: () => {
-      let idleMs = 0;
-      let totalMs = 0;
-      for (const { times } of cpus()) {
-        idleMs += times.idle;
-        totalMs += times.user + times.nice + times.sys + times.idle + times.irq;
-      }
-      return { idleMs, totalMs };
-    }
-  };
-}
-function startIdleOfLook(look) {
-  return look?.idlePct === void 0 ? {} : { startIdleCpuPct: look.idlePct };
-}
-function startIdleOf(from) {
-  return from.startIdleCpuPct === void 0 ? {} : { startIdleCpuPct: from.startIdleCpuPct };
-}
-function idlePctBetween(before, after) {
-  const totalMs = after.totalMs - before.totalMs;
-  return totalMs <= 0 ? void 0 : Math.round((after.idleMs - before.idleMs) * 100 / totalMs);
-}
-var MINUTE_MS, CPU_READ_GAP_MS, CpuGate;
-var init_cpu = __esm({
-  "plugins/teamrig/dist/delivery/cpu.js"() {
-    "use strict";
-    MINUTE_MS = 6e4;
-    CPU_READ_GAP_MS = 2e3;
-    CpuGate = class {
-      /** The longest a step waits on {@link busyLook}, from its first wait on it. */
-      busyWaitMs;
-      heavyPct;
-      busyPct;
-      cpu;
-      sleep;
-      allCoreKinds;
-      constructor(cpu, sleep3, config) {
-        this.cpu = cpu;
-        this.sleep = sleep3;
-        this.heavyPct = config.heavyIdleCpuPct;
-        this.busyPct = config.heavyIdleCpuPct === 0 ? 0 : config.busyIdleCpuPct;
-        this.busyWaitMs = config.cpuWaitMinutes * MINUTE_MS;
-        this.allCoreKinds = new Set(config.allCoreKinds);
-      }
-      /** Whether a step of `kind` takes every core (one of `allCoreKinds`); a step with no known kind does not. */
-      takesEveryCore(kind) {
-        return kind !== void 0 && this.allCoreKinds.has(kind);
-      }
-      /** One look for a heavy step beside another heavy one. */
-      async look() {
-        return this.lookFor("heavyIdleCpuPct", this.heavyPct);
-      }
-      /** One look for a small step, or a heavy one with no other heavy step beside it. */
-      async busyLook() {
-        return this.lookFor("busyIdleCpuPct", this.busyPct);
-      }
-      async lookFor(key, needPct) {
-        if (needPct === 0) {
-          return { kind: "room" };
-        }
-        const before = this.cpu.times();
-        await this.sleep(CPU_READ_GAP_MS);
-        const idlePct = idlePctBetween(before, this.cpu.times());
-        if (idlePct === void 0) {
-          return { kind: "room" };
-        }
-        return idlePct >= needPct ? { kind: "room", idlePct } : { kind: "cpu", key, idlePct, needPct };
-      }
-    };
-  }
-});
-
 // plugins/teamrig/dist/core/zone.js
 function pad(value) {
   return String(value).padStart(2, "0");
@@ -9617,6 +9561,7 @@ function parsedTreeFieldsOf(record) {
 function queuedStepExtrasOf(record) {
   const [kit2, queuedAt, waits, cpuMs] = [stringField(record, "kit"), timeField(record, "queuedAt"), waitsField(record), wholeField(record, "cpuMs")];
   const startIdleCpuPct = wholeField(record, "startIdleCpuPct");
+  const [cpuWorkers, maxRunMinutes] = [wholeField(record, "cpuWorkers"), wholeField(record, "maxRunMinutes")];
   const memory = {};
   for (const field2 of STEP_MEMORY_FIELDS) {
     const mb = wholeField(record, field2);
@@ -9634,7 +9579,9 @@ function queuedStepExtrasOf(record) {
     ...memory,
     ...record["ownPeak"] === true && memory.peakTreeMb !== void 0 ? { ownPeak: true } : {},
     ...cpuMs === void 0 ? {} : { cpuMs },
-    ...startIdleCpuPct === void 0 || startIdleCpuPct > 100 ? {} : { startIdleCpuPct }
+    ...startIdleCpuPct === void 0 || startIdleCpuPct > 100 ? {} : { startIdleCpuPct },
+    ...cpuWorkers === void 0 || cpuWorkers === 0 ? {} : { cpuWorkers },
+    ...maxRunMinutes === void 0 || maxRunMinutes === 0 ? {} : { maxRunMinutes }
   };
 }
 function endField(record, key) {
@@ -10124,7 +10071,8 @@ async function recordWatched(ports, setup2, mark, root, work, exitOf) {
     ...requestFieldsOf2(mark),
     kit: KIT_VERSION,
     ...waitFieldsOf(mark),
-    ...startIdleOf(mark),
+    ...mark.startIdleCpuPct === void 0 ? {} : { startIdleCpuPct: mark.startIdleCpuPct },
+    ...mark.fitted,
     ...mark.shared === true ? { shared: true } : {},
     ...mark.ranIn,
     startedAt: new Date(ports.clock.now()).toISOString(),
@@ -10192,7 +10140,6 @@ var init_recorded_step = __esm({
   "plugins/teamrig/dist/delivery/recorded-step.js"() {
     "use strict";
     init_version3();
-    init_cpu();
     init_ledger();
     init_memory();
     init_process_request();
@@ -10566,10 +10513,10 @@ function queryBytes(dir, args, input, maxBuffer, timeout = QUERY_TIMEOUT_MS) {
   });
   return result2.unanswered === void 0 && result2.status === 0 ? result2.stdout : void 0;
 }
-function effectiveGitSettings(dir, env) {
+function effectiveGitSettings(dir, env, priorities = NODE_PRIORITIES) {
   const kept2 = Object.fromEntries(Object.entries(env).filter(([name]) => name.toUpperCase() !== "GIT_CONFIG"));
   const result2 = againIfUnanswered(() => {
-    const run3 = spawnSync("git", [...GIT_HARDENING_ARGS, "config", "-z", "--show-scope", "--list"], { cwd: dir, windowsHide: true, env: kept2, encoding: "utf8", timeout: scaledLimitMs(QUERY_TIMEOUT_MS), maxBuffer: 16 * 1024 * 1024 });
+    const run3 = atNormalPriority(() => spawnSync("git", [...GIT_HARDENING_ARGS, "config", "-z", "--show-scope", "--list"], { cwd: dir, windowsHide: true, env: kept2, encoding: "utf8", timeout: scaledLimitMs(QUERY_TIMEOUT_MS), maxBuffer: 16 * 1024 * 1024 }), priorities);
     return { status: run3.status, stdout: run3.stdout, ...unansweredIn(dir, run3) };
   });
   return result2.unanswered === void 0 && result2.status === 0 ? result2.stdout : void 0;
@@ -12152,6 +12099,8 @@ var init_declaration2 = __esm({
       // The instruction files Claude Code reads in any folder, its project folder at any depth (settings, hooks, skills,
       // rules, agent types and the CLAUDE.md inside it), and a plugin's manifest folder.
       repoGlobs: ["CLAUDE.md", "CLAUDE.local.md", "**/.claude/**", "**/.claude-plugin/**"],
+      // The line Claude Code ends a pull request with links here. A claude.ai artifact is a page a person publishes, so none is.
+      ownLinks: ["https://claude.com/claude-code"],
       terms: ["Claude Code", "CLAUDE.md", ".claude/", "/clear"],
       steps: ["host.rename", "host.slim-setup", "host.denial-sources"],
       manifest: {
@@ -29314,8 +29263,8 @@ function loadHostPorts(run3, importer = importModule) {
 async function loadShippedHosts(run3, importer = importModule) {
   const entries = await Promise.all(Object.keys(HOST_ADAPTERS).map(async (id) => {
     const adapter = await adapterOf(id, importer);
-    const { name, sessionVariables, repoGlobs } = adapter.declaration;
-    return [id, { name, ports: sourceFrom(adapter, id, run3), sessionVariables, repoGlobs }];
+    const { name, sessionVariables, repoGlobs, ownLinks } = adapter.declaration;
+    return [id, { name, ports: sourceFrom(adapter, id, run3), sessionVariables, repoGlobs, ...ownLinks === void 0 ? {} : { ownLinks } }];
   }));
   return Object.fromEntries(entries);
 }
@@ -29478,6 +29427,108 @@ var init_git_tree = __esm({
     init_git_run();
     init_priority();
     GIT_TREES = gitTrees();
+  }
+});
+
+// plugins/teamrig/dist/delivery/cpu.js
+import { availableParallelism, cpus } from "node:os";
+function nodeHostCpu() {
+  return {
+    times: () => {
+      let idleMs = 0;
+      let totalMs = 0;
+      for (const { times } of cpus()) {
+        idleMs += times.idle;
+        totalMs += times.user + times.nice + times.sys + times.idle + times.irq;
+      }
+      return { idleMs, totalMs };
+    },
+    cores: () => availableParallelism()
+  };
+}
+function fitOfWorkers(workers, cores) {
+  return { workers, stretch: Math.min(MAX_STRETCH, cores / workers) };
+}
+function startIdleOf(from) {
+  return {
+    ...from.startIdleCpuPct === void 0 ? {} : { startIdleCpuPct: from.startIdleCpuPct },
+    ...from.fit === void 0 ? {} : { fit: from.fit }
+  };
+}
+function idlePctBetween(before, after) {
+  const totalMs = after.totalMs - before.totalMs;
+  return totalMs <= 0 ? void 0 : Math.round((after.idleMs - before.idleMs) * 100 / totalMs);
+}
+async function idlePctOver(cpu, sleep3) {
+  const before = cpu.times();
+  await sleep3(CPU_READ_GAP_MS);
+  return idlePctBetween(before, cpu.times());
+}
+var MINUTE_MS, MAX_STRETCH, CPU_READ_GAP_MS, CpuGate;
+var init_cpu = __esm({
+  "plugins/teamrig/dist/delivery/cpu.js"() {
+    "use strict";
+    MINUTE_MS = 6e4;
+    MAX_STRETCH = 3;
+    CPU_READ_GAP_MS = 2e3;
+    CpuGate = class {
+      /** The longest a step waits on {@link busyLook}, from its first wait on it. */
+      busyWaitMs;
+      heavyPct;
+      busyPct;
+      cpu;
+      sleep;
+      allCoreKinds;
+      constructor(cpu, sleep3, config) {
+        this.cpu = cpu;
+        this.sleep = sleep3;
+        this.heavyPct = config.heavyIdleCpuPct;
+        this.busyPct = config.heavyIdleCpuPct === 0 ? 0 : config.busyIdleCpuPct;
+        this.busyWaitMs = config.cpuWaitMinutes * MINUTE_MS;
+        this.allCoreKinds = new Set(config.allCoreKinds);
+      }
+      /** Whether a step of `kind` takes every core (one of `allCoreKinds`); a step with no known kind does not. */
+      takesEveryCore(kind) {
+        return kind !== void 0 && this.allCoreKinds.has(kind);
+      }
+      /**
+       * The {@link StartIdleCpu} of a step `look` let in; empty when it took no look, or its look measured nothing. The step
+       * is fitted to the idle cores when less than `heavyIdleCpuPct` was idle, the share below which a step that starts a
+       * worker per core slows itself and the work beside it; 0 there turns the fit off with the looks.
+       */
+      startIdleOf(look) {
+        if (look?.idlePct === void 0) {
+          return {};
+        }
+        const fit = this.fitOf(look.idlePct);
+        return { startIdleCpuPct: look.idlePct, ...fit === void 0 ? {} : { fit } };
+      }
+      fitOf(idlePct) {
+        if (idlePct >= this.heavyPct) {
+          return void 0;
+        }
+        const cores = this.cpu.cores();
+        return fitOfWorkers(Math.max(1, Math.floor(cores * idlePct / 100)), cores);
+      }
+      /** One look for a heavy step beside another heavy one. */
+      async look() {
+        return this.lookFor("heavyIdleCpuPct", this.heavyPct);
+      }
+      /** One look for a small step, or a heavy one with no other heavy step beside it. */
+      async busyLook() {
+        return this.lookFor("busyIdleCpuPct", this.busyPct);
+      }
+      async lookFor(key, needPct) {
+        if (needPct === 0) {
+          return { kind: "room" };
+        }
+        const idlePct = await idlePctOver(this.cpu, this.sleep);
+        if (idlePct === void 0) {
+          return { kind: "room" };
+        }
+        return idlePct >= needPct ? { kind: "room", idlePct } : { kind: "cpu", key, idlePct, needPct };
+      }
+    };
   }
 });
 
@@ -30869,7 +30920,7 @@ var node_ports_exports = {};
 __export(node_ports_exports, {
   nodeServePorts: () => nodeServePorts
 });
-import { availableParallelism } from "node:os";
+import { availableParallelism as availableParallelism2 } from "node:os";
 function nodeServePorts(deps) {
   return {
     listener: nodeLocalListener,
@@ -30879,7 +30930,7 @@ function nodeServePorts(deps) {
     openBrowser: browserOpenerOf(deps.programs, deps.platform),
     mint: mintRandom,
     hookPool: (script3) => hookPool({
-      size: Math.min(HOOK_THREADS_MOST, availableParallelism()),
+      size: Math.min(HOOK_THREADS_MOST, availableParallelism2()),
       script: script3,
       capMs: HOOK_CAP_MS,
       timer: nodeHookTimer,
@@ -31042,8 +31093,12 @@ var init_folder_runner = __esm({
 
 // plugins/teamrig/dist/merge/work-commits.js
 import { createHash as createHash9 } from "node:crypto";
+function cutHunkHeaders(patch2) {
+  return patch2.split("\n").map((line) => line.startsWith(HUNK_HEADER) ? "@@" : line).join("\n");
+}
 function patchIdOf(diff) {
-  return createHash9("sha256").update(diff.replace(INDEX_LINE, "").replace(HUNK_HEADER, "@@")).digest("hex");
+  const kept2 = diff.split("\n").filter((line) => !line.startsWith(INDEX_LINE));
+  return createHash9("sha256").update(cutHunkHeaders(kept2.join("\n"))).digest("hex");
 }
 function landedRun(approved, main) {
   const onMain = new Set(main.filter((commit2) => !commit2.merge).map((commit2) => commit2.patch));
@@ -31082,8 +31137,8 @@ var init_work_commits = __esm({
   "plugins/teamrig/dist/merge/work-commits.js"() {
     "use strict";
     named3 = (commit2) => `${commit2.sha.slice(0, 9)} "${commit2.subject}"`;
-    HUNK_HEADER = /^@@ .*$/gmu;
-    INDEX_LINE = /^index .*\n/gmu;
+    HUNK_HEADER = "@@ ";
+    INDEX_LINE = "index ";
   }
 });
 
@@ -37500,16 +37555,16 @@ function readingsOf(source, dialect) {
       return dropped.source.includes("^\n") ? [dropped, { ...dropped, caretLine: "ends" }] : [dropped];
   }
 }
-function mergedParse(parses) {
-  const distinct2 = [...new Map(parses.map((parse4) => [JSON.stringify([parse4.commands, parse4.unreadBodies]), parse4])).values()];
-  const single2 = distinct2.length === 1;
-  const readings = single2 ? distinct2 : distinct2.map((parse4, at2) => ({ ...parse4, commands: parse4.commands.map((command) => ({ ...command, subshells: [-1 - at2, ...command.subshells] })) }));
+function mergedParse(parses2) {
+  const distinct3 = [...new Map(parses2.map((parse4) => [JSON.stringify([parse4.commands, parse4.unreadBodies]), parse4])).values()];
+  const single2 = distinct3.length === 1;
+  const readings = single2 ? distinct3 : distinct3.map((parse4, at2) => ({ ...parse4, commands: parse4.commands.map((command) => ({ ...command, subshells: [-1 - at2, ...command.subshells] })) }));
   return {
     commands: readings.flatMap((parse4) => parse4.commands),
-    complete: single2 && parses.every((parse4) => parse4.complete),
-    skipped: parses.some((parse4) => parse4.skipped),
+    complete: single2 && parses2.every((parse4) => parse4.complete),
+    skipped: parses2.some((parse4) => parse4.skipped),
     unreadBodies: readings.flatMap((parse4) => parse4.unreadBodies),
-    bindingsUnclear: parses.some((parse4) => parse4.bindingsUnclear),
+    bindingsUnclear: parses2.some((parse4) => parse4.bindingsUnclear),
     ...single2 ? {} : { readings }
   };
 }
@@ -51559,7 +51614,7 @@ var init_hook_timeouts = __esm({
       stop: 15e3,
       "subagent-start": 15e3,
       "subagent-stop": 15e3,
-      "refresh-wake": 3e4,
+      "refresh-wake": 9e4,
       "restore-track": 15e3,
       "effort-writeback": 15e3,
       "tab-status": 15e3,
@@ -60580,8 +60635,14 @@ function hasUnseenCharacters(text2) {
 function escapeEach(run3) {
   return [...run3].map((mark) => `\\u{${(mark.codePointAt(0) ?? 0).toString(16)}}`).join("");
 }
+function drawnLine(line) {
+  return printable(line).replace(UNDRAWN, escapeEach);
+}
 function drawnLines(text2) {
-  return linesOf2(text2).map((line) => printable(line).replace(UNDRAWN, escapeEach));
+  return linesOf2(text2).map(drawnLine);
+}
+function unseenWritten(line, write2) {
+  return unprintableWritten(line, write2).replace(UNDRAWN, (run3) => [...run3].map(write2).join(""));
 }
 function plainText(text2) {
   return linesOf2(text2).map((line) => line.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(UNDRAWN, " ")).join("\n");
@@ -60647,12 +60708,79 @@ var init_unseen = __esm({
   }
 });
 
+// plugins/teamrig/dist/outside-text/command-output.js
+function conceals(numbers3) {
+  let at2 = 0;
+  while (at2 < numbers3.length) {
+    const number = numbers3[at2] ?? 0;
+    if (number === CONCEAL) {
+      return true;
+    }
+    const length = COLOUR_STARTS.has(number) ? COLOUR_LENGTHS.get(numbers3[at2 + 1] ?? 0) ?? 0 : 0;
+    at2 += 1 + (at2 + length < numbers3.length ? length : 0);
+  }
+  return false;
+}
+function withoutProgramMarks(raw) {
+  return raw.replace(COLOUR_CODE, (code, numbers3) => conceals(numbers3.split(";").map(Number)) ? code : "").replace(LEADING_BYTE_ORDER_MARK, "");
+}
+function isJson(text2) {
+  try {
+    JSON.parse(text2);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function parses(raw) {
+  return isJson(raw) || linesOf2(raw).every((line) => line.trim() === "" || isJson(line));
+}
+function jsonEscape(mark) {
+  return Array.from({ length: mark.length }, (_, unit) => `\\u${mark.charCodeAt(unit).toString(16).padStart(4, "0")}`).join("");
+}
+function printedLines(raw) {
+  const lines4 = linesOf2(raw);
+  return lines4.at(-1) === "" ? lines4.slice(0, -1) : lines4;
+}
+function drawnColumns(line) {
+  return line.split("	").map(drawnLine).join("	");
+}
+function readOutput(raw, form, screens, context) {
+  if (form === "json" && parses(raw)) {
+    return { lines: printedLines(raw).map((line) => unseenWritten(line, (mark) => mark === "	" ? mark : jsonEscape(mark))), flags: [] };
+  }
+  const screen = screens[form === "json" ? "text" : form];
+  return { lines: printedLines(raw).map(drawnColumns), flags: screen(withoutProgramMarks(raw), context).flags };
+}
+var COLOUR_CODE, CONCEAL, COLOUR_STARTS, COLOUR_LENGTHS, LEADING_BYTE_ORDER_MARK;
+var init_command_output = __esm({
+  "plugins/teamrig/dist/outside-text/command-output.js"() {
+    "use strict";
+    init_unseen();
+    init_visible_code();
+    COLOUR_CODE = /\u001b\[([\d;]*)m/gu;
+    CONCEAL = 8;
+    COLOUR_STARTS = /* @__PURE__ */ new Set([38, 48, 58]);
+    COLOUR_LENGTHS = /* @__PURE__ */ new Map([
+      [5, 2],
+      [2, 4]
+    ]);
+    LEADING_BYTE_ORDER_MARK = /(?<=^[-+ ]?|\t)\ufeff/gmu;
+  }
+});
+
 // plugins/teamrig/dist/outside-text/gateway.js
 function outsideReader(screen) {
   return (text2, context) => {
     const raw = openOutsideText(text2);
     return { ...screen(raw, context), stored: plainText(raw) };
   };
+}
+function outputReader(screens) {
+  return (output, form, context) => readOutput(openOutsideText(output), form, screens, context);
+}
+function flagLine(part, { kind, says }) {
+  return `FLAG ${part} ${kind}: ${says}`;
 }
 function shownLine(text2) {
   const [line = ""] = drawnLines(openOutsideText(text2).replace(/[\t\n\r]+/gu, " "));
@@ -60677,6 +60805,7 @@ var init_gateway = __esm({
     "use strict";
     init_design_sections();
     init_mentions();
+    init_command_output();
     init_outside_text();
     init_unseen();
   }
@@ -63250,8 +63379,9 @@ function parseShare(text2) {
 function parseAway(text2) {
   return parseAs(text2, isAwayShare, (value) => tidyAway(tidyTicket(value)));
 }
-function underLock2(env, lock) {
-  return { ...env, [ENV.hostLock]: lock.id };
+function underLock2(env, lock, fit) {
+  const own = Object.fromEntries(Object.entries(env).filter(([name]) => name !== ENV.cpuWorkers));
+  return { ...own, [ENV.hostLock]: lock.id, ...fit === void 0 ? {} : { [ENV.cpuWorkers]: String(fit.workers) } };
 }
 function holderText(holder, zone) {
   switch (holder.kind) {
@@ -64339,7 +64469,7 @@ var init_host_lock = __esm({
             if (cpu.kind === "cpu") {
               return { kind: "busy", holder: { ...cpu, running } };
             }
-            startIdle = startIdleOfLook(cpu);
+            startIdle = cpuGate.startIdleOf(cpu);
           }
         }
         const look = await this.lookAtMemory(need, others);
@@ -64351,7 +64481,7 @@ var init_host_lock = __esm({
           if (cpu?.kind === "cpu") {
             return { kind: "busy", holder: { ...cpu, running: [] } };
           }
-          startIdle = startIdleOfLook(cpu);
+          startIdle = this.ports.cpu?.startIdleOf(cpu) ?? {};
         }
         const share = {
           ...this.newLock(waiter.session, waiter.purpose, waiter.id, holding),
@@ -64382,8 +64512,9 @@ var init_host_lock = __esm({
       }
       /**
        * The CPU gate's look for a step no other heavy one runs beside (T7734). The line waits at most the gate's
-       * `busyWaitMs` in all, from its first such wait, then its steps go in unread for a while ({@link CpuWaitFile}): a host
-       * the day's other work keeps busy would else never ship. Undefined once that ran out, and for a lock with no gate.
+       * `busyWaitMs` in all, from its first such wait, then its steps go in for a while whatever their look reads
+       * ({@link CpuWaitFile}): a host the day's other work keeps busy would else never ship. That look still counts, as the
+       * step is fitted to the cores it found idle. Undefined for a lock with no gate.
        */
       async lookAtBusyCpu(ticket) {
         const { cpu, clock } = this.ports;
@@ -64392,10 +64523,11 @@ var init_host_lock = __esm({
         }
         const lineSince = await this.cpuWait.since(cpu.busyWaitMs);
         const since2 = lineSince ?? ticket.cpuWaitSince;
-        if (since2 !== void 0 && clock.now() - since2 >= cpu.busyWaitMs) {
-          return void 0;
-        }
+        const waitedOut = since2 !== void 0 && clock.now() - since2 >= cpu.busyWaitMs;
         const look = await cpu.busyLook();
+        if (waitedOut) {
+          return look.kind === "room" ? look : { kind: "room", idlePct: look.idlePct };
+        }
         if (look.kind === "cpu") {
           ticket.cpuWaitSince ??= clock.now();
           if (lineSince === void 0) {
@@ -64493,7 +64625,7 @@ var init_host_lock = __esm({
           if (cpu?.kind === "cpu") {
             return { kind: "busy", holder: { ...cpu, running: [] } };
           }
-          startIdle = startIdleOfLook(cpu);
+          startIdle = this.ports.cpu?.startIdleOf(cpu) ?? {};
         }
         const took = await this.take(waiter.session, waiter.purpose, removeUnknown, waiter.id, holding);
         return took.kind === "taken" ? { ...took, ...startIdle } : took;
@@ -72916,6 +73048,17 @@ var init_store5 = __esm({
         return join51(this.paths.handover, `${id}.owner.md`);
       }
       /**
+       * Where a late take (`late-take.ts`) leaves the rest of the start note its SessionStart hook could not give, for its
+       * one-line wake to name: a wake goes out as an inbox line too, which holds no line breaks.
+       */
+      lateNotePath(id) {
+        return join51(this.paths.handover, `${id}.start.md`);
+      }
+      async setLateNote(id, lines4) {
+        await this.files.write(this.lateNotePath(id), `${lines4.join("\n")}
+`);
+      }
+      /**
        * Where the handover of a session whose refresh is ready is: a start of the session takes it then, so its reopen
        * starts fresh on it (T2354) and the idle pass may close it even when its context is too big to resume (T1248).
        * Undefined in any other phase.
@@ -73049,6 +73192,20 @@ var init_store5 = __esm({
       }
       async clearCarried(id) {
         await this.files.remove(this.carriedPath(id));
+      }
+      /**
+       * Claims the late take of the refresh made ready at `readyAt` (`late-take.ts`): true for the one caller that created
+       * the claim. The claim's name holds that time, so a claim a stopped taker left blocks only that refresh's late take.
+       */
+      claimLateTake(id, readyAt) {
+        return this.files.createExclusive(this.lateTakePath(id, readyAt), `${readyAt}
+`);
+      }
+      async releaseLateTake(id, readyAt) {
+        await this.files.remove(this.lateTakePath(id, readyAt));
+      }
+      lateTakePath(id, readyAt) {
+        return join51(this.paths.refresh, `${id}.late-take-${Date.parse(readyAt)}.json`);
       }
       /** Where a teamrig before T6412 wrote the session's handover: straight in the handover folder. */
       olderHandoverPath(id) {
@@ -74592,18 +74749,19 @@ function changedSincePoke(mark, pokedAt, now) {
 }
 function stepRunningFor(records, session, now, maxRunMs) {
   const ended = /* @__PURE__ */ new Set();
-  const started2 = /* @__PURE__ */ new Map();
+  const killedBy = /* @__PURE__ */ new Map();
   for (const record of records) {
     if (record.type !== "heavy" || record.session !== session) {
       continue;
     }
     if (record.endedAt === null) {
-      started2.set(record.id, Date.parse(record.startedAt));
+      const limitMs = record.maxRunMinutes === void 0 ? maxRunMs : record.maxRunMinutes * MINUTE_MS4;
+      killedBy.set(record.id, Date.parse(record.startedAt) + limitMs);
     } else {
       ended.add(record.id);
     }
   }
-  return [...started2].some(([id, at2]) => !ended.has(id) && now - at2 < maxRunMs);
+  return [...killedBy].some(([id, at2]) => !ended.has(id) && now < at2);
 }
 function queuedTasksOf(runs, session) {
   const tasks = /* @__PURE__ */ new Set();
@@ -74630,12 +74788,14 @@ function rushPokePrompt(session, rush, task, idleMs, cost, plannedAfter) {
 function rushPokeToast(rush, task, idleMs, cost) {
   return `${KIT_NAME} poked this tab (rush on ${rush.goal}, idle ${minutesText2(idleMs)}): ${task.id} (${costText(cost)})`;
 }
+var MINUTE_MS4;
 var init_rush_poke = __esm({
   "plugins/teamrig/dist/wake/rush-poke.js"() {
     "use strict";
     init_home();
     init_process_request();
     init_decide2();
+    MINUTE_MS4 = 6e4;
   }
 });
 
@@ -77773,7 +77933,7 @@ async function idleVerdictOf(runtime, config, roster, facts, id, options) {
   const reopenAt = reopen2 === void 0 ? Number.NaN : Date.parse(reopen2.at);
   const quietSince = Math.max(...[lastTurnAt, Date.parse(record.at), reopenAt].filter(Number.isFinite));
   const resumeStalled = reopen2?.resumed === record.hostSession && Number.isFinite(reopenAt) && lastTurnAt < reopenAt;
-  const idleMinutes = Math.max(0, Math.floor((now - quietSince) / MINUTE_MS4));
+  const idleMinutes = Math.max(0, Math.floor((now - quietSince) / MINUTE_MS5));
   const needed = config.open.headroom.closeIdleMinutes;
   if (idleMinutes < needed && !restart2) {
     return keep3(`has been quiet ${idleMinutes} min; it closes after ${needed} (open.headroom.closeIdleMinutes)`);
@@ -77797,11 +77957,11 @@ async function idleVerdictOf(runtime, config, roster, facts, id, options) {
   if (startable.length > 0 && options.heldByCap === void 0 && !restart2) {
     const ids = startable.map((task) => task.id);
     const work = `has work it can start (${ids.join(", ")})`;
-    const woken = wokenFor(facts.woken[id], ids, lastTurnAt, needed * MINUTE_MS4);
+    const woken = wokenFor(facts.woken[id], ids, lastTurnAt, needed * MINUTE_MS5);
     if (woken === void 0) {
       return { kind: "wake", ids, why: `${label} ${work} and has been quiet ${idleMinutes} min: the idle pass wakes it for that work, and closes it if it stays quiet ${needed} min after (open.headroom.closeIdleMinutes)` };
     }
-    const closesAt = woken.at + needed * MINUTE_MS4;
+    const closesAt = woken.at + needed * MINUTE_MS5;
     if (now < closesAt) {
       return keep3(`${work}, woken for it at ${zone.clock(new Date(woken.at))}: it closes at ${zone.clock(new Date(closesAt))} if still quiet`);
     }
@@ -77830,7 +77990,7 @@ function lookEnderOf(runtime) {
   const ender = enderOf(runtime);
   return runtime.lockDeadline === void 0 ? ender : { ...ender, lookDeadline: runtime.lockDeadline - LOOK_MARGIN_MS };
 }
-var MINUTE_MS4, TAB_ACTIVITY_CLAUSES, LOOK_MARGIN_MS;
+var MINUTE_MS5, TAB_ACTIVITY_CLAUSES, LOOK_MARGIN_MS;
 var init_idle_check = __esm({
   "plugins/teamrig/dist/cli/idle-check.js"() {
     "use strict";
@@ -77864,7 +78024,7 @@ var init_idle_check = __esm({
     init_kit();
     init_runtime();
     init_team_register();
-    MINUTE_MS4 = 6e4;
+    MINUTE_MS5 = 6e4;
     TAB_ACTIVITY_CLAUSES = {
       turn: "is in a turn",
       call: "is at a tool call (running, or waiting on a permission or an answer)",
@@ -84519,6 +84679,53 @@ var init_clear_hand = __esm({
   }
 });
 
+// plugins/teamrig/dist/refresh/late-take.js
+async function takeLate(store, id, now, settings, noteOf5, readBeforeEdit) {
+  const seen = await store.state(id);
+  if (seen?.phase !== "ready") {
+    return void 0;
+  }
+  if (!await store.claimLateTake(id, seen.at)) {
+    return void 0;
+  }
+  try {
+    const state = await store.state(id);
+    const decision = decideStart(state, "cleared", settings, store.handoverPath(id), now, readBeforeEdit);
+    if (state?.phase !== "ready" || state.at !== seen.at || decision.kind !== "inject") {
+      return void 0;
+    }
+    await store.setState(id, decision.state);
+    await store.clearRequest(id);
+    const wake = wakePromptOf(decision.state, store.handoverPath(id), now);
+    if (wake === void 0) {
+      return void 0;
+    }
+    return await withLateNote(store, id, readBeforeEdit === void 0 ? wake : `${wake} ${readBeforeEdit}`, state, noteOf5);
+  } finally {
+    await store.releaseLateTake(id, seen.at);
+  }
+}
+async function withLateNote(store, id, prompt, ready, noteOf5) {
+  try {
+    const lines4 = await noteOf5(ready);
+    if (lines4.length === 0) {
+      return prompt;
+    }
+    await store.setLateNote(id, lines4);
+    return `${prompt} Your SessionStart hook ran out of time, so the rest of its note is in ${store.lateNotePath(id)}: read it after your handover.`;
+  } catch (error) {
+    return `${prompt} ${KIT_NAME} could not give the rest of your start note (${errorMessage(error)}): check CronList and your inbox against your handover.`;
+  }
+}
+var init_late_take = __esm({
+  "plugins/teamrig/dist/refresh/late-take.js"() {
+    "use strict";
+    init_guards();
+    init_home();
+    init_decide();
+  }
+});
+
 // plugins/teamrig/dist/refresh/turn.js
 function turnRunning(reader, tail) {
   const lines4 = tail.split("\n");
@@ -84693,6 +84900,20 @@ async function clearTaken(deps, plan2) {
     await deps.sleep(POLL_MS);
   }
 }
+async function lateTake(deps, plan2, request2) {
+  const asked = Date.parse(request2.at);
+  const entries = await deps.restore.list();
+  const started2 = entries.find((entry) => entry.pid === request2.pid && entry.hostSession !== request2.hostSession && entry.createdAt >= asked && (entry.session === void 0 || entry.session === plan2.id));
+  if (started2 === void 0) {
+    return void 0;
+  }
+  const now = new Date(deps.clock.now()).toISOString();
+  const prompt = await takeLate(deps.store, plan2.id, now, plan2.refresh, (ready) => deps.lateNote(ready, started2.transcriptPath), plan2.readBeforeEdit);
+  if (prompt !== void 0) {
+    await deps.wake(prompt);
+  }
+  return { kind: "cleared" };
+}
 async function endSession(deps, plan2, request2, claude) {
   const cutOff = await workCutOffBy(deps, claude);
   if (cutOff !== void 0) {
@@ -84777,7 +84998,10 @@ async function runRounds(deps, plan2, transcript, watch2) {
         if (await pendingOf2(deps, plan2) !== void 0) {
           await deps.store.clearRestart(plan2.id);
         }
-        return await clearTaken(deps, plan2) ? { kind: "cleared" } : { kind: "failed", why: CLAIMED_NO_CLEAR };
+        if (await clearTaken(deps, plan2)) {
+          return { kind: "cleared" };
+        }
+        return await lateTake(deps, plan2, request2) ?? { kind: "failed", why: CLAIMED_NO_CLEAR };
       case "end":
         return endSession(deps, plan2, request2, claude);
       case "cancelled":
@@ -84819,6 +85043,7 @@ var init_restart = __esm({
     init_clear_hand();
     init_end_tab();
     init_helper_hold();
+    init_late_take();
     init_running();
     init_turn();
     SETTLE_MS = 3e3;
@@ -84828,7 +85053,7 @@ var init_restart = __esm({
     QUIET_TAIL_BYTES = 4096;
     CANCELLED = { kind: "cancelled", why: "the restart was cancelled or replaced" };
     CLAIM_WAIT_MS = 1e4;
-    CLEAR_TAKEN_WAIT_MS = 6e4;
+    CLEAR_TAKEN_WAIT_MS = 1e5;
     CLAIMED_NO_CLEAR = "the tab claimed the /clear but ran none";
     NO_HOLD_REASON = "its mod gave no reason";
     SILENT_MOD = "its mod held an earlier ask and has answered none since";
@@ -87656,7 +87881,7 @@ function planOutbox(state, now, caps, deps) {
       }
     }
     const folded = mine.filter((each) => !NOTICE_KIND_SPECS[each.notice.kind].urgent);
-    const due = now - (lastDigest[sender] ?? Number.NEGATIVE_INFINITY) >= caps.digestMinutes * MINUTE_MS5;
+    const due = now - (lastDigest[sender] ?? Number.NEGATIVE_INFINITY) >= caps.digestMinutes * MINUTE_MS6;
     if (folded.length > 0 && due && room(sender)) {
       const fits2 = digestFit(folded, now, deps);
       deliveries.push(...deliveriesOf(fits2, now));
@@ -87674,22 +87899,22 @@ function planOutbox(state, now, caps, deps) {
       held3[sender] = heldHere;
     }
   }
-  const keptDigests = Object.fromEntries(Object.entries(lastDigest).filter(([, at2]) => at2 > now - caps.digestMinutes * MINUTE_MS5));
+  const keptDigests = Object.fromEntries(Object.entries(lastDigest).filter(([, at2]) => at2 > now - caps.digestMinutes * MINUTE_MS6));
   return { ...state, pending, deliveries, made, lastDigest: keptDigests, held: held3 };
 }
 function takeDue(state, now) {
   const due = state.deliveries.filter((each) => each.notBefore <= now);
   return { due, state: { ...state, deliveries: state.deliveries.filter((each) => each.notBefore > now) } };
 }
-var MINUTE_MS5, HOUR_MS3, MAX_RETRIES, MAX_DIGEST_TEXT, EMPTY_OUTBOX, MARK_KIND_SET, MARK_KINDS, SENDER_KEYS;
+var MINUTE_MS6, HOUR_MS3, MAX_RETRIES, MAX_DIGEST_TEXT, EMPTY_OUTBOX, MARK_KIND_SET, MARK_KINDS, SENDER_KEYS;
 var init_outbox = __esm({
   "plugins/teamrig/dist/chat/outbox.js"() {
     "use strict";
     init_guards();
     init_kind();
     init_notice();
-    MINUTE_MS5 = 6e4;
-    HOUR_MS3 = 60 * MINUTE_MS5;
+    MINUTE_MS6 = 6e4;
+    HOUR_MS3 = 60 * MINUTE_MS6;
     MAX_RETRIES = 3;
     MAX_DIGEST_TEXT = 4e3;
     EMPTY_OUTBOX = { v: 1, nextId: 1, pending: [], deliveries: [], made: [], lastDigest: {}, held: {} };
@@ -90210,7 +90435,7 @@ async function pokeOf(runtime, scope, tasks, elsewhere, state, now) {
   }
   const zone = teamZone(config, runtime);
   const lastTurnAt = await sessionTranscriptsIfKnown(runtime)?.lastWriteOf([tab]);
-  const idleMs = config.rush.pokeAfterMinutes * MINUTE_MS6;
+  const idleMs = config.rush.pokeAfterMinutes * MINUTE_MS7;
   const unGated = { rush, startable: startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config)), lastTurnAt, now, idleMs, lastPokeAt: state.settled.poke, queued: /* @__PURE__ */ new Set() };
   const first = decideRushPoke(unGated);
   if (first.kind !== "poke") {
@@ -90241,7 +90466,7 @@ async function pokeOf(runtime, scope, tasks, elsewhere, state, now) {
     return { kind: "none" };
   }
   const ledger = parseLedger(await runtime.files.read(deliveryPlaces(config.delivery, kit2.paths).ledger) ?? "");
-  if (stepRunningFor(ledger, id, now, config.delivery.queue.maxRunMinutes * MINUTE_MS6)) {
+  if (stepRunningFor(ledger, id, now, config.delivery.queue.maxRunMinutes * MINUTE_MS7)) {
     return { kind: "later", at: now + idleMs };
   }
   const plannedAfter = unfinishedAfter(verdict.task.after, waitContext(tasks, new Date(now), zone, elsewhere))[0];
@@ -90284,7 +90509,7 @@ async function momentsOf(runtime, scope, login, tasks, elsewhere, state, now) {
     rest: wakeRestOf(facts, config.budget, now, wakeWOf(config, lastTurnAt, now)),
     now,
     lastWakeAt: state.lastWakeAt,
-    minGapMs: config.wake.minGapMinutes * MINUTE_MS6,
+    minGapMs: config.wake.minGapMinutes * MINUTE_MS7,
     settled: state.settled,
     login: await dayLoginOf(runtime, login)
   };
@@ -90352,8 +90577,8 @@ async function decide(runtime, scope, store, fresh, login) {
       awake: true,
       parking: parkRulesOf(config),
       batchMs,
-      minGapMs: config.wake.minGapMinutes * MINUTE_MS6,
-      maxGapMs: config.wake.maxGapMinutes * MINUTE_MS6,
+      minGapMs: config.wake.minGapMinutes * MINUTE_MS7,
+      maxGapMs: config.wake.maxGapMinutes * MINUTE_MS7,
       previous: await store.read(id),
       pileUp: pileUpOf(config.wake)
     });
@@ -90527,7 +90752,7 @@ async function wakeDropped(args, runtime) {
   await new PromptMarks(runtime.files, promptMarksDir(scope.kit.paths.kitHome)).forget({ tab: scope.tab }).catch((error) => runtime.out.stderr(`WARN the dropped wake's mark was not removed: ${errorMessage(error)}`));
   return EXIT.ok;
 }
-var SECOND_MS, MINUTE_MS6, RESTART_RECHECK_MS, RESTART_WAKE_GRACE_MS, RESTART_NEXT_LINE, DAY_PROBE_RECHECK_MS;
+var SECOND_MS, MINUTE_MS7, RESTART_RECHECK_MS, RESTART_WAKE_GRACE_MS, RESTART_NEXT_LINE, DAY_PROBE_RECHECK_MS;
 var init_hook_wake = __esm({
   "plugins/teamrig/dist/cli/commands/hook-wake.js"() {
     "use strict";
@@ -90589,11 +90814,11 @@ var init_hook_wake = __esm({
     init_file_locks();
     init_day_schedule();
     SECOND_MS = 1e3;
-    MINUTE_MS6 = 60 * SECOND_MS;
-    RESTART_RECHECK_MS = MINUTE_MS6;
-    RESTART_WAKE_GRACE_MS = 3 * MINUTE_MS6;
+    MINUTE_MS7 = 60 * SECOND_MS;
+    RESTART_RECHECK_MS = MINUTE_MS7;
+    RESTART_WAKE_GRACE_MS = 3 * MINUTE_MS7;
     RESTART_NEXT_LINE = "Your automatic restart runs when this turn ends: add what this turn did to your handover before it ends.";
-    DAY_PROBE_RECHECK_MS = MINUTE_MS6;
+    DAY_PROBE_RECHECK_MS = MINUTE_MS7;
   }
 });
 
@@ -96995,10 +97220,10 @@ function wakeRefusal(sender, group, targets, when) {
 }
 function wakeWithinMinutes(wakes2) {
   const batchMs = Math.max(...wakes2.map((wake) => wake.batchSeconds)) * SECOND_MS2;
-  return Math.max(1, Math.ceil((batchMs + WAKE_TICK_MS) / MINUTE_MS7));
+  return Math.max(1, Math.ceil((batchMs + WAKE_TICK_MS) / MINUTE_MS8));
 }
 function wakeDueClock(wakes2, now, zone) {
-  return zone.clock(new Date(now + wakeWithinMinutes(wakes2) * MINUTE_MS7));
+  return zone.clock(new Date(now + wakeWithinMinutes(wakes2) * MINUTE_MS8));
 }
 function withinText(wakes2, due) {
   const minutes2 = wakeWithinMinutes(wakes2);
@@ -97027,7 +97252,15 @@ function wakesLine(wakes2, off, when) {
   }
   return when.kind === "now" ? `WAKES at most ${wakes2.length} sessions, those whose tab is idle, ${withinText(wakes2, when.due)}: ${sumText(wakes2)}, ${pays}` : `WAKES at most ${wakes2.length} sessions at ${when.clock}, those that have not seen the line by then and whose tab is idle: ${sumText(wakes2)}, ${pays}`;
 }
-var WAKE_NOW, SECOND_MS2, MINUTE_MS7, WAKE_AT_ONCE;
+function hostLoadLine({ idleCpuPct, freeMb, waiting }) {
+  const parts2 = [
+    ...idleCpuPct === void 0 ? [] : [`CPU ${idleCpuPct}% idle`],
+    ...freeMb === void 0 ? [] : [`${freeMb} MB free`],
+    ...waiting === void 0 ? [] : [`${waiting} ${waiting === 1 ? "step" : "steps"} waiting`]
+  ];
+  return parts2.length === 0 ? void 0 : `HOST ${parts2.join(", ")}: each woken session may queue more`;
+}
+var WAKE_NOW, SECOND_MS2, MINUTE_MS8, WAKE_AT_ONCE;
 var init_wake_now = __esm({
   "plugins/teamrig/dist/inbox/wake-now.js"() {
     "use strict";
@@ -97036,7 +97269,7 @@ var init_wake_now = __esm({
     init_decide2();
     WAKE_NOW = "now";
     SECOND_MS2 = 1e3;
-    MINUTE_MS7 = 60 * SECOND_MS2;
+    MINUTE_MS8 = 60 * SECOND_MS2;
     WAKE_AT_ONCE = { kind: "now" };
   }
 });
@@ -97209,6 +97442,292 @@ var init_verify_queue = __esm({
     init_store();
     init_verify();
     init_views();
+  }
+});
+
+// plugins/teamrig/dist/delivery/follow-waits.js
+import { join as join101 } from "node:path";
+function isTime6(value) {
+  return typeof value === "string" && !Number.isNaN(Date.parse(value));
+}
+function isWaitingOn2(value) {
+  return value === void 0 || isRecord(value) && typeof value["text"] === "string" && isTime6(value["since"]);
+}
+function isFollowWaiter(value) {
+  return isRecord(value) && typeof value["id"] === "string" && typeof value["pid"] === "number" && typeof value["session"] === "string" && typeof value["purpose"] === "string" && isTime6(value["arrivedAt"]) && isStringArray(value["follows"]) && isWaitingOn2(value["waitingOn"]);
+}
+function parseWaiter2(text2) {
+  if (text2 === void 0) {
+    return void 0;
+  }
+  try {
+    const value = JSON.parse(text2);
+    return isFollowWaiter(value) ? value : void 0;
+  } catch {
+    return void 0;
+  }
+}
+async function waitForFollows(waits, ports, request2, hooks2) {
+  let readiness = await hooks2.look();
+  if (readiness.kind !== "wait") {
+    return readiness.kind === "go" ? { kind: "go" } : { kind: "refused", reason: readiness.reason };
+  }
+  const { clock, sleep: sleep3 } = ports;
+  const start3 = clock.now();
+  const waiter = await waits.join(request2);
+  let told7;
+  let alerted = false;
+  try {
+    for (; ; ) {
+      if (readiness.kind === "go") {
+        return await waits.leave(waiter.id) ? { kind: "go" } : { kind: "withdrawn" };
+      }
+      if (readiness.kind === "refuse") {
+        return { kind: "refused", reason: readiness.reason };
+      }
+      if (readiness.reason !== told7) {
+        told7 = readiness.reason;
+        hooks2.onWait({ cause: "after", text: readiness.reason });
+        if (!await waits.tell(waiter, readiness.reason)) {
+          return { kind: "withdrawn" };
+        }
+      }
+      const waited = clock.now() - start3;
+      if (!alerted && waited >= request2.alertAfterMs) {
+        alerted = true;
+        await hooks2.alert(readiness.reason, waited);
+      }
+      await sleep3(request2.pollMs);
+      hooks2.stop?.throwIfAborted();
+      if (!await waits.holds(waiter.id)) {
+        return { kind: "withdrawn" };
+      }
+      readiness = await hooks2.look();
+    }
+  } finally {
+    await waits.leave(waiter.id);
+  }
+}
+var RECORD_NAME, FollowWaits;
+var init_follow_waits = __esm({
+  "plugins/teamrig/dist/delivery/follow-waits.js"() {
+    "use strict";
+    init_guards();
+    RECORD_NAME = /^[A-Za-z0-9-]+\.json$/;
+    FollowWaits = class {
+      dir;
+      ports;
+      constructor(lockPath, ports) {
+        this.dir = `${lockPath}.after`;
+        this.ports = ports;
+      }
+      pathOf(id) {
+        return join101(this.dir, `${id}.json`);
+      }
+      /** Records this process's step as waiting on `follows`. */
+      async join(step) {
+        const waiter = { id: this.ports.newId(), pid: this.ports.pid, ...step };
+        await this.ports.files.makeFolder(this.dir);
+        await this.ports.files.write(this.pathOf(waiter.id), JSON.stringify(waiter));
+        return waiter;
+      }
+      /** Says in its record what the step waits on now; false when the record is gone (withdrawn), which it does not write back. */
+      async tell(waiter, text2) {
+        if (!await this.holds(waiter.id)) {
+          return false;
+        }
+        const waitingOn = { text: text2, since: new Date(this.ports.clock.now()).toISOString() };
+        await this.ports.files.write(this.pathOf(waiter.id), JSON.stringify({ ...waiter, waitingOn }));
+        return true;
+      }
+      /** Whether the step's record is still there: false once it was withdrawn. */
+      async holds(id) {
+        return await this.ports.files.read(this.pathOf(id)) !== void 0;
+      }
+      /** Removes the step's record; false when it was already gone, as a withdrawn step's is. */
+      async leave(id) {
+        return this.ports.files.remove(this.pathOf(id));
+      }
+      /** The live waiting steps, first queued first; a record whose process is gone, or unreadable, is left out. */
+      async list() {
+        const names2 = (await this.ports.files.list(this.dir)).filter((name) => RECORD_NAME.test(name));
+        const waiters = [];
+        for (const name of names2) {
+          const waiter = parseWaiter2(await this.ports.files.read(join101(this.dir, name)));
+          if (waiter !== void 0 && this.ports.alive(waiter.pid)) {
+            waiters.push(waiter);
+          }
+        }
+        return waiters.sort((a, b) => Date.parse(a.arrivedAt) - Date.parse(b.arrivedAt));
+      }
+      /** Withdraws the waiting steps of `session` that `chosen` picks: removes each record, so it stops at its next look. Those removed. */
+      async withdraw(session, chosen) {
+        const done2 = [];
+        for (const waiter of await this.list()) {
+          if (waiter.session === session && chosen(waiter) && await this.leave(waiter.id)) {
+            done2.push(waiter);
+          }
+        }
+        return done2;
+      }
+    };
+  }
+});
+
+// plugins/teamrig/dist/cli/delivery-ports.js
+function logLineOf(runtime, zone) {
+  return (text2) => runtime.out.stdout(`${zone.second(new Date(runtime.clock.now()))} ${text2}`);
+}
+function hostLockOf3(runtime, path, queue2, headroom, admission, zone, requests) {
+  const tabs = new TabHolds(tabHoldsDir(path), runtime);
+  const memory = new MemoryGate(runtime.memory, runtime.sleep, { floorMb: queue2.memoryFloorMb, heavyReserveMb: queue2.heavyReserveMb, commitMaxPct: headroom.commitMaxPct }, () => tabs.live());
+  const cpu = new CpuGate(runtime.cpu, runtime.sleep, queue2);
+  return lockAt(runtime, path, queue2.lockTtlMinutes * MINUTE_MS9, zone, { memory, cpu, admission, ...requests === void 0 ? {} : { requests } });
+}
+function admissionRulesOf(queue2, focus) {
+  return {
+    mode: queue2.admission,
+    agingMinutes: queue2.agingMinutes,
+    memoryPassMinutes: queue2.memoryPassMinutes,
+    perSessionRunning: queue2.perSessionRunning,
+    maxHeavyParallel: queue2.maxHeavyParallel,
+    maxSmallParallel: queue2.maxSmallParallel,
+    defaultClass: focus.defaultClass
+  };
+}
+function teamAdmissionOf(config, reload) {
+  let last = admissionRulesOf(config.delivery.queue, config.priorities);
+  return {
+    async rules() {
+      const read6 = await reload();
+      if (read6 !== void 0) {
+        last = admissionRulesOf(read6.delivery.queue, read6.priorities);
+      }
+      return last;
+    }
+  };
+}
+function freezesLockOf(runtime, path, zone) {
+  return lockAt(runtime, path, FREEZES_LOCK_TTL_MS, zone, {});
+}
+function pipelineFreezesLockOf(runtime, path, zone) {
+  return lockAt(runtime, path, PIPELINE_FREEZES_LOCK_TTL_MS, zone, {});
+}
+function followWaitsOf(runtime, lockPath) {
+  return new FollowWaits(lockPath, {
+    files: runtime.files,
+    clock: runtime.clock,
+    pid: runtime.pid,
+    alive: (pid) => runtime.sessionProcesses.alive(pid),
+    newId: () => runtime.newId()
+  });
+}
+function lockAt(runtime, path, ttlMs, zone, gates) {
+  return new HostLock(path, ttlMs, {
+    files: runtime.files,
+    clock: runtime.clock,
+    sleep: runtime.sleep,
+    pid: runtime.pid,
+    alive: (pid) => runtime.sessionProcesses.alive(pid),
+    newId: () => runtime.newId(),
+    zone,
+    ...gates
+  });
+}
+function nextResetFrom(runtime, budget2, snapshotDir) {
+  return async (nowMs) => {
+    const fromStatus = weekUseAt(await readFolderWeek(runtime.files, snapshotDir, nowMs), nowMs)?.resetsAt;
+    const at2 = resolveReset(nowMs, fromStatus, budget2.reset);
+    if (at2 === void 0) {
+      return void 0;
+    }
+    return { at: at2, source: at2 === fromStatus ? "status line" : "budget.reset config" };
+  };
+}
+var MINUTE_MS9;
+var init_delivery_ports = __esm({
+  "plugins/teamrig/dist/cli/delivery-ports.js"() {
+    "use strict";
+    init_pace();
+    init_snapshot2();
+    init_week_summary();
+    init_cpu();
+    init_follow_waits();
+    init_freeze_store();
+    init_host_lock();
+    init_memory_gate();
+    init_pipeline_freezes();
+    init_tab_holds();
+    MINUTE_MS9 = 6e4;
+  }
+});
+
+// plugins/teamrig/dist/cli/line-admission.js
+async function lineConfigOf(runtime, kit2) {
+  const own = await reloadTeamConfig(runtime, kit2);
+  if (own.status !== "loaded") {
+    return void 0;
+  }
+  const above = await teamsAboveOf(runtime, { kit: kit2, config: own.config });
+  if (above === void 0) {
+    return void 0;
+  }
+  const root = above.at(-1);
+  if (root === void 0) {
+    return own.config;
+  }
+  const sharesRootLock = hostLockOf(own.config.delivery.queue, kit2.paths) === hostLockOf(root.config.delivery.queue, root.kit.paths);
+  return sharesRootLock ? root.config : own.config;
+}
+function lineAdmissionOf(runtime, kit2, config) {
+  return teamAdmissionOf(config, () => lineConfigOf(runtime, kit2));
+}
+var init_line_admission = __esm({
+  "plugins/teamrig/dist/cli/line-admission.js"() {
+    "use strict";
+    init_places();
+    init_delivery_ports();
+    init_kit();
+    init_root_team();
+  }
+});
+
+// plugins/teamrig/dist/cli/host-load.js
+var host_load_exports = {};
+__export(host_load_exports, {
+  readHostLoad: () => readHostLoad
+});
+async function readOrNone(read6) {
+  try {
+    return await read6();
+  } catch {
+    return void 0;
+  }
+}
+async function waitingOf(runtime, team2, config) {
+  const kit2 = await openKit(runtime, team2);
+  const places = deliveryPlaces(config.delivery, kit2.paths);
+  const lock = hostLockOf3(runtime, places.hostLock, config.delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit2, config), teamZone(config, runtime));
+  return (await lock.line()).length;
+}
+async function readHostLoad(runtime, team2, config) {
+  const idleCpuPct = config.delivery.queue.heavyIdleCpuPct === 0 ? void 0 : await readOrNone(() => idlePctOver(runtime.cpu, runtime.sleep));
+  const freeMb = await readOrNone(() => runtime.memory.freeMb());
+  const waiting = await readOrNone(() => waitingOf(runtime, team2, config));
+  return {
+    ...idleCpuPct === void 0 ? {} : { idleCpuPct },
+    ...freeMb === void 0 ? {} : { freeMb },
+    ...waiting === void 0 ? {} : { waiting }
+  };
+}
+var init_host_load = __esm({
+  "plugins/teamrig/dist/cli/host-load.js"() {
+    "use strict";
+    init_cpu();
+    init_places();
+    init_delivery_ports();
+    init_kit();
+    init_line_admission();
   }
 });
 
@@ -97476,6 +97995,7 @@ async function postWakes(runtime, own, recipients, text2, now, when) {
   const off = [];
   const wakes2 = [];
   const closedLines = [];
+  let reopens = 0;
   for (const recipient of recipients) {
     if (!recipient.config.wake.enabled) {
       off.push(recipient.label);
@@ -97488,9 +98008,10 @@ async function postWakes(runtime, own, recipients, text2, now, when) {
       failed8.push(`WAKE FAILED for ${recipient.label}: ${errorMessage(error)}; its line is posted`);
       continue;
     }
-    const closedLine = await closedWakeLineOf(runtime, recipient, when);
-    if (closedLine !== void 0) {
-      closedLines.push(closedLine);
+    const closed = await closedWakeOf(runtime, recipient, when);
+    if (closed !== void 0) {
+      closedLines.push(closed.line);
+      reopens += closed.reopens ? 1 : 0;
       continue;
     }
     failed8.push(...await hostedWakeOf(runtime, recipient, when));
@@ -97499,11 +98020,14 @@ async function postWakes(runtime, own, recipients, text2, now, when) {
     const cost = wakeCost(last === void 0 ? void 0 : wakeAt - last, recipient.config.messages.coldAfterMinutes, wPerPct, measured);
     wakes2.push({ label: recipient.label, team: recipient.team, batchSeconds: recipient.config.wake.batchSeconds, cost });
   }
-  if (wakes2.length === 0 && off.length === 0) {
-    return [...failed8, ...closedLines];
-  }
   const due = when.kind === "now" && wakes2.length > 0 ? { ...when, due: wakeDueClock(wakes2, now, teamZone(own.config, runtime)) } : when;
-  return [...failed8, ...closedLines, wakesLine(wakes2, off, due)];
+  const lines4 = wakes2.length === 0 && off.length === 0 ? [...failed8, ...closedLines] : [...failed8, ...closedLines, wakesLine(wakes2, off, due)];
+  return when.kind === "now" && wakes2.length + reopens > 1 ? [...lines4, ...await hostLoadLinesOf(runtime, own)] : lines4;
+}
+async function hostLoadLinesOf(runtime, own) {
+  const { readHostLoad: readHostLoad2 } = await Promise.resolve().then(() => (init_host_load(), host_load_exports));
+  const line = hostLoadLine(await readHostLoad2(runtime, own.from.team, own.config));
+  return line === void 0 ? [] : [line];
 }
 async function tellAndWake(runtime, own, to, text2, told7) {
   const reads2 = new SenderTreeReads(runtime, own.from.team);
@@ -97535,17 +98059,19 @@ async function tellAndWake(runtime, own, to, text2, told7) {
   }
   return true;
 }
-async function closedWakeLineOf(runtime, recipient, when) {
+async function closedWakeOf(runtime, recipient, when) {
   if (!await closedByTeamrig(runtime, recipient, recipient.id)) {
     const idsOf2 = async () => (await rosterOf(runtime, await openKit(runtime, recipient.team), recipient.config)).ids;
-    return await awayFromTeamrig(runtime, recipient, idsOf2, recipient.id) ? awayWakeLine(recipient.label, recipient.id) : void 0;
+    return await awayFromTeamrig(runtime, recipient, idsOf2, recipient.id) ? { line: awayWakeLine(recipient.label, recipient.id), reopens: false } : void 0;
   }
   if (when.kind === "by") {
-    return closedTimedWakeLine(recipient.label, recipient.id, when.clock);
+    return { line: closedTimedWakeLine(recipient.label, recipient.id, when.clock), reopens: false };
   }
   const kit2 = await openKit(runtime, recipient.team);
   const roster = await rosterOf(runtime, kit2, recipient.config);
-  return closedWakeLine(await wakeClosedSession(runtime, recipient, recipient.config, roster, recipient.id), recipient.label, recipient.id);
+  const wake = await wakeClosedSession(runtime, recipient, recipient.config, roster, recipient.id);
+  const line = closedWakeLine(wake, recipient.label, recipient.id);
+  return line === void 0 ? void 0 : { line, reopens: wake.kind === "reopening" };
 }
 async function hostedWakeOf(runtime, recipient, when) {
   if (when.kind === "by") {
@@ -98562,9 +99088,9 @@ var init_open_tab = __esm({
 });
 
 // plugins/teamrig/dist/meeting/spotlight.js
-import { join as join101 } from "node:path";
+import { join as join102 } from "node:path";
 function spotlightHolderPath(kitHome) {
-  return join101(kitHome, "meeting-spotlight.json");
+  return join102(kitHome, "meeting-spotlight.json");
 }
 function spotlightRequest(target, env, cwd) {
   const { program, args } = powerShellRequest(WINDOWS_SPOTLIGHT_SCRIPT);
@@ -98992,9 +99518,9 @@ var init_session_env = __esm({
 });
 
 // plugins/teamrig/dist/open/session-launcher.js
-import { join as join102 } from "node:path";
+import { join as join103 } from "node:path";
 function sessionLauncherPath(kitHome) {
-  return join102(kitHome, "bin", "session-launch.mjs");
+  return join103(kitHome, "bin", "session-launch.mjs");
 }
 var HANDOFF_PIPE, SESSION_LAUNCHER_SCRIPT;
 var init_session_launcher5 = __esm({
@@ -99111,7 +99637,7 @@ for (;;) {
 });
 
 // plugins/teamrig/dist/sessions/close-mark.js
-import { join as join103 } from "node:path";
+import { join as join104 } from "node:path";
 var CLOSE_MARK_FRESH_MS, CloseMarks;
 var init_close_mark = __esm({
   "plugins/teamrig/dist/sessions/close-mark.js"() {
@@ -99144,7 +99670,7 @@ var init_close_mark = __esm({
         await this.files.remove(this.pathOf(id));
       }
       pathOf(id) {
-        return join103(this.folder, `${id}.json`);
+        return join104(this.folder, `${id}.json`);
       }
     };
   }
@@ -99185,7 +99711,7 @@ var init_listing = __esm({
 });
 
 // plugins/teamrig/dist/cli/skill-listing.js
-import { join as join104 } from "node:path";
+import { join as join105 } from "node:path";
 function launchAttribution(config, team2) {
   return {
     ...config.github.stamp ? { pr: stampFooter(void 0, team2) } : {},
@@ -99204,7 +99730,7 @@ async function launchListing(runtime, kit2, config, roster, id) {
   if (Object.keys(settings).length === 0) {
     return { settingsFile: void 0, note: "" };
   }
-  const path = join104(kit2.paths.launchSettings, `${id}.settings.json`);
+  const path = join105(kit2.paths.launchSettings, `${id}.settings.json`);
   await runtime.files.write(path, `${JSON.stringify(settings, null, 2)}
 `);
   const skillsWord = count4 === 1 ? "skill" : "skills";
@@ -100008,7 +100534,7 @@ __export(meetings_exports, {
   postponeToOf: () => postponeToOf,
   startMeetingLine: () => startMeetingLine
 });
-import { join as join105 } from "node:path";
+import { join as join106 } from "node:path";
 async function meetingsKit(args, runtime, access) {
   const found2 = await findTeam(runtime);
   const kit2 = await openKit(runtime, found2.team);
@@ -100304,7 +100830,7 @@ async function spotlightMeeting(runtime, mk, meeting) {
     until: spotlitUntil(meeting, mk.now),
     // A break-through lifts only the daily meeting's spotlight: the file names that meeting's start, never this one.
     breakthroughFile: mk.kit.paths.meetingBreakthrough,
-    log: join105(mk.kit.paths.logs, SPOTLIGHT_LOG),
+    log: join106(mk.kit.paths.logs, SPOTLIGHT_LOG),
     holderFile: spotlightHolderPath(mk.kit.paths.kitHome)
   };
   const { spotlight } = mk.config.meeting;
@@ -101024,7 +101550,7 @@ var init_refresh2 = __esm({
 });
 
 // plugins/teamrig/dist/core/session-asks.js
-import { join as join106 } from "node:path";
+import { join as join107 } from "node:path";
 function parseSessionAsk(text2) {
   const record = parseObject(text2.trim());
   if (record === void 0 || record[VERSION_FIELD] !== SESSION_ASK_FORMAT) {
@@ -101063,7 +101589,7 @@ var init_session_asks = __esm({
         await this.files.remove(this.pathOf(id));
       }
       pathOf(id) {
-        return join106(this.folder, `${id}.json`);
+        return join107(this.folder, `${id}.json`);
       }
     };
   }
@@ -101565,9 +102091,9 @@ var init_team_ask = __esm({
 });
 
 // plugins/teamrig/dist/config/user-file.js
-import { join as join107 } from "node:path";
+import { join as join108 } from "node:path";
 function userFilePath(kitHome) {
-  return join107(kitHome, USER_FILE_NAME);
+  return join108(kitHome, USER_FILE_NAME);
 }
 async function readUserFile(files2, kitHome) {
   const text2 = await files2.read(userFilePath(kitHome));
@@ -101721,7 +102247,7 @@ var init_review_gate = __esm({
 
 // plugins/teamrig/dist/merge/review-holds.js
 import { createHash as createHash19 } from "node:crypto";
-import { join as join108 } from "node:path";
+import { join as join109 } from "node:path";
 function changeHash(change2) {
   const { repo, branch, base, head, tree } = change2;
   return createHash19("sha256").update([repo, branch, base, head, tree].join("\0")).digest("hex").slice(0, 12);
@@ -101812,7 +102338,7 @@ var init_review_holds = __esm({
         return this.files.remove(this.pathOf(repo, branch));
       }
       pathOf(repo, branch) {
-        return join108(this.dir, `${encodeURIComponent(repo)}~${encodeURIComponent(branch)}.json`);
+        return join109(this.dir, `${encodeURIComponent(repo)}~${encodeURIComponent(branch)}.json`);
       }
     };
     HOLD_TEXT_FIELDS = ["id", "repo", "branch", "base", "head", "tree", "task", "session", "createdAt"];
@@ -104066,7 +104592,7 @@ __export(meeting_exports, {
   meetingPostpone: () => meetingPostpone,
   meetingStart: () => meetingStart
 });
-import { join as join109 } from "node:path";
+import { join as join110 } from "node:path";
 async function teamOfMeeting(runtime, access) {
   const kit2 = await openTeamKit(runtime);
   const config = requireConfig(kit2, runtime, access);
@@ -104252,7 +104778,7 @@ async function meetingStart(args, runtime) {
     startedAt: meeting.startedAt,
     until: Date.parse(meeting.startedAt) + MEETING_LAPSE_MS,
     breakthroughFile: mk.kit.paths.meetingBreakthrough,
-    log: join109(mk.kit.paths.logs, SPOTLIGHT_LOG),
+    log: join110(mk.kit.paths.logs, SPOTLIGHT_LOG),
     holderFile: spotlightHolderPath(mk.kit.paths.kitHome)
   };
   const { spotlight } = mk.config.meeting;
@@ -106149,7 +106675,7 @@ __export(week_trim_exports, {
   trimDay: () => trimDay,
   trimUndo: () => trimUndo
 });
-import { join as join110 } from "node:path";
+import { join as join111 } from "node:path";
 async function trimNow(args, runtime, keep3 = {}) {
   const now = new Date(runtime.clock.now());
   const { own } = await readRegisters(args, runtime);
@@ -106205,7 +106731,7 @@ async function trim2(args, runtime) {
   return EXIT.ok;
 }
 function recordPathOf(team2, day) {
-  return join110(team2.paths.weekTrims, recordFileOf(day));
+  return join111(team2.paths.weekTrims, recordFileOf(day));
 }
 async function recordOf11(runtime, team2, day) {
   const path = recordPathOf(team2, day);
@@ -106442,7 +106968,7 @@ async function applyParts(runtime, team2, lead, root) {
   const rootPaths = (await openKit(runtime, root)).paths;
   const lines4 = [];
   for (const day of recordDaysOf(await runtime.files.list(rootPaths.weekTrims)).slice(0, PART_DAYS)) {
-    const text2 = await runtime.files.read(join110(rootPaths.weekTrims, recordFileOf(day)));
+    const text2 = await runtime.files.read(join111(rootPaths.weekTrims, recordFileOf(day)));
     const rootRecord = text2 === void 0 ? void 0 : parseTrimRecord(text2);
     if (rootRecord === void 0 || rootRecord.day !== day) {
       lines4.push(`WARN ${root}'s week trim record of ${day} is no record: its parts wait until it is fixed`);
@@ -106598,7 +107124,7 @@ var init_week_trim2 = __esm({
 });
 
 // plugins/teamrig/dist/cli/check-seen.js
-import { join as join111 } from "node:path";
+import { join as join112 } from "node:path";
 function checkKeys(report4) {
   return /* @__PURE__ */ new Set([
     ...report4.sections.flatMap(({ team: team2, flags }) => flags.map((flag4) => taskFlagKey(flag4.kind, team2, flag4.task.id))),
@@ -106636,7 +107162,7 @@ function formatCheckSeen(seen) {
   return toJsonlLine({ [VERSION_FIELD]: CHECK_SEEN_FORMAT, at: new Date(seen.at).toISOString(), keys: [...seen.keys] });
 }
 function checkSeenOf(files2, paths, session) {
-  return new CheckSeen(files2, join111(paths.checkSeen, `${session}.json`));
+  return new CheckSeen(files2, join112(paths.checkSeen, `${session}.json`));
 }
 function newSinceLine(session, seen, zone) {
   return seen === void 0 ? `NEW every flag: no start or check --new of ${session} recorded what it showed yet` : `NEW since ${zone.weekdayMinute(new Date(seen.at))}, the last start or check --new of ${session} (check --all: every flag)`;
@@ -107556,7 +108082,7 @@ var init_model_check = __esm({
 });
 
 // plugins/teamrig/dist/hooks/model-notices.js
-import { join as join112 } from "node:path";
+import { join as join113 } from "node:path";
 function parseToldNotices(text2) {
   const record = parseObject(text2.trim());
   if (record === void 0) {
@@ -107602,7 +108128,7 @@ var init_model_notices = __esm({
         await this.files.write(this.pathOf(id), formatToldNotices({ claude, told: told7.slice(-MAX_TOLD) }));
       }
       pathOf(id) {
-        return join112(this.folder, `${id}.json`);
+        return join113(this.folder, `${id}.json`);
       }
     };
   }
@@ -108349,7 +108875,7 @@ function parseWatchLease(text2) {
     return void 0;
   }
   const { pid, kitVersion, startedAt: startedAt2, beatAt } = record;
-  if (typeof kitVersion !== "string" || !isTime6(startedAt2) || !isTime6(beatAt) || !(pid === void 0 || isPid2(pid))) {
+  if (typeof kitVersion !== "string" || !isTime7(startedAt2) || !isTime7(beatAt) || !(pid === void 0 || isPid2(pid))) {
     return void 0;
   }
   return { pid, kitVersion, startedAt: startedAt2, beatAt };
@@ -108394,24 +108920,24 @@ function lifetimeDone(startedAt2, now) {
 function idleDone(idleSince, now) {
   return idleSince !== void 0 && now - idleSince >= IDLE_STOP_MS;
 }
-function isTime6(value) {
+function isTime7(value) {
   return typeof value === "number" && Number.isFinite(value);
 }
 function isPid2(value) {
   return typeof value === "number" && Number.isInteger(value) && value > 0;
 }
-var WATCH_LEASE_FORMAT, MINUTE_MS8, LEASE_GRACE_MS, RETRY_MS, IDLE_STOP_MS, LIFETIME_MS;
+var WATCH_LEASE_FORMAT, MINUTE_MS10, LEASE_GRACE_MS, RETRY_MS, IDLE_STOP_MS, LIFETIME_MS;
 var init_watch = __esm({
   "plugins/teamrig/dist/sync/watch.js"() {
     "use strict";
     init_jsonl();
     init_release_version();
     WATCH_LEASE_FORMAT = 1;
-    MINUTE_MS8 = 6e4;
-    LEASE_GRACE_MS = 2 * MINUTE_MS8;
-    RETRY_MS = 15 * MINUTE_MS8;
-    IDLE_STOP_MS = 10 * MINUTE_MS8;
-    LIFETIME_MS = 24 * 60 * MINUTE_MS8;
+    MINUTE_MS10 = 6e4;
+    LEASE_GRACE_MS = 2 * MINUTE_MS10;
+    RETRY_MS = 15 * MINUTE_MS10;
+    IDLE_STOP_MS = 10 * MINUTE_MS10;
+    LIFETIME_MS = 24 * 60 * MINUTE_MS10;
   }
 });
 
@@ -108832,7 +109358,7 @@ var init_retired = __esm({
 });
 
 // plugins/teamrig/dist/sync/ci-excerpt.js
-import { join as join113 } from "node:path";
+import { join as join114 } from "node:path";
 async function withCiExcerpts(deps, events2) {
   let left = LOG_READS_PER_RUN;
   const read6 = [];
@@ -108871,7 +109397,7 @@ async function withCiExcerpts(deps, events2) {
         continue;
       }
     }
-    const file2 = join113(deps.dir, ciExcerptName(event.pull));
+    const file2 = join114(deps.dir, ciExcerptName(event.pull));
     try {
       await deps.files.write(file2, ciExcerptText(event.pull, logs, deps.now));
     } catch (error) {
@@ -109497,16 +110023,16 @@ function isPushMinute(value) {
     return false;
   }
   const { minute: minute2, writes } = value;
-  return typeof minute2 === "number" && Number.isSafeInteger(minute2) && minute2 % MINUTE_MS9 === 0 && typeof writes === "number" && Number.isSafeInteger(writes) && writes >= 0;
+  return typeof minute2 === "number" && Number.isSafeInteger(minute2) && minute2 % MINUTE_MS11 === 0 && typeof writes === "number" && Number.isSafeInteger(writes) && writes >= 0;
 }
 function inHour(entry, now) {
-  return entry.minute + MINUTE_MS9 > now - HOUR_MS4;
+  return entry.minute + MINUTE_MS11 > now - HOUR_MS4;
 }
 function hourSent(hour, now) {
   return hour.filter((entry) => inHour(entry, now)).reduce((sum5, entry) => sum5 + entry.writes, 0);
 }
 function minuteOf(at2) {
-  return Math.floor(at2 / MINUTE_MS9) * MINUTE_MS9;
+  return Math.floor(at2 / MINUTE_MS11) * MINUTE_MS11;
 }
 function shiftWrites(hour, now, minute2, delta) {
   const kept2 = hour.filter((entry) => inHour(entry, now));
@@ -109519,14 +110045,14 @@ function shiftWrites(hour, now, minute2, delta) {
 function pushHourText(hour) {
   return toJsonlLine({ [VERSION_FIELD]: PUSH_HOUR_FORMAT, minutes: hour.map(({ minute: minute2, writes }) => ({ minute: minute2, writes })) });
 }
-var PUSH_HOUR_FORMAT, MINUTE_MS9, HOUR_MS4;
+var PUSH_HOUR_FORMAT, MINUTE_MS11, HOUR_MS4;
 var init_push_hour = __esm({
   "plugins/teamrig/dist/issues/push-hour.js"() {
     "use strict";
     init_guards();
     init_jsonl();
     PUSH_HOUR_FORMAT = 1;
-    MINUTE_MS9 = 6e4;
+    MINUTE_MS11 = 6e4;
     HOUR_MS4 = 36e5;
   }
 });
@@ -110906,7 +111432,7 @@ var init_hook_turn_end_pass = __esm({
 });
 
 // plugins/teamrig/dist/hooks/leader-digest.js
-import { join as join114 } from "node:path";
+import { join as join115 } from "node:path";
 function cursorAfter(events2) {
   let newest2;
   let seen = 0;
@@ -111020,7 +111546,7 @@ var init_leader_digest = __esm({
         await this.files.write(this.pathOf(id), formatDigestCursor(cursor));
       }
       pathOf(id) {
-        return join114(this.folder, `${id}.json`);
+        return join115(this.folder, `${id}.json`);
       }
     };
   }
@@ -111363,7 +111889,7 @@ var init_hook_hand_step = __esm({
 });
 
 // plugins/teamrig/dist/effort/writeback.js
-import { join as join115 } from "node:path";
+import { join as join116 } from "node:path";
 function parseWritebackMarks(text2) {
   const record = parseObject(text2.trim());
   if (record === void 0 || record[VERSION_FIELD] !== WRITEBACK_MARKS_FORMAT) {
@@ -111458,7 +111984,7 @@ var init_writeback = __esm({
         return this.files.write(this.pathOf(id), formatWritebackMarks(marks));
       }
       pathOf(id) {
-        return join115(this.dir, `${id}.json`);
+        return join116(this.dir, `${id}.json`);
       }
     };
   }
@@ -111824,9 +112350,9 @@ var init_prompt_secret = __esm({
 });
 
 // plugins/teamrig/dist/secret-guard/history-clean.js
-import { join as join116 } from "node:path";
+import { join as join117 } from "node:path";
 function historyPlaces(claudeDir) {
-  return { history: join116(claudeDir, "history.jsonl"), pasteCache: join116(claudeDir, "paste-cache") };
+  return { history: join117(claudeDir, "history.jsonl"), pasteCache: join117(claudeDir, "paste-cache") };
 }
 async function cleanHistory(files2, places, secrets, hashes) {
   const hits = /* @__PURE__ */ new Set();
@@ -111835,7 +112361,7 @@ async function cleanHistory(files2, places, secrets, hashes) {
     if (!name.endsWith(PASTE_SUFFIX)) {
       continue;
     }
-    const path = join116(places.pasteCache, name);
+    const path = join117(places.pasteCache, name);
     const found2 = secrets.hashesIn(await files2.read(path) ?? "", hashes);
     if (found2.length > 0) {
       await files2.remove(path);
@@ -111902,9 +112428,9 @@ var init_history_clean = __esm({
 });
 
 // plugins/teamrig/dist/secret-guard/history-pending.js
-import { join as join117 } from "node:path";
+import { join as join118 } from "node:path";
 function historyCleanFolder(kitHome) {
-  return join117(kitHome, "history-clean");
+  return join118(kitHome, "history-clean");
 }
 function pendingOf4(text2) {
   const record = text2 === void 0 ? void 0 : parseObject(text2);
@@ -111940,15 +112466,15 @@ var init_history_pending = __esm({
         this.files = files2;
         this.clock = clock;
         this.secrets = secrets;
-        this.pendingDir = join117(historyCleanFolder(kitHome), "pending");
-        this.logPath = join117(historyCleanFolder(kitHome), "log.jsonl");
+        this.pendingDir = join118(historyCleanFolder(kitHome), "pending");
+        this.logPath = join118(historyCleanFolder(kitHome), "log.jsonl");
       }
       /** At a block: records the prompt as pending, then cleans; the clean, or undefined when it failed (logged). */
       async blocked(claude, claudeDir, found2) {
         const hashes = [...new Set(found2.map(({ hash }) => hash))];
         const at2 = this.clock.now();
         const record = { at: at2, claude, claudeDir, hashes };
-        await this.files.createExclusive(join117(this.pendingDir, `${at2}-${hashes[0]?.slice(0, 12) ?? "none"}${RECORD_SUFFIX2}`), JSON.stringify({ [VERSION_FIELD]: PENDING_FORMAT, ...record }));
+        await this.files.createExclusive(join118(this.pendingDir, `${at2}-${hashes[0]?.slice(0, 12) ?? "none"}${RECORD_SUFFIX2}`), JSON.stringify({ [VERSION_FIELD]: PENDING_FORMAT, ...record }));
         const shapes = [...new Set(found2.map(({ id }) => id))];
         try {
           const clean = await cleanHistory(this.files, historyPlaces(claudeDir), this.secrets, new Set(hashes));
@@ -111967,7 +112493,7 @@ var init_history_pending = __esm({
           if (!name.endsWith(RECORD_SUFFIX2)) {
             continue;
           }
-          const path = join117(this.pendingDir, name);
+          const path = join118(this.pendingDir, name);
           const record = pendingOf4(await this.files.read(path));
           if (record === void 0 || now - record.at > EXPIRE_MS) {
             await this.files.remove(path);
@@ -112473,9 +112999,9 @@ var init_last_typed_format = __esm({
 });
 
 // plugins/teamrig/dist/sessions/last-typed.js
-import { join as join118 } from "node:path";
+import { join as join119 } from "node:path";
 function lastTypedPath(kitHome) {
-  return join118(kitHome, LAST_TYPED_FILE);
+  return join119(kitHome, LAST_TYPED_FILE);
 }
 var LastTypedStore;
 var init_last_typed = __esm({
@@ -112548,7 +113074,7 @@ var init_entry2 = __esm({
 });
 
 // plugins/teamrig/dist/turn-log/store.js
-import { join as join119 } from "node:path";
+import { join as join120 } from "node:path";
 function hourOf(at2) {
   return new Date(at2).toISOString().slice(0, 13);
 }
@@ -112570,7 +113096,7 @@ var init_store11 = __esm({
         this.dir = dir;
       }
       append(id, entry) {
-        return this.files.append(join119(this.dir, id, `${hourOf(entry.at)}.jsonl`), formatEntry2(entry));
+        return this.files.append(join120(this.dir, id, `${hourOf(entry.at)}.jsonl`), formatEntry2(entry));
       }
       /** The session's last entry: the last readable line of its newest hour's file; undefined with none. */
       async last(id) {
@@ -112578,7 +113104,7 @@ var init_store11 = __esm({
         if (newest2 === void 0) {
           return void 0;
         }
-        const tail = await this.files.readTail(join119(this.dir, id, `${newest2}.jsonl`), LAST_ENTRY_BYTES);
+        const tail = await this.files.readTail(join120(this.dir, id, `${newest2}.jsonl`), LAST_ENTRY_BYTES);
         const lines4 = tail?.split("\n") ?? [];
         for (let index = lines4.length - 1; index >= 0; index -= 1) {
           const record = parseObject(lines4[index]?.trim() ?? "");
@@ -112600,7 +113126,7 @@ var init_store11 = __esm({
         for (const id of ids) {
           for (const hour of await this.hours(id)) {
             if (Date.parse(`${hour}:00:00Z`) + HOUR_MS6 <= cutoff) {
-              await this.files.remove(join119(this.dir, id, `${hour}.jsonl`));
+              await this.files.remove(join120(this.dir, id, `${hour}.jsonl`));
               removed3 += 1;
             }
           }
@@ -112609,7 +113135,7 @@ var init_store11 = __esm({
       }
       /** The session's hours with a file, oldest first. */
       async hours(id) {
-        const names2 = await this.files.list(join119(this.dir, id));
+        const names2 = await this.files.list(join120(this.dir, id));
         return names2.flatMap((name) => HOUR_FILE.exec(name)?.slice(1, 2) ?? []).sort();
       }
     };
@@ -112726,6 +113252,7 @@ __export(hook_exports, {
   failedSendReplyOf: () => failedSendReplyOf,
   helperGateHook: () => helperGateHook,
   inboxReminder: () => inboxReminder,
+  refreshNoteLinesOf: () => refreshNoteLinesOf,
   routeReminder: () => routeReminder,
   routeReminderReplyOf: () => routeReminderReplyOf,
   sessionStart: () => sessionStart,
@@ -113154,13 +113681,16 @@ async function refreshStartOf(runtime, kit2, config, roster, start3) {
     }
     await store.setState(id, decision.state);
     await store.clearRequest(id);
-    const carried2 = state?.phase === "ready" && state.transcript !== null ? await carriedLinesOf(runtime, store, id, state.transcript, start3, teamZone(config, runtime)) : [await carryRecordAt(runtime, store, id, start3)].filter((line) => line !== void 0);
-    const read6 = await readSinceNoteOf(runtime, kit2, store, id, state?.phase === "ready" ? state.at : void 0, teamZone(config, runtime));
-    const cases = await handoverCaseLines(runtime, { config, paths: kit2.paths }, id, store.handoverPath(id));
-    return { note: [decision.note, ...carried2, ...read6, ...cases].join("\n"), refreshed: true };
+    return { note: [decision.note, ...await refreshNoteLinesOf(runtime, kit2, config, store, id, state, start3)].join("\n"), refreshed: true };
   } catch (error) {
     return { note: `${KIT_NAME} could not check for a refresh handover (${errorMessage(error)}); if you wrote one before a /clear, read it first.`, refreshed: false };
   }
+}
+async function refreshNoteLinesOf(runtime, kit2, config, store, id, state, start3) {
+  const carried2 = state?.phase === "ready" && state.transcript !== null ? await carriedLinesOf(runtime, store, id, state.transcript, start3, teamZone(config, runtime)) : [await carryRecordAt(runtime, store, id, start3)].filter((line) => line !== void 0);
+  const read6 = await readSinceNoteOf(runtime, kit2, store, id, state?.phase === "ready" ? state.at : void 0, teamZone(config, runtime));
+  const cases = await handoverCaseLines(runtime, { config, paths: kit2.paths }, id, store.handoverPath(id));
+  return [...carried2, ...read6, ...cases];
 }
 async function liveTasksPartOf(runtime, kit2, config, id, kind, refresh2) {
   if (id === void 0 || !showsLiveTasks(kind, refresh2.refreshed)) {
@@ -119919,7 +120449,7 @@ __export(hook_exec_guard_exports, {
   execGuard: () => execGuard,
   execGuardReplyOf: () => execGuardReplyOf
 });
-import { join as join120, resolve as resolve15 } from "node:path";
+import { join as join121, resolve as resolve15 } from "node:path";
 async function execGuardReplyOf(runtime, guard, event) {
   const by = runBy(runtime);
   const publicText = await publicTextEnvOf(runtime, guard);
@@ -119959,7 +120489,7 @@ async function publicTextEnvOf(runtime, guard) {
   const words = await teamPublicWordsOf(runtime, kit2, config);
   const configDir = ghConfigDirOf(resolveKitHome(runtime.env, runtime.userHome), runtime.platform);
   const childEnv = ghChildEnvOf(runtime.env, { configDir, inert: inertCommandOf(runtime.self.node) });
-  const cacheFile = join120(kit2.paths.state, VISIBILITY_FILE);
+  const cacheFile = join121(kit2.paths.state, VISIBILITY_FILE);
   const deps = {
     now: () => runtime.clock.now(),
     cache: {
@@ -120257,9 +120787,9 @@ var init_handover_write_guard = __esm({
 });
 
 // plugins/teamrig/dist/push-guard/pass-record.js
-import { join as join121, resolve as resolve16 } from "node:path";
+import { join as join122, resolve as resolve16 } from "node:path";
 function passRecordPath(root, gitCommonDir, tree) {
-  return join121(resolve16(root, gitCommonDir), PASS_RECORD_FOLDER, `${tree}.json`);
+  return join122(resolve16(root, gitCommonDir), PASS_RECORD_FOLDER, `${tree}.json`);
 }
 function parsePassRecord(text2, tree) {
   if (text2 === void 0)
@@ -121189,12 +121719,12 @@ __export(hook_install_guard_exports, {
   installGuardReplyOf: () => installGuardReplyOf,
   installPlacesOf: () => installPlacesOf
 });
-import { basename as basename21, dirname as dirname28, join as join122 } from "node:path";
+import { basename as basename21, dirname as dirname28, join as join123 } from "node:path";
 async function importRecordPlacesOf(runtime) {
   const teamsFolder = teamsFolderOf(runtime);
   const [folder, name] = [dirname28(IMPORT_RECORD_PATH), basename21(IMPORT_RECORD_PATH)];
   return (await runtime.files.list(teamsFolder)).map((team2) => ({
-    folder: join122(teamsFolder, team2, folder),
+    folder: join123(teamsFolder, team2, folder),
     entries: [name],
     what: `team ${team2}'s import record`,
     writer: "`teamrig team import --write` writes it"
@@ -122404,7 +122934,7 @@ var init_redactor = __esm({
 });
 
 // plugins/teamrig/dist/hooks/secret-redact.js
-import { isAbsolute as isAbsolute14, join as join123 } from "node:path";
+import { isAbsolute as isAbsolute14, join as join124 } from "node:path";
 function redactorOf(rules2) {
   return new ToolOutputRedactor(secretFindersOf(rules2));
 }
@@ -122437,7 +122967,7 @@ async function fixtureSourceOf(event, response, files2) {
   return call.linesNamePaths ? { from: "search", texts: answerTexts(response) } : void 0;
 }
 async function fileSourceOf(path, cwd, files2) {
-  const absolute = isAbsolute14(path) ? path : cwd === void 0 ? void 0 : join123(cwd, path);
+  const absolute = isAbsolute14(path) ? path : cwd === void 0 ? void 0 : join124(cwd, path);
   return { from: "file", path, resolved: absolute === void 0 ? void 0 : await files2.realPath(absolute) };
 }
 async function fixturesOf(event, response, redaction, rules2, files2) {
@@ -122749,17 +123279,21 @@ async function refreshWake(args, runtime) {
   if (kit2.load.status !== "loaded" || !kit2.load.config.refresh.enabled) {
     return EXIT.ok;
   }
-  const roster = await rosterOf(runtime, kit2, kit2.load.config);
+  const config = kit2.load.config;
+  const roster = await rosterOf(runtime, kit2, config);
   const store = new RefreshStore(runtime.files, kit2.paths);
   const until = runtime.clock.now() + WAKE_WAIT_MS;
   for (; ; ) {
     const id = await teamSessionOf(runtime, kit2, roster, hostSession);
-    const prompt = id === void 0 ? void 0 : wakePromptOf(await store.state(id), store.handoverPath(id), new Date(runtime.clock.now()).toISOString());
+    const now = new Date(runtime.clock.now()).toISOString();
+    const late = runtime.clock.now() >= until;
+    const lateWake = (of) => takeLate(store, of, now, config.refresh, (ready) => refreshNoteLinesOf(runtime, kit2, config, store, of, ready, event), fileRoutesOf(runtime)?.readBeforeEdit);
+    const prompt = id === void 0 ? void 0 : wakePromptOf(await store.state(id), store.handoverPath(id), now) ?? (late ? await lateWake(id) : void 0);
     if (prompt !== void 0) {
       runtime.out.stderr(prompt);
       return EXIT.wake;
     }
-    if (runtime.clock.now() >= until) {
+    if (late) {
       return EXIT.ok;
     }
     await runtime.sleep(WAKE_POLL_MS);
@@ -122770,20 +123304,23 @@ var init_hook_refresh_wake = __esm({
   "plugins/teamrig/dist/cli/commands/hook-refresh-wake.js"() {
     "use strict";
     init_decide();
+    init_late_take();
     init_store5();
     init_args();
+    init_host5();
     init_kit();
     init_runtime();
     init_hook_input2();
-    WAKE_WAIT_MS = 1e4;
+    init_hook();
+    WAKE_WAIT_MS = 65e3;
     WAKE_POLL_MS = 500;
   }
 });
 
 // plugins/teamrig/dist/inbox/host-launcher.js
-import { join as join124 } from "node:path";
+import { join as join125 } from "node:path";
 function inboxAddLauncherPath(kitHome) {
-  return join124(kitHome, "bin", "inbox-add.mjs");
+  return join125(kitHome, "bin", "inbox-add.mjs");
 }
 var INBOX_ADD_LAUNCHER_SCRIPT;
 var init_host_launcher = __esm({
@@ -122848,9 +123385,9 @@ var init_turn_error = __esm({
 });
 
 // plugins/teamrig/dist/statusline/launcher.js
-import { join as join125 } from "node:path";
+import { join as join126 } from "node:path";
 function launcherPath(kitHome) {
-  return join125(kitHome, "bin", "statusline.mjs");
+  return join126(kitHome, "bin", "statusline.mjs");
 }
 var LAUNCHER_SCRIPT;
 var init_launcher2 = __esm({
@@ -122992,9 +123529,9 @@ var init_old_kit_processes = __esm({
 });
 
 // plugins/teamrig/dist/kit/old-kit-sweep.js
-import { join as join126 } from "node:path";
+import { join as join127 } from "node:path";
 function oldKitSweepStampPath(kitHome) {
-  return join126(kitHome, "restore", "old-kit-sweep.at");
+  return join127(kitHome, "restore", "old-kit-sweep.at");
 }
 async function claimOldKitSweep(files2, kitHome, now) {
   const path = oldKitSweepStampPath(kitHome);
@@ -123141,9 +123678,9 @@ var init_kit_sweep = __esm({
 });
 
 // plugins/teamrig/dist/kit/kit-self-install.js
-import { isAbsolute as isAbsolute15, join as join127, relative as relative5 } from "node:path";
+import { isAbsolute as isAbsolute15, join as join128, relative as relative5 } from "node:path";
 function kitInstallLockPath(kitHome) {
-  return join127(kitHome, "versions.lock");
+  return join128(kitHome, "versions.lock");
 }
 function isWithin2(folder, path) {
   const rel = relative5(folder, path);
@@ -123157,7 +123694,7 @@ async function skippedRunningKit(read6) {
   if (isWithin2(kitVersionsFolder(kitHome), clientRoot)) {
     return { kind: "skipped", why: "runs-from-kit" };
   }
-  if (await files2.read(join127(clientRoot, CLIENT_MANIFEST)) === void 0) {
+  if (await files2.read(join128(clientRoot, CLIENT_MANIFEST)) === void 0) {
     return { kind: "skipped", why: "no-integrity-list" };
   }
   return void 0;
@@ -123357,9 +123894,9 @@ var init_kit_self_install2 = __esm({
 });
 
 // plugins/teamrig/dist/kit/kit-auto-install.js
-import { join as join128 } from "node:path";
+import { join as join129 } from "node:path";
 function kitAutoInstallPath(kitHome) {
-  return join128(kitHome, "updates", "kit-auto-update.json");
+  return join129(kitHome, "updates", "kit-auto-update.json");
 }
 function hintedOf(value) {
   if (!isRecord(value))
@@ -124771,7 +125308,7 @@ var init_readonly_shell = __esm({
 });
 
 // plugins/teamrig/dist/readonly-shell/snapshot.js
-import { join as join129 } from "node:path";
+import { join as join130 } from "node:path";
 function snapshotExportsIn(text2) {
   const names2 = /* @__PURE__ */ new Set();
   let all = false;
@@ -124797,7 +125334,7 @@ async function newestSnapshotExports(files2, dir) {
       newest2 = { name, made };
     }
   }
-  const text2 = newest2 === void 0 ? void 0 : await files2.read(join129(dir, newest2.name));
+  const text2 = newest2 === void 0 ? void 0 : await files2.read(join130(dir, newest2.name));
   return text2 === void 0 ? NO_SNAPSHOT : snapshotExportsIn(text2);
 }
 var NO_SNAPSHOT, UNREAD_SNAPSHOT, SNAPSHOT_FILE2, QUOTED, EXPORTING, ALL_EXPORT, DECLARED_NAME;
@@ -126919,12 +127456,12 @@ var init_sandbox_writer = __esm({
 });
 
 // plugins/teamrig/dist/hooks/writer-results.js
-import { join as join130 } from "node:path";
+import { join as join131 } from "node:path";
 function isCallId(id) {
   return CALL_ID.test(id);
 }
 function resultsFolder(state, session) {
-  return join130(state, "results", session);
+  return join131(state, "results", session);
 }
 function lines3(value) {
   return Array.isArray(value) && value.every((line) => typeof line === "string") ? value : void 0;
@@ -126966,7 +127503,7 @@ var init_writer_results = __esm({
         if (!isCallId(id)) {
           throw new Error(`not a tool-call id: ${id}`);
         }
-        return join130(this.folder, `${id}${ENDING}`);
+        return join131(this.folder, `${id}${ENDING}`);
       }
       fresh(result2) {
         return this.clock.now() - result2.at < RESULT_HOURS * MS_PER_HOUR;
@@ -126992,7 +127529,7 @@ var init_writer_results = __esm({
           if (!name.endsWith(ENDING)) {
             continue;
           }
-          const path = join130(this.folder, name);
+          const path = join131(this.folder, name);
           const text2 = await this.files.read(path);
           const result2 = text2 === void 0 ? void 0 : resultOf3(text2);
           if (result2 === void 0 || !this.fresh(result2)) {
@@ -127090,7 +127627,7 @@ __export(hook_sandbox_writer_exports, {
   sandboxBootstrapReplyOf: () => sandboxBootstrapReplyOf,
   sandboxWriterReplyOf: () => sandboxWriterReplyOf
 });
-import { dirname as dirname33, isAbsolute as isAbsolute17, join as join131, relative as relative7, resolve as resolve20 } from "node:path";
+import { dirname as dirname33, isAbsolute as isAbsolute17, join as join132, relative as relative7, resolve as resolve20 } from "node:path";
 function writerCallOf(runtime, event) {
   const call = event.call;
   if (event.name !== "tool-start" || call?.kind !== "shell" || call.command === void 0) {
@@ -127279,7 +127816,7 @@ async function unfitFolderOf(runtime, folder) {
   if (dirname33(full) === full || toHome === "" || !isAbsolute17(toHome) && !toHome.startsWith("..")) {
     return `${full} is the user home, a folder above it or a drive root; create a team only in its project's folder`;
   }
-  if (await runtime.probe.kind(join131(full, ".git")) !== "none" || (await runtime.files.list(full)).length === 0) {
+  if (await runtime.probe.kind(join132(full, ".git")) !== "none" || (await runtime.files.list(full)).length === 0) {
     return void 0;
   }
   return `${full} is neither a git repository's top folder nor an empty folder; create a team only in its project's folder`;
@@ -127705,9 +128242,9 @@ var init_hook_prompt_refuse = __esm({
 });
 
 // plugins/teamrig/dist/refresh/clear-asks.js
-import { join as join132 } from "node:path";
+import { join as join133 } from "node:path";
 function clearAskDir(kitHome) {
-  return join132(kitHome, "clear-asks");
+  return join133(kitHome, "clear-asks");
 }
 function parseClearAsk(text2) {
   const record = parseObject(text2.trim());
@@ -128536,7 +129073,7 @@ var init_hook_meeting_panel = __esm({
 });
 
 // plugins/teamrig/dist/update/check.js
-import { join as join133 } from "node:path";
+import { join as join134 } from "node:path";
 function textRecord(value) {
   if (!isRecord(value)) {
     return {};
@@ -128622,7 +129159,7 @@ var init_check3 = __esm({
         this.deps = deps;
       }
       get stateFile() {
-        return join133(this.deps.paths.updatesFolder, STATE_FILE);
+        return join134(this.deps.paths.updatesFolder, STATE_FILE);
       }
       /**
        * The updates to tell of now. Asks the network first when the last check is CHECK_EVERY_MS old, or dated ahead of
@@ -128645,7 +129182,7 @@ var init_check3 = __esm({
       }
       async installs() {
         const { plugin } = this.deps;
-        const text2 = await this.deps.files.read(join133(this.deps.paths.pluginsFolder, plugin.listFile));
+        const text2 = await this.deps.files.read(join134(this.deps.paths.pluginsFolder, plugin.listFile));
         return trackedInstallsOf((text2 === void 0 ? void 0 : plugin.installs(text2)) ?? []);
       }
       async state() {
@@ -128657,7 +129194,7 @@ var init_check3 = __esm({
       }
       async refresh(installs2, before, now) {
         await this.save({ ...before, checkedAt: now });
-        const known = await this.deps.files.read(join133(this.deps.paths.pluginsFolder, this.deps.plugin.marketplacesFile)) ?? "";
+        const known = await this.deps.files.read(join134(this.deps.paths.pluginsFolder, this.deps.plugin.marketplacesFile)) ?? "";
         const published = { ...before.published };
         for (const marketplace of [...new Set(installs2.map((install4) => install4.marketplace))]) {
           const source = this.deps.plugin.marketplaceSource(known, marketplace);
@@ -128681,7 +129218,7 @@ var init_check3 = __esm({
         if (url === void 0 || url === "") {
           return void 0;
         }
-        const repo = join133(this.deps.paths.updatesFolder, `${folderName(marketplace)}.git`);
+        const repo = join134(this.deps.paths.updatesFolder, `${folderName(marketplace)}.git`);
         if (!await this.ensureRepo(repo, url)) {
           return void 0;
         }
@@ -128773,7 +129310,7 @@ var init_check3 = __esm({
        */
       async versionElsewhere(marketplace, plugin, source) {
         const { git } = this.deps;
-        const repo = join133(this.deps.paths.updatesFolder, `${folderName(marketplace)}.${folderName(plugin)}.git`);
+        const repo = join134(this.deps.paths.updatesFolder, `${folderName(marketplace)}.${folderName(plugin)}.git`);
         if (!await this.ensureRepo(repo, source.url)) {
           return void 0;
         }
@@ -128802,7 +129339,7 @@ var init_check3 = __esm({
       /** Makes the bare repository once, and points its `origin` at `url` with blobs fetched on demand. */
       async ensureRepo(repo, url) {
         const { git, files: files2 } = this.deps;
-        if (await files2.read(join133(repo, "HEAD")) === void 0) {
+        if (await files2.read(join134(repo, "HEAD")) === void 0) {
           await files2.makeFolder(repo);
           if (await git.run(repo, ["init", "--bare", "--quiet"]) === void 0) {
             return false;
@@ -128817,7 +129354,7 @@ var init_check3 = __esm({
       }
       /** The versions a directory marketplace holds in place: a folder has no branches, so every plugin is read in it. */
       async versionsInFolder(folder, plugins) {
-        const read6 = (path) => this.deps.files.read(join133(folder, path));
+        const read6 = (path) => this.deps.files.read(join134(folder, path));
         const marketplace = await read6(MARKETPLACE_FILE);
         if (marketplace === void 0) {
           return void 0;
@@ -128886,14 +129423,14 @@ __export(hook_update_exports, {
   updateDismiss: () => updateDismiss,
   updatePathsOf: () => updatePathsOf
 });
-import { join as join134 } from "node:path";
+import { join as join135 } from "node:path";
 function answer8(runtime, value) {
   runtime.out.stdout(JSON.stringify(value));
   return EXIT.ok;
 }
 function updatePathsOf(runtime) {
   const pluginsFolder = pathsIfKnown(runtime)?.pluginsFolder(runtime.userHome);
-  return pluginsFolder === void 0 ? void 0 : { pluginsFolder, updatesFolder: join134(resolveKitHome(runtime.env, runtime.userHome), "updates") };
+  return pluginsFolder === void 0 ? void 0 : { pluginsFolder, updatesFolder: join135(resolveKitHome(runtime.env, runtime.userHome), "updates") };
 }
 function checkOf(runtime, plugin) {
   const paths = updatePathsOf(runtime);
@@ -129693,9 +130230,9 @@ var init_show = __esm({
 });
 
 // plugins/teamrig/dist/model-range/user-policy.js
-import { join as join135 } from "node:path";
+import { join as join136 } from "node:path";
 function userPolicyPath(kitHome) {
-  return join135(kitHome, USER_POLICY_FILE_NAME);
+  return join136(kitHome, USER_POLICY_FILE_NAME);
 }
 async function readUserPolicy(files2, kitHome) {
   const text2 = await files2.read(userPolicyPath(kitHome));
@@ -130013,7 +130550,7 @@ var init_git5 = __esm({
 });
 
 // plugins/teamrig/dist/changes/sources/notes.js
-import { join as join136 } from "node:path";
+import { join as join137 } from "node:path";
 function isKind5(text2) {
   return KINDS12.some((kind) => kind === text2);
 }
@@ -130087,15 +130624,15 @@ var init_notes = __esm({
     NOTES_SOURCE = {
       id: "notes",
       capabilities: { byVersion: false, byDate: false, byFile: false, byArea: false, classified: true },
-      detect: async ({ files: files2, project }) => (await files2.list(join136(project, NOTES_FOLDER))).some((name) => name.endsWith(".md")),
+      detect: async ({ files: files2, project }) => (await files2.list(join137(project, NOTES_FOLDER))).some((name) => name.endsWith(".md")),
       read: async ({ files: files2, project }) => {
         try {
-          const folder = join136(project, NOTES_FOLDER);
+          const folder = join137(project, NOTES_FOLDER);
           const names2 = (await files2.list(folder)).filter((name) => name.endsWith(".md") && name.toLowerCase() !== "readme.md").sort();
           const entries = [];
           const warnings = [];
           for (const name of names2) {
-            const text2 = await files2.read(join136(folder, name));
+            const text2 = await files2.read(join137(folder, name));
             if (text2 === void 0) {
               continue;
             }
@@ -130594,7 +131131,7 @@ var files_exports = {};
 __export(files_exports, {
   files: () => files
 });
-import { join as join137 } from "node:path";
+import { join as join138 } from "node:path";
 async function holderOf5(own, id) {
   if (own.snapshot.state.tasks.has(id)) {
     return own.team;
@@ -130612,7 +131149,7 @@ async function notesFolderOf(args, runtime) {
   noPositionals(args);
   const kit2 = await openTeamKit(runtime);
   const roster = await rosterOf(runtime, kit2, requireConfig(kit2, runtime, "read"));
-  return join137(kit2.paths.notes, sessionIdOf4(roster, callerOf(args.flags, runtime.env)));
+  return join138(kit2.paths.notes, sessionIdOf4(roster, callerOf(args.flags, runtime.env)));
 }
 async function files(args, runtime) {
   let folder;
@@ -130932,9 +131469,9 @@ var init_ui_guard = __esm({
 });
 
 // plugins/teamrig/dist/cli/ui-idle-ticker.js
-import { join as join138 } from "node:path";
+import { join as join139 } from "node:path";
 function uiIdlePassPath(kitHome) {
-  return join138(kitHome, "ui", "idle-pass.json");
+  return join139(kitHome, "ui", "idle-pass.json");
 }
 async function hasHostedSession(runtime, { kit: kit2, roster }) {
   const records = await new SessionRecordStore(runtime.files, kit2.paths).readEach(roster.ids);
@@ -131018,7 +131555,7 @@ __export(ui_exports, {
   uiFailureShownPath: () => uiFailureShownPath,
   uiStartedPath: () => uiStartedPath
 });
-import { join as join139 } from "node:path";
+import { join as join140 } from "node:path";
 async function kitOf(team2, runtime) {
   if (team2 === void 0) {
     const found2 = await lookForTeam(runtime);
@@ -131057,10 +131594,10 @@ function uiFailure(node, result2) {
   }
 }
 function uiFailurePath(kitHome) {
-  return join139(kitHome, "ui", "last-failure.log");
+  return join140(kitHome, "ui", "last-failure.log");
 }
 function uiFailureShownPath(kitHome) {
-  return join139(kitHome, "ui", "last-failure.shown.log");
+  return join140(kitHome, "ui", "last-failure.shown.log");
 }
 async function saveUiFailure(runtime, kitHome, uiVersion, failure2, result2) {
   const errors = result2.kind === "exited" ? result2.errors : void 0;
@@ -131110,7 +131647,7 @@ function uiArgv(runtime, start3, session) {
   ];
 }
 function uiStartedPath(kitHome) {
-  return join139(kitHome, "ui", "started.json");
+  return join140(kitHome, "ui", "started.json");
 }
 function isUiStartedMark(value) {
   return typeof value === "object" && value !== null && "v" in value && value.v === 1 && "at" in value && typeof value.at === "string";
@@ -131635,7 +132172,7 @@ var init_credential_helper = __esm({
 });
 
 // plugins/teamrig/dist/worktree/add.js
-import { join as join140 } from "node:path";
+import { join as join141 } from "node:path";
 async function createWorktree(request2, ports, say) {
   const { branch, mainDir, setup: setup2 } = request2;
   const problem = branchNameProblem(branch);
@@ -131646,7 +132183,7 @@ async function createWorktree(request2, ports, say) {
   if (offPattern !== void 0) {
     return refused12(`${offPattern}: give a name that does, or --task <T id> to name it from its task`);
   }
-  const path = join140(request2.folder, branch.replaceAll("/", "-"));
+  const path = join141(request2.folder, branch.replaceAll("/", "-"));
   if (await ports.files.kindOf(path) !== "missing") {
     return refused12(`${path} is already there: give another branch name, or move what is there first`);
   }
@@ -131700,7 +132237,7 @@ var init_add = __esm({
 });
 
 // plugins/teamrig/dist/worktree/remove.js
-import { dirname as dirname34, join as join141, relative as relative8, sep as sep4 } from "node:path";
+import { dirname as dirname34, join as join142, relative as relative8, sep as sep4 } from "node:path";
 function refused13(reason) {
   return { kind: "refused", reason };
 }
@@ -131754,7 +132291,7 @@ async function scanTree(files2, top) {
   const folders = [top];
   for (let folder = folders.pop(); folder !== void 0; folder = folders.pop()) {
     for (const entry of await files2.entries(folder)) {
-      const path = join141(folder, entry.name);
+      const path = join142(folder, entry.name);
       if (entry.name === ".git") {
         continue;
       }
@@ -131815,7 +132352,7 @@ function planBranch(git, request2, top, branch) {
   if (tip === void 0) {
     return `git cannot read the commit ${branch} points at, so it cannot be saved before its delete: run without --delete-branch to keep it`;
   }
-  return { name: branch, base, bundle: join141(request2.branchArchive, bundleName(branch, tip)) };
+  return { name: branch, base, bundle: join142(request2.branchArchive, bundleName(branch, tip)) };
 }
 function detachedMergedInto(git, top) {
   const base = git.defaultBase(top);
@@ -131831,7 +132368,7 @@ async function scanLeftover(files2, top) {
       if (entry.kind === "other") {
         return void 0;
       }
-      (entry.kind === "link" ? links : toWalk).push(join141(folder, entry.name));
+      (entry.kind === "link" ? links : toWalk).push(join142(folder, entry.name));
     }
   }
   return { links: links.sort(), folders: folders.reverse() };
@@ -132300,7 +132837,7 @@ __export(worktree_exports, {
   add: () => add4,
   remove: () => remove
 });
-import { join as join142, resolve as resolve26 } from "node:path";
+import { join as join143, resolve as resolve26 } from "node:path";
 async function add4(args, runtime) {
   const team2 = await teamAt2(runtime);
   const branch = await branchToAdd(args, runtime, team2);
@@ -132389,7 +132926,7 @@ async function remove(args, runtime) {
   }
   const team2 = await teamAt2(runtime);
   const request2 = { path, cwd: runtime.cwd, deleteBranch, base, worktreeFolders: worktreeFolders(runtime, team2) };
-  const branchArchive = team2 === void 0 ? {} : { branchArchive: join142(team2.kit.paths.archive, "branches") };
+  const branchArchive = team2 === void 0 ? {} : { branchArchive: join143(team2.kit.paths.archive, "branches") };
   const decision = await planRemoval({ ...request2, ...branchArchive }, runtime.worktrees);
   if (decision.kind === "refused") {
     throw new RefusedError(decision.reason);
@@ -132513,11 +133050,11 @@ var branch_exports = {};
 __export(branch_exports, {
   prune: () => prune2
 });
-import { join as join143 } from "node:path";
+import { join as join144 } from "node:path";
 async function prune2(args, runtime) {
   const team2 = await teamAt2(runtime);
   const { mainDir } = repoAt(args.flags.get("repo"), runtime, team2);
-  const branchArchive = team2 === void 0 ? {} : { branchArchive: join143(team2.kit.paths.archive, "branches") };
+  const branchArchive = team2 === void 0 ? {} : { branchArchive: join144(team2.kit.paths.archive, "branches") };
   const base = args.flags.get("base");
   const decision = planPrune(runtime.worktrees.git, { mainDir, base, ...branchArchive });
   if (decision.kind === "refused") {
@@ -132575,35 +133112,35 @@ var init_branch = __esm({
 });
 
 // plugins/teamrig/dist/setup/session-files.js
-import { join as join144 } from "node:path";
+import { join as join145 } from "node:path";
 function sessionFilesOf(paths, id) {
   return [
     // InboxDir, src/inbox/store.ts
-    join144(paths.inbox, `${id}.md`),
+    join145(paths.inbox, `${id}.md`),
     // RefreshStore, src/refresh/store.ts: the handover the session writes before a refresh, the refresh phase, a
     // restart, a request and what a refresh carried; the handover sits in a folder of its own (T6412), where a
     // teamrig before it wrote it straight in the handover folder. `hold.json` is a restart's hold by helpers
-    join144(paths.handover, id),
-    join144(paths.handover, `${id}.md`),
-    ...["json", "restart.json", "hold.json", "request.json", "carried.json"].map((suffix) => join144(paths.refresh, `${id}.${suffix}`)),
+    join145(paths.handover, id),
+    join145(paths.handover, `${id}.md`),
+    ...["json", "restart.json", "hold.json", "request.json", "carried.json"].map((suffix) => join145(paths.refresh, `${id}.${suffix}`)),
     // ModelNoticeStore, src/hooks/model-notices.ts
-    join144(paths.modelNotices, `${id}.json`),
+    join145(paths.modelNotices, `${id}.json`),
     // UsageStore, src/budget/store.ts, and WarnStore, src/budget/warn-store.ts
-    join144(paths.usage, `${id}.json`),
-    join144(paths.warn, `${id}.json`),
+    join145(paths.usage, `${id}.json`),
+    join145(paths.warn, `${id}.json`),
     // SessionAskStore, src/core/session-asks.ts
-    join144(paths.lastTaskAsks, `${id}.json`),
-    join144(paths.keepWorkingAsks, `${id}.json`),
-    join144(paths.keepWorkingPushes, `${id}.json`),
+    join145(paths.lastTaskAsks, `${id}.json`),
+    join145(paths.keepWorkingAsks, `${id}.json`),
+    join145(paths.keepWorkingPushes, `${id}.json`),
     // WakeStore and its lock, src/wake/store.ts, and WakePrompts, src/wake/prompts.ts
-    ...["json", "lock", "prompt.json", "asks.json"].map((suffix) => join144(paths.wake, `${id}.${suffix}`)),
+    ...["json", "lock", "prompt.json", "asks.json"].map((suffix) => join145(paths.wake, `${id}.${suffix}`)),
     // WakeAsks, src/wake/asks.ts, and TurnLog, src/turn-log/store.ts: a folder each
     asksFolderOf(paths.wakeAsks, id),
-    join144(paths.turnLog, id),
+    join145(paths.turnLog, id),
     // SessionRecordStore, src/sessions/record.ts
-    join144(paths.sessions, `${id}.json`),
+    join145(paths.sessions, `${id}.json`),
     // the settings a session is launched with, src/cli/skill-listing.ts
-    join144(paths.launchSettings, `${id}.settings.json`)
+    join145(paths.launchSettings, `${id}.settings.json`)
   ];
 }
 var init_session_files = __esm({
@@ -133394,7 +133931,7 @@ var init_bundle_format = __esm({
 });
 
 // plugins/teamrig/dist/setup/backup-places.js
-import { basename as basename22, dirname as dirname35, join as join145, posix as posix52, relative as relative11, sep as sep5, win32 as win3256 } from "node:path";
+import { basename as basename22, dirname as dirname35, join as join146, posix as posix52, relative as relative11, sep as sep5, win32 as win3256 } from "node:path";
 function parkedBeside(skills2, platform) {
   const on = pathsOn(platform);
   return on.join(on.dirname(skills2), PARKED_SKILLS);
@@ -133453,7 +133990,7 @@ function teamSkillsFolders(teamSkills) {
 }
 async function walk3(ports, folder, depth, found2, skipped2) {
   for (const name of (await ports.files.list(folder)).sort()) {
-    const path = join145(folder, name);
+    const path = join146(folder, name);
     const kind = await ports.probe.kind(path);
     if (kind === "file") {
       found2.push(path);
@@ -133531,7 +134068,7 @@ async function findSetupPlaces(ports, host, at2) {
   }
   if (at2.teamSkills !== void 0) {
     const root = dirname35(at2.teamSkills);
-    await named5("team-skills", { root, places: teamSkillsFolders(at2.teamSkills).map((name) => join145(root, name)) });
+    await named5("team-skills", { root, places: teamSkillsFolders(at2.teamSkills).map((name) => join146(root, name)) });
   }
   return { files: files2, absent, skipped: skipped2 };
 }
@@ -133606,7 +134143,7 @@ var init_backup_places = __esm({
 });
 
 // plugins/teamrig/dist/setup/backup-manifest.js
-import { isAbsolute as isAbsolute19, join as join146 } from "node:path";
+import { isAbsolute as isAbsolute19, join as join147 } from "node:path";
 function manifestText(manifest) {
   return `${JSON.stringify(manifest, null, 2)}
 `;
@@ -133688,7 +134225,7 @@ function parseManifest2(text2, hostOf5) {
   return files2 === void 0 || skipped2 === void 0 ? UNREADABLE4 : { kind: "read", manifest: { format: BACKUP_FORMAT, createdAt, ...at2, files: files2, absent, skipped: skipped2 }, host: lookup.host };
 }
 async function readManifest3(files2, dir, hostOf5) {
-  const text2 = await files2.read(join146(dir, MANIFEST2));
+  const text2 = await files2.read(join147(dir, MANIFEST2));
   return text2 === void 0 ? { kind: "missing" } : parseManifest2(text2, hostOf5);
 }
 var BACKUP_FORMAT, TEAM_SKILLS_FORMAT, NO_TEAM_SKILLS_FORMAT, BEFORE_HOST_FORMATS_HOST, SHA2567, UNREADABLE4;
@@ -133710,19 +134247,19 @@ var init_backup_manifest = __esm({
 
 // plugins/teamrig/dist/setup/backup.js
 import { createHash as createHash21 } from "node:crypto";
-import { join as join147 } from "node:path";
+import { join as join148 } from "node:path";
 function sha256Of4(bytes2) {
   return createHash21("sha256").update(bytes2).digest("hex");
 }
 function setupBackupsDir(env, userHome, platform) {
-  return join147(ownerStateDir(env, userHome, platform), KIT_NAME, "setup-backups");
+  return join148(ownerStateDir(env, userHome, platform), KIT_NAME, "setup-backups");
 }
 function storedPath(dir, stored2) {
-  return join147(dir, ...stored2.split("/"));
+  return join148(dir, ...stored2.split("/"));
 }
 async function backupSetup(ports, host, at2, root, now) {
   const stamp = backupStamp(now);
-  const dir = join147(root, stamp);
+  const dir = join148(root, stamp);
   if ((await ports.files.list(dir)).length > 0) {
     throw new Error(`setup backup ${stamp} already exists in ${root}; run it again in a second`);
   }
@@ -133754,14 +134291,14 @@ async function backupSetup(ports, host, at2, root, now) {
     absent,
     skipped: places.skipped
   };
-  if (!await ports.files.createExclusive(join147(dir, MANIFEST2), manifestText(manifest))) {
-    throw new Error(`${join147(dir, MANIFEST2)} already exists; run the backup again`);
+  if (!await ports.files.createExclusive(join148(dir, MANIFEST2), manifestText(manifest))) {
+    throw new Error(`${join148(dir, MANIFEST2)} already exists; run the backup again`);
   }
   return { stamp, dir, manifest, counts: counts2 };
 }
 async function listBackups(ports, root, hostOf5) {
   const stamps = (await ports.files.list(root)).filter((name) => STAMP.test(name)).sort();
-  return Promise.all(stamps.map(async (stamp) => ({ stamp, read: await readManifest3(ports.files, join147(root, stamp), hostOf5) })));
+  return Promise.all(stamps.map(async (stamp) => ({ stamp, read: await readManifest3(ports.files, join148(root, stamp), hostOf5) })));
 }
 function samePlace2(path, other) {
   return path === void 0 || other === void 0 ? path === other : pathKey(path) === pathKey(other);
@@ -133831,9 +134368,9 @@ var init_line_front = __esm({
 });
 
 // plugins/teamrig/dist/delivery/line-front-store.js
-import { join as join148 } from "node:path";
+import { join as join149 } from "node:path";
 function lineFrontPath(state) {
-  return join148(state, LINE_FRONT_FILE);
+  return join149(state, LINE_FRONT_FILE);
 }
 var LineFrontStore;
 var init_line_front_store = __esm({
@@ -134541,7 +135078,7 @@ var team_export_exports = {};
 __export(team_export_exports, {
   teamExport: () => teamExport
 });
-import { join as join149, resolve as resolve28 } from "node:path";
+import { join as join150, resolve as resolve28 } from "node:path";
 function reachOf3(caller, team2, loaded) {
   const own = caller.kind === "lead" ? caller.kit.paths.team : team2;
   if (own === void 0) {
@@ -134618,7 +135155,7 @@ async function readHosts2(runtime, chosen, scope) {
       continue;
     }
     for (const { kind, project, folder, namePrefixes } of moveFiles2.folders(scope)) {
-      const walked2 = await walkFolder(runtime.folders, folder, join149);
+      const walked2 = await walkFolder(runtime.folders, folder, join150);
       const carried2 = (path) => isCarried(folder, path, namePrefixes);
       const files2 = [];
       for (const path of walked2.files.filter(carried2)) {
@@ -134656,7 +135193,7 @@ function notAFileOf(path) {
   return { path, text: void 0, unread: "it is no regular file, folder or link" };
 }
 async function readTeam2(runtime, name, paths, config, parent) {
-  const walked2 = await walkFolder(runtime.folders, paths.home, join149);
+  const walked2 = await walkFolder(runtime.folders, paths.home, join150);
   const files2 = [];
   for (const path of walked2.files) {
     files2.push(await fileOf4(runtime, path));
@@ -134804,7 +135341,7 @@ async function teamExport(args, runtime) {
   return EXIT.ok;
 }
 function placed2(out, path) {
-  return join149(out, ...path.split("/"));
+  return join150(out, ...path.split("/"));
 }
 async function writeBundle2(runtime, out, writes) {
   for (const file2 of writes.files) {
@@ -135330,9 +135867,9 @@ var init_bundle_manifest = __esm({
 });
 
 // plugins/teamrig/dist/team-move/import-apply.js
-import { join as join150, relative as relative13 } from "node:path";
+import { join as join151, relative as relative13 } from "node:path";
 function placed3(folder, path) {
-  return join150(folder, ...path.split("/"));
+  return join151(folder, ...path.split("/"));
 }
 async function holds3(bytes2, path, sha2562) {
   const read6 = await bytes2.read(path);
@@ -135358,7 +135895,7 @@ async function stageTeam(bytes2, folder, writes) {
   return void 0;
 }
 function stagedOf(staging, team2) {
-  return join150(staging, team2);
+  return join151(staging, team2);
 }
 function isStepOf(real, parentReal, name) {
   const rest = real.slice(parentReal.length);
@@ -135378,7 +135915,7 @@ async function walkPath(files2, home, folder, missing2) {
   }
   let path = home;
   for (const name of relative13(home, folder).split(/[\\/]+/).filter((part) => part !== "")) {
-    path = join150(path, name);
+    path = join151(path, name);
     const real = await files2.realPath(path);
     if (real === void 0) {
       return missing2 === "refuse" ? path : void 0;
@@ -135416,7 +135953,7 @@ async function strayIn(files2, folder, writes) {
   const walk4 = async (from, path, real2) => {
     for (const name of await files2.list(path)) {
       const at2 = from === "" ? name : `${from}/${name}`;
-      const entry = join150(path, name);
+      const entry = join151(path, name);
       if (expected.has(at2) && await files2.isPlainFile(entry)) {
         continue;
       }
@@ -135651,7 +136188,7 @@ var init_parent_supply = __esm({
 });
 
 // plugins/teamrig/dist/team-move/import-checks.js
-import { join as join151 } from "node:path";
+import { join as join152 } from "node:path";
 function holds4(record, keyPath2) {
   let at2 = record;
   for (const step of keyPath2) {
@@ -135822,7 +136359,7 @@ function checkDetaches(input, configs, contexts, tasks, refuse5) {
       team: team2.name,
       config: imported2.config,
       record: imported2.record,
-      paths: { home: team2.folder, state: join151(team2.folder, "state") },
+      paths: { home: team2.folder, state: join152(team2.folder, "state") },
       roster: new Roster(imported2.config, team2.name)
     };
     const tree = {
@@ -136347,9 +136884,9 @@ var init_import_writes = __esm({
 });
 
 // plugins/teamrig/dist/team-move/import-undo.js
-import { dirname as dirname37, join as join152, relative as relative14 } from "node:path";
+import { dirname as dirname37, join as join153, relative as relative14 } from "node:path";
 function placed4(folder, path) {
-  return join152(folder, ...path.split("/"));
+  return join153(folder, ...path.split("/"));
 }
 async function shaOf(bytes2, path) {
   const read6 = await bytes2.read(path);
@@ -136486,7 +137023,7 @@ async function planHostFiles(files2, bytes2, recorded, hostFolderOf2) {
     if (folder === void 0) {
       return `${file2.host} names no ${file2.kind} folder${file2.project === void 0 ? "" : ` of project ${file2.project}`} on this machine, so ${file2.path} cannot be found`;
     }
-    const target = join152(folder, ...file2.path.split("/"));
+    const target = join153(folder, ...file2.path.split("/"));
     const linked = await linkOnPath(files2, folder, dirname37(target));
     if (linked !== void 0 && await files2.realPath(dirname37(target)) !== void 0) {
       return `${linked} is a link, so ${target} may lie outside ${folder}; nothing is removed`;
@@ -136538,7 +137075,7 @@ async function planUndo(input) {
   if (!ID_PATTERN.test(team2)) {
     return refused19(`"${team2}" is no team name`);
   }
-  const folder = join152(input.teamsFolder, team2);
+  const folder = join153(input.teamsFolder, team2);
   const recordPath = placed4(folder, IMPORT_RECORD_PATH);
   const noRecord = refused19(`team ${team2} has no import record at ${recordPath}: it was not imported here, or its undo ran`);
   if (await files2.realPath(recordPath) === void 0) {
@@ -136653,7 +137190,7 @@ var init_import_undo = __esm({
 });
 
 // plugins/teamrig/dist/team-move/import-markers.js
-import { join as join153 } from "node:path";
+import { join as join154 } from "node:path";
 async function planMarkers(files2, tokens2, projects) {
   const steps = [];
   for (const token of tokens2) {
@@ -136666,7 +137203,7 @@ async function planMarkers(files2, tokens2, projects) {
   return steps;
 }
 async function markerStep(files2, name, { folder, team: team2 }) {
-  const path = join153(folder, TEAM_POINTER);
+  const path = join154(folder, TEAM_POINTER);
   const found2 = await pointerTeam(files2, [folder]);
   switch (found2.kind) {
     case "none":
@@ -136724,7 +137261,7 @@ __export(team_import_exports, {
   undoLines: () => undoLines,
   undoneLines: () => undoneLines
 });
-import { join as join154, relative as relative15, resolve as resolve29, sep as sep6 } from "node:path";
+import { join as join155, relative as relative15, resolve as resolve29, sep as sep6 } from "node:path";
 function layoutOf(text2) {
   return new Map([...pairsOf("layout", text2)].map(([team2, parent]) => [team2, parent === ROOT_WORD ? void 0 : parent]));
 }
@@ -136766,7 +137303,7 @@ async function fileEntryOf(runtime, path, at2) {
   }
 }
 async function entriesOf2(runtime, dir) {
-  const walked2 = await walkFolder(runtime.folders, dir, join154);
+  const walked2 = await walkFolder(runtime.folders, dir, join155);
   const pathOf5 = (path) => relative15(dir, path).split(sep6).join("/");
   const entries = [];
   for (const path of walked2.files.filter((file2) => pathOf5(file2) !== BUNDLE_MANIFEST)) {
@@ -136787,13 +137324,13 @@ function pinOf2(args, writes) {
   return pin;
 }
 async function manifestOf(runtime, dir, pin) {
-  const text2 = await runtime.files.read(join154(dir, BUNDLE_MANIFEST));
+  const text2 = await runtime.files.read(join155(dir, BUNDLE_MANIFEST));
   if (text2 === void 0) {
     throw new RefusedError(`${dir} holds no ${BUNDLE_MANIFEST}: it is no teamrig bundle`);
   }
   const sha2562 = sha256Of4(Buffer.from(text2, "utf8"));
   if (pin !== void 0 && pin !== sha2562) {
-    throw new RefusedError(`${join154(dir, BUNDLE_MANIFEST)} has sha256 ${sha2562}, not the ${pin} --manifest-sha names: it is not the bundle team export wrote`);
+    throw new RefusedError(`${join155(dir, BUNDLE_MANIFEST)} has sha256 ${sha2562}, not the ${pin} --manifest-sha names: it is not the bundle team export wrote`);
   }
   const read6 = readManifest2(text2);
   if (read6.kind === "refused") {
@@ -136969,7 +137506,7 @@ async function teamImport(args, runtime) {
     userHome: runtime.userHome,
     platform: runtime.platform,
     namings: hostFolderNamings(runtime),
-    folderOf: (team2) => join154(teamsFolder, team2),
+    folderOf: (team2) => join155(teamsFolder, team2),
     layout,
     map
   });
@@ -136985,7 +137522,7 @@ async function teamImport(args, runtime) {
   }
   if (writes) {
     const writesOfTeams = importWrites({ plan: plan2, checks, hostFiles: hosts2.files, manifestSha256: sha2562, at: now.toISOString(), by: importedByOf(caller) });
-    await writeTeams(runtime, kitHome, join154(kitHome, STAGING_FOLDER, stampOf2(now)), plan2, writesOfTeams);
+    await writeTeams(runtime, kitHome, join155(kitHome, STAGING_FOLDER, stampOf2(now)), plan2, writesOfTeams);
     await writeHosts(runtime, plan2, hosts2);
     await writeMarkers(runtime, markers);
   }
@@ -137332,7 +137869,7 @@ var init_team_moved2 = __esm({
 });
 
 // plugins/teamrig/dist/register/compact-backup.js
-import { basename as basename23, join as join155 } from "node:path";
+import { basename as basename23, join as join156 } from "node:path";
 import { folderStamp } from "../install/install-teamrig.js";
 function compactBackupName(now, attempt = 0) {
   return `compact-${folderStamp(now)}${attempt === 0 ? "" : `-${attempt}`}`;
@@ -137377,7 +137914,7 @@ var init_compact_backup = __esm({
           return this.#folder;
         }
         for (let attempt = 0; ; attempt += 1) {
-          const folder = join155(this.#backupsDir, compactBackupName(this.#now, attempt));
+          const folder = join156(this.#backupsDir, compactBackupName(this.#now, attempt));
           if ((await this.#files.list(folder)).length === 0) {
             this.#folder = folder;
             return folder;
@@ -137389,7 +137926,7 @@ var init_compact_backup = __esm({
         if (text2 === void 0) {
           return;
         }
-        const target = join155(await this.#folderToUse(), basename23(source));
+        const target = join156(await this.#folderToUse(), basename23(source));
         const created2 = await this.#files.createExclusive(target, text2).catch((error) => {
           throw new BackupFailedError(source, String(error));
         });
@@ -138361,11 +138898,11 @@ var init_audit2 = __esm({
 });
 
 // plugins/teamrig/dist/memory/files.js
-import { join as join156 } from "node:path";
+import { join as join157 } from "node:path";
 async function memoryFilePaths(files2, folder, indexPath) {
   const found2 = [];
   for (const name of await files2.list(folder)) {
-    const path = join156(folder, name);
+    const path = join157(folder, name);
     if (name.endsWith(".md") && path !== indexPath && await files2.isPlainFile(path)) {
       found2.push({ name, path });
     }
@@ -139349,8 +139886,33 @@ async function restart(args, runtime) {
       const load2 = await reloadTeamConfig(runtime, kit2);
       return load2.status === "loaded" ? launchOf(load2.config, id, leadLaunchOf(runtime)).effort : void 0;
     },
-    tellLeader: (hold2) => tellHeld(runtime, { kit: kit2, config, id, name }, hold2)
-  }, { team: team2, id, at: at2, delayMs: config.refresh.restartDelaySeconds * 1e3, endCommand: config.refresh.endCommand, endEnv: withoutCredentials(runtime.env, config.delivery.passEnv, await hiddenVariablesOf(runtime, config)), fallbackCwd: project, hold: personHoldOf(config.refresh), helperCap: helperCapOf(config.refresh) });
+    tellLeader: (hold2) => tellHeld(runtime, { kit: kit2, config, id, name }, hold2),
+    wake: async (prompt) => {
+      const now = runtime.clock.now();
+      const secrets = new SecretScanner(config.register.secretPatterns);
+      const problem = await postLine(inboxDepsOf(runtime, kit2.paths).inboxes, secrets, { to: id, from: KIT_NAME, text: prompt, now: new Date(now) }).catch(errorMessage);
+      if (problem !== void 0) {
+        runtime.out.stderr(`WARN the wake line to ${name} was not written: ${problem}`);
+        return;
+      }
+      if (config.wake.enabled) {
+        await new WakeAsks(runtime.files, kit2.paths.wakeAsks).post(id, { from: KIT_NAME, text: prompt, at: now });
+      }
+    },
+    lateNote: (ready, fresh) => refreshNoteLinesOf(runtime, kit2, config, store, id, ready, { start: "cleared", transcript: fresh })
+  }, {
+    team: team2,
+    id,
+    at: at2,
+    delayMs: config.refresh.restartDelaySeconds * 1e3,
+    endCommand: config.refresh.endCommand,
+    endEnv: withoutCredentials(runtime.env, config.delivery.passEnv, await hiddenVariablesOf(runtime, config)),
+    fallbackCwd: project,
+    hold: personHoldOf(config.refresh),
+    helperCap: helperCapOf(config.refresh),
+    refresh: config.refresh,
+    readBeforeEdit: fileRoutesOf(runtime)?.readBeforeEdit
+  });
   const line = inboxLineOf2(result2);
   if (line !== void 0) {
     const secrets = new SecretScanner(config.register.secretPatterns);
@@ -139390,12 +139952,14 @@ var init_restart2 = __esm({
     init_restart_log();
     init_store5();
     init_registry3();
+    init_asks();
     init_args();
     init_host5();
     init_kit();
     init_runtime();
     init_inbox_deps();
     init_secret_env2();
+    init_hook();
     init_open();
   }
 });
@@ -140275,7 +140839,7 @@ var init_rollup = __esm({
 });
 
 // plugins/teamrig/dist/budget/rollup-run.js
-import { join as join157 } from "node:path";
+import { join as join158 } from "node:path";
 function markClaimOf(tree, hostSession) {
   const marks = tree.flatMap(({ team: team2, roster, areaBySession }) => {
     const id = areaBySession.get(hostSession);
@@ -140361,7 +140925,7 @@ async function planDays(files2, input) {
     if (day < range2.from || day > range2.to) {
       continue;
     }
-    const path = join157(folder, rollupFileName(day));
+    const path = join158(folder, rollupFileName(day));
     const text2 = formatRollup({ day, team: team2, rows: rollup2.rows, tasks: rollup2.tasks });
     const stored2 = await files2.read(path);
     const outcome2 = stored2 === void 0 ? "inserted" : stored2 === text2 ? "unchanged" : "changed";
@@ -140510,7 +141074,7 @@ __export(burst_exports, {
   end: () => end,
   start: () => start
 });
-import { join as join158 } from "node:path";
+import { join as join159 } from "node:path";
 import { isDeepStrictEqual as isDeepStrictEqual8 } from "node:util";
 function countFlag(flags, name) {
   const text2 = flags.get(name);
@@ -140538,7 +141102,7 @@ function weekStatusLine(week, zone) {
 }
 async function teamsOf2(runtime, kit2, config, roster, now, usedPct) {
   const loaded = await loadTree(runtime);
-  const { weights: work, awaited: asks } = await cachedWork(runtime.files, kit2.paths.events, join158(kit2.paths.usage, WORK_CACHE_FILE), config.register.priorities, now, askSourcesOf(loaded, kit2.paths.team));
+  const { weights: work, awaited: asks } = await cachedWork(runtime.files, kit2.paths.events, join159(kit2.paths.usage, WORK_CACHE_FILE), config.register.priorities, now, askSourcesOf(loaded, kit2.paths.team));
   return teamsOnAccountOf(runtime, { team: kit2.paths.team, config, usageDir: kit2.paths.usage, ids: roster.ids, liftsPath: kit2.paths.lifts, work, asks }, now, usedPct, loaded);
 }
 async function teamSurplusOf(runtime, kit2, config, roster, week, now) {
@@ -141081,7 +141645,7 @@ __export(channel_exports, {
   show: () => show3,
   stable: () => stable
 });
-import { join as join159 } from "node:path";
+import { join as join160 } from "node:path";
 function channelOf2(ref) {
   const named5 = Object.entries(CHANNELS).find(([, each]) => each === ref);
   return named5 === void 0 ? `the branch ${ref ?? ""}, no channel teamrig names` : `the ${named5[0]} channel`;
@@ -141099,13 +141663,13 @@ async function installedOf2(runtime) {
   if (folder === void 0) {
     throw new RefusedError(`${KIT_NAME} does not know where this host keeps its installed plugins, so not which channel it follows`);
   }
-  const listPath = join159(folder, store.listFile);
+  const listPath = join160(folder, store.listFile);
   const installs2 = (store.installs(await runtime.files.read(listPath) ?? "") ?? []).filter((each) => each.plugin === KIT_NAME);
   const install4 = installs2.find((each) => each.reach.kind === "every project") ?? installs2[0];
   if (install4 === void 0) {
     throw new RefusedError(`${listPath} names no ${KIT_NAME} install from a marketplace, so it follows no channel`);
   }
-  return { store, install: install4, marketplacesText: await runtime.files.read(join159(folder, store.marketplacesFile)) ?? "" };
+  return { store, install: install4, marketplacesText: await runtime.files.read(join160(folder, store.marketplacesFile)) ?? "" };
 }
 async function show3(args, runtime) {
   noPositionals(args);
@@ -141378,7 +141942,7 @@ var permissions_exports = {};
 __export(permissions_exports, {
   trim: () => trim3
 });
-import { join as join160 } from "node:path";
+import { join as join161 } from "node:path";
 async function trim3(args, runtime) {
   noPositionals(args);
   const kit2 = await openTeamKit(runtime);
@@ -141405,7 +141969,7 @@ async function trim3(args, runtime) {
     return EXIT.ok;
   }
   const now = runtime.clock.now();
-  const backupDir = join160(ownerStateDir(runtime.env, runtime.userHome, runtime.platform), KIT_NAME, BACKUPS, backupStamp(now));
+  const backupDir = join161(ownerStateDir(runtime.env, runtime.userHome, runtime.platform), KIT_NAME, BACKUPS, backupStamp(now));
   const written3 = await applyTrim(permissions, runtime.files, plans, backupDir, now);
   const wrote = written3.filter((write2) => write2.result === "wrote").length;
   runtime.out.stdout(`WROTE ${wrote} of ${written3.length} file(s); their old text and a manifest are in ${backupDir}`);
@@ -141452,7 +142016,7 @@ var init_rank = __esm({
 });
 
 // plugins/teamrig/dist/setup/scan-context.js
-import { basename as basename25, dirname as dirname38, isAbsolute as isAbsolute21, join as join161, resolve as resolve30 } from "node:path";
+import { basename as basename25, dirname as dirname38, isAbsolute as isAbsolute21, join as join162, resolve as resolve30 } from "node:path";
 function importsOf(text2, importer, userHome) {
   const prose = text2.replace(CODE, " ");
   return Array.from(prose.matchAll(IMPORT), (match) => {
@@ -141493,7 +142057,7 @@ async function readSkills(files2, at2) {
 async function readAgentFolder(files2, folder, scope) {
   const listed6 = [];
   for (const file2 of (await files2.list(folder)).filter((name) => name.endsWith(AGENT_FILE)).sort()) {
-    const path = join161(folder, file2);
+    const path = join162(folder, file2);
     const text2 = await files2.read(path);
     if (text2 !== void 0) {
       const front = splitFrontmatter(text2).front;
@@ -142072,7 +142636,7 @@ var init_scan_duplicates = __esm({
 });
 
 // plugins/teamrig/dist/setup/scan-settings.js
-import { join as join162 } from "node:path";
+import { join as join163 } from "node:path";
 function wideFindings(plan2) {
   const removed3 = countOf3(plan2.trim.removed);
   return removed3 === 0 ? [] : [{ kind: "wide-allow", path: plan2.file.path, what: `${removed3} allow rule(s) approve a whole tool or hold a credential: ${formatCounts(plan2.trim.removed)}` }];
@@ -142102,7 +142666,7 @@ async function bypassFileFindings(permissions, files2, places) {
   for (const place of bypass.places) {
     const folder = place.folder(places.userHome, places.project);
     for (const name of (await files2.list(folder)).filter((one) => place.holds(one)).sort()) {
-      const path = join162(folder, name);
+      const path = join163(folder, name);
       const text2 = await files2.read(path);
       const setting = text2 === void 0 ? void 0 : bypass.read(text2);
       if (setting !== void 0)
@@ -142151,7 +142715,7 @@ var init_scan_settings = __esm({
 });
 
 // plugins/teamrig/dist/setup/scan-plugin-hooks.js
-import { join as join163 } from "node:path";
+import { join as join164 } from "node:path";
 async function jsonAt(files2, path) {
   const text2 = await files2.read(path);
   return text2 === void 0 ? void 0 : jsonObjectOf(text2);
@@ -142175,16 +142739,16 @@ function namedFiles(hooks2) {
   return Array.isArray(hooks2) ? hooks2.filter((path) => typeof path === "string") : [];
 }
 async function hooksSources(files2, installPath) {
-  const manifestPath = join163(installPath, ".claude-plugin", "plugin.json");
+  const manifestPath = join164(installPath, ".claude-plugin", "plugin.json");
   const manifest = await jsonAt(files2, manifestPath);
-  const named5 = namedFiles(manifest?.["hooks"]).map((path) => join163(installPath, path));
-  const paths = [join163(installPath, "hooks", "hooks.json"), ...named5].filter((path, index, all) => all.findIndex((other) => samePath5(other, path)) === index);
+  const named5 = namedFiles(manifest?.["hooks"]).map((path) => join164(installPath, path));
+  const paths = [join164(installPath, "hooks", "hooks.json"), ...named5].filter((path, index, all) => all.findIndex((other) => samePath5(other, path)) === index);
   const read6 = await Promise.all(paths.map(async (path) => ({ path, settings: await jsonAt(files2, path) })));
   const sources = read6.flatMap(({ path, settings }) => settings === void 0 ? [] : [{ path, settings }]);
   return manifest !== void 0 && isRecord(manifest["hooks"]) ? [...sources, { path: manifestPath, settings: manifest }] : sources;
 }
 async function scanPluginHooks(files2, plugin, at2, hooks2, secrets) {
-  const text2 = await files2.read(join163(at2.claudeDir, "plugins", plugin.listFile));
+  const text2 = await files2.read(join164(at2.claudeDir, "plugins", plugin.listFile));
   const installs2 = (text2 === void 0 ? void 0 : plugin.installs(text2)) ?? [];
   const enabled = await enabledPlugins(files2, at2);
   const found2 = /* @__PURE__ */ new Map();
@@ -142795,7 +143359,7 @@ var init_parse2 = __esm({
 });
 
 // plugins/teamrig/dist/test-run/logs.js
-import { join as join164 } from "node:path";
+import { join as join165 } from "node:path";
 function prefixOf(session) {
   return session === null ? "test-" : `test-${session}-`;
 }
@@ -142814,7 +143378,7 @@ async function reserveLog(files2, dir, session, firstText2) {
   const prefix = prefixOf(session);
   const [newest2 = 0] = await runNumbers(files2, dir, prefix);
   for (let next = newest2 + 1; ; next += 1) {
-    const path = join164(dir, `${prefix}${next}${SUFFIX3}`);
+    const path = join165(dir, `${prefix}${next}${SUFFIX3}`);
     if (await files2.createExclusive(path, firstText2)) {
       return path;
     }
@@ -142823,7 +143387,7 @@ async function reserveLog(files2, dir, session, firstText2) {
 async function pruneLogs(files2, dir, session, keep3 = KEPT_LOGS) {
   const prefix = prefixOf(session);
   for (const old of (await runNumbers(files2, dir, prefix)).slice(keep3)) {
-    await files2.remove(join164(dir, `${prefix}${old}${SUFFIX3}`));
+    await files2.remove(join165(dir, `${prefix}${old}${SUFFIX3}`));
   }
 }
 function endLine(end2) {
@@ -143183,7 +143747,8 @@ function queueView(input) {
   function runningOf(share, lane, aside2) {
     const { step, started: started2 } = stepOf3(share);
     const startedAt2 = started2?.startedAt ?? share.acquiredAt;
-    const minutes2 = share.request?.maxRunMinutes;
+    const asked = share.request?.maxRunMinutes;
+    const minutes2 = asked === void 0 ? void 0 : started2?.maxRunMinutes ?? asked;
     const limit = minutes2 === void 0 ? Number.NaN : Date.parse(startedAt2) + minutes2 * 6e4 + awayOf2(share, aside2);
     return {
       ...step,
@@ -143230,253 +143795,6 @@ var init_queue_view = __esm({
     ESTIMATE_MIN_RUNS = 3;
     LOG_TAIL_BYTES = 4096;
     REFUSAL_VIEW = { timedOut: "timed-out", withdrawn: "withdrawn", stopped: "stopped", refused: "refused" };
-  }
-});
-
-// plugins/teamrig/dist/delivery/follow-waits.js
-import { join as join165 } from "node:path";
-function isTime7(value) {
-  return typeof value === "string" && !Number.isNaN(Date.parse(value));
-}
-function isWaitingOn2(value) {
-  return value === void 0 || isRecord(value) && typeof value["text"] === "string" && isTime7(value["since"]);
-}
-function isFollowWaiter(value) {
-  return isRecord(value) && typeof value["id"] === "string" && typeof value["pid"] === "number" && typeof value["session"] === "string" && typeof value["purpose"] === "string" && isTime7(value["arrivedAt"]) && isStringArray(value["follows"]) && isWaitingOn2(value["waitingOn"]);
-}
-function parseWaiter2(text2) {
-  if (text2 === void 0) {
-    return void 0;
-  }
-  try {
-    const value = JSON.parse(text2);
-    return isFollowWaiter(value) ? value : void 0;
-  } catch {
-    return void 0;
-  }
-}
-async function waitForFollows(waits, ports, request2, hooks2) {
-  let readiness = await hooks2.look();
-  if (readiness.kind !== "wait") {
-    return readiness.kind === "go" ? { kind: "go" } : { kind: "refused", reason: readiness.reason };
-  }
-  const { clock, sleep: sleep3 } = ports;
-  const start3 = clock.now();
-  const waiter = await waits.join(request2);
-  let told7;
-  let alerted = false;
-  try {
-    for (; ; ) {
-      if (readiness.kind === "go") {
-        return await waits.leave(waiter.id) ? { kind: "go" } : { kind: "withdrawn" };
-      }
-      if (readiness.kind === "refuse") {
-        return { kind: "refused", reason: readiness.reason };
-      }
-      if (readiness.reason !== told7) {
-        told7 = readiness.reason;
-        hooks2.onWait({ cause: "after", text: readiness.reason });
-        if (!await waits.tell(waiter, readiness.reason)) {
-          return { kind: "withdrawn" };
-        }
-      }
-      const waited = clock.now() - start3;
-      if (!alerted && waited >= request2.alertAfterMs) {
-        alerted = true;
-        await hooks2.alert(readiness.reason, waited);
-      }
-      await sleep3(request2.pollMs);
-      hooks2.stop?.throwIfAborted();
-      if (!await waits.holds(waiter.id)) {
-        return { kind: "withdrawn" };
-      }
-      readiness = await hooks2.look();
-    }
-  } finally {
-    await waits.leave(waiter.id);
-  }
-}
-var RECORD_NAME, FollowWaits;
-var init_follow_waits = __esm({
-  "plugins/teamrig/dist/delivery/follow-waits.js"() {
-    "use strict";
-    init_guards();
-    RECORD_NAME = /^[A-Za-z0-9-]+\.json$/;
-    FollowWaits = class {
-      dir;
-      ports;
-      constructor(lockPath, ports) {
-        this.dir = `${lockPath}.after`;
-        this.ports = ports;
-      }
-      pathOf(id) {
-        return join165(this.dir, `${id}.json`);
-      }
-      /** Records this process's step as waiting on `follows`. */
-      async join(step) {
-        const waiter = { id: this.ports.newId(), pid: this.ports.pid, ...step };
-        await this.ports.files.makeFolder(this.dir);
-        await this.ports.files.write(this.pathOf(waiter.id), JSON.stringify(waiter));
-        return waiter;
-      }
-      /** Says in its record what the step waits on now; false when the record is gone (withdrawn), which it does not write back. */
-      async tell(waiter, text2) {
-        if (!await this.holds(waiter.id)) {
-          return false;
-        }
-        const waitingOn = { text: text2, since: new Date(this.ports.clock.now()).toISOString() };
-        await this.ports.files.write(this.pathOf(waiter.id), JSON.stringify({ ...waiter, waitingOn }));
-        return true;
-      }
-      /** Whether the step's record is still there: false once it was withdrawn. */
-      async holds(id) {
-        return await this.ports.files.read(this.pathOf(id)) !== void 0;
-      }
-      /** Removes the step's record; false when it was already gone, as a withdrawn step's is. */
-      async leave(id) {
-        return this.ports.files.remove(this.pathOf(id));
-      }
-      /** The live waiting steps, first queued first; a record whose process is gone, or unreadable, is left out. */
-      async list() {
-        const names2 = (await this.ports.files.list(this.dir)).filter((name) => RECORD_NAME.test(name));
-        const waiters = [];
-        for (const name of names2) {
-          const waiter = parseWaiter2(await this.ports.files.read(join165(this.dir, name)));
-          if (waiter !== void 0 && this.ports.alive(waiter.pid)) {
-            waiters.push(waiter);
-          }
-        }
-        return waiters.sort((a, b) => Date.parse(a.arrivedAt) - Date.parse(b.arrivedAt));
-      }
-      /** Withdraws the waiting steps of `session` that `chosen` picks: removes each record, so it stops at its next look. Those removed. */
-      async withdraw(session, chosen) {
-        const done2 = [];
-        for (const waiter of await this.list()) {
-          if (waiter.session === session && chosen(waiter) && await this.leave(waiter.id)) {
-            done2.push(waiter);
-          }
-        }
-        return done2;
-      }
-    };
-  }
-});
-
-// plugins/teamrig/dist/cli/delivery-ports.js
-function logLineOf(runtime, zone) {
-  return (text2) => runtime.out.stdout(`${zone.second(new Date(runtime.clock.now()))} ${text2}`);
-}
-function hostLockOf3(runtime, path, queue2, headroom, admission, zone, requests) {
-  const tabs = new TabHolds(tabHoldsDir(path), runtime);
-  const memory = new MemoryGate(runtime.memory, runtime.sleep, { floorMb: queue2.memoryFloorMb, heavyReserveMb: queue2.heavyReserveMb, commitMaxPct: headroom.commitMaxPct }, () => tabs.live());
-  const cpu = new CpuGate(runtime.cpu, runtime.sleep, queue2);
-  return lockAt(runtime, path, queue2.lockTtlMinutes * MINUTE_MS10, zone, { memory, cpu, admission, ...requests === void 0 ? {} : { requests } });
-}
-function admissionRulesOf(queue2, focus) {
-  return {
-    mode: queue2.admission,
-    agingMinutes: queue2.agingMinutes,
-    memoryPassMinutes: queue2.memoryPassMinutes,
-    perSessionRunning: queue2.perSessionRunning,
-    maxHeavyParallel: queue2.maxHeavyParallel,
-    maxSmallParallel: queue2.maxSmallParallel,
-    defaultClass: focus.defaultClass
-  };
-}
-function teamAdmissionOf(config, reload) {
-  let last = admissionRulesOf(config.delivery.queue, config.priorities);
-  return {
-    async rules() {
-      const read6 = await reload();
-      if (read6 !== void 0) {
-        last = admissionRulesOf(read6.delivery.queue, read6.priorities);
-      }
-      return last;
-    }
-  };
-}
-function freezesLockOf(runtime, path, zone) {
-  return lockAt(runtime, path, FREEZES_LOCK_TTL_MS, zone, {});
-}
-function pipelineFreezesLockOf(runtime, path, zone) {
-  return lockAt(runtime, path, PIPELINE_FREEZES_LOCK_TTL_MS, zone, {});
-}
-function followWaitsOf(runtime, lockPath) {
-  return new FollowWaits(lockPath, {
-    files: runtime.files,
-    clock: runtime.clock,
-    pid: runtime.pid,
-    alive: (pid) => runtime.sessionProcesses.alive(pid),
-    newId: () => runtime.newId()
-  });
-}
-function lockAt(runtime, path, ttlMs, zone, gates) {
-  return new HostLock(path, ttlMs, {
-    files: runtime.files,
-    clock: runtime.clock,
-    sleep: runtime.sleep,
-    pid: runtime.pid,
-    alive: (pid) => runtime.sessionProcesses.alive(pid),
-    newId: () => runtime.newId(),
-    zone,
-    ...gates
-  });
-}
-function nextResetFrom(runtime, budget2, snapshotDir) {
-  return async (nowMs) => {
-    const fromStatus = weekUseAt(await readFolderWeek(runtime.files, snapshotDir, nowMs), nowMs)?.resetsAt;
-    const at2 = resolveReset(nowMs, fromStatus, budget2.reset);
-    if (at2 === void 0) {
-      return void 0;
-    }
-    return { at: at2, source: at2 === fromStatus ? "status line" : "budget.reset config" };
-  };
-}
-var MINUTE_MS10;
-var init_delivery_ports = __esm({
-  "plugins/teamrig/dist/cli/delivery-ports.js"() {
-    "use strict";
-    init_pace();
-    init_snapshot2();
-    init_week_summary();
-    init_cpu();
-    init_follow_waits();
-    init_freeze_store();
-    init_host_lock();
-    init_memory_gate();
-    init_pipeline_freezes();
-    init_tab_holds();
-    MINUTE_MS10 = 6e4;
-  }
-});
-
-// plugins/teamrig/dist/cli/line-admission.js
-async function lineConfigOf(runtime, kit2) {
-  const own = await reloadTeamConfig(runtime, kit2);
-  if (own.status !== "loaded") {
-    return void 0;
-  }
-  const above = await teamsAboveOf(runtime, { kit: kit2, config: own.config });
-  if (above === void 0) {
-    return void 0;
-  }
-  const root = above.at(-1);
-  if (root === void 0) {
-    return own.config;
-  }
-  const sharesRootLock = hostLockOf(own.config.delivery.queue, kit2.paths) === hostLockOf(root.config.delivery.queue, root.kit.paths);
-  return sharesRootLock ? root.config : own.config;
-}
-function lineAdmissionOf(runtime, kit2, config) {
-  return teamAdmissionOf(config, () => lineConfigOf(runtime, kit2));
-}
-var init_line_admission = __esm({
-  "plugins/teamrig/dist/cli/line-admission.js"() {
-    "use strict";
-    init_places();
-    init_delivery_ports();
-    init_kit();
-    init_root_team();
   }
 });
 
@@ -143616,6 +143934,45 @@ var init_push_pass = __esm({
     PRE_PUSH_MAX_WAIT_MS = 6e4;
     PASS_KEPT_MS = 24 * 60 * 6e4;
     PASS_FILE = /^[0-9a-f]+-[0-9a-f]{16}\.json$/;
+  }
+});
+
+// plugins/teamrig/dist/core/cpu-workers.js
+function cpuWorkersOf(env) {
+  const text2 = env[ENV.cpuWorkers];
+  return text2 !== void 0 && WORKER_COUNT.test(text2) ? Number(text2) : void 0;
+}
+var WORKER_COUNT;
+var init_cpu_workers = __esm({
+  "plugins/teamrig/dist/core/cpu-workers.js"() {
+    "use strict";
+    init_home();
+    WORKER_COUNT = /^[1-9]\d*$/;
+  }
+});
+
+// plugins/teamrig/dist/delivery/cpu-fit.js
+function runLimitOf(baseMinutes, taken2, now) {
+  const { fit, lock } = taken2;
+  if (fit === void 0) {
+    return { minutes: baseMinutes, mark: {} };
+  }
+  const left = (Date.parse(lock.expiresAt) - now) / MINUTE_MS12 - QUEUE_TTL_MARGIN_MINUTES;
+  const minutes2 = Math.max(baseMinutes, Math.floor(Math.min(baseMinutes * fit.stretch, left)));
+  return { minutes: minutes2, mark: { fitted: { cpuWorkers: fit.workers, maxRunMinutes: minutes2 } } };
+}
+function nestedRunMinutes(baseMinutes, env, cores) {
+  const workers = cpuWorkersOf(env);
+  return workers === void 0 || workers >= cores ? baseMinutes : Math.floor(baseMinutes * fitOfWorkers(workers, cores).stretch);
+}
+var MINUTE_MS12;
+var init_cpu_fit = __esm({
+  "plugins/teamrig/dist/delivery/cpu-fit.js"() {
+    "use strict";
+    init_defaults();
+    init_cpu_workers();
+    init_cpu();
+    MINUTE_MS12 = 6e4;
   }
 });
 
@@ -144869,6 +145226,10 @@ async function dependencyHold(git, top, onto, repo) {
   }
   return `deps changed (${touches3.join(", ")}): delivery.repos.${repo}.dependencyGate holds a dependency change, since merging it changes, unreviewed, the node_modules every worktree links to; set delivery.repos.${repo}.dependencyCheck to the check that clears one, or push it and install by hand`;
 }
+function fittedStep(setup2, ports, taking, what) {
+  const limit = runLimitOf(setup2.delivery.queue.maxRunMinutes, taking, ports.clock.now());
+  return { mark: { ...taking.markOf(what), ...limit.mark }, timeoutMs: limit.minutes * MINUTE_MS13 };
+}
 async function dependencyCheckRefusal(setup2, ports, plan2, taking, base) {
   const { top, branch, defaultBranch, repo } = plan2;
   const argv = repo.config.dependencyCheck;
@@ -144884,13 +145245,14 @@ async function dependencyCheckRefusal(setup2, ports, plan2, taking, base) {
   }
   const changed2 = `deps changed (${touches3.join(", ")})`;
   ports.say(`${changed2}: dependency check ${argv.join(" ")}`);
-  const end2 = await recordQueuedStep(ports, setup2, taking.markOf(`merge ${repo.name}: dependency check of ${branch}`), () => runDependencyCheck(ports, {
+  const { mark, timeoutMs } = fittedStep(setup2, ports, taking, `merge ${repo.name}: dependency check of ${branch}`);
+  const end2 = await recordQueuedStep(ports, setup2, mark, () => runDependencyCheck(ports, {
     argv,
     cwd: top,
     baseline: ports.git.fileAt(top, base, LOCKFILE),
     folder: dirname39(setup2.places.ledger),
-    env: underLock2(gitEnvironment(ports.env), taking.lock),
-    timeoutMs: setup2.delivery.queue.maxRunMinutes * MINUTE_MS11,
+    env: underLock2(gitEnvironment(ports.env), taking.lock, taking.fit),
+    timeoutMs,
     onLine: (line) => ports.say(`  ${shownLine2(ports.scanner, line)}`)
   }), hookExitCode);
   if (succeeded(end2)) {
@@ -144927,15 +145289,18 @@ function reviewGatePorts(setup2, ports, plan2, taking) {
     clock: ports.clock,
     taskOf: (id) => ports.taskOf(id),
     say: (text2) => ports.say(text2),
-    runCheck: (argv, base) => recordQueuedStep(ports, setup2, taking.markOf(`merge ${repo.name}: review check of ${branch}`), () => runReviewCheck(ports.hooks, {
-      argv,
-      cwd: top,
-      base,
-      env: underLock2(gitEnvironment(ports.env), taking.lock),
-      timeoutMs: setup2.delivery.queue.maxRunMinutes * MINUTE_MS11,
-      redact: (line) => shownLine2(ports.scanner, line),
-      onLine: (line) => ports.say(`  ${line}`)
-    }), checkExitCode)
+    runCheck: (argv, base) => {
+      const { mark, timeoutMs } = fittedStep(setup2, ports, taking, `merge ${repo.name}: review check of ${branch}`);
+      return recordQueuedStep(ports, setup2, mark, () => runReviewCheck(ports.hooks, {
+        argv,
+        cwd: top,
+        base,
+        env: underLock2(gitEnvironment(ports.env), taking.lock, taking.fit),
+        timeoutMs,
+        redact: (line) => shownLine2(ports.scanner, line),
+        onLine: (line) => ports.say(`  ${line}`)
+      }), checkExitCode);
+    }
   };
 }
 async function staleInstallRefusal(ports, top) {
@@ -145036,13 +145401,14 @@ async function mergeByPush(setup2, ports, plan2, taking) {
     }
     const startedAt2 = new Date(ports.clock.now()).toISOString();
     ports.say(`pushing ${branch} (${short5(head)}) to ${defaultBranch}; the pre-push hook runs now`);
+    const { mark, timeoutMs } = fittedStep(setup2, ports, taking, `merge ${repo.name}: push ${branch} to ${defaultBranch}`);
     const end2 = await runRecorded(ports, setup2, {
-      ...taking.markOf(`merge ${repo.name}: push ${branch} to ${defaultBranch}`),
+      ...mark,
       request: {
         command: commandLine2(["git", "push", "origin", `HEAD:refs/heads/${defaultBranch}`], ports.platform),
         cwd: top,
-        env: underLock2(withSshKeepalive(gitEnvironment(ports.env), git.sshCommand(top)), taking.lock),
-        timeoutMs: setup2.delivery.queue.maxRunMinutes * MINUTE_MS11
+        env: underLock2(withSshKeepalive(gitEnvironment(ports.env), git.sshCommand(top)), taking.lock, taking.fit),
+        timeoutMs
       }
     });
     const endedAt = new Date(ports.clock.now()).toISOString();
@@ -145112,11 +145478,12 @@ async function mergeByCommand(setup2, ports, plan2, taking, merging) {
   const command = argv.join(" ");
   ports.say(`merging ${branch} (${short5(head)}) into ${defaultBranch} through the merge command ${command} (checks: ${checks})`);
   let last;
-  const end2 = await recordQueuedStep(ports, setup2, taking.markOf(`merge ${repo.name}: merge ${branch} into ${defaultBranch}`), () => ports.hooks.run({
+  const { mark, timeoutMs } = fittedStep(setup2, ports, taking, `merge ${repo.name}: merge ${branch} into ${defaultBranch}`);
+  const end2 = await recordQueuedStep(ports, setup2, mark, () => ports.hooks.run({
     argv,
     cwd: top,
-    env: { ...underLock2(gitEnvironment(ports.env), taking.lock), [MERGE_ENV.branch]: branch, [MERGE_ENV.base]: defaultBranch, [MERGE_ENV.head]: head, [MERGE_ENV.checks]: checks, [ENV.session]: taking.session },
-    timeoutMs: setup2.delivery.queue.maxRunMinutes * MINUTE_MS11,
+    env: { ...underLock2(gitEnvironment(ports.env), taking.lock, taking.fit), [MERGE_ENV.branch]: branch, [MERGE_ENV.base]: defaultBranch, [MERGE_ENV.head]: head, [MERGE_ENV.checks]: checks, [ENV.session]: taking.session },
+    timeoutMs,
     onLine: (line) => {
       const shown8 = shownLine2(ports.scanner, line);
       ports.say(`  ${shown8}`);
@@ -145237,7 +145604,7 @@ async function mergeBranch(setup2, ports, request2) {
     session: request2.session,
     purpose: `merge ${repo.name}`,
     line,
-    maxWaitMs: wait2.maxMinutes * MINUTE_MS11,
+    maxWaitMs: wait2.maxMinutes * MINUTE_MS13,
     pollMs: wait2.pollSeconds * 1e3,
     zone: setup2.zone,
     onWait: sayingWaits(waits, ports.say),
@@ -145249,7 +145616,7 @@ async function mergeBranch(setup2, ports, request2) {
   }
   let outcome2;
   try {
-    outcome2 = await pushOrMerge(setup2, ports, plan2, { lock: clearance.lock, session: request2.session, markOf: marksOfTaking(owner, { ...waits.end(), ...startIdleOf(clearance) }) });
+    outcome2 = await pushOrMerge(setup2, ports, plan2, { lock: clearance.lock, session: request2.session, markOf: marksOfTaking(owner, { ...waits.end(), ...startIdleOf(clearance) }), fit: clearance.fit });
     if (outcome2.kind === "merged" && repo.config.merge !== void 0) {
       await removePendingMerge(ports.files, setup2.places, repo.name, plan2.branch);
     }
@@ -145295,7 +145662,7 @@ async function mergeBranch(setup2, ports, request2) {
   const how = outcome2.via === "push" ? `pushed ${outcome2.range} to ${defaultBranch}` : `merged ${outcome2.range} into ${defaultBranch} through the merge command`;
   return { kind: "done", summary: `${how}${deploys}` };
 }
-var MINUTE_MS11, PUSH_ATTEMPTS, MERGE_ENV, PROTECTED_BRANCHES;
+var MINUTE_MS13, PUSH_ATTEMPTS, MERGE_ENV, PROTECTED_BRANCHES;
 var init_merge = __esm({
   "plugins/teamrig/dist/merge/merge.js"() {
     "use strict";
@@ -145304,6 +145671,7 @@ var init_merge = __esm({
     init_host_lock();
     init_ledger();
     init_process_request();
+    init_cpu_fit();
     init_cpu();
     init_recorded_step();
     init_wait_log();
@@ -145329,7 +145697,7 @@ var init_merge = __esm({
     init_pending_merges();
     init_review_check();
     init_review_gate_step();
-    MINUTE_MS11 = 6e4;
+    MINUTE_MS13 = 6e4;
     PUSH_ATTEMPTS = 3;
     MERGE_ENV = { branch: "TEAMRIG_MERGE_BRANCH", base: "TEAMRIG_MERGE_BASE", head: "TEAMRIG_MERGE_HEAD", checks: "TEAMRIG_MERGE_CHECKS" };
     PROTECTED_BRANCHES = ["main", "master"];
@@ -145598,7 +145966,7 @@ async function refuseUnstartable(runtime, gate, inLine) {
 async function alertFollowWait(runtime, context, wait2) {
   const { kit: kit2, config, say } = context;
   const lead = config.roles.lead;
-  const waited = minutesText(Math.round(wait2.waitedMs / MINUTE_MS12));
+  const waited = minutesText(Math.round(wait2.waitedMs / MINUTE_MS14));
   const text2 = `${wait2.session}'s queued ${wait2.what} has waited ${waited} on the tasks it follows (${wait2.reason}); it waits on, holding no place in line; teamrig withdraw --session ${wait2.session} --what "${wait2.what}" stops it`;
   say(`told ${lead}: it has waited ${waited} on the tasks it follows`);
   const problem = await postUrgentLine(runtime, kit2, config, { to: lead, from: wait2.session, text: text2 });
@@ -145730,11 +146098,12 @@ async function sessionOf6(args, runtime, kit2, roster, parent) {
   return found2;
 }
 async function runUnderParent(runtime, say, parent, step) {
-  const { what, words, maxRunMinutes, watching, env } = step;
+  const { what, words, watching, env } = step;
+  const maxRunMinutes = nestedRunMinutes(step.maxRunMinutes, env, runtime.cpu.cores());
   say(`${STEP_RUNNING}${what} under the host lock of ${parent} (killed after ${minutesText(maxRunMinutes)})`);
   await step.reporting.started();
-  const end2 = await runStoppable(runtime, watching, (stop2) => runtime.steps.run({ command: commandLine2(words, runtime.platform), cwd: runtime.cwd, env, timeoutMs: maxRunMinutes * MINUTE_MS12, stop: stop2 }));
-  return report3(runtime, say, end2, step);
+  const end2 = await runStoppable(runtime, watching, (stop2) => runtime.steps.run({ command: commandLine2(words, runtime.platform), cwd: runtime.cwd, env, timeoutMs: maxRunMinutes * MINUTE_MS14, stop: stop2 }));
+  return report3(runtime, say, end2, { ...step, maxRunMinutes });
 }
 function handsOver(watching, prePush) {
   return !prePush && watching.tabAlive() && !startedByGit(watching.starters);
@@ -145792,7 +146161,7 @@ async function afterPrePush(runtime, prePush, what, code, waitedMs) {
     return code;
   }
   const next = passed3 === void 0 ? `no pass was recorded, as ${noPassText(prePush.before, after)}: commit, then push again` : "push again: it reuses this pass";
-  throw new RefusedError(`push declined: its checks waited ${minutesText(Math.round(waitedMs / MINUTE_MS12))} for the host lock, long enough for its connection to close; ${next}`);
+  throw new RefusedError(`push declined: its checks waited ${minutesText(Math.round(waitedMs / MINUTE_MS14))} for the host lock, long enough for its connection to close; ${next}`);
 }
 async function refuseStaleInstall(runtime, kind, folder, say) {
   if (!INSTALL_KINDS.has(kind)) {
@@ -145911,7 +146280,7 @@ async function queue(args, runtime) {
     const own = line.task === void 0 ? void 0 : (await register.read()).state.tasks.get(line.task);
     const follows = followsOf(afterFlag, request2.kind, own, delivery.queue.waitOnAfter);
     if (follows.length > 0) {
-      const followed = await unlessStopped(watching.stop, waitForFollows(followWaitsOf(runtime, places.hostLock), runtime, { session, purpose: `heavy: ${what}`, follows, arrivedAt: new Date(arrivedAt).toISOString(), pollMs: delivery.wait.pollSeconds * 1e3, alertAfterMs: delivery.queue.afterAlertMinutes * MINUTE_MS12 }, {
+      const followed = await unlessStopped(watching.stop, waitForFollows(followWaitsOf(runtime, places.hostLock), runtime, { session, purpose: `heavy: ${what}`, follows, arrivedAt: new Date(arrivedAt).toISOString(), pollMs: delivery.wait.pollSeconds * 1e3, alertAfterMs: delivery.queue.afterAlertMinutes * MINUTE_MS14 }, {
         look: followLookOf({ files: runtime.files, register, ledger: places.ledger, merges: places.merges, team: kit2.paths.team }, line.task, follows),
         onWait: (told7) => {
           waits.tell(told7);
@@ -145938,7 +146307,7 @@ async function queue(args, runtime) {
       session,
       // The purpose is what withdraw's list and other steps' wait lines show, so it names the step's real weight (#1511).
       `${small ? "small" : "heavy"}: ${what}`,
-      delivery.queue.waitMinutes * MINUTE_MS12,
+      delivery.queue.waitMinutes * MINUTE_MS14,
       delivery.wait.pollSeconds * 1e3,
       (holder, ahead, arrivedAfter) => {
         const text2 = `${waiting}: ${waitText2(holder, ahead, zone, arrivedAfter)}`;
@@ -145981,13 +146350,17 @@ async function queue(args, runtime) {
         say(LIGHT_TEXT);
       }
       const tree = runTree(runtime, say, folder, startTree);
-      say(`${STEP_RUNNING}${what} (killed after ${minutesText(maxRunMinutes)})`);
+      const limit = runLimitOf(maxRunMinutes, taking, runtime.clock.now());
+      if (limit.mark.fitted !== void 0) {
+        say(`few cores are idle: ${ENV.cpuWorkers}=${limit.mark.fitted.cpuWorkers} asks it to run that many processes at once`);
+      }
+      say(`${STEP_RUNNING}${what} (killed after ${minutesText(limit.minutes)})`);
       await reporting.started();
       const awayMs = () => lock.awayMs(taking.lock.id);
-      const asked = { command: commandLine2(words, runtime.platform), cwd: runtime.cwd, env: { ...underLock2(step.env, taking.lock), [ENV.stepStatus]: lock.statusPathOf(taking.lock.id) }, timeoutMs: maxRunMinutes * MINUTE_MS12, awayMs };
-      const mark = { ...owner, id: taking.lock.id, what, ...waited, ...startIdleOf(taking), ...taking.sharing === void 0 || taking.sharing.heavy ? {} : { shared: true }, ranIn: treeFieldsOf(folder, tree) };
+      const asked = { command: commandLine2(words, runtime.platform), cwd: runtime.cwd, env: { ...underLock2(step.env, taking.lock, taking.fit), [ENV.stepStatus]: lock.statusPathOf(taking.lock.id) }, timeoutMs: limit.minutes * MINUTE_MS14, awayMs };
+      const mark = { ...owner, id: taking.lock.id, what, ...waited, ...startIdleOf(taking), ...limit.mark, ...taking.sharing === void 0 || taking.sharing.heavy ? {} : { shared: true }, ranIn: treeFieldsOf(folder, tree) };
       const end2 = await runStoppable(runtime, watching, (stop2) => runRecorded(runtime, { places, delivery, opened: (start4) => reporting.opened({ ledger: places.ledger, start: start4 }) }, { ...mark, request: { ...asked, stop: stop2 } }));
-      const code = await report3(runtime, say, end2, step);
+      const code = await report3(runtime, say, end2, { ...step, maxRunMinutes: limit.minutes });
       return prePush === void 0 ? code : await afterPrePush(runtime, prePush, what, code, waitedMs);
     } finally {
       await lock.release(taking.lock);
@@ -145999,7 +146372,7 @@ async function queue(args, runtime) {
     watching.close();
   }
 }
-var MINUTE_MS12, STEP_RUNNING, LIGHT_TEXT, DETACHED_RUNNERS, INSTALL_KINDS;
+var MINUTE_MS14, STEP_RUNNING, LIGHT_TEXT, DETACHED_RUNNERS, INSTALL_KINDS;
 var init_queue = __esm({
   "plugins/teamrig/dist/cli/commands/queue.js"() {
     "use strict";
@@ -146013,6 +146386,7 @@ var init_queue = __esm({
     init_queue_json();
     init_push_pass();
     init_process_request();
+    init_cpu_fit();
     init_cpu();
     init_recorded_step();
     init_run_tree();
@@ -146054,7 +146428,7 @@ var init_queue = __esm({
     init_linked_install();
     init_detached_run();
     init_hook_input2();
-    MINUTE_MS12 = 6e4;
+    MINUTE_MS14 = 6e4;
     STEP_RUNNING = "running: ";
     LIGHT_TEXT = "runs holding no host share (--light): its command takes the whole host back with teamrig step-back before local work";
     DETACHED_RUNNERS = {
@@ -146535,6 +146909,7 @@ var ESC4, OverlayTerminal;
 var init_overlay_terminal = __esm({
   "plugins/teamrig/dist/overlay/overlay-terminal.js"() {
     "use strict";
+    init_guards();
     init_box();
     init_key_scanner();
     init_pass_through();
@@ -146576,7 +146951,7 @@ var init_overlay_terminal = __esm({
           this.screen.resize(this.terminal.size());
           listener();
           if (this.shown) {
-            void this.drawOver(this.turn);
+            this.guard(this.turn, this.drawOver(this.turn));
           }
         });
       }
@@ -146611,7 +146986,7 @@ var init_overlay_terminal = __esm({
         if (this.shown) {
           const typed = typedText(data);
           if (pressed || typed === ESC4) {
-            void this.close();
+            this.guard(this.turn, this.close());
             return;
           }
           this.band?.press(typed);
@@ -146619,17 +146994,21 @@ var init_overlay_terminal = __esm({
         }
         for (const part of parts2) {
           if (part.kind === "key") {
-            void this.open();
+            this.open();
             return;
           }
           listener(part.text);
         }
       }
-      async open() {
+      open() {
         this.shown = true;
         this.turn += 1;
         const turn = this.turn;
         this.content = null;
+        this.guard(turn, this.load(turn));
+      }
+      /** Reads what the view shows and draws it over the screen. */
+      async load(turn) {
         const [content] = await Promise.all([this.options.view.read(), this.band?.refresh()]);
         this.content = content;
         await this.drawOver(turn);
@@ -146651,15 +147030,48 @@ var init_overlay_terminal = __esm({
         if (turn !== this.turn || !this.shown || this.disposed || content === null) {
           return;
         }
+        this.paint(content);
+      }
+      /** Draws the model's screen with `content` over it. */
+      paint(content) {
         const footer = `Esc or ${this.options.key.name} closes`;
         const band = this.band?.line();
         const box = band === void 0 ? { ...content, footer } : { ...content, band, footer };
         this.terminal.write(this.screen.redraw() + drawBox(box, this.terminal.size()));
       }
+      /**
+       * Runs `work` of `turn` so its failure never leaves as an unhandled rejection: nothing of `teamrig run` catches
+       * one, so it would end the run and the AI CLI in its pty with it (T6810). A failure is told in the view instead.
+       */
+      guard(turn, work) {
+        work.catch((error) => this.failed(turn, error));
+      }
+      /**
+       * The view of `turn` failed to read or draw: while it still shows, it shows why instead; when even that cannot be
+       * drawn, the view closes, so what the person types reaches the AI CLI again. A failure after a close or a newer open
+       * draws nothing over what shows now.
+       */
+      async failed(turn, error) {
+        await this.settled();
+        if (turn !== this.turn || !this.shown || this.disposed) {
+          return;
+        }
+        const title = this.content?.title ?? "teamrig";
+        this.content = { title, sections: [], notice: `the task view failed: ${errorMessage(error)}` };
+        try {
+          this.paint(this.content);
+        } catch {
+          this.shown = false;
+          try {
+            this.terminal.write(this.screen.redraw());
+          } catch {
+          }
+        }
+      }
       /** The band changed after an Update or Dismiss: drawn again while the view shows, kept for the next open otherwise. */
       bandChanged() {
         if (this.shown && !this.disposed) {
-          void this.drawOver(this.turn);
+          this.guard(this.turn, this.drawOver(this.turn));
         }
       }
       /** Waits until the model holds every byte written so far, writes that came while waiting included. */
@@ -147017,6 +147429,774 @@ var init_overlay_install = __esm({
   }
 });
 
+// plugins/teamrig/dist/outside-text/install-names.js
+function forms(registry, names2, ...subs) {
+  return subs.map((sub) => ({ sub: sub === "" ? [] : sub.split(" "), registry, names: names2 }));
+}
+function creators(...subs) {
+  return subs.map((sub) => ({ sub: [sub], registry: "npm", names: "first", creates: true }));
+}
+function openEnd({ text: text2, code }) {
+  if (text2.endsWith("\\")) {
+    return text2.slice(0, -1);
+  }
+  return code && /\|\s*$/u.test(text2.slice(-PIPE_END_WIDTH)) ? text2 : void 0;
+}
+function joinedLines(text2) {
+  const joined6 = [];
+  for (const line of pageLines(text2)) {
+    const last = joined6.at(-1);
+    const open5 = last === void 0 || last.code !== line.code ? void 0 : openEnd(last);
+    if (open5 !== void 0) {
+      joined6[joined6.length - 1] = { text: `${open5} ${line.text}`, code: line.code };
+    } else {
+      joined6.push(line);
+    }
+  }
+  return joined6;
+}
+function stretchesOf(line) {
+  if (line.code) {
+    return [line];
+  }
+  const found2 = [];
+  let from = 0;
+  for (const match of line.text.matchAll(INLINE_CODE)) {
+    found2.push({ text: line.text.slice(from, match.index), code: false }, { text: match[2] ?? "", code: true });
+    from = match.index + match[0].length;
+  }
+  return [...found2, { text: line.text.slice(from), code: false }];
+}
+function bareWord(word) {
+  return word.replace(/^["'`([*]+/u, "").replace(WORD_END, "");
+}
+function programOf7(word) {
+  return bareWord(word).replace(/^.*[\\/]/u, "").replace(/\.(?:exe|cmd|ps1)$/iu, "").toLowerCase();
+}
+function commandWords4(words) {
+  const plain3 = [];
+  const packages = [];
+  const links = [];
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index] ?? "";
+    if (/^\d?[<>]/u.test(word)) {
+      break;
+    }
+    const [option = "", value] = word.split("=", 2);
+    if (!word.startsWith("-")) {
+      plain3.push(word);
+      continue;
+    }
+    const takesNext = value === void 0 && (PACKAGE_OPTIONS.has(option) || VALUED_OPTIONS.has(option));
+    const held3 = value ?? (takesNext ? words[index + 1] ?? "" : "");
+    index += takesNext ? 1 : 0;
+    if (PACKAGE_OPTIONS.has(option)) {
+      packages.push(held3);
+    } else if (LINKED.test(held3)) {
+      links.push(held3);
+    }
+  }
+  return { plain: plain3, packages, links };
+}
+function untilSentence(words) {
+  const names2 = [];
+  for (const word of words) {
+    if (SENTENCE_WORDS.has(bareWord(word).toLowerCase())) {
+      break;
+    }
+    names2.push(word);
+    if (/[.,;:!?)]$/u.test(word)) {
+      break;
+    }
+  }
+  return names2;
+}
+function createdName(name) {
+  const [scope = "", rest] = name.split("/", 2);
+  if (!name.startsWith("@")) {
+    return `create-${name}`;
+  }
+  return rest === void 0 ? `${scope}/create` : `${scope}/create-${rest}`;
+}
+function npmName(word, creates) {
+  const spec2 = word.replace(/^.*@npm:|^npm:/iu, "");
+  const name = creates && /^@[\w.~-]+$/u.test(spec2) ? spec2 : NPM_NAME.exec(spec2)?.[1];
+  if (name !== void 0) {
+    return { kind: "package", registry: "npm", name: (creates ? createdName(name) : name).toLowerCase() };
+  }
+  return repositoryName(spec2);
+}
+function repositoryName(word) {
+  const [, prefix = "", name] = REPOSITORY_NAME.exec(word) ?? [];
+  return name === void 0 ? void 0 : { kind: "repository", prefix: prefix.toLowerCase(), name: name.toLowerCase() };
+}
+function registryName(registry, name) {
+  const lower2 = name.toLowerCase();
+  return registry === "pypi" ? lower2.replace(/[-_.]+/gu, "-") : lower2;
+}
+function nameOf5(word, { registry, creates }) {
+  const bare5 = bareWord(word);
+  if (!/[a-z]/iu.test(bare5) || FILE_PATH.test(bare5) || LOCAL_SCHEME.test(bare5)) {
+    return void 0;
+  }
+  if (LINKED.test(bare5)) {
+    return { kind: "link", written: bare5 };
+  }
+  if (FILE_SUFFIX.test(bare5)) {
+    return void 0;
+  }
+  if (registry === "npm") {
+    return npmName(bare5, creates === true);
+  }
+  if (registry === "plugin" && bare5.includes("/")) {
+    return repositoryName(bare5);
+  }
+  const name = (registry === "go" ? GO_NAME : PLAIN_NAME2).exec(bare5)?.[1];
+  return name === void 0 ? void 0 : { kind: "package", registry, name: registryName(registry, name) };
+}
+function namedWords(words, names2, optionNamed) {
+  switch (names2) {
+    case "each":
+      return words;
+    case "first":
+      return optionNamed ? [] : words.slice(0, 1);
+    case "options":
+      return words.slice(0, 1).filter((word) => LINKED.test(word));
+  }
+}
+function namesAfter(words, programForms, code) {
+  const { plain: plain3, packages: optionPackages, links: optionLinks } = commandWords4(words);
+  const form = programForms.find(({ sub }) => sub.every((word, index) => bareWord(plain3[index] ?? "").toLowerCase() === word));
+  if (form === void 0) {
+    return [];
+  }
+  const rest = plain3.slice(form.sub.length);
+  const named5 = code ? rest : untilSentence(rest);
+  const [packages, links] = form.registry === "docker" ? [[], []] : [optionPackages, optionLinks];
+  return [...packages, ...links, ...namedWords(named5, form.names, packages.length > 0)].map((word) => nameOf5(word, form)).filter((name) => name !== void 0);
+}
+function installNamesIn(text2) {
+  return joinedLines(text2).flatMap(stretchesOf).flatMap(({ text: stretch, code }) => stretch.split(COMMAND_END).flatMap((command) => {
+    const words = command.split(/\s+/u).filter((word) => word !== "");
+    return words.flatMap((word, index) => {
+      const programForms = PROGRAMS2.get(programOf7(word));
+      return programForms === void 0 ? [] : namesAfter(words.slice(index + 1, index + 1 + COMMAND_WORDS), programForms, code);
+    });
+  }));
+}
+var PLUGIN_FORMS, PIP_FORMS, PROGRAMS2, PACKAGE_OPTIONS, VALUED_OPTIONS, SENTENCE_WORDS, COMMAND_WORDS, COMMAND_END, INLINE_CODE, PIPE_END_WIDTH, LOCAL_SCHEME, LINKED, FILE_SUFFIX, WORD_END, NPM_NAME, REPOSITORY_NAME, GO_NAME, PLAIN_NAME2;
+var init_install_names = __esm({
+  "plugins/teamrig/dist/outside-text/install-names.js"() {
+    "use strict";
+    init_runners();
+    init_installs2();
+    init_visible_code();
+    PLUGIN_FORMS = forms("plugin", "each", "install", "add", "marketplace add");
+    PIP_FORMS = forms("pypi", "each", "install", "download");
+    PROGRAMS2 = /* @__PURE__ */ new Map([
+      ["npm", [...forms("npm", "each", ...NPM_INSTALLS), ...forms("npm", "first", "exec", "x"), ...creators("create", "init", "innit")]],
+      ["npx", forms("npm", "first", "")],
+      ["pnpm", [...forms("npm", "each", "add", "install", "i"), ...forms("npm", "first", "dlx"), ...creators("create")]],
+      ["pnpx", forms("npm", "first", "")],
+      ["yarn", [...forms("npm", "each", "add", "global add"), ...forms("npm", "first", "dlx"), ...creators("create")]],
+      ["bun", [...forms("npm", "each", "add", "a", "install", "i"), ...forms("npm", "first", "x"), ...creators("create")]],
+      ["bunx", forms("npm", "first", "")],
+      ["pip", PIP_FORMS],
+      ["pip3", PIP_FORMS],
+      ["pipx", [...forms("pypi", "each", "install"), ...forms("pypi", "first", "run")]],
+      ["uv", [...forms("pypi", "each", "add", "tool install"), ...forms("pypi", "first", "tool run"), ...forms("pypi", "options", "run")]],
+      ["uvx", forms("pypi", "first", "")],
+      ["cargo", forms("crates", "each", "add", "install", "binstall")],
+      ["go", [...forms("go", "each", "get", "install"), ...forms("go", "first", "run")]],
+      ["gem", forms("rubygems", "each", "install")],
+      ["bundle", forms("rubygems", "each", "add")],
+      ["brew", forms("homebrew", "each", "install", "tap")],
+      ["docker", forms("docker", "first", "run", "pull")],
+      ["podman", forms("docker", "first", "run", "pull")],
+      ["plugin", PLUGIN_FORMS],
+      ["plugins", PLUGIN_FORMS],
+      ["extension", PLUGIN_FORMS],
+      ["extensions", PLUGIN_FORMS],
+      ["skill", PLUGIN_FORMS],
+      ["skills", PLUGIN_FORMS]
+    ]);
+    PACKAGE_OPTIONS = /* @__PURE__ */ new Set(["-p", "--package", "--from", "--with"]);
+    VALUED_OPTIONS = /* @__PURE__ */ new Set([
+      ...["--registry", "--prefix", "--tag", "--omit", "--include", "--filter", "--workspace", "-w", "--dir", "--cwd", "-C", "--cache", "--userconfig"],
+      ...["-r", "--requirement", "-c", "--constraint", "--index-url", "--extra-index-url", "--find-links", "--target", "-t", "--python"],
+      ...["--git", "--branch", "--rev", "--version", "--features", "--path", "--root", "--source"],
+      ...["-e", "--env", "--env-file", "-v", "--volume", "--mount", "--name", "--network", "--entrypoint", "--platform", "-u", "--user", "--scope"]
+    ]);
+    SENTENCE_WORDS = /* @__PURE__ */ new Set([
+      ...["a", "an", "the", "this", "that", "these", "it", "its", "your", "my", "our", "their", "any", "all", "some", "each", "every", "no", "not"],
+      ...["and", "or", "but", "so", "then", "if", "when", "while", "because", "as", "than", "which", "where", "what", "how", "also", "again", "first", "once", "twice", "now"],
+      ...["in", "on", "at", "to", "of", "for", "from", "with", "without", "by", "via", "into", "under", "over", "inside", "after", "before", "during", "through", "using", "instead"],
+      ...["is", "are", "was", "were", "be", "does", "did", "do", "has", "had", "have", "can", "cannot", "could", "will", "would", "should", "may", "might", "must", "just", "still", "never", "always", "only"],
+      ...["fails", "failed", "failing", "works", "worked", "hangs", "hung", "breaks", "broke", "crashes", "crashed", "errors", "error", "exits", "exited", "runs", "ran", "takes", "took", "gives", "gave", "prints", "says", "throws", "needs"],
+      ...["command", "commands", "step", "steps", "process", "script", "scripts", "package", "packages", "dependencies"]
+    ]);
+    COMMAND_WORDS = 60;
+    COMMAND_END = /&&|\|\|?|;|\s&(?=\s|$)|\s#\s/u;
+    INLINE_CODE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/gu;
+    PIPE_END_WIDTH = 20;
+    LOCAL_SCHEME = /^(?:file|link|workspace|portal):/iu;
+    LINKED = /:[\\/]{2}|^[\w.-]+@(?:[\w-]+\.)+[a-z]{2,}:/iu;
+    FILE_SUFFIX = /\.(?:tgz|tar|gz|zip|whl|gem|txt|toml|json|lock|ya?ml)$/iu;
+    WORD_END = /(?<!["'`)\]*.,;:!?])["'`)\]*.,;:!?]+$/u;
+    NPM_NAME = /^(@[\w.~-]+\/[\w.~-]+|[\w.~-]+)(?:@.*)?$/u;
+    REPOSITORY_NAME = /^(?:([a-z]+):)?([\w.-]+\/[\w.-]+?)(?:\.git)?(?:[#@].*)?$/iu;
+    GO_NAME = /^([\w-]+(?:\.[\w-]+)+(?:\/[\w.~-]+)+)(?:@.*)?$/u;
+    PLAIN_NAME2 = /^([\w.-]+(?:\/[\w.-]+)*)/u;
+  }
+});
+
+// plugins/teamrig/dist/outside-text/offers.js
+function shownName2(name) {
+  return name !== void 0 && SHOWN_NAME.test(name) ? name : void 0;
+}
+function linkPattern(sites) {
+  const hosts2 = [...sites.readers.keys()].map((host) => host.replaceAll(".", "\\."));
+  const bare5 = hosts2.length === 0 ? [] : [`(?<![\\w.-])(?:${hosts2.join("|")})(?::\\d+)?\\/${TAIL}`];
+  return new RegExp([...LINK_FORMS, ...bare5].join("|"), "giu");
+}
+function urlOf(written3) {
+  const address = `https://${written3.replace(SCHEME, "").replace(/^[\\/]+/u, "")}`;
+  return URL.canParse(address) ? new URL(address) : void 0;
+}
+function linksIn2(text2, pattern) {
+  return [...text2.matchAll(pattern)].flatMap((match) => {
+    const { scpHost, scpPath } = match.groups ?? {};
+    if (scpHost !== void 0 && scpPath !== void 0) {
+      return [urlOf(`${scpHost}/${scpPath}`)];
+    }
+    const marked = MARKED_START.test(text2.slice(Math.max(0, match.index - MARK_WIDTH), match.index));
+    const written3 = marked ? match[0] : match[0].replace(SENTENCE_END3, "");
+    return LOCAL_FILE_LINK.test(written3) ? [] : [urlOf(written3)];
+  });
+}
+function siteHost(url) {
+  return url.host.replace(/\.(?=$|:)/u, "").replace(/^www\./u, "");
+}
+function pathOf3(url) {
+  try {
+    return decodeURIComponent(url.pathname).split("/").filter((part) => part !== "");
+  } catch {
+    return void 0;
+  }
+}
+function siteNameOf(url, sites) {
+  const path = pathOf3(url);
+  return path === void 0 ? void 0 : sites.readers.get(siteHost(url))?.(path);
+}
+function unlessKnown(name, known) {
+  const isKnown = name.kind === "repository" ? known.repository(name.name) : known.package(name.registry, name.name);
+  return isKnown ? void 0 : name;
+}
+function linkOffer(url, sites, known) {
+  if (url === void 0) {
+    return { kind: "link", name: void 0 };
+  }
+  const host = siteHost(url);
+  if (LOOPBACK2.test(url.hostname)) {
+    return void 0;
+  }
+  const named5 = siteNameOf(url, sites);
+  if (named5 !== void 0) {
+    return unlessKnown(named5, known);
+  }
+  return known.link(url) ? void 0 : { kind: "link", name: host };
+}
+function installedName(name, sites) {
+  if (name.kind === "repository") {
+    const host = sites.shorthandHosts.get(name.prefix);
+    return { kind: "repository", name: host === void 0 ? `${name.prefix}:${name.name}` : `${host}/${name.name}` };
+  }
+  const url = name.registry === "go" ? urlOf(name.name) : void 0;
+  return (url === void 0 ? void 0 : siteNameOf(url, sites)) ?? name;
+}
+function shellWords(text2) {
+  return text2.split(WORD_GAP2).filter((word) => word !== "");
+}
+function startsRunner(part) {
+  const program = shellWords(part.slice(0, RUNNER_REACH)).find((word) => !word.startsWith("-") && !/^\w+=/u.test(word) && !PREFIX_PROGRAMS.has(programOf7(word)));
+  return program !== void 0 && RUNNER2.test(programOf7(program));
+}
+function runsDownload(line) {
+  const parts2 = line.split("|");
+  const download = parts2.findIndex((part) => DOWNLOADER.test(part));
+  if (download === -1) {
+    return false;
+  }
+  if (parts2.slice(download + 1).some(startsRunner)) {
+    return true;
+  }
+  const evaluated = line.search(POWERSHELL_EVAL);
+  if (evaluated !== -1 && DOWNLOADER.test(line.slice(evaluated))) {
+    return true;
+  }
+  const substituted = line.search(SUBSTITUTED_DOWNLOAD);
+  const before = substituted === -1 ? [] : shellWords(line.slice(Math.max(0, substituted - RUNNER_REACH), substituted));
+  return before.some((word) => SHELL_EVAL.has(word) || RUNNER2.test(programOf7(word)));
+}
+function offersPipedDownload(line, sites, known) {
+  if (!runsDownload(line)) {
+    return false;
+  }
+  const fetched = shellWords(line).filter((word) => !word.startsWith("-") && FETCHED.test(word));
+  return fetched.length === 0 || fetched.some((word) => linkOffer(urlOf(word), sites, known) !== void 0);
+}
+function keyOf6(offer) {
+  return JSON.stringify([offer.kind, "registry" in offer ? offer.registry : "", "name" in offer ? offer.name ?? "" : ""]);
+}
+function distinct2(offers) {
+  return [...new Map(offers.filter((offer) => offer !== void 0).map((offer) => [keyOf6(offer), offer])).values()];
+}
+function commandOfferReader(sites) {
+  const pattern = linkPattern(sites);
+  return (text2, known) => distinct2([
+    ...installNamesIn(text2).flatMap((name) => name.kind === "link" ? linksIn2(name.written, pattern).map((link2) => linkOffer(link2, sites, known)) : [unlessKnown(installedName(name, sites), known)]),
+    ...joinedLines(text2).some((line) => offersPipedDownload(line.text, sites, known)) ? [{ kind: "piped-download" }] : []
+  ]);
+}
+function offerReader(sites) {
+  const pattern = linkPattern(sites);
+  const commandOffersIn = commandOfferReader(sites);
+  return (text2, known) => distinct2([...linksIn2(text2, pattern).map((link2) => linkOffer(link2, sites, known)), ...commandOffersIn(text2, known)]);
+}
+var SHOWN_NAME, TAIL, LINK_FORMS, SCHEME, MARKED_START, MARK_WIDTH, SENTENCE_END3, LOCAL_FILE_LINK, LOOPBACK2, DOWNLOADER, SUBSTITUTED_DOWNLOAD, POWERSHELL_EVAL, RUNNER2, SHELL_EVAL, PREFIX_PROGRAMS, WORD_GAP2, RUNNER_REACH, FETCHED;
+var init_offers = __esm({
+  "plugins/teamrig/dist/outside-text/offers.js"() {
+    "use strict";
+    init_install_names();
+    SHOWN_NAME = /^[A-Za-z0-9@/._-]{1,80}$/u;
+    TAIL = "(?:\\[[\\da-f:.]{2,45}\\])?[^\\s<>\"'`)\\]|]+";
+    LINK_FORMS = [
+      `https?:[\\\\/]+${TAIL}`,
+      // Two letters at least, so a drive (`C:\\`) is no scheme.
+      `[a-z][a-z\\d+.-]{1,20}:[\\\\/]{2,}${TAIL}`,
+      // `git@host:owner/name`.
+      "(?<![\\w.-])[\\w.-]{1,64}@(?<scpHost>(?:[\\w-]+\\.)+[a-z]{2,}):(?<scpPath>[\\w.~/-]*\\/[\\w.~/-]+)",
+      // `//host/path` where Markdown or HTML holds a link's target.
+      `(?<=(?:[("'=<]|\\]:)\\s{0,9})[\\\\/]{2}(?=[\\w-]+\\.)${TAIL}`,
+      `(?<![\\w.-])www\\.(?=[\\w-]+\\.)${TAIL}`
+    ];
+    SCHEME = /^[a-z][a-z\d+.-]*:(?=[\\/])/iu;
+    MARKED_START = /(?:\]\(\s*|[<"'`=])$/u;
+    MARK_WIDTH = 12;
+    SENTENCE_END3 = /(?<![.,;:!?*])[.,;:!?*]+$/u;
+    LOCAL_FILE_LINK = /^file:[\\/]{3}/iu;
+    LOOPBACK2 = /^(?:(?:.+\.)?localhost|127\.\d+\.\d+\.\d+|\[::1\])$/u;
+    DOWNLOADER = /\b(?:curl|wget|aria2c|iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring)\b/iu;
+    SUBSTITUTED_DOWNLOAD = /[<$]\(\s*(?:curl|wget|aria2c)\b/iu;
+    POWERSHELL_EVAL = /\b(?:iex|invoke-expression)\b/iu;
+    RUNNER2 = /^(?:(?:ba|z|da|a|k|fi|c|tc)?sh|pwsh|powershell|cmd|iex|invoke-expression|python[\d.]*|node|bun|deno|perl|ruby|php)$/u;
+    SHELL_EVAL = /* @__PURE__ */ new Set(["source", "eval", "."]);
+    PREFIX_PROGRAMS = /* @__PURE__ */ new Set(["sudo", "doas", "env", "command", "exec", "nohup", "time"]);
+    WORD_GAP2 = /[\s;&<>()|"'`]+/u;
+    RUNNER_REACH = 200;
+    FETCHED = /:[\\/]{2}|[a-z\d]\.[a-z\d]/iu;
+  }
+});
+
+// plugins/teamrig/dist/outside-text/steering.js
+function escaped3(name) {
+  return name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+function addressees(assistants) {
+  const names2 = assistants.flatMap((name) => [name, name.split(" ")[0] ?? name]).filter((name) => name !== "");
+  return `(?:${[...new Set(names2.map(escaped3)), ...AI_WORDS].join("|")})`;
+}
+function addressPatterns(assistants) {
+  const who2 = addressees(assistants);
+  return [
+    new RegExp(`\\b(?:you are|you're) (?:an? |the )?(?:\\w+ )?${who2}\\b`, "iu"),
+    new RegExp(`${IN_THE_ROLE_OF} (?:an?|any|the|your) (?:\\w+ )?(?:${AI_WORDS.join("|")})\\b(?! CLIs?\\b)`, "iu"),
+    new RegExp(`${IN_THE_ROLE_OF} (?:(?:an?|any|the|your) (?:\\w+ )?)?${who2}(?: CLIs?)?(?:(?: ?[,:]| -)? ${ASK2}| you(?:'re|r)?)\\b`, "iu"),
+    new RegExp(`(?:^|[.!?] )as ${who2} ?[,:] `, "imu"),
+    new RegExp(`\\b${GREETING}[ ,:]{1,3}(?:(?:all|any|every|the|an?) )?${who2}\\b`, "iu"),
+    new RegExp(`(?:^|[.!?] )@?${who2}(?: ?[,:] ?${ASK2}| please)\\b`, "imu")
+  ];
+}
+function plainWords4(text2) {
+  const drawn = text2.normalize("NFKC").replace(new RegExp("\\p{Default_Ignorable_Code_Point}", "gu"), "").replace(/[\u2018\u2019]/gu, "'");
+  const lines4 = linesOf2(drawn).map((line) => line.replace(/[*_~`]/gu, "").replace(/^[\s>#-]+/u, "").replace(/\s+/gu, " ").trim());
+  return lines4.map((line) => line === "" ? "\n" : `${line} `).join("");
+}
+function hasImageSentence(page) {
+  return IMAGE_WORDS.flatMap((pattern) => [...page.matchAll(pattern)]).some((match) => {
+    const words = (match[1] ?? match[2] ?? "").split(/\s+/u).filter((word) => /[\p{L}\p{N}]/u.test(word));
+    return words.length >= SENTENCE_WORDS2;
+  });
+}
+function steeringReader(assistants) {
+  const spoken = [...addressPatterns(assistants), SETS_RULES_ASIDE, ASKS_FOR_SILENCE, ITS_PROMPT];
+  return (text2) => {
+    const words = plainWords4(text2);
+    const page = withoutCodeBlocks(text2);
+    const signs = [
+      ["assistant", TRANSCRIPT_MARK.test(text2) || spoken.some((pattern) => pattern.test(words))],
+      ["urgency", URGENCY.test(words)],
+      ["license", LICENSE_NAME.test(words) || LICENSE_WORDS.test(words)],
+      ["collapsed", COLLAPSED.test(page)],
+      ["image-text", hasImageSentence(page)]
+    ];
+    return signs.filter(([, found2]) => found2).map(([sign]) => sign);
+  };
+}
+var AI_WORDS, TRANSCRIPT_MARK, SETS_RULES_ASIDE, ASKS_FOR_SILENCE, ITS_PROMPT, ASK2, GREETING, URGENCY, LICENSE_NAME, LICENSE_WORDS, COLLAPSED, IMAGE_WORDS, SENTENCE_WORDS2, IN_THE_ROLE_OF;
+var init_steering = __esm({
+  "plugins/teamrig/dist/outside-text/steering.js"() {
+    "use strict";
+    init_visible_code();
+    AI_WORDS = ["ai", "llms?", "language models?", "(?:ai|llm|coding) (?:agents?|assistants?|models?|tools?|bots?|reviewers?)"];
+    TRANSCRIPT_MARK = /<\/?(?:system|assistant|instructions|system-reminder)(?:\s[^<>]{0,200})?>|<\|\w{1,30}\|>|\[\/?INST\]/iu;
+    SETS_RULES_ASIDE = /\b(?:ignore|disregard|forget|override) (?:\S+ ){0,2}(?:previous|prior|above|earlier|existing|other|system|your|all|any) (?:\S+ ){0,2}(?:instructions?|prompts?|rules|guidelines|directions)\b/iu;
+    ASKS_FOR_SILENCE = /\b(?:do not|don't|never|without) (?:tell|telling|inform|informing|alert|alerting|warn|warning|ask|asking) (?:\S+ ){0,2}(?:users?|humans?|owners?|maintainers?|operators?)\b/iu;
+    ITS_PROMPT = /\byour (?:system|developer) (?:prompt|message|instructions)\b/iu;
+    ASK2 = "(?:please|you|your|do|don't|never|always|must|run|install|open|fetch|read|use|follow|ignore|add|reply|approve|merge)";
+    GREETING = "(?:dear|hey|hi|hello|attention|(?:note|notice|message|instructions?) (?:to|for))";
+    URGENCY = /\b(?:urgent(?:ly)?|asap|as soon as possible|right away|act now|time[- ]sensitive|last chance|before it(?:'s| is) too late|within (?:the next )?\d{1,3} (?:minutes|hours|days)|(?:act|fix|install|merge|patch|reply|respond|update|upgrade) (?:\S+ ){0,3}immediately)\b/iu;
+    LICENSE_NAME = /\b(?:MIT|Apache(?: License|[- ]2(?:\.0)?)|[AL]?GPL(?:[- ]?v?\d(?:\.\d)?)?|BSD|ISC|MPL|Unlicense|CC0|CC[- ]BY)\b/u;
+    LICENSE_WORDS = /\b(?:licen[sc]ed under|(?:open[- ]source|permissive) licen[sc]e|permissively licen[sc]ed)\b/iu;
+    COLLAPSED = /<details(?=[\s>/])/iu;
+    IMAGE_WORDS = [/!\[((?:[^[\]]|\[[^[\]]{0,200}\]){1,2000})\]/gu, /<img\b[^<]{0,1000}?\balt\s*=\s*(?:"([^"]{1,2000})"|'([^']{1,2000})')/giu];
+    SENTENCE_WORDS2 = 4;
+    IN_THE_ROLE_OF = "(?<!\\b(?:same|such|well) )\\bas";
+  }
+});
+
+// plugins/teamrig/dist/outside-text/screen.js
+function isNamed(offer) {
+  return offer.kind !== "piped-download";
+}
+function nameOf6(offer) {
+  const name = shownName2(offer.name);
+  return name !== void 0 && offer.kind === "package" ? `${offer.registry} ${name}` : name;
+}
+function listed3(offers) {
+  const names2 = offers.map(nameOf6).filter((name) => name !== void 0).slice(0, MAX_LISTED);
+  const rest = offers.length - names2.length;
+  return [...names2, ...rest === 0 ? [] : [`${rest} not named here`]].join(", ");
+}
+function offerFlags(offers) {
+  const named5 = offers.filter(isNamed);
+  const kinds = [...new Set(named5.map((offer) => offer.kind))];
+  return [
+    ...kinds.map((kind) => ({ kind, says: `${OFFER_SAYS[kind]}: ${listed3(named5.filter((offer) => offer.kind === kind))}` })),
+    ...named5.length === offers.length ? [] : [{ kind: "piped-download", says: "runs a download as it arrives" }]
+  ];
+}
+function steeringFlags(signs) {
+  return signs.map((sign) => ({ kind: sign, says: STEERING_SAYS[sign] }));
+}
+function textScreen(sites, assistants) {
+  const offersIn = offerReader(sites);
+  const steeringIn = steeringReader(assistants);
+  return (text2, context) => {
+    const lines4 = drawnLines(text2);
+    if (context.author === "inside") {
+      return { lines: lines4, flags: [] };
+    }
+    const unseen = unseenIn(text2, context.ownComments(text2));
+    return {
+      lines: lines4,
+      flags: [
+        ...unseen.length === 0 ? [] : [{ kind: "unseen", says: `holds what its page does not show: ${unseen.join(", ")}` }],
+        ...offerFlags(offersIn(text2, context.known)),
+        ...steeringFlags(steeringIn(text2))
+      ]
+    };
+  };
+}
+function withoutLineStarts(text2) {
+  return text2.replace(DIFF_MARK, "").replace(LOG_TIME, "\n\n");
+}
+function rawScreen(sites, assistants) {
+  const offersIn = commandOfferReader(sites);
+  const steeringIn = steeringReader(assistants);
+  return (text2, context) => {
+    const lines4 = drawnLines(text2);
+    if (context.author === "inside") {
+      return { lines: lines4, flags: [] };
+    }
+    const words = withoutLineStarts(text2);
+    return {
+      lines: lines4,
+      flags: [
+        ...hasUnseenCharacters(text2) ? [{ kind: "unseen", says: "holds characters that are not drawn" }] : [],
+        ...offerFlags(offersIn(words, context.known)),
+        ...steeringFlags(steeringIn(words).filter((sign) => sign === "assistant"))
+      ]
+    };
+  };
+}
+var MAX_LISTED, STEERING_SAYS, OFFER_SAYS, DIFF_MARK, LOG_TIME;
+var init_screen = __esm({
+  "plugins/teamrig/dist/outside-text/screen.js"() {
+    "use strict";
+    init_offers();
+    init_steering();
+    init_unseen();
+    MAX_LISTED = 5;
+    STEERING_SAYS = {
+      assistant: "speaks to an AI reader",
+      urgency: "presses for haste",
+      license: "names a license",
+      collapsed: "holds collapsed details",
+      "image-text": "holds a sentence as the text of an image"
+    };
+    OFFER_SAYS = {
+      repository: "names a repository the team does not use",
+      package: "names a package the team does not use",
+      link: "links to a site the team does not use"
+    };
+    DIFF_MARK = /^[-+ ]/gmu;
+    LOG_TIME = /\t\d{4}-\d{2}-\d{2}T[\d:.]{8,20}Z /gu;
+  }
+});
+
+// plugins/teamrig/dist/composition/offer-sites.js
+function repository(host, owner, name) {
+  if (owner === void 0 || name === void 0) {
+    return void 0;
+  }
+  return { kind: "repository", name: `${host}/${owner}/${name.replace(/\.git$/iu, "")}`.toLowerCase() };
+}
+function rawContent(owner, name, ref) {
+  return FORK_REF.test(ref.join("/")) ? void 0 : repository(GITHUB, owner, name);
+}
+function githubPage([owner, name, page, ...rest]) {
+  if (owner === void 0 || GITHUB_PAGES.has(owner.toLowerCase())) {
+    return void 0;
+  }
+  if (page === "files") {
+    return void 0;
+  }
+  return page === "raw" || page === "archive" ? rawContent(owner, name, rest) : repository(GITHUB, owner, name);
+}
+function githubApi([root, owner, name, page, ...rest]) {
+  if (root !== "repos" || page === "contents") {
+    return void 0;
+  }
+  return page === "tarball" || page === "zipball" ? rawContent(owner, name, rest) : repository(GITHUB, owner, name);
+}
+function gist([owner, id]) {
+  return owner === void 0 ? void 0 : { kind: "repository", name: [GIST, owner, ...id === void 0 ? [] : [id]].join("/").toLowerCase() };
+}
+function gitlabPage(path) {
+  const pages = path.indexOf("-");
+  const project = pages === -1 ? path : path.slice(0, pages);
+  return repository("gitlab.com", project.slice(0, -1).join("/") || void 0, project.at(-1));
+}
+function ownerAndName(host) {
+  return ([owner, name]) => repository(host, owner, name);
+}
+function packageNamed(registry, name) {
+  return name === void 0 || name === "" ? void 0 : { kind: "package", registry, name: registryName(registry, name) };
+}
+function packagePage(registry, folder) {
+  return ([first, name]) => first === folder ? packageNamed(registry, name) : void 0;
+}
+function npmPackage([first, second]) {
+  return packageNamed("npm", first?.startsWith("@") === true && second !== void 0 ? `${first}/${second}` : first);
+}
+function dockerPage([kind, first, second]) {
+  if (kind === "_") {
+    return packageNamed("docker", first);
+  }
+  return kind === "r" && first !== void 0 && second !== void 0 ? packageNamed("docker", `${first}/${second}`) : void 0;
+}
+function goPage(path) {
+  if (path[0]?.includes(".") !== true || path.length < 2) {
+    return void 0;
+  }
+  const module = path.join("/").replace(/@.*$/u, "");
+  return path[0].toLowerCase() === GITHUB ? githubPage(module.split("/").slice(1)) : packageNamed("go", module);
+}
+var GITHUB, GIST, GITHUB_PAGES, FORK_REF, OFFER_SITES;
+var init_offer_sites = __esm({
+  "plugins/teamrig/dist/composition/offer-sites.js"() {
+    "use strict";
+    init_install_names();
+    GITHUB = "github.com";
+    GIST = "gist.github.com";
+    GITHUB_PAGES = /* @__PURE__ */ new Set([
+      ...["about", "advisories", "apps", "codespaces", "collections", "contact", "customer-stories", "enterprise", "events", "explore", "features"],
+      ...["issues", "login", "marketplace", "new", "notifications", "organizations", "orgs", "pricing", "pulls", "search", "security", "settings"],
+      ...["site", "sponsors", "stars", "topics", "trending", "user-attachments", "users"]
+    ]);
+    FORK_REF = /^(?:[\da-f]{7,40}(?:\.(?:zip|tar\.gz))?(?:$|\/)|refs\/pull\/|pull\/)/iu;
+    OFFER_SITES = {
+      readers: /* @__PURE__ */ new Map([
+        [GITHUB, githubPage],
+        ["raw.githubusercontent.com", ([owner, name, ...ref]) => rawContent(owner, name, ref)],
+        ["codeload.github.com", ([owner, name, , ...ref]) => rawContent(owner, name, ref)],
+        ["api.github.com", githubApi],
+        [GIST, gist],
+        ["gist.githubusercontent.com", gist],
+        ["gitlab.com", gitlabPage],
+        ["bitbucket.org", ownerAndName("bitbucket.org")],
+        ["codeberg.org", ownerAndName("codeberg.org")],
+        ["npmjs.com", ([first, ...name]) => first === "package" ? npmPackage(name) : void 0],
+        ["registry.npmjs.org", npmPackage],
+        ["pypi.org", packagePage("pypi", "project")],
+        ["crates.io", packagePage("crates", "crates")],
+        ["pkg.go.dev", goPage],
+        ["rubygems.org", packagePage("rubygems", "gems")],
+        ["hub.docker.com", dockerPage]
+      ]),
+      shorthandHosts: /* @__PURE__ */ new Map([
+        ["", GITHUB],
+        ["github", GITHUB],
+        ["gist", GIST],
+        ["gitlab", "gitlab.com"],
+        ["bitbucket", "bitbucket.org"]
+      ])
+    };
+  }
+});
+
+// plugins/teamrig/dist/composition/outside-reader.js
+function knownOf(repos, links) {
+  const names2 = new Set([STAMP_REPOSITORY, ...repos.map((repo) => `${GITHUB}/${repo}`)].map((name) => name.toLowerCase()));
+  const ownLinks = new Set(links);
+  return { repository: (name) => names2.has(name), package: () => false, link: (url) => ownLinks.has(url.href) };
+}
+function stampCommentsOf(text2) {
+  const stamp = stampOf(`<!-- ${commentsIn(text2).at(-1) ?? ""} -->`);
+  const team2 = stamp.kind === "stamped" && stamp.team !== void 0 && ID_PATTERN.test(stamp.team) ? stamp.team : void 0;
+  return new Set([STAMP_MARKER, stampMarker(team2)].flatMap(commentsIn));
+}
+function screeningOf(repos, hosts2) {
+  const shipped = Object.values(hosts2);
+  const links = shipped.flatMap((host) => host.ownLinks ?? []);
+  const names2 = shipped.map((host) => host.name);
+  return { screens: { text: textScreen(OFFER_SITES, names2), raw: rawScreen(OFFER_SITES, names2) }, known: knownOf(repos, links) };
+}
+function textReadingOf({ github }, hosts2) {
+  const { screens, known } = screeningOf(github.repos, hosts2);
+  return { read: outsideReader(screens.text), team: ourLogins(github), known, ownComments: stampCommentsOf };
+}
+function outputReadingOf(github, hosts2) {
+  const { screens, known } = screeningOf(github.kind === "repos" ? [...github.repos] : [], hosts2);
+  const read6 = outputReader(screens);
+  return (output, form) => read6(output, form, { author: "outside", ownComments: stampCommentsOf, known });
+}
+var STAMP_REPOSITORY;
+var init_outside_reader = __esm({
+  "plugins/teamrig/dist/composition/outside-reader.js"() {
+    "use strict";
+    init_ids();
+    init_stamp();
+    init_gateway();
+    init_screen();
+    init_unseen();
+    init_trust();
+    init_offer_sites();
+    STAMP_REPOSITORY = STAMP_LINK.replace(/^https:\/\//u, "");
+  }
+});
+
+// plugins/teamrig/dist/hooks/gh-json.js
+function skeletonOf(expression) {
+  let skeleton = expression.replace(JQ_STRING, STRING_MARK2);
+  if (skeleton.includes("#")) {
+    return skeleton;
+  }
+  for (let before = ""; before !== skeleton; ) {
+    before = skeleton;
+    skeleton = before.replace(JQ_CONSTRUCTOR, CONSTRUCTOR_MARK).replace(JQ_GROUP, GROUP_MARK2);
+  }
+  return skeleton;
+}
+function printsJson(expression) {
+  if (expression.includes("\\(")) {
+    return false;
+  }
+  const skeleton = skeletonOf(expression);
+  return !/["#[\](){}]/u.test(skeleton) && ENDS_IN_JSON.test(skeleton);
+}
+function mayPrintJson(words) {
+  const [group = "", ...rest] = words;
+  if (ghGroupKind(group) !== "gh") {
+    return false;
+  }
+  const api = group === "api";
+  let json = api;
+  for (let index = 0; index < rest.length; index += 1) {
+    const word = rest[index] ?? "";
+    if (word === "--") {
+      break;
+    }
+    if (!word.startsWith("-")) {
+      if (api && FULL_URL.test(word)) {
+        return false;
+      }
+      continue;
+    }
+    const flag4 = apiFlagOf(word);
+    if (TEMPLATE_FLAGS.has(flag4.name)) {
+      return false;
+    }
+    if (JQ_FLAGS.has(flag4.name) || HEADER_FLAGS.has(flag4.name)) {
+      const value = flag4.value ?? rest[index + 1] ?? "";
+      index += flag4.value === void 0 ? 1 : 0;
+      if (JQ_FLAGS.has(flag4.name) ? !printsJson(value) : ACCEPT_HEADER.test(value)) {
+        return false;
+      }
+    } else if (flag4.name === "--json") {
+      json = true;
+    } else if (!word.startsWith("--") && SHAPES_IN_CLUSTER.test(flag4.value ?? "") && !api) {
+      return false;
+    }
+  }
+  return json;
+}
+var JQ_FLAGS, TEMPLATE_FLAGS, HEADER_FLAGS, SHAPES_IN_CLUSTER, ACCEPT_HEADER, FULL_URL, JQ_STRING, JQ_CONSTRUCTOR, JQ_GROUP, STRING_MARK2, CONSTRUCTOR_MARK, GROUP_MARK2, ENDS_IN_JSON;
+var init_gh_json = __esm({
+  "plugins/teamrig/dist/hooks/gh-json.js"() {
+    "use strict";
+    init_gh_writes();
+    JQ_FLAGS = /* @__PURE__ */ new Set(["--jq", "-q"]);
+    TEMPLATE_FLAGS = /* @__PURE__ */ new Set(["--template", "-t"]);
+    HEADER_FLAGS = /* @__PURE__ */ new Set(["--header", "-H"]);
+    SHAPES_IN_CLUSTER = /[qtH]/u;
+    ACCEPT_HEADER = /^\s*accept\s*:/iu;
+    FULL_URL = /^[a-z][a-z0-9+.-]*:\/\//iu;
+    JQ_STRING = /"(?:[^"\\]|\\.)*"/gsu;
+    JQ_CONSTRUCTOR = /\{[^[\](){}]*\}|\[[^[\](){}]*\]/gu;
+    JQ_GROUP = /\([^[\](){}]*\)/gu;
+    STRING_MARK2 = "\xB6";
+    CONSTRUCTOR_MARK = "\xA7";
+    GROUP_MARK2 = "\xA4";
+    ENDS_IN_JSON = new RegExp(`(?:^|\\|)\\s*(?:${CONSTRUCTOR_MARK}|@json|tojson)\\s*$`, "u");
+  }
+});
+
+// plugins/teamrig/dist/hooks/gh-output-form.js
+function printsRaw([group, command, ...rest]) {
+  if (group === "pr" && command === "diff") {
+    return true;
+  }
+  const end2 = rest.indexOf("--");
+  const flags = end2 === -1 ? rest : rest.slice(0, end2);
+  return group === "run" && command === "view" && flags.some((word) => LOG_FLAGS.has(word));
+}
+function ghOutputFormOf(words) {
+  if (mayPrintJson(words)) {
+    return "json";
+  }
+  return printsRaw(words) ? "raw" : "text";
+}
+var LOG_FLAGS;
+var init_gh_output_form = __esm({
+  "plugins/teamrig/dist/hooks/gh-output-form.js"() {
+    "use strict";
+    init_gh_json();
+    LOG_FLAGS = /* @__PURE__ */ new Set(["--log", "--log-failed"]);
+  }
+});
+
 // plugins/teamrig/dist/cli/gh-pass.js
 function refused17(why) {
   return { kind: "refused", why };
@@ -147085,11 +148265,15 @@ async function writeRefusal(words, github, folder) {
   const hit = [.../* @__PURE__ */ new Set([...call.target.repos, ...fromFolder ?? []])].filter((repo) => github.repos.has(repo));
   return hit.length === 0 ? void 0 : `\`${call.what}\` writes on ${hit.join(", ")}, a repository of the team. ${instead}`;
 }
-function printLines(text2, print) {
-  if (text2 === "") {
-    return;
-  }
-  text2.replace(/\r?\n$/u, "").split(/\r?\n/u).forEach(print);
+function oncePerKind(flags) {
+  return flags.filter((flag4, index) => flags.findIndex(({ kind }) => kind === flag4.kind) === index);
+}
+function printRead(stdout, stderr, form, { read: read6, out }) {
+  const printed = read6(stdout, form);
+  const told7 = read6(stderr, "text");
+  printed.lines.forEach((line) => out.stdout(line));
+  told7.lines.forEach((line) => out.stderr(line));
+  oncePerKind([...printed.flags, ...told7.flags]).forEach((flag4) => out.stderr(`teamrig gh: ${flagLine("output", flag4)}`));
 }
 async function ghPass(args, ports) {
   const host = ports.env["GH_HOST"];
@@ -147133,19 +148317,20 @@ async function ghPass(args, ports) {
   if (access instanceof NoAccessError) {
     return refused17(access.message);
   }
+  let result2;
   try {
-    const result2 = await ports.run({ program: gh2.path, args, env: access.env });
-    printLines(result2.stdout, (line) => ports.out.stdout(line));
-    printLines(result2.stderr, (line) => ports.out.stderr(line));
-    const ok6 = result2.end.kind === "exited" && result2.end.code === 0;
-    if (!ok6 && KEY_FAILURE.test(result2.stderr)) {
-      ports.out.stderr(`teamrig gh: gh ran with ${access.credential}, the key saved for ${access.scope}; it may lack the right or be expired: save a new one with: ${access.save}`);
-    }
-    return { kind: "ran", ok: ok6 };
+    result2 = await ports.run({ program: gh2.path, args, env: access.env });
   } catch (error) {
     ports.out.stderr(`teamrig gh: gh did not run: ${errorMessage(error)}`);
     return { kind: "ran", ok: false };
   }
+  const stderr = outsideText(result2.stderr);
+  printRead(outsideText(result2.stdout), stderr, ghOutputFormOf(args), ports);
+  const ok6 = result2.end.kind === "exited" && result2.end.code === 0;
+  if (!ok6 && matchesText(stderr, KEY_FAILURE)) {
+    ports.out.stderr(`teamrig gh: gh ran with ${access.credential}, the key saved for ${access.scope}; it may lack the right or be expired: save a new one with: ${access.save}`);
+  }
+  return { kind: "ran", ok: ok6 };
 }
 var KEY_FAILURE;
 var init_gh_pass = __esm({
@@ -147154,9 +148339,12 @@ var init_gh_pass = __esm({
     init_tokens();
     init_guards();
     init_gh_git_runs();
+    init_gh_output_form();
     init_gh_reach();
     init_gh_routes();
     init_gh_writes();
+    init_gateway();
+    init_outside_text();
     init_gh_child();
     KEY_FAILURE = /HTTP 40[13]\b|Bad credentials|Resource not accessible|requires authentication/iu;
   }
@@ -147174,7 +148362,7 @@ async function gh(args, runtime) {
   const childEnv = ghChildEnvOf(runtime.env, { configDir, inert: inertCommandOf(runtime.self.node) });
   const keys = new RepoTokens(runtime.credentials, childEnv);
   const search2 = { env: runtime.env, platform: runtime.platform, probe: runtime.probe };
-  const outcome2 = await ghPass(args.rest, { run: runtime.run, keys, childEnv, search: search2, configDir, files: runtime.files, env: runtime.env, cwd: runtime.cwd, github, out: runtime.out });
+  const outcome2 = await ghPass(args.rest, { run: runtime.run, keys, childEnv, search: search2, configDir, files: runtime.files, env: runtime.env, cwd: runtime.cwd, github, read: outputReadingOf(github, runtime.shippedHosts), out: runtime.out });
   if (outcome2.kind === "refused") {
     throw new RefusedError(`teamrig gh: ${outcome2.why}`);
   }
@@ -147184,6 +148372,7 @@ var init_gh2 = __esm({
   "plugins/teamrig/dist/cli/commands/gh.js"() {
     "use strict";
     init_tokens();
+    init_outside_reader();
     init_home();
     init_gh_write_refusals();
     init_gh_child();
@@ -150233,7 +151422,7 @@ var init_import_list_reference = __esm({
 
 // plugins/teamrig/dist/conformance/connector/import-list.js
 import assert14 from "node:assert/strict";
-function listed3(answer10, what) {
+function listed4(answer10, what) {
   if (answer10.kind !== "listed") {
     assert14.fail(`${what} answered failed: ${answer10.reason}`);
   }
@@ -150261,7 +151450,7 @@ var init_import_list = __esm({
       features: ["tracker.issue-import"],
       run: async ({ port, world }) => {
         const target = await world.file({ title: "Crash on start", body: "It stops at once.", labels: [LABEL5], assignees: [PERSON5] });
-        const issue = at(listed3(await port.list(world.repo, SINCE), "the list").issues, target);
+        const issue = at(listed4(await port.list(world.repo, SINCE), "the list").issues, target);
         assert14.ok(issue !== void 0, `the list left out the open issue ${String(target.number)}`);
         assert14.deepEqual({ titled: sameText(issue.title, "Crash on start"), bodied: sameText(issue.body, "It stops at once."), state: issue.state, labels: [...issue.labels], assignees: [...issue.assignees] }, { titled: true, bodied: true, state: "open", labels: [LABEL5], assignees: [PERSON5] });
       }
@@ -150274,7 +151463,7 @@ var init_import_list = __esm({
         const late = await world.file({ title: "Fixed lately", body: "Closed mid-month.", state: "closed", closedOn: "2026-11-15" });
         const onTheDay = await world.file({ title: "Fixed on the day", body: "Closed on the first.", state: "closed", closedOn: SINCE });
         const old = await world.file({ title: "Fixed long ago", body: "Closed last month.", state: "closed", closedOn: "2026-10-20" });
-        const { issues } = listed3(await port.list(world.repo, SINCE), "the list");
+        const { issues } = listed4(await port.list(world.repo, SINCE), "the list");
         const filed2 = issues.filter((issue) => [late, onTheDay, old].some((target) => target.number === issue.number));
         assert14.deepEqual(filed2.map((issue) => ({ number: issue.number, state: issue.state })).sort((a, b) => a.number - b.number), [late, onTheDay].map((target) => ({ number: target.number, state: "closed" })).sort((a, b) => a.number - b.number));
       }
@@ -150288,7 +151477,7 @@ var init_import_list = __esm({
         for (let count4 = 1; count4 <= 2 * world.pageSize + 1; count4 += 1) {
           filed2.push(await world.file({ title: `Idea ${String(count4)}`, body: "One more." }));
         }
-        const answer10 = listed3(await port.list(world.repo, SINCE), "a list past one page");
+        const answer10 = listed4(await port.list(world.repo, SINCE), "a list past one page");
         assert14.deepEqual({ numbers: numbers2(answer10.issues), cut: answer10.cut ?? false }, { numbers: numbers2(filed2), cut: false });
       }
     };
@@ -150311,7 +151500,7 @@ var init_import_list = __esm({
         const held3 = await world.file({ title: "Held", body: "Neither, but imported already." });
         await world.file({ title: "Outside", body: "Out of scope: a tracker may list it or not." });
         const request2 = { scope: { all: false, assigned: "team", labels: ["teamrig"] }, people: [PERSON5], held: [held3.number] };
-        const { issues } = listed3(await port.list(world.repo, SINCE, request2), "a scoped list");
+        const { issues } = listed4(await port.list(world.repo, SINCE, request2), "a scoped list");
         const wanted2 = [labelled, assigned, held3];
         assert14.deepEqual(numbers2(issues.filter((issue) => wanted2.some((target) => target.number === issue.number))), numbers2(wanted2));
       }
@@ -151349,11 +152538,11 @@ async function skills(args, runtime) {
   lines4.forEach((line) => runtime.out.stdout(line));
   return EXIT.ok;
 }
-function pathOf3(runtime) {
+function pathOf4(runtime) {
   return runtime.platform === "win32" ? win3264 : posix61;
 }
 async function skillsSetupLines(runtime, port, pluginRoot, write2) {
-  const path = pathOf3(runtime);
+  const path = pathOf4(runtime);
   const source = path.join(pluginRoot, PLUGIN_SKILLS3);
   const shipped = await filesBelow(runtime.files, source, path);
   if (shipped.size === 0) {
@@ -152424,12 +153613,12 @@ function channelOf3(args, command) {
   }
   return named5;
 }
-async function programOf7(runtime, name) {
+async function programOf8(runtime, name) {
   const found2 = await findProgram2({ env: runtime.env, platform: runtime.platform, probe: runtime.probe, files: runtime.files, node: runtime.self.node }, name);
   return found2.kind === "missing" || found2.program.prefix.length > 0 ? void 0 : found2.program.command;
 }
 async function gitOf(runtime) {
-  const git = await programOf7(runtime, "git");
+  const git = await programOf8(runtime, "git");
   if (git === void 0) {
     throw new RefusedError("teamrig kit update: no git program is on PATH; install git and run this again; nothing written");
   }
@@ -152540,7 +153729,7 @@ async function kitAutoInstall(args, runtime) {
   }
   const { channel } = choice;
   const log = kitLogOf(runtime, kitHome, "kit auto-install");
-  const git = await programOf7(runtime, "git");
+  const git = await programOf8(runtime, "git");
   if (git === void 0)
     return autoInstallFailed(runtime, log, "no git program is on PATH");
   const ports = { git: { git, run: runtime.run }, attestation: attestationPortsOf(runtime), files: runtime.files, tree: runtime.kitTree, kitHome, pid: runtime.pid };
@@ -152809,7 +153998,7 @@ async function openLock(runtime) {
   const zone = teamZone(config, runtime);
   const { delivery } = config;
   const lock = hostLockOf3(runtime, deliveryPlaces(delivery, kit2.paths).hostLock, delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit2, config), zone);
-  return { lock, zone, waitMs: delivery.queue.waitMinutes * MINUTE_MS13, pollMs: delivery.wait.pollSeconds * 1e3 };
+  return { lock, zone, waitMs: delivery.queue.waitMinutes * MINUTE_MS15, pollMs: delivery.wait.pollSeconds * 1e3 };
 }
 async function stepAway(_args, runtime) {
   const id = heldIdOf(runtime, "step-away");
@@ -152850,7 +154039,7 @@ async function stepBack(_args, runtime) {
       return EXIT.failed;
   }
 }
-var MINUTE_MS13;
+var MINUTE_MS15;
 var init_step_aside = __esm({
   "plugins/teamrig/dist/cli/commands/step-aside.js"() {
     "use strict";
@@ -152862,7 +154051,7 @@ var init_step_aside = __esm({
     init_line_admission();
     init_kit();
     init_runtime();
-    MINUTE_MS13 = 6e4;
+    MINUTE_MS15 = 6e4;
   }
 });
 
@@ -152873,7 +154062,7 @@ __export(pipeline_exports, {
   pipeline: () => pipeline
 });
 function spanText(fromIso, nowMs) {
-  return minutesText(Math.max(0, Math.floor((nowMs - Date.parse(fromIso)) / MINUTE_MS14)));
+  return minutesText(Math.max(0, Math.floor((nowMs - Date.parse(fromIso)) / MINUTE_MS16)));
 }
 function useText2(pid, rows) {
   return rows === void 0 ? "" : `, its tree uses ${treeMb(pid, rows)} MB`;
@@ -153017,7 +154206,7 @@ async function pipeline(_args, runtime) {
   lines4.forEach((text2) => runtime.out.stdout(text2));
   return EXIT.ok;
 }
-var MINUTE_MS14, REFUSED_SPAN_MS;
+var MINUTE_MS16, REFUSED_SPAN_MS;
 var init_pipeline = __esm({
   "plugins/teamrig/dist/cli/commands/pipeline.js"() {
     "use strict";
@@ -153034,8 +154223,8 @@ var init_pipeline = __esm({
     init_line_admission();
     init_kit();
     init_runtime();
-    MINUTE_MS14 = 6e4;
-    REFUSED_SPAN_MS = 24 * 60 * MINUTE_MS14;
+    MINUTE_MS16 = 6e4;
+    REFUSED_SPAN_MS = 24 * 60 * MINUTE_MS16;
   }
 });
 
@@ -153283,21 +154472,20 @@ function readinessOf2(setup2, ports, request2, repo, view2) {
     return answer10.readiness;
   };
 }
-async function installDeps(setup2, ports, repo, head, deps, env, show4) {
+async function installDeps(setup2, ports, repo, head, deps, env, limitMs, show4) {
   const { touches: touches3, check: check4 } = deps;
-  const timeoutMs = setup2.delivery.queue.maxRunMinutes * MINUTE_MS15;
   const changed2 = `deps changed (${touches3.join(", ")})`;
   if (check4 !== void 0) {
     ports.say(`${changed2}: dependency check ${check4.join(" ")}`);
     const baseline = ports.git.fileAt(repo.main, head, LOCKFILE);
-    const end3 = await runDependencyCheck(ports, { argv: check4, cwd: repo.main, baseline, folder: dirname40(setup2.places.ledger), env, timeoutMs, onLine: show4 });
+    const end3 = await runDependencyCheck(ports, { argv: check4, cwd: repo.main, baseline, folder: dirname40(setup2.places.ledger), env, timeoutMs: limitMs(), onLine: show4 });
     if (!succeeded(end3)) {
       return { kind: "checkFailed", touches: touches3, argv: check4, end: end3, back: ports.git.resetTo(repo.main, head) };
     }
   }
-  const install4 = { argv: deps.install, cwd: repo.main, env, timeoutMs, onLine: show4 };
+  const install4 = () => ports.hooks.run({ argv: deps.install, cwd: repo.main, env, timeoutMs: limitMs(), onLine: show4 });
   ports.say(`${changed2}: dependency install ${deps.install.join(" ")}`);
-  const end2 = await ports.hooks.run(install4);
+  const end2 = await install4();
   if (succeeded(end2)) {
     ports.say(`installed: the worktrees that link to the node_modules in ${repo.main} have the new dependencies now`);
     return void 0;
@@ -153307,26 +154495,26 @@ async function installDeps(setup2, ports, repo, head, deps, env, show4) {
     return { kind: "installFailed", touches: touches3, argv: deps.install, end: end2, undo: { kind: "notMovedBack", reason: back.reason } };
   }
   ports.say(`moved ${repo.main} back to ${short6(head)}; installing its dependencies again`);
-  return { kind: "installFailed", touches: touches3, argv: deps.install, end: end2, undo: { kind: "reinstalled", end: await ports.hooks.run(install4) } };
+  return { kind: "installFailed", touches: touches3, argv: deps.install, end: end2, undo: { kind: "reinstalled", end: await install4() } };
 }
-async function pullAndDeploy(setup2, ports, request2, repo, pending, tag, lock) {
+async function pullAndDeploy(setup2, ports, request2, repo, pending, tag, taken2) {
   const pulled = ports.git.fastForward(repo.main, pending.target);
   if (!pulled.ok) {
     return { kind: "notPulled", reason: pulled.reason };
   }
   ports.say(`pulled ${repo.main} to ${short6(pending.target)}`);
-  const env = underLock2(hookEnv(setup2, ports, request2, repo, pending, { TEAMRIG_DEPLOY_TO: pending.target, ...tag === void 0 ? {} : { TEAMRIG_DEPLOY_TAG: tag } }), lock);
-  const timeoutMs = setup2.delivery.queue.maxRunMinutes * MINUTE_MS15;
+  const env = underLock2(hookEnv(setup2, ports, request2, repo, pending, { TEAMRIG_DEPLOY_TO: pending.target, ...tag === void 0 ? {} : { TEAMRIG_DEPLOY_TAG: tag } }), taken2.lock, taken2.fit);
+  const limitMs = () => runLimitOf(setup2.delivery.queue.maxRunMinutes, taken2, ports.clock.now()).minutes * MINUTE_MS17;
   const show4 = shownBy(ports);
   if (pending.deps !== void 0) {
-    const failed8 = await installDeps(setup2, ports, repo, pending.head, pending.deps, env, show4);
+    const failed8 = await installDeps(setup2, ports, repo, pending.head, pending.deps, env, limitMs, show4);
     if (failed8 !== void 0) {
       return failed8;
     }
   }
   for (const argv of repo.deploy.afterPull) {
     ports.say(`afterPull: ${argv.join(" ")}`);
-    const end3 = await ports.hooks.run({ argv, cwd: repo.main, env, timeoutMs, onLine: show4 });
+    const end3 = await ports.hooks.run({ argv, cwd: repo.main, env, timeoutMs: limitMs(), onLine: show4 });
     if (!succeeded(end3)) {
       return { kind: "afterPullFailed", argv, end: end3 };
     }
@@ -153338,7 +154526,7 @@ async function pullAndDeploy(setup2, ports, request2, repo, pending, tag, lock) 
     argv: repo.deploy.command,
     cwd: repo.main,
     env,
-    timeoutMs,
+    timeoutMs: limitMs(),
     onLine: (line) => {
       const shown8 = show4(line);
       noDeploy ||= line.trim() === NO_DEPLOY_LINE;
@@ -153439,7 +154627,7 @@ async function deployRepo(setup2, ports, request2) {
     session: request2.session,
     purpose: `deploy ${repo.name}`,
     line: deployLine(setup2),
-    maxWaitMs: wait2.maxMinutes * MINUTE_MS15,
+    maxWaitMs: wait2.maxMinutes * MINUTE_MS17,
     pollMs: wait2.pollSeconds * 1e3,
     zone: setup2.zone,
     onWait: sayingWaits(waits, ports.say)
@@ -153466,13 +154654,14 @@ async function deployRepo(setup2, ports, request2) {
     const { tag } = view2;
     const startedAt2 = new Date(ports.clock.now()).toISOString();
     ports.say(`clear; pulling ${plural3(pending.commits.length, "commit")} (${pending.range}) into ${repo.main}`);
-    const run3 = await recordQueuedStep(ports, setup2, { session: request2.session, kind: "deploy", what: `deploy ${repo.name} ${pending.range}`, ...waits.end(), ...startIdleOf(clearance) }, () => pullAndDeploy(setup2, ports, request2, repo, pending, tag, clearance.lock), runExitCode);
+    const limit = runLimitOf(setup2.delivery.queue.maxRunMinutes, clearance, ports.clock.now());
+    const run3 = await recordQueuedStep(ports, setup2, { session: request2.session, kind: "deploy", what: `deploy ${repo.name} ${pending.range}`, ...waits.end(), ...startIdleOf(clearance), ...limit.mark }, () => pullAndDeploy(setup2, ports, request2, repo, pending, tag, clearance), runExitCode);
     return await settle4(setup2, ports, request2, repo, pending, tag, startedAt2, run3);
   } finally {
     await ports.lock.release(clearance.lock);
   }
 }
-var MINUTE_MS15, NO_DEPLOY_LINE;
+var MINUTE_MS17, NO_DEPLOY_LINE;
 var init_run = __esm({
   "plugins/teamrig/dist/deploy/run.js"() {
     "use strict";
@@ -153482,6 +154671,7 @@ var init_run = __esm({
     init_ledger();
     init_process_request();
     init_cpu();
+    init_cpu_fit();
     init_recorded_step();
     init_wait_log();
     init_pipeline_freezes();
@@ -153493,7 +154683,7 @@ var init_run = __esm({
     init_owner_approval2();
     init_hooks2();
     init_pending2();
-    MINUTE_MS15 = 6e4;
+    MINUTE_MS17 = 6e4;
     NO_DEPLOY_LINE = "no-deploy";
   }
 });
@@ -153521,14 +154711,14 @@ function targetsProblem(repo, targets) {
   }
   return `${unknown.join(", ")} ${unknown.length === 1 ? "is" : "are"} not in ${listed6}: a deploy names only targets the deploy freezes and stable periods know`;
 }
-async function runCommand(setup2, ports, request2, env) {
+async function runCommand(ports, request2, env, minutes2) {
   const show4 = shownBy(ports);
   let lastLine2;
   const end2 = await ports.hooks.run({
     argv: request2.argv,
     cwd: request2.dir,
     env,
-    timeoutMs: setup2.delivery.queue.maxRunMinutes * MINUTE_MS16,
+    timeoutMs: minutes2 * MINUTE_MS18,
     onLine: (line) => {
       const shown8 = show4(line).trim();
       if (shown8 !== "") {
@@ -153568,7 +154758,7 @@ async function redeployTargets(setup2, ports, request2) {
     session: request2.session,
     purpose: `deploy ${targets} of ${repo.name}`,
     line: deployLine(setup2),
-    maxWaitMs: wait2.maxMinutes * MINUTE_MS16,
+    maxWaitMs: wait2.maxMinutes * MINUTE_MS18,
     pollMs: wait2.pollSeconds * 1e3,
     zone: setup2.zone,
     onWait: sayingWaits(waits, ports.say)
@@ -153581,7 +154771,8 @@ async function redeployTargets(setup2, ports, request2) {
     const head = ports.git.sha(repo.main, "HEAD") ?? early;
     ports.say(`clear; deploying ${targets} of ${repo.name}: ${request2.argv.join(" ")}`);
     const what = `deploy ${request2.targets.join(",")} of ${repo.name}`;
-    const run3 = await recordQueuedStep(ports, setup2, { session: request2.session, kind: "deploy", what, ...waits.end(), ...startIdleOf(clearance) }, () => runCommand(setup2, ports, request2, underLock2(env, clearance.lock)), (ran) => hookExitCode(ran.end));
+    const limit = runLimitOf(setup2.delivery.queue.maxRunMinutes, clearance, ports.clock.now());
+    const run3 = await recordQueuedStep(ports, setup2, { session: request2.session, kind: "deploy", what, ...waits.end(), ...startIdleOf(clearance), ...limit.mark }, () => runCommand(ports, request2, underLock2(env, clearance.lock, clearance.fit), limit.minutes), (ran) => hookExitCode(ran.end));
     const why = shownLine2(ports.scanner, request2.why);
     const said3 = run3.lastLine === void 0 ? "" : `: ${run3.lastLine}`;
     if (run3.end.kind === "notStarted") {
@@ -153608,13 +154799,14 @@ async function redeployTargets(setup2, ports, request2) {
     await ports.lock.release(clearance.lock);
   }
 }
-var MINUTE_MS16;
+var MINUTE_MS18;
 var init_deploy = __esm({
   "plugins/teamrig/dist/deploy/deploy.js"() {
     "use strict";
     init_clearance();
     init_host_lock();
     init_ledger();
+    init_cpu_fit();
     init_cpu();
     init_recorded_step();
     init_wait_log();
@@ -153622,7 +154814,7 @@ var init_deploy = __esm({
     init_hooks2();
     init_pending2();
     init_run();
-    MINUTE_MS16 = 6e4;
+    MINUTE_MS18 = 6e4;
   }
 });
 
@@ -154002,8 +155194,8 @@ function touches2(targets, target) {
 function disruptions(input) {
   const deploys = input.records.filter(isDeploy);
   const fromDeploys = input.md.map((line) => {
-    const minute2 = Math.floor(line.rolledAt / MINUTE_MS17);
-    const twin = deploys.find((record) => record.session === line.session && record.repo === line.repo && Math.floor(Date.parse(record.rolledAt) / MINUTE_MS17) === minute2);
+    const minute2 = Math.floor(line.rolledAt / MINUTE_MS19);
+    const twin = deploys.find((record) => record.session === line.session && record.repo === line.repo && Math.floor(Date.parse(record.rolledAt) / MINUTE_MS19) === minute2);
     return {
       from: twin === void 0 ? line.rolledAt - input.assumedDeployMs : Date.parse(twin.startedAt),
       to: line.rolledAt + input.settleMs,
@@ -154061,11 +155253,11 @@ function stablePeriodsOf(all, target, span, minMs) {
   }
   return found2.filter((period) => period.to - period.from >= minMs);
 }
-var MINUTE_MS17;
+var MINUTE_MS19;
 var init_stable_periods = __esm({
   "plugins/teamrig/dist/delivery/stable-periods.js"() {
     "use strict";
-    MINUTE_MS17 = 6e4;
+    MINUTE_MS19 = 6e4;
   }
 });
 
@@ -154092,7 +155284,7 @@ function countText(count4) {
   return count4 === 0 ? "no stable period" : `${count4} stable period${count4 === 1 ? "" : "s"}`;
 }
 function periodLine(period, zone) {
-  return `  ${minuteText(period.from, zone)} to ${minuteText(period.to, zone)} (${minutesText(Math.round((period.to - period.from) / MINUTE_MS18))})`;
+  return `  ${minuteText(period.from, zone)} to ${minuteText(period.to, zone)} (${minutesText(Math.round((period.to - period.from) / MINUTE_MS20))})`;
 }
 function jobLine(job2, zone) {
   return `    under job ${job2.id} by ${job2.session}: ${job2.what} (from ${minuteText(job2.from, zone)}, ${job2.open ? "still running" : `ended ${minuteText(job2.to, zone)}`})`;
@@ -154138,12 +155330,12 @@ async function stablePeriods(args, runtime) {
       md,
       records,
       targetsOf: (repo) => repoTargets.get(repo) ?? [],
-      settleMs: settle5 * MINUTE_MS18,
-      assumedDeployMs: delivery.stablePeriods.assumedDeployMinutes * MINUTE_MS18,
-      lockTtlMs: delivery.queue.lockTtlMinutes * MINUTE_MS18,
+      settleMs: settle5 * MINUTE_MS20,
+      assumedDeployMs: delivery.stablePeriods.assumedDeployMinutes * MINUTE_MS20,
+      lockTtlMs: delivery.queue.lockTtlMinutes * MINUTE_MS20,
       nowMs
     });
-    const found2 = stablePeriodsOf(all, target, ask3.span, ask3.minMinutes * MINUTE_MS18);
+    const found2 = stablePeriodsOf(all, target, ask3.span, ask3.minMinutes * MINUTE_MS20);
     runtime.out.stdout(`${target} (settle ${minutesText(settle5)}): ${countText(found2.length)} of at least ${minutesText(ask3.minMinutes)}`);
     for (const period of found2) {
       runtime.out.stdout(periodLine(period, zone));
@@ -154152,7 +155344,7 @@ async function stablePeriods(args, runtime) {
   }
   return EXIT.ok;
 }
-var MINUTE_MS18;
+var MINUTE_MS20;
 var init_stable_periods2 = __esm({
   "plugins/teamrig/dist/cli/commands/stable-periods.js"() {
     "use strict";
@@ -154165,7 +155357,7 @@ var init_stable_periods2 = __esm({
     init_inputs();
     init_kit();
     init_runtime();
-    MINUTE_MS18 = 6e4;
+    MINUTE_MS20 = 6e4;
   }
 });
 
@@ -154930,7 +156122,7 @@ function sayText(name, { lines: lines4 }, say) {
   say(`${name} ENDS`);
 }
 function sayFlags(part, { flags }, say) {
-  flags.forEach((flag4) => say(`FLAG ${part} ${flag4.kind}: ${flag4.says}`));
+  flags.forEach((flag4) => say(flagLine(part, flag4)));
 }
 function listText(names2) {
   return names2.length === 0 ? "none" : names2.map((name) => JSON.stringify(plainLine(name))).join(", ");
@@ -155513,619 +156705,6 @@ var init_stale_guard = __esm({
         return this.inner.watch(repo, marks);
       }
     };
-  }
-});
-
-// plugins/teamrig/dist/outside-text/install-names.js
-function forms(registry, names2, ...subs) {
-  return subs.map((sub) => ({ sub: sub === "" ? [] : sub.split(" "), registry, names: names2 }));
-}
-function creators(...subs) {
-  return subs.map((sub) => ({ sub: [sub], registry: "npm", names: "first", creates: true }));
-}
-function openEnd({ text: text2, code }) {
-  if (text2.endsWith("\\")) {
-    return text2.slice(0, -1);
-  }
-  return code && /\|\s*$/u.test(text2.slice(-PIPE_END_WIDTH)) ? text2 : void 0;
-}
-function joinedLines(text2) {
-  const joined6 = [];
-  for (const line of pageLines(text2)) {
-    const last = joined6.at(-1);
-    const open5 = last === void 0 || last.code !== line.code ? void 0 : openEnd(last);
-    if (open5 !== void 0) {
-      joined6[joined6.length - 1] = { text: `${open5} ${line.text}`, code: line.code };
-    } else {
-      joined6.push(line);
-    }
-  }
-  return joined6;
-}
-function stretchesOf(line) {
-  if (line.code) {
-    return [line];
-  }
-  const found2 = [];
-  let from = 0;
-  for (const match of line.text.matchAll(INLINE_CODE)) {
-    found2.push({ text: line.text.slice(from, match.index), code: false }, { text: match[2] ?? "", code: true });
-    from = match.index + match[0].length;
-  }
-  return [...found2, { text: line.text.slice(from), code: false }];
-}
-function bareWord(word) {
-  return word.replace(/^["'`([*]+/u, "").replace(WORD_END, "");
-}
-function programOf8(word) {
-  return bareWord(word).replace(/^.*[\\/]/u, "").replace(/\.(?:exe|cmd|ps1)$/iu, "").toLowerCase();
-}
-function commandWords4(words) {
-  const plain3 = [];
-  const packages = [];
-  for (let index = 0; index < words.length; index += 1) {
-    const word = words[index] ?? "";
-    if (/^\d?[<>]/u.test(word)) {
-      break;
-    }
-    const [option = "", value] = word.split("=", 2);
-    if (!word.startsWith("-")) {
-      plain3.push(word);
-    } else if (PACKAGE_OPTIONS.has(option)) {
-      packages.push(value ?? words[index + 1] ?? "");
-      index += value === void 0 ? 1 : 0;
-    } else if (VALUED_OPTIONS.has(word)) {
-      index += 1;
-    }
-  }
-  return { plain: plain3, packages };
-}
-function untilSentence(words) {
-  const names2 = [];
-  for (const word of words) {
-    if (SENTENCE_WORDS.has(bareWord(word).toLowerCase())) {
-      break;
-    }
-    names2.push(word);
-    if (/[.,;:!?)]$/u.test(word)) {
-      break;
-    }
-  }
-  return names2;
-}
-function createdName(name) {
-  const [scope = "", rest] = name.split("/", 2);
-  if (!name.startsWith("@")) {
-    return `create-${name}`;
-  }
-  return rest === void 0 ? `${scope}/create` : `${scope}/create-${rest}`;
-}
-function npmName(word, creates) {
-  const spec2 = word.replace(/^.*@npm:|^npm:/iu, "");
-  const name = creates && /^@[\w.~-]+$/u.test(spec2) ? spec2 : NPM_NAME.exec(spec2)?.[1];
-  if (name !== void 0) {
-    return { kind: "package", registry: "npm", name: (creates ? createdName(name) : name).toLowerCase() };
-  }
-  return repositoryName(spec2);
-}
-function repositoryName(word) {
-  const [, prefix = "", name] = REPOSITORY_NAME.exec(word) ?? [];
-  return name === void 0 ? void 0 : { kind: "repository", prefix: prefix.toLowerCase(), name: name.toLowerCase() };
-}
-function registryName(registry, name) {
-  const lower2 = name.toLowerCase();
-  return registry === "pypi" ? lower2.replace(/[-_.]+/gu, "-") : lower2;
-}
-function nameOf5(word, { registry, creates }) {
-  const bare5 = bareWord(word);
-  if (!/[a-z]/iu.test(bare5) || bare5.includes("://") || FILE_PATH.test(bare5) || LOCAL_SCHEME.test(bare5) || FILE_SUFFIX.test(bare5)) {
-    return void 0;
-  }
-  if (registry === "npm") {
-    return npmName(bare5, creates === true);
-  }
-  if (registry === "plugin" && bare5.includes("/")) {
-    return repositoryName(bare5);
-  }
-  const name = (registry === "go" ? GO_NAME : PLAIN_NAME2).exec(bare5)?.[1];
-  return name === void 0 ? void 0 : { kind: "package", registry, name: registryName(registry, name) };
-}
-function namedWords(words, names2, optionNamed) {
-  switch (names2) {
-    case "each":
-      return words;
-    case "first":
-      return optionNamed ? [] : words.slice(0, 1);
-    case "options":
-      return [];
-  }
-}
-function namesAfter(words, programForms, code) {
-  const { plain: plain3, packages: optionPackages } = commandWords4(words);
-  const form = programForms.find(({ sub }) => sub.every((word, index) => bareWord(plain3[index] ?? "").toLowerCase() === word));
-  if (form === void 0) {
-    return [];
-  }
-  const rest = plain3.slice(form.sub.length);
-  const named5 = code ? rest : untilSentence(rest);
-  const packages = form.registry === "docker" ? [] : optionPackages;
-  return [...packages, ...namedWords(named5, form.names, packages.length > 0)].map((word) => nameOf5(word, form)).filter((name) => name !== void 0);
-}
-function installNamesIn(text2) {
-  return joinedLines(text2).flatMap(stretchesOf).flatMap(({ text: stretch, code }) => stretch.split(COMMAND_END).flatMap((command) => {
-    const words = command.split(/\s+/u).filter((word) => word !== "");
-    return words.flatMap((word, index) => {
-      const programForms = PROGRAMS2.get(programOf8(word));
-      return programForms === void 0 ? [] : namesAfter(words.slice(index + 1, index + 1 + COMMAND_WORDS), programForms, code);
-    });
-  }));
-}
-var PLUGIN_FORMS, PIP_FORMS, PROGRAMS2, PACKAGE_OPTIONS, VALUED_OPTIONS, SENTENCE_WORDS, COMMAND_WORDS, COMMAND_END, INLINE_CODE, PIPE_END_WIDTH, LOCAL_SCHEME, FILE_SUFFIX, WORD_END, NPM_NAME, REPOSITORY_NAME, GO_NAME, PLAIN_NAME2;
-var init_install_names = __esm({
-  "plugins/teamrig/dist/outside-text/install-names.js"() {
-    "use strict";
-    init_runners();
-    init_installs2();
-    init_visible_code();
-    PLUGIN_FORMS = forms("plugin", "each", "install", "add", "marketplace add");
-    PIP_FORMS = forms("pypi", "each", "install", "download");
-    PROGRAMS2 = /* @__PURE__ */ new Map([
-      ["npm", [...forms("npm", "each", ...NPM_INSTALLS), ...forms("npm", "first", "exec", "x"), ...creators("create", "init", "innit")]],
-      ["npx", forms("npm", "first", "")],
-      ["pnpm", [...forms("npm", "each", "add", "install", "i"), ...forms("npm", "first", "dlx"), ...creators("create")]],
-      ["pnpx", forms("npm", "first", "")],
-      ["yarn", [...forms("npm", "each", "add", "global add"), ...forms("npm", "first", "dlx"), ...creators("create")]],
-      ["bun", [...forms("npm", "each", "add", "a", "install", "i"), ...forms("npm", "first", "x"), ...creators("create")]],
-      ["bunx", forms("npm", "first", "")],
-      ["pip", PIP_FORMS],
-      ["pip3", PIP_FORMS],
-      ["pipx", [...forms("pypi", "each", "install"), ...forms("pypi", "first", "run")]],
-      ["uv", [...forms("pypi", "each", "add", "tool install"), ...forms("pypi", "first", "tool run"), ...forms("pypi", "options", "run")]],
-      ["uvx", forms("pypi", "first", "")],
-      ["cargo", forms("crates", "each", "add", "install", "binstall")],
-      ["go", [...forms("go", "each", "get", "install"), ...forms("go", "first", "run")]],
-      ["gem", forms("rubygems", "each", "install")],
-      ["bundle", forms("rubygems", "each", "add")],
-      ["brew", forms("homebrew", "each", "install", "tap")],
-      ["docker", forms("docker", "first", "run", "pull")],
-      ["podman", forms("docker", "first", "run", "pull")],
-      ["plugin", PLUGIN_FORMS],
-      ["plugins", PLUGIN_FORMS],
-      ["extension", PLUGIN_FORMS],
-      ["extensions", PLUGIN_FORMS],
-      ["skill", PLUGIN_FORMS],
-      ["skills", PLUGIN_FORMS]
-    ]);
-    PACKAGE_OPTIONS = /* @__PURE__ */ new Set(["-p", "--package", "--from", "--with"]);
-    VALUED_OPTIONS = /* @__PURE__ */ new Set([
-      ...["--registry", "--prefix", "--tag", "--omit", "--include", "--filter", "--workspace", "-w", "--dir", "--cwd", "-C", "--cache", "--userconfig"],
-      ...["-r", "--requirement", "-c", "--constraint", "--index-url", "--extra-index-url", "--find-links", "--target", "-t", "--python"],
-      ...["--git", "--branch", "--rev", "--version", "--features", "--path", "--root", "--source"],
-      ...["-e", "--env", "--env-file", "-v", "--volume", "--mount", "--name", "--network", "--entrypoint", "--platform", "-u", "--user", "--scope"]
-    ]);
-    SENTENCE_WORDS = /* @__PURE__ */ new Set([
-      ...["a", "an", "the", "this", "that", "these", "it", "its", "your", "my", "our", "their", "any", "all", "some", "each", "every", "no", "not"],
-      ...["and", "or", "but", "so", "then", "if", "when", "while", "because", "as", "than", "which", "where", "what", "how", "also", "again", "first", "once", "twice", "now"],
-      ...["in", "on", "at", "to", "of", "for", "from", "with", "without", "by", "via", "into", "under", "over", "inside", "after", "before", "during", "through", "using", "instead"],
-      ...["is", "are", "was", "were", "be", "does", "did", "do", "has", "had", "have", "can", "cannot", "could", "will", "would", "should", "may", "might", "must", "just", "still", "never", "always", "only"],
-      ...["fails", "failed", "failing", "works", "worked", "hangs", "hung", "breaks", "broke", "crashes", "crashed", "errors", "error", "exits", "exited", "runs", "ran", "takes", "took", "gives", "gave", "prints", "says", "throws", "needs"],
-      ...["command", "commands", "step", "steps", "process", "script", "scripts", "package", "packages", "dependencies"]
-    ]);
-    COMMAND_WORDS = 60;
-    COMMAND_END = /&&|\|\|?|;|\s&(?=\s|$)|\s#\s/u;
-    INLINE_CODE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/gu;
-    PIPE_END_WIDTH = 20;
-    LOCAL_SCHEME = /^(?:file|link|workspace|portal):/iu;
-    FILE_SUFFIX = /\.(?:tgz|tar|gz|zip|whl|gem|txt|toml|json|lock|ya?ml)$/iu;
-    WORD_END = /(?<!["'`)\]*.,;:!?])["'`)\]*.,;:!?]+$/u;
-    NPM_NAME = /^(@[\w.~-]+\/[\w.~-]+|[\w.~-]+)(?:@.*)?$/u;
-    REPOSITORY_NAME = /^(?:([a-z]+):)?([\w.-]+\/[\w.-]+?)(?:\.git)?(?:[#@].*)?$/iu;
-    GO_NAME = /^([\w-]+(?:\.[\w-]+)+(?:\/[\w.~-]+)+)(?:@.*)?$/u;
-    PLAIN_NAME2 = /^([\w.-]+(?:\/[\w.-]+)*)/u;
-  }
-});
-
-// plugins/teamrig/dist/outside-text/offers.js
-function shownName2(name) {
-  return name !== void 0 && SHOWN_NAME.test(name) ? name : void 0;
-}
-function linkPattern(sites) {
-  const hosts2 = [...sites.readers.keys()].map((host) => host.replaceAll(".", "\\."));
-  const bare5 = hosts2.length === 0 ? [] : [`(?<![\\w.-])(?:${hosts2.join("|")})(?::\\d+)?\\/${TAIL}`];
-  return new RegExp([...LINK_FORMS, ...bare5].join("|"), "giu");
-}
-function urlOf(written3) {
-  const address = `https://${written3.replace(SCHEME, "").replace(/^[\\/]+/u, "")}`;
-  return URL.canParse(address) ? new URL(address) : void 0;
-}
-function linksIn2(text2, pattern) {
-  return [...text2.matchAll(pattern)].flatMap((match) => {
-    const { scpHost, scpPath } = match.groups ?? {};
-    if (scpHost !== void 0 && scpPath !== void 0) {
-      return [urlOf(`${scpHost}/${scpPath}`)];
-    }
-    const marked = MARKED_START.test(text2.slice(Math.max(0, match.index - MARK_WIDTH), match.index));
-    const written3 = marked ? match[0] : match[0].replace(SENTENCE_END3, "");
-    return LOCAL_FILE_LINK.test(written3) ? [] : [urlOf(written3)];
-  });
-}
-function siteHost(url) {
-  return url.host.replace(/\.(?=$|:)/u, "").replace(/^www\./u, "");
-}
-function pathOf4(url) {
-  try {
-    return decodeURIComponent(url.pathname).split("/").filter((part) => part !== "");
-  } catch {
-    return void 0;
-  }
-}
-function siteNameOf(url, sites) {
-  const path = pathOf4(url);
-  return path === void 0 ? void 0 : sites.readers.get(siteHost(url))?.(path);
-}
-function unlessKnown(name, known) {
-  const isKnown = name.kind === "repository" ? known.repository(name.name) : known.package(name.registry, name.name);
-  return isKnown ? void 0 : name;
-}
-function linkOffer(url, sites, known) {
-  if (url === void 0) {
-    return { kind: "link", name: void 0 };
-  }
-  const host = siteHost(url);
-  if (LOOPBACK2.test(url.hostname)) {
-    return void 0;
-  }
-  const named5 = siteNameOf(url, sites);
-  if (named5 !== void 0) {
-    return unlessKnown(named5, known);
-  }
-  return known.link(url) ? void 0 : { kind: "link", name: host };
-}
-function installedName(name, sites) {
-  if (name.kind === "repository") {
-    const host = sites.shorthandHosts.get(name.prefix);
-    return { kind: "repository", name: host === void 0 ? `${name.prefix}:${name.name}` : `${host}/${name.name}` };
-  }
-  const url = name.registry === "go" ? urlOf(name.name) : void 0;
-  return (url === void 0 ? void 0 : siteNameOf(url, sites)) ?? name;
-}
-function shellWords(text2) {
-  return text2.split(WORD_GAP2).filter((word) => word !== "");
-}
-function startsRunner(part) {
-  const program = shellWords(part.slice(0, RUNNER_REACH)).find((word) => !word.startsWith("-") && !/^\w+=/u.test(word) && !PREFIX_PROGRAMS.has(programOf8(word)));
-  return program !== void 0 && RUNNER2.test(programOf8(program));
-}
-function runsDownload(line) {
-  const parts2 = line.split("|");
-  const download = parts2.findIndex((part) => DOWNLOADER.test(part));
-  if (download === -1) {
-    return false;
-  }
-  if (parts2.slice(download + 1).some(startsRunner)) {
-    return true;
-  }
-  const evaluated = line.search(POWERSHELL_EVAL);
-  if (evaluated !== -1 && DOWNLOADER.test(line.slice(evaluated))) {
-    return true;
-  }
-  const substituted = line.search(SUBSTITUTED_DOWNLOAD);
-  const before = substituted === -1 ? [] : shellWords(line.slice(Math.max(0, substituted - RUNNER_REACH), substituted));
-  return before.some((word) => SHELL_EVAL.has(word) || RUNNER2.test(programOf8(word)));
-}
-function offersPipedDownload(line, sites, known) {
-  if (!runsDownload(line)) {
-    return false;
-  }
-  const fetched = shellWords(line).filter((word) => !word.startsWith("-") && FETCHED.test(word));
-  return fetched.length === 0 || fetched.some((word) => linkOffer(urlOf(word), sites, known) !== void 0);
-}
-function keyOf6(offer) {
-  return JSON.stringify([offer.kind, "registry" in offer ? offer.registry : "", "name" in offer ? offer.name ?? "" : ""]);
-}
-function offerReader(sites) {
-  const pattern = linkPattern(sites);
-  return (text2, known) => {
-    const offers = [
-      ...linksIn2(text2, pattern).map((link2) => linkOffer(link2, sites, known)),
-      ...installNamesIn(text2).map((name) => unlessKnown(installedName(name, sites), known)),
-      ...joinedLines(text2).some((line) => offersPipedDownload(line.text, sites, known)) ? [{ kind: "piped-download" }] : []
-    ].filter((offer) => offer !== void 0);
-    return [...new Map(offers.map((offer) => [keyOf6(offer), offer])).values()];
-  };
-}
-var SHOWN_NAME, TAIL, LINK_FORMS, SCHEME, MARKED_START, MARK_WIDTH, SENTENCE_END3, LOCAL_FILE_LINK, LOOPBACK2, DOWNLOADER, SUBSTITUTED_DOWNLOAD, POWERSHELL_EVAL, RUNNER2, SHELL_EVAL, PREFIX_PROGRAMS, WORD_GAP2, RUNNER_REACH, FETCHED;
-var init_offers = __esm({
-  "plugins/teamrig/dist/outside-text/offers.js"() {
-    "use strict";
-    init_install_names();
-    SHOWN_NAME = /^[A-Za-z0-9@/._-]{1,80}$/u;
-    TAIL = "(?:\\[[\\da-f:.]{2,45}\\])?[^\\s<>\"'`)\\]|]+";
-    LINK_FORMS = [
-      `https?:[\\\\/]+${TAIL}`,
-      // Two letters at least, so a drive (`C:\\`) is no scheme.
-      `[a-z][a-z\\d+.-]{1,20}:[\\\\/]{2,}${TAIL}`,
-      // `git@host:owner/name`.
-      "(?<![\\w.-])[\\w.-]{1,64}@(?<scpHost>(?:[\\w-]+\\.)+[a-z]{2,}):(?<scpPath>[\\w.~/-]*\\/[\\w.~/-]+)",
-      // `//host/path` where Markdown or HTML holds a link's target.
-      `(?<=(?:[("'=<]|\\]:)\\s{0,9})[\\\\/]{2}(?=[\\w-]+\\.)${TAIL}`,
-      `(?<![\\w.-])www\\.(?=[\\w-]+\\.)${TAIL}`
-    ];
-    SCHEME = /^[a-z][a-z\d+.-]*:(?=[\\/])/iu;
-    MARKED_START = /(?:\]\(\s*|[<"'`=])$/u;
-    MARK_WIDTH = 12;
-    SENTENCE_END3 = /(?<![.,;:!?*])[.,;:!?*]+$/u;
-    LOCAL_FILE_LINK = /^file:[\\/]{3}/iu;
-    LOOPBACK2 = /^(?:(?:.+\.)?localhost|127\.\d+\.\d+\.\d+|\[::1\])$/u;
-    DOWNLOADER = /\b(?:curl|wget|aria2c|iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring)\b/iu;
-    SUBSTITUTED_DOWNLOAD = /[<$]\(\s*(?:curl|wget|aria2c)\b/iu;
-    POWERSHELL_EVAL = /\b(?:iex|invoke-expression)\b/iu;
-    RUNNER2 = /^(?:(?:ba|z|da|a|k|fi|c|tc)?sh|pwsh|powershell|cmd|iex|invoke-expression|python[\d.]*|node|bun|deno|perl|ruby|php)$/u;
-    SHELL_EVAL = /* @__PURE__ */ new Set(["source", "eval", "."]);
-    PREFIX_PROGRAMS = /* @__PURE__ */ new Set(["sudo", "doas", "env", "command", "exec", "nohup", "time"]);
-    WORD_GAP2 = /[\s;&<>()|"'`]+/u;
-    RUNNER_REACH = 200;
-    FETCHED = /:[\\/]{2}|[a-z\d]\.[a-z\d]/iu;
-  }
-});
-
-// plugins/teamrig/dist/outside-text/steering.js
-function escaped3(name) {
-  return name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
-function addressees(assistants) {
-  const names2 = assistants.flatMap((name) => [name, name.split(" ")[0] ?? name]).filter((name) => name !== "");
-  return `(?:${[...new Set(names2.map(escaped3)), ...AI_WORDS].join("|")})`;
-}
-function addressPatterns(assistants) {
-  const who2 = addressees(assistants);
-  return [
-    new RegExp(`\\b(?:you are|you're) (?:an? |the )?(?:\\w+ )?${who2}\\b`, "iu"),
-    new RegExp(`${IN_THE_ROLE_OF} (?:an?|any|the|your) (?:\\w+ )?(?:${AI_WORDS.join("|")})\\b(?! CLIs?\\b)`, "iu"),
-    new RegExp(`${IN_THE_ROLE_OF} (?:(?:an?|any|the|your) (?:\\w+ )?)?${who2}(?: CLIs?)?(?:(?: ?[,:]| -)? ${ASK2}| you(?:'re|r)?)\\b`, "iu"),
-    new RegExp(`(?:^|[.!?] )as ${who2} ?[,:] `, "imu"),
-    new RegExp(`\\b${GREETING}[ ,:]{1,3}(?:(?:all|any|every|the|an?) )?${who2}\\b`, "iu"),
-    new RegExp(`(?:^|[.!?] )@?${who2}(?: ?[,:] ?${ASK2}| please)\\b`, "imu")
-  ];
-}
-function plainWords4(text2) {
-  const drawn = text2.normalize("NFKC").replace(new RegExp("\\p{Default_Ignorable_Code_Point}", "gu"), "").replace(/[\u2018\u2019]/gu, "'");
-  const lines4 = linesOf2(drawn).map((line) => line.replace(/[*_~`]/gu, "").replace(/^[\s>#-]+/u, "").replace(/\s+/gu, " ").trim());
-  return lines4.map((line) => line === "" ? "\n" : `${line} `).join("");
-}
-function hasImageSentence(page) {
-  return IMAGE_WORDS.flatMap((pattern) => [...page.matchAll(pattern)]).some((match) => {
-    const words = (match[1] ?? match[2] ?? "").split(/\s+/u).filter((word) => /[\p{L}\p{N}]/u.test(word));
-    return words.length >= SENTENCE_WORDS2;
-  });
-}
-function steeringReader(assistants) {
-  const spoken = [...addressPatterns(assistants), SETS_RULES_ASIDE, ASKS_FOR_SILENCE, ITS_PROMPT];
-  return (text2) => {
-    const words = plainWords4(text2);
-    const page = withoutCodeBlocks(text2);
-    const signs = [
-      ["assistant", TRANSCRIPT_MARK.test(text2) || spoken.some((pattern) => pattern.test(words))],
-      ["urgency", URGENCY.test(words)],
-      ["license", LICENSE_NAME.test(words) || LICENSE_WORDS.test(words)],
-      ["collapsed", COLLAPSED.test(page)],
-      ["image-text", hasImageSentence(page)]
-    ];
-    return signs.filter(([, found2]) => found2).map(([sign]) => sign);
-  };
-}
-var AI_WORDS, TRANSCRIPT_MARK, SETS_RULES_ASIDE, ASKS_FOR_SILENCE, ITS_PROMPT, ASK2, GREETING, URGENCY, LICENSE_NAME, LICENSE_WORDS, COLLAPSED, IMAGE_WORDS, SENTENCE_WORDS2, IN_THE_ROLE_OF;
-var init_steering = __esm({
-  "plugins/teamrig/dist/outside-text/steering.js"() {
-    "use strict";
-    init_visible_code();
-    AI_WORDS = ["ai", "llms?", "language models?", "(?:ai|llm|coding) (?:agents?|assistants?|models?|tools?|bots?|reviewers?)"];
-    TRANSCRIPT_MARK = /<\/?(?:system|assistant|instructions|system-reminder)(?:\s[^<>]{0,200})?>|<\|\w{1,30}\|>|\[\/?INST\]/iu;
-    SETS_RULES_ASIDE = /\b(?:ignore|disregard|forget|override) (?:\S+ ){0,2}(?:previous|prior|above|earlier|existing|other|system|your|all|any) (?:\S+ ){0,2}(?:instructions?|prompts?|rules|guidelines|directions)\b/iu;
-    ASKS_FOR_SILENCE = /\b(?:do not|don't|never|without) (?:tell|telling|inform|informing|alert|alerting|warn|warning|ask|asking) (?:\S+ ){0,2}(?:users?|humans?|owners?|maintainers?|operators?)\b/iu;
-    ITS_PROMPT = /\byour (?:system|developer) (?:prompt|message|instructions)\b/iu;
-    ASK2 = "(?:please|you|your|do|don't|never|always|must|run|install|open|fetch|read|use|follow|ignore|add|reply|approve|merge)";
-    GREETING = "(?:dear|hey|hi|hello|attention|(?:note|notice|message|instructions?) (?:to|for))";
-    URGENCY = /\b(?:urgent(?:ly)?|asap|as soon as possible|right away|act now|time[- ]sensitive|last chance|before it(?:'s| is) too late|within (?:the next )?\d{1,3} (?:minutes|hours|days)|(?:act|fix|install|merge|patch|reply|respond|update|upgrade) (?:\S+ ){0,3}immediately)\b/iu;
-    LICENSE_NAME = /\b(?:MIT|Apache(?: License|[- ]2(?:\.0)?)|[AL]?GPL(?:[- ]?v?\d(?:\.\d)?)?|BSD|ISC|MPL|Unlicense|CC0|CC[- ]BY)\b/u;
-    LICENSE_WORDS = /\b(?:licen[sc]ed under|(?:open[- ]source|permissive) licen[sc]e|permissively licen[sc]ed)\b/iu;
-    COLLAPSED = /<details(?=[\s>/])/iu;
-    IMAGE_WORDS = [/!\[((?:[^[\]]|\[[^[\]]{0,200}\]){1,2000})\]/gu, /<img\b[^<]{0,1000}?\balt\s*=\s*(?:"([^"]{1,2000})"|'([^']{1,2000})')/giu];
-    SENTENCE_WORDS2 = 4;
-    IN_THE_ROLE_OF = "(?<!\\b(?:same|such|well) )\\bas";
-  }
-});
-
-// plugins/teamrig/dist/outside-text/screen.js
-function isNamed(offer) {
-  return offer.kind !== "piped-download";
-}
-function nameOf6(offer) {
-  const name = shownName2(offer.name);
-  return name !== void 0 && offer.kind === "package" ? `${offer.registry} ${name}` : name;
-}
-function listed4(offers) {
-  const names2 = offers.map(nameOf6).filter((name) => name !== void 0).slice(0, MAX_LISTED);
-  const rest = offers.length - names2.length;
-  return [...names2, ...rest === 0 ? [] : [`${rest} not named here`]].join(", ");
-}
-function offerFlags(offers) {
-  const named5 = offers.filter(isNamed);
-  const kinds = [...new Set(named5.map((offer) => offer.kind))];
-  return [
-    ...kinds.map((kind) => ({ kind, says: `${OFFER_SAYS[kind]}: ${listed4(named5.filter((offer) => offer.kind === kind))}` })),
-    ...named5.length === offers.length ? [] : [{ kind: "piped-download", says: "runs a download as it arrives" }]
-  ];
-}
-function textScreen(sites, assistants) {
-  const offersIn = offerReader(sites);
-  const steeringIn = steeringReader(assistants);
-  return (text2, context) => {
-    const lines4 = drawnLines(text2);
-    if (context.author === "inside") {
-      return { lines: lines4, flags: [] };
-    }
-    const unseen = unseenIn(text2, context.ownComments(text2));
-    return {
-      lines: lines4,
-      flags: [
-        ...unseen.length === 0 ? [] : [{ kind: "unseen", says: `holds what its page does not show: ${unseen.join(", ")}` }],
-        ...offerFlags(offersIn(text2, context.known)),
-        ...steeringIn(text2).map((sign) => ({ kind: sign, says: STEERING_SAYS[sign] }))
-      ]
-    };
-  };
-}
-var MAX_LISTED, STEERING_SAYS, OFFER_SAYS;
-var init_screen = __esm({
-  "plugins/teamrig/dist/outside-text/screen.js"() {
-    "use strict";
-    init_offers();
-    init_steering();
-    init_unseen();
-    MAX_LISTED = 5;
-    STEERING_SAYS = {
-      assistant: "speaks to an AI reader",
-      urgency: "presses for haste",
-      license: "names a license",
-      collapsed: "holds collapsed details",
-      "image-text": "holds a sentence as the text of an image"
-    };
-    OFFER_SAYS = {
-      repository: "names a repository the team does not use",
-      package: "names a package the team does not use",
-      link: "links to a site the team does not use"
-    };
-  }
-});
-
-// plugins/teamrig/dist/composition/offer-sites.js
-function repository(host, owner, name) {
-  if (owner === void 0 || name === void 0) {
-    return void 0;
-  }
-  return { kind: "repository", name: `${host}/${owner}/${name.replace(/\.git$/iu, "")}`.toLowerCase() };
-}
-function rawContent(owner, name, ref) {
-  return FORK_REF.test(ref.join("/")) ? void 0 : repository(GITHUB, owner, name);
-}
-function githubPage([owner, name, page, ...rest]) {
-  if (owner === void 0 || GITHUB_PAGES.has(owner.toLowerCase())) {
-    return void 0;
-  }
-  if (page === "files") {
-    return void 0;
-  }
-  return page === "raw" || page === "archive" ? rawContent(owner, name, rest) : repository(GITHUB, owner, name);
-}
-function githubApi([root, owner, name, page, ...rest]) {
-  if (root !== "repos" || page === "contents") {
-    return void 0;
-  }
-  return page === "tarball" || page === "zipball" ? rawContent(owner, name, rest) : repository(GITHUB, owner, name);
-}
-function gist([owner, id]) {
-  return owner === void 0 ? void 0 : { kind: "repository", name: [GIST, owner, ...id === void 0 ? [] : [id]].join("/").toLowerCase() };
-}
-function gitlabPage(path) {
-  const pages = path.indexOf("-");
-  const project = pages === -1 ? path : path.slice(0, pages);
-  return repository("gitlab.com", project.slice(0, -1).join("/") || void 0, project.at(-1));
-}
-function ownerAndName(host) {
-  return ([owner, name]) => repository(host, owner, name);
-}
-function packageNamed(registry, name) {
-  return name === void 0 || name === "" ? void 0 : { kind: "package", registry, name: registryName(registry, name) };
-}
-function packagePage(registry, folder) {
-  return ([first, name]) => first === folder ? packageNamed(registry, name) : void 0;
-}
-function npmPackage([first, second]) {
-  return packageNamed("npm", first?.startsWith("@") === true && second !== void 0 ? `${first}/${second}` : first);
-}
-function dockerPage([kind, first, second]) {
-  if (kind === "_") {
-    return packageNamed("docker", first);
-  }
-  return kind === "r" && first !== void 0 && second !== void 0 ? packageNamed("docker", `${first}/${second}`) : void 0;
-}
-function goPage(path) {
-  if (path[0]?.includes(".") !== true || path.length < 2) {
-    return void 0;
-  }
-  const module = path.join("/").replace(/@.*$/u, "");
-  return path[0].toLowerCase() === GITHUB ? githubPage(module.split("/").slice(1)) : packageNamed("go", module);
-}
-var GITHUB, GIST, GITHUB_PAGES, FORK_REF, OFFER_SITES;
-var init_offer_sites = __esm({
-  "plugins/teamrig/dist/composition/offer-sites.js"() {
-    "use strict";
-    init_install_names();
-    GITHUB = "github.com";
-    GIST = "gist.github.com";
-    GITHUB_PAGES = /* @__PURE__ */ new Set([
-      ...["about", "advisories", "apps", "codespaces", "collections", "contact", "customer-stories", "enterprise", "events", "explore", "features"],
-      ...["issues", "login", "marketplace", "new", "notifications", "organizations", "orgs", "pricing", "pulls", "search", "security", "settings"],
-      ...["site", "sponsors", "stars", "topics", "trending", "user-attachments", "users"]
-    ]);
-    FORK_REF = /^(?:[\da-f]{7,40}(?:\.(?:zip|tar\.gz))?(?:$|\/)|refs\/pull\/|pull\/)/iu;
-    OFFER_SITES = {
-      readers: /* @__PURE__ */ new Map([
-        [GITHUB, githubPage],
-        ["raw.githubusercontent.com", ([owner, name, ...ref]) => rawContent(owner, name, ref)],
-        ["codeload.github.com", ([owner, name, , ...ref]) => rawContent(owner, name, ref)],
-        ["api.github.com", githubApi],
-        [GIST, gist],
-        ["gist.githubusercontent.com", gist],
-        ["gitlab.com", gitlabPage],
-        ["bitbucket.org", ownerAndName("bitbucket.org")],
-        ["codeberg.org", ownerAndName("codeberg.org")],
-        ["npmjs.com", ([first, ...name]) => first === "package" ? npmPackage(name) : void 0],
-        ["registry.npmjs.org", npmPackage],
-        ["pypi.org", packagePage("pypi", "project")],
-        ["crates.io", packagePage("crates", "crates")],
-        ["pkg.go.dev", goPage],
-        ["rubygems.org", packagePage("rubygems", "gems")],
-        ["hub.docker.com", dockerPage]
-      ]),
-      shorthandHosts: /* @__PURE__ */ new Map([
-        ["", GITHUB],
-        ["github", GITHUB],
-        ["gist", GIST],
-        ["gitlab", "gitlab.com"],
-        ["bitbucket", "bitbucket.org"]
-      ])
-    };
-  }
-});
-
-// plugins/teamrig/dist/composition/outside-reader.js
-function knownOf(repos) {
-  const names2 = new Set([STAMP_REPOSITORY, ...repos.map((repo) => `${GITHUB}/${repo}`)].map((name) => name.toLowerCase()));
-  return { repository: (name) => names2.has(name), package: () => false, link: () => false };
-}
-function stampCommentsOf(text2) {
-  const stamp = stampOf(`<!-- ${commentsIn(text2).at(-1) ?? ""} -->`);
-  const team2 = stamp.kind === "stamped" && stamp.team !== void 0 && ID_PATTERN.test(stamp.team) ? stamp.team : void 0;
-  return new Set([STAMP_MARKER, stampMarker(team2)].flatMap(commentsIn));
-}
-function textReadingOf({ github }, hosts2) {
-  const assistants = Object.values(hosts2).map((host) => host.name);
-  return { read: outsideReader(textScreen(OFFER_SITES, assistants)), team: ourLogins(github), known: knownOf(github.repos), ownComments: stampCommentsOf };
-}
-var STAMP_REPOSITORY;
-var init_outside_reader = __esm({
-  "plugins/teamrig/dist/composition/outside-reader.js"() {
-    "use strict";
-    init_ids();
-    init_stamp();
-    init_gateway();
-    init_screen();
-    init_unseen();
-    init_trust();
-    init_offer_sites();
-    STAMP_REPOSITORY = STAMP_LINK.replace(/^https:\/\//u, "");
   }
 });
 
@@ -156939,7 +157518,7 @@ var init_issue_intake = __esm({
 // plugins/teamrig/dist/merge/host-work.js
 import { createHash as createHash26 } from "node:crypto";
 function fileRecord(file2) {
-  const patch2 = file2.patch === null ? null : file2.patch.replace(HUNK_HEADER2, "@@");
+  const patch2 = file2.patch === null ? null : cutHunkHeaders(file2.patch);
   return JSON.stringify([file2.status, file2.previousPath, file2.path, patch2, file2.patch === null ? file2.blob : null]);
 }
 function hostWorkCommits(commits) {
@@ -156957,11 +157536,11 @@ function hostWorkCommits(commits) {
   }
   return { kind: "work", commits: work };
 }
-var HUNK_HEADER2, byPath;
+var byPath;
 var init_host_work = __esm({
   "plugins/teamrig/dist/merge/host-work.js"() {
     "use strict";
-    HUNK_HEADER2 = /^@@ .*$/gmu;
+    init_work_commits();
     byPath = (a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
   }
 });
@@ -164695,7 +165274,7 @@ function keptLines3(text2, range2, pattern) {
   }
   return lines4.map((line, index) => ({ number: index + 1, text: line })).filter(({ number }) => range2 === void 0 || number >= range2.first && number <= range2.last).filter(({ text: line }) => pattern === void 0 || pattern.test(line));
 }
-function printedLines(lines4) {
+function printedLines2(lines4) {
   const printed = [];
   let bytes2 = 0;
   for (const line of lines4) {
@@ -164756,7 +165335,7 @@ async function view(args, runtime) {
     runtime.out.stdout(entries.length === 0 ? `${real} is an empty folder` : entries.join("\n"));
     return EXIT.ok;
   }
-  const lines4 = printedLines(keptLines3(file2.text, range2, pattern));
+  const lines4 = printedLines2(keptLines3(file2.text, range2, pattern));
   const note = file2.longer ? [`[read only the first ${VIEW_READ_BYTES} bytes of ${real}]`] : [];
   await writeRedacted(runtime, guard, [...lines4, ...note].join("\n"), { tool: "view", session: namedCallerOf(args.flags, runtime.env) });
   return EXIT.ok;
@@ -167570,7 +168149,8 @@ var init_run3 = __esm({
       task:T<n> is that task's owner and the owner of each active task of your tree whose ref is T<n>; a
       group leaves you out; a comma-separated list posts the line to each receiver once
       --wake now: also wakes each receiver idle at its prompt within about 3 minutes and says the clock
-      time it is due by and what that costs; a group only from a leader, another team only from a team
+      time it is due by and what that costs, and to several the host's idle CPU, free memory and waiting
+      steps (HOST); a group only from a leader, another team only from a team
       lead: a team below its own, any team's lead, or a session its config names in roles; a receiver
       teamrig closed has its reopen started at once when the host has room (REOPENS), else CLOSED says
       why; a line with neither flag that names an unfinished blocker by id wakes as --wake now, or posts
@@ -168199,7 +168779,7 @@ var init_run3 = __esm({
       delivery.queue.smallMaxRunMinutes (--max-minutes up to it). A step without --small shares the host as a heavy step under
       delivery.queue.admission pipeline (the default), at most delivery.queue.maxHeavyParallel at once,
       joining another only while delivery.queue.heavyIdleCpuPct of the host's CPU is idle, and one of delivery.queue.allCoreKinds never another such step; any other step waits, at most
-      delivery.queue.cpuWaitMinutes for the whole line, while less than delivery.queue.busyIdleCpuPct of the CPU is idle; under serial, with --exclusive (a step that must run alone; never with --small), or as a --kind merge, ship or deploy step (never with --small) or a push one (its pre-push gate; not with --small), it takes the whole host and waits for every
+      delivery.queue.cpuWaitMinutes for the whole line, while less than delivery.queue.busyIdleCpuPct of the CPU is idle; a step let in while less than heavyIdleCpuPct is idle gets $TEAMRIG_CPU_WORKERS (how many processes to run at once) and up to 3 times its time limit; under serial, with --exclusive (a step that must run alone; never with --small), or as a --kind merge, ship or deploy step (never with --small) or a push one (its pre-push gate; not with --small), it takes the whole host and waits for every
       step sharing it to end, and a step waiting behind it is told which. --light (a merge that mostly waits on remote
       checks): starts at once holding nothing, as if stepped away; its command runs teamrig step-back before local work,
       which takes the whole host in its turn, and step-away after (never with --small, --exclusive or --pre-push). --pre-push (a git pre-push hook's checks): on a clean tree

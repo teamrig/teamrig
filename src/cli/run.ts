@@ -1093,7 +1093,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       task:T<n> is that task's owner and the owner of each active task of your tree whose ref is T<n>; a
       group leaves you out; a comma-separated list posts the line to each receiver once
       --wake now: also wakes each receiver idle at its prompt within about 3 minutes and says the clock
-      time it is due by and what that costs; a group only from a leader, another team only from a team
+      time it is due by and what that costs, and to several the host's idle CPU, free memory and waiting
+      steps (HOST); a group only from a leader, another team only from a team
       lead: a team below its own, any team's lead, or a session its config names in roles; a receiver
       teamrig closed has its reopen started at once when the host has room (REOPENS), else CLOSED says
       why; a line with neither flag that names an unfinished blocker by id wakes as --wake now, or posts
@@ -1722,7 +1723,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       delivery.queue.smallMaxRunMinutes (--max-minutes up to it). A step without --small shares the host as a heavy step under
       delivery.queue.admission pipeline (the default), at most delivery.queue.maxHeavyParallel at once,
       joining another only while delivery.queue.heavyIdleCpuPct of the host's CPU is idle, and one of delivery.queue.allCoreKinds never another such step; any other step waits, at most
-      delivery.queue.cpuWaitMinutes for the whole line, while less than delivery.queue.busyIdleCpuPct of the CPU is idle; under serial, with --exclusive (a step that must run alone; never with --small), or as a --kind merge, ship or deploy step (never with --small) or a push one (its pre-push gate; not with --small), it takes the whole host and waits for every
+      delivery.queue.cpuWaitMinutes for the whole line, while less than delivery.queue.busyIdleCpuPct of the CPU is idle; a step let in while less than heavyIdleCpuPct is idle gets $TEAMRIG_CPU_WORKERS (how many processes to run at once) and up to 3 times its time limit; under serial, with --exclusive (a step that must run alone; never with --small), or as a --kind merge, ship or deploy step (never with --small) or a push one (its pre-push gate; not with --small), it takes the whole host and waits for every
       step sharing it to end, and a step waiting behind it is told which. --light (a merge that mostly waits on remote
       checks): starts at once holding nothing, as if stepped away; its command runs teamrig step-back before local work,
       which takes the whole host in its turn, and step-away after (never with --small, --exclusive or --pre-push). --pre-push (a git pre-push hook's checks): on a clean tree

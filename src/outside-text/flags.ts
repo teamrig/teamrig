@@ -51,3 +51,11 @@ export interface Screened {
   readonly lines: readonly string[];
   readonly flags: readonly Flag[];
 }
+
+export type Screen = (text: string, context: ScreenContext) => Screened;
+
+/** The screen of a text people write to be read, and that of a diff or a log (`raw`). */
+export type Screens = Readonly<Record<'text' | 'raw', Screen>>;
+
+/** What a command printed: a text to read, JSON its caller asked for, or a diff or a log as it is. */
+export type OutputForm = 'json' | keyof Screens;

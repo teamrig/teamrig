@@ -83,6 +83,12 @@ describe('queueView', () => {
     assert.deepEqual(view.running, [running]);
   });
 
+  it('shows the longer limit of a step fitted to the idle cores, and still none for a share that names no limit (T7734)', () => {
+    const { request: _asked, ...unasked } = share({ id: 't2' });
+    const view = queueView(input({ shares: [share(), unasked], ledger: [started({ maxRunMinutes: 135 }), started({ id: 't2', maxRunMinutes: 135 })] }));
+    assert.deepEqual(new Map(view.running.map((step) => [step.id, step.limitAt])), new Map([['t1', '2030-01-08T12:20:00.000Z'], ['t2', null]]));
+  });
+
   it('shows the lock file holder, a small share and a set-aside merge, oldest start first; only the merge on the host holds the ship slot (T3364)', () => {
     const lock: LockState = { kind: 'held', info: { id: 'whole', pid: 1, session: 'gamma', purpose: 'heavy: deploy api', acquiredAt: '2030-01-08T10:10:00.000Z', expiresAt: '2030-01-08T12:40:00.000Z' } };
     const small: HostShare = { id: 's1', pid: 4242, session: 'alpha', purpose: 'small: lint', acquiredAt: '2030-01-08T10:20:00.000Z', expiresAt: '2030-01-08T10:40:00.000Z', reserveMb: 2048, request: { kind: 'lint', class: 'Maintenance', classPct: 25, needMb: 2048, heavy: false, exclusive: false, maxRunMinutes: 10 } };

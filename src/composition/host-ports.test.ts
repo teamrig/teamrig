@@ -185,6 +185,18 @@ describe('loadShippedHosts', () => {
     }
   });
 
+  it('gives each shipped host the links its declaration names as its own, and no such field when it names none (T7901)', async () => {
+    const ownLinks = ['https://standin.example/cli'];
+    const importerOf = (over: Readonly<Record<string, unknown>>): ModuleImporter => (specifier) => {
+      const id = specifier.split('/').at(-2) ?? '';
+      return Promise.resolve({ default: { declaration: hostDeclarationData({ id, ...over }), create: () => everyPortUnsupported() } });
+    };
+    const declared = await loadShippedHosts(run, importerOf({ ownLinks }));
+    assert.deepEqual(Object.values(declared).map((host) => host.ownLinks), Object.keys(HOST_ADAPTERS).map(() => ownLinks));
+    const undeclared = await loadShippedHosts(run, importerOf({}));
+    assert.ok(Object.values(undeclared).every((host) => !('ownLinks' in host)));
+  });
+
   it('gives each shipped host the name its declaration names, its launcher built or not (T6154)', async () => {
     const importer: ModuleImporter = (specifier) => {
       const id = specifier.split('/').at(-2) ?? '';

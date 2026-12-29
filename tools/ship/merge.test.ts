@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
+import { constants } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, it, mock, test } from 'node:test';
+import { STEP_PRIORITY } from '../../src/core/priority.ts';
 import type { WorkCommit } from '../../src/merge/work-commits.ts';
+import { FakePriorities } from '../../src/testing/fake-priorities.ts';
 import type { MergeClearance } from '../../src/cli/approval-clearance.ts';
 import type { CatchUp } from './catch-up.ts';
 import type { Gh, RequiredChecks } from './github.ts';
 import type { Credential } from './keychain.ts';
 import type { GateDeps } from './local-gate.ts';
-import { type MainBranch, type MergeArgs, type MergeDeps, type MergeRequest, type MergeResult, type Waiter, CHECK_READ_TRIES, lackingSections, MERGE_MOVING_MS, MERGE_SETTLE, PULL_HEAD_SETTLE, ciProof, directLanding, mainBranchOf, mergeBranch, mergeCommand, mergeRun, mergeThroughPull, NO_CI_MINUTES, noCiRefusal, parseArgs, pullBody, realMergeDeps, runMerge, missingSections, stepShareOf, waitForChecks } from './merge.ts';
+import { type MainBranch, type MergeArgs, type MergeDeps, type MergeRequest, type MergeResult, type Waiter, CHECK_READ_TRIES, lackingSections, MERGE_MOVING_MS, MERGE_SETTLE, PULL_HEAD_SETTLE, ciProof, directLanding, mainBranchOf, mergeBranch, mergeCommand, mergeRun, mergeThroughPull, NO_CI_MINUTES, noCiRefusal, parseArgs, promptWhileHeld, pullBody, realMergeDeps, runMerge, missingSections, stepShareOf, timedLines, waitForChecks } from './merge.ts';
+import { TimeZone } from '../../src/core/zone.ts';
 import type { PullTask } from './pull-task.ts';
 import { parseProfiles } from './repos.ts';
 import { parseDenylist } from '../scrub/denylist.ts';
@@ -794,8 +798,8 @@ interface RunFixture {
 /** The queue's merge commit of the pull request, which main on origin holds once it landed. */
 const QUEUED = 'queued0eee';
 
-/** GitHub's merge queue in front of `rest`: the graphql reads and the enqueue go to it, every other call to `rest`. */
-function withMergeQueue(rest: Gh, enqueued: string[][]): Gh {
+/** GitHub's merge queue in front of `rest`, its pull request at `headSha`: the graphql reads and the enqueue go to it, every other call to `rest`. */
+function withMergeQueue(rest: Gh, enqueued: string[][], headSha: () => string): Gh {
   let reads = 0;
   return args => {
     if (args[1] !== 'graphql') return rest(args);
@@ -805,7 +809,7 @@ function withMergeQueue(rest: Gh, enqueued: string[][]): Gh {
     }
     const merged = reads++ > 0;
     return JSON.stringify({
-      data: { repository: { pullRequest: { id: 'PR_node3', headRefOid: SHA, merged, mergeCommit: merged ? { oid: QUEUED } : null, mergeQueueEntry: null, timelineItems: { nodes: [] } } } },
+      data: { repository: { pullRequest: { id: 'PR_node3', headRefOid: headSha(), merged, mergeCommit: merged ? { oid: QUEUED } : null, mergeQueueEntry: null, timelineItems: { nodes: [] } } } },
     });
   };
 }
@@ -970,7 +974,7 @@ function runFixture(fixture: RunFixture = {}): {
   const local = fakeGate(fixture.local ?? {}, line => out.push(line));
   const enqueued: string[][] = [];
   const held = withHeldRuns(gh, fixture.heldAt ?? []);
-  const github = fixture.queue === true || fixture.release?.queue === true ? withMergeQueue(held, enqueued) : held;
+  const github = fixture.queue === true || fixture.release?.queue === true ? withMergeQueue(held, enqueued, () => releaseSha) : held;
   const ghFor = mock.fn((_token: string): Gh => github);
   const renamedCallers = mock.fn((_base: string, _tip: string, _repo: string): string | null => fixture.renamedCallers ?? null);
   const sweep = mock.fn<MergeDeps['sweep']>(() => undefined);
@@ -1038,15 +1042,17 @@ function runFixture(fixture: RunFixture = {}): {
     landedOf: (rev) => fixture.landed?.[rev] ?? [],
     share: {
       away: () => {
+        gitCalls.push('share away');
         shareCalls.push(`away after ${catchUp.mock.callCount()} catch-up(s)`);
         return Promise.resolve(fixture.away ?? true);
       },
       back: () => {
+        gitCalls.push('share back');
         shareCalls.push(`back after ${catchUp.mock.callCount()} catch-up(s)`);
         return Promise.resolve(fixture.lostShare ?? null);
       },
     },
-    // The turn's wait goes into the git calls, so a spec sees where it falls among main's reads.
+    // The turn's wait goes into the git calls, as the share's calls do, so a spec sees where each falls among the reads.
     turn: {
       proving: () => {
         gitCalls.push('turn proving');
@@ -1812,6 +1818,56 @@ test('every catch-up asks its share back, kept or not (step-back answers a kept 
   assert.deepEqual(lost.err, ["REFUSED its host share was not taken back for the local gate's checks: teamrig step-back exited 1"]);
 });
 
+describe("the host share once a catch-up's push ended (T8187)", () => {
+  const MAIN_READ = 'rev-parse refs/remotes/origin/main';
+  /** The calls after the share was last taken back: the catch-up's end and the run of the head it pushed. */
+  const sinceLastBack = (gitCalls: readonly string[]): readonly string[] => gitCalls.slice(gitCalls.lastIndexOf('share back') + 1);
+
+  it('is set aside before the pushed head is read again, main read once after the push to see that the head holds it', async () => {
+    const { deps, gitCalls } = runFixture({ mainTip: MOVED, catchUp: [CAUGHT_UP] });
+    assert.equal(await runMerge(ARGS, deps), 0);
+    const calls = sinceLastBack(gitCalls);
+    const away = calls.indexOf('share away');
+    assert.ok(away >= 0 && away < calls.indexOf(`fetch --quiet origin ${NEXT} main`), calls.join('\n'));
+    // The first read is the catch-up's own, of main as it is once the share is back (T8230).
+    assert.equal(calls.slice(0, away).filter(call => call === MAIN_READ).length, 2);
+  });
+
+  it('is kept when main moved past the pushed head meanwhile, and the next catch-up runs at once', async () => {
+    const fixture = runFixture({ mainTip: MOVED, catchUp: [CAUGHT_UP], rebasedBehind: true });
+    assert.equal(await runMerge(ARGS, hourPerCatchUp(fixture)), 1);
+    assert.equal(fixture.catchUp.mock.callCount(), 3);
+    assert.ok(!fixture.gitCalls.includes('share away'), 'never set aside between the catch-ups');
+    assert.ok(!fixture.gitCalls.includes(`fetch --quiet origin ${NEXT} main`), 'no run of a head already behind main');
+  });
+
+  it('is set aside with no read of main under the merge queue, which takes a head behind main', async () => {
+    const { deps, gitCalls, err } = runFixture({ release: { queue: true }, heldAt: [SHA] });
+    assert.equal(await runMerge(RELEASE_ARGS, deps), 0, err.join('\n'));
+    const calls = sinceLastBack(gitCalls);
+    assert.ok(calls.indexOf('share away') >= 0 && calls.indexOf('share away') < calls.indexOf(`fetch --quiet origin ${RELEASE} main`), calls.join('\n'));
+    assert.ok(!calls.slice(0, calls.indexOf('share away')).includes('fetch --quiet origin main'), calls.join('\n'));
+  });
+
+  it('is set aside before a release head pushed again, or caught up, is read again', async () => {
+    const pushedAgain = runFixture({ release: {}, heldAt: [SHA] });
+    assert.equal(await runMerge(RELEASE_ARGS, pushedAgain.deps), 0, pushedAgain.err.join('\n'));
+    const caughtUp = runFixture({ release: {}, mainTip: MOVED, releaseCatchUp: [{ kind: 'rebased', head: RELEASE, sha: REBASED }] });
+    assert.equal(await runMerge(RELEASE_ARGS, caughtUp.deps), 0, caughtUp.err.join('\n'));
+    for (const { gitCalls } of [pushedAgain, caughtUp]) {
+      const calls = sinceLastBack(gitCalls);
+      assert.ok(calls.indexOf('share away') >= 0 && calls.indexOf('share away') < calls.indexOf(`fetch --quiet origin ${RELEASE} main`), calls.join('\n'));
+    }
+  });
+
+  it('is kept for a release head main moved past again, which the next run clears before its catch-up leases on it', async () => {
+    const fixture = runFixture({ release: {}, mainTip: MOVED, rebasedBehind: true, releaseCatchUp: [{ kind: 'rebased', head: RELEASE, sha: REBASED }, RELEASE_REFUSED] });
+    assert.equal(await runMerge(RELEASE_ARGS, fixture.deps), 1);
+    assert.deepEqual(fixture.releaseCatchUp.mock.calls.map(call => call.arguments[0].sha), [SHA, REBASED]);
+    assert.ok(!fixture.gitCalls.includes('share away'), fixture.gitCalls.join('\n'));
+  });
+});
+
 test('on the ci gate a head whose checks passed waits its turn behind older merges before main is read for a move (T4196)', async () => {
   const MAIN_READ = 'rev-parse refs/remotes/origin/main';
   const merged = runFixture();
@@ -1841,6 +1897,54 @@ test("the step's share runs teamrig step-away and step-back only inside a queued
   assert.equal(await outside.away(), false);
   assert.equal(await outside.back(), null, 'outside a queued step the whole host is already its own');
   assert.equal(runs.length, 4, 'nothing runs outside a queued step');
+});
+
+describe('the priority of a merge that holds the host (T8187)', () => {
+  const PID = 41;
+  const NORMAL = constants.priority.PRIORITY_NORMAL;
+  /** A share answering `away` and `lost`, under a merge that starts at a queued step's priority. */
+  const heldBy = (away: boolean, lost: string | null): { readonly share: ReturnType<typeof promptWhileHeld>; readonly priorities: FakePriorities } => {
+    const priorities = new FakePriorities(new Map([[PID, STEP_PRIORITY]]));
+    return { priorities, share: promptWhileHeld({ away: () => Promise.resolve(away), back: () => Promise.resolve(lost) }, priorities, PID) };
+  };
+
+  it('is normal from the share taken back until it is set aside again', async () => {
+    const { share, priorities } = heldBy(true, null);
+    assert.equal(await share.back(), null);
+    assert.equal(priorities.of(PID), NORMAL);
+    assert.equal(await share.away(), true);
+    assert.equal(priorities.of(PID), STEP_PRIORITY);
+  });
+
+  it('stays normal when the share is kept, as its local work still holds the host', async () => {
+    const { share, priorities } = heldBy(false, null);
+    await share.back();
+    assert.equal(await share.away(), false);
+    assert.equal(priorities.of(PID), NORMAL);
+  });
+
+  it('stays the step\'s when the share was not taken back', async () => {
+    const { share, priorities } = heldBy(true, 'teamrig step-back exited 1');
+    assert.equal(await share.back(), 'teamrig step-back exited 1');
+    assert.deepEqual(priorities.sets, []);
+  });
+
+  it('is left as it is where the system raises no process, as POSIX without privilege', async () => {
+    const { share, priorities } = heldBy(true, null);
+    priorities.failing = 'set';
+    assert.equal(await share.back(), null);
+    assert.equal(priorities.of(PID), STEP_PRIORITY);
+  });
+});
+
+test('each step line of a merge ends in the time it was printed, its start kept for the readers of a log (T8187)', () => {
+  const lines: string[] = [];
+  let nowMs = Date.UTC(2026, 0, 5, 9, 30, 7);
+  const out = timedLines(line => lines.push(line), () => nowMs, TimeZone.UTC);
+  out('PREFLIGHT OK t1-change 0123456');
+  nowMs += 65_000;
+  out('MERGED #7 into main, now at 89abcde');
+  assert.deepEqual(lines, ['PREFLIGHT OK t1-change 0123456 [2026-01-05 09:30:07 UTC]', 'MERGED #7 into main, now at 89abcde [2026-01-05 09:31:12 UTC]']);
 });
 
 test("once merged, drifted or not, it sweeps the merged head's leftovers; a refusal sweeps nothing", async () => {

@@ -114,6 +114,12 @@ describe('parseLedger', () => {
     assert.deepEqual(parseLedger([...good, ...bad].map((line) => JSON.stringify(line)).join('\n')), [...good, ...bad.map(() => queuedStep)]);
   });
 
+  it('reads the worker count and the limit of a step fitted to the idle cores, and leaves out one that is not a whole number from 1 (T7734)', () => {
+    const fitted = { ...queuedStep, cpuWorkers: 2, maxRunMinutes: 135 };
+    const bad = [0, -1, '2', 1.5].map((value) => ({ ...queuedStep, cpuWorkers: value, maxRunMinutes: value }));
+    assert.deepEqual(parseLedger([fitted, ...bad].map((line) => JSON.stringify(line)).join('\n')), [fitted, ...bad.map(() => queuedStep)]);
+  });
+
   it("reads the folder a queued step ran in, its repository's top level, HEAD's commit and dirty flag, and leaves out bad ones (#708)", () => {
     const ranIn = { ...queuedStep, cwd: '/work/app/src', gitTop: '/work/app', head: 'c0ffee12345', dirty: true };
     const outside = { ...queuedStep, cwd: '/tmp/scratch' };

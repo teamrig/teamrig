@@ -1,6 +1,7 @@
 import { refusalOf, takeWhenClear } from "../delivery/clearance.js";
 import { underLock } from "../delivery/host-lock.js";
 import { appendDeploy } from "../delivery/ledger.js";
+import { runLimitOf } from "../delivery/cpu-fit.js";
 import { startIdleOf } from "../delivery/cpu.js";
 import { recordQueuedStep, recordRefusal } from "../delivery/recorded-step.js";
 import { sayingWaits, WaitLog } from "../delivery/wait-log.js";
@@ -40,15 +41,15 @@ function targetsProblem(repo, targets) {
     }
     return `${unknown.join(', ')} ${unknown.length === 1 ? 'is' : 'are'} not in ${listed}: a deploy names only targets the deploy freezes and stable periods know`;
 }
-/** Under the host lock: runs the command with the lock's token in its environment, each line shown redacted. */
-async function runCommand(setup, ports, request, env) {
+/** Under the host lock: runs the command, killed after `minutes`, with the lock's token in its environment, each line shown redacted. */
+async function runCommand(ports, request, env, minutes) {
     const show = shownBy(ports);
     let lastLine;
     const end = await ports.hooks.run({
         argv: request.argv,
         cwd: request.dir,
         env,
-        timeoutMs: setup.delivery.queue.maxRunMinutes * MINUTE_MS,
+        timeoutMs: minutes * MINUTE_MS,
         onLine: (line) => {
             const shown = show(line).trim();
             if (shown !== '') {
@@ -102,7 +103,8 @@ export async function redeployTargets(setup, ports, request) {
         const head = ports.git.sha(repo.main, 'HEAD') ?? early;
         ports.say(`clear; deploying ${targets} of ${repo.name}: ${request.argv.join(' ')}`);
         const what = `deploy ${request.targets.join(',')} of ${repo.name}`;
-        const run = await recordQueuedStep(ports, setup, { session: request.session, kind: 'deploy', what, ...waits.end(), ...startIdleOf(clearance) }, () => runCommand(setup, ports, request, underLock(env, clearance.lock)), (ran) => hookExitCode(ran.end));
+        const limit = runLimitOf(setup.delivery.queue.maxRunMinutes, clearance, ports.clock.now());
+        const run = await recordQueuedStep(ports, setup, { session: request.session, kind: 'deploy', what, ...waits.end(), ...startIdleOf(clearance), ...limit.mark }, () => runCommand(ports, request, underLock(env, clearance.lock, clearance.fit), limit.minutes), (ran) => hookExitCode(ran.end));
         const why = shownLine(ports.scanner, request.why);
         const said = run.lastLine === undefined ? '' : `: ${run.lastLine}`;
         if (run.end.kind === 'notStarted') {

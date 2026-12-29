@@ -1,6 +1,7 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
+import { cpuWorkersOf } from '../../src/core/cpu-workers.ts';
 import { EXIT_USAGE } from '../lib/exit.ts';
 import { takeRoot } from '../lib/repo-root.ts';
 import { runMain } from '../lib/run-main.ts';
@@ -24,7 +25,7 @@ async function main(args: readonly string[]): Promise<number> {
     console.log(`suite: ${POLICY_FILE}: ${parsed.problem}`);
     return EXIT_USAGE;
   }
-  const workers = suiteWorkers(availableParallelism(), 'alone');
+  const workers = suiteWorkers(availableParallelism(), 'alone', cpuWorkersOf(process.env));
   console.log(`suite: ${workers} test file(s) at once${options.shard === undefined ? '' : `, shard ${options.shard}`}`);
   const end = await runSuite({ program: process.execPath, args: suiteRunArgs(workers, options.shard), cwd: root, env: suiteEnv(process.env), idleMs: parsed.policy.suiteIdleSeconds * 1000 });
   const exit = suiteExit(end, process.versions.node);

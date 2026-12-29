@@ -16,9 +16,12 @@ export type Readiness =
 /** When readiness is asked: before the host lock is taken, or under it, the answer the step goes on. */
 export type ClearancePhase = 'before' | 'locked';
 
-/** How the wait for clearance ended: the host lock taken with nothing holding the step, refused, withdrawn from the lock's line, or out of time. */
+/** The host lock taken with nothing holding the step, and the idle CPU it was taken on. */
+export type ClearanceTaken = { readonly kind: 'taken'; readonly lock: HostLockInfo } & StartIdleCpu;
+
+/** How the wait for clearance ended: the host lock taken, refused, withdrawn from the lock's line, or out of time. */
 export type Clearance =
-  | ({ readonly kind: 'taken'; readonly lock: HostLockInfo } & StartIdleCpu)
+  | ClearanceTaken
   | { readonly kind: 'refused'; readonly reason: string }
   | { readonly kind: 'withdrawn'; readonly reason: string }
   | { readonly kind: 'gaveUp'; readonly reason: string };

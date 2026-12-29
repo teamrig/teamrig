@@ -1,5 +1,6 @@
 import { designSectionsMissing } from "../issues/design-sections.js";
 import { mentionsOf } from "../sync/mentions.js";
+import { readOutput } from "./command-output.js";
 import { openOutsideText, outsideText } from "./outside-text.js";
 import { drawnLines, plainText } from "./unseen.js";
 export function outsideReader(screen) {
@@ -7,6 +8,13 @@ export function outsideReader(screen) {
         const raw = openOutsideText(text);
         return { ...screen(raw, context), stored: plainText(raw) };
     };
+}
+export function outputReader(screens) {
+    return (output, form, context) => readOutput(openOutsideText(output), form, screens, context);
+}
+/** The line that tells a session of one finding in `part` of what it reads, the same wherever a text is shown. */
+export function flagLine(part, { kind, says }) {
+    return `FLAG ${part} ${kind}: ${says}`;
 }
 /**
  * The text on one line, for a row of a list: its line breaks, tabs and runs of spaces are one space each, so it adds no

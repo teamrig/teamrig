@@ -47,6 +47,10 @@ export interface QueuedStepRecord {
   readonly queueFreeMb?: number;
   /** The share of the host's CPU time idle in the look that let the step in, in percent; left out when no look measured it (`StartIdleCpu`). */
   readonly startIdleCpuPct?: number;
+  /** For a step fitted to the host's idle cores (T7734): how many processes it was told to run at once; left out for one run as usual. */
+  readonly cpuWorkers?: number;
+  /** With `cpuWorkers`: the minutes the step, or its first command, could run before it was killed, longer than usual since fewer workers take longer. */
+  readonly maxRunMinutes?: number;
   /** Set when the step was a small one sharing the host (`queue --small`); a heavy step, holding the host lock or a heavy share, leaves it out. */
   readonly shared?: true;
   /** The folder the step ran in (#708); an older teamrig or a team's own deploy tool leaves it and the three below out. */
@@ -280,9 +284,10 @@ function parsedTreeFieldsOf(record: JsonRecord): Pick<QueuedStepRecord, 'cwd' | 
 /** The optional fields a record carries, each left out when it is missing or bad, since they only add to it. */
 function queuedStepExtrasOf(
   record: JsonRecord,
-): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority' | 'run' | 'kit' | 'queuedAt' | 'waits' | 'shared' | 'cwd' | 'gitTop' | 'head' | 'dirty' | 'ownPeak' | 'cpuMs' | 'startIdleCpuPct' | StepMemoryField> {
+): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority' | 'run' | 'kit' | 'queuedAt' | 'waits' | 'shared' | 'cwd' | 'gitTop' | 'head' | 'dirty' | 'ownPeak' | 'cpuMs' | 'startIdleCpuPct' | 'cpuWorkers' | 'maxRunMinutes' | StepMemoryField> {
   const [kit, queuedAt, waits, cpuMs] = [stringField(record, 'kit'), timeField(record, 'queuedAt'), waitsField(record), wholeField(record, 'cpuMs')];
   const startIdleCpuPct = wholeField(record, 'startIdleCpuPct');
+  const [cpuWorkers, maxRunMinutes] = [wholeField(record, 'cpuWorkers'), wholeField(record, 'maxRunMinutes')];
   const memory: Partial<Record<StepMemoryField, number>> = {};
   for (const field of STEP_MEMORY_FIELDS) {
     const mb = wholeField(record, field);
@@ -301,6 +306,8 @@ function queuedStepExtrasOf(
     ...(record['ownPeak'] === true && memory.peakTreeMb !== undefined ? { ownPeak: true } : {}),
     ...(cpuMs === undefined ? {} : { cpuMs }),
     ...(startIdleCpuPct === undefined || startIdleCpuPct > 100 ? {} : { startIdleCpuPct }),
+    ...(cpuWorkers === undefined || cpuWorkers === 0 ? {} : { cpuWorkers }),
+    ...(maxRunMinutes === undefined || maxRunMinutes === 0 ? {} : { maxRunMinutes }),
   };
 }
 

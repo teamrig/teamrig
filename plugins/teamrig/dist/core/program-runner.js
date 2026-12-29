@@ -69,7 +69,7 @@ export function nodeProgramRunner(timeoutMs, maxBytes = Number.POSITIVE_INFINITY
                 return;
             }
             // Joined before decoding, so a character split across two chunks reads whole.
-            resolve({ end: endOf(code, signal), stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8'), ...(cut ? { cut } : {}) });
+            resolve({ end: endOf(code, signal), stdout: Buffer.concat(stdout).toString(request.stdoutAs ?? 'utf8'), stderr: Buffer.concat(stderr).toString('utf8'), ...(cut ? { cut } : {}) });
         });
     });
 }

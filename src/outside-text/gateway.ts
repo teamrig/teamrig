@@ -1,7 +1,8 @@
 import { designSectionsMissing } from '../issues/design-sections.ts';
 import { mentionsOf } from '../sync/mentions.ts';
 import type { OurLogins } from '../sync/trust.ts';
-import type { Flag, Screened, ScreenContext } from './flags.ts';
+import { readOutput } from './command-output.ts';
+import type { Flag, OutputForm, Screen, Screened, ScreenContext, Screens } from './flags.ts';
 import { openOutsideText, outsideText, type OutsideText } from './outside-text.ts';
 import { drawnLines, plainText } from './unseen.ts';
 
@@ -22,11 +23,23 @@ export interface OutsideRead {
 
 export type OutsideReader = (text: OutsideText, context: ScreenContext) => OutsideRead;
 
-export function outsideReader(screen: (text: string, context: ScreenContext) => Screened): OutsideReader {
+export function outsideReader(screen: Screen): OutsideReader {
   return (text, context) => {
     const raw = openOutsideText(text);
     return { ...screen(raw, context), stored: plainText(raw) };
   };
+}
+
+/** Reads what a command printed, in the form its call asked for. */
+export type OutputReader = (output: OutsideText, form: OutputForm, context: ScreenContext) => Screened;
+
+export function outputReader(screens: Screens): OutputReader {
+  return (output, form, context) => readOutput(openOutsideText(output), form, screens, context);
+}
+
+/** The line that tells a session of one finding in `part` of what it reads, the same wherever a text is shown. */
+export function flagLine(part: string, { kind, says }: Flag): string {
+  return `FLAG ${part} ${kind}: ${says}`;
 }
 
 /**

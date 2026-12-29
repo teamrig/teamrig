@@ -156,15 +156,21 @@ function offersPipedDownload(line, sites, known) {
 function keyOf(offer) {
     return JSON.stringify([offer.kind, 'registry' in offer ? offer.registry : '', 'name' in offer ? (offer.name ?? '') : '']);
 }
-/** Reads the offers of a text over `sites`: each once, what `known` holds left out. */
+/** Each offer once, in order, without the ones `known` cleared. */
+function distinct(offers) {
+    return [...new Map(offers.filter((offer) => offer !== undefined).map((offer) => [keyOf(offer), offer])).values()];
+}
+/** Reads over `sites` what the commands of a text would have its reader run: what an install names, by name or by link, and a piped download. */
+export function commandOfferReader(sites) {
+    const pattern = linkPattern(sites);
+    return (text, known) => distinct([
+        ...installNamesIn(text).flatMap((name) => name.kind === 'link' ? linksIn(name.written, pattern).map((link) => linkOffer(link, sites, known)) : [unlessKnown(installedName(name, sites), known)]),
+        ...(joinedLines(text).some((line) => offersPipedDownload(line.text, sites, known)) ? [{ kind: 'piped-download' }] : []),
+    ]);
+}
+/** Reads over `sites` every offer of a text: each link it holds, and what its commands would have its reader run. */
 export function offerReader(sites) {
     const pattern = linkPattern(sites);
-    return (text, known) => {
-        const offers = [
-            ...linksIn(text, pattern).map((link) => linkOffer(link, sites, known)),
-            ...installNamesIn(text).map((name) => unlessKnown(installedName(name, sites), known)),
-            ...(joinedLines(text).some((line) => offersPipedDownload(line.text, sites, known)) ? [{ kind: 'piped-download' }] : []),
-        ].filter((offer) => offer !== undefined);
-        return [...new Map(offers.map((offer) => [keyOf(offer), offer])).values()];
-    };
+    const commandOffersIn = commandOfferReader(sites);
+    return (text, known) => distinct([...linksIn(text, pattern).map((link) => linkOffer(link, sites, known)), ...commandOffersIn(text, known)]);
 }

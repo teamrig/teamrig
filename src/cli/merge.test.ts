@@ -10,6 +10,7 @@ import type { CommitStat } from '../push-guard/commit-size.ts';
 import { passRecordPath } from '../push-guard/pass-record.ts';
 import { parkedDirOf, parseParked, PARKED_SUFFIX, type ParkedStep } from '../delivery/parked.ts';
 import { APP, CliHarness, HIDING_HOSTS, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
+import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
 import { FakeHooks } from '../testing/fake-hooks.ts';
 import { FakeMergeGit, MAIN_CHECKOUT, WORKTREE } from '../testing/fake-merge-git.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
@@ -88,6 +89,15 @@ describe('teamrig merge', () => {
         rolledAt: '2030-01-08T10:02:04.000Z',
       },
     ]);
+  });
+
+  it("fits its push to the host's idle cores: the worker count in its environment, a longer limit, both recorded (T7734)", async () => {
+    const { kit, git, steps } = world();
+    const result = await kit.run(MERGE_RUN, { ...IN_WORKTREE, mergeGit: git, steps, cpu: new FakeHostCpu(20, 10) });
+    assert.equal(result.code, 0, result.stdout.join('\n'));
+    assert.deepEqual([steps.ran[0]?.env['TEAMRIG_CPU_WORKERS'], steps.ran[0]?.timeoutMs], ['2', 135 * MINUTE]);
+    const start = { type: 'heavy', id: 'id-2', session: 'alpha', what: 'merge app: push feat to main', kind: 'merge', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 20, cpuWorkers: 2, maxRunMinutes: 135, startedAt: '2030-01-08T10:00:04.000Z', endedAt: null, exitCode: null };
+    assert.deepEqual(ledgerOf(kit)[0], start);
   });
 
   it('keeps the branch on origin and here with --keep-remote and --no-delete-local', async () => {

@@ -31,7 +31,7 @@ export const HOOK_TIMEOUT_MS = {
     stop: 15_000,
     'subagent-start': 15_000,
     'subagent-stop': 15_000,
-    'refresh-wake': 30_000,
+    'refresh-wake': 90_000,
     'restore-track': 15_000,
     'effort-writeback': 15_000,
     'tab-status': 15_000,

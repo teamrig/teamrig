@@ -18,7 +18,7 @@ import { parseServeRecord } from "./record.js";
  * The hooks the entries send to the service: the ones every tool call or prompt runs, whose answer is all they do and
  * which may run twice without harm. A client that gave up waiting runs the hook itself while the service may still be
  * running it, so a hook that changes a session's state once (session-start, stop, restore-track, pre-compact,
- * effort-writeback, the subagent hooks) or waits long (refresh-wake's 30 s rewake) stays in its own process.
+ * effort-writeback, the subagent hooks) or waits long (refresh-wake's 90 s rewake) stays in its own process.
  */
 export const SERVED_HOOKS = new Set([
     'guards',

@@ -102,6 +102,16 @@ export const NO_PATHS_HOST: HostSource = (given) => {
 };
 
 /**
+ * The shipped host with no file tools of its own named, so no rule on reading a file before an edit: every other port,
+ * and every other part of its tool calls, the shipped one. For a spec of a refresh on such a host.
+ */
+export const NO_FILE_ROUTES_HOST: HostSource = (given) => {
+  const ports = SHIPPED_HOST(given);
+  const { toolCall } = ports;
+  return isUnsupported(toolCall) ? ports : { ...ports, toolCall: { ...toolCall, fileRoutes: undefined } };
+};
+
+/**
  * The shipped host whose permission rules have no trusted routes setting, as the Antigravity CLI's do: every other
  * port, and every other part of its permission rules, the shipped one. For a spec of `automode` on such a host.
  */

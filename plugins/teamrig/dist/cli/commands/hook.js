@@ -685,16 +685,25 @@ async function refreshStartOf(runtime, kit, config, roster, start) {
         }
         await store.setState(id, decision.state);
         await store.clearRequest(id);
-        const carried = state?.phase === 'ready' && state.transcript !== null
-            ? await carriedLinesOf(runtime, store, id, state.transcript, start, teamZone(config, runtime))
-            : [await carryRecordAt(runtime, store, id, start)].filter((line) => line !== undefined);
-        const read = await readSinceNoteOf(runtime, kit, store, id, state?.phase === 'ready' ? state.at : undefined, teamZone(config, runtime));
-        const cases = await handoverCaseLines(runtime, { config, paths: kit.paths }, id, store.handoverPath(id));
-        return { note: [decision.note, ...carried, ...read, ...cases].join('\n'), refreshed: true };
+        return { note: [decision.note, ...(await refreshNoteLinesOf(runtime, kit, config, store, id, state, start))].join('\n'), refreshed: true };
     }
     catch (error) {
         return { note: `${KIT_NAME} could not check for a refresh handover (${errorMessage(error)}); if you wrote one before a /clear, read it first.`, refreshed: false };
     }
+}
+/**
+ * The note's lines after the handover pointer, for a refresh just taken from `state`: what the old session left to
+ * carry, the inbox lines it read after its handover was written, and the draft case records its handover's decisions
+ * became. A late take (`refresh/late-take.ts`) gives the same lines when this hook ran out of time (#2999). Says, never
+ * throws, what it cannot read.
+ */
+export async function refreshNoteLinesOf(runtime, kit, config, store, id, state, start) {
+    const carried = state?.phase === 'ready' && state.transcript !== null
+        ? await carriedLinesOf(runtime, store, id, state.transcript, start, teamZone(config, runtime))
+        : [await carryRecordAt(runtime, store, id, start)].filter((line) => line !== undefined);
+    const read = await readSinceNoteOf(runtime, kit, store, id, state?.phase === 'ready' ? state.at : undefined, teamZone(config, runtime));
+    const cases = await handoverCaseLines(runtime, { config, paths: kit.paths }, id, store.handoverPath(id));
+    return [...carried, ...read, ...cases];
 }
 /**
  * The live-task block (hooks/live-tasks.ts) at the fresh start after a refresh and after a compaction, after `start`'s

@@ -1,5 +1,4 @@
 import { KIT_VERSION } from "../core/version.js";
-import { startIdleOf } from "./cpu.js";
 import { appendRecord } from "./ledger.js";
 import { holdersText } from "./memory.js";
 import { processRequest } from "./process-request.js";
@@ -63,7 +62,8 @@ async function recordWatched(ports, setup, mark, root, work, exitOf) {
         ...requestFieldsOf(mark),
         kit: KIT_VERSION,
         ...waitFieldsOf(mark),
-        ...startIdleOf(mark),
+        ...(mark.startIdleCpuPct === undefined ? {} : { startIdleCpuPct: mark.startIdleCpuPct }),
+        ...mark.fitted,
         ...(mark.shared === true ? { shared: true } : {}),
         ...mark.ranIn,
         startedAt: new Date(ports.clock.now()).toISOString(),

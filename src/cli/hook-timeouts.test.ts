@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { isRecord, isStringArray } from '../core/guards.ts';
 import { GUARD_LIMIT_MS, guardLimitMs } from './guard-runner.ts';
+import { WAKE_WAIT_MS } from './commands/hook-refresh-wake.ts';
 import { HOOK_OUTPUT_MARGIN_MS, HOOK_TIMEOUT_MS, hookLockDeadline } from './hook-timeouts.ts';
 import { COMMAND_FLAGS } from './run.ts';
 import { CLEAR_TIMEOUT_MS } from '../mod/clear-hand.ts';
@@ -14,6 +15,7 @@ import { REFRESH_TIMEOUT_MS } from '../mod/refresh-hand.ts';
 import { TIMEOUT_MS as SLASH_TIMEOUT_MS } from '../mod/slash-hand.ts';
 import { UPDATE_APPLY_TIMEOUT_MS, UPDATE_CHECK_TIMEOUT_MS } from '../mod/update-hand.ts';
 import { WAKE_TIMEOUT_MS } from '../mod/wake-hand.ts';
+import { CLEAR_TAKEN_WAIT_MS } from '../refresh/restart.ts';
 import { PUT_BACK_GRACE_MS, PUT_BACK_MIN_MS } from '../wake/asks.ts';
 
 interface ManifestHook {
@@ -108,6 +110,19 @@ describe('HOOK_TIMEOUT_MS (#737)', () => {
   it('gives a tool end, failed or not, the time of the other hooks, so a loaded host cuts none short (#4003)', async () => {
     const given = (await shippedHooks()).filter(({ args }) => args?.includes('tool-end') === true).map(({ timeout }) => timeout);
     assert.deepEqual(given, [60, 60]);
+  });
+
+  it("starts both late takes of a refresh only once the SessionStart hook's own limit in hooks.json is over (#2999)", async () => {
+    // hooks.json's limits, not HOOK_TIMEOUT_MS: that holds the shortest limit any setup gives, and the hook may run longer.
+    const limits = await manifestLimits();
+    const start = limits.get('session-start') ?? Infinity;
+    const wake = limits.get('refresh-wake') ?? 0;
+    assert.ok(WAKE_WAIT_MS > start, `the wake takes at ${WAKE_WAIT_MS} ms, session-start may run ${start} ms`);
+    assert.ok(WAKE_WAIT_MS < wake, `the wake takes at ${WAKE_WAIT_MS} ms, inside its own ${wake} ms`);
+    assert.ok((hookLockDeadline('hook refresh-wake', 0) ?? 0) > WAKE_WAIT_MS, 'and may still wait for a lock then');
+    // The runner counts from the claim, and the hand that runs the /clear has its own time after that.
+    const over = CLEAR_TIMEOUT_MS + start;
+    assert.ok(CLEAR_TAKEN_WAIT_MS > over, `the runner takes ${CLEAR_TAKEN_WAIT_MS} ms after the claim, session-start may end ${over} ms after it`);
   });
 
   it('has an entry for every hook command, and none for a command that is gone', () => {

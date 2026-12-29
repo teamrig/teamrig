@@ -13,7 +13,7 @@
       {
         "matcher": "clear",
         "hooks": [
-          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/dist/cli/main.js", "hook", "refresh-wake", "--host", "claude-code"], "timeout": 30, "asyncRewake": true }
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/dist/cli/main.js", "hook", "refresh-wake", "--host", "claude-code"], "timeout": 90, "asyncRewake": true }
         ]
       }
     ],

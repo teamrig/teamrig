@@ -1,9 +1,12 @@
 import { NoAccessError } from "../adapters/connectors/github/tokens.js";
 import { errorMessage } from "../core/guards.js";
 import { ghGitRunOf } from "../hooks/gh-git-runs.js";
+import { ghOutputFormOf } from "../hooks/gh-output-form.js";
 import { ghReachOf, repoHostRefusal, repoTarget } from "../hooks/gh-reach.js";
 import { ghRouteOf } from "../hooks/gh-routes.js";
 import { ghCallOf, remoteReposOf, repoValueOf, unreadCommandOf } from "../hooks/gh-writes.js";
+import { flagLine, matchesText } from "../outside-text/gateway.js";
+import { outsideText } from "../outside-text/outside-text.js";
 import { configDirRefusal, programOutsideCheckout } from "./gh-child.js";
 /** The errors gh prints when the key it used lacks a right or is no longer good. */
 const KEY_FAILURE = /HTTP 40[13]\b|Bad credentials|Resource not accessible|requires authentication/iu;
@@ -77,12 +80,20 @@ async function writeRefusal(words, github, folder) {
     const hit = [...new Set([...call.target.repos, ...(fromFolder ?? [])])].filter((repo) => github.repos.has(repo));
     return hit.length === 0 ? undefined : `\`${call.what}\` writes on ${hit.join(', ')}, a repository of the team. ${instead}`;
 }
-/** Prints a program's output, line by line, dropping the line break it ends with. */
-function printLines(text, print) {
-    if (text === '') {
-        return;
-    }
-    text.replace(/\r?\n$/u, '').split(/\r?\n/u).forEach(print);
+/** The first flag of each kind, so a kind found on both streams is told once. */
+function oncePerKind(flags) {
+    return flags.filter((flag, index) => flags.findIndex(({ kind }) => kind === flag.kind) === index);
+}
+/**
+ * Prints what gh printed, each stream on its own, then on stderr one line per kind of finding: stdout stays gh's alone,
+ * for a script that reads it.
+ */
+function printRead(stdout, stderr, form, { read, out }) {
+    const printed = read(stdout, form);
+    const told = read(stderr, 'text');
+    printed.lines.forEach((line) => out.stdout(line));
+    told.lines.forEach((line) => out.stderr(line));
+    oncePerKind([...printed.flags, ...told.flags]).forEach((flag) => out.stderr(`teamrig gh: ${flagLine('output', flag)}`));
 }
 /** Runs one gh call with its repository's or owner's saved key; a call teamrig will not run is refused before any key is read. */
 export async function ghPass(args, ports) {
@@ -129,18 +140,19 @@ export async function ghPass(args, ports) {
     if (access instanceof NoAccessError) {
         return refused(access.message);
     }
+    let result;
     try {
-        const result = await ports.run({ program: gh.path, args, env: access.env });
-        printLines(result.stdout, (line) => ports.out.stdout(line));
-        printLines(result.stderr, (line) => ports.out.stderr(line));
-        const ok = result.end.kind === 'exited' && result.end.code === 0;
-        if (!ok && KEY_FAILURE.test(result.stderr)) {
-            ports.out.stderr(`teamrig gh: gh ran with ${access.credential}, the key saved for ${access.scope}; it may lack the right or be expired: save a new one with: ${access.save}`);
-        }
-        return { kind: 'ran', ok };
+        result = await ports.run({ program: gh.path, args, env: access.env });
     }
     catch (error) {
         ports.out.stderr(`teamrig gh: gh did not run: ${errorMessage(error)}`);
         return { kind: 'ran', ok: false };
     }
+    const stderr = outsideText(result.stderr);
+    printRead(outsideText(result.stdout), stderr, ghOutputFormOf(args), ports);
+    const ok = result.end.kind === 'exited' && result.end.code === 0;
+    if (!ok && matchesText(stderr, KEY_FAILURE)) {
+        ports.out.stderr(`teamrig gh: gh ran with ${access.credential}, the key saved for ${access.scope}; it may lack the right or be expired: save a new one with: ${access.save}`);
+    }
+    return { kind: 'ran', ok };
 }

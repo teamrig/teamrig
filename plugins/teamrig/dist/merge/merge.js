@@ -4,6 +4,7 @@ import { refusalOf, takeWhenClear } from "../delivery/clearance.js";
 import { underLock } from "../delivery/host-lock.js";
 import { appendDeploy, rangeText } from "../delivery/ledger.js";
 import { lineRequestOf, processRequest } from "../delivery/process-request.js";
+import { runLimitOf } from "../delivery/cpu-fit.js";
 import { startIdleOf } from "../delivery/cpu.js";
 import { marksOfTaking, recordQueuedStep, recordRefusal, runRecorded } from "../delivery/recorded-step.js";
 import { sayingWaits, WaitLog } from "../delivery/wait-log.js";
@@ -149,6 +150,11 @@ async function dependencyHold(git, top, onto, repo) {
     return (`deps changed (${touches.join(', ')}): delivery.repos.${repo}.dependencyGate holds a dependency change, since merging it changes, unreviewed, ` +
         `the node_modules every worktree links to; set delivery.repos.${repo}.dependencyCheck to the check that clears one, or push it and install by hand`);
 }
+/** The ledger mark and the time limit of the step `what` a merge starts now under the lock `taking` holds, both fitted to the host's idle cores. */
+function fittedStep(setup, ports, taking, what) {
+    const limit = runLimitOf(setup.delivery.queue.maxRunMinutes, taking, ports.clock.now());
+    return { mark: { ...taking.markOf(what), ...limit.mark }, timeoutMs: limit.minutes * MINUTE_MS };
+}
 /**
  * Under the host lock `taking` holds, after the rebase onto `base`: runs the repository's dependency check when the
  * gate is on and the rebased branch changes the package files, with `base`'s package-lock.json in the file
@@ -170,13 +176,14 @@ async function dependencyCheckRefusal(setup, ports, plan, taking, base) {
     }
     const changed = `deps changed (${touches.join(', ')})`;
     ports.say(`${changed}: dependency check ${argv.join(' ')}`);
-    const end = await recordQueuedStep(ports, setup, taking.markOf(`merge ${repo.name}: dependency check of ${branch}`), () => runDependencyCheck(ports, {
+    const { mark, timeoutMs } = fittedStep(setup, ports, taking, `merge ${repo.name}: dependency check of ${branch}`);
+    const end = await recordQueuedStep(ports, setup, mark, () => runDependencyCheck(ports, {
         argv,
         cwd: top,
         baseline: ports.git.fileAt(top, base, LOCKFILE),
         folder: dirname(setup.places.ledger),
-        env: underLock(gitEnvironment(ports.env), taking.lock),
-        timeoutMs: setup.delivery.queue.maxRunMinutes * MINUTE_MS,
+        env: underLock(gitEnvironment(ports.env), taking.lock, taking.fit),
+        timeoutMs,
         onLine: (line) => ports.say(`  ${shownLine(ports.scanner, line)}`),
     }), hookExitCode);
     if (succeeded(end)) {
@@ -219,15 +226,18 @@ function reviewGatePorts(setup, ports, plan, taking) {
         clock: ports.clock,
         taskOf: (id) => ports.taskOf(id),
         say: (text) => ports.say(text),
-        runCheck: (argv, base) => recordQueuedStep(ports, setup, taking.markOf(`merge ${repo.name}: review check of ${branch}`), () => runReviewCheck(ports.hooks, {
-            argv,
-            cwd: top,
-            base,
-            env: underLock(gitEnvironment(ports.env), taking.lock),
-            timeoutMs: setup.delivery.queue.maxRunMinutes * MINUTE_MS,
-            redact: (line) => shownLine(ports.scanner, line),
-            onLine: (line) => ports.say(`  ${line}`),
-        }), checkExitCode),
+        runCheck: (argv, base) => {
+            const { mark, timeoutMs } = fittedStep(setup, ports, taking, `merge ${repo.name}: review check of ${branch}`);
+            return recordQueuedStep(ports, setup, mark, () => runReviewCheck(ports.hooks, {
+                argv,
+                cwd: top,
+                base,
+                env: underLock(gitEnvironment(ports.env), taking.lock, taking.fit),
+                timeoutMs,
+                redact: (line) => shownLine(ports.scanner, line),
+                onLine: (line) => ports.say(`  ${line}`),
+            }), checkExitCode);
+        },
     };
 }
 /**
@@ -363,13 +373,14 @@ async function mergeByPush(setup, ports, plan, taking) {
         }
         const startedAt = new Date(ports.clock.now()).toISOString();
         ports.say(`pushing ${branch} (${short(head)}) to ${defaultBranch}; the pre-push hook runs now`);
+        const { mark, timeoutMs } = fittedStep(setup, ports, taking, `merge ${repo.name}: push ${branch} to ${defaultBranch}`);
         const end = await runRecorded(ports, setup, {
-            ...taking.markOf(`merge ${repo.name}: push ${branch} to ${defaultBranch}`),
+            ...mark,
             request: {
                 command: commandLine(['git', 'push', 'origin', `HEAD:refs/heads/${defaultBranch}`], ports.platform),
                 cwd: top,
-                env: underLock(withSshKeepalive(gitEnvironment(ports.env), git.sshCommand(top)), taking.lock),
-                timeoutMs: setup.delivery.queue.maxRunMinutes * MINUTE_MS,
+                env: underLock(withSshKeepalive(gitEnvironment(ports.env), git.sshCommand(top)), taking.lock, taking.fit),
+                timeoutMs,
             },
         });
         const endedAt = new Date(ports.clock.now()).toISOString();
@@ -455,11 +466,12 @@ async function mergeByCommand(setup, ports, plan, taking, merging) {
     const command = argv.join(' ');
     ports.say(`merging ${branch} (${short(head)}) into ${defaultBranch} through the merge command ${command} (checks: ${checks})`);
     let last;
-    const end = await recordQueuedStep(ports, setup, taking.markOf(`merge ${repo.name}: merge ${branch} into ${defaultBranch}`), () => ports.hooks.run({
+    const { mark, timeoutMs } = fittedStep(setup, ports, taking, `merge ${repo.name}: merge ${branch} into ${defaultBranch}`);
+    const end = await recordQueuedStep(ports, setup, mark, () => ports.hooks.run({
         argv,
         cwd: top,
-        env: { ...underLock(gitEnvironment(ports.env), taking.lock), [MERGE_ENV.branch]: branch, [MERGE_ENV.base]: defaultBranch, [MERGE_ENV.head]: head, [MERGE_ENV.checks]: checks, [ENV.session]: taking.session },
-        timeoutMs: setup.delivery.queue.maxRunMinutes * MINUTE_MS,
+        env: { ...underLock(gitEnvironment(ports.env), taking.lock, taking.fit), [MERGE_ENV.branch]: branch, [MERGE_ENV.base]: defaultBranch, [MERGE_ENV.head]: head, [MERGE_ENV.checks]: checks, [ENV.session]: taking.session },
+        timeoutMs,
         onLine: (line) => {
             const shown = shownLine(ports.scanner, line);
             ports.say(`  ${shown}`);
@@ -603,7 +615,7 @@ export async function mergeBranch(setup, ports, request) {
     }
     let outcome;
     try {
-        outcome = await pushOrMerge(setup, ports, plan, { lock: clearance.lock, session: request.session, markOf: marksOfTaking(owner, { ...waits.end(), ...startIdleOf(clearance) }) });
+        outcome = await pushOrMerge(setup, ports, plan, { lock: clearance.lock, session: request.session, markOf: marksOfTaking(owner, { ...waits.end(), ...startIdleOf(clearance) }), fit: clearance.fit });
         if (outcome.kind === 'merged' && repo.config.merge !== undefined) {
             await removePendingMerge(ports.files, setup.places, repo.name, plan.branch);
         }

@@ -8,6 +8,7 @@ import { deliveryPlaces, detachedDirOf, detachedLogOf } from "../../delivery/pla
 import { queueJson } from "./queue-json.js";
 import { passOf, PRE_PUSH_MAX_WAIT_MS, recordPass } from "../../delivery/push-pass.js";
 import { isStepKind, kindOfCommand, processRequest, STEP_KINDS, takesShipSlot, takesWholeHost, taskOfLabel } from "../../delivery/process-request.js";
+import { nestedRunMinutes, runLimitOf } from "../../delivery/cpu-fit.js";
 import { startIdleOf } from "../../delivery/cpu.js";
 import { recordRefusal, recordRefusalAlways, runRecorded } from "../../delivery/recorded-step.js";
 import { treeFieldsOf, treeHeader, treeText } from "../../delivery/run-tree.js";
@@ -417,11 +418,12 @@ async function sessionOf(args, runtime, kit, roster, parent) {
  * holder as `holderText` writes it.
  */
 async function runUnderParent(runtime, say, parent, step) {
-    const { what, words, maxRunMinutes, watching, env } = step;
+    const { what, words, watching, env } = step;
+    const maxRunMinutes = nestedRunMinutes(step.maxRunMinutes, env, runtime.cpu.cores());
     say(`${STEP_RUNNING}${what} under the host lock of ${parent} (killed after ${minutesText(maxRunMinutes)})`);
     await step.reporting.started();
     const end = await runStoppable(runtime, watching, (stop) => runtime.steps.run({ command: commandLine(words, runtime.platform), cwd: runtime.cwd, env, timeoutMs: maxRunMinutes * MINUTE_MS, stop }));
-    return report(runtime, say, end, step);
+    return report(runtime, say, end, { ...step, maxRunMinutes });
 }
 /**
  * Whether a step whose launching shell ended while it waited for the lock goes on as a detached run (T2304): only while
@@ -729,15 +731,19 @@ export async function queue(args, runtime) {
                 say(LIGHT_TEXT);
             }
             const tree = runTree(runtime, say, folder, startTree);
-            say(`${STEP_RUNNING}${what} (killed after ${minutesText(maxRunMinutes)})`);
+            const limit = runLimitOf(maxRunMinutes, taking, runtime.clock.now());
+            if (limit.mark.fitted !== undefined) {
+                say(`few cores are idle: ${ENV.cpuWorkers}=${limit.mark.fitted.cpuWorkers} asks it to run that many processes at once`);
+            }
+            say(`${STEP_RUNNING}${what} (killed after ${minutesText(limit.minutes)})`);
             await reporting.started();
             // A merge that steps away while its checks run (teamrig step-away) holds nothing meanwhile: that time, and its wait
             // in line to take its share back, does not count against its limit (T4218).
             const awayMs = () => lock.awayMs(taking.lock.id);
-            const asked = { command: commandLine(words, runtime.platform), cwd: runtime.cwd, env: { ...underLock(step.env, taking.lock), [ENV.stepStatus]: lock.statusPathOf(taking.lock.id) }, timeoutMs: maxRunMinutes * MINUTE_MS, awayMs };
-            const mark = { ...owner, id: taking.lock.id, what, ...waited, ...startIdleOf(taking), ...(taking.sharing === undefined || taking.sharing.heavy ? {} : { shared: true }), ranIn: treeFieldsOf(folder, tree) };
+            const asked = { command: commandLine(words, runtime.platform), cwd: runtime.cwd, env: { ...underLock(step.env, taking.lock, taking.fit), [ENV.stepStatus]: lock.statusPathOf(taking.lock.id) }, timeoutMs: limit.minutes * MINUTE_MS, awayMs };
+            const mark = { ...owner, id: taking.lock.id, what, ...waited, ...startIdleOf(taking), ...limit.mark, ...(taking.sharing === undefined || taking.sharing.heavy ? {} : { shared: true }), ranIn: treeFieldsOf(folder, tree) };
             const end = await runStoppable(runtime, watching, (stop) => runRecorded(runtime, { places, delivery, opened: (start) => reporting.opened({ ledger: places.ledger, start }) }, { ...mark, request: { ...asked, stop } }));
-            const code = await report(runtime, say, end, step);
+            const code = await report(runtime, say, end, { ...step, maxRunMinutes: limit.minutes });
             return prePush === undefined ? code : await afterPrePush(runtime, prePush, what, code, waitedMs);
         }
         finally {

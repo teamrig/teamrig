@@ -1,4 +1,4 @@
-import { hasUnprintable, printable } from '../core/printable.ts';
+import { hasUnprintable, printable, unprintableWritten } from '../core/printable.ts';
 import { linesOf, withoutCodeBlocks } from './visible-code.ts';
 
 /**
@@ -41,9 +41,19 @@ function escapeEach(run: string): string {
   return [...run].map((mark) => `\\u{${(mark.codePointAt(0) ?? 0).toString(16)}}`).join('');
 }
 
-/** Outside `text` as lines a session may read: every character that is not drawn, or reorders what is, written as its escape. */
+/** One line of outside text as a session may read it: every character that is not drawn, or reorders what is, written as its escape. */
+export function drawnLine(line: string): string {
+  return printable(line).replace(UNDRAWN, escapeEach);
+}
+
+/** Outside `text` as lines a session may read, each drawn by `drawnLine`. */
 export function drawnLines(text: string): readonly string[] {
-  return linesOf(text).map((line) => printable(line).replace(UNDRAWN, escapeEach));
+  return linesOf(text).map(drawnLine);
+}
+
+/** `line` with every character `drawnLine` would escape written by `write` instead, one at a time. */
+export function unseenWritten(line: string, write: (mark: string) => string): string {
+  return unprintableWritten(line, write).replace(UNDRAWN, (run) => [...run].map(write).join(''));
 }
 
 /**

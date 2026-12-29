@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { TimeZone } from '../core/zone.ts';
 import { JERUSALEM } from '../testing/zone.ts';
 import { wakeCost } from '../wake/decide.ts';
-import { WAKE_AT_ONCE, wakeByOf, wakeDueClock, wakeRefusal, wakesLine, type ReceiverWake, type WakeSender, type WakeTarget, type WakeWhen } from './wake-now.ts';
+import { hostLoadLine, WAKE_AT_ONCE, wakeByOf, wakeDueClock, wakeRefusal, wakesLine, type ReceiverWake, type WakeSender, type WakeTarget, type WakeWhen } from './wake-now.ts';
 
 const MINUTE = 60_000;
 const NOW = Date.parse('2030-01-08T10:00:00Z');
@@ -173,5 +173,21 @@ describe('wakesLine', () => {
       'WAKES at most 2 sessions at 18:30 IST, those that have not seen the line by then and whose tab is idle: about 237k W (1 warm cache, 1 cold), ' +
         'on the budget lines of app, web; wake.enabled is false on the team of ops/run, so its line wakes no one',
     );
+  });
+});
+
+describe('hostLoadLine (T7734)', () => {
+  it("says the host's idle CPU, free memory and waiting steps", () => {
+    assert.equal(hostLoadLine({ idleCpuPct: 3, freeMb: 9000, waiting: 14 }), 'HOST CPU 3% idle, 9000 MB free, 14 steps waiting: each woken session may queue more');
+  });
+
+  it('leaves out each part that could not be read, and says a 0 that was', () => {
+    assert.equal(hostLoadLine({ freeMb: 9000, waiting: 1 }), 'HOST 9000 MB free, 1 step waiting: each woken session may queue more');
+    assert.equal(hostLoadLine({ idleCpuPct: 0, waiting: 0 }), 'HOST CPU 0% idle, 0 steps waiting: each woken session may queue more');
+    assert.equal(hostLoadLine({ idleCpuPct: 3, freeMb: 9000 }), 'HOST CPU 3% idle, 9000 MB free: each woken session may queue more');
+  });
+
+  it('says nothing when no part could be read', () => {
+    assert.equal(hostLoadLine({}), undefined);
   });
 });

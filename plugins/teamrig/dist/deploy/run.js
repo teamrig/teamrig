@@ -5,6 +5,7 @@ import { underLock } from "../delivery/host-lock.js";
 import { appendDeploy } from "../delivery/ledger.js";
 import { lineRequest, processRequest } from "../delivery/process-request.js";
 import { startIdleOf } from "../delivery/cpu.js";
+import { runLimitOf } from "../delivery/cpu-fit.js";
 import { NOT_STARTED_EXIT, recordQueuedStep, recordRefusal } from "../delivery/recorded-step.js";
 import { sayingWaits, WaitLog } from "../delivery/wait-log.js";
 import { pipelineFrozenRefusal } from "../delivery/pipeline-freezes.js";
@@ -147,23 +148,23 @@ function readinessOf(setup, ports, request, repo, view) {
  * Under the lock, right after the pull of a range that changes the package files: the dependency check on what was
  * pulled, the old HEAD's package-lock.json its baseline, then the install. A failed check moves the main checkout back
  * to the old HEAD with nothing installed; a failed install moves it back and installs the old HEAD's dependencies
- * again, so the node_modules every worktree links to matches the checkout. Undefined goes on to the afterPull hooks.
+ * again, so the node_modules every worktree links to matches the checkout. Each command gets the `limitMs` read as it
+ * starts. Undefined goes on to the afterPull hooks.
  */
-async function installDeps(setup, ports, repo, head, deps, env, show) {
+async function installDeps(setup, ports, repo, head, deps, env, limitMs, show) {
     const { touches, check } = deps;
-    const timeoutMs = setup.delivery.queue.maxRunMinutes * MINUTE_MS;
     const changed = `deps changed (${touches.join(', ')})`;
     if (check !== undefined) {
         ports.say(`${changed}: dependency check ${check.join(' ')}`);
         const baseline = ports.git.fileAt(repo.main, head, LOCKFILE);
-        const end = await runDependencyCheck(ports, { argv: check, cwd: repo.main, baseline, folder: dirname(setup.places.ledger), env, timeoutMs, onLine: show });
+        const end = await runDependencyCheck(ports, { argv: check, cwd: repo.main, baseline, folder: dirname(setup.places.ledger), env, timeoutMs: limitMs(), onLine: show });
         if (!succeeded(end)) {
             return { kind: 'checkFailed', touches, argv: check, end, back: ports.git.resetTo(repo.main, head) };
         }
     }
-    const install = { argv: deps.install, cwd: repo.main, env, timeoutMs, onLine: show };
+    const install = () => ports.hooks.run({ argv: deps.install, cwd: repo.main, env, timeoutMs: limitMs(), onLine: show });
     ports.say(`${changed}: dependency install ${deps.install.join(' ')}`);
-    const end = await ports.hooks.run(install);
+    const end = await install();
     if (succeeded(end)) {
         ports.say(`installed: the worktrees that link to the node_modules in ${repo.main} have the new dependencies now`);
         return undefined;
@@ -173,31 +174,32 @@ async function installDeps(setup, ports, repo, head, deps, env, show) {
         return { kind: 'installFailed', touches, argv: deps.install, end, undo: { kind: 'notMovedBack', reason: back.reason } };
     }
     ports.say(`moved ${repo.main} back to ${short(head)}; installing its dependencies again`);
-    return { kind: 'installFailed', touches, argv: deps.install, end, undo: { kind: 'reinstalled', end: await ports.hooks.run(install) } };
+    return { kind: 'installFailed', touches, argv: deps.install, end, undo: { kind: 'reinstalled', end: await install() } };
 }
 /**
- * Under the host lock `lock`: pulls fast-forward to the checked sha, checks and installs a dependency change (see
+ * Under the host lock `taken` holds: pulls fast-forward to the checked sha, checks and installs a dependency change (see
  * {@link installDeps}), then runs the afterPull hooks and the deploy command, each line shown redacted. They get the
  * lock's token, so a `teamrig queue` they start runs under this lock.
  */
-async function pullAndDeploy(setup, ports, request, repo, pending, tag, lock) {
+async function pullAndDeploy(setup, ports, request, repo, pending, tag, taken) {
     const pulled = ports.git.fastForward(repo.main, pending.target);
     if (!pulled.ok) {
         return { kind: 'notPulled', reason: pulled.reason };
     }
     ports.say(`pulled ${repo.main} to ${short(pending.target)}`);
-    const env = underLock(hookEnv(setup, ports, request, repo, pending, { TEAMRIG_DEPLOY_TO: pending.target, ...(tag === undefined ? {} : { TEAMRIG_DEPLOY_TAG: tag }) }), lock);
-    const timeoutMs = setup.delivery.queue.maxRunMinutes * MINUTE_MS;
+    const env = underLock(hookEnv(setup, ports, request, repo, pending, { TEAMRIG_DEPLOY_TO: pending.target, ...(tag === undefined ? {} : { TEAMRIG_DEPLOY_TAG: tag }) }), taken.lock, taken.fit);
+    // Read as each command starts: on a busy host they share the time the lock has left (T7734).
+    const limitMs = () => runLimitOf(setup.delivery.queue.maxRunMinutes, taken, ports.clock.now()).minutes * MINUTE_MS;
     const show = shownBy(ports);
     if (pending.deps !== undefined) {
-        const failed = await installDeps(setup, ports, repo, pending.head, pending.deps, env, show);
+        const failed = await installDeps(setup, ports, repo, pending.head, pending.deps, env, limitMs, show);
         if (failed !== undefined) {
             return failed;
         }
     }
     for (const argv of repo.deploy.afterPull) {
         ports.say(`afterPull: ${argv.join(' ')}`);
-        const end = await ports.hooks.run({ argv, cwd: repo.main, env, timeoutMs, onLine: show });
+        const end = await ports.hooks.run({ argv, cwd: repo.main, env, timeoutMs: limitMs(), onLine: show });
         if (!succeeded(end)) {
             return { kind: 'afterPullFailed', argv, end };
         }
@@ -209,7 +211,7 @@ async function pullAndDeploy(setup, ports, request, repo, pending, tag, lock) {
         argv: repo.deploy.command,
         cwd: repo.main,
         env,
-        timeoutMs,
+        timeoutMs: limitMs(),
         onLine: (line) => {
             const shown = show(line);
             noDeploy ||= line.trim() === NO_DEPLOY_LINE;
@@ -350,7 +352,8 @@ export async function deployRepo(setup, ports, request) {
         const { tag } = view;
         const startedAt = new Date(ports.clock.now()).toISOString();
         ports.say(`clear; pulling ${plural(pending.commits.length, 'commit')} (${pending.range}) into ${repo.main}`);
-        const run = await recordQueuedStep(ports, setup, { session: request.session, kind: 'deploy', what: `deploy ${repo.name} ${pending.range}`, ...waits.end(), ...startIdleOf(clearance) }, () => pullAndDeploy(setup, ports, request, repo, pending, tag, clearance.lock), runExitCode);
+        const limit = runLimitOf(setup.delivery.queue.maxRunMinutes, clearance, ports.clock.now());
+        const run = await recordQueuedStep(ports, setup, { session: request.session, kind: 'deploy', what: `deploy ${repo.name} ${pending.range}`, ...waits.end(), ...startIdleOf(clearance), ...limit.mark }, () => pullAndDeploy(setup, ports, request, repo, pending, tag, clearance), runExitCode);
         return await settle(setup, ports, request, repo, pending, tag, startedAt, run);
     }
     finally {

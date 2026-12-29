@@ -68,6 +68,8 @@ const INLINE_CODE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/gu;
 const PIPE_END_WIDTH = 20;
 /** A word that names a package on this machine, by its scheme. */
 const LOCAL_SCHEME = /^(?:file|link|workspace|portal):/iu;
+/** A word that is a link, or a repository as `git@host:owner/name`. */
+const LINKED = /:[\\/]{2}|^[\w.-]+@(?:[\w-]+\.)+[a-z]{2,}:/iu;
 /** A word that names a file, by its suffix. */
 const FILE_SUFFIX = /\.(?:tgz|tar|gz|zip|whl|gem|txt|toml|json|lock|ya?ml)$/iu;
 /** A line without the mark that joins it to the next one, undefined when it ends there. */
@@ -121,6 +123,7 @@ export function programOf(word) {
 function commandWords(words) {
     const plain = [];
     const packages = [];
+    const links = [];
     for (let index = 0; index < words.length; index += 1) {
         const word = words[index] ?? '';
         if (/^\d?[<>]/u.test(word)) {
@@ -129,16 +132,19 @@ function commandWords(words) {
         const [option = '', value] = word.split('=', 2);
         if (!word.startsWith('-')) {
             plain.push(word);
+            continue;
         }
-        else if (PACKAGE_OPTIONS.has(option)) {
-            packages.push(value ?? words[index + 1] ?? '');
-            index += value === undefined ? 1 : 0;
+        const takesNext = value === undefined && (PACKAGE_OPTIONS.has(option) || VALUED_OPTIONS.has(option));
+        const held = value ?? (takesNext ? (words[index + 1] ?? '') : '');
+        index += takesNext ? 1 : 0;
+        if (PACKAGE_OPTIONS.has(option)) {
+            packages.push(held);
         }
-        else if (VALUED_OPTIONS.has(word)) {
-            index += 1;
+        else if (LINKED.test(held)) {
+            links.push(held);
         }
     }
-    return { plain, packages };
+    return { plain, packages, links };
 }
 /** The words of prose up to where the sentence goes on: a word of its own, or the punctuation that ends a name. */
 function untilSentence(words) {
@@ -185,10 +191,16 @@ export function registryName(registry, name) {
     const lower = name.toLowerCase();
     return registry === 'pypi' ? lower.replace(/[-_.]+/gu, '-') : lower;
 }
-/** What a word names for `form`, or undefined for a local file, a link (read as one elsewhere) or a word that is no name. */
+/** What a word names for `form`, or undefined for a local file or a word that is no name. */
 function nameOf(word, { registry, creates }) {
     const bare = bareWord(word);
-    if (!/[a-z]/iu.test(bare) || bare.includes('://') || FILE_PATH.test(bare) || LOCAL_SCHEME.test(bare) || FILE_SUFFIX.test(bare)) {
+    if (!/[a-z]/iu.test(bare) || FILE_PATH.test(bare) || LOCAL_SCHEME.test(bare)) {
+        return undefined;
+    }
+    if (LINKED.test(bare)) {
+        return { kind: 'link', written: bare };
+    }
+    if (FILE_SUFFIX.test(bare)) {
         return undefined;
     }
     if (registry === 'npm') {
@@ -208,23 +220,23 @@ function namedWords(words, names, optionNamed) {
         case 'first':
             return optionNamed ? [] : words.slice(0, 1);
         case 'options':
-            return [];
+            return words.slice(0, 1).filter((word) => LINKED.test(word));
     }
 }
 /** The names of the command that `words` hold after a program's own word. */
 function namesAfter(words, programForms, code) {
-    const { plain, packages: optionPackages } = commandWords(words);
+    const { plain, packages: optionPackages, links: optionLinks } = commandWords(words);
     const form = programForms.find(({ sub }) => sub.every((word, index) => bareWord(plain[index] ?? '').toLowerCase() === word));
     if (form === undefined) {
         return [];
     }
     const rest = plain.slice(form.sub.length);
     const named = code ? rest : untilSentence(rest);
-    // docker's `-p` names a port.
-    const packages = form.registry === 'docker' ? [] : optionPackages;
-    return [...packages, ...namedWords(named, form.names, packages.length > 0)].map((word) => nameOf(word, form)).filter((name) => name !== undefined);
+    // docker's `-p` names a port, and a link in its options is a setting of the container.
+    const [packages, links] = form.registry === 'docker' ? [[], []] : [optionPackages, optionLinks];
+    return [...packages, ...links, ...namedWords(named, form.names, packages.length > 0)].map((word) => nameOf(word, form)).filter((name) => name !== undefined);
 }
-/** Every package and repository an install command in `text` names, in order, a repeated one again. */
+/** Every package, repository and link an install command in `text` names, in order, a repeated one again. */
 export function installNamesIn(text) {
     return joinedLines(text)
         .flatMap(stretchesOf)

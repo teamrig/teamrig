@@ -14,7 +14,7 @@ import { reachOf } from "../../inbox/reach.js";
 import { asksNothing } from "../../inbox/asks-nothing.js";
 import { actorsOf, blockerNamedIn } from "../../inbox/blocker-named.js";
 import { routeReminderOf } from "../../inbox/route.js";
-import { WAKE_AT_ONCE, WAKE_NOW, wakeByOf, wakeDueClock, wakeRefusal, wakesLine } from "../../inbox/wake-now.js";
+import { WAKE_AT_ONCE, WAKE_NOW, hostLoadLine, wakeByOf, wakeDueClock, wakeRefusal, wakesLine } from "../../inbox/wake-now.js";
 import { WakeAsks } from "../../wake/asks.js";
 import { wakeCost } from "../../wake/decide.js";
 import { refuseUnlessPerson, runBy, untoldRefusal } from "../agent-run.js";
@@ -355,7 +355,8 @@ function wakeTargetOf(own, recipient) {
  * line posted at `now`, so it wakes only while that line is unseen. Each wake's cost runs from the recipient's last
  * write to its latest tabs' transcripts until the wake, as the wake check reckons it. A recipient teamrig closed is
  * never counted in WAKES: its line says REOPENS or CLOSED in its place (#1581); nor is one away, with no running tab
- * that teamrig did not close: its line says AWAY (T6979).
+ * that teamrig did not close: its line says AWAY (T6979). A `--wake now` that wakes or reopens more than one session
+ * ends with the host's load (T7734), as each of them may queue work on it.
  */
 async function postWakes(runtime, own, recipients, text, now, when) {
     const wPerPct = await readTodayWPerPct(runtime, own.paths, own.config, now);
@@ -371,6 +372,7 @@ async function postWakes(runtime, own, recipients, text, now, when) {
     const off = [];
     const wakes = [];
     const closedLines = [];
+    let reopens = 0;
     for (const recipient of recipients) {
         if (!recipient.config.wake.enabled) {
             off.push(recipient.label);
@@ -385,9 +387,10 @@ async function postWakes(runtime, own, recipients, text, now, when) {
             continue;
         }
         // A session teamrig closed has no tab to take the ask: its reopen starts now, or the sender is told why not (#1581).
-        const closedLine = await closedWakeLineOf(runtime, recipient, when);
-        if (closedLine !== undefined) {
-            closedLines.push(closedLine);
+        const closed = await closedWakeOf(runtime, recipient, when);
+        if (closed !== undefined) {
+            closedLines.push(closed.line);
+            reopens += closed.reopens ? 1 : 0;
             continue;
         }
         failed.push(...(await hostedWakeOf(runtime, recipient, when)));
@@ -396,12 +399,17 @@ async function postWakes(runtime, own, recipients, text, now, when) {
         const cost = wakeCost(last === undefined ? undefined : wakeAt - last, recipient.config.messages.coldAfterMinutes, wPerPct, measured);
         wakes.push({ label: recipient.label, team: recipient.team, batchSeconds: recipient.config.wake.batchSeconds, cost });
     }
-    if (wakes.length === 0 && off.length === 0) {
-        return [...failed, ...closedLines];
-    }
     // `--wake now` names the clock time it is due by too, on the sender's team clock, so a late wake shows as late.
     const due = when.kind === 'now' && wakes.length > 0 ? { ...when, due: wakeDueClock(wakes, now, teamZone(own.config, runtime)) } : when;
-    return [...failed, ...closedLines, wakesLine(wakes, off, due)];
+    const lines = wakes.length === 0 && off.length === 0 ? [...failed, ...closedLines] : [...failed, ...closedLines, wakesLine(wakes, off, due)];
+    return when.kind === 'now' && wakes.length + reopens > 1 ? [...lines, ...(await hostLoadLinesOf(runtime, own))] : lines;
+}
+/** The host's load as {@link hostLoadLine} says it, on the line the sender's team queues in; none when nothing could be read. */
+async function hostLoadLinesOf(runtime, own) {
+    // Loaded only for a wake to several sessions: it pulls in the host lock, which no other inbox command needs.
+    const { readHostLoad } = await import("../host-load.js");
+    const line = hostLoadLine(await readHostLoad(runtime, own.from.team, own.config));
+    return line === undefined ? [] : [line];
 }
 /**
  * One line from the sender to `to`, a session of its tree, and a wake as `inbox add --wake now` gives it, for a write
@@ -447,18 +455,20 @@ export async function tellAndWake(runtime, own, to, text, told) {
  * with no running tab that teamrig did not close. Undefined for a recipient that runs, never started or is hosted,
  * which the WAKES line counts as before.
  */
-async function closedWakeLineOf(runtime, recipient, when) {
+async function closedWakeOf(runtime, recipient, when) {
     if (!(await closedByTeamrig(runtime, recipient, recipient.id))) {
         // Not closed by teamrig and not running: the idle pass never reopens it, so the sender is told, never WAKES (T6979).
         const idsOf = async () => (await rosterOf(runtime, await openKit(runtime, recipient.team), recipient.config)).ids;
-        return (await awayFromTeamrig(runtime, recipient, idsOf, recipient.id)) ? awayWakeLine(recipient.label, recipient.id) : undefined;
+        return (await awayFromTeamrig(runtime, recipient, idsOf, recipient.id)) ? { line: awayWakeLine(recipient.label, recipient.id), reopens: false } : undefined;
     }
     if (when.kind === 'by') {
-        return closedTimedWakeLine(recipient.label, recipient.id, when.clock);
+        return { line: closedTimedWakeLine(recipient.label, recipient.id, when.clock), reopens: false };
     }
     const kit = await openKit(runtime, recipient.team);
     const roster = await rosterOf(runtime, kit, recipient.config);
-    return closedWakeLine(await wakeClosedSession(runtime, recipient, recipient.config, roster, recipient.id), recipient.label, recipient.id);
+    const wake = await wakeClosedSession(runtime, recipient, recipient.config, roster, recipient.id);
+    const line = closedWakeLine(wake, recipient.label, recipient.id);
+    return line === undefined ? undefined : { line, reopens: wake.kind === 'reopening' };
 }
 /**
  * A `--wake now` recipient in a host with no tab mod, such as Codex CLI, takes its ask now through its host's program

@@ -6,6 +6,8 @@ import { taskOfLabel } from '../delivery/process-request.ts';
 import type { Task } from '../register/fold.ts';
 import { costText, type WakeCost } from './decide.ts';
 
+const MINUTE_MS = 60_000;
+
 /**
  * The poke (T2865): while a rush is on, a tab that sits idle with work left is woken to go on with it, so the team
  * keeps working the goal at full speed without a person watching every tab. The check is code the mod runs at an idle
@@ -117,23 +119,26 @@ export function changedSincePoke(mark: PokeMark | undefined, pokedAt: number, no
 
 /**
  * True when a queued step of the session holds the host now: its start is in the ledger with no end, started within
- * `maxRunMs` (a step is killed by then, so an older open start is one whose process died without its end). A step
+ * `maxRunMs`, or its own longer limit when it was fitted to the idle cores (T7734): a step is killed by then, so an
+ * older open start is one whose process died without its end. A step
  * still waiting in line for the host has no start yet, so it does not count: the tab can work on meanwhile.
  */
 export function stepRunningFor(records: readonly LedgerRecord[], session: string, now: number, maxRunMs: number): boolean {
   const ended = new Set<string>();
-  const started = new Map<string, number>();
+  /** When each start's step is killed at the latest, in ms. */
+  const killedBy = new Map<string, number>();
   for (const record of records) {
     if (record.type !== 'heavy' || record.session !== session) {
       continue;
     }
     if (record.endedAt === null) {
-      started.set(record.id, Date.parse(record.startedAt));
+      const limitMs = record.maxRunMinutes === undefined ? maxRunMs : record.maxRunMinutes * MINUTE_MS;
+      killedBy.set(record.id, Date.parse(record.startedAt) + limitMs);
     } else {
       ended.add(record.id);
     }
   }
-  return [...started].some(([id, at]) => !ended.has(id) && now - at < maxRunMs);
+  return [...killedBy].some(([id, at]) => !ended.has(id) && now < at);
 }
 
 /**

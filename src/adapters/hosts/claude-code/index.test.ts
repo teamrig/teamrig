@@ -30,6 +30,10 @@ describe('the Claude Code adapter', () => {
     assert.deepEqual(declaration.repoGlobs, ['CLAUDE.md', 'CLAUDE.local.md', '**/.claude/**', '**/.claude-plugin/**']);
   });
 
+  it('declares the one link it ends a pull request with as its own (T7901)', () => {
+    assert.deepEqual(declaration.ownLinks, ['https://claude.com/claude-code']);
+  });
+
   it("declares the mark of an agent's run, and the variables that say which session it is and where it started", () => {
     assert.deepEqual(declaration.sessionVariables, { marks: ['CLAUDECODE'], identity: ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_PROJECT_DIR'] });
   });

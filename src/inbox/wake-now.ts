@@ -148,3 +148,25 @@ export function wakesLine(wakes: readonly ReceiverWake[], off: readonly string[]
     ? `WAKES at most ${wakes.length} sessions, those whose tab is idle, ${withinText(wakes, when.due)}: ${sumText(wakes)}, ${pays}`
     : `WAKES at most ${wakes.length} sessions at ${when.clock}, those that have not seen the line by then and whose tab is idle: ${sumText(wakes)}, ${pays}`;
 }
+
+/** How loaded the host is as a wake to several sessions is asked; a part that could not be read is left out. */
+export interface HostLoad {
+  /** The share of the host's CPU time idle, a whole percent. */
+  readonly idleCpuPct?: number;
+  readonly freeMb?: number;
+  /** The queued steps waiting for the host. */
+  readonly waiting?: number;
+}
+
+/**
+ * The warning after the WAKES line of a wake to several sessions (T7734): each of them may queue work on the one host,
+ * so the sender sees its load now. It holds no wake back. Undefined when no part could be read.
+ */
+export function hostLoadLine({ idleCpuPct, freeMb, waiting }: HostLoad): string | undefined {
+  const parts = [
+    ...(idleCpuPct === undefined ? [] : [`CPU ${idleCpuPct}% idle`]),
+    ...(freeMb === undefined ? [] : [`${freeMb} MB free`]),
+    ...(waiting === undefined ? [] : [`${waiting} ${waiting === 1 ? 'step' : 'steps'} waiting`]),
+  ];
+  return parts.length === 0 ? undefined : `HOST ${parts.join(', ')}: each woken session may queue more`;
+}

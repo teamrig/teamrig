@@ -236,11 +236,12 @@ export type SuiteHost = 'shared' | 'alone';
  * twice the host's cores in coverage-instrumented processes, each starting git and node children of its own, and the
  * host froze (T4064). Alone on its machine, one a core: nothing else competes, and halving left a 4-core CI runner
  * running 2 files (T5027). At most MAX_SUITE_WORKERS either way: past that, each more file at once adds process starts
- * faster than it saves time.
+ * faster than it saves time. Never more than `fitted`, the count the host queue let the step in with on few idle cores
+ * (`cpuWorkersOf`, T7734).
  */
-export function suiteWorkers(cores: number, host: SuiteHost): number {
+export function suiteWorkers(cores: number, host: SuiteHost, fitted: number = MAX_SUITE_WORKERS): number {
   const wanted = host === 'alone' ? cores : Math.floor(cores / 2);
-  return Math.min(MAX_SUITE_WORKERS, Math.max(1, wanted));
+  return Math.min(MAX_SUITE_WORKERS, fitted, Math.max(1, wanted));
 }
 
 /** The coverage CLI's own options, after `--root`: `--alone` when the suite has its machine to itself. */

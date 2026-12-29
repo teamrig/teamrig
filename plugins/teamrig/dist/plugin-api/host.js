@@ -33,8 +33,26 @@ function sessionVariableProblems(value) {
 function repoGlobProblems(value) {
     return !isRecord(value) || isStringArray(value['repoGlobs']) ? [] : ['its repoGlobs must be review globs, an empty list when it has none'];
 }
+/**
+ * Whether `link` is one whole page over https, as a URL parser writes it: no user name, port, query or fragment, and a
+ * path of its own, so a host cannot declare a whole site known.
+ */
+function isWholePage(link) {
+    if (!URL.canParse(link)) {
+        return false;
+    }
+    const { hostname, pathname } = new URL(link);
+    return pathname !== '/' && link === `https://${hostname}${pathname}`;
+}
+/** What is wrong with the links a host declares as its own; a declaration that is no object is told so elsewhere. */
+function ownLinkProblems(value) {
+    const links = isRecord(value) ? value['ownLinks'] : undefined;
+    return links === undefined || (isStringArray(links) && links.every(isWholePage))
+        ? []
+        : ['its ownLinks must be whole https links, each with a path and no user name, port, query or fragment'];
+}
 export function hostDeclarationProblems(value) {
-    return [...declarationProblems('host', value), ...sessionVariableProblems(value), ...repoGlobProblems(value)];
+    return [...declarationProblems('host', value), ...sessionVariableProblems(value), ...repoGlobProblems(value), ...ownLinkProblems(value)];
 }
 export function isHostDeclaration(value) {
     return hostDeclarationProblems(value).length === 0;

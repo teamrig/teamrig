@@ -51,6 +51,8 @@ export const declaration: HostDeclaration = {
   // The instruction files Claude Code reads in any folder, its project folder at any depth (settings, hooks, skills,
   // rules, agent types and the CLAUDE.md inside it), and a plugin's manifest folder.
   repoGlobs: ['CLAUDE.md', 'CLAUDE.local.md', '**/.claude/**', '**/.claude-plugin/**'],
+  // The line Claude Code ends a pull request with links here. A claude.ai artifact is a page a person publishes, so none is.
+  ownLinks: ['https://claude.com/claude-code'],
   terms: ['Claude Code', 'CLAUDE.md', '.claude/', '/clear'],
   steps: ['host.rename', 'host.slim-setup', 'host.denial-sources'],
   manifest: {

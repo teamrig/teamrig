@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { errorCode } from "./guards.js";
-import { atNormalPriority } from "./priority.js";
+import { NODE_PRIORITIES, atNormalPriority } from "./priority.js";
 import { scaledLimitMs } from "./time-limit.js";
 /** A query answers in well under a second. */
 export const QUERY_TIMEOUT_MS = 10_000;
@@ -129,12 +129,13 @@ export function queryBytes(dir, args, input, maxBuffer, timeout = QUERY_TIMEOUT_
  * Every setting git applies in `dir` under `env`, as `git config -z --show-scope --list` prints it, for a program git
  * itself started that must see what that git sees; undefined unless git exits 0. Unlike {@link runGit} it keeps the
  * variables that name a repository (`git --git-dir` passes GIT_DIR on), and drops GIT_CONFIG alone: that one points
- * `git config`, and no other git command, at another file. Asked again once when git stalled on it.
+ * `git config`, and no other git command, at another file. Asked again once when git stalled on it. At normal priority
+ * under a lowered step: starved past its limit there, a queued push would get no key (T8292).
  */
-export function effectiveGitSettings(dir, env) {
+export function effectiveGitSettings(dir, env, priorities = NODE_PRIORITIES) {
     const kept = Object.fromEntries(Object.entries(env).filter(([name]) => name.toUpperCase() !== 'GIT_CONFIG'));
     const result = againIfUnanswered(() => {
-        const run = spawnSync('git', [...GIT_HARDENING_ARGS, 'config', '-z', '--show-scope', '--list'], { cwd: dir, windowsHide: true, env: kept, encoding: 'utf8', timeout: scaledLimitMs(QUERY_TIMEOUT_MS), maxBuffer: 16 * 1024 * 1024 });
+        const run = atNormalPriority(() => spawnSync('git', [...GIT_HARDENING_ARGS, 'config', '-z', '--show-scope', '--list'], { cwd: dir, windowsHide: true, env: kept, encoding: 'utf8', timeout: scaledLimitMs(QUERY_TIMEOUT_MS), maxBuffer: 16 * 1024 * 1024 }), priorities);
         return { status: run.status, stdout: run.stdout, ...unansweredIn(dir, run) };
     });
     return result.unanswered === undefined && result.status === 0 ? result.stdout : undefined;

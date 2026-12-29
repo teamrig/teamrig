@@ -101,6 +101,7 @@ function parsedTreeFieldsOf(record) {
 function queuedStepExtrasOf(record) {
     const [kit, queuedAt, waits, cpuMs] = [stringField(record, 'kit'), timeField(record, 'queuedAt'), waitsField(record), wholeField(record, 'cpuMs')];
     const startIdleCpuPct = wholeField(record, 'startIdleCpuPct');
+    const [cpuWorkers, maxRunMinutes] = [wholeField(record, 'cpuWorkers'), wholeField(record, 'maxRunMinutes')];
     const memory = {};
     for (const field of STEP_MEMORY_FIELDS) {
         const mb = wholeField(record, field);
@@ -119,6 +120,8 @@ function queuedStepExtrasOf(record) {
         ...(record['ownPeak'] === true && memory.peakTreeMb !== undefined ? { ownPeak: true } : {}),
         ...(cpuMs === undefined ? {} : { cpuMs }),
         ...(startIdleCpuPct === undefined || startIdleCpuPct > 100 ? {} : { startIdleCpuPct }),
+        ...(cpuWorkers === undefined || cpuWorkers === 0 ? {} : { cpuWorkers }),
+        ...(maxRunMinutes === undefined || maxRunMinutes === 0 ? {} : { maxRunMinutes }),
     };
 }
 /** An end that may not have come yet: null, else an ISO time; undefined when it is neither. */

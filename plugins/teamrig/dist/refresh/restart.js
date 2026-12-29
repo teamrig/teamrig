@@ -2,6 +2,7 @@ import { typedEffortsOf } from "../effort/typed-effort.js";
 import { CLAIM_END, CLAIM_HELD, CLAIM_TAKEN, isClaudeSessionId } from "../mod/clear-hand.js";
 import { endAndWait, tabProcessOf, workCutOffBy } from "../open/end-tab.js";
 import { HelperHoldWatch } from "./helper-hold.js";
+import { takeLate } from "./late-take.js";
 import { readRunningWork } from "./running.js";
 import { TURN_TAIL_BYTES, turnRunning } from "./turn.js";
 /** The team's `refresh.countdownSeconds` and `refresh.holdAfterActivityMinutes` as the hold an ask carries, in ms. */
@@ -57,10 +58,12 @@ export const CLAIM_WAIT_MS = 10_000;
 /**
  * How long a claimed /clear has to reach the SessionStart `clear` hook, which takes the refresh (the state leaves
  * `ready`), before the runner calls it not run (#1819). The clear hand's run is stopped at 30 s (`hook clear-claim`'s
- * timeout), and a run stopped after it wrote its claim but before it read it ran no /clear; a /clear it did run
- * starts the new session well inside this, the rest being room for a loaded host.
+ * timeout), and a run stopped after it wrote its claim but before it read it ran no /clear; after a /clear it did run,
+ * that hook has 60 s of its own (hooks.json), so it can end 90 s after the claim, and this is past that: a take still
+ * running is never raced. A host loaded enough to stop that hook leaves the refresh untaken though the /clear ran: the
+ * runner then looks for the session it started (`lateTake`).
  */
-export const CLEAR_TAKEN_WAIT_MS = 60_000;
+export const CLEAR_TAKEN_WAIT_MS = 100_000;
 /** Why a restart failed when its tab claimed the /clear but no new session took the refresh. */
 export const CLAIMED_NO_CLEAR = 'the tab claimed the /clear but ran none';
 /** The pending request this restart was started for; undefined once it was cancelled, taken or replaced. */
@@ -242,6 +245,27 @@ async function clearTaken(deps, plan) {
     }
 }
 /**
+ * When no take came in CLEAR_TAKEN_WAIT_MS (#2999): a session of the same host process that the restore registry
+ * has from since the request, under another session id, is the one the /clear started, its SessionStart hook having
+ * run past its time limit. The runner then takes the refresh itself and posts that session its wake; `takeLate` is
+ * shared with `hook refresh-wake`, so of the two only the first takes it and wakes. Undefined when no such session
+ * started: no /clear ran.
+ */
+async function lateTake(deps, plan, request) {
+    const asked = Date.parse(request.at);
+    const entries = await deps.restore.list();
+    const started = entries.find((entry) => entry.pid === request.pid && entry.hostSession !== request.hostSession && entry.createdAt >= asked && (entry.session === undefined || entry.session === plan.id));
+    if (started === undefined) {
+        return undefined;
+    }
+    const now = new Date(deps.clock.now()).toISOString();
+    const prompt = await takeLate(deps.store, plan.id, now, plan.refresh, (ready) => deps.lateNote(ready, started.transcriptPath), plan.readBeforeEdit);
+    if (prompt !== undefined) {
+        await deps.wake(prompt);
+    }
+    return { kind: 'cleared' };
+}
+/**
  * Ends the session's process: in its own tab under `teamrig launch`, else after a new tab opened. Never while it
  * runs a background shell (`workCutOffBy`): that leaves the session to type /clear.
  */
@@ -364,7 +388,10 @@ async function runRounds(deps, plan, transcript, watch) {
                 if ((await pendingOf(deps, plan)) !== undefined) {
                     await deps.store.clearRestart(plan.id);
                 }
-                return (await clearTaken(deps, plan)) ? { kind: 'cleared' } : { kind: 'failed', why: CLAIMED_NO_CLEAR };
+                if (await clearTaken(deps, plan)) {
+                    return { kind: 'cleared' };
+                }
+                return (await lateTake(deps, plan, request)) ?? { kind: 'failed', why: CLAIMED_NO_CLEAR };
             case 'end':
                 // The end claim leaves the request pending, so a prompt typed since still cancels the end.
                 return endSession(deps, plan, request, claude);

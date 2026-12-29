@@ -1,8 +1,11 @@
-import { cpus } from 'node:os';
+import { availableParallelism, cpus } from 'node:os';
 import type { Sleep } from '../core/lock.ts';
 import type { StepKind } from './process-request.ts';
 
 const MINUTE_MS = 60_000;
+
+/** The most a fitted step's time limit is stretched: a step still running at three times its limit hangs more likely than it is slow. */
+const MAX_STRETCH = 3;
 
 /** The CPU time the host's cores have spent since it started, summed over every core, in ms: idle, and in all. */
 export interface CpuTimes {
@@ -14,6 +17,8 @@ export interface CpuTimes {
 export interface HostCpu {
   /** The CPU time spent so far; two reads apart give the share of it idle between them. */
   times(): CpuTimes;
+  /** How many processes the host runs at once: its logical cores, or fewer where this process may not use them all. */
+  cores(): number;
 }
 
 /** The host's CPU through node's `os.cpus()`, each core's user, nice, sys, idle and irq time summed. */
@@ -28,6 +33,7 @@ export function nodeHostCpu(): HostCpu {
       }
       return { idleMs, totalMs };
     },
+    cores: () => availableParallelism(),
   };
 }
 
@@ -48,20 +54,34 @@ export interface CpuShort {
  */
 export type CpuLook = { readonly kind: 'room'; readonly idlePct?: number } | CpuShort;
 
+/**
+ * How a step let in on a busy host is fitted to its idle cores (T7734): `workers`, how many processes it should run at
+ * once, and `stretch`, how many times its usual time limit it gets, since fewer workers take longer.
+ */
+export interface CpuFit {
+  readonly workers: number;
+  readonly stretch: number;
+}
+
+/** The fit of a step told to run `workers` processes at once on a host of `cores`. */
+export function fitOfWorkers(workers: number, cores: number): CpuFit {
+  return { workers, stretch: Math.min(MAX_STRETCH, cores / workers) };
+}
+
 /** The host's idle CPU as a step was let in on it. */
 export interface StartIdleCpu {
   /** The share of the host's CPU time idle in the look that let the step in, a whole percent; left out when no look measured it. */
   readonly startIdleCpuPct?: number;
-}
-
-/** The {@link StartIdleCpu} of a step the look `look` let in; empty when it took none, or its look measured nothing. */
-export function startIdleOfLook(look: CpuLook | undefined): StartIdleCpu {
-  return look?.idlePct === undefined ? {} : { startIdleCpuPct: look.idlePct };
+  /** The step's fit to that idle share; left out on a host idle enough to run it as usual. */
+  readonly fit?: CpuFit;
 }
 
 /** `from`'s {@link StartIdleCpu} alone, to hand on from a lock taken to the step's mark and its record. */
 export function startIdleOf(from: StartIdleCpu): StartIdleCpu {
-  return from.startIdleCpuPct === undefined ? {} : { startIdleCpuPct: from.startIdleCpuPct };
+  return {
+    ...(from.startIdleCpuPct === undefined ? {} : { startIdleCpuPct: from.startIdleCpuPct }),
+    ...(from.fit === undefined ? {} : { fit: from.fit }),
+  };
 }
 
 /** The `delivery.queue` keys the CPU gate reads. */
@@ -82,6 +102,13 @@ export const CPU_READ_GAP_MS = 2_000;
 export function idlePctBetween(before: CpuTimes, after: CpuTimes): number | undefined {
   const totalMs = after.totalMs - before.totalMs;
   return totalMs <= 0 ? undefined : Math.round(((after.idleMs - before.idleMs) * 100) / totalMs);
+}
+
+/** The share of the host's CPU time idle over one gap of `CPU_READ_GAP_MS` from now, as {@link idlePctBetween} gives it. */
+export async function idlePctOver(cpu: HostCpu, sleep: Sleep): Promise<number | undefined> {
+  const before = cpu.times();
+  await sleep(CPU_READ_GAP_MS);
+  return idlePctBetween(before, cpu.times());
 }
 
 /**
@@ -120,6 +147,27 @@ export class CpuGate {
     return kind !== undefined && this.allCoreKinds.has(kind);
   }
 
+  /**
+   * The {@link StartIdleCpu} of a step `look` let in; empty when it took no look, or its look measured nothing. The step
+   * is fitted to the idle cores when less than `heavyIdleCpuPct` was idle, the share below which a step that starts a
+   * worker per core slows itself and the work beside it; 0 there turns the fit off with the looks.
+   */
+  startIdleOf(look: CpuLook | undefined): StartIdleCpu {
+    if (look?.idlePct === undefined) {
+      return {};
+    }
+    const fit = this.fitOf(look.idlePct);
+    return { startIdleCpuPct: look.idlePct, ...(fit === undefined ? {} : { fit }) };
+  }
+
+  private fitOf(idlePct: number): CpuFit | undefined {
+    if (idlePct >= this.heavyPct) {
+      return undefined;
+    }
+    const cores = this.cpu.cores();
+    return fitOfWorkers(Math.max(1, Math.floor((cores * idlePct) / 100)), cores);
+  }
+
   /** One look for a heavy step beside another heavy one. */
   async look(): Promise<CpuLook> {
     return this.lookFor('heavyIdleCpuPct', this.heavyPct);
@@ -134,9 +182,7 @@ export class CpuGate {
     if (needPct === 0) {
       return { kind: 'room' };
     }
-    const before = this.cpu.times();
-    await this.sleep(CPU_READ_GAP_MS);
-    const idlePct = idlePctBetween(before, this.cpu.times());
+    const idlePct = await idlePctOver(this.cpu, this.sleep);
     if (idlePct === undefined) {
       return { kind: 'room' };
     }

@@ -1,3 +1,9 @@
+// The overlay itself (docs/design/overlay.md, T6118): the person's terminal as the pass-through sees it, with one key
+// taken out. Every byte the AI CLI draws feeds a screen model; the key draws the task view over the screen, and Esc or
+// the key again draws the screen back from the model. While the view shows, what the AI CLI draws goes only to the
+// model and what the person types goes nowhere but to the version band's two keys, so neither lands under or into the
+// view.
+import { errorMessage } from "../core/guards.js";
 import { drawBox } from "./box.js";
 import { KeyScanner } from "./key-scanner.js";
 import { passThrough } from "./pass-through.js";
@@ -40,7 +46,7 @@ export class OverlayTerminal {
             this.screen.resize(this.terminal.size());
             listener();
             if (this.shown) {
-                void this.drawOver(this.turn);
+                this.guard(this.turn, this.drawOver(this.turn));
             }
         });
     }
@@ -80,7 +86,7 @@ export class OverlayTerminal {
             // Read as typed, so Esc and the band's keys count on Windows too, where they come as win32-input-mode events.
             const typed = typedText(data);
             if (pressed || typed === ESC) {
-                void this.close();
+                this.guard(this.turn, this.close());
                 return;
             }
             this.band?.press(typed);
@@ -88,17 +94,21 @@ export class OverlayTerminal {
         }
         for (const part of parts) {
             if (part.kind === 'key') {
-                void this.open();
+                this.open();
                 return;
             }
             listener(part.text);
         }
     }
-    async open() {
+    open() {
         this.shown = true;
         this.turn += 1;
         const turn = this.turn;
         this.content = null;
+        this.guard(turn, this.load(turn));
+    }
+    /** Reads what the view shows and draws it over the screen. */
+    async load(turn) {
         const [content] = await Promise.all([this.options.view.read(), this.band?.refresh()]);
         this.content = content;
         await this.drawOver(turn);
@@ -120,15 +130,51 @@ export class OverlayTerminal {
         if (turn !== this.turn || !this.shown || this.disposed || content === null) {
             return;
         }
+        this.paint(content);
+    }
+    /** Draws the model's screen with `content` over it. */
+    paint(content) {
         const footer = `Esc or ${this.options.key.name} closes`;
         const band = this.band?.line();
         const box = band === undefined ? { ...content, footer } : { ...content, band, footer };
         this.terminal.write(this.screen.redraw() + drawBox(box, this.terminal.size()));
     }
+    /**
+     * Runs `work` of `turn` so its failure never leaves as an unhandled rejection: nothing of `teamrig run` catches
+     * one, so it would end the run and the AI CLI in its pty with it (T6810). A failure is told in the view instead.
+     */
+    guard(turn, work) {
+        work.catch((error) => this.failed(turn, error));
+    }
+    /**
+     * The view of `turn` failed to read or draw: while it still shows, it shows why instead; when even that cannot be
+     * drawn, the view closes, so what the person types reaches the AI CLI again. A failure after a close or a newer open
+     * draws nothing over what shows now.
+     */
+    async failed(turn, error) {
+        await this.settled();
+        if (turn !== this.turn || !this.shown || this.disposed) {
+            return;
+        }
+        const title = this.content?.title ?? 'teamrig';
+        this.content = { title, sections: [], notice: `the task view failed: ${errorMessage(error)}` };
+        try {
+            this.paint(this.content);
+        }
+        catch {
+            this.shown = false;
+            try {
+                this.terminal.write(this.screen.redraw());
+            }
+            catch {
+                // The screen cannot be drawn back either; the AI CLI's next output draws over the view.
+            }
+        }
+    }
     /** The band changed after an Update or Dismiss: drawn again while the view shows, kept for the next open otherwise. */
     bandChanged() {
         if (this.shown && !this.disposed) {
-            void this.drawOver(this.turn);
+            this.guard(this.turn, this.drawOver(this.turn));
         }
     }
     /** Waits until the model holds every byte written so far, writes that came while waiting included. */

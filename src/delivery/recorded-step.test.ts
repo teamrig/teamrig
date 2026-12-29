@@ -188,6 +188,14 @@ describe('recordQueuedStep: the wait', () => {
     assert.deepEqual(records(files), [start, { ...start, endedAt: '2030-01-08T10:00:01.000Z', exitCode: 0 }]);
   });
 
+  it('records what a step fitted to the idle cores ran with, its worker count and limit, and not the fit itself (T7734)', async () => {
+    const { files, steps, ports } = world();
+    steps.ends(0, 1_000);
+    await runRecorded(ports, UNSAMPLED, { ...STEP, startIdleCpuPct: 20, fit: { workers: 2, stretch: 3 }, fitted: { cpuWorkers: 2, maxRunMinutes: 135 } });
+    const start = { ...START, startIdleCpuPct: 20, cpuWorkers: 2, maxRunMinutes: 135 };
+    assert.deepEqual(records(files), [start, { ...start, endedAt: '2030-01-08T10:00:01.000Z', exitCode: 0 }]);
+  });
+
   it('leaves out the waits of a step that waited on no cause', async () => {
     const { files, steps, ports } = world();
     steps.ends(0, 1_000);

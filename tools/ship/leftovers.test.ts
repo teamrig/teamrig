@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
 import { TempRepo } from '../lib/temp-repo.ts';
-import type { Gh } from './github.ts';
+import { type Gh, ghWithToken } from './github.ts';
 import {
   type BranchState,
   type Git,
   type HeadPull,
   type LeftoversDeps,
+  HEAD_PULL_FIELDS,
   LEFTOVERS_USAGE,
   closedHeadOf,
   isRegenerated,
@@ -114,8 +115,26 @@ test("asks GitHub for every pull request, open or closed, whose head is the bran
     return JSON.stringify([{ number: 4, state: 'closed', merged_at: null, head: { sha: A, repo: { full_name: 'O/R' } } }, 'not a pull request']);
   };
   assert.deepEqual(pullsOfHead(gh, 'O/R')('t5-a&b'), [pull(4)]);
-  assert.deepEqual(calls, [['api', 'repos/O/R/pulls?state=all&head=O%3At5-a%26b&per_page=100']]);
+  assert.deepEqual(calls, [['api', 'repos/O/R/pulls?state=all&head=O%3At5-a%26b&per_page=100', '--jq', HEAD_PULL_FIELDS]]);
   assert.throws(() => pullsOfHead(() => '{}', 'O/R')('t5'), /pull requests: expected a list/);
+});
+
+test('reads only the fields the sweep needs, so a branch with many pull requests answers small', () => {
+  assert.match(HEAD_PULL_FIELDS, /^\[\.\[\] \| \{number, state, merged_at, head: \{sha: \.head\.sha, repo: /);
+  assert.doesNotMatch(HEAD_PULL_FIELDS, /body/);
+});
+
+test('a gh read stopped at its time limit stops the sweep with one line naming the limit', () => {
+  const lines: string[] = [];
+  const gh = ghWithToken('token', () => ({ status: null, stdout: '', stderr: '', error: 'no answer in 120 s, stopped' }));
+  const deleted = sweepClosedHeads([{ branch: 't1-a', sha: A, ahead: 0 }, { branch: 't2-b', sha: B, ahead: 0 }], 'O/R', {
+    git: () => assert.fail('no git call once the read failed'),
+    pullsOf: pullsOfHead(gh, 'O/R'),
+    out: line => lines.push(line),
+    err: line => lines.push(line),
+  });
+  assert.deepEqual([...deleted], []);
+  assert.deepEqual(lines, ['LEFTOVER closed-head sweep stopped at t1-a: gh api repos/O/R/pulls?state=all&head=O%3At1-a&per_page=100: no answer in 120 s, stopped']);
 });
 
 test('a closed head is deleted only at the closed, unmerged pull request head sha in the repo itself, with no open one on it', () => {

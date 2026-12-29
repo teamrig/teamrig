@@ -22,6 +22,11 @@ export const ENV = {
      * processes it starts; `teamrig queue --json` shows it while the step runs.
      */
     stepStatus: 'TEAMRIG_STEP_STATUS',
+    /**
+     * How many processes a queued step should run at once, set for the processes it starts when it was let in on a host
+     * with few idle cores (`CpuFit`); a runner that starts a worker per core reads it. Unset on an idle host.
+     */
+    cpuWorkers: 'TEAMRIG_CPU_WORKERS',
     /** The session `teamrig launch` runs Claude Code for: it starts Claude Code again after an automatic restart. */
     launched: 'TEAMRIG_LAUNCHED',
     /**

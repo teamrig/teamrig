@@ -86,7 +86,7 @@ describe('queuedTasksOf', () => {
   });
 });
 
-function heavy(id: string, session: string, startedAt: number, endedAt: number | null): LedgerRecord {
+function heavy(id: string, session: string, startedAt: number, endedAt: number | null, maxRunMinutes?: number): LedgerRecord {
   return {
     type: 'heavy',
     id,
@@ -94,6 +94,7 @@ function heavy(id: string, session: string, startedAt: number, endedAt: number |
     what: 'tests',
     startedAt: new Date(startedAt).toISOString(),
     endedAt: endedAt === null ? null : new Date(endedAt).toISOString(),
+    ...(maxRunMinutes === undefined ? {} : { maxRunMinutes }),
     exitCode: endedAt === null ? null : 0,
   };
 }
@@ -103,6 +104,12 @@ describe('stepRunningFor', () => {
 
   it('is true for a step of the session that started within the longest run and has not ended', () => {
     assert.equal(stepRunningFor([heavy('a', 'alpha', NOW - 10 * MINUTE, null)], 'alpha', NOW, MAX_RUN), true);
+  });
+
+  it('is true past the longest run for a step fitted to the idle cores, until its own longer limit (T7734)', () => {
+    const fitted = (startedAt: number): LedgerRecord[] => [heavy('a', 'alpha', startedAt, null, 135)];
+    assert.equal(stepRunningFor(fitted(NOW - MAX_RUN - MINUTE), 'alpha', NOW, MAX_RUN), true);
+    assert.equal(stepRunningFor(fitted(NOW - 135 * MINUTE), 'alpha', NOW, MAX_RUN), false);
   });
 
   it('is false for an ended step, one of another session, or a start older than the longest run', () => {

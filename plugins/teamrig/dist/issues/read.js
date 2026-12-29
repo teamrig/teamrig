@@ -1,5 +1,5 @@
 import { plainLine } from "../core/printable.js";
-import { shownLine } from "../outside-text/gateway.js";
+import { flagLine, shownLine } from "../outside-text/gateway.js";
 import { sameText } from "../outside-text/outside-text.js";
 import { targetText } from "./host.js";
 /** What a search line names a state and kind as: `open issue`, `closed pull`. */
@@ -142,7 +142,7 @@ function sayText(name, { lines }, say) {
     say(`${name} ENDS`);
 }
 function sayFlags(part, { flags }, say) {
-    flags.forEach((flag) => say(`FLAG ${part} ${flag.kind}: ${flag.says}`));
+    flags.forEach((flag) => say(flagLine(part, flag)));
 }
 /** Labels on one line, each plain and quoted, as issue label prints them; `none` for an empty list. */
 function listText(names) {

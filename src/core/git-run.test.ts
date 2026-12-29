@@ -5,6 +5,7 @@ import { TempRepo } from '../../tools/lib/temp-repo.ts';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { FakePriorities } from '../testing/fake-priorities.ts';
 import { NODE_PRIORITIES, STEP_PRIORITY } from './priority.ts';
 import { effectiveGitSettings, gitEnvironment, outcome, queriesBy, query, queryBytes, queryLine, runGit, unansweredIn, unansweredOf, type GitRun, type GitRunner } from './git-run.ts';
 
@@ -100,6 +101,17 @@ describe('effectiveGitSettings', () => {
       const plain = repo.write('../outside/plain', '[user]\n\tname = plain\n');
       assert.match(effectiveGitSettings(repo.dir, { ...repo.env, GIT_CONFIG: plain }) ?? '', /local\0http\.sslverify\nfalse\0/u);
       assert.equal(effectiveGitSettings(repo.dir, { ...repo.env, GIT_CONFIG_COUNT: 'x' }), undefined);
+    } finally {
+      repo.remove();
+    }
+  });
+
+  it('takes its read at normal priority under a lowered step, then goes back below normal (T8292)', () => {
+    const repo = new TempRepo('git-settings-priority').init();
+    try {
+      const priorities = new FakePriorities(new Map([[process.pid, STEP_PRIORITY]]));
+      assert.match(effectiveGitSettings(repo.dir, repo.env, priorities) ?? '', /local\0/u);
+      assert.deepEqual(priorities.sets, [[process.pid, constants.priority.PRIORITY_NORMAL], [process.pid, STEP_PRIORITY]]);
     } finally {
       repo.remove();
     }

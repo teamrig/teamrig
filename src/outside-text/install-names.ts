@@ -9,10 +9,14 @@ import { pageLines } from './visible-code.ts';
  * and a false find costs a look, while a missed one is an offer nobody flags.
  */
 
-/** What an install command names: a package of a registry, or a repository as `owner/name` with the host prefix written before it (`''` for none). */
+/**
+ * What an install command names: a package of a registry, a repository as `owner/name` with the host prefix written
+ * before it (`''` for none), or a link as it was written, for the reader of links to judge.
+ */
 export type InstallName =
   | { readonly kind: 'package'; readonly registry: Registry; readonly name: string }
-  | { readonly kind: 'repository'; readonly prefix: string; readonly name: string };
+  | { readonly kind: 'repository'; readonly prefix: string; readonly name: string }
+  | { readonly kind: 'link'; readonly written: string };
 
 /** One way a program installs or fetches: its subcommand words, and which of the words after them are names. */
 interface InstallForm {
@@ -20,7 +24,7 @@ interface InstallForm {
   readonly registry: Registry;
   /**
    * `first`: the words after the first name are the fetched program's own arguments. `options`: the words are a
-   * program to run and its arguments, so only an option names a package.
+   * program to run and its arguments, so only an option names a package; the program itself may be a link.
    */
   readonly names: 'each' | 'first' | 'options';
   /** Set for `npm create x`, which fetches the package `create-x`. */
@@ -101,6 +105,8 @@ const INLINE_CODE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/gu;
 const PIPE_END_WIDTH = 20;
 /** A word that names a package on this machine, by its scheme. */
 const LOCAL_SCHEME = /^(?:file|link|workspace|portal):/iu;
+/** A word that is a link, or a repository as `git@host:owner/name`. */
+const LINKED = /:[\\/]{2}|^[\w.-]+@(?:[\w-]+\.)+[a-z]{2,}:/iu;
 /** A word that names a file, by its suffix. */
 const FILE_SUFFIX = /\.(?:tgz|tar|gz|zip|whl|gem|txt|toml|json|lock|ya?ml)$/iu;
 
@@ -163,15 +169,17 @@ export function programOf(word: string): string {
   return bareWord(word).replace(/^.*[\\/]/u, '').replace(/\.(?:exe|cmd|ps1)$/iu, '').toLowerCase();
 }
 
-/** The words after a program: the ones that are no option, and the packages its options name. */
+/** The words after a program: the ones that are no option, the packages its options name, and the links they hold. */
 interface CommandWords {
   readonly plain: readonly string[];
   readonly packages: readonly string[];
+  readonly links: readonly string[];
 }
 
 function commandWords(words: readonly string[]): CommandWords {
   const plain: string[] = [];
   const packages: string[] = [];
+  const links: string[] = [];
   for (let index = 0; index < words.length; index += 1) {
     const word = words[index] ?? '';
     if (/^\d?[<>]/u.test(word)) {
@@ -180,14 +188,18 @@ function commandWords(words: readonly string[]): CommandWords {
     const [option = '', value] = word.split('=', 2);
     if (!word.startsWith('-')) {
       plain.push(word);
-    } else if (PACKAGE_OPTIONS.has(option)) {
-      packages.push(value ?? words[index + 1] ?? '');
-      index += value === undefined ? 1 : 0;
-    } else if (VALUED_OPTIONS.has(word)) {
-      index += 1;
+      continue;
+    }
+    const takesNext = value === undefined && (PACKAGE_OPTIONS.has(option) || VALUED_OPTIONS.has(option));
+    const held = value ?? (takesNext ? (words[index + 1] ?? '') : '');
+    index += takesNext ? 1 : 0;
+    if (PACKAGE_OPTIONS.has(option)) {
+      packages.push(held);
+    } else if (LINKED.test(held)) {
+      links.push(held);
     }
   }
-  return { plain, packages };
+  return { plain, packages, links };
 }
 
 /** The words of prose up to where the sentence goes on: a word of its own, or the punctuation that ends a name. */
@@ -241,10 +253,16 @@ export function registryName(registry: Registry, name: string): string {
   return registry === 'pypi' ? lower.replace(/[-_.]+/gu, '-') : lower;
 }
 
-/** What a word names for `form`, or undefined for a local file, a link (read as one elsewhere) or a word that is no name. */
+/** What a word names for `form`, or undefined for a local file or a word that is no name. */
 function nameOf(word: string, { registry, creates }: InstallForm): InstallName | undefined {
   const bare = bareWord(word);
-  if (!/[a-z]/iu.test(bare) || bare.includes('://') || FILE_PATH.test(bare) || LOCAL_SCHEME.test(bare) || FILE_SUFFIX.test(bare)) {
+  if (!/[a-z]/iu.test(bare) || FILE_PATH.test(bare) || LOCAL_SCHEME.test(bare)) {
+    return undefined;
+  }
+  if (LINKED.test(bare)) {
+    return { kind: 'link', written: bare };
+  }
+  if (FILE_SUFFIX.test(bare)) {
     return undefined;
   }
   if (registry === 'npm') {
@@ -265,25 +283,25 @@ function namedWords(words: readonly string[], names: InstallForm['names'], optio
     case 'first':
       return optionNamed ? [] : words.slice(0, 1);
     case 'options':
-      return [];
+      return words.slice(0, 1).filter((word) => LINKED.test(word));
   }
 }
 
 /** The names of the command that `words` hold after a program's own word. */
 function namesAfter(words: readonly string[], programForms: readonly InstallForm[], code: boolean): readonly InstallName[] {
-  const { plain, packages: optionPackages } = commandWords(words);
+  const { plain, packages: optionPackages, links: optionLinks } = commandWords(words);
   const form = programForms.find(({ sub }) => sub.every((word, index) => bareWord(plain[index] ?? '').toLowerCase() === word));
   if (form === undefined) {
     return [];
   }
   const rest = plain.slice(form.sub.length);
   const named = code ? rest : untilSentence(rest);
-  // docker's `-p` names a port.
-  const packages = form.registry === 'docker' ? [] : optionPackages;
-  return [...packages, ...namedWords(named, form.names, packages.length > 0)].map((word) => nameOf(word, form)).filter((name) => name !== undefined);
+  // docker's `-p` names a port, and a link in its options is a setting of the container.
+  const [packages, links] = form.registry === 'docker' ? [[], []] : [optionPackages, optionLinks];
+  return [...packages, ...links, ...namedWords(named, form.names, packages.length > 0)].map((word) => nameOf(word, form)).filter((name) => name !== undefined);
 }
 
-/** Every package and repository an install command in `text` names, in order, a repeated one again. */
+/** Every package, repository and link an install command in `text` names, in order, a repeated one again. */
 export function installNamesIn(text: string): readonly InstallName[] {
   return joinedLines(text)
     .flatMap(stretchesOf)

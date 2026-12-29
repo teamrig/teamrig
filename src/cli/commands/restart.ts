@@ -16,12 +16,14 @@ import { personHoldOf, runRestart, type RestartResult } from '../../refresh/rest
 import { RestartLog, type RestartRecord } from '../../refresh/restart-log.ts';
 import { RefreshStore } from '../../refresh/store.ts';
 import { RestoreRegistry, restoreSessionsDir } from '../../restore/registry.ts';
+import { WakeAsks } from '../../wake/asks.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
-import { hostProgramsOf, leadLaunchOf, sessionProcessCheckOf, transcriptsOf } from '../host.ts';
+import { fileRoutesOf, hostProgramsOf, leadLaunchOf, sessionProcessCheckOf, transcriptsOf } from '../host.ts';
 import { openKit, reloadTeamConfig, requireConfig, rosterOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
 import { hiddenVariablesOf } from '../secret-env.ts';
+import { refreshNoteLinesOf } from './hook.ts';
 import { idFlag, openSessionTab, type SessionTab } from './open.ts';
 
 /** What the session must know about its restart, as an inbox line: why none happened, or what failed after it. */
@@ -145,8 +147,35 @@ export async function restart(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
         return load.status === 'loaded' ? launchOf(load.config, id, leadLaunchOf(runtime)).effort : undefined;
       },
       tellLeader: (hold) => tellHeld(runtime, { kit, config, id, name }, hold),
+      wake: async (prompt) => {
+        // The ask only makes a line wake its receiver: the line is the record, and reaches a team with wakes off at its next prompt.
+        const now = runtime.clock.now();
+        const secrets = new SecretScanner(config.register.secretPatterns);
+        // The refresh is already taken here: a line that cannot be written is said, never thrown, so the run still logs its clear.
+        const problem = await postLine(inboxDepsOf(runtime, kit.paths).inboxes, secrets, { to: id, from: KIT_NAME, text: prompt, now: new Date(now) }).catch(errorMessage);
+        if (problem !== undefined) {
+          runtime.out.stderr(`WARN the wake line to ${name} was not written: ${problem}`);
+          return;
+        }
+        if (config.wake.enabled) {
+          await new WakeAsks(runtime.files, kit.paths.wakeAsks).post(id, { from: KIT_NAME, text: prompt, at: now });
+        }
+      },
+      lateNote: (ready, fresh) => refreshNoteLinesOf(runtime, kit, config, store, id, ready, { start: 'cleared', transcript: fresh }),
     },
-    { team, id, at, delayMs: config.refresh.restartDelaySeconds * 1000, endCommand: config.refresh.endCommand, endEnv: withoutCredentials(runtime.env, config.delivery.passEnv, await hiddenVariablesOf(runtime, config)), fallbackCwd: project, hold: personHoldOf(config.refresh), helperCap: helperCapOf(config.refresh) },
+    {
+      team,
+      id,
+      at,
+      delayMs: config.refresh.restartDelaySeconds * 1000,
+      endCommand: config.refresh.endCommand,
+      endEnv: withoutCredentials(runtime.env, config.delivery.passEnv, await hiddenVariablesOf(runtime, config)),
+      fallbackCwd: project,
+      hold: personHoldOf(config.refresh),
+      helperCap: helperCapOf(config.refresh),
+      refresh: config.refresh,
+      readBeforeEdit: fileRoutesOf(runtime)?.readBeforeEdit,
+    },
   );
   const line = inboxLineOf(result);
   if (line !== undefined) {

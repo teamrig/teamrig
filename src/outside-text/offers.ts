@@ -123,7 +123,7 @@ function linkOffer(url: URL | undefined, sites: OfferSites, known: Known): Offer
 }
 
 /** An installed name as a link to it would name it: a repository with its host, a Go module by the site that holds it. */
-function installedName(name: InstallName, sites: OfferSites): SiteName {
+function installedName(name: Exclude<InstallName, { readonly kind: 'link' }>, sites: OfferSites): SiteName {
   if (name.kind === 'repository') {
     const host = sites.shorthandHosts.get(name.prefix);
     return { kind: 'repository', name: host === undefined ? `${name.prefix}:${name.name}` : `${host}/${name.name}` };
@@ -194,15 +194,29 @@ function keyOf(offer: Offer): string {
   return JSON.stringify([offer.kind, 'registry' in offer ? offer.registry : '', 'name' in offer ? (offer.name ?? '') : '']);
 }
 
-/** Reads the offers of a text over `sites`: each once, what `known` holds left out. */
-export function offerReader(sites: OfferSites): (text: string, known: Known) => readonly Offer[] {
+/** Each offer once, in order, without the ones `known` cleared. */
+function distinct(offers: ReadonlyArray<Offer | undefined>): readonly Offer[] {
+  return [...new Map(offers.filter((offer) => offer !== undefined).map((offer) => [keyOf(offer), offer])).values()];
+}
+
+/** Reads the offers of a text, what `known` holds left out. */
+export type OfferReader = (text: string, known: Known) => readonly Offer[];
+
+/** Reads over `sites` what the commands of a text would have its reader run: what an install names, by name or by link, and a piped download. */
+export function commandOfferReader(sites: OfferSites): OfferReader {
   const pattern = linkPattern(sites);
-  return (text, known) => {
-    const offers = [
-      ...linksIn(text, pattern).map((link) => linkOffer(link, sites, known)),
-      ...installNamesIn(text).map((name) => unlessKnown(installedName(name, sites), known)),
+  return (text, known) =>
+    distinct([
+      ...installNamesIn(text).flatMap((name) =>
+        name.kind === 'link' ? linksIn(name.written, pattern).map((link) => linkOffer(link, sites, known)) : [unlessKnown(installedName(name, sites), known)],
+      ),
       ...(joinedLines(text).some((line) => offersPipedDownload(line.text, sites, known)) ? [{ kind: 'piped-download' } as const] : []),
-    ].filter((offer) => offer !== undefined);
-    return [...new Map(offers.map((offer) => [keyOf(offer), offer])).values()];
-  };
+    ]);
+}
+
+/** Reads over `sites` every offer of a text: each link it holds, and what its commands would have its reader run. */
+export function offerReader(sites: OfferSites): OfferReader {
+  const pattern = linkPattern(sites);
+  const commandOffersIn = commandOfferReader(sites);
+  return (text, known) => distinct([...linksIn(text, pattern).map((link) => linkOffer(link, sites, known)), ...commandOffersIn(text, known)]);
 }

@@ -1374,12 +1374,14 @@ export interface QueueConfig {
   /**
    * A queued step still running after this many minutes is killed with every process it started; the time its share is
    * set aside (`teamrig step-away` until `teamrig step-back` takes it back) does not count (T4218).
+   * A step fitted to few idle cores gets up to 3 times this (heavyIdleCpuPct).
    */
   readonly maxRunMinutes: number;
   /**
    * A small step (`queue --small`) still running after this many minutes is killed the same way; at most
    * maxRunMinutes. A small step shares the host beside others and holds back any step waiting for the lock, so a hung
-   * one is cut short; a longer step runs without --small.
+   * one is cut short; a longer step runs without --small. A step fitted to few idle cores gets up to 3 times this
+   * (heavyIdleCpuPct).
    */
   readonly smallMaxRunMinutes: number;
   /** A queued step is refused once its line for the host lock has not moved for this many minutes: no step ahead of it, holding the lock or sharing the host ended meanwhile, and none runs on the host then. 0 refuses it at once. */
@@ -1444,7 +1446,9 @@ export interface QueueConfig {
   /**
    * In `pipeline` admission, a heavy queued step joins another heavy one already sharing the host only while at least
    * this % of the host's CPU time is idle (read over 2 seconds), as two test runs fanned out over every core slow each
-   * other until their time limits fire; 0 reads no CPU, for busyIdleCpuPct too.
+   * other until their time limits fire. A step let in while less than this is idle is also told how many processes to
+   * run at once (TEAMRIG_CPU_WORKERS) and gets up to 3 times its time limit; 0 reads no CPU, for busyIdleCpuPct too,
+   * and fits no step.
    */
   readonly heavyIdleCpuPct: number;
   /**

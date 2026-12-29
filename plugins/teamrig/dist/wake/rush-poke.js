@@ -1,6 +1,7 @@
 import { KIT_NAME } from "../core/home.js";
 import { taskOfLabel } from "../delivery/process-request.js";
 import { costText } from "./decide.js";
+const MINUTE_MS = 60_000;
 /**
  * The owner's "work left": an open or in-progress task, not one waiting or verifying whose waits cleared, since a
  * verifying task's proof time passing is not a reason to wake a tab in a rush.
@@ -57,24 +58,27 @@ export function changedSincePoke(mark, pokedAt, now) {
 }
 /**
  * True when a queued step of the session holds the host now: its start is in the ledger with no end, started within
- * `maxRunMs` (a step is killed by then, so an older open start is one whose process died without its end). A step
+ * `maxRunMs`, or its own longer limit when it was fitted to the idle cores (T7734): a step is killed by then, so an
+ * older open start is one whose process died without its end. A step
  * still waiting in line for the host has no start yet, so it does not count: the tab can work on meanwhile.
  */
 export function stepRunningFor(records, session, now, maxRunMs) {
     const ended = new Set();
-    const started = new Map();
+    /** When each start's step is killed at the latest, in ms. */
+    const killedBy = new Map();
     for (const record of records) {
         if (record.type !== 'heavy' || record.session !== session) {
             continue;
         }
         if (record.endedAt === null) {
-            started.set(record.id, Date.parse(record.startedAt));
+            const limitMs = record.maxRunMinutes === undefined ? maxRunMs : record.maxRunMinutes * MINUTE_MS;
+            killedBy.set(record.id, Date.parse(record.startedAt) + limitMs);
         }
         else {
             ended.add(record.id);
         }
     }
-    return [...started].some(([id, at]) => !ended.has(id) && now - at < maxRunMs);
+    return [...killedBy].some(([id, at]) => !ended.has(id) && now < at);
 }
 /**
  * The tasks `session`'s queued runs are for: the task each run's label names (`taskOfLabel`), the one

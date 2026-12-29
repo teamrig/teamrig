@@ -1,6 +1,6 @@
-import { offerReader, shownName } from "./offers.js";
+import { commandOfferReader, offerReader, shownName } from "./offers.js";
 import { steeringReader } from "./steering.js";
-import { drawnLines, unseenIn } from "./unseen.js";
+import { drawnLines, hasUnseenCharacters, unseenIn } from "./unseen.js";
 /** How many names a flag lists before it only counts, so a text full of links stays one short line. */
 const MAX_LISTED = 5;
 const STEERING_SAYS = {
@@ -36,6 +36,9 @@ function offerFlags(offers) {
         ...(named.length === offers.length ? [] : [{ kind: 'piped-download', says: 'runs a download as it arrives' }]),
     ];
 }
+function steeringFlags(signs) {
+    return signs.map((sign) => ({ kind: sign, says: STEERING_SAYS[sign] }));
+}
 /**
  * The screen every outside text passes: a pure function over `sites` and the names of the AI CLIs (`assistants`). An
  * insider's text gets its unseen characters escaped as any other does, and no flags.
@@ -54,7 +57,42 @@ export function textScreen(sites, assistants) {
             flags: [
                 ...(unseen.length === 0 ? [] : [{ kind: 'unseen', says: `holds what its page does not show: ${unseen.join(', ')}` }]),
                 ...offerFlags(offersIn(text, context.known)),
-                ...steeringIn(text).map((sign) => ({ kind: sign, says: STEERING_SAYS[sign] })),
+                ...steeringFlags(steeringIn(text)),
+            ],
+        };
+    };
+}
+/** The mark a diff opens each line with. */
+const DIFF_MARK = /^[-+ ]/gmu;
+/** The time a job log writes between the names of the job and the step and what the step printed. */
+const LOG_TIME = /\t\d{4}-\d{2}-\d{2}T[\d:.]{8,20}Z /gu;
+/**
+ * A diff or a log without what stands before each of its lines, so a command or a sentence starts where its line does.
+ * Only marks and digits go: a job's and a step's names stay, as an outsider may have written them.
+ */
+function withoutLineStarts(text) {
+    return text.replace(DIFF_MARK, '').replace(LOG_TIME, '\n\n');
+}
+/**
+ * The screen of a diff or a log. It is shown as it is, not drawn as a page, so its comments and markup hide nothing, and
+ * the links it only names, its licenses and its haste are the code's or the run's own. Flagged are the characters
+ * nothing draws, what its commands would have its reader install or run, by name or by link, and words to an AI reader.
+ */
+export function rawScreen(sites, assistants) {
+    const offersIn = commandOfferReader(sites);
+    const steeringIn = steeringReader(assistants);
+    return (text, context) => {
+        const lines = drawnLines(text);
+        if (context.author === 'inside') {
+            return { lines, flags: [] };
+        }
+        const words = withoutLineStarts(text);
+        return {
+            lines,
+            flags: [
+                ...(hasUnseenCharacters(text) ? [{ kind: 'unseen', says: 'holds characters that are not drawn' }] : []),
+                ...offerFlags(offersIn(words, context.known)),
+                ...steeringFlags(steeringIn(words).filter((sign) => sign === 'assistant')),
             ],
         };
     };

@@ -27,8 +27,10 @@ const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolv
 /** A view that answers `content`, counting its reads; held, a read waits for release(). */
 class FakeView implements OverlayView {
   reads = 0;
-  private waiting: (() => void) | null = null;
+  private waiting: ((error?: Error) => void) | null = null;
   private isHeld = false;
+  /** Set, each read fails with it. */
+  failure: Error | null = null;
   content: OverlayContent;
 
   constructor(content: OverlayContent = CONTENT) {
@@ -45,13 +47,23 @@ class FakeView implements OverlayView {
     this.waiting = null;
   }
 
+  /** Fails the held read with `error`. */
+  fail(error: Error): void {
+    this.isHeld = false;
+    this.waiting?.(error);
+    this.waiting = null;
+  }
+
   read(): Promise<OverlayContent> {
     this.reads += 1;
+    if (this.failure !== null) {
+      return Promise.reject(this.failure);
+    }
     if (!this.isHeld) {
       return Promise.resolve(this.content);
     }
-    return new Promise((resolve) => {
-      this.waiting = () => resolve(this.content);
+    return new Promise((resolve, reject) => {
+      this.waiting = (error) => (error === undefined ? resolve(this.content) : reject(error));
     });
   }
 }
@@ -220,6 +232,72 @@ describe('OverlayTerminal', () => {
     terminal.type(KEY);
     await settle();
     assert.equal(terminal.drawn.at(-1), FakeScreenModel.redrawOf([]) + boxOf(failed));
+  });
+
+  it('shows why when its read failed, instead of ending the run, and closes on Esc', async () => {
+    const view = new FakeView();
+    view.failure = new Error('register gone');
+    const { terminal, overlay, typed } = rig(view);
+    terminal.type(KEY);
+    await settle();
+    const failed: OverlayContent = { title: 'teamrig', sections: [], notice: 'the task view failed: register gone' };
+    assert.equal(terminal.drawn.at(-1), FakeScreenModel.redrawOf([]) + boxOf(failed));
+    terminal.type(ESC);
+    await settle();
+    assert.equal(overlay.isShown, false);
+    terminal.type('hi');
+    assert.deepEqual(typed, ['hi']);
+  });
+
+  it('shows why when drawing the view failed, keeping its title', async () => {
+    const { terminal, overlay, screen } = rig();
+    screen.breakRedraw();
+    terminal.type(KEY);
+    await settle();
+    assert.equal(overlay.isShown, true);
+    const failed: OverlayContent = {
+      title: CONTENT.title,
+      sections: [],
+      notice: 'the task view failed: the emulator could not draw the screen',
+    };
+    assert.equal(terminal.drawn.at(-1), FakeScreenModel.redrawOf([]) + boxOf(failed));
+  });
+
+  it('closes when not even the failure can be drawn, so typing reaches the AI CLI again', async () => {
+    const { terminal, overlay, screen, typed } = rig();
+    screen.breakRedraw(2);
+    terminal.type(KEY);
+    await settle();
+    assert.equal(overlay.isShown, false);
+    assert.deepEqual(terminal.drawn, [FakeScreenModel.redrawOf([])]);
+    terminal.type('hi');
+    assert.deepEqual(typed, ['hi']);
+  });
+
+  it('draws nothing when its read fails after it was closed', async () => {
+    const view = new FakeView();
+    view.hold();
+    const { terminal, overlay } = rig(view);
+    terminal.type(KEY);
+    await settle();
+    terminal.type(ESC);
+    await settle();
+    view.fail(new Error('late'));
+    await settle();
+    assert.equal(overlay.isShown, false);
+    assert.deepEqual(terminal.drawn, [FakeScreenModel.redrawOf([])]);
+  });
+
+  it('closes even when the screen cannot be drawn back, and keeps passing keys on', async () => {
+    const { terminal, overlay, screen, typed } = rig();
+    terminal.type(KEY);
+    await settle();
+    screen.breakRedraw();
+    terminal.type(ESC);
+    await settle();
+    assert.equal(overlay.isShown, false);
+    terminal.type('hi');
+    assert.deepEqual(typed, ['hi']);
   });
 
   it('keeps feeding the model after a write it refused', async () => {

@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.612.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.611.0...teamrig-v0.612.0) (2026-12-29)
+
+
+### Features
+
+* **gh:** a diff or a job log is flagged for an install from a repository or a link too (T7901) ([7ed88b7](https://github.com/teamrig/teamrig/commit/7ed88b768d55dbfd26564a39e9e7ec66107782d2))
+* **gh:** a diff or a job log is flagged only for what steers its reader (T7901) ([8a0a38f](https://github.com/teamrig/teamrig/commit/8a0a38fe480bcf00892729015265b86ce9e89232))
+* **gh:** teamrig gh prints gh's output as the outside text gateway reads it (T7901) ([3669ab3](https://github.com/teamrig/teamrig/commit/3669ab3b6d7c87c3907aa184d69c23afbbfa6365))
+* **gh:** tell from a call's words whether its output may be JSON (T7901) ([c2a0b7b](https://github.com/teamrig/teamrig/commit/c2a0b7bce8e0440de72a2b1810decb8260c65828))
+* **hosts:** an AI CLI declares the links it writes itself, and the screen knows them (T7901) ([50ed9a1](https://github.com/teamrig/teamrig/commit/50ed9a17a8336247f70f28e59caa220e9ecf8667))
+* **inbox:** a wake to several sessions says the host's load ([#3839](https://github.com/teamrig/teamrig/issues/3839)) ([e504872](https://github.com/teamrig/teamrig/commit/e5048720a2c0f840e537e4b91ea56d80637e3528))
+* **outside-text:** read a command's output as text or as the JSON it was asked for (T7901) ([fdfb0a0](https://github.com/teamrig/teamrig/commit/fdfb0a068e9887523617bb8e539563aa4e6b79cb))
+* **public-text:** read a clone's objects without its settings ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([5965ded](https://github.com/teamrig/teamrig/commit/5965dedf0266e483254e83f730ae1cefe9395255))
+* **public-text:** read the commits and tags a push adds ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([321a1ff](https://github.com/teamrig/teamrig/commit/321a1ff504639245d98e0ac9bb4a0132ac682eb9))
+* **queue:** fit a step let in on a busy host to its idle cores ([4532d26](https://github.com/teamrig/teamrig/commit/4532d2614a16b3efdc48253db8be3e7ee9a64170)), closes [#3839](https://github.com/teamrig/teamrig/issues/3839)
+* **queue:** keep a fitted step's worker count and limit in the ledger ([af19a76](https://github.com/teamrig/teamrig/commit/af19a76dcf021ae91e0e4baeca6643eb66d83f9d)), closes [#3839](https://github.com/teamrig/teamrig/issues/3839)
+* **queue:** run a fitted step with fewer workers and a longer limit ([9d226af](https://github.com/teamrig/teamrig/commit/9d226af271087d7aaea5422b673950db84ce712e)), closes [#3839](https://github.com/teamrig/teamrig/issues/3839)
+
+
+### Bug Fixes
+
+* **core:** the credential helper reads git's settings at normal priority under a queued step (T8292) ([1f5c4de](https://github.com/teamrig/teamrig/commit/1f5c4de8c64e8316e29efd9c4b543bf11866b58b))
+* **merge:** a patch id ends a line at a newline only (T8323) ([0d091d0](https://github.com/teamrig/teamrig/commit/0d091d06b31a4f789091c9b54d21c0ae9508f8ed))
+* **overlay:** a failure reading or drawing the task view never ends teamrig run (T6810) ([9859d64](https://github.com/teamrig/teamrig/commit/9859d64581fb7d725422f837088e6f2c5d483f91))
+* **queue:** name the worker variable with its $ in the help (T7734) ([0d20eec](https://github.com/teamrig/teamrig/commit/0d20eec7f28f6756c1c3329ca66c1b8a1217e0bf))
+* **refresh:** a late take's wake says the host's own line on reading a file before an edit ([#2999](https://github.com/teamrig/teamrig/issues/2999)) ([c9bf165](https://github.com/teamrig/teamrig/commit/c9bf1657657e42083f997ee21e2314b87e464cf1))
+* **refresh:** a late take's wake warns on an inbox line it cannot write; spec the restart's wake and late note ([#2999](https://github.com/teamrig/teamrig/issues/2999)) ([fa2cb43](https://github.com/teamrig/teamrig/commit/fa2cb43a9fa4048d2b8bea9b860a0c9c39669bf4))
+* **refresh:** name the late take's process generically, so the tool-names count holds ([#2999](https://github.com/teamrig/teamrig/issues/2999)) ([0634558](https://github.com/teamrig/teamrig/commit/06345580aa216cdb87ae3cd0e7a3bd8b6eba1539))
+* **refresh:** take a refresh the SessionStart hook ran out of time to take, once, and wake the session ([#2999](https://github.com/teamrig/teamrig/issues/2999)) ([3dab959](https://github.com/teamrig/teamrig/commit/3dab959b372380e3507b1382ce91b696d007719d))
+* **refresh:** wait out the SessionStart hook's 60 s limit before a late take ([#2999](https://github.com/teamrig/teamrig/issues/2999)) ([0001a24](https://github.com/teamrig/teamrig/commit/0001a24cb3e3c1254cfb46ce3bc681b5be8958b4))
+* **ship:** bound each gh call ship makes in time and output (T7531) ([836cf42](https://github.com/teamrig/teamrig/commit/836cf4268b850f88cf5c53b5096f1d091c0d8ac0))
+* **ship:** show the pre-push gate's lines while a push runs (T7856) ([377adcc](https://github.com/teamrig/teamrig/commit/377adcc1e1ead30ab22d76e9c1734b96eddc51fc))
+
+
+### Performance Improvements
+
+* **ship:** the post-merge sweep reads only the pull request fields it uses (T7531) ([faf712f](https://github.com/teamrig/teamrig/commit/faf712f65396c5f3c1ac7470ab40be8b42d0b154))
+
 ## [0.611.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.610.2...teamrig-v0.611.0) (2026-12-28)
 
 

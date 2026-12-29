@@ -120,6 +120,12 @@ describe('nodeProgramRunner', () => {
     assert.equal(result.stdout, 'é');
   });
 
+  it('gives stdout byte for byte when the request asks for latin1', async () => {
+    const all = ['-e', 'process.stdout.write(Buffer.from(Array.from({ length: 256 }, (_, i) => i)))'];
+    const result = await nodeProgramRunner(LIMIT_MS)({ program: process.execPath, args: all, stdoutAs: 'latin1' });
+    assert.deepEqual([...Buffer.from(result.stdout, 'latin1')], Array.from({ length: 256 }, (_, i) => i));
+  });
+
   it('names the program and the cap in the error of a stopped run', () => {
     assert.equal(new ProgramOutputCapError('gh', 4096).message, 'gh printed more than 4096 bytes, so teamrig stopped it and used none of it');
   });
