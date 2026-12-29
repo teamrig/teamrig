@@ -90,12 +90,13 @@ describe('readRunaways (T7645)', () => {
 });
 
 describe('runawayText (T7645)', () => {
-  it('names the root, where it hangs and the CPU time, and no command line', async () => {
+  it('names the root, whose it is, where it hangs and the CPU time, and no command line', async () => {
     const reading = await read(await host());
     const first = reading.kind === 'read' ? reading.runaways[0] : undefined;
     assert.ok(first !== undefined);
-    assert.equal(runawayText(first), 'pid 20 bash.exe, under the AI CLI at pid 12: pid 22 sed.exe used 540 min of CPU');
-    assert.equal(runawayText({ ...first, reach: 'orphaned-shell' }), 'pid 20 bash.exe, under a shell whose starter is gone: pid 22 sed.exe used 540 min of CPU');
-    assert.equal(runawayText({ ...first, reach: 'starter-gone' }), 'pid 20 bash.exe, its starter is gone: pid 22 sed.exe used 540 min of CPU');
+    assert.equal(runawayText(first), 'pid 20 bash.exe (no session), under the AI CLI at pid 12: pid 22 sed.exe used 540 min of CPU');
+    assert.equal(runawayText({ ...first, launch: { session: 'alpha', team: 'app' } }), 'pid 20 bash.exe app/alpha, under the AI CLI at pid 12: pid 22 sed.exe used 540 min of CPU');
+    assert.equal(runawayText({ ...first, reach: 'orphaned-shell' }), 'pid 20 bash.exe (no team), under a shell whose starter is gone: pid 22 sed.exe used 540 min of CPU');
+    assert.equal(runawayText({ ...first, reach: 'starter-gone' }), 'pid 20 bash.exe (no team), its starter is gone: pid 22 sed.exe used 540 min of CPU');
   });
 });

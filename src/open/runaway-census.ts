@@ -1,5 +1,5 @@
 import { isShell } from '../push-guard/launchers.ts';
-import { launchOf } from './launcher-census.ts';
+import { launchOf, type Launch } from './launcher-census.ts';
 import { lineageOf, type ListedProcess, type ProcessInfo, type SessionProcessCheck } from './session-processes.ts';
 
 /**
@@ -25,7 +25,12 @@ export interface Runaway {
   readonly reach: RunawayReach;
   /** The AI CLI process it runs under; undefined unless `reach` is `ai-cli`. */
   readonly aiCliPid: number | undefined;
-  /** Whether `cleanup runaway --yes` may end it: it came from an AI CLI or a shell, and is no queued step's as far as the listing can tell. */
+  /** What the nearest launcher above that AI CLI runs: the session the runaway is of; undefined where no launcher runs it. */
+  readonly launch: Launch | undefined;
+  /**
+   * Whether `cleanup runaway --yes` may end it, for a caller whose it is: it came from a session's AI CLI or a shell, and
+   * is no queued step's as far as the listing can tell. An AI CLI no launcher runs is a person's own, so what it started is only told.
+   */
   readonly endable: boolean;
 }
 
@@ -68,6 +73,17 @@ function placeOf(line: readonly ProcessInfo[], isSessionProcess: SessionProcessC
   return own.length === 1 ? { reach: 'starter-gone', own } : undefined;
 }
 
+/** What the nearest launcher in `above`, the starters of an AI CLI, runs. */
+function launchAbove(above: readonly ProcessInfo[]): Launch | undefined {
+  for (const { name, commandLine } of above) {
+    const launch = launchOf(name, commandLine);
+    if (launch !== undefined) {
+      return launch;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Every runaway in `listed`, by its root: a process over the CPU limit that no queued step runs, and that is no AI CLI,
  * nor a launcher, nor a process an AI CLI runs under (its terminal and shells). One whose line ends at a live program
@@ -106,13 +122,15 @@ export function runawayCensus({ listed, nowMs, cpuLimitMs, isSessionProcess, ste
     }
     // An age is cut to whole seconds, so a start reckoned from it is at most one late, which errs towards not endable.
     const rootAgeMs = ageOf(root, nowMs);
-    const maybeStep = place.reach !== 'ai-cli' && steps.some(({ sinceMs }) => rootAgeMs === undefined || nowMs - rootAgeMs >= sinceMs);
+    const maybeStep = steps.some(({ sinceMs }) => rootAgeMs === undefined || nowMs - rootAgeMs >= sinceMs);
+    const launch = place.reach === 'ai-cli' ? launchAbove(line.slice(place.own.length + 1)) : undefined;
     runaways.set(root.info.pid, {
       root,
       hot: [entry],
       reach: place.reach,
       aiCliPid: place.reach === 'ai-cli' ? line[place.own.length]?.pid : undefined,
-      endable: place.reach !== 'starter-gone' && !maybeStep,
+      launch,
+      endable: launch !== undefined || (place.reach === 'orphaned-shell' && !maybeStep),
     });
   }
   return [...runaways.values()];

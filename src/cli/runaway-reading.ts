@@ -1,6 +1,7 @@
 import { hostLockOf as hostLockPathOf } from '../delivery/places.ts';
 import { lineageOf, type ListedProcess } from '../open/session-processes.ts';
 import { runawayCensus, type Runaway, type RunningStep } from '../open/runaway-census.ts';
+import { ownerOfLaunch, ownerText, type Owner } from './commands/cleanup-census.ts';
 import { hostLockOf } from './delivery-ports.ts';
 import { sessionProcessCheckOf } from './host.ts';
 import { teamZone } from './kit.ts';
@@ -76,12 +77,30 @@ export async function readRunaways(runtime: CliRuntime, tree: KitTree, cpuMinute
   return { kind: 'read', runaways: runaways.filter(({ root }) => !own.has(root.info.pid)), listed };
 }
 
-/** Why a runaway is only told, never ended; undefined for one `cleanup runaway --yes` ends. */
+/**
+ * Whose a runaway is, for the scope `cleanup` weighs: the session's whose launcher runs its AI CLI, or none's, the root
+ * lead's, once what started it is gone. Undefined under an AI CLI no launcher runs, which is no session's.
+ */
+export function runawayOwner({ reach, launch }: Runaway): Owner | undefined {
+  if (launch !== undefined) {
+    return ownerOfLaunch(launch);
+  }
+  return reach === 'ai-cli' ? undefined : { kind: 'none' };
+}
+
+/** Why a runaway is only told, never ended, whoever asks; undefined for one `cleanup runaway --yes` ends for whose it is. */
 export function leftBecause({ endable, reach }: Runaway): string | undefined {
   if (endable) {
     return undefined;
   }
-  return reach === 'starter-gone' ? 'no AI CLI or shell is known to have started it' : 'a queued step that runs now may have started it';
+  switch (reach) {
+    case 'ai-cli':
+      return "no teamrig launcher runs its AI CLI, so it is no session's";
+    case 'orphaned-shell':
+      return 'a queued step that runs now may have started it';
+    case 'starter-gone':
+      return 'no AI CLI or shell is known to have started it';
+  }
 }
 
 function reachText({ reach, aiCliPid }: Runaway): string {
@@ -95,8 +114,9 @@ function reachText({ reach, aiCliPid }: Runaway): string {
   }
 }
 
-/** A runaway in one line: its root, where it hangs and the CPU time of each hot process. No command line, which may hold a secret. */
+/** A runaway in one line: its root, whose it is, where it hangs and the CPU time of each hot process. No command line, which may hold a secret. */
 export function runawayText(runaway: Runaway): string {
   const hot = runaway.hot.map(({ info, cpuMs }) => `pid ${info.pid} ${info.name} used ${Math.round((cpuMs ?? 0) / MINUTE_MS)} min of CPU`);
-  return `pid ${runaway.root.info.pid} ${runaway.root.info.name}, ${reachText(runaway)}: ${hot.join(', ')}`;
+  const owner = runawayOwner(runaway);
+  return `pid ${runaway.root.info.pid} ${runaway.root.info.name} ${owner === undefined ? '(no session)' : ownerText(owner)}, ${reachText(runaway)}: ${hot.join(', ')}`;
 }

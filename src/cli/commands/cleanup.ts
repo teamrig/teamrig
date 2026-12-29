@@ -9,7 +9,7 @@ import { lineageOf, type EndOutcome, type ListedProcess } from '../../open/sessi
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
 import { callerOf } from '../inputs.ts';
 import { openTeamKit, requireConfig, rosterOf, sessionIdOf } from '../kit.ts';
-import { leftBecause, readRunaways, runawayText } from '../runaway-reading.ts';
+import { leftBecause, readRunaways, runawayOwner, runawayText } from '../runaway-reading.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree, type KitTree } from '../tree.ts';
 import { cleanupCensus, dispatcherStand, inScope, ownerText, scopeOf, type CensusRow, type FolderFacts } from './cleanup-census.ts';
@@ -279,39 +279,50 @@ function runawayEndLine({ root: { info } }: Runaway, outcome: EndOutcome): strin
 }
 
 /**
- * `cleanup runaway [--yes]`: lists the processes on this host that used over `register.check.runawayCpuMinutes` of CPU
+ * `cleanup runaway [--yes] [--session <id>]`: lists the processes on this host that used over `register.check.runawayCpuMinutes` of CPU
  * time and hang under an AI CLI, under a shell whose starter is gone or under no starter at all, no queued step among
- * them. Without --yes it ends nothing; with --yes it ends each one an AI CLI or a shell started, and what that one
- * started. The line this command itself runs on is never offered. Exit 0, or 1 when the runaways cannot be told or an
+ * them. Without --yes it ends nothing; with --yes it ends each one in the caller's scope, the one `cleanup` weighs, and what
+ * that one started: a session's is the one whose launcher runs its AI CLI, an orphaned shell's the root lead's. One under
+ * an AI CLI no launcher runs, or whose own starter is gone, is told and never ended. The line this command itself runs on is never offered. Exit 0, or 1 when the runaways cannot be told or an
  * end failed. A limit of 0 reads nothing.
  */
 export async function cleanupRunaway(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
-  const cpuMinutes = requireConfig(await openTeamKit(runtime), runtime, 'read').register.check.runawayCpuMinutes;
+  const named = callerOf(args.flags, runtime.env);
+  const kit = await openTeamKit(runtime);
+  const config = requireConfig(kit, runtime, 'read');
+  const caller = sessionIdOf(await rosterOf(runtime, kit, config), named);
+  const cpuMinutes = config.register.check.runawayCpuMinutes;
   if (cpuMinutes === 0) {
     runtime.out.stdout('register.check.runawayCpuMinutes is 0, so no process counts as a runaway: nothing was read or ended');
     return EXIT.ok;
   }
-  const reading = await readRunaways(runtime, await loadTree(runtime), cpuMinutes);
+  const loaded = await loadTree(runtime);
+  const reading = await readRunaways(runtime, loaded, cpuMinutes);
   if (reading.kind === 'failed') {
     runtime.out.stderr(`FAILED ${reading.why}, so nothing was ended`);
     return EXIT.failed;
   }
   const { runaways, listed } = reading;
+  const scope = scopeOf(caller, kit.paths.team, config, loaded.tree);
+  const yours = (runaway: Runaway): boolean => {
+    const owner = runawayOwner(runaway);
+    return owner !== undefined && inScope(owner, scope);
+  };
   for (const runaway of runaways) {
     const left = leftBecause(runaway);
-    runtime.out.stdout(`RUNAWAY ${runawayText(runaway)}${left === undefined ? '' : `; left alone, as ${left}`}`);
+    runtime.out.stdout(`RUNAWAY ${runawayText(runaway)}${left === undefined ? (yours(runaway) ? '' : ' (not yours)') : `; left alone, as ${left}`}`);
   }
-  const endable = runaways.filter((runaway) => runaway.endable);
-  runtime.out.stdout(`${runaways.length} runaway(s) over ${cpuMinutes} min of CPU, ${endable.length} to end`);
+  const toEnd = runaways.filter((runaway) => runaway.endable && yours(runaway));
+  runtime.out.stdout(`${runaways.length} runaway(s) over ${cpuMinutes} min of CPU, ${toEnd.length} of them yours to end`);
   if (!args.switches.has('yes')) {
-    if (endable.length > 0) {
-      runtime.out.stdout(`DRY RUN ended nothing; run it again with --yes to end the ${endable.length}`);
+    if (toEnd.length > 0) {
+      runtime.out.stdout(`DRY RUN ended nothing; run it again with --yes to end the ${toEnd.length}`);
     }
     return EXIT.ok;
   }
   let failed = false;
-  for (const runaway of endable) {
+  for (const runaway of toEnd) {
     const outcome = await endRunaway(runtime, runaway, listed);
     failed ||= outcome.kind === 'failed';
     runtime.out.stdout(runawayEndLine(runaway, outcome));

@@ -927,7 +927,7 @@ deletes those it proves landed; it reads no network and is raised once a reposit
 RUNAWAY: a process on this machine has used more minutes of CPU time than [register.check.runawayCpuMinutes] (default
 30, 0 turns it off), over a quarter of a core since its start, and runs under an AI CLI, under a shell whose starter is
 gone or with its own starter gone, and no queued step runs it; [teamrig cleanup runaway](#teamrig-cleanup-runaway) lists
-it, and with `--yes` ends one an AI CLI or a shell started; it is raised once a process, and not at all while a team's
+it, and with `--yes` ends one in the caller's scope, and the line names who may end another's; it is raised once a process, and not at all while a team's
 config, a host lock or the machine's processes cannot be read, OVER-CAP: the team has more tabs open than [open.headroom.maxTabs], naming the sessions `teamrig close` closes
 first, lowest-ranked work first; it is raised once while the team stands over its cap, and a team with no cap never
 shows it, HOST-CHANGED: the files of an outside terminal host pinned in [terminalHosts] no longer match its pin, naming
@@ -4775,31 +4775,33 @@ DRY RUN ended nothing; run it again with --yes to end the 2 stale
 Lists each runaway on this machine: a process past [register.check.runawayCpuMinutes] of CPU time (default 30; 0 turns
 this off, so nothing is read), at over a quarter of a core since its start, that runs under an AI CLI, under a shell
 whose starter is gone, or with its own starter gone, such as a shell loop whose tab was closed. A queued step of any
-team on the machine and what it runs are never listed. Each line names the process to end, where it hangs and the CPU
-time of each busy process under it, and no command line, as that may hold a secret.
+team on the machine and what it runs are never listed. Each line names the process to end, whose it is, where it hangs and the
+CPU time of each busy process under it, and no command line, as that may hold a secret.
 
-Without `--yes` it ends nothing. With `--yes` it ends each runaway an AI CLI or a shell started, and what that one
-started, after a fresh look shows its id still holds the same process (else it is shown `GONE`). It leaves alone, and
-says so, one no AI CLI or shell is known to have started, and one with no starter that a queued step running now may
-have started. The line it runs on itself is never listed. A long job a session runs on purpose outside the queue is
+Without `--yes` it ends nothing. With `--yes` it ends each runaway of yours, and what that one started, after a fresh look shows its id still holds the same process (else it is shown `GONE`). Whose you may
+end is what [teamrig cleanup](#teamrig-cleanup) lets you stop: one under an AI CLI is the session's whose `teamrig launch`
+runs that AI CLI, and a shell whose starter is gone is the root team's lead's; another's ends in `(not yours)`. It leaves
+alone, whoever asks, and says so, one under an AI CLI no `teamrig launch` runs, one no AI CLI or shell is known to have
+started, and an orphaned shell that a queued step running now may have started. The line it runs on itself is never listed. A long job a session runs on purpose outside the queue is
 listed too, so read each line before `--yes`. Exit 0, or 1 when the runaways cannot be told (the processes cannot be
 listed, or a team's config or host lock cannot be read; it then ends nothing) or an end failed.
 
 Flags:
 
-- `--yes`: end the runaways an AI CLI or a shell started.
+- `--session <id|name>`: the caller, whose scope applies.
+- `--yes`: end each runaway in your scope, with what it started.
 
 Example:
 
 ```sh
-teamrig cleanup runaway
+teamrig cleanup runaway --session lead
 ```
 
 Output:
 
 ```text
-RUNAWAY pid 7312 bash.exe, under the AI CLI at pid 4188: pid 9020 sed.exe used 412 min of CPU
-1 runaway(s) over 30 min of CPU, 1 to end
+RUNAWAY pid 7312 bash.exe shop/api, under the AI CLI at pid 4188: pid 9020 sed.exe used 412 min of CPU
+1 runaway(s) over 30 min of CPU, 1 of them yours to end
 DRY RUN ended nothing; run it again with --yes to end the 1
 ```
 
