@@ -2,7 +2,9 @@ import { DEFAULT_REGISTER } from '../config/defaults.ts';
 import { formatConfig } from '../config/load.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { parseJsonl, toJsonlLine } from '../core/jsonl.ts';
+import { remarkedSnapshot } from '../register/description-marks.ts';
 import { eventRecord, TASK_LINE_VERSION, type ImportedEvent } from '../register/events.ts';
+import { layoutPaths } from '../register/layout.ts';
 import { TASK_ID } from '../register/model.ts';
 import { sha256Of } from '../setup/backup.ts';
 import { EVENTS_PATH, type ImportChecks } from './import-checks.ts';
@@ -14,7 +16,9 @@ import { withoutBudgetKeys } from './parent-supply.ts';
 /**
  * The files a team import writes (T5476 design, section 2; T5950 slice I2): each team's planned files, with the
  * config of a team made root replaced by its detach's and the rules of the teams above appended to its rules.md, the
- * config of a team hung under a new parent naming that parent, without the week keys the owner dropped for it, and the import record each team keeps for undo. Pure:
+ * config of a team hung under a new parent naming that parent, without the week keys the owner dropped for it, the
+ * register snapshot's description marks made again from the imported history (T7882), and the import record each team
+ * keeps for undo. Pure:
  * the command writes them into a staging folder and moves each team's folder into place, only for a plan and checks
  * with no refusal.
  */
@@ -22,6 +26,7 @@ import { withoutBudgetKeys } from './parent-supply.ts';
 /** The team config's and rules' files in a team's folder, as the import plan and checks name them. */
 const CONFIG_PATH = 'config.json';
 const RULES_PATH = 'rules.md';
+const REGISTER = layoutPaths(EVENTS_PATH);
 
 /**
  * The import record's format, raised when a field changes meaning, so an undo never misreads a newer record. Format 2
@@ -138,6 +143,12 @@ function filesOf(team: PlannedTeam, input: ImportWriteInput): ImportWrite[] {
     }
     if (file.path === EVENTS_PATH && imported !== '' && file.text !== undefined) {
       return writeOf(file.path, withImported(file.text, imported));
+    }
+    if (file.path === REGISTER.snapshot && file.text !== undefined) {
+      const remarked = remarkedSnapshot(file.text, (n) => own.find((segment) => segment.path === REGISTER.segment(n))?.text);
+      if (remarked !== file.text) {
+        return writeOf(file.path, remarked);
+      }
     }
     return { path: file.path, bytes: file.bytes, sha256: file.sha256 };
   });
