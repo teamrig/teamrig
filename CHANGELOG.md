@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.614.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.613.0...teamrig-v0.614.0) (2026-12-29)
+
+
+### Features
+
+* **build:** the build writes each host's block replies into the kit launcher (T7850) ([d1873fb](https://github.com/teamrig/teamrig/commit/d1873fb61c575c27567b94fd43f63a29f1c9a117))
+* **cli:** the guard runner gives its block as the host's own reply where it has one (T7850) ([7a7cdb0](https://github.com/teamrig/teamrig/commit/7a7cdb02bf4ce8c2c86adac8d891e24de0da61a5))
+* **hosts:** each host names the events it blocks by its printed reply (T7850) ([4484b3c](https://github.com/teamrig/teamrig/commit/4484b3c82436686cc0a1d10a32c8f470f76e03e3))
+* **kit:** the launcher answers a block by the host's own reply where it has one (T7850) ([903435c](https://github.com/teamrig/teamrig/commit/903435cc47128fcc52f136d7799f738c985dbbec))
+
+
+### Bug Fixes
+
+* **ci:** the kit gate changes the install record without removing it, and names a failed step's error (T7850) ([157637c](https://github.com/teamrig/teamrig/commit/157637c7c45bee09e4e4ee9fa9e4b25eea24420d))
+* **delivery:** a renew Windows refuses keeps the host lock while it outlives the step's run (T6816) ([ec5b486](https://github.com/teamrig/teamrig/commit/ec5b4863e3845278c498ffa5a5710d589f287cdb))
+* **delivery:** a step that gives up while taking the host back leaves no host lock (T7087) ([52a9f3e](https://github.com/teamrig/teamrig/commit/52a9f3e10927725effa95ca5782fbec5f3d50eb2))
+* **delivery:** a taking of the host that throws gives its hold up (T7087) ([0ec3c7d](https://github.com/teamrig/teamrig/commit/0ec3c7d315b9a9a33d99903eb5c54c9f55fbb914))
+* **hosts:** refuse a Windows kit path that PowerShell does not read as text (T7850) ([88d8cf3](https://github.com/teamrig/teamrig/commit/88d8cf3ccf9a6ef9edf6f538dc6fd61d11c5b755))
+* **kit:** the launcher sees an answer written straight to standard output, and no reply goes out half (T7850) ([507e5bb](https://github.com/teamrig/teamrig/commit/507e5bb195fd2ce73f3bc8a2c9138018ca9559f6))
+* **push-guard:** ask after a relative cd that a search path on the line may move (T8082) ([f58719f](https://github.com/teamrig/teamrig/commit/f58719f12468f48b0fa59ea5cac5ae935ac80820))
+* **push-guard:** carry the search path of cd to the shells a launcher or git starts (T8082) ([673b18f](https://github.com/teamrig/teamrig/commit/673b18f10d8faba983582580fa795f0a2e67dce2))
+* **push-guard:** follow a folder command behind assignments and builtin (T8082) ([1080d0c](https://github.com/teamrig/teamrig/commit/1080d0c5d2c1425ab5953ae254ebb9d8c0630446))
+* **push-guard:** follow a folder variable a PowerShell or cmd line sets for a bash (T8138) ([8fd95c3](https://github.com/teamrig/teamrig/commit/8fd95c3e703152a881a356d75f2d7d592fba69e3))
+* **push-guard:** follow a HOME and OLDPWD the line sets (T8138) ([896b4d9](https://github.com/teamrig/teamrig/commit/896b4d99f5ddfeb44e1dc2518fb87d497f9dfbb2))
+* **push-guard:** read a folder command inside a block (T8138) ([46da57e](https://github.com/teamrig/teamrig/commit/46da57e82f669bfd11f2efcb6c08070e2b7693bc))
+* **push-guard:** read a relative cd by the search path of the environment (T8082) ([a72b8f3](https://github.com/teamrig/teamrig/commit/a72b8f3f6b4639da9e1d882f701ef1ae7c6856c6))
+* **push-guard:** read an assignment's subscript to its end (T8138) ([750a1cd](https://github.com/teamrig/teamrig/commit/750a1cde89b5856c36924af9f3e030acb3fa04d0))
+* **push-guard:** read assignment words by one rule in every reader (T8138) ([1ca114c](https://github.com/teamrig/teamrig/commit/1ca114c132d19e1ba8e161f6e72157c145b14815))
+* **push-guard:** scope the reading of a prefixed folder command to the push guard (T8082) ([3022aff](https://github.com/teamrig/teamrig/commit/3022affc22d44ce393216febe06b1941d9d5a861))
+* **push-guard:** weigh the whole line where a subscript has no end (T8138) ([044e1cd](https://github.com/teamrig/teamrig/commit/044e1cdc62eeabe46348469d9ced832df9ede222))
+* **ship:** a landed merge gives up the landing turn before it sweeps old branches (T8347) ([e897012](https://github.com/teamrig/teamrig/commit/e89701250b09c2e4ce267c78ffe583e4a238e229))
+
 ## [0.613.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.612.0...teamrig-v0.613.0) (2026-12-29)
 
 
