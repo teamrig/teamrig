@@ -4,7 +4,7 @@ import { errorCode, errorMessage, isNonNegativeInteger, isRecord, stringField, t
 import type { Env } from '../core/home.ts';
 import { parseObject } from '../core/jsonl.ts';
 import { UTF8_OUTPUT } from '../core/powershell.ts';
-import { psTimeMs } from '../core/ps-time.ts';
+import { psTimeMs } from '../delivery/memory.ts';
 import { sweepTree, windowsSweepHost, type SweepHost } from '../delivery/tree-kill.ts';
 import { nodeProgramRunner, type ProgramResult, type ProgramRunner } from '../core/program-runner.ts';
 import { exitText, outcomeOfError } from './processes.ts';
