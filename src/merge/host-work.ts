@@ -1,9 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { HostCommit, HostCommitFile } from '../issues/host.ts';
-import type { WorkCommit } from './work-commits.ts';
-
-/** A hunk header (`@@ -12,3 +12,4 @@ heading`): where the hunk sits and the base's nearby line, both moved by a rebase. */
-const HUNK_HEADER = /^@@ .*$/gmu;
+import { cutHunkHeaders, type WorkCommit } from './work-commits.ts';
 
 /**
  * One file's change as one record: what it is and how it changed, then its patch with every hunk header cut to `@@`,
@@ -11,7 +8,7 @@ const HUNK_HEADER = /^@@ .*$/gmu;
  * holding a space or a newline can read as another file list (T5130 M1).
  */
 function fileRecord(file: HostCommitFile): string {
-  const patch = file.patch === null ? null : file.patch.replace(HUNK_HEADER, '@@');
+  const patch = file.patch === null ? null : cutHunkHeaders(file.patch);
   return JSON.stringify([file.status, file.previousPath, file.path, patch, file.patch === null ? file.blob : null]);
 }
 

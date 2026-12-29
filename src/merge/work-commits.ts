@@ -16,10 +16,21 @@ export interface WorkCommit {
 
 export const named = (commit: WorkCommit): string => `${commit.sha.slice(0, 9)} "${commit.subject}"`;
 
-/** A hunk header (`@@ -12,3 +12,4 @@ heading`): where the hunk sits and the base's nearby line, both moved by a rebase. */
-const HUNK_HEADER = /^@@ .*$/gmu;
-/** An `index <blob>..<blob> <mode>` line: its blob ids change with any line of the file a rebase brings in. */
-const INDEX_LINE = /^index .*\n/gmu;
+/** How a hunk header (`@@ -12,3 +12,4 @@ heading`) starts: where the hunk sits and the base's nearby line, both moved by a rebase. */
+const HUNK_HEADER = '@@ ';
+/** How an `index <blob>..<blob> <mode>` line starts: its blob ids change with any line of the file a rebase brings in. */
+const INDEX_LINE = 'index ';
+
+/**
+ * `patch` with each hunk header cut to `@@`. A line ends at a newline only, as git ends it: a multi-line pattern would
+ * also end one at a CR, U+2028 or U+2029 inside it, and the id must count every character of a changed line (T8323).
+ */
+export function cutHunkHeaders(patch: string): string {
+  return patch
+    .split('\n')
+    .map((line) => (line.startsWith(HUNK_HEADER) ? '@@' : line))
+    .join('\n');
+}
 
 /**
  * The patch id of one commit's diff as git prints it with `--binary --full-index` (T5900): a hash of the diff with
@@ -28,7 +39,8 @@ const INDEX_LINE = /^index .*\n/gmu;
  * one fixed line.
  */
 export function patchIdOf(diff: string): string {
-  return createHash('sha256').update(diff.replace(INDEX_LINE, '').replace(HUNK_HEADER, '@@')).digest('hex');
+  const kept = diff.split('\n').filter((line) => !line.startsWith(INDEX_LINE));
+  return createHash('sha256').update(cutHunkHeaders(kept.join('\n'))).digest('hex');
 }
 
 /**

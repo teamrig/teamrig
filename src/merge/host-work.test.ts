@@ -29,6 +29,16 @@ describe('hostWorkCommits: a code host read of commits as work commits (T5117)',
     assert.notEqual(patchOf(base), patchOf(commit('a2', [file('src/a.ts', '@@ -1 +1 @@\n-x\n+y', { status: 'added' })])));
   });
 
+  // CR, U+2028 and U+2029: characters other than a newline that a multi-line pattern takes for the end of a line.
+  for (const code of [0x0d, 0x2028, 0x2029]) {
+    it(`ends a line at a newline only, so all of a line holding U+${code.toString(16).padStart(4, '0')} counts (T8323)`, () => {
+      const inside = String.fromCharCode(code);
+      const idOf = (heading: string, line: string): string => patchOf(commit('a1', [file('src/a.ts', `@@ -1 +1 @@ ${heading}\n+${line}\n y`)]));
+      assert.notEqual(idOf('near', `x${inside}@@ one`), idOf('near', `x${inside}@@ two`));
+      assert.equal(idOf(`one${inside}a`, 'x'), idOf(`two${inside}b`, 'x'), 'a hunk heading is dropped whole');
+    });
+  }
+
   it('reads a file with no patch by its content id, and the files in path order', () => {
     assert.notEqual(patchOf(commit('a1', [file('logo.png', null, { blob: 'b1' })])), patchOf(commit('a2', [file('logo.png', null, { blob: 'b2' })])));
     const one = file('a.ts', '@@ -1 +1 @@\n+a');

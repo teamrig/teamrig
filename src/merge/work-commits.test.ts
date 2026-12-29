@@ -13,6 +13,22 @@ describe('patchIdOf: a diff hashed so a rebase keeps it and a change to its line
   it('counts every other byte, whitespace too', () => {
     assert.notEqual(patchIdOf(diff('1111111..2222222', '-3,1 +3,1', 'new')), patchIdOf(diff('1111111..2222222', '-3,1 +3,1', ' new')));
   });
+
+  // CR, U+2028 and U+2029: characters other than a newline that a multi-line pattern takes for the end of a line.
+  for (const code of [0x0d, 0x2028, 0x2029]) {
+    it(`ends a line at a newline only, so all of a line holding U+${code.toString(16).padStart(4, '0')} counts (T8323)`, () => {
+      const inside = String.fromCharCode(code);
+      const idOf = (line: string): string => patchIdOf(diff('1111111..2222222', '-3,1 +3,1', line));
+      assert.notEqual(idOf(`x${inside}@@ one`), idOf(`x${inside}@@ two`));
+      assert.notEqual(idOf(`x${inside}index one`), idOf(`x${inside}index two`));
+    });
+
+    it(`drops a hunk heading whole when it holds U+${code.toString(16).padStart(4, '0')} (T8323)`, () => {
+      const inside = String.fromCharCode(code);
+      const under = (heading: string): string => patchIdOf(diff('1111111..2222222', '-3,1 +3,1', 'new').replace('@@ near', `@@ ${heading}`));
+      assert.equal(under(`one${inside}a`), under(`two${inside}b`));
+    });
+  }
 });
 
 describe('workChanges: how a head differs from the approved one, commit for commit (T2913)', () => {
