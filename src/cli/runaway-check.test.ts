@@ -10,14 +10,20 @@ const HOUR = 3_600_000;
 const BUSY = { cpuMs: 9 * HOUR };
 const LEAD = { env: { TEAMRIG_SESSION: 'lead' } };
 const SOURCE = 'from the runaway check [register.check.runawayCpuMinutes]:';
-const LOOP_TEXT = 'RUNAWAY pid 20 bash.exe, under the AI CLI at pid 14: pid 22 sed.exe used 540 min of CPU; teamrig cleanup runaway lists it, and --yes ends it';
+const LOOP_TEXT = 'RUNAWAY pid 20 bash.exe app/alpha, under the AI CLI at pid 14: pid 22 sed.exe used 540 min of CPU; teamrig cleanup runaway lists it, and --yes ends it';
 
-/** A tab's AI CLI (14) over a shell loop (20, 22), and a busy process whose starter is gone (60). */
+/** The command line of a tab's launcher. */
+function launch(session: string, team: string): string {
+  return `node C:\\kit\\main.js launch ${session} --team ${team}`;
+}
+
+/** The AI CLI (14) of alpha's tab (11) over a shell loop (20, 22), and a busy process whose starter is gone (60). */
 async function host(config: JsonRecord = {}): Promise<CliHarness> {
   const kit = await treeHarness(config);
   const started = kit.clock.now() - 10 * HOUR;
   kit.sessionProcesses
-    .add({ pid: 14, parentPid: 1, name: 'claude.exe', commandLine: 'claude' }, started)
+    .add({ pid: 11, parentPid: 1, name: 'node.exe', commandLine: launch('alpha', 'app') }, started)
+    .add({ pid: 14, parentPid: 11, name: 'claude.exe', commandLine: 'claude' }, started)
     .add({ pid: 20, parentPid: 14, name: 'bash.exe', commandLine: 'bash -c secret-word' }, started)
     .add({ pid: 22, parentPid: 20, name: 'sed.exe', commandLine: 'sed' }, started, BUSY)
     .add({ pid: 60, parentPid: 59, name: 'miner.exe', commandLine: 'miner' }, started, BUSY);
@@ -34,9 +40,18 @@ describe('check RUNAWAY (T7645)', () => {
   it('flags each runaway for the lead, with what cleanup does with it and no command line', async () => {
     assert.deepEqual(await rows(await host()), [
       `${SOURCE} ${LOOP_TEXT}`,
-      `${SOURCE} RUNAWAY pid 60 miner.exe, its starter is gone: pid 60 miner.exe used 540 min of CPU; teamrig cleanup runaway leaves it alone, ` +
+      `${SOURCE} RUNAWAY pid 60 miner.exe (no team), its starter is gone: pid 60 miner.exe used 540 min of CPU; teamrig cleanup runaway leaves it alone, ` +
         'as no AI CLI or shell is known to have started it, so look at it yourself',
     ]);
+  });
+
+  it("names who may end one that is not this team's, or that is no session's", async () => {
+    const kit = await host();
+    const tab = (commandLine: string) => kit.sessionProcesses.exit(60).add({ pid: 11, parentPid: 1, name: 'node.exe', commandLine }, kit.clock.now() - 10 * HOUR);
+    tab(launch('api', 'shop'));
+    assert.match((await rows(kit)).join('\n'), /RUNAWAY pid 20 bash\.exe shop\/api, .*; it is not yours to end: that session or its team's lead ends it with teamrig cleanup runaway --yes$/);
+    tab('node other.js');
+    assert.match((await rows(kit)).join('\n'), /RUNAWAY pid 20 bash\.exe \(no session\), .*; teamrig cleanup runaway leaves it alone, as no teamrig launcher runs its AI CLI/);
   });
 
   it('lists no process while the limit is 0', async () => {

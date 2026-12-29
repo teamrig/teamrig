@@ -20,12 +20,22 @@ function summary(listed: readonly ListedProcess[], more: Partial<RunawayCensusIn
   return census(listed, more).map(({ root, hot, reach, aiCliPid, endable }) => ({ root: root.info.pid, hot: hot.map(({ info }) => info.pid), reach, aiCliPid, endable }));
 }
 
-const TAB = [entry(10, 1, 'WindowsTerminal.exe', 50), entry(11, 10, 'pwsh.exe', 49), entry(12, 11, 'claude.exe', 48)];
+const TAB = [entry(10, 1, 'WindowsTerminal.exe', 50), entry(11, 10, 'node.exe', 49, 0, 'node C:\\kit\\main.js launch alpha --team app'), entry(12, 11, 'claude.exe', 48)];
 
 describe('runawayCensus', () => {
   it("roots a hot process at the topmost shell under its AI CLI, and names that AI CLI's process", () => {
     const listed = [...TAB, entry(20, 12, 'bash.exe', 15), entry(21, 20, 'bash.exe', 15), entry(22, 21, 'sed.exe', 15, 14)];
     assert.deepEqual(summary(listed), [{ root: 20, hot: [22], reach: 'ai-cli', aiCliPid: 12, endable: true }]);
+  });
+
+  it('names the session of the nearest launcher above the AI CLI, and offers to end nothing under an AI CLI no launcher runs', () => {
+    const loop = [entry(20, 12, 'bash.exe', 15), entry(21, 20, 'sed.exe', 15, 14)];
+    const nested = [entry(13, 12, 'node.exe', 47, 0, 'node C:\\kit\\main.js launch bravo --team web'), entry(14, 13, 'claude.exe', 46), entry(23, 14, 'bash.exe', 15, 14)];
+    const byHand = [entry(11, 1, 'pwsh.exe', 49), entry(12, 11, 'claude.exe', 48), ...loop];
+    const read = (listed: readonly ListedProcess[]) => census(listed).map(({ launch, endable }) => [launch, endable]);
+    assert.deepEqual(read([...TAB, ...loop]), [[{ session: 'alpha', team: 'app' }, true]]);
+    assert.deepEqual(read([...TAB, ...nested]), [[{ session: 'bravo', team: 'web' }, true]]);
+    assert.deepEqual(read(byHand), [[undefined, false]]);
   });
 
   it('gathers the hot processes of one root', () => {

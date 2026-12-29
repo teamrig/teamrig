@@ -82,6 +82,7 @@ import { hostChangedWarnings } from '../host-changed-check.ts';
 import { logSizeWarnings } from '../log-size-check.ts';
 import { githubLateWarnings } from '../github-late-check.ts';
 import { areaLabelWarnings } from '../area-label-check.ts';
+import { scopeOf } from './cleanup-census.ts';
 import { teamOwnerFirst } from './issue-clock.ts';
 import { promptHoldWarnings } from '../prompt-hold-page.ts';
 import { restartHeldFlags } from '../restart-held-check.ts';
@@ -1563,7 +1564,7 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
       const kit = await openKit(runtime, own.team);
       return tabCapExcessOf(runtime, kit, own.config, own.roster, await idleFactsOf(runtime, kit, own.config, own.roster));
     }, (id) => own.roster.nameOf(id) ?? id),
-    runawayWarnings(runtime, loaded, own.config.register.check.runawayCpuMinutes),
+    runawayWarnings(runtime, loaded, own.config.register.check.runawayCpuMinutes, scopeOf(own.config.roles.lead, own.team, own.config, loaded.tree)),
   ]);
   // A tab the system would not describe may still run: the warning stays, since leaving it out hides a stalled tab.
   const sessionRuns = async (pid: number): Promise<boolean> => (await hostSessionRunOf(runtime, pid)) !== 'other';
