@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.615.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.614.1...teamrig-v0.615.0) (2026-12-29)
+
+
+### Features
+
+* **cleanup:** a census of teamrig's launchers and dispatchers, with whose each is (T7744) ([2b74363](https://github.com/teamrig/teamrig/commit/2b743638fa550fa3c12782a2411eaa3265345df9))
+* **cleanup:** teamrig cleanup stops the stale teamrig processes in the caller's scope (T7744) ([85c4235](https://github.com/teamrig/teamrig/commit/85c423558fefe663a6ebb46da96f50ce9dae6a49))
+
+
+### Bug Fixes
+
+* **ci:** the gate's silence limit bounds one test, not a whole spec file (T8296) ([6d97b2a](https://github.com/teamrig/teamrig/commit/6d97b2a263bdcbc99df5ed77d31a29eada36efc7))
+* **sync:** a failing check is told once per head commit and failed job (T8209) ([f0ff8f2](https://github.com/teamrig/teamrig/commit/f0ff8f2592545c2f300bd2d53321d40f82fa2a9d))
+* **sync:** news another sync told meanwhile is not posted again (T8209) ([c7f0c79](https://github.com/teamrig/teamrig/commit/c7f0c79af11889d1fa75c15be2395cfe872060ab))
+* **sync:** the GitHub watch renews its lease while it probes and syncs (T8209) ([e7cf116](https://github.com/teamrig/teamrig/commit/e7cf116d360d7db632b7881863cae212fff353ed))
+
 ## [0.614.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.614.0...teamrig-v0.614.1) (2026-12-29)
 
 
