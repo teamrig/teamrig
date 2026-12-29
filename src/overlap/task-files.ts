@@ -1,7 +1,7 @@
 import type { DeliveryRepoConfig } from '../config/types.ts';
 import type { TeamPaths } from '../core/home.ts';
 import { teamPlace } from '../delivery/places.ts';
-import { branchTaskOf } from '../worktree/owner.ts';
+import { branchTaskOf } from '../worktree/branch-task.ts';
 import type { CommittedPathsCache } from './committed-cache.ts';
 import type { WorkFiles } from './overlap.ts';
 import type { TaskFilesGit } from './task-files-git.ts';

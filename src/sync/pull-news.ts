@@ -144,7 +144,7 @@ function newest(times: readonly string[], cursor: string | undefined): string | 
 }
 
 /**
- * Who hears about `pull`: the owner of the task its branch names (`t<id>-...`, worktree/owner.ts), when it is a
+ * Who hears about `pull`: the owner of the task its branch names (`t<id>-...`, worktree/branch-task.ts), when it is a
  * branch of the repository itself by one of the team's own authors (`isOurAuthor`), else `watcher`. A fork's
  * branch name, or anyone else's, is theirs to choose, so it never routes news to a session.
  */

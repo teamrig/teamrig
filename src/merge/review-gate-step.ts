@@ -5,7 +5,7 @@ import type { TimeZone } from '../core/zone.ts';
 import { fallbackOpen, holdApproved, holdClassOf, needsCheck, REVIEW_FALLBACK_MS, reviewRoute, type CheckOutcome } from '../push-guard/review-gate.ts';
 import { GENERIC_REVIEW_PATHS, reviewHits, type ReviewHit } from '../push-guard/review-paths.ts';
 import type { ApprovalAnswer, Task } from '../register/fold.ts';
-import { branchTaskOf } from '../worktree/owner.ts';
+import { branchTaskOf } from '../worktree/branch-task.ts';
 import type { MergeGit } from './git.ts';
 import { holdBinds, holdId, type HeldChange, type HoldHit, type ReviewHold, type ReviewHolds } from './review-holds.ts';
 
