@@ -2,8 +2,8 @@ import type { DbProgramShape, DbWriteGuardConfig, DbWriteProgram } from '../conf
 import type { Files } from '../core/files.ts';
 import { NODE_CODE, NODE_NO_SCRIPT, NODE_VALUED } from '../core/node-options.ts';
 import { programsOf, type ProgramRun, type ProgramsContext } from '../package-guard/programs.ts';
+import { resolveDir } from '../push-guard/folder-paths.ts';
 import { programName } from '../push-guard/launchers.ts';
-import { resolveDir } from '../push-guard/location.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { remoteLineOf, skipOptions } from '../secret-guard/remote.ts';
 import type { SqlClient } from './sql-run-text.ts';

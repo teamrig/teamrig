@@ -1,6 +1,6 @@
 import { posix, win32 } from 'node:path';
 import { envVariable, pathList, type PathSearchDeps } from '../core/path-search.ts';
-import { bashDrivePath, resolveDir } from '../push-guard/location.ts';
+import { bashDrivePath, resolveDir } from '../push-guard/folder-paths.ts';
 import type { ShellDialect } from '../push-guard/tokenizer.ts';
 
 /**

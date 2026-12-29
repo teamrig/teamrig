@@ -1,8 +1,9 @@
 import { packagedStartOf, type PackagedStart } from '../package-guard/packaged.ts';
+import { bashNativeWord, resolveDir } from './folder-paths.ts';
 import { evaluatedNames, isGnuParallel } from './gnu-parallel.ts';
 import { isAssignmentWord, LineCommands, rereadingCommands } from './held-reread.ts';
 import { assignmentWord, isAssignment, launch, programName, staticWord, type Assignment, type Launch, type ProgramLaunch } from './launchers.ts';
-import { bashNativeWord, Location, resolveDir } from './location.ts';
+import { Location } from './location.ts';
 import { splitGitAlias } from './program-split.ts';
 import { recordProseWords } from './record-commands.ts';
 import { commandRun, searchPathOf, type SearchPath } from './search-path.ts';

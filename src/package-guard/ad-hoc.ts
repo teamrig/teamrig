@@ -1,5 +1,5 @@
 import type { Files } from '../core/files.ts';
-import { resolveDir } from '../push-guard/location.ts';
+import { resolveDir } from '../push-guard/folder-paths.ts';
 import { hasLocalBin } from './local-bin.ts';
 import { programsOf, type ProgramRun, type ProgramsContext } from './programs.ts';
 import { runnerCallOf, type RunnerCall } from './runners.ts';

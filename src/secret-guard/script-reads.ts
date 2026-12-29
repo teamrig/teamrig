@@ -2,7 +2,7 @@ import { extname } from 'node:path';
 import { onLocalDrive } from '../core/local-drive.ts';
 import { NODE_CODE, NODE_NO_SCRIPT, NODE_VALUED } from '../core/node-options.ts';
 import type { LineRuns, ProgramRun } from '../package-guard/programs.ts';
-import { bashDrivePath, resolveDir } from '../push-guard/location.ts';
+import { bashDrivePath, resolveDir } from '../push-guard/folder-paths.ts';
 import type { ShellDialect, ShellWord } from '../push-guard/tokenizer.ts';
 import { scriptCredentialFindings } from './credential-reads.ts';
 import { scriptCredentialWriteFindings } from './credential-writes.ts';

@@ -2,7 +2,7 @@ import { DEFAULT_SECRET_GUARD } from '../config/defaults.ts';
 import type { ConfigLoad } from '../config/load.ts';
 import type { SecretGuardConfig, SecretReads, SecretWrites } from '../config/types.ts';
 import type { EditCall, HookEvent, HookReply, SearchCall } from '../ports/host/index.ts';
-import { resolveDir } from '../push-guard/location.ts';
+import { resolveDir } from '../push-guard/folder-paths.ts';
 import { gitWorkTree } from '../secret-guard/credential-reads.ts';
 import { describeFinding, reachedOf, uniqueFindings, type SecretFinding } from '../secret-guard/findings.ts';
 import { braceAlternatives, hasWildcard } from '../secret-guard/glob.ts';
