@@ -45,7 +45,6 @@ import type { GitHooks } from '../git-hooks/hooks-place.ts';
 import { GIT_POINTER } from '../setup/pointer-git.ts';
 import { HEAD_FILE_CHECKOUT } from '../statusline/head-file.ts';
 import { requirementsCheck } from '../requirements/requirements.ts';
-import { nodeShellRunner } from '../test-run/shell.ts';
 import { NODE_WORKTREE_FILES } from '../worktree/files.ts';
 import { GIT_WORKTREES } from '../worktree/git.ts';
 import { stdioCountdownTerminal, terminalCountdown } from '../restore/countdown.ts';
@@ -129,7 +128,7 @@ export function ownProcessContext(): NodeProcessContext {
  * apart from the entry scripts, so the guard runner can load it inside a try (T1818): one CLI module that fails to load
  * fails this import, not the entry.
  *
- * Every guard hook builds this whole runtime, so a port only a few commands call (hooks, steps, exec, the owner's
+ * Every guard hook builds this whole runtime, so a port only a few commands call (hooks, steps, test runs, exec, the owner's
  * proof, installs, release checks) loads its module at its first call, through composition/node-deferred-ports.ts
  * (T7036), and serve's and folder privacy's through on-use-ports.ts (T7171): a guard run never loads them.
  */
@@ -199,7 +198,7 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     starters: starterWatch(sessionProcesses, { pid: context.callerPid, shells: launchingShellsOf(env, context.parentPid) }, isSessionProcess, nodeEvery),
     folderSignals: nodeFolderSignals,
     signals: process,
-    shell: nodeShellRunner(),
+    shell: deferred.shell,
     steps: deferred.steps,
     memory: sharedHostMemory(
       nodeHostMemory(process.platform),

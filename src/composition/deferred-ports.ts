@@ -9,6 +9,7 @@ import type { RuntimeProbe } from '../exec/runtime-pin.ts';
 import type { InstallMark } from '../kit/install-mark.ts';
 import type { ReleaseAttestations } from '../kit/kit-attestation.ts';
 import type { OwnerProofAdapter, OwnerProofAdapters } from '../owner-proof/port.ts';
+import type { ShellRunner } from '../test-run/shell.ts';
 import type { ChatSource } from './chat-ports.ts';
 import type { TerminalHostOps } from './terminal-host-repin.ts';
 import type { TerminalPrograms } from './terminal-programs.ts';
@@ -34,6 +35,11 @@ export function deferredHookRunner(load: () => Promise<HookRunner>): HookRunner 
 export function deferredStepRunner(load: () => Promise<StepRunner>): StepRunner {
   const real = once(load);
   return { run: async (request, started) => (await real()).run(request, started) };
+}
+
+export function deferredShellRunner(load: () => Promise<ShellRunner>): ShellRunner {
+  const real = once(load);
+  return { run: async (request) => (await real()).run(request) };
 }
 
 export function deferredInstallMark(load: () => Promise<InstallMark>): InstallMark {
