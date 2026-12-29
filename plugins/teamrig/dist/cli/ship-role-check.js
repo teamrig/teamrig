@@ -327,13 +327,16 @@ function remoteHeadOf(git, state) {
  * Pins a ship tool a step is queued to run (T3223): it must hold main's current code as C5 reads it, so a queued ship
  * runs the same reviewed tool whether a role's allow or a person let the line through; a reason when it does not.
  * When git did not answer, it pins no commit and the start check, which reads again, decides (T3368).
+ * A `parked` step met this check as it was queued, so main moving on since refuses it nothing (T8324): a clean checkout
+ * of any commit is pinned as it is, for the start check to compare with main's current code and catch up at its turn.
  */
-export function shipToolPinOf(git, kit, config, tool) {
+export function shipToolPinOf(git, kit, config, tool, parked) {
     const state = shipToolStateOf(git, kit, config, tool);
     if (!state.ok) {
         return { tool, head: undefined };
     }
-    return state.value.landed ? { tool, head: state.value.head } : { refused: staleToolReason(tool, state.value, '') };
+    const { head, landed } = state.value;
+    return landed || (parked && head !== undefined) ? { tool, head } : { refused: staleToolReason(tool, state.value, '') };
 }
 /**
  * Why a pinned ship tool may not run when its step starts, after waiting in the host lock's line; undefined when it

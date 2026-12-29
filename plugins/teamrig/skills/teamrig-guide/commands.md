@@ -9178,7 +9178,9 @@ read through a worktree's link to the main checkout's install): the refusal list
 a reinstall where the install lives, which every worktree linking to it shares. A package installed at another version
 only prints a warning line; a folder with no lock, no install or no record is not checked. A step whose command names a delivery
 repository's `shipTool` is REFUSED unless the tool is a tracked file of a checkout with no change whose HEAD makes
-the default branch's tree as of the last fetch, looked at as it is queued and once more after the wait. After the
+the default branch's tree as of the last fetch, looked at as it is queued and once more after the wait. A detached run
+that starts again while it waits (taken over by a new dispatcher, or chained with `--after-run`) is REFUSED before its
+wait only for a checkout with a change or a tool in none; one main has moved past is left to its turn. After the
 wait the checkout must still be at that commit or at the newest main, or at a commit of main's history after it where
 no file the tool runs at either commit changed: the tool; the files its roots file beside it names as data
 (`<tool>.roots.json`, such as `tools/ship/ship.roots.json` holding `{"roots": ["src/cli/main.ts", "package.json"]}`:

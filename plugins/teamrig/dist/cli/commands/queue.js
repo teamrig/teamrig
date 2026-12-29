@@ -145,7 +145,7 @@ async function clockRefusal(runtime, gate, inLine) {
  * wait (T3368).
  */
 async function startRefusal(runtime, gate, inLine) {
-    return (await clockRefusal(runtime, gate, inLine)) ?? (gate.shipTool === undefined ? undefined : await shipToolStartRefusal(gate.shipTool.read, gate.shipTool.tool, runtime.sleep));
+    return (await clockRefusal(runtime, gate, inLine)) ?? (gate.shipTool === undefined ? undefined : await shipToolStartRefusal(gate.shipTool.beforeWait, gate.shipTool.tool, runtime.sleep));
 }
 /**
  * Takes the host lock for a step (`take`, which joins the line at the step's first arrival each time) and checks its
@@ -183,19 +183,31 @@ async function takeToStart(runtime, gate, lock, take, say) {
  * before it waits, and one whose checkout moved while it waited is refused at its start. Nothing is taken from the
  * arguments, so no flag can loosen it; a step that runs no ship tool has no check. A run whose kind does not fit it,
  * a merge that would not take the ship slot or a run without --merge that would (T3414), is refused before it waits.
+ * A `parked` step (a detached run: adopted by a new dispatcher, or chained after another run) is not refused for a clean
+ * checkout main has moved past since it was queued (T8324): it is caught up at the step's turn, never before the wait,
+ * where each waiting run would ask the remote and move the checkout under a ship that runs from it.
  */
-function shipToolCheckOf(runtime, kit, config, words, kind) {
+function shipToolCheckOf(runtime, kit, config, words, kind, parked) {
     const tool = shipToolOfWords(kit, config, words, runtime.cwd);
     if (tool === undefined) {
         return undefined;
     }
     const misfit = shipKindRefusal(kit, config, words, runtime.cwd, kind);
     if (misfit !== undefined) {
-        return { tool, read: () => ({ ok: true, value: misfit }) };
+        return refusedShipTool(tool, misfit);
     }
-    const pin = shipToolPinOf(runtime.mergeGit, kit, config, tool);
+    const pin = shipToolPinOf(runtime.mergeGit, kit, config, tool, parked);
     // A stale tool's refusal comes from the gate (`refuseUnstartable`), so a detached run refused before it waits still tells its session.
-    return { tool, read: 'refused' in pin ? () => ({ ok: true, value: pin.refused }) : shipToolStartRead(runtime.mergeGit, kit, config, pin) };
+    if ('refused' in pin) {
+        return refusedShipTool(tool, pin.refused);
+    }
+    const read = shipToolStartRead(runtime.mergeGit, kit, config, pin);
+    return { tool, beforeWait: parked ? () => ({ ok: true, value: undefined }) : read, read };
+}
+/** The check of a step refused for `reason` whenever it is read. */
+function refusedShipTool(tool, reason) {
+    const read = () => ({ ok: true, value: reason });
+    return { tool, beforeWait: read, read };
 }
 async function refuseUnstartable(runtime, gate, inLine) {
     const reason = await startRefusal(runtime, gate, inLine);
@@ -590,7 +602,7 @@ export async function queue(args, runtime) {
     const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), zone, requests);
     const parent = await parentLockOf(runtime, lock, say);
     const session = await sessionOf(args, runtime, kit, await rosterOf(runtime, kit, config), parent);
-    const gate = { cutoffUtc: delivery.schedule.queueCutoffUtc, pipelineFreezes: places.pipelineFreezes, kind: request.kind, zone, shipTool: shipToolCheckOf(runtime, kit, config, words, request.kind) };
+    const gate = { cutoffUtc: delivery.schedule.queueCutoffUtc, pipelineFreezes: places.pipelineFreezes, kind: request.kind, zone, shipTool: shipToolCheckOf(runtime, kit, config, words, request.kind, detachedId !== undefined) };
     if (detach) {
         if (parent !== undefined) {
             throw new UsageError('--detach under a live host lock: a step a queued step starts runs at once under its lock, and that step waits for its result; run it without --detach');

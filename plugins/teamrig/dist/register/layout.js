@@ -1,7 +1,7 @@
 import { isNonNegativeInteger } from "../core/guards.js";
 import { parseJsonl } from "../core/jsonl.js";
 import { foldEvents } from "./fold.js";
-import { NEWEST_LAYOUT_VERSION, readsLayout, TASK_LINES_LAYOUT_VERSION } from "./marker.js";
+import { NEWEST_LAYOUT_VERSION, readsLayout, SHORT_TASK_LINES_LAYOUT_VERSION, TASK_LINES_LAYOUT_VERSION } from "./marker.js";
 import { TASK_ID } from "./model.js";
 import { readEventRecords, readEvents } from "./snapshot.js";
 import { isTaskLine, parseTaskLine } from "./task-line.js";
@@ -40,7 +40,7 @@ export function layoutPaths(eventsPath) {
 }
 /** The header as a record, the way a compaction writes it. */
 export function snapshotHeaderRecord(header) {
-    return { v: TASK_LINES_LAYOUT_VERSION, type: SNAPSHOT_TYPE, ...header };
+    return { v: SHORT_TASK_LINES_LAYOUT_VERSION, type: SNAPSHOT_TYPE, ...header };
 }
 const WEEK = /^\d{4}-\d{2}-\d{2}$/;
 const COUNT_KEYS = ['covered', 'events', 'orphans', 'unreadable', 'newer', 'newestVersion', 'retired'];

@@ -3,8 +3,14 @@ import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { parseObject, toJsonlLine } from '../core/jsonl.ts';
+import { TimeZone } from '../core/zone.ts';
+import { RETAIN_DAYS } from '../register/compaction.ts';
 import { EVENT_VERSION, parseEvent, TASK_LINE_VERSION, type RegisterEvent } from '../register/events.ts';
+import { layoutPaths } from '../register/layout.ts';
+import { planRotation } from '../register/rotate.ts';
 import { sha256Of } from '../setup/backup.ts';
+import { MemoryFiles } from '../testing/memory-files.ts';
+import { rotateRegister } from '../testing/rotation.ts';
 import { checkImport, EVENTS_PATH } from './import-checks.ts';
 import type { PlannedHostImport } from './import-host-plan.ts';
 import { IMPORT_RECORD_PATH } from './import-places.ts';
@@ -191,6 +197,24 @@ describe('importWrites', () => {
     const plan = planOf([teamOf('app', undefined), teamOf('web', 'app')], [configOf('app', APP), configOf('web', WEB), events]);
     const written = (await writesOf(plan)).find((team) => team.team === 'web')?.files.find((file) => file.path === EVENTS_PATH);
     assert.deepEqual(written, { path: EVENTS_PATH, bytes: events.bytes, sha256: events.sha256 });
+  });
+
+  it('makes the snapshot mark the descriptions the import rewrote, so a compact of the imported register finds no difference (T7882)', async () => {
+    const paths = layoutPaths(EVENTS_PATH);
+    const task = { title: 'Task T7', description: 'read /w/old/notes.md', owner: 'po', source: 'po', ref: null, priority: 2, due: null, goals: [], week: null, after: [] };
+    const bundled = new MemoryFiles({ [EVENTS_PATH]: toJsonlLine({ v: EVENT_VERSION, type: 'create', id: 'T7', at: '2030-01-02T09:00:00.000Z', by: 'po', task }) });
+    await rotateRegister(bundled, EVENTS_PATH, { now: new Date('2030-01-07T09:00:00.000Z') });
+    const register = [paths.tail, paths.snapshot, paths.segment(1)].map((path) => fileOf('app', path, (bundled.get(path) ?? '').replaceAll('/w/old/', '/w/newer/')));
+    const writes = await writesOf(planOf([teamOf('app', undefined)], [configOf('app', APP), ...register]));
+    const imported = new MemoryFiles(Object.fromEntries(register.map(({ path }) => [path, fileIn(writes, 'app', path) ?? ''])));
+    const options = { now: new Date(AT), zone: TimeZone.UTC, retainDays: RETAIN_DAYS, keep: new Set<string>(), checkHistory: true, fromHistory: false };
+    assert.deepEqual((await planRotation(imported, paths, options)).problems, []);
+    const recorded = recordIn(writes, 'app')['files'];
+    assert.ok(Array.isArray(recorded));
+    assert.deepEqual(
+      recorded.find((entry) => isRecord(entry) && entry['path'] === paths.snapshot),
+      { path: paths.snapshot, sha256: sha256Of(Buffer.from(imported.get(paths.snapshot) ?? '', 'utf8')) },
+    );
   });
 
   it("leaves out an import record the bundle carries, an earlier import's, and writes its own", async () => {

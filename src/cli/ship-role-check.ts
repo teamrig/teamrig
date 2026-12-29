@@ -419,13 +419,16 @@ function remoteHeadOf(git: MergeGit, state: ToolState): GitRead<{ readonly head:
  * Pins a ship tool a step is queued to run (T3223): it must hold main's current code as C5 reads it, so a queued ship
  * runs the same reviewed tool whether a role's allow or a person let the line through; a reason when it does not.
  * When git did not answer, it pins no commit and the start check, which reads again, decides (T3368).
+ * A `parked` step met this check as it was queued, so main moving on since refuses it nothing (T8324): a clean checkout
+ * of any commit is pinned as it is, for the start check to compare with main's current code and catch up at its turn.
  */
-export function shipToolPinOf(git: MergeGit, kit: Kit, config: KitConfig, tool: string): ShipToolPin | { readonly refused: string } {
+export function shipToolPinOf(git: MergeGit, kit: Kit, config: KitConfig, tool: string, parked: boolean): ShipToolPin | { readonly refused: string } {
   const state = shipToolStateOf(git, kit, config, tool);
   if (!state.ok) {
     return { tool, head: undefined };
   }
-  return state.value.landed ? { tool, head: state.value.head } : { refused: staleToolReason(tool, state.value, '') };
+  const { head, landed } = state.value;
+  return landed || (parked && head !== undefined) ? { tool, head } : { refused: staleToolReason(tool, state.value, '') };
 }
 
 /**

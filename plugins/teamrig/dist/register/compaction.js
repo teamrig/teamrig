@@ -4,7 +4,7 @@ import { currentWeekOf } from "./week.js";
 import { cutTask } from "./description-cut.js";
 import { RegisterFold, taskNumber } from "./fold.js";
 import { snapshotHeaderRecord } from "./layout.js";
-import { TASK_LINES_LAYOUT_VERSION } from "./marker.js";
+import { SHORT_TASK_LINES_LAYOUT_VERSION } from "./marker.js";
 import { taskLineRecord } from "./task-line.js";
 /**
  * How long a finished task stays in the working set: a week plan, its review and a day more. The pane
@@ -105,7 +105,7 @@ export function compactRegister(source, options) {
         retiredLastWeek: newestWeek([source.retired?.lastWeek ?? null, ...retiring.map((task) => task.week)]),
         at: options.now.toISOString(),
     };
-    const taskLines = lined.map((task) => toJsonlLine(taskLineRecord(TASK_LINES_LAYOUT_VERSION, cutTask(task))));
+    const taskLines = lined.map((task) => toJsonlLine(taskLineRecord(SHORT_TASK_LINES_LAYOUT_VERSION, cutTask(task))));
     const text = [toJsonlLine(snapshotHeaderRecord(header)), ...taskLines, ...eventLines.map((line) => `${line}\n`)].join('');
     const retiredNow = [...retiredIds].sort((a, b) => taskNumber(a) - taskNumber(b));
     return { header, text, eventLines, kept: source.state.tasks.size - retiring.length, retiredNow };

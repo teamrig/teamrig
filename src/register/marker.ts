@@ -25,7 +25,7 @@ export const NEWEST_LAYOUT_VERSION = 6;
 /**
  * The layout of a snapshot that holds each kept task's folded state as one task line, then the recent events
  * (layout.ts, T4076). Only the snapshot header carries it; the rotation marker stays at LAYOUT_VERSION, so the
- * tail never blocks an older teamrig. This code reads and writes it in the same release: an older teamrig meets
+ * tail never blocks an older teamrig. The first release to read it also wrote it: an older teamrig meets
  * the header as a newer snapshot, folds the whole history instead and refuses writes until it updates, as it
  * does for any newer layout. Every session of a team runs the one installed teamrig, so that window is short.
  */
@@ -34,9 +34,9 @@ export const TASK_LINES_LAYOUT_VERSION = 5;
 /**
  * The layout of a snapshot whose task lines also leave out each fold field at the value a new task starts with
  * (task-line.ts, #1497). A teamrig that reads layout 5 at most would read such a line as damaged; it meets the header
- * as a newer snapshot instead and folds the whole history and refuses writes until it updates. So it is read one
- * release before it is written: this release reads it while compaction still writes layout 5, and a team whose
- * sessions update at different times never meets a line its oldest session cannot read.
+ * as a newer snapshot instead and folds the whole history and refuses writes until it updates. So it was read for
+ * releases before compaction wrote it: a team whose sessions update at different times never meets a line its oldest
+ * session cannot read. Compaction writes this layout; a layout 5 snapshot reads until the next one replaces it.
  */
 export const SHORT_TASK_LINES_LAYOUT_VERSION = 6;
 

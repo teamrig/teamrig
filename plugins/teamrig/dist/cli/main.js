@@ -4618,7 +4618,7 @@ var KIT_VERSION;
 var init_version3 = __esm({
   "plugins/teamrig/dist/core/version.js"() {
     "use strict";
-    KIT_VERSION = "0.614.0";
+    KIT_VERSION = "0.614.1";
   }
 });
 
@@ -41732,7 +41732,7 @@ function layoutPaths(eventsPath) {
   return { tail: eventsPath, snapshot: `${folder}${SNAPSHOT_FILE}`, archive, segment: (n) => `${archive}${separator}${segmentName(n)}` };
 }
 function snapshotHeaderRecord(header) {
-  return { v: TASK_LINES_LAYOUT_VERSION, type: SNAPSHOT_TYPE, ...header };
+  return { v: SHORT_TASK_LINES_LAYOUT_VERSION, type: SNAPSHOT_TYPE, ...header };
 }
 function countsOf(record) {
   const counts2 = { covered: 0, events: 0, orphans: 0, unreadable: 0, newer: 0, newestVersion: 0, retired: 0 };
@@ -41988,7 +41988,7 @@ function compactRegister(source, options) {
     retiredLastWeek: newestWeek([source.retired?.lastWeek ?? null, ...retiring.map((task) => task.week)]),
     at: options.now.toISOString()
   };
-  const taskLines2 = lined.map((task) => toJsonlLine(taskLineRecord(TASK_LINES_LAYOUT_VERSION, cutTask(task))));
+  const taskLines2 = lined.map((task) => toJsonlLine(taskLineRecord(SHORT_TASK_LINES_LAYOUT_VERSION, cutTask(task))));
   const text3 = [toJsonlLine(snapshotHeaderRecord(header)), ...taskLines2, ...eventLines.map((line) => `${line}
 `)].join("");
   const retiredNow = [...retiredIds].sort((a, b) => taskNumber(a) - taskNumber(b));
@@ -127937,12 +127937,13 @@ function remoteHeadOf(git, state) {
   const known = git.treeOf(state.top, head) !== void 0 && local !== void 0 && (local === head || git.isAncestor(state.top, local, head));
   return { ok: true, value: { head, local, known } };
 }
-function shipToolPinOf(git, kit2, config, tool) {
+function shipToolPinOf(git, kit2, config, tool, parked) {
   const state = shipToolStateOf(git, kit2, config, tool);
   if (!state.ok) {
     return { tool, head: void 0 };
   }
-  return state.value.landed ? { tool, head: state.value.head } : { refused: staleToolReason(tool, state.value, "") };
+  const { head, landed } = state.value;
+  return landed || parked && head !== void 0 ? { tool, head } : { refused: staleToolReason(tool, state.value, "") };
 }
 async function shipToolStartRefusal(read6, tool, sleep3) {
   for (let reads2 = 1; ; reads2 += 1) {
@@ -138165,6 +138166,73 @@ var init_import_host_plan = __esm({
   }
 });
 
+// plugins/teamrig/dist/register/description-marks.js
+function coveredReads(covered, segment) {
+  const reads2 = [];
+  for (let n = 1; n <= covered; n += 1) {
+    const text3 = segment(n);
+    if (text3 === void 0) {
+      return void 0;
+    }
+    reads2.push(readEvents(text3));
+  }
+  return reads2;
+}
+function foldBefore(windowFrom, reads2) {
+  const cut7 = Date.parse(windowFrom);
+  const fold = new RegisterFold();
+  for (const { events: events2 } of reads2) {
+    for (const event of events2) {
+      if (Date.parse(event.at) >= cut7) {
+        return fold;
+      }
+      fold.apply(event);
+    }
+  }
+  return fold;
+}
+function remarkedLine(line, markOf4) {
+  const record = parseObject(line);
+  const task = record?.["task"];
+  if (record === void 0 || !isTaskLine(record) || !isRecord(task)) {
+    return line;
+  }
+  const { id, descriptionCut: held3 } = task;
+  const mark = isRecord(held3) && typeof id === "string" ? markOf4(id) : void 0;
+  if (mark === void 0 || !isRecord(held3) || held3["chars"] === mark.chars && held3["hash"] === mark.hash) {
+    return line;
+  }
+  return toJsonlLine({ ...record, task: { ...task, descriptionCut: mark } }).trimEnd();
+}
+function remarkedSnapshot(text3, segment) {
+  const read6 = readSnapshotText(text3);
+  if (read6.kind !== "usable" || read6.header.windowFrom === null || ![...read6.tasks.values()].some((task) => task.descriptionCut !== null)) {
+    return text3;
+  }
+  const reads2 = coveredReads(read6.header.covered, segment);
+  if (reads2 === void 0) {
+    return text3;
+  }
+  const fold = foldBefore(read6.header.windowFrom, reads2);
+  const markOf4 = (id) => {
+    const description = fold.task(id)?.description ?? null;
+    return description === null ? void 0 : cutOf(description);
+  };
+  return text3.split("\n").map((line) => remarkedLine(line, markOf4)).join("\n");
+}
+var init_description_marks = __esm({
+  "plugins/teamrig/dist/register/description-marks.js"() {
+    "use strict";
+    init_guards();
+    init_jsonl();
+    init_description_cut();
+    init_fold();
+    init_layout();
+    init_snapshot();
+    init_task_line();
+  }
+});
+
 // plugins/teamrig/dist/team-move/import-writes.js
 function writeOf(path, text3) {
   const bytes2 = Uint8Array.from(Buffer.from(text3, "utf8"));
@@ -138221,6 +138289,12 @@ function filesOf4(team2, input) {
     if (file2.path === EVENTS_PATH && imported2 !== "" && file2.text !== void 0) {
       return writeOf(file2.path, withImported(file2.text, imported2));
     }
+    if (file2.path === REGISTER.snapshot && file2.text !== void 0) {
+      const remarked = remarkedSnapshot(file2.text, (n) => own.find((segment) => segment.path === REGISTER.segment(n))?.text);
+      if (remarked !== file2.text) {
+        return writeOf(file2.path, remarked);
+      }
+    }
     return { path: file2.path, bytes: file2.bytes, sha256: file2.sha256 };
   });
   if (append !== "" && !own.some((file2) => file2.path === RULES_PATH2)) {
@@ -138275,7 +138349,7 @@ function importWrites(input) {
     return { team: team2.name, files: files2, record: recordOf12(team2, files2, index === 0 ? input.hostFiles : [], input) };
   });
 }
-var CONFIG_PATH2, RULES_PATH2, IMPORT_RECORD_FORMAT;
+var CONFIG_PATH2, RULES_PATH2, REGISTER, IMPORT_RECORD_FORMAT;
 var init_import_writes = __esm({
   "plugins/teamrig/dist/team-move/import-writes.js"() {
     "use strict";
@@ -138283,7 +138357,9 @@ var init_import_writes = __esm({
     init_load();
     init_guards();
     init_jsonl();
+    init_description_marks();
     init_events3();
+    init_layout();
     init_model();
     init_backup();
     init_import_checks();
@@ -138291,6 +138367,7 @@ var init_import_writes = __esm({
     init_parent_supply();
     CONFIG_PATH2 = "config.json";
     RULES_PATH2 = "rules.md";
+    REGISTER = layoutPaths(EVENTS_PATH);
     IMPORT_RECORD_FORMAT = 2;
   }
 });
@@ -147333,7 +147410,7 @@ async function clockRefusal(runtime, gate, inLine) {
   return cutoff ?? pipelineFrozenRefusal(await runtime.files.read(gate.pipelineFreezes), gate.pipelineFreezes, now, [gate.kind], gate.zone, (pid) => runtime.sessionProcesses.alive(pid));
 }
 async function startRefusal(runtime, gate, inLine) {
-  return await clockRefusal(runtime, gate, inLine) ?? (gate.shipTool === void 0 ? void 0 : await shipToolStartRefusal(gate.shipTool.read, gate.shipTool.tool, runtime.sleep));
+  return await clockRefusal(runtime, gate, inLine) ?? (gate.shipTool === void 0 ? void 0 : await shipToolStartRefusal(gate.shipTool.beforeWait, gate.shipTool.tool, runtime.sleep));
 }
 async function takeToStart(runtime, gate, lock, take, say) {
   for (let reads2 = 1; ; reads2 += 1) {
@@ -147357,17 +147434,25 @@ async function takeToStart(runtime, gate, lock, take, say) {
     await runtime.sleep(SHIP_TOOL_REREAD_MS);
   }
 }
-function shipToolCheckOf(runtime, kit2, config, words, kind) {
+function shipToolCheckOf(runtime, kit2, config, words, kind, parked) {
   const tool = shipToolOfWords(kit2, config, words, runtime.cwd);
   if (tool === void 0) {
     return void 0;
   }
   const misfit = shipKindRefusal(kit2, config, words, runtime.cwd, kind);
   if (misfit !== void 0) {
-    return { tool, read: () => ({ ok: true, value: misfit }) };
+    return refusedShipTool(tool, misfit);
   }
-  const pin = shipToolPinOf(runtime.mergeGit, kit2, config, tool);
-  return { tool, read: "refused" in pin ? () => ({ ok: true, value: pin.refused }) : shipToolStartRead(runtime.mergeGit, kit2, config, pin) };
+  const pin = shipToolPinOf(runtime.mergeGit, kit2, config, tool, parked);
+  if ("refused" in pin) {
+    return refusedShipTool(tool, pin.refused);
+  }
+  const read6 = shipToolStartRead(runtime.mergeGit, kit2, config, pin);
+  return { tool, beforeWait: parked ? () => ({ ok: true, value: void 0 }) : read6, read: read6 };
+}
+function refusedShipTool(tool, reason) {
+  const read6 = () => ({ ok: true, value: reason });
+  return { tool, beforeWait: read6, read: read6 };
 }
 async function refuseUnstartable(runtime, gate, inLine) {
   const reason = await startRefusal(runtime, gate, inLine);
@@ -147627,7 +147712,7 @@ async function queue(args, runtime) {
   const lock = hostLockOf3(runtime, places.hostLock, delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit2, config), zone, requests);
   const parent = await parentLockOf(runtime, lock, say);
   const session = await sessionOf6(args, runtime, kit2, await rosterOf(runtime, kit2, config), parent);
-  const gate = { cutoffUtc: delivery.schedule.queueCutoffUtc, pipelineFreezes: places.pipelineFreezes, kind: request3.kind, zone, shipTool: shipToolCheckOf(runtime, kit2, config, words, request3.kind) };
+  const gate = { cutoffUtc: delivery.schedule.queueCutoffUtc, pipelineFreezes: places.pipelineFreezes, kind: request3.kind, zone, shipTool: shipToolCheckOf(runtime, kit2, config, words, request3.kind, detachedId !== void 0) };
   if (detach) {
     if (parent !== void 0) {
       throw new UsageError("--detach under a live host lock: a step a queued step starts runs at once under its lock, and that step waits for its result; run it without --detach");
