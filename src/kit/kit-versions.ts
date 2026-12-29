@@ -181,10 +181,15 @@ async function writeKitCurrent(files: Files, kitHome: string, current: KitCurren
 
 /** The versions kept in `versions/`, newest first; a `.partial` copy and anything that is no release version left out. */
 export async function listKitVersions(files: Pick<Files, 'list'>, kitHome: string): Promise<readonly string[]> {
-  const kept = (await files.list(kitVersionsFolder(kitHome)))
+  return newestFirst(await files.list(kitVersionsFolder(kitHome)));
+}
+
+/** The names that are release versions, newest first. */
+function newestFirst(names: readonly string[]): readonly string[] {
+  const versions = names
     .map((name) => ({ name, version: parseVersion(name) }))
     .filter((entry): entry is { name: string; version: Version } => entry.version !== undefined);
-  return kept.sort((a, b) => compareVersions(b.version, a.version)).map((entry) => entry.name);
+  return versions.sort((a, b) => compareVersions(b.version, a.version)).map((entry) => entry.name);
 }
 
 /** The ports an install, a `use` and a prune take. */
@@ -262,6 +267,8 @@ type KitPlacedOutcome =
 /** What an install did. */
 export type KitInstallOutcome =
   | KitPlacedOutcome
+  /** The version is past the versions kept beside `current`, so a prune would remove its copy at once: none was made. */
+  | { readonly kind: 'past-window'; readonly version: string; readonly current: string }
   /** Another process holds the install lock; it does the same work. */
   | { readonly kind: 'busy' }
   /** Nothing moved: `current` still names what it named. */
@@ -302,7 +309,8 @@ export async function settledKitInstall(read: KitSettledRead): Promise<KitInstal
 /**
  * Installs the release in `from` as `versions/<version>/` when it is missing, damaged or partly copied, and moves
  * `current` to it unless a pin holds it or it names a newer version; then removes versions past the rollback window. A
- * copy that fails partway is removed and leaves `current` untouched. It never throws for a failed copy.
+ * version that removal would take at once is not copied. A copy that fails partway is removed and leaves `current`
+ * untouched. It never throws for a failed copy.
  */
 export async function installKitVersion(install: KitInstall): Promise<KitInstallOutcome> {
   const { version } = install;
@@ -321,10 +329,12 @@ export async function installKitVersion(install: KitInstall): Promise<KitInstall
 /**
  * What an install that changes nothing returns, read without the lock: the kept copy's integrity list and its source
  * record match the running client's list, every kept file matches that list, and `current` names this version with
- * that list hash, or a pin or a newer version holds it. Undefined when anything differs, so the install goes under the
- * lock, which copies a damaged version again by moves. A session start of a pinned or older plugin so never waits on
- * another start's copy, and a damaged kept copy (current, pinned or older) is whole again after the next start: the
- * launcher refuses a damaged current, so no other step would ever repair it.
+ * that list hash, or a pin or a newer version holds it. A version past the rollback window is settled too, kept or not:
+ * the install's own prune would remove the copy, so every start of that plugin would hold the lock to copy it again
+ * (T8385). Undefined when anything else differs, so the install goes under the lock, which copies a damaged version
+ * again by moves. A session start of a pinned or older plugin so never waits on another start's copy, and a damaged
+ * copy inside the window (current, pinned or older) is whole again after the next start: the launcher refuses a damaged
+ * current, so no other step would ever repair it.
  */
 async function settledWithoutLock(read: KitSettledRead, wanted: Version): Promise<KitInstallOutcome | undefined> {
   const { files, kitHome, version } = read;
@@ -332,6 +342,10 @@ async function settledWithoutLock(read: KitSettledRead, wanted: Version): Promis
   const running = await listHashOf(files, read.from);
   if (state.kind !== 'current' || running === undefined) {
     return undefined;
+  }
+  const { current } = state;
+  if (await installPastWindow(files, kitHome, current, version, wanted)) {
+    return { kind: 'past-window', version, current: current.version };
   }
   const folder = kitVersionFolder(kitHome, version);
   const kept = await listHashOf(files, folder);
@@ -341,7 +355,6 @@ async function settledWithoutLock(read: KitSettledRead, wanted: Version): Promis
   if ((await checkClient(folder, files)).kind !== 'intact') {
     return undefined;
   }
-  const { current } = state;
   if (current.version === version) {
     return current.listHash === running ? { kind: 'current', version } : undefined;
   }
@@ -559,13 +572,31 @@ export async function prunableKitVersions(files: Pick<Files, 'read' | 'list'>, k
   if (inUse === undefined) {
     return [];
   }
-  const kept = await listKitVersions(files, kitHome);
+  return pastWindow(await listKitVersions(files, kitHome), inUse);
+}
+
+/**
+ * Whether an install of `version` would leave `current` where it is and its prune would remove the version's copy: an
+ * older version behind the ones kept, or, beside a pin, a newer one that is not the newest.
+ */
+async function installPastWindow(files: Pick<Files, 'list'>, kitHome: string, current: KitCurrent, version: string, wanted: Version): Promise<boolean> {
+  const inUse = parseVersion(current.version);
+  if (inUse === undefined || (!current.pinned && compareVersions(wanted, inUse) > 0)) {
+    return false;
+  }
+  const others = (await listKitVersions(files, kitHome)).filter((name) => name !== version);
+  return pastWindow([...others, version], inUse).includes(version);
+}
+
+/** The versions of `names` past the rollback window of `inUse`, newest first on each side of it. */
+function pastWindow(names: readonly string[], inUse: Version): readonly string[] {
   const sideOf = (name: string): number => {
     const version = parseVersion(name);
     return version === undefined ? 0 : compareVersions(version, inUse);
   };
-  const newer = kept.filter((name) => sideOf(name) > 0);
-  const older = kept.filter((name) => sideOf(name) < 0);
+  const sorted = newestFirst(names);
+  const newer = sorted.filter((name) => sideOf(name) > 0);
+  const older = sorted.filter((name) => sideOf(name) < 0);
   return [...newer.slice(KEPT_NEWER_VERSIONS), ...older.slice(KEPT_OLDER_VERSIONS)];
 }
 

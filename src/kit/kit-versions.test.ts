@@ -175,6 +175,37 @@ describe('kit versions', () => {
       assert.equal(tree.copies.length, 2);
     });
 
+    it('copies nothing and takes no lock for an older version its own prune would remove (T8385)', async () => {
+      for (const version of ['0.508.0', '0.509.0', '0.510.0']) {
+        await install(version);
+      }
+      const copying: KitCopyStart[] = [];
+      const told = async (copy: KitCopyStart): Promise<void> => {
+        copying.push(copy);
+      };
+      const outcome = await install('0.507.0', { lock: new BusyMutex(), copying: told });
+      assert.deepEqual(outcome, { kind: 'past-window', version: '0.507.0', current: '0.510.0' });
+      assert.deepEqual([copying, tree.copies.length], [[], 3]);
+      assert.deepEqual(await listKitVersions(files, KIT), ['0.510.0', '0.509.0', '0.508.0']);
+    });
+
+    it('copies an older version that takes the place of an older one still kept', async () => {
+      for (const version of ['0.507.0', '0.508.0', '0.510.0']) {
+        await install(version);
+      }
+      assert.deepEqual(await install('0.509.0'), { kind: 'older', version: '0.509.0', current: '0.510.0' });
+      assert.deepEqual(await listKitVersions(files, KIT), ['0.510.0', '0.509.0', '0.508.0']);
+    });
+
+    it('beside a pin copies a newer version only when it is the newest (T8385)', async () => {
+      await install('0.508.0');
+      await install('0.510.0');
+      await useKitVersion({ files, kitHome: KIT, lock: new InlineMutex() }, { kind: 'version', version: '0.508.0' });
+      assert.deepEqual(await install('0.509.0', { lock: new BusyMutex() }), { kind: 'past-window', version: '0.509.0', current: '0.508.0' });
+      assert.deepEqual(await install('0.511.0'), { kind: 'pinned', version: '0.511.0', pinned: '0.508.0' });
+      assert.deepEqual(await listKitVersions(files, KIT), ['0.511.0', '0.508.0']);
+    });
+
     describe('a kept file changed under an intact list and source record', () => {
       const damage = (version: string): Promise<void> => files.write(join(kitVersionFolder(KIT, version), 'dist', 'cli', 'main.js'), 'damaged\n');
       const whole = (version: string): string | undefined => files.get(join(kitVersionFolder(KIT, version), 'dist', 'cli', 'main.js'));

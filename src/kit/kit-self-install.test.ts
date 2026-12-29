@@ -7,7 +7,7 @@ import { writeKitRelease } from '../testing/kit-release.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { MemoryKitTree } from '../testing/memory-kit-tree.ts';
 import { CLIENT_MANIFEST } from '../exec/client-integrity.ts';
-import { installRunningKit, keptAsideNote, kitCopyLogLine, kitInstallOutcomeText, kitRepairNote, kitSelfInstallLogLine, kitSelfInstallNote, planRunningKit } from './kit-self-install.ts';
+import { asideNote, installRunningKit, kitCopyLogLine, kitInstallOutcomeText, kitRepairNote, kitSelfInstallLogLine, kitSelfInstallNote, planRunningKit } from './kit-self-install.ts';
 import { kitCurrentPath, kitVersionFolder, readKitCurrent, useKitVersion, type KitSource } from './kit-versions.ts';
 
 const KIT = '/home/user/.teamrig';
@@ -73,14 +73,30 @@ describe('installRunningKit', () => {
     assert.equal(files.get(kitCurrentPath(KIT)), '0.509.0\n');
   });
 
-  it('names where current stays for each kept-aside outcome, the same note a session start gives', () => {
+  it('names where current stays for each outcome that left it elsewhere, the same note a session start gives', () => {
     const pinned = { kind: 'pinned', version: '0.509.0', pinned: '0.508.0' } as const;
     const older = { kind: 'older', version: '0.508.0', current: '0.509.0' } as const;
+    const past = { kind: 'past-window', version: '0.505.0', current: '0.509.0' } as const;
     assert.deepEqual(
-      [keptAsideNote(pinned), keptAsideNote(older)],
-      [kitSelfInstallNote(pinned), kitSelfInstallNote(older)],
+      [asideNote(pinned), asideNote(older), asideNote(past)],
+      [kitSelfInstallNote(pinned), kitSelfInstallNote(older), kitSelfInstallNote(past)],
     );
-    assert.match(keptAsideNote(older), /^teamrig 0\.509\.0 stays current; .*`teamrig kit use 0\.508\.0` moves to it\.$/);
+    assert.match(asideNote(older), /^teamrig 0\.509\.0 stays current; .*`teamrig kit use 0\.508\.0` moves to it\.$/);
+  });
+
+  it('settles a start of a plugin past the versions kept, its note and log line never calling it kept (T8385)', async () => {
+    for (const version of ['0.510.0', '0.511.0']) {
+      await writeKitRelease(files, join(PLUGIN, version), version);
+    }
+    for (const version of ['0.509.0', '0.510.0', '0.511.0']) {
+      await selfInstall(join(PLUGIN, version), version);
+    }
+    const clientRoot = join(PLUGIN, '0.508.0');
+    const outcome = { kind: 'past-window', version: '0.508.0', current: '0.511.0' } as const;
+    assert.deepEqual(await planRunningKit({ files, kitHome: KIT, clientRoot, version: '0.508.0' }), { kind: 'settled', outcome });
+    assert.deepEqual(await selfInstall(clientRoot, '0.508.0'), outcome);
+    assert.equal(kitSelfInstallNote(outcome), "teamrig 0.511.0 stays current; this plugin's 0.508.0 is past the versions kept beside it, so it was not copied.");
+    assert.equal(kitSelfInstallLogLine(outcome), 'kit: 0.508.0 not copied: past the versions kept beside current 0.511.0');
   });
 
   it('gives no note and no log line for a start that finds another start copying', async () => {
