@@ -3,6 +3,7 @@ import { isRecord } from '../lib/guards.ts';
 import { EXIT_CLEAN, EXIT_FINDINGS } from '../lib/exit.ts';
 import { profileFor, type RepoProfile } from '../ship/repos.ts';
 import { clockText, currentSlot, minutesIn, nextSlot, quietEnd, slotHold, slotStart, type Channels } from './channels.ts';
+import { holdLiftedAt, labelHold } from './release-hold.ts';
 import { codeSpan, fetchGitHubApi, lastMergeOf, releasePulls, type Fetch, type ReleaseBranch, type RepoGet } from './release-merge.ts';
 import type { Env } from './release-merge-commands.ts';
 
@@ -15,6 +16,8 @@ import type { Env } from './release-merge-commands.ts';
  * held for this slot makes the workflow wait for the next slot and start itself again (T6178), and the gate starts the
  * workflow when it holds one, so a release no longer waits for a late hourly run. Inside a quiet window of channels.json
  * the wait runs to the window's end instead (T6268): a run each slot would only start ci the gate holds again.
+ * A release a maintainer's label holds gets no ci run and no wait (T8213); once the label is off, the next run starts
+ * ci even in the slot it already ran in, as the gate paused at that run's end.
  * Writes `dispatch=true|false`, `wait=<seconds>` and, on true, `ref=<release branch>` to GITHUB_OUTPUT; exit 0, or 1
  * when GitHub shows more than one open release pull request. A missing or malformed value throws.
  */
@@ -38,6 +41,10 @@ export const SLOT_WAIT_CAP_SECONDS = 5 * 60 * 60;
 
 /** How far past a slot's start the wait ends, so the run it starts reads the clock inside the new slot. */
 export const SLOT_WAIT_MARGIN_SECONDS = 60;
+
+/** Pages of issue events read at most: 1000 events, far past a release pull request's life, so more is refused as odd. */
+const MAX_EVENT_PAGES = 10;
+const EVENT_PAGE = 100;
 
 const DAY_MINUTES = 24 * 60;
 
@@ -99,17 +106,35 @@ async function ciStartedOn(get: RepoGet, branch: ReleaseBranch, sha: string): Pr
   return at;
 }
 
+/** When the hold label was last taken off this pull request, from every page of its issue events, or null. */
+async function holdLifted(get: RepoGet, pull: unknown): Promise<Date | null> {
+  const number = isRecord(pull) ? pull['number'] : undefined;
+  if (typeof number !== 'number' || !Number.isInteger(number)) throw new Error("GitHub's pull list[0].number is not a whole number");
+  const events: unknown[] = [];
+  for (let page = 1; page <= MAX_EVENT_PAGES; page++) {
+    const list = await get(`/issues/${number}/events?per_page=${EVENT_PAGE}&page=${page}`);
+    if (!Array.isArray(list)) throw new Error("GitHub's issue event list is not a list");
+    events.push(...list);
+    if (list.length < EVENT_PAGE) return holdLiftedAt(events);
+  }
+  throw new Error(`the issue events page past ${MAX_EVENT_PAGES * EVENT_PAGE}`);
+}
+
 export async function slotDecision(get: RepoGet, branch: ReleaseBranch, channels: Channels, now: Date): Promise<SlotDecision> {
   const open = await releasePulls(get, branch, 'open');
   const [pull] = open;
   if (pull === undefined) return { dispatch: false, reason: 'no release pull request is open', odd: false, waitSeconds: 0 };
   if (open.length > 1) return { dispatch: false, reason: `${open.length} open pull requests come from the release branch`, odd: true, waitSeconds: 0 };
+  const paused = labelHold(pull);
+  if (paused !== null) return { dispatch: false, reason: paused, odd: false, waitSeconds: 0 };
   const hold = slotHold(now, lastMergeOf(await releasePulls(get, branch, 'closed')), channels);
   if (hold !== null) return { dispatch: false, reason: hold, odd: false, waitSeconds: holdWaitSeconds(now, channels) };
   const sha = headSha(pull);
   const started = await ciStartedOn(get, branch, sha);
   const slot = clockText(currentSlot(now, channels));
   if (started !== null && started.getTime() >= slotStart(now, channels).getTime()) {
+    const lifted = await holdLifted(get, pull);
+    if (lifted !== null && lifted.getTime() > started.getTime()) return { dispatch: true, reason: `ci runs on ${codeSpan(sha)} again: a maintainer's hold was lifted after its last start` };
     return { dispatch: false, reason: `ci already started on ${codeSpan(sha)} in the ${slot} slot: its end decides`, odd: false, waitSeconds: 0 };
   }
   return { dispatch: true, reason: `ci runs on ${codeSpan(sha)} for the ${slot} slot` };
