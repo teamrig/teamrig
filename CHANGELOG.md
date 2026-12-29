@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.613.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.612.0...teamrig-v0.613.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* **plugin-api:** an adapter built for plugin API 2.x or 3.x is refused by name until it is rebuilt for 4.0.0. Since 3.0.0 (teamrig 0.611.0) an issue's title, body, comment text and author name, and since 4.0.0 a pull request's title and branch name, a failed job's name, step and log, a post's text, a commit's subject and patch, an advisory's summary and a chat reply's text, are an OutsideText made with `outsideText`, in place of a string.
+
+### Features
+
+* **outside-text:** a chat reply's text is held, and a poll that gives a bare one rejects (T8317) ([f427935](https://github.com/teamrig/teamrig/commit/f427935e7313f7ec190eb7844ec5c73d605253ad))
+* **outside-text:** a commit's subject and patch are held, and a path that is no plain one ends the read (T8317) ([99f6cc6](https://github.com/teamrig/teamrig/commit/99f6cc6081ad73d4d20222e8cf582f2640377bd7))
+* **outside-text:** a failed job's name, step and log are held, and its log is screened (T8317) ([3599afc](https://github.com/teamrig/teamrig/commit/3599afc1aa8104e5ba45f34a88ea251b8b49bf75))
+* **outside-text:** a post's text is held, and the mention scan asks the gateway about it (T8317) ([6791b95](https://github.com/teamrig/teamrig/commit/6791b9588b1f40c912daddac291b143e6867fb64))
+* **outside-text:** a pull request's title and branch name are held, and the code host is checked (T8317) ([924005b](https://github.com/teamrig/teamrig/commit/924005b7d84d3528853a01dc679e3af7b5111421))
+* **outside-text:** an advisory's summary is held, and the advisories are checked as a code host is (T8317) ([76f43a1](https://github.com/teamrig/teamrig/commit/76f43a1a3b8f9aa81a2fed6ffbce5f0da471c489))
+
+
+### Bug Fixes
+
+* **outside-text:** a guard's start loads no chat check (T8317) ([d3076cb](https://github.com/teamrig/teamrig/commit/d3076cb14488726c528e318697a9ecefccbe1115))
+* **ship:** a merge takes the landing turn before it catches up, not after its checks (T8332) ([15ab3df](https://github.com/teamrig/teamrig/commit/15ab3dffac702c5f0d9efc50620997eb068795f6))
+* **ship:** one merge holds the landing turn, through its catch-ups, until it lands (T8332) ([9a0c199](https://github.com/teamrig/teamrig/commit/9a0c199b55e616135a411e7e8ecffedaf5804fb5))
+* **ship:** the front task's merge takes the landing turn before older ones (T8332) ([64dcf55](https://github.com/teamrig/teamrig/commit/64dcf5508a3abcd14552f09a6b9a2dca8eab3563))
+
+
+### Code Refactoring
+
+* **plugin-api:** plugin API 4.0.0, since what an outsider wrote on the code host or in a chat is held (T8317) ([af914eb](https://github.com/teamrig/teamrig/commit/af914eb78d5dee112a853d46b5f90761b20b88ed))
+
 ## [0.612.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.611.0...teamrig-v0.612.0) (2026-12-29)
 
 
