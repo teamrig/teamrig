@@ -1999,6 +1999,46 @@ describe("teamrig queue runs a configured ship tool only from main's current cod
     }
   });
 
+  const BEFORE_SHIP = '20300108-095000-1111';
+  const PARKED_SHIP = ['queue', '--detached-run', DETACHED_ID, ...SHIP_STEP.slice(1)];
+  const parkedShips = [
+    ['adopted by a new dispatcher', [...PARKED_SHIP.slice(0, 3), '--arrived-at', String(Date.parse('2030-01-08T09:55:00.000Z')), ...PARKED_SHIP.slice(3)]],
+    ['chained after another run', [...PARKED_SHIP.slice(0, 3), '--after-run', BEFORE_SHIP, ...PARKED_SHIP.slice(3)]],
+  ] as const;
+
+  /** Runs a parked ship step whose tool is at an older main, waiting for po's lock; `moved` is git's log at each wait. */
+  async function runParkedShip(argv: readonly string[], git: FakeMergeGit): Promise<{ result: CliResult; steps: FakeSteps; moved: string[][] }> {
+    const { kit, steps } = harness(SHIPPING);
+    await kit.files.write(LOCK, heldBy('2030-01-08T10:40:00.000Z'));
+    await keepRunEnd(kit.files, DETACHED_DIR, { v: RUN_END_FORMAT, id: BEFORE_SHIP, session: 'alpha', last: 'DONE exit 0', endedAt: '2030-01-08T09:55:00.000Z' });
+    git.heads.set('/repo/ship', 'old');
+    git.ancestry.add('old>base');
+    const moved: string[][] = [];
+    const sleep = async (ms: number): Promise<void> => {
+      moved.push([...git.log]);
+      await kit.clock.sleep(ms);
+    };
+    const result = await kit.run(argv, { steps: steps.ends(0), mergeGit: git, sleep, sessionProcesses: otherRuns() });
+    return { result, steps, moved };
+  }
+
+  for (const [label, argv] of parkedShips) {
+    it(`catches a clean ship tool at an older main up at the turn of a step ${label}, moving nothing while it waits (T8324)`, async () => {
+      const git = shipGit();
+      const { result, steps, moved } = await runParkedShip(argv, git);
+      assert.deepEqual([result.code, result.stdout.at(-1), steps.ran.length], [EXIT.ok, 'DONE exit 0', 1], result.stdout.join('\n'));
+      assert.deepEqual([moved.length > 0, moved.flat()], [true, []], 'it waited, and its checkout stayed where it was');
+      assert.deepEqual(git.log, ['fetch /repo/ship origin', 'detachAt /repo/ship origin/main']);
+    });
+
+    it(`refuses before it waits a step ${label} whose ship tool has a change, moving nothing (T8324)`, async () => {
+      const git = shipGit();
+      git.status.set('/repo/ship', [' M tools/ship/ship.ts']);
+      const { result, steps, moved } = await runParkedShip(argv, git);
+      assert.deepEqual([result.code, result.stdout.at(-1), steps.ran, moved, git.log], [EXIT.refused, `REFUSED ${STALE}`, [], [], []]);
+    });
+  }
+
   it('names the git version, not a stale tool, when a git older than teamrig needs cannot read the tool\'s checkout (#1472, #1566)', async () => {
     const NO_CHECKOUT = STALE.replaceAll('-C /repo/ship ', '-C /repo/ship/tools/ship ');
     const OLD_GIT = `the ship tool check reads ${SHIP_TOOL}'s checkout with git rev-parse --path-format=absolute, and this host runs git 2.30.2, older than teamrig needs (2.36.0 or later): upgrade git, then queue the step again`;
