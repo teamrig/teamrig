@@ -89,33 +89,33 @@ describe('scopeOf and inScope', () => {
   const tree = { parentOf: (team: string) => parents[team], descendantsOf: (team: string) => below[team] ?? [] };
   const session = (team: string, id: string): Owner => ({ kind: 'session', team, session: id });
   const folders = (...teams: string[]): Owner => ({ kind: 'teams', teams });
-  const may = (caller: string, team: string, kind: CensusRow['kind'], owner: Owner): boolean => inScope({ kind, owner }, scopeOf(caller, team, config, tree));
+  const may = (caller: string, team: string, owner: Owner): boolean => inScope(owner, scopeOf(caller, team, config, tree));
 
   it("gives the root lead its team's, every team's below, and the unowned", () => {
     assert.deepEqual(
-      [may('lead', 'app', 'launcher', session('app', 'other')), may('lead', 'app', 'launcher', session('ui', 'pixel')), may('lead', 'app', 'dispatcher', folders('web')), may('lead', 'app', 'dispatcher', { kind: 'none' })],
+      [may('lead', 'app', session('app', 'other')), may('lead', 'app', session('ui', 'pixel')), may('lead', 'app', folders('web')), may('lead', 'app', { kind: 'none' })],
       [true, true, true, true],
     );
-    assert.equal(may('lead', 'app', 'launcher', session('shop', 'api')), false);
+    assert.equal(may('lead', 'app', session('shop', 'api')), false);
   });
 
   it("gives a child team's lead its team's and those below, never the parent's or the unowned", () => {
     assert.deepEqual(
-      [may('lead', 'web', 'launcher', session('ui', 'pixel')), may('lead', 'web', 'launcher', session('app', 'other')), may('lead', 'web', 'dispatcher', { kind: 'none' })],
+      [may('lead', 'web', session('ui', 'pixel')), may('lead', 'web', session('app', 'other')), may('lead', 'web', { kind: 'none' })],
       [true, false, false],
     );
   });
 
   it("gives a sub-lead its own and its group's launchers, and no dispatcher", () => {
     assert.deepEqual(
-      [may('sub', 'app', 'launcher', session('app', 'sub')), may('sub', 'app', 'launcher', session('app', 'member')), may('sub', 'app', 'launcher', session('app', 'other')), may('sub', 'app', 'dispatcher', folders('app'))],
+      [may('sub', 'app', session('app', 'sub')), may('sub', 'app', session('app', 'member')), may('sub', 'app', session('app', 'other')), may('sub', 'app', folders('app'))],
       [true, true, false, false],
     );
   });
 
   it("gives anyone else its own launcher alone, not a same-named session's of another team", () => {
     assert.deepEqual(
-      [may('member', 'app', 'launcher', session('app', 'member')), may('member', 'app', 'launcher', session('app', 'sub')), may('member', 'app', 'launcher', session('web', 'member'))],
+      [may('member', 'app', session('app', 'member')), may('member', 'app', session('app', 'sub')), may('member', 'app', session('web', 'member'))],
       [true, false, false],
     );
   });

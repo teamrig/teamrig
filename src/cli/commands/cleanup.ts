@@ -176,7 +176,7 @@ export async function cleanup(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
   }
   const own = new Set(lineageOf(runtime.pid, listed).map((info) => info.pid));
   const rows = cleanupCensus({ listed, own, folders: await foldersOf(runtime, loaded), unread: [...loaded.leftOut.keys()], nowMs: runtime.clock.now() });
-  const yours = (row: CensusRow): boolean => inScope(row, scope);
+  const yours = (row: CensusRow): boolean => inScope(row.owner, scope);
   const zone = TimeZone.of(runtime.timeZone) ?? TimeZone.UTC;
   for (const row of rows) {
     runtime.out.stdout(censusLine(row, zone, yours(row)));
