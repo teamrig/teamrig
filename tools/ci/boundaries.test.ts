@@ -184,6 +184,55 @@ describe('boundaryFindings: who makes and who opens a checked post', () => {
   });
 });
 
+describe('boundaryFindings: what could send a text out unchecked', () => {
+  /** What the rule finds alone: an adapter's or the core's import of another folder is another rule's. */
+  const sends = (path: string, ...lines: readonly string[]): string[] =>
+    boundaryFindings([file(path, ...lines)])
+      .filter(({ rule }) => rule === 'unchecked-send')
+      .map(({ line, detail }) => `${line} ${detail}`);
+
+  it('finds a fetch, a network module, a webhook post, a chat port and a writing method, in a command and in a host adapter', () => {
+    const lines = [
+      'const answer = await fetch(url);',
+      'const send = globalThis.fetch;',
+      "import { request } from 'node:https';",
+      "const net = await import('net');",
+      "import 'undici';",
+      'await runtime.webhook.post(url, text);',
+      'const chat: ChatPort = ports.first;',
+      "await http.send({ method: 'PATCH', url });",
+    ];
+    for (const path of ['src/cli/commands/notify.ts', 'src/adapters/hosts/first/index.ts']) {
+      assert.deepEqual(
+        sends(path, ...lines),
+        ['1 fetch(', '2 globalThis.fetch', "3 from 'node:https'", "4 import('net'", "5 import 'undici'", '6 webhook.post(', '7 ChatPort', "8 method: 'PATCH'"],
+        path,
+      );
+    }
+  });
+
+  it("passes over git's fetch, a reading request and a longer word", () => {
+    assert.deepEqual(sends('src/merge/git.ts', '  fetch(dir: string): Promise<void>;', 'await git.fetch(dir);', 'refetch(url);', "const asked = { method: 'GET' };", "import { ChatPorts } from './ports.ts';", "import { net } from './net.ts';"), []);
+  });
+
+  it('lets each listed file send its own way, and no other way', () => {
+    assert.deepEqual(sends('src/core/http.ts', 'await fetch(url);', "method: 'POST'", 'webhook.post(url, text);'), ['3 webhook.post(']);
+    assert.deepEqual(sends('src/cli/commands/exec.ts', 'await runtime.webhook.post(url, text);', 'await fetch(url);'), ['2 fetch(']);
+    assert.deepEqual(sends('src/chat/service.ts', 'readonly chat: ChatPort;', "method: 'POST'"), ["2 method: 'POST'"]);
+    assert.deepEqual(sends('src/serve/node-listener.ts', "import { createServer } from 'node:http';", 'await fetch(url);', 'const chat: ChatPort = first;'), ['3 ChatPort']);
+  });
+
+  it('lets a connector write through the client it is given and be a chat, but open no connection of its own', () => {
+    assert.deepEqual(sends('src/adapters/connectors/first/client.ts', "method: 'PUT'", 'const chat: ChatPort = first;', 'await fetch(url);', "import { connect } from 'node:tls';"), ['3 fetch(', "4 from 'node:tls'"]);
+  });
+
+  it('reads no spec, fake or file outside src: none of them sends for a team', () => {
+    for (const path of ['src/cli/run.test.ts', 'src/testing/fake-http.ts', 'tools/ci/run.ts']) {
+      assert.deepEqual(sends(path, 'await fetch(url);', "import { request } from 'node:http';", "method: 'POST'"), [], path);
+    }
+  });
+});
+
 describe('boundaryCounts', () => {
   it('counts the findings of each rule, in the rules order', () => {
     const findings = boundaryFindings([file('src/core/run.ts', "import { b } from '../cli/b.ts';", 'const jiraKey = 1;', 'const grokKey = 2;'), file('src/adapters/hosts/first/index.ts', "import { isRecord } from '../../../core/guards.ts';")]);
@@ -195,6 +244,7 @@ describe('boundaryCounts', () => {
       '2 lines naming a tool outside src/adapters and src/composition',
       '0 lines opening an outside text beyond the gateway',
       '0 names of the maker or the opener of a checked post beyond its gate and what sends one',
+      '0 ways to send a text out in shipped code of src not listed as a sender',
     ]);
   });
 
@@ -214,6 +264,7 @@ describe('ruleCounts', () => {
       ['tool-names', 2],
       ['outside-text-reach', 0],
       ['post-text-reach', 0],
+      ['unchecked-send', 0],
     ]);
   });
 });

@@ -3,10 +3,10 @@ import { posix } from 'node:path';
 /**
  * The layer boundaries of `src/`, checked over file text alone: what the core may import, who may import an
  * adapter, what an adapter may import, who may import a fake, which lines outside the adapters still name a tool,
- * which lines open a text someone outside wrote beyond its gateway, and which make or open a text of ours that may be
- * posted beyond its gate and what sends it. Each rule's count is held to the count measured at the base commit, or its
- * baseline in `tools/ci/boundaries.json` where lower, so it can fall but never rise; the tool names are the backlog of
- * the move into adapters.
+ * which lines open a text someone outside wrote beyond its gateway, which make or open a text of ours that may be
+ * posted beyond its gate and what sends it, and which could send a text out with no such check. Each rule's count is
+ * held to the count measured at the base commit, or its baseline in `tools/ci/boundaries.json` where lower, so it can
+ * fall but never rise; the tool names are the backlog of the move into adapters.
  */
 
 /** One source file: its path from the repo root with `/` separators, and its text. */
@@ -23,6 +23,7 @@ export const BOUNDARY_RULES = [
   { id: 'tool-names', title: 'lines naming a tool outside src/adapters and src/composition' },
   { id: 'outside-text-reach', title: 'lines opening an outside text beyond the gateway' },
   { id: 'post-text-reach', title: 'names of the maker or the opener of a checked post beyond its gate and what sends one' },
+  { id: 'unchecked-send', title: 'ways to send a text out in shipped code of src not listed as a sender' },
 ] as const;
 
 export type BoundaryRule = (typeof BOUNDARY_RULES)[number]['id'];
@@ -32,7 +33,7 @@ export interface BoundaryFinding {
   readonly path: string;
   /** From 1. */
   readonly line: number;
-  /** The import's target from the repo root, the tools the line names, or the guarded function it names. */
+  /** The import's target from the repo root, the tools the line names, or the guarded words it holds. */
   readonly detail: string;
 }
 
@@ -66,18 +67,89 @@ const POST_OPENERS: ReadonlySet<string> = new Set([...POST_MAKERS, ...outsideTex
 /** The folders of what sends a post, or stands in for what does. */
 const POST_SENDERS: readonly string[] = [`${ADAPTERS}connectors/`, TESTING, 'src/conformance/'];
 
-/** A function only some files may name. */
+/** Words only some files may name. */
 interface GuardedName {
   readonly rule: BoundaryRule;
-  /** Grouped in two, so that its own line here is no finding. */
+  /** A function's name is grouped in two, so that its own line here is no finding. */
   readonly name: RegExp;
   readonly mayName: (path: string) => boolean;
+}
+
+/** A way to send a text out of the host. */
+interface SendWay {
+  readonly word: RegExp;
+  /** The shipped files that may use it, each with why; an entry ending in `/` is a folder. */
+  readonly users: readonly string[];
+}
+
+/**
+ * Every way shipped code sends a text out with no checked post in its type, and who may use it. A new sender either
+ * takes a checked post, as a connector does, or is added here with its reason, where a reviewer sees it. It reads
+ * words alone: an alias of `fetch`, or a client reached through an inferred type, is not seen.
+ */
+const SEND_WAYS: readonly SendWay[] = [
+  {
+    // The lookahead passes over a port's own `fetch(dir: string)`, which is git's.
+    word: /(?<![.\w])fetch\((?!\w+: )|\bglobalThis\.fetch\b/,
+    users: [
+      'src/core/http.ts', // The client every connector's request goes through.
+      'src/core/webhook.ts', // The webhook, whose callers are held below.
+      'src/package-guard/registry.ts', // Package names and versions, to the package registry.
+      'src/serve/node-listener.ts', // The loopback address alone.
+    ],
+  },
+  {
+    word: /(?:\bfrom|\bimport\s*\(?)\s*['"](?:(?:node:)?(?:https?|http2|net|tls|dgram)|undici)['"]/,
+    users: [
+      'src/serve/hook-client-node.ts', // The loopback address alone.
+      'src/serve/node-listener.ts', // Listens on the loopback address alone.
+    ],
+  },
+  {
+    word: /\bwebhook\.post\(/,
+    users: [
+      'src/core/webhook.ts', // Wraps the port to hold it to https.
+      'src/cli/commands/exec.ts', // Asks the secret scanner about the line first.
+      'src/cli/login-page.ts', // The page's text is teamrig's own.
+    ],
+  },
+  {
+    word: /\bChatPort\b/,
+    users: [
+      `${ADAPTERS}connectors/`, // A chat connector is what sends.
+      'src/chat/service.ts', // The one caller that sends, once the message's shape is checked.
+      'src/chat/start.ts', // Starts the connectors and hands them to the service.
+      'src/composition/chat-ports.ts', // Makes them from the config.
+      'src/outside-text/held-chat.ts', // Holds what comes in as outside text.
+      'src/plugin-api/chat.ts', // The type, and below the two files that pass it on.
+      'src/plugin-api/connector.ts',
+      PLUGIN_API,
+    ],
+  },
+  {
+    word: /\bmethod: '(?:POST|PUT|PATCH|DELETE)'/,
+    users: [
+      `${ADAPTERS}connectors/`, // Opens the checked post it sends.
+      'src/core/http.ts', // The request's type.
+      'src/core/webhook.ts', // The webhook, whose callers are held above.
+      'src/package-guard/registry.ts', // Asks for the advisories of package versions.
+      'src/serve/hook-client.ts', // The loopback address alone, as the next one.
+      'src/serve/node-listener.ts',
+    ],
+  },
+];
+
+/** Holds shipped code alone: a spec, a fake and a tool of this repo send nothing for a team. */
+function sendGuard({ word, users }: SendWay): GuardedName {
+  const uses = (path: string): boolean => users.some((user) => (user.endsWith('/') ? path.startsWith(user) : path === user));
+  return { rule: 'unchecked-send', name: word, mayName: (path) => !path.startsWith(SRC) || unshipped(path) || uses(path) };
 }
 
 const GUARDED_NAMES: readonly GuardedName[] = [
   { rule: 'outside-text-reach', name: /\bopen(?:OutsideText)\b/, mayName: (path) => OUTSIDE_TEXT_OPENERS.has(path) },
   { rule: 'post-text-reach', name: /\bchecked(?:PostText)\b/, mayName: (path) => POST_MAKERS.has(path) },
   { rule: 'post-text-reach', name: /\bopen(?:PostText)\b/, mayName: (path) => POST_OPENERS.has(path) || POST_SENDERS.some((folder) => path.startsWith(folder)) },
+  ...SEND_WAYS.map(sendGuard),
 ];
 
 interface ImportLine {
