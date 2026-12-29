@@ -6,6 +6,7 @@ import { FakeCredentials } from '../../../testing/fake-credentials.ts';
 import { FakeHttp } from '../../../testing/fake-http.ts';
 import { assertSameHeld } from '../../../testing/held-texts.ts';
 import { heldIssue, type GivenIssue } from '../../../testing/host-issue.ts';
+import { labelPostOf } from '../../../testing/open-post-gate.ts';
 import { textAdf } from './adf.ts';
 import { JiraClient } from './client.ts';
 import type { JiraProjectEntry } from './config.ts';
@@ -915,9 +916,9 @@ describe('labels on a Jira issue', () => {
     assert.deepEqual(await tracker.labelExists(REPO, 'needs info'), SPACED);
     assert.deepEqual(await tracker.labelExists(REPO, ''), failed('"" cannot be a Jira label: one holds no space'));
     assert.deepEqual(await tracker.labelExists('acme', 'bug'), failed(NOT_A_PROJECT));
-    assert.deepEqual(await tracker.createLabel(REPO, spec), { kind: 'done' });
-    assert.deepEqual(await tracker.createLabel(REPO, { ...spec, name: 'needs info' }), SPACED);
-    assert.deepEqual(await tracker.createLabel('acme', spec), failed(NOT_A_PROJECT));
+    assert.deepEqual(await tracker.createLabel(REPO, labelPostOf(spec)), { kind: 'done' });
+    assert.deepEqual(await tracker.createLabel(REPO, labelPostOf({ ...spec, name: 'needs info' })), SPACED);
+    assert.deepEqual(await tracker.createLabel('acme', labelPostOf(spec)), failed(NOT_A_PROJECT));
     assert.deepEqual(http.requests, []);
   });
 
@@ -1366,7 +1367,7 @@ describe("the site the team's config names (T4912, security N1 of T4806)", () =>
     assert.deepEqual(await tracker.watch(OTHER, new Map()), failed(OTHER_SITE));
     assert.deepEqual(await tracker.open({ repo: OTHER, title: 'A title', body: '', labels: [] }), failed(OTHER_SITE));
     assert.deepEqual(await tracker.labelExists(OTHER, 'p1'), failed(OTHER_SITE));
-    assert.deepEqual(await tracker.createLabel(OTHER, { name: 'p1', color: 'ffffff', description: '' }), failed(OTHER_SITE));
+    assert.deepEqual(await tracker.createLabel(OTHER, labelPostOf({ name: 'p1', color: 'ffffff', description: '' })), failed(OTHER_SITE));
     assert.deepEqual(await tracker.assigneeExists(OTHER, 'abc'), failed(OTHER_SITE));
     assert.deepEqual(await tracker.viewer(OTHER), failed(OTHER_SITE));
     assert.deepEqual(await tracker.assign(target, ['abc']), failed(OTHER_SITE));

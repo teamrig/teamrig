@@ -22,7 +22,7 @@ import type {
   IssueSearch,
   IssueTarget,
   IssueTransfers,
-  LabelSpec,
+  LabelPost,
   LinkEnd,
   PostMarks,
   RepoRenames,
@@ -275,7 +275,7 @@ export class StaleGuardTracker implements Tracker {
     return this.inner.labelExists(repo, label);
   }
 
-  createLabel(repo: string, label: LabelSpec): Promise<HostEnd> {
+  createLabel(repo: string, label: LabelPost): Promise<HostEnd> {
     return this.inner.createLabel(repo, label);
   }
 

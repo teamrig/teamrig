@@ -5,6 +5,7 @@ import { secretScanner } from '../../../testing/adapter-deps.ts';
 import { FakeCredentials, TEST_OWNERS } from '../../../testing/fake-credentials.ts';
 import { commentNode, FakeGh, ghCommit, ghIssue, ghPull, ghPullStand, labeledEvent, restComment, sentBody, sentOf, STAND_HEAD } from '../../../testing/fake-gh.ts';
 import { assertSameHeld } from '../../../testing/held-texts.ts';
+import { labelPostOf } from '../../../testing/open-post-gate.ts';
 import {
   assigneeReadArgs,
   COMMENTS_PAGE,
@@ -842,7 +843,7 @@ describe('GitHubIssueHost', () => {
     const gh = new FakeGh();
     const host = hostWith(gh);
     assert.deepEqual(await host.labelExists('acme/web', label.name), { kind: 'missing' });
-    assert.deepEqual(await host.createLabel('acme/web', label), { kind: 'done' });
+    assert.deepEqual(await host.createLabel('acme/web', labelPostOf(label)), { kind: 'done' });
     assert.deepEqual(await host.labelExists('acme/web', label.name), { kind: 'found' });
     assert.ok(isLabelCreate(gh.ran[1]?.args ?? []));
   });
@@ -852,7 +853,7 @@ describe('GitHubIssueHost', () => {
     const gh = new FakeGh().holdsLabelFile('acme/web', JSON.stringify({ labels: [area] }));
     const host = hostWith(gh);
     assert.deepEqual(await host.labelFile('acme/web'), { kind: 'read', labels: [area] });
-    assert.deepEqual(await host.createLabel('acme/web', area), { kind: 'done' });
+    assert.deepEqual(await host.createLabel('acme/web', labelPostOf(area)), { kind: 'done' });
     assert.deepEqual(await host.labelExists('acme/web', area.name), { kind: 'found' });
     assert.ok(isLabelFileRead(gh.ran[0]?.args ?? []));
     const reads = new LabelFileReads();
@@ -875,7 +876,7 @@ describe('GitHubIssueHost', () => {
     const [label] = MANAGED_LABEL_SPECS;
     assert.ok(label !== undefined);
     const gh = new FakeGh().failsWrite({ end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Validation Failed (HTTP 422)\n' });
-    const made = await hostWith(gh).createLabel('acme/web', label);
+    const made = await hostWith(gh).createLabel('acme/web', labelPostOf(label));
     assert.equal(made.kind, 'failed');
     assert.match(made.kind === 'failed' ? made.reason : '', /^gh api to make the label "status:open" in acme\/web .*HTTP 422/u);
   });

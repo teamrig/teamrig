@@ -3,6 +3,7 @@ import {
   isRecord,
   isStringArray,
   NO_TRUST_RULE,
+  openPostText,
   outsideText,
   recordField,
   resolveTrust,
@@ -38,7 +39,7 @@ import {
   type IssueTarget,
   type IssueThread,
   type JsonRecord,
-  type LabelSpec,
+  type LabelPost,
   type PostMarks,
   type ReadComment,
   type ResolvedTrust,
@@ -841,9 +842,9 @@ export class JiraTracker implements Tracker {
   }
 
   /** Nothing to make (labelExists); a label's colour and description have no place in Jira. */
-  createLabel(repo: string, label: LabelSpec): Promise<HostEnd> {
+  createLabel(repo: string, label: LabelPost): Promise<HostEnd> {
     const found = this.projectOf(repo);
-    const problem = found.kind === 'failed' ? found.reason : labelProblem(label.name);
+    const problem = found.kind === 'failed' ? found.reason : labelProblem(openPostText(label.name));
     return Promise.resolve(problem === undefined ? { kind: 'done' } : failed(problem));
   }
 

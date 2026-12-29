@@ -174,7 +174,7 @@ describe('boundaryFindings: who makes and who opens a checked post', () => {
   });
 
   it('lets the hash, the plugin API, a connector, a fake and the conformance kit open a post, and none of them make one', () => {
-    for (const path of ['src/outside-text/hash.ts', 'src/outside-text/hash.test.ts', 'src/plugin-api/index.ts', 'src/adapters/connectors/first/host.ts', 'src/adapters/connectors/first/host.test.ts', 'src/testing/fake-host.ts', 'src/conformance/connector/posts.ts']) {
+    for (const path of ['src/outside-text/hash.ts', 'src/outside-text/hash.test.ts', 'src/plugin-api/index.ts', 'src/plugin-api/index.test.ts', 'src/adapters/connectors/first/host.ts', 'src/adapters/connectors/first/host.test.ts', 'src/testing/fake-host.ts', 'src/conformance/connector/posts.ts']) {
       assert.deepEqual(found(file(path, opened, made)), [`2 post-text-reach ${maker}`], path);
     }
   });

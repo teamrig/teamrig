@@ -1,7 +1,8 @@
-import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type CommentReads, type HostPostedComment, type HostThreadComments, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type IssueTransfers, type HostTransfer, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
+import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type CommentReads, type HostPostedComment, type HostThreadComments, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type IssueTransfers, type HostTransfer, type LabelNaming, type ThreadReads, type LabelPost, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
 import type { FieldValue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
 import type { HostIssue, IssueComment, IssueThread, LinkedIssue, ThreadComment } from '../issues/issue.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
+import { openPostText } from '../outside-text/post-text.ts';
 import { isInsideAuthor, isOurAuthor } from '../sync/trust.ts';
 import type { HostPost, HostPosts } from '../issues/post.ts';
 import type { HostPull } from '../issues/pull.ts';
@@ -795,7 +796,8 @@ export class FakeIssueHost implements IssueHost {
   }
 
   /** Records the make; once it is done, every repository has the label. */
-  createLabel(repo: string, label: LabelSpec): Promise<HostEnd> {
+  createLabel(repo: string, post: LabelPost): Promise<HostEnd> {
+    const label: LabelSpec = { name: openPostText(post.name), color: post.color, description: openPostText(post.description) };
     this.calls.push({ kind: 'label-create', repo, label });
     if (this.labelCreateEnd.kind === 'done') {
       this.labels.add(label.name);

@@ -58,8 +58,11 @@ function outsideTextFiles(...names: readonly string[]): ReadonlySet<string> {
 const OUTSIDE_TEXT_OPENERS = outsideTextFiles('outside-text', 'gateway', 'hash');
 /** Where a checked post is made: where the maker is, and the gate. A fake or a spec elsewhere asks a gate for its post. */
 const POST_MAKERS = outsideTextFiles('post-text', 'post-gate');
-/** Where a checked post is opened, besides what sends one: the files that make it, the hash, and the plugin API for the connectors. */
-const POST_OPENERS: ReadonlySet<string> = new Set([...POST_MAKERS, ...outsideTextFiles('hash'), PLUGIN_API]);
+/**
+ * Where a checked post is opened, besides what sends one: the files that make it, the hash, and the plugin API for the
+ * connectors, whose spec lists each name it exports.
+ */
+const POST_OPENERS: ReadonlySet<string> = new Set([...POST_MAKERS, ...outsideTextFiles('hash'), PLUGIN_API, PLUGIN_API.replace(/\.ts$/, '.test.ts')]);
 /** The folders of what sends a post, or stands in for what does. */
 const POST_SENDERS: readonly string[] = [`${ADAPTERS}connectors/`, TESTING, 'src/conformance/'];
 

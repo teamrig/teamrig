@@ -1,6 +1,8 @@
 import { SecretScanner } from '../core/secrets.ts';
+import type { LabelPost, LabelSpec } from '../issues/host.ts';
 import { insideWordsOf } from '../issues/voice.ts';
-import { postGate, type PostGate } from '../outside-text/post-gate.ts';
+import { postGate, type PostGate, type PostKind } from '../outside-text/post-gate.ts';
+import type { PostText } from '../outside-text/post-text.ts';
 import { publicWordsOf } from '../public-text/words.ts';
 
 /** What a spec's team keeps out of its posts, beside what no team may post; each is empty unless given. */
@@ -18,4 +20,18 @@ export function openPostGate({ secretPatterns = [], sessions = [], ownerWords = 
     owner: publicWordsOf([], [], { words: ownerWords, allow: [] }),
     withheld: new Set(),
   });
+}
+
+/** `text` as the open gate passes it, for a spec that hands a port its post; a text the gate refuses fails the spec. */
+export function postOf(text: string, kind: PostKind = 'comment'): PostText {
+  const gated = openPostGate()({ subject: 'the text of the spec', kind, text });
+  if (gated.kind === 'refused') {
+    throw new Error(gated.reason);
+  }
+  return gated.text;
+}
+
+/** `spec` as a host is handed it to make. */
+export function labelPostOf({ name, color, description }: LabelSpec): LabelPost {
+  return { name: postOf(name, 'label'), color, description: postOf(description, 'label-description') };
 }

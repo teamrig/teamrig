@@ -113,6 +113,7 @@ describe('the plugin API surface', () => {
       'movedFolderSecrets',
       'numberField',
       'observedPermission',
+      'openPostText',
       'outsideText',
       'ownKeyCredentials',
       'parseInterfaceVersion',

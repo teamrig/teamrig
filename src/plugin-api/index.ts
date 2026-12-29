@@ -322,6 +322,9 @@ export { isClaim } from '../issues/claim.ts';
 // What a connector makes of each text someone outside wrote, as it reads it, and the one question its specs and the
 // conformance cases ask of a held text. Opening one stays teamrig's own.
 export { isOutsideText, outsideText, sameText, type OutsideText } from '../outside-text/outside-text.ts';
+// A text the gate of posts has passed, the only one a port method that posts takes, and what opens it for the tool that
+// sends it. Making one stays teamrig's own.
+export { openPostText, type PostText } from '../outside-text/post-text.ts';
 // A tracker as the public interface's documents name it, and the issue a task's ref names: a tracker's adapter builds
 // the first from the second.
 export type { Connector, ConnectorItem, ConnectorName } from '../interface/connector.ts';
@@ -373,6 +376,7 @@ export {
   type IssueSearch,
   type IssueTarget,
   type IssueTransfers,
+  type LabelPost,
   type LabelSpec,
   type Clocked,
   type CommentEditable,

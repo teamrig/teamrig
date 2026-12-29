@@ -4,6 +4,7 @@ import {
   isRecord,
   LABEL_FILE,
   MAX_COMMENT,
+  openPostText,
   outsideText,
   parseLabelFile,
   plainLine,
@@ -61,7 +62,7 @@ import {
   type IssueTarget,
   type IssueThread,
   type IssueTransfers,
-  type LabelSpec,
+  type LabelPost,
   type LinkEnd,
   type PostMarks,
   type PullMark,
@@ -749,15 +750,16 @@ export class GitHubIssueHost implements IssueHost {
    * Makes the label in the repository. A run stopped by a signal may still have made it, which the next run's read
    * finds; a refused access says how to give it the write.
    */
-  async createLabel(repo: string, label: LabelSpec): Promise<HostEnd> {
-    const shown = `the label ${JSON.stringify(label.name)} in ${repo}`;
+  async createLabel(repo: string, label: LabelPost): Promise<HostEnd> {
+    const spec = { name: openPostText(label.name), color: label.color, description: openPostText(label.description) };
+    const shown = `the label ${JSON.stringify(spec.name)} in ${repo}`;
     const access = await this.tokens.accessFor(repo);
     if (access instanceof NoAccessError) {
       return { kind: 'failed', reason: access.message };
     }
     let result: GhResult;
     try {
-      result = await this.gh.run({ args: labelCreateArgs(repo, label), env: access.env });
+      result = await this.gh.run({ args: labelCreateArgs(repo, spec), env: access.env });
     } catch (error) {
       return { kind: 'failed', reason: startFailureText(error) };
     }

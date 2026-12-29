@@ -1,9 +1,8 @@
 import type { PostGate } from '../outside-text/post-gate.ts';
-import { targetText, type Assignees, type IssueStore, type Labels } from './host.ts';
-import { labelPostRefusal } from './label-post.ts';
+import { targetText, type Assignees, type IssueStore, type LabelPost, type Labels } from './host.ts';
+import { labelPost } from './label-post.ts';
 import { specHeldAs } from './managed-labels.ts';
 import { changeLine, changeWrites, STATUS_LABEL_SPECS, type IssueChange, type PushPlan } from './status-push.ts';
-import type { LabelSpec } from './host.ts';
 
 /** What sending one repository's push did: the changes sent whole, their writes, and why it stopped, if it did. */
 export interface PushOutcome {
@@ -28,7 +27,7 @@ export interface PushOutcome {
  */
 export async function applyPush(host: Labels & Assignees & IssueStore, gate: PostGate, plan: PushPlan, say: (line: string) => void): Promise<PushOutcome> {
   const missing = new Set<string>();
-  const toMake: LabelSpec[] = [];
+  const toMake: { readonly name: string; readonly post: LabelPost }[] = [];
   const nothingWritten = (reason: string): PushOutcome => {
     say(`FAILED ${plan.repo}: ${reason}; nothing was written`);
     return { sent: 0, writes: 0, held: 0, failed: reason };
@@ -46,20 +45,20 @@ export async function applyPush(host: Labels & Assignees & IssueStore, gate: Pos
       missing.add(label);
       continue;
     }
-    const refusal = labelPostRefusal(own, gate);
-    if (refusal !== undefined) {
-      return nothingWritten(refusal);
+    const gated = labelPost(own, gate);
+    if (gated.kind === 'refused') {
+      return nothingWritten(gated.reason);
     }
-    toMake.push(own);
+    toMake.push({ name: own.name, post: gated.label });
   }
   let writes = 0;
-  for (const label of toMake) {
-    const made = await host.createLabel(plan.repo, label);
+  for (const { name, post } of toMake) {
+    const made = await host.createLabel(plan.repo, post);
     if (made.kind === 'failed') {
       say(`FAILED ${plan.repo}: ${made.reason}; no change was sent`);
       return { sent: 0, writes, held: 0, failed: made.reason };
     }
-    say(`MADE ${plan.repo}: the label ${JSON.stringify(label.name)}, which the push sets`);
+    say(`MADE ${plan.repo}: the label ${JSON.stringify(name)}, which the push sets`);
     writes += 1;
   }
   const held = plan.changes.filter((change) => change.add.some((label) => missing.has(label)));

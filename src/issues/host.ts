@@ -11,6 +11,7 @@ import type { HostPosts } from './post.ts';
 import type { HostPull, PullChecks, PullState } from './pull.ts';
 import type { ThreadRead } from './thread-read.ts';
 import type { OutsideText } from '../outside-text/outside-text.ts';
+import type { PostText } from '../outside-text/post-text.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
 
 /** One issue or pull request: its repository (`owner/name`, in lowercase) and its number. */
@@ -83,6 +84,13 @@ export interface LabelSpec {
   readonly name: string;
   readonly color: string;
   readonly description: string;
+}
+
+/** A LabelSpec as a host is handed it to make: the texts it shows are ones the gate of posts passed (label-post.ts). */
+export interface LabelPost {
+  readonly name: PostText;
+  readonly color: string;
+  readonly description: PostText;
 }
 
 /** Whether a repository has a label: it has, it has not, or the read failed, with one plain line saying why. */
@@ -281,7 +289,7 @@ export interface Labels {
    * Makes `label` in the repository; only for a label teamrig makes (MANAGED_LABEL_SPECS), by the push or issue label,
    * or one the repository's label file names, as LabelFiles.labelFile read it this run.
    */
-  createLabel(repo: string, label: LabelSpec): Promise<HostEnd>;
+  createLabel(repo: string, label: LabelPost): Promise<HostEnd>;
   /** Adds `labels` to the issue or pull request. */
   addLabels(target: IssueTarget, labels: readonly string[]): Promise<HostEnd>;
   /** Takes `label` off the issue or pull request; the repository keeps the label. */

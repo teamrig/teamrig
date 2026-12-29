@@ -2,9 +2,9 @@ import { KIT_NAME } from '../core/home.ts';
 import { lengthOf, sameText } from '../outside-text/outside-text.ts';
 import type { PostGate } from '../outside-text/post-gate.ts';
 import { targetText, type Assignees, type CloseReason, type CommentEditable, type Comments, type HostAccess, type IssueStore, type IssueTarget, type LabelFiles, type Labels, type Reopenable, type Transferable } from './host.ts';
-import type { HostLabelFile, LabelNaming, LabelSpec } from './host.ts';
+import type { HostLabelFile, LabelNaming, LabelPost, LabelSpec } from './host.ts';
 import { LABEL_FILE } from './label-file.ts';
-import { labelPostRefusal } from './label-post.ts';
+import { labelPost } from './label-post.ts';
 import { areaLabelSpec, MANAGED_LABEL_SPECS, specHeldAs } from './managed-labels.ts';
 
 /**
@@ -139,6 +139,17 @@ interface LabelToMake {
   readonly source: string;
 }
 
+/** A label to make once the gate has passed it: `post` is what the host is handed, `label` what the lines name. */
+interface CheckedLabel extends LabelToMake {
+  readonly post: LabelPost;
+}
+
+/** `make` with its label as the host takes it, or why `gate` refuses the label. */
+function checkedLabel(make: LabelToMake, gate: PostGate): CheckedLabel | string {
+  const gated = labelPost(make.label, gate);
+  return gated.kind === 'refused' ? gated.reason : { ...make, post: gated.label };
+}
+
 /** Where the specs of a label a repository lacks come from: its label file, read at most once a run, and the team's area labels. */
 interface LabelSources {
   readonly labelFile: () => Promise<HostLabelFile>;
@@ -190,7 +201,7 @@ export async function labelIssue(host: HostAccess & Labels, files: LabelFiles, g
     return false;
   }
   say(`ACCESS ${reach.access}`);
-  const toMake: LabelToMake[] = [];
+  const toMake: CheckedLabel[] = [];
   let fileRead: Promise<HostLabelFile> | undefined;
   const from: LabelSources = { labelFile: () => (fileRead ??= files.labelFile(write.target.repo)), areaLabels: write.areaLabels ?? [] };
   // Each label goes by the name the tracker holds it under, which every line below says: what the issue will show.
@@ -203,7 +214,7 @@ export async function labelIssue(host: HostAccess & Labels, files: LabelFiles, g
       continue;
     }
     const named = found.kind === 'failed' ? found.reason : await missingLabel(write.target.repo, label, from, labelName);
-    const make = typeof named === 'string' ? named : (labelPostRefusal(named.label, gate) ?? named);
+    const make = typeof named === 'string' ? named : checkedLabel(named, gate);
     if (typeof make === 'string') {
       say(`FAILED ${shown}: ${make}; nothing was changed`);
       return false;
@@ -216,8 +227,8 @@ export async function labelIssue(host: HostAccess & Labels, files: LabelFiles, g
     say(`FAILED ${shown}: ${reason}${done.length === 0 ? '; nothing was changed' : `; it already ${done.join(', ')}`}`);
     return false;
   };
-  for (const { label, source } of toMake) {
-    const made = await host.createLabel(write.target.repo, label);
+  for (const { label, source, post } of toMake) {
+    const made = await host.createLabel(write.target.repo, post);
     if (made.kind === 'failed') {
       return failed(made.reason);
     }
