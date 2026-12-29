@@ -490,7 +490,7 @@ describe('GitHubIssueHost stamp', () => {
     const host = hostWith(gh);
     await host.open(DRAFT);
     await host.comment(TARGET, postOf('Thanks'));
-    await host.editBody(TARGET, 'Spec');
+    await host.editBody(TARGET, postOf('Spec', 'issue'));
     assert.deepEqual(gh.ran.map((request) => sentBody(request)), [withStampFooter('Steps'), withStampFooter('Thanks'), withStampFooter('Spec')]);
     assert.ok(isIssueCreate(gh.ran[0] ?? { args: [] }) && isIssueComment(gh.ran[1] ?? { args: [] }) && isIssueBodyEdit(gh.ran[2] ?? { args: [] }));
   });
@@ -507,7 +507,7 @@ describe('GitHubIssueHost stamp', () => {
     const gh = new FakeGh();
     const host = hostWith(gh);
     await host.comment(TARGET, postOf(withStampFooter('Thanks')));
-    await host.editBody(TARGET, `${withStampFooter('Spec', '0.1.0')}\n\nOne more step.`);
+    await host.editBody(TARGET, postOf(`${withStampFooter('Spec', '0.1.0')}\n\nOne more step.`, 'issue'));
     assert.deepEqual(gh.ran.map((request) => stampedOnce(sentBody(request))), [true, true]);
     assert.equal(sentBody(gh.ran[1]), withStampFooter('Spec\n\nOne more step.'));
   });
@@ -531,7 +531,7 @@ describe('GitHubIssueHost long text (T5636)', () => {
     const host = hostWith(gh);
     assert.equal((await host.open({ ...DRAFT, body: long })).kind, 'opened');
     assert.deepEqual(await host.comment(TARGET, postOf(long)), { kind: 'done' });
-    assert.deepEqual(await host.editBody(TARGET, long), { kind: 'done' });
+    assert.deepEqual(await host.editBody(TARGET, postOf(long, 'issue')), { kind: 'done' });
     assert.deepEqual(gh.ran.map(sentBody), [withStampFooter(long), withStampFooter(long), withStampFooter(long)]);
     assert.ok(gh.ran.every((request) => request.args.join(' ').length < 100), 'every argument list stays short');
   });
@@ -606,12 +606,12 @@ describe('GitHubIssueHost', () => {
   it("replaces a body through the allowlisted call, with the owner's token, and says a refused one in plain words", async () => {
     const gh = new FakeGh();
     const host = hostWith(gh, new FakeCredentials().saves('teamrig-gh-acme', 'acme-issues-token'));
-    assert.deepEqual(await host.editBody(TARGET, '## Spec\n\nStep one: $(x) @file'), { kind: 'done' });
+    assert.deepEqual(await host.editBody(TARGET, postOf('## Spec\n\nStep one: $(x) @file', 'issue')), { kind: 'done' });
     assert.deepEqual(gh.ran.map(sentOf), [{ args: ['api', 'repos/acme/web/issues/7', '-X', 'PATCH', '--input', '-'], input: JSON.stringify({ body: withStampFooter('## Spec\n\nStep one: $(x) @file') }) }]);
     assert.ok(isIssueBodyEdit(gh.ran[0] ?? { args: [] }));
     assert.deepEqual(gh.ran.map((request) => request.env['GH_TOKEN']), ['acme-issues-token']);
     const denied = new FakeGh().failsWrite({ end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Resource not accessible by personal access token (HTTP 403)\n' });
-    const end = await hostWith(denied, new FakeCredentials().saves('teamrig-gh-acme', 'k')).editBody(TARGET, 'b');
+    const end = await hostWith(denied, new FakeCredentials().saves('teamrig-gh-acme', 'k')).editBody(TARGET, postOf('b', 'issue'));
     assert.ok(end.kind === 'failed' && end.reason.startsWith('the token saved as teamrig-gh-acme may not edit the body of acme/web#7'), JSON.stringify(end));
   });
 

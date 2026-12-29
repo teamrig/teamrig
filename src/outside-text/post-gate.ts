@@ -2,7 +2,9 @@ import type { SecretScanner } from '../core/secrets.ts';
 import { labelRefusal, lengthRefusal, privateRefusal, taskIdRefusal } from '../issues/post-refusal.ts';
 import { bodyVoiceRefusal, roleNote, voiceRefusal } from '../issues/voice.ts';
 import { ownerWordRefusal, type PublicWords } from '../public-text/words.ts';
-import { checkedPostText, type PostText } from './post-text.ts';
+import { rewritten } from './gateway.ts';
+import type { OutsideText } from './outside-text.ts';
+import { checkedPostText, openPostText, type PostText } from './post-text.ts';
 import { hasUnseenCharacters } from './unseen.ts';
 
 /**
@@ -91,6 +93,14 @@ export function postGate(checks: PostChecks): PostGate {
     const note = NOTED.has(kind) ? roleNote(subject, text) : undefined;
     return { kind: 'post', text: checkedPostText(text), notes: note === undefined ? [] : [note] };
   };
+}
+
+/**
+ * `held` with `addition`, a checked paragraph of ours, after it: the one post whose whole is not checked, as the rest is
+ * its author's, posted already. Only to write it back where it was read.
+ */
+export function rewrittenPost(held: OutsideText, addition: PostText): PostText {
+  return rewritten(held, openPostText(addition), checkedPostText);
 }
 
 const BYTE_ORDER_MARK = 0xfeff;

@@ -401,8 +401,8 @@ export class GitHubIssueHost implements IssueHost {
     return this.write(target, issueCommentCall(target, this.stamped(openPostText(body))), 'comment on');
   }
 
-  editBody(target: IssueTarget, body: string): Promise<HostEnd> {
-    return this.write(target, issueBodyCall(target, this.stamped(body)), 'edit the body of');
+  editBody(target: IssueTarget, body: PostText): Promise<HostEnd> {
+    return this.write(target, issueBodyCall(target, this.stamped(openPostText(body))), 'edit the body of');
   }
 
   close(target: IssueTarget, reason?: CloseReason, duplicateId?: number): Promise<HostEnd> {

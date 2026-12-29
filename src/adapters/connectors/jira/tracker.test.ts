@@ -721,7 +721,7 @@ describe('writing text on a Jira issue', () => {
     const { tracker, http } = kit({ stamp: true });
     http.answers('POST', `${ISSUE}/comment`, 201, '{"id":"1"}').answers('PUT', ISSUE, 204);
     assert.deepEqual(await tracker.comment(TARGET, postOf('Done.')), { kind: 'done' });
-    assert.deepEqual(await tracker.editBody(TARGET, 'The plan.'), { kind: 'done' });
+    assert.deepEqual(await tracker.editBody(TARGET, postOf('The plan.', 'issue')), { kind: 'done' });
     const paragraph = { type: 'paragraph', content: [{ type: 'text', text: 'Done.' }] };
     const plan = { type: 'paragraph', content: [{ type: 'text', text: 'The plan.' }] };
     assert.deepEqual(sent(http), [
@@ -742,8 +742,9 @@ describe('writing text on a Jira issue', () => {
   it('replaces a description, an empty one too', async () => {
     const { tracker, http } = kit();
     http.answers('PUT', ISSUE, 204);
-    assert.deepEqual(await tracker.editBody(TARGET, 'The plan.'), { kind: 'done' });
-    assert.deepEqual(await tracker.editBody(TARGET, ''), { kind: 'done' });
+    assert.deepEqual(await tracker.editBody(TARGET, postOf('The plan.', 'issue')), { kind: 'done' });
+    // The gate passes no blank body, so the empty text is one of the kind that may be empty.
+    assert.deepEqual(await tracker.editBody(TARGET, postOf('', 'label-description')), { kind: 'done' });
     assert.deepEqual(sent(http), [
       ['PUT', '/issue/ENG-12', { fields: { description: doc('The plan.') } }],
       ['PUT', '/issue/ENG-12', { fields: { description: { type: 'doc', version: 1, content: [] } } }],
@@ -754,7 +755,7 @@ describe('writing text on a Jira issue', () => {
     const { tracker, http } = kit();
     http.answers('POST', `${ISSUE}/comment`, 404).answers('PUT', ISSUE, 403, '{"errorMessages":["You may not edit this issue."]}');
     assert.deepEqual(await tracker.comment(TARGET, postOf('Done.')), failed(NO_ISSUE));
-    assert.deepEqual(await tracker.editBody(TARGET, 'The plan.'), failed('Jira answered 403: You may not edit this issue.'));
+    assert.deepEqual(await tracker.editBody(TARGET, postOf('The plan.', 'issue')), failed('Jira answered 403: You may not edit this issue.'));
     assert.deepEqual(await tracker.comment({ repo: 'acme', number: 12 }, postOf('Done.')), failed(NOT_A_PROJECT));
     assert.equal(http.requests.length, 2);
   });

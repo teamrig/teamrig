@@ -232,7 +232,7 @@ export async function issueEdit(args: ParsedArgs, runtime: CliRuntime): Promise<
   const post = checkedPost(checked, { subject: '--body-file', kind: comment === undefined ? 'issue' : 'comment', text: body });
   const say = (line: string): void => runtime.out.stdout(line);
   if (comment === undefined) {
-    return gated(checked, runtime, [post], [target], async (hosts) => ((await editIssueBody(hosts.tracker, { target, body }, say)) ? EXIT.ok : EXIT.failed));
+    return gated(checked, runtime, [post], [target], async (hosts) => ((await editIssueBody(hosts.tracker, { target, body: post.text }, say)) ? EXIT.ok : EXIT.failed));
   }
   return gated(checked, runtime, [post], [target], async (hosts) => {
     const end = await editPostedComment(hosts.tracker, { target, comment, body: post.text, confirmed }, say);

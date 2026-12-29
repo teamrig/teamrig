@@ -720,8 +720,9 @@ export class JiraTracker implements Tracker {
   }
 
   /** Replaces the description with `body` as plain paragraphs. */
-  async editBody(target: IssueTarget, body: string): Promise<HostEnd> {
-    return await this.write(target, (place) => this.client.put(place.project.site, `/issue/${place.key}`, { fields: { description: this.document(body) } }));
+  async editBody(target: IssueTarget, body: PostText): Promise<HostEnd> {
+    const text = openPostText(body);
+    return await this.write(target, (place) => this.client.put(place.project.site, `/issue/${place.key}`, { fields: { description: this.document(text) } }));
   }
 
   /**

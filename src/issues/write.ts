@@ -23,7 +23,7 @@ export interface IssueWrite {
 /** The new body (the description) of one issue or pull request. */
 export interface BodyWrite {
   readonly target: IssueTarget;
-  readonly body: string;
+  readonly body: PostText;
 }
 
 /**
@@ -44,7 +44,7 @@ export async function editIssueBody(host: HostAccess & IssueStore, write: BodyWr
     say(`FAILED ${shown}: ${edited.reason}; the body is as it was`);
     return false;
   }
-  say(`EDITED ${shown}: its body is now ${write.body.length} characters`);
+  say(`EDITED ${shown}: its body is now ${postLength(write.body)} characters`);
   return true;
 }
 

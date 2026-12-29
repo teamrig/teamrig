@@ -72,7 +72,7 @@ describe('the stale-write gate (T3211)', () => {
       kind: 'failed',
       reason: 'could not read acme/web#7 to check it is as you read it: gh timed out',
     });
-    assert.deepEqual(await guarded(new FakeIssueHost().readsWhole({ kind: 'missing' })).editBody(TARGET, 'x'), { kind: 'failed', reason: 'found no acme/web#7 to check it is as you read it' });
+    assert.deepEqual(await guarded(new FakeIssueHost().readsWhole({ kind: 'missing' })).editBody(TARGET, postOf('x', 'issue')), { kind: 'failed', reason: 'found no acme/web#7 to check it is as you read it' });
     assert.deepEqual(await guarded(new FakeIssueHost().readsWhole({ kind: 'failed', reason: 'gh timed out' })).check(TARGET), {
       kind: 'failed',
       reason: 'could not read acme/web#7 to check it is as you read it: gh timed out',
@@ -84,7 +84,7 @@ describe('the stale-write gate (T3211)', () => {
     const first = guarded(host, { ...READ, assignees: ['Octocat'] });
     for (const end of [
       await first.comment(TARGET, postOf('Thanks')),
-      await first.editBody(TARGET, 'New steps'),
+      await first.editBody(TARGET, postOf('New steps', 'issue')),
       await first.addLabels(TARGET, ['status:in progress', 'BUG']),
       await first.removeLabel(TARGET, 'bug'),
       await first.assign(TARGET, ['hubot', 'octocat']),

@@ -136,7 +136,7 @@ const EDIT_BODY_REPLACES_ONLY_THE_BODY: TrackerCase = {
   features: ['tracker.edit-body'],
   run: async ({ port, world }) => {
     const target = await filed(world);
-    done(await port.editBody(target, 'It stops at once, on every OS.'), 'editBody');
+    done(await port.editBody(target, postOf('It stops at once, on every OS.')), 'editBody');
     const issue = await held(world, target);
     assert.deepEqual(
       { title: issue.title, body: issue.body, state: issue.state, comments: issue.comments },
@@ -151,7 +151,7 @@ const EDIT_BODY_OF_A_MISSING_ISSUE_FAILS: TrackerCase = {
   features: ['tracker.edit-body'],
   run: async ({ port, world }) => {
     const target = missing(world);
-    assert.equal((await port.editBody(target, 'New text.')).kind, 'failed');
+    assert.equal((await port.editBody(target, postOf('New text.'))).kind, 'failed');
     assert.equal(await world.issue(target), undefined);
   },
 };

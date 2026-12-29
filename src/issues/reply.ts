@@ -1,10 +1,10 @@
-import { matchesText, rewritten } from '../outside-text/gateway.ts';
+import { matchesText } from '../outside-text/gateway.ts';
 import type { Task } from '../register/fold.ts';
 import { DESIGN_LABEL } from './design-label.ts';
 import { targetText, type Assignees, type Comments, type HostAccess, type HostEnd, type IssueStore, type IssueTarget, type Labels } from './host.ts';
 import type { IssueThread } from './issue.ts';
 import { sameText, type OutsideText } from '../outside-text/outside-text.ts';
-import type { PostGate } from '../outside-text/post-gate.ts';
+import { rewrittenPost, type PostGate } from '../outside-text/post-gate.ts';
 import { applyPush } from './push-apply.ts';
 import { planAssigned, viewerOf } from './push-assignees.ts';
 import { issuePushPlan, planIssue, pushAssignees, STATUS_LABEL_PREFIX, VIEWER_UNREAD, type SessionLogins } from './status-push.ts';
@@ -254,7 +254,7 @@ async function addClosingLine(host: IssueStore, gate: PostGate, target: IssueTar
   if (!sameText(now.thread.body, pull.thread.body)) {
     return { kind: 'failed', reason: `the body of ${shown} changed since it was read: run teamrig issue read ${shown}, then reply again` };
   }
-  return rewritten(now.thread.body, line, (body) => host.editBody(pull.target, body));
+  return host.editBody(pull.target, rewrittenPost(now.thread.body, gated.text));
 }
 
 /**

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { FAKE_VIEWER, FakeIssueHost } from '../testing/fake-issue-host.ts';
 import { openPostGate, postOf } from '../testing/open-post-gate.ts';
 import { codeHostOnly, trackerOnly } from '../testing/split-hosts.ts';
-import type { CommentEditable, Comments } from './host.ts';
+import type { CommentEditable, Comments, IssueStore } from './host.ts';
 import { areaLabelSpec } from './managed-labels.ts';
 import { editIssueBody, editPostedComment, labelIssue, type CommentEditEnd, reopenIssue, transferIssue, writeIssue, type IssueWrite, type LabelWrite, type TransferEnd } from './write.ts';
 
@@ -206,7 +206,7 @@ describe('editIssueBody', () => {
   /** Runs a body edit of TARGET on `host`, giving whether it was done and the lines it said. */
   async function edit(host: FakeIssueHost, body: string): Promise<{ done: boolean; lines: string[] }> {
     const lines: string[] = [];
-    const done = await editIssueBody(host, { target: TARGET, body }, (line) => lines.push(line));
+    const done = await editIssueBody(host, { target: TARGET, body: postOf(body, 'issue') }, (line) => lines.push(line));
     return { done, lines };
   }
 
@@ -483,14 +483,16 @@ describe('labelIssue', () => {
 });
 
 /** Each `@ts-expect-error` below fails the typecheck once its line stops being an error; the run shows what untyped code meets. */
-describe('a comment no gate passed (T7902)', () => {
-  const host: Comments & CommentEditable = new FakeIssueHost();
+describe('a text no gate passed (T7902)', () => {
+  const host: Comments & CommentEditable & IssueStore = new FakeIssueHost();
 
-  it('is taken by no port that posts or edits one, in the types or at the run', () => {
+  it('is taken by no port that posts or edits a comment or a body, in the types or at the run', () => {
     // @ts-expect-error a plain string is no checked post
     assert.throws(() => host.comment(TARGET, 'Thanks'), TypeError);
     // @ts-expect-error nor is the new text of a posted comment
     assert.throws(() => host.commentEdits?.editComment(TARGET, '42', 'new'), TypeError);
+    // @ts-expect-error nor is the new body of an issue
+    assert.throws(() => host.editBody(TARGET, '## Spec'), TypeError);
   });
 });
 
@@ -500,7 +502,7 @@ describe('a write on a tracker that is no code host (T4619)', () => {
     const lines: string[] = [];
     const original = { repo: 'acme/web', number: 3 };
     assert.equal(await writeIssue(trackerOnly(host), { target: TARGET, comment: postOf('Thanks'), close: true, reason: 'duplicate', duplicateOf: original }, (line) => lines.push(line)), true);
-    assert.equal(await editIssueBody(trackerOnly(host), { target: TARGET, body: '## Spec' }, (line) => lines.push(line)), true);
+    assert.equal(await editIssueBody(trackerOnly(host), { target: TARGET, body: postOf('## Spec', 'issue') }, (line) => lines.push(line)), true);
     assert.deepEqual(
       host.calls.map((call) => call.kind),
       ['comment', 'close', 'body'],

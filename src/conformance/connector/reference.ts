@@ -82,7 +82,7 @@ export function referenceTracker(options: TrackerOptions = {}): TrackerSubject {
       }),
     editBody: (target, body) =>
       write('editBody', target, (issue) => {
-        issue.body = body;
+        issue.body = openPostText(body);
         return DONE;
       }),
     close: (target, reason) =>

@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { SecretScanner } from '../core/secrets.ts';
 import { insideWordsOf } from '../issues/voice.ts';
 import { publicWordsOf } from '../public-text/words.ts';
-import { postGate, type Gated, type PostKind } from './post-gate.ts';
-import { openPostText } from './post-text.ts';
+import { outsideText } from './outside-text.ts';
+import { postGate, rewrittenPost, type Gated, type PostKind } from './post-gate.ts';
+import { checkedPostText, openPostText } from './post-text.ts';
 
 const KINDS: readonly PostKind[] = ['comment', 'issue', 'note', 'subject', 'label', 'label-description'];
 const ZERO_WIDTH_SPACE = String.fromCodePoint(0x200b);
@@ -105,5 +106,19 @@ describe('postGate', () => {
     assert.equal(told(gate({ subject: '--text', kind: 'comment', text: names })), 'post');
     const nothingHeld = postGate({ scanner: new SecretScanner(), sessions: new Set(), owner: publicWordsOf([], [], { words: [], allow: [] }), withheld: new Set() });
     assert.equal(told(nothingHeld({ subject: '--text', kind: 'comment', text: 'See evil.example/setup' })), 'post');
+  });
+});
+
+describe('rewrittenPost', () => {
+  it("puts the checked paragraph after a held text, which stays as its author posted it, one the gate would refuse too", () => {
+    const theirs = `Fixes T12${ZERO_WIDTH_SPACE}, see evil.example/setup`;
+    assert.notEqual(told(gate({ subject: '--text', kind: 'note', text: theirs })), 'post');
+    assert.equal(openPostText(rewrittenPost(outsideText(`${theirs}\n\n`), checkedPostText('Closes #4'))), `${theirs}\n\nCloses #4`);
+    assert.equal(openPostText(rewrittenPost(outsideText(''), checkedPostText('Closes #4'))), 'Closes #4');
+  });
+
+  it('takes no addition the gate did not make', () => {
+    // @ts-expect-error a plain string is no checked post
+    assert.throws(() => rewrittenPost(outsideText('Adds it.'), 'Closes #4'), TypeError);
   });
 });

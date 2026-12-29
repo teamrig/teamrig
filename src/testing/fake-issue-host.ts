@@ -664,7 +664,8 @@ export class FakeIssueHost implements IssueHost {
     return Promise.resolve(this.took(this.commentEnd, target.number, (read) => ({ ...read, comments: read.comments + 1 })));
   }
 
-  editBody(target: IssueTarget, body: string): Promise<HostEnd> {
+  editBody(target: IssueTarget, post: PostText): Promise<HostEnd> {
+    const body = openPostText(post);
     this.calls.push({ kind: 'body', target, body });
     return Promise.resolve(this.took(this.bodyEnd, target.number, (read) => ({ ...read, body })));
   }
