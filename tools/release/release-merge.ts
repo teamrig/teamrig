@@ -393,7 +393,18 @@ export async function mergeRelease(target: MergeTarget, key: AppKey, deps: Merge
 
 type Landed = { readonly kind: 'merged'; readonly sha: string; readonly commented: boolean } | { readonly kind: 'refused'; readonly reason: string };
 
+/** Why the pull request may not merge now: a hold set since the gate read it (T8213), or labels that cannot be read. */
+async function lateHold(target: MergeTarget, api: GitHubApi, token: string): Promise<string | null> {
+  try {
+    return labelHold(await api({ method: 'GET', path: `/repos/${target.repo}/pulls/${target.pr}`, token }));
+  } catch (error) {
+    return `its hold could not be read: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
 async function mergeWith(target: MergeTarget, api: GitHubApi, token: string): Promise<Landed> {
+  const hold = await lateHold(target, api, token);
+  if (hold !== null) return { kind: 'refused', reason: hold };
   let merged: JsonRecord;
   try {
     merged = recordOf(await api({ method: 'PUT', path: `/repos/${target.repo}/pulls/${target.pr}/merge`, token, body: { sha: target.sha, merge_method: 'rebase' } }), 'merge');
