@@ -89,7 +89,7 @@ describe('teamrig issue migrate', () => {
     assert.equal(lines.at(-1), "DONE opened 1 issue(s) and set each task's ref");
     assert.deepEqual(gh.ran.map(sentOf).find((sent) => sent.args[1] === 'repos/acme/api/issues'), {
       args: ['api', 'repos/acme/api/issues', '-X', 'POST', '--input', '-'],
-      input: JSON.stringify({ title: 'Login fails on retry', body: withStampFooter('Retries stop at three.'), labels: ['bug', 'p1'] }),
+      input: JSON.stringify({ title: 'Login fails on retry', body: teamStamped('Retries stop at three.'), labels: ['bug', 'p1'] }),
     });
     assert.equal(tasksOf(kit).get('T1')?.ref, 'gh:acme/api#1');
   });
