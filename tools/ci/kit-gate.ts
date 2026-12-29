@@ -312,9 +312,9 @@ export function upgradeRun(input: GateInput, from: GateRelease): GateRun {
   };
 }
 
-/** The runs of the input: fresh when it asks for it, then one upgrade and rollback per older release that is older than the built one. */
+/** The runs of the input: fresh when it asks for it, then one upgrade and rollback per older release. */
 export function gateRuns(input: GateInput): readonly GateRun[] {
-  return [...(input.fresh ? [freshRun(input)] : []), ...input.from.filter((from) => from.version !== input.built.version).map((from) => upgradeRun(input, from))];
+  return [...(input.fresh ? [freshRun(input)] : []), ...input.from.map((from) => upgradeRun(input, from))];
 }
 
 export interface GateReport {
@@ -395,15 +395,17 @@ export interface GatePlan {
 }
 
 /**
- * The whole gate, or one shard's part of it: the runs (fresh, then each pinned release) are dealt out in turn, so the
- * shards 1 to n hold every run once whatever kit-gate.json pins. A string refuses a shard that would run nothing, as
- * its leg would pass having proved nothing.
+ * The whole gate of the built version `built`, or one shard's part of it: the runs (fresh, then each pinned release) are
+ * dealt out in turn, so the shards 1 to n hold every run once whatever kit-gate.json pins. A pin equal to the built
+ * version is no upgrade, so it is dropped before the runs are counted. A string refuses a shard that would run nothing,
+ * as its leg would pass having proved nothing.
  */
-export function gatePlan(pins: readonly PinnedRelease[], shard: Shard = { index: 1, count: 1 }): GatePlan | string {
+export function gatePlan(pins: readonly PinnedRelease[], built: string, shard: Shard = { index: 1, count: 1 }): GatePlan | string {
   const mine = (at: number): boolean => at % shard.count === shard.index - 1;
-  const runs = pins.length + 1;
+  const older = pins.filter((pin) => pin.version !== built);
+  const runs = older.length + 1;
   if (shard.index > runs) return `shard ${String(shard.index)}/${String(shard.count)} holds none of the ${String(runs)} runs`;
-  return { fresh: mine(0), pins: pins.filter((_, at) => mine(at + 1)) };
+  return { fresh: mine(0), pins: older.filter((_, at) => mine(at + 1)) };
 }
 
 /** The line a gate that found nothing ends with: what it proved of the built release `version`, no more than it ran. */

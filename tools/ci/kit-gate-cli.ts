@@ -42,16 +42,16 @@ async function main(): Promise<number> {
     console.log(`kit-gate: ${pins}`);
     return EXIT_USAGE;
   }
-  const shard = parseShard(values.shard);
-  const plan = typeof shard === 'string' ? shard : gatePlan(pins, shard);
-  if (typeof plan === 'string') {
-    console.log(`kit-gate: ${plan}`);
-    return EXIT_USAGE;
-  }
   const plugin = resolve('plugins/teamrig');
   const manifest: unknown = JSON.parse(readFileSync(join(plugin, '.claude-plugin', 'plugin.json'), 'utf8'));
   const version = isRecord(manifest) ? stringField(manifest, 'version') : undefined;
   if (version === undefined) throw new Error('plugin.json names no version');
+  const shard = parseShard(values.shard);
+  const plan = typeof shard === 'string' ? shard : gatePlan(pins, version, shard);
+  if (typeof plan === 'string') {
+    console.log(`kit-gate: ${plan}`);
+    return EXIT_USAGE;
+  }
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
   const builtHosts = releaseHosts(plugin);
   if (typeof builtHosts === 'string') throw new Error(`the built release: ${builtHosts}`);

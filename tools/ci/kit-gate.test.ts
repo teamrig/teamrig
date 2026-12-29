@@ -108,8 +108,8 @@ function fakeKit(broken?: (request: RunRequest) => RunResult | undefined): { rea
 }
 
 describe('kit gate', () => {
-  it('runs fresh first, then one upgrade and rollback per older release, skipping one the built release equals', () => {
-    const runs = gateRuns({ ...INPUT, from: [OLD, { ...OLD, version: BUILT.version }] });
+  it('runs fresh first, then one upgrade and rollback per older release', () => {
+    const runs = gateRuns(INPUT);
     assert.deepEqual(
       runs.map((run) => run.name),
       ['fresh 0.564.0', '0.561.0 -> 0.564.0 -> back'],
@@ -130,20 +130,21 @@ describe('kit gate', () => {
   describe('gatePlan', () => {
     const pin = (version: string): PinnedRelease => ({ version, commit: 'a'.repeat(40) });
     const PINS = [pin('0.1.0'), pin('0.2.0'), pin('0.3.0')];
+    const BUILT_VERSION = '0.4.0';
     const planned = (plan: GatePlan | string): GatePlan => {
       assert.ok(typeof plan !== 'string', String(plan));
       return plan;
     };
 
     it('holds every run when no shard is named', () => {
-      assert.deepEqual(gatePlan(PINS), { fresh: true, pins: PINS });
+      assert.deepEqual(gatePlan(PINS, BUILT_VERSION), { fresh: true, pins: PINS });
     });
 
     it('deals every run to exactly one shard, however many shards and pins there are (T8001)', () => {
       for (let pins = 1; pins <= PINS.length; pins += 1) {
         const listed = PINS.slice(0, pins);
         for (let count = 1; count <= pins + 1; count += 1) {
-          const plans = Array.from({ length: count }, (_, at) => planned(gatePlan(listed, { index: at + 1, count })));
+          const plans = Array.from({ length: count }, (_, at) => planned(gatePlan(listed, BUILT_VERSION, { index: at + 1, count })));
           const label = `${String(pins)} pins in ${String(count)} shards`;
           assert.equal(plans.filter((plan) => plan.fresh).length, 1, label);
           assert.deepEqual(plans.flatMap((plan) => plan.pins.map((each) => each.version)).sort(), listed.map((each) => each.version), label);
@@ -153,7 +154,13 @@ describe('kit gate', () => {
     });
 
     it('refuses a shard that would run nothing, which would pass having proved nothing', () => {
-      assert.equal(gatePlan([pin('0.1.0')], { index: 3, count: 3 }), 'shard 3/3 holds none of the 2 runs');
+      assert.equal(gatePlan([pin('0.1.0')], BUILT_VERSION, { index: 3, count: 3 }), 'shard 3/3 holds none of the 2 runs');
+    });
+
+    it('counts no run for a pin equal to the built version, so a shard left with that pin alone is refused (T7980)', () => {
+      const pins = [pin('0.1.0'), pin(BUILT_VERSION)];
+      assert.deepEqual(gatePlan(pins, BUILT_VERSION), { fresh: true, pins: [pin('0.1.0')] });
+      assert.equal(gatePlan(pins, BUILT_VERSION, { index: 3, count: 3 }), 'shard 3/3 holds none of the 2 runs');
     });
   });
 

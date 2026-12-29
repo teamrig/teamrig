@@ -175,6 +175,13 @@ describe('kit-gate-cli', () => {
     assert.equal(empty.stdout, 'kit-gate: shard 3/3 holds none of the 2 runs\n');
   });
 
+  it('exits 2 for a shard whose only pin is the built version, which would pass having run nothing (T7980)', () => {
+    writePlugin(checkout, '0.2.0');
+    const result = gate([{ version: '0.2.0', commit: released }], '--shard', '2/2');
+    assert.equal(result.status, EXIT_USAGE, `${result.stdout}${result.stderr}`);
+    assert.equal(result.stdout, 'kit-gate: shard 2/2 holds none of the 1 runs\n');
+  });
+
   it('names the step that failed in each run and exits 1', () => {
     writePlugin(checkout, '0.2.0', 'list');
     const result = gate([{ version: '0.1.0', commit: released }]);
