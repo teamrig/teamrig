@@ -20,6 +20,8 @@ import {
   type ToolCallShape,
 } from '../../../plugin-api/index.ts';
 import { TITLE_SWITCH } from './title-switch.ts';
+import { BUILT_IN_TOOLS } from './tool-call.ts';
+import { turnFailureOf } from './turn-failure.ts';
 
 /** Claude Code's name for each moment teamrig knows: the `hook_event_name` of its hook input and of a reply. */
 const HOST_NAMES: Readonly<Record<HookEventName, string>> = {
@@ -273,5 +275,7 @@ export function hookBridge(shape: ToolCallShape): HookBridge {
     inputRewrite: true,
     // Claude Code starts its hooks itself, exec form, no shell between.
     hookParent: 'session',
+    turnFailureOf,
+    builtInTools: BUILT_IN_TOOLS,
   };
 }

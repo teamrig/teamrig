@@ -9,6 +9,17 @@ import type { TranscriptReader } from '../ports/host/index.ts';
 /** How much of a transcript's end is read for the error record of a turn that failed: it is the turn's last record. */
 export const TURN_TAIL_BYTES = 64 * 1024;
 
+/** An error's name: one plain word. Hosts name errors so, and nothing else may pass as a name. */
+const ERROR_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
+
+/**
+ * The error's name when it is one plain word; undefined, so taken as unnamed, for any other text. The name goes into
+ * a prompt teamrig sends by itself and into one line of the restore log, so a line break or a long text must not pass.
+ */
+export function errorNameOf(text: string | undefined): string | undefined {
+  return text !== undefined && ERROR_NAME.test(text) ? text : undefined;
+}
+
 /** The one entry kind the error is read from; every other line is passed over. */
 const REPLY_ONLY = ['reply'] as const;
 

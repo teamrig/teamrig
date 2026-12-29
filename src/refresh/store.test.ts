@@ -217,6 +217,7 @@ describe('RefreshStore', () => {
     const store = new RefreshStore(files, PATHS);
     assert.equal(store.handoverFolder('alpha'), join(PATHS.handover, 'alpha'));
     assert.equal(store.handoverPath('alpha'), join(PATHS.handover, 'alpha', 'alpha.md'));
+    assert.equal(store.cutOffNotePath('alpha'), join(PATHS.handover, 'alpha', 'alpha.cut-off.json'));
     assert.equal(dirname(store.ownerTurnsPath('alpha')), PATHS.handover, 'teamrig writes the .owner.md: no granted folder holds it');
     assert.equal(await store.handover('alpha'), undefined);
     await files.write(store.handoverPath('alpha'), '# In progress\n');

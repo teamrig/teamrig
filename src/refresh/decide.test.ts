@@ -833,9 +833,7 @@ describe('decideStart', () => {
   it('forgets the size a refresh was asked at once the context is small again, so the next ask comes at the threshold', () => {
     const asked: RefreshState = ASKED;
     const ready: RefreshState = { ...READY, tokens: 262_144, noticed: true };
-    for (const source of ['cleared', 'new', 'compacted'] as const) {
-      assert.deepEqual(decideStart(asked, source, DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'reset', state: { ...asked, tokens: null } }, source);
-    }
+    assert.deepEqual(decideStart(asked, 'compacted', DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'reset', state: { ...asked, tokens: null } });
     assert.deepEqual(decideStart(ready, 'compacted', DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'reset', state: { ...ready, tokens: null } });
     assert.equal(decideStart(ready, 'cleared', DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT).kind, 'inject', 'a fresh start takes the handover');
     for (const source of ['resumed', 'forked', undefined] as const) {
@@ -866,8 +864,20 @@ describe('decideStart', () => {
     assert.deepEqual(decideStart(idle, 'compacted', { enabled: false }, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'none' });
   });
 
-  it('does nothing before the handover is ready, or with the feature off', () => {
-    assert.deepEqual(decideStart({ ...ASKED, tokens: null }, 'cleared', DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'none' });
+  it('points a fresh start before the handover was finished at it with a warning, and leaves the ask open (T8061)', () => {
+    const warning = `You were started fresh before your handover was finished: read ${HANDOVER} first, but it may be old or partly edited, so check it against the register and your worktree.`;
+    const forgotten: RefreshState = { ...ASKED, tokens: null };
+    const asks: readonly RefreshState[] = [ASKED, forgotten];
+    for (const source of ['cleared', 'new'] as const) {
+      for (const state of asks) {
+        assert.deepEqual(decideStart(state, source, DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'unfinished', note: `${warning} ${READ_BEFORE_EDIT}`, state: forgotten }, source);
+      }
+    }
+    assert.deepEqual(decideStart(ASKED, 'cleared', DEFAULT_REFRESH, HANDOVER, NOW, undefined), { kind: 'unfinished', note: warning, state: forgotten }, 'a host with no read-before-edit rule');
+  });
+
+  it('does nothing with no refresh asked, or with the feature off', () => {
+    assert.deepEqual(decideStart(ASKED, 'cleared', { enabled: false }, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'none' });
     assert.deepEqual(decideStart(undefined, 'cleared', DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'none' });
     assert.deepEqual(decideStart(READY, 'cleared', { enabled: false }, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'none' });
   });

@@ -11563,6 +11563,8 @@ session starts, resumes, is cleared or is compacted. A compaction inside a helpe
 It also records where the session started, in `<team>/state/sessions/<id>.json`: its tab's Claude Code session, that
 session's transcript (the payload's `transcript_path`, in whatever folder the tab runs) and its process (the hook's
 parent), overwritten at each start; a record it could not write is a line shown to the user.
+After a turn that an API error cut off it says what that turn left ([the cut-off note](hooks.md#the-cut-off-note)), and
+at a fresh start before the handover was finished it points at that handover with a warning.
 At a start the user opened or resumed, it also shows the user [teamrig doctor](#teamrig-doctor)'s `STATUS` line,
 in a team project or not, so every session says whether teamrig runs and what to fix.
 
@@ -12336,10 +12338,12 @@ failure, these moments wake no one; with it working, the first tab due wakes alo
 `Login expired` is checked before all else: its turn is sent on once the login works again (stuck tabs 30 seconds
 apart) or, with one tab at a time, once the credentials changed after the last failure, each logged with `retry` and
 as a `login: retried` line in `<home>/restore/restore.log`. A tab whose last turn ended on `server_error` or
-`overloaded` comes next: its turn is sent on up to 3 times, 1, 5 and 15 minutes apart, each logged with `retry` and
+`overloaded` comes next: its turn is sent on up to 3 times, 1, 5 and 15 minutes apart (once for an error teamrig does
+not know or an answer over its length limit), each logged with `retry` and
 as an `api-error: retried` line in the same log. A tab whose last turn stopped on the plan's usage limit (`rate_limit`)
 is held until a minute after that limit resets, read from its last status line, then sent on once, logged with `retry`
-and as a `usage-limit: resumed` line. No session is woken while its automatic restart may still act (`refresh.autoRestart`)
+and as a `usage-limit: resumed` line. Each of these three prompts says what the failed turn left, from its
+[cut-off note](hooks.md#the-cut-off-note). No session is woken while its automatic restart may still act (`refresh.autoRestart`)
 and was asked less than 3 minutes ago, or is ending the session: the check looks again each minute, and the work
 handed meanwhile wakes the fresh session. A restart still pending after that, which the tab holds while a person was
 active in it, is woken through: the wake's prompt is marked so it leaves the restart armed, where any other prompt

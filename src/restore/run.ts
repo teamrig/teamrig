@@ -11,6 +11,7 @@ import { CARRY_TAIL_BYTES } from '../refresh/carry.ts';
 import { turnRunning } from '../refresh/turn.ts';
 import { ARCHIVE_KEEP_MS, type RestoreArchive } from './archive.ts';
 import type { Countdown, RestoreChoice } from './countdown.ts';
+import type { CutOffNote } from './cut-off-note.ts';
 import type { RestoreEntry } from './entry.ts';
 import {
   chooseMode,
@@ -115,6 +116,8 @@ export interface RestoreDeps {
    * end stops); undefined when it runs in none. Its launch would refuse a second run, and leave the tab open on that.
    */
   teamSessionRun(team: TeamSession, own: number | undefined): Promise<string | undefined>;
+  /** What team session `team`'s failed turn left, only when the note speaks of conversation `hostSession`; undefined when there is none. */
+  cutOffNote(team: TeamSession, hostSession: string): Promise<CutOffNote | undefined>;
   /**
    * The host the session ran in (`RestoreEntry.host`), as the restore reads its sessions, whatever host the restore
    * itself runs in: a Codex CLI session is read by Codex CLI's reader, a Claude Code one by Claude Code's.
@@ -523,7 +526,8 @@ async function reopenItem(deps: RestoreDeps, facts: JudgeFacts, item: RestoreIte
   }
   const { folder, note } = await reopenFolderOf(deps, item);
   const others = item.team?.isLead === true ? leadSummaryOf(item, items) : undefined;
-  const prompt = item.mode === 'idle' ? undefined : continuePrompt(endFactsOf(current, facts.shutdown), item.lost, others);
+  const cutOff = item.mode === 'idle' || item.team === undefined ? undefined : await deps.cutOffNote(item.team, id);
+  const prompt = item.mode === 'idle' ? undefined : continuePrompt(endFactsOf(current, facts.shutdown, cutOff), item.lost, others);
   await deps.registry.write({ ...current, transcriptPath: item.transcript ?? current.transcriptPath, restoreAttempts: current.restoreAttempts + 1, restoredAt: deps.clock.now() });
   const outcome = await reopenWithRoom(deps, item, { hostSession: id, title: item.label, folder, team: item.team, effort: item.effort?.level, prompt, ...(current.host === undefined ? {} : { host: current.host }) });
   if (outcome.kind === 'no-room') {

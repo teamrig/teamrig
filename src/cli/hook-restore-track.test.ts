@@ -25,6 +25,7 @@ import { KIT_VERSION } from '../core/version.ts';
 import type { ChatWebhook } from '../core/webhook.ts';
 import { installKitVersion, kitCurrentPath, kitVersionFolder, useKitVersion } from '../kit/kit-versions.ts';
 import { dayProbePath, formatDayProbe, parseDayProbe, type DayProbe } from '../restore/day-probe.ts';
+import { formatCutOffNote, parseCutOffNote, type CutOffNote } from '../restore/cut-off-note.ts';
 import type { RestoreEntry } from '../restore/entry.ts';
 import { cliLauncherFolder, cliLauncherPath, cliShims, KIT_LAUNCHER_FILE } from '../restore/cli-launcher.ts';
 import { cliOnPathNote } from '../restore/cli-on-path.ts';
@@ -63,7 +64,7 @@ import { RecordingMark } from '../testing/recording-mark.ts';
 import { kitMarkedPaths } from '../kit/install-mark.ts';
 import { treeHarness } from '../testing/team-tree.ts';
 import { EXIT } from './runtime.ts';
-import { apiErrorLine, promptLine, transcript } from '../testing/transcript-lines.ts';
+import { apiErrorLine, promptLine, replyLine, transcript } from '../testing/transcript-lines.ts';
 
 const TRANSCRIPT = join(USER_HOME, '.claude', 'projects', 'work-app', `${CLAUDE_SESSION}.jsonl`);
 const ENTRY_FILE = join(restoreSessionsDir(KIT), `${CLAUDE_SESSION}.json`);
@@ -273,6 +274,7 @@ describe('hook restore-track', () => {
     assert.equal(await looks(payload('Stop', { stop_hook_active: false })), false, 'a turn end that logs nothing looks for nothing');
     assert.equal(await looks(payload('PostToolUse', { tool_name: 'Bash' })), false, 'a tool end looks for nothing');
     assert.equal(await looks(payload('StopFailure', { error: AUTH_FAILED })), true, 'an expired login looks for the team to page');
+    assert.equal(await looks(payload('StopFailure', { error: 'server_error' })), true, 'a failed turn looks for the session to note it for (T8061)');
   });
 
   it("leaves a session in a turn as it was at a compaction's start, which comes mid-turn", async () => {
@@ -362,15 +364,15 @@ const BUILT: Readonly<Record<string, { readonly text: string; readonly via: Subm
   recoverPrompt: { text: recoverPrompt('app', 'alpha', SHIPPED_HOST_NAME), via: 'launch' },
   meetPrompt: { text: meetPrompt('app', 'alpha', 'the owner'), via: 'launch' },
   urgentFirstPrompt: { text: urgentFirstPrompt([ASK], defaultPrompt('app', 'alpha'), TimeZone.UTC, 2000), via: 'launch' },
-  continuePrompt: { text: continuePrompt({ cause: 'killed', apiError: undefined }, { background: 0, crons: 0, wake: false }, undefined), via: 'launch' },
+  continuePrompt: { text: continuePrompt({ cause: 'killed', apiError: undefined, cutOff: undefined }, { background: 0, crons: 0, wake: false }, undefined), via: 'launch' },
   wakePrompt: { text: wakePrompt('alpha', [TASK], COLD), via: 'wake' },
   handedPrompt: { text: handedPrompt('alpha', [TASK], [ASK], COLD, TimeZone.UTC), via: 'wake' },
   openingPrompt: { text: handedPrompt('alpha', [], [{ ...ASK, from: 'lead', text: openingPrompt(MEETING) }], COLD, TimeZone.UTC), via: 'wake' },
   rushPokePrompt: { text: rushPokePrompt('alpha', RUSH, TASK, 12 * 60_000, COLD), via: 'wake' },
   dayStartPrompt: { text: dayStartPrompt('alpha', 'app-alpha', [{ kind: 'day-start', at: Date.parse('2030-01-08T06:00:00Z') }], [TASK], COLD, TimeZone.UTC), via: 'wake' },
-  loginRetryPrompt: { text: loginRetryPrompt('alpha', Date.parse('2030-01-08T09:00:00Z'), 'recovered', COLD, TimeZone.UTC), via: 'wake' },
-  apiRetryPrompt: { text: apiRetryPrompt('alpha', { code: 'server_error', failAt: Date.parse('2030-01-08T09:00:00Z'), n: 1 }, COLD, TimeZone.UTC), via: 'wake' },
-  limitResumePrompt: { text: limitResumePrompt('alpha', { code: 'rate_limit', failAt: Date.parse('2030-01-08T09:00:00Z'), resetAt: Date.parse('2030-01-08T10:00:00Z') }, COLD, TimeZone.UTC), via: 'wake' },
+  loginRetryPrompt: { text: loginRetryPrompt('alpha', Date.parse('2030-01-08T09:00:00Z'), 'recovered', COLD, TimeZone.UTC, undefined), via: 'wake' },
+  apiRetryPrompt: { text: apiRetryPrompt('alpha', { code: 'server_error', failAt: Date.parse('2030-01-08T09:00:00Z'), n: 1, limit: 3 }, COLD, TimeZone.UTC, undefined), via: 'wake' },
+  limitResumePrompt: { text: limitResumePrompt('alpha', { code: 'rate_limit', failAt: Date.parse('2030-01-08T09:00:00Z'), resetAt: Date.parse('2030-01-08T10:00:00Z') }, COLD, TimeZone.UTC, undefined), via: 'wake' },
 };
 
 /** Exported functions named `<name>Prompt` that build no prompt for a tab: codecs, readers, a log and text and state tests. */
@@ -567,10 +569,16 @@ describe('hook restore-track: a transient API error', () => {
     kit.clock.advance(MS_PER_HOUR);
     await track(kit, payload('StopFailure', { error: 'server_error' }));
     assert.deepEqual(await apiErrorLines(kit), [`api-error: gave up on ${TAB}: its turn ended on server_error after 3 retries`]);
-    assert.deepEqual((await entryOf(kit))?.apiError, { code: 'server_error', failedAt: kit.clock.now(), retries: 3, retriedAt: kit.clock.now() - MS_PER_HOUR });
+    assert.deepEqual((await entryOf(kit))?.apiError, { code: 'server_error', failure: 'transient', failedAt: kit.clock.now(), retries: 3, retriedAt: kit.clock.now() - MS_PER_HOUR });
   });
 
-  it('logs nothing while a retry is left, for an error no retry cures, or at a good turn end', async () => {
+  it('logs the tab left for the person at the first failure on an error no retry cures', async () => {
+    const kit = new CliHarness();
+    await track(kit, payload('StopFailure', { error: 'invalid_request' }));
+    assert.deepEqual(await apiErrorLines(kit), [`api-error: gave up on ${TAB}: its turn ended on invalid_request, which no retry cures`]);
+  });
+
+  it('logs nothing while a retry is left, for a usage limit, or at a good turn end', async () => {
     const cases: ReadonlyArray<readonly [string, number, string]> = [
       ['overloaded', 2, 'StopFailure'],
       ['rate_limit', 3, 'StopFailure'],
@@ -595,8 +603,102 @@ describe('hook restore-track: a transient API error', () => {
     assert.deepEqual([result.code, result.stdout, result.stderr], [0, [], []]);
     const entry = await entryOf(kit);
     assert.equal(entry?.state, 'error');
-    assert.deepEqual(entry.apiError, { code: undefined, failedAt: kit.clock.now(), retries: 0, retriedAt: undefined });
+    assert.deepEqual(entry.apiError, { code: undefined, failure: 'unnamed', failedAt: kit.clock.now(), retries: 0, retriedAt: undefined });
     assert.equal(await kit.files.read(MARKER_FILE), undefined, 'an unnamed error is no expired login');
+  });
+
+  it('takes an error that is no plain word as unnamed, so its text reaches neither the entry nor the log (T8061)', async () => {
+    for (const error of ['odd_error\nsecond line', 'x'.repeat(65)]) {
+      const kit = new CliHarness();
+      await retriedTab(kit, 'odd_error', 1);
+      await track(kit, payload('StopFailure', { error }));
+      const apiError = (await entryOf(kit))?.apiError;
+      assert.deepEqual([apiError?.code, apiError?.failure], [undefined, 'unnamed'], JSON.stringify(error));
+      assert.deepEqual(await apiErrorLines(kit), [`api-error: gave up on ${TAB}: its turn ended on unnamed after 1 retry`]);
+    }
+  });
+});
+
+const NOTE_FILE = join(TEAM_HOME, 'handover', 'alpha', 'alpha.cut-off.json');
+const OPEN_CALL = transcript([promptLine('2030-01-08T09:59:00Z'), replyLine({ at: '2030-01-08T09:59:10Z', usage: {}, tools: [{ id: 'call-1', name: 'Bash' }] })]);
+
+async function noteOf(kit: CliHarness): Promise<CutOffNote | undefined> {
+  const text = await kit.files.read(NOTE_FILE);
+  return text === undefined ? undefined : parseCutOffNote(text, new Set(['Bash']));
+}
+
+describe('hook restore-track: the cut-off note (T8061)', () => {
+  it('notes a failed turn beside the handover: its class, its open call, the refresh phase and the tasks in progress', async () => {
+    const kit = new CliHarness();
+    const added = await kit.run(['add', '--title', 'Ship the release', '--description', 'what and why', '--priority', 'p2', '--owner', 'alpha', '--session', 'lead']);
+    assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
+    const started = await kit.run(['set', 'T1', '--status', 'in-progress', '--session', 'alpha']);
+    assert.equal(started.code, EXIT.ok, started.stderr.join('\n'));
+    await kit.files.write(TRANSCRIPT, OPEN_CALL);
+    await track(kit, payload('StopFailure', { error: 'server_error' }));
+    assert.deepEqual(await noteOf(kit), {
+      hostSession: CLAUDE_SESSION,
+      at: kit.clock.now(),
+      failure: 'transient',
+      retries: 0,
+      turn: { state: 'call-open', tool: 'Bash' },
+      phase: 'none',
+      tasks: ['T1'],
+    });
+  });
+
+  it('keeps the open call of the first turn when its retry fails before any call, and counts the retry', async () => {
+    const kit = new CliHarness();
+    await kit.files.write(TRANSCRIPT, OPEN_CALL);
+    await retriedTab(kit, 'server_error', 1);
+    await kit.files.write(TRANSCRIPT, transcript([promptLine('2030-01-08T10:01:00Z')]));
+    await track(kit, payload('StopFailure', { error: 'overloaded' }));
+    const note = await noteOf(kit);
+    assert.deepEqual([note?.turn, note?.retries], [{ state: 'call-open', tool: 'Bash' }, 1]);
+  });
+
+  it('removes the note at the next good turn end, after a start that dropped the error too', async () => {
+    const kit = new CliHarness();
+    await track(kit, payload('StopFailure', { error: 'server_error' }));
+    const failed = await entryOf(kit);
+    assert.ok(failed !== undefined && (await noteOf(kit)) !== undefined, 'the failed turn is recorded and noted');
+    await new RestoreRegistry(kit.files, restoreSessionsDir(KIT)).write({ ...failed, restoredAt: kit.clock.now() });
+    await track(kit, payload('SessionStart', { source: 'resume' }));
+    assert.equal((await entryOf(kit))?.apiError, undefined, 'a start after a restore drops the error');
+    assert.notEqual(await noteOf(kit), undefined, 'a start keeps the note');
+    await track(kit, payload('Stop', { stop_hook_active: false }));
+    assert.equal(await kit.files.read(NOTE_FILE), undefined);
+  });
+
+  it("leaves another conversation's note alone at a good turn end", async () => {
+    const kit = new CliHarness();
+    await track(kit, payload('StopFailure', { error: 'server_error' }));
+    const note = await noteOf(kit);
+    assert.ok(note !== undefined);
+    const other = formatCutOffNote({ ...note, hostSession: tabId(1) });
+    await kit.files.write(NOTE_FILE, other);
+    await track(kit, payload('Stop', { stop_hook_active: false }));
+    assert.equal(await kit.files.read(NOTE_FILE), other);
+  });
+
+  it('writes no note for a tab of no team session', async () => {
+    const kit = new CliHarness();
+    await track(kit, payload('StopFailure', { error: 'server_error' }), { CLAUDE_PROJECT_DIR: APP, CLAUDE_CODE_ENTRYPOINT: 'cli' });
+    assert.equal((await entryOf(kit))?.state, 'error');
+    assert.deepEqual(kit.files.paths().filter((path) => path.endsWith('.cut-off.json')), []);
+  });
+
+  it('reads the turn as unknown when the transcript cannot be read, and fails neither the hook nor the entry when the note cannot be written', async () => {
+    const kit = new CliHarness();
+    const failing = async (files: Files): Promise<void> => {
+      const result = await kit.run(['hook', 'restore-track'], { stdin: payload('StopFailure', { error: 'server_error' }), env: LAUNCHED, files });
+      assert.deepEqual([result.code, result.stdout, result.stderr], [0, [], []]);
+      assert.equal((await entryOf(kit))?.state, 'error');
+    };
+    await failing(new FaultyFiles(kit.files).fail('write', NOTE_FILE, systemError('EACCES')));
+    assert.equal(await noteOf(kit), undefined);
+    await failing(new FaultyFiles(kit.files).fail('readTail', TRANSCRIPT, systemError('EACCES')));
+    assert.deepEqual((await noteOf(kit))?.turn, { state: 'call-open', tool: undefined });
   });
 });
 

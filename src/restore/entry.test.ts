@@ -72,7 +72,7 @@ describe('applyEvent', () => {
     assert.equal(written(applyEvent(ENTRY, { kind: 'error', code: 'overloaded' }, facts())).state, 'error');
   });
 
-  it("records a failed turn's error and keeps its retry count until a good turn end or a start", () => {
+  it("records a failed turn's error and keeps its retry count until a good turn end", () => {
     const failed = written(applyEvent(ENTRY, { kind: 'error', code: 'server_error' }, facts()));
     assert.deepEqual(failed.apiError, { code: 'server_error', failedAt: T1, retries: 0, retriedAt: undefined });
     const retried: RestoreEntry = { ...failed, apiError: { code: 'server_error', failedAt: T1, retries: 1, retriedAt: T1 + 60_000 } };
@@ -83,7 +83,38 @@ describe('applyEvent', () => {
     assert.deepEqual(written(applyEvent(again, MAIN_TOOL, facts({ at: T1 + TOOL_END_WRITE_MS * 2 }))).apiError, again.apiError);
     assert.deepEqual(written(applyEvent(again, { kind: 'end', reason: 'other' }, facts())).apiError, again.apiError);
     assert.equal('apiError' in written(applyEvent(again, { kind: 'ready' }, facts())), false);
-    assert.equal('apiError' in written(applyEvent(again, { kind: 'start' }, facts())), false);
+  });
+
+  it('keeps a failed turn its retry still waits for through an end and the start that reopens the tab (T8061)', () => {
+    const failed = written(applyEvent(ENTRY, { kind: 'error', code: 'server_error', failure: 'transient' }, facts()));
+    const retried: RestoreEntry = { ...failed, apiError: { code: 'server_error', failure: 'transient', failedAt: T1, retries: 1, retriedAt: T1 } };
+    const closed = written(applyEvent(retried, { kind: 'end', reason: 'other' }, facts({ at: T1 + 60_000 })));
+    const reopened = written(applyEvent(closed, { kind: 'start' }, facts({ at: T1 + 120_000 })));
+    assert.equal(reopened.state, 'error');
+    assert.deepEqual(reopened.apiError, retried.apiError, 'the retries already sent still count');
+    assert.equal(reopened.endedAt, undefined);
+    assert.equal(reopened.restoredAt, undefined);
+  });
+
+  it('begins afresh at a start after a restore, whose continue prompt sends the failed turn on (T8061)', () => {
+    const failed = written(applyEvent(ENTRY, { kind: 'error', code: 'server_error', failure: 'transient' }, facts()));
+    const started = written(applyEvent({ ...failed, restoredAt: T1 + 60_000 }, { kind: 'start' }, facts({ at: T1 + 61_000 })));
+    assert.equal(started.state, 'ready');
+    assert.equal('apiError' in started, false);
+  });
+
+  it('marks an entry cut off from a failed turn to the next good turn end, through a fresh start after a restore too (T8061)', () => {
+    const failed = written(applyEvent(ENTRY, { kind: 'error', code: 'server_error', failure: 'transient' }, facts()));
+    assert.equal(failed.cutOff, true);
+    const later: readonly TrackEvent[] = [{ kind: 'working' }, MAIN_TOOL, { kind: 'tool', mainThread: false }, { kind: 'end', reason: 'other' }, { kind: 'start' }, { kind: 'error', code: 'overloaded' }];
+    for (const event of later) {
+      assert.equal(written(applyEvent(failed, event, facts({ at: T1 + TOOL_END_WRITE_MS }))).cutOff, true, event.kind);
+      assert.equal('cutOff' in written(applyEvent(ENTRY, event, facts())), event.kind === 'error', `${event.kind}: only a failed turn sets it`);
+    }
+    const started = written(applyEvent({ ...failed, restoredAt: T1 + 60_000 }, { kind: 'start' }, facts({ at: T1 + 61_000 })));
+    assert.equal('apiError' in started, false);
+    assert.equal(started.cutOff, true, 'the note outlives the error a fresh start drops');
+    assert.equal('cutOff' in written(applyEvent(started, { kind: 'ready' }, facts({ at: T1 + 90_000 }))), false);
   });
 
   it('keeps a usage-limit stop no resume was sent for through an end and the start that reopens the tab (T6924)', () => {
@@ -248,11 +279,41 @@ describe('formatEntry and parseEntry', () => {
     assert.equal('apiError' in (parseEntry(formatEntry(ENTRY)) ?? failed), false);
   });
 
+  it("keeps a failed turn's class, the latest failure's alone, and drops only a class it does not know", () => {
+    const failed = written(applyEvent(ENTRY, { kind: 'error', code: 'server_error', failure: 'transient' }, facts()));
+    assert.equal(failed.apiError?.failure, 'transient');
+    assert.deepEqual(parseEntry(formatEntry(failed)), failed);
+    const again = written(applyEvent(failed, { kind: 'error', code: 'odd' }, facts()));
+    assert.equal(again.apiError !== undefined && 'failure' in again.apiError, false, 'the older class is not carried over');
+    const apiError = { code: 'server_error', failure: 'a later class', failedAt: '2030-01-08T09:00:00Z', retries: 2 };
+    const read = parseEntry(JSON.stringify({ ...JSON.parse(formatEntry(ENTRY)), apiError }));
+    assert.deepEqual(read?.apiError, { code: 'server_error', failedAt: T0, retries: 2, retriedAt: undefined });
+  });
+
+  it('reads a code that is no plain word as none, keeping the retry count and the class (T8061)', () => {
+    const record = JSON.parse(formatEntry(ENTRY));
+    for (const code of ['server_error\nsecond line', 'x'.repeat(65)]) {
+      const apiError = { code, failure: 'unnamed', failedAt: '2030-01-08T09:00:00Z', retries: 1 };
+      const read = parseEntry(JSON.stringify({ ...record, apiError }));
+      assert.deepEqual(read?.apiError, { code: undefined, failure: 'unnamed', failedAt: T0, retries: 1, retriedAt: undefined }, JSON.stringify(code));
+    }
+  });
+
   it("keeps an entry whose failed turn's state is damaged, losing only that state", () => {
     const record = JSON.parse(formatEntry(ENTRY));
     const damaged = [{ failedAt: 'soon', retries: 0 }, { failedAt: '2030-01-08T09:00:00Z', retries: -1 }, { failedAt: '2030-01-08T09:00:00Z', retries: 0, code: 7 }, { failedAt: '2030-01-08T09:00:00Z', retries: 0, retriedAt: 'later' }, 'x'];
     for (const apiError of damaged) {
       assert.deepEqual(parseEntry(JSON.stringify({ ...record, apiError })), ENTRY, JSON.stringify(apiError));
+    }
+  });
+
+  it('round-trips the cut-off mark, and reads any other value as none (T8061)', () => {
+    const marked: RestoreEntry = { ...ENTRY, cutOff: true };
+    assert.deepEqual(parseEntry(formatEntry(marked)), marked);
+    const record = JSON.parse(formatEntry(ENTRY));
+    assert.equal('cutOff' in record, false);
+    for (const cutOff of [false, 'true', 1, {}]) {
+      assert.deepEqual(parseEntry(JSON.stringify({ ...record, cutOff })), ENTRY, JSON.stringify(cutOff));
     }
   });
 

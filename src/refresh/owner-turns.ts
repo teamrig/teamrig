@@ -21,8 +21,24 @@ export const OWNER_TURNS_MAX = 40;
 /** A prompt typed this many times or more, word for word, is a scheduled or pasted check, not something the owner said. */
 const REPEATED_AT = 3;
 
-/** Prompts teamrig types into a session themselves: never the owner's. */
-const MACHINE_PREFIXES: readonly string[] = ['<', '/', 'You were started fresh after your context refresh', 'New work was handed to you while this tab was idle'];
+/**
+ * How the prompts open that teamrig types into a session itself: never the owner's. The spec feeds the real builders'
+ * output through, so a reworded prompt fails it.
+ */
+const MACHINE_PREFIXES: readonly string[] = [
+  '<',
+  '/',
+  'You were started fresh after your context refresh',
+  'New work was handed to you while this tab was idle',
+  'Urgent lines were posted for you while',
+  'Posted for you while you were closed, in your inbox: ',
+  'Your last turn ended on an API error (',
+  'Your last turn ended on Login expired at ',
+  'Your last turn stopped on the usage limit (',
+  'The computer restarted (an update or a shutdown) and this session was restored',
+  "This session's AI CLI ended without exiting (",
+  "This session's tab was closed while it still had work and was reopened by",
+];
 /** Tools whose call writes a file by its `file_path`. */
 const FILE_WRITERS: ReadonlySet<string> = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 /** Tools whose call schedules its `prompt` to be typed later. */
@@ -41,7 +57,7 @@ function typedTextOf(input: InputEntry): string | undefined {
 }
 
 /** The host marks this input as a turn nobody typed: meta, a compaction's summary, a helper's, a tool's answer, scheduled, a notification or a peer's. */
-function machineInput(input: InputEntry): boolean {
+export function machineInput(input: InputEntry): boolean {
   if (input.meta || input.continuation || input.thread === 'helper' || input.fromTool) {
     return true;
   }

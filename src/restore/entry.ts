@@ -4,8 +4,10 @@ import { ID_PATTERN } from '../core/ids.ts';
 import { parseObject } from '../core/jsonl.ts';
 import { MS_PER_MINUTE } from '../core/time.ts';
 import { hostModesField, type HostModes } from '../open/host-modes.ts';
-import type { ModesOnResume } from '../ports/host/index.ts';
+import { isTurnFailure, type ModesOnResume, type TurnFailure } from '../ports/host/index.ts';
+import { owesApiRetry } from './api-error.ts';
 import { holdsLimitStop } from './limit-resume.ts';
+import { errorNameOf } from './turn-error.ts';
 
 /**
  * A Claude Code session as the restore after a reboot sees it: where it runs and what it was doing at its
@@ -59,6 +61,13 @@ export interface RestoreEntry {
    */
   readonly apiError?: ApiErrorState | undefined;
   /**
+   * A turn failed and none has ended well since, so a cut-off note (src/restore/cut-off-note.ts) may be there for the
+   * next good turn end to remove. Apart from `apiError`, as a start after a restore drops that one while the note
+   * stays. Optional, as an entry written before it has none; an older teamrig that rewrites the entry drops it, which
+   * only leaves the note behind.
+   */
+  readonly cutOff?: true | undefined;
+  /**
    * The shipped host the session ran in, as `--host` names it; left out for the default host, so an entry reads the
    * same to a teamrig that keeps no host (as `SessionRecord.host`). A restore reopens the session in that host (T5059).
    */
@@ -82,6 +91,11 @@ export interface RestoreEntry {
 export interface ApiErrorState {
   /** The error Claude Code named (src/restore/turn-error.ts); undefined when neither the payload nor the transcript named one. */
   readonly code: string | undefined;
+  /**
+   * Why the latest failed turn failed, as the host's adapter sorts its code. Optional, as an entry written before it
+   * has none: read it through `failureOf` (src/restore/failure-class.ts).
+   */
+  readonly failure?: TurnFailure | undefined;
   /** When the latest failed turn ended. */
   readonly failedAt: number;
   /** The retries sent since the last good turn: a retry that fails again keeps the count, so the limit holds. */
@@ -100,14 +114,14 @@ export const TOOL_END_WRITE_MS = 5 * MS_PER_MINUTE;
 /**
  * A hook event, as the tracker reads it. A tool's end (`tool`) in the main thread says the session is in a turn; a
  * helper's says only that its hooks run. A turn that failed (`error`) carries the API error it ended on
- * (src/restore/turn-error.ts); undefined when neither the payload nor the transcript names one.
+ * (src/restore/turn-error.ts), undefined when neither the payload nor the transcript names one, and its class.
  */
 export type TrackEvent =
   | { readonly kind: 'start' }
   | { readonly kind: 'working'; readonly by?: PromptBy }
   | { readonly kind: 'tool'; readonly mainThread: boolean }
   | { readonly kind: 'ready' }
-  | { readonly kind: 'error'; readonly code: string | undefined }
+  | { readonly kind: 'error'; readonly code: string | undefined; readonly failure?: TurnFailure | undefined }
   | { readonly kind: 'end'; readonly reason: string | undefined };
 
 /** Who submitted a prompt: teamrig, by the mark it set (src/restore/prompt-marks.ts), or the owner. */
@@ -166,6 +180,11 @@ function withApiError(entry: RestoreEntry, apiError: ApiErrorState | undefined):
   return apiError === undefined ? entry : { ...entry, apiError };
 }
 
+/** The mark of a failed turn no good one followed, left out when there is none. */
+function cutOffMark(marked: boolean): Pick<RestoreEntry, 'cutOff'> {
+  return marked ? { cutOff: true } : {};
+}
+
 /** `entry` with who prompted in it last and when the owner did, each left out when it is not known. */
 function withPrompts(entry: RestoreEntry, ownerPromptAt: number | undefined, lastPromptByKit: boolean | undefined): RestoreEntry {
   return { ...entry, ...(ownerPromptAt === undefined ? {} : { ownerPromptAt }), ...(lastPromptByKit === undefined ? {} : { lastPromptByKit }) };
@@ -186,8 +205,9 @@ function promptedBy(existing: RestoreEntry | undefined, by: PromptBy | undefined
  * helper's runs on past its turn's end, and keeps the state), and either writes only once
  * `TOOL_END_WRITE_MS` passed since the entry's last write.
  *
- * A failed turn records its error and keeps the retry count; a good turn end or a start clears both. A prompt keeps
- * them, since a retry's own prompt starts the turn that may fail again.
+ * A failed turn records its error and keeps the retry count; a good turn end clears both, and so does a start with
+ * nothing left to send the turn on. A prompt keeps them, since a retry's own prompt starts the turn that may fail again.
+ * Its `cutOff` mark stays through every start too: only a good turn end clears it.
  *
  * A prompt whose submitter is known stamps who prompted (#921): the owner's moves `ownerPromptAt`, and
  * `lastPromptByKit` says whether teamrig's started the turn. Every other event keeps both, a start too: a resumed
@@ -223,6 +243,7 @@ export function applyEvent(existing: RestoreEntry | undefined, event: TrackEvent
     endReason: undefined,
     ...hostOf(facts.host ?? existing?.host),
     ...entryModes(eventModes(existing, event, facts)),
+    ...cutOffMark(existing?.cutOff === true && event.kind !== 'ready'),
   }, prompts.ownerPromptAt, prompts.lastPromptByKit);
   const kept = existing?.apiError;
   switch (event.kind) {
@@ -230,9 +251,10 @@ export function applyEvent(existing: RestoreEntry | undefined, event: TrackEvent
       return { kind: 'write', entry: withApiError({ ...base, endedAt: facts.at, endReason: event.reason ?? OTHER_END }, kept) };
     case 'start': {
       const started: RestoreEntry = { ...base, state: 'ready', restoreAttempts: 0, restoredAt: undefined };
-      // A tab reopened while its last turn waits on the usage limit keeps that stop, so the wake check still sends
-      // the turn on at the reset: no turn can pass before it (T6924).
-      return { kind: 'write', entry: existing !== undefined && holdsLimitStop(existing) ? withApiError({ ...started, state: 'error' }, kept) : started };
+      // A tab reopened while its failed turn waits for the usage limit's reset (T6924) or for its next retry keeps the
+      // error, so the wake check still sends the turn on.
+      const waits = existing !== undefined && (holdsLimitStop(existing) || owesApiRetry(existing, facts.at));
+      return { kind: 'write', entry: waits ? withApiError({ ...started, state: 'error' }, kept) : started };
     }
     case 'tool':
       return { kind: 'write', entry: withApiError(event.mainThread ? { ...base, state: 'working' } : base, kept) };
@@ -241,8 +263,15 @@ export function applyEvent(existing: RestoreEntry | undefined, event: TrackEvent
     case 'ready':
       return { kind: 'write', entry: { ...base, state: 'ready' } };
     case 'error': {
-      const apiError: ApiErrorState = { code: event.code, failedAt: facts.at, retries: kept?.retries ?? 0, retriedAt: kept?.retriedAt };
-      return { kind: 'write', entry: { ...base, state: 'error', apiError } };
+      const { code, failure } = event;
+      const apiError: ApiErrorState = {
+        code,
+        ...(failure === undefined ? {} : { failure }),
+        failedAt: facts.at,
+        retries: kept?.retries ?? 0,
+        retriedAt: kept?.retriedAt,
+      };
+      return { kind: 'write', entry: { ...base, state: 'error', apiError, cutOff: true } };
     }
   }
 }
@@ -275,7 +304,14 @@ export function entryRecord(entry: RestoreEntry): EntryFields {
     endReason: entry.endReason,
     host: entry.host,
     modes: entry.modes,
-    apiError: apiError === undefined ? undefined : { code: apiError.code, failedAt: isoOf(apiError.failedAt), retries: apiError.retries, retriedAt: isoOf(apiError.retriedAt) },
+    apiError: apiError === undefined ? undefined : {
+      code: apiError.code,
+      failure: apiError.failure,
+      failedAt: isoOf(apiError.failedAt),
+      retries: apiError.retries,
+      retriedAt: isoOf(apiError.retriedAt),
+    },
+    cutOff: entry.cutOff,
     ownerPromptAt: isoOf(entry.ownerPromptAt),
     lastPromptByKit: entry.lastPromptByKit,
   };
@@ -311,7 +347,8 @@ function activityOf(text: string | undefined): ActivityState | undefined {
 
 /**
  * The failed turn's state a file holds; undefined when there is none or it is damaged. A damaged one never skips the
- * entry, which the restore after a reboot needs: it only loses the retry count.
+ * entry, which the restore after a reboot needs: it only loses the retry count. A class this teamrig does not know, as
+ * a later one may write, loses the class alone, and a code that is no plain word (`errorNameOf`) loses the code alone.
  */
 function apiErrorOf(value: unknown): ApiErrorState | undefined {
   if (!isRecord(value)) {
@@ -324,7 +361,8 @@ function apiErrorOf(value: unknown): ApiErrorState | undefined {
   if ((value['code'] !== undefined && code === undefined) || failedAt === undefined || failedAt === null || retriedAt === null || !isNonNegativeInteger(retries)) {
     return undefined;
   }
-  return { code, failedAt, retries, retriedAt };
+  const failure = value['failure'];
+  return { code: errorNameOf(code), ...(isTurnFailure(failure) ? { failure } : {}), failedAt, retries, retriedAt };
 }
 
 /** An entry file's text; undefined when it is damaged or of another shape, which the restore then skips. */
@@ -389,6 +427,7 @@ export function entryOfRecord(record: JsonRecord): RestoreEntry | undefined {
     ...hostOf(host),
     // A damaged one costs only the modes: the restore after a reboot still needs the entry.
     ...entryModes(hostModesField(record['modes'])),
+    ...cutOffMark(record['cutOff'] === true),
   };
   // A damaged prompt stamp never skips the entry, which the restore needs: it reads as no stamp.
   const ownerPromptAt = instantField(record, 'ownerPromptAt') ?? undefined;

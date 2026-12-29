@@ -1,6 +1,8 @@
 import { MS_PER_MINUTE } from '../core/time.ts';
 import type { RateLimits, RateWindow } from '../ports/host/index.ts';
+import { UNNAMED_ERROR } from './api-error.ts';
 import type { RestoreEntry } from './entry.ts';
+import { failureOf } from './failure-class.ts';
 import type { RestoreRegistry } from './registry.ts';
 
 /**
@@ -8,12 +10,6 @@ import type { RestoreRegistry } from './registry.ts';
  * window resets, so the wake check holds the tab until then and sends the turn on once, just after the reset. A turn
  * that fails on the limit again (the other window was the one full) is a new stop and waits for its own reset.
  */
-
-/**
- * The stop codes of a usage limit, as the host's stop-failed event names them: Claude Code's `rate_limit` covers both
- * the five-hour and the weekly window of a claude.ai plan.
- */
-export const USAGE_LIMIT_ERRORS: ReadonlySet<string> = new Set(['rate_limit']);
 
 /** How long after the window's reset the turn is sent, so the host's clock and the plan's agree it has passed. */
 export const LIMIT_RESUME_MARGIN_MS = MS_PER_MINUTE;
@@ -58,7 +54,7 @@ export function limitResetOf(limits: RateLimits | null | undefined, failedAt: nu
  */
 export function holdsLimitStop(entry: RestoreEntry): boolean {
   const { apiError } = entry;
-  if (entry.state !== 'error' || apiError === undefined || apiError.code === undefined || !USAGE_LIMIT_ERRORS.has(apiError.code)) {
+  if (entry.state !== 'error' || apiError === undefined || failureOf(apiError) !== 'usage-limit') {
     return false;
   }
   return apiError.retriedAt === undefined || apiError.retriedAt < apiError.failedAt;
@@ -71,7 +67,7 @@ export function holdsLimitStop(entry: RestoreEntry): boolean {
  */
 export function decideLimitResume(entry: RestoreEntry | undefined, limits: RateLimits | null | undefined, now: number): LimitResume {
   const apiError = entry?.apiError;
-  if (entry === undefined || apiError === undefined || apiError.code === undefined || entry.endedAt !== undefined || !holdsLimitStop(entry)) {
+  if (entry === undefined || apiError === undefined || entry.endedAt !== undefined || !holdsLimitStop(entry)) {
     return NONE;
   }
   const { code, failedAt } = apiError;
@@ -80,7 +76,7 @@ export function decideLimitResume(entry: RestoreEntry | undefined, limits: RateL
   if (now < at) {
     return { kind: 'later', at };
   }
-  return { kind: 'resume', code, failedAt, resetAt, entry: { ...entry, apiError: { ...apiError, retriedAt: now } } };
+  return { kind: 'resume', code: code ?? UNNAMED_ERROR, failedAt, resetAt, entry: { ...entry, apiError: { ...apiError, retriedAt: now } } };
 }
 
 /**

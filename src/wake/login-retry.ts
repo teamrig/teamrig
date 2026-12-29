@@ -1,5 +1,7 @@
 import { KIT_NAME } from '../core/home.ts';
 import type { TimeZone } from '../core/zone.ts';
+import type { CutOffNote } from '../restore/cut-off-note.ts';
+import { cutOffWords } from '../restore/cut-off-words.ts';
 import type { LoginRetryWhy } from '../restore/login.ts';
 import { costText, type WakeCost } from './decide.ts';
 
@@ -15,12 +17,14 @@ const SIGN: Readonly<Record<LoginRetryWhy, string>> = {
 };
 
 /**
- * The prompt that sends a stuck tab on: when its turn failed on the team's clock, the sign, and what it costs. A turn a
- * wake had started failed before its work block began, so the prompt names the start too.
+ * The prompt that sends a stuck tab on: when its turn failed on the team's clock, the sign, what the turn left by its
+ * cut-off note (`note`), and what it costs. A turn a wake had started failed before its work block began, so the prompt
+ * names the start too.
  */
-export function loginRetryPrompt(session: string, failAt: number, why: LoginRetryWhy, cost: WakeCost, zone: TimeZone): string {
+export function loginRetryPrompt(session: string, failAt: number, why: LoginRetryWhy, cost: WakeCost, zone: TimeZone, note: CutOffNote | undefined): string {
   return (
     `Your last turn ended on Login expired at ${zone.clock(new Date(failAt))}; ${SIGN[why]}. ` +
+    `${cutOffWords(note)} ` +
     `Go on with that turn's work (if a wake started it: \`${KIT_NAME} start --session ${session}\`). ` +
     `This retry costs ${costText(cost)}.`
   );

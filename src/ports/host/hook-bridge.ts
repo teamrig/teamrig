@@ -1,6 +1,7 @@
 import type { JsonRecord } from '../../core/guards.ts';
 import type { ObservedPermission } from './permission-mode.ts';
 import type { ToolAnswer, ToolCall } from './tool-call.ts';
+import type { TurnFailure } from './turn-failure.ts';
 
 /**
  * The moments of a session a host may call teamrig at, under teamrig's own names. A host maps each of its hook
@@ -198,6 +199,17 @@ export interface HookBridge {
    * session's next prompt reply (T5583). Optional: left out, `reply`.
    */
   readonly toolEndText?: 'reply' | 'next-prompt' | undefined;
+  /**
+   * The class of the error a failed turn ended on (`HookEvent.error`, or the failed reply's in the transcript), which
+   * decides whether and when the turn is sent again (T8061). Optional: left out, every failure is `unnamed`.
+   */
+  turnFailureOf?(error: string | undefined): TurnFailure;
+  /**
+   * The host's own names of its built-in tools. A cut-off note names the tool of a call a failed turn left open only
+   * when it is one of these, as any other name, an MCP server's included, is text others chose (T8061). Optional: left
+   * out, no tool is named.
+   */
+  readonly builtInTools?: ReadonlySet<string> | undefined;
 }
 
 /** What process starts a hook (`HookBridge.hookParent`). */

@@ -30,6 +30,8 @@ import type { RefreshState, RestartRequest } from '../refresh/state.ts';
 import { RefreshStore } from '../refresh/store.ts';
 import { formatLoginMarker, LOGIN_PROBE_STALE_MS, LOGIN_RETRY_GAP_MS, loginMarkerPath, parseLoginMarker, type LoginMarker } from '../restore/login.ts';
 import { dayProbePath, formatDayProbe, parseDayProbe, type DayProbe } from '../restore/day-probe.ts';
+import { formatCutOffNote, type CutOffNote } from '../restore/cut-off-note.ts';
+import { cutOffWords } from '../restore/cut-off-words.ts';
 import type { RestoreEntry } from '../restore/entry.ts';
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir, sessionFileIn } from '../restore/registry.ts';
 import { HOLDING_BUDGET, holdAlpha, meterDearDay, meterToday, stopTheWeek, storeTaskSpend } from '../testing/budget-hold.ts';
@@ -57,6 +59,7 @@ const WAKE_LOG = join(TEAM_HOME, 'state', 'wakes.jsonl');
 const ALPHA_LOCK = join(TEAM_HOME, 'state', 'wake', 'alpha.lock');
 const ASKS = join(TEAM_HOME, 'state', 'wake-asks');
 const RESTART_LOG = join(TEAM_HOME, 'state', 'refresh', 'restarts.jsonl');
+const NOTE_FILE = join(TEAM_HOME, 'handover', 'alpha', 'alpha.cut-off.json');
 /** What a waiting tab of the session watches: the register, and the session's asks folder. */
 const watchOf = (id = 'alpha'): readonly string[] => [EVENTS_PATH, join(ASKS, id)];
 
@@ -1803,7 +1806,7 @@ function retryAnswer(session: string, sign: string): unknown {
     kind: 'wake',
     ids: [],
     text:
-      `Your last turn ended on Login expired at 09:30 UTC; ${sign}. ` +
+      `Your last turn ended on Login expired at 09:30 UTC; ${sign}. ${cutOffWords(undefined)} ` +
       `Go on with that turn's work (if a wake started it: \`teamrig start --session ${session}\`). This retry costs at least about 210k W for the first call, cold; whole turns usually cost more.`,
     toast: `teamrig retried this tab's turn that ended on Login expired: ${sign} (at least about 210k W for the first call, cold; whole turns usually cost more)`,
   };
@@ -1915,13 +1918,28 @@ async function restoreApiLines(kit: CliHarness): Promise<string[]> {
     .map((line) => line.slice(line.indexOf(' ') + 1));
 }
 
-/** Alpha's retry `n` after its turn ended on `code` at `failedAt` (UTC), the cost a cold turn's. */
-function apiRetryAnswer(code: string, n: number, failedAt: string): unknown {
+/** Alpha's cut-off note, of conversation `hostSession`: its turn failed with a Bash call's outcome open. */
+async function leaveCutOffNote(kit: CliHarness, hostSession: string): Promise<CutOffNote> {
+  const note: CutOffNote = {
+    hostSession,
+    at: kit.clock.now(),
+    failure: 'transient',
+    retries: 0,
+    turn: { state: 'call-open', tool: 'Bash' },
+    phase: 'none',
+    tasks: ['T7'],
+  };
+  await kit.files.write(NOTE_FILE, formatCutOffNote(note));
+  return note;
+}
+
+/** Alpha's retry `n` after its turn ended on `code` at `failedAt` (UTC), by the cut-off note it goes by, the cost a cold turn's. */
+function apiRetryAnswer(code: string, n: number, failedAt: string, note?: CutOffNote): unknown {
   return {
     kind: 'wake',
     ids: [],
     text:
-      `Your last turn ended on an API error (${code}) at ${failedAt} UTC; retry ${n} of 3. ` +
+      `Your last turn ended on an API error (${code}) at ${failedAt} UTC; retry ${n} of 3. ${cutOffWords(note)} ` +
       "Go on with that turn's work (if a wake started it: `teamrig start --session alpha`). This retry costs at least about 210k W for the first call, cold; whole turns usually cost more.",
     toast: `teamrig retried this tab's turn that ended on an API error (${code}), ${n} of 3 (at least about 210k W for the first call, cold; whole turns usually cost more)`,
   };
@@ -1940,6 +1958,30 @@ describe('hook wake-check API error retry', () => {
     assert.deepEqual(await restoreApiLines(kit), [`api-error: retried app/alpha (${ALPHA_TAB}), its turn ended on server_error; retry 1 of 3`]);
     assert.deepEqual((await alphaEntryOf(kit))?.apiError, { code: 'server_error', failedAt, retries: 1, retriedAt: now });
     assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: now + 5 * MINUTE });
+  });
+
+  it("says what the turn left by the tab's own cut-off note", async () => {
+    const kit = await teamWithAlphaTab();
+    await failedTab(kit, kit.clock.now(), 'server_error');
+    const note = await leaveCutOffNote(kit, ALPHA_TAB);
+    kit.clock.advance(MINUTE);
+    const answer = answerOf(await checkTab(kit, ALPHA_TAB));
+    assert.deepEqual(answer, apiRetryAnswer('server_error', 1, '10:00', note));
+    assert.match(JSON.stringify(answer), /The outcome of a Bash call is unknown: .* In progress when it was cut off: T7\./);
+  });
+
+  it("takes the outcome for unknown when the note is another conversation's, or cannot be read", async () => {
+    const other = await teamWithAlphaTab();
+    await failedTab(other, other.clock.now(), 'server_error');
+    await leaveCutOffNote(other, OTHER_TAB);
+    other.clock.advance(MINUTE);
+    assert.deepEqual(answerOf(await checkTab(other, ALPHA_TAB)), apiRetryAnswer('server_error', 1, '10:00'));
+
+    const torn = await teamWithAlphaTab();
+    await failedTab(torn, torn.clock.now(), 'server_error');
+    await torn.files.write(NOTE_FILE, '{"at":');
+    torn.clock.advance(MINUTE);
+    assert.deepEqual(answerOf(await checkTab(torn, ALPHA_TAB)), apiRetryAnswer('server_error', 1, '10:00'));
   });
 
   it('leaves a tab after its last retry', async () => {
@@ -1997,7 +2039,7 @@ function limitResumeAnswer(failedAt: string, reset: string): unknown {
     kind: 'wake',
     ids: [],
     text:
-      `Your last turn stopped on the usage limit (rate_limit) at ${failedAt} UTC, and ${reset}. ` +
+      `Your last turn stopped on the usage limit (rate_limit) at ${failedAt} UTC, and ${reset}. ${cutOffWords(undefined)} ` +
       'First re-check what that turn left running: if this tab was reopened since (a restart or a crash), its background jobs, monitors and wake-ups are gone. ' +
       `Then go on with that turn's work (if a wake started it: \`teamrig start --session alpha\`). This resume costs ${cost}.`,
     toast: `teamrig resumed this tab's turn that stopped on the usage limit (rate_limit) (${cost})`,

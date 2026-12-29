@@ -114,6 +114,16 @@ The injected context holds:
    the inbox lines the old session marked read after its handover was written, which the handover may not hold (the
    newest 10, each cut to 500 characters, with the inbox file named for older ones). After a `/clear`, `hook refresh-wake` then starts a turn by itself that tells the session to read that
    handover and carry on, so it does not sit idle until someone types.
+
+   A fresh start before the handover asked for was finished, as after a turn that failed while writing it, gets `You
+   were started fresh before your handover was finished: read <path> first, but it may be old or partly edited`
+   instead, when that file is there; the ask stays open, since that start was not the refresh.
+
+   With refresh on or off, a start after a turn that an API error cut off also gets one line on what that turn left:
+   `The last turn of this conversation was cut off by an error at <time>.` at a resume, a compaction or any other
+   start of the same conversation, or `The last turn of your conversation before this one was cut off ...`, once, at a
+   start that clears the conversation or in a new process. The line goes on with the outcome of its tool calls, what to check before a push, merge, post or
+   delete, and its tasks in progress. A fork, or another conversation resumed, gets no such line.
 7. **Live tasks**: at that fresh start after a refresh, and at every start after a compaction (Claude Code's
    `/compact` or its automatic one), what `teamrig start` prints first, then the session's active tasks as the
    register holds them at that start, right after the handover pointer. A handover and a compaction summary are
@@ -1861,7 +1871,7 @@ sent on at a sign the login works. Once a tab's answer shows the login works aga
 seconds apart; while the login is still expired but the stored credentials changed after its last failure, one tab
 tests them and the others wait for its answer, or 5 minutes. A test that fails again moves the last failure past the
 change, so nothing retries until the credentials change again, and a tab is retried at most once per sign. The prompt
-names when its turn failed and the sign, and asks it to go on with that turn's work; its budget does not hold it,
+names when its turn failed, the sign and what that turn left (its [cut-off note](#the-cut-off-note)), and asks it to go on with that turn's work; its budget does not hold it,
 since the turn was spent on before it failed. The wake log marks the wake with `retry`, and `restore/restore.log`
 gets `login: retried <team>/<session> (<tab>), the login works again` (or `, which tests the renewed login`). Handed
 work can still wake a stuck tab while the login is expired: that turn fails at once on `Login expired`.
@@ -1869,11 +1879,16 @@ work can still wake a stuck tab while the login is expired: that turn fails at o
 A tab whose last turn ended on an API error a later try may not meet comes next: `server_error` (Claude Code's name
 for a 5xx answer, no answer in time, or a network failure) or `overloaded`. Claude Code already retried the request
 within the turn, so the check waits 1 minute after the failure before it sends the turn on, then 5 and 15 minutes
-after the last retry (or a later failure), 3 retries in all. The tab's restore entry counts them, and its next good
-turn or fresh start clears the count. An expired login and every other error are not retried this way. The
-prompt names the error, when the turn failed and which retry it is; its budget does not hold it, and handed work
+after the last retry (or a later failure), 3 retries in all. A turn whose error has no name teamrig knows is sent on
+once, after 5 minutes (a name that is not one plain word of at most 64 characters is dropped, and the error reads
+`unnamed`), and one whose answer passed its length limit (`max_output_tokens`) once, after 1 minute. The
+tab's restore entry counts the retries, and its next good turn clears the count. A tab closed and reopened between two
+retries keeps the ones it has left, up to 6 hours after the failure; one that `teamrig restore run` reopens gets its
+continue prompt instead. An expired login and every other error are not retried this way. The
+prompt names the error, when the turn failed, which retry it is and what the turn left (its [cut-off
+note](#the-cut-off-note)); its budget does not hold it, and handed work
 wakes the tab at the check after it. The wake log marks the wake with `retry: api`, and `restore/restore.log` gets
-`api-error: retried <team>/<session> (<tab>), its turn ended on <error>; retry <n> of 3`.
+`api-error: retried <team>/<session> (<tab>), its turn ended on <error>; retry <n> of <limit>`.
 
 A tab whose last turn stopped on the plan's usage limit (`rate_limit`, the five-hour or the weekly window) comes next.
 No try passes before the limit resets, so the check holds the tab until a minute after the reset: nothing else wakes
@@ -1881,7 +1896,7 @@ it meanwhile, not handed work, urgent lines, the day's start or a poke. The rese
 line reading of the plan's windows (`budget.statusSnapshotDir`): the latest window read full, else the earliest still
 to reset, since a reading taken before the stop may not show the window full yet; with no reading that resets after
 the stop, the check tries an hour after it. The turn is sent on once per stop; a turn that stops on the limit again
-(the other window was the full one) waits for its own reset. The wake log marks the wake with `retry: limit`, and
+(the other window was the full one) waits for its own reset. Its prompt says what the turn left too. The wake log marks the wake with `retry: limit`, and
 `restore/restore.log` gets `usage-limit: resumed <team>/<session> (<tab>), its turn ended on rate_limit`.
 
 ### Urgent lines
@@ -2365,10 +2380,13 @@ that turn, never the session's own file. The [wake check](#the-mod-the-wake-on-u
 turn on once the login works, and the first reply after a day-start probe's claim (an answered turn end, or a tool
 the probe's own tab runs) releases that probe, logged as `day-probe: released`.
 
-A turn that ended on any API error keeps it in the session's file (`apiError`: the error, when, and the wake check's
-retries since the last good turn), which a good turn end or a fresh start clears. When a turn fails again on
-`server_error` or `overloaded` after the wake check's third retry, the hook logs `api-error: gave up on <tab>: its
-turn ended on <error> after 3 retries`, and the tab waits for you.
+A turn that ended on any API error keeps it in the session's file (`apiError`: the error, its class, when, and the wake
+check's retries since the last good turn), which a good turn end clears, and so does a start with no retry left to
+wait for. When a turn fails again after the last retry its error's class gets (3 for `server_error` or `overloaded`),
+the hook logs `api-error: gave up on <tab>: its turn ended on <error> after 3 retries`, and the tab waits for you; an
+error no retry cures logs its line at the first failure.
+
+In a team, the failed turn also leaves [a cut-off note](#the-cut-off-note).
 
 At a session start the hook also keeps the launchers current after a plugin update. `<home>/bin/launchers.json`
 names the newest plugin version that refreshed them; a start reads it once and goes on only when it runs a newer
@@ -2409,6 +2427,21 @@ logs `login: paged the owner through <team>'s alerts.<key>`; a failed one logs `
 (<problem>); the next failure pages` and gives the claim back, so the next tab to fail pages. The log never holds the
 URL or the file's path. With no team naming a webhook, nothing pages. Check it with `teamrig page test`, which posts
 one line marked TEST; `teamrig doctor` flags a webhook that gives no URL (`page-webhook`).
+
+### The cut-off note
+
+In a team, a turn that an API error cut off leaves a note beside the session's handover,
+`<home>/teams/<team>/handover/<id>/<id>.cut-off.json`: the conversation, when, the error's class, the retries sent
+before it, how far a context refresh was (`none`, `asked` or `ready`), the session's tasks in progress, and what the
+turn had done by its transcript: `no-call` (no tool call seen), `call-done` (every call seen has its result) or
+`call-open` (a call has none, named only when it is one of the host's own tools, or the transcript cannot tell). A
+failed retry keeps the worse state of the two. A note that cannot be written keeps nothing else from its update.
+
+teamrig never runs a cut-off call again itself; the note only tells the session what it cannot take for granted. Its
+words are in each prompt that sends the turn on (after an expired login, an API error or the usage limit), in the
+continue prompt of `teamrig restore run` and in the [note at a start](#session-start). With no note to read,
+those prompts say the outcome is unknown, never that nothing ran. The next good turn end of the same conversation
+removes the note; a cleared conversation or a new process takes it over, says it once and removes it.
 
 ## Every event: tab status
 

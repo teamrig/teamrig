@@ -7,6 +7,7 @@ import { MeetingSchedule } from '../meeting/schedule.ts';
 import { HOOKS_ONLY_HOST, hostTelling, NO_SESSION_HOST } from '../testing/host.ts';
 import type { PromptOrigin, RestartRequest } from '../refresh/state.ts';
 import { RefreshStore } from '../refresh/store.ts';
+import { formatCutOffNote, type CutOffNote } from '../restore/cut-off-note.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
 import { storeTaskSpend } from '../testing/budget-hold.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
@@ -1218,6 +1219,98 @@ describe('runCli: context refresh', () => {
     const text = contextOf(await kit.run(['hook', 'session-start'], { ...AS_ALPHA, stdin: startPayload('clear'), files }));
     assert.match(text, /^# Team rules \(teamrig core\)/);
     assert.ok(text.includes('teamrig could not check for a refresh handover (EACCES: simulated); if you wrote one before a /clear, read it first.'));
+  });
+});
+
+describe('runCli: the start note after a turn that was cut off (T8061)', () => {
+  const NOTE_FILE = join(TEAM_HOME, 'handover', 'alpha', 'alpha.cut-off.json');
+  const OLD_CONVERSATION = '9f8e7d6c-1111-2222-3333-444455556666';
+  const OWN = 'The last turn of this conversation was cut off by an error at 2030-01-08 10:00 UTC. ';
+  const BEFORE = 'The last turn of your conversation before this one was cut off by an error at 2030-01-08 10:00 UTC. ';
+  const UNFINISHED = `You were started fresh before your handover was finished: read ${HANDOVER('alpha')} first, but it may be old or partly edited`;
+
+  /** alpha's cut-off note, of a turn that failed in `hostSession` with a Bash call open. */
+  async function cutOff(kit: CliHarness, hostSession: string): Promise<void> {
+    const note: CutOffNote = {
+      hostSession,
+      at: Date.parse('2030-01-08T10:00:00Z'),
+      failure: 'transient',
+      retries: 3,
+      turn: { state: 'call-open', tool: 'Bash' },
+      phase: 'none',
+      tasks: ['T12'],
+    };
+    await kit.files.write(NOTE_FILE, formatCutOffNote(note));
+  }
+
+  async function startedAt(kit: CliHarness, source: string): Promise<string> {
+    return contextOf(await kit.run(['hook', 'session-start'], { ...AS_ALPHA, stdin: startPayload(source) }));
+  }
+
+  it('tells the same conversation at each start what its cut-off turn left, and keeps the note for its next good turn end', async () => {
+    const kit = new CliHarness();
+    await cutOff(kit, CLAUDE_SESSION);
+    for (const source of ['resume', 'compact']) {
+      const text = await startedAt(kit, source);
+      assert.ok(text.includes(`${OWN}The outcome of a Bash call is unknown: check what it changed before you run it again.`), source);
+      assert.ok(text.includes('In progress when it was cut off: T12.'), source);
+    }
+    assert.notEqual(await kit.files.read(NOTE_FILE), undefined);
+  });
+
+  it('tells a fresh start of the conversation before it, once, with the refresh feature off too', async () => {
+    for (const config of [TEAM, { ...TEAM, refresh: { enabled: false } }]) {
+      for (const source of ['clear', 'startup']) {
+        const kit = new CliHarness(config);
+        await cutOff(kit, OLD_CONVERSATION);
+        assert.ok((await startedAt(kit, source)).includes(BEFORE), source);
+        assert.equal(await kit.files.read(NOTE_FILE), undefined, source);
+        assert.ok(!(await startedAt(kit, source)).includes('was cut off by an error'), `${source}: once`);
+      }
+    }
+  });
+
+  it('says nothing to a fork, or to another conversation resumed, and leaves the note', async () => {
+    const kit = new CliHarness();
+    await cutOff(kit, OLD_CONVERSATION);
+    for (const source of ['fork', 'resume', 'compact']) {
+      assert.ok(!(await startedAt(kit, source)).includes('was cut off by an error'), source);
+    }
+    assert.notEqual(await kit.files.read(NOTE_FILE), undefined);
+  });
+
+  it('starts with its rules and no line on the cut-off turn when the note cannot be read', async () => {
+    const kit = new CliHarness();
+    await cutOff(kit, CLAUDE_SESSION);
+    const files = new FaultyFiles(kit.files).fail('read', NOTE_FILE, systemError('EACCES'));
+    const text = contextOf(await kit.run(['hook', 'session-start'], { ...AS_ALPHA, stdin: startPayload('resume'), files }));
+    assert.match(text, /^# Team rules \(teamrig core\)/);
+    assert.ok(!text.includes('was cut off by an error'), text);
+    assert.ok(!text.includes('could not check for a refresh handover'), text);
+  });
+
+  it('still tells a fresh start of the cut-off turn when the note cannot be removed', async () => {
+    const kit = new CliHarness();
+    await cutOff(kit, OLD_CONVERSATION);
+    const files = new FaultyFiles(kit.files).fail('remove', NOTE_FILE, systemError('EPERM'));
+    const text = contextOf(await kit.run(['hook', 'session-start'], { ...AS_ALPHA, stdin: startPayload('clear'), files }));
+    assert.ok(text.includes(BEFORE), text);
+    assert.notEqual(await kit.files.read(NOTE_FILE), undefined, 'the note stays for the next fresh start');
+  });
+
+  it('points a fresh start at a handover that was asked for and not finished only when there is a file', async () => {
+    const kit = new CliHarness();
+    await kit.files.write(TRANSCRIPT, transcript(300_000));
+    await finishTask(kit, 'alpha');
+    stopJson(await kit.run(['hook', 'stop'], { ...AS_ALPHA, stdin: stopPayload() }));
+    assert.ok(!(await startedAt(kit, 'clear')).includes('before your handover was finished'), 'no file to point at');
+
+    await kit.files.write(HANDOVER('alpha'), '# alpha\n## State\n- half\n');
+    await cutOff(kit, OLD_CONVERSATION);
+    const text = await startedAt(kit, 'clear');
+    assert.ok(text.includes(UNFINISHED), text);
+    assert.ok(text.includes(BEFORE), 'both lines are given');
+    assert.match((await kit.files.read(STATE('alpha'))) ?? '', /"phase":"asked"/, 'the ask stays open');
   });
 });
 

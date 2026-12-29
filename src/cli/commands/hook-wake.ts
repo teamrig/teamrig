@@ -50,6 +50,7 @@ import { loginRetryPrompt, loginRetryToast } from '../../wake/login-retry.ts';
 import { WakePrompts } from '../../wake/prompts.ts';
 import { logWake, WakeStore } from '../../wake/store.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
+import { cutOffNoteOf } from '../cut-off-read.ts';
 import { teamZone } from '../kit.ts';
 import { startDailyRollup } from '../rollup-start.ts';
 import { startWeekTrim } from '../week-trim-start.ts';
@@ -457,9 +458,9 @@ async function tabRateLimitsOf(runtime: CliRuntime, scope: WakeTarget): Promise<
  * since it sends on a turn that was already running, with nothing written to the wake state and no ask taken, so
  * handed work wakes the tab once that turn ends. The budget does not hold it (the turn was spent on before it failed),
  * and no parked restart can stand in for it: a turn that failed ran no Stop hook to park one. A tab whose turn ended
- * on a transient API error (src/restore/api-error.ts) is retried next, the same way, its retry counted in its restore
- * entry. A tab whose turn stopped on the plan's usage limit (src/restore/limit-resume.ts) is sent on once the limit
- * resets, and until then nothing else wakes it: any turn would fail on the same limit (T6892).
+ * on an API error a retry may cure (src/restore/api-error.ts) is retried next, the same way, its retry counted in its
+ * restore entry. A tab whose turn stopped on the plan's usage limit (src/restore/limit-resume.ts) is sent on once the
+ * limit resets, and until then nothing else wakes it: any turn would fail on the same limit (T6892).
  */
 async function decide(
   runtime: CliRuntime,
@@ -480,7 +481,7 @@ async function decide(
     const registry = new RestoreRegistry(files, restoreSessionsDir(kit.paths.kitHome));
     const api = await claimApiRetry(registry, tab, now);
     if (api.kind === 'retry') {
-      return { kind: 'api', retry: { code: api.code, failAt: api.failedAt, n: api.n } };
+      return { kind: 'api', retry: { code: api.code, failAt: api.failedAt, n: api.n, limit: api.limit } };
     }
     const limit = await claimLimitResume(registry, tab, await tabRateLimitsOf(runtime, scope), now);
     if (limit.kind === 'resume') {
@@ -558,7 +559,7 @@ async function decide(
 
 /**
  * Run by the plugin's mod while its tab is idle at the prompt: whether a turn of the tab that ended on an expired login
- * (src/restore/login.ts) or on a transient API error (src/restore/api-error.ts) should be sent again, logged to the
+ * (src/restore/login.ts) or on another API error (src/restore/api-error.ts) should be sent again, logged to the
  * restore log too, else whether new work handed to the
  * tab's session, or an urgent line posted for it (src/wake/asks.ts), should wake it now (src/wake/decide.ts), else
  * whether the day's start or a burst should (src/wake/day-start.ts). On a
@@ -648,21 +649,21 @@ export async function wakeAnswerOf(runtime: CliRuntime, scope: WakeTarget, cwd: 
   if (verdict.kind === 'login') {
     await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids: [], cost, retry: 'login' });
     await runtime.files.append(login.log, `${new Date(now).toISOString()} ${loginRetryLine(`${kit.paths.team}/${id} (${tab})`, verdict.why)}\n`);
-    const text = loginRetryPrompt(id, verdict.failAt, verdict.why, cost, teamZone(config, runtime));
+    const text = loginRetryPrompt(id, verdict.failAt, verdict.why, cost, teamZone(config, runtime), await cutOffNoteOf(runtime, kit.paths, id, tab));
     return rememberWake(runtime, scope, through, { kind: 'wake', ids: [], text, toast: loginRetryToast(verdict.why, cost) });
   }
   if (verdict.kind === 'api') {
     const { retry } = verdict;
     await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids: [], cost, retry: 'api' });
-    await runtime.files.append(login.log, `${new Date(now).toISOString()} ${apiRetryLine(`${kit.paths.team}/${id} (${tab})`, retry.code, retry.n)}\n`);
-    const text = apiRetryPrompt(id, retry, cost, teamZone(config, runtime));
+    await runtime.files.append(login.log, `${new Date(now).toISOString()} ${apiRetryLine(`${kit.paths.team}/${id} (${tab})`, retry)}\n`);
+    const text = apiRetryPrompt(id, retry, cost, teamZone(config, runtime), await cutOffNoteOf(runtime, kit.paths, id, tab));
     return rememberWake(runtime, scope, through, { kind: 'wake', ids: [], text, toast: apiRetryToast(retry, cost) });
   }
   if (verdict.kind === 'limit') {
     const { resume } = verdict;
     await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids: [], cost, retry: 'limit' });
     await runtime.files.append(login.log, `${new Date(now).toISOString()} ${limitResumeLine(`${kit.paths.team}/${id} (${tab})`, resume.code)}\n`);
-    const text = limitResumePrompt(id, resume, cost, teamZone(config, runtime));
+    const text = limitResumePrompt(id, resume, cost, teamZone(config, runtime), await cutOffNoteOf(runtime, kit.paths, id, tab));
     return rememberWake(runtime, scope, through, { kind: 'wake', ids: [], text, toast: limitResumeToast(resume, cost) });
   }
   if (verdict.kind === 'poke') {

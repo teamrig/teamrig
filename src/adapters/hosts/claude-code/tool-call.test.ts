@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { TOOL_KINDS, type JsonRecord, type ToolCall } from '../../../plugin-api/index.ts';
+import { hookBridge } from './hook-bridge.ts';
 import { toolCallShape } from './tool-call.ts';
 
 function call(name: string, input: JsonRecord, platform: NodeJS.Platform = 'linux'): ToolCall {
@@ -146,6 +147,18 @@ describe("Claude Code's other tools", () => {
   it('are only of kinds the port names', () => {
     for (const name of ['Bash', 'Read', 'Write', 'Grep', 'WebFetch', 'Agent', 'Skill', 'AskUserQuestion', 'CronCreate', 'SendMessage', 'Unknown']) {
       assert.ok(TOOL_KINDS.includes(call(name, {}).kind), name);
+    }
+  });
+});
+
+describe("Claude Code's built-in tools", () => {
+  it('are the tools it reads and the two it reads as `other`, never an MCP tool or a name every object has', () => {
+    const { builtInTools } = hookBridge(toolCallShape('linux'));
+    for (const name of ['Bash', 'Edit', 'Agent', 'AskUserQuestion', 'Monitor', 'Workflow']) {
+      assert.equal(builtInTools?.has(name), true, name);
+    }
+    for (const name of ['mcp__server__tool', 'constructor', 'bash', '']) {
+      assert.equal(builtInTools?.has(name), false, name);
     }
   });
 });

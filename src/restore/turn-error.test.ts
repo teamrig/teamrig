@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
 import { apiErrorLine, promptLine, textLine, transcript } from '../testing/transcript-lines.ts';
-import { turnErrorOf } from './turn-error.ts';
+import { errorNameOf, turnErrorOf } from './turn-error.ts';
 
 const TAB = '0123abcd-0000-4000-8000-00000000000a';
 const reader = shippedTranscripts();
@@ -11,6 +11,20 @@ const reader = shippedTranscripts();
 async function noTail(): Promise<string | undefined> {
   return assert.fail('the event decides; the transcript is not read');
 }
+
+describe('errorNameOf', () => {
+  it('keeps one plain word of up to 64 characters', () => {
+    for (const name of ['server_error', 'overloaded', 'E-42.b', 'x'.repeat(64)]) {
+      assert.equal(errorNameOf(name), name);
+    }
+  });
+
+  it('takes any other text as no name (T8061)', () => {
+    for (const text of [undefined, '', 'x'.repeat(65), 'server_error\n', 'server_error\nsecond line', 'two words', 'a\tb', 'erreur\u00e9']) {
+      assert.equal(errorNameOf(text), undefined, JSON.stringify(text));
+    }
+  });
+});
 
 describe('turnErrorOf', () => {
   it("takes the event's error over the transcript", async () => {
