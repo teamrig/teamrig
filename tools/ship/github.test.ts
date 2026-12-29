@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type Mock, mock, test } from 'node:test';
-import { type CheckOutcome, type Gh, type GhSpawn, type Job, type JobsMemo, type Run, JOBS_REREAD_MS, evaluate, GH_LIMITS, ghWithToken, heldRunsOf, spawnBounded, newestRuns, parseCheckSuites, parseJobs, parseRun, parseRuns, parseStatuses, plannedOut, readChecks, rerunFailedJobs, runIdsOfCheckRuns, settleJobs, UNSTARTED_LAST_RERUN_ATTEMPT, verdictOf } from './github.ts';
+import { type CheckOutcome, type Gh, type GhSpawn, type Job, type JobsMemo, type Run, JOBS_REREAD_MS, evaluate, GH_LIMITS, GITHUB_REFUSAL, ghLimitsOn, ghWithToken, heldRunsOf, spawnBounded, newestRuns, parseCheckSuites, parseJobs, parseRun, parseRuns, parseStatuses, plannedOut, readChecks, rerunFailedJobs, runIdsOfCheckRuns, settleJobs, UNSTARTED_LAST_RERUN_ATTEMPT, verdictOf } from './github.ts';
 
 const TOKEN = ['github', '_pat_', 'secret_value'].join('');
 const REPO = 'Owner/repo';
@@ -44,16 +44,67 @@ test('a bounded child that never answers is killed at its time limit and named s
   const result = spawnBounded(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], process.env, { timeoutMs: 300, maxBuffer: 1024 });
   assert.ok(Date.now() - started < 10_000, 'stopped well before the child would end');
   assert.equal(result.error, 'no answer in 0.3 s, stopped');
+  assert.equal(result.outOfTime, true);
 });
 
 test('a bounded child printing past its buffer is killed and named so', () => {
   const result = spawnBounded(process.execPath, ['-e', 'process.stdout.write("x".repeat(10240))'], process.env, { timeoutMs: 10_000, maxBuffer: 1024 });
   assert.equal(result.error, 'answer over 1024 bytes, stopped');
+  assert.equal(result.outOfTime, undefined);
 });
 
 test('a bounded child within its limits answers as spawned', () => {
   const result = spawnBounded(process.execPath, ['-e', 'process.stdout.write("ok")'], process.env, { timeoutMs: 10_000, maxBuffer: 1024 });
   assert.deepEqual(result, { status: 0, stdout: 'ok', stderr: '' });
+});
+
+test('the host time scale stretches the time a gh call gets, never its buffer', () => {
+  assert.deepEqual(ghLimitsOn({}), GH_LIMITS);
+  assert.deepEqual(ghLimitsOn({ TEAMRIG_TIME_SCALE: '4' }), { ...GH_LIMITS, timeoutMs: 4 * GH_LIMITS.timeoutMs });
+});
+
+/** A gh whose every call is stopped at its time limit, and the calls it got. */
+const slowGh = (): Mock<GhSpawn> => mock.fn<GhSpawn>(() => ({ status: null, stdout: '', stderr: '', error: 'no answer in 120 s, stopped', outOfTime: true }));
+
+test('a gh read stopped at its time limit is run once more, and its answer then counts', () => {
+  const spawn = slowGh();
+  spawn.mock.mockImplementationOnce(() => ({ status: 0, stdout: '[]', stderr: '' }), 1);
+  assert.equal(ghWithToken(TOKEN, spawn)(['api', 'repos/x/y/pulls?state=open']), '[]');
+  assert.equal(spawn.mock.callCount(), 2);
+});
+
+test('a gh read stopped at its time limit twice says so', () => {
+  for (const args of [['api', 'repos/x/y/pulls'], ['api', 'repos/x/y/pulls', '--jq', '.[]'], ['api', 'search/issues', '-X', 'GET', '-f', 'q=x'], ['pr', 'checks', '7'], ['api', 'graphql', '-f', 'query=query($n: Int!) { x }']]) {
+    const spawn = slowGh();
+    assert.throws(() => ghWithToken(TOKEN, spawn)(args), /no answer in 120 s, stopped; tried twice$/, args.join(' '));
+    assert.equal(spawn.mock.callCount(), 2, args.join(' '));
+  }
+});
+
+test('a gh write stopped at its time limit is never run again, and its message is no refusal by GitHub', () => {
+  const writes = [
+    ['api', 'repos/x/y/pulls/7/merge', '-X', 'PUT', '-f', 'sha=abc'],
+    ['api', 'repos/x/y/pulls', '-X', 'POST'],
+    ['api', 'repos/x/y/pulls/7', '-X', 'PATCH', '-f', 'state=closed'],
+    ['api', 'repos/x/y/issues/7/comments', '-f', 'body=x'],
+    ['api', 'graphql', '-f', 'query=mutation($id: ID!) { x }'],
+  ];
+  for (const args of writes) {
+    const spawn = slowGh();
+    assert.throws(() => ghWithToken(TOKEN, spawn)(args), (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /whether GitHub did it is unknown/);
+      assert.doesNotMatch(error.message, GITHUB_REFUSAL);
+      return true;
+    }, args.join(' '));
+    assert.equal(spawn.mock.callCount(), 1, args.join(' '));
+  }
+});
+
+test('a gh read stopped for any other reason is not run again', () => {
+  const spawn = mock.fn<GhSpawn>(() => ({ status: null, stdout: '', stderr: '', error: 'answer over 67108864 bytes, stopped' }));
+  assert.throws(() => ghWithToken(TOKEN, spawn)(['api', 'user']), { message: 'gh api user: answer over 67108864 bytes, stopped' });
+  assert.equal(spawn.mock.callCount(), 1);
 });
 
 test('parses runs, jobs and statuses, and refuses a body of the wrong shape', () => {

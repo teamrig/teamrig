@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { scaledLimitMs } from '../../src/core/time-limit.ts';
 import { isRecord, listAt, numberAt, recordOf, stringAt } from './json.ts';
 
 /**
@@ -23,6 +24,8 @@ export interface GhSpawned {
   stderr: string;
   /** Why the child was stopped or never ran (out of time, answer too large), when it was. */
   error?: string;
+  /** Whether its time limit stopped it, so what it had done by then is unknown. */
+  outOfTime?: true;
 }
 
 export type GhSpawn = (args: readonly string[], env: NodeJS.ProcessEnv) => GhSpawned;
@@ -53,15 +56,42 @@ function stopReason(error: Error, limits: SpawnLimits): string {
 export function spawnBounded(file: string, args: readonly string[], env: NodeJS.ProcessEnv, limits: SpawnLimits): GhSpawned {
   const result = spawnSync(file, args, { encoding: 'utf8', env, windowsHide: true, timeout: limits.timeoutMs, maxBuffer: limits.maxBuffer, killSignal: 'SIGKILL' });
   const spawned: GhSpawned = { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
-  return result.error === undefined ? spawned : { ...spawned, error: stopReason(result.error, limits) };
+  if (result.error === undefined) return spawned;
+  const error = stopReason(result.error, limits);
+  return codeOf(result.error) === 'ETIMEDOUT' ? { ...spawned, error, outOfTime: true } : { ...spawned, error };
 }
 
-const spawnGh: GhSpawn = (args, env) => spawnBounded('gh', args, env, GH_LIMITS);
+/** A gh call's limits on this host: a slow one's time scale stretches the time. */
+export function ghLimitsOn(env: NodeJS.ProcessEnv): SpawnLimits {
+  return { ...GH_LIMITS, timeoutMs: scaledLimitMs(GH_LIMITS.timeoutMs, env) };
+}
+
+const spawnGh: GhSpawn = (args, env) => spawnBounded('gh', args, env, ghLimitsOn(env));
+
+/** gh's field flags: each makes `gh api` a POST unless -X says otherwise. */
+const FIELD_FLAGS = new Set(['-f', '-F', '--field', '--raw-field', '--input']);
+
+/** Whether a gh call only reads, so running it again changes nothing; a call that is not plainly a read is a write. */
+function isRead(args: readonly string[]): boolean {
+  if (args[0] !== 'api') return args[0] === 'pr' && (args[1] === 'list' || args[1] === 'view' || args[1] === 'checks');
+  if (args[1] === 'graphql') return args.some(arg => /^query=\s*(query\b|\{)/.test(arg));
+  const method = args.findIndex(arg => arg === '-X' || arg === '--method');
+  return method === -1 ? !args.some(arg => FIELD_FLAGS.has(arg)) : args[method + 1] === 'GET';
+}
+
+/** What a stop at the time limit leaves open: a read was tried twice, a write may have reached GitHub. */
+const outOfTimeNote = (read: boolean): string => (read ? '; tried twice' : '; whether GitHub did it is unknown: look there before trying again');
 
 export function ghWithToken(token: string, spawn: GhSpawn = spawnGh): Gh {
   return args => {
-    const result = spawn(args, { ...process.env, GH_TOKEN: token, GH_PROMPT_DISABLED: '1' });
-    if (result.error !== undefined) throw new Error(`gh ${args.slice(0, 2).join(' ')}: ${result.error}`);
+    const env = { ...process.env, GH_TOKEN: token, GH_PROMPT_DISABLED: '1' };
+    const read = isRead(args);
+    const first = spawn(args, env);
+    // Only a read stopped at its time limit goes again: a write may have reached GitHub, and any other end would repeat.
+    const result = read && first.outOfTime === true ? spawn(args, env) : first;
+    if (result.error !== undefined) {
+      throw new Error(`gh ${args.slice(0, 2).join(' ')}: ${result.error}${result.outOfTime === true ? outOfTimeNote(read) : ''}`);
+    }
     if (result.status !== 0) {
       const firstLine = result.stderr.split(/\r?\n/).find(line => line.trim() !== '') ?? `exit ${result.status ?? 'by a signal'}`;
       throw new Error(`gh ${args.slice(0, 2).join(' ')}: ${firstLine}`);
