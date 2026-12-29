@@ -425,7 +425,7 @@ export class GitHubIssueHost implements IssueHost {
     commentId: githubCommentId,
     commentOf: (target: IssueTarget, id: string): Promise<HostPostedComment> => this.postedComment(target, id),
     editComment: (target: IssueTarget, id: string, body: PostText): Promise<HostEnd> =>
-      this.write(target, commentEditCall(target.repo, id, this.stamped(openPostText(body))),`edit the comment ${id} of`, `GitHub shows no comment ${id} the access can see`),
+      this.write(target, commentEditCall(target.repo, id, this.stamped(openPostText(body))), `edit the comment ${id} of`, `GitHub shows no comment ${id} the access can see`),
   };
 
   private async postedComment(target: IssueTarget, id: string): Promise<HostPostedComment> {
