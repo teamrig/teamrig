@@ -1,5 +1,6 @@
 import { createSign } from 'node:crypto';
 import { isRecord, type JsonRecord } from '../lib/guards.ts';
+import { labelHold } from './release-hold.ts';
 
 /**
  * The automatic merge of the release pull request (T4712), run by .github/workflows/release-merge.yml once ci passed
@@ -9,6 +10,7 @@ import { isRecord, type JsonRecord } from '../lib/guards.ts';
  *   (`releaseRefusal`), with every check on that head green: a skipped check only when no rule requires it, and the
  *   summary check from GitHub Actions itself. Anything it cannot read, or reads in an unexpected shape, refuses. The
  *   release clock (`clockHold`, tools/release/channels.ts) may hold a release that would pass until its slot (T5133).
+ *   A maintainer's hold label (`labelHold`) pauses it whatever the clock says (T8213).
  * - `mergeRelease` mints a short-lived token of the teamrig-release App for this repository alone, merges that head
  *   pinned by its sha, comments on the pull request, and revokes the token.
  * Refusals and comments name paths, checks and reasons in code spans and never echo pull request text.
@@ -118,6 +120,8 @@ export type GateOutcome =
   | { readonly kind: 'stale'; readonly reason: string }
   /** A release that may merge, but not yet: the release clock holds it (T5133). */
   | { readonly kind: 'held'; readonly reason: string }
+  /** A maintainer holds it with a label (T8213): no slot ends this wait, so it is not `held`. */
+  | { readonly kind: 'paused'; readonly reason: string }
   | { readonly kind: 'refused'; readonly reason: string };
 
 export interface GateDeps {
@@ -170,6 +174,8 @@ async function gate(target: GateTarget, deps: GateDeps): Promise<GateOutcome> {
   if (fieldString(pullHead, 'sha', 'pull.head') !== sha) return { kind: 'stale', reason: `the release branch moved past ${codeSpan(sha)}: the ci run on its new head decides` };
   const pullRefusal = releasePullRefusal(pull, target);
   if (pullRefusal !== null) return { kind: 'refused', reason: pullRefusal };
+  const paused = labelHold(pull);
+  if (paused !== null) return { kind: 'paused', reason: paused };
   const hold = deps.clockHold(lastMergeOf(await releasePulls(get, target, 'closed')));
   if (hold !== null) return { kind: 'held', reason: hold };
 

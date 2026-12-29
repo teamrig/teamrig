@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { describe, it } from 'node:test';
 import type { JsonRecord } from '../lib/guards.ts';
+import { HOLD_LABEL } from './release-hold.ts';
 import {
   ACTIONS_APP_ID,
   appJwt,
@@ -64,6 +65,7 @@ const pull = (over: JsonRecord = {}): JsonRecord => ({
   user: { login: 'teamrig-release-pr[bot]' },
   base: { ref: 'main', repo: { full_name: REPO } },
   head: { ref: TARGET.head, sha: SHA, repo: { full_name: REPO } },
+  labels: [{ name: 'autorelease: pending' }],
   ...over,
 });
 
@@ -155,6 +157,30 @@ describe('releaseGate', () => {
     assert.deepEqual(outcome, { kind: 'held', reason: 'a preview release already merged in the 09:00 slot' });
     assert.deepEqual(asked, [new Date(LAST_MERGE)]);
     assert.deepEqual(filesAsked, []);
+  });
+
+  it("pauses a release a maintainer's label holds, before it asks the clock or the files check", async () => {
+    const asked: string[] = [];
+    const outcome = await gateOf(
+      passing().on('GET', `/repos/${REPO}/pulls/12`, pull({ labels: [{ name: 'autorelease: pending' }, { name: HOLD_LABEL }] })),
+      () => {
+        asked.push('files');
+        return null;
+      },
+      () => {
+        asked.push('clock');
+        return 'a preview release already merged in the 09:00 slot';
+      },
+    );
+    assert.equal(outcome.kind, 'paused', JSON.stringify(outcome));
+    assert.match('reason' in outcome ? outcome.reason : '', /a maintainer holds it with the label `release: hold`/);
+    assert.deepEqual(asked, []);
+  });
+
+  it('refuses a pull request whose labels it cannot read, never taking them for no hold', async () => {
+    for (const labels of [undefined, null, [{ name: 7 }]]) {
+      assert.match(await refusal(passing().on('GET', `/repos/${REPO}/pulls/12`, pull({ labels }))), /^the gate could not finish: GitHub's pull\.labels/);
+    }
   });
 
   it('asks the clock with no merge when the release branch never merged', async () => {

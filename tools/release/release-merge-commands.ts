@@ -22,7 +22,8 @@ import {
  * the environment so no event text reaches a shell, and every effect passed in:
  * - `gateCommand` (job token, read-only): passes the release pull request ci just passed, writes `pass`, `pr`, `sha`,
  *   `checks` and `paths` to GITHUB_OUTPUT (`pass=false` and `held` when it does not pass) and the outcome to
- *   GITHUB_STEP_SUMMARY; exit 0 on pass, stale or held by the release clock, 1 refused.
+ *   GITHUB_STEP_SUMMARY; exit 0 on pass, stale, held by the release clock or paused by a maintainer's label, 1
+ *   refused.
  * - `mergeCommand` (the App key, in its own job): merges that pull request at that sha; 1 unless merged and commented.
  * A missing or malformed value throws, which the CLI exits 2 on.
  */
@@ -70,7 +71,7 @@ const apiRoot = (env: Env): string | undefined => env['GITHUB_API_URL'] || undef
 
 export function gateSummary(outcome: GateOutcome): string {
   if (outcome.kind === 'pass') return `Release merge gate passed pull request #${outcome.pr} at ${codeSpan(outcome.sha)}: ${outcome.checks} checks green.\n`;
-  const verdict = { stale: 'found nothing to merge', held: 'held', refused: 'refused' }[outcome.kind];
+  const verdict = { stale: 'found nothing to merge', held: 'held', paused: 'paused', refused: 'refused' }[outcome.kind];
   return `Release merge gate ${verdict}: ${outcome.reason}\n`;
 }
 
