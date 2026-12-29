@@ -13,7 +13,7 @@ const NO_STATE: Support = { kind: 'unsupported', notice: 'the terminal cannot te
  * all teamrig knows it by.
  */
 export const declaration: TerminalDeclaration = {
-  apiVersion: '4.0.0',
+  apiVersion: '5.0.0',
   id: 'x-terminal-emulator',
   name: 'x-terminal-emulator',
   place: { label: 'terminal window', defaultOn: UNIX_DESKTOPS, beside: 'none' },

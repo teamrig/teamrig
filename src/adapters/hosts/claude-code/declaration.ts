@@ -44,7 +44,7 @@ const ERROR_KINDS: Support = {
 };
 
 export const declaration: HostDeclaration = {
-  apiVersion: '4.0.0',
+  apiVersion: '5.0.0',
   id: 'claude-code',
   name: 'Claude Code',
   sessionVariables: SESSION_VARIABLES,
