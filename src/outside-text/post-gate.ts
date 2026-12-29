@@ -59,23 +59,31 @@ const label: Rule = (_subject, text) => labelRefusal(text);
 const unseen: Rule = (subject, text) =>
   hasUnseenCharacters(text) ? `${subject} holds characters that are not drawn, or that reorder the ones that are: take them out, as nobody reading the post would see them` : undefined;
 
+/** The left-to-right, right-to-left and Arabic letter marks: each sets the direction of the characters beside it. */
+const DIRECTION_MARK = `[${String.fromCodePoint(0x200e, 0x200f, 0x061c)}]`;
+/** One such mark by itself, as an editor of right-to-left text puts it beside a number or a sign. A run of them can carry hidden data. */
+const LONE_MARK = new RegExp(`(?<!${DIRECTION_MARK})${DIRECTION_MARK}(?!${DIRECTION_MARK})`, 'gu');
+
+/** `unseen`, but for a lone direction mark: it is read as a space, so a joiner or a selector beside one is still told. */
+const unseenBesideMarks: Rule = (subject, text, checks) => unseen(subject, text.replace(LONE_MARK, ' '), checks);
+
 const withheld: Rule = (subject, text, checks) =>
   namesOneOf(text, checks.withheld) ? `${subject} names a link or a package of an outside text that is held back: leave it out until a maintainer has cleared that text` : undefined;
 
 /** Each kind's rules, in the order their refusals are given: the first one met is the one told. */
 const RULES: Readonly<Record<PostKind, readonly Rule[]>> = {
-  comment: [lengthRefusal, isPrivate, taskIdRefusal, inConversation, ownerWord, unseen, withheld],
-  issue: [lengthRefusal, isPrivate, taskIdRefusal, inBody, ownerWord, unseen, withheld],
-  note: [lengthRefusal, isPrivate, inBody, ownerWord, unseen, withheld],
-  subject: [isPrivate, unseen],
+  comment: [lengthRefusal, isPrivate, taskIdRefusal, inConversation, ownerWord, unseenBesideMarks, withheld],
+  issue: [lengthRefusal, isPrivate, taskIdRefusal, inBody, ownerWord, unseenBesideMarks, withheld],
+  note: [lengthRefusal, isPrivate, inBody, ownerWord, unseenBesideMarks, withheld],
+  subject: [isPrivate, unseenBesideMarks],
   // The rule of label names quotes the name as it is, so a name with an unseen character is told by the other rule.
   label: [unseen, label],
   'label-description': [unseen],
 };
 
 /**
- * The kinds whose byte order mark stays, and so is refused: a label is added by the name it was asked for, so one made
- * without the mark would be another label.
+ * The kinds whose byte order mark stays, and so is refused, as is a direction mark: a label is added by the name it was
+ * asked for, so one made without the mark would be another label.
  */
 const KEPT_WHOLE: ReadonlySet<PostKind> = new Set<PostKind>(['label', 'label-description']);
 
@@ -85,8 +93,10 @@ const NOTED: ReadonlySet<PostKind> = new Set<PostKind>(['issue', 'note']);
 export function postGate(checks: PostChecks): PostGate {
   return ({ subject, kind, text: written }) => {
     const text = KEPT_WHOLE.has(kind) ? written : withoutByteOrderMark(written);
+    // A mark inside a name or a secret's shape would keep a rule from seeing it, so each rule reads the text without them too.
+    const unmarked = text.replace(LONE_MARK, '');
     for (const rule of RULES[kind]) {
-      const reason = rule(subject, text, checks);
+      const reason = rule(subject, text, checks) ?? rule(subject, unmarked, checks);
       if (reason !== undefined) {
         return { kind: 'refused', reason };
       }

@@ -10,6 +10,12 @@ import { checkedPostText, openPostText } from './post-text.ts';
 const KINDS: readonly PostKind[] = ['comment', 'issue', 'note', 'subject', 'label', 'label-description'];
 const ZERO_WIDTH_SPACE = String.fromCodePoint(0x200b);
 const BYTE_ORDER_MARK = String.fromCodePoint(0xfeff);
+const ZERO_WIDTH_JOINER = String.fromCodePoint(0x200d);
+/** The left-to-right, right-to-left and Arabic letter marks. */
+const DIRECTION_MARKS: readonly string[] = [0x200e, 0x200f, 0x061c].map((code) => String.fromCodePoint(code));
+/** What sets the direction of a whole stretch of text: an override and an isolate. */
+const DIRECTION_SPANS: readonly string[] = [0x202e, 0x2067].map((code) => String.fromCodePoint(code));
+const PROSE: readonly PostKind[] = ['comment', 'issue', 'note', 'subject'];
 
 const gate = postGate({
   scanner: new SecretScanner(['hunter-\\d+']),
@@ -88,6 +94,46 @@ describe('postGate', () => {
   it('refuses the byte order mark on a label, as one made without it would be another label', () => {
     for (const kind of ['label', 'label-description'] as const) {
       assert.match(told(gate({ subject: '--label', kind, text: `${BYTE_ORDER_MARK}bug` })), /^--label holds characters that are not drawn/u, kind);
+    }
+  });
+
+  it('takes a direction mark standing alone, as right-to-left text needs, and hands it on', () => {
+    for (const mark of DIRECTION_MARKS) {
+      const text = `Fixed in C++${mark} (3${mark}).`;
+      for (const kind of PROSE) {
+        const gated = gate({ subject: '--text', kind, text });
+        assert.ok(gated.kind === 'post', kind);
+        assert.equal(openPostText(gated.text), text);
+      }
+    }
+  });
+
+  it('refuses a run of direction marks, one beside a joiner, and what turns a whole stretch of text', () => {
+    const runs = DIRECTION_MARKS.flatMap((mark) => [...DIRECTION_MARKS.map((next) => `${mark}${next}`), `${mark}${ZERO_WIDTH_JOINER}`, `${ZERO_WIDTH_JOINER}${mark}`]);
+    for (const marks of [...runs, ...DIRECTION_SPANS]) {
+      for (const kind of PROSE) {
+        assert.match(told(gate({ subject: '--text', kind, text: `Fix${marks}ed.` })), /not drawn/u, kind);
+      }
+    }
+  });
+
+  it('refuses a direction mark on a label, as its name would look like another one', () => {
+    for (const mark of DIRECTION_MARKS) {
+      for (const kind of ['label', 'label-description'] as const) {
+        assert.match(told(gate({ subject: '--label', kind, text: `bug${mark}` })), /not drawn/u, kind);
+      }
+    }
+  });
+
+  it('still tells what a direction mark splits or stands beside', () => {
+    for (const mark of DIRECTION_MARKS) {
+      const comment = (text: string): string => told(gate({ subject: '--text', kind: 'comment', text }));
+      assert.match(comment(`It is hunter${mark}-22.`), /holds a secret/u);
+      assert.match(comment(`Fixed by T${mark}12.`), /task id T12/u);
+      assert.match(comment(`Fixed by x${mark}T12.`), /task id T12/u);
+      assert.match(comment(`Ask tr-${mark}dev.`), /names "tr-dev"/u);
+      assert.match(comment(`See evil.${mark}example/setup`), /held back/u);
+      assert.match(comment(mark), /is empty/u);
     }
   });
 
