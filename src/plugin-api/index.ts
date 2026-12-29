@@ -438,7 +438,7 @@ export {
 export { powerShellRequest, type PowerShellRequest } from '../core/powershell.ts';
 export { shellCommand, windowsCommandLine } from '../open/quote.ts';
 // A program Windows ships, and its command interpreter, by full path: a bare name could start a file of the project folder.
-export { commandInterpreter, systemProgram } from '../core/windows-system.ts';
+export { commandInterpreter, systemProgram } from '../core/path-search.ts';
 export { ProgramOutputCapError, type ProgramRequest, type ProgramResult, type ProgramRunner } from '../core/program-runner.ts';
 export type { SecretScanner } from '../core/secrets.ts';
 export type { ShellEnd } from '../core/shell-end.ts';
