@@ -5,6 +5,7 @@ import ts from 'typescript';
 import { loadConnector } from '../composition/loader.ts';
 import { SecretScanner } from '../core/secrets.ts';
 import { GITHUB_REPOS_HOST } from '../issues/host.ts';
+import { outsideText } from '../outside-text/outside-text.ts';
 import type { ConfigReport, ConnectorDeps, ConnectorPorts, JsonRecord, ProgramRunner, RefCodec } from '../plugin-api/index.ts';
 import { FakeCredentials, TEST_OWNERS } from '../testing/fake-credentials.ts';
 import { FakeGh } from '../testing/fake-gh.ts';
@@ -278,7 +279,7 @@ describe('a tracker whose adapter did not hold a text it read (T7893)', () => {
 
 describe('a code host whose adapter did not hold a text it read (T8317)', () => {
   it('gives a failed read to the command that gets it', async () => {
-    const codeHost = { name: 'Loose', pulls: () => Promise.resolve({ kind: 'listed', open: [{ title: 'bare words' }], changed: [], notes: [] }) };
+    const codeHost = { name: 'Loose', pulls: () => Promise.resolve({ kind: 'listed', open: [{ title: 'bare words', head: outsideText('t1-fix'), failedJobs: [] }], changed: [], notes: [] }) };
     const load: ConnectorLoader = (id) =>
       loadConnector(id, () => Promise.resolve({ default: { declaration: connectorDeclarationData({ id }), configure: () => () => ({ tracker: trackerOnly(new FakeIssueHost()), codeHost }) } }));
     const hosts = await hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, load);
