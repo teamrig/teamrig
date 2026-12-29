@@ -420,7 +420,7 @@ export { MENTION_PAGE_SIZE, MENTION_PAGES_MAX, REVIEW_READS_MAX } from '../issue
 // The names an owner's key, and one repository's own key, are saved under.
 export { repoTokenName, tokenName } from '../issues/token-names.ts';
 // The length a posted comment is held to, and why a label may not be written.
-export { labelRefusal, MAX_COMMENT } from '../issues/write.ts';
+export { labelRefusal, MAX_COMMENT } from '../issues/post-refusal.ts';
 // How a program ended, as a failure line words it; what a terminal's adapter starts its launcher and runs its programs
 // with, and how long a launcher may take to return.
 export {

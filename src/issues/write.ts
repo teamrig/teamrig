@@ -1,18 +1,9 @@
 import { KIT_NAME } from '../core/home.ts';
-import { privateShapeIn } from '../core/private-shapes.ts';
-import type { SecretScanner } from '../core/secrets.ts';
 import { lengthOf, sameText } from '../outside-text/outside-text.ts';
 import { targetText, type Assignees, type CloseReason, type CommentEditable, type Comments, type HostAccess, type IssueStore, type IssueTarget, type LabelFiles, type Labels, type Reopenable, type Transferable } from './host.ts';
 import type { HostLabelFile, LabelNaming, LabelSpec } from './host.ts';
 import { LABEL_FILE } from './label-file.ts';
 import { areaLabelSpec, MANAGED_LABEL_SPECS, specHeldAs } from './managed-labels.ts';
-import { taskIdIn } from './posted.ts';
-
-/** The longest comment GitHub takes; another host's limit is checked by the host itself. */
-export const MAX_COMMENT = 65_536;
-
-/** The longest label name GitHub takes. */
-export const MAX_LABEL = 50;
 
 /**
  * What to write on one issue or pull request: a comment, a close (with its reason when given), or a comment and then a
@@ -135,20 +126,6 @@ export interface LabelWrite {
   readonly areaLabels?: readonly string[];
 }
 
-/** Why `label` is no label name a host takes, or undefined when it is one: holding a control character, empty, padded or too long. */
-export function labelRefusal(label: string): string | undefined {
-  if (/\p{Cc}/u.test(label)) {
-    return `the label ${JSON.stringify(label)} holds a control character`;
-  }
-  if (label.trim() === '') {
-    return 'a label name is empty';
-  }
-  if (label.trim() !== label) {
-    return `the label ${JSON.stringify(label)} starts or ends with a space`;
-  }
-  return label.length > MAX_LABEL ? `the label ${JSON.stringify(label)} is ${label.length} characters, over the ${MAX_LABEL} a label may hold` : undefined;
-}
-
 /** The labels as a line shows them: each quoted, as a label is outside text and may hold a comma or a space. */
 function labelsText(labels: readonly string[]): string {
   return labels.map((label) => JSON.stringify(label)).join(', ');
@@ -261,30 +238,6 @@ export async function labelIssue(host: HostAccess & Labels, files: LabelFiles, w
     done.push(`took off ${JSON.stringify(label)}`);
   }
   return true;
-}
-
-/**
- * Why `text` may not be posted as `subject`, or undefined when it may: it is empty, too long, carries a secret
- * shape or private data (a home folder path, an e-mail address: core/private-shapes.ts), or names a task id (a team's
- * own number, which means nothing on the host: posted.ts). A refusal names the shape, never the text.
- */
-export function postRefusal(subject: string, text: string, scanner: SecretScanner): string | undefined {
-  if (text.trim() === '') {
-    return `${subject} is empty`;
-  }
-  if (text.length > MAX_COMMENT) {
-    return `${subject} is ${text.length} characters, over the ${MAX_COMMENT} a comment may hold`;
-  }
-  const secret = scanner.refusal(subject, text);
-  if (secret !== undefined) {
-    return secret;
-  }
-  const shape = privateShapeIn(text);
-  if (shape !== undefined) {
-    return `${subject} holds private data (${shape.description}): take it out, as a post may be read by anyone`;
-  }
-  const named = taskIdIn(text);
-  return named === undefined ? undefined : `${subject} names the task id ${named}: a task id is the team's own, so nothing posted shows one (name issues by #number)`;
 }
 
 /**

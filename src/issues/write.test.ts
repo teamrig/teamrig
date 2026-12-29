@@ -1,10 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { SecretScanner } from '../core/secrets.ts';
 import { FAKE_VIEWER, FakeIssueHost } from '../testing/fake-issue-host.ts';
 import { codeHostOnly, trackerOnly } from '../testing/split-hosts.ts';
 import { areaLabelSpec } from './managed-labels.ts';
-import { editIssueBody, editPostedComment, labelIssue, type CommentEditEnd, labelRefusal, MAX_COMMENT, MAX_LABEL, postRefusal, reopenIssue, transferIssue, writeIssue, type IssueWrite, type LabelWrite, type TransferEnd } from './write.ts';
+import { editIssueBody, editPostedComment, labelIssue, type CommentEditEnd, reopenIssue, transferIssue, writeIssue, type IssueWrite, type LabelWrite, type TransferEnd } from './write.ts';
 
 const TARGET = { repo: 'acme/web', number: 7 };
 
@@ -24,41 +23,6 @@ async function label(host: FakeIssueHost, write: Omit<LabelWrite, 'target'>): Pr
   const done = await labelIssue(host, host, { target: TARGET, ...write }, (line) => lines.push(line));
   return { done, lines };
 }
-
-describe('postRefusal', () => {
-  /** Built at runtime so no secret-shaped literal sits in the source. */
-  const secret = ['tok', '_abcd1234'].join('');
-  const scanner = new SecretScanner(['tok_[a-z0-9]{8}']);
-
-  it('takes plain text, links and pull request numbers among it', () => {
-    assert.equal(postRefusal('--body', 'Thank you! Merged as #624 (plugin 0.353.2).', scanner), undefined);
-  });
-
-  it('refuses an empty text, one too long, a secret shape and a task id, naming the shape but never the text', () => {
-    assert.equal(postRefusal('--body', '  \n', scanner), '--body is empty');
-    assert.match(postRefusal('--body', 'x'.repeat(MAX_COMMENT + 1), scanner) ?? '', /^--body is 65537 characters, over the 65536/u);
-    const refused = postRefusal('--body', `key ${secret}`, scanner) ?? '';
-    assert.match(refused, /^--body looks like it holds a secret/u);
-    assert.ok(!refused.includes(secret));
-    assert.match(postRefusal('--body', 'Done in T12.', scanner) ?? '', /^--body names the task id T12/u);
-  });
-
-  it('takes a text naming a whole private block, and still refuses an address beside it', () => {
-    const text = 'The rule for 10.0.0.0/8 is missing.';
-    assert.equal(postRefusal('--body', text, scanner), undefined);
-    assert.match(postRefusal('--body', `${text} Seen on ${['10', '1', '2', '3'].join('.')}.`, scanner) ?? '', /holds private data \(IPv4 address/u);
-  });
-
-  it('refuses private data, naming its shape but never the text', () => {
-    /** Built at runtime so no private-shaped literal sits in the source. */
-    const home = ['/', 'home/dana/notes'].join('');
-    const mail = ['dana', '@', 'acme.io'].join('');
-    assert.equal(postRefusal('--body', `see ${home}`, scanner), '--body holds private data (absolute path inside a user home folder): take it out, as a post may be read by anyone');
-    const refused = postRefusal('--comment', `write to ${mail}`, scanner) ?? '';
-    assert.equal(refused, '--comment holds private data (e-mail address): take it out, as a post may be read by anyone');
-    assert.ok(!refused.includes(mail));
-  });
-});
 
 describe('writeIssue', () => {
   it('comments, then closes, saying how the host was reached', async () => {
@@ -307,22 +271,6 @@ describe('editPostedComment', () => {
     const host = new FakeIssueHost().holdsComment(TARGET, '42', FAKE_VIEWER, 'old').failsCommentEdit('HTTP 403');
     assert.deepEqual(await edit(host, '42', 'new', true), { end: { kind: 'failed' }, lines: [ACCESS, 'FAILED acme/web#7: HTTP 403; comment 42 is as it was'] });
     assert.equal(host.commentText(TARGET, '42'), 'old');
-  });
-});
-
-describe('labelRefusal', () => {
-  it('takes a label with spaces, colons, emoji and the longest length', () => {
-    for (const name of ['type: bug', 'good first issue', 'p1', '🐛 bug', 'x'.repeat(MAX_LABEL)]) {
-      assert.equal(labelRefusal(name), undefined, name);
-    }
-  });
-
-  it('refuses an empty, padded, too long or control-character name', () => {
-    assert.equal(labelRefusal(' '), 'a label name is empty');
-    assert.equal(labelRefusal('\tp1'), 'the label "\\tp1" holds a control character');
-    assert.equal(labelRefusal(' p1'), 'the label " p1" starts or ends with a space');
-    assert.match(labelRefusal('x'.repeat(MAX_LABEL + 1)) ?? '', /is 51 characters, over the 50 a label may hold$/u);
-    assert.equal(labelRefusal('p1\n'), 'the label "p1\\n" holds a control character');
   });
 });
 

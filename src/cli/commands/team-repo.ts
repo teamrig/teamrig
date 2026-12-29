@@ -1,8 +1,8 @@
 import { SecretScanner } from '../../core/secrets.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { hostKindOf, type HostKind } from '../../issues/host.ts';
+import { postRefusal } from '../../issues/post-refusal.ts';
 import { insideWordsOf, voiceRefusal } from '../../issues/voice.ts';
-import { postRefusal } from '../../issues/write.ts';
 import { ownerWordRefusal, publicWordsOf } from '../../public-text/words.ts';
 import { RegisterPolicy } from '../../register/policy.ts';
 import type { ParsedArgs } from '../args.ts';
