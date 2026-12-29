@@ -1,16 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { IssueDraft } from '../../issues/host.ts';
 import type { TaskFields } from '../../register/events.ts';
 import type { AddInput, Verdict } from '../../register/policy.ts';
 import type { WriteResult } from '../../register/register.ts';
 import { FakeIssueHost } from '../../testing/fake-issue-host.ts';
+import { draftOf, type WrittenDraft } from '../../testing/open-post-gate.ts';
 import { testTask } from '../../testing/task.ts';
 import { EXIT, RefusedError } from '../runtime.ts';
 import { addWithIssue, type IssueAddRegister, type TrackerOff } from './add-issue.ts';
 
 const INPUT: AddInput = { title: 'Private health check', description: 'private what and why', owner: 'alpha', source: 'lead', priority: 2 };
-const DRAFT: IssueDraft = { repo: 'acme/web', title: 'Add a health check', body: 'A probe the load balancer reads.', labels: [] };
+const DRAFT: WrittenDraft = { repo: 'acme/web', title: 'Add a health check', body: 'A probe the load balancer reads.', labels: [] };
 
 /** A register that judges and writes as a test sets, and keeps each add it was asked for. */
 class FakeAddRegister implements IssueAddRegister {
@@ -35,7 +35,7 @@ class FakeAddRegister implements IssueAddRegister {
 
 async function run(register: FakeAddRegister, host: FakeIssueHost | TrackerOff): Promise<{ end: Awaited<ReturnType<typeof addWithIssue>>; said: string[] }> {
   const said: string[] = [];
-  const end = await addWithIssue((line) => said.push(line), register, host, 'lead', INPUT, DRAFT);
+  const end = await addWithIssue((line) => said.push(line), register, host, 'lead', INPUT, draftOf(DRAFT));
   return { end, said };
 }
 

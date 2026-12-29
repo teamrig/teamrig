@@ -119,8 +119,8 @@ function openPlan(ask: AddIssueAsk, github: Pick<GithubConfig, 'repos' | 'issueA
     return text;
   }
   const labels = issueLabels(ask.type ?? 'task', priorityLabelOf(ask.priority));
-  const { title, body, notes } = text.value;
-  return { ok: true, value: { kind: 'open', draft: { repo: repo.value, title, body, labels }, notes } };
+  const { posts, notes } = text.value;
+  return { ok: true, value: { kind: 'open', draft: { repo: repo.value, ...posts, labels }, notes } };
 }
 
 /** `--issue-repo`, else `github.issueAtAdd`, else the one repository of `github.repos`. */

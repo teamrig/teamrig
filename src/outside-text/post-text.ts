@@ -4,6 +4,7 @@
  * language, not only of its types: no other class is taken for it, and no code reads the text but through the opener.
  */
 
+import { plainLine } from '../core/printable.ts';
 import { sameText, type OutsideText } from './outside-text.ts';
 
 let make: (text: string) => PostText;
@@ -35,6 +36,11 @@ export function openPostText(post: PostText): string {
 /** How long the text is, for a line that says it. */
 export function postLength(post: PostText): number {
   return read(post).length;
+}
+
+/** The text on one plain line, for the writer's own screen. */
+export function postLine(post: PostText): string {
+  return plainLine(read(post));
 }
 
 /** Whether `held`, a text a host shows, already says what `post` does. */

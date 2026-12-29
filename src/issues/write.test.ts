@@ -486,13 +486,15 @@ describe('labelIssue', () => {
 describe('a text no gate passed (T7902)', () => {
   const host: Comments & CommentEditable & IssueStore = new FakeIssueHost();
 
-  it('is taken by no port that posts or edits a comment or a body, in the types or at the run', () => {
+  it('is taken by no port that posts or edits a comment or a body, or opens an issue, in the types or at the run', () => {
     // @ts-expect-error a plain string is no checked post
     assert.throws(() => host.comment(TARGET, 'Thanks'), TypeError);
     // @ts-expect-error nor is the new text of a posted comment
     assert.throws(() => host.commentEdits?.editComment(TARGET, '42', 'new'), TypeError);
     // @ts-expect-error nor is the new body of an issue
     assert.throws(() => host.editBody(TARGET, '## Spec'), TypeError);
+    // @ts-expect-error nor is the title or the body of a new issue
+    assert.throws(() => host.open({ repo: 'acme/web', title: 'Plain', body: 'Plain', labels: [] }), TypeError);
   });
 });
 

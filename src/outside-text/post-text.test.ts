@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { outsideText } from './outside-text.ts';
-import { checkedPostText, openPostText, postLength, postSays, PostText } from './post-text.ts';
+import { checkedPostText, openPostText, postLength, postLine, postSays, PostText } from './post-text.ts';
 
 const WORDS = 'words of ours';
 
@@ -17,6 +17,11 @@ describe('PostText', () => {
     assert.equal(postLength(post), WORDS.length);
     assert.equal(postSays(post, outsideText(WORDS)), true);
     assert.equal(postSays(post, outsideText('other words')), false);
+  });
+
+  it('gives its text on one plain line, for the screen of its writer', () => {
+    assert.equal(postLine(checkedPostText('two\nlines')).split('\n').length, 1);
+    assert.match(postLine(checkedPostText('two\nlines')), /two.*lines/u);
   });
 
   it('shows its text to nothing else', () => {

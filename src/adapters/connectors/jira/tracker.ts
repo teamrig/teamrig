@@ -687,12 +687,14 @@ export class JiraTracker implements Tracker {
    * title, or a label Jira cannot hold, is refused before anything is asked.
    */
   async open(draft: IssueDraft): Promise<HostOpen> {
+    const title = openPostText(draft.title);
+    const body = openPostText(draft.body);
     const found = this.projectOf(draft.repo);
     if (found.kind === 'failed') {
       return found;
     }
     const { project } = found;
-    const [problem] = [...(draft.title.trim() === '' ? ['an issue with no title is not opened'] : []), ...draft.labels.flatMap((label) => labelProblem(label) ?? [])];
+    const [problem] = [...(title.trim() === '' ? ['an issue with no title is not opened'] : []), ...draft.labels.flatMap((label) => labelProblem(label) ?? [])];
     if (problem !== undefined) {
       return failed(problem);
     }
@@ -700,10 +702,10 @@ export class JiraTracker implements Tracker {
     if (type.kind === 'failed') {
       return type;
     }
-    const description = this.document(draft.body);
+    const description = this.document(body);
     const fields = {
       project: { key: project.key },
-      summary: draft.title,
+      summary: title,
       issuetype: { id: type.id },
       ...(draft.labels.length === 0 ? {} : { labels: draft.labels }),
       ...(description.content.length === 0 ? {} : { description }),

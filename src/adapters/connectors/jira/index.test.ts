@@ -4,7 +4,7 @@ import { connectorAdapterProblems, stampCredit, type ConnectorPorts } from '../.
 import { connectorDeps, portsOf } from '../../../testing/adapter-deps.ts';
 import { FakeCredentials } from '../../../testing/fake-credentials.ts';
 import { FakeHttp } from '../../../testing/fake-http.ts';
-import { postOf } from '../../../testing/open-post-gate.ts';
+import { draftOf, postOf } from '../../../testing/open-post-gate.ts';
 import { textAdf } from './adf.ts';
 import { declaration } from './declaration.ts';
 import adapter from './index.ts';
@@ -108,7 +108,7 @@ describe('the Jira adapter', () => {
     const credentials = new FakeCredentials().saves('teamrig-jira-acme', 'someone@example.com:the-token');
     const ports = portsOf(adapter, connectorDeps({ http, credentials, stamp: false }), { site: 'acme', projects: ['ENG'], issueType: 'Bug' });
     http.answers('GET', `${API}/issue/createmeta/ENG/issuetypes`, 200, '{"issueTypes":[{"id":"1","name":"Task"},{"id":"2","name":"Bug"}]}').answers('POST', `${API}/issue`, 201, '{"key":"ENG-3"}');
-    assert.deepEqual(await trackerOf(ports).open({ repo: REPO, title: 'A title', body: '', labels: [] }), { kind: 'opened', target: { repo: REPO, number: 3 } });
+    assert.deepEqual(await trackerOf(ports).open(draftOf({ repo: REPO, title: 'A title', body: '', labels: [] })), { kind: 'opened', target: { repo: REPO, number: 3 } });
     const posted = http.requests.at(-1);
     if (posted === undefined || !('body' in posted) || posted.body === undefined) {
       assert.fail('the issue was not posted');

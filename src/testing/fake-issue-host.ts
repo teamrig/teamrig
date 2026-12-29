@@ -8,6 +8,7 @@ import type { HostPost, HostPosts } from '../issues/post.ts';
 import type { HostPull } from '../issues/pull.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
 import type { PullMark, ThreadRead } from '../issues/thread-read.ts';
+import type { WrittenDraft } from './open-post-gate.ts';
 
 /** The login a fake host's access, and FakeGh's token, belong to until a test says otherwise: the account the sync runs as. */
 export const FAKE_VIEWER = 'sync-bot';
@@ -39,9 +40,14 @@ export const BLANK_PULL: PullMark = { head: 'a'.repeat(40), base: 'main', commit
 /** What each use does, as the fake's access line words it. */
 const USE_VERB: Readonly<Record<HostUse, string>> = { read: 'reads', open: 'opens issues', write: 'writes' };
 
+/** `draft` with its title and body as text, for a spec to compare: two checked texts are equal to a deepEqual whatever they say. */
+export function writtenDraft(draft: IssueDraft): WrittenDraft {
+  return { ...draft, title: openPostText(draft.title), body: openPostText(draft.body) };
+}
+
 /** One write a FakeIssueHost took. */
 export type HostCall =
-  | { readonly kind: 'open'; readonly draft: IssueDraft }
+  | { readonly kind: 'open'; readonly draft: WrittenDraft }
   | { readonly kind: 'comment'; readonly target: IssueTarget; readonly body: string }
   | { readonly kind: 'body'; readonly target: IssueTarget; readonly body: string }
   | { readonly kind: 'close'; readonly target: IssueTarget; readonly reason?: CloseReason; readonly duplicateId?: number }
@@ -651,7 +657,7 @@ export class FakeIssueHost implements IssueHost {
   }
 
   open(draft: IssueDraft): Promise<HostOpen> {
-    this.calls.push({ kind: 'open', draft });
+    this.calls.push({ kind: 'open', draft: writtenDraft(draft) });
     if (this.openFailure !== undefined) {
       return Promise.resolve({ kind: 'failed', reason: this.openFailure });
     }

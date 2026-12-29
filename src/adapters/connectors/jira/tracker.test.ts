@@ -6,7 +6,7 @@ import { FakeCredentials } from '../../../testing/fake-credentials.ts';
 import { FakeHttp } from '../../../testing/fake-http.ts';
 import { assertSameHeld } from '../../../testing/held-texts.ts';
 import { heldIssue, type GivenIssue } from '../../../testing/host-issue.ts';
-import { labelPostOf, postOf } from '../../../testing/open-post-gate.ts';
+import { draftOf, labelPostOf, postOf } from '../../../testing/open-post-gate.ts';
 import { textAdf } from './adf.ts';
 import { JiraClient } from './client.ts';
 import type { JiraProjectEntry } from './config.ts';
@@ -1243,8 +1243,8 @@ describe('opening a Jira issue (T4754)', () => {
   const CREATE = `${API}/issue`;
   const PROJECT_TYPES = JSON.stringify({ issueTypes: [{ id: '10000', name: 'Epic', subtask: false }, { id: '10002', name: 'Task', subtask: false }] });
   const OPENED = '{"id":"10042","key":"ENG-24","self":"https://acme.atlassian.net/rest/api/3/issue/10042"}';
-  const DRAFT = { repo: REPO, title: 'Fix the list', body: 'First line\n\nSecond paragraph', labels: ['bug', 'status:open'] };
-  const BARE = { repo: REPO, title: 'Fix the list', body: '', labels: [] };
+  const DRAFT = draftOf({ repo: REPO, title: 'Fix the list', body: 'First line\n\nSecond paragraph', labels: ['bug', 'status:open'] });
+  const BARE = draftOf({ repo: REPO, title: 'Fix the list', body: '', labels: [] });
   const BARE_FIELDS = { project: { key: 'ENG' }, summary: 'Fix the list', issuetype: { id: '10002' } };
   const NO_PROJECT = failed('Jira has no project ENG on acme, or the sign-in may not see it');
 
@@ -1284,7 +1284,7 @@ describe('opening a Jira issue (T4754)', () => {
   it('refuses, asking nothing, a place that is no project, a blank title and a label Jira cannot hold', async () => {
     const { tracker, http } = kit();
     assert.deepEqual(await tracker.open({ ...BARE, repo: 'acme' }), failed(NOT_A_PROJECT));
-    assert.deepEqual(await tracker.open({ ...BARE, title: ' \t' }), failed('an issue with no title is not opened'));
+    assert.deepEqual(await tracker.open({ ...BARE, title: postOf(' \t', 'label-description') }), failed('an issue with no title is not opened'));
     assert.deepEqual(await tracker.open({ ...BARE, labels: ['bug', 'needs info'] }), failed('"needs info" cannot be a Jira label: one holds no space'));
     assert.deepEqual(http.requests, []);
   });
@@ -1368,7 +1368,7 @@ describe("the site the team's config names (T4912, security N1 of T4806)", () =>
     assert.deepEqual(await tracker.reach(OTHER, 'read'), { kind: 'unreachable', reason: OTHER_SITE });
     assert.deepEqual(await tracker.list(OTHER, '2026-11-01'), failed(OTHER_SITE));
     assert.deepEqual(await tracker.watch(OTHER, new Map()), failed(OTHER_SITE));
-    assert.deepEqual(await tracker.open({ repo: OTHER, title: 'A title', body: '', labels: [] }), failed(OTHER_SITE));
+    assert.deepEqual(await tracker.open(draftOf({ repo: OTHER, title: 'A title', body: '', labels: [] })), failed(OTHER_SITE));
     assert.deepEqual(await tracker.labelExists(OTHER, 'p1'), failed(OTHER_SITE));
     assert.deepEqual(await tracker.createLabel(OTHER, labelPostOf({ name: 'p1', color: 'ffffff', description: '' })), failed(OTHER_SITE));
     assert.deepEqual(await tracker.assigneeExists(OTHER, 'abc'), failed(OTHER_SITE));

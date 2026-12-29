@@ -600,16 +600,14 @@ export async function issueOpen(args: ParsedArgs, runtime: CliRuntime): Promise<
   if (!text.ok) {
     throw new RefusedError(text.error);
   }
-  const posts: readonly Post[] = [
-    { subject: '--title', kind: 'issue', text: text.value.title },
-    { subject: '--body-file', kind: 'issue', text: text.value.body },
-  ];
-  const hosts = await hostsAfter(checked, runtime, posts.map((post) => checkedPost(checked, post)));
+  const title = checkedPost(checked, { subject: '--title', kind: 'issue', text: text.value.title });
+  const described = checkedPost(checked, { subject: '--body-file', kind: 'issue', text: text.value.body });
+  const hosts = await hostsAfter(checked, runtime, [title, described]);
   if (hosts === undefined) {
     return EXIT.ok;
   }
   const say =(line: string): void => runtime.out.stdout(line);
-  const opened = await openIssue(hosts.tracker, { repo, title: text.value.title, body: text.value.body, labels }, say);
+  const opened = await openIssue(hosts.tracker, { repo, title: title.text, body: described.text, labels }, say);
   if (opened === undefined) {
     return EXIT.failed;
   }

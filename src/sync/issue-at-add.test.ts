@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { openPostGate } from '../testing/open-post-gate.ts';
+import { writtenDraft } from '../testing/fake-issue-host.ts';
+import { openPostGate, type WrittenDraft } from '../testing/open-post-gate.ts';
 import { addIssuePlan, type AddIssueAsk, type AddIssuePlan } from './issue-at-add.ts';
 
 const NONE: AddIssueAsk = { title: undefined, body: undefined, repo: undefined, local: undefined, later: undefined, ref: undefined, type: undefined, priority: 2 };
@@ -13,6 +14,13 @@ function planned(ask: Partial<AddIssueAsk>, github: { readonly repos: readonly s
   const verdict = addIssuePlan({ ...NONE, ...ask }, github, openPostGate({ sessions: ['web-dev'] }));
   assert.ok(verdict.ok, verdict.ok ? '' : verdict.error);
   return verdict.value;
+}
+
+/** The plan of an add that opens an issue, its draft as text. */
+function opened(ask: Partial<AddIssueAsk>, github: { readonly repos: readonly string[]; readonly issueAtAdd?: string }): Omit<Extract<AddIssuePlan, { readonly kind: 'open' }>, 'draft'> & { readonly draft: WrittenDraft } {
+  const plan = planned(ask, github);
+  assert.ok(plan.kind === 'open');
+  return { ...plan, draft: writtenDraft(plan.draft) };
 }
 
 function refused(ask: Partial<AddIssueAsk>, github: { readonly repos: readonly string[]; readonly issueAtAdd?: string }): string {
@@ -37,17 +45,17 @@ describe('addIssuePlan', () => {
   });
 
   it('opens the issue in --issue-repo, else issueAtAdd, else the only repository, labelled by type and priority', () => {
-    assert.deepEqual(planned({ ...ISSUE, repo: 'Acme/Web', type: 'bug', priority: 0 }, AT_ADD), {
+    assert.deepEqual(opened({ ...ISSUE, repo: 'Acme/Web', type: 'bug', priority: 0 }, AT_ADD), {
       kind: 'open',
       draft: { repo: 'acme/web', title: 'Add a health check', body: 'Why it is needed.', labels: ['bug', 'p1'] },
       notes: [],
     });
-    assert.deepEqual(planned({ ...ISSUE, priority: 2 }, AT_ADD), {
+    assert.deepEqual(opened({ ...ISSUE, priority: 2 }, AT_ADD), {
       kind: 'open',
       draft: { repo: 'acme/api', title: 'Add a health check', body: 'Why it is needed.', labels: ['enhancement', 'p2'] },
       notes: [],
     });
-    assert.deepEqual(planned({ ...ISSUE, type: 'task', priority: 3 }, ONE_REPO), {
+    assert.deepEqual(opened({ ...ISSUE, type: 'task', priority: 3 }, ONE_REPO), {
       kind: 'open',
       draft: { repo: 'acme/web', title: 'Add a health check', body: 'Why it is needed.', labels: ['enhancement', 'p3'] },
       notes: [],

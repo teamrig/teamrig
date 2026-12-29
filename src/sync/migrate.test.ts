@@ -1,8 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { outsideText } from '../outside-text/outside-text.ts';
 import type { PostGate } from '../outside-text/post-gate.ts';
+import { postSays } from '../outside-text/post-text.ts';
 import type { Task } from '../register/fold.ts';
-import { openPostGate } from '../testing/open-post-gate.ts';
+import { writtenDraft } from '../testing/fake-issue-host.ts';
+import { openPostGate, postOf } from '../testing/open-post-gate.ts';
 import { testTask } from '../testing/task.ts';
 import { MAX_TITLE, countsLine, parseMigrateRows, planMigration, previewMarkdown, rowLabels, type IssueRow, type MigrateRow, type RefJudge } from './migrate.ts';
 
@@ -28,8 +31,9 @@ function refused(text: string, gate: PostGate = openPostGate()): string {
   return result.ok ? '' : result.error;
 }
 
-function issueRow(overrides: Partial<IssueRow> = {}): IssueRow {
-  return { decision: 'issue', id: 'T1', repo: REPO, type: 'task', priority: 'p2', title: 'Add a health check', body: 'Why and what.', notes: [], ...overrides };
+function issueRow(overrides: Partial<Omit<IssueRow, 'posts'>> = {}): IssueRow {
+  const row: Omit<IssueRow, 'posts'> = { decision: 'issue', id: 'T1', repo: REPO, type: 'task', priority: 'p2', title: 'Add a health check', body: 'Why and what.', notes: [], ...overrides };
+  return { ...row, posts: { title: postOf(row.title, 'issue'), body: postOf(row.body, 'issue') } };
 }
 
 function tasksOf(...tasks: Task[]): Map<string, Task> {
@@ -42,6 +46,10 @@ describe('parseMigrateRows', () => {
   it('reads an issue row and a local row, skipping blank lines and trimming text', () => {
     const rows = parsed(`${issueLine({ repo: ' Acme/Tool ', title: '  Add a health check ', body: ' Why and what. \n' })}\r\n\r\n${localLine({ reason: ' Names a private host. ' })}\n`);
     assert.deepEqual(rows, [issueRow(), { decision: 'local', id: 'T2', reason: 'Names a private host.' }]);
+    const [row] = rows;
+    assert.ok(row?.decision === 'issue');
+    assert.ok(postSays(row.posts.title, outsideText('Add a health check')));
+    assert.ok(postSays(row.posts.body, outsideText('Why and what.')));
   });
 
   it('refuses a line that is not JSON, or not an object, naming the line', () => {
@@ -144,8 +152,8 @@ describe('planMigration', () => {
   it('opens an issue for a live task with no ref, and keeps a local row local', () => {
     const local: MigrateRow = { decision: 'local', id: 'T2', reason: 'Private.' };
     const plan = planMigration([issueRow(), local], tasksOf(testTask(), testTask({ id: 'T2', status: 'waiting' })), [REPO], allow);
-    assert.deepEqual(plan, {
-      creates: [{ id: 'T1', draft: { repo: REPO, title: 'Add a health check', body: 'Why and what.', labels: ['enhancement', 'p2'] }, replaces: null, notes: [] }],
+    assert.deepEqual({ ...plan, creates: plan.creates.map((create) => ({ ...create, draft: writtenDraft(create.draft) })) }, {
+      creates: [{ id: 'T1', draft: { repo: REPO, title: 'Add a health check', body: 'Why and what.', labels: ['enhancement', 'p2'] }, wording: { title: 'Add a health check', body: 'Why and what.' }, replaces: null, notes: [] }],
       local: [local],
       skipped: [],
       unrowed: [],

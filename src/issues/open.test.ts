@@ -1,16 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeIssueHost } from '../testing/fake-issue-host.ts';
-import type { IssueDraft } from './host.ts';
+import { draftOf, type WrittenDraft } from '../testing/open-post-gate.ts';
 import { openIssue } from './open.ts';
 
-const DRAFT: IssueDraft = { repo: 'acme/web', title: 'Login fails after a reset', body: 'Steps: reset, then log in.', labels: ['type: bug'] };
+const DRAFT: WrittenDraft = { repo: 'acme/web', title: 'Login fails after a reset', body: 'Steps: reset, then log in.', labels: ['type: bug'] };
 const ACCESS = 'ACCESS acme: opens issues as the test';
 
 /** The lines an open said and whether it opened. */
-async function said(host: FakeIssueHost, draft: IssueDraft = DRAFT): Promise<{ lines: string[]; opened: boolean }> {
+async function said(host: FakeIssueHost, draft: WrittenDraft = DRAFT): Promise<{ lines: string[]; opened: boolean }> {
   const lines: string[] = [];
-  const opened = await openIssue(host, draft, (line) => {
+  const opened = await openIssue(host, draftOf(draft), (line) => {
     lines.push(line);
   });
   return { lines, opened: opened !== undefined };

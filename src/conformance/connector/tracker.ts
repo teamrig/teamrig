@@ -77,7 +77,7 @@ const OPEN_FILES_THE_ISSUE: TrackerCase = {
   features: ['tracker.issue-open'],
   run: async ({ port, world }) => {
     await world.makeLabel(LABEL);
-    const answer = await port.open({ repo: world.repo, title: 'Add a dark theme', body: 'The pane is too bright at night.', labels: [LABEL] });
+    const answer = await port.open({ repo: world.repo, title: postOf('Add a dark theme'), body: postOf('The pane is too bright at night.'), labels: [LABEL] });
     if (answer.kind !== 'opened') {
       assert.fail(`open answered failed: ${answer.reason}`);
     }
@@ -95,8 +95,8 @@ const OPEN_NUMBERS_DIFFER: TrackerCase = {
   title: 'answers a different issue for each one it opens',
   features: ['tracker.issue-open'],
   run: async ({ port, world }) => {
-    const first = await port.open({ repo: world.repo, title: 'First', body: 'One.', labels: [] });
-    const second = await port.open({ repo: world.repo, title: 'Second', body: 'Two.', labels: [] });
+    const first = await port.open({ repo: world.repo, title: postOf('First'), body: postOf('One.'), labels: [] });
+    const second = await port.open({ repo: world.repo, title: postOf('Second'), body: postOf('Two.'), labels: [] });
     if (first.kind !== 'opened' || second.kind !== 'opened') {
       assert.fail('an open failed');
     }

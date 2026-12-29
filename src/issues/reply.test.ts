@@ -180,6 +180,19 @@ describe('what a reply posts, whole (T7902)', () => {
     assert.ok(!host.calls.some((call) => call.kind === 'comment'));
   });
 
+  it("writes nothing at all when the gate refuses the follow-up's title or its body", async () => {
+    const followup = { title: 'The leftover part', body: followupBody('The remainder waits.', TARGET) };
+    for (const [word, part] of [['leftover', 'title'], ['remainder', 'body']] as const) {
+      const host = new FakeIssueHost().hasLabels('status:in review');
+      const { lines, ok } = await reply(host, { target: TARGET, body: 'See the rest.', followup, assign: [] }, 'verifying', openPostGate({ ownerWords: [word] }));
+      assert.equal(ok, false);
+      assert.deepEqual(host.calls, []);
+      const failures = lines.filter((line) => line.startsWith('FAILED'));
+      assert.equal(failures.length, 1);
+      assert.ok(failures[0]?.startsWith(`FAILED acme/web#922: the follow-up's ${part} `), failures[0]);
+    }
+  });
+
   it('writes no closing line the gate refuses', async () => {
     const host = answered('Adds it.');
     const { lines, ok } = await reply(host, REPLY, 'verifying', openPostGate({ secretPatterns: ['closes #922'] }));

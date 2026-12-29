@@ -1,7 +1,7 @@
 import { matchesText } from '../outside-text/gateway.ts';
 import type { Task } from '../register/fold.ts';
 import { DESIGN_LABEL } from './design-label.ts';
-import { targetText, type Assignees, type Comments, type HostAccess, type HostEnd, type IssueStore, type IssueTarget, type Labels } from './host.ts';
+import { targetText, type Assignees, type Comments, type HostAccess, type HostEnd, type IssueDraft, type IssueStore, type IssueTarget, type Labels } from './host.ts';
 import type { IssueThread } from './issue.ts';
 import { sameText, type OutsideText } from '../outside-text/outside-text.ts';
 import { rewrittenPost, type PostGate } from '../outside-text/post-gate.ts';
@@ -129,8 +129,9 @@ async function threadOf(host: IssueStore, target: IssueTarget, pull: boolean | u
  * assignees, the pull request's link (a closing line added to its body when it has none) and the issue's labels on
  * it, the follow-up issue, then the comment, which names the follow-up. The first failure stops it, saying what was
  * done, and the comment is not posted: a thread may show its state before its words, never words ahead of its state.
- * `task` is the one holding an issue; a pull request has none, its labels checked by checkReply. `gate` checks what is
- * only whole here: the comment once it names the follow-up, and the closing line. True when every step was done.
+ * `task` is the one holding an issue; a pull request has none, its labels checked by checkReply. `gate` checks the
+ * follow-up's title and body before the first write, so a refused one leaves nothing done, and what is only whole
+ * here: the comment once it names the follow-up, and the closing line. True when every step was done.
  */
 export async function sendReply(host: IssueStore & Comments & Labels & Assignees, gate: PostGate, write: ReplyWrite, reads: ReplyReads, task: Task | undefined, logins: SessionLogins, say: (line: string) => void): Promise<boolean> {
   const { target } = write;
@@ -140,6 +141,10 @@ export async function sendReply(host: IssueStore & Comments & Labels & Assignees
     say(`FAILED ${shown}: ${reason}${done.length === 0 ? '' : `; it already ${done.join(', ')}`}; the comment was not posted`);
     return false;
   };
+  const followup = write.followup === undefined ? undefined : followupDraft(gate, target, write.followup);
+  if (followup?.kind === 'refused') {
+    return failed(followup.reason);
+  }
   if (task !== undefined) {
     // A reply naming its pull request makes that pull request close the issue (linkPull), so the issue shows in review
     // as the repository push shows it (T3171). Without --pr the reply reads no pull request, and the next push adds it.
@@ -183,8 +188,8 @@ export async function sendReply(host: IssueStore & Comments & Labels & Assignees
     done.push(...linked.done);
   }
   let comment = write.body;
-  if (write.followup !== undefined) {
-    const opened = await host.open({ repo: target.repo, title: write.followup.title, body: write.followup.body, labels: [] });
+  if (followup !== undefined) {
+    const opened = await host.open(followup.draft);
     if (opened.kind === 'failed') {
       return failed(opened.reason);
     }
@@ -202,6 +207,21 @@ export async function sendReply(host: IssueStore & Comments & Labels & Assignees
   }
   say(`COMMENTED ${shown}`);
   return true;
+}
+
+/** The follow-up as a host opens it, in the repository of `target`, or why `gate` lets its title or its body not be posted. */
+type FollowUpDraft = { readonly kind: 'draft'; readonly draft: IssueDraft } | { readonly kind: 'refused'; readonly reason: string };
+
+function followupDraft(gate: PostGate, target: IssueTarget, followup: FollowUp): FollowUpDraft {
+  const title = gate({ subject: "the follow-up's title", kind: 'issue', text: followup.title });
+  if (title.kind === 'refused') {
+    return { kind: 'refused', reason: title.reason };
+  }
+  const body = gate({ subject: "the follow-up's body", kind: 'issue', text: followup.body });
+  if (body.kind === 'refused') {
+    return { kind: 'refused', reason: body.reason };
+  }
+  return { kind: 'draft', draft: { repo: target.repo, title: title.text, body: body.text, labels: [] } };
 }
 
 /** What linking the pull request did: done with each step taken, or failed with the reason. */

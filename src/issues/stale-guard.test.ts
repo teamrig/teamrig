@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { outsideText } from '../outside-text/outside-text.ts';
 import { FakeIssueHost, heldRead, type GivenRead } from '../testing/fake-issue-host.ts';
 import { assertSameHeld } from '../testing/held-texts.ts';
-import { postOf } from '../testing/open-post-gate.ts';
+import { draftOf, postOf } from '../testing/open-post-gate.ts';
 import type { IssueTarget } from './host.ts';
 import { markOf, type Seen, type ThreadMark } from './seen.ts';
 import { seenRef } from './seen-store.ts';
@@ -115,7 +115,7 @@ describe('the stale-write gate (T3211)', () => {
     assert.equal((await guard.addSubIssue(TARGET, 11)).kind, 'failed');
     assert.equal((await guard.removeSubIssue?.(TARGET, 11))?.kind, 'failed');
     assert.equal((await guard.addBlockedBy(TARGET, 12)).kind, 'failed');
-    assert.equal((await guard.open({ repo: 'acme/web', title: 'Next', body: '', labels: [] })).kind, 'opened');
+    assert.equal((await guard.open(draftOf({ repo: 'acme/web', title: 'Next', body: '', labels: [] }))).kind, 'opened');
     assert.equal((await guard.thread(TARGET)).kind, 'read');
     assert.equal(guard.name, host.name);
   });

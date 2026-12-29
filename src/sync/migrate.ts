@@ -55,6 +55,8 @@ export interface IssueRow {
   readonly priority: PriorityLabel;
   readonly title: string;
   readonly body: string;
+  /** The title and body as the gate passed them, for the issue it opens. */
+  readonly posts: IssuePosts;
   /** What its writer is to weigh in the wording before the issue opens. */
   readonly notes: readonly string[];
 }
@@ -72,6 +74,8 @@ export type MigrateRow = IssueRow | LocalRow;
 export interface MigrateCreate {
   readonly id: string;
   readonly draft: IssueDraft;
+  /** The wording as text, for the preview. */
+  readonly wording: IssueWording;
   /** The task's ref the issue ref replaces, or null when it has none. */
   readonly replaces: string | null;
   /** The row's notes, told to its writer and never posted. */
@@ -196,8 +200,12 @@ export interface IssueWording {
   readonly body: string;
 }
 
-/** An issue's wording that may be posted, and what its writer is to weigh in it. */
+/** An issue's title and body as the gate passed them: what a host opens it with. */
+export type IssuePosts = Pick<IssueDraft, 'title' | 'body'>;
+
+/** An issue's wording that may be posted, as text and as the gate passed it, and what its writer is to weigh in it. */
 export interface PublicIssueText extends IssueWording {
+  readonly posts: IssuePosts;
   readonly notes: readonly string[];
 }
 
@@ -233,7 +241,7 @@ export function publicIssueText(who: string, title: string, body: string, gate: 
   if (inBody.kind === 'refused') {
     return { ok: false, error: inBody.reason };
   }
-  return { ok: true, value: { ...shaped.value, notes: [...inTitle.notes, ...inBody.notes] } };
+  return { ok: true, value: { ...shaped.value, posts: { title: inTitle.text, body: inBody.text }, notes: [...inTitle.notes, ...inBody.notes] } };
 }
 
 /** The labels an issue row's issue gets: its kind of work, then its priority. */
@@ -259,7 +267,13 @@ export function planMigration(rows: readonly MigrateRow[], tasks: ReadonlyMap<st
     } else if (row.decision === 'local') {
       local.push(row);
     } else {
-      creates.push({ id: row.id, draft: { repo: row.repo, title: row.title, body: row.body, labels: rowLabels(row) }, replaces: task?.ref ?? null, notes: row.notes });
+      creates.push({
+        id: row.id,
+        draft: { repo: row.repo, ...row.posts, labels: rowLabels(row) },
+        wording: { title: row.title, body: row.body },
+        replaces: task?.ref ?? null,
+        notes: row.notes,
+      });
     }
   }
   const named = new Set(rows.map((row) => row.id));
@@ -295,9 +309,9 @@ export function previewMarkdown(plan: MigratePlan): string {
     `### ${create.id} → ${create.draft.repo} [${create.draft.labels.join(', ')}]`,
     '',
     ...(create.replaces === null ? [] : [`Replaces the task's ref ${create.replaces} (kept in the task's history, not posted).`, '']),
-    `**${create.draft.title}**`,
+    `**${create.wording.title}**`,
     '',
-    create.draft.body,
+    create.wording.body,
     '',
     '---',
     '',

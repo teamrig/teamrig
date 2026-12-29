@@ -73,7 +73,7 @@ export function referenceTracker(options: TrackerOptions = {}): TrackerSubject {
       if (draft.repo !== REPO) {
         return Promise.resolve({ kind: 'failed', reason: `no place ${draft.repo}` });
       }
-      return Promise.resolve({ kind: 'opened', target: add(draft.title, draft.body, draft.labels) });
+      return Promise.resolve({ kind: 'opened', target: add(openPostText(draft.title), openPostText(draft.body), draft.labels) });
     },
     comment: (target, body) =>
       write('comment', target, (issue) => {

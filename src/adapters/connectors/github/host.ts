@@ -380,9 +380,11 @@ export class GitHubIssueHost implements IssueHost {
     if (access instanceof NoAccessError) {
       return { kind: 'failed', reason: access.message };
     }
+    // Built before the try: a text no gate passed throws here, and is not taken for gh failing to start.
+    const call = issueCreateCall({ repo: draft.repo, title: openPostText(draft.title), body: this.stamped(openPostText(draft.body)), labels: draft.labels });
     let result: GhResult;
     try {
-      result = await this.gh.run({ ...issueCreateCall({ ...draft, body: this.stamped(draft.body) }), env: access.env });
+      result = await this.gh.run({ ...call, env: access.env });
     } catch (error) {
       return { kind: 'failed', reason: startFailureText(error) };
     }

@@ -1,11 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { MANAGED_LABEL_SPECS, MAX_COMMENT, outsideText, withStampFooter, type HostPull, type IssueDraft, type JsonRecord } from '../../../plugin-api/index.ts';
+import { MANAGED_LABEL_SPECS, MAX_COMMENT, outsideText, withStampFooter, type HostPull, type JsonRecord } from '../../../plugin-api/index.ts';
 import { secretScanner } from '../../../testing/adapter-deps.ts';
 import { FakeCredentials, TEST_OWNERS } from '../../../testing/fake-credentials.ts';
 import { commentNode, FakeGh, ghCommit, ghIssue, ghPull, ghPullStand, labeledEvent, restComment, sentBody, sentOf, STAND_HEAD } from '../../../testing/fake-gh.ts';
 import { assertSameHeld } from '../../../testing/held-texts.ts';
-import { labelPostOf, postOf } from '../../../testing/open-post-gate.ts';
+import { draftOf, labelPostOf, postOf } from '../../../testing/open-post-gate.ts';
 import {
   assigneeReadArgs,
   COMMENTS_PAGE,
@@ -69,7 +69,7 @@ import { RepoTokens } from './tokens.ts';
 
 const ENV = { HOME: '/u' };
 const TARGET = { repo: 'acme/web', number: 7 };
-const DRAFT: IssueDraft = { repo: 'acme/web', title: 'Fix login', body: 'Steps', labels: ['bug'] };
+const DRAFT = draftOf({ repo: 'acme/web', title: 'Fix login', body: 'Steps', labels: ['bug'] });
 
 function hostWith(
   gh: GhRunner,
@@ -529,7 +529,7 @@ describe('GitHubIssueHost long text (T5636)', () => {
     assert.ok(long.length > 40_000);
     const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7)]);
     const host = hostWith(gh);
-    assert.equal((await host.open({ ...DRAFT, body: long })).kind, 'opened');
+    assert.equal((await host.open({ ...DRAFT, body: postOf(long, 'issue') })).kind, 'opened');
     assert.deepEqual(await host.comment(TARGET, postOf(long)), { kind: 'done' });
     assert.deepEqual(await host.editBody(TARGET, postOf(long, 'issue')), { kind: 'done' });
     assert.deepEqual(gh.ran.map(sentBody), [withStampFooter(long), withStampFooter(long), withStampFooter(long)]);

@@ -206,8 +206,8 @@ export type HostRerun =
 /** One issue to open: its repository (`owner/name`), title, body and labels. */
 export interface IssueDraft {
   readonly repo: string;
-  readonly title: string;
-  readonly body: string;
+  readonly title: PostText;
+  readonly body: PostText;
   readonly labels: readonly string[];
 }
 
