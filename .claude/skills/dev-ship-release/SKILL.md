@@ -61,5 +61,10 @@ opened: one the job token opened is closed once, so the next release run opens i
   writes the head again at the next slot's start, dropping the edit.
 - The approval clears only the task's owner, from its own tab, at the approved sha; a merge from another session is
   refused as for any branch.
+- To stop a release from merging by itself, put the label `release: hold` on it (T8213) with
+  `teamrig issue label <owner/name#n> --add "release: hold"`, which makes the label where the repository lacks it.
+  The `release merge` run then pauses, whatever the checks say. Once the label is off, start `release slot` by hand,
+  or the release waits for its next hourly run, which can come hours late. `ship.ts merge --release` does not read
+  the label: it is a person's approved merge, so check for a hold before you queue it.
 
-Last verified: 2026-11-29
+Last verified: 2026-12-29

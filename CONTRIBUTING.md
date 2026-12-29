@@ -404,7 +404,10 @@ matrix.
   `RELEASE_APP_ID` variable, its key in the `release-merge` environment), the `release merge` workflow
   (`.github/workflows/release-merge.yml`, `tools/release/release-merge.ts`) merges it on its own when ci passed on its
   head: its gate passes only one commit holding the version raises and the notes, with every check green, and the
-  merge leaves a comment naming the head, paths and checks. The gate also holds a second release in one preview slot
+  merge leaves a comment naming the head, paths and checks. A maintainer pauses it with the label `release: hold` on the
+  release pull request (`tools/release/release-hold.ts`): the gate, the slot check and the merge itself leave the
+  release alone until the label is taken off. Then run the `release slot` workflow by hand, which starts ci on the
+  head again, since its hourly run can come hours late. The gate also holds a second release in one preview slot
   (`tools/release/channels.json`: the slots, the zone, the stable time and the soak): the first green release head
   after a slot starts merges, even late in it, except inside a quiet window (`quiet` in channels.json: this repo's
   are 00:00-08:00 Israel time and Tue 21:00 to Wed 01:00 UTC), where it waits for the window's end, and the `release slot` workflow

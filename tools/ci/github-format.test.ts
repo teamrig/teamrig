@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { DEFAULT_GITHUB } from '../../src/config/defaults.ts';
 import { DESIGN_LABEL_SPEC } from '../../src/issues/design-label.ts';
 import { parseLabelFile } from '../../src/issues/label-file.ts';
+import { HOLD_LABEL } from '../release/release-hold.ts';
 import { profileFor, readProfiles } from '../ship/repos.ts';
 import { formInputs, formLabels, ISSUE_FORMS, PULL_SECTIONS, sectionsOf } from './github-format.ts';
 
@@ -103,6 +104,10 @@ describe('.github issue forms, labels and pull request template', () => {
 
   it('lists the design label as teamrig makes it, so the form and the code agree (T3096)', () => {
     assert.deepEqual(labels.find((label) => label.name === DESIGN_LABEL_SPEC.name), DESIGN_LABEL_SPEC);
+  });
+
+  it('lists the label that holds a release under the name the release gate reads (T8213)', () => {
+    assert.ok(names.has(HOLD_LABEL), `labels.json lacks ${HOLD_LABEL}`);
   });
 
   it('gives the pull request template its sections, in order', () => {
