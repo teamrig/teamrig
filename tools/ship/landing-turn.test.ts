@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { describe, it, test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { fileTicketStore, landingDirOf, type LandingTurn, landingTurn, parseTicket, signalAlive, type Ticket, type TicketStore, TURN_TIMES, type TurnClock, type TurnTimes } from './landing-turn.ts';
+import { openKit } from '../../src/cli/kit.ts';
+import { lineFrontPath, LineFrontStore } from '../../src/delivery/line-front-store.ts';
+import { MemoryFiles } from '../../src/testing/memory-files.ts';
+import { fileTicketStore, frontTaskOf, landingDirOf, type LandingTurn, landingTurn, parseTicket, signalAlive, type Ticket, type TicketStore, TURN_TIMES, type TurnAsk, type TurnClock, type TurnTimes } from './landing-turn.ts';
 
 const TIMES: TurnTimes = { pollMs: 1000, staleMs: 10_000, timeoutMs: 60_000 };
 
@@ -47,21 +50,24 @@ function fakeLine(start = 1_000_000): FakeLine {
 const alive = (pids: ReadonlySet<number>) => (pid: number): boolean => pids.has(pid);
 
 /** A merge that asked for the turn when it started and waits for it. */
-const ready = (pid: number, startedAt: number, beatAt: number): Ticket => ({ pid, startedAt, beatAt, readyAt: startedAt, headAt: null, turnAt: null });
+const ready = (pid: number, startedAt: number, beatAt: number): Ticket => ({ pid, startedAt, beatAt, readyAt: startedAt, headAt: null, turnAt: null, task: null });
 
 /** A merge still waiting on its checks. */
-const inChecks = (pid: number, startedAt: number, beatAt: number): Ticket => ({ pid, startedAt, beatAt, readyAt: null, headAt: null, turnAt: null });
+const inChecks = (pid: number, startedAt: number, beatAt: number): Ticket => ({ pid, startedAt, beatAt, readyAt: null, headAt: null, turnAt: null, task: null });
 
 /** A merge that took the turn when it started and has proven its current head since `headAt`. */
 const holder = (pid: number, startedAt: number, beatAt: number, headAt: number): Ticket => ({ ...ready(pid, startedAt, beatAt), headAt, turnAt: startedAt });
 
 /** The `current` answer of a merge main moved past, and of one whose head holds main. */
-const behind = (): boolean => false;
-const current = (): boolean => true;
+const behind: TurnAsk = { task: null, current: () => false };
+const current: TurnAsk = { task: null, current: () => true };
+
+/** A line with no task at its front. */
+const noFront = (): Promise<string | null> => Promise.resolve(null);
 
 test('a merge takes its place in line when it starts, not ready, and leaves it as it ends', () => {
   const line = fakeLine();
-  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([7])), clock: line.clock }, TIMES);
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([7])), frontTask: noFront, clock: line.clock }, TIMES);
   assert.deepEqual(line.tickets.get(7), inChecks(7, 1_000_000, 1_000_000));
   turn.end();
   assert.equal(line.tickets.size, 0);
@@ -70,7 +76,7 @@ test('a merge takes its place in line when it starts, not ready, and leaves it a
 test('with no older merge in line it goes on at once and says nothing', async () => {
   const line = fakeLine();
   line.tickets.set(9, ready(9, 2_000_000, 2_000_000));
-  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([7, 9])), clock: line.clock }, TIMES);
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([7, 9])), frontTask: noFront, clock: line.clock }, TIMES);
   const said: string[] = [];
   await turn.wait(line => said.push(line), behind);
   assert.deepEqual(said, []);
@@ -82,7 +88,7 @@ test('waits while an older live merge is in line, then goes on once its ticket i
   const line = fakeLine();
   line.tickets.set(5, ready(5, 999_000, 999_000));
   const pids = new Set([5, 7]);
-  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(pids), clock: line.clock }, TIMES);
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(pids), frontTask: noFront, clock: line.clock }, TIMES);
   // The older merge beats while it waits on its checks, then lands and leaves the line.
   line.clock.at(1000, () => line.tickets.set(5, ready(5, 999_000, 1_001_000)));
   line.clock.at(3000, () => line.tickets.delete(5));
@@ -99,7 +105,7 @@ test('waits while an older live merge is in line, then goes on once its ticket i
 test('an older ticket whose process ended frees the turn at once and is removed', async () => {
   const line = fakeLine();
   line.tickets.set(5, ready(5, 999_000, 1_000_000));
-  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([7])), clock: line.clock }, TIMES);
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([7])), frontTask: noFront, clock: line.clock }, TIMES);
   await turn.wait(() => undefined, behind);
   assert.deepEqual(line.clock.slept, []);
   assert.equal(line.tickets.has(5), false);
@@ -108,7 +114,7 @@ test('an older ticket whose process ended frees the turn at once and is removed'
 test("an older ticket past its heartbeat's stale time is not waited on, though a process holds its id (Windows reuses ids)", async () => {
   const line = fakeLine();
   line.tickets.set(5, ready(5, 900_000, 1_000_000 - TIMES.staleMs - 1));
-  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([5, 7])), clock: line.clock }, TIMES);
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([5, 7])), frontTask: noFront, clock: line.clock }, TIMES);
   await turn.wait(() => undefined, behind);
   assert.deepEqual(line.clock.slept, []);
   assert.equal(line.tickets.has(5), false);
@@ -118,7 +124,7 @@ test('two merges started at the same ms land in pid order', async () => {
   const line = fakeLine();
   line.tickets.set(9, ready(9, 1_000_000, 1_000_000));
   line.tickets.set(3, ready(3, 1_000_000, 1_000_000));
-  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([3, 7, 9])), clock: line.clock }, TIMES);
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([3, 7, 9])), frontTask: noFront, clock: line.clock }, TIMES);
   line.clock.at(1000, () => line.tickets.delete(3));
   const said: string[] = [];
   await turn.wait(text => said.push(text), behind);
@@ -130,7 +136,7 @@ test('names the older merges again only when they change', async () => {
   const line = fakeLine();
   line.tickets.set(4, ready(4, 998_000, 1_000_000));
   line.tickets.set(5, ready(5, 999_000, 1_000_000));
-  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([4, 5, 7])), clock: line.clock }, TIMES);
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([4, 5, 7])), frontTask: noFront, clock: line.clock }, TIMES);
   line.clock.at(2000, () => line.tickets.delete(4));
   line.clock.at(4000, () => line.tickets.delete(5));
   const said: string[] = [];
@@ -142,7 +148,7 @@ test('names the older merges again only when they change', async () => {
 
 test('takes the turn from a merge that held it on one head past the time out, saying so', async () => {
   const line = fakeLine();
-  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: () => true, clock: line.clock }, TIMES);
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: () => true, frontTask: noFront, clock: line.clock }, TIMES);
   // The holder keeps beating on the head it began proving at 999_000 and never lands.
   for (let ms = 0; ms <= TIMES.timeoutMs; ms += TIMES.pollMs) line.clock.at(ms, () => line.tickets.set(5, holder(5, 999_000, 1_000_000 + ms, 999_000)));
   line.tickets.set(5, holder(5, 999_000, 1_000_000, 999_000));
@@ -159,7 +165,7 @@ test('takes the turn from a merge that held it on one head past the time out, sa
 test('a holder stuck on one head when the wait starts holds nothing', async () => {
   const line = fakeLine();
   line.tickets.set(5, holder(5, 900_000, 1_000_000, 1_000_000 - TIMES.timeoutMs));
-  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: () => true, clock: line.clock }, TIMES);
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: () => true, frontTask: noFront, clock: line.clock }, TIMES);
   const said: string[] = [];
   await turn.wait(text => said.push(text), behind);
   assert.deepEqual(line.clock.slept, []);
@@ -172,7 +178,7 @@ test('an older merge that only waits for the turn stays ahead with no time bound
   line.tickets.set(5, ready(5, 999_000, 1_000_000));
   for (let ms = 0; ms < until; ms += TIMES.pollMs) line.clock.at(ms, () => line.tickets.set(5, ready(5, 999_000, 1_000_000 + ms)));
   line.clock.at(until, () => line.tickets.delete(5));
-  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: () => true, clock: line.clock }, TIMES);
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: () => true, frontTask: noFront, clock: line.clock }, TIMES);
   await turn.wait(() => undefined, behind);
   assert.equal(line.clock.slept.length, until / TIMES.pollMs);
 });
@@ -183,7 +189,7 @@ test('a CI run of 45 min keeps the turn, and one head proven for 2 h gives it up
     const since = 100_000_000 - minutes * 60_000;
     line.tickets.set(5, holder(5, since, 100_000_000, since));
     line.clock.at(TURN_TIMES.pollMs, () => line.tickets.delete(5));
-    const turn = landingTurn({ store: line.store, pid: 7, pidAlive: () => true, clock: line.clock });
+    const turn = landingTurn({ store: line.store, pid: 7, pidAlive: () => true, frontTask: noFront, clock: line.clock });
     await turn.wait(() => undefined, behind);
     return line.clock.slept;
   };
@@ -200,7 +206,7 @@ test("a holder's catch-up keeps the turn past the time out, until it lands (T505
     line.clock.at(ms, () => line.tickets.set(5, holder(5, 999_000, 1_000_000 + ms, headAt)));
   }
   line.clock.at(110_000, () => line.tickets.delete(5));
-  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: () => true, clock: line.clock }, TIMES);
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: () => true, frontTask: noFront, clock: line.clock }, TIMES);
   const said: string[] = [];
   await turn.wait(text => said.push(text), behind);
   assert.equal(line.clock.slept.length, 110, 'it waited past its own time out of 60 s');
@@ -209,19 +215,19 @@ test("a holder's catch-up keeps the turn past the time out, until it lands (T505
 
 test('proving marks a new head on the ticket, its ready time kept', async () => {
   const line = fakeLine();
-  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([7])), clock: line.clock }, TIMES);
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([7])), frontTask: noFront, clock: line.clock }, TIMES);
   turn.proving();
   assert.equal(line.tickets.get(7)?.headAt, 1_000_000);
   await turn.wait(() => undefined, behind);
   await line.clock.sleep(5000);
   turn.proving();
-  assert.deepEqual(line.tickets.get(7), { pid: 7, startedAt: 1_000_000, beatAt: 1_005_000, readyAt: 1_000_000, headAt: 1_005_000, turnAt: 1_000_000 });
+  assert.deepEqual(line.tickets.get(7), { pid: 7, startedAt: 1_000_000, beatAt: 1_005_000, readyAt: 1_000_000, headAt: 1_005_000, turnAt: 1_000_000, task: null });
 });
 
 /** A merge, pid 5, that took the turn at 0 s and stepped aside at 1 s; `join` starts another merge now. */
 async function asideLine(): Promise<{ readonly line: FakeLine; readonly aside: LandingTurn; readonly join: (pid: number) => LandingTurn }> {
   const line = fakeLine();
-  const join = (pid: number): LandingTurn => landingTurn({ store: line.store, pid, pidAlive: () => true, clock: line.clock }, TIMES);
+  const join = (pid: number): LandingTurn => landingTurn({ store: line.store, pid, pidAlive: () => true, frontTask: noFront, clock: line.clock }, TIMES);
   const aside = join(5);
   await aside.wait(() => undefined, behind);
   await line.clock.sleep(1000);
@@ -263,13 +269,13 @@ test('a merge that must catch up waits for an older holder that is aside, which 
 test('a merge that stepped in keeps the turn no one took, its head counted from then (T8230)', async () => {
   const { line, aside } = await asideLine();
   aside.stepIn();
-  assert.deepEqual(line.tickets.get(5), { pid: 5, startedAt: 1_000_000, beatAt: 1_001_000, readyAt: 1_000_000, headAt: 1_001_000, turnAt: 1_001_000 });
+  assert.deepEqual(line.tickets.get(5), { pid: 5, startedAt: 1_000_000, beatAt: 1_001_000, readyAt: 1_000_000, headAt: 1_001_000, turnAt: 1_001_000, task: null });
   assert.equal(aside.held(), true);
 });
 
 test('an older merge takes the turn from a holder that is aside, though it must catch up (T8332)', async () => {
   const line = fakeLine();
-  const join = (pid: number): LandingTurn => landingTurn({ store: line.store, pid, pidAlive: () => true, clock: line.clock }, TIMES);
+  const join = (pid: number): LandingTurn => landingTurn({ store: line.store, pid, pidAlive: () => true, frontTask: noFront, clock: line.clock }, TIMES);
   // It was in its checks when the newer merge took the turn.
   const older = join(9);
   await line.clock.sleep(1000);
@@ -289,13 +295,16 @@ test('a merge current with main goes past waiting merges, never past a holder, a
   line.tickets.set(4, holder(4, 998_000, 1_000_000, 998_000));
   line.tickets.set(5, ready(5, 999_000, 1_000_000));
   line.clock.at(2000, () => line.tickets.delete(4));
-  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: () => true, clock: line.clock }, TIMES);
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: () => true, frontTask: noFront, clock: line.clock }, TIMES);
   let reads = 0;
   await turn.wait(
     () => undefined,
-    () => {
-      reads += 1;
-      return true;
+    {
+      task: null,
+      current: () => {
+        reads += 1;
+        return true;
+      },
     },
   );
   assert.deepEqual(line.clock.slept, [1000, 1000]);
@@ -317,7 +326,7 @@ test('of two merges that take the turn at once the later gives way (T8332)', asy
       line.store.write(ticket);
     },
   };
-  const turn = landingTurn({ store, pid: 7, pidAlive: () => true, clock: line.clock }, TIMES);
+  const turn = landingTurn({ store, pid: 7, pidAlive: () => true, frontTask: noFront, clock: line.clock }, TIMES);
   line.clock.at(1000, () => {
     assert.equal(line.tickets.get(7)?.turnAt, null, 'the claim is given up');
     line.tickets.delete(5);
@@ -325,6 +334,75 @@ test('of two merges that take the turn at once the later gives way (T8332)', asy
   await turn.wait(() => undefined, behind);
   assert.deepEqual(line.clock.slept, [1000]);
   assert.equal(turn.held(), true);
+});
+
+describe('the task at the front of the line (T8332)', () => {
+  /** Merge 7 of task T7, asking behind an older merge 5 of task T5 that `older` gives; `front` answers each look. */
+  const asking = async (line: FakeLine, front: () => Promise<string | null>): Promise<string[]> => {
+    const turn = landingTurn({ store: line.store, pid: 7, pidAlive: () => true, frontTask: front, clock: line.clock }, TIMES);
+    const said: string[] = [];
+    await turn.wait(text => said.push(text), { task: 'T7', current: () => false });
+    assert.equal(turn.held(), true);
+    assert.equal(line.tickets.get(7)?.task, 'T7');
+    return said;
+  };
+  const waiting: Ticket = { ...ready(5, 999_000, 1_000_000), task: 'T5' };
+
+  it('goes before an older merge that waits, also when it is put there while both wait', async () => {
+    const line = fakeLine();
+    line.tickets.set(5, waiting);
+    await asking(line, () => Promise.resolve('T7'));
+    assert.deepEqual(line.clock.slept, []);
+
+    const later = fakeLine();
+    later.tickets.set(5, waiting);
+    let front: string | null = null;
+    later.clock.at(2000, () => {
+      front = 'T7';
+    });
+    await asking(later, () => Promise.resolve(front));
+    assert.deepEqual(later.clock.slept, [1000, 1000]);
+  });
+
+  it('holds back an older merge of another task', async () => {
+    const line = fakeLine();
+    line.tickets.set(9, { ...ready(9, 2_000_000, 1_000_000), task: 'T9' });
+    line.clock.at(1000, () => line.tickets.delete(9));
+    const said = await asking(line, () => Promise.resolve('T9'));
+    assert.deepEqual(line.clock.slept, [1000]);
+    assert.match(said[0] ?? '', /behind 1 merge\(s\): pid 9/);
+  });
+
+  it('takes no turn from a holder in its CI run, and takes it from one that is aside', async () => {
+    const line = fakeLine();
+    line.tickets.set(5, { ...holder(5, 999_000, 1_000_000, 999_000), task: 'T5' });
+    line.clock.at(2000, () => line.tickets.delete(5));
+    await asking(line, () => Promise.resolve('T7'));
+    assert.deepEqual(line.clock.slept, [1000, 1000]);
+
+    const away = fakeLine();
+    away.tickets.set(5, { ...holder(5, 999_000, 1_000_000, 999_000), readyAt: null, task: 'T5' });
+    await asking(away, () => Promise.resolve('T7'));
+    assert.deepEqual(away.clock.slept, []);
+  });
+
+  it('that cannot be read leaves the line oldest first', async () => {
+    const line = fakeLine();
+    line.tickets.set(5, waiting);
+    line.clock.at(1000, () => line.tickets.delete(5));
+    await asking(line, () => Promise.reject(new Error('EACCES')));
+    assert.deepEqual(line.clock.slept, [1000]);
+  });
+
+  it('is read from the state folder of the team the environment names', async () => {
+    const files = new MemoryFiles();
+    const reader = { env: { TEAMRIG_HOME: '/kit', TEAMRIG_TEAM: 'app' }, userHome: '/u', files, clock: { now: () => 0 } };
+    assert.equal(await frontTaskOf(reader), null, 'none put there');
+    const { paths } = await openKit(reader, 'app');
+    await new LineFrontStore(files, lineFrontPath(paths.state)).put({ task: 'T7', at: '2026-12-29T04:00:00.000Z', by: 'lead' });
+    assert.equal(await frontTaskOf(reader), 'T7');
+    assert.equal(await frontTaskOf({ ...reader, env: { TEAMRIG_HOME: '/kit' } }), null, 'no team named');
+  });
 });
 
 /** A clock shared by merges that run side by side: `run` moves time to the earliest sleeper until all of them ended. */
@@ -357,12 +435,12 @@ test('ten ready merges land one at a time, one CI run at once and at most two ca
   const landed: number[] = [];
   const catchUps = new Map<number, number>();
   const merge = async (pid: number): Promise<void> => {
-    const turn = landingTurn({ store, pid, pidAlive: () => true, clock });
+    const turn = landingTurn({ store, pid, pidAlive: () => true, frontTask: noFront, clock });
     let base = main;
     for (;;) {
       await turn.wait(
         () => undefined,
-        () => base === main,
+        { task: null, current: () => base === main },
       );
       if (base === main) break;
       base = main;
@@ -389,7 +467,7 @@ test('ten ready merges land one at a time, one CI run at once and at most two ca
 
 test('a merge that was never ready is not made ready by stepping aside and in (T8230)', () => {
   const line = fakeLine();
-  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([7])), clock: line.clock }, TIMES);
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([7])), frontTask: noFront, clock: line.clock }, TIMES);
   turn.stepAside();
   turn.stepIn();
   assert.equal(line.tickets.get(7)?.readyAt, null);
@@ -407,7 +485,7 @@ test('a store that cannot write or remove never stops the merge', async () => {
       throw new Error('EPERM: unlink');
     },
   };
-  const turn = landingTurn({ store: broken, pid: 7, pidAlive: alive(new Set([7])), clock: line.clock }, TIMES);
+  const turn = landingTurn({ store: broken, pid: 7, pidAlive: alive(new Set([7])), frontTask: noFront, clock: line.clock }, TIMES);
   await turn.wait(() => undefined, behind);
   turn.beat();
   turn.end();
@@ -418,7 +496,7 @@ test('an older merge still waiting on its checks does not hold a merge whose che
   const line = fakeLine();
   line.tickets.set(4, inChecks(4, 998_000, 1_000_000));
   line.tickets.set(5, inChecks(5, 999_000, 1_000_000));
-  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([4, 5, 7])), clock: line.clock }, TIMES);
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([4, 5, 7])), frontTask: noFront, clock: line.clock }, TIMES);
   const said: string[] = [];
   await turn.wait(text => said.push(text), behind);
   assert.deepEqual(line.clock.slept, [], 'it lands at once');
@@ -430,7 +508,7 @@ test('an older merge that turns ready while a newer one waits holds it until it 
   const line = fakeLine();
   line.tickets.set(4, ready(4, 998_000, 1_000_000));
   line.tickets.set(5, inChecks(5, 999_000, 1_000_000));
-  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([4, 5, 7])), clock: line.clock }, TIMES);
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([4, 5, 7])), frontTask: noFront, clock: line.clock }, TIMES);
   line.clock.at(1000, () => line.tickets.set(5, { ...inChecks(5, 999_000, 1_001_000), readyAt: 1_001_000 }));
   line.clock.at(2000, () => line.tickets.delete(4));
   line.clock.at(3000, () => line.tickets.delete(5));
@@ -444,7 +522,7 @@ test('an older merge that turns ready while a newer one waits holds it until it 
 
 test('a merge turns ready as it first waits, and stays ready through its catch-ups', async () => {
   const line = fakeLine();
-  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([7])), clock: line.clock }, TIMES);
+  const turn = landingTurn({ store: line.store, pid: 7, pidAlive: alive(new Set([7])), frontTask: noFront, clock: line.clock }, TIMES);
   await line.clock.sleep(5000);
   await turn.wait(() => undefined, behind);
   assert.equal(line.tickets.get(7)?.readyAt, 1_005_000);
@@ -465,6 +543,8 @@ test('parseTicket reads a written ticket, one written before readyAt as not read
   assert.equal(parseTicket('{"pid":5,"startedAt":1,"beatAt":2,"readyAt":1,"headAt":"3"}'), null);
   assert.deepEqual(parseTicket('{"pid":5,"startedAt":1,"beatAt":2,"readyAt":1,"headAt":3,"turnAt":1}'), holder(5, 1, 2, 3));
   assert.equal(parseTicket('{"pid":5,"startedAt":1,"beatAt":2,"readyAt":1,"turnAt":"1"}'), null);
+  assert.deepEqual(parseTicket('{"pid":5,"startedAt":1,"beatAt":2,"readyAt":1,"task":"T5"}'), { ...ready(5, 1, 2), task: 'T5' });
+  assert.equal(parseTicket('{"pid":5,"startedAt":1,"beatAt":2,"readyAt":1,"task":5}'), null);
   assert.equal(parseTicket('{"pid":5,"startedAt":1'), null);
   assert.equal(parseTicket('{"pid":"5","startedAt":1,"beatAt":2}'), null);
   assert.equal(parseTicket('[1,2]'), null);

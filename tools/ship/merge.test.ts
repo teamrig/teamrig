@@ -6,6 +6,7 @@ import { STEP_PRIORITY } from '../../src/core/priority.ts';
 import type { WorkCommit } from '../../src/merge/work-commits.ts';
 import { FakePriorities } from '../../src/testing/fake-priorities.ts';
 import type { MergeClearance } from '../../src/cli/approval-clearance.ts';
+import { taskOfBranch } from './approval.ts';
 import type { CatchUp } from './catch-up.ts';
 import type { Gh, RequiredChecks } from './github.ts';
 import type { Credential } from './keychain.ts';
@@ -1431,9 +1432,9 @@ function waitingForTurn(fixture: ReturnType<typeof runFixture>): MergeDeps {
     waiter: { now: () => turnMs, sleep: () => Promise.resolve() },
     turn: {
       ...turn,
-      wait: (log, current) => {
+      wait: (log, ask) => {
         turnMs += MERGE_MOVING_MS;
-        return turn.wait(log, current);
+        return turn.wait(log, ask);
       },
     },
   };
@@ -1484,9 +1485,9 @@ test('a merge that waits in the host line, for its turn and for a runner is stil
     },
     turn: {
       ...turn,
-      wait: (log, current) => {
+      wait: (log, ask) => {
         wait(MERGE_MOVING_MS);
-        return turn.wait(log, current);
+        return turn.wait(log, ask);
       },
     },
   };
@@ -1886,15 +1887,18 @@ test('on the ci gate a head whose checks passed waits its turn behind older merg
 
 /**
  * `fixture`'s deps without the turn until a wait takes it, and losing it `losses` times to another merge while it waits
- * in the host line. `steps` lists the turn's, the share's and the catch-up's calls, each wait with its first `current` answer.
+ * in the host line. `steps` lists the turn's, the share's and the catch-up's calls, each wait with its first `current` answer;
+ * `asked` the task each wait named.
  */
-function turnToTake(fixture: ReturnType<typeof runFixture>, losses = 0): { readonly deps: MergeDeps; readonly steps: string[] } {
+function turnToTake(fixture: ReturnType<typeof runFixture>, losses = 0): { readonly deps: MergeDeps; readonly steps: string[]; readonly asked: (string | null)[] } {
   const { turn, share, catchUp } = fixture.deps;
   const steps: string[] = [];
+  const asked: (string | null)[] = [];
   let holds = false;
   let left = losses;
   return {
     steps,
+    asked,
     deps: {
       ...fixture.deps,
       catchUp: request => {
@@ -1904,8 +1908,9 @@ function turnToTake(fixture: ReturnType<typeof runFixture>, losses = 0): { reado
       turn: {
         ...turn,
         held: () => holds,
-        wait: (_log, current) => {
-          steps.push(`wait, current ${String(current())}`);
+        wait: (_log, ask) => {
+          asked.push(ask.task);
+          steps.push(`wait, current ${String(ask.current())}`);
           holds = true;
           return Promise.resolve();
         },
@@ -1955,6 +1960,15 @@ describe('the landing turn before a catch-up (T8332)', () => {
     assert.deepEqual(passed.steps.slice(0, 2), ['away', 'wait, current true']);
   });
 
+  it('is asked for in the name of the task the branch names, before a catch-up and after the checks, by which the front orders it', async () => {
+    const stale = turnToTake(runFixture({ mainTip: MOVED, catchUp: [CAUGHT_UP] }));
+    assert.equal(await runMerge(ARGS, stale.deps), 0);
+    const task = taskOfBranch(BRANCH);
+    assert.notEqual(task, null);
+    assert.deepEqual([...new Set(stale.asked)], [task]);
+    assert.equal(stale.asked.length, 2);
+  });
+
   it('is not taken on the local gate', async () => {
     const { deps, steps } = turnToTake(runFixture({ local: {}, mainTip: MOVED }));
     assert.equal(await runMerge(ARGS, deps), 1);
@@ -1975,11 +1989,11 @@ function askedInTurn(fixture: ReturnType<typeof runFixture>, git: MergeDeps['git
       git: (...args) => (waiting ? git(...args) : own(...args)),
       turn: {
         ...turn,
-        wait: async (log, current) => {
+        wait: async (log, ask) => {
           waiting = true;
-          answers.push(current(), current());
+          answers.push(ask.current(), ask.current());
           waiting = false;
-          await turn.wait(log, current);
+          await turn.wait(log, ask);
         },
       },
     },

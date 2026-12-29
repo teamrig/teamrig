@@ -1,5 +1,8 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { openKit, type KitReader } from '../../src/cli/kit.ts';
+import { ENV } from '../../src/core/home.ts';
+import { lineFrontPath, LineFrontStore } from '../../src/delivery/line-front-store.ts';
 import { isRecord } from './json.ts';
 
 /**
@@ -8,6 +11,10 @@ import { isRecord } from './json.ts';
  * passed or its head behind main, takes the landing turn before it lands or catches up, and keeps it through its
  * catch-ups until it lands or ends. Only the holder starts a catch-up, so main never moves past a second merge's CI run:
  * with the turn only read after the checks, ten ready merges ran ten CI runs for each landing (T8332).
+ *
+ * The merge of the task the lead put at the front (`teamrig pipeline front`) goes before older ones that wait, but takes
+ * no turn from a holder in its CI run, which would only be run again. The front is read at each look, so one put while
+ * a merge waits counts.
  *
  * A merge still in its first CI wait holds no one: waiting on it held a green merge the whole `timeoutMs` behind merges
  * that were themselves waiting (T4196).
@@ -43,6 +50,16 @@ export interface Ticket {
   readonly headAt: number | null;
   /** When it took the landing turn, in ms since the epoch; null while it does not hold it, and in a ticket written before turnAt. */
   readonly turnAt: number | null;
+  /** The task whose change it merges; null before it asks for the turn, for a branch that names none, and in a ticket written before task. */
+  readonly task: string | null;
+}
+
+/** What a merge says of itself as it asks for the turn. */
+export interface TurnAsk {
+  /** The task whose change it merges, or null when its branch names none. */
+  readonly task: string | null;
+  /** Whether its head is current with main, its checks passed. */
+  readonly current: () => boolean;
 }
 
 /** Where the repo's tickets are kept, one per process. */
@@ -63,6 +80,8 @@ export interface TurnDeps {
   readonly pid: number;
   /** Whether a process holds the id. */
   readonly pidAlive: (pid: number) => boolean;
+  /** The task at the front of the line now, or null; one that cannot be read leaves the line in its usual order. */
+  readonly frontTask: () => Promise<string | null>;
   readonly clock: TurnClock;
 }
 
@@ -87,11 +106,11 @@ export interface LandingTurn {
   proving(): void;
   /**
    * Waits for the landing turn and takes it, saying what it waited on; returns at once while this merge holds it. The
-   * first in line takes a free turn. A merge `current` with main, its checks passed, takes it past those ahead whenever
+   * first in line, the front task's merge before older ones, takes a free turn. A merge `current` with main, its checks passed, takes it past those ahead whenever
    * no one holds it or its holder is aside: it lands at once, and none of them has started a CI run. `current` is asked
    * only then, as it reads main from origin.
    */
-  wait(log: (line: string) => void, current: () => boolean): Promise<void>;
+  wait(log: (line: string) => void, ask: TurnAsk): Promise<void>;
   /** Whether this merge holds the turn: false once another took it while this one was aside or past `timeoutMs`. */
   held(): boolean;
   /** Lets merges current with main land until `stepIn`: this merge waits for its host share. */
@@ -111,7 +130,7 @@ const clockOf = (ms: number): string => new Date(ms).toISOString().slice(11, 19)
 
 /** Takes this process's place in line now: its merge's start is the order it takes the turn in. */
 export function landingTurn(deps: TurnDeps, times: TurnTimes = TURN_TIMES): LandingTurn {
-  const { store, pid, pidAlive, clock } = deps;
+  const { store, pid, pidAlive, frontTask, clock } = deps;
   const startedAt = clock.now();
   // The line only orders merges, so a write another process's read blocks on Windows never stops one: a missed beat
   // is made at the next, and a ticket left behind goes stale.
@@ -126,7 +145,8 @@ export function landingTurn(deps: TurnDeps, times: TurnTimes = TURN_TIMES): Land
   let headAt: number | null = null;
   let turnAt: number | null = null;
   let aside = false;
-  const beat = (): void => tried(() => store.write({ pid, startedAt, beatAt: clock.now(), readyAt: aside ? null : readyAt, headAt, turnAt }));
+  let task: string | null = null;
+  const beat = (): void => tried(() => store.write({ pid, startedAt, beatAt: clock.now(), readyAt: aside ? null : readyAt, headAt, turnAt, task }));
   beat();
   const own = { pid, startedAt };
 
@@ -147,8 +167,21 @@ export function landingTurn(deps: TurnDeps, times: TurnTimes = TURN_TIMES): Land
   const expired = (ticket: Pick<Ticket, 'turnAt' | 'headAt'>): boolean => (heldMs(ticket) ?? 0) >= times.timeoutMs;
   /** Whether a ticket holds the turn against every other merge: one that is aside lets a current one land. */
   const holds = (ticket: Ticket): boolean => ticket.turnAt !== null && ticket.readyAt !== null && !expired(ticket);
-  /** Whether a ticket, waiting for the turn or aside with it, takes it before this merge. */
-  const isAhead = (ticket: Ticket): boolean => (ticket.readyAt !== null || ticket.turnAt !== null) && !expired(ticket) && olderThan(ticket, own);
+  /** Whether a ticket, waiting for the turn or aside with it, takes it before this merge while `front` is at the front. */
+  const isAhead = (ticket: Ticket, front: string | null): boolean => {
+    if ((ticket.readyAt === null && ticket.turnAt === null) || expired(ticket)) return false;
+    const fronted = front !== null && ticket.task === front;
+    const ownFronted = front !== null && task === front;
+    return fronted === ownFronted ? olderThan(ticket, own) : fronted;
+  };
+
+  const frontNow = async (): Promise<string | null> => {
+    try {
+      return await frontTask();
+    } catch {
+      return null;
+    }
+  };
 
   const held = (): boolean => {
     if (turnAt === null) return false;
@@ -189,17 +222,20 @@ export function landingTurn(deps: TurnDeps, times: TurnTimes = TURN_TIMES): Land
     },
     held,
     end: () => tried(() => store.remove(pid)),
-    wait: async (log, current) => {
+    wait: async (log, ask) => {
       const since = clock.now();
+      task = ask.task;
       readyAt ??= since;
       let said = '';
       for (;;) {
         beat();
         if (held()) break;
+        // Read before the line, so nothing comes between the look at the tickets and the claim.
+        const front = await frontNow();
         const line = others();
         const holders = line.filter(holds);
-        const ahead = line.filter(isAhead);
-        if (holders.length === 0 && (ahead.length === 0 || current()) && claim()) {
+        const ahead = line.filter(ticket => isAhead(ticket, front));
+        if (holders.length === 0 && (ahead.length === 0 || ask.current()) && claim()) {
           const stuck = line.filter(expired).map(ticket => `pid ${ticket.pid} on one head for ${Math.round((heldMs(ticket) ?? 0) / 60_000)} min`).join(', ');
           if (stuck !== '') log(`took the landing turn from a merge past ${times.timeoutMs / 60_000} min on one head (${stuck})`);
           break;
@@ -226,12 +262,13 @@ export function parseTicket(text: string): Ticket | null {
     return null;
   }
   if (!isRecord(body)) return null;
-  const { pid, startedAt, beatAt, readyAt = null, headAt = null, turnAt = null } = body;
+  const { pid, startedAt, beatAt, readyAt = null, headAt = null, turnAt = null, task = null } = body;
   if (typeof pid !== 'number' || typeof startedAt !== 'number' || typeof beatAt !== 'number') return null;
   if (readyAt !== null && typeof readyAt !== 'number') return null;
   if (headAt !== null && typeof headAt !== 'number') return null;
   if (turnAt !== null && typeof turnAt !== 'number') return null;
-  return { pid, startedAt, beatAt, readyAt, headAt, turnAt };
+  if (task !== null && typeof task !== 'string') return null;
+  return { pid, startedAt, beatAt, readyAt, headAt, turnAt, task };
 }
 
 /** Tickets as `<pid>.json` files in `dir`, each written whole by a rename, so a reader never sees half of one. */
@@ -281,18 +318,27 @@ export function signalAlive(pid: number): boolean {
   }
 }
 
+/** The task the lead of the team `reader`'s environment names put at the front (`teamrig pipeline front`); null when none is, or no team is named. */
+export async function frontTaskOf(reader: KitReader): Promise<string | null> {
+  const team = reader.env[ENV.team]?.trim();
+  if (team === undefined || team === '') return null;
+  const kit = await openKit(reader, team);
+  return (await new LineFrontStore(reader.files, lineFrontPath(kit.paths.state)).read())?.task ?? null;
+}
+
 let processTurn: LandingTurn | null = null;
 
 /**
  * This process's turn, taken on the first call: a ship's own merge builds new deps each time main moves (mergeBranch),
  * and its place in line stays its first start. It beats while the process runs and leaves the line as it exits.
  */
-export function processLandingTurn(dir: string, git: (...args: string[]) => string): LandingTurn {
+export function processLandingTurn(dir: string, git: (...args: string[]) => string, frontTask: () => Promise<string | null>): LandingTurn {
   if (processTurn !== null) return processTurn;
   const turn = landingTurn({
     store: fileTicketStore(landingDirOf(dir, git)),
     pid: process.pid,
     pidAlive: signalAlive,
+    frontTask,
     clock: { now: () => Date.now(), sleep: ms => new Promise(done => setTimeout(done, ms)) },
   });
   setInterval(() => turn.beat(), TURN_TIMES.pollMs).unref();

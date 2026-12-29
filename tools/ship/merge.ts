@@ -13,7 +13,7 @@ import { NODE_PRIORITIES, lowerStep, raiseToNormal, type Priorities } from '../.
 import { TimeZone } from '../../src/core/zone.ts';
 import { landedRun, type WorkCommit } from '../../src/merge/work-commits.ts';
 import { clearanceText } from '../../src/cli/approval-clearance.ts';
-import { type ClearMerge, type ClearTaskMerge, type ShipWrites, approvedRebase, clearMergeFrom, clearTaskMergeFrom, originRepoChanges, teamrigShipWritesOf, workCommitsOf } from './approval.ts';
+import { type ClearMerge, type ClearTaskMerge, type ShipWrites, approvedRebase, clearMergeFrom, clearTaskMergeFrom, originRepoChanges, taskOfBranch, teamrigShipWritesOf, workCommitsOf } from './approval.ts';
 import { shippedHostGlobs } from './host-globs.ts';
 import { buildScriptOf, buildSteps } from './build-steps.ts';
 import { type CatchUp, type CatchUpRequest, catchUp } from './catch-up.ts';
@@ -22,7 +22,7 @@ import { type Credential, SHIP_TOKEN_TARGET, readCredential, windowsPowerShell }
 import { type MergeOutcome, type PullRequest, commentOnPull, findOpenPull, openPull, rebaseMerge } from './pulls.ts';
 import { type MergedHead, pullsOfHead, sweepAfterMerge } from './leftovers.ts';
 import { type GateDeps, proveTree, realGateDeps } from './local-gate.ts';
-import { type LandingTurn, processLandingTurn } from './landing-turn.ts';
+import { type LandingTurn, type TurnAsk, frontTaskOf, processLandingTurn } from './landing-turn.ts';
 import { type HeldReleaseRequest, type ReleaseCatchUpRequest, catchUpRelease, repushHeldRelease } from './release-catch-up.ts';
 import { releaseRefusal } from './release-pull.ts';
 import { queueLanding } from './merge-queue.ts';
@@ -718,7 +718,7 @@ function apartFromMerge(given: MergeDeps): { readonly deps: MergeDeps; readonly 
     deps: {
       ...given,
       share: { away: () => share.away(), back: () => apart(() => share.back()) },
-      turn: { ...turn, wait: (log, current) => apart(() => turn.wait(log, current)) },
+      turn: { ...turn, wait: (log, ask) => apart(() => turn.wait(log, ask)) },
       waiter: {
         now: () => waiter.now(),
         sleep: (ms, waitsFor) => (waitsFor === 'runner' ? apart(() => waiter.sleep(ms, waitsFor)) : waiter.sleep(ms)),
@@ -748,13 +748,14 @@ function askedOnce(share: StepShare): StepShare {
  * The landing turn, then the step's host share, both held for a catch-up: null, or why the share was not taken back.
  * Only the turn's holder catches up, so main never moves past a second merge's CI run (T8332). A merge waits for the
  * turn with its share set aside, and one that lost the turn while it waited in the host line waits for it again.
+ * `task` is the one whose change it merges, which the front orders by.
  */
-async function turnThenShare(deps: Pick<MergeDeps, 'turn' | 'share' | 'out'>): Promise<string | null> {
+async function turnThenShare(deps: Pick<MergeDeps, 'turn' | 'share' | 'out'>, task: string | null): Promise<string | null> {
   const { turn, share, out } = deps;
   for (;;) {
     if (!turn.held()) {
       const away = await share.away();
-      await turn.wait(out, () => !away);
+      await turn.wait(out, { task, current: () => !away });
     }
     const lost = await share.back();
     if (lost !== null || turn.held()) return lost;
@@ -785,7 +786,7 @@ function awayDuring(proof: Proof, share: StepShare): Proof {
  * The step's share is set aside as the proof starts, as awayDuring does. A merge that keeps it (a step holding the whole
  * host, or no queued step) goes past a holder that is aside: that one may wait for the very host this merge holds.
  */
-function inTurn(proof: Proof, turn: LandingTurn, share: StepShare, current: (sha: string) => boolean): Proof {
+function inTurn(proof: Proof, turn: LandingTurn, share: StepShare, task: TurnAsk['task'], current: (sha: string) => boolean): Proof {
   return {
     before: sha => proof.before(sha),
     prove: async (sha, log) => {
@@ -804,7 +805,7 @@ function inTurn(proof: Proof, turn: LandingTurn, share: StepShare, current: (sha
           return false;
         }
       };
-      if (proven.passed) await turn.wait(log, holdsMain);
+      if (proven.passed) await turn.wait(log, { task, current: holdsMain });
       return proven;
     },
   };
@@ -1088,9 +1089,14 @@ function takesTurn(args: MergeArgs, deps: MergeDeps): boolean {
   return landingRouteOf(args, profileFor(deps.profiles, slugOf(deps.git('remote', 'get-url', 'origin')))) === 'ci';
 }
 
+/** The task whose change `args` merges from `head`: the release task, else the one the branch names. */
+function mergedTaskOf(args: MergeArgs, head: string): string | null {
+  return args.release ?? taskOfBranch(head);
+}
+
 /** Takes what a catch-up of the head `args` names needs: its landing turn where it takes one, and its host share. */
 function readyToCatchUp(args: MergeArgs, deps: MergeDeps): Promise<string | null> {
-  return takesTurn(args, deps) ? turnThenShare(deps) : deps.share.back();
+  return takesTurn(args, deps) ? turnThenShare(deps, mergedTaskOf(args, args.head ?? checkedOutBranch(deps.git))) : deps.share.back();
 }
 
 /**
@@ -1380,7 +1386,7 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
       return done(1);
     }
   }
-  const proof = queued ? awayDuring(checks(), deps.share) : route === 'ci' ? inTurn(checks(), deps.turn, deps.share, checked => behindMain(main, { head, base: profile.main, sha: checked }) === null) : localProof(args.dir, profile.local, deps.gate);
+  const proof = queued ? awayDuring(checks(), deps.share) : route === 'ci' ? inTurn(checks(), deps.turn, deps.share, mergedTaskOf(args, head), checked => behindMain(main, { head, base: profile.main, sha: checked }) === null) : localProof(args.dir, profile.local, deps.gate);
   const result = await mergeThroughPull(
     await requestOf(judged, gh, deps),
     gh,
@@ -1480,7 +1486,7 @@ export function realMergeDeps(dir: string): MergeDeps {
     },
     pullTask: pullTaskFrom(process.env, kitReader),
     share: promptWhileHeld(stepShareOf(process.env, runOwnCli)),
-    turn: processLandingTurn(dir, git),
+    turn: processLandingTurn(dir, git, () => frontTaskOf(kitReader)),
     stepStatus: stepStatusOf(process.env, writeStatusFile),
     out,
     err,
