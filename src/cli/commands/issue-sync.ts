@@ -115,11 +115,12 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   const history = historyOnce(async () => (await register.history()).state.tasks.values());
   const others = args.flags.has('repo') ? NO_TRACKER_SYNC : await syncTrackers({ runtime, config, team: kit.paths.team, register, history, rules, since, kind: runKind, scopes: scopeStore, reporters: fileReporterStore(runtime.files, kit.paths) }, say);
   const ours = ourLogins(config.github);
+  const listed = config.github.repos;
   const offBy = githubOffBy(runtime.env);
   const noGithub =
     offBy !== undefined
       ? `OFF ${offBy}=${CONNECTOR_OFF} turns the GitHub import off on this machine; nothing of it was read or written`
-      : config.github.repos.length === 0
+      : listed.length === 0
         ? 'OFF no repository to read: list them as "owner/name" under github.repos in the team config; nothing of GitHub was read or written'
         : undefined;
   if (noGithub !== undefined) {
@@ -184,7 +185,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   const scopeHolds: string[] = [...others.scopeHolds];
   /** The name each former repository name goes by now, read once a run. */
   const formerNames = new Map<string, HostRepoName>();
-  for (const repo of reposOf(config.github.repos, args.flags.get('repo'))) {
+  for (const repo of reposOf(listed, args.flags.get('repo'))) {
     const reach = await host.reach(repo, 'read');
     if (reach.kind === 'unreachable') {
       say(`FAILED ${repo}: ${reach.reason}; its tasks stay as they are`);
@@ -209,7 +210,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
     }
     read.notes.forEach((note) => say(`NOTE ${repo}: ${note}`));
     // Refs under a name the repository had before a rename or move match its issues, so none is added twice.
-    const matched = await matchMoved(host, { repo, issues: read.issues, tasks: [...(await register.snapshot()).state.tasks.values()], listed: config.github.repos }, rules, GITHUB_TRACKER, formerNames);
+    const matched = await matchMoved(host, { repo, issues: read.issues, tasks: [...(await register.snapshot()).state.tasks.values()], listed }, rules, GITHUB_TRACKER, formerNames);
     if (matched.kind === 'failed') {
       say(`FAILED ${repo}: ${matched.reason}; its tasks stay as they are`);
       ends.push('failed');
@@ -329,7 +330,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   const owners = new Map(finalTasks.map((task) => [task.id, task.owner]));
   const holders = refHolders(finalTasks);
   // Only --auto tells the news, so only it reads the failed jobs' logs for it and writes their excerpts.
-  const readOutput = outputReadingOf({ kind: 'repos', repos: new Set(config.github.repos) }, runtime.shippedHosts);
+  const readOutput = outputReadingOf({ kind: 'repos', repos: new Set(listed) }, runtime.shippedHosts);
   const ci = auto ? await withCiExcerpts({ host: codeHost, read: (log) => readOutput(log, 'raw'), files: runtime.files, dir: githubState(kit.paths).ci, now: new Date(runtime.clock.now()).toISOString(), ours }, pullNews) : { events: pullNews.filter((event) => event.kind !== 'ci-log'), lines: [], owed: new Set<string>() };
   ci.lines.forEach(say);
   for (const [repo, watch] of pulls) {
@@ -369,7 +370,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
         host,
         pulls: codeHost,
         openPulls,
-        repos: config.github.repos.filter((repo) => !unread.has(repo)),
+        repos: listed.filter((repo) => !unread.has(repo)),
         since,
         tasks: async () => (await register.snapshot()).state.tasks.values(),
         send: true,
