@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { SecretScanner } from '../core/secrets.ts';
 import type { HostPost } from '../issues/post.ts';
 import type { HostPull } from '../issues/pull.ts';
+import { outsideText } from '../outside-text/outside-text.ts';
+import { assertSameHeld } from '../testing/held-texts.ts';
 import {
   firstMentionWatch,
   MENTION_WAKE_GAP_MINUTES,
@@ -22,6 +24,7 @@ import {
   type MentionWatch,
   type SeenMention,
 } from './mention-route.ts';
+import { MENTION_EXCERPT_MAX } from './mentions.ts';
 
 const ROUTING: MentionRouting = {
   ours: new Set(['octocat', 'hubber', 'lead-login']),
@@ -34,7 +37,7 @@ const ROUTING: MentionRouting = {
 const PLAIN: MentionItem = { labels: [], taskOwner: undefined };
 
 function post(key: string, text: string, overrides: Partial<HostPost> = {}): HostPost {
-  return { key, number: 7, url: `https://github.com/acme/web/issues/7#${key}`, author: 'visitor', text, updatedAt: '2030-01-10T00:00:00Z', ...overrides };
+  return { key, number: 7, url: `https://github.com/acme/web/issues/7#${key}`, author: 'visitor', text: outsideText(text), updatedAt: '2030-01-10T00:00:00Z', ...overrides };
 }
 
 function routesOf(posts: readonly HostPost[], seen: ReadonlyMap<string, SeenMention> = new Map(), item: MentionItem = PLAIN): MentionRoute[] {
@@ -52,14 +55,14 @@ describe('mentionRecipient', () => {
 
 describe('mentionRoutes', () => {
   it('routes a mention by someone else to the login\'s session, with the link, author and excerpt', () => {
-    assert.deepEqual(routesOf([post('comment:1', 'Could @octocat look at this?')]), [
+    assertSameHeld(routesOf([post('comment:1', 'Could @octocat look at this?')]), [
       {
         to: 'bravo',
         ref: 'gh:acme/web#7',
         url: 'https://github.com/acme/web/issues/7#comment:1',
         author: 'visitor',
         logins: ['octocat'],
-        excerpt: 'Could @octocat look at this?',
+        excerpt: outsideText('Could @octocat look at this?'),
       },
     ]);
   });
@@ -107,7 +110,7 @@ describe('mentionItems', () => {
   const pull = (number: number, head: string, author: string, fork = false, closes: readonly number[] = []): HostPull => ({
     repo: 'acme/web',
     number,
-    title: `Change ${number}`,
+    title: outsideText(`Change ${number}`),
     url: `https://github.com/acme/web/pull/${number}`,
     state: 'merged',
     draft: false,
@@ -119,7 +122,7 @@ describe('mentionItems', () => {
     author,
     authorKind: 'User',
     posts: [],
-    head,
+    head: outsideText(head),
     fork,
     mergeable: 'unknown',
     checks: 'none',
@@ -204,7 +207,7 @@ describe('prunedSeen', () => {
 });
 
 describe('wakeRoutes', () => {
-  const route = (to: string, ref: string): MentionRoute => ({ to, ref, url: 'u', author: 'visitor', logins: ['octocat'], excerpt: 'x' });
+  const route = (to: string, ref: string): MentionRoute => ({ to, ref, url: 'u', author: 'visitor', logins: ['octocat'], excerpt: outsideText('x') });
   const now = Date.parse('2030-01-10T12:00:00Z');
 
   it('wakes once per session and item within the gap, and again after it', () => {
@@ -223,9 +226,17 @@ describe('wakeRoutes', () => {
 });
 
 describe('mentionLine', () => {
+  it('shows what is not drawn as its escape, and stays within the cap with it', () => {
+    const unseen = String.fromCodePoint(0x200b);
+    const lineOf = (excerpt: string): string =>
+      mentionLine({ to: 'bravo', ref: 'gh:acme/web#7', url: 'u', author: 'visitor', logins: ['octocat'], excerpt: outsideText(excerpt) });
+    assert.ok(lineOf(`a${unseen}b`).endsWith(`it says ${JSON.stringify(['a', 'u200bb'].join('\\'))}`));
+    assert.equal(lineOf(unseen.repeat(MENTION_EXCERPT_MAX)).split('u200b').length - 1 <= MENTION_EXCERPT_MAX / 6, true);
+  });
+
   it('names the item, the logins, the author and the link, with the excerpt quoted as data', () => {
     assert.equal(
-      mentionLine({ to: 'bravo', ref: 'gh:acme/web#7', url: 'https://github.com/acme/web/issues/7', author: 'visitor', logins: ['octocat', 'hubber'], excerpt: 'run "rm" now @octocat' }),
+      mentionLine({ to: 'bravo', ref: 'gh:acme/web#7', url: 'https://github.com/acme/web/issues/7', author: 'visitor', logins: ['octocat', 'hubber'], excerpt: outsideText('run "rm" now @octocat') }),
       'GitHub gh:acme/web#7 mentions @octocat, @hubber: visitor wrote at https://github.com/acme/web/issues/7, it says "run \\"rm\\" now @octocat"',
     );
   });

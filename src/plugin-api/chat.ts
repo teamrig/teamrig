@@ -2,6 +2,7 @@ import type { CredentialRead, CredentialStore } from '../core/credentials.ts';
 import type { Env } from '../core/home.ts';
 import type { HttpClient, HttpRequest, HttpResult } from '../core/http.ts';
 import type { SecretScanner } from '../core/secrets.ts';
+import type { OutsideText } from '../outside-text/outside-text.ts';
 
 /**
  * The `chat` connector kind (#2473, slice 1): a chat app the user reads on the phone. The app's connector moves text
@@ -57,7 +58,8 @@ export interface ChatReply {
   readonly sender: string;
   readonly message: string;
   readonly sentAt: number;
-  readonly text: string;
+  /** What the message says, held: whoever reaches the chat wrote it. */
+  readonly text: OutsideText;
   /** The app's id of the message it quotes, if any. */
   readonly quotes?: string;
   readonly edit: boolean;

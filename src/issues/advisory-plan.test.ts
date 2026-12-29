@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { outsideText } from '../outside-text/outside-text.ts';
 import { planCollaborators } from './advisory-plan.ts';
 import type { OpenAdvisory } from './advisories.ts';
 
 function advisory(id: string, users: readonly string[], teams: readonly string[] = []): OpenAdvisory {
-  return { id, summary: `Report ${id}`, state: 'triage', collaborators: { users, teams } };
+  return { id, summary: outsideText(`Report ${id}`), state: 'triage', collaborators: { users, teams } };
 }
 
 describe('planCollaborators (T7373)', () => {

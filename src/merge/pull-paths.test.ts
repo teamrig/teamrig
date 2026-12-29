@@ -1,11 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HostCommit, HostCommitFile } from '../issues/host.ts';
+import { outsideText } from '../outside-text/outside-text.ts';
 import { pullPathsOf } from './pull-paths.ts';
 
 const WHICH = 'its head aaaaaaaaa over main';
-const file = (path: string, previousPath: string | null = null): HostCommitFile => ({ path, previousPath, status: previousPath === null ? 'modified' : 'renamed', patch: '@@ -1 +1 @@\n+x', blob: 'b'.repeat(40) });
-const commit = (sha: string, files: readonly HostCommitFile[], parents = 1): HostCommit => ({ sha, subject: 'docs: a', parents, files });
+const file = (path: string, previousPath: string | null = null): HostCommitFile => ({ path, previousPath, status: previousPath === null ? 'modified' : 'renamed', patch: outsideText('@@ -1 +1 @@\n+x'), blob: 'b'.repeat(40) });
+const commit = (sha: string, files: readonly HostCommitFile[], parents = 1): HostCommit => ({ sha, subject: outsideText('docs: a'), parents, files });
 
 describe('pullPathsOf (T3448)', () => {
   it("lists every commit's paths once, in commit order, with the path a rename left", () => {

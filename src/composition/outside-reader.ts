@@ -1,6 +1,7 @@
 import type { KitConfig } from '../config/types.ts';
 import { ID_PATTERN } from '../core/ids.ts';
-import { STAMP_LINK, STAMP_MARKER, stampMarker, stampOf } from '../core/stamp.ts';
+import { STAMP_MARKER, stampMarker, stampOf } from '../core/stamp-read.ts';
+import { STAMP_LINK } from '../core/stamp.ts';
 import type { GithubRepos } from '../hooks/gh-write-refusals.ts';
 import type { TextReading } from '../issues/read.ts';
 import type { Known, OutputForm, Screened, Screens } from '../outside-text/flags.ts';

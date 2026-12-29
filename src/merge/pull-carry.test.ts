@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { HostCommit, HostPullWork, PullStand } from '../issues/host.ts';
+import { outsideText } from '../outside-text/outside-text.ts';
 import { FakeIssueHost } from '../testing/fake-issue-host.ts';
 import { pullCarry } from './pull-carry.ts';
 
@@ -11,7 +12,7 @@ const PULL: PullStand = { id: 'PR_1', state: 'open', draft: false, head: LIVE, b
 
 /** A one-file commit whose patch adds `line` at hunk position `at`, as a rebase moves it. */
 function commit(sha: string, subject: string, line: string, at = 1, parents = 1): HostCommit {
-  return { sha, subject, parents, files: [{ path: 'src/a.ts', previousPath: null, status: 'modified', patch: `@@ -${String(at)},2 +${String(at)},3 @@ f()\n x\n+${line}\n y`, blob: sha }] };
+  return { sha, subject: outsideText(subject), parents, files: [{ path: 'src/a.ts', previousPath: null, status: 'modified', patch: outsideText(`@@ -${String(at)},2 +${String(at)},3 @@ f()\n x\n+${line}\n y`), blob: sha }] };
 }
 
 const read = (...commits: HostCommit[]): HostPullWork => ({ kind: 'read', commits });
@@ -41,7 +42,7 @@ describe('pullCarry (T5117)', () => {
     { name: 'the live head is not readable', live: { kind: 'missing' }, reason: /shows no commits of its head ccccccccc over main/u },
     {
       name: 'the live head gained a commit the host shows with no files (T5130 M2)',
-      live: read(ONE_REBASED, TWO_REBASED, { sha: '8'.repeat(40), subject: 'chore: empty', parents: 1, files: [] }),
+      live: read(ONE_REBASED, TWO_REBASED, { sha: '8'.repeat(40), subject: outsideText('chore: empty'), parents: 1, files: [] }),
       reason: /shows 888888888 "chore: empty" of its head ccccccccc over main with no files: .*rebase the empty commit away/u,
     },
     { name: 'the live head reads only in part',live: { kind: 'partial', reason: 'it carries 120 commits' }, reason: /it carries 120 commits: an approval carries only over commits read whole/u },

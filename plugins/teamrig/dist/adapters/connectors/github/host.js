@@ -1,7 +1,7 @@
 import { exitText, isLogin, isRecord, LABEL_FILE, MAX_COMMENT, outsideText, parseLabelFile, plainLine, targetText, withoutStampFooter, withStampFooter, } from "../../../plugin-api/index.js";
 import { assigneeReadArgs, blockedByAddArgs, commentEditCall, commentReadArgs, subIssueRemoveArgs, commentsReadArgs, isCommentIdText, fieldValueSetArgs, pullFilesArgs, issueAssignArgs, issueAssigneeReadArgs, issueUnassignArgs, issueBodyCall, issueCloseArgs, issueReopenArgs, issueCommentCall, issueCreateCall, issueLabelAddArgs, issueLabelRemoveArgs, issueReadArgs, issueSearchArgs, searchTerms, widensSearch, issueTypeSetArgs, jobLogArgs, pullApproveArgs, pullEnqueueArgs, pullMergeArgs, pullReadArgs, pullStandArgs, reviewListArgs, BASE_BRANCH, commitReadArgs, pullCompareArgs, runReadArgs, runRerunArgs, labelReadArgs, labelCreateArgs, labelFileReadArgs, subIssueAddArgs, PULL_FILES_PAGE, WATCH_PATHS, watchProbeArgs, userReadArgs, viewerReadArgs, isRepoName, repoReadArgs, COMMENTS_PAGE, } from "./gh.js";
 import { probeAnswerOf } from "./probe.js";
-import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, latestIssues, listIssues, readCommentsIn, readPullFilesIn, runRead, startFailureText, threadCommentsIn, unreachableText } from "./issues.js";
+import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, latestIssues, listIssues, PULL_PATH_MAX, readCommentsIn, readPullFilesIn, runRead, startFailureText, threadCommentsIn, unreachableText } from "./issues.js";
 import { readFields } from "./fields.js";
 import { readBranchPulls } from "./branch-pulls.js";
 import { searchIn } from "./search.js";
@@ -128,7 +128,8 @@ export class GitHubIssueHost {
         if (run.kind === 'failed') {
             return RUN_IN_PROGRESS.test(run.reason) ? { kind: 'running' } : { kind: 'failed', reason: this.scanner.redact(run.reason) };
         }
-        return { kind: 'read', ...failedLogExcerpt(run.stdout, (text) => this.scanner.redact(text)) };
+        const { step, lines } = failedLogExcerpt(run.stdout, (text) => this.scanner.redact(text));
+        return { kind: 'read', step: step === undefined ? undefined : outsideText(step), lines: outsideText(lines.join('\n')) };
     }
     /**
      * Reads the run first (gh.ts isRunRead) and refuses, writing nothing, unless run-state.ts rerunRefusal lets it be
@@ -749,10 +750,14 @@ export class GitHubIssueHost {
             if (one.kind !== 'found') {
                 return one.kind === 'missing' ? { kind: 'failed', reason: `GitHub listed the commit ${sha.slice(0, 9)} of ${shown} but no longer shows it` } : one;
             }
-            const commit = commitIn(one.stdout);
-            if (commit === undefined) {
+            const answer = commitIn(one.stdout);
+            if (answer.kind === 'unreadable') {
                 return { kind: 'failed', reason: `gh printed no commit ${sha.slice(0, 9)} of ${target.repo}` };
             }
+            if (answer.kind === 'odd-path') {
+                return { kind: 'partial', reason: `the commit ${sha.slice(0, 9)} names a file by a path with a control or format character, or longer than ${String(PULL_PATH_MAX)} characters` };
+            }
+            const { commit } = answer;
             if (commit.files.length >= COMMIT_FILES_MAX) {
                 return { kind: 'partial', reason: `the commit ${sha.slice(0, 9)} changes ${String(COMMIT_FILES_MAX)} files or more, more than GitHub lists in one read` };
             }

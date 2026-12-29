@@ -15,7 +15,7 @@ function provedOnWindows(feature) {
     };
 }
 export const declaration = {
-    apiVersion: '3.0.0',
+    apiVersion: '4.0.0',
     id: 'github',
     name: 'GitHub',
     kinds: ['tracker', 'codehost'],

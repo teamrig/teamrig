@@ -1,4 +1,4 @@
-import { isRecord, MENTION_PAGE_SIZE, MENTION_PAGES_MAX, numberField, recordField, REVIEW_READS_MAX, stringField, } from "../../../plugin-api/index.js";
+import { isRecord, MENTION_PAGE_SIZE, MENTION_PAGES_MAX, numberField, outsideText, recordField, REVIEW_READS_MAX, stringField, } from "../../../plugin-api/index.js";
 import { MENTION_LISTS, mentionListArgs, reviewListArgs } from "./gh.js";
 import { loginOf, runRead, timeField, WEB_URL } from "./issues.js";
 /**
@@ -117,7 +117,7 @@ function withPost(item, number, key, updatedAt) {
     if (number === undefined || key === undefined || updatedAt === undefined || url === undefined || !WEB_URL.test(url)) {
         return undefined;
     }
-    return { key, number, url, author: loginOf(recordField(item, 'user')) || 'ghost', text: stringField(item, 'body') ?? '', updatedAt };
+    return { key, number, url, author: loginOf(recordField(item, 'user')) || 'ghost', text: outsideText(stringField(item, 'body') ?? ''), updatedAt };
 }
 function linkNumber(item, field) {
     const match = ITEM_LINK.exec(stringField(item, field) ?? '');

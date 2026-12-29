@@ -1,5 +1,7 @@
+import { stampOf } from "../core/stamp-read.js";
 import { designSectionsMissing } from "../issues/design-sections.js";
-import { mentionsOf } from "../sync/mentions.js";
+import { isQuestion, mentionsOf } from "../sync/mentions.js";
+import { branchTaskOf } from "../worktree/branch-task.js";
 import { readOutput } from "./command-output.js";
 import { openOutsideText, outsideText } from "./outside-text.js";
 import { drawnLines, plainText } from "./unseen.js";
@@ -45,6 +47,18 @@ export function designSectionsMissingIn(text) {
  */
 export function rewritten(text, addition, write) {
     return write(`${openOutsideText(text).trimEnd()}\n\n${addition}`.trimStart());
+}
+/** The task a branch name, read from a host, is named for (worktree/branch-task.ts `branchTaskOf`); undefined when it names none. */
+export function branchTaskIn(branch) {
+    return branchTaskOf(openOutsideText(branch));
+}
+/** Whether the text asks something (sync/mentions.ts `isQuestion`). */
+export function asksQuestion(text) {
+    return isQuestion(openOutsideText(text));
+}
+/** Who the text's stamp says wrote it (core/stamp.ts `stampOf`): a team it names always has the shape of a team's name. */
+export function stampIn(text) {
+    return stampOf(openOutsideText(text));
 }
 /** The logins of `ours` the text mentions, each once, in the order of its first mention. */
 export function mentionsIn(text, ours) {

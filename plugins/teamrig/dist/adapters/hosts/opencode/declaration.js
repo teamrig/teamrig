@@ -20,7 +20,7 @@ const PROVED_PART = (missing, notice, proofs) => ({
 /** A row the adapter serves partly, with the one thing still missing and the notice a person reads. */
 const PART = (missing, notice) => ({ kind: 'partial', missing, notice: `${notice}; ${NOT_LINUX}`, proofs: [] });
 export const declaration = {
-    apiVersion: '3.0.0',
+    apiVersion: '4.0.0',
     id: 'opencode',
     name: 'OpenCode',
     steps: ['host.hooks-file', 'host.skills-folder'],

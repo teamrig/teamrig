@@ -1,7 +1,7 @@
 import type { HostPost } from '../issues/post.ts';
+import { asksQuestion } from '../outside-text/gateway.ts';
 import { issueRef } from './map.ts';
 import type { MentionRoute, SeenMention } from './mention-route.ts';
-import { visibleText } from './mentions.ts';
 import { postWriter, writerText, type PostWriter, type StampReading } from './post-writer.ts';
 import type { OurLogins } from './trust.ts';
 
@@ -84,16 +84,11 @@ export function activityRoutes(
       continue;
     }
     marks.set(post.key, { logins: [], updatedAt: post.updatedAt });
-    const question = isQuestion(post.text);
+    const question = asksQuestion(post.text);
     const ref = issueRef(repo, post.number);
     routes.push(...sessions.map((to) => ({ to, ref, url: post.url, author: post.author, writer, kind, wake: question && to === owner })));
   }
   return { routes, marks };
-}
-
-/** Whether a post asks something: a question mark in its text outside quotes and code (mentions.ts). */
-export function isQuestion(text: string): boolean {
-  return visibleText(text).includes('?');
 }
 
 /** The posts one inbox line names; the rest are counted. */

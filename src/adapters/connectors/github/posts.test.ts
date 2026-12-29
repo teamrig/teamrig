@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeGh, restComment, restIssue, restReview, restReviewComment } from '../../../testing/fake-gh.ts';
-import { MENTION_PAGE_SIZE, MENTION_PAGES_MAX, REVIEW_READS_MAX } from '../../../plugin-api/index.ts';
+import { assertSameHeld } from '../../../testing/held-texts.ts';
+import { MENTION_PAGE_SIZE, MENTION_PAGES_MAX, outsideText, REVIEW_READS_MAX } from '../../../plugin-api/index.ts';
 import { isMentionRead, isReviewRead } from './gh.ts';
 import { postOf, readPosts, reviewOf } from './posts.ts';
 import type { RepoAccess } from './tokens.ts';
@@ -24,14 +25,14 @@ describe('readPosts', () => {
       ]);
     const read = await readPosts(gh, TOKEN, REPO, SINCE);
     assert.equal(read.kind, 'read');
-    assert.deepEqual(
+    assertSameHeld(
       read.kind === 'read' ? read.posts.map((post) => [post.key, post.number, post.author, post.text]) : [],
       [
-        ['comment:11', 3, 'visitor', 'hi @octocat'],
-        ['review-comment:21', 4, 'someone', 'nit'],
-        ['body:3', 3, 'someone', 'issue body'],
-        ['body:4', 4, 'someone', 'pr body'],
-        ['review:31', 4, 'someone', 'lgtm @hubber'],
+        ['comment:11', 3, 'visitor', outsideText('hi @octocat')],
+        ['review-comment:21', 4, 'someone', outsideText('nit')],
+        ['body:3', 3, 'someone', outsideText('issue body')],
+        ['body:4', 4, 'someone', outsideText('pr body')],
+        ['review:31', 4, 'someone', outsideText('lgtm @hubber')],
       ],
     );
     assert.equal(read.kind === 'read' ? read.cutAt : 'failed', undefined);
@@ -90,12 +91,12 @@ describe('readPosts', () => {
 
 describe('postOf', () => {
   it('keys a post by its kind and id, stable across edits, and reads a deleted account as ghost and no body as empty', () => {
-    assert.deepEqual(postOf('issues/comments', restComment(REPO, 7, 99, { author: null, body: null })), {
+    assertSameHeld(postOf('issues/comments', restComment(REPO, 7, 99, { author: null, body: null })), {
       key: 'comment:99',
       number: 7,
       url: 'https://github.com/acme/web/issues/7#issuecomment-99',
       author: 'ghost',
-      text: '',
+      text: outsideText(''),
       updatedAt: '2030-01-10T00:00:00Z',
     });
     assert.equal(postOf('pulls/comments', restReviewComment(REPO, 8, 5))?.key, 'review-comment:5');

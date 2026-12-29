@@ -1,4 +1,4 @@
-import { stampOf } from "../core/stamp.js";
+import { matchesText, stampIn } from "../outside-text/gateway.js";
 /**
  * The writer of `post`. On an account of ours these read as this team's own: its stamp; one naming no team, written
  * before stamps named one; an unstamped text while the team stamps nothing; and an empty one, such as an approval with
@@ -9,11 +9,11 @@ export function postWriter(post, at) {
     if (!at.ours.has(author) && author !== at.self?.toLowerCase()) {
         return { kind: 'outside' };
     }
-    const stamp = stampOf(post.text);
+    const stamp = stampIn(post.text);
     if (stamp.kind === 'stamped') {
         return stamp.team === undefined || stamp.team === at.team ? { kind: 'own' } : { kind: 'team', team: stamp.team };
     }
-    return at.stamped && post.text.trim() !== '' ? { kind: 'person' } : { kind: 'own' };
+    return at.stamped && matchesText(post.text, /\S/u) ? { kind: 'person' } : { kind: 'own' };
 }
 /** The writer as an inbox line names it: the account, and on an account of ours who used it. */
 export function writerText(post) {

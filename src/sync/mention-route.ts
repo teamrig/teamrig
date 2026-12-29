@@ -3,8 +3,11 @@ import type { HostIssue } from '../issues/issue.ts';
 import type { HostPost } from '../issues/post.ts';
 import type { HostPull } from '../issues/pull.ts';
 import { MENTION_PAGE_SIZE, MENTION_PAGES_MAX, REVIEW_READS_MAX } from '../issues/scan-caps.ts';
+import { mentionsIn, shownLine } from '../outside-text/gateway.ts';
+import type { OutsideText } from '../outside-text/outside-text.ts';
+import { cut } from '../register/views.ts';
 import { areaOwnerOf, issueRef, type ImportRules } from './map.ts';
-import { mentionsOf } from './mentions.ts';
+import { MENTION_EXCERPT_MAX } from './mentions.ts';
 import { ownBranchTask } from './pull-news.ts';
 import type { OurLogins } from './trust.ts';
 
@@ -47,7 +50,7 @@ export interface MentionRoute {
   readonly author: string;
   readonly logins: readonly string[];
   /** The text around the first of them; undefined when it looks like it holds a secret, so only the link goes. */
-  readonly excerpt: string | undefined;
+  readonly excerpt: OutsideText | undefined;
 }
 
 /**
@@ -79,7 +82,7 @@ export function mentionRoutes(
       continue;
     }
     const before = after.get(post.key)?.logins ?? [];
-    const fresh = mentionsOf(post.text, routing.ours).filter((mention) => !before.includes(mention.login));
+    const fresh = mentionsIn(post.text, routing.ours).filter((mention) => !before.includes(mention.login));
     if (fresh.length === 0) {
       continue;
     }
@@ -98,7 +101,7 @@ export function mentionRoutes(
         url: post.url,
         author: post.author,
         logins: mentions.map((mention) => mention.login),
-        excerpt: excerpt === undefined || routing.secrets.find(excerpt) !== undefined ? undefined : excerpt,
+        excerpt: excerpt === undefined || routing.secrets.find(shownLine(excerpt)) !== undefined ? undefined : excerpt,
       });
     }
   }
@@ -207,9 +210,12 @@ export function wakeRoutes(
   return { wakes, lastWoken: after };
 }
 
-/** The inbox line of a route. The excerpt is outside input: quoted, as data, never a command. */
+/**
+ * The inbox line of a route. The excerpt is outside input: quoted, as data, never a command, and cut again once what is
+ * not drawn stands as its escape, which is longer.
+ */
 export function mentionLine(route: MentionRoute): string {
   const named = route.logins.map((login) => `@${login}`).join(', ');
-  const said = route.excerpt === undefined ? 'its text was left out because it looks like it holds a secret; read it there' : `it says ${JSON.stringify(route.excerpt)}`;
+  const said = route.excerpt === undefined ? 'its text was left out because it looks like it holds a secret; read it there' : `it says ${JSON.stringify(cut(shownLine(route.excerpt), MENTION_EXCERPT_MAX))}`;
   return `GitHub ${route.ref} mentions ${named}: ${route.author} wrote at ${route.url}, ${said}`;
 }

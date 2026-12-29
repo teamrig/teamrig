@@ -1,7 +1,7 @@
 import { plainLine } from "../core/printable.js";
 import { formatUtcMinute, MS_PER_HOUR } from "../core/time.js";
+import { branchTaskIn, shownLine, storedText } from "../outside-text/gateway.js";
 import { cut } from "../register/views.js";
-import { branchTaskOf } from "../worktree/owner.js";
 import { isOutsidePerson } from "./contributors.js";
 import { cutTitle, issuePriority, issueRef } from "./map.js";
 import { isInsideAuthor, isOurAuthor } from "./trust.js";
@@ -82,7 +82,7 @@ function newest(times, cursor) {
     return [...times, ...(cursor === undefined ? [] : [cursor])].reduce((best, time) => (best === undefined || Date.parse(time) > Date.parse(best) ? time : best), undefined);
 }
 /**
- * Who hears about `pull`: the owner of the task its branch names (`t<id>-...`, worktree/owner.ts), when it is a
+ * Who hears about `pull`: the owner of the task its branch names (`t<id>-...`, worktree/branch-task.ts), when it is a
  * branch of the repository itself by one of the team's own authors (`isOurAuthor`), else `watcher`. A fork's
  * branch name, or anyone else's, is theirs to choose, so it never routes news to a session.
  */
@@ -124,7 +124,7 @@ function pullTaskInput(pull, ref, at) {
     const due = formatUtcMinute(new Date(opened + at.targetHours * MS_PER_HOUR));
     const by = pull.author === '' ? 'a deleted account' : pull.author;
     const inside = isInsideAuthor(pull.authorAssociation);
-    const title = plainLine(pull.title);
+    const title = plainLine(storedText(pull.title));
     const shown = inside && title !== '' && at.rules.secrets.find(title) === undefined ? `Pull request: ${title}` : `Pull request ${pull.repo}#${pull.number} by ${by}`;
     const where = [...(isOurAuthor(pull.authorAssociation, pull.author, at.ours) ? [] : ['outside']), ...(pull.fork ? ['fork'] : [])];
     const description = [
@@ -152,7 +152,7 @@ export function pullListeners(recipient, linked, followers) {
 }
 /** The task one of our authors' own branch of the repository names (`t<id>-...`); undefined for a fork, anyone else or another branch name. */
 export function ownBranchTask(pull, ours) {
-    return pull.fork || !isOurAuthor(pull.authorAssociation, pull.author, ours) ? undefined : branchTaskOf(pull.head);
+    return pull.fork || !isOurAuthor(pull.authorAssociation, pull.author, ours) ? undefined : branchTaskIn(pull.head);
 }
 /** The events of each listener, in the order first seen (`pullListeners`); a follower gets its own copy, marked `followed`. */
 export function eventsByRecipient(events, listenersOf) {
@@ -201,7 +201,7 @@ export function pullNewsText(events, ours) {
         entry.events.push(event);
         byPull.set(key, entry);
     }
-    const entries = [...byPull].map(([ref, { pull, events: own }]) => `${ref} ${JSON.stringify(cut(pull.title, TITLE_CHARS))}: ${own.map((event) => eventWords(event, ours)).join(', ')}`);
+    const entries = [...byPull].map(([ref, { pull, events: own }]) => `${ref} ${JSON.stringify(cut(shownLine(pull.title), TITLE_CHARS))}: ${own.map((event) => eventWords(event, ours)).join(', ')}`);
     const more = entries.length - NAMED_PULLS;
     return {
         text: `GitHub pull requests: ${entries.slice(0, NAMED_PULLS).join('; ')}${more > 0 ? `; and ${more} more` : ''}`,
@@ -236,7 +236,7 @@ function conflictFix(pull, ours) {
 }
 function eventWords({ kind, pull, ci }, ours) {
     if ((kind === 'checks-failing' || kind === 'ci-log') && ci !== undefined) {
-        const jobs = ci.jobs.map(({ name, step }) => `${JSON.stringify(cut(name, JOB_CHARS))}${step === undefined ? '' : ` at ${JSON.stringify(cut(step, JOB_CHARS))}`}`);
+        const jobs = ci.jobs.map(({ name, step }) => `${JSON.stringify(cut(shownLine(name), JOB_CHARS))}${step === undefined ? '' : ` at ${JSON.stringify(cut(shownLine(step), JOB_CHARS))}`}`);
         return `${EVENT_WORDS[kind]} (${jobs.join(', ')}; ${ci.waiting === true ? `not every log could be read yet: a line follows once they are; those read are in ${ci.file}` : `log end in ${ci.file}`})`;
     }
     if (kind === 'conflict') {

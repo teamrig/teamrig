@@ -1,5 +1,6 @@
 import {
   isRecord,
+  outsideText,
   plainLine,
   recordField,
   stringField,
@@ -126,7 +127,7 @@ export function pullOf(item: unknown, repo: string): HostPull | null {
   return {
     repo,
     number,
-    title,
+    title: outsideText(title),
     url,
     state,
     draft: item['isDraft'] === true,
@@ -138,7 +139,7 @@ export function pullOf(item: unknown, repo: string): HostPull | null {
     author: loginOf(recordField(item, 'author')),
     authorKind: kindOf(recordField(item, 'author')),
     posts: postsOf(item),
-    head,
+    head: outsideText(head),
     fork: item['isCrossRepository'] === true,
     mergeable: MERGEABLE[stringField(item, 'mergeable') ?? ''] ?? 'unknown',
     checks: rollupChecks(rollupStateOf(item)) ?? 'none',
@@ -184,7 +185,7 @@ function failedJobsOf(rollup: JsonRecord | undefined): FailedJob[] {
     const name = stringField(node, 'name');
     const id = node['databaseId'];
     if (name !== undefined && typeof id === 'number' && Number.isSafeInteger(id) && id > 0) {
-      jobs.push({ name, id });
+      jobs.push({ name: outsideText(name), id });
     }
   }
   return jobs;

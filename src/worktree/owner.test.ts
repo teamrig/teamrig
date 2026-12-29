@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { LeadTree } from '../config/lead-tree.ts';
-import { branchTaskOf, removalRefusal, type WorktreeRemover } from './owner.ts';
+import { removalRefusal, type WorktreeRemover } from './owner.ts';
 
 /** The lead over sub-lead `web`, who leads `ui`; `api` answers to the lead. */
 const TREE = new LeadTree({ sessions: ['lead', 'web', 'ui', 'api'], roles: { lead: 'lead' }, leads: { web: ['ui'] } });
@@ -15,37 +15,6 @@ function refusal(caller: string, branch: string | undefined, mergedInto?: string
   const remover: WorktreeRemover = { caller, branch, mergedInto, ownerOf: (task) => OWNERS.get(task), tree: TREE };
   return removalRefusal(remover);
 }
-
-describe('branchTaskOf', () => {
-  it('reads the task a branch is named for', () => {
-    assert.equal(branchTaskOf('t4-parser'), 'T4');
-    assert.equal(branchTaskOf('T1319-worktree-owners'), 'T1319');
-    assert.equal(branchTaskOf('t12'), 'T12');
-  });
-
-  it('reads a task id that starts a later part of the name, the first one counting', () => {
-    assert.equal(branchTaskOf('feat/t4-parser'), 'T4');
-    assert.equal(branchTaskOf('lead/fix/T5-routes'), 'T5');
-    assert.equal(branchTaskOf('feat/t4/parser'), 'T4');
-    assert.equal(branchTaskOf('fix/t4-a/t5-b'), 'T4');
-  });
-
-  it('finds none in a branch named for no task', () => {
-    assert.equal(branchTaskOf('main'), undefined);
-    assert.equal(branchTaskOf('tools-t4'), undefined);
-    assert.equal(branchTaskOf('t4parser'), undefined);
-    assert.equal(branchTaskOf('feat/xt4-parser'), undefined);
-    assert.equal(branchTaskOf('feat/parser-t4'), undefined);
-    assert.equal(branchTaskOf(undefined), undefined);
-  });
-
-  it('reads no task from an id with a leading zero, which the register never writes (T3269)', () => {
-    assert.equal(branchTaskOf('t05-parser'), undefined);
-    assert.equal(branchTaskOf('feat/T012-routes'), undefined);
-    assert.equal(branchTaskOf('t0'), undefined);
-    assert.equal(branchTaskOf('feat/t05-a/t5-b'), 'T5');
-  });
-});
 
 describe('removalRefusal', () => {
   it("lets a session remove the worktree of a task it owns", () => {

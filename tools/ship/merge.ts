@@ -13,7 +13,7 @@ import { NODE_PRIORITIES, lowerStep, raiseToNormal, type Priorities } from '../.
 import { TimeZone } from '../../src/core/zone.ts';
 import { landedRun, type WorkCommit } from '../../src/merge/work-commits.ts';
 import { clearanceText } from '../../src/cli/approval-clearance.ts';
-import { type ClearMerge, type ClearTaskMerge, type ShipWrites, approvedRebase, clearMergeFrom, clearTaskMergeFrom, originRepoChanges, teamrigShipWritesOf, workCommitsOf } from './approval.ts';
+import { type ClearMerge, type ClearTaskMerge, type ShipWrites, approvedRebase, clearMergeFrom, clearTaskMergeFrom, originRepoChanges, taskOfBranch, teamrigShipWritesOf, workCommitsOf } from './approval.ts';
 import { shippedHostGlobs } from './host-globs.ts';
 import { buildScriptOf, buildSteps } from './build-steps.ts';
 import { type CatchUp, type CatchUpRequest, catchUp } from './catch-up.ts';
@@ -22,7 +22,7 @@ import { type Credential, SHIP_TOKEN_TARGET, readCredential, windowsPowerShell }
 import { type MergeOutcome, type PullRequest, commentOnPull, findOpenPull, openPull, rebaseMerge } from './pulls.ts';
 import { type MergedHead, pullsOfHead, sweepAfterMerge } from './leftovers.ts';
 import { type GateDeps, proveTree, realGateDeps } from './local-gate.ts';
-import { type LandingTurn, processLandingTurn } from './landing-turn.ts';
+import { type LandingTurn, type TurnAsk, frontTaskOf, processLandingTurn } from './landing-turn.ts';
 import { type HeldReleaseRequest, type ReleaseCatchUpRequest, catchUpRelease, repushHeldRelease } from './release-catch-up.ts';
 import { releaseRefusal } from './release-pull.ts';
 import { queueLanding } from './merge-queue.ts';
@@ -718,7 +718,7 @@ function apartFromMerge(given: MergeDeps): { readonly deps: MergeDeps; readonly 
     deps: {
       ...given,
       share: { away: () => share.away(), back: () => apart(() => share.back()) },
-      turn: { ...turn, wait: log => apart(() => turn.wait(log)) },
+      turn: { ...turn, wait: (log, ask) => apart(() => turn.wait(log, ask)) },
       waiter: {
         now: () => waiter.now(),
         sleep: (ms, waitsFor) => (waitsFor === 'runner' ? apart(() => waiter.sleep(ms, waitsFor)) : waiter.sleep(ms)),
@@ -745,8 +745,26 @@ function askedOnce(share: StepShare): StepShare {
 }
 
 /**
- * The ci gate's proof with the step's host share set aside as it starts, when runMerge has not already: from its wait
- * on GitHub's checks to the merge call, no local work needs the host's ship slot. A head already behind main is turned
+ * The landing turn, then the step's host share, both held for a catch-up: null, or why the share was not taken back.
+ * Only the turn's holder catches up, so main never moves past a second merge's CI run (T8332). A merge waits for the
+ * turn with its share set aside, and one that lost the turn while it waited in the host line waits for it again.
+ * `task` is the one whose change it merges, which the front orders by.
+ */
+async function turnThenShare(deps: Pick<MergeDeps, 'turn' | 'share' | 'out'>, task: string | null): Promise<string | null> {
+  const { turn, share, out } = deps;
+  for (;;) {
+    if (!turn.held()) {
+      const away = await share.away();
+      await turn.wait(out, { task, current: () => !away });
+    }
+    const lost = await share.back();
+    if (lost !== null || turn.held()) return lost;
+  }
+}
+
+/**
+ * The merge queue route's proof with the step's host share set aside as it starts, when runMerge has not already: from
+ * its wait on GitHub's checks to the landing, no local work needs the host's ship slot. A head already behind main is turned
  * back before it.
  */
 function awayDuring(proof: Proof, share: StepShare): Proof {
@@ -760,16 +778,34 @@ function awayDuring(proof: Proof, share: StepShare): Proof {
 }
 
 /**
- * The ci gate's proof, then the merge's turn: a head whose checks passed waits for the older merges of the repo to land,
- * so it reads main once after them and is caught up once, not once for each (T4196).
+ * The ci gate's proof, then the merge's turn: a head whose checks passed waits for the merges before it to land, so it
+ * reads main once after them and is caught up once, not once for each (T4196). `current` says whether a sha holds main
+ * as origin has it: such a head lands past merges that must still catch up (T8332). It is asked at each look at the line,
+ * so a main it cannot read, as when one fetch fails, only keeps the head in line, and is told once per reason.
+ *
+ * The step's share is set aside as the proof starts, as awayDuring does. A merge that keeps it (a step holding the whole
+ * host, or no queued step) goes past a holder that is aside: that one may wait for the very host this merge holds.
  */
-function inTurn(proof: Proof, turn: LandingTurn): Proof {
+function inTurn(proof: Proof, turn: LandingTurn, share: StepShare, task: TurnAsk['task'], current: (sha: string) => boolean): Proof {
   return {
     before: sha => proof.before(sha),
     prove: async (sha, log) => {
+      const away = await share.away();
       turn.proving();
       const proven = await proof.prove(sha, log);
-      if (proven.passed) await turn.wait(log);
+      let told = '';
+      const holdsMain = (): boolean => {
+        if (!away) return true;
+        try {
+          return current(sha);
+        } catch (error) {
+          const reason = messageOf(error);
+          if (reason !== told) log(`could not read whether ${sha.slice(0, 7)} holds main, so it keeps its place in line: ${reason}`);
+          told = reason;
+          return false;
+        }
+      };
+      if (proven.passed) await turn.wait(log, { task, current: holdsMain });
       return proven;
     },
   };
@@ -1048,6 +1084,21 @@ function landingRouteOf(args: MergeArgs, profile: RepoProfile): LandingRoute {
   return profile.queue || (args.release !== null && profile.release?.queue === true) ? 'queue' : profile.gate;
 }
 
+/** Whether a head `args` names takes the landing turn: the queue orders its own landings, and the local gate runs on this host's share. */
+function takesTurn(args: MergeArgs, deps: MergeDeps): boolean {
+  return landingRouteOf(args, profileFor(deps.profiles, slugOf(deps.git('remote', 'get-url', 'origin')))) === 'ci';
+}
+
+/** The task whose change `args` merges from `head`: the release task, else the one the branch names. */
+function mergedTaskOf(args: MergeArgs, head: string): string | null {
+  return args.release ?? taskOfBranch(head);
+}
+
+/** Takes what a catch-up of the head `args` names needs: its landing turn where it takes one, and its host share. */
+function readyToCatchUp(args: MergeArgs, deps: MergeDeps): Promise<string | null> {
+  return takesTurn(args, deps) ? turnThenShare(deps, mergedTaskOf(args, args.head ?? checkedOutBranch(deps.git))) : deps.share.back();
+}
+
 /**
  * Sets the step's host share aside as soon as a catch-up's push of `head` at `sha` ended, since the reads before the
  * checks' wait need no host and held it for minutes on a loaded one (T8187). When main moved past the pushed head
@@ -1087,8 +1138,9 @@ export const MERGE_MOVING_MS = 3 * 60 * 60_000;
  * head main moved past is caught up (catch-up.ts: rebased onto main in place when clean with the same diff, pushed
  * to the same branch and pull request with a lease) and merged; anything else main's move does is refused (T2809). Main may also move while a
  * catch-up's push runs its gate, as another merge whose share was set aside for its CI wait lands (T3336): that head
- * is caught up again on the new tip, which raises the plugin version again (T4131). Merges of one repo land oldest
- * first (landing-turn.ts), so the merges started before this one cost it one move, not one each (T4196). It goes on
+ * is caught up again on the new tip, which raises the plugin version again (T4131). On the ci gate a merge takes the
+ * repo's landing turn before it catches up and keeps it until it lands (landing-turn.ts), so the merges ahead of it
+ * cost it one catch-up, not one each (T4196, T8332). It goes on
  * for every clean move until MERGE_MOVING_MS of its own time, then refuses at the next one (T5134). A ship's own merge
  * (mergeBranch) gets the move back instead and goes again from its plan (T2696).
  */
@@ -1109,7 +1161,7 @@ export async function runMerge(args: MergeArgs, given: MergeDeps): Promise<numbe
       const exit = await mergeRun(current, deps, gate);
       if (exit.kind === 'done') return exit.code;
       if (exit.kind === 'held') {
-        const unheld = await deps.share.back();
+        const unheld = await readyToCatchUp(current, deps);
         if (unheld !== null) {
           deps.err(`REFUSED GitHub holds the release head's runs, and its host share was not taken back to push it again: ${unheld}`);
           return 1;
@@ -1138,8 +1190,8 @@ export async function runMerge(args: MergeArgs, given: MergeDeps): Promise<numbe
       return 1;
     }
     // A catch-up is local work (rebase, build, specs): the step takes its host share back first, held or not (T3336,
-    // T7350: a --light step starts away, so even a head behind main from its start was never held).
-    const lost = await deps.share.back();
+    // T7350: a --light step starts away, so even a head behind main from its start was never held), after its landing turn.
+    const lost = await readyToCatchUp(current, deps);
     if (lost !== null) {
       deps.err(`REFUSED ${move.reason}, and its host share was not taken back for the catch-up: ${lost}`);
       return 1;
@@ -1334,7 +1386,7 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
       return done(1);
     }
   }
-  const proof = queued ? awayDuring(checks(), deps.share) : route === 'ci' ? awayDuring(inTurn(checks(), deps.turn), deps.share) : localProof(args.dir, profile.local, deps.gate);
+  const proof = queued ? awayDuring(checks(), deps.share) : route === 'ci' ? inTurn(checks(), deps.turn, deps.share, mergedTaskOf(args, head), checked => behindMain(main, { head, base: profile.main, sha: checked }) === null) : localProof(args.dir, profile.local, deps.gate);
   const result = await mergeThroughPull(
     await requestOf(judged, gh, deps),
     gh,
@@ -1434,7 +1486,7 @@ export function realMergeDeps(dir: string): MergeDeps {
     },
     pullTask: pullTaskFrom(process.env, kitReader),
     share: promptWhileHeld(stepShareOf(process.env, runOwnCli)),
-    turn: processLandingTurn(dir, git),
+    turn: processLandingTurn(dir, git, () => frontTaskOf(kitReader)),
     stepStatus: stepStatusOf(process.env, writeStatusFile),
     out,
     err,
@@ -1462,16 +1514,20 @@ export function mergeCommand(argv: readonly string[], depsFor: (dir: string) => 
 
 /** The merge a ship runs (ship.ts): like `mergeCommand`, but a move of main past the branch comes back to the ship. */
 export function mergeBranch(argv: readonly string[], depsFor: (dir: string) => MergeDeps = realMergeDeps): Promise<MergeExit> {
-  return fromArgv(argv, depsFor, async (args, deps) => shipExit(await mergeRun(args, deps, CLEARED_BY_SHIP), deps), done(1));
+  return fromArgv(argv, depsFor, async (args, given) => {
+    const deps = { ...given, share: asideInLine(askedOnce(given.share), given.turn) };
+    return shipExit(await mergeRun(args, deps, CLEARED_BY_SHIP), args, deps);
+  }, done(1));
 }
 
 /**
  * A ship's merge run as the ship reads it: a ship never merges the release pull request, so no head of it is held. A
- * move goes back to the ship, which ships again from its plan: local work, so the step takes its host share back first.
+ * move goes back to the ship, which ships again from its plan: a catch-up as runMerge's, so the step takes its landing
+ * turn and its host share first.
  */
-async function shipExit(exit: RunExit, deps: MergeDeps): Promise<MergeExit> {
+async function shipExit(exit: RunExit, args: MergeArgs, deps: MergeDeps): Promise<MergeExit> {
   if (exit.kind === 'moved') {
-    const lost = await asideInLine(deps.share, deps.turn).back();
+    const lost = await readyToCatchUp(args, deps);
     if (lost === null) return exit;
     deps.err(`REFUSED ${exit.reason}, and its host share was not taken back to ship again: ${lost}`);
     return done(1);

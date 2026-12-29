@@ -615,7 +615,7 @@ export class FakeIssueHost implements IssueHost {
 
   jobLog(repo: string, jobId: number): Promise<HostJobLog> {
     this.jobLogReads.push({ repo, jobId });
-    return Promise.resolve(this.jobLogs.get(jobId) ?? { kind: 'read', step: undefined, lines: [] });
+    return Promise.resolve(this.jobLogs.get(jobId) ?? { kind: 'read', step: undefined, lines: outsideText('') });
   }
 
   private rerunEnd: HostRerun = { kind: 'done', workflow: 'ci.yml', event: 'push', attempt: 2 };

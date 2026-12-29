@@ -1,6 +1,8 @@
 import { MENTION_PAGE_SIZE, MENTION_PAGES_MAX, REVIEW_READS_MAX } from "../issues/scan-caps.js";
+import { mentionsIn, shownLine } from "../outside-text/gateway.js";
+import { cut } from "../register/views.js";
 import { areaOwnerOf, issueRef } from "./map.js";
-import { mentionsOf } from "./mentions.js";
+import { MENTION_EXCERPT_MAX } from "./mentions.js";
 import { ownBranchTask } from "./pull-news.js";
 /**
  * Where a mention of one of our users goes, kept pure: which posts' mentions are new since the last read
@@ -31,7 +33,7 @@ export function mentionRoutes(repo, posts, itemOf, seen, routing) {
             continue;
         }
         const before = after.get(post.key)?.logins ?? [];
-        const fresh = mentionsOf(post.text, routing.ours).filter((mention) => !before.includes(mention.login));
+        const fresh = mentionsIn(post.text, routing.ours).filter((mention) => !before.includes(mention.login));
         if (fresh.length === 0) {
             continue;
         }
@@ -50,7 +52,7 @@ export function mentionRoutes(repo, posts, itemOf, seen, routing) {
                 url: post.url,
                 author: post.author,
                 logins: mentions.map((mention) => mention.login),
-                excerpt: excerpt === undefined || routing.secrets.find(excerpt) !== undefined ? undefined : excerpt,
+                excerpt: excerpt === undefined || routing.secrets.find(shownLine(excerpt)) !== undefined ? undefined : excerpt,
             });
         }
     }
@@ -126,9 +128,12 @@ export function wakeRoutes(routes, lastWoken, nowMs) {
     });
     return { wakes, lastWoken: after };
 }
-/** The inbox line of a route. The excerpt is outside input: quoted, as data, never a command. */
+/**
+ * The inbox line of a route. The excerpt is outside input: quoted, as data, never a command, and cut again once what is
+ * not drawn stands as its escape, which is longer.
+ */
 export function mentionLine(route) {
     const named = route.logins.map((login) => `@${login}`).join(', ');
-    const said = route.excerpt === undefined ? 'its text was left out because it looks like it holds a secret; read it there' : `it says ${JSON.stringify(route.excerpt)}`;
+    const said = route.excerpt === undefined ? 'its text was left out because it looks like it holds a secret; read it there' : `it says ${JSON.stringify(cut(shownLine(route.excerpt), MENTION_EXCERPT_MAX))}`;
     return `GitHub ${route.ref} mentions ${named}: ${route.author} wrote at ${route.url}, ${said}`;
 }

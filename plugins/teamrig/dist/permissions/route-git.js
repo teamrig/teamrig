@@ -1,4 +1,4 @@
-import { branchTaskOf } from "../worktree/owner.js";
+import { branchTaskOf } from "../worktree/branch-task.js";
 /** `git [-C <folder>]... <subcommand> <args>`, with no other global option; undefined for anything else. */
 function gitLineOf(words, subcommand) {
     const [program, ...rest] = words;
@@ -98,7 +98,7 @@ const BRANCH_NAME = /^[\w./-]+$/;
 /**
  * C5: `git push [-u|--set-upstream] [-q|--quiet] [--force-with-lease[=<branch>[:<sha>]]] [--force-if-includes]
  * <remote> <branch>`, the remote one the repository names, the branch one of a task the caller owns (`t<id>-...`, or
- * `feat/t<id>-...` with the id starting a part: owner.ts `branchTaskOf`) and no protected branch, a lease naming only
+ * `feat/t<id>-...` with the id starting a part: branch-task.ts `branchTaskOf`) and no protected branch, a lease naming only
  * that same branch, and git's config pushing it to the remote branch of its own name (else a protected branch could
  * be where it lands), and the branch one the team's pattern names or the remote has (#1433).
  */

@@ -13,7 +13,7 @@ import {
   slugOf,
   taskBranchName,
 } from './branch-name.ts';
-import { branchTaskOf } from './owner.ts';
+import { branchTaskOf } from './branch-task.ts';
 
 const WORDS: BranchWords = { type: 'feat', id: 't12', issue: '933', slug: 'issue-forms', session: 'web' };
 

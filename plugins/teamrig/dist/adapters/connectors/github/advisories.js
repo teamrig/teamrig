@@ -1,4 +1,4 @@
-import { exitText, isRecord, plainLine, } from "../../../plugin-api/index.js";
+import { exitText, isRecord, outsideText, plainLine, } from "../../../plugin-api/index.js";
 import { ADVISORY_PAGE, advisoryAcceptCall, advisoryCollaboratorsCall, advisoryListArgs, ghRunnerOver, isGhsaId, OPEN_ADVISORY_STATES } from "./gh.js";
 import { ghFailureKind, startFailureText, unreachableText } from "./issues.js";
 import { NoAccessError, RepoTokens } from "./tokens.js";
@@ -145,7 +145,7 @@ function advisoryOf(item, state) {
         return undefined;
     }
     const summary = typeof item['summary'] === 'string' ? item['summary'] : '';
-    return { id: item['ghsa_id'], summary, state, collaborators: { users, teams } };
+    return { id: item['ghsa_id'], summary: outsideText(summary), state, collaborators: { users, teams } };
 }
 /** The `key` of each entry of a collaborator list GitHub printed: none for null, undefined when an entry has no such name. */
 function namesIn(value, key) {

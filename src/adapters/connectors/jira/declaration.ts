@@ -32,7 +32,7 @@ function unsupported(notice: string): Support {
 const ONE_ASSIGNEE: Support = partial('a second assignee', 'a Jira issue holds one assignee, named by its account id, so an assign replaces who held it');
 
 export const declaration: ConnectorDeclaration = {
-  apiVersion: '3.0.0',
+  apiVersion: '4.0.0',
   id: 'jira',
   name: 'Jira',
   kinds: ['tracker'],

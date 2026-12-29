@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HostPull } from '../../issues/pull.ts';
 import { SESSION_PUSH } from '../../issues/status-push.ts';
+import { outsideText } from '../../outside-text/outside-text.ts';
 import { FAKE_VIEWER, FakeIssueHost } from '../../testing/fake-issue-host.ts';
 import { testHostIssue } from '../../testing/host-issue.ts';
 import { codeHostOnly, trackerOnly } from '../../testing/split-hosts.ts';
@@ -15,7 +16,7 @@ function openPull(number: number): HostPull {
   return {
     repo: REPO,
     number,
-    title: `Change ${number}`,
+    title: outsideText(`Change ${number}`),
     url: `https://github.com/acme/web/pull/${number}`,
     state: 'open',
     draft: false,
@@ -27,7 +28,7 @@ function openPull(number: number): HostPull {
     author: 'dev',
     authorKind: 'User',
     posts: [],
-    head: `t${number}-fix`,
+    head: outsideText(`t${number}-fix`),
     fork: false,
     mergeable: 'mergeable',
     checks: 'passing',

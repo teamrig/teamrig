@@ -1,3 +1,4 @@
+import { shownLine } from "../outside-text/gateway.js";
 /**
  * The paths `read` (the commits of `which`, a head over a base) changes, failing closed: no commits, a commit the host
  * shows with no files, a merge commit (whose files the host shows against one parent only, so a path changed on its
@@ -20,7 +21,7 @@ export function pullPathsOf(read, which) {
     }
     const paths = new Set();
     for (const commit of read.commits) {
-        const named = `${commit.sha.slice(0, 9)} "${commit.subject}" of ${which}`;
+        const named = `${commit.sha.slice(0, 9)} "${shownLine(commit.subject)}" of ${which}`;
         if (commit.parents > 1) {
             return { kind: 'refused', reason: `${named} is a merge commit, whose files the code host shows against one parent only: rebase it away` };
         }

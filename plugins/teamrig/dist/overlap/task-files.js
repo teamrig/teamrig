@@ -1,5 +1,5 @@
 import { teamPlace } from "../delivery/places.js";
-import { branchTaskOf } from "../worktree/owner.js";
+import { branchTaskOf } from "../worktree/branch-task.js";
 /** The team's `delivery.repos`, each with its main checkout as a place (a relative one is in the team's folder). */
 export function teamReposOf(repos, paths) {
     return Object.entries(repos).map(([name, config]) => ({ name, mainDir: teamPlace(paths, config.mainCheckout) }));

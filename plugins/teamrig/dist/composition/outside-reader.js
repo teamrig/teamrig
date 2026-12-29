@@ -1,5 +1,6 @@
 import { ID_PATTERN } from "../core/ids.js";
-import { STAMP_LINK, STAMP_MARKER, stampMarker, stampOf } from "../core/stamp.js";
+import { STAMP_MARKER, stampMarker, stampOf } from "../core/stamp-read.js";
+import { STAMP_LINK } from "../core/stamp.js";
 import { outputReader, outsideReader } from "../outside-text/gateway.js";
 import { rawScreen, textScreen } from "../outside-text/screen.js";
 import { commentsIn } from "../outside-text/unseen.js";

@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { OpenAdvisory } from '../../issues/advisories.ts';
+import { outsideText } from '../../outside-text/outside-text.ts';
 import { FakeAdvisories } from '../../testing/fake-advisories.ts';
 import { testTask } from '../../testing/task.ts';
 import { acceptOn, approvalRefusal, collaboratorsOn, type AcceptRun, type CollaboratorRun } from './advisory.ts';
 
 const REPO = 'acme/web';
-const OPEN: OpenAdvisory = { id: 'GHSA-aaaa-aaaa-aaaa', summary: 'A report\u001b[2J', state: 'triage', collaborators: { users: ['ann'], teams: ['core'] } };
-const DRAFT: OpenAdvisory = { id: 'GHSA-bbbb-bbbb-bbbb', summary: 'A draft', state: 'draft', collaborators: { users: ['dave'], teams: [] } };
+const OPEN: OpenAdvisory = { id: 'GHSA-aaaa-aaaa-aaaa', summary: outsideText('A report\u001b[2J'), state: 'triage', collaborators: { users: ['ann'], teams: ['core'] } };
+const DRAFT: OpenAdvisory = { id: 'GHSA-bbbb-bbbb-bbbb', summary: outsideText('A draft'), state: 'draft', collaborators: { users: ['dave'], teams: [] } };
 
 function runOn(host: FakeAdvisories, overrides: Partial<CollaboratorRun> = {}): { run: CollaboratorRun; said: string[] } {
   const said: string[] = [];

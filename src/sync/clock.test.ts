@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import type { HostPull } from '../issues/pull.ts';
+import { outsideText } from '../outside-text/outside-text.ts';
 import { testHostIssue } from '../testing/host-issue.ts';
 import { TimeZone } from '../core/zone.ts';
 import { DEFAULT_REPLIES } from '../config/defaults.ts';
@@ -16,6 +18,7 @@ import {
   leadTurnAt,
   ownerFirstOf,
   parseClocks,
+  pullThread,
   readClocks,
   remindersText,
   reminderText,
@@ -285,6 +288,44 @@ describe("the lead's turn (#1507)", () => {
   it('tells first every session of the team but the lead', () => {
     const first = ownerFirstOf(['lead', 'alpha', 'bravo'], 'lead');
     assert.deepEqual(['lead', 'alpha', 'bravo', 'web'].map(first), [false, true, true, false]);
+  });
+});
+
+describe('pullThread', () => {
+  it("keeps the title's own words, what it does not draw made a space", () => {
+    const opened = new Date(T0).toISOString();
+    const pull: HostPull = {
+      repo: 'acme/web',
+      number: 5,
+      title: outsideText('Fix\u200blogin'),
+      url: 'https://github.com/acme/web/pull/5',
+      state: 'open',
+      draft: false,
+      createdAt: opened,
+      updatedAt: opened,
+      mergedAt: undefined,
+      closedAt: undefined,
+      authorAssociation: 'NONE',
+      author: 'ada',
+      authorKind: 'User',
+      posts: [],
+      head: outsideText('patch-1'),
+      fork: true,
+      mergeable: 'mergeable',
+      checks: 'none',
+      review: 'none',
+      failedJobs: [],
+      closes: [],
+    };
+    assert.deepEqual(pullThread('github', pull, 'gh:acme/web#5', 'alpha', BY_TIE), {
+      tracker: 'github',
+      repo: 'acme/web',
+      ref: 'gh:acme/web#5',
+      kind: 'pull',
+      owner: 'alpha',
+      title: 'Fix login',
+      posts: [{ at: T0, ours: false, login: 'ada' }],
+    });
   });
 });
 

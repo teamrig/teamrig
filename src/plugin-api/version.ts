@@ -7,9 +7,11 @@
  * the host's raw `source` word. 2.0.0 broke: a host's session transcripts answer `resumeFileOf`, the transcript a
  * resume reads or undefined, in place of `fileIn`, a path whether or not the host wrote it. 3.0.0 broke: what an
  * outsider wrote in an issue, its title, body, comment text and author name, is an `OutsideText` an adapter makes with
- * `outsideText`, in place of a string.
+ * `outsideText`, in place of a string. 4.0.0 broke: so is what one wrote on the code host, a pull request's title and
+ * branch name, a failed job's name, step and log, a post's text, a commit's subject and patch and an advisory's summary,
+ * and what a chat reply says.
  */
-export const API_VERSION = '3.0.0';
+export const API_VERSION = '4.0.0';
 
 const SEMVER = /^(\d+)\.\d+\.\d+$/;
 

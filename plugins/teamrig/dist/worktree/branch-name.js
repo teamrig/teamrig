@@ -2,7 +2,7 @@ import { branchHint } from "../issues/ref.js";
 /**
  * A new branch's name from its task (T2690), by the team's pattern (`delivery.branches`), so every branch and the
  * worktree folder named after it read the same way: `feat/t12-parser` by default, after Conventional Branch. The task id
- * starts a part of the name, which is what tells whose branch it is (owner.ts `branchTaskOf`).
+ * starts a part of the name, which is what tells whose branch it is (branch-task.ts `branchTaskOf`).
  */
 /** A new branch's name, which also names its folder: from a letter or digit, then letters, digits, `.`, `_`, `-` and `/`. */
 const BRANCH_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
@@ -168,7 +168,7 @@ export function branchPatternsOf(branches) {
 /**
  * Why `branch` may not be made as a new branch, or undefined when it may (T1433): while `delivery.branches.enforce` is
  * on, its name must be one of the team's patterns makes, so a project never mixes branch styles. Only a new branch is
- * checked; branches already there keep their names, and every task-from-branch read stays owner.ts `branchTaskOf`,
+ * checked; branches already there keep their names, and every task-from-branch read stays branch-task.ts `branchTaskOf`,
  * whose rule is the one {@link branchPatternProblem} holds every pattern's `{id}` to. A name a pattern makes plus a
  * retry suffix (`-2`) passes too: a re-ship after a rebase goes out under a new name, and a pattern ending at `{id}` or
  * `{issue}` has no `{slug}` to take the suffix in.

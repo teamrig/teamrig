@@ -1,5 +1,5 @@
+import { asksQuestion } from "../outside-text/gateway.js";
 import { issueRef } from "./map.js";
-import { visibleText } from "./mentions.js";
 import { postWriter, writerText } from "./post-writer.js";
 /** The post key prefixes the activity tells, and what each is; an item's own body (`body:<n>`) is no activity. */
 const KIND_OF_PREFIX = new Map([
@@ -33,15 +33,11 @@ export function activityRoutes(repo, posts, seen, audienceOf, mentioned, routing
             continue;
         }
         marks.set(post.key, { logins: [], updatedAt: post.updatedAt });
-        const question = isQuestion(post.text);
+        const question = asksQuestion(post.text);
         const ref = issueRef(repo, post.number);
         routes.push(...sessions.map((to) => ({ to, ref, url: post.url, author: post.author, writer, kind, wake: question && to === owner })));
     }
     return { routes, marks };
-}
-/** Whether a post asks something: a question mark in its text outside quotes and code (mentions.ts). */
-export function isQuestion(text) {
-    return visibleText(text).includes('?');
 }
 /** The posts one inbox line names; the rest are counted. */
 const NAMED_POSTS = 8;

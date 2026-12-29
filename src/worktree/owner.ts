@@ -1,4 +1,5 @@
 import type { LeadTree } from '../config/lead-tree.ts';
+import { branchTaskOf } from './branch-task.ts';
 
 /**
  * Who may remove a team's worktree (T1319): the session that owns the task its branch is named for (`t12-parser` is
@@ -10,17 +11,6 @@ import type { LeadTree } from '../config/lead-tree.ts';
  * nothing to lose, so any session may remove it. A rebase stopped before its first new commit looks the same; removing
  * it ends that rebase, but its branch keeps every commit. Any other detached HEAD is the lead's alone to remove.
  */
-
-/**
- * The task a branch is named for: `T12` for `t12-parser`, `T12`, or a part of the name that starts with the id, as
- * `delivery.branches` patterns put it (`feat/t12-parser`, T2690); the first such part counts. Undefined for a branch
- * named for none. An id with a leading zero (`t05-x`) names no task, as the register never writes one, so it cannot
- * read as a task whose id differs from the one the register holds (T3269).
- */
-export function branchTaskOf(branch: string | undefined): string | undefined {
-  const digits = branch === undefined ? undefined : /(?:^|\/)t([1-9]\d*)(?:[-/]|$)/i.exec(branch)?.[1];
-  return digits === undefined ? undefined : `T${digits}`;
-}
 
 /** Who asks to remove a worktree on `branch`, and what tells whose it is. */
 export interface WorktreeRemover {

@@ -6,7 +6,7 @@ import { mergeStandingOf, tabCallerOf, type MergeStanding } from '../../src/cli/
 import { ENV, type Env } from '../../src/core/home.ts';
 import { answerNamesHead, approvedTaskOf, isCommitSha } from '../../src/register/approval.ts';
 import { landedRun, type WorkCommit, workChanges } from '../../src/merge/work-commits.ts';
-import { branchTaskOf } from '../../src/worktree/owner.ts';
+import { branchTaskOf } from '../../src/worktree/branch-task.ts';
 import { profileFor, slugOf, type RepoProfile } from './repos.ts';
 import { shipsInVersions, shipVersionFileOf, TEAMRIG_RELEASE_STAMPS, versionIn, type ReleaseStamp, type Version, type VersionFile } from './version-bump.ts';
 

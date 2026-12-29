@@ -1,4 +1,5 @@
-import { isRecord } from "../../../plugin-api/index.js";
+import { isRecord, outsideText } from "../../../plugin-api/index.js";
+import { isPlainPath } from "./issues.js";
 /**
  * The most files GitHub lists for one commit read with no paging; a commit at the cap may hold more, so it reads as
  * partial (T5117).
@@ -36,25 +37,31 @@ function fileOf(item) {
     if (typeof filename !== 'string' || typeof status !== 'string' || typeof sha !== 'string' || (previous !== undefined && typeof previous !== 'string') || (patch !== undefined && typeof patch !== 'string')) {
         return undefined;
     }
-    return { path: filename, previousPath: previous ?? null, status, patch: patch ?? null, blob: sha };
+    return { path: filename, previousPath: previous ?? null, status, patch: patch === undefined ? null : outsideText(patch), blob: sha };
 }
+const UNREADABLE = { kind: 'unreadable' };
+const plainPaths = ({ path, previousPath }) => isPlainPath(path) && (previousPath === null || isPlainPath(previousPath));
 /**
  * The commit an answer of GitHub's commit read holds: its sha, its message's first line, its parents and each file's
- * change (GitHub leaves `patch` out for a binary file or one too large to show). Undefined when it is off that shape.
+ * change (GitHub leaves `patch` out for a binary file or one too large to show). A path is a plain string that is
+ * compared and printed, so a commit with a name that is no plain path is not read, and no file is left out of it.
  */
 export function commitIn(stdout) {
     const answer = parsed(stdout);
     if (!isRecord(answer)) {
-        return undefined;
+        return UNREADABLE;
     }
     const { sha, commit, parents, files } = answer;
     const message = isRecord(commit) ? commit['message'] : undefined;
     if (typeof sha !== 'string' || typeof message !== 'string' || !Array.isArray(parents) || !Array.isArray(files)) {
-        return undefined;
+        return UNREADABLE;
     }
     const read = files.map(fileOf);
     if (!read.every((file) => file !== undefined)) {
-        return undefined;
+        return UNREADABLE;
     }
-    return { sha, subject: message.split('\n')[0] ?? '', parents: parents.length, files: read };
+    if (!read.every(plainPaths)) {
+        return { kind: 'odd-path' };
+    }
+    return { kind: 'commit', commit: { sha, subject: outsideText(message.split('\n')[0] ?? ''), parents: parents.length, files: read } };
 }

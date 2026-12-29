@@ -10,7 +10,7 @@ const NO_STATE: Support = { kind: 'unsupported', notice: 'GNOME Terminal cannot 
  * title, so teamrig has nothing to find it by again.
  */
 export const declaration: TerminalDeclaration = {
-  apiVersion: '3.0.0',
+  apiVersion: '4.0.0',
   id: 'gnome-terminal',
   name: 'GNOME Terminal',
   place: { label: 'GNOME Terminal tab', defaultOn: UNIX_DESKTOPS, beside: 'none' },

@@ -174,12 +174,12 @@ export type HostPulls =
   | { readonly kind: 'failed'; readonly reason: string };
 
 /**
- * The end of one failed CI job's log as a read found it: the step that failed last and its last lines, each one plain
- * line with any secret shape redacted, outside input to show as data; or that the host gives it only once the job's
- * whole run has ended, so a later read gets it; or why it could not be read.
+ * The end of one failed CI job's log as a read found it: the step that failed last and its last lines, one text with a
+ * line break between each two and any secret shape redacted, to show as data; or that the host gives it only once the
+ * job's whole run has ended, so a later read gets it; or why it could not be read.
  */
 export type HostJobLog =
-  | { readonly kind: 'read'; readonly step: string | undefined; readonly lines: readonly string[] }
+  | { readonly kind: 'read'; readonly step: OutsideText | undefined; readonly lines: OutsideText }
   | { readonly kind: 'running' }
   | { readonly kind: 'failed'; readonly reason: string };
 
@@ -642,14 +642,14 @@ export interface HostCommitFile {
   readonly path: string;
   readonly previousPath: string | null;
   readonly status: string;
-  readonly patch: string | null;
+  readonly patch: OutsideText | null;
   readonly blob: string;
 }
 
 /** One commit a head carries over a base, as a code host reads it: `parents` counts its parents, so 2 or more is a merge. */
 export interface HostCommit {
   readonly sha: string;
-  readonly subject: string;
+  readonly subject: OutsideText;
   readonly parents: number;
   readonly files: readonly HostCommitFile[];
 }

@@ -15,7 +15,7 @@ const NO_STATE = { kind: 'unsupported', notice: 'a headless session cannot tell 
  * under `conhost --headless`, elsewhere a detached tmux session named after its title.
  */
 export const declaration = {
-    apiVersion: '3.0.0',
+    apiVersion: '4.0.0',
     id: 'headless',
     name: 'headless',
     place: { label: 'headless session, no window', defaultOn: [], beside: 'none' },

@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { MS_PER_DAY } from '../core/time.ts';
 import type { HostPull } from '../issues/pull.ts';
+import { outsideText } from '../outside-text/outside-text.ts';
 import { formatAuthors, isActiveContributor, parseAuthors, recordAuthors } from './contributors.ts';
 
 const NOW = Date.UTC(2030, 0, 31, 12);
@@ -13,7 +14,7 @@ function pull(author: string, updatedAt: number, fields: Partial<Pick<HostPull, 
   return {
     repo: 'acme/web',
     number: 1,
-    title: 'Change',
+    title: outsideText('Change'),
     url: 'https://github.com/acme/web/pull/1',
     state: 'merged',
     draft: false,
@@ -25,7 +26,7 @@ function pull(author: string, updatedAt: number, fields: Partial<Pick<HostPull, 
     author,
     authorKind: fields.authorKind ?? 'User',
     posts: [],
-    head: 'patch-1',
+    head: outsideText('patch-1'),
     fork: true,
     mergeable: 'mergeable',
     checks: 'none',

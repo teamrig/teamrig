@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { HostCommit, HostCommitFile } from '../issues/host.ts';
+import { outsideText } from '../outside-text/outside-text.ts';
 import { hostWorkCommits } from './host-work.ts';
 import { workChanges, type WorkCommit } from './work-commits.ts';
 
-const file = (path: string, patch: string | null, more: Partial<HostCommitFile> = {}): HostCommitFile => ({ path, previousPath: null, status: 'modified', patch, blob: 'b1', ...more });
-const commit = (sha: string, files: readonly HostCommitFile[], parents = 1, subject = 'core: a'): HostCommit => ({ sha, subject, parents, files });
+const file = (path: string, patch: string | null, more: Partial<HostCommitFile> = {}): HostCommitFile => ({ path, previousPath: null, status: 'modified', patch: patch === null ? null : outsideText(patch), blob: 'b1', ...more });
+const commit = (sha: string, files: readonly HostCommitFile[], parents = 1, subject = 'core: a'): HostCommit => ({ sha, subject: outsideText(subject), parents, files });
 const workOf = (commits: readonly HostCommit[]): readonly WorkCommit[] => {
   const work = hostWorkCommits(commits);
   assert.equal(work.kind, 'work');
@@ -48,6 +49,13 @@ describe('hostWorkCommits: a code host read of commits as work commits (T5117)',
 
   it('keeps a merge commit as one, with no patch', () => {
     assert.deepEqual(workOf([commit('m1', [], 2, 'merge main')]), [{ sha: 'm1', subject: 'merge main', merge: true, patch: '' }]);
+  });
+
+  it("keeps a commit's subject as one line, what is not drawn standing as its escape (T8317)", () => {
+    const hidden = String.fromCharCode(0x202e);
+    const subjects = workOf([commit('a1', [file('a.ts', '@@ -1 +1 @@\n+a')], 1, `fix: a${hidden}b`), commit('m1', [], 2, `merge\r${hidden}main`)]).map(({ subject }) => subject);
+    assert.deepEqual(subjects.map((subject) => /[\p{Cc}\p{Cf}]/u.test(subject)), [false, false]);
+    assert.deepEqual(subjects.map((subject) => subject.startsWith('fix: a') || subject.startsWith('merge ')), [true, true]);
   });
 
   it('names a one-parent commit the host shows with no files, never dropping it unread (T5130 M2)', () => {

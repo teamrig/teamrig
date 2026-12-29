@@ -5,6 +5,7 @@ import {
   type OpenAdvisory,
   exitText,
   isRecord,
+  outsideText,
   plainLine,
   type CredentialStore,
   type Env,
@@ -173,7 +174,7 @@ function advisoryOf(item: unknown, state: OpenAdvisoryState): OpenAdvisory | und
     return undefined;
   }
   const summary = typeof item['summary'] === 'string' ? item['summary'] : '';
-  return { id: item['ghsa_id'], summary, state, collaborators: { users, teams } };
+  return { id: item['ghsa_id'], summary: outsideText(summary), state, collaborators: { users, teams } };
 }
 
 /** The `key` of each entry of a collaborator list GitHub printed: none for null, undefined when an entry has no such name. */

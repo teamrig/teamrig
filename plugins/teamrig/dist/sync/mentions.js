@@ -85,6 +85,10 @@ function closingRun(text, from, length) {
 function blank(text) {
     return text.replace(/[^\n]/g, ' ');
 }
+/** Whether a text asks something: a question mark in it outside quotes and code. */
+export function isQuestion(text) {
+    return visibleText(text).includes('?');
+}
 /**
  * The logins of ours a text mentions where GitHub would notify, each once, in the order of its first mention, with the
  * text around that first mention. A text of any length is scanned whole; only the excerpt is capped.

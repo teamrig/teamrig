@@ -32,7 +32,8 @@ export { pathKey, samePath } from "../core/paths.js";
 // The interface version this teamrig serves: a protocol adapter sends it and holds an outside program's answers to its major.
 export { INTERFACE_MAJOR, INTERFACE_VERSION, parseInterfaceVersion } from "../interface/version.js";
 // The footer of a text a connector posts: put on, taken off a text already stamped, and its parts for a tool with no Markdown.
-export { stampCredit, withStampFooter, withoutStampFooter } from "../core/stamp.js";
+export { withoutStampFooter } from "../core/stamp-read.js";
+export { stampCredit, withStampFooter } from "../core/stamp.js";
 // A host's own folder an environment variable moved, as the secret guard's globs of its secret files there.
 export { folderGlob, movedFolderSecrets } from "../secret-guard/folder-glob.js";
 // Whether a comment's text is a claim line: a tracker matches it as it reads the comment, and drops the text.

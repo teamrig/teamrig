@@ -1,3 +1,4 @@
+import { shownLine } from "../outside-text/gateway.js";
 import { hostWorkCommits } from "./host-work.js";
 import { workChanges } from "./work-commits.js";
 /** The work commits of one read, or the end that keeps a carry from resting on it. */
@@ -7,7 +8,7 @@ function workOf(read, which) {
             const work = hostWorkCommits(read.commits);
             return work.kind === 'work'
                 ? work
-                : { kind: 'refused', reason: `the code host shows ${work.commit.sha.slice(0, 9)} "${work.commit.subject}" of ${which} with no files: an approval carries only over commits read whole, so rebase the empty commit away` };
+                : { kind: 'refused', reason: `the code host shows ${work.commit.sha.slice(0, 9)} "${shownLine(work.commit.subject)}" of ${which} with no files: an approval carries only over commits read whole, so rebase the empty commit away` };
         }
         case 'missing':
             return { kind: 'refused', reason: `the code host shows no commits of ${which}: an approval carries only to a head whose work it can read` };

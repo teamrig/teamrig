@@ -1,4 +1,4 @@
-import { isRecord, plainLine, recordField, stringField, } from "../../../plugin-api/index.js";
+import { isRecord, outsideText, plainLine, recordField, stringField, } from "../../../plugin-api/index.js";
 import { connectionPage, kindOf, loginOf, nodesOf, postOf, repoPage, runRead, timeField, WEB_URL } from "./issues.js";
 import { pullPageArgs } from "./queries.js";
 /** How a failed pull request read is worded, and the permission a fine-grained token needs for it. */
@@ -85,7 +85,7 @@ export function pullOf(item, repo) {
     return {
         repo,
         number,
-        title,
+        title: outsideText(title),
         url,
         state,
         draft: item['isDraft'] === true,
@@ -97,7 +97,7 @@ export function pullOf(item, repo) {
         author: loginOf(recordField(item, 'author')),
         authorKind: kindOf(recordField(item, 'author')),
         posts: postsOf(item),
-        head,
+        head: outsideText(head),
         fork: item['isCrossRepository'] === true,
         mergeable: MERGEABLE[stringField(item, 'mergeable') ?? ''] ?? 'unknown',
         checks: rollupChecks(rollupStateOf(item)) ?? 'none',
@@ -139,7 +139,7 @@ function failedJobsOf(rollup) {
         const name = stringField(node, 'name');
         const id = node['databaseId'];
         if (name !== undefined && typeof id === 'number' && Number.isSafeInteger(id) && id > 0) {
-            jobs.push({ name, id });
+            jobs.push({ name: outsideText(name), id });
         }
     }
     return jobs;

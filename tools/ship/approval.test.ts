@@ -338,7 +338,7 @@ describe("sensitivePathsOf: the security verdict's paths stay sensitive under th
   /** Every path the verdict found merging on the answerer's approval alone: the gate's own code, exec and secret code, and agent instructions. */
   const VERDICT = [
     ...['src/config/defaults.ts', 'src/config/parse.ts', 'src/config/roster.ts', 'src/register/approval.ts', 'src/register/policy.ts', 'src/register/review.ts'],
-    ...['src/register/hand-step.ts', 'src/cli/ship-approval.ts', 'src/cli/approval-clearance.ts','src/worktree/owner.ts', 'src/exec/runner.ts', 'src/exec/client-integrity.ts', 'src/exec/redact.ts'],
+    ...['src/register/hand-step.ts', 'src/cli/ship-approval.ts', 'src/cli/approval-clearance.ts', 'src/worktree/owner.ts', 'src/worktree/branch-task.ts', 'src/exec/runner.ts', 'src/exec/client-integrity.ts', 'src/exec/redact.ts'],
     ...['src/cli/commands/exec.ts', 'src/core/secrets.ts', 'src/core/secret-key.ts', 'src/core/secret-patterns.ts', 'src/core/secret-shapes.ts'],
     ...['src/cli/commands/secret-rotation.ts', 'src/cli/commands/secrets.ts', 'src/cli/commands/audit.ts', 'src/cli/commands/owner.ts'],
     ...['src/cli/commands/hand-step-file.ts', 'src/cli/commands/allow-scope.ts', 'src/readonly-shell/lines.ts', 'src/automode/write.ts', 'src/skills/grants.ts'],

@@ -308,7 +308,7 @@ describe('GitHubIssueHost.jobLog', () => {
     const stdout = ['check\tRun tests\t2030-01-01T00:00:00.0000000Z not ok 1 - reads', 'check\tRun tests\t2030-01-01T00:00:01.0000000Z token tok_abcdefgh leaked'].join('\n');
     const gh = new FakeGh().holdsJobLog(41, stdout);
     const log = await hostWith(gh, new FakeCredentials().saves('teamrig-gh-acme', 'tok_zzzzzzzz')).jobLog('acme/web', 41);
-    assert.deepEqual(log, { kind: 'read', step: 'Run tests', lines: ['not ok 1 - reads', 'token [redacted secret pattern from the team config] leaked'] });
+    assertSameHeld(log, { kind: 'read', step: outsideText('Run tests'), lines: outsideText('not ok 1 - reads\ntoken [redacted secret pattern from the team config] leaked') });
     assert.deepEqual(
       gh.ran.map((request) => [request.args, request.env['GH_TOKEN']]),
       [[['run', 'view', '--job', '41', '--log-failed', '--repo', 'acme/web'], 'tok_zzzzzzzz']],
@@ -1227,19 +1227,19 @@ describe('GitHubIssueHost pull landing (T4817)', () => {
 
     it('reads the compare, then each commit oldest first, with their files as GitHub lists them', async () => {
       const gh = new FakeGh().holdsCompare('acme/web', 'main', HEAD, [ONE, TWO]);
-      assert.deepEqual(await hostWith(gh).pullWork(PULL, 'main', HEAD), {
+      assertSameHeld(await hostWith(gh).pullWork(PULL, 'main', HEAD), {
         kind: 'read',
         commits: [
           {
             sha: '1'.repeat(40),
-            subject: 'feat: one',
+            subject: outsideText('feat: one'),
             parents: 1,
             files: [
-              { path: 'b.ts', previousPath: null, status: 'modified', patch: '@@ -1 +1 @@\n-a\n+b', blob: 'b'.repeat(40) },
-              { path: 'a.ts', previousPath: null, status: 'added', patch: '@@ -0,0 +1 @@\n+x', blob: 'b'.repeat(40) },
+              { path: 'b.ts', previousPath: null, status: 'modified', patch: outsideText('@@ -1 +1 @@\n-a\n+b'), blob: 'b'.repeat(40) },
+              { path: 'a.ts', previousPath: null, status: 'added', patch: outsideText('@@ -0,0 +1 @@\n+x'), blob: 'b'.repeat(40) },
             ],
           },
-          { sha: '2'.repeat(40), subject: 'fix: two', parents: 1, files: [{ path: 'logo.png', previousPath: null, status: 'modified', patch: null, blob: 'd'.repeat(40) }] },
+          { sha: '2'.repeat(40), subject: outsideText('fix: two'), parents: 1, files: [{ path: 'logo.png', previousPath: null, status: 'modified', patch: null, blob: 'd'.repeat(40) }] },
         ],
       });
       assert.deepEqual(
@@ -1258,6 +1258,12 @@ describe('GitHubIssueHost pull landing (T4817)', () => {
       const wide = ghCommit('3'.repeat(40), 'feat: wide', Array.from({ length: COMMIT_FILES_MAX }, (_, index) => ({ path: `f${String(index)}.ts` })));
       const capped = await hostWith(new FakeGh().holdsCompare('acme/web', 'main', HEAD, [wide])).pullWork(PULL, 'main', HEAD);
       assert.ok(capped.kind === 'partial' && capped.reason.includes('333333333'), JSON.stringify(capped));
+    });
+
+    it('reads partial for a commit that names a file by no plain path, saying so without the name (T8317)', async () => {
+      const odd = ghCommit('4'.repeat(40), 'feat: odd', [{ path: 'a.ts' }, { path: `b${String.fromCharCode(0x202e)}words.ts` }]);
+      const read = await hostWith(new FakeGh().holdsCompare('acme/web', 'main', HEAD, [ONE, odd])).pullWork(PULL, 'main', HEAD);
+      assert.deepEqual(read, { kind: 'partial', reason: 'the commit 444444444 names a file by a path with a control or format character, or longer than 400 characters' });
     });
 
     it('reads partial for a base name a compare path cannot take, running no gh', async () => {

@@ -24,7 +24,9 @@ export async function chatPortsOf(config, deps, importer = importModule) {
             const built = build(deps);
             const port = isRecord(built) ? built['chat'] : undefined;
             if (isChatPort(port)) {
-                ports[id] = port;
+                // Loaded here, since a guard's start reads this module and builds no chat port.
+                const { heldChat } = await import("../outside-text/held-chat.js");
+                ports[id] = heldChat(load.value.declaration.name, port);
             }
             else {
                 problems.push(`chat connector ${id} not started: its adapter builds no chat port`);

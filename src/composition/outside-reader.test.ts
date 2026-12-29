@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { STAMP_MARKER, stampFooter, stampMarker } from '../core/stamp.ts';
+import { STAMP_MARKER, stampMarker } from '../core/stamp-read.ts';
+import { stampFooter } from '../core/stamp.ts';
 import type { OutputForm } from '../outside-text/flags.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
 import type { GithubRepos } from '../hooks/gh-write-refusals.ts';

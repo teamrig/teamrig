@@ -313,7 +313,8 @@ export { pathKey, samePath } from '../core/paths.ts';
 // The interface version this teamrig serves: a protocol adapter sends it and holds an outside program's answers to its major.
 export { INTERFACE_MAJOR, INTERFACE_VERSION, parseInterfaceVersion } from '../interface/version.ts';
 // The footer of a text a connector posts: put on, taken off a text already stamped, and its parts for a tool with no Markdown.
-export { stampCredit, withStampFooter, withoutStampFooter, type StampCredit } from '../core/stamp.ts';
+export { withoutStampFooter } from '../core/stamp-read.ts';
+export { stampCredit, withStampFooter, type StampCredit } from '../core/stamp.ts';
 // A host's own folder an environment variable moved, as the secret guard's globs of its secret files there.
 export { folderGlob, movedFolderSecrets } from '../secret-guard/folder-glob.ts';
 // Whether a comment's text is a claim line: a tracker matches it as it reads the comment, and drops the text.

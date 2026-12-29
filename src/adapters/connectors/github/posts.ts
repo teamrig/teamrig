@@ -3,6 +3,7 @@ import {
   MENTION_PAGE_SIZE,
   MENTION_PAGES_MAX,
   numberField,
+  outsideText,
   recordField,
   REVIEW_READS_MAX,
   stringField,
@@ -149,7 +150,7 @@ function withPost(item: JsonRecord, number: number | undefined, key: string | un
   if (number === undefined || key === undefined || updatedAt === undefined || url === undefined || !WEB_URL.test(url)) {
     return undefined;
   }
-  return { key, number, url, author: loginOf(recordField(item, 'user')) || 'ghost', text: stringField(item, 'body') ?? '', updatedAt };
+  return { key, number, url, author: loginOf(recordField(item, 'user')) || 'ghost', text: outsideText(stringField(item, 'body') ?? ''), updatedAt };
 }
 
 function linkNumber(item: JsonRecord, field: string): number | undefined {

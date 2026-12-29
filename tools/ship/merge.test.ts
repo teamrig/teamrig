@@ -6,6 +6,7 @@ import { STEP_PRIORITY } from '../../src/core/priority.ts';
 import type { WorkCommit } from '../../src/merge/work-commits.ts';
 import { FakePriorities } from '../../src/testing/fake-priorities.ts';
 import type { MergeClearance } from '../../src/cli/approval-clearance.ts';
+import { taskOfBranch } from './approval.ts';
 import type { CatchUp } from './catch-up.ts';
 import type { Gh, RequiredChecks } from './github.ts';
 import type { Credential } from './keychain.ts';
@@ -1061,6 +1062,7 @@ function runFixture(fixture: RunFixture = {}): {
         gitCalls.push('turn wait');
         return Promise.resolve();
       },
+      held: () => true,
       stepAside: () => undefined,
       stepIn: () => undefined,
       beat: () => undefined,
@@ -1430,9 +1432,9 @@ function waitingForTurn(fixture: ReturnType<typeof runFixture>): MergeDeps {
     waiter: { now: () => turnMs, sleep: () => Promise.resolve() },
     turn: {
       ...turn,
-      wait: log => {
+      wait: (log, ask) => {
         turnMs += MERGE_MOVING_MS;
-        return turn.wait(log);
+        return turn.wait(log, ask);
       },
     },
   };
@@ -1483,9 +1485,9 @@ test('a merge that waits in the host line, for its turn and for a runner is stil
     },
     turn: {
       ...turn,
-      wait: log => {
+      wait: (log, ask) => {
         wait(MERGE_MOVING_MS);
-        return turn.wait(log);
+        return turn.wait(log, ask);
       },
     },
   };
@@ -1881,6 +1883,136 @@ test('on the ci gate a head whose checks passed waits its turn behind older merg
   const failed = runFixture({ rounds: [[['gates', 'completed', 'failure'], ['test', 'completed', 'success']]] });
   assert.equal(await runMerge(ARGS, failed.deps), 1);
   assert.equal(failed.gitCalls.includes('turn wait'), false, 'a head whose checks failed lands nothing, so it waits on no one');
+});
+
+/**
+ * `fixture`'s deps without the turn until a wait takes it, and losing it `losses` times to another merge while it waits
+ * in the host line. `steps` lists the turn's, the share's and the catch-up's calls, each wait with its first `current` answer;
+ * `asked` the task each wait named.
+ */
+function turnToTake(fixture: ReturnType<typeof runFixture>, losses = 0): { readonly deps: MergeDeps; readonly steps: string[]; readonly asked: (string | null)[] } {
+  const { turn, share, catchUp } = fixture.deps;
+  const steps: string[] = [];
+  const asked: (string | null)[] = [];
+  let holds = false;
+  let left = losses;
+  return {
+    steps,
+    asked,
+    deps: {
+      ...fixture.deps,
+      catchUp: request => {
+        steps.push('catch up');
+        return catchUp(request);
+      },
+      turn: {
+        ...turn,
+        held: () => holds,
+        wait: (_log, ask) => {
+          asked.push(ask.task);
+          steps.push(`wait, current ${String(ask.current())}`);
+          holds = true;
+          return Promise.resolve();
+        },
+        stepIn: () => {
+          if (left > 0) holds = false;
+          left -= 1;
+        },
+      },
+      share: {
+        away: () => {
+          steps.push('away');
+          return share.away();
+        },
+        back: () => {
+          steps.push('back');
+          return share.back();
+        },
+      },
+    },
+  };
+}
+
+describe('the landing turn before a catch-up (T8332)', () => {
+  it('is waited for by a head behind main from its start, its host share set aside, a ship\'s own merge too', async () => {
+    const own = turnToTake(runFixture({ mainTip: MOVED, catchUp: [CAUGHT_UP] }));
+    assert.equal(await runMerge(ARGS, own.deps), 0);
+    assert.deepEqual(own.steps.slice(0, 4), ['away', 'wait, current false', 'back', 'catch up']);
+
+    const shipped = turnToTake(runFixture({ mainTip: MOVED }));
+    assert.equal((await mergeBranch(['C:/repo', '--head', BRANCH], () => shipped.deps)).kind, 'moved');
+    assert.deepEqual(shipped.steps, ['away', 'wait, current false', 'back']);
+  });
+
+  it('is waited for again when another merge took it while this one waited in the host line', async () => {
+    const { deps, steps } = turnToTake(runFixture({ mainTip: MOVED, catchUp: [CAUGHT_UP] }), 1);
+    assert.equal(await runMerge(ARGS, deps), 0);
+    assert.deepEqual(steps.slice(0, 7), ['away', 'wait, current false', 'back', 'away', 'wait, current false', 'back', 'catch up']);
+  });
+
+  it('is taken past a holder that is aside by a merge that keeps the host, which that one may wait for', async () => {
+    const stale = turnToTake(runFixture({ mainTip: MOVED, catchUp: [CAUGHT_UP], away: false }));
+    assert.equal(await runMerge(ARGS, stale.deps), 0);
+    assert.deepEqual(stale.steps.slice(0, 2), ['away', 'wait, current true']);
+
+    const passed = turnToTake(runFixture({ movesDuringWait: true, catchUp: [CAUGHT_UP], away: false }));
+    assert.equal(await runMerge(ARGS, passed.deps), 0);
+    assert.deepEqual(passed.steps.slice(0, 2), ['away', 'wait, current true']);
+  });
+
+  it('is asked for in the name of the task the branch names, before a catch-up and after the checks, by which the front orders it', async () => {
+    const stale = turnToTake(runFixture({ mainTip: MOVED, catchUp: [CAUGHT_UP] }));
+    assert.equal(await runMerge(ARGS, stale.deps), 0);
+    const task = taskOfBranch(BRANCH);
+    assert.notEqual(task, null);
+    assert.deepEqual([...new Set(stale.asked)], [task]);
+    assert.equal(stale.asked.length, 2);
+  });
+
+  it('is not taken on the local gate', async () => {
+    const { deps, steps } = turnToTake(runFixture({ local: {}, mainTip: MOVED }));
+    assert.equal(await runMerge(ARGS, deps), 1);
+    assert.ok(steps.includes('catch up'), steps.join('\n'));
+    assert.ok(!steps.some(step => step.startsWith('wait')), steps.join('\n'));
+  });
+});
+
+/** A merge whose wait for the turn asks twice whether its head is current with main, `git` answering meanwhile. */
+function askedInTurn(fixture: ReturnType<typeof runFixture>, git: MergeDeps['git']): { readonly deps: MergeDeps; readonly answers: boolean[] } {
+  const { git: own, turn } = fixture.deps;
+  const answers: boolean[] = [];
+  let waiting = false;
+  return {
+    answers,
+    deps: {
+      ...fixture.deps,
+      git: (...args) => (waiting ? git(...args) : own(...args)),
+      turn: {
+        ...turn,
+        wait: async (log, ask) => {
+          waiting = true;
+          answers.push(ask.current(), ask.current());
+          waiting = false;
+          await turn.wait(log, ask);
+        },
+      },
+    },
+  };
+}
+
+test('a head in line for the turn is current while it holds main as origin has it, and a main it cannot read only keeps it in line (T8332)', async () => {
+  const fresh = runFixture();
+  const holds = askedInTurn(fresh, fresh.deps.git);
+  assert.equal(await runMerge(ARGS, holds.deps), 0, fresh.err.join('\n'));
+  assert.deepEqual(holds.answers, [true, true]);
+
+  const offline = runFixture();
+  const unread = askedInTurn(offline, () => {
+    throw new Error('could not resolve host');
+  });
+  assert.equal(await runMerge(ARGS, unread.deps), 0, offline.err.join('\n'));
+  assert.deepEqual(unread.answers, [false, false]);
+  assert.equal(offline.out.filter(line => /could not read whether .* holds main, .*could not resolve host/.test(line)).length, 1, 'told once');
 });
 
 test("the step's share runs teamrig step-away and step-back only inside a queued step, failing closed on a nonzero exit (T3336)", async () => {

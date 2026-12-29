@@ -128,7 +128,7 @@ import {
   COMMENTS_PAGE,
 } from './gh.ts';
 import { type ProbeAnswer, probeAnswerOf } from './probe.ts';
-import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, type IssueList, latestIssues, listIssues, readCommentsIn, readPullFilesIn, type ReadKind, runRead, startFailureText, threadCommentsIn, unreachableText } from './issues.ts';
+import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, type IssueList, latestIssues, listIssues, PULL_PATH_MAX, readCommentsIn, readPullFilesIn, type ReadKind, runRead, startFailureText, threadCommentsIn, unreachableText } from './issues.ts';
 import { readFields } from './fields.ts';
 import { readBranchPulls } from './branch-pulls.ts';
 import { searchIn } from './search.ts';
@@ -266,7 +266,8 @@ export class GitHubIssueHost implements IssueHost {
     if (run.kind === 'failed') {
       return RUN_IN_PROGRESS.test(run.reason) ? { kind: 'running' } : { kind: 'failed', reason: this.scanner.redact(run.reason) };
     }
-    return { kind: 'read', ...failedLogExcerpt(run.stdout, (text) => this.scanner.redact(text)) };
+    const { step, lines } = failedLogExcerpt(run.stdout, (text) => this.scanner.redact(text));
+    return { kind: 'read', step: step === undefined ? undefined : outsideText(step), lines: outsideText(lines.join('\n')) };
   }
 
   /**
@@ -930,10 +931,14 @@ export class GitHubIssueHost implements IssueHost {
       if (one.kind !== 'found') {
         return one.kind === 'missing' ? { kind: 'failed', reason: `GitHub listed the commit ${sha.slice(0, 9)} of ${shown} but no longer shows it` } : one;
       }
-      const commit = commitIn(one.stdout);
-      if (commit === undefined) {
+      const answer = commitIn(one.stdout);
+      if (answer.kind === 'unreadable') {
         return { kind: 'failed', reason: `gh printed no commit ${sha.slice(0, 9)} of ${target.repo}` };
       }
+      if (answer.kind === 'odd-path') {
+        return { kind: 'partial', reason: `the commit ${sha.slice(0, 9)} names a file by a path with a control or format character, or longer than ${String(PULL_PATH_MAX)} characters` };
+      }
+      const { commit } = answer;
       if (commit.files.length >= COMMIT_FILES_MAX) {
         return { kind: 'partial', reason: `the commit ${sha.slice(0, 9)} changes ${String(COMMIT_FILES_MAX)} files or more, more than GitHub lists in one read` };
       }

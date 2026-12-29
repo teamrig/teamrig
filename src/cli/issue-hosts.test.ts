@@ -5,6 +5,7 @@ import ts from 'typescript';
 import { loadConnector } from '../composition/loader.ts';
 import { SecretScanner } from '../core/secrets.ts';
 import { GITHUB_REPOS_HOST } from '../issues/host.ts';
+import { outsideText } from '../outside-text/outside-text.ts';
 import type { ConfigReport, ConnectorDeps, ConnectorPorts, JsonRecord, ProgramRunner, RefCodec } from '../plugin-api/index.ts';
 import { FakeCredentials, TEST_OWNERS } from '../testing/fake-credentials.ts';
 import { FakeGh } from '../testing/fake-gh.ts';
@@ -64,21 +65,21 @@ function onlyDeps(given: readonly ConnectorDeps[]): ConnectorDeps {
   return deps;
 }
 
-/** The name of the tracker an adapter here builds: the command gets it with its reads checked, so a spec knows it by name. */
+/** The names of the ports an adapter here builds: the command gets each with its reads checked, so a spec knows it by name. */
 const BUILT = 'the tracker the adapter built';
+const BUILT_CODE_HOST = 'the code host the adapter built';
 
 function bothPorts(): Required<Pick<ConnectorPorts, 'tracker' | 'codeHost'>> {
   const fake = new FakeIssueHost();
-  return { tracker: { ...trackerOnly(fake), name: BUILT }, codeHost: codeHostOnly(fake) };
+  return { tracker: { ...trackerOnly(fake), name: BUILT }, codeHost: { ...codeHostOnly(fake), name: BUILT_CODE_HOST } };
 }
 
 describe('hostsOf', () => {
   it('gives the tracker and the code host its connector adapter builds', async () => {
-    const ports = bothPorts();
-    const { load } = serving(ports);
+    const { load } = serving(bothPorts());
     const hosts = await hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, load);
     assert.equal(hosts.tracker.name, BUILT);
-    assert.equal(hosts.codeHost, ports.codeHost);
+    assert.equal(hosts.codeHost.name, BUILT_CODE_HOST);
   });
 
   it("hands the adapter the run's HTTP client, saved secrets and environment, the scanner and the stamp as given", async () => {
@@ -273,6 +274,19 @@ describe('a tracker whose adapter did not hold a text it read (T7893)', () => {
         reason: "the Loose connector gave an issue's title it did not hold: it must pass each text it reads through outsideText",
       });
     }
+  });
+});
+
+describe('a code host whose adapter did not hold a text it read (T8317)', () => {
+  it('gives a failed read to the command that gets it', async () => {
+    const codeHost = { name: 'Loose', pulls: () => Promise.resolve({ kind: 'listed', open: [{ title: 'bare words', head: outsideText('t1-fix'), failedJobs: [] }], changed: [], notes: [] }) };
+    const load: ConnectorLoader = (id) =>
+      loadConnector(id, () => Promise.resolve({ default: { declaration: connectorDeclarationData({ id }), configure: () => () => ({ tracker: trackerOnly(new FakeIssueHost()), codeHost }) } }));
+    const hosts = await hostsOf(GITHUB_REPOS_HOST, runtimeWith(), new SecretScanner(), { name: TEAM_NAME, stamp: true, sections: {} }, load);
+    assert.deepEqual(await hosts.codeHost.pulls(TARGET.repo, undefined), {
+      kind: 'failed',
+      reason: "the Loose connector gave a pull request's title it did not hold: it must pass each text it reads through outsideText",
+    });
   });
 });
 

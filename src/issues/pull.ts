@@ -1,3 +1,4 @@
+import type { OutsideText } from '../outside-text/outside-text.ts';
 import type { IssueComment } from './issue.ts';
 
 /**
@@ -11,8 +12,8 @@ import type { IssueComment } from './issue.ts';
  * for it: on GitHub a check run's id is its Actions job's id, which the failed-log read takes (gh.ts).
  */
 export interface FailedJob {
-  /** The check's name as the host shows it (an Actions job's name, such as `check (ubuntu-latest)`): outside input. */
-  readonly name: string;
+  /** The check's name as the host has it (an Actions job's name, such as `check (ubuntu-latest)`). */
+  readonly name: OutsideText;
   readonly id: number;
 }
 
@@ -35,7 +36,7 @@ export interface HostPull {
   readonly repo: string;
   readonly number: number;
   /** As the host has it: outside input, quoted as data wherever it is shown. */
-  readonly title: string;
+  readonly title: OutsideText;
   readonly url: string;
   readonly state: PullState;
   readonly draft: boolean;
@@ -59,8 +60,8 @@ export interface HostPull {
    * spoke last (src/sync/clock.ts).
    */
   readonly posts: readonly IssueComment[];
-  /** The branch it would merge. */
-  readonly head: string;
+  /** The branch it would merge, by the name its author gave it: outside input. */
+  readonly head: OutsideText;
   /** True when that branch lives in another repository (a fork): its name then says nothing about this team's tasks. */
   readonly fork: boolean;
   readonly mergeable: PullMergeable;

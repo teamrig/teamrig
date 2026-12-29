@@ -1,4 +1,5 @@
 import { loadConnector } from "../composition/loader.js";
+import { heldCodeHost } from "../outside-text/held-code-host.js";
 import { heldTracker } from "../outside-text/held-tracker.js";
 import { RefusedError } from "./runtime.js";
 /**
@@ -68,8 +69,8 @@ export async function trackerPortsOf(id, runtime, scanner, team, load = loadConn
 }
 /**
  * The ports the adapter of `id` builds from its section of the team config, the shared step of hostsOf, trackerOf and
- * trackerPortsOf. Its tracker is given with its text reads checked (outside-text/held-tracker.ts), so no command can
- * reach one that is not.
+ * trackerPortsOf. Its tracker and its code host are given with their text reads checked (outside-text/held-tracker.ts,
+ * held-code-host.ts), so no command can reach one that is not.
  */
 async function portsOf(id, runtime, scanner, team, load) {
     const loaded = await load(id);
@@ -90,7 +91,12 @@ async function portsOf(id, runtime, scanner, team, load) {
         stamp: team.stamp,
         team: team.name,
     });
-    return ports.tracker === undefined ? ports : { ...ports, tracker: heldTracker(ports.tracker) };
+    const { tracker, codeHost } = ports;
+    return {
+        ...ports,
+        ...(tracker === undefined ? {} : { tracker: heldTracker(tracker) }),
+        ...(codeHost === undefined ? {} : { codeHost: heldCodeHost(codeHost) }),
+    };
 }
 /** The repositories to read: every one of `github.repos`, or the one `--repo` names, which must be among them. */
 export function reposOf(repos, asked) {

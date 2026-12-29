@@ -496,7 +496,7 @@ function namesOf(connection: unknown, key: string): string[] {
 export const PULL_PATH_MAX = 400;
 
 /** A path of a changed file as an outsider's pull request names it: no control or format character, within PULL_PATH_MAX. */
-function isPlainPath(name: string): boolean {
+export function isPlainPath(name: string): boolean {
   return name !== '' && name.length <= PULL_PATH_MAX && !/[\p{Cc}\p{Cf}]/u.test(name);
 }
 

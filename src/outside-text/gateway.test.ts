@@ -1,8 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { SecretScanner } from '../core/secrets.ts';
+import { withStampFooter } from '../core/stamp.ts';
 import { taskDescription } from '../sync/map.ts';
-import { designSectionsMissingIn, matchesText, mentionsIn, outputReader, outsideReader, rewritten, shownLine, storedText } from './gateway.ts';
+import { asksQuestion, branchTaskIn, designSectionsMissingIn, matchesText, mentionsIn, outputReader, outsideReader, rewritten, shownLine, stampIn, storedText } from './gateway.ts';
 import type { ScreenContext } from './flags.ts';
 import { isOutsideText, outsideText } from './outside-text.ts';
 import type { OfferSites } from './offers.ts';
@@ -70,6 +71,18 @@ describe('what the gateway answers about a text it does not show', () => {
   it('tests a pattern from the front every time, a global one too', () => {
     const pattern = /triage/gu;
     assert.deepEqual([matchesText(text, pattern), matchesText(text, pattern), matchesText(text, /^triage/u)], [true, true, false]);
+  });
+
+  it('names the task a branch is for, and none for a branch named for none', () => {
+    assert.deepEqual(['feat/t12-parser', 'main'].map((branch) => branchTaskIn(outsideText(branch))), ['T12', undefined]);
+  });
+
+  it('says whether a text asks something, a quoted question aside', () => {
+    assert.deepEqual(['Is it ready?', '> Is it ready?\n\nYes.'].map((asked) => asksQuestion(outsideText(asked))), [true, false]);
+  });
+
+  it('names the team a stamp gives, and none for a text with no stamp', () => {
+    assert.deepEqual([withStampFooter('Done.', '1.0.0', 'web'), 'Done.'].map((posted) => stampIn(outsideText(posted))), [{ kind: 'stamped', team: 'web' }, { kind: 'none' }]);
   });
 
   it('names who is mentioned, the words around it still held', () => {

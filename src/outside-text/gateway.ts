@@ -1,6 +1,8 @@
+import { stampOf, type StampRead } from '../core/stamp-read.ts';
 import { designSectionsMissing } from '../issues/design-sections.ts';
-import { mentionsOf } from '../sync/mentions.ts';
+import { isQuestion, mentionsOf } from '../sync/mentions.ts';
 import type { OurLogins } from '../sync/trust.ts';
+import { branchTaskOf } from '../worktree/branch-task.ts';
 import { readOutput } from './command-output.ts';
 import type { Flag, OutputForm, Screen, Screened, ScreenContext, Screens } from './flags.ts';
 import { openOutsideText, outsideText, type OutsideText } from './outside-text.ts';
@@ -75,6 +77,21 @@ export function designSectionsMissingIn(text: OutsideText): readonly string[] {
  */
 export function rewritten<T>(text: OutsideText, addition: string, write: (body: string) => T): T {
   return write(`${openOutsideText(text).trimEnd()}\n\n${addition}`.trimStart());
+}
+
+/** The task a branch name, read from a host, is named for (worktree/branch-task.ts `branchTaskOf`); undefined when it names none. */
+export function branchTaskIn(branch: OutsideText): string | undefined {
+  return branchTaskOf(openOutsideText(branch));
+}
+
+/** Whether the text asks something (sync/mentions.ts `isQuestion`). */
+export function asksQuestion(text: OutsideText): boolean {
+  return isQuestion(openOutsideText(text));
+}
+
+/** Who the text's stamp says wrote it (core/stamp.ts `stampOf`): a team it names always has the shape of a team's name. */
+export function stampIn(text: OutsideText): StampRead {
+  return stampOf(openOutsideText(text));
 }
 
 /** One of our users a text mentions: the login lowercased, and the words around its first mention, held in turn. */

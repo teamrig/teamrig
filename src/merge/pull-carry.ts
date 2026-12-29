@@ -1,4 +1,5 @@
 import type { HostPullWork, IssueTarget, PullLanding, PullStand } from '../issues/host.ts';
+import { shownLine } from '../outside-text/gateway.ts';
 import { hostWorkCommits } from './host-work.ts';
 import { workChanges, type WorkCommit } from './work-commits.ts';
 
@@ -21,7 +22,7 @@ function workOf(read: HostPullWork, which: string): { readonly kind: 'work'; rea
       const work = hostWorkCommits(read.commits);
       return work.kind === 'work'
         ? work
-        : { kind: 'refused', reason: `the code host shows ${work.commit.sha.slice(0, 9)} "${work.commit.subject}" of ${which} with no files: an approval carries only over commits read whole, so rebase the empty commit away` };
+        : { kind: 'refused', reason: `the code host shows ${work.commit.sha.slice(0, 9)} "${shownLine(work.commit.subject)}" of ${which} with no files: an approval carries only over commits read whole, so rebase the empty commit away` };
     }
     case 'missing':
       return { kind: 'refused', reason: `the code host shows no commits of ${which}: an approval carries only to a head whose work it can read` };

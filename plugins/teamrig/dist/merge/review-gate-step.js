@@ -1,6 +1,6 @@
 import { fallbackOpen, holdApproved, holdClassOf, needsCheck, REVIEW_FALLBACK_MS, reviewRoute } from "../push-guard/review-gate.js";
 import { GENERIC_REVIEW_PATHS, reviewHits } from "../push-guard/review-paths.js";
-import { branchTaskOf } from "../worktree/owner.js";
+import { branchTaskOf } from "../worktree/branch-task.js";
 import { holdBinds, holdId } from "./review-holds.js";
 /**
  * How the gate let a change go: the repo has no review gate (`off`), its paths hit no review entry (`untouched`), the

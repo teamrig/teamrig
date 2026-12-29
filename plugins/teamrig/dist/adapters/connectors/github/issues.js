@@ -372,7 +372,7 @@ function namesOf(connection, key) {
 /** The longest path a pull request's file read keeps: a longer name is left out, not cut, so no path is changed. */
 export const PULL_PATH_MAX = 400;
 /** A path of a changed file as an outsider's pull request names it: no control or format character, within PULL_PATH_MAX. */
-function isPlainPath(name) {
+export function isPlainPath(name) {
     return name !== '' && name.length <= PULL_PATH_MAX && !/[\p{Cc}\p{Cf}]/u.test(name);
 }
 /**
