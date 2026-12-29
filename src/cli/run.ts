@@ -875,7 +875,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       [--issue "<public title>" --issue-body "<public text>" [--issue-repo <owner/repo>] | --local "<why>" | --issue-later "<why>"]
       --issue: opens the task's GitHub issue with this public wording, labelled by --type and --priority, in
       --issue-repo, else github.issueAtAdd, else the one repo of github.repos, and points the task's ref at it
-      (no task id, secret, private data or second line in the title); the task is written once its issue
+      (no task id, secret, private data, session name, publicText word or undrawn character, and no second
+      line in the title; a role phrase such as "the lead" gets a NOTE); the task is written once its issue
       opened, so a failure writes neither
       --local: why the task gets no issue, written as its ref "local: <why>"; a security hole is always added
       with --local, and only the task's owner or a leader lifts that mark
@@ -1361,8 +1362,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       title, body} with its public wording, or {id, decision "local", reason}; without --yes writes
       nothing but the --out preview of every issue in full; --yes opens each issue through gh and
       sets the task's ref to it, so issue sync adds no second task, and assigns a design issue to
-      github.designAssignees; stops at the first failure, and a rerun skips each task already
-      holding its issue
+      github.designAssignees; a text no issue may hold refuses the whole file; stops at the first
+      failure, and a rerun skips each task already holding its issue
   issue reply <owner/name#n> --body-file <path> [--status <status>] [--pr <n>] [--followup <title>
       [--followup-body-file <path>]] [--assign <login,...>]   a maintainer's reply that takes the
       thread's state with its words, on an issue or pull request of the team's repositories
@@ -1374,8 +1375,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       labels on it), the --followup issue (named in the comment), then the comment last; the first
       failure stops it, saying what was done, the comment not posted; a pull request needs labels and
       takes no --status or --pr; refuses an empty text, a secret shape, private data (a home folder
-      path, an e-mail address), a task id, or a session or role of the team ("the lead") in it, as a
-      reply speaks as the maintainers; no saved token, or one that cannot be read, stops it
+      path, an e-mail address), a task id, a session or role of the team ("the lead"), a publicText
+      word, or a character that is not drawn, as a reply speaks as the maintainers; no saved token, or
+      one that cannot be read, stops it
   issue read <owner/name#n>   reads one issue or pull request of the team's repositories whole and
       marks it read for your session: prints its state, title, labels, assignees, comment count, a pull
       request's head, base, commits and reviews, what changed since your last read, and the gh line
@@ -1384,9 +1386,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       push, a review, an edit, a label), naming each change; your own writes keep the mark
   issue edit <owner/name#n> --body-file <path> [--comment <id|link> [--yes]]   replaces the body (the
       description) of one issue or pull request of the team's repositories with the file's text, with
-      the same access and checks as issue reply; the title, state, labels and assignees stay; the host
-      keeps the old body in its edit history; with --comment, the file's text replaces that posted
-      comment instead, only one the team's access wrote, a dry run without --yes
+      the same access and checks as issue reply (a role phrase in a body gets a NOTE, no refusal); the
+      title, state, labels and assignees stay; the host keeps the old body in its edit history; with
+      --comment, the file's text replaces that posted comment instead, only one the team's access
+      wrote, a dry run without --yes
   issue close <owner/name#n> [--comment <text>] [--reason completed|not-planned|duplicate]
       [--duplicate-of <owner/name#n>]   closes one issue or pull request of the team's repositories,
       first posting --comment when given, with the same checks; a failed comment closes nothing;

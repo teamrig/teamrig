@@ -543,6 +543,9 @@ teamrig issue migrate rows.jsonl --yes               # opens the issues
 - **No task ids on GitHub.** A task id numbers your team's own list and means nothing to a reader of the issue, so
   a row whose title or body names one (`T12`, `bravo/T12`) refuses the file; link other issues by `#number`. The
   issue carries only its title, body and labels: the task finds its issue through its ref, which is never posted.
+- **Every post passes one check.** A row whose title or body holds a secret, private data, a session's name, "our
+  side", one of your `publicText.words` or a character that is not drawn refuses the file too. A role phrase such as
+  "the lead" is only told to you as a `NOTE`, as an issue may describe the product with it.
 - **Preview first.** Without `--yes` nothing is written. `--out` writes a page with every issue in full (repository,
   labels, title, body), the tasks kept local with their reasons and the rows it skips, for a reviewer. The output
   counts the issues to open and names the live tasks no row covers (`NO ROW`).
@@ -609,8 +612,10 @@ CLOSED acme/web#12
 - **Only the team's repositories.** A repository not in `github.repos` is refused before anything runs.
 - **Checked text.** An empty text, one past 65,536 characters, one that looks like it holds a secret, one that holds
   private data (a path inside a home folder, an e-mail address, an IPv4 address or an internal host name, the shapes
-  teamrig's own commits are scrubbed for), or one that names a task id (`T12`: link issues by `#number`) is refused,
-  and nothing is posted; the same holds for the file `teamrig issue edit` reads.
+  teamrig's own commits are scrubbed for), one that names a task id (`T12`: link issues by `#number`) or a session of
+  the team, or one that holds a word of `publicText.words` or a character that is not drawn is refused, and nothing is
+  posted; the same holds for the file `teamrig issue edit` reads. A role phrase such as "the lead" is refused in a
+  comment; in a body it only prints a `NOTE`.
   A whole private range such as `10.0.0.0/8` passes.
 - **Nothing half done.** When the comment fails, nothing is closed. When the close fails after the comment was
   posted, the `FAILED` line says so: rerun `teamrig issue close` without `--comment`, so the comment is not posted

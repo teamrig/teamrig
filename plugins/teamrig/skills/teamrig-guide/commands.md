@@ -95,8 +95,9 @@ Flags:
   `--type` (`bug`, else `enhancement`) and `--priority` (a blocker, p0 and p1 as `p1`, p2 as `p2`, lower as `p3`:
   teamrig creates no label but its own), and points
   the task's ref at it, so the sync adds no second task for it. The issue is public: one-line title, no task id,
-  no secret, no private data (a home folder path, an e-mail address, an IP address, an internal host); the task
-  keeps its own title and description. It opens with the token saved for the repository's owner. All or nothing:
+  no secret, no private data (a home folder path, an e-mail address, an IP address, an internal host), no session
+  name or "our side", no word of `publicText.words`, no character that is not drawn; a role phrase such as "the
+  lead" prints a `NOTE` and stops nothing. The task keeps its own title and description. It opens with the token saved for the repository's owner. All or nothing:
   the add is judged, the issue opened, then the task written with its ref, so when GitHub fails nothing is written
   (`FAILED the new task's issue: ...`, exit 1), and with GitHub off on the machine the add is refused (use
   `--local`, or turn GitHub on). A task refused after its issue opened (one written between the two) closes that
@@ -1998,7 +1999,8 @@ task's public wording, since an issue is open to anyone who can read the reposit
 stays local until its fix is released ([security skill](../security/SKILL.md#a-security-hole)); a local row is `{"id",
 "decision": "local", "reason"}` and keeps the task off GitHub. A bad line, one that looks like it holds a secret,
 or an issue row whose title or body names a task id (`T12`, `bravo/T12`: ids are the team's own, so an issue links
-others by `#number`), refuses the whole file, naming the line. Write each body by the
+others by `#number`), private data, a session's name, "our side", a word of `publicText.words` or a character that is
+not drawn, refuses the whole file, naming the line; a role phrase such as "the lead" only prints a `NOTE`. Write each body by the
 [write-issue skill](../write-issue/SKILL.md), opening with its TL;DR, so a contributor can take the issue alone.
 
 Without `--yes` it writes nothing. It prints a `REPLACES` line for each task whose ref is not an issue (the issue
@@ -2126,7 +2128,8 @@ follow-up's title and body) that is empty, past 65,536 characters, looks like it
 (a path inside a home folder, an e-mail address, an IPv4 address or an internal host name: the refusal names the
 shape, never the text), names a task id (`T12`: ids are the team's own, so link issues by `#number`), or names a
 session of the team (an id or name holding a `-`, `_` or digit) or a phrase only the team's inside means ("the lead",
-"lead session", "security reviewer", "security session", "delivery owner", "our side"): a reply speaks as the
+"lead session", "security reviewer", "security session", "delivery owner", "our side"), or holds a word of
+`publicText.words` or a character that is not drawn: a reply speaks as the
 maintainers, "we", and says what the reader does next and when. The text
 comes from a file, so a reply of many lines survives the shell; a file the secret guard keeps is never read. No
 saved token, or one the store cannot read, stops it, never the `gh` login in its place. `TEAMRIG_GITHUB=off` prints
@@ -2168,7 +2171,9 @@ COMMENTED acme/web#7
 
 Replaces the body (the description) of one issue or pull request of the team's repositories with the text of a file,
 with the same access and checks as `teamrig issue reply`, the thread as your session read it among them: the text is
-refused, changing nothing, when it is empty, past 65,536 characters, looks like it holds a secret, holds private data or names a task id. The title, state,
+refused, changing nothing, when it is empty, past 65,536 characters, looks like it holds a secret, or holds private
+data, a task id, a session's name, "our side", a word of `publicText.words` or a character that is not drawn; a role
+phrase such as "the lead" prints a `NOTE` in a body and is refused in a comment (`--comment`). The title, state,
 labels and assignees stay, and GitHub keeps the old body in the issue's edit history. The text comes from a file, as
 a full description runs to many lines a shell argument would mangle; a byte-order mark at its start is dropped, and a
 relative path is read from the working folder. A file the secret guard keeps (`secretGuard.paths`, such as `.env` or
@@ -2490,8 +2495,9 @@ COMMENT 1 ENDS
 
 Opens one issue on one of the team's repositories through its tracker, so a skill files an issue without the host's
 own tool; it adds no task (`teamrig add --issue` opens a task's own issue). The title is one line of 1 to 256
-characters and the body, read from a file, is not empty; neither may hold a secret shape, private data or a task id,
-the checks of every issue teamrig opens. Each label must already be one of the repository's, read before the open,
+characters and the body, read from a file, is not empty; neither may hold a secret shape, private data, a task id, a
+session's name, "our side", a word of `publicText.words` or a character that is not drawn, the checks of every issue
+teamrig opens; a role phrase such as "the lead" prints a `NOTE` and stops nothing. Each label must already be one of the repository's, read before the open,
 so a typo never makes a new label: make it on the host first. An issue labelled `design` is then assigned to each of
 [github.designAssignees] the repository may assign, as `teamrig issue migrate` does; an assign that fails says how
 to assign it by hand (`teamrig issue assign`), as no task holds the issue for the status push to assign it later, and
