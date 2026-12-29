@@ -79,6 +79,11 @@ interface Holder {
   readonly id: string | undefined;
 }
 
+/** The guard file a waiter holds while it takes over the stale lock at `path`. */
+export function takeoverOf(path: string): string {
+  return `${path}.takeover`;
+}
+
 /**
  * A cross-process lock: an exclusively created file holding `{pid, at, id}`, the id new at each taking; the file
  * appears whole or not at all (`Files.createExclusive`). A lock is stale once its process is gone, it is older than
@@ -96,7 +101,7 @@ export class FileLock implements Mutex {
 
   constructor(path: string, timings: LockTimings, deps: FileLockDeps) {
     this.path = path;
-    this.guard = `${path}.takeover`;
+    this.guard = takeoverOf(path);
     this.timings = timings;
     this.deps = deps;
   }

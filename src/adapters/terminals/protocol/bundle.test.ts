@@ -213,8 +213,16 @@ describe('bundleTransport', () => {
     assert.deepEqual([recorded.runs, thrown.runs], [[], []]);
   });
 
-  it('fails a run past its output cap, as a one-file program', async () => {
+  it("takes the request's wake token out of the stderr it quotes, as a one-file program", async () => {
+    const token = 'aB1-'.repeat(11);
+    const run = async (): Promise<ProgramResult> => ({ end: { kind: 'exited', code: 2 }, stdout: '', stderr: `bad request ${token}` });
+    assert.deepEqual(await bundleTransport(PIN, portsOf({ run }).ports)(LINE, token), { kind: 'unanswered', why: `the terminal host ${MANIFEST_PATH} exited with code 2: bad request [token]` });
+  });
+
+  it('gives no answer for a run past its output cap, as a one-file program', async () => {
     const run = (): Promise<ProgramResult> => Promise.reject(new ProgramOutputCapError('node', PROTOCOL_OUTPUT_CAP_BYTES));
-    assert.match(await failureOf(portsOf({ run })), /printed more than \d+ bytes, so teamrig stopped it/);
+    const answer = await bundleTransport(PIN, portsOf({ run }).ports)(LINE);
+    assert.equal(answer.kind, 'unanswered');
+    assert.match(answer.kind === 'unanswered' ? answer.why : '', /printed more than \d+ bytes, so teamrig stopped it/);
   });
 });

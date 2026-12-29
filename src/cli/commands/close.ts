@@ -61,7 +61,7 @@ export async function close(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     runtime.out.stdout(`CLOSE ${what}; ${KIT_NAME} open ${name} ${reopen}. Run again with --yes to close it`);
     return EXIT.ok;
   }
-  const problem = await closeSession(runtime, kit.paths, { id, by, closable });
+  const problem = await closeSession(runtime, kit, config, roster, { id, by, closable });
   if (problem !== undefined) {
     throw new RefusedError(`${name} (session ${id}) was not closed: ${problem}`);
   }

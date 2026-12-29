@@ -6,8 +6,10 @@ kitty, your own pane manager) can take their place with no change to teamrig's c
 program** that speaks the terminal protocol, and the team's owner pins it. This guide is for the author of such a
 host. The full design, with its reasons, is [the public interface](../design/public-interface.md#terminals-as-a-protocol).
 
-*Coming: opening a team's sessions in a pinned host. The protocol below is the one teamrig's client speaks today, and
-[the kit](#testing-your-host) tests a host against it now.*
+With `open.terminalHost` set to your host's name, `teamrig open` opens the team's sessions in it, and `teamrig
+sessions`, `teamrig close` and the needs-you band's Focus reach their panes there. *Coming: `teamrig restore` and a
+refresh that needs a new pane, which refuse such a session until then (`teamrig open` reopens it), and wakes through
+your host.* [The kit](#testing-your-host) tests a host against the whole protocol now.
 
 - [What a host does](#what-a-host-does)
 - [One request per run](#one-request-per-run)
@@ -61,7 +63,7 @@ teamrig's first request asks what your host serves, and it uses nothing the answ
 
 | Field | Meaning |
 | --- | --- |
-| `requests` | The requests you serve, by the names below. One you leave out is never sent: teamrig answers it as unserved itself. A host without `deliver` gets no wakes; its sessions see new work at their next prompt |
+| `requests` | The requests you serve, by the names below. One you leave out is never sent: teamrig answers it as unserved itself. `teamrig owner pin` keeps the list with your pin for `teamrig check`; what is sent goes by your answer at the time. [What each one left out costs](#a-request-you-do-not-serve) |
 | `interfaces` | The interface versions you speak, as `1.0` |
 | `seesDraft` | Whether you can see a pane's input box. With `false`, teamrig treats your panes as never sure to be free of a person's unsent text |
 | `secretEnv` | Optional, since interface 1.25: the names of the environment variables that hold a secret of your own, as `["MYTERM_KEY"]` ([below](#variables-that-hold-your-secret)) |
@@ -111,23 +113,45 @@ The pane states:
 | `draft` | Someone typed into the input and has not sent it |
 | `gone` | The pane ended |
 
+### A request you do not serve
+
+| Left out | What teamrig does |
+| --- | --- |
+| `open` | Opens no session in your host, and says so |
+| `focus` | Brings nothing to the front, and names the pane for the person to find |
+| `close` | Ends the session's program all the same; its pane may stay, and teamrig names it |
+| `list` | Reports no panes that its records do not name |
+| `deliver` | Sends no wakes; the sessions see new work at their next prompt |
+
 ## The rules a host keeps
 
-- **Pane ids last.** The id `open` answers stays the same across your host's own restart; teamrig sends it back on
-  every later request for that pane.
-- **`list` reports, it never adopts.** List every pane you have. teamrig re-links only the pane ids it recorded
-  itself; one it did not record goes to the owner, never becomes a session.
+- **Pane ids last, and are never used twice.** The id `open` answers stays the same across your host's own restart, and
+  no other pane ever gets it, not after a restart or an update either: teamrig records it and sends it back on every
+  later request for that pane, so a second pane of the same id could be closed in place of the first.
+- **A pane id is short, plain text**: at most 200 characters, no control characters, and never the pane's `wakeToken` in
+  it. teamrig takes an `open` with any other id as one that gave no answer.
+- **Never run a pane's command again by yourself.** After your host's restart a command that still runs stays as it is,
+  and one that ended is shown as ended. teamrig decides when a session starts again; a second start would leave two of
+  it at work.
+- **`list` reports, it never adopts.** List every pane you have. teamrig acts only on the pane ids it recorded itself;
+  one it did not record is named in `teamrig sessions` and never becomes a session.
 - **Deliver only into a free pane.** Check, in one step at the moment of delivery, that no turn runs, no question
   shows and the input holds nothing unsent; else answer `held` with the state. A held wake is asked again later; never
   queue it yourself.
 - **One token per pane.** `open` gives the pane's `wakeToken`. Deliver only when `token` is exactly that pane's,
-  else answer `refused`. The token allows a wake of that pane and nothing else.
+  else answer `refused`. The token allows a wake of that pane and nothing else. teamrig makes it, a new one for each
+  pane: the base64url text of 32 random bytes or more, so 43 characters or longer. Keep it where only the user can read
+  it, and show it nowhere, an error text included: teamrig takes the token of a request out of what it quotes of the
+  answer.
 - **Deliver teamrig's text only.** Type `text` as it came, then send it: it is teamrig's fixed message pointing the
   session at its inbox. Take no wake text from anything else.
 - **The identity bag is a label.** Show or list it as you like; teamrig never reads a session's identity or role back
   from it.
 - **A channel to a running app stays local.** Bind it to `127.0.0.1`, or a pipe or socket only the user can open.
 - **Answer within 10 seconds**, and keep `why` texts to one short line: teamrig cuts a quote at 300 characters.
+- **Answer every `open`, and `failed` only when no pane opened.** When your program ends with an error code, runs out
+  of time or answers something teamrig cannot read, the pane may be there, so teamrig opens the session nowhere else.
+  `failed` tells it that nothing opened. An `opened` without a pane id counts as no answer.
 
 ## How teamrig runs your host
 
@@ -154,7 +178,9 @@ by its absolute path, its sha256 and its arguments; a host of more files by the 
 Ship that manifest beside the files, and tell your users the sha256 of the release they install. Its `runtime` is
 `native`: teamrig refuses to run a `node` one until node can be held to the files listed.
 
-After an update, `teamrig check` says HOST-CHANGED with what differs, and the owner runs `teamrig owner pin <host>`:
+Install an update at the same path. teamrig reaches a session's pane only through the host pinned at the path the pane
+was opened through, so a path with the version in it, or a new folder for each release, would leave every open pane
+out of its reach: it would neither focus nor close them. After an update, `teamrig check` says HOST-CHANGED with what differs, and the owner runs `teamrig owner pin <host>`:
 it shows the two versions and the variables you [keep secret](#variables-that-hold-your-secret), runs yours once for
 its capabilities, and pins it when it speaks an interface of teamrig's major. `--preview` pins nothing; `--rollback`
 goes back to the version before, from the copy teamrig kept

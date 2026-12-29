@@ -3,6 +3,7 @@ import { basename, dirname, join } from 'node:path';
 import { readBundleFile } from '../adapters/terminals/protocol/bundle-files.ts';
 import { bundleStage } from '../adapters/terminals/protocol/bundle-stage.ts';
 import { readBundle, type BundleReading, type ReadBundleFile } from '../adapters/terminals/protocol/bundle.ts';
+import { protocolTerminal } from '../adapters/terminals/protocol/client.ts';
 import { MANIFEST_BYTES_CAP, type HostManifest } from '../adapters/terminals/protocol/manifest.ts';
 import { PROTOCOL_OUTPUT_CAP_BYTES, PROTOCOL_TIME_LIMIT_MS, sha256Of } from '../adapters/terminals/protocol/spawn.ts';
 import { privateStage } from '../adapters/terminals/protocol/stage.ts';
@@ -12,8 +13,9 @@ import { errorMessage, errorCode } from '../core/guards.ts';
 import type { FileBytes } from '../core/file-bytes.ts';
 import type { Env } from '../core/home.ts';
 import { nodeProgramRunner } from '../core/program-runner.ts';
+import type { TerminalPort } from '../plugin-api/index.ts';
 import { keptManifest, type OneFileRead } from './terminal-host-pins.ts';
-import { hostCapabilities, type HostRunPorts } from './terminal-host-run.ts';
+import { hostCapabilities, hostTransport, type HostRunPorts } from './terminal-host-run.ts';
 
 /** One version of a host: what a pin of it names, and for a host of a manifest its version text and its files' hashes. */
 export interface HostVersion {
@@ -39,8 +41,10 @@ export type HostServes =
     }
   | { readonly kind: 'failed'; readonly why: string };
 
-/** What `teamrig owner pin` does with a host's files; `dir` is the team's folder of copies (`terminalHostsDir`). */
+/** What teamrig does with a pinned host's files; `dir` is the team's folder of copies (`terminalHostsDir`). */
 export interface TerminalHostOps {
+  /** The terminal port that runs the checked copy of a pin's files in `dir` for each request; making it runs nothing. */
+  port(dir: string, pin: TerminalHostPin): Promise<TerminalPort>;
   /** The version the files a pin names are now, whatever the pin's hash; running nothing. */
   found(pin: PinnedHost): Promise<FoundVersion>;
   /** The version a pin names, its files from the copy kept in `dir` where there is one. */
@@ -110,6 +114,7 @@ async function prune(dir: string, keep: ReadonlySet<string>): Promise<void> {
 /** The operations over `ports`. */
 export function terminalHostOps(ports: HostRunPorts): TerminalHostOps {
   return {
+    port: async (dir, pin) => protocolTerminal(hostTransport(dir, pin, ports)),
     found: async (pin) => {
       try {
         return await foundVersion(pin, ports.read, ports.readFile, ports.platform);

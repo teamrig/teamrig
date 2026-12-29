@@ -310,9 +310,16 @@ function movedBudgetOf(block: JsonRecord | undefined, { parent, moved }: SplitSc
   return own.length === 0 ? undefined : Object.fromEntries(own);
 }
 
-/** The parent's `open` block with its idle pass keeping open only moved sessions. */
+/**
+ * The parent's `open` block with its idle pass keeping open only moved sessions, and without the outside terminal host
+ * its sessions open in: the child starts with no pin of one, so the owner names it there with the pin.
+ */
 function movedOpenOf(block: JsonRecord | undefined, { moved }: SplitScope): JsonRecord | undefined {
-  return block === undefined ? undefined : idleKeptBy(block, (id) => moved.has(id));
+  if (block === undefined) {
+    return undefined;
+  }
+  const taken = Object.entries(block).filter(([key]) => key !== 'terminalHost');
+  return idleKeptBy(Object.fromEntries(taken), (id) => moved.has(id));
 }
 
 /** The parent's `policy` block with its project rules and only the moved sessions' area rules. */

@@ -84,6 +84,7 @@ const APP: RestoreTeam = {
   terminals: new Map(),
   closed: new Set(),
   moved: undefined,
+  hosted: new Map(),
 };
 /** {@link APP} after a config change set alpha's effort, which last ran at max. */
 const APP_CONFIGURED: RestoreTeam = { ...APP, efforts: new Map([['alpha', 'medium']]) };
@@ -354,6 +355,15 @@ describe('runRestore', () => {
       ],
     );
     assert.ok(logged.includes(`run: opened ${ALPHA} (continue: mid-turn) at effort medium (config); windows-terminal exited 0`), logged.join('\n'));
+  });
+
+  it('reopens a session started by hand whatever terminal host its team names, and none launch ran', async () => {
+    const { deps, reopened } = await world();
+    const place = 'the terminal host term';
+    const names = new Map([...APP.names, ['notes', 'app-notes']]);
+    const hosted = new Map([...names.keys()].map((session) => [session, place]));
+    await runRestore({ ...deps, teams: [{ ...APP, names, hosted, areaBySession: new Map([[LONE, 'notes']]) }] }, LOGON);
+    assert.deepEqual(reopened.map(({ hostSession }) => hostSession), [LONE]);
   });
 
   it('resumes a session that went into a worktree there, where Claude Code filed its transcript, not where it started (T1426)', async () => {

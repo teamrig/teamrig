@@ -21,6 +21,7 @@ import {
   type TerminalCapabilities,
   type TerminalFailure,
   type TerminalRequest,
+  type TerminalUnanswered,
   type Unserved,
   type Wake,
 } from '../../../plugin-api/index.ts';
@@ -46,9 +47,41 @@ export function failed(why: string): TerminalFailure {
   return { kind: 'failed', why };
 }
 
-/** A program's own text as teamrig quotes it: one printable line, cut to `QUOTE_CAP`. */
-export function quoted(text: string): string {
-  const line = plainLine(text);
+/** The request reached the program and no result teamrig can read came of it: whether the program did it is not known. */
+export function unanswered(why: string): TerminalUnanswered {
+  return { kind: 'unanswered', why };
+}
+
+/** The fewest characters in a row of a secret that count as a part of it; a minted wake token has 43 or more. */
+const SECRET_PART = 8;
+
+/** `text` with the secret, and each part of it of `SECRET_PART` characters or more, as in a request printed cut short, taken out. */
+function withoutSecret(text: string, secret: string): string {
+  let kept = '';
+  let at = 0;
+  while (at < text.length) {
+    let end = at + SECRET_PART;
+    if (end > text.length || !secret.includes(text.slice(at, end))) {
+      kept += text.charAt(at);
+      at += 1;
+      continue;
+    }
+    while (end < text.length && secret.includes(text.slice(at, end + 1))) {
+      end += 1;
+    }
+    kept += '[token]';
+    at = end;
+  }
+  return kept;
+}
+
+/**
+ * A program's own text as teamrig quotes it: one printable line, cut to `QUOTE_CAP`. `secret` is the wake token of the
+ * request the text answers: a program may repeat its request, so it is taken out, and before the cut, which could
+ * leave a part of it.
+ */
+export function quoted(text: string, secret?: string): string {
+  const line = secret === undefined ? plainLine(text) : withoutSecret(plainLine(text), secret);
   return line.length > QUOTE_CAP ? `${line.slice(0, QUOTE_CAP)}...` : line;
 }
 
@@ -70,34 +103,34 @@ export function deliverParams(pane: string, wake: Wake): JsonRecord {
 }
 
 /** What one answer line holds once it is read as JSON-RPC: the result, or why it is no answer to request `id`. */
-export type Reply = { readonly kind: 'result'; readonly result: JsonRecord } | TerminalFailure;
+export type Reply = { readonly kind: 'result'; readonly result: JsonRecord } | TerminalFailure | TerminalUnanswered;
 
 /**
- * Reads the program's output as the answer to request `id`. Refused: output past the cap, anything but one JSON
+ * Reads the program's output as the answer to request `id`. No answer: output past the cap, anything but one JSON
  * object, another id, a missing result, and a result that names no interface version of the major teamrig speaks.
- * A JSON-RPC error is the program's failure, its message quoted.
+ * A JSON-RPC error is the program's failure, its message quoted without the request's `secret`.
  */
-export function replyOf(id: number, output: string): Reply {
+export function replyOf(id: number, output: string, secret?: string): Reply {
   if (Buffer.byteLength(output, 'utf8') > ANSWER_CAP_BYTES) {
-    return failed(`the terminal's answer is over ${ANSWER_CAP_BYTES} bytes`);
+    return unanswered(`the terminal's answer is over ${ANSWER_CAP_BYTES} bytes`);
   }
   const message = parsed(output.trim());
   if (!isRecord(message) || message['jsonrpc'] !== '2.0') {
-    return failed("the terminal's answer is not a JSON-RPC 2.0 message");
+    return unanswered("the terminal's answer is not a JSON-RPC 2.0 message");
   }
   if (message['id'] !== id) {
-    return failed(`the terminal answered another request than ${id}`);
+    return unanswered(`the terminal answered another request than ${id}`);
   }
   if (isRecord(message['error'])) {
-    const text = typeof message['error']['message'] === 'string' ? quoted(message['error']['message']) : 'no message';
+    const text = typeof message['error']['message'] === 'string' ? quoted(message['error']['message'], secret) : 'no message';
     return failed(`the terminal refused the request: ${text}`);
   }
   if (!isRecord(message['result'])) {
-    return failed("the terminal's answer holds no result");
+    return unanswered("the terminal's answer holds no result");
   }
   const version = typeof message['result']['interface'] === 'string' ? parseInterfaceVersion(message['result']['interface']) : undefined;
   if (version?.major !== INTERFACE_MAJOR) {
-    return failed(`the terminal's answer names no interface ${INTERFACE_MAJOR}.x version`);
+    return unanswered(`the terminal's answer names no interface ${INTERFACE_MAJOR}.x version`);
   }
   return { kind: 'result', result: message['result'] };
 }
@@ -149,13 +182,13 @@ export function speaksOurMajor(capabilities: TerminalCapabilities): boolean {
   return capabilities.interfaces.some((text) => parseInterfaceVersion(text)?.major === INTERFACE_MAJOR);
 }
 
-/** The answers every request may give besides its own: unserved, or failed with the program's why quoted. */
-function commonAnswer(result: JsonRecord): Unserved | TerminalFailure | undefined {
+/** The answers every request may give besides its own: unserved, or failed with the program's why quoted without the request's `secret`. */
+function commonAnswer(result: JsonRecord, secret?: string): Unserved | TerminalFailure | undefined {
   if (result['kind'] === 'unserved') {
     return UNSERVED;
   }
   if (result['kind'] === 'failed') {
-    return failed(typeof result['why'] === 'string' ? quoted(result['why']) : 'the terminal gave no reason');
+    return failed(typeof result['why'] === 'string' ? quoted(result['why'], secret) : 'the terminal gave no reason');
   }
   return undefined;
 }
@@ -164,19 +197,20 @@ function mismatch(method: WireMethod): TerminalFailure {
   return failed(`the terminal's answer to ${method} is not one the protocol has`);
 }
 
-export function openAnswerOf(result: JsonRecord): OpenAnswer {
+/** An open answered in no way the protocol has is no `failed`: the program ran it, so its pane may be there. */
+export function openAnswerOf(result: JsonRecord, secret?: string): OpenAnswer {
   if (result['kind'] === 'opened' && typeof result['pane'] === 'string' && result['pane'] !== '') {
     // Only a literal true counts: any other focusLost value is no claim the protocol has.
     return result['focusLost'] === true ? { kind: 'opened', pane: result['pane'], focusLost: true } : { kind: 'opened', pane: result['pane'] };
   }
-  return commonAnswer(result) ?? mismatch('open');
+  return commonAnswer(result, secret) ?? unanswered(mismatch('open').why);
 }
 
-export function splitAnswerOf(result: JsonRecord): SplitAnswer {
+export function splitAnswerOf(result: JsonRecord, secret?: string): SplitAnswer {
   if (result['kind'] === 'split') {
     return { kind: 'split' };
   }
-  return commonAnswer(result) ?? mismatch('split');
+  return commonAnswer(result, secret) ?? mismatch('split');
 }
 
 export function paneAnswerOf(method: WireMethod, result: JsonRecord): PaneAnswer {
@@ -190,7 +224,7 @@ export function paneAnswerOf(method: WireMethod, result: JsonRecord): PaneAnswer
   return commonAnswer(result) ?? mismatch(method);
 }
 
-export function deliverAnswerOf(result: JsonRecord): DeliverAnswer {
+export function deliverAnswerOf(result: JsonRecord, secret?: string): DeliverAnswer {
   if (result['kind'] === 'delivered') {
     return { kind: 'delivered' };
   }
@@ -198,9 +232,9 @@ export function deliverAnswerOf(result: JsonRecord): DeliverAnswer {
     return { kind: 'held', why: result['why'] };
   }
   if (result['kind'] === 'refused') {
-    return { kind: 'refused', why: typeof result['why'] === 'string' ? quoted(result['why']) : 'the terminal gave no reason' };
+    return { kind: 'refused', why: typeof result['why'] === 'string' ? quoted(result['why'], secret) : 'the terminal gave no reason' };
   }
-  return commonAnswer(result) ?? mismatch('deliver');
+  return commonAnswer(result, secret) ?? mismatch('deliver');
 }
 
 export function idleAnswerOf(result: JsonRecord): IdleAnswer {

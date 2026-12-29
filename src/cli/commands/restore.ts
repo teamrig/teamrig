@@ -28,6 +28,8 @@ import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../arg
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { admitBusyText, admitTab, dropTabHold } from '../headroom.ts';
 import { cacheBinOf, childEnvOf, hostPortsById, launcherOf, modeVariablesOf, NO_TRANSCRIPTS_FOLDER, tabOpenerOf } from '../host.ts';
+import { hostPanesOf } from '../host-panes.ts';
+import { hostPlaceOf } from '../host-sessions.ts';
 import { liveRunOf } from '../live-run.ts';
 import { hostSessionRunOf } from '../session-process.ts';
 import { loadTree, type TreeTeam } from '../tree.ts';
@@ -52,12 +54,16 @@ function restoreLogOf(runtime: CliRuntime): (line: string) => Promise<void> {
   };
 }
 
-/** Every team of the kit home as the restore sees it; a team whose config does not load is left out. */
-async function restoreTeamsOf(runtime: CliRuntime, teams: ReadonlyMap<string, TreeTeam>): Promise<RestoreTeam[]> {
+/**
+ * Every team of the kit home as the restore sees it; a team whose config does not load is left out. `terminal` is the
+ * one the restore was asked to reopen in, which wins over a team's outside terminal host.
+ */
+async function restoreTeamsOf(runtime: CliRuntime, teams: ReadonlyMap<string, TreeTeam>, terminal: TerminalChoice | undefined): Promise<RestoreTeam[]> {
   const found: RestoreTeam[] = [];
   for (const [team, { kit, config, roster }] of teams) {
     const { marks } = await new JsonlMarkLog(new PlainLogFile(runtime.files, kit.paths.inboxMarks)).read();
     const { records } = await new SessionLog(runtime.files, kit.paths.sessionLog).read();
+    const hostPanes = await hostPanesOf(runtime, kit.paths).read();
     found.push({
       team,
       lead: config.roles.lead,
@@ -77,6 +83,12 @@ async function restoreTeamsOf(runtime: CliRuntime, teams: ReadonlyMap<string, Tr
         roster.ids.flatMap((id) => {
           const { terminal } = ownLaunchOf(config, id);
           return terminal === undefined ? [] : [[id, terminal] as const];
+        }),
+      ),
+      hosted: new Map(
+        roster.ids.flatMap((id) => {
+          const place = hostPlaceOf(hostPanes, config, id, terminal);
+          return place === undefined ? [] : [[id, place] as const];
         }),
       ),
     });
@@ -290,7 +302,7 @@ async function restoreDepsOf(runtime: CliRuntime, terminal: TerminalChoice | und
     shutdowns: runtime.restore.shutdowns,
     countdown: runtime.restore.countdown,
     stops: runtime.restore.stops,
-    teams: await restoreTeamsOf(runtime, teams),
+    teams: await restoreTeamsOf(runtime, teams, terminal),
     home: runtime.userHome,
     platform: runtime.platform,
     roomWaitMs: roomWaitMsOf(teams),

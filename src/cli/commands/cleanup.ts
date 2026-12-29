@@ -2,18 +2,31 @@ import { TimeZone } from '../../core/zone.ts';
 import { launcherCensus, launchOf, type Launcher } from '../../open/launcher-census.ts';
 import { lineageOf, type EndOutcome } from '../../open/session-processes.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
+import { hostHoldsOf, type HostHold } from '../host-panes.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 
 const REASON_TEXT = { 'starter-gone': 'its terminal has ended', 'starter-reused': 'its terminal has ended and a later process holds its id' } as const;
 
-/** One census line: whether the launcher lost its tab, its session, when it started, and what started it. */
-export function launcherLine(launcher: Launcher, zone: TimeZone): string {
+/**
+ * One census line: whether the launcher lost its tab, its session, when it started, what started it, and the terminal
+ * host its session is recorded in. A host may start a pane through a process that ends, so there an ended starter
+ * says nothing of the pane.
+ */
+function launcherLine(launcher: Launcher, hold: HostHold | undefined, zone: TimeZone): string {
   const started = launcher.startedMs === undefined ? 'start unknown' : `started ${zone.minute(new Date(launcher.startedMs))}`;
   const starter = `starter ${launcher.parentPid} ${launcher.parentName ?? '(gone)'}`;
-  const who = `${launcher.team ?? '?'}/${launcher.session}`;
-  return launcher.orphaned === undefined
-    ? `LIVE pid ${launcher.pid} ${who}, ${started}, ${starter}`
-    : `ORPHANED pid ${launcher.pid} ${who}, ${started}, ${starter}: ${REASON_TEXT[launcher.orphaned]}`;
+  const facts = `pid ${launcher.pid} ${launcher.team ?? '?'}/${launcher.session}, ${started}, ${starter}`;
+  if (launcher.orphaned === undefined) {
+    return `LIVE ${facts}${hold?.kind === 'host' ? `, in the terminal host ${hold.host}` : ''}`;
+  }
+  switch (hold?.kind) {
+    case undefined:
+      return `ORPHANED ${facts}: ${REASON_TEXT[launcher.orphaned]}`;
+    case 'host':
+      return `HOSTED ${facts}: its starter has ended, but its pane is recorded in the terminal host ${hold.host}, so it is left running`;
+    case 'unknown':
+      return `KEPT ${facts}: its starter has ended, but whether a terminal host has its pane is not known (${hold.why}), so it is left running`;
+  }
 }
 
 function endLine(launcher: Launcher, outcome: EndOutcome): string {
@@ -54,7 +67,8 @@ async function endOrphan(runtime: CliRuntime, launcher: Launcher): Promise<EndOu
  * `cleanup launchers [--yes]`: lists every `teamrig launch` process on this host (each tab's root, which runs and
  * restarts its Claude Code), and which lost their tab: the terminal that started them has ended. Without --yes it
  * only prints the census and ends nothing; with --yes it ends each orphaned one and what it started. Its own tab's
- * launcher is never offered. Exit 0, or 1 when the processes cannot be listed or an end failed.
+ * launcher is never offered, nor one whose session a team's record has in a terminal host, or may have where a record
+ * does not read. Exit 0, or 1 when the processes cannot be listed or an end failed.
  */
 export async function cleanupLaunchers(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
@@ -65,12 +79,14 @@ export async function cleanupLaunchers(args: ParsedArgs, runtime: CliRuntime): P
   }
   const own = new Set(lineageOf(runtime.pid, listed).map((info) => info.pid));
   const census = launcherCensus(listed, own);
+  const holdOf = await hostHoldsOf(runtime);
   const zone = TimeZone.of(runtime.timeZone) ?? TimeZone.UTC;
   for (const launcher of census.launchers) {
-    runtime.out.stdout(launcherLine(launcher, zone));
+    runtime.out.stdout(launcherLine(launcher, holdOf(launcher), zone));
   }
-  runtime.out.stdout(`${census.launchers.length} launcher(s), ${census.orphaned} orphaned`);
-  const orphans = census.launchers.filter((launcher) => launcher.orphaned !== undefined);
+  const orphans = census.launchers.filter((launcher) => launcher.orphaned !== undefined && holdOf(launcher) === undefined);
+  const left = census.orphaned - orphans.length;
+  runtime.out.stdout(`${census.launchers.length} launcher(s), ${orphans.length} orphaned${left === 0 ? '' : `, ${left} left running`}`);
   if (!args.switches.has('yes')) {
     if (orphans.length > 0) {
       runtime.out.stdout(`DRY RUN ended nothing; run it again with --yes to end the ${orphans.length} orphaned`);

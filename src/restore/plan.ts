@@ -1,5 +1,6 @@
 import { dirname } from 'node:path';
 import { isEffortLevel, type EffortLevel } from '../config/types.ts';
+import { KIT_NAME } from '../core/home.ts';
 import type { PathProbe } from '../core/path-probe.ts';
 import { PROMPT_MAX } from '../open/prompt.ts';
 import type { EntryKind, SessionLauncher, SessionPlace, TranscriptReader } from '../ports/host/index.ts';
@@ -97,6 +98,19 @@ export interface JudgeFacts {
    * runs there now, so it is never reopened here (T6844).
    */
   readonly movedTo: ReadonlyMap<string, string>;
+  /**
+   * The host sessions `launch` ran whose place is an outside terminal host (`RestoreTeam.hosted`), which a restore
+   * opens no pane in yet: one it would reopen is kept, and one that hung is not ended.
+   */
+  readonly hosted: ReadonlyMap<string, HostedPlace>;
+}
+
+/** Where a session a restore keeps has its place, and its address in an open. */
+export interface HostedPlace {
+  /** The terminal host as a line names it. */
+  readonly place: string;
+  /** `<team>/<id>`. */
+  readonly address: string;
 }
 
 /** Reads an entry's place through one host's launcher, from the words the entry kept. */
@@ -200,6 +214,12 @@ function newestOfTeamSessions(entries: readonly RestoreEntry[]): ReadonlyMap<str
   return newest;
 }
 
+/** Why a session a restore would reopen stays as it is, its place being a terminal host, and what reopens it. */
+function hostedReason({ verdict, reason }: Judgement, { place, address }: HostedPlace): string {
+  const first = verdict === 'hung' ? 'end it in its pane, then ' : '';
+  return `${reason}; its place is ${place}, where a restore opens no pane yet: ${first}${KIT_NAME} open ${address} --resume reopens it`;
+}
+
 /**
  * An entry's judgement among the others. A team session runs as one tab, and each new conversation of it (a `/clear`,
  * a fresh `teamrig open`) is a new host session with its own entry, which the old one's end does not always remove:
@@ -211,8 +231,12 @@ function judgeAmong(entry: RestoreEntry, facts: JudgeFacts, newest: ReadonlyMap<
   const judgement = judgeEntry(entry, facts);
   const key = teamSessionKey(entry);
   const latest = key === undefined ? undefined : newest.get(key);
-  if (latest === undefined || latest.hostSession === entry.hostSession || !REOPENING.has(judgement.verdict)) {
+  if (!REOPENING.has(judgement.verdict)) {
     return judgement;
+  }
+  if (latest === undefined || latest.hostSession === entry.hostSession) {
+    const hosted = facts.hosted.get(entry.hostSession);
+    return hosted === undefined ? judgement : { verdict: 'keep', reason: hostedReason(judgement, hosted) };
   }
   return { verdict: 'discard', reason: `superseded by ${latest.hostSession.slice(0, 8)}, the same team session's newer conversation` };
 }

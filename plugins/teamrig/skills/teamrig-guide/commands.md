@@ -926,7 +926,11 @@ deletes those it proves landed; it reads no network and is raised once a reposit
 first, lowest-ranked work first; it is raised once while the team stands over its cap, and a team with no cap never
 shows it, HOST-CHANGED: the files of an outside terminal host pinned in [terminalHosts] no longer match its pin, naming
 the pinned and the found version and hash and the changed files where they are known; teamrig does not run that host, so
-it gets no requests and its sessions no wakes until the owner runs `teamrig owner pin <host>`; it is raised once a host, GH-LATE: an issue or pull request (on GitHub, or a Jira issue the import reads) has waited past its answer target
+it gets no requests and its sessions no wakes until the owner runs `teamrig owner pin <host>`; it is raised once a host,
+HOST-UNPINNED: [open.terminalHost] names a host that `terminalHosts` pins none of, or HOST-NO-OPEN: the version pinned
+does not serve `open`, so no session opens in it until the owner pins one that does or changes the key, or, only a
+note, HOST-SERVES-UNKNOWN: the pin is older than the list of requests a pin keeps, which `teamrig owner pin <host>`
+records; each is raised once a host, GH-LATE: an issue or pull request (on GitHub, or a Jira issue the import reads) has waited past its answer target
 in [replies.targetHours] (by default security 4 h, bug, pull request or a comment on an issue a task tracks 24 h,
 else 72 h; an active contributor's the shorter of that and [replies.activeTargetHours]) for an answer of ours, and
 its session, told at the target, a second window as long as the target and at most 24 h (at once when the lead
@@ -3886,7 +3890,7 @@ answered.
 
 Every document carries:
 
-- `interface`: the interface version that wrote it (`1.26`). Ignore fields you do not know: a minor version adds some.
+- `interface`: the interface version that wrote it (`1.27`). Ignore fields you do not know: a minor version adds some.
 - `document`: its name.
 - `revision`: 16 characters that stay the same while the files the document is read from, what you asked and the
   teamrig version stay the same. Compare it with the one you hold to know whether to draw again; it has no other
@@ -4553,6 +4557,11 @@ Claude Code it last started in has ended) or with no start recorded. The Session
 records that process at each start (`state/sessions/<id>.json`); a process id the host gave to a later process
 does not count. Then the host's free memory and commit charge (Windows, and Linux under strict overcommit). It only reads.
 
+For a team whose sessions open in an outside terminal host, a line before the last names the panes that host lists and
+no team's record names, as an open that got no answer may leave one: `terminal host tiles: 1 pane(s) no team's record
+names: 14 (idle); teamrig neither focuses nor closes them`. They may be the person's own; teamrig takes none of them for a
+session's. A host that lists no panes gets no line.
+
 With `--pass` it prints, in the roster's order, what an idle pass would do, and changes nothing: `CLOSE` a running
 session [teamrig close](#teamrig-close) would close (quiet `open.headroom.closeIdleMinutes` or more, nothing it can
 start under the wake priority its budget leaves it, no [urgent line](hooks.md#urgent-lines) waiting to wake it),
@@ -4687,6 +4696,11 @@ process) has that second tab closed first, whatever its quiet, and no idle check
 (session <id>): launcher <pid> (AI CLI process <pid>); its own tab runs on`. Its own tab is kept; a later close
 closes it by the checks above.
 
+A session in an outside terminal host ([open.terminalHost](#teamrig-open)) has its pane closed there too, by the
+team's record and never by a title, once its AI CLI has ended. When the pane was not closed, the session is closed all
+the same and a `WARN` line says which pane may still stand and why: the host failed or closes no pane, is no longer
+pinned or pinned at another path, or the record cannot be read.
+
 Flags:
 
 - `--session <id|name>`: the caller, the lead.
@@ -4716,8 +4730,11 @@ started, after checking that its id still holds the same process: that session's
 Windows, the same start (an id the system gave to another program, or to a reopened tab of that session, is left
 alone and shown `GONE`). ORPHANED means the starter ended, not that a window closed: a launcher run through a
 starter that exits while its window stays (a script or shortcut) is marked too, so read the starter on each line
-before `--yes`. Its own tab's launcher is never offered. It changes this machine, not a team, so it
-takes no `--session`. Exit 0, or 1 when the machine's processes cannot be listed (it then ends nothing) or an end
+before `--yes`. Its own tab's launcher is never offered. A session with a pane, or an open whose end is not known, in
+an outside terminal host (`terminalHosts`) is not ORPHANED for an ended starter: its line says `HOSTED` and names the
+host, and `--yes` leaves it running. It is left running too, as `KEPT` with the reason, when its team's record of host
+panes cannot be read. A launcher that names no team goes by the records of every team. The command changes this
+machine, not a team, so it takes no `--session`. Exit 0, or 1 when the machine's processes cannot be listed (it then ends nothing) or an end
 failed.
 
 Flags:
@@ -5653,6 +5670,9 @@ window's name. The title looked for is `[shop] web`, then the session's name, `s
 wrote over it, such as `✳ shop-web`. Windows may keep another app's window in front: the tab is then selected in its
 own window (`SELECTED shop-web's Windows Terminal tab, [shop] web, in its window; ...`). A terminal with no call that
 selects a tab by its title prints `NOT FOCUSED shop-web's tab, [shop] web: <why>`, so the owner finds the tab by that title.
+A session in an outside terminal host is brought to the front there by its recorded pane (`FOCUSED shop-web's pane 12 of
+the terminal host tiles, [shop] web`); its tab is looked for by title only once that host no longer has the pane. [teamrig
+meet](#teamrig-meet) and the needs-you band's Focus do the same.
 
 A session with no tab running prints `OPENED shop-web (session web) in a new Windows Terminal tab ...; its first
 prompt opens the meeting`. Where no terminal can open it prints `MANUAL` and the command to run; with no room on the
@@ -6145,7 +6165,9 @@ Flags:
   `open.terminal` (`auto`), which every reopen (a refresh restart, the idle pass, a meeting, a restore) reads too. With [open.teamWindow]
   on, a Windows Terminal tab opens in the team's own window, `teamrig-<team>`. `headless` runs the session with no
   window, an opt-in `auto` never picks: under `conhost --headless` on Windows, else in a detached tmux session
-  `teamrig-<title>` (watch it with `tmux attach -t`).
+  `teamrig-<title>` (watch it with `tmux attach -t`). A team whose owner set [open.terminalHost] opens its sessions in that
+  outside terminal host of `terminalHosts` (`OPENED ... in pane <id> of the terminal host <name>`): the flag, and a
+  session's own `launch.<id>.terminal`, win over it. An open sent to a name the owner pinned no host under is refused.
 - `--project <dir>`: the folder to open in; default the config's `launch.<id>.project`, else `team.project`, else
   the folder holding the team's `.teamrig.json`. A closed session whose last Claude Code session ran in another folder
   opens fresh in this one, since Claude Code resumes a transcript only in its own folder.
@@ -6168,7 +6190,14 @@ Claude Code's own. The entry's model `default` keeps one session on its AI CLI's
 more than one AI CLI needs.
 
 When no terminal can be opened (or `--terminal print`), it prints `MANUAL no terminal opened (<why>); open a
-new terminal and run this:` and the command, and exits 3. Show the user that command.
+new terminal and run this:` and the command, and exits 3. Show the user that command. An outside terminal host that
+says it opened nothing ends the same way.
+
+A host that was asked and gave no answer teamrig can use shows `UNANSWERED ...` and exits 1, with no command to run:
+its pane may be open there, and a second start would work beside it. Have the user look in the host first; if the
+session is not there, open it again after the time the line names. Until then every open of the session is refused, in
+any terminal, as it is while a pane that opened has not started yet, and while its record of host panes cannot be read.
+A later open replaces a pane whose session ended, as after a reboot, and says when that pane could not be closed.
 
 ### teamrig meet
 
@@ -6338,10 +6367,14 @@ differ where the pinned version's copy is kept, and, having run the new version 
 interface versions it speaks and the requests it serves; then it writes the new pin to the team's config, keeping the
 old config in the backups folder. That run goes by the rules of any run of a pinned host: the checked copy in the
 team's `terminal-hosts` folder, the short environment, the time limit and the output cap. It refuses a host it has
-no entry for, files that do not match their own manifest, files pinned already unless the host now lists other
-variables to hide, a host whose manifest's runtime is `node` (node may load code from outside the pinned files), a
-version that does not answer or speaks no interface of teamrig's major, and an entry that changed while it ran. A host
-gets its first entry by the owner's edit of the config; this command changes one that is there.
+no entry for, files that do not match their own manifest, files pinned already unless the host now serves other
+requests or lists other variables to hide, a host whose manifest's runtime is `node` (node may load code from outside
+the pinned files), a version that does not answer or speaks no interface of teamrig's major, and an entry that changed
+while it ran. A host gets its first entry by the owner's edit of the config; this command changes one that is there.
+
+The pin keeps the requests the version serves (`serves` in its entry), for `teamrig check`; after `pinned:` the
+`serves` line shows the list pinned until now where it differs. A pin made before teamrig kept that list has none:
+pin the same files again to record it.
 
 A host may say which environment variables hold a secret of its own (`secretEnv` in its capabilities). The `hides`
 line shows them, and after `pinned:` the list pinned until now where it differs; the pin keeps them (`secretEnv` in
@@ -6352,8 +6385,9 @@ The pin it replaces is kept beside the new one (`previous`), and its copy in the
 with no file of the host's: it shows the same the other way round, runs the kept copy, puts the pin before back and
 marks it `staged`, so the host runs from the team's copy until the owner pins its folder's files again. A pin that
 was never run has no copy to go back to. The pin before goes back with its own list of variables to hide, none if it
-was made before teamrig kept them; an `asks` line says what the copy lists where that is not the same. Copies no pin
-names, now or before, are removed at each pin.
+was made before teamrig kept them; an `asks` line says what the copy lists where that is not the same. It keeps its
+own list of requests too, or takes its copy's answer where it has none. Copies no pin names, now or before, are
+removed at each pin.
 
 It writes as the owner, so the exec guard refuses it from an agent's tool call, and it refuses itself under
 `$CLAUDECODE`, as `owner note` does; `--preview` too, as it runs code the owner has not pinned.
@@ -6598,7 +6632,9 @@ live one may still be working. A discarded entry is not deleted: `restore check`
 wrongly can still be found. This command prints each recorded session as `RESTORE` (how it comes back and at which
 effort, `(config)` or `(last run)`), `CLOSED`, `HUNG`, `KEEP` or `DISCARD`, with the reason, and what each lead's first prompt says of its team. It only
 reads. Each session is read through the AI CLI it ran in, whichever AI CLI the restore runs in; one whose AI CLI keeps
-no transcript teamrig reads is `KEEP` (`its host's transcripts are not read: <why>`), its entry left as it is.
+no transcript teamrig reads is `KEEP` (`its host's transcripts are not read: <why>`), its entry left as it is. A
+session whose place is an outside terminal host ([open.terminalHost]) is `KEEP` too, hung ones included, with the
+`teamrig open <team>/<id> --resume` that reopens it: a restore opens no pane in such a host yet.
 
 Flags: none.
 
@@ -7172,7 +7208,8 @@ again, and gives up an hour after it started; the band above the prompt then say
 helper lives. A mod that held an ask of the run and then answers none (as one did
 after a `/reload-plugins`) counts as holding too: it ends nothing. When no mod claims the ask
 within 10 seconds, it ends the session's Claude Code instead: `launch` starts it again in the same tab, and a tab
-teamrig did not open gets a new tab first; then it runs [refresh.endCommand], if set, without the credential variables (see [teamrig queue](#teamrig-queue))
+teamrig did not open gets a new tab first (not a session whose place is an outside terminal host, [open.terminalHost]:
+teamrig opens no new pane there for a restart yet, so nothing is ended and the session is told how to start afresh in its own pane); then it runs [refresh.endCommand], if set, without the credential variables (see [teamrig queue](#teamrig-queue))
 but those [delivery.passEnv] names. It ends no Claude Code that
 still runs a background shell (a background command or a monitor), since the end would take that too; the session
 is told to type `/clear`, which keeps it. A prompt typed before then cancels it. A restart that did not happen, or an end command that failed, leaves a line in the session's inbox.
@@ -11774,7 +11811,8 @@ each reason.
 Before a Write, Edit, MultiEdit, NotebookEdit, Bash or PowerShell call, refuses one that would write a tree's pass
 record: a file tool naming a path in a `local-ci` folder, or a shell line naming `local-ci` as a word of its own. It
 also refuses a file tool's write of the delivery queue's own files (the parked and detached runs, the ledger, the line
-samples, the host lock and its line, the pipeline freezes), and a file tool's write in any team's handover folder but
+samples, the host lock and its line, the pipeline freezes), of a file in a team's chat folder and of a team's record of
+host panes, and a file tool's write in any team's handover folder but
 the session's own `<id>/<id>.md` in its own team's. The Read and Grep tools stay open. See
 [Hooks and permissions](hooks.md#before-a-write-or-a-shell-command-the-pass-record-guard),
 [the delivery guard](hooks.md#before-a-file-write-the-delivery-guard) and
@@ -11795,9 +11833,11 @@ hook payload; otherwise a JSON permission decision `deny` with the reason naming
 
 Before a Write, Edit, MultiEdit, NotebookEdit, Bash or PowerShell call, refuses one that would write teamrig's own
 install in the kit home (its `versions`, `bin`, `current`, `current.json` and `installs.json`, its release clones in
-`install`, and the task view overlay's packages in `overlay`) or the hook files of a
+`install`, and the task view overlay's packages in `overlay`), its secret files there (`serve.json`, `serve-hook.key`, `host-tokens.json`), a team's
+import record or record of host panes (`state/host-panes.json`), or the hook files of a
 host teamrig ships with (the files `teamrig skills step host.hooks-file` names): a file tool whose path reaches one by any
-spelling, or a shell line naming one at all. The kit's `teams/` and the Read tool stay open. See
+spelling, or a shell line naming one at all. The rest of the kit's `teams/` and the Read tool stay open, but for the
+secret files, which [the secret guard](hooks.md#before-a-shell-command-or-a-read-the-secret-guard) keeps. See
 [Hooks and permissions](hooks.md#before-a-write-or-a-shell-command-the-install-guard).
 
 Flags: none.

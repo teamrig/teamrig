@@ -29,6 +29,8 @@ export interface RestoreTeam {
    * of them here (T6844). Undefined for a team that has not moved.
    */
   readonly moved: TeamMoved | undefined;
+  /** Each session with its place in an outside terminal host, as a line names the host: the restore opens no pane in one yet. */
+  readonly hosted: ReadonlyMap<string, string>;
 }
 
 /** The team session a Claude Code session ran as. */

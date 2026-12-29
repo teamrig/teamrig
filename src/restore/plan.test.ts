@@ -72,6 +72,7 @@ function facts(overrides: Partial<JudgeFacts> = {}): JudgeFacts {
     unread: new Map(),
     closedByTeamrig: new Set(),
     movedTo: new Map(),
+    hosted: new Map(),
     ...overrides,
   };
 }
@@ -262,6 +263,23 @@ describe('selectRestorePlan', () => {
         [older, "superseded by 11111111, the same team session's newer conversation"],
       ],
     );
+  });
+
+  it('keeps a session whose place is a terminal host, hung or ended, and names what reopens it', () => {
+    const place = 'the terminal host term';
+    const hosted = new Map([[SESSION, { place, address: 'shop/web' }]]);
+    const killed = selectRestorePlan([entry()], facts({ hosted }));
+    assert.deepEqual([killed.restore, killed.keep.map(({ reason }) => reason)], [
+      [],
+      [`killed without exiting; its place is ${place}, where a restore opens no pane yet: teamrig open shop/web --resume reopens it`],
+    ]);
+    const hung = selectRestorePlan([entry()], facts({ hosted, running: new Set([SESSION]), stalled: new Set([SESSION]) }));
+    assert.deepEqual([hung.hung, hung.keep.map(({ reason }) => reason)], [
+      [],
+      [`hung: mid-turn, its transcript unwritten for 3 h; its place is ${place}, where a restore opens no pane yet: end it in its pane, then teamrig open shop/web --resume reopens it`],
+    ]);
+    const stale = selectRestorePlan([entry({ updatedAt: NOW - MAX_ENTRY_AGE_MS - 1 })], facts({ hosted }));
+    assert.deepEqual(stale.discard.map(({ reason }) => reason), ['stale'], 'one no restore would reopen is judged as any other');
   });
 
   it('supersedes an older conversation even when the newest is kept, and leaves entries outside a team alone', () => {

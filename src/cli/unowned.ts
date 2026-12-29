@@ -22,6 +22,7 @@ import { formatIdlePassTrouble, type IdlePassTrouble } from './idle-pass-log.ts'
  * starts the restore and starts a file gone or something install did not set up (RESTORE-DEAD, RESTORE-STRAY, T2030)
  * is the machine's, every team's on it, so each of their leads hears of it; a state or inbox file near the task
  * pane's read limit (LOG-SIZE, T3482) is the team's state, no one area's; an outside terminal host
+ * the team's sessions are to open in and cannot (HOST-UNPINNED, HOST-NO-OPEN, HOST-SERVES-UNKNOWN), or one
  * whose files no longer match its pin (HOST-CHANGED) is the owner's to pin again; a team past its tab cap (OVER-CAP, T5479)
  * is the whole team's tab count, no one session's; a team with no security reviewer or delivery owner, or one named
  * on a team it cannot reach (ROLE-MISSING, ROLE-UNREACHABLE, T5477), is a gap in the team config, which only the

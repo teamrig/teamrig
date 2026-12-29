@@ -676,7 +676,7 @@
       "properties": {
         "secretReads": {
           "x-teamrig-served": "value",
-          "description": "A call that would print a secret: cat .env, Get-Content ~/.npmrc, the Read tool on a secret file, env, printenv, Get-ChildItem Env:, echo $GITHUB_TOKEN, kubectl get secret -o yaml, kubectl config view --raw, and a shell line that reads a saved credential out of the host's store, printed or not (gh auth token, git credential fill, CredRead): deny refuses it, ask refuses it too, its reason naming the route to take (no teamrig hook asks a person), allow lets it run, which is the owner's call: check flags it (SECRET-GUARD-OFF).",
+          "description": "A call that would print a secret: cat .env, Get-Content ~/.npmrc, the Read tool on a secret file, env, printenv, Get-ChildItem Env:, echo $GITHUB_TOKEN, kubectl get secret -o yaml, kubectl config view --raw, and a shell line that reads a saved credential out of the host's store, printed or not (gh auth token, git credential fill, CredRead): deny refuses it, ask refuses it too, its reason naming the route to take (no teamrig hook asks a person), allow lets it run, which is the owner's call: check flags it (SECRET-GUARD-OFF). allow opens the tokens that wake every team's sessions in outside terminal hosts too.",
           "type": "string",
           "enum": ["deny", "ask", "allow"],
           "default": "deny"
@@ -2095,6 +2095,12 @@
             "items": { "type": "string", "minLength": 1, "maxLength": 1024 },
             "default": []
           },
+          "serves": {
+            "description": "The requests this version of the host answered it serves, as teamrig owner pin showed them; an empty list, that it serves none. teamrig check reads it; what teamrig sends a host goes by the host's own answer at the time. Unset, the pin is older than this list: teamrig owner pin records it.",
+            "type": "array",
+            "maxItems": 32,
+            "items": { "type": "string", "pattern": "^[a-z][A-Za-z]{0,31}$" }
+          },
           "secretEnv": {
             "description": "The environment variables this version of the host said hold a secret of its own, as teamrig owner pin showed them. teamrig leaves them out of the environment of queued and tested commands, merge, deploy and worktree hooks and refresh.endCommand, except a name the system, teamrig or an AI CLI needs or delivery.passEnv lists.",
             "type": "array",
@@ -2133,6 +2139,12 @@
                 "maxItems": 32,
                 "items": { "type": "string", "minLength": 1, "maxLength": 1024 },
                 "default": []
+              },
+              "serves": {
+                "description": "The requests that version answered it serves, in force again with it once it is put back. Unset, that pin is older than this list, and putting it back records what its copy answers.",
+                "type": "array",
+                "maxItems": 32,
+                "items": { "type": "string", "pattern": "^[a-z][A-Za-z]{0,31}$" }
               },
               "secretEnv": {
                 "description": "The environment variables that version said hold a secret of its own: in force again once it is put back, not before.",
@@ -2632,6 +2644,11 @@
         "effort": {
           "description": "The effort level each session starts at when its launch.<id>.effort is unset. Unset, the lead starts at its AI CLI's lead default (xhigh on Claude Code) and the others at the AI CLI's own. An /effort the user types in a session's tab is written to launch.<id>.effort, never here.",
           "enum": ["low", "medium", "high", "xhigh", "max"]
+        },
+        "terminalHost": {
+          "description": "The outside terminal host the team's sessions open in, by its name in terminalHosts, in place of open.terminal. Only the owner sets it. A session's own launch.<id>.terminal and teamrig open --terminal win over it. A restore, and a refresh that needs a new pane, open none in such a host yet: they say so, and teamrig open reopens the session there. What teamrig launch does not start, such as the window of teamrig ui, opens as open.terminal says. Unset, sessions do too.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
         },
         "teamWindow": {
           "description": "Opens each tab of the team's sessions (teamrig open, a meeting start, a refresh restart, the idle pass's reopen and a restore after a reboot) in a Windows Terminal window of the team's own, named teamrig-<team>, made when none is open, so each team's tabs stay apart from other teams'. Off opens them in the most recent window. Other terminals open as before.",

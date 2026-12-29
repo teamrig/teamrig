@@ -8,6 +8,7 @@ import type { ExecSpawner } from '../exec/runner.ts';
 import type { RuntimeProbe } from '../exec/runtime-pin.ts';
 import type { InstallMark } from '../kit/install-mark.ts';
 import type { ReleaseAttestations } from '../kit/kit-attestation.ts';
+import type { HostTokenFile } from '../open/host-tokens.ts';
 import type { OwnerProofAdapter, OwnerProofAdapters } from '../owner-proof/port.ts';
 import type { TerminalHostOps } from './terminal-host-repin.ts';
 import type { TerminalPrograms } from './terminal-programs.ts';
@@ -90,15 +91,25 @@ export function deferredTerminalPrograms(load: () => Promise<TerminalPrograms>):
   };
 }
 
-/** The owner's terminal host pins: their four operations, all from the one load. */
+/** The owner's terminal host pins: their operations, all from the one load. */
 export function deferredTerminalHosts(load: () => Promise<TerminalHostOps>): TerminalHostOps {
   const real = once(load);
   return {
+    port: deferredFunction(async () => (await real()).port),
     found: deferredFunction(async () => (await real()).found),
     pinned: deferredFunction(async () => (await real()).pinned),
     serves: deferredFunction(async () => (await real()).serves),
     prune: deferredFunction(async () => (await real()).prune),
   };
+}
+
+/** The file of the wake tokens at a path, every path's from the one load. */
+export function deferredHostTokenFile(load: () => Promise<(path: string) => HostTokenFile>): (path: string) => HostTokenFile {
+  const real = once(load);
+  return (path) => ({
+    read: async () => (await real())(path).read(),
+    writePrivate: async (text) => (await real())(path).writePrivate(text),
+  });
 }
 
 /** Each adapter `id` names, built by the real adapters at its first call; its id is known before. */

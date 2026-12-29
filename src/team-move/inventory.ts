@@ -115,6 +115,8 @@ export const TEAM_FILES: Readonly<Record<TeamFileKey, FileKind>> = {
   logs: machine(true),
   hookless: machine(),
   hooklessLock: machine(),
+  hostPanes: machine(),
+  hostPanesLock: machine(),
   idlePass: machine(),
   idlePassLock: machine(),
   idlePassLog: machine(),

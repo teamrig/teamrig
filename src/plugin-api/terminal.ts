@@ -81,11 +81,21 @@ export interface TerminalFailure {
 }
 
 /**
+ * An open was sent and no result teamrig can read came back, so the pane may have opened or not (since interface 1.27).
+ * No terminal answers this itself: teamrig says it of an outside one whose answer never came. `why` is text to quote.
+ */
+export interface TerminalUnanswered {
+  readonly kind: 'unanswered';
+  readonly why: string;
+}
+
+/**
  * `pane` is the terminal's own id of the pane: the same across the terminal's restart, sent back on every later request.
  * `focusLost` (optional): an open asked to keep the focus opened the pane, but could not hand the focus back to the
- * window the person worked in.
+ * window the person worked in. `failed` means no pane opened, so the caller may open one elsewhere; after `unanswered`
+ * it may not.
  */
-export type OpenAnswer = { readonly kind: 'opened'; readonly pane: string; readonly focusLost?: true } | Unserved | TerminalFailure;
+export type OpenAnswer = { readonly kind: 'opened'; readonly pane: string; readonly focusLost?: true } | Unserved | TerminalFailure | TerminalUnanswered;
 
 /**
  * A split answers no pane id: a split pane is no tab or window the terminal can find again by a name, so no later

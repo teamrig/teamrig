@@ -127,6 +127,9 @@ export async function openTab(deps: TabOpenerDeps, choice: TerminalChoice, tab: 
       case 'failed':
         reasons.push(`${terminal}: ${answer.why}`);
         break;
+      case 'unanswered':
+        // The next terminal could open the session a second tab.
+        return { kind: 'none', reasons: [...reasons, `${terminal} gave no answer, so its tab may have opened: ${answer.why}`] };
     }
   }
   return { kind: 'none', reasons: reasons.length === 0 ? ['the terminal setting is print'] : reasons };

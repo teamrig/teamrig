@@ -118,30 +118,47 @@ describe('pinnedTransport', () => {
     assert.deepEqual(recorded.runs, []);
   });
 
-  it('fails a run that exits non-zero, quoting the first line of its stderr', async () => {
+  it('gives no answer for a run that exits non-zero, quoting the first line of its stderr', async () => {
     const run = async (): Promise<ProgramResult> => ({ end: { kind: 'exited', code: 2 }, stdout: '', stderr: '\nno window\x1b[2J here\nmore' });
     const answer = await pinnedTransport(PIN, portsOf({ run }).ports)(LINE);
-    assert.equal(answer.kind, 'failed');
-    assert.match(answer.kind === 'failed' ? answer.why : '', /exited with code 2: no window.*here$/);
-    assert.doesNotMatch(answer.kind === 'failed' ? answer.why : '', /\x1b|more/);
+    assert.equal(answer.kind, 'unanswered');
+    assert.match(answer.kind === 'unanswered' ? answer.why : '', /exited with code 2: no window.*here$/);
+    assert.doesNotMatch(answer.kind === 'unanswered' ? answer.why : '', /\x1b|more/);
   });
 
-  it('fails a run that exits non-zero with no stderr by its code alone', async () => {
+  it("takes the request's wake token out of the stderr and the error it quotes", async () => {
+    const token = 'aB1-'.repeat(11);
+    const exited = async (): Promise<ProgramResult> => ({ end: { kind: 'exited', code: 2 }, stdout: '', stderr: `bad request {"wakeToken":"${token}"}\n` });
+    assert.deepEqual(await pinnedTransport(PIN, portsOf({ run: exited }).ports)(LINE, token), {
+      kind: 'unanswered',
+      why: `the terminal program ${PROGRAM} exited with code 2: bad request {"wakeToken":"[token]"}`,
+    });
+    const thrown = (): Promise<ProgramResult> => Promise.reject(new Error(`no start with ${token}`));
+    assert.deepEqual(await pinnedTransport(PIN, portsOf({ run: thrown }).ports)(LINE, token), { kind: 'failed', why: `the terminal program ${PROGRAM} would not start: no start with [token]` });
+  });
+
+  it('names a run that exits non-zero with no stderr by its code alone', async () => {
     const run = async (): Promise<ProgramResult> => ({ end: { kind: 'exited', code: 3 }, stdout: '', stderr: '' });
     const answer = await pinnedTransport(PIN, portsOf({ run }).ports)(LINE);
-    assert.deepEqual(answer, { kind: 'failed', why: `the terminal program ${PROGRAM} exited with code 3` });
+    assert.deepEqual(answer, { kind: 'unanswered', why: `the terminal program ${PROGRAM} exited with code 3` });
   });
 
-  it('fails a run stopped by a signal, as one past its time limit', async () => {
+  it('gives no answer for a run stopped by a signal, as one past its time limit', async () => {
     const run = async (): Promise<ProgramResult> => ({ end: { kind: 'signal', signal: 'SIGTERM' }, stdout: '{"partial"', stderr: '' });
     const answer = await pinnedTransport(PIN, portsOf({ run }).ports)(LINE);
-    assert.deepEqual(answer, { kind: 'failed', why: `the terminal program ${PROGRAM} was stopped by SIGTERM, as when it outlives its time limit` });
+    assert.deepEqual(answer, { kind: 'unanswered', why: `the terminal program ${PROGRAM} was stopped by SIGTERM, as when it outlives its time limit` });
   });
 
-  it('fails a run that printed past its cap and uses none of it', async () => {
+  it('gives no answer for a run it could not stop, which had started', async () => {
+    const run = (): Promise<ProgramResult> => Promise.reject(Object.assign(new Error('kill EPERM'), { syscall: 'kill' }));
+    const answer = await pinnedTransport(PIN, portsOf({ run }).ports)(LINE);
+    assert.deepEqual(answer, { kind: 'unanswered', why: `the terminal program ${PROGRAM} could not be stopped: kill EPERM` });
+  });
+
+  it('gives no answer for a run that printed past its cap and uses none of it', async () => {
     const run = (): Promise<ProgramResult> => Promise.reject(new ProgramOutputCapError(PROGRAM, PROTOCOL_OUTPUT_CAP_BYTES));
     const answer = await pinnedTransport(PIN, portsOf({ run }).ports)(LINE);
-    assert.deepEqual(answer, { kind: 'failed', why: `the terminal program ${PROGRAM} printed more than ${PROTOCOL_OUTPUT_CAP_BYTES} bytes, so teamrig stopped it and used none of it` });
+    assert.deepEqual(answer, { kind: 'unanswered', why: `the terminal program ${PROGRAM} printed more than ${PROTOCOL_OUTPUT_CAP_BYTES} bytes, so teamrig stopped it and used none of it` });
   });
 
   it('fails a run that would not start, quoting why', async () => {

@@ -206,6 +206,30 @@ describe('teamrig open', () => {
     });
   });
 
+  describe("the team's outside terminal host (open.terminalHost)", () => {
+    const HOSTED: JsonRecord = { ...TEAM, ...HIDING_HOSTS, open: { terminalHost: 'term' } };
+    const HOW = 'teamrig open alpha --terminal auto opens it in a terminal of this system, as launch.alpha.terminal does each time';
+    const tabs = (): FakeProcesses => new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+    const run = (config: JsonRecord, processes: FakeProcesses, ...extra: readonly string[]) =>
+      new CliHarness(config).run(['open', 'alpha', ...extra], { probe: FOLDERS, processes, platform: 'win32' });
+
+    it('refuses the open when the team pins no host of that name, and starts nothing elsewhere in its place', async () => {
+      const processes = tabs();
+      const result = await run({ ...HOSTED, open: { terminalHost: 'gone' } }, processes);
+      assert.equal(result.code, EXIT.refused);
+      assert.deepEqual(result.stdout, [`REFUSED app-alpha (session alpha) was not opened: open.terminalHost names gone, and terminalHosts pins no host of that name; ${HOW}`]);
+      assert.deepEqual(processes.started, []);
+    });
+
+    it("opens the session in the terminal --terminal names, or its own launch.<id>.terminal, as before", async () => {
+      for (const [config, extra] of [[HOSTED, ['--terminal', 'windows-terminal']], [{ ...HOSTED, launch: { alpha: { terminal: 'windows-terminal' } } }, []]] as const) {
+        const processes = tabs();
+        const result = await run(config, processes, ...extra);
+        assert.deepEqual([result.code, result.stderr, processes.started.length], [EXIT.ok, [], 1]);
+      }
+    });
+  });
+
   it("opens the tab in the team's own Windows Terminal window when open.teamWindow is on (T1427)", async () => {
     const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
     const result = await new CliHarness({ ...TEAM, open: { teamWindow: true } }).run(['open', 'alpha'], { probe: FOLDERS, processes, platform: 'win32' });

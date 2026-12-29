@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { terminalOf } from '../../config/launch.ts';
+import { sessionTerminalOf, terminalOf } from '../../config/launch.ts';
 import { identityOf } from '../host.ts';
 import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
@@ -37,7 +37,7 @@ import { SpotlitStore, spotlitUntil } from '../../meeting/spotlit.ts';
 import { ownerInRefusal, ownerStillIn } from '../../meeting/owner-left.ts';
 import { MEETING_LAPSE_MS, MeetingStore, phaseOf } from '../../meeting/state.ts';
 import { WAKE_TICK_MS } from '../../mod/wake-hand.ts';
-import { focusTab, sessionTabTitles } from '../../open/focus.ts';
+import { sessionTabTitles } from '../../open/focus.ts';
 import { shellCommand } from '../../open/quote.ts';
 import { WakeAsks, type WakeAsk } from '../../wake/asks.ts';
 import { noPositionals, onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
@@ -52,6 +52,7 @@ import { focusLine, openSession } from './open.ts';
 import { ownRegister } from './register.ts';
 import { sessionProjectOf } from './setup.ts';
 import { fileLockOf } from '../file-locks.ts';
+import { focusSession } from '../focus-session.ts';
 import { loadTree } from '../tree.ts';
 import { otherTeamsMeetingsOf } from '../tree-meetings.ts';
 
@@ -509,7 +510,7 @@ async function deliver(runtime: CliRuntime, mk: MeetingsKit, meeting: ScheduledM
   const asks = new WakeAsks(runtime.files, mk.kit.paths.wakeAsks);
   if ((await liveRunOf(runtime, mk.kit.paths, mk.roster.ids, id)).kind === 'running') {
     const title = tabTitleOf(mk, id);
-    const focused = focusLine(await focusTab(runtime, terminalOf(mk.config, id), sessionTabTitles(mk.kit.paths.team, name)), name, title);
+    const focused = focusLine(await focusSession(runtime, mk.kit, mk.config, { id, name, terminal: terminalOf(mk.config, id) }), name, title);
     if (!mk.config.wake.enabled) {
       return [focused, `NOT WOKEN ${name}: wake.enabled is false on the team, so the meeting waits in its inbox for its next prompt`];
     }
@@ -519,12 +520,15 @@ async function deliver(runtime: CliRuntime, mk: MeetingsKit, meeting: ScheduledM
   }
   try {
     const project = await sessionProjectOf(runtime, mk.config, id, undefined, mk.from);
-    // The meeting's own tab takes the focus, as focusTab gives it to a running one above (T2510).
-    const opened = await openSession(runtime, mk.kit, mk.config, mk.roster, { team: mk.kit.paths.team, id, project, terminal: terminalOf(mk.config, id), asked: false, focus: 'take', urgent: [ask] });
+    // The meeting's own tab takes the focus, as focusSession gives it to a running one above.
+    const opened = await openSession(runtime, mk.kit, mk.config, mk.roster, { team: mk.kit.paths.team, id, project, ...sessionTerminalOf(mk.config, id), asked: false, focus: 'take', urgent: [ask] });
     if (opened.kind === 'opened') {
       return [`${opened.line}; its first prompt opens the meeting`];
     }
     await asks.post(id, ask);
+    if (opened.kind === 'unanswered') {
+      return [`${opened.line}; the meeting waits as an urgent line too`];
+    }
     const shell = runtime.platform === 'win32' ? ' in PowerShell' : '';
     return [`MANUAL no terminal opened (${opened.reasons.join('; ')}); the meeting waits as an urgent line: open a new terminal and run this${shell}:`, shellCommand(runtime.platform, opened.folder, opened.argv)];
   } catch (error) {

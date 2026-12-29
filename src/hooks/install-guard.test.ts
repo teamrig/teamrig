@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { isRecord, recordField, stringField, type JsonRecord } from '../core/guards.ts';
-import { KIT_INSTALL_ENTRIES } from '../core/home.ts';
+import { KIT_INSTALL_ENTRIES, KIT_NAME } from '../core/home.ts';
 import type { FileRoutes } from '../ports/host/index.ts';
 import { hookEventOf, replyText } from '../testing/host.ts';
 import { installGuardReply, type GuardedPlace, type InstallGuardEnv } from './install-guard.ts';
@@ -119,6 +119,26 @@ describe('installGuardReply: Codex <name>.config.toml profiles (T5542)', () => {
   });
 });
 
+describe('installGuardReply: the temporary copy of an entry', () => {
+  const places: readonly GuardedPlace[] = [{ ...KIT, copies: true }];
+
+  it('is refused as the entry is, by any spelling', async () => {
+    for (const path of ['C:/u/.teamrig/current.json.77.1.tmp', 'C:/u/.teamrig/CURRENT.JSON.77.TMP', 'C:/u/TEAMRI~1/CURREN~1.TMP', 'C:/u/.teamrig/current.json.77.1.tmp. ', 'C:/u/.teamrig/current.json.77.1.tmp:s']) {
+      assert.equal(await decisionOf(call('Write', { file_path: path, content: 'x' }), env({ places })), 'deny', path);
+    }
+    for (const command of [`rm ~/.${KIT_NAME}/current.json.77.1.tmp`, `rm ~/.${KIT_NAME}/*.tmp`, `rm ~/.${KIT_NAME}/current.json.7*`, `rm ~/.${KIT_NAME}/c*.?.t*`, `rm ~/.${KIT_NAME}/current.json.$(x)`, `cd ~/.${KIT_NAME} && rm current.json.77.tmp`]) {
+      assert.equal(await decisionOf(call('Bash', { command }), env({ places })), 'deny', command);
+    }
+  });
+
+  it('leaves other names open, and a place that keeps no copies', async () => {
+    for (const command of [`rm ~/.${KIT_NAME}/notes.json.77.1.tmp`, `rm ~/.${KIT_NAME}/n*.tmp`, `rm ~/.${KIT_NAME}/current.json.7*.bak`, `rm ~/.${KIT_NAME}/current.json.old`]) {
+      assert.equal(await decisionOf(call('Bash', { command }), env({ places })), undefined, command);
+    }
+    assert.equal(await decisionOf(call('Write', { file_path: 'C:/u/.codex/hooks.json.77.1.tmp', content: 'x' })), undefined);
+  });
+});
+
 describe('installGuardReply: file tools', () => {
   it('refuses a Write or Edit of each guarded entry, and of what a guarded folder holds', async () => {
     for (const path of ['C:/u/.teamrig/current', 'C:/u/.teamrig/current.json', 'C:/u/.teamrig/installs.json', 'C:/u/.teamrig/bin/teamrig.cmd', 'C:/u/.codex/hooks.json', 'C:/u/.codex/config.toml']) {
@@ -175,6 +195,14 @@ describe('installGuardReply: file tools', () => {
     assert.ok(reply !== undefined);
     assert.ok(reply.reason.includes('Read it with `teamrig view <path>`;'));
     assert.ok(!reply.reason.includes('Read tool'));
+  });
+
+  it("says why a place that no guard runs from is kept, and names no way to read one that holds a secret", async () => {
+    const places: readonly GuardedPlace[] = [{ ...KIT, why: 'what teamrig wakes a session by', secret: true }];
+    const reply = await decide(call('Write', { file_path: 'C:/u/.teamrig/current', content: 'x' }), env({ places }));
+    assert.ok(reply !== undefined);
+    assert.ok(reply.reason.includes('is what teamrig wakes a session by, so no session writes it: run `teamrig` from PATH. It holds a secret, so no session reads it either;'), reply.reason);
+    assert.ok(!reply.reason.includes('Read it with'), reply.reason);
   });
 
   it('leaves a Read open', async () => {

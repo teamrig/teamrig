@@ -10,7 +10,7 @@ import type { RestoreEntry } from '../restore/entry.ts';
 import { continuePrompt, HUNG_AFTER_MS } from '../restore/plan.ts';
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from '../restore/registry.ts';
 import { ROOM_POLL_MS, TAB_STAGGER_MS } from '../restore/run.ts';
-import { APP, CliHarness, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
+import { APP, CliHarness, HIDING_HOSTS, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { FakePathProbe, FakeProcesses, NO_POWERSHELL } from '../testing/fake-processes.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FakeStepHandoff } from '../testing/fake-step-handoff.ts';
@@ -212,6 +212,43 @@ describe('teamrig restore check', () => {
     const result = await kit.run(['restore', 'check'], options);
     assert.deepEqual(result, { code: EXIT.ok, stdout: ['No AI CLI sessions to restore.'], stderr: [] });
     assert.deepEqual(processes.started, []);
+  });
+});
+
+describe('teamrig restore of a session whose place is an outside terminal host', () => {
+  const HOSTED: JsonRecord = { ...TEAM, ...HIDING_HOSTS, open: { terminalHost: 'term' } };
+  const HOW = 'its place is the terminal host term, where a restore opens no pane yet: teamrig open app/alpha --resume reopens it';
+  const tabs = (): FakeProcesses => new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+
+  it('keeps it, naming what reopens it, and reopens the others', async () => {
+    const kit = await restoreKit(undefined, HOSTED);
+    const shown = await kit.run(['restore'], machine(kit, tabs()));
+    assert.ok(shown.stdout.includes(`KEEP     ${ALPHA}  killed without exiting; ${HOW}  ${APP}`), shown.stdout.join('\n'));
+    const processes = tabs();
+    okResult(await kit.run(['restore', 'run'], machine(kit, processes)));
+    assert.deepEqual(processes.started.map(({ args }) => args.includes(NOTES)), [true]);
+  });
+
+  it('ends none that hangs', async () => {
+    const kit = await restoreKit([entry(LIVE, 3, { pid: LIVE_PID, team: 'app', session: 'alpha' })], HOSTED);
+    kit.clock.advance(HUNG_AFTER_MS);
+    const processes = tabs();
+    const options = machine(kit, processes, 'kill');
+    await kit.run(['restore', 'run'], options);
+    assert.deepEqual([options.sessionProcesses.ends, processes.started], [[], []]);
+  });
+
+  it('reopens it in the terminal --terminal names, unless its pane is on record', async () => {
+    const kit = await restoreKit(undefined, HOSTED);
+    const processes = tabs();
+    okResult(await kit.run(['restore', 'run', '--terminal', 'windows-terminal'], machine(kit, processes)));
+    assert.equal(processes.started.length, 2);
+    const recorded = await restoreKit();
+    const pane = { host: 'term', path: '/opt/term/host', pane: 'p-1', at: SHUTDOWN };
+    await recorded.files.write(join(TEAM_HOME, 'state', 'host-panes.json'), JSON.stringify({ version: 1, sessions: { alpha: { pane } } }));
+    const kept = tabs();
+    okResult(await recorded.run(['restore', 'run', '--terminal', 'windows-terminal'], machine(recorded, kept)));
+    assert.equal(kept.started.length, 1);
   });
 });
 

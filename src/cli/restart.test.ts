@@ -121,6 +121,45 @@ describe('teamrig restart', () => {
     assert.match(kit.files.get(INBOX) ?? '', /^- 2030-01-08 10:00Z? teamrig: the automatic restart did not happen: no new tab opened .*; type \/clear for a fresh start\n$/);
   });
 
+  describe('a session whose place is an outside terminal host', () => {
+    const HOSTED: JsonRecord = { ...AUTO_RESTART_TEAM, ...HIDING_HOSTS, open: { terminalHost: 'term' } };
+    const tabsOf = (): FakeProcesses => new FakeProcesses().onRun('powershell.exe', NO_POWERSHELL).onStart('wt.exe', { kind: 'started', end: 'exited' });
+
+    it('ends nothing and opens no tab elsewhere when the restart needs a new pane, and tells the session what works', async () => {
+      const { kit, processes } = await armed(false, HOSTED);
+      const tabs = tabsOf();
+      const result = await kit.run(RESTART_ALPHA, { sessionProcesses: processes, processes: tabs, platform: 'win32' });
+      assert.equal(result.code, EXIT.failed);
+      assert.deepEqual([processes.ends, tabs.started], [[], []]);
+      assert.match(kit.files.get(INBOX) ?? '', /its place is the terminal host term, where a restart opens no new pane yet.*; type \/clear for a fresh start\n$/);
+    });
+
+    it('does so too while the record holds its pane, whatever the config names now, or does not read', async () => {
+      const pane = { host: 'tiles', path: '/opt/tiles/host', pane: 'p-1', at: Date.parse(AT) };
+      const records = [
+        [JSON.stringify({ version: 1, sessions: { alpha: { pane } } }), /its place is the terminal host tiles,/],
+        ['half a rec', /its place is a terminal host that is not known, as .* is not a record of host panes teamrig can read,/],
+      ] as const;
+      for (const [text, why] of records) {
+        const { kit, processes } = await armed(false);
+        await kit.files.write(join(TEAM_HOME, 'state', 'host-panes.json'), text);
+        const tabs = tabsOf();
+        const result = await kit.run(RESTART_ALPHA, { sessionProcesses: processes, processes: tabs, platform: 'win32' });
+        assert.match(result.stdout[0] ?? '', why);
+        assert.deepEqual([processes.ends, tabs.started], [[], []]);
+      }
+    });
+
+    it('starts it again in its own pane under launch, and opens a tab for one with a terminal of its own', async () => {
+      const supervised = await armed(true, HOSTED);
+      const same = await supervised.kit.run(RESTART_ALPHA, { sessionProcesses: supervised.processes, platform: 'win32' });
+      assert.deepEqual(same.stdout, ['RESTARTED app-alpha in the same tab']);
+      const own = await armed(false, { ...HOSTED, launch: { alpha: { terminal: 'windows-terminal' } } });
+      const moved = await own.kit.run(RESTART_ALPHA, { sessionProcesses: own.processes, processes: tabsOf(), platform: 'win32' });
+      assert.deepEqual(moved.stdout, ['RESTARTED app-alpha in a new tab']);
+    });
+  });
+
   it('tells the restarted session when refresh.endCommand failed', async () => {
     const { kit, processes } = await armed(true, { ...TEAM, refresh: { autoRestart: true, endCommand: ['node', 'end.cjs'] } });
     processes.onFeed('node', { kind: 'failed', error: 'exit code 1' });

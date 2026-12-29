@@ -17,6 +17,7 @@ import {
   segmentPattern,
   shortExtensionOf,
   suffixPattern,
+  temporaryCopyPattern,
   unheldAliasOf,
   type PlaceKeyEnv,
 } from './place-keys.ts';
@@ -49,6 +50,11 @@ export interface GuardedPlace {
    */
   readonly suffixes?: readonly string[];
   /**
+   * True when the guard keeps the temporary copy a write of an entry makes beside it as the entry itself. False when
+   * left out.
+   */
+  readonly copies?: boolean;
+  /**
    * True when the guard keeps every name in the folder, whatever it holds now or later, in place of `entries`: a plugin
    * folder a launch loads (`pluginDirs`), whose hooks run in every session. False when left out.
    */
@@ -57,6 +63,10 @@ export interface GuardedPlace {
   readonly what: string;
   /** What writes it instead, for the reason: `` `teamrig setup hooks` ``. */
   readonly writer: string;
+  /** Why the guard keeps it, for the reason, after "is": what every session's guards run from when left out. */
+  readonly why?: string;
+  /** True for a place whose content is a secret, so the reason names no way to read it. False when left out. */
+  readonly secret?: boolean;
 }
 
 /** The install guard's environment; its `cwd` is the folder the call runs in when the event names none. */
@@ -77,9 +87,16 @@ function isWithin(key: string, folder: string): boolean {
 /** Any one segment, for a place the guard keeps whole. */
 const ANY_SEGMENT = '[^\\\\/]+';
 
-/** The patterns of a place's guarded names: any one for a whole place, else each entry, then each name end. */
+/** The entries whose temporary copies the guard keeps as well: a place's own, or none. */
+function copiedEntries(place: GuardedPlace): readonly string[] {
+  return place.copies === true ? place.entries : [];
+}
+
+/** The patterns of a place's guarded names: any one for a whole place, else each entry, each copy of one, each name end. */
 function namePatterns(place: GuardedPlace): readonly string[] {
-  return place.whole === true ? [ANY_SEGMENT] : [...place.entries.map(segmentPattern), ...(place.suffixes ?? []).map(suffixPattern)];
+  return place.whole === true
+    ? [ANY_SEGMENT]
+    : [...place.entries.map(segmentPattern), ...copiedEntries(place).map(temporaryCopyPattern), ...(place.suffixes ?? []).map(suffixPattern)];
 }
 
 /** The pattern of a place's entries and name ends, each a whole segment, with what follows it. */
@@ -134,10 +151,10 @@ function namesPlacePart(path: string, place: GuardedPlace, platform: NodeJS.Plat
 }
 
 function reasonOf(reach: string, place: GuardedPlace, routes: FileRoutes | undefined): string {
+  const read = place.secret === true ? 'It holds a secret, so no session reads it either' : `Read it with ${readRouteOf(routes)}`;
   return (
-    `teamrig install guard: ${reach}. ${place.what} (${place.folder}) is what every session's guards run from, so no ` +
-    `session writes it: ${place.writer}. Read it with ${readRouteOf(routes)}; do not retry this or route around it: the lead ` +
-    'takes the change.'
+    `teamrig install guard: ${reach}. ${place.what} (${place.folder}) is ${place.why ?? "what every session's guards run from"}, ` +
+    `so no session writes it: ${place.writer}. ${read}; do not retry this or route around it: the lead takes the change.`
   );
 }
 
@@ -225,23 +242,39 @@ function segmentReaches(segment: string, target: string, flags: string): boolean
  * character, a plain one must be the end's. Trailing dots go first, as Windows drops them.
  */
 function patternCanEnd(segment: string, end: string, flags: string): boolean {
-  const fold = (text: string): string => (flags.includes('i') ? text.toLowerCase() : text);
-  const marks = [...fold(segment).replace(/\.+$/, '')];
-  const wanted = [...fold(end)];
-  while (wanted.length > 0) {
-    const mark = marks.pop();
+  return marksCanSpell([...foldedBy(segment, flags).replace(/\.+$/, '')].reverse(), [...foldedBy(end, flags)].reverse());
+}
+
+function foldedBy(text: string, flags: string): string {
+  return flags.includes('i') ? text.toLowerCase() : text;
+}
+
+/** True when what `marks`, a pattern's characters, can name holds `wanted` from its first character on. */
+function marksCanSpell(marks: readonly string[], wanted: readonly string[]): boolean {
+  for (const [index, character] of wanted.entries()) {
+    const mark = marks[index];
     if (mark === undefined) {
       return false;
     }
     if (mark === ANY || mark === REST) {
       return true;
     }
-    const character = wanted.pop();
     if (mark !== ONE && mark !== character) {
       return false;
     }
   }
   return true;
+}
+
+/**
+ * True when a word's segment can be a temporary copy of the entry: a static one by the copy's pattern, a pattern one
+ * when it can start as the entry's name and end as a copy does; when unsure, it can.
+ */
+function segmentIsCopy(segment: string, entry: string, flags: string): boolean {
+  if (!isPattern(segment)) {
+    return new RegExp(`^${temporaryCopyPattern(entry)}$`, flags).test(segment);
+  }
+  return marksCanSpell([...foldedBy(segment, flags)], [...foldedBy(`${entry}.`, flags)]) && patternCanEnd(segment, '.tmp', flags);
 }
 
 /**
@@ -327,6 +360,7 @@ async function placeOfPattern(native: string, cwd: string, env: InstallGuardEnv)
           ? [() => true]
           : [
               ...place.entries.map((entry): SegmentTest => (segment) => segmentReaches(segment, entry, flags)),
+              ...copiedEntries(place).map((entry): SegmentTest => (segment) => segmentIsCopy(segment, entry, flags)),
               ...(place.suffixes ?? []).map((suffix): SegmentTest => (segment) => segmentEnds(segment, suffix, flags)),
             ];
       if (patternIsFolder(segments, head, flags) || names.some((name) => patternReaches(segments, [...folder, name]))) {

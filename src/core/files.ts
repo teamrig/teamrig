@@ -13,8 +13,13 @@ function temporaryOf(path: string): string {
   return `${path}.${process.pid}.${temporaries}.tmp`;
 }
 
-/** `temporaryOf`'s names, and `<name>.<pid>.tmp` as an older teamrig named them, before a write had its own counter. */
-const TEMPORARY_NAME = /^.+\.\d+(?:\.\d+)?\.tmp$/;
+/**
+ * What `temporaryOf` puts after a file's name, as a pattern's source, and `.<pid>.tmp` as an older teamrig did, before a
+ * write had its own counter.
+ */
+export const TEMPORARY_TAIL = '\\.\\d+(?:\\.\\d+)?\\.tmp';
+
+const TEMPORARY_NAME = new RegExp(`^.+${TEMPORARY_TAIL}$`);
 
 /** Whether a file name is a write's temporary sibling, which only a write stopped before its rename leaves behind. */
 export function isTemporaryName(name: string): boolean {

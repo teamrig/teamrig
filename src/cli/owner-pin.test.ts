@@ -22,7 +22,11 @@ const OLDEST_PIN = { manifest: MANIFEST, sha256: OLDEST_SHA };
 const OTHER_PIN = { path: '/opt/other/host', sha256: OTHER_SHA };
 const OLD: HostVersion = { pin: OLD_PIN, version: '1.4.0', files: new Map([['host.mjs', '1'], ['wire.mjs', '2'], ['gone.mjs', '3']]) };
 const NEW: HostVersion = { pin: NEW_PIN, version: '1.5.0', files: new Map([['host.mjs', '4'], ['wire.mjs', '2'], ['meta.mjs', '5']]) };
+const SERVED = ['open', 'focus'];
 const SERVES: HostServes = { kind: 'serves', interfaces: ['1.0', '1.2'], requests: ['open', 'focus'], compatible: true };
+/** The two pins as `owner pin` writes them: with what the host answered it serves. */
+const OLD_KEPT = { ...OLD_PIN, serves: SERVED };
+const NEW_KEPT = { ...NEW_PIN, serves: SERVED };
 
 /** What a host that serves both answers with `secretEnv` as its list, and `unread` as what of it teamrig could not read. */
 function answering(secretEnv: readonly string[] | undefined, unread?: string): HostServes {
@@ -89,7 +93,7 @@ describe('teamrig owner pin', () => {
     const result = ok(await run(['term']));
     const backup = join(TEAM_HOME, 'backups', 'config.owner-pin.json');
     assert.deepEqual(result.stdout, [...COMPARED, `PINNED term 1.5.0; the old config is at ${backup}`]);
-    assert.deepEqual(hostsOf(kit), { term: { ...NEW_PIN, previous: OLD_PIN }, other: OTHER_PIN });
+    assert.deepEqual(hostsOf(kit), { term: { ...NEW_KEPT, previous: OLD_PIN }, other: OTHER_PIN });
     assert.equal(kit.files.get(backup), before);
     ok(await kit.run(['config', 'validate']));
   });
@@ -111,7 +115,7 @@ describe('teamrig owner pin', () => {
     hosts.pruneError = new Error('EBUSY');
     const result = ok(await run(['term']));
     assert.deepEqual(result.stderr, [`WARN the copies no pin names were not all removed from ${DIR}: EBUSY`]);
-    assert.deepEqual(hostsOf(kit)['term'], { ...NEW_PIN, previous: OLD_PIN });
+    assert.deepEqual(hostsOf(kit)['term'], { ...NEW_KEPT, previous: OLD_PIN });
   });
 
   it('names a version whose copy is not kept by its hash alone', async () => {
@@ -148,7 +152,7 @@ describe('teamrig owner pin', () => {
       '  serves  nothing',
     ]);
     assert.match(result.stdout.at(-1) ?? '', /^PINNED other sha256 bbbb…bbbb; the old config is at /);
-    assert.deepEqual(hostsOf(kit), { term: OLD_PIN, other: { path: OTHER_PIN.path, sha256: NEW_SHA, previous: OTHER_PIN } });
+    assert.deepEqual(hostsOf(kit), { term: OLD_PIN, other: { path: OTHER_PIN.path, sha256: NEW_SHA, serves: [], previous: OTHER_PIN } });
   });
 
   it('refuses a host that does not answer or speaks no interface of our major, showing why', async () => {
@@ -173,14 +177,14 @@ describe('teamrig owner pin', () => {
     assert.deepEqual(broken.hosts.ran, []);
   });
 
-  it('refuses files already pinned once the host, asked again, keeps the same variables secret', async () => {
+  it('refuses files already pinned once the host, asked again, serves the same and keeps the same variables secret', async () => {
     const lists: readonly (readonly [readonly string[] | undefined, readonly string[] | undefined])[] = [
       [undefined, undefined],
       [undefined, []],
       [['TERM_KEY', 'OTHER_KEY'], ['other_key', 'TERM_KEY', 'PATH']],
     ];
     for (const [pinned, answered] of lists) {
-      const same = world(pinned === undefined ? OLD_PIN : { ...OLD_PIN, secretEnv: pinned });
+      const same = world({ ...OLD_PIN, serves: ['focus', 'open'], ...(pinned === undefined ? {} : { secretEnv: pinned }) });
       same.hosts.now = { kind: 'found', version: OLD };
       same.hosts.answer = answering(answered);
       await assertRefused(same, ['term'], /^REFUSED term is pinned to its files as they are now \(1\.4\.0 {2}manifest aaaa…aaaa\); nothing to pin$/);
@@ -204,7 +208,7 @@ describe('teamrig owner pin', () => {
     const meanwhile = { path: '/opt/third/host', sha256: OLDEST_SHA };
     hosts.whileServing = () => kit.files.write(CONFIG_PATH, formatConfig({ ...TEAM, terminalHosts: { term: OLD_PIN, third: meanwhile } }));
     ok(await run(['term']));
-    assert.deepEqual(hostsOf(kit), { term: { ...NEW_PIN, previous: OLD_PIN }, third: meanwhile });
+    assert.deepEqual(hostsOf(kit), { term: { ...NEW_KEPT, previous: OLD_PIN }, third: meanwhile });
     assert.deepEqual(hosts.pruned, [{ dir: DIR, keep: [OLD_SHA, NEW_SHA, OLDEST_SHA] }]);
   });
 
@@ -249,7 +253,7 @@ describe('teamrig owner pin --rollback', () => {
     ]);
     assert.match(result.stdout.at(-1) ?? '', /^PINNED term 1\.4\.0, the pin before; the old config is at /);
     assert.deepEqual(hosts.ran, [{ dir: DIR, pin: { ...OLD_PIN, staged: true, previous: NEW_PIN } }]);
-    assert.deepEqual(hostsOf(kit)['term'], { ...OLD_PIN, staged: true, previous: NEW_PIN });
+    assert.deepEqual(hostsOf(kit)['term'], { ...OLD_KEPT, staged: true, previous: NEW_PIN });
     ok(await kit.run(['config', 'validate']));
   });
 
@@ -257,19 +261,19 @@ describe('teamrig owner pin --rollback', () => {
     const { kit, run } = world(PINNED);
     ok(await run(['term', '--rollback']));
     ok(await run(['term', '--rollback']));
-    assert.deepEqual(hostsOf(kit)['term'], { ...NEW_PIN, staged: true, previous: OLD_PIN });
+    assert.deepEqual(hostsOf(kit)['term'], { ...NEW_KEPT, staged: true, previous: OLD_KEPT });
   });
 
   it('is left by a pin of the files as they are now, and the pin before it stays', async () => {
     const { kit, run } = world({ ...OLD_PIN, staged: true, previous: NEW_PIN });
     ok(await run(['term']));
-    assert.deepEqual(hostsOf(kit)['term'], { ...NEW_PIN, previous: OLD_PIN });
+    assert.deepEqual(hostsOf(kit)['term'], { ...NEW_KEPT, previous: OLD_PIN });
     const same = world({ ...NEW_PIN, staged: true, previous: OLD_PIN });
     ok(await same.run(['term']));
-    assert.deepEqual(hostsOf(same.kit)['term'], { ...NEW_PIN, previous: OLD_PIN });
+    assert.deepEqual(hostsOf(same.kit)['term'], { ...NEW_KEPT, previous: OLD_PIN });
     const first = world({ ...NEW_PIN, staged: true });
     ok(await first.run(['term']));
-    assert.deepEqual(hostsOf(first.kit)['term'], NEW_PIN);
+    assert.deepEqual(hostsOf(first.kit)['term'], NEW_KEPT);
   });
 
   it('previews without changing the pin', async () => {
@@ -290,8 +294,55 @@ describe('teamrig owner pin --rollback', () => {
   });
 });
 
+describe('teamrig owner pin and the requests a host serves', () => {
+  const servesLine = (result: CliResult): string | undefined => result.stdout.find((line) => line.startsWith('  serves'));
+
+  it('keeps with the pin what the version answered, shows the pinned list where it differs, and leaves the pin before its own', async () => {
+    const before = { ...OLD_PIN, serves: ['open', 'close'] };
+    const { kit, run } = world(before);
+    const shown = ok(await run(['term', '--preview']));
+    assert.equal(servesLine(shown), '  serves  open focus (pinned: open close)');
+    assert.deepEqual(hostsOf(kit)['term'], before);
+    ok(await run(['term']));
+    assert.deepEqual(hostsOf(kit)['term'], { ...NEW_KEPT, previous: before });
+    ok(await kit.run(['config', 'validate']));
+  });
+
+  it('shows no pinned list where it is the same in any order, and says where one of the two is empty', async () => {
+    assert.equal(servesLine(ok(await world({ ...OLD_PIN, serves: ['focus', 'open'] }).run(['term']))), '  serves  open focus');
+    assert.equal(servesLine(ok(await world({ ...OLD_PIN, serves: [] }).run(['term']))), '  serves  open focus (pinned: nothing)');
+  });
+
+  it('records anew what files already pinned serve: for a pin made before teamrig kept the list, and for another list', async () => {
+    for (const pin of [OLD_PIN, { ...OLD_PIN, serves: [] }, { ...OLD_PIN, serves: ['open'] }]) {
+      const { kit, hosts, run } = world({ ...pin, previous: OLDEST_PIN });
+      hosts.now = { kind: 'found', version: OLD };
+      ok(await run(['term']));
+      assert.deepEqual(hostsOf(kit)['term'], { ...OLD_KEPT, previous: OLDEST_PIN });
+    }
+  });
+
+  it('keeps an empty list as one: the version said it serves nothing', async () => {
+    const { kit, hosts, run } = world();
+    hosts.now = { kind: 'found', version: OLD };
+    hosts.answer = { kind: 'serves', interfaces: ['1.0'], requests: [], compatible: true };
+    ok(await run(['term']));
+    assert.deepEqual(hostsOf(kit)['term'], { ...OLD_PIN, serves: [] });
+    await assertRefused({ kit, hosts: new FakeTerminalHosts(), run }, ['term'], /; nothing to pin$/);
+  });
+
+  it('puts the pin before back with its own list, or with what its copy answers where it has none', async () => {
+    const own = world({ ...NEW_KEPT, previous: { ...OLD_PIN, serves: ['open'] } });
+    ok(await own.run(['term', '--rollback']));
+    assert.deepEqual(hostsOf(own.kit)['term'], { ...OLD_PIN, serves: ['open'], staged: true, previous: NEW_KEPT });
+    const none = world({ ...NEW_KEPT, previous: OLD_PIN });
+    ok(await none.run(['term', '--rollback']));
+    assert.deepEqual(hostsOf(none.kit)['term'], { ...OLD_KEPT, staged: true, previous: NEW_KEPT });
+  });
+});
+
 describe('teamrig owner pin and the variables a host keeps secret', () => {
-  const LISTED = { ...OLD_PIN, secretEnv: ['TERM_KEY'] };
+  const LISTED = { ...OLD_PIN, serves: SERVED, secretEnv: ['TERM_KEY'] };
 
   /** The lines about those variables: after what the host serves, before the call's last. */
   function secretLines(result: CliResult): readonly string[] {
@@ -305,7 +356,7 @@ describe('teamrig owner pin and the variables a host keeps secret', () => {
     assert.deepEqual(secretLines(shown), ['  hides   TERM_KEY TERM_SOCKET (pinned: TERM_KEY)']);
     assert.deepEqual(hostsOf(kit)['term'], LISTED);
     assert.deepEqual(secretLines(ok(await run(['term']))), secretLines(shown));
-    assert.deepEqual(hostsOf(kit)['term'], { ...NEW_PIN, secretEnv: ['TERM_KEY', 'TERM_SOCKET'], previous: LISTED });
+    assert.deepEqual(hostsOf(kit)['term'], { ...NEW_KEPT, secretEnv: ['TERM_KEY', 'TERM_SOCKET'], previous: LISTED });
     ok(await kit.run(['config', 'validate']));
   });
 
@@ -314,7 +365,7 @@ describe('teamrig owner pin and the variables a host keeps secret', () => {
       const { kit, hosts, run } = world(LISTED);
       hosts.answer = answering(answered);
       assert.deepEqual(secretLines(ok(await run(['term']))), ['  hides   nothing (pinned: TERM_KEY)']);
-      assert.deepEqual(hostsOf(kit)['term'], { ...NEW_PIN, previous: LISTED });
+      assert.deepEqual(hostsOf(kit)['term'], { ...NEW_KEPT, previous: LISTED });
     }
   });
 
@@ -348,7 +399,7 @@ describe('teamrig owner pin and the variables a host keeps secret', () => {
       '  drops   "KEY_16": past the 16 a host may list',
       '  drops   1 item of secretEnv that is no text',
     ]);
-    assert.deepEqual(hostsOf(kit)['term'], { ...NEW_PIN, secretEnv: many.slice(0, 16), previous: OLD_PIN });
+    assert.deepEqual(hostsOf(kit)['term'], { ...NEW_KEPT, secretEnv: many.slice(0, 16), previous: OLD_PIN });
   });
 
   it('names at most five of many dropped names, and counts the rest', async () => {
@@ -371,7 +422,7 @@ describe('teamrig owner pin and the variables a host keeps secret', () => {
     hosts.answer = answering(undefined);
     assert.deepEqual(secretLines(ok(await run(['term', '--rollback', '--preview']))), ['  hides   nothing (pinned: NEW_KEY)']);
     ok(await run(['term', '--rollback']));
-    assert.deepEqual(hostsOf(kit)['term'], { ...OLD_PIN, staged: true, previous: { ...NEW_PIN, secretEnv: ['NEW_KEY'] } });
+    assert.deepEqual(hostsOf(kit)['term'], { ...OLD_KEPT, staged: true, previous: { ...NEW_PIN, secretEnv: ['NEW_KEY'] } });
   });
 });
 
@@ -393,6 +444,6 @@ describe("teamrig owner pin is the owner's alone", () => {
     const { kit, hosts } = world();
     const stdin = JSON.stringify({ session_id: CLAUDE_SESSION, cwd: APP, args: 'owner pin term', origin: 'composer' });
     ok(await kit.run(['hook', 'slash-command'], { stdin, terminalHosts: hosts }));
-    assert.deepEqual(hostsOf(kit)['term'], { ...NEW_PIN, previous: OLD_PIN });
+    assert.deepEqual(hostsOf(kit)['term'], { ...NEW_KEPT, previous: OLD_PIN });
   });
 });

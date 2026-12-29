@@ -116,7 +116,8 @@ with the clock as `stats` does; its `week` serves where the pace line starts, `s
 ends, `paceEnd` and `targetPct`, not a sampled line: the line rises with the active time, which the quiet hours
 `config` serves bend, so a reader draws it from those; 1.25 added no document but `secretEnv` to a terminal host's
 capabilities, [below](#terminals-as-a-protocol); 1.26 added `account` to each team's week in `sessions` and `budget`,
-an opaque key of its AI account, so a reader adds up only one account's weeks); [the commands page](../commands.md)
+an opaque key of its AI account, so a reader adds up only one account's weeks; 1.27 added no document: an `open` a
+terminal host gave no readable answer to counts as unanswered, not as failed); [the commands page](../commands.md)
 has its usage and the plugin's guide describes every field. What the design above left open is settled this way:
 
 - **One line a document.** Each document asked is one JSON object on one line of stdout, in the order asked, and
@@ -304,6 +305,9 @@ terminal a **host**: a program teamrig runs, speaking a small protocol, in the m
 - **Transport.** teamrig runs the host program, writes one JSON-RPC 2.0 request to its standard input and reads one
   answer from its standard output, with a time limit. A host that fronts a running app forwards the request over its
   own channel. This works the same on Windows, macOS and Linux.
+- **An `open` without an answer is not a failed one** (since 1.27). When the host was started and no result teamrig can
+  read came back (it ran out of time, ended with an error code, or answered something else), a pane may have opened, so
+  teamrig opens the session nowhere else. A host that opened nothing says so with `failed`.
 - **Capabilities.** The host's first answer lists the requests it serves and the interface versions it speaks; teamrig
   uses nothing else. A host without `deliver` gets no wakes; the session sees new work at its next prompt.
 - **A host names its own secrets.** The same answer may list, in `secretEnv`, the environment variables that hold a

@@ -71,6 +71,7 @@ export {
   type TerminalFailure,
   type TerminalPort,
   type TerminalRequest,
+  type TerminalUnanswered,
   type Unserved,
   type Wake,
 } from './terminal.ts';

@@ -210,6 +210,7 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     run: runnerFor(CONNECTOR_RUN_TIMEOUT_MS, CONNECTOR_RUN_MAX_BYTES),
     terminalPrograms: deferred.terminalPrograms,
     terminalHosts: deferred.terminalHosts,
+    hostTokenFile: deferred.hostTokenFile,
     credentials: systemCredentials(process.platform, runCredentialTool),
     keys: {
       keeper: systemCredentialKeeper(

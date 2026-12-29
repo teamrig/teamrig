@@ -12,11 +12,12 @@ import { SHIPPED_HOST_NAME } from '../testing/host.ts';
 import { decodePrompt, defaultPrompt, refreshPrompt, reopenPrompt } from '../open/prompt.ts';
 import { RefreshStore } from '../refresh/store.ts';
 import { homeCloseOf, SessionLog, type CloseRecord } from '../sessions/log.ts';
-import { APP, CLAUDE_SESSION, CliHarness, EVENTS_PATH, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
+import { APP, CLAUDE_SESSION, CliHarness, EVENTS_PATH, HIDING_HOSTS, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { HOLDING_BUDGET, meterToday } from '../testing/budget-hold.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { FakePathProbe, FakeProcesses, NO_POWERSHELL } from '../testing/fake-processes.ts';
+import { FakeTerminalHosts } from '../testing/fake-terminal-hosts.ts';
 import { ok } from '../testing/hired-team.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { WakeAsks } from '../wake/asks.ts';
@@ -402,6 +403,21 @@ describe('teamrig idle-open', () => {
     assert.deepEqual(manual.result.stdout, ['FAILED to reopen app-alpha (session alpha): no terminal opened (the terminal setting is print)']);
     assert.deepEqual(await logOf(printing), [CLOSED]);
     assert.equal(actsOf(printing)[0]?.['outcome'], 'failed');
+  });
+
+  it('fails, logged, when the outside terminal host it opens in gives no answer, and the next pass keeps it closed', async () => {
+    const hosted = await closedAlpha(40_000, { ...TEAM, ...HIDING_HOSTS, open: { terminalHost: 'term' } });
+    await handWork(hosted);
+    const terminalHosts = new FakeTerminalHosts();
+    terminalHosts.terminal = { ...terminalHosts.terminal, open: async () => ({ kind: 'unanswered', why: 'it was stopped' }) };
+    const asked: ClosedAlpha = { ...hosted, options: { ...hosted.options, terminalHosts } };
+    const { result, argv } = await idleOpen(asked);
+    assert.equal(result.code, EXIT.failed);
+    assert.match(result.stdout[0] ?? '', /^FAILED to reopen app-alpha \(session alpha\): UNANSWERED app-alpha \(session alpha\): the terminal host term /);
+    assert.equal(actsOf(asked)[0]?.['outcome'], 'failed');
+    const next = await idleOpen(asked);
+    assert.match(next.result.stdout[0] ?? '', /^KEPT app-alpha \(session alpha\) closed: .* with no answer yet; it can be opened again after /);
+    assert.deepEqual([argv, next.argv, await logOf(asked)], [[], [], [CLOSED]]);
   });
 
   it('keeps it closed, unmeasured, while the teamrig install lacks a file its hooks run', async () => {

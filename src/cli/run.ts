@@ -1239,6 +1239,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   cleanup launchers [--yes]    lists each teamrig launch process on this host (a tab's root, which runs
       its AI CLI) and which lost their tab: the terminal that started it has ended; without --yes
       it ends nothing, with --yes it ends each orphaned one and what it started, never its own tab's
+      nor one of a session recorded in an outside terminal host
   rename <id|name> <new-name>  records a session's new name; its old names keep finding it
       (the session itself or the lead); then prints the follow-up steps under the new name
   hire <id> --scope "<its job>" --reason "<why>" [--name <name>] [--model <model>] [--effort <level>]

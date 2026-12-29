@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeGitHooks } from '../testing/fake-git-hooks.ts';
@@ -79,6 +79,24 @@ describe('nodeRuntimeOf', () => {
       const [probe, cwd] = (await runtime.run({ program: process.execPath, args: print })).stdout.split('|');
       assert.equal(probe, 'from the caller');
       assert.equal(realpathSync(cwd ?? ''), realpathSync(folder));
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('gives the wake tokens a file at the path asked for, which the user alone can read', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'teamrig-tokens-'));
+    try {
+      const path = join(folder, 'tokens.json');
+      const runtime = await nodeRuntimeOf(QUIET_ENTRY, { env: process.env, cwd: folder, callerPid: process.pid, parentPid: process.ppid });
+      const file = runtime.hostTokenFile(path);
+      assert.equal(await file.read(), undefined);
+      await file.writePrivate('{}\n');
+      assert.equal(await file.read(), '{}\n');
+      // Windows keeps no such mode bits; the kit home's folder rights hold the file there.
+      if (process.platform !== 'win32') {
+        assert.equal(statSync(path).mode & 0o777, 0o600);
+      }
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }

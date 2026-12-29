@@ -27,6 +27,15 @@ export type FocusOutcome =
   | { readonly kind: 'behind'; readonly terminal: Terminal; readonly label: string }
   | { readonly kind: 'none'; readonly reasons: readonly string[] };
 
+/**
+ * What bringing a session to the front came to, wherever it runs: a tab found by its title, or a pane of an outside
+ * terminal host. `by` names what kept another window in front where that is not Windows.
+ */
+export type SessionFocus =
+  | { readonly kind: 'focused'; readonly label: string }
+  | { readonly kind: 'behind'; readonly label: string; readonly by?: 'the system' }
+  | { readonly kind: 'none'; readonly reasons: readonly string[] };
+
 /** The titles a tab is looked up by, the one shown to a person first. */
 export type TabTitles = readonly [string, ...string[]];
 

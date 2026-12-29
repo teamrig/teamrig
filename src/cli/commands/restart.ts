@@ -19,6 +19,8 @@ import { RestoreRegistry, restoreSessionsDir } from '../../restore/registry.ts';
 import { WakeAsks } from '../../wake/asks.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { fileRoutesOf, hostProgramsOf, leadLaunchOf, sessionProcessCheckOf, transcriptsOf } from '../host.ts';
+import { hostPanesOf } from '../host-panes.ts';
+import { hostPlaceOf } from '../host-sessions.ts';
 import { openKit, reloadTeamConfig, requireConfig, rosterOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
@@ -133,6 +135,10 @@ export async function restart(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
       restore: new RestoreRegistry(runtime.files, restoreSessionsDir(kit.paths.kitHome)),
       isSessionProcess: sessionProcessCheckOf(runtime),
       openTab: async () => {
+        const place = hostPlaceOf(await hostPanesOf(runtime, kit.paths).read(), config, id);
+        if (place !== undefined) {
+          return { kind: 'none', reasons: [`its place is ${place}, where a restart opens no new pane yet`] };
+        }
         // A restart is never typed by a person: its tab keeps the focus where the owner left it (T2510).
         const tab: SessionTab = { team, id, name, project, prompt: refreshPrompt(team, id, store.handoverPath(id)), terminal: terminalOf(config, id), teamWindow: config.open.teamWindow, focus: 'keep' };
         const { outcome } = await openSessionTab(runtime, tab);

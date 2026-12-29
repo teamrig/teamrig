@@ -10,6 +10,7 @@ import {
   loadCheckoutProbe,
   loadExecSpawner,
   loadHookRunner,
+  loadHostTokenFile,
   loadHttpClient,
   loadInstallMark,
   loadMarkExecutable,
@@ -59,6 +60,10 @@ describe('the node adapters of the few-command ports, each built by its loader (
     assert.equal(await hosts.prune(join(userHome, 'no-such-copies'), new Set()), undefined);
   });
 
+  it('loads the file of the wake tokens, which is not there before the first is kept', async () => {
+    assert.equal(await (await loadHostTokenFile())(join(userHome, 'no-such-tokens.json')).read(), undefined);
+  });
+
   it('loads the HTTP client, the webhook and the release checks', async () => {
     assert.equal(typeof (await loadHttpClient()).send, 'function');
     assert.equal(typeof (await loadChatWebhook()).post, 'function');
@@ -97,6 +102,7 @@ describe('nodeDeferredPorts (T7036)', () => {
     for (const port of [ports.steps, ports.hooks, ports.exec.spawner]) assert.equal(typeof port.run, 'function');
     assert.equal(typeof ports.terminalPrograms.stage, 'function');
     assert.equal((await ports.terminalHosts.found({ path: join(userHome, 'no-such-host'), sha256: 'a'.repeat(64), args: [] })).kind, 'refused');
+    assert.equal(await ports.hostTokenFile(join(userHome, 'no-such-tokens.json')).read(), undefined);
     assert.equal(typeof ports.http.send, 'function');
     assert.equal(typeof ports.releaseVerifier, 'function');
     assert.equal(typeof ports.releaseAttestations.bundlesOf, 'function');

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { basename, dirname, isAbsolute } from 'node:path';
 import { KIT_MODE_ENV, ProgramOutputCapError, type Env, type ProgramRequest, type ProgramRunner, type ProgramResult } from '../../../plugin-api/index.ts';
 import type { Transport, TransportAnswer } from './client.ts';
-import { ANSWER_CAP_BYTES, failed, quoted } from './wire.ts';
+import { ANSWER_CAP_BYTES, failed, quoted, unanswered } from './wire.ts';
 
 /**
  * The terminal program the owner pinned (docs/design/public-interface.md, Terminals as a protocol): its absolute path,
@@ -72,13 +72,13 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function answerOf(label: string, result: ProgramResult): TransportAnswer {
+function answerOf(label: string, result: ProgramResult, secret?: string): TransportAnswer {
   if (result.end.kind === 'signal') {
-    return failed(`${label} was stopped by ${result.end.signal}, as when it outlives its time limit`);
+    return unanswered(`${label} was stopped by ${result.end.signal}, as when it outlives its time limit`);
   }
   if (result.end.code !== 0) {
     const [first = ''] = result.stderr.trim().split(/\r?\n/);
-    return failed(`${label} exited with code ${result.end.code}${first === '' ? '' : `: ${quoted(first)}`}`);
+    return unanswered(`${label} exited with code ${result.end.code}${first === '' ? '' : `: ${quoted(first, secret)}`}`);
   }
   return { kind: 'answered', output: result.stdout };
 }
@@ -92,15 +92,27 @@ export interface PinnedRunOptions {
   readonly kitWorld?: string;
 }
 
-/** Runs a checked program once and reads how it ended; `label` names it in a failure. Never a throw. */
-export async function runPinned(label: string, run: ProgramRunner, request: ProgramRequest): Promise<TransportAnswer> {
+/** Whether a run's rejection is of the stop of a program that had started, which Node reports as it does a failed start. */
+function isFailedStop(error: unknown): boolean {
+  return error instanceof Error && 'syscall' in error && error.syscall === 'kill';
+}
+
+/**
+ * Runs a checked program once and reads how it ended; `label` names it in a failure. `failed` only when the program
+ * never started, so it cannot have done what the request asks. What it quotes is without `secret`, the wake token the
+ * request holds. Never a throw.
+ */
+export async function runPinned(label: string, run: ProgramRunner, request: ProgramRequest, secret?: string): Promise<TransportAnswer> {
   try {
-    return answerOf(label, await run(request));
+    return answerOf(label, await run(request), secret);
   } catch (error) {
     if (error instanceof ProgramOutputCapError) {
-      return failed(`${label} printed more than ${PROTOCOL_OUTPUT_CAP_BYTES} bytes, so teamrig stopped it and used none of it`);
+      return unanswered(`${label} printed more than ${PROTOCOL_OUTPUT_CAP_BYTES} bytes, so teamrig stopped it and used none of it`);
     }
-    return failed(`${label} would not start: ${quoted(messageOf(error))}`);
+    if (isFailedStop(error)) {
+      return unanswered(`${label} could not be stopped: ${quoted(messageOf(error), secret)}`);
+    }
+    return failed(`${label} would not start: ${quoted(messageOf(error), secret)}`);
   }
 }
 
@@ -114,7 +126,7 @@ export async function runPinned(label: string, run: ProgramRunner, request: Prog
 export function pinnedTransport(pin: ProgramPin, ports: PinnedRunPorts, options: PinnedRunOptions = {}): Transport {
   const problem = pinProblem(pin);
   const env = options.kitWorld === undefined ? shortEnv(ports.env) : { ...shortEnv(ports.env), [KIT_MODE_ENV]: options.kitWorld };
-  return async (line) => {
+  return async (line, secret) => {
     if (problem !== undefined) {
       return failed(problem);
     }
@@ -132,6 +144,6 @@ export function pinnedTransport(pin: ProgramPin, ports: PinnedRunPorts, options:
     } catch (error) {
       return failed(`teamrig could not read or copy the terminal program ${pin.path}: ${quoted(messageOf(error))}`);
     }
-    return runPinned(`the terminal program ${pin.path}`, ports.run, { program, args: pin.args, env, cwd: dirname(program), input: line });
+    return runPinned(`the terminal program ${pin.path}`, ports.run, { program, args: pin.args, env, cwd: dirname(program), input: line }, secret);
   };
 }

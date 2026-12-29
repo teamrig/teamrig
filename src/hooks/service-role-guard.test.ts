@@ -492,6 +492,12 @@ describe('config guard: every owner-gated key (T3083)', () => {
     assert.deepEqual(changedGatedKeys(JSON.stringify({ sessions: [] }), JSON.stringify({ sessions: [], publicText: { enabled: false, words: [], allow: [] } })), ['publicText']);
   });
 
+  it('names a write of the outside terminal host sessions open in as gated, and no write of the terminal beside it', () => {
+    const before = JSON.stringify({ sessions: [], open: { terminal: 'auto' } });
+    assert.deepEqual(changedGatedKeys(before, JSON.stringify({ sessions: [], open: { terminal: 'auto', terminalHost: 'term' } })), ['open.terminalHost']);
+    assert.deepEqual(changedGatedKeys(before, JSON.stringify({ sessions: [], open: { terminal: 'tmux' } })), []);
+  });
+
   it("names any write of a chat key or a chat connector's senders as gated (#2473 C1)", () => {
     const base = { sessions: [] };
     const before = JSON.stringify(base);

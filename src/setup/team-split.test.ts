@@ -147,6 +147,12 @@ describe('planTeamSplit', () => {
     assert.deepEqual(trimmed['open'], { idle: { mode: 'on', keepOpen: ['erin'] } });
   });
 
+  it('starts the child in no outside terminal host, as it holds no pin of one, and leaves the parent its own', () => {
+    const record: JsonRecord = { ...RECORD, open: { terminal: 'tmux', terminalHost: 'acme' } };
+    assert.deepEqual(valueOf(plan(new Map(), parentOf(record))).config['open'], { terminal: 'tmux' });
+    assert.deepEqual(trimmedParentOf(record, new Set(['alpha', 'bravo', 'carol']))['open'], { terminal: 'tmux', terminalHost: 'acme' });
+  });
+
   it("gives the child the project's range rules and the moved areas', and trims those areas' rules from the parent", () => {
     const project = { effort: { highest: 'high' } };
     const carol = { area: 'carol', kind: 'research', effort: { usual: 'low' } };

@@ -26,6 +26,7 @@ import {
   placeByEntry,
   selectRestorePlan,
   summarizeRestore,
+  type HostedPlace,
   type JudgeFacts,
   type Judged,
   type Judgement,
@@ -204,7 +205,20 @@ async function factsOf(deps: RestoreDeps, entries: readonly RestoreEntry[], sinc
     const host = deps.hostOf(entry);
     return host.kind === 'read' ? placeByEntry(host.placeOf)(entry) : undefined;
   };
-  return { now, since, shutdown: await deps.shutdowns.lastShutdown(), running, stalled, transcripts, kinds, placeOf, unread, closedByTeamrig, movedTo };
+  return { now, since, shutdown: await deps.shutdowns.lastShutdown(), running, stalled, transcripts, kinds, placeOf, unread, closedByTeamrig, movedTo, hosted: hostedOf(entries, deps.teams) };
+}
+
+/** The entries `launch` ran whose session has its place in an outside terminal host; one started by hand is in no pane of teamrig's. */
+function hostedOf(entries: readonly RestoreEntry[], teams: readonly RestoreTeam[]): ReadonlyMap<string, HostedPlace> {
+  const hosted = new Map<string, HostedPlace>();
+  for (const entry of entries) {
+    const of = teamSessionOf(entry, teams);
+    const place = of?.launched === true ? teams.find((team) => team.team === of.team)?.hosted.get(of.session) : undefined;
+    if (of !== undefined && place !== undefined) {
+      hosted.set(entry.hostSession, { place, address: `${of.team}/${of.session}` });
+    }
+  }
+  return hosted;
 }
 
 /**

@@ -18,8 +18,8 @@ When the team's `hosts` does not list the host a hook line names (a team made af
 | `PreToolUse` on `Bash` and `PowerShell` | `hook db-write-guard` | Refuses a line that writes to a database by hand (a built-in SQL client, a database program or Node client module the team names, a data script the team names run with its apply flag), naming the counts or preview to show the owner first, unless `dbWriteGuard.writes` is `allow` ([the db-write guard](#before-a-shell-command-the-db-write-guard)) |
 | `PostToolUse` on `Bash`, `PowerShell`, `Read`, `Grep` and every MCP tool (`mcp__.*`) | `hook secret-redact` | Replaces each secret a call's result holds before Claude and the transcript see it, and tells the session which kinds it held and the task it filed to rotate each ([the secret redactor](#after-a-tool-call-the-secret-redactor)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook exec-guard` | Refuses a privileged command's review run as another session or the owner, any `exec` call through a client that is no install of the plugin, or one changed after its build, every `owner note` or `owner next`, which act as the owner, a settings writer's `--yes` write, which changes a permission, every `key add` or `key remove`, which only the person runs, every `hook` command, which takes its tab from its stdin, a bound tab's `start` or `inbox read` as another session, a line that changes `$CLAUDECODE`, a shell fed its commands from a pipe, a raw `gh` write on one of the team's repositories, a raw read on one of their owners, and a raw `git worktree remove`, names `teamrig worktree add` beside a raw `git worktree add`, and, with `publicText.enabled` on, warns when a raw write to the code host sends private text to a public repository ([the exec guard](#before-a-shell-command-the-exec-guard)) |
-| `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook pass-record-guard` | Refuses a session's own write of a tree's pass record, the proof that lets a push or a merge skip the checks the tree passed ([the pass-record guard](#before-a-write-or-a-shell-command-the-pass-record-guard)), a file tool's write of the delivery queue's own files or in a team's chat folder ([the delivery guard](#before-a-file-write-the-delivery-guard)), and a file tool's write of a handover not the session's own ([the handover guard](#before-a-file-write-the-handover-guard)) |
-| `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook install-guard` | Refuses a session's own write of teamrig's install in the kit home or a host's hook files, which every guard runs from, or of teamrig's skills copied into a host's skills folder ([the install guard](#before-a-write-or-a-shell-command-the-install-guard)) |
+| `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook pass-record-guard` | Refuses a session's own write of a tree's pass record, the proof that lets a push or a merge skip the checks the tree passed ([the pass-record guard](#before-a-write-or-a-shell-command-the-pass-record-guard)), a file tool's write of the delivery queue's own files, in a team's chat folder or of its record of host panes ([the delivery guard](#before-a-file-write-the-delivery-guard)), and a file tool's write of a handover not the session's own ([the handover guard](#before-a-file-write-the-handover-guard)) |
+| `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook install-guard` | Refuses a session's own write of teamrig's install in the kit home or a host's hook files, which every guard runs from, of teamrig's skills copied into a host's skills folder, or of the records of imports, host panes and wake tokens ([the install guard](#before-a-write-or-a-shell-command-the-install-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook service-role-guard` | Refuses a session's `teamrig roles grant` or `revoke` (the owner runs it from their own terminal), and refuses a session's own write of `serviceRoles` in the team config, of a team's exec audit log or of its terminal host copies, and a shell line on a team's chat folder ([the service-role guard](#before-a-write-or-a-shell-command-the-service-role-guard)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook readonly-allow` | With `readonlyShell.enabled`, lets a line whose every command provably only reads run without a permission prompt ([the read-only allow](#before-a-shell-command-the-read-only-allow)) |
 | `PreToolUse` on `Bash` | `hook route-allow` | With `prompts.hookAsks: refuse` (the default) and `prompts.routeAllow` on, lets a line that runs one of the session's own jobs (`teamrig merge`, `deploy`, `exec request`, `worktree remove`, `pr approve` or `pr merge` at the head your leader approved, a teamrig command that only reads, a `git commit` with its hooks), alone or piped into one read-only filter, run with no permission check, once every teamrig guard passed it ([No teamrig hook asks a person](#no-teamrig-hook-asks-a-person)); with `prompts.routeAllow` on, whatever asks say, lets a service role's holder run the role's `teamrig issue close` or `issue migrate --yes` from its own tab, up to a daily cap, or a queued ship or merge of its own task branch with the team's ship tool ([the service-role allow](#before-a-shell-command-the-service-role-allow)) |
@@ -639,7 +639,8 @@ nested shells, `cd`, pipes and substitutions) and refuses a call that would prin
   alternatives counts as naming one; a `!glob` skips files, so it names none). A folder's `dir/**` names its secret
   files: a glob overrides ripgrep's skips, so it reads a gitignored or hidden `.env` that a search of `dir` by path
   skips; `dir/**/*.ts` names only the kinds searched.
-  The defaults: `**/.env`, `**/.env.*`, `~/.npmrc`, `~/.ssh/**`,
+  The defaults: the kit home's own secret files (`serve.json`, `serve-hook.key`, `host-tokens.json`, each with its
+  temporary copy), `**/.env`, `**/.env.*`, `~/.npmrc`, `~/.ssh/**`,
   `~/.aws/credentials`, `**/.kube/config`, `~/.docker/config.json`, `**/.git-credentials`, `~/.config/gh/hosts.yml`,
   `~/AppData/Roaming/GitHub CLI/hosts.yml` (gh's hosts file on Windows),
   `~/.claude/.credentials.json`, `~/.claude/history.jsonl` (the prompt history), both also in the folder
@@ -1156,7 +1157,17 @@ beside it; every session of that host loads them as teamrig's own, so that folde
 own skills beside it stay open. The kit home's `install` folder holds teamrig's release clones: the install
 script's, which `teamrig kit install` copies into `versions` (an install from before the kit launcher had
 its `bin` on PATH), and `teamrig kit update`'s staging clone; only `node install-teamrig.ts` in the person's own
-terminal and `teamrig kit update --yes` write it. Before Claude runs a
+terminal and `teamrig kit update --yes` write it.
+
+The guard keeps the records only teamrig's own commands write as well: each team's import record
+(`state/imported.json`), each team's record of its sessions' panes in outside terminal hosts (`state/host-panes.json`),
+as teamrig closes the panes it names, and the kit home's secret files: the running `teamrig serve`'s record
+(`serve.json`) and hook key (`serve-hook.key`) and the tokens that wake sessions in such hosts (`host-tokens.json`).
+A session may read the first two with its read tool; the kit home's secret files are refused to its reads too, by
+[the secret guard](#before-a-shell-command-or-a-read-the-secret-guard). Both guards hold the temporary copy teamrig
+writes beside such a file as the file itself.
+
+Before Claude runs a
 Write, Edit, MultiEdit or NotebookEdit call, `hook install-guard` refuses one whose file reaches a guarded place by any
 spelling (an 8.3 short name, trailing dots, a Git Bash drive, a link); before a Bash or PowerShell call, one whose line
 names a guarded place at all, its reads too, since a shell line's writes cannot be told from its reads. The kit's
@@ -1182,7 +1193,8 @@ It has no setting. Its kit and hook-file places read no team config, so a missin
 plugin folders come from the config, so the guard opens it on each call, and one that does not load still guards the
 folders its raw JSON names. Like the pass-record guard it
 reads only the call: a script the session writes and starts still reaches the files, as sessions and the owner share
-one account.
+one account. Two more limits hold for the record of host panes: a shell line on another team's state folder that its
+config moved elsewhere is not held, and a line may move a whole team folder away.
 
 ## Before a file write: the delivery guard
 
@@ -1207,6 +1219,11 @@ lead's name. The reason: "teamrig chat guard: this Write writes <path>, a file o
 teamrig CLI writes a team's chat folder (the outbox, its lock, the notice table): what the outbox holds goes to the
 user in the lead's name. A worker reaches the user through its leader, and the lead's own commands send its notices.
 ..." A shell line on the folder is [the service-role guard's](#before-a-write-or-a-shell-command-the-service-role-guard)
+to refuse.
+
+It holds every team's record of host panes (`host-panes.json` in the state folder, wherever its config moves it) and
+the record's lock the same way: "teamrig host pane guard: this Write writes <path>, a team's record of its sessions'
+panes in terminal hosts. ..." A shell line on it is [the install guard's](#before-a-write-or-a-shell-command-the-install-guard)
 to refuse.
 
 ## Before a file write: the handover guard

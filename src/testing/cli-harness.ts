@@ -79,6 +79,7 @@ import { programOverGh } from './program-over-gh.ts';
 import { quietWorld } from './quiet-world.ts';
 import { shippedPermissions } from './shipped-permissions.ts';
 import { textFileBytes } from './text-file-bytes.ts';
+import { tokenFileOver } from './token-file-over.ts';
 
 /** The user's home folder the CLI sees; the default skills folder lives under it. */
 export const USER_HOME = join('/', 'u');
@@ -121,6 +122,8 @@ export const CLAUDE_SESSION = '0123abcd-0000-4000-8000-00000000000a';
 export const CLI_PID = 4242;
 /** A team in the current config format, as `team create` writes it: an older one has a pending step. */
 export const TEAM: JsonRecord = { configVersion: CONFIG_VERSION, sessions: ['lead', 'alpha', 'bravo'], roles: { lead: 'lead' } };
+/** The session that heads {@link TEAM}, which may close another. */
+export const TEAM_HEAD = 'lead';
 /** A pinned terminal host that keeps its secret in `TERM_CHANNEL`. */
 export const HIDING_HOSTS: JsonRecord = { terminalHosts: { term: { path: '/opt/term/host', sha256: 'a'.repeat(64), secretEnv: ['TERM_CHANNEL'] } } };
 /** {@link TEAM}'s roles with alpha its security reviewer and bravo its delivery owner. */
@@ -467,6 +470,7 @@ export class CliHarness {
       ...(options.shell === undefined ? {} : { shell: options.shell }),
       ...programOf(options),
       ...(options.terminalHosts === undefined ? {} : { terminalHosts: options.terminalHosts }),
+      hostTokenFile: (path) => tokenFileOver(options.files ?? this.files, path),
       ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
       ...(options.keys === undefined ? {} : { keys: options.keys }),
       ...(options.overlay === undefined ? {} : { overlay: options.overlay }),

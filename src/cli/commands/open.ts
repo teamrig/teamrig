@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { DEFAULT_HOST } from '../../composition/adapters.ts';
-import { describeLaunch, describeRestriction, launchModelKey, launchModelProblem, launchOf, ownLaunchOf, restrictionOf, terminalOf } from '../../config/launch.ts';
+import { describeLaunch, describeRestriction, launchModelKey, launchModelProblem, launchOf, ownLaunchOf, restrictionOf, sessionTerminalOf, type SessionTerminal } from '../../config/launch.ts';
 import type { ConfigIssue } from '../../config/reader.ts';
 import type { Roster } from '../../config/roster.ts';
 import { isEffortLevel, isTerminalChoice, TERMINALS, type EffortLevel, type KitConfig, type LaunchConfig, type LaunchRestriction, type TerminalChoice } from '../../config/types.ts';
@@ -17,8 +17,10 @@ import { MEETING_LAPSE_MS, MeetingStore, phaseOf } from '../../meeting/state.ts'
 import { rehiredFrom, type RetireRecord } from '../../hiring/record.ts';
 import type { ResumeVerdict } from '../../hiring/rehire.ts';
 import { withModes } from '../../open/host-modes.ts';
+import { endHosted, hostStandingOf, openInHost, type HostOpenDeps } from '../../open/host-open.ts';
+import type { HostSession } from '../../open/host-panes.ts';
 import { findProgram, type HostProgram } from '../../open/host-program.ts';
-import type { FocusOutcome } from '../../open/focus.ts';
+import type { SessionFocus } from '../../open/focus.ts';
 import { looseningFileOf, missingSetupOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction, withConfigEffort, withConfigPins } from '../../open/session-start.ts';
 import { focusLostNote, openTab, type OpenOutcome } from '../../open/open-tab.ts';
 import { decodePrompt, defaultPrompt, encodePrompt, meetingOnNote, PROMPT_MAX, promptProblem, recoverPrompt, refreshPrompt, rehirePrompt, reopenPrompt, resumePrompt } from '../../open/prompt.ts';
@@ -33,7 +35,7 @@ import { noRoomText } from '../../sessions/headroom.ts';
 import { CloseMarks } from '../../sessions/close-mark.ts';
 import { closedOf, lastCloseOf, SessionLog, type CloseRecord } from '../../sessions/log.ts';
 import { SessionRecordStore } from '../../sessions/record.ts';
-import { teamWindowOf, type TabFocus } from '../../open/terminals.ts';
+import { teamWindowOf, type TabFocus, type TabRequest } from '../../open/terminals.ts';
 import { urgentFirstPrompt, type WakeAsk } from '../../wake/asks.ts';
 import { WakePrompts } from '../../wake/prompts.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
@@ -45,19 +47,21 @@ import { liveRunHostNameOf, liveRunOf, liveRunText, unknownRunText } from '../li
 import { movedRefusal } from '../moved-guard.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { launchListing, type LaunchListing } from '../skill-listing.ts';
+import { hostOpenDepsOf } from '../host-sessions.ts';
+import { hostPinOf, unpinnedHostRefusal } from '../open-host-check.ts';
 import { tabFocusOf } from '../tab-focus.ts';
 import { loadTree } from '../tree.ts';
 import { noteResumedTab } from '../wake-opened.ts';
 import { hostSessionVerdict, freshOpenOf, resumeVerdictOf } from './rehire.ts';
 import { sessionProjectOf } from './setup.ts';
 
-/** What bringing the running tab of session `name`, titled `title`, to the front prints. */
-export function focusLine(outcome: FocusOutcome, name: string, title: string): string {
+/** What bringing the running tab or pane of session `name`, titled `title`, to the front shows. */
+export function focusLine(outcome: SessionFocus, name: string, title: string): string {
   switch (outcome.kind) {
     case 'focused':
       return `FOCUSED ${name}'s ${outcome.label}, ${title}`;
     case 'behind':
-      return `SELECTED ${name}'s ${outcome.label}, ${title}, in its window; Windows kept another app's window in front`;
+      return `SELECTED ${name}'s ${outcome.label}, ${title}, in its window; ${outcome.by ?? 'Windows'} kept another app's window in front`;
     case 'none':
       return `NOT FOCUSED ${name}'s tab, ${title}: ${outcome.reasons.join('; ')}`;
   }
@@ -154,10 +158,11 @@ export async function tabScriptOf(runtime: CliRuntime): Promise<string> {
 }
 
 /**
- * Opens a terminal tab titled with the session's name that runs `launch` for it, through the session launcher, by
- * absolute paths, since the plugin's bin folder is on PATH only inside Claude Code: `open` and the automatic restart.
+ * What a session's tab or pane shows and runs, whichever terminal opens it: titled with the session's name, it runs
+ * `launch` for it, through the session launcher, by absolute paths, since the plugin's bin folder is on PATH only
+ * inside Claude Code.
  */
-export async function openSessionTab(runtime: CliRuntime, tab: SessionTab): Promise<SessionTabOutcome> {
+async function sessionPaneOf(runtime: CliRuntime, tab: Omit<SessionTab, 'terminal'>): Promise<TabRequest> {
   const argv = [
     runtime.self.node,
     await tabScriptOf(runtime),
@@ -173,8 +178,46 @@ export async function openSessionTab(runtime: CliRuntime, tab: SessionTab): Prom
     ...(tab.effort === undefined ? [] : ['--effort', tab.effort]),
     ...(tab.prompt === undefined ? ['--no-prompt'] : ['--encoded-prompt', encodePrompt(tab.prompt)]),
   ];
-  const window = teamWindowOf(tab.teamWindow, tab.team);
-  return { outcome: await openTab(tabOpenerOf(runtime), tab.terminal, { title: sessionDisplay(tab.team, tab.name), folder: tab.project, argv, window, focus: tab.focus }), argv };
+  return { title: sessionDisplay(tab.team, tab.name), folder: tab.project, argv, window: teamWindowOf(tab.teamWindow, tab.team), focus: tab.focus };
+}
+
+/** Opens a session's tab in a terminal of this system: `open` and the automatic restart. */
+export async function openSessionTab(runtime: CliRuntime, tab: SessionTab): Promise<SessionTabOutcome> {
+  const pane = await sessionPaneOf(runtime, tab);
+  return { outcome: await openTab(tabOpenerOf(runtime), tab.terminal, pane), argv: pane.argv };
+}
+
+/** Where an open ended: open at `where`, with what beside it did not go as it should, or as OpenResult's kinds say. */
+type Landing =
+  | { readonly kind: 'opened'; readonly where: string; readonly focusLost: true | undefined; readonly notes: readonly string[] }
+  | { readonly kind: 'refused'; readonly why: string }
+  | { readonly kind: 'none'; readonly reasons: readonly string[]; readonly argv: readonly string[] }
+  | { readonly kind: 'unanswered'; readonly why: string };
+
+/** Opens the session in a terminal of this system, then ends what the record still holds of a pane it had in a host (`ended`). */
+async function landInTab(runtime: CliRuntime, deps: HostOpenDeps, tab: SessionTab, ended: HostSession | undefined): Promise<Landing> {
+  const { outcome, argv } = await openSessionTab(runtime, tab);
+  if (outcome.kind !== 'opened') {
+    return { kind: 'none', reasons: outcome.reasons, argv };
+  }
+  const notes = ended === undefined ? [] : await endHosted(deps, { team: tab.team, session: tab.id }, ended);
+  return { kind: 'opened', where: `a new ${outcome.label}`, focusLost: outcome.focusLost, notes };
+}
+
+/** Opens the session's pane in the outside terminal host `name`. */
+async function landInHost(runtime: CliRuntime, deps: HostOpenDeps, tab: Omit<SessionTab, 'terminal'>, name: string): Promise<Landing> {
+  const pane = await sessionPaneOf(runtime, tab);
+  const opening = await openInHost(deps, { team: tab.team, session: tab.id }, name, pane);
+  switch (opening.kind) {
+    case 'opened':
+      return { kind: 'opened', where: `pane ${opening.pane} of the terminal host ${name}`, focusLost: opening.focusLost, notes: opening.notes };
+    case 'refused':
+      return opening;
+    case 'failed':
+      return { kind: 'none', reasons: [`the terminal host ${name}: ${opening.why}`], argv: pane.argv };
+    case 'unanswered':
+      return { kind: 'unanswered', why: `the terminal host ${name} was asked to open it and gave no answer teamrig can use (${opening.why}), so its pane may be open there: look in ${name} first; if it is not there, open it again after ${opening.again}` };
+  }
 }
 
 /**
@@ -198,7 +241,7 @@ export async function open(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
   const config = requireConfig(kit, runtime, 'read');
   const roster = await rosterOf(runtime, kit, config);
   const id = sessionIdOf(roster, address?.session ?? target);
-  const terminal = terminalFlag(args.flags.get('terminal')) ?? terminalOf(config, id);
+  const place = sessionTerminalOf(config, id, terminalFlag(args.flags.get('terminal')));
   const project = await sessionProjectOf(runtime, config, id, args.flags.get('project'), found.from);
   const prompt = args.flags.get('prompt');
   const given = args.flags.get('project') !== undefined;
@@ -206,15 +249,18 @@ export async function open(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
   if (fresh && args.switches.has('resume')) {
     throw new UsageError('--fresh starts a new session and --resume goes on in the last one: give one of them');
   }
-  const opened = await openSession(runtime, kit, config, roster, { team, id, project, terminal, asked: args.switches.has('resume'), focus: await tabFocusOf(runtime), ...(prompt === undefined ? {} : { prompt }), ...(given ? { projectGiven: true } : {}), ...(fresh ? { fresh } : {}) });
+  const opened = await openSession(runtime, kit, config, roster, { team, id, project, ...place, asked: args.switches.has('resume'), focus: await tabFocusOf(runtime), ...(prompt === undefined ? {} : { prompt }), ...(given ? { projectGiven: true } : {}), ...(fresh ? { fresh } : {}) });
   return printOpenResult(runtime, opened);
 }
 
-/** Prints what an open did: its OPENED line, or, when no terminal opened, why and the command to run in its folder (exit 3). */
+/**
+ * Shows what an open did: its OPENED line; its UNANSWERED line, with no command to run, as that could start the
+ * session twice (exit 1); or, when no terminal opened, why and the command to run in its folder (exit 3).
+ */
 export function printOpenResult(runtime: CliRuntime, opened: OpenResult): ExitCode {
-  if (opened.kind === 'opened') {
+  if (opened.kind !== 'manual') {
     runtime.out.stdout(opened.line);
-    return EXIT.ok;
+    return opened.kind === 'opened' ? EXIT.ok : EXIT.failed;
   }
   const shell = runtime.platform === 'win32' ? ' in PowerShell' : '';
   runtime.out.stdout(`MANUAL no terminal opened (${opened.reasons.join('; ')}); open a new terminal and run this${shell}:`);
@@ -223,11 +269,10 @@ export function printOpenResult(runtime: CliRuntime, opened: OpenResult): ExitCo
 }
 
 /** One session to open: where, in which terminal, the first prompt `--prompt` gave, and whether `--resume` was given. */
-export interface OpenRequest {
+export interface OpenRequest extends SessionTerminal {
   readonly team: string;
   readonly id: string;
   readonly project: string;
-  readonly terminal: TerminalChoice;
   /** The first prompt in place of the one the session's state gives. */
   readonly prompt?: string;
   readonly asked: boolean;
@@ -261,9 +306,13 @@ async function ownHostRun(caller: CliRuntime, kit: Kit, id: string): Promise<Cli
   return shipped === undefined ? caller : { ...caller, host: shipped.ports, hostId };
 }
 
-/** A tab that opened, with its OPENED line, or no terminal, with why and the command line to run instead, in `folder`. */
+/**
+ * A tab or pane that opened, with its OPENED line; an outside terminal host that gave no answer, with its UNANSWERED
+ * line; or no terminal, with why and the command line to run instead, in `folder`.
+ */
 export type OpenResult =
   | { readonly kind: 'opened'; readonly line: string }
+  | { readonly kind: 'unanswered'; readonly line: string }
   | { readonly kind: 'manual'; readonly reasons: readonly string[]; readonly argv: readonly string[]; readonly folder: string };
 
 /**
@@ -275,16 +324,26 @@ export type OpenResult =
  * (a hire that never ran, T1364) opens as a new hire does, its reopen logged too.
  * It runs on the session's own host (ownHostRun), whichever host the caller works in. A session of a team moved to
  * another machine is refused (T6529): the write guard reads only the team the run acts for, and an open, meeting or
- * reopen from another team of the tree names the session's own.
+ * reopen from another team of the tree names the session's own. A session whose pane in an outside terminal host may
+ * still start or answer is refused wherever it is to open (hostStandingOf), so it never runs twice.
  */
 export async function openSession(caller: CliRuntime, kit: Kit, config: KitConfig, roster: Roster, request: OpenRequest): Promise<OpenResult> {
-  const { team, id, project, terminal, asked, focus } = request;
+  const { team, id, project, terminal, terminalHost, asked, focus } = request;
   const moved = config.team?.moved;
   if (moved !== undefined) throw new RefusedError(movedRefusal(team, moved, teamZone(config, caller)));
   const runtime = await ownHostRun(caller, kit, id);
   const name = roster.nameOf(id) ?? id;
   await refuseLiveRun(runtime, kit, roster, id, name);
+  const shown = `${name} (session ${id})`;
+  if (terminalHost !== undefined && hostPinOf(config.terminalHosts, terminalHost) === undefined) {
+    throw new RefusedError(unpinnedHostRefusal(shown, id, terminalHost));
+  }
   await refuseHooklessHost(runtime, config, team, id, name);
+  const hostDeps = hostOpenDepsOf(runtime, kit.paths, config);
+  const standing = await hostStandingOf(hostDeps, { team, session: id });
+  if (standing.kind === 'refused') {
+    throw new RefusedError(`${shown} was not opened: ${standing.why}`);
+  }
   const store = new RefreshStore(runtime.files, kit.paths);
   const from = await rehiredOn(store, rehiredFrom((await new HiringLog(runtime.files, kit.paths.hires).read()).records, id), id);
   const sessionLog = new SessionLog(runtime.files, kit.paths.sessionLog);
@@ -314,14 +373,22 @@ export async function openSession(caller: CliRuntime, kit: Kit, config: KitConfi
   if (admission.kind === 'busy') {
     throw new RefusedError(admitBusyText(what));
   }
-  const opening = openSessionTab(runtime, { team, id, name, project: folder, prompt, terminal, teamWindow: config.open.teamWindow, focus, ...(resume === undefined ? {} : { resume }) });
-  const { outcome, argv } = await opening.catch(async (error: unknown) => {
+  const tab: SessionTab = { team, id, name, project: folder, prompt, terminal, teamWindow: config.open.teamWindow, focus, ...(resume === undefined ? {} : { resume }) };
+  const opening = terminalHost === undefined ? landInTab(runtime, hostDeps, tab, standing.kind === 'ended' ? standing.session : undefined) : landInHost(runtime, hostDeps, tab, terminalHost);
+  const landed = await opening.catch(async (error: unknown) => {
     await dropTabHold(runtime, kit.paths, config, admission.holdId);
     throw error;
   });
-  if (outcome.kind !== 'opened') {
+  if (landed.kind === 'unanswered') {
+    // The room stays held: its pane may be loading there.
+    return { kind: 'unanswered', line: `UNANSWERED ${shown}: ${landed.why}` };
+  }
+  if (landed.kind !== 'opened') {
     await dropTabHold(runtime, kit.paths, config, admission.holdId);
-    return { kind: 'manual', reasons: outcome.reasons, argv, folder };
+    if (landed.kind === 'refused') {
+      throw new RefusedError(`${shown} was not opened: ${landed.why}`);
+    }
+    return { kind: 'manual', reasons: landed.reasons, argv: landed.argv, folder };
   }
   if (closed !== undefined) {
     await sessionLog.append({ kind: 'reopen', session: id, at: new Date(runtime.clock.now()).toISOString(), ...(resume === undefined ? {} : { resumed: resume }) });
@@ -329,7 +396,7 @@ export async function openSession(caller: CliRuntime, kit: Kit, config: KitConfi
   // teamrig's own first prompt has a resumed session read its list; a --prompt one may not, so its wake check decides.
   const unnoted = resume !== undefined && request.prompt === undefined ? await noteResumedTab(runtime, kit, config, id, resume) : undefined;
   const wakeNote = unnoted === undefined ? '' : `; its wake state was not written, so its tab may wake once more for work it reads now: ${unnoted}`;
-  return { kind: 'opened', line: `OPENED ${name} (session ${id}) in a new ${outcome.label} in ${folder}, on ${describeLaunch(launchOf(config, id, launchHostOf(runtime).leadDefault))}${startNoteOf(hostNameOf(runtime), resume, fresh ? ASKED_FRESH : reopen)}${wakeNote}${focusLostNote(outcome.focusLost)}` };
+  return { kind: 'opened', line: `OPENED ${shown} in ${landed.where} in ${folder}, on ${describeLaunch(launchOf(config, id, launchHostOf(runtime).leadDefault))}${startNoteOf(hostNameOf(runtime), resume, fresh ? ASKED_FRESH : reopen)}${wakeNote}${focusLostNote(landed.focusLost)}${landed.notes.map((note) => `; ${note}`).join('')}` };
 }
 
 /**

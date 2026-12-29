@@ -117,6 +117,13 @@ describe('openTab', () => {
     assert.deepEqual(await openTab({ ...unserved, importer: missing }, 'tmux', TAB), { kind: 'none', reasons: ['tmux: its adapter did not load: its index.ts did not load: gone'] });
   });
 
+  it('tries no other terminal after one that gave no answer, whose tab may have opened', async () => {
+    const opened: PaneOpen[] = [];
+    const deps = { processes: new FakeProcesses(), env: { TMUX: 'x' }, platform: 'linux' as const, cwd: CWD, hostVariables: NO_HOST, importer: recordingTmux(opened, { kind: 'unanswered', why: 'it was stopped' }) };
+    assert.deepEqual(await openTab(deps, 'auto', TAB), { kind: 'none', reasons: ['tmux gave no answer, so its tab may have opened: it was stopped'] });
+    assert.equal(opened.length, 1);
+  });
+
   it('starts nothing for print', async () => {
     const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
     assert.deepEqual(await openTab({ processes, env: {}, platform: 'win32', cwd: CWD, hostVariables: NO_HOST }, 'print', TAB), { kind: 'none', reasons: ['the terminal setting is print'] });

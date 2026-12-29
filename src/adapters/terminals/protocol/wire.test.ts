@@ -50,20 +50,34 @@ describe('the terminal protocol wire', () => {
     ['a result whose version is no version', line({ jsonrpc: '2.0', id: 1, result: { interface: '1.x', kind: 'done' } }), "the terminal's answer names no interface 1.x version"],
   ];
   for (const [name, output, why] of refused) {
-    it(`refuses ${name}`, () => {
-      assert.deepEqual(replyOf(1, output), { kind: 'failed', why });
+    it(`takes ${name} for no answer`, () => {
+      assert.deepEqual(replyOf(1, output), { kind: 'unanswered', why });
     });
   }
 
-  it('refuses an answer past the cap before reading it', () => {
+  it('takes an answer past the cap for none before reading it', () => {
     const big = line({ jsonrpc: '2.0', id: 1, result: { ...RESULT, pad: 'x'.repeat(ANSWER_CAP_BYTES) } });
-    assert.deepEqual(replyOf(1, big), { kind: 'failed', why: `the terminal's answer is over ${ANSWER_CAP_BYTES} bytes` });
+    assert.deepEqual(replyOf(1, big), { kind: 'unanswered', why: `the terminal's answer is over ${ANSWER_CAP_BYTES} bytes` });
   });
 
   it("quotes a JSON-RPC error's message as one printable line, cut to the cap", () => {
     assert.deepEqual(replyOf(1, line({ jsonrpc: '2.0', id: 1, error: { code: 1, message: 'bad\u001b[31m\nthing' } })), { kind: 'failed', why: 'the terminal refused the request: bad [31m thing' });
     const long = replyOf(1, line({ jsonrpc: '2.0', id: 1, error: { code: 1, message: 'y'.repeat(QUOTE_CAP * 2) } }));
     assert.equal(long.kind === 'failed' && long.why.length, 'the terminal refused the request: '.length + QUOTE_CAP + 3);
+  });
+
+  it("takes the request's wake token out of a quoted text before the cut, one the program printed in part too", () => {
+    const token = 'aB1-'.repeat(11);
+    const said = (message: string): string => {
+      const reply = replyOf(1, line({ jsonrpc: '2.0', id: 1, error: { code: 1, message } }), token);
+      return reply.kind === 'failed' ? reply.why.replace('the terminal refused the request: ', '') : reply.kind;
+    };
+    assert.equal(said(`bad {"wakeToken":"${token}"} and ${token}`), 'bad {"wakeToken":"[token]"} and [token]');
+    const pad = 'x'.repeat(QUOTE_CAP - 10);
+    assert.equal(said(`${pad} ${token}`), `${pad} [token]`, 'the cut would have left a part of it');
+    assert.equal(said(`bad wakeToken=${token.slice(0, 20)}... or ${token.slice(5, 13)}`), 'bad wakeToken=[token]... or [token]');
+    assert.equal(said(`${token.slice(0, 15)}\n${token.slice(15)}`), '[token] [token]');
+    assert.equal(said(`code ${token.slice(0, 7)}`), `code ${token.slice(0, 7)}`);
   });
 
   it('keeps of a capabilities answer only the requests the protocol has and the texts that are versions', () => {
@@ -112,7 +126,6 @@ describe('the terminal protocol wire', () => {
   });
 
   const mismatched: readonly (readonly [string, () => { readonly kind: string }])[] = [
-    ['an open with an empty pane id', () => openAnswerOf({ kind: 'opened', pane: '' })],
     ['a split answered opened, which only an open answers', () => splitAnswerOf({ kind: 'opened', pane: 'p1' })],
     ['a pane request answered delivered',() => paneAnswerOf('focus', { kind: 'delivered' })],
     ['a close answered selected, which only a focus answers', () => paneAnswerOf('close', { kind: 'selected' })],
@@ -128,6 +141,12 @@ describe('the terminal protocol wire', () => {
       assert.equal(read().kind, 'failed');
     });
   }
+
+  it('answers unanswered for an open whose answer names no pane or is of another kind: it may have opened one', () => {
+    for (const result of [{ kind: 'opened', pane: '' }, { kind: 'opened' }, { kind: 'opened', pane: 7 }, { kind: 'split' }, {}]) {
+      assert.deepEqual(openAnswerOf(result), { kind: 'unanswered', why: "the terminal's answer to open is not one the protocol has" }, JSON.stringify(result));
+    }
+  });
 });
 
 function focusOf(result: Readonly<Record<string, unknown>>): { readonly kind: string } {

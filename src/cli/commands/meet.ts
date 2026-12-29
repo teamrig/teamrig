@@ -1,16 +1,16 @@
-import { terminalOf } from '../../config/launch.ts';
+import { sessionTerminalOf } from '../../config/launch.ts';
 import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { sessionDisplay } from '../../core/ids.ts';
 import { meetCardLines } from '../../meeting/meet.ts';
 import { WAKE_TICK_MS } from '../../mod/wake-hand.ts';
-import { focusTab, sessionTabTitles } from '../../open/focus.ts';
 import { meetAsk, meetPrompt } from '../../open/prompt.ts';
 import { ownerCardsBySession, type OwnerCards } from '../../register/owner-waits.ts';
 import type { TaskTree } from '../../register/tree.ts';
 import { onePositional, UsageError, type ParsedArgs } from '../args.ts';
 import { asRead, withCardTexts, type CardRead } from '../card-texts.ts';
+import { focusSession } from '../focus-session.ts';
 import { readRunFiles } from '../hand-step-file.ts';
 import { callerOf } from '../inputs.ts';
 import { findTeam, openKit, requireConfig, rosterOf, sessionIdOf, teamZone, type FoundTeam, type Kit } from '../kit.ts';
@@ -110,16 +110,16 @@ export async function meet(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
   const { found, kit, config, roster, id, name } = facts;
   // `--terminal` names where the session's tab is, so it picks the terminal searched for a running tab as well as the
   // one a closed session opens in.
-  const terminal = terminalFlag(args.flags.get('terminal')) ?? terminalOf(config, id);
+  const place = sessionTerminalOf(config, id, terminalFlag(args.flags.get('terminal')));
   if ((await runningSessionOf(runtime, kit.paths, roster.ids, id)) !== undefined) {
     const title = sessionDisplay(kit.paths.team, name);
-    runtime.out.stdout(focusLine(await focusTab(runtime, terminal, sessionTabTitles(kit.paths.team, name)), name, title));
+    runtime.out.stdout(focusLine(await focusSession(runtime, kit, config, { id, name, terminal: place.terminal }), name, title));
     runtime.out.stdout(await wakeToMeet(runtime, facts));
     return EXIT.ok;
   }
   const project = await sessionProjectOf(runtime, config, id, args.flags.get('project'), found.from);
   const team = found.team;
   // The meeting tab is the one the owner asked for, so it takes the focus even while a meeting is open (T2510).
-  const opened = await openSession(runtime, kit, config, roster, { team, id, project, terminal, asked: false, focus: 'take', fresh: true, prompt: meetPrompt(team, id, config.register.ownerSource) });
+  const opened = await openSession(runtime, kit, config, roster, { team, id, project, ...place, asked: false, focus: 'take', fresh: true, prompt: meetPrompt(team, id, config.register.ownerSource) });
   return printOpenResult(runtime, opened);
 }

@@ -1,4 +1,5 @@
 import { posix, win32 } from 'node:path';
+import { TEMPORARY_TAIL } from '../core/files.ts';
 import { aliasFormOf, nativePathOf, samePathKey, streamFileOf, type AliasForm } from './path-spelling.ts';
 
 /**
@@ -52,6 +53,14 @@ export function shortExtensionOf(suffix: string): string {
  */
 export function suffixPattern(suffix: string): string {
   return `(?:[^\\\\/]*${escaped(suffix)}|[^\\\\/.\\s'"]*~\\d+${escaped(shortExtensionOf(suffix))})\\.*`;
+}
+
+/**
+ * The temporary copy a write of the file `name` makes beside it, as a pattern: by its long name with the trailing dots
+ * Windows drops, or by an 8.3 short name (`current.json.7.1.tmp` is `CURREN~1.TMP`).
+ */
+export function temporaryCopyPattern(name: string): string {
+  return `(?:${escaped(name)}${TEMPORARY_TAIL}|${escaped(name.replace(/^\.+/, '').slice(0, 2))}[^\\\\/.\\s'"]*~\\d+\\.tmp)\\.*`;
 }
 
 /** A path's compare key with no trailing slash, so a root (`c:/`, `/`) prefixes its children as `<key>/`. */

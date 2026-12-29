@@ -83,12 +83,27 @@ export const SERVE_RECORD = 'serve.json';
 export const SERVE_HOOK_KEY = 'serve-hook.key';
 
 /**
+ * The kit home's file of the wake tokens of every team's sessions in outside terminal hosts (src/open/host-tokens.ts),
+ * and the lock its writes take.
+ */
+export const HOST_TOKENS = 'host-tokens.json';
+export const HOST_TOKENS_LOCK = 'host-tokens.lock';
+
+/**
+ * A team's record of its sessions' panes in outside terminal hosts (src/open/host-panes.ts) and its lock, by their
+ * names in the state folder: the install guard, which runs before each tool call, reads them here.
+ */
+export const HOST_PANES_FILE = 'host-panes.json';
+export const HOST_PANES_LOCK = 'host-panes.lock';
+
+/**
  * The kit home's files whose content is a secret. The serve record holds the token that reads every team under the
  * kit home, so a session reading it would pass its own "own team and above" limit (T7185, C1); its own `teamrig`
  * calls never need it, as the CLI reads the register directly. The hook key would let a tool call forge a guard's
  * answer to a hook client (T7567, M1), and only the hook client the AI CLI starts reads it.
+ * A wake token lets its holder type a prompt into another session's pane, and only teamrig wakes one.
  */
-export const KIT_SECRET_ENTRIES: readonly string[] = [SERVE_RECORD, SERVE_HOOK_KEY];
+export const KIT_SECRET_ENTRIES: readonly string[] = [SERVE_RECORD, SERVE_HOOK_KEY, HOST_TOKENS];
 
 /**
  * The kit home's folder of teamrig's release clones (T5714): the install script's (`install/teamrig`,
@@ -276,6 +291,10 @@ export interface TeamPaths {
   readonly hookless: string;
   /** Held while a hook runs the hookless-tab check. */
   readonly hooklessLock: string;
+  /** The team's record of its sessions' panes in outside terminal hosts (open/host-panes.ts). */
+  readonly hostPanes: string;
+  /** Held while a command looks in that record and changes it. */
+  readonly hostPanesLock: string;
   /** The idle pass's last run and each session's step then (src/cli/idle-pass-log.ts). */
   readonly idlePass: string;
   /** Held while a wake check runs the idle pass. */
@@ -464,6 +483,8 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     logs: join(state, 'logs'),
     hookless: join(state, 'hookless.json'),
     hooklessLock: join(state, 'hookless.lock'),
+    hostPanes: join(state, HOST_PANES_FILE),
+    hostPanesLock: join(state, HOST_PANES_LOCK),
     idlePass: join(state, 'idle-pass.json'),
     idlePassLock: join(state, 'idle-pass.lock'),
     idlePassLog: join(state, 'idle-pass.jsonl'),

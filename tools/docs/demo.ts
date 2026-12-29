@@ -8,6 +8,7 @@ import { MemoryFiles } from '../../src/testing/memory-files.ts';
 import { MemoryFolderListing } from '../../src/testing/memory-folder-listing.ts';
 import { quietWorld } from '../../src/testing/quiet-world.ts';
 import { textFileBytes } from '../../src/testing/text-file-bytes.ts';
+import { tokenFileOver } from '../../src/testing/token-file-over.ts';
 
 /**
  * Runs the real CLI for a fictional team, in memory and on a fixed clock, so the commands doc's picture shows what
@@ -68,6 +69,7 @@ export async function runDemo(steps: readonly DemoStep[], config: JsonRecord = D
       pid: 1,
       files,
       fileBytes: textFileBytes(files),
+      hostTokenFile: (path) => tokenFileOver(files, path),
       folders: new MemoryFolderListing(files),
       clock,
       timeZone: 'UTC',

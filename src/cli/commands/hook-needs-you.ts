@@ -4,13 +4,14 @@ import { sessionDisplay } from '../../core/ids.ts';
 import { LockBusyError } from '../../core/lock.ts';
 import { showNotice } from '../../meeting/notify.ts';
 import { MeetingStore, phaseOf } from '../../meeting/state.ts';
-import { focusTab, sessionTabTitles, type FocusOutcome } from '../../open/focus.ts';
+import type { SessionFocus } from '../../open/focus.ts';
 import type { NeedKind } from '../../tabs/need-kind.ts';
 import { TabNeedStore } from '../../tabs/need.ts';
 import { asksFor, NeedsYouSent, offersFocus, type AskingTab } from '../../tabs/needs-you.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { flushChatOutbox, raiseChatNotice } from '../chat-raise.ts';
 import { fileLockOf } from '../file-locks.ts';
+import { focusSession } from '../focus-session.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { hostSessionRunOf } from '../session-process.ts';
 import { teamRegister } from '../team-register.ts';
@@ -52,7 +53,7 @@ export const ASKS_RECHECK_MS = 10_000;
 
 /** What `hook needs-you-focus` answers: how bringing the asking tab to the front went, or why it was not tried. */
 export type NeedsYouFocusAnswer =
-  | { readonly kind: FocusOutcome['kind']; readonly text: string }
+  | { readonly kind: SessionFocus['kind']; readonly text: string }
   | { readonly kind: 'refused'; readonly why: string }
   | { readonly kind: 'off'; readonly why: string };
 
@@ -183,12 +184,12 @@ export async function needsYou(args: ParsedArgs, runtime: CliRuntime): Promise<E
 }
 
 /** The text of a focus outcome, as `meeting start` words its own. */
-function focusText(outcome: FocusOutcome, title: string): string {
+function focusText(outcome: SessionFocus, title: string): string {
   switch (outcome.kind) {
     case 'focused':
       return `focused ${title}`;
     case 'behind':
-      return `selected ${title} in its window; Windows kept another app's window in front`;
+      return `selected ${title} in its window; ${outcome.by ?? 'Windows'} kept another app's window in front`;
     case 'none':
       return `could not focus ${title}: ${outcome.reasons.join('; ')}`;
   }
@@ -218,6 +219,6 @@ export async function needsYouFocus(args: ParsedArgs, runtime: CliRuntime): Prom
     return answer(runtime, { kind: 'refused', why: `the owner's meeting is open and ${target}'s ask is no p0 task's` });
   }
   const title = tabOf(scope, target);
-  const outcome = await focusTab(runtime, terminalOf(scope.config, target), sessionTabTitles(scope.kit.paths.team, scope.roster.nameOf(target) ?? target));
+  const outcome = await focusSession(runtime, scope.kit, scope.config, { id: target, name: scope.roster.nameOf(target) ?? target, terminal: terminalOf(scope.config, target) });
   return answer(runtime, { kind: outcome.kind, text: focusText(outcome, title) });
 }

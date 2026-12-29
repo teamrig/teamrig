@@ -44,6 +44,7 @@ const DEFERRED_PORT_MODULES = [
   'delivery/steps.ts',
   'kit/install-mark.ts',
   'restore/cli-on-path.ts',
+  'open/host-tokens.ts',
   'overlay/installed.ts',
   'overlay/packages.ts',
   'composition/terminal-programs.ts',

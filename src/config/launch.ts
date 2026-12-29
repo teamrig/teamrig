@@ -99,6 +99,21 @@ export function terminalOf(config: KitConfig, id: string): TerminalChoice {
   return ownLaunchOf(config, id).terminal ?? config.open.terminal;
 }
 
+/** Where a session opens: a terminal teamrig drives itself, or the outside host named, which then wins over it. */
+export interface SessionTerminal {
+  readonly terminal: TerminalChoice;
+  readonly terminalHost: string | undefined;
+}
+
+/**
+ * Where session `id` opens: the terminal `asked` for (`--terminal`), else its own `launch.<id>.terminal`, else the
+ * outside host the team's `open.terminalHost` names, else the team's `open.terminal`. The one place that says which wins.
+ */
+export function sessionTerminalOf(config: KitConfig, id: string, asked?: TerminalChoice): SessionTerminal {
+  const named = asked ?? ownLaunchOf(config, id).terminal;
+  return named === undefined ? { terminal: config.open.terminal, terminalHost: config.open.terminalHost } : { terminal: named, terminalHost: undefined };
+}
+
 /** What a launch takes from the host it runs on (src/cli/host.ts `launchHostOf`). */
 export interface LaunchHost {
   /** The lead's start under each key its `launch` entry and the team leave unset, as `launchOf` takes it. */

@@ -16,6 +16,7 @@ import {
   MODEL_NAME_MAX_LENGTH,
   ownLaunchOf,
   restrictionOf,
+  sessionTerminalOf,
   terminalOf,
 } from './launch.ts';
 import type { LaunchConfig } from './types.ts';
@@ -136,6 +137,25 @@ describe('terminalOf', () => {
     assert.equal(terminalOf(config, 'bravo'), 'tmux');
     assert.equal(terminalOf(config, 'constructor'), 'tmux');
     assert.equal(terminalOf(testConfig(), 'alpha'), 'auto');
+  });
+});
+
+describe('sessionTerminalOf', () => {
+  const config = testConfig({ open: { terminal: 'tmux', terminalHost: 'term' }, launch: { alpha: { terminal: 'headless' }, bravo: { effort: 'high' } } });
+
+  it("is the team's outside terminal host, with the terminal beside it, for a session nothing else places", () => {
+    assert.deepEqual(sessionTerminalOf(config, 'bravo'), { terminal: 'tmux', terminalHost: 'term' });
+    assert.deepEqual(sessionTerminalOf(config, 'constructor'), { terminal: 'tmux', terminalHost: 'term' });
+  });
+
+  it("lets the session's own terminal, and before it the one asked for, win over the host", () => {
+    assert.deepEqual(sessionTerminalOf(config, 'alpha'), { terminal: 'headless', terminalHost: undefined });
+    assert.deepEqual(sessionTerminalOf(config, 'bravo', 'auto'), { terminal: 'auto', terminalHost: undefined });
+    assert.deepEqual(sessionTerminalOf(config, 'alpha', 'print'), { terminal: 'print', terminalHost: undefined });
+  });
+
+  it('names no host for a team that sets none', () => {
+    assert.deepEqual(sessionTerminalOf(testConfig(), 'alpha'), { terminal: 'auto', terminalHost: undefined });
   });
 });
 

@@ -267,7 +267,11 @@ export const CONNECTOR_LIMITS = {
   idPattern: /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/,
 } as const;
 
-/** Bounds on `terminalHosts`: how many outside hosts a team pins, a host's name, its sha256, its arguments and its list of secret variables. */
+/**
+ * Bounds on `terminalHosts`: how many outside hosts a team pins, a host's name, its sha256, its arguments, its list of
+ * secret variables and the requests it serves. Of a request only the shape of its name is held, with room for more
+ * than the protocol has, so a config a later teamrig wrote still loads.
+ */
 export const TERMINAL_HOST_LIMITS = {
   maxHosts: 8,
   namePattern: /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/,
@@ -275,6 +279,8 @@ export const TERMINAL_HOST_LIMITS = {
   maxArgs: 32,
   argMaxLength: 1024,
   maxSecretEnv: SECRET_ENV_LIMITS.names,
+  maxServes: 32,
+  servesPattern: /^[a-z][A-Za-z]{0,31}$/,
 } as const;
 
 /** Bounds on `licenses`: a license name with its `!` and exception, how many packages it takes, a `name@version` and its reason. */

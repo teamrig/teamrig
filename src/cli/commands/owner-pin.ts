@@ -20,8 +20,8 @@ export const PIN_BACKUP_NAME = 'config.owner-pin';
 type Move = 'new' | 'back';
 
 /**
- * The pin a call would write, beside the one it takes the place of. A new pin's `next` holds no secret variables until
- * the host answered (`settled`); a pin put back holds its own.
+ * The pin a call would write, beside the one it takes the place of. A new pin's `next` holds no requests and no secret
+ * variables until the host answered (`settled`); a pin put back holds its own.
  */
 interface Plan {
   readonly name: string;
@@ -29,7 +29,7 @@ interface Plan {
   readonly before: HostVersion;
   readonly after: HostVersion;
   readonly next: TerminalHostPin;
-  /** The host's own files are the pinned ones already: only another list of secret variables is worth a pin. */
+  /** The host's own files are the pinned ones already: only another list, of requests or of secret variables, is worth a pin. */
   readonly sameFiles: boolean;
 }
 
@@ -66,7 +66,17 @@ function secretEnvOf(pin: PinnedHost): readonly string[] {
 /** What a pin names, without its staged copy or the pin before. */
 function plain(pin: PinnedHost): PinnedHost {
   const secretEnv = secretEnvOf(pin);
-  return { ...programOf(pin), ...(secretEnv.length === 0 ? {} : { secretEnv }) };
+  return { ...programOf(pin), ...(pin.serves === undefined ? {} : { serves: pin.serves }), ...(secretEnv.length === 0 ? {} : { secretEnv }) };
+}
+
+/** Whether two pins keep the same requests, in any order; one that keeps no list is like none that does. */
+function sameServes(one: PinnedHost, other: PinnedHost): boolean {
+  const key = (pin: PinnedHost): string | undefined => pin.serves === undefined ? undefined : [...pin.serves].sort().join(' ');
+  return key(one) === key(other);
+}
+
+function namedRequests(requests: readonly string[]): string {
+  return requests.length === 0 ? 'nothing' : requests.join(' ');
 }
 
 /** Whether two lists name the same variables, in any order and case. */
@@ -96,9 +106,18 @@ function listedOf(serves: HostServes, relied: ReliedVariables): Listed {
   return { names: taken, drops: [...drops, ...(serves.secretEnvUnread === undefined ? [] : [serves.secretEnvUnread])] };
 }
 
-/** The plan with the variables its pin keeps secret: a new pin's as the host lists them now, a pin put back its own. */
-function settled(plan: Plan, listed: Listed): Plan {
-  return plan.move === 'back' || listed.names.length === 0 ? plan : { ...plan, next: { ...plan.next, secretEnv: listed.names } };
+/**
+ * The plan with what its pin keeps of the host's answer, the requests it serves and the variables it holds secret: a
+ * new pin's as the host answers now, a pin put back its own. One put back that kept no requests takes its copy's.
+ */
+function settled(plan: Plan, serves: HostServes, listed: Listed): Plan {
+  if (serves.kind === 'failed') {
+    return plan;
+  }
+  if (plan.move === 'back') {
+    return { ...plan, next: { ...plan.next, serves: plan.next.serves ?? serves.requests } };
+  }
+  return { ...plan, next: { ...plan.next, serves: serves.requests, ...(listed.names.length === 0 ? {} : { secretEnv: listed.names }) } };
 }
 
 /** A version as a line names it: its version text and its manifest's hash, or a one-file host's hash. */
@@ -149,7 +168,9 @@ function compareLines(plan: Plan, serves: HostServes, listed: Listed): string[] 
   }
   const interfaces = serves.interfaces.length === 0 ? 'no interface' : `interface ${serves.interfaces.join(', ')}`;
   lines.push(`  speaks  ${interfaces}; ${KIT_NAME} needs ${INTERFACE_MAJOR}.x: ${serves.compatible ? 'compatible' : 'incompatible'}`);
-  lines.push(`  serves  ${serves.requests.length === 0 ? 'nothing' : serves.requests.join(' ')}`);
+  const { pin: was } = plan.before;
+  const pinned = was.serves === undefined || sameServes(was, { ...was, serves: serves.requests }) ? '' : ` (pinned: ${namedRequests(was.serves)})`;
+  lines.push(`  serves  ${namedRequests(serves.requests)}${pinned}`);
   return [...lines, ...secretEnvLines(plan, listed)];
 }
 
@@ -196,14 +217,19 @@ function pinRefusal(plan: Plan, serves: HostServes): string | undefined {
   if (!serves.compatible) {
     return `${plan.name} is not pinned: it speaks no interface of ${INTERFACE_MAJOR}.x`;
   }
-  const nothingNew = plan.sameFiles && sameNames(secretEnvOf(plan.before.pin), secretEnvOf(plan.next));
+  const nothingNew = plan.sameFiles && sameServes(plan.before.pin, plan.next) && sameNames(secretEnvOf(plan.before.pin), secretEnvOf(plan.next));
   return nothingNew ? `${plan.name} is pinned to its files as they are now (${shown(plan.after)}); nothing to pin` : undefined;
 }
 
 /** The pin as the config file holds it: no empty list of arguments or of secret variables. */
 function pinJson(pin: PinnedHost): JsonRecord {
-  const { args, secretEnv, ...named } = plain(pin);
-  return { ...named, ...(args.length === 0 ? {} : { args: [...args] }), ...(secretEnv === undefined ? {} : { secretEnv: [...secretEnv] }) };
+  const { args, serves, secretEnv, ...named } = plain(pin);
+  return {
+    ...named,
+    ...(args.length === 0 ? {} : { args: [...args] }),
+    ...(serves === undefined ? {} : { serves: [...serves] }),
+    ...(secretEnv === undefined ? {} : { secretEnv: [...secretEnv] }),
+  };
 }
 
 function entryJson(pin: TerminalHostPin): JsonRecord {
@@ -239,10 +265,10 @@ async function writePin(runtime: CliRuntime, kit: Kit, dir: string, plan: Plan, 
  * `owner pin <host> [--preview] [--rollback]` (#2282): the owner pins an outside terminal host to its files as they are
  * now, or with `--rollback` back to the pin before. Both show the pinned and the other version, run that one once for
  * its capabilities on the rules of a pinned run, and refuse one that does not answer or speaks no interface of
- * teamrig's major; with `--preview` nothing is pinned. The variables the version says hold a secret of its own are
- * shown and kept with the pin (core/secret-env.ts); files already pinned are pinned again only for another such list.
- * A pin replaced is kept as `previous` with its own list, its copy in the team's folder, so going back needs no file of
- * the host's; copies no pin names are removed. Every form is the owner's alone (`refuseUnlessOwner`), the preview too,
+ * teamrig's major; with `--preview` nothing is pinned. The requests the version serves and the variables it says hold a
+ * secret of its own (core/secret-env.ts) are shown and kept with the pin; files already pinned are pinned again only
+ * for another such list. A pin replaced is kept as `previous` with its own lists, its copy in the team's folder, so
+ * going back needs no file of the host's; copies no pin names are removed. Every form is the owner's alone (`refuseUnlessOwner`), the preview too,
  * as it runs code the owner has not pinned.
  */
 export async function ownerPin(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
@@ -263,7 +289,7 @@ export async function ownerPin(args: ParsedArgs, runtime: CliRuntime): Promise<E
   const planned = await (back ? planBack : planNew)(runtime, dir, name, pin);
   const serves = await runtime.terminalHosts.serves(dir, planned.next);
   const listed = listedOf(serves, await neededVariablesOf(runtime));
-  const plan = settled(planned, listed);
+  const plan = settled(planned, serves, listed);
   compareLines(plan, serves, listed).forEach((line) => runtime.out.stdout(line));
   const refusal = pinRefusal(plan, serves);
   if (refusal !== undefined) {

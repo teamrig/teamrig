@@ -4,6 +4,7 @@ import { KIT_NAME } from '../../core/home.ts';
 import { runningPlaces, type SessionPlace } from '../../sessions/measure.ts';
 import { sessionPlacesOf } from '../session-places.ts';
 import { UsageError, type ParsedArgs } from '../args.ts';
+import { unrecordedPaneLines } from '../host-list.ts';
 import { idlePassOf, passLineOf, passTotalOf } from '../idle-pass.ts';
 import { findTeam, openKit, openTeamKit, requireConfig, rosterOf, teamZone } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -71,8 +72,9 @@ async function pass(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
 
 /**
  * `sessions`: each session, running (with the MB its Claude Code's process tree holds: helpers, shells, MCP
- * servers, and what it has committed where the host says), closed or never recorded, then the host's free memory
- * and commit charge; with `--pass`, what an idle pass would close and reopen. It only reads.
+ * servers, and what it has committed where the host says), closed or never recorded, then the panes of an outside
+ * terminal host the team uses that no team's record names, then the host's free memory and commit charge; with
+ * `--pass`, what an idle pass would close and reopen. It only reads.
  */
 export async function sessions(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const [extra] = args.positionals;
@@ -86,7 +88,8 @@ export async function sessions(args: ParsedArgs, runtime: CliRuntime): Promise<E
     throw new UsageError('--project goes with --pass');
   }
   const kit = await openTeamKit(runtime);
-  const roster = await rosterOf(runtime, kit, requireConfig(kit, runtime, 'read'));
+  const config = requireConfig(kit, runtime, 'read');
+  const roster = await rosterOf(runtime, kit, config);
   const [found, commit] = await Promise.all([sessionPlacesOf(runtime, kit.paths, roster.ids), runtime.memory.commit()]);
   if (found === undefined) {
     runtime.out.stdout(`${KIT_NAME} could not list the host's processes, so it cannot tell which sessions run.`);
@@ -95,6 +98,7 @@ export async function sessions(args: ParsedArgs, runtime: CliRuntime): Promise<E
     places.forEach((place) => runtime.out.stdout(placeLine(roster, place)));
     runtime.out.stdout(totalLine(places));
   }
+  (await unrecordedPaneLines(runtime, kit, config)).forEach((line) => runtime.out.stdout(line));
   runtime.out.stdout(hostLine(runtime.memory.freeMb(), commit));
   return EXIT.ok;
 }

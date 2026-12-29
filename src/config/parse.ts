@@ -1235,6 +1235,10 @@ function parseConnectors(read: ConfigReader, raw: JsonRecord): Record<string, Js
 
 const isSha256: Check<string> = (text) => (TERMINAL_HOST_LIMITS.sha256Pattern.test(text) ? undefined : 'expected a sha256: 64 lowercase hex characters');
 
+const isTerminalHostName: Check<string> = (text) => (TERMINAL_HOST_LIMITS.namePattern.test(text) ? undefined : 'expected a host name: lower-case words joined by -');
+
+const isRequestName: Check<string> = (text) => (TERMINAL_HOST_LIMITS.servesPattern.test(text) ? undefined : 'expected a request name: a lower-case letter, then at most 31 letters');
+
 /**
  * `terminalHosts`: each outside host's pin under its name. A pin that names no program, or both a file and a manifest,
  * is an issue and is left out, so teamrig never runs a host on half a pin.
@@ -1248,8 +1252,9 @@ function parseTerminalHosts(read: ConfigReader, raw: JsonRecord): Record<string,
   const hosts: Record<string, TerminalHostPin> = {};
   for (const name of names) {
     const path = `terminalHosts.${name}`;
-    if (!TERMINAL_HOST_LIMITS.namePattern.test(name)) {
-      read.report(path, 'expected a host name: lower-case words joined by -');
+    const misnamed = isTerminalHostName(name);
+    if (misnamed !== undefined) {
+      read.report(path, misnamed);
       continue;
     }
     const entry = read.objectItem(raw[name], path);
@@ -1286,10 +1291,11 @@ function parsePinnedHost(read: ConfigReader, entry: JsonRecord, at: string): Pin
   // Only the names' shape: which ones are never left out may grow, and is checked at the pin and at use, so no config
   // stops loading for a name it was pinned with.
   const secretEnv = read.stringList(entry, 'secretEnv', at, [], ENV_VARIABLE, TERMINAL_HOST_LIMITS.maxSecretEnv);
+  const serves = entry['serves'] === undefined ? undefined : read.stringList(entry, 'serves', at, [], isRequestName, TERMINAL_HOST_LIMITS.maxServes);
   if (read.issues.length > issues) {
     return undefined;
   }
-  const rest = { sha256, args, ...(secretEnv.length === 0 ? {} : { secretEnv }) };
+  const rest = { sha256, args, ...(serves === undefined ? {} : { serves }), ...(secretEnv.length === 0 ? {} : { secretEnv }) };
   if (manifest !== undefined) {
     return { manifest, ...rest };
   }
@@ -2494,10 +2500,12 @@ function parseOpen(read: ConfigReader, raw: JsonRecord, sessions: readonly strin
   const terminal = read.string(raw, 'terminal', 'open', DEFAULT_OPEN.terminal, isTerminalName);
   const model = read.optionalString(raw, 'model', 'open', isModel);
   const effort = read.optionalString(raw, 'effort', 'open', isEffort);
+  const terminalHost = read.optionalString(raw, 'terminalHost', 'open', isTerminalHostName);
   return {
     terminal: isTerminalChoice(terminal) ? terminal : DEFAULT_OPEN.terminal,
     ...(model === undefined ? {} : { model }),
     ...(isEffortLevel(effort) ? { effort } : {}),
+    ...(terminalHost === undefined ? {} : { terminalHost }),
     teamWindow: read.boolean(raw, 'teamWindow', 'open', DEFAULT_OPEN.teamWindow),
     overlay: read.boolean(raw, 'overlay', 'open', DEFAULT_OPEN.overlay),
     overlayKey: read.string(raw, 'overlayKey', 'open', DEFAULT_OPEN.overlayKey, overlayKeyRefusal),

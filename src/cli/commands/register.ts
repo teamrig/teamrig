@@ -79,6 +79,7 @@ import { transcriptsIfKept } from '../host.ts';
 import { idleFactsOf } from '../idle-check.ts';
 import { hostPinChanges, terminalHostsDir } from '../../composition/terminal-host-pins.ts';
 import { hostChangedWarnings } from '../host-changed-check.ts';
+import { openHostWarnings } from '../open-host-check.ts';
 import { logSizeWarnings } from '../log-size-check.ts';
 import { githubLateWarnings } from '../github-late-check.ts';
 import { areaLabelWarnings } from '../area-label-check.ts';
@@ -1440,7 +1441,8 @@ function withOverLimit(sections: readonly CheckSection[], fit: WeekFit): CheckSe
  * src/cli/launcher-record-check.ts), each of its tabs held on a permission prompt (PROMPT-HELD,
  * src/cli/prompt-hold-page.ts), each file of its state or inbox near the task pane's read limit (LOG-SIZE,
  * src/cli/log-size-check.ts), each outside terminal host whose files no longer match its pin (HOST-CHANGED,
- * src/cli/host-changed-check.ts), a team past its tab cap (OVER-CAP, src/cli/tab-cap-check.ts), each session left ready with no restart coming (RESTART-STALLED,
+ * src/cli/host-changed-check.ts), the host `open.terminalHost` names when no session would open in it (HOST-UNPINNED,
+ * HOST-NO-OPEN, HOST-SERVES-UNKNOWN, src/cli/open-host-check.ts), a team past its tab cap (OVER-CAP, src/cli/tab-cap-check.ts), each session left ready with no restart coming (RESTART-STALLED,
  * src/cli/restart-stalled-check.ts) and each oversight role the team lacks or cannot reach (ROLE-MISSING,
  * ROLE-UNREACHABLE, src/cli/oversight-role-check.ts) and the chat config's gaps (CHAT-UNROUTED, CHAT-UNKNOWN,
  * CHAT-UNGATED, src/cli/chat-check.ts) are the unowned
@@ -1551,6 +1553,7 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const holds = await promptHoldWarnings(runtime, own.paths, zone, new SecretScanner(own.config.register.secretPatterns), now.getTime());
   const logs = await logSizeWarnings(runtime.files, own.paths);
   const changedHosts = await hostChangedWarnings(own.config.terminalHosts, hostPinChanges(terminalHostsDir(own.paths.kitHome, own.team), async (path) => await runtime.fileBytes.read(path)));
+  const openHost = openHostWarnings(own.config.open.terminalHost, own.config.terminalHosts);
   const overCap = await tabCapWarnings(own.team, own.config.open.headroom.maxTabs, async () => {
     const kit = await openKit(runtime, own.team);
     return tabCapExcessOf(runtime, kit, own.config, own.roster, await idleFactsOf(runtime, kit, own.config, own.roster));
@@ -1563,7 +1566,7 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
   const chat = chatConfigWarnings(own.team, own.config.chat, own.config.connectors, await teamChatConnectors(own.config));
   const lead = own.config.roles.lead;
-  const cover = coverUnowned([...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...ownerGate, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles, ...chat], own.snapshot.state.tasks.values(), runtime.userHome);
+  const cover = coverUnowned([...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...ownerGate, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...openHost, ...overCap, ...stalled, ...roles, ...chat], own.snapshot.state.tasks.values(), runtime.userHome);
   return { sections, scope, skills, skillsDir: own.paths.skills, hires, duties, held, unowned: cover.unowned, covered: cover.covered, lead, decisions };
 }
 

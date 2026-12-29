@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { DEFAULT_BUDGET, DEFAULT_BURST, DEFAULT_RUSH, DEFAULT_REPLIES,DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_FREEZES, DEFAULT_COMMITS, DEFAULT_PRIORITIES, DEFAULT_ISSUE_FIELDS, DEFAULT_QUEUE, DEFAULT_HIRING, DEFAULT_IDLE, DEFAULT_OPEN, DEFAULT_PERMISSIONS, DEFAULT_REFRESH, DEFAULT_REGISTER, DEFAULT_STATUS_LINE, DEFAULT_WAKE, DEFAULT_STABLE_PERIODS, DEFAULT_MEETING, DEFAULT_BRANCHES, DEFAULT_SYNC, DEFAULT_OWNER, DEFAULT_LOW_RISK_PATHS, DEFAULT_SENSITIVE_PATHS, DEFAULT_CHAT } from './defaults.ts';
 import { HIRE_CAP_DROPPED, IDLE_RETIRE_DROPPED, LARGE_WINDOW_DROPPED } from './migrate.ts';
-import { ADAPTER_ID } from '../plugin-api/index.ts';
+import { ADAPTER_ID, TERMINAL_REQUESTS } from '../plugin-api/index.ts';
 import { CONFIG_LIMITS, CONNECTOR_LIMITS, GITHUB_LABEL_MAX_LENGTH, LICENSE_LIMITS, TERMINAL_HOST_LIMITS } from './limits.ts';
 import { parseConfig, rawPluginDirsOf, UI_PATH_DROPPED } from './parse.ts';
 import { CONFIG_VERSION, type AccountBudget, type BudgetConfig } from './types.ts';
@@ -1066,6 +1066,16 @@ describe('parseConfig', () => {
     assert.equal(Object.keys(parseConfig({ ...ROSTER, connectors: atLimit }).config.connectors).length, CONNECTOR_LIMITS.maxConnectors);
   });
 
+  it('opens sessions in no outside terminal host unless one is named, by the shape of a host name', () => {
+    assert.equal(parseConfig(ROSTER).config.open.terminalHost, undefined);
+    const named = parseConfig({ ...ROSTER, open: { terminalHost: 'my-term' } });
+    assert.deepEqual([named.issues, named.config.open.terminalHost], [[], 'my-term']);
+    for (const wrong of ['My Term', 'my_term', '../term', '', 7]) {
+      const parsed = parseConfig({ ...ROSTER, open: { terminalHost: wrong } });
+      assert.deepEqual([paths(parsed.issues), parsed.config.open.terminalHost], [['open.terminalHost'], undefined], String(wrong));
+    }
+  });
+
   it('pins no terminal host by default', () => {
     assert.deepEqual(parseConfig(ROSTER).config.terminalHosts, {});
   });
@@ -1151,6 +1161,38 @@ describe('parseConfig', () => {
       assert.deepEqual([paths(parsed.issues), parsed.config.terminalHosts], [[at], {}], JSON.stringify(pin));
     }
     assert.deepEqual(parseConfig({ ...ROSTER, terminalHosts: { term: { ...host, secretEnv: names(TERMINAL_HOST_LIMITS.maxSecretEnv) } } }).issues, []);
+  });
+
+  it('reads what a terminal host serves, of the pin and of the one before it, an empty list as one and an absent one as unknown', () => {
+    const host = { path: '/opt/term/host', sha256: HOST_SHA, args: [] };
+    // A request a later teamrig knows still loads: the list is what the host said at the pin, no more.
+    for (const pin of [host, { ...host, serves: [] }, { ...host, serves: ['open', 'laterRequest'], previous: { ...host, serves: ['focus'] } }]) {
+      const { config, issues } = parseConfig({ ...ROSTER, terminalHosts: { term: pin } });
+      assert.deepEqual([issues, config.terminalHosts], [[], { term: pin }]);
+    }
+  });
+
+  it('leaves out a terminal host whose list of what it serves is wrong, as an issue', () => {
+    const host = { path: '/opt/host', sha256: HOST_SHA };
+    const requests = (count: number): readonly string[] => Array.from({ length: count }, (_, index) => `r${'x'.repeat(index)}`);
+    const wrong: readonly (readonly [unknown, string])[] = [
+      [{ ...host, serves: 'open' }, 'terminalHosts.term.serves'],
+      [{ ...host, serves: ['open it'] }, 'terminalHosts.term.serves[0]'],
+      [{ ...host, serves: ['open', 'a'.repeat(33)] }, 'terminalHosts.term.serves[1]'],
+      [{ ...host, serves: requests(TERMINAL_HOST_LIMITS.maxServes + 1) }, 'terminalHosts.term.serves'],
+      [{ ...host, previous: { ...host, serves: [7] } }, 'terminalHosts.term.previous.serves[0]'],
+    ];
+    for (const [pin, at] of wrong) {
+      const parsed = parseConfig({ ...ROSTER, terminalHosts: { term: pin } });
+      assert.deepEqual([paths(parsed.issues), parsed.config.terminalHosts], [[at], {}], JSON.stringify(pin));
+    }
+    assert.deepEqual(parseConfig({ ...ROSTER, terminalHosts: { term: { ...host, serves: requests(TERMINAL_HOST_LIMITS.maxServes) } } }).issues, []);
+  });
+
+  it('takes every request the protocol has in the list of what a terminal host serves', () => {
+    assert.ok(TERMINAL_REQUESTS.length <= TERMINAL_HOST_LIMITS.maxServes);
+    const { issues } = parseConfig({ ...ROSTER, terminalHosts: { term: { path: '/opt/host', sha256: HOST_SHA, serves: [...TERMINAL_REQUESTS] } } });
+    assert.deepEqual(issues, []);
   });
 
   it('refuses more terminal hosts than the limit', () => {

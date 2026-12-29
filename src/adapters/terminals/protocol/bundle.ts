@@ -106,7 +106,7 @@ function notRun(reading: Exclude<BundleReading, { readonly kind: 'bundle' }>): s
     case 'manifest-changed':
       return `no longer matches its pin (its manifest's sha256 is now ${reading.sha256}), ${again}`;
     case 'files-changed':
-      return `no longer matches its manifest (${reading.paths.map(quoted).join(', ')}), ${again}`;
+      return `no longer matches its manifest (${reading.paths.map((path) => quoted(path)).join(', ')}), ${again}`;
     case 'refused':
       return `is not run: ${reading.why}`;
   }
@@ -134,7 +134,7 @@ export function bundleTransport(pin: BundlePin, ports: BundlePorts): Transport {
   const problem = bundlePinProblem(pin);
   const env = shortEnv(ports.env);
   const label = `the terminal host ${pin.manifest}`;
-  return async (line) => {
+  return async (line, secret) => {
     if (problem !== undefined) {
       return failed(problem);
     }
@@ -154,6 +154,6 @@ export function bundleTransport(pin: BundlePin, ports: BundlePorts): Transport {
     } catch (error) {
       return failed(`teamrig could not read or copy ${label}: ${quoted(messageOf(error))}`);
     }
-    return runPinned(label, ports.run, { program, args: pin.args, env, cwd, input: line });
+    return runPinned(label, ports.run, { program, args: pin.args, env, cwd, input: line }, secret);
   };
 }

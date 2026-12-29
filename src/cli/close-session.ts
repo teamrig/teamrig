@@ -1,12 +1,21 @@
+import type { Roster } from '../config/roster.ts';
+import type { KitConfig } from '../config/types.ts';
 import { errorMessage } from '../core/guards.ts';
 import { resolveKitHome, type TeamPaths } from '../core/home.ts';
+import { plainLine } from '../core/printable.ts';
 import { endAndWait, tabProcessOf } from '../open/end-tab.ts';
+import { closeHosted } from '../open/host-open.ts';
+import type { HostSession } from '../open/host-panes.ts';
 import { RestoreRegistry, restoreSessionsDir } from '../restore/registry.ts';
 import { CloseMarks } from '../sessions/close-mark.ts';
 import { SessionLog, type CloseRecord } from '../sessions/log.ts';
 import { TabNeedStore } from '../tabs/need.ts';
+import { hostPanesOf } from './host-panes.ts';
+import { hostOpenDepsOf } from './host-sessions.ts';
 import { enderOf, type Closable } from './idle-check.ts';
+import type { Kit } from './kit.ts';
 import type { CliRuntime } from './runtime.ts';
+import { secondTabsOf } from './second-tabs.ts';
 
 /** One close: the session, who closes it, and what its verdict found closable. */
 export interface Closing {
@@ -24,10 +33,14 @@ export interface Closing {
  * It marks the close before the end (src/sessions/close-mark.ts), so the tab's launcher, which sees the AI CLI gone
  * first, closes the tab instead of leaving it on screen as failed (T8281). An end reported failed whose AI CLI is gone
  * all the same is a close like any other.
+ *
+ * A pane it has in an outside terminal host is closed by the team's record once its process is gone.
  */
-export async function closeSession(runtime: CliRuntime, paths: Pick<TeamPaths, 'sessionLog' | 'tabs' | 'closing'>, closing: Closing): Promise<string | undefined> {
+export async function closeSession(runtime: CliRuntime, kit: Pick<Kit, 'paths'>, config: KitConfig, roster: Pick<Roster, 'ids'>, closing: Closing): Promise<string | undefined> {
   const { id, closable } = closing;
   const { claude: cli } = closable;
+  const { paths } = kit;
+  const hosted = await hostedBeforeClose(runtime, paths, roster.ids, id);
   const ender = enderOf(runtime);
   const target = await tabProcessOf(ender, cli);
   const marks = new CloseMarks(runtime.files, paths);
@@ -41,6 +54,7 @@ export async function closeSession(runtime: CliRuntime, paths: Pick<TeamPaths, '
   await dropMark(runtime, marks, id);
   await dropRestoreEntry(runtime, id, closable.record.hostSession);
   await dropTabFile(runtime, paths, id, cli.pid);
+  await closeHostPane(runtime, paths, config, id, hosted);
   return undefined;
 }
 
@@ -74,6 +88,40 @@ async function dropMark(runtime: CliRuntime, marks: CloseMarks, id: string): Pro
     await marks.drop(id);
   } catch (error) {
     runtime.out.stderr(`WARN the close mark of ${id} was not dropped: ${errorMessage(error)}`);
+  }
+}
+
+/** What the record of host panes says of a session about to close: nothing, what it holds, or why its pane is left. */
+type HostedClose = { readonly kind: 'none' } | { readonly kind: 'held'; readonly held: HostSession } | { readonly kind: 'left'; readonly why: string };
+
+/**
+ * Read before the session's process ends, while a second run of it can still be told from the one that ends: such a run
+ * may be the one in the recorded pane, and closing that pane would end it.
+ */
+async function hostedBeforeClose(runtime: CliRuntime, paths: TeamPaths, ids: readonly string[], id: string): Promise<HostedClose> {
+  const record = await hostPanesOf(runtime, paths).read();
+  if (record.kind === 'unreadable') {
+    return { kind: 'left', why: plainLine(record.why) };
+  }
+  const held = record.sessions.get(id);
+  if (held === undefined) {
+    return { kind: 'none' };
+  }
+  const seconds = await secondTabsOf(runtime, paths, ids, id);
+  if (seconds === undefined) {
+    return { kind: 'left', why: "this computer's processes could not be listed, so whether it runs a second time, in that pane, is not known" };
+  }
+  return seconds.length === 0 ? { kind: 'held', held } : { kind: 'left', why: 'it runs a second time, which may be in that pane' };
+}
+
+/** Closes a closed session's pane in its host; what did not go only warns, as the session is closed and logged by then. */
+async function closeHostPane(runtime: CliRuntime, paths: TeamPaths, config: KitConfig, id: string, hosted: HostedClose): Promise<void> {
+  if (hosted.kind === 'left') {
+    runtime.out.stderr(`WARN a pane of ${id} may still stand in a terminal host: ${hosted.why}`);
+  }
+  if (hosted.kind === 'held') {
+    const notes = await closeHosted(hostOpenDepsOf(runtime, paths, config), { team: paths.team, session: id }, hosted.held);
+    notes.forEach((note) => runtime.out.stderr(`WARN ${id} is closed; ${plainLine(note)}`));
   }
 }
 

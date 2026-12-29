@@ -1,4 +1,4 @@
-import { terminalOf } from '../../config/launch.ts';
+import { sessionTerminalOf } from '../../config/launch.ts';
 import { splitAddress } from '../../core/address.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { WAKE_TICK_MS } from '../../mod/wake-hand.ts';
@@ -47,8 +47,8 @@ export async function ownerWake(args: ParsedArgs, runtime: CliRuntime): Promise<
   const project = await sessionProjectOf(runtime, config, id, args.flags.get('project'), found.from);
   const running = await runningSessionOf(runtime, kit.paths, roster.ids, id);
   if (running === undefined) {
-    const terminal = terminalFlag(args.flags.get('terminal')) ?? terminalOf(config, id);
-    return printOpenResult(runtime, await openSession(runtime, kit, config, roster, { team, id, project, terminal, asked: false, focus: await tabFocusOf(runtime) }));
+    const place = sessionTerminalOf(config, id, terminalFlag(args.flags.get('terminal')));
+    return printOpenResult(runtime, await openSession(runtime, kit, config, roster, { team, id, project, ...place, asked: false, focus: await tabFocusOf(runtime) }));
   }
   if (!config.wake.enabled) {
     throw new RefusedError(`${shown} was not woken: wake.enabled is false on team ${team}, so no inbox line wakes its tab; type in its tab instead`);

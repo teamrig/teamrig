@@ -1,5 +1,7 @@
 import type { FoundVersion, HostServes, HostVersion, TerminalHostOps } from '../composition/terminal-host-repin.ts';
 import type { PinnedHost, TerminalHostPin } from '../config/types.ts';
+import { nothingTerminal } from '../conformance/index.ts';
+import type { TerminalPort } from '../plugin-api/index.ts';
 
 /** Pinned hosts' files and answers as a spec sets them, with every run and prune kept. */
 export class FakeTerminalHosts implements TerminalHostOps {
@@ -13,6 +15,15 @@ export class FakeTerminalHosts implements TerminalHostOps {
   /** Runs while a host is asked, as a change made by another process would. */
   whileServing: () => Promise<void> = async () => undefined;
   pruneError: Error | undefined;
+  /** The terminal each pinned host is, every one the same. */
+  terminal: TerminalPort = nothingTerminal().port;
+  /** The pins a port was made for. */
+  readonly ported: { readonly dir: string; readonly pin: TerminalHostPin }[] = [];
+
+  async port(dir: string, pin: TerminalHostPin): Promise<TerminalPort> {
+    this.ported.push({ dir, pin });
+    return this.terminal;
+  }
 
   async found(_pin: PinnedHost): Promise<FoundVersion> {
     return this.now;

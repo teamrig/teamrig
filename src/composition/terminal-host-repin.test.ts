@@ -165,6 +165,18 @@ describe('terminalHostOps.found', () => {
   });
 });
 
+describe('terminalHostOps.port', () => {
+  it("is the pinned host's terminal, run from its checked copy at each request and at none before", async () => {
+    const { root, dir, ops } = await place();
+    const pin = await install(root, '1.4.0', { 'host.mjs': capable(['1.0'], ['open', 'focus']) });
+    const port = await ops.port(dir, pin);
+    await assert.rejects(readdir(dir), 'no copy is made before a request');
+    const answer = await port.capabilities();
+    assert.deepEqual('requests' in answer ? answer.requests : answer, ['open', 'focus']);
+    assert.deepEqual((await readdir(dir)).sort(), [pin.sha256, `${pin.sha256}.json`]);
+  });
+});
+
 describe('terminalHostOps.serves', () => {
   it('copies the pinned files to the folder of copies, runs the copy and tells what it serves', async () => {
     const { root, dir, ops } = await place();

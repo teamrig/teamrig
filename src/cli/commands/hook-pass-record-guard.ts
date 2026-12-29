@@ -5,6 +5,7 @@ import { deliveryWritePlacesOf } from '../../delivery/write-places.ts';
 import { handoverWriteGuardReply } from '../../hooks/handover-write-guard.ts';
 import { passRecordGuardReply } from '../../hooks/pass-record-guard.ts';
 import { stateWriteGuardReply, writesAFile } from '../../hooks/state-write-guard.ts';
+import { hostPanesWritePlacesOf } from '../../open/host-panes-places.ts';
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import { fileRoutesOf } from '../host.ts';
 import { openKit, type Kit } from '../kit.ts';
@@ -33,7 +34,7 @@ async function guardedTeamsOf(runtime: CliRuntime, kit: Kit | undefined): Promis
 
 /**
  * The state write guard's reply for the tab's own team: a refusal of a file tool writing one of the delivery queue's own
- * files or a file of the team's chat folder (#2806); none when it lets the call go. The queue's places come from the
+ * files, a file of the team's chat folder (#2806) or its record of host panes; none when it lets the call go. The queue's places come from the
  * team's delivery config, its defaults when the config did not load, so a broken config is no way around it; a team
  * whose folders could not be opened has no places to guard.
  */
@@ -42,7 +43,7 @@ function ownStateWriteGuardReplyOf(guard: GuardLoad | undefined, event: HookEven
     return undefined;
   }
   const delivery = guard.load?.status === 'loaded' ? guard.load.config.delivery : { queue: {} };
-  return stateWriteGuardReply(event, deliveryWritePlacesOf(delivery, guard.kit.paths), chatWritePlacesOf(guard.kit.paths));
+  return stateWriteGuardReply(event, deliveryWritePlacesOf(delivery, guard.kit.paths), chatWritePlacesOf(guard.kit.paths), hostPanesWritePlacesOf(guard.kit.paths));
 }
 
 /**
@@ -67,8 +68,8 @@ async function handoverWriteGuardReplyOf(runtime: CliRuntime, kit: Kit | undefin
 /**
  * The pass record guard's reply, as `hook pass-record-guard` and its member of `hook guards` both give it: a refusal
  * of a session's own write of a tree's pass record, else of a file tool's write of the delivery queue's own files or of
- * a team's chat folder (#2806), whose outbox speaks as that team's lead, else of a file tool's write of a handover not
- * the tab's own. Only a file tool's call opens the team configs. The tab's own team is answered before any other team
+ * a team's chat folder (#2806), whose outbox speaks as that team's lead, or its record of host panes, whose panes
+ * teamrig closes, else of a file tool's write of a handover not the tab's own. Only a file tool's call opens the team configs. The tab's own team is answered before any other team
  * is opened, so another team that cannot be opened never takes its refusal away.
  */
 export async function passRecordGuardReplyOf(runtime: CliRuntime, event: HookEvent, guard: () => Promise<GuardLoad | undefined>): Promise<HookReply | undefined> {
@@ -82,14 +83,14 @@ export async function passRecordGuardReplyOf(runtime: CliRuntime, event: HookEve
     return own;
   }
   const teams = await guardedTeamsOf(runtime, load?.kit);
-  const chats = teams.map(({ paths }) => chatWritePlacesOf(paths));
-  return stateWriteGuardReply(event, ...chats) ?? (await handoverWriteGuardReplyOf(runtime, load?.kit, teams, event));
+  const places = teams.flatMap(({ paths }) => [chatWritePlacesOf(paths), hostPanesWritePlacesOf(paths)]);
+  return stateWriteGuardReply(event, ...places) ?? (await handoverWriteGuardReplyOf(runtime, load?.kit, teams, event));
 }
 
 /**
  * PreToolUse on Bash, PowerShell and the file-writing tools: refuses a session's own write of a tree's pass record,
- * a file tool's write of the delivery queue's own files or of a team's chat folder (#2806), files only teamrig's
- * tools write, and a file tool's write of a handover not the tab's own. The state and handover checks ride this
+ * a file tool's write of the delivery queue's own files, of a team's chat folder (#2806) or of its record of host
+ * panes, files only teamrig's tools write, and a file tool's write of a handover not the tab's own. The state and handover checks ride this
  * hook, already on the file tools, so an edit starts no extra hook process; only a file tool's call opens the team
  * configs.
  */

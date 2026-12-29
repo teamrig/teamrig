@@ -39,8 +39,9 @@ export const OWNER_GATED_KEYS: readonly (readonly string[])[] = [
   ['guards'],
   // The sandbox and approval a session's next start runs under: a session that could change them could loosen its own (T6012).
   ['open', 'restriction'],
-  // Which outside programs teamrig runs as terminal hosts.
+  // Which outside programs teamrig runs as terminal hosts, and which of them the team's sessions open in.
   ['terminalHosts'],
+  ['open', 'terminalHost'],
   // Which keys prove the owner's own acts, and how: a session that could change them could sign as the owner (T4758).
   ['owner', 'proof'],
   // Whether a class past its share of the week may borrow the share the others leave: it decides which class starts.
