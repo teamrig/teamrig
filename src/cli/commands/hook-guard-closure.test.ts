@@ -36,7 +36,8 @@ const NODE_MAIN_CEILING = 190;
 
 /**
  * The modules of the ports node-main.ts loads at their first call (composition/node-deferred-ports.ts, and serve's
- * through cli/on-use-ports.ts), never at its start.
+ * through cli/on-use-ports.ts), and the check of a chat port composition/chat-ports.ts loads as it builds one, never at
+ * its start.
  */
 const DEFERRED_PORT_MODULES = [
   'deploy/hooks.ts',
@@ -55,6 +56,8 @@ const DEFERRED_PORT_MODULES = [
   'exec/runtime-pin.ts',
   'owner-proof/system.ts',
   'serve/node-ports.ts',
+  'outside-text/held-chat.ts',
+  'outside-text/held-port.ts',
 ];
 
 /**
