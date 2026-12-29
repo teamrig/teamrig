@@ -4,6 +4,7 @@ import { targetText, type Assignees, type Comments, type HostAccess, type IssueT
 import type { HostIssue, ReadComment } from '../../issues/issue.ts';
 import { STATUS_LABELS } from '../../issues/status-push.ts';
 import { labelIssue } from '../../issues/write.ts';
+import type { PostGate } from '../../outside-text/post-gate.ts';
 import { fileLockOf } from '../file-locks.ts';
 import type { Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
@@ -30,6 +31,8 @@ export const RELEASE_REPLY = `This claim ran ${CLAIM_DAYS} days with no linked p
 export interface ClaimVia {
   readonly host: HostAccess & Comments & Assignees & Labels;
   readonly labelFiles: LabelFiles;
+  /** What a label the swap makes passes first. */
+  readonly gate: PostGate;
 }
 
 /** One claim pass: what to write through, the issues of each repository read this run, and when the run started. */
@@ -193,7 +196,7 @@ async function endClaim(via: ClaimVia, claim: Claim, labels: readonly string[], 
  */
 async function swapStatus(via: ClaimVia, target: IssueTarget, labels: readonly string[], swap: { readonly from: string; readonly to: string }, say: (line: string) => void): Promise<void> {
   if (labels.includes(via.host.labelName(swap.from))) {
-    await labelIssue(via.host, via.labelFiles, { target, add: [swap.to], remove: [swap.from] }, say);
+    await labelIssue(via.host, via.labelFiles, via.gate, { target, add: [swap.to], remove: [swap.from] }, say);
   }
 }
 

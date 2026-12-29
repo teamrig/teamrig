@@ -412,6 +412,17 @@ describe('teamrig issue label', () => {
     assert.ok(gh.ran.some((request) => isLabelAdd(request.args)));
   });
 
+  it("makes no label whose description in the repository's file holds an unseen character, and sends no write (T7902)", async () => {
+    const description = `Area:${String.fromCodePoint(0x200b)} the teamrig command line`;
+    const gh = holding(7).hasLabels('acme/web', ['p1']).holdsLabelFile('acme/web', JSON.stringify({ labels: [{ name: 'area:cli', color: '1d76db', description }] }));
+    const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'label', 'acme/web#7', '--add', 'area:cli'], { ...AS_LEAD, gh });
+    assert.equal(result.code, EXIT.failed, result.stdout.join('\n'));
+    assert.match(result.stdout.at(-1) ?? '', /^FAILED acme\/web#7: the description of the label "area:cli" holds characters that are not drawn.*; nothing was changed$/u);
+    assert.ok(!gh.ran.some((request) => request.args.includes('repos/acme/web/labels') || isLabelAdd(request.args)), JSON.stringify(gh.ran));
+  });
+
   it("makes a missing label the team config's github.areaOwners names, in the area look, then adds it (T4053)", async () => {
     const team: JsonRecord = { ...TEAM, github: { repos: ['acme/web'], areaOwners: { 'Area:Pane': 'lead' } } };
     const gh = holding(7).hasLabels('acme/web', ['p1']);

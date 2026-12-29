@@ -1,11 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FAKE_VIEWER, FakeIssueHost } from '../testing/fake-issue-host.ts';
+import { openPostGate } from '../testing/open-post-gate.ts';
 import { codeHostOnly, trackerOnly } from '../testing/split-hosts.ts';
 import { areaLabelSpec } from './managed-labels.ts';
 import { editIssueBody, editPostedComment, labelIssue, type CommentEditEnd, reopenIssue, transferIssue, writeIssue, type IssueWrite, type LabelWrite, type TransferEnd } from './write.ts';
 
 const TARGET = { repo: 'acme/web', number: 7 };
+const ZERO_WIDTH_SPACE = String.fromCodePoint(0x200b);
 
 /** Runs `write` on `host`, giving whether every step was done and the lines it said. */
 async function run(host: FakeIssueHost, write: IssueWrite): Promise<{ done: boolean; lines: string[] }> {
@@ -20,7 +22,7 @@ async function run(host: FakeIssueHost, write: IssueWrite): Promise<{ done: bool
  */
 async function label(host: FakeIssueHost, write: Omit<LabelWrite, 'target'>): Promise<{ done: boolean; lines: string[] }> {
   const lines: string[] = [];
-  const done = await labelIssue(host, host, { target: TARGET, ...write }, (line) => lines.push(line));
+  const done = await labelIssue(host, host, openPostGate(), { target: TARGET, ...write }, (line) => lines.push(line));
   return { done, lines };
 }
 
@@ -380,6 +382,33 @@ describe('labelIssue', () => {
     assert.deepEqual(broken.calls, []);
   });
 
+  it('makes no label its file gives an unseen character, in the name or the description, and changes nothing (T7902)', async () => {
+    const area = { name: 'area:cli', color: '1d76db', description: 'Area: the command line' };
+    const hiddenName = { ...area, name: `area:${ZERO_WIDTH_SPACE}cli` };
+    const hiddenText = { ...area, description: `Area:${ZERO_WIDTH_SPACE} the command line` };
+    for (const [spec, reason] of [
+      [hiddenName, /^FAILED acme\/web#7: the label "area:.+cli" holds characters that are not drawn.*; nothing was changed$/u],
+      [hiddenText, /^FAILED acme\/web#7: the description of the label "area:cli" holds characters that are not drawn.*; nothing was changed$/u],
+    ] as const) {
+      // A label that could be made comes first: it is not made either.
+      const host = new FakeIssueHost().holdsLabelFile('acme/web', { kind: 'read', labels: [spec] });
+      const { done, lines } = await label(host, { add: ['design', spec.name], remove: ['p2'] });
+      assert.equal(done, false);
+      assert.match(lines.slice(1).join('\n'), reason);
+      assert.deepEqual(host.calls, []);
+    }
+  });
+
+  it('still adds and takes off a label the repository has whose name holds an unseen character (T7902)', async () => {
+    const [kept, old] = [`area:${ZERO_WIDTH_SPACE}cli`, `old${ZERO_WIDTH_SPACE}`];
+    const host = new FakeIssueHost().hasLabels(kept, old);
+    assert.equal((await label(host, { add: [kept], remove: [old] })).done, true);
+    assert.deepEqual(host.calls, [
+      { kind: 'label-add', target: TARGET, labels: [kept] },
+      { kind: 'label-remove', target: TARGET, label: old },
+    ]);
+  });
+
   it('changes nothing when a label to add is not one of the repository, or its read fails', async () => {
     const typo = new FakeIssueHost().hasLabels('p1');
     assert.deepEqual(await label(typo, { add: ['p1', 'tpye: bug'], remove: ['p2'] }), {
@@ -437,7 +466,7 @@ describe('labelIssue', () => {
     const tracker = new FakeIssueHost();
     const code = new FakeIssueHost().holdsLabelFile('acme/web', { kind: 'read', labels: [area] });
     const lines: string[] = [];
-    const done = await labelIssue(trackerOnly(tracker), codeHostOnly(code), { target: TARGET, add: ['area:cli'], remove: [] }, (line) => lines.push(line));
+    const done = await labelIssue(trackerOnly(tracker), codeHostOnly(code), openPostGate(), { target: TARGET, add: ['area:cli'], remove: [] }, (line) => lines.push(line));
     assert.deepEqual([done, lines], [true, ['ACCESS acme: writes as the test', 'MADE acme/web: the label "area:cli", as its .github/labels.json names it', 'LABELED acme/web#7: "area:cli"']]);
     assert.deepEqual([tracker.labelFileReads, code.labelFileReads], [[], ['acme/web']]);
     assert.deepEqual(tracker.calls, [

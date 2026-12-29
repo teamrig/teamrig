@@ -1,8 +1,10 @@
 import { KIT_NAME } from '../core/home.ts';
 import { lengthOf, sameText } from '../outside-text/outside-text.ts';
+import type { PostGate } from '../outside-text/post-gate.ts';
 import { targetText, type Assignees, type CloseReason, type CommentEditable, type Comments, type HostAccess, type IssueStore, type IssueTarget, type LabelFiles, type Labels, type Reopenable, type Transferable } from './host.ts';
 import type { HostLabelFile, LabelNaming, LabelSpec } from './host.ts';
 import { LABEL_FILE } from './label-file.ts';
+import { labelPostRefusal } from './label-post.ts';
 import { areaLabelSpec, MANAGED_LABEL_SPECS, specHeldAs } from './managed-labels.ts';
 
 /**
@@ -177,9 +179,10 @@ async function missingLabel(repo: string, label: string, from: LabelSources, lab
  * teamrig makes, or one its label file or the team's github.areaOwners names (made first), so a typo never makes a
  * new label; the first failure stops it, and a failure after a write says what was done. True when every step was done.
  * The label file is a file of the repository, so it is read through `files`, the code host, which may be another host
- * than the tracker.
+ * than the tracker. A label to make passes `gate` before any write; one the repository has is added and taken off
+ * whatever its name holds.
  */
-export async function labelIssue(host: HostAccess & Labels, files: LabelFiles, write: LabelWrite, say: (line: string) => void): Promise<boolean> {
+export async function labelIssue(host: HostAccess & Labels, files: LabelFiles, gate: PostGate, write: LabelWrite, say: (line: string) => void): Promise<boolean> {
   const shown = targetText(write.target);
   const reach = await host.reach(write.target.repo, 'write');
   if (reach.kind === 'unreachable') {
@@ -199,7 +202,8 @@ export async function labelIssue(host: HostAccess & Labels, files: LabelFiles, w
     if (found.kind === 'found') {
       continue;
     }
-    const make = found.kind === 'failed' ? found.reason : await missingLabel(write.target.repo, label, from, labelName);
+    const named = found.kind === 'failed' ? found.reason : await missingLabel(write.target.repo, label, from, labelName);
+    const make = typeof named === 'string' ? named : (labelPostRefusal(named.label, gate) ?? named);
     if (typeof make === 'string') {
       say(`FAILED ${shown}: ${make}; nothing was changed`);
       return false;

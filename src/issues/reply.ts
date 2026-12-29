@@ -154,7 +154,7 @@ export async function sendReply(host: IssueStore & Comments & Labels & Assignees
       return failed(planned.reason);
     }
     if (planned.plan.changes.length > 0) {
-      const pushed = await applyPush(host, planned.plan, say);
+      const pushed = await applyPush(host, gate, planned.plan, say);
       // A held change adds a label the repository lacks; the status labels are made, so only a person's edit gets here.
       if (pushed.failed !== undefined || pushed.held > 0) {
         return failed(pushed.failed ?? `its status label is missing from ${target.repo}`);

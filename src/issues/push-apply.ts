@@ -1,4 +1,6 @@
+import type { PostGate } from '../outside-text/post-gate.ts';
 import { targetText, type Assignees, type IssueStore, type Labels } from './host.ts';
+import { labelPostRefusal } from './label-post.ts';
 import { specHeldAs } from './managed-labels.ts';
 import { changeLine, changeWrites, STATUS_LABEL_SPECS, type IssueChange, type PushPlan } from './status-push.ts';
 import type { LabelSpec } from './host.ts';
@@ -18,27 +20,37 @@ export interface PushOutcome {
  * once every read passed and before any change (a new repository has none, and its changes would wait for a person to
  * make them), MISSING for another label it lacks (its changes are held, as adding it would make a label the push does
  * not own), FAILED with the reason. The plan names each label as the tracker holds it (planPush), so a status label
- * is known, and made, by that name. Each label the plan adds is read once before any write. Each login it assigns was
- * read when it was planned (push-assignees.ts planAssigned), so it goes out as it is. A made label counts as a write, on
- * top of the plan's: at most four, once for a repository. The first failed write or read stops the repository: the
- * plan is drawn again from the issues as they are on the next run, so nothing is kept to resend and a half-sent change
- * is finished then.
+ * is known, and made, by that name. Each label the plan adds is read once before any write, and one to make passes
+ * `gate` there. Each login it assigns was read when it was planned (push-assignees.ts planAssigned), so it goes out as
+ * it is. A made label counts as a write, on top of the plan's: at most four, once for a repository. The first failed
+ * write or read stops the repository: the plan is drawn again from the issues as they are on the next run, so nothing
+ * is kept to resend and a half-sent change is finished then.
  */
-export async function applyPush(host: Labels & Assignees & IssueStore, plan: PushPlan, say: (line: string) => void): Promise<PushOutcome> {
+export async function applyPush(host: Labels & Assignees & IssueStore, gate: PostGate, plan: PushPlan, say: (line: string) => void): Promise<PushOutcome> {
   const missing = new Set<string>();
   const toMake: LabelSpec[] = [];
+  const nothingWritten = (reason: string): PushOutcome => {
+    say(`FAILED ${plan.repo}: ${reason}; nothing was written`);
+    return { sent: 0, writes: 0, held: 0, failed: reason };
+  };
   for (const label of new Set(plan.changes.flatMap((change) => change.add))) {
     const found = await host.labelExists(plan.repo, label);
     if (found.kind === 'failed') {
-      say(`FAILED ${plan.repo}: ${found.reason}; nothing was written`);
-      return { sent: 0, writes: 0, held: 0, failed: found.reason };
+      return nothingWritten(found.reason);
+    }
+    if (found.kind === 'found') {
+      continue;
     }
     const own = specHeldAs(STATUS_LABEL_SPECS, label, (name) => host.labelName(name));
-    if (found.kind === 'missing' && own !== undefined) {
-      toMake.push(own);
-    } else if (found.kind === 'missing') {
+    if (own === undefined) {
       missing.add(label);
+      continue;
     }
+    const refusal = labelPostRefusal(own, gate);
+    if (refusal !== undefined) {
+      return nothingWritten(refusal);
+    }
+    toMake.push(own);
   }
   let writes = 0;
   for (const label of toMake) {

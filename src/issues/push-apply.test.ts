@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeIssueHost } from '../testing/fake-issue-host.ts';
+import { openPostGate } from '../testing/open-post-gate.ts';
 import { trackerOnly } from '../testing/split-hosts.ts';
 import { applyPush } from './push-apply.ts';
 import { STATUS_LABEL_SPECS, type IssueChange, type PushPlan } from './status-push.ts';
@@ -20,7 +21,7 @@ function plan(...changes: IssueChange[]): PushPlan {
 /** Runs the push and gives its outcome with the lines it said. */
 async function push(host: FakeIssueHost, pushed: PushPlan): Promise<{ outcome: Awaited<ReturnType<typeof applyPush>>; lines: string[] }> {
   const lines: string[] = [];
-  const outcome = await applyPush(host, pushed, (line) => lines.push(line));
+  const outcome = await applyPush(host, openPostGate(), pushed, (line) => lines.push(line));
   return { outcome, lines };
 }
 
@@ -140,11 +141,21 @@ describe('applyPush', () => {
     assert.deepEqual(closed.outcome, { sent: 0, writes: 0, held: 0, failed: 'HTTP 410' });
   });
 
+  it('writes nothing when the gate refuses a status label under the name the tracker gives it (T7902)', async () => {
+    const hidden = (name: string): string => `${name}${String.fromCodePoint(0x200b)}`;
+    const host = new FakeIssueHost().namesLabels(hidden);
+    const { outcome, lines } = await push(host, plan(change(8, { assign: ['octocat'] }), change(7, { add: [hidden('status:in progress')] })));
+    assert.match(outcome.failed ?? '', /^the label "status:in progress.+" holds characters that are not drawn/u);
+    assert.deepEqual({ ...outcome, failed: undefined }, { sent: 0, writes: 0, held: 0, failed: undefined });
+    assert.deepEqual(lines, [`FAILED acme/web: ${outcome.failed ?? ''}; nothing was written`]);
+    assert.deepEqual(host.calls, []);
+  });
+
   it('sends labels, an assign and a close with a tracker that is no code host (T4619)', async () => {
     const host = new FakeIssueHost().hasLabels('status:in progress');
     const lines: string[] = [];
     const pushed = plan(change(7, { add: ['status:in progress'], assign: ['octocat'] }), change(9, { status: 'dropped', close: 'not-planned' }));
-    const outcome = await applyPush(trackerOnly(host), pushed, (line) => lines.push(line));
+    const outcome = await applyPush(trackerOnly(host), openPostGate(), pushed, (line) => lines.push(line));
     assert.deepEqual(outcome, { sent: 2, writes: 3, held: 0, failed: undefined });
     assert.deepEqual(
       host.calls.map((call) => call.kind),

@@ -5,6 +5,7 @@ import { CLAIM_DAYS, formatClaims } from '../../issues/claim.ts';
 import { CliHarness, TEAM_HOME } from '../../testing/cli-harness.ts';
 import { FakeIssueHost } from '../../testing/fake-issue-host.ts';
 import { testHostIssue } from '../../testing/host-issue.ts';
+import { openPostGate } from '../../testing/open-post-gate.ts';
 import { openTeamKit, requireConfig } from '../kit.ts';
 import { claimWrites, recordClaims, RELEASE_REPLY } from './issue-claim.ts';
 
@@ -26,6 +27,7 @@ describe('recordClaims on a tracker that holds a label under another name (T4754
     const outcome = await recordClaims(runtime, kit, config, {
       host,
       labelFiles: host,
+      gate: openPostGate(),
       read: new Map([[REPO, [testHostIssue(8, { assignees: ['ada'], labels: ['STATUS:CLAIMED'] })]]]),
       started: now,
       writes: 10,

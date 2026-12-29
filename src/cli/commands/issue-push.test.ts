@@ -5,6 +5,7 @@ import { SESSION_PUSH } from '../../issues/status-push.ts';
 import { outsideText } from '../../outside-text/outside-text.ts';
 import { FAKE_VIEWER, FakeIssueHost } from '../../testing/fake-issue-host.ts';
 import { testHostIssue } from '../../testing/host-issue.ts';
+import { openPostGate } from '../../testing/open-post-gate.ts';
 import { codeHostOnly, trackerOnly } from '../../testing/split-hosts.ts';
 import { testTask } from '../../testing/task.ts';
 import { pushRepos, type PushRun } from './issue-push.ts';
@@ -43,6 +44,7 @@ function runOn(tracker: FakeIssueHost, code: FakeIssueHost): PushRun {
   return {
     host: trackerOnly(tracker),
     pulls: codeHostOnly(code),
+    gate: openPostGate(),
     repos: [REPO],
     since: '2030-01-01',
     tasks: () => Promise.resolve([testTask({ id: 'T9', ref: 'gh:acme/web#9', status: 'in-progress' })]),

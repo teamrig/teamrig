@@ -382,7 +382,7 @@ export async function issueLabel(args: ParsedArgs, runtime: CliRuntime): Promise
       say(`FAILED ${targetText(target)}: ${agreed.reason}; nothing was changed`);
       return EXIT.failed;
     }
-    return (await labelIssue(hosts.tracker, hosts.codeHost, { target, add, remove, areaLabels }, say)) ? EXIT.ok : EXIT.failed;
+    return (await labelIssue(hosts.tracker, hosts.codeHost, postGateOf(checked), { target, add, remove, areaLabels }, say)) ? EXIT.ok : EXIT.failed;
   });
 }
 

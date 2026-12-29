@@ -14,9 +14,10 @@ import { hasUnseenCharacters } from './unseen.ts';
 /**
  * What a text is posted as, which decides what it may say. `comment`: a part of a conversation. `issue`: the title or
  * the body of an issue. `note`: the body of a pull request, whose commits and test names carry task ids already.
- * `subject`: a commit's or a pull request's title. `label`: a label's name.
+ * `subject`: a commit's or a pull request's title. `label`: a label's name. `label-description`: the line describing a
+ * label, which may be empty.
  */
-export type PostKind = 'comment' | 'issue' | 'note' | 'subject' | 'label';
+export type PostKind = 'comment' | 'issue' | 'note' | 'subject' | 'label' | 'label-description';
 
 export interface Post {
   /** What a refusal calls the text: the flag or the file that gave it. */
@@ -64,15 +65,23 @@ const RULES: Readonly<Record<PostKind, readonly Rule[]>> = {
   issue: [lengthRefusal, isPrivate, taskIdRefusal, inBody, ownerWord, unseen, withheld],
   note: [lengthRefusal, isPrivate, inBody, ownerWord, unseen, withheld],
   subject: [isPrivate, unseen],
-  label: [label, unseen],
+  // The rule of label names quotes the name as it is, so a name with an unseen character is told by the other rule.
+  label: [unseen, label],
+  'label-description': [unseen],
 };
+
+/**
+ * The kinds whose byte order mark stays, and so is refused: a label is added by the name it was asked for, so one made
+ * without the mark would be another label.
+ */
+const KEPT_WHOLE: ReadonlySet<PostKind> = new Set<PostKind>(['label', 'label-description']);
 
 /** The kinds that describe the product, so a role phrase in one is told to its writer and not refused. */
 const NOTED: ReadonlySet<PostKind> = new Set<PostKind>(['issue', 'note']);
 
 export function postGate(checks: PostChecks): PostGate {
   return ({ subject, kind, text: written }) => {
-    const text = withoutByteOrderMark(written);
+    const text = KEPT_WHOLE.has(kind) ? written : withoutByteOrderMark(written);
     for (const rule of RULES[kind]) {
       const reason = rule(subject, text, checks);
       if (reason !== undefined) {

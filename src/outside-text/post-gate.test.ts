@@ -6,7 +6,7 @@ import { publicWordsOf } from '../public-text/words.ts';
 import { postGate, type Gated, type PostKind } from './post-gate.ts';
 import { openPostText } from './post-text.ts';
 
-const KINDS: readonly PostKind[] = ['comment', 'issue', 'note', 'subject', 'label'];
+const KINDS: readonly PostKind[] = ['comment', 'issue', 'note', 'subject', 'label', 'label-description'];
 const ZERO_WIDTH_SPACE = String.fromCodePoint(0x200b);
 const BYTE_ORDER_MARK = String.fromCodePoint(0xfeff);
 
@@ -82,6 +82,16 @@ describe('postGate', () => {
     assert.ok(gated.kind === 'post');
     assert.equal(openPostText(gated.text), 'Fixed.');
     assert.match(told(gate({ subject: '--text', kind: 'comment', text: `Fix${BYTE_ORDER_MARK}ed.` })), /not drawn/u);
+  });
+
+  it('refuses the byte order mark on a label, as one made without it would be another label', () => {
+    for (const kind of ['label', 'label-description'] as const) {
+      assert.match(told(gate({ subject: '--label', kind, text: `${BYTE_ORDER_MARK}bug` })), /^--label holds characters that are not drawn/u, kind);
+    }
+  });
+
+  it('takes a label with no description', () => {
+    assert.equal(told(gate({ subject: '--label', kind: 'label-description', text: '' })), 'post');
   });
 
   it('gives the refusal a command gave before for a text with several faults', () => {
