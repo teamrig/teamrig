@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { toJsonlLine } from '../core/jsonl.ts';
+import { isRecord } from '../core/guards.ts';
+import { parseJsonl, toJsonlLine } from '../core/jsonl.ts';
 import { MS_PER_DAY } from '../core/time.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { rotateRegister } from '../testing/rotation.ts';
@@ -11,6 +12,7 @@ import { compactRegister, isRetirable, RETAIN_DAYS } from './compaction.ts';
 import { cutOf, cutTask, holdsDescription } from './description-cut.ts';
 import { EVENT_VERSION } from './events.ts';
 import { assemble, layoutPaths, readHistory, readSnapshotText, readWorkingSet } from './layout.ts';
+import { SHORT_TASK_LINES_LAYOUT_VERSION } from './marker.ts';
 import { TASK_STATUSES } from './model.ts';
 import { readEvents, readRegister, type RegisterSnapshot } from './snapshot.ts';
 import { TimeZone } from '../core/zone.ts';
@@ -278,6 +280,19 @@ describe('compactRegister', () => {
     const assembled = assemble({ base: read, segments: [], skipped: undefined }, [], readEvents(''));
     assert.deepEqual(assembled.state.tasks, recent.state.tasks, 'read back, it folds as the whole log does');
     assert.deepEqual(assembled.window, { from: day(26), tasks: read.tasks });
+  });
+
+  it('writes the layout of short task lines, which leave out each fold field at its default (T7882)', () => {
+    const update = toJsonlLine({ v: EVENT_VERSION, type: 'status', id: 'T4', at: day(15), by: 'alpha', status: 'in-progress', note: 'begun', evidence: null, skill: null });
+    const whole = readRegister(create('T3', 14, null) + create('T4', 14, null) + update);
+    const compaction = compactRegister(whole, { covered: 1, now, zone: TimeZone.UTC, retainDays: 8, keep: new Set() });
+    const { records } = parseJsonl(compaction.text);
+    assert.deepEqual(records.map((line) => line.version), [SHORT_TASK_LINES_LAYOUT_VERSION, SHORT_TASK_LINES_LAYOUT_VERSION, SHORT_TASK_LINES_LAYOUT_VERSION]);
+    const held = records.slice(1).map(({ record }) => ['waits', 'approvals', 'note'].map((key) => isRecord(record['task']) && Object.hasOwn(record['task'], key)));
+    assert.deepEqual(held, [[false, false, false], [false, false, true]], 'only the note that was given is written');
+    const read = readSnapshotText(compaction.text);
+    assert.ok(read.kind === 'usable');
+    assert.deepEqual(read.tasks, whole.state.tasks, 'read back, each task is as it was');
   });
 
   const described = (id: string, n: number, description: string): string =>

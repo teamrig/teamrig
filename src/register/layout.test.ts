@@ -135,7 +135,7 @@ describe('readSnapshotText', () => {
   });
 
   it('reads the task lines of a layout 5 snapshot apart from its events (T4076)', () => {
-    const read = usable(readSnapshotText(snapshotText({ tasks: 2 }, taskLine('T1', 7), create('T2', 19), taskLine('T3', 7))));
+    const read = usable(readSnapshotText(snapshotText({ v: TASK_LINES_LAYOUT_VERSION, tasks: 2 }, taskLine('T1', 7), create('T2', 19), taskLine('T3', 7))));
     assert.deepEqual([...read.tasks.keys()], ['T1', 'T3']);
     assert.deepEqual(read.tasks.get('T1'), lined('T1', 7));
     assert.deepEqual(read.read.events.map((event) => event.id), ['T2']);
@@ -145,22 +145,22 @@ describe('readSnapshotText', () => {
   it('reads a snapshot written before 0.508.0, its task lines holding no inProgressMs, as usable (#2584)', () => {
     const { inProgressMs: _dropped, ...older } = lined('T1', 7);
     const line = toJsonlLine({ v: TASK_LINES_LAYOUT_VERSION, type: TASK_LINE_TYPE, task: older });
-    const read = usable(readSnapshotText(snapshotText({ tasks: 1, events: 0 }, line)));
+    const read = usable(readSnapshotText(snapshotText({ v: TASK_LINES_LAYOUT_VERSION, tasks: 1, events: 0 }, line)));
     assert.deepEqual(read.tasks.get('T1'), { ...lined('T1', 7), inProgressMs: 0 });
   });
 
   it('refuses a layout 5 snapshot with a damaged or repeated task line, or more or fewer than its header names (T4076)', () => {
     const torn = toJsonlLine({ v: TASK_LINES_LAYOUT_VERSION, type: TASK_LINE_TYPE, task: { ...lined('T1', 7), reparks: -1 } });
-    assert.match(reason(readSnapshotText(snapshotText({ tasks: 1, events: 0 }, torn))), /a task line is damaged \(T1: reparks is not a count\)/);
-    assert.match(reason(readSnapshotText(snapshotText({ tasks: 2, events: 0 }, taskLine('T1', 7), taskLine('T1', 8)))), /holds T1's task line twice/);
-    assert.match(reason(readSnapshotText(snapshotText({ tasks: 2, events: 0 }, taskLine('T1', 7)))), /holds 1 task line\(s\) where its header says 2/);
-    assert.match(reason(readSnapshotText(snapshotText({ tasks: 0, events: 0 }, taskLine('T1', 7)))), /holds 1 task line\(s\) where its header says 0/);
+    assert.match(reason(readSnapshotText(snapshotText({ v: TASK_LINES_LAYOUT_VERSION, tasks: 1, events: 0 }, torn))), /a task line is damaged \(T1: reparks is not a count\)/);
+    assert.match(reason(readSnapshotText(snapshotText({ v: TASK_LINES_LAYOUT_VERSION, tasks: 2, events: 0 }, taskLine('T1', 7), taskLine('T1', 8)))), /holds T1's task line twice/);
+    assert.match(reason(readSnapshotText(snapshotText({ v: TASK_LINES_LAYOUT_VERSION, tasks: 2, events: 0 }, taskLine('T1', 7)))), /holds 1 task line\(s\) where its header says 2/);
+    assert.match(reason(readSnapshotText(snapshotText({ v: TASK_LINES_LAYOUT_VERSION, tasks: 0, events: 0 }, taskLine('T1', 7)))), /holds 1 task line\(s\) where its header says 0/);
   });
 
   it('refuses a layout 5 header with no window or task count (T4076)', () => {
-    assert.match(reason(readSnapshotText(snapshotText({ windowFrom: undefined }))), /windowFrom undefined is not a time/);
-    assert.match(reason(readSnapshotText(snapshotText({ windowFrom: 'then' }))), /windowFrom "then" is not a time/);
-    assert.match(reason(readSnapshotText(snapshotText({ tasks: undefined }))), /tasks is not a count/);
+    assert.match(reason(readSnapshotText(snapshotText({ v: TASK_LINES_LAYOUT_VERSION, windowFrom: undefined }))), /windowFrom undefined is not a time/);
+    assert.match(reason(readSnapshotText(snapshotText({ v: TASK_LINES_LAYOUT_VERSION, windowFrom: 'then' }))), /windowFrom "then" is not a time/);
+    assert.match(reason(readSnapshotText(snapshotText({ v: TASK_LINES_LAYOUT_VERSION, tasks: undefined }))), /tasks is not a count/);
   });
 
   it('refuses a header from a newer teamrig, naming its version', () => {

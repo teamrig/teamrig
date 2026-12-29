@@ -13,7 +13,7 @@ import { compactRegister, RETAIN_DAYS } from './compaction.ts';
 import { cutOf, cutTask, holdsDescription } from './description-cut.ts';
 import { EVENT_VERSION } from './events.ts';
 import { layoutPaths, readHistory, readSnapshotText, readWorkingSet, snapshotHeaderRecord } from './layout.ts';
-import { markerRecord } from './marker.ts';
+import { markerRecord, TASK_LINES_LAYOUT_VERSION } from './marker.ts';
 import { OWN_NUMBERS } from './numbering.ts';
 import { RegisterPolicy } from './policy.ts';
 import { NO_GOAL_RECORDS, NOTHING_ELSEWHERE, Register, type SkillCatalog } from './register.ts';
@@ -21,6 +21,7 @@ import { applyRotation, AUTO_ROTATE_CHARS, planRotation, readBack, RotationRefus
 import { readEvents, readRegister } from './snapshot.ts';
 import { rotateRegister } from '../testing/rotation.ts';
 import { JsonlEventLog } from './store.ts';
+import { taskLineRecord } from './task-line.ts';
 
 const LOG = 'state/events.jsonl';
 const PATHS = layoutPaths(LOG);
@@ -229,9 +230,14 @@ describe('planRotation and applyRotation', () => {
   it('skip a snapshot whose task lines were written before the mark existed for the whole history, and write one with it (T4781)', async () => {
     const files = new MemoryFiles({ [LOG]: create('T1', 0) + create('T2', 2) });
     await rotate(files, 4);
-    const snapshot = files.get(PATHS.snapshot) ?? '';
-    assert.ok(snapshot.includes('"descriptionCut":null,'));
-    await files.write(PATHS.snapshot, snapshot.replaceAll('"descriptionCut":null,', ''));
+    const written = readSnapshotText(files.get(PATHS.snapshot));
+    assert.ok(written.kind === 'usable');
+    // Such a snapshot is of layout 5, whose lines hold every fold field; the mark is the one it lacks.
+    const taskLines = [...written.tasks.values()].map((task) => toJsonlLine(taskLineRecord(TASK_LINES_LAYOUT_VERSION, task)));
+    assert.ok(taskLines.every((line) => line.includes('"descriptionCut":null,')));
+    const header = toJsonlLine({ ...snapshotHeaderRecord(written.header), v: TASK_LINES_LAYOUT_VERSION });
+    const unmarked = taskLines.map((line) => line.replace('"descriptionCut":null,', ''));
+    await files.write(PATHS.snapshot, [header, ...unmarked, ...written.read.lines.map((line) => `${line}\n`)].join(''));
     const working = await readWorkingSet(files, PATHS);
     assert.deepEqual([...working.state.tasks.keys()], ['T1', 'T2'], 'a reader folds the history in its place');
     const plan = await rotate(files, 4);
