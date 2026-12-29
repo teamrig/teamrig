@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LoggedCommit } from './leftovers.ts';
-import { TEAMRIG_REGENERATION, planReplay, workPathspec, type ReplayPlan } from './regenerate.ts';
+import { TEAMRIG_REGENERATION, planReplay, workPathspec, type ReplayPlan, type ReplayReads } from './regenerate.ts';
 import { formatVersion } from './version-bump.ts';
 
 /*
@@ -24,13 +24,18 @@ function versionsAt(version: string, released = '0.0.5'): Readonly<Record<string
   return { [PLUGIN]: `{\n  "name": "teamrig",\n  "version": "${version}"\n}\n`, [KIT]: `export const KIT_VERSION = '${version}';\n`, [RELEASE]: `{\n  ".": "${released}"\n}\n` };
 }
 
+/** A commit's files by path; a Buffer stands for content that is not UTF-8. */
+type Files = Readonly<Record<string, string | Buffer>>;
+
 interface Change {
   /** The change's commits from the base, oldest first; the last is its head. */
   readonly commits: readonly LoggedCommit[];
   /** The version files at the change's head. */
-  readonly head: Readonly<Record<string, string>>;
+  readonly head: Files;
+  /** The version files at the base: 0.1.0 unless given. */
+  readonly base?: Files;
   /** What main's tip carries: 0.2.0 unless given. */
-  readonly tip?: Readonly<Record<string, string>>;
+  readonly tip?: Files;
   /** `git diff --unified=0` of the work from the base to the head. */
   readonly workDiff?: string;
 }
@@ -41,15 +46,15 @@ const messageOf = (sha: string): string => `the message of ${sha.slice(0, 7)}\n`
 /**
  * git in a repo where the change `BASE..head` sits on the base at 0.1.0; a call it does not expect throws. A commit
  * between the base and the head holds the base's version files, as no test's middle commit changes them; a file the
- * rev does not hold throws, as `git show` does.
+ * rev does not hold throws, as `git show` does. Its text is the bytes read as UTF-8, as the ship tool's git reads them.
  */
-function fakeGit(change: Change): { readonly git: (...args: string[]) => string; readonly head: string } {
+function fakeGit(change: Change): ReplayReads & { readonly head: string } {
   const head = change.commits.at(-1)?.sha ?? BASE;
-  const base = versionsAt('0.1.0');
-  const files: Readonly<Record<string, Readonly<Record<string, string>>>> = { [BASE]: base, [head]: change.head, [TIP]: change.tip ?? versionsAt('0.2.0') };
+  const base = change.base ?? versionsAt('0.1.0');
+  const files: Readonly<Record<string, Files>> = { [BASE]: base, [head]: change.head, [TIP]: change.tip ?? versionsAt('0.2.0') };
   const log = change.commits.map((logged) => `\0${[logged.sha, ...logged.parents].join(' ')}\n${logged.files.join('\n')}\n`).join('');
   const workDiff = ['diff', '--unified=0', '--no-color', '--no-ext-diff', '--no-renames', BASE, head, '--', ...workPathspec(TEAMRIG_REGENERATION)].join(' ');
-  const git = (...args: string[]): string => {
+  const answer = (args: readonly string[]): string | Buffer => {
     const key = args.join(' ');
     if (key === `log --reverse --format=%x00%H %P --name-only ${BASE}..${head}`) return log;
     if (key === workDiff) return change.workDiff ?? '';
@@ -57,17 +62,21 @@ function fakeGit(change: Change): { readonly git: (...args: string[]) => string;
     if (command === 'log' && first === '-1' && second === '--format=%B') return messageOf(third);
     if (command === 'show' && args.length === 2) {
       const at = first.indexOf(':');
-      const text = (files[first.slice(0, at)] ?? base)[first.slice(at + 1)];
-      if (text !== undefined) return text;
+      const content = (files[first.slice(0, at)] ?? base)[first.slice(at + 1)];
+      if (content !== undefined) return content;
     }
     throw new Error(`unexpected git ${key}`);
   };
-  return { git, head };
+  const gitBytes = (...args: string[]): Buffer => {
+    const content = answer(args);
+    return typeof content === 'string' ? Buffer.from(content, 'utf8') : content;
+  };
+  return { git: (...args) => gitBytes(...args).toString('utf8'), gitBytes, head };
 }
 
 const planOf = (change: Change): ReplayPlan | string => {
-  const { git, head } = fakeGit(change);
-  return planReplay(git, TEAMRIG_REGENERATION, BASE, head, TIP);
+  const { head, ...reads } = fakeGit(change);
+  return planReplay(reads, TEAMRIG_REGENERATION, BASE, head, TIP);
 };
 
 /** The plan with its versions written out, so a mismatch reads as text. */
@@ -120,6 +129,23 @@ test('a commit that raises the version and changes a version file beyond it is r
     planOf({ commits: [commit('1', ['src/a.ts']), commit('2', [PLUGIN, KIT], [shaOf('1')])], head: withRepository('0.1.1') }),
     `its commit ${shaOf('2').slice(0, 9)} changes the version files or the dist together with its work, so they cannot be made again apart`,
   );
+});
+
+/** The version files at `version`, with plugin.json naming an author whose last letter is the one byte `letter`. */
+function withAuthorByte(version: string, letter: number): Files {
+  const manifest = Buffer.concat([Buffer.from(`{\n  "version": "${version}",\n  "author": "Ren`), Buffer.from([letter]), Buffer.from('"\n}\n')]);
+  return { ...versionsAt(version), [PLUGIN]: manifest };
+}
+
+test('a version file whose edit is one byte outside UTF-8 is work, never dropped with the raise (T8325)', () => {
+  const edited = planOf({ commits: [commit('1', [PLUGIN])], base: withAuthorByte('0.1.0', 0xe8), head: withAuthorByte('0.1.0', 0xe9) });
+  assert.deepEqual(shown(edited), { work: [shaOf('1')], raise: null, follow: null, rebuild: false, edited: [PLUGIN] });
+
+  const raised = planOf({ commits: [commit('1', [PLUGIN, KIT])], base: withAuthorByte('0.1.0', 0xe8), head: withAuthorByte('0.1.1', 0xe9) });
+  assert.match(typeof raised === 'string' ? raised : 'a plan', /changes the version files or the dist together with its work/);
+
+  const same = planOf({ commits: [commit('1', [PLUGIN, KIT])], base: withAuthorByte('0.1.0', 0xe8), head: withAuthorByte('0.1.1', 0xe8) });
+  assert.deepEqual(shown(same), { work: [], raise: { kind: 'patch', set: '0.1.1', message: messageOf(shaOf('1')) }, follow: null, rebuild: false, edited: [] });
 });
 
 /** A work diff that adds `line` to docs/news.md, as `git diff --unified=0` prints it. */

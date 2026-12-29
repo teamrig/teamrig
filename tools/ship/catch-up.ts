@@ -26,7 +26,7 @@ import { mainMovedPast } from './sync.ts';
 export interface CatchUpDeps {
   /** Runs git in the repo dir and returns its trimmed stdout; throws when git fails. */
   git: (...args: string[]) => string;
-  /** Runs git in the repo dir and returns its stdout byte for byte, for the diffs `ownDiff` compares; throws when git fails. */
+  /** Runs git in the repo dir and returns its stdout byte for byte, for the diffs and version files compared; throws when git fails. */
   gitBytes: (...args: string[]) => Buffer;
   log: (line: string) => void;
   /** Writes a file of the repo dir, by its path in the repo (regenerate.ts). */
@@ -98,7 +98,7 @@ export function catchUp(deps: CatchUpDeps, request: CatchUpRequest): CatchUp {
     log(`${head} is stacked on a parent main holds already (${stacked.landed.map((commit) => commit.slice(0, 9)).join(', ')}): its own commits after ${base.slice(0, 9)} are caught up`);
   }
   const regeneration = regenerationFor(request.regenerated);
-  const plan = regeneration === null ? null : planReplay(git, regeneration, base, sha, tip);
+  const plan = regeneration === null ? null : planReplay(deps, regeneration, base, sha, tip);
   if (typeof plan === 'string') return refuse(`${plan}: ${WITH_PLAN}`);
   const caught = regeneration === null || plan === null ? rebase(deps, request, base, sha, stacked.kind === 'parent') : replay(deps, regeneration, plan, { base, sha, tip });
   if (caught.kind === 'refused') return refuse(caught.why);
@@ -194,7 +194,7 @@ function replay(deps: CatchUpDeps, regeneration: Regeneration, plan: ReplayPlan,
   }
   if (ownDiff(gitBytes, at.tip, git('rev-parse', 'HEAD'), pathspec) !== own) return giveUp(`its work diff changes when replayed onto that tip: rebase it by hand, check it, ${WITH_PLAN}`);
   // workPathspec leaves the version files out, so work in one (T5869) is held equal outside the version the raise sets.
-  const changed = plan.edited.find((file) => maskedAt(git, 'HEAD', file) !== maskedAt(git, at.sha, file));
+  const changed = plan.edited.find((file) => maskedAt(gitBytes, 'HEAD', file) !== maskedAt(gitBytes, at.sha, file));
   if (changed !== undefined) return giveUp(`its work in ${changed.path} reads otherwise when replayed onto that tip: rebase it by hand, check it, ${WITH_PLAN}`);
   try {
     return { kind: 'caught', done: regenerate(deps, regeneration, plan, at.tip), undo };
