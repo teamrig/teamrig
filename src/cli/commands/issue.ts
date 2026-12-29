@@ -21,10 +21,11 @@ import { StaleGuardTracker } from '../../issues/stale-guard.ts';
 import { holderOf } from '../../issues/status-push.ts';
 import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
 import { textReadingOf } from '../../composition/outside-reader.ts';
-import { labelRefusal, postRefusal } from '../../issues/post-refusal.ts';
+import { labelRefusal } from '../../issues/post-refusal.ts';
 import { editIssueBody, editPostedComment, labelIssue, reopenIssue, transferIssue, writeIssue, type IssueWrite, type ReopenWrite } from '../../issues/write.ts';
 import { shownLine } from '../../outside-text/gateway.ts';
 import { lengthOf } from '../../outside-text/outside-text.ts';
+import type { Post } from '../../outside-text/post-gate.ts';
 import type { Task } from '../../register/fold.ts';
 import { publicIssueText, replacedRefNote } from '../../sync/migrate.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
@@ -35,7 +36,7 @@ import type { Hosts } from '../issue-hosts.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { reportRotation, set } from './register.ts';
 import { openTeam } from './register-team.ts';
-import { checkedRepo, hostsAfter, wordsRefusal, type CheckedRepo, type Posted } from './team-repo.ts';
+import { checkedRepo, hostsAfter, type CheckedRepo } from './team-repo.ts';
 
 /**
  * `issue reply <owner/name#n> --body-file <path> [--status <status>] [--pr <n>] [--followup <title>
@@ -65,13 +66,9 @@ export async function issueReply(args: ParsedArgs, runtime: CliRuntime): Promise
   const checked = await checkedRepo(args, runtime, target.repo);
   const body = await bodyFileOf(requiredFlag(args.flags, 'body-file'), runtime, checked.config);
   const followup = await followupOf(args.flags, runtime, checked.config);
-  const scanner = new SecretScanner(checked.config.register.secretPatterns);
-  const followupRefused = followup === undefined ? undefined : (postRefusal('--followup', followup.title, scanner) ?? wordsRefusal(checked, '--followup', followup.title) ?? (followup.body === '' ? undefined : (postRefusal('--followup-body-file', followup.body, scanner) ?? wordsRefusal(checked, '--followup-body-file', followup.body))));
-  if (followupRefused !== undefined) {
-    throw new RefusedError(followupRefused);
-  }
+  const posts: Post[] = [...(followup === undefined ? [] : followupPosts(followup)), { subject: '--body-file', kind: 'comment', text: body }];
   const threads = pull === undefined ? [target] : [target, { repo: target.repo, number: pull }];
-  return gated(checked, runtime, { flag: '--body-file', text: body }, threads, (hosts) => sendChecked(hosts, { args, runtime, checked, target, body, pull, assign, followup, status, passed }));
+  return gated(checked, runtime, posts, threads, (hosts) => sendChecked(hosts, { args, runtime, checked, target, body, pull, assign, followup, status, passed }));
 }
 
 /** What `issue reply` read and checked before its host. */
@@ -162,6 +159,17 @@ async function followupOf(flags: Flags, runtime: CliRuntime, config: KitConfig):
   return { title: title.trim(), body: bodyFile === undefined ? '' : await bodyFileOf(bodyFile, runtime, config) };
 }
 
+/** The texts of the follow-up issue to check: its title, and its body when it has one. */
+function followupPosts({ title, body }: FollowUp): readonly Post[] {
+  const named: Post = { subject: '--followup', kind: 'issue', text: title };
+  return body === '' ? [named] : [named, { subject: '--followup-body-file', kind: 'issue', text: body }];
+}
+
+/** The `--comment` a close or a reopen posts first, to check; nothing without one. */
+function commentPosts(comment: string | undefined): readonly Post[] {
+  return comment === undefined ? [] : [{ subject: '--comment', kind: 'comment', text: comment }];
+}
+
 /**
  * The task holding the issue `target` as the status push picks it, refused when none does (the sync adds one) or when
  * two or more active tasks share it, as the push then writes nothing to it and the reply's status would be a guess.
@@ -197,9 +205,9 @@ export async function issueEdit(args: ParsedArgs, runtime: CliRuntime): Promise<
   const body = await bodyFileOf(requiredFlag(args.flags, 'body-file'), runtime, checked.config);
   const say = (line: string): void => runtime.out.stdout(line);
   if (comment === undefined) {
-    return gated(checked, runtime, { flag: '--body-file', text: body }, [target], async (hosts) => ((await editIssueBody(hosts.tracker, { target, body }, say)) ? EXIT.ok : EXIT.failed));
+    return gated(checked, runtime, [{ subject: '--body-file', kind: 'issue', text: body }], [target], async (hosts) => ((await editIssueBody(hosts.tracker, { target, body }, say)) ? EXIT.ok : EXIT.failed));
   }
-  return gated(checked, runtime, { flag: '--body-file', text: body }, [target], async (hosts) => {
+  return gated(checked, runtime, [{ subject: '--body-file', kind: 'comment', text: body }], [target], async (hosts) => {
     const end = await editPostedComment(hosts.tracker, { target, comment, body, confirmed }, say);
     if (end.kind === 'refused') {
       throw new RefusedError(`${end.reason}; nothing was changed`);
@@ -249,7 +257,7 @@ export async function issueClose(args: ParsedArgs, runtime: CliRuntime): Promise
     ...(reason === undefined ? {} : { reason }),
     ...(duplicateOf === undefined ? {} : { duplicateOf }),
   };
-  return writeOn(args, runtime, write, '--comment');
+  return gated(await checkedRepo(args, runtime, target.repo), runtime, commentPosts(comment), [target], async (hosts) => ((await writeIssue(hosts.tracker, write, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed));
 }
 
 /**
@@ -261,9 +269,8 @@ export async function issueClose(args: ParsedArgs, runtime: CliRuntime): Promise
 export async function issueReopen(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const target = targetOf(args);
   const comment = args.flags.get('comment');
-  const posted = comment === undefined ? undefined : { flag: '--comment', text: comment };
   const write: ReopenWrite = { target, ...(comment === undefined ? {} : { comment }) };
-  return gated(await checkedRepo(args, runtime, target.repo), runtime, posted, [target], async (hosts) => ((await reopenIssue(hosts.tracker, write, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed));
+  return gated(await checkedRepo(args, runtime, target.repo), runtime, commentPosts(comment), [target], async (hosts) => ((await reopenIssue(hosts.tracker, write, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed));
 }
 
 /**
@@ -282,7 +289,7 @@ export async function issueTransfer(args: ParsedArgs, runtime: CliRuntime): Prom
     throw new RefusedError(`${toRepo} is on another host than ${target.repo}, and an issue moves only within one; nothing was written`);
   }
   const write = { target, toRepo, confirmed: args.switches.has('yes') };
-  return gated(checked, runtime, undefined, [target], async (hosts) => {
+  return gated(checked, runtime, [], [target], async (hosts) => {
     const end = await transferIssue(hosts.tracker, write, (line) => runtime.out.stdout(line));
     if (end.kind === 'moved') {
       return movedRefs(runtime, checked.caller, target, end.target);
@@ -338,7 +345,7 @@ export async function issueLabel(args: ParsedArgs, runtime: CliRuntime): Promise
   const checked = await checkedRepo(args, runtime, target.repo);
   const areaLabels = Object.keys(checked.config.github.areaOwners);
   // The tracker holds the labels, the code host the repository's label file.
-  return gated(checked, runtime, undefined, [target], async (hosts) => {
+  return gated(checked, runtime, [], [target], async (hosts) => {
     const say = (line: string): void => runtime.out.stdout(line);
     const agreed = await designAgreedCheck(hosts.tracker, target, remove);
     if (agreed.kind === 'refused') {
@@ -376,7 +383,7 @@ export async function issueAssign(args: ParsedArgs, runtime: CliRuntime): Promis
   }
   const checked = await checkedRepo(args, runtime, target.repo);
   const { design: designAssignees } = issueAssigneesOf(checked.config);
-  return gated(checked, runtime, undefined, [target], async (hosts) => {
+  return gated(checked, runtime, [], [target], async (hosts) => {
     const end = await assignIssue(hosts.tracker, { target, add, remove, designAssignees }, (line) => runtime.out.stdout(line));
     return end === 'done' ? EXIT.ok : end === 'refused' ? EXIT.refused : EXIT.failed;
   });
@@ -501,7 +508,7 @@ export async function issueSearch(args: ParsedArgs, runtime: CliRuntime): Promis
   }
   const query: IssueQuery = { words, state: choiceOf(args.flags, 'state', SEARCH_STATES, 'open'), kind: choiceOf(args.flags, 'kind', SEARCH_KINDS, 'issue') };
   const repo = requiredFlag(args.flags, 'repo');
-  const hosts = await hostsAfter(await checkedRepo(args, runtime, repo), runtime, undefined, 'read');
+  const hosts = await hostsAfter(await checkedRepo(args, runtime, repo), runtime, [], 'read');
   if (hosts === undefined) {
     return EXIT.ok;
   }
@@ -535,7 +542,7 @@ function choiceOf<T extends string>(flags: Flags, flag: string, choices: readonl
 export async function issueShow(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const target = targetOf(args);
   const checked = await checkedRepo(args, runtime, target.repo);
-  const hosts = await hostsAfter(checked, runtime, undefined, 'read');
+  const hosts = await hostsAfter(checked, runtime, [], 'read');
   if (hosts === undefined) {
     return EXIT.ok;
   }
@@ -562,11 +569,11 @@ export async function issueOpen(args: ParsedArgs, runtime: CliRuntime): Promise<
   if (!text.ok) {
     throw new RefusedError(text.error);
   }
-  const titleRefused = wordsRefusal(checked, '--title', text.value.title);
-  if (titleRefused !== undefined) {
-    throw new RefusedError(titleRefused);
-  }
-  const hosts = await hostsAfter(checked, runtime, { flag: '--body-file', text: body });
+  const posts: readonly Post[] = [
+    { subject: '--title', kind: 'issue', text: text.value.title },
+    { subject: '--body-file', kind: 'issue', text: body },
+  ];
+  const hosts = await hostsAfter(checked, runtime, posts);
   if (hosts === undefined) {
     return EXIT.ok;
   }
@@ -594,20 +601,14 @@ export function targetOf(args: ParsedArgs): IssueTarget {
   return target;
 }
 
-/** Checks the caller, the repository and the text, then writes through the repository's host. */
-async function writeOn(args: ParsedArgs, runtime: CliRuntime, write: IssueWrite, textFlag: string): Promise<ExitCode> {
-  const posted = write.comment === undefined ? undefined : { flag: textFlag, text: write.comment };
-  return gated(await checkedRepo(args, runtime, write.target.repo), runtime, posted, [write.target], async (hosts) => ((await writeIssue(hosts.tracker, write, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed));
-}
-
 /**
- * Runs `run` on the repository's hosts behind the stale-write gate (T3211, issues/stale-guard.ts): refused, writing
- * nothing, unless each of `threads` is as the calling session last read it (`issue read`); after the run, its marks
- * move by what its writes did, so the session's next write there goes. Exit 1, writing nothing, when a thread could
- * not be read to check; exit 0, after an OFF line, while GitHub is off.
+ * Runs `run` on the repository's hosts once each of `posts` may be posted, behind the stale-write gate (T3211,
+ * issues/stale-guard.ts): refused, writing nothing, unless each of `threads` is as the calling session last read it
+ * (`issue read`); after the run, its marks move by what its writes did, so the session's next write there goes. Exit 1,
+ * writing nothing, when a thread could not be read to check; exit 0, after an OFF line, while GitHub is off.
  */
-async function gated(checked: CheckedRepo, runtime: CliRuntime, posted: Posted | undefined, threads: readonly IssueTarget[], run: (hosts: Hosts) => Promise<ExitCode>): Promise<ExitCode> {
-  const hosts = await hostsAfter(checked, runtime, posted);
+async function gated(checked: CheckedRepo, runtime: CliRuntime, posts: readonly Post[], threads: readonly IssueTarget[], run: (hosts: Hosts) => Promise<ExitCode>): Promise<ExitCode> {
+  const hosts = await hostsAfter(checked, runtime, posts);
   if (hosts === undefined) {
     return EXIT.ok;
   }
@@ -641,7 +642,7 @@ async function gated(checked: CheckedRepo, runtime: CliRuntime, posted: Posted |
 export async function issueRead(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const target = targetOf(args);
   const checked = await checkedRepo(args, runtime, target.repo);
-  const hosts = await hostsAfter(checked, runtime, undefined, 'read');
+  const hosts = await hostsAfter(checked, runtime, [], 'read');
   if (hosts === undefined) {
     return EXIT.ok;
   }
@@ -686,10 +687,10 @@ function readLines(target: IssueTarget, read: ThreadRead): string[] {
 }
 
 /**
- * The hosts of `repo` once the caller is on the team, the repository is one of the team's and the text to post (if
- * any) may be posted; undefined, after an OFF line, while GitHub is off on the machine.
+ * The hosts of `repo`, for a command that posts no text there, once the caller is on the team and the repository is one
+ * of the team's; undefined, after an OFF line, while GitHub is off on the machine.
  */
-export async function hostsFor(args: ParsedArgs, runtime: CliRuntime, repo: string, posted: Posted | undefined): Promise<Hosts | undefined> {
-  return hostsAfter(await checkedRepo(args, runtime, repo), runtime, posted);
+export async function hostsFor(args: ParsedArgs, runtime: CliRuntime, repo: string): Promise<Hosts | undefined> {
+  return hostsAfter(await checkedRepo(args, runtime, repo), runtime, []);
 }
 

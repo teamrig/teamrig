@@ -22,15 +22,6 @@ export function labelRefusal(label: string): string | undefined {
   return label.length > MAX_LABEL ? `the label ${JSON.stringify(label)} is ${label.length} characters, over the ${MAX_LABEL} a label may hold` : undefined;
 }
 
-/**
- * Why `text` may not be posted as `subject`, or undefined when it may: it is empty, too long, carries a secret
- * shape or private data (a home folder path, an e-mail address: core/private-shapes.ts), or names a task id (a team's
- * own number, which means nothing on the host: posted.ts). A refusal names the shape, never the text.
- */
-export function postRefusal(subject: string, text: string, scanner: SecretScanner): string | undefined {
-  return lengthRefusal(subject, text) ?? privateRefusal(subject, text, scanner) ?? taskIdRefusal(subject, text);
-}
-
 /** Why `text` is no length a comment may have: nothing but white space, or over MAX_COMMENT. */
 export function lengthRefusal(subject: string, text: string): string | undefined {
   if (text.trim() === '') {
