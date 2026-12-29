@@ -7812,7 +7812,7 @@ OWNER-GATE-UNPROVEN.
 The connector's saved credentials stay in this computer's store, as another team may use them. After the write it names
 each one still saved, or that it could not read, with the page to revoke it on, which is what ends it, and the
 [key remove](#teamrig-key-remove) line that deletes it here; it never prints the secret. For a connector teamrig does
-not ship it says that it cannot name its credential, and for a shipped one that declares none, such as GitHub, that the
+not ship it says that it cannot name its credential, and for a shipped one that declares none, that the
 keys saved with `teamrig key add` stay and `teamrig key list` names the team's.
 
 ### teamrig steps
