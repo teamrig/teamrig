@@ -14,6 +14,7 @@ import { FAKE_RUNTIME, FakeRuntimeProbe } from '../testing/fake-runtime-probe.ts
 import { FakeSteps } from '../testing/fake-steps.ts';
 import { FakeWebhook } from '../testing/fake-webhook.ts';
 import { RecordingMark } from '../testing/recording-mark.ts';
+import type { ShellRequest, ShellResult, ShellRunner } from '../test-run/shell.ts';
 import {
   deferredChatSource,
   deferredChatWebhook,
@@ -26,6 +27,7 @@ import {
   deferredOwnerProof,
   deferredReleaseAttestations,
   deferredRuntimeProbe,
+  deferredShellRunner,
   deferredStepRunner,
   deferredTerminalHosts,
   deferredTerminalPrograms,
@@ -88,6 +90,25 @@ describe('the ports node-main builds only when first used (T7036)', () => {
     await runner.run(request);
     assert.deepEqual(steps.ran, [request, request]);
     assert.deepEqual(pids, [FakeSteps.PID]);
+    assert.equal(real.loads(), 1);
+  });
+
+  it('the shell runner hands the real one each request as given and answers its result, from one load (T7932)', async () => {
+    const result: ShellResult = { end: { kind: 'exited', code: 3 }, output: 'one test failed' };
+    const asked: ShellRequest[] = [];
+    const real = counted<ShellRunner>({
+      run: async (request) => {
+        asked.push(request);
+        return result;
+      },
+    });
+    const deferred = deferredShellRunner(real.load);
+    assert.equal(real.loads(), 0);
+    const request: ShellRequest = { command: 'npm test', cwd: '/repo', env: {}, onOutput: NO_LINE, idleMs: 60_000 };
+    assert.equal(await deferred.run(request), result);
+    assert.equal(await deferred.run(request), result);
+    assert.equal(asked[0], request);
+    assert.equal(asked.length, 2);
     assert.equal(real.loads(), 1);
   });
 

@@ -42,6 +42,7 @@ const NODE_MAIN_CEILING = 190;
 const DEFERRED_PORT_MODULES = [
   'deploy/hooks.ts',
   'delivery/steps.ts',
+  'test-run/shell.ts',
   'kit/install-mark.ts',
   'restore/cli-on-path.ts',
   'overlay/installed.ts',
