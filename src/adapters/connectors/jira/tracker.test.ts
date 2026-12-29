@@ -6,7 +6,7 @@ import { FakeCredentials } from '../../../testing/fake-credentials.ts';
 import { FakeHttp } from '../../../testing/fake-http.ts';
 import { assertSameHeld } from '../../../testing/held-texts.ts';
 import { heldIssue, type GivenIssue } from '../../../testing/host-issue.ts';
-import { labelPostOf } from '../../../testing/open-post-gate.ts';
+import { labelPostOf, postOf } from '../../../testing/open-post-gate.ts';
 import { textAdf } from './adf.ts';
 import { JiraClient } from './client.ts';
 import type { JiraProjectEntry } from './config.ts';
@@ -698,7 +698,7 @@ describe('writing text on a Jira issue', () => {
   it('posts a comment as plain paragraphs', async () => {
     const { tracker, http } = kit();
     http.answers('POST', `${ISSUE}/comment`, 201, '{"id":"1"}');
-    assert.deepEqual(await tracker.comment(TARGET, 'First line\nsecond\n\nNext part'), { kind: 'done' });
+    assert.deepEqual(await tracker.comment(TARGET, postOf('First line\nsecond\n\nNext part')), { kind: 'done' });
     assert.deepEqual(sent(http), [
       [
         'POST',
@@ -720,7 +720,7 @@ describe('writing text on a Jira issue', () => {
   it('ends a comment and a description with the made-with footer when the stamp is on', async () => {
     const { tracker, http } = kit({ stamp: true });
     http.answers('POST', `${ISSUE}/comment`, 201, '{"id":"1"}').answers('PUT', ISSUE, 204);
-    assert.deepEqual(await tracker.comment(TARGET, 'Done.'), { kind: 'done' });
+    assert.deepEqual(await tracker.comment(TARGET, postOf('Done.')), { kind: 'done' });
     assert.deepEqual(await tracker.editBody(TARGET, 'The plan.'), { kind: 'done' });
     const paragraph = { type: 'paragraph', content: [{ type: 'text', text: 'Done.' }] };
     const plan = { type: 'paragraph', content: [{ type: 'text', text: 'The plan.' }] };
@@ -733,7 +733,8 @@ describe('writing text on a Jira issue', () => {
   it('refuses an empty comment before any request, stamped or not', async () => {
     for (const stamp of [false, true]) {
       const { tracker, http } = kit({ stamp });
-      assert.deepEqual(await tracker.comment(TARGET, ' \n\n'), failed('an empty comment is not posted'));
+      // The gate passes no blank comment, so the blank text is one of the kind that may be empty.
+      assert.deepEqual(await tracker.comment(TARGET, postOf(' \n\n', 'label-description')), failed('an empty comment is not posted'));
       assert.deepEqual(http.requests, []);
     }
   });
@@ -752,9 +753,9 @@ describe('writing text on a Jira issue', () => {
   it('fails a write on an issue Jira does not show, naming it, and passes on why another write failed', async () => {
     const { tracker, http } = kit();
     http.answers('POST', `${ISSUE}/comment`, 404).answers('PUT', ISSUE, 403, '{"errorMessages":["You may not edit this issue."]}');
-    assert.deepEqual(await tracker.comment(TARGET, 'Done.'), failed(NO_ISSUE));
+    assert.deepEqual(await tracker.comment(TARGET, postOf('Done.')), failed(NO_ISSUE));
     assert.deepEqual(await tracker.editBody(TARGET, 'The plan.'), failed('Jira answered 403: You may not edit this issue.'));
-    assert.deepEqual(await tracker.comment({ repo: 'acme', number: 12 }, 'Done.'), failed(NOT_A_PROJECT));
+    assert.deepEqual(await tracker.comment({ repo: 'acme', number: 12 }, postOf('Done.')), failed(NOT_A_PROJECT));
     assert.equal(http.requests.length, 2);
   });
 });
@@ -796,10 +797,11 @@ describe('editing a posted comment of a Jira issue (T5081)', () => {
   it('replaces the text stamped, refuses an empty text or an id of more than digits before any request, and names a comment Jira does not show', async () => {
     const { tracker, http } = kit({ stamp: true });
     http.answers('PUT', COMMENT, 200, '{"id":"10041"}').answers('PUT', `${ISSUE}/comment/10042`, 404);
-    assert.deepEqual(await tracker.commentEdits.editComment(TARGET, '10041', 'New text'), { kind: 'done' });
-    assert.deepEqual(await tracker.commentEdits.editComment(TARGET, '10041', ' \n'), failed('a comment is not emptied: Jira takes no empty comment'));
-    assert.deepEqual(await tracker.commentEdits.editComment(TARGET, '1/2', 'New text'), failed('"1/2" is no Jira comment id: one is digits'));
-    assert.deepEqual(await tracker.commentEdits.editComment(TARGET, '10042', 'New text'), failed('Jira shows no comment 10042 of ENG-12 the sign-in can see'));
+    const post = postOf('New text');
+    assert.deepEqual(await tracker.commentEdits.editComment(TARGET, '10041', post), { kind: 'done' });
+    assert.deepEqual(await tracker.commentEdits.editComment(TARGET, '10041', postOf(' \n', 'label-description')), failed('a comment is not emptied: Jira takes no empty comment'));
+    assert.deepEqual(await tracker.commentEdits.editComment(TARGET, '1/2', post), failed('"1/2" is no Jira comment id: one is digits'));
+    assert.deepEqual(await tracker.commentEdits.editComment(TARGET, '10042', post), failed('Jira shows no comment 10042 of ENG-12 the sign-in can see'));
     const text = { type: 'paragraph', content: [{ type: 'text', text: 'New text' }] };
     assert.deepEqual(sent(http), [
       ['PUT', '/issue/ENG-12/comment/10041', { body: { type: 'doc', version: 1, content: [text, CREDIT_PARAGRAPH] } }],

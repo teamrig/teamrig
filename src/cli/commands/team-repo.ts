@@ -1,7 +1,7 @@
 import { SecretScanner } from '../../core/secrets.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { hostKindOf, type HostKind } from '../../issues/host.ts';
-import type { Post, PostGate } from '../../outside-text/post-gate.ts';
+import type { Gated, Post, PostGate } from '../../outside-text/post-gate.ts';
 import { RegisterPolicy } from '../../register/policy.ts';
 import type { ParsedArgs } from '../args.ts';
 import { CONNECTOR_OFF } from '../connector-off.ts';
@@ -46,32 +46,32 @@ export function postGateOf({ team, config }: CheckedRepo): PostGate {
   return teamPostGate(team.roster, config, new SecretScanner(config.register.secretPatterns));
 }
 
-/** What the writer of `posts` is to weigh;the first of them that may not be posted is refused. */
-function notesOn(posts: readonly Post[], gate: PostGate): readonly string[] {
-  return posts.flatMap((post) => {
-    const gated = gate(post);
-    if (gated.kind === 'refused') {
-      throw new RefusedError(gated.reason);
-    }
-    return gated.notes;
-  });
+/** A post the gate passed: its text as a host takes it, and what its writer is to weigh. */
+export type CheckedPost = Extract<Gated, { readonly kind: 'post' }>;
+
+/** `post` once the team's gate has passed it; refused when it may not be posted. */
+export function checkedPost(checked: CheckedRepo, post: Post): CheckedPost {
+  const gated = postGateOf(checked)(post);
+  if (gated.kind === 'refused') {
+    throw new RefusedError(gated.reason);
+  }
+  return gated;
 }
 
 /** Whether a command reads its host or writes to it, which the OFF line says it did not do. */
 export type HostEffect = 'read' | 'write';
 
 /**
- * The hosts of a checked repository once each of `posts` may be posted, a NOTE line said for what its writer is to
- * weigh; undefined, after an OFF line saying nothing was read or written (as `effect` says), while GitHub is off.
+ * The hosts of a checked repository, a NOTE line said for what the writer of `posts` is to weigh; undefined, after an
+ * OFF line saying nothing was read or written (as `effect` says), while GitHub is off.
  */
-export async function hostsAfter(checked: CheckedRepo, runtime: CliRuntime, posts: readonly Post[], effect: HostEffect = 'write'): Promise<Hosts | undefined> {
+export async function hostsAfter(checked: CheckedRepo, runtime: CliRuntime, posts: readonly CheckedPost[], effect: HostEffect = 'write'): Promise<Hosts | undefined> {
   const { config, kind } = checked;
-  const notes = notesOn(posts, postGateOf(checked));
   const offBy = githubOffBy(runtime.env);
   if (offBy !== undefined) {
     runtime.out.stdout(`OFF ${offBy}=${CONNECTOR_OFF} turns GitHub off on this machine; nothing was ${effect === 'read' ? 'read' : 'written'}`);
     return undefined;
   }
-  notes.forEach((note) => runtime.out.stderr(`NOTE ${note}`));
+  posts.flatMap(({ notes }) => notes).forEach((note) =>runtime.out.stderr(`NOTE ${note}`));
   return hostsOf(kind, runtime, new SecretScanner(config.register.secretPatterns), connectorTeamOf(checked.team.paths.team, config));
 }

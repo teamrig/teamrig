@@ -4,6 +4,8 @@
  * language, not only of its types: no other class is taken for it, and no code reads the text but through the opener.
  */
 
+import { sameText, type OutsideText } from './outside-text.ts';
+
 let make: (text: string) => PostText;
 let read: (post: PostText) => string;
 
@@ -28,4 +30,14 @@ export function checkedPostText(text: string): PostText {
 /** The text, for the connector that sends it. Anything the gate did not make, a string too, throws. */
 export function openPostText(post: PostText): string {
   return read(post);
+}
+
+/** How long the text is, for a line that says it. */
+export function postLength(post: PostText): number {
+  return read(post).length;
+}
+
+/** Whether `held`, a text a host shows, already says what `post` does. */
+export function postSays(post: PostText, held: OutsideText): boolean {
+  return sameText(held, read(post));
 }

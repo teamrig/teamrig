@@ -196,7 +196,7 @@ export async function sendReply(host: IssueStore & Comments & Labels & Assignees
   if (gated.kind === 'refused') {
     return failed(gated.reason);
   }
-  const commented = await host.comment(target, comment);
+  const commented = await host.comment(target, gated.text);
   if (commented.kind === 'failed') {
     return failed(commented.reason);
   }

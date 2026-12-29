@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { HostReach, HostThread, Tracker } from '../issues/host.ts';
 import { FakeIssueHost } from '../testing/fake-issue-host.ts';
 import { testHostIssue } from '../testing/host-issue.ts';
+import { postOf } from '../testing/open-post-gate.ts';
 import { trackerOnly } from '../testing/split-hosts.ts';
 import { heldTracker } from './held-tracker.ts';
 import { outsideText } from './outside-text.ts';
@@ -98,7 +99,7 @@ describe('heldTracker', () => {
     const tracker = heldTracker(trackerWith({ ...edits, renames }));
     assert.equal(tracker.renames, renames);
     assert.equal(tracker.commentEdits?.commentId('a link'), '7');
-    assert.deepEqual(await tracker.commentEdits?.editComment(TARGET, '7', 'new'), { kind: 'done' });
+    assert.deepEqual(await tracker.commentEdits?.editComment(TARGET, '7', postOf('new')), { kind: 'done' });
   });
 
   it('runs a class instance on itself, so its private fields are there', async () => {

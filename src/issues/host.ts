@@ -263,7 +263,7 @@ export interface ThreadReads {
 /** A tracker's comments: one posted, and an issue's new ones read. */
 export interface Comments {
   /** Posts `body` as one comment. */
-  comment(target: IssueTarget, body: string): Promise<HostEnd>;
+  comment(target: IssueTarget, body: PostText): Promise<HostEnd>;
   /**
    * The comments of the issue posted or edited at or after `since` (ms since the epoch), oldest first and at most one
    * bounded page: the claim pass's only read of comment text, which it matches for a claim line and drops.
@@ -468,7 +468,7 @@ export interface CommentEdits {
   /** The comment `id` of the thread `target`, read before an edit so only one the team's access wrote is changed. */
   commentOf(target: IssueTarget, id: string): Promise<HostPostedComment>;
   /** Replaces the text of the comment `id` of the thread `target` with `body`; its author and place stay. */
-  editComment(target: IssueTarget, id: string, body: string): Promise<HostEnd>;
+  editComment(target: IssueTarget, id: string, body: PostText): Promise<HostEnd>;
 }
 
 /** A tracker's comment edit, when it has one. */

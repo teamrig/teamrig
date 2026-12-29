@@ -6,6 +6,7 @@ import { testConfig } from '../../testing/config.ts';
 import { FakeCredentials, TEST_OWNERS } from '../../testing/fake-credentials.ts';
 import { FakeGh, sentBody } from '../../testing/fake-gh.ts';
 import { FakeHttp } from '../../testing/fake-http.ts';
+import { postOf } from '../../testing/open-post-gate.ts';
 import { programOverGh } from '../../testing/program-over-gh.ts';
 import { CONNECTOR_OFF, connectorOffVariable } from '../connector-off.ts';
 import type { ConnectorLoader, HostRuntime } from '../issue-hosts.ts';
@@ -54,7 +55,7 @@ describe('listedTracker', () => {
     const listed = await listedTracker(runtimeWith({}, gh), 'web', LISTED, 'read', undefined);
     assert.equal(listed.kind, 'ready');
     if (listed.kind === 'ready') {
-      await listed.tracker.comment({ repo: 'acme/web', number: 7 }, 'Thanks');
+      await listed.tracker.comment({ repo: 'acme/web', number: 7 }, postOf('Thanks'));
     }
     assert.equal(sentBody(gh.ran.at(-1)), withStampFooter('Thanks', undefined, 'web'));
   });

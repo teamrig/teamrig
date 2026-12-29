@@ -5,7 +5,7 @@ import { secretScanner } from '../../../testing/adapter-deps.ts';
 import { FakeCredentials, TEST_OWNERS } from '../../../testing/fake-credentials.ts';
 import { commentNode, FakeGh, ghCommit, ghIssue, ghPull, ghPullStand, labeledEvent, restComment, sentBody, sentOf, STAND_HEAD } from '../../../testing/fake-gh.ts';
 import { assertSameHeld } from '../../../testing/held-texts.ts';
-import { labelPostOf } from '../../../testing/open-post-gate.ts';
+import { labelPostOf, postOf } from '../../../testing/open-post-gate.ts';
 import {
   assigneeReadArgs,
   COMMENTS_PAGE,
@@ -489,7 +489,7 @@ describe('GitHubIssueHost stamp', () => {
     const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7)]);
     const host = hostWith(gh);
     await host.open(DRAFT);
-    await host.comment(TARGET, 'Thanks');
+    await host.comment(TARGET, postOf('Thanks'));
     await host.editBody(TARGET, 'Spec');
     assert.deepEqual(gh.ran.map((request) => sentBody(request)), [withStampFooter('Steps'), withStampFooter('Thanks'), withStampFooter('Spec')]);
     assert.ok(isIssueCreate(gh.ran[0] ?? { args: [] }) && isIssueComment(gh.ran[1] ?? { args: [] }) && isIssueBodyEdit(gh.ran[2] ?? { args: [] }));
@@ -498,7 +498,7 @@ describe('GitHubIssueHost stamp', () => {
   it("names the team it posts for in the footer's hidden marker, the visible line the same (#3673)", async () => {
     const gh = new FakeGh();
     const host = new GitHubIssueHost(gh, new RepoTokens(new FakeCredentials().savesTokensFor(TEST_OWNERS), ENV), secretScanner([]), true, 'web');
-    await host.comment(TARGET, 'Thanks');
+    await host.comment(TARGET, postOf('Thanks'));
     assert.equal(sentBody(gh.ran[0]), withStampFooter('Thanks', undefined, 'web'));
     assert.ok(sentBody(gh.ran[0])?.endsWith('<!-- teamrig-stamp team=web -->'));
   });
@@ -506,7 +506,7 @@ describe('GitHubIssueHost stamp', () => {
   it('keeps one footer when a stamped text is posted again: a rerun, or a body read back and edited', async () => {
     const gh = new FakeGh();
     const host = hostWith(gh);
-    await host.comment(TARGET, withStampFooter('Thanks'));
+    await host.comment(TARGET, postOf(withStampFooter('Thanks')));
     await host.editBody(TARGET, `${withStampFooter('Spec', '0.1.0')}\n\nOne more step.`);
     assert.deepEqual(gh.ran.map((request) => stampedOnce(sentBody(request))), [true, true]);
     assert.equal(sentBody(gh.ran[1]), withStampFooter('Spec\n\nOne more step.'));
@@ -514,11 +514,11 @@ describe('GitHubIssueHost stamp', () => {
 
   it('posts the text as given when the stamp is off, or when the footer would take it past what GitHub holds', async () => {
     const off = new FakeGh();
-    assert.deepEqual(await hostWith(off, new FakeCredentials().savesTokensFor(TEST_OWNERS), false).comment(TARGET, 'Thanks'), { kind: 'done' });
+    assert.deepEqual(await hostWith(off, new FakeCredentials().savesTokensFor(TEST_OWNERS), false).comment(TARGET, postOf('Thanks')), { kind: 'done' });
     assert.equal(sentBody(off.ran[0]), 'Thanks');
     const full = new FakeGh();
     const long = 'x'.repeat(MAX_COMMENT - 10);
-    await hostWith(full).comment(TARGET, long);
+    await hostWith(full).comment(TARGET, postOf(long));
     assert.equal(sentBody(full.ran[0]), long);
   });
 });
@@ -530,7 +530,7 @@ describe('GitHubIssueHost long text (T5636)', () => {
     const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7)]);
     const host = hostWith(gh);
     assert.equal((await host.open({ ...DRAFT, body: long })).kind, 'opened');
-    assert.deepEqual(await host.comment(TARGET, long), { kind: 'done' });
+    assert.deepEqual(await host.comment(TARGET, postOf(long)), { kind: 'done' });
     assert.deepEqual(await host.editBody(TARGET, long), { kind: 'done' });
     assert.deepEqual(gh.ran.map(sentBody), [withStampFooter(long), withStampFooter(long), withStampFooter(long)]);
     assert.ok(gh.ran.every((request) => request.args.join(' ').length < 100), 'every argument list stays short');
@@ -574,12 +574,12 @@ describe('GitHubIssueHost.commentEdits (T5081)', () => {
   it("replaces a comment's text stamped through the allowlisted edit, with the owner's token, and says a comment GitHub does not show", async () => {
     const gh = new FakeGh().holdsPostedComment('acme/web', 41, { issue: 7, author: 'octo', body: 'Old' });
     const host = hostWith(gh, new FakeCredentials().saves('teamrig-gh-acme', 'acme-issues-token'));
-    assert.deepEqual(await host.commentEdits.editComment(TARGET, '41', 'New $(x) @file'), { kind: 'done' });
+    assert.deepEqual(await host.commentEdits.editComment(TARGET, '41', postOf('New $(x) @file')), { kind: 'done' });
     assert.deepEqual(gh.ran.map(sentOf), [{ args: ['api', 'repos/acme/web/issues/comments/41', '-X', 'PATCH', '--input', '-'], input: JSON.stringify({ body: withStampFooter('New $(x) @file') }) }]);
     assert.ok(isCommentEdit(gh.ran[0] ?? { args: [] }));
     assert.deepEqual(gh.ran.map((request) => request.env['GH_TOKEN']), ['acme-issues-token']);
     assert.equal(gh.postedCommentText('acme/web', 41), withStampFooter('New $(x) @file'));
-    assert.deepEqual(await host.commentEdits.editComment(TARGET, '43', 'New'), { kind: 'failed', reason: 'GitHub shows no comment 43 the access can see' });
+    assert.deepEqual(await host.commentEdits.editComment(TARGET, '43', postOf('New')), { kind: 'failed', reason: 'GitHub shows no comment 43 the access can see' });
   });
 
   it('reads a stamped comment as the text the team wrote, so the same text again is no change', async () => {
@@ -593,7 +593,7 @@ describe('GitHubIssueHost', () => {
     const gh = new FakeGh();
     const host = hostWith(gh, new FakeCredentials().saves('teamrig-gh-acme', 'acme-issues-token'));
     assert.deepEqual(await host.reach('acme/web', 'write'), { kind: 'reached', access: 'acme: writes with the token saved as teamrig-gh-acme', scope: 'acme' });
-    assert.deepEqual(await host.comment(TARGET, 'Thanks'), { kind: 'done' });
+    assert.deepEqual(await host.comment(TARGET, postOf('Thanks')), { kind: 'done' });
     assert.deepEqual(await host.close(TARGET), { kind: 'done' });
     assert.deepEqual(gh.ran.map(sentOf), [
       { args: ['api', 'repos/acme/web/issues/7/comments', '-X', 'POST', '--input', '-'], input: JSON.stringify({ body: withStampFooter('Thanks') }) },
@@ -1027,7 +1027,7 @@ describe('GitHubIssueHost', () => {
     assert.deepEqual(await host.list('acme/web', '2029-12-25'), { kind: 'failed', reason });
     assert.deepEqual(await host.pulls('acme/web', undefined), { kind: 'failed', reason });
     assert.deepEqual(await host.open(DRAFT), { kind: 'failed', reason });
-    assert.deepEqual(await host.comment(TARGET, 'Thanks'), { kind: 'failed', reason });
+    assert.deepEqual(await host.comment(TARGET, postOf('Thanks')), { kind: 'failed', reason });
     assert.deepEqual(await host.close(TARGET), { kind: 'failed', reason });
     assert.deepEqual(await host.watch('acme/web', new Map()), { kind: 'failed', reason });
     assert.deepEqual(gh.ran, []);
@@ -1041,7 +1041,7 @@ describe('GitHubIssueHost', () => {
     });
     const secret = ['tok', '_abcd1234'].join('');
     const odd = new FakeGh().failsWrite({ end: { kind: 'exited', code: 1 }, stdout: '', stderr: `gh: unexpected ${secret}\n` });
-    const end = await hostWith(odd).comment(TARGET, 'Thanks');
+    const end = await hostWith(odd).comment(TARGET, postOf('Thanks'));
     assert.equal(end.kind, 'failed');
     assert.ok(end.kind === 'failed' && !end.reason.includes(secret) && end.reason.startsWith('gh api to comment on acme/web#7 exited with code 1: gh: unexpected [redacted'));
   });
@@ -1053,7 +1053,7 @@ describe('GitHubIssueHost', () => {
     const notInstalled = await hostWith(absent).close(TARGET);
     assert.ok(notInstalled.kind === 'failed' && notInstalled.reason.startsWith('gh, the GitHub CLI, is not installed'));
     const stopped = new FakeGh().failsWrite({ end: { kind: 'signal', signal: 'SIGTERM' }, stdout: '', stderr: '' });
-    assert.deepEqual(await hostWith(stopped).comment(TARGET, 'Thanks'), { kind: 'failed', reason: 'gh was stopped (SIGTERM) on its way to comment on acme/web#7: look on GitHub before a rerun' });
+    assert.deepEqual(await hostWith(stopped).comment(TARGET, postOf('Thanks')), { kind: 'failed', reason: 'gh was stopped (SIGTERM) on its way to comment on acme/web#7: look on GitHub before a rerun' });
   });
 });
 

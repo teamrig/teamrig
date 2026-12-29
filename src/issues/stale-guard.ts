@@ -31,6 +31,7 @@ import type {
   WatchMarks,
 } from './host.ts';
 import type { IssueFields } from './fields.ts';
+import type { PostText } from '../outside-text/post-text.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
 import { targetText } from './host.ts';
 import { markOf, staleCheck, type Seen, type ThreadMark } from './seen.ts';
@@ -206,7 +207,7 @@ export class StaleGuardTracker implements Tracker {
     return end;
   }
 
-  comment(target: IssueTarget, body: string): Promise<HostEnd> {
+  comment(target: IssueTarget, body: PostText): Promise<HostEnd> {
     return this.guarded(target, () => this.inner.comment(target, body), (mark) => ({ ...mark, comments: mark.comments + 1 }));
   }
 

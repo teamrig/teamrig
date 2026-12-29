@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkedPostText, openPostText, PostText } from './post-text.ts';
+import { outsideText } from './outside-text.ts';
+import { checkedPostText, openPostText, postLength, postSays, PostText } from './post-text.ts';
 
 const WORDS = 'words of ours';
 
@@ -9,6 +10,13 @@ describe('PostText', () => {
     for (const text of [WORDS, '', 'a\r\nb ']) {
       assert.equal(openPostText(checkedPostText(text)), text);
     }
+  });
+
+  it('says how long its text is, and whether a text a host shows is the same, without giving it out', () => {
+    const post = checkedPostText(WORDS);
+    assert.equal(postLength(post), WORDS.length);
+    assert.equal(postSays(post, outsideText(WORDS)), true);
+    assert.equal(postSays(post, outsideText('other words')), false);
   });
 
   it('shows its text to nothing else', () => {

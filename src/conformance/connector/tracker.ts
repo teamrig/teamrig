@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { CloseReason, IssueTarget, Tracker } from '../../plugin-api/index.ts';
 import { defineContract, type Contract, type ContractCase, type Subject } from '../contract.ts';
+import { postOf } from './post.ts';
 import { nothingTracker, yesTracker } from './reference.ts';
 
 type Awaitable<T> = T | Promise<T>;
@@ -110,8 +111,8 @@ const COMMENT_POSTS_ON_THE_ISSUE: TrackerCase = {
   features: ['tracker.comment'],
   run: async ({ port, world }) => {
     const target = await filed(world);
-    done(await port.comment(target, 'I can reproduce it.'), 'comment');
-    done(await port.comment(target, 'Fixed on main.'), 'comment');
+    done(await port.comment(target, postOf('I can reproduce it.')), 'comment');
+    done(await port.comment(target, postOf('Fixed on main.')), 'comment');
     const issue = await held(world, target);
     assert.deepEqual(issue.comments, ['I can reproduce it.', 'Fixed on main.']);
     assert.deepEqual({ title: issue.title, body: issue.body, state: issue.state }, { title: 'Crash on start', body: 'It stops at once.', state: 'open' });
@@ -124,7 +125,7 @@ const COMMENT_ON_A_MISSING_ISSUE_FAILS: TrackerCase = {
   features: ['tracker.comment'],
   run: async ({ port, world }) => {
     const target = missing(world);
-    assert.equal((await port.comment(target, 'Anyone there?')).kind, 'failed');
+    assert.equal((await port.comment(target, postOf('Anyone there?'))).kind, 'failed');
     assert.equal(await world.issue(target), undefined);
   },
 };

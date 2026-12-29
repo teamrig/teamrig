@@ -41,6 +41,7 @@ import {
   type JsonRecord,
   type LabelPost,
   type PostMarks,
+  type PostText,
   type ReadComment,
   type ResolvedTrust,
   type ScopeRequest,
@@ -482,7 +483,8 @@ export class JiraTracker implements Tracker {
       const author = isRecord(answer.body) ? accountId(recordField(answer.body, 'author')) : '';
       return author === '' || !isRecord(answer.body) ? failed(`Jira's answer for the comment ${id} of ${place.key} names no author`) : { kind: 'read', author, body: outsideText(withoutCredit(adfText(answer.body['body']), stampCredit().name)) };
     },
-    editComment: async (target: IssueTarget, id: string, body: string): Promise<HostEnd> => {
+    editComment: async (target: IssueTarget, id: string, body: PostText): Promise<HostEnd> => {
+      const text = openPostText(body);
       const place = this.place(target);
       if (place.kind === 'failed') {
         return place;
@@ -490,10 +492,10 @@ export class JiraTracker implements Tracker {
       if (!COMMENT_ID.test(id)) {
         return failed(`${JSON.stringify(id)} is no Jira comment id: one is digits`);
       }
-      if (textAdf(body).content.length === 0) {
+      if (textAdf(text).content.length === 0) {
         return failed('a comment is not emptied: Jira takes no empty comment');
       }
-      const answer = await this.client.put(place.project.site, `/issue/${place.key}/comment/${id}`, { body: this.document(body) });
+      const answer = await this.client.put(place.project.site, `/issue/${place.key}/comment/${id}`, { body: this.document(text) });
       return answer.kind === 'ok' ? { kind: 'done' } : answer.kind === 'missing' ? failed(`Jira shows no comment ${id} of ${place.key} the sign-in can see`) : answer;
     },
   };
@@ -786,11 +788,12 @@ export class JiraTracker implements Tracker {
   }
 
   /** Posts `body` as one comment of plain paragraphs. A text with no line is refused here: Jira takes no empty comment. */
-  async comment(target: IssueTarget, body: string): Promise<HostEnd> {
-    if (textAdf(body).content.length === 0) {
+  async comment(target: IssueTarget, body: PostText): Promise<HostEnd> {
+    const text = openPostText(body);
+    if (textAdf(text).content.length === 0) {
       return failed('an empty comment is not posted');
     }
-    return await this.write(target, (place) => this.client.post(place.project.site, `/issue/${place.key}/comment`, { body: this.document(body) }));
+    return await this.write(target, (place) => this.client.post(place.project.site, `/issue/${place.key}/comment`, { body: this.document(text) }));
   }
 
   /** The newest page of the issue's comments, kept when posted or edited at or after `since`; each text is matched for a claim line and dropped. */

@@ -1,6 +1,7 @@
 import { KIT_NAME } from '../core/home.ts';
-import { lengthOf, sameText } from '../outside-text/outside-text.ts';
+import { lengthOf } from '../outside-text/outside-text.ts';
 import type { PostGate } from '../outside-text/post-gate.ts';
+import { postLength, postSays, type PostText } from '../outside-text/post-text.ts';
 import { targetText, type Assignees, type CloseReason, type CommentEditable, type Comments, type HostAccess, type IssueStore, type IssueTarget, type LabelFiles, type Labels, type Reopenable, type Transferable } from './host.ts';
 import type { HostLabelFile, LabelNaming, LabelPost, LabelSpec } from './host.ts';
 import { LABEL_FILE } from './label-file.ts';
@@ -13,7 +14,7 @@ import { areaLabelSpec, MANAGED_LABEL_SPECS, specHeldAs } from './managed-labels
  */
 export interface IssueWrite {
   readonly target: IssueTarget;
-  readonly comment?: string;
+  readonly comment?: PostText;
   readonly close: boolean;
   readonly reason?: CloseReason;
   readonly duplicateOf?: IssueTarget;
@@ -54,7 +55,7 @@ export async function editIssueBody(host: HostAccess & IssueStore, write: BodyWr
 export interface CommentWrite {
   readonly target: IssueTarget;
   readonly comment: string;
-  readonly body: string;
+  readonly body: PostText;
   readonly confirmed: boolean;
 }
 
@@ -102,12 +103,12 @@ export async function editPostedComment(host: HostAccess & Assignees & CommentEd
   if (posted.author.toLowerCase() !== viewer.login.toLowerCase()) {
     return { kind: 'refused', reason: `comment ${id} of ${shown} was written by ${posted.author}, not ${viewer.login} whose access writes: only a comment that access posted is edited` };
   }
-  if (sameText(posted.body, write.body)) {
+  if (postSays(write.body, posted.body)) {
     say(`SAME ${shown}: comment ${id} already says that`);
     return { kind: 'shown' };
   }
   if (!write.confirmed) {
-    say(`DRY RUN ${shown}: comment ${id}, now ${lengthOf(posted.body)} characters, would become ${write.body.length}; rerun with --yes to edit it`);
+    say(`DRY RUN ${shown}: comment ${id}, now ${lengthOf(posted.body)} characters, would become ${postLength(write.body)}; rerun with --yes to edit it`);
     return { kind: 'shown' };
   }
   const edited = await edits.editComment(write.target, id, write.body);
@@ -115,7 +116,7 @@ export async function editPostedComment(host: HostAccess & Assignees & CommentEd
     say(`FAILED ${shown}: ${edited.reason}; comment ${id} is as it was`);
     return { kind: 'failed' };
   }
-  say(`EDITED ${shown}: comment ${id} is now ${write.body.length} characters`);
+  say(`EDITED ${shown}: comment ${id} is now ${postLength(write.body)} characters`);
   return { kind: 'edited' };
 }
 
@@ -300,7 +301,7 @@ export async function writeIssue(host: HostAccess & IssueStore & Comments, write
 /** One closed issue or pull request to open again, with a comment posted first when one is given. */
 export interface ReopenWrite {
   readonly target: IssueTarget;
-  readonly comment?: string;
+  readonly comment?: PostText;
 }
 
 /**

@@ -2,7 +2,7 @@ import { targetText, type CloseReason, type HostAssignee, type HostComments, typ
 import type { FieldValue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
 import type { HostIssue, IssueComment, IssueThread, LinkedIssue, ThreadComment } from '../issues/issue.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
-import { openPostText } from '../outside-text/post-text.ts';
+import { openPostText, type PostText } from '../outside-text/post-text.ts';
 import { isInsideAuthor, isOurAuthor } from '../sync/trust.ts';
 import type { HostPost, HostPosts } from '../issues/post.ts';
 import type { HostPull } from '../issues/pull.ts';
@@ -172,11 +172,12 @@ export class FakeIssueHost implements IssueHost {
       const held = this.postedComments.get(postedKey(target, id));
       return Promise.resolve(held === undefined ? { kind: 'missing' } : { kind: 'read', author: held.author, body: outsideText(held.body) });
     },
-    editComment: (target: IssueTarget, id: string, body: string) => {
-      this.calls.push({ kind: 'comment-edit', target, id, body });
+    editComment: (target: IssueTarget, id: string, body: PostText) => {
+      const text = openPostText(body);
+      this.calls.push({ kind: 'comment-edit', target, id, body: text });
       const held = this.postedComments.get(postedKey(target, id));
       if (this.commentEditEnd.kind === 'done' && held !== undefined) {
-        this.postedComments.set(postedKey(target, id), { ...held, body });
+        this.postedComments.set(postedKey(target, id), { ...held, body: text });
       }
       return Promise.resolve(this.commentEditEnd);
     },
@@ -658,8 +659,8 @@ export class FakeIssueHost implements IssueHost {
     return Promise.resolve({ kind: 'opened', target: { repo: draft.repo, number: this.opened } });
   }
 
-  comment(target: IssueTarget, body: string): Promise<HostEnd> {
-    this.calls.push({ kind: 'comment', target, body });
+  comment(target: IssueTarget, body: PostText): Promise<HostEnd> {
+    this.calls.push({ kind: 'comment', target, body: openPostText(body) });
     return Promise.resolve(this.took(this.commentEnd, target.number, (read) => ({ ...read, comments: read.comments + 1 })));
   }
 

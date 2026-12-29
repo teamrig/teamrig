@@ -65,6 +65,7 @@ import {
   type LabelPost,
   type LinkEnd,
   type PostMarks,
+  type PostText,
   type PullMark,
   type PullStand,
   type RepoRenames,
@@ -396,8 +397,8 @@ export class GitHubIssueHost implements IssueHost {
     return number === undefined ? { kind: 'failed', reason: `gh printed no issue number: ${look}` } : { kind: 'opened', target: { repo: draft.repo, number } };
   }
 
-  comment(target: IssueTarget, body: string): Promise<HostEnd> {
-    return this.write(target, issueCommentCall(target, this.stamped(body)), 'comment on');
+  comment(target: IssueTarget, body: PostText): Promise<HostEnd> {
+    return this.write(target, issueCommentCall(target, this.stamped(openPostText(body))), 'comment on');
   }
 
   editBody(target: IssueTarget, body: string): Promise<HostEnd> {
@@ -421,8 +422,8 @@ export class GitHubIssueHost implements IssueHost {
   readonly commentEdits: CommentEdits = {
     commentId: githubCommentId,
     commentOf: (target: IssueTarget, id: string): Promise<HostPostedComment> => this.postedComment(target, id),
-    editComment: (target: IssueTarget, id: string, body: string): Promise<HostEnd> =>
-      this.write(target, commentEditCall(target.repo, id, this.stamped(body)), `edit the comment ${id} of`, `GitHub shows no comment ${id} the access can see`),
+    editComment: (target: IssueTarget, id: string, body: PostText): Promise<HostEnd> =>
+      this.write(target, commentEditCall(target.repo, id, this.stamped(openPostText(body))),`edit the comment ${id} of`, `GitHub shows no comment ${id} the access can see`),
   };
 
   private async postedComment(target: IssueTarget, id: string): Promise<HostPostedComment> {

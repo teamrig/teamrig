@@ -4,6 +4,7 @@ import { connectorAdapterProblems, stampCredit, type ConnectorPorts } from '../.
 import { connectorDeps, portsOf } from '../../../testing/adapter-deps.ts';
 import { FakeCredentials } from '../../../testing/fake-credentials.ts';
 import { FakeHttp } from '../../../testing/fake-http.ts';
+import { postOf } from '../../../testing/open-post-gate.ts';
 import { textAdf } from './adf.ts';
 import { declaration } from './declaration.ts';
 import adapter from './index.ts';
@@ -142,12 +143,12 @@ describe('the Jira adapter', () => {
   it("ends a comment with the made-with footer only when the team's stamp is on", async () => {
     const stamped = kit(true);
     stamped.http.answers('POST', `${API}/issue/ENG-12/comment`, 201, '{"id":"1"}');
-    assert.deepEqual(await trackerOf(stamped.ports).comment(TARGET, 'Done.'), { kind: 'done' });
+    assert.deepEqual(await trackerOf(stamped.ports).comment(TARGET, postOf('Done.')), { kind: 'done' });
     assert.deepEqual(onlyBody(stamped.http), { body: textAdf('Done.', stampCredit()) });
 
     const plain = kit(false);
     plain.http.answers('POST', `${API}/issue/ENG-12/comment`, 201, '{"id":"1"}');
-    assert.deepEqual(await trackerOf(plain.ports).comment(TARGET, 'Done.'), { kind: 'done' });
+    assert.deepEqual(await trackerOf(plain.ports).comment(TARGET, postOf('Done.')), { kind: 'done' });
     assert.deepEqual(onlyBody(plain.http), { body: textAdf('Done.') });
     assert.notDeepEqual(textAdf('Done.', stampCredit()), textAdf('Done.'));
   });

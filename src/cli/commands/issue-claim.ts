@@ -31,7 +31,7 @@ export const RELEASE_REPLY = `This claim ran ${CLAIM_DAYS} days with no linked p
 export interface ClaimVia {
   readonly host: HostAccess & Comments & Assignees & Labels;
   readonly labelFiles: LabelFiles;
-  /** What a label the swap makes passes first. */
+  /** What the reply, and a label the swap makes, pass first. */
   readonly gate: PostGate;
 }
 
@@ -171,7 +171,7 @@ async function makeClaim(via: ClaimVia, claim: Claim, labels: readonly string[],
   }
   say(`CLAIMED ${targetText(target)}: ${claim.login} took it by a comment and is assigned for ${CLAIM_DAYS} days, or until a linked pull request lands`);
   await swapStatus(via, target, labels, { from: STATUS_LABELS.open, to: STATUS_LABELS.claimed }, say);
-  await reply(via.host, target, CLAIM_REPLY, say);
+  await reply(via, target, CLAIM_REPLY, say);
   return true;
 }
 
@@ -185,7 +185,7 @@ async function endClaim(via: ClaimVia, claim: Claim, labels: readonly string[], 
   }
   say(`RELEASED ${targetText(target)}: ${claim.login}'s claim ran ${CLAIM_DAYS} days with no linked pull request; the assignee is taken off`);
   await swapStatus(via, target, labels, { from: STATUS_LABELS.claimed, to: STATUS_LABELS.open }, say);
-  await reply(via.host, target, RELEASE_REPLY, say);
+  await reply(via, target, RELEASE_REPLY, say);
   return true;
 }
 
@@ -200,7 +200,13 @@ async function swapStatus(via: ClaimVia, target: IssueTarget, labels: readonly s
   }
 }
 
-async function reply(host: Comments, target: IssueTarget, body: string, say: (line: string) => void): Promise<void> {
-  const posted = await host.comment(target, body);
-  say(posted.kind === 'done' ? `REPLIED ${targetText(target)}` : `FAILED ${targetText(target)}: the reply: ${posted.reason}`);
+async function reply(via: ClaimVia, target: IssueTarget, body: string, say: (line: string) => void): Promise<void> {
+  const shown = targetText(target);
+  const gated = via.gate({ subject: 'the claim reply', kind: 'comment', text: body });
+  if (gated.kind === 'refused') {
+    say(`FAILED ${shown}: the reply: ${gated.reason}`);
+    return;
+  }
+  const posted = await via.host.comment(target, gated.text);
+  say(posted.kind === 'done' ? `REPLIED ${shown}` : `FAILED ${shown}: the reply: ${posted.reason}`);
 }

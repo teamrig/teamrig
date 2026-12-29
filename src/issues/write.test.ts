@@ -1,18 +1,23 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FAKE_VIEWER, FakeIssueHost } from '../testing/fake-issue-host.ts';
-import { openPostGate } from '../testing/open-post-gate.ts';
+import { openPostGate, postOf } from '../testing/open-post-gate.ts';
 import { codeHostOnly, trackerOnly } from '../testing/split-hosts.ts';
+import type { CommentEditable, Comments } from './host.ts';
 import { areaLabelSpec } from './managed-labels.ts';
 import { editIssueBody, editPostedComment, labelIssue, type CommentEditEnd, reopenIssue, transferIssue, writeIssue, type IssueWrite, type LabelWrite, type TransferEnd } from './write.ts';
 
 const TARGET = { repo: 'acme/web', number: 7 };
 const ZERO_WIDTH_SPACE = String.fromCodePoint(0x200b);
 
+/** A write as a spec gives it: its comment is the plain text, which `run` passes through the gate. */
+type GivenWrite = Omit<IssueWrite, 'comment'> & { readonly comment?: string };
+
 /** Runs `write` on `host`, giving whether every step was done and the lines it said. */
-async function run(host: FakeIssueHost, write: IssueWrite): Promise<{ done: boolean; lines: string[] }> {
+async function run(host: FakeIssueHost, write: GivenWrite): Promise<{ done: boolean; lines: string[] }> {
   const lines: string[] = [];
-  const done = await writeIssue(host, write, (line) => lines.push(line));
+  const { comment, ...rest } = write;
+  const done = await writeIssue(host, { ...rest, ...(comment === undefined ? {} : { comment: postOf(comment) }) }, (line) => lines.push(line));
   return { done, lines };
 }
 
@@ -53,7 +58,7 @@ describe('writeIssue', () => {
 
   it('closes as a duplicate, naming the original by the host id read for it before anything is written', async () => {
     const host = new FakeIssueHost();
-    const write: IssueWrite = { target: TARGET, comment: 'Same as #3.', close: true, reason: 'duplicate', duplicateOf: { repo: 'acme/web', number: 3 } };
+    const write: GivenWrite = { target: TARGET, comment: 'Same as #3.', close: true, reason: 'duplicate', duplicateOf: { repo: 'acme/web', number: 3 } };
     assert.deepEqual(await run(host, write), {
       done: true,
       lines: ['ACCESS acme: writes as the test', 'COMMENTED acme/web#7', 'CLOSED acme/web#7 as duplicate of acme/web#3'],
@@ -62,7 +67,7 @@ describe('writeIssue', () => {
   });
 
   it('writes nothing, not even the comment, when the original is missing or its read fails', async () => {
-    const write: IssueWrite = { target: TARGET, comment: 'Same as #3.', close: true, reason: 'duplicate', duplicateOf: { repo: 'acme/web', number: 3 } };
+    const write: GivenWrite = { target: TARGET, comment: 'Same as #3.', close: true, reason: 'duplicate', duplicateOf: { repo: 'acme/web', number: 3 } };
     const missing = new FakeIssueHost().readsId({ kind: 'missing' });
     assert.deepEqual(await run(missing, write), {
       done: false,
@@ -102,7 +107,7 @@ describe('writeIssue', () => {
 /** Runs a reopen of TARGET on `host`, with `comment` when given, giving whether every step was done and the lines it said. */
 async function reopen(host: FakeIssueHost, comment?: string): Promise<{ done: boolean; lines: string[] }> {
   const lines: string[] = [];
-  const done = await reopenIssue(trackerOnly(host), { target: TARGET, ...(comment === undefined ? {} : { comment }) }, (line) => lines.push(line));
+  const done = await reopenIssue(trackerOnly(host), { target: TARGET, ...(comment === undefined ? {} : { comment: postOf(comment) }) }, (line) => lines.push(line));
   return { done, lines };
 }
 
@@ -226,7 +231,7 @@ describe('editPostedComment', () => {
   /** Runs an edit of comment `comment` of TARGET on `host`, giving how it ended and the lines it said. */
   async function edit(host: FakeIssueHost, comment: string, body: string, confirmed: boolean): Promise<{ end: CommentEditEnd; lines: string[] }> {
     const lines: string[] = [];
-    const end = await editPostedComment(host, { target: TARGET, comment, body, confirmed }, (line) => lines.push(line));
+    const end = await editPostedComment(host, { target: TARGET, comment, body: postOf(body), confirmed }, (line) => lines.push(line));
     return { end, lines };
   }
 
@@ -477,12 +482,24 @@ describe('labelIssue', () => {
   });
 });
 
+/** Each `@ts-expect-error` below fails the typecheck once its line stops being an error; the run shows what untyped code meets. */
+describe('a comment no gate passed (T7902)', () => {
+  const host: Comments & CommentEditable = new FakeIssueHost();
+
+  it('is taken by no port that posts or edits one, in the types or at the run', () => {
+    // @ts-expect-error a plain string is no checked post
+    assert.throws(() => host.comment(TARGET, 'Thanks'), TypeError);
+    // @ts-expect-error nor is the new text of a posted comment
+    assert.throws(() => host.commentEdits?.editComment(TARGET, '42', 'new'), TypeError);
+  });
+});
+
 describe('a write on a tracker that is no code host (T4619)', () => {
   it('comments, closes as a duplicate and edits the body with the tracker alone', async () => {
     const host = new FakeIssueHost();
     const lines: string[] = [];
     const original = { repo: 'acme/web', number: 3 };
-    assert.equal(await writeIssue(trackerOnly(host), { target: TARGET, comment: 'Thanks', close: true, reason: 'duplicate', duplicateOf: original }, (line) => lines.push(line)), true);
+    assert.equal(await writeIssue(trackerOnly(host), { target: TARGET, comment: postOf('Thanks'), close: true, reason: 'duplicate', duplicateOf: original }, (line) => lines.push(line)), true);
     assert.equal(await editIssueBody(trackerOnly(host), { target: TARGET, body: '## Spec' }, (line) => lines.push(line)), true);
     assert.deepEqual(
       host.calls.map((call) => call.kind),

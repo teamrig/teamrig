@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { outsideText } from '../outside-text/outside-text.ts';
 import { FakeIssueHost, heldRead, type GivenRead } from '../testing/fake-issue-host.ts';
 import { assertSameHeld } from '../testing/held-texts.ts';
+import { postOf } from '../testing/open-post-gate.ts';
 import type { IssueTarget } from './host.ts';
 import { markOf, type Seen, type ThreadMark } from './seen.ts';
 import { seenRef } from './seen-store.ts';
@@ -32,7 +33,7 @@ describe('the stale-write gate (T3211)', () => {
   it('lets every write through on a thread as the session read it, reading it once', async () => {
     const host = new FakeIssueHost().holdsRead(7, READ);
     const guard = guarded(host);
-    assert.deepEqual(await guard.comment(TARGET, 'Thanks'), { kind: 'done' });
+    assert.deepEqual(await guard.comment(TARGET, postOf('Thanks')), { kind: 'done' });
     assert.deepEqual(await guard.addLabels(TARGET, ['status:in progress']), { kind: 'done' });
     assert.deepEqual(await guard.close(TARGET, 'completed'), { kind: 'done' });
     assert.deepEqual(
@@ -43,7 +44,7 @@ describe('the stale-write gate (T3211)', () => {
 
   it('refuses a write on a thread the session never read, writing nothing', async () => {
     const host = new FakeIssueHost().holdsRead(7, READ);
-    const end = await new StaleGuardTracker(host, new Map(), NOW).comment(TARGET, 'Thanks');
+    const end = await new StaleGuardTracker(host, new Map(), NOW).comment(TARGET, postOf('Thanks'));
     assert.deepEqual(end, { kind: 'failed', reason: 'this session has not read acme/web#7: run teamrig issue read acme/web#7, then write again' });
     assert.deepEqual(host.calls, []);
   });
@@ -52,7 +53,7 @@ describe('the stale-write gate (T3211)', () => {
     const host = new FakeIssueHost().holdsRead(7, { ...READ, comments: 3, labels: ['bug', 'blocked'] });
     const guard = guarded(host);
     const reason = 'acme/web#7 changed since your read (comments 2 -> 3; labels +blocked): run teamrig issue read acme/web#7, then write again';
-    assert.deepEqual(await guard.comment(TARGET, 'Thanks'), { kind: 'failed', reason });
+    assert.deepEqual(await guard.comment(TARGET, postOf('Thanks')), { kind: 'failed', reason });
     assert.deepEqual(await guard.assign(TARGET, ['octocat']), { kind: 'failed', reason });
     assert.deepEqual(await guard.check(TARGET), { kind: 'stale', reason });
     assert.deepEqual(host.calls, []);
@@ -62,12 +63,12 @@ describe('the stale-write gate (T3211)', () => {
   it("refuses a pull request pushed since the read, so no write lands on a head the session has not seen", async () => {
     const pull = { head: 'a'.repeat(40), base: 'main', commits: 1, reviews: 0, reviewComments: 0 };
     const host = new FakeIssueHost().holdsRead(7, { ...READ, pull: { ...pull, head: 'b'.repeat(40), commits: 2 } });
-    const end = await guarded(host, { ...READ, pull }).comment(TARGET, 'LGTM');
+    const end = await guarded(host, { ...READ, pull }).comment(TARGET, postOf('LGTM'));
     assert.deepEqual(end, { kind: 'failed', reason: 'acme/web#7 changed since your read (head aaaaaaa -> bbbbbbb; commits 1 -> 2): run teamrig issue read acme/web#7, then write again' });
   });
 
   it("refuses when the thread cannot be read to check, naming the host's reason", async () => {
-    assert.deepEqual(await guarded(new FakeIssueHost().readsWhole({ kind: 'failed', reason: 'gh timed out' })).comment(TARGET, 'x'), {
+    assert.deepEqual(await guarded(new FakeIssueHost().readsWhole({ kind: 'failed', reason: 'gh timed out' })).comment(TARGET, postOf('x')), {
       kind: 'failed',
       reason: 'could not read acme/web#7 to check it is as you read it: gh timed out',
     });
@@ -82,7 +83,7 @@ describe('the stale-write gate (T3211)', () => {
     const host = new FakeIssueHost().holdsRead(7, { ...READ, assignees: ['Octocat'] });
     const first = guarded(host, { ...READ, assignees: ['Octocat'] });
     for (const end of [
-      await first.comment(TARGET, 'Thanks'),
+      await first.comment(TARGET, postOf('Thanks')),
       await first.editBody(TARGET, 'New steps'),
       await first.addLabels(TARGET, ['status:in progress', 'BUG']),
       await first.removeLabel(TARGET, 'bug'),
@@ -104,7 +105,7 @@ describe('the stale-write gate (T3211)', () => {
   it("moves no mark for a write the host failed, so the next run reads again", async () => {
     const host = new FakeIssueHost().holdsRead(7, READ).failsComment('gh: rate limited');
     const guard = guarded(host);
-    assert.deepEqual(await guard.comment(TARGET, 'Thanks'), { kind: 'failed', reason: 'gh: rate limited' });
+    assert.deepEqual(await guard.comment(TARGET, postOf('Thanks')), { kind: 'failed', reason: 'gh: rate limited' });
     assert.deepEqual(guard.kept().map((seen) => seen.mark), [givenMark(READ)]);
   });
 
@@ -165,7 +166,7 @@ describe('the stale-write gate (T3211)', () => {
     const host = new FakeIssueHost().holdsRead(7, READ).withoutThreadReads().withoutReopen().withoutRenames().withoutTransfer();
     const guard = guarded(host);
     const reason = 'the test host cannot read a thread whole (tracker.threadReads), so no write on acme/web#7 can be checked as you read it';
-    assert.deepEqual(await guard.comment(TARGET, 'Thanks'), { kind: 'failed', reason });
+    assert.deepEqual(await guard.comment(TARGET, postOf('Thanks')), { kind: 'failed', reason });
     assert.deepEqual(await guard.check(TARGET), { kind: 'failed', reason });
     assert.equal(guard.threadReads, undefined);
     assert.equal(guard.reopen, undefined);
@@ -179,11 +180,11 @@ describe('the stale-write gate (T3211)', () => {
     const guard = guarded(host);
     assert.equal(guard.commentEdits?.commentId('https://github.com/acme/web/issues/7#issuecomment-42'), '42');
     assertSameHeld(await guard.commentEdits?.commentOf(TARGET, '42'), { kind: 'read', author: 'sync-bot', body: outsideText('Old words') });
-    assert.deepEqual(await guard.commentEdits?.editComment(TARGET, '42', 'New words'), { kind: 'done' });
+    assert.deepEqual(await guard.commentEdits?.editComment(TARGET, '42', postOf('New words')), { kind: 'done' });
     assert.deepEqual(guard.kept().map((seen) => seen.mark), [givenMark(READ)]);
     assert.equal(host.commentText(TARGET, '42'), 'New words');
     const stale = new FakeIssueHost().holdsRead(7, { ...READ, comments: 3 }).holdsComment(TARGET, '42', 'sync-bot', 'Old words');
-    assert.equal((await guarded(stale).commentEdits?.editComment(TARGET, '42', 'New words'))?.kind, 'failed');
+    assert.equal((await guarded(stale).commentEdits?.editComment(TARGET, '42', postOf('New words')))?.kind, 'failed');
     assert.deepEqual(stale.calls, []);
     assert.equal(guarded(new FakeIssueHost().withoutCommentEdits()).commentEdits, undefined);
   });
