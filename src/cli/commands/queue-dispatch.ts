@@ -78,7 +78,7 @@ function pacedSampler(runtime: CliRuntime, sample: LineSampler): () => Promise<v
   };
 }
 
-interface DispatcherRecord {
+export interface DispatcherRecord {
   readonly pid: number;
   readonly startedAt: string;
   /**
@@ -93,7 +93,8 @@ interface DispatcherRecord {
   readonly version?: string;
 }
 
-function parseDispatcher(text: string): DispatcherRecord | undefined {
+/** A dispatcher record's fields, or undefined for a torn or foreign text. */
+export function parseDispatcher(text: string): DispatcherRecord | undefined {
   let value: unknown;
   try {
     value = JSON.parse(text);
