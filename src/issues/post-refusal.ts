@@ -1,7 +1,3 @@
-import { privateShapeIn } from '../core/private-shapes.ts';
-import type { SecretScanner } from '../core/secrets.ts';
-import { taskIdIn } from './posted.ts';
-
 /** The longest comment GitHub takes; another host's limit is checked by the host itself. */
 export const MAX_COMMENT = 65_536;
 
@@ -28,20 +24,4 @@ export function lengthRefusal(subject: string, text: string): string | undefined
     return `${subject} is empty`;
   }
   return text.length > MAX_COMMENT ? `${subject} is ${text.length} characters, over the ${MAX_COMMENT} a comment may hold` : undefined;
-}
-
-/** Why `text` tells what only the team may read: a secret's shape first, then private data. */
-export function privateRefusal(subject: string, text: string, scanner: SecretScanner): string | undefined {
-  const secret = scanner.refusal(subject, text);
-  if (secret !== undefined) {
-    return secret;
-  }
-  const shape = privateShapeIn(text);
-  return shape === undefined ? undefined : `${subject} holds private data (${shape.description}): take it out, as a post may be read by anyone`;
-}
-
-/** Why `text` names one of the team's own task ids, which a reader outside the team cannot look up. */
-export function taskIdRefusal(subject: string, text: string): string | undefined {
-  const named = taskIdIn(text);
-  return named === undefined ? undefined : `${subject} names the task id ${named}: a task id is the team's own, so nothing posted shows one (name issues by #number)`;
 }

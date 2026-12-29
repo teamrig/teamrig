@@ -132,7 +132,7 @@ export function hitList(hits: readonly PublicTextHit[]): string {
 /**
  * Why `text` may not be posted as `subject` for an owner word, or undefined when it holds none: teamrig's own post
  * check reads the owner's words from the same list as the public-text check (#3599). Session names, task ids and
- * private shapes keep their own refusals there (issues/voice.ts, issues/post-refusal.ts).
+ * private shapes keep their own refusals there (issues/voice.ts, issues/posted.ts).
  */
 export function ownerWordRefusal(subject: string, text: string, words: PublicWords): string | undefined {
   const hit = publicTextHits(text, { sessions: new Set(), owner: words.owner, allow: words.allow }).find((each) => each.kind === 'owner word');

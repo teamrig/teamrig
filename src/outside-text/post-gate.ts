@@ -1,5 +1,6 @@
 import type { SecretScanner } from '../core/secrets.ts';
-import { labelRefusal, lengthRefusal, privateRefusal, taskIdRefusal } from '../issues/post-refusal.ts';
+import { labelRefusal, lengthRefusal } from '../issues/post-refusal.ts';
+import { privateRefusal, taskIdRefusal } from '../issues/posted.ts';
 import { bodyVoiceRefusal, roleNote, voiceRefusal } from '../issues/voice.ts';
 import { ownerWordRefusal, type PublicWords } from '../public-text/words.ts';
 import { rewritten } from './gateway.ts';
