@@ -4719,7 +4719,13 @@ it is, when it started and why it stands so:
   config (`teamrig config validate`) and run it again.
 - `STALE`: a tab whose terminal has ended, or a dispatcher no team's queue folder names. A launcher run through a
   starter that exits while its window stays (a script or shortcut) is marked too, so read the list before `--yes`.
-- `HOLDS`: a dispatcher holding a step or running one. It is never stopped, so no queued step is lost.
+- `HOLDS`: a dispatcher holding a step or running one. It is never stopped, so no queued step of this teamrig home is
+  lost.
+
+With more than one teamrig home on the machine (a second `TEAMRIG_HOME`, say for a trial), look at the other home's
+queue before `--yes`: its dispatcher reads `STALE` here while it runs nothing, even with steps waiting for their turn.
+Stopping it stalls the parked ones until that home's next session start or queued step, and ends those it had already
+taken, which that home then reports as died: queue those again.
 
 Whose you may stop follows the team tree: a team's lead its whole team's and those of the teams below it, and a root
 team's lead also those naming no team, as older versions started them; a sub-lead its own tab and its group's; any other
