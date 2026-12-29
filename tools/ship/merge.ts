@@ -1407,6 +1407,8 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
     return done(1);
   }
   deps.out(`MERGED #${result.pull.number} into ${profile.main}, now at ${result.sha.slice(0, 7)}`);
+  // The sweep reads every remote branch for minutes, and the next merge can land meanwhile (T8347).
+  deps.turn.end();
   // A drifted or unchecked merge landed too: head's work is on main either way.
   deps.sweep({ repo, head, sha }, profile, gh);
   if (result.kind === 'drifted') {

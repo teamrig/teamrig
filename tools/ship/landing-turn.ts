@@ -119,7 +119,7 @@ export interface LandingTurn {
   stepIn(): void;
   /** Marks this merge live now. */
   beat(): void;
-  /** Leaves the line. */
+  /** Leaves the line for good: a later beat writes no ticket. Called again, it removes a ticket the first call could not. */
   end(): void;
 }
 
@@ -145,8 +145,12 @@ export function landingTurn(deps: TurnDeps, times: TurnTimes = TURN_TIMES): Land
   let headAt: number | null = null;
   let turnAt: number | null = null;
   let aside = false;
+  let ended = false;
   let task: string | null = null;
-  const beat = (): void => tried(() => store.write({ pid, startedAt, beatAt: clock.now(), readyAt: aside ? null : readyAt, headAt, turnAt, task }));
+  const beat = (): void => {
+    if (ended) return;
+    tried(() => store.write({ pid, startedAt, beatAt: clock.now(), readyAt: aside ? null : readyAt, headAt, turnAt, task }));
+  };
   beat();
   const own = { pid, startedAt };
 
@@ -221,7 +225,11 @@ export function landingTurn(deps: TurnDeps, times: TurnTimes = TURN_TIMES): Land
       beat();
     },
     held,
-    end: () => tried(() => store.remove(pid)),
+    end: () => {
+      ended = true;
+      turnAt = null;
+      tried(() => store.remove(pid));
+    },
     wait: async (log, ask) => {
       const since = clock.now();
       task = ask.task;
@@ -330,7 +338,8 @@ let processTurn: LandingTurn | null = null;
 
 /**
  * This process's turn, taken on the first call: a ship's own merge builds new deps each time main moves (mergeBranch),
- * and its place in line stays its first start. It beats while the process runs and leaves the line as it exits.
+ * and its place in line stays its first start. It beats until the merge landed (mergeRun ends it) and leaves the line
+ * at the latest as the process exits.
  */
 export function processLandingTurn(dir: string, git: (...args: string[]) => string, frontTask: () => Promise<string | null>): LandingTurn {
   if (processTurn !== null) return processTurn;

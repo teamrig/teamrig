@@ -539,10 +539,11 @@ as how teamrig works today.
   merge stops waiting for it, and one that does show must pass.
 - **The landing turn**: merges of one repository on the `ci` gate land one at a time. A merge whose checks passed, or
   whose head is behind main, takes the turn before it lands or catches up, the oldest first, and keeps it until it
-  lands or ends, at most 2 hours on one head, so one landing never restarts the checks of every other ready merge. A
-  head that already holds main lands past those still waiting to catch up when no one holds the turn, or its holder
-  waits for the host. The merge of the task at the front (`teamrig pipeline front`) goes before older ones that wait,
-  but never interrupts the holder's checks.
+  lands or ends, at most 2 hours on one head, so one landing never restarts the checks of every other ready merge. It
+  gives the turn up as soon as it landed, before it sweeps the leftover branches. A head that already holds main lands
+  past those still waiting to catch up when no one holds the turn, or its holder waits for the host. The merge of the
+  task at the front (`teamrig pipeline front`) goes before older ones that wait, but never interrupts the holder's
+  checks.
 - **The merge queue** (off by default): when the repository's entry in `tools/ship/repos.json` says `"queue": true`,
   which needs the `ci` gate, the merge puts the pull request in GitHub's merge queue at the checked head once its
   checks pass, in place of its own merge call, and waits for the queue to land it. The queue orders the landings,

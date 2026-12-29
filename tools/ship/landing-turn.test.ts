@@ -73,6 +73,38 @@ test('a merge takes its place in line when it starts, not ready, and leaves it a
   assert.equal(line.tickets.size, 0);
 });
 
+test('a turn that ended stays out of the line: a later beat writes no ticket, and the next merge takes the turn at once (T8347)', async () => {
+  const line = fakeLine();
+  const join = (pid: number): LandingTurn => landingTurn({ store: line.store, pid, pidAlive: () => true, frontTask: noFront, clock: line.clock }, TIMES);
+  const landed = join(7);
+  await landed.wait(() => undefined, current);
+  landed.end();
+  landed.beat();
+  assert.equal(line.tickets.has(7), false);
+  const next = join(9);
+  await next.wait(() => undefined, behind);
+  assert.deepEqual(line.clock.slept, []);
+  assert.equal(next.held(), true);
+});
+
+test('a ticket the first end could not remove is removed by the next one, as the process exits (T8347)', () => {
+  const line = fakeLine();
+  let locked = true;
+  const store: TicketStore = {
+    ...line.store,
+    remove: pid => {
+      if (locked) throw new Error('EPERM: unlink');
+      line.store.remove(pid);
+    },
+  };
+  const turn = landingTurn({ store, pid: 7, pidAlive: alive(new Set([7])), frontTask: noFront, clock: line.clock }, TIMES);
+  turn.end();
+  assert.equal(line.tickets.has(7), true);
+  locked = false;
+  turn.end();
+  assert.equal(line.tickets.has(7), false);
+});
+
 test('with no older merge in line it goes on at once and says nothing', async () => {
   const line = fakeLine();
   line.tickets.set(9, ready(9, 2_000_000, 2_000_000));
