@@ -1167,6 +1167,10 @@ blocker, p0, started, waited on, exempted, due or needed) stays, whatever the re
 replanned or re-prioritised since the card. With the root's `budget.weekTrim` `off`, a sub-team trims its part by itself. With no week plan in force there
 is nothing to trim, and the run says so.
 
+With no forecast (no status-line reading, or no size to estimate the week's tasks by), or no task left to do in the
+week's plan, it logs that reason instead of `nothing to move`. When the week is also over the pace line, it tells the
+lead in their inbox, once a day, to tag and size the week's tasks.
+
 Its lines go to stdout and to the `runs.log` in the team's `state/week-trim` folder, since a hidden run's output is
 seen by no one. With no lead it refuses.
 

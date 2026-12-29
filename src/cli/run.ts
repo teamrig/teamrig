@@ -1046,7 +1046,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       earlier day's dropped, one past its deadline lands budget.weekTrimDefault, one the owner
       answered left to the lead), then, once a day
       before the deadline, trims by budget.weekTrim (ask: a card to the owner; auto: moves, cards
-      what the owner ordered); in a tree, the root's card asks every team's part, and a sub-team's
+      what the owner ordered; no forecast: logs why, and tells the lead once a day when the week is
+      over pace); in a tree, the root's card asks every team's part, and a sub-team's
       run applies the part the root recorded for it; its lines also go to the runs log
   trim undo [<YYYY-MM-DD>] [--yes]   puts a day's newest trim back (default: the newest day with
       one), a dry run unless --yes (the lead); a task replanned since is skipped, its tag standing

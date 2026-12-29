@@ -31,7 +31,7 @@ export interface StatusLineReading {
  * file, one of another week, or one that names no start. A failed read is told through `warn`, never breaking the
  * status bar: it is caught here so it cannot read as a snapshot that was not saved.
  */
-async function keptWeekStart(files: Pick<Files, 'read'>, warn: (line: string) => void, path: string, resetsAt: number): Promise<Pick<WeekWindow, 'start' | 'startPct'> | undefined> {
+export async function keptWeekStart(files: Pick<Files, 'read'>, warn: (line: string) => void, path: string, resetsAt: number): Promise<Pick<WeekWindow, 'start' | 'startPct'> | undefined> {
   try {
     const text = await files.read(path);
     const kept = text === undefined ? undefined : parseTeamWeek(text);
