@@ -1,8 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { secretScanner } from '../../../testing/adapter-deps.ts';
+import { outsideText } from '../../../plugin-api/index.ts';
 import { FakeCredentials, TEST_OWNERS } from '../../../testing/fake-credentials.ts';
 import { FakeGh, restAdvisory, sentOf, type FakeAdvisory } from '../../../testing/fake-gh.ts';
+import { assertSameHeld } from '../../../testing/held-texts.ts';
 import { advisoriesIn, GitHubAdvisories } from './advisories.ts';
 import { advisoryListArgs, isAdvisoryAccept, isAdvisoryCollaboratorsEdit, isAdvisoryList, type GhRunner } from './gh.ts';
 import { RepoTokens } from './tokens.ts';
@@ -20,11 +22,11 @@ function advisoriesWith(gh: GhRunner, credentials: FakeCredentials = new FakeCre
 describe('GitHubAdvisories (T7373)', () => {
   it('reads the triage and draft advisories through the allowlisted reads, with who collaborates on each, and leaves out a published one', async () => {
     const gh = new FakeGh().holdsAdvisories(REPO, [TRIAGED, DRAFT, PUBLISHED]);
-    assert.deepEqual(await advisoriesWith(gh).openAdvisories(REPO), {
+    assertSameHeld(await advisoriesWith(gh).openAdvisories(REPO), {
       kind: 'read',
       advisories: [
-        { id: TRIAGED.id, summary: 'Path escape', state: 'triage', collaborators: { users: ['reporter-1'], teams: [] } },
-        { id: DRAFT.id, summary: 'Token leak', state: 'draft', collaborators: { users: [], teams: ['security'] } },
+        { id: TRIAGED.id, summary: outsideText('Path escape'), state: 'triage', collaborators: { users: ['reporter-1'], teams: [] } },
+        { id: DRAFT.id, summary: outsideText('Token leak'), state: 'draft', collaborators: { users: [], teams: ['security'] } },
       ],
     });
     assert.deepEqual(
@@ -99,7 +101,7 @@ describe('GitHubAdvisories (T7373)', () => {
 
 describe('advisoriesIn', () => {
   it('reads null collaborator lists as none, and the summary as given', () => {
-    assert.deepEqual(advisoriesIn(JSON.stringify([restAdvisory({ ...DRAFT, teams: [] })]), 'draft'), [{ id: DRAFT.id, summary: 'Token leak', state: 'draft', collaborators: { users: [], teams: [] } }]);
+    assertSameHeld(advisoriesIn(JSON.stringify([restAdvisory({ ...DRAFT, teams: [] })]), 'draft'), [{ id: DRAFT.id, summary: outsideText('Token leak'), state: 'draft', collaborators: { users: [], teams: [] } }]);
   });
 
   it('reads nothing from a page it cannot trust whole: no list, a bad id, another state, a nameless collaborator', () => {

@@ -6,6 +6,7 @@ import { printable } from '../../core/printable.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import type { Advisories } from '../../issues/advisories.ts';
 import { isLogin } from '../../issues/login.ts';
+import { shownLine } from '../../outside-text/gateway.ts';
 import { answerNamesLogin, approvedTaskOf } from '../../register/approval.ts';
 import type { Task } from '../../register/fold.ts';
 import { noPositionals, requiredFlag, type ParsedArgs } from '../args.ts';
@@ -154,10 +155,10 @@ export async function acceptOn(run: AcceptRun): Promise<AcceptEnd> {
     return 'absent';
   }
   if (advisory.state === 'draft') {
-    say(`UNCHANGED ${repo} ${advisory.id}: already a draft: ${printable(advisory.summary)}`);
+    say(`UNCHANGED ${repo} ${advisory.id}: already a draft: ${shownLine(advisory.summary)}`);
     return 'draft';
   }
-  say(`ACCEPT ${repo} ${advisory.id} (triage to draft): ${printable(advisory.summary)}`);
+  say(`ACCEPT ${repo} ${advisory.id} (triage to draft): ${shownLine(advisory.summary)}`);
   if (!write) {
     return 'accepted';
   }
@@ -278,7 +279,7 @@ export async function collaboratorsOn(run: CollaboratorRun): Promise<Collaborato
   const plan = planCollaborators(picked, change);
   const verb = change.kind === 'add' ? 'ADD' : 'REMOVE';
   say(`REPO ${repo}: ${String(plan.writes.length)} open advisory(ies) to change, ${String(plan.unchanged.length)} already as asked`);
-  plan.writes.forEach(({ advisory }) => say(`${verb} ${change.login} ${advisory.id} (${advisory.state}): ${printable(advisory.summary)}`));
+  plan.writes.forEach(({ advisory }) => say(`${verb} ${change.login} ${advisory.id} (${advisory.state}): ${shownLine(advisory.summary)}`));
   if (!write) {
     return { changed: 0, failed: false };
   }
