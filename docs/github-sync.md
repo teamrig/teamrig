@@ -616,8 +616,9 @@ CLOSED acme/web#12
   the team, or one that holds a word of `publicText.words` or a character that is not drawn is refused, and nothing is
   posted; the same holds for the file `teamrig issue edit` reads. A role phrase such as "the lead" is refused in a
   comment; in a body it only prints a `NOTE`.
-  A whole private range such as `10.0.0.0/8` passes, and so does a single direction mark, as an editor of right-to-left
-  text writes it; two or more in a row are refused, and so is any in a label.
+  A whole private range such as `10.0.0.0/8` passes, and so does a single direction mark beside a number or a sign, as an
+  editor of right-to-left text writes it; any other is refused: one between two letters or digits, two or more in a
+  row, any in a label.
 - **Nothing half done.** When the comment fails, nothing is closed. When the close fails after the comment was
   posted, the `FAILED` line says so: rerun `teamrig issue close` without `--comment`, so the comment is not posted
   twice.

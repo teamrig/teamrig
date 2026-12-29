@@ -61,11 +61,20 @@ const unseen: Rule = (subject, text) =>
 
 /** The left-to-right, right-to-left and Arabic letter marks: each sets the direction of the characters beside it. */
 const DIRECTION_MARK = `[${String.fromCodePoint(0x200e, 0x200f, 0x061c)}]`;
-/** One such mark by itself, as an editor of right-to-left text puts it beside a number or a sign. A run of them can carry hidden data. */
+/** One such mark by itself: a run of them can carry hidden data. */
 const LONE_MARK = new RegExp(`(?<!${DIRECTION_MARK})${DIRECTION_MARK}(?!${DIRECTION_MARK})`, 'gu');
 
-/** `unseen`, but for a lone direction mark: it is read as a space, so a joiner or a selector beside one is still told. */
-const unseenBesideMarks: Rule = (subject, text, checks) => unseen(subject, text.replace(LONE_MARK, ' '), checks);
+const SIGN = '[\\p{N}\\p{P}\\p{S}]';
+const LETTER_OR_DIGIT = '[\\p{L}\\p{N}]';
+const BETWEEN_LETTERS = `(?<=${LETTER_OR_DIGIT})${DIRECTION_MARK}${LETTER_OR_DIGIT}`;
+/**
+ * A lone mark where an editor of right-to-left text puts one: beside a number or a sign, and not between two letters or
+ * digits. One after each letter would be as lone, and together they can carry hidden data.
+ */
+const PLACED_MARK = new RegExp(`(?!${BETWEEN_LETTERS})(?:(?<=${SIGN})${LONE_MARK.source}|${LONE_MARK.source}(?=${SIGN}))`, 'gu');
+
+/** `unseen`, but for a direction mark in its place: it is read as a space, so a joiner or a selector beside one is still told. */
+const unseenBesideMarks: Rule = (subject, text, checks) => unseen(subject, text.replace(PLACED_MARK, ' '), checks);
 
 const withheld: Rule = (subject, text, checks) =>
   namesOneOf(text, checks.withheld) ? `${subject} names a link or a package of an outside text that is held back: leave it out until a maintainer has cleared that text` : undefined;

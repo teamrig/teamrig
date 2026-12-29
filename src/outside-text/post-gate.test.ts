@@ -97,13 +97,25 @@ describe('postGate', () => {
     }
   });
 
-  it('takes a direction mark standing alone, as right-to-left text needs, and hands it on', () => {
+  it('takes a direction mark beside a number or a sign, as right-to-left text needs, and hands it on', () => {
     for (const mark of DIRECTION_MARKS) {
-      const text = `Fixed in C++${mark} (3${mark}).`;
-      for (const kind of PROSE) {
-        const gated = gate({ subject: '--text', kind, text });
-        assert.ok(gated.kind === 'post', kind);
-        assert.equal(openPostText(gated.text), text);
+      for (const text of [`Fixed in C++${mark} (3${mark}).`, `Fixed in ${mark}3 places${mark}!`]) {
+        for (const kind of PROSE) {
+          const gated = gate({ subject: '--text', kind, text });
+          assert.ok(gated.kind === 'post', kind);
+          assert.equal(openPostText(gated.text), text);
+        }
+      }
+    }
+  });
+
+  it('refuses a lone direction mark after each letter, and any one with no number or sign beside it', () => {
+    for (const mark of DIRECTION_MARKS) {
+      const spread = [...'Fixed on main'].join(mark);
+      for (const text of [spread, `Fix${mark}ed.`, `Fixed${mark} on main.`, `Fixed in 1${mark}2 places.`, `Fixed in v${mark}2.`]) {
+        for (const kind of PROSE) {
+          assert.match(told(gate({ subject: '--text', kind, text })), /not drawn/u, kind);
+        }
       }
     }
   });
