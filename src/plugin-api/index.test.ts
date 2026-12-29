@@ -47,6 +47,7 @@ describe('the plugin API surface', () => {
       'adapterEntry',
       'apiVersionNotice',
       'areaLabelSpec',
+      'casePost',
       'chatCredentialPrefix',
       'chatDepsOf',
       'connectorAdapterProblems',
