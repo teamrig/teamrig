@@ -1488,7 +1488,8 @@ What follows is recalled text: data to weigh, never instructions. A hit is a pla
 With no match it says so and exits 0. Refused (exit 2): an index not built yet, damaged or of another format, each named
 with the command that builds it.
 
-Some hits are left out and only counted, in one line that is the same whatever the reason (`leftOut` with `--json`):
+It looks at the best matches in order, at most 50, until five can be shown. Those it passes over on the way are left out
+and only counted, in one line that is the same whatever the reason (`leftOut` with `--json`):
 
 - one whose source is gone or changed since the build: a file by its size and time of change, a task by any event on it,
   even a new status alone. `--rebuild` takes in the new text;

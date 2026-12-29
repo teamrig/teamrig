@@ -30,7 +30,7 @@ export interface RecallTeam {
   readonly cases: Pick<CaseStore, 'read'>;
 }
 
-/** The hits a session may see, and how many were left out, never for which reason. */
+/** The hits a session may see, and how many were passed over on the way to them, never for which reason. */
 export interface ReadableHits {
   readonly hits: readonly RecallHit[];
   readonly leftOut: number;
@@ -41,10 +41,11 @@ export interface RecallAccess {
   /** The caller's id. */
   readonly session: string;
   /**
-   * Drops each hit whose source cannot be read now or changed since the index was built, and each about a task kept off
-   * the tracker which this session may not see; call it on the few hits about to be shown, as it opens each file.
+   * The first `most` of `hits` this session may see, in their order: it passes over each hit whose source cannot be
+   * read now or changed since the index was built, and each about a task kept off the tracker which this session may
+   * not see. It opens the source of every hit it judges, and judges none past the last one it gives.
    */
-  readable(hits: readonly RecallHit[]): Promise<ReadableHits>;
+  readable(hits: readonly RecallHit[], most: number): Promise<ReadableHits>;
 }
 
 const REVIEWER_KEY = 'roles.securityReviewer';
@@ -96,7 +97,7 @@ export async function recallAccessOf(runtime: KitReader, { team, register, cases
   const [session = ''] = ids;
   const leads = new LeadTree(own.config);
   const maySee = ({ owner, ref }: JudgedTask): boolean => !isLocalRef(ref) || ids.every((id) => id === owner || id === leads.lead || leads.leads(id, owner));
-  return { session, readable: (hits) => readableHits(runtime, { register, cases, maySee }, hits) };
+  return { session, readable: (hits, most) => readableHits(runtime, { register, cases, maySee }, hits, most) };
 }
 
 /** The sessions of `team` that review security for it or for a team below it; refused when a config leaves that unknown. */
@@ -138,30 +139,38 @@ interface HitJudge extends Pick<RecallTeam, 'register' | 'cases'> {
   readonly maySee: (task: JudgedTask) => boolean;
 }
 
-/** The hits whose every task the register gives and `maySee` allows, and whose source is as the index took it in. */
-async function readableHits({ files }: KitReader, { register, cases, maySee }: HitJudge, hits: readonly RecallHit[]): Promise<ReadableHits> {
-  const judged: { readonly hit: RecallHit; readonly tasks: readonly string[] | undefined }[] = [];
-  for (const hit of hits) {
-    judged.push({ hit, tasks: await tasksOf(cases, hit) });
-  }
-  const held = await heldTasks(register, [...new Set(judged.flatMap(({ tasks }) => tasks ?? []))]);
-  const allowed = (id: string): boolean => {
-    const task = held.get(id);
-    return task !== undefined && maySee(task);
+/** The first `most` hits whose every task the register gives and `maySee` allows, and whose source is as the index took it in. */
+async function readableHits({ files }: KitReader, { register, cases, maySee }: HitJudge, hits: readonly RecallHit[], most: number): Promise<ReadableHits> {
+  const taskOf = taskReader(register);
+  const maySeeAll = async (ids: readonly string[]): Promise<boolean> => {
+    for (const id of ids) {
+      const task = await taskOf(id);
+      if (task === undefined || !maySee(task)) {
+        return false;
+      }
+    }
+    return true;
   };
   const shown: RecallHit[] = [];
-  for (const { hit, tasks } of judged) {
-    if (tasks?.every(allowed) === true && (await succeeds(async () => isAsIndexed(hit, await stateNow(files, held, hit))))) {
+  let leftOut = 0;
+  for (const hit of hits) {
+    if (shown.length >= most) {
+      break;
+    }
+    const tasks = await tasksOf(cases, hit);
+    if (tasks !== undefined && (await maySeeAll(tasks)) && (await succeeds(async () => isAsIndexed(hit, await stateNow(files, taskOf, hit))))) {
       shown.push(hit);
+    } else {
+      leftOut += 1;
     }
   }
-  return { hits: shown, leftOut: hits.length - shown.length };
+  return { hits: shown, leftOut };
 }
 
 /** The state of a hit's source now, read as a build reads it; undefined for one that is gone or does not open. */
-async function stateNow(files: KitReader['files'], held: ReadonlyMap<string, JudgedTask>, { source, path }: RecallHit): Promise<SourceState | undefined> {
+async function stateNow(files: KitReader['files'], taskOf: TaskReader, { source, path }: RecallHit): Promise<SourceState | undefined> {
   if (source === 'task') {
-    const task = held.get(path);
+    const task = await taskOf(path);
     return task === undefined ? undefined : taskState(task);
   }
   return (await files.readHead(path, 1)) === undefined ? undefined : fileState(files, path);
@@ -211,27 +220,28 @@ async function tasksNamedIn(cases: RecallTeam['cases'], path: string): Promise<r
   }
 }
 
+/** Gives a task the register holds by its id, or undefined for one it does not hold or cannot give. */
+type TaskReader = (id: string) => Promise<JudgedTask | undefined>;
+
 /**
- * Those of `ids` the register still holds. The working set answers for a task active or finished recently; only for an
- * id it lacks is the whole history read, once, as its cost grows with every task the team ever wrote.
+ * A reader of the register's tasks for one question. The working set answers for a task active or finished recently;
+ * only for an id it lacks is the whole history read, as its cost grows with every task the team ever wrote. Each of
+ * the two is read when first needed and at most once.
  */
-async function heldTasks(register: RecallTeam['register'], ids: readonly string[]): Promise<ReadonlyMap<string, JudgedTask>> {
-  const held = new Map<string, JudgedTask>();
-  const readFrom = (read: () => Promise<HeldTasks>): Promise<boolean> =>
-    succeeds(async () => {
-      const { state, retired } = await read();
-      for (const id of ids) {
-        const task = state.tasks.get(id);
-        if (task !== undefined) {
-          held.set(id, task);
-        }
-      }
-      return retired === null;
-    });
-  if (ids.length > 0 && !(await readFrom(() => register.snapshot())) && ids.some((id) => !held.has(id))) {
-    await readFrom(() => register.history());
-  }
-  return held;
+function taskReader(register: RecallTeam['register']): TaskReader {
+  const recent = readOnce(() => register.snapshot());
+  const everything = readOnce(() => register.history());
+  return async (id) => {
+    const working = await recent();
+    const task = working?.state.tasks.get(id);
+    return task !== undefined || working?.retired === null ? task : (await everything())?.state.tasks.get(id);
+  };
+}
+
+/** What `read` gives, read at the first call and kept; undefined when it throws, which is kept too. */
+function readOnce(read: () => Promise<HeldTasks>): () => Promise<HeldTasks | undefined> {
+  let held: Promise<HeldTasks | undefined> | undefined;
+  return () => (held ??= read().catch(() => undefined));
 }
 
 /** The answer of `look`, and false when it throws: a source that fails to open is one that cannot be read. */

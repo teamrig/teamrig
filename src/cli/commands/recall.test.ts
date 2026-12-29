@@ -108,6 +108,16 @@ describe('teamrig recall: a question', () => {
     assert.ok(places.slice(1).every((line) => line.includes('score 0.67')), places.join('\n'));
   });
 
+  it('shows a good sixth match when the five before it cannot be shown', async () => {
+    const changed = Array.from({ length: RECALL_HITS }, (_, index) => recallDocument({ path: `/m/changed-${index}.md` }));
+    const { kit, index } = await built([...changed, recallDocument({ path: '/m/sixth.md', title: 'sixth', body: 'The loopback address.' })]);
+    for (const { path } of changed) await kit.files.write(path, 'The relay binds every address.');
+    const { stdout } = await ask(kit, index);
+    assert.equal(stdout[0], '1 hit, best first; the index was built 2030-01-08 10:00 UTC.');
+    assert.equal(stdout[2], '1. score 0.67, memory, 2030-01-07: /m/sixth.md');
+    assert.equal(stdout.at(-1), leftOutLine('5 hits'));
+  });
+
   it('marks a hit with text the team did not write, and names a task by its id', async () => {
     const { kit, index } = await built([{ ...TASK, outside: true }], await withTask());
     const { stdout } = await ask(kit, index);

@@ -162,16 +162,24 @@ describe('recallAccessOf: a config that does not say who reviews', () => {
 
 describe('recallAccessOf: which hits are shown', () => {
   /** The paths shown of `hits`, and the count left out, for a session of a team with `register`. */
-  async function shownOf(hits: readonly RecallHit[], register: RecallTeam['register'] = new FakeRegister()): Promise<readonly [readonly string[], number]> {
+  async function shownOf(hits: readonly RecallHit[], register: RecallTeam['register'] = new FakeRegister(), most = hits.length): Promise<readonly [readonly string[], number]> {
     const kit = await treeHarness();
     await kit.files.write('/notes/kept.md', TEXT);
     await kit.files.write('/notes/empty.md', '');
     await kit.files.write('/notes/closed.md', TEXT);
     const files = new FaultyFiles(kit.files).fail('readHead', '/notes/closed.md', systemError('EACCES'));
     const access = await recallAccessOf(kit.runtime({ files }), { team: 'app', register, cases: recordsOf() }, 'alpha');
-    const { hits: shown, leftOut } = await access.readable(hits);
+    const { hits: shown, leftOut } = await access.readable(hits, most);
     return [shown.map((hit) => hit.path), leftOut];
   }
+
+  it('stops once it has the most asked for, counting only the hits it passed over on the way', async () => {
+    const register = new FakeRegister([onTracker('T1')], [onTracker('T2')]);
+    const hits = [hitOf('/notes/gone.md'), hitOf('T1', 'task'), hitOf('/notes/gone.md'), hitOf('/notes/kept.md'), hitOf('T2', 'task'), hitOf('/notes/gone.md')];
+    assert.deepEqual(await shownOf(hits, register, 2), [['T1', '/notes/kept.md'], 2]);
+    assert.deepEqual([register.snapshotReads, register.historyReads], [1, 0], 'a hit past the last one shown is not judged');
+    assert.deepEqual(await shownOf(hits, register, 0), [[], 0]);
+  });
 
   it('keeps the files that open, in order, and counts one that is gone and one that is refused', async () => {
     const hits = [hitOf('/notes/empty.md', 'memory', { ...INDEXED, size: 0 }), ...['/notes/gone.md', '/notes/closed.md', '/notes/kept.md'].map((path) => hitOf(path))];
@@ -255,7 +263,7 @@ describe('recallAccessOf: a task kept off the tracker', () => {
     await own.files.write(RECORD, TEXT);
     const seen: string[] = [];
     for (const session of asking) {
-      const { hits, leftOut } = await (await recallAccessOf(own.runtime(), { team: 'app', register, cases }, session)).readable([hit]);
+      const { hits, leftOut } = await (await recallAccessOf(own.runtime(), { team: 'app', register, cases }, session)).readable([hit], 1);
       assert.equal(hits.length + leftOut, 1, session);
       if (hits.length === 1) seen.push(session);
     }
@@ -314,7 +322,7 @@ describe('recallAccessOf: a task kept off the tracker', () => {
   it('gives nothing of it to a session that names its owner by the flag', async () => {
     const kit = await treeHarness(LED);
     const access = await recallAccessOf(kit.runtime({ env: { TEAMRIG_SESSION: 'alpha' } }), { team: 'app', register: mixed, cases: recordsOf() }, 'bravo');
-    assert.deepEqual(await access.readable([task]), { hits: [], leftOut: 1 });
+    assert.deepEqual(await access.readable([task], 1), { hits: [], leftOut: 1 });
   });
 
   it('reads the history once for all the hits of a question', async () => {
@@ -322,7 +330,7 @@ describe('recallAccessOf: a task kept off the tracker', () => {
     await kit.files.write(RECORD, TEXT);
     const register = new FakeRegister([], [keptOff('T1'), onTracker('T2'), onTracker('T3')]);
     const access = await recallAccessOf(kit.runtime(), { team: 'app', register, cases: recordsOf(recordOf({ tasks: ['T2', 'T3'] })) }, 'alpha');
-    assert.deepEqual(await access.readable([task, record, hitOf('T3', 'task')]), { hits: [record, hitOf('T3', 'task')], leftOut: 1 });
+    assert.deepEqual(await access.readable([task, record, hitOf('T3', 'task')], 3), { hits: [record, hitOf('T3', 'task')], leftOut: 1 });
     assert.deepEqual([register.snapshotReads, register.historyReads], [1, 1]);
   });
 });
