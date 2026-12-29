@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.614.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.614.0...teamrig-v0.614.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **queue:** a parked ship step waits on when main moved past its clean ship checkout (T8324) ([423faf8](https://github.com/teamrig/teamrig/commit/423faf83e4533b0ffcb969d4524383e7ca3b93f0))
+* **team-move:** an import marks the descriptions it rewrote, so compact accepts the register (T7882) ([282672f](https://github.com/teamrig/teamrig/commit/282672fc8c0a99482a63c248a9ec6166367e842b))
+
+
+### Performance Improvements
+
+* **register:** compaction writes the shorter task lines, layout 6 (T7882) ([dabf001](https://github.com/teamrig/teamrig/commit/dabf0012f9b1c6d72f6e37d0f3f2706ce1507b76))
+
 ## [0.614.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.613.0...teamrig-v0.614.0) (2026-12-29)
 
 
