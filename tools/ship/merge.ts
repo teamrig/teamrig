@@ -718,7 +718,7 @@ function apartFromMerge(given: MergeDeps): { readonly deps: MergeDeps; readonly 
     deps: {
       ...given,
       share: { away: () => share.away(), back: () => apart(() => share.back()) },
-      turn: { ...turn, wait: log => apart(() => turn.wait(log)) },
+      turn: { ...turn, wait: (log, current) => apart(() => turn.wait(log, current)) },
       waiter: {
         now: () => waiter.now(),
         sleep: (ms, waitsFor) => (waitsFor === 'runner' ? apart(() => waiter.sleep(ms, waitsFor)) : waiter.sleep(ms)),
@@ -760,16 +760,29 @@ function awayDuring(proof: Proof, share: StepShare): Proof {
 }
 
 /**
- * The ci gate's proof, then the merge's turn: a head whose checks passed waits for the older merges of the repo to land,
- * so it reads main once after them and is caught up once, not once for each (T4196).
+ * The ci gate's proof, then the merge's turn: a head whose checks passed waits for the merges before it to land, so it
+ * reads main once after them and is caught up once, not once for each (T4196). `current` says whether a sha holds main
+ * as origin has it: such a head lands past merges that must still catch up (T8332). It is asked at each look at the line,
+ * so a main it cannot read, as when one fetch fails, only keeps the head in line, and is told once per reason.
  */
-function inTurn(proof: Proof, turn: LandingTurn): Proof {
+function inTurn(proof: Proof, turn: LandingTurn, current: (sha: string) => boolean): Proof {
   return {
     before: sha => proof.before(sha),
     prove: async (sha, log) => {
       turn.proving();
       const proven = await proof.prove(sha, log);
-      if (proven.passed) await turn.wait(log);
+      let told = '';
+      const holdsMain = (): boolean => {
+        try {
+          return current(sha);
+        } catch (error) {
+          const reason = messageOf(error);
+          if (reason !== told) log(`could not read whether ${sha.slice(0, 7)} holds main, so it keeps its place in line: ${reason}`);
+          told = reason;
+          return false;
+        }
+      };
+      if (proven.passed) await turn.wait(log, holdsMain);
       return proven;
     },
   };
@@ -1334,7 +1347,7 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
       return done(1);
     }
   }
-  const proof = queued ? awayDuring(checks(), deps.share) : route === 'ci' ? awayDuring(inTurn(checks(), deps.turn), deps.share) : localProof(args.dir, profile.local, deps.gate);
+  const proof = queued ? awayDuring(checks(), deps.share) : route === 'ci' ? awayDuring(inTurn(checks(), deps.turn, checked => behindMain(main, { head, base: profile.main, sha: checked }) === null), deps.share) : localProof(args.dir, profile.local, deps.gate);
   const result = await mergeThroughPull(
     await requestOf(judged, gh, deps),
     gh,

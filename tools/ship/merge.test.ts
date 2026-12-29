@@ -1061,6 +1061,7 @@ function runFixture(fixture: RunFixture = {}): {
         gitCalls.push('turn wait');
         return Promise.resolve();
       },
+      held: () => true,
       stepAside: () => undefined,
       stepIn: () => undefined,
       beat: () => undefined,
@@ -1430,9 +1431,9 @@ function waitingForTurn(fixture: ReturnType<typeof runFixture>): MergeDeps {
     waiter: { now: () => turnMs, sleep: () => Promise.resolve() },
     turn: {
       ...turn,
-      wait: log => {
+      wait: (log, current) => {
         turnMs += MERGE_MOVING_MS;
-        return turn.wait(log);
+        return turn.wait(log, current);
       },
     },
   };
@@ -1483,9 +1484,9 @@ test('a merge that waits in the host line, for its turn and for a runner is stil
     },
     turn: {
       ...turn,
-      wait: log => {
+      wait: (log, current) => {
         wait(MERGE_MOVING_MS);
-        return turn.wait(log);
+        return turn.wait(log, current);
       },
     },
   };
@@ -1881,6 +1882,44 @@ test('on the ci gate a head whose checks passed waits its turn behind older merg
   const failed = runFixture({ rounds: [[['gates', 'completed', 'failure'], ['test', 'completed', 'success']]] });
   assert.equal(await runMerge(ARGS, failed.deps), 1);
   assert.equal(failed.gitCalls.includes('turn wait'), false, 'a head whose checks failed lands nothing, so it waits on no one');
+});
+
+/** A merge whose wait for the turn asks twice whether its head is current with main, `git` answering meanwhile. */
+function askedInTurn(fixture: ReturnType<typeof runFixture>, git: MergeDeps['git']): { readonly deps: MergeDeps; readonly answers: boolean[] } {
+  const { git: own, turn } = fixture.deps;
+  const answers: boolean[] = [];
+  let waiting = false;
+  return {
+    answers,
+    deps: {
+      ...fixture.deps,
+      git: (...args) => (waiting ? git(...args) : own(...args)),
+      turn: {
+        ...turn,
+        wait: async (log, current) => {
+          waiting = true;
+          answers.push(current(), current());
+          waiting = false;
+          await turn.wait(log, current);
+        },
+      },
+    },
+  };
+}
+
+test('a head in line for the turn is current while it holds main as origin has it, and a main it cannot read only keeps it in line (T8332)', async () => {
+  const fresh = runFixture();
+  const holds = askedInTurn(fresh, fresh.deps.git);
+  assert.equal(await runMerge(ARGS, holds.deps), 0, fresh.err.join('\n'));
+  assert.deepEqual(holds.answers, [true, true]);
+
+  const offline = runFixture();
+  const unread = askedInTurn(offline, () => {
+    throw new Error('could not resolve host');
+  });
+  assert.equal(await runMerge(ARGS, unread.deps), 0, offline.err.join('\n'));
+  assert.deepEqual(unread.answers, [false, false]);
+  assert.equal(offline.out.filter(line => /could not read whether .* holds main, .*could not resolve host/.test(line)).length, 1, 'told once');
 });
 
 test("the step's share runs teamrig step-away and step-back only inside a queued step, failing closed on a nonzero exit (T3336)", async () => {
