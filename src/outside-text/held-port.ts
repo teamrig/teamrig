@@ -1,7 +1,7 @@
 import { isOutsideText } from './outside-text.ts';
 
 /**
- * What a checked port is made of (`heldTracker`, `heldCodeHost`): a port as its connector built it, but for the reads
+ * What a checked port is made of (`heldTracker`, `heldCodeHost` and the others): a port as its connector built it, but for the reads
  * that give text someone outside wrote, each of which ends as failed when the connector did not hold that text. The
  * types already ask for a held text, but a connector is loaded at run time and may have been built without them.
  */
@@ -11,13 +11,16 @@ export type GivenText = readonly [what: string, value: unknown];
 
 type Failed = { readonly kind: 'failed'; readonly reason: string };
 
-/** `result`, or the failed read that names the `connector` and the first of `texts` that is not held, and never a word of it. */
-export function heldOrFailed<T>(connector: string, result: T, texts: readonly GivenText[]): T | Failed {
+/** Why a read is not taken: the `connector` and the first of `texts` that is not held, never a word of it; undefined when all are. */
+export function unheldReason(connector: string, texts: readonly GivenText[]): string | undefined {
   const unheld = texts.find(([, value]) => !isOutsideText(value));
-  if (unheld === undefined) {
-    return result;
-  }
-  return { kind: 'failed', reason: `the ${connector} connector gave ${unheld[0]} it did not hold: it must pass each text it reads through outsideText` };
+  return unheld === undefined ? undefined : `the ${connector} connector gave ${unheld[0]} it did not hold: it must pass each text it reads through outsideText`;
+}
+
+/** `result`, or the failed read that says why it is not taken (`unheldReason`). */
+export function heldOrFailed<T>(connector: string, result: T, texts: readonly GivenText[]): T | Failed {
+  const reason = unheldReason(connector, texts);
+  return reason === undefined ? result : { kind: 'failed', reason };
 }
 
 /** Reads of a port, checked: one the connector leaves out stays undefined. */

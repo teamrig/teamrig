@@ -32,8 +32,18 @@ describe('chatPortsOf (#2473)', () => {
   it("builds each chat connector section's port and leaves a tracker's section alone", async () => {
     const built = await chatPortsOf({ connectors: { local: {}, jira: {} } }, connectorDeps(), importer);
     assert.deepEqual(Object.keys(built.ports), ['local']);
-    assert.equal(built.ports['local'], fake);
+    assert.deepEqual(await built.ports['local']?.send({ text: 'a notice', marks: [] }), { kind: 'sent', messageIds: ['1'] });
+    assert.deepEqual(fake.texts(), ['a notice']);
     assert.deepEqual(built.problems, []);
+  });
+
+  it('checks that each reply it polls is held, naming the connector', async () => {
+    const loose = Object.assign(new FakeChat(), { poll: () => Promise.resolve({ replies: [{ text: 'bare words' }], cursor: '1' }) });
+    const adapter = defineChatConnector({ declaration: chatAdapter.declaration, parseConfig: () => ({}), create: () => loose });
+    const built = await chatPortsOf({ connectors: { local: {} } }, connectorDeps(), (specifier) =>
+      specifier.includes('/connectors/local/') && !specifier.endsWith('declaration.ts') ? Promise.resolve({ default: adapter }) : importer(specifier),
+    );
+    await assert.rejects(built.ports['local']?.poll(undefined) ?? Promise.resolve(), { message: `the ${chatAdapter.declaration.name} connector gave a reply's text it did not hold: it must pass each text it reads through outsideText` });
   });
 
   it('leaves out a section with a problem, naming the key and never its value', async () => {

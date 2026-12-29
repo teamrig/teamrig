@@ -1,12 +1,13 @@
 import type { KitConfig } from '../config/types.ts';
 import { errorMessage, isRecord } from '../core/guards.ts';
+import { heldChat } from '../outside-text/held-chat.ts';
 import type { ChatPort, ConnectorDeps } from '../plugin-api/index.ts';
 import { importModule, loadConnector, type ModuleImporter } from './loader.ts';
 import { teamChatConnectors } from './team-connectors.ts';
 
 /**
  * The team's chat ports (#2473): one per configured connector section whose adapter declares the chat kind, built
- * from its section. A section that does not load, has a problem or builds no chat port is left out with one line for
+ * from its section and checked as a tracker's is (`heldChat`). A section that does not load, has a problem or builds no chat port is left out with one line for
  * the lead, naming the connector and the key, never a value; the other connectors still send.
  */
 export interface ChatPorts {
@@ -38,7 +39,7 @@ export async function chatPortsOf(config: Pick<KitConfig, 'connectors'>, deps: C
       const built: unknown = build(deps);
       const port = isRecord(built) ? built['chat'] : undefined;
       if (isChatPort(port)) {
-        ports[id] = port;
+        ports[id] = heldChat(load.value.declaration.name, port);
       } else {
         problems.push(`chat connector ${id} not started: its adapter builds no chat port`);
       }
