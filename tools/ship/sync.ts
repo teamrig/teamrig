@@ -1,3 +1,4 @@
+import { fetchRefs } from './fetch-refs.ts';
 import type { MainMove } from './merge.ts';
 import { type Version, type VersionFile, bumpKindOf, bumped, formatVersion, versionIn, versionMention, withVersion } from './version-bump.ts';
 
@@ -48,7 +49,7 @@ const refuse = (reason: string): never => {
  * can tell (T2725).
  */
 export function mainMovedPast(git: SyncDeps['git'], main: string): MainMove | null {
-  git('fetch', '--quiet', 'origin', main);
+  fetchRefs(git, 'origin', main);
   const tip = git('rev-parse', `refs/remotes/origin/${main}`);
   if (git('merge-base', 'HEAD', tip) === tip) return null;
   return { tip, reason: `origin/${main} moved to ${tip.slice(0, 7)}, which the branch does not contain` };
@@ -60,7 +61,7 @@ export function syncToMain(deps: SyncDeps, options: SyncOptions): SyncResult {
   const [primary] = files;
   if (primary === undefined) throw new Error('syncToMain needs at least one version file');
   const setNow = (): string => formatVersion(versionIn(deps.readText(primary.path), primary));
-  git('fetch', '--quiet', 'origin', main);
+  fetchRefs(git, 'origin', main);
   const tip = git('rev-parse', `refs/remotes/origin/${main}`);
   const base = git('merge-base', 'HEAD', tip);
   if (base === tip) return { kind: 'current', sets: setNow() };

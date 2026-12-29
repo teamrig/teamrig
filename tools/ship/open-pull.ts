@@ -7,6 +7,7 @@ import { createGit, gitSyncIn } from '../lib/git.ts';
 import type { ScrubRule } from '../scrub/rules.ts';
 import { scrubRules } from '../scrub/run.ts';
 import { type ClearMerge, clearMergeFrom, originRepoChanges } from './approval.ts';
+import { fetchRefs } from './fetch-refs.ts';
 import { shippedHostGlobs } from './host-globs.ts';
 import { type Gh, ghWithToken } from './github.ts';
 import { type Credential, SHIP_TOKEN_TARGET, readCredential, windowsPowerShell } from './keychain.ts';
@@ -89,7 +90,7 @@ export async function runOpenPull(args: OpenPullArgs, deps: OpenPullDeps): Promi
   const profile = profileFor(deps.profiles, repo);
   const { head, approved } = args;
   if (head === profile.main) throw new Error(`${head} is the branch merged into: name a change branch`);
-  git('fetch', '--quiet', 'origin', head, profile.main);
+  fetchRefs(git, 'origin', head, profile.main);
   // Origin's head, not a local branch: the branch may have been pushed from another worktree.
   const sha = git('rev-parse', `refs/remotes/origin/${head}`);
   if (!sha.startsWith(approved)) return refuse(deps, `origin's ${head} is at ${sha.slice(0, 9)}, not the approved ${approved.slice(0, 9)}: push the approved head, or ask for approval of ${sha.slice(0, 9)}`);
