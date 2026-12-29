@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HostWorkflowRun } from '../issues/host.ts';
 import { FakeIssueHost } from '../testing/fake-issue-host.ts';
-import { failedRunPage, isUrgent, keptWatches, parseWatches, readWatchedRuns, runNewsLine, runVerdict, unpagedRunLine, watchesRecord, watchStep, type StaleCheck, type WorkflowWatch } from './failed-runs.ts';
+import { failedRunPage, isUrgent, keptWatches, parseWatches, readWatchedRuns, runNewsLine, runVerdict, unpagedRunLine, untoldRuns, watchesRecord, watchStep, type StaleCheck, type WorkflowWatch } from './failed-runs.ts';
 
 const WORKFLOW = 'acme/web/release.yml';
 const SHA = '0123456789abcdef0123456789abcdef01234567';
@@ -115,6 +115,27 @@ describe('watchStep, the stale watch (T6803 D3)', () => {
     const first = watchStep(WORKFLOW, undefined, ran(10, 'action_required', hoursAgo(8)), SIX_HOURS);
     assert.deepEqual(first.watch, { id: 10, failed: false, stale: true }, 'kept, so the next sync does not tell it again');
   });
+});
+
+describe('untoldRuns', () => {
+  const PASSING: WorkflowWatch = { id: 9, failed: false, stale: false };
+  const turns = [
+    { from: PASSING, read: ran(10, 'failure'), kind: 'failed' },
+    { from: { ...PASSING, failed: true }, read: ran(10, 'success'), kind: 'passed' },
+    { from: PASSING, read: ran(9, 'success', hoursAgo(7)), kind: 'stale' },
+    { from: { ...PASSING, stale: true }, read: ran(10, 'success', hoursAgo(1)), kind: 'fresh' },
+  ];
+
+  for (const { from, read, kind } of turns) {
+    it(`keeps a ${kind} turn while the state is the one it was made from or holds no watch, and drops it once another sync told it`, () => {
+      const { news, watch } = watchStep(WORKFLOW, from, read, SIX_HOURS);
+      assert.deepEqual(news.map((turn) => turn.kind), [kind]);
+      assert.ok(watch !== undefined);
+      assert.deepEqual(untoldRuns(news, new Map([[WORKFLOW, from]])), news);
+      assert.deepEqual(untoldRuns(news, new Map()), news);
+      assert.deepEqual(untoldRuns(news, new Map([[WORKFLOW, watch]])), []);
+    });
+  }
 });
 
 describe('the lines of a change', () => {

@@ -5,7 +5,7 @@ import type { JsonRecord } from '../core/guards.ts';
 import { parseSyncState, SYNC_STATE_FORMAT } from '../sync/auto.ts';
 import { formatFollows } from '../sync/follows.ts';
 import { REVIEW_READS_MAX } from '../issues/scan-caps.ts';
-import { type GhRunner, isIssueQuery, isJobLogRead } from '../adapters/connectors/github/gh.ts';
+import { type GhRunner, isIssueQuery, isJobLogRead, isWorkflowRunsRead } from '../adapters/connectors/github/gh.ts';
 import { APP, CLAUDE_SESSION, CliHarness, KIT, TEAM, TEAM_HOME, teamStamped } from '../testing/cli-harness.ts';
 import { SECURITY_ALERTS_PER_RUN } from '../sync/security-alert.ts';
 import { FakeGh, ghIssue, ghPull, restComment, restIssue } from '../testing/fake-gh.ts';
@@ -754,6 +754,30 @@ describe('teamrig issue sync --auto, failed workflow runs (T6803)', () => {
     ]);
     assert.equal((await new WakeAsks(kit.files, join(TEAM_HOME, 'state', 'wake-asks')).read('bravo')).length, 1);
     assert.deepEqual(parseSyncState(kit.files.get(STATE) ?? '')?.runs, new Map([['acme/web/release.yml', { id: 5, failed: false, stale: false }]]));
+  });
+
+  it('pages the owner and tells a session once when another sync told the same failure while this one read (T7034)', async () => {
+    const kit = await takenKit(RUNS_TEAM);
+    await kit.files.write(hookFile, 'https://chat.example/x\n');
+    const webhook = new FakeWebhook();
+    const reads = (latest: JsonRecord): FakeGh => new FakeGh().holds('acme/web', []).holdsWorkflowRuns('acme/web', 'release.yml', [latest]);
+    await kit.run(['issue', 'sync', '--auto'], { gh: reads(run(1, 'success')), webhook });
+    kit.clock.advance(15 * MINUTE);
+    const slow = reads(run(2, 'failure'));
+    let beside: number | undefined;
+    const gh: GhRunner = {
+      run: async (request) => {
+        if (beside === undefined && isWorkflowRunsRead(request.args)) {
+          beside = EXIT.failed;
+          beside = (await kit.run(['issue', 'sync', '--auto'], { gh: reads(run(2, 'failure')), webhook })).code;
+        }
+        return slow.run(request);
+      },
+    };
+    const result = await kit.run(['issue', 'sync', '--auto'], { gh, webhook });
+    assert.deepEqual([result.code, beside], [EXIT.ok, EXIT.ok], result.stderr.join('\n'));
+    assert.equal(webhook.posts.length, 1);
+    assert.equal(githubLines(kit, 'bravo').length, 1);
   });
 
   it('wakes the sessions told and pages the owner once when a watched workflow goes stale, then tells its run again quietly (D3)', async () => {

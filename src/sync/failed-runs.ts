@@ -126,6 +126,32 @@ export function watchStep(workflow: string, before: WorkflowWatch | undefined, r
   return { watch: { id, failed, stale }, news };
 }
 
+/**
+ * `news` without the turns another sync told since this one read the state it compared with: `told` holds each watch
+ * as the state keeps it now, under the lock. A watch and a sync by hand can read side by side, and the owner is paged
+ * once for one turn. A turn stays while its workflow's watch does not show it, so an unchanged state drops nothing.
+ */
+export function untoldRuns(news: readonly RunNews[], told: ReadonlyMap<string, WorkflowWatch>): readonly RunNews[] {
+  return news.filter((turn) => {
+    const watch = told.get(turn.workflow);
+    return watch === undefined || !showsTurn(watch, turn.kind);
+  });
+}
+
+/** True when `watch` already holds the turn `kind`. */
+function showsTurn(watch: WorkflowWatch, kind: RunNews['kind']): boolean {
+  switch (kind) {
+    case 'failed':
+      return watch.failed;
+    case 'passed':
+      return !watch.failed;
+    case 'stale':
+      return watch.stale;
+    case 'fresh':
+      return !watch.stale;
+  }
+}
+
 /** The first characters of a commit, as a line shows it. */
 const SHORT_SHA = 10;
 

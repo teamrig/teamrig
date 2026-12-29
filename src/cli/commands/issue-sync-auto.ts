@@ -37,7 +37,7 @@ import { fileLockOf } from '../file-locks.ts';
 import { githubWatcher } from '../../sync/watcher.ts';
 import { githubState } from '../github-state.ts';
 import { duplicateLine } from '../../sync/duplicates.ts';
-import { failedRunPage, isUrgent, runNewsLine, unpagedRunLine } from '../../sync/failed-runs.ts';
+import { failedRunPage, isUrgent, runNewsLine, unpagedRunLine, untoldRuns } from '../../sync/failed-runs.ts';
 
 /**
  * The automatic GitHub sync's report: `issue watch` (issue-watch.ts) runs `issue sync --auto` when GitHub changed,
@@ -151,7 +151,7 @@ export async function reportAutoSync(runtime: CliRuntime, kit: Kit, config: KitC
   // running again is a quiet line (failedRuns, T6803). The state holds the turn already, so a page that failed is told
   // to the lead once.
   const runTold = run.runNotify.length > 0 ? run.runNotify : [config.roles.lead];
-  for (const news of run.runNews) {
+  for (const news of untoldRuns(run.runNews, before?.runs ?? new Map())) {
     const urgent = isUrgent(news);
     runTold.forEach((to) => posts.push({ to, text: runNewsLine(news), wake: urgent }));
     if (urgent) {
