@@ -24,6 +24,7 @@ interface Read {
 const PULLS: Read = { given: (answer) => ({ pulls: () => Promise.resolve(answer) }), ask: (codeHost) => codeHost.pulls(REPO, undefined) };
 const JOB_LOG: Read = { given: (answer) => ({ jobLog: () => Promise.resolve(answer) }), ask: (codeHost) => codeHost.jobLog(REPO, 41) };
 const POSTS: Read = { given: (answer) => ({ posts: () => Promise.resolve(answer) }), ask: (codeHost) => codeHost.posts(REPO, '2030-01-10T00:00:00Z') };
+const PULL_WORK: Read = { given: (answer) => ({ pullWork: () => Promise.resolve(answer) }), ask: (codeHost) => codeHost.pullWork({ repo: REPO, number: 12 }, 'main', 'c'.repeat(40)) };
 
 describe('heldCodeHost', () => {
   it('fails a read that gives a bare string, naming what it is and no word of it', async () => {
@@ -38,6 +39,8 @@ describe('heldCodeHost', () => {
       [JOB_LOG, { kind: 'read', step: HELD, lines: WORDS }, "a job's log"],
       [JOB_LOG, { kind: 'read', step: undefined, lines: [WORDS] }, "a job's log"],
       [POSTS, { kind: 'read', posts: [{ text: HELD }, { text: WORDS }], cutAt: undefined, notes: [] }, "a post's text"],
+      [PULL_WORK, { kind: 'read', commits: [{ subject: HELD, files: [] }, { subject: WORDS, files: [] }] }, "a commit's subject"],
+      [PULL_WORK, { kind: 'read', commits: [{ subject: HELD, files: [{ patch: null }, { patch: HELD }, { patch: WORDS }] }] }, "a commit's patch"],
     ];
     for (const [read, answer, what] of cases) {
       assert.deepEqual(await read.ask(heldCodeHost(codeHostWith(read.given(answer)))), {
@@ -56,6 +59,9 @@ describe('heldCodeHost', () => {
       [JOB_LOG, { kind: 'failed', reason: 'the host is down' }],
       [POSTS, { kind: 'read', posts: [{ text: HELD }], cutAt: undefined, notes: ['one note'] }],
       [POSTS, { kind: 'failed', reason: 'the host is down' }],
+      [PULL_WORK, { kind: 'read', commits: [{ subject: HELD, files: [{ patch: HELD }, { patch: null }] }] }],
+      [PULL_WORK, { kind: 'partial', reason: 'too many commits' }],
+      [PULL_WORK, { kind: 'missing' }],
       [PULLS, { kind: 'listed', open: [pull], changed: [pull], notes: ['one note'] }],
       [PULLS, { kind: 'listed', open: [], changed: [], notes: [] }],
       [PULLS, { kind: 'failed', reason: 'the host is down' }],

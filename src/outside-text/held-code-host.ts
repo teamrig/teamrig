@@ -1,4 +1,4 @@
-import type { CodeHost, HostJobLog, HostPulls } from '../issues/host.ts';
+import type { CodeHost, HostCommit, HostJobLog, HostPulls, HostPullWork } from '../issues/host.ts';
 import type { HostPosts } from '../issues/post.ts';
 import type { HostPull } from '../issues/pull.ts';
 import { heldOrFailed, withReads, type GivenText } from './held-port.ts';
@@ -6,7 +6,7 @@ import { heldOrFailed, withReads, type GivenText } from './held-port.ts';
 /** A connector's code host as the core is given it, checked as its tracker is (`heldTracker`). */
 
 /** The reads of a code host that give text someone outside wrote. A read added to the port that gives one belongs here. */
-type TextReads = { readonly [Name in 'pulls' | 'jobLog' | 'posts']: CodeHost[Name] };
+type TextReads = { readonly [Name in 'pulls' | 'jobLog' | 'posts' | 'pullWork']: CodeHost[Name] };
 
 function pullTexts({ title, head, failedJobs }: HostPull): GivenText[] {
   return [["a pull request's title", title], ["a pull request's branch name", head], ...failedJobs.map(({ name }): GivenText => ["a failed job's name", name])];
@@ -26,11 +26,20 @@ function heldPosts(codeHost: CodeHost, read: HostPosts): HostPosts {
   return heldOrFailed(codeHost.name, read, read.kind === 'read' ? read.posts.map(({ text }) => ["a post's text", text] as const) : []);
 }
 
+function commitTexts({ subject, files }: HostCommit): GivenText[] {
+  return [["a commit's subject", subject], ...files.flatMap(({ patch }): GivenText[] => (patch === null ? [] : [["a commit's patch", patch]]))];
+}
+
+function heldPullWork(codeHost: CodeHost, read: HostPullWork): HostPullWork {
+  return heldOrFailed(codeHost.name, read, read.kind === 'read' ? read.commits.flatMap(commitTexts) : []);
+}
+
 function checkedReads(codeHost: CodeHost): TextReads {
   return {
     posts: async (repo, since) => heldPosts(codeHost, await codeHost.posts(repo, since)),
     pulls: async (repo, since) => heldPulls(codeHost, await codeHost.pulls(repo, since)),
     jobLog: async (repo, jobId) => heldJobLog(codeHost, await codeHost.jobLog(repo, jobId)),
+    pullWork: async (target, base, head) => heldPullWork(codeHost, await codeHost.pullWork(target, base, head)),
   };
 }
 

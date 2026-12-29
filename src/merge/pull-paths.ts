@@ -1,4 +1,5 @@
 import type { HostPullWork } from '../issues/host.ts';
+import { shownLine } from '../outside-text/gateway.ts';
 
 /**
  * The paths a pull request's head changes over its base, as the code host shows its commits (T3448): every file's path
@@ -32,7 +33,7 @@ export function pullPathsOf(read: HostPullWork, which: string): PullPaths {
   }
   const paths = new Set<string>();
   for (const commit of read.commits) {
-    const named = `${commit.sha.slice(0, 9)} "${commit.subject}" of ${which}`;
+    const named = `${commit.sha.slice(0, 9)} "${shownLine(commit.subject)}" of ${which}`;
     if (commit.parents > 1) {
       return { kind: 'refused', reason: `${named} is a merge commit, whose files the code host shows against one parent only: rebase it away` };
     }

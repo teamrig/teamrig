@@ -642,14 +642,14 @@ export interface HostCommitFile {
   readonly path: string;
   readonly previousPath: string | null;
   readonly status: string;
-  readonly patch: string | null;
+  readonly patch: OutsideText | null;
   readonly blob: string;
 }
 
 /** One commit a head carries over a base, as a code host reads it: `parents` counts its parents, so 2 or more is a merge. */
 export interface HostCommit {
   readonly sha: string;
-  readonly subject: string;
+  readonly subject: OutsideText;
   readonly parents: number;
   readonly files: readonly HostCommitFile[];
 }

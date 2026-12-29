@@ -1,4 +1,5 @@
 import { textHash } from '../core/text-hash.ts';
+import { cutHunkHeaders } from '../merge/work-commits.ts';
 import { openOutsideText, type OutsideText } from './outside-text.ts';
 
 /**
@@ -7,4 +8,12 @@ import { openOutsideText, type OutsideText } from './outside-text.ts';
  */
 export function hashOf(text: OutsideText): string {
   return textHash(openOutsideText(text));
+}
+
+/**
+ * The hash of a patch with each hunk header cut to `@@` (merge/work-commits.ts `cutHunkHeaders`), so a rebase over
+ * other lines keeps it and any change to its own lines moves it.
+ */
+export function hunksHash(patch: OutsideText): string {
+  return textHash(cutHunkHeaders(openOutsideText(patch)));
 }
