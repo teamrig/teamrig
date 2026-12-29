@@ -20,7 +20,8 @@ following the item, the new comments, reviews, labels and closes of its issue or
 
 Setting it up takes three steps: list the repositories, give teamrig read access to their issues, then preview and
 write. After that it runs on its own within a minute of a change on GitHub while your sessions work, and reminds you of an issue waiting
-long for your answer ([Answer times](#answer-times)).
+long for your answer ([Answer times](#answer-times)) and of an issue whose status label is out of step
+([Status out of step](#status-out-of-step)).
 
 ## 1. List the repositories
 
@@ -516,6 +517,26 @@ what the last sync kept.
 turns every sync off on one machine, but only for a watch started after it is set: a running watch keeps the
 environment it started with, so set `probeSeconds` to 0 to stop it.
 `teamrig issue sync --yes` still works at any time.
+
+## Status out of step
+
+A contributor reads an issue's `status:` label to see whether it is free to take. When the label says one thing and
+the issue another, `teamrig check` shows the lead a GH-DRIFT line, once while it stands:
+
+- An open issue that an open pull request closes (GitHub's closing reference, such as `Fixes #9` in the pull
+  request) but that does not show `status:in review`, for example `GH-DRIFT gh:acme/web#9: an open pull request closes
+  it, yet it shows status:open and no assignee, not status:in review`. Set its task verifying, and the status push
+  labels it; if the pull request does not fix it, its author takes the closing reference out.
+- An open pull request by a person outside the repository and the team (not its owner, a member, a collaborator or a
+  login in `github.owners`) that carries no label, so no maintainer took it in, a draft too: `GH-DRIFT gh:acme/web#12:
+  an outside pull request no one labelled`. Label it as you take it in, or close it saying why. One an app opens, such
+  as a dependency update, is left out.
+
+A sync that writes keeps these rows in `state/connectors/github/drift.json` in the team's folder, read from the same
+issue and pull request lists as the rest of the sync (a pull request's labels only as a count), so it costs no GitHub
+call of its own. The line goes once the issue shows `status:in review`, the pull request carries a label, or the thread
+closes. A repository whose issues or pull requests cannot be read keeps those rows until they can, and a preview keeps
+nothing.
 
 ## Moving your tasks to issues
 

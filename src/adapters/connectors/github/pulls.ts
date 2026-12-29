@@ -13,7 +13,7 @@ import {
   type PullState,
 } from '../../../plugin-api/index.ts';
 import type { GhRunner } from './gh.ts';
-import { connectionPage, kindOf, loginOf, nodesOf, postOf, repoPage, runRead, timeField, WEB_URL, type ReadKind } from './issues.ts';
+import { connectionPage, countOf, kindOf, loginOf, nodesOf, postOf, repoPage, runRead, timeField, WEB_URL, type ReadKind } from './issues.ts';
 import { pullPageArgs, type PullRead } from './queries.ts';
 import type { RepoAccess } from './tokens.ts';
 
@@ -138,6 +138,7 @@ export function pullOf(item: unknown, repo: string): HostPull | null {
     author: loginOf(recordField(item, 'author')),
     authorKind: kindOf(recordField(item, 'author')),
     posts: postsOf(item),
+    labelCount: countOf(recordField(item, 'labels')),
     head,
     fork: item['isCrossRepository'] === true,
     mergeable: MERGEABLE[stringField(item, 'mergeable') ?? ''] ?? 'unknown',

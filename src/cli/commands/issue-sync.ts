@@ -47,9 +47,11 @@ import type { GithubConfig } from '../../config/types.ts';
 import { mirrorsIssue } from '../../issues/similar.ts';
 import { duplicateFinds, duplicateRunLine, type DuplicateFind } from '../../sync/duplicates.ts';
 import type { Thread } from '../../sync/clock.ts';
+import { issueDrift, pullDrift, type Drift } from '../../sync/drift.ts';
 import type { HostIssue } from '../../issues/issue.ts';
 import { claimBudget, recordClaims } from './issue-claim.ts';
 import { clockMarking, pullThreads, recordClocks, repoThreads } from './issue-clock.ts';
+import { recordDrift } from './issue-drift.ts';
 import { fieldRunOf } from './issue-field-push.ts';
 import { reserveHour, settleHour } from './issue-push-hour.ts';
 import { issuePush, pushEndLine, pushRepos } from './issue-push.ts';
@@ -98,7 +100,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
     throw new RefusedError('--auto reads every repository of github.repos, to know which still fail; leave out --repo');
   }
   const kit = await openTeamKit(runtime);
-  await openGithubState(runtime.files, kit.paths);
+  const connector = await openGithubState(runtime.files, kit.paths);
   const config = requireConfig(kit, runtime, write ? 'write' : 'read');
   const say = (line: string): void => runtime.out.stdout(line);
   const register = teamRegister(runtime, kit.paths, config);
@@ -168,6 +170,13 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   /** The open threads of the repositories read, for the response clock, and those repositories. */
   const threads: Thread[] = [...others.threads];
   const clocked = new Set<string>(others.clocked);
+  /**
+   * The threads out of step, for GH-DRIFT, and the repositories whose issues and whose pull requests were read for
+   * it: a failed pull request read keeps that repository's pull request rows while its issue rows move on.
+   */
+  const drift: Drift[] = [];
+  const issued = new Set<string>();
+  const pulled = new Set<string>();
   /** The area labels on each repository's open issues, kept by a writing run for check's AREA-UNMAPPED. */
   const areas = new Map<string, AreaRead>();
   // The tracker marks whose post is the team's answer (tracker.clocks); one that cannot keeps every clock as it was.
@@ -253,6 +262,8 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
       const outcomes = await writeSteps(plan.steps);
       // Against the tasks as written, so an issue the import just took is held by its new task.
       issueThreads = mark === undefined ? [] : repoThreads(GITHUB_CONNECTOR_ID, read.issues, [...(await register.snapshot()).state.tasks.values()], rules, mark, (issue) => issueRef(issue.repo, issue.number));
+      issued.add(repo);
+      drift.push(...read.issues.flatMap(issueDrift));
       claimRead.set(repo, read.issues);
       areas.set(repo, { labels: areaLabelsOf(read.issues), cut: read.cut === true });
       [...resultLines(repo, plan, outcomes), ...leftOutText].forEach(say);
@@ -288,6 +299,10 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
       // Only once both reads are in: a repository whose pull requests could not be read keeps every clock it had.
       threads.push(...issueThreads, ...pullThreads(GITHUB_CONNECTOR_ID, watch.open, (pull) => pullRecipient(pull, ours, ownerOf, watcher), mark));
       clocked.add(repo);
+    }
+    if (write) {
+      pulled.add(repo);
+      drift.push(...watch.open.flatMap((pull) => pullDrift(pull, ours)));
     }
     const pullSteps = pullTasks(watch.events, { ours, ownerOf, watcher, held: new Set(tasks.flatMap((task) => (task.ref === null ? [] : [task.ref]))), rules, targetHours: config.replies.targetHours.pull });
     if (pullSteps.length > 0 && write) {
@@ -352,6 +367,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   if (write) {
     (await recordClocks(runtime, kit, config, clocked, threads, { pulls: readPullList, ours })).forEach(say);
     await recordAreaLabels(runtime, kit, config, areas);
+    await recordDrift(runtime, connector, config, { issues: issued, pulls: pulled }, drift);
   }
   if (pushing) {
     const hour = await reserveHour(runtime, kit, config);

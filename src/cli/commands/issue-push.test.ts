@@ -33,6 +33,7 @@ function openPull(number: number): HostPull {
     checks: 'passing',
     review: 'none',
     failedJobs: [],
+    labelCount: 0,
     closes: [],
   };
 }
