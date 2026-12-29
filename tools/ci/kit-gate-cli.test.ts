@@ -42,6 +42,23 @@ if (self === launcher && args[0] === '--launcher-entry' && existsSync(join(kit, 
   process.exitCode = spawnSync(process.execPath, [state.installed[state.current], ...args], { stdio: 'inherit' }).status ?? 1;
 } else if (args[0] === ${JSON.stringify(fail)}) {
   say(args[0] + ' failed on ${version}', 1);
+} else if (args[0] === 'install') {
+  let broken = false;
+  try {
+    JSON.parse(readFileSync(join(process.env.CODEX_HOME, 'hooks.json'), 'utf8'));
+  } catch (error) {
+    broken = error.code !== 'ENOENT';
+  }
+  if (broken) {
+    say('STEP hosts\\n  FAILED Codex CLI: no JSON\\nSTEP self-check\\n  SKIPPED the self-check: the install stopped at the hosts step, which failed\\nFAILED the install stopped at the hosts step', 1);
+  } else {
+    mkdirSync(dirname(launcher), { recursive: true });
+    copyFileSync(self, launcher);
+    state.installed['${version}'] = self;
+    state.current = '${version}';
+    save();
+    say('STEP self-check\\n  OK teamrig is set up\\nPASS teamrig ${version} is installed');
+  }
 } else if (args[0] === 'kit' && args[1] === 'install') {
   mkdirSync(dirname(launcher), { recursive: true });
   copyFileSync(self, launcher);
@@ -128,11 +145,16 @@ describe('kit-gate-cli', () => {
     releases.remove();
   });
 
-  /** Runs the gate on the checkout against `pins`, its scratch root made in `temp`, with `more` options. */
+  /** Runs the gate on the checkout against `pins`, its scratch root made in `temp`, with `more` options, as on a self-hosted runner. */
   function gate(pins: readonly { readonly version: string; readonly commit: string }[], ...more: readonly string[]): ReturnType<TempRepo['run']> {
+    return gateOn('self-hosted', pins, ...more);
+  }
+
+  /** The gate as on a `runner` of GitHub Actions. */
+  function gateOn(runner: 'github-hosted' | 'self-hosted', pins: readonly { readonly version: string; readonly commit: string }[], ...more: readonly string[]): ReturnType<TempRepo['run']> {
     const file = join(checkout.outside, 'pins.json');
     writeFileSync(file, JSON.stringify({ from: pins }));
-    return checkout.run(CLI, ['--pins', file, '--repo', releases.dir, ...more], { TEMP: temp, TMP: temp, TMPDIR: temp });
+    return checkout.run(CLI, ['--pins', file, '--repo', releases.dir, ...more], { TEMP: temp, TMP: temp, TMPDIR: temp, GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: runner });
   }
 
   it('installs the built release fresh, upgrades from the pinned one and rolls back, through the launcher, and removes every home', () => {
@@ -180,6 +202,22 @@ describe('kit-gate-cli', () => {
     const result = gate([{ version: '0.2.0', commit: released }], '--shard', '2/2');
     assert.equal(result.status, EXIT_USAGE, `${result.stdout}${result.stderr}`);
     assert.equal(result.stdout, 'kit-gate: shard 2/2 holds none of the 1 runs\n');
+  });
+
+  it('runs the two teamrig installs alone on --installs, never unasked, and refuses them off a hosted runner (T7980)', () => {
+    writePlugin(checkout, '0.2.0');
+    const pins = [{ version: '0.1.0', commit: released }];
+    const hosted = gateOn('github-hosted', pins, '--installs');
+    assert.equal(hosted.status, 0, `${hosted.stdout}${hosted.stderr}`);
+    assert.deepEqual(hosted.stdout.match(/^ {2}run .+$/gm), ['  run install 0.2.0', '  run install 0.2.0 with a broken hooks file']);
+    assert.match(hosted.stdout, /^ {4}exit 1 teamrig install --yes \(\d+\.\d s\)$/m);
+    const unasked = gateOn('github-hosted', pins, '--shard', '1/2');
+    assert.equal(unasked.status, 0, `${unasked.stdout}${unasked.stderr}`);
+    assert.doesNotMatch(unasked.stdout, /run install/);
+    const elsewhere = gate(pins, '--installs');
+    assert.equal(elsewhere.status, EXIT_USAGE, elsewhere.stderr);
+    assert.equal(elsewhere.stdout, "kit-gate: --installs writes this machine's own logon entry and shortcuts, so only a GitHub-hosted runner may run it\n");
+    assert.deepEqual(readdirSync(temp), []);
   });
 
   it('names the step that failed in each run and exits 1', () => {
