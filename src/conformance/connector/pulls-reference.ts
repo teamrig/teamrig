@@ -1,4 +1,4 @@
-import type { HostBranchPulls, HostJobLog, HostPull, HostPullFiles, HostPulls, IssueTarget, PullState } from '../../plugin-api/index.ts';
+import { outsideText, sameText, type HostBranchPulls, type HostJobLog, type HostPull, type HostPullFiles, type HostPulls, type IssueTarget, type PullState } from '../../plugin-api/index.ts';
 import type { ChangedFile, CodeHostPullsSubject, CodeHostPullsWorld, FailedCheck, PullFiling } from './pulls.ts';
 
 /** The ways a reference code host's reads can be told to lie, each one a mistake a real adapter could make. */
@@ -53,7 +53,7 @@ function pullFrom(filing: PullFiling, number: number, failedJobs: HostPull['fail
   return {
     repo: REPO,
     number,
-    title: filing.title,
+    title: outsideText(filing.title),
     url: `https://code.example/${REPO}/pulls/${String(number)}`,
     state,
     draft: filing.draft ?? false,
@@ -65,7 +65,7 @@ function pullFrom(filing: PullFiling, number: number, failedJobs: HostPull['fail
     author: 'ana',
     authorKind: 'User',
     posts: [],
-    head: filing.head,
+    head: outsideText(filing.head),
     fork: filing.fork ?? false,
     mergeable: filing.mergeable ?? 'mergeable',
     checks: failedJobs.length > 0 ? 'failing' : (filing.checks ?? 'none'),
@@ -115,7 +115,7 @@ export function referencePulls(options: PullsOptions = {}): CodeHostPullsSubject
   };
 
   const headedBy = (branch: string): readonly PullState[] => {
-    const states = [...held.values()].filter(({ pull }) => pull.head === branch && (lies.has('countsForks') || !pull.fork)).map(({ pull }) => pull.state);
+    const states = [...held.values()].filter(({ pull }) => sameText(pull.head, branch) && (lies.has('countsForks') || !pull.fork)).map(({ pull }) => pull.state);
     return lies.has('openOnly') && states.includes('open') ? ['open'] : states;
   };
 
@@ -130,19 +130,20 @@ export function referencePulls(options: PullsOptions = {}): CodeHostPullsSubject
   const jobLog = (repo: string, jobId: number): Promise<HostJobLog> => {
     const job = repo === REPO ? jobs.get(jobId) : undefined;
     if (job === undefined) {
-      return Promise.resolve(lies.has('unknownJobAsEmpty') ? { kind: 'read', step: undefined, lines: [] } : { kind: 'failed', reason: `no job ${String(jobId)}` });
+      return Promise.resolve(lies.has('unknownJobAsEmpty') ? { kind: 'read', step: undefined, lines: outsideText('') } : { kind: 'failed', reason: `no job ${String(jobId)}` });
     }
     if (job.runGoesOn === true) {
       return Promise.resolve(lies.has('heldBackAsFailed') ? { kind: 'failed', reason: `the run of job ${String(jobId)} still goes` } : { kind: 'running' });
     }
-    return Promise.resolve({ kind: 'read', step: job.step, lines: lies.has('logHead') ? job.log.slice(0, LOG_LINES) : job.log.slice(-LOG_LINES) });
+    const lines = lies.has('logHead') ? job.log.slice(0, LOG_LINES) : job.log.slice(-LOG_LINES);
+    return Promise.resolve({ kind: 'read', step: outsideText(job.step), lines: outsideText(lines.join('\n')) });
   };
 
   const world: CodeHostPullsWorld = {
     repo: REPO,
     openPull: (filing) => {
       last += 1;
-      const failedJobs = filing.failed === undefined ? [] : [{ name: filing.failed.name, id: 1000 + last }];
+      const failedJobs = filing.failed === undefined ? [] : [{ name: outsideText(filing.failed.name), id: 1000 + last }];
       if (filing.failed !== undefined) {
         jobs.set(1000 + last, filing.failed);
       }
@@ -168,7 +169,7 @@ export function nothingPulls(): CodeHostPullsSubject {
     world: referencePulls().world,
     port: {
       pulls: () => Promise.resolve({ kind: 'listed', open: [], changed: [], notes: [] }),
-      jobLog: () => Promise.resolve({ kind: 'read', step: undefined, lines: [] }),
+      jobLog: () => Promise.resolve({ kind: 'read', step: undefined, lines: outsideText('') }),
       changedFiles: { pullFiles: () => Promise.resolve({ kind: 'read', paths: [], leftOut: 0, listed: 0, perRead: FILES_PER_READ }) },
       headPulls: { branchPulls: () => Promise.resolve({ kind: 'read', states: new Map() }) },
     },

@@ -1,4 +1,4 @@
-import type { PullMergeable, PullReview, PullState } from '../plugin-api/index.ts';
+import { outsideText, type PullMergeable, type PullReview, type PullState } from '../plugin-api/index.ts';
 import type { FailedCheck, FiledPull, PullFiling } from '../conformance/index.ts';
 import { jobLogArgs, pullFilesArgs, type GhResult } from '../adapters/connectors/github/gh.ts';
 import { BRANCH_PULLS_QUERY, HEAD_VARIABLES, OPEN_PULLS_QUERY, PULL_PAGE_SIZE, PULL_REQUESTS_QUERY, PULLS_PER_HEAD } from '../adapters/connectors/github/queries.ts';
@@ -50,7 +50,7 @@ export class GitHubPullsWorld {
       this.jobs.set(jobId, filing.failed);
     }
     this.pulls.set(number, { number, filing, jobId });
-    return { target: { repo: this.repo, number }, failedJobs: filing.failed === undefined || jobId === undefined ? [] : [{ name: filing.failed.name, id: jobId }] };
+    return { target: { repo: this.repo, number }, failedJobs: filing.failed === undefined || jobId === undefined ? [] : [{ name: outsideText(filing.failed.name), id: jobId }] };
   }
 
   /** What `gh` answers a line that reads a pull request; undefined for any other line, which the repository answers. */

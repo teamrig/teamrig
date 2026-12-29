@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { CodeHost, FailedJob, HostPull, HostPulls, IssueTarget, PullMergeable, PullReview, PullState } from '../../plugin-api/index.ts';
+import { sameText, type CodeHost, type FailedJob, type HostPull, type HostPulls, type IssueTarget, type OutsideText, type PullMergeable, type PullReview, type PullState } from '../../plugin-api/index.ts';
 import { defineContract, type Contract, type ContractCase, type Subject } from '../contract.ts';
 import { nothingPulls, yesPulls } from './pulls-reference.ts';
 
@@ -124,7 +124,7 @@ async function statesOf(port: CodeHostPullsPort, repo: string, branches: readonl
 
 const LISTS_AN_OPEN_PULL: CodeHostPullsCase = {
   id: 'codehost-pulls.lists-an-open-pull',
-  title: 'lists an open pull request as the host holds it: title, draft, branch, conflict, checks, review and the issues it closes',
+  title: 'lists an open pull request as the host holds it: its title and branch, each held as outside text, draft, conflict, checks, review and the issues it closes',
   features: ['codehost.pull-news'],
   run: async ({ port, world }) => {
     const issue = await world.fileIssue('Crash on start');
@@ -139,14 +139,15 @@ const LISTS_AN_OPEN_PULL: CodeHostPullsCase = {
       closes: [issue.number],
     });
     const { repo, title, state, draft, head, mergeable, checks, review, failedJobs, closes } = pullAt(listed(await port.pulls(world.repo, SINCE)).open, target);
+    // `sameText` throws on a bare string, so an adapter that hands a text on unheld fails here too.
     assert.deepEqual(
-      { repo, title, state, draft, head, mergeable, checks, review, failedJobs, closes },
+      { repo, titled: sameText(title, 'Stop the crash'), state, draft, headed: sameText(head, 'fix/crash'), mergeable, checks, review, failedJobs, closes },
       {
         repo: world.repo,
-        title: 'Stop the crash',
+        titled: true,
         state: 'open',
         draft: true,
-        head: 'fix/crash',
+        headed: true,
         mergeable: 'conflicting',
         checks: 'passing',
         review: 'changes-requested',
@@ -171,13 +172,15 @@ const TELLS_A_FORK: CodeHostPullsCase = {
 
 const NAMES_A_FAILED_JOB: CodeHostPullsCase = {
   id: 'codehost-pulls.names-a-failed-job',
-  title: 'names the job that failed on a pull request, by the id its log is read with',
+  title: 'names the job that failed on a pull request, its name held as outside text, by the id its log is read with',
   features: ['codehost.pull-news'],
   run: async ({ port, world }) => {
     const { target, failedJobs } = await world.openPull({ title: 'Red', head: 'fix/red', changedAt: AFTER, failed: { name: 'check', step: 'Run the tests', log: ['1 failed'] } });
     assert.equal(failedJobs.length, 1, 'the world gave the failed job no id');
     const pull = pullAt(listed(await port.pulls(world.repo, SINCE)).open, target);
-    assert.deepEqual({ checks: pull.checks, failedJobs: pull.failedJobs }, { checks: 'failing', failedJobs });
+    // `sameText` throws on a bare string, so an adapter that hands the name on unheld fails here too.
+    const named = pull.failedJobs.map(({ name, id }) => ({ id, named: sameText(name, 'check') }));
+    assert.deepEqual({ checks: pull.checks, named }, { checks: 'failing', named: failedJobs.map(({ id }) => ({ id, named: true })) });
   },
 };
 
@@ -276,15 +279,21 @@ const A_FORKS_BRANCH_IS_NOT_COUNTED: CodeHostPullsCase = {
   },
 };
 
-/** Holds `lines` to be the last ones of `log`, one at least: how many a host keeps is its own choice. */
-function assertEndOf(log: readonly string[], lines: readonly string[]): void {
-  assert.ok(lines.length > 0, 'the log came back with no line');
-  assert.deepEqual(lines, log.slice(-lines.length));
+/**
+ * Holds `lines` to be the last ones of `log`, one at least: how many a host keeps is its own choice. They are held, so
+ * each end of the log is compared with them whole; `sameText` throws on a bare string, so an unheld log fails too.
+ */
+function assertEndOf(log: readonly string[], lines: OutsideText): void {
+  const ends = log.map((_, at) => log.slice(at).join('\n'));
+  assert.ok(
+    ends.some((end) => sameText(lines, end)),
+    'the log came back as something else than its last lines, one at least',
+  );
 }
 
 const READS_THE_END_OF_A_FAILED_LOG: CodeHostPullsCase = {
   id: 'codehost-pulls.reads-the-end-of-a-failed-log',
-  title: "reads the failed step's name and the last lines it printed, not its first ones",
+  title: "reads the failed step's name and the last lines it printed, not its first ones, each held as outside text",
   features: ['codehost.ci-excerpt'],
   run: async ({ port, world }) => {
     const log = Array.from({ length: 300 }, (_, at) => `line ${String(at + 1)}`);
@@ -294,7 +303,7 @@ const READS_THE_END_OF_A_FAILED_LOG: CodeHostPullsCase = {
     if (answer.kind !== 'read') {
       assert.fail(`jobLog answered ${answer.kind === 'failed' ? `failed: ${answer.reason}` : 'running, for a run that has ended'}`);
     }
-    assert.equal(answer.step, 'Run the tests');
+    assert.ok(answer.step !== undefined && sameText(answer.step, 'Run the tests'), 'the failed step came back under another name, or none');
     assertEndOf(log, answer.lines);
   },
 };

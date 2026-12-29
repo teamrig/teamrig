@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { HostCommit, IssueTarget, PullChecks, PullLanding, PullStand, PullState } from '../../plugin-api/index.ts';
+import { sameText, type HostCommit, type IssueTarget, type PullChecks, type PullLanding, type PullStand, type PullState } from '../../plugin-api/index.ts';
 import { defineContract, type Contract, type ContractCase, type Subject } from '../contract.ts';
 import { nothingLanding, yesLanding } from './landing-reference.ts';
 
@@ -136,20 +136,27 @@ const AN_ISSUE_IS_MISSING: CodeHostLandingCase = {
 
 const READS_THE_COMMITS_OLDEST_FIRST: CodeHostLandingCase = {
   id: 'codehost-landing.reads-the-commits-oldest-first',
-  title: 'reads the commits a head carries over its base oldest first, each with its subject and patches',
+  title: 'reads the commits a head carries over its base oldest first, each with its subject and patches held as outside text',
   features: ['codehost.pr-land'],
   run: async ({ port, world }) => {
     const start = { path: 'src/start.ts', patch: '@@ -1 +1 @@\n-old\n+new' };
     const guide = { path: 'docs/start.md', patch: '@@ -0,0 +1 @@\n+Start here' };
-    const { target, head, shas } = await world.openPull({ commits: [{ subject: 'Stop the crash', files: [start] }, { subject: 'Say how to start', files: [guide] }] });
+    const pushed = [
+      { subject: 'Stop the crash', files: [start] },
+      { subject: 'Say how to start', files: [guide] },
+    ];
+    const { target, head, shas } = await world.openPull({ commits: pushed });
     const commits = await workOf(port, target, world.defaultBranch, head);
-    assert.deepEqual(
-      commits.map(({ sha, subject, files }) => ({ sha, subject, files: files.map(({ path, patch }) => ({ path, patch })) })),
-      [
-        { sha: shas[0], subject: 'Stop the crash', files: [start] },
-        { sha: shas[1], subject: 'Say how to start', files: [guide] },
-      ],
-    );
+    // `sameText` throws on a bare string, so an adapter that hands a text on unheld fails here too.
+    const read = commits.map(({ sha, subject, files }, at) => ({
+      sha,
+      worded: sameText(subject, pushed[at]?.subject ?? ''),
+      files: files.map(({ path, patch }, nth) => ({ path, patched: patch !== null && sameText(patch, pushed[at]?.files[nth]?.patch ?? '') })),
+    }));
+    assert.deepEqual(read, [
+      { sha: shas[0], worded: true, files: [{ path: start.path, patched: true }] },
+      { sha: shas[1], worded: true, files: [{ path: guide.path, patched: true }] },
+    ]);
   },
 };
 
@@ -173,8 +180,9 @@ const TELLS_A_MERGE_COMMIT: CodeHostLandingCase = {
   features: ['codehost.pr-land'],
   run: async ({ port, world }) => {
     const { target, head } = await world.openPull({ commits: [{ subject: 'Stop the crash' }, { subject: 'Merge the default branch', merge: true }] });
-    const parentsOf = new Map((await workOf(port, target, world.defaultBranch, head)).map(({ subject, parents }) => [subject, parents]));
-    assert.deepEqual({ plain: parentsOf.get('Stop the crash'), merge: parentsOf.get('Merge the default branch') }, { plain: 1, merge: 2 });
+    const commits = await workOf(port, target, world.defaultBranch, head);
+    const parentsOf = (wanted: string): number | undefined => commits.find(({ subject }) => sameText(subject, wanted))?.parents;
+    assert.deepEqual({ plain: parentsOf('Stop the crash'), merge: parentsOf('Merge the default branch') }, { plain: 1, merge: 2 });
   },
 };
 

@@ -1,4 +1,4 @@
-import type { HostCommit, HostEnd, HostLanding, HostPullStand, HostPullWork, IssueTarget, PullChecks, PullStand, PullState } from '../../plugin-api/index.ts';
+import { outsideText, type HostCommit, type HostEnd, type HostLanding, type HostPullStand, type HostPullWork, type IssueTarget, type PullChecks, type PullStand, type PullState } from '../../plugin-api/index.ts';
 import type { CodeHostLandingSubject, CodeHostLandingWorld, LandingCommit } from './landing.ts';
 
 /** The ways a reference landing can be told to lie, each one a mistake a real adapter could make. */
@@ -54,10 +54,10 @@ function commitFrom(commit: LandingCommit, count: number): HostCommit {
     path,
     previousPath: previousPath ?? null,
     status: previousPath === undefined ? 'modified' : 'renamed',
-    patch,
+    patch: outsideText(patch),
     blob: shaOf(count),
   }));
-  return { sha: shaOf(count), subject: commit.subject, parents: commit.merge === true ? 2 : 1, files };
+  return { sha: shaOf(count), subject: outsideText(commit.subject), parents: commit.merge === true ? 2 : 1, files };
 }
 
 function shaOf(count: number): string {
