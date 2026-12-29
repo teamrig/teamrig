@@ -1,5 +1,5 @@
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
-import { outcome, query, queryBytes, queryLine, QUERY_TIMEOUT_MS, runGit, type GitOutcome, type GitRead } from '../core/git-run.ts';
+import { outcome, query, QUERY_MAX_BYTES, queryBytes, queryLine, QUERY_TIMEOUT_MS, runGit, type GitOutcome, type GitRead } from '../core/git-run.ts';
 import { printable } from '../core/printable.ts';
 import { patchIdOf, type WorkCommit } from './work-commits.ts';
 
@@ -123,26 +123,35 @@ const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 /**
  * How `workCommits` asks `git log` for a range: each commit as `NUL<sha> <parents>NUL<subject>` and its diff in full,
  * binary content and whole blob ids too, with no rename guess, colour, external diff, textconv or signature check, so
- * no user setting changes what is hashed. A merge commit prints no diff; NUL never appears in one, since git prints a
- * file holding it as binary, which `--binary` encodes.
+ * no user setting changes what is hashed. A merge commit prints no diff.
  */
 export const WORK_LOG_OPTIONS = ['--reverse', '-p', '--binary', '--full-index', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '--no-show-signature', '--format=%x00%H %P%x00%s'];
 
-/** The work commits of a `git log` read with {@link WORK_LOG_OPTIONS}. */
-export function workCommitsOfLog(log: string): readonly WorkCommit[] {
-  const fields = log.split('\0').slice(1);
+/**
+ * Where a commit of that log starts: a NUL at the start of a line. Git tells a binary file by its first 8000 bytes only,
+ * so a text diff can hold a NUL further on, but never first on a line: each line of a diff starts with git's own mark.
+ */
+const COMMIT_START = /(?<=^|\n)\0/;
+
+/**
+ * The work commits of a `git log` read with {@link WORK_LOG_OPTIONS}. The log is taken as git's bytes: decoded, every
+ * byte outside UTF-8 reads as the same replacement character, so two contents would hash as one (T8325).
+ */
+export function workCommitsOfLog(log: Buffer): readonly WorkCommit[] {
   const work: WorkCommit[] = [];
-  for (let at = 0; at + 1 < fields.length; at += 2) {
-    const [sha = '', ...parents] = (fields[at] ?? '').trim().split(' ');
-    const body = fields[at + 1] ?? '';
+  // latin1 gives each byte one character, so the text cuts and turns back into the bytes it came from.
+  for (const entry of log.toString('latin1').split(COMMIT_START).slice(1)) {
+    const headEnd = entry.indexOf('\0');
+    const [sha = '', ...parents] = entry.slice(0, headEnd).trim().split(' ');
+    const body = entry.slice(headEnd + 1);
     const end = body.indexOf('\n');
-    const subject = end === -1 ? body : body.slice(0, end);
+    const subject = Buffer.from(end === -1 ? body : body.slice(0, end), 'latin1').toString('utf8');
     // A diff line is never empty (context starts with a space), so the blank lines git puts around it are cut.
     const diff = end === -1 ? '' : body.slice(end + 1).replace(/^\n+/u, '').replace(/\n+$/u, '\n');
     if (parents.length > 1) {
       work.push({ sha, subject, merge: true, patch: '' });
     } else if (diff !== '') {
-      work.push({ sha, subject, merge: false, patch: patchIdOf(diff) });
+      work.push({ sha, subject, merge: false, patch: patchIdOf(Buffer.from(diff, 'latin1')) });
     }
   }
   return work;
@@ -415,7 +424,7 @@ export const GIT_MERGE: MergeGit = {
   },
   commits: (dir, from, to) => lines(query(dir, ['rev-list', '--reverse', '--end-of-options', `${from}..${to}`])),
   workCommits: (dir, from, to) => {
-    const log = query(dir, ['-c', 'diff.relative=false', 'log', ...WORK_LOG_OPTIONS, '--end-of-options', `${from}..${to}`]);
+    const log = queryBytes(dir, ['-c', 'diff.relative=false', 'log', ...WORK_LOG_OPTIONS, '--end-of-options', `${from}..${to}`], '', QUERY_MAX_BYTES);
     return log === undefined ? undefined : workCommitsOfLog(log);
   },
   isAncestor: (dir, ancestor, descendant) => runGit(dir, ['merge-base', '--is-ancestor', '--end-of-options', ancestor, descendant]).status === 0,

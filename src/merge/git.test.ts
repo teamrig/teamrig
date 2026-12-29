@@ -41,7 +41,7 @@ function repoWithOrigin(prefix: string): { repo: TempRepo; origin: string } {
 }
 
 /** Commits `content` at `path` on the checked-out branch; returns the new commit. */
-function commit(repo: TempRepo, path: string, content: string, message: string): string {
+function commit(repo: TempRepo, path: string, content: string | Uint8Array, message: string): string {
   repo.write(path, content);
   repo.git('add', '--', path);
   repo.git('commit', '-qm', message);
@@ -259,6 +259,35 @@ describe('GIT_MERGE reading origin and a range', () => {
       repo.git('commit', '-q', '-a', '--amend', '--no-edit');
       assert.notEqual(git.workCommits(repo.dir, 'origin/main', 'HEAD')?.[0]?.patch, after?.[0]?.patch, 'an indent alone moves it');
       assert.equal(git.workCommits(repo.dir, 'no-such-ref', 'HEAD'), undefined);
+    } finally {
+      repo.remove();
+    }
+  });
+
+  it("counts every byte of a changed line in a commit's patch id, and keeps a UTF-8 subject readable (T8325)", () => {
+    const { repo } = repoWithOrigin('merge-work-bytes');
+    // Past the 8000 bytes git looks at, a NUL leaves the file text, so its diff holds the NUL as it is.
+    const long = 'a line of text\n'.repeat(600);
+    const forged = `\0${'a'.repeat(40)}\0`;
+    const pairs = [
+      { name: 'latin1', one: Buffer.from([0x78, 0xe8, 0x0a]), two: Buffer.from([0x78, 0xe9, 0x0a]) },
+      { name: 'nul', one: `${long}x\0one\n`, two: `${long}x\0two\n` },
+      { name: 'nul-line', one: `${long}x\0\none\n`, two: `${long}x\0\ntwo\n` },
+      { name: 'nul-head', one: `${long}${forged}s\none\n`, two: `${long}${forged}s\ntwo\n` },
+    ];
+    try {
+      for (const { name, one, two } of pairs) {
+        const patchOf = (side: string, content: string | Uint8Array): string | undefined => {
+          repo.git('switch', '-q', '-c', `${name}-${side}`, 'origin/main');
+          const sha = commit(repo, 'a.txt', content, `café ${name}`);
+          const work = git.workCommits(repo.dir, 'origin/main', 'HEAD') ?? [];
+          assert.deepEqual(work.map((each) => [each.sha, each.subject]), [[sha, `café ${name}`]]);
+          return work[0]?.patch;
+        };
+        const first = patchOf('one', one);
+        assert.equal(patchOf('same', one), first, `${name}: the same content keeps the id`);
+        assert.notEqual(patchOf('two', two), first, `${name}: another content is another id`);
+      }
     } finally {
       repo.remove();
     }

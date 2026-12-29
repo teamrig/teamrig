@@ -1,4 +1,4 @@
-import { outcome, queriesBy, retryUnanswered, runGit, type GitOutcome, type GitRunner } from '../core/git-run.ts';
+import { outcome, queriesBy, QUERY_MAX_BYTES, queryBytes, retryUnanswered, runGit, type BytesQuery, type GitOutcome, type GitRunner } from '../core/git-run.ts';
 import { WORK_LOG_OPTIONS, workCommitsOfLog } from '../merge/git.ts';
 
 export type { GitOutcome };
@@ -244,8 +244,11 @@ export function parseStatus(text: string): string[] {
   return paths;
 }
 
-/** The worktree port over `run`: its queries through {@link queriesBy}, each asked again once when git stalled, its changing steps run once. */
-export function worktreeGit(run: GitRunner): WorktreeGit {
+/**
+ * The worktree port over `run`: its queries through {@link queriesBy}, each asked again once when git stalled, its
+ * changing steps run once. `bytesOf` runs the one query whose answer is hashed, so it is kept as bytes.
+ */
+export function worktreeGit(run: GitRunner, bytesOf: BytesQuery = queryBytes): WorktreeGit {
   const ask = retryUnanswered(run);
   const { query, queryLine } = queriesBy(run);
   /** A query over a repository's whole history, given the time that takes; its stdout when git exits 0, else undefined. */
@@ -341,11 +344,11 @@ export function worktreeGit(run: GitRunner): WorktreeGit {
       const patches = new Map<string, string>();
       for (let at = 0; at < ids.length; at += PATCH_BATCH) {
         // --no-walk: each named commit alone, not its history. A user's diff.relative would cut the diff, as in merge/git.ts.
-        const text = logQuery(dir, ['-c', 'diff.relative=false', 'log', '--no-walk=unsorted', ...WORK_LOG_OPTIONS, '--end-of-options', ...ids.slice(at, at + PATCH_BATCH)]);
-        if (text === undefined) {
+        const log = bytesOf(dir, ['-c', 'diff.relative=false', 'log', '--no-walk=unsorted', ...WORK_LOG_OPTIONS, '--end-of-options', ...ids.slice(at, at + PATCH_BATCH)], '', QUERY_MAX_BYTES, LOG_TIMEOUT_MS);
+        if (log === undefined) {
           return undefined;
         }
-        for (const commit of workCommitsOfLog(text)) {
+        for (const commit of workCommitsOfLog(log)) {
           if (!commit.merge) {
             patches.set(commit.sha, commit.patch);
           }
