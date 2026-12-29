@@ -73,7 +73,8 @@ export function designSectionsMissingIn(text: OutsideText): readonly string[] {
 
 /**
  * Hands `write` the text with `addition`, a paragraph of ours, after it: only to write a text back where it was read,
- * never to show or keep it. What `write` answers is passed on. (stopgap T7902: the one check of every post takes this over.)
+ * never to show or keep it. The caller has the gate check the addition (post-gate.ts); the text itself was posted by its
+ * author. What `write` answers is passed on.
  */
 export function rewritten<T>(text: OutsideText, addition: string, write: (body: string) => T): T {
   return write(`${openOutsideText(text).trimEnd()}\n\n${addition}`.trimStart());

@@ -45,6 +45,7 @@ function migrateRow(wording: { readonly title: string } | { readonly body: strin
 
 const PLACES: readonly Place[] = [
   { what: 'issue reply', kind: 'comment', argv: () => ['issue', 'reply', THREAD, '--body-file', TEXT_FILE] },
+  { what: 'issue reply beside a --followup', kind: 'comment', argv: () => ['issue', 'reply', THREAD, '--body-file', TEXT_FILE, '--followup', 'The rest'] },
   { what: 'issue edit --comment', kind: 'comment', argv: () => ['issue', 'edit', THREAD, '--comment', '41', '--yes', '--body-file', TEXT_FILE] },
   { what: 'issue close --comment', kind: 'comment', argv: (text) => ['issue', 'close', THREAD, '--comment', text] },
   { what: 'issue reopen --comment', kind: 'comment', argv: (text) => ['issue', 'reopen', THREAD, '--comment', text] },
@@ -74,9 +75,9 @@ const ROWS: readonly { readonly what: string; readonly text: string; readonly re
   { what: 'a character that is not drawn', text: `Fix${String.fromCodePoint(0x200b)}ed`, refusedBy: ['comment', 'issue'], reason: /holds characters that are not drawn/u },
 ];
 
-/** What `place` prints for `text`, how it ended, and the calls it made to the host. */
-async function posting(place: Place, text: string): Promise<{ readonly code: number; readonly printed: string; readonly calls: number }> {
-  const kit = new CliHarness(CONFIG);
+/** What `place` prints for `text`, how it ended, and the calls it made to the host, for a team of `config`. */
+async function posting(place: Place, text: string, config: JsonRecord = CONFIG): Promise<{ readonly code: number; readonly printed: string; readonly calls: number }> {
+  const kit = new CliHarness(config);
   await kit.files.write(join(APP, TEXT_FILE), text);
   await kit.files.write(join(APP, CLEAN_FILE), 'We fixed the login page.');
   const env = { TEAMRIG_SESSION: 'lead' };
@@ -90,6 +91,38 @@ async function posting(place: Place, text: string): Promise<{ readonly code: num
   const result = await kit.run([...place.argv(text)], { env, gh, credentials });
   return { code: result.code, printed: [...result.stdout, ...result.stderr].join('\n'), calls: gh.ran.length };
 }
+
+/** A reply with a follow-up, whose body and comment each get a line of ours joined to the text a file holds. */
+const JOINED: readonly { readonly place: Place; readonly subject: string; readonly pattern: string }[] = [
+  {
+    place: { what: 'issue reply --followup-body-file', kind: 'issue', argv: () => ['issue', 'reply', THREAD, '--body-file', CLEAN_FILE, '--followup', 'The rest', '--followup-body-file', TEXT_FILE] },
+    subject: '--followup-body-file',
+    pattern: 'left\\s+Split from',
+  },
+  {
+    place: { what: 'issue reply beside a --followup', kind: 'comment', argv: () => ['issue', 'reply', THREAD, '--body-file', TEXT_FILE, '--followup', 'The rest'] },
+    subject: '--body-file',
+    pattern: 'left\\s+Follow-up:',
+  },
+];
+
+describe('a text a command joins a line of ours to', () => {
+  for (const { place, subject, pattern } of JOINED) {
+    it(`${place.what} refuses what only the join makes, calling no host`, async () => {
+      const { code, printed, calls } = await posting(place, 'What is left', { ...CONFIG, register: { secretPatterns: [pattern] } });
+      assert.equal(code, EXIT.refused, printed);
+      assert.match(printed, new RegExp(`^REFUSED ${subject} looks like it holds a secret`, 'mu'));
+      assert.equal(calls, 0);
+    });
+
+    it(`${place.what} refuses a file of white space, which the join would hide`, async () => {
+      const { code, printed, calls } = await posting(place, ' \n');
+      assert.equal(code, EXIT.refused, printed);
+      assert.match(printed, new RegExp(`^REFUSED ${subject} is empty`, 'mu'));
+      assert.equal(calls, 0);
+    });
+  }
+});
 
 describe('a text a command posts', () => {
   for (const { what, text, refusedBy, reason } of ROWS) {

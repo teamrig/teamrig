@@ -2,16 +2,18 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FAKE_VIEWER, FakeIssueHost } from '../testing/fake-issue-host.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
+import type { PostGate } from '../outside-text/post-gate.ts';
+import { openPostGate } from '../testing/open-post-gate.ts';
 import { trackerOnly } from '../testing/split-hosts.ts';
 import { testTask } from '../testing/task.ts';
-import { checkReply, closesIssue, sendReply, type ReplyWrite } from './reply.ts';
+import { checkReply, closesIssue, commentNaming, followupBody, sendReply, type ReplyWrite } from './reply.ts';
 import { sessionLogins } from './status-push.ts';
 
 const TARGET = { repo: 'acme/web', number: 922 };
 const LOGINS = sessionLogins({ octocat: 'bravo' });
 
 /** Runs the reads, then the send, as `issue reply` does once the register is set; the lines said, and the end. */
-async function reply(host: FakeIssueHost, write: ReplyWrite, status: 'open' | 'verifying' | 'done' = 'verifying'): Promise<{ lines: string[]; ok: boolean }> {
+async function reply(host: FakeIssueHost, write: ReplyWrite, status: 'open' | 'verifying' | 'done' = 'verifying', gate: PostGate = openPostGate()): Promise<{ lines: string[]; ok: boolean }> {
   const lines: string[] = [];
   const say = (line: string): void => {
     lines.push(line);
@@ -22,7 +24,7 @@ async function reply(host: FakeIssueHost, write: ReplyWrite, status: 'open' | 'v
     return { lines, ok: false };
   }
   const task = testTask({ id: 'T5', owner: 'bravo', status, ref: 'gh:acme/web#922' });
-  return { lines, ok: await sendReply(host, write, check.reads, task, LOGINS, say) };
+  return { lines, ok: await sendReply(host, gate, write, check.reads, task, LOGINS, say) };
 }
 
 describe('issue reply (T3169)', () => {
@@ -32,7 +34,7 @@ describe('issue reply (T3169)', () => {
       .holdsThread(922, { labels: ['bug', 'area:github', 'status:open'] })
       .holdsThread(1272, { pull: true, body: 'Adds the reply.' });
     const body = 'Answered by #1272; this closes when it lands, and the rest goes to its own issue.';
-    const { lines, ok } = await reply(host, { target: TARGET, body, pull: 1272, followup: { title: 'The rest of the reply', body: 'What is left.' }, assign: [] });
+    const { lines, ok } = await reply(host, { target: TARGET, body, pull: 1272, followup: { title: 'The rest of the reply', body: followupBody('What is left.', TARGET) }, assign: [] });
     assert.ok(ok, lines.join('\n'));
     assert.deepEqual(lines, [
       'ACCESS acme: writes as the test',
@@ -77,7 +79,7 @@ describe('issue reply (T3169)', () => {
     const write: ReplyWrite = { target: TARGET, body: 'Thanks, landing it.', assign: [] };
     const check = await checkReply(host, write, (line) => lines.push(line));
     assert.ok(check.kind === 'read');
-    assert.ok(await sendReply(host, write, check.reads, undefined, LOGINS, (line) => lines.push(line)));
+    assert.ok(await sendReply(host, openPostGate(), write, check.reads, undefined, LOGINS, (line) => lines.push(line)));
     assert.deepEqual(host.calls.map((call) => call.kind), ['comment']);
   });
 
@@ -132,7 +134,7 @@ describe('issue reply (T3169)', () => {
   it('reads and sends with a tracker that is no code host (T4619)', async () => {
     const host = new FakeIssueHost().hasLabels('status:in review').holdsThread(922, { labels: ['status:open'] }).holdsThread(7, { pull: true, body: 'Adds it.', labels: [] });
     const tracker = trackerOnly(host);
-    const write: ReplyWrite = { target: TARGET, body: 'On it.', pull: 7, followup: { title: 'The rest', body: '' }, assign: [] };
+    const write: ReplyWrite = { target: TARGET, body: 'On it.', pull: 7, followup: { title: 'The rest', body: followupBody('', TARGET) }, assign: [] };
     const lines: string[] = [];
     const say = (line: string): void => {
       lines.push(line);
@@ -140,7 +142,7 @@ describe('issue reply (T3169)', () => {
     const check = await checkReply(tracker, write, say);
     assert.ok(check.kind === 'read', lines.join('\n'));
     const task = testTask({ id: 'T5', owner: 'bravo', status: 'verifying', ref: 'gh:acme/web#922' });
-    assert.ok(await sendReply(tracker, write, check.reads, task, LOGINS, say), lines.join('\n'));
+    assert.ok(await sendReply(tracker, openPostGate(), write, check.reads, task, LOGINS, say), lines.join('\n'));
     assert.deepEqual(
       host.calls.map((call) => call.kind),
       ['label-add', 'label-remove', 'assign', 'body', 'open', 'comment'],
@@ -162,6 +164,63 @@ describe('issue reply (T3169)', () => {
     const added = stale.calls.find((call) => call.kind === 'label-add');
     assert.ok(added?.kind === 'label-add');
     assert.deepEqual(added.labels, ['status:in-review']);
+  });
+});
+
+describe('what a reply posts, whole (T7902)', () => {
+  const answered = (body: string): FakeIssueHost => new FakeIssueHost().hasLabels('status:in review').holdsThread(1272, { pull: true, body });
+  const REPLY: ReplyWrite = { target: TARGET, body: 'Answered by #1272.', pull: 1272, assign: [] };
+
+  it('posts no comment the follow-up line makes a refused one, and says the follow-up is open', async () => {
+    const host = new FakeIssueHost().hasLabels('status:in review');
+    const gate = openPostGate({ secretPatterns: ['rest\\s+Follow-up: #1'] });
+    const { lines, ok } = await reply(host, { target: TARGET, body: 'See the rest', followup: { title: 'The rest', body: followupBody('', TARGET) }, assign: [] }, 'verifying', gate);
+    assert.equal(ok, false);
+    assert.match(lines.at(-1) ?? '', /^FAILED acme\/web#922: the comment looks like it holds a secret.*; it already .*opened the follow-up #1; the comment was not posted$/u);
+    assert.ok(!host.calls.some((call) => call.kind === 'comment'));
+  });
+
+  it('writes no closing line the gate refuses', async () => {
+    const host = answered('Adds it.');
+    const { lines, ok } = await reply(host, REPLY, 'verifying', openPostGate({ secretPatterns: ['closes #922'] }));
+    assert.equal(ok, false);
+    assert.match(lines.at(-1) ?? '', /: the closing line looks like it holds a secret/u);
+    assert.ok(!host.calls.some((call) => call.kind === 'body' || call.kind === 'comment'));
+  });
+
+  it("puts an outsider's body back as it was, whatever it holds, with our line alone after it", async () => {
+    const body = `Ask ${['jane', 'corp-mail.test'].join('@')} on our side, see T12.`;
+    const host = answered(body);
+    const { lines, ok } = await reply(host, REPLY);
+    assert.ok(ok, lines.join('\n'));
+    const edit = host.calls.find((call) => call.kind === 'body');
+    assert.ok(edit?.kind === 'body');
+    assert.equal(edit.body, `${body}\n\nCloses #922`);
+  });
+
+  it('leaves a body someone edited since it was read, so the edit is not undone', async () => {
+    const host = answered('Adds it.').changesAfterRead(1272, { body: 'Adds it, and its docs.' });
+    const { lines, ok } = await reply(host, REPLY);
+    assert.equal(ok, false);
+    assert.match(lines.at(-1) ?? '', /: the body of acme\/web#1272 changed since it was read: run teamrig issue read acme\/web#1272, then reply again; it already /u);
+    assert.ok(!host.calls.some((call) => call.kind === 'body' || call.kind === 'comment'));
+  });
+
+  it('writes a body back only to the pull request it was read from', async () => {
+    const host = answered('Adds it.').holdsThread(1273, { pull: true, body: 'Another.' });
+    const check = await checkReply(host, REPLY, () => undefined);
+    assert.ok(check.kind === 'read');
+    const lines: string[] = [];
+    const task = testTask({ id: 'T5', owner: 'bravo', status: 'verifying', ref: 'gh:acme/web#922' });
+    assert.equal(await sendReply(host, openPostGate(), { ...REPLY, pull: 1273 }, check.reads, task, LOGINS, (line) => lines.push(line)), false);
+    assert.match(lines.at(-1) ?? '', /: acme\/web#1272 was read, not acme\/web#1273, so nothing is written back to either/u);
+    assert.ok(!host.calls.some((call) => call.kind === 'body' || call.kind === 'comment'));
+  });
+
+  it('joins a follow-up to its issue and a comment to its follow-up, a follow-up with no text of its own too', () => {
+    assert.equal(followupBody('What is left.', TARGET), 'What is left.\n\nSplit from #922.');
+    assert.equal(followupBody('', TARGET), 'Split from #922.');
+    assert.equal(commentNaming('Done.\n', 7), 'Done.\n\nFollow-up: #7');
   });
 });
 

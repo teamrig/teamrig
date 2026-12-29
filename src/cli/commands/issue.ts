@@ -11,7 +11,7 @@ import { designAgreedCheck } from '../../issues/design-agreed.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { searchIssues, showIssue } from '../../issues/read.ts';
 import { bareRef, refOf } from '../../issues/ref.ts';
-import { checkReply, sendReply, type FollowUp, type ReplyWrite } from '../../issues/reply.ts';
+import { checkReply, commentNaming, followupBody, sendReply, type FollowUp, type ReplyWrite } from '../../issues/reply.ts';
 import { issueDoc, mirroredIssues, mirrorsIssue, similarIssues } from '../../issues/similar.ts';
 import { markChanges, markOf } from '../../issues/seen.ts';
 import type { ThreadRead } from '../../issues/thread-read.ts';
@@ -20,7 +20,7 @@ import { StaleGuardTracker } from '../../issues/stale-guard.ts';
 import { holderOf } from '../../issues/status-push.ts';
 import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
 import { textReadingOf } from '../../composition/outside-reader.ts';
-import { labelRefusal } from '../../issues/post-refusal.ts';
+import { labelRefusal, lengthRefusal } from '../../issues/post-refusal.ts';
 import { editIssueBody, editPostedComment, labelIssue, reopenIssue, transferIssue, writeIssue, type IssueWrite, type ReopenWrite } from '../../issues/write.ts';
 import { shownLine } from '../../outside-text/gateway.ts';
 import { lengthOf } from '../../outside-text/outside-text.ts';
@@ -35,7 +35,7 @@ import type { Hosts } from '../issue-hosts.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { reportRotation, set } from './register.ts';
 import { openTeam } from './register-team.ts';
-import { checkedRepo, hostsAfter, type CheckedRepo } from './team-repo.ts';
+import { checkedRepo, hostsAfter, postGateOf, type CheckedRepo } from './team-repo.ts';
 
 /**
  * `issue reply <owner/name#n> --body-file <path> [--status <status>] [--pr <n>] [--followup <title>
@@ -64,8 +64,8 @@ export async function issueReply(args: ParsedArgs, runtime: CliRuntime): Promise
   }
   const checked = await checkedRepo(args, runtime, target.repo);
   const body = await bodyFileOf(requiredFlag(args.flags, 'body-file'), runtime, checked.config);
-  const followup = await followupOf(args.flags, runtime, checked.config);
-  const posts: Post[] = [...(followup === undefined ? [] : followupPosts(followup)), { subject: '--body-file', kind: 'comment', text: body }];
+  const followup = await followupOf(args.flags, runtime, checked.config, target);
+  const posts = replyPosts(target, body, followup);
   const threads = pull === undefined ? [target] : [target, { repo: target.repo, number: pull }];
   return gated(checked, runtime, posts, threads, (hosts) => sendChecked(hosts, { args, runtime, checked, target, body, pull, assign, followup, status, passed }));
 }
@@ -94,11 +94,12 @@ async function sendChecked(hosts: Hosts, ask: ReplyAsk): Promise<ExitCode> {
     throw new RefusedError(`${check.reason}; nothing was written`);
   }
   const { logins } = issueAssigneesOf(checked.config);
+  const gate = postGateOf(checked);
   if (check.reads.issue.pull) {
     if (status !== undefined) {
       throw new RefusedError(`${targetText(target)} is a pull request, which shows no status of its own: --status sets the issue it answers; nothing was written`);
     }
-    return (await sendReply(hosts.tracker, write, check.reads, undefined, logins, say)) ? EXIT.ok : EXIT.failed;
+    return (await sendReply(hosts.tracker, gate, write, check.reads, undefined, logins, say)) ? EXIT.ok : EXIT.failed;
   }
   const before = await holdingTask(runtime, target);
   if (status !== undefined) {
@@ -112,7 +113,7 @@ async function sendChecked(hosts: Hosts, ask: ReplyAsk): Promise<ExitCode> {
     }
   }
   // Read again after the set: the status the thread shows is the one the register now holds.
-  return (await sendReply(hosts.tracker, write, check.reads, await holdingTask(runtime, target), logins, say)) ? EXIT.ok : EXIT.failed;
+  return (await sendReply(hosts.tracker, gate, write, check.reads, await holdingTask(runtime, target), logins, say)) ? EXIT.ok : EXIT.failed;
 }
 
 /** The `teamrig set` flags `issue reply` passes on with `--status`. */
@@ -145,8 +146,11 @@ function pullOf(text: string | undefined): number | undefined {
   return Number(number);
 }
 
-/** The follow-up `--followup` names, its body from `--followup-body-file` (empty without it); refused when the body file comes alone. */
-async function followupOf(flags: Flags, runtime: CliRuntime, config: KitConfig): Promise<FollowUp | undefined> {
+/**
+ * The follow-up of `target` that `--followup` names, its body what `--followup-body-file` holds (nothing without it) and
+ * the line naming `target`; refused when the body file comes alone, or holds white space only.
+ */
+async function followupOf(flags: Flags, runtime: CliRuntime, config: KitConfig, target: IssueTarget): Promise<FollowUp | undefined> {
   const title = flags.get('followup');
   const bodyFile = flags.get('followup-body-file');
   if (title === undefined) {
@@ -155,13 +159,36 @@ async function followupOf(flags: Flags, runtime: CliRuntime, config: KitConfig):
     }
     return undefined;
   }
-  return { title: title.trim(), body: bodyFile === undefined ? '' : await bodyFileOf(bodyFile, runtime, config) };
+  const given = bodyFile === undefined ? '' : await bodyFileOf(bodyFile, runtime, config);
+  if (given !== '') {
+    refuseEmpty('--followup-body-file', given);
+  }
+  return { title: title.trim(), body: followupBody(given, target) };
 }
 
-/** The texts of the follow-up issue to check: its title, and its body when it has one. */
-function followupPosts({ title, body }: FollowUp): readonly Post[] {
-  const named: Post = { subject: '--followup', kind: 'issue', text: title };
-  return body === '' ? [named] : [named, { subject: '--followup-body-file', kind: 'issue', text: body }];
+/** Refuses a file's text that is nothing but white space, which the line joined to it would hide from the gate. */
+function refuseEmpty(subject: string, given: string): void {
+  const reason = lengthRefusal(subject, given);
+  if (reason !== undefined) {
+    throw new RefusedError(reason);
+  }
+}
+
+/**
+ * The texts of a reply to check, each as it is posted, since a join can make what neither part holds. The comment names
+ * its follow-up by a number no one knows before it is open, so the number of `target` stands in for it here, and
+ * sendReply checks the comment again with the real one.
+ */
+function replyPosts(target: IssueTarget, body: string, followup: FollowUp | undefined): readonly Post[] {
+  if (followup === undefined) {
+    return [{ subject: '--body-file', kind: 'comment', text: body }];
+  }
+  refuseEmpty('--body-file', body);
+  return [
+    { subject: '--followup', kind: 'issue', text: followup.title },
+    { subject: '--followup-body-file', kind: 'issue', text: followup.body },
+    { subject: '--body-file', kind: 'comment', text: commentNaming(body, target.number) },
+  ];
 }
 
 /** The `--comment` a close or a reopen posts first, to check; nothing without one. */

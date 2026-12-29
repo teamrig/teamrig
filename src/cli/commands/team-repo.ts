@@ -41,7 +41,12 @@ export async function checkedRepo(args: ParsedArgs, runtime: CliRuntime, repo: s
   return { team, caller, config: team.config, kind };
 }
 
-/** What the writer of `posts` is to weigh; the first of them that may not be posted is refused. */
+/** The check of what is posted to a checked repository. */
+export function postGateOf({ team, config }: CheckedRepo): PostGate {
+  return teamPostGate(team.roster, config, new SecretScanner(config.register.secretPatterns));
+}
+
+/** What the writer of `posts` is to weigh;the first of them that may not be posted is refused. */
 function notesOn(posts: readonly Post[], gate: PostGate): readonly string[] {
   return posts.flatMap((post) => {
     const gated = gate(post);
@@ -61,13 +66,12 @@ export type HostEffect = 'read' | 'write';
  */
 export async function hostsAfter(checked: CheckedRepo, runtime: CliRuntime, posts: readonly Post[], effect: HostEffect = 'write'): Promise<Hosts | undefined> {
   const { config, kind } = checked;
-  const scanner = new SecretScanner(config.register.secretPatterns);
-  const notes = notesOn(posts, teamPostGate(checked.team.roster, config, scanner));
+  const notes = notesOn(posts, postGateOf(checked));
   const offBy = githubOffBy(runtime.env);
   if (offBy !== undefined) {
     runtime.out.stdout(`OFF ${offBy}=${CONNECTOR_OFF} turns GitHub off on this machine; nothing was ${effect === 'read' ? 'read' : 'written'}`);
     return undefined;
   }
   notes.forEach((note) => runtime.out.stderr(`NOTE ${note}`));
-  return hostsOf(kind, runtime, scanner, connectorTeamOf(checked.team.paths.team, config));
+  return hostsOf(kind, runtime, new SecretScanner(config.register.secretPatterns), connectorTeamOf(checked.team.paths.team, config));
 }

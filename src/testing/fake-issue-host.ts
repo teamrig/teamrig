@@ -288,6 +288,7 @@ export class FakeIssueHost implements IssueHost {
     return this;
   }
   private readonly threads = new Map<number, GivenThread>();
+  private readonly changedAfterRead = new Map<number, Partial<GivenThread>>();
   private threadEnd: HostThread | undefined;
   private readonly wholeReads = new Map<number, GivenRead>();
   private wholeEnd: HostThreadRead | undefined;
@@ -760,9 +761,21 @@ export class FakeIssueHost implements IssueHost {
     return end;
   }
 
+  /** The next read of `number` gives what it holds now, every later one that with `change`: someone edits it in between. */
+  changesAfterRead(number: number, change: Partial<GivenThread>): this {
+    this.changedAfterRead.set(number, change);
+    return this;
+  }
+
   /** The thread a test gave the number, else an open issue with no labels, assignees or body. */
   thread(target: IssueTarget): Promise<HostThread> {
-    return Promise.resolve(this.threadEnd ?? { kind: 'read', thread: heldThread(this.threads.get(target.number) ?? BLANK_THREAD) });
+    const held = this.threads.get(target.number) ?? BLANK_THREAD;
+    const change = this.changedAfterRead.get(target.number);
+    if (change !== undefined) {
+      this.changedAfterRead.delete(target.number);
+      this.threads.set(target.number, { ...held, ...change });
+    }
+    return Promise.resolve(this.threadEnd ?? { kind: 'read', thread: heldThread(held) });
   }
 
   labelName(label: string): string {
