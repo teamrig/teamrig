@@ -90,9 +90,19 @@ describe('teamrig add with its issue', () => {
     const gh = new FakeGh();
     const result = await kit.run([...TASK, '--issue', 'Follow up on T12', '--issue-body', 'More.'], { ...AS_LEAD, gh });
     assert.equal(result.code, EXIT.refused);
-    assert.match([...result.stdout, ...result.stderr].join('\n'), /the new task: the title or body names the task id T12/u);
+    assert.match([...result.stdout, ...result.stderr].join('\n'), /the new task's title names the task id T12/u);
     assert.deepEqual(gh.ran, []);
     assert.equal(tasksOf(kit).size, 0);
+  });
+
+  it("says a role named in the issue's wording, in a dry run and in the add", async () => {
+    for (const run of [['--dry-run'], []]) {
+      const kit = new CliHarness(AT_ADD_TEAM);
+      const gh = new FakeGh().holds('acme/web', []);
+      const result = await kit.run([...TASK, '--issue', 'Show who the lead is', '--issue-body', 'More.', ...run], { ...AS_LEAD, gh, credentials: withToken() });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      assert.match(result.stderr.join('\n'), /^NOTE the new task's title names "the lead": keep it only where it describes the product/mu);
+    }
   });
 
   it('adds as before with issueAtAdd unset and no issue flag', async () => {

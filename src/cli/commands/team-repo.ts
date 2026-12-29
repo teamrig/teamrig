@@ -1,9 +1,7 @@
 import { SecretScanner } from '../../core/secrets.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { hostKindOf, type HostKind } from '../../issues/host.ts';
-import { insideWordsOf } from '../../issues/voice.ts';
-import { postGate, type Post, type PostGate } from '../../outside-text/post-gate.ts';
-import { publicWordsOf } from '../../public-text/words.ts';
+import type { Post, PostGate } from '../../outside-text/post-gate.ts';
 import { RegisterPolicy } from '../../register/policy.ts';
 import type { ParsedArgs } from '../args.ts';
 import { CONNECTOR_OFF } from '../connector-off.ts';
@@ -11,6 +9,7 @@ import { callerOf } from '../inputs.ts';
 import { connectorTeamOf, hostsOf, type Hosts } from '../issue-hosts.ts';
 import { sessionIdOf } from '../kit.ts';
 import { RefusedError, type CliRuntime } from '../runtime.ts';
+import { teamPostGate } from '../team-post-gate.ts';
 import { githubOffBy } from './issue-sync-auto.ts';
 import { openTeam, type Team } from './register-team.ts';
 
@@ -20,8 +19,6 @@ export interface CheckedRepo {
   readonly caller: string;
   readonly config: KitConfig;
   readonly kind: HostKind;
-  /** The team's repositories on that host (`owner/name`), whose owners and names every post there may name. */
-  readonly repos: readonly string[];
 }
 
 /**
@@ -41,21 +38,7 @@ export async function checkedRepo(args: ParsedArgs, runtime: CliRuntime, repo: s
     const listed = repos.join(', ');
     throw new RefusedError(`${repo} is not one of the team's repositories: list it under github.repos in the team config${listed === '' ? '' : ` (now ${listed})`}`);
   }
-  return { team, caller, config: team.config, kind, repos };
-}
-
-/**
- * The check of everything `checked`'s team posts: it knows the team's sessions (T6877) and the owner's own list
- * (`publicText.words`, less `publicText.allow`), the one list the exec guard's public-text check reads too (#3599).
- */
-function postGateOf({ team: { roster }, repos, config }: CheckedRepo, scanner: SecretScanner): PostGate {
-  return postGate({
-    scanner,
-    sessions: insideWordsOf(roster.ids.map((id) => ({ id, name: roster.nameOf(id) })), repos),
-    owner: publicWordsOf([], repos, config.publicText),
-    // Nothing records yet what a held back text names: T7895 fills this set.
-    withheld: new Set(),
-  });
+  return { team, caller, config: team.config, kind };
 }
 
 /** What the writer of `posts` is to weigh; the first of them that may not be posted is refused. */
@@ -79,7 +62,7 @@ export type HostEffect = 'read' | 'write';
 export async function hostsAfter(checked: CheckedRepo, runtime: CliRuntime, posts: readonly Post[], effect: HostEffect = 'write'): Promise<Hosts | undefined> {
   const { config, kind } = checked;
   const scanner = new SecretScanner(config.register.secretPatterns);
-  const notes = notesOn(posts, postGateOf(checked, scanner));
+  const notes = notesOn(posts, teamPostGate(checked.team.roster, config, scanner));
   const offBy = githubOffBy(runtime.env);
   if (offBy !== undefined) {
     runtime.out.stdout(`OFF ${offBy}=${CONNECTOR_OFF} turns GitHub off on this machine; nothing was ${effect === 'read' ? 'read' : 'written'}`);

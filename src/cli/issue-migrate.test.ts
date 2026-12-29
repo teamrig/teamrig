@@ -257,6 +257,20 @@ describe('teamrig issue migrate', () => {
     assert.deepEqual(gh.ran, []);
   });
 
+  it('says a role named in the wording of an issue that opens, in the preview and in the run, and none of a skipped row', async () => {
+    for (const run of [[], ['--yes']]) {
+      const kit = await migratingTeam();
+      await kit.files.write(ROWS, [issueRow('T1', 'acme/web', 'Show who the lead is'), issueRow('T2', 'acme/other', 'Ask the lead')].join('\n'));
+      const gh = new FakeGh().holds('acme/web', []);
+      const result = await kit.run(['issue', 'migrate', 'rows.jsonl', ...run], { ...AS_LEAD, gh, credentials: new FakeCredentials().saves('teamrig-gh-acme', 'acme-issues-token') });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      const notes = result.stderr.filter((line) => line.startsWith('NOTE '));
+      assert.equal(notes.length, 2, notes.join('\n'));
+      assert.match(notes[0] ?? '', /^NOTE T1's title names "the lead": keep it only where it describes the product/u);
+      assert.match(notes[1] ?? '', /^NOTE T1's body names "the lead"/u);
+    }
+  });
+
   it('refuses a bad row file, naming the line, and a missing one', async () => {
     const kit = await migratingTeam();
     await kit.files.write(ROWS, `\n${issueRow('T1', 'acme/web', 'x', { status: 'open' })}`);

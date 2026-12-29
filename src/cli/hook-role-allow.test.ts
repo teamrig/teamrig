@@ -321,6 +321,8 @@ describe('hook route-allow: the migrate role (T4606)', () => {
     assert.deepEqual(await kit.run(HOOK, { stdin: call(MIGRATE), env: ALPHA }), NOTHING, 'missing');
     await kit.files.write(ROWS_FILE, `${issueRow('T2')}\nnot json`);
     assert.deepEqual(await kit.run(HOOK, { stdin: call(MIGRATE), env: ALPHA }), NOTHING, 'a bad row');
+    await kit.files.write(ROWS_FILE, issueRow('T2').replace('Why.', 'We track it on our side.'));
+    assert.deepEqual(await kit.run(HOOK, { stdin: call(MIGRATE), env: ALPHA }), NOTHING, 'wording no issue may hold');
     assert.deepEqual(await answersOf(kit), []);
   });
 

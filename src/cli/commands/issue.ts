@@ -1,5 +1,4 @@
 import { resolve } from 'node:path';
-import { SecretScanner } from '../../core/secrets.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { issueRef } from '../../sync/map.ts';
 import { assignIssue, loginRefusal, MAX_ASSIGN_LOGINS } from '../../issues/assign.ts';
@@ -27,7 +26,7 @@ import { shownLine } from '../../outside-text/gateway.ts';
 import { lengthOf } from '../../outside-text/outside-text.ts';
 import type { Post } from '../../outside-text/post-gate.ts';
 import type { Task } from '../../register/fold.ts';
-import { publicIssueText, replacedRefNote } from '../../sync/migrate.ts';
+import { issueShape, replacedRefNote } from '../../sync/migrate.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
 import { noPositionals, onePositional, requiredFlag, somePositionals, type Flags, type ParsedArgs } from '../args.ts';
 import { withDescriptions } from '../card-texts.ts';
@@ -554,8 +553,8 @@ export async function issueShow(args: ParsedArgs, runtime: CliRuntime): Promise<
 /**
  * `issue open --repo <owner/name> --title <text> --body-file <path> [--label <label,...>]` (T4860): opens one issue on
  * one of the team's repositories through its tracker (issues/open.ts), so a skill files an issue without the host's
- * tool. The title and body pass the checks every issue teamrig opens passes (sync/migrate.ts publicIssueText), the
- * body also those of any post; each label must already be the repository's. An issue labelled design is assigned to
+ * tool. The title and body have the shape of every issue teamrig opens (sync/migrate.ts issueShape) and pass the
+ * checks of any post (outside-text/post-gate.ts); each label must already be the repository's. An issue labelled design is assigned to
  * the team's design assignees, as `issue migrate` does; an assign that fails is reported and stops nothing. No task is
  * added: `teamrig add --issue` opens a task's own issue. Exit 1 when the open failed, else 0.
  */
@@ -565,13 +564,13 @@ export async function issueOpen(args: ParsedArgs, runtime: CliRuntime): Promise<
   const labels = labelsOf(args.flags.get('label'), '--label');
   const checked = await checkedRepo(args, runtime, repo);
   const body = await bodyFileOf(requiredFlag(args.flags, 'body-file'), runtime, checked.config);
-  const text = publicIssueText('the new issue', requiredFlag(args.flags, 'title'), body, new SecretScanner(checked.config.register.secretPatterns));
+  const text = issueShape('the new issue', requiredFlag(args.flags, 'title'), body);
   if (!text.ok) {
     throw new RefusedError(text.error);
   }
   const posts: readonly Post[] = [
     { subject: '--title', kind: 'issue', text: text.value.title },
-    { subject: '--body-file', kind: 'issue', text: body },
+    { subject: '--body-file', kind: 'issue', text: text.value.body },
   ];
   const hosts = await hostsAfter(checked, runtime, posts);
   if (hosts === undefined) {

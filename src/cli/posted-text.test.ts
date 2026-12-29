@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { JsonRecord } from '../core/guards.ts';
 import { APP, CliHarness, TEAM } from '../testing/cli-harness.ts';
+import { FakeCredentials } from '../testing/fake-credentials.ts';
 import { FakeGh } from '../testing/fake-gh.ts';
 import { EXIT } from './runtime.ts';
 
@@ -20,6 +21,7 @@ const CONFIG: JsonRecord = {
 const THREAD = 'acme/web#7';
 const TEXT_FILE = 'text.md';
 const CLEAN_FILE = 'clean.md';
+const ROWS_FILE = 'rows.jsonl';
 
 type Kind = 'comment' | 'issue';
 
@@ -28,6 +30,17 @@ interface Place {
   readonly what: string;
   readonly kind: Kind;
   readonly argv: (text: string) => readonly string[];
+  /** The one row ROWS_FILE holds for `text`, for a command that moves the task T1. */
+  readonly row?: (text: string) => JsonRecord;
+  /** Whether the command only shows what it would post, so it calls no host for a text it takes. */
+  readonly preview?: true;
+}
+
+const ADD = ['add', '--title', 'The task', '--description', 'What and why', '--priority', 'p2'];
+const MIGRATE = ['issue', 'migrate', ROWS_FILE];
+
+function migrateRow(wording: { readonly title: string } | { readonly body: string }): JsonRecord {
+  return { id: 'T1', decision: 'issue', repo: 'acme/web', type: 'task', priority: 'p2', title: 'Login fails', body: 'We fixed the login page.', ...wording };
 }
 
 const PLACES: readonly Place[] = [
@@ -40,6 +53,13 @@ const PLACES: readonly Place[] = [
   { what: 'issue edit', kind: 'issue', argv: () => ['issue', 'edit', THREAD, '--body-file', TEXT_FILE] },
   { what: 'issue open --title', kind: 'issue', argv: (text) => ['issue', 'open', '--repo', 'acme/web', '--body-file', CLEAN_FILE, '--title', text] },
   { what: 'issue open --body-file', kind: 'issue', argv: () => ['issue', 'open', '--repo', 'acme/web', '--title', 'Login fails', '--body-file', TEXT_FILE] },
+  { what: 'add --issue', kind: 'issue', argv: (text) => [...ADD, '--issue', text, '--issue-body', 'We fixed the login page.'] },
+  { what: 'add --issue-body', kind: 'issue', argv: (text) => [...ADD, '--issue', 'Login fails', '--issue-body', text] },
+  { what: 'add --issue --dry-run', kind: 'issue', argv: (text) => [...ADD, '--issue', text, '--issue-body', 'We fixed the login page.', '--dry-run'], preview: true },
+  { what: "issue migrate, a row's title", kind: 'issue', argv: () => [...MIGRATE, '--yes'], row: (title) => migrateRow({ title }) },
+  { what: "issue migrate, a row's body", kind: 'issue', argv: () => [...MIGRATE, '--yes'], row: (body) => migrateRow({ body }) },
+  { what: "issue migrate's preview, a row's title", kind: 'issue', argv: () => MIGRATE, row: (title) => migrateRow({ title }), preview: true },
+  { what: "issue migrate's preview, a row's body", kind: 'issue', argv: () => MIGRATE, row: (body) => migrateRow({ body }), preview: true },
 ];
 
 /** A text, the kinds that refuse it, and what their refusal says. The shapes are built here, so the source holds none. */
@@ -59,8 +79,15 @@ async function posting(place: Place, text: string): Promise<{ readonly code: num
   const kit = new CliHarness(CONFIG);
   await kit.files.write(join(APP, TEXT_FILE), text);
   await kit.files.write(join(APP, CLEAN_FILE), 'We fixed the login page.');
+  const env = { TEAMRIG_SESSION: 'lead' };
+  if (place.row !== undefined) {
+    const added = await kit.run(ADD, { env });
+    assert.equal(added.code, EXIT.ok, [...added.stdout, ...added.stderr].join('\n'));
+    await kit.files.write(join(APP, ROWS_FILE), JSON.stringify(place.row(text)));
+  }
   const gh = new FakeGh();
-  const result = await kit.run([...place.argv(text)], { env: { TEAMRIG_SESSION: 'lead' }, gh });
+  const credentials = new FakeCredentials().saves('teamrig-gh-acme', 'acme-issues-token');
+  const result = await kit.run([...place.argv(text)], { env, gh, credentials });
   return { code: result.code, printed: [...result.stdout, ...result.stderr].join('\n'), calls: gh.ran.length };
 }
 
@@ -77,9 +104,13 @@ describe('a text a command posts', () => {
         });
       } else {
         it(`${place.what} does not refuse ${what}`, async () => {
-          const { printed, calls } = await posting(place, text);
+          const { code, printed, calls } = await posting(place, text);
           assert.doesNotMatch(printed, reason);
-          assert.notEqual(calls, 0, printed);
+          if (place.preview === true) {
+            assert.equal(code, EXIT.ok, printed);
+          } else {
+            assert.notEqual(calls, 0, printed);
+          }
         });
       }
     }
