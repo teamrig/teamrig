@@ -2,7 +2,7 @@ import { LeadTree } from '../../config/lead-tree.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { formatAddress } from '../../core/address.ts';
 import { errorMessage } from '../../core/guards.ts';
-import { commitsOf, protectedBranchesOf, pushGuardReply, pushToProtectedOf, skipHooksOf, type PushClearance } from '../../hooks/push-guard.ts';
+import { commitsOf, protectedBranchesOf, pushGuardReply, pushToProtectedOf, skipHooksOf, trustedScriptsOf, type PushClearance } from '../../hooks/push-guard.ts';
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import { approvedTaskOf } from '../../register/approval.ts';
 import { JsonlEventLog } from '../../register/store.ts';
@@ -79,6 +79,7 @@ export function pushGuardReplyOf(runtime: CliRuntime, guard: GuardLoad, event: H
     repo: runtime.git,
     protectedBranches: protectedBranchesOf(load),
     pushToProtected: pushToProtectedOf(load),
+    trustedScripts: trustedScriptsOf(load),
     commits: commitsOf(load),
     commitLog: runtime.commitLog,
     skipHooks: skipHooksOf(load),
