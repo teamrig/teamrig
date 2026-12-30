@@ -39,6 +39,26 @@ describe('mayChangeGitConfig', () => {
     expectChange(false, ['./env.bat', './env.ps1']);
   });
 
+  it('counts a script named without its ending, in PowerShell and cmd', () => {
+    expectChange(true, [String.raw`. .\env`, String.raw`& .\env`, String.raw`.\env`, '. env', './setup x', String.raw`. .\setup`, String.raw`& tools\setup x`], 'powershell');
+    expectChange(true, ['call env', String.raw`call .\env`, String.raw`call tools\setup x`, String.raw`..\setup`, 'if exist env.bat call env'], 'cmd');
+    expectChange(false, ['npm test', '& npm test', '/usr/bin/node x', String.raw`.\node_modules\.bin\tsc`, 'Get-ChildItem Env:', '$env:PATH', 'cd src/app', 'if (a) { b }'], 'powershell');
+    expectChange(false, ['npm test', 'call npm test', String.raw`node_modules\.bin\tsc -p .`, String.raw`cd src\app`, 'if exist x npm test'], 'cmd');
+    expectChange(false, ['./env', './setup x', 'tools/setup', 'env']);
+  });
+
+  it('counts a git folder named by a variable, by the git command that tells it, or by a glob', () => {
+    expectChange(true, [
+      ...['cp x "$GIT_DIR/hooks/a"', 'echo x > "$GIT_DIR/HEAD"', 'cp x "${GIT_COMMON_DIR}/a"', 'rm "$(git rev-parse --git-dir)/index.lock"', 'cp x "$(git rev-parse --git-path hooks)"'],
+      ...['cp x "$D/HEAD"', 'cp x "$D/config"', 'cp x $D/refs/heads/x', 'echo x > "$D/packed-refs"', '(cd "$D" && cp x "$E/ORIG_HEAD")'],
+      ...['cp x .g*/HEAD', 'cp x .gi?/a', 'cp x .[a-g]it/a', 'cp x .[[:alpha:]]it/a', 'rm -rf .g*', 'cp x sub/.??*/a', 'cp x */HEAD'],
+    ]);
+    expectChange(false, [
+      ...['cp a "$OUT/x"', 'cp "$A" "$B"', 'npm run "$TASK"', 'cat "$GIT_DIR/HEAD"', 'cat .g*/HEAD', 'echo x > "$OUT/config.json"', 'cp HEAD.md "$OUT"'],
+      ...['cp src/*.ts out', 'rm -rf dist/*', 'rm .env*', 'cp x .gi?hub/a', "sed -i 's/.*/x/' a", 'cp x [a-z]*/b', 'cp x "a/HEAD"', `cp x .${'g*i?'.repeat(5000)}/a`],
+    ]);
+  });
+
   it('counts one only known when the line runs, unless its ending says it is a program', () => {
     expectChange(true, ['. $script', '& $script x', '. "$PSScriptRoot\\env"'], 'powershell');
     expectChange(true, ['call %SCRIPT%', '%SCRIPT% x'], 'cmd');
