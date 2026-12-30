@@ -12,6 +12,7 @@ import { parseObject } from '../core/jsonl.ts';
 import { ASK_REFUSED_NOTE } from '../hooks/permission.ts';
 import { helperLaunchReminder } from '../rules/helper-default.ts';
 import type { Files } from '../core/files.ts';
+import { RefreshStore } from '../refresh/store.ts';
 import { APP, CliHarness, contextOf, decisionOf, KIT, reasonOf, TEAM, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
@@ -158,6 +159,48 @@ describe('the budget in the hooks', () => {
     assert.ok(prompt.stdout.some((line) => line.startsWith("teamrig budget: you are past today's budget")), prompt.stdout.join('\n'));
     const again = await hook('inbox-reminder', ALPHA_TAB, { prompt: 'again', session_title: 'app-alpha' });
     assert.ok(!again.stdout.some((line) => line.startsWith('teamrig budget:')));
+  });
+
+  describe('the lines a fresh start after a refresh no longer holds (T8399)', () => {
+    const PAST_BUDGET = "teamrig budget: you are past today's budget";
+    const saysIt = (result: CliResult): boolean => [...result.stdout, ...result.stderr].some((line) => line.startsWith(PAST_BUDGET));
+    /** Alpha held and told so, with its handover ready for the fresh start. */
+    const toldAndReady = async (): Promise<{ readonly team: Awaited<ReturnType<typeof world>>; readonly prompt: () => Promise<CliResult> }> => {
+      const team = await world({}, 10_000_000, 30);
+      await meterLead(team);
+      await team.hook('stop', ALPHA_TAB);
+      const prompt = (): Promise<CliResult> => team.hook('inbox-reminder', ALPHA_TAB, { prompt: 'next', session_title: 'app-alpha' });
+      assert.ok(saysIt(await prompt()), 'told before the refresh');
+      const at = new Date(team.kit.clock.now()).toISOString();
+      const store = new RefreshStore(team.kit.files, { refresh: join(TEAM_HOME, 'state', 'refresh'), handover: join(TEAM_HOME, 'handover') });
+      await store.setState('alpha', { phase: 'ready', task: null, at, tokens: null, noticed: true, transcript: null, claudePid: null });
+      return { team, prompt };
+    };
+
+    it('tells the fresh context again, once', async () => {
+      const { team, prompt } = await toldAndReady();
+      ok(await team.hook('session-start', ALPHA_TAB, { source: 'clear' }));
+      assert.ok(saysIt(await prompt()));
+      assert.ok(!saysIt(await prompt()));
+    });
+
+    it('tells the fresh context again when the refresh is taken late', async () => {
+      const { team, prompt } = await toldAndReady();
+      assert.equal((await team.hook('refresh-wake', ALPHA_TAB, { source: 'clear' })).code, EXIT.wake);
+      assert.ok(saysIt(await prompt()));
+    });
+
+    it('repeats nothing at a start that keeps the context', async () => {
+      const { team, prompt } = await toldAndReady();
+      ok(await team.hook('session-start', ALPHA_TAB, { source: 'resume' }));
+      assert.ok(!saysIt(await prompt()));
+    });
+
+    it('starts fresh with its handover note when what was told cannot be read', async () => {
+      const { team } = await toldAndReady();
+      const unread = new FaultyFiles(team.kit.files).fail('read', join(TEAM_HOME, 'state', 'usage', 'warn', 'alpha.json'), systemError('EACCES'));
+      assert.match(contextOf(await team.hook('session-start', ALPHA_TAB, { source: 'clear' }, unread)), /read your handover first/);
+    });
   });
 
   it("reads the week from the status line's week summary, opening no snapshot", async () => {

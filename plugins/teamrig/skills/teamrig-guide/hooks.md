@@ -2284,7 +2284,7 @@ connector's watcher key, else the holder of a service role with `issue close`; a
 and the lead is not one by default). Past their part, under a cut or on a short day they wake, work and launch
 helpers as if within it; only a leader's stop (`--stop`) holds them.
 
-While escalated, the model is told with the next prompt, once per level: `teamrig budget: you are past today's
+While escalated, the model is told with the next prompt, once per level and again after a refresh's fresh start: `teamrig budget: you are past today's
 budget and the team has no room left today, and it is ahead of its pace line. Finish the step in hand and start
 no new work items or helpers.
 Never skip a test or check to save budget. The lead can lift it.` A sub-lead's session reads `Your leader <name> can

@@ -69,7 +69,7 @@ import { keptRulesAboveOf, readTeamRules } from '../team-rules.ts';
 import { loadTree } from '../tree.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
 import { bindAfterClear, bindHintOnce, bindNamedTab, bindTab, inboxLinesFor, readTitle, titleAtPrompt, titleAtStart, type TitleRead } from './hook-bind.ts';
-import { helperGateReply, promptBudgetLine, stopBudgetLines } from './hook-budget.ts';
+import { helperGateReply, promptBudgetLine, repeatBudgetLines, stopBudgetLines } from './hook-budget.ts';
 import { ensureWatch } from './issue-watch.ts';
 import { turnEndIdlePass } from './hook-turn-end-pass.ts';
 import { leaderDigestText } from './hook-leader-digest.ts';
@@ -768,9 +768,10 @@ async function refreshStartOf(runtime: CliRuntime, kit: Kit, config: KitConfig, 
  * The note's lines after the handover pointer, for a refresh just taken from `state`: what the old session left to
  * carry, the inbox lines it read after its handover was written, and the draft case records its handover's decisions
  * became. A late take (`refresh/late-take.ts`) gives the same lines when this hook ran out of time (#2999). Says, never
- * throws, what it cannot read.
+ * throws, what it cannot read. Every take comes through here, so the budget's lines to the model are made due again too.
  */
 export async function refreshNoteLinesOf(runtime: CliRuntime, kit: Kit, config: KitConfig, store: RefreshStore, id: string, state: RefreshState | undefined, start: CarryEvent): Promise<readonly string[]> {
+  await repeatBudgetLines(runtime, kit, id);
   const carried =
     state?.phase === 'ready' && state.transcript !== null
       ? await carriedLinesOf(runtime, store, id, state.transcript, start, teamZone(config, runtime))

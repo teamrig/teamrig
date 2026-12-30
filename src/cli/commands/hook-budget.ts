@@ -21,7 +21,7 @@ import { keepTasksWeek, tasksWeekOf } from '../../budget/task-week-file.ts';
 import { teamWeekOf } from '../../budget/team-week.ts';
 import { keepTeamWeek, teamWeekSummaryOf } from '../../budget/team-week-file.ts';
 import { weekStopOf, type BudgetFacts, type BudgetLeader } from '../../budget/holds.ts';
-import { helperGate, promptWarning, stopWarning, type HelperGate } from '../../budget/warn.ts';
+import { afterFreshStart, helperGate, promptWarning, stopWarning, type HelperGate } from '../../budget/warn.ts';
 import { WarnStore } from '../../budget/warn-store.ts';
 import { wSince } from '../../budget/week.ts';
 import { cachedWork, WORK_CACHE_FILE } from '../../budget/work.ts';
@@ -280,6 +280,22 @@ export async function promptBudgetLine(runtime: CliRuntime, scope: BudgetScope):
     await store.write(scope.id, result.state);
   }
   return result.line;
+}
+
+/**
+ * Makes the model's budget lines due again for session `id`, whose fresh start holds none of what its old context was
+ * told (T8399). Marks it cannot read or write are left as they are: a line not repeated is no reason to fail the start.
+ */
+export async function repeatBudgetLines(runtime: CliRuntime, kit: Kit, id: string): Promise<void> {
+  const store = new WarnStore(runtime.files, kit.paths.warn);
+  try {
+    const state = await store.read(id);
+    if (state !== undefined) {
+      await store.write(id, afterFreshStart(state));
+    }
+  } catch {
+    return;
+  }
 }
 
 /**
