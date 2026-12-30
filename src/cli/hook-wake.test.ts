@@ -24,6 +24,7 @@ import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FakePathProbe, FakeProcesses } from '../testing/fake-processes.ts';
 import { EXIT } from './runtime.ts';
 import { formatIdlePassState, IDLE_PASS_LOG_EVERY_MS, passedState, TREE_PASS_AFTER_MS } from './idle-pass-log.ts';
+import { HELD_LOOK_MS } from './commands/hook-restart.ts';
 import { DAY_PROBE_RECHECK_MS, RESTART_NEXT_LINE, RESTART_RECHECK_MS, RESTART_WAKE_GRACE_MS } from './commands/hook-wake.ts';
 import { GIVE_UP_MS } from '../refresh/restart.ts';
 import type { RefreshState, RestartRequest } from '../refresh/state.ts';
@@ -128,6 +129,26 @@ async function parkedRestart(config: JsonRecord, tab = ALPHA_TAB, ready = true):
   await store.setParked('alpha', { at, hostSession: tab, transcript: null, cwd: null, supervised: true, effort: null });
   await store.setState('alpha', ready ? READY : { phase: 'refreshed', task: 'T1', at });
   return { kit, store };
+}
+
+/** Files where `path` is removed right after its first read, as by a prompt's hook running beside the check. */
+class DroppedAfterFirstRead extends FaultyFiles {
+  private readonly disk: Files;
+  private readonly dropped: string;
+
+  constructor(disk: Files, dropped: string) {
+    super(disk);
+    this.disk = disk;
+    this.dropped = dropped;
+  }
+
+  override async read(path: string): Promise<string | undefined> {
+    const text = await super.read(path);
+    if (path === this.dropped && text !== undefined) {
+      await this.disk.remove(path);
+    }
+    return text;
+  }
 }
 
 /** The wake prompt kept for alpha's turn log (src/wake/prompts.ts). */
@@ -671,6 +692,89 @@ describe('hook wake-check', () => {
     assert.equal((await checkUnder(kit, missing)).stdout[0]?.includes('"kind":"wake","ids":["T1"]'), true);
     assert.deepEqual([await store.restart('alpha'), await store.parked('alpha'), missing.hidden.length], [undefined, undefined, 1]);
     assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null }, 'woken once');
+  });
+
+  describe('a restart parked while the rest held its work (T8399)', () => {
+    /** Quiet hours that end five minutes after the harness clock, before the next look at the hold is due. */
+    const QUIET_ENDS: JsonRecord = { ...PARKED_TEAM, budget: { enabled: true, overAction: 'ask', quietHours: { startUtc: '09:00', endUtc: '10:05', action: 'ask' } } };
+    const BUDGET_HOLDS: JsonRecord = { ...PARKED_TEAM, budget: HOLDING_BUDGET };
+    /** Alpha idle with p2 work it knows, its restart parked at the harness clock because `rest` holds that work. */
+    const heldRestart = async (config: JsonRecord, rest: (kit: CliHarness) => Promise<void> = async () => {}): Promise<{ readonly kit: CliHarness; readonly store: RefreshStore }> => {
+      const kit = await teamWithAlphaTab(config);
+      await hand(kit, 'Ship the page', 'p2');
+      await rest(kit);
+      await check(kit);
+      const store = new RefreshStore(kit.files, { refresh: join(TEAM_HOME, 'state', 'refresh'), handover: join(TEAM_HOME, 'handover') });
+      const at = new Date(kit.clock.now()).toISOString();
+      await store.setParked('alpha', { at, hostSession: ALPHA_TAB, transcript: null, cwd: null, supervised: true, effort: null, heldAt: at });
+      await store.setState('alpha', READY);
+      return { kit, store };
+    };
+    const waitUntil = (recheckAt: number | null) => ({ kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt });
+
+    it('is armed at the first look after the hold ends, with no work handed, and looked at only every ten minutes', async () => {
+      const { kit, store } = await heldRestart(QUIET_ENDS);
+      const parkedAt = kit.clock.now();
+      const processes = new FakeProcesses();
+      assert.deepEqual(answerOf(await checkUnder(kit, processes)), waitUntil(parkedAt + HELD_LOOK_MS));
+      kit.clock.advance(6 * MINUTE);
+      assert.deepEqual(answerOf(await checkUnder(kit, processes)), waitUntil(parkedAt + HELD_LOOK_MS), 'the hold is over, its look not yet due');
+      assert.deepEqual([processes.hidden, await store.restart('alpha')], [[], undefined]);
+      kit.clock.advance(4 * MINUTE);
+      assert.deepEqual(answerOf(await checkUnder(kit, processes)), waitUntil(kit.clock.now() + RESTART_RECHECK_MS));
+      const at = new Date(kit.clock.now()).toISOString();
+      assert.deepEqual(await store.restart('alpha'), { phase: 'pending', at, pid: 6900, hostSession: ALPHA_TAB, transcript: null, cwd: null, supervised: true, effort: null });
+      assert.doesNotMatch((await kit.files.read(join(TEAM_HOME, 'state', 'refresh', 'alpha.restart.json'))) ?? '', /heldAt/, 'the request keeps the tab alone');
+      assert.deepEqual([await store.parked('alpha'), processes.hidden.filter((run) => run.args[1] === 'restart').length, await logLines(kit)], [undefined, 1, []]);
+    });
+
+    it('stays parked while the budget still holds, the look kept, and is armed once the lead lifts it the same day', async () => {
+      const { kit, store } = await heldRestart(BUDGET_HOLDS, (team) => holdAlpha(team, ALPHA_TAB, LEAD_TAB));
+      kit.clock.advance(HELD_LOOK_MS);
+      const lookedAt = kit.clock.now();
+      assert.deepEqual(answerOf(await checkUnder(kit, new FakeProcesses())), waitUntil(lookedAt + HELD_LOOK_MS));
+      assert.deepEqual([(await store.parked('alpha'))?.heldAt, await store.restart('alpha')], [new Date(lookedAt).toISOString(), undefined]);
+      const lifted = await kit.run(['budget', 'lift', 'alpha', '--part', '60', '--stop-pct', '97', '--reason', 'release', '--session', 'lead']);
+      assert.equal(lifted.code, EXIT.ok, lifted.stderr.join('\n'));
+      kit.clock.advance(HELD_LOOK_MS);
+      assert.deepEqual(answerOf(await checkUnder(kit, new FakeProcesses())), waitUntil(kit.clock.now() + RESTART_RECHECK_MS));
+      assert.deepEqual([await store.parked('alpha'), (await store.restart('alpha'))?.phase], [undefined, 'pending']);
+    });
+
+    it('waits for work alone once the held work is gone, and is looked at no more', async () => {
+      const { kit, store } = await heldRestart(QUIET_ENDS);
+      const dropped = await kit.run(['set', 'T1', '--status', 'dropped', '--note', 'not needed', '--session', 'alpha']);
+      assert.equal(dropped.code, EXIT.ok, [...dropped.stdout, ...dropped.stderr].join('\n'));
+      kit.clock.advance(HELD_LOOK_MS);
+      assert.deepEqual(answerOf(await checkUnder(kit, new FakeProcesses())), waitUntil(null));
+      const parked = await store.parked('alpha');
+      assert.deepEqual([parked?.hostSession, parked?.heldAt, await store.restart('alpha')], [ALPHA_TAB, undefined, undefined]);
+    });
+
+    it('is left alone when a prompt drops it while the hold is looked at', async () => {
+      const cases: readonly { readonly name: string; readonly config: JsonRecord; readonly rest?: (kit: CliHarness) => Promise<void> }[] = [
+        { name: 'the hold over', config: QUIET_ENDS },
+        { name: 'the hold on', config: BUDGET_HOLDS, rest: (team) => holdAlpha(team, ALPHA_TAB, LEAD_TAB) },
+      ];
+      for (const { name, config, rest } of cases) {
+        const { kit, store } = await heldRestart(config, rest);
+        kit.clock.advance(HELD_LOOK_MS);
+        // The check reads the record first; the prompt hook has removed it by the look's own read after the budget's.
+        const files = new DroppedAfterFirstRead(kit.files, join(TEAM_HOME, 'state', 'refresh', 'alpha.parked.json'));
+        const processes = new FakeProcesses();
+        const result = await kit.run(['hook', 'wake-check'], { stdin: payload(), transcripts: new MemoryTranscripts(), processes, sessionProcesses: UNDER_CLAUDE(), files });
+        assert.deepEqual(answerOf(result), waitUntil(null), name);
+        assert.deepEqual([await store.parked('alpha'), await store.restart('alpha'), processes.hidden], [undefined, undefined, []], name);
+      }
+    });
+
+    it('is given up when it cannot start, the session left waiting', async () => {
+      const { kit, store } = await heldRestart(QUIET_ENDS);
+      kit.clock.advance(HELD_LOOK_MS);
+      const missing = new FakeProcesses().onStart('/usr/bin/node', { kind: 'missing' });
+      assert.deepEqual(answerOf(await checkUnder(kit, missing)), waitUntil(null));
+      assert.deepEqual([await store.restart('alpha'), await store.parked('alpha')], [undefined, undefined]);
+    });
   });
 
   it('answers a recheck now while another tab of the session holds its lock', async () => {

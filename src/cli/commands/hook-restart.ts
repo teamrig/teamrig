@@ -191,11 +191,18 @@ async function logLookupFailure(runtime: CliRuntime, store: RefreshStore, id: st
 
 /**
  * Holds back the restart a notice announces when no work it may go on with follows the handover (`workFollows`): records it parked for
- * the tab, for the wake that brings the session work to arm (`armParkedRestart`), and says so in the notice.
+ * the tab, for the wake that brings the session work to arm (`armParkedRestart`), or, with `following` held, for the
+ * check that finds the hold over (`lookAtHeldRestart`), and says so in the notice.
  */
-export async function parkRestart(runtime: CliRuntime, store: RefreshStore, scope: Omit<RestartScope, 'lookup'>, notice: NoticeDecision): Promise<NoticeDecision> {
+export async function parkRestart(
+  runtime: CliRuntime,
+  store: RefreshStore,
+  scope: Omit<RestartScope, 'lookup'>,
+  notice: NoticeDecision,
+  following: Exclude<FollowingWork, 'work'>,
+): Promise<NoticeDecision> {
   const { id, context, target } = scope;
-  await store.setParked(id, { ...restartTabOf(runtime, id, target), at: context.now });
+  await store.setParked(id, { ...restartTabOf(runtime, id, target), at: context.now, ...(following === 'held' ? { heldAt: context.now } : {}) });
   return noticeOf(notice.state, context, 'park');
 }
 
@@ -227,7 +234,8 @@ export async function inheritedCrons(store: RefreshStore, id: string, transcript
 
 /**
  * Arms the restart a notice announces when work follows the handover (`workFollows`) for the session in `budget`, or
- * when the session is woken anyway (`wokenAnyway`); else parks it for the wake that brings the session work (T1383).
+ * when the session is woken anyway (`wokenAnyway`); else parks it for the wake that brings the session work (T1383), or
+ * for the end of the hold on it (T8399).
  */
 export async function restartOrPark(
   runtime: CliRuntime,
@@ -236,8 +244,11 @@ export async function restartOrPark(
   notice: NoticeDecision,
   budget: BudgetScope,
 ): Promise<NoticeDecision> {
-  const arm = (await workFollows(runtime, budget)) === 'work' || (await wokenAnyway(runtime, store, budget.config, scope.id, scope.target.transcript));
-  return arm ? armRestart(runtime, store, scope, notice) : parkRestart(runtime, store, scope, notice);
+  const following = await workFollows(runtime, budget);
+  if (following === 'work' || (await wokenAnyway(runtime, store, budget.config, scope.id, scope.target.transcript))) {
+    return armRestart(runtime, store, scope, notice);
+  }
+  return parkRestart(runtime, store, scope, notice, following);
 }
 
 /** The tab a dead or parked restart is armed from (`rearmDeadRestart`, `armParkedRestart`). */
@@ -298,7 +309,46 @@ export async function parkedHere(store: RefreshStore, scope: RearmScope): Promis
  */
 export async function armParkedRestart(runtime: CliRuntime, store: RefreshStore, scope: RearmScope, parked: ParkedRestart): Promise<boolean> {
   await store.clearParked(scope.id);
-  return armFromTab(runtime, store, scope, parked);
+  const { hostSession, transcript, cwd, supervised, effort } = parked;
+  return armFromTab(runtime, store, scope, { hostSession, transcript, cwd, supervised, effort });
+}
+
+/** How often a check asks whether the hold on a parked restart's work is over: each look may read the whole budget. */
+export const HELD_LOOK_MS = 10 * 60_000;
+
+/** What a check found of the hold on a parked restart: it is over, to look again at `at`, or nothing to look for. */
+export type HeldLook = { readonly kind: 'over' } | { readonly kind: 'later'; readonly at: number } | { readonly kind: 'none' };
+
+/**
+ * Looks whether the rest still holds the work behind a restart `parked` for this tab (T8399), at most once per
+ * `HELD_LOOK_MS`. The end of a hold writes nothing to the register and hands no work, so no wake would come for it and
+ * the session would sit with its restart parked. Work gone meanwhile leaves the record waiting for new work alone. A
+ * record a prompt dropped or a turn end replaced during the look is left as it is now.
+ */
+export async function lookAtHeldRestart(runtime: CliRuntime, store: RefreshStore, scope: BudgetScope, parked: ParkedRestart): Promise<HeldLook> {
+  if (parked.heldAt === undefined) {
+    return { kind: 'none' };
+  }
+  const dueAt = Date.parse(parked.heldAt) + HELD_LOOK_MS;
+  // A time that does not parse compares false, so a damaged one is looked at now.
+  if (runtime.clock.now() < dueAt) {
+    return { kind: 'later', at: dueAt };
+  }
+  const following = await workFollows(runtime, scope);
+  if ((await store.parked(scope.id))?.at !== parked.at) {
+    return { kind: 'none' };
+  }
+  if (following === 'work') {
+    return { kind: 'over' };
+  }
+  const { heldAt: _looked, ...waiting } = parked;
+  if (following === 'none') {
+    await store.setParked(scope.id, waiting);
+    return { kind: 'none' };
+  }
+  const now = runtime.clock.now();
+  await store.setParked(scope.id, { ...waiting, heldAt: new Date(now).toISOString() });
+  return { kind: 'later', at: now + HELD_LOOK_MS };
 }
 
 /**

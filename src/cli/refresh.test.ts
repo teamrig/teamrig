@@ -491,6 +491,7 @@ describe('runCli: context refresh', () => {
       stopJson(await kit.run(['hook', 'stop'], { env, stdin: stopPayload(true), sessionProcesses: UNDER_CLAUDE(), processes: new FakeProcesses() }));
       const [parked, restart] = [await store.parked('alpha'), await store.restart('alpha')];
       assert.notEqual(parked === undefined, restart === undefined, 'either armed or parked');
+      assert.equal(parked?.heldAt, parked?.at, 'parked as held, so the end of the hold arms it');
       return parked === undefined ? 'armed' : 'parked';
     };
     const spent = (kit: CliHarness): Promise<void> => storeTaskSpend(kit, 'alpha', 'T1', HELD_DAY_W);
