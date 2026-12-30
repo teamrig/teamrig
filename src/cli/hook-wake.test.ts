@@ -728,6 +728,38 @@ describe('hook wake-check', () => {
       assert.deepEqual([await store.parked('alpha'), processes.hidden.filter((run) => run.args[1] === 'restart').length, await logLines(kit)], [undefined, 1, []]);
     });
 
+    it('is armed for each of many sessions on its own ten minutes, never all at the end of the hold they share', async () => {
+      const ids = ['web', 'api', 'docs', 'build', 'data', 'infra'];
+      const tabOf = (id: string): string => `0123abcd-0000-4000-8000-0000000001a${ids.indexOf(id)}`;
+      const kit = new CliHarness({ ...QUIET_ENDS, sessions: ['lead', ...ids] });
+      const store = new RefreshStore(kit.files, { refresh: join(TEAM_HOME, 'state', 'refresh'), handover: join(TEAM_HOME, 'handover') });
+      const checkOf = (id: string): Promise<CliResult> =>
+        kit.run(['hook', 'wake-check'], { stdin: payload({}, tabOf(id)), transcripts: new MemoryTranscripts(), processes: new FakeProcesses(), sessionProcesses: UNDER_CLAUDE() });
+      for (const id of ids) {
+        await kit.run(['inbox', 'read', '--session', id], { env: { CLAUDE_CODE_SESSION_ID: tabOf(id) } });
+        const added = await kit.run(['add', '--title', `Ship ${id}`, '--description', 'what and why', '--priority', 'p2', '--owner', id, '--session', 'lead']);
+        assert.equal(added.code, EXIT.ok, added.stdout.join('\n'));
+        await checkOf(id);
+      }
+      const armedAt = new Map<string, number>();
+      for (let minute = 0; minute <= 16; minute += 1) {
+        const parking = ids[minute];
+        if (parking !== undefined) {
+          const at = new Date(kit.clock.now()).toISOString();
+          await store.setParked(parking, { at, hostSession: tabOf(parking), transcript: null, cwd: null, supervised: true, effort: null, heldAt: at });
+          await store.setState(parking, READY);
+        }
+        for (const id of ids.slice(0, minute + 1).filter((each) => !armedAt.has(each))) {
+          answerOf(await checkOf(id));
+          if ((await store.restart(id)) !== undefined) {
+            armedAt.set(id, minute);
+          }
+        }
+        kit.clock.advance(MINUTE);
+      }
+      assert.deepEqual([...armedAt], ids.map((id, parkedAt) => [id, parkedAt + 10]), 'the hold ended at minute 5 for all of them');
+    });
+
     it('stays parked while the budget still holds, the look kept, and is armed once the lead lifts it the same day', async () => {
       const { kit, store } = await heldRestart(BUDGET_HOLDS, (team) => holdAlpha(team, ALPHA_TAB, LEAD_TAB));
       kit.clock.advance(HELD_LOOK_MS);
