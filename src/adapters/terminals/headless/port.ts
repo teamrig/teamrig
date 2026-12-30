@@ -1,4 +1,4 @@
-import { INTERFACE_VERSION, type OpenAnswer, type PaneOpen, type StartOutcome, type TerminalDeps, type TerminalPort, type Unserved } from '../../../plugin-api/index.ts';
+import { commandInterpreter, INTERFACE_VERSION, systemProgram, type OpenAnswer, type PaneOpen, type StartOutcome, type TerminalDeps, type TerminalPort, type Unserved } from '../../../plugin-api/index.ts';
 
 const UNSERVED: Unserved = { kind: 'unserved' };
 
@@ -15,18 +15,6 @@ const TMUX_NAME_UNSAFE = /[^A-Za-z0-9_-]/g;
 /** The tmux session a headless pane runs in: `teamrig-` and its title, each other character made `_`. */
 export function tmuxSessionOf(title: string): string {
   return `teamrig-${title.replace(TMUX_NAME_UNSAFE, '_')}`;
-}
-
-/** The console host Windows ships in its own folder, which runs a console program with no window by `--headless`. */
-export function conhostOf(env: TerminalDeps['env']): string {
-  const root = (env['SystemRoot'] ?? '').trim();
-  return `${root === '' ? 'C:\\Windows' : root.replace(/[\\/]+$/u, '')}\\System32\\conhost.exe`;
-}
-
-/** The command interpreter Windows names in `ComSpec`, which runs `start`. */
-function comSpecOf(env: TerminalDeps['env']): string {
-  const named = (env['ComSpec'] ?? '').trim();
-  return named === '' ? 'cmd.exe' : named;
 }
 
 function answerOf(outcome: StartOutcome, pane: string, missing: string): OpenAnswer {
@@ -53,8 +41,8 @@ async function openOnWindows(deps: TerminalDeps, request: PaneOpen): Promise<Ope
   }
   // The empty argument is `start`'s window title: without it, start would take a quoted program path for the title.
   const outcome = await deps.processes.start({
-    command: comSpecOf(deps.env),
-    args: ['/d', '/c', 'start', '', conhostOf(deps.env), '--headless', ...request.argv],
+    command: commandInterpreter(deps.env),
+    args: ['/d', '/c', 'start', '', systemProgram(deps.env, 'conhost.exe'), '--headless', ...request.argv],
     cwd: request.folder,
     mode: 'spawn',
   });

@@ -6050,7 +6050,8 @@ tab you were in: tmux opens the window behind (`new-window -d`), macOS Terminal 
 front, iTerm2 opens the tab behind and selects again the tab you were in, and Windows Terminal, which has no such flag, waits for a
 1 s pause in your typing (up to 10 s), then, once its new tab is selected, reselects the tabs that were selected and
 hands the window you were in the foreground back. gnome-terminal, konsole
-and x-terminal-emulator have no way to keep it: their new tab comes to the front. `meet` and the meeting's own tab
+and x-terminal-emulator have no way to keep it: their new tab comes to the front. Nor can teamrig keep it when a
+Windows console window opens. `meet` and the meeting's own tab
 always take the focus.
 
 It refuses any session but the lead when the host has no room for one more: its free memory, less what the tabs
@@ -6160,9 +6161,10 @@ Flags:
   way out of a mode its last session ran in (Code Mode), which a resume keeps, or of a context too big to go on in.
   A closed session still takes its handover while its refresh is ready, and its reopen is logged. Refused (usage)
   with `--resume`.
-- `--terminal <name>`: `auto`, `tmux`, `windows-terminal`, `macos-terminal`, `iterm2`, `gnome-terminal`, `konsole`,
-  `x-terminal-emulator`, `headless` or `print`; default the session's [launch.<id>.terminal], else the config's
-  `open.terminal` (`auto`), which every reopen (a refresh restart, the idle pass, a meeting, a restore) reads too. With [open.teamWindow]
+- `--terminal <name>`: `auto`, `tmux`, `windows-terminal`, `windows-console`, `macos-terminal`, `iterm2`,
+  `gnome-terminal`, `konsole`, `x-terminal-emulator`, `headless` or `print`; default the session's [launch.<id>.terminal], else the config's
+  `open.terminal` (`auto`), which every reopen (a refresh restart, the idle pass, a meeting, a restore) reads too. On Windows
+  `auto` opens a console window of its own (`windows-console`) when Windows Terminal is missing or fails. With [open.teamWindow]
   on, a Windows Terminal tab opens in the team's own window, `teamrig-<team>`. `headless` runs the session with no
   window, an opt-in `auto` never picks: under `conhost --headless` on Windows, else in a detached tmux session
   `teamrig-<title>` (watch it with `tmux attach -t`).

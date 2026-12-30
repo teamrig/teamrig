@@ -13,13 +13,13 @@ function set(value: string | undefined): boolean {
 
 /**
  * The order `auto` tried before the declarations held it (T6335): tmux inside tmux, then the platform's own terminal,
- * the Unix desktop ones on every platform but Windows and macOS.
+ * the Unix desktop ones on every platform but Windows and macOS. On Windows a console window follows (T3272).
  */
 function autoBefore(env: Env, platform: NodeJS.Platform): readonly string[] {
   const inTmux = set(env['TMUX']) ? ['tmux'] : [];
   switch (platform) {
     case 'win32':
-      return [...inTmux, 'windows-terminal'];
+      return [...inTmux, 'windows-terminal', 'windows-console'];
     case 'darwin':
       return [...inTmux, 'macos-terminal'];
     default:
@@ -84,6 +84,7 @@ describe('the terminals as their declarations place them', () => {
     assert.deepEqual(Object.fromEntries(declarations.map((declaration) => [declaration.id, paneLabel(declaration)])), {
       tmux: 'tmux window',
       'windows-terminal': 'Windows Terminal tab',
+      'windows-console': 'console window',
       'macos-terminal': 'Terminal window',
       iterm2: 'iTerm2 tab',
       'gnome-terminal': 'GNOME Terminal tab',

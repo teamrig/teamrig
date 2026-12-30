@@ -182,8 +182,8 @@ sequenceDiagram
   session. A tab bound in one team writes in no other, whichever team `$TEAMRIG_TEAM` or a project pointer picks.
   Reads name any session. Only you move a bound tab, with `/teamrig inbox read --session <id>` in it; its
   writes then follow it.
-- `teamrig open <session>` opens a tab in tmux (when run inside tmux), Windows Terminal, macOS Terminal, GNOME
-  Terminal, Konsole or x-terminal-emulator, in that order; `open.terminal` in the config or `--terminal` picks one, such as `iterm2` for a tab in iTerm2's
+- `teamrig open <session>` opens a tab in tmux (when run inside tmux), Windows Terminal (else a console window of
+  its own), macOS Terminal, GNOME Terminal, Konsole or x-terminal-emulator, in that order; `open.terminal` in the config or `--terminal` picks one, such as `iterm2` for a tab in iTerm2's
   current window on macOS.
   `headless` runs the session with no window at all, an opt-in for sessions no one watches (`conhost --headless` on
   Windows, a detached tmux session elsewhere). `launch.<id>.terminal` picks it for one session, so it opens and

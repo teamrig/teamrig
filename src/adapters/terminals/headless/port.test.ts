@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import type { PaneOpen } from '../../../plugin-api/index.ts';
 import { terminalDeps } from '../../../testing/adapter-deps.ts';
 import { FakeProcesses } from '../../../testing/fake-processes.ts';
-import { conhostOf, headlessPort, tmuxSessionOf } from './port.ts';
+import { headlessPort, tmuxSessionOf } from './port.ts';
 
 const PANE: PaneOpen = { title: 'worker [p1]', folder: '/work/my repo', argv: ['claude', '--resume'], window: undefined, focus: 'take', identity: {}, wakeToken: 'token' };
 const WINDOWS_PANE: PaneOpen = { ...PANE, folder: 'C:\\work\\my repo' };
 const WINDOWS_ENV = { SystemRoot: 'C:\\Win\\', ComSpec: 'C:\\Win\\system32\\cmd.exe' };
+const DEFAULT_CMD = 'C:\\Windows\\System32\\cmd.exe';
 
 describe('the headless port', () => {
   it('on Windows starts the command under conhost --headless through cmd start, detached, in the pane folder', async () => {
@@ -24,23 +25,22 @@ describe('the headless port', () => {
     ]);
   });
 
-  it('on Windows falls back to cmd.exe and C:\\Windows when the environment names neither', async () => {
-    const processes = new FakeProcesses().onStart('cmd.exe', { kind: 'started', end: 'spawned' });
+  it('on Windows falls back to cmd.exe in System32, never a bare name, and C:\\Windows when the environment names neither', async () => {
+    const processes = new FakeProcesses().onStart(DEFAULT_CMD, { kind: 'started', end: 'spawned' });
     await headlessPort(terminalDeps({ platform: 'win32', processes })).open(WINDOWS_PANE);
-    assert.equal(processes.started[0]?.command, 'cmd.exe');
+    assert.equal(processes.started[0]?.command, DEFAULT_CMD);
     assert.equal(processes.started[0]?.args[4], 'C:\\Windows\\System32\\conhost.exe');
-    assert.equal(conhostOf({ SystemRoot: '  ' }), 'C:\\Windows\\System32\\conhost.exe');
   });
 
   it('on Windows refuses, starting nothing, an argument or folder cmd would misread', async () => {
     for (const unsafe of ['a&b', 'a|b', 'a<b', 'a>b', 'a^b', '%PATH%', 'a"b', 'a\nb']) {
-      const processes = new FakeProcesses().onStart('cmd.exe', { kind: 'started', end: 'spawned' });
+      const processes = new FakeProcesses().onStart(DEFAULT_CMD, { kind: 'started', end: 'spawned' });
       const port = headlessPort(terminalDeps({ platform: 'win32', processes }));
       const answer = await port.open({ ...WINDOWS_PANE, argv: ['claude', unsafe] });
       assert.equal(answer.kind, 'failed', unsafe);
       assert.deepEqual(processes.started, [], unsafe);
     }
-    const processes = new FakeProcesses().onStart('cmd.exe', { kind: 'started', end: 'spawned' });
+    const processes = new FakeProcesses().onStart(DEFAULT_CMD, { kind: 'started', end: 'spawned' });
     const answer = await headlessPort(terminalDeps({ platform: 'win32', processes })).open({ ...WINDOWS_PANE, folder: 'C:\\R&D' });
     assert.equal(answer.kind, 'failed');
     assert.deepEqual(processes.started, []);

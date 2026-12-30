@@ -37,6 +37,11 @@ export function pathList(value: string | undefined, delimiter: string): string[]
   });
 }
 
+/** Whether a Windows path names one place wherever a run stands: from a drive's root or a share, not `\tools` or `C:tools`. */
+function isFullWindowsPath(path: string): boolean {
+  return win32.parse(path).root.length > 1 && win32.isAbsolute(path);
+}
+
 /**
  * PATH's folders a search for a program teamrig starts reads, in order: the fully qualified ones alone (`/usr/bin`,
  * `C:\Git\cmd`, `\\server\share\bin`). A relative folder (`.`, `bin`), and on Windows one rooted only on the current
@@ -46,7 +51,7 @@ export function pathList(value: string | undefined, delimiter: string): string[]
 export function programFolders(env: Env, platform: NodeJS.Platform): string[] {
   const windows = platform === 'win32';
   const folders = pathList(envVariable(env, 'PATH', platform), windows ? ';' : ':');
-  return folders.filter((folder) => (windows ? win32.parse(folder).root.length > 1 && win32.isAbsolute(folder) : posix.isAbsolute(folder)));
+  return folders.filter((folder) => (windows ? isFullWindowsPath(folder) : posix.isAbsolute(folder)));
 }
 
 /**
@@ -67,4 +72,26 @@ export async function findProgram(name: string, deps: PathSearchDeps, windowsExt
     }
   }
   return undefined;
+}
+
+/** Where Windows is installed when the environment names no folder teamrig can use. */
+const DEFAULT_SYSTEM_ROOT = 'C:\\Windows';
+
+/** A variable's value when it is a full path; `name` is in upper case, as `envVariable` takes it. */
+function fullPathIn(env: Env, name: string): string | undefined {
+  const value = (envVariable(env, name, 'win32') ?? '').trim();
+  return isFullWindowsPath(value) ? value : undefined;
+}
+
+/**
+ * The full path of a program Windows ships in System32. Windows looks for a program started by its bare name in the
+ * current folder before its own, and teamrig starts programs in a project's folder.
+ */
+export function systemProgram(env: Env, file: string): string {
+  return win32.join(fullPathIn(env, 'SYSTEMROOT') ?? DEFAULT_SYSTEM_ROOT, 'System32', file);
+}
+
+/** The full path of the command interpreter: the one `ComSpec` names by a full path, else cmd.exe in System32. */
+export function commandInterpreter(env: Env): string {
+  return fullPathIn(env, 'COMSPEC') ?? systemProgram(env, 'cmd.exe');
 }

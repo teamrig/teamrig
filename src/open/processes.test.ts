@@ -114,6 +114,30 @@ describe('nodeProcesses', () => {
     assert.deepEqual(failed, { kind: 'failed', error: 'exited with code 3: no server running' });
   });
 
+  it("hands a verbatim launcher's arguments over as written on Windows, where cmd reads its own line (T3272)", async () => {
+    // As written, cmd strips the outer quotes and runs `exit 7`; quoted again by node, it looks for a program named
+    // `\"exit`. Off Windows there is no command line: the quotes stay in the argument, a string the script only names.
+    const windows = process.platform === 'win32';
+    const launcher = windows ? { command: 'cmd.exe', args: ['/d', '/s', '/c', '"exit 7"'] } : { command: NODE, args: ['-e', '"process.exit(7)"'] };
+    const outcome = await processes.start({ ...launcher, cwd: DIR, mode: 'exit', verbatim: true });
+    assert.deepEqual(outcome, windows ? { kind: 'failed', error: 'exited with code 7' } : { kind: 'started', end: 'exited' });
+  });
+
+  it('counts a launcher that exits 0 as exited while the window it opened still holds its stderr (T3272)', async () => {
+    const open = join(DIR, 'window-open.txt');
+    writeFileSync(open, '');
+    // The window ends once this file is gone, or by itself past the launcher's wait, so a wait for its stderr reads as running.
+    const window = 'const end = Date.now() + 60000; setInterval(() => { if (!require("node:fs").existsSync(process.argv[1]) || Date.now() > end) process.exit(0); }, 50)';
+    // The launcher takes the window's script and file as its own arguments, so no path is written into code.
+    const launcher = 'require("node:child_process").spawn(process.execPath, ["-e", ...process.argv.slice(1)], { detached: true, stdio: ["ignore", "ignore", "inherit"], windowsHide: true }).once("spawn", () => process.exit(0))';
+    const patient = nodeProcesses({ exitWaitMs: 30_000 });
+    try {
+      assert.deepEqual(await patient.start({ command: NODE, args: ['-e', launcher, window, open], cwd: TEMP, mode: 'exit' }), { kind: 'started', end: 'exited' });
+    } finally {
+      rmSync(open);
+    }
+  });
+
   it('counts a launcher still running after the wait as started and running', async () => {
     const quick = nodeProcesses({ exitWaitMs: 50 });
     assert.deepEqual(await quick.start({ command: NODE, args: ['-e', 'setTimeout(() => {}, 1500)'], cwd: TEMP, mode: 'exit' }), { kind: 'started', end: 'running' });

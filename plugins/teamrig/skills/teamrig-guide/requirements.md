@@ -87,7 +87,7 @@ path, or add the folder yourself. Each change to the plugin raises its version; 
 | Platform | Terminal | Program it runs |
 | --- | --- | --- |
 | any, inside tmux | `tmux` | `tmux new-window` (tmux 3.0 or later) |
-| Windows | `windows-terminal` | `wt.exe` |
+| Windows | `windows-terminal`, then `windows-console` | `wt.exe`; without it, a console window of its own, through `cmd.exe` |
 | macOS | `macos-terminal` | Terminal, through `osascript` |
 | macOS, opt-in | `iterm2` | iTerm2, through `osascript`: a tab of its current window, a new window when none is open |
 | Linux | `gnome-terminal`, then `konsole`, then `x-terminal-emulator` | the first one found |

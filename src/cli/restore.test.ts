@@ -186,7 +186,7 @@ describe('teamrig restore check', () => {
     const kit = await restoreKit();
     const result = await kit.run(['restore', 'check'], machine(kit, new FakeProcesses()));
     assert.equal(result.code, EXIT.printed);
-    assert.deepEqual(result.stdout, ['MANUAL no terminal opened (windows-terminal: Windows Terminal is not installed); open a new terminal and run this in PowerShell:', shellCommand('win32', USER_HOME, RUN)]);
+    assert.deepEqual(result.stdout, ['MANUAL no terminal opened (windows-terminal: Windows Terminal is not installed; windows-console: cmd.exe is not installed); open a new terminal and run this in PowerShell:', shellCommand('win32', USER_HOME, RUN)]);
   });
 
   it('logs that it started before a bad flag stops it (T1705)', async () => {
@@ -258,6 +258,21 @@ describe('teamrig restore run', () => {
     assert.equal((await new RestoreRegistry(kit.files, restoreSessionsDir(KIT)).read(ALPHA))?.restoreAttempts, 1);
     assert.match(await logOf(kit), new RegExp(`run: opened ${ALPHA} \\(idle\\) at effort high \\(last run\\); windows-terminal opened it\n`));
     assert.doesNotMatch(await logOf(kit), /tab opened/, 'a run by hand is not in its tab');
+  });
+
+  it('reopens each session in a console window of its own on a Windows host with no Windows Terminal, as staggered as tabs (T3272)', async () => {
+    const kit = await restoreKit();
+    const cmd = 'C:\\Windows\\System32\\cmd.exe';
+    const processes = new FakeProcesses().onStart(cmd, { kind: 'started', end: 'exited' });
+    const result = await kit.run(['restore', 'run'], machine(kit, processes));
+    okResult(result);
+    const windows = processes.started.filter(({ command }) => command === cmd).map(({ args }) => args.at(-1) ?? '');
+    assert.equal(windows.length, 2);
+    const [alpha = '', notes = ''] = windows;
+    assert.ok(alpha.includes('"[app] alpha"') && alpha.includes(ALPHA) && !alpha.includes(NOTES), alpha);
+    assert.ok(notes.includes('"notes"') && notes.includes(NOTES) && !notes.includes(ALPHA), notes);
+    assert.deepEqual(kit.clock.sleeps, [TAB_STAGGER_MS]);
+    assert.match(await logOf(kit), new RegExp(`run: opened ${ALPHA} .*; windows-console opened it\\n`));
   });
 
   it('reopens each session in the host it ran in, its launch and resume lines naming it (T5059)', async () => {
@@ -348,7 +363,7 @@ describe('teamrig restore run', () => {
     const failed = await restoreKit();
     const result = await failed.run(['restore', 'run', '--tab'], machine(failed, new FakeProcesses()));
     assert.equal(result.code, EXIT.failed);
-    assert.ok(result.stdout.includes(`FAILED to reopen app-alpha: no terminal opened (windows-terminal: Windows Terminal is not installed); run: ${shellCommand('win32', APP, ALPHA_LAUNCH)}`));
+    assert.ok(result.stdout.includes(`FAILED to reopen app-alpha: no terminal opened (windows-terminal: Windows Terminal is not installed; windows-console: cmd.exe is not installed); run: ${shellCommand('win32', APP, ALPHA_LAUNCH)}`));
     assert.equal(result.stdout.at(-1), `This tab closes in ${TAB_CLOSE_DELAY_MS / 1_000} s.`);
     assert.deepEqual(failed.clock.sleeps, [TAB_CLOSE_DELAY_MS]);
     assert.equal((await new RestoreRegistry(failed.files, restoreSessionsDir(KIT)).read(ALPHA))?.restoreAttempts, 0);

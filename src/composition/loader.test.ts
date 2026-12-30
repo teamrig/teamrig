@@ -9,7 +9,7 @@ import { TERMINAL_ADAPTERS } from './adapters.ts';
 import { importModule, loadConnector, loadHost, loadTerminal, readConnectorSteps, readDeclarations, readHostSteps, type Load, type ModuleImporter } from './loader.ts';
 
 const HOST_ENTRY = '../adapters/hosts/claude-code/index.ts';
-const TERMINAL_IDS = ['tmux', 'windows-terminal', 'macos-terminal', 'iterm2', 'gnome-terminal', 'konsole', 'x-terminal-emulator', 'headless'];
+const TERMINAL_IDS = ['tmux', 'windows-terminal', 'windows-console', 'macos-terminal', 'iterm2', 'gnome-terminal', 'konsole', 'x-terminal-emulator', 'headless'];
 const TERMINAL_LIST = TERMINAL_IDS.join(', ');
 const terminalDeclarationFile = (id: string): string => `../adapters/terminals/${id}/declaration.ts`;
 /** The declaration module of each built-in terminal, by its specifier. */
@@ -67,6 +67,7 @@ describe('the adapter loader, on the adapters teamrig ships', () => {
       [
         ['tmux', 'loaded', 'tmux'],
         ['windows-terminal', 'loaded', 'Windows Terminal'],
+        ['windows-console', 'loaded', 'Windows console'],
         ['macos-terminal', 'loaded', 'macOS Terminal'],
         ['iterm2', 'loaded', 'iTerm2'],
         ['gnome-terminal', 'loaded', 'GNOME Terminal'],
@@ -165,7 +166,7 @@ describe('reading the declarations', () => {
     });
     const { hosts, connectors, terminals } = await readDeclarations(importer);
     assert.deepEqual(hosts.map(noticesOf), [undefined, ['its declaration.ts did not load: Cannot find module ../adapters/hosts/codex-cli/declaration.ts'], undefined, undefined]);
-    assert.deepEqual(terminals.map(noticesOf), [undefined, undefined, undefined, undefined, undefined, ['it needs a name'], undefined, undefined]);
+    assert.deepEqual(terminals.map(noticesOf), [undefined, undefined, undefined, undefined, undefined, undefined, ['it needs a name'], undefined, undefined]);
     assert.deepEqual(connectors.map(noticesOf), [
       ['its refPrefix must be a lower-case word ending in a colon'],
       ['its declaration.ts did not load: Cannot find module ../adapters/connectors/jira/declaration.ts'],
