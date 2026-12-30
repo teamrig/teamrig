@@ -107,12 +107,12 @@ describe('renderParity', () => {
     );
   });
 
-  it('draws the adapters teamrig ships: Claude Code, Codex CLI, Antigravity CLI and OpenCode, then GitHub, Jira and the local connector, then the seven terminals side by side', async () => {
+  it('draws the adapters teamrig ships: Claude Code, Codex CLI, Antigravity CLI and OpenCode, then GitHub, Jira, the local connector and Mastodon, then the seven terminals side by side', async () => {
     const text = renderParity(await readDeclarations());
     assert.ok(text.includes('\n| Feature | What it does | Claude Code | Codex CLI | Antigravity CLI | OpenCode |\n'));
-    assert.ok(text.includes('\n| Feature | What it does | GitHub | Jira | Local |\n'));
+    assert.ok(text.includes('\n| Feature | What it does | GitHub | Jira | Local | Mastodon |\n'));
     assert.ok(text.includes('\n| Feature | What it does | tmux | Windows Terminal | macOS Terminal | iTerm2 | GNOME Terminal | Konsole | x-terminal-emulator | headless |\n'));
     assert.match(rowOf(text, 'pane.window') ?? '', /^\| `pane\.window` \| [^|]+ \| unsupported: [^|]+ \| supported, built, not proven live \| unsupported: /);
-    assert.match(rowOf(text, 'tracker.hidden-mark') ?? '', / \| unsupported: GitHub shows every mark .* \| unsupported: the Jira connector keeps no hidden mark .* \| unsupported: the local connector .* \|$/);
+    assert.match(rowOf(text, 'tracker.hidden-mark') ?? '', / \| unsupported: GitHub shows every mark .* \| unsupported: the Jira connector keeps no hidden mark .* \| unsupported: the local connector .* \| unsupported: Mastodon is a social network: .* \|$/);
   });
 });

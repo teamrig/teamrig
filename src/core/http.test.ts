@@ -2,7 +2,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import { FakeHttp } from '../testing/fake-http.ts';
-import { listening, readBody, stopped } from '../testing/local-server.ts';
+import { listening, readBytes, stopped } from '../testing/local-server.ts';
 import { fetchFailure, fetchHttpClient, HTTP_TIMEOUT_MS, httpsOnlyClient, isHttpsUrl, nodeHttpClient } from './http.ts';
 
 /** What the local server heard: each request's method, path, sign-in header and body. */
@@ -18,13 +18,16 @@ const LONG_BYTES = 5_000;
 
 describe('fetchHttpClient', () => {
   const heard: Heard[] = [];
+  /** The last body the server received, before it was read as text. */
+  let lastBytes: Buffer = Buffer.alloc(0);
   let server: Server;
   let base = '';
 
   before(async () => {
     server = createServer((request, response) => {
-      void readBody(request).then((body) => {
-        heard.push({ method: request.method ?? '', path: request.url ?? '', authorization: request.headers.authorization, body });
+      void readBytes(request).then((bytes) => {
+        lastBytes = bytes;
+        heard.push({ method: request.method ?? '', path: request.url ?? '', authorization: request.headers.authorization, body: bytes.toString('utf8') });
         switch (request.url) {
           case '/slow':
             return;
@@ -71,6 +74,13 @@ describe('fetchHttpClient', () => {
     assert.equal(result.headers['content-type'], 'application/json');
     assert.equal(result.headers['x-seen'], 'yes');
     assert.equal(result.body, '{"summary":"שלום – done"}');
+  });
+
+  it('sends a body of bytes as they are, those that are no UTF-8 text included', async () => {
+    const picture = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff);
+    const result = await fetchHttpClient().send({ method: 'POST', url: `${base}/media`, headers: { 'content-type': 'image/png' }, body: picture });
+    assert.equal(result.kind, 'answered');
+    assert.deepEqual([...lastBytes], [...picture]);
   });
 
   it('sends a request with no headers and no body, and reads an answer with none', async () => {

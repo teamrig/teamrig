@@ -79,7 +79,7 @@ function signed(http: FakeHttp): HttpRequest[] {
 function sent(http: FakeHttp): unknown[][] {
   return signed(http).map((request) => {
     const body = 'body' in request ? request.body : undefined;
-    return [request.method, request.url.slice(API.length), ...(body === undefined ? [] : [parsedJson(body)])];
+    return [request.method, request.url.slice(API.length), ...(body === undefined ? [] : [typeof body === 'string' ? parsedJson(body) : body])];
   });
 }
 

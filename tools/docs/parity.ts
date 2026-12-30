@@ -27,7 +27,7 @@ const INTRO = [
 
 const SIDES: { readonly [Side in FeatureSide]: { readonly title: string; readonly what: string } } = {
   host: { title: 'Hosts', what: 'The AI CLIs a session runs in.' },
-  connector: { title: 'Connectors', what: "The outside tools holding a team's issues (the `tracker` rows) or its code and pull requests (the `codehost` rows)." },
+  connector: { title: 'Connectors', what: "The outside tools holding a team's issues (the `tracker` rows) or its code and pull requests (the `codehost` rows), the chat apps its notices reach the user in (the `chat` rows) and the social networks its public posts go out on (the `social` rows)." },
   terminal: { title: 'Terminals', what: 'The programs whose panes the sessions run in.' },
 };
 

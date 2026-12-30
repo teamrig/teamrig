@@ -16,7 +16,10 @@ import type { BundleVerifier, ReleaseAttestations } from '../kit/kit-attestation
 import type { OverlayPorts } from '../overlay/overlay-ports.ts';
 import type { OwnerProofAdapters } from '../owner-proof/port.ts';
 import type { MarkExecutable } from '../restore/cli-on-path.ts';
+import type { ShellRunner } from '../test-run/shell.ts';
+import type { ChatSource } from './chat-ports.ts';
 import {
+  deferredChatSource,
   deferredChatWebhook,
   deferredCheckoutProbe,
   deferredExecSpawner,
@@ -27,6 +30,7 @@ import {
   deferredOwnerProof,
   deferredReleaseAttestations,
   deferredRuntimeProbe,
+  deferredShellRunner,
   deferredStepRunner,
   deferredTerminalHosts,
   deferredTerminalPrograms,
@@ -35,7 +39,7 @@ import type { TerminalHostOps } from './terminal-host-repin.ts';
 import type { TerminalPrograms } from './terminal-programs.ts';
 
 /**
- * The node adapters of the ports only a few commands call (hooks, steps, exec, the owner's proof, installs, release
+ * The node adapters of the ports only a few commands call (hooks, steps, test runs, exec, chats, the owner's proof, installs, release
  * checks), each loaded by its own `load<Port>` at the port's first call (T7036); serve's load through
  * cli/on-use-ports.ts (T7171). Apart from node-main.ts, which
  * every CLI start and every guard hook runs, so each loader is specced without a CLI run; this module imports each
@@ -56,6 +60,7 @@ export interface NodeProcessFacts {
 export interface NodeDeferredPorts {
   readonly overlayPackages: OverlayPorts['packages'];
   readonly steps: StepRunner;
+  readonly shell: ShellRunner;
   readonly terminalPrograms: TerminalPrograms;
   readonly terminalHosts: TerminalHostOps;
   readonly http: HttpClient;
@@ -66,6 +71,7 @@ export interface NodeDeferredPorts {
   readonly hooks: HookRunner;
   readonly exec: ExecPorts;
   readonly webhook: ChatWebhook;
+  readonly chats: ChatSource;
   readonly ownerProof: OwnerProofAdapters;
 }
 
@@ -76,6 +82,11 @@ export async function loadOverlayPackages(facts: NodeProcessFacts): Promise<Over
 
 export async function loadStepRunner(facts: NodeProcessFacts): Promise<StepRunner> {
   return (await import('../delivery/steps.ts')).nodeStepRunner(facts.platform);
+}
+
+/** The shell `teamrig test` and `teamrig redact-exec` run a command line in. */
+export async function loadShellRunner(facts: NodeProcessFacts): Promise<ShellRunner> {
+  return (await import('../test-run/shell.ts')).nodeShellRunner({ platform: facts.platform });
 }
 
 export async function loadTerminalPrograms(facts: NodeProcessFacts): Promise<TerminalPrograms> {
@@ -129,6 +140,10 @@ export async function loadChatWebhook(): Promise<ChatWebhook> {
   return (await import('../core/webhook.ts')).chatWebhook();
 }
 
+export async function loadChatSource(): Promise<ChatSource> {
+  return (await import('./chat-ports.ts')).shippedChats();
+}
+
 export async function loadOwnerProof(facts: NodeProcessFacts): Promise<OwnerProofAdapters> {
   const { nodeLoadedModules, systemOwnerProof } = await import('../owner-proof/system.ts');
   return systemOwnerProof({ platform: facts.platform, runner: nodeProgramRunner, loadedModules: nodeLoadedModules });
@@ -139,6 +154,7 @@ export function nodeDeferredPorts(facts: NodeProcessFacts): NodeDeferredPorts {
   return {
     overlayPackages: deferredFunction(loadOverlayPackages.bind(undefined, facts)),
     steps: deferredStepRunner(loadStepRunner.bind(undefined, facts)),
+    shell: deferredShellRunner(loadShellRunner.bind(undefined, facts)),
     terminalPrograms: deferredTerminalPrograms(loadTerminalPrograms.bind(undefined, facts)),
     terminalHosts: deferredTerminalHosts(loadTerminalHosts.bind(undefined, facts)),
     http: deferredHttpClient(loadHttpClient),
@@ -153,6 +169,7 @@ export function nodeDeferredPorts(facts: NodeProcessFacts): NodeDeferredPorts {
       runtime: deferredRuntimeProbe(loadRuntimeProbe.bind(undefined, facts)),
     },
     webhook: deferredChatWebhook(loadChatWebhook),
+    chats: deferredChatSource(loadChatSource),
     ownerProof: deferredOwnerProof(loadOwnerProof.bind(undefined, facts)),
   };
 }

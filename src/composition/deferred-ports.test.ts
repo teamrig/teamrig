@@ -1,7 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ProgramRequest, ProgramResult } from '../core/program-runner.ts';
+import type { ChatPorts, ChatSource } from './chat-ports.ts';
 import type { OwnerProofAdapterId, OwnerProofAdapters } from '../owner-proof/port.ts';
+import { connectorDeps } from '../testing/adapter-deps.ts';
 import { FakeCheckout } from '../testing/fake-checkout.ts';
 import { FakeExecSpawner } from '../testing/fake-exec-spawner.ts';
 import { FakeHooks } from '../testing/fake-hooks.ts';
@@ -12,7 +14,9 @@ import { FAKE_RUNTIME, FakeRuntimeProbe } from '../testing/fake-runtime-probe.ts
 import { FakeSteps } from '../testing/fake-steps.ts';
 import { FakeWebhook } from '../testing/fake-webhook.ts';
 import { RecordingMark } from '../testing/recording-mark.ts';
+import type { ShellRequest, ShellResult, ShellRunner } from '../test-run/shell.ts';
 import {
+  deferredChatSource,
   deferredChatWebhook,
   deferredCheckoutProbe,
   deferredExecSpawner,
@@ -23,6 +27,7 @@ import {
   deferredOwnerProof,
   deferredReleaseAttestations,
   deferredRuntimeProbe,
+  deferredShellRunner,
   deferredStepRunner,
   deferredTerminalHosts,
   deferredTerminalPrograms,
@@ -88,6 +93,25 @@ describe('the ports node-main builds only when first used (T7036)', () => {
     assert.equal(real.loads(), 1);
   });
 
+  it('the shell runner hands the real one each request as given and answers its result, from one load (T7932)', async () => {
+    const result: ShellResult = { end: { kind: 'exited', code: 3 }, output: 'one test failed' };
+    const asked: ShellRequest[] = [];
+    const real = counted<ShellRunner>({
+      run: async (request) => {
+        asked.push(request);
+        return result;
+      },
+    });
+    const deferred = deferredShellRunner(real.load);
+    assert.equal(real.loads(), 0);
+    const request: ShellRequest = { command: 'npm test', cwd: '/repo', env: {}, onOutput: NO_LINE, idleMs: 60_000 };
+    assert.equal(await deferred.run(request), result);
+    assert.equal(await deferred.run(request), result);
+    assert.equal(asked[0], request);
+    assert.equal(asked.length, 2);
+    assert.equal(real.loads(), 1);
+  });
+
   it('the install mark lifts and sets through the real one, from one load', async () => {
     const mark = new RecordingMark();
     const real = counted(mark);
@@ -123,6 +147,26 @@ describe('the ports node-main builds only when first used (T7036)', () => {
     assert.equal(real.loads(), 0);
     assert.equal(await deferred.post('https://chat.example/hook', 'hello'), 'the server said 500');
     assert.deepEqual(webhook.posts, [{ url: 'https://chat.example/hook', content: 'hello' }]);
+    assert.equal(real.loads(), 1);
+  });
+
+  it('the chat source answers its ids and its ports from the real one, from one load', async () => {
+    const config = { connectors: { telegram: {} } };
+    const built: ChatPorts = { ports: {}, problems: ['chat connector telegram not started: no key'] };
+    const asked: unknown[] = [];
+    const real = counted<ChatSource>({
+      ids: async (given) => Object.keys(given.connectors),
+      ports: async (given, deps) => {
+        asked.push(given, deps);
+        return built;
+      },
+    });
+    const deferred = deferredChatSource(real.load);
+    assert.equal(real.loads(), 0);
+    assert.deepEqual(await deferred.ids(config), ['telegram']);
+    const deps = connectorDeps();
+    assert.equal(await deferred.ports(config, deps), built);
+    assert.deepEqual(asked, [config, deps]);
     assert.equal(real.loads(), 1);
   });
 

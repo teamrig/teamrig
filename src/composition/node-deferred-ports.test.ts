@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { GIT_CHECKOUT } from '../exec/binding.ts';
 import { PACKAGES_NOT_INSTALLED } from '../overlay/overlay-ports.ts';
 import {
+  loadChatSource,
   loadChatWebhook,
   loadCheckoutProbe,
   loadExecSpawner,
@@ -18,6 +19,7 @@ import {
   loadReleaseAttestations,
   loadReleaseVerifier,
   loadRuntimeProbe,
+  loadShellRunner,
   loadStepRunner,
   loadTerminalHosts,
   loadTerminalPrograms,
@@ -40,8 +42,9 @@ describe('the node adapters of the few-command ports, each built by its loader (
     assert.deepEqual(await packages(), PACKAGES_NOT_INSTALLED);
   });
 
-  it('loads the step, hook and exec runners', async () => {
+  it('loads the step, shell, hook and exec runners', async () => {
     assert.equal(typeof (await loadStepRunner(factsOn('linux'))).run, 'function');
+    assert.equal(typeof (await loadShellRunner(factsOn('linux'))).run, 'function');
     assert.equal(typeof (await loadHookRunner(factsOn('linux'))).run, 'function');
     assert.equal(typeof (await loadExecSpawner(factsOn('linux'))).run, 'function');
   });
@@ -57,6 +60,10 @@ describe('the node adapters of the few-command ports, each built by its loader (
     const found = await hosts.found({ path: join(userHome, 'no-such-host'), sha256: 'a'.repeat(64), args: [] });
     assert.equal(found.kind, 'refused');
     assert.equal(await hosts.prune(join(userHome, 'no-such-copies'), new Set()), undefined);
+  });
+
+  it('loads the shipped chat connectors: a team with no connector section has none (T7932)', async () => {
+    assert.deepEqual(await (await loadChatSource()).ids({ connectors: {} }), []);
   });
 
   it('loads the HTTP client, the webhook and the release checks', async () => {
@@ -94,7 +101,7 @@ describe('nodeDeferredPorts (T7036)', () => {
     assert.deepEqual(await ports.overlayPackages(), PACKAGES_NOT_INSTALLED);
     assert.equal(await ports.markExecutable(join(userHome, 'no-such-file')), undefined);
     assert.equal((await ports.ownerProof('none').readiness()).kind, 'unavailable');
-    for (const port of [ports.steps, ports.hooks, ports.exec.spawner]) assert.equal(typeof port.run, 'function');
+    for (const port of [ports.steps, ports.shell, ports.hooks, ports.exec.spawner]) assert.equal(typeof port.run, 'function');
     assert.equal(typeof ports.terminalPrograms.stage, 'function');
     assert.equal((await ports.terminalHosts.found({ path: join(userHome, 'no-such-host'), sha256: 'a'.repeat(64), args: [] })).kind, 'refused');
     assert.equal(typeof ports.http.send, 'function');
@@ -104,5 +111,6 @@ describe('nodeDeferredPorts (T7036)', () => {
     assert.equal(typeof ports.exec.checkout.head, 'function');
     assert.equal(typeof ports.exec.runtime.current, 'function');
     assert.equal(typeof ports.webhook.post, 'function');
+    assert.equal(typeof ports.chats.ids, 'function');
   });
 });

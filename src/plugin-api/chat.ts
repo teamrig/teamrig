@@ -1,8 +1,9 @@
 import type { CredentialRead, CredentialStore } from '../core/credentials.ts';
 import type { Env } from '../core/home.ts';
-import type { HttpClient, HttpRequest, HttpResult } from '../core/http.ts';
+import type { HttpClient } from '../core/http.ts';
 import type { SecretScanner } from '../core/secrets.ts';
 import type { OutsideText } from '../outside-text/outside-text.ts';
+import { httpHeldTo, outboundKeyPrefix } from './outbound.ts';
 
 /**
  * The `chat` connector kind (#2473, slice 1): a chat app the user reads on the phone. The app's connector moves text
@@ -105,7 +106,7 @@ export interface ChatCredentials {
 
 /** The name of the chat connector `id`'s key; its other keys add `.` and a suffix. */
 export function chatCredentialPrefix(id: string): string {
-  return `teamrig-chat-${id}`;
+  return outboundKeyPrefix('chat', id);
 }
 
 /**
@@ -118,23 +119,9 @@ export function isChatCredentialName(id: string, name: string): boolean {
   return name === prefix || (name.startsWith(`${prefix}.`) && name.length > prefix.length + 1);
 }
 
-/** The lower-case host of `url`, or undefined when it does not parse. */
-function hostOf(url: string): string | undefined {
-  return URL.canParse(url) ? new URL(url).hostname.toLowerCase() : undefined;
-}
-
 /** `http` held to `hosts`: a request to any other host is a failed result, sent nowhere. */
 export function hostLimitedHttp(http: HttpClient, hosts: readonly string[]): HttpClient {
-  const allowed = new Set(hosts.map((host) => host.toLowerCase()));
-  return {
-    send(request: HttpRequest): Promise<HttpResult> {
-      const host = hostOf(request.url);
-      if (host === undefined || !allowed.has(host)) {
-        return Promise.resolve({ kind: 'failed', reason: `the chat connector may reach only ${[...allowed].join(', ')}` });
-      }
-      return http.send(request);
-    },
-  };
+  return httpHeldTo('chat', http, hosts);
 }
 
 /** `store` read only by the chat connector `id`'s own names; any other name reads as failed, never looked up. */

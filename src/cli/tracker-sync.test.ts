@@ -510,7 +510,7 @@ describe('the import scope of another tracker (T5013)', () => {
     ]);
     const search = http.requests.find((request) => request.url === SEARCH);
     const sentBody = search !== undefined && 'body' in search ? search.body : undefined;
-    const body: unknown = sentBody === undefined ? undefined : JSON.parse(sentBody);
+    const body: unknown = typeof sentBody === 'string' ? JSON.parse(sentBody) : undefined;
     const jql = typeof body === 'object' && body !== null && 'jql' in body && typeof body.jql === 'string' ? body.jql : '';
     assert.match(jql, SCOPED_JQL);
   });
