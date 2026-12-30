@@ -33,7 +33,8 @@ export interface PushDestination {
   readonly places: readonly PushPlace[];
   /**
    * True when what the line does before the push, an earlier push included, may make commits or move refs it sends, so
-   * what the push sends cannot be read yet.
+   * what the push sends cannot be read yet. False goes by the words of the line alone: it does not promise that a script,
+   * a build step or a hook of a tool the line starts makes no commit and moves no ref.
    */
   readonly textUnread: boolean;
 }
@@ -77,7 +78,7 @@ export interface PushReads {
 
 const LOCAL: PushPlace = { kind: 'local' };
 const unplaced = (why: string): PushPlace => ({ kind: 'unplaced', why });
-const SUBMODULES = unplaced('the push also sends submodules, each to a remote of its own');
+const SUBMODULES = unplaced('the push may also reach repositories the line does not name');
 
 /** True when every place is a folder on this host or a repository `isPrivate` knows as private: one other makes the push public. */
 export function staysPrivate(places: readonly PushPlace[], isPrivate: (repo: string) => boolean): boolean {
@@ -313,14 +314,32 @@ export async function refsMayMove(later: PushCommand, before: BeforePush, reads:
     return true;
   }
   const remotes = new Set<string>();
-  for (const { push, before: ahead } of earlier) {
+  for (const { push, before: doubts } of earlier) {
+    const ahead = { ...doubts, earlier };
     const remote = push.dir === undefined ? undefined : remoteOf(push, push.dir, ahead, reads.repo);
     if (remote?.kind !== 'remote' || (await placesOf(push, ahead, reads)).some(({ kind }) => kind === 'local' || kind === 'unplaced')) {
+      return true;
+    }
+    if (!isAddress(remote.name) && (await movesOtherRefs(remote.name, push.dir, reads))) {
       return true;
     }
     remotes.add(remote.name);
   }
   return earlier.length > 0 && (await maySendTracking(later, remotes, before, reads));
+}
+
+/**
+ * True when a push to `remote` may move refs of the clone outside `refs/remotes`: git also moves the local ref the
+ * remote's fetch refspec maps the pushed one to, a branch included. What git cannot tell counts.
+ */
+async function movesOtherRefs(remote: string, dir: string | undefined, reads: PushReads): Promise<boolean> {
+  if (dir === undefined) {
+    return true;
+  }
+  const { status, stdout } = await reads.git(dir, ['config', '-z', '--get-regexp', String.raw`^remote\..*\.fetch$`]);
+  const maps = entriesOf(stdout).filter(({ key }) => key === `remote.${remote}.fetch`);
+  // git exits 1 when no key matches.
+  return (status !== 0 && status !== 1) || maps.some(({ value = '' }) => /:(?!refs\/remotes\/|$)/.test(value));
 }
 
 /** The keys that name the refs of a push whose line names none. */
@@ -363,7 +382,7 @@ export function sendsSubmodules(value: string | undefined): boolean {
   return value !== 'check' && value !== '' && (value === undefined || gitBoolean(value) !== false);
 }
 
-async function placesOf(push: PushCommand, before: PlaceDoubts, reads: PushReads): Promise<readonly PushPlace[]> {
+async function placesOf(push: PushCommand, before: BeforePush, reads: PushReads): Promise<readonly PushPlace[]> {
   if (before.placing) {
     return [unplaced('an earlier command on the line may change where git pushes')];
   }
@@ -402,8 +421,25 @@ function receivedByProgram(place: PushPlace): PushPlace {
   return place.kind === 'local' ? unplaced('a program of its own takes the push in that folder') : place;
 }
 
+/**
+ * True when one of the `earlier` pushes may set the remote of the branch: under `push.autoSetupRemote` git does so for a
+ * push that names a remote and no ref. One that names no remote either goes where the next such push goes.
+ */
+function setsUpstream(earlier: BeforePush['earlier'], dir: string, repo: PushReads['repo']): boolean {
+  const setters = earlier.filter(({ push }) => {
+    const namesRemote = push.remoteUnsettled || (push.remote ?? push.sends.repo) !== undefined;
+    // A word only known when the line runs may turn out to be none.
+    return namesRemote && !push.all && !push.sends.tags && push.refspecs.every((word) => word.dynamic);
+  });
+  if (setters.length === 0 && earlier.length <= EARLIER_READ) {
+    return false;
+  }
+  const value = repo.config(dir, 'push.autosetupremote');
+  return setters.some(({ push }) => push.configOverride) || value.kind === 'unreadable' || (value.kind === 'set' && gitBoolean(value.value) !== false);
+}
+
 /** The remote a push goes to, a name or an address: the line's, else its `--repo` value, else the one git picks for the branch. */
-export function remoteOf(push: PushCommand, dir: string, before: Pick<BeforePush, 'branch'>, repo: PushReads['repo']): { readonly kind: 'remote'; readonly name: string } | Extract<PushPlace, { kind: 'unplaced' }> {
+export function remoteOf(push: PushCommand, dir: string, before: Pick<BeforePush, 'branch' | 'earlier'>, repo: PushReads['repo']): { readonly kind: 'remote'; readonly name: string } | Extract<PushPlace, { kind: 'unplaced' }> {
   const cannot = (why: string): Extract<PushPlace, { kind: 'unplaced' }> => ({ kind: 'unplaced', why });
   if (push.remoteUnsettled) {
     return cannot('the remote is only known when the line runs');
@@ -414,6 +450,9 @@ export function remoteOf(push: PushCommand, dir: string, before: Pick<BeforePush
   }
   if (before.branch) {
     return cannot('an earlier command on the line may change the branch, which picks the remote');
+  }
+  if (setsUpstream(before.earlier, dir, repo)) {
+    return cannot('an earlier push on the line may set the remote of the branch');
   }
   const branch = repo.branch(dir);
   const picked = branch.ok ? pushRemoteOf(repo, dir, branch.value) : undefined;

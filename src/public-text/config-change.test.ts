@@ -57,6 +57,8 @@ describe('mayChangeGitConfig', () => {
       ...['cp a "$OUT/x"', 'cp "$A" "$B"', 'npm run "$TASK"', 'cat "$GIT_DIR/HEAD"', 'cat .g*/HEAD', 'echo x > "$OUT/config.json"', 'cp HEAD.md "$OUT"'],
       ...['cp src/*.ts out', 'rm -rf dist/*', 'rm .env*', 'cp x .gi?hub/a', "sed -i 's/.*/x/' a", 'cp x [a-z]*/b', 'cp x "a/HEAD"', `cp x .${'g*i?'.repeat(5000)}/a`],
     ]);
+    expectChange(true, [String.raw`Set-Content .g*\a x`], 'powershell');
+    expectChange(false, [String.raw`Set-Content .gi?hub\a x`], 'powershell');
   });
 
   it('counts one only known when the line runs, unless its ending says it is a program', () => {
