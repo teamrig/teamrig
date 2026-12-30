@@ -1666,7 +1666,8 @@ restart rather than waking this context, so the work wakes the fresh session. Wh
 hours hold all the work you could start, the restart waits as well: the message says `the budget or quiet hours hold its
 work now`, the title reads `[shop] web: work on hold`, and the wake check looks every 10 minutes whether the hold is
 over, then starts the restart; a wake that brings work that goes on past the hold (a blocker, a p0 task under a daily
-hold) starts it at once. The lead, and a session with a live
+hold) starts it at once. Where no wake check looks at the idle session (`wake.enabled` false, Antigravity CLI, Codex CLI
+with `open.idle.mode` off) a hold does not make the restart wait. The lead, and a session with a live
 recurring scheduled job (`CronCreate`), never waits for work: its next turn comes anyway. A prompt the user sends first
 cancels the restart, a scheduled job's prompt does not, and you keep this
 context until your next task end asks again, or your context grew a fifth of `refresh.contextTokens` more; text typed but not sent holds the mod's `/clear` ([below](#the-mod-the-refreshs-clear)), and is lost only where the restart ends this Claude Code. When the restart cannot start, the message

@@ -37,7 +37,7 @@ import type { RunningHost } from '../requirements/requirements.ts';
 import type { SessionRecord } from '../sessions/record.ts';
 import type { TabOpenerDeps } from '../open/open-tab.ts';
 import type { LaunchHost } from '../config/launch.ts';
-import { isEffortLevel, type LaunchConfig } from '../config/types.ts';
+import { isEffortLevel, type KitConfig, type LaunchConfig } from '../config/types.ts';
 import type { ContextSource } from '../refresh/usage.ts';
 import { RefusedError, type CliRuntime } from './runtime.ts';
 
@@ -864,6 +864,21 @@ export function runningHostOf(runtime: Pick<CliRuntime, 'host' | 'shippedHosts' 
 export function wakesThroughProgram(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>): boolean {
   const { launcher } = hostOf(runtime);
   return !isUnsupported(launcher) && !isUnsupported(launcher.wake);
+}
+
+/**
+ * Whether a wake check looks at this run's session while it sits idle: the default host's tab mod runs it, a host woken
+ * through its program is checked by the team's idle pass, and any other host has neither. `wake.enabled` false stops
+ * both, and `open.idle.mode` off stops the pass.
+ */
+export function isCheckedWhileIdle(
+  runtime: Pick<CliRuntime, 'host' | 'shippedHosts' | 'env' | 'platform'>,
+  config: Pick<KitConfig, 'wake' | 'open'>,
+): boolean {
+  if (!config.wake.enabled) {
+    return false;
+  }
+  return hostIdOf(runtime) === DEFAULT_HOST || (wakesThroughProgram(runtime) && config.open.idle.mode !== 'off');
 }
 
 /**

@@ -1,10 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import type { HostSource } from '../composition/host-ports.ts';
+import { DEFAULT_HOST } from '../composition/adapters.ts';
+import type { HostSource, ShippedHosts } from '../composition/host-ports.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { MeetingSchedule } from '../meeting/schedule.ts';
-import { HOOKS_ONLY_HOST, hostTelling, NO_SESSION_HOST } from '../testing/host.ts';
+import { HOOKS_ONLY_HOST, hostTelling, NO_SESSION_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
 import type { PromptOrigin, RestartRequest } from '../refresh/state.ts';
 import { RefreshStore } from '../refresh/store.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
@@ -14,6 +15,7 @@ import { CONTEXT_MAX_CHARS } from '../rules/pack.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
+import { WAKING_HOST, wakingHosts } from '../testing/waking-host.ts';
 import { APP, AUTO_RESTART_TEAM, CLAUDE_SESSION, CliHarness, contextOf, EVENTS_PATH, LONG_RULES_TEAM, rulesToOverflow, TEAM, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { WakePrompts } from '../wake/prompts.ts';
 import { EXIT } from './runtime.ts';
@@ -481,14 +483,23 @@ describe('runCli: context refresh', () => {
   describe('the restart of a session whose rest cuts its work (T8399)', () => {
     const HELD_DAY_W = 150_000_000;
     const QUIET_NOW = { startUtc: '09:00', endUtc: '11:00', action: 'ask' };
+    /** The host alpha's turn ends in, by its id among `shippedHosts`, and the team config keys beside the budget. */
+    interface TurnEndSetup {
+      readonly host?: string;
+      readonly shippedHosts?: ShippedHosts;
+      readonly team?: JsonRecord;
+    }
     /** Alpha's turn end with its handover written, T2 open at `priority`, and what `rest` sets up on the team's budget. */
-    const turnEnd = async (budget: JsonRecord, priority: string, rest: (kit: CliHarness) => Promise<void>): Promise<'armed' | 'parked'> => {
-      const kit = new CliHarness({ ...AUTO_RESTART_TEAM, budget });
+    const turnEnd = async (budget: JsonRecord, priority: string, rest: (kit: CliHarness) => Promise<void>, setup: TurnEndSetup = {}): Promise<'armed' | 'parked'> => {
+      const { host, shippedHosts, team } = setup;
+      const kit = new CliHarness({ ...AUTO_RESTART_TEAM, budget, ...team });
       const store = await handoverWritten(kit);
       await openTask(kit, 'alpha', priority);
       await rest(kit);
       const env = { TEAMRIG_SESSION: 'alpha', CLAUDE_PROJECT_DIR: APP };
-      const reply = JSON.stringify(stopJson(await kit.run(['hook', 'stop'], { env, stdin: stopPayload(true), sessionProcesses: UNDER_CLAUDE(), processes: new FakeProcesses() })));
+      const argv = ['hook', 'stop', ...(host === undefined ? [] : ['--host', host])];
+      const options = { env, stdin: stopPayload(true), sessionProcesses: UNDER_CLAUDE(), processes: new FakeProcesses(), ...(shippedHosts === undefined ? {} : { shippedHosts }) };
+      const reply = JSON.stringify(stopJson(await kit.run(argv, options)));
       const [parked, restart] = [await store.parked('alpha'), await store.restart('alpha')];
       assert.notEqual(parked === undefined, restart === undefined, 'either armed or parked');
       assert.equal(parked?.heldAt, parked?.at, 'parked as held, so the end of the hold arms it');
@@ -514,6 +525,21 @@ describe('runCli: context refresh', () => {
     ];
     for (const { name, budget, priority, rest, want } of cases) {
       it(name, async () => assert.equal(await turnEnd(budget, priority, rest), want));
+    }
+
+    // Only a wake check finds a hold over: a restart parked where none looks at the session would wait for a prompt.
+    const HOOKS_HOST = 'antigravity-cli';
+    const withHost = (host: string, team: JsonRecord = {}): JsonRecord => ({ hosts: [DEFAULT_HOST, host], ...team });
+    const unwokenHosts: ShippedHosts = { [DEFAULT_HOST]: shippedHost(SHIPPED_HOST), [HOOKS_HOST]: shippedHost((given) => SHIPPED_HOST(given)) };
+    const looks: readonly { readonly name: string; readonly setup: TurnEndSetup; readonly want: 'armed' | 'parked' }[] = [
+      { name: 'arms it with wake.enabled false, where no check looks for the end of the hold', setup: { team: { wake: { enabled: false } } }, want: 'armed' },
+      { name: 'arms it on a host with neither a tab mod nor a wake through its program', setup: { host: HOOKS_HOST, shippedHosts: unwokenHosts, team: withHost(HOOKS_HOST) }, want: 'armed' },
+      { name: 'parks it on a host woken through its program, whose sessions the idle pass checks', setup: { host: WAKING_HOST, shippedHosts: wakingHosts(), team: withHost(WAKING_HOST) }, want: 'parked' },
+      { name: 'arms it on such a host with the idle pass off', setup: { host: WAKING_HOST, shippedHosts: wakingHosts(), team: withHost(WAKING_HOST, { open: { idle: { mode: 'off' } } }) }, want: 'armed' },
+      { name: 'parks it on the default host with the idle pass off, whose tab mod checks', setup: { team: { open: { idle: { mode: 'off' } } } }, want: 'parked' },
+    ];
+    for (const { name, setup, want } of looks) {
+      it(name, async () => assert.equal(await turnEnd(HOLDING_BUDGET, 'p1', spent, setup), want));
     }
 
     it("arms it for p2 work another session waits on, which a leader's cut never keeps waiting", async () => {

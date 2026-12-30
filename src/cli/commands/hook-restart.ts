@@ -16,7 +16,7 @@ import { startableTasks } from '../../wake/day-start.ts';
 import { COLD_WAKE_W, effectivePriority, HELD_PRIORITY, isAwake, wakeRestOf } from '../../wake/decide.ts';
 import { isExemptFromRest, restExemptionOf } from '../../wake/exempt.ts';
 import { startableUnderGate } from '../../wake/start-gate.ts';
-import { identityOf, transcriptsIfKept } from '../host.ts';
+import { identityOf, isCheckedWhileIdle, transcriptsIfKept } from '../host.ts';
 import { teamZone } from '../kit.ts';
 import { isForkedWorker, isHandedOffJob, liveRunOf } from '../live-run.ts';
 import type { CliRuntime } from '../runtime.ts';
@@ -235,7 +235,8 @@ export async function inheritedCrons(store: RefreshStore, id: string, transcript
 /**
  * Arms the restart a notice announces when work follows the handover (`workFollows`) for the session in `budget`, or
  * when the session is woken anyway (`wokenAnyway`); else parks it for the wake that brings the session work (T1383), or
- * for the end of the hold on it (T8399).
+ * for the end of the hold on it (T8399). Only a check of the idle session finds that end (`lookAtHeldRestart`), so where
+ * none runs (`isCheckedWhileIdle`) a held restart is armed: parked, it would wait for a prompt.
  */
 export async function restartOrPark(
   runtime: CliRuntime,
@@ -245,7 +246,8 @@ export async function restartOrPark(
   budget: BudgetScope,
 ): Promise<NoticeDecision> {
   const following = await workFollows(runtime, budget);
-  if (following === 'work' || (await wokenAnyway(runtime, store, budget.config, scope.id, scope.target.transcript))) {
+  const goesOn = following === 'work' || (following === 'held' && !isCheckedWhileIdle(runtime, budget.config));
+  if (goesOn || (await wokenAnyway(runtime, store, budget.config, scope.id, scope.target.transcript))) {
     return armRestart(runtime, store, scope, notice);
   }
   return parkRestart(runtime, store, scope, notice, following);
