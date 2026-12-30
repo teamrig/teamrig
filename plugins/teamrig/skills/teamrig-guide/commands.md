@@ -12374,7 +12374,8 @@ active in it, is woken through: the wake's prompt is marked so it leaves the res
 cancels it, and the restart acts once the woken turn ends. That wake's text ends by saying so, and asks the turn to
 add what it did to its handover, which was written before it. A session whose restart waits for work (its handover written with nothing it could
 start) is not woken with its old context either: the check that finds work for it starts its restart and looks again
-each minute, and the work wakes the fresh session; a restart that cannot start lets the wake go ahead. A restart that ended without a word (its process was killed) leaves its request
+each minute, and the work wakes the fresh session; a restart that cannot start lets the wake go ahead. One that waits because the
+budget or quiet hours hold its work is looked at every 10 minutes, and starts once the hold is over. A restart that ended without a word (its process was killed) leaves its request
 behind; once no restart could act on it any more (70 minutes after it was asked), the check in the tab it was asked
 for starts `teamrig restart` again while the session still waits for its fresh start, and holds the wake the same
 way. One that cannot start is dropped, and the work wakes the session. Unless `open.idle.mode` is `off`, it also runs

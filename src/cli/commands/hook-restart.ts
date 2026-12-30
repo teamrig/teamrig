@@ -203,7 +203,7 @@ export async function parkRestart(
 ): Promise<NoticeDecision> {
   const { id, context, target } = scope;
   await store.setParked(id, { ...restartTabOf(runtime, id, target), at: context.now, ...(following === 'held' ? { heldAt: context.now } : {}) });
-  return noticeOf(notice.state, context, 'park');
+  return noticeOf(notice.state, context, following === 'held' ? 'held' : 'park');
 }
 
 /**

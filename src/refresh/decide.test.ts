@@ -286,6 +286,17 @@ describe('decideStop', () => {
     });
   });
 
+  it('says a restart held back by the budget waits for the hold to end, not for work (T8399)', () => {
+    assert.deepEqual(noticeOf(READY, stopContext({ canRestart: true }), 'held'), {
+      kind: 'notice',
+      state: { ...READY, noticed: true },
+      message:
+        'teamrig: api finished T12 and wrote its handover; the budget or quiet hours hold its work now, so teamrig starts it fresh once that ends or a wake brings work that goes on (type anything to keep this context)',
+      title: '[app] api: work on hold',
+      restart: false,
+    });
+  });
+
   it('names no task in the notice of a refresh asked mid-task', () => {
     const decision = decideStop({ ...READY, task: null }, stopContext(), facts());
     assert.equal(decision.kind === 'notice' ? decision.message : '', 'teamrig: api wrote its handover; type /clear for a fresh start');

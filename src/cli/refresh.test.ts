@@ -488,10 +488,12 @@ describe('runCli: context refresh', () => {
       await openTask(kit, 'alpha', priority);
       await rest(kit);
       const env = { TEAMRIG_SESSION: 'alpha', CLAUDE_PROJECT_DIR: APP };
-      stopJson(await kit.run(['hook', 'stop'], { env, stdin: stopPayload(true), sessionProcesses: UNDER_CLAUDE(), processes: new FakeProcesses() }));
+      const reply = JSON.stringify(stopJson(await kit.run(['hook', 'stop'], { env, stdin: stopPayload(true), sessionProcesses: UNDER_CLAUDE(), processes: new FakeProcesses() })));
       const [parked, restart] = [await store.parked('alpha'), await store.restart('alpha')];
       assert.notEqual(parked === undefined, restart === undefined, 'either armed or parked');
       assert.equal(parked?.heldAt, parked?.at, 'parked as held, so the end of the hold arms it');
+      assert.equal(reply.includes('hold its work now'), parked !== undefined, 'the notice names the hold only when it holds');
+      assert.ok(!reply.includes('no work it can start now'), reply);
       return parked === undefined ? 'armed' : 'parked';
     };
     const spent = (kit: CliHarness): Promise<void> => storeTaskSpend(kit, 'alpha', 'T1', HELD_DAY_W);

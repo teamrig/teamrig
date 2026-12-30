@@ -306,7 +306,8 @@ so it never loses work to a compaction.
    tab when `teamrig open` started it, else in a new tab. While a background shell runs (a background command or
    a monitor), it ends nothing and your inbox says to type `/clear`, which keeps the shell. With no work you can
    start, the title reads `[shop] web: waits for work`: the restart waits for a wake that brings you some, and that
-   work wakes the fresh session. When the turn ended in a forked worker the host runs outside the tab (a fork of this
+   work wakes the fresh session. With all of it held by the budget or quiet hours, the title reads `[shop] web: work on
+   hold` and the restart comes once the hold ends. When the turn ended in a forked worker the host runs outside the tab (a fork of this
    conversation), the worker arms no restart and gives no notice: the tab's own Stop hook does, for the tab. If the
    user sends a prompt first, the restart is cancelled and you keep this context. When the restart cannot start, the
    title reads `[shop] web: type /clear`: ask the user to type `/clear`.

@@ -77,9 +77,9 @@ export type NoticeDecision = Extract<StopDecision, { readonly kind: 'notice' }>;
 
 /**
  * What follows a written handover: the automatic restart once the session is idle, the restart held back until a
- * wake brings the session work (T1383), or the user's /clear.
+ * wake brings the session work (T1383) or the hold on its work ends (T8399), or the user's /clear.
  */
-export type NoticeNext = 'restart' | 'park' | 'clear';
+export type NoticeNext = 'restart' | 'park' | 'held' | 'clear';
 
 /** What the plugin's mod gives at a tool result of the main conversation, the context Claude Code last reported, and the due facts once a refresh is due. */
 export interface MidTurnFacts {
@@ -181,6 +181,10 @@ const NEXT_TEXT: Readonly<Record<NoticeNext, (context: StopContext) => { readonl
   park: (context) => ({
     text: `it has no work it can start now, so ${context.command} starts it fresh once a wake brings it some (type anything to keep this context)`,
     mark: 'waits for work',
+  }),
+  held: (context) => ({
+    text: `the budget or quiet hours hold its work now, so ${context.command} starts it fresh once that ends or a wake brings work that goes on (type anything to keep this context)`,
+    mark: 'work on hold',
   }),
   clear: () => ({ text: 'type /clear for a fresh start', mark: 'type /clear' }),
 };
