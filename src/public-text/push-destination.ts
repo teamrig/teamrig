@@ -86,7 +86,7 @@ export function staysPrivate(places: readonly PushPlace[], isPrivate: (repo: str
 
 /** What leaves a push's place in doubt; `HOME` and the like move the user's config, which may rewrite an address. */
 const PUSH_PLACING: PlacingRule = {
-  variables: [...GIT_PLACING_VARIABLES, 'GIT_COMMON_DIR', 'GIT_CONFIG_NOSYSTEM', 'HOME', 'USERPROFILE', 'XDG_CONFIG_HOME'],
+  variables: [...GIT_PLACING_VARIABLES, 'GIT_COMMON_DIR', 'GIT_CONFIG_NOSYSTEM', 'HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'XDG_CONFIG_HOME'],
   gitWords: 'subcommand',
 };
 
@@ -104,6 +104,8 @@ const BRANCH_SETTERS: ReadonlyMap<string, { readonly short?: RegExp; readonly lo
   ['fetch', { long: ['set-upstream'] }],
 ]);
 
+/** The gh commands that may add or rename a remote of the folder, or change which repository its address names. */
+const GH_REMOTES: readonly string[] = ['gh repo rename', 'gh repo fork', 'gh repo create', 'gh repo new'];
 /** The gh commands that check out a pull request's branch. */
 const GH_CHECKOUTS: readonly string[] = ['gh pr checkout', 'gh co'];
 /** Commands of other programs that make commits, or bring them in. */
@@ -138,6 +140,12 @@ const DELETE_BRANCH = /^(?:--delete-branch|-[^-=AFRbt]*d)(?!=(?:0|f|F|false|FALS
 /** True for a `gh pr merge` that deletes the merged branch: it checks out the base branch and pulls it. */
 function deletesBranch(run: ProgramRun): boolean {
   return runsCommand(run, 'gh pr merge') && run.args.some((word) => DELETE_BRANCH.test(word.text));
+}
+
+/** True for a gh command that changes a remote, or whether its repository is public, which the check asks before the line runs. */
+function changesRemote(run: ProgramRun): boolean {
+  const edits = runsCommand(run, 'gh repo edit') && run.args.some((word) => word.dynamic || word.text.startsWith('--visibility'));
+  return edits || GH_REMOTES.some((command) => runsCommand(run, command));
 }
 
 function changesBranch(run: ProgramRun): boolean {
@@ -230,7 +238,7 @@ function changesRefs(run: ProgramRun): boolean {
 /** `before` with what `runs` add to it. */
 function and(before: PlaceDoubts, runs: LineRuns): PlaceDoubts {
   return {
-    placing: before.placing || placementInDoubt({ ...runs, programs: runs.programs.filter((run) => !onlyShowsConfig(run)) }, PUSH_PLACING) || mayChangeGitConfig(runs),
+    placing: before.placing || placementInDoubt({ ...runs, programs: runs.programs.filter((run) => !onlyShowsConfig(run)) }, PUSH_PLACING) || mayChangeGitConfig(runs) || runs.programs.some(changesRemote),
     branch: before.branch || runs.programs.some(changesBranch),
     commits: before.commits || mayWriteGitFolder(runs) || runs.programs.some((run) => changesRefs(run) || deletesBranch(run) || COMMIT_MAKERS.some((maker) => runsCommand(run, maker))),
     otherConfig: before.otherConfig || runs.programs.some((run) => run.otherConfig),

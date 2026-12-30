@@ -313,6 +313,8 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
       '$G remote add y z',
       'export GIT_COMMON_DIR=/x',
       'export HOME=/x',
+      'export HOMEDRIVE=X:',
+      'HOMEPATH=/x git fetch',
       'XDG_CONFIG_HOME=/x git fetch',
     ]) {
       assert.deepEqual(await placed(`${command} && git push origin feature`), [MAY_MOVE], command);
@@ -332,6 +334,19 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
   it('leaves a push that brings git config of its own unplaced', async () => {
     for (const line of ['git -c remote.origin.url=x push origin', 'export GIT_CONFIG_COUNT=1; git push origin']) {
       assert.match((await placed(line)).join(), /^\? (?:the line sets git config for the push|an earlier command)/, line);
+    }
+  });
+
+  it('is not placed after a gh command that changes a remote or who may read a repository', async () => {
+    for (const command of [
+      ...['gh repo edit --visibility public', 'gh repo edit acme/web --visibility=public --accept-visibility-change-consequences', 'gh repo edit $ARGS', 'gh repo rename new --yes'],
+      ...['gh repo fork --remote', 'gh -R acme/web repo fork', 'gh repo create acme/x --source . --remote y', 'gh repo new acme/x'],
+    ]) {
+      assert.deepEqual(await placed(`${command}; git push origin x`), [MAY_MOVE], command);
+      assert.deepEqual(await placed(`git push origin x; ${command}`), ['acme/web'], command);
+    }
+    for (const command of ['gh repo edit --description x', 'gh repo view', 'gh repo list', 'gh pr create --title "gh repo rename"', 'gh pr edit 7 --title x']) {
+      assert.deepEqual(await placed(`${command}; git push origin x`), ['acme/web'], command);
     }
   });
 
@@ -417,10 +432,10 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
     for (const line of ['sudo git push origin x', 'sudo -u bob git push origin x', 'doas git push origin x', "su bob -c 'git push origin x'", 'runuser -u bob git push origin x', "sudo bash -c 'git push origin x'"]) {
       assert.match((await placed(line)).join(), /^\? another user's or another system's git config/, line);
     }
-    for (const launcher of ['wsl', 'wsl -d Debian', 'chroot /srv/root', 'nsenter -t 1 -m', 'setpriv --reuid=1000', 'systemd-run --same-dir', 'systemd-run --user --same-dir --uid=1000']) {
+    for (const launcher of ['wsl', 'wsl -d Debian', 'chroot /srv/root', 'nsenter -t 1 -m', 'setpriv --reuid=1000', 'systemd-run --same-dir', 'systemd-run --user --same-dir --uid=1000', 'unshare --root=/srv/root', 'unshare -R /srv/root', 'unshare -n --setuid 1000', 'unshare -S 1000', 'unshare --clear-env']) {
       assert.match((await placed(`${launcher} git push origin x`)).join(), /^\? another user's or another system's git config/, launcher);
     }
-    for (const line of ['sudo apt update; git push origin x', 'wsl ls; git push origin x', 'setpriv --nnp git push origin x', 'systemd-run --user --same-dir git push origin x']) {
+    for (const line of ['sudo apt update; git push origin x', 'wsl ls; git push origin x', 'setpriv --nnp git push origin x', 'unshare -n git push origin x', 'systemd-run --user --same-dir git push origin x']) {
       assert.deepEqual(await placed(line), ['acme/web'], line);
     }
   });
@@ -525,6 +540,14 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
     await expectPlaced(['nohup', 'timeout 60', 'env X=1', 'time', 'teamrig queue --what x --', 'npm exec --', 'pnpm exec'], change, 'acme/web');
     await expectPlaced(again, 'echo done', 'acme/web');
     await expectPlaced(again, change, MAY_MOVE);
+    for (const launched of ["x | xargs -n1 sh -c 'git push origin a'", "find . -exec sh -c 'git push origin a' \\;"]) {
+      assert.deepEqual(await placed(`${launched}; ${change}`), [MAY_MOVE], launched);
+      assert.deepEqual(await placed(`${launched}; echo done`), ['acme/web'], launched);
+    }
+    // cmd's `start` does not wait for what it starts.
+    const started = (after: string): boolean | undefined =>
+      beforePushes(`start git push origin a & ${after}`, { cwd: CWD, home: '/u', dialect: 'cmd' }, pushesOf('git push origin a'))[0]?.placing;
+    assert.deepEqual([started(change), started('echo done')], [true, false]);
   });
 
   it('marks the text of a push after a program that makes commits, not its place', async () => {
