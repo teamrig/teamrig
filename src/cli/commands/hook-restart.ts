@@ -1,3 +1,4 @@
+import { mayWeekStopHold } from '../../budget/team-week-file.ts';
 import { isEffortLevel, type EffortLevel, type KitConfig } from '../../config/types.ts';
 import { ENV, type TeamPaths } from '../../core/home.ts';
 import type { HookEvent } from '../../ports/host/index.ts';
@@ -7,8 +8,13 @@ import type { SessionLookup } from '../../open/session-processes.ts';
 import { restartStillActs, type RestartResult } from '../../refresh/restart.ts';
 import type { ParkedRestart, RestartRequest, RestartTab } from '../../refresh/state.ts';
 import type { RefreshStore } from '../../refresh/store.ts';
+import type { Task } from '../../register/fold.ts';
+import { BLOCKER_PRIORITY_ID } from '../../register/model.ts';
 import { parkRulesOf } from '../../register/park.ts';
+import type { TasksElsewhere } from '../../register/tree.ts';
 import { startableTasks } from '../../wake/day-start.ts';
+import { COLD_WAKE_W, effectivePriority, HELD_PRIORITY, isAwake, wakeRestOf } from '../../wake/decide.ts';
+import { isExemptFromRest, restExemptionOf } from '../../wake/exempt.ts';
 import { startableUnderGate } from '../../wake/start-gate.ts';
 import { identityOf, transcriptsIfKept } from '../host.ts';
 import { teamZone } from '../kit.ts';
@@ -17,6 +23,7 @@ import type { CliRuntime } from '../runtime.ts';
 import { readStartGate } from '../start-gate.ts';
 import { hostSessionLookup } from '../session-process.ts';
 import { teamRegister } from '../team-register.ts';
+import { budgetFactsOf, type BudgetScope } from './hook-budget.ts';
 
 /** What the automatic restart needs from the turn end's hook event and environment. */
 export interface RestartTarget {
@@ -93,18 +100,60 @@ function restartTabOf(runtime: CliRuntime, id: string, target: RestartTarget): R
   return { hostSession: target.hostSession, transcript: target.transcript, cwd: target.cwd, supervised: runtime.env[ENV.launched] === id, effort: target.effort };
 }
 
+/** What a fresh start finds to do: work it may go on with, work its rest holds back whole, or none it can start. */
+export type FollowingWork = 'work' | 'held' | 'none';
+
 /**
  * Whether the session has work it can start now (`startableTasks`, at any priority, less what the WIP rule refuses at
- * its start: T6549): a fresh start carries on with it, while one without would only read its handover and sit idle
- * until a wake, read everything again then (T1383). The rule's gate is read only when there is work to judge.
+ * its start: T6549) and may go on with (`isHeldBack`): a fresh start carries on with it, while one without would only
+ * read its handover and sit idle until a wake, read everything again then (T1383). The rule's gate and the budget are
+ * read only when there is work to judge.
  */
-export async function workFollows(runtime: CliRuntime, paths: TeamPaths, config: KitConfig, id: string): Promise<boolean> {
+export async function workFollows(runtime: CliRuntime, scope: BudgetScope): Promise<FollowingWork> {
+  const { config, id } = scope;
+  const { paths } = scope.kit;
   const { snapshot, elsewhere } = await teamRegister(runtime, paths, config).snapshotWithElsewhere();
   const tasks = snapshot.state.tasks;
   const now = runtime.clock.now();
   const zone = teamZone(config, runtime);
   const unGated = startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config));
-  return unGated.length > 0 && startableUnderGate(unGated, tasks, elsewhere, now, zone, await readStartGate(runtime, paths, config, tasks, now)).length > 0;
+  const startable = unGated.length === 0 ? [] : startableUnderGate(unGated, tasks, elsewhere, now, zone, await readStartGate(runtime, paths, config, tasks, now));
+  if (startable.length === 0) {
+    return 'none';
+  }
+  return (await isHeldBack(runtime, scope, startable, { tasks, elsewhere })) ? 'held' : 'work';
+}
+
+/**
+ * Whether the session's rest (its budget's hold, the week's stop, quiet hours: `wakeRestOf`) holds back every one of
+ * its `startable` tasks, by the rules that hold a wake (T8399): a fresh start then would spend its turns on work the
+ * budget has stopped. No `wake.priority` applies, since it is about waking for work, not about going on with it. The
+ * budget is read only when a hold could cut the most urgent task, and one that cannot be read holds nothing, as at a
+ * helper's launch.
+ */
+async function isHeldBack(
+  runtime: CliRuntime,
+  scope: BudgetScope,
+  startable: readonly Task[],
+  register: { readonly tasks: ReadonlyMap<string, Task>; readonly elsewhere: TasksElsewhere },
+): Promise<boolean> {
+  const { budget } = scope.config;
+  const now = runtime.clock.now();
+  const mostUrgent = Math.min(...startable.map((task) => task.priority));
+  if (!budget.enabled || mostUrgent <= BLOCKER_PRIORITY_ID) {
+    return false;
+  }
+  if (mostUrgent <= HELD_PRIORITY && !(await mayWeekStopHold(runtime.files, scope.kit.paths.teamWeek, budget.targetPct, now))) {
+    return false;
+  }
+  const facts = await budgetFactsOf(runtime, scope, undefined).catch(() => undefined);
+  const rest = wakeRestOf(facts, budget, now, COLD_WAKE_W);
+  if (isAwake(rest)) {
+    return false;
+  }
+  const maxPriority = effectivePriority(Infinity, rest, budget.quietHours);
+  const exemption = restExemptionOf(rest, Infinity, register.tasks, register.elsewhere);
+  return startable.every((task) => task.priority > maxPriority && !isExemptFromRest(task, exemption));
 }
 
 /**
@@ -141,7 +190,7 @@ async function logLookupFailure(runtime: CliRuntime, store: RefreshStore, id: st
 }
 
 /**
- * Holds back the restart a notice announces when no work follows the handover (`workFollows`): records it parked for
+ * Holds back the restart a notice announces when no work it may go on with follows the handover (`workFollows`): records it parked for
  * the tab, for the wake that brings the session work to arm (`armParkedRestart`), and says so in the notice.
  */
 export async function parkRestart(runtime: CliRuntime, store: RefreshStore, scope: Omit<RestartScope, 'lookup'>, notice: NoticeDecision): Promise<NoticeDecision> {
@@ -177,18 +226,17 @@ export async function inheritedCrons(store: RefreshStore, id: string, transcript
 }
 
 /**
- * Arms the restart a notice announces when work follows the handover (`workFollows`) in the team at `register`, or when
- * the session is woken anyway (`wokenAnyway`); else parks it for the wake that brings the session work (T1383).
+ * Arms the restart a notice announces when work follows the handover (`workFollows`) for the session in `budget`, or
+ * when the session is woken anyway (`wokenAnyway`); else parks it for the wake that brings the session work (T1383).
  */
 export async function restartOrPark(
   runtime: CliRuntime,
   store: RefreshStore,
   scope: RestartScope,
   notice: NoticeDecision,
-  register: { readonly paths: TeamPaths; readonly config: KitConfig },
+  budget: BudgetScope,
 ): Promise<NoticeDecision> {
-  const arm =
-    (await workFollows(runtime, register.paths, register.config, scope.id)) || (await wokenAnyway(runtime, store, register.config, scope.id, scope.target.transcript));
+  const arm = (await workFollows(runtime, budget)) === 'work' || (await wokenAnyway(runtime, store, budget.config, scope.id, scope.target.transcript));
   return arm ? armRestart(runtime, store, scope, notice) : parkRestart(runtime, store, scope, notice);
 }
 

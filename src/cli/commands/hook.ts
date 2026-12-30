@@ -866,7 +866,7 @@ async function refreshDecisionOf(runtime: CliRuntime, scope: SessionScope, event
   }
   const decision =
     looked !== undefined && decided.kind === 'notice' && decided.restart && target !== undefined
-      ? await restartOrPark(runtime, store, { team: kit.paths.team, id, context, target, lookup: looked }, decided, { paths: kit.paths, config })
+      ? await restartOrPark(runtime, store, { team: kit.paths.team, id, context, target, lookup: looked }, decided, scope)
       : decided;
   switch (decision.kind) {
     case 'write':
