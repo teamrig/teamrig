@@ -86,6 +86,32 @@ describe('lateCommands', () => {
     ], 'powershell');
   });
 
+  it('marks a block PowerShell keeps, hands to a command or runs per value, not one it runs in place', () => {
+    expectLate([
+      ['$b = { a; b }; c; & $b', 'a b'],
+      ['[scriptblock]$b = { a }; c', 'a'],
+      ['$x.ForEach({ a }); c', 'a'],
+      ['(1, 2).ForEach({ a }); c', 'a'],
+      ['$h = @{ k = { a } }; c', 'a'],
+      ['Invoke-Command -ScriptBlock { a; b }; c', 'a b'],
+      ['switch (1, 2) { 1 { a } default { b } }; c', '1 a b 1'],
+      ['if (a) { b } else { c }; d', ''],
+      ['try { a } catch { b } finally { c }; d', ''],
+      ['& { a; b }; c', ''],
+      ['. { a }; c', ''],
+      ['x (a); y $(b); z "$(c) ${env:X}"; $r = (d); w @{ k = (e) }', ''],
+    ], 'powershell');
+  });
+
+  it('marks what a process substitution runs beside the command that holds it, not a plain substitution', () => {
+    expectLate([
+      ['x <(a; b); c', 'a b'],
+      ['x > >(a); c', 'a'],
+      ['x "$(a)" $(b) > "$(c)"; d', ''],
+      ['x 2>&1 | y; (a); b', ''],
+    ]);
+  });
+
   it("marks the rest of the line after cmd's for, and nothing else there, whose & runs commands in turn", () => {
     expectLate([
       ['a & b', ''],
