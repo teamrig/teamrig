@@ -26,6 +26,7 @@ import {
   bodyFieldOf,
   isIssueRead,
   isJobLogRead,
+  isJobRead,
   isLabelAdd,
   isFileLabelCreate,
   isAreaLabelCreate,
@@ -289,10 +290,14 @@ export interface PullSpec {
   readonly fork?: boolean;
   readonly mergeable?: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';
   readonly reviewDecision?: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null;
+  /** The last commit's sha; none unless set. */
+  readonly oid?: string;
   /** The last commit's check rollup; null for a commit with no checks. */
   readonly checks?: 'SUCCESS' | 'FAILURE' | 'ERROR' | 'PENDING' | 'EXPECTED' | null;
   /** The rollup's contexts, as GitHub sends them (a CheckRun's `name`, `conclusion`, `databaseId`); none unless set. */
   readonly contexts?: readonly unknown[];
+  /** The rollup has more contexts than the read took; it has none unless set. */
+  readonly moreContexts?: boolean;
   /** The issues it closes, each in `repo` unless given as `owner/name#n`; none unless set. */
   readonly closes?: readonly (number | string)[];
 }
@@ -320,7 +325,7 @@ export function ghPull(repo: string, number: number, spec: PullSpec = {}): JsonR
     isCrossRepository: spec.fork ?? false,
     mergeable: spec.mergeable ?? 'MERGEABLE',
     reviewDecision: spec.reviewDecision ?? null,
-    commits: { nodes: [{ commit: { statusCheckRollup: spec.checks === null || spec.checks === undefined ? null : { state: spec.checks, contexts: { nodes: [...(spec.contexts ?? [])] } } } }] },
+    commits: { nodes: [{ commit: { ...(spec.oid === undefined ? {} : { oid: spec.oid }), statusCheckRollup: spec.checks === null || spec.checks === undefined ? null : { state: spec.checks, contexts: { pageInfo: { hasNextPage: spec.moreContexts ?? false }, nodes: [...(spec.contexts ?? [])] } } } }] },
     closingIssuesReferences: { nodes: (spec.closes ?? []).map(closingNode(repo)) },
   };
 }
@@ -340,6 +345,8 @@ export interface PullStandSpec {
   readonly checks?: 'SUCCESS' | 'FAILURE' | 'ERROR' | 'PENDING' | 'EXPECTED' | null;
   /** The head's check suites, each its runs as `status` or `status:conclusion` (`COMPLETED:SUCCESS`); none when left out. */
   readonly suites?: readonly (readonly string[])[];
+  /** The full sha of the commit the checks are of; the head when left out. */
+  readonly checksHead?: string;
 }
 
 /** A check suite of the stand's head as GitHub sends it, its runs from PullStandSpec.suites' words. */
@@ -409,6 +416,7 @@ export function ghPullStand(spec: PullStandSpec = {}): JsonRecord {
         nodes: [
           {
             commit: {
+              oid: spec.checksHead ?? spec.head ?? STAND_HEAD,
               statusCheckRollup: spec.checks === null ? null : { state: spec.checks ?? 'SUCCESS' },
               checkSuites: { totalCount: spec.suites?.length ?? 0, nodes: (spec.suites ?? []).map(standSuite) },
             },
@@ -571,6 +579,7 @@ export class FakeGh implements GhRunner {
   private commentsAnswer: GhResult | undefined;
   private readonly jobLogs = new Map<number, string>();
   private readonly runningJobs = new Set<number>();
+  private readonly jobs = new Map<number, JsonRecord>();
   /** CI runs by id, as a run read prints them. */
   private readonly runs = new Map<number, JsonRecord>();
   /** REST posts by `<repo> <list>`, and reviews by `<repo>#<number>`. */
@@ -724,6 +733,12 @@ export class FakeGh implements GhRunner {
   /** From now on, a failed-log read of job `jobId` prints `stdout`; a job with none set is Not Found. */
   holdsJobLog(jobId: number, stdout: string): this {
     this.jobLogs.set(jobId, stdout);
+    return this;
+  }
+
+  /** From now on, a read of CI job `jobId` prints one ended `conclusion` that ran `steps`; a job with none set is Not Found. */
+  holdsJob(jobId: number, conclusion: string, steps: readonly string[]): this {
+    this.jobs.set(jobId, { id: jobId, status: 'completed', conclusion, steps: steps.map((name, index) => ({ name, number: index + 1 })) });
     return this;
   }
 
@@ -969,6 +984,11 @@ export class FakeGh implements GhRunner {
       }
       const log = this.jobLogs.get(Number(request.args[3]));
       return this.canned.get(repo) ?? (log === undefined ? notVisible(repo) : { end: { kind: 'exited', code: 0 }, stdout: log, stderr: '' });
+    }
+    if (isJobRead(request.args)) {
+      const [, repo = '', jobId = ''] = /^repos\/([^/]+\/[^/]+)\/actions\/jobs\/(\d+)$/u.exec(request.args[1] ?? '') ?? [];
+      const job = this.jobs.get(Number(jobId));
+      return this.canned.get(repo) ?? (job === undefined ? { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'HTTP 404: Not Found\n' } : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(job), stderr: '' });
     }
     if (isRunRead(request.args)) {
       const [, repo = '', runId = ''] = /^repos\/([^/]+\/[^/]+)\/actions\/runs\/(\d+)$/u.exec(request.args[1] ?? '') ?? [];

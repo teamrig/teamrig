@@ -690,7 +690,12 @@ a session that only captures a key (`T=$(gh auth token)`) holds it all the same:
 `keyring get` and `Get-Secret`; and a line that anywhere names a store API (`CredRead`, `CredEnumerate`,
 `PasswordVault`, `Get-StoredCredential`, `keyring.get_password`, `keytar`) or a credential teamrig saves its GitHub
 tokens under (`teamrig-gh-<owner>`, `teamrig-ship-gh`), or asks teamrig's own git credential helper for a key
-(`git-credential get`, however teamrig is launched; a `git config` line that only names the helper passes). Without this any session could read every key its user saved,
+(`git-credential get`, however teamrig is launched; a `git config` line that only names the helper passes). That call
+counts however the shell lets its words be spelled, and a word only known when the line runs, or added by `xargs` or
+`find -exec`, counts as the ask; the helper's `store` and `erase` pass when written out. A search or listing (`grep`,
+`rg`, `ls`, `Select-String`, `git grep`, `git log`; not `find`) or a teamrig record command (`teamrig add`, `set`,
+`update`, `approve`, `inbox add`) may still name the helper beside such a word, unless the line changes what its
+program names start or feeds a shell. Without this any session could read every key its user saved,
 so a key kept for one tool drew no line between sessions; teamrig's own commands still read theirs, in their own
 process. The script file such a line starts is read for the same words too (`node x.js`, `bash x.sh`,
 `pwsh -File x.ps1`, a script run as its program): only that entry file, not what it imports or sources, up to 1 MB,
@@ -727,7 +732,8 @@ built when the line runs (`cmdkey /delete:$N`) reads as no teamrig credential: `
 `git credential-<helper> store` or `erase`, a forge CLI's `auth login` or `logout`, `security add-generic-password`
 (and `add-internet-password`, `delete-*-password`, `delete-keychain`), `secret-tool store` or `clear`, every `cmdkey`
 but `/list`, `vaultcmd /addcreds` or `/deletecreds`, `keyring set` or `del` and `Set-Secret` or `Remove-Secret`; a
-store program run with a word only known when the line runs (`security $op`, `git credential $VERB`); and a
+store program run with a word only known when the line runs (`security $op`, `git credential $VERB`), or whose
+deciding word `xargs` or `find -exec` adds (`xargs git credential`); and a
 line that names a store write API (`CredWrite`, `CredDelete`, `New-StoredCredential`, `Remove-StoredCredential`,
 `keyring.set_password`, `keyring.delete_password`), but for a line that only lists or searches files, as above. The
 script file a line starts is read for the same commands and APIs. teamrig's own `teamrig git-credential store` and
@@ -1656,7 +1662,13 @@ handed meanwhile waits for it, and wakes the fresh session. When you have no wor
 start now, at any priority), the restart waits for work instead: the message ends `it has no work it can start now, so
 teamrig starts it fresh once a wake brings it some (type anything to keep this context)`, the title reads `[shop] web:
 waits for work`, and the wake check that finds work for you (a task handed, an urgent line, the day start) starts the
-restart rather than waking this context, so the work wakes the fresh session. The lead, and a session with a live
+restart rather than waking this context, so the work wakes the fresh session. When the budget, the week's stop or quiet
+hours hold all the work you could start, the restart waits as well: the message says `the budget or quiet hours hold its
+work now`, the title reads `[shop] web: work on hold`, and the wake check looks every 10 minutes whether the hold is
+over, then starts the restart; a wake that brings work that goes on past the hold (a blocker, a p0 task under a daily
+hold) starts it at once. Where no wake check looks at the idle session (`wake.enabled` false, an AI CLI
+whose idle sessions teamrig cannot wake, or one it wakes only through the idle pass with `open.idle.mode` off) a hold does
+not make the restart wait. The lead, and a session with a live
 recurring scheduled job (`CronCreate`), never waits for work: its next turn comes anyway. A prompt the user sends first
 cancels the restart, a scheduled job's prompt does not, and you keep this
 context until your next task end asks again, or your context grew a fifth of `refresh.contextTokens` more; text typed but not sent holds the mod's `/clear` ([below](#the-mod-the-refreshs-clear)), and is lost only where the restart ends this Claude Code. When the restart cannot start, the message
@@ -2274,7 +2286,7 @@ connector's watcher key, else the holder of a service role with `issue close`; a
 and the lead is not one by default). Past their part, under a cut or on a short day they wake, work and launch
 helpers as if within it; only a leader's stop (`--stop`) holds them.
 
-While escalated, the model is told with the next prompt, once per level: `teamrig budget: you are past today's
+While escalated, the model is told with the next prompt, once per level and again after a refresh's fresh start: `teamrig budget: you are past today's
 budget and the team has no room left today, and it is ahead of its pace line. Finish the step in hand and start
 no new work items or helpers.
 Never skip a test or check to save budget. The lead can lift it.` A sub-lead's session reads `Your leader <name> can

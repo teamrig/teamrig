@@ -79,7 +79,7 @@ const GIT_PRINTS = new Set(['show', 'diff', 'blame', 'annotate', 'grep', 'cat-fi
 const GIT_LOGS = new Set(['log', 'whatchanged']);
 const GIT_PATCH = /^(?:-p|-u|--patch(?:-with-stat|-with-raw)?|--word-diff(?:=.*)?|-L.*)$/;
 /** git options before the subcommand that take the next word as their value. */
-const GIT_VALUED = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env']);
+export const GIT_VALUED: ReadonlySet<string> = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env']);
 
 /** A file every process's environment lives in, as a bash line names it. */
 const ENVIRON = /^\/proc\/[^/]+\/environ$/;

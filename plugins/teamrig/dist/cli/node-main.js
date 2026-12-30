@@ -133,6 +133,7 @@ export async function nodeRuntimeOf(entry, context) {
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         sleep: realSleep,
         idleSleep,
+        every: nodeEvery,
         releasedUi: RELEASED_UI,
         git: GIT_CLI,
         checkout: HEAD_FILE_CHECKOUT,

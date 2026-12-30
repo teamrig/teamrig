@@ -1,5 +1,55 @@
 # Changelog
 
+## [0.616.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.615.0...teamrig-v0.616.0) (2026-12-30)
+
+
+### Features
+
+* **delivery:** a step may run at normal priority, or at the priority of the step that started it (T7966) ([d7a0b66](https://github.com/teamrig/teamrig/commit/d7a0b66ea95549ccb9ec57e1c7f399a329d52426))
+* **github:** pr merge refuses checks that belong to another commit than the head (T4977) ([5b84f17](https://github.com/teamrig/teamrig/commit/5b84f17613795b1d409d0da37d8bb8fe7619920a))
+* **sync:** a cancelled CI job is read for whether any step of it ran (T8209) ([a629199](https://github.com/teamrig/teamrig/commit/a629199ca6e3f040b65a617ccc7982dcb5924d39))
+
+
+### Bug Fixes
+
+* **budget:** a fresh start after a refresh is told of the budget hold again (T8399) ([dac6276](https://github.com/teamrig/teamrig/commit/dac627666721dd1eceaa9bace46594449fe5f2d8))
+* **ci:** the local gate keeps the priority its queued step runs at (T7966) ([75ebd83](https://github.com/teamrig/teamrig/commit/75ebd83d5573652910be8fd9e912cb10a1a5b845))
+* **git-credential:** answer no git that traces what it sends (T7102) ([5150863](https://github.com/teamrig/teamrig/commit/515086363465e72f0fac61a1940ea3d6f30fd35d))
+* **github:** a gh run takes its host, key and settings from teamrig alone (T3138) ([caa3efd](https://github.com/teamrig/teamrig/commit/caa3efd25e3042d57d6cb2f6c262f62b241fc53c))
+* **guards:** a command the walker cannot name says when its launcher adds words from stdin (T7102) ([dc43bf8](https://github.com/teamrig/teamrig/commit/dc43bf8124e15303b5190bd1f1bd2e0be10a1f05))
+* **guards:** a git grep's words after a double dash count as its options too (T7102) ([6da5012](https://github.com/teamrig/teamrig/commit/6da5012dc35962ee542bd0550838b45b0ffd4f8d))
+* **guards:** a search may name the credential helper only where its program is sure (T7102) ([c140fcc](https://github.com/teamrig/teamrig/commit/c140fccecba501714c9284ecd2b31b2660127ac2))
+* **guards:** the credential guards count the words a launcher adds to a command (T7102) ([6592a8e](https://github.com/teamrig/teamrig/commit/6592a8e9bdf701902c7a01b47eff7e9f46bb39dc))
+* **guards:** the credential-read guard reads the kit launcher's path as teamrig (T7102) ([2ce0f6d](https://github.com/teamrig/teamrig/commit/2ce0f6d992ab2e4f6fbab7b3815f1bf8014d553d))
+* **guards:** the credential-read guard reads the parsed words of a helper call (T7102) ([6ef1dec](https://github.com/teamrig/teamrig/commit/6ef1dec726a586ef9358ab1c2ca64b0b7f39659d))
+* **guards:** the script of an xargs -I shell is read, its replaced words unknown (T7102) ([9ebe53f](https://github.com/teamrig/teamrig/commit/9ebe53f49f22c3fad38f6eb5b882ed159ad9cfe2))
+* **outside-text:** a checked code host read passes on every argument it was asked with (T8209) ([471ceb7](https://github.com/teamrig/teamrig/commit/471ceb76974da1d537b1fe72e16a571c6aaefc55))
+* **queue:** a blocker's queued step runs at normal priority, and a nested step keeps its parent's (T7966) ([c05e5ff](https://github.com/teamrig/teamrig/commit/c05e5ff911a00465f36ba3c86185dd3c63fd18a8))
+* **queue:** a step its own session withdrew no longer wakes that session (T7861) ([4f73f36](https://github.com/teamrig/teamrig/commit/4f73f369d5ae46a6d2b12c5ab488a26926debc80))
+* **refresh:** a held restart is armed where no wake check would see the hold end (T8399) ([3b4cda4](https://github.com/teamrig/teamrig/commit/3b4cda498567a6aa0427df35bba64d03f96290c4))
+* **refresh:** a restart parked by a budget hold is armed once the hold ends (T8399) ([1dee33e](https://github.com/teamrig/teamrig/commit/1dee33ee9a867c17121c31471dc03d5af8a29092))
+* **refresh:** a restart waits while the budget holds all the work after it (T8399) ([c0ed330](https://github.com/teamrig/teamrig/commit/c0ed33087fb20f3a35ec4f3c0776f44bc3e7ef12))
+* **refresh:** the notice of a held restart names the hold, not missing work (T8399) ([72de8ce](https://github.com/teamrig/teamrig/commit/72de8ceb63af9c9f65f3011c23942a68b0c1e412))
+* **sync:** an empty head commit counts as none in a pull request's mark (T8209) ([8152976](https://github.com/teamrig/teamrig/commit/8152976b0cbf4519c816315b2fd8658ec54da0cd))
+* **sync:** checks failing only for a job no runner took wake no one (T8209) ([4896775](https://github.com/teamrig/teamrig/commit/4896775842f2f247772a8dacb584927d1a6650f9))
+* **sync:** the GitHub watch renews its lease for 30 minutes of one sync at most (T8209) ([b4fff0c](https://github.com/teamrig/teamrig/commit/b4fff0cd061cb06e77337e2a99c48937424fb319))
+
+## [0.615.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.614.1...teamrig-v0.615.0) (2026-12-29)
+
+
+### Features
+
+* **cleanup:** a census of teamrig's launchers and dispatchers, with whose each is (T7744) ([2b74363](https://github.com/teamrig/teamrig/commit/2b743638fa550fa3c12782a2411eaa3265345df9))
+* **cleanup:** teamrig cleanup stops the stale teamrig processes in the caller's scope (T7744) ([85c4235](https://github.com/teamrig/teamrig/commit/85c423558fefe663a6ebb46da96f50ce9dae6a49))
+
+
+### Bug Fixes
+
+* **ci:** the gate's silence limit bounds one test, not a whole spec file (T8296) ([6d97b2a](https://github.com/teamrig/teamrig/commit/6d97b2a263bdcbc99df5ed77d31a29eada36efc7))
+* **sync:** a failing check is told once per head commit and failed job (T8209) ([f0ff8f2](https://github.com/teamrig/teamrig/commit/f0ff8f2592545c2f300bd2d53321d40f82fa2a9d))
+* **sync:** news another sync told meanwhile is not posted again (T8209) ([c7f0c79](https://github.com/teamrig/teamrig/commit/c7f0c79af11889d1fa75c15be2395cfe872060ab))
+* **sync:** the GitHub watch renews its lease while it probes and syncs (T8209) ([e7cf116](https://github.com/teamrig/teamrig/commit/e7cf116d360d7db632b7881863cae212fff353ed))
+
 ## [0.614.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.614.0...teamrig-v0.614.1) (2026-12-29)
 
 

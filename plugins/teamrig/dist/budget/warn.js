@@ -19,6 +19,13 @@ export const MORE = `More: ${BUDGET_COMMAND}`;
 export function emptyWarnState(day) {
     return { day, level: 0, modelLevel: 0, ahead: false, held: false, escalated: false, leadTold: false, weekStopped: false, modelWeekStopped: false, quietFrom: undefined, liftAt: undefined, burstAt: undefined, modelBurstAt: undefined, surplusShown: undefined };
 }
+/**
+ * `state` once the model's context was cleared for a fresh start: the lines that tell it to start nothing new were in
+ * the old one, so each is due again. The burst and surplus lines hold nothing back and are not repeated.
+ */
+export function afterFreshStart(state) {
+    return { ...state, modelLevel: 0, modelWeekStopped: false };
+}
 /** The state for `now`'s day: a new day keeps only the quiet-hours, lift and burst marks, which cross midnight. */
 function stateFor(state, now) {
     const day = formatUtcDay(new Date(now));

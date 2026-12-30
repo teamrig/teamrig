@@ -322,9 +322,23 @@ describe('GitHubIssueHost.jobLog', () => {
     }
   });
 
+  it('reads a cancelled job before its log: one that ran no step is untaken, though its run still goes (T8209)', async () => {
+    const gh = new FakeGh().holdsJob(41, 'cancelled', []).runsJob(41);
+    assert.deepEqual(await hostWith(gh).jobLog('acme/web', 41, true), { kind: 'untaken' });
+    assert.deepEqual(gh.ran.map(({ args }) => args), [['api', 'repos/acme/web/actions/jobs/41']]);
+  });
+
+  it('goes on to the log of a cancelled job that ran a step or could not be read (T8209)', async () => {
+    const log = 'check\tRun tests\t2030-01-01T00:00:00.0000000Z stopped';
+    for (const gh of [new FakeGh().holdsJob(41, 'cancelled', ['Set up job']), new FakeGh()]) {
+      assertSameHeld(await hostWith(gh.holdsJobLog(41, log)).jobLog('acme/web', 41, true), { kind: 'read', step: outsideText('Run tests'), lines: outsideText('stopped') });
+      assert.equal(gh.ran.length, 2);
+    }
+  });
+
   it('gives the one line, naming the Actions permission, when the read fails', async () => {
     const forbidden: GhResult = { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'HTTP 403: Resource not accessible by personal access token\n' };
-    const log = await hostWith(new FakeGh().answers('acme/web', forbidden), new FakeCredentials().saves('teamrig-gh-acme', 'k')).jobLog('acme/web', 41);
+    const log =await hostWith(new FakeGh().answers('acme/web', forbidden), new FakeCredentials().saves('teamrig-gh-acme', 'k')).jobLog('acme/web', 41);
     assert.equal(log.kind === 'failed' && log.reason.includes('may not read the failed job logs of acme/web') && log.reason.includes('set Actions to Read-only'), true, JSON.stringify(log));
     const odd: GhResult = { end: { kind: 'exited', code: 2 }, stdout: '', stderr: 'boom tok_abcdefgh\n' };
     const failed = await hostWith(new FakeGh().answers('acme/web', odd)).jobLog('acme/web', 41);
@@ -1207,7 +1221,7 @@ describe('GitHubIssueHost.watch', () => {
 
 describe('GitHubIssueHost pull landing (T4817)', () => {
   const PULL = { repo: 'acme/web', number: 12 };
-  const STAND = { id: 'PR_kwDOAbc', state: 'open', draft: false, head: STAND_HEAD, base: 'main', defaultBranch: 'main', mergeQueue: true, queued: false, conflicts: false, checks: 'passing' } as const;
+  const STAND = { id: 'PR_kwDOAbc', state: 'open', draft: false, head: STAND_HEAD, base: 'main', defaultBranch: 'main', mergeQueue: true, queued: false, conflicts: false, checks: 'passing', checksHead: STAND_HEAD } as const;
 
   it("reads where a pull request stands with the owner's token: read, missing when GitHub answers Not Found, failed on an answer off its shape", async () => {
     const gh = new FakeGh().holdsPullStand('acme/web', 12, ghPullStand({ mergeQueue: true }));

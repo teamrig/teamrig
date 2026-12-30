@@ -82,6 +82,7 @@ export function pullOf(item, repo) {
     if (state === undefined || createdAt === undefined || updatedAt === undefined || head === undefined) {
         return null;
     }
+    const headCommit = stringField(commitOf(item) ?? {}, 'oid');
     return {
         repo,
         number,
@@ -98,11 +99,13 @@ export function pullOf(item, repo) {
         authorKind: kindOf(recordField(item, 'author')),
         posts: postsOf(item),
         head: outsideText(head),
+        ...(headCommit === undefined ? {} : { headCommit }),
         fork: item['isCrossRepository'] === true,
         mergeable: MERGEABLE[stringField(item, 'mergeable') ?? ''] ?? 'unknown',
         checks: rollupChecks(rollupStateOf(item)) ?? 'none',
         review: REVIEWS[stringField(item, 'reviewDecision') ?? ''] ?? 'none',
         failedJobs: failedJobsOf(rollupOf(item)),
+        ...(cancelledOnlyOf(rollupOf(item)) ? { cancelledOnly: true } : {}),
         closes: closedIssuesOf(recordField(item, 'closingIssuesReferences'), repo),
     };
 }
@@ -133,27 +136,75 @@ function failedJobsOf(rollup) {
     const nodes = contexts?.['nodes'];
     const jobs = [];
     for (const node of Array.isArray(nodes) ? nodes : []) {
-        if (!isRecord(node) || node['__typename'] !== 'CheckRun' || !FAILED_CONCLUSIONS.has(stringField(node, 'conclusion') ?? '')) {
+        const conclusion = isRecord(node) ? stringField(node, 'conclusion') : undefined;
+        if (!isRecord(node) || node['__typename'] !== 'CheckRun' || conclusion === undefined || !FAILED_CONCLUSIONS.has(conclusion)) {
             continue;
         }
-        const name = stringField(node, 'name');
-        const id = node['databaseId'];
-        if (name !== undefined && typeof id === 'number' && Number.isSafeInteger(id) && id > 0) {
-            jobs.push({ name: outsideText(name), id });
+        const job = namedJobOf(node);
+        if (job !== undefined) {
+            jobs.push(conclusion === CANCELLED ? { ...job, cancelled: true } : job);
         }
     }
     return jobs;
+}
+/** A check run's name and id; undefined when either does not read, so its log could not be asked for. */
+function namedJobOf(run) {
+    const name = stringField(run, 'name');
+    const id = run['databaseId'];
+    return name !== undefined && typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? { name: outsideText(name), id } : undefined;
+}
+/** How GitHub ends a check run whose job was cancelled, also one no runner ever took. */
+const CANCELLED = 'CANCELLED';
+/** How a check run ends that fails nothing. */
+const HARMLESS_CONCLUSIONS = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
+/**
+ * Whether every failure of a rollup is a cancelled job, or the one other failed check that started once all the others
+ * had ended: a summary job, red only because it found the cancelled one (HostPull.cancelledOnly). False on any doubt,
+ * as the news then wakes: contexts cut or unreadable, a status context in any state but SUCCESS (it names no job, so
+ * its later failure would never be told), or a failed check with no name or id. A check still running is no doubt
+ * without a summary: its own failure is told when it comes.
+ */
+function cancelledOnlyOf(rollup) {
+    const contexts = rollup === undefined ? undefined : recordField(rollup, 'contexts');
+    const nodes = contexts?.['nodes'];
+    if (contexts === undefined || !Array.isArray(nodes) || recordField(contexts, 'pageInfo')?.['hasNextPage'] !== false) {
+        return false;
+    }
+    const runs = [];
+    for (const node of nodes) {
+        if (isRecord(node) && node['__typename'] === 'CheckRun') {
+            runs.push(node);
+        }
+        else if (!isRecord(node) || node['__typename'] !== 'StatusContext' || node['state'] !== 'SUCCESS') {
+            return false;
+        }
+    }
+    const failed = runs.filter((run) => run['conclusion'] !== null && !HARMLESS_CONCLUSIONS.has(stringField(run, 'conclusion') ?? ''));
+    const others = failed.filter((run) => run['conclusion'] !== CANCELLED);
+    if (failed.length === others.length || others.length > 1 || failed.some((run) => namedJobOf(run) === undefined)) {
+        return false;
+    }
+    return others.every((other) => other['conclusion'] === 'FAILURE' && startedAfterAll(other, runs));
+}
+/** Whether `last` started once every other check run of `runs` had ended. */
+function startedAfterAll(last, runs) {
+    const started = Date.parse(timeField(last, 'startedAt') ?? '');
+    return runs.every((run) => run === last || Date.parse(timeField(run, 'completedAt') ?? '') <= started);
 }
 /** The check rollup state of the last commit; undefined when it has no checks. */
 function rollupStateOf(item) {
     const rollup = rollupOf(item);
     return rollup === undefined ? undefined : stringField(rollup, 'state');
 }
-/** The check rollup of the last commit (`commits(last: 1)`); undefined when it has no checks. */
+/** The check rollup of the last commit; undefined when it has no checks. */
 function rollupOf(item) {
+    const commit = commitOf(item);
+    return commit === undefined ? undefined : recordField(commit, 'statusCheckRollup');
+}
+/** The last commit (`commits(last: 1)`); undefined when the answer holds none. */
+function commitOf(item) {
     const commits = recordField(item, 'commits');
     const nodes = commits?.['nodes'];
     const last = Array.isArray(nodes) ? nodes.at(-1) : undefined;
-    const commit = isRecord(last) ? recordField(last, 'commit') : undefined;
-    return commit === undefined ? undefined : recordField(commit, 'statusCheckRollup');
+    return isRecord(last) ? recordField(last, 'commit') : undefined;
 }

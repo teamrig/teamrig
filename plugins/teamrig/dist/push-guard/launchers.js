@@ -156,6 +156,8 @@ export const SPAWN_SHELL = process.platform === 'win32' ? 'cmd' : 'bash';
 const MAX_STEPS = 16;
 const NOTHING = { kind: 'nothing' };
 const STDIN_SCRIPT = { kind: 'opaque', reason: 'a shell reads its commands from stdin', gated: true, stdinScript: true };
+/** What stands for an `xargs -I` replace string in a bash script: a parameter no line can assign, so every reader takes it as unknown. */
+const REPLACED = '${1}';
 /** A word whose text is known. */
 export function staticWord(text) {
     return { text, dynamic: false };
@@ -456,7 +458,7 @@ class LaunchReader {
     dynamicHead(words, head) {
         if (this.dialect !== 'powershell' || this.called) {
             this.noteScript(head);
-            return { kind: 'opaque', reason: 'the program it runs is only known when it runs', gated: true, command: { program: head, args: words.slice(1) } };
+            return { kind: 'opaque', reason: 'the program it runs is only known when it runs', gated: true, command: this.unread(head, words.slice(1)) };
         }
         const right = assignedWords(words);
         if (right === undefined) {
@@ -475,6 +477,10 @@ class LaunchReader {
         if (scripts !== undefined && (head.dynamic ? !PROGRAM_FILE.test(head.text) : scripts.test(head.text))) {
             this.shellScripts.push(head);
         }
+    }
+    /** The words an opaque launch keeps, with whether a wrapper read so far adds more from stdin. */
+    unread(program, args) {
+        return this.stdinArgs ? { program, args, stdinArgs: true } : { program, args };
     }
     named(name, args, head) {
         this.otherConfig ||= CONFIG_CHANGERS.has(name);
@@ -833,11 +839,17 @@ class LaunchReader {
         if (command) {
             // Under xargs, a script that is one word without a blank, such as `{}`, is a placeholder
             // for what stdin hands it: `echo X | xargs -I{} sh -c {}`; so is one that holds the replace string.
-            const replaced = this.replace !== undefined && operand !== undefined && operand.text.includes(this.replace);
-            if (this.stdinArgs && (operand === undefined || !/\s/.test(operand.text) || replaced)) {
+            if (this.stdinArgs && (operand === undefined || !/\s/.test(operand.text))) {
                 return STDIN_SCRIPT;
             }
-            return operand === undefined ? NOTHING : this.script(operand, 'bash', false, [operand]);
+            if (operand === undefined) {
+                return NOTHING;
+            }
+            if (this.replace !== undefined && operand.text.includes(this.replace)) {
+                const text = operand.text.replaceAll(this.replace, () => REPLACED);
+                return { ...STDIN_SCRIPT, template: this.script({ text, dynamic: true }, 'bash', false, [operand]) };
+            }
+            return this.script(operand, 'bash', false, [operand]);
         }
         return operand === undefined || stdin ? this.fromStdin('bash') : this.file(operand, 'bash', [head, ...args]);
     }
@@ -992,26 +1004,26 @@ class LaunchReader {
     teamrig(args, head) {
         const [subcommand] = args;
         if (subcommand?.dynamic === true) {
-            return { kind: 'opaque', reason: 'the teamrig subcommand it runs is only known when it runs', gated: true, command: { program: head, args } };
+            return { kind: 'opaque', reason: 'the teamrig subcommand it runs is only known when it runs', gated: true, command: this.unread(head, args) };
         }
         const end = args.findIndex((arg) => !arg.dynamic && arg.text === '--');
         const wraps = subcommand !== undefined && TEAMRIG_WRAPPERS.has(subcommand.text);
         if (wraps && (end === -1 ? args : args.slice(0, end)).some((arg) => arg.dynamic)) {
-            return { kind: 'opaque', reason: 'where the command teamrig runs starts is only known when it runs', gated: true, command: { program: head, args } };
+            return { kind: 'opaque', reason: 'where the command teamrig runs starts is only known when it runs', gated: true, command: this.unread(head, args) };
         }
         if (!wraps) {
             return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherConfig: this.otherConfig, loose: this.loose };
         }
         const shell = subcommand.text === 'redact-exec' ? redactExecShell(args) : SPAWN_SHELL;
         if (shell === undefined) {
-            return { kind: 'opaque', reason: 'the shell redact-exec runs is only known when it runs', gated: true, command: { program: head, args } };
+            return { kind: 'opaque', reason: 'the shell redact-exec runs is only known when it runs', gated: true, command: this.unread(head, args) };
         }
         if (subcommand.text === 'redact-exec') {
             const encoded = flagValue(args, '--encoded-command');
             if (encoded !== undefined) {
                 const decoded = decodePrompt(encoded.text);
                 if (decoded === undefined) {
-                    return { kind: 'opaque', reason: 'the encoded command redact-exec runs cannot be decoded', gated: true, command: { program: head, args } };
+                    return { kind: 'opaque', reason: 'the encoded command redact-exec runs cannot be decoded', gated: true, command: this.unread(head, args) };
                 }
                 this.runner = true;
                 this.runnerArgs = args;
@@ -1027,7 +1039,7 @@ class LaunchReader {
             return NOTHING;
         }
         if (subcommand.text === 'redact-exec' && flagValue(args, '--shell') !== undefined && words.length > 1) {
-            return { kind: 'opaque', reason: 'redact-exec with --shell takes the command as one quoted word', gated: true, command: { program: head, args } };
+            return { kind: 'opaque', reason: 'redact-exec with --shell takes the command as one quoted word', gated: true, command: this.unread(head, args) };
         }
         if (TEAMRIG_RUNNERS.has(subcommand.text)) {
             this.runner = true;

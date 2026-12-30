@@ -19,7 +19,7 @@ import { keepTasksWeek, tasksWeekOf } from "../../budget/task-week-file.js";
 import { teamWeekOf } from "../../budget/team-week.js";
 import { keepTeamWeek, teamWeekSummaryOf } from "../../budget/team-week-file.js";
 import { weekStopOf } from "../../budget/holds.js";
-import { helperGate, promptWarning, stopWarning } from "../../budget/warn.js";
+import { afterFreshStart, helperGate, promptWarning, stopWarning } from "../../budget/warn.js";
 import { WarnStore } from "../../budget/warn-store.js";
 import { wSince } from "../../budget/week.js";
 import { cachedWork, WORK_CACHE_FILE } from "../../budget/work.js";
@@ -246,6 +246,22 @@ export async function promptBudgetLine(runtime, scope) {
         await store.write(scope.id, result.state);
     }
     return result.line;
+}
+/**
+ * Makes the model's budget lines due again for session `id`, whose fresh start holds none of what its old context was
+ * told (T8399). Marks it cannot read or write are left as they are: a line not repeated is no reason to fail the start.
+ */
+export async function repeatBudgetLines(runtime, kit, id) {
+    const store = new WarnStore(runtime.files, kit.paths.warn);
+    try {
+        const state = await store.read(id);
+        if (state !== undefined) {
+            await store.write(id, afterFreshStart(state));
+        }
+    }
+    catch {
+        return;
+    }
 }
 /**
  * The budget's say on a helper launch (`helperGate`). The budget off, or usage files it cannot read (a newer

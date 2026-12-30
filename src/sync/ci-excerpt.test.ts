@@ -150,6 +150,59 @@ describe('withCiExcerpts', () => {
     assert.deepEqual([none.events, none.owed.size], [[], 0]);
   });
 
+  describe('a head whose only failures are cancelled jobs (T8209)', () => {
+    const macos: FailedJob = { name: outsideText('test (macos)'), id: 1, cancelled: true };
+    const windows: FailedJob = { name: outsideText('test (windows)'), id: 2, cancelled: true };
+    const summary: FailedJob = { name: outsideText('every check passed'), id: 9 };
+    const cancelledPull = (...failedJobs: FailedJob[]): HostPull => pull(12, { failedJobs, cancelledOnly: true });
+
+    it('names the jobs no step of which ran, with no file and nothing owed, and leaves the summary log unread', async () => {
+      const files = new MemoryFiles();
+      const host = new FakeIssueHost().holdsJobLog(1, { kind: 'untaken' }).holdsJobLog(2, { kind: 'untaken' }).holdsJobLog(9, { kind: 'running' });
+      const event: PullEvent = { kind: 'checks-failing', pull: cancelledPull(summary, macos, windows) };
+      const ci = await withCiExcerpts(deps(host, files), [event]);
+      assertSameHeld(ci.events, [{ ...event, untaken: [outsideText('test (macos)'), outsideText('test (windows)')] }]);
+      assert.deepEqual(ci.lines, ['CI LOG gh:acme/web#12: no log to read, 2 job(s) cancelled before any step ran']);
+      assert.deepEqual(host.jobLogReads, [{ repo: 'acme/web', jobId: 1, cancelled: true }, { repo: 'acme/web', jobId: 2, cancelled: true }]);
+      assert.deepEqual([ci.owed.size, files.paths()], [0, []]);
+    });
+
+    it('answers an owed read the same way', async () => {
+      const event: PullEvent = { kind: 'ci-log', pull: cancelledPull(macos) };
+      const ci = await withCiExcerpts(deps(new FakeIssueHost().holdsJobLog(1, { kind: 'untaken' })), [event]);
+      assertSameHeld([ci.events, ci.owed.size], [[{ ...event, untaken: [outsideText('test (macos)')] }], 0]);
+    });
+
+    it('writes the file as for any failure once one of them ran a step, reading no job twice', async () => {
+      const files = new MemoryFiles();
+      const host = new FakeIssueHost().holdsJobLog(1, { kind: 'untaken' }).holdsJobLog(2, { kind: 'read', step: outsideText('Run tests'), lines: outsideText('stopped') });
+      const ci = await withCiExcerpts(deps(host, files), [{ kind: 'checks-failing', pull: cancelledPull(summary, macos, windows) }]);
+      const file = join(DIR, 'acme-web-12.md');
+      assertSameHeld(ci.events[0]?.ci, { file, jobs: [{ name: outsideText('test (macos)'), step: undefined }, { name: outsideText('test (windows)'), step: outsideText('Run tests') }, { name: outsideText('every check passed'), step: undefined }] });
+      assert.equal(ci.events[0]?.untaken, undefined);
+      assert.deepEqual(host.jobLogReads.map(({ jobId }) => jobId), [1, 2, 9]);
+      assert.match((await files.read(file)) ?? '', /## Job "test \(macos\)": cancelled before any step ran/);
+    });
+
+    it('counts these reads in the most a run makes, and takes more such jobs than are left as any failure', async () => {
+      const many = jobs(LOG_READS_PER_RUN + 1, 1).map((job) => ({ ...job, cancelled: true as const }));
+      const host = new FakeIssueHost();
+      for (const { id } of many) {
+        host.holdsJobLog(id, { kind: 'untaken' });
+      }
+      const ci = await withCiExcerpts(deps(host), [{ kind: 'checks-failing', pull: cancelledPull(...many) }, { kind: 'checks-failing', pull: pull(13) }]);
+      assert.equal(host.jobLogReads.length, LOG_READS_PER_RUN);
+      assert.deepEqual(ci.events.map(({ untaken, ci: excerpt }) => [untaken, excerpt !== undefined]), [[undefined, true], [undefined, false]]);
+    });
+
+    it('takes a cancelled job beside a real failure as any failure', async () => {
+      const host = new FakeIssueHost().holdsJobLog(1, { kind: 'untaken' });
+      const ci = await withCiExcerpts(deps(host), [{ kind: 'checks-failing', pull: pull(12, { failedJobs: [macos, { name: outsideText('lint'), id: 3 }] }) }]);
+      assertSameHeld(ci.events[0]?.ci?.jobs.map(({ name }) => name), [outsideText('test (macos)'), outsideText('lint')]);
+      assert.deepEqual(host.jobLogReads, [{ repo: 'acme/web', jobId: 1, cancelled: true }, { repo: 'acme/web', jobId: 3 }]);
+    });
+  });
+
   it('leaves the event as it was when the file cannot be written, and says so', async () => {
     const events: PullEvent[] = [{ kind: 'checks-failing', pull: pull(12) }];
     const ci = await withCiExcerpts(deps(new FakeIssueHost(), new FullDisk()), events);
@@ -166,6 +219,11 @@ describe('withCiExcerpts', () => {
 });
 
 describe('ciExcerptText', () => {
+  it('says a job cancelled before any step ran has no log (T8209)', () => {
+    const text = ciExcerptText(pull(7), [{ job: { name: outsideText('build'), id: 2, cancelled: true }, log: { kind: 'untaken' } }], NOW, readLog);
+    assert.ok(text.endsWith('\n\n## Job "build": cancelled before any step ran, so it has no log\n'), text);
+  });
+
   it('fences each log so no line of it can close the block, and says what could not be read', () => {
     const text = ciExcerptText(
       pull(7),

@@ -311,7 +311,7 @@ const COMMANDS = {
     sessions: { effect: 'read', flags: ['project'], switches: ['pass'], load: async () => (await sessionsCommands()).sessions },
     hold: { effect: 'write', flags: ['session', 'until', 'reason'], switches: ['end'], load: async () => (await holdCommands()).hold },
     close: { effect: 'write', flags: ['session', 'project'], switches: ['yes'], load: async () => (await closeCommands()).close },
-    'cleanup launchers': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await cleanupCommands()).cleanupLaunchers },
+    cleanup: { effect: 'write', flags: ['session', 'pid'], switches: ['yes'], load: async () => (await cleanupCommands()).cleanup },
     rename: { effect: 'write', flags: ['session'], load: async () => (await teamCommands()).rename },
     hire: {
         effect: 'write',
@@ -1199,9 +1199,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       refresh is ready: its reopen starts fresh on its handover and takes them), in a turn, at a tool call or waiting on a decision it put to the
       person, running background work or shells, or too big or old to resume with no refresh ready;
       without --yes it shows the close and ends nothing
-  cleanup launchers [--yes]    lists each teamrig launch process on this host (a tab's root, which runs
-      its AI CLI) and which lost their tab: the terminal that started it has ended; without --yes
-      it ends nothing, with --yes it ends each orphaned one and what it started, never its own tab's
+  cleanup [--yes] [--pid <n>]  lists each teamrig process on this host: each launch (a tab's root, which
+      runs its AI CLI; stale once its terminal ended) and each queue dispatcher (stale once no team's
+      detached folder names it), whose it is and which are yours to stop: a lead's whole team and the
+      teams below, a sub-lead's group, else your own; without --yes it ends nothing, --yes ends each
+      stale one of yours, --pid ends that one of yours even when live; a dispatcher holding a step
+      and its own tab are never ended
   rename <id|name> <new-name>  records a session's new name; its old names keep finding it
       (the session itself or the lead); then prints the follow-up steps under the new name
   hire <id> --scope "<its job>" --reason "<why>" [--name <name>] [--model <model>] [--effort <level>]
@@ -1403,7 +1406,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       owner's approval also needs the owner's signed approve of that head or one it carries to;
       --check prints what it would do and writes nothing
   pr merge <owner/name#n> --head <sha> [--check]   lands that pull request with the same gates, also
-      refused while it conflicts, is queued already or its head's checks have not all passed: into its
+      refused while it conflicts, is queued already or its head's own checks have not all passed: into its
       merge queue where the repository has one, else merged by rebase, both pinned to the head read
   ci rerun <owner/name> --run <id>   starts the failed jobs of one CI run of one of the team's
       repositories again, with the token saved for its owner (which needs Actions Read and write), for a
@@ -1651,7 +1654,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the rest carried out
   queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--after T5,T6|none] [--small] [--exclusive] [--light] [--pre-push] [--detach] [--quiet] [--after-run <id>] -- <command ...> | queue --json   runs one queued step
       (a build, a test run, a database script) in its turn under the host lock, so the host runs only what its memory allows, and at
-      below-normal CPU priority (nice 10 on POSIX), which every process it starts inherits, so your
+      below-normal CPU priority (nice 10 on POSIX; a blocker's step at normal), which every process it starts inherits, so your
       terminal and apps win the CPU: waits in line for the lock, kills the step and every process it started after
       delivery.queue.maxRunMinutes (--max-minutes; the time its share is set aside by teamrig step-away does
       not count) and records its start and end in the delivery
@@ -1716,7 +1719,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       RUNNING when it took its turn first, LEFT when it left the line first, KEPT when an older
       teamrig queued it (its step runs anyway). With neither flag: lists them, REFUSED. No --session:
       $TEAMRIG_SESSION, else the session this AI CLI tab is bound to; REFUSED for another
-      session's steps from a bound tab. Exit 0 each withdrawn or none waits, 1 any RUNNING, LEFT, KEPT
+      session's steps from a bound tab. A shell outside any tab wakes the session with what it
+      withdrew; a session's own withdrawal wakes no one. Exit 0 each withdrawn or none waits, 1 any RUNNING, LEFT, KEPT
   step-away                    run inside a queued step while it only waits on a remote service (a
       merge waiting on its pull request's checks): sets its host share aside, so the ship slot, its
       heavy place and its MB go to the next step in line. AWAY exit 0; KEPT exit 1 for a step holding

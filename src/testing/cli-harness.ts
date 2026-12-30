@@ -54,7 +54,7 @@ import type { LauncherFiles } from '../kit/launcher.ts';
 import type { FolderPrivacy } from '../core/folder-privacy.ts';
 import type { HostCpu } from '../delivery/cpu.ts';
 import type { HostMemory } from '../delivery/memory.ts';
-import type { StarterWatch } from '../delivery/starter-watch.ts';
+import type { Every, StarterWatch } from '../delivery/starter-watch.ts';
 import type { FolderSignals } from '../core/folder-signals.ts';
 import type { StepRunner } from '../delivery/steps.ts';
 import type { HookRunner } from '../deploy/hooks.ts';
@@ -264,6 +264,8 @@ export interface RunOptions {
   readonly sleep?: Sleep;
   /** The wait a time limit races against (`CliRuntime.idleSleep`); default the quiet host's, which never ends. */
   readonly idleSleep?: Sleep;
+  /** The CLI's repeating timer (`CliRuntime.every`), such as a `FakeEvery`'s; default the quiet host's, which never ticks. */
+  readonly every?: Every;
   /** The released task UI the setup check holds the kit home to (`CliRuntime.releasedUi`); default none. */
   readonly releasedUi?: UiPin;
   /** The shell `teamrig test` runs in; default one that prints nothing and exits 0. */
@@ -450,6 +452,7 @@ export class CliHarness {
       sleep: options.sleep ?? this.clock.sleep,
       ...quietWorld(options.branch, options.stdin),
       ...(options.idleSleep === undefined ? {} : { idleSleep: options.idleSleep }),
+      ...(options.every === undefined ? {} : { every: options.every }),
       ...(options.releasedUi === undefined ? {} : { releasedUi: options.releasedUi }),
       ...(options.git === undefined ? {} : { git: options.git, checkout: options.git }),
       ...(options.checkout === undefined ? {} : { checkout: options.checkout }),

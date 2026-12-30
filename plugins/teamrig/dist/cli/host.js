@@ -728,6 +728,17 @@ export function wakesThroughProgram(runtime) {
     return !isUnsupported(launcher) && !isUnsupported(launcher.wake);
 }
 /**
+ * Whether a wake check looks at this run's session while it sits idle: the default host's tab mod runs it, a host woken
+ * through its program is checked by the team's idle pass, and any other host has neither. `wake.enabled` false stops
+ * both, and `open.idle.mode` off stops the pass.
+ */
+export function isCheckedWhileIdle(runtime, config) {
+    if (!config.wake.enabled) {
+        return false;
+    }
+    return hostIdOf(runtime) === DEFAULT_HOST || (wakesThroughProgram(runtime) && config.open.idle.mode !== 'off');
+}
+/**
  * The run's host's name as people know it (`hostNameIfKnown`), for a text that names it: `UNNAMED_HOST` when no
  * shipped adapter or session launcher names the run's host. It never refuses: a word in a text is no reason to stop a
  * command.

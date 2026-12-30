@@ -13,13 +13,14 @@ import { pagedAfter } from "./security-alert.js";
  */
 /**
  * The format of the sync state file this code writes: 2 added `leftOut`, 3 `pulls`, 4 `paged`, 5 `mentions` and
- * `mentionWakes`, 6 `issues`, 7 a pull request mark's `logOwed`. It reads format 1 as having left nothing out,
+ * `mentionWakes`, 6 `issues`, 7 a pull request mark's `logOwed`, 8 its `told`. It reads format 1 as having left nothing out,
  * formats 1 and 2 as having watched no pull request, so the next read of each is a first read, formats 1 to 3 as
  * having paged no security issue, so each one open pages once, formats 1 to 4 as having watched no mention, so each
  * repository's scan starts at its next read, formats 1 to 5 as having marked no issue, so each watched one is first seen
- * at its next read, and format 6 as owing no log read; a file in another format reads as no sync yet.
+ * at its next read, format 6 as owing no log read, and formats up to 7 as naming no failed job told; a file in
+ * another format reads as no sync yet.
  */
-export const SYNC_STATE_FORMAT = 7;
+export const SYNC_STATE_FORMAT = 8;
 /** The older formats this code still reads. */
 const NO_LEFT_OUT_FORMAT = 1;
 const NO_PULLS_FORMAT = 2;
@@ -27,7 +28,8 @@ const NO_PAGED_FORMAT = 3;
 const NO_MENTIONS_FORMAT = 4;
 const NO_ISSUE_MARKS_FORMAT = 5;
 const NO_LOG_OWED_FORMAT = 6;
-const READ_FORMATS = [NO_LEFT_OUT_FORMAT, NO_PULLS_FORMAT, NO_PAGED_FORMAT, NO_MENTIONS_FORMAT, NO_ISSUE_MARKS_FORMAT, NO_LOG_OWED_FORMAT, SYNC_STATE_FORMAT];
+const NO_TOLD_FORMAT = 7;
+const READ_FORMATS = [NO_LEFT_OUT_FORMAT, NO_PULLS_FORMAT, NO_PAGED_FORMAT, NO_MENTIONS_FORMAT, NO_ISSUE_MARKS_FORMAT, NO_LOG_OWED_FORMAT, NO_TOLD_FORMAT, SYNC_STATE_FORMAT];
 /** The new tasks one inbox line names; the rest are counted. */
 const NAMED_TASKS = 5;
 /** The new left-out issues the lead's line names; the rest are counted. */
@@ -52,7 +54,7 @@ export function parseSyncState(text) {
     const repos = failing.filter((repo) => typeof repo === 'string');
     const leftOut = format === NO_LEFT_OUT_FORMAT ? new Map() : parseNumbers(record['leftOut']);
     const pulls = format === NO_LEFT_OUT_FORMAT || format === NO_PULLS_FORMAT ? new Map() : parsePulls(record['pulls']);
-    const marksIssues = format === SYNC_STATE_FORMAT || format === NO_LOG_OWED_FORMAT;
+    const marksIssues = format === SYNC_STATE_FORMAT || format === NO_TOLD_FORMAT || format === NO_LOG_OWED_FORMAT;
     const scans = marksIssues || format === NO_ISSUE_MARKS_FORMAT;
     const paged = scans || format === NO_MENTIONS_FORMAT ? parseNumbers(record['paged']) : new Map();
     const mentions = scans ? parseMentions(record['mentions']) : new Map();
@@ -100,7 +102,22 @@ function parseMark(value) {
     if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1 || !(logOwed === undefined || logOwed === true)) {
         return undefined;
     }
-    return isOneOf(PULL_MERGEABLE, mergeable) && isOneOf(PULL_CHECKS, checks) && isOneOf(PULL_REVIEWS, review) ? { number, mergeable, checks, review, ...(logOwed === undefined ? {} : { logOwed }) } : undefined;
+    const told = value['told'] === undefined ? undefined : parseTold(value['told']);
+    if (value['told'] !== undefined && told === undefined) {
+        return undefined;
+    }
+    return isOneOf(PULL_MERGEABLE, mergeable) && isOneOf(PULL_CHECKS, checks) && isOneOf(PULL_REVIEWS, review)
+        ? { number, mergeable, checks, review, ...(logOwed === undefined ? {} : { logOwed }), ...(told === undefined ? {} : { told }) }
+        : undefined;
+}
+/** A mark's stored `told`; undefined when damaged. */
+function parseTold(value) {
+    const head = isRecord(value) ? stringField(value, 'head') : undefined;
+    const jobs = isRecord(value) ? value['jobs'] : undefined;
+    return head === undefined || head === '' || !Array.isArray(jobs) || !jobs.every(isJobId) ? undefined : { head, jobs };
+}
+function isJobId(value) {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 /** The stored `mentions` object, which a file holds only once some repository's posts were read; undefined when damaged. */
 function parseMentions(value) {

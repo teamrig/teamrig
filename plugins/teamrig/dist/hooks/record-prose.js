@@ -1,17 +1,13 @@
 import { runsOf } from "../package-guard/programs.js";
 import { recordProseWords } from "../push-guard/record-commands.js";
-import { isStaticWord, parseShell } from "../push-guard/tokenizer.js";
-/** True when the word's text is its value: bash's quotes and expansions read, any other shell's only known part. */
-function isPlain(word, run) {
-    return run.dialect === 'bash' ? isStaticWord(word) : !word.dynamic;
-}
+import { isKnownWord, parseShell } from "../push-guard/tokenizer.js";
 /**
  * The prose words of a run of a teamrig record command, or undefined when the run is none: the program must be a bare
  * `teamrig` (a PATH lookup, not a file of that name), started by no package runner, with no argument fed from stdin and
  * every word known before it runs, so `"$(git push)"` in a note stays a substitution the line runs.
  */
 export function recordProseOf(run) {
-    if (run.program.text !== 'teamrig' || run.packageRunner !== undefined || run.stdinArgs || !run.args.every((word) => isPlain(word, run))) {
+    if (run.program.text !== 'teamrig' || run.packageRunner !== undefined || run.stdinArgs || !run.args.every((word) => isKnownWord(word, run.dialect))) {
         return undefined;
     }
     return recordProseWords(run.args);

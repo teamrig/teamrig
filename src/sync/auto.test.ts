@@ -35,7 +35,7 @@ const SCAN: MentionWatch = { cursor: '2030-01-08T09:00:00Z', seen: new Map([['co
 const WATCH: PullWatch = {
   cursor: '2030-01-08T09:00:00Z',
   open: [
-    { number: 4, mergeable: 'conflicting', checks: 'failing', review: 'changes-requested', logOwed: true },
+    { number: 4, mergeable: 'conflicting', checks: 'failing', review: 'changes-requested', logOwed: true, told: { head: 'aaa', jobs: [41, 52] } },
     { number: 7, mergeable: 'unknown', checks: 'none', review: 'none' },
   ],
 };
@@ -59,7 +59,7 @@ describe('the sync state file', () => {
 
   it('writes the pinned fields of its format: a field added to the file raises SYNC_STATE_FORMAT', () => {
     const written: Readonly<Record<number, readonly string[]>> = {
-      7: [
+      8: [
         'failing[]',
         'finishedAt',
         'issues.*.*.labels[]',
@@ -76,6 +76,8 @@ describe('the sync state file', () => {
         'pulls.*.open[].mergeable',
         'pulls.*.open[].number',
         'pulls.*.open[].review',
+        'pulls.*.open[].told.head',
+        'pulls.*.open[].told.jobs[]',
         'startedAt',
         'v',
       ],
@@ -110,6 +112,9 @@ describe('the sync state file', () => {
     const { startedAt, finishedAt, failing, leftOut, paged, mentions, mentionWakes, issues } = full;
     const six = { startedAt, finishedAt, failing, leftOut, paged, mentions, mentionWakes, issues, pulls: new Map([['acme/web', { ...WATCH, open: WATCH.open.slice(1) }]]) };
     assert.deepEqual(parseSyncState(formatSyncState(six).replace(`"v":${SYNC_STATE_FORMAT}`, '"v":6')), six);
+    const untold = WATCH.open.map(({ number, mergeable, checks, review, logOwed }) => ({ number, mergeable, checks, review, ...(logOwed === undefined ? {} : { logOwed }) }));
+    const seven: SyncState = { ...full, pulls: new Map([['acme/web', { ...WATCH, open: untold }]]) };
+    assert.deepEqual(parseSyncState(formatSyncState(seven).replace(`"v":${SYNC_STATE_FORMAT}`, '"v":7')), seven);
   });
 
   it('reads a damaged file or one of another format as no sync yet', () => {
@@ -117,7 +122,10 @@ describe('the sync state file', () => {
     for (const text of [
       '',
       'not json',
-      '{"v":8,"startedAt":1,"failing":[]}',
+      '{"v":9,"startedAt":1,"failing":[]}',
+      ...['7', '{"jobs":[41]}', '{"head":"aaa"}', '{"head":"aaa","jobs":["41"]}', '{"head":"aaa","jobs":[0]}'].map(
+        (told) => `{"v":8,"startedAt":1,"failing":[],"pulls":{"acme/web":{"open":[{"number":4,"mergeable":"mergeable","checks":"failing","review":"none","told":${told}}]}}}`,
+      ),
       '{"v":7,"startedAt":1,"failing":[],"pulls":{"acme/web":{"open":[{"number":4,"mergeable":"mergeable","checks":"failing","review":"none","logOwed":false}]}}}',
       '{"v":6,"startedAt":1,"failing":[],"issues":[]}',
       '{"v":6,"startedAt":1,"failing":[],"issues":{"acme/web":[]}}',

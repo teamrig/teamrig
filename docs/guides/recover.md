@@ -153,7 +153,8 @@ sequenceDiagram
 - A hook cannot run `/clear`, but a plugin mod can (`refresh.autoRestart`, on for the lead by default: the user types `/clear` for any other session once done with the screen). A hidden
   `teamrig restart` waits until the session has been idle `refresh.restartDelaySeconds` (15) with nothing running,
   then leaves an ask for its tab. A session with no work it can start waits for work first (its tab title reads
-  `waits for work`): the wake that brings it some starts the restart instead of waking the old context. The lead, and a session with a live recurring scheduled job
+  `waits for work`): the wake that brings it some starts the restart instead of waking the old context. One whose work the budget or quiet hours hold waits too (`work on hold`), until
+  the hold ends or a wake brings work that goes on past it; with no wake check to see the hold end (`wake.enabled` false, Antigravity CLI, Codex CLI with `open.idle.mode` off) it does not wait. The lead, and a session with a live recurring scheduled job
   (`CronCreate`), never waits: its next turn comes anyway, and a scheduled job's prompt does not cancel the restart. teamrig's mod (`hooks/register.ts`) looks for it each second, claims it while
   the restart is still pending and runs `/clear` in the tab, so the tab and its process stay and Claude Code runs
   its own SessionEnd and SessionStart hooks. It holds the `/clear` for you first: while the prompt box holds a draft,

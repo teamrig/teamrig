@@ -4,11 +4,12 @@ import { join } from 'node:path';
 import type { FollowWaiter } from '../delivery/follow-waits.ts';
 import type { LockWaiter } from '../delivery/host-lock.ts';
 import { KIT_VERSION } from '../core/version.ts';
-import { CliHarness, KIT, TEAM } from '../testing/cli-harness.ts';
+import { CliHarness, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { hostTelling, NO_SESSION_HOST } from '../testing/host.ts';
 import { JERUSALEM } from '../testing/zone.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { FakeSteps } from '../testing/fake-steps.ts';
+import { WakeAsks } from '../wake/asks.ts';
 import { withdrawalText } from './commands/withdraw.ts';
 
 const LOCK = join(KIT, 'host.lock');
@@ -167,6 +168,23 @@ describe('teamrig withdraw', () => {
       (await kit.run(['withdraw', '--all'], { env: TAB })).code,
     ];
     assert.deepEqual(codes, [64, 64, 64]);
+  });
+
+  it("wakes the session with what a shell outside its tab withdrew, and posts nothing for the session's own (T7861)", async () => {
+    const asksOf = async (kit: CliHarness): Promise<unknown[]> => (await new WakeAsks(kit.files, join(TEAM_HOME, 'state', 'wake-asks')).read('alpha')).map(({ ask }) => ask?.text);
+    const outside = new CliHarness(TEAM);
+    await queued(outside, BUILD, SPECS, THEIRS);
+    await outside.run(['withdraw', '--session', 'alpha', '--all'], { host: NO_SESSION_HOST, sessionProcesses: running() });
+    const own = new CliHarness(TEAM);
+    await queued(own, BUILD);
+    await own.run(['inbox', 'read', '--session', 'alpha'], { env: TAB });
+    await own.run(['withdraw', '--session', 'alpha', '--all'], { env: TAB, sessionProcesses: running() });
+    const none = new CliHarness(TEAM);
+    await none.run(['withdraw', '--session', 'alpha', '--all'], { host: NO_SESSION_HOST, sessionProcesses: running() });
+    assert.deepEqual(
+      [await asksOf(outside), await asksOf(own), await own.files.list(QUEUE), await asksOf(none)],
+      [['teamrig withdraw, run outside your tab, took these waiting steps of yours out, so none of them runs: heavy: build api; heavy: specs'], [], [], []],
+    );
   });
 
   it('stops a queued step waiting for the lock, which then runs and records nothing', async () => {

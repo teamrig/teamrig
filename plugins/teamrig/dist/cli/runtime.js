@@ -11,3 +11,6 @@ export const EXIT = { ok: 0, failed: 1, refused: 2, wake: 2, printed: 3, ask: 4,
 export class RefusedError extends Error {
     name = 'RefusedError';
 }
+/** The refusal of a waiting step that `teamrig withdraw` took out of its wait: printed and exited as any refusal. */
+export class WithdrawnError extends RefusedError {
+}

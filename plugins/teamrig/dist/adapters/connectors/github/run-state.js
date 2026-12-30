@@ -12,16 +12,29 @@ const RERUN_ENDINGS = new Set(['failure', 'cancelled', 'timed_out']);
 const RERUN_EVENTS = new Set(['push', 'pull_request', 'merge_group', 'schedule']);
 /** The first attempt refused (T5077 C4): a run is re-run at most twice, so a loop of re-runs cannot burn Actions minutes. */
 const REFUSED_ATTEMPT = 3;
-/** The run's state from gh's JSON, or undefined when it does not read as a run. */
-export function runStateOf(stdout) {
-    let parsed;
+/** The object gh printed as JSON, or undefined for anything else. */
+function printedRecord(stdout) {
     try {
-        parsed = JSON.parse(stdout);
+        const parsed = JSON.parse(stdout);
+        return isRecord(parsed) ? parsed : undefined;
     }
     catch {
         return undefined;
     }
-    if (!isRecord(parsed)) {
+}
+/**
+ * Whether a CI job, as `gh api repos/<owner>/<name>/actions/jobs/<id>` prints it, was cancelled before any step ran:
+ * no runner took it, so nothing of the change was tried. A job that does not read, or lists no steps at all, is not.
+ */
+export function isUntakenJob(stdout) {
+    const job = printedRecord(stdout);
+    const steps = job?.['steps'];
+    return job?.['conclusion'] === 'cancelled' && Array.isArray(steps) && steps.length === 0;
+}
+/** The run's state from gh's JSON, or undefined when it does not read as a run. */
+export function runStateOf(stdout) {
+    const parsed = printedRecord(stdout);
+    if (parsed === undefined) {
         return undefined;
     }
     const status = stringField(parsed, 'status');

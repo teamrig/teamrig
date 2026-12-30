@@ -1,19 +1,21 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import type { HostSource } from '../composition/host-ports.ts';
+import { DEFAULT_HOST } from '../composition/adapters.ts';
+import type { HostSource, ShippedHosts } from '../composition/host-ports.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { MeetingSchedule } from '../meeting/schedule.ts';
-import { HOOKS_ONLY_HOST, hostTelling, NO_SESSION_HOST } from '../testing/host.ts';
+import { HOOKS_ONLY_HOST, hostTelling, NO_SESSION_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
 import type { PromptOrigin, RestartRequest } from '../refresh/state.ts';
 import { RefreshStore } from '../refresh/store.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
-import { storeTaskSpend } from '../testing/budget-hold.ts';
+import { HOLDING_BUDGET, stopTheWeek, storeTaskSpend } from '../testing/budget-hold.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { CONTEXT_MAX_CHARS } from '../rules/pack.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
+import { WAKING_HOST, wakingHosts } from '../testing/waking-host.ts';
 import { APP, AUTO_RESTART_TEAM, CLAUDE_SESSION, CliHarness, contextOf, EVENTS_PATH, LONG_RULES_TEAM, rulesToOverflow, TEAM, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { WakePrompts } from '../wake/prompts.ts';
 import { EXIT } from './runtime.ts';
@@ -68,8 +70,8 @@ async function finishTask(kit: CliHarness, session: string): Promise<CliResult> 
 }
 
 /** Adds an open task owned by `session`: work a fresh start carries on with (T1383). */
-async function openTask(kit: CliHarness, session: string): Promise<void> {
-  const added = await kit.run(['add', '--title', 'Next one', '--description', 'what and why', '--priority', 'p2', '--session', session]);
+async function openTask(kit: CliHarness, session: string, priority = 'p2'): Promise<void> {
+  const added = await kit.run(['add', '--title', 'Next one', '--description', 'what and why', '--priority', priority, '--session', session]);
   assert.equal(added.code, EXIT.ok, added.stdout.join('\n'));
 }
 
@@ -476,6 +478,97 @@ describe('runCli: context refresh', () => {
     stopJson(await kit.run(['hook', 'stop'], { env, stdin: stopPayload(true), sessionProcesses: UNDER_CLAUDE(), processes }));
     assert.ok(await store.parked('alpha'), 'T2 is Improvements work, and Improvements has spent its 15%');
     assert.deepEqual([await store.restart('alpha'), processes.hidden.filter((run) => run.args[1] === 'restart')], [undefined, []]);
+  });
+
+  describe('the restart of a session whose rest cuts its work (T8399)', () => {
+    const HELD_DAY_W = 150_000_000;
+    const QUIET_NOW = { startUtc: '09:00', endUtc: '11:00', action: 'ask' };
+    /** The host alpha's turn ends in, by its id among `shippedHosts`, and the team config keys beside the budget. */
+    interface TurnEndSetup {
+      readonly host?: string;
+      readonly shippedHosts?: ShippedHosts;
+      readonly team?: JsonRecord;
+    }
+    /** Alpha's turn end with its handover written, T2 open at `priority`, and what `rest` sets up on the team's budget. */
+    const turnEnd = async (budget: JsonRecord, priority: string, rest: (kit: CliHarness) => Promise<void>, setup: TurnEndSetup = {}): Promise<'armed' | 'parked'> => {
+      const { host, shippedHosts, team } = setup;
+      const kit = new CliHarness({ ...AUTO_RESTART_TEAM, budget, ...team });
+      const store = await handoverWritten(kit);
+      await openTask(kit, 'alpha', priority);
+      await rest(kit);
+      const env = { TEAMRIG_SESSION: 'alpha', CLAUDE_PROJECT_DIR: APP };
+      const argv = ['hook', 'stop', ...(host === undefined ? [] : ['--host', host])];
+      const options = { env, stdin: stopPayload(true), sessionProcesses: UNDER_CLAUDE(), processes: new FakeProcesses(), ...(shippedHosts === undefined ? {} : { shippedHosts }) };
+      const reply = JSON.stringify(stopJson(await kit.run(argv, options)));
+      const [parked, restart] = [await store.parked('alpha'), await store.restart('alpha')];
+      assert.notEqual(parked === undefined, restart === undefined, 'either armed or parked');
+      assert.equal(parked?.heldAt, parked?.at, 'parked as held, so the end of the hold arms it');
+      assert.equal(reply.includes('hold its work now'), parked !== undefined, 'the notice names the hold only when it holds');
+      assert.ok(!reply.includes('no work it can start now'), reply);
+      return parked === undefined ? 'armed' : 'parked';
+    };
+    const spent = (kit: CliHarness): Promise<void> => storeTaskSpend(kit, 'alpha', 'T1', HELD_DAY_W);
+    const nothing = async (): Promise<void> => {};
+
+    const cases: readonly { readonly name: string; readonly budget: JsonRecord; readonly priority: string; readonly rest: (kit: CliHarness) => Promise<void>; readonly want: 'armed' | 'parked' }[] = [
+      { name: 'parks it while the budget holds its p1 work', budget: HOLDING_BUDGET, priority: 'p1', rest: spent, want: 'parked' },
+      { name: 'parks it while the budget holds its p3 work', budget: HOLDING_BUDGET, priority: 'p3', rest: spent, want: 'parked' },
+      { name: 'arms it for p0 work, which goes on past the hold', budget: HOLDING_BUDGET, priority: 'p0', rest: spent, want: 'armed' },
+      { name: 'arms it for a blocker past the hold', budget: HOLDING_BUDGET, priority: 'blocker', rest: spent, want: 'armed' },
+      { name: "parks it for p0 work under the week's stop", budget: HOLDING_BUDGET, priority: 'p0', rest: (kit) => stopTheWeek(kit), want: 'parked' },
+      { name: "arms it for a blocker under the week's stop", budget: HOLDING_BUDGET, priority: 'blocker', rest: (kit) => stopTheWeek(kit), want: 'armed' },
+      { name: 'arms it for p2 work with room in the budget', budget: HOLDING_BUDGET, priority: 'p2', rest: (kit) => storeTaskSpend(kit, 'alpha', 'T1', 1_000_000), want: 'armed' },
+      { name: 'arms it under overAction warn, which holds nothing', budget: { ...HOLDING_BUDGET, overAction: 'warn' }, priority: 'p2', rest: spent, want: 'armed' },
+      { name: 'arms it with the budget off', budget: { enabled: false }, priority: 'p2', rest: nothing, want: 'armed' },
+      { name: 'parks it for p2 work in quiet hours', budget: { enabled: true, overAction: 'ask', quietHours: QUIET_NOW }, priority: 'p2', rest: nothing, want: 'parked' },
+      { name: 'arms it for p1 work in quiet hours that only ask', budget: { enabled: true, overAction: 'ask', quietHours: QUIET_NOW }, priority: 'p1', rest: nothing, want: 'armed' },
+    ];
+    for (const { name, budget, priority, rest, want } of cases) {
+      it(name, async () => assert.equal(await turnEnd(budget, priority, rest), want));
+    }
+
+    // Only a wake check finds a hold over: a restart parked where none looks at the session would wait for a prompt.
+    const HOOKS_HOST = 'antigravity-cli';
+    const withHost = (host: string, team: JsonRecord = {}): JsonRecord => ({ hosts: [DEFAULT_HOST, host], ...team });
+    const unwokenHosts: ShippedHosts = { [DEFAULT_HOST]: shippedHost(SHIPPED_HOST), [HOOKS_HOST]: shippedHost((given) => SHIPPED_HOST(given)) };
+    const looks: readonly { readonly name: string; readonly setup: TurnEndSetup; readonly want: 'armed' | 'parked' }[] = [
+      { name: 'arms it with wake.enabled false, where no check looks for the end of the hold', setup: { team: { wake: { enabled: false } } }, want: 'armed' },
+      { name: 'arms it on a host with neither a tab mod nor a wake through its program', setup: { host: HOOKS_HOST, shippedHosts: unwokenHosts, team: withHost(HOOKS_HOST) }, want: 'armed' },
+      { name: 'parks it on a host woken through its program, whose sessions the idle pass checks', setup: { host: WAKING_HOST, shippedHosts: wakingHosts(), team: withHost(WAKING_HOST) }, want: 'parked' },
+      { name: 'arms it on such a host with the idle pass off', setup: { host: WAKING_HOST, shippedHosts: wakingHosts(), team: withHost(WAKING_HOST, { open: { idle: { mode: 'off' } } }) }, want: 'armed' },
+      { name: 'parks it on the default host with the idle pass off, whose tab mod checks', setup: { team: { open: { idle: { mode: 'off' } } } }, want: 'parked' },
+    ];
+    for (const { name, setup, want } of looks) {
+      it(name, async () => assert.equal(await turnEnd(HOLDING_BUDGET, 'p1', spent, setup), want));
+    }
+
+    it("arms it for p2 work another session waits on, which a leader's cut never keeps waiting", async () => {
+      const cut = async (kit: CliHarness): Promise<void> => {
+        await storeTaskSpend(kit, 'alpha', 'T1', 40_000_000);
+        const made = await kit.run(['budget', 'cut', 'alpha', '--reason', 'over on a p3', '--session', 'lead']);
+        assert.equal(made.code, EXIT.ok, made.stderr.join('\n'));
+      };
+      const awaited = async (kit: CliHarness): Promise<void> => {
+        const added = await kit.run(['add', '--title', 'Use it', '--description', 'what and why', '--priority', 'p2', '--session', 'bravo']);
+        assert.equal(added.code, EXIT.ok, added.stdout.join('\n'));
+        const started = await kit.run(['set', 'T3', '--status', 'in-progress', '--note', 'started', '--session', 'bravo']);
+        assert.equal(started.code, EXIT.ok, [...started.stdout, ...started.stderr].join('\n'));
+        const waits = await kit.run(['set', 'T3', '--status', 'waiting', '--waits', 'task:T2', '--note', 'needs it', '--session', 'bravo']);
+        assert.equal(waits.code, EXIT.ok, [...waits.stdout, ...waits.stderr].join('\n'));
+        await cut(kit);
+      };
+      assert.equal(await turnEnd(HOLDING_BUDGET, 'p2', cut), 'parked', 'nobody waits on it');
+      assert.equal(await turnEnd(HOLDING_BUDGET, 'p2', awaited), 'armed');
+    });
+
+    it('arms the restart of the lead, woken anyway, whatever holds its work', async () => {
+      const kit = new CliHarness({ ...AUTO_RESTART_TEAM, budget: HOLDING_BUDGET });
+      const store = await handoverWritten(kit, 'lead');
+      await openTask(kit, 'lead');
+      await stopTheWeek(kit);
+      stopJson(await kit.run(['hook', 'stop'], { env: { TEAMRIG_SESSION: 'lead', CLAUDE_PROJECT_DIR: APP }, stdin: stopPayload(true), sessionProcesses: UNDER_CLAUDE(), processes: new FakeProcesses() }));
+      assert.deepEqual([await store.parked('lead'), (await store.restart('lead'))?.phase], [undefined, 'pending']);
+    });
   });
 
   it('arms the restart of a session with no work of its own that is woken anyway: the lead, or a live recurring job', async () => {

@@ -1,6 +1,8 @@
 import { runGit } from "../core/git-run.js";
 import { SHIP_TOKEN, TOKEN_PREFIX } from "../issues/token-names.js";
-import { isStaticWord } from "../push-guard/tokenizer.js";
+import { changesVariable } from "../package-guard/variable-change.js";
+import { isKnownWord } from "../push-guard/tokenizer.js";
+import { asksCredentialHelper } from "./credential-helper-call.js";
 /**
  * The commands that read a credential out of the host's store, matched over a run's line (`<program> <args>`, the
  * program as the guards compare it, in lowercase). Each lookahead starts at the line's start, so a match costs time in
@@ -21,6 +23,8 @@ const STORE_COMMANDS = [
     { label: 'keyring get', pattern: /^keyring(?=\s)(?=[\s\S]*\sget(?:\s|$))/i },
     { label: 'Get-Secret', pattern: /^get-secret(?:\s|$)/i },
 ];
+/** How a refusal names teamrig's own git credential helper asked for a key. */
+const HELPER_READ = 'teamrig git-credential get';
 /** A regular expression source that matches `text` as written. */
 function literally(text) {
     return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -32,10 +36,11 @@ function literally(text) {
  * finds them in a `node -e` script or a PowerShell `Add-Type` block the program reading never opens. teamrig's own git
  * credential helper prints a saved key when asked `get` (T4897), so the word `git-credential` followed by `get` is a
  * read under any launcher (`teamrig`, `teamrig.cmd`, `node <path>/main.js`) and with any stdin; a line that only names
- * the helper, as `git config ... credential.helper` does, asks nothing (T5104).
+ * the helper, as `git config ... credential.helper` does, asks nothing (T5104). The two words may also stand as
+ * members of a quoted list, as code that starts a program passes them; credential-helper-call.ts reads the rest.
  */
 const STORE_TEXTS = [
-    { label: 'teamrig git-credential get', pattern: /(?<![\w-])git-credential["']?\s+["']?get(?![\w-])/i },
+    { label: HELPER_READ, pattern: /(?<![\w-])git-credential(?:["']?\s+["']?|\\?["']\s*,\s*\\?["'])get(?![\w-])/i },
     { label: 'CredRead', pattern: /\bCred(?:Read|Enumerate)[AW]?\b/i, api: true },
     { label: 'PasswordVault', pattern: /\bPasswordVault\b/i, api: true },
     { label: 'Get-StoredCredential', pattern: /\bGet-StoredCredential\b/i, api: true },
@@ -99,7 +104,7 @@ function optionsEnd(args, at, options, untilEnd) {
  * the allow-list could not read it), and every option on either side of the subcommand is on its allow-list above.
  */
 function repoSearch(run) {
-    const plain = run.dialect === 'bash' ? isStaticWord : (arg) => !arg.dynamic;
+    const plain = (word) => isKnownWord(word, run.dialect);
     if (run.program.text !== 'git' || run.stdinArgs || !run.args.every(plain))
         return false;
     const args = run.args.map((arg) => arg.text);
@@ -159,7 +164,7 @@ const FIND_ACTIONS = new Set(['-exec', '-execdir', '-ok', '-okdir', '-delete', '
 function listsOnly(run) {
     if (repoSearch(run))
         return true;
-    const plain = run.dialect === 'bash' ? isStaticWord : (arg) => !arg.dynamic;
+    const plain = (word) => isKnownWord(word, run.dialect);
     const program = run.program.text.toLowerCase();
     if (!LISTERS.has(program) || !plain(run.program) || run.packageRunner !== undefined || run.stdinArgs || !run.args.every(plain))
         return false;
@@ -197,17 +202,89 @@ const RECORD_COMMANDS = new Set(['add', 'set', 'update', 'approve', 'inbox add']
  * expanded by the shell (`"$(gh auth token)"` runs a program, which the walker reads as its own run).
  */
 function writesTextOnly(run) {
-    const plain = run.dialect === 'bash' ? isStaticWord : (arg) => !arg.dynamic;
+    const plain = (word) => isKnownWord(word, run.dialect);
     if (!plain(run.program) || run.packageRunner !== undefined || run.stdinArgs || !run.args.every(plain))
         return false;
     const program = run.program.text.toLowerCase();
     if (program === 'cat')
         return run.args.length === 0;
-    if (program === 'teamrig') {
-        const [first, second] = run.args.map((arg) => arg.text);
-        return first !== undefined && (RECORD_COMMANDS.has(first) || (second !== undefined && RECORD_COMMANDS.has(`${first} ${second}`)));
-    }
-    return TEXT_WRITERS.has(program);
+    return program === 'teamrig' ? writesRecord(run) : TEXT_WRITERS.has(program);
+}
+/** True when the words of a teamrig `run` start with one of `RECORD_COMMANDS`, known before the line runs. */
+function writesRecord(run) {
+    const [first, second] = run.args.slice(0, 2).map((arg) => (isKnownWord(arg, run.dialect) ? arg.text : undefined));
+    return first !== undefined && (RECORD_COMMANDS.has(first) || (second !== undefined && RECORD_COMMANDS.has(`${first} ${second}`)));
+}
+/** Programs beside `LISTERS` that search text and start nothing of their words: `rg --pre` hands its program a path only. */
+const SEARCHERS = new Set(['rg', 'select-string', 'sls', 'findstr']);
+/** The git subcommands that only search files or history. */
+const GIT_SEARCHES = new Set(['grep', 'log']);
+/** The git options that may stand before such a search: `-C <dir>` only moves it, while `-c` could name a program. */
+const GIT_SEARCH_OPTIONS = { plain: GIT_OPTIONS.plain, valued: new Set(['-C']) };
+/** An option of `git grep` that starts a program on the files found, bundled (`-nO`) or shortened as git takes it. */
+const GREP_OPENS = /^(?:-[^-efmABC]*O|--op)/;
+/**
+ * Commands that may make a bare program name start another file or a function, so a later `grep` may start anything:
+ * they rename it, or load a script or a module that may.
+ */
+const RENAMERS = new Set([
+    ...['alias', 'hash', 'enable', '.', 'source'],
+    ...['set-alias', 'new-alias', 'sal', 'nal', 'import-module', 'ipmo'],
+]);
+/** A path on PowerShell's alias or function drive (`alias:sls`, `-Path:function:sls`), where writing an item names a program. */
+const NAME_DRIVE = /(?:^|[:\\])(?:alias|function):(?!\s)/i;
+/** The same item as a variable (`$alias:sls = 'x'`), which the walker drops from the runs once it reads the assignment. */
+const NAME_DRIVE_VARIABLE = /\$\{?(?:alias|function):/i;
+/** The variables that decide which file a bare program name starts; any other (`LC_ALL=C grep`) leaves it as it was. */
+const LOOKUP_VARIABLES = ['PATH', 'PATHEXT'];
+/**
+ * True when `run` starts nothing from its words, known or not, so the credential helper's name among them is only text:
+ * a bare-named search or listing (not `find`, whose unknown word may be `-exec`), `git grep` or `git log`, or a teamrig
+ * command that only writes a record.
+ */
+function namesOnly(run) {
+    if (!isKnownWord(run.program, run.dialect) || run.packageRunner !== undefined)
+        return false;
+    const program = run.program.text.toLowerCase();
+    if (program === 'teamrig')
+        return writesRecord(run);
+    if (program !== 'git')
+        return SEARCHERS.has(program) || (LISTERS.has(program) && program !== 'find');
+    const words = run.args.map((arg) => (isKnownWord(arg, run.dialect) ? arg.text : ''));
+    const at = optionsEnd(words, 0, GIT_SEARCH_OPTIONS, false);
+    return GIT_SEARCHES.has(words[at] ?? '') && !(words[at] === 'grep' && opensFiles(run.args.slice(at + 1)));
+}
+/**
+ * True when a word among the `args` of a `git grep` may be the option that starts a program; `-O$P` does whatever `$P`
+ * holds. A `--` ends the options only where it is no value of the option before it (`-e --`), so words after one count too.
+ */
+function opensFiles(args) {
+    return args.some((arg) => GREP_OPENS.test(arg.text));
+}
+/**
+ * True when the line may change what a bare program name starts in its own shell: a command of `RENAMERS`, a script
+ * file PowerShell or cmd runs in that shell, or anything but a search or listing given an item of the alias or function
+ * drive. A script with a shell of its own (`bash x.sh`) renames nothing here.
+ */
+function renamesPrograms(command, runs) {
+    return (runs.shellScripts.length > 0 ||
+        NAME_DRIVE_VARIABLE.test(command) ||
+        runs.moves.some((words) => words.some((word) => NAME_DRIVE.test(word.text))) ||
+        runs.programs.some((run) => RENAMERS.has(run.name) || (run.dialect === 'powershell' && !namesOnly(run) && run.args.some((arg) => NAME_DRIVE.test(arg.text)))));
+}
+/**
+ * True when the line's parsed words ask teamrig's git credential helper for a key. A run that only names the helper
+ * (`namesOnly`) passes while nothing on the line can change what its program word starts: no program renamed
+ * (`renamesPrograms`), no change of where programs are looked up, and no command or shell the walker cannot read, a
+ * function's body among them.
+ */
+function helperCalled(command, runs) {
+    const certain = runs.opaque.length === 0 &&
+        runs.fedShells.length === 0 &&
+        runs.foreignShells.length === 0 &&
+        !LOOKUP_VARIABLES.some((name) => changesVariable(runs, name)) &&
+        !renamesPrograms(command, runs);
+    return asksCredentialHelper(runs, (run) => certain && namesOnly(run));
 }
 /**
  * True when the line only writes text (`writesTextOnly`) and runs no code another way, held to the same terms as
@@ -261,7 +338,7 @@ export function scriptCredentialFindings(text, script) {
 export function credentialReadFindings(command, runs, start) {
     const lines = runs.programs.map((run) => [run.name, ...run.args.map((arg) => arg.text)].join(' '));
     const byRun = STORE_COMMANDS.filter(({ pattern }) => lines.some((line) => pattern.test(line)));
-    const named = STORE_TEXTS.filter(({ pattern }) => pattern.test(command));
+    const named = STORE_TEXTS.filter(({ label, pattern }) => pattern.test(command) || (label === HELPER_READ && helperCalled(command, runs)));
     const onlyText = named.some(({ name, api }) => name === true || api === true) && onlyTextWrites(runs);
     // Asked only when a credential name is on the line, as the work-tree check starts git.
     const onlySearches = !onlyText && named.some(({ name }) => name === true) && onlyRepoSearches(runs, start);

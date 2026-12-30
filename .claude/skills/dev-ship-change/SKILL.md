@@ -40,10 +40,13 @@ own on top of it.
    private-data scrub and refuse a finding (its file and line named) before the approval or anything is posted. The
    `## Reach` line starts with `plugin`, `contributors`, `dev-only (<why>)` or `team`, and a dev-only change
    of `tools/` or a dev skill adds `Plugin carrier: #<n>` or `Plugin carrier: none: <why>`; `ship.ts merge` and
-   `ship.ts pr` refuse any other, the same way. The repository is public: a security fix's branch name, commits, pull request text, comments and test names
+   `ship.ts pr` refuse any other, the same way. The repository is public: a security fix's branch name, commits, description, comments and test names
    describe the hardening, never how to get past the old code, nor the private report or review by its id
    ([SECURITY.md](../../../SECURITY.md)). It is rebase-merged once every check passes on its head, and the branch is
    deleted.
+
+A change that touches session start, hooks, restore, reopen, the queue or pane registration asks for its approval with
+the three proofs of the [intake skill](../dev-github-intake/SKILL.md#a-change-to-how-sessions-live).
 
 ## Traps
 

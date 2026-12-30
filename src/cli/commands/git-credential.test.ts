@@ -86,6 +86,7 @@ describe('teamrig git-credential', () => {
       ['a second helper', { settings: settingsOf(...WIRED, ['local', 'credential.helper', 'cache']) }, /2 credential helpers/u],
       ['TLS off in config', { settings: settingsOf(...WIRED, ['global', 'http.sslverify', 'false']) }, /TLS check/u],
       ['TLS off in the environment', { settings: settingsOf(...WIRED), env: { GIT_SSL_NO_VERIFY: '' } }, /GIT_SSL_NO_VERIFY is set/u],
+      ['a trace in the environment', { settings: settingsOf(...WIRED), env: { GIT_TRACE_CURL: '1' } }, /GIT_TRACE_CURL is set/u],
       ['settings no one can read', { settings: undefined }, /could not be read/u],
     ];
     for (const [name, git, why] of cases) {

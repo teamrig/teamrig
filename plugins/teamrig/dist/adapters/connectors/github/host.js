@@ -1,5 +1,5 @@
 import { exitText, isLogin, isRecord, LABEL_FILE, MAX_COMMENT, outsideText, parseLabelFile, plainLine, targetText, withoutStampFooter, withStampFooter, } from "../../../plugin-api/index.js";
-import { assigneeReadArgs, blockedByAddArgs, commentEditCall, commentReadArgs, subIssueRemoveArgs, commentsReadArgs, isCommentIdText, fieldValueSetArgs, pullFilesArgs, issueAssignArgs, issueAssigneeReadArgs, issueUnassignArgs, issueBodyCall, issueCloseArgs, issueReopenArgs, issueCommentCall, issueCreateCall, issueLabelAddArgs, issueLabelRemoveArgs, issueReadArgs, issueSearchArgs, searchTerms, widensSearch, issueTypeSetArgs, jobLogArgs, pullApproveArgs, pullEnqueueArgs, pullMergeArgs, pullReadArgs, pullStandArgs, reviewListArgs, BASE_BRANCH, commitReadArgs, pullCompareArgs, runReadArgs, runRerunArgs, labelReadArgs, labelCreateArgs, labelFileReadArgs, subIssueAddArgs, PULL_FILES_PAGE, WATCH_PATHS, watchProbeArgs, userReadArgs, viewerReadArgs, isRepoName, repoReadArgs, COMMENTS_PAGE, } from "./gh.js";
+import { assigneeReadArgs, blockedByAddArgs, commentEditCall, commentReadArgs, subIssueRemoveArgs, commentsReadArgs, isCommentIdText, fieldValueSetArgs, pullFilesArgs, issueAssignArgs, issueAssigneeReadArgs, issueUnassignArgs, issueBodyCall, issueCloseArgs, issueReopenArgs, issueCommentCall, issueCreateCall, issueLabelAddArgs, issueLabelRemoveArgs, issueReadArgs, issueSearchArgs, searchTerms, widensSearch, issueTypeSetArgs, jobLogArgs, jobReadArgs, pullApproveArgs, pullEnqueueArgs, pullMergeArgs, pullReadArgs, pullStandArgs, reviewListArgs, BASE_BRANCH, commitReadArgs, pullCompareArgs, runReadArgs, runRerunArgs, labelReadArgs, labelCreateArgs, labelFileReadArgs, subIssueAddArgs, PULL_FILES_PAGE, WATCH_PATHS, watchProbeArgs, userReadArgs, viewerReadArgs, isRepoName, repoReadArgs, COMMENTS_PAGE, } from "./gh.js";
 import { probeAnswerOf } from "./probe.js";
 import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, latestIssues, listIssues, PULL_PATH_MAX, readCommentsIn, readPullFilesIn, runRead, startFailureText, threadCommentsIn, unreachableText } from "./issues.js";
 import { readFields } from "./fields.js";
@@ -14,10 +14,12 @@ import { transferThrough } from "./transfer.js";
 import { COMMIT_FILES_MAX, COMPARE_COMMITS_MAX, commitIn, compareIn } from "./pull-work.js";
 import { listPulls, PULL_LIMIT } from "./pulls.js";
 import { PULL_PAGE_SIZE } from "./queries.js";
-import { rerunRefusal, runStateOf } from "./run-state.js";
+import { isUntakenJob, rerunRefusal, runStateOf } from "./run-state.js";
 import { NoAccessError } from "./tokens.js";
 /** A failed job's log read, as a failure line words it: the Actions permission lets a token read it. */
 const JOB_LOG_READ = { noun: 'failed job logs', permission: 'Actions', command: 'gh run view' };
+/** A cancelled job's read before its log, as a failure line words it: the Actions permission lets a token read it. */
+const JOB_READ = { noun: 'CI jobs', permission: 'Actions', command: 'gh api' };
 /** gh's refusal of a job's log before its run has ended, even when the job itself has (T5091). */
 const RUN_IN_PROGRESS = /\b(?:run|job) \d+ is still in progress\b/;
 /** A CI run's read before its re-run, as a failure line words it: the Actions permission lets a token read it. */
@@ -117,12 +119,19 @@ export class GitHubIssueHost {
     }
     /**
      * The end of one failed job's log (job-log.ts), as the owner's saved token reads it; each line and
-     * a failure's reason have any secret shape redacted.
+     * a failure's reason have any secret shape redacted. A `cancelled` job is read first, as gh holds back the log of a
+     * run still going but not the job itself: one that ran no step is `untaken`, and any other answer goes on to the log.
      */
-    async jobLog(repo, jobId) {
+    async jobLog(repo, jobId, cancelled = false) {
         const access = await this.tokens.accessFor(repo);
         if (access instanceof NoAccessError) {
             return { kind: 'failed', reason: access.message };
+        }
+        if (cancelled) {
+            const job = await runRead(this.gh, access, repo, jobReadArgs(repo, jobId), JOB_READ);
+            if (job.kind !== 'failed' && isUntakenJob(job.stdout)) {
+                return { kind: 'untaken' };
+            }
         }
         const run = await runRead(this.gh, access, repo, jobLogArgs(repo, jobId), JOB_LOG_READ);
         if (run.kind === 'failed') {

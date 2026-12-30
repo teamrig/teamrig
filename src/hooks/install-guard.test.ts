@@ -425,6 +425,7 @@ describe('installGuardReply: shell lines', () => {
       "bash -c 'cd ~/.teamrig/teams && echo 0.0.1 > ../current'",
       'bash -c \'echo 0.0.1 > ~/.teamrig/cu""rrent\'',
       "bash -c \"sh -c 'rm -rf ~/.codex'\"",
+      "xargs -I{} sh -c 'cd ~/.teamrig/teams && echo {} > ../current'",
       "eval 'cd ~/.teamrig' && rm -rf current",
       'bash <<EOF\nrm -rf ~/.teamrig\nEOF',
     ];

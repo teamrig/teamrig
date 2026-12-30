@@ -57,7 +57,7 @@ import { keptRulesAboveOf, readTeamRules } from "../team-rules.js";
 import { loadTree } from "../tree.js";
 import { inboxDepsOf } from "../inbox-deps.js";
 import { bindAfterClear, bindHintOnce, bindNamedTab, bindTab, inboxLinesFor, readTitle, titleAtPrompt, titleAtStart } from "./hook-bind.js";
-import { helperGateReply, promptBudgetLine, stopBudgetLines } from "./hook-budget.js";
+import { helperGateReply, promptBudgetLine, repeatBudgetLines, stopBudgetLines } from "./hook-budget.js";
 import { ensureWatch } from "./issue-watch.js";
 import { turnEndIdlePass } from "./hook-turn-end-pass.js";
 import { leaderDigestText } from "./hook-leader-digest.js";
@@ -695,9 +695,10 @@ async function refreshStartOf(runtime, kit, config, roster, start) {
  * The note's lines after the handover pointer, for a refresh just taken from `state`: what the old session left to
  * carry, the inbox lines it read after its handover was written, and the draft case records its handover's decisions
  * became. A late take (`refresh/late-take.ts`) gives the same lines when this hook ran out of time (#2999). Says, never
- * throws, what it cannot read.
+ * throws, what it cannot read. Every take comes through here, so the budget's lines to the model are made due again too.
  */
 export async function refreshNoteLinesOf(runtime, kit, config, store, id, state, start) {
+    await repeatBudgetLines(runtime, kit, id);
     const carried = state?.phase === 'ready' && state.transcript !== null
         ? await carriedLinesOf(runtime, store, id, state.transcript, start, teamZone(config, runtime))
         : [await carryRecordAt(runtime, store, id, start)].filter((line) => line !== undefined);
@@ -786,7 +787,7 @@ async function refreshDecisionOf(runtime, scope, event) {
         return { kind: 'none' };
     }
     const decision = looked !== undefined && decided.kind === 'notice' && decided.restart && target !== undefined
-        ? await restartOrPark(runtime, store, { team: kit.paths.team, id, context, target, lookup: looked }, decided, { paths: kit.paths, config })
+        ? await restartOrPark(runtime, store, { team: kit.paths.team, id, context, target, lookup: looked }, decided, scope)
         : decided;
     switch (decision.kind) {
         case 'write':

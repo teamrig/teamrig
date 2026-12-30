@@ -220,7 +220,8 @@ export function parseParkedRestart(text) {
     }
     const at = stringField(record, 'at');
     const tab = restartTabOf(record);
-    return at === undefined || tab === undefined ? undefined : { at, ...tab };
+    const heldAt = stringField(record, 'heldAt');
+    return at === undefined || tab === undefined ? undefined : { at, ...tab, ...(heldAt === undefined ? {} : { heldAt }) };
 }
 export function formatParkedRestart(parked) {
     return toJsonlLine(legacyHostSessionRecord({ [VERSION_FIELD]: REFRESH_FORMAT, ...parked }, 'claudeSession'));

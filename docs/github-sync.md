@@ -340,7 +340,9 @@ Each run also reads every open pull request of each repository, and those change
 compares them with what that run kept. The news is a pull request opened, merged or closed unmerged, or one that
 starts to conflict with its base, to fail its checks, or gets approved or changes requested, and, with
 `github.activity` on (the default), one whose checks pass after failing or running. Each is told once, never again
-while it lasts; the first run on a repository only notes what is there.
+while it lasts; the first run on a repository only notes what is there. Failing checks are told once per head commit and
+failed job, though the checks read pending in between: a new commit that fails is told again, and so is a re-run that
+fails again.
 
 - It goes to the owner of the task the pull request's branch names (`t42-login` names T42) when one of the team's
   own authors pushed that branch to the repository itself: the repository's owner, or a login in `owners`. A
@@ -386,6 +388,9 @@ while it lasts; the first run on a repository only notes what is there.
 - GitHub gives a failed job's log only once its whole run has ended. Until then the file and the line say so, and each
   later automatic run tries again while the checks still fail. Once every log is read, a second line,
   `log of its failing checks is out`, names the jobs that failed by then, and wakes the session as the first did.
+- Checks that fail only because GitHub cancelled a job before any step of it ran (no runner took it, for one), and a
+  summary job that failed after it, say nothing of the change: the line says so, names the jobs and
+  `teamrig ci rerun`, and wakes no one. A job of the same commit that really fails later is told and wakes as usual.
 - A run by hand prints the news as `PULL NEWS <session>` lines and keeps nothing, so the automatic run still tells it.
 - A repository whose pull requests cannot be read gets a `FAILED <repo> pull requests:` line; its issues still sync,
   and what was last read of its pull requests is kept, so nothing is missed once it reads again.
@@ -873,7 +878,8 @@ again.
 
 - **Read-only sync.** The sync runs only the issue queries and the pull request queries teamrig ships, word for word,
   through `gh api graphql`, the read of one failed CI job's log
-  (`gh run view --job <id> --log-failed --repo <owner>/<name>`, exactly those arguments), and the mention scan's
+  (`gh run view --job <id> --log-failed --repo <owner>/<name>`, exactly those arguments), the read of one cancelled
+  CI job (`repos/<owner>/<name>/actions/jobs/<id>`), and the mention scan's
   GET pages (`repos/<owner>/<name>/issues/comments`, `.../pulls/comments` and `.../issues`, each with only its
   `since`, sort, `per_page=100` and page, and `.../pulls/<number>/reviews?per_page=100`), so a token with
   **Issues: Read-only**, **Pull requests: Read-only** and **Actions: Read-only** is all it needs. Of an issue's newest
@@ -911,6 +917,8 @@ again.
 - **Never on disk in the clear.** The token lives in the system's credential store, encrypted under your login. It
   is never in the team config, a command line, a log or teamrig's output: teamrig hands it to `gh` as `GH_TOKEN` for
   that one run.
+- **Your environment does not steer it.** The sync's `gh` runs always go to github.com on the saved token: a `GH_HOST`,
+  `GH_CONFIG_DIR`, `GITHUB_TOKEN` or enterprise token in the session's environment is dropped for them.
 - **Same trust as the `gh` login.** Any program running as you can read your credential store, just as it can use
   your `gh` login. Keep each token to the repositories the team syncs.
 - **Sessions write through teamrig, not raw `gh`.** On a repository in `github.repos`, a session's raw `gh` call only

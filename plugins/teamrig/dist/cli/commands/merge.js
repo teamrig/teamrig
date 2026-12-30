@@ -3,7 +3,6 @@ import { LeadTree } from "../../config/lead-tree.js";
 import { teamRequestsOf } from "../../delivery/line-requests.js";
 import { burstRushOf } from "../../delivery/line-rush.js";
 import { deliveryPlaces, detachedDirOf, detachedLogOf, teamPlace } from "../../delivery/places.js";
-import { errorMessage } from "../../core/guards.js";
 import { SecretScanner } from "../../core/secrets.js";
 import { GateHolds } from "../../merge/gate-holds.js";
 import { mergeBranch } from "../../merge/merge.js";
@@ -17,11 +16,11 @@ import { callerOf } from "../inputs.js";
 import { openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone } from "../kit.js";
 import { ownerProofReader, teamProofState } from "../owner-proof-act.js";
 import { refuseUnderParentLock } from "../parent-lock.js";
-import { EXIT, RefusedError } from "../runtime.js";
+import { EXIT, RefusedError, WithdrawnError } from "../runtime.js";
 import { hiddenVariablesOf } from "../secret-env.js";
 import { credentialFreeHooks } from "../../deploy/hooks.js";
 import { stoppableHooks, stoppableLock, stoppableSleep, stoppableSteps, stoppedWhileWaiting, unlessStopped, watchStarters } from "../stoppable.js";
-import { arrivedAtOf, claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, startDetached, startedOnTurn, UNREPORTED, unwatched } from "./detached-run.js";
+import { arrivedAtOf, claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, reportError, startDetached, startedOnTurn, UNREPORTED, unwatched } from "./detached-run.js";
 import { MERGE_SWITCHES } from "./merge-args.js";
 /**
  * `teamrig merge [--keep-remote] [--no-delete-local]`: merges the branch checked out in the current folder into origin's
@@ -132,13 +131,15 @@ export async function merge(args, runtime) {
                 return await lastLine(runtime, reporting, `FAILED ${end.reason}`, EXIT.failed);
             case 'refused':
                 throw new RefusedError(end.reason);
+            case 'withdrawn':
+                throw new WithdrawnError(end.reason);
             case 'waiting':
                 return await lastLine(runtime, reporting, `WAITING ${end.reason}`, EXIT.waiting);
         }
     }
     catch (error) {
         // A merge refused, or one that broke, ends with no last line of its own; a detached run's session hears why.
-        await reporting.ended(error instanceof RefusedError ? `REFUSED ${error.message}` : `FAILED ${errorMessage(error)}`);
+        await reportError(reporting, error);
         throw error;
     }
     finally {

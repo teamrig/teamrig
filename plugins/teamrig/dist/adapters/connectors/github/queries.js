@@ -133,8 +133,10 @@ export const CHECK_CONTEXTS = 20;
 export const CLOSING_REFS = 5;
 /**
  * What both pull request reads get of one: no body and no comment text, only what tells a monitor that something
- * happened to it, and who opened it from where (`isCrossRepository`: a fork). Each check run of its last commit
- * gives its name, how it ended and its id (an Actions job's id), so a failed one's log can be read (pulls.ts). The
+ * happened to it, and who opened it from where (`isCrossRepository`: a fork). Its last commit gives its sha, so a
+ * failure is told once for it (sync/pull-news.ts), and each check run of that commit gives its name, how it ended and
+ * its id (an Actions job's id), so a failed one's log can be read (pulls.ts). When each ran, a status context's state
+ * and whether the list was cut tell a head whose only failures are cancelled jobs (pulls.ts cancelledOnlyOf). The
  * issues it closes once merged route its news to the tasks holding them, whatever its branch is named. With `posts`
  * (the open read only: the changed read also pages merged and closed ones, which never become threads), its newest
  * comments and reviews give only when and by whom, so the response clock sees who spoke last (clock.ts).
@@ -150,7 +152,7 @@ function pullNode(posts) {
         author { __typename login }${postFields}
         headRefName isCrossRepository mergeable reviewDecision
         closingIssuesReferences(first: ${CLOSING_REFS}) { nodes { number repository { nameWithOwner } } }
-        commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: ${CHECK_CONTEXTS}) { nodes { __typename ... on CheckRun { name conclusion databaseId } } } } } } }
+        commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: ${CHECK_CONTEXTS}) { pageInfo { hasNextPage } nodes { __typename ... on CheckRun { name conclusion databaseId startedAt completedAt } ... on StatusContext { state } } } } } } }
       }`;
 }
 /**

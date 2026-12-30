@@ -2,7 +2,7 @@ import { dirname } from 'node:path';
 import { ENV } from "../../core/home.js";
 import { SecretScanner } from "../../core/secrets.js";
 import { KIT_VERSION } from "../../core/version.js";
-import { formatWatchLease, idleDone, leaseHeld, LIFETIME_MS, leaseOutdated, lifetimeDone, parseWatchLease, readDue, } from "../../sync/watch.js";
+import { BEAT_MS, BEAT_WORK_MAX_MS, formatWatchLease, idleDone, leaseHeld, LIFETIME_MS, leaseOutdated, lifetimeDone, parseWatchLease, readDue, } from "../../sync/watch.js";
 import { GITHUB_REPOS_HOST } from "../../issues/host.js";
 import { SessionRecordStore } from "../../sessions/record.js";
 import { noPositionals } from "../args.js";
@@ -160,9 +160,10 @@ async function watchLoop(runtime, startedAt) {
         if (idleDone(idleSince, now)) {
             return 'no session of the team ran for 10 minutes; the next one starts the watch again';
         }
-        const { round, pending } = await probeRound(runtime, config, kit.paths.team, marks);
+        const renew = () => beat(runtime, kit, config);
+        const { round, pending } = await whileBeating(runtime, renew, () => probeRound(runtime, config, kit.paths.team, marks));
         if (readDue(last, round, now)) {
-            const code = await issueSync(AUTO_SYNC, runtime);
+            const code = await whileBeating(runtime, renew, () => issueSync(AUTO_SYNC, runtime));
             last = { at: now, ok: code !== EXIT.failed };
             if (last.ok) {
                 pending.forEach((seen, repo) => marks.set(repo, seen));
@@ -172,6 +173,31 @@ async function watchLoop(runtime, startedAt) {
             }
         }
         await runtime.sleep(config.github.probeSeconds * 1000);
+    }
+}
+/**
+ * Runs `work` while the lease's beat is renewed every BEAT_MS, for BEAT_WORK_MAX_MS at most, one renewal at a time. A renewal that fails (another
+ * session's hook held the lock) is dropped: the next tick tries again, and the round's own beat after the work says
+ * whether the lease is still this watch's.
+ */
+async function whileBeating(runtime, renew, work) {
+    let renewing;
+    const settled = () => {
+        renewing = undefined;
+    };
+    const startedAt = runtime.clock.now();
+    const stop = runtime.every(BEAT_MS, () => {
+        if (runtime.clock.now() - startedAt < BEAT_WORK_MAX_MS) {
+            renewing ??= renew().then(settled, settled);
+        }
+    });
+    try {
+        return await work();
+    }
+    finally {
+        stop();
+        // A renewal still writing would put the lease back after the watch ended and removed it.
+        await renewing;
     }
 }
 /** Renews the lease's beat while it is still this process's; false once another watch took it. */

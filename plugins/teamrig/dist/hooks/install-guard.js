@@ -388,6 +388,9 @@ function nestedRun(command, launched, dialect, held) {
     if (launched.kind === 'script') {
         return launched;
     }
+    if (launched.kind === 'opaque' && launched.template !== undefined) {
+        return launched.template;
+    }
     const [first] = held;
     if (first === undefined) {
         return undefined;

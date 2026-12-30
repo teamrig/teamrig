@@ -1,7 +1,7 @@
 import { posix, win32 } from 'node:path';
 import type { LineRuns } from '../package-guard/programs.ts';
 import { Location } from '../push-guard/location.ts';
-import { isStaticWord, parseShell, type Redirection, type ShellDialect, type ShellWord } from '../push-guard/tokenizer.ts';
+import { isKnownWord, parseShell, type Redirection, type ShellDialect, type ShellWord } from '../push-guard/tokenizer.ts';
 import { aliasFormOf, nativePathOf, samePathKey } from './path-spelling.ts';
 import { recordWordsOfLine } from './record-prose.ts';
 
@@ -132,11 +132,6 @@ function spellingsIn(text: string, asWord: boolean): Spelling[] {
   });
 }
 
-/** True when the word's text is its value: bash's quotes and expansions read, any other shell's only known part. */
-function isPlain(word: ShellWord, dialect: ShellDialect): boolean {
-  return dialect === 'bash' ? isStaticWord(word) : !word.dynamic;
-}
-
 /** The words a command writes: its own, what it reads on stdin, and the files it redirects. */
 function wordsOf(words: readonly ShellWord[], stdin: ShellWord | undefined, redirections: readonly Redirection[]): ShellWord[] {
   const targets = redirections.flatMap((redirection) => (redirection.target === undefined ? [] : [redirection.target]));
@@ -167,7 +162,7 @@ function plainWordsOf(line: TeamConfigLine, env: TeamConfigLineEnv): ShellWord[]
     ...runs.programs.map((run) => [wordsOf([run.program, ...run.args], run.stdin, run.redirections), run.dialect] as const),
     ...runs.bare.map((bare) => [wordsOf(bare.words, undefined, bare.redirections), bare.dialect] as const),
   ];
-  return written.every(([words, dialect]) => words.every((word) => isPlain(word, dialect))) ? written.flatMap(([words]) => words) : undefined;
+  return written.every(([words, dialect]) => words.every((word) => isKnownWord(word, dialect))) ? written.flatMap(([words]) => words) : undefined;
 }
 
 /** True when a spelling may name a team config from the folder the line runs in. */

@@ -66,7 +66,7 @@ import { runTreeIdlePasses } from './hook-tree-idle-pass.ts';
 import { sessionFoldersOf } from './setup.ts';
 import { readHookInput, readModRequest, type HookOrigin } from './hook-input.ts';
 import { wakeScopeOf, type WakeScope, type WakeTarget } from './hook-wake-scope.ts';
-import { armParkedRestart, parkedHere, rearmDeadRestart, type RearmScope } from './hook-restart.ts';
+import { armParkedRestart, lookAtHeldRestart, parkedHere, rearmDeadRestart, type HeldLook, type RearmScope } from './hook-restart.ts';
 import { agedLogOf } from '../aged-logs.ts';
 import { fileLockOf } from '../file-locks.ts';
 import { dayStartFor } from '../day-schedule.ts';
@@ -446,12 +446,19 @@ async function tabRateLimitsOf(runtime: CliRuntime, scope: WakeTarget): Promise<
   return (text === undefined ? undefined : parseSnapshot(text))?.rateLimits ?? null;
 }
 
+/** The restart parked for the checking tab: how to arm it, and to look whether a hold on its work is over. */
+interface ParkedHere {
+  readonly arm: () => Promise<boolean>;
+  readonly look: () => Promise<HeldLook>;
+}
+
 /**
  * Decides under the session's wake lock, so two tabs of one session never wake it twice. Urgent lines due wake it
  * with any work due as well; the asks a wake takes, and spent ones (damaged, or timed with their line seen), are
- * removed under the lock. A timed ask stays until its time. With a restart held back for work in this tab (`fresh`
- * arms it), a wake starts the session fresh instead: nothing is recorded as woken and no ask taken, so the work wakes
- * the fresh session (T1383); a restart that cannot start lets the wake go ahead.
+ * removed under the lock. A timed ask stays until its time. With a restart held back for work in this tab
+ * (`parked`), a wake starts the session fresh instead: nothing is recorded as woken and no ask taken, so the work wakes
+ * the fresh session (T1383); a restart that cannot start lets the wake go ahead. With nothing to wake for, one held
+ * back by the session's rest starts it fresh once that ends (T8399).
  *
  * A tab stuck on an expired login is checked first: its retry claims the login marker and comes before all else,
  * since it sends on a turn that was already running, with nothing written to the wake state and no ask taken, so
@@ -465,7 +472,7 @@ async function decide(
   runtime: CliRuntime,
   scope: WakeTarget,
   store: WakeStore,
-  fresh: (() => Promise<boolean>) | undefined,
+  parked: ParkedHere | undefined,
   login: LoginScope,
 ): Promise<CheckVerdict> {
   const { config, kit, id, tab } = scope;
@@ -519,7 +526,7 @@ async function decide(
       pileUp: pileUpOf(config.wake),
     });
     const handed = decision.verdict.kind === 'wake' || asked.kind === 'wake';
-    const started = handed && fresh !== undefined && (await fresh());
+    const started = handed && parked !== undefined && (await parked.arm());
     await asks.remove(id, asked.kind === 'wake' && !started ? found.taken : found.spent);
     if (started) {
       return { kind: 'fresh' };
@@ -529,7 +536,7 @@ async function decide(
       return { kind: 'handed', tasks: decision.verdict.kind === 'wake' ? decision.verdict.tasks : [], asks: asked.kind === 'wake' ? asked.asks : [] };
     }
     const day = await momentsOf(runtime, scope, login, tasks, elsewhere, decision.state, now);
-    if (day.verdict.kind === 'wake' && fresh !== undefined && (await fresh())) {
+    if (day.verdict.kind === 'wake' && parked !== undefined && (await parked.arm())) {
       return { kind: 'fresh' };
     }
     if (day.verdict.kind === 'wake') {
@@ -537,7 +544,7 @@ async function decide(
       return { kind: 'moments', moments: day.verdict.moments, tasks: day.verdict.tasks, lastTurnAt: day.lastTurnAt };
     }
     const poke = await pokeOf(runtime, scope, tasks, elsewhere, day.state, now);
-    if (poke.kind === 'poke' && fresh !== undefined && (await fresh())) {
+    if (poke.kind === 'poke' && parked !== undefined && (await parked.arm())) {
       await store.write(id, day.state);
       return { kind: 'fresh' };
     }
@@ -545,12 +552,17 @@ async function decide(
     if (poke.kind === 'poke') {
       return poke;
     }
+    const look = await parked?.look();
+    if (look?.kind === 'over' && (await parked?.arm()) === true) {
+      return { kind: 'fresh' };
+    }
     const handedAt = decision.verdict.kind === 'later' ? decision.verdict.at : undefined;
     const askedAt = asked.kind === 'later' ? asked.at : undefined;
     const retryAt = retry.kind === 'later' ? retry.at : undefined;
     const apiAt = api.kind === 'later' ? api.at : undefined;
     const pokeAt = poke.kind === 'later' ? poke.at : undefined;
-    const recheckAt = earliest(handedAt, askedAt, day.verdict.kind === 'later' ? day.verdict.at : undefined, day.next, retryAt, apiAt, pokeAt);
+    const lookAt = look?.kind === 'later' ? look.at : undefined;
+    const recheckAt = earliest(handedAt, askedAt, day.verdict.kind === 'later' ? day.verdict.at : undefined, day.next, retryAt, apiAt, pokeAt, lookAt);
     const watch = new Set([...(retry.kind === 'none' ? [] : loginWatchOf(login)), ...day.watch]);
     return { kind: 'wait', recheckAt, watch: [...watch] };
   });
@@ -621,13 +633,19 @@ export async function wakeAnswerOf(runtime: CliRuntime, scope: WakeTarget, cwd: 
     return waitAnswer(scope, runtime.clock.now() + RESTART_RECHECK_MS);
   }
   const through = hold.kind === 'through' ? hold.at : undefined;
-  const parked = await parkedHere(restarts, rearm);
-  const fresh = parked === undefined ? undefined : (): Promise<boolean> => armParkedRestart(runtime, restarts, rearm, parked);
+  const record = await parkedHere(restarts, rearm);
+  const parked: ParkedHere | undefined =
+    record === undefined
+      ? undefined
+      : {
+          arm: () => armParkedRestart(runtime, restarts, rearm, record),
+          look: () => lookAtHeldRestart(runtime, restarts, { kit, config, roster: scope.roster, id }, record),
+        };
   const store = new WakeStore(runtime.files, kit.paths.wake);
   const login = loginScopeOf(runtime, kit.paths.kitHome);
   let verdict: CheckVerdict;
   try {
-    verdict = await decide(runtime, scope, store, fresh, login);
+    verdict = await decide(runtime, scope, store, parked, login);
   } catch (error) {
     if (error instanceof LockBusyError) {
       return waitAnswer(scope, runtime.clock.now());

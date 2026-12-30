@@ -181,6 +181,7 @@ describe('teamrig pr approve and pr merge (T4817)', () => {
     { name: "a merge's head checks are pending", kit: () => landingKit(), spec: { checks: 'PENDING' }, args: ['pr', 'merge', 'acme/web#12', '--head', HEAD], reason: /its head's checks are pending: a merge needs them all passed/u },
     { name: "a merge's head has no checks", kit: () => landingKit(), spec: { checks: null }, args: ['pr', 'merge', 'acme/web#12', '--head', HEAD], reason: /its head has no checks: a merge needs them run and passed/u },
     { name: "a merge's head has a null rollup and a failed check run", kit: () => landingKit(), spec: { checks: null, suites: [['COMPLETED:SUCCESS', 'COMPLETED:FAILURE']] }, args: ['pr', 'merge', 'acme/web#12', '--head', HEAD], reason: /its head's checks are failing: a merge needs them all passed/u },
+    { name: "a merge's passed checks are of another commit than the head (T4977)", kit: () => landingKit(), spec: { checksHead: 'd'.repeat(40) }, args: ['pr', 'merge', 'acme/web#12', '--head', HEAD], reason: /the checks the code host gave are of commit d{9}, not its head a{9}: a merge needs the head's own/u },
     { name: '--head is no sha', kit: () => landingKit(), args: ['pr', 'merge', 'acme/web#12', '--head', 'main'], reason: /--head main is no full commit sha/u },
     { name: '--head is a short sha', kit: () => landingKit(), args: ['pr', 'merge', 'acme/web#12', '--head', STAND_HEAD.slice(0, 12)], reason: /--head a{12} is no full commit sha: give the head the approval names, all 40 hex digits/u },
   ];
@@ -234,6 +235,14 @@ describe('teamrig pr approve and pr merge (T4817)', () => {
       const result = await (await landingKit()).run(['pr', 'merge', 'acme/web#12', '--head', HEAD], { ...AS_ALPHA, gh });
       assert.equal(result.code, EXIT.refused, [...result.stdout, ...result.stderr].join('\n'));
       assert.match(result.stdout.join('\n'), /its head's checks are pending/u);
+      assert.deepEqual(writes(gh), []);
+    });
+
+    it("refuses, writing nothing, a merge whose passed checks are still the approved head's, not the live head's (T4977)", async () => {
+      const gh = rebased([ONE_REBASED, TWO_REBASED], { checksHead: HEAD });
+      const result = await (await landingKit()).run(['pr', 'merge', 'acme/web#12', '--head', HEAD], { ...AS_ALPHA, gh });
+      assert.equal(result.code, EXIT.refused, [...result.stdout, ...result.stderr].join('\n'));
+      assert.match(result.stdout.join('\n'), /the checks the code host gave are of commit a{9}, not its head c{9}/u);
       assert.deepEqual(writes(gh), []);
     });
 

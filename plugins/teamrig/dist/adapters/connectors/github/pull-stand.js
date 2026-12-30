@@ -12,7 +12,8 @@ const STATE_OF = new Map([
  * shape makes the answer unreadable, so a landing never acts on half a read. GitHub's `mergeable` is MERGEABLE,
  * CONFLICTING or UNKNOWN while it still works it out; only CONFLICTING counts as conflicts, as GitHub's own gate
  * refuses the rest. `checks` is the head's check rollup, which `pr merge` holds to passing itself, since an admin
- * token may bypass the branch's rules (T4958 C3).
+ * token may bypass the branch's rules (T4958 C3); `checksHead` is the commit it belongs to, which GitHub reads apart
+ * from `headRefOid` (T4977).
  */
 export function pullStandIn(stdout) {
     let parsed;
@@ -40,10 +41,10 @@ export function pullStandIn(stdout) {
     }
     const { id, state, isDraft, headRefOid, baseRefName, mergeable, mergeQueueEntry, commits } = pullRequest;
     const pullState = typeof state === 'string' ? STATE_OF.get(state) : undefined;
-    const checks = headChecksOf(commits);
+    const last = lastCommitChecks(commits);
     if (typeof id !== 'string' ||
         pullState === undefined ||
-        checks === undefined ||
+        last === undefined ||
         typeof isDraft !== 'boolean' ||
         typeof headRefOid !== 'string' ||
         typeof baseRefName !== 'string' ||
@@ -63,21 +64,28 @@ export function pullStandIn(stdout) {
             mergeQueue: mergeQueue !== null,
             queued: isRecord(mergeQueueEntry),
             conflicts: mergeable === 'CONFLICTING',
-            checks,
+            checks: last.checks,
+            checksHead: last.oid,
         },
     };
 }
-/**
- * The head's checks from `commits(last:1)`: its statusCheckRollup's state; when GitHub answers the rollup null, its
- * check runs (checkRunsChecks). undefined when the part is off its shape or names a state GitHub does not send.
- */
-function headChecksOf(commits) {
+/** The commit `commits(last:1)` names and its checks; undefined when it names none or its checks are unreadable. */
+function lastCommitChecks(commits) {
     const nodes = isRecord(commits) ? commits['nodes'] : undefined;
     const last = Array.isArray(nodes) ? nodes.at(-1) : undefined;
     const commit = isRecord(last) ? last['commit'] : undefined;
     if (!isRecord(commit)) {
         return undefined;
     }
+    const { oid } = commit;
+    const checks = commitChecks(commit);
+    return typeof oid === 'string' && checks !== undefined ? { oid, checks } : undefined;
+}
+/**
+ * One commit's checks: its statusCheckRollup's state; when GitHub answers the rollup null, its check runs
+ * (checkRunsChecks). undefined when the part is off its shape or names a state GitHub does not send.
+ */
+function commitChecks(commit) {
     const rollup = commit['statusCheckRollup'];
     if (rollup === null) {
         return checkRunsChecks(commit['checkSuites']);

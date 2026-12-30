@@ -17,6 +17,9 @@ import { protectedPushRefusal } from './protected-refs.ts';
  * `local-ci/short/`, which only another short proof reads.
  */
 
+/** Hands on each finished test's result at once, so the silence limit bounds one test, not its whole file (T8296). */
+const FINISHED_TEST_OUTPUT = new URL('./finished-test-output.ts', import.meta.url).href;
+
 /** One check: a CI job or step, as a command run from the repo root. */
 export interface LocalCheck {
   /** What it prints; CI's job name where the job is one check. */
@@ -38,8 +41,8 @@ export interface LocalCheck {
    */
   readonly needs?: readonly string[];
   /**
-   * Spec files, each added to `argv` in a run of its own, so one that hangs is ended at its own limit and named while the
-   * others finish (T8191).
+   * Spec files, each added to `argv` (a `node --test`) in a run of its own, so one that hangs is ended at its own limit
+   * and named while the others finish (T8191).
    */
   readonly specs?: readonly string[];
 }
@@ -232,7 +235,7 @@ export function spawnChecks(root: string, env: NodeJS.ProcessEnv, limits: CheckL
           limits,
         );
       if (check.specs === undefined) return await run([], limits.checkIdleMs);
-      return await runSpecs(check.specs, (file) => run([file], limits.specIdleMs), limits.lanes);
+      return await runSpecs(check.specs, (file) => run(['--import', FINISHED_TEST_OUTPUT, file], limits.specIdleMs), limits.lanes);
     } finally {
       if (home !== undefined) rmSync(home, { recursive: true, force: true });
     }

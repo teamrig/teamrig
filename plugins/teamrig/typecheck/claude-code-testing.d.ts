@@ -4,6 +4,8 @@
 
 declare module 'claude-code/testing' {
   import type {
+    Events,
+    Hook,
     On,
     PromptSubmitInput,
     PromptSubmitResult,
@@ -73,12 +75,21 @@ declare module 'claude-code/testing' {
   }
   /** The engine's clock under test: `advance` runs the timers due, `settle` lets pending work finish. */
   export type MockClock = {
+    now(): number
     advance(ms: number): Promise<void>
     settle(): Promise<void>
   }
+  /** The events the mock clock answers beside the time: each waits on it. */
+  export type ClockWaitEvent = 'clock.sleep' | 'clock.after' | 'clock.every'
+  /** One hook the mock clock registers: its event and its answer. */
+  export type ClockHook =
+    | [event: 'clock.now', hook: Hook<Events['clock.now']['e'], Events['clock.now']['result']>]
+    | [event: ClockWaitEvent, hook: Hook<Events[ClockWaitEvent]['e'], Events[ClockWaitEvent]['result']>]
+  /** Where the mock clock registers its hooks: the test's `on`, or a function that passes them on to it. */
+  export type ClockOn = On | ((...registered: ClockHook) => unknown)
   export const mock: {
     /** Answers `$.clock` from a clock that starts at `now` and moves only when told. */
-    clock(on: On, options?: { readonly now?: number }): MockClock
+    clock(on: ClockOn, options?: { readonly now?: number }): MockClock
   }
 
   /** Groups tests under a name. */

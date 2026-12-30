@@ -336,6 +336,9 @@ declare module 'claude-code' {
   /** Nothing: the input of a call that takes no argument. */
   export type NoArgs = Readonly<Record<never, never>>
 
+  /** A wait on `$.clock`, answered once `ms` have passed. */
+  export type ClockWait = { readonly ms: number }
+
   /** Each event the mod or its spec hooks: its input `e` and its result. */
   export interface Events {
     'session.start': { e: SessionStartInput; result: SessionStartResult }
@@ -362,6 +365,10 @@ declare module 'claude-code' {
     'state.get': { e: StateAddress; result: ValueOrDeny<StateRead<unknown>> }
     'state.set': { e: StateWrite; result: ValueOrDeny<StateSetResult> }
     'process.run': { e: { readonly argv: readonly string[]; readonly init?: ProcessRunInit }; result: ValueOrDeny<ProcessRunResult> }
+    'clock.now': { e: NoArgs; result: ValueOrDeny<number> }
+    'clock.sleep': { e: ClockWait; result: ValueOrDeny<void> }
+    'clock.after': { e: ClockWait; result: ValueOrDeny<void> }
+    'clock.every': { e: ClockWait; result: ValueOrDeny<void> }
   }
   export type EventName = keyof Events
 

@@ -2,9 +2,15 @@ import { spawn } from 'node:child_process';
 import type { Env } from '../core/home.ts';
 import { endOf, type ShellEnd } from '../core/shell-end.ts';
 import { constants } from 'node:os';
-import { lowerStep, NODE_PRIORITIES, STEP_PRIORITY, type Priorities } from '../core/priority.ts';
+import { lowerStep, NODE_PRIORITIES, raiseToNormal, STEP_PRIORITY, type Priorities } from '../core/priority.ts';
 import { stepOutputOf } from './step-output.ts';
 import { nodeLeftoverKill, nodeTreeKill, type LeftoverKill, type RunKill, type TreeKill } from './tree-kill.ts';
+
+/**
+ * The CPU priority of a step that is not lowered: `normal`, raised to it where the system allows when this process runs
+ * lower, or `inherited`, the priority of the step that started it, neither lowered nor raised.
+ */
+export type StepCpu = 'normal' | 'inherited';
 
 export interface StepRequest {
   /** One command line, read by the platform's shell: `sh` on POSIX, `cmd.exe` on Windows. */
@@ -26,6 +32,8 @@ export interface StepRequest {
    * steps at once (the queue's dispatcher, T4093) keeps each one's output in its own log.
    */
   readonly log?: string;
+  /** The step's CPU priority; none runs it below normal, as every step but a blocker's or a nested one does. */
+  readonly cpu?: StepCpu;
 }
 
 /** How a program run with a time limit ended: as a shell command does, or killed at that limit. */
@@ -80,11 +88,15 @@ export interface StepLaunch {
  * where a nice value is each thread's, the threads its program started before the lowering stayed at normal. `nice`
  * adds to this process's own value, so it adds only what brings the step to `STEP_PRIORITY`, and nothing to a process
  * already running lower. On Windows, the shell is `cmd.exe`, lowered once it has started (its priority class is the
- * whole process's, and the programs it starts after that inherit it).
+ * whole process's, and the programs it starts after that inherit it). A step with a `cpu` starts in the same shell and
+ * is not lowered either way.
  */
-export function stepLaunchOf(platform: NodeJS.Platform, command: string, ownPriority: number): StepLaunch {
+export function stepLaunchOf(platform: NodeJS.Platform, command: string, ownPriority: number, cpu?: StepCpu): StepLaunch {
   if (platform === 'win32') {
-    return { file: command, args: [], shell: true, lowerAfter: true };
+    return { file: command, args: [], shell: true, lowerAfter: cpu === undefined };
+  }
+  if (cpu !== undefined) {
+    return { file: '/bin/sh', args: ['-c', command], shell: false, lowerAfter: false };
   }
   const increment = Math.max(0, STEP_PRIORITY - ownPriority);
   return { file: 'nice', args: ['-n', String(increment), '/bin/sh', '-c', command], shell: false, lowerAfter: false };
@@ -136,8 +148,8 @@ export function startLimit(timeoutMs: number, awayMs: (() => Promise<number>) | 
 }
 
 /**
- * The real runner: Node's `spawn` in the platform's shell, with inherited stdio, at below-normal priority
- * (`stepLaunchOf`); its time limit or its `stop` kills the tree. A step that ends by itself has what it left running
+ * The real runner: Node's `spawn` in the platform's shell, with inherited stdio, at below-normal priority unless its
+ * request's `cpu` says otherwise (`stepLaunchOf`); its time limit or its `stop` kills the tree. A step that ends by itself has what it left running
  * ended too (`leftovers`, #1492): a step that should start a lasting service runs outside the queue. A step is
  * reported once its kill or that end is done, so the next holder never shares the host with it.
  */
@@ -150,7 +162,7 @@ export function nodeStepRunner(
   return {
     run: (request, started) =>
       new Promise((resolve, reject) => {
-        const launch = stepLaunchOf(platform, request.command, ownPriorityOf(priorities));
+        const launch = stepLaunchOf(platform, request.command, ownPriorityOf(priorities), request.cpu);
         const output = stepOutputOf(platform, request.log);
         // Taken before the spawn, so it is at or before the step's start, as the Windows orphan sweep needs.
         const startedMs = Date.now();
@@ -172,6 +184,9 @@ export function nodeStepRunner(
         if (child.pid !== undefined) {
           if (launch.lowerAfter) {
             lowerStep(priorities, child.pid);
+          }
+          if (request.cpu === 'normal') {
+            raiseToNormal(priorities, child.pid);
           }
           started?.(child.pid);
         }

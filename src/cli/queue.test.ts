@@ -18,7 +18,7 @@ import { keepRunEnd, readRunEnd, RUN_END_FORMAT, runEndPathOf } from '../deliver
 import { CLAIM_FORMAT, claimPathOf, claimsDirOf, writeClaim } from '../delivery/claims.ts';
 import { formatRunRecord, parseRunRecord, RUN_RECORD_FORMAT, runRecordPathOf } from '../delivery/detached-runs.ts';
 import { KIT_VERSION } from '../core/version.ts';
-import { APP, CliHarness, CONFIG_PATH, KIT, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { APP, CliHarness, CONFIG_PATH, EVENTS_PATH, KIT, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
 import { BUSY_HOLDERS, BUSY_HOLDERS_TEXT, FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { cleanTree, FakeTrees, GIT_DIR } from '../testing/fake-trees.ts';
@@ -30,7 +30,7 @@ import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { SHIP_TOOL_READS, SHIP_TOOL_REREAD_MS } from './ship-role-check.ts';
 import { FakeSteps } from '../testing/fake-steps.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
-import { heldBy, OTHER, otherRuns, waiterAhead } from '../testing/held-lock.ts';
+import { bothRun, heldBy, OTHER, otherRuns, waiterAhead } from '../testing/held-lock.ts';
 import { hostNaming, hostTelling, NO_SESSION_HOST } from '../testing/host.ts';
 import { lineRequests } from '../testing/line-tickets.ts';
 import { ROOMY_FREE_MB } from '../testing/quiet-delivery.ts';
@@ -596,6 +596,7 @@ describe('teamrig queue', () => {
       stderr: [],
     });
     assert.deepEqual([steps.ran.length, steps.ran[0]?.env['TEAMRIG_HOST_LOCK'], kit.clock.sleeps], [1, 'other', []]);
+    assert.equal(steps.ran[0]?.cpu, 'inherited', "it keeps its parent's CPU priority (T7966)");
     assert.deepEqual([kit.files.get(LOCK), kit.files.get(LEDGER)], [heldBy(), undefined], "the parent's lock stays, and its record covers the step");
   });
 
@@ -781,6 +782,68 @@ describe('teamrig queue', () => {
     assert.equal((await kit.run(['queue', '--session', 'alpha', '--what', 'T1 build', '--', 'npm', 'run', 'build'], { steps })).code, 0);
     const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'T1 build', kind: 'build', task: 'T1', priority: 2, kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:00:04.000Z', endedAt: null, exitCode: null };
     assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:01:04.000Z', exitCode: 0 }]);
+  });
+
+  describe('the CPU priority of a step that took its turn (T7966)', () => {
+    const T1_BUILD = ['queue', '--session', 'alpha', '--what', 'T1 build', '--', 'npm', 'run', 'build'];
+
+    /** A team whose T1, alpha's, has `priority`. */
+    async function withTask(priority: string): Promise<{ kit: CliHarness; steps: FakeSteps }> {
+      const { kit, steps } = harness();
+      const added = await kit.run(['add', '--title', 'Ship the build', '--description', 'what and why', '--priority', priority, '--session', 'alpha']);
+      assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
+      return { kit, steps };
+    }
+
+    /** The harness clock's sleep, calling `change` once, in the first wait: the step is in line by then. */
+    function changingOnce(kit: CliHarness, change: () => Promise<void>): (ms: number) => Promise<void> {
+      let changed = false;
+      return async (ms) => {
+        if (!changed) {
+          changed = true;
+          await change();
+        }
+        await kit.clock.sleep(ms);
+      };
+    }
+
+    for (const [priority, cpu] of [
+      ['blocker', 'normal'],
+      ['p0', undefined],
+      ['p2', undefined],
+    ] as const) {
+      it(`asks for ${cpu ?? 'the default, below normal,'} when its task is a ${priority}`, async () => {
+        const { kit, steps } = await withTask(priority);
+        assert.equal((await kit.run(T1_BUILD, { steps })).code, 0);
+        assert.deepEqual(steps.ran.map((step) => step.cpu), [cpu]);
+      });
+    }
+
+    it('asks for the default when it names no task', async () => {
+      const { kit, steps } = harness();
+      assert.equal((await kit.run(BUILD, { steps })).code, 0);
+      assert.deepEqual(steps.ran.map((step) => step.cpu), [undefined]);
+    });
+
+    it('asks for normal when its task is raised to a blocker while it waits', async () => {
+      const { kit, steps } = await withTask('p2');
+      const sleep = changingOnce(kit, async () => {
+        const raised = await kit.run(['update', 'T1', '--priority', 'blocker', '--session', 'alpha']);
+        assert.equal(raised.code, EXIT.ok, raised.stderr.join('\n'));
+      });
+      assert.equal((await kit.run(T1_BUILD, { steps, sleep })).code, 0);
+      assert.deepEqual(steps.ran.map((step) => step.cpu), ['normal']);
+    });
+
+    it('keeps the priority it queued with when another process holds the register as its turn comes', async () => {
+      const { kit, steps } = await withTask('blocker');
+      const files = new FaultyFiles(kit.files);
+      const sleep = changingOnce(kit, async () => {
+        files.fail('read', EVENTS_PATH, systemError('EBUSY'));
+      });
+      assert.equal((await kit.run(T1_BUILD, { steps, sleep, files })).code, 0);
+      assert.deepEqual(steps.ran.map((step) => step.cpu), ['normal']);
+    });
   });
 
   it("puts what the step asks on its ticket in the host lock's line: its kind, the task its label names with that task's priority and class, and the memory it needs (T2210)", async () => {
@@ -1671,6 +1734,44 @@ describe('teamrig queue --detached-run (T2227)', () => {
     const ended = `queue ${DETACHED_ID} ended: build api: ${refusal}; log ${DETACHED_LOG}`;
     assert.deepEqual([await alphaLines(kit), await alphaWakes(kit), steps.ran], [[ended], [`alpha: ${ended}`], []]);
     assert.equal(kit.files.get(DETACHED_RECORD), undefined, 'a refused run ends its record too');
+  });
+
+  /** Runs alpha's detached build behind a waiting step, withdrawing it with `teamrig withdraw` at its first wait. */
+  async function withdrawnBuild(kit: CliHarness, steps: FakeSteps, argv: readonly string[] = DETACHED_BUILD): Promise<CliResult> {
+    await kit.files.write(...waiterAhead(LOCK));
+    let withdrew: CliResult | undefined;
+    const sleep = async (ms: number): Promise<void> => {
+      await kit.clock.sleep(ms);
+      withdrew ??= await kit.run(['withdraw', '--all'], { env: { TEAMRIG_SESSION: 'alpha' }, sessionProcesses: bothRun() });
+    };
+    const result = await kit.run(argv, { steps, sessionProcesses: bothRun(), sleep });
+    assert.match(withdrew?.stdout.join('\n') ?? '', /^WITHDRAWN heavy: build api/);
+    return result;
+  }
+
+  const WITHDRAWN_LAST = "REFUSED withdrawn from the host lock's line (teamrig withdraw): build api did not run";
+
+  it('tells its session, waking no one, when its session withdrew it from the line (T7861)', async () => {
+    const { kit, steps } = harness();
+    const result = await withdrawnBuild(kit, steps);
+    assert.deepEqual([result.code, result.stdout.at(-1), steps.ran], [EXIT.refused, WITHDRAWN_LAST, []]);
+    assert.deepEqual([await alphaLines(kit), await alphaWakes(kit)], [[`queue ${DETACHED_ID} ended: build api: ${WITHDRAWN_LAST}; log ${DETACHED_LOG}`], []]);
+    assert.equal((await readRunEnd(kit.files, DETACHED_DIR, DETACHED_ID))?.last, WITHDRAWN_LAST, 'a step queued after it drops too');
+    assert.equal(kit.files.get(DETACHED_RECORD), undefined, 'a withdrawn run ends its record too');
+  });
+
+  it('wakes its session when a withdrawn step has one queued after it, naming the step that will not run (T7861)', async () => {
+    const { kit, steps } = harness();
+    await park(kit.files, parkedDirOf(DETACHED_DIR), followerOf(DETACHED_ID));
+    await withdrawnBuild(kit, steps);
+    assert.deepEqual(await alphaWakes(kit), [`alpha: queue ${DETACHED_ID} ended: build api: ${WITHDRAWN_LAST}; ${FOLLOWER_ID}, queued after it, will not run; log ${DETACHED_LOG}`]);
+  });
+
+  it('wakes no one for a withdrawn quiet step, even with one queued after it, which its line names (T7861)', async () => {
+    const { kit, steps } = harness();
+    await park(kit.files, parkedDirOf(DETACHED_DIR), followerOf(DETACHED_ID));
+    await withdrawnBuild(kit, steps, [...DETACHED_BUILD.slice(0, -4), '--quiet', '--', 'npm', 'run', 'build']);
+    assert.deepEqual([await alphaLines(kit), await alphaWakes(kit)], [[`queue ${DETACHED_ID} ended: build api: ${WITHDRAWN_LAST}; ${FOLLOWER_ID}, queued after it, will not run; log ${DETACHED_LOG}`], []]);
   });
 
   for (const [label, words] of [

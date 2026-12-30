@@ -144,6 +144,24 @@ describe('the contributor kit', () => {
     }
   });
 
+  it('asks three proofs of a change to how sessions live, in the intake skill, and sends our own changes there', () => {
+    const text = read(`${SKILLS}/dev-github-intake/SKILL.md`).replace(/\s+/g, ' ');
+    assert.ok(text.includes('## A change to how sessions live'));
+    for (const rule of [
+      'an outside one or our own',
+      '**session start, hooks, restore, reopen, the queue or pane registration**',
+      '[regression-check](../../../plugins/teamrig/skills/regression-check/SKILL.md)',
+      '**A spec that fails on the old code**',
+      '**A many-session run**',
+      "never runs on a maintainer's host",
+      'a reading that names the assertion `main` fails',
+      'run on `main` after the merge and before the release',
+    ]) {
+      assert.ok(text.includes(rule), `dev-github-intake says ${rule}`);
+    }
+    assert.ok(read(`${SKILLS}/dev-ship-change/SKILL.md`).includes('(../dev-github-intake/SKILL.md#a-change-to-how-sessions-live)'));
+  });
+
   it("points design issue talk at the intake skill's steps, and CONTRIBUTING.md asks a design for its delivery plan", () => {
     const contributing = read('CONTRIBUTING.md').replace(/\s+/g, ' ');
     assert.ok(contributing.includes('(plugins/teamrig/skills/intake/SKILL.md#a-design-issue)'));

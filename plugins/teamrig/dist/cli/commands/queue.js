@@ -23,6 +23,7 @@ import { endedText, startedByGit } from "../../delivery/starter-watch.js";
 import { exitCodeOf, STOPPED_EXIT, TIMED_OUT_EXIT } from "../../delivery/steps.js";
 import { stopOnSignal } from "../../core/ending-signals.js";
 import { errorMessage } from "../../core/guards.js";
+import { isTransientFileError } from "../../core/retry.js";
 import { heldBackCredentials, withoutCredentials } from "../../core/child-env.js";
 import { MERGE_FLAGS, MERGE_SWITCHES } from "./merge-args.js";
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from "./queue-args.js";
@@ -32,7 +33,7 @@ import { teamLineLeaver } from "./queue-line-leaver.js";
 import { teamLineSampler } from "./queue-line-sampler.js";
 import { stepGuardRefusal } from "./queue-step-guards.js";
 import { ENV } from "../../core/home.js";
-import { TASK_ID } from "../../register/model.js";
+import { BLOCKER_PRIORITY_ID, TASK_ID } from "../../register/model.js";
 import { JsonlEventLog } from "../../register/store.js";
 import { commandLine } from "../../test-run/shell.js";
 import { requiredFlag, UsageError } from "../args.js";
@@ -43,12 +44,12 @@ import { sessionRef, shellWordsOf } from "../inputs.js";
 import { openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone } from "../kit.js";
 import { parentLockOf } from "../parent-lock.js";
 import { hiddenVariablesOf } from "../secret-env.js";
-import { EXIT, RefusedError } from "../runtime.js";
+import { EXIT, RefusedError, WithdrawnError } from "../runtime.js";
 import { rerunAdvice, stoppedWhileWaiting, unlessStopped, watchStarters } from "../stoppable.js";
 import { SHIP_TOOL_READS, SHIP_TOOL_REREAD_MS, shipKindRefusal, shipSlotRepoOf, shipTaskOfWords, shipToolOfWords, shipToolPinOf, shipToolStartRead, shipToolStartRefusal, unreadShipToolText, } from "../ship-role-check.js";
 import { postUrgentLine } from "../urgent-line.js";
 import { linkedInstallCheck } from "../../worktree/linked-install.js";
-import { arrivedAtOf, claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, refuseAdopted, startDetached, unwatched, UNREPORTED } from "./detached-run.js";
+import { arrivedAtOf, claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, refuseAdopted, reportError, startDetached, unwatched, UNREPORTED } from "./detached-run.js";
 import { envSession, markedSessionOf } from "./hook-input.js";
 const MINUTE_MS = 60_000;
 /** The word a step's line starts with once it runs, after any wait for its turn; `teamrig test` times a queued run's silence from it. */
@@ -129,6 +130,27 @@ function withShipTask(request, shipped) {
 function withRepo(line, repoOf) {
     const repo = takesShipSlot(line.kind) ? repoOf() : undefined;
     return repo === undefined || repo === '' ? line : { ...line, repo };
+}
+/**
+ * The CPU priority of a step that took its turn: normal for a blocker's (T7966), as below normal a busy host gives its
+ * checks no CPU until a time limit fails them; else none, so it runs below normal. The task is read again, since it may
+ * have been raised to a blocker, or lowered from one, while its step waited; a register busy at that moment says nothing
+ * of the task, so the priority the step queued with stands.
+ */
+async function cpuOf(requests, line) {
+    if (line.task === undefined) {
+        return {};
+    }
+    let { priority } = line;
+    try {
+        priority = (await requests.current(line)).priority;
+    }
+    catch (error) {
+        if (!isTransientFileError(error)) {
+            throw error;
+        }
+    }
+    return priority === BLOCKER_PRIORITY_ID ? { cpu: 'normal' } : {};
 }
 /**
  * Why the step may not start now by the clock: the queue cutoff, or a pipeline freeze on its kind. A step `inLine`
@@ -232,7 +254,8 @@ async function alertFollowWait(runtime, context, wait) {
 }
 /** Refuses a step that waited and did not run, after its refusal record (`recordRefusal`), with the reason it records. */
 async function refuseWaited(runtime, ledger, waits, mark) {
-    throw new RefusedError(await recordRefusal(runtime, ledger, waits, mark));
+    const reason = await recordRefusal(runtime, ledger, waits, mark);
+    throw mark.outcome === 'withdrawn' ? new WithdrawnError(reason) : new RefusedError(reason);
 }
 /**
  * `--exclusive`: the step takes the whole host (the lock file), waiting for every step sharing it, where a heavy step
@@ -426,7 +449,8 @@ async function sessionOf(args, runtime, kit, roster, parent) {
 }
 /**
  * A step started by a step that holds the host lock runs at once under that lock: it is part of its parent, whose
- * cutoff check and ledger record cover it, and waiting for the lock would wait on its own parent. `parent` is its
+ * cutoff check and ledger record cover it, and waiting for the lock would wait on its own parent. It keeps its
+ * parent's CPU priority, so the checks of a blocker's push run at normal as the push does (T7966). `parent` is its
  * holder as `holderText` writes it.
  */
 async function runUnderParent(runtime, say, parent, step) {
@@ -434,7 +458,7 @@ async function runUnderParent(runtime, say, parent, step) {
     const maxRunMinutes = nestedRunMinutes(step.maxRunMinutes, env, runtime.cpu.cores());
     say(`${STEP_RUNNING}${what} under the host lock of ${parent} (killed after ${minutesText(maxRunMinutes)})`);
     await step.reporting.started();
-    const end = await runStoppable(runtime, watching, (stop) => runtime.steps.run({ command: commandLine(words, runtime.platform), cwd: runtime.cwd, env, timeoutMs: maxRunMinutes * MINUTE_MS, stop }));
+    const end = await runStoppable(runtime, watching, (stop) => runtime.steps.run({ command: commandLine(words, runtime.platform), cwd: runtime.cwd, env, timeoutMs: maxRunMinutes * MINUTE_MS, stop, cpu: 'inherited' }));
     return report(runtime, say, end, { ...step, maxRunMinutes });
 }
 /**
@@ -742,6 +766,7 @@ export async function queue(args, runtime) {
             if (light) {
                 say(LIGHT_TEXT);
             }
+            const cpu = await cpuOf(requests, line);
             const tree = runTree(runtime, say, folder, startTree);
             const limit = runLimitOf(maxRunMinutes, taking, runtime.clock.now());
             if (limit.mark.fitted !== undefined) {
@@ -752,7 +777,7 @@ export async function queue(args, runtime) {
             // A merge that steps away while its checks run (teamrig step-away) holds nothing meanwhile: that time, and its wait
             // in line to take its share back, does not count against its limit (T4218).
             const awayMs = () => lock.awayMs(taking.lock.id);
-            const asked = { command: commandLine(words, runtime.platform), cwd: runtime.cwd, env: { ...underLock(step.env, taking.lock, taking.fit), [ENV.stepStatus]: lock.statusPathOf(taking.lock.id) }, timeoutMs: limit.minutes * MINUTE_MS, awayMs };
+            const asked = { command: commandLine(words, runtime.platform), cwd: runtime.cwd, env: { ...underLock(step.env, taking.lock, taking.fit), [ENV.stepStatus]: lock.statusPathOf(taking.lock.id) }, timeoutMs: limit.minutes * MINUTE_MS, awayMs, ...cpu };
             const mark = { ...owner, id: taking.lock.id, what, ...waited, ...startIdleOf(taking), ...limit.mark, ...(taking.sharing === undefined || taking.sharing.heavy ? {} : { shared: true }), ranIn: treeFieldsOf(folder, tree) };
             const end = await runStoppable(runtime, watching, (stop) => runRecorded(runtime, { places, delivery, opened: (start) => reporting.opened({ ledger: places.ledger, start }) }, { ...mark, request: { ...asked, stop } }));
             const code = await report(runtime, say, end, { ...step, maxRunMinutes: limit.minutes });
@@ -764,7 +789,7 @@ export async function queue(args, runtime) {
     }
     catch (error) {
         // A step refused, or a queue that broke, ends with no last line of its own; a detached run's session hears why.
-        await reporting.ended(error instanceof RefusedError ? `REFUSED ${error.message}` : `FAILED ${errorMessage(error)}`);
+        await reportError(reporting, error);
         throw error;
     }
     finally {

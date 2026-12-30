@@ -611,7 +611,8 @@ export async function mergeBranch(setup, ports, request) {
         ...run,
     });
     if (clearance.kind !== 'taken') {
-        return { kind: 'refused', reason: await recordRefusal(ports, setup.places.ledger, waits, refusalOf(clearance, { ...owner, what: `merge ${repo.name}: ${plan.branch}` })) };
+        const reason = await recordRefusal(ports, setup.places.ledger, waits, refusalOf(clearance, { ...owner, what: `merge ${repo.name}: ${plan.branch}` }));
+        return { kind: clearance.kind === 'withdrawn' ? 'withdrawn' : 'refused', reason };
     }
     let outcome;
     try {

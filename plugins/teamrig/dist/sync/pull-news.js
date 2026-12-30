@@ -13,13 +13,15 @@ const FRESH = { mergeable: 'mergeable', checks: 'none', review: 'none' };
  *
  * With no `before` (the first read of a repository) nothing is news: it only marks, so the history is never replayed.
  * An open one with no mark opened since the cursor, unless it was opened before it (reopened, or past an open read
- * cut at its limit): that one is marked silently. A conflict, failing checks or a review state is news when it
- * starts, never again while it lasts; checks turning passing from failing or pending (a CI run that ended green) are
+ * cut at its limit): that one is marked silently. A conflict or a review state is news when it starts, never again
+ * while it lasts; failing checks once per head commit and failed job (`failureStep`); checks turning passing from
+ * failing or pending (a CI run that ended green) are
  * news too, from none (no run seen) not; GitHub's `unknown` mergeable (not worked out yet) keeps the last known value. A
  * merged or closed one is news when it was marked open, or ended after the cursor. A mark of one neither open nor
  * ended in this read is dropped, as an open read cut at its limit leaves it out; it marks again silently when read.
- * A mark that owes a log read gives `ci-log` while its checks still fail, for ci-excerpt.ts to read or put off again;
- * the new mark owes nothing until `owingLogs` says so.
+ * A mark that owes a log read gives `ci-log` while its checks still fail, for ci-excerpt.ts to read or put off again,
+ * unless they are told as a new failure, whose own log read covers it; the new mark owes nothing until `owingLogs`
+ * says so, but for one whose checks are pending meanwhile.
  */
 export function pullEvents(before, open, changed) {
     const marks = new Map((before?.open ?? []).map((mark) => [mark.number, mark]));
@@ -41,10 +43,11 @@ export function pullEvents(before, open, changed) {
             events.push({ kind: 'opened', pull });
         }
         const last = mark ?? (fresh ? { number: pull.number, ...FRESH } : undefined);
-        const now = { number: pull.number, mergeable: pull.mergeable === 'unknown' ? (last?.mergeable ?? 'unknown') : pull.mergeable, checks: pull.checks, review: pull.review };
+        const failure = failureStep(last, pull);
+        const now = { number: pull.number, mergeable: pull.mergeable === 'unknown' ? (last?.mergeable ?? 'unknown') : pull.mergeable, checks: pull.checks, review: pull.review, ...failure.kept };
         if (last !== undefined) {
-            events.push(...changes(last, now).map((kind) => ({ kind, pull })));
-            if (last.logOwed === true && now.checks === 'failing') {
+            events.push(...changes(last, now, failure.starts).map((kind) => ({ kind, pull })));
+            if (last.logOwed === true && now.checks === 'failing' && !failure.starts) {
                 events.push({ kind: 'ci-log', pull });
             }
         }
@@ -63,11 +66,71 @@ export function pullEvents(before, open, changed) {
 export function owingLogs(repo, watch, owed) {
     return { ...watch, open: watch.open.map((mark) => (owed.has(issueRef(repo, mark.number)) ? { ...mark, logOwed: true } : mark)) };
 }
-/** The events a mark's change makes: each state that starts with it. */
-function changes(last, now) {
+/**
+ * `news` (each session's events) without what another sync told since this one read the state it compared with:
+ * `told` is the watch of each repository as the state holds it now, under the lock. An event stays while the same
+ * pull request compared with that watch is still that news, so an unchanged state drops nothing. A session left with
+ * no event is left out.
+ */
+export function untoldNews(news, told) {
+    return new Map([...news].map(([to, events]) => [to, events.flatMap((event) => untoldEvent(event, told.get(event.pull.repo)))]).filter(([, events]) => events.length > 0));
+}
+/** `event` while `watch` does not show it told; a failure whose log the other sync said would follow becomes that log's line. */
+function untoldEvent(event, watch) {
+    if (watch === undefined) {
+        return [event];
+    }
+    const { pull } = event;
+    const still = (pull.state === 'open' ? pullEvents(watch, [pull], []) : pullEvents(watch, [], [pull])).events.map(({ kind }) => kind);
+    if (still.includes(event.kind)) {
+        return [event];
+    }
+    const logRead = event.kind === 'checks-failing' && event.ci !== undefined && event.ci.waiting !== true;
+    return logRead && still.includes('ci-log') ? [{ ...event, kind: 'ci-log' }] : [];
+}
+/**
+ * Failing checks are news once per head commit and failed job: a run's jobs end one by one and a re-run turns the
+ * checks pending, so their state alone would tell one failure again and again (T8209). On the head already told,
+ * checks failing again are news only for a failed job not told yet (a re-run's job has a new id) or when no failed job
+ * is named (a status context); another head's failure always is. Checks that never stopped failing are news again for
+ * a job not told yet only while every told one still failing is a cancelled job, as such a job may say nothing of the
+ * change and would hide the first real failure. Without a head read, or a head told before, they are
+ * news when they start. The jobs failing at a first read, or under a mark that kept none, count as told.
+ */
+function failureStep(last, pull) {
+    const failing = pull.checks === 'failing';
+    const failed = failing ? pull.failedJobs.map(({ id }) => id) : [];
+    // An empty head names no commit, and a mark holding one would not read back (auto.ts parseTold).
+    const head = pull.headCommit === '' ? undefined : pull.headCommit;
+    const toldHere = last?.told !== undefined && last.told.head === head ? last.told.jobs : undefined;
+    const starts = last !== undefined && failing && startsFailing(last, head, toldHere, pull.failedJobs);
+    const countsAsTold = last === undefined || (last.checks === 'failing' && last.told === undefined);
+    const jobs = [...new Set([...(toldHere ?? []), ...(starts || countsAsTold ? failed : [])])];
+    return {
+        starts,
+        kept: {
+            ...(last?.logOwed === true && toldHere !== undefined && pull.checks === 'pending' ? { logOwed: true } : {}),
+            ...(head === undefined || jobs.length === 0 ? {} : { told: { head, jobs } }),
+        },
+    };
+}
+/** Whether checks failing at `head` are a failure not told yet: `toldHere` is the jobs told for that head, `failed` those failing now. */
+function startsFailing(last, head, toldHere, failed) {
+    if (toldHere === undefined) {
+        return last.checks !== 'failing' || (head !== undefined && last.told !== undefined);
+    }
+    const untold = failed.some(({ id }) => !toldHere.includes(id));
+    if (last.checks !== 'failing') {
+        return untold || failed.length === 0;
+    }
+    const still = failed.filter(({ id }) => toldHere.includes(id));
+    return untold && still.length > 0 && still.every(({ cancelled }) => cancelled === true);
+}
+/** The events a mark's change makes: each state that starts with it; `failureStarts` says whether its failing checks do. */
+function changes(last, now, failureStarts) {
     return [
         ...(now.mergeable === 'conflicting' && last.mergeable !== 'conflicting' ? ['conflict'] : []),
-        ...(now.checks === 'failing' && last.checks !== 'failing' ? ['checks-failing'] : []),
+        ...(failureStarts ? ['checks-failing'] : []),
         ...(now.checks === 'passing' && (last.checks === 'failing' || last.checks === 'pending') ? ['checks-passing'] : []),
         ...(now.review !== last.review && now.review === 'approved' ? ['approved'] : []),
         ...(now.review !== last.review && now.review === 'changes-requested' ? ['changes-requested'] : []),
@@ -191,7 +254,8 @@ const EVENT_WORDS = {
  * checks passing, an outsider's conflict or red checks, which are the outsider's to fix, anything a follower hears,
  * and an outsider's new pull request, which is intake work for the watcher, githubWatcher, answered by its target, not
  * at once; waking the lead for each cost a full turn of its context) waits for the session's next turn. Anyone not
- * one of `ours` counts as an outsider, a collaborator too.
+ * one of `ours` counts as an outsider, a collaborator too. Checks failing only for jobs no step of which ran
+ * (`PullEvent.untaken`) wake no one either: the change has nothing to fix.
  */
 export function pullNewsText(events, ours) {
     const byPull = new Map();
@@ -205,7 +269,7 @@ export function pullNewsText(events, ours) {
     const more = entries.length - NAMED_PULLS;
     return {
         text: `GitHub pull requests: ${entries.slice(0, NAMED_PULLS).join('; ')}${more > 0 ? `; and ${more} more` : ''}`,
-        wake: events.some(({ kind, pull, followed }) => followed !== true && wakes(kind, pull, ours)),
+        wake: events.some(({ kind, pull, untaken, followed }) => followed !== true && untaken === undefined && wakes(kind, pull, ours)),
     };
 }
 /** Whether `kind` on `pull` wakes its recipient (pullNewsText). */
@@ -234,7 +298,17 @@ function conflictFix(pull, ours) {
         ? 'rebase it onto the newest base and push it back to the same branch with --force-with-lease'
         : `teamrig pr conflicts ${pull.repo}#${pull.number} names its files: comment the rebase it needs, or take it over`;
 }
-function eventWords({ kind, pull, ci }, ours) {
+/** Failing checks that say nothing of the change: the jobs no step of which ran, and the summary job red because of them. */
+function untakenWords(untaken, pull) {
+    const quoted = (names) => names.map((name) => JSON.stringify(cut(shownLine(name), JOB_CHARS))).join(', ');
+    const summary = pull.failedJobs.filter(({ cancelled }) => cancelled !== true).map(({ name }) => name);
+    const beside = summary.length === 0 ? '' : `, and ${quoted(summary)}, which started after every other check had ended`;
+    return `checks failing only for ${quoted(untaken)}, cancelled before any step ran${beside}: nothing of the change failed; teamrig ci rerun starts it again`;
+}
+function eventWords({ kind, pull, ci, untaken }, ours) {
+    if (untaken !== undefined) {
+        return untakenWords(untaken, pull);
+    }
     if ((kind === 'checks-failing' || kind === 'ci-log') && ci !== undefined) {
         const jobs = ci.jobs.map(({ name, step }) => `${JSON.stringify(cut(shownLine(name), JOB_CHARS))}${step === undefined ? '' : ` at ${JSON.stringify(cut(shownLine(step), JOB_CHARS))}`}`);
         return `${EVENT_WORDS[kind]} (${jobs.join(', ')}; ${ci.waiting === true ? `not every log could be read yet: a line follows once they are; those read are in ${ci.file}` : `log end in ${ci.file}`})`;

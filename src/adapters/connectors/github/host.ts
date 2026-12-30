@@ -99,6 +99,7 @@ import {
   widensSearch,
   issueTypeSetArgs,
   jobLogArgs,
+  jobReadArgs,
   pullApproveArgs,
   pullEnqueueArgs,
   pullMergeArgs,
@@ -141,11 +142,14 @@ import { transferThrough, type TransferWrite } from './transfer.ts';
 import { COMMIT_FILES_MAX, COMPARE_COMMITS_MAX, commitIn, compareIn } from './pull-work.ts';
 import { listPulls, PULL_LIMIT } from './pulls.ts';
 import { PULL_PAGE_SIZE } from './queries.ts';
-import { type RunState, rerunRefusal, runStateOf } from './run-state.ts';
+import { isUntakenJob, type RunState, rerunRefusal, runStateOf } from './run-state.ts';
 import { NoAccessError, type RepoAccess, type RepoTokens } from './tokens.ts';
 
 /** A failed job's log read, as a failure line words it: the Actions permission lets a token read it. */
 const JOB_LOG_READ: ReadKind = { noun: 'failed job logs', permission: 'Actions', command: 'gh run view' };
+
+/** A cancelled job's read before its log, as a failure line words it: the Actions permission lets a token read it. */
+const JOB_READ: ReadKind = { noun: 'CI jobs', permission: 'Actions', command: 'gh api' };
 
 /** gh's refusal of a job's log before its run has ended, even when the job itself has (T5091). */
 const RUN_IN_PROGRESS = /\b(?:run|job) \d+ is still in progress\b/;
@@ -255,12 +259,19 @@ export class GitHubIssueHost implements IssueHost {
 
   /**
    * The end of one failed job's log (job-log.ts), as the owner's saved token reads it; each line and
-   * a failure's reason have any secret shape redacted.
+   * a failure's reason have any secret shape redacted. A `cancelled` job is read first, as gh holds back the log of a
+   * run still going but not the job itself: one that ran no step is `untaken`, and any other answer goes on to the log.
    */
-  async jobLog(repo: string, jobId: number): Promise<HostJobLog> {
+  async jobLog(repo: string, jobId: number, cancelled = false): Promise<HostJobLog> {
     const access = await this.tokens.accessFor(repo);
     if (access instanceof NoAccessError) {
       return { kind: 'failed', reason: access.message };
+    }
+    if (cancelled) {
+      const job = await runRead(this.gh, access, repo, jobReadArgs(repo, jobId), JOB_READ);
+      if (job.kind !== 'failed' && isUntakenJob(job.stdout)) {
+        return { kind: 'untaken' };
+      }
     }
     const run = await runRead(this.gh, access, repo, jobLogArgs(repo, jobId), JOB_LOG_READ);
     if (run.kind === 'failed') {

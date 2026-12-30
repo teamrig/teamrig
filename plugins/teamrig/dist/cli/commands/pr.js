@@ -283,6 +283,9 @@ function standRefusal(pull, step) {
     if (step === 'merge' && pull.queued) {
         return 'it is already in the merge queue';
     }
+    if (step === 'merge' && pull.checksHead !== pull.head) {
+        return `the checks the code host gave are of commit ${pull.checksHead.slice(0, 9)}, not its head ${pull.head.slice(0, 9)}: a merge needs the head's own, so run it again once the host shows them`;
+    }
     if (step === 'merge' && pull.checks !== 'passing') {
         return pull.checks === 'none' ? 'its head has no checks: a merge needs them run and passed' : `its head's checks are ${pull.checks}: a merge needs them all passed`;
     }

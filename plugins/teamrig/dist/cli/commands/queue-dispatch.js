@@ -51,7 +51,8 @@ function pacedSampler(runtime, sample) {
         }
     };
 }
-function parseDispatcher(text) {
+/** A dispatcher record's fields, or undefined for a torn or foreign text. */
+export function parseDispatcher(text) {
     let value;
     try {
         value = JSON.parse(text);

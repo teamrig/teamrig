@@ -34,12 +34,13 @@ function heldPullWork(codeHost: CodeHost, read: HostPullWork): HostPullWork {
   return heldOrFailed(codeHost.name, read, read.kind === 'read' ? read.commits.flatMap(commitTexts) : []);
 }
 
+/** Each read passes on all it was asked: a wrapper naming fewer arguments than the port still type-checks, and would drop the rest (T8209). */
 function checkedReads(codeHost: CodeHost): TextReads {
   return {
-    posts: async (repo, since) => heldPosts(codeHost, await codeHost.posts(repo, since)),
-    pulls: async (repo, since) => heldPulls(codeHost, await codeHost.pulls(repo, since)),
-    jobLog: async (repo, jobId) => heldJobLog(codeHost, await codeHost.jobLog(repo, jobId)),
-    pullWork: async (target, base, head) => heldPullWork(codeHost, await codeHost.pullWork(target, base, head)),
+    posts: async (...asked) => heldPosts(codeHost, await codeHost.posts(...asked)),
+    pulls: async (...asked) => heldPulls(codeHost, await codeHost.pulls(...asked)),
+    jobLog: async (...asked) => heldJobLog(codeHost, await codeHost.jobLog(...asked)),
+    pullWork: async (...asked) => heldPullWork(codeHost, await codeHost.pullWork(...asked)),
   };
 }
 

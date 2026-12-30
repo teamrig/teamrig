@@ -56,6 +56,10 @@ const NEXT_TEXT = {
         text: `it has no work it can start now, so ${context.command} starts it fresh once a wake brings it some (type anything to keep this context)`,
         mark: 'waits for work',
     }),
+    held: (context) => ({
+        text: `the budget or quiet hours hold its work now, so ${context.command} starts it fresh once that ends or a wake brings work that goes on (type anything to keep this context)`,
+        mark: 'work on hold',
+    }),
     clear: () => ({ text: 'type /clear for a fresh start', mark: 'type /clear' }),
 };
 /**

@@ -123,6 +123,8 @@ describe('RefreshStore', () => {
     assert.equal(await store.parked('alpha'), undefined);
     await store.setParked('alpha', parked);
     assert.deepEqual(await store.parked('alpha'), parked);
+    await store.setParked('alpha', { ...parked, heldAt: AT });
+    assert.deepEqual(await store.parked('alpha'), { ...parked, heldAt: AT }, 'held by the rest (T8399)');
     assert.deepEqual([files.paths().length, await store.restart('alpha')], [1, undefined], 'the pending restart is another file');
     assert.match(files.get(join(PATHS.refresh, 'alpha.parked.json')) ?? '', /"claudeSession":"c-1"/);
     for (const bad of [{ at: 3 }, { hostSession: null }, { transcript: 3 }, { cwd: false }, { supervised: 'no' }, { v: 3 }, { v: 0 }]) {

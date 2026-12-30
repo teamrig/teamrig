@@ -15,7 +15,7 @@ import { UsageError, type ParsedArgs } from '../args.ts';
 import type { Say } from '../delivery-ports.ts';
 import { childEnvOf } from '../host.ts';
 import type { Kit } from '../kit.ts';
-import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { EXIT, RefusedError, WithdrawnError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { postUrgentLine } from '../urgent-line.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
 import type { NotRun } from './queue-after-run.ts';
@@ -29,6 +29,8 @@ export interface Reporting {
   opened(step: LedgerStep): Promise<void>;
   /** The step ended, or never ran, as `last` says. */
   ended(last: string): Promise<void>;
+  /** The step never ran, as `last` says: `teamrig withdraw` took it out of its wait. */
+  withdrawn(last: string): Promise<void>;
   /** The step was not run, as `why` says: the run it was queued after (`queue --after-run`) did not pass. */
   notRun(why: NotRun): Promise<void>;
   /**
@@ -39,13 +41,22 @@ export interface Reporting {
   holdsStep(): Promise<boolean>;
 }
 
-export const UNREPORTED: Reporting = { started: async () => undefined, opened: async () => undefined, ended: async () => undefined, notRun: async () => undefined, holdsStep: async () => true };
+export const UNREPORTED: Reporting = { started: async () => undefined, opened: async () => undefined, ended: async () => undefined, withdrawn: async () => undefined, notRun: async () => undefined, holdsStep: async () => true };
 
 /** Ends a run whose step a newer dispatcher adopted (`AdoptedError`), before it starts the step or records a refusal. */
 export async function refuseAdopted(reporting: Pick<Reporting, 'holdsStep'>): Promise<void> {
   if (!(await reporting.holdsStep())) {
     throw new AdoptedError();
   }
+}
+
+/** Tells `reporting` of a step that ended on `error`, with no last line of its own: refused, withdrawn or broken. */
+export async function reportError(reporting: Pick<Reporting, 'ended' | 'withdrawn'>, error: unknown): Promise<void> {
+  if (error instanceof WithdrawnError) {
+    await reporting.withdrawn(`REFUSED ${error.message}`);
+    return;
+  }
+  await reporting.ended(error instanceof RefusedError ? `REFUSED ${error.message}` : `FAILED ${errorMessage(error)}`);
 }
 
 /** The last line of a run that never ran its step, as its end record holds it, so a step queued after it drops too. */
@@ -100,7 +111,9 @@ export async function postUnwoken(runtime: CliRuntime, kit: Kit, config: KitConf
  * record goes, so a step queued after it (`queue --after-run`, T7656) never finds neither; when that step runs next on
  * a pass, its end line wakes no one: the chain's last step does. When that next step is quiet, and so will wake no one,
  * the end line wakes the session after all. A quiet run's session hears only of an end that is no pass, in one line that
- * wakes no one; its records say it is quiet, for a sweep and for a step queued after it.
+ * wakes no one; its records say it is quiet, for a sweep and for a step queued after it. Nor does the end line of a step
+ * `teamrig withdraw` took out (T7861) wake anyone: its session did that and read it there, or `withdraw` woke it. A
+ * loud one with a step queued after it still wakes, as `withdraw` does not name that step.
  */
 export async function detachedReporting(runtime: CliRuntime, kit: Kit, config: KitConfig, say: Say, run: DetachedRun & RunHolding): Promise<Reporting> {
   const { command, id, session, what, log, dir, claimed, arrivedAt, quiet = false } = run;
@@ -172,6 +185,12 @@ export async function detachedReporting(runtime: CliRuntime, kit: Kit, config: K
       return undefined;
     }
   };
+  /** Ends a run that did not pass, naming the step queued after it, which will not run: with a wake, unless it is quiet. */
+  const endUnpassed = async (ended: string, after: ParkedStep | undefined): Promise<void> => {
+    const dropped = after === undefined ? '' : `; ${after.id}, queued after it, will not run`;
+    const text = `${ended}${dropped}; log ${log}`;
+    await (quiet ? tell('end', text) : wake(text));
+  };
   return {
     started: async () => {
       running = { ...record, runningAt: new Date(runtime.clock.now()).toISOString() };
@@ -201,9 +220,20 @@ export async function detachedReporting(runtime: CliRuntime, kit: Kit, config: K
         await (after.quiet === true ? wake(going) : tell('end', going));
         return;
       }
-      const dropped = after === undefined ? '' : `; ${after.id}, queued after it, will not run`;
-      const text = `${ended}${dropped}; log ${log}`;
-      await (quiet ? tell('end', text) : wake(text));
+      await endUnpassed(ended, after);
+    },
+    withdrawn: async (last) => {
+      if (!(await holdsStep())) {
+        return;
+      }
+      await close(last);
+      const after = await next();
+      const ended = `${command} ${id} ended: ${what}: ${last}`;
+      if (after === undefined) {
+        await tell('end', `${ended}; log ${log}`);
+        return;
+      }
+      await endUnpassed(ended, after);
     },
     notRun: async ({ reason, unwoken }) => {
       if (!(await holdsStep())) {

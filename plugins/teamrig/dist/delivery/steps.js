@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { endOf } from "../core/shell-end.js";
 import { constants } from 'node:os';
-import { lowerStep, NODE_PRIORITIES, STEP_PRIORITY } from "../core/priority.js";
+import { lowerStep, NODE_PRIORITIES, raiseToNormal, STEP_PRIORITY } from "../core/priority.js";
 import { stepOutputOf } from "./step-output.js";
 import { nodeLeftoverKill, nodeTreeKill } from "./tree-kill.js";
 /** The exit code recorded for a step killed at its time limit, as `timeout(1)` reports one. */
@@ -27,11 +27,15 @@ export function exitCodeOf(end) {
  * where a nice value is each thread's, the threads its program started before the lowering stayed at normal. `nice`
  * adds to this process's own value, so it adds only what brings the step to `STEP_PRIORITY`, and nothing to a process
  * already running lower. On Windows, the shell is `cmd.exe`, lowered once it has started (its priority class is the
- * whole process's, and the programs it starts after that inherit it).
+ * whole process's, and the programs it starts after that inherit it). A step with a `cpu` starts in the same shell and
+ * is not lowered either way.
  */
-export function stepLaunchOf(platform, command, ownPriority) {
+export function stepLaunchOf(platform, command, ownPriority, cpu) {
     if (platform === 'win32') {
-        return { file: command, args: [], shell: true, lowerAfter: true };
+        return { file: command, args: [], shell: true, lowerAfter: cpu === undefined };
+    }
+    if (cpu !== undefined) {
+        return { file: '/bin/sh', args: ['-c', command], shell: false, lowerAfter: false };
     }
     const increment = Math.max(0, STEP_PRIORITY - ownPriority);
     return { file: 'nice', args: ['-n', String(increment), '/bin/sh', '-c', command], shell: false, lowerAfter: false };
@@ -77,15 +81,15 @@ export function startLimit(timeoutMs, awayMs, onLimit, now = Date.now) {
     };
 }
 /**
- * The real runner: Node's `spawn` in the platform's shell, with inherited stdio, at below-normal priority
- * (`stepLaunchOf`); its time limit or its `stop` kills the tree. A step that ends by itself has what it left running
+ * The real runner: Node's `spawn` in the platform's shell, with inherited stdio, at below-normal priority unless its
+ * request's `cpu` says otherwise (`stepLaunchOf`); its time limit or its `stop` kills the tree. A step that ends by itself has what it left running
  * ended too (`leftovers`, #1492): a step that should start a lasting service runs outside the queue. A step is
  * reported once its kill or that end is done, so the next holder never shares the host with it.
  */
 export function nodeStepRunner(platform, kill = nodeTreeKill(platform), priorities = NODE_PRIORITIES, leftovers = nodeLeftoverKill(platform)) {
     return {
         run: (request, started) => new Promise((resolve, reject) => {
-            const launch = stepLaunchOf(platform, request.command, ownPriorityOf(priorities));
+            const launch = stepLaunchOf(platform, request.command, ownPriorityOf(priorities), request.cpu);
             const output = stepOutputOf(platform, request.log);
             // Taken before the spawn, so it is at or before the step's start, as the Windows orphan sweep needs.
             const startedMs = Date.now();
@@ -108,6 +112,9 @@ export function nodeStepRunner(platform, kill = nodeTreeKill(platform), prioriti
             if (child.pid !== undefined) {
                 if (launch.lowerAfter) {
                     lowerStep(priorities, child.pid);
+                }
+                if (request.cpu === 'normal') {
+                    raiseToNormal(priorities, child.pid);
                 }
                 started?.(child.pid);
             }

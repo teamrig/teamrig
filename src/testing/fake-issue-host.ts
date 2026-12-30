@@ -434,7 +434,7 @@ export class FakeIssueHost implements IssueHost {
   private readonly pullsOf = new Map<string, readonly HostPull[]>();
   private pullsFailure: string | undefined;
   /** Each failed job's log read asked, in order. */
-  readonly jobLogReads: { readonly repo: string; readonly jobId: number }[] = [];
+  readonly jobLogReads: { readonly repo: string; readonly jobId: number; readonly cancelled?: true }[] = [];
   private readonly jobLogs = new Map<number, HostJobLog>();
   /** Each posts read asked, in order. */
   readonly postReads: { readonly repo: string; readonly since: string }[] = [];
@@ -613,8 +613,8 @@ export class FakeIssueHost implements IssueHost {
     return Promise.resolve(this.landing ?? { kind: pull.mergeQueue ? 'enqueued' : 'merged' });
   }
 
-  jobLog(repo: string, jobId: number): Promise<HostJobLog> {
-    this.jobLogReads.push({ repo, jobId });
+  jobLog(repo: string, jobId: number, cancelled = false): Promise<HostJobLog> {
+    this.jobLogReads.push({ repo, jobId, ...(cancelled ? { cancelled: true } : {}) });
     return Promise.resolve(this.jobLogs.get(jobId) ?? { kind: 'read', step: undefined, lines: outsideText('') });
   }
 

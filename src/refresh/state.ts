@@ -168,11 +168,14 @@ export type RestartTab = Pick<RestartRequest, 'hostSession' | 'transcript' | 'cw
  * The automatic restart the Stop hook held back once the handover was written (T1383): the session had no work it
  * could start, so a fresh start then would only read the handover and sit idle. The next wake that brings it work
  * (`hook wake-check`, in the tab named) arms the restart from this record instead of waking the session; a prompt or a
- * later turn end drops it, the session having gone on from its context.
+ * later turn end drops it, the session having gone on from its context. One parked while the session's rest held its
+ * work (T8399) has no such wake to come, since the session knows that work already: the check arms it once the hold ends.
  */
 export interface ParkedRestart extends RestartTab {
   /** When the Stop hook held it back. */
   readonly at: string;
+  /** When the rest was last seen to hold the session's work; absent when it had no work it could start. */
+  readonly heldAt?: string;
 }
 
 /**
@@ -407,7 +410,8 @@ export function parseParkedRestart(text: string): ParkedRestart | undefined {
   }
   const at = stringField(record, 'at');
   const tab = restartTabOf(record);
-  return at === undefined || tab === undefined ? undefined : { at, ...tab };
+  const heldAt = stringField(record, 'heldAt');
+  return at === undefined || tab === undefined ? undefined : { at, ...tab, ...(heldAt === undefined ? {} : { heldAt }) };
 }
 
 export function formatParkedRestart(parked: ParkedRestart): string {

@@ -6,7 +6,7 @@ import type { HostCpu } from '../delivery/cpu.ts';
 import type { OwnerProofAdapters } from '../owner-proof/port.ts';
 import type { HostMemory } from '../delivery/memory.ts';
 import type { TreeState } from '../delivery/push-pass.ts';
-import type { StarterWatch } from '../delivery/starter-watch.ts';
+import type { Every, StarterWatch } from '../delivery/starter-watch.ts';
 import type { StepRunner } from '../delivery/steps.ts';
 import type { SignalSource } from '../core/ending-signals.ts';
 import type { FileBytes } from '../core/file-bytes.ts';
@@ -92,6 +92,8 @@ export interface CliRuntime {
   readonly sleep: Sleep;
   /** A wait that never holds the process open (`idleSleep`, core/lock.ts): the limit `doctor` races each install probe against. */
   readonly idleSleep: Sleep;
+  /** A repeating timer that never holds the process open, for work that must go on beside a long one: `issue watch` renews its lease during a sync. */
+  readonly every: Every;
   /** The task UI this teamrig's release pins (`RELEASED_UI`, ui/pin.ts), which a spec swaps for one it can install. */
   readonly releasedUi: UiPin | undefined;
   readonly git: RepoState;
@@ -272,3 +274,6 @@ export type ProcessExit = number;
 export class RefusedError extends Error {
   override readonly name = 'RefusedError';
 }
+
+/** The refusal of a waiting step that `teamrig withdraw` took out of its wait: printed and exited as any refusal. */
+export class WithdrawnError extends RefusedError {}

@@ -2,7 +2,7 @@ import { subcommandOf } from "../package-guard/runners.js";
 import { GIT_BUILTINS, GIT_VALUED_OPTIONS } from "../push-guard/invocations.js";
 import { ghRouteOf } from "./gh-routes.js";
 import { ghCallOf, mayBeGhCall, repoFlagValue } from "./gh-writes.js";
-import { changesVariable } from "./variable-change.js";
+import { changesVariable } from "../package-guard/variable-change.js";
 /** The repositories the guard checks raw `gh` writes against, from the team config's load; a config that did not load fails closed. */
 export function githubReposOf(load) {
     if (load === undefined || load.status !== 'loaded') {

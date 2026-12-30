@@ -913,6 +913,22 @@ export function isRunRead(args: readonly string[]): boolean {
   return REPO_NAME.test(repo) && JOB_ID.test(runId) && sameArgs(args, runReadArgs(repo, Number(runId)));
 }
 
+/** The command line that reads one Actions job of `repo`, how it ended and the steps it ran, before its log (T8209). */
+export function jobReadArgs(repo: string, jobId: number): string[] {
+  return ['api', `repos/${repo}/actions/jobs/${String(jobId)}`];
+}
+
+/** `repos/<owner>/<name>/actions/jobs/<id>`: the job itself, never its logs or its re-run. */
+const JOB_READ_PATH = /^repos\/([^/]+\/[^/]+)\/actions\/jobs\/([^/]+)$/u;
+
+/** True for jobReadArgs's line and nothing more: one job of one repository read, a GET, held as isRunRead holds a run's. */
+export function isJobRead(args: readonly string[]): boolean {
+  const match = JOB_READ_PATH.exec(args[1] ?? '');
+  const repo = match?.[1] ?? '';
+  const jobId = match?.[2] ?? '';
+  return REPO_NAME.test(repo) && JOB_ID.test(jobId) && sameArgs(args, jobReadArgs(repo, Number(jobId)));
+}
+
 /**
  * The command line that re-runs the failed jobs of one Actions run of `repo`, and the jobs that need them, the run
  * named by its id (T5063). Never the whole run: the jobs that passed (a release's publish or tag) stay done (T5077 C2).
@@ -1205,10 +1221,11 @@ const PULL_NODE_ID = /^PR_[A-Za-z0-9_-]{1,100}$/;
  * draft, head, base, whether GitHub finds it conflicting and whether it is queued, and the repository's default branch
  * and whether that branch lands through a merge queue (Repository.mergeQueue, which names the default branch's queue;
  * PullRequest.isMergeQueueEnabled is not served everywhere). The head's check suites and runs ride along for a head
- * whose rollup GitHub answers null though its runs exist (T5164, pull-stand.ts).
+ * whose rollup GitHub answers null though its runs exist (T5164, pull-stand.ts), and the commit's own oid says which
+ * commit those checks are of (T4977).
  */
 export const PULL_STAND_QUERY =
-  'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){defaultBranchRef{name} mergeQueue{id} pullRequest(number:$number){id state isDraft headRefOid baseRefName mergeable mergeQueueEntry{state} commits(last:1){nodes{commit{statusCheckRollup{state} checkSuites(first:20){totalCount nodes{checkRuns(first:50){totalCount nodes{status conclusion}}}}}}}}}}';
+  'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){defaultBranchRef{name} mergeQueue{id} pullRequest(number:$number){id state isDraft headRefOid baseRefName mergeable mergeQueueEntry{state} commits(last:1){nodes{commit{oid statusCheckRollup{state} checkSuites(first:20){totalCount nodes{checkRuns(first:50){totalCount nodes{status conclusion}}}}}}}}}}';
 
 /** The enqueue of one pull request pinned to its head, word for word as the ship tool's queue landing sends it (tools/ship/merge-queue.ts). */
 export const ENQUEUE_MUTATION =
@@ -1422,6 +1439,7 @@ export function isAllowedGh(args: readonly string[]): boolean {
     isWatchProbe(args) ||
     isJobLogRead(args) ||
     isRunRead(args) ||
+    isJobRead(args) ||
     isRunRerun(args) ||
     isAdvisoryList(args) ||
     isMentionRead(args) ||
@@ -1479,12 +1497,29 @@ export function isReviewRead(args: readonly string[]): boolean {
 }
 
 /**
+ * What gh reads from the environment in place of the host, account and settings teamrig chose: `GH_HOST` sends a run
+ * to another host, these tokens stand in for the saved key, and `GH_CONFIG_DIR` names a folder of settings, such as a
+ * socket gh sends its requests to. Every repository the connector reaches is on github.com through a saved key, so a
+ * session's environment never steers where a run goes or as whom.
+ */
+const STEERING_VARIABLES: ReadonlySet<string> = new Set(['GH_HOST', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GITHUB_TOKEN', 'GH_CONFIG_DIR']);
+
+/**
+ * The environment a gh run gets: the request's, less the variables that steer gh elsewhere (matched in any case, as
+ * Windows reads them), with the host pinned to github.com and gh told never to prompt, as nobody is there to answer,
+ * or to look for an update. `GH_TOKEN`, which carries the saved key, is kept.
+ */
+function ghRunEnv(env: Env): Env {
+  const kept = Object.entries(env).filter(([name]) => !STEERING_VARIABLES.has(name.toUpperCase()));
+  return { ...Object.fromEntries(kept), GH_HOST: 'github.com', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' };
+}
+
+/**
  * The gh runner over the program runner a connector is handed (plugin-api/connector.ts), which starts the
  * program with no shell, so an issue title or a repository name can never become a command, and holds each run to
  * the connector limits of time and output. This is the one way the GitHub code reaches `gh`: a command line off the
- * allow list is refused with GhRefusedError before `run` is asked, and gh is told never to prompt, as nobody is
- * there to answer, or to look for an update. It keeps what each repository's label file named when it read one, so
- * it makes only those labels beside its own.
+ * allow list is refused with GhRefusedError before `run` is asked, and gh runs in ghRunEnv's environment. It keeps
+ * what each repository's label file named when it read one, so it makes only those labels beside its own.
  */
 export function ghRunnerOver(run: ProgramRunner): GhRunner {
   const labelFiles = new LabelFileReads();
@@ -1494,7 +1529,7 @@ export function ghRunnerOver(run: ProgramRunner): GhRunner {
         throw new GhRefusedError(request.args);
       }
       const input = request.input === undefined ? {} : { input: request.input };
-      const result = await run({ program: GH_PROGRAM, args: request.args, ...input, env: { ...request.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } });
+      const result = await run({ program: GH_PROGRAM, args: request.args, ...input, env: ghRunEnv(request.env) });
       labelFiles.note(request.args, result);
       return result;
     },

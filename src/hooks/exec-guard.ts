@@ -12,7 +12,7 @@ import { ghWriteRefusals, type GhWriteEnv } from './gh-write-refusals.ts';
 import { publicTextWarnings, type PublicTextEnv } from '../public-text/gh-check.ts';
 import { heldBack } from './permission.ts';
 import { rawGitHints, rawGitRefusals } from './raw-routes.ts';
-import { changesVariable } from './variable-change.ts';
+import { changesVariable } from '../package-guard/variable-change.ts';
 
 /**
  * The exec guard (T755, spec §7): an agent tab may run a `teamrig exec` review (approve, refuse, escalate) only as

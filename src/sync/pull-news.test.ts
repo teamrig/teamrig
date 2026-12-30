@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { HostPull } from '../issues/pull.ts';
 import { SecretScanner } from '../core/secrets.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
-import { eventsByRecipient, owingLogs, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, type PullEvent, type PullTaskRules, type PullWatch } from './pull-news.ts';
+import { eventsByRecipient, owingLogs, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, untoldNews, type PullEvent, type PullTaskRules, type PullWatch } from './pull-news.ts';
 
 const T0 = '2030-01-01T00:00:00Z';
 const T1 = '2030-01-02T00:00:00Z';
@@ -53,6 +53,41 @@ function kinds(events: readonly PullEvent[]): string[] {
   return events.map((event) => `${event.pull.number} ${event.kind}`);
 }
 
+describe('untoldNews', () => {
+  const red = pull(1, { mergeable: 'conflicting', checks: 'failing', review: 'changes-requested' });
+  const opened = pull(2, { createdAt: T1, updatedAt: T1 });
+  const merged = pull(3, { state: 'merged', updatedAt: T1, mergedAt: T1, closedAt: T1 });
+  const before = watched(1, 3);
+  const { events, after } = pullEvents(before, [red, opened], [opened, merged]);
+  const news = new Map([['alpha', events]]);
+
+  it('keeps every event while the state is the one the events were made from, or holds no watch of the repository', () => {
+    assert.equal(events.length, 5);
+    assert.deepEqual(untoldNews(news, new Map([['acme/web', before]])), news);
+    assert.deepEqual(untoldNews(news, new Map()), news);
+  });
+
+  it('drops what another sync marked meanwhile, and a session left with nothing', () => {
+    assert.deepEqual(untoldNews(news, new Map([['acme/web', after]])), new Map());
+    const conflictTold: PullWatch = { ...before, open: before.open.map((mark) => (mark.number === 1 ? { ...mark, mergeable: 'conflicting' } : mark)) };
+    assert.deepEqual(kinds(untoldNews(news, new Map([['acme/web', conflictTold]])).get('alpha') ?? []), ['1 checks-failing', '1 changes-requested', '2 opened', '3 merged']);
+  });
+
+  it('tells the log another sync said would follow, once this one read it whole', () => {
+    const owing = new Map([['acme/web', owingLogs('acme/web', after, new Set(['gh:acme/web#1']))]]);
+    const failing = (waiting: boolean): PullEvent => ({ kind: 'checks-failing', pull: red, ci: { file: 'ci.md', jobs: [], ...(waiting ? { waiting: true } : {}) } });
+    assert.deepEqual(untoldNews(new Map([['alpha', [failing(false)]]]), owing), new Map([['alpha', [{ ...failing(false), kind: 'ci-log' }]]]));
+    assert.deepEqual(untoldNews(new Map([['alpha', [failing(true)]]]), owing), new Map());
+  });
+
+  it('drops a failure another sync told for the same head and jobs, though that sync read the checks pending since (T8209)', () => {
+    const failed = pull(1, { checks: 'failing', headCommit: 'aaa', failedJobs: [{ name: outsideText('test'), id: 41 }] });
+    const own = pullEvents(watched(1), [failed], []);
+    const pending = pullEvents(own.after, [{ ...failed, checks: 'pending' }], []).after;
+    assert.deepEqual(untoldNews(new Map([['alpha', own.events]]), new Map([['acme/web', pending]])), new Map());
+  });
+});
+
 describe('pullEvents', () => {
   it('only marks on the first read of a repository, so its history is never news', () => {
     const merged = pull(2, { state: 'merged', updatedAt: T1, mergedAt: T1, closedAt: T1 });
@@ -69,6 +104,63 @@ describe('pullEvents', () => {
     assert.deepEqual([kinds(next.events), next.after], [['1 ci-log'], red]);
     assert.deepEqual(kinds(pullEvents(owing, [pull(1, { checks: 'pending' })], []).events), []);
     assert.deepEqual(kinds(pullEvents(owing, [pull(1, { checks: 'passing' })], []).events), ['1 checks-passing']);
+  });
+
+  describe('failing checks of one head (T8209)', () => {
+    const job = (id: number) => ({ name: outsideText(`job ${id}`), id });
+    const at = (headCommit: string, checks: HostPull['checks'], ...ids: number[]): HostPull => pull(1, { headCommit, checks, failedJobs: ids.map(job) });
+    /** What each read of `reads` told, one after the other, from `watch` on. */
+    const told = (watch: PullWatch | undefined, ...reads: HostPull[]): string[][] => {
+      let before = watch;
+      return reads.map((read) => {
+        const step = pullEvents(before, [read], []);
+        before = step.after;
+        return kinds(step.events);
+      });
+    };
+
+    it('tells a failed job once, though the checks read pending or passing between', () => {
+      assert.deepEqual(told(watched(1), at('aaa', 'failing', 41), at('aaa', 'pending', 41), at('aaa', 'failing', 41)), [['1 checks-failing'], [], []]);
+      assert.deepEqual(told(watched(1), at('aaa', 'failing', 41), at('aaa', 'passing'), at('aaa', 'failing', 41)), [['1 checks-failing'], ['1 checks-passing'], []]);
+    });
+
+    it('tells a job that failed since, as a re-run that fails again has a new id, and keeps the ones told', () => {
+      assert.deepEqual(told(watched(1), at('aaa', 'failing', 41), at('aaa', 'pending'), at('aaa', 'failing', 52), at('aaa', 'pending'), at('aaa', 'failing', 41, 52)), [['1 checks-failing'], [], ['1 checks-failing'], [], []]);
+    });
+
+    it('tells a new head that fails, also when no read saw its checks pending', () => {
+      assert.deepEqual(told(watched(1), at('aaa', 'failing', 41), at('bbb', 'failing', 61)), [['1 checks-failing'], ['1 checks-failing']]);
+    });
+
+    it('tells a failure that names no job, a status context, each time it starts', () => {
+      assert.deepEqual(told(watched(1), at('aaa', 'failing', 41), at('aaa', 'pending'), at('aaa', 'failing')), [['1 checks-failing'], [], ['1 checks-failing']]);
+    });
+
+    it('takes an empty head as none, so no mark holds a head that does not read back', () => {
+      const step = pullEvents(watched(1), [at('', 'failing', 41)], []);
+      assert.deepEqual(kinds(step.events), ['1 checks-failing']);
+      assert.equal(step.after.open[0]?.told, undefined);
+    });
+
+    it('takes the jobs failing at a first read, or under a mark that kept none, as told', () => {
+      assert.deepEqual(told(undefined, at('aaa', 'failing', 41), at('aaa', 'pending'), at('aaa', 'failing', 41)), [[], [], []]);
+      const older: PullWatch = { cursor: T0, open: [{ number: 1, mergeable: 'mergeable', checks: 'failing', review: 'none' }] };
+      assert.deepEqual(told(older, at('aaa', 'failing', 41), at('aaa', 'pending'), at('aaa', 'failing', 41)), [[], [], []]);
+    });
+
+    it('keeps an owed log through pending checks, and tells a new failure instead of that log, not beside it', () => {
+      const owing = owingLogs('acme/web', pullEvents(watched(1), [at('aaa', 'failing', 41)], []).after, new Set(['gh:acme/web#1']));
+      assert.deepEqual(told(owing, at('aaa', 'pending'), at('aaa', 'failing', 41)), [[], ['1 ci-log']]);
+      assert.deepEqual(told(owing, at('aaa', 'pending'), at('aaa', 'failing', 52)), [[], ['1 checks-failing']]);
+      assert.deepEqual(told(owing, at('bbb', 'pending'), at('bbb', 'failing', 61)), [[], ['1 checks-failing']]);
+      assert.deepEqual(told(owing, at('aaa', 'passing'), at('aaa', 'failing', 41)), [['1 checks-passing'], []]);
+    });
+
+    it('tells a job that fails after only cancelled ones were told, though the checks never stopped failing, and none after a real failure', () => {
+      const cancelled = (...real: number[]): HostPull => pull(1, { headCommit: 'aaa', checks: 'failing', failedJobs: [{ ...job(41), cancelled: true }, ...real.map(job)] });
+      assert.deepEqual(told(watched(1), cancelled(), cancelled(), cancelled(52), cancelled(52), cancelled(52, 53)), [['1 checks-failing'], [], ['1 checks-failing'], [], []]);
+      assert.deepEqual(told(watched(1), at('aaa', 'failing', 41), at('aaa', 'failing', 41, 52)), [['1 checks-failing'], []]);
+    });
   });
 
   it('tells one opened since the cursor, with a conflict or failing checks it opened with', () => {
@@ -241,6 +333,25 @@ describe('pullNewsText', () => {
     const ci = { file: '/ci/acme-web-2.md', jobs: [{ name: outsideText('test'), step: undefined }] };
     assert.equal(pullNewsText([{ kind: 'checks-failing', pull: pull(2), ci: { ...ci, waiting: true } }], OURS).text, 'GitHub pull requests: gh:acme/web#2 "Change 2": checks failing ("test"; not every log could be read yet: a line follows once they are; those read are in /ci/acme-web-2.md)');
     assert.equal(pullNewsText([{ kind: 'ci-log', pull: pull(2), ci: { ...ci, jobs: [{ name: outsideText('test'), step: outsideText('Run') }] } }], OURS).text, 'GitHub pull requests: gh:acme/web#2 "Change 2": log of its failing checks is out ("test" at "Run"; log end in /ci/acme-web-2.md)');
+  });
+
+  it('says a job no step of which ran is no failure of the change, names the summary that failed with it, and wakes no one (T8209)', () => {
+    const macos = { name: outsideText('test (macos)'), id: 1, cancelled: true } as const;
+    const own = (failedJobs: HostPull['failedJobs']): HostPull => pull(2, { head: 't12-fix', checks: 'failing', failedJobs, cancelledOnly: true });
+    for (const kind of ['checks-failing', 'ci-log'] as const) {
+      assert.deepEqual(pullNewsText([{ kind, pull: own([macos]), untaken: [outsideText('test (macos)')] }], OURS), {
+        text: 'GitHub pull requests: gh:acme/web#2 "Change 2": checks failing only for "test (macos)", cancelled before any step ran: nothing of the change failed; teamrig ci rerun starts it again',
+        wake: false,
+      });
+    }
+    const event: PullEvent = { kind: 'checks-failing', pull: own([macos, { name: outsideText('every check passed'), id: 9 }]), untaken: [outsideText('test (macos)'), outsideText(`j${'x'.repeat(60)}`)] };
+    assert.equal(
+      pullNewsText([event], OURS).text,
+      `GitHub pull requests: gh:acme/web#2 "Change 2": checks failing only for "test (macos)", "j${'x'.repeat(38)}…", cancelled before any step ran, and "every check passed", which started after every other check had ended: nothing of the change failed; teamrig ci rerun starts it again`,
+    );
+    const unseen = String.fromCharCode(0x200b);
+    assert.doesNotMatch(pullNewsText([{ ...event, untaken: [outsideText(`te${unseen}st\nnext`)] }], OURS).text, new RegExp(`[\\n${unseen}]`), 'a job name is shown on one line, what is not drawn spelled out');
+    assert.equal(pullNewsText([event, { kind: 'conflict', pull: event.pull }], OURS).wake, true, 'a conflict beside it still wakes');
   });
 
   it('says who opened one and from where', () => {

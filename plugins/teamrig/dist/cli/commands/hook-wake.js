@@ -52,7 +52,7 @@ import { runTreeIdlePasses } from "./hook-tree-idle-pass.js";
 import { sessionFoldersOf } from "./setup.js";
 import { readHookInput, readModRequest } from "./hook-input.js";
 import { wakeScopeOf } from "./hook-wake-scope.js";
-import { armParkedRestart, parkedHere, rearmDeadRestart } from "./hook-restart.js";
+import { armParkedRestart, lookAtHeldRestart, parkedHere, rearmDeadRestart } from "./hook-restart.js";
 import { agedLogOf } from "../aged-logs.js";
 import { fileLockOf } from "../file-locks.js";
 import { dayStartFor } from "../day-schedule.js";
@@ -334,9 +334,10 @@ async function tabRateLimitsOf(runtime, scope) {
 /**
  * Decides under the session's wake lock, so two tabs of one session never wake it twice. Urgent lines due wake it
  * with any work due as well; the asks a wake takes, and spent ones (damaged, or timed with their line seen), are
- * removed under the lock. A timed ask stays until its time. With a restart held back for work in this tab (`fresh`
- * arms it), a wake starts the session fresh instead: nothing is recorded as woken and no ask taken, so the work wakes
- * the fresh session (T1383); a restart that cannot start lets the wake go ahead.
+ * removed under the lock. A timed ask stays until its time. With a restart held back for work in this tab
+ * (`parked`), a wake starts the session fresh instead: nothing is recorded as woken and no ask taken, so the work wakes
+ * the fresh session (T1383); a restart that cannot start lets the wake go ahead. With nothing to wake for, one held
+ * back by the session's rest starts it fresh once that ends (T8399).
  *
  * A tab stuck on an expired login is checked first: its retry claims the login marker and comes before all else,
  * since it sends on a turn that was already running, with nothing written to the wake state and no ask taken, so
@@ -346,7 +347,7 @@ async function tabRateLimitsOf(runtime, scope) {
  * entry. A tab whose turn stopped on the plan's usage limit (src/restore/limit-resume.ts) is sent on once the limit
  * resets, and until then nothing else wakes it: any turn would fail on the same limit (T6892).
  */
-async function decide(runtime, scope, store, fresh, login) {
+async function decide(runtime, scope, store, parked, login) {
     const { config, kit, id, tab } = scope;
     const { files, clock } = runtime;
     const lock = fileLockOf(runtime, store.lockOf(id), { ...config.lock, waitMs: 0 });
@@ -392,7 +393,7 @@ async function decide(runtime, scope, store, fresh, login) {
             pileUp: pileUpOf(config.wake),
         });
         const handed = decision.verdict.kind === 'wake' || asked.kind === 'wake';
-        const started = handed && fresh !== undefined && (await fresh());
+        const started = handed && parked !== undefined && (await parked.arm());
         await asks.remove(id, asked.kind === 'wake' && !started ? found.taken : found.spent);
         if (started) {
             return { kind: 'fresh' };
@@ -402,7 +403,7 @@ async function decide(runtime, scope, store, fresh, login) {
             return { kind: 'handed', tasks: decision.verdict.kind === 'wake' ? decision.verdict.tasks : [], asks: asked.kind === 'wake' ? asked.asks : [] };
         }
         const day = await momentsOf(runtime, scope, login, tasks, elsewhere, decision.state, now);
-        if (day.verdict.kind === 'wake' && fresh !== undefined && (await fresh())) {
+        if (day.verdict.kind === 'wake' && parked !== undefined && (await parked.arm())) {
             return { kind: 'fresh' };
         }
         if (day.verdict.kind === 'wake') {
@@ -410,7 +411,7 @@ async function decide(runtime, scope, store, fresh, login) {
             return { kind: 'moments', moments: day.verdict.moments, tasks: day.verdict.tasks, lastTurnAt: day.lastTurnAt };
         }
         const poke = await pokeOf(runtime, scope, tasks, elsewhere, day.state, now);
-        if (poke.kind === 'poke' && fresh !== undefined && (await fresh())) {
+        if (poke.kind === 'poke' && parked !== undefined && (await parked.arm())) {
             await store.write(id, day.state);
             return { kind: 'fresh' };
         }
@@ -418,12 +419,17 @@ async function decide(runtime, scope, store, fresh, login) {
         if (poke.kind === 'poke') {
             return poke;
         }
+        const look = await parked?.look();
+        if (look?.kind === 'over' && (await parked?.arm()) === true) {
+            return { kind: 'fresh' };
+        }
         const handedAt = decision.verdict.kind === 'later' ? decision.verdict.at : undefined;
         const askedAt = asked.kind === 'later' ? asked.at : undefined;
         const retryAt = retry.kind === 'later' ? retry.at : undefined;
         const apiAt = api.kind === 'later' ? api.at : undefined;
         const pokeAt = poke.kind === 'later' ? poke.at : undefined;
-        const recheckAt = earliest(handedAt, askedAt, day.verdict.kind === 'later' ? day.verdict.at : undefined, day.next, retryAt, apiAt, pokeAt);
+        const lookAt = look?.kind === 'later' ? look.at : undefined;
+        const recheckAt = earliest(handedAt, askedAt, day.verdict.kind === 'later' ? day.verdict.at : undefined, day.next, retryAt, apiAt, pokeAt, lookAt);
         const watch = new Set([...(retry.kind === 'none' ? [] : loginWatchOf(login)), ...day.watch]);
         return { kind: 'wait', recheckAt, watch: [...watch] };
     });
@@ -490,13 +496,18 @@ export async function wakeAnswerOf(runtime, scope, cwd) {
         return waitAnswer(scope, runtime.clock.now() + RESTART_RECHECK_MS);
     }
     const through = hold.kind === 'through' ? hold.at : undefined;
-    const parked = await parkedHere(restarts, rearm);
-    const fresh = parked === undefined ? undefined : () => armParkedRestart(runtime, restarts, rearm, parked);
+    const record = await parkedHere(restarts, rearm);
+    const parked = record === undefined
+        ? undefined
+        : {
+            arm: () => armParkedRestart(runtime, restarts, rearm, record),
+            look: () => lookAtHeldRestart(runtime, restarts, { kit, config, roster: scope.roster, id }, record),
+        };
     const store = new WakeStore(runtime.files, kit.paths.wake);
     const login = loginScopeOf(runtime, kit.paths.kitHome);
     let verdict;
     try {
-        verdict = await decide(runtime, scope, store, fresh, login);
+        verdict = await decide(runtime, scope, store, parked, login);
     }
     catch (error) {
         if (error instanceof LockBusyError) {

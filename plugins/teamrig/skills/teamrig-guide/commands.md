@@ -1740,7 +1740,8 @@ Its old name, gh sync, is refused with this one (exit 64). Setup, tokens and eve
 [GitHub sync](https://github.com/teamrig/teamrig/blob/main/docs/github-sync.md).
 
 Access, per owner (the `acme` of `acme/web`): the token saved in the system's credential store as
-`teamrig-gh-<owner>` (lowercase), handed to `gh` as `GH_TOKEN` for that run only, never the `gh auth login` account;
+`teamrig-gh-<owner>` (lowercase), handed to `gh` as `GH_TOKEN` for that run only, never the `gh auth login` account
+(a `GH_HOST`, `GH_CONFIG_DIR`, `GITHUB_TOKEN` or enterprise token in the environment is dropped for the run);
 the sync needs only Issues: Read-only and Pull requests: Read-only. A fine-grained token reaches one owner's repositories, so two owners need two
 tokens. An `ACCESS` line says, once per owner, which one reads it; the token itself is never printed. A missing or
 refused token gives that repository a `FAILED` line naming the fix, and the other repositories are read on. A saved
@@ -1833,7 +1834,8 @@ Pull requests: each run also reads every open pull request of each repository, a
 `--auto` read, and compares them with what that read kept. The news is a pull request opened, merged or closed
 unmerged, or one that starts to conflict with its base, to fail its checks, or gets approved or changes requested,
 and with [github.activity] on one whose checks pass after failing or running; each is told once, never again while
-it lasts, and the first read of a repository only marks what is there. It goes to the owner of the task the pull
+it lasts, and the first read of a repository only marks what is there. Failing checks are told once per head commit
+and failed job; a new commit or a re-run that fails is told again. It goes to the owner of the task the pull
 request's branch names (`t<id>-...`) when an author inside the repository pushed that branch to the repository
 itself, else to `[github.watcher]` (unset: the first holder of a service role holding `issue close`, else the
 lead). That answerer approves an outside change at its head alone, and teamrig's own ship merge takes that
@@ -1861,7 +1863,8 @@ Flags:
   it is the watcher's intake work). When its own pull request's checks start failing, it reads the
   end of each failed job's log (at most 5 a run) into `state/connectors/github/ci/<owner>-<name>-<number>.md` and the line names
   the job, its failed step and that file; a log not out before its whole CI run ends is read at a later sync, which
-  tells it in a second line. A conflict names the way out: the team's own change is rebased onto the
+  tells it in a second line. Checks failing only for a job cancelled before any step ran (no runner took it) are told
+  with `teamrig ci rerun` as the way out and wake no one. A conflict names the way out: the team's own change is rebased onto the
   newest base and goes back to the same branch; an outsider's gets the `teamrig pr conflicts`
   line that names its files, for a comment on the rebase it needs, or is taken over. An open issue labelled `security` wakes the session it routes to and pages
   the owner through the `alerts` page webhook, once per issue ever and for at most 3 issues a run (the rest go to the
@@ -4706,37 +4709,54 @@ Output:
 CLOSED shop-api (session api): quiet 75 min, its AI CLI holds 1300 MB, now free; teamrig open shop-api resumes it
 ```
 
-### teamrig cleanup launchers
+### teamrig cleanup
 
-Lists every `teamrig launch` process on this machine, the root of a session's tab that runs and restarts its Claude
-Code, and marks one ORPHANED when its tab is gone: the terminal that started it has ended, or a later process now
-holds that terminal's id. Each line gives the process id, the team and session, when it started and what started it,
-then a count. Without `--yes` it ends nothing; with `--yes` it ends each orphaned launcher and every process it
-started, after checking that its id still holds the same process: that session's launch, the same starter and, on
-Windows, the same start (an id the system gave to another program, or to a reopened tab of that session, is left
-alone and shown `GONE`). ORPHANED means the starter ended, not that a window closed: a launcher run through a
-starter that exits while its window stays (a script or shortcut) is marked too, so read the starter on each line
-before `--yes`. Its own tab's launcher is never offered. It changes this machine, not a team, so it
-takes no `--session`. Exit 0, or 1 when the machine's processes cannot be listed (it then ends nothing) or an end
-failed.
+Lists every teamrig process on this machine it can tell and stops the stale ones that are yours to stop. Two kinds are
+listed: each `teamrig launch` process, the root of a session's tab that runs and restarts its AI CLI, and each queue
+dispatcher, which runs the steps `teamrig queue --detach` parked. Each line gives its state, kind, process id, whose
+it is, when it started and why it stands so:
+
+- `LIVE`: a tab that is open, a dispatcher its team's queue folder names, or one started in the last 30 seconds. While
+  a team's config does not load, a dispatcher no folder names stays `LIVE` too, as it may be that team's: fix the
+  config (`teamrig config validate`) and run it again.
+- `STALE`: a tab whose terminal has ended, or a dispatcher no team's queue folder names. A launcher run through a
+  starter that exits while its window stays (a script or shortcut) is marked too, so read the list before `--yes`.
+- `HOLDS`: a dispatcher holding a step or running one. It is never stopped, so no queued step of this teamrig home is
+  lost.
+
+With more than one teamrig home on the machine (a second `TEAMRIG_HOME`, say for a trial), look at the other home's
+queue before `--yes`: its dispatcher reads `STALE` here while it runs nothing, even with steps waiting for their turn.
+Stopping it stalls the parked ones until that home's next session start or queued step, and ends those it had already
+taken, which that home then reports as died: queue those again.
+
+Whose you may stop follows the team tree: a team's lead its whole team's and those of the teams below it, and a root
+team's lead also those naming no team, as older versions started them; a sub-lead its own tab and its group's; any other
+session its own. The rest end in `(not yours)`. Without `--yes` or `--pid` it ends nothing. Before each end it
+looks again: an id another process took is left alone and shown `GONE`, and a dispatcher that took a step since is
+`KEPT`. The tab it runs in is never ended. Exit 0, 1 when the processes cannot be listed or an end failed, or 2 when
+`--pid` is refused: it is no teamrig process, not in your scope, holds a step, or runs this very command.
 
 Flags:
 
-- `--yes`: end the orphaned launchers.
+- `--session <id|name>`: the caller, whose scope applies.
+- `--yes`: end each stale process in your scope, with what it started.
+- `--pid <n>`: end that one process in your scope, even when it is live.
 
 Example:
 
 ```sh
-teamrig cleanup launchers
+teamrig cleanup --session lead
 ```
 
 Output:
 
 ```text
-LIVE pid 4120 shop/api, started 11-17 09:12, starter 3880 WindowsTerminal.exe
-ORPHANED pid 5236 shop/web, started 11-16 22:40, starter 4904 (gone): its terminal has ended
-2 launcher(s), 1 orphaned
-DRY RUN ended nothing; run it again with --yes to end the 1 orphaned
+LIVE launcher pid 4120 shop/api, started 11-17 09:12: its tab is open
+STALE launcher pid 5236 shop/web, started 11-16 22:40: its terminal has ended
+LIVE dispatcher pid 6010 shop, started 11-17 08:55: its detached folder names it
+STALE dispatcher pid 6644 (no team), started 11-15 19:03: no team's detached folder names it
+4 teamrig process(es), 2 stale, 2 of them yours to stop
+DRY RUN ended nothing; run it again with --yes to end the 2 stale
 ```
 
 ### teamrig rename
@@ -9134,7 +9154,9 @@ may take a free lock while steps share the host, and reads a heavy share as a sm
 
 Then it runs the command in the shell at below-normal CPU priority (nice 10 on POSIX), which every process it starts
 inherits, so the owner's terminal and apps win the CPU and the step takes what they leave; a step started at a lower
-priority keeps it. A merge's or deploy's commands and checks run at that priority too. Its output streams as it
+priority keeps it. The step of a task that is a `blocker` as it takes its turn runs at normal priority instead, so a
+busy host does not starve its checks past their time limits, and a step started under another step's lock (a git hook's
+checks) keeps that step's priority. A merge's or deploy's commands and checks run at that priority too. Its output streams as it
 comes, and it kills the command with every process it started
 after `delivery.queue.maxRunMinutes` (45), a `--small` step after `delivery.queue.smallMaxRunMinutes` (10),
 either one longer for a step fitted to few idle cores (above). A
@@ -9290,7 +9312,8 @@ queue's own lines go to
 ... &&` moves to as there, which the ledger records too; a tree that changed by the time its step starts gets a line,
 `the tree changed while it waited; it runs on <top level> at <commit>, clean|with uncommitted changes`. Its session's inbox gets `queue <id> started: <what>; log <path>` when it takes its
 turn, and a line that wakes the session, `queue <id> ended: <what>: <last line>; log <path>`, when it ends (`DONE exit
-0`, `FAILED exit <n>`, `TIMED OUT ...`) or is refused (`REFUSED ...`). The run keeps a record,
+0`, `FAILED exit <n>`, `TIMED OUT ...`) or is refused (`REFUSED ...`). The end line of a step `teamrig withdraw` took
+out wakes no one, unless a step was queued after it (`--after-run`). The run keeps a record,
 `<delivery dir>/detached/<id>.run.json`, until its end line; a run whose process ended with no end of its own (killed
 while it waited or ran) is told by the next `teamrig start` of any session of the team or the next idle pass: a `DIED`
 line in its log and a waking line, `queue <id> died while it waited for its turn|while its step ran: <what>: ...; re-run
@@ -9448,7 +9471,8 @@ instead of running later. Each withdrawn step stops at its next look, runs nothi
 is refused (`REFUSED withdrawn from the host lock's line`). A step that took its turn first is `RUNNING`, one that left
 the line first `LEFT`; one an older teamrig queued is `KEPT`, as its step runs anyway. With neither `--what` nor
 `--all` it lists the session's waiting steps and is refused. From a tab bound to a session it withdraws only that
-session's steps. Exit 0 when each chosen step was withdrawn or none waits, 1 when any is `RUNNING`, `LEFT` or `KEPT`.
+session's steps; run with `--session` in a shell outside any AI CLI tab, it wakes the session with a line naming what it
+withdrew. Exit 0 when each chosen step was withdrawn or none waits, 1 when any is `RUNNING`, `LEFT` or `KEPT`.
 
 Flags:
 
@@ -10481,8 +10505,10 @@ request git itself never writes (a carriage return, an unknown key, a key given 
 reason on standard error, so git asks no later helper and no prompt. So does a git that does not run it in a plain
 context: a setting given with `-c` or in the environment (but `core.fsmonitor=false`, `core.quotePath` and
 `advice.*`), more or fewer than one credential helper for the host, `GIT_SSL_NO_VERIFY` set, an `http.sslVerify`
-that is not true, or a config git cannot list. `store` and `erase` keep and change nothing: only teamrig saves the
-keys. Exit 0 for each of them; any other word is a usage error, exit 64.
+that is not true, a git trace on in the environment (`GIT_TRACE`, any `GIT_TRACE_*` or `GIT_TRACE2*` not empty, `0` or
+`false`, `GIT_CURL_VERBOSE` with any value, or `GIT_TRACE_REDACT` off), or a config git cannot list. `store` and
+`erase` keep and change nothing: only teamrig saves the keys. Exit 0 for each of them; any other word is a usage
+error, exit 64.
 
 Flags: none.
 
@@ -12348,7 +12374,8 @@ active in it, is woken through: the wake's prompt is marked so it leaves the res
 cancels it, and the restart acts once the woken turn ends. That wake's text ends by saying so, and asks the turn to
 add what it did to its handover, which was written before it. A session whose restart waits for work (its handover written with nothing it could
 start) is not woken with its old context either: the check that finds work for it starts its restart and looks again
-each minute, and the work wakes the fresh session; a restart that cannot start lets the wake go ahead. A restart that ended without a word (its process was killed) leaves its request
+each minute, and the work wakes the fresh session; a restart that cannot start lets the wake go ahead. One that waits because the
+budget or quiet hours hold its work is looked at every 10 minutes, and starts once the hold is over. A restart that ended without a word (its process was killed) leaves its request
 behind; once no restart could act on it any more (70 minutes after it was asked), the check in the tab it was asked
 for starts `teamrig restart` again while the session still waits for its fresh start, and holds the wake the same
 way. One that cannot start is dropped, and the work wakes the session. Unless `open.idle.mode` is `off`, it also runs

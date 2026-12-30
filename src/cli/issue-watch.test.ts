@@ -4,10 +4,12 @@ import { join } from 'node:path';
 import type { JsonRecord } from '../core/guards.ts';
 import type { Sleep } from '../core/lock.ts';
 import { KIT_VERSION } from '../core/version.ts';
-import { formatWatchLease, LIFETIME_MS, parseWatchLease } from '../sync/watch.ts';
+import { BEAT_MS, BEAT_WORK_MAX_MS, formatWatchLease, LIFETIME_MS, parseWatchLease } from '../sync/watch.ts';
 import type { HiddenRequest, StartOutcome } from '../open/processes.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
 import { APP, CLAUDE_SESSION, CLI_PID, CliHarness, CONFIG_PATH, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
+import { isWatchProbe, type GhRunner } from '../adapters/connectors/github/gh.ts';
+import { FakeEvery } from '../testing/fake-every.ts';
 import { FakeGh, ghIssue } from '../testing/fake-gh.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
 import { EXIT } from './runtime.ts';
@@ -59,6 +61,20 @@ function scripted(kit: CliHarness, steps: (() => unknown)[]): Sleep {
   return async (ms) => {
     await kit.clock.sleep(ms);
     await steps.shift()?.();
+  };
+}
+
+/** `gh`, whose first read of a sync (no probe) first takes `during`, as a sync that is slow to read does. */
+function slowSync(gh: FakeGh, during: () => Promise<void>): GhRunner {
+  let slow = true;
+  return {
+    run: async (request) => {
+      if (slow && !isWatchProbe(request.args)) {
+        slow = false;
+        await during();
+      }
+      return gh.run(request);
+    },
   };
 }
 
@@ -278,6 +294,58 @@ describe('teamrig issue watch', () => {
     assert.equal(kit.clock.sleeps.length, 2);
     assert.equal(result.stdout.at(-1), 'STOP the watch ran 24 hours; the next hook starts a fresh one');
     assert.equal(kit.files.get(LEASE), undefined);
+  });
+
+  it('beats its lease through a sync longer than the lease holds, so no hook starts a second watch beside it (T8209)', async () => {
+    const kit = new CliHarness(WATCH_TEAM);
+    await leadRuns(kit);
+    kit.sessionProcesses.add({ pid: CLI_PID, parentPid: 1, name: 'node', commandLine: 'node teamrig issue watch' });
+    const processes = new FakeProcesses();
+    const timer = new FakeEvery();
+    const gh = slowSync(new FakeGh().holds('acme/web', []).holds('acme/api', []), async () => {
+      kit.clock.advance(4 * MINUTE);
+      await timer.tick();
+      kit.clock.advance(4 * MINUTE);
+      await stop(kit, processes);
+    });
+    const sleep = scripted(kit, [() => kit.sessionProcesses.exit(CLAUDE_PID)]);
+    const result = await kit.run(['issue', 'watch'], { gh, sleep, every: timer.every });
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    assert.deepEqual(started(processes), []);
+    assert.ok(timer.started.every((ms) => ms === BEAT_MS), timer.started.join(' '));
+    assert.equal(timer.running, 0);
+  });
+
+  it('beats its lease no longer than the limit, so a sync that does not return leaves the watch to the next hook (T8209)', async () => {
+    const kit = new CliHarness(WATCH_TEAM);
+    await leadRuns(kit);
+    kit.sessionProcesses.add({ pid: CLI_PID, parentPid: 1, name: 'node', commandLine: 'node teamrig issue watch' });
+    const processes = new FakeProcesses();
+    const timer = new FakeEvery();
+    const gh = slowSync(new FakeGh().holds('acme/web', []).holds('acme/api', []), async () => {
+      kit.clock.advance(BEAT_WORK_MAX_MS);
+      await timer.tick();
+      await stop(kit, processes);
+    });
+    const result = await kit.run(['issue', 'watch'], { gh, every: timer.every });
+    assert.equal(started(processes).length, 1);
+    assert.equal(result.stdout.at(-1), 'STOP another watch holds the lease');
+    assert.equal(timer.running, 0);
+  });
+
+  it('a beat during a sync leaves a lease another watch took meanwhile, and the watch stops after that sync', async () => {
+    const kit = new CliHarness(WATCH_TEAM);
+    await leadRuns(kit);
+    const timer = new FakeEvery();
+    const taken = formatWatchLease({ pid: OTHER_WATCH_PID, kitVersion: KIT_VERSION, startedAt: kit.clock.now(), beatAt: kit.clock.now() });
+    const gh = slowSync(new FakeGh().holds('acme/web', []).holds('acme/api', []), async () => {
+      await kit.files.write(LEASE, taken);
+      await timer.tick();
+    });
+    const result = await kit.run(['issue', 'watch'], { gh, every: timer.every });
+    assert.equal(result.stdout.at(-1), 'STOP another watch holds the lease');
+    assert.equal(kit.files.get(LEASE), taken);
+    assert.equal(timer.running, 0);
   });
 
   it('stops when another watch took its lease, leaving that lease in place', async () => {

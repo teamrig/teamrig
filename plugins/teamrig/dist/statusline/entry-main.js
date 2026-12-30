@@ -2437,7 +2437,7 @@ var KIT_VERSION;
 var init_version3 = __esm({
   "plugins/teamrig/dist/core/version.js"() {
     "use strict";
-    KIT_VERSION = "0.614.1";
+    KIT_VERSION = "0.616.0";
   }
 });
 
@@ -4294,12 +4294,12 @@ function exitText(code, stderr) {
   return first === "" ? why : `${why}: ${first.slice(0, ERROR_TEXT_MAX)}`;
 }
 function startUntilExit(request2, waitMs) {
-  return new Promise((resolve39) => {
+  return new Promise((resolve40) => {
     let child;
     try {
       child = spawn(request2.command, request2.args, { cwd: request2.cwd, stdio: ["ignore", "ignore", "pipe"] });
     } catch (error) {
-      resolve39(outcomeOfError(error));
+      resolve40(outcomeOfError(error));
       return;
     }
     let stderr = "";
@@ -4310,37 +4310,37 @@ function startUntilExit(request2, waitMs) {
     const timer = setTimeout(() => {
       child.stderr.destroy();
       child.unref();
-      resolve39({ kind: "started", end: "running" });
+      resolve40({ kind: "started", end: "running" });
     }, waitMs);
     child.once("error", (error) => {
       clearTimeout(timer);
-      resolve39(outcomeOfError(error));
+      resolve40(outcomeOfError(error));
     });
     child.once("close", (code) => {
       clearTimeout(timer);
-      resolve39(code === 0 ? { kind: "started", end: "exited" } : { kind: "failed", error: exitText(code, stderr) });
+      resolve40(code === 0 ? { kind: "started", end: "exited" } : { kind: "failed", error: exitText(code, stderr) });
     });
   });
 }
 function startDetached(request2) {
-  return new Promise((resolve39) => {
+  return new Promise((resolve40) => {
     let child;
     try {
       child = spawn(request2.command, request2.args, { cwd: request2.cwd, detached: true, stdio: "ignore" });
     } catch (error) {
-      resolve39(outcomeOfError(error));
+      resolve40(outcomeOfError(error));
       return;
     }
-    child.once("error", (error) => resolve39(outcomeOfError(error)));
+    child.once("error", (error) => resolve40(outcomeOfError(error)));
     child.once("spawn", () => {
       child.unref();
-      resolve39({ kind: "started", end: "spawned" });
+      resolve40({ kind: "started", end: "spawned" });
     });
   });
 }
 function startHiddenProgram(request2) {
   const way = request2.needsConsole === true && process.platform === "win32" ? VIA_KEEPER : "detached";
-  return new Promise((resolve39) => {
+  return new Promise((resolve40) => {
     let launcher;
     try {
       launcher = spawn(process.execPath, ["-e", HIDDEN_LAUNCHER, "--", request2.log ?? "", way, request2.command, ...request2.args], {
@@ -4351,7 +4351,7 @@ function startHiddenProgram(request2) {
         windowsHide: true
       });
     } catch (error) {
-      resolve39(outcomeOfError(error));
+      resolve40(outcomeOfError(error));
       return;
     }
     let stderr = "";
@@ -4359,17 +4359,17 @@ function startHiddenProgram(request2) {
     launcher.stderr.on("data", (chunk) => {
       stderr = `${stderr}${chunk}`.slice(0, ERROR_TEXT_MAX * 2);
     });
-    launcher.once("error", (error) => resolve39(outcomeOfError(error)));
+    launcher.once("error", (error) => resolve40(outcomeOfError(error)));
     launcher.once("close", (code) => {
       switch (code) {
         case 0:
-          resolve39({ kind: "started", end: "spawned" });
+          resolve40({ kind: "started", end: "spawned" });
           break;
         case LAUNCH_MISSING:
-          resolve39({ kind: "missing" });
+          resolve40({ kind: "missing" });
           break;
         default:
-          resolve39({ kind: "failed", error: exitText(code, stderr) });
+          resolve40({ kind: "failed", error: exitText(code, stderr) });
       }
     });
   });
@@ -4390,12 +4390,12 @@ function spawnAttached(request2) {
   return { child, errors: () => errors };
 }
 function runAttached(request2, interrupts) {
-  return new Promise((resolve39) => {
+  return new Promise((resolve40) => {
     const ignore = () => void 0;
     interrupts.on("SIGINT", ignore);
     const settle5 = (outcome2) => {
       interrupts.off("SIGINT", ignore);
-      resolve39(outcome2);
+      resolve40(outcome2);
     };
     let attached;
     try {
@@ -4413,16 +4413,16 @@ function runAttached(request2, interrupts) {
   });
 }
 function runWithoutWindow(request2) {
-  return new Promise((resolve39) => {
+  return new Promise((resolve40) => {
     let child;
     try {
       child = spawn(request2.command, request2.args, { cwd: request2.cwd, env: { ...request2.env }, stdio: "ignore", windowsHide: true });
     } catch (error) {
-      resolve39(outcomeOfError(error));
+      resolve40(outcomeOfError(error));
       return;
     }
-    child.once("error", (error) => resolve39(outcomeOfError(error)));
-    child.once("exit", (code) => resolve39({ kind: "exited", code: code ?? 1 }));
+    child.once("error", (error) => resolve40(outcomeOfError(error)));
+    child.once("exit", (code) => resolve40({ kind: "exited", code: code ?? 1 }));
   });
 }
 function nodeProcesses(options = {}) {
@@ -4566,7 +4566,7 @@ var init_shell_end = __esm({
 // plugins/teamrig/dist/core/program-runner.js
 import { spawn as spawn2 } from "node:child_process";
 function nodeProgramRunner(timeoutMs, maxBytes = Number.POSITIVE_INFINITY, defaults = {}) {
-  return (request2) => new Promise((resolve39, reject) => {
+  return (request2) => new Promise((resolve40, reject) => {
     const runEnv = request2.env ?? defaults.env;
     const runCwd = request2.cwd ?? defaults.cwd;
     const env = runEnv === void 0 ? {} : { env: runEnv };
@@ -4612,7 +4612,7 @@ function nodeProgramRunner(timeoutMs, maxBytes = Number.POSITIVE_INFINITY, defau
         reject(new ProgramOutputCapError(request2.program, maxBytes));
         return;
       }
-      resolve39({ end: endOf(code, signal), stdout: Buffer.concat(stdout).toString(request2.stdoutAs ?? "utf8"), stderr: Buffer.concat(stderr).toString("utf8"), ...cut7 ? { cut: cut7 } : {} });
+      resolve40({ end: endOf(code, signal), stdout: Buffer.concat(stdout).toString(request2.stdoutAs ?? "utf8"), stderr: Buffer.concat(stderr).toString("utf8"), ...cut7 ? { cut: cut7 } : {} });
     });
   });
 }
@@ -6215,8 +6215,8 @@ var init_bash_readings = __esm({
 function shell(dialect) {
   return (name, input, platform) => {
     const command = stringField(input, "command");
-    const readings = command === void 0 ? [] : dialect === "bash" ? bashReadings(command, platform) : [command];
-    return { kind: "shell", name, input, dialect, command, readings };
+    const readings2 = command === void 0 ? [] : dialect === "bash" ? bashReadings(command, platform) : [command];
+    return { kind: "shell", name, input, dialect, command, readings: readings2 };
   };
 }
 function replacementOf(input) {
@@ -12730,16 +12730,16 @@ function withoutCommas(segment) {
     const ch = segment[at2];
     if (ch === "/" && segment[at2 + 1] === "/") {
       const end2 = segment.indexOf("\n", at2);
-      const stop2 = end2 === -1 ? segment.length : end2;
-      out += segment.slice(at2, stop2);
-      at2 = stop2;
+      const stop3 = end2 === -1 ? segment.length : end2;
+      out += segment.slice(at2, stop3);
+      at2 = stop3;
       continue;
     }
     if (ch === "/" && segment[at2 + 1] === "*") {
       const end2 = segment.indexOf("*/", at2 + 2);
-      const stop2 = end2 === -1 ? segment.length : end2 + 2;
-      out += segment.slice(at2, stop2);
-      at2 = stop2;
+      const stop3 = end2 === -1 ? segment.length : end2 + 2;
+      out += segment.slice(at2, stop3);
+      at2 = stop3;
       continue;
     }
     if (ch !== ",")
@@ -15203,7 +15203,7 @@ function pullNode(posts) {
         author { __typename login }${postFields}
         headRefName isCrossRepository mergeable reviewDecision
         closingIssuesReferences(first: ${CLOSING_REFS}) { nodes { number repository { nameWithOwner } } }
-        commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: ${CHECK_CONTEXTS}) { nodes { __typename ... on CheckRun { name conclusion databaseId } } } } } } }
+        commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: ${CHECK_CONTEXTS}) { pageInfo { hasNextPage } nodes { __typename ... on CheckRun { name conclusion databaseId startedAt completedAt } ... on StatusContext { state } } } } } } }
       }`;
 }
 function branchPullsArgs(owner, name, heads) {
@@ -15676,6 +15676,15 @@ function isRunRead(args) {
   const runId = match?.[2] ?? "";
   return REPO_NAME.test(repo) && JOB_ID.test(runId) && sameArgs(args, runReadArgs(repo, Number(runId)));
 }
+function jobReadArgs(repo, jobId) {
+  return ["api", `repos/${repo}/actions/jobs/${String(jobId)}`];
+}
+function isJobRead(args) {
+  const match = JOB_READ_PATH.exec(args[1] ?? "");
+  const repo = match?.[1] ?? "";
+  const jobId = match?.[2] ?? "";
+  return REPO_NAME.test(repo) && JOB_ID.test(jobId) && sameArgs(args, jobReadArgs(repo, Number(jobId)));
+}
 function runRerunArgs(repo, runId) {
   return ["api", `repos/${repo}/actions/runs/${String(runId)}/rerun-failed-jobs`, "-X", "POST"];
 }
@@ -15843,7 +15852,7 @@ function isAllowedGhCall(call) {
   return isIssueCreate(call) || isIssueComment(call) || isIssueBodyEdit(call) || isCommentEdit(call) || isAdvisoryCollaboratorsEdit(call) || isAdvisoryAccept(call);
 }
 function isAllowedGh(args) {
-  return isIssueQuery(args) || isCommentsRead(args) || isCommentRead(args) || isIssueClose(args) || isIssueReopen(args) || isIssueTransfer(args) || isLabelAdd(args) || isLabelRemove(args) || isLabelRead(args) || isLabelFileRead(args) || isIssueRead(args) || isPullRead(args) || isIssueSearch(args) || isIssueAssign(args) || isIssueUnassign(args) || isAssigneeRead(args) || isIssueAssigneeRead(args) || isUserRead(args) || isViewerRead(args) || isRepoRead(args) || isLabelCreate(args) || isAreaLabelCreate(args) || isLinkAdd(args) || isFieldValueSet(args) || isIssueTypeSet(args) || isSubIssueRemove(args) || isWatchProbe(args) || isJobLogRead(args) || isRunRead(args) || isRunRerun(args) || isAdvisoryList(args) || isMentionRead(args) || isReviewRead(args) || isPullFilesRead(args) || isPullStandRead(args) || isPullCompareRead(args) || isCommitRead(args) || isPullApprove(args) || isPullEnqueue(args) || isPullMerge(args);
+  return isIssueQuery(args) || isCommentsRead(args) || isCommentRead(args) || isIssueClose(args) || isIssueReopen(args) || isIssueTransfer(args) || isLabelAdd(args) || isLabelRemove(args) || isLabelRead(args) || isLabelFileRead(args) || isIssueRead(args) || isPullRead(args) || isIssueSearch(args) || isIssueAssign(args) || isIssueUnassign(args) || isAssigneeRead(args) || isIssueAssigneeRead(args) || isUserRead(args) || isViewerRead(args) || isRepoRead(args) || isLabelCreate(args) || isAreaLabelCreate(args) || isLinkAdd(args) || isFieldValueSet(args) || isIssueTypeSet(args) || isSubIssueRemove(args) || isWatchProbe(args) || isJobLogRead(args) || isRunRead(args) || isJobRead(args) || isRunRerun(args) || isAdvisoryList(args) || isMentionRead(args) || isReviewRead(args) || isPullFilesRead(args) || isPullStandRead(args) || isPullCompareRead(args) || isCommitRead(args) || isPullApprove(args) || isPullEnqueue(args) || isPullMerge(args);
 }
 function mentionListArgs(repo, list5, since2, page) {
   const state = list5 === "issues" ? "&state=all" : "";
@@ -15864,6 +15873,10 @@ function isReviewRead(args) {
   const match = args.length === 2 && args[0] === "api" ? REVIEW_PATH.exec(args[1] ?? "") : null;
   return match !== null && REPO_NAME.test(match[1] ?? "");
 }
+function ghRunEnv(env) {
+  const kept2 = Object.entries(env).filter(([name]) => !STEERING_VARIABLES.has(name.toUpperCase()));
+  return { ...Object.fromEntries(kept2), GH_HOST: "github.com", GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" };
+}
 function ghRunnerOver(run3) {
   const labelFiles = new LabelFileReads();
   return {
@@ -15872,13 +15885,13 @@ function ghRunnerOver(run3) {
         throw new GhRefusedError(request2.args);
       }
       const input = request2.input === void 0 ? {} : { input: request2.input };
-      const result2 = await run3({ program: GH_PROGRAM, args: request2.args, ...input, env: { ...request2.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" } });
+      const result2 = await run3({ program: GH_PROGRAM, args: request2.args, ...input, env: ghRunEnv(request2.env) });
       labelFiles.note(request2.args, result2);
       return result2;
     }
   };
 }
-var GH_PROGRAM, REPO_NAME, LABEL_FIELD, ASSIGNEE_FIELD, STDIN_BODY, GITHUB_CLOSE_REASON, CLOSE_REASON_VALUES, TYPED_FIELD, DUPLICATE_FIELD, DUPLICATE_PAIR, PULL_PATH, COMMENTS_PAGE, PULL_FILES_PAGE, PULL_FILES_PATH, ISO_TIME, LABEL_SEGMENT, ISSUE_PATH, LIST_PARTS, SEARCH_PATH, REPO_QUALIFIER, SCOPE_QUALIFIER, KIND_QUALIFIER, STATE_QUALIFIER, SEARCH_TAIL, COMMENT_PATH, ASSIGNEE_PATH, ISSUE_ASSIGNEE_PATH, USER_PATH, REPO_PATH, LABELS_PATH, RAW_ACCEPT, CONTENTS_PATH, LabelFileReads, LABEL_PATH, WATCH_PATHS, IF_NONE_MATCH, ENTITY_TAG, JOB_ID, RUN_READ_PATH, RUN_RERUN_PATH, OPEN_ADVISORY_STATES, ADVISORY_PAGE, ADVISORY_LIST_PATH, GHSA_ID, TEAM_SLUG, ADVISORY_PATH, ACCEPTED_ADVISORY_STATE, HOST_ID, LINK_FIELDS, LINK_PATH, SUB_ISSUE_REMOVE_PATH, FIELD_VALUES_PATH, FIELD_ID_KEY, FIELD_VALUE_KEY, FIELD_NUMBER, FIELD_TEXT, FULL_SHA, PULL_NODE_ID, PULL_STAND_QUERY, ENQUEUE_MUTATION, NUMBER_PAIR, BASE_BRANCH, COMPARE_PATH, COMMIT_PATH, PULL_WRITE_PATH, ISSUE_NODE_ID, REPO_NODE_ID, TRANSFER_MUTATION, GhRefusedError, MENTION_LISTS, MENTION_SINCE, MENTION_PATH, REVIEW_PATH;
+var GH_PROGRAM, REPO_NAME, LABEL_FIELD, ASSIGNEE_FIELD, STDIN_BODY, GITHUB_CLOSE_REASON, CLOSE_REASON_VALUES, TYPED_FIELD, DUPLICATE_FIELD, DUPLICATE_PAIR, PULL_PATH, COMMENTS_PAGE, PULL_FILES_PAGE, PULL_FILES_PATH, ISO_TIME, LABEL_SEGMENT, ISSUE_PATH, LIST_PARTS, SEARCH_PATH, REPO_QUALIFIER, SCOPE_QUALIFIER, KIND_QUALIFIER, STATE_QUALIFIER, SEARCH_TAIL, COMMENT_PATH, ASSIGNEE_PATH, ISSUE_ASSIGNEE_PATH, USER_PATH, REPO_PATH, LABELS_PATH, RAW_ACCEPT, CONTENTS_PATH, LabelFileReads, LABEL_PATH, WATCH_PATHS, IF_NONE_MATCH, ENTITY_TAG, JOB_ID, RUN_READ_PATH, JOB_READ_PATH, RUN_RERUN_PATH, OPEN_ADVISORY_STATES, ADVISORY_PAGE, ADVISORY_LIST_PATH, GHSA_ID, TEAM_SLUG, ADVISORY_PATH, ACCEPTED_ADVISORY_STATE, HOST_ID, LINK_FIELDS, LINK_PATH, SUB_ISSUE_REMOVE_PATH, FIELD_VALUES_PATH, FIELD_ID_KEY, FIELD_VALUE_KEY, FIELD_NUMBER, FIELD_TEXT, FULL_SHA, PULL_NODE_ID, PULL_STAND_QUERY, ENQUEUE_MUTATION, NUMBER_PAIR, BASE_BRANCH, COMPARE_PATH, COMMIT_PATH, PULL_WRITE_PATH, ISSUE_NODE_ID, REPO_NODE_ID, TRANSFER_MUTATION, GhRefusedError, MENTION_LISTS, MENTION_SINCE, MENTION_PATH, REVIEW_PATH, STEERING_VARIABLES;
 var init_gh = __esm({
   "plugins/teamrig/dist/adapters/connectors/github/gh.js"() {
     "use strict";
@@ -15946,6 +15959,7 @@ var init_gh = __esm({
     ENTITY_TAG = /^(?:W\/)?"[\x21\x23-\x7E]{1,200}"$/;
     JOB_ID = /^[1-9][0-9]{0,15}$/;
     RUN_READ_PATH = /^repos\/([^/]+\/[^/]+)\/actions\/runs\/([^/]+)$/u;
+    JOB_READ_PATH = /^repos\/([^/]+\/[^/]+)\/actions\/jobs\/([^/]+)$/u;
     RUN_RERUN_PATH = /^repos\/([^/]+\/[^/]+)\/actions\/runs\/([^/]+)\/rerun-failed-jobs$/u;
     OPEN_ADVISORY_STATES = ["triage", "draft"];
     ADVISORY_PAGE = 100;
@@ -15968,7 +15982,7 @@ var init_gh = __esm({
     FIELD_TEXT = /^[^\p{Cc}]{1,1024}$/u;
     FULL_SHA = /^[0-9a-f]{40}$/;
     PULL_NODE_ID = /^PR_[A-Za-z0-9_-]{1,100}$/;
-    PULL_STAND_QUERY = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){defaultBranchRef{name} mergeQueue{id} pullRequest(number:$number){id state isDraft headRefOid baseRefName mergeable mergeQueueEntry{state} commits(last:1){nodes{commit{statusCheckRollup{state} checkSuites(first:20){totalCount nodes{checkRuns(first:50){totalCount nodes{status conclusion}}}}}}}}}}";
+    PULL_STAND_QUERY = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){defaultBranchRef{name} mergeQueue{id} pullRequest(number:$number){id state isDraft headRefOid baseRefName mergeable mergeQueueEntry{state} commits(last:1){nodes{commit{oid statusCheckRollup{state} checkSuites(first:20){totalCount nodes{checkRuns(first:50){totalCount nodes{status conclusion}}}}}}}}}}";
     ENQUEUE_MUTATION = "mutation($id:ID!,$head:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$head}){mergeQueueEntry{state position}}}";
     NUMBER_PAIR = /^number=([1-9][0-9]{0,9})$/u;
     BASE_BRANCH = /^(?![-/])(?!.*\.\.)[A-Za-z0-9._/-]{1,200}$/u;
@@ -15988,6 +16002,7 @@ var init_gh = __esm({
     MENTION_SINCE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
     MENTION_PATH = /^repos\/([^/]+\/[^/?]+)\/(issues\/comments|pulls\/comments|issues)\?since=([^&]+)&sort=updated&direction=asc(&state=all)?&per_page=100&page=([1-9][0-9]?)$/;
     REVIEW_PATH = /^repos\/([^/]+\/[^/?]+)\/pulls\/([1-9][0-9]{0,9})\/reviews\?per_page=100$/;
+    STEERING_VARIABLES = /* @__PURE__ */ new Set(["GH_HOST", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR"]);
   }
 });
 
@@ -16598,6 +16613,7 @@ function pullOf(item, repo) {
   if (state === void 0 || createdAt === void 0 || updatedAt === void 0 || head === void 0) {
     return null;
   }
+  const headCommit = stringField(commitOf(item) ?? {}, "oid");
   return {
     repo,
     number,
@@ -16614,11 +16630,13 @@ function pullOf(item, repo) {
     authorKind: kindOf(recordField(item, "author")),
     posts: postsOf(item),
     head: outsideText(head),
+    ...headCommit === void 0 ? {} : { headCommit },
     fork: item["isCrossRepository"] === true,
     mergeable: MERGEABLE[stringField(item, "mergeable") ?? ""] ?? "unknown",
     checks: rollupChecks(rollupStateOf(item)) ?? "none",
     review: REVIEWS[stringField(item, "reviewDecision") ?? ""] ?? "none",
     failedJobs: failedJobsOf(rollupOf(item)),
+    ...cancelledOnlyOf(rollupOf(item)) ? { cancelledOnly: true } : {},
     closes: closedIssuesOf(recordField(item, "closingIssuesReferences"), repo)
   };
 }
@@ -16644,29 +16662,62 @@ function failedJobsOf(rollup2) {
   const nodes = contexts?.["nodes"];
   const jobs = [];
   for (const node of Array.isArray(nodes) ? nodes : []) {
-    if (!isRecord(node) || node["__typename"] !== "CheckRun" || !FAILED_CONCLUSIONS.has(stringField(node, "conclusion") ?? "")) {
+    const conclusion = isRecord(node) ? stringField(node, "conclusion") : void 0;
+    if (!isRecord(node) || node["__typename"] !== "CheckRun" || conclusion === void 0 || !FAILED_CONCLUSIONS.has(conclusion)) {
       continue;
     }
-    const name = stringField(node, "name");
-    const id = node["databaseId"];
-    if (name !== void 0 && typeof id === "number" && Number.isSafeInteger(id) && id > 0) {
-      jobs.push({ name: outsideText(name), id });
+    const job2 = namedJobOf(node);
+    if (job2 !== void 0) {
+      jobs.push(conclusion === CANCELLED ? { ...job2, cancelled: true } : job2);
     }
   }
   return jobs;
+}
+function namedJobOf(run3) {
+  const name = stringField(run3, "name");
+  const id = run3["databaseId"];
+  return name !== void 0 && typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? { name: outsideText(name), id } : void 0;
+}
+function cancelledOnlyOf(rollup2) {
+  const contexts = rollup2 === void 0 ? void 0 : recordField(rollup2, "contexts");
+  const nodes = contexts?.["nodes"];
+  if (contexts === void 0 || !Array.isArray(nodes) || recordField(contexts, "pageInfo")?.["hasNextPage"] !== false) {
+    return false;
+  }
+  const runs = [];
+  for (const node of nodes) {
+    if (isRecord(node) && node["__typename"] === "CheckRun") {
+      runs.push(node);
+    } else if (!isRecord(node) || node["__typename"] !== "StatusContext" || node["state"] !== "SUCCESS") {
+      return false;
+    }
+  }
+  const failed8 = runs.filter((run3) => run3["conclusion"] !== null && !HARMLESS_CONCLUSIONS.has(stringField(run3, "conclusion") ?? ""));
+  const others = failed8.filter((run3) => run3["conclusion"] !== CANCELLED);
+  if (failed8.length === others.length || others.length > 1 || failed8.some((run3) => namedJobOf(run3) === void 0)) {
+    return false;
+  }
+  return others.every((other) => other["conclusion"] === "FAILURE" && startedAfterAll(other, runs));
+}
+function startedAfterAll(last, runs) {
+  const started2 = Date.parse(timeField(last, "startedAt") ?? "");
+  return runs.every((run3) => run3 === last || Date.parse(timeField(run3, "completedAt") ?? "") <= started2);
 }
 function rollupStateOf(item) {
   const rollup2 = rollupOf(item);
   return rollup2 === void 0 ? void 0 : stringField(rollup2, "state");
 }
 function rollupOf(item) {
+  const commit2 = commitOf(item);
+  return commit2 === void 0 ? void 0 : recordField(commit2, "statusCheckRollup");
+}
+function commitOf(item) {
   const commits = recordField(item, "commits");
   const nodes = commits?.["nodes"];
   const last = Array.isArray(nodes) ? nodes.at(-1) : void 0;
-  const commit2 = isRecord(last) ? recordField(last, "commit") : void 0;
-  return commit2 === void 0 ? void 0 : recordField(commit2, "statusCheckRollup");
+  return isRecord(last) ? recordField(last, "commit") : void 0;
 }
-var PULL_READ, PULL_LIMIT, STATES, MERGEABLE, REVIEWS, CHECKS, FAILED_CONCLUSIONS;
+var PULL_READ, PULL_LIMIT, STATES, MERGEABLE, REVIEWS, CHECKS, FAILED_CONCLUSIONS, CANCELLED, HARMLESS_CONCLUSIONS;
 var init_pulls = __esm({
   "plugins/teamrig/dist/adapters/connectors/github/pulls.js"() {
     "use strict";
@@ -16686,6 +16737,8 @@ var init_pulls = __esm({
       ["EXPECTED", "pending"]
     ]);
     FAILED_CONCLUSIONS = /* @__PURE__ */ new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE"]);
+    CANCELLED = "CANCELLED";
+    HARMLESS_CONCLUSIONS = /* @__PURE__ */ new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
   }
 });
 
@@ -17106,8 +17159,8 @@ function pullStandIn(stdout) {
   }
   const { id, state, isDraft, headRefOid, baseRefName, mergeable, mergeQueueEntry, commits } = pullRequest;
   const pullState = typeof state === "string" ? STATE_OF2.get(state) : void 0;
-  const checks = headChecksOf(commits);
-  if (typeof id !== "string" || pullState === void 0 || checks === void 0 || typeof isDraft !== "boolean" || typeof headRefOid !== "string" || typeof baseRefName !== "string" || typeof mergeable !== "string" || mergeQueueEntry !== null && mergeQueueEntry !== void 0 && !isRecord(mergeQueueEntry)) {
+  const last = lastCommitChecks(commits);
+  if (typeof id !== "string" || pullState === void 0 || last === void 0 || typeof isDraft !== "boolean" || typeof headRefOid !== "string" || typeof baseRefName !== "string" || typeof mergeable !== "string" || mergeQueueEntry !== null && mergeQueueEntry !== void 0 && !isRecord(mergeQueueEntry)) {
     return { kind: "unreadable" };
   }
   return {
@@ -17122,17 +17175,23 @@ function pullStandIn(stdout) {
       mergeQueue: mergeQueue !== null,
       queued: isRecord(mergeQueueEntry),
       conflicts: mergeable === "CONFLICTING",
-      checks
+      checks: last.checks,
+      checksHead: last.oid
     }
   };
 }
-function headChecksOf(commits) {
+function lastCommitChecks(commits) {
   const nodes = isRecord(commits) ? commits["nodes"] : void 0;
   const last = Array.isArray(nodes) ? nodes.at(-1) : void 0;
   const commit2 = isRecord(last) ? last["commit"] : void 0;
   if (!isRecord(commit2)) {
     return void 0;
   }
+  const { oid } = commit2;
+  const checks = commitChecks(commit2);
+  return typeof oid === "string" && checks !== void 0 ? { oid, checks } : void 0;
+}
+function commitChecks(commit2) {
   const rollup2 = commit2["statusCheckRollup"];
   if (rollup2 === null) {
     return checkRunsChecks(commit2["checkSuites"]);
@@ -17347,14 +17406,22 @@ var init_pull_work = __esm({
 });
 
 // plugins/teamrig/dist/adapters/connectors/github/run-state.js
-function runStateOf(stdout) {
-  let parsed15;
+function printedRecord(stdout) {
   try {
-    parsed15 = JSON.parse(stdout);
+    const parsed15 = JSON.parse(stdout);
+    return isRecord(parsed15) ? parsed15 : void 0;
   } catch {
     return void 0;
   }
-  if (!isRecord(parsed15)) {
+}
+function isUntakenJob(stdout) {
+  const job2 = printedRecord(stdout);
+  const steps = job2?.["steps"];
+  return job2?.["conclusion"] === "cancelled" && Array.isArray(steps) && steps.length === 0;
+}
+function runStateOf(stdout) {
+  const parsed15 = printedRecord(stdout);
+  if (parsed15 === void 0) {
     return void 0;
   }
   const status3 = stringField(parsed15, "status");
@@ -17735,7 +17802,7 @@ function labelNamesIn(stdout) {
   }
   return names2;
 }
-var JOB_LOG_READ, RUN_IN_PROGRESS, RUN_READ, USE_VERB, GitHubIssueHost, LINK_CYCLE, COMMENT_LINK;
+var JOB_LOG_READ, JOB_READ, RUN_IN_PROGRESS, RUN_READ, USE_VERB, GitHubIssueHost, LINK_CYCLE, COMMENT_LINK;
 var init_host4 = __esm({
   "plugins/teamrig/dist/adapters/connectors/github/host.js"() {
     "use strict";
@@ -17758,6 +17825,7 @@ var init_host4 = __esm({
     init_run_state();
     init_tokens();
     JOB_LOG_READ = { noun: "failed job logs", permission: "Actions", command: "gh run view" };
+    JOB_READ = { noun: "CI jobs", permission: "Actions", command: "gh api" };
     RUN_IN_PROGRESS = /\b(?:run|job) \d+ is still in progress\b/;
     RUN_READ = { noun: "CI runs", permission: "Actions", command: "gh api" };
     USE_VERB = { read: "read with", open: "opens issues with", write: "writes with" };
@@ -17845,12 +17913,19 @@ var init_host4 = __esm({
       }
       /**
        * The end of one failed job's log (job-log.ts), as the owner's saved token reads it; each line and
-       * a failure's reason have any secret shape redacted.
+       * a failure's reason have any secret shape redacted. A `cancelled` job is read first, as gh holds back the log of a
+       * run still going but not the job itself: one that ran no step is `untaken`, and any other answer goes on to the log.
        */
-      async jobLog(repo, jobId) {
+      async jobLog(repo, jobId, cancelled = false) {
         const access = await this.tokens.accessFor(repo);
         if (access instanceof NoAccessError) {
           return { kind: "failed", reason: access.message };
+        }
+        if (cancelled) {
+          const job2 = await runRead2(this.gh, access, repo, jobReadArgs(repo, jobId), JOB_READ);
+          if (job2.kind !== "failed" && isUntakenJob(job2.stdout)) {
+            return { kind: "untaken" };
+          }
         }
         const run3 = await runRead2(this.gh, access, repo, jobLogArgs(repo, jobId), JOB_LOG_READ);
         if (run3.kind === "failed") {
@@ -22386,7 +22461,7 @@ var init_lock = __esm({
     "use strict";
     init_guards();
     systemClock = { now: () => Date.now() };
-    realSleep = (ms) => new Promise((resolve39) => setTimeout(resolve39, ms));
+    realSleep = (ms) => new Promise((resolve40) => setTimeout(resolve40, ms));
     idleSleep = async (ms) => {
       await wait(ms, void 0, { ref: false });
     };
@@ -23362,10 +23437,10 @@ function useOf({ usedPct, resetsAt, after, since: since2 }) {
   return after === void 0 ? use : { ...use, after };
 }
 function weekFoldOf(snapshots, now) {
-  const readings = snapshots.flatMap((snapshot) => currentReadingOf(snapshot, now) ?? []);
-  const followedBy = readings.reduce((latest, reading) => latestOf(latest, reading.after), void 0);
+  const readings2 = snapshots.flatMap((snapshot) => currentReadingOf(snapshot, now) ?? []);
+  const followedBy = readings2.reduce((latest, reading) => latestOf(latest, reading.after), void 0);
   let best;
-  for (const reading of readings) {
+  for (const reading of readings2) {
     if (followedBy === void 0 || reading.since > followedBy) {
       best = countsOver(best, useOf(reading));
     }
@@ -24927,16 +25002,16 @@ function parseTeamWeek(text3) {
     return void 0;
   }
   const stopUsedPct = numberField(parsed15, "stopUsedPct");
-  const stop2 = stopUsedPct === void 0 ? {} : { stopUsedPct };
+  const stop3 = stopUsedPct === void 0 ? {} : { stopUsedPct };
   if (version === UNNAMED_FORMAT) {
-    return { account: void 0, usedPct, plannedPct, accountUsedPct, ...stop2, resetsAt, start: void 0, startPct, at: at2, limits: [] };
+    return { account: void 0, usedPct, plannedPct, accountUsedPct, ...stop3, resetsAt, start: void 0, startPct, at: at2, limits: [] };
   }
   const limits = parseLimits(parsed15["limits"]);
   const start3 = numberField(parsed15, "start");
   if (account === void 0 || limits === void 0 || version === TEAM_WEEK_FORMAT && start3 === void 0) {
     return void 0;
   }
-  return { account, usedPct, plannedPct, accountUsedPct, ...stop2, resetsAt, start: start3, startPct, at: at2, limits };
+  return { account, usedPct, plannedPct, accountUsedPct, ...stop3, resetsAt, start: start3, startPct, at: at2, limits };
 }
 var TEAM_WEEK_FORMAT, UNSTARTED_FORMAT, UNNAMED_FORMAT;
 var init_team_week_summary = __esm({
@@ -25425,10 +25500,10 @@ var init_node_pty = __esm({
       process;
       constructor(process2) {
         this.process = process2;
-        this.ended = new Promise((resolve39, reject) => {
+        this.ended = new Promise((resolve40, reject) => {
           process2.onExit((exit) => {
             if (isNodePtyExit(exit)) {
-              resolve39(endOfExit(exit));
+              resolve40(endOfExit(exit));
             } else {
               reject(new Error("node-pty reported an exit of no known shape"));
             }
@@ -25574,8 +25649,8 @@ var init_xterm_screen = __esm({
         this.size = size;
       }
       write(data) {
-        return new Promise((resolve39) => {
-          this.terminal.write(data, resolve39);
+        return new Promise((resolve40) => {
+          this.terminal.write(data, resolve40);
         });
       }
       resize(size) {
@@ -25734,8 +25809,8 @@ function appendPiped(child, log) {
     }, PIPE_DRAIN_MS);
     drain.unref();
   });
-  return new Promise((resolve39) => {
-    sink.once("close", () => resolve39());
+  return new Promise((resolve40) => {
+    sink.once("close", () => resolve40());
     let ended = false;
     const end2 = () => {
       if (!ended) {
@@ -25777,7 +25852,7 @@ function lineShellOf(spec2) {
   let waiting;
   let timer;
   let tail = Promise.resolve();
-  const finish = (printed) => {
+  const finish2 = (printed) => {
     const done2 = waiting;
     waiting = void 0;
     clearTimeout(timer);
@@ -25796,7 +25871,7 @@ function lineShellOf(spec2) {
   };
   const fail6 = () => {
     end2();
-    finish(void 0);
+    finish2(void 0);
   };
   const read6 = (chunk) => {
     output += chunk;
@@ -25807,7 +25882,7 @@ function lineShellOf(spec2) {
     } else if (marker !== void 0 && at2 >= 0) {
       const printed = output.slice(0, at2);
       output = output.slice(at2 + marker.length).replace(/^\r?\n/, "");
-      finish(printed);
+      finish2(printed);
     }
   };
   const started2 = () => {
@@ -25855,7 +25930,7 @@ ${spec2.echo(marker)}
     },
     close: () => {
       end2();
-      finish(void 0);
+      finish2(void 0);
     }
   };
 }
@@ -26053,8 +26128,8 @@ var init_tree_kill = __esm({
     HOST_CALL_TIMEOUT_MS = 3e4;
     LIST_MAX_BUFFER = 16 * 2 ** 20;
     LIST_SCRIPT = "Get-CimInstance Win32_Process | ForEach-Object { '{0},{1},{2}' -f $_.ProcessId,$_.ParentProcessId,$(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 }) }";
-    runPowerShellOnce = (script3) => new Promise((resolve39) => {
-      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script3], { windowsHide: true, maxBuffer: LIST_MAX_BUFFER, timeout: HOST_CALL_TIMEOUT_MS }, (error, stdout) => resolve39(error === null ? stdout : void 0));
+    runPowerShellOnce = (script3) => new Promise((resolve40) => {
+      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script3], { windowsHide: true, maxBuffer: LIST_MAX_BUFFER, timeout: HOST_CALL_TIMEOUT_MS }, (error, stdout) => resolve40(error === null ? stdout : void 0));
     });
     windowsSweepHost = windowsSweepHostOf(runPowerShellOnce);
     openWindowsSweep = windowsSweepOpenerOf(lineShellOf);
@@ -26085,9 +26160,12 @@ function exitCodeOf(end2) {
       return 1;
   }
 }
-function stepLaunchOf(platform, command, ownPriority) {
+function stepLaunchOf(platform, command, ownPriority, cpu) {
   if (platform === "win32") {
-    return { file: command, args: [], shell: true, lowerAfter: true };
+    return { file: command, args: [], shell: true, lowerAfter: cpu === void 0 };
+  }
+  if (cpu !== void 0) {
+    return { file: "/bin/sh", args: ["-c", command], shell: false, lowerAfter: false };
   }
   const increment = Math.max(0, STEP_PRIORITY - ownPriority);
   return { file: "nice", args: ["-n", String(increment), "/bin/sh", "-c", command], shell: false, lowerAfter: false };
@@ -26125,8 +26203,8 @@ function startLimit(timeoutMs, awayMs, onLimit, now = Date.now) {
 }
 function nodeStepRunner(platform, kill = nodeTreeKill(platform), priorities = NODE_PRIORITIES, leftovers = nodeLeftoverKill(platform)) {
   return {
-    run: (request2, started2) => new Promise((resolve39, reject) => {
-      const launch3 = stepLaunchOf(platform, request2.command, ownPriorityOf(priorities));
+    run: (request2, started2) => new Promise((resolve40, reject) => {
+      const launch3 = stepLaunchOf(platform, request2.command, ownPriorityOf(priorities), request2.cpu);
       const output = stepOutputOf(platform, request2.log);
       const startedMs = Date.now();
       let child;
@@ -26146,6 +26224,9 @@ function nodeStepRunner(platform, kill = nodeTreeKill(platform), priorities = NO
       if (child.pid !== void 0) {
         if (launch3.lowerAfter) {
           lowerStep(priorities, child.pid);
+        }
+        if (request2.cpu === "normal") {
+          raiseToNormal(priorities, child.pid);
         }
         started2?.(child.pid);
       }
@@ -26176,10 +26257,10 @@ function nodeStepRunner(platform, kill = nodeTreeKill(platform), priorities = NO
         if (killed2 === void 0) {
           const { pid } = child;
           const ended = pid === void 0 ? Promise.resolve() : leftovers(pid, startedMs, Date.now()).catch(() => void 0);
-          void Promise.all([ended, written3]).then(() => resolve39(endOf(code, signal)));
+          void Promise.all([ended, written3]).then(() => resolve40(endOf(code, signal)));
         } else {
           const { why, done: done2 } = killed2;
-          void Promise.all([done2, written3]).then(() => resolve39({ kind: why }));
+          void Promise.all([done2, written3]).then(() => resolve40({ kind: why }));
         }
       });
     })
@@ -29526,11 +29607,11 @@ async function holdersOf(platform) {
   return text3 === void 0 ? void 0 : parseHolders(text3, bytesPerUnit, listed6);
 }
 function outputOf(file2, args) {
-  return new Promise((resolve39) => {
-    execFile2(file2, args, { windowsHide: true, maxBuffer: LIST_MAX_BUFFER2 }, (error, stdout) => resolve39(error === null ? stdout : void 0));
+  return new Promise((resolve40) => {
+    execFile2(file2, args, { windowsHide: true, maxBuffer: LIST_MAX_BUFFER2 }, (error, stdout) => resolve40(error === null ? stdout : void 0));
   });
 }
-async function commitOf(platform) {
+async function commitOf2(platform) {
   if (platform === "win32") {
     const text3 = await outputOf("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_COMMIT_SCRIPT]);
     return text3 === void 0 ? void 0 : parseWindowsCommitReport(text3, Math.round(totalmem() / MB));
@@ -29572,18 +29653,18 @@ function nodeMemoryProbe(platform, run3 = nodeRunSync) {
   return {
     freeMb: () => freeMbOf(platform, run3, freemem),
     totalMb: () => Math.round(totalmem() / MB),
-    processes: () => new Promise((resolve39) => {
+    processes: () => new Promise((resolve40) => {
       const lister = execFile2(file2, args, { windowsHide: true, maxBuffer: LIST_MAX_BUFFER2 }, (error, stdout) => {
         if (error !== null) {
-          resolve39(void 0);
+          resolve40(void 0);
           return;
         }
         const rows = rowsOf2(stdout);
         const own = new Set(lister.pid === void 0 ? [] : treeOf(lister.pid, rows).map((row) => row.pid));
-        resolve39(rows.filter((row) => !own.has(row.pid)));
+        resolve40(rows.filter((row) => !own.has(row.pid)));
       });
     }),
-    commit: () => commitOf(platform)
+    commit: () => commitOf2(platform)
   };
 }
 function nodeHostMemory(platform) {
@@ -29902,17 +29983,17 @@ function hookEndText(end2) {
 }
 function nodeHookRunner(platform, kill = nodeTreeKill(platform), priorities = NODE_PRIORITIES) {
   return {
-    run: (request2) => new Promise((resolve39) => {
+    run: (request2) => new Promise((resolve40) => {
       const [program, ...args] = request2.argv;
       if (program === void 0) {
-        resolve39({ kind: "notStarted", error: "no program to run" });
+        resolve40({ kind: "notStarted", error: "no program to run" });
         return;
       }
       let settled2 = false;
       const settle5 = (end2) => {
         if (!settled2) {
           settled2 = true;
-          resolve39(end2);
+          resolve40(end2);
         }
       };
       const child = spawn5(program, args, {
@@ -30773,7 +30854,7 @@ import { spawn as spawn6 } from "node:child_process";
 import { join as join31 } from "node:path";
 function nodeExecSpawner(platform, kill = nodeTreeKill(platform), maxOutputBytes = MAX_OUTPUT_BYTES) {
   return {
-    run: (ask3) => new Promise((resolve39, reject) => {
+    run: (ask3) => new Promise((resolve40, reject) => {
       const child = spawn6(ask3.program, [...ask3.args], {
         shell: false,
         cwd: ask3.cwd,
@@ -30795,7 +30876,7 @@ function nodeExecSpawner(platform, kill = nodeTreeKill(platform), maxOutputBytes
       });
       child.once("close", (code) => {
         clearTimeout(timer);
-        void (killed2 ?? Promise.resolve()).then(() => resolve39({ exitCode: killed2 === void 0 ? code : null, timedOut: killed2 !== void 0, output: output.text() }));
+        void (killed2 ?? Promise.resolve()).then(() => resolve40({ exitCode: killed2 === void 0 ? code : null, timedOut: killed2 !== void 0, output: output.text() }));
       });
     })
   };
@@ -31578,14 +31659,14 @@ var init_node_deferred_ports = __esm({
 // plugins/teamrig/dist/core/line-reader.js
 import { createInterface as createInterface2 } from "node:readline";
 function nodeLineReader(input) {
-  return () => new Promise((resolve39) => {
+  return () => new Promise((resolve40) => {
     const lines4 = createInterface2({ input, terminal: false });
     let read6;
     lines4.once("line", (line) => {
       read6 = line;
       lines4.close();
     });
-    lines4.once("close", () => resolve39(read6));
+    lines4.once("close", () => resolve40(read6));
   });
 }
 var init_line_reader = __esm({
@@ -32731,9 +32812,9 @@ function hookPool(parts2) {
       drain();
     });
   };
-  const run3 = (call) => new Promise((resolve39) => {
+  const run3 = (call) => new Promise((resolve40) => {
     if (closed) {
-      resolve39({ kind: "failed" });
+      resolve40({ kind: "failed" });
       return;
     }
     let settled2 = false;
@@ -32743,7 +32824,7 @@ function hookPool(parts2) {
         if (!settled2) {
           settled2 = true;
           job2.cancelTimer();
-          resolve39(outcome2);
+          resolve40(outcome2);
         }
       },
       cancelTimer: parts2.timer(parts2.capMs, () => {
@@ -32866,12 +32947,12 @@ function nodeHookThread(workerScript) {
     loaded,
     run: async (run3) => {
       await loaded;
-      return new Promise((resolve39, reject) => {
+      return new Promise((resolve40, reject) => {
         if (failure2 !== void 0) {
           reject(failure2.cause);
           return;
         }
-        pending = { resolve: resolve39, reject };
+        pending = { resolve: resolve40, reject };
         worker.postMessage(run3);
       });
     },
@@ -33124,7 +33205,7 @@ function readBody(request2, limit, waitMs) {
     request2.resume();
     return Promise.resolve({ kind: "too-large" });
   }
-  return new Promise((resolve39) => {
+  return new Promise((resolve40) => {
     const chunks = [];
     let size = 0;
     const timer = setTimeout(() => settle5({ kind: "failed" }), waitMs);
@@ -33144,7 +33225,7 @@ function readBody(request2, limit, waitMs) {
       if (read6.kind !== "read") {
         request2.resume();
       }
-      resolve39(read6);
+      resolve40(read6);
     }
     request2.on("data", onData).once("end", onEnd).once("error", onFail).once("aborted", onFail);
   });
@@ -33163,7 +33244,7 @@ async function answer(request2, response, handler) {
   }
   response.writeHead(200, reply2.headers);
   response.flushHeaders();
-  const stop2 = reply2.start({
+  const stop3 = reply2.start({
     write(text3) {
       if (!response.writableEnded && !response.destroyed) {
         response.write(text3);
@@ -33175,7 +33256,7 @@ async function answer(request2, response, handler) {
       }
     }
   });
-  response.once("close", stop2);
+  response.once("close", stop3);
 }
 var LOOPBACK, PROOF_WAIT_MS, nodeLocalListener;
 var init_node_listener = __esm({
@@ -33191,13 +33272,13 @@ var init_node_listener = __esm({
         const server = createServer((request2, response) => {
           void answer(request2, response, handler);
         });
-        return new Promise((resolve39, reject) => {
+        return new Promise((resolve40, reject) => {
           server.once("error", reject);
           server.listen(port, LOOPBACK, () => {
             server.off("error", reject);
             const address = server.address();
             const bound2 = address !== null && typeof address === "object" ? address.port : port;
-            resolve39({
+            resolve40({
               port: bound2,
               close: () => {
                 server.closeAllConnections();
@@ -33335,11 +33416,11 @@ function bothTerminals(stdin, stdout) {
 function nodeTerminal(stdin, stdout) {
   return {
     interactive: bothTerminals(stdin, stdout),
-    run: (request2) => new Promise((resolve39, reject) => {
+    run: (request2) => new Promise((resolve40, reject) => {
       const env = request2.env === void 0 ? {} : { env: request2.env };
       const child = spawn7(request2.program, [...request2.args], { ...env, stdio: "inherit" });
       child.once("error", reject);
-      child.once("close", (code, signal) => resolve39(endOf(code, signal)));
+      child.once("close", (code, signal) => resolve40(endOf(code, signal)));
     })
   };
 }
@@ -33391,20 +33472,20 @@ var init_node_terminal = __esm({
 // plugins/teamrig/dist/overlay/folder-runner.js
 import { spawn as spawn8 } from "node:child_process";
 function nodeFolderRunner(timeoutMs = FOLDER_RUN_TIMEOUT_MS, keptBytes = FOLDER_RUN_KEPT_BYTES) {
-  return (run3) => new Promise((resolve39, reject) => {
+  return (run3) => new Promise((resolve40, reject) => {
     const child = spawn8(run3.program, [...run3.args], { cwd: run3.cwd, env: run3.env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
-    const stop2 = setTimeout(() => child.kill(), timeoutMs);
+    const stop3 = setTimeout(() => child.kill(), timeoutMs);
     const stdout = new Tail(keptBytes);
     const stderr = new Tail(keptBytes);
     child.stdout.on("data", (chunk) => stdout.push(chunk));
     child.stderr.on("data", (chunk) => stderr.push(chunk));
     child.once("error", (error) => {
-      clearTimeout(stop2);
+      clearTimeout(stop3);
       reject(error);
     });
     child.once("close", (code, signal) => {
-      clearTimeout(stop2);
-      resolve39({ end: endOf(code, signal), stdout: stdout.text(), stderr: stderr.text() });
+      clearTimeout(stop3);
+      resolve40({ end: endOf(code, signal), stdout: stdout.text(), stderr: stderr.text() });
     });
   });
 }
@@ -34254,20 +34335,20 @@ function execStubOf(stopped, listed6, seen) {
   return stubs.length === 1 ? stubs[0] : void 0;
 }
 function feedProgram(request2, timeoutMs) {
-  return new Promise((resolve39) => {
+  return new Promise((resolve40) => {
     let child;
     try {
       child = spawn9(request2.command, request2.args, { cwd: request2.cwd, env: request2.env, stdio: ["pipe", "ignore", "pipe"], timeout: timeoutMs, windowsHide: true });
     } catch (error) {
-      resolve39(outcomeOfError(error));
+      resolve40(outcomeOfError(error));
       return;
     }
     const stderr = [];
     child.stderr.setEncoding("utf8").on("data", (chunk) => stderr.push(chunk));
     child.stdin.on("error", () => void 0);
     child.stdin.end(request2.input);
-    child.once("error", (error) => resolve39(outcomeOfError(error)));
-    child.once("close", (code) => resolve39(code === 0 ? { kind: "done" } : { kind: "failed", error: exitText(code, stderr.join("")) }));
+    child.once("error", (error) => resolve40(outcomeOfError(error)));
+    child.once("close", (code) => resolve40(code === 0 ? { kind: "done" } : { kind: "failed", error: exitText(code, stderr.join("")) }));
   });
 }
 async function lookUpListing(run3, platform) {
@@ -34936,10 +35017,10 @@ function utcOf(at2) {
   return Number.isNaN(ms) ? at2 : new Date(ms).toISOString();
 }
 function runGit3(dir, args) {
-  return new Promise((resolve39, reject) => {
+  return new Promise((resolve40, reject) => {
     execFile3("git", [...GIT_HARDENING_ARGS, ...args], { cwd: dir, windowsHide: true, encoding: "utf8", timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER }, (error, stdout, stderr) => {
       if (error === null) {
-        resolve39(stdout);
+        resolve40(stdout);
         return;
       }
       const said3 = stderr.trim().split("\n")[0];
@@ -36726,7 +36807,7 @@ function silenceHostCpu() {
   return new CpuGate(nodeHostCpu(), realSleep, DEFAULT_QUEUE);
 }
 function watchSilence(child, idleMs, kill, onOutput, cpu, started2 = () => true) {
-  return new Promise((resolve39, reject) => {
+  return new Promise((resolve40, reject) => {
     let killed2;
     let closed = false;
     let silentMs = 0;
@@ -36736,9 +36817,9 @@ function watchSilence(child, idleMs, kill, onOutput, cpu, started2 = () => true)
       child.stdout.destroy();
       child.stderr.destroy();
       child.unref();
-      resolve39({ kind: "idle", silentMs });
+      resolve40({ kind: "idle", silentMs });
     };
-    const stop2 = () => {
+    const stop3 = () => {
       killed2 = kill(child).then(() => {
         if (!closed) {
           grace = setTimeout(letGo, CLOSE_GRACE_MS);
@@ -36748,7 +36829,7 @@ function watchSilence(child, idleMs, kill, onOutput, cpu, started2 = () => true)
     const onIdle = () => {
       silentMs += idleMs;
       if (silentMs >= idleMs * BUSY_STRETCH) {
-        stop2();
+        stop3();
         return;
       }
       const silence = heardCount;
@@ -36760,13 +36841,13 @@ function watchSilence(child, idleMs, kill, onOutput, cpu, started2 = () => true)
           if (look.kind === "cpu") {
             timer = setTimeout(onIdle, idleMs);
           } else {
-            stop2();
+            stop3();
           }
         },
         // A host that cannot be read leaves the plain limit.
         () => {
           if (!closed && silence === heardCount) {
-            stop2();
+            stop3();
           }
         }
       );
@@ -36799,7 +36880,7 @@ function watchSilence(child, idleMs, kill, onOutput, cpu, started2 = () => true)
       closed = true;
       clearTimeout(timer);
       clearTimeout(grace);
-      void (killed2 ?? Promise.resolve()).then(() => resolve39(killed2 === void 0 ? { kind: "closed", code, signal } : { kind: "idle", silentMs }));
+      void (killed2 ?? Promise.resolve()).then(() => resolve40(killed2 === void 0 ? { kind: "closed", code, signal } : { kind: "idle", silentMs }));
     });
   });
 }
@@ -37169,30 +37250,30 @@ function countdownLine(remaining, closed, hung) {
 function terminalCountdown(terminal) {
   return {
     choose(seconds, closed, hung) {
-      return new Promise((resolve39) => {
+      return new Promise((resolve40) => {
         let remaining = seconds;
         let done2 = false;
         const stops = [];
-        const finish = (choice) => {
+        const finish2 = (choice) => {
           if (done2) {
             return;
           }
           done2 = true;
-          stops.forEach((stop2) => stop2());
+          stops.forEach((stop3) => stop3());
           terminal.write("\n");
-          resolve39(choice);
+          resolve40(choice);
         };
         terminal.write(countdownLine(remaining, closed, hung));
         stops.push(terminal.listen((key) => {
           const choice = keyChoice(key);
           if (choice !== void 0 && (choice !== "all" || closed > 0) && (choice !== "kill" || hung > 0)) {
-            finish(choice);
+            finish2(choice);
           }
         }));
         stops.push(terminal.everySecond(() => {
           remaining -= 1;
           if (remaining <= 0) {
-            finish("go");
+            finish2("go");
           } else {
             terminal.write(countdownLine(remaining, closed, hung));
           }
@@ -37653,13 +37734,15 @@ var init_cmd_shim = __esm({
 });
 
 // plugins/teamrig/dist/cli/runtime.js
-var EXIT, RefusedError;
+var EXIT, RefusedError, WithdrawnError;
 var init_runtime = __esm({
   "plugins/teamrig/dist/cli/runtime.js"() {
     "use strict";
     EXIT = { ok: 0, failed: 1, refused: 2, wake: 2, printed: 3, ask: 4, yes: 10, usage: 64, waiting: 75 };
     RefusedError = class extends Error {
       name = "RefusedError";
+    };
+    WithdrawnError = class extends RefusedError {
     };
   }
 });
@@ -38105,6 +38188,12 @@ function runningHostOf(runtime) {
 function wakesThroughProgram(runtime) {
   const { launcher } = hostOf2(runtime);
   return !isUnsupported(launcher) && !isUnsupported(launcher.wake);
+}
+function isCheckedWhileIdle(runtime, config) {
+  if (!config.wake.enabled) {
+    return false;
+  }
+  return hostIdOf(runtime) === DEFAULT_HOST || wakesThroughProgram(runtime) && config.open.idle.mode !== "off";
 }
 function hostNameOf(runtime) {
   return hostNameIfKnown(runtime) ?? UNNAMED_HOST;
@@ -39221,8 +39310,8 @@ function nativeReadings(plain3) {
   const differ = NATIVE_LINE_MARKS.some((marks) => marks.test(plain3.source));
   return differ ? [plain3, ...POWERSHELL_READINGS.filter((reading) => reading.nativeLine !== void 0).map((reading) => ({ ...plain3, ...reading }))] : [plain3];
 }
-function withChainedMarker(readings) {
-  return readings.flatMap((reading) => reading.nativeLine !== void 0 && reading.source.includes("%") ? [reading, { ...reading, chainedMarker: true }] : [reading]);
+function withChainedMarker(readings2) {
+  return readings2.flatMap((reading) => reading.nativeLine !== void 0 && reading.source.includes("%") ? [reading, { ...reading, chainedMarker: true }] : [reading]);
 }
 function readingsOf(source, dialect) {
   const plain3 = plainReading(source);
@@ -39239,24 +39328,24 @@ function readingsOf(source, dialect) {
 function mergedParse(parses2) {
   const distinct3 = [...new Map(parses2.map((parse4) => [JSON.stringify([parse4.commands, parse4.unreadBodies]), parse4])).values()];
   const single2 = distinct3.length === 1;
-  const readings = single2 ? distinct3 : distinct3.map((parse4, at2) => ({ ...parse4, commands: parse4.commands.map((command) => ({ ...command, subshells: [-1 - at2, ...command.subshells] })) }));
+  const readings2 = single2 ? distinct3 : distinct3.map((parse4, at2) => ({ ...parse4, commands: parse4.commands.map((command) => ({ ...command, subshells: [-1 - at2, ...command.subshells] })) }));
   return {
-    commands: readings.flatMap((parse4) => parse4.commands),
+    commands: readings2.flatMap((parse4) => parse4.commands),
     complete: single2 && parses2.every((parse4) => parse4.complete),
     skipped: parses2.some((parse4) => parse4.skipped),
-    unreadBodies: readings.flatMap((parse4) => parse4.unreadBodies),
+    unreadBodies: readings2.flatMap((parse4) => parse4.unreadBodies),
     bindingsUnclear: parses2.some((parse4) => parse4.bindingsUnclear),
-    ...single2 ? {} : { readings }
+    ...single2 ? {} : { readings: readings2 }
   };
 }
 function splitCommands(parsed15) {
-  const readings = parsed15.readings;
-  if (readings === void 0) {
+  const readings2 = parsed15.readings;
+  if (readings2 === void 0) {
     return parsed15.commands.map(() => false);
   }
   const key = (command) => JSON.stringify({ ...command, subshells: command.subshells.slice(1) });
-  const keys = readings.map((reading) => new Set(reading.commands.map(key)));
-  return readings.flatMap((reading) => reading.commands.map((command) => !keys.every((held3) => held3.has(key(command)))));
+  const keys = readings2.map((reading) => new Set(reading.commands.map(key)));
+  return readings2.flatMap((reading) => reading.commands.map((command) => !keys.every((held3) => held3.has(key(command)))));
 }
 function parseShell(command, dialect) {
   return mergedParse(readingsOf(command, dialect).map((reading) => new Scanner(reading, dialect, { nesting: 0, subshells: [], ids: { next: 0 }, held: false }).parse()));
@@ -39369,6 +39458,9 @@ function nativeCommand(words, text3, arrays, markers, runtime) {
 }
 function isStaticWord(word) {
   return !word.dynamic && word.parts !== void 0 && word.parts.every((part) => part.kind === "text" && (part.quoted || !EXPANDS.test(part.text)));
+}
+function isKnownWord(word, dialect) {
+  return dialect === "bash" ? isStaticWord(word) : !word.dynamic;
 }
 function globs(word) {
   return word.parts?.some((part) => part.kind === "text" && !part.quoted && GLOB.test(part.text)) === true;
@@ -44237,7 +44329,7 @@ function depthStop(char) {
     return false;
   };
 }
-function scanUnquoted(text3, start3, stop2) {
+function scanUnquoted(text3, start3, stop3) {
   let quote;
   for (let index = start3; index < text3.length; index += 1) {
     const char = text3.charAt(index);
@@ -44249,7 +44341,7 @@ function scanUnquoted(text3, start3, stop2) {
       }
     } else if (char === "'" || char === '"') {
       quote = char;
-    } else if (stop2(char)) {
+    } else if (stop3(char)) {
       return index;
     }
   }
@@ -44645,7 +44737,7 @@ function launch(words, dialect, stdin) {
   const launched = reader.read(words);
   return { ...launched, edits: reader.edits(), shellScripts: reader.shellScripts };
 }
-var ENV_TARGET, WRAPPERS, COMMAND_OPTION_PROGRAMS, FIND_EXEC, FIND_EXEC_IN_DIR, UNKNOWN_DIR, POSIX_SHELLS, POWERSHELLS, POSIX_SHELL_VALUED, CONFIG_CHANGERS, BASH_SKIPPED, BASH_DATA, PS_SKIPPED, PS_DATA, NAMED_BLOCKS, CMD_SKIPPED, CMD_DATA, CMD_IF_TESTS, CMD_IF_OPERATORS, PS_VALUED_NAMES, PS_VALUED_ALIASES, START_PROCESS_PARAMETERS, START_PROCESS_FLAGS, CMD_START_VALUED, TEAMRIG_RUNNERS, TEAMRIG_WRAPPERS, SPAWN_SHELL, MAX_STEPS, NOTHING2, STDIN_SCRIPT, SHELL_SCRIPTS, PROGRAM_FILE, ASSIGNMENT2, SUBSCRIPT_START, COMMAND_OPTIONS, LaunchReader;
+var ENV_TARGET, WRAPPERS, COMMAND_OPTION_PROGRAMS, FIND_EXEC, FIND_EXEC_IN_DIR, UNKNOWN_DIR, POSIX_SHELLS, POWERSHELLS, POSIX_SHELL_VALUED, CONFIG_CHANGERS, BASH_SKIPPED, BASH_DATA, PS_SKIPPED, PS_DATA, NAMED_BLOCKS, CMD_SKIPPED, CMD_DATA, CMD_IF_TESTS, CMD_IF_OPERATORS, PS_VALUED_NAMES, PS_VALUED_ALIASES, START_PROCESS_PARAMETERS, START_PROCESS_FLAGS, CMD_START_VALUED, TEAMRIG_RUNNERS, TEAMRIG_WRAPPERS, SPAWN_SHELL, MAX_STEPS, NOTHING2, STDIN_SCRIPT, REPLACED, SHELL_SCRIPTS, PROGRAM_FILE, ASSIGNMENT2, SUBSCRIPT_START, COMMAND_OPTIONS, LaunchReader;
 var init_launchers = __esm({
   "plugins/teamrig/dist/push-guard/launchers.js"() {
     "use strict";
@@ -44776,6 +44868,7 @@ var init_launchers = __esm({
     MAX_STEPS = 16;
     NOTHING2 = { kind: "nothing" };
     STDIN_SCRIPT = { kind: "opaque", reason: "a shell reads its commands from stdin", gated: true, stdinScript: true };
+    REPLACED = "${1}";
     SHELL_SCRIPTS = { bash: void 0, powershell: /\.ps1$/i, cmd: /\.(?:bat|cmd)$/i };
     PROGRAM_FILE = /\.(?:exe|com)$/i;
     ASSIGNMENT2 = /^([A-Za-z_]\w*)(\[[\s\S]*?\]\+?|\+)?=/;
@@ -44895,7 +44988,7 @@ var init_launchers = __esm({
       dynamicHead(words, head) {
         if (this.dialect !== "powershell" || this.called) {
           this.noteScript(head);
-          return { kind: "opaque", reason: "the program it runs is only known when it runs", gated: true, command: { program: head, args: words.slice(1) } };
+          return { kind: "opaque", reason: "the program it runs is only known when it runs", gated: true, command: this.unread(head, words.slice(1)) };
         }
         const right = assignedWords(words);
         if (right === void 0) {
@@ -44914,6 +45007,10 @@ var init_launchers = __esm({
         if (scripts !== void 0 && (head.dynamic ? !PROGRAM_FILE.test(head.text) : scripts.test(head.text))) {
           this.shellScripts.push(head);
         }
+      }
+      /** The words an opaque launch keeps, with whether a wrapper read so far adds more from stdin. */
+      unread(program, args) {
+        return this.stdinArgs ? { program, args, stdinArgs: true } : { program, args };
       }
       named(name, args, head) {
         this.otherConfig ||= CONFIG_CHANGERS.has(name);
@@ -45251,11 +45348,17 @@ var init_launchers = __esm({
         }
         const operand = args[index];
         if (command) {
-          const replaced2 = this.replace !== void 0 && operand !== void 0 && operand.text.includes(this.replace);
-          if (this.stdinArgs && (operand === void 0 || !/\s/.test(operand.text) || replaced2)) {
+          if (this.stdinArgs && (operand === void 0 || !/\s/.test(operand.text))) {
             return STDIN_SCRIPT;
           }
-          return operand === void 0 ? NOTHING2 : this.script(operand, "bash", false, [operand]);
+          if (operand === void 0) {
+            return NOTHING2;
+          }
+          if (this.replace !== void 0 && operand.text.includes(this.replace)) {
+            const text3 = operand.text.replaceAll(this.replace, () => REPLACED);
+            return { ...STDIN_SCRIPT, template: this.script({ text: text3, dynamic: true }, "bash", false, [operand]) };
+          }
+          return this.script(operand, "bash", false, [operand]);
         }
         return operand === void 0 || stdin ? this.fromStdin("bash") : this.file(operand, "bash", [head, ...args]);
       }
@@ -45401,26 +45504,26 @@ var init_launchers = __esm({
       teamrig(args, head) {
         const [subcommand] = args;
         if (subcommand?.dynamic === true) {
-          return { kind: "opaque", reason: "the teamrig subcommand it runs is only known when it runs", gated: true, command: { program: head, args } };
+          return { kind: "opaque", reason: "the teamrig subcommand it runs is only known when it runs", gated: true, command: this.unread(head, args) };
         }
         const end2 = args.findIndex((arg) => !arg.dynamic && arg.text === "--");
         const wraps = subcommand !== void 0 && TEAMRIG_WRAPPERS.has(subcommand.text);
         if (wraps && (end2 === -1 ? args : args.slice(0, end2)).some((arg) => arg.dynamic)) {
-          return { kind: "opaque", reason: "where the command teamrig runs starts is only known when it runs", gated: true, command: { program: head, args } };
+          return { kind: "opaque", reason: "where the command teamrig runs starts is only known when it runs", gated: true, command: this.unread(head, args) };
         }
         if (!wraps) {
           return { kind: "program", program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherConfig: this.otherConfig, loose: this.loose };
         }
         const shell4 = subcommand.text === "redact-exec" ? redactExecShell(args) : SPAWN_SHELL;
         if (shell4 === void 0) {
-          return { kind: "opaque", reason: "the shell redact-exec runs is only known when it runs", gated: true, command: { program: head, args } };
+          return { kind: "opaque", reason: "the shell redact-exec runs is only known when it runs", gated: true, command: this.unread(head, args) };
         }
         if (subcommand.text === "redact-exec") {
           const encoded = flagValue(args, "--encoded-command");
           if (encoded !== void 0) {
             const decoded = decodePrompt(encoded.text);
             if (decoded === void 0) {
-              return { kind: "opaque", reason: "the encoded command redact-exec runs cannot be decoded", gated: true, command: { program: head, args } };
+              return { kind: "opaque", reason: "the encoded command redact-exec runs cannot be decoded", gated: true, command: this.unread(head, args) };
             }
             this.runner = true;
             this.runnerArgs = args;
@@ -45436,7 +45539,7 @@ var init_launchers = __esm({
           return NOTHING2;
         }
         if (subcommand.text === "redact-exec" && flagValue(args, "--shell") !== void 0 && words.length > 1) {
-          return { kind: "opaque", reason: "redact-exec with --shell takes the command as one quoted word", gated: true, command: { program: head, args } };
+          return { kind: "opaque", reason: "redact-exec with --shell takes the command as one quoted word", gated: true, command: this.unread(head, args) };
         }
         if (TEAMRIG_RUNNERS.has(subcommand.text)) {
           this.runner = true;
@@ -47191,24 +47294,26 @@ function visitCommand(command, inlet, outlet, dialect, location, depth, scope, r
   if (launched.edits.set.length > 0 || launched.edits.unset.length > 0 || launched.edits.emptied) {
     runs.envEdits.push(launched.edits);
   }
-  if (launched.kind === "script") {
+  const script3 = launched.kind === "opaque" ? launched.template : launched.kind === "script" ? launched : void 0;
+  if (script3 !== void 0) {
     const inner = location.child();
-    launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
-    if (launched.sameShell && launched.script.dynamic && launched.late !== true) {
-      runs.unreadEvals.push(launched.script);
+    script3.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
+    if (script3.sameShell && script3.script.dynamic && script3.late !== true) {
+      runs.unreadEvals.push(script3.script);
     }
     const started2 = {
       ...scope,
-      runner: scope.runner || launched.runner,
-      runnerArgs: launched.runnerArgs ?? scope.runnerArgs,
-      late: scope.late || launched.late === true || launched.loose === true,
-      otherConfig: scope.otherConfig || launched.otherConfig
+      runner: scope.runner || script3.runner,
+      runnerArgs: script3.runnerArgs ?? scope.runnerArgs,
+      late: scope.late || script3.late === true || script3.loose === true,
+      otherConfig: scope.otherConfig || script3.otherConfig
     };
-    visitScript(launched.script, launched.dialect, inner, depth + 1, started2, runs, outlet, inlet.fed);
-    if (launched.sameShell) {
+    visitScript(script3.script, script3.dialect, inner, depth + 1, started2, runs, outlet, inlet.fed);
+    if (script3.sameShell) {
       location.adopt(inner);
     }
-  } else if (launched.kind === "program" && !launched.program.dynamic) {
+  }
+  if (launched.kind === "program" && !launched.program.dynamic) {
     const inner = location.child();
     launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
     const run3 = {
@@ -53520,8 +53625,8 @@ var init_hook_refusal_report = __esm({
 // plugins/teamrig/dist/cli/hook-run.js
 async function withinDeadline(work, ms) {
   let timer;
-  const deadline = new Promise((resolve39) => {
-    timer = setTimeout(resolve39, ms);
+  const deadline = new Promise((resolve40) => {
+    timer = setTimeout(resolve40, ms);
   });
   try {
     await Promise.race([work.catch(() => void 0), deadline]);
@@ -57131,6 +57236,10 @@ var init_decide = __esm({
         text: `it has no work it can start now, so ${context.command} starts it fresh once a wake brings it some (type anything to keep this context)`,
         mark: "waits for work"
       }),
+      held: (context) => ({
+        text: `the budget or quiet hours hold its work now, so ${context.command} starts it fresh once that ends or a wake brings work that goes on (type anything to keep this context)`,
+        mark: "work on hold"
+      }),
       clear: () => ({ text: "type /clear for a fresh start", mark: "type /clear" })
     };
     HANDOVER_SECTIONS = ["State", "Next steps"];
@@ -60416,7 +60525,7 @@ function accountReadings(logged, keeper) {
   });
 }
 function crossingOf(sight, fit) {
-  const { before, period, use, covered, w, readings, now } = sight;
+  const { before, period, use, covered, w, readings: readings2, now } = sight;
   if (before === void 0 || period === void 0 || use === void 0 || !covered || !SEEN_STARTS.includes(period.kind)) {
     return void 0;
   }
@@ -60425,7 +60534,7 @@ function crossingOf(sight, fit) {
   if (!crossed || now - use.at > FRESH_READING_MS || use.usedPct > 100) {
     return void 0;
   }
-  return { at: use.at, usedPct: use.usedPct, start: period.start, end: period.end, w, forecastPct: fit === void 0 ? void 0 : forecastOf(readings, period, w, fit) };
+  return { at: use.at, usedPct: use.usedPct, start: period.start, end: period.end, w, forecastPct: fit === void 0 ? void 0 : forecastOf(readings2, period, w, fit) };
 }
 function rms(misses) {
   return Math.sqrt(misses.reduce((sum5, miss) => sum5 + miss * miss, 0) / misses.length);
@@ -60433,8 +60542,8 @@ function rms(misses) {
 function startsInsideWeek({ start: start3, end: end2 }) {
   return end2 - start3 < MS_PER_WEEK - WHOLE_WEEK_SLACK_MS;
 }
-function forecastOf(readings, period, w, fit) {
-  const byW2 = readings.filter((reading) => reading.start === period.start).sort((a, b) => a.w - b.w);
+function forecastOf(readings2, period, w, fit) {
+  const byW2 = readings2.filter((reading) => reading.start === period.start).sort((a, b) => a.w - b.w);
   return byW2.length === 0 && startsInsideWeek(period) ? void 0 : startPointOf(byW2, fit.wPerPct).usedPct + w / fit.wPerPct;
 }
 function risesOf(period) {
@@ -60469,33 +60578,33 @@ function movedRate(period, older) {
   const ratio2 = own.wPerPct / older.wPerPct;
   return ratio2 >= MOVED_RATE_UP || ratio2 <= MOVED_RATE_DOWN ? own : void 0;
 }
-function fitRate(readings) {
-  const newestFirst2 = [...new Set(readings.map((reading) => reading.start))].sort((a, b) => b - a);
-  const periods = newestFirst2.map((start3) => risingReadings(readings.filter((reading) => reading.start === start3)));
+function fitRate(readings2) {
+  const newestFirst2 = [...new Set(readings2.map((reading) => reading.start))].sort((a, b) => b - a);
+  const periods = newestFirst2.map((start3) => risingReadings(readings2.filter((reading) => reading.start === start3)));
   const fits2 = periods.map((period) => fitOver([period]));
   const fit = fits2.find((found2) => found2 !== void 0) ?? fitOver(periods);
   const [newest2] = periods;
   return newest2 === void 0 || fit === void 0 || fits2[0] !== void 0 ? fit : movedRate(newest2, fit) ?? fit;
 }
-function periodForecasts(readings) {
+function periodForecasts(readings2) {
   const missesByStart = /* @__PURE__ */ new Map();
-  for (const { start: start3, forecastPct, usedPct } of readings) {
+  for (const { start: start3, forecastPct, usedPct } of readings2) {
     if (forecastPct !== void 0) {
       missesByStart.set(start3, [...missesByStart.get(start3) ?? [], forecastPct - usedPct]);
     }
   }
   return [...missesByStart.entries()].sort(([a], [b]) => a - b).map(([start3, misses]) => ({ start: start3, errorPts: rms(misses), readings: misses.length }));
 }
-function calibrationOf(readings) {
-  return { fit: fitRate(readings), periods: periodForecasts(readings) };
+function calibrationOf(readings2) {
+  return { fit: fitRate(readings2), periods: periodForecasts(readings2) };
 }
 function startPointOf(byW2, wPerPct) {
   const [first] = byW2;
   return first === void 0 || !startsInsideWeek(first) ? PERIOD_START_POINT : { usedPct: Math.max(0, first.usedPct - first.w / wPerPct), w: 0 };
 }
-function useAtW(readings, start3, w, wPerPct) {
+function useAtW(readings2, start3, w, wPerPct) {
   const at2 = Math.max(0, w);
-  const byW2 = readings.filter((reading) => reading.start === start3).sort((a, b) => a.w - b.w);
+  const byW2 = readings2.filter((reading) => reading.start === start3).sort((a, b) => a.w - b.w);
   const startPoint = startPointOf(byW2, wPerPct);
   const points = [startPoint, ...byW2];
   const before = points.filter((point) => point.w <= at2).at(-1) ?? startPoint;
@@ -60578,16 +60687,16 @@ var init_calibration = __esm({
       async read(now) {
         const parse4 = parseJsonl(await this.files.read(this.path) ?? "");
         const seen = /* @__PURE__ */ new Set();
-        const readings = [];
+        const readings2 = [];
         for (const { record, version } of parse4.records) {
           const reading = version === METER_LOG_FORMAT ? parseMeterRecord(record) : void 0;
           const key = reading === void 0 ? "" : `${reading.scope ?? ""}:${reading.team ?? ""}:${reading.start}:${Math.floor(reading.usedPct)}`;
           if (reading !== void 0 && reading.at >= now - READINGS_KEPT_MS && !seen.has(key)) {
             seen.add(key);
-            readings.push(reading);
+            readings2.push(reading);
           }
         }
-        return readings;
+        return readings2;
       }
       /** One reading's line (`appendAll`). */
       async append(reading, now) {
@@ -60598,14 +60707,14 @@ var init_calibration = __esm({
        * over a week past `READINGS_KEPT_MS` is first rewritten to the lines still kept, so it stays a few hundred lines at
        * most.
        */
-      async appendAll(readings, now) {
-        if (readings.length === 0) {
+      async appendAll(readings2, now) {
+        if (readings2.length === 0) {
           return;
         }
         const text3 = await this.files.read(this.path) ?? "";
         const parse4 = parseJsonl(text3);
         assertWritable(this.path, parse4, METER_LOG_FORMAT);
-        const lines4 = readings.map((reading) => toJsonlLine(meterRecordOf(reading))).join("");
+        const lines4 = readings2.map((reading) => toJsonlLine(meterRecordOf(reading))).join("");
         const atOf3 = (record) => instantOf6(record, "at") ?? 0;
         if (parse4.records.some(({ record }) => atOf3(record) < now - READINGS_KEPT_MS - MS_PER_WEEK)) {
           const kept2 = parse4.records.filter(({ record }) => atOf3(record) >= now - READINGS_KEPT_MS);
@@ -60682,13 +60791,13 @@ function poolOf(entries, sight) {
   const leftUsd = Math.max(0, addedUsd - spentUsd);
   return { addedUsd, spentUsd, leftUsd, wPerUsd, learned: rate !== void 0, leftW: wPerUsd === void 0 ? void 0 : leftUsd * wPerUsd };
 }
-function wAtFullOf(readings, start3) {
-  return readings.find((reading) => reading.start === start3 && reading.usedPct >= FULL_PCT)?.w;
+function wAtFullOf(readings2, start3) {
+  return readings2.find((reading) => reading.start === start3 && reading.usedPct >= FULL_PCT)?.w;
 }
-function limitSpansOf(readings) {
-  const starts = [...new Set(readings.map((reading) => reading.start))].sort((a, b) => a - b);
+function limitSpansOf(readings2) {
+  const starts = [...new Set(readings2.map((reading) => reading.start))].sort((a, b) => a - b);
   return starts.flatMap((start3) => {
-    const first = readings.filter((reading) => reading.start === start3 && reading.usedPct >= FULL_PCT).sort((a, b) => a.at - b.at)[0];
+    const first = readings2.filter((reading) => reading.start === start3 && reading.usedPct >= FULL_PCT).sort((a, b) => a.at - b.at)[0];
     const end2 = Math.min(first?.end ?? start3, starts.find((next) => next > start3) ?? Number.POSITIVE_INFINITY);
     return first !== void 0 && end2 > first.at ? [{ start: first.at, end: end2 }] : [];
   });
@@ -60771,11 +60880,11 @@ function heldToStatus(readPct, statusUse, now) {
   return fresh ? Math.min(atLeast, Math.floor(statusUse.usedPct) + 1) : atLeast;
 }
 function useNowOf(sight) {
-  const { readings, start: start3, covered, statusUse, weekW, wPerPct, now } = sight;
-  if (start3 === void 0 || !covered || !readings.some((reading) => reading.start === start3)) {
+  const { readings: readings2, start: start3, covered, statusUse, weekW, wPerPct, now } = sight;
+  if (start3 === void 0 || !covered || !readings2.some((reading) => reading.start === start3)) {
     return void 0;
   }
-  const readPct = useAtW(readings, start3, weekW, wPerPct);
+  const readPct = useAtW(readings2, start3, weekW, wPerPct);
   return statusUse === void 0 ? readPct : heldToStatus(readPct, statusUse, now);
 }
 function stopUseOf(usedPct, useNow) {
@@ -60786,8 +60895,8 @@ function stopUseOf(usedPct, useNow) {
 }
 function statusRiseOf(sight, sinceW) {
   const nowPct = useNowOf(sight);
-  const { readings, start: start3, weekW, wPerPct } = sight;
-  return nowPct === void 0 || start3 === void 0 ? void 0 : { fromPct: useAtW(readings, start3, weekW - sinceW, wPerPct), nowPct };
+  const { readings: readings2, start: start3, weekW, wPerPct } = sight;
+  return nowPct === void 0 || start3 === void 0 ? void 0 : { fromPct: useAtW(readings2, start3, weekW - sinceW, wPerPct), nowPct };
 }
 function statusTodayPct(sight, todayW) {
   const rise = statusRiseOf(sight, todayW);
@@ -60886,7 +60995,7 @@ function homeStopPct(home, targetPct, accountUsedPct) {
   return home.usedPct + home.part * Math.max(0, targetPct - accountUsedPct);
 }
 function readWeek(input) {
-  const { budget: budget2, now, statusUse, states, period, calibration, readings, extra: extra2 } = input;
+  const { budget: budget2, now, statusUse, states, period, calibration, readings: readings2, extra: extra2 } = input;
   const reset = period?.end;
   const window = period === void 0 ? void 0 : weekWindow(period.end, budget2.paceEndHoursBeforeReset, period.start, period.startPct);
   const dayStart = now - now % MS_PER_DAY3;
@@ -60898,7 +61007,7 @@ function readWeek(input) {
   const rate = rateOf(calibration, budget2, estimate);
   const wPerPct = rate?.wPerPct;
   const usedPct = statusUse?.usedPct ?? (covered && wPerPct !== void 0 ? weekW / wPerPct : void 0);
-  const sight = wPerPct === void 0 ? void 0 : { readings, start: period?.start, covered, statusUse, weekW, wPerPct, now };
+  const sight = wPerPct === void 0 ? void 0 : { readings: readings2, start: period?.start, covered, statusUse, weekW, wPerPct, now };
   const statusToday = sight === void 0 ? void 0 : statusTodayPct(sight, todayW);
   const todayPct = statusToday ?? (wPerPct === void 0 ? void 0 : todayW / wPerPct);
   const pinned = budget2.pinRateToLimit && rate?.from === "limit";
@@ -65253,14 +65362,14 @@ var init_host_lock = __esm({
        * reason before its next look, as `fetch` does, leaving the line and releasing a lock it held while the small steps
        * ended, so a step no one waits for any more never takes the lock.
        */
-      async acquire(session, purpose, maxWaitMs, pollMs, onWait, ask3 = {}, stop2) {
+      async acquire(session, purpose, maxWaitMs, pollMs, onWait, ask3 = {}, stop3) {
         const patience = new Patience(this.ports.clock.now(), maxWaitMs);
         const ticket = await this.joinLine(session, purpose, patience.deadline, this.ticketRequestOf(ask3, await this.rulesNow()), ask3.arrivedAt, ask3.back?.id, ask3.back !== void 0);
         const reports = new WaitReports(onWait, this.ports.zone);
         let result2;
         try {
-          const waited = await this.waitInLine(ticket, patience, pollMs, reports, ask3, stop2);
-          result2 = waited.kind === "taken" ? await this.orGiveUp(waited.lock, () => this.settleIn(waited, ticket, patience, reports, ask3, stop2)) : waited;
+          const waited = await this.waitInLine(ticket, patience, pollMs, reports, ask3, stop3);
+          result2 = waited.kind === "taken" ? await this.orGiveUp(waited.lock, () => this.settleIn(waited, ticket, patience, reports, ask3, stop3)) : waited;
         } catch (error) {
           await this.leaveLine(ticket);
           throw error;
@@ -65271,8 +65380,8 @@ var init_host_lock = __esm({
         return result2;
       }
       /** From a hold just taken to its step's run: the whole host waits for the shares to end ({@link drain}), then the ticket goes ({@link commit}). */
-      async settleIn(taken2, ticket, patience, reports, ask3, stop2) {
-        const result2 = taken2.sharing === void 0 ? await this.drain(taken2, ticket, patience, reports, ask3, stop2) : taken2;
+      async settleIn(taken2, ticket, patience, reports, ask3, stop3) {
+        const result2 = taken2.sharing === void 0 ? await this.drain(taken2, ticket, patience, reports, ask3, stop3) : taken2;
         return result2.kind === "taken" ? this.commit(result2, ticket) : result2;
       }
       /**
@@ -65422,7 +65531,7 @@ var init_host_lock = __esm({
        * kept share then goes. Its new taking opens a new charge for its class under the same id, which the end marked as
        * it stepped away does not close ({@link settle}).
        */
-      async takeBack(id, maxWaitMs, pollMs, onWait, stop2) {
+      async takeBack(id, maxWaitMs, pollMs, onWait, stop3) {
         const { files: files2 } = this.ports;
         const name = `${id}.json`;
         if (!SHARE_NAME.test(name)) {
@@ -65445,7 +65554,7 @@ var init_host_lock = __esm({
           outlastRunning: true,
           back: { id, pid: share.pid, awayMs: share.awayMs ?? 0, ...share.awayAt === void 0 ? {} : { awayAt: Date.parse(share.awayAt) }, ...whole ? { asked } : {} }
         };
-        const taking = await this.acquire(share.session, share.purpose, maxWaitMs, pollMs, onWait, ask3, stop2);
+        const taking = await this.acquire(share.session, share.purpose, maxWaitMs, pollMs, onWait, ask3, stop3);
         if (taking.kind === "taken") {
           await this.orGiveUp(taking.lock, () => files2.remove(path));
         }
@@ -65564,12 +65673,12 @@ var init_host_lock = __esm({
         }
       }
       /** Looks in line until this step takes the lock, or a share when `ask` holds one ({@link holdOf}), in its turn, or its wait runs out; rejects once `stop` aborts. */
-      async waitInLine(ticket, patience, pollMs, reports, ask3, stop2) {
+      async waitInLine(ticket, patience, pollMs, reports, ask3, stop3) {
         const { clock, sleep: sleep3 } = this.ports;
         let unknownSince;
         let requestReadAt = clock.now();
         for (; ; ) {
-          stop2?.throwIfAborted();
+          stop3?.throwIfAborted();
           if (clock.now() - requestReadAt >= REQUEST_REFRESH_MS) {
             requestReadAt = clock.now();
             if (!await this.readRequestAgain(ticket)) {
@@ -65804,13 +65913,13 @@ var init_host_lock = __esm({
        * withdrawn meanwhile. A lock that waited is renewed, so its step gets its whole time. Once `stop` aborts it rejects
        * with the stop's reason; that, like any error it throws, gives the lock up ({@link orGiveUp}).
        */
-      async drain(taken2, ticket, patience, reports, ask3, stop2) {
+      async drain(taken2, ticket, patience, reports, ask3, stop3) {
         const { clock, sleep: sleep3 } = this.ports;
         const { lock } = taken2;
         const expiry = Date.parse(lock.expiresAt);
         let waited = false;
         for (; ; ) {
-          stop2?.throwIfAborted();
+          stop3?.throwIfAborted();
           const shares = await this.liveShares();
           if (shares.length === 0) {
             return waited ? { kind: "taken", lock: await this.renew(lock) } : taken2;
@@ -74220,7 +74329,8 @@ function parseParkedRestart(text3) {
   }
   const at2 = stringField(record, "at");
   const tab = restartTabOf(record);
-  return at2 === void 0 || tab === void 0 ? void 0 : { at: at2, ...tab };
+  const heldAt2 = stringField(record, "heldAt");
+  return at2 === void 0 || tab === void 0 ? void 0 : { at: at2, ...tab, ...heldAt2 === void 0 ? {} : { heldAt: heldAt2 } };
 }
 function formatParkedRestart(parked) {
   return toJsonlLine(legacyHostSessionRecord({ [VERSION_FIELD]: REFRESH_FORMAT, ...parked }, "claudeSession"));
@@ -78317,9 +78427,9 @@ async function peekTeamWeekOf(files2, week, input) {
   return { ...await weekIn(files2, week, input, fitted2, period), limits: limitSpansOf(logged) };
 }
 function fittedOf(logged, week, input) {
-  const readings = accountReadings(logged, week.keeper);
-  const calibration = calibrationOf(readings);
-  return { readings, calibration, metered: meteredOf(rateOf(calibration, input.budget, void 0)?.wPerPct, input.states, input.now) };
+  const readings2 = accountReadings(logged, week.keeper);
+  const calibration = calibrationOf(readings2);
+  return { readings: readings2, calibration, metered: meteredOf(rateOf(calibration, input.budget, void 0)?.wPerPct, input.states, input.now) };
 }
 async function weekIn(files2, week, input, fitted2, period) {
   const entries = await new ExtraLog(files2, week.paths.extraLog).read();
@@ -81054,13 +81164,13 @@ var init_headroom = __esm({
 
 // plugins/teamrig/dist/budget/cut.js
 function decideCut(request2, zone) {
-  const { now, until, stop: stop2, reset } = request2;
+  const { now, until, stop: stop3, reset } = request2;
   if (until !== void 0 && until <= now) {
     return { kind: "refused", reason: `--until ${zone.minute(new Date(until))} has passed` };
   }
   const dayEnd = now - now % MS_PER_DAY3 + MS_PER_DAY3;
-  const latest = stop2 && reset !== void 0 && reset > now ? reset : dayEnd;
-  return { kind: "cut", cut: { session: request2.session, endsAt: Math.min(until ?? latest, latest), stop: stop2, reason: request2.reason, by: request2.by, at: now } };
+  const latest = stop3 && reset !== void 0 && reset > now ? reset : dayEnd;
+  return { kind: "cut", cut: { session: request2.session, endsAt: Math.min(until ?? latest, latest), stop: stop3, reason: request2.reason, by: request2.by, at: now } };
 }
 function activeCut(cuts, lifts, session, now) {
   const newest2 = cuts.filter((cut7) => cut7.session === session && cut7.at <= now).at(-1);
@@ -81103,8 +81213,8 @@ function stopOf(record, version) {
   if (version === PLAIN_CUT_FORMAT) {
     return false;
   }
-  const stop2 = record["stop"];
-  return typeof stop2 === "boolean" ? stop2 : void 0;
+  const stop3 = record["stop"];
+  return typeof stop3 === "boolean" ? stop3 : void 0;
 }
 function parseCut(record, version) {
   const session = stringField(record, "session");
@@ -81112,11 +81222,11 @@ function parseCut(record, version) {
   const by = stringField(record, "by");
   const endsAt = instantOf9(record, "endsAt");
   const at2 = instantOf9(record, "at");
-  const stop2 = stopOf(record, version);
-  if (session === void 0 || reason === void 0 || by === void 0 || endsAt === void 0 || at2 === void 0 || stop2 === void 0) {
+  const stop3 = stopOf(record, version);
+  if (session === void 0 || reason === void 0 || by === void 0 || endsAt === void 0 || at2 === void 0 || stop3 === void 0) {
     return void 0;
   }
-  return { session, endsAt, stop: stop2, reason, by, at: at2 };
+  return { session, endsAt, stop: stop3, reason, by, at: at2 };
 }
 var CUT_FORMAT, PLAIN_CUT_FORMAT, CutLog;
 var init_cut = __esm({
@@ -81255,6 +81365,9 @@ var init_task_week_file = __esm({
 function emptyWarnState(day) {
   return { day, level: 0, modelLevel: 0, ahead: false, held: false, escalated: false, leadTold: false, weekStopped: false, modelWeekStopped: false, quietFrom: void 0, liftAt: void 0, burstAt: void 0, modelBurstAt: void 0, surplusShown: void 0 };
 }
+function afterFreshStart(state) {
+  return { ...state, modelLevel: 0, modelWeekStopped: false };
+}
 function stateFor(state, now) {
   const day = formatUtcDay(new Date(now));
   if (state === void 0) {
@@ -81377,19 +81490,19 @@ function levelLine(facts, budget2, standing) {
   }
   return joined4([`Budget: ${use}`, `${capitalized(heldClause(facts, standing))}.`, escalatedText(facts, budget2), MORE]);
 }
-function weekStopClause(facts, stop2) {
-  const until = stop2.resetAt === void 0 ? "until the weekly reset" : `until the reset at ${formatEndTime(stop2.resetAt, facts.zone)}`;
-  return `the week passed its stop line: ${formatPct(stop2.usedPct)} used against budget.targetPct ${formatPct(stop2.linePct)}, so ${until} only blocker-priority tasks run, in every session`;
+function weekStopClause(facts, stop3) {
+  const until = stop3.resetAt === void 0 ? "until the weekly reset" : `until the reset at ${formatEndTime(stop3.resetAt, facts.zone)}`;
+  return `the week passed its stop line: ${formatPct(stop3.usedPct)} used against budget.targetPct ${formatPct(stop3.linePct)}, so ${until} only blocker-priority tasks run, in every session`;
 }
-function weekStopLine(facts, stop2) {
+function weekStopLine(facts, stop3) {
   const goesOn = pastStopWork(facts, "its");
   const what = goesOn === void 0 ? `${facts.name} has no blocker work: it finishes a merge or release in hand and starts nothing else` : `${facts.name} goes on with ${goesOn.text}, and finishes a merge or release in hand`;
-  return `Budget: ${capitalized(weekStopClause(facts, stop2))}. ${what}; new helpers only for blocker work. ${MORE}`;
+  return `Budget: ${capitalized(weekStopClause(facts, stop3))}. ${what}; new helpers only for blocker work. ${MORE}`;
 }
-function weekStopModelLine(facts, stop2) {
+function weekStopModelLine(facts, stop3) {
   const goesOn = pastStopWork(facts, "your");
   const what = goesOn === void 0 ? "You have no blocker work: finish a merge or release in hand" : `Go on with ${goesOn.text} and finish a merge or release in hand`;
-  return `${BUDGET_COMMAND}: ${weekStopClause(facts, stop2)}. ${what}; start no other work items or helpers. Never skip a test or check to save budget.`;
+  return `${BUDGET_COMMAND}: ${weekStopClause(facts, stop3)}. ${what}; start no other work items or helpers. Never skip a test or check to save budget.`;
 }
 function quietLine(quiet2, span, facts) {
   const helpers = facts.isLead ? void 0 : helperClause(quiet2.action);
@@ -81463,9 +81576,9 @@ function promptWarning(facts, budget2, previous) {
   const state = stateFor(previous, facts.now);
   const standing = standingOf2(facts, budget2);
   const burst2 = burstPromptLines(facts, state);
-  const stop2 = facts.weekStop;
-  const stopLine = stop2 === void 0 || state.modelWeekStopped ? void 0 : weekStopModelLine(facts, stop2);
-  const escalation = stop2 === void 0 ? escalationLine(facts, budget2, standing, state) : stopLine;
+  const stop3 = facts.weekStop;
+  const stopLine2 = stop3 === void 0 || state.modelWeekStopped ? void 0 : weekStopModelLine(facts, stop3);
+  const escalation = stop3 === void 0 ? escalationLine(facts, budget2, standing, state) : stopLine2;
   const lines4 = escalation === void 0 ? burst2.lines : [...burst2.lines, escalation];
   if (lines4.length === 0) {
     return { line: void 0, state };
@@ -81474,17 +81587,17 @@ function promptWarning(facts, budget2, previous) {
     line: lines4.join("\n"),
     state: {
       ...state,
-      modelWeekStopped: state.modelWeekStopped || stopLine !== void 0,
-      modelLevel: escalation === void 0 || stop2 !== void 0 ? state.modelLevel : standing.level,
+      modelWeekStopped: state.modelWeekStopped || stopLine2 !== void 0,
+      modelLevel: escalation === void 0 || stop3 !== void 0 ? state.modelLevel : standing.level,
       modelBurstAt: burst2.modelBurstAt,
       surplusShown: burst2.surplusShown
     }
   };
 }
 function helperGate(facts, budget2) {
-  const stop2 = facts.weekStop;
-  if (stop2 !== void 0) {
-    return facts.blockers.length > 0 ? { kind: "allow" } : { kind: "deny", reason: `${BUDGET_COMMAND}: ${capitalized(weekStopClause(facts, stop2))}. ${facts.name} has no blocker work, so new helpers are refused. ${MORE}` };
+  const stop3 = facts.weekStop;
+  if (stop3 !== void 0) {
+    return facts.blockers.length > 0 ? { kind: "allow" } : { kind: "deny", reason: `${BUDGET_COMMAND}: ${capitalized(weekStopClause(facts, stop3))}. ${facts.name} has no blocker work, so new helpers are refused. ${MORE}` };
   }
   if (facts.isLead || facts.lift !== void 0 && facts.cut === void 0 || pastStopWork(facts, "its") !== void 0) {
     return { kind: "allow" };
@@ -83820,9 +83933,9 @@ async function cut6(args, runtime) {
   if (refusal2 !== void 0) {
     throw new RefusedError(refusal2);
   }
-  const stop2 = args.switches.has("stop");
-  const reset = stop2 ? (await readBudget(runtime, kit2, config, roster, { recountDay: void 0 })).week.reset : void 0;
-  const decision = decideCut({ session: id, until, stop: stop2, reset, reason, by, now }, zone);
+  const stop3 = args.switches.has("stop");
+  const reset = stop3 ? (await readBudget(runtime, kit2, config, roster, { recountDay: void 0 })).week.reset : void 0;
+  const decision = decideCut({ session: id, until, stop: stop3, reset, reason, by, now }, zone);
   if (decision.kind === "refused") {
     throw new RefusedError(decision.reason);
   }
@@ -84205,6 +84318,17 @@ async function promptBudgetLine(runtime, scope) {
     await store.write(scope.id, result2.state);
   }
   return result2.line;
+}
+async function repeatBudgetLines(runtime, kit2, id) {
+  const store = new WarnStore(runtime.files, kit2.paths.warn);
+  try {
+    const state = await store.read(id);
+    if (state !== void 0) {
+      await store.write(id, afterFreshStart(state));
+    }
+  } catch {
+    return;
+  }
 }
 async function budgetGateOf(runtime, scope, transcript) {
   const facts = await budgetFactsOf(runtime, scope, transcript).catch(() => void 0);
@@ -85507,7 +85631,7 @@ function promptOriginText(origin) {
 }
 async function cancelledOf(deps, plan2) {
   const cancel = await deps.store.takeCancel(plan2.id, plan2.at);
-  return cancel === void 0 ? CANCELLED : { kind: "cancelled", why: `${promptOriginText(cancel.origin)}, so the restart was cancelled`, by: cancel.origin };
+  return cancel === void 0 ? CANCELLED2 : { kind: "cancelled", why: `${promptOriginText(cancel.origin)}, so the restart was cancelled`, by: cancel.origin };
 }
 async function pendingOf2(deps, plan2) {
   const request2 = await deps.store.restart(plan2.id);
@@ -85765,7 +85889,7 @@ async function runRounds(deps, plan2, transcript, watch2) {
     return endSession(deps, plan2, request2, claude);
   }
 }
-var SETTLE_MS, GIVE_UP_MS, LAST_ROUND_SLACK_MS, POLL_MS, QUIET_TAIL_BYTES, CANCELLED, CLAIM_WAIT_MS, CLEAR_TAKEN_WAIT_MS, CLAIMED_NO_CLEAR, NO_HOLD_REASON, SILENT_MOD, LOOKUP_FAILED;
+var SETTLE_MS, GIVE_UP_MS, LAST_ROUND_SLACK_MS, POLL_MS, QUIET_TAIL_BYTES, CANCELLED2, CLAIM_WAIT_MS, CLEAR_TAKEN_WAIT_MS, CLAIMED_NO_CLEAR, NO_HOLD_REASON, SILENT_MOD, LOOKUP_FAILED;
 var init_restart = __esm({
   "plugins/teamrig/dist/refresh/restart.js"() {
     "use strict";
@@ -85781,7 +85905,7 @@ var init_restart = __esm({
     LAST_ROUND_SLACK_MS = 10 * 6e4;
     POLL_MS = 500;
     QUIET_TAIL_BYTES = 4096;
-    CANCELLED = { kind: "cancelled", why: "the restart was cancelled or replaced" };
+    CANCELLED2 = { kind: "cancelled", why: "the restart was cancelled or replaced" };
     CLAIM_WAIT_MS = 1e4;
     CLEAR_TAKEN_WAIT_MS = 1e5;
     CLAIMED_NO_CLEAR = "the tab claimed the /clear but ran none";
@@ -87662,6 +87786,13 @@ async function refuseAdopted(reporting) {
     throw new AdoptedError();
   }
 }
+async function reportError(reporting, error) {
+  if (error instanceof WithdrawnError) {
+    await reporting.withdrawn(`REFUSED ${error.message}`);
+    return;
+  }
+  await reporting.ended(error instanceof RefusedError ? `REFUSED ${error.message}` : `FAILED ${errorMessage(error)}`);
+}
 async function keepRunRecord(runtime, say, path, record) {
   try {
     await runtime.files.write(path, formatRunRecord(record));
@@ -87734,6 +87865,11 @@ async function detachedReporting(runtime, kit2, config, say, run3) {
       return void 0;
     }
   };
+  const endUnpassed = async (ended, after) => {
+    const dropped = after === void 0 ? "" : `; ${after.id}, queued after it, will not run`;
+    const text3 = `${ended}${dropped}; log ${log}`;
+    await (quiet2 ? tell2("end", text3) : wake(text3));
+  };
   return {
     started: async () => {
       running = { ...record, runningAt: new Date(runtime.clock.now()).toISOString() };
@@ -87760,9 +87896,20 @@ async function detachedReporting(runtime, kit2, config, say, run3) {
         await (after.quiet === true ? wake(going) : tell2("end", going));
         return;
       }
-      const dropped = after === void 0 ? "" : `; ${after.id}, queued after it, will not run`;
-      const text3 = `${ended}${dropped}; log ${log}`;
-      await (quiet2 ? tell2("end", text3) : wake(text3));
+      await endUnpassed(ended, after);
+    },
+    withdrawn: async (last) => {
+      if (!await holdsStep()) {
+        return;
+      }
+      await close2(last);
+      const after = await next();
+      const ended = `${command} ${id} ended: ${what}: ${last}`;
+      if (after === void 0) {
+        await tell2("end", `${ended}; log ${log}`);
+        return;
+      }
+      await endUnpassed(ended, after);
     },
     notRun: async ({ reason, unwoken }) => {
       if (!await holdsStep()) {
@@ -87876,7 +88023,7 @@ var init_detached_run = __esm({
     init_urgent_line();
     init_inbox_deps();
     init_queue_dispatch();
-    UNREPORTED = { started: async () => void 0, opened: async () => void 0, ended: async () => void 0, notRun: async () => void 0, holdsStep: async () => true };
+    UNREPORTED = { started: async () => void 0, opened: async () => void 0, ended: async () => void 0, withdrawn: async () => void 0, notRun: async () => void 0, holdsStep: async () => true };
     NOT_RUN_LAST = "NOT RUN";
   }
 });
@@ -90949,13 +91096,38 @@ async function startRunner(runtime, team2, id, at2, project) {
 function restartTabOf2(runtime, id, target) {
   return { hostSession: target.hostSession, transcript: target.transcript, cwd: target.cwd, supervised: runtime.env[ENV.launched] === id, effort: target.effort };
 }
-async function workFollows(runtime, paths, config, id) {
+async function workFollows(runtime, scope) {
+  const { config, id } = scope;
+  const { paths } = scope.kit;
   const { snapshot, elsewhere } = await teamRegister(runtime, paths, config).snapshotWithElsewhere();
   const tasks = snapshot.state.tasks;
   const now = runtime.clock.now();
   const zone = teamZone(config, runtime);
   const unGated = startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config));
-  return unGated.length > 0 && startableUnderGate(unGated, tasks, elsewhere, now, zone, await readStartGate(runtime, paths, config, tasks, now)).length > 0;
+  const startable = unGated.length === 0 ? [] : startableUnderGate(unGated, tasks, elsewhere, now, zone, await readStartGate(runtime, paths, config, tasks, now));
+  if (startable.length === 0) {
+    return "none";
+  }
+  return await isHeldBack(runtime, scope, startable, { tasks, elsewhere }) ? "held" : "work";
+}
+async function isHeldBack(runtime, scope, startable, register) {
+  const { budget: budget2 } = scope.config;
+  const now = runtime.clock.now();
+  const mostUrgent = Math.min(...startable.map((task) => task.priority));
+  if (!budget2.enabled || mostUrgent <= BLOCKER_PRIORITY_ID) {
+    return false;
+  }
+  if (mostUrgent <= HELD_PRIORITY && !await mayWeekStopHold(runtime.files, scope.kit.paths.teamWeek, budget2.targetPct, now)) {
+    return false;
+  }
+  const facts = await budgetFactsOf(runtime, scope, void 0).catch(() => void 0);
+  const rest = wakeRestOf(facts, budget2, now, COLD_WAKE_W);
+  if (isAwake(rest)) {
+    return false;
+  }
+  const maxPriority = effectivePriority(Infinity, rest, budget2.quietHours);
+  const exemption = restExemptionOf(rest, Infinity, register.tasks, register.elsewhere);
+  return startable.every((task) => task.priority > maxPriority && !isExemptFromRest(task, exemption));
 }
 async function armRestart(runtime, store, scope, notice) {
   const { team: team2, id, context, target, lookup } = scope;
@@ -90976,10 +91148,10 @@ async function logLookupFailure(runtime, store, id, at2, lookup) {
   const result2 = { kind: "failed", why: "its session's process could not be looked up, so no restart was armed" };
   await store.restartLog().record({ session: id, at: at2, endedAt: new Date(runtime.clock.now()).toISOString(), result: result2, lookupFailure: lookup.why }).catch(() => void 0);
 }
-async function parkRestart(runtime, store, scope, notice) {
+async function parkRestart(runtime, store, scope, notice, following) {
   const { id, context, target } = scope;
-  await store.setParked(id, { ...restartTabOf2(runtime, id, target), at: context.now });
-  return noticeOf(notice.state, context, "park");
+  await store.setParked(id, { ...restartTabOf2(runtime, id, target), at: context.now, ...following === "held" ? { heldAt: context.now } : {} });
+  return noticeOf(notice.state, context, following === "held" ? "held" : "park");
 }
 async function wokenAnyway(runtime, store, config, id, transcript) {
   if (config.roles.lead === id) {
@@ -90996,9 +91168,13 @@ async function inheritedCrons(store, id, transcript) {
   const record = await store.carried(id);
   return record !== void 0 && transcript !== void 0 && record.transcript === transcript ? record.crons : [];
 }
-async function restartOrPark(runtime, store, scope, notice, register) {
-  const arm = await workFollows(runtime, register.paths, register.config, scope.id) || await wokenAnyway(runtime, store, register.config, scope.id, scope.target.transcript);
-  return arm ? armRestart(runtime, store, scope, notice) : parkRestart(runtime, store, scope, notice);
+async function restartOrPark(runtime, store, scope, notice, budget2) {
+  const following = await workFollows(runtime, budget2);
+  const goesOn = following === "work" || following === "held" && !isCheckedWhileIdle(runtime, budget2.config);
+  if (goesOn || await wokenAnyway(runtime, store, budget2.config, scope.id, scope.target.transcript)) {
+    return armRestart(runtime, store, scope, notice);
+  }
+  return parkRestart(runtime, store, scope, notice, following);
 }
 async function armFromTab(runtime, store, scope, tab) {
   const { team: team2, id, cwd } = scope;
@@ -91029,7 +91205,32 @@ async function parkedHere(store, scope) {
 }
 async function armParkedRestart(runtime, store, scope, parked) {
   await store.clearParked(scope.id);
-  return armFromTab(runtime, store, scope, parked);
+  const { hostSession, transcript, cwd, supervised, effort } = parked;
+  return armFromTab(runtime, store, scope, { hostSession, transcript, cwd, supervised, effort });
+}
+async function lookAtHeldRestart(runtime, store, scope, parked) {
+  if (parked.heldAt === void 0) {
+    return { kind: "none" };
+  }
+  const dueAt2 = Date.parse(parked.heldAt) + HELD_LOOK_MS;
+  if (runtime.clock.now() < dueAt2) {
+    return { kind: "later", at: dueAt2 };
+  }
+  const following = await workFollows(runtime, scope);
+  if ((await store.parked(scope.id))?.at !== parked.at) {
+    return { kind: "none" };
+  }
+  if (following === "work") {
+    return { kind: "over" };
+  }
+  const { heldAt: _looked, ...waiting } = parked;
+  if (following === "none") {
+    await store.setParked(scope.id, waiting);
+    return { kind: "none" };
+  }
+  const now = runtime.clock.now();
+  await store.setParked(scope.id, { ...waiting, heldAt: new Date(now).toISOString() });
+  return { kind: "later", at: now + HELD_LOOK_MS };
 }
 async function rearmDeadRestart(runtime, store, scope, request2) {
   const { id, tab, refresh: refresh2 } = scope;
@@ -91044,16 +91245,21 @@ async function rearmDeadRestart(runtime, store, scope, request2) {
   }
   return armFromTab(runtime, store, scope, request2);
 }
+var HELD_LOOK_MS;
 var init_hook_restart = __esm({
   "plugins/teamrig/dist/cli/commands/hook-restart.js"() {
     "use strict";
+    init_team_week_file();
     init_types();
     init_home();
     init_carry();
     init_decide();
     init_restart();
+    init_model();
     init_park();
     init_day_start();
+    init_decide2();
+    init_exempt();
     init_start_gate();
     init_host5();
     init_kit();
@@ -91061,6 +91267,8 @@ var init_hook_restart = __esm({
     init_start_gate2();
     init_session_process5();
     init_team_register();
+    init_hook_budget();
+    HELD_LOOK_MS = 10 * 6e4;
   }
 });
 
@@ -91267,7 +91475,7 @@ async function tabRateLimitsOf(runtime, scope) {
   const text3 = await runtime.files.read(join87(snapshotDirOf(config.budget, kit2.paths), `${tab}.json`));
   return (text3 === void 0 ? void 0 : parseSnapshot(text3))?.rateLimits ?? null;
 }
-async function decide(runtime, scope, store, fresh, login) {
+async function decide(runtime, scope, store, parked, login) {
   const { config, kit: kit2, id, tab } = scope;
   const { files: files2, clock } = runtime;
   const lock = fileLockOf(runtime, store.lockOf(id), { ...config.lock, waitMs: 0 });
@@ -91313,7 +91521,7 @@ async function decide(runtime, scope, store, fresh, login) {
       pileUp: pileUpOf(config.wake)
     });
     const handed = decision.verdict.kind === "wake" || asked.kind === "wake";
-    const started2 = handed && fresh !== void 0 && await fresh();
+    const started2 = handed && parked !== void 0 && await parked.arm();
     await asks.remove(id, asked.kind === "wake" && !started2 ? found2.taken : found2.spent);
     if (started2) {
       return { kind: "fresh" };
@@ -91323,7 +91531,7 @@ async function decide(runtime, scope, store, fresh, login) {
       return { kind: "handed", tasks: decision.verdict.kind === "wake" ? decision.verdict.tasks : [], asks: asked.kind === "wake" ? asked.asks : [] };
     }
     const day = await momentsOf(runtime, scope, login, tasks, elsewhere, decision.state, now);
-    if (day.verdict.kind === "wake" && fresh !== void 0 && await fresh()) {
+    if (day.verdict.kind === "wake" && parked !== void 0 && await parked.arm()) {
       return { kind: "fresh" };
     }
     if (day.verdict.kind === "wake") {
@@ -91331,7 +91539,7 @@ async function decide(runtime, scope, store, fresh, login) {
       return { kind: "moments", moments: day.verdict.moments, tasks: day.verdict.tasks, lastTurnAt: day.lastTurnAt };
     }
     const poke = await pokeOf(runtime, scope, tasks, elsewhere, day.state, now);
-    if (poke.kind === "poke" && fresh !== void 0 && await fresh()) {
+    if (poke.kind === "poke" && parked !== void 0 && await parked.arm()) {
       await store.write(id, day.state);
       return { kind: "fresh" };
     }
@@ -91339,12 +91547,17 @@ async function decide(runtime, scope, store, fresh, login) {
     if (poke.kind === "poke") {
       return poke;
     }
+    const look = await parked?.look();
+    if (look?.kind === "over" && await parked?.arm() === true) {
+      return { kind: "fresh" };
+    }
     const handedAt = decision.verdict.kind === "later" ? decision.verdict.at : void 0;
     const askedAt = asked.kind === "later" ? asked.at : void 0;
     const retryAt = retry.kind === "later" ? retry.at : void 0;
     const apiAt = api.kind === "later" ? api.at : void 0;
     const pokeAt = poke.kind === "later" ? poke.at : void 0;
-    const recheckAt = earliest(handedAt, askedAt, day.verdict.kind === "later" ? day.verdict.at : void 0, day.next, retryAt, apiAt, pokeAt);
+    const lookAt = look?.kind === "later" ? look.at : void 0;
+    const recheckAt = earliest(handedAt, askedAt, day.verdict.kind === "later" ? day.verdict.at : void 0, day.next, retryAt, apiAt, pokeAt, lookAt);
     const watch2 = /* @__PURE__ */ new Set([...retry.kind === "none" ? [] : loginWatchOf(login), ...day.watch]);
     return { kind: "wait", recheckAt, watch: [...watch2] };
   });
@@ -91383,13 +91596,16 @@ async function wakeAnswerOf(runtime, scope, cwd) {
     return waitAnswer(scope, runtime.clock.now() + RESTART_RECHECK_MS);
   }
   const through = hold2.kind === "through" ? hold2.at : void 0;
-  const parked = await parkedHere(restarts, rearm);
-  const fresh = parked === void 0 ? void 0 : () => armParkedRestart(runtime, restarts, rearm, parked);
+  const record = await parkedHere(restarts, rearm);
+  const parked = record === void 0 ? void 0 : {
+    arm: () => armParkedRestart(runtime, restarts, rearm, record),
+    look: () => lookAtHeldRestart(runtime, restarts, { kit: kit2, config, roster: scope.roster, id }, record)
+  };
   const store = new WakeStore(runtime.files, kit2.paths.wake);
   const login = loginScopeOf(runtime, kit2.paths.kitHome);
   let verdict;
   try {
-    verdict = await decide(runtime, scope, store, fresh, login);
+    verdict = await decide(runtime, scope, store, parked, login);
   } catch (error) {
     if (error instanceof LockBusyError) {
       return waitAnswer(scope, runtime.clock.now());
@@ -93897,10 +94113,10 @@ function heldPullWork(codeHost, read6) {
 }
 function checkedReads(codeHost) {
   return {
-    posts: async (repo, since2) => heldPosts(codeHost, await codeHost.posts(repo, since2)),
-    pulls: async (repo, since2) => heldPulls(codeHost, await codeHost.pulls(repo, since2)),
-    jobLog: async (repo, jobId) => heldJobLog(codeHost, await codeHost.jobLog(repo, jobId)),
-    pullWork: async (target, base, head) => heldPullWork(codeHost, await codeHost.pullWork(target, base, head))
+    posts: async (...asked) => heldPosts(codeHost, await codeHost.posts(...asked)),
+    pulls: async (...asked) => heldPulls(codeHost, await codeHost.pulls(...asked)),
+    jobLog: async (...asked) => heldJobLog(codeHost, await codeHost.jobLog(...asked)),
+    pullWork: async (...asked) => heldPullWork(codeHost, await codeHost.pullWork(...asked))
   };
 }
 function heldCodeHost(codeHost) {
@@ -94225,7 +94441,7 @@ function parseSyncState(text3) {
   const repos = failing.filter((repo) => typeof repo === "string");
   const leftOut = format2 === NO_LEFT_OUT_FORMAT ? /* @__PURE__ */ new Map() : parseNumbers(record["leftOut"]);
   const pulls = format2 === NO_LEFT_OUT_FORMAT || format2 === NO_PULLS_FORMAT ? /* @__PURE__ */ new Map() : parsePulls(record["pulls"]);
-  const marksIssues = format2 === SYNC_STATE_FORMAT || format2 === NO_LOG_OWED_FORMAT;
+  const marksIssues = format2 === SYNC_STATE_FORMAT || format2 === NO_TOLD_FORMAT || format2 === NO_LOG_OWED_FORMAT;
   const scans = marksIssues || format2 === NO_ISSUE_MARKS_FORMAT;
   const paged2 = scans || format2 === NO_MENTIONS_FORMAT ? parseNumbers(record["paged"]) : /* @__PURE__ */ new Map();
   const mentions2 = scans ? parseMentions(record["mentions"]) : /* @__PURE__ */ new Map();
@@ -94270,7 +94486,19 @@ function parseMark2(value) {
   if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1 || !(logOwed === void 0 || logOwed === true)) {
     return void 0;
   }
-  return isOneOf2(PULL_MERGEABLE, mergeable) && isOneOf2(PULL_CHECKS, checks) && isOneOf2(PULL_REVIEWS, review2) ? { number, mergeable, checks, review: review2, ...logOwed === void 0 ? {} : { logOwed } } : void 0;
+  const told7 = value["told"] === void 0 ? void 0 : parseTold(value["told"]);
+  if (value["told"] !== void 0 && told7 === void 0) {
+    return void 0;
+  }
+  return isOneOf2(PULL_MERGEABLE, mergeable) && isOneOf2(PULL_CHECKS, checks) && isOneOf2(PULL_REVIEWS, review2) ? { number, mergeable, checks, review: review2, ...logOwed === void 0 ? {} : { logOwed }, ...told7 === void 0 ? {} : { told: told7 } } : void 0;
+}
+function parseTold(value) {
+  const head = isRecord(value) ? stringField(value, "head") : void 0;
+  const jobs = isRecord(value) ? value["jobs"] : void 0;
+  return head === void 0 || head === "" || !Array.isArray(jobs) || !jobs.every(isJobId) ? void 0 : { head, jobs };
+}
+function isJobId(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 function parseMentions(value) {
   if (value === void 0) {
@@ -94445,7 +94673,7 @@ function leftOutNews(before, now, acceptLabel) {
   const more = fresh.length - NAMED_LEFT_OUT;
   return `GitHub sync left out ${fresh.length} new open issue(s) by people outside the repository: ${fresh.slice(0, NAMED_LEFT_OUT).join(", ")}${more > 0 ? `, and ${more} more` : ""}; add the ${JSON.stringify(acceptLabel)} label to one on GitHub to make it a task at the next sync`;
 }
-var SYNC_STATE_FORMAT, NO_LEFT_OUT_FORMAT, NO_PULLS_FORMAT, NO_PAGED_FORMAT, NO_MENTIONS_FORMAT, NO_ISSUE_MARKS_FORMAT, NO_LOG_OWED_FORMAT, READ_FORMATS2, NAMED_TASKS2, NAMED_LEFT_OUT, TITLE_CHARS2;
+var SYNC_STATE_FORMAT, NO_LEFT_OUT_FORMAT, NO_PULLS_FORMAT, NO_PAGED_FORMAT, NO_MENTIONS_FORMAT, NO_ISSUE_MARKS_FORMAT, NO_LOG_OWED_FORMAT, NO_TOLD_FORMAT, READ_FORMATS2, NAMED_TASKS2, NAMED_LEFT_OUT, TITLE_CHARS2;
 var init_auto = __esm({
   "plugins/teamrig/dist/sync/auto.js"() {
     "use strict";
@@ -94455,14 +94683,15 @@ var init_auto = __esm({
     init_views();
     init_map();
     init_security_alert();
-    SYNC_STATE_FORMAT = 7;
+    SYNC_STATE_FORMAT = 8;
     NO_LEFT_OUT_FORMAT = 1;
     NO_PULLS_FORMAT = 2;
     NO_PAGED_FORMAT = 3;
     NO_MENTIONS_FORMAT = 4;
     NO_ISSUE_MARKS_FORMAT = 5;
     NO_LOG_OWED_FORMAT = 6;
-    READ_FORMATS2 = [NO_LEFT_OUT_FORMAT, NO_PULLS_FORMAT, NO_PAGED_FORMAT, NO_MENTIONS_FORMAT, NO_ISSUE_MARKS_FORMAT, NO_LOG_OWED_FORMAT, SYNC_STATE_FORMAT];
+    NO_TOLD_FORMAT = 7;
+    READ_FORMATS2 = [NO_LEFT_OUT_FORMAT, NO_PULLS_FORMAT, NO_PAGED_FORMAT, NO_MENTIONS_FORMAT, NO_ISSUE_MARKS_FORMAT, NO_LOG_OWED_FORMAT, NO_TOLD_FORMAT, SYNC_STATE_FORMAT];
     NAMED_TASKS2 = 5;
     NAMED_LEFT_OUT = 10;
     TITLE_CHARS2 = 60;
@@ -94566,10 +94795,11 @@ function pullEvents(before, open5, changed2) {
       events2.push({ kind: "opened", pull });
     }
     const last = mark ?? (fresh ? { number: pull.number, ...FRESH } : void 0);
-    const now = { number: pull.number, mergeable: pull.mergeable === "unknown" ? last?.mergeable ?? "unknown" : pull.mergeable, checks: pull.checks, review: pull.review };
+    const failure2 = failureStep(last, pull);
+    const now = { number: pull.number, mergeable: pull.mergeable === "unknown" ? last?.mergeable ?? "unknown" : pull.mergeable, checks: pull.checks, review: pull.review, ...failure2.kept };
     if (last !== void 0) {
-      events2.push(...changes(last, now).map((kind) => ({ kind, pull })));
-      if (last.logOwed === true && now.checks === "failing") {
+      events2.push(...changes(last, now, failure2.starts).map((kind) => ({ kind, pull })));
+      if (last.logOwed === true && now.checks === "failing" && !failure2.starts) {
         events2.push({ kind: "ci-log", pull });
       }
     }
@@ -94587,10 +94817,52 @@ function pullEvents(before, open5, changed2) {
 function owingLogs(repo, watch2, owed) {
   return { ...watch2, open: watch2.open.map((mark) => owed.has(issueRef2(repo, mark.number)) ? { ...mark, logOwed: true } : mark) };
 }
-function changes(last, now) {
+function untoldNews(news, told7) {
+  return new Map([...news].map(([to, events2]) => [to, events2.flatMap((event) => untoldEvent(event, told7.get(event.pull.repo)))]).filter(([, events2]) => events2.length > 0));
+}
+function untoldEvent(event, watch2) {
+  if (watch2 === void 0) {
+    return [event];
+  }
+  const { pull } = event;
+  const still = (pull.state === "open" ? pullEvents(watch2, [pull], []) : pullEvents(watch2, [], [pull])).events.map(({ kind }) => kind);
+  if (still.includes(event.kind)) {
+    return [event];
+  }
+  const logRead = event.kind === "checks-failing" && event.ci !== void 0 && event.ci.waiting !== true;
+  return logRead && still.includes("ci-log") ? [{ ...event, kind: "ci-log" }] : [];
+}
+function failureStep(last, pull) {
+  const failing = pull.checks === "failing";
+  const failed8 = failing ? pull.failedJobs.map(({ id }) => id) : [];
+  const head = pull.headCommit === "" ? void 0 : pull.headCommit;
+  const toldHere = last?.told !== void 0 && last.told.head === head ? last.told.jobs : void 0;
+  const starts = last !== void 0 && failing && startsFailing(last, head, toldHere, pull.failedJobs);
+  const countsAsTold = last === void 0 || last.checks === "failing" && last.told === void 0;
+  const jobs = [.../* @__PURE__ */ new Set([...toldHere ?? [], ...starts || countsAsTold ? failed8 : []])];
+  return {
+    starts,
+    kept: {
+      ...last?.logOwed === true && toldHere !== void 0 && pull.checks === "pending" ? { logOwed: true } : {},
+      ...head === void 0 || jobs.length === 0 ? {} : { told: { head, jobs } }
+    }
+  };
+}
+function startsFailing(last, head, toldHere, failed8) {
+  if (toldHere === void 0) {
+    return last.checks !== "failing" || head !== void 0 && last.told !== void 0;
+  }
+  const untold = failed8.some(({ id }) => !toldHere.includes(id));
+  if (last.checks !== "failing") {
+    return untold || failed8.length === 0;
+  }
+  const still = failed8.filter(({ id }) => toldHere.includes(id));
+  return untold && still.length > 0 && still.every(({ cancelled }) => cancelled === true);
+}
+function changes(last, now, failureStarts) {
   return [
     ...now.mergeable === "conflicting" && last.mergeable !== "conflicting" ? ["conflict"] : [],
-    ...now.checks === "failing" && last.checks !== "failing" ? ["checks-failing"] : [],
+    ...failureStarts ? ["checks-failing"] : [],
     ...now.checks === "passing" && (last.checks === "failing" || last.checks === "pending") ? ["checks-passing"] : [],
     ...now.review !== last.review && now.review === "approved" ? ["approved"] : [],
     ...now.review !== last.review && now.review === "changes-requested" ? ["changes-requested"] : []
@@ -94670,7 +94942,7 @@ function pullNewsText(events2, ours) {
   const more = entries.length - NAMED_PULLS;
   return {
     text: `GitHub pull requests: ${entries.slice(0, NAMED_PULLS).join("; ")}${more > 0 ? `; and ${more} more` : ""}`,
-    wake: events2.some(({ kind, pull, followed }) => followed !== true && wakes(kind, pull, ours))
+    wake: events2.some(({ kind, pull, untaken, followed }) => followed !== true && untaken === void 0 && wakes(kind, pull, ours))
   };
 }
 function wakes(kind, pull, ours) {
@@ -94691,7 +94963,16 @@ function wakes(kind, pull, ours) {
 function conflictFix(pull, ours) {
   return isOurAuthor(pull.authorAssociation, pull.author, ours) ? "rebase it onto the newest base and push it back to the same branch with --force-with-lease" : `teamrig pr conflicts ${pull.repo}#${pull.number} names its files: comment the rebase it needs, or take it over`;
 }
-function eventWords({ kind, pull, ci }, ours) {
+function untakenWords(untaken, pull) {
+  const quoted2 = (names2) => names2.map((name) => JSON.stringify(cut4(shownLine(name), JOB_CHARS))).join(", ");
+  const summary = pull.failedJobs.filter(({ cancelled }) => cancelled !== true).map(({ name }) => name);
+  const beside = summary.length === 0 ? "" : `, and ${quoted2(summary)}, which started after every other check had ended`;
+  return `checks failing only for ${quoted2(untaken)}, cancelled before any step ran${beside}: nothing of the change failed; teamrig ci rerun starts it again`;
+}
+function eventWords({ kind, pull, ci, untaken }, ours) {
+  if (untaken !== void 0) {
+    return untakenWords(untaken, pull);
+  }
   if ((kind === "checks-failing" || kind === "ci-log") && ci !== void 0) {
     const jobs = ci.jobs.map(({ name, step }) => `${JSON.stringify(cut4(shownLine(name), JOB_CHARS))}${step === void 0 ? "" : ` at ${JSON.stringify(cut4(shownLine(step), JOB_CHARS))}`}`);
     return `${EVENT_WORDS2[kind]} (${jobs.join(", ")}; ${ci.waiting === true ? `not every log could be read yet: a line follows once they are; those read are in ${ci.file}` : `log end in ${ci.file}`})`;
@@ -94913,7 +95194,7 @@ async function reportAutoSync(runtime, kit2, config, run3) {
     }
   }
   const ours = ourLogins(config.github);
-  for (const [to, events2] of run3.pullNews) {
+  for (const [to, events2] of untoldNews(run3.pullNews, before?.pulls ?? /* @__PURE__ */ new Map())) {
     posts.push({ to, ...pullNewsText(events2, ours) });
   }
   run3.mentionRoutes.forEach((route, index) => posts.push({ to: route.to, text: mentionLine(route), wake: wakes2[index] ?? false }));
@@ -98813,7 +99094,7 @@ function wakeWhenOf(wake, wakeBy, now, zone) {
   }
   return wakeByOf(at2, now, zone);
 }
-async function blockerWakeOf(reads2, team2, text3, recipients, group, refusalOf7) {
+async function blockerWakeOf(reads2, team2, text3, recipients, group, refusalOf8) {
   const loaded = await reads2.treeRegisters();
   const registers = loaded?.map(({ team: holder, snapshot }) => ({ team: holder, tasks: snapshot.state.tasks }));
   const held3 = registers === void 0 ? void 0 : blockerNamedIn(text3, registers, team2);
@@ -98822,7 +99103,7 @@ async function blockerWakeOf(reads2, team2, text3, recipients, group, refusalOf7
   }
   const work = `${held3.task.id} is ${priorityText(held3.task.priority)} work`;
   if (recipients.length === 1) {
-    const refusal3 = await refusalOf7(WAKE_AT_ONCE, recipients, group);
+    const refusal3 = await refusalOf8(WAKE_AT_ONCE, recipients, group);
     return refusal3 === void 0 ? { when: WAKE_AT_ONCE, note: `NOTE ${work}, so the line wakes as --wake ${WAKE_NOW}`, woken: recipients } : { when: void 0, note: `NOTE ${work}, but the line posts with no wake: ${refusal3}`, woken: [] };
   }
   const actors = new Set(actorsOf(held3, registers).map((actor) => `${actor.team}/${actor.id}`));
@@ -98835,7 +99116,7 @@ async function blockerWakeOf(reads2, team2, text3, recipients, group, refusalOf7
       woken
     };
   }
-  const refusal2 = await refusalOf7(WAKE_AT_ONCE, woken, false);
+  const refusal2 = await refusalOf8(WAKE_AT_ONCE, woken, false);
   const labels = woken.map((recipient) => recipient.label).join(", ");
   const rest = others === 0 ? "" : `; the other ${others} read it at their next prompt`;
   return refusal2 === void 0 ? {
@@ -98891,14 +99172,14 @@ async function add2(args, runtime) {
   const asked = noAsk === void 0 ? requested : void 0;
   const recipients = await recipientsOf(runtime, own, items, to, reads2);
   const group = items.some((item) => item.kind !== "session");
-  const refusalOf7 = async (asked2, woken2, asGroup) => wakeRefusal(await wakeSenderOf(own, woken2, reads2), asGroup, woken2.map((recipient) => wakeTargetOf(own, recipient)), asked2);
+  const refusalOf8 = async (asked2, woken2, asGroup) => wakeRefusal(await wakeSenderOf(own, woken2, reads2), asGroup, woken2.map((recipient) => wakeTargetOf(own, recipient)), asked2);
   if (asked !== void 0) {
-    const refusal2 = await refusalOf7(asked, recipients, group);
+    const refusal2 = await refusalOf8(asked, recipients, group);
     if (refusal2 !== void 0) {
       throw new RefusedError(refusal2);
     }
   }
-  const { when, note, woken } = noAsk !== void 0 ? { when: void 0, note: noAsk, woken: [] } : asked === void 0 ? await blockerWakeOf(reads2, team2, text3, recipients, group, refusalOf7) : { when: asked, note: void 0, woken: recipients };
+  const { when, note, woken } = noAsk !== void 0 ? { when: void 0, note: noAsk, woken: [] } : asked === void 0 ? await blockerWakeOf(reads2, team2, text3, recipients, group, refusalOf8) : { when: asked, note: void 0, woken: recipients };
   const secrets = new SecretScanner([
     ...config.register.secretPatterns,
     ...recipients.filter((recipient) => recipient.crossing).flatMap((recipient) => recipient.config.register.secretPatterns)
@@ -109362,13 +109643,13 @@ async function projectRulesOf(runtime, hosts2, folder) {
   const at2 = { shippedHosts: runtime.shippedHosts, env: runtime.env, platform: runtime.platform, cwd: folder };
   const own = userHooksHostId(runtime, userHooks.host);
   const read6 = new Set(own === void 0 ? [] : teamInstructionNamesOf(at2, [own], void 0));
-  const join192 = runtime.platform === "win32" ? win3245.join : posix41.join;
+  const join193 = runtime.platform === "win32" ? win3245.join : posix41.join;
   const rules2 = [];
   for (const name of teamInstructionNamesOf(at2, hosts2, own)) {
     if (read6.has(name)) {
       continue;
     }
-    const path = join192(folder, name);
+    const path = join193(folder, name);
     const text3 = await runtime.files.read(path);
     if (text3 !== void 0) {
       rules2.push({ ancestor: void 0, project: name, path, text: text3 });
@@ -109649,7 +109930,7 @@ function isTime7(value) {
 function isPid2(value) {
   return typeof value === "number" && Number.isInteger(value) && value > 0;
 }
-var WATCH_LEASE_FORMAT, MINUTE_MS10, LEASE_GRACE_MS, RETRY_MS, IDLE_STOP_MS, LIFETIME_MS;
+var WATCH_LEASE_FORMAT, MINUTE_MS10, LEASE_GRACE_MS, BEAT_MS, BEAT_WORK_MAX_MS, RETRY_MS, IDLE_STOP_MS, LIFETIME_MS;
 var init_watch = __esm({
   "plugins/teamrig/dist/sync/watch.js"() {
     "use strict";
@@ -109658,6 +109939,8 @@ var init_watch = __esm({
     WATCH_LEASE_FORMAT = 1;
     MINUTE_MS10 = 6e4;
     LEASE_GRACE_MS = 2 * MINUTE_MS10;
+    BEAT_MS = 3e4;
+    BEAT_WORK_MAX_MS = 30 * MINUTE_MS10;
     RETRY_MS = 15 * MINUTE_MS10;
     IDLE_STOP_MS = 10 * MINUTE_MS10;
     LIFETIME_MS = 24 * 60 * MINUTE_MS10;
@@ -110096,7 +110379,15 @@ async function withCiExcerpts(deps, events2) {
       continue;
     }
     const ref = issueRef2(event.pull.repo, event.pull.number);
-    const jobs = failed8.slice(0, left);
+    const cancelled = event.pull.cancelledOnly === true ? failed8.filter((job2) => job2.cancelled === true) : [];
+    const known = cancelled.length <= left ? await untakenFirst(deps.host, event.pull.repo, cancelled) : /* @__PURE__ */ new Map();
+    left -= known.size;
+    if (cancelled.length > 0 && cancelled.every(({ id }) => known.get(id)?.kind === "untaken")) {
+      read6.push({ ...event, untaken: cancelled.map(({ name }) => name) });
+      lines4.push(`CI LOG ${ref}: no log to read, ${cancelled.length} job(s) cancelled before any step ran`);
+      continue;
+    }
+    const jobs = [...failed8.filter(({ id }) => known.has(id)), ...failed8.filter(({ id }) => !known.has(id))].slice(0, known.size + left);
     if (jobs.length < Math.min(failed8.length, LOG_READS_PER_RUN)) {
       owed.add(ref);
       if (retry || jobs.length === 0) {
@@ -110106,8 +110397,9 @@ async function withCiExcerpts(deps, events2) {
     }
     const logs = [];
     for (const job2 of jobs) {
-      left -= 1;
-      const log = await deps.host.jobLog(event.pull.repo, job2.id);
+      const before = known.get(job2.id);
+      left -= before === void 0 ? 1 : 0;
+      const log = before ?? await deps.host.jobLog(event.pull.repo, job2.id, job2.cancelled);
       logs.push({ job: job2, log });
       if (retry && log.kind === "running") {
         break;
@@ -110140,6 +110432,17 @@ async function withCiExcerpts(deps, events2) {
   }
   return { events: read6, lines: lines4, owed };
 }
+async function untakenFirst(host, repo, cancelled) {
+  const logs = /* @__PURE__ */ new Map();
+  for (const { id } of cancelled) {
+    const log = await host.jobLog(repo, id, true);
+    logs.set(id, log);
+    if (log.kind !== "untaken") {
+      break;
+    }
+  }
+  return logs;
+}
 function ciExcerptName(pull) {
   return `${pull.repo.replace(/[^A-Za-z0-9_.-]/g, "-")}-${pull.number}.md`;
 }
@@ -110157,6 +110460,9 @@ function jobSection({ job: job2, log }, read6) {
   const title = `## Job ${JSON.stringify(shownLine(job2.name))}`;
   if (log.kind === "running") {
     return ["", `${title}: its log is not out before the whole run ends; a later sync reads it into this file and says so in the inbox`];
+  }
+  if (log.kind === "untaken") {
+    return ["", `${title}: cancelled before any step ran, so it has no log`];
   }
   if (log.kind === "failed") {
     return ["", `${title}: its log could not be read: ${log.reason}`];
@@ -112930,9 +113236,10 @@ async function watchLoop(runtime, startedAt2) {
     if (idleDone(idleSince, now)) {
       return "no session of the team ran for 10 minutes; the next one starts the watch again";
     }
-    const { round: round3, pending } = await probeRound(runtime, config, kit2.paths.team, marks);
+    const renew = () => beat(runtime, kit2, config);
+    const { round: round3, pending } = await whileBeating(runtime, renew, () => probeRound(runtime, config, kit2.paths.team, marks));
     if (readDue(last, round3, now)) {
-      const code = await issueSync(AUTO_SYNC, runtime);
+      const code = await whileBeating(runtime, renew, () => issueSync(AUTO_SYNC, runtime));
       last = { at: now, ok: code !== EXIT.failed };
       if (last.ok) {
         pending.forEach((seen, repo) => marks.set(repo, seen));
@@ -112942,6 +113249,24 @@ async function watchLoop(runtime, startedAt2) {
       }
     }
     await runtime.sleep(config.github.probeSeconds * 1e3);
+  }
+}
+async function whileBeating(runtime, renew, work) {
+  let renewing;
+  const settled2 = () => {
+    renewing = void 0;
+  };
+  const startedAt2 = runtime.clock.now();
+  const stop3 = runtime.every(BEAT_MS, () => {
+    if (runtime.clock.now() - startedAt2 < BEAT_WORK_MAX_MS) {
+      renewing ??= renew().then(settled2, settled2);
+    }
+  });
+  try {
+    return await work();
+  } finally {
+    stop3();
+    await renewing;
   }
 }
 async function beat(runtime, kit2, config) {
@@ -115274,6 +115599,7 @@ async function refreshStartOf(runtime, kit2, config, roster, start3) {
   }
 }
 async function refreshNoteLinesOf(runtime, kit2, config, store, id, state, start3) {
+  await repeatBudgetLines(runtime, kit2, id);
   const carried2 = state?.phase === "ready" && state.transcript !== null ? await carriedLinesOf(runtime, store, id, state.transcript, start3, teamZone(config, runtime)) : [await carryRecordAt(runtime, store, id, start3)].filter((line) => line !== void 0);
   const read6 = await readSinceNoteOf(runtime, kit2, store, id, state?.phase === "ready" ? state.at : void 0, teamZone(config, runtime));
   const cases = await handoverCaseLines(runtime, { config, paths: kit2.paths }, id, store.handoverPath(id));
@@ -115342,7 +115668,7 @@ async function refreshDecisionOf(runtime, scope, event) {
   if (decided.kind === "notice" && decided.restart && await forkedOutsideTab(runtime, kit2.paths, roster.ids, id, hostPid)) {
     return { kind: "none" };
   }
-  const decision = looked !== void 0 && decided.kind === "notice" && decided.restart && target !== void 0 ? await restartOrPark(runtime, store, { team: kit2.paths.team, id, context, target, lookup: looked }, decided, { paths: kit2.paths, config }) : decided;
+  const decision = looked !== void 0 && decided.kind === "notice" && decided.restart && target !== void 0 ? await restartOrPark(runtime, store, { team: kit2.paths.team, id, context, target, lookup: looked }, decided, scope) : decided;
   switch (decision.kind) {
     case "write":
     case "block":
@@ -116700,13 +117026,13 @@ async function pushGuardReply(event, env) {
     repo: env.repo,
     cdPath: env.cdPath
   };
-  const readings = call.readings.map((text3) => {
+  const readings2 = call.readings.map((text3) => {
     const found2 = findGitInvocations(text3, finderContextOf(context));
     return { found: found2, verdict: judgePushes(found2, context) };
   });
-  const verdict = strictestVerdict(readings.map((reading) => reading.verdict));
+  const verdict = strictestVerdict(readings2.map((reading) => reading.verdict));
   if (env.skipHooks !== "allow") {
-    const skips = readings.flatMap(({ found: found2 }) => hookSkips(found2.invocations)).filter((skip) => !skip.doubt || verdict.decision === "allow");
+    const skips = readings2.flatMap(({ found: found2 }) => hookSkips(found2.invocations)).filter((skip) => !skip.doubt || verdict.decision === "allow");
     if (skips.length > 0 && (env.skipHooks === "deny" || verdict.decision !== "deny")) {
       return heldBack(skipHooksHold(env.skipHooks, skips), skipHooksReason(skips), [...new Set(skips.map((skip) => skip.by))]);
     }
@@ -117145,8 +117471,8 @@ async function lockTextAbove(files2, dir) {
 function lockedLicensesOf(text3) {
   return heldLicensesOf((lockedPackagesOf(text3) ?? []).map(({ name, version, entry }) => ({ name, version: version ?? "", license: declaredLicenseOf(entry) })));
 }
-async function licensesHeldFor(readings, context, files2) {
-  const installs2 = readings.flatMap((text3) => programsOf(text3, context)).filter((run3) => (installCallOf(run3)?.targets.length ?? 0) > 0);
+async function licensesHeldFor(readings2, context, files2) {
+  const installs2 = readings2.flatMap((text3) => programsOf(text3, context)).filter((run3) => (installCallOf(run3)?.targets.length ?? 0) > 0);
   const folders = new Set(installs2.map((run3) => modulesWriteOf(run3, context.home)?.dir));
   const each = await Promise.all([...folders].map(async (dir) => {
     const text3 = dir === void 0 ? void 0 : await lockTextAbove(files2, dir);
@@ -117311,32 +117637,32 @@ function targetKey(target) {
   const wanted2 = target.wanted.kind === "version" ? target.wanted.version : target.wanted.tag;
   return JSON.stringify([target.kind, target.spec, target.name, target.wanted.kind, wanted2]);
 }
-async function adHocVerdict(readings, context, env) {
+async function adHocVerdict(readings2, context, env) {
   if (env.adHocRunners === "allow") {
     return void 0;
   }
-  const each = await Promise.all(readings.map((text3) => adHocCallsOf(text3, context, env.files)));
+  const each = await Promise.all(readings2.map((text3) => adHocCallsOf(text3, context, env.files)));
   const calls = [...new Set(each.flat())];
   return calls.length === 0 ? void 0 : { decision: env.adHocRunners, reason: adHocReason(calls) };
 }
-async function installVerdict(readings, context, env) {
+async function installVerdict(readings2, context, env) {
   if (env.installs === "allow") {
     return void 0;
   }
-  const targets = uniqueBy(readings.flatMap((text3) => installCallsOf(text3, context).flatMap((call) => call.targets)), targetKey);
+  const targets = uniqueBy(readings2.flatMap((text3) => installCallsOf(text3, context).flatMap((call) => call.targets)), targetKey);
   if (targets.length === 0) {
     return void 0;
   }
-  const held3 = await licensesHeldFor(readings, context, env.files);
+  const held3 = await licensesHeldFor(readings2, context, env.files);
   const unvetted2 = await unvettedOf(targets, env, { cooldownDays: env.cooldownDays, timeoutMs: INSTALL_VET_TIMEOUT_MS, licenses: env.licenses, held: held3 });
   return unvetted2.length === 0 ? void 0 : { decision: env.installs, reason: installReason(unvetted2, env.cooldownDays) };
 }
-function lostFlagVerdict(readings, context) {
-  const lost = uniqueBy(readings.flatMap((text3) => lostFlagsOf(text3, context)), ({ bin, flag: flag4 }) => `${bin} ${flag4}`);
+function lostFlagVerdict(readings2, context) {
+  const lost = uniqueBy(readings2.flatMap((text3) => lostFlagsOf(text3, context)), ({ bin, flag: flag4 }) => `${bin} ${flag4}`);
   return lost.length === 0 ? void 0 : { decision: "deny", reason: lostFlagReason(lost) };
 }
-async function linkedModulesVerdict(readings, context, tree) {
-  const each = await Promise.all(readings.map((text3) => linkedModulesWritesOf(text3, context, tree)));
+async function linkedModulesVerdict(readings2, context, tree) {
+  const each = await Promise.all(readings2.map((text3) => linkedModulesWritesOf(text3, context, tree)));
   const writes = uniqueBy(each.flat(), ({ call, modules }) => JSON.stringify([call, modules]));
   return writes.length === 0 ? void 0 : { decision: "deny", reason: linkedModulesReason(writes) };
 }
@@ -117346,13 +117672,13 @@ async function packageGuardReply(event, env) {
     return void 0;
   }
   const context = { cwd: event.cwd ?? env.cwd, home: env.home, dialect: call.dialect };
-  const { readings } = call;
+  const { readings: readings2 } = call;
   const [adHoc, install4, linked] = await Promise.all([
-    adHocVerdict(readings, context, env),
-    installVerdict(readings, context, env),
-    linkedModulesVerdict(readings, context, env.tree)
+    adHocVerdict(readings2, context, env),
+    installVerdict(readings2, context, env),
+    linkedModulesVerdict(readings2, context, env.tree)
   ]);
-  const verdicts = [lostFlagVerdict(readings, context), linked, adHoc, install4].filter((verdict) => verdict !== void 0);
+  const verdicts = [lostFlagVerdict(readings2, context), linked, adHoc, install4].filter((verdict) => verdict !== void 0);
   if (verdicts.length === 0) {
     return void 0;
   }
@@ -117405,6 +117731,146 @@ var init_hook_package_guard = __esm({
   }
 });
 
+// plugins/teamrig/dist/package-guard/variable-change.js
+function changesVariable(runs, name) {
+  const variable = name.toLowerCase();
+  const edited2 = runs.envEdits.some(({ set: set4, unset, emptied }) => emptied || set4.some((assignment) => assignment.name.toLowerCase() === variable) || unset.some((word) => word.dynamic || word.text.toLowerCase() === variable));
+  const commands = [...runs.programs.map((run3) => [run3.program, ...run3.args]), ...runs.bare.map((bare5) => bare5.words)];
+  return edited2 || commands.some((words) => commandChanges(words, variable));
+}
+function nameBeforeValue(word) {
+  return word.text.replace(/\+?=[\s\S]*$/, "").toLowerCase();
+}
+function commandChanges(words, variable) {
+  const [head, ...args] = words;
+  if (head === void 0) {
+    return false;
+  }
+  const program = programName(head.text).toLowerCase();
+  if (DROPPING_BUILTINS.has(program)) {
+    return args.some((word) => nameBeforeValue(word) === variable);
+  }
+  if (program === "printf") {
+    return args.some((word, index) => word.text === "-v" && args[index + 1]?.text.toLowerCase() === variable);
+  }
+  const unexports = SETTING_BUILTINS2.get(program);
+  if (unexports !== void 0) {
+    const drops = args.some((word) => unexports.includes(word.text));
+    return args.some((word) => nameBeforeValue(word) === variable && (word.text.includes("=") || drops));
+  }
+  if (ITEM_WRITERS.has(program)) {
+    return args.some((word) => {
+      const rest = ENV_ITEM.exec(word.text)?.[1];
+      return rest !== void 0 && (word.dynamic || rest.toLowerCase() === variable || /[*?[]/.test(rest));
+    });
+  }
+  return words.some((word) => /SetEnvironmentVariable/i.test(word.text)) && words.some((word) => word.text.toLowerCase().includes(variable));
+}
+var DROPPING_BUILTINS, SETTING_BUILTINS2, ITEM_WRITERS, ENV_ITEM;
+var init_variable_change = __esm({
+  "plugins/teamrig/dist/package-guard/variable-change.js"() {
+    "use strict";
+    init_launchers();
+    DROPPING_BUILTINS = /* @__PURE__ */ new Set(["unset", "local", "read", "mapfile", "readarray"]);
+    SETTING_BUILTINS2 = /* @__PURE__ */ new Map([
+      ["export", ["-n"]],
+      ["declare", ["+x"]],
+      ["typeset", ["+x"]],
+      ["readonly", []],
+      ["set", []]
+    ]);
+    ITEM_WRITERS = /* @__PURE__ */ new Set([
+      "remove-item",
+      "ri",
+      "rm",
+      "del",
+      "erase",
+      "rd",
+      "rmdir",
+      "clear-item",
+      "cli",
+      "set-item",
+      "si",
+      "new-item",
+      "ni",
+      "move-item",
+      "mi",
+      "mv",
+      "move",
+      "rename-item",
+      "rni",
+      "ren",
+      "copy-item",
+      "cpi",
+      "cp",
+      "copy"
+    ]);
+    ENV_ITEM = /^env:[\\/]?(.*)$/i;
+  }
+});
+
+// plugins/teamrig/dist/secret-guard/credential-helper-call.js
+function readings(words, dialect) {
+  return words.flatMap((word) => {
+    const known = isKnownWord(word, dialect) && !EXPANDS2.test(word.text);
+    if (known || !word.dynamic && PLAIN2.test(word.text))
+      return [word.text.toLowerCase()];
+    const list5 = dialect === "bash" && word.dynamic ? FLAT_LIST.exec(word.text)?.[1] : void 0;
+    return list5 === void 0 ? [void 0] : list5.toLowerCase().split(",").filter((member) => member !== "");
+  });
+}
+function helperAsked(words, added3) {
+  if (added3)
+    return words.includes(HELPER);
+  const at2 = words.findIndex((word, index) => word === HELPER && !SILENT.has(words[index + 1] ?? ""));
+  return at2 >= 0 && words.slice(at2 + 1).some((word) => word === ASK3 || word === void 0);
+}
+function teamrigWords(call) {
+  const name = programName(call.program.text);
+  if (name === "teamrig")
+    return call.args;
+  if (!RUNTIMES.has(name))
+    return void 0;
+  const at2 = call.args.findIndex((arg) => ENTRY_FILE2.test(arg.text));
+  return at2 < 0 ? void 0 : call.args.slice(at2 + 1);
+}
+function addedWordsMayAsk(words) {
+  const [first, second, ...more] = words.filter((word) => word === void 0 || !word.startsWith("-"));
+  return more.length === 0 && (second === void 0 ? first === void 0 : second === ASK3 && first !== OTHER_ASKED);
+}
+function hiddenSubcommandAsks(words, dialect) {
+  const text3 = words[0]?.text.toLowerCase() ?? "";
+  const [first, second] = readings(words.slice(0, 2), dialect);
+  return text3 !== "" && first === void 0 && (second === ASK3 || second === void 0 && text3.startsWith("{") || text3.includes(HELPER));
+}
+function asksCredentialHelper(runs, namesOnly2) {
+  const fed = runs.fedShells.length > 0;
+  return [...runs.programs.filter((run3) => !namesOnly2(run3)), ...runs.opaque].some((call) => {
+    const words = teamrigWords(call);
+    const stdinArgs = call.stdinArgs === true;
+    return helperAsked(readings(call.args, call.dialect), stdinArgs || programName(call.program.text) === ARGV_RUNNER) || words !== void 0 && hiddenSubcommandAsks(words, call.dialect) || words !== void 0 && stdinArgs && addedWordsMayAsk(readings(words, call.dialect)) || [call.program, ...fed ? call.args : []].some((word) => COMMAND_TEXT.test(word.text));
+  });
+}
+var HELPER, ASK3, SILENT, PLAIN2, FLAT_LIST, EXPANDS2, ARGV_RUNNER, RUNTIMES, ENTRY_FILE2, OTHER_ASKED, COMMAND_TEXT;
+var init_credential_helper_call = __esm({
+  "plugins/teamrig/dist/secret-guard/credential-helper-call.js"() {
+    "use strict";
+    init_launchers();
+    init_tokenizer();
+    HELPER = "git-credential";
+    ASK3 = "get";
+    SILENT = /* @__PURE__ */ new Set(["store", "erase"]);
+    PLAIN2 = /^[\w.-]+$/;
+    FLAT_LIST = /^\{([\w.-]*(?:,[\w.-]*)+)\}$/;
+    EXPANDS2 = /[$`%]|\{\}/;
+    ARGV_RUNNER = "parallel";
+    RUNTIMES = /* @__PURE__ */ new Set(["node", "bun", "tsx"]);
+    ENTRY_FILE2 = /(?:^|[\\/])(?:main\.[cm]?[jt]s|teamrig\.mjs)$/i;
+    OTHER_ASKED = "config";
+    COMMAND_TEXT = new RegExp(`\\s${HELPER}(?![\\w-])(?!\\s+(?:${[...SILENT].join("|")})\\s*$)`, "i");
+  }
+});
+
 // plugins/teamrig/dist/secret-guard/credential-reads.js
 function literally(text3) {
   return text3.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -117433,7 +117899,7 @@ function optionsEnd(args, at2, options, untilEnd) {
   return at2;
 }
 function repoSearch(run3) {
-  const plain3 = run3.dialect === "bash" ? isStaticWord : (arg) => !arg.dynamic;
+  const plain3 = (word) => isKnownWord(word, run3.dialect);
   if (run3.program.text !== "git" || run3.stdinArgs || !run3.args.every(plain3))
     return false;
   const args = run3.args.map((arg) => arg.text);
@@ -117451,7 +117917,7 @@ function onlyRepoSearches(runs, start3) {
 function listsOnly(run3) {
   if (repoSearch(run3))
     return true;
-  const plain3 = run3.dialect === "bash" ? isStaticWord : (arg) => !arg.dynamic;
+  const plain3 = (word) => isKnownWord(word, run3.dialect);
   const program = run3.program.text.toLowerCase();
   if (!LISTERS.has(program) || !plain3(run3.program) || run3.packageRunner !== void 0 || run3.stdinArgs || !run3.args.every(plain3))
     return false;
@@ -117461,17 +117927,39 @@ function onlyListings(runs) {
   return runs.programs.length > 0 && runs.programs.every(listsOnly) && runs.bare.length === 0 && runs.opaque.length === 0 && runs.fedShells.length === 0 && runs.foreignShells.length === 0 && runs.envEdits.length === 0 && runs.files.length === 0;
 }
 function writesTextOnly(run3) {
-  const plain3 = run3.dialect === "bash" ? isStaticWord : (arg) => !arg.dynamic;
+  const plain3 = (word) => isKnownWord(word, run3.dialect);
   if (!plain3(run3.program) || run3.packageRunner !== void 0 || run3.stdinArgs || !run3.args.every(plain3))
     return false;
   const program = run3.program.text.toLowerCase();
   if (program === "cat")
     return run3.args.length === 0;
-  if (program === "teamrig") {
-    const [first, second] = run3.args.map((arg) => arg.text);
-    return first !== void 0 && (RECORD_COMMANDS2.has(first) || second !== void 0 && RECORD_COMMANDS2.has(`${first} ${second}`));
-  }
-  return TEXT_WRITERS.has(program);
+  return program === "teamrig" ? writesRecord(run3) : TEXT_WRITERS.has(program);
+}
+function writesRecord(run3) {
+  const [first, second] = run3.args.slice(0, 2).map((arg) => isKnownWord(arg, run3.dialect) ? arg.text : void 0);
+  return first !== void 0 && (RECORD_COMMANDS2.has(first) || second !== void 0 && RECORD_COMMANDS2.has(`${first} ${second}`));
+}
+function namesOnly(run3) {
+  if (!isKnownWord(run3.program, run3.dialect) || run3.packageRunner !== void 0)
+    return false;
+  const program = run3.program.text.toLowerCase();
+  if (program === "teamrig")
+    return writesRecord(run3);
+  if (program !== "git")
+    return SEARCHERS.has(program) || LISTERS.has(program) && program !== "find";
+  const words = run3.args.map((arg) => isKnownWord(arg, run3.dialect) ? arg.text : "");
+  const at2 = optionsEnd(words, 0, GIT_SEARCH_OPTIONS, false);
+  return GIT_SEARCHES.has(words[at2] ?? "") && !(words[at2] === "grep" && opensFiles(run3.args.slice(at2 + 1)));
+}
+function opensFiles(args) {
+  return args.some((arg) => GREP_OPENS.test(arg.text));
+}
+function renamesPrograms(command, runs) {
+  return runs.shellScripts.length > 0 || NAME_DRIVE_VARIABLE.test(command) || runs.moves.some((words) => words.some((word) => NAME_DRIVE.test(word.text))) || runs.programs.some((run3) => RENAMERS.has(run3.name) || run3.dialect === "powershell" && !namesOnly(run3) && run3.args.some((arg) => NAME_DRIVE.test(arg.text)));
+}
+function helperCalled(command, runs) {
+  const certain = runs.opaque.length === 0 && runs.fedShells.length === 0 && runs.foreignShells.length === 0 && !LOOKUP_VARIABLES.some((name) => changesVariable(runs, name)) && !renamesPrograms(command, runs);
+  return asksCredentialHelper(runs, (run3) => certain && namesOnly(run3));
 }
 function onlyTextWrites(runs) {
   return runs.programs.length > 0 && runs.programs.every(writesTextOnly) && runs.bare.length === 0 && runs.opaque.length === 0 && runs.fedShells.length === 0 && runs.foreignShells.length === 0 && runs.envEdits.length === 0 && runs.files.length === 0;
@@ -117482,20 +117970,22 @@ function scriptCredentialFindings(text3, script3) {
 function credentialReadFindings(command, runs, start3) {
   const lines4 = runs.programs.map((run3) => [run3.name, ...run3.args.map((arg) => arg.text)].join(" "));
   const byRun = STORE_COMMANDS.filter(({ pattern }) => lines4.some((line) => pattern.test(line)));
-  const named5 = STORE_TEXTS.filter(({ pattern }) => pattern.test(command));
+  const named5 = STORE_TEXTS.filter(({ label, pattern }) => pattern.test(command) || label === HELPER_READ && helperCalled(command, runs));
   const onlyText = named5.some(({ name, api }) => name === true || api === true) && onlyTextWrites(runs);
   const onlySearches = !onlyText && named5.some(({ name }) => name === true) && onlyRepoSearches(runs, start3);
   const onlyLists = named5.some(({ api }) => api === true) && onlyListings(runs);
   const byText3 = named5.filter(({ name, api }) => !(name === true && (onlyText || onlySearches) || api === true && (onlyText || onlyLists)));
   return [...byRun, ...byText3].map(({ label }) => ({ kind: "credential", via: label }));
 }
-var STORE_COMMANDS, STORE_TEXTS, GIT_OPTIONS, GREP_OPTIONS, WORK_TREE_TIMEOUT_MS, NO_SEARCH_START, LISTERS, FIND_ACTIONS, TEXT_WRITERS, RECORD_COMMANDS2, SCRIPT_COMMANDS;
+var STORE_COMMANDS, HELPER_READ, STORE_TEXTS, GIT_OPTIONS, GREP_OPTIONS, WORK_TREE_TIMEOUT_MS, NO_SEARCH_START, LISTERS, FIND_ACTIONS, TEXT_WRITERS, RECORD_COMMANDS2, SEARCHERS, GIT_SEARCHES, GIT_SEARCH_OPTIONS, GREP_OPENS, RENAMERS, NAME_DRIVE, NAME_DRIVE_VARIABLE, LOOKUP_VARIABLES, SCRIPT_COMMANDS;
 var init_credential_reads = __esm({
   "plugins/teamrig/dist/secret-guard/credential-reads.js"() {
     "use strict";
     init_git_run();
     init_token_names();
+    init_variable_change();
     init_tokenizer();
+    init_credential_helper_call();
     STORE_COMMANDS = [
       { label: "git credential fill", pattern: /^git(?=\s)(?=[\s\S]*\scredential\s+fill(?:\s|$))/i },
       { label: "git credential-<helper> get", pattern: /^git(?=\s)(?=[\s\S]*\scredential-[\w-]+\s+get(?:\s|$))/i },
@@ -117509,8 +117999,9 @@ var init_credential_reads = __esm({
       { label: "keyring get", pattern: /^keyring(?=\s)(?=[\s\S]*\sget(?:\s|$))/i },
       { label: "Get-Secret", pattern: /^get-secret(?:\s|$)/i }
     ];
+    HELPER_READ = "teamrig git-credential get";
     STORE_TEXTS = [
-      { label: "teamrig git-credential get", pattern: /(?<![\w-])git-credential["']?\s+["']?get(?![\w-])/i },
+      { label: HELPER_READ, pattern: /(?<![\w-])git-credential(?:["']?\s+["']?|\\?["']\s*,\s*\\?["'])get(?![\w-])/i },
       { label: "CredRead", pattern: /\bCred(?:Read|Enumerate)[AW]?\b/i, api: true },
       { label: "PasswordVault", pattern: /\bPasswordVault\b/i, api: true },
       { label: "Get-StoredCredential", pattern: /\bGet-StoredCredential\b/i, api: true },
@@ -117539,6 +118030,17 @@ var init_credential_reads = __esm({
     FIND_ACTIONS = /* @__PURE__ */ new Set(["-exec", "-execdir", "-ok", "-okdir", "-delete", "-fls", "-fprint", "-fprint0", "-fprintf"]);
     TEXT_WRITERS = /* @__PURE__ */ new Set(["echo", "printf", "tee", "write-output", "set-content", "add-content", "out-file"]);
     RECORD_COMMANDS2 = /* @__PURE__ */ new Set(["add", "set", "update", "approve", "inbox add"]);
+    SEARCHERS = /* @__PURE__ */ new Set(["rg", "select-string", "sls", "findstr"]);
+    GIT_SEARCHES = /* @__PURE__ */ new Set(["grep", "log"]);
+    GIT_SEARCH_OPTIONS = { plain: GIT_OPTIONS.plain, valued: /* @__PURE__ */ new Set(["-C"]) };
+    GREP_OPENS = /^(?:-[^-efmABC]*O|--op)/;
+    RENAMERS = /* @__PURE__ */ new Set([
+      ...["alias", "hash", "enable", ".", "source"],
+      ...["set-alias", "new-alias", "sal", "nal", "import-module", "ipmo"]
+    ]);
+    NAME_DRIVE = /(?:^|[:\\])(?:alias|function):(?!\s)/i;
+    NAME_DRIVE_VARIABLE = /\$\{?(?:alias|function):/i;
+    LOOKUP_VARIABLES = ["PATH", "PATHEXT"];
     SCRIPT_COMMANDS = [
       { label: "git credential fill", pattern: /\bgit\s+credential\s+fill\b/i },
       { label: "git credential-<helper> get", pattern: /\bgit[\s-]credential-[\w-]+\s+get\b/i },
@@ -117708,72 +118210,6 @@ var init_commands = __esm({
   "plugins/teamrig/dist/secret-guard/commands.js"() {
     "use strict";
     DEFAULT_SECRET_COMMANDS = ["^kubectl(?=\\s)(?=.*\\sconfig\\s+view(?:\\s|$))(?=.*\\s--raw(?:=true)?(?:\\s|$))"];
-  }
-});
-
-// plugins/teamrig/dist/secret-guard/credential-writes.js
-function plainWord(run3, word) {
-  return run3.dialect === "bash" ? isStaticWord(word) : !word.dynamic;
-}
-function dynamicWrite(run3) {
-  const name = run3.name.toLowerCase();
-  if (STORE_PROGRAMS.test(name)) {
-    return run3.args.some((arg) => !plainWord(run3, arg)) ? `${name} <a word only known when it runs>` : void 0;
-  }
-  const lead = name === "git" ? /^credential(?:-[\w-]+)?$/i : name === "gh" ? /^auth$/i : void 0;
-  if (lead === void 0) {
-    return void 0;
-  }
-  const at2 = run3.args.findIndex((arg) => plainWord(run3, arg) && lead.test(arg.text));
-  const next = at2 < 0 ? void 0 : run3.args[at2 + 1];
-  return next !== void 0 && !plainWord(run3, next) ? `${name} ${run3.args[at2]?.text ?? ""} <a word only known when it runs>` : void 0;
-}
-function credentialWriteFindings(command, runs) {
-  const lines4 = runs.programs.map((run3) => [run3.name, ...run3.args.map((arg) => arg.text)].join(" "));
-  const byRun = WRITE_COMMANDS.filter(({ pattern }) => lines4.some((line) => pattern.test(line))).map(({ label }) => label);
-  const dynamic = runs.programs.flatMap((run3) => dynamicWrite(run3) ?? []);
-  const named5 = WRITE_APIS.filter(({ pattern }) => pattern.test(command));
-  const byText3 = named5.length > 0 && onlyListings(runs) ? [] : named5.map(({ label }) => label);
-  return [.../* @__PURE__ */ new Set([...byRun, ...dynamic, ...byText3])].map((via) => ({ kind: "store-write", via }));
-}
-function scriptCredentialWriteFindings(text3, script3) {
-  return [...SCRIPT_WRITE_COMMANDS, ...WRITE_APIS].filter(({ pattern }) => pattern.test(text3)).map(({ label }) => ({ kind: "store-write", via: `${label} in ${script3}` }));
-}
-var WRITE_COMMANDS, WRITE_APIS, SCRIPT_WRITE_COMMANDS, STORE_PROGRAMS;
-var init_credential_writes = __esm({
-  "plugins/teamrig/dist/secret-guard/credential-writes.js"() {
-    "use strict";
-    init_tokenizer();
-    init_credential_reads();
-    WRITE_COMMANDS = [
-      { label: "git credential approve/reject", pattern: /^git(?=\s)(?=[\s\S]*\scredential\s+(?:approve|reject)(?:\s|$))/i },
-      { label: "git credential-<helper> store/erase", pattern: /^git(?=\s)(?=[\s\S]*\scredential-[\w-]+\s+(?:store|erase)(?:\s|$))/i },
-      { label: "git-credential-<helper> store/erase", pattern: /^git-credential-[\w-]+(?=\s)(?=[\s\S]*\s(?:store|erase)(?:\s|$))/i },
-      { label: "gh auth login/logout", pattern: /^gh(?=\s)(?=[\s\S]*\sauth\s+(?:login|logout)(?:\s|$))/i },
-      { label: "security add-/delete-*-password", pattern: /^security(?=\s)(?=[\s\S]*\s(?:(?:add|delete)-(?:generic|internet)-password|delete-keychain)(?:\s|$))/i },
-      { label: "secret-tool store/clear", pattern: /^secret-tool(?=\s)(?=[\s\S]*\s(?:store|clear)(?:\s|$))/i },
-      { label: "cmdkey /add, /generic or /delete", pattern: /^cmdkey(?=\s)(?![\s\S]*\s[/-]list(?::\S*)?(?:\s|$))/i },
-      { label: "vaultcmd /addcreds or /deletecreds", pattern: /^vaultcmd(?=\s)(?=[\s\S]*\s[/-](?:addcreds|deletecreds)(?::\S*)?(?:\s|$))/i },
-      { label: "keyring set/del", pattern: /^keyring(?=\s)(?=[\s\S]*\s(?:set|del)(?:\s|$))/i },
-      { label: "Set-Secret/Remove-Secret", pattern: /^(?:set|remove)-secret(?:\s|$)/i }
-    ];
-    WRITE_APIS = [
-      { label: "CredWrite/CredDelete", pattern: /\bCred(?:Write|Delete)[AW]?\b/i, api: true },
-      { label: "New-/Remove-StoredCredential", pattern: /\b(?:New|Remove)-StoredCredential\b/i, api: true },
-      { label: "keyring.set_password/delete_password", pattern: /\bkeyring\.(?:set|delete)_password\b/i, api: true }
-    ];
-    SCRIPT_WRITE_COMMANDS = [
-      { label: "git credential approve/reject", pattern: /\bgit\s+credential\s+(?:approve|reject)\b/i },
-      { label: "git credential-<helper> store/erase", pattern: /\bgit[\s-]credential-[\w-]+\s+(?:store|erase)\b/i },
-      { label: "gh auth login/logout", pattern: /\bgh\s+auth\s+(?:login|logout)\b/i },
-      { label: "security add-/delete-*-password", pattern: /\b(?:(?:add|delete)-(?:generic|internet)-password|delete-keychain)\b/i },
-      { label: "secret-tool store/clear", pattern: /\bsecret-tool\s+(?:store|clear)\b/i },
-      { label: "cmdkey /add, /generic or /delete", pattern: /\bcmdkey(?:\.exe)?\s+[/-](?:add|generic|delete|pass)\b/i },
-      { label: "vaultcmd /addcreds or /deletecreds", pattern: /\bvaultcmd(?:\.exe)?\s+[/-](?:addcreds|deletecreds)\b/i },
-      { label: "keyring set/del", pattern: /\bkeyring\s+(?:set|del)\b/i },
-      { label: "Set-Secret/Remove-Secret", pattern: /\b(?:Set|Remove)-Secret\b/i }
-    ];
-    STORE_PROGRAMS = /^(?:vaultcmd|security|secret-tool|keyring|git-credential-[\w-]+)$/i;
   }
 });
 
@@ -118156,6 +118592,89 @@ var init_files3 = __esm({
   }
 });
 
+// plugins/teamrig/dist/secret-guard/credential-writes.js
+function isUnknown(word, dialect) {
+  return !isKnownWord(word, dialect) || word.text.includes("{}");
+}
+function addedWrite(run3, name, lead) {
+  const [subcommand] = subcommandOf(run3.args, GIT_VALUED2).options.rest;
+  if (subcommand === void 0 || isUnknown(subcommand, run3.dialect)) {
+    return `${name} ${UNKNOWN_WORD4}`;
+  }
+  return lead.test(subcommand.text) ? `${name} ${subcommand.text} ${UNKNOWN_WORD4}` : void 0;
+}
+function dynamicWrite(run3) {
+  const name = run3.name.toLowerCase();
+  if (STORE_PROGRAMS.test(name)) {
+    return run3.stdinArgs || run3.args.some((arg) => isUnknown(arg, run3.dialect)) ? `${name} ${UNKNOWN_WORD4}` : void 0;
+  }
+  if (name === "cmdkey") {
+    return run3.stdinArgs && run3.args.length === 0 ? `${name} ${UNKNOWN_WORD4}` : void 0;
+  }
+  const lead = name === "git" ? /^credential(?:-[\w-]+)?$/i : name === "gh" ? /^auth$/i : void 0;
+  if (lead === void 0) {
+    return void 0;
+  }
+  const added3 = run3.stdinArgs ? addedWrite(run3, name, lead) : void 0;
+  if (added3 !== void 0) {
+    return added3;
+  }
+  const at2 = run3.args.findIndex((arg) => !isUnknown(arg, run3.dialect) && lead.test(arg.text));
+  const next = at2 < 0 ? void 0 : run3.args[at2 + 1];
+  return next !== void 0 && isUnknown(next, run3.dialect) ? `${name} ${run3.args[at2]?.text ?? ""} ${UNKNOWN_WORD4}` : void 0;
+}
+function credentialWriteFindings(command, runs) {
+  const lines4 = runs.programs.map((run3) => [run3.name, ...run3.args.map((arg) => arg.text)].join(" "));
+  const byRun = WRITE_COMMANDS.filter(({ pattern }) => lines4.some((line) => pattern.test(line))).map(({ label }) => label);
+  const dynamic = runs.programs.flatMap((run3) => dynamicWrite(run3) ?? []);
+  const named5 = WRITE_APIS.filter(({ pattern }) => pattern.test(command));
+  const byText3 = named5.length > 0 && onlyListings(runs) ? [] : named5.map(({ label }) => label);
+  return [.../* @__PURE__ */ new Set([...byRun, ...dynamic, ...byText3])].map((via) => ({ kind: "store-write", via }));
+}
+function scriptCredentialWriteFindings(text3, script3) {
+  return [...SCRIPT_WRITE_COMMANDS, ...WRITE_APIS].filter(({ pattern }) => pattern.test(text3)).map(({ label }) => ({ kind: "store-write", via: `${label} in ${script3}` }));
+}
+var WRITE_COMMANDS, WRITE_APIS, SCRIPT_WRITE_COMMANDS, STORE_PROGRAMS, UNKNOWN_WORD4;
+var init_credential_writes = __esm({
+  "plugins/teamrig/dist/secret-guard/credential-writes.js"() {
+    "use strict";
+    init_runners();
+    init_tokenizer();
+    init_credential_reads();
+    init_files3();
+    WRITE_COMMANDS = [
+      { label: "git credential approve/reject", pattern: /^git(?=\s)(?=[\s\S]*\scredential\s+(?:approve|reject)(?:\s|$))/i },
+      { label: "git credential-<helper> store/erase", pattern: /^git(?=\s)(?=[\s\S]*\scredential-[\w-]+\s+(?:store|erase)(?:\s|$))/i },
+      { label: "git-credential-<helper> store/erase", pattern: /^git-credential-[\w-]+(?=\s)(?=[\s\S]*\s(?:store|erase)(?:\s|$))/i },
+      { label: "gh auth login/logout", pattern: /^gh(?=\s)(?=[\s\S]*\sauth\s+(?:login|logout)(?:\s|$))/i },
+      { label: "security add-/delete-*-password", pattern: /^security(?=\s)(?=[\s\S]*\s(?:(?:add|delete)-(?:generic|internet)-password|delete-keychain)(?:\s|$))/i },
+      { label: "secret-tool store/clear", pattern: /^secret-tool(?=\s)(?=[\s\S]*\s(?:store|clear)(?:\s|$))/i },
+      { label: "cmdkey /add, /generic or /delete", pattern: /^cmdkey(?=\s)(?![\s\S]*\s[/-]list(?::\S*)?(?:\s|$))/i },
+      { label: "vaultcmd /addcreds or /deletecreds", pattern: /^vaultcmd(?=\s)(?=[\s\S]*\s[/-](?:addcreds|deletecreds)(?::\S*)?(?:\s|$))/i },
+      { label: "keyring set/del", pattern: /^keyring(?=\s)(?=[\s\S]*\s(?:set|del)(?:\s|$))/i },
+      { label: "Set-Secret/Remove-Secret", pattern: /^(?:set|remove)-secret(?:\s|$)/i }
+    ];
+    WRITE_APIS = [
+      { label: "CredWrite/CredDelete", pattern: /\bCred(?:Write|Delete)[AW]?\b/i, api: true },
+      { label: "New-/Remove-StoredCredential", pattern: /\b(?:New|Remove)-StoredCredential\b/i, api: true },
+      { label: "keyring.set_password/delete_password", pattern: /\bkeyring\.(?:set|delete)_password\b/i, api: true }
+    ];
+    SCRIPT_WRITE_COMMANDS = [
+      { label: "git credential approve/reject", pattern: /\bgit\s+credential\s+(?:approve|reject)\b/i },
+      { label: "git credential-<helper> store/erase", pattern: /\bgit[\s-]credential-[\w-]+\s+(?:store|erase)\b/i },
+      { label: "gh auth login/logout", pattern: /\bgh\s+auth\s+(?:login|logout)\b/i },
+      { label: "security add-/delete-*-password", pattern: /\b(?:(?:add|delete)-(?:generic|internet)-password|delete-keychain)\b/i },
+      { label: "secret-tool store/clear", pattern: /\bsecret-tool\s+(?:store|clear)\b/i },
+      { label: "cmdkey /add, /generic or /delete", pattern: /\bcmdkey(?:\.exe)?\s+[/-](?:add|generic|delete|pass)\b/i },
+      { label: "vaultcmd /addcreds or /deletecreds", pattern: /\bvaultcmd(?:\.exe)?\s+[/-](?:addcreds|deletecreds)\b/i },
+      { label: "keyring set/del", pattern: /\bkeyring\s+(?:set|del)\b/i },
+      { label: "Set-Secret/Remove-Secret", pattern: /\b(?:Set|Remove)-Secret\b/i }
+    ];
+    STORE_PROGRAMS = /^(?:vaultcmd|security|secret-tool|keyring|git-credential-[\w-]+)$/i;
+    UNKNOWN_WORD4 = "<a word only known when it runs>";
+  }
+});
+
 // plugins/teamrig/dist/secret-guard/env.js
 function printedNames(text3, dialect) {
   switch (dialect) {
@@ -118404,7 +118923,7 @@ function inlineFindings(run3, rules2) {
   const expanded2 = (path) => rules2.paths.mayName(path, { dotfiles: true, sets: "bash" });
   const spelled3 = (path) => rules2.paths.listed(path);
   const literals = [...inline.code.matchAll(LITERAL)].map(([, , body]) => (body ?? "").replace(/\\(.)/g, "$1"));
-  const expands = EXPANDS2.test(inline.code) || FAMILY_EXPANDS[family].test(inline.code);
+  const expands = EXPANDS3.test(inline.code) || FAMILY_EXPANDS[family].test(inline.code);
   return [...findings, ...named5(literals, expands ? expanded2 : spelled3), ...named5(inline.argv, expanded2)];
 }
 function printsInline(run3) {
@@ -118471,7 +118990,7 @@ function printedArguments(code, calls) {
     return code.slice(start3 + 1);
   });
 }
-var JS, PYTHON, INTERPRETERS, PRINT_CALLS, DUMPS, READS3, HOME_HINT, EXPANDS2, FAMILY_EXPANDS, LITERAL;
+var JS, PYTHON, INTERPRETERS, PRINT_CALLS, DUMPS, READS3, HOME_HINT, EXPANDS3, FAMILY_EXPANDS, LITERAL;
 var init_inline = __esm({
   "plugins/teamrig/dist/secret-guard/inline.js"() {
     "use strict";
@@ -118519,7 +119038,7 @@ var init_inline = __esm({
       php: [/\$_(?:ENV|SERVER)\s*\[\s*(['"])(?<name>\w+)\1/g, /\bgetenv\s*\(\s*(['"])(?<name>\w+)\1/g]
     };
     HOME_HINT = /homedir|expanduser|\bHOME\b|USERPROFILE|Path\.home|File\.expand_path|Dir\.home/;
-    EXPANDS2 = /glob|fnmatch|exec|spawn|system|popen|shell/i;
+    EXPANDS3 = /glob|fnmatch|exec|spawn|system|popen|shell/i;
     FAMILY_EXPANDS = {
       js: /(?:mini|micro|pico)match|Deno\.(?:Command|run)|\$`/,
       python: /subprocess|get(?:status)?output/,
@@ -118910,7 +119429,7 @@ function firstArgument(args) {
   });
   return args.slice(0, end2).trim();
 }
-function scanUnquoted2(text3, start3, stop2) {
+function scanUnquoted2(text3, start3, stop3) {
   let quote;
   for (let index = start3; index < text3.length; index += 1) {
     const char = text3.charAt(index);
@@ -118922,7 +119441,7 @@ function scanUnquoted2(text3, start3, stop2) {
       }
     } else if (char === "'" || char === '"') {
       quote = char;
-    } else if (stop2(char)) {
+    } else if (stop3(char)) {
       return index;
     }
   }
@@ -119445,7 +119964,7 @@ function dashesAt(sql, at2, reading) {
   return comment(lineCommentEnd(sql, at2 + 2, reading));
 }
 function stretchAt(sql, at2, reading) {
-  const plain3 = matchAt(PLAIN2, sql, at2);
+  const plain3 = matchAt(PLAIN3, sql, at2);
   if (plain3 !== void 0) {
     return kept(at2 + plain3.length);
   }
@@ -119520,15 +120039,15 @@ function readingsOf2(sql, client) {
 function sqlRunTexts(sqls, client) {
   const texts = [];
   for (const sql of sqls) {
-    const readings = client === "unknown" ? void 0 : readingsOf2(sql, client);
-    if (readings === void 0) {
+    const readings2 = client === "unknown" ? void 0 : readingsOf2(sql, client);
+    if (readings2 === void 0) {
       return sqls;
     }
-    texts.push(...readings);
+    texts.push(...readings2);
   }
   return texts;
 }
-var SQL_READINGS, UNREADABLE3, CLIENT_READ, MULTIBYTE_TAIL, WORD, DIGITS, PLAIN2, DOLLAR_TAG, PRINT_COMMAND, VARIABLE4, CONTINUED_STRING, RUN_COMMENT, kept, comment;
+var SQL_READINGS, UNREADABLE3, CLIENT_READ, MULTIBYTE_TAIL, WORD, DIGITS, PLAIN3, DOLLAR_TAG, PRINT_COMMAND, VARIABLE4, CONTINUED_STRING, RUN_COMMENT, kept, comment;
 var init_sql_run_text = __esm({
   "plugins/teamrig/dist/db-write-guard/sql-run-text.js"() {
     "use strict";
@@ -119554,7 +120073,7 @@ var init_sql_run_text = __esm({
     };
     WORD = /[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*/y;
     DIGITS = /\d+/y;
-    PLAIN2 = /[ \t\n\v\f\r!%&()*+,.;<=>?\]^{|}~]+/y;
+    PLAIN3 = /[ \t\n\v\f\r!%&()*+,.;<=>?\]^{|}~]+/y;
     DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/y;
     PRINT_COMMAND = /\\(?:echo|qecho|warn)(?=[ \t\v\f\r\n]|$)[^\n]*/y;
     VARIABLE4 = /:[\w'"{\u0080-\uffff]/;
@@ -120807,84 +121326,6 @@ var init_gh_routes = __esm({
   }
 });
 
-// plugins/teamrig/dist/hooks/variable-change.js
-function changesVariable(runs, name) {
-  const variable = name.toLowerCase();
-  const edited2 = runs.envEdits.some(({ set: set4, unset, emptied }) => emptied || set4.some((assignment) => assignment.name.toLowerCase() === variable) || unset.some((word) => word.dynamic || word.text.toLowerCase() === variable));
-  const commands = [...runs.programs.map((run3) => [run3.program, ...run3.args]), ...runs.bare.map((bare5) => bare5.words)];
-  return edited2 || commands.some((words) => commandChanges(words, variable));
-}
-function nameBeforeValue(word) {
-  return word.text.replace(/\+?=[\s\S]*$/, "").toLowerCase();
-}
-function commandChanges(words, variable) {
-  const [head, ...args] = words;
-  if (head === void 0) {
-    return false;
-  }
-  const program = programName(head.text).toLowerCase();
-  if (DROPPING_BUILTINS.has(program)) {
-    return args.some((word) => nameBeforeValue(word) === variable);
-  }
-  if (program === "printf") {
-    return args.some((word, index) => word.text === "-v" && args[index + 1]?.text.toLowerCase() === variable);
-  }
-  const unexports = SETTING_BUILTINS2.get(program);
-  if (unexports !== void 0) {
-    const drops = args.some((word) => unexports.includes(word.text));
-    return args.some((word) => nameBeforeValue(word) === variable && (word.text.includes("=") || drops));
-  }
-  if (ITEM_WRITERS.has(program)) {
-    return args.some((word) => {
-      const rest = ENV_ITEM.exec(word.text)?.[1];
-      return rest !== void 0 && (word.dynamic || rest.toLowerCase() === variable || /[*?[]/.test(rest));
-    });
-  }
-  return words.some((word) => /SetEnvironmentVariable/i.test(word.text)) && words.some((word) => word.text.toLowerCase().includes(variable));
-}
-var DROPPING_BUILTINS, SETTING_BUILTINS2, ITEM_WRITERS, ENV_ITEM;
-var init_variable_change = __esm({
-  "plugins/teamrig/dist/hooks/variable-change.js"() {
-    "use strict";
-    init_launchers();
-    DROPPING_BUILTINS = /* @__PURE__ */ new Set(["unset", "local", "read", "mapfile", "readarray"]);
-    SETTING_BUILTINS2 = /* @__PURE__ */ new Map([
-      ["export", ["-n"]],
-      ["declare", ["+x"]],
-      ["typeset", ["+x"]],
-      ["readonly", []],
-      ["set", []]
-    ]);
-    ITEM_WRITERS = /* @__PURE__ */ new Set([
-      "remove-item",
-      "ri",
-      "rm",
-      "del",
-      "erase",
-      "rd",
-      "rmdir",
-      "clear-item",
-      "cli",
-      "set-item",
-      "si",
-      "new-item",
-      "ni",
-      "move-item",
-      "mi",
-      "mv",
-      "move",
-      "rename-item",
-      "rni",
-      "ren",
-      "copy-item",
-      "cpi",
-      "cp",
-      "copy"
-    ]);
-    ENV_ITEM = /^env:[\\/]?(.*)$/i;
-  }
-});
-
 // plugins/teamrig/dist/hooks/gh-write-refusals.js
 function githubReposOf(load2) {
   if (load2 === void 0 || load2.status !== "loaded") {
@@ -121266,8 +121707,8 @@ async function visibilitiesOf(repos, env) {
     return answers;
   }
   let timer;
-  const deadline = new Promise((resolve39) => {
-    timer = setTimeout(resolve39, env.lookupMs ?? LINE_LOOKUP_MS);
+  const deadline = new Promise((resolve40) => {
+    timer = setTimeout(resolve40, env.lookupMs ?? LINE_LOOKUP_MS);
   });
   const lookups = Promise.all(repos.map(async (repo) => {
     try {
@@ -121621,8 +122062,8 @@ function reviewRefusalOf(call, identity) {
   }
   return id === identity.session ? void 0 : `${command} names --session ${named5}, but this tab is ${identity.session}'s; a session reviews only as itself (${own}).`;
 }
-function runsOfReadings(readings, context) {
-  const each = readings.map((text3) => runsOf(text3, context));
+function runsOfReadings(readings2, context) {
+  const each = readings2.map((text3) => runsOf(text3, context));
   return {
     programs: each.flatMap((runs) => runs.programs),
     bare: each.flatMap((runs) => runs.bare),
@@ -122221,11 +122662,8 @@ var init_pass_record = __esm({
 });
 
 // plugins/teamrig/dist/hooks/record-prose.js
-function isPlain2(word, run3) {
-  return run3.dialect === "bash" ? isStaticWord(word) : !word.dynamic;
-}
 function recordProseOf(run3) {
-  if (run3.program.text !== "teamrig" || run3.packageRunner !== void 0 || run3.stdinArgs || !run3.args.every((word) => isPlain2(word, run3))) {
+  if (run3.program.text !== "teamrig" || run3.packageRunner !== void 0 || run3.stdinArgs || !run3.args.every((word) => isKnownWord(word, run3.dialect))) {
     return void 0;
   }
   return recordProseWords(run3.args);
@@ -122254,16 +122692,16 @@ function recordLineWordsOf(line, context) {
   }
   return words;
 }
-function recordWordsOfLine(readings, context) {
+function recordWordsOfLine(readings2, context) {
   const words = [];
-  for (const reading of readings) {
+  for (const reading of readings2) {
     const read6 = recordLineWordsOf(reading, context);
     if (read6 === void 0) {
       return void 0;
     }
     words.push(...read6);
   }
-  return readings.length > 0 ? words : void 0;
+  return readings2.length > 0 ? words : void 0;
 }
 var init_record_prose = __esm({
   "plugins/teamrig/dist/hooks/record-prose.js"() {
@@ -122276,8 +122714,8 @@ var init_record_prose = __esm({
 
 // plugins/teamrig/dist/hooks/teamrig-view-line.js
 function isLoneTeamrigView(call) {
-  const readings = call.readings.length === 0 && call.command !== void 0 ? [call.command] : call.readings;
-  return readings.length > 0 && readings.every((reading) => isViewParse(parseShell(reading, call.dialect)));
+  const readings2 = call.readings.length === 0 && call.command !== void 0 ? [call.command] : call.readings;
+  return readings2.length > 0 && readings2.every((reading) => isViewParse(parseShell(reading, call.dialect)));
 }
 function isViewParse(parsed15) {
   if (!parsed15.complete || parsed15.skipped || parsed15.unreadBodies.length > 0 || parsed15.readings !== void 0) {
@@ -122306,8 +122744,8 @@ function judgedTexts(call, cwd, home) {
   if (line === void 0) {
     return [];
   }
-  const readings = call.readings.length === 0 ? [line] : call.readings;
-  const record = recordWordsOfLine(readings, { cwd, home, dialect: call.dialect });
+  const readings2 = call.readings.length === 0 ? [line] : call.readings;
+  const record = recordWordsOfLine(readings2, { cwd, home, dialect: call.dialect });
   return record === void 0 ? [line] : record.map((word) => word.text);
 }
 function passRecordHitOf(event, home) {
@@ -122444,13 +122882,13 @@ var init_hook_pass_record_guard = __esm({
 
 // plugins/teamrig/dist/push-guard/possible-values.js
 function resolvePossibleVariables(parsed15, home) {
-  const readings = (parsed15.readings ?? [parsed15]).map((reading) => ({ reading, choices: choicesOf(reading, home) }));
-  const count4 = readings.reduce((total2, { choices }) => total2 + (choices?.length ?? Infinity), 0);
+  const readings2 = (parsed15.readings ?? [parsed15]).map((reading) => ({ reading, choices: choicesOf(reading, home) }));
+  const count4 = readings2.reduce((total2, { choices }) => total2 + (choices?.length ?? Infinity), 0);
   if (count4 > MAX_POSSIBLE_READINGS) {
     return void 0;
   }
   let next = Math.min(0, ...parsed15.commands.flatMap((command) => command.subshells)) - 1;
-  return readings.flatMap(({ reading, choices }) => (choices ?? []).flatMap((choice) => {
+  return readings2.flatMap(({ reading, choices }) => (choices ?? []).flatMap((choice) => {
     const own = choices !== void 0 && choices.length > 1 ? [next--] : [];
     return reading.commands.map((command) => resolveCommand(command, choice, own));
   }));
@@ -122998,6 +123436,9 @@ function nestedRun(command, launched, dialect, held3) {
   if (launched.kind === "script") {
     return launched;
   }
+  if (launched.kind === "opaque" && launched.template !== void 0) {
+    return launched.template;
+  }
   const [first] = held3;
   if (first === void 0) {
     return void 0;
@@ -123013,9 +123454,9 @@ function nestedRun(command, launched, dialect, held3) {
   return void 0;
 }
 async function wordsReply(call, cwd, env) {
-  const readings = readingsOf3(call);
+  const readings2 = readingsOf3(call);
   const walk4 = { tool: call.name, env, seen: /* @__PURE__ */ new Set() };
-  for (const reading of readings) {
+  for (const reading of readings2) {
     const reply2 = await scriptReply(reading, call.dialect, new Location(cwd, env.home, pathsOf3(env.platform)), 0, walk4);
     if (reply2 !== void 0) {
       return reply2;
@@ -123032,20 +123473,20 @@ async function recordReply(call, words, cwd, env) {
 }
 async function shellReach(call, cwd, place, env, record) {
   const cwdKey = keyOf5(cwd, env);
-  const readings = record === void 0 ? readingsOf3(call) : record.map((word) => word.text);
-  const wordTexts = record === void 0 ? readings.flatMap((reading) => wordsOf6(reading, call)) : readings;
+  const readings2 = record === void 0 ? readingsOf3(call) : record.map((word) => word.text);
+  const wordTexts = record === void 0 ? readings2.flatMap((reading) => wordsOf6(reading, call)) : readings2;
   for (const folderKey of await folderKeysOf(place.folder, env)) {
     if (entryKeyPattern(folderKey, place).test(cwdKey)) {
       return { reason: `this ${call.name} line runs in ${cwd}`, reached: [cwd] };
     }
     const spellings = `(?:${folderSpellings(folderKey, cwd, env).join("|")})`;
     const entry = new RegExp(`${spellings}[\\\\/]+${entriesPattern(place)}${SEGMENT_END}`, "i");
-    const entryMatch = readings.map((reading) => entry.exec(reading)).find((found2) => found2 !== null);
+    const entryMatch = readings2.map((reading) => entry.exec(reading)).find((found2) => found2 !== null);
     if (entryMatch !== void 0) {
       return { reason: `this ${call.name} line names a path in it, and a shell line's writes cannot be told from its reads`, reached: [entryMatch[0]] };
     }
     const folder = new RegExp(`${spellings}${SEGMENT_END}`, "i");
-    const folderMatch = readings.map((reading) => folder.exec(reading)).find((found2) => found2 !== null);
+    const folderMatch = readings2.map((reading) => folder.exec(reading)).find((found2) => found2 !== null);
     const named5 = cwdKey === folderKey || folderMatch !== void 0;
     const word = new RegExp(`^(?:\\.[\\\\/]+)?${entriesPattern(place)}(?:[\\\\/]|$)`, "i");
     const matchedWord = wordTexts.find((text3) => word.test(text3));
@@ -123228,9 +123669,6 @@ function spellingsIn(text3, asWord) {
     return { text: path, written: written3, alone: asWord && end2 === text3.length && VALUE_START.test(before.slice(-1)) };
   });
 }
-function isPlain3(word, dialect) {
-  return dialect === "bash" ? isStaticWord(word) : !word.dynamic;
-}
 function wordsOf7(words, stdin, redirections) {
   const targets = redirections.flatMap((redirection) => redirection.target === void 0 ? [] : [redirection.target]);
   return [...words, ...stdin === void 0 ? [] : [stdin], ...targets];
@@ -123253,7 +123691,7 @@ function plainWordsOf(line, env) {
     ...runs.programs.map((run3) => [wordsOf7([run3.program, ...run3.args], run3.stdin, run3.redirections), run3.dialect]),
     ...runs.bare.map((bare5) => [wordsOf7(bare5.words, void 0, bare5.redirections), bare5.dialect])
   ];
-  return written3.every(([words, dialect]) => words.every((word) => isPlain3(word, dialect))) ? written3.flatMap(([words]) => words) : void 0;
+  return written3.every(([words, dialect]) => words.every((word) => isKnownWord(word, dialect))) ? written3.flatMap(([words]) => words) : void 0;
 }
 async function reachesTeamConfig(spelling, cwd, env) {
   const { text: text3 } = spelling;
@@ -123273,8 +123711,8 @@ async function reachesTeamConfig(spelling, cwd, env) {
   return real !== void 0 && TEAM_CONFIG_FILE.test(samePathKey(real, cwd, env.platform));
 }
 async function namesTeamConfig(line, env) {
-  const readings = line.readings.length === 0 ? [line.command] : line.readings;
-  const record = recordWordsOfLine(readings, { cwd: line.cwd, home: env.home, dialect: line.dialect });
+  const readings2 = line.readings.length === 0 ? [line.command] : line.readings;
+  const record = recordWordsOfLine(readings2, { cwd: line.cwd, home: env.home, dialect: line.dialect });
   const texts = record === void 0 ? [line.command, ...line.readings] : record.map((word) => word.text);
   if (texts.some((text3) => TEAM_CONFIG_TAIL.test(text3))) {
     return true;
@@ -125218,9 +125656,9 @@ async function reported(outcome2, launcher, logged) {
   if (line !== void 0) {
     await logged(line);
   }
-  const launcherLine2 = await launcher;
-  if (launcherLine2 !== void 0) {
-    await logged(launcherLine2);
+  const launcherLine = await launcher;
+  if (launcherLine !== void 0) {
+    await logged(launcherLine);
   }
   return { note: kitSelfInstallNote(outcome2), installed: outcome2.kind === "installed" };
 }
@@ -129041,8 +129479,8 @@ function writerCallOf(runtime, event) {
   return hooksOf(runtime).inputRewrite === true ? call : void 0;
 }
 function lineOfReadings(call, lineOf8) {
-  const readings = call.readings.length > 0 ? call.readings : [call.command ?? ""];
-  const lines4 = readings.map(lineOf8);
+  const readings2 = call.readings.length > 0 ? call.readings : [call.command ?? ""];
+  const lines4 = readings2.map(lineOf8);
   const refused19 = lines4.find((line) => line.kind === "refuse");
   if (refused19 !== void 0) {
     return refused19;
@@ -131444,7 +131882,7 @@ function sourcesAt(rules2, place) {
     (rule) => rule.scope === "project" && rule.target === place.project,
     (rule) => rule.scope === "user"
   ];
-  return scopes.flatMap((inScope3) => [place.kind, void 0].flatMap((kind) => rules2.filter((rule) => inScope3(rule) && rule.kind === kind).map((rule) => ({ rule, label: labelOf2(rule) }))));
+  return scopes.flatMap((inScope4) => [place.kind, void 0].flatMap((kind) => rules2.filter((rule) => inScope4(rule) && rule.kind === kind).map((rule) => ({ rule, label: labelOf2(rule) }))));
 }
 function pick(sources, read6, fallback) {
   for (const { rule, label } of sources) {
@@ -140440,8 +140878,8 @@ var init_files5 = __esm({
 // plugins/teamrig/dist/memory/reads.js
 import { posix as posix56, win32 as win3260 } from "node:path";
 async function countMemoryReads(deps, scan4) {
-  const join192 = (scan4.platform === "win32" ? win3260 : posix56).join;
-  const byKey2 = new Map(scan4.files.map((name) => [pathKey(join192(scan4.folder, name), scan4.platform), name]));
+  const join193 = (scan4.platform === "win32" ? win3260 : posix56).join;
+  const byKey2 = new Map(scan4.files.map((name) => [pathKey(join193(scan4.folder, name), scan4.platform), name]));
   const counts2 = /* @__PURE__ */ new Map();
   let budget2 = scan4.maxBytes;
   let bytesRead = 0;
@@ -141888,9 +142326,9 @@ function isCoordinationRun(run3) {
   if (run3.piped) {
     return true;
   }
-  const teamrigWords = teamrigWordsOf(run3);
-  if (teamrigWords !== void 0) {
-    return COORDINATION_SUBCOMMANDS.has(teamrigWords[0]?.text ?? "");
+  const teamrigWords2 = teamrigWordsOf(run3);
+  if (teamrigWords2 !== void 0) {
+    return COORDINATION_SUBCOMMANDS.has(teamrigWords2[0]?.text ?? "");
   }
   return NEUTRAL_PROGRAMS.has(run3.name) || HANDOVER_PROGRAMS.has(run3.name) && touchesHandover(run3);
 }
@@ -142025,9 +142463,9 @@ function runReasonOf(run3, context) {
   if (rerun !== void 0) {
     return rerun;
   }
-  const teamrigWords = teamrigWordsOf(run3);
-  if (teamrigWords !== void 0) {
-    return teamrigReasonOf(textsOf5(teamrigWords), context);
+  const teamrigWords2 = teamrigWordsOf(run3);
+  if (teamrigWords2 !== void 0) {
+    return teamrigReasonOf(textsOf5(teamrigWords2), context);
   }
   if (run3.name === "gh") {
     return ghReasonOf(textsOf5(run3.args), context);
@@ -142054,9 +142492,9 @@ function signalOf(tools, context) {
   return strongest(tools.flatMap((tool) => toolReasonsOf(tool, context)));
 }
 function readsStatus(run3) {
-  const teamrigWords = teamrigWordsOf(run3);
-  if (teamrigWords !== void 0) {
-    return STATUS_SUBCOMMANDS.has(teamrigWords[0]?.text ?? "");
+  const teamrigWords2 = teamrigWordsOf(run3);
+  if (teamrigWords2 !== void 0) {
+    return STATUS_SUBCOMMANDS.has(teamrigWords2[0]?.text ?? "");
   }
   if (run3.name === "git") {
     return run3.args.some((arg) => STATUS_GIT.has(arg.text));
@@ -144734,9 +145172,9 @@ function tapDetails(yaml) {
     }
     details.push(line);
     if (/^\s*stack: \|-?$/.test(line)) {
-      const stop2 = upTo(yaml, index + 1, (next) => indentOf(next) <= indentOf(line));
-      details.push(...chooseFrames(yaml.slice(index + 1, stop2)));
-      index = stop2 - 1;
+      const stop3 = upTo(yaml, index + 1, (next) => indentOf(next) <= indentOf(line));
+      details.push(...chooseFrames(yaml.slice(index + 1, stop3)));
+      index = stop3 - 1;
     }
   }
   const depth = Math.min(...details.filter((line) => line.trim() !== "").map(indentOf));
@@ -144805,16 +145243,16 @@ function cutFrames(lines4) {
   const kept2 = [];
   let index = 0;
   while (index < lines4.length) {
-    const stop2 = upTo(lines4, index, (line) => !FRAME.test(line));
-    if (stop2 === index) {
+    const stop3 = upTo(lines4, index, (line) => !FRAME.test(line));
+    if (stop3 === index) {
       kept2.push(lines4[index] ?? "");
       index += 1;
       continue;
     }
-    const run3 = lines4.slice(index, stop2);
+    const run3 = lines4.slice(index, stop3);
     kept2.push(...chooseFrames(run3));
-    const close2 = (run3.at(-1) ?? "").endsWith("{") ? indexFrom(lines4, stop2, (line) => line.trim() === "}") : -1;
-    index = close2 === -1 ? stop2 : close2 + 1;
+    const close2 = (run3.at(-1) ?? "").endsWith("{") ? indexFrom(lines4, stop3, (line) => line.trim() === "}") : -1;
+    index = close2 === -1 ? stop3 : close2 + 1;
   }
   return kept2;
 }
@@ -145878,11 +146316,11 @@ async function watchStarters(runtime, say) {
   }
   return watching;
 }
-async function unlessStopped(stop2, running) {
+async function unlessStopped(stop3, running) {
   try {
     return await running;
   } catch (error) {
-    if (stop2.aborted) {
+    if (stop3.aborted) {
       return void 0;
     }
     throw error;
@@ -145897,27 +146335,27 @@ function stoppedWhileWaiting(runtime, say, watching) {
   runtime.out.stdout(`STOPPED before the host lock was free: nothing ran; ${rerunAdvice("nothing")}`);
   return EXIT.failed;
 }
-function eitherStop(stop2, own) {
-  return own === void 0 ? stop2 : AbortSignal.any([stop2, own]);
+function eitherStop(stop3, own) {
+  return own === void 0 ? stop3 : AbortSignal.any([stop3, own]);
 }
-function stoppableLock(lock, stop2) {
+function stoppableLock(lock, stop3) {
   return {
-    acquire: (session, purpose, maxWaitMs, pollMs, onWait, ask3, own) => lock.acquire(session, purpose, maxWaitMs, pollMs, onWait, ask3, eitherStop(stop2, own)),
+    acquire: (session, purpose, maxWaitMs, pollMs, onWait, ask3, own) => lock.acquire(session, purpose, maxWaitMs, pollMs, onWait, ask3, eitherStop(stop3, own)),
     release: (held3) => lock.release(held3)
   };
 }
-function stoppableSleep(sleep3, stop2) {
+function stoppableSleep(sleep3, stop3) {
   return async (ms) => {
-    stop2.throwIfAborted();
+    stop3.throwIfAborted();
     await sleep3(ms);
-    stop2.throwIfAborted();
+    stop3.throwIfAborted();
   };
 }
-function stoppableSteps(steps, stop2) {
-  return { run: (request2, started2) => steps.run({ ...request2, stop: eitherStop(stop2, request2.stop) }, started2) };
+function stoppableSteps(steps, stop3) {
+  return { run: (request2, started2) => steps.run({ ...request2, stop: eitherStop(stop3, request2.stop) }, started2) };
 }
-function stoppableHooks(hooks2, stop2) {
-  return { run: (request2) => hooks2.run({ ...request2, stop: eitherStop(stop2, request2.stop) }) };
+function stoppableHooks(hooks2, stop3) {
+  return { run: (request2) => hooks2.run({ ...request2, stop: eitherStop(stop3, request2.stop) }) };
 }
 var init_stoppable = __esm({
   "plugins/teamrig/dist/cli/stoppable.js"() {
@@ -147124,7 +147562,8 @@ async function mergeBranch(setup2, ports, request2) {
     ...run3
   });
   if (clearance.kind !== "taken") {
-    return { kind: "refused", reason: await recordRefusal(ports, setup2.places.ledger, waits, refusalOf4(clearance, { ...owner, what: `merge ${repo.name}: ${plan2.branch}` })) };
+    const reason = await recordRefusal(ports, setup2.places.ledger, waits, refusalOf4(clearance, { ...owner, what: `merge ${repo.name}: ${plan2.branch}` }));
+    return { kind: clearance.kind === "withdrawn" ? "withdrawn" : "refused", reason };
   }
   let outcome2;
   try {
@@ -147261,8 +147700,8 @@ async function merge(args, runtime) {
   });
   const watching = detachedId === void 0 ? await watchStarters(runtime, say) : unwatched();
   try {
-    const { stop: stop2 } = watching;
-    const end2 = await unlessStopped(stop2, mergeBranch({
+    const { stop: stop3 } = watching;
+    const end2 = await unlessStopped(stop3, mergeBranch({
       delivery,
       places,
       zone,
@@ -147275,8 +147714,8 @@ async function merge(args, runtime) {
       ownerApproval: { team: kit2.paths.team, owner: config.register.ownerSource, state: await teamProofState(runtime, kit2.paths, config) }
     }, {
       git: runtime.mergeGit,
-      steps: stoppableSteps(runtime.steps, stop2),
-      hooks: credentialFreeHooks(stoppableHooks(runtime.hooks, stop2), config.delivery.passEnv, await hiddenVariablesOf(runtime, config)),
+      steps: stoppableSteps(runtime.steps, stop3),
+      hooks: credentialFreeHooks(stoppableHooks(runtime.hooks, stop3), config.delivery.passEnv, await hiddenVariablesOf(runtime, config)),
       scanner: new SecretScanner(config.register.secretPatterns),
       files: runtime.files,
       memory: runtime.memory,
@@ -147289,8 +147728,8 @@ async function merge(args, runtime) {
       taskOf: registerTaskOf(runtime.files, kit2.paths.events),
       ownerProof: ownerProofReader(runtime, kit2.paths, config),
       clock: runtime.clock,
-      sleep: stoppableSleep(runtime.sleep, stop2),
-      lock: startedOnTurn(stoppableLock(lock, stop2), reporting),
+      sleep: stoppableSleep(runtime.sleep, stop3),
+      lock: startedOnTurn(stoppableLock(lock, stop3), reporting),
       env: runtime.env,
       platform: runtime.platform,
       nextReset: nextResetFrom(runtime, budget2, snapshotDirOf(budget2, kit2.paths)),
@@ -147314,11 +147753,13 @@ async function merge(args, runtime) {
         return await lastLine(runtime, reporting, `FAILED ${end2.reason}`, EXIT.failed);
       case "refused":
         throw new RefusedError(end2.reason);
+      case "withdrawn":
+        throw new WithdrawnError(end2.reason);
       case "waiting":
         return await lastLine(runtime, reporting, `WAITING ${end2.reason}`, EXIT.waiting);
     }
   } catch (error) {
-    await reporting.ended(error instanceof RefusedError ? `REFUSED ${error.message}` : `FAILED ${errorMessage(error)}`);
+    await reportError(reporting, error);
     throw error;
   } finally {
     watching.close();
@@ -147337,7 +147778,6 @@ var init_merge2 = __esm({
     init_line_requests();
     init_line_rush();
     init_places();
-    init_guards();
     init_secrets();
     init_gate_holds();
     init_merge();
@@ -147427,6 +147867,20 @@ function withRepo(line, repoOf3) {
   const repo = takesShipSlot(line.kind) ? repoOf3() : void 0;
   return repo === void 0 || repo === "" ? line : { ...line, repo };
 }
+async function cpuOf(requests, line) {
+  if (line.task === void 0) {
+    return {};
+  }
+  let { priority } = line;
+  try {
+    priority = (await requests.current(line)).priority;
+  } catch (error) {
+    if (!isTransientFileError(error)) {
+      throw error;
+    }
+  }
+  return priority === BLOCKER_PRIORITY_ID ? { cpu: "normal" } : {};
+}
 async function clockRefusal(runtime, gate, inLine) {
   const now = runtime.clock.now();
   const cutoff = inLine ? void 0 : queueCutoffReason(now, gate.cutoffUtc, gate.zone);
@@ -147495,7 +147949,8 @@ async function alertFollowWait(runtime, context, wait2) {
   }
 }
 async function refuseWaited(runtime, ledger, waits, mark) {
-  throw new RefusedError(await recordRefusal(runtime, ledger, waits, mark));
+  const reason = await recordRefusal(runtime, ledger, waits, mark);
+  throw mark.outcome === "withdrawn" ? new WithdrawnError(reason) : new RefusedError(reason);
 }
 function exclusiveOf(args, small, kind) {
   const asked = args.switches.has("exclusive");
@@ -147622,7 +148077,7 @@ async function runUnderParent(runtime, say, parent, step) {
   const maxRunMinutes = nestedRunMinutes(step.maxRunMinutes, env, runtime.cpu.cores());
   say(`${STEP_RUNNING}${what} under the host lock of ${parent} (killed after ${minutesText(maxRunMinutes)})`);
   await step.reporting.started();
-  const end2 = await runStoppable(runtime, watching, (stop2) => runtime.steps.run({ command: commandLine2(words, runtime.platform), cwd: runtime.cwd, env, timeoutMs: maxRunMinutes * MINUTE_MS14, stop: stop2 }));
+  const end2 = await runStoppable(runtime, watching, (stop3) => runtime.steps.run({ command: commandLine2(words, runtime.platform), cwd: runtime.cwd, env, timeoutMs: maxRunMinutes * MINUTE_MS14, stop: stop3, cpu: "inherited" }));
   return report3(runtime, say, end2, { ...step, maxRunMinutes });
 }
 function handsOver(watching, prePush) {
@@ -147869,6 +148324,7 @@ async function queue(args, runtime) {
       if (light) {
         say(LIGHT_TEXT);
       }
+      const cpu = await cpuOf(requests, line);
       const tree = runTree(runtime, say, folder, startTree);
       const limit = runLimitOf(maxRunMinutes, taking, runtime.clock.now());
       if (limit.mark.fitted !== void 0) {
@@ -147877,16 +148333,16 @@ async function queue(args, runtime) {
       say(`${STEP_RUNNING}${what} (killed after ${minutesText(limit.minutes)})`);
       await reporting.started();
       const awayMs = () => lock.awayMs(taking.lock.id);
-      const asked = { command: commandLine2(words, runtime.platform), cwd: runtime.cwd, env: { ...underLock2(step.env, taking.lock, taking.fit), [ENV.stepStatus]: lock.statusPathOf(taking.lock.id) }, timeoutMs: limit.minutes * MINUTE_MS14, awayMs };
+      const asked = { command: commandLine2(words, runtime.platform), cwd: runtime.cwd, env: { ...underLock2(step.env, taking.lock, taking.fit), [ENV.stepStatus]: lock.statusPathOf(taking.lock.id) }, timeoutMs: limit.minutes * MINUTE_MS14, awayMs, ...cpu };
       const mark = { ...owner, id: taking.lock.id, what, ...waited, ...startIdleOf(taking), ...limit.mark, ...taking.sharing === void 0 || taking.sharing.heavy ? {} : { shared: true }, ranIn: treeFieldsOf(folder, tree) };
-      const end2 = await runStoppable(runtime, watching, (stop2) => runRecorded(runtime, { places, delivery, opened: (start4) => reporting.opened({ ledger: places.ledger, start: start4 }) }, { ...mark, request: { ...asked, stop: stop2 } }));
+      const end2 = await runStoppable(runtime, watching, (stop3) => runRecorded(runtime, { places, delivery, opened: (start4) => reporting.opened({ ledger: places.ledger, start: start4 }) }, { ...mark, request: { ...asked, stop: stop3 } }));
       const code = await report3(runtime, say, end2, { ...step, maxRunMinutes: limit.minutes });
       return prePush === void 0 ? code : await afterPrePush(runtime, prePush, what, code, waitedMs);
     } finally {
       await lock.release(taking.lock);
     }
   } catch (error) {
-    await reporting.ended(error instanceof RefusedError ? `REFUSED ${error.message}` : `FAILED ${errorMessage(error)}`);
+    await reportError(reporting, error);
     throw error;
   } finally {
     watching.close();
@@ -147921,6 +148377,7 @@ var init_queue = __esm({
     init_steps6();
     init_ending_signals();
     init_guards();
+    init_retry();
     init_child_env5();
     init_merge_args();
     init_queue_args();
@@ -148261,10 +148718,10 @@ function drawBox(content, size) {
     return `\u2502 ${on}${fitCells(text3, inner)}${off} \u2502`;
   });
   const lines4 = [edgeOf("\u250C", content.title, "\u2510", width), ...body, edgeOf("\u2514", content.footer, "\u2518", width)];
-  const drawn = lines4.map((line, index) => `${ESC3}[${index + 1};${column}H${PLAIN3}${line}`).join("");
-  return `${SAVE_CURSOR}${drawn}${PLAIN3}${RESTORE_CURSOR}`;
+  const drawn = lines4.map((line, index) => `${ESC3}[${index + 1};${column}H${PLAIN4}${line}`).join("");
+  return `${SAVE_CURSOR}${drawn}${PLAIN4}${RESTORE_CURSOR}`;
 }
-var BOX_MAX_COLS, BOX_MIN_COLS, SMALLEST, ESC3, SAVE_CURSOR, RESTORE_CURSOR, PLAIN3, BOLD, NOT_BOLD, INVERSE, NOT_INVERSE, WIDE, COMBINING, LOOKS, LABEL_FRAME;
+var BOX_MAX_COLS, BOX_MIN_COLS, SMALLEST, ESC3, SAVE_CURSOR, RESTORE_CURSOR, PLAIN4, BOLD, NOT_BOLD, INVERSE, NOT_INVERSE, WIDE, COMBINING, LOOKS, LABEL_FRAME;
 var init_box = __esm({
   "plugins/teamrig/dist/overlay/box.js"() {
     "use strict";
@@ -148275,7 +148732,7 @@ var init_box = __esm({
     ESC3 = "\x1B";
     SAVE_CURSOR = `${ESC3}7`;
     RESTORE_CURSOR = `${ESC3}8`;
-    PLAIN3 = `${ESC3}[0m`;
+    PLAIN4 = `${ESC3}[0m`;
     BOLD = `${ESC3}[1m`;
     NOT_BOLD = `${ESC3}[22m`;
     INVERSE = `${ESC3}[7m`;
@@ -148312,8 +148769,8 @@ async function passThrough(starter, terminal, run3) {
     stops.push(terminal.onResize(() => child.resize(terminal.size())));
     return await child.ended;
   } finally {
-    for (const stop2 of stops) {
-      stop2();
+    for (const stop3 of stops) {
+      stop3();
     }
     terminal.setRaw(false);
   }
@@ -152770,6 +153227,24 @@ function helperCount(settings, target) {
   }
   return count4;
 }
+function mayTrace(name, value) {
+  if (name === CURL_VERBOSE) {
+    return true;
+  }
+  if (name === TRACE_REDACT) {
+    return !isClearlyTrue(value);
+  }
+  return TRACE_VARIABLE.test(name) && !TRACE_PARENTS.has(name) && !TRACE_OFF.has(value.toLowerCase());
+}
+function traceVariable(env) {
+  for (const [key, value] of Object.entries(env)) {
+    const name = key.toUpperCase();
+    if (value !== void 0 && mayTrace(name, value)) {
+      return name;
+    }
+  }
+  return void 0;
+}
 function gitContextProblem(ask3, context) {
   if (ask3.protocol !== "https") {
     return `teamrig answers https only, not ${ask3.protocol ?? "no protocol"}`;
@@ -152780,6 +153255,10 @@ function gitContextProblem(ask3, context) {
   }
   if (Object.entries(context.env).some(([name, value]) => name.toUpperCase() === NO_VERIFY2 && value !== void 0)) {
     return `${NO_VERIFY2} is set, which turns git's TLS check off: unset it`;
+  }
+  const traced = traceVariable(context.env);
+  if (traced !== void 0) {
+    return `${traced} is set so that git may write the key to a trace: unset it`;
   }
   const settings = context.settings === void 0 ? void 0 : parseGitSettings(context.settings);
   if (settings === void 0) {
@@ -152796,7 +153275,7 @@ function gitContextProblem(ask3, context) {
   const helpers = helperCount(settings, target);
   return helpers === 1 ? void 0 : `git has ${helpers} credential helpers for this host, and teamrig answers only as the one`;
 }
-var PLAIN_URL, HTTPS_PORT, COMMAND_SCOPE, TRUE_WORDS2, NO_VERIFY2;
+var PLAIN_URL, HTTPS_PORT, COMMAND_SCOPE, TRUE_WORDS2, NO_VERIFY2, TRACE_VARIABLE, TRACE_PARENTS, TRACE_OFF, TRACE_REDACT, CURL_VERBOSE;
 var init_git_context = __esm({
   "plugins/teamrig/dist/core/git-context.js"() {
     "use strict";
@@ -152805,6 +153284,11 @@ var init_git_context = __esm({
     COMMAND_SCOPE = "command";
     TRUE_WORDS2 = /* @__PURE__ */ new Set(["true", "yes", "on", "1"]);
     NO_VERIFY2 = "GIT_SSL_NO_VERIFY";
+    TRACE_VARIABLE = /^GIT_TRACE2?(?:_\w*)?$/u;
+    TRACE_PARENTS = /* @__PURE__ */ new Set(["GIT_TRACE2_PARENT_SID", "GIT_TRACE2_PARENT_NAME"]);
+    TRACE_OFF = /* @__PURE__ */ new Set(["", "0", "false"]);
+    TRACE_REDACT = "GIT_TRACE_REDACT";
+    CURL_VERBOSE = "GIT_CURL_VERBOSE";
   }
 });
 
@@ -154780,6 +155264,16 @@ function withdrawalText(withdrawal, zone) {
       return `KEPT ${waiter.purpose}, ${sinceText(waiter, zone)}: an older teamrig queued it and runs it anyway (pid ${waiter.pid})`;
   }
 }
+async function tellFromOutside(args, runtime, kit2, config, session, purposes) {
+  if (purposes.length === 0 || args.flags.get("session") === void 0 || identityOf2(runtime).sessionId !== void 0) {
+    return;
+  }
+  const text3 = `teamrig withdraw, run outside your tab, took these waiting steps of yours out, so none of them runs: ${purposes.join("; ")}`;
+  const problem = await postUrgentLine(runtime, kit2, config, { to: session, from: config.register.ownerSource, text: text3 });
+  if (problem !== void 0) {
+    runtime.out.stderr(`${session} was not told of the withdrawal: ${problem}`);
+  }
+}
 async function withdraw(args, runtime) {
   const chosen = chosenOf(args);
   const kit2 = await openTeamKit(runtime);
@@ -154815,6 +155309,8 @@ async function withdraw(args, runtime) {
   for (const waiter of unfollowed) {
     runtime.out.stdout(`WITHDRAWN ${waiter.purpose}, ${followText(waiter, zone)}: it stops at its next look`);
   }
+  const withdrawn = [...done2.filter(({ kind }) => kind === "withdrawn").map(({ waiter }) => waiter), ...unfollowed];
+  await tellFromOutside(args, runtime, kit2, config, session, withdrawn.map(({ purpose }) => purpose));
   return done2.every((withdrawal) => withdrawal.kind === "withdrawn") ? EXIT.ok : EXIT.failed;
 }
 var init_withdraw = __esm({
@@ -154826,7 +155322,9 @@ var init_withdraw = __esm({
     init_delivery_ports();
     init_line_admission();
     init_kit();
+    init_host5();
     init_runtime();
+    init_urgent_line();
     init_tab_session();
   }
 });
@@ -155700,18 +156198,18 @@ async function deploy(args, runtime) {
   await refuseUnderParentLock(runtime, lock, say, zone, "teamrig deploy");
   const watching = await watchStarters(runtime, say);
   try {
-    const { stop: stop2 } = watching;
+    const { stop: stop3 } = watching;
     const setup2 = { team: team2, delivery, places, zone, inTeam: (path) => teamPlace(kit2.paths, path), focus: config.priorities, ownerApproval: { team: kit2.paths.team, owner: config.register.ownerSource, state: await teamProofState(runtime, kit2.paths, config) } };
     const ports = {
       git: runtime.mergeGit,
-      hooks: credentialFreeHooks(stoppableHooks(runtime.hooks, stop2), delivery.passEnv, await hiddenVariablesOf(runtime, config)),
+      hooks: credentialFreeHooks(stoppableHooks(runtime.hooks, stop3), delivery.passEnv, await hiddenVariablesOf(runtime, config)),
       files: runtime.files,
       memory: runtime.memory,
       pid: runtime.pid,
       alive: (pid) => runtime.sessionProcesses.alive(pid),
       clock: runtime.clock,
-      sleep: stoppableSleep(runtime.sleep, stop2),
-      lock: stoppableLock(lock, stop2),
+      sleep: stoppableSleep(runtime.sleep, stop3),
+      lock: stoppableLock(lock, stop3),
       env: runtime.env,
       platform: runtime.platform,
       scanner: new SecretScanner(config.register.secretPatterns),
@@ -155722,7 +156220,7 @@ async function deploy(args, runtime) {
       ownerProof: ownerProofReader(runtime, kit2.paths, config)
     };
     const request2 = { session, repo: args.flags.get("repo"), dir: runtime.cwd };
-    const end2 = await unlessStopped(stop2, redeploy === void 0 ? deployRepo(setup2, ports, request2) : redeployTargets(setup2, ports, { ...request2, ...redeploy }));
+    const end2 = await unlessStopped(stop3, redeploy === void 0 ? deployRepo(setup2, ports, request2) : redeployTargets(setup2, ports, { ...request2, ...redeploy }));
     if (end2 === void 0) {
       return stoppedWhileWaiting(runtime, say, watching);
     }
@@ -158036,12 +158534,12 @@ async function gated(checked2, runtime, posted, threads, run3) {
   const store = new SeenStore(runtime.files, checked2.team.paths.seen);
   const guard = new StaleGuardTracker(hosts2.tracker, await store.marks(checked2.caller), runtime.clock.now());
   for (const thread of threads) {
-    const stop2 = await guard.check(thread);
-    if (stop2?.kind === "stale") {
-      throw new RefusedError(`${stop2.reason}; nothing was written`);
+    const stop3 = await guard.check(thread);
+    if (stop3?.kind === "stale") {
+      throw new RefusedError(`${stop3.reason}; nothing was written`);
     }
-    if (stop2?.kind === "failed") {
-      runtime.out.stdout(`FAILED ${targetText(thread)}: ${stop2.reason}; nothing was written`);
+    if (stop3?.kind === "failed") {
+      runtime.out.stdout(`FAILED ${targetText(thread)}: ${stop3.reason}; nothing was written`);
       return EXIT.failed;
     }
   }
@@ -158758,6 +159256,9 @@ function standRefusal(pull, step) {
   }
   if (step === "merge" && pull.queued) {
     return "it is already in the merge queue";
+  }
+  if (step === "merge" && pull.checksHead !== pull.head) {
+    return `the checks the code host gave are of commit ${pull.checksHead.slice(0, 9)}, not its head ${pull.head.slice(0, 9)}: a merge needs the head's own, so run it again once the host shows them`;
   }
   if (step === "merge" && pull.checks !== "passing") {
     return pull.checks === "none" ? "its head has no checks: a merge needs them run and passed" : `its head's checks are ${pull.checks}: a merge needs them all passed`;
@@ -162144,83 +162645,280 @@ var init_restore_install = __esm({
   }
 });
 
+// plugins/teamrig/dist/cli/commands/cleanup-census.js
+function launcherRow(launcher, own) {
+  return {
+    pid: launcher.pid,
+    kind: "launcher",
+    owner: launcher.team === void 0 ? { kind: "none" } : { kind: "session", team: launcher.team, session: launcher.session },
+    state: launcher.orphaned === void 0 ? "live" : "stale",
+    reason: launcher.orphaned === void 0 ? "its tab is open" : ORPHAN_TEXT[launcher.orphaned],
+    startedMs: launcher.startedMs,
+    own: own.has(launcher.pid),
+    launcher
+  };
+}
+function teamsOf3(folders) {
+  return [...new Set(folders.flatMap((folder) => folder.teams))].sort();
+}
+function runsAChild(pid, startedMs, listed6) {
+  return listed6.some((entry) => entry.info.parentPid === pid && entry.info.pid !== pid && !CONSOLE_HOST.test(entry.info.name) && !(startedMs !== void 0 && entry.startedMs !== void 0 && entry.startedMs < startedMs));
+}
+function dispatcherStand(pid, startedMs, input) {
+  const holding = input.folders.filter((folder) => folder.holders.has(pid));
+  if (holding.length > 0) {
+    return { owner: { kind: "teams", teams: teamsOf3(holding) }, state: "holds", reason: "it holds a step: a newer dispatcher adopts its waiting steps, so it is never stopped" };
+  }
+  const naming2 = input.folders.filter((folder) => folder.named.has(pid));
+  if (naming2.length > 0) {
+    return { owner: { kind: "teams", teams: teamsOf3(naming2) }, state: "live", reason: "its detached folder names it" };
+  }
+  if (input.own.has(pid)) {
+    return { owner: { kind: "none" }, state: "live", reason: "this command runs under it" };
+  }
+  if (runsAChild(pid, startedMs, input.listed)) {
+    return { owner: { kind: "none" }, state: "holds", reason: "a process it started still runs, so it is never stopped" };
+  }
+  if (startedMs !== void 0 && input.nowMs - startedMs < DISPATCHER_SETTLE_MS) {
+    return { owner: { kind: "none" }, state: "live", reason: "it started under 30 s ago, before its record" };
+  }
+  if (input.unread.length > 0) {
+    return { owner: { kind: "none" }, state: "live", reason: `the folder of ${input.unread.join(", ")} could not be read, as its config did not load` };
+  }
+  return { owner: { kind: "none" }, state: "stale", reason: "no team's detached folder names it" };
+}
+function cleanupCensus(input) {
+  const launchers = launcherCensus(input.listed, input.own).launchers.map((launcher) => launcherRow(launcher, input.own));
+  const dispatchers = input.listed.filter((entry) => isDispatcherLine(entry.info.commandLine)).map((entry) => ({
+    pid: entry.info.pid,
+    kind: "dispatcher",
+    ...dispatcherStand(entry.info.pid, entry.startedMs, input),
+    startedMs: entry.startedMs,
+    own: input.own.has(entry.info.pid)
+  }));
+  return [...launchers, ...dispatchers];
+}
+function scopeOf2(caller, team2, config, tree) {
+  if (config.roles.lead === caller) {
+    return { kind: "tree", teams: /* @__PURE__ */ new Set([team2, ...tree.descendantsOf(team2)]), unowned: tree.parentOf(team2) === void 0 };
+  }
+  const leads = new LeadTree(config);
+  return { kind: "sessions", team: team2, sessions: /* @__PURE__ */ new Set([caller, ...leads.isLeader(caller) ? leads.groupOf(caller) : []]) };
+}
+function inScope3(row, scope) {
+  const { owner } = row;
+  if (scope.kind === "sessions") {
+    return row.kind === "launcher" && owner.kind === "session" && owner.team === scope.team && scope.sessions.has(owner.session);
+  }
+  switch (owner.kind) {
+    case "session":
+      return scope.teams.has(owner.team);
+    case "teams":
+      return owner.teams.some((team2) => scope.teams.has(team2));
+    case "none":
+      return scope.unowned;
+  }
+}
+function ownerText(owner) {
+  switch (owner.kind) {
+    case "session":
+      return `${owner.team}/${owner.session}`;
+    case "teams":
+      return owner.teams.join(",");
+    case "none":
+      return "(no team)";
+  }
+}
+var DISPATCHER_SETTLE_MS, ORPHAN_TEXT, CONSOLE_HOST;
+var init_cleanup_census = __esm({
+  "plugins/teamrig/dist/cli/commands/cleanup-census.js"() {
+    "use strict";
+    init_lead_tree();
+    init_launcher_census();
+    init_queue_dispatch();
+    DISPATCHER_SETTLE_MS = 3e4;
+    ORPHAN_TEXT = {
+      "starter-gone": "its terminal has ended",
+      "starter-reused": "its terminal has ended and a later process holds its id"
+    };
+    CONSOLE_HOST = /^conhost\.exe$/i;
+  }
+});
+
 // plugins/teamrig/dist/cli/commands/cleanup.js
 var cleanup_exports = {};
 __export(cleanup_exports, {
-  cleanupLaunchers: () => cleanupLaunchers,
-  launcherLine: () => launcherLine
+  censusLine: () => censusLine,
+  cleanup: () => cleanup
 });
-function launcherLine(launcher, zone) {
-  const started2 = launcher.startedMs === void 0 ? "start unknown" : `started ${zone.minute(new Date(launcher.startedMs))}`;
-  const starter = `starter ${launcher.parentPid} ${launcher.parentName ?? "(gone)"}`;
-  const who2 = `${launcher.team ?? "?"}/${launcher.session}`;
-  return launcher.orphaned === void 0 ? `LIVE pid ${launcher.pid} ${who2}, ${started2}, ${starter}` : `ORPHANED pid ${launcher.pid} ${who2}, ${started2}, ${starter}: ${REASON_TEXT[launcher.orphaned]}`;
+import { join as join186, resolve as resolve36 } from "node:path";
+function censusLine(row, zone, yours) {
+  const started2 = row.startedMs === void 0 ? "start unknown" : `started ${zone.minute(new Date(row.startedMs))}`;
+  return `${STATE_WORD3[row.state]} ${row.kind} pid ${row.pid} ${ownerText(row.owner)}, ${started2}: ${row.reason}${yours ? "" : " (not yours)"}`;
 }
-function endLine2(launcher, outcome2) {
+function stopLine(row, outcome2) {
+  const who2 = `pid ${row.pid} ${ownerText(row.owner)} ${row.kind}`;
   switch (outcome2.kind) {
     case "ended":
-      return `ENDED pid ${launcher.pid} ${launcher.session} and the processes it started`;
+      return `ENDED ${who2} and the processes it started`;
     case "gone":
-      return `GONE pid ${launcher.pid} ${launcher.session}: it had ended already`;
+      return `GONE ${who2}: it had ended already`;
     case "failed":
-      return `FAILED pid ${launcher.pid} ${launcher.session}: ${outcome2.error}`;
+      return `FAILED ${who2}: ${outcome2.error}`;
+    case "kept":
+      return `KEPT ${who2}: ${outcome2.why}`;
   }
 }
-async function endOrphan(runtime, launcher) {
+async function namedPid(runtime, dir, name) {
+  const text3 = await runtime.files.read(join186(dir, name));
+  return text3 === void 0 ? void 0 : parseDispatcher(text3)?.pid;
+}
+async function stepHolders(runtime, dir) {
+  const holders2 = /* @__PURE__ */ new Set();
+  for (const name of await runtime.files.list(dir)) {
+    if (name.endsWith(RUN_RECORD_SUFFIX)) {
+      const text3 = await runtime.files.read(join186(dir, name));
+      const record = text3 === void 0 ? void 0 : parseRunRecord(text3);
+      if (record !== void 0) {
+        holders2.add(record.pid);
+      }
+    }
+  }
+  for (const { claim: claim2 } of await listClaims(runtime.files, claimsDirOf(dir))) {
+    holders2.add(claim2.pid);
+  }
+  return holders2;
+}
+async function foldersOf4(runtime, loaded) {
+  const shared = /* @__PURE__ */ new Map();
+  for (const [team2, { kit: kit2, config }] of loaded.teams) {
+    const dir = detachedDirOf(config.delivery, kit2.paths);
+    const place = shared.get(resolve36(dir)) ?? { dir, teams: [] };
+    place.teams.push(team2);
+    shared.set(resolve36(dir), place);
+  }
+  const facts = [];
+  for (const { dir, teams } of shared.values()) {
+    const named5 = [await namedPid(runtime, dir, DISPATCHER_RECORD), await namedPid(runtime, dir, DISPATCHER_NEXT)].filter((pid) => pid !== void 0);
+    facts.push({ dir, teams, named: new Set(named5), holders: await stepHolders(runtime, dir) });
+  }
+  return facts;
+}
+function startChanged(row, listed6) {
+  return row.startedMs === void 0 || listed6.find((entry) => entry.info.pid === row.pid)?.startedMs === row.startedMs ? void 0 : { kind: "gone" };
+}
+async function launcherChanged(runtime, launcher) {
   const now = await runtime.sessionProcesses.describe(launcher.pid);
-  if (now === void 0 || now.parentPid !== launcher.parentPid || launchOf2(now.name, now.commandLine)?.session !== launcher.session) {
+  const same = now !== void 0 && now.parentPid === launcher.parentPid && launchOf2(now.name, now.commandLine)?.session === launcher.session;
+  return same ? void 0 : { kind: "gone" };
+}
+async function dispatcherChanged(runtime, loaded, row, own, listed6) {
+  const now = await runtime.sessionProcesses.describe(row.pid);
+  if (now === void 0 || !isDispatcherLine(now.commandLine)) {
     return { kind: "gone" };
   }
-  if (launcher.startedMs !== void 0) {
-    const listed6 = await runtime.sessionProcesses.list();
-    if (listed6 === void 0) {
-      return { kind: "failed", error: "its start could not be re-read, so it was left running" };
-    }
-    if (listed6.find((entry) => entry.info.pid === launcher.pid)?.startedMs !== launcher.startedMs) {
-      return { kind: "gone" };
-    }
-  }
-  return runtime.sessionProcesses.end(launcher.pid, "force");
+  const stand = dispatcherStand(row.pid, row.startedMs, { listed: listed6, own, folders: await foldersOf4(runtime, loaded), unread: [...loaded.leftOut.keys()], nowMs: runtime.clock.now() });
+  return stand.state === "holds" || row.state === "stale" && stand.state !== "stale" ? { kind: "kept", why: stand.reason } : void 0;
 }
-async function cleanupLaunchers(args, runtime) {
+async function stop2(runtime, loaded, row, own) {
+  const listed6 = await runtime.sessionProcesses.list();
+  if (listed6 === void 0) {
+    return { kind: "failed", error: "the processes could not be listed again, so it was left running" };
+  }
+  const changed2 = row.launcher === void 0 ? await dispatcherChanged(runtime, loaded, row, own, listed6) : await launcherChanged(runtime, row.launcher);
+  return changed2 ?? startChanged(row, listed6) ?? await runtime.sessionProcesses.end(row.pid, "force");
+}
+function pidOf(args) {
+  const text3 = args.flags.get("pid");
+  if (text3 === void 0) {
+    return void 0;
+  }
+  const pid = Number(text3);
+  if (!Number.isSafeInteger(pid) || pid <= 0) {
+    throw new UsageError(`--pid "${text3}" is not a process id`);
+  }
+  return pid;
+}
+function refusalOf7(row, yours) {
+  if (row.own) {
+    return `pid ${row.pid} runs this very command`;
+  }
+  if (row.state === "holds") {
+    return `pid ${row.pid}: ${row.reason}`;
+  }
+  return yours ? void 0 : `pid ${row.pid} is ${ownerText(row.owner)}'s, not in your scope`;
+}
+function finish(runtime, outcomes) {
+  for (const [row, outcome2] of outcomes) {
+    runtime.out.stdout(stopLine(row, outcome2));
+  }
+  return outcomes.some(([, outcome2]) => outcome2.kind === "failed") ? EXIT.failed : EXIT.ok;
+}
+async function cleanup(args, runtime) {
   noPositionals(args);
+  const named5 = callerOf(args.flags, runtime.env);
+  const pid = pidOf(args);
+  const kit2 = await openTeamKit(runtime);
+  const config = requireConfig(kit2, runtime, "read");
+  const caller = sessionIdOf4(await rosterOf(runtime, kit2, config), named5);
+  const loaded = await loadTree(runtime);
+  const scope = scopeOf2(caller, kit2.paths.team, config, loaded.tree);
   const listed6 = await runtime.sessionProcesses.list();
   if (listed6 === void 0) {
     runtime.out.stderr("FAILED the host's processes could not be listed, so nothing was read or ended");
     return EXIT.failed;
   }
   const own = new Set(lineageOf(runtime.pid, listed6).map((info) => info.pid));
-  const census = launcherCensus(listed6, own);
+  const rows = cleanupCensus({ listed: listed6, own, folders: await foldersOf4(runtime, loaded), unread: [...loaded.leftOut.keys()], nowMs: runtime.clock.now() });
+  const yours = (row) => inScope3(row, scope);
   const zone = TimeZone.of(runtime.timeZone) ?? TimeZone.UTC;
-  for (const launcher of census.launchers) {
-    runtime.out.stdout(launcherLine(launcher, zone));
+  for (const row of rows) {
+    runtime.out.stdout(censusLine(row, zone, yours(row)));
   }
-  runtime.out.stdout(`${census.launchers.length} launcher(s), ${census.orphaned} orphaned`);
-  const orphans = census.launchers.filter((launcher) => launcher.orphaned !== void 0);
+  const stale = rows.filter((row) => row.state === "stale" && !row.own);
+  const toStop = stale.filter(yours);
+  runtime.out.stdout(`${rows.length} teamrig process(es), ${stale.length} stale, ${toStop.length} of them yours to stop`);
+  if (pid !== void 0) {
+    const row = rows.find((candidate2) => candidate2.pid === pid);
+    if (row === void 0) {
+      throw new RefusedError(`pid ${pid} is no teamrig launcher or dispatcher of this host`);
+    }
+    const refusal2 = refusalOf7(row, yours(row));
+    if (refusal2 !== void 0) {
+      throw new RefusedError(refusal2);
+    }
+    return finish(runtime, [[row, await stop2(runtime, loaded, row, own)]]);
+  }
   if (!args.switches.has("yes")) {
-    if (orphans.length > 0) {
-      runtime.out.stdout(`DRY RUN ended nothing; run it again with --yes to end the ${orphans.length} orphaned`);
+    if (toStop.length > 0) {
+      runtime.out.stdout(`DRY RUN ended nothing; run it again with --yes to end the ${toStop.length} stale`);
     }
     return EXIT.ok;
   }
-  let failed8 = false;
-  for (const launcher of orphans) {
-    const outcome2 = await endOrphan(runtime, launcher);
-    failed8 ||= outcome2.kind === "failed";
-    runtime.out.stdout(endLine2(launcher, outcome2));
+  const outcomes = [];
+  for (const row of toStop) {
+    outcomes.push([row, await stop2(runtime, loaded, row, own)]);
   }
-  return failed8 ? EXIT.failed : EXIT.ok;
+  return finish(runtime, outcomes);
 }
-var REASON_TEXT;
+var STATE_WORD3;
 var init_cleanup = __esm({
   "plugins/teamrig/dist/cli/commands/cleanup.js"() {
     "use strict";
     init_zone();
+    init_claims2();
+    init_detached_runs();
+    init_places();
     init_launcher_census();
     init_session_processes();
     init_args();
+    init_inputs();
+    init_kit();
     init_runtime();
-    REASON_TEXT = { "starter-gone": "its terminal has ended", "starter-reused": "its terminal has ended and a later process holds its id" };
+    init_tree3();
+    init_cleanup_census();
+    init_queue_dispatch();
+    STATE_WORD3 = { live: "LIVE", stale: "STALE", holds: "HOLDS" };
   }
 });
 
@@ -162236,7 +162934,7 @@ __export(exec_exports, {
   run: () => run2,
   status: () => status2
 });
-import { resolve as resolve36 } from "node:path";
+import { resolve as resolve37 } from "node:path";
 function refuseForeignLaunch(runtime) {
   const refusal2 = nodeLaunchRefusal(runtime.self.execArgv, runtime.env, runtime.platform);
   if (refusal2 !== void 0) {
@@ -162397,7 +163095,7 @@ async function programOf9(field2, argv, team2, node) {
 }
 async function request(args, runtime) {
   noPositionals(args);
-  const path = resolve36(runtime.cwd, requiredFlag(args.flags, "file"));
+  const path = resolve37(runtime.cwd, requiredFlag(args.flags, "file"));
   const team2 = await openExec(runtime, "write");
   const requester = await actorOf(args, runtime, team2);
   const parsed15 = parseDraft(await requestFileJson(runtime, path), team2.scanner);
@@ -162802,7 +163500,7 @@ var refs_exports = {};
 __export(refs_exports, {
   apply: () => apply5
 });
-import { resolve as resolve37 } from "node:path";
+import { resolve as resolve38 } from "node:path";
 async function refChangesAt(runtime, path) {
   const text3 = await runtime.files.read(path);
   if (text3 === void 0) {
@@ -162842,7 +163540,7 @@ async function writeRows(runtime, team2, by, rows) {
   return { updated, refused: refused19 };
 }
 async function apply5(args, runtime) {
-  const path = resolve37(runtime.cwd, onePositional(args, "file"));
+  const path = resolve38(runtime.cwd, onePositional(args, "file"));
   const caller = callerOf(args.flags, runtime.env);
   const team2 = await openTeam(runtime, "write");
   const by = sessionIdOf4(team2.roster, caller);
@@ -163129,7 +163827,7 @@ __export(sweep_exports, {
   apply: () => apply6,
   sweep: () => sweep2
 });
-import { resolve as resolve38 } from "node:path";
+import { resolve as resolve39 } from "node:path";
 function activeTasks(team2) {
   return [...team2.snapshot.state.tasks.values()].filter((task) => ACTIVE_STATUSES.includes(task.status));
 }
@@ -163174,7 +163872,7 @@ async function sweep2(args, runtime) {
     countLines3(rows).forEach((line) => runtime.out.stderr(line));
     return EXIT.ok;
   }
-  const path = resolve38(runtime.cwd, out);
+  const path = resolve39(runtime.cwd, out);
   await runtime.files.write(path, formatSweepRows(rows));
   countLines3(rows).forEach((line) => runtime.out.stdout(line));
   runtime.out.stdout(`WROTE ${String(rows.length)} row(s) to ${path}: set confirm to yes on the rows you agree with, then teamrig sweep apply`);
@@ -163241,7 +163939,7 @@ async function writeRow(runtime, writer, plan2) {
   return plan2;
 }
 async function apply6(args, runtime) {
-  const path = resolve38(runtime.cwd, onePositional(args, "file"));
+  const path = resolve39(runtime.cwd, onePositional(args, "file"));
   const caller = callerOf(args.flags, runtime.env);
   const rows = await sweepRowsAt(runtime, path);
   const { team: home } = await findTeam(runtime);
@@ -163361,7 +164059,7 @@ __export(setup_backup_exports, {
   backup: () => backup,
   restore: () => restore
 });
-import { join as join186 } from "node:path";
+import { join as join187 } from "node:path";
 function portsOf2(runtime) {
   return { files: runtime.files, probe: runtime.probe, bytes: runtime.fileBytes };
 }
@@ -163454,7 +164152,7 @@ async function restore(args, runtime) {
   if (!STAMP.test(stamp)) {
     throw new UsageError(`"${stamp}" is not a backup stamp such as 20261025T120000Z; setup restore lists them`);
   }
-  const dir = join186(root, stamp);
+  const dir = join187(root, stamp);
   const read6 = await readManifest3(runtime.files, dir, setupHostOf(runtime));
   if (read6.kind === "missing") {
     throw new Error(`no setup backup ${stamp} in ${root}; setup restore lists them`);
@@ -163825,7 +164523,7 @@ var init_install_automode = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/install-git-hooks.js
-import { join as join187 } from "node:path";
+import { join as join188 } from "node:path";
 async function gitHooksStep(runtime, write2) {
   runtime.out.stdout("STEP git hooks");
   const team2 = await installTeam(runtime);
@@ -163872,7 +164570,7 @@ async function repoOutcome(runtime, repo, hookLines, write2) {
   const outcome2 = { lines: [], failed: false };
   try {
     for (const [hook, lines4] of byHook(hookLines)) {
-      const scriptOutcome = await scriptLines(runtime, name, join187(place.dir, hook), lines4, write2);
+      const scriptOutcome = await scriptLines(runtime, name, join188(place.dir, hook), lines4, write2);
       outcome2.lines.push(...scriptOutcome.lines);
       outcome2.failed ||= scriptOutcome.failed;
     }
@@ -164944,7 +165642,7 @@ var init_read_sessions = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/read-plan.js
-import { join as join188 } from "node:path";
+import { join as join189 } from "node:path";
 function planSource(scope) {
   const { runtime, kit: kit2, config } = scope;
   const team2 = kit2.paths.team;
@@ -165028,12 +165726,12 @@ async function foldersStampsOf(runtime, folders) {
   return stamps;
 }
 async function weekStampsOf(runtime, folder) {
-  const summary = await runtime.files.stamp(join188(folder, WEEK_SUMMARY_FILE)) ?? null;
+  const summary = await runtime.files.stamp(join189(folder, WEEK_SUMMARY_FILE)) ?? null;
   return summary === null ? folderStampsOf(runtime, folder) : [WEEK_SUMMARY_FILE, summary];
 }
 async function folderStampsOf(runtime, folder) {
   const names2 = (await runtime.files.list(folder)).sort();
-  return [names2.join(","), ...await stampsOf2(runtime, names2.map((name) => join188(folder, name)))];
+  return [names2.join(","), ...await stampsOf2(runtime, names2.map((name) => join189(folder, name)))];
 }
 var init_read_plan = __esm({
   "plugins/teamrig/dist/cli/commands/read-plan.js"() {
@@ -165383,7 +166081,7 @@ var init_read_replies = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/read-usage.js
-import { join as join189 } from "node:path";
+import { join as join190 } from "node:path";
 function usageSource(scope) {
   const { runtime, kit: kit2, config, roster, range: range2, owner } = scope;
   const now = runtime.clock.now();
@@ -165395,7 +166093,7 @@ function usageSource(scope) {
       const read6 = await days2();
       const first = read6[0] ?? "";
       const before = Array.from({ length: read6.length }, (_, index) => new Date(Date.parse(first) - (read6.length - index) * MS_PER_DAY3).toISOString().slice(0, 10));
-      const files2 = [...before, ...read6].map((day) => join189(kit2.paths.rollup, rollupFileName(day)));
+      const files2 = [...before, ...read6].map((day) => join190(kit2.paths.rollup, rollupFileName(day)));
       return {
         document: "usage",
         args: [
@@ -165841,7 +166539,7 @@ async function sourcesOf2(request2, runtime, reach = "session") {
   if (typeof own !== "string") {
     return { team: null, sources: own, warnings: [], scopeMoved: (files2) => inputs.moved(files2) };
   }
-  const scope = await scopeOf2(request2, runtime, scopeRuntime, own);
+  const scope = await scopeOf3(request2, runtime, scopeRuntime, own);
   return {
     team: scope.kit.paths.team,
     sources: new Map(request2.documents.map((name) => [name, SOURCES3[name](scope)])),
@@ -165883,7 +166581,7 @@ async function publishedSourcesOf(flags, runtime) {
     unless: /* @__PURE__ */ new Map(),
     speaks: void 0
   };
-  const scope = await scopeOf2(request2, runtime, scopeRuntime, own);
+  const scope = await scopeOf3(request2, runtime, scopeRuntime, own);
   return {
     paths: scope.kit.paths,
     documents: new Map(PUBLISHED_DOCUMENTS.map((name) => [name, SOURCES3[name](scope)])),
@@ -165892,7 +166590,7 @@ async function publishedSourcesOf(flags, runtime) {
     scopeMoved: (files2) => inputs.moved(files2)
   };
 }
-async function scopeOf2(request2, runtime, scopeRuntime, own) {
+async function scopeOf3(request2, runtime, scopeRuntime, own) {
   const tree = once(() => loadTree(scopeRuntime));
   const team2 = request2.team ?? own;
   if (team2 !== own && !(await tree()).tree.ancestorsOf(own).includes(team2)) {
@@ -166239,7 +166937,7 @@ var init_view2 = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/events-publish.js
-import { join as join190 } from "node:path";
+import { join as join191 } from "node:path";
 function isDue2(held3, revision, now) {
   return held3.revision !== revision || held3.validUntil !== null && now >= held3.validUntil;
 }
@@ -166348,7 +167046,7 @@ var init_events_publish = __esm({
       }
       /** Removes the index while it is still this publisher's, then the lock, so tabs fall back to their own reads. */
       async close() {
-        const index = join190(this.sources.paths.published, PUBLISHED_INDEX);
+        const index = join191(this.sources.paths.published, PUBLISHED_INDEX);
         const text3 = await this.runtime.files.read(index);
         if (text3 !== void 0 && publisherPidOf(text3) === this.runtime.pid) {
           await this.runtime.files.remove(index);
@@ -166363,7 +167061,7 @@ var init_events_publish = __esm({
             continue;
           }
           const body = answerOf5(document, held3.revision, [...held3.baseProblems, retryProblem], held3.body);
-          await this.runtime.files.write(join190(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}
+          await this.runtime.files.write(join191(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}
 `);
           this.published.set(document, { ...held3, builtAt: now, retryProblem });
           updated = true;
@@ -166389,7 +167087,7 @@ var init_events_publish = __esm({
         const answer9 = await source.build();
         const baseProblems = [...this.sources.warnings, ...answer9.problems];
         const body = answerOf5(document, revision, baseProblems, answer9.body);
-        await this.runtime.files.write(join190(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}
+        await this.runtime.files.write(join191(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}
 `);
         this.published.set(document, { revision, builtAt: now, validUntil: validUntilOf2(answer9.body), body: answer9.body, baseProblems, retryProblem: void 0 });
         return true;
@@ -166402,7 +167100,7 @@ var init_events_publish = __esm({
           documents: [...this.published].map(([document, { revision, builtAt }]) => ({ document, revision, at: new Date(builtAt).toISOString() })),
           inbox: this.inbox
         };
-        await this.runtime.files.write(join190(this.sources.paths.published, PUBLISHED_INDEX), `${JSON.stringify(index)}
+        await this.runtime.files.write(join191(this.sources.paths.published, PUBLISHED_INDEX), `${JSON.stringify(index)}
 `);
         this.indexAt = now;
       }
@@ -167408,7 +168106,7 @@ __export(serve_exports, {
   HOOK_ROUTE_NAMES: () => HOOK_ROUTE_NAMES,
   serve: () => serve
 });
-import { join as join191, posix as posix63, win32 as win3266 } from "node:path";
+import { join as join192, posix as posix63, win32 as win3266 } from "node:path";
 async function serve(args, runtime) {
   const [extra2] = args.positionals;
   if (extra2 !== void 0) {
@@ -167423,7 +168121,7 @@ async function serve(args, runtime) {
     return EXIT.refused;
   }
   const ports = await runtime.serve();
-  const store = ports.recordAt(join191(kitHome, SERVE_RECORD));
+  const store = ports.recordAt(join192(kitHome, SERVE_RECORD));
   const reused = await reusableService(store, {
     alive: (pid) => runtime.sessionProcesses.alive(pid),
     askProof: (port2, nonce) => ports.askProof(port2, nonce),
@@ -167468,7 +168166,7 @@ async function serve(args, runtime) {
     return EXIT.refused;
   }
   port = listening.port;
-  const hookKeyStore = ports.recordAt(join191(kitHome, SERVE_HOOK_KEY));
+  const hookKeyStore = ports.recordAt(join192(kitHome, SERVE_HOOK_KEY));
   const onSignal = stopOnSignal(runtime.signals, runtime.platform);
   try {
     await hookKeyStore.writePrivate(hookKeyFileText({ key: hookKey, env: envList }));
@@ -167486,12 +168184,12 @@ async function serve(args, runtime) {
     await removeKeyIfOwn(hookKeyStore, hookKey);
   }
 }
-async function served(runtime, kitHome, stop2) {
+async function served(runtime, kitHome, stop3) {
   const current = new CurrentVersionReader(runtime.files, kitHome);
   const atStart = await current.version();
-  while (!stop2.aborted) {
+  while (!stop3.aborted) {
     await runtime.sleep(EVENTS_PASS_MS);
-    if (stop2.aborted) {
+    if (stop3.aborted) {
       break;
     }
     const now = await current.version();
@@ -168287,7 +168985,7 @@ var init_run3 = __esm({
       sessions: { effect: "read", flags: ["project"], switches: ["pass"], load: async () => (await sessionsCommands()).sessions },
       hold: { effect: "write", flags: ["session", "until", "reason"], switches: ["end"], load: async () => (await holdCommands()).hold },
       close: { effect: "write", flags: ["session", "project"], switches: ["yes"], load: async () => (await closeCommands()).close },
-      "cleanup launchers": { effect: "write", flags: [], switches: ["yes"], load: async () => (await cleanupCommands()).cleanupLaunchers },
+      cleanup: { effect: "write", flags: ["session", "pid"], switches: ["yes"], load: async () => (await cleanupCommands()).cleanup },
       rename: { effect: "write", flags: ["session"], load: async () => (await teamCommands()).rename },
       hire: {
         effect: "write",
@@ -169170,9 +169868,12 @@ var init_run3 = __esm({
       refresh is ready: its reopen starts fresh on its handover and takes them), in a turn, at a tool call or waiting on a decision it put to the
       person, running background work or shells, or too big or old to resume with no refresh ready;
       without --yes it shows the close and ends nothing
-  cleanup launchers [--yes]    lists each teamrig launch process on this host (a tab's root, which runs
-      its AI CLI) and which lost their tab: the terminal that started it has ended; without --yes
-      it ends nothing, with --yes it ends each orphaned one and what it started, never its own tab's
+  cleanup [--yes] [--pid <n>]  lists each teamrig process on this host: each launch (a tab's root, which
+      runs its AI CLI; stale once its terminal ended) and each queue dispatcher (stale once no team's
+      detached folder names it), whose it is and which are yours to stop: a lead's whole team and the
+      teams below, a sub-lead's group, else your own; without --yes it ends nothing, --yes ends each
+      stale one of yours, --pid ends that one of yours even when live; a dispatcher holding a step
+      and its own tab are never ended
   rename <id|name> <new-name>  records a session's new name; its old names keep finding it
       (the session itself or the lead); then prints the follow-up steps under the new name
   hire <id> --scope "<its job>" --reason "<why>" [--name <name>] [--model <model>] [--effort <level>]
@@ -169374,7 +170075,7 @@ var init_run3 = __esm({
       owner's approval also needs the owner's signed approve of that head or one it carries to;
       --check prints what it would do and writes nothing
   pr merge <owner/name#n> --head <sha> [--check]   lands that pull request with the same gates, also
-      refused while it conflicts, is queued already or its head's checks have not all passed: into its
+      refused while it conflicts, is queued already or its head's own checks have not all passed: into its
       merge queue where the repository has one, else merged by rebase, both pinned to the head read
   ci rerun <owner/name> --run <id>   starts the failed jobs of one CI run of one of the team's
       repositories again, with the token saved for its owner (which needs Actions Read and write), for a
@@ -169622,7 +170323,7 @@ var init_run3 = __esm({
       the rest carried out
   queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--after T5,T6|none] [--small] [--exclusive] [--light] [--pre-push] [--detach] [--quiet] [--after-run <id>] -- <command ...> | queue --json   runs one queued step
       (a build, a test run, a database script) in its turn under the host lock, so the host runs only what its memory allows, and at
-      below-normal CPU priority (nice 10 on POSIX), which every process it starts inherits, so your
+      below-normal CPU priority (nice 10 on POSIX; a blocker's step at normal), which every process it starts inherits, so your
       terminal and apps win the CPU: waits in line for the lock, kills the step and every process it started after
       delivery.queue.maxRunMinutes (--max-minutes; the time its share is set aside by teamrig step-away does
       not count) and records its start and end in the delivery
@@ -169687,7 +170388,8 @@ var init_run3 = __esm({
       RUNNING when it took its turn first, LEFT when it left the line first, KEPT when an older
       teamrig queued it (its step runs anyway). With neither flag: lists them, REFUSED. No --session:
       $TEAMRIG_SESSION, else the session this AI CLI tab is bound to; REFUSED for another
-      session's steps from a bound tab. Exit 0 each withdrawn or none waits, 1 any RUNNING, LEFT, KEPT
+      session's steps from a bound tab. A shell outside any tab wakes the session with what it
+      withdrew; a session's own withdrawal wakes no one. Exit 0 each withdrawn or none waits, 1 any RUNNING, LEFT, KEPT
   step-away                    run inside a queued step while it only waits on a remote service (a
       merge waiting on its pull request's checks): sets its host share aside, so the ship slot, its
       heavy place and its MB go to the next step in line. AWAY exit 0; KEPT exit 1 for a step holding
@@ -169956,6 +170658,7 @@ async function nodeRuntimeOf(entry, context) {
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     sleep: realSleep,
     idleSleep,
+    every: nodeEvery2,
     releasedUi: RELEASED_UI,
     git: GIT_CLI,
     checkout: HEAD_FILE_CHECKOUT,

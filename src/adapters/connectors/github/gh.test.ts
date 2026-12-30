@@ -72,6 +72,7 @@ import {
   widensSearch,
   isIssueUnassign,
   isJobLogRead,
+  isJobRead,
   isLabelAdd,
   isFileLabelCreate,
   isLabelCreate,
@@ -106,6 +107,7 @@ import {
   isRepoRead,
   repoReadArgs,
   jobLogArgs,
+  jobReadArgs,
   labelCreateArgs,
   LabelFileReads,
   labelFileReadArgs,
@@ -1316,6 +1318,37 @@ describe('isRunRead', () => {
   });
 });
 
+describe('isJobRead', () => {
+  it('takes the read of one job, as jobReadArgs makes it (T8209)', () => {
+    const args = jobReadArgs('acme/web', 40123456789);
+    assert.deepEqual(args, ['api', 'repos/acme/web/actions/jobs/40123456789']);
+    assert.equal(isJobRead(args), true);
+    assert.equal(isAllowedGh(args), true);
+  });
+
+  it("refuses a write, a flag, a job's logs or re-run, a query string, or a job or repository that is not one (T8209)", () => {
+    const READ = jobReadArgs('acme/web', 7);
+    const refused: string[][] = [
+      [...READ, '-X', 'POST'],
+      [...READ, '-f', 'status=completed'],
+      [...READ, '--paginate'],
+      ['api', 'repos/acme/web/actions/jobs'],
+      ['api', 'repos/acme/web/actions/jobs/7/logs'],
+      ['api', 'repos/acme/web/actions/jobs/7/rerun'],
+      ['api', 'repos/acme/web/actions/jobs/7?per_page=1'],
+      ['api', 'repos/acme/web/actions/jobs/07'],
+      ['api', 'repos/acme/web/actions/jobs/0'],
+      ['api', 'repos/acme/../actions/jobs/7'],
+      ['api', '/repos/acme/web/actions/jobs/7'],
+      READ.slice(0, 1),
+    ];
+    for (const args of refused) {
+      assert.equal(isJobRead(args), false, args.join(' '));
+      assert.equal(isAllowedGh(args), false, args.join(' '));
+    }
+  });
+});
+
 describe('isRunRerun', () => {
   it('takes the re-run of the failed jobs of one run, as runRerunArgs makes it', () => {
     const args = runRerunArgs('acme/web', 45027704561);
@@ -1550,8 +1583,27 @@ describe('ghRunnerOver', () => {
     const { run, asked } = recordingProgram();
     const args = openPageArgs({ owner: 'acme', name: 'a;b $(x) "q" | y', after: undefined });
     const result = await ghRunnerOver(run).run({ args, env: { GH_TOKEN: 'a-key' } });
-    assert.deepEqual(asked, [{ program: GH_PROGRAM, args, env: { GH_TOKEN: 'a-key', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } }]);
+    assert.deepEqual(asked, [{ program: GH_PROGRAM, args, env: { GH_TOKEN: 'a-key', GH_HOST: 'github.com', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } }]);
     assert.equal(result, RAN);
+  });
+
+  it('drops what would send a run to another host, account or settings folder, in any case, pins github.com and keeps the rest', async () => {
+    const { run, asked } = recordingProgram();
+    const env = {
+      PATH: '/bin',
+      HTTPS_PROXY: 'http://proxy.example.test',
+      GH_TOKEN: 'a-key',
+      GH_HOST: 'git.example.test',
+      gh_enterprise_token: 'e1',
+      GITHUB_ENTERPRISE_TOKEN: 'e2',
+      GitHub_Token: 'other',
+      GH_CONFIG_DIR: '/session/gh',
+    };
+    await ghRunnerOver(run).run({ args: READ, env });
+    assert.deepEqual(
+      asked.map((request) => request.env),
+      [{ PATH: '/bin', HTTPS_PROXY: 'http://proxy.example.test', GH_TOKEN: 'a-key', GH_HOST: 'github.com', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' }],
+    );
   });
 
   it('refuses a command line that is not a page of a shipped query, and never reaches the program runner', async () => {

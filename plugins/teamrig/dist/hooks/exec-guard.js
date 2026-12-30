@@ -9,7 +9,7 @@ import { ghWriteRefusals } from "./gh-write-refusals.js";
 import { publicTextWarnings } from "../public-text/gh-check.js";
 import { heldBack } from "./permission.js";
 import { rawGitHints, rawGitRefusals } from "./raw-routes.js";
-import { changesVariable } from "./variable-change.js";
+import { changesVariable } from "../package-guard/variable-change.js";
 /**
  * The exec guard (T755, spec §7): an agent tab may run a `teamrig exec` review (approve, refuse, escalate) only as
  * itself. The allow line `Bash(teamrig exec *)` lets every exec command through unasked, and the CLI takes the

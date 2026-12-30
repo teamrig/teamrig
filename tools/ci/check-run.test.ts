@@ -67,6 +67,31 @@ describe('a check that never ends (T8191)', () => {
   });
 });
 
+describe('a spec file of synchronous tests (T8296)', () => {
+  const HEAD = `import { it, mock } from 'node:test';
+    const block = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);`;
+
+  it('passes though it runs past the limit, as each finished test counts, while one stuck in a test is ended and named', async () => {
+    await withRoot(async (root) => {
+      writeTextFile(join(root, 'slow.test.mjs'), `${HEAD} for (let n = 1; n <= 12; n += 1) it('case ' + n, () => { block(1000); });`);
+      writeTextFile(join(root, 'stuck.test.mjs'), `${HEAD} it('ends', () => {}); it('never ends', () => { block(Infinity); });`);
+      const run = spawnChecks(root, checkEnv(process.env), limits({ specIdleMs: 10_000 }));
+      const result = await run({ name: 'specs', argv: ['node', '--test'], specs: ['slow.test.mjs', 'stuck.test.mjs'] });
+      assert.deepEqual([result.status, result.stopped], [null, 'stuck.test.mjs printed nothing for 10 s']);
+    });
+  });
+
+  it('goes on when a test ends with its timers still mocked', async () => {
+    await withRoot(async (root) => {
+      const mocked = "it('mocks', () => { mock.timers.enable({ apis: ['setImmediate', 'setTimeout'] }); }); it('goes on', () => {});";
+      writeTextFile(join(root, 'mocked.test.mjs'), `${HEAD} ${mocked}`);
+      const run = spawnChecks(root, checkEnv(process.env), limits({ specIdleMs: 15_000 }));
+      const result = await run({ name: 'specs', argv: ['node', '--test'], specs: ['mocked.test.mjs'] });
+      assert.deepEqual([result.status, result.output], [0, '']);
+    });
+  });
+});
+
 describe('runProgram', () => {
   it('ends a program that prints past the output cap, as it would never fall silent', async () => {
     const args = ['-e', "setInterval(() => process.stdout.write('x'.repeat(1000)), 5)"];

@@ -4,7 +4,9 @@ import { UsageError } from "../args.js";
 import { followWaitsOf, hostLockOf } from "../delivery-ports.js";
 import { lineAdmissionOf } from "../line-admission.js";
 import { openTeamKit, requireConfig, rosterOf, teamZone } from "../kit.js";
+import { identityOf } from "../host.js";
 import { EXIT, RefusedError } from "../runtime.js";
+import { postUrgentLine } from "../urgent-line.js";
 import { tabSessionOf } from "./tab-session.js";
 /**
  * The session whose steps are withdrawn: `--session` or `$TEAMRIG_SESSION`, else the session this Claude Code tab is
@@ -63,10 +65,25 @@ export function withdrawalText(withdrawal, zone) {
     }
 }
 /**
+ * Wakes `session` with the steps withdrawn for it from outside its tab: a shell whose host tells no session id, the
+ * owner's own, given `--session`. A withdrawn detached step's end line wakes no one (detached-run.ts), so without this
+ * the session would wait on a step that never runs. A session that withdrew its own steps read them here: no line.
+ */
+async function tellFromOutside(args, runtime, kit, config, session, purposes) {
+    if (purposes.length === 0 || args.flags.get('session') === undefined || identityOf(runtime).sessionId !== undefined) {
+        return;
+    }
+    const text = `teamrig withdraw, run outside your tab, took these waiting steps of yours out, so none of them runs: ${purposes.join('; ')}`;
+    const problem = await postUrgentLine(runtime, kit, config, { to: session, from: config.register.ownerSource, text });
+    if (problem !== undefined) {
+        runtime.out.stderr(`${session} was not told of the withdrawal: ${problem}`);
+    }
+}
+/**
  * `teamrig withdraw (--what <text> | --all)`: takes this session's steps that wait for the host lock (queue, merge,
  * deploy) out of its line, and those still waiting on the tasks they follow (`--after`, T3461) out of that wait, so a
  * re-ordered or abandoned step leaves it; each stops at its next look and runs nothing.
- * With neither flag it lists them and is refused. Exit 0 when each chosen step was withdrawn or none waits, 1 when
+ * From a shell outside the session's tab it wakes the session with what it withdrew. With neither flag it lists them and is refused. Exit 0 when each chosen step was withdrawn or none waits, 1 when
  * one went first or was queued by an older teamrig, 2 refused.
  */
 export async function withdraw(args, runtime) {
@@ -104,5 +121,7 @@ export async function withdraw(args, runtime) {
     for (const waiter of unfollowed) {
         runtime.out.stdout(`WITHDRAWN ${waiter.purpose}, ${followText(waiter, zone)}: it stops at its next look`);
     }
+    const withdrawn = [...done.filter(({ kind }) => kind === 'withdrawn').map(({ waiter }) => waiter), ...unfollowed];
+    await tellFromOutside(args, runtime, kit, config, session, withdrawn.map(({ purpose }) => purpose));
     return done.every((withdrawal) => withdrawal.kind === 'withdrawn') ? EXIT.ok : EXIT.failed;
 }

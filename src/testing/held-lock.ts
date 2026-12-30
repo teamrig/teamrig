@@ -20,6 +20,11 @@ export function waiterAhead(lockPath: string, arrivedAt: string = '2030-01-08T09
   return [join(`${lockPath}.queue`, name), JSON.stringify(ticket)];
 }
 
+/** {@link otherRuns} with the harness's own process beside it, so a second command sees the first one's ticket as live. */
+export function bothRun(): FakeSessionProcesses {
+  return otherRuns().add({ pid: 4242, parentPid: 1, name: 'node', commandLine: 'node cli.ts queue' });
+}
+
 /** `OTHER` runs, so its lock is live until it expires. */
 export function otherRuns(): FakeSessionProcesses {
   return new FakeSessionProcesses().add({ pid: OTHER, parentPid: 1, name: 'node', commandLine: 'node cli.ts queue' });

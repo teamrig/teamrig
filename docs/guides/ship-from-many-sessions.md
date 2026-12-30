@@ -60,7 +60,9 @@ gone, is taken over by the next step that takes the lock (a step that shares the
 A step runs at below-normal CPU priority (nice 10 on POSIX), and every process it starts inherits it, as do a merge's
 and a deploy's commands and checks: your terminal and apps win the CPU while it runs, and it takes what they leave,
 so a build on a busy host no longer freezes your screen. On Windows, teamrig's own git reads with a time limit run at
-normal priority all the same, so a full CPU does not starve one past its limit and fail a push.
+normal priority all the same, so a full CPU does not starve one past its limit and fail a push. The queued step of a
+`blocker` task runs at normal priority on every system, with the checks its push starts, so the most urgent fix does
+not wait on the CPU the others leave.
 
 Every step, merge and deploy waits in its turn for host memory: it starts only while the host's free memory, less
 what the steps sharing the host and the tabs still loading hold, leaves `delivery.queue.memoryFloorMb` (4096, or an eighth of
@@ -299,7 +301,7 @@ too, so unfreeze it first.
   deploy after `delivery.wait.maxMinutes`, unless its line keeps moving. Neither
   is refused while a step still runs on the host.
 - **A step taken out of line:** `teamrig withdraw` takes a session's steps still waiting for the lock out of the line,
-  so a re-ordered or abandoned step never runs:
+  so a re-ordered or abandoned step never runs, and the session that withdrew it is not woken for it:
 
   ```sh
   teamrig withdraw --session api --what "build api"
