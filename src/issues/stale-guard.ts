@@ -22,7 +22,7 @@ import type {
   IssueSearch,
   IssueTarget,
   IssueTransfers,
-  LabelSpec,
+  LabelPost,
   LinkEnd,
   PostMarks,
   RepoRenames,
@@ -31,10 +31,11 @@ import type {
   WatchMarks,
 } from './host.ts';
 import type { IssueFields } from './fields.ts';
+import { postHash } from '../outside-text/hash.ts';
+import type { PostText } from '../outside-text/post-text.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
 import { targetText } from './host.ts';
 import { markOf, staleCheck, type Seen, type ThreadMark } from './seen.ts';
-import { textHash } from '../core/text-hash.ts';
 import { seenRef } from './seen-store.ts';
 
 /**
@@ -206,12 +207,12 @@ export class StaleGuardTracker implements Tracker {
     return end;
   }
 
-  comment(target: IssueTarget, body: string): Promise<HostEnd> {
+  comment(target: IssueTarget, body: PostText): Promise<HostEnd> {
     return this.guarded(target, () => this.inner.comment(target, body), (mark) => ({ ...mark, comments: mark.comments + 1 }));
   }
 
-  editBody(target: IssueTarget, body: string): Promise<HostEnd> {
-    return this.guarded(target, () => this.inner.editBody(target, body), (mark) => ({ ...mark, bodyHash: textHash(body) }));
+  editBody(target: IssueTarget, body: PostText): Promise<HostEnd> {
+    return this.guarded(target, () => this.inner.editBody(target, body), (mark) => ({ ...mark, bodyHash: postHash(body) }));
   }
 
   close(target: IssueTarget, reason?: CloseReason, duplicateId?: number): Promise<HostEnd> {
@@ -275,7 +276,7 @@ export class StaleGuardTracker implements Tracker {
     return this.inner.labelExists(repo, label);
   }
 
-  createLabel(repo: string, label: LabelSpec): Promise<HostEnd> {
+  createLabel(repo: string, label: LabelPost): Promise<HostEnd> {
     return this.inner.createLabel(repo, label);
   }
 

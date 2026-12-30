@@ -1,18 +1,12 @@
 import { KIT_NAME } from '../core/home.ts';
-import { privateShapeIn } from '../core/private-shapes.ts';
-import type { SecretScanner } from '../core/secrets.ts';
-import { lengthOf, sameText } from '../outside-text/outside-text.ts';
+import { lengthOf } from '../outside-text/outside-text.ts';
+import type { PostGate } from '../outside-text/post-gate.ts';
+import { postLength, postSays, type PostText } from '../outside-text/post-text.ts';
 import { targetText, type Assignees, type CloseReason, type CommentEditable, type Comments, type HostAccess, type IssueStore, type IssueTarget, type LabelFiles, type Labels, type Reopenable, type Transferable } from './host.ts';
-import type { HostLabelFile, LabelNaming, LabelSpec } from './host.ts';
+import type { HostLabelFile, LabelNaming, LabelPost, LabelSpec } from './host.ts';
 import { LABEL_FILE } from './label-file.ts';
+import { labelPost } from './label-post.ts';
 import { areaLabelSpec, MANAGED_LABEL_SPECS, specHeldAs } from './managed-labels.ts';
-import { taskIdIn } from './posted.ts';
-
-/** The longest comment GitHub takes; another host's limit is checked by the host itself. */
-export const MAX_COMMENT = 65_536;
-
-/** The longest label name GitHub takes. */
-export const MAX_LABEL = 50;
 
 /**
  * What to write on one issue or pull request: a comment, a close (with its reason when given), or a comment and then a
@@ -20,7 +14,7 @@ export const MAX_LABEL = 50;
  */
 export interface IssueWrite {
   readonly target: IssueTarget;
-  readonly comment?: string;
+  readonly comment?: PostText;
   readonly close: boolean;
   readonly reason?: CloseReason;
   readonly duplicateOf?: IssueTarget;
@@ -29,7 +23,7 @@ export interface IssueWrite {
 /** The new body (the description) of one issue or pull request. */
 export interface BodyWrite {
   readonly target: IssueTarget;
-  readonly body: string;
+  readonly body: PostText;
 }
 
 /**
@@ -50,7 +44,7 @@ export async function editIssueBody(host: HostAccess & IssueStore, write: BodyWr
     say(`FAILED ${shown}: ${edited.reason}; the body is as it was`);
     return false;
   }
-  say(`EDITED ${shown}: its body is now ${write.body.length} characters`);
+  say(`EDITED ${shown}: its body is now ${postLength(write.body)} characters`);
   return true;
 }
 
@@ -61,7 +55,7 @@ export async function editIssueBody(host: HostAccess & IssueStore, write: BodyWr
 export interface CommentWrite {
   readonly target: IssueTarget;
   readonly comment: string;
-  readonly body: string;
+  readonly body: PostText;
   readonly confirmed: boolean;
 }
 
@@ -109,12 +103,12 @@ export async function editPostedComment(host: HostAccess & Assignees & CommentEd
   if (posted.author.toLowerCase() !== viewer.login.toLowerCase()) {
     return { kind: 'refused', reason: `comment ${id} of ${shown} was written by ${posted.author}, not ${viewer.login} whose access writes: only a comment that access posted is edited` };
   }
-  if (sameText(posted.body, write.body)) {
+  if (postSays(write.body, posted.body)) {
     say(`SAME ${shown}: comment ${id} already says that`);
     return { kind: 'shown' };
   }
   if (!write.confirmed) {
-    say(`DRY RUN ${shown}: comment ${id}, now ${lengthOf(posted.body)} characters, would become ${write.body.length}; rerun with --yes to edit it`);
+    say(`DRY RUN ${shown}: comment ${id}, now ${lengthOf(posted.body)} characters, would become ${postLength(write.body)}; rerun with --yes to edit it`);
     return { kind: 'shown' };
   }
   const edited = await edits.editComment(write.target, id, write.body);
@@ -122,7 +116,7 @@ export async function editPostedComment(host: HostAccess & Assignees & CommentEd
     say(`FAILED ${shown}: ${edited.reason}; comment ${id} is as it was`);
     return { kind: 'failed' };
   }
-  say(`EDITED ${shown}: comment ${id} is now ${write.body.length} characters`);
+  say(`EDITED ${shown}: comment ${id} is now ${postLength(write.body)} characters`);
   return { kind: 'edited' };
 }
 
@@ -135,20 +129,6 @@ export interface LabelWrite {
   readonly areaLabels?: readonly string[];
 }
 
-/** Why `label` is no label name a host takes, or undefined when it is one: holding a control character, empty, padded or too long. */
-export function labelRefusal(label: string): string | undefined {
-  if (/\p{Cc}/u.test(label)) {
-    return `the label ${JSON.stringify(label)} holds a control character`;
-  }
-  if (label.trim() === '') {
-    return 'a label name is empty';
-  }
-  if (label.trim() !== label) {
-    return `the label ${JSON.stringify(label)} starts or ends with a space`;
-  }
-  return label.length > MAX_LABEL ? `the label ${JSON.stringify(label)} is ${label.length} characters, over the ${MAX_LABEL} a label may hold` : undefined;
-}
-
 /** The labels as a line shows them: each quoted, as a label is outside text and may hold a comma or a space. */
 function labelsText(labels: readonly string[]): string {
   return labels.map((label) => JSON.stringify(label)).join(', ');
@@ -158,6 +138,17 @@ function labelsText(labels: readonly string[]): string {
 interface LabelToMake {
   readonly label: LabelSpec;
   readonly source: string;
+}
+
+/** A label to make once the gate has passed it: `post` is what the host is handed, `label` what the lines name. */
+interface CheckedLabel extends LabelToMake {
+  readonly post: LabelPost;
+}
+
+/** `make` with its label as the host takes it, or why `gate` refuses the label. */
+function checkedLabel(make: LabelToMake, gate: PostGate): CheckedLabel | string {
+  const gated = labelPost(make.label, gate);
+  return gated.kind === 'refused' ? gated.reason : { ...make, post: gated.label };
 }
 
 /** Where the specs of a label a repository lacks come from: its label file, read at most once a run, and the team's area labels. */
@@ -200,9 +191,10 @@ async function missingLabel(repo: string, label: string, from: LabelSources, lab
  * teamrig makes, or one its label file or the team's github.areaOwners names (made first), so a typo never makes a
  * new label; the first failure stops it, and a failure after a write says what was done. True when every step was done.
  * The label file is a file of the repository, so it is read through `files`, the code host, which may be another host
- * than the tracker.
+ * than the tracker. A label to make passes `gate` before any write; one the repository has is added and taken off
+ * whatever its name holds.
  */
-export async function labelIssue(host: HostAccess & Labels, files: LabelFiles, write: LabelWrite, say: (line: string) => void): Promise<boolean> {
+export async function labelIssue(host: HostAccess & Labels, files: LabelFiles, gate: PostGate, write: LabelWrite, say: (line: string) => void): Promise<boolean> {
   const shown = targetText(write.target);
   const reach = await host.reach(write.target.repo, 'write');
   if (reach.kind === 'unreachable') {
@@ -210,7 +202,7 @@ export async function labelIssue(host: HostAccess & Labels, files: LabelFiles, w
     return false;
   }
   say(`ACCESS ${reach.access}`);
-  const toMake: LabelToMake[] = [];
+  const toMake: CheckedLabel[] = [];
   let fileRead: Promise<HostLabelFile> | undefined;
   const from: LabelSources = { labelFile: () => (fileRead ??= files.labelFile(write.target.repo)), areaLabels: write.areaLabels ?? [] };
   // Each label goes by the name the tracker holds it under, which every line below says: what the issue will show.
@@ -222,7 +214,8 @@ export async function labelIssue(host: HostAccess & Labels, files: LabelFiles, w
     if (found.kind === 'found') {
       continue;
     }
-    const make = found.kind === 'failed' ? found.reason : await missingLabel(write.target.repo, label, from, labelName);
+    const named = found.kind === 'failed' ? found.reason : await missingLabel(write.target.repo, label, from, labelName);
+    const make = typeof named === 'string' ? named : checkedLabel(named, gate);
     if (typeof make === 'string') {
       say(`FAILED ${shown}: ${make}; nothing was changed`);
       return false;
@@ -235,8 +228,8 @@ export async function labelIssue(host: HostAccess & Labels, files: LabelFiles, w
     say(`FAILED ${shown}: ${reason}${done.length === 0 ? '; nothing was changed' : `; it already ${done.join(', ')}`}`);
     return false;
   };
-  for (const { label, source } of toMake) {
-    const made = await host.createLabel(write.target.repo, label);
+  for (const { label, source, post } of toMake) {
+    const made = await host.createLabel(write.target.repo, post);
     if (made.kind === 'failed') {
       return failed(made.reason);
     }
@@ -261,30 +254,6 @@ export async function labelIssue(host: HostAccess & Labels, files: LabelFiles, w
     done.push(`took off ${JSON.stringify(label)}`);
   }
   return true;
-}
-
-/**
- * Why `text` may not be posted as `subject`, or undefined when it may: it is empty, too long, carries a secret
- * shape or private data (a home folder path, an e-mail address: core/private-shapes.ts), or names a task id (a team's
- * own number, which means nothing on the host: posted.ts). A refusal names the shape, never the text.
- */
-export function postRefusal(subject: string, text: string, scanner: SecretScanner): string | undefined {
-  if (text.trim() === '') {
-    return `${subject} is empty`;
-  }
-  if (text.length > MAX_COMMENT) {
-    return `${subject} is ${text.length} characters, over the ${MAX_COMMENT} a comment may hold`;
-  }
-  const secret = scanner.refusal(subject, text);
-  if (secret !== undefined) {
-    return secret;
-  }
-  const shape = privateShapeIn(text);
-  if (shape !== undefined) {
-    return `${subject} holds private data (${shape.description}): take it out, as a post may be read by anyone`;
-  }
-  const named = taskIdIn(text);
-  return named === undefined ? undefined : `${subject} names the task id ${named}: a task id is the team's own, so nothing posted shows one (name issues by #number)`;
 }
 
 /**
@@ -332,7 +301,7 @@ export async function writeIssue(host: HostAccess & IssueStore & Comments, write
 /** One closed issue or pull request to open again, with a comment posted first when one is given. */
 export interface ReopenWrite {
   readonly target: IssueTarget;
-  readonly comment?: string;
+  readonly comment?: PostText;
 }
 
 /**

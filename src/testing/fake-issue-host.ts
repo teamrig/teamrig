@@ -1,12 +1,14 @@
-import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type CommentReads, type HostPostedComment, type HostThreadComments, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type IssueTransfers, type HostTransfer, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
+import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type CommentReads, type HostPostedComment, type HostThreadComments, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type IssueTransfers, type HostTransfer, type LabelNaming, type ThreadReads, type LabelPost, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
 import type { FieldValue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
 import type { HostIssue, IssueComment, IssueThread, LinkedIssue, ThreadComment } from '../issues/issue.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
+import { openPostText, type PostText } from '../outside-text/post-text.ts';
 import { isInsideAuthor, isOurAuthor } from '../sync/trust.ts';
 import type { HostPost, HostPosts } from '../issues/post.ts';
 import type { HostPull } from '../issues/pull.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
 import type { PullMark, ThreadRead } from '../issues/thread-read.ts';
+import type { WrittenDraft } from './open-post-gate.ts';
 
 /** The login a fake host's access, and FakeGh's token, belong to until a test says otherwise: the account the sync runs as. */
 export const FAKE_VIEWER = 'sync-bot';
@@ -38,9 +40,14 @@ export const BLANK_PULL: PullMark = { head: 'a'.repeat(40), base: 'main', commit
 /** What each use does, as the fake's access line words it. */
 const USE_VERB: Readonly<Record<HostUse, string>> = { read: 'reads', open: 'opens issues', write: 'writes' };
 
+/** `draft` with its title and body as text, for a spec to compare: two checked texts are equal to a deepEqual whatever they say. */
+export function writtenDraft(draft: IssueDraft): WrittenDraft {
+  return { ...draft, title: openPostText(draft.title), body: openPostText(draft.body) };
+}
+
 /** One write a FakeIssueHost took. */
 export type HostCall =
-  | { readonly kind: 'open'; readonly draft: IssueDraft }
+  | { readonly kind: 'open'; readonly draft: WrittenDraft }
   | { readonly kind: 'comment'; readonly target: IssueTarget; readonly body: string }
   | { readonly kind: 'body'; readonly target: IssueTarget; readonly body: string }
   | { readonly kind: 'close'; readonly target: IssueTarget; readonly reason?: CloseReason; readonly duplicateId?: number }
@@ -171,11 +178,12 @@ export class FakeIssueHost implements IssueHost {
       const held = this.postedComments.get(postedKey(target, id));
       return Promise.resolve(held === undefined ? { kind: 'missing' } : { kind: 'read', author: held.author, body: outsideText(held.body) });
     },
-    editComment: (target: IssueTarget, id: string, body: string) => {
-      this.calls.push({ kind: 'comment-edit', target, id, body });
+    editComment: (target: IssueTarget, id: string, body: PostText) => {
+      const text = openPostText(body);
+      this.calls.push({ kind: 'comment-edit', target, id, body: text });
       const held = this.postedComments.get(postedKey(target, id));
       if (this.commentEditEnd.kind === 'done' && held !== undefined) {
-        this.postedComments.set(postedKey(target, id), { ...held, body });
+        this.postedComments.set(postedKey(target, id), { ...held, body: text });
       }
       return Promise.resolve(this.commentEditEnd);
     },
@@ -288,6 +296,7 @@ export class FakeIssueHost implements IssueHost {
     return this;
   }
   private readonly threads = new Map<number, GivenThread>();
+  private readonly changedAfterRead = new Map<number, Partial<GivenThread>>();
   private threadEnd: HostThread | undefined;
   private readonly wholeReads = new Map<number, GivenRead>();
   private wholeEnd: HostThreadRead | undefined;
@@ -648,7 +657,7 @@ export class FakeIssueHost implements IssueHost {
   }
 
   open(draft: IssueDraft): Promise<HostOpen> {
-    this.calls.push({ kind: 'open', draft });
+    this.calls.push({ kind: 'open', draft: writtenDraft(draft) });
     if (this.openFailure !== undefined) {
       return Promise.resolve({ kind: 'failed', reason: this.openFailure });
     }
@@ -656,12 +665,13 @@ export class FakeIssueHost implements IssueHost {
     return Promise.resolve({ kind: 'opened', target: { repo: draft.repo, number: this.opened } });
   }
 
-  comment(target: IssueTarget, body: string): Promise<HostEnd> {
-    this.calls.push({ kind: 'comment', target, body });
+  comment(target: IssueTarget, body: PostText): Promise<HostEnd> {
+    this.calls.push({ kind: 'comment', target, body: openPostText(body) });
     return Promise.resolve(this.took(this.commentEnd, target.number, (read) => ({ ...read, comments: read.comments + 1 })));
   }
 
-  editBody(target: IssueTarget, body: string): Promise<HostEnd> {
+  editBody(target: IssueTarget, post: PostText): Promise<HostEnd> {
+    const body = openPostText(post);
     this.calls.push({ kind: 'body', target, body });
     return Promise.resolve(this.took(this.bodyEnd, target.number, (read) => ({ ...read, body })));
   }
@@ -760,9 +770,21 @@ export class FakeIssueHost implements IssueHost {
     return end;
   }
 
+  /** The next read of `number` gives what it holds now, every later one that with `change`: someone edits it in between. */
+  changesAfterRead(number: number, change: Partial<GivenThread>): this {
+    this.changedAfterRead.set(number, change);
+    return this;
+  }
+
   /** The thread a test gave the number, else an open issue with no labels, assignees or body. */
   thread(target: IssueTarget): Promise<HostThread> {
-    return Promise.resolve(this.threadEnd ?? { kind: 'read', thread: heldThread(this.threads.get(target.number) ?? BLANK_THREAD) });
+    const held = this.threads.get(target.number) ?? BLANK_THREAD;
+    const change = this.changedAfterRead.get(target.number);
+    if (change !== undefined) {
+      this.changedAfterRead.delete(target.number);
+      this.threads.set(target.number, { ...held, ...change });
+    }
+    return Promise.resolve(this.threadEnd ?? { kind: 'read', thread: heldThread(held) });
   }
 
   labelName(label: string): string {
@@ -782,7 +804,8 @@ export class FakeIssueHost implements IssueHost {
   }
 
   /** Records the make; once it is done, every repository has the label. */
-  createLabel(repo: string, label: LabelSpec): Promise<HostEnd> {
+  createLabel(repo: string, post: LabelPost): Promise<HostEnd> {
+    const label: LabelSpec = { name: openPostText(post.name), color: post.color, description: openPostText(post.description) };
     this.calls.push({ kind: 'label-create', repo, label });
     if (this.labelCreateEnd.kind === 'done') {
       this.labels.add(label.name);

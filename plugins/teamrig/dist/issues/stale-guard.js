@@ -1,6 +1,6 @@
+import { postHash } from "../outside-text/hash.js";
 import { targetText } from "./host.js";
 import { markOf, staleCheck } from "./seen.js";
-import { textHash } from "../core/text-hash.js";
 import { seenRef } from "./seen-store.js";
 /**
  * The stale-write gate (T3211, an owner order): a tracker whose every write on a thread first checks that the thread
@@ -158,7 +158,7 @@ export class StaleGuardTracker {
         return this.guarded(target, () => this.inner.comment(target, body), (mark) => ({ ...mark, comments: mark.comments + 1 }));
     }
     editBody(target, body) {
-        return this.guarded(target, () => this.inner.editBody(target, body), (mark) => ({ ...mark, bodyHash: textHash(body) }));
+        return this.guarded(target, () => this.inner.editBody(target, body), (mark) => ({ ...mark, bodyHash: postHash(body) }));
     }
     close(target, reason, duplicateId) {
         return this.guarded(target, () => this.inner.close(target, reason, duplicateId), (mark) => ({ ...mark, state: 'closed' }));

@@ -9,9 +9,10 @@
  * outsider wrote in an issue, its title, body, comment text and author name, is an `OutsideText` an adapter makes with
  * `outsideText`, in place of a string. 4.0.0 broke: so is what one wrote on the code host, a pull request's title and
  * branch name, a failed job's name, step and log, a post's text, a commit's subject and patch and an advisory's summary,
- * and what a chat reply says.
+ * and what a chat reply says. 5.0.0 broke: what an adapter writes on an issue, a label's name and description, a comment,
+ * a body and a new issue's title, is a `PostText` only the gate makes and the plugin API opens, in place of a string.
  */
-export const API_VERSION = '4.0.0';
+export const API_VERSION = '5.0.0';
 const SEMVER = /^(\d+)\.\d+\.\d+$/;
 function majorOf(version) {
     return SEMVER.exec(version)?.[1];

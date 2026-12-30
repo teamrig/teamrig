@@ -4,6 +4,7 @@ import {
   isRecord,
   LABEL_FILE,
   MAX_COMMENT,
+  openPostText,
   outsideText,
   parseLabelFile,
   plainLine,
@@ -61,9 +62,10 @@ import {
   type IssueTarget,
   type IssueThread,
   type IssueTransfers,
-  type LabelSpec,
+  type LabelPost,
   type LinkEnd,
   type PostMarks,
+  type PostText,
   type PullMark,
   type PullStand,
   type RepoRenames,
@@ -378,9 +380,11 @@ export class GitHubIssueHost implements IssueHost {
     if (access instanceof NoAccessError) {
       return { kind: 'failed', reason: access.message };
     }
+    // Built before the try: a text no gate passed throws here, and is not taken for gh failing to start.
+    const call = issueCreateCall({ repo: draft.repo, title: openPostText(draft.title), body: this.stamped(openPostText(draft.body)), labels: draft.labels });
     let result: GhResult;
     try {
-      result = await this.gh.run({ ...issueCreateCall({ ...draft, body: this.stamped(draft.body) }), env: access.env });
+      result = await this.gh.run({ ...call, env: access.env });
     } catch (error) {
       return { kind: 'failed', reason: startFailureText(error) };
     }
@@ -395,12 +399,12 @@ export class GitHubIssueHost implements IssueHost {
     return number === undefined ? { kind: 'failed', reason: `gh printed no issue number: ${look}` } : { kind: 'opened', target: { repo: draft.repo, number } };
   }
 
-  comment(target: IssueTarget, body: string): Promise<HostEnd> {
-    return this.write(target, issueCommentCall(target, this.stamped(body)), 'comment on');
+  comment(target: IssueTarget, body: PostText): Promise<HostEnd> {
+    return this.write(target, issueCommentCall(target, this.stamped(openPostText(body))), 'comment on');
   }
 
-  editBody(target: IssueTarget, body: string): Promise<HostEnd> {
-    return this.write(target, issueBodyCall(target, this.stamped(body)), 'edit the body of');
+  editBody(target: IssueTarget, body: PostText): Promise<HostEnd> {
+    return this.write(target, issueBodyCall(target, this.stamped(openPostText(body))), 'edit the body of');
   }
 
   close(target: IssueTarget, reason?: CloseReason, duplicateId?: number): Promise<HostEnd> {
@@ -420,8 +424,8 @@ export class GitHubIssueHost implements IssueHost {
   readonly commentEdits: CommentEdits = {
     commentId: githubCommentId,
     commentOf: (target: IssueTarget, id: string): Promise<HostPostedComment> => this.postedComment(target, id),
-    editComment: (target: IssueTarget, id: string, body: string): Promise<HostEnd> =>
-      this.write(target, commentEditCall(target.repo, id, this.stamped(body)), `edit the comment ${id} of`, `GitHub shows no comment ${id} the access can see`),
+    editComment: (target: IssueTarget, id: string, body: PostText): Promise<HostEnd> =>
+      this.write(target, commentEditCall(target.repo, id, this.stamped(openPostText(body))), `edit the comment ${id} of`, `GitHub shows no comment ${id} the access can see`),
   };
 
   private async postedComment(target: IssueTarget, id: string): Promise<HostPostedComment> {
@@ -749,15 +753,16 @@ export class GitHubIssueHost implements IssueHost {
    * Makes the label in the repository. A run stopped by a signal may still have made it, which the next run's read
    * finds; a refused access says how to give it the write.
    */
-  async createLabel(repo: string, label: LabelSpec): Promise<HostEnd> {
-    const shown = `the label ${JSON.stringify(label.name)} in ${repo}`;
+  async createLabel(repo: string, label: LabelPost): Promise<HostEnd> {
+    const spec = { name: openPostText(label.name), color: label.color, description: openPostText(label.description) };
+    const shown = `the label ${JSON.stringify(spec.name)} in ${repo}`;
     const access = await this.tokens.accessFor(repo);
     if (access instanceof NoAccessError) {
       return { kind: 'failed', reason: access.message };
     }
     let result: GhResult;
     try {
-      result = await this.gh.run({ args: labelCreateArgs(repo, label), env: access.env });
+      result = await this.gh.run({ args: labelCreateArgs(repo, spec), env: access.env });
     } catch (error) {
       return { kind: 'failed', reason: startFailureText(error) };
     }

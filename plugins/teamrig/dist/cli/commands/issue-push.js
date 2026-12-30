@@ -12,6 +12,7 @@ import { connectorTeamOf, hostsOf, reposOf } from "../issue-hosts.js";
 import { sessionIdOf } from "../kit.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { CONNECTOR_OFF } from "../connector-off.js";
+import { teamPostGate } from "../team-post-gate.js";
 import { githubOffBy } from "./issue-sync-auto.js";
 import { fieldRunOf, pushFields } from "./issue-field-push.js";
 import { openTeam } from "./register-team.js";
@@ -56,13 +57,15 @@ export async function issuePush(args, runtime) {
         return EXIT.ok;
     }
     // github.repos is GitHub's list, so every repository it names is GitHub's, which is its tracker and its code host.
-    const hosts = await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), connectorTeamOf(team.paths.team, config));
+    const scanner = new SecretScanner(config.register.secretPatterns);
+    const hosts = await hostsOf(GITHUB_REPOS_HOST, runtime, scanner, connectorTeamOf(team.paths.team, config));
     if (fieldsPreview) {
         say(fieldsPreviewLine(config.github.fields.push));
     }
     const totals = await pushRepos({
         host: hosts.tracker,
         pulls: hosts.codeHost,
+        gate: teamPostGate(team.roster, config, scanner),
         repos: reposOf(config.github.repos, args.flags.get('repo')),
         since: closedSince(new Date(runtime.clock.now()), config.github.closedDays),
         tasks: async () => (await team.register.snapshot()).state.tasks.values(),
@@ -141,7 +144,7 @@ export async function pushRepos(run, say) {
         left -= planned;
         let failed;
         if (run.send) {
-            const outcome = await applyPush(run.host, plan, say);
+            const outcome = await applyPush(run.host, run.gate, plan, say);
             writes += outcome.writes;
             sent += outcome.sent;
             failed = outcome.failed;

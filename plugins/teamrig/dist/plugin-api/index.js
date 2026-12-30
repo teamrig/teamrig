@@ -41,6 +41,10 @@ export { isClaim } from "../issues/claim.js";
 // What a connector makes of each text someone outside wrote, as it reads it, and the one question its specs and the
 // conformance cases ask of a held text. Opening one stays teamrig's own.
 export { isOutsideText, outsideText, sameText } from "../outside-text/outside-text.js";
+// A text the gate of posts has passed, the only one a port method that posts takes, and what opens it for the tool that
+// sends it. Making one stays teamrig's own, but for the fixed texts of a conformance case or a connector's own spec.
+export { openPostText } from "../outside-text/post-text.js";
+export { casePost } from "../outside-text/case-post.js";
 export { parseRef } from "../issues/ref.js";
 export { issuePage, targetText, SEARCH_PAGE, } from "../issues/host.js";
 // A tracker's trust rule: whose issues become tasks as written, judged the same for every connector (sync/trust-rule.ts).
@@ -58,7 +62,7 @@ export { MENTION_PAGE_SIZE, MENTION_PAGES_MAX, REVIEW_READS_MAX } from "../issue
 // The names an owner's key, and one repository's own key, are saved under.
 export { repoTokenName, tokenName } from "../issues/token-names.js";
 // The length a posted comment is held to, and why a label may not be written.
-export { labelRefusal, MAX_COMMENT } from "../issues/write.js";
+export { labelRefusal, MAX_COMMENT } from "../issues/post-refusal.js";
 // How a program ended, as a failure line words it; what a terminal's adapter starts its launcher and runs its programs
 // with, and how long a launcher may take to return.
 export { EXIT_WAIT_MS, exitText, } from "../open/processes.js";

@@ -1,11 +1,11 @@
-import { plainLine } from "../core/printable.js";
+import { postLine } from "../outside-text/post-text.js";
 import { targetText } from "./host.js";
 /**
  * Opens one issue through `host`, one line said for each step: ACCESS, then OPENED with the new issue and its title,
  * or FAILED with the reason. Each label must already be one of the repository's, read before the open, since a host
  * may make a label it is handed that it lacks (GitHub does), so a typo never makes a new one; the labels go by the
- * names the tracker holds them under. The caller has checked the title, the body and each label name. The issue it
- * opened, or undefined when none did.
+ * names the tracker holds them under. The gate passed the title and the body; the caller has checked each label
+ * name. The issue it opened, or undefined when none did.
  */
 export async function openIssue(host, draft, say) {
     const { repo } = draft;
@@ -32,6 +32,6 @@ export async function openIssue(host, draft, say) {
         say(`FAILED ${repo}: ${opened.reason}`);
         return undefined;
     }
-    say(`OPENED ${targetText(opened.target)}: ${plainLine(draft.title)}`);
+    say(`OPENED ${targetText(opened.target)}: ${postLine(draft.title)}`);
     return opened.target;
 }

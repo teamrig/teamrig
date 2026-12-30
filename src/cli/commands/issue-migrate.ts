@@ -7,6 +7,7 @@ import { assignDesign } from '../../issues/assignable.ts';
 import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
 import { DESIGN_LABEL } from '../../issues/design-label.ts';
 import { GITHUB_REPOS_HOST } from '../../issues/host.ts';
+import type { PostGate } from '../../outside-text/post-gate.ts';
 import { RegisterPolicy } from '../../register/policy.ts';
 import { onePositional, type ParsedArgs } from '../args.ts';
 import { callerOf } from '../inputs.ts';
@@ -14,6 +15,7 @@ import { connectorTeamOf, hostsOf } from '../issue-hosts.ts';
 import { sessionIdOf } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { CONNECTOR_OFF } from '../connector-off.ts';
+import { teamPostGate } from '../team-post-gate.ts';
 import { githubOffBy } from './issue-sync-auto.ts';
 import { reportRotation } from './register.ts';
 import { openTeam, type Team } from './register-team.ts';
@@ -51,7 +53,7 @@ export async function issueMigrate(args: ParsedArgs, runtime: CliRuntime): Promi
     return EXIT.ok;
   }
   const scanner = new SecretScanner(team.config.register.secretPatterns);
-  const rows = await rowsAt(runtime, path, scanner);
+  const rows = await rowsAt(runtime, path, teamPostGate(team.roster, team.config, scanner));
   const { snapshot, elsewhere } = await team.register.snapshotWithElsewhere();
   const judge: RefJudge = (task, ref) => {
     const verdict = policy.update(task, by, { ref }, refNote(task.ref), snapshot.state, elsewhere);
@@ -65,6 +67,8 @@ export async function issueMigrate(args: ParsedArgs, runtime: CliRuntime): Promi
     say(`PREVIEW FILE ${at}`);
   }
   planLines(plan).forEach(say);
+  // Told of the issues that open only: a skipped row posts nothing.
+  plan.creates.flatMap((create) => create.notes).forEach((note) => runtime.out.stderr(`NOTE ${note}`));
   if (!write) {
     say(`PREVIEW nothing was written; ${KIT_NAME} issue migrate <file> --yes opens the issues and sets each task's ref`);
     return EXIT.ok;
@@ -72,13 +76,13 @@ export async function issueMigrate(args: ParsedArgs, runtime: CliRuntime): Promi
   return openIssues(runtime, team, by, plan.creates, scanner);
 }
 
-/** The rows of the file at `path`; refused when it is missing or a row is bad. */
-async function rowsAt(runtime: CliRuntime, path: string, scanner: SecretScanner): Promise<readonly MigrateRow[]> {
+/** The rows of the file at `path`; refused when it is missing or a row is bad, its wording as `gate` judges it. */
+async function rowsAt(runtime: CliRuntime, path: string, gate: PostGate): Promise<readonly MigrateRow[]> {
   const text = await runtime.files.read(path);
   if (text === undefined) {
     throw new RefusedError(`no row file ${path}`);
   }
-  const parsed = parseMigrateRows(text, scanner);
+  const parsed = parseMigrateRows(text, gate);
   if (!parsed.ok) {
     throw new RefusedError(`${path}: ${parsed.error}`);
   }

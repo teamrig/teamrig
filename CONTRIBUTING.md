@@ -31,7 +31,8 @@ team, [the configuration reference](docs/configuration.md) from each key's `desc
 redrawn. To change a key's text, edit its `description` and run `npm run docs:config`; to change what a tool supports,
 edit its adapter's declaration and run `npm run docs:parity`. The layer boundaries of `src` (what the core and an
 adapter may import, who may import an adapter or a fake of `src/testing`, where a tool is named, where a text someone
-outside wrote is opened beyond its gateway) are counted by
+outside wrote is opened beyond its gateway, where a checked post is made or opened beyond its gate, and which file sends
+a text out without being listed as a sender with its reason in `tools/ci/boundaries.ts`) are counted by
 `node tools/ci/boundaries-cli.ts`: a rule's count may fall, never rise, and `--list` prints each finding. Each count is
 held to the lower of `tools/ci/boundaries.json` and the count measured at the base commit (CI's pull request base,
 else where your branch left `origin/HEAD`), so a fall needs no record and two changes that each lower a count never

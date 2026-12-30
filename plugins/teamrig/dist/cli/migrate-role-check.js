@@ -1,7 +1,6 @@
 import { relative, resolve, sep } from 'node:path';
 import { taskFolder, tasksFolder } from "../core/home.js";
 import { isAtOrBelow, samePath } from "../core/paths.js";
-import { SecretScanner } from "../core/secrets.js";
 import { parseMigrateRows } from "../sync/migrate.js";
 import { TASK_ID } from "../register/model.js";
 /**
@@ -25,13 +24,13 @@ export const MIGRATE_ROWS_MAX_BYTES = 1024 * 1024;
  * What a role's migrate of the rows file at `path` weighs toward the daily cap (C6, T4606): its issue rows, each an
  * issue the run may open, and at least one, as every call is. Undefined, so the permission check decides, for a file
  * that is missing or no regular file, reaches MIGRATE_ROWS_MAX_BYTES (it may hold more than was read) or holds a row the
- * run refuses. The run reads the file again as it starts, at once after the allow, from a task folder of the team.
+ * run refuses, its wording judged by `gate`, the run's own. The run reads the file again as it starts, at once after the allow, from a task folder of the team.
  */
-export async function migrateWeightOf(files, path, secretPatterns) {
+export async function migrateWeightOf(files, path, gate) {
     const text = await files.readHead(path, MIGRATE_ROWS_MAX_BYTES);
     if (text === undefined || Buffer.byteLength(text) >= MIGRATE_ROWS_MAX_BYTES) {
         return undefined;
     }
-    const rows = parseMigrateRows(text, new SecretScanner(secretPatterns));
+    const rows = parseMigrateRows(text, gate);
     return rows.ok ? Math.max(1, rows.value.filter((row) => row.decision === 'issue').length) : undefined;
 }

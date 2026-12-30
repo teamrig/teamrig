@@ -1,7 +1,5 @@
 import { isRecord, type JsonRecord } from '../core/guards.ts';
-import { privateShapeIn } from '../core/private-shapes.ts';
-import { SecretScanner } from '../core/secrets.ts';
-import { taskIdIn } from '../issues/posted.ts';
+import type { PostGate } from '../outside-text/post-gate.ts';
 import type { Task } from '../register/fold.ts';
 import { refOf } from '../issues/ref.ts';
 import { ACTIVE_STATUSES, isIssueRef } from '../register/model.ts';
@@ -57,6 +55,10 @@ export interface IssueRow {
   readonly priority: PriorityLabel;
   readonly title: string;
   readonly body: string;
+  /** The title and body as the gate passed them, for the issue it opens. */
+  readonly posts: IssuePosts;
+  /** What its writer is to weigh in the wording before the issue opens. */
+  readonly notes: readonly string[];
 }
 
 /** A task that stays on the team's own list, and why. */
@@ -72,8 +74,12 @@ export type MigrateRow = IssueRow | LocalRow;
 export interface MigrateCreate {
   readonly id: string;
   readonly draft: IssueDraft;
+  /** The wording as text, for the preview. */
+  readonly wording: IssueWording;
   /** The task's ref the issue ref replaces, or null when it has none. */
   readonly replaces: string | null;
+  /** The row's notes, told to its writer and never posted. */
+  readonly notes: readonly string[];
 }
 
 /** A row or task the migration leaves as it is, and why. */
@@ -95,9 +101,9 @@ export type RefJudge = (task: Task, ref: string) => string | undefined;
 
 /**
  * The rows of a JSON-lines file, one object a line, blank lines skipped. Refused, naming the line, when a line is not
- * JSON, holds a key its kind does not take or lacks one, names a task twice, or holds text that looks like a secret.
+ * JSON, holds a key its kind does not take or lacks one, names a task twice, or holds wording `gate` lets no one post.
  */
-export function parseMigrateRows(text: string, scanner = new SecretScanner()): Verdict<MigrateRow[]> {
+export function parseMigrateRows(text: string, gate: PostGate): Verdict<MigrateRow[]> {
   const rows: MigrateRow[] = [];
   const seen = new Set<string>();
   const lines = text.split(/\r?\n/u);
@@ -105,7 +111,7 @@ export function parseMigrateRows(text: string, scanner = new SecretScanner()): V
     if (line.trim() === '') {
       continue;
     }
-    const row = parseRow(line, scanner);
+    const row = parseRow(line, gate);
     if (!row.ok) {
       return { ok: false, error: `line ${index + 1}: ${row.error}` };
     }
@@ -118,7 +124,7 @@ export function parseMigrateRows(text: string, scanner = new SecretScanner()): V
   return { ok: true, value: rows };
 }
 
-function parseRow(line: string, scanner: SecretScanner): Verdict<MigrateRow> {
+function parseRow(line: string, gate: PostGate): Verdict<MigrateRow> {
   let raw: unknown;
   try {
     raw = JSON.parse(line);
@@ -137,7 +143,7 @@ function parseRow(line: string, scanner: SecretScanner): Verdict<MigrateRow> {
     return localRow(raw, id);
   }
   if (decision === 'issue') {
-    return issueRow(raw, id, scanner);
+    return issueRow(raw, id, gate);
   }
   return { ok: false, error: `${id}: decision is neither "issue" nor "local"` };
 }
@@ -164,7 +170,7 @@ function localRow(raw: JsonRecord, id: string): Verdict<MigrateRow> {
   return { ok: true, value: { decision: 'local', id, reason: reason.trim() } };
 }
 
-function issueRow(raw: JsonRecord, id: string, scanner: SecretScanner): Verdict<MigrateRow> {
+function issueRow(raw: JsonRecord, id: string, gate: PostGate): Verdict<MigrateRow> {
   const problem = keyProblem(raw, id, ISSUE_KEYS);
   if (problem !== undefined) {
     return { ok: false, error: problem };
@@ -181,24 +187,33 @@ function issueRow(raw: JsonRecord, id: string, scanner: SecretScanner): Verdict<
   if (label === undefined) {
     return { ok: false, error: `${id}: priority is not one of ${PRIORITY_LABELS.join(', ')}` };
   }
-  const text = publicIssueText(id, title, body, scanner);
+  const text = publicIssueText(id, title, body, gate);
   if (!text.ok) {
     return text;
   }
   return { ok: true, value: { decision: 'issue', id, repo: repo.trim().toLowerCase(), type: kind, priority: label, ...text.value } };
 }
 
-/** An issue's public wording, trimmed: what a migrate row and `add --issue` both open. */
-export interface PublicIssueText {
+/** An issue's wording, trimmed. */
+export interface IssueWording {
   readonly title: string;
   readonly body: string;
 }
 
+/** An issue's title and body as the gate passed them: what a host opens it with. */
+export type IssuePosts = Pick<IssueDraft, 'title' | 'body'>;
+
+/** An issue's wording that may be posted, as text and as the gate passed it, and what its writer is to weigh in it. */
+export interface PublicIssueText extends IssueWording {
+  readonly posts: IssuePosts;
+  readonly notes: readonly string[];
+}
+
 /**
- * The checks every issue teamrig opens passes, named after `who` (a task id, or the new task): a one-line title of
- * 1 to {@link MAX_TITLE} characters, a body, no secret shape and no task id, since a task id is the team's own.
+ * The shape every issue teamrig opens has, refused in the name of `who` (a task id, or the new task): a one-line title
+ * of 1 to {@link MAX_TITLE} characters and a body. What the wording may say is the gate's to judge.
  */
-export function publicIssueText(who: string, title: string, body: string, scanner: SecretScanner): Verdict<PublicIssueText> {
+export function issueShape(who: string, title: string, body: string): Verdict<IssueWording> {
   const shown = title.trim();
   if (shown === '' || shown.length > MAX_TITLE || /[\r\n]/u.test(shown)) {
     return { ok: false, error: `${who}: the title is one line of 1 to ${MAX_TITLE} characters` };
@@ -206,20 +221,27 @@ export function publicIssueText(who: string, title: string, body: string, scanne
   if (body.trim() === '') {
     return { ok: false, error: `${who}: the body is empty` };
   }
-  const secret = scanner.refusal(`${who}'s title or body`, `${shown}\n${body}`);
-  if (secret !== undefined) {
-    return { ok: false, error: secret };
-  }
-  // The same private-data check every other post runs: an issue opened at add has no preview a reviewer reads first.
-  const shape = privateShapeIn(`${shown}\n${body}`);
-  if (shape !== undefined) {
-    return { ok: false, error: `${who}'s title or body holds private data (${shape.description}): take it out, as a post may be read by anyone` };
-  }
-  const named = taskIdIn(`${shown}\n${body}`);
-  if (named !== undefined) {
-    return { ok: false, error: `${who}: the title or body names the task id ${named}: a task id is the team's own, so a posted issue shows none (link issues by #number)` };
-  }
   return { ok: true, value: { title: shown, body: body.trim() } };
+}
+
+/**
+ * An issue's wording once it has its shape and `gate` lets its title and its body be posted: what a migrate row and
+ * `add --issue` both open, the second with no preview a reviewer reads first.
+ */
+export function publicIssueText(who: string, title: string, body: string, gate: PostGate): Verdict<PublicIssueText> {
+  const shaped = issueShape(who, title, body);
+  if (!shaped.ok) {
+    return shaped;
+  }
+  const inTitle = gate({ subject: `${who}'s title`, kind: 'issue', text: shaped.value.title });
+  if (inTitle.kind === 'refused') {
+    return { ok: false, error: inTitle.reason };
+  }
+  const inBody = gate({ subject: `${who}'s body`, kind: 'issue', text: shaped.value.body });
+  if (inBody.kind === 'refused') {
+    return { ok: false, error: inBody.reason };
+  }
+  return { ok: true, value: { ...shaped.value, posts: { title: inTitle.text, body: inBody.text }, notes: [...inTitle.notes, ...inBody.notes] } };
 }
 
 /** The labels an issue row's issue gets: its kind of work, then its priority. */
@@ -245,7 +267,13 @@ export function planMigration(rows: readonly MigrateRow[], tasks: ReadonlyMap<st
     } else if (row.decision === 'local') {
       local.push(row);
     } else {
-      creates.push({ id: row.id, draft: { repo: row.repo, title: row.title, body: row.body, labels: rowLabels(row) }, replaces: task?.ref ?? null });
+      creates.push({
+        id: row.id,
+        draft: { repo: row.repo, ...row.posts, labels: rowLabels(row) },
+        wording: { title: row.title, body: row.body },
+        replaces: task?.ref ?? null,
+        notes: row.notes,
+      });
     }
   }
   const named = new Set(rows.map((row) => row.id));
@@ -281,9 +309,9 @@ export function previewMarkdown(plan: MigratePlan): string {
     `### ${create.id} → ${create.draft.repo} [${create.draft.labels.join(', ')}]`,
     '',
     ...(create.replaces === null ? [] : [`Replaces the task's ref ${create.replaces} (kept in the task's history, not posted).`, '']),
-    `**${create.draft.title}**`,
+    `**${create.wording.title}**`,
     '',
-    create.draft.body,
+    create.wording.body,
     '',
     '---',
     '',

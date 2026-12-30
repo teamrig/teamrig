@@ -1,17 +1,23 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { SecretScanner } from '../core/secrets.ts';
 import { FAKE_VIEWER, FakeIssueHost } from '../testing/fake-issue-host.ts';
+import { openPostGate, postOf } from '../testing/open-post-gate.ts';
 import { codeHostOnly, trackerOnly } from '../testing/split-hosts.ts';
+import type { CommentEditable, Comments, IssueStore } from './host.ts';
 import { areaLabelSpec } from './managed-labels.ts';
-import { editIssueBody, editPostedComment, labelIssue, type CommentEditEnd, labelRefusal, MAX_COMMENT, MAX_LABEL, postRefusal, reopenIssue, transferIssue, writeIssue, type IssueWrite, type LabelWrite, type TransferEnd } from './write.ts';
+import { editIssueBody, editPostedComment, labelIssue, type CommentEditEnd, reopenIssue, transferIssue, writeIssue, type IssueWrite, type LabelWrite, type TransferEnd } from './write.ts';
 
 const TARGET = { repo: 'acme/web', number: 7 };
+const ZERO_WIDTH_SPACE = String.fromCodePoint(0x200b);
+
+/** A write as a spec gives it: its comment is the plain text, which `run` passes through the gate. */
+type GivenWrite = Omit<IssueWrite, 'comment'> & { readonly comment?: string };
 
 /** Runs `write` on `host`, giving whether every step was done and the lines it said. */
-async function run(host: FakeIssueHost, write: IssueWrite): Promise<{ done: boolean; lines: string[] }> {
+async function run(host: FakeIssueHost, write: GivenWrite): Promise<{ done: boolean; lines: string[] }> {
   const lines: string[] = [];
-  const done = await writeIssue(host, write, (line) => lines.push(line));
+  const { comment, ...rest } = write;
+  const done = await writeIssue(host, { ...rest, ...(comment === undefined ? {} : { comment: postOf(comment) }) }, (line) => lines.push(line));
   return { done, lines };
 }
 
@@ -21,44 +27,9 @@ async function run(host: FakeIssueHost, write: IssueWrite): Promise<{ done: bool
  */
 async function label(host: FakeIssueHost, write: Omit<LabelWrite, 'target'>): Promise<{ done: boolean; lines: string[] }> {
   const lines: string[] = [];
-  const done = await labelIssue(host, host, { target: TARGET, ...write }, (line) => lines.push(line));
+  const done = await labelIssue(host, host, openPostGate(), { target: TARGET, ...write }, (line) => lines.push(line));
   return { done, lines };
 }
-
-describe('postRefusal', () => {
-  /** Built at runtime so no secret-shaped literal sits in the source. */
-  const secret = ['tok', '_abcd1234'].join('');
-  const scanner = new SecretScanner(['tok_[a-z0-9]{8}']);
-
-  it('takes plain text, links and pull request numbers among it', () => {
-    assert.equal(postRefusal('--body', 'Thank you! Merged as #624 (plugin 0.353.2).', scanner), undefined);
-  });
-
-  it('refuses an empty text, one too long, a secret shape and a task id, naming the shape but never the text', () => {
-    assert.equal(postRefusal('--body', '  \n', scanner), '--body is empty');
-    assert.match(postRefusal('--body', 'x'.repeat(MAX_COMMENT + 1), scanner) ?? '', /^--body is 65537 characters, over the 65536/u);
-    const refused = postRefusal('--body', `key ${secret}`, scanner) ?? '';
-    assert.match(refused, /^--body looks like it holds a secret/u);
-    assert.ok(!refused.includes(secret));
-    assert.match(postRefusal('--body', 'Done in T12.', scanner) ?? '', /^--body names the task id T12/u);
-  });
-
-  it('takes a text naming a whole private block, and still refuses an address beside it', () => {
-    const text = 'The rule for 10.0.0.0/8 is missing.';
-    assert.equal(postRefusal('--body', text, scanner), undefined);
-    assert.match(postRefusal('--body', `${text} Seen on ${['10', '1', '2', '3'].join('.')}.`, scanner) ?? '', /holds private data \(IPv4 address/u);
-  });
-
-  it('refuses private data, naming its shape but never the text', () => {
-    /** Built at runtime so no private-shaped literal sits in the source. */
-    const home = ['/', 'home/dana/notes'].join('');
-    const mail = ['dana', '@', 'acme.io'].join('');
-    assert.equal(postRefusal('--body', `see ${home}`, scanner), '--body holds private data (absolute path inside a user home folder): take it out, as a post may be read by anyone');
-    const refused = postRefusal('--comment', `write to ${mail}`, scanner) ?? '';
-    assert.equal(refused, '--comment holds private data (e-mail address): take it out, as a post may be read by anyone');
-    assert.ok(!refused.includes(mail));
-  });
-});
 
 describe('writeIssue', () => {
   it('comments, then closes, saying how the host was reached', async () => {
@@ -87,7 +58,7 @@ describe('writeIssue', () => {
 
   it('closes as a duplicate, naming the original by the host id read for it before anything is written', async () => {
     const host = new FakeIssueHost();
-    const write: IssueWrite = { target: TARGET, comment: 'Same as #3.', close: true, reason: 'duplicate', duplicateOf: { repo: 'acme/web', number: 3 } };
+    const write: GivenWrite = { target: TARGET, comment: 'Same as #3.', close: true, reason: 'duplicate', duplicateOf: { repo: 'acme/web', number: 3 } };
     assert.deepEqual(await run(host, write), {
       done: true,
       lines: ['ACCESS acme: writes as the test', 'COMMENTED acme/web#7', 'CLOSED acme/web#7 as duplicate of acme/web#3'],
@@ -96,7 +67,7 @@ describe('writeIssue', () => {
   });
 
   it('writes nothing, not even the comment, when the original is missing or its read fails', async () => {
-    const write: IssueWrite = { target: TARGET, comment: 'Same as #3.', close: true, reason: 'duplicate', duplicateOf: { repo: 'acme/web', number: 3 } };
+    const write: GivenWrite = { target: TARGET, comment: 'Same as #3.', close: true, reason: 'duplicate', duplicateOf: { repo: 'acme/web', number: 3 } };
     const missing = new FakeIssueHost().readsId({ kind: 'missing' });
     assert.deepEqual(await run(missing, write), {
       done: false,
@@ -136,7 +107,7 @@ describe('writeIssue', () => {
 /** Runs a reopen of TARGET on `host`, with `comment` when given, giving whether every step was done and the lines it said. */
 async function reopen(host: FakeIssueHost, comment?: string): Promise<{ done: boolean; lines: string[] }> {
   const lines: string[] = [];
-  const done = await reopenIssue(trackerOnly(host), { target: TARGET, ...(comment === undefined ? {} : { comment }) }, (line) => lines.push(line));
+  const done = await reopenIssue(trackerOnly(host), { target: TARGET, ...(comment === undefined ? {} : { comment: postOf(comment) }) }, (line) => lines.push(line));
   return { done, lines };
 }
 
@@ -235,7 +206,7 @@ describe('editIssueBody', () => {
   /** Runs a body edit of TARGET on `host`, giving whether it was done and the lines it said. */
   async function edit(host: FakeIssueHost, body: string): Promise<{ done: boolean; lines: string[] }> {
     const lines: string[] = [];
-    const done = await editIssueBody(host, { target: TARGET, body }, (line) => lines.push(line));
+    const done = await editIssueBody(host, { target: TARGET, body: postOf(body, 'issue') }, (line) => lines.push(line));
     return { done, lines };
   }
 
@@ -260,7 +231,7 @@ describe('editPostedComment', () => {
   /** Runs an edit of comment `comment` of TARGET on `host`, giving how it ended and the lines it said. */
   async function edit(host: FakeIssueHost, comment: string, body: string, confirmed: boolean): Promise<{ end: CommentEditEnd; lines: string[] }> {
     const lines: string[] = [];
-    const end = await editPostedComment(host, { target: TARGET, comment, body, confirmed }, (line) => lines.push(line));
+    const end = await editPostedComment(host, { target: TARGET, comment, body: postOf(body), confirmed }, (line) => lines.push(line));
     return { end, lines };
   }
 
@@ -307,22 +278,6 @@ describe('editPostedComment', () => {
     const host = new FakeIssueHost().holdsComment(TARGET, '42', FAKE_VIEWER, 'old').failsCommentEdit('HTTP 403');
     assert.deepEqual(await edit(host, '42', 'new', true), { end: { kind: 'failed' }, lines: [ACCESS, 'FAILED acme/web#7: HTTP 403; comment 42 is as it was'] });
     assert.equal(host.commentText(TARGET, '42'), 'old');
-  });
-});
-
-describe('labelRefusal', () => {
-  it('takes a label with spaces, colons, emoji and the longest length', () => {
-    for (const name of ['type: bug', 'good first issue', 'p1', '🐛 bug', 'x'.repeat(MAX_LABEL)]) {
-      assert.equal(labelRefusal(name), undefined, name);
-    }
-  });
-
-  it('refuses an empty, padded, too long or control-character name', () => {
-    assert.equal(labelRefusal(' '), 'a label name is empty');
-    assert.equal(labelRefusal('\tp1'), 'the label "\\tp1" holds a control character');
-    assert.equal(labelRefusal(' p1'), 'the label " p1" starts or ends with a space');
-    assert.match(labelRefusal('x'.repeat(MAX_LABEL + 1)) ?? '', /is 51 characters, over the 50 a label may hold$/u);
-    assert.equal(labelRefusal('p1\n'), 'the label "p1\\n" holds a control character');
   });
 });
 
@@ -432,6 +387,33 @@ describe('labelIssue', () => {
     assert.deepEqual(broken.calls, []);
   });
 
+  it('makes no label its file gives an unseen character, in the name or the description, and changes nothing (T7902)', async () => {
+    const area = { name: 'area:cli', color: '1d76db', description: 'Area: the command line' };
+    const hiddenName = { ...area, name: `area:${ZERO_WIDTH_SPACE}cli` };
+    const hiddenText = { ...area, description: `Area:${ZERO_WIDTH_SPACE} the command line` };
+    for (const [spec, reason] of [
+      [hiddenName, /^FAILED acme\/web#7: the label "area:.+cli" holds characters that are not drawn.*; nothing was changed$/u],
+      [hiddenText, /^FAILED acme\/web#7: the description of the label "area:cli" holds characters that are not drawn.*; nothing was changed$/u],
+    ] as const) {
+      // A label that could be made comes first: it is not made either.
+      const host = new FakeIssueHost().holdsLabelFile('acme/web', { kind: 'read', labels: [spec] });
+      const { done, lines } = await label(host, { add: ['design', spec.name], remove: ['p2'] });
+      assert.equal(done, false);
+      assert.match(lines.slice(1).join('\n'), reason);
+      assert.deepEqual(host.calls, []);
+    }
+  });
+
+  it('still adds and takes off a label the repository has whose name holds an unseen character (T7902)', async () => {
+    const [kept, old] = [`area:${ZERO_WIDTH_SPACE}cli`, `old${ZERO_WIDTH_SPACE}`];
+    const host = new FakeIssueHost().hasLabels(kept, old);
+    assert.equal((await label(host, { add: [kept], remove: [old] })).done, true);
+    assert.deepEqual(host.calls, [
+      { kind: 'label-add', target: TARGET, labels: [kept] },
+      { kind: 'label-remove', target: TARGET, label: old },
+    ]);
+  });
+
   it('changes nothing when a label to add is not one of the repository, or its read fails', async () => {
     const typo = new FakeIssueHost().hasLabels('p1');
     assert.deepEqual(await label(typo, { add: ['p1', 'tpye: bug'], remove: ['p2'] }), {
@@ -489,7 +471,7 @@ describe('labelIssue', () => {
     const tracker = new FakeIssueHost();
     const code = new FakeIssueHost().holdsLabelFile('acme/web', { kind: 'read', labels: [area] });
     const lines: string[] = [];
-    const done = await labelIssue(trackerOnly(tracker), codeHostOnly(code), { target: TARGET, add: ['area:cli'], remove: [] }, (line) => lines.push(line));
+    const done = await labelIssue(trackerOnly(tracker), codeHostOnly(code), openPostGate(), { target: TARGET, add: ['area:cli'], remove: [] }, (line) => lines.push(line));
     assert.deepEqual([done, lines], [true, ['ACCESS acme: writes as the test', 'MADE acme/web: the label "area:cli", as its .github/labels.json names it', 'LABELED acme/web#7: "area:cli"']]);
     assert.deepEqual([tracker.labelFileReads, code.labelFileReads], [[], ['acme/web']]);
     assert.deepEqual(tracker.calls, [
@@ -500,13 +482,29 @@ describe('labelIssue', () => {
   });
 });
 
+/** Each `@ts-expect-error` below fails the typecheck once its line stops being an error; the run shows what untyped code meets. */
+describe('a text no gate passed (T7902)', () => {
+  const host: Comments & CommentEditable & IssueStore = new FakeIssueHost();
+
+  it('is taken by no port that posts or edits a comment or a body, or opens an issue, in the types or at the run', () => {
+    // @ts-expect-error a plain string is no checked post
+    assert.throws(() => host.comment(TARGET, 'Thanks'), TypeError);
+    // @ts-expect-error nor is the new text of a posted comment
+    assert.throws(() => host.commentEdits?.editComment(TARGET, '42', 'new'), TypeError);
+    // @ts-expect-error nor is the new body of an issue
+    assert.throws(() => host.editBody(TARGET, '## Spec'), TypeError);
+    // @ts-expect-error nor is the title or the body of a new issue
+    assert.throws(() => host.open({ repo: 'acme/web', title: 'Plain', body: 'Plain', labels: [] }), TypeError);
+  });
+});
+
 describe('a write on a tracker that is no code host (T4619)', () => {
   it('comments, closes as a duplicate and edits the body with the tracker alone', async () => {
     const host = new FakeIssueHost();
     const lines: string[] = [];
     const original = { repo: 'acme/web', number: 3 };
-    assert.equal(await writeIssue(trackerOnly(host), { target: TARGET, comment: 'Thanks', close: true, reason: 'duplicate', duplicateOf: original }, (line) => lines.push(line)), true);
-    assert.equal(await editIssueBody(trackerOnly(host), { target: TARGET, body: '## Spec' }, (line) => lines.push(line)), true);
+    assert.equal(await writeIssue(trackerOnly(host), { target: TARGET, comment: postOf('Thanks'), close: true, reason: 'duplicate', duplicateOf: original }, (line) => lines.push(line)), true);
+    assert.equal(await editIssueBody(trackerOnly(host), { target: TARGET, body: postOf('## Spec', 'issue') }, (line) => lines.push(line)), true);
     assert.deepEqual(
       host.calls.map((call) => call.kind),
       ['comment', 'close', 'body'],

@@ -20,7 +20,7 @@ function partial(missing) {
     return { kind: 'partial', missing, notice: `built for Codex CLI in part: ${missing}`, proofs: [] };
 }
 export const declaration = {
-    apiVersion: '4.0.0',
+    apiVersion: '5.0.0',
     id: 'codex-cli',
     name: 'Codex CLI',
     sessionVariables: SESSION_VARIABLES,

@@ -1,13 +1,21 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { textHash } from '../core/text-hash.ts';
-import { hashOf, hunksHash } from './hash.ts';
+import { hashOf, hunksHash, postHash } from './hash.ts';
+import { postOf } from '../testing/open-post-gate.ts';
 import { outsideText } from './outside-text.ts';
 
 describe('hashOf', () => {
   it('gives the hash of the held text, the same for each holder of it', () => {
     assert.equal(hashOf(outsideText('needs triage')), textHash('needs triage'));
     assert.equal(hashOf(outsideText('needs triage')), hashOf(outsideText('needs triage')));
+  });
+});
+
+describe('postHash', () => {
+  it('gives a post the hash of a held text that says the same, and another to other words', () => {
+    assert.equal(postHash(postOf('New steps')), hashOf(outsideText('New steps')));
+    assert.notEqual(postHash(postOf('New steps')), hashOf(outsideText('Steps')));
   });
 });
 

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { SecretScanner } from '../core/secrets.ts';
+import { writtenDraft } from '../testing/fake-issue-host.ts';
+import { openPostGate, type WrittenDraft } from '../testing/open-post-gate.ts';
 import { addIssuePlan, type AddIssueAsk, type AddIssuePlan } from './issue-at-add.ts';
 
 const NONE: AddIssueAsk = { title: undefined, body: undefined, repo: undefined, local: undefined, later: undefined, ref: undefined, type: undefined, priority: 2 };
@@ -10,13 +11,20 @@ const AT_ADD = { repos: ['acme/web', 'acme/api'], issueAtAdd: 'acme/api' };
 const ISSUE = { title: ' Add a health check ', body: 'Why it is needed.\n' };
 
 function planned(ask: Partial<AddIssueAsk>, github: { readonly repos: readonly string[]; readonly issueAtAdd?: string }): AddIssuePlan {
-  const verdict = addIssuePlan({ ...NONE, ...ask }, github, new SecretScanner());
+  const verdict = addIssuePlan({ ...NONE, ...ask }, github, openPostGate({ sessions: ['web-dev'] }));
   assert.ok(verdict.ok, verdict.ok ? '' : verdict.error);
   return verdict.value;
 }
 
+/** The plan of an add that opens an issue, its draft as text. */
+function opened(ask: Partial<AddIssueAsk>, github: { readonly repos: readonly string[]; readonly issueAtAdd?: string }): Omit<Extract<AddIssuePlan, { readonly kind: 'open' }>, 'draft'> & { readonly draft: WrittenDraft } {
+  const plan = planned(ask, github);
+  assert.ok(plan.kind === 'open');
+  return { ...plan, draft: writtenDraft(plan.draft) };
+}
+
 function refused(ask: Partial<AddIssueAsk>, github: { readonly repos: readonly string[]; readonly issueAtAdd?: string }): string {
-  const verdict = addIssuePlan({ ...NONE, ...ask }, github, new SecretScanner());
+  const verdict = addIssuePlan({ ...NONE, ...ask }, github, openPostGate({ sessions: ['web-dev'] }));
   assert.ok(!verdict.ok, 'expected a refusal');
   return verdict.error;
 }
@@ -37,17 +45,20 @@ describe('addIssuePlan', () => {
   });
 
   it('opens the issue in --issue-repo, else issueAtAdd, else the only repository, labelled by type and priority', () => {
-    assert.deepEqual(planned({ ...ISSUE, repo: 'Acme/Web', type: 'bug', priority: 0 }, AT_ADD), {
+    assert.deepEqual(opened({ ...ISSUE, repo: 'Acme/Web', type: 'bug', priority: 0 }, AT_ADD), {
       kind: 'open',
       draft: { repo: 'acme/web', title: 'Add a health check', body: 'Why it is needed.', labels: ['bug', 'p1'] },
+      notes: [],
     });
-    assert.deepEqual(planned({ ...ISSUE, priority: 2 }, AT_ADD), {
+    assert.deepEqual(opened({ ...ISSUE, priority: 2 }, AT_ADD), {
       kind: 'open',
       draft: { repo: 'acme/api', title: 'Add a health check', body: 'Why it is needed.', labels: ['enhancement', 'p2'] },
+      notes: [],
     });
-    assert.deepEqual(planned({ ...ISSUE, type: 'task', priority: 3 }, ONE_REPO), {
+    assert.deepEqual(opened({ ...ISSUE, type: 'task', priority: 3 }, ONE_REPO), {
       kind: 'open',
       draft: { repo: 'acme/web', title: 'Add a health check', body: 'Why it is needed.', labels: ['enhancement', 'p3'] },
+      notes: [],
     });
   });
 
@@ -63,8 +74,17 @@ describe('addIssuePlan', () => {
     assert.equal(refused({ body: 'Only a body' }, ONE_REPO), together);
     assert.equal(refused({ repo: 'acme/web' }, ONE_REPO), together);
     assert.equal(refused({ ...ISSUE, ref: 'gh:acme/web#7' }, ONE_REPO), "--issue points the task's ref at its new issue; give --issue or --ref, not both");
-    assert.match(refused({ ...ISSUE, body: 'Follows T12.' }, ONE_REPO), /^the new task: the title or body names the task id T12/u);
+    assert.match(refused({ ...ISSUE, body: 'Follows T12.' }, ONE_REPO), /^the new task's body names the task id T12/u);
     assert.match(refused({ ...ISSUE, title: 'two\nlines' }, ONE_REPO), /^the new task: the title is one line/u);
+  });
+
+  it("refuses wording naming a session, and notes a role's name beside the draft, never in it", () => {
+    assert.match(refused({ ...ISSUE, body: 'Ask web-dev.' }, ONE_REPO), /^the new task's body names "web-dev"/u);
+    const plan = planned({ ...ISSUE, title: 'Show who the lead is' }, ONE_REPO);
+    assert.ok(plan.kind === 'open');
+    assert.deepEqual(Object.keys(plan.draft), ['repo', 'title', 'body', 'labels']);
+    assert.equal(plan.notes.length, 1);
+    assert.match(plan.notes[0] ?? '', /^the new task's title names "the lead"/u);
   });
 
   it('refuses wording holding private data of each shape, naming the shape but never the text', () => {
@@ -77,7 +97,7 @@ describe('addIssuePlan', () => {
     ];
     for (const { text, shape } of shapes) {
       const error = refused({ ...ISSUE, body: `Fails at ${text} today.` }, ONE_REPO);
-      assert.equal(error, `the new task's title or body holds private data (${shape}): take it out, as a post may be read by anyone`);
+      assert.equal(error, `the new task's body holds private data (${shape}): take it out, as a post may be read by anyone`);
       assert.ok(!error.includes(text));
     }
   });

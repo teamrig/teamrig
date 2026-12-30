@@ -4,7 +4,6 @@ import {
   areaLabelSpec,
   MANAGED_LABEL_SPECS,
   MENTION_PAGES_MAX,
-  type IssueDraft,
   type LabelSpec,
   type ProgramRequest,
   type ProgramResult,
@@ -127,6 +126,7 @@ import {
   userReadArgs,
   isViewerRead,
   viewerReadArgs,
+  type IssueCreate,
   type IssueNumber,
 } from './gh.ts';
 import { CLOSED_ISSUES_QUERY, closedPageArgs, LIST_PAGE_SIZES, OPEN_ISSUES_QUERY, openPageArgs, PULL_REQUESTS_QUERY, pullPageArgs } from './queries.ts';
@@ -134,7 +134,7 @@ import { CLOSED_ISSUES_QUERY, closedPageArgs, LIST_PAGE_SIZES, OPEN_ISSUES_QUERY
 /** A first page of acme/web's open issues: a command line the runner starts. */
 const READ = openPageArgs({ owner: 'acme', name: 'web', after: undefined });
 /** An issue to open; its body holds what a shell or `-F` would read as code or a file, to show it stays text. */
-const DRAFT: IssueDraft = { repo: 'acme/web', title: 'Fix login', body: 'Steps: $(x) @file', labels: ['bug', 'p1'] };
+const DRAFT: IssueCreate = { repo: 'acme/web', title: 'Fix login', body: 'Steps: $(x) @file', labels: ['bug', 'p1'] };
 /** An issue, or a pull request, to comment on or close. */
 const ISSUE: IssueNumber = { repo: 'acme/web', number: 7 };
 

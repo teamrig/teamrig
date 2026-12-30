@@ -322,6 +322,10 @@ export { isClaim } from '../issues/claim.ts';
 // What a connector makes of each text someone outside wrote, as it reads it, and the one question its specs and the
 // conformance cases ask of a held text. Opening one stays teamrig's own.
 export { isOutsideText, outsideText, sameText, type OutsideText } from '../outside-text/outside-text.ts';
+// A text the gate of posts has passed, the only one a port method that posts takes, and what opens it for the tool that
+// sends it. Making one stays teamrig's own, but for the fixed texts of a conformance case or a connector's own spec.
+export { openPostText, type PostText } from '../outside-text/post-text.ts';
+export { casePost } from '../outside-text/case-post.ts';
 // A tracker as the public interface's documents name it, and the issue a task's ref names: a tracker's adapter builds
 // the first from the second.
 export type { Connector, ConnectorItem, ConnectorName } from '../interface/connector.ts';
@@ -373,6 +377,7 @@ export {
   type IssueSearch,
   type IssueTarget,
   type IssueTransfers,
+  type LabelPost,
   type LabelSpec,
   type Clocked,
   type CommentEditable,
@@ -420,7 +425,7 @@ export { MENTION_PAGE_SIZE, MENTION_PAGES_MAX, REVIEW_READS_MAX } from '../issue
 // The names an owner's key, and one repository's own key, are saved under.
 export { repoTokenName, tokenName } from '../issues/token-names.ts';
 // The length a posted comment is held to, and why a label may not be written.
-export { labelRefusal, MAX_COMMENT } from '../issues/write.ts';
+export { labelRefusal, MAX_COMMENT } from '../issues/post-refusal.ts';
 // How a program ended, as a failure line words it; what a terminal's adapter starts its launcher and runs its programs
 // with, and how long a launcher may take to return.
 export {

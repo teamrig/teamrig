@@ -127,7 +127,7 @@ async function makeClaim(via, claim, labels, say) {
     }
     say(`CLAIMED ${targetText(target)}: ${claim.login} took it by a comment and is assigned for ${CLAIM_DAYS} days, or until a linked pull request lands`);
     await swapStatus(via, target, labels, { from: STATUS_LABELS.open, to: STATUS_LABELS.claimed }, say);
-    await reply(via.host, target, CLAIM_REPLY, say);
+    await reply(via, target, CLAIM_REPLY, say);
     return true;
 }
 /** Takes the claimer off, swaps the status label back when the issue shows `status:claimed`, and replies; true once taken off. */
@@ -140,7 +140,7 @@ async function endClaim(via, claim, labels, say) {
     }
     say(`RELEASED ${targetText(target)}: ${claim.login}'s claim ran ${CLAIM_DAYS} days with no linked pull request; the assignee is taken off`);
     await swapStatus(via, target, labels, { from: STATUS_LABELS.claimed, to: STATUS_LABELS.open }, say);
-    await reply(via.host, target, RELEASE_REPLY, say);
+    await reply(via, target, RELEASE_REPLY, say);
     return true;
 }
 /**
@@ -150,10 +150,16 @@ async function endClaim(via, claim, labels, say) {
  */
 async function swapStatus(via, target, labels, swap, say) {
     if (labels.includes(via.host.labelName(swap.from))) {
-        await labelIssue(via.host, via.labelFiles, { target, add: [swap.to], remove: [swap.from] }, say);
+        await labelIssue(via.host, via.labelFiles, via.gate, { target, add: [swap.to], remove: [swap.from] }, say);
     }
 }
-async function reply(host, target, body, say) {
-    const posted = await host.comment(target, body);
-    say(posted.kind === 'done' ? `REPLIED ${targetText(target)}` : `FAILED ${targetText(target)}: the reply: ${posted.reason}`);
+async function reply(via, target, body, say) {
+    const shown = targetText(target);
+    const gated = via.gate({ subject: 'the claim reply', kind: 'comment', text: body });
+    if (gated.kind === 'refused') {
+        say(`FAILED ${shown}: the reply: ${gated.reason}`);
+        return;
+    }
+    const posted = await via.host.comment(target, gated.text);
+    say(posted.kind === 'done' ? `REPLIED ${shown}` : `FAILED ${shown}: the reply: ${posted.reason}`);
 }

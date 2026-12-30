@@ -21,6 +21,7 @@ import {
   type SessionLogins,
 } from '../../issues/status-push.ts';
 import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
+import type { PostGate } from '../../outside-text/post-gate.ts';
 import type { Task } from '../../register/fold.ts';
 import { RegisterPolicy } from '../../register/policy.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
@@ -29,6 +30,7 @@ import { connectorTeamOf, hostsOf, reposOf } from '../issue-hosts.ts';
 import { sessionIdOf } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { CONNECTOR_OFF } from '../connector-off.ts';
+import { teamPostGate } from '../team-post-gate.ts';
 import { githubOffBy } from './issue-sync-auto.ts';
 import { fieldRunOf, pushFields, type FieldRun } from './issue-field-push.ts';
 import { openTeam } from './register-team.ts';
@@ -75,7 +77,8 @@ export async function issuePush(args: ParsedArgs, runtime: CliRuntime): Promise<
     return EXIT.ok;
   }
   // github.repos is GitHub's list, so every repository it names is GitHub's, which is its tracker and its code host.
-  const hosts = await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), connectorTeamOf(team.paths.team, config));
+  const scanner = new SecretScanner(config.register.secretPatterns);
+  const hosts = await hostsOf(GITHUB_REPOS_HOST, runtime, scanner, connectorTeamOf(team.paths.team, config));
   if (fieldsPreview) {
     say(fieldsPreviewLine(config.github.fields.push));
   }
@@ -83,6 +86,7 @@ export async function issuePush(args: ParsedArgs, runtime: CliRuntime): Promise<
     {
       host: hosts.tracker,
       pulls: hosts.codeHost,
+      gate: teamPostGate(team.roster, config, scanner),
       repos: reposOf(config.github.repos, args.flags.get('repo')),
       since: closedSince(new Date(runtime.clock.now()), config.github.closedDays),
       tasks: async () => (await team.register.snapshot()).state.tasks.values(),
@@ -113,6 +117,8 @@ export interface PushRun {
    * issues one closes (readOpenPulls).
    */
   readonly pulls: PullRequests;
+  /** What a status label the push makes passes first. */
+  readonly gate: PostGate;
   /** Each repository's open pull requests as the caller already read them this run, so the push does not read them again. */
   readonly openPulls?: ReadonlyMap<string, readonly HostPull[]>;
   readonly repos: readonly string[];
@@ -202,7 +208,7 @@ export async function pushRepos(run: PushRun, say: (line: string) => void): Prom
     left -= planned;
     let failed: string | undefined;
     if (run.send) {
-      const outcome = await applyPush(run.host, plan, say);
+      const outcome = await applyPush(run.host, run.gate, plan, say);
       writes += outcome.writes;
       sent += outcome.sent;
       failed = outcome.failed;

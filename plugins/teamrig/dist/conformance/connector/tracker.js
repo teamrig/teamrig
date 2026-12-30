@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { casePost } from "../../plugin-api/index.js";
 import { defineContract } from "../contract.js";
 import { nothingTracker, yesTracker } from "./reference.js";
 /** Labels and people with no space or capital letter, which every tracker takes as they are. */
@@ -31,7 +32,7 @@ const OPEN_FILES_THE_ISSUE = {
     features: ['tracker.issue-open'],
     run: async ({ port, world }) => {
         await world.makeLabel(LABEL);
-        const answer = await port.open({ repo: world.repo, title: 'Add a dark theme', body: 'The pane is too bright at night.', labels: [LABEL] });
+        const answer = await port.open({ repo: world.repo, title: await casePost('Add a dark theme'), body: await casePost('The pane is too bright at night.'), labels: [LABEL] });
         if (answer.kind !== 'opened') {
             assert.fail(`open answered failed: ${answer.reason}`);
         }
@@ -45,8 +46,8 @@ const OPEN_NUMBERS_DIFFER = {
     title: 'answers a different issue for each one it opens',
     features: ['tracker.issue-open'],
     run: async ({ port, world }) => {
-        const first = await port.open({ repo: world.repo, title: 'First', body: 'One.', labels: [] });
-        const second = await port.open({ repo: world.repo, title: 'Second', body: 'Two.', labels: [] });
+        const first = await port.open({ repo: world.repo, title: await casePost('First'), body: await casePost('One.'), labels: [] });
+        const second = await port.open({ repo: world.repo, title: await casePost('Second'), body: await casePost('Two.'), labels: [] });
         if (first.kind !== 'opened' || second.kind !== 'opened') {
             assert.fail('an open failed');
         }
@@ -60,8 +61,8 @@ const COMMENT_POSTS_ON_THE_ISSUE = {
     features: ['tracker.comment'],
     run: async ({ port, world }) => {
         const target = await filed(world);
-        done(await port.comment(target, 'I can reproduce it.'), 'comment');
-        done(await port.comment(target, 'Fixed on main.'), 'comment');
+        done(await port.comment(target, await casePost('I can reproduce it.')), 'comment');
+        done(await port.comment(target, await casePost('Fixed on main.')), 'comment');
         const issue = await held(world, target);
         assert.deepEqual(issue.comments, ['I can reproduce it.', 'Fixed on main.']);
         assert.deepEqual({ title: issue.title, body: issue.body, state: issue.state }, { title: 'Crash on start', body: 'It stops at once.', state: 'open' });
@@ -73,7 +74,7 @@ const COMMENT_ON_A_MISSING_ISSUE_FAILS = {
     features: ['tracker.comment'],
     run: async ({ port, world }) => {
         const target = missing(world);
-        assert.equal((await port.comment(target, 'Anyone there?')).kind, 'failed');
+        assert.equal((await port.comment(target, await casePost('Anyone there?'))).kind, 'failed');
         assert.equal(await world.issue(target), undefined);
     },
 };
@@ -83,7 +84,7 @@ const EDIT_BODY_REPLACES_ONLY_THE_BODY = {
     features: ['tracker.edit-body'],
     run: async ({ port, world }) => {
         const target = await filed(world);
-        done(await port.editBody(target, 'It stops at once, on every OS.'), 'editBody');
+        done(await port.editBody(target, await casePost('It stops at once, on every OS.')), 'editBody');
         const issue = await held(world, target);
         assert.deepEqual({ title: issue.title, body: issue.body, state: issue.state, comments: issue.comments }, { title: 'Crash on start', body: 'It stops at once, on every OS.', state: 'open', comments: [] });
     },
@@ -94,7 +95,7 @@ const EDIT_BODY_OF_A_MISSING_ISSUE_FAILS = {
     features: ['tracker.edit-body'],
     run: async ({ port, world }) => {
         const target = missing(world);
-        assert.equal((await port.editBody(target, 'New text.')).kind, 'failed');
+        assert.equal((await port.editBody(target, await casePost('New text.'))).kind, 'failed');
         assert.equal(await world.issue(target), undefined);
     },
 };

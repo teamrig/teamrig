@@ -105,9 +105,9 @@ describe('the adapter loader, on the adapters teamrig ships', () => {
     ]);
   });
 
-  it('builds every shipped declaration on plugin API 4.0.0, the major whose code host and chat texts are held outside texts, all loading on this teamrig, while one built for 3.x is refused', async () => {
-    assert.equal(API_VERSION, '4.0.0');
-    assert.notEqual(apiVersionNotice('3.0.0', API_VERSION), undefined);
+  it('builds every shipped declaration on plugin API 5.0.0, the major whose issue writes take a text the gate passed, all loading on this teamrig, while one built for 4.x is refused', async () => {
+    assert.equal(API_VERSION, '5.0.0');
+    assert.notEqual(apiVersionNotice('4.0.0', API_VERSION), undefined);
     const { hosts, connectors, terminals } = await readDeclarations();
     const loads = [...hosts, ...connectors, ...terminals];
     assert.deepEqual(
@@ -210,7 +210,7 @@ describe('an adapter the loader refuses', () => {
     assert.deepEqual(noticesOf(await loadHost('claude-code', hostEntry({ apiVersion: built }))), [
       `it is built for plugin API ${built} and this teamrig has ${API_VERSION}: their major versions differ`,
     ]);
-    assert.equal((await loadHost('claude-code', hostEntry({ apiVersion: '4.9.4' }))).kind, 'loaded');
+    assert.equal((await loadHost('claude-code', hostEntry({ apiVersion: '5.9.4' }))).kind, 'loaded');
   });
 
   it('is told of its id and its version at once', async () => {
@@ -223,7 +223,7 @@ describe('reading the steps each adapter serves', () => {
   /** The table's host declarations, Claude Code's listing `steps`, and its step texts module when given. */
   function hostsServing(steps: readonly string[], texts?: unknown): ModuleImporter {
     return serving({
-      [`${CLAUDE_CODE}/declaration.ts`]: { declaration: hostDeclarationData({ id: 'claude-code', apiVersion: '4.0.0', steps }) },
+      [`${CLAUDE_CODE}/declaration.ts`]: { declaration: hostDeclarationData({ id: 'claude-code', apiVersion: '5.0.0', steps }) },
       '../adapters/hosts/codex-cli/declaration.ts': { declaration: hostDeclarationData({ id: 'codex-cli' }) },
       ...(texts === undefined ? {} : { [`${CLAUDE_CODE}/step-texts.ts`]: { stepTexts: texts } }),
     }).importer;

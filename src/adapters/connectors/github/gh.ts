@@ -11,7 +11,6 @@ import {
   SEARCH_PAGE,
   type CloseReason,
   type Env,
-  type IssueDraft,
   type IssueQuery,
   type JsonRecord,
   type LabelSpec,
@@ -127,6 +126,11 @@ export interface IssueCreateFields {
   readonly labels: readonly string[];
 }
 
+/** One issue to create: its repository (`owner/name`) and the fields sent, its texts already opened by the host. */
+export interface IssueCreate extends IssueCreateFields {
+  readonly repo: string;
+}
+
 /** The fields an issue create's stdin holds, when it holds exactly a title, a body and a list of labels; else undefined. */
 export function issueCreateFields(input: string | undefined): IssueCreateFields | undefined {
   const fields = bodyFields(input, ['title', 'body', 'labels']);
@@ -143,7 +147,7 @@ export function bodyFieldOf(input: string | undefined): string | undefined {
 }
 
 /** The run that opens one issue: the REST create, its title, body and labels a JSON body on stdin, so each stays text of any length. */
-export function issueCreateCall(draft: IssueDraft): GhCall {
+export function issueCreateCall(draft: IssueCreate): GhCall {
   const fields: IssueCreateFields = { title: draft.title, body: draft.body, labels: draft.labels };
   return { args: ['api', `repos/${draft.repo}/issues`, '-X', 'POST', ...STDIN_BODY], input: JSON.stringify(fields) };
 }

@@ -3,7 +3,7 @@ import { issueLabels, priorityLabelOf, publicIssueText } from "./migrate.js";
 /** The name a refusal gives the task, which has no id before it is written. */
 const NEW_TASK = 'the new task';
 /** The plan for an add's issue under the team's GitHub settings, or why the add is refused. */
-export function addIssuePlan(ask, github, scanner) {
+export function addIssuePlan(ask, github, gate) {
     const asksIssue = ask.title !== undefined || ask.body !== undefined || ask.repo !== undefined;
     if (ask.local !== undefined && ask.later !== undefined) {
         return { ok: false, error: '--local keeps the task off GitHub and --issue-later opens its issue later; give one' };
@@ -15,7 +15,7 @@ export function addIssuePlan(ask, github, scanner) {
         return reasonPlan(LATER, ask.later, asksIssue, ask.ref);
     }
     if (asksIssue) {
-        return openPlan(ask, github, scanner);
+        return openPlan(ask, github, gate);
     }
     if (github.issueAtAdd !== undefined && !isIssueRef(ask.ref)) {
         return {
@@ -48,7 +48,7 @@ function reasonPlan(reasonFlag, reason, asksIssue, ref) {
     }
     return { ok: true, value: { kind, ref: `${prefix}${shown}` } };
 }
-function openPlan(ask, github, scanner) {
+function openPlan(ask, github, gate) {
     if (ask.title === undefined || ask.body === undefined) {
         return { ok: false, error: '--issue and --issue-body come together: the issue\'s public title and body' };
     }
@@ -59,12 +59,13 @@ function openPlan(ask, github, scanner) {
     if (!repo.ok) {
         return repo;
     }
-    const text = publicIssueText(NEW_TASK, ask.title, ask.body, scanner);
+    const text = publicIssueText(NEW_TASK, ask.title, ask.body, gate);
     if (!text.ok) {
         return text;
     }
     const labels = issueLabels(ask.type ?? 'task', priorityLabelOf(ask.priority));
-    return { ok: true, value: { kind: 'open', draft: { repo: repo.value, ...text.value, labels } } };
+    const { posts, notes } = text.value;
+    return { ok: true, value: { kind: 'open', draft: { repo: repo.value, ...posts, labels }, notes } };
 }
 /** `--issue-repo`, else `github.issueAtAdd`, else the one repository of `github.repos`. */
 function repoOf(asked, { repos, issueAtAdd }) {

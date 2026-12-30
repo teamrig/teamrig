@@ -1,6 +1,7 @@
 import { textHash } from '../core/text-hash.ts';
 import { cutHunkHeaders } from '../merge/work-commits.ts';
 import { openOutsideText, type OutsideText } from './outside-text.ts';
+import { openPostText, type PostText } from './post-text.ts';
 
 /**
  * The text's hash, by which a later read tells an edit apart. It stands beside the gateway and not in it because it
@@ -8,6 +9,11 @@ import { openOutsideText, type OutsideText } from './outside-text.ts';
  */
 export function hashOf(text: OutsideText): string {
   return textHash(openOutsideText(text));
+}
+
+/** The hash `hashOf` gives a host's text that says what `post` does, without the footer a connector adds as it sends it. */
+export function postHash(post: PostText): string {
+  return textHash(openPostText(post));
 }
 
 /**

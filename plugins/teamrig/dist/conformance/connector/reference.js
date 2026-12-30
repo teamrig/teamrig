@@ -1,3 +1,4 @@
+import { openPostText } from "../../plugin-api/index.js";
 /** The writes of the tracker port, each one a reference tracker can be told to answer as done without doing it. */
 export const TRACKER_WRITES = ['open', 'comment', 'editBody', 'close', 'addLabels', 'removeLabel', 'assign', 'unassign'];
 const DONE = { kind: 'done' };
@@ -43,14 +44,14 @@ export function referenceTracker(options = {}) {
             if (draft.repo !== REPO) {
                 return Promise.resolve({ kind: 'failed', reason: `no place ${draft.repo}` });
             }
-            return Promise.resolve({ kind: 'opened', target: add(draft.title, draft.body, draft.labels) });
+            return Promise.resolve({ kind: 'opened', target: add(openPostText(draft.title), openPostText(draft.body), draft.labels) });
         },
         comment: (target, body) => write('comment', target, (issue) => {
-            issue.comments.push(body);
+            issue.comments.push(openPostText(body));
             return DONE;
         }),
         editBody: (target, body) => write('editBody', target, (issue) => {
-            issue.body = body;
+            issue.body = openPostText(body);
             return DONE;
         }),
         close: (target, reason) => write('close', target, (issue) => {

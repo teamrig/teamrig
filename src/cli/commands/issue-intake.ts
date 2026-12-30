@@ -32,7 +32,7 @@ import { askTeam, treeCallerOf } from './team-ask.ts';
  */
 export async function issueIntake(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const target = targetOf(args);
-  const hosts = await hostsFor(args, runtime, target.repo, undefined);
+  const hosts = await hostsFor(args, runtime, target.repo);
   if (hosts === undefined) {
     return EXIT.ok;
   }

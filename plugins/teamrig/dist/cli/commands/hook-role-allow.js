@@ -1,4 +1,5 @@
 import { toJsonlLine } from "../../core/jsonl.js";
+import { SecretScanner } from "../../core/secrets.js";
 import { anyRoleShips, ROLE_CAP_WINDOW_MS, roleAllowRecord, roleAllowReply, roleAllowsSince, roleCapReply, shipNearMissReply } from "../../hooks/service-role-allow.js";
 import { roleHolding } from "../../permissions/service-roles.js";
 import { isCappedCommand, MIGRATE_COMMAND } from "../../permissions/service-commands.js";
@@ -28,6 +29,15 @@ async function shipNearMissOf(shell, cwd, config, context) {
     }
     const failed = await shellShipNearMissOf(shell, context, cwd);
     return failed.length === 0 ? undefined : shipNearMissReply(failed);
+}
+/**
+ * What a migrate of the rows file `target` weighs, by the checks its run makes. Those load here, at a migrate alone, so
+ * no other call a guard judges waits for them.
+ */
+async function weightOf(runtime, kit, config, target) {
+    const { teamPostGate } = await import("../team-post-gate.js");
+    const gate = teamPostGate(await rosterOf(runtime, kit, config), config, new SecretScanner(config.register.secretPatterns));
+    return migrateWeightOf(runtime.files, target, gate);
 }
 /**
  * The route-allow hook's reply to a service role's call: an allow when the tab's holder holds a role giving the
@@ -64,7 +74,7 @@ export async function roleAllowReplyOf(runtime, kit, event, cli, guardsPass) {
     // cannot weigh is left to the permission check.
     const migrates = call.command === MIGRATE_COMMAND;
     const target = 'ship' in call ? await shipBranchOf(runtime, kit, config, holder, call.ship) : migrates ? migrateRowsFileOf(kit.paths, call.target) : call.target;
-    const count = target !== undefined && migrates ? await migrateWeightOf(runtime.files, target, config.register.secretPatterns) : undefined;
+    const count = target !== undefined && migrates ? await weightOf(runtime, kit, config, target) : undefined;
     if (target === undefined || (migrates && count === undefined) || !(await guardsPass())) {
         return undefined;
     }

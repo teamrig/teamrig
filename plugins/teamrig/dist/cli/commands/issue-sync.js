@@ -25,8 +25,9 @@ import { addsOf, heldAt, scopePlace, scopeRequestOf } from "./import-scope.js";
 import { GITHUB_ACTOR } from "../../register/policy.js";
 import { noPositionals } from "../args.js";
 import { connectorTeamOf, hostsOf, reposOf } from "../issue-hosts.js";
-import { openTeamKit, requireConfig } from "../kit.js";
+import { openTeamKit, requireConfig, rosterOf } from "../kit.js";
 import { RefusedError } from "../runtime.js";
+import { teamPostGate } from "../team-post-gate.js";
 import { teamRegister } from "../team-register.js";
 import { withDescriptions } from "../card-texts.js";
 import { mirrorsIssue } from "../../issues/similar.js";
@@ -338,14 +339,16 @@ export async function issueSync(args, runtime) {
         const hour = await reserveHour(runtime, kit, config);
         hour.lines.forEach(say);
         const writesPerRun = hour.writesPerRun;
+        const gate = teamPostGate(await rosterOf(runtime, kit, config), config, new SecretScanner(config.register.secretPatterns));
         // Before the push, so it plans against the assignees the claims set; the claims' writes share the run's budget.
-        const claimed = await recordClaims(runtime, kit, config, { host, labelFiles: codeHost, read: claimRead, started, writes: claimBudget(writesPerRun) });
+        const claimed = await recordClaims(runtime, kit, config, { host, labelFiles: codeHost, gate, read: claimRead, started, writes: claimBudget(writesPerRun) });
         claimed.lines.forEach(say);
         // The import's tasks are in the register now, so the push plans against them. A repository the import could
         // not read is not pushed: it would fail the same way, and its failure is already told.
         const pushed = await pushRepos({
             host,
             pulls: codeHost,
+            gate,
             openPulls,
             repos: listed.filter((repo) => !unread.has(repo)),
             since,

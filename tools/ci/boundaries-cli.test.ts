@@ -21,10 +21,13 @@ const CROSSED: readonly (readonly [string, number])[] = [
   ['fakes-reach', 1],
   ['tool-names', 2],
   ['outside-text-reach', 1],
+  ['post-text-reach', 1],
+  ['unchecked-send', 1],
 ];
 
-/** The opener of an outside text, built from two parts so that this spec is no finding of the repo's own check. */
+/** The opener of an outside text and the maker of a checked post, each built from two parts so that this spec is no finding of the repo's own check. */
 const OPENER = ['open', 'OutsideText'].join('');
+const MAKER = ['checked', 'PostText'].join('');
 
 describe('boundaries-cli', () => {
   let repo: TempRepo;
@@ -41,7 +44,9 @@ describe('boundaries-cli', () => {
     repo.write('src/cli/b.ts', "import host from '../adapters/hosts/first/index.ts';\nexport const codexHome = host;\nexport const jiraKey = 1;\n");
     repo.write('src/cli/c.ts', "import { FakeTool } from '../testing/fake-tool.ts';\n");
     repo.write('src/adapters/hosts/first/index.ts', "import { isRecord } from '../../../core/guards.ts';\n");
+    repo.write('src/issues/post.ts', `${MAKER}(text);\n`);
     repo.write('src/issues/read.ts', `${OPENER}(text);\n`);
+    repo.write('src/issues/send.ts', 'await fetch(url);\n');
     repo.write('src/cli/notes.md', 'codex\n');
     repo.write('docs/draw.ts', "import host from '../src/adapters/hosts/first/index.ts';\n");
   };
@@ -55,7 +60,7 @@ describe('boundaries-cli', () => {
     baseline(CROSSED);
     const result = check();
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, `${counted(1, 2, 1, 1, 2, 1)}${HELD}`);
+    assert.equal(result.stdout, `${counted(1, 2, 1, 1, 2, 1, 1, 1)}${HELD}`);
   });
 
   it('fails a count above its baseline, and any finding of a rule the baseline lacks', () => {
@@ -63,8 +68,8 @@ describe('boundaries-cli', () => {
     baseline([['core-imports', 1], ['adapter-reach', 1], ['adapter-imports', 1], ['tool-names', 2]]);
     const result = check();
     assert.equal(result.status, 1, result.stderr);
-    const rose = ['adapter-reach rose to 2 from 1', 'fakes-reach rose to 1 from 0', 'outside-text-reach rose to 1 from 0'].map((line) => `boundaries: ${line}: run --list to see each finding\n`);
-    assert.equal(result.stdout, `${counted(1, 2, 1, 1, 2, 1)}${rose.join('')}${HELD}`);
+    const rose = ['adapter-reach rose to 2 from 1', 'fakes-reach rose to 1 from 0', 'outside-text-reach rose to 1 from 0', 'post-text-reach rose to 1 from 0', 'unchecked-send rose to 1 from 0'].map((line) => `boundaries: ${line}: run --list to see each finding\n`);
+    assert.equal(result.stdout, `${counted(1, 2, 1, 1, 2, 1, 1, 1)}${rose.join('')}${HELD}`);
   });
 
   it('fails every finding when there is no baseline file', () => {
@@ -79,7 +84,7 @@ describe('boundaries-cli', () => {
     baseline([...CROSSED.filter(([rule]) => rule !== 'tool-names'), ['tool-names', 5], ['old-rule', 3]]);
     const result = check();
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, `${counted(1, 2, 1, 1, 2, 1)}boundaries: tool-names fell to 2 from 5: run --write to lower its baseline\nboundaries: old-rule is gone: run --write to drop its baseline\n${HELD}`);
+    assert.equal(result.stdout, `${counted(1, 2, 1, 1, 2, 1, 1, 1)}boundaries: tool-names fell to 2 from 5: run --write to lower its baseline\nboundaries: old-rule is gone: run --write to drop its baseline\n${HELD}`);
   });
 
   it('--list prints each finding before the counts, src before tools, each sorted by its / path', () => {
@@ -94,10 +99,12 @@ describe('boundaries-cli', () => {
       'src/cli/b.ts:3: tool-names: jira',
       'src/cli/c.ts:1: fakes-reach: src/testing/fake-tool.ts',
       'src/core/run.ts:1: core-imports: src/cli/b.ts',
+      `src/issues/post.ts:1: post-text-reach: ${MAKER}`,
       `src/issues/read.ts:1: outside-text-reach: ${OPENER}`,
+      'src/issues/send.ts:1: unchecked-send: fetch(',
       'tools/docs/pages/draw.ts:1: adapter-reach: src/adapters/hosts/first/index.ts',
     ];
-    assert.equal(result.stdout, `${findings.join('\n')}\n${counted(1, 2, 1, 1, 2, 1)}${HELD}`);
+    assert.equal(result.stdout, `${findings.join('\n')}\n${counted(1, 2, 1, 1, 2, 1, 1, 1)}${HELD}`);
   });
 
   it('--write records falls and new rules, and drops gone ones', () => {
@@ -124,7 +131,7 @@ describe('boundaries-cli', () => {
     assert.equal(result.status, 0, result.stderr);
     // CI's checkout has no origin/HEAD either: the fallback to the baseline file alone prints none of git's errors.
     assert.equal(result.stderr, '');
-    assert.equal(result.stdout, `${counted(0, 0, 0, 0, 0, 0)}${HELD}`);
+    assert.equal(result.stdout, `${counted(0, 0, 0, 0, 0, 0, 0, 0)}${HELD}`);
   });
 
   it('checks its own repo, which its baseline holds, when no --root is given, and writes nothing in the cwd', () => {
@@ -169,7 +176,7 @@ describe('boundaries-cli', () => {
       assert.equal(check().status, 0, 'without --base the raised baseline passes');
       const held = check(['--base', 'HEAD']);
       assert.equal(held.status, 1, held.stderr);
-      assert.equal(held.stdout, `${counted(1, 2, 1, 1, 3, 1)}${HELD_AT_HEAD}boundaries: tool-names rose to 3 from 2: run --list to see each finding\n${HELD}`);
+      assert.equal(held.stdout, `${counted(1, 2, 1, 1, 3, 1, 1, 1)}${HELD_AT_HEAD}boundaries: tool-names rose to 3 from 2: run --list to see each finding\n${HELD}`);
     });
 
     it("holds a change to the count measured at the base, not the base's baseline file, which may lag above it", () => {
@@ -189,7 +196,7 @@ describe('boundaries-cli', () => {
       repo.write('src/cli/b.ts', "import host from '../adapters/hosts/first/index.ts';\nexport const key = host;\nexport const jiraKey = 1;\n");
       const fell = check(['--base', 'HEAD']);
       assert.equal(fell.status, 0, fell.stderr);
-      assert.equal(fell.stdout, `${counted(1, 2, 1, 1, 1, 1)}${HELD_AT_HEAD}boundaries: tool-names fell to 1 from 2\n${HELD}`);
+      assert.equal(fell.stdout, `${counted(1, 2, 1, 1, 1, 1, 1, 1)}${HELD_AT_HEAD}boundaries: tool-names fell to 1 from 2\n${HELD}`);
       assert.deepEqual([...written()], [...CROSSED].sort(([a], [b]) => (a < b ? -1 : 1)), 'the check writes nothing');
     });
 
@@ -242,7 +249,7 @@ describe('boundaries-cli', () => {
       assert.equal(held.status, 1, held.stderr);
       assert.equal(
         held.stdout,
-        `${counted(1, 2, 1, 1, 3, 1)}boundaries: each count held to the lower of ${BASELINE} and the count measured at ${merged.slice(0, 9)}, where HEAD leaves origin/HEAD\nboundaries: tool-names rose to 3 from 2: run --list to see each finding\n${HELD}`,
+        `${counted(1, 2, 1, 1, 3, 1, 1, 1)}boundaries: each count held to the lower of ${BASELINE} and the count measured at ${merged.slice(0, 9)}, where HEAD leaves origin/HEAD\nboundaries: tool-names rose to 3 from 2: run --list to see each finding\n${HELD}`,
       );
       const wrote = check(['--write']);
       assert.equal(wrote.status, 0, wrote.stdout);

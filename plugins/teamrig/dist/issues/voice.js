@@ -5,10 +5,14 @@
  * inside it (a role, "our side"), is refused before it is written.
  */
 /**
- * Phrases that speak of the team's inside: its roles as sessions and the split between "our side" and the thread.
- * Each matches whole words, any case. Kept narrow, as a wrong refusal costs a rewrite and a missed one only a phrase.
+ * Phrases that name a role of the team's. In a conversation they tell a reader how the team runs inside; in the body of
+ * an issue or a pull request they are often the product's own words, as teamrig's roles have these names: 35 of 204 of
+ * its issue bodies hold one (T7902). Each phrase here and below matches whole words, any case, and the lists are kept
+ * narrow, as a wrong refusal costs a rewrite and a missed one only a phrase.
  */
-const INSIDE_PHRASES = ['the lead', 'lead session', 'security reviewer', 'security session', 'delivery owner', 'our side'];
+const ROLE_PHRASES = ['the lead', 'lead session', 'security reviewer', 'security session', 'delivery owner'];
+/** Phrases that split the team from its reader, which no public text has a use for. */
+const SIDE_PHRASES = ['our side'];
 /** A word made of letters, digits, `-` and `_`, the characters a session id or name holds. */
 const TOKEN = /[A-Za-z0-9_-]+/gu;
 /** A session word plain prose also uses: letters alone, such as `lead`, `dev` or `api`. */
@@ -33,12 +37,20 @@ export function insideWordsOf(sessions, repos) {
 }
 /** The first session word or inside phrase `text` names, as the text writes it, or undefined when it names none. */
 export function insideWordIn(text, words) {
+    return sessionWordIn(text, words) ?? phraseIn(text, ROLE_PHRASES) ?? phraseIn(text, SIDE_PHRASES);
+}
+/** The first of the session `words` that `text` names, as the text writes it. */
+function sessionWordIn(text, words) {
     for (const match of text.matchAll(TOKEN)) {
         if (words.has(match[0].toLowerCase())) {
             return match[0];
         }
     }
-    for (const phrase of INSIDE_PHRASES) {
+    return undefined;
+}
+/** The first of `phrases` that `text` holds, as the text writes it, a line break between its words included. */
+function phraseIn(text, phrases) {
+    for (const phrase of phrases) {
         const found = new RegExp(`\\b${phrase.replaceAll(' ', '\\s+')}\\b`, 'iu').exec(text);
         if (found !== null) {
             return found[0];
@@ -46,9 +58,26 @@ export function insideWordIn(text, words) {
     }
     return undefined;
 }
-/** Why `text` may not be posted as `subject` for its voice, or undefined when it may. */
+/** Why `text` may not be posted as `subject`, a part of a conversation, for its voice, or undefined when it may. */
 export function voiceRefusal(subject, text, words) {
-    const named = insideWordIn(text, words);
+    return refusalNaming(subject, insideWordIn(text, words));
+}
+/**
+ * Why `text` may not be posted as `subject`, the body of an issue or a pull request, for its voice, or undefined when it
+ * may: as `voiceRefusal`, less the role phrases, which `roleNote` tells of instead.
+ */
+export function bodyVoiceRefusal(subject, text, words) {
+    return refusalNaming(subject, sessionWordIn(text, words) ?? phraseIn(text, SIDE_PHRASES));
+}
+/** What to tell the writer of `text`, a body posted as `subject`, that names a role of the team's, or undefined when it names none. */
+export function roleNote(subject, text) {
+    const named = phraseIn(text, ROLE_PHRASES);
+    return named === undefined
+        ? undefined
+        : `${subject} names ${JSON.stringify(named)}: keep it only where it describes the product, as a reader outside the team does not know who does what inside it`;
+}
+/** The refusal of `subject` for the word it names, or undefined when it names none. */
+function refusalNaming(subject, named) {
     return named === undefined
         ? undefined
         : `${subject} names ${JSON.stringify(named)}, which only means something inside the team: speak as the maintainers ("we"), say what the reader does next and when, and link follow-ups as issues`;

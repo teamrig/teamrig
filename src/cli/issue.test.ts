@@ -412,6 +412,17 @@ describe('teamrig issue label', () => {
     assert.ok(gh.ran.some((request) => isLabelAdd(request.args)));
   });
 
+  it("makes no label whose description in the repository's file holds an unseen character, and sends no write (T7902)", async () => {
+    const description = `Area:${String.fromCodePoint(0x200b)} the teamrig command line`;
+    const gh = holding(7).hasLabels('acme/web', ['p1']).holdsLabelFile('acme/web', JSON.stringify({ labels: [{ name: 'area:cli', color: '1d76db', description }] }));
+    const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'label', 'acme/web#7', '--add', 'area:cli'], { ...AS_LEAD, gh });
+    assert.equal(result.code, EXIT.failed, result.stdout.join('\n'));
+    assert.match(result.stdout.at(-1) ?? '', /^FAILED acme\/web#7: the description of the label "area:cli" holds characters that are not drawn.*; nothing was changed$/u);
+    assert.ok(!gh.ran.some((request) => request.args.includes('repos/acme/web/labels') || isLabelAdd(request.args)), JSON.stringify(gh.ran));
+  });
+
   it("makes a missing label the team config's github.areaOwners names, in the area look, then adds it (T4053)", async () => {
     const team: JsonRecord = { ...TEAM, github: { repos: ['acme/web'], areaOwners: { 'Area:Pane': 'lead' } } };
     const gh = holding(7).hasLabels('acme/web', ['p1']);
@@ -905,13 +916,26 @@ describe('teamrig issue open (T4860)', () => {
     assert.deepEqual(gh.ran.filter(isIssueCreate), []);
   });
 
+  it('opens an issue that names a role of the team, telling the writer of each place', async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    await kit.files.write(BODY, 'The security reviewer gets no line.');
+    const gh = new FakeGh().holds('acme/web', []);
+    const opened = await kit.run(['issue', 'open', '--repo', 'acme/web', '--title', 'Wake the lead', '--body-file', 'issue.md'], { ...AS_LEAD, gh });
+    assert.equal(opened.code, EXIT.ok, [...opened.stdout, ...opened.stderr].join('\n'));
+    const notes = opened.stderr.filter((line) => line.startsWith('NOTE '));
+    assert.equal(notes.length, 2, opened.stderr.join('\n'));
+    assert.match(notes[0] ?? '', /^NOTE --title names "the lead": keep it only where it describes the product/u);
+    assert.match(notes[1] ?? '', /^NOTE --body-file names "security reviewer": keep it only/u);
+    assert.equal(gh.ran.filter(isIssueCreate).length, 1);
+  });
+
   it('refuses before any call a title or body no issue may carry, a bad label name, a repository not the team\'s or a positional', async () => {
     const refusals: ReadonlyArray<readonly [readonly string[], string, RegExp]> = [
       [['issue', 'open', '--repo', 'acme/web', '--title', ' ', '--body-file', 'issue.md'], 'Steps.', /the title is one line of 1 to 256 characters/u],
       [OPEN, 'Fixed in T12.', /names the task id T12/u],
       [OPEN, ' ', /the new issue: the body is empty/u],
-      [['issue', 'open', '--repo', 'acme/web', '--title', 'Ask the lead', '--body-file', 'issue.md'], 'Steps.', /--title names "the lead"/u],
-      [OPEN, 'The security reviewer checks it.', /--body-file names "security reviewer"/u],
+      [['issue', 'open', '--repo', 'acme/web', '--title', 'Track it on our side', '--body-file', 'issue.md'], 'Steps.', /--title names "our side"/u],
+      [OPEN, 'We track it on our side.', /--body-file names "our side"/u],
       [[...OPEN, '--label', 'bug\u0007'], 'Steps.', /--label: the label "bug\\u0007" holds a control character/u],
       [['issue', 'open', '--repo', 'other/app', '--title', 'Login', '--body-file', 'issue.md'], 'Steps.', /other\/app is not one of the team's repositories/u],
     ];

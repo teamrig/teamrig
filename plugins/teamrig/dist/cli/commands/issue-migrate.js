@@ -14,6 +14,7 @@ import { connectorTeamOf, hostsOf } from "../issue-hosts.js";
 import { sessionIdOf } from "../kit.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { CONNECTOR_OFF } from "../connector-off.js";
+import { teamPostGate } from "../team-post-gate.js";
 import { githubOffBy } from "./issue-sync-auto.js";
 import { reportRotation } from "./register.js";
 import { openTeam } from "./register-team.js";
@@ -49,7 +50,7 @@ export async function issueMigrate(args, runtime) {
         return EXIT.ok;
     }
     const scanner = new SecretScanner(team.config.register.secretPatterns);
-    const rows = await rowsAt(runtime, path, scanner);
+    const rows = await rowsAt(runtime, path, teamPostGate(team.roster, team.config, scanner));
     const { snapshot, elsewhere } = await team.register.snapshotWithElsewhere();
     const judge = (task, ref) => {
         const verdict = policy.update(task, by, { ref }, refNote(task.ref), snapshot.state, elsewhere);
@@ -63,19 +64,21 @@ export async function issueMigrate(args, runtime) {
         say(`PREVIEW FILE ${at}`);
     }
     planLines(plan).forEach(say);
+    // Told of the issues that open only: a skipped row posts nothing.
+    plan.creates.flatMap((create) => create.notes).forEach((note) => runtime.out.stderr(`NOTE ${note}`));
     if (!write) {
         say(`PREVIEW nothing was written; ${KIT_NAME} issue migrate <file> --yes opens the issues and sets each task's ref`);
         return EXIT.ok;
     }
     return openIssues(runtime, team, by, plan.creates, scanner);
 }
-/** The rows of the file at `path`; refused when it is missing or a row is bad. */
-async function rowsAt(runtime, path, scanner) {
+/** The rows of the file at `path`; refused when it is missing or a row is bad, its wording as `gate` judges it. */
+async function rowsAt(runtime, path, gate) {
     const text = await runtime.files.read(path);
     if (text === undefined) {
         throw new RefusedError(`no row file ${path}`);
     }
-    const parsed = parseMigrateRows(text, scanner);
+    const parsed = parseMigrateRows(text, gate);
     if (!parsed.ok) {
         throw new RefusedError(`${path}: ${parsed.error}`);
     }

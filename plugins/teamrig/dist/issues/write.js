@@ -1,14 +1,10 @@
 import { KIT_NAME } from "../core/home.js";
-import { privateShapeIn } from "../core/private-shapes.js";
-import { lengthOf, sameText } from "../outside-text/outside-text.js";
+import { lengthOf } from "../outside-text/outside-text.js";
+import { postLength, postSays } from "../outside-text/post-text.js";
 import { targetText } from "./host.js";
 import { LABEL_FILE } from "./label-file.js";
+import { labelPost } from "./label-post.js";
 import { areaLabelSpec, MANAGED_LABEL_SPECS, specHeldAs } from "./managed-labels.js";
-import { taskIdIn } from "./posted.js";
-/** The longest comment GitHub takes; another host's limit is checked by the host itself. */
-export const MAX_COMMENT = 65_536;
-/** The longest label name GitHub takes. */
-export const MAX_LABEL = 50;
 /**
  * Replaces the body of one issue or pull request through `host`, one line said for each step: ACCESS, then EDITED,
  * or FAILED with the host's reason. The host is reached before the write, so a key that cannot be read changes
@@ -27,7 +23,7 @@ export async function editIssueBody(host, write, say) {
         say(`FAILED ${shown}: ${edited.reason}; the body is as it was`);
         return false;
     }
-    say(`EDITED ${shown}: its body is now ${write.body.length} characters`);
+    say(`EDITED ${shown}: its body is now ${postLength(write.body)} characters`);
     return true;
 }
 /**
@@ -71,12 +67,12 @@ export async function editPostedComment(host, write, say) {
     if (posted.author.toLowerCase() !== viewer.login.toLowerCase()) {
         return { kind: 'refused', reason: `comment ${id} of ${shown} was written by ${posted.author}, not ${viewer.login} whose access writes: only a comment that access posted is edited` };
     }
-    if (sameText(posted.body, write.body)) {
+    if (postSays(write.body, posted.body)) {
         say(`SAME ${shown}: comment ${id} already says that`);
         return { kind: 'shown' };
     }
     if (!write.confirmed) {
-        say(`DRY RUN ${shown}: comment ${id}, now ${lengthOf(posted.body)} characters, would become ${write.body.length}; rerun with --yes to edit it`);
+        say(`DRY RUN ${shown}: comment ${id}, now ${lengthOf(posted.body)} characters, would become ${postLength(write.body)}; rerun with --yes to edit it`);
         return { kind: 'shown' };
     }
     const edited = await edits.editComment(write.target, id, write.body);
@@ -84,25 +80,17 @@ export async function editPostedComment(host, write, say) {
         say(`FAILED ${shown}: ${edited.reason}; comment ${id} is as it was`);
         return { kind: 'failed' };
     }
-    say(`EDITED ${shown}: comment ${id} is now ${write.body.length} characters`);
+    say(`EDITED ${shown}: comment ${id} is now ${postLength(write.body)} characters`);
     return { kind: 'edited' };
-}
-/** Why `label` is no label name a host takes, or undefined when it is one: holding a control character, empty, padded or too long. */
-export function labelRefusal(label) {
-    if (/\p{Cc}/u.test(label)) {
-        return `the label ${JSON.stringify(label)} holds a control character`;
-    }
-    if (label.trim() === '') {
-        return 'a label name is empty';
-    }
-    if (label.trim() !== label) {
-        return `the label ${JSON.stringify(label)} starts or ends with a space`;
-    }
-    return label.length > MAX_LABEL ? `the label ${JSON.stringify(label)} is ${label.length} characters, over the ${MAX_LABEL} a label may hold` : undefined;
 }
 /** The labels as a line shows them: each quoted, as a label is outside text and may hold a comma or a space. */
 function labelsText(labels) {
     return labels.map((label) => JSON.stringify(label)).join(', ');
+}
+/** `make` with its label as the host takes it, or why `gate` refuses the label. */
+function checkedLabel(make, gate) {
+    const gated = labelPost(make.label, gate);
+    return gated.kind === 'refused' ? gated.reason : { ...make, post: gated.label };
 }
 /**
  * How `label`, which `repo` lacks, is made: as teamrig's own (MANAGED_LABEL_SPECS, its case exact), else as the
@@ -137,9 +125,10 @@ async function missingLabel(repo, label, from, labelName) {
  * teamrig makes, or one its label file or the team's github.areaOwners names (made first), so a typo never makes a
  * new label; the first failure stops it, and a failure after a write says what was done. True when every step was done.
  * The label file is a file of the repository, so it is read through `files`, the code host, which may be another host
- * than the tracker.
+ * than the tracker. A label to make passes `gate` before any write; one the repository has is added and taken off
+ * whatever its name holds.
  */
-export async function labelIssue(host, files, write, say) {
+export async function labelIssue(host, files, gate, write, say) {
     const shown = targetText(write.target);
     const reach = await host.reach(write.target.repo, 'write');
     if (reach.kind === 'unreachable') {
@@ -159,7 +148,8 @@ export async function labelIssue(host, files, write, say) {
         if (found.kind === 'found') {
             continue;
         }
-        const make = found.kind === 'failed' ? found.reason : await missingLabel(write.target.repo, label, from, labelName);
+        const named = found.kind === 'failed' ? found.reason : await missingLabel(write.target.repo, label, from, labelName);
+        const make = typeof named === 'string' ? named : checkedLabel(named, gate);
         if (typeof make === 'string') {
             say(`FAILED ${shown}: ${make}; nothing was changed`);
             return false;
@@ -172,8 +162,8 @@ export async function labelIssue(host, files, write, say) {
         say(`FAILED ${shown}: ${reason}${done.length === 0 ? '; nothing was changed' : `; it already ${done.join(', ')}`}`);
         return false;
     };
-    for (const { label, source } of toMake) {
-        const made = await host.createLabel(write.target.repo, label);
+    for (const { label, source, post } of toMake) {
+        const made = await host.createLabel(write.target.repo, post);
         if (made.kind === 'failed') {
             return failed(made.reason);
         }
@@ -198,29 +188,6 @@ export async function labelIssue(host, files, write, say) {
         done.push(`took off ${JSON.stringify(label)}`);
     }
     return true;
-}
-/**
- * Why `text` may not be posted as `subject`, or undefined when it may: it is empty, too long, carries a secret
- * shape or private data (a home folder path, an e-mail address: core/private-shapes.ts), or names a task id (a team's
- * own number, which means nothing on the host: posted.ts). A refusal names the shape, never the text.
- */
-export function postRefusal(subject, text, scanner) {
-    if (text.trim() === '') {
-        return `${subject} is empty`;
-    }
-    if (text.length > MAX_COMMENT) {
-        return `${subject} is ${text.length} characters, over the ${MAX_COMMENT} a comment may hold`;
-    }
-    const secret = scanner.refusal(subject, text);
-    if (secret !== undefined) {
-        return secret;
-    }
-    const shape = privateShapeIn(text);
-    if (shape !== undefined) {
-        return `${subject} holds private data (${shape.description}): take it out, as a post may be read by anyone`;
-    }
-    const named = taskIdIn(text);
-    return named === undefined ? undefined : `${subject} names the task id ${named}: a task id is the team's own, so nothing posted shows one (name issues by #number)`;
 }
 /**
  * Writes `write` through `host`, one line said for each step: ACCESS (how the host is reached), then COMMENTED

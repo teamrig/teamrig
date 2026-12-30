@@ -113,6 +113,7 @@ import { readScaleOutBudget } from '../hire-cost.ts';
 import { readWPerPct } from '../stored-week.ts';
 import { readSizeBase, readTaskSpend } from '../task-spend.ts';
 import { taskFilesLine } from '../task-files.ts';
+import { teamPostGate } from '../team-post-gate.ts';
 import { teamRanking } from '../team-ranking.ts';
 import { teamSettingRows } from './config.ts';
 import { readContextInput, readSecretDeny } from './doctor.ts';
@@ -271,9 +272,12 @@ async function addHere(args: ParsedArgs, runtime: CliRuntime, caller: string): P
   const team = await openTeam(runtime, 'write');
   const input = { ...addInputOf(args.flags, caller, typedTimes(runtime, team.zone)), ...criticalOf(args.switches) };
   const scanner = new SecretScanner(team.config.register.secretPatterns);
-  const issue = addIssuePlan(addIssueAskOf(args.flags, input), team.config.github, scanner);
+  const issue = addIssuePlan(addIssueAskOf(args.flags, input), team.config.github, teamPostGate(team.roster, team.config, scanner));
   if (!issue.ok) {
     throw new RefusedError(issue.error);
+  }
+  if (issue.value.kind === 'open') {
+    issue.value.notes.forEach((note) => runtime.out.stderr(`NOTE ${note}`));
   }
   const by = sessionIdOf(team.roster, caller);
   const ids = addInputIds(team, issue.value.kind === 'local' || issue.value.kind === 'later' ? { ...input, ref: issue.value.ref } : input);

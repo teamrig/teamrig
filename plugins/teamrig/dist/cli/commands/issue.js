@@ -1,5 +1,4 @@
 import { resolve } from 'node:path';
-import { SecretScanner } from "../../core/secrets.js";
 import { issueRef } from "../../sync/map.js";
 import { assignIssue, loginRefusal, MAX_ASSIGN_LOGINS } from "../../issues/assign.js";
 import { plainLine } from "../../core/printable.js";
@@ -11,7 +10,7 @@ import { designAgreedCheck } from "../../issues/design-agreed.js";
 import { KIT_NAME } from "../../core/home.js";
 import { searchIssues, showIssue } from "../../issues/read.js";
 import { bareRef, refOf } from "../../issues/ref.js";
-import { checkReply, sendReply } from "../../issues/reply.js";
+import { checkReply, commentNaming, followupBody, sendReply } from "../../issues/reply.js";
 import { issueDoc, mirroredIssues, mirrorsIssue, similarIssues } from "../../issues/similar.js";
 import { markChanges, markOf } from "../../issues/seen.js";
 import { SeenStore, seenRef } from "../../issues/seen-store.js";
@@ -19,10 +18,11 @@ import { StaleGuardTracker } from "../../issues/stale-guard.js";
 import { holderOf } from "../../issues/status-push.js";
 import { issueAssigneesOf } from "../../composition/issue-assignees.js";
 import { textReadingOf } from "../../composition/outside-reader.js";
-import { editIssueBody, editPostedComment, labelIssue, labelRefusal, postRefusal, reopenIssue, transferIssue, writeIssue } from "../../issues/write.js";
+import { labelRefusal, lengthRefusal } from "../../issues/post-refusal.js";
+import { editIssueBody, editPostedComment, labelIssue, reopenIssue, transferIssue, writeIssue } from "../../issues/write.js";
 import { shownLine } from "../../outside-text/gateway.js";
 import { lengthOf } from "../../outside-text/outside-text.js";
-import { publicIssueText, replacedRefNote } from "../../sync/migrate.js";
+import { issueShape, replacedRefNote } from "../../sync/migrate.js";
 import { secretRulesOf } from "../../secret-guard/rules.js";
 import { noPositionals, onePositional, requiredFlag, somePositionals } from "../args.js";
 import { withDescriptions } from "../card-texts.js";
@@ -30,7 +30,7 @@ import { secretFilesOf } from "../secret-files.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { reportRotation, set } from "./register.js";
 import { openTeam } from "./register-team.js";
-import { checkedRepo, hostsAfter, wordsRefusal } from "./team-repo.js";
+import { checkedPost, checkedRepo, hostsAfter, postGateOf } from "./team-repo.js";
 /**
  * `issue reply <owner/name#n> --body-file <path> [--status <status>] [--pr <n>] [--followup <title>
  * [--followup-body-file <path>]] [--assign <login,...>]` (T3169, replacing `issue comment`): a maintainer's reply that
@@ -58,14 +58,10 @@ export async function issueReply(args, runtime) {
     }
     const checked = await checkedRepo(args, runtime, target.repo);
     const body = await bodyFileOf(requiredFlag(args.flags, 'body-file'), runtime, checked.config);
-    const followup = await followupOf(args.flags, runtime, checked.config);
-    const scanner = new SecretScanner(checked.config.register.secretPatterns);
-    const followupRefused = followup === undefined ? undefined : (postRefusal('--followup', followup.title, scanner) ?? wordsRefusal(checked, '--followup', followup.title) ?? (followup.body === '' ? undefined : (postRefusal('--followup-body-file', followup.body, scanner) ?? wordsRefusal(checked, '--followup-body-file', followup.body))));
-    if (followupRefused !== undefined) {
-        throw new RefusedError(followupRefused);
-    }
+    const followup = await followupOf(args.flags, runtime, checked.config, target);
+    const posts = replyPosts(target, body, followup).map((post) => checkedPost(checked, post));
     const threads = pull === undefined ? [target] : [target, { repo: target.repo, number: pull }];
-    return gated(checked, runtime, { flag: '--body-file', text: body }, threads, (hosts) => sendChecked(hosts, { args, runtime, checked, target, body, pull, assign, followup, status, passed }));
+    return gated(checked, runtime, posts, threads, (hosts) => sendChecked(hosts, { args, runtime, checked, target, body, pull, assign, followup, status, passed }));
 }
 /** The reply's reads, the `--status` set, then its writes, once the gate found the threads as the session read them. */
 async function sendChecked(hosts, ask) {
@@ -77,11 +73,12 @@ async function sendChecked(hosts, ask) {
         throw new RefusedError(`${check.reason}; nothing was written`);
     }
     const { logins } = issueAssigneesOf(checked.config);
+    const gate = postGateOf(checked);
     if (check.reads.issue.pull) {
         if (status !== undefined) {
             throw new RefusedError(`${targetText(target)} is a pull request, which shows no status of its own: --status sets the issue it answers; nothing was written`);
         }
-        return (await sendReply(hosts.tracker, write, check.reads, undefined, logins, say)) ? EXIT.ok : EXIT.failed;
+        return (await sendReply(hosts.tracker, gate, write, check.reads, undefined, logins, say)) ? EXIT.ok : EXIT.failed;
     }
     const before = await holdingTask(runtime, target);
     if (status !== undefined) {
@@ -95,7 +92,7 @@ async function sendChecked(hosts, ask) {
         }
     }
     // Read again after the set: the status the thread shows is the one the register now holds.
-    return (await sendReply(hosts.tracker, write, check.reads, await holdingTask(runtime, target), logins, say)) ? EXIT.ok : EXIT.failed;
+    return (await sendReply(hosts.tracker, gate, write, check.reads, await holdingTask(runtime, target), logins, say)) ? EXIT.ok : EXIT.failed;
 }
 /** The `teamrig set` flags `issue reply` passes on with `--status`. */
 const SET_FLAGS = ['note', 'evidence', 'skill', 'followups', 'waits', 'proof'];
@@ -123,8 +120,11 @@ function pullOf(text) {
     }
     return Number(number);
 }
-/** The follow-up `--followup` names, its body from `--followup-body-file` (empty without it); refused when the body file comes alone. */
-async function followupOf(flags, runtime, config) {
+/**
+ * The follow-up of `target` that `--followup` names, its body what `--followup-body-file` holds (nothing without it) and
+ * the line naming `target`; refused when the body file comes alone, or holds white space only.
+ */
+async function followupOf(flags, runtime, config, target) {
     const title = flags.get('followup');
     const bodyFile = flags.get('followup-body-file');
     if (title === undefined) {
@@ -133,7 +133,38 @@ async function followupOf(flags, runtime, config) {
         }
         return undefined;
     }
-    return { title: title.trim(), body: bodyFile === undefined ? '' : await bodyFileOf(bodyFile, runtime, config) };
+    const given = bodyFile === undefined ? '' : await bodyFileOf(bodyFile, runtime, config);
+    if (given !== '') {
+        refuseEmpty('--followup-body-file', given);
+    }
+    return { title: title.trim(), body: followupBody(given, target) };
+}
+/** Refuses a file's text that is nothing but white space, which the line joined to it would hide from the gate. */
+function refuseEmpty(subject, given) {
+    const reason = lengthRefusal(subject, given);
+    if (reason !== undefined) {
+        throw new RefusedError(reason);
+    }
+}
+/**
+ * The texts of a reply to check, each as it is posted, since a join can make what neither part holds. The comment names
+ * its follow-up by a number no one knows before it is open, so the number of `target` stands in for it here, and
+ * sendReply checks the comment again with the real one.
+ */
+function replyPosts(target, body, followup) {
+    if (followup === undefined) {
+        return [{ subject: '--body-file', kind: 'comment', text: body }];
+    }
+    refuseEmpty('--body-file', body);
+    return [
+        { subject: '--followup', kind: 'issue', text: followup.title },
+        { subject: '--followup-body-file', kind: 'issue', text: followup.body },
+        { subject: '--body-file', kind: 'comment', text: commentNaming(body, target.number) },
+    ];
+}
+/** The `--comment` a close or a reopen posts first, checked; undefined without one. */
+function commentPost(checked, comment) {
+    return comment === undefined ? undefined : checkedPost(checked, { subject: '--comment', kind: 'comment', text: comment });
 }
 /**
  * The task holding the issue `target` as the status push picks it, refused when none does (the sync adds one) or when
@@ -167,12 +198,13 @@ export async function issueEdit(args, runtime) {
     }
     const checked = await checkedRepo(args, runtime, target.repo);
     const body = await bodyFileOf(requiredFlag(args.flags, 'body-file'), runtime, checked.config);
+    const post = checkedPost(checked, { subject: '--body-file', kind: comment === undefined ? 'issue' : 'comment', text: body });
     const say = (line) => runtime.out.stdout(line);
     if (comment === undefined) {
-        return gated(checked, runtime, { flag: '--body-file', text: body }, [target], async (hosts) => ((await editIssueBody(hosts.tracker, { target, body }, say)) ? EXIT.ok : EXIT.failed));
+        return gated(checked, runtime, [post], [target], async (hosts) => ((await editIssueBody(hosts.tracker, { target, body: post.text }, say)) ? EXIT.ok : EXIT.failed));
     }
-    return gated(checked, runtime, { flag: '--body-file', text: body }, [target], async (hosts) => {
-        const end = await editPostedComment(hosts.tracker, { target, comment, body, confirmed }, say);
+    return gated(checked, runtime, [post], [target], async (hosts) => {
+        const end = await editPostedComment(hosts.tracker, { target, comment, body: post.text, confirmed }, say);
         if (end.kind === 'refused') {
             throw new RefusedError(`${end.reason}; nothing was changed`);
         }
@@ -211,14 +243,16 @@ export async function issueClose(args, runtime) {
     const given = closeReasonOf(args.flags.get('reason'));
     const duplicateOf = duplicateOfFlag(args.flags.get('duplicate-of'), target, given);
     const reason = duplicateOf === undefined ? given : 'duplicate';
+    const checked = await checkedRepo(args, runtime, target.repo);
+    const post = commentPost(checked, comment);
     const write = {
         target,
         close: true,
-        ...(comment === undefined ? {} : { comment }),
+        ...(post === undefined ? {} : { comment: post.text }),
         ...(reason === undefined ? {} : { reason }),
         ...(duplicateOf === undefined ? {} : { duplicateOf }),
     };
-    return writeOn(args, runtime, write, '--comment');
+    return gated(checked, runtime, post === undefined ? [] : [post], [target], async (hosts) => ((await writeIssue(hosts.tracker, write, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed));
 }
 /**
  * `issue reopen <owner/name#n> [--comment <text>]` (T5612): reopens one closed issue or pull request of the team's
@@ -229,9 +263,10 @@ export async function issueClose(args, runtime) {
 export async function issueReopen(args, runtime) {
     const target = targetOf(args);
     const comment = args.flags.get('comment');
-    const posted = comment === undefined ? undefined : { flag: '--comment', text: comment };
-    const write = { target, ...(comment === undefined ? {} : { comment }) };
-    return gated(await checkedRepo(args, runtime, target.repo), runtime, posted, [target], async (hosts) => ((await reopenIssue(hosts.tracker, write, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed));
+    const checked = await checkedRepo(args, runtime, target.repo);
+    const post = commentPost(checked, comment);
+    const write = { target, ...(post === undefined ? {} : { comment: post.text }) };
+    return gated(checked, runtime, post === undefined ? [] : [post], [target], async (hosts) => ((await reopenIssue(hosts.tracker, write, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed));
 }
 /**
  * `issue transfer <owner/name#n> --to <owner/name> [--yes]` (T7571): moves one issue to another of the team's
@@ -249,7 +284,7 @@ export async function issueTransfer(args, runtime) {
         throw new RefusedError(`${toRepo} is on another host than ${target.repo}, and an issue moves only within one; nothing was written`);
     }
     const write = { target, toRepo, confirmed: args.switches.has('yes') };
-    return gated(checked, runtime, undefined, [target], async (hosts) => {
+    return gated(checked, runtime, [], [target], async (hosts) => {
         const end = await transferIssue(hosts.tracker, write, (line) => runtime.out.stdout(line));
         if (end.kind === 'moved') {
             return movedRefs(runtime, checked.caller, target, end.target);
@@ -303,7 +338,7 @@ export async function issueLabel(args, runtime) {
     const checked = await checkedRepo(args, runtime, target.repo);
     const areaLabels = Object.keys(checked.config.github.areaOwners);
     // The tracker holds the labels, the code host the repository's label file.
-    return gated(checked, runtime, undefined, [target], async (hosts) => {
+    return gated(checked, runtime, [], [target], async (hosts) => {
         const say = (line) => runtime.out.stdout(line);
         const agreed = await designAgreedCheck(hosts.tracker, target, remove);
         if (agreed.kind === 'refused') {
@@ -314,7 +349,7 @@ export async function issueLabel(args, runtime) {
             say(`FAILED ${targetText(target)}: ${agreed.reason}; nothing was changed`);
             return EXIT.failed;
         }
-        return (await labelIssue(hosts.tracker, hosts.codeHost, { target, add, remove, areaLabels }, say)) ? EXIT.ok : EXIT.failed;
+        return (await labelIssue(hosts.tracker, hosts.codeHost, postGateOf(checked), { target, add, remove, areaLabels }, say)) ? EXIT.ok : EXIT.failed;
     });
 }
 /**
@@ -340,7 +375,7 @@ export async function issueAssign(args, runtime) {
     }
     const checked = await checkedRepo(args, runtime, target.repo);
     const { design: designAssignees } = issueAssigneesOf(checked.config);
-    return gated(checked, runtime, undefined, [target], async (hosts) => {
+    return gated(checked, runtime, [], [target], async (hosts) => {
         const end = await assignIssue(hosts.tracker, { target, add, remove, designAssignees }, (line) => runtime.out.stdout(line));
         return end === 'done' ? EXIT.ok : end === 'refused' ? EXIT.refused : EXIT.failed;
     });
@@ -459,7 +494,7 @@ export async function issueSearch(args, runtime) {
     }
     const query = { words, state: choiceOf(args.flags, 'state', SEARCH_STATES, 'open'), kind: choiceOf(args.flags, 'kind', SEARCH_KINDS, 'issue') };
     const repo = requiredFlag(args.flags, 'repo');
-    const hosts = await hostsAfter(await checkedRepo(args, runtime, repo), runtime, undefined, 'read');
+    const hosts = await hostsAfter(await checkedRepo(args, runtime, repo), runtime, [], 'read');
     if (hosts === undefined) {
         return EXIT.ok;
     }
@@ -490,7 +525,7 @@ function choiceOf(flags, flag, choices, fallback) {
 export async function issueShow(args, runtime) {
     const target = targetOf(args);
     const checked = await checkedRepo(args, runtime, target.repo);
-    const hosts = await hostsAfter(checked, runtime, undefined, 'read');
+    const hosts = await hostsAfter(checked, runtime, [], 'read');
     if (hosts === undefined) {
         return EXIT.ok;
     }
@@ -501,8 +536,8 @@ export async function issueShow(args, runtime) {
 /**
  * `issue open --repo <owner/name> --title <text> --body-file <path> [--label <label,...>]` (T4860): opens one issue on
  * one of the team's repositories through its tracker (issues/open.ts), so a skill files an issue without the host's
- * tool. The title and body pass the checks every issue teamrig opens passes (sync/migrate.ts publicIssueText), the
- * body also those of any post; each label must already be the repository's. An issue labelled design is assigned to
+ * tool. The title and body have the shape of every issue teamrig opens (sync/migrate.ts issueShape) and pass the
+ * checks of any post (outside-text/post-gate.ts); each label must already be the repository's. An issue labelled design is assigned to
  * the team's design assignees, as `issue migrate` does; an assign that fails is reported and stops nothing. No task is
  * added: `teamrig add --issue` opens a task's own issue. Exit 1 when the open failed, else 0.
  */
@@ -512,20 +547,18 @@ export async function issueOpen(args, runtime) {
     const labels = labelsOf(args.flags.get('label'), '--label');
     const checked = await checkedRepo(args, runtime, repo);
     const body = await bodyFileOf(requiredFlag(args.flags, 'body-file'), runtime, checked.config);
-    const text = publicIssueText('the new issue', requiredFlag(args.flags, 'title'), body, new SecretScanner(checked.config.register.secretPatterns));
+    const text = issueShape('the new issue', requiredFlag(args.flags, 'title'), body);
     if (!text.ok) {
         throw new RefusedError(text.error);
     }
-    const titleRefused = wordsRefusal(checked, '--title', text.value.title);
-    if (titleRefused !== undefined) {
-        throw new RefusedError(titleRefused);
-    }
-    const hosts = await hostsAfter(checked, runtime, { flag: '--body-file', text: body });
+    const title = checkedPost(checked, { subject: '--title', kind: 'issue', text: text.value.title });
+    const described = checkedPost(checked, { subject: '--body-file', kind: 'issue', text: text.value.body });
+    const hosts = await hostsAfter(checked, runtime, [title, described]);
     if (hosts === undefined) {
         return EXIT.ok;
     }
     const say = (line) => runtime.out.stdout(line);
-    const opened = await openIssue(hosts.tracker, { repo, title: text.value.title, body: text.value.body, labels }, say);
+    const opened = await openIssue(hosts.tracker, { repo, title: title.text, body: described.text, labels }, say);
     if (opened === undefined) {
         return EXIT.failed;
     }
@@ -546,19 +579,14 @@ export function targetOf(args) {
     }
     return target;
 }
-/** Checks the caller, the repository and the text, then writes through the repository's host. */
-async function writeOn(args, runtime, write, textFlag) {
-    const posted = write.comment === undefined ? undefined : { flag: textFlag, text: write.comment };
-    return gated(await checkedRepo(args, runtime, write.target.repo), runtime, posted, [write.target], async (hosts) => ((await writeIssue(hosts.tracker, write, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed));
-}
 /**
- * Runs `run` on the repository's hosts behind the stale-write gate (T3211, issues/stale-guard.ts): refused, writing
- * nothing, unless each of `threads` is as the calling session last read it (`issue read`); after the run, its marks
- * move by what its writes did, so the session's next write there goes. Exit 1, writing nothing, when a thread could
- * not be read to check; exit 0, after an OFF line, while GitHub is off.
+ * Runs `run` on the repository's hosts, `posts` already checked, behind the stale-write gate (T3211,
+ * issues/stale-guard.ts): refused, writing nothing, unless each of `threads` is as the calling session last read it
+ * (`issue read`); after the run, its marks move by what its writes did, so the session's next write there goes. Exit 1,
+ * writing nothing, when a thread could not be read to check; exit 0, after an OFF line, while GitHub is off.
  */
-async function gated(checked, runtime, posted, threads, run) {
-    const hosts = await hostsAfter(checked, runtime, posted);
+async function gated(checked, runtime, posts, threads, run) {
+    const hosts = await hostsAfter(checked, runtime, posts);
     if (hosts === undefined) {
         return EXIT.ok;
     }
@@ -592,7 +620,7 @@ async function gated(checked, runtime, posted, threads, run) {
 export async function issueRead(args, runtime) {
     const target = targetOf(args);
     const checked = await checkedRepo(args, runtime, target.repo);
-    const hosts = await hostsAfter(checked, runtime, undefined, 'read');
+    const hosts = await hostsAfter(checked, runtime, [], 'read');
     if (hosts === undefined) {
         return EXIT.ok;
     }
@@ -635,9 +663,9 @@ function readLines(target, read) {
     ];
 }
 /**
- * The hosts of `repo` once the caller is on the team, the repository is one of the team's and the text to post (if
- * any) may be posted; undefined, after an OFF line, while GitHub is off on the machine.
+ * The hosts of `repo`, for a command that posts no text there, once the caller is on the team and the repository is one
+ * of the team's; undefined, after an OFF line, while GitHub is off on the machine.
  */
-export async function hostsFor(args, runtime, repo, posted) {
-    return hostsAfter(await checkedRepo(args, runtime, repo), runtime, posted);
+export async function hostsFor(args, runtime, repo) {
+    return hostsAfter(await checkedRepo(args, runtime, repo), runtime, []);
 }

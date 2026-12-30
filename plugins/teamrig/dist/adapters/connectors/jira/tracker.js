@@ -1,4 +1,4 @@
-import { isClaim, isRecord, isStringArray, NO_TRUST_RULE, outsideText, recordField, resolveTrust, SEARCH_PAGE, stampCredit, stringField, } from "../../../plugin-api/index.js";
+import { isClaim, isRecord, isStringArray, NO_TRUST_RULE, openPostText, outsideText, recordField, resolveTrust, SEARCH_PAGE, stampCredit, stringField, } from "../../../plugin-api/index.js";
 import { adfText, textAdf, withoutCredit } from "./adf.js";
 import { jiraPostMarks } from "./post-marks.js";
 import { pickText } from "./config.js";
@@ -367,6 +367,7 @@ export class JiraTracker {
             return author === '' || !isRecord(answer.body) ? failed(`Jira's answer for the comment ${id} of ${place.key} names no author`) : { kind: 'read', author, body: outsideText(withoutCredit(adfText(answer.body['body']), stampCredit().name)) };
         },
         editComment: async (target, id, body) => {
+            const text = openPostText(body);
             const place = this.place(target);
             if (place.kind === 'failed') {
                 return place;
@@ -374,10 +375,10 @@ export class JiraTracker {
             if (!COMMENT_ID.test(id)) {
                 return failed(`${JSON.stringify(id)} is no Jira comment id: one is digits`);
             }
-            if (textAdf(body).content.length === 0) {
+            if (textAdf(text).content.length === 0) {
                 return failed('a comment is not emptied: Jira takes no empty comment');
             }
-            const answer = await this.client.put(place.project.site, `/issue/${place.key}/comment/${id}`, { body: this.document(body) });
+            const answer = await this.client.put(place.project.site, `/issue/${place.key}/comment/${id}`, { body: this.document(text) });
             return answer.kind === 'ok' ? { kind: 'done' } : answer.kind === 'missing' ? failed(`Jira shows no comment ${id} of ${place.key} the sign-in can see`) : answer;
         },
     };
@@ -563,12 +564,14 @@ export class JiraTracker {
      * title, or a label Jira cannot hold, is refused before anything is asked.
      */
     async open(draft) {
+        const title = openPostText(draft.title);
+        const body = openPostText(draft.body);
         const found = this.projectOf(draft.repo);
         if (found.kind === 'failed') {
             return found;
         }
         const { project } = found;
-        const [problem] = [...(draft.title.trim() === '' ? ['an issue with no title is not opened'] : []), ...draft.labels.flatMap((label) => labelProblem(label) ?? [])];
+        const [problem] = [...(title.trim() === '' ? ['an issue with no title is not opened'] : []), ...draft.labels.flatMap((label) => labelProblem(label) ?? [])];
         if (problem !== undefined) {
             return failed(problem);
         }
@@ -576,10 +579,10 @@ export class JiraTracker {
         if (type.kind === 'failed') {
             return type;
         }
-        const description = this.document(draft.body);
+        const description = this.document(body);
         const fields = {
             project: { key: project.key },
-            summary: draft.title,
+            summary: title,
             issuetype: { id: type.id },
             ...(draft.labels.length === 0 ? {} : { labels: draft.labels }),
             ...(description.content.length === 0 ? {} : { description }),
@@ -596,7 +599,8 @@ export class JiraTracker {
     }
     /** Replaces the description with `body` as plain paragraphs. */
     async editBody(target, body) {
-        return await this.write(target, (place) => this.client.put(place.project.site, `/issue/${place.key}`, { fields: { description: this.document(body) } }));
+        const text = openPostText(body);
+        return await this.write(target, (place) => this.client.put(place.project.site, `/issue/${place.key}`, { fields: { description: this.document(text) } }));
     }
     /**
      * Closes the issue by a transition its workflow offers from its status (transitions.ts), for `reason`, or as
@@ -660,10 +664,11 @@ export class JiraTracker {
     }
     /** Posts `body` as one comment of plain paragraphs. A text with no line is refused here: Jira takes no empty comment. */
     async comment(target, body) {
-        if (textAdf(body).content.length === 0) {
+        const text = openPostText(body);
+        if (textAdf(text).content.length === 0) {
             return failed('an empty comment is not posted');
         }
-        return await this.write(target, (place) => this.client.post(place.project.site, `/issue/${place.key}/comment`, { body: this.document(body) }));
+        return await this.write(target, (place) => this.client.post(place.project.site, `/issue/${place.key}/comment`, { body: this.document(text) }));
     }
     /** The newest page of the issue's comments, kept when posted or edited at or after `since`; each text is matched for a claim line and dropped. */
     async newComments(target, since) {
@@ -712,7 +717,7 @@ export class JiraTracker {
     /** Nothing to make (labelExists); a label's colour and description have no place in Jira. */
     createLabel(repo, label) {
         const found = this.projectOf(repo);
-        const problem = found.kind === 'failed' ? found.reason : labelProblem(label.name);
+        const problem = found.kind === 'failed' ? found.reason : labelProblem(openPostText(label.name));
         return Promise.resolve(problem === undefined ? { kind: 'done' } : failed(problem));
     }
     async addLabels(target, labels) {

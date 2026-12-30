@@ -1,7 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { SecretScanner } from '../core/secrets.ts';
+import { outsideText } from '../outside-text/outside-text.ts';
+import type { PostGate } from '../outside-text/post-gate.ts';
+import { postSays } from '../outside-text/post-text.ts';
 import type { Task } from '../register/fold.ts';
+import { writtenDraft } from '../testing/fake-issue-host.ts';
+import { openPostGate, postOf } from '../testing/open-post-gate.ts';
 import { testTask } from '../testing/task.ts';
 import { MAX_TITLE, countsLine, parseMigrateRows, planMigration, previewMarkdown, rowLabels, type IssueRow, type MigrateRow, type RefJudge } from './migrate.ts';
 
@@ -15,20 +19,21 @@ function localLine(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({ id: 'T2', decision: 'local', reason: 'Names a private host.', ...overrides });
 }
 
-function parsed(text: string, scanner?: SecretScanner): MigrateRow[] {
-  const result = parseMigrateRows(text, scanner);
+function parsed(text: string, gate: PostGate = openPostGate()): MigrateRow[] {
+  const result = parseMigrateRows(text, gate);
   assert.ok(result.ok, result.ok ? '' : result.error);
   return result.value;
 }
 
-function refused(text: string, scanner?: SecretScanner): string {
-  const result = parseMigrateRows(text, scanner);
+function refused(text: string, gate: PostGate = openPostGate()): string {
+  const result = parseMigrateRows(text, gate);
   assert.equal(result.ok, false);
   return result.ok ? '' : result.error;
 }
 
-function issueRow(overrides: Partial<IssueRow> = {}): IssueRow {
-  return { decision: 'issue', id: 'T1', repo: REPO, type: 'task', priority: 'p2', title: 'Add a health check', body: 'Why and what.', ...overrides };
+function issueRow(overrides: Partial<Omit<IssueRow, 'posts'>> = {}): IssueRow {
+  const row: Omit<IssueRow, 'posts'> = { decision: 'issue', id: 'T1', repo: REPO, type: 'task', priority: 'p2', title: 'Add a health check', body: 'Why and what.', notes: [], ...overrides };
+  return { ...row, posts: { title: postOf(row.title, 'issue'), body: postOf(row.body, 'issue') } };
 }
 
 function tasksOf(...tasks: Task[]): Map<string, Task> {
@@ -41,6 +46,10 @@ describe('parseMigrateRows', () => {
   it('reads an issue row and a local row, skipping blank lines and trimming text', () => {
     const rows = parsed(`${issueLine({ repo: ' Acme/Tool ', title: '  Add a health check ', body: ' Why and what. \n' })}\r\n\r\n${localLine({ reason: ' Names a private host. ' })}\n`);
     assert.deepEqual(rows, [issueRow(), { decision: 'local', id: 'T2', reason: 'Names a private host.' }]);
+    const [row] = rows;
+    assert.ok(row?.decision === 'issue');
+    assert.ok(postSays(row.posts.title, outsideText('Add a health check')));
+    assert.ok(postSays(row.posts.body, outsideText('Why and what.')));
   });
 
   it('refuses a line that is not JSON, or not an object, naming the line', () => {
@@ -93,26 +102,35 @@ describe('parseMigrateRows', () => {
   });
 
   it("refuses a title or body holding a secret's shape, never echoing it", () => {
-    const scanner = new SecretScanner(['tok_[a-z0-9]{8}']);
+    const gate = openPostGate({ secretPatterns: ['tok_[a-z0-9]{8}'] });
     const secret = ['tok', 'abcd1234'].join('_');
-    const error = refused(issueLine({ body: `Use ${secret} here.` }), scanner);
-    assert.match(error, /^line 1: T1's title or body looks like it holds a secret/u);
+    const error = refused(issueLine({ body: `Use ${secret} here.` }), gate);
+    assert.match(error, /^line 1: T1's body looks like it holds a secret/u);
     assert.doesNotMatch(error, new RegExp(secret, 'u'));
-    assert.match(refused(issueLine({ title: `Key ${secret}` }), scanner), /looks like it holds a secret/u);
+    assert.match(refused(issueLine({ title: `Key ${secret}` }), gate), /^line 1: T1's title looks like it holds a secret/u);
   });
 
   it('refuses a title or body naming a task id, alone or after a team, so no posted issue shows one', () => {
-    const error = (named: string): string => `line 1: T1: the title or body names the task id ${named}: a task id is the team's own, so a posted issue shows none (link issues by #number)`;
-    assert.equal(refused(issueLine({ title: 'Follow-up to T12' })), error('T12'));
-    assert.equal(refused(issueLine({ body: 'Waits on `bravo/T3` first.' })), error('T3'));
-    assert.equal(refused(issueLine({ body: 'Needs T7.\nThen T8.' })), error('T7'));
+    const error = (part: string, named: string): string => `line 1: T1's ${part} names the task id ${named}: a task id is the team's own, so nothing posted shows one (name issues by #number)`;
+    assert.equal(refused(issueLine({ title: 'Follow-up to T12' })), error('title', 'T12'));
+    assert.equal(refused(issueLine({ body: 'Waits on `bravo/T3` first.' })), error('body', 'T3'));
+    assert.equal(refused(issueLine({ body: 'Needs T7.\nThen T8.' })), error('body', 'T7'));
+  });
+
+  it('gives a row the notes on its title, then on its body, and hands them on with the issue it opens', () => {
+    const rows = parsed(issueLine({ title: 'Show who the lead is', body: 'The security reviewer reads it.' }));
+    const [create, ...more] = planMigration(rows, tasksOf(testTask()), [REPO], allow).creates;
+    assert.deepEqual(more, []);
+    assert.equal(create?.notes.length, 2);
+    assert.match(create.notes[0] ?? '', /^T1's title names "the lead"/u);
+    assert.match(create.notes[1] ?? '', /^T1's body names "security reviewer"/u);
   });
 
   it('refuses a title or body holding private data, naming its shape but never the text', () => {
     /** Built at runtime so no private-shaped literal sits in the source. */
     const mail = ['dana', '@', 'acme.io'].join('');
     const error = refused(issueLine({ body: `Ask ${mail} first.` }));
-    assert.equal(error, "line 1: T1's title or body holds private data (e-mail address): take it out, as a post may be read by anyone");
+    assert.equal(error, "line 1: T1's body holds private data (e-mail address): take it out, as a post may be read by anyone");
     assert.ok(!error.includes(mail));
   });
 
@@ -134,8 +152,8 @@ describe('planMigration', () => {
   it('opens an issue for a live task with no ref, and keeps a local row local', () => {
     const local: MigrateRow = { decision: 'local', id: 'T2', reason: 'Private.' };
     const plan = planMigration([issueRow(), local], tasksOf(testTask(), testTask({ id: 'T2', status: 'waiting' })), [REPO], allow);
-    assert.deepEqual(plan, {
-      creates: [{ id: 'T1', draft: { repo: REPO, title: 'Add a health check', body: 'Why and what.', labels: ['enhancement', 'p2'] }, replaces: null }],
+    assert.deepEqual({ ...plan, creates: plan.creates.map((create) => ({ ...create, draft: writtenDraft(create.draft) })) }, {
+      creates: [{ id: 'T1', draft: { repo: REPO, title: 'Add a health check', body: 'Why and what.', labels: ['enhancement', 'p2'] }, wording: { title: 'Add a health check', body: 'Why and what.' }, replaces: null, notes: [] }],
       local: [local],
       skipped: [],
       unrowed: [],

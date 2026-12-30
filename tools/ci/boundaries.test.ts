@@ -151,6 +151,121 @@ describe('boundaryFindings: who opens an outside text', () => {
   });
 });
 
+describe('boundaryFindings: who makes and who opens a checked post', () => {
+  /** Built from two parts, so that this spec is no finding of the repo's own check. */
+  const maker = ['checked', 'PostText'].join('');
+  const opener = ['open', 'PostText'].join('');
+  const made = `${maker}(text);`;
+  const opened = `${opener}(post);`;
+
+  it('finds an import, an alias, a call and a comment naming either, in a command, a host adapter, a spec and the tools', () => {
+    const lines = [`import { ${maker} as pass, ${opener} } from '../outside-text/post-text.ts';`, 'const plain = 1;', `// ${maker}`, opened];
+    for (const path of ['src/cli/run.ts', 'src/adapters/hosts/first/index.ts', 'src/cli/run.test.ts', 'tools/ci/run.ts', 'src/outside-text/gateway.ts']) {
+      const named = boundaryFindings([file(path, ...lines)]).filter(({ rule }) => rule === 'post-text-reach');
+      assert.deepEqual(named.map(({ line, detail }) => [line, detail]), [[1, maker], [1, opener], [3, maker], [4, opener]], path);
+    }
+  });
+
+  it('lets the module that makes a post, the gate and their specs name both', () => {
+    for (const name of ['post-text.ts', 'post-text.test.ts', 'post-gate.ts', 'post-gate.test.ts']) {
+      assert.deepEqual(found(file(`src/outside-text/${name}`, made, opened)), [], name);
+    }
+    assert.deepEqual(found(file('src/issues/post-gate.ts', made, opened)), [`1 post-text-reach ${maker}`, `2 post-text-reach ${opener}`]);
+  });
+
+  it('lets the hash, the plugin API, a connector, a fake and the conformance kit open a post, and none of them make one', () => {
+    for (const path of ['src/outside-text/hash.ts', 'src/outside-text/hash.test.ts', 'src/plugin-api/index.ts', 'src/plugin-api/index.test.ts', 'src/adapters/connectors/first/host.ts', 'src/adapters/connectors/first/host.test.ts', 'src/testing/fake-host.ts', 'src/conformance/connector/posts.ts']) {
+      assert.deepEqual(found(file(path, opened, made)), [`2 post-text-reach ${maker}`], path);
+    }
+  });
+
+  it('finds no longer word that only holds a name', () => {
+    assert.deepEqual(found(file('src/cli/run.ts', `un${maker}();`, `${opener}s();`)), []);
+  });
+
+  /** Each way to a checked post beside the maker, the files that may name it, and some that may not. */
+  const ways = [
+    {
+      name: ['rewritten', 'Post'].join(''),
+      may: ['src/outside-text/post-gate.ts', 'src/outside-text/post-gate.test.ts', 'src/issues/reply.ts'],
+      mayNot: ['src/issues/write.ts', 'src/cli/commands/issue.ts', 'src/adapters/connectors/first/host.ts', 'src/testing/fake-host.ts', 'src/plugin-api/index.ts'],
+    },
+    {
+      name: ['post', 'Gate'].join(''),
+      may: ['src/outside-text/post-gate.ts', 'src/outside-text/case-post.ts', 'src/cli/team-post-gate.ts', 'src/testing/open-gate.ts'],
+      mayNot: ['src/cli/commands/issue.ts', 'src/issues/reply.ts', 'src/adapters/connectors/first/host.ts', 'src/conformance/connector/tracker.ts', 'src/plugin-api/index.ts'],
+    },
+    {
+      name: ['case', 'Post'].join(''),
+      may: ['src/outside-text/case-post.ts', 'src/outside-text/case-post.test.ts', 'src/plugin-api/index.ts', 'src/plugin-api/index.test.ts', 'src/conformance/connector/tracker.ts'],
+      mayNot: ['src/cli/commands/issue.ts', 'src/issues/reply.ts', 'src/adapters/connectors/first/host.ts', 'src/outside-text/post-gate.ts', 'tools/ci/run.ts'],
+    },
+  ];
+  for (const { name, may, mayNot } of ways) {
+    it(`holds ${name} to the files that need it`, () => {
+      for (const path of may) {
+        assert.deepEqual(found(file(path, `${name}(text);`)), [], path);
+      }
+      for (const path of mayNot) {
+        assert.deepEqual(found(file(path, `${name}(text);`)), [`1 post-text-reach ${name}`], path);
+      }
+    });
+  }
+
+  it('takes the type of a gate, which any command is handed', () => {
+    assert.deepEqual(found(file('src/cli/run.ts', `const gate: ${['Post', 'Gate'].join('')} = given;`)), []);
+  });
+});
+
+describe('boundaryFindings: what could send a text out unchecked', () => {
+  /** What the rule finds alone: an adapter's or the core's import of another folder is another rule's. */
+  const sends = (path: string, ...lines: readonly string[]): string[] =>
+    boundaryFindings([file(path, ...lines)])
+      .filter(({ rule }) => rule === 'unchecked-send')
+      .map(({ line, detail }) => `${line} ${detail}`);
+
+  it('finds a fetch, a network module, a webhook post, a chat port and a writing method, in a command and in a host adapter', () => {
+    const lines = [
+      'const answer = await fetch(url);',
+      'const send = globalThis.fetch;',
+      "import { request } from 'node:https';",
+      "const net = await import('net');",
+      "import 'undici';",
+      'await runtime.webhook.post(url, text);',
+      'const chat: ChatPort = ports.first;',
+      "await http.send({ method: 'PATCH', url });",
+    ];
+    for (const path of ['src/cli/commands/notify.ts', 'src/adapters/hosts/first/index.ts']) {
+      assert.deepEqual(
+        sends(path, ...lines),
+        ['1 fetch(', '2 globalThis.fetch', "3 from 'node:https'", "4 import('net'", "5 import 'undici'", '6 webhook.post(', '7 ChatPort', "8 method: 'PATCH'"],
+        path,
+      );
+    }
+  });
+
+  it("passes over git's fetch, a reading request and a longer word", () => {
+    assert.deepEqual(sends('src/merge/git.ts', '  fetch(dir: string): Promise<void>;', 'await git.fetch(dir);', 'refetch(url);', "const asked = { method: 'GET' };", "import { ChatPorts } from './ports.ts';", "import { net } from './net.ts';"), []);
+  });
+
+  it('lets each listed file send its own way, and no other way', () => {
+    assert.deepEqual(sends('src/core/http.ts', 'await fetch(url);', "method: 'POST'", 'webhook.post(url, text);'), ['3 webhook.post(']);
+    assert.deepEqual(sends('src/cli/commands/exec.ts', 'await runtime.webhook.post(url, text);', 'await fetch(url);'), ['2 fetch(']);
+    assert.deepEqual(sends('src/chat/service.ts', 'readonly chat: ChatPort;', "method: 'POST'"), ["2 method: 'POST'"]);
+    assert.deepEqual(sends('src/serve/node-listener.ts', "import { createServer } from 'node:http';", 'await fetch(url);', 'const chat: ChatPort = first;'), ['3 ChatPort']);
+  });
+
+  it('lets a connector write through the client it is given and be a chat, but open no connection of its own', () => {
+    assert.deepEqual(sends('src/adapters/connectors/first/client.ts', "method: 'PUT'", 'const chat: ChatPort = first;', 'await fetch(url);', "import { connect } from 'node:tls';"), ['3 fetch(', "4 from 'node:tls'"]);
+  });
+
+  it('reads no spec, fake or file outside src: none of them sends for a team', () => {
+    for (const path of ['src/cli/run.test.ts', 'src/testing/fake-http.ts', 'tools/ci/run.ts']) {
+      assert.deepEqual(sends(path, 'await fetch(url);', "import { request } from 'node:http';", "method: 'POST'"), [], path);
+    }
+  });
+});
+
 describe('boundaryCounts', () => {
   it('counts the findings of each rule, in the rules order', () => {
     const findings = boundaryFindings([file('src/core/run.ts', "import { b } from '../cli/b.ts';", 'const jiraKey = 1;', 'const grokKey = 2;'), file('src/adapters/hosts/first/index.ts', "import { isRecord } from '../../../core/guards.ts';")]);
@@ -161,6 +276,8 @@ describe('boundaryCounts', () => {
       '0 imports of src/testing by shipped code of src',
       '2 lines naming a tool outside src/adapters and src/composition',
       '0 lines opening an outside text beyond the gateway',
+      '0 names of what makes, gates or opens a checked post beyond its gate and what sends one',
+      '0 ways to send a text out in shipped code of src not listed as a sender',
     ]);
   });
 
@@ -179,6 +296,8 @@ describe('ruleCounts', () => {
       ['fakes-reach', 0],
       ['tool-names', 2],
       ['outside-text-reach', 0],
+      ['post-text-reach', 0],
+      ['unchecked-send', 0],
     ]);
   });
 });

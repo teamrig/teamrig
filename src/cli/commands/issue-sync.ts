@@ -39,8 +39,9 @@ import { addsOf, heldAt, scopePlace, scopeRequestOf } from './import-scope.ts';
 import { GITHUB_ACTOR } from '../../register/policy.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { connectorTeamOf, hostsOf, reposOf } from '../issue-hosts.ts';
-import { openTeamKit, requireConfig } from '../kit.ts';
+import { openTeamKit, requireConfig, rosterOf } from '../kit.ts';
 import { RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { teamPostGate } from '../team-post-gate.ts';
 import { teamRegister } from '../team-register.ts';
 import { withDescriptions } from '../card-texts.ts';
 import type { Register } from '../../register/register.ts';
@@ -360,8 +361,9 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
     const hour = await reserveHour(runtime, kit, config);
     hour.lines.forEach(say);
     const writesPerRun = hour.writesPerRun;
+    const gate = teamPostGate(await rosterOf(runtime, kit, config), config, new SecretScanner(config.register.secretPatterns));
     // Before the push, so it plans against the assignees the claims set; the claims' writes share the run's budget.
-    const claimed = await recordClaims(runtime, kit, config, { host, labelFiles: codeHost, read: claimRead, started, writes: claimBudget(writesPerRun) });
+    const claimed = await recordClaims(runtime, kit, config, { host, labelFiles: codeHost, gate, read: claimRead, started, writes: claimBudget(writesPerRun) });
     claimed.lines.forEach(say);
     // The import's tasks are in the register now, so the push plans against them. A repository the import could
     // not read is not pushed: it would fail the same way, and its failure is already told.
@@ -369,6 +371,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
       {
         host,
         pulls: codeHost,
+        gate,
         openPulls,
         repos: listed.filter((repo) => !unread.has(repo)),
         since,

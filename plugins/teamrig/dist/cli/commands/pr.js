@@ -178,7 +178,7 @@ async function registerCleared(args, runtime, step) {
     if (!leaderApproved && !answerer) {
         throw new RefusedError(`${task.id} has no approval of ${approvers.join(' or ')}: set it waiting approval:${approvers[0] ?? ''} with a note naming the head ${given}; nothing was written`);
     }
-    const hosts = await hostsAfter(checked, runtime, undefined);
+    const hosts = await hostsAfter(checked, runtime, []);
     if (hosts === undefined) {
         return { kind: 'ended', code: EXIT.ok };
     }

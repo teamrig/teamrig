@@ -11,6 +11,7 @@ import type { HostPosts } from './post.ts';
 import type { HostPull, PullChecks, PullState } from './pull.ts';
 import type { ThreadRead } from './thread-read.ts';
 import type { OutsideText } from '../outside-text/outside-text.ts';
+import type { PostText } from '../outside-text/post-text.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
 
 /** One issue or pull request: its repository (`owner/name`, in lowercase) and its number. */
@@ -83,6 +84,13 @@ export interface LabelSpec {
   readonly name: string;
   readonly color: string;
   readonly description: string;
+}
+
+/** A LabelSpec as a host is handed it to make: the texts it shows are ones the gate of posts passed (label-post.ts). */
+export interface LabelPost {
+  readonly name: PostText;
+  readonly color: string;
+  readonly description: PostText;
 }
 
 /** Whether a repository has a label: it has, it has not, or the read failed, with one plain line saying why. */
@@ -198,8 +206,8 @@ export type HostRerun =
 /** One issue to open: its repository (`owner/name`), title, body and labels. */
 export interface IssueDraft {
   readonly repo: string;
-  readonly title: string;
-  readonly body: string;
+  readonly title: PostText;
+  readonly body: PostText;
   readonly labels: readonly string[];
 }
 
@@ -231,7 +239,7 @@ export interface IssueStore {
   /** Opens one issue. */
   open(draft: IssueDraft): Promise<HostOpen>;
   /** Replaces the body (the description) of the issue or pull request with `body`; its title, state and the rest stay. */
-  editBody(target: IssueTarget, body: string): Promise<HostEnd>;
+  editBody(target: IssueTarget, body: PostText): Promise<HostEnd>;
   /**
    * Closes the issue or pull request, giving `reason` when there is one; a duplicate also names the issue it
    * duplicates by its host id (issueId), which the host links. `duplicateId` is used only with the duplicate reason.
@@ -255,7 +263,7 @@ export interface ThreadReads {
 /** A tracker's comments: one posted, and an issue's new ones read. */
 export interface Comments {
   /** Posts `body` as one comment. */
-  comment(target: IssueTarget, body: string): Promise<HostEnd>;
+  comment(target: IssueTarget, body: PostText): Promise<HostEnd>;
   /**
    * The comments of the issue posted or edited at or after `since` (ms since the epoch), oldest first and at most one
    * bounded page: the claim pass's only read of comment text, which it matches for a claim line and drops.
@@ -281,7 +289,7 @@ export interface Labels {
    * Makes `label` in the repository; only for a label teamrig makes (MANAGED_LABEL_SPECS), by the push or issue label,
    * or one the repository's label file names, as LabelFiles.labelFile read it this run.
    */
-  createLabel(repo: string, label: LabelSpec): Promise<HostEnd>;
+  createLabel(repo: string, label: LabelPost): Promise<HostEnd>;
   /** Adds `labels` to the issue or pull request. */
   addLabels(target: IssueTarget, labels: readonly string[]): Promise<HostEnd>;
   /** Takes `label` off the issue or pull request; the repository keeps the label. */
@@ -460,7 +468,7 @@ export interface CommentEdits {
   /** The comment `id` of the thread `target`, read before an edit so only one the team's access wrote is changed. */
   commentOf(target: IssueTarget, id: string): Promise<HostPostedComment>;
   /** Replaces the text of the comment `id` of the thread `target` with `body`; its author and place stay. */
-  editComment(target: IssueTarget, id: string, body: string): Promise<HostEnd>;
+  editComment(target: IssueTarget, id: string, body: PostText): Promise<HostEnd>;
 }
 
 /** A tracker's comment edit, when it has one. */

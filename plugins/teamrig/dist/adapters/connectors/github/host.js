@@ -1,4 +1,4 @@
-import { exitText, isLogin, isRecord, LABEL_FILE, MAX_COMMENT, outsideText, parseLabelFile, plainLine, targetText, withoutStampFooter, withStampFooter, } from "../../../plugin-api/index.js";
+import { exitText, isLogin, isRecord, LABEL_FILE, MAX_COMMENT, openPostText, outsideText, parseLabelFile, plainLine, targetText, withoutStampFooter, withStampFooter, } from "../../../plugin-api/index.js";
 import { assigneeReadArgs, blockedByAddArgs, commentEditCall, commentReadArgs, subIssueRemoveArgs, commentsReadArgs, isCommentIdText, fieldValueSetArgs, pullFilesArgs, issueAssignArgs, issueAssigneeReadArgs, issueUnassignArgs, issueBodyCall, issueCloseArgs, issueReopenArgs, issueCommentCall, issueCreateCall, issueLabelAddArgs, issueLabelRemoveArgs, issueReadArgs, issueSearchArgs, searchTerms, widensSearch, issueTypeSetArgs, jobLogArgs, jobReadArgs, pullApproveArgs, pullEnqueueArgs, pullMergeArgs, pullReadArgs, pullStandArgs, reviewListArgs, BASE_BRANCH, commitReadArgs, pullCompareArgs, runReadArgs, runRerunArgs, labelReadArgs, labelCreateArgs, labelFileReadArgs, subIssueAddArgs, PULL_FILES_PAGE, WATCH_PATHS, watchProbeArgs, userReadArgs, viewerReadArgs, isRepoName, repoReadArgs, COMMENTS_PAGE, } from "./gh.js";
 import { probeAnswerOf } from "./probe.js";
 import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, latestIssues, listIssues, PULL_PATH_MAX, readCommentsIn, readPullFilesIn, runRead, startFailureText, threadCommentsIn, unreachableText } from "./issues.js";
@@ -237,9 +237,11 @@ export class GitHubIssueHost {
         if (access instanceof NoAccessError) {
             return { kind: 'failed', reason: access.message };
         }
+        // Built before the try: a text no gate passed throws here, and is not taken for gh failing to start.
+        const call = issueCreateCall({ repo: draft.repo, title: openPostText(draft.title), body: this.stamped(openPostText(draft.body)), labels: draft.labels });
         let result;
         try {
-            result = await this.gh.run({ ...issueCreateCall({ ...draft, body: this.stamped(draft.body) }), env: access.env });
+            result = await this.gh.run({ ...call, env: access.env });
         }
         catch (error) {
             return { kind: 'failed', reason: startFailureText(error) };
@@ -255,10 +257,10 @@ export class GitHubIssueHost {
         return number === undefined ? { kind: 'failed', reason: `gh printed no issue number: ${look}` } : { kind: 'opened', target: { repo: draft.repo, number } };
     }
     comment(target, body) {
-        return this.write(target, issueCommentCall(target, this.stamped(body)), 'comment on');
+        return this.write(target, issueCommentCall(target, this.stamped(openPostText(body))), 'comment on');
     }
     editBody(target, body) {
-        return this.write(target, issueBodyCall(target, this.stamped(body)), 'edit the body of');
+        return this.write(target, issueBodyCall(target, this.stamped(openPostText(body))), 'edit the body of');
     }
     close(target, reason, duplicateId) {
         return this.write(target, { args: issueCloseArgs(target, reason, duplicateId) }, 'close');
@@ -275,7 +277,7 @@ export class GitHubIssueHost {
     commentEdits = {
         commentId: githubCommentId,
         commentOf: (target, id) => this.postedComment(target, id),
-        editComment: (target, id, body) => this.write(target, commentEditCall(target.repo, id, this.stamped(body)), `edit the comment ${id} of`, `GitHub shows no comment ${id} the access can see`),
+        editComment: (target, id, body) => this.write(target, commentEditCall(target.repo, id, this.stamped(openPostText(body))), `edit the comment ${id} of`, `GitHub shows no comment ${id} the access can see`),
     };
     async postedComment(target, id) {
         if (!isCommentIdText(id)) {
@@ -579,14 +581,15 @@ export class GitHubIssueHost {
      * finds; a refused access says how to give it the write.
      */
     async createLabel(repo, label) {
-        const shown = `the label ${JSON.stringify(label.name)} in ${repo}`;
+        const spec = { name: openPostText(label.name), color: label.color, description: openPostText(label.description) };
+        const shown = `the label ${JSON.stringify(spec.name)} in ${repo}`;
         const access = await this.tokens.accessFor(repo);
         if (access instanceof NoAccessError) {
             return { kind: 'failed', reason: access.message };
         }
         let result;
         try {
-            result = await this.gh.run({ args: labelCreateArgs(repo, label), env: access.env });
+            result = await this.gh.run({ args: labelCreateArgs(repo, spec), env: access.env });
         }
         catch (error) {
             return { kind: 'failed', reason: startFailureText(error) };

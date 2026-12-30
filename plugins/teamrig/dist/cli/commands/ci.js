@@ -20,7 +20,7 @@ export async function ciRerun(args, runtime) {
     }
     const runId = Number(given);
     const checked = await checkedRepo(args, runtime, repo);
-    const hosts = await hostsAfter(checked, runtime, undefined);
+    const hosts = await hostsAfter(checked, runtime, []);
     if (hosts === undefined) {
         return EXIT.ok;
     }

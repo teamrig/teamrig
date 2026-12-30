@@ -1,5 +1,6 @@
 import type { KitConfig } from '../../config/types.ts';
 import { toJsonlLine } from '../../core/jsonl.ts';
+import { SecretScanner } from '../../core/secrets.ts';
 import { anyRoleShips, ROLE_CAP_WINDOW_MS, roleAllowRecord, roleAllowReply, roleAllowsSince, roleCapReply, shipNearMissReply } from '../../hooks/service-role-allow.ts';
 import { roleHolding } from '../../permissions/service-roles.ts';
 import { isCappedCommand, MIGRATE_COMMAND } from '../../permissions/service-commands.ts';
@@ -38,6 +39,16 @@ async function shipNearMissOf(shell: ShellCall, cwd: string | undefined, config:
 }
 
 /**
+ * What a migrate of the rows file `target` weighs, by the checks its run makes. Those load here, at a migrate alone, so
+ * no other call a guard judges waits for them.
+ */
+async function weightOf(runtime: CliRuntime, kit: Kit, config: KitConfig, target: string): Promise<number | undefined> {
+  const { teamPostGate } = await import('../team-post-gate.ts');
+  const gate = teamPostGate(await rosterOf(runtime, kit, config), config, new SecretScanner(config.register.secretPatterns));
+  return migrateWeightOf(runtime.files, target, gate);
+}
+
+/**
  * The route-allow hook's reply to a service role's call: an allow when the tab's holder holds a role giving the
  * call's command, every guard passed it (`guardsPass`), a close or a migrate's issue rows fit under the role's
  * daily cap, a migrate reads its rows from one of the team's task folders (migrate-role-check.ts) and a ship or merge
@@ -72,7 +83,7 @@ export async function roleAllowReplyOf(runtime: CliRuntime, kit: Kit, event: Hoo
   // cannot weigh is left to the permission check.
   const migrates = call.command === MIGRATE_COMMAND;
   const target = 'ship' in call ? await shipBranchOf(runtime, kit, config, holder, call.ship) : migrates ? migrateRowsFileOf(kit.paths, call.target) : call.target;
-  const count = target !== undefined && migrates ? await migrateWeightOf(runtime.files, target, config.register.secretPatterns) : undefined;
+  const count = target !== undefined && migrates ? await weightOf(runtime, kit, config, target) : undefined;
   if (target === undefined || (migrates && count === undefined) || !(await guardsPass())) {
     return undefined;
   }
