@@ -234,7 +234,8 @@ interface Walk extends LineRuns {
   readonly starting?: (run: ProgramRun) => void;
 }
 
-function noRuns(): LineRuns {
+/** What a line that runs nothing runs. */
+export function noRuns(): LineRuns {
   return { programs: [], bare: [], opaque: [], fedShells: [], foreignShells: [], envEdits: [], files: [], moves: [], unreadEvals: [], shellScripts: [], loneRedirections: [] };
 }
 

@@ -440,6 +440,25 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
     }
   });
 
+  it('counts what stands behind a push in its pipeline, and nothing after it', async () => {
+    const first = async (line: string): Promise<string | undefined> => (await destinations(line))[0]?.places.map(show).join();
+    const change = 'git remote set-url origin x';
+    for (const line of [
+      ...[`git push origin a | ${change}`, `git push origin a 2>&1 | tee log | ${change}`, `git push origin a | bash -c '${change}'`, `git push origin a | xargs ${change}`],
+      ...[`git push origin a | while read l; do ${change}; done`, `bash -c 'git push origin a' | ${change}`, `diff <(git push origin a) <(${change})`, `${change} | git push origin a`],
+      `git push origin a ${'| cat '.repeat(9)}| ${change}`,
+    ]) {
+      assert.equal(await first(line), MAY_MOVE, line);
+    }
+    for (const line of [
+      ...['git push origin a 2>&1 | tee log', 'git push origin a | cat', 'git push origin a |& tail -3', 'git push origin a > >(tee log)', 'git push origin a | while read l; do echo "$l"; done'],
+      ...[`git push origin a 2>&1 | tail -3; ${change}`, `git push origin a | cat && ${change}`, `git push origin a || ${change}`, `out=$(git push origin a | cat); ${change}`],
+      `git push origin a ${'| cat '.repeat(12)}`,
+    ]) {
+      assert.equal(await first(line), 'acme/web', line);
+    }
+  });
+
   it('marks the text of a push after one that may go into a folder', async () => {
     const reads = fake({ origin: `${REMOTE}\n`, folder: '/srv/git/web.git\n' }).reads;
     for (const earlier of ['git push . HEAD:release', 'git push folder x', 'git push nowhere x', 'git push "$R" x', 'git push origin a; git push . b']) {

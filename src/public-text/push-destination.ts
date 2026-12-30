@@ -1,6 +1,6 @@
 import { onLocalDrive } from '../core/local-drive.ts';
 import { GIT_PLACING_VARIABLES, placementInDoubt, type PlacingRule } from '../hooks/gh-write-refusals.ts';
-import { runsCutBefore, type LineRuns, type ProgramRun, type ProgramsContext } from '../package-guard/programs.ts';
+import { noRuns, runsCutBefore, type LineRuns, type ProgramRun, type ProgramsContext } from '../package-guard/programs.ts';
 import { subcommandOf } from '../package-guard/runners.ts';
 import { GIT_BUILTINS, GIT_VALUED_OPTIONS } from '../push-guard/invocations.ts';
 import { gitBoolean, pushRemoteOf } from '../push-guard/mirror-remote.ts';
@@ -248,11 +248,32 @@ function and(before: PlaceDoubts, runs: LineRuns): PlaceDoubts {
 /** How many earlier pushes of a line are placed to tell whether one goes into a folder; with more, one is taken to. */
 const EARLIER_READ = 4;
 
+/** How many commands a push pipes its output through are read; with more, all the line does counts. */
+const PIPED_READ = 8;
+
+/**
+ * The programs behind `run` in its pipeline, which run beside it; undefined when one cannot be named, or is in a loop,
+ * whose body it does not name.
+ */
+function pipedInto(run: ProgramRun): ProgramRun[] | undefined {
+  const behind: ProgramRun[] = [];
+  for (let { pipe } = run; pipe !== undefined; ) {
+    const { into } = pipe;
+    if (into === undefined || into.late || behind.length === PIPED_READ) {
+      return undefined;
+    }
+    behind.push(into);
+    ({ pipe } = into);
+  }
+  return behind;
+}
+
 /**
  * What the line does before each of its `pushes`, which the push reader found in the same text, in their order. Only
- * what comes before a push bears on it, but all the line does counts for one in a loop, a function's body, a `trap`
- * handler or a list in the background, which may run after what stands behind it. When the two readers do not count the
- * same pushes, as with one behind an alias, it cannot tell which comes when, so all the line does counts for each.
+ * what comes before a push, or stands behind it in its pipeline, bears on it, but all the line does counts for one in a
+ * loop, a function's body, a `trap` handler or a list in the background, which may run after what stands behind it. When
+ * the two readers do not count the same pushes, as with one behind an alias, it cannot tell which comes when, so all the
+ * line does counts for each.
  */
 export function beforePushes(command: string, context: ProgramsContext, pushes: readonly PushCommand[]): readonly BeforePush[] {
   const parts = runsCutBefore(command, context, isPush);
@@ -268,7 +289,9 @@ export function beforePushes(command: string, context: ProgramsContext, pushes: 
     // The part a push opens has that push as its first program.
     const run = counted ? parts[index + 1]?.programs[0] : undefined;
     const late = run === undefined || run.late;
-    const doubts = late ? all : (each[index] ?? all);
+    const beside = late ? undefined : pipedInto(run);
+    const ahead = beside === undefined ? all : (each[index] ?? all);
+    const doubts = beside === undefined || beside.length === 0 ? ahead : and(ahead, { ...noRuns(), programs: beside });
     return { push, index, late, before: { ...doubts, otherConfig: run === undefined ? all.otherConfig : run.otherConfig } };
   });
   // One more than is counted, as a late push leaves itself out.
