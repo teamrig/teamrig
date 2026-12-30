@@ -20,7 +20,8 @@ const COMPACTED: SessionCompacted = { messages: [{ role: 'user', text: 'Summary:
 /**
  * Each spec's wall-clock bound. The specs drive the mod on the engine's mock clock and take 0.1 to 0.7 s on an idle
  * host, but a gate running beside another stretches them 5 to 30 times, past the engine's 5 s default (T8074: 7 of
- * 30 failed so). The bound only catches a spec that hangs, which still fails, at 60 s.
+ * 30 failed so). The bound only catches a spec that hangs, which still fails, at 60 s. It does not lengthen a hook:
+ * the engine drops any hook of a spec held for 40 s of wall clock, whatever the bound.
  */
 const BOUND = { timeoutMs: 60_000 } as const;
 /** The clear hand's tick (src/mod/clear-hand.ts TICK_MS). */
@@ -871,13 +872,40 @@ interface WatchedRun {
   readonly timeoutMs: number | undefined;
 }
 
+/** A mock clock that can also move the time the mod reads without running the ticks on the way. */
+interface SkippingClock extends MockClock {
+  skip(ms: number): void;
+}
+
+/**
+ * The mock clock with a `skip`, for a spec that crosses a long time while a hook hangs: each tick then costs some
+ * 10 ms of wall clock, so on a loaded host a minute of one-second ticks outlasts the 40 s after which the engine drops
+ * the hung hook, and the hang ends before it is seen (T8074).
+ */
+function skippingClock(on: On, now: number): SkippingClock {
+  let skipped = 0;
+  // The engine lets a spec hook an event once, so the time is answered here in place of the mock's own hook.
+  const clock: MockClock = mock.clock(
+    (event, hook) => (event === 'clock.now' ? on(event, () => ({ value: clock.now() + skipped })) : on(event, hook)),
+    { now },
+  );
+  return {
+    now: () => clock.now() + skipped,
+    advance: (ms) => clock.advance(ms),
+    settle: () => clock.settle(),
+    skip: (ms) => {
+      skipped += ms;
+    },
+  };
+}
+
 /**
  * An interactive tab whose CLI names the ask folder and answers nothing else, for the watch over the hands (#920):
  * with `hang`, its `hook clear-dir` never ends; with `bandWrite`, the engine refuses the first write of the refresh
  * band with that reason.
  */
-async function watchedTab($: Engine, on: On, faults: { readonly hang?: boolean; readonly bandWrite?: string } = {}): Promise<{ readonly clock: MockClock; readonly runs: WatchedRun[] }> {
-  const clock = mock.clock(on, { now: 1_000_000 });
+async function watchedTab($: Engine, on: On, faults: { readonly hang?: boolean; readonly bandWrite?: string } = {}): Promise<{ readonly clock: SkippingClock; readonly runs: WatchedRun[] }> {
+  const clock = skippingClock(on, 1_000_000);
   const runs: WatchedRun[] = [];
   let bandFault = faults.bandWrite;
   on('session.id', () => ({ value: TAB }));
@@ -922,8 +950,11 @@ describe('the watch over the hands (#920)', () => {
 
   test("logs a clear hand's tick still unsettled a minute past its next tick through `hook hand-trace`, as the tab's session", BOUND, async ($, on) => {
     const tab = await watchedTab($, on, { hang: true });
-    // The tick at 1 s hangs; the one at 2 s finds it unsettled, so the one at 62 s traces it.
-    await tab.clock.advance(61_000);
+    // The tick at 1 s hangs; the one at 2 s finds it unsettled, so the one at 61 s traces nothing yet and the one at
+    // 62 s traces it.
+    await tab.clock.advance(2 * TICK);
+    tab.clock.skip(58_000);
+    await tab.clock.advance(TICK);
     expect(tab.runs.filter((run) => run.argv[0] === 'hand-trace')).toEqual([]);
     await tab.clock.advance(TICK);
     await tab.clock.settle();
