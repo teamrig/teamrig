@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.617.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.616.0...teamrig-v0.617.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **plugin-api:** an adapter built for plugin API 4.x is refused by name until it is rebuilt for 5.0.0. A label's name and description, a comment, an issue's new body and a new issue's title and body reach an adapter as a PostText, which it opens with `openPostText` where it sends it, in place of a string.
+
+### Features
+
+* **issues:** a body that names a team role gets a note, not a refusal (T7902) ([0d002fa](https://github.com/teamrig/teamrig/commit/0d002fa1d2a0be75225ed50ce4d7311a6d12bacd))
+* **issues:** a host makes a label only of a name and a description the gate passed (T7902) ([ed51190](https://github.com/teamrig/teamrig/commit/ed51190d74ebf9ce1d174ede6d6c63dcee150861))
+* **issues:** a host opens an issue only with a title and a body the gate passed (T7902) ([861143e](https://github.com/teamrig/teamrig/commit/861143e7019fdca476d4593794f4cbc2016c1d42))
+* **issues:** a host posts and edits a comment only of a text the gate passed (T7902) ([b2ef141](https://github.com/teamrig/teamrig/commit/b2ef141f1f5cf4ee3bd6cb747e387c9fddadb9c3))
+* **issues:** a host replaces a body only with a text the gate passed (T7902) ([fdc9c61](https://github.com/teamrig/teamrig/commit/fdc9c61fcdde0ccfc6ce02d2e8434761cabff574))
+* **issues:** a label is checked where it is made, its name and its description (T7902) ([0377112](https://github.com/teamrig/teamrig/commit/0377112ed644eadf7488c70724bba0fa7b831f30))
+* **issues:** a reply is checked as it is posted, its joined lines included (T7902) ([4dc3567](https://github.com/teamrig/teamrig/commit/4dc3567b48c647fd29b9b69ca3ffb2a30caaf6fa))
+* **issues:** an issue opened by add or migrate passes the one gate, and its notes are told (T7902) ([a83237c](https://github.com/teamrig/teamrig/commit/a83237cee4edf9c9ed72fc0a8ca289360fb559ff))
+* **issues:** every issue command asks the one gate before it posts, and an issue may name a role (T7902) ([b9cc89f](https://github.com/teamrig/teamrig/commit/b9cc89f350be27a217081bc44d04e83a465557c1))
+* **outside-text:** a direction mark is posted only beside a number or a sign (T7902) ([e5bf965](https://github.com/teamrig/teamrig/commit/e5bf965f3eb7f8521d1ced1e04db3dc313dd22df))
+* **outside-text:** a lone direction mark may be posted, and hides nothing from the other rules (T7902) ([213e1d2](https://github.com/teamrig/teamrig/commit/213e1d2e16c32e56d6f4e4b52cbc1e66ea8d5958))
+* **outside-text:** one gate checks every kind of post and makes the text a connector may take (T7902) ([cd46d0e](https://github.com/teamrig/teamrig/commit/cd46d0e3e02851dfefb73e9ecf1a753906d65f90))
+
+
+### Code Refactoring
+
+* **plugin-api:** plugin API 5.0.0, since a host writes on an issue only a text the gate passed (T7902) ([ba6183a](https://github.com/teamrig/teamrig/commit/ba6183afb69bf38e4f3a2915f1f75ef7f90940bb))
+
 ## [0.616.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.615.0...teamrig-v0.616.0) (2026-12-30)
 
 
