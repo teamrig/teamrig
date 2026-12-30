@@ -643,7 +643,10 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
       for (const rules of ['remote.second.push\nrefs/remotes/first/*:refs/heads/*\0', 'remote.second.push\nx\0remote.second.push\nfirst/x:x\0', 'remote.second.mirror\ntrue\0', 'remote.second.mirror\0']) {
         assert.equal(await unread('git push second', rules), true, rules);
         assert.equal(await unread('git push second x', rules), false, rules);
+        assert.equal(await unread('git push second --tags', rules), false, rules);
       }
+      assert.equal(await unread('git push second --all', 'remote.second.mirror\ntrue\0'), true);
+      assert.equal(await unread('git push second --all', 'remote.other.mirror\ntrue\0'), false);
       for (const rules of ['remote.second.push\nrefs/heads/*:refs/heads/*\0', 'remote.other.push\nfirst/x:x\0', 'remote.other.mirror\ntrue\0', 'remote.second.mirror\nfalse\0']) {
         assert.equal(await unread('git push second', rules), false, rules);
       }

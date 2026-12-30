@@ -191,7 +191,7 @@ function parseRefspec(text: string, named: boolean): Refspec | undefined {
   const src = colon === -1 ? body : body.slice(0, colon);
   const dst = colon === -1 ? undefined : body.slice(colon + 1);
   const stars = (side: string): number => side.split('*').length - 1;
-  const refused = dst === '' || body === '' || stars(src) > 1 || (dst !== undefined && stars(dst) !== stars(src));
+  const refused = dst === '' || (dst !== undefined && text.startsWith('^')) || body === '' || stars(src) > 1 || (dst !== undefined && stars(dst) !== stars(src));
   return refused ? undefined : { negative: text.startsWith('^'), src: src === '@' ? 'HEAD' : src, dst, mapped: named && text === body && dst === undefined };
 }
 
