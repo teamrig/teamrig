@@ -89,7 +89,7 @@ describe('the terminals as their declarations place them', () => {
       'gnome-terminal': 'GNOME Terminal tab',
       konsole: 'Konsole tab',
       'x-terminal-emulator': 'terminal window',
-      headless: 'headless session, no window',
+      hidden: 'hidden terminal, no window',
     });
   });
 });

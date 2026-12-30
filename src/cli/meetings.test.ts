@@ -526,18 +526,18 @@ describe('runCli: meeting start <id>', () => {
     assert.ok((await inboxOf(kit, 'alpha')).some((line) => line.includes('The owner starts meeting M1 now')));
   });
 
-  it('focuses the session met in its own launch terminal, and says how to watch one that runs headless (T5093)', async () => {
-    const kit = await team({ ...TEAM, launch: { alpha: { terminal: 'headless' } } });
+  it('focuses the session met in its own launch terminal, and says how to watch one that runs in the hidden terminal (T5093)', async () => {
+    const kit = await team({ ...TEAM, launch: { alpha: { terminal: 'hidden' } } });
     await booked(kit, '--session', 'lead');
     const result = await kit.run(['meeting', 'start', 'M1', '--session', 'lead'], await alphaRuns(kit));
     assert.equal(result.code, EXIT.ok, said(result));
-    assert.match(result.stdout.find((line) => line.startsWith('NOT FOCUSED')) ?? '', /^NOT FOCUSED app-alpha's tab, \[app\] alpha: headless: a headless session has no window to bring forward: off Windows, watch it with tmux attach/);
+    assert.match(result.stdout.find((line) => line.startsWith('NOT FOCUSED')) ?? '', /^NOT FOCUSED app-alpha's tab, \[app\] alpha: hidden: a hidden session has no window to bring forward: off Windows, watch it with tmux attach/);
     assert.equal((await asksOf(kit, 'alpha')).length, 1);
   });
 
-  // T5716: the spotlight read the team's open.terminal, so a headless session's meeting ran the overlay for no window.
-  it('starts no spotlight over a session met that runs headless, though the team opens in Windows Terminal', async () => {
-    const kit = await team({ ...TEAM, launch: { alpha: { terminal: 'headless' } } });
+  // T5716: the spotlight read the team's open.terminal, so a hidden session's meeting ran the overlay for no window.
+  it('starts no spotlight over a session met that runs in the hidden terminal, though the team opens in Windows Terminal', async () => {
+    const kit = await team({ ...TEAM, launch: { alpha: { terminal: 'hidden' } } });
     await booked(kit, '--session', 'lead');
     const processes = new FakeProcesses().onRun('powershell.exe', { kind: 'exited', code: 0 });
     const result = await kit.run(['meeting', 'start', 'M1', '--session', 'lead'], { ...(await alphaRuns(kit)), platform: 'win32', processes });

@@ -15,7 +15,7 @@ export interface RestoreTeam {
   /** The effort the config sets for each session (`launch.<id>.effort`); a session it leaves unset is not here. */
   readonly efforts: ReadonlyMap<string, EffortLevel>;
   /**
-   * The terminal the config sets for each session (`launch.<id>.terminal`), such as `headless`; a session it leaves
+   * The terminal the config sets for each session (`launch.<id>.terminal`), such as `hidden`; a session it leaves
    * unset is not here and reopens in the team's `terminal` (T5093).
    */
   readonly terminals: ReadonlyMap<string, TerminalChoice>;

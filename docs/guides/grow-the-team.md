@@ -185,10 +185,10 @@ sequenceDiagram
 - `teamrig open <session>` opens a tab in tmux (when run inside tmux), Windows Terminal, macOS Terminal, GNOME
   Terminal, Konsole or x-terminal-emulator, in that order; `open.terminal` in the config or `--terminal` picks one, such as `iterm2` for a tab in iTerm2's
   current window on macOS.
-  `headless` runs the session with no window at all, an opt-in for sessions no one watches (`conhost --headless` on
+  `hidden` runs the session with no window at all, an opt-in for sessions no one watches (`conhost --headless` on
   Windows, a detached tmux session elsewhere). `launch.<id>.terminal` picks it for one session, so it opens and
-  comes back headless on every reopen (a refresh restart, the idle pass, a meeting, a restore after a reboot) while
-  the rest of the team keeps its tabs. A headless session is woken like one in a tab: its inbox lines and the wake
+  comes back hidden on every reopen (a refresh restart, the idle pass, a meeting, a restore after a reboot) while
+  the rest of the team keeps its tabs. A hidden session is woken like one in a tab: its inbox lines and the wake
   pass reach it through its own hooks. To watch it, off Windows run `tmux attach -t <its session>` (`tmux ls` lists
   the `teamrig-` ones; detach again with Ctrl+B D); on Windows read its conversation in the pane's Conversations
   view. `meeting start` and the needs-you band's Focus cannot bring it forward and say how to watch it instead. To

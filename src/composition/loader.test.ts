@@ -9,7 +9,7 @@ import { TERMINAL_ADAPTERS } from './adapters.ts';
 import { importModule, loadConnector, loadHost, loadTerminal, readConnectorSteps, readDeclarations, readHostSteps, type Load, type ModuleImporter } from './loader.ts';
 
 const HOST_ENTRY = '../adapters/hosts/claude-code/index.ts';
-const TERMINAL_IDS = ['tmux', 'windows-terminal', 'macos-terminal', 'iterm2', 'gnome-terminal', 'konsole', 'x-terminal-emulator', 'headless'];
+const TERMINAL_IDS = ['tmux', 'windows-terminal', 'macos-terminal', 'iterm2', 'gnome-terminal', 'konsole', 'x-terminal-emulator', 'hidden'];
 const TERMINAL_LIST = TERMINAL_IDS.join(', ');
 const terminalDeclarationFile = (id: string): string => `../adapters/terminals/${id}/declaration.ts`;
 /** The declaration module of each built-in terminal, by its specifier. */
@@ -72,7 +72,7 @@ describe('the adapter loader, on the adapters teamrig ships', () => {
         ['gnome-terminal', 'loaded', 'GNOME Terminal'],
         ['konsole', 'loaded', 'Konsole'],
         ['x-terminal-emulator', 'loaded', 'x-terminal-emulator'],
-        ['headless', 'loaded', 'headless'],
+        ['hidden', 'loaded', 'hidden terminal'],
       ],
     );
     assert.deepEqual(

@@ -38,7 +38,7 @@ const APP: RestoreTeam = {
   teamWindow: true,
   areaBySession: new Map([[OTHER, 'alpha']]),
   efforts: new Map([['alpha', 'medium']]),
-  terminals: new Map([['alpha', 'headless']]),
+  terminals: new Map([['alpha', 'hidden']]),
   closed: new Set(),
   moved: undefined,
 };
@@ -79,8 +79,8 @@ describe('teamSessionOf', () => {
   });
 
   it('reopens a session in the terminal its config sets, by either route, and the rest in the team one (T5093)', () => {
-    assert.equal(teamSessionOf(entry({ team: 'app', session: 'alpha' }), [APP, WEB])?.terminal, 'headless');
-    assert.equal(teamSessionOf(entry({ hostSession: OTHER }), [APP])?.terminal, 'headless');
+    assert.equal(teamSessionOf(entry({ team: 'app', session: 'alpha' }), [APP, WEB])?.terminal, 'hidden');
+    assert.equal(teamSessionOf(entry({ hostSession: OTHER }), [APP])?.terminal, 'hidden');
     assert.equal(teamSessionOf(entry({ team: 'app', session: 'lead' }), [APP])?.terminal, 'windows-terminal');
   });
 

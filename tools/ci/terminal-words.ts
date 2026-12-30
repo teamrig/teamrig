@@ -13,10 +13,10 @@ import type { Declarations } from '../../src/composition/loader.ts';
 export const OWN_TERMINAL_FOLDERS = ['src/adapters/terminals/', 'src/testing/', 'src/composition/adapters.ts'] as const;
 
 /**
- * Declarations whose words name a mode, not a product: `headless` (no window at all) is a plain word core uses for
- * conhost's hidden console, a print-mode model run and a check with no screen, none of which picks a terminal.
+ * Declarations whose words name a mode, not a product: `hidden` (a terminal with no window) is a plain word core uses
+ * for a process started with no window and for text a view leaves out, none of which picks a terminal.
  */
-const MODE_TERMINALS: ReadonlySet<string> = new Set(['headless']);
+const MODE_TERMINALS: ReadonlySet<string> = new Set(['hidden']);
 
 /**
  * Each terminal's words in lower case: its id, its name, the variable it sets in its panes and the class of its

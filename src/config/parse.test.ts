@@ -220,13 +220,13 @@ describe('parseConfig', () => {
   });
 
   it("keeps a session's terminal, and refuses one teamrig has no terminal for (T5093)", () => {
-    const kept = parseConfig({ ...ROSTER, launch: { alpha: { terminal: 'headless' } } });
+    const kept = parseConfig({ ...ROSTER, launch: { alpha: { terminal: 'hidden' } } });
     assert.deepEqual(kept.issues, []);
-    assert.deepEqual(kept.config.launch, { alpha: { terminal: 'headless' } });
+    assert.deepEqual(kept.config.launch, { alpha: { terminal: 'hidden' } });
     const { config, issues } = parseConfig({ ...ROSTER, launch: { alpha: { effort: 'high', terminal: 'xterm' } } });
     assert.deepEqual(
       issues.map((issue) => `${issue.path}: ${issue.message}`),
-      ['launch.alpha.terminal: expected one of auto, tmux, windows-terminal, macos-terminal, iterm2, gnome-terminal, konsole, x-terminal-emulator, headless, print (got "xterm")'],
+      ['launch.alpha.terminal: expected one of auto, tmux, windows-terminal, macos-terminal, iterm2, gnome-terminal, konsole, x-terminal-emulator, hidden, print (got "xterm")'],
     );
     assert.deepEqual(config.launch, { alpha: { effort: 'high' } });
   });

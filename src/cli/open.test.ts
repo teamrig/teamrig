@@ -454,6 +454,18 @@ describe('teamrig open', () => {
     assert.deepEqual(processes.started.map((request) => request.command), ['konsole', 'konsole']);
   });
 
+  it('opens a session a version-11 config set to headless in the hidden terminal, and refuses that name as a flag (T7982)', async () => {
+    const kit = new CliHarness({ ...TEAM, configVersion: 11, launch: { alpha: { terminal: 'headless' } } });
+    const processes = new FakeProcesses().onStart('tmux', { kind: 'started', end: 'exited' });
+    const opened = await kit.run(['open', 'alpha'], { probe: FOLDERS, processes });
+    assert.equal(opened.code, EXIT.ok, opened.stderr.join('\n'));
+    assert.match(opened.stdout.join('\n'), /in a new hidden terminal, no window/);
+    assert.deepEqual(processes.started.map((request) => [request.command, request.args[0]]), [['tmux', 'new-session']]);
+    const refused = await kit.run(['open', 'alpha', '--terminal', 'headless'], { probe: FOLDERS, processes });
+    assert.equal(refused.code, EXIT.usage);
+    assert.match(refused.stderr[0] ?? '', /^--terminal "headless" is not one of auto, .*, hidden, print/);
+  });
+
   it('carries a hostile prompt and project folder as data, never as shell text', async () => {
     const folder = resolve('/', 'w', `a "b"; $(id) & %PATH% \`x\``);
     const prompt = `Fix "it"; rm -rf / & echo $(id) | cat %PATH%\nnext`;

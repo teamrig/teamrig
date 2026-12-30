@@ -269,7 +269,7 @@ export interface SpotlightDeps extends Pick<OpenTabDeps, 'processes' | 'env' | '
 
 /**
  * Starts the spotlight when the team turned it on and the tab it frames can be found: Windows, with a terminal that
- * declares its window class among the terminals `terminal` tries (`windowClassOf`), the session met's own (`terminalOf`), never the team's alone, so a headless session
+ * declares its window class among the terminals `terminal` tries (`windowClassOf`), the session met's own (`terminalOf`), never the team's alone, so a session in the hidden terminal
  * runs no overlay for a window it lacks (T5716). It first names itself the host's holder, which lifts the spotlight on
  * already, of this team or another (T4294). Never waits for the overlay to show.
  */
