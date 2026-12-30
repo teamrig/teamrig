@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { DEFAULT_BUDGET, DEFAULT_BURST, DEFAULT_RUSH, DEFAULT_REPLIES,DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_FREEZES, DEFAULT_COMMITS, DEFAULT_PRIORITIES, DEFAULT_ISSUE_FIELDS, DEFAULT_QUEUE, DEFAULT_HIRING, DEFAULT_IDLE, DEFAULT_OPEN, DEFAULT_PERMISSIONS, DEFAULT_REFRESH, DEFAULT_REGISTER, DEFAULT_STATUS_LINE, DEFAULT_WAKE, DEFAULT_STABLE_PERIODS, DEFAULT_MEETING, DEFAULT_BRANCHES, DEFAULT_SYNC, DEFAULT_OWNER, DEFAULT_LOW_RISK_PATHS, DEFAULT_SENSITIVE_PATHS, DEFAULT_CHAT } from './defaults.ts';
+import { DEFAULT_BUDGET, DEFAULT_BURST, DEFAULT_RUSH, DEFAULT_REPLIES, DEFAULT_LINKED_WORK_EXEMPT_AUTHORS, DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_FREEZES, DEFAULT_COMMITS, DEFAULT_PRIORITIES, DEFAULT_ISSUE_FIELDS, DEFAULT_QUEUE, DEFAULT_HIRING, DEFAULT_IDLE, DEFAULT_OPEN, DEFAULT_PERMISSIONS, DEFAULT_REFRESH, DEFAULT_REGISTER, DEFAULT_STATUS_LINE, DEFAULT_WAKE, DEFAULT_STABLE_PERIODS, DEFAULT_MEETING, DEFAULT_BRANCHES, DEFAULT_SYNC, DEFAULT_OWNER, DEFAULT_LOW_RISK_PATHS, DEFAULT_SENSITIVE_PATHS, DEFAULT_CHAT } from './defaults.ts';
 import { HIRE_CAP_DROPPED, IDLE_RETIRE_DROPPED, LARGE_WINDOW_DROPPED } from './migrate.ts';
 import { ADAPTER_ID } from '../plugin-api/index.ts';
 import { CONFIG_LIMITS, CONNECTOR_LIMITS, GITHUB_LABEL_MAX_LENGTH, LICENSE_LIMITS, TERMINAL_HOST_LIMITS } from './limits.ts';
@@ -3415,5 +3415,73 @@ describe('parseConfig: the owner decision batches', () => {
       assert.deepEqual([paths(issues), config.decisions], [['decisions.askWith'], { batchTimesUtc: [], batchAt: 3, dedicatedOwners: [], ownMeetingTeams: [] }]);
       assert.match(issues[0]?.message ?? '', /is no longer read: the daily meeting asks the owner each decision in plain text.*; delete it$/);
     }
+  });
+});
+
+describe('parseConfig: linked work (T3316)', () => {
+  const GITHUB = { github: { repos: ['acme/web'] } };
+  const ON_GITHUB = { tracker: 'github' };
+
+  it('takes the id of a connector the team has a section for, and never guesses one from the sections', () => {
+    const connectors = { jira: {}, register: {} };
+    const set = parseConfig({ ...ROSTER, connectors, linkedWork: { tracker: 'jira' } });
+    assert.deepEqual([set.issues, set.config.linkedWork], [[], { tracker: 'jira', exemptAuthors: DEFAULT_LINKED_WORK_EXEMPT_AUTHORS }]);
+    assert.equal(parseConfig({ ...ROSTER, connectors }).config.linkedWork.tracker, 'register');
+    assert.equal(parseConfig({ ...ROSTER, ...GITHUB, connectors, linkedWork: { tracker: 'register' } }).config.linkedWork.tracker, 'register', 'the word wins over a connector of that id');
+  });
+
+  it('keeps an unset mode unset, resolves the tracker by github.repos, and exempts the dependency bots', () => {
+    const plain = parseConfig(ROSTER);
+    assert.deepEqual([plain.issues, plain.config.linkedWork], [[], { tracker: 'register', exemptAuthors: ['dependabot[bot]', 'renovate[bot]'] }]);
+    assert.equal('mode' in plain.config.linkedWork, false);
+    assert.deepEqual(parseConfig({ ...ROSTER, ...GITHUB }).config.linkedWork, { ...ON_GITHUB, exemptAuthors: DEFAULT_LINKED_WORK_EXEMPT_AUTHORS });
+  });
+
+  it('reads each value set', () => {
+    const { config, issues } = parseConfig({
+      ...ROSTER,
+      ...GITHUB,
+      linkedWork: { mode: 'off', tracker: 'pattern', pattern: '[A-Z]+-\\d+', link: 'https://tracker.example/browse/{id}', exemptAuthors: [] },
+    });
+    assert.deepEqual(issues, []);
+    assert.deepEqual(config.linkedWork, { mode: 'off', tracker: 'pattern', pattern: '[A-Z]+-\\d+', link: 'https://tracker.example/browse/{id}', exemptAuthors: [] });
+    assert.deepEqual(parseConfig({ ...ROSTER, ...GITHUB, linkedWork: { tracker: 'register', exemptAuthors: ['octo-cat'] } }).config.linkedWork, {
+      tracker: 'register',
+      exemptAuthors: ['octo-cat'],
+    });
+  });
+
+  it('fails shut on a value no reader knows: an unknown mode refuses, a tracker the team has no connector for takes the default', () => {
+    const { config, issues } = parseConfig({ ...ROSTER, ...GITHUB, linkedWork: { mode: 'of', tracker: 'jira' } });
+    assert.deepEqual(paths(issues), ['linkedWork.mode', 'linkedWork.tracker']);
+    assert.match(issues[0]?.message ?? '', /reads as refuse/);
+    assert.match(issues[1]?.message ?? '', /^expected one of register, pattern, github, or the id of a connector/);
+    assert.deepEqual(config.linkedWork, { mode: 'refuse', ...ON_GITHUB, exemptAuthors: DEFAULT_LINKED_WORK_EXEMPT_AUTHORS });
+  });
+
+  it('never checks a pattern tracker without a pattern that compiles, taking the default', () => {
+    const missing = parseConfig({ ...ROSTER, linkedWork: { tracker: 'pattern' } });
+    assert.deepEqual([paths(missing.issues), missing.config.linkedWork.tracker], [['linkedWork.pattern'], 'register']);
+    assert.match(missing.issues[0]?.message ?? '', /^is required with tracker: pattern/);
+    for (const pattern of ['[A-Z', 'a)|(b', 'x'.repeat(201)]) {
+      const bad = parseConfig({ ...ROSTER, ...GITHUB, linkedWork: { tracker: 'pattern', pattern } });
+      assert.deepEqual([paths(bad.issues), bad.config.linkedWork.tracker], [['linkedWork.pattern'], 'github'], pattern);
+    }
+  });
+
+  it('flags a pattern or link set with another tracker, and a link without one {id}', () => {
+    const other = parseConfig({ ...ROSTER, linkedWork: { tracker: 'github', pattern: '\\d+', link: 'https://x.example/{id}' } });
+    assert.deepEqual([paths(other.issues), other.config.linkedWork], [['linkedWork.pattern', 'linkedWork.link'], { ...ON_GITHUB, exemptAuthors: DEFAULT_LINKED_WORK_EXEMPT_AUTHORS }]);
+    for (const link of ['https://x.example/', 'https://x.example/{id}/{id}']) {
+      const bad = parseConfig({ ...ROSTER, linkedWork: { tracker: 'pattern', pattern: '\\d+', link } });
+      assert.deepEqual([paths(bad.issues), bad.config.linkedWork], [['linkedWork.link'], { tracker: 'pattern', pattern: '\\d+', exemptAuthors: DEFAULT_LINKED_WORK_EXEMPT_AUTHORS }], link);
+    }
+  });
+
+  it('takes any code host\'s login, refuses one with a space or past 128 characters, and a list past 20', () => {
+    const bad = parseConfig({ ...ROSTER, linkedWork: { exemptAuthors: ['ok[bot]', 'group_1_bot.x', 'not a login', 'x'.repeat(129)] } });
+    assert.deepEqual([paths(bad.issues), bad.config.linkedWork.exemptAuthors], [['linkedWork.exemptAuthors[2]', 'linkedWork.exemptAuthors[3]'], ['ok[bot]', 'group_1_bot.x']]);
+    const long = parseConfig({ ...ROSTER, linkedWork: { exemptAuthors: Array.from({ length: 21 }, (_, index) => `bot${index}`) } });
+    assert.deepEqual([paths(long.issues), long.config.linkedWork.exemptAuthors], [['linkedWork.exemptAuthors'], ['dependabot[bot]', 'renovate[bot]']]);
   });
 });

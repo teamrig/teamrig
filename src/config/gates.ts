@@ -28,6 +28,8 @@ const GATED_KEYS: ReadonlyMap<string, string> = new Map([
   ['register.secretPatterns', 'permissions'],
   ['skills.forbidFrontmatter', 'permissions'],
   ['commits.gate', 'permissions'],
+  // Every value but refuse lets a change reach a main branch with no work item (T3316).
+  ['linkedWork', 'permissions'],
   // A program and its arguments that teamrig runs after a restart ends a session.
   ['refresh.endCommand', 'permissions'],
   // Where the owner's pages go and after how long: a change can silence the pager (core rule 12).

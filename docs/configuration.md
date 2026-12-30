@@ -81,6 +81,7 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `burst` | [object](#burst) |  | Bursts with teamrig burst: a time-boxed scale-out onto helpers and hired sessions that spends more of the week, for a surplus the week would leave unused at the reset or for a deadline. A person always starts one by command; nothing starts one on its own. |
 | `rush` | [object](#rush) |  | Rushes (teamrig burst start rush): a team works one goal at full speed until a set time; the owner starts each one. |
 | `replies` | [object](#replies) |  | The replies list: tracker threads (issues, pull requests, comments) waiting for an answer of ours in words. At 75% of its target a thread's owner gets one unwoken reminder; at the target the lead's check says it is late. |
+| `linkedWork` | [object](#linkedwork) |  | Linked work: every change that reaches a main branch names a work item of the team's tracker. The owner's block: every value but refuse weakens a gate, so teamrig config set never writes it. |
 | `paths` | [object](#paths) |  | Folders moved from their defaults; a relative path is resolved against the team's folder (\<kit home>/teams/\<team>). Unset, state and inbox stay under the team's folder and skills is the skills folder of Claude Code's folder ($CLAUDE\_CONFIG\_DIR, else \~/.claude). |
 
 ## `team`
@@ -1327,6 +1328,18 @@ How many hours each kind of thread may wait for an answer of ours.
 | `pull` | integer (1 to 720) | `24` | A contributor's pull request, once it is marked ready. |
 | `comment` | integer (1 to 720) | `24` | A comment on a thread a task of ours tracks. |
 | `feature` | integer (1 to 720) | `72` | Any other thread: a feature ask or a question. |
+
+## `linkedWork`
+
+Linked work: every change that reaches a main branch names a work item of the team's tracker. The owner's block: every value but refuse weakens a gate, so teamrig config set never writes it.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `mode` | one of `"refuse"`, `"warn"`, `"off"` |  | What the gate does to a change that names no work item: refuse it, let it through with a warning, or nothing. Unset: warn. A value no reader knows reads as refuse. |
+| `tracker` | string (matching `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`) | `"register"` | Where a change's work item lives: register (a task of the team's register), pattern (an id the pattern matches, never read live) or a tracker connector's id (an issue read live through it): github, or any id with a section under connectors, such as jira. The words register and pattern win over a connector of that id. Unset: register, or github when github.repos is set. Any other value reads as that default. |
+| `pattern` | string (1 to 200 characters) |  | With tracker pattern, and required there: an item id's form as a regular expression, matched whole, such as [A-Z]+-\\d+ for a tracker teamrig has no connector to. Set with another tracker, it is a config issue. |
+| `link` | string (at least 1 character) |  | With tracker pattern only: the link an item id turns into in teamrig's text, holding {id} exactly once, such as https://tracker.example/browse/{id}. |
+| `exemptAuthors` | array (at most 20 items) of string (at most 128 characters, matching `^\S+$`) | `["dependabot[bot]","renovate[bot]"]` | Pull request authors the gate passes, as their code host's logins; a GitHub bot's ends in [bot]. A set list replaces the default, so an empty list exempts no one. |
 
 ## `paths`
 

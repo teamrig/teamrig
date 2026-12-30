@@ -871,6 +871,13 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       opens one issue on one of the team's repositories, adding no task: each label must already be
       the repository's, and the title and body pass the checks of every issue teamrig opens; one
       labelled design is assigned to the design assignees
+  issue open T<n> --title <text> --body-file <path> [--repo <owner/name>] [--replace] [--lift-local]
+      opens that task's own issue and points the task's ref at it, its labels from the task's type and
+      priority;
+      the repository is --repo, else the one teamrig add --issue opens on; refuses,
+      before anything opens, a task already naming its issue unless --replace, a task kept local
+      (add --local) unless --lift-local, and a caller who may not change the task's ref; a
+      ref the task list then refuses closes the new issue as not planned
   issue assign <owner/name#n> [--add <login,...>] [--remove <login,...>]   gives one issue or pull
       request of the team's repositories to its takers, with the same access: each login to add is
       read as one the host may assign to that item (access to the repository, or a part in the item,

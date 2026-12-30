@@ -27,6 +27,8 @@ import {
   DEFAULT_BURST,
   DEFAULT_RUSH,
   DEFAULT_REPLIES,
+  CODE_HOST_TRACKER,
+  DEFAULT_LINKED_WORK_EXEMPT_AUTHORS,
   DEFAULT_COMMITS,
   DEFAULT_CONTEXT_FILES,
   DEFAULT_MEMORY,
@@ -109,6 +111,7 @@ import {
   LICENSE_LIMITS,
   MEETING_COLOUR_PATTERN,
   MEETING_HELD_TEXT_MAX_LENGTH,
+  LINKED_WORK_PATTERN_MAX_LENGTH,
   NODE_MODULE_PATTERN,
   REVIEW_PATH_LIMITS,
   RULE_CONFLICT_LIMITS,
@@ -214,6 +217,12 @@ import {
   type BranchesConfig,
   type RushConfig,
   type RepliesConfig,
+  type LinkedWorkConfig,
+  type LinkedWorkTracker,
+  isLinkedWorkMode,
+  linkedWorkPattern,
+  LINKED_WORK_LINK_ID,
+  LINKED_WORK_MODES,
   type DeliveryConfig,
   type DeliveryRepoConfig,
   type QueueConfig,
@@ -682,6 +691,8 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
   const names = readNames(read, read.section(raw, 'names', ''), sessions);
   const leads = readLeads(read, read.section(raw, 'leads', ''), sessions, lead);
   const launch = readLaunch(read, read.section(raw, 'launch', ''), sessions);
+  const codeHost = parseGithub(read, read.section(raw, 'github', ''), sessions);
+  const connectors = parseConnectors(read, read.section(raw, 'connectors', ''));
   const team = readTeam(read, raw);
   for (const [key, holder] of [
     ['deliveryOwner', deliveryOwner],
@@ -816,10 +827,10 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     stackCheck: {
       everyDays: read.integer(read.section(raw, 'stackCheck', ''), 'everyDays', 'stackCheck', DEFAULT_STACK_CHECK.everyDays, CONFIG_LIMITS.stackCheckEveryDays),
     },
-    github: parseGithub(read, read.section(raw, 'github', ''), sessions),
+    github: codeHost,
     sync: parseSync(read, read.section(raw, 'sync', '')),
     serviceRoles: parseServiceRoles(read, read.section(raw, 'serviceRoles', ''), sessions),
-    connectors: parseConnectors(read, read.section(raw, 'connectors', '')),
+    connectors,
     terminalHosts: parseTerminalHosts(read, read.section(raw, 'terminalHosts', '')),
     // The connectors section as written: parseConnectors reports its shape once.
     chat: parseChat(read, read.section(raw, 'chat', ''), isRecord(raw['connectors']) ? raw['connectors'] : {}),
@@ -850,6 +861,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     burst: parseBurst(read, read.section(raw, 'burst', '')),
     rush: parseRush(read, read.section(raw, 'rush', '')),
     replies: parseReplies(read, read.section(raw, 'replies', '')),
+    linkedWork: parseLinkedWork(read, read.section(raw, 'linkedWork', ''), codeHost.repos.length > 0, Object.keys(connectors)),
     open: parseOpen(read, read.section(raw, 'open', ''), sessions),
     statusLine: parseStatusLine(read, read.section(raw, 'statusLine', '')),
     priorities: parsePriorities(read, read.section(raw, 'priorities', '')),
@@ -3140,6 +3152,72 @@ function readContributors(read: ConfigReader, raw: JsonRecord): string[] {
 /** A login: not empty, no space in it. */
 function noSpace(value: string): string | undefined {
   return value === '' || /\s/.test(value) ? 'expected a login: not empty, no space' : undefined;
+}
+
+/** A set `linkedWork.mode` no reader knows fails shut, so a typo never turns the gate off. */
+const LINKED_WORK_MODE: Check<string> = (mode) =>
+  isLinkedWorkMode(mode) ? undefined : `expected one of ${LINKED_WORK_MODES.join(', ')}; a value no reader knows reads as refuse`;
+
+/** `linkedWork.tracker`: the two words of its own, which win over a connector of that id, else a connector the team has. */
+function linkedWorkTrackerCheck(connectors: readonly string[]): Check<string> {
+  const known = [...new Set(['register', 'pattern', CODE_HOST_TRACKER, ...connectors])];
+  return (kind) => (known.includes(kind) ? undefined : `expected one of ${known.join(', ')}, or the id of a connector with a section under connectors; any other value reads as the default`);
+}
+
+/**
+ * An item id's form: bounded, and one that compiles both alone and as the gate anchors it. Alone too, since a text such
+ * as `a)|(b` compiles only inside the anchor's group, which it closes, and then matches any ref.
+ */
+const LINKED_WORK_PATTERN: Check<string> = (pattern) => {
+  if (pattern.length > LINKED_WORK_PATTERN_MAX_LENGTH) {
+    return `expected at most ${LINKED_WORK_PATTERN_MAX_LENGTH} characters`;
+  }
+  try {
+    new RegExp(pattern, 'u');
+    linkedWorkPattern(pattern);
+    return undefined;
+  } catch {
+    return 'expected a regular expression that compiles';
+  }
+};
+
+const LINKED_WORK_LINK: Check<string> = (link) => (link.split(LINKED_WORK_LINK_ID).length === 2 ? undefined : `expected a link holding ${LINKED_WORK_LINK_ID} exactly once`);
+
+/**
+ * `linkedWork` (T3316): an unset mode stays unset, a set one no reader knows reads as `refuse`; the tracker resolves to
+ * one kind here, a `pattern` tracker without a pattern that compiles taking the default. The default is never guessed from
+ * `connectors`: a chat connector has a section there too. Exempt authors are any code host's logins, so only their shape
+ * is checked, as `replies.contributors` is.
+ */
+function parseLinkedWork(read: ConfigReader, raw: JsonRecord, listsRepos: boolean, connectors: readonly string[]): LinkedWorkConfig {
+  const path = 'linkedWork';
+  const mode = read.optionalString(raw, 'mode', path, LINKED_WORK_MODE);
+  const kind = read.optionalString(raw, 'tracker', path, linkedWorkTrackerCheck(connectors));
+  const pattern = read.optionalString(raw, 'pattern', path, LINKED_WORK_PATTERN);
+  const link = read.optionalString(raw, 'link', path, LINKED_WORK_LINK);
+  const fallback: LinkedWorkTracker = { tracker: listsRepos ? CODE_HOST_TRACKER : 'register' };
+  let tracker: LinkedWorkTracker = fallback;
+  if (kind === 'pattern') {
+    if (pattern !== undefined) {
+      tracker = { tracker: 'pattern', pattern, ...(link === undefined ? {} : { link }) };
+    } else if (raw['pattern'] === undefined) {
+      read.report(`${path}.pattern`, `is required with tracker: pattern; the tracker takes the default, ${fallback.tracker}`);
+    }
+  } else {
+    for (const key of ['pattern', 'link'].filter((name) => raw[name] !== undefined)) {
+      read.report(`${path}.${key}`, 'is read only with tracker: pattern; delete it or set the tracker');
+    }
+    if (kind !== undefined) {
+      tracker = { tracker: kind };
+    }
+  }
+  const { maxItems, maxLength } = CONFIG_LIMITS.linkedWorkExemptAuthors;
+  const readMode = raw['mode'] === undefined ? undefined : isLinkedWorkMode(mode) ? mode : 'refuse';
+  return {
+    ...(readMode === undefined ? {} : { mode: readMode }),
+    ...tracker,
+    exemptAuthors: read.stringList(raw, 'exemptAuthors', path, DEFAULT_LINKED_WORK_EXEMPT_AUTHORS, shortLine(maxLength, noSpace), maxItems),
+  };
 }
 
 function parsePaths(read: ConfigReader, raw: JsonRecord): PathsConfig {

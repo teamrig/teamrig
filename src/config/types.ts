@@ -1909,6 +1909,55 @@ export interface RushConfig {
   readonly pokeAfterMinutes: number;
 }
 
+/** What the linked-work gate does to a change that names no work item (`linkedWork.mode`): refuse it, warn, or nothing. */
+export const LINKED_WORK_MODES = ['refuse', 'warn', 'off'] as const;
+export type LinkedWorkMode = (typeof LINKED_WORK_MODES)[number];
+
+export function isLinkedWorkMode(value: unknown): value is LinkedWorkMode {
+  return LINKED_WORK_MODES.some((mode) => mode === value);
+}
+
+/** The placeholder `linkedWork.link` holds once, which an item's id replaces. */
+export const LINKED_WORK_LINK_ID = '{id}';
+
+/** A `linkedWork.pattern` as the gate matches it: whole, so `\d+` never passes a text that merely holds a digit. */
+export function linkedWorkPattern(pattern: string): RegExp {
+  return new RegExp(`^(?:${pattern})$`, 'u');
+}
+
+/**
+ * Where a change's work item lives, in the config file's own shape: `linkedWork.tracker` resolved at parse to `register`,
+ * a connector's id (unset, the code host's when the team lists repositories, else the register), or `pattern`. A `pattern`
+ * tracker always carries its pattern and no other does, so a set pattern tells it apart and none is checked without one.
+ */
+export type LinkedWorkTracker =
+  | {
+      /** `register`, or the id of the connector whose tracker holds the items. */
+      readonly tracker: string;
+      readonly pattern?: undefined;
+    }
+  | {
+      readonly tracker: 'pattern';
+      /** An item id's form, matched whole: teamrig anchors it. */
+      readonly pattern: string;
+      /** The link an id turns into in teamrig's text, holding `{id}` once. */
+      readonly link?: string;
+    };
+
+/**
+ * Linked work (T3316): every change that reaches a main branch names a work item of the team's tracker. The block is
+ * the owner's: every value but `refuse` weakens a gate, so `teamrig config set` never writes it.
+ */
+export type LinkedWorkConfig = LinkedWorkTracker & {
+  /**
+   * Unset, it reads as `warn` until the team sets its tracker master (owner, 11-16): an upgraded team gets warnings and
+   * tightens the gate by one deliberate step. Kept unset here, so the start note can tell a team that never chose.
+   */
+  readonly mode?: LinkedWorkMode;
+  /** Pull request authors the gate passes, as their code host's logins (a bot's with its `[bot]`); a set list replaces the default. */
+  readonly exemptAuthors: readonly string[];
+};
+
 /**
  * How many hours each kind of tracker thread may wait for an answer of ours in words: a security report, a bug from
  * outside, a contributor's pull request, a comment on a thread we hold, a feature ask or a question (src/sync/clock.ts).
@@ -2489,6 +2538,8 @@ export interface KitConfig {
   readonly burst: BurstConfig;
   readonly rush: RushConfig;
   readonly replies: RepliesConfig;
+  /** Every change names a work item of the team's tracker (T3316); the owner's block. */
+  readonly linkedWork: LinkedWorkConfig;
   /** How `teamrig open` starts a session in a new terminal tab. */
   readonly open: OpenConfig;
   /** What `teamrig statusline` shows. */

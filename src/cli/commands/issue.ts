@@ -213,7 +213,7 @@ export async function issueEdit(args: ParsedArgs, runtime: CliRuntime): Promise<
  * guard sees a teamrig argument, not a file read, so without this the CLI would post a key file the text checks find
  * no shape in. The refusal names the flag, never the file's text.
  */
-async function bodyFileOf(given: string, runtime: CliRuntime, config: KitConfig): Promise<string> {
+export async function bodyFileOf(given: string, runtime: CliRuntime, config: KitConfig): Promise<string> {
   const path = resolve(runtime.cwd, given);
   if (secretRulesOf(config.secretGuard, runtime.userHome, runtime.platform, secretFilesOf(runtime)).paths.listed(path)) {
     throw new RefusedError(`--body-file names a file the secret guard keeps (secretGuard.paths): ${given} is never read or posted`);

@@ -645,6 +645,14 @@ export const DEFAULT_BURST: BurstConfig = { policy: 'owner', surplusHours: 48, m
 export const DEFAULT_RUSH: RushConfig = { pokeAfterMinutes: 5 };
 
 /**
+ * The connector whose refs and repositories core reads itself: the default tracker of a team that lists repositories.
+ */
+export const CODE_HOST_TRACKER = 'github';
+
+/** The dependency bots, whose pull requests name no work item, pass the linked-work gate. */
+export const DEFAULT_LINKED_WORK_EXEMPT_AUTHORS: readonly string[] = ['dependabot[bot]', 'renovate[bot]'];
+
+/**
  * How long a thread may wait for an answer of ours: a security report 4 h; a bug from outside, a contributor's pull
  * request and a comment on a thread we hold 24 h; a feature ask or a question 72 h.
  */

@@ -39,11 +39,14 @@ export type AddIssuePlan =
   | { readonly kind: 'local' | 'later'; readonly ref: string }
   | { readonly kind: 'open'; readonly draft: IssueDraft };
 
+/** Where the team's issues open: its repositories and its pick for an add. */
+export type IssueHome = Pick<GithubConfig, 'repos' | 'issueAtAdd'>;
+
 /** The name a refusal gives the task, which has no id before it is written. */
 const NEW_TASK = 'the new task';
 
 /** The plan for an add's issue under the team's GitHub settings, or why the add is refused. */
-export function addIssuePlan(ask: AddIssueAsk, github: Pick<GithubConfig, 'repos' | 'issueAtAdd'>, scanner: SecretScanner): Verdict<AddIssuePlan> {
+export function addIssuePlan(ask: AddIssueAsk, home: IssueHome, scanner: SecretScanner): Verdict<AddIssuePlan> {
   const asksIssue = ask.title !== undefined || ask.body !== undefined || ask.repo !== undefined;
   if (ask.local !== undefined && ask.later !== undefined) {
     return { ok: false, error: '--local keeps the task off GitHub and --issue-later opens its issue later; give one' };
@@ -55,13 +58,13 @@ export function addIssuePlan(ask: AddIssueAsk, github: Pick<GithubConfig, 'repos
     return reasonPlan(LATER, ask.later, asksIssue, ask.ref);
   }
   if (asksIssue) {
-    return openPlan(ask, github, scanner);
+    return openPlan(ask, home, scanner);
   }
-  if (github.issueAtAdd !== undefined && !isIssueRef(ask.ref)) {
+  if (home.issueAtAdd !== undefined && !isIssueRef(ask.ref)) {
     return {
       ok: false,
       error:
-        `github.issueAtAdd is ${github.issueAtAdd}: give the task's public issue with --issue <title> --issue-body <text>, ` +
+        `github.issueAtAdd is ${home.issueAtAdd}: give the task's public issue with --issue <title> --issue-body <text>, ` +
         'why it stays local with --local <reason>, or why its issue opens later with --issue-later <reason>',
     };
   }
@@ -103,40 +106,62 @@ function reasonPlan(reasonFlag: ReasonFlag, reason: string, asksIssue: boolean, 
   return { ok: true, value: { kind, ref: `${prefix}${shown}` } };
 }
 
-function openPlan(ask: AddIssueAsk, github: Pick<GithubConfig, 'repos' | 'issueAtAdd'>, scanner: SecretScanner): Verdict<AddIssuePlan> {
+function openPlan(ask: AddIssueAsk, home: IssueHome, scanner: SecretScanner): Verdict<AddIssuePlan> {
   if (ask.title === undefined || ask.body === undefined) {
     return { ok: false, error: '--issue and --issue-body come together: the issue\'s public title and body' };
   }
   if (ask.ref !== undefined) {
     return { ok: false, error: '--issue points the task\'s ref at its new issue; give --issue or --ref, not both' };
   }
-  const repo = repoOf(ask.repo, github);
+  const { title, body, repo, type, priority } = ask;
+  const draft = issueDraftOf(NEW_TASK, { title, body, repo, repoFlag: '--issue-repo', type, priority }, home, scanner);
+  return draft.ok ? { ok: true, value: { kind: 'open', draft: draft.value } } : draft;
+}
+
+/** One task's issue as asked: its public wording, its repository, and the task's type and priority for the labels. */
+export interface IssueWording {
+  readonly title: string;
+  readonly body: string;
+  /** The repository asked for, one of the team's; undefined for the team's own pick. */
+  readonly repo: string | undefined;
+  /** The flag that gives `repo`, which a refusal names. */
+  readonly repoFlag: string;
+  readonly type: RowType | undefined;
+  readonly priority: number;
+}
+
+/**
+ * The issue to open for one task, named `who` in a refusal (its id, or the new task), or why its wording or repository
+ * is refused. The one build of a task's issue, for a task being added and for one that has none yet.
+ */
+export function issueDraftOf(who: string, wording: IssueWording, home: IssueHome, scanner: SecretScanner): Verdict<IssueDraft> {
+  const repo = repoOf(wording.repo, wording.repoFlag, home);
   if (!repo.ok) {
     return repo;
   }
-  const text = publicIssueText(NEW_TASK, ask.title, ask.body, scanner);
+  const text = publicIssueText(who, wording.title, wording.body, scanner);
   if (!text.ok) {
     return text;
   }
-  const labels = issueLabels(ask.type ?? 'task', priorityLabelOf(ask.priority));
-  return { ok: true, value: { kind: 'open', draft: { repo: repo.value, ...text.value, labels } } };
+  const labels = issueLabels(wording.type ?? 'task', priorityLabelOf(wording.priority));
+  return { ok: true, value: { repo: repo.value, ...text.value, labels } };
 }
 
-/** `--issue-repo`, else `github.issueAtAdd`, else the one repository of `github.repos`. */
-function repoOf(asked: string | undefined, { repos, issueAtAdd }: Pick<GithubConfig, 'repos' | 'issueAtAdd'>): Verdict<string> {
+/** The repository asked for with `flag`, else the team's pick for an add, else its one repository. */
+function repoOf(asked: string | undefined, flag: string, { repos, issueAtAdd }: IssueHome): Verdict<string> {
   if (repos.length === 0) {
     return { ok: false, error: 'github.repos names no repository to open the issue in' };
   }
   if (asked !== undefined) {
     const repo = asked.trim().toLowerCase();
-    return repos.includes(repo) ? { ok: true, value: repo } : { ok: false, error: `--issue-repo ${asked} is not one of github.repos (${repos.join(', ')})` };
+    return repos.includes(repo) ? { ok: true, value: repo } : { ok: false, error: `${flag} ${asked} is not one of github.repos (${repos.join(', ')})` };
   }
   if (issueAtAdd !== undefined) {
     return { ok: true, value: issueAtAdd };
   }
   const [only, ...more] = repos;
   if (only === undefined || more.length > 0) {
-    return { ok: false, error: `--issue-repo names the repository: github.repos has ${repos.length} (${repos.join(', ')}) and github.issueAtAdd names none` };
+    return { ok: false, error: `${flag} names the repository: github.repos has ${repos.length} (${repos.join(', ')}) and github.issueAtAdd names none` };
   }
   return { ok: true, value: only };
 }
