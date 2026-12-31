@@ -60,6 +60,8 @@ export interface ProgramRun {
 export interface PipeOut {
   /** The program the next command starts; undefined when that is only known when it runs, or is a nested script. */
   readonly into: ProgramRun | undefined;
+  /** True when more than `into` may run behind the pipe: it is the first of a group or an `if`, or holds a substitution. */
+  readonly more: boolean;
 }
 
 /** Where the output of a command inside a substitution goes: `cat t` in `curl -H "$(cat t)"`, or in `$x = (cat t)`. */
@@ -80,6 +82,7 @@ export interface BareCommand {
 /** A pipe while the walker has not yet read the command it feeds. */
 interface OpenPipe {
   into: ProgramRun | undefined;
+  more: boolean;
 }
 
 /** A substitution while the walker has not yet read the command holding it, which bash reads after it. */
@@ -202,6 +205,10 @@ const TOP: Scope = { runner: false, runnerArgs: undefined, packageRunner: undefi
 const MAX_SCRIPT_DEPTH = 8;
 /** A separator that pipes a command's output into the next one: `|`, `|&`, `)|` after a group, or `|(` before a subshell, not `||`. */
 const PIPE_END = /(?:^|[^|])\|&?[\n(]*$/;
+/** The end of a separator that opens a subshell or a group for the next command. */
+const OPENS_BRACKET = /\(\n*$/;
+/** The words before a command that open a block of more commands than that one; a loop's body counts as late. */
+const BLOCK_WORDS: ReadonlySet<string> = new Set(['{', 'if']);
 
 /** What `command` runs, each in the order it runs. */
 export function runsOf(command: string, context: ProgramsContext): LineRuns {
@@ -277,7 +284,7 @@ function visitScript(script: ShellWord, dialect: ShellDialect, location: Locatio
   const late = lateCommands(commands, dialect);
   for (const [index, command] of commands.entries()) {
     const pipeIn = pipes.get(command.nesting);
-    const ownPipe: OpenPipe | undefined = PIPE_END.test(command.terminator) ? { into: undefined } : undefined;
+    const ownPipe: OpenPipe | undefined = PIPE_END.test(command.terminator) ? { into: undefined, more: OPENS_BRACKET.test(command.terminator) } : undefined;
     if (ownPipe === undefined) {
       pipes.delete(command.nesting);
     } else {
@@ -303,6 +310,8 @@ function visitScript(script: ShellWord, dialect: ShellDialect, location: Locatio
     const visited = visitCommand(command, inlet, { pipe, substitution }, dialect, location, depth, { ...scope, late: scope.late || late[index] === true }, runs);
     if (pipeIn !== undefined) {
       pipeIn.into = visited?.run;
+      // The commands of a substitution stand before the command holding it.
+      pipeIn.more ||= BLOCK_WORDS.has(command.words[0]?.text.toLowerCase() ?? '') || (commands[index - 1]?.nesting ?? 0) > command.nesting;
     }
     const holder = visited?.run ?? visited?.bare;
     for (let waiting = unheld.at(-1); waiting !== undefined && waiting.nesting > command.nesting; waiting = unheld.at(-1)) {

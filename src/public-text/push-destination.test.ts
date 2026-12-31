@@ -464,12 +464,15 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
     for (const line of [
       ...[`git push origin a | ${change}`, `git push origin a 2>&1 | tee log | ${change}`, `git push origin a | bash -c '${change}'`, `git push origin a | xargs ${change}`],
       ...[`git push origin a | while read l; do ${change}; done`, `bash -c 'git push origin a' | ${change}`, `diff <(git push origin a) <(${change})`, `${change} | git push origin a`],
+      ...[`git push origin a | { true; ${change}; }`, `git push origin a | (true; ${change})`, `git push origin a | cat | { true; ${change}; }`, `git push origin a | if true; then ${change}; fi`],
+      ...[`git push origin a | tail -n "$(${change}; echo 3)"`, `bash -c 'git push origin a' | { true; ${change}; }`],
       `git push origin a ${'| cat '.repeat(9)}| ${change}`,
     ]) {
       assert.equal(await first(line), MAY_MOVE, line);
     }
     for (const line of [
       ...['git push origin a 2>&1 | tee log', 'git push origin a | cat', 'git push origin a |& tail -3', 'git push origin a > >(tee log)', 'git push origin a | while read l; do echo "$l"; done'],
+      ...['git push origin a | { true; cat; }', 'git push origin a | (true; cat)', 'git push origin a | tail -n "$(echo 3)"'],
       ...[`git push origin a 2>&1 | tail -3; ${change}`, `git push origin a | cat && ${change}`, `git push origin a || ${change}`, `out=$(git push origin a | cat); ${change}`],
       `git push origin a ${'| cat '.repeat(12)}`,
     ]) {

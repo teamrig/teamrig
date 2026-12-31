@@ -88,15 +88,18 @@ const GIT_FOLDER = /\.git[\\/]|(?:^(?:-\w+)?|[^\w.-])\.git(?![\w.-])/i;
 
 /** A folder only known when the line runs that is a git folder by the name of its variable, or by the git command that tells it. */
 const TOLD_FOLDER = /GIT_?(?:COMMON_?)?DIR|--(?:absolute-)?git-(?:common-dir|dir|path)/i;
-/** A path that ends in a file or a folder every git folder holds. */
-const HELD_FILE = /[\\/](?:config|(?:[A-Z]+_)?HEAD|packed-refs|refs|refs[\\/](?:heads|remotes|tags)(?:[\\/].*)?)$/;
+/**
+ * A path that ends in a file or a folder every git folder holds, in any case, as some disks do not tell cases apart.
+ * What follows a folder of refs may hold a line break, so the first such folder decides and a long word is read once.
+ */
+const HELD_FILE = /[\\/](?:config|(?:[A-Z]+_)?HEAD|packed-refs|refs|refs[\\/](?:heads|remotes|tags)(?:[\\/].*)?)$/is;
 
 /** True when `word`, or the path it names from `dir`, is in a git folder or is one, or may be once the line runs. */
 function inGitFolder(word: ShellWord, dir: string | undefined): boolean {
   const { text, dynamic } = word;
   // PowerShell and cmd leave a glob to the command, which may fit it to names itself, quoted or not.
   const open = dynamic || globs(word) || (word.parts === undefined && /[*?[]/.test(text));
-  return GIT_FOLDER.test(text) || (dir !== undefined && GIT_FOLDER.test(`${dir}/`)) || (open && (HELD_FILE.test(text) || (dynamic ? TOLD_FOLDER.test(text) : text.split(/[\\/]/).some(fitsGitFolder))));
+  return GIT_FOLDER.test(text) || (dir !== undefined && GIT_FOLDER.test(`${dir}/`)) || (open && (HELD_FILE.test(text) || (dynamic && TOLD_FOLDER.test(text)) || text.split(/[\\/]/).some(fitsGitFolder)));
 }
 
 /** True when `segment` of a glob fits `.git`; a glob fits a name with a dot in front only when it starts with one. */

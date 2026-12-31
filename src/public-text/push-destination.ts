@@ -254,13 +254,13 @@ const PIPED_READ = 8;
 
 /**
  * The programs behind `run` in its pipeline, which run beside it; undefined when one cannot be named, or is in a loop,
- * whose body it does not name.
+ * a group or an `if`, or holds a substitution, whose other commands it does not name.
  */
 function pipedInto(run: ProgramRun): ProgramRun[] | undefined {
   const behind: ProgramRun[] = [];
   for (let { pipe } = run; pipe !== undefined; ) {
-    const { into } = pipe;
-    if (into === undefined || into.late || behind.length === PIPED_READ) {
+    const { into, more } = pipe;
+    if (into === undefined || more || into.late || behind.length === PIPED_READ) {
       return undefined;
     }
     behind.push(into);
