@@ -99,7 +99,12 @@ function inGitFolder(word: ShellWord, dir: string | undefined): boolean {
   const { text, dynamic } = word;
   // PowerShell and cmd leave a glob to the command, which may fit it to names itself, quoted or not.
   const open = dynamic || globs(word) || (word.parts === undefined && /[*?[]/.test(text));
-  return GIT_FOLDER.test(text) || (dir !== undefined && GIT_FOLDER.test(`${dir}/`)) || (open && (HELD_FILE.test(text) || (dynamic && TOLD_FOLDER.test(text)) || text.split(/[\\/]/).some(fitsGitFolder)));
+  return GIT_FOLDER.test(text) || (dir !== undefined && GIT_FOLDER.test(`${dir}/`)) || (open && (HELD_FILE.test(text) || (dynamic && TOLD_FOLDER.test(text)) || globText(word).split(/[\\/]/).some(fitsGitFolder)));
+}
+
+/** The word as its shell reads a glob in it: in bash a quoted `*`, `?` or `[` is only itself, so a `_` stands for it. */
+function globText({ text, parts }: ShellWord): string {
+  return parts?.map((part) => (part.kind === 'variable' ? `$${part.name}` : part.quoted ? part.text.replace(/[*?[]/g, '_') : part.text)).join('') ?? text;
 }
 
 /** True when `segment` of a glob fits `.git`; a glob fits a name with a dot in front only when it starts with one. */

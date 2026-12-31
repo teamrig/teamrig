@@ -52,11 +52,11 @@ describe('mayChangeGitConfig', () => {
       ...['cp x "$GIT_DIR/hooks/a"', 'echo x > "$GIT_DIR/HEAD"', 'cp x "${GIT_COMMON_DIR}/a"', 'rm "$(git rev-parse --git-dir)/index.lock"', 'cp x "$(git rev-parse --git-path hooks)"'],
       ...['cp x "$D/HEAD"', 'cp x "$D/config"', 'cp x $D/refs/heads/x', 'echo x > "$D/packed-refs"', '(cd "$D" && cp x "$E/ORIG_HEAD")'],
       ...['cp x .g*/HEAD', 'cp x .gi?/a', 'cp x .[a-g]it/a', 'cp x .[[:alpha:]]it/a', 'rm -rf .g*', 'cp x sub/.??*/a', 'cp x */HEAD'],
-      ...['cp -r x/. "$PWD"/.g?t', 'cp x "$D"/.g*/info/a', 'cp x "$D/CONFIG"', `cp x "$D${'/refs/heads/a'.repeat(8000)}\nb"`],
+      ...['cp -r x/. "$PWD"/.g?t', 'cp x "$D"/.g*/info/a', 'cp x "$D/.g"*/info/a', 'cp x "$D/CONFIG"', `cp x "$D${'/refs/heads/a'.repeat(8000)}\nb"`],
     ]);
     expectChange(false, [
       ...['cp a "$OUT/x"', 'cp "$A" "$B"', 'npm run "$TASK"', 'cat "$GIT_DIR/HEAD"', 'cat .g*/HEAD', 'echo x > "$OUT/config.json"', 'cp HEAD.md "$OUT"'],
-      ...['cp src/*.ts out', 'rm -rf dist/*', 'rm .env*', 'cp x .gi?hub/a', 'cp x "$PWD"/.gi?hub/a', "sed -i 's/.*/x/' a", 'cp x [a-z]*/b', 'cp x "a/HEAD"', `cp x .${'g*i?'.repeat(5000)}/a`],
+      ...['cp src/*.ts out', 'rm -rf dist/*', 'rm .env*', 'cp x .gi?hub/a', 'cp x "$PWD"/.gi?hub/a', "sed -i 's/.*/x/' a", 'sed -i "s/.*/$V/" a', 'cp x "$D/.g*/a"', 'cp x [a-z]*/b', 'cp x "a/HEAD"', `cp x .${'g*i?'.repeat(5000)}/a`],
     ]);
     expectChange(true, [String.raw`Set-Content .g*\a x`], 'powershell');
     expectChange(false, [String.raw`Set-Content .gi?hub\a x`], 'powershell');

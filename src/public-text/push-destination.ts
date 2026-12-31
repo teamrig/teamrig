@@ -254,7 +254,9 @@ const PIPED_READ = 8;
 
 /**
  * The programs behind `run` in its pipeline, which run beside it; undefined when one cannot be named, or is in a loop,
- * a group or an `if`, or holds a substitution, whose other commands it does not name.
+ * a group or an `if`, or holds a substitution, whose other commands it does not name. A push inside a group that is
+ * itself piped on has no pipe of its own here, so what stands behind the group counts as after it. That must close
+ * before any caller refuses, or leaves out another check, because of a push's place.
  */
 function pipedInto(run: ProgramRun): ProgramRun[] | undefined {
   const behind: ProgramRun[] = [];
