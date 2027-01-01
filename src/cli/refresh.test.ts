@@ -9,7 +9,7 @@ import { HOOKS_ONLY_HOST, hostTelling, NO_SESSION_HOST, SHIPPED_HOST, shippedHos
 import type { PromptOrigin, RestartRequest } from '../refresh/state.ts';
 import { RefreshStore } from '../refresh/store.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
-import { HOLDING_BUDGET, stopTheWeek, storeTaskSpend } from '../testing/budget-hold.ts';
+import { HOLDING_BUDGET, PACE_HOLD_BUDGET, runAheadOfPace, stopTheWeek, storeTaskSpend } from '../testing/budget-hold.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { CONTEXT_MAX_CHARS } from '../rules/pack.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
@@ -517,6 +517,8 @@ describe('runCli: context refresh', () => {
       { name: 'arms it for a blocker past the hold', budget: HOLDING_BUDGET, priority: 'blocker', rest: spent, want: 'armed' },
       { name: "parks it for p0 work under the week's stop", budget: HOLDING_BUDGET, priority: 'p0', rest: (kit) => stopTheWeek(kit), want: 'parked' },
       { name: "arms it for a blocker under the week's stop", budget: HOLDING_BUDGET, priority: 'blocker', rest: (kit) => stopTheWeek(kit), want: 'armed' },
+      { name: 'parks it for p1 work under the pace hold (T8400)', budget: PACE_HOLD_BUDGET, priority: 'p1', rest: runAheadOfPace, want: 'parked' },
+      { name: 'arms it for p0 work under the pace hold (T8400)', budget: PACE_HOLD_BUDGET, priority: 'p0', rest: runAheadOfPace, want: 'armed' },
       { name: 'arms it for p2 work with room in the budget', budget: HOLDING_BUDGET, priority: 'p2', rest: (kit) => storeTaskSpend(kit, 'alpha', 'T1', 1_000_000), want: 'armed' },
       { name: 'arms it under overAction warn, which holds nothing', budget: { ...HOLDING_BUDGET, overAction: 'warn' }, priority: 'p2', rest: spent, want: 'armed' },
       { name: 'arms it with the budget off', budget: { enabled: false }, priority: 'p2', rest: nothing, want: 'armed' },
