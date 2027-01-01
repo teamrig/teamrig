@@ -5,6 +5,7 @@ import { hostNameIfKnown, hostOf, usageIfMetered } from '../cli/host.ts';
 import { EXIT } from '../cli/runtime.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { APP, CliHarness, KIT, TEAM } from '../testing/cli-harness.ts';
+import { HARNESS_POOL } from '../testing/login-pool.ts';
 import type { EntryDeps } from './entry.ts';
 import { runStatusLineEntry, streamEntryIo, type EntryIo } from './entry-run.ts';
 
@@ -49,7 +50,7 @@ function depsOf(kit: CliHarness): EntryDeps {
     cwd: APP,
     checkout: runtime.checkout,
     transcripts: runtime.transcripts,
-    host: { name: hostNameIfKnown(runtime), statusLine: hostOf(runtime).statusLine, usage: usageIfMetered(runtime), transcripts: undefined },
+    host: { name: hostNameIfKnown(runtime), pool: HARNESS_POOL, statusLine: hostOf(runtime).statusLine, usage: usageIfMetered(runtime), transcripts: undefined },
   };
 }
 
