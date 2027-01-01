@@ -3355,6 +3355,29 @@ describe('parseConfig budget', () => {
     assert.equal(config.budget.quietHours, undefined);
   });
 
+  it('reads a pace hold, which ends at the pace line unless it names its end, and holds nothing when unset', () => {
+    const holdOf = (budget: Record<string, unknown>) => {
+      const { config, issues } = parseConfig({ ...ROSTER, budget });
+      assert.deepEqual(issues, []);
+      return config.budget.paceHold;
+    };
+    assert.deepEqual(holdOf({ paceHold: { startPts: 10 } }), { startPts: 10, endPts: 0 });
+    assert.deepEqual(holdOf({ paceHold: { startPts: 10, endPts: 9.5 } }), { startPts: 10, endPts: 9.5 });
+    assert.equal(holdOf({}), undefined);
+  });
+
+  it('refuses a pace hold that is no object, names no start, passes a bound or ends where it starts, and holds nothing', () => {
+    const refusalOf = (paceHold: unknown) => {
+      const { config, issues } = parseConfig({ ...ROSTER, budget: { paceHold } });
+      assert.equal(config.budget.paceHold, undefined);
+      return issues;
+    };
+    assert.deepEqual(paths(refusalOf(10)), ['budget.paceHold']);
+    assert.deepEqual(refusalOf({ endPts: 2 }), [{ path: 'budget.paceHold.startPts', message: 'is required' }]);
+    assert.deepEqual(paths(refusalOf({ startPts: 51, endPts: 50 })), ['budget.paceHold.startPts', 'budget.paceHold.endPts']);
+    assert.deepEqual(refusalOf({ startPts: 10, endPts: 10 }), [{ path: 'budget.paceHold.endPts', message: 'must be below startPts (10)' }]);
+  });
+
   it('refuses quiet hours that end when they start', () => {
     const { config, issues } = parseConfig({ ...ROSTER, budget: { quietHours: { startUtc: '22:00', endUtc: '22:00', action: 'warn' } } });
     assert.deepEqual(issues, [{ path: 'budget.quietHours.endUtc', message: 'is the start time; quiet hours need a start and a different end' }]);

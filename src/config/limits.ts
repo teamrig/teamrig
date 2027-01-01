@@ -118,6 +118,8 @@ export const CONFIG_LIMITS = {
   warnAtPct: { maxItems: 8, itemMin: 1, itemMax: 1_000 },
   budgetFiveHourWarnPct: { min: 1, max: 100 },
   paceTolerancePct: { min: 0, max: 10 },
+  paceHoldStartPts: { min: 1, max: 50 },
+  paceHoldEndPts: { min: 0, max: 49 },
   quietPaceWeight: { min: 0, max: 1 },
   liftMaxStopPct: { min: 1, max: 100 },
   liftReserveStopPct: { min: 1, max: 100 },

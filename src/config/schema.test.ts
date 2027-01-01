@@ -245,6 +245,8 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   warnAtPct: 'budget.warnAtPct',
   budgetFiveHourWarnPct: 'budget.fiveHourWarnPct',
   paceTolerancePct: 'budget.paceTolerancePct',
+  paceHoldStartPts: 'budget.paceHold.startPts',
+  paceHoldEndPts: 'budget.paceHold.endPts',
   quietPaceWeight: 'budget.quietHours.paceWeight',
   liftMaxStopPct: 'budget.lift.maxStopPct',
   liftReserveStopPct: 'budget.lift.reserveStopPct',

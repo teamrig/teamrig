@@ -602,6 +602,7 @@ The weekly token budget: the pace line the team is measured against and each ses
 | `warnAtPct` | array (at most 8 items) of number (1 to 1000) | `[80,100]` | The live warning shows a line as a session passes each of these % of its daily budget. |
 | `fiveHourWarnPct` | number (1 to 100) | `80` | The five-hour check warns the lead once the account's five-hour window reaches this %; a rise forecast to fill the window warns sooner. Only a plan whose status line reports the window is warned: on any other nothing is read or shown. |
 | `paceTolerancePct` | number (0 to 10) | `0.5` | The team is ahead of its pace line once its used % is more than this many points above it. |
+| `paceHold` | [object](#budgetpacehold) |  | Holds every session to p0 and blocker work while the week runs too far ahead of its pace line, the lead and the sessions no daily budget holds included. It reads the provider's own weekly meter, so it holds nothing while that meter gives no reading. Unset: none. |
 | `overAction` | one of `"warn"`, `"ask-lead"`, `"ask"`, `"block"` | `"warn"` | Past a session's daily budget: warn shows the lines only; ask-lead also writes the lead an inbox line; ask also refuses a helper launch with its route (no teamrig hook asks a person); block refuses helper launches. |
 | `escalate` | one of `"session"`, `"session-and-fleet"` | `"session-and-fleet"` | When an action beyond the lines applies: session when the session is over its budget; session-and-fleet only when the team is also ahead of its pace line. |
 | `weekTrim` | one of `"off"`, `"ask"`, `"auto"` | `"ask"` | When the week's forecast (its use plus the work still planned for it, an unsized task at the median sized one) passes targetPct, the week's lowest-priority planned tasks move to next week, the fewest that bring it back under; blockers, p0s, started, waited-on, exempted and due-this-week tasks never move. off: nothing runs (teamrig trim still prints the dry run); ask: one owner card asks first; auto: the tasks move at once and the owner hears one line with its undo. |
@@ -648,6 +649,15 @@ Each session's weight in the split of the team's daily budget, by id: its part i
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `share` | number (0 to 100) | `1` | The session's weight in the split, as sessions describes it. |
+
+## `budget.paceHold`
+
+Holds every session to p0 and blocker work while the week runs too far ahead of its pace line, the lead and the sessions no daily budget holds included. It reads the provider's own weekly meter, so it holds nothing while that meter gives no reading. Unset: none.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `startPts` (required) | number (1 to 50) |  | The hold starts once the week's used % is this many points above the pace line. |
+| `endPts` | number (0 to 49) | `0` | It ends once the used % is at most this many points above the line; below startPts. |
 
 ## `budget.quietHours`
 

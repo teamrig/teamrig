@@ -1486,6 +1486,15 @@
           "maximum": 10,
           "default": 0.5
         },
+        "paceHold": {
+          "description": "Holds every session to p0 and blocker work while the week runs too far ahead of its pace line, the lead and the sessions no daily budget holds included. It reads the provider's own weekly meter, so it holds nothing while that meter gives no reading. Unset: none.",
+          "type": "object",
+          "required": ["startPts"],
+          "properties": {
+            "startPts": { "description": "The hold starts once the week's used % is this many points above the pace line.", "type": "number", "minimum": 1, "maximum": 50 },
+            "endPts": { "description": "It ends once the used % is at most this many points above the line; below startPts.", "type": "number", "minimum": 0, "maximum": 49, "default": 0 }
+          }
+        },
         "overAction": {
           "description": "Past a session's daily budget: warn shows the lines only; ask-lead also writes the lead an inbox line; ask also refuses a helper launch with its route (no teamrig hook asks a person); block refuses helper launches.",
           "enum": ["warn", "ask-lead", "ask", "block"],
