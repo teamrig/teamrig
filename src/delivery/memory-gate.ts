@@ -119,28 +119,50 @@ export class MemoryGate {
 
   /** One look for a step that holds `reserveMb` beside the `heldMb` held for the small steps on the host and the tabs still loading. */
   async look(reserveMb: number, heldMb: number): Promise<MemoryLook> {
-    const { commitMaxPct } = this.config;
     const tabs = await this.loading();
+    let freeMb = this.probe.freeMb();
+    let short = this.freeShort(freeMb, reserveMb, heldMb, tabs);
+    for (let read = 1; short === undefined && read < FREE_READS; read += 1) {
+      await this.sleep(READ_GAP_MS);
+      freeMb = Math.min(freeMb, this.probe.freeMb());
+      short = this.freeShort(freeMb, reserveMb, heldMb, tabs);
+    }
+    return short ?? this.commitShort(await this.probe.commit(), reserveMb, tabs) ?? { kind: 'room', freeMb };
+  }
+
+  /**
+   * Whether `freeMb`, read before, is too low for a step that holds `reserveMb` beside the `heldMb` held for the steps on
+   * the host; undefined when it has room. The tabs still loading are read now: one opened since that read is not in it.
+   */
+  async judgeFree(freeMb: number, reserveMb: number, heldMb: number): Promise<MemoryShort | undefined> {
+    return this.freeShort(freeMb, reserveMb, heldMb, await this.loading());
+  }
+
+  /** Whether `charge`, read before, leaves too little for a step that holds `reserveMb`, as {@link judgeFree} does; a host that gives none has room. */
+  async judgeCommit(charge: CommitCharge | undefined, reserveMb: number): Promise<CommitShort | undefined> {
+    return this.commitShort(charge, reserveMb, await this.loading());
+  }
+
+  private freeShort(freeMb: number, reserveMb: number, heldMb: number, tabs: readonly LoadingTab[]): MemoryShort | undefined {
     const tabsMb = tabs.reduce((total, tab) => total + tab.needMb, 0);
     const hostMb = this.probe.totalMb();
     const floorMb = hostFloorMb(this.config.floorMb, hostMb);
-    const scaled = floorMb < this.config.floorMb ? { floorOfHostMb: hostMb } : {};
     const capped = (floorMb + reserveMb) * 2 > hostMb;
     const needMb = capped ? Math.floor(hostMb / 2) : floorMb + reserveMb;
-    let freeMb = this.probe.freeMb();
-    for (let read = 1; freeMb - heldMb - tabsMb >= needMb; read += 1) {
-      if (read === FREE_READS) {
-        const commit = await this.probe.commit();
-        const tabsCommittedMb = tabs.reduce((total, tab) => total + tab.needCommittedMb, 0);
-        if (commit !== undefined && (commit.usedMb + tabsCommittedMb + reserveMb) * 100 > commitMaxPct * commitCeilingMb(commit)) {
-          return { kind: 'commit', ...commit, maxPct: commitMaxPct, reserveMb, ...loadingOf(tabs, tabsCommittedMb) };
-        }
-        return { kind: 'room', freeMb };
-      }
-      await this.sleep(READ_GAP_MS);
-      freeMb = Math.min(freeMb, this.probe.freeMb());
+    if (freeMb - heldMb - tabsMb >= needMb) {
+      return undefined;
     }
+    const scaled = floorMb < this.config.floorMb ? { floorOfHostMb: hostMb } : {};
     return { kind: 'memory', freeMb, heldMb, needMb, floorMb, reserveMb, ...scaled, ...(capped ? { hostMb } : {}), ...loadingOf(tabs, tabsMb) };
+  }
+
+  private commitShort(charge: CommitCharge | undefined, reserveMb: number, tabs: readonly LoadingTab[]): CommitShort | undefined {
+    const { commitMaxPct } = this.config;
+    const tabsMb = tabs.reduce((total, tab) => total + tab.needCommittedMb, 0);
+    if (charge === undefined || (charge.usedMb + tabsMb + reserveMb) * 100 <= commitMaxPct * commitCeilingMb(charge)) {
+      return undefined;
+    }
+    return { kind: 'commit', ...charge, maxPct: commitMaxPct, reserveMb, ...loadingOf(tabs, tabsMb) };
   }
 }
 

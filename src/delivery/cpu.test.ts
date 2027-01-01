@@ -143,3 +143,21 @@ describe('nodeHostCpu', () => {
     assert.ok(second.idleMs >= first.idleMs);
   });
 });
+
+describe('CpuGate.judge (T8438)', () => {
+  it('judges a share read before, reading nothing itself', () => {
+    const cpu = new FakeHostCpu(0);
+    const gate = new CpuGate(cpu, new FakeClock().sleep, GATE);
+
+    assert.deepEqual(gate.judge(24), { kind: 'cpu', idlePct: 24, needPct: 25 });
+    assert.deepEqual(gate.judge(25), { kind: 'room', idlePct: 25 });
+    assert.deepEqual(gate.judge(undefined), { kind: 'room' });
+    assert.equal(cpu.reads, 0);
+  });
+
+  it('has room with the gate off, naming no share, so the step is not fitted to it', () => {
+    const gate = new CpuGate(new FakeHostCpu(0), new FakeClock().sleep, { ...GATE, heavyIdleCpuPct: 0 });
+
+    assert.deepEqual(gate.judge(0), { kind: 'room' });
+  });
+});

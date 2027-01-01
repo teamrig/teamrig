@@ -165,12 +165,13 @@ export class CpuGate {
 
   /** One look for a heavy step beside another heavy one. */
   async look(): Promise<CpuLook> {
+    return this.judge(this.heavyPct === 0 ? undefined : await idlePctOver(this.cpu, this.sleep));
+  }
+
+  /** What {@link look} finds in `idlePct`, read before. Undefined, a CPU time that did not move, has room. */
+  judge(idlePct: number | undefined): CpuLook {
     const needPct = this.heavyPct;
-    if (needPct === 0) {
-      return { kind: 'room' };
-    }
-    const idlePct = await idlePctOver(this.cpu, this.sleep);
-    if (idlePct === undefined) {
+    if (needPct === 0 || idlePct === undefined) {
       return { kind: 'room' };
     }
     return idlePct >= needPct ? { kind: 'room', idlePct } : { kind: 'cpu', idlePct, needPct };
