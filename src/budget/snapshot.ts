@@ -22,7 +22,7 @@ import { poolOfSummary, storedPoolOf, type UsagePool } from './usage-pool.ts';
  * - `agent_name`, `model`: the agent's name and the model's display name, or null;
  * - `effort`, `host_version`: the session's effort level and the version of the host's program, or null or absent;
  * - `host`, `login`: the AI CLI's id and the opaque key of the login's folder, the usage pool `rate_limits` is of
- *   (`usage-pool.ts`); null or absent, both, when the writer does not know it;
+ *   (`usage-pool.ts`); both absent when the writer does not know it;
  * - `rate_limits`: null, or `{ five_hour, seven_day }`, each null or absent, or
  *   `{ used_percentage, resets_at }` (percent used, and the reset in epoch seconds);
  * - `rate_limits_since`: when the session's snapshots began to show these rate limits, ISO 8601 UTC, so
@@ -203,8 +203,7 @@ export function formatSnapshot(snapshot: StatusSnapshot): string {
     model: snapshot.model,
     effort: snapshot.effort,
     host_version: snapshot.hostVersion,
-    host: snapshot.pool?.host ?? null,
-    login: snapshot.pool?.login ?? null,
+    ...(snapshot.pool === null ? {} : { host: snapshot.pool.host, login: snapshot.pool.login }),
     rate_limits: limits === null ? null : { five_hour: storedWindow(limits.fiveHour), seven_day: storedWindow(limits.sevenDay) },
     rate_limits_since: snapshot.rateLimitsSince,
     rate_limits_after: snapshot.rateLimitsAfter,
