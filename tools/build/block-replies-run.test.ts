@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { loadShippedHosts } from '../../src/composition/host-ports.ts';
-import { LIST_PATH, textHash } from '../../src/kit/launcher.ts';
+import { BLOCK_REASON_MARK, LIST_PATH, textHash } from '../../src/kit/launcher.ts';
 import { hostDeps } from '../../src/testing/adapter-deps.ts';
 import { isRecord } from '../lib/guards.ts';
 import { fillLauncher, hostBlockReplies } from './block-replies.ts';
@@ -20,13 +20,25 @@ const VERSION = '1.2.3';
 const replies = hostBlockReplies(await loadShippedHosts(hostDeps().run));
 const answered = Object.entries(replies).flatMap(([host, events]) => Object.keys(events).map((event) => ({ host, event })));
 
-/** The entry script the kit home holds: it ends as the hook's name says. */
+/** Each answered host and event's own refusal, as a guard that refuses by itself writes it. */
+const REFUSALS = Object.fromEntries(
+  Object.entries(replies).map(([host, events]) => [
+    host,
+    Object.fromEntries(Object.entries(events).map(([event, reply]) => [event, reply.replaceAll(BLOCK_REASON_MARK, 'the guard said no')])),
+  ]),
+);
+
+/** The entry script the kit home holds: it ends as the hook's name says; the refusals take the event as their last word. */
 const ENTRY = `import { writeSync } from 'node:fs';
 const words = process.argv.slice(2);
+const fail = () => setTimeout(() => { throw new Error('late'); }, 10);
+const refusal = () => (${JSON.stringify(REFUSALS)})[words[words.indexOf('--host') + 1]][words.at(-1)];
+if (words.includes('block-then-throw')) { writeSync(1, refusal() + '\\n'); fail(); }
+if (words.includes('half-then-throw')) { writeSync(1, refusal().slice(0, -1)); fail(); }
 if (words.includes('crash')) process.exit(1);
 if (words.includes('refuse')) process.exit(2);
 if (words.includes('print-then-refuse')) { process.stdout.write('printed'); process.exitCode = 2; }
-if (words.includes('answer-then-throw')) { writeSync(1, '{"answer":true}\\n'); setTimeout(() => { throw new Error('late'); }, 10); }
+if (words.includes('answer-then-throw')) { writeSync(1, '{"answer":true}\\n'); fail(); }
 `;
 
 interface Ran {
@@ -57,6 +69,9 @@ function start(program: string, args: readonly string[], options: Partial<SpawnS
 const launcher = (): string => join(kit, 'bin', 'teamrig.mts');
 const hookWords = (host: string, event: string, hook: string): readonly string[] => ['--launcher-event', event, 'hook', hook, '--host', host];
 const run = (host: string, event: string, hook: string): Ran => start(process.execPath, [launcher(), ...hookWords(host, event, hook)]);
+
+/** A run whose entry is told the event too, to answer in that event's words. */
+const runRefusing = (host: string, event: string, hook: string): Ran => start(process.execPath, [launcher(), ...hookWords(host, event, hook), event]);
 
 /** Each shell of this platform a host may start a hook line with, and how it takes the line. */
 const SHELLS: Readonly<Record<string, (line: string) => Ran>> =
@@ -126,6 +141,16 @@ describe('a block of the filled kit launcher', () => {
     }
   });
 
+  it('keeps a guard’s own whole refusal when its process then crashes, and blocks by exit 2 on half of one', async () => {
+    await install();
+    for (const { host, event } of answered) {
+      assertBlockedByReply(runRefusing(host, event, 'block-then-throw'), /the guard said no/u, `${host} ${event}`);
+      const half = runRefusing(host, event, 'half-then-throw');
+      assert.equal(half.code, 2, `${host} ${event}: ${half.err}`);
+      assert.throws(() => JSON.parse(half.out), `${host} ${event}: ${half.out}`);
+    }
+  });
+
   it('lets a hook that passes go on, with nothing printed', async () => {
     await install();
     for (const { host, event } of answered) {
@@ -140,7 +165,11 @@ describe('a block of the filled kit launcher', () => {
       assert.ok(guarded.length > 0);
       const line = (host: string, hook: string): string => `node "${launcher()}" ${hookWords(host, 'PreToolUse', hook).join(' ')}`;
       await install();
-      for (const { host } of guarded) assertBlockedByReply(shell(line(host, 'refuse')), /a hook refused this/u, host);
+      for (const { host } of guarded) {
+        assertBlockedByReply(shell(line(host, 'refuse')), /a hook refused this/u, host);
+        assertBlockedByReply(shell(`${line(host, 'block-then-throw')} PreToolUse`), /the guard said no/u, host);
+        assert.notEqual(shell(`${line(host, 'half-then-throw')} PreToolUse`).code, 0, host);
+      }
       await install(true);
       for (const { host } of guarded) assertBlockedByReply(shell(line(host, 'pass')), /teamrig files changed/u, host);
     });

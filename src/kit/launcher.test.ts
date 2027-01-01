@@ -21,6 +21,7 @@ import {
   HASH_CONCURRENCY,
   isHookAnswer,
   isRelease,
+  isWholeBlock,
   keptFix,
   keptSourcePath,
   keptVersionAsked,
@@ -465,33 +466,80 @@ describe('the block replies', () => {
     assert.equal(blockReply(REPLYING, ['hook', 'x'], 'PreToolUse', 'r'), undefined);
   });
 
+  it('know a whole refusal of the host by its fields, whatever its reason and the hook’s own additions', () => {
+    const template = `{"on":"PreToolUse","out":{"decision":"deny","why":"${BLOCK_REASON_MARK}"}}`;
+    const whole = '{"on":"PreToolUse","out":{"decision":"deny","why":"no push"}}';
+    for (const output of [whole, `${whole}\n`, '{"note":"n","out":{"why":"no push","decision":"deny","more":1},"on":"PreToolUse"}']) {
+      assert.equal(isWholeBlock(template, output), true, output);
+    }
+    for (const output of [
+      '',
+      whole.slice(0, -1),
+      `${whole}\n${whole}\n`,
+      whole.replace('deny', 'allow'),
+      whole.replace('no push', ' '),
+      '{"on":"PreToolUse","out":{"decision":"deny"}}',
+      '{"on":"PreToolUse","out":"deny"}',
+      '[]',
+    ]) {
+      assert.equal(isWholeBlock(template, output), false, output);
+    }
+    assert.equal(isWholeBlock(BLOCK_REASON_MARK, whole), false);
+  });
+
   it('are empty in a checkout, which no build has filled', () => {
     assert.equal(BLOCK_REPLIES.size, 0);
   });
 });
 
 describe('watchStdoutWrites', () => {
-  it('says so once a write to standard output took bytes, and passes every write on', () => {
+  /** A `writeSync` that takes `taken` bytes of each write, watched, and the files it was asked to write to. */
+  function watchedFs() {
     const seen: number[] = [];
-    let taken = 0;
+    const state = { taken: 0, shared: 0 };
     const fs = {
-      writeSync: (fd: number): number => {
+      writeSync: (fd: number, _data: string | NodeJS.ArrayBufferView, _at?: number | object | null): number => {
         seen.push(fd);
-        return taken;
+        return state.taken;
       },
     };
-    let shared = 0;
-    const wrote = watchStdoutWrites(fs, () => {
-      shared += 1;
+    const output = watchStdoutWrites(fs, () => {
+      state.shared += 1;
     });
-    assert.equal(shared, 1);
-    fs.writeSync(1);
-    taken = 3;
-    assert.equal(fs.writeSync(2), 3);
-    assert.equal(wrote(), false);
-    assert.equal(fs.writeSync(1), 3);
-    assert.equal(wrote(), true);
-    assert.deepEqual(seen, [1, 2, 1]);
+    return { fs, seen, state, output };
+  }
+
+  it('gives the bytes standard output took, and passes every write on', () => {
+    const { fs, seen, state, output } = watchedFs();
+    assert.equal(state.shared, 1);
+    fs.writeSync(1, 'none taken');
+    state.taken = 3;
+    assert.equal(fs.writeSync(2, 'err'), 3);
+    assert.equal(output(), '');
+    assert.equal(fs.writeSync(1, 'abcdef'), 3);
+    assert.equal(fs.writeSync(1, Buffer.from('abcdef'), 3), 3);
+    assert.equal(fs.writeSync(1, Buffer.from('ghi')), 3);
+    assert.equal(output(), 'abcdefghi');
+    assert.deepEqual(seen, [1, 2, 1, 1, 1]);
+  });
+
+  it('gives a character split over two writes whole, and keeps the bytes as they were when written', () => {
+    const { fs, state, output } = watchedFs();
+    const bytes = Buffer.from('é!');
+    state.taken = 1;
+    fs.writeSync(1, bytes, 0);
+    fs.writeSync(1, bytes, 1);
+    fs.writeSync(1, bytes, 2);
+    bytes.fill(0);
+    assert.equal(output(), 'é!');
+  });
+
+  it('gives undefined once a write came in a form it does not read', () => {
+    const { fs, state, output } = watchedFs();
+    state.taken = 2;
+    fs.writeSync(1, 'ab');
+    fs.writeSync(1, Buffer.from('cd'), { offset: 0 });
+    assert.equal(output(), undefined);
   });
 });
 
@@ -523,7 +571,7 @@ function fakeProcess(argv: readonly string[], files: MemoryLauncherFiles, run?: 
     writeReply: (text) => {
       host.replies.push(text);
     },
-    hasReplied: () => host.replies.length > 0,
+    output: () => host.replies.join(''),
     onEnd: (fix) => {
       host.fix = fix;
     },
@@ -618,7 +666,18 @@ describe('launch', () => {
     }
   });
 
-  it('keeps exit 2 when the reply cannot be written, or the entry has written one', async () => {
+  it('keeps a whole refusal the entry wrote before it failed, on exit 0 with nothing added', async () => {
+    for (const code of [1, 2, 7]) {
+      const host = fakeProcess(GUARD_CALL, installed(), undefined, { output: () => '{"refuse":"no push to main"}\n' });
+      await launch(host);
+      assert.deepEqual([host.fix?.(code), host.replies], [0, []], String(code));
+    }
+    const other = fakeProcess([EVENT_FLAG, 'PreToolUse', 'hook', 'exec-guard', '--host', 'other'], installed(), undefined, { output: () => '{"refuse":"no"}\n' });
+    await launch(other);
+    assert.equal(other.fix?.(1), 2);
+  });
+
+  it('keeps exit 2 when the reply cannot be written, or the entry wrote anything but a whole refusal', async () => {
     const closed = fakeProcess(GUARD_CALL, installed(), undefined, {
       writeReply: () => {
         throw new Error('EPIPE');
@@ -626,9 +685,11 @@ describe('launch', () => {
     });
     await launch(closed);
     assert.equal(closed.fix?.(2), 2);
-    const replied = fakeProcess(GUARD_CALL, installed(), undefined, { hasReplied: () => true });
-    await launch(replied);
-    assert.deepEqual([replied.fix?.(1), replied.replies], [2, []]);
+    for (const output of ['{"refuse":"no pu', '{"allow":"yes"}\n', undefined]) {
+      const replied = fakeProcess(GUARD_CALL, installed(), undefined, { output: () => output });
+      await launch(replied);
+      assert.deepEqual([replied.fix?.(1), replied.replies], [2, []], output);
+    }
   });
 
   it('on a broken current, names the kept versions in the refusal', async () => {

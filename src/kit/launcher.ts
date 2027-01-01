@@ -433,13 +433,38 @@ export function parseBlockReplies(text: string): BlockReplies {
 const BLOCK_REPLIES_JSON = '{}';
 export const BLOCK_REPLIES: BlockReplies = parseBlockReplies(BLOCK_REPLIES_JSON);
 
-/** The reply that blocks a hook call on `event` for the host its words name; undefined where exit 2 is the block. */
-export function blockReply(replies: BlockReplies, hookWords: readonly string[], event: string | undefined, reason: string): string | undefined {
+/** The reply, the mark still in it, that blocks `event` on the host the words name; undefined where exit 2 is the block. */
+function blockTemplate(replies: BlockReplies, hookWords: readonly string[], event: string | undefined): string | undefined {
   const at = hookWords.indexOf('--host');
   const host = at === -1 ? undefined : hookWords[at + 1];
-  const reply = host === undefined || event === undefined ? undefined : replies.get(host)?.get(event);
-  // The mark sits inside a JSON string, so the reason goes in as one, its own quotes left off.
-  return reply?.replaceAll(BLOCK_REASON_MARK, () => JSON.stringify(reason).slice(1, -1));
+  return host === undefined || event === undefined ? undefined : replies.get(host)?.get(event);
+}
+
+/** `template` saying `reason`: the mark sits inside a JSON string, so the reason goes in as one, its own quotes left off. */
+function withReason(template: string, reason: string): string {
+  return template.replaceAll(BLOCK_REASON_MARK, () => JSON.stringify(reason).slice(1, -1));
+}
+
+/** The reply that blocks a hook call on `event` for the host its words name; undefined where exit 2 is the block. */
+export function blockReply(replies: BlockReplies, hookWords: readonly string[], event: string | undefined, reason: string): string | undefined {
+  const template = blockTemplate(replies, hookWords, event);
+  return template === undefined ? undefined : withReason(template, reason);
+}
+
+/** Whether `given` holds all `wanted` does, any text but a blank one standing where the mark does. */
+function holds(wanted: unknown, given: unknown): boolean {
+  if (typeof wanted === 'string' && wanted.includes(BLOCK_REASON_MARK)) return typeof given === 'string' && given.trim() !== '';
+  if (!isRecord(wanted)) return wanted === given;
+  return isRecord(given) && Object.entries(wanted).every(([key, value]) => holds(value, given[key]));
+}
+
+/**
+ * Whether `output` is one whole refusal in the words of `template`, whatever its reason. A hook may add fields of its
+ * own, such as a notice; half a reply, two replies, an allow and a refusal with no reason are none.
+ */
+export function isWholeBlock(template: string, output: string): boolean {
+  const wanted = parseJson(template);
+  return isRecord(wanted) && holds(wanted, parseJson(output));
 }
 
 /** The real file system, read as the launcher reads it. */
@@ -481,23 +506,35 @@ export function writeWhole(write: WriteBytes, fd: number, text: string): void {
   }
 }
 
+/** The bytes a `writeSync(fd, data, at)` that took `written` of them put out; undefined for a form not read here. */
+function bytesOut(data: unknown, at: unknown, written: number): Uint8Array | undefined {
+  if (typeof data === 'string') return Buffer.from(data, 'utf8').subarray(0, written);
+  const from = at ?? 0;
+  return data instanceof Uint8Array && typeof from === 'number' ? data.slice(from, from + written) : undefined;
+}
+
 /**
- * Puts a watch on `fs.writeSync` and gives whether it has written to standard output since. The guard entry answers
- * through it, as its process may end right after, and `process.stdout.bytesWritten` counts none of that. The entry
- * is its own module graph, so the watch sits on the one `node:fs` both load; `share` hands it to named imports.
+ * Puts a watch on `fs.writeSync` and gives what it has written to standard output since: empty for nothing, undefined
+ * once a write's bytes could not be told. The guard entry answers through it, as its process may end right after, and
+ * `process.stdout.bytesWritten` counts none of that. The entry is its own module graph, so the watch sits on the one
+ * `node:fs` both load; `share` hands it to named imports.
  */
-export function watchStdoutWrites(fs: Pick<typeof nodeFs, 'writeSync'>, share: () => void): () => boolean {
-  let wrote = false;
+export function watchStdoutWrites(fs: Pick<typeof nodeFs, 'writeSync'>, share: () => void): () => string | undefined {
+  const chunks: (Uint8Array | undefined)[] = [];
   const watched = new Proxy(fs.writeSync, {
     apply: (target, self, args: Parameters<typeof fs.writeSync>): number => {
       const written = Reflect.apply(target, self, args);
-      if (args[0] === STDOUT && written > 0) wrote = true;
+      const [fd, data, at] = args;
+      if (fd === STDOUT && written > 0) chunks.push(bytesOut(data, at, written));
       return written;
     },
   });
   Object.assign(fs, { writeSync: watched });
   share();
-  return () => wrote;
+  return () => {
+    const known = chunks.filter((chunk) => chunk !== undefined);
+    return known.length === chunks.length ? Buffer.concat(known).toString('utf8') : undefined;
+  };
 }
 
 /** What a run of the launcher needs from the process it runs in. */
@@ -512,8 +549,8 @@ export interface LauncherProcess {
   writeError(text: string): void;
   /** Writes a hook reply to standard output before it returns; throws when it cannot. */
   writeReply(text: string): void;
-  /** True once the entry has written to standard output, where a second reply would spoil the first. */
-  hasReplied(): boolean;
+  /** All the entry has written to standard output: empty for nothing, undefined when it wrote but not all of it is known. */
+  output(): string | undefined;
   /** Ends a hook call whose exit is no hook answer with `code` instead, crashes and exits on a guard event too. */
   onEnd(fix: (code: number) => number): void;
   exit(code: number): void;
@@ -533,13 +570,17 @@ async function runnable(host: LauncherProcess, words: LauncherWords, entry: stri
 
 /**
  * The exit that blocks the call: 0 once the host's own reply is written, else 2. `reason` is what the reply says.
- * With no reply for the host and event, one already written, or a write that fails, the exit is all there is.
+ * With no reply for the host and event, or a write that fails, the exit is all there is. A second reply would spoil
+ * what the entry wrote, so none is added: its own whole refusal stands on exit 0, as a shell may change a 2 into an exit
+ * the host does not block on, and any other output ends 2.
  */
 function blockExit(host: LauncherProcess, words: LauncherWords, reason: string): 0 | 2 {
-  const reply = blockReply(host.blockReplies, words.rest, words.event, reason);
-  if (reply === undefined || host.hasReplied()) return 2;
+  const template = blockTemplate(host.blockReplies, words.rest, words.event);
+  if (template === undefined) return 2;
+  const output = host.output();
+  if (output !== '') return output !== undefined && isWholeBlock(template, output) ? 0 : 2;
   try {
-    host.writeReply(`${reply}\n`);
+    host.writeReply(`${withReason(template, reason)}\n`);
     return 0;
   } catch {
     return 2;
@@ -584,7 +625,7 @@ function kitHomeOf(script: string): string {
  */
 export function processLauncher(script: string): LauncherProcess {
   const head = process.argv.slice(0, 2);
-  let wroteSync = (): boolean => false;
+  let writtenSync = (): string | undefined => '';
   return {
     argv: process.argv.slice(2),
     kitHome: kitHomeOf(script),
@@ -599,9 +640,10 @@ export function processLauncher(script: string): LauncherProcess {
     writeReply: (text) => {
       writeWhole(writeSync, STDOUT, text);
     },
-    hasReplied: () => wroteSync() || process.stdout.bytesWritten > 0,
+    // What the stream took may still be on its way out when the process ends, so it never counts as a whole answer.
+    output: () => (process.stdout.bytesWritten > 0 ? undefined : writtenSync()),
     onEnd: (fix) => {
-      wroteSync = watchStdoutWrites(nodeFs, syncBuiltinESMExports);
+      writtenSync = watchStdoutWrites(nodeFs, syncBuiltinESMExports);
       const crash = (error: unknown): void => {
         process.stderr.write(`teamrig: ${error instanceof Error ? error.message : String(error)}\n`);
         process.exitCode = 1;
