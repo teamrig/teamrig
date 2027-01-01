@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { outsideText } from '../outside-text/outside-text.ts';
 import { FakeIssueHost, heldRead, type GivenRead } from '../testing/fake-issue-host.ts';
 import { assertSameHeld } from '../testing/held-texts.ts';
-import { draftOf, postOf } from '../testing/open-post-gate.ts';
+import { discussionDraftOf, draftOf, postOf } from '../testing/open-post-gate.ts';
 import type { IssueTarget } from './host.ts';
 import { markOf, type Seen, type ThreadMark } from './seen.ts';
 import { seenRef } from './seen-store.ts';
@@ -166,7 +166,7 @@ describe('the stale-write gate (T3211)', () => {
     const host = new FakeIssueHost();
     const guard = guarded(host);
     const draft = { repo: 'acme/web', category: 'Ideas', title: 'A dark theme', body: 'What would it change?' };
-    assert.deepEqual(await guard.discussions?.openDiscussion(draft), { kind: 'opened', number: 1, url: 'https://host.example/acme/web/discussions/1' });
+    assert.deepEqual(await guard.discussions?.openDiscussion(discussionDraftOf(draft)), { kind: 'opened', number: 1, url: 'https://host.example/acme/web/discussions/1' });
     assert.deepEqual(host.calls, [{ kind: 'discussion', draft }]);
     assert.deepEqual(guard.kept(), []);
   });

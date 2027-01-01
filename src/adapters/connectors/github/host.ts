@@ -514,7 +514,14 @@ export class GitHubIssueHost implements IssueHost {
    */
   readonly discussions: Discussions = {
     openDiscussion: (draft) =>
-      openDiscussionThrough({ read: (repo, args, what) => this.read(repo, args, what), write: (repo, call) => this.discussionWrite(repo, call) }, { ...draft, body: this.stamped(draft.body) }),
+      openDiscussionThrough(
+        {
+          read: (repo, args, what) => this.read(repo, args, what),
+          write: (repo, call) => this.discussionWrite(repo, call),
+          stamped: (body) => this.stamped(body),
+        },
+        draft,
+      ),
   };
 
   /** The opening's write: a run stopped by a signal may still have opened it, so its line says to look before a rerun. */

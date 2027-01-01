@@ -532,8 +532,8 @@ export interface Transferable {
 export interface DiscussionDraft {
   readonly repo: string;
   readonly category: string;
-  readonly title: string;
-  readonly body: string;
+  readonly title: PostText;
+  readonly body: PostText;
 }
 
 /**
