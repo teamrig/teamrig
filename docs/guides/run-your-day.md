@@ -226,6 +226,11 @@ sequenceDiagram
   `inbox add --wake now` line posts) changed, a batch fell due, or 10 minutes passed. Each check holds a lock of the
   session's, so two tabs never wake it twice; a session open in two tabs at once is not woken, since each tab's first
   check starts the count over.
+- On a full host: while more than `host.cpuMaxPct` (95) of the host's CPU is used, no wake starts a turn, a login, API
+  or limit retry neither. The wake is held, with nothing recorded as woken and no retry used up, and the tab starts no
+  process for it. Once there is room the held wakes go, the most urgent first, then the oldest; each is decided again
+  then, so one whose work is gone wakes no one. What lets them go is whatever next starts on the host: a queued step,
+  another wake, or the idle pass; with none of those, the tab asks again itself within 10 minutes.
 - A busy session: an urgent or `inbox add --wake now` line does not wait for its turn to end. At its next tool call's
   end the `hook tool-end` hook shows it its new inbox lines and takes the asks, so the turn's end wakes nothing for a
   line it already saw.
