@@ -12,7 +12,7 @@ import { SHIPPED_HOST_NAME } from '../testing/host.ts';
 import { decodePrompt, defaultPrompt, refreshPrompt, reopenPrompt } from '../open/prompt.ts';
 import { RefreshStore } from '../refresh/store.ts';
 import { homeCloseOf, SessionLog, type CloseRecord } from '../sessions/log.ts';
-import { APP, CLAUDE_SESSION, CliHarness, EVENTS_PATH, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
+import { APP, CLAUDE_SESSION, CliHarness, EVENTS_PATH, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { HOLDING_BUDGET, meterToday } from '../testing/budget-hold.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
@@ -269,7 +269,7 @@ const WAKES = join(TEAM_HOME, 'state', 'wake');
 const WAKE_STATE = join(WAKES, 'alpha.json');
 const WAKE_LOG = join(TEAM_HOME, 'state', 'wakes.jsonl');
 /** A wake check's answer while it waits for news: nothing to wake for, so no recheck. */
-const WAITING = { kind: 'wait', watch: [EVENTS_PATH, join(ASKS, 'alpha')], asks: join(ASKS, 'alpha'), recheckAt: null };
+const WAITING = { kind: 'wait', watch: [EVENTS_PATH, join(ASKS, 'alpha'), join(KIT, 'host.lock.held-wakes', 'app.alpha.go')], asks: join(ASKS, 'alpha'), recheckAt: null };
 
 /** Alpha's wake check in its tab, the Claude Code session a reopen resumes; returns its answer. */
 async function wakeCheck(alpha: ClosedAlpha): Promise<unknown> {

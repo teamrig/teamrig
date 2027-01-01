@@ -41,6 +41,8 @@ import { sweepDeadTabs } from '../dead-tab-sweep.ts';
 import { pagePromptHolds } from '../prompt-hold-page.ts';
 import { tellFullHost } from '../full-host-told.ts';
 import { wakeHostedSessions } from '../hosted-wake.ts';
+import { heldWakesOf } from '../delivery-ports.ts';
+import { hostLockOf } from '../../delivery/places.ts';
 
 /** The pass's steps and the hookless reopens now, or the error it failed with. */
 type PassRun =
@@ -226,7 +228,8 @@ function warnEach(runtime: CliRuntime, problems: readonly string[]): void {
  * detached queue runs that died with no end of its own (src/cli/detached-sweep.ts), removes the tab file of each
  * session whose tab is gone (src/cli/dead-tab-sweep.ts), and pages the owner once for each
  * tab held on a permission prompt (src/cli/prompt-hold-page.ts), tells of queued work the host's CPU has held for an
- * hour (src/cli/full-host-told.ts), and wakes the sessions of a host with no tab mod
+ * hour (src/cli/full-host-told.ts), releases the wakes held for the host's CPU that fit
+ * now (src/delivery/held-wakes.ts), and wakes the sessions of a host with no tab mod
  * (src/cli/hosted-wake.ts). With mode off it reads nothing. Each session is read
  * and acted on in the folder `folderOf` names. Whether this call ran the pass.
  */
@@ -251,6 +254,8 @@ export async function runIdlePass(runtime: CliRuntime, kit: Kit, config: KitConf
         warnEach(runtime, await sweepDeadTabs(runtime, kit.paths, roster.ids));
         warnEach(runtime, await pagePromptHolds(runtime, kit, new SecretScanner(config.register.secretPatterns), now));
         warnEach(runtime, await tellFullHost(runtime, kit, config, now));
+        // Whoever starts something releases held wakes too; a quiet host may start nothing else for a long time.
+        await heldWakesOf(runtime, hostLockOf(config.delivery.queue, kit.paths), config).release();
         // The mod of a Claude Code tab checks only its own session; one of a host with no such mod is woken from here.
         (await wakeHostedSessions(runtime, kit, config, roster, roster.ids)).forEach((problem) => runtime.out.stderr(problem));
       }

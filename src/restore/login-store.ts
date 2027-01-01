@@ -54,13 +54,18 @@ export class LoginStore {
     });
   }
 
+  /** The stuck tab's retry as the marker reads now, claiming nothing. */
+  async retryOf(tab: string, now: number, credentialsAt: number | undefined): Promise<LoginRetry> {
+    return decideLoginRetry(await this.read(), tab, now, credentialsAt);
+  }
+
   /**
    * Claims a stuck tab's retry (`decideLoginRetry`) when one is due, writing the claim; what it decided. Each idle
    * tab's wake check asks, so only a retry due without the lock takes it, then decides again on the locked read: of
    * two tabs due at once, one claims and the other sees its claim.
    */
   async claimRetry(tab: string, now: number, credentialsAt: number | undefined): Promise<LoginRetry> {
-    const unlocked = decideLoginRetry(await this.read(), tab, now, credentialsAt);
+    const unlocked = await this.retryOf(tab, now, credentialsAt);
     if (unlocked.kind !== 'retry') {
       return unlocked;
     }
