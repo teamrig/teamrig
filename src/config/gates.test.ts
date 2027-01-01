@@ -1,6 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { blocksWrites } from './gates.ts';
+import { blocksWrites, gateOf } from './gates.ts';
+
+describe('gateOf', () => {
+  it("names the host's CPU ceiling a resource change, as the queue keys beside it, and not the AI CLIs' hosts (T8427)", () => {
+    assert.deepEqual(['host.cpuMaxPct', 'host', 'delivery.queue.heavyIdleCpuPct'].map(gateOf), ['resource changes', 'resource changes', 'resource changes']);
+    assert.notEqual(gateOf('hosts'), 'resource changes');
+  });
+});
 
 describe('blocksWrites', () => {
   const blocks = (path: string): boolean => blocksWrites({ path, message: 'bad' });
