@@ -4,7 +4,7 @@ import { ID_PATTERN } from '../core/ids.ts';
 import { STAMP_MARKER, stampMarker, stampOf } from '../core/stamp-read.ts';
 import { STAMP_LINK } from '../core/stamp.ts';
 import type { GithubRepos } from '../hooks/gh-write-refusals.ts';
-import type { HeldView, SignedClearance, TextReading } from '../issues/read.ts';
+import type { HeldView, ScreenReading, SignedClearance, TextReading } from '../issues/read.ts';
 import type { Known, OutputForm, Screened, Screens } from '../outside-text/flags.ts';
 import { outputReader, outsideReader, withheldReader } from '../outside-text/gateway.ts';
 import type { OutsideText } from '../outside-text/outside-text.ts';
@@ -82,17 +82,18 @@ export function textReadingOf(
   proof: ProofState['kind'],
   signed?: SignedClearance,
 ): TextReading {
-  const { screens, known } = screeningOf(config.github.repos, hosts);
   return {
-    read: outsideReader(screens.text),
-    withheld: withheldReader(screens.text),
+    ...screenReadingOf(config, hosts),
     held: heldViewOf(config, reader),
     acceptLabel: proof === 'off' ? config.github.acceptLabel : undefined,
     signed,
-    team: ourLogins(config.github),
-    known,
-    ownComments: stampCommentsOf,
   };
+}
+
+/** The screen an issue's texts are read through, by the team's config and the AI CLIs teamrig ships with, whoever reads them. */
+export function screenReadingOf(config: Pick<KitConfig, 'github'>, hosts: ShippedHosts): ScreenReading {
+  const { screens, known } = screeningOf(config.github.repos, hosts);
+  return { read: outsideReader(screens.text), withheld: withheldReader(screens.text), team: ourLogins(config.github), known, ownComments: stampCommentsOf };
 }
 
 /** Reads what a program printed of a tracker, in the form its call asked for. */

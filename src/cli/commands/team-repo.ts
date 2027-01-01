@@ -33,13 +33,18 @@ export async function checkedRepo(args: ParsedArgs, runtime: CliRuntime, repo: s
   if (notOnTeam !== undefined) {
     throw new RefusedError(notOnTeam);
   }
-  const kind = hostKindOf(repo, team.config);
-  const repos = team.config.github.repos;
+  const kind = repoKindOf(team.config, repo);
+  return { team, caller, config: team.config, kind, gate: await teamPostGate(runtime, team) };
+}
+
+/** `repo`'s host kind; refused when it is not one of the team's repositories. */
+export function repoKindOf(config: KitConfig, repo: string): HostKind {
+  const kind = hostKindOf(repo, config);
   if (kind === undefined) {
-    const listed = repos.join(', ');
+    const listed = config.github.repos.join(', ');
     throw new RefusedError(`${repo} is not one of the team's repositories: list it under github.repos in the team config${listed === '' ? '' : ` (now ${listed})`}`);
   }
-  return { team, caller, config: team.config, kind, gate: await teamPostGate(runtime, team) };
+  return kind;
 }
 
 /** A post the gate passed: its text as a host takes it, and what its writer is to weigh. */
@@ -61,7 +66,7 @@ export type HostEffect = 'read' | 'write';
  * The hosts of a checked repository, a NOTE line said for what the writer of `posts` is to weigh; undefined, after an
  * OFF line saying nothing was read or written (as `effect` says), while GitHub is off.
  */
-export async function hostsAfter(checked: CheckedRepo, runtime: CliRuntime, posts: readonly CheckedPost[], effect: HostEffect = 'write'): Promise<Hosts | undefined> {
+export async function hostsAfter(checked: Pick<CheckedRepo, 'team' | 'config' | 'kind'>, runtime: CliRuntime, posts: readonly CheckedPost[], effect: HostEffect = 'write'): Promise<Hosts | undefined> {
   const { config, kind } = checked;
   const offBy = githubOffBy(runtime.env);
   if (offBy !== undefined) {

@@ -22,21 +22,25 @@ export type HeldView = 'shown' | 'line' | 'withheld';
  */
 export type SignedClearance = (target: string, hash: string) => Promise<boolean>;
 
-/** What the texts of a shown issue are read with: the screen, and what it has to know of the team. */
-export interface TextReading {
+/** The screen an issue's texts are read through, and what it has to know of the team, whoever reads them. */
+export interface ScreenReading {
   readonly read: OutsideReader;
   /** Reads a held text for the `withheld` view. */
   readonly withheld: WithheldReader;
+  readonly team: OurLogins;
+  readonly known: Known;
+  /** The words of the HTML comments teamrig itself writes, which are no hidden text (see commentsIn). */
+  readonly ownComments: OwnComments;
+}
+
+/** What the texts of a shown issue are read with: the screen, and what the session that asks sees of a held one. */
+export interface TextReading extends ScreenReading {
   /** What the session that asks sees of a held text. */
   readonly held: HeldView;
   /** The label a person clears a held text with (clearanceOf); undefined when no label does. */
   readonly acceptLabel: string | undefined;
   /** Asked of a held text before the label; undefined in a team whose owner key signs no text free. */
   readonly signed: SignedClearance | undefined;
-  readonly team: OurLogins;
-  readonly known: Known;
-  /** The words of the HTML comments teamrig itself writes, which are no hidden text (see commentsIn). */
-  readonly ownComments: OwnComments;
 }
 
 /** How one read of a tracker ended: printed, the host had nothing to give, or it failed; each after its lines were said. */
@@ -188,14 +192,11 @@ async function showComments(tracker: Tracker, reads: CommentReads, target: Issue
   const held: Flag[] = [];
   for (const [index, comment] of read.comments.entries()) {
     const name = `COMMENT ${index + 1}`;
-    const author = tieOf(tracker, comment, reading.team);
-    const editor = comment.editor === undefined ? author : tieOf(tracker, comment.editor, reading.team);
-    const changed = comment.editor === undefined ? '' : `; last changed by ${authorText(editor, comment.editor)}`;
-    const context = contextOf(author === 'inside' && editor === 'inside' ? 'inside' : 'outside', reading);
+    const { head, context } = commentSource(tracker, comment, reading);
     const text = reading.read(comment.body, context);
     const { view, flags } = await weigh([text], reading, () => cleared(heldComment(comment)));
     held.push(...flags);
-    say(`${name} ${plainLine(comment.at)} ${authorText(author, comment)}${changed}`);
+    say(`${name} ${head}`);
     if (view !== 'line') {
       sayText(name, view === 'withheld' ? reading.withheld(comment.body, context) : text.lines, say);
     }
@@ -212,8 +213,25 @@ async function showComments(tracker: Tracker, reads: CommentReads, target: Issue
  * What the screen is told of a text. No template of the repository is read, so a comment one of them leaves in a report
  * is flagged with any other: a checkout may hold an outsider's branch, whose templates would vouch for its own words.
  */
-function contextOf(author: ScreenContext['author'], reading: TextReading): ScreenContext {
+function contextOf(author: ScreenContext['author'], reading: Pick<ScreenReading, 'ownComments' | 'known'>): ScreenContext {
   return { author, ownComments: reading.ownComments, known: reading.known };
+}
+
+/** Where a comment comes from: its time and who wrote and last changed it, as its line says them, and what the screen is told. */
+interface CommentSource {
+  readonly head: string;
+  readonly context: ScreenContext;
+}
+
+/** A comment that another person changed since is read as the team's own only when both are of the team. */
+function commentSource(tracker: Tracker, comment: ThreadComment, reading: Pick<ScreenReading, 'team' | 'ownComments' | 'known'>): CommentSource {
+  const author = tieOf(tracker, comment, reading.team);
+  const editor = comment.editor === undefined ? author : tieOf(tracker, comment.editor, reading.team);
+  const changed = comment.editor === undefined ? '' : `; last changed by ${authorText(editor, comment.editor)}`;
+  return {
+    head: `${plainLine(comment.at)} ${authorText(author, comment)}${changed}`,
+    context: contextOf(author === 'inside' && editor === 'inside' ? 'inside' : 'outside', reading),
+  };
 }
 
 /** Whether the tracker itself counts who wrote a text as one of the team; one it cannot tell, or a bot, is outside. */
