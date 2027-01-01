@@ -58,6 +58,7 @@ function facts(usedTodayPct: number, weekUsedPct: number, now = DAY, extra: Part
     awaited: [],
     blockers: [],
     weekStop: undefined,
+    p0Hold: undefined,
     leader: LEAD,
     zone: TimeZone.UTC,
     ...extra,

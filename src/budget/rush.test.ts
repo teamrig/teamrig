@@ -25,11 +25,13 @@ const RUSH: Rush = {
 const QUIET = { startUtc: '22:00', endUtc: '06:00', action: 'block' };
 
 describe('rushOverlay', () => {
-  it('turns every budget hold to report only: over-budget action, pause by priority, quiet hours, the WIP rule', () => {
-    const config = testConfig({ budget: { enabled: true, overAction: 'ask-lead', pauseByPriority: true, quietHours: QUIET }, priorities: { startHold: { mode: 'refuse' } } });
+  it('turns every budget hold to report only: over-budget action, pause by priority, the pace hold, quiet hours, the WIP rule', () => {
+    const config = testConfig({ budget: { enabled: true, overAction: 'ask-lead', pauseByPriority: true, paceHold: { startPts: 10 }, quietHours: QUIET }, priorities: { startHold: { mode: 'refuse' } } });
     const rushed = rushOverlay(config);
     assert.equal(rushed.budget.overAction, 'warn');
     assert.equal(rushed.budget.pauseByPriority, false);
+    assert.equal(rushed.budget.paceHold, undefined);
+    assert.equal(config.budget.paceHold?.startPts, 10);
     assert.deepEqual(rushed.budget.quietHours, { ...config.budget.quietHours, action: 'warn' });
     assert.equal(rushed.priorities.startHold.mode, 'warn');
     assert.equal(config.budget.overAction, 'ask-lead', 'the config read stays as it was');

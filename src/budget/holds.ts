@@ -5,6 +5,7 @@ import type { Burst } from './burst-record.ts';
 import type { SurplusHint } from './burst-lines.ts';
 import type { Cut } from './cut.ts';
 import type { Lift, LiftNames } from './lift.ts';
+import type { PaceHold } from './p0-hold.ts';
 import { holdsPastPart, holdsTeamPast, type PaceReading, type TeamDay } from './pace.ts';
 
 /**
@@ -57,6 +58,8 @@ export interface BudgetFacts extends LiftNames {
   readonly blockers: readonly string[];
   /** The week's stop in force (`weekStopOf`); undefined below its line. */
   readonly weekStop: WeekStop | undefined;
+  /** The pace hold in force (`WeekReading.paceHold`): past it only p0 and blocker work runs; undefined while none holds. */
+  readonly p0Hold: PaceHold | undefined;
   /** Who gets the session's inbox line when it escalates: its own leader; undefined for the lead, which gets none. */
   readonly leader: BudgetLeader | undefined;
   /** The team's zone, which the lines print their times in. */
@@ -145,11 +148,11 @@ export function isPastDailyBudget(facts: BudgetFacts, extraPct = 0): boolean {
  * turn spent it; and as the quiet hours end the in-day pace is the night's use alone, so the team's room is a few
  * seconds of pace, which the wake's turn would spend at once (T1322). A leader's stop (a cut with `stop`) holds it
  * whatever its use, from the day's start on, when it has all its part left (T3455). A session the budget never holds
- * (`unheld`) is held by that stop alone (T4388). The week's stop holds every session, the lead and the unheld ones too
- * (T5393).
+ * (`unheld`) is held by that stop alone (T4388). The week's stop and the pace hold hold every session, the lead and the
+ * unheld ones too (T5393, T8400).
  */
 export function isHeld(facts: BudgetFacts, extraPct = 0): boolean {
-  if (facts.weekStop !== undefined || facts.cut?.stop === true) {
+  if (facts.weekStop !== undefined || facts.p0Hold !== undefined || facts.cut?.stop === true) {
     return true;
   }
   if (facts.unheld) {
