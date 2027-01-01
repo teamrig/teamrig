@@ -15,7 +15,8 @@ import { countedPoolsIn, isSamePool, summaryFileOf, type UsagePool, type UsagePo
  *   seconds, by when it was taken, ISO 8601 UTC, and after when, the same or null when not known;
  * - `followed_by`: the latest time a folded reading is known to have been taken after, ISO 8601 UTC, or null.
  *
- * Its name is not a `.json` one, so no reader takes it for a snapshot.
+ * Each usage pool has its own, `.week.<host>.<login>` (usage-pool.ts); the one with no suffix is of the readings that
+ * name no pool. Its name is not a `.json` one, so no reader takes it for a snapshot.
  */
 export const WEEK_SUMMARY_FILE = '.week';
 
@@ -110,17 +111,17 @@ export async function readFolderWeek(files: Pick<Files, 'list' | 'read'>, dir: s
 }
 
 /**
- * Folds a snapshot just saved in the folder into its summary, written only when that changes it. A missing or
- * damaged summary is first rebuilt from every snapshot in the folder. Two status lines that fold at once may lose
+ * Folds a snapshot just saved in the folder into its pool's summary, written only when that changes it. A missing or
+ * damaged summary is first rebuilt from every snapshot of that pool in the folder. Two status lines that fold at once may lose
  * one's reading (the later write wins); that session's next status line run folds it again, and a week's use only
  * grows, so any later reading is at least as high. Returns whether it wrote the summary. A summary a newer teamrig
  * wrote is refused (`NewerDataError`), never overwritten.
  */
 export async function foldIntoWeekSummary(files: Pick<Files, 'list' | 'read' | 'write'>, dir: string, snapshot: StatusSnapshot, now: number): Promise<boolean> {
-  const path = join(dir, WEEK_SUMMARY_FILE);
+  const path = join(dir, summaryFileOf(WEEK_SUMMARY_FILE, snapshot.pool));
   const text = await files.read(path);
   writableObject(path, text, WEEK_SUMMARY_FORMAT);
-  const kept = (text === undefined ? undefined : parseWeekSummary(text)) ?? weekFoldOf(await readSnapshots(files, dir), now);
+  const kept = (text === undefined ? undefined : parseWeekSummary(text)) ?? (await poolSnapshotsFold(files, dir, snapshot.pool, now));
   const next = formatWeekSummary(mergeWeekFolds(kept, weekFoldOf([snapshot], now)));
   if (next === text) {
     return false;

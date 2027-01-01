@@ -1,3 +1,4 @@
+import type { HostPaths } from '../ports/host/index.ts';
 import { accountKeyOf } from './account-key.ts';
 
 /**
@@ -17,6 +18,14 @@ const HOST_ID = /^[a-z0-9-]+$/;
 const LOGIN_KEY = /^[0-9a-f]{16}$/;
 /** A pool's summary file, whole: a write's temporary sibling carries more after the login key, so it is none. */
 const POOL_SUMMARY = /^\.(?:week|five-hour)\.([a-z0-9-]+)\.([0-9a-f]{16})$/;
+
+/**
+ * The folder that stands for the login a process runs on: its host's own, which one account signs in. A host that
+ * tells none of its folders (`paths` undefined) gives the person's home folder, so its sessions read as one login.
+ */
+export function loginFolderIn(paths: Pick<HostPaths, 'home'> | undefined, userHome: string): string {
+  return paths?.home(userHome) ?? userHome;
+}
 
 /** The pool of the login in `loginFolder` on the AI CLI `host`. */
 export function usagePoolOf(host: string, loginFolder: string): UsagePool {

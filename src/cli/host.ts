@@ -33,6 +33,7 @@ import {
 import { DEFAULT_HOST } from '../composition/adapters.ts';
 import type { HostSource, ShippedHost } from '../composition/host-ports.ts';
 import { modesOf, startModesOf, type HostModes, type StartModes } from '../open/host-modes.ts';
+import { loginFolderIn } from '../budget/usage-pool.ts';
 import type { RunningHost } from '../requirements/requirements.ts';
 import type { SessionRecord } from '../sessions/record.ts';
 import type { TabOpenerDeps } from '../open/open-tab.ts';
@@ -696,6 +697,15 @@ export function hostHomeOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'
 /** The host's own folder for the person of this run, or undefined on a host whose folders teamrig does not know. */
 export function hostHomeIfKnown(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform' | 'userHome'>): string | undefined {
   return pathsIfKnown(runtime)?.home(runtime.userHome);
+}
+
+/**
+ * The folder that stands for the login this run is on (`loginFolderIn`, budget/usage-pool.ts). On a host that tells none
+ * of its folders it is the person's home folder: its teams, which record none, read as one login, and a team recorded
+ * in another host's folder as another.
+ */
+export function loginFolderOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform' | 'userHome'>): string {
+  return loginFolderIn(pathsIfKnown(runtime), runtime.userHome);
 }
 
 /**

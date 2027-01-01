@@ -227,6 +227,17 @@ describe('foldIntoWeekSummary', () => {
     assert.deepEqual(parseWeekSummary(memory.get(SUMMARY) ?? ''), fold(46, '2030-01-08T09:59:00.000Z', '2030-01-08T09:58:00.000Z', '2030-01-08T09:58:00.000Z'));
   });
 
+  it("keeps each login's readings in its own summary, a missing one rebuilt from its snapshots alone (T7791)", async () => {
+    const home = { ...reading(ALPHA, 30, '2030-01-08T09:30:00.000Z'), pool: HOME_LOGIN };
+    const work = { ...reading(BRAVO, 80, '2030-01-08T09:40:00.000Z'), pool: WORK_LOGIN };
+    const memory = saved(home, work);
+    assert.equal(await foldIntoWeekSummary(memory, DIR, home, NOW), true);
+    assert.equal(await foldIntoWeekSummary(memory, DIR, work, NOW), true);
+    assert.deepEqual(parseWeekSummary(memory.get(summaryOf(HOME_LOGIN)) ?? ''), fold(30, '2030-01-08T09:30:00.000Z'));
+    assert.deepEqual(parseWeekSummary(memory.get(summaryOf(WORK_LOGIN)) ?? ''), fold(80, '2030-01-08T09:40:00.000Z'));
+    assert.equal(memory.get(SUMMARY), undefined);
+  });
+
   it('refuses a summary a newer teamrig wrote, leaving it as it was', async () => {
     const memory = saved(alphaNew);
     const newer = '{"v":3,"reading":null,"followed_by":null}';

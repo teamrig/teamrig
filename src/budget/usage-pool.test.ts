@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { countedPoolsIn, isSamePool, poolOfSummary, storedPoolOf, summaryFileOf, usagePoolOf, usagePoolsOf, type PoolAsker, type PoolTeam, type UsagePools } from './usage-pool.ts';
+import { countedPoolsIn, isSamePool, loginFolderIn, poolOfSummary, storedPoolOf, summaryFileOf, usagePoolOf, usagePoolsOf, type PoolAsker, type PoolTeam, type UsagePools } from './usage-pool.ts';
 
 const HOME_LOGIN = join('/', 'u', '.login');
 const WORK_LOGIN = join('/', 'u', '.login-work');
@@ -10,6 +10,14 @@ const WEB_LIVE = join('/', 'kit', 'teams', 'web', 'live');
 const HOST = 'host-a';
 const HOME = usagePoolOf(HOST, HOME_LOGIN);
 const WORK = usagePoolOf(HOST, WORK_LOGIN);
+
+describe('loginFolderIn', () => {
+  it("is the host's own folder, and the person's home folder for a host that tells none of its folders", () => {
+    const userHome = join('/', 'u');
+    assert.equal(loginFolderIn({ home: (home) => join(home, '.login') }, userHome), HOME_LOGIN);
+    assert.equal(loginFolderIn(undefined, userHome), userHome);
+  });
+});
 
 describe('a usage pool', () => {
   it('names the login by an opaque key, never by its folder', () => {

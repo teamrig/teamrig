@@ -1,6 +1,7 @@
 import { storeSnapshot } from '../budget/snapshot-save.ts';
 import type { TranscriptSource } from '../budget/discover.ts';
 import { effortOfStatus, snapshotOfStatus, statusLineText, transcriptOfStatus } from '../budget/snapshot.ts';
+import type { UsagePool } from '../budget/usage-pool.ts';
 import type { Files } from '../core/files.ts';
 import { errorMessage } from '../core/guards.ts';
 import type { TranscriptReader } from '../ports/host/index.ts';
@@ -19,9 +20,11 @@ import { pacePctOf, statusLineView } from './view.ts';
  * that command; otherwise it saves the snapshot and prints the line exactly as the command does.
  */
 
-/** The host ports the entry reads the status input with, and the host's name for a line with no model. */
+/** The host ports the entry reads the status input with, the host's name for a line with no model and the login it runs on. */
 export interface EntryHost {
   readonly name: string | undefined;
+  /** The pool the run's readings are of, as the full command names it (`saveSnapshot`, cli/commands/snapshot-save.ts). */
+  readonly pool: UsagePool;
   readonly statusLine: StatusLine | Unsupported;
   readonly usage: UsageMeter | undefined;
   /** The host's transcript reader; undefined on a host that keeps none teamrig reads. */
@@ -83,7 +86,7 @@ export async function statusLineFromContext(deps: EntryDeps, input: string, pass
     stderr.push(line);
   };
   try {
-    await storeSnapshot({ files: deps.files, now: deps.now, warn }, context.snapshotDir, snapshot, WHO);
+    await storeSnapshot({ files: deps.files, now: deps.now, warn }, context.snapshotDir, snapshot, deps.host.pool, WHO);
   } catch (error) {
     warn(`${WHO}: the snapshot was not saved: ${errorMessage(error)}`);
   }

@@ -2,6 +2,8 @@ import { resolveKitHome } from '../../core/home.ts';
 import { resolveTeam } from '../../core/team.ts';
 import { defaultSnapshotDir, snapshotDirOf, type StatusSnapshot } from '../../budget/snapshot.ts';
 import { storeSnapshot, type SnapshotSaving } from '../../budget/snapshot-save.ts';
+import { usagePoolOf } from '../../budget/usage-pool.ts';
+import { hostIdOf, loginFolderOf } from '../host.ts';
 import { openKit, teamFolders } from '../kit.ts';
 import type { LoadedTeam } from '../root-team.ts';
 import type { CliRuntime } from '../runtime.ts';
@@ -29,9 +31,9 @@ export async function snapshotDirAt(runtime: CliRuntime, cwd: string): Promise<s
   return snapshotDirOfTeam(runtime, await teamAt(runtime, cwd));
 }
 
-/** `storeSnapshot` (budget/snapshot-save.ts) over the run's files and clock, telling a failed fold or prune on stderr. */
+/** `storeSnapshot` (budget/snapshot-save.ts) over the run's files, clock and login (`loginFolderOf`), telling a failed fold or prune on stderr. */
 export function saveSnapshot(runtime: CliRuntime, dir: string, snapshot: StatusSnapshot, who: string): Promise<StatusSnapshot> {
-  return storeSnapshot(savingOf(runtime), dir, snapshot, who);
+  return storeSnapshot(savingOf(runtime), dir, snapshot, usagePoolOf(hostIdOf(runtime), loginFolderOf(runtime)), who);
 }
 
 /** What `storeSnapshot` needs, from the run. */

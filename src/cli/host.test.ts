@@ -41,6 +41,7 @@ import {
   launchHostOf,
   leadLaunchFrom,
   leadLaunchOf,
+  loginFolderOf,
   modelsIfKnown,
   NO_TRANSCRIPTS_FOLDER,
   pathsIfKnown,
@@ -944,6 +945,14 @@ describe('hostHomeIfKnown', () => {
     const world = quietWorld();
     assert.equal(hostHomeIfKnown({ host: world.host, env: {}, platform: world.platform, userHome: USER_HOME }), join(USER_HOME, '.claude'));
     assert.equal(hostHomeIfKnown({ host: bare, env: {}, platform: 'linux', userHome: USER_HOME }), undefined);
+  });
+});
+
+describe('loginFolderOf', () => {
+  it("gives the host's own folder for the person of the run, and the person's home folder for a host whose folders are not known", () => {
+    const world = quietWorld();
+    assert.equal(loginFolderOf({ host: world.host, env: {}, platform: world.platform, userHome: USER_HOME }), join(USER_HOME, '.claude'));
+    assert.equal(loginFolderOf({ host: bare, env: {}, platform: 'linux', userHome: USER_HOME }), USER_HOME);
   });
 });
 

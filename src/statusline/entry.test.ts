@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { FIVE_HOUR_SUMMARY_FILE } from '../budget/five-hour-summary.ts';
+import { summaryFileOf } from '../budget/usage-pool.ts';
 import { WEEK_SUMMARY_FILE } from '../budget/week-summary.ts';
 import { hostNameIfKnown, hostOf, usageIfMetered } from '../cli/host.ts';
 import { EXIT } from '../cli/runtime.ts';
@@ -10,6 +12,7 @@ import { portIfSupported } from '../ports/host/unsupported.ts';
 import { bareHost } from '../testing/bare-host.ts';
 import { APP, CliHarness, CONFIG_PATH, KIT, TEAM, USER_HOME } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
+import { HARNESS_POOL } from '../testing/login-pool.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { replyLine, transcript } from '../testing/transcript-lines.ts';
 import { MS_PER_MINUTE } from '../core/time.ts';
@@ -44,7 +47,13 @@ function depsOf(kit: CliHarness, files: Files = kit.files, transcripts?: MemoryT
     cwd: APP,
     checkout: runtime.checkout,
     transcripts: runtime.transcripts,
-    host: { name: hostNameIfKnown(runtime), statusLine: hostOf(runtime).statusLine, usage: usageIfMetered(runtime), transcripts: portIfSupported(hostOf(runtime).transcripts) },
+    host: {
+      name: hostNameIfKnown(runtime),
+      pool: HARNESS_POOL,
+      statusLine: hostOf(runtime).statusLine,
+      usage: usageIfMetered(runtime),
+      transcripts: portIfSupported(hostOf(runtime).transcripts),
+    },
   };
 }
 
@@ -56,7 +65,7 @@ async function primed(): Promise<CliHarness> {
 }
 
 describe('statusLineFromContext', () => {
-  it('prints the line and saves the snapshot and week summary as the full command does', async () => {
+  it("prints the line and saves the snapshot and its login's summaries as the full command does", async () => {
     const [command, entry] = [await primed(), await primed()];
     const input = status(APP, 40);
     const ran = await command.run(['statusline'], { stdin: input });
@@ -64,7 +73,11 @@ describe('statusLineFromContext', () => {
     assert.deepEqual(answer, { kind: 'shown', stdout: ran.stdout.join('\n'), stderr: ran.stderr });
     assert.match(ran.stdout[0] ?? '', /^Opus 5\.5 \(high\), app on dev, week 40% \(pace \d+%\), 5h 6%$/);
     assert.equal(entry.files.get(SNAPSHOT), command.files.get(SNAPSHOT));
-    assert.equal(entry.files.get(join(LIVE, WEEK_SUMMARY_FILE)), command.files.get(join(LIVE, WEEK_SUMMARY_FILE)));
+    for (const summary of [WEEK_SUMMARY_FILE, FIVE_HOUR_SUMMARY_FILE]) {
+      const path = join(LIVE, summaryFileOf(summary, HARNESS_POOL));
+      assert.notEqual(command.files.get(path), undefined, path);
+      assert.equal(entry.files.get(path), command.files.get(path));
+    }
   });
 
   it('with pass prints the input again, less its trailing newline, and still saves the snapshot', async () => {
@@ -133,7 +146,7 @@ describe('statusLineFromContext', () => {
 
     it('on a host that draws no status line', async () => {
       const kit = await primed();
-      await assertSlow(kit, { ...depsOf(kit), host: { name: undefined, statusLine: bareHost().statusLine, usage: undefined, transcripts: undefined } }, status(APP, 40));
+      await assertSlow(kit, { ...depsOf(kit), host: { name: undefined, pool: HARNESS_POOL, statusLine: bareHost().statusLine, usage: undefined, transcripts: undefined } }, status(APP, 40));
     });
 
     it('when the context cannot be read', async () => {

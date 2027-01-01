@@ -5,6 +5,7 @@ import { ACCOUNT_SCOPE, MeterLog } from '../budget/calibration.ts';
 import { emptyPatterns } from '../budget/patterns.ts';
 import { formatPeriod } from '../budget/period.ts';
 import { EMPTY_USAGE, USAGE_FORMAT, UsageStore } from '../budget/store.ts';
+import { summaryFileOf } from '../budget/usage-pool.ts';
 import { WEEK_SUMMARY_FILE } from '../budget/week-summary.ts';
 import { WORK_CACHE_FILE } from '../budget/work.ts';
 import type { JsonRecord } from '../core/guards.ts';
@@ -15,6 +16,7 @@ import type { Files } from '../core/files.ts';
 import { RefreshStore } from '../refresh/store.ts';
 import { APP, CliHarness, contextOf, decisionOf, KIT, reasonOf, TEAM, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
+import { HARNESS_POOL } from '../testing/login-pool.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { replyLine, transcript } from '../testing/transcript-lines.ts';
 import { ok } from '../testing/hired-team.ts';
@@ -220,7 +222,7 @@ describe('the budget in the hooks', () => {
     const shownPath = join(TEAM_HOME, 'state', 'inbox-shown.jsonl');
     const shownBefore = await kit.files.read(shownPath);
     const weekStalls = new FaultyFiles(kit.files);
-    const reached = weekStalls.stall('read', join(KIT, 'usage', 'live', WEEK_SUMMARY_FILE));
+    const reached = weekStalls.stall('read', join(KIT, 'usage', 'live', summaryFileOf(WEEK_SUMMARY_FILE, HARNESS_POOL)));
     // Claude Code kills the hook at its timeout: this run never ends, and only what it wrote before the stall stays.
     void hook('inbox-reminder', ALPHA_TAB, { prompt: 'next', session_title: 'app-alpha' }, weekStalls);
     await reached;

@@ -37,9 +37,9 @@ import { storedPoolOf, type UsagePool } from './usage-pool.ts';
  *
  * `teamrig statusline` also prunes the folder (`pruneSnapshots`): a snapshot written more than 8 days
  * ago is removed, as it can no longer hold a reading of the current week, and so is a write's temporary
- * sibling over an hour old, left by a status line stopped before its rename. It also keeps the folder's
- * week summary, `<snapshot folder>/.week` (`week-summary.ts`): the folder's readings of the week folded
- * into one, which readers open instead of every snapshot.
+ * sibling over an hour old, left by a status line stopped before its rename. It also keeps the week
+ * summary of each usage pool in the folder, `<snapshot folder>/.week.<host>.<login>` (`week-summary.ts`), or `.week` for
+ * the readings that name none: the pool's readings of the week folded into one, which readers open instead of every snapshot.
  */
 
 /** The plan's windows as the host's usage meter reads them: a snapshot stores that reading unchanged. */

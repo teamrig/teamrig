@@ -172,6 +172,15 @@ describe('foldIntoFiveHourSummary', () => {
     assert.deepEqual(await readFolderFiveHour(files, DIR, Date.parse(FIRST), HOME), foldOf(19, FIRST, 19, FIRST));
   });
 
+  it("keeps each login's window in its own summary (T7791)", async () => {
+    const files = new MemoryFiles({});
+    assert.equal(await foldIntoFiveHourSummary(files, DIR, { ...reading(10, FIRST), pool: HOME_LOGIN }), true);
+    assert.equal(await foldIntoFiveHourSummary(files, DIR, { ...reading(70, SECOND, NEXT_RESETS_AT), pool: WORK_LOGIN }), true);
+    assert.deepEqual(parseFiveHourSummary(files.get(summaryOf(HOME_LOGIN)) ?? ''), foldOf(10, FIRST, 10, FIRST));
+    assert.deepEqual(parseFiveHourSummary(files.get(summaryOf(WORK_LOGIN)) ?? ''), foldOf(70, SECOND, 70, SECOND, NEXT_RESETS_AT));
+    assert.equal(files.get(SUMMARY), undefined);
+  });
+
   it('refuses a summary a newer teamrig wrote, and leaves it', async () => {
     const newer = JSON.stringify({ v: FIVE_HOUR_SUMMARY_FORMAT + 1 });
     const files = new MemoryFiles({ [SUMMARY]: newer });

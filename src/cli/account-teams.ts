@@ -14,7 +14,7 @@ import type { TeamPaths } from '../core/home.ts';
 import { PlainLogFile } from '../core/log-file.ts';
 import { indexMarks } from '../inbox/marks.ts';
 import { JsonlMarkLog } from '../inbox/store.ts';
-import { hostHomeIfKnown, hostIdOf } from './host.ts';
+import { hostIdOf, loginFolderOf } from './host.ts';
 import type { CliRuntime } from './runtime.ts';
 import { askSourcesIn } from './tree-asks.ts';
 import { loadTree, type KitTree } from './tree.ts';
@@ -30,15 +30,6 @@ export interface AskingTeam {
 export interface AccountAsker {
   readonly team: string;
   readonly budget: Pick<BudgetConfig, 'account'>;
-}
-
-/**
- * The folder that stands for the login this run is on: its host's own, which one account signs in. A host that tells
- * none of its folders gives the person's home folder, so its teams, which record none, read as one login, and a team
- * recorded in another host's folder as another.
- */
-function loginFolderOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform' | 'userHome'>): string {
-  return hostHomeIfKnown(runtime) ?? runtime.userHome;
 }
 
 /** The accounts of the kit home's teams, and the usage pools the asking one may count readings of (`usagePoolsOf`). */
