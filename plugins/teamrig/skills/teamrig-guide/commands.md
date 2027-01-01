@@ -8573,13 +8573,15 @@ change of the team config keeps the old file in the team's `backups` folder, and
 
 Flags:
 
-- `--user`, `--project` or `--area <session>`: whose rule it is; give exactly one.
+- `--user`: your own rule, for every team you run; give exactly one of this, `--project` and `--area`.
+- `--project`: the team's rule, for every session.
+- `--area <session>`: the team's rule for one session.
 - `--kind <kind>`: the rule for one kind of work (`work`, `research`, `checklist`, `lookup`); without it, for every kind.
 - `--model <low>..<high>`: the lowest and highest model family; `<low>..` or `..<high>` sets one end.
 - `--model-usual <family>`: the model family a session usually runs at.
 - `--pin <model>`: one exact model.
 - `--effort <low>..<high>`: the lowest and highest effort level, each end as in `--model`.
-- `--effort-usual <level>`: the usual effort level.
+- `--effort-usual <level>`: the usual effort level; a highest level below the usual in force needs it too.
 - `--clear`: removes the rule; it goes with none of the ends above.
 - `--reason "<why>"`: why the range changes, one line of at most 300 characters; always needed, and kept in the log.
 - `--yes`: write it, in your own terminal.
@@ -8587,13 +8589,13 @@ Flags:
 Example:
 
 ```sh
-teamrig policy set --project --kind lookup --effort ..medium --reason "lookups need no more"
+teamrig policy set --project --kind lookup --effort ..medium --effort-usual medium --reason "lookups need no more"
 ```
 
 Output:
 
 ```text
-PREVIEW the team's rule for lookup work: none -> effort ..medium; nothing written (add --yes to write, in your own terminal)
+PREVIEW the team's rule for lookup work: none -> effort ..medium, usual medium; nothing written (add --yes to write, in your own terminal)
 ```
 
 It is `REFUSED` (exit 2), with nothing written, when the change would leave a session no band it had before, names a
@@ -8617,7 +8619,7 @@ teamrig policy log
 Output:
 
 ```text
-2030-01-08 11:00 UTC team app's rule for lookup work: none -> effort ..medium; signed by the owner's key; reason: lookups need no more
+2030-01-08 11:00 UTC team app's rule for lookup work: none -> effort ..medium, usual medium; signed by the owner's key; reason: lookups need no more
 2030-01-09 09:30 UTC your own rule for every area and kind: effort low.. -> none; not signed; reason: back to the default
 ```
 

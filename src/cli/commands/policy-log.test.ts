@@ -48,9 +48,9 @@ describe('policy log: the changes of a model and effort range (T391)', () => {
 
   it('shows a change policy set just wrote', async () => {
     const kit = new CliHarness(TEAM);
-    ok(await kit.run(['policy', 'set', '--area', 'alpha', '--effort', '..high', '--reason', 'small work', '--yes'], { env: {} }));
+    ok(await kit.run(['policy', 'set', '--area', 'alpha', '--effort', '..high', '--effort-usual', 'high', '--reason', 'small work', '--yes'], { env: {} }));
     const { stdout } = ok(await kit.run(['policy', 'log'], AS_ALPHA));
-    assert.match(stdout.join('\n'), /^\S+ \S+ UTC team app's rule for area alpha: none -> effort \.\.high; not signed; reason: small work$/);
+    assert.match(stdout.join('\n'), /^\S+ \S+ UTC team app's rule for area alpha: none -> effort \.\.high, usual high; not signed; reason: small work$/);
   });
 
   it('names a line it cannot read in its place, and still shows the changes around it', async () => {

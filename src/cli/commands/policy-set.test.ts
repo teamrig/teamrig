@@ -64,8 +64,8 @@ describe('policy set: the stores (T391)', () => {
   it('previews in any run, an agent run included, and writes nothing', async () => {
     const kit = new CliHarness(TEAM);
     const before = kit.files.get(CONFIG_PATH);
-    const result = ok(await kit.run(['policy', 'set', '--project', '--kind', 'lookup', '--effort', '..medium', ...WHY], AGENT));
-    assert.deepEqual(result.stdout, ["PREVIEW the team's rule for lookup work: none -> effort ..medium; nothing written (add --yes to write, in your own terminal)"]);
+    const result = ok(await kit.run(['policy', 'set', '--project', '--kind', 'lookup', '--effort', '..medium', '--effort-usual', 'medium', ...WHY], AGENT));
+    assert.deepEqual(result.stdout, ["PREVIEW the team's rule for lookup work: none -> effort ..medium, usual medium; nothing written (add --yes to write, in your own terminal)"]);
     assert.equal(kit.files.get(CONFIG_PATH), before);
     assert.equal(kit.files.get(LOG_FILE), undefined);
   });
@@ -73,10 +73,10 @@ describe('policy set: the stores (T391)', () => {
   it("writes the team's rule, keeps the old config and logs the change", async () => {
     const kit = new CliHarness(TEAM);
     const before = kit.files.get(CONFIG_PATH);
-    const result = ok(await kit.run(['policy', 'set', '--project', '--kind', 'lookup', '--effort', '..medium', ...WHY, '--yes'], PERSON));
-    assert.match(result.stdout[0] ?? '', /^SET the team's rule for lookup work: none -> effort \.\.medium; the old config is at .*config\.policy-set\.json$/);
+    const result = ok(await kit.run(['policy', 'set', '--project', '--kind', 'lookup', '--effort', '..medium', '--effort-usual', 'medium', ...WHY, '--yes'], PERSON));
+    assert.match(result.stdout[0] ?? '', /^SET the team's rule for lookup work: none -> effort \.\.medium, usual medium; the old config is at .*config\.policy-set\.json$/);
     assert.deepEqual(result.stdout.slice(1), [POLICY_OFF_NOTE]);
-    const after: PolicyRule = { kind: 'lookup', effort: { highest: 'medium' } };
+    const after: PolicyRule = { kind: 'lookup', effort: { highest: 'medium', usual: 'medium' } };
     assert.deepEqual(jsonOf(kit, CONFIG_PATH)['policy'], { rules: [after] });
     assert.equal(kit.files.get(BACKUP), before);
     assert.deepEqual(logOf(kit).map(withoutTime), [{ signed: false, scope: 'project', team: 'app', after, reason: 'lookups need no more' }]);
@@ -170,14 +170,14 @@ describe("policy set with the owner proof on: the owner's key signs the change",
   it('writes after one gesture, showing the act signed, and keeps the signed act', async () => {
     const world = ownerProofWorld();
     const { kit, options } = await provedTeam(world);
-    const result = ok(await kit.run(['policy', 'set', '--area', 'alpha', '--effort', '..high', ...WHY, '--yes'], options));
-    assert.match(result.stdout[0] ?? '', /-> effort \.\.high, signed by the owner's key; the old config is at /);
+    const result = ok(await kit.run(['policy', 'set', '--area', 'alpha', '--effort', '..high', '--effort-usual', 'high', ...WHY, '--yes'], options));
+    assert.match(result.stdout[0] ?? '', /-> effort \.\.high, usual high, signed by the owner's key; the old config is at /);
     assert.equal(result.stdout.length, 1);
     assert.equal(world.prompts.length, 1);
-    assert.ok(result.stderr.includes("the owner's key is asked to sign: teamrig policy set --area alpha --effort ..high --reason lookups need no more"), result.stderr.join('\n'));
+    assert.ok(result.stderr.includes("the owner's key is asked to sign: teamrig policy set --area alpha --effort ..high --effort-usual high --reason lookups need no more"), result.stderr.join('\n'));
     assert.deepEqual(logOf(kit).map(({ signed }) => signed), [true]);
     const acts = readOwnerActs(kit.files.get(join(TEAM_HOME, 'state', 'owner-acts.jsonl')) ?? '');
-    const act = policySetAct({ store: 'project', place: { area: 'alpha' }, edit: { kind: 'set', ends: { effort: { highest: 'high' } } }, reason: 'lookups need no more' });
+    const act = policySetAct({ store: 'project', place: { area: 'alpha' }, edit: { kind: 'set', ends: { effort: { highest: 'high', usual: 'high' } } }, reason: 'lookups need no more' });
     assert.deepEqual(acts.map((entry) => (entry.kind === 'act' ? entry.line.act : entry.why)), [act]);
   });
 
