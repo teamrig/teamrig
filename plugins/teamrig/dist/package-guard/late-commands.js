@@ -9,7 +9,7 @@ const BACKGROUND = /(?:^|[^&|;])&(?!&)/;
 /** The words that open a loop. */
 const LOOPS = {
     bash: new Set(['for', 'while', 'until', 'select']),
-    powershell: new Set(['for', 'foreach', 'while', 'until', 'do']),
+    powershell: new Set(['for', 'foreach', 'while', 'until', 'do', 'switch']),
     cmd: new Set(['for']),
 };
 /** PowerShell's commands that run a block of their own words once per value piped to them. */
@@ -18,6 +18,11 @@ const PIPED_LOOPS = new Set(['foreach-object', 'foreach', '%', 'where-object', '
 const JOBS = new Set(['start-job', 'sajb', 'start-threadjob', 'register-objectevent', 'register-engineevent']);
 /** A `|` that pipes on to the next command, not one that is part of `||`. */
 const PIPES_ON = /(?:^|[^|])\|(?!\|)/;
+/**
+ * What a word holds whose commands run beside the command it is a word of, or whenever that one runs them: a process
+ * substitution in bash, a block in PowerShell, but not a table (`@{ }`) or a variable (`${ }`).
+ */
+const HELD = { bash: /[<>]\(/, powershell: /(?<![@$])\{/, cmd: undefined };
 /** The words that open a block the shell runs later, or on an event. */
 const DEFERRED = {
     bash: new Set(['function', 'coproc']),
@@ -45,6 +50,10 @@ export function lateCommands(commands, dialect) {
         if (dialect === 'powershell' && opens(command, JOBS, dialect)) {
             return index;
         }
+        if (dialect === 'powershell' && command.terminator.startsWith('{') && command.words.at(-1)?.text.endsWith('=') === true) {
+            // An assignment keeps the block, for a later command to run.
+            return closedAt(lastBrace);
+        }
         if (opens(command, LOOPS[dialect], dialect)) {
             // The `do` of cmd's `for` takes the rest of its line. PowerShell's `do { } while ( )` ends at a bracket.
             return dialect === 'bash' ? closedAt(lastDone) : dialect === 'cmd' ? end : closedAt(lastBrace, lastBracket);
@@ -63,6 +72,9 @@ export function lateCommands(commands, dialect) {
         const last = endOf(command, index);
         if (last !== undefined) {
             until = Math.max(until, last);
+        }
+        const holds = (commands[index - 1]?.nesting ?? 0) > command.nesting;
+        if (holds && (last !== undefined || holdsLate(command, HELD[dialect]))) {
             // What stands inside the command that opens the block is read before it: `while x=$(a)`, `ForEach-Object { a }`.
             for (let inner = index - 1; (commands[inner]?.nesting ?? 0) > command.nesting; inner -= 1) {
                 late[inner] = true;
@@ -71,6 +83,10 @@ export function lateCommands(commands, dialect) {
         late.push(index <= until);
     }
     return late;
+}
+/** True when a word or a redirection of `command` holds what `held` matches. */
+function holdsLate({ words, redirections }, held) {
+    return held !== undefined && (words.some((word) => held.test(word.text)) || redirections.some(({ target }) => target !== undefined && held.test(target.text)));
 }
 /** Per command, the last one of the pipeline it stands in, found from the end so a long pipeline is walked once. */
 function pipelineEnds(commands) {

@@ -4300,7 +4300,7 @@ var KIT_VERSION;
 var init_version3 = __esm({
   "plugins/teamrig/dist/core/version.js"() {
     "use strict";
-    KIT_VERSION = "0.617.1";
+    KIT_VERSION = "0.617.3";
   }
 });
 
@@ -43451,8 +43451,8 @@ var init_launchers = __esm({
       // own tables (see OPTION_TABLES); a spec here names only what changes how they start.
       ["nsenter", {}],
       ["chroot", { leading: 1 }],
-      ["unshare", { chdir: ["-w", "--wd"] }],
-      // `--reset-env` sets the home folder anew, by the user's record.
+      ["unshare", { chdir: ["-w", "--wd"], otherConfig: ["-R", "--root", "-S", "--setuid", "--clear-env"] }],
+      // `--reset-env` sets the home folder anew, by the user's record, and `--clear-env` above leaves none.
       ["setpriv", { otherConfig: ["--reuid", "--ruid", "--euid", "--reset-env"] }],
       [
         "systemd-run",
@@ -44218,6 +44218,9 @@ function lateCommands(commands, dialect) {
     if (dialect === "powershell" && opens(command, JOBS, dialect)) {
       return index;
     }
+    if (dialect === "powershell" && command.terminator.startsWith("{") && command.words.at(-1)?.text.endsWith("=") === true) {
+      return closedAt(lastBrace);
+    }
     if (opens(command, LOOPS[dialect], dialect)) {
       return dialect === "bash" ? closedAt(lastDone) : dialect === "cmd" ? end2 : closedAt(lastBrace, lastBracket);
     }
@@ -44233,6 +44236,9 @@ function lateCommands(commands, dialect) {
     const last = endOf5(command, index);
     if (last !== void 0) {
       until = Math.max(until, last);
+    }
+    const holds5 = (commands[index - 1]?.nesting ?? 0) > command.nesting;
+    if (holds5 && (last !== void 0 || holdsLate(command, HELD[dialect]))) {
       for (let inner = index - 1; (commands[inner]?.nesting ?? 0) > command.nesting; inner -= 1) {
         late[inner] = true;
       }
@@ -44240,6 +44246,9 @@ function lateCommands(commands, dialect) {
     late.push(index <= until);
   }
   return late;
+}
+function holdsLate({ words, redirections }, held3) {
+  return held3 !== void 0 && (words.some((word) => held3.test(word.text)) || redirections.some(({ target }) => target !== void 0 && held3.test(target.text)));
 }
 function pipelineEnds(commands) {
   const ends = [];
@@ -44261,7 +44270,7 @@ function opens({ words }, openers, dialect) {
   const head = command.find((word) => isOpener(word.text) || !(BASH_SKIPPED.has(word.text) || word.text === "time"));
   return head !== void 0 && isOpener(head.text);
 }
-var BACKGROUND, LOOPS, PIPED_LOOPS, JOBS, PIPES_ON, DEFERRED;
+var BACKGROUND, LOOPS, PIPED_LOOPS, JOBS, PIPES_ON, HELD, DEFERRED;
 var init_late_commands = __esm({
   "plugins/teamrig/dist/package-guard/late-commands.js"() {
     "use strict";
@@ -44269,12 +44278,13 @@ var init_late_commands = __esm({
     BACKGROUND = /(?:^|[^&|;])&(?!&)/;
     LOOPS = {
       bash: /* @__PURE__ */ new Set(["for", "while", "until", "select"]),
-      powershell: /* @__PURE__ */ new Set(["for", "foreach", "while", "until", "do"]),
+      powershell: /* @__PURE__ */ new Set(["for", "foreach", "while", "until", "do", "switch"]),
       cmd: /* @__PURE__ */ new Set(["for"])
     };
     PIPED_LOOPS = /* @__PURE__ */ new Set(["foreach-object", "foreach", "%", "where-object", "where", "?"]);
     JOBS = /* @__PURE__ */ new Set(["start-job", "sajb", "start-threadjob", "register-objectevent", "register-engineevent"]);
     PIPES_ON = /(?:^|[^|])\|(?!\|)/;
+    HELD = { bash: /[<>]\(/, powershell: /(?<![@$])\{/, cmd: void 0 };
     DEFERRED = {
       bash: /* @__PURE__ */ new Set(["function", "coproc"]),
       powershell: /* @__PURE__ */ new Set(["function", "filter", "workflow", "trap"]),
@@ -45886,7 +45896,7 @@ function visitScript(script3, dialect, location, depth, scope, runs, outlet, fed
   const late = lateCommands(commands, dialect);
   for (const [index, command] of commands.entries()) {
     const pipeIn = pipes.get(command.nesting);
-    const ownPipe = PIPE_END.test(command.terminator) ? { into: void 0 } : void 0;
+    const ownPipe = PIPE_END.test(command.terminator) ? { into: void 0, more: OPENS_BRACKET.test(command.terminator) } : void 0;
     if (ownPipe === void 0) {
       pipes.delete(command.nesting);
     } else {
@@ -45911,6 +45921,7 @@ function visitScript(script3, dialect, location, depth, scope, runs, outlet, fed
     const visited = visitCommand(command, inlet, { pipe, substitution }, dialect, location, depth, { ...scope, late: scope.late || late[index] === true }, runs);
     if (pipeIn !== void 0) {
       pipeIn.into = visited?.run;
+      pipeIn.more ||= BLOCK_WORDS.has(command.words[0]?.text.toLowerCase() ?? "") || (commands[index - 1]?.nesting ?? 0) > command.nesting;
     }
     const holder = visited?.run ?? visited?.bare;
     for (let waiting = unheld.at(-1); waiting !== void 0 && waiting.nesting > command.nesting; waiting = unheld.at(-1)) {
@@ -46040,7 +46051,7 @@ function closedBeforePipe(terminator, groups) {
   }
   return closed;
 }
-var SCREEN, TOP, MAX_SCRIPT_DEPTH, PIPE_END;
+var SCREEN, TOP, MAX_SCRIPT_DEPTH, PIPE_END, OPENS_BRACKET, BLOCK_WORDS;
 var init_programs = __esm({
   "plugins/teamrig/dist/package-guard/programs.js"() {
     "use strict";
@@ -46055,6 +46066,8 @@ var init_programs = __esm({
     TOP = { runner: false, runnerArgs: void 0, packageRunner: void 0, late: false, otherConfig: false };
     MAX_SCRIPT_DEPTH = 8;
     PIPE_END = /(?:^|[^|])\|&?[\n(]*$/;
+    OPENS_BRACKET = /\(\n*$/;
+    BLOCK_WORDS = /* @__PURE__ */ new Set(["{", "if"]);
   }
 });
 
@@ -142676,7 +142689,7 @@ function callReasonsOf(turn, context) {
       held3 = signal;
     } else if (tools.length === 0) {
       held3 ??= coordination;
-    } else if (held3 === void 0 || !HELD.has(held3)) {
+    } else if (held3 === void 0 || !HELD2.has(held3)) {
       const opening = held3 !== void 0 && OPENING.has(held3) ? held3 : void 0;
       const keepsOpening = opening !== void 0 && tools.every((tool) => isCoordinationTool(tool) || onlyReadsStatus(tool));
       held3 = keepsOpening ? opening : tools.every(isCoordinationTool) ? coordination : "work";
@@ -142691,7 +142704,7 @@ function reasonsOf(turn, context) {
   const reReview = turn.tasks.some((task) => context.approvalDropped(task));
   return callReasonsOf(turn, context).map((reason) => reReview && REVIEWS2.has(reason) ? "review:re-review" : reason);
 }
-var NO_REASON_CONTEXT, REVIEWS2, HELD, OPENING, SECURITY_SKILL, OUTSIDE_PR_SKILLS, SECURITY_VERDICTS, PR_REVIEW_VERBS, RUN_REVIEW_VERBS, PR_URL, PR_NUMBER, STATUS_SUBCOMMANDS, QUEUE_SUBCOMMANDS, STATUS_GIT, STATUS_PROGRAMS;
+var NO_REASON_CONTEXT, REVIEWS2, HELD2, OPENING, SECURITY_SKILL, OUTSIDE_PR_SKILLS, SECURITY_VERDICTS, PR_REVIEW_VERBS, RUN_REVIEW_VERBS, PR_URL, PR_NUMBER, STATUS_SUBCOMMANDS, QUEUE_SUBCOMMANDS, STATUS_GIT, STATUS_PROGRAMS;
 var init_reason = __esm({
   "plugins/teamrig/dist/budget/reason.js"() {
     "use strict";
@@ -142705,7 +142718,7 @@ var init_reason = __esm({
       waiting: () => false
     };
     REVIEWS2 = new Set(REASONS2.filter((reason) => reason.startsWith("review:")));
-    HELD = /* @__PURE__ */ new Set([...REVIEWS2, "rerun"]);
+    HELD2 = /* @__PURE__ */ new Set([...REVIEWS2, "rerun"]);
     OPENING = /* @__PURE__ */ new Set(["wake", "refresh"]);
     SECURITY_SKILL = /^(?:security-|teamrig:security$)/;
     OUTSIDE_PR_SKILLS = /* @__PURE__ */ new Set(["teamrig:intake"]);

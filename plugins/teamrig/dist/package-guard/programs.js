@@ -13,6 +13,10 @@ const TOP = { runner: false, runnerArgs: undefined, packageRunner: undefined, la
 const MAX_SCRIPT_DEPTH = 8;
 /** A separator that pipes a command's output into the next one: `|`, `|&`, `)|` after a group, or `|(` before a subshell, not `||`. */
 const PIPE_END = /(?:^|[^|])\|&?[\n(]*$/;
+/** The end of a separator that opens a subshell or a group for the next command. */
+const OPENS_BRACKET = /\(\n*$/;
+/** The words before a command that open a block of more commands than that one; a loop's body counts as late. */
+const BLOCK_WORDS = new Set(['{', 'if']);
 /** What `command` runs, each in the order it runs. */
 export function runsOf(command, context) {
     const runs = noRuns();
@@ -37,7 +41,8 @@ export function runsCutBefore(command, context, picks) {
     walkLine(command, context, walk);
     return [...parts, takenRuns(walk)];
 }
-function noRuns() {
+/** What a line that runs nothing runs. */
+export function noRuns() {
     return { programs: [], bare: [], opaque: [], fedShells: [], foreignShells: [], envEdits: [], files: [], moves: [], unreadEvals: [], shellScripts: [], loneRedirections: [] };
 }
 /** Takes what `runs` holds, leaving it empty. */
@@ -75,7 +80,7 @@ function visitScript(script, dialect, location, depth, scope, runs, outlet, fed)
     const late = lateCommands(commands, dialect);
     for (const [index, command] of commands.entries()) {
         const pipeIn = pipes.get(command.nesting);
-        const ownPipe = PIPE_END.test(command.terminator) ? { into: undefined } : undefined;
+        const ownPipe = PIPE_END.test(command.terminator) ? { into: undefined, more: OPENS_BRACKET.test(command.terminator) } : undefined;
         if (ownPipe === undefined) {
             pipes.delete(command.nesting);
         }
@@ -102,6 +107,8 @@ function visitScript(script, dialect, location, depth, scope, runs, outlet, fed)
         const visited = visitCommand(command, inlet, { pipe, substitution }, dialect, location, depth, { ...scope, late: scope.late || late[index] === true }, runs);
         if (pipeIn !== undefined) {
             pipeIn.into = visited?.run;
+            // The commands of a substitution stand before the command holding it.
+            pipeIn.more ||= BLOCK_WORDS.has(command.words[0]?.text.toLowerCase() ?? '') || (commands[index - 1]?.nesting ?? 0) > command.nesting;
         }
         const holder = visited?.run ?? visited?.bare;
         for (let waiting = unheld.at(-1); waiting !== undefined && waiting.nesting > command.nesting; waiting = unheld.at(-1)) {

@@ -63,8 +63,8 @@ const WRAPPERS = new Map([
     // own tables (see OPTION_TABLES); a spec here names only what changes how they start.
     ['nsenter', {}],
     ['chroot', { leading: 1 }],
-    ['unshare', { chdir: ['-w', '--wd'] }],
-    // `--reset-env` sets the home folder anew, by the user's record.
+    ['unshare', { chdir: ['-w', '--wd'], otherConfig: ['-R', '--root', '-S', '--setuid', '--clear-env'] }],
+    // `--reset-env` sets the home folder anew, by the user's record, and `--clear-env` above leaves none.
     ['setpriv', { otherConfig: ['--reuid', '--ruid', '--euid', '--reset-env'] }],
     [
         'systemd-run',

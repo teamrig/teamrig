@@ -292,6 +292,8 @@ describe('pushRefs with git itself', () => {
     await refused("git push origin 'refs/heads/*/*:refs/heads/x/*'", /form git refuses/);
     await refused("git push origin 'refs/heads/*:refs/heads/x/*/*'", /form git refuses/);
     await refused('git push origin tag', /form git refuses/);
+    await refused("git push origin 'refs/heads/*:refs/heads/*' '^refs/heads/main:refs/heads/x'", /form git refuses/);
+    await refused("git push origin 'refs/heads/*:refs/heads/*' '^refs/heads/main:'", /form git refuses/);
     await refused('git push origin', /cannot read/, [['push.default', 'odd']]);
   });
 

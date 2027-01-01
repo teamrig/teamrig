@@ -1,6 +1,6 @@
 import { onLocalDrive } from "../core/local-drive.js";
 import { GIT_PLACING_VARIABLES, placementInDoubt } from "../hooks/gh-write-refusals.js";
-import { runsCutBefore } from "../package-guard/programs.js";
+import { noRuns, runsCutBefore } from "../package-guard/programs.js";
 import { subcommandOf } from "../package-guard/runners.js";
 import { GIT_BUILTINS, GIT_VALUED_OPTIONS } from "../push-guard/invocations.js";
 import { gitBoolean, pushRemoteOf } from "../push-guard/mirror-remote.js";
@@ -9,14 +9,14 @@ import { onlyShowsConfig } from "./config-reads.js";
 import { configSendsTracking, sendsTracking } from "./tracking-refs.js";
 const LOCAL = { kind: 'local' };
 const unplaced = (why) => ({ kind: 'unplaced', why });
-const SUBMODULES = unplaced('the push also sends submodules, each to a remote of its own');
+const SUBMODULES = unplaced('the push may also reach repositories the line does not name');
 /** True when every place is a folder on this host or a repository `isPrivate` knows as private: one other makes the push public. */
 export function staysPrivate(places, isPrivate) {
     return places.length > 0 && places.every((place) => place.kind === 'local' || (place.kind === 'repo' && isPrivate(place.repo)));
 }
 /** What leaves a push's place in doubt; `HOME` and the like move the user's config, which may rewrite an address. */
 const PUSH_PLACING = {
-    variables: [...GIT_PLACING_VARIABLES, 'GIT_COMMON_DIR', 'GIT_CONFIG_NOSYSTEM', 'HOME', 'USERPROFILE', 'XDG_CONFIG_HOME'],
+    variables: [...GIT_PLACING_VARIABLES, 'GIT_COMMON_DIR', 'GIT_CONFIG_NOSYSTEM', 'HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'XDG_CONFIG_HOME'],
     gitWords: 'subcommand',
 };
 const PUSH_COMMANDS = new Set(['push', 'send-pack', 'http-push']);
@@ -32,6 +32,8 @@ const BRANCH_SETTERS = new Map([
     ['pull', { long: ['set-upstream'] }],
     ['fetch', { long: ['set-upstream'] }],
 ]);
+/** The gh commands that may add or rename a remote of the folder, or change which repository its address names. */
+const GH_REMOTES = ['gh repo rename', 'gh repo fork', 'gh repo create', 'gh repo new'];
 /** The gh commands that check out a pull request's branch. */
 const GH_CHECKOUTS = ['gh pr checkout', 'gh co'];
 /** Commands of other programs that make commits, or bring them in. */
@@ -61,6 +63,11 @@ const DELETE_BRANCH = /^(?:--delete-branch|-[^-=AFRbt]*d)(?!=(?:0|f|F|false|FALS
 /** True for a `gh pr merge` that deletes the merged branch: it checks out the base branch and pulls it. */
 function deletesBranch(run) {
     return runsCommand(run, 'gh pr merge') && run.args.some((word) => DELETE_BRANCH.test(word.text));
+}
+/** True for a gh command that changes a remote, or whether its repository is public, which the check asks before the line runs. */
+function changesRemote(run) {
+    const edits = runsCommand(run, 'gh repo edit') && run.args.some((word) => word.dynamic || word.text.startsWith('--visibility'));
+    return edits || GH_REMOTES.some((command) => runsCommand(run, command));
 }
 function changesBranch(run) {
     if (run.name !== 'git') {
@@ -148,7 +155,7 @@ function changesRefs(run) {
 /** `before` with what `runs` add to it. */
 function and(before, runs) {
     return {
-        placing: before.placing || placementInDoubt({ ...runs, programs: runs.programs.filter((run) => !onlyShowsConfig(run)) }, PUSH_PLACING) || mayChangeGitConfig(runs),
+        placing: before.placing || placementInDoubt({ ...runs, programs: runs.programs.filter((run) => !onlyShowsConfig(run)) }, PUSH_PLACING) || mayChangeGitConfig(runs) || runs.programs.some(changesRemote),
         branch: before.branch || runs.programs.some(changesBranch),
         commits: before.commits || mayWriteGitFolder(runs) || runs.programs.some((run) => changesRefs(run) || deletesBranch(run) || COMMIT_MAKERS.some((maker) => runsCommand(run, maker))),
         otherConfig: before.otherConfig || runs.programs.some((run) => run.otherConfig),
@@ -156,11 +163,32 @@ function and(before, runs) {
 }
 /** How many earlier pushes of a line are placed to tell whether one goes into a folder; with more, one is taken to. */
 const EARLIER_READ = 4;
+/** How many commands a push pipes its output through are read; with more, all the line does counts. */
+const PIPED_READ = 8;
+/**
+ * The programs behind `run` in its pipeline, which run beside it; undefined when one cannot be named, or is in a loop,
+ * a group or an `if`, or holds a substitution, whose other commands it does not name. A push inside a group that is
+ * itself piped on has no pipe of its own here, so what stands behind the group counts as after it. That must close
+ * before any caller refuses, or leaves out another check, because of a push's place.
+ */
+function pipedInto(run) {
+    const behind = [];
+    for (let { pipe } = run; pipe !== undefined;) {
+        const { into, more } = pipe;
+        if (into === undefined || more || into.late || behind.length === PIPED_READ) {
+            return undefined;
+        }
+        behind.push(into);
+        ({ pipe } = into);
+    }
+    return behind;
+}
 /**
  * What the line does before each of its `pushes`, which the push reader found in the same text, in their order. Only
- * what comes before a push bears on it, but all the line does counts for one in a loop, a function's body, a `trap`
- * handler or a list in the background, which may run after what stands behind it. When the two readers do not count the
- * same pushes, as with one behind an alias, it cannot tell which comes when, so all the line does counts for each.
+ * what comes before a push, or stands behind it in its pipeline, bears on it, but all the line does counts for one in a
+ * loop, a function's body, a `trap` handler or a list in the background, which may run after what stands behind it. When
+ * the two readers do not count the same pushes, as with one behind an alias, it cannot tell which comes when, so all the
+ * line does counts for each.
  */
 export function beforePushes(command, context, pushes) {
     const parts = runsCutBefore(command, context, isPush);
@@ -176,7 +204,9 @@ export function beforePushes(command, context, pushes) {
         // The part a push opens has that push as its first program.
         const run = counted ? parts[index + 1]?.programs[0] : undefined;
         const late = run === undefined || run.late;
-        const doubts = late ? all : (each[index] ?? all);
+        const beside = late ? undefined : pipedInto(run);
+        const ahead = beside === undefined ? all : (each[index] ?? all);
+        const doubts = beside === undefined || beside.length === 0 ? ahead : and(ahead, { ...noRuns(), programs: beside });
         return { push, index, late, before: { ...doubts, otherConfig: run === undefined ? all.otherConfig : run.otherConfig } };
     });
     // One more than is counted, as a late push leaves itself out.
@@ -197,14 +227,31 @@ export async function refsMayMove(later, before, reads) {
         return true;
     }
     const remotes = new Set();
-    for (const { push, before: ahead } of earlier) {
+    for (const { push, before: doubts } of earlier) {
+        const ahead = { ...doubts, earlier };
         const remote = push.dir === undefined ? undefined : remoteOf(push, push.dir, ahead, reads.repo);
         if (remote?.kind !== 'remote' || (await placesOf(push, ahead, reads)).some(({ kind }) => kind === 'local' || kind === 'unplaced')) {
+            return true;
+        }
+        if (!isAddress(remote.name) && (await movesOtherRefs(remote.name, push.dir, reads))) {
             return true;
         }
         remotes.add(remote.name);
     }
     return earlier.length > 0 && (await maySendTracking(later, remotes, before, reads));
+}
+/**
+ * True when a push to `remote` may move refs of the clone outside `refs/remotes`: git also moves the local ref the
+ * remote's fetch refspec maps the pushed one to, a branch included. What git cannot tell counts.
+ */
+async function movesOtherRefs(remote, dir, reads) {
+    if (dir === undefined) {
+        return true;
+    }
+    const { status, stdout } = await reads.git(dir, ['config', '-z', '--get-regexp', String.raw `^remote\..*\.fetch$`]);
+    const maps = entriesOf(stdout).filter(({ key }) => key === `remote.${remote}.fetch`);
+    // git exits 1 when no key matches.
+    return (status !== 0 && status !== 1) || maps.some(({ value = '' }) => /:(?!refs\/remotes\/|$)/.test(value));
 }
 /** The keys that name the refs of a push whose line names none. */
 const SENT_KEYS = String.raw `^remote\..*\.(push|mirror)$`;
@@ -279,6 +326,22 @@ async function placesOf(push, before, reads) {
 function receivedByProgram(place) {
     return place.kind === 'local' ? unplaced('a program of its own takes the push in that folder') : place;
 }
+/**
+ * True when one of the `earlier` pushes may set the remote of the branch: under `push.autoSetupRemote` git does so for a
+ * push that names a remote and no ref. One that names no remote either goes where the next such push goes.
+ */
+function setsUpstream(earlier, dir, repo) {
+    const setters = earlier.filter(({ push }) => {
+        const namesRemote = push.remoteUnsettled || (push.remote ?? push.sends.repo) !== undefined;
+        // A word only known when the line runs may turn out to be none.
+        return namesRemote && !push.all && !push.sends.tags && push.refspecs.every((word) => word.dynamic);
+    });
+    if (setters.length === 0 && earlier.length <= EARLIER_READ) {
+        return false;
+    }
+    const value = repo.config(dir, 'push.autosetupremote');
+    return setters.some(({ push }) => push.configOverride) || value.kind === 'unreadable' || (value.kind === 'set' && gitBoolean(value.value) !== false);
+}
 /** The remote a push goes to, a name or an address: the line's, else its `--repo` value, else the one git picks for the branch. */
 export function remoteOf(push, dir, before, repo) {
     const cannot = (why) => ({ kind: 'unplaced', why });
@@ -291,6 +354,9 @@ export function remoteOf(push, dir, before, repo) {
     }
     if (before.branch) {
         return cannot('an earlier command on the line may change the branch, which picks the remote');
+    }
+    if (setsUpstream(before.earlier, dir, repo)) {
+        return cannot('an earlier push on the line may set the remote of the branch');
     }
     const branch = repo.branch(dir);
     const picked = branch.ok ? pushRemoteOf(repo, dir, branch.value) : undefined;

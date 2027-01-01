@@ -119,7 +119,7 @@ function parseRefspec(text, named) {
     const src = colon === -1 ? body : body.slice(0, colon);
     const dst = colon === -1 ? undefined : body.slice(colon + 1);
     const stars = (side) => side.split('*').length - 1;
-    const refused = dst === '' || body === '' || stars(src) > 1 || (dst !== undefined && stars(dst) !== stars(src));
+    const refused = dst === '' || (dst !== undefined && text.startsWith('^')) || body === '' || stars(src) > 1 || (dst !== undefined && stars(dst) !== stars(src));
     return refused ? undefined : { negative: text.startsWith('^'), src: src === '@' ? 'HEAD' : src, dst, mapped: named && text === body && dst === undefined };
 }
 /** The name `spec` gives the ref `name` on the other side; undefined when it does not name that ref in full. */

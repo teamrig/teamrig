@@ -84,7 +84,7 @@ async function placed(line: string, reads?: PushReads, cwd?: string): Promise<st
   return only.places.map(show);
 }
 
-const SUBMODULES = '? the push also sends submodules, each to a remote of its own';
+const SUBMODULES = '? the push may also reach repositories the line does not name';
 /** The one read of the config a push needs. */
 const PLACE_QUERY = String.raw`config -z --get-regexp ^(url\..*\.(insteadof|pushinsteadof)|remote\..*\.(url|pushurl|vcs|receivepack)|push\.recursesubmodules|submodule\.recurse)$`;
 
@@ -313,6 +313,8 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
       '$G remote add y z',
       'export GIT_COMMON_DIR=/x',
       'export HOME=/x',
+      'export HOMEDRIVE=X:',
+      'HOMEPATH=/x git fetch',
       'XDG_CONFIG_HOME=/x git fetch',
     ]) {
       assert.deepEqual(await placed(`${command} && git push origin feature`), [MAY_MOVE], command);
@@ -329,9 +331,40 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
     }
   });
 
+  it('leaves a push that names no remote unplaced after one that may set the remote of the branch', async () => {
+    const last = async (line: string, more: Readonly<Record<string, string>>): Promise<string | undefined> =>
+      (await destinations(line, fake(undefined, '', { repo: repoOf(more) }).reads)).at(-1)?.places.map(show).join();
+    const set = { 'push.autosetupremote': 'true' };
+    const doubt = '? an earlier push on the line may set the remote of the branch';
+    for (const earlier of ['git push fork', 'git push --follow-tags fork', 'git push "$R"', 'git push fork $B', 'git push fork; git push']) {
+      assert.equal(await last(`${earlier}; git push`, set), doubt, earlier);
+      assert.equal(await last(`${earlier}; git push origin`, set), 'acme/web', earlier);
+      assert.equal(await last(`${earlier}; git push`, {}), 'acme/web', earlier);
+      assert.equal(await last(`${earlier}; git push`, { 'push.autosetupremote': 'false' }), 'acme/web', earlier);
+    }
+    assert.equal(await last('git -c push.autoSetupRemote=true push fork; git push', {}), doubt);
+    assert.equal(await last(`${'git push origin x; '.repeat(5)}git push`, set), doubt);
+    for (const earlier of ['git push', 'git push fork x', 'git push fork --tags', 'git push fork --all', 'git push --dry-run fork', 'git push fork -d x']) {
+      assert.equal(await last(`${earlier}; git push`, set), 'acme/web', earlier);
+    }
+  });
+
   it('leaves a push that brings git config of its own unplaced', async () => {
     for (const line of ['git -c remote.origin.url=x push origin', 'export GIT_CONFIG_COUNT=1; git push origin']) {
       assert.match((await placed(line)).join(), /^\? (?:the line sets git config for the push|an earlier command)/, line);
+    }
+  });
+
+  it('is not placed after a gh command that changes a remote or who may read a repository', async () => {
+    for (const command of [
+      ...['gh repo edit --visibility public', 'gh repo edit acme/web --visibility=public --accept-visibility-change-consequences', 'gh repo edit $ARGS', 'gh repo rename new --yes'],
+      ...['gh repo fork --remote', 'gh -R acme/web repo fork', 'gh repo create acme/x --source . --remote y', 'gh repo new acme/x'],
+    ]) {
+      assert.deepEqual(await placed(`${command}; git push origin x`), [MAY_MOVE], command);
+      assert.deepEqual(await placed(`git push origin x; ${command}`), ['acme/web'], command);
+    }
+    for (const command of ['gh repo edit --description x', 'gh repo view', 'gh repo list', 'gh pr create --title "gh repo rename"', 'gh pr edit 7 --title x']) {
+      assert.deepEqual(await placed(`${command}; git push origin x`), ['acme/web'], command);
     }
   });
 
@@ -417,11 +450,33 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
     for (const line of ['sudo git push origin x', 'sudo -u bob git push origin x', 'doas git push origin x', "su bob -c 'git push origin x'", 'runuser -u bob git push origin x', "sudo bash -c 'git push origin x'"]) {
       assert.match((await placed(line)).join(), /^\? another user's or another system's git config/, line);
     }
-    for (const launcher of ['wsl', 'wsl -d Debian', 'chroot /srv/root', 'nsenter -t 1 -m', 'setpriv --reuid=1000', 'systemd-run --same-dir', 'systemd-run --user --same-dir --uid=1000']) {
+    for (const launcher of ['wsl', 'wsl -d Debian', 'chroot /srv/root', 'nsenter -t 1 -m', 'setpriv --reuid=1000', 'systemd-run --same-dir', 'systemd-run --user --same-dir --uid=1000', 'unshare --root=/srv/root', 'unshare -R /srv/root', 'unshare -n --setuid 1000', 'unshare -S 1000', 'unshare --clear-env']) {
       assert.match((await placed(`${launcher} git push origin x`)).join(), /^\? another user's or another system's git config/, launcher);
     }
-    for (const line of ['sudo apt update; git push origin x', 'wsl ls; git push origin x', 'setpriv --nnp git push origin x', 'systemd-run --user --same-dir git push origin x']) {
+    for (const line of ['sudo apt update; git push origin x', 'wsl ls; git push origin x', 'setpriv --nnp git push origin x', 'unshare -n git push origin x', 'systemd-run --user --same-dir git push origin x']) {
       assert.deepEqual(await placed(line), ['acme/web'], line);
+    }
+  });
+
+  it('counts what stands behind a push in its pipeline, and nothing after it', async () => {
+    const first = async (line: string): Promise<string | undefined> => (await destinations(line))[0]?.places.map(show).join();
+    const change = 'git remote set-url origin x';
+    for (const line of [
+      ...[`git push origin a | ${change}`, `git push origin a 2>&1 | tee log | ${change}`, `git push origin a | bash -c '${change}'`, `git push origin a | xargs ${change}`],
+      ...[`git push origin a | while read l; do ${change}; done`, `bash -c 'git push origin a' | ${change}`, `diff <(git push origin a) <(${change})`, `${change} | git push origin a`],
+      ...[`git push origin a | { true; ${change}; }`, `git push origin a | (true; ${change})`, `git push origin a | cat | { true; ${change}; }`, `git push origin a | if true; then ${change}; fi`],
+      ...[`git push origin a | tail -n "$(${change}; echo 3)"`, `bash -c 'git push origin a' | { true; ${change}; }`],
+      `git push origin a ${'| cat '.repeat(9)}| ${change}`,
+    ]) {
+      assert.equal(await first(line), MAY_MOVE, line);
+    }
+    for (const line of [
+      ...['git push origin a 2>&1 | tee log', 'git push origin a | cat', 'git push origin a |& tail -3', 'git push origin a > >(tee log)', 'git push origin a | while read l; do echo "$l"; done'],
+      ...['git push origin a | { true; cat; }', 'git push origin a | (true; cat)', 'git push origin a | tail -n "$(echo 3)"'],
+      ...[`git push origin a 2>&1 | tail -3; ${change}`, `git push origin a | cat && ${change}`, `git push origin a || ${change}`, `out=$(git push origin a | cat); ${change}`],
+      `git push origin a ${'| cat '.repeat(12)}`,
+    ]) {
+      assert.equal(await first(line), 'acme/web', line);
     }
   });
 
@@ -525,6 +580,14 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
     await expectPlaced(['nohup', 'timeout 60', 'env X=1', 'time', 'teamrig queue --what x --', 'npm exec --', 'pnpm exec'], change, 'acme/web');
     await expectPlaced(again, 'echo done', 'acme/web');
     await expectPlaced(again, change, MAY_MOVE);
+    for (const launched of ["x | xargs -n1 sh -c 'git push origin a'", "find . -exec sh -c 'git push origin a' \\;"]) {
+      assert.deepEqual(await placed(`${launched}; ${change}`), [MAY_MOVE], launched);
+      assert.deepEqual(await placed(`${launched}; echo done`), ['acme/web'], launched);
+    }
+    // cmd's `start` does not wait for what it starts.
+    const started = (after: string): boolean | undefined =>
+      beforePushes(`start git push origin a & ${after}`, { cwd: CWD, home: '/u', dialect: 'cmd' }, pushesOf('git push origin a'))[0]?.placing;
+    assert.deepEqual([started(change), started('echo done')], [true, false]);
   });
 
   it('marks the text of a push after a program that makes commits, not its place', async () => {
@@ -639,11 +702,27 @@ describe('beforePushes: what the line does ahead of the push (condition 5)', () 
       assert.equal(await unread('git push second :old', '', 'git push'), false);
     });
 
+    it('marks the text of a later push when the first remote maps the refs it fetches outside refs/remotes', async () => {
+      for (const map of ['+refs/heads/*:refs/heads/*', 'refs/heads/*:refs/own/*', '+refs/heads/x:y']) {
+        assert.equal(await unread('git push second x', `remote.first.fetch\n${map}\0`), true, map);
+        assert.equal(await unread('git push second x', `remote.second.fetch\n${map}\0`), false, map);
+      }
+      for (const map of ['+refs/heads/*:refs/remotes/first/*', 'refs/heads/x', 'refs/heads/x:', '^refs/heads/x']) {
+        assert.equal(await unread('git push second x', `remote.first.fetch\n${map}\0`), false, map);
+      }
+      const { git } = fake(remotes).reads;
+      const broken = { ...fake(remotes).reads, git: (dir: string, args: readonly string[]) => (args.at(-1)?.includes('fetch') === true ? { status: 128, stdout: '' } : git(dir, args)) };
+      assert.equal((await destinations('git push first HEAD:x; git push second x', broken)).at(-1)?.textUnread, true);
+    });
+
     it("goes by the remote's own config for a push that names no ref", async () => {
       for (const rules of ['remote.second.push\nrefs/remotes/first/*:refs/heads/*\0', 'remote.second.push\nx\0remote.second.push\nfirst/x:x\0', 'remote.second.mirror\ntrue\0', 'remote.second.mirror\0']) {
         assert.equal(await unread('git push second', rules), true, rules);
         assert.equal(await unread('git push second x', rules), false, rules);
+        assert.equal(await unread('git push second --tags', rules), false, rules);
       }
+      assert.equal(await unread('git push second --all', 'remote.second.mirror\ntrue\0'), true);
+      assert.equal(await unread('git push second --all', 'remote.other.mirror\ntrue\0'), false);
       for (const rules of ['remote.second.push\nrefs/heads/*:refs/heads/*\0', 'remote.other.push\nfirst/x:x\0', 'remote.other.mirror\ntrue\0', 'remote.second.mirror\nfalse\0']) {
         assert.equal(await unread('git push second', rules), false, rules);
       }

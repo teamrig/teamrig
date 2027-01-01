@@ -9,7 +9,7 @@ import { globs, type ShellWord } from '../push-guard/tokenizer.ts';
  */
 
 /**
- * What the line says: `by config` for a push that names no ref, for which the remote's own config may name them.
+ * What the line says: `by config` for a push that names no ref, or `--all`, for which the remote's own config may name them.
  * `remotes` are the names of the remotes the earlier pushes go to: such a name alone stands for that remote's `HEAD`.
  */
 export function sendsTracking(push: PushCommand, remotes: ReadonlySet<string>): boolean | 'by config' {
@@ -20,11 +20,12 @@ export function sendsTracking(push: PushCommand, remotes: ReadonlySet<string>): 
   if (push.mirror || sends.unsettledOptions) {
     return true;
   }
-  if (push.all || push.matching) {
+  if (push.matching) {
     return false;
   }
-  if (refspecs.length === 0) {
-    return !sends.tags && push.mapsNamed && (push.configOverride || 'by config');
+  // To a remote set to mirror, `--all` sends every ref, and `--tags` the tags alone.
+  if (push.all || refspecs.length === 0) {
+    return (push.all || !sends.tags) && push.mapsNamed && (push.configOverride || 'by config');
   }
   // `tag <name>` names a tag, whatever the name looks like.
   const tagged = (index: number): boolean => push.mapsNamed && refspecs[index - 1]?.text === 'tag';

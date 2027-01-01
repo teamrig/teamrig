@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.617.3](https://github.com/teamrig/teamrig/compare/teamrig-v0.617.2...teamrig-v0.617.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* **scrub:** the tree scan reads 16 files at once, not one at a time (T8107) ([872caf2](https://github.com/teamrig/teamrig/commit/872caf27dc607132c59b3e2302a700b53c22bc1f))
+
+## [0.617.2](https://github.com/teamrig/teamrig/compare/teamrig-v0.617.1...teamrig-v0.617.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **public-text:** count a block or a process substitution as run later ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([5fdb2f0](https://github.com/teamrig/teamrig/commit/5fdb2f058d35af6a4805efb906be26d1d850dd88))
+* **public-text:** count a group behind a push, and a glob behind a variable ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([00a6b14](https://github.com/teamrig/teamrig/commit/00a6b14c31ffefc3a0f1f3743bfef41e4537a3a6))
+* **public-text:** count gh repo commands, HOMEDRIVE and unshare for a push ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([6f0e38f](https://github.com/teamrig/teamrig/commit/6f0e38fd1b92cf6c962657a30c1cfa687471da2e))
+* **public-text:** count scripts without an ending and git folders named late ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([b15ef60](https://github.com/teamrig/teamrig/commit/b15ef608efa0ed9fcb6d0fca3fe8a21b08a2fe70))
+* **public-text:** count what a push pipes its output to ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([f3e0376](https://github.com/teamrig/teamrig/commit/f3e03767647b1741205430c80bfde3eff9c5379f))
+* **public-text:** count what an earlier push sets or moves in the clone ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([8d2969e](https://github.com/teamrig/teamrig/commit/8d2969e3fd9292e7500ac04cb60759e515de0d61))
+* **public-text:** read --all to a mirror and a two-sided ^ refspec as git does ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([a63c4d4](https://github.com/teamrig/teamrig/commit/a63c4d445e7ff7e23cf07ac55909d58afdfe8149))
+* **public-text:** read a quoted glob beside a variable as plain text ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([f2d28b8](https://github.com/teamrig/teamrig/commit/f2d28b82872b8819a188226569ddaa6ca0bce63a))
+
 ## [0.617.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.617.0...teamrig-v0.617.1) (2027-01-01)
 
 
