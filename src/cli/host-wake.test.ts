@@ -120,7 +120,8 @@ describe('wakeHostSessions (T5059)', () => {
     assert.equal((await new WakeAsks(kit.files, ASKS).read('alpha')).length, 1);
     up = true;
     assert.deepEqual(await wake(), [{ id: 'alpha', kind: 'quiet' }], 'held as long again as the line is old');
-    kit.clock.advance(120 * SECOND);
+    // The line is the age of its batch and of the CPU read before its first wake.
+    kit.clock.advance(125 * SECOND);
     assert.deepEqual(await wake(), [{ id: 'alpha', kind: 'woken' }]);
     assert.match(taken[0]?.args[2] ?? '', /lead: the api is ready/);
     assert.deepEqual(await new WakeAsks(kit.files, ASKS).read('alpha'), []);
