@@ -40,6 +40,11 @@ function parseClaim(text: string): AdmitClaim | undefined {
   }
 }
 
+/** The admit file of the host lock at `lockPath`. */
+export function admitFileOf(lockPath: string): string {
+  return `${lockPath}.admit`;
+}
+
 export interface AdmitFilePorts {
   readonly files: Files;
   readonly clock: Clock;

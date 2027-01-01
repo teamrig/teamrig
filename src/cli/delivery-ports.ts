@@ -3,10 +3,12 @@ import { weekUseAt } from '../budget/snapshot.ts';
 import { readFolderWeek } from '../budget/week-summary.ts';
 import type { BudgetConfig, PrioritiesConfig, HeadroomConfig, HostLoadConfig, KitConfig, QueueConfig } from '../config/types.ts';
 import type { AdmissionRules, AdmissionSource } from '../delivery/admission.ts';
+import { AdmitFile, admitFileOf } from '../delivery/admit-file.ts';
 import { CpuCeiling } from '../delivery/cpu-ceiling.ts';
 import { CpuGate, type CpuGateConfig } from '../delivery/cpu.ts';
 import { FollowWaits } from '../delivery/follow-waits.ts';
 import { FREEZES_LOCK_TTL_MS } from '../delivery/freeze-store.ts';
+import { HeldWakes } from '../delivery/held-wakes.ts';
 import { HostLock, type HostLockPorts } from '../delivery/host-lock.ts';
 import { MemoryGate } from '../delivery/memory-gate.ts';
 import { PIPELINE_FREEZES_LOCK_TTL_MS } from '../delivery/pipeline-freezes.ts';
@@ -45,6 +47,18 @@ export function cpuCeilingOf(runtime: Pick<CliRuntime, 'cpu' | 'files' | 'clock'
   return new CpuCeiling(lockPath, host.cpuMaxPct, { cpu: runtime.cpu, files: runtime.files, clock: runtime.clock, sleep: runtime.sleep });
 }
 
+/** The wakes held while the host at `lockPath` has no CPU room ({@link cpuCeilingOf}). */
+export function heldWakesOf(runtime: Pick<CliRuntime, 'cpu'> & LockRuntime, lockPath: string, room: Pick<HostRoomConfig, 'host'>): HeldWakes {
+  const { files, clock, pid } = runtime;
+  return new HeldWakes(lockPath, {
+    files,
+    clock,
+    ceiling: cpuCeilingOf(runtime, lockPath, room),
+    admit: new AdmitFile(admitFileOf(lockPath), { files, clock, pid, alive: (other) => runtime.sessionProcesses.alive(other) }),
+    newId: () => runtime.newId(),
+  });
+}
+
 /**
  * The host lock at `path`, held by this process for `delivery.queue.lockTtlMinutes`; a holder whose process ended is
  * stale. Every step that takes it or shares the host passes its memory gate first: free memory over
@@ -74,6 +88,7 @@ export function hostLockOf(
     memory,
     cpu,
     ceiling: cpuCeilingOf(runtime, path, room),
+    heldWakes: heldWakesOf(runtime, path, room),
     admission,
     ...(requests === undefined ? {} : { requests }),
     ...(runtime.ticketReads === undefined ? {} : { ticketReads: runtime.ticketReads }),
@@ -135,7 +150,7 @@ export function pipelineFreezesLockOf(runtime: LockRuntime, path: string, zone: 
  * What gates a lock that guards steps: the memory gate, the CPU gate for a heavy step, the rules its line is ordered
  * by, where a waiting step reads its request again, and the ticket reads it shares with the steps beside it.
  */
-type StepGates = Pick<HostLockPorts, 'memory' | 'cpu' | 'ceiling' | 'admission' | 'requests' | 'ticketReads'>;
+type StepGates = Pick<HostLockPorts, 'memory' | 'cpu' | 'ceiling' | 'heldWakes' | 'admission' | 'requests' | 'ticketReads'>;
 
 /** The steps waiting on the tasks they follow (T3461), beside the host lock at `lockPath`. */
 export function followWaitsOf(runtime: LockRuntime, lockPath: string): FollowWaits {

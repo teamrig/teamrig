@@ -67,6 +67,8 @@ export type CeilingFull = Extract<CeilingAnswer, { readonly kind: 'full' }>;
 
 /** The ceiling as who is about to start something asks it: a reading, then its admission under the admit file. */
 export interface StartCeiling {
+  /** Turned off (`host.cpuMaxPct` 100): it holds nothing, so nothing need ask it. */
+  readonly off: boolean;
   measure(): Promise<CpuReading>;
   admit(reading: CpuReading, start: CpuStart): Promise<CeilingAnswer>;
   /** The most processes a step may run at once without filling the host past the ceiling by itself; 1 at least. */
@@ -129,7 +131,7 @@ export class CpuCeiling implements StartCeiling {
 
   /** The reading for a start that can wait: with no sample to compare with, the CPU is read twice, `CPU_READ_GAP_MS` apart. */
   async measure(): Promise<CpuReading> {
-    if (this.isOff()) {
+    if (this.off) {
       return UNMEASURED;
     }
     const first = this.read();
@@ -146,7 +148,7 @@ export class CpuCeiling implements StartCeiling {
    * time refuses nothing. `unmeasured` with no sample to compare with; the one it leaves serves the next look.
    */
   async glance(): Promise<CpuReading> {
-    if (this.isOff()) {
+    if (this.off) {
       return UNMEASURED;
     }
     const now = this.read();
@@ -163,7 +165,7 @@ export class CpuCeiling implements StartCeiling {
    * until a later reading shows its real load.
    */
   async admit(reading: CpuReading, start: CpuStart): Promise<CeilingAnswer> {
-    if (this.isOff()) {
+    if (this.off) {
       return ROOM;
     }
     const at = this.ports.clock.now();
@@ -181,12 +183,12 @@ export class CpuCeiling implements StartCeiling {
     return ROOM;
   }
 
-  maxWorkers(): number {
-    return Math.max(1, Math.floor((this.ports.cpu.cores() * this.maxPct) / 100));
+  get off(): boolean {
+    return this.maxPct >= 100;
   }
 
-  private isOff(): boolean {
-    return this.maxPct >= 100;
+  maxWorkers(): number {
+    return Math.max(1, Math.floor((this.ports.cpu.cores() * this.maxPct) / 100));
   }
 
   private read(): CpuSample {

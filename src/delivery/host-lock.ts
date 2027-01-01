@@ -8,8 +8,9 @@ import { isTransientFileError } from '../core/retry.ts';
 import { compareVersions, parseVersion, type Version } from '../core/release-version.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import type { TimeZone } from '../core/zone.ts';
-import { AdmitFile } from './admit-file.ts';
+import { AdmitFile, admitFileOf } from './admit-file.ts';
 import { admissionOrder, classOf, laneOf, placeInLine, type AdmissionRules, type AdmissionSource } from './admission.ts';
+import type { HeldWakes } from './held-wakes.ts';
 import { heavyStart, LIGHT_START, type CeilingAnswer, type CeilingFull, type StartCeiling } from './cpu-ceiling.ts';
 import { startIdleOf, type CpuFit, type CpuGate, type CpuShort, type StartIdleCpu } from './cpu.ts';
 import { charge, DEFAULT_EXPECTED_MINUTES, EMPTY_TURNS, endedAtOf, endedText, isNewerTurns, parseTurns, settle, turnsFor, turnsText, type OpenCharge, type TurnsState } from './class-turns.ts';
@@ -458,6 +459,8 @@ export interface HostLockPorts {
   readonly cpu?: CpuGate;
   /** The CPU ceiling every step passes as it starts, whatever it holds (T8427); none starts it on a full host too. */
   readonly ceiling?: StartCeiling;
+  /** The wakes the ceiling holds: a step about to start lets those more urgent than it go first. */
+  readonly heldWakes?: Pick<HeldWakes, 'releaseAhead'>;
   /**
    * How the line is ordered (T2210): absent or `serial`, in arrival order, with no admit file and no session cap;
    * `pipeline`, in admission order (see the class). Read again at each look, so a rule the team changes reaches the
@@ -1121,7 +1124,7 @@ export class HostLock {
     this.shared = `${path}.shared`;
     this.away = `${path}.away`;
     this.status = `${path}.status`;
-    this.admit = new AdmitFile(`${path}.admit`, ports);
+    this.admit = new AdmitFile(admitFileOf(path), ports);
     this.turns = `${path}.turns.json`;
     this.ended = `${path}.ended`;
     this.ttlMs = ttlMs;
@@ -2106,14 +2109,19 @@ export class HostLock {
    * never held.
    */
   private async passCeiling(ticket: OwnTicket, step: 'small' | 'heavy' | 'light'): Promise<{ readonly kind: 'room'; readonly startIdle: StartIdleCpu } | CeilingFull | { readonly kind: 'admitting' }> {
-    const { ceiling, cpu } = this.ports;
+    const { ceiling, cpu, heldWakes } = this.ports;
     if (ceiling === undefined) {
       return { kind: 'room', startIdle: {} };
     }
     const reading = await ceiling.measure();
     const startIdle = (reading.kind === 'measured' ? cpu?.startIdleOf({ kind: 'room', idlePct: 100 - reading.busyPct }) : undefined) ?? {};
     if (ticket.waiter.back !== true) {
-      const ask = (): Promise<CeilingAnswer> => ceiling.admit(reading, step === 'heavy' ? heavyStart(startIdle.fit?.workers ?? ceiling.maxWorkers()) : LIGHT_START);
+      const { request, arrivedAt } = ticket.waiter;
+      const ask = async (): Promise<CeilingAnswer> => {
+        // A step that names no priority goes after every held wake. With no room for them there is none for the step: its own ask says so.
+        await heldWakes?.releaseAhead(reading, { urgency: request?.priority ?? Number.POSITIVE_INFINITY, since: Date.parse(arrivedAt) });
+        return ceiling.admit(reading, step === 'heavy' ? heavyStart(startIdle.fit?.workers ?? ceiling.maxWorkers()) : LIGHT_START);
+      };
       const answer = ticket.admitting ? await ask() : await this.underAdmitFile(ticket.waiter.id, ask);
       if (answer?.kind !== 'room') {
         return answer ?? { kind: 'admitting' };
