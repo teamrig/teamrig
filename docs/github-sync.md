@@ -74,7 +74,8 @@ Anyone can open an issue on a public repository, so teamrig takes only the issue
   again once someone other than its writer adds the label after the text was written and last changed. One label clears
   every text of the thread written before it, and on an issue it accepts the title and body for the sync as well, so
   read the whole thread on GitHub first. It is as strong as the access that can set it: once the team has enrolled an
-  owner key, the label clears no held text.
+  owner key, the label clears no held text, and the owner signs each one free in their own terminal with
+  `teamrig issue clear`.
 
 An issue that counts neither way writes nothing. A task the sync already added for one keeps its text: its priority
 and open or closed state still follow GitHub, its title and description stay as they are. The priority is the issue's

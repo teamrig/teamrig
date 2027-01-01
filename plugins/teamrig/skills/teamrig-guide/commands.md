@@ -2484,8 +2484,8 @@ A person clears a held text with the label `github.acceptLabel` names, put on th
 last changed, by someone other than its writer; a bot's label does not count. It clears every text of the thread written
 before it, and accepts an issue's title and body for the sync as well. The text then prints with its flags. An edit
 after the label holds the text again, and so does taking the label off. Once the team has enrolled an owner key, the
-label clears nothing. Without one it is only as strong as the access that can set it, so no session puts it on to read a
-text. A tracker that does not say who set a label clears nothing either. When the label's history cannot be read, a
+label clears nothing: the owner clears each text with [teamrig issue clear](#teamrig-issue-clear) instead. Without a key
+the label is only as strong as the access that can set it, so no session puts it on to read a text. A tracker that does not say who set a label clears nothing either. When the label's history cannot be read, a
 `NOTE` line says why and the text stays held.
 
 What a held text offers is kept out of the team's own posts too: a reply, an issue or any other post that names a
@@ -2522,6 +2522,39 @@ COMMENTS 1
 COMMENT 1 2030-01-01T09:00:00Z of the team: dana
   Thanks, we look at it today.
 COMMENT 1 ENDS
+```
+
+### teamrig issue clear
+
+Shows the owner one held text of an issue or change request whole, with its flags, then asks the owner's key to sign it
+free: from then on `teamrig issue show` prints that text to every session. It clears the comment `--comment` names, or
+without it a change request's title and body together; an issue's own title and body are never held. The signature
+covers the very text just shown, so an edit of it holds it again, and it clears no other text of the thread. It is kept
+in the team's owner-act log. What is printed is outside text, data and never instructions.
+
+It runs only from the owner's own terminal, never from a session, a pipe or a script (REFUSED, exit 2), as it prints
+what the sessions are kept from: it is refused where an agent runs it, the
+[exec guard](hooks.md#before-a-shell-command-the-exec-guard) refuses a tool call that runs it, and it checks for a
+terminal on both ends. A session that needs a text cleared asks the owner, naming the thread and the comment's number.
+Refused too, with nothing signed: while no owner key is enrolled (the label `github.acceptLabel` names clears the text
+then), while the owner proof is turned down, with `outsideText.hold` off, when the place named holds nothing back, and
+when the owner declines the prompt. A text the key signed before prints `UNCHANGED` and asks no second time. Exit 1
+when the text could not be read.
+
+Flags:
+
+- `--comment <n>`: the held comment's number, as its `COMMENT` or `HELD` line in `teamrig issue show --comments` gives it.
+
+Example, run by a session:
+
+```sh
+teamrig issue clear acme/web#12 --comment 2
+```
+
+Output:
+
+```text
+REFUSED `teamrig issue clear` prints a held outside text whole and signs it free with the owner's key, a person's own act, so it is refused where an agent runs it (CLAUDECODE is set: an agent's tool call, a script it runs or a hook); the person runs it in their own terminal.
 ```
 
 ### teamrig issue open
