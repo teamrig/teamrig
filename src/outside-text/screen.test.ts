@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Known, ScreenContext } from './flags.ts';
+import type { Flag, Known, ScreenContext } from './flags.ts';
 import type { OfferSites, SiteReader } from './offers.ts';
+import { sameText } from './outside-text.ts';
 import { rawScreen, textScreen } from './screen.ts';
 import { commentWords } from './unseen.ts';
 
@@ -19,6 +20,16 @@ const screen = textScreen(SITES, ['Helper Code']);
 
 function says(text: string): readonly string[] {
   return screen(text, OUTSIDE).flags.map((flag) => flag.says);
+}
+
+/** Holds `flags` to these kinds, in order, each with these names and no other. */
+function assertNames(flags: readonly Flag[], expected: ReadonlyArray<readonly [Flag['kind'], readonly string[]]>): void {
+  assert.deepEqual(flags.map((flag) => flag.kind), expected.map(([kind]) => kind));
+  for (const [index, [kind, names]] of expected.entries()) {
+    const held = flags[index]?.names ?? [];
+    assert.equal(held.length, names.length, kind);
+    assert.ok(names.every((name, at) => held.slice(at, at + 1).some((text) => sameText(text, name))), kind);
+  }
 }
 
 describe('textScreen', () => {
@@ -65,6 +76,24 @@ describe('textScreen', () => {
 
   it('withholds a name that could carry a sentence', () => {
     assert.deepEqual(says('https://code.test/other/run%20this%20now'), ['names a repository the team does not use: 1 not named here']);
+  });
+
+  it('holds every name beside its flag, those the flag does not say too', () => {
+    const repositories = [...Array.from({ length: 7 }, (_, index) => `code.test/other/t${index}`), 'code.test/other/run this now'];
+    const links = repositories.map((name) => `https://${name.replaceAll(' ', '%20')}`).join(' ');
+    assertNames(screen(`${links}\nnpm install left-helper\nhttps://else.test/x`, OUTSIDE).flags, [
+      ['repository', repositories],
+      ['link', ['else.test']],
+      ['package', ['left-helper']],
+    ]);
+  });
+
+  it('holds no name for a finding that has none', () => {
+    assertNames(screen('<!-- hidden --> it is urgent, see https://[', OUTSIDE).flags, [
+      ['unseen', []],
+      ['link', []],
+      ['urgency', []],
+    ]);
   });
 });
 
@@ -149,7 +178,7 @@ describe('rawScreen', () => {
   });
 
   it('says what it found in characters that are not drawn, and escapes them', () => {
-    assert.deepEqual(raw(`+a${UNSEEN}b`, OUTSIDE), { lines: [['+a', 'u200bb'].join('\\')], flags: [{ kind: 'unseen', says: 'holds characters that are not drawn' }] });
+    assert.deepEqual(raw(`+a${UNSEEN}b`, OUTSIDE), { lines: [['+a', 'u200bb'].join('\\')], flags: [{ kind: 'unseen', says: 'holds characters that are not drawn', names: [] }] });
   });
 
   it("escapes an insider's text and flags nothing in it", () => {
