@@ -18,7 +18,7 @@ import { cliLauncherFolder } from '../../restore/cli-launcher.ts';
 import { isDefaultKitHome } from '../../restore/cli-on-path.ts';
 import { readWideAllow } from '../allow-scope.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { hostNameIfKnown, launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, sessionTranscriptsIfKnown } from '../host.ts';
+import { hostNameIfKnown, hostOf, launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, sessionTranscriptsIfKnown } from '../host.ts';
 import { stepLines } from '../../install/steps.ts';
 import { statusLines } from '../../status/report.ts';
 import { doctorStatus, lookForKit } from '../doctor-status.ts';
@@ -32,6 +32,9 @@ import { TreeTasks } from '../tree-tasks.ts';
 import { sharedTaskIds, type SharedTaskId } from '../../register/shared-ids.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
 import { autoModeInstallFindings } from '../automode-install-check.ts';
+import { isUnsupported } from '../../ports/host/index.ts';
+import { unreadUpdates, type UnreadUpdate } from '../../update/check.ts';
+import { updatePathsOf } from './hook-update.ts';
 
 /**
  * What the context findings weigh (`ContextInput`): the instruction files, memory index and skill listing of `project`
@@ -125,6 +128,15 @@ async function cliPathOf(runtime: CliRuntime, config: KitConfig): Promise<CliPat
   return { folder, defaultHome, where: userPath.where, onPath: await userPath.holds(folder), enabled: config.cliOnPath.enabled };
 }
 
+/**
+ * The installed plugins the last update check read no published version of, from its kept answer: the network is never
+ * asked. None on a host with no plugin store, or whose plugins folder teamrig does not know, as no check runs there.
+ */
+async function updateUnreadOf(runtime: CliRuntime): Promise<readonly UnreadUpdate[]> {
+  const { plugin } = hostOf(runtime);
+  const paths = updatePathsOf(runtime);
+  return isUnsupported(plugin) || paths === undefined ? [] : unreadUpdates({ files: runtime.files, paths, plugin });
+}
 
 /**
  * `doctor`: what teamrig lacks on this machine (git, Claude Code, Node.js), then the team's health checks
@@ -140,7 +152,8 @@ async function cliPathOf(runtime: CliRuntime, config: KitConfig): Promise<CliPat
  * holds (src/doctor/deny-lines.ts); and the user's PowerShell history file when no PowerShell profile keeps
  * credentials out of it (src/doctor/shell-history.ts; the history is probed, never read); and a page webhook the team's
  * alerts name that resolves to no https URL (src/cli/login-page.ts; resolved, never posted or printed); and the kit home's
- * bin folder missing from the user's PATH (src/restore/user-path.ts; read, never written). After the findings, an
+ * bin folder missing from the user's PATH (src/restore/user-path.ts; read, never written); and an installed plugin whose published version the last update check
+ * could not read (src/update/check.ts; its kept answer, never the network). After the findings, an
  * INSTALL section: each install step every host shares, probed live, with the fix for one missing
  * (src/install/core-steps.ts), then, for a team whose config loads, a SETUP section: the team setup flow's checks
  * (src/install/setup-steps.ts). First of all, a STATUS line, the one a session opens with (status/report.ts, T6213), and
@@ -190,6 +203,7 @@ export async function doctor(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     page: pageProblemOf(await pageCheckOf(runtime, paths.team)),
     cliPath: await cliPathOf(runtime, config),
     kitHome: await runtime.folderPrivacy.judge(resolveKitHome(runtime.env, runtime.userHome)),
+    updateUnread: await updateUnreadOf(runtime),
     handovers: { files: await handoverSizes(new RefreshStore(runtime.files, paths), roster.ids), warnBytes: config.refresh.handoverWarnBytes },
     budget: config.budget,
     now: new Date(runtime.clock.now()),

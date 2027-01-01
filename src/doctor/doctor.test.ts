@@ -63,6 +63,7 @@ function input(overrides: Partial<DoctorInput> & { readonly names?: Record<strin
     page: undefined,
     cliPath: { folder: CLI_FOLDER, defaultHome: true, where: 'HKCU\\Environment Path', onPath: true, enabled: true },
     kitHome: { kind: 'private', path: KIT_HOME },
+    updateUnread: [],
     handovers: { files: [], warnBytes: 10_000 },
     budget: { enabled: true },
     now: NOW,
@@ -573,6 +574,17 @@ describe('doctorFindings of teamrig on the PATH (T5095)', () => {
     for (const defaultHome of [true, false]) {
       assert.deepEqual(lines(input({ cliPath: { folder: CLI_FOLDER, defaultHome, where, onPath: true, enabled: false } })), []);
     }
+  });
+});
+
+describe('doctorFindings of an update check that read no version (T5376)', () => {
+  it('gives one finding for each plugin whose version was not read', () => {
+    const unread = { marketplace: 'kit', installed: '0.332.0', checkedAt: NOW.getTime() } as const;
+    const found = doctorFindings(input({ updateUnread: [{ ...unread, plugin: 'teamrig', reason: 'not-asked' }, { ...unread, plugin: 'teamrig-pane', reason: 'not-listed' }] }));
+    assert.deepEqual(found.map(({ kind, detail }) => [kind, detail.split(':')[0]]), [
+      ['update-unread', 'teamrig 0.332.0 (marketplace kit)'],
+      ['update-unread', 'teamrig-pane 0.332.0 (marketplace kit)'],
+    ]);
   });
 });
 
