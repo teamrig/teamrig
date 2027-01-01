@@ -4,6 +4,7 @@ import { MeterLog } from '../budget/calibration.ts';
 import { emptyPatterns } from '../budget/patterns.ts';
 import { EMPTY_USAGE, UsageStore, type DayUsage } from '../budget/store.ts';
 import type { JsonRecord } from '../core/guards.ts';
+import type { ShippedHosts } from '../composition/host-ports.ts';
 import { APP, TEAM_HOME, USER_HOME, type CliHarness } from './cli-harness.ts';
 import { ok } from './hired-team.ts';
 import { MemoryTranscripts } from './memory-transcripts.ts';
@@ -30,6 +31,12 @@ function statusOf(tab: string | undefined, usedPct: number): string {
 
 function dayOf(w: number): DayUsage {
   return { w, calls: 1, patterns: emptyPatterns() };
+}
+
+/** The host a status line runs in, by its id among `shippedHosts`; the default one when unset. */
+export interface StatusHost {
+  readonly host?: string;
+  readonly shippedHosts?: ShippedHosts;
 }
 
 /** A session's tab metered at `w` W today. */
@@ -80,12 +87,14 @@ export async function stopTheWeek(kit: CliHarness, usedPct = 99.6): Promise<void
 /**
  * Puts `w` W on `task` in the stored usage of `session` today, under `dir` (the team's usage by default), with the week
  * known from a status line at 30%. It writes the store as a stop hook would, so a spec of a reader of it needs no transcript.
+ * The status line runs in the default host, or in the one `on` names: a team reads the week of its own host's login alone.
  */
-export async function storeTaskSpend(kit: CliHarness, session: string, task: string, w: number, dir: string = USAGE): Promise<void> {
+export async function storeTaskSpend(kit: CliHarness, session: string, task: string, w: number, dir: string = USAGE, on: StatusHost = {}): Promise<void> {
   const usage = new UsageStore(kit.files, dir);
   const day = '2030-01-08';
   assert.ok(await usage.save(session, { ...EMPTY_USAGE, byDay: { [day]: dayOf(w) }, byTask: { [day]: { [task]: w } } }, (await usage.load(session)).rev), 'usage saved');
-  ok(await kit.run(['statusline'], { stdin: statusOf(STATUS_TAB, 30) }));
+  const argv = ['statusline', ...(on.host === undefined ? [] : ['--host', on.host])];
+  ok(await kit.run(argv, { stdin: statusOf(STATUS_TAB, 30), ...(on.shippedHosts === undefined ? {} : { shippedHosts: on.shippedHosts }) }));
 }
 
 /**

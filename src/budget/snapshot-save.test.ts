@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { FakeClock } from '../testing/fake-clock.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { FIVE_HOUR_SUMMARY_FILE, parseFiveHourSummary } from './five-hour-summary.ts';
 import { storeSnapshot } from './snapshot-save.ts';
@@ -39,7 +40,8 @@ function snapshotOf(rateLimits: RateLimits | null): StatusSnapshot {
 
 /** The folder after `storeSnapshot` saved `rateLimits` read on {@link POOL}, with what it returned and told. */
 async function stored(rateLimits: RateLimits | null): Promise<{ readonly files: MemoryFiles; readonly saved: StatusSnapshot; readonly told: readonly string[] }> {
-  const files = new MemoryFiles({});
+  // The save sweeps the folder by each file's age, so the files must be written at the save's own time.
+  const files = new MemoryFiles({}, new FakeClock(NOW));
   const told: string[] = [];
   const saved = await storeSnapshot({ files, now: () => NOW, warn: (line) => told.push(line) }, DIR, snapshotOf(rateLimits), POOL, 'teamrig statusline');
   return { files, saved, told };
