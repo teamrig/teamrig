@@ -134,12 +134,16 @@ export interface ActRun {
   readonly err: readonly string[];
 }
 
-/** `unknown`: the act was started once and its result was lost, as by a restart. It is not run again. */
-export const ACT_OUTCOMES = ['ran', 'moved', 'refused', 'unknown'] as const;
+/**
+ * `failed`: the command ended, but the core cannot vouch for what it did, as when it never checked the revisions the act
+ * named. `unknown`: the act was started once and its result was lost, as by a restart. Neither is run again.
+ */
+export const ACT_OUTCOMES = ['ran', 'moved', 'refused', 'failed', 'unknown'] as const;
 export type ActOutcome =
   | ({ readonly outcome: 'ran' } & ActRun)
   | { readonly outcome: 'moved'; readonly moved: readonly MovedThing[] }
   | { readonly outcome: 'refused'; readonly refusal: ActRefusal; readonly reason: string }
+  | { readonly outcome: 'failed'; readonly reason: string }
   | { readonly outcome: 'unknown' };
 
 /** The answer to an act. `id` is null when what came held no readable id. */

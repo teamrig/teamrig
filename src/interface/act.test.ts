@@ -128,11 +128,13 @@ describe('reading an act', () => {
 });
 
 describe('the answer to an act', () => {
-  it('carries the result of the run, what moved, why nothing ran, or that its result was lost', () => {
+  it('carries the result of the run, what moved, why nothing ran, why the run is not vouched for, or that its result was lost', () => {
     const head = { interface: INTERFACE_VERSION, message: 'act-answer', id: ACT.id };
     assert.deepEqual(actAnswer(ACT.id, { outcome: 'ran', exit: 0, out: ['T12 done'], err: [] }), { ...head, outcome: 'ran', exit: 0, out: ['T12 done'], err: [] });
     const moved = [{ kind: 'task', id: 'T12', revision: 'r8' }, { kind: 'meeting', id: 'M3', revision: null }] as const;
     assert.deepEqual(actAnswer(ACT.id, { outcome: 'moved', moved }), { ...head, outcome: 'moved', moved });
+    const reason = 'the command never checked what the act is on';
+    assert.deepEqual(actAnswer(ACT.id, { outcome: 'failed', reason }), { ...head, outcome: 'failed', reason });
     assert.deepEqual(actAnswer(ACT.id, { outcome: 'unknown' }), { ...head, outcome: 'unknown' });
     assert.deepEqual(actAnswer(null, { outcome: 'refused', refusal: 'invalid', reason: 'an act is a JSON object' }), {
       ...head,

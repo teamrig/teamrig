@@ -132,14 +132,14 @@
       }
     },
     "actAnswer": {
-      "description": "The answer to an act: the command ran, what it acts on moved, nothing ran, or the result was lost.",
+      "description": "The answer to an act: the command ran, what it acts on moved, nothing ran, the core cannot vouch for the run, or the result was lost.",
       "type": "object",
       "required": ["interface", "message", "id", "outcome"],
       "properties": {
         "interface": { "$ref": "#/$defs/version" },
         "message": { "const": "act-answer" },
         "id": { "description": "The act's id; null when what came held no readable id.", "type": ["string", "null"] },
-        "outcome": { "enum": ["ran", "moved", "refused", "unknown"] }
+        "outcome": { "enum": ["ran", "moved", "refused", "failed", "unknown"] }
       },
       "oneOf": [
         {
@@ -175,6 +175,11 @@
             "refusal": { "enum": ["invalid", "not-allowed", "reused", "expired", "ahead", "full"] },
             "reason": { "type": "string" }
           }
+        },
+        {
+          "description": "The command ended, but the core cannot vouch for what it did, and why. It is not run again: read what it acts on first.",
+          "required": ["reason"],
+          "properties": { "outcome": { "const": "failed" }, "reason": { "type": "string" } }
         },
         {
           "description": "The act was started once and its result was lost. It is not run again: read what it acts on first.",
