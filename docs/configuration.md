@@ -657,7 +657,7 @@ Holds every session to p0 and blocker work while the week runs too far ahead of 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `startPts` (required) | number (1 to 50) |  | The hold starts once the week's used % is this many points above the pace line. |
-| `endPts` | number (0 to 49) | `0` | It ends once the used % is at most this many points above the line; below startPts. |
+| `endPts` | number (0 to 49) |  | It ends once the used % is at most this many points above the line; below startPts. Unset: 0, the line itself. |
 
 ## `budget.quietHours`
 

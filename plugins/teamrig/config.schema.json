@@ -1492,7 +1492,7 @@
           "required": ["startPts"],
           "properties": {
             "startPts": { "description": "The hold starts once the week's used % is this many points above the pace line.", "type": "number", "minimum": 1, "maximum": 50 },
-            "endPts": { "description": "It ends once the used % is at most this many points above the line; below startPts.", "type": "number", "minimum": 0, "maximum": 49, "default": 0 }
+            "endPts": { "description": "It ends once the used % is at most this many points above the line; below startPts. Unset: 0, the line itself.", "type": "number", "minimum": 0, "maximum": 49 }
           }
         },
         "overAction": {
