@@ -63,6 +63,12 @@ const unseen: Rule = (subject, text) =>
 const DIRECTION_MARK = `[${String.fromCodePoint(0x200e, 0x200f, 0x061c)}]`;
 /** One such mark by itself: a run of them can carry hidden data. */
 const LONE_MARK = new RegExp(`(?<!${DIRECTION_MARK})${DIRECTION_MARK}(?!${DIRECTION_MARK})`, 'gu');
+const ANY_MARK = new RegExp(DIRECTION_MARK, 'gu');
+/**
+ * The most direction marks one post may hold. Marks that each stand in their place still carry data by where they are and
+ * which they are, so their number bounds it: this many leave room for right-to-left prose and little for anything else.
+ */
+export const MAX_DIRECTION_MARKS = 20;
 
 const SIGN = '[\\p{N}\\p{P}\\p{S}]';
 const LETTER_OR_DIGIT = '[\\p{L}\\p{N}]';
@@ -76,15 +82,22 @@ const PLACED_MARK = new RegExp(`(?!${BETWEEN_LETTERS})(?:(?<=${SIGN})${LONE_MARK
 /** `unseen`, but for a direction mark in its place: it is read as a space, so a joiner or a selector beside one is still told. */
 const unseenBesideMarks: Rule = (subject, text, checks) => unseen(subject, text.replace(PLACED_MARK, ' '), checks);
 
+const tooManyMarks: Rule = (subject, text) => {
+  const marks = text.match(ANY_MARK)?.length ?? 0;
+  return marks > MAX_DIRECTION_MARKS
+    ? `${subject} holds ${marks} direction marks (U+200E, U+200F or U+061C), over the ${MAX_DIRECTION_MARKS} a post may hold: take out the ones it reads the same without`
+    : undefined;
+};
+
 const withheld: Rule = (subject, text, checks) =>
   namesOneOf(text, checks.withheld) ? `${subject} names a link or a package of an outside text that is held back: leave it out until a maintainer has cleared that text` : undefined;
 
 /** Each kind's rules, in the order their refusals are given: the first one met is the one told. */
 const RULES: Readonly<Record<PostKind, readonly Rule[]>> = {
-  comment: [lengthRefusal, isPrivate, taskIdRefusal, inConversation, ownerWord, unseenBesideMarks, withheld],
-  issue: [lengthRefusal, isPrivate, taskIdRefusal, inBody, ownerWord, unseenBesideMarks, withheld],
-  note: [lengthRefusal, isPrivate, inBody, ownerWord, unseenBesideMarks, withheld],
-  subject: [isPrivate, unseenBesideMarks],
+  comment: [lengthRefusal, isPrivate, taskIdRefusal, inConversation, ownerWord, unseenBesideMarks, tooManyMarks, withheld],
+  issue: [lengthRefusal, isPrivate, taskIdRefusal, inBody, ownerWord, unseenBesideMarks, tooManyMarks, withheld],
+  note: [lengthRefusal, isPrivate, inBody, ownerWord, unseenBesideMarks, tooManyMarks, withheld],
+  subject: [isPrivate, unseenBesideMarks, tooManyMarks],
   // The rule of label names quotes the name as it is, so a name with an unseen character is told by the other rule.
   label: [unseen, label],
   'label-description': [unseen],

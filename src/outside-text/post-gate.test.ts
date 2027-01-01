@@ -4,7 +4,7 @@ import { SecretScanner } from '../core/secrets.ts';
 import { insideWordsOf } from '../issues/voice.ts';
 import { publicWordsOf } from '../public-text/words.ts';
 import { outsideText } from './outside-text.ts';
-import { postGate, rewrittenPost, type Gated, type PostKind } from './post-gate.ts';
+import { MAX_DIRECTION_MARKS, postGate, rewrittenPost, type Gated, type PostKind } from './post-gate.ts';
 import { checkedPostText, openPostText } from './post-text.ts';
 
 const KINDS: readonly PostKind[] = ['comment', 'issue', 'note', 'subject', 'label', 'label-description'];
@@ -126,6 +126,14 @@ describe('postGate', () => {
       for (const kind of PROSE) {
         assert.match(told(gate({ subject: '--text', kind, text: `Fix${marks}ed.` })), /not drawn/u, kind);
       }
+    }
+  });
+
+  it('takes as many direction marks as a post may hold, each in its place, and refuses one more', () => {
+    const marked = (count: number): string => Array.from({ length: count }, (_, at) => `(3${DIRECTION_MARKS[at % DIRECTION_MARKS.length]})`).join(' ');
+    for (const kind of PROSE) {
+      assert.equal(told(gate({ subject: '--text', kind, text: marked(MAX_DIRECTION_MARKS) })), 'post', kind);
+      assert.match(told(gate({ subject: '--text', kind, text: marked(MAX_DIRECTION_MARKS + 1) })), /^--text holds 21 direction marks .*, over the 20 a post may hold/u, kind);
     }
   });
 
