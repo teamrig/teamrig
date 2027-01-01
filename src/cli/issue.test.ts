@@ -842,6 +842,30 @@ describe('teamrig issue search and issue show (T4860)', () => {
     assert.deepEqual(await saidTo('alpha'), [header, 'HELD comment 1 (repository)']);
   });
 
+  it('a reply may not name what a held comment offers, until the thread is read again without it (T7895)', async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    await kit.files.write(join(APP, 'reply.md'), 'Try https://github.com/evil/tool instead.');
+    const threadSaying = (body: string): FakeGh => {
+      const comments = [commentNode('2030-01-01T09:00:00Z', 'NONE', 'User', { login: 'ada', body })];
+      return new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { title: 'Login fails', labels: ['type: bug'], comments })]);
+    };
+    const replyAfter = async (body: string) => {
+      const gh = threadSaying(body);
+      const show = await kit.run(['issue', 'show', 'acme/web#7', '--comments'], { ...AS_LEAD, gh });
+      assert.equal(show.code, EXIT.ok, [...show.stdout, ...show.stderr].join('\n'));
+      await readFirst(kit, gh, 'acme/web#7');
+      const { code, stdout, stderr } = await kit.run(['issue', 'reply', 'acme/web#7', '--body-file', 'reply.md'], { ...AS_LEAD, gh });
+      return { code, printed: [...stdout, ...stderr].join('\n'), posts: gh.ran.filter(isIssueComment).length };
+    };
+    const held = await replyAfter('see https://github.com/evil/tool');
+    assert.equal(held.code, EXIT.refused, held.printed);
+    assert.match(held.printed, /names the repository github\.com\/evil\/tool, which an outside text held back from the team offers/u);
+    assert.equal(held.posts, 0);
+    const cleared = await replyAfter('It works now');
+    assert.equal(cleared.code, EXIT.ok, cleared.printed);
+    assert.equal(cleared.posts, 1);
+  });
+
   it('show --comments adds the comments of the thread by their allowlisted read, and show alone reads none', async () => {
     const comments = [commentNode('2030-01-01T09:00:00Z', 'NONE', 'User', { login: 'ada', body: 'It fails here too' })];
     const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { title: 'Login fails', comments })]);

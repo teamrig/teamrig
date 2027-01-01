@@ -30,6 +30,7 @@ import { noPositionals, onePositional, requiredFlag, somePositionals, type Flags
 import { bodyFileOf } from '../body-file.ts';
 import { withDescriptions } from '../card-texts.ts';
 import type { Hosts } from '../issue-hosts.ts';
+import { keepWithheld } from '../withheld-ledger.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { reportRotation, set } from './register.ts';
 import { openTeam } from './register-team.ts';
@@ -545,7 +546,8 @@ function choiceOf<T extends string>(flags: Flags, flag: string, choices: readonl
  * tracker holds it now: state, kind, title, labels, assignees, author and body (issues/read.ts), all outside text
  * printed so it cannot add lines of its own, with a flag for each thing an outsider's text hides, offers or presses
  * for; `--comments` adds the thread's comments, read the same way. What the caller sees of a comment or pull request
- * that holds back hangs on who it is (composition/outside-reader.ts). Exit 1 when the tracker shows no such item or a
+ * that holds back hangs on who it is (composition/outside-reader.ts), and the names a held one offers are kept out of
+ * the team's posts (cli/withheld-ledger.ts). Exit 1 when the tracker shows no such item or a
  * read failed, else 0.
  */
 export async function issueShow(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
@@ -557,7 +559,9 @@ export async function issueShow(args: ParsedArgs, runtime: CliRuntime): Promise<
   }
   const reading = textReadingOf(checked.config, runtime.shippedHosts, { team: checked.team.paths.team, id: checked.caller });
   const comments = args.switches.has('comments');
-  return (await showIssue(hosts.tracker, target, reading, (line) => runtime.out.stdout(line), comments)) === 'read' ? EXIT.ok : EXIT.failed;
+  const { end, held } = await showIssue(hosts.tracker, target, reading, (line) => runtime.out.stdout(line), comments);
+  await keepWithheld(runtime, checked.team, target, held);
+  return end === 'read' ? EXIT.ok : EXIT.failed;
 }
 
 /**

@@ -2480,6 +2480,12 @@ the view follows the session the caller says it is, so it keeps a text from a se
 from one that gives another's name; and a package named in plain words, spelled in another way than its install line
 spells it, can stay in the text.
 
+What a held text offers is kept out of the team's own posts too: a reply, an issue or any other post that names a
+repository, package or site of one is refused until the thread is read again without it. The team state keeps those
+names as hashes, for the newest 200 held parts of threads, so a session that opens the file reads no outsider's word. A
+link on a listed code or package site bars no other link there, and with `outsideText.hold` off nothing is kept or
+refused. A warning says when names could not be kept.
+
 Flags:
 
 - `--comments`: read the thread's comments too.

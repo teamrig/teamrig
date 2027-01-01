@@ -1,11 +1,12 @@
 import { plainLine } from '../core/printable.ts';
-import type { Known, OwnComments, ScreenContext } from '../outside-text/flags.ts';
+import type { Flag, Known, OwnComments, ScreenContext } from '../outside-text/flags.ts';
 import { flagLine, shownLine, type OutsideRead, type OutsideReader, type WithheldReader } from '../outside-text/gateway.ts';
 import { holdsBack } from '../outside-text/hold-levels.ts';
 import { sameText, type OutsideText } from '../outside-text/outside-text.ts';
 import type { OurLogins } from '../sync/trust.ts';
 import { targetText, type CommentReads, type IssueQuery, type IssueTarget, type Tracker } from './host.ts';
 import type { IssueComment } from './issue.ts';
+import type { WithheldPart } from './withheld-store.ts';
 
 /**
  * What a session sees of a comment or a pull request that holds back (outside-text/hold-levels.ts): all of it with its
@@ -29,6 +30,20 @@ export interface TextReading {
 
 /** How one read of a tracker ended: printed, the host had nothing to give, or it failed; each after its lines were said. */
 export type ReadEnd = 'read' | 'missing' | 'failed';
+
+/** What a read of one part of a thread held back: the flags of its held texts, none when every text of it was shown. */
+export interface PartRead {
+  readonly part: WithheldPart;
+  readonly flags: readonly Flag[];
+  /** False for a page of the part, which says nothing of the texts on the others. */
+  readonly whole: boolean;
+}
+
+/** How the read of an issue ended, and each part it read that can hold back; a part that could not be read is not there. */
+export interface ShownIssue {
+  readonly end: ReadEnd;
+  readonly held: readonly PartRead[];
+}
 
 /** What a search line names a state and kind as: `open issue`, `closed pull`. */
 function kindText(pull: boolean): string {
@@ -79,29 +94,29 @@ export async function searchIssues(tracker: Tracker, repo: string, query: IssueQ
  * what is not drawn escaped, so the body cannot add a line that reads as one of these. A pull request whose title or
  * body holds back has both held, with one HELD line in place of the flags; an issue's never are, as its reader has to
  * know what it reports. `withComments` reads the thread's comments after it (showComments); a tracker that cannot fails
- * before anything is read.
+ * before anything is read. What it held is given back, for the ledger that keeps its names out of the team's posts.
  */
-export async function showIssue(tracker: Tracker, target: IssueTarget, reading: TextReading, say: (line: string) => void, withComments = false): Promise<ReadEnd> {
+export async function showIssue(tracker: Tracker, target: IssueTarget, reading: TextReading, say: (line: string) => void, withComments = false): Promise<ShownIssue> {
   const shown = targetText(target);
   const comments = withComments ? tracker.commentReads : undefined;
   if (withComments && comments === undefined) {
     say(`FAILED ${shown}: its tracker cannot read a thread's comments (tracker.comment-reads); nothing was read`);
-    return 'failed';
+    return { end: 'failed', held: [] };
   }
   const reach = await tracker.reach(target.repo, 'read');
   if (reach.kind === 'unreachable') {
     say(`FAILED ${shown}: ${reach.reason}; nothing was read`);
-    return 'failed';
+    return { end: 'failed', held: [] };
   }
   say(`ACCESS ${reach.access}`);
   const read = await tracker.thread(target);
   if (read.kind === 'missing') {
     say(`MISSING ${shown}: the tracker shows no such issue or pull request to this access`);
-    return 'missing';
+    return { end: 'missing', held: [] };
   }
   if (read.kind === 'failed') {
     say(`FAILED ${shown}: ${read.reason}`);
-    return 'failed';
+    return { end: 'failed', held: [] };
   }
   const { thread } = read;
   say(`SHOW ${shown}: ${thread.state} ${kindText(thread.pull)}`);
@@ -131,7 +146,12 @@ export async function showIssue(tracker: Tracker, target: IssueTarget, reading: 
   } else {
     say(heldLine('title and body', texts, view));
   }
-  return comments === undefined ? 'read' : showComments(tracker, comments, target, reading, say);
+  const held: readonly PartRead[] = thread.pull ? [{ part: 'text', flags: heldFlags(texts), whole: true }] : [];
+  if (comments === undefined) {
+    return { end: 'read', held };
+  }
+  const after = await showComments(tracker, comments, target, reading, say);
+  return { end: after.end, held: [...held, ...after.held] };
 }
 
 /**
@@ -140,15 +160,16 @@ export async function showIssue(tracker: Tracker, target: IssueTarget, reading: 
  * place of the flags, and of the text too in the `line` view. One that another person changed since is the team's own
  * only when both are. A failed read says so after the issue, which is shown by then.
  */
-async function showComments(tracker: Tracker, reads: CommentReads, target: IssueTarget, reading: TextReading, say: (line: string) => void): Promise<ReadEnd> {
+async function showComments(tracker: Tracker, reads: CommentReads, target: IssueTarget, reading: TextReading, say: (line: string) => void): Promise<ShownIssue> {
   const read = await reads.threadComments(target);
   if (read.kind !== 'read') {
     say(`FAILED the comments of ${targetText(target)}: ${read.kind === 'failed' ? read.reason : 'the tracker shows no such thread to this access'}`);
-    return 'failed';
+    return { end: 'failed', held: [] };
   }
   const count = read.comments.length;
   const more = read.more ? `; the thread may hold more: only the oldest ${count} are read` : '';
   say(`COMMENTS ${count === 0 ? 'none' : String(count)}${more}`);
+  const flags: Flag[] = [];
   read.comments.forEach((comment, index) => {
     const name = `COMMENT ${index + 1}`;
     const author = tieOf(tracker, comment, reading.team);
@@ -157,6 +178,7 @@ async function showComments(tracker: Tracker, reads: CommentReads, target: Issue
     const context = contextOf(author === 'inside' && editor === 'inside' ? 'inside' : 'outside', reading);
     const text = reading.read(comment.body, context);
     const view = viewOf([text], reading);
+    flags.push(...heldFlags([text]));
     say(`${name} ${plainLine(comment.at)} ${authorText(author, comment)}${changed}`);
     if (view !== 'line') {
       sayText(name, view === 'withheld' ? reading.withheld(comment.body, context) : text.lines, say);
@@ -167,7 +189,7 @@ async function showComments(tracker: Tracker, reads: CommentReads, target: Issue
       say(heldLine(`comment ${index + 1}`, [text], view));
     }
   });
-  return 'read';
+  return { end: 'read', held: [{ part: 'comments', flags, whole: !read.more }] };
 }
 
 /**
@@ -191,9 +213,15 @@ function authorText(author: ScreenContext['author'], by: IssueComment | undefine
   return `${author === 'inside' ? 'of' : 'outside'} the team: ${plainLine(by.login)}`;
 }
 
-/** What the session sees of texts held or shown together: one that holds back holds them all. */
+/** The flags of texts held or shown together, when one of them holds back: it holds them all. */
+function heldFlags(texts: readonly OutsideRead[]): readonly Flag[] {
+  const flags = texts.flatMap((text) => text.flags);
+  return holdsBack(flags) ? flags : [];
+}
+
+/** What the session sees of texts held or shown together. */
 function viewOf(texts: readonly OutsideRead[], reading: TextReading): HeldView {
-  return texts.some(({ flags }) => holdsBack(flags)) ? reading.held : 'shown';
+  return heldFlags(texts).length > 0 ? reading.held : 'shown';
 }
 
 /** A title on its one line, as `view` lets the session see it. */

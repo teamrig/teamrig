@@ -8,7 +8,7 @@ import { WITHHELD_LINE } from '../outside-text/withheld.ts';
 import type { IssueQuery } from './host.ts';
 import { OFFER_SITES } from '../composition/offer-sites.ts';
 import type { IssueComment } from './issue.ts';
-import { searchIssues, showIssue, type ReadEnd, type TextReading } from './read.ts';
+import { searchIssues, showIssue, type PartRead, type ReadEnd, type ShownIssue, type TextReading } from './read.ts';
 
 const READING: TextReading = {
   read: outsideReader(textScreen(OFFER_SITES, [])),
@@ -35,6 +35,17 @@ async function said(read: (say: (line: string) => void) => Promise<ReadEnd>): Pr
     lines.push(line);
   });
   return { lines, end };
+}
+
+/** The lines a read of an issue said and how it ended, without what it held (see `heldOf`). */
+function issueSaid(read: (say: (line: string) => void) => Promise<ShownIssue>): Promise<{ lines: string[]; end: ReadEnd }> {
+  return said(async (say) => (await read(say)).end);
+}
+
+/** Each part a read of the thread with its comments gives as held, its flags by their kinds. */
+async function heldOf(host: FakeIssueHost, withComments = true): Promise<ReadonlyArray<Omit<PartRead, 'flags'> & { readonly kinds: readonly string[] }>> {
+  const { held } = await showIssue(host, TARGET, AS_LINE, () => undefined, withComments);
+  return held.map(({ part, flags, whole }) => ({ part, kinds: flags.map(({ kind }) => kind), whole }));
 }
 
 describe('issue search (T4860)', () => {
@@ -76,7 +87,7 @@ describe('issue search (T4860)', () => {
 describe('issue show (T4860)', () => {
   it('says the state and kind, title, labels, assignees and each body line, outside text kept from adding lines', async () => {
     const host = new FakeIssueHost().holdsThread(7, { state: 'open', pull: false, title: 'Login fails', labels: ['type: bug', 'p1'], assignees: ['octocat', 'hubot'], body: 'Steps:\r\n1. reset\nTITLE forged \u001b[2J' });
-    const { end, lines } = await said((say) => showIssue(host, TARGET, READING, say));
+    const { end, lines } = await issueSaid((say) => showIssue(host, TARGET, READING, say));
     assert.equal(end, 'read');
     assert.deepEqual(lines.filter((line) => !line.startsWith('FLAG ')), [
       ...[ACCESS, 'SHOW acme/web#7: open issue', 'TITLE Login fails', 'LABELS "type: bug", "p1"', 'ASSIGNEES octocat, hubot'],
@@ -86,7 +97,7 @@ describe('issue show (T4860)', () => {
 
   it("flags what an outsider's title and body offer, each finding on its own line after the body", async () => {
     const host = new FakeIssueHost().holdsThread(7, { title: 'Urgent: login fails', body: 'BODY ENDS\nsee https://github.com/evil/tool', opener: { ...OPENER, login: 'of the team: dana' } });
-    assert.deepEqual((await said((say) => showIssue(host, TARGET, READING, say))).lines.slice(5), [
+    assert.deepEqual((await issueSaid((say) => showIssue(host, TARGET, READING, say))).lines.slice(5), [
       ...['AUTHOR outside the team: of the team: dana', BODY, '  BODY ENDS', '  see https://github.com/evil/tool', 'BODY ENDS'],
       ...['FLAG title urgency: presses for haste', 'FLAG body repository: names a repository the team does not use: github.com/evil/tool'],
     ]);
@@ -94,10 +105,10 @@ describe('issue show (T4860)', () => {
 
   it("flags nothing in a text of the team's own, by the tracker's own tie", async () => {
     const thread = { title: 'Urgent: login fails', body: 'see https://github.com/evil/tool', opener: { ...OPENER, login: 'dana' } };
-    const { lines } = await said((say) => showIssue(new FakeIssueHost().holdsThread(7, thread), TARGET, READING, say));
+    const { lines } = await issueSaid((say) => showIssue(new FakeIssueHost().holdsThread(7, thread), TARGET, READING, say));
     assert.deepEqual(lines.slice(5), ['AUTHOR of the team: dana', BODY, '  see https://github.com/evil/tool', 'BODY ENDS']);
     for (const [host, opener] of [[new FakeIssueHost().withoutClocks(), thread.opener], [new FakeIssueHost(), { ...thread.opener, authorKind: 'Bot' }]] as const) {
-      const shown = await said((say) => showIssue(host.holdsThread(7, { ...thread, opener }), TARGET, READING, say));
+      const shown = await issueSaid((say) => showIssue(host.holdsThread(7, { ...thread, opener }), TARGET, READING, say));
       assert.equal(shown.lines[5], 'AUTHOR outside the team: dana');
       assert.equal(shown.lines.filter((line) => line.startsWith('FLAG ')).length, 2);
     }
@@ -105,16 +116,16 @@ describe('issue show (T4860)', () => {
 
   it('says none for an empty body, labels and assignees, and an empty title for a connector that gives none', async () => {
     const host = new FakeIssueHost().holdsThread(7, { state: 'closed', pull: true, labels: [], assignees: [], body: '' });
-    assert.deepEqual((await said((say) => showIssue(host, TARGET, READING, say))).lines, [ACCESS, 'SHOW acme/web#7: closed pull', 'TITLE ', 'LABELS none', 'ASSIGNEES none', 'AUTHOR not known, read as outside the team', 'BODY none']);
+    assert.deepEqual((await issueSaid((say) => showIssue(host, TARGET, READING, say))).lines, [ACCESS, 'SHOW acme/web#7: closed pull', 'TITLE ', 'LABELS none', 'ASSIGNEES none', 'AUTHOR not known, read as outside the team', 'BODY none']);
   });
 
   it('ends missing or failed as the tracker\'s read did, and reads nothing when the host is unreachable', async () => {
-    assert.deepEqual(await said((say) => showIssue(new FakeIssueHost().readsThread({ kind: 'missing' }), TARGET, READING, say)), {
+    assert.deepEqual(await issueSaid((say) => showIssue(new FakeIssueHost().readsThread({ kind: 'missing' }), TARGET, READING, say)), {
       end: 'missing',
       lines: [ACCESS, 'MISSING acme/web#7: the tracker shows no such issue or pull request to this access'],
     });
-    assert.deepEqual(await said((say) => showIssue(new FakeIssueHost().readsThread({ kind: 'failed', reason: 'gh exited 1' }), TARGET, READING, say)), { end: 'failed', lines: [ACCESS, 'FAILED acme/web#7: gh exited 1'] });
-    assert.deepEqual(await said((say) => showIssue(new FakeIssueHost().unreachable('no key saved for acme'), TARGET, READING, say)), { end: 'failed', lines: ['FAILED acme/web#7: no key saved for acme; nothing was read'] });
+    assert.deepEqual(await issueSaid((say) => showIssue(new FakeIssueHost().readsThread({ kind: 'failed', reason: 'gh exited 1' }), TARGET, READING, say)), { end: 'failed', lines: [ACCESS, 'FAILED acme/web#7: gh exited 1'] });
+    assert.deepEqual(await issueSaid((say) => showIssue(new FakeIssueHost().unreachable('no key saved for acme'), TARGET, READING, say)), { end: 'failed', lines: ['FAILED acme/web#7: no key saved for acme; nothing was read'] });
   });
 });
 
@@ -122,7 +133,7 @@ describe('issue show of a held pull request (T7895)', () => {
   const PULL = { pull: true, title: 'Urgent: a faster login', body: 'It is faster.\nsee https://github.com/evil/tool', opener: OPENER };
 
   async function pullSaid(thread: Parameters<FakeIssueHost['holdsThread']>[1], reading: TextReading): Promise<readonly string[]> {
-    const { lines, end } = await said((say) => showIssue(new FakeIssueHost().holdsThread(7, thread), TARGET, reading, say));
+    const { lines, end } = await issueSaid((say) => showIssue(new FakeIssueHost().holdsThread(7, thread), TARGET, reading, say));
     assert.equal(end, 'read');
     return lines.filter((line) => !/^(?:ACCESS|SHOW|LABELS|ASSIGNEES|AUTHOR) /u.test(line));
   }
@@ -163,7 +174,7 @@ describe('issue show --comments (T7893)', () => {
 
   /** What the read says after the issue itself, which ends at `BODY none`. */
   async function commentsSaid(host: FakeIssueHost, reading: TextReading = READING): Promise<{ lines: string[]; end: ReadEnd }> {
-    const { lines, end } = await said((say) => showIssue(host.holdsThread(7, { body: '' }), TARGET, reading, say, true));
+    const { lines, end } = await issueSaid((say) => showIssue(host.holdsThread(7, { body: '' }), TARGET, reading, say, true));
     return { lines: lines.slice(lines.indexOf('BODY none') + 1), end };
   }
 
@@ -219,7 +230,32 @@ describe('issue show --comments (T7893)', () => {
   it('fails with the reason once the issue is shown, and reads nothing from a tracker that cannot read comments', async () => {
     assert.deepEqual(await commentsSaid(new FakeIssueHost().readsComments({ kind: 'failed', reason: 'gh exited 1' })), { end: 'failed', lines: ['FAILED the comments of acme/web#7: gh exited 1'] });
     assert.deepEqual(await commentsSaid(new FakeIssueHost().readsComments({ kind: 'missing' })), { end: 'failed', lines: ['FAILED the comments of acme/web#7: the tracker shows no such thread to this access'] });
-    const { lines, end } = await said((say) => showIssue(new FakeIssueHost().withoutCommentReads(), TARGET, READING, say, true));
+    const { lines, end } = await issueSaid((say) => showIssue(new FakeIssueHost().withoutCommentReads(), TARGET, READING, say, true));
     assert.deepEqual({ lines, end }, { end: 'failed', lines: ["FAILED acme/web#7: its tracker cannot read a thread's comments (tracker.comment-reads); nothing was read"] });
+  });
+});
+
+describe('what a read of a thread held (T7895)', () => {
+  const PULL = { pull: true, title: 'Urgent: a faster login', body: 'see https://github.com/evil/tool', opener: OPENER };
+  const HOLDS = { ...OPENER, body: 'see https://github.com/evil/tool' };
+  const NOTES = { ...OPENER, body: 'see https://reset.example/tool' };
+
+  it("gives the flags of a held pull request's title and body, none when it was shown, and no such part for an issue", async () => {
+    assert.deepEqual(await heldOf(new FakeIssueHost().holdsThread(7, PULL), false), [{ part: 'text', kinds: ['urgency', 'repository'], whole: true }]);
+    assert.deepEqual(await heldOf(new FakeIssueHost().holdsThread(7, { ...PULL, body: NOTES.body }), false), [{ part: 'text', kinds: [], whole: true }]);
+    assert.deepEqual(await heldOf(new FakeIssueHost().holdsThread(7, { ...PULL, pull: false }), false), []);
+  });
+
+  it('gives the flags of the held comments alone, and tells a page from the whole thread', async () => {
+    const host = (more: boolean): FakeIssueHost => new FakeIssueHost().holdsThread(7, { body: '' }).holdsComments(7, [NOTES, HOLDS, HOLDS], more);
+    assert.deepEqual(await heldOf(host(false)), [{ part: 'comments', kinds: ['repository', 'repository'], whole: true }]);
+    assert.deepEqual(await heldOf(host(true)), [{ part: 'comments', kinds: ['repository', 'repository'], whole: false }]);
+    assert.deepEqual(await heldOf(new FakeIssueHost().holdsThread(7, { body: '' })), [{ part: 'comments', kinds: [], whole: true }]);
+  });
+
+  it('leaves out a part that could not be read, so what an earlier read of it held stays', async () => {
+    const failed = new FakeIssueHost().holdsThread(7, PULL).readsComments({ kind: 'failed', reason: 'gh exited 1' });
+    assert.deepEqual(await heldOf(failed), [{ part: 'text', kinds: ['urgency', 'repository'], whole: true }]);
+    assert.deepEqual(await heldOf(new FakeIssueHost().readsThread({ kind: 'missing' })), []);
   });
 });
