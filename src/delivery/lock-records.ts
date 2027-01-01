@@ -195,3 +195,8 @@ export function parseShare(text: string): HostShare | undefined {
 export function parseAway(text: string): AwayShare | undefined {
   return parseAs(text, isAwayShare, (value) => tidyAway(tidyTicket(value)));
 }
+
+/** Orders locks and shares oldest first. */
+export function byAcquiredAt(a: HostLockInfo, b: HostLockInfo): number {
+  return Date.parse(a.acquiredAt) - Date.parse(b.acquiredAt);
+}

@@ -13,7 +13,7 @@ import type { HeldWakes } from './held-wakes.ts';
 import { ceilingFullText, heavyStart, LIGHT_START, type CeilingAnswer, type CeilingFull, type StartCeiling } from './cpu-ceiling.ts';
 import { cappedAt, startIdleOf, type CpuFit, type CpuGate, type CpuShort, type StartIdleCpu } from './cpu.ts';
 import { charge, DEFAULT_EXPECTED_MINUTES, EMPTY_TURNS, endedAtOf, endedText, isNewerTurns, parseTurns, settle, turnsFor, turnsText, type OpenCharge, type TurnsState } from './class-turns.ts';
-import { ARRIVAL_DIGITS, MARKER_NAME, MARKER_SUFFIX, markerId, parseAway, parseLock, parseShare, parseWaiter, SHARE_NAME, stored, TICKET_NAME } from './lock-records.ts';
+import { ARRIVAL_DIGITS, byAcquiredAt, MARKER_NAME, MARKER_SUFFIX, markerId, parseAway, parseLock, parseShare, parseWaiter, SHARE_NAME, stored, TICKET_NAME } from './lock-records.ts';
 import { shortText, type CommitShort, type MemoryGate, type MemoryLook, type MemoryShort } from './memory-gate.ts';
 import { sharesShipSlot, takesShipSlot, type LineRequest, type RequestSource } from './process-request.ts';
 import { queueCutoffSpan } from './schedule.ts';
@@ -513,10 +513,6 @@ function sameLinePlace(a: LineRequest, b: LineRequest): boolean {
 /** A ticket's `expiresAt` for a wait that runs out at `deadline`. */
 function ticketExpiry(deadline: number): string {
   return new Date(deadline + TICKET_GRACE_MS).toISOString();
-}
-
-function byAcquiredAt(a: HostLockInfo, b: HostLockInfo): number {
-  return Date.parse(a.acquiredAt) - Date.parse(b.acquiredAt);
 }
 
 /**
