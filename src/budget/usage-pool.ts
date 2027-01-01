@@ -53,6 +53,12 @@ export function poolOfSummary(name: string): UsagePool | undefined {
   return host === undefined || login === undefined ? undefined : { host, login };
 }
 
+/** Whether the file `name` keeps `summary` (`.week` or `.five-hour`), of a pool or of the readings that name none. */
+export function isSummaryOf(summary: string, name: string): boolean {
+  const pool = poolOfSummary(name);
+  return name === summary || (pool !== undefined && name === summaryFileOf(summary, pool));
+}
+
 /** What a team may count of the readings in the home's snapshot folders: its own account's, on its own AI CLI. */
 export interface UsagePools {
   readonly host: string;

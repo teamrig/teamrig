@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { countedPoolsIn, isSamePool, loginFolderIn, poolOfSummary, storedPoolOf, summaryFileOf, usagePoolOf, usagePoolsOf, type PoolAsker, type PoolTeam, type UsagePools } from './usage-pool.ts';
+import { countedPoolsIn, isSamePool, isSummaryOf, loginFolderIn, poolOfSummary, storedPoolOf, summaryFileOf, usagePoolOf, usagePoolsOf, type PoolAsker, type PoolTeam, type UsagePools } from './usage-pool.ts';
 
 const HOME_LOGIN = join('/', 'u', '.login');
 const WORK_LOGIN = join('/', 'u', '.login-work');
@@ -53,6 +53,16 @@ describe('a usage pool', () => {
     for (const name of ['.week', '.five-hour', '.pruned', `${file}.4120.tmp`, `${file}.4120.7.tmp`, `${file}.json`, `x${file}`]) {
       assert.equal(poolOfSummary(name), undefined, name);
     }
+  });
+});
+
+describe('isSummaryOf', () => {
+  it("takes the plain summary and each pool's, and neither the other window's nor a write's temporary sibling", () => {
+    const week = summaryFileOf('.week', HOME);
+    assert.deepEqual(
+      ['.week', week, '.five-hour', summaryFileOf('.five-hour', HOME), `${week}.4242.1.tmp`, '.weekly'].filter((name) => isSummaryOf('.week', name)),
+      ['.week', week],
+    );
   });
 });
 
