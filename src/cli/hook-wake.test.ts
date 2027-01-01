@@ -2368,6 +2368,16 @@ describe('hook wake-check on a full host (T8427)', () => {
     assert.equal(kindOf(await off.look()), 'off');
   });
 
+  it('stays asleep after its release when the session was stopped since: the week stop holds it', async () => {
+    const { kit, look, release } = await fullHost({ ...ON, budget: { enabled: true, weeklyLimitW: 1_000_000_000, overAction: 'warn' } });
+    await hand(kit, 'Fix the login', 'p1');
+    assert.deepEqual(await look(), HELD);
+    await release();
+    await stopTheWeek(kit);
+    assert.equal(kindOf(await look()), 'wait');
+    assert.deepEqual(await logLines(kit), []);
+  });
+
   it('spends no try of an API retry it holds', async () => {
     const { kit, look, release } = await fullHost();
     await failedTab(kit, kit.clock.now() - MINUTE, 'server_error');
