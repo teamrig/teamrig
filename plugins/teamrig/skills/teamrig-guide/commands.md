@@ -6119,6 +6119,13 @@ sessions run or still load, whatever the host holds: `open`, `hire --yes` (the h
 `restore` and the idle pass's reopen all refuse any session but the lead with `the team has 6 tabs open, at its cap of
 6 (open.headroom.maxTabs)`. The key is the person's: it sits under the owner-gated `open.headroom` block.
 
+While more than `host.cpuMaxPct` (95) of the host's CPU is used, whatever program uses it, there is no room for one more
+tab either: `no room on the host to open app-web (session web): host CPU 98% busy; nothing new starts over 95%
+(host.cpuMaxPct). Try again once it has room: teamrig pipeline shows what runs`. A restore waits for it and the idle pass
+tries again at its next run. The lead's tab opens all the same, and so does one a person opens in their own terminal,
+with a `WARN` line. Each tab let in counts as one core until a later reading shows its real load. A context refresh that
+has to open a new tab waits too, before it ends the old one.
+
 A tab that opens, the lead's too, holds the MB it was counted at for `open.headroom.loadMinutes` (5) while Claude Code
 loads, since the host's free memory shows a new tab only once it is up: every team's next `teamrig open`,
 `hire --yes` and queued step count it as taken till then, and [teamrig pipeline](#teamrig-pipeline) names it. A tab
@@ -7585,7 +7592,9 @@ or `/teamrig`), the terminal half shows beside the session instead: in tmux, a s
 in focus, not the session's, a new tab of its most recent window, the focus left where it was (`OPENED the UI in a
 new tab of this windows-terminal window`); in another terminal, which has neither to ask for, it opens a window and
 says why in a `NOTE` line. When nothing opens beside the session or in a window there, it is refused (`REFUSED the UI has nowhere to show`, exit 2) and runs no UI in place,
-since one there could never take a key; in `both` whose window opened, the window alone shows it. An `OPENED`
+since one there could never take a key; in `both` whose window opened, the window alone shows it. While more than
+`host.cpuMaxPct` (95) of the host's CPU is used, an agent's run opens no window, split or tab and is refused with the
+reading; a person's goes on with a `WARN` line. An `OPENED`
 line comes only once the UI in that window or split has started (it marks `ui/started.json` under the kit home): a
 terminal can take the window and run nothing in it, so with no UI started there within 20 s the run prints `FAILED
 <where> opened, but no UI started in it within 20 s; run teamrig ui --mode terminal in a terminal to see why` and
@@ -12134,6 +12143,9 @@ daily budget while the team has no room today and, by default, is ahead of its p
 `budget.overAction` and
 `budget.quietHours` say. The lead's helpers and a lifted session's always go. See
 [Hooks and permissions](hooks.md#the-daily-budget-warnings-and-the-helper-gate).
+It also refuses the launch while more than `host.cpuMaxPct` (95) of the host's CPU is used: do that part in the session, or
+launch the helper later. It compares one read of the CPU with the last one stored and never waits, so with none stored in
+the last minute the launch goes.
 
 Flags: none.
 

@@ -203,7 +203,9 @@ sequenceDiagram
   counted at the median running one (what it holds resident against free memory, what it committed against the
   commit charge), else `open.headroom.sessionMb` (1200 MB). Each tab opened holds that MB for
   `open.headroom.loadMinutes` (5) while it loads, so tabs opened one after another, from any team, never count the
-  same free memory. A session
+  same free memory. The host's CPU counts too: while more than `host.cpuMaxPct` (95) of it is used, no tab but the
+  lead's opens, by `open`, a restore, a hire or the idle pass, until there is room; one that a person opens goes on
+  with a `WARN` line. A session
   `teamrig close` ended goes on in its last Claude Code session, in the folder it ran in (a worktree too), when that
   is small and recent enough, else opens fresh, on its handover while its refresh is ready (a resume would never take
   it), and fresh too when its last resume ran no turn before its close; `state/session-log.jsonl` logs each close and reopen, and a reboot's
