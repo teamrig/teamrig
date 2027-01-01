@@ -9185,17 +9185,23 @@ idle it waits (`host CPU 10% idle, 25% needed (delivery.queue.heavyIdleCpuPct) b
 with `host CPU still busy: ...`). A heavy step of one of `delivery.queue.allCoreKinds` (`test`, `push`, `merge`,
 `ship`: a runner that starts a worker per core) waits while another such step shares the host, whatever the idle CPU,
 since a suite still starting its workers reads idle (`every core taken (delivery.queue.allCoreKinds) by ...`, refused
-with `every core still taken by ...`); `[]` turns that off. A small step, or a heavy one with no other heavy step beside it, waits while less than
-`delivery.queue.busyIdleCpuPct` (10) of the CPU is idle, whatever program keeps it busy (`host CPU 4% idle, 10% needed
-(delivery.queue.busyIdleCpuPct)`), for `delivery.queue.cpuWaitMinutes` (5) at most, one wait for the whole line from
-its first; then steps start anyway, with no new wait for 30 minutes; a step that takes the whole host looks only when no step shares it, and a git hook's step under its own
-step's lock never looks. `busyIdleCpuPct` 0 turns this wait off, `heavyIdleCpuPct` 0 both CPU checks.
+with `every core still taken by ...`); `[]` turns that off. `heavyIdleCpuPct` 0 turns this check off.
+
+No step starts, small, heavy, whole host or `--light`, while more than `host.cpuMaxPct` (95) of the host's CPU is used,
+whatever program uses it. It waits in its line (`host CPU 98% busy; nothing new starts over 95% (host.cpuMaxPct)`), the
+most urgent first, for as long as the host is full: this wait never counts toward `delivery.queue.waitMinutes`. Starts
+go by what the host really does: one is counted by the cores it is expected to use until a reading shows it, so an idle
+host takes several at once, a nearly full one takes one at a time, and no reading lets in two heavy steps. A step that
+takes the whole host asks once the steps sharing it ended. A step under its own step's lock (a git hook's checks) and
+one taking back its share were let in already and never wait for it. `host.cpuMaxPct` 100 turns it off.
+
 A step of any kind let in while less than `heavyIdleCpuPct` of the CPU was idle is fitted to the idle cores: its
 processes get `TEAMRIG_CPU_WORKERS`, how many to run at once (the host's cores times the idle share, 1 at least), for a
 test runner or build that starts a worker per core to read; teamrig limits nothing itself. As fewer workers take longer,
 its time limit is stretched by cores / workers, 3 times at most, as far as its lock's time left allows and never under
 the usual limit. It prints `few cores are idle: TEAMRIG_CPU_WORKERS=2 asks it to run that many processes at once`. On an
-idler host the variable is unset, also when the shell that queued the step had it. `heavyIdleCpuPct` 0 turns the fit off.
+idler host the variable is unset, also when the shell that queued the step had it. `heavyIdleCpuPct` 0 or `host.cpuMaxPct`
+100 turns the fit off.
 With `serial`, or with `--exclusive`, it
 takes the lock instead and holds it while it waits for every step sharing the host to end, so a step that must run
 alone still does, and no new share is let in meanwhile; a merge and a deploy always take the whole host this way. It
@@ -9469,7 +9475,7 @@ Flags:
   host without the flag, as `teamrig merge` does, so a gate that moves a main branch never runs timed beside another
   heavy step, and refuses `--small` (exit 64). A `--kind push` step (a `git push` in the command names it) takes
   the whole host too, as its pre-push hook's gate runs inside it, unless `--small` (a push with no heavy hook).
-- `--light`: start at once holding nothing, as if the step had run `teamrig step-away` at its start, for a merge
+- `--light`: start holding nothing, once the host's CPU has room, as if the step had run `teamrig step-away` at its start, for a merge
   that mostly waits on remote checks: its command runs `teamrig step-back` before any local work (a rebase, a push
   gate), which takes the whole host in its turn, and `teamrig step-away` after it. The cutoff, a pipeline freeze and
   `--after` still hold it. With `--small`, `--exclusive` or `--pre-push`, refused (exit 64).
