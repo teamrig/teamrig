@@ -580,7 +580,8 @@ export interface ThreadCommentsRead {
 /**
  * The comments the same read printed, each with its text held as outside text, and the count GitHub listed, before a
  * comment lacking its time is left out: a full page shows by that count. No comment names an editor, as REST names
- * none: on GitHub only its author or someone with write access can change it. Undefined when gh printed no list.
+ * none: on GitHub only its author or someone with write access can change it. `editedAt` is REST's `updated_at`, left
+ * out when that is no time. Undefined when gh printed no list.
  */
 export function threadCommentsIn(stdout: string): ThreadCommentsRead | undefined {
   const items = commentItems(stdout);
@@ -589,7 +590,11 @@ export function threadCommentsIn(stdout: string): ThreadCommentsRead | undefined
   }
   const comments = items.flatMap((item): ThreadComment[] => {
     const facts = isRecord(item) ? commentFacts(item) : undefined;
-    return !isRecord(item) || facts === undefined ? [] : [{ ...facts, body: outsideText(stringField(item, 'body') ?? '') }];
+    if (!isRecord(item) || facts === undefined) {
+      return [];
+    }
+    const editedAt = timeField(item, 'updated_at');
+    return [{ ...facts, body: outsideText(stringField(item, 'body') ?? ''), ...(editedAt === undefined ? {} : { editedAt }) }];
   });
   return { comments, listed: items.length };
 }

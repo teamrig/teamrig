@@ -723,8 +723,8 @@ describe('GitHubIssueHost', () => {
     assertSameHeld(await host.commentReads.threadComments(TARGET), {
       kind: 'read',
       comments: [
-        { at: '2030-01-01T09:00:00Z', login: 'ada', authorAssociation: 'NONE', authorKind: 'User', body: outsideText('It fails here too') },
-        { at: '2030-01-01T11:00:00Z', login: 'maintainer', authorAssociation: 'MEMBER', authorKind: 'User', body: outsideText('Thanks.') },
+        { at: '2030-01-01T09:00:00Z', login: 'ada', authorAssociation: 'NONE', authorKind: 'User', body: outsideText('It fails here too'), editedAt: '2030-01-01T09:00:00Z' },
+        { at: '2030-01-01T11:00:00Z', login: 'maintainer', authorAssociation: 'MEMBER', authorKind: 'User', body: outsideText('Thanks.'), editedAt: '2030-01-01T11:00:00Z' },
       ],
       more: false,
     });

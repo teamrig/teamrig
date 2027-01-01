@@ -1605,6 +1605,7 @@ function restCommentOfNode(comment: JsonRecord): JsonRecord {
   const author = recordField(comment, 'author');
   return {
     created_at: comment['createdAt'] ?? null,
+    updated_at: comment['updatedAt'] ?? comment['createdAt'] ?? null,
     author_association: comment['authorAssociation'] ?? null,
     user: author === undefined ? null : { login: author['login'] ?? null, type: author['__typename'] ?? null },
     body: comment['body'] ?? '',

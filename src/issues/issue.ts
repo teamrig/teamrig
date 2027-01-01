@@ -53,6 +53,8 @@ export interface ThreadComment extends IssueComment {
   readonly body: OutsideText;
   /** Who last changed the text, given only when that is not its author: a reader weighs the text by both ties. */
   readonly editor?: IssueComment;
+  /** When the text last changed, its posting time when it never did; left out by a tracker that does not tell. */
+  readonly editedAt?: string;
 }
 
 /**
