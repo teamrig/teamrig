@@ -342,6 +342,29 @@ test('mainMovedPast fetches main and names its tip only when the branch does not
   assert.equal(mainMovedPast(sceneDeps({ mergeBase: TIP }).deps.git, 'main'), null);
 });
 
+test('mainMovedPast and syncToMain read main again when another worktree moved its ref under their fetch (#782)', () => {
+  const raced = (): ReturnType<typeof sceneDeps> => {
+    let failed = false;
+    return sceneDeps({
+      mergeBase: TIP,
+      answers: {
+        'fetch --quiet origin main': () => {
+          if (failed) return '';
+          failed = true;
+          throw new Error("Command failed: git fetch --quiet origin main\nerror: cannot lock ref 'refs/remotes/origin/main': is at 1111111 but expected 2222222");
+        },
+      },
+    });
+  };
+  const read = ['fetch --quiet origin main', 'fetch --quiet origin main', 'rev-parse refs/remotes/origin/main', `merge-base HEAD ${TIP}`];
+  const past = raced();
+  assert.equal(mainMovedPast(past.deps.git, 'main'), null);
+  assert.deepEqual(past.calls, read);
+  const synced = raced();
+  assert.deepEqual(syncToMain(synced.deps, OPTIONS), { kind: 'current', sets: '0.88.1' });
+  assert.deepEqual(synced.calls, read);
+});
+
 test('needs at least one version file', () => {
   const { deps } = sceneDeps({});
   assert.throws(() => syncToMain(deps, { ...OPTIONS, files: [] }), /needs at least one version file/);

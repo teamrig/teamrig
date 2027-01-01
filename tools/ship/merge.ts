@@ -17,6 +17,7 @@ import { type ClearMerge, type ClearTaskMerge, type ShipWrites, approvedRebase, 
 import { shippedHostGlobs } from './host-globs.ts';
 import { buildScriptOf, buildSteps } from './build-steps.ts';
 import { type CatchUp, type CatchUpRequest, catchUp } from './catch-up.ts';
+import { fetchRefs } from './fetch-refs.ts';
 import { type CheckOutcome, type ChecksRead, type Gh, type JobsMemo, type RequiredChecks, type Verdict, GITHUB_REFUSAL, ghWithToken, heldRunsOf, readChecks, rerunFailedJobs, verdictOf } from './github.ts';
 import { type Credential, SHIP_TOKEN_TARGET, readCredential, windowsPowerShell } from './keychain.ts';
 import { type MergeOutcome, type PullRequest, commentOnPull, findOpenPull, openPull, rebaseMerge } from './pulls.ts';
@@ -549,23 +550,11 @@ function flakesNoted(gh: Gh, repo: string, pull: number, names: readonly string[
   }
 }
 
-/** git's refusal of a fetch whose remote ref another fetch of the same repo (another worktree) moved under it. */
-const REF_RACE = /incorrect old value provided|cannot lock ref/i;
-
 /** main on origin through git in the repo dir. */
 export function mainBranchOf(git: MergeDeps['git'], main: string): MainBranch {
-  const fetchMain = (): void => {
-    try {
-      git('fetch', '--quiet', 'origin', main);
-    } catch (error) {
-      // The other fetch already moved the ref, so one more fetch reads it (#1452); any other failure stands.
-      if (!REF_RACE.test(messageOf(error))) throw error;
-      git('fetch', '--quiet', 'origin', main);
-    }
-  };
   return {
     tip: () => {
-      fetchMain();
+      fetchRefs(git, 'origin', main);
       return git('rev-parse', `refs/remotes/origin/${main}`);
     },
     contains: (sha, ancestor) => git('merge-base', sha, ancestor) === ancestor,
@@ -1232,7 +1221,7 @@ interface MergeHead {
 function changeHead(args: MergeArgs, deps: MergeDeps, profile: RepoProfile): MergeHead {
   const head = args.head ?? checkedOutBranch(deps.git);
   if (head === profile.main) throw new Error(`${head} is the branch merged into: ship a change branch`);
-  deps.git('fetch', '--quiet', 'origin', head, profile.main);
+  fetchRefs(deps.git, 'origin', head, profile.main);
   const local = deps.git('rev-parse', `refs/heads/${head}`);
   const pushed = deps.git('rev-parse', `refs/remotes/origin/${head}`);
   const sha = local === pushed ? local : resumedFromPushed(head, local, pushed, deps);
@@ -1269,7 +1258,7 @@ function resumedFromPushed(head: string, local: string, pushed: string, deps: Me
 function releaseHead(deps: MergeDeps, profile: RepoProfile, repo: string): MergeHead {
   const release = profile.release;
   if (release === null) throw new Error(`${repo} lists no release pull request in repos.json: name its "release" head and changelog`);
-  deps.git('fetch', '--quiet', 'origin', release.head, profile.main);
+  fetchRefs(deps.git, 'origin', release.head, profile.main);
   const sha = deps.git('rev-parse', `refs/remotes/origin/${release.head}`);
   return { head: release.head, sha, opens: false, refusal: deps.releaseRefusal(profile, release, sha) };
 }

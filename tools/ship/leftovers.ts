@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { fetchRefs } from './fetch-refs.ts';
 import { type Gh, ghWithToken } from './github.ts';
 import { arrayOf, isRecord, numberAt, recordAt, stringAt } from './json.ts';
 import { type Credential, SHIP_TOKEN_TARGET, readCredential, windowsPowerShell } from './keychain.ts';
@@ -74,7 +75,7 @@ export function taskOf(branch: string): string | null {
 
 /** Every branch on origin but main, with its sha and its work commits counted against main; fetches and prunes first. */
 export function readStates(git: Git, main: string, regenerated: readonly string[]): BranchState[] {
-  git('fetch', '--quiet', '--prune', 'origin');
+  fetchRefs(git, '--prune', 'origin');
   const refs = git('for-each-ref', '--format=%(refname:lstrip=3) %(objectname)', 'refs/remotes/origin/')
     .split('\n')
     .map(line => line.trim().split(' '))
