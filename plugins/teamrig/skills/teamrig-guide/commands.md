@@ -2470,6 +2470,16 @@ and its lines and flags follow. A comment someone else changed since counts as t
 the team. A tracker that cannot read comments fails before anything is read. Exit 1 when the item is missing or a read
 failed, 2 when refused, else 0.
 
+While `outsideText.hold` is on, its default, an outsider's comment or change request is held when it hides characters
+or offers a repository, a package or a download run as it arrives. One `HELD` line then stands for its flags and names
+their kinds alone, and a change request's title and body are held together. Most sessions see no more than that line.
+The session that answers outsiders (`github.watcher`, else the holder of a service role with `issue close`, else the
+lead) and the one `roles.securityReviewer` names in this team see the text too, each line that offers something to
+open, install or run left out. An issue's own title and body are never held: they print with their flags. Two limits:
+the view follows the session the caller says it is, so it keeps a text from a session that reads in good faith, not
+from one that gives another's name; and a package named in plain words, spelled in another way than its install line
+spells it, can stay in the text.
+
 Flags:
 
 - `--comments`: read the thread's comments too.

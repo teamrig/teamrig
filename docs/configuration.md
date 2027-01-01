@@ -369,7 +369,7 @@ What happens to a text written by someone outside the team, a comment, a review 
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `hold` | boolean | `true` | Keeps an outside text from the sessions while it hides characters, or names a repository or a package the team does not know or a download piped into a shell: each session sees one line saying the text is held, and only the intake role and roles.securityReviewer read it, its links and package names left out, until a maintainer clears it. Any other flag is only shown beside the text. false shows every outside text with its flags; turning it off is the owner's call. |
+| `hold` | boolean | `true` | Keeps an outside text from the sessions while it hides characters, or names a repository or a package the team does not know or a download piped into a shell: each session sees one line saying the text is held, and only the session github.watcher names (unset, the one that answers outsiders in its place) and roles.securityReviewer read it, each line that offers something to open, install or run left out, until a maintainer clears it. Any other flag is only shown beside the text. false shows every outside text with its flags; turning it off is the owner's call. |
 
 ## `secretGuard`
 
