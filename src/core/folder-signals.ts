@@ -1,4 +1,4 @@
-import { watch, type FSWatcher } from 'node:fs';
+import { watch } from 'node:fs';
 import { dirname } from 'node:path';
 import { errorCode } from './guards.ts';
 
