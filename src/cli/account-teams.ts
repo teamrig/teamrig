@@ -6,6 +6,7 @@ import { budgetSplitOf, type BudgetSplit, type TeamsOnAccount } from '../budget/
 import { pausableOf } from '../budget/pause.ts';
 import { snapshotDirOf, weekUseAt, type WeekUse } from '../budget/snapshot.ts';
 import type { TeamWeekPaths } from '../budget/team-week.ts';
+import { usagePoolsOf, type PoolTeam, type UsagePools } from '../budget/usage-pool.ts';
 import type { WorkByPriority } from '../budget/work.ts';
 import type { BudgetConfig, KitConfig } from '../config/types.ts';
 import type { Files } from '../core/files.ts';
@@ -13,7 +14,7 @@ import type { TeamPaths } from '../core/home.ts';
 import { PlainLogFile } from '../core/log-file.ts';
 import { indexMarks } from '../inbox/marks.ts';
 import { JsonlMarkLog } from '../inbox/store.ts';
-import { hostHomeIfKnown } from './host.ts';
+import { hostHomeIfKnown, hostIdOf } from './host.ts';
 import type { CliRuntime } from './runtime.ts';
 import { askSourcesIn } from './tree-asks.ts';
 import { loadTree, type KitTree } from './tree.ts';
@@ -40,17 +41,29 @@ function loginFolderOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform' | '
   return hostHomeIfKnown(runtime) ?? runtime.userHome;
 }
 
+/** The accounts of the kit home's teams, and the usage pools the asking one may count readings of (`usagePoolsOf`). */
+export interface KitHomeUsage extends KitHomeAccounts {
+  readonly pools: UsagePools;
+}
+
 /**
  * The asking team's Claude account and each team's of the kit home (`accountsOf`), read-only: each team's from its config
  * and the config dir its sessions last started in (budget/config-dir.ts), the asking team's from the one this process
- * runs in (`loginFolderOf`), so two logins with no `budget.account` read as two accounts, and teams on one login as one.
+ * runs in (`loginFolderOf`), so two logins with no `budget.account` read as two accounts, and teams on one login as one. With them the usage pools
+ * it may count, from the same facts.
  */
-export async function kitHomeAccountsOf(runtime: CliRuntime, teams: KitTree['teams'], asker: AccountAsker): Promise<KitHomeAccounts> {
+export async function kitHomeAccountsOf(runtime: CliRuntime, teams: KitTree['teams'], asker: AccountAsker): Promise<KitHomeUsage> {
   const facts = new Map<string, TeamAccountFacts>();
   for (const [team, { kit, config }] of teams) {
     facts.set(team, { account: config.budget.account, configDir: await readConfigDir(runtime.files, kit.paths.configDirRecord) });
   }
-  return accountsOf({ team: asker.team, account: asker.budget.account }, facts, loginFolderOf(runtime));
+  const loginFolder = loginFolderOf(runtime);
+  const { account, accounts } = accountsOf({ team: asker.team, account: asker.budget.account }, facts, loginFolder);
+  const poolTeams = new Map<string, PoolTeam>();
+  for (const [team, { kit, config }] of teams) {
+    poolTeams.set(team, { account: accounts.get(team) ?? account, loginFolder: facts.get(team)?.configDir, snapshotDir: snapshotDirOf(config.budget, kit.paths) });
+  }
+  return { account, accounts, pools: usagePoolsOf({ team: asker.team, host: hostIdOf(runtime), loginFolder, account }, poolTeams) };
 }
 
 /**
@@ -115,6 +128,8 @@ export interface AccountPeer {
 export interface AccountWeek {
   /** The asking team's Claude account (`kitHomeAccountsOf`). */
   readonly account: string;
+  /** The usage pools whose readings count for the asking team (`kitHomeAccountsOf`). */
+  readonly pools: UsagePools;
   /** The newest status line reading's use at `now` (`weekUseOnAccount`); undefined with none this week. */
   readonly statusUse: WeekUse | undefined;
   /**
@@ -144,7 +159,7 @@ export async function accountWeekOn(
 ): Promise<AccountWeek> {
   const { tree, teams } = await loadTree(runtime);
   const accounts = await kitHomeAccountsOf(runtime, teams, { team: paths.team, budget });
-  const { account } = accounts;
+  const { account, pools } = accounts;
   const statusUse = await statusUseOf(runtime, teams, budget, paths, { ...accounts, now });
   const accountOfTeam = (team: string): string | undefined => accounts.accounts.get(team);
   const holder = accountHolderOf(tree, paths.team, account, accountOfTeam);
@@ -152,7 +167,7 @@ export async function accountWeekOn(
   const peers = [...teams]
     .filter(([team, loaded]) => keepsHere(team) && loaded.config.budget.enabled)
     .map(([team, loaded]) => ({ team, usage: loaded.kit.paths.usage, ids: loaded.roster.ids, inboxMarks: loaded.kit.paths.inboxMarks }));
-  return { account, statusUse, paths: teams.get(holder)?.kit.paths ?? paths, keeper: holder, peers };
+  return { account, pools, statusUse, paths: teams.get(holder)?.kit.paths ?? paths, keeper: holder, peers };
 }
 
 /** Each peer's session ids with the session of it each Claude Code session last read its inbox as, read-only. */
@@ -170,7 +185,7 @@ async function statusUseOf(
   teams: KitTree['teams'],
   budget: Pick<BudgetConfig, 'statusSnapshotDir'>,
   paths: Pick<TeamPaths, 'home' | 'kitHome'>,
-  scope: Pick<AccountScope, 'account' | 'accounts' | 'now'>,
+  scope: KitHomeUsage & Pick<AccountScope, 'now'>,
 ): Promise<WeekUse | undefined> {
   const fold = await accountWeekOf(runtime.files, teams, snapshotDirOf(budget, paths), scope);
   return weekUseAt(fold, scope.now);

@@ -14,6 +14,7 @@ import {
   type FiveHourFold,
 } from './five-hour-summary.ts';
 import type { RateWindow, StatusSnapshot } from './snapshot.ts';
+import { summaryFileOf, usagePoolOf, type UsagePool, type UsagePools } from './usage-pool.ts';
 
 const DIR = '/live';
 const SUMMARY = `${DIR}/${FIVE_HOUR_SUMMARY_FILE}`;
@@ -22,6 +23,21 @@ const NEXT_RESETS_AT = Date.parse('2030-01-08T18:00:00.000Z');
 const FIRST = '2030-01-08T08:10:00.000Z';
 const SECOND = '2030-01-08T08:20:00.000Z';
 const THIRD = '2030-01-08T08:30:00.000Z';
+
+const HOST = 'claude-code';
+const HOME_LOGIN = usagePoolOf(HOST, '/u/.claude');
+const WORK_LOGIN = usagePoolOf(HOST, '/u/.claude-work');
+
+/** What a reader on `logins` may count; another account's teams write their snapshots in `mixedFolders`. */
+function poolsOf(logins: readonly UsagePool[], ...mixedFolders: readonly string[]): UsagePools {
+  return { host: HOST, logins: new Set(logins.map((pool) => pool.login)), mixedFolders: new Set(mixedFolders) };
+}
+
+const HOME = poolsOf([HOME_LOGIN]);
+
+function summaryOf(pool: UsagePool): string {
+  return `${DIR}/${summaryFileOf(FIVE_HOUR_SUMMARY_FILE, pool)}`;
+}
 
 function snapshotOf(fiveHour: RateWindow | null, since: string | null, ts = THIRD): StatusSnapshot {
   return {
@@ -33,7 +49,7 @@ function snapshotOf(fiveHour: RateWindow | null, since: string | null, ts = THIR
     effort: null,
     hostVersion: null,
     pool: null,
-    rateLimits: { fiveHour,sevenDay: { usedPct: 10, resetsAt: Date.parse('2030-01-14T01:00:00.000Z') } },
+    rateLimits: { fiveHour, sevenDay: { usedPct: 10, resetsAt: Date.parse('2030-01-14T01:00:00.000Z') } },
     rateLimitsSince: since,
     rateLimitsAfter: null,
     costUsd: null,
@@ -56,7 +72,7 @@ async function folded(...snapshots: readonly StatusSnapshot[]): Promise<FiveHour
   for (const snapshot of snapshots) {
     await foldIntoFiveHourSummary(files, DIR, snapshot);
   }
-  return readFolderFiveHour(files, DIR, Date.parse(FIRST));
+  return readFolderFiveHour(files, DIR, Date.parse(FIRST), HOME);
 }
 
 /** A folder whose reads and writes are counted, to see what a status line run costs. */
@@ -153,7 +169,7 @@ describe('foldIntoFiveHourSummary', () => {
   it('starts again from the reading when the summary is damaged', async () => {
     const files = new MemoryFiles({ [SUMMARY]: 'not json' });
     assert.equal(await foldIntoFiveHourSummary(files, DIR, reading(19, FIRST)), true);
-    assert.deepEqual(await readFolderFiveHour(files, DIR, Date.parse(FIRST)), foldOf(19, FIRST, 19, FIRST));
+    assert.deepEqual(await readFolderFiveHour(files, DIR, Date.parse(FIRST), HOME), foldOf(19, FIRST, 19, FIRST));
   });
 
   it('refuses a summary a newer teamrig wrote, and leaves it', async () => {
@@ -166,16 +182,39 @@ describe('foldIntoFiveHourSummary', () => {
 
 describe('readFolderFiveHour', () => {
   it('reads as no window when the folder has no summary, as for an account with none', async () => {
-    assert.equal(await readFolderFiveHour(new MemoryFiles({}), DIR, Date.parse(FIRST)), undefined);
+    assert.equal(await readFolderFiveHour(new MemoryFiles({}), DIR, Date.parse(FIRST), HOME), undefined);
   });
 
   it('reads as no window when the summary is damaged', async () => {
-    assert.equal(await readFolderFiveHour(new MemoryFiles({ [SUMMARY]: 'not json' }), DIR, Date.parse(FIRST)), undefined);
+    assert.equal(await readFolderFiveHour(new MemoryFiles({ [SUMMARY]: 'not json' }), DIR, Date.parse(FIRST), HOME), undefined);
   });
 
   it('reads the window until it resets, then as none', async () => {
     const files = new MemoryFiles({ [SUMMARY]: formatFiveHourSummary(foldOf(30, SECOND, 19, FIRST)) });
-    assert.deepEqual(await readFolderFiveHour(files, DIR, RESETS_AT - 1), foldOf(30, SECOND, 19, FIRST));
-    assert.equal(await readFolderFiveHour(files, DIR, RESETS_AT), undefined);
+    assert.deepEqual(await readFolderFiveHour(files, DIR, RESETS_AT - 1, HOME), foldOf(30, SECOND, 19, FIRST));
+    assert.equal(await readFolderFiveHour(files, DIR, RESETS_AT, HOME), undefined);
+  });
+
+  describe('of two logins in one folder (T7791)', () => {
+    const AT = Date.parse(THIRD);
+    const home = foldOf(10, SECOND, 5, FIRST);
+    const work = foldOf(70, SECOND, 60, FIRST, NEXT_RESETS_AT);
+    const twoLogins = (): MemoryFiles => new MemoryFiles({ [summaryOf(HOME_LOGIN)]: formatFiveHourSummary(home), [summaryOf(WORK_LOGIN)]: formatFiveHourSummary(work) });
+
+    it('reads each login its own window', async () => {
+      assert.deepEqual(await readFolderFiveHour(twoLogins(), DIR, AT, HOME), home);
+      assert.deepEqual(await readFolderFiveHour(twoLogins(), DIR, AT, poolsOf([WORK_LOGIN])), work);
+    });
+
+    it('takes the window that resets later of two logins on one account', async () => {
+      assert.deepEqual(await readFolderFiveHour(twoLogins(), DIR, AT, poolsOf([HOME_LOGIN, WORK_LOGIN])), work);
+    });
+
+    it('leaves out a window that names no login when it may be of another account', async () => {
+      const beside = new MemoryFiles({ [SUMMARY]: formatFiveHourSummary(home), [summaryOf(WORK_LOGIN)]: formatFiveHourSummary(work) });
+      assert.equal(await readFolderFiveHour(beside, DIR, AT, HOME), undefined);
+      const shared = new MemoryFiles({ [SUMMARY]: formatFiveHourSummary(home) });
+      assert.equal(await readFolderFiveHour(shared, DIR, AT, poolsOf([HOME_LOGIN], DIR)), undefined);
+    });
   });
 });

@@ -7,6 +7,7 @@ import { LiftLog, type Lift } from './lift.ts';
 import { budgetSplitOf, type BudgetSplit } from './parts.ts';
 import { pausableOf } from './pause.ts';
 import { mergeWeekFolds, snapshotDirOf, type WeekFold } from './snapshot.ts';
+import type { UsagePools } from './usage-pool.ts';
 import { readFolderWeek } from './week-summary.ts';
 import { cachedWork, type AskSources } from './work.ts';
 
@@ -131,7 +132,7 @@ const NO_READING: WeekFold = { best: undefined, followedBy: undefined };
 /**
  * The status line readings of the week on the asking team's account, folded, read-only: its own folder's (`own`),
  * then each other team's on the account in the order of `teams`, each folder once, through its week summary when it
- * keeps one (`readFolderWeek`). A team's tabs write only its own folder, so a team whose tabs are idle would show an
+ * keeps one (`readFolderWeek`), of the usage pools the team may count alone. A team's tabs write only its own folder, so a team whose tabs are idle would show an
  * old week %; the merged fold takes the newest reading among them all. Another team's folder that cannot be read
  * gives no reading, so it never stops this team's budget.
  */
@@ -139,23 +140,23 @@ export async function accountWeekOf(
   files: Pick<Files, 'list' | 'read'>,
   teams: ReadonlyMap<string, SnapshotDirSource>,
   own: string,
-  scope: Pick<AccountScope, 'account' | 'accounts' | 'now'>,
+  scope: Pick<AccountScope, 'account' | 'accounts' | 'now'> & { readonly pools: UsagePools },
 ): Promise<WeekFold> {
-  let fold = await readFolderWeek(files, own, scope.now);
+  let fold = await readFolderWeek(files, own, scope.now, scope.pools);
   const read = new Set([own]);
   for (const [team, { kit, config }] of teams) {
     const dir = snapshotDirOf(config.budget, kit.paths);
     if (!read.has(dir) && scope.accounts.get(team) === scope.account) {
       read.add(dir);
-      fold = mergeWeekFolds(fold, await othersWeek(files, dir, scope.now));
+      fold = mergeWeekFolds(fold, await othersWeek(files, dir, scope.now, scope.pools));
     }
   }
   return fold;
 }
 
-async function othersWeek(files: Pick<Files, 'list' | 'read'>, dir: string, now: number): Promise<WeekFold> {
+async function othersWeek(files: Pick<Files, 'list' | 'read'>, dir: string, now: number, pools: UsagePools): Promise<WeekFold> {
   try {
-    return await readFolderWeek(files, dir, now);
+    return await readFolderWeek(files, dir, now, pools);
   } catch {
     return NO_READING;
   }

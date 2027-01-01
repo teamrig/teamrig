@@ -91,7 +91,7 @@ export function budgetSource(scope: ReadScope): DocumentSource {
       const tasks = [...ownCount.tasks];
       const classes = classRowsOf({ states, tasks, focus: priorities, todayFrom: week.todayFrom, weekFrom: week.window?.start, now });
       const held = week.window === undefined || week.wPerPct === undefined ? new Set<string>() : spentClassesOf({ states, tasks, focus: priorities, weekFrom: week.window.start, wPerPct: week.wPerPct, now });
-      const fold = await readFolderFiveHour(runtime.files, snapshotDirOf(budget, kit.paths), now);
+      const fold = await readFolderFiveHour(runtime.files, snapshotDirOf(budget, kit.paths), now, onAccount.pools);
       const forecast = fold === undefined ? undefined : fiveHourForecast(fold);
       const fiveHour: FiveHourInput | undefined = fold === undefined ? undefined : { fold, forecast, warn: fiveHourWarns(fold, forecast, budget) };
       return { body: budgetBody({ ...off, enabled: true, week: weekInputOf(week, budget.targetPct), classes, held, fiveHour }), problems: own === undefined ? [...problems, ...ownCount.problems] : problems };

@@ -55,6 +55,7 @@ import { readFolderFiveHour } from '../../budget/five-hour-summary.ts';
 import { CURSOR_DAYS_KEPT, DAYS_KEPT, EMPTY_USAGE, MemoryUsageStore, sumUsage, UsageStore, type UsageState } from '../../budget/store.ts';
 import { attributedW, taskUseOf } from '../../budget/task-use.ts';
 import { teamWeekOf, type TeamWeekPaths } from '../../budget/team-week.ts';
+import type { UsagePools } from '../../budget/usage-pool.ts';
 import { readWeek, wSince, type WeekReading } from '../../budget/week.ts';
 import { NO_WORK, queuedWork, readTasks, readTreeAsks, readWork, type WorkByPriority } from '../../budget/work.ts';
 import { JsonlMarkLog } from '../../inbox/store.ts';
@@ -104,6 +105,8 @@ interface Reading {
   readonly week: WeekReading;
   /** The account's week files the week was read in (`accountWeekOn`); a recount reads none, and names the team's own. */
   readonly weekPaths: TeamWeekPaths;
+  /** The usage pools whose five-hour window is the account's (`accountWeekOn`); a recount shows no window. */
+  readonly pools: UsagePools | undefined;
   readonly lifts: readonly Lift[];
   readonly bursts: readonly BurstRecord[];
   /** The leaders' cuts, as the Stop hook reads them (src/cli/commands/hook-budget.ts); a recount reads none. */
@@ -163,7 +166,7 @@ async function readBudget(runtime: CliRuntime, kit: Kit, config: KitConfig, rost
   const lifts = recount ? [] : (await new LiftLog(files, kit.paths.lifts).read()).lifts;
   const bursts = recount ? [] : (await new BurstLog(files, kit.paths.bursts).read()).records;
   const cuts = recount ? [] : (await new CutLog(files, kit.paths.cuts).read()).cuts;
-  return { now, measured, week, weekPaths: account?.paths ?? kit.paths, lifts, bursts, cuts, peerUsage };
+  return { now, measured, week, weekPaths: account?.paths ?? kit.paths, pools: account?.pools, lifts, bursts, cuts, peerUsage };
 }
 
 /** The week now and each team session's usage, measured up to now as `budget` measures them. */
@@ -375,7 +378,7 @@ export async function budget(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     // The team's sessions alone, so the rows add up to the team's row of the table above them.
     const classes = tasks === undefined ? undefined : classRowsOf({ states: [...measured.bySession.values()], tasks, focus: config.priorities, todayFrom: week.todayFrom, weekFrom: week.window?.start, now });
     if (recountDay === undefined) {
-      const fiveHour = await readFolderFiveHour(runtime.files, snapshotDirOf(config.budget, kit.paths), now);
+      const fiveHour = reading.pools === undefined ? undefined : await readFolderFiveHour(runtime.files, snapshotDirOf(config.budget, kit.paths), now, reading.pools);
       const peers = reading.peerUsage.map((peer) => peerToday(peer, reading, split, others));
       lines = [
         // A rush first: while it runs every hold the lines below report is report only (`openKit`'s overlay).

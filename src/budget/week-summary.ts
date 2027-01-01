@@ -3,6 +3,7 @@ import type { Files } from '../core/files.ts';
 import { isRecord, numberField } from '../core/guards.ts';
 import { parseObject, recordVersion, VERSION_FIELD, writableObject } from '../core/jsonl.ts';
 import { mergeWeekFolds, readSnapshots, weekFoldOf, type StatusSnapshot, type WeekFold, type WeekUse } from './snapshot.ts';
+import { countedPoolsIn, isSamePool, summaryFileOf, type UsagePool, type UsagePools } from './usage-pool.ts';
 
 /**
  * The week summary: a snapshot folder's readings of the week folded into one (`weekFoldOf`), kept beside them as
@@ -80,15 +81,32 @@ export function parseWeekSummary(text: string): WeekFold | undefined {
   return { best: best ?? undefined, followedBy: followedBy ?? undefined };
 }
 
+/** The fold of one pool's snapshots in the folder, null for the ones that name none. */
+async function poolSnapshotsFold(files: Pick<Files, 'list' | 'read'>, dir: string, pool: UsagePool | null, now: number): Promise<WeekFold> {
+  const snapshots = await readSnapshots(files, dir);
+  return weekFoldOf(snapshots.filter((snapshot) => isSamePool(snapshot.pool, pool)), now);
+}
+
 /**
- * The folder's readings of the week, folded: its summary when it holds a sound one, else every snapshot in it
- * (`weekFoldOf` at `now`), as for a folder only another make of status line writes, or one no `teamrig statusline`
- * has written to since it began to keep the summary.
+ * The folder's readings of the week that count for `pools` (`countedPoolsIn`), folded: each such pool's summary, a
+ * damaged one read again from that pool's snapshots. With no summary of them there, the snapshots that name no pool
+ * are read (`weekFoldOf` at `now`) when they count, as for a folder only another make of status line writes; a pool
+ * always has its summary once it has a snapshot, so a login with none gives no reading.
  */
-export async function readFolderWeek(files: Pick<Files, 'list' | 'read'>, dir: string, now: number): Promise<WeekFold> {
-  const text = await files.read(join(dir, WEEK_SUMMARY_FILE));
-  const kept = text === undefined ? undefined : parseWeekSummary(text);
-  return kept ?? weekFoldOf(await readSnapshots(files, dir), now);
+export async function readFolderWeek(files: Pick<Files, 'list' | 'read'>, dir: string, now: number, pools: UsagePools): Promise<WeekFold> {
+  const names = await files.list(dir);
+  const counted = countedPoolsIn(pools, dir, names);
+  const kept = counted.filter((pool) => names.includes(summaryFileOf(WEEK_SUMMARY_FILE, pool)));
+  if (kept.length === 0 && counted.includes(null)) {
+    return poolSnapshotsFold(files, dir, null, now);
+  }
+  let fold: WeekFold = { best: undefined, followedBy: undefined };
+  for (const pool of kept) {
+    const text = await files.read(join(dir, summaryFileOf(WEEK_SUMMARY_FILE, pool)));
+    const summary = text === undefined ? undefined : parseWeekSummary(text);
+    fold = mergeWeekFolds(fold, summary ?? (await poolSnapshotsFold(files, dir, pool, now)));
+  }
+  return fold;
 }
 
 /**
