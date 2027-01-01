@@ -34,7 +34,7 @@ import { afterRunOf, afterRunRefusal, refuseUnknownRun } from './queue-after-run
 import { DISPATCH_SWITCH, dispatch, type DetachedRunners } from './queue-dispatch.ts';
 import { teamLineLeaver } from './queue-line-leaver.ts';
 import { teamLineSampler } from './queue-line-sampler.ts';
-import { stepGuardRefusal } from './queue-step-guards.ts';
+import { stepGuardRefusal, stepGuardRefusalNow } from './queue-step-guards.ts';
 import { ENV, type Env } from '../../core/home.ts';
 import type { TimeZone } from '../../core/zone.ts';
 import { BLOCKER_PRIORITY_ID, TASK_ID } from '../../register/model.ts';
@@ -926,6 +926,14 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       await refuseAdopted(reporting);
       if (start.refusal !== undefined) {
         return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: start.refusal });
+      }
+      // The wait may have been long: what was checked before it is checked again, right before the step runs (T8427).
+      if (waitedMs > 0) {
+        await refuseStaleInstall(runtime, request.kind, folder, say);
+        const nowGuarded = detachedId === undefined ? undefined : await stepGuardRefusalNow(runtime, kit, words);
+        if (nowGuarded !== undefined) {
+          return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: `a teamrig guard refused its line: ${nowGuarded}` });
+        }
       }
       const sharing = sharingText(need.reserveMb, taking);
       if (sharing !== undefined) {
