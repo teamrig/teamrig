@@ -10,7 +10,7 @@ import type { Lift } from './lift.ts';
 import { DailyProfile } from './active-time.ts';
 import { readPace, weekWindow, type PaceBudget, type TeamDay } from './pace.ts';
 import { isHeld, isPastDailyBudget, quietSpanOf, sessionQuietSpan, weekStopOf, type BudgetFacts, type BudgetLeader } from './holds.ts';
-import { emptyWarnState, helperGate, levelOf, promptWarning, stopWarning, type WarnBudget, type WarnState } from './warn.ts';
+import { afterFreshStart, emptyWarnState, helperGate, levelOf, promptWarning, stopWarning, type WarnBudget, type WarnState } from './warn.ts';
 
 const RESET = Date.parse('2026-10-21T01:00:00Z');
 const WINDOW = weekWindow(RESET, 1);
@@ -641,5 +641,75 @@ describe("the week's stop (T5393)", () => {
       assert.equal(gate.kind, 'deny', JSON.stringify(extra));
       assert.ok(gate.kind === 'deny' && gate.reason.includes('alpha has no blocker work, so new helpers are refused.'), JSON.stringify(gate));
     }
+  });
+});
+
+describe('the pace hold (T8400)', () => {
+  const HOLD = { usedPct: 40, gapPts: 18, startPts: 10, endPts: 0 };
+  const held = (extra: Partial<BudgetFacts> = {}): BudgetFacts => facts(0, AHEAD, DAY, { teamDay: ROOM, p0Hold: HOLD, ...extra });
+  const BLOCK: WarnBudget = { ...DAYTIME, overAction: 'block' };
+
+  it('holds every session whatever its room, lift or role: the lead and the unheld ones too', () => {
+    for (const extra of [{}, { isLead: true }, { unheld: true }, { lift: lift() }] satisfies readonly Partial<BudgetFacts>[]) {
+      assert.equal(isHeld(held(extra)), true, JSON.stringify(extra));
+    }
+    assert.equal(isHeld(held({ p0Hold: undefined })), false);
+  });
+
+  it('shows the person its line once, naming the p0 work, and tells no leader', () => {
+    const first = stopWarning(held({ urgent: ['T5'], awaited: ['T9'] }), BLOCK, undefined);
+    assert.deepEqual(first.lines, [
+      'Budget: The week runs ahead of its pace line: 40.0% used, 18.0 points above the line, and budget.paceHold holds from 10 points on, so until the line catches up only p0 and blocker work runs, in every session. ' +
+        'alpha goes on with its p0 work (T5), and finishes a merge or release in hand; new helpers only for p0 and blocker work. More: teamrig budget',
+    ]);
+    assert.equal(first.leadLine, undefined);
+    assert.deepEqual([first.state.p0Held, first.state.leadTold], [true, false]);
+    assert.deepEqual(stopWarning(held(), BLOCK, first.state).lines, []);
+  });
+
+  it('names the points the hold ends at, and tells a session with no p0 work that it starts nothing', () => {
+    const line = stopWarning(held({ p0Hold: { ...HOLD, endPts: 3 } }), BLOCK, undefined).lines[0] ?? '';
+    assert.match(line, /so until the use is within 3 points of the line only p0 and blocker work runs/);
+    assert.match(line, /alpha has no p0 or blocker work: it answers what others wait on, finishes a merge or release in hand and starts nothing else;/);
+  });
+
+  it('gives the model its line once a hold in place of the escalation, and again after a fresh start', () => {
+    const first = promptWarning(held({ usedTodayPct: 1.1, urgent: ['T5'] }), BLOCK, undefined);
+    assert.match(first.line ?? '', /^teamrig budget: the week runs ahead of its pace line: .* Go on with your p0 work \(T5\), answer what others wait on and finish a merge or release in hand; start no other work items or helpers\. Never skip a test or check to save budget\.$/);
+    assert.deepEqual([first.state.modelP0Held, first.state.modelLevel], [true, 0]);
+    assert.equal(promptWarning(held({ usedTodayPct: 1.1 }), BLOCK, first.state).line, undefined);
+    assert.match(promptWarning(held(), BLOCK, afterFreshStart(first.state)).line ?? '', /You have no p0 or blocker work: answer what others wait on/);
+  });
+
+  it('shows both lines again when a hold ended and another began the same day', () => {
+    const shown = promptWarning(held(), BLOCK, stopWarning(held(), BLOCK, undefined).state).state;
+    const ended = stopWarning(held({ p0Hold: undefined }), BLOCK, shown).state;
+    assert.deepEqual([ended.p0Held, ended.modelP0Held], [false, false]);
+    assert.equal(stopWarning(held(), BLOCK, ended).lines.length, 1);
+    assert.match(promptWarning(held(), BLOCK, ended).line ?? '', /pace line/);
+  });
+
+  it('keeps the daily lines due: a session past its budget under the hold sees its level line once the hold ends', () => {
+    const over = { usedTodayPct: 1.1, teamDay: NO_ROOM };
+    const under = stopWarning(held(over), BLOCK, undefined);
+    assert.deepEqual([under.lines.length, under.state.level, under.state.escalated], [1, 0, false]);
+    const after = stopWarning(held({ ...over, p0Hold: undefined }), BLOCK, under.state);
+    assert.match(after.lines[0] ?? '', /^Budget: alpha has used 1\.1/);
+    assert.ok(after.leadLine !== undefined);
+  });
+
+  it('lets only a session with p0 or blocker work start a helper, the lead too', () => {
+    assert.equal(helperGate(held({ urgent: ['T5'] }), DAYTIME).kind, 'allow');
+    for (const extra of [{}, { isLead: true }, { awaited: ['T9'] }, { lift: lift() }] satisfies readonly Partial<BudgetFacts>[]) {
+      const gate = helperGate(held(extra), DAYTIME);
+      assert.ok(gate.kind === 'deny' && gate.reason.includes('alpha has no p0 or blocker work, so new helpers are refused.'), JSON.stringify(gate));
+    }
+  });
+
+  it("gives way to the week's stop, which lets only blocker work on", () => {
+    const both = held({ urgent: ['T5'], weekStop: weekStopOf(99.5, 99.5, RESET) });
+    assert.match(stopWarning(both, BLOCK, undefined).lines[0] ?? '', /The week passed its stop line/);
+    assert.match(promptWarning(both, BLOCK, undefined).line ?? '', /the week passed its stop line/);
+    assert.equal(helperGate(both, DAYTIME).kind, 'deny');
   });
 });

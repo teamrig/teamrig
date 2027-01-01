@@ -6,6 +6,7 @@ import { cutClause } from './cut.ts';
 import { formatEndTime, formatPct, noRoomText } from './format.ts';
 import { budgetUsePct, isHeld, isPastDailyBudget, sessionQuietSpan, type BudgetFacts, type BudgetLeader, type QuietSpan, type WeekStop } from './holds.ts';
 import { liftedLine } from './lift.ts';
+import type { PaceHold } from './p0-hold.ts';
 
 /**
  * The live budget warning, pure: from a session's use today and the team's pace, which line its
@@ -44,6 +45,10 @@ export interface WarnState extends BurstMarks {
   readonly weekStopped: boolean;
   /** The model got the week stop's line today. */
   readonly modelWeekStopped: boolean;
+  /** The session was under the pace hold at the last turn's end, so the person saw its line: a hold that begins again shows it again. */
+  readonly p0Held: boolean;
+  /** The model got the line of the pace hold in force; cleared once a turn ends with none. */
+  readonly modelP0Held: boolean;
   /** When the quiet hours whose line was shown began, epoch ms. */
   readonly quietFrom: number | undefined;
   /** The `at` of the lift whose line was shown; undefined once its end was shown. */
@@ -51,7 +56,7 @@ export interface WarnState extends BurstMarks {
 }
 
 export function emptyWarnState(day: string): WarnState {
-  return { day, level: 0, modelLevel: 0, ahead: false, held: false, escalated: false, leadTold: false, weekStopped: false, modelWeekStopped: false, quietFrom: undefined, liftAt: undefined, burstAt: undefined, modelBurstAt: undefined, surplusShown: undefined };
+  return { day, level: 0, modelLevel: 0, ahead: false, held: false, escalated: false, leadTold: false, weekStopped: false, modelWeekStopped: false, p0Held: false, modelP0Held: false, quietFrom: undefined, liftAt: undefined, burstAt: undefined, modelBurstAt: undefined, surplusShown: undefined };
 }
 
 /**
@@ -59,7 +64,7 @@ export function emptyWarnState(day: string): WarnState {
  * the old one, so each is due again. The burst and surplus lines hold nothing back and are not repeated.
  */
 export function afterFreshStart(state: WarnState): WarnState {
-  return { ...state, modelLevel: 0, modelWeekStopped: false };
+  return { ...state, modelLevel: 0, modelWeekStopped: false, modelP0Held: false };
 }
 
 /** The state for `now`'s day: a new day keeps only the quiet-hours, lift and burst marks, which cross midnight. */
@@ -179,11 +184,14 @@ interface PastStopWork {
 
 /**
  * The session's work that goes on past the daily stop, in the voice `whose` speaks; undefined when it has none. Past the
- * week's stop only its blocker work does.
+ * week's stop only its blocker work does, under the pace hold only its p0 and blocker work.
  */
 function pastStopWork(facts: BudgetFacts, whose: 'its' | 'your'): PastStopWork | undefined {
   if (facts.weekStop !== undefined) {
     return facts.blockers.length === 0 ? undefined : { text: `${whose} blocker work (${facts.blockers.join(', ')})`, plural: false };
+  }
+  if (facts.p0Hold !== undefined) {
+    return facts.urgent.length === 0 ? undefined : { text: `${whose} p0 work (${facts.urgent.join(', ')})`, plural: false };
   }
   const parts: string[] = [];
   if (facts.urgent.length > 0) {
@@ -258,6 +266,29 @@ function weekStopModelLine(facts: BudgetFacts, stop: WeekStop): string {
   return `${BUDGET_COMMAND}: ${weekStopClause(facts, stop)}. ${what}; start no other work items or helpers. Never skip a test or check to save budget.`;
 }
 
+/** Why the pace hold holds: how far the week runs ahead of its pace line, and when that ends. */
+function paceHoldClause(hold: PaceHold): string {
+  const until = hold.endPts === 0 ? 'until the line catches up' : `until the use is within ${hold.endPts} points of the line`;
+  return `the week runs ahead of its pace line: ${formatPct(hold.usedPct)} used, ${hold.gapPts.toFixed(1)} points above the line, and budget.paceHold holds from ${hold.startPts} points on, so ${until} only p0 and blocker work runs, in every session`;
+}
+
+/** The person's line as the pace hold begins for the session. */
+function paceHoldLine(facts: BudgetFacts, hold: PaceHold): string {
+  const goesOn = pastStopWork(facts, 'its');
+  const what =
+    goesOn === undefined
+      ? `${facts.name} has no p0 or blocker work: it answers what others wait on, finishes a merge or release in hand and starts nothing else`
+      : `${facts.name} goes on with ${goesOn.text}, and finishes a merge or release in hand`;
+  return `Budget: ${capitalized(paceHoldClause(hold))}. ${what}; new helpers only for p0 and blocker work. ${MORE}`;
+}
+
+/** The model's line as the pace hold holds it, once a day and again when a hold begins anew. */
+function paceHoldModelLine(facts: BudgetFacts, hold: PaceHold): string {
+  const goesOn = pastStopWork(facts, 'your');
+  const what = goesOn === undefined ? 'You have no p0 or blocker work: answer' : `Go on with ${goesOn.text}, answer`;
+  return `${BUDGET_COMMAND}: ${paceHoldClause(hold)}. ${what} what others wait on and finish a merge or release in hand; start no other work items or helpers. Never skip a test or check to save budget.`;
+}
+
 /** The person's line as quiet hours start, their times on the team's clock. */
 function quietLine(quiet: QuietHours, span: QuietSpan, facts: BudgetFacts): string {
   const helpers = facts.isLead ? undefined : helperClause(quiet.action);
@@ -308,10 +339,14 @@ export function stopWarning(facts: BudgetFacts, budget: WarnBudget, previous: Wa
   if (budget.quietHours !== undefined && standing.quiet !== undefined && standing.quiet.from !== state.quietFrom) {
     lines.push(quietLine(budget.quietHours, standing.quiet, facts));
   }
-  // The week's stop holds every session alike, so its line stands for the daily ones and no leader is told.
+  // The week's stop and the pace hold hold every session alike, so their lines stand for the daily ones and no leader is told.
   if (facts.weekStop !== undefined) {
     if (!state.weekStopped) {
       lines.push(weekStopLine(facts, facts.weekStop));
+    }
+  } else if (facts.p0Hold !== undefined) {
+    if (!state.p0Held) {
+      lines.push(paceHoldLine(facts, facts.p0Hold));
     }
   } else if (standing.level > state.level) {
     // A state saved before `escalated` was kept reads as not escalated: a session escalated then sees the line below once more.
@@ -319,20 +354,23 @@ export function stopWarning(facts: BudgetFacts, budget: WarnBudget, previous: Wa
   } else if (standing.escalated && !state.escalated) {
     lines.push(joined([`Budget: ${facts.name} is past its daily budget, and ${heldClause(facts, standing)}.`, escalatedText(facts, budget), MORE]));
   }
-  const tellLead = standing.escalated && facts.weekStop === undefined && budget.overAction !== 'warn' && !facts.isLead && !state.leadTold && facts.cut === undefined;
+  const tellLead = standing.escalated && facts.weekStop === undefined && facts.p0Hold === undefined && budget.overAction !== 'warn' && !facts.isLead && !state.leadTold && facts.cut === undefined;
   return {
     lines,
     leadLine: tellLead ? leadLineOf(facts, standing) : undefined,
     state: {
       day: state.day,
-      level: Math.max(state.level, standing.level),
+      // A pace hold can end the same day: the daily marks stay as they were, so a daily line it stood for is shown then.
+      level: facts.p0Hold === undefined ? Math.max(state.level, standing.level) : state.level,
       modelLevel: state.modelLevel,
       ahead: standing.ahead,
       held: standing.held,
-      escalated: standing.escalated,
+      escalated: facts.p0Hold === undefined ? standing.escalated : state.escalated,
       leadTold: state.leadTold || tellLead,
       weekStopped: facts.weekStop !== undefined,
       modelWeekStopped: state.modelWeekStopped,
+      p0Held: facts.p0Hold !== undefined,
+      modelP0Held: state.modelP0Held && facts.p0Hold !== undefined,
       quietFrom: standing.quiet?.from ?? state.quietFrom,
       liftAt: facts.lift?.at,
       burstAt: burst.burstAt,
@@ -384,8 +422,11 @@ export function promptWarning(facts: BudgetFacts, budget: WarnBudget, previous: 
   const burst = burstPromptLines(facts, state);
   const stop = facts.weekStop;
   const stopLine = stop === undefined || state.modelWeekStopped ? undefined : weekStopModelLine(facts, stop);
-  // Under the week's stop its line stands for the daily one.
-  const escalation = stop === undefined ? escalationLine(facts, budget, standing, state) : stopLine;
+  const hold = stop === undefined ? facts.p0Hold : undefined;
+  const holdLine = hold === undefined || state.modelP0Held ? undefined : paceHoldModelLine(facts, hold);
+  // Under the week's stop or the pace hold its line stands for the daily one.
+  const stands = stop !== undefined || hold !== undefined;
+  const escalation = stands ? (stopLine ?? holdLine) : escalationLine(facts, budget, standing, state);
   const lines = escalation === undefined ? burst.lines : [...burst.lines, escalation];
   if (lines.length === 0) {
     return { line: undefined, state };
@@ -395,7 +436,8 @@ export function promptWarning(facts: BudgetFacts, budget: WarnBudget, previous: 
     state: {
       ...state,
       modelWeekStopped: state.modelWeekStopped || stopLine !== undefined,
-      modelLevel: escalation === undefined || stop !== undefined ? state.modelLevel : standing.level,
+      modelP0Held: state.modelP0Held || holdLine !== undefined,
+      modelLevel: escalation === undefined || stands ? state.modelLevel : standing.level,
       modelBurstAt: burst.modelBurstAt,
       surplusShown: burst.surplusShown,
     },
@@ -410,12 +452,16 @@ export type HelperGate = { readonly kind: 'allow' } | { readonly kind: 'ask' | '
  * helpers, a session under its own lift and no cut, and one with p0 work or an answer another session waits on always go
  * ahead: the lead decides, a lift is a leader's decision (a cut given after it, a later one), p0 work is done right now,
  * and a held answer blocks its waiter. Under the week's stop only a session with blocker work starts one, the lead too
- * (T5393).
+ * (T5393); under the pace hold only one with p0 or blocker work does (T8400).
  */
 export function helperGate(facts: BudgetFacts, budget: WarnBudget): HelperGate {
   const stop = facts.weekStop;
   if (stop !== undefined) {
     return facts.blockers.length > 0 ? { kind: 'allow' } : { kind: 'deny', reason: `${BUDGET_COMMAND}: ${capitalized(weekStopClause(facts, stop))}. ${facts.name} has no blocker work, so new helpers are refused. ${MORE}` };
+  }
+  const hold = facts.p0Hold;
+  if (hold !== undefined) {
+    return facts.urgent.length > 0 ? { kind: 'allow' } : { kind: 'deny', reason: `${BUDGET_COMMAND}: ${capitalized(paceHoldClause(hold))}. ${facts.name} has no p0 or blocker work, so new helpers are refused. ${MORE}` };
   }
   if (facts.isLead || (facts.lift !== undefined && facts.cut === undefined) || pastStopWork(facts, 'its') !== undefined) {
     return { kind: 'allow' };
