@@ -46,9 +46,9 @@ week's quota and the context in use; a title command that runs at every change o
 that can keep a turn going; `SKILL.md` skills and Markdown agent files; plugins that bundle hooks; and no trust step
 that an update could undo.
 
-Four blockers stand before any claim that teamrig runs on Antigravity (see [The blockers](#the-blockers)): a guard
-that fails is silent, a resumed conversation gets no session start, teamrig's hooks file cannot load as shipped, and
-nothing says a guard runs inside a helper. Each has a fix or a refusal until its proof.
+Four blockers stand before any claim that teamrig runs on Antigravity (see [The blockers](#the-blockers)): how a
+failing guard ends is not a contract, a resumed conversation gets no session start, teamrig's hooks file cannot load
+as shipped, and nothing says a guard runs inside a helper. Each has a fix or a refusal until its proof.
 
 Three losses have no fix today: nothing wakes an open idle session, a secret typed in a prompt cannot be stopped,
 and a secret in tool output can be neither seen nor redacted by a hook.
@@ -119,7 +119,7 @@ adapter's manifest a row is `supported` only with its live proof, `partial` unti
 
 | teamrig feature | Claude Code | Antigravity CLI 1.5.12 | On Antigravity |
 | --- | --- | --- | --- |
-| Push, package, database-write and directory-hop guards (`hooks.pretool-guard`) | PreToolUse on `Bash` and `PowerShell` | PreToolUse on `run_command` (`CommandLine`, `Cwd`), reply `decision: deny` with a `reason`; no shell dialect field; a failed hook is ignored | with change: the deny shape, the dialect from the host, input sent to a running task (`manage_task`) through the same checks, and blocker 1 |
+| Push, package, database-write and directory-hop guards (`hooks.pretool-guard`) | PreToolUse on `Bash` and `PowerShell` | PreToolUse on `run_command` (`CommandLine`, `Cwd`), reply `decision: deny` with a `reason`; no shell dialect field; a failed hook is documented as ignored, and blocked the call when measured (blocker 1) | with change: the deny shape, the dialect from the host, input sent to a running task (`manage_task`) through the same checks, and blocker 1 |
 | Secret, service-role and pass-record guards on reads and edits (`hooks.file-guard`) | PreToolUse on `Read`, `Grep`, `Write`, `Edit` | `view_file`, `list_dir`, `find_by_name`, `grep_search`, `write_to_file`, `replace_file_content`, `multi_replace_file_content`, each with a plain path; some builds name them `read_file`, `write_file`, `edit_file` *(third party)* | with change: both name sets and their argument names mapped; no patch parser |
 | Privileged commands on review (`hooks.exec-review`) | exec guard, review typed in the mod | PreToolUse on `run_command`; no mod; `decision: force_ask` puts the host's own prompt before the person | cannot keep the typed review: `teamrig exec` is refused until `force_ask` is proven to hold under every permission mode |
 | Read-only commands run without a prompt (`hooks.readonly-allow`) | PreToolUse bare `allow` | reply `allow` or `auto_approve`; `command(prefix)` allow rules in the settings | with change: `auto_approve` for the read-only list, unproven |
@@ -217,7 +217,7 @@ their first adapter. This is what Antigravity asks of each, and where it asks mo
 
 | Port | On Antigravity | What it asks of the port |
 | --- | --- | --- |
-| `HookBridge` | parses camelCase input with no event name, takes the project from `workspacePaths` (the hook's own folder is the hooks file's); replies with one of six `decision` values, `injectSteps` or `terminationBehavior`; writes the generated hooks file | an event that Claude Code lacks (before and after a model call); "add context", "refuse", "keep the turn going" and "end the turn" as host-neutral decisions; a failure rule that says "every failure passes" (blocker 1) and a "no opinion" reply that writes nothing, since an empty object refuses *(third party)* |
+| `HookBridge` | parses camelCase input with no event name, takes the project from `workspacePaths` (the hook's own folder is the hooks file's); replies with one of six `decision` values, `injectSteps` or `terminationBehavior`; writes the generated hooks file | an event that Claude Code lacks (before and after a model call); "add context", "refuse", "keep the turn going" and "end the turn" as host-neutral decisions; a failure rule that counts on no exit code (blocker 1) and a "no opinion" reply that writes nothing, since an empty object refuses *(third party)* |
 | `ToolCallShape` | `run_command` is the shell, with the dialect from the host's OS; six file tools carry a plain path; `search_web` and `read_url_content` are web, `invoke_subagent` the helper, `ask_question` the ask, `schedule` the schedule; every MCP tool runs through `call_mcp_tool`, its server and tool in `ServerName` and `ToolName` (1.5.22, T6554) | arguments in PascalCase and two name sets per tool; a path that may arrive encoded twice *(third party)*; one new shape: input sent to a running task (`manage_task` `send_input`), read as a shell call |
 | `Paths` | home `~/.gemini`, which no variable moves; the CLI's settings in `~/.gemini/antigravity-cli/`; hooks, plugins, skills and rules in `~/.gemini/config/`; the project's `.agents/`; credentials in the OS keyring | a settings scope shared with other programs: a hook written to `~/.gemini/config/` may also fire in the desktop app and IDE, so the adapter picks the plugin or project scope until that is read live; per-file and total size caps as data |
 | `TranscriptReader` | the path from each hook; JSON lines of typed steps, in a file whose name differs between sources | the file is written only after Stop, so nothing live is read from it; an unknown step shape is refused loudly |
@@ -270,11 +270,12 @@ The layer-2 design keeps each rule in core and takes its numbers from the host's
 
 Each is as documented, and is confirmed or cleared by its live proof before code rests on it.
 
-1. **A guard that fails is silent.** Only a hook's printed reply decides: a non-zero exit is logged and the call goes
-   on, and what a timeout does is not stated. An empty object refuses the call and no output allows it
-   *(third party)*. Fix: on a guard event the handler always exits 0 with an exact reply, and answers `deny` when it
-   fails inside; each handler sets its own short timeout; and a `teamrig check` line proves each guard fired on a
-   harmless call, refusing team work while one did not.
+1. **How a failing guard ends is not a contract.** The documents say that only a hook's printed reply decides and a
+   non-zero exit is logged, and do not state what a timeout does. Measured on 1.5.22 over `agy acp`, one run each: a
+   guard that exits 1 or 2, or never answers within its time limit, blocks the call. An empty object refuses the
+   call and no output allows it *(third party)*. Fix: on a guard event the handler always exits 0 with an exact reply,
+   and answers `deny` when it fails inside; each handler sets its own short timeout; and a `teamrig check` line proves
+   each guard fired on a harmless call, refusing team work while one did not.
 2. **A resumed conversation gets no session start.** SessionStart fires once per new conversation, so a session
    restored after a reboot, or resumed by hand, starts with no rules, no identity and no handover. Fix: the first
    PreInvocation of a process injects the start text when the session has none for this process, with the
