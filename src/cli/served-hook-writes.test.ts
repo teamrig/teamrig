@@ -1,6 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { emptyPatterns } from '../budget/patterns.ts';
+import { formatPeriod } from '../budget/period.ts';
+import { EMPTY_USAGE, UsageStore } from '../budget/store.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { dayProbePath, formatDayProbe } from '../restore/day-probe.ts';
 import { restoreLogPath, restoreSessionsDir } from '../restore/registry.ts';
@@ -43,6 +46,7 @@ const DENY = /"permissionDecision":"deny"/;
 const ALLOW = /"permissionDecision":"allow"/;
 const ASKS_OFF: JsonRecord = { ...TEAM, prompts: { hookAsks: 'refuse' } };
 const REVIEWED: JsonRecord = { ...TEAM, roles: { lead: 'lead', securityReviewer: 'bravo' } };
+const WEEK_END = Date.parse('2030-01-14T01:00:00Z');
 const SHELL_SET = ['push-guard', 'package-guard', 'secret-guard', 'db-write-guard', 'exec-guard', 'pass-record-guard', 'install-guard', 'service-role-guard'];
 
 const state = (...parts: readonly string[]): string => join(TEAM_HOME, 'state', ...parts);
@@ -120,17 +124,29 @@ async function criticalInMeeting(): Promise<ServedCall> {
   return { kit, options: { stdin: send('lead', 'CRITICAL: the site is down'), env: ALPHA } };
 }
 
-/** Alpha's tab with 10M W of its own today, on a budget of 1,000M W a week; `rush` runs one the week's use has ended. */
-async function helperLaunch(rush: boolean): Promise<ServedCall> {
+/**
+ * Alpha's tab with 10M W of its own, on a budget of 1,000M W a week. The week's use stands within a percent, has just
+ * passed one, or has ended a rush.
+ */
+async function helperLaunch(week: 'within a percent' | 'past a percent' | 'past a rush'): Promise<ServedCall> {
   const kit = await bound('alpha', { ...TEAM, budget: { enabled: true, weeklyLimitW: 1_000_000_000 }, burst: { policy: 'lead' } });
   const transcripts = new MemoryTranscripts();
   transcripts.set(TRANSCRIPT, transcript([replyLine({ id: 'a1', requestId: 'q1', at: '2030-01-08T09:00:00.000Z', usage: { input: 10_000_000 } })]), kit.clock.now());
   const used = async (percentage: number): Promise<void> => {
-    const week = { used_percentage: percentage, resets_at: Date.parse('2030-01-14T01:00:00Z') / 1000 };
-    ok(await kit.run(['statusline'], { stdin: JSON.stringify({ session_id: CLAUDE_SESSION, cwd: APP, workspace: { current_dir: APP }, rate_limits: { seven_day: week } }) }));
+    const sevenDay = { used_percentage: percentage, resets_at: WEEK_END / 1000 };
+    ok(await kit.run(['statusline'], { stdin: JSON.stringify({ session_id: CLAUDE_SESSION, cwd: APP, workspace: { current_dir: APP }, rate_limits: { seven_day: sevenDay } }) }));
   };
+  if (week === 'past a percent') {
+    // The percent passed is logged only while the stored use reaches back to the week's first day.
+    const store = new UsageStore(kit.files, state('usage'));
+    const byDay = { '2030-01-07': { w: 40_000_000, calls: 1, patterns: emptyPatterns() } };
+    assert.ok(await store.save('alpha', { ...EMPTY_USAGE, byDay }, (await store.load('alpha')).rev), "alpha's use saved");
+    const start = Date.parse('2030-01-07T01:00:00Z');
+    await kit.files.write(state('usage', 'period.json'), formatPeriod({ start, end: WEEK_END, kind: 'week', startPct: 0, lastPct: 4, lastAt: kit.clock.now() }));
+    kit.clock.advance(60_000);
+  }
   await used(5);
-  if (rush) {
+  if (week === 'past a rush') {
     ok(await kit.run(['goal', 'add', 'PROD', '--title', 'Production', '--target', '2030-02-01', '--session', 'lead']));
     ok(await kit.run(['burst', 'start', 'rush', '--goal', 'PROD', '--by', '2030-01-11 16:00', '--stop-pct', '40', '--reason', 'release', '--yes', '--session', 'lead']));
     await used(45);
@@ -203,9 +219,11 @@ const SERVED_CASES: Readonly<Record<string, readonly ServedCase[]>> = {
     { what: 'a CRITICAL send into the meeting', given: criticalInMeeting, prints: null, writes: [state('meeting-breakthrough.json')] },
   ],
   'helper-gate': [
-    { what: 'a helper launch', given: () => helperLaunch(false), prints: /additionalContext/, writes: [...BUDGET_WRITES, state('usage', 'work.cache.json')] },
+    { what: 'a helper launch', given: () => helperLaunch('within a percent'), prints: /additionalContext/, writes: [...BUDGET_WRITES, state('usage', 'work.cache.json')] },
+    // Two runs that both log the percent are read as one: the log's reader skips a percent it has in that week.
+    { what: 'a helper launch as the week passed a percent', given: () => helperLaunch('past a percent'), prints: /additionalContext/, writes: [...BUDGET_WRITES, state('usage', 'work.cache.json'), state('usage', 'meter-log.jsonl')] },
     // The start of the rush read the work before this call, so its cache stands.
-    { what: 'a helper launch past the stop of a rush', given: () => helperLaunch(true), prints: /hookSpecificOutput/, writes: [...BUDGET_WRITES, state('usage', 'bursts.jsonl')] },
+    { what: 'a helper launch past the stop of a rush', given: () => helperLaunch('past a rush'), prints: /hookSpecificOutput/, writes: [...BUDGET_WRITES, state('usage', 'bursts.jsonl')] },
   ],
   after: [
     { what: 'a result with a token', line: ['after', 'secret-redact', 'loop-nudge', 'missing-cli'], given: leaked, prints: /redacted/, writes: SECRET_WRITES },
