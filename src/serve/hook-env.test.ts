@@ -26,6 +26,21 @@ describe('hookEnvAllowlist', () => {
     assert.deepEqual(['Path', 'SYSTEMROOT', 'teamrig_team', 'ClaudeCode'].map(linux), [false, false, false, false]);
     assert.equal(windows('node_options'), false);
   });
+
+  it('cuts a teamrig variable named as a secret, in any case, unless the list declares it (T7732, S2)', () => {
+    const secrets = ['TEAMRIG_TOKEN', 'TEAMRIG_GITHUB_TOKEN', 'TEAMRIG_PROOF_KEY', 'TEAMRIG_X_SECRET', 'TEAMRIG_X_PASSWORD', 'TEAMRIG_x_token', 'TEAMRIG_X_Key'];
+    for (const platform of ['linux', 'win32'] as const) {
+      const allowed = hookEnvAllowlist(NAMED, platform);
+      const declared = hookEnvAllowlist([...NAMED, 'TEAMRIG_X_KEY'], platform);
+      for (const name of secrets) {
+        assert.equal(allowed(name), false, `${platform} ${name}`);
+      }
+      assert.equal(declared('TEAMRIG_X_KEY'), true, platform);
+      assert.equal(declared('TEAMRIG_Y_KEY'), false, platform);
+      assert.deepEqual(['TEAMRIG_KEYS', 'TEAMRIG_TOKEN_FILE', 'TEAMRIG_MONKEY'].map(allowed), [true, true, true], platform);
+    }
+    assert.equal(hookEnvAllowlist(NAMED, 'win32')('teamrig_x_password'), false);
+  });
 });
 
 describe('the published allowlist (T7731, C1)', () => {
@@ -35,7 +50,7 @@ describe('the published allowlist (T7731, C1)', () => {
       assert.ok(published !== undefined, platform);
       const client = hookEnvAllows(published);
       const service = hookEnvAllowlist(NAMED, platform);
-      for (const name of ['TEAMRIG_TEAM', 'Path', 'CLAUDECODE', 'teamrig_team', 'GH_TOKEN', 'NODE_OPTIONS', 'TEAMRIG_']) {
+      for (const name of ['TEAMRIG_TEAM', 'Path', 'CLAUDECODE', 'teamrig_team', 'GH_TOKEN', 'NODE_OPTIONS', 'TEAMRIG_', 'TEAMRIG_X_TOKEN', 'teamrig_x_key']) {
         assert.equal(client(name), service(name), `${platform} ${name}`);
       }
     }
