@@ -9,7 +9,7 @@ const NOT_A_CODE_HOST: Support = { kind: 'unsupported', notice: 'Mastodon is a s
 const NOT_A_CHAT_APP: Support = { kind: 'unsupported', notice: 'Mastodon carries public posts here: notices reach the user through a chat connector' };
 
 export const declaration: ConnectorDeclaration = {
-  apiVersion: '4.0.0',
+  apiVersion: '5.0.0',
   id: 'mastodon',
   name: 'Mastodon',
   kinds: ['social'],

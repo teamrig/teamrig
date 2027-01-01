@@ -36,5 +36,5 @@ export function chatDeclarationData(over: Readonly<Record<string, unknown>> = {}
 
 /** A social connector declaration as loaded data: the social rows supported, the rest not; `over` in place of its fields. */
 export function socialDeclarationData(over: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
-  return { apiVersion: '4.0.0', id: 'some-network', name: 'Some Network', kinds: ['social'], refPrefix: 'sn:', configKeys: {}, socialHosts: ['api.network.example'], manifest: connectorManifestOf('social'), ...over };
+  return { apiVersion: '5.0.0', id: 'some-network', name: 'Some Network', kinds: ['social'], refPrefix: 'sn:', configKeys: {}, socialHosts: ['api.network.example'], manifest: connectorManifestOf('social'), ...over };
 }
