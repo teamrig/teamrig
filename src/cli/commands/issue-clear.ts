@@ -1,4 +1,4 @@
-import { screenReadingOf } from '../../composition/outside-reader.ts';
+import { clearingLabelOf, screenReadingOf } from '../../composition/outside-reader.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { readHeldText, type HeldTextRead } from '../../issues/held-text.ts';
 import { targetText } from '../../issues/host.ts';
@@ -35,7 +35,7 @@ export async function issueClear(args: ParsedArgs, runtime: CliRuntime): Promise
     throw new RefusedError('outsideText.hold is off in the team config, so no text is held and there is nothing to clear');
   }
   const proof = await teamProofState(runtime, paths, config);
-  refuseUnlessOn(proof, config.github.acceptLabel);
+  refuseUnlessOn(proof, clearingLabelOf(config, proof.kind));
   const hosts = await hostsAfter({ team, config, kind }, runtime, [], 'read');
   if (hosts === undefined) {
     return EXIT.ok;
@@ -78,11 +78,14 @@ function commentOf(text: string | undefined): number | undefined {
   return Number(text);
 }
 
-/** Refuses a team whose owner key cannot sign: none was ever enrolled, or the proof is turned down. */
-function refuseUnlessOn(proof: ProofState, acceptLabel: string): void {
-  if (proof.kind === 'off') {
+/**
+ * Refuses a team whose owner key cannot sign: none was ever enrolled, so `clearingLabel` clears instead, or the proof
+ * is turned down.
+ */
+function refuseUnlessOn(proof: ProofState, clearingLabel: string | undefined): void {
+  if (clearingLabel !== undefined) {
     throw new RefusedError(
-      `no owner key is enrolled, so none can sign the text free: until one is, a person other than its writer clears it by putting the ${JSON.stringify(acceptLabel)} label on the thread`,
+      `no owner key is enrolled, so none can sign the text free: until one is, a person other than its writer clears it by putting the ${JSON.stringify(clearingLabel)} label on the thread`,
     );
   }
   if (proof.kind === 'turned-down') {

@@ -70,10 +70,17 @@ function heldViewOf(config: Pick<KitConfig, 'github' | 'serviceRoles' | 'roles' 
 }
 
 /**
+ * The accept label, which clears a held text only while no owner key was ever enrolled (`proof`, owner-proof/state.ts),
+ * else undefined: any holder of the team's token can put a label on, which is less than the owner's key asks for.
+ */
+export function clearingLabelOf(config: Pick<KitConfig, 'github'>, proof: ProofState['kind']): string | undefined {
+  return proof === 'off' ? config.github.acceptLabel : undefined;
+}
+
+/**
  * How a command reads the texts of an issue it shows `reader`, by the team's config and the AI CLIs teamrig ships with.
- * The accept label clears a held text only while no owner key was ever enrolled (`proof`, owner-proof/state.ts): any
- * holder of the team's token can put a label on, which is less than the owner's key asks for. From then on `signed`
- * tells which texts that key cleared.
+ * The accept label clears a held text while it may (`clearingLabelOf`); from then on `signed` tells which texts the
+ * owner's key cleared.
  */
 export function textReadingOf(
   config: Pick<KitConfig, 'github' | 'serviceRoles' | 'roles' | 'outsideText'>,
@@ -85,7 +92,7 @@ export function textReadingOf(
   return {
     ...screenReadingOf(config, hosts),
     held: heldViewOf(config, reader),
-    acceptLabel: proof === 'off' ? config.github.acceptLabel : undefined,
+    acceptLabel: clearingLabelOf(config, proof),
     signed,
   };
 }
