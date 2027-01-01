@@ -48,7 +48,7 @@ export async function ownerWake(args: ParsedArgs, runtime: CliRuntime): Promise<
   const running = await runningSessionOf(runtime, kit.paths, roster.ids, id);
   if (running === undefined) {
     const terminal = terminalFlag(args.flags.get('terminal')) ?? terminalOf(config, id);
-    return printOpenResult(runtime, await openSession(runtime, kit, config, roster, { team, id, project, terminal, asked: false, focus: await tabFocusOf(runtime) }));
+    return printOpenResult(runtime, await openSession(runtime, kit, config, roster, { team, id, project, terminal, asked: false, attended: true, focus: await tabFocusOf(runtime) }));
   }
   if (!config.wake.enabled) {
     throw new RefusedError(`${shown} was not woken: wake.enabled is false on team ${team}, so no inbox line wakes its tab; type in its tab instead`);

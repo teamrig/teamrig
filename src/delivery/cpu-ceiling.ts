@@ -65,6 +65,12 @@ export type CeilingAnswer = { readonly kind: 'room' } | { readonly kind: 'full';
 /** A {@link CeilingAnswer} that holds the start. */
 export type CeilingFull = Extract<CeilingAnswer, { readonly kind: 'full' }>;
 
+/** What a {@link CeilingFull} says, as a wait, a refusal or a warning names it. */
+export function ceilingFullText({ busyPct, startingCores, maxPct }: CeilingFull): string {
+  const starting = startingCores === 0 ? '' : `, and ${startingCores} of its cores counted for what just started`;
+  return `host CPU ${busyPct}% busy${starting}; nothing new starts over ${maxPct}% (host.cpuMaxPct)`;
+}
+
 /** The ceiling as who is about to start something asks it: a reading, then its admission under the admit file. */
 export interface StartCeiling {
   /** Turned off (`host.cpuMaxPct` 100): it holds nothing, so nothing need ask it. */
@@ -111,7 +117,8 @@ function entriesOf<T>(text: string | undefined, name: string, isEntry: (value: u
  *
  * The counters only grow and are the same for every process, so one read compared with a stored sample gives the true
  * average between the two, with no wait. {@link measure} reads the CPU and is called only by who has something to
- * start; {@link admit} then decides, under the admit file, and reads none.
+ * start; {@link admit} then decides, under the admit file, and reads none. Who only asks, and starts nothing by the
+ * answer, takes {@link look}.
  *
  * Neither file is trusted: a sample that cannot be of this host since it started is left out, and a file that cannot be
  * read or written holds nothing back. `maxPct` 100 turns the ceiling off: nothing is read or written.
@@ -156,6 +163,18 @@ export class CpuCeiling implements StartCeiling {
     return base === undefined ? UNMEASURED : readingBetween(base, now);
   }
 
+  /** {@link admit}'s answer with nothing listed: for who asks ahead of a start, or may not wait for the admit file. */
+  async look(reading: CpuReading, start: CpuStart): Promise<CeilingAnswer> {
+    return this.off ? ROOM : this.answer(reading, start, await this.listed());
+  }
+
+  /** Lists a start that goes whatever the room, so those after it count it. The caller holds the admit file. */
+  async note(start: CpuStart): Promise<void> {
+    if (!this.off) {
+      await this.list(start, await this.listed());
+    }
+  }
+
   /**
    * Whether `start` may go by `reading`, listing it when so. The caller holds the host's admit file, so no two starts
    * are judged on the same room.
@@ -168,19 +187,12 @@ export class CpuCeiling implements StartCeiling {
     if (this.off) {
       return ROOM;
     }
-    const at = this.ports.clock.now();
-    const listed = entriesOf(await this.load(this.startsPath), 'starts', isListedStart).filter((one) => one.at <= at && at - one.at <= START_KEPT_MS);
-    if (reading.kind === 'measured') {
-      const unseen = listed.filter((one) => one.at >= reading.showsBefore);
-      const startingCores = unseen.reduce((sum, one) => sum + one.cores, 0);
-      const startingPct = unseen.length === 0 ? 0 : ((startingCores + start.cores) * 100) / this.ports.cpu.cores();
-      const secondHeavy = start.heavy && unseen.some((one) => one.heavy);
-      if (secondHeavy || reading.busyPct + startingPct > this.maxPct) {
-        return { kind: 'full', busyPct: reading.busyPct, startingCores, maxPct: this.maxPct };
-      }
+    const listed = await this.listed();
+    const answer = this.answer(reading, start, listed);
+    if (answer.kind === 'room') {
+      await this.list(start, listed);
     }
-    await this.save(this.startsPath, { starts: [...listed, { at, cores: start.cores, heavy: start.heavy }] });
-    return ROOM;
+    return answer;
   }
 
   get off(): boolean {
@@ -189,6 +201,27 @@ export class CpuCeiling implements StartCeiling {
 
   maxWorkers(): number {
     return Math.max(1, Math.floor((this.ports.cpu.cores() * this.maxPct) / 100));
+  }
+
+  private answer(reading: CpuReading, start: CpuStart, listed: readonly ListedStart[]): CeilingAnswer {
+    if (reading.kind !== 'measured') {
+      return ROOM;
+    }
+    const unseen = listed.filter((one) => one.at >= reading.showsBefore);
+    const startingCores = unseen.reduce((sum, one) => sum + one.cores, 0);
+    const startingPct = unseen.length === 0 ? 0 : ((startingCores + start.cores) * 100) / this.ports.cpu.cores();
+    const secondHeavy = start.heavy && unseen.some((one) => one.heavy);
+    return secondHeavy || reading.busyPct + startingPct > this.maxPct ? { kind: 'full', busyPct: reading.busyPct, startingCores, maxPct: this.maxPct } : ROOM;
+  }
+
+  /** The starts let in lately. */
+  private async listed(): Promise<readonly ListedStart[]> {
+    const now = this.ports.clock.now();
+    return entriesOf(await this.load(this.startsPath), 'starts', isListedStart).filter((one) => one.at <= now && now - one.at <= START_KEPT_MS);
+  }
+
+  private async list({ cores, heavy }: CpuStart, listed: readonly ListedStart[]): Promise<void> {
+    await this.save(this.startsPath, { starts: [...listed, { at: this.ports.clock.now(), cores, heavy }] });
   }
 
   private read(): CpuSample {

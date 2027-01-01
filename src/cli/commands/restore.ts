@@ -23,10 +23,9 @@ import { isUnsupported } from '../../ports/host/index.ts';
 import { checkRestore, previewRestore, runRestore, type ReopenOutcome, type ReopenTab, type RestoreDeps, type RestoreHost, type RestoreRun, type UnreadHost } from '../../restore/run.ts';
 import type { RestoreTeam, TeamSession } from '../../restore/teams.ts';
 import type { SessionTranscripts } from '../../ports/host/transcript-files.ts';
-import { noRoomText } from '../../sessions/headroom.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { admitBusyText, admitTab, dropTabHold } from '../headroom.ts';
+import { admitTab, dropTabHold, notAdmittedText } from '../headroom.ts';
 import { cacheBinOf, childEnvOf, hostPortsById, launcherOf, modeVariablesOf, NO_TRANSCRIPTS_FOLDER, tabOpenerOf } from '../host.ts';
 import { liveRunOf } from '../live-run.ts';
 import { hostSessionRunOf } from '../session-process.ts';
@@ -111,13 +110,9 @@ async function reopen(runtime: CliRuntime, teams: ReadonlyMap<string, TreeTeam>,
     return openRestoredTab(runtime, tab, terminal);
   }
   const { kit, config, roster } = gate;
-  const what = `reopen ${tab.title}`;
-  const admission = await admitTab(runtime, kit.paths, config, roster.ids, { session: tab.team?.session ?? tab.title, anyRoom: tab.team?.isLead === true });
-  if (admission.kind === 'no-room') {
-    return { kind: 'no-room', why: noRoomText(what, admission.headroom) };
-  }
-  if (admission.kind === 'busy') {
-    return { kind: 'no-room', why: admitBusyText(what) };
+  const admission = await admitTab(runtime, kit.paths, config, roster.ids, { session: tab.team?.session ?? tab.title, anyRoom: tab.team?.isLead === true, byPerson: false });
+  if (admission.kind !== 'admitted') {
+    return { kind: 'no-room', why: notAdmittedText(`reopen ${tab.title}`, admission) };
   }
   const outcome = await openRestoredTab(runtime, tab, terminal).catch(async (error: unknown) => {
     await dropTabHold(runtime, kit.paths, config, admission.holdId);

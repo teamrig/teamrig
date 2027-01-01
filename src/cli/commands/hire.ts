@@ -20,7 +20,7 @@ import { refuseUnlessPerson } from '../agent-run.ts';
 import { onePositional, requiredFlag, UsageError, type Flags, type ParsedArgs } from '../args.ts';
 import { readBursts } from '../burst-reading.ts';
 import { hostNameOf, launchHostOf, leadLaunchOf } from '../host.ts';
-import { headroomOf } from '../headroom.ts';
+import { headroomNow } from '../headroom.ts';
 import { callerOf } from '../inputs.ts';
 import { checkedNextConfig, configFileJson, configLockOf, findTeam, openKit, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
 import { OWNER_KEY_APPROVAL, proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
@@ -319,7 +319,7 @@ export async function hire(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
   const typed = requestOf(args, runtime, id, by);
   const asked = proof === undefined ? typed : { ...typed, approvedBy: OWNER_KEY_APPROVAL };
   // Outside the hire lock: listing the host's processes takes about a second.
-  const headroom = await headroomOf(runtime, kit.paths, config, roster.ids);
+  const headroom = await headroomNow(runtime, kit.paths, config, roster.ids);
   const { files } = runtime;
   const inputs: HireInputs = { runtime, kit, config, log: new HiringLog(files, kit.paths.hires), asked, burst: args.switches.has('burst') };
   const signed = yes && proof !== undefined ? await proveHire(inputs, proof) : undefined;

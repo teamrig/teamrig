@@ -12,6 +12,7 @@ import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from '../restore/
 import { ROOM_POLL_MS, TAB_STAGGER_MS } from '../restore/run.ts';
 import { APP, CliHarness, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { FakePathProbe, FakeProcesses, NO_POWERSHELL } from '../testing/fake-processes.ts';
+import { FakeCpuCounters } from '../testing/fake-cpu-counters.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FakeStepHandoff } from '../testing/fake-step-handoff.ts';
 import { FakeTerminalModes } from '../testing/fake-terminal-modes.ts';
@@ -69,7 +70,7 @@ function entry(hostSession: string, createdAt: number, overrides: Partial<Restor
  */
 async function restoreKit(
   entries: readonly RestoreEntry[] = [entry(ALPHA, 1, { team: 'app', session: 'alpha' }), entry(NOTES, 2, { state: 'working', pid: REUSED_PID }), entry(LIVE, 3, { pid: LIVE_PID })],
-  config: JsonRecord = TEAM,
+  config: JsonRecord = { ...TEAM, ...CEILING_OFF },
 ): Promise<CliHarness> {
   const kit = new CliHarness(config);
   await kit.files.write(transcriptOf(ALPHA), `${turn('high')}\n`);
@@ -85,6 +86,8 @@ async function restoreKit(
 /** Free memory with room for every tab the tests reopen, each held while it loads. */
 const ROOMY_MB = 20_000;
 const TAB_HOLDS = join(KIT, 'host.lock.tabs');
+/** The specs of a restore's waits run with the CPU's ceiling off, whose first read takes two seconds of the clock. */
+const CEILING_OFF = { host: { cpuMaxPct: 100 } };
 
 function machine(
   kit: CliHarness,
@@ -394,6 +397,19 @@ describe('teamrig restore run', () => {
     assert.equal(result.code, EXIT.failed);
     assert.ok(result.stdout.some((line) => line.startsWith('FAILED to reopen notes: no terminal opened')), result.stdout.join('\n'));
     assert.deepEqual(kit.clock.sleeps, [], 'notes found the room alpha was held at free again');
+  });
+
+  it('opens the lead on a full CPU and holds the other tabs back, saying why (T8427)', async () => {
+    const LEAD = '40000000-2222-4333-8444-555555555555';
+    const kit = await restoreKit([entry(LEAD, 1, { team: 'app', session: 'lead' }), entry(ALPHA, 2, { team: 'app', session: 'alpha' })], TEAM);
+    await kit.files.write(transcriptOf(LEAD), `${turn('high')}\n`);
+    const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+    const result = await kit.run(['restore', 'run'], { ...machine(kit, processes), cpu: new FakeCpuCounters(kit.clock, 100) });
+    assert.deepEqual(
+      processes.started.map((request) => request.args[4]),
+      ['[app] lead'],
+    );
+    assert.ok(result.stdout.some((line) => line.startsWith('HELD app-alpha: no room on the host to reopen app-alpha: host CPU 100% busy')), result.stdout.join('\n'));
   });
 
   it('leaves alone the sessions active since --since, and refuses a --since that is not a time', async () => {
