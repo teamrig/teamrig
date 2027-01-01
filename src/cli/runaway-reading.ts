@@ -40,7 +40,7 @@ async function runningSteps(runtime: CliRuntime, { teams, leftOut }: KitTree): P
   }
   const steps: RunningStep[] = [];
   for (const [path, { kit, config }] of locks) {
-    const lock = hostLockOf(runtime, path, config.delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), teamZone(config, runtime));
+    const lock = hostLockOf(runtime, path, config.delivery.queue, config, lineAdmissionOf(runtime, kit, config), teamZone(config, runtime));
     const state = await lock.state();
     if (state.kind === 'unknown') {
       return { kind: 'failed', why: `the host lock ${path} cannot be read, so its queued step cannot be told from a runaway` };

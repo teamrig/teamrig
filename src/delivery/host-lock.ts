@@ -9,9 +9,9 @@ import { compareVersions, parseVersion, type Version } from '../core/release-ver
 import { KIT_VERSION } from '../core/version.ts';
 import type { TimeZone } from '../core/zone.ts';
 import { AdmitFile } from './admit-file.ts';
-import { admissionOrder, classOf, placeInLine, type AdmissionRules, type AdmissionSource } from './admission.ts';
-import { CpuWaitFile } from './cpu-wait-file.ts';
-import { type CpuFit, type CpuGate, type CpuLook, type CpuShort, type StartIdleCpu } from './cpu.ts';
+import { admissionOrder, classOf, laneOf, placeInLine, type AdmissionRules, type AdmissionSource } from './admission.ts';
+import { heavyStart, LIGHT_START, type CeilingAnswer, type CeilingFull, type StartCeiling } from './cpu-ceiling.ts';
+import { startIdleOf, type CpuFit, type CpuGate, type CpuShort, type StartIdleCpu } from './cpu.ts';
 import { charge, DEFAULT_EXPECTED_MINUTES, EMPTY_TURNS, endedAtOf, endedText, isNewerTurns, parseTurns, settle, turnsFor, turnsText, type OpenCharge, type TurnsState } from './class-turns.ts';
 import { shortText, type CommitShort, type MemoryGate, type MemoryLook, type MemoryShort } from './memory-gate.ts';
 import { isLineRequest, sharesShipSlot, takesShipSlot, type LineRequest, type RequestSource } from './process-request.ts';
@@ -44,7 +44,7 @@ export interface HostLockInfo {
   readonly awayMs?: number;
   /**
    * What its step asks when it sets the whole host aside again ({@link HostLock.setAside}): set only on a lock taken
-   * back by a step that was admitted away (`teamrig queue --light`, {@link HostLock.startAway}), as that step steps
+   * back by a step that was admitted away (`teamrig queue --light`, {@link StepAsk}'s `light`), as that step steps
    * away and back around each remote wait (T7350). Left out on every other lock, which keeps the whole host.
    */
   readonly asked?: AwayAsk;
@@ -133,12 +133,10 @@ interface OwnTicket {
   waiter: LockWaiter;
   /** What its step last waited on, which its refusal names when its ticket ran out before its last look (T7777). */
   waitedOn: LockWait;
-  /**
-   * When it first waited on a busy host's CPU (T7734), which bounds that wait where the line's own ({@link CpuWaitFile})
-   * cannot be kept; undefined before. Not its `waitingOn`'s `since`, which starts again each time the cause flips to
-   * memory and back.
-   */
-  cpuWaitSince: number | undefined;
+  /** Whether its look now holds the admit file; one that does not claims it to pass the CPU ceiling ({@link HostLock.passCeiling}). */
+  admitting: boolean;
+  /** Whether the CPU ceiling let its step in: a whole host taken while shares still ran is asked once they ended. */
+  passedCeiling: boolean;
 }
 
 /** A waiter's place in the line in admission order: the waiters ahead that it may not pass, and its session's cap when reached. */
@@ -166,9 +164,9 @@ interface AdmissionView {
 
 /**
  * How a step holds the host: a small share, at most `cap` small shares at once (no cap in `serial` mode, T3286), a heavy
- * share at most `cap` heavy shares at once, or the whole host (the lock file).
+ * share at most `cap` heavy shares at once, the whole host (the lock file), or nothing until it comes back (`away`).
  */
-type Hold = { readonly kind: 'small'; readonly cap: number | undefined } | { readonly kind: 'heavy'; readonly cap: number } | { readonly kind: 'whole' };
+type Hold = { readonly kind: 'away' } | { readonly kind: 'small'; readonly cap: number | undefined } | { readonly kind: 'heavy'; readonly cap: number } | { readonly kind: 'whole' };
 
 /**
  * A step running on the host now, as admission counts it: the lock's holder or a share, whether it is a small step's
@@ -225,8 +223,12 @@ export interface StepNeed {
  * `delivery.schedule.queueCutoffUtc`) holds the step in its place from then until midnight UTC (T2896): it takes no
  * turn meanwhile and its wait does not run out, so the line starts again in its order after.
  * `outlastRunning`: its wait does not run out while a step runs on the host (T7777).
+ * `light`: the step starts holding no share, as if it had stepped away at once (`teamrig queue --light`, T7350). It
+ * waits only for the host's CPU, in a line of its own; its local work takes the whole host in turn
+ * ({@link HostLock.takeBack}) and sets it aside again after ({@link HostLock.setAside}).
  */
 export interface StepAsk {
+  readonly light?: boolean;
   readonly need?: StepNeed;
   readonly exclusive?: boolean;
   readonly request?: LineRequest;
@@ -344,9 +346,8 @@ export interface SmallCapWait {
 }
 
 /**
- * A step first in line while the host's CPU is too busy for it ({@link CpuShort}): a heavy one below the heavy cap
- * beside the heavy steps already sharing the host (`running`, T2700, `delivery.queue.heavyIdleCpuPct`), or any other,
- * `running` empty (T7734, `delivery.queue.busyIdleCpuPct`), whose line waits at most `delivery.queue.cpuWaitMinutes`.
+ * A heavy step first in line, below the heavy cap, while the host's CPU is too busy for it beside the heavy steps
+ * already sharing the host (`running`, {@link CpuShort}, T2700, `delivery.queue.heavyIdleCpuPct`).
  */
 export interface CpuWait extends CpuShort {
   readonly running: readonly HostShare[];
@@ -389,6 +390,7 @@ export type LockWait =
   | HeavyCapWait
   | SmallCapWait
   | CpuWait
+  | CeilingFull
   | AllCoreWait
   | ShipSlotWait
   | { readonly kind: 'admitting' }
@@ -400,7 +402,7 @@ export type LockWait =
  * step must not run.
  */
 export type Taking =
-  | ({ readonly kind: 'taken'; readonly lock: HostLockInfo; readonly sharing?: Sharing } & StartIdleCpu)
+  | ({ readonly kind: 'taken'; readonly lock: HostLockInfo; readonly sharing?: Sharing; readonly away?: true } & StartIdleCpu)
   | { readonly kind: 'busy'; readonly holder: LockWait }
   | { readonly kind: 'withdrawn' };
 
@@ -450,10 +452,12 @@ export interface HostLockPorts {
    */
   readonly memory?: MemoryGate;
   /**
-   * The gate a step passes on the host's CPU: a heavy one before it joins another heavy step sharing the host (T2700),
-   * any other for a bounded wait on a host with next to none idle (T7734); none lets it in on memory alone.
+   * The gate a heavy step passes on the host's CPU before it joins another heavy step sharing the host (T2700), which
+   * also fits a step to the cores found idle; none lets it join on memory alone.
    */
   readonly cpu?: CpuGate;
+  /** The CPU ceiling every step passes as it starts, whatever it holds (T8427); none starts it on a full host too. */
+  readonly ceiling?: StartCeiling;
   /**
    * How the line is ordered (T2210): absent or `serial`, in arrival order, with no admit file and no session cap;
    * `pipeline`, in admission order (see the class). Read again at each look, so a rule the team changes reaches the
@@ -732,7 +736,9 @@ export function holderText(holder: LockWait, zone: TimeZone): string {
     case 'smallCap':
       return `${stepsText(holder.running.length, 'small ')} running, the cap ${holder.cap} (delivery.queue.maxSmallParallel): ${heldText(holder.running, zone)}`;
     case 'cpu':
-      return `host CPU ${holder.idlePct}% idle, ${holder.needPct}% needed (delivery.queue.${holder.key})${holder.running.length === 0 ? '' : ` beside ${stepsText(holder.running.length, 'heavy ')}: ${heldText(holder.running, zone)}`}`;
+      return `host CPU ${holder.idlePct}% idle, ${holder.needPct}% needed (delivery.queue.heavyIdleCpuPct) beside ${stepsText(holder.running.length, 'heavy ')}: ${heldText(holder.running, zone)}`;
+    case 'full':
+      return `host CPU ${holder.busyPct}% busy${holder.startingCores === 0 ? '' : `, and ${holder.startingCores} of its cores counted for what just started`}; nothing new starts over ${holder.maxPct}% (host.cpuMaxPct)`;
     case 'allCore':
       return `every core taken (delivery.queue.allCoreKinds) by ${heldText(holder.running, zone)}`;
     case 'shipSlot':
@@ -856,6 +862,7 @@ export function busyText(holder: LockWait, zone: TimeZone): string {
     case 'smallCap':
       return `small cap still reached: ${holderText(holder, zone)}`;
     case 'cpu':
+    case 'full':
       return `host CPU still busy: ${holderText(holder, zone)}`;
     case 'allCore':
       return `every core still taken by ${heldText(holder.running, zone)}`;
@@ -897,9 +904,10 @@ function waitKey(holder: LockWait, ahead: number): string {
     case 'shipSlot':
       return `${holder.kind} ${idsOf(holder.running)} ${ahead}`;
     case 'cpu':
-      return `cpu ${holder.key} ${idsOf(holder.running)} ${ahead}`;
+      return `cpu ${idsOf(holder.running)} ${ahead}`;
     case 'admitting':
-      return `admitting ${ahead}`;
+    case 'full':
+      return `${holder.kind} ${ahead}`;
     case 'cutoff':
       return `cutoff ${holder.until} ${ahead}`;
   }
@@ -976,10 +984,16 @@ function standingBehind(ahead: readonly LockWaiter[], holder: LockWait): Set<str
       break;
     case 'unknown':
     case 'admitting':
+    case 'full':
     case 'cutoff':
       break;
   }
   return ids;
+}
+
+/** Whether `wait` is for the host's CPU, or behind a step that waits for it: no step's end is due then, and the wait does not run out (T8427). */
+function waitsForCpu(wait: LockWait): boolean {
+  return wait.kind === 'full' || (wait.kind === 'queued' && wait.first.waitingOn?.reason === 'cpu');
 }
 
 /** The queue cutoff holding a step in line at `now` ({@link StepAsk}'s `cutoffUtc`); undefined outside it, or with none set. */
@@ -1094,7 +1108,6 @@ export class HostLock {
   private readonly queue: string;
   private readonly shared: string;
   private readonly admit: AdmitFile;
-  private readonly cpuWait: CpuWaitFile;
   private readonly turns: string;
   private readonly ended: string;
   private readonly away: string;
@@ -1109,7 +1122,6 @@ export class HostLock {
     this.away = `${path}.away`;
     this.status = `${path}.status`;
     this.admit = new AdmitFile(`${path}.admit`, ports);
-    this.cpuWait = new CpuWaitFile(`${path}.cpu-wait`, ports);
     this.turns = `${path}.turns.json`;
     this.ended = `${path}.ended`;
     this.ttlMs = ttlMs;
@@ -1179,12 +1191,12 @@ export class HostLock {
    */
   async acquire(session: string, purpose: string, maxWaitMs: number, pollMs: number, onWait: Tell, ask: StepAsk = {}, stop?: AbortSignal): Promise<Taking> {
     const patience = new Patience(this.ports.clock.now(), maxWaitMs);
-    const ticket = await this.joinLine(session, purpose, patience.deadline, this.ticketRequestOf(ask, await this.rulesNow()), ask.arrivedAt, ask.back?.id, ask.back !== undefined);
+    const ticket = await this.joinLine(session, purpose, patience.deadline, this.ticketRequestOf(ask, await this.rulesNow()), ask);
     const reports = new WaitReports(onWait, this.ports.zone);
     let result: Taking;
     try {
       const waited = await this.waitInLine(ticket, patience, pollMs, reports, ask, stop);
-      result = waited.kind === 'taken' ? await this.orGiveUp(waited.lock, () => this.settleIn(waited, ticket, patience, reports, ask, stop)) : waited;
+      result = waited.kind === 'taken' ? await this.orGiveUp(waited, () => this.settleIn(waited, ticket, patience, reports, ask, stop)) : waited;
     } catch (error) {
       await this.leaveLine(ticket);
       throw error;
@@ -1197,22 +1209,27 @@ export class HostLock {
 
   /** From a hold just taken to its step's run: the whole host waits for the shares to end ({@link drain}), then the ticket goes ({@link commit}). */
   private async settleIn(taken: Taken, ticket: OwnTicket, patience: Patience, reports: WaitReports, ask: StepAsk, stop: AbortSignal | undefined): Promise<Taking> {
-    const result = taken.sharing === undefined ? await this.drain(taken, ticket, patience, reports, ask, stop) : taken;
+    const result = taken.sharing === undefined && taken.away === undefined ? await this.drain(taken, ticket, patience, reports, ask, stop) : taken;
     return result.kind === 'taken' ? this.commit(result, ticket) : result;
   }
 
   /**
-   * Runs `go` for the hold `lock` just taken, and gives the hold up when it throws: its step never runs, and a hold
+   * Runs `go` for the hold just `taken`, and gives the hold up when it throws: its step never runs, and a hold
    * naming a live process, such as the queue's dispatcher, would else keep every step out until it expires (T7087).
    * The error thrown is `go`'s; a giving up that fails too says nothing more of it, and leaves the hold to its expiry.
    */
-  private async orGiveUp<T>(lock: HostLockInfo, go: () => Promise<T>): Promise<T> {
+  private async orGiveUp<T>(taken: Taken, go: () => Promise<T>): Promise<T> {
     try {
       return await go();
     } catch (error) {
-      await this.dropHeld(lock.id).catch(() => false);
+      await this.giveUp(taken).catch(() => false);
       throw error;
     }
+  }
+
+  /** Gives up what a step that will not run has `taken`: the lock or share, or the away record of a light step. */
+  private async giveUp({ lock, away }: Taken): Promise<boolean> {
+    return away === true ? this.ports.files.remove(join(this.away, `${lock.id}.json`)) : this.dropHeld(lock.id);
   }
 
   /** Removes the ticket of a wait that threw, whose error stands: a ticket that cannot be removed goes stale with its wait's end. */
@@ -1296,7 +1313,7 @@ export class HostLock {
    * the next step in line, and kept in `<lock>.away/<id>.json` for {@link takeBack}. Its end is marked as a release's
    * is, so its class is charged the minutes it ran. A step holding the whole host keeps it: the lock file is the only
    * guard of a team whose own deploy tool takes it, and the shares it let end are not waiting to come back. A share an
-   * older teamrig took is kept too ({@link FIRST_AWAY_KIT}). A step admitted away (T7350, {@link startAway}) sets its
+   * older teamrig took is kept too ({@link FIRST_AWAY_KIT}). A step admitted away (T7350, `light`) sets its
    * whole host aside too, as it opted in to stepping back before its local work; and a step already away stays so.
    */
   async setAside(id: string): Promise<SetAside> {
@@ -1327,21 +1344,6 @@ export class HostLock {
     await this.ports.files.write(join(this.away, `${lock.id}.json`), stored(away));
     await this.dropHeld(lock.id);
     return { kind: 'aside', share };
-  }
-
-  /**
-   * Admits a step away (`teamrig queue --light`, T7350): it holds no host share from its start, as if it had stepped
-   * away at once, so it never waits in line; its local work takes the whole host in turn ({@link takeBack}) and sets
-   * it aside again after ({@link setAside}). Its record `<lock>.away/<id>.json` names this process, so it goes once
-   * this process is gone ({@link dropGoneAway}), and its release removes it.
-   */
-  async startAway(session: string, purpose: string, ask: { readonly reserveMb: number; readonly request?: LineRequest }): Promise<HostLockInfo> {
-    const now = this.ports.clock.now();
-    const lock = this.newLock(session, purpose, this.ports.newId(), { pid: this.ports.pid });
-    const request: TicketRequest | undefined = ask.request === undefined ? undefined : { ...ask.request, needMb: ask.reserveMb, heavy: true, exclusive: true };
-    const away: AwayShare = { ...lock, reserveMb: ask.reserveMb, heavy: true, ...(request === undefined ? {} : { request }), whole: true, awayAt: new Date(now).toISOString() };
-    await this.ports.files.write(join(this.away, `${lock.id}.json`), stored(away));
-    return lock;
   }
 
   /** The share set aside under `id` while its step lives; undefined when there is none. */
@@ -1387,7 +1389,7 @@ export class HostLock {
     };
     const taking = await this.acquire(share.session, share.purpose, maxWaitMs, pollMs, onWait, ask, stop);
     if (taking.kind === 'taken') {
-      await this.orGiveUp(taking.lock, () => files.remove(path));
+      await this.orGiveUp(taking, () => files.remove(path));
     }
     return taking;
   }
@@ -1580,8 +1582,9 @@ export class HostLock {
    * gone, withdrawn. A look that took its turn and then throws gives it up, so the next look finds no hold of its own to wait on.
    */
   private async lookInLine(ticket: OwnTicket, removeUnknown: boolean, ask: StepAsk, admission: AdmissionRules | undefined): Promise<LineLook | undefined> {
+    ticket.passedCeiling = false;
     if (admission === undefined || admission.mode === 'serial') {
-      const ahead = await this.waitersAhead(ticket.name);
+      const ahead = await this.waitersAhead(ticket);
       return ahead === undefined ? undefined : { ahead, look: await this.inTurn(ticket, ahead, removeUnknown, ask, admission) };
     }
     const view = await this.placeOf(ticket, admission, SHARED_READ_MS);
@@ -1596,14 +1599,17 @@ export class HostLock {
       return { ahead: [], look: { kind: 'busy', holder: { kind: 'admitting' } } };
     }
     let looked: LineLook | undefined;
+    ticket.admitting = true;
     try {
       looked = await this.lookAdmitting(ticket, removeUnknown, ask, admission);
     } catch (error) {
       await this.admit.release(claim).catch(() => undefined);
       throw error;
+    } finally {
+      ticket.admitting = false;
     }
     const release = (): Promise<void> => this.admit.release(claim);
-    await (looked?.look.kind === 'taken' ? this.orGiveUp(looked.look.lock, release) : release());
+    await (looked?.look.kind === 'taken' ? this.orGiveUp(looked.look, release) : release());
     return looked;
   }
 
@@ -1615,7 +1621,8 @@ export class HostLock {
     }
     const looked = await this.lookFrom(view.place, ticket, removeUnknown, ask, admission);
     const { look } = looked;
-    await (look.kind === 'taken' ? this.orGiveUp(look.lock, () => this.keepTurns(view, this.openCharge(ticket.waiter, ask.need))) : this.keepTurns(view, undefined));
+    // A light step holds nothing yet: its class is charged at each taking of the whole host.
+    await (look.kind === 'taken' ? this.orGiveUp(look, () => this.keepTurns(view, look.away === true ? undefined : this.openCharge(ticket.waiter, ask.need))) : this.keepTurns(view, undefined));
     return looked;
   }
 
@@ -1625,10 +1632,41 @@ export class HostLock {
     return { ahead: place.ahead, look };
   }
 
+  /**
+   * One look in line for a light step: it starts once no light one is ahead and the host's CPU has room, beside whatever
+   * runs. Its record `<lock>.away/<id>.json` names this process, so it goes once this process is gone
+   * ({@link dropGoneAway}), and its release removes it.
+   */
+  private async startInTurn(ticket: OwnTicket, ahead: readonly LockWaiter[], need: StepNeed | undefined): Promise<Look> {
+    const [first] = ahead;
+    if (first !== undefined) {
+      return { kind: 'busy', holder: { kind: 'queued', first } };
+    }
+    const passed = await this.passCeiling(ticket, 'light');
+    if (passed.kind !== 'room') {
+      return { kind: 'busy', holder: passed };
+    }
+    const { waiter } = ticket;
+    const lock = this.newLock(waiter.session, waiter.purpose, waiter.id, { pid: this.ports.pid });
+    const share: AwayShare = {
+      ...lock,
+      reserveMb: this.heldMbOf(need),
+      heavy: true,
+      ...(waiter.request === undefined ? {} : { request: waiter.request }),
+      whole: true,
+      awayAt: new Date(this.ports.clock.now()).toISOString(),
+    };
+    await this.ports.files.write(join(this.away, `${lock.id}.json`), stored(share));
+    return { kind: 'taken', lock, away: true };
+  }
+
   /** One look in its turn behind the waiters `ahead`: the lock for a step that takes the whole host ({@link takeInTurn}), else a share of it ({@link shareInTurn}). */
   private async inTurn(ticket: OwnTicket, ahead: readonly LockWaiter[], removeUnknown: boolean, ask: StepAsk, rules: AdmissionRules | undefined): Promise<Look> {
     const hold = this.holdOf(ask, rules);
     const holding = this.holdingOf(ask.back);
+    if (hold.kind === 'away') {
+      return this.startInTurn(ticket, ahead, ask.need);
+    }
     return hold.kind === 'whole' ? this.takeInTurn(ticket, ahead, removeUnknown, ask.need, holding) : this.shareInTurn(ticket, ahead, removeUnknown, ask.need, hold, holding);
   }
 
@@ -1655,6 +1693,9 @@ export class HostLock {
    * at most `maxHeavyParallel` at once; else the whole host.
    */
   private holdOf(ask: StepAsk, admission: AdmissionRules | undefined): Hold {
+    if (ask.light === true) {
+      return { kind: 'away' };
+    }
     if (ask.exclusive === true) {
       return { kind: 'whole' };
     }
@@ -1765,7 +1806,8 @@ export class HostLock {
   }
 
   /**
-   * Holds a lock just taken until the small steps sharing the host end, looking every `FIRST_IN_LINE_POLL_MS`; no new
+   * Holds a lock just taken until the steps sharing the host end and then, where it was not asked yet, until the CPU
+   * ceiling has room for its step, looking every `FIRST_IN_LINE_POLL_MS`; no new
    * one is let in meanwhile, as the lock is held. Gives up, releasing the lock, when its wait runs out (no small step
    * ended for its whole length, unless the step outlasts the running ones) or the lock would expire, so it never goes stale while held, and when its ticket was
    * withdrawn meanwhile. A lock that waited is renewed, so its step gets its whole time. Once `stop` aborts it rejects
@@ -1773,23 +1815,32 @@ export class HostLock {
    */
   private async drain(taken: Taken, ticket: OwnTicket, patience: Patience, reports: WaitReports, ask: StepAsk, stop: AbortSignal | undefined): Promise<Taking> {
     const { clock, sleep } = this.ports;
-    const { lock } = taken;
-    const expiry = Date.parse(lock.expiresAt);
+    let { lock } = taken;
+    let startIdle = startIdleOf(taken);
     let waited = false;
     for (;;) {
       stop?.throwIfAborted();
       const shares = await this.liveShares();
+      let holder: LockWait = { kind: 'draining', shares };
       if (shares.length === 0) {
-        return waited ? { kind: 'taken', lock: await this.renew(lock) } : taken;
+        const passed = ticket.passedCeiling ? undefined : await this.passCeiling(ticket, 'heavy');
+        if (passed === undefined || passed.kind === 'room') {
+          startIdle = passed?.startIdle ?? startIdle;
+          return { kind: 'taken', lock: waited ? await this.renew(lock) : lock, ...startIdle };
+        }
+        holder = passed;
       }
-      const holder: LockWait = { kind: 'draining', shares };
       ticket.waitedOn = holder;
       const waitingOn = reports.report(holder, 0, 0, clock.now());
       if (!(await this.waitOn(ticket, patience, standingBehind([], holder), waitingOn)) || !(await this.outlast(ticket, patience, ask))) {
         await this.dropHeld(lock.id);
         return this.outOfLine(ticket);
       }
-      const left = Math.min(patience.deadline, expiry) - clock.now();
+      // The wait for the CPU has no end of its own, so the lock must not run out under it.
+      if (holder.kind === 'full' && Date.parse(lock.expiresAt) - clock.now() < this.ttlMs / 2) {
+        lock = await this.renew(lock);
+      }
+      const left = Math.min(patience.deadline, Date.parse(lock.expiresAt)) - clock.now();
       if (left <= 0) {
         await this.dropHeld(lock.id);
         return { kind: 'busy', holder };
@@ -1811,7 +1862,7 @@ export class HostLock {
     if (await this.ports.files.remove(join(this.queue, ticket.name))) {
       return taken;
     }
-    await this.dropHeld(taken.lock.id);
+    await this.giveUp(taken);
     return this.outOfLine(ticket);
   }
 
@@ -1841,13 +1892,17 @@ export class HostLock {
   }
 
   /**
-   * Starts the wait of a step that outlasts the running ones again, on its ticket too, once half of it is gone while a
-   * step runs. Not only at its end: a look late by more than `TICKET_GRACE_MS` would find the ticket already removed as
+   * Starts the wait again, on its ticket too, once half of it is gone, for a step that waits for the host's CPU
+   * ({@link waitsForCpu}), and for one that outlasts the running ones while a step runs. Not only at its end: a look late by more than `TICKET_GRACE_MS` would find the ticket already removed as
    * stale, and every step behind a long run would lose its place (T7777). False when its ticket left the line.
    */
   private async outlast(ticket: OwnTicket, patience: Patience, ask: StepAsk): Promise<boolean> {
     const { clock } = this.ports;
-    if (ask.outlastRunning !== true || !patience.halfGone(clock.now()) || (await this.running()).length === 0 || !patience.startAgain(clock.now())) {
+    if (!patience.halfGone(clock.now())) {
+      return true;
+    }
+    const outlasts = waitsForCpu(ticket.waitedOn) || (ask.outlastRunning === true && (await this.running()).length > 0);
+    if (!outlasts || !patience.startAgain(clock.now())) {
       return true;
     }
     return this.rewrite(ticket, { ...ticket.waiter, expiresAt: ticketExpiry(patience.deadline) });
@@ -1947,7 +2002,7 @@ export class HostLock {
    * its ticket's id, holding its need's MB ({@link heldMbOf}), once the memory gate finds room for it beside the steps
    * already sharing it (at once with no gate) and the CPU gate finds the host not too busy; a stale lock is left for the next step that takes the lock.
    */
-  private async shareInTurn(ticket: OwnTicket, ahead: readonly LockWaiter[], removeUnknown: boolean, need: StepNeed | undefined, hold: Exclude<Hold, { kind: 'whole' }>, holding: Holding): Promise<Look> {
+  private async shareInTurn(ticket: OwnTicket, ahead: readonly LockWaiter[], removeUnknown: boolean, need: StepNeed | undefined, hold: Exclude<Hold, { kind: 'whole' | 'away' }>, holding: Holding): Promise<Look> {
     const { waiter } = ticket;
     const seen = await this.read();
     if (seen.kind === 'held' && !this.isStale(seen.info)) {
@@ -2005,12 +2060,13 @@ export class HostLock {
     if (look !== undefined && look.kind !== 'room') {
       return { kind: 'busy', holder: { ...look, shares: others } };
     }
+    // Last, as it counts the step among the starts: nothing may keep the step out after it.
+    const passed = await this.passCeiling(ticket, heavy ? 'heavy' : 'small');
+    if (passed.kind !== 'room') {
+      return { kind: 'busy', holder: passed };
+    }
     if (!besideHeavy) {
-      const cpu = await this.lookAtBusyCpu(ticket);
-      if (cpu?.kind === 'cpu') {
-        return { kind: 'busy', holder: { ...cpu, running: [] } };
-      }
-      startIdle = this.ports.cpu?.startIdleOf(cpu) ?? {};
+      startIdle = passed.startIdle;
     }
     const share: HostShare = {
       ...this.newLock(waiter.session, waiter.purpose, waiter.id, holding),
@@ -2043,33 +2099,41 @@ export class HostLock {
   }
 
   /**
-   * The CPU gate's look for a step no other heavy one runs beside (T7734). The line waits at most the gate's
-   * `busyWaitMs` in all, from its first such wait, then its steps go in for a while whatever their look reads
-   * ({@link CpuWaitFile}): a host the day's other work keeps busy would else never ship. That look still counts, as the
-   * step is fitted to the cores it found idle. Undefined for a lock with no gate.
+   * The CPU ceiling's answer for a step about to start (T8427): `room`, with its fit to the cores found idle; or what
+   * holds it, a full host, or another admission holding the admit file, which this look claims unless it runs under it
+   * already. Asked last of a look, so the CPU is read only for a step that would start: a read waits only where no one
+   * read it in the last minute, on a host where little starts. A step taking back its share was let in when it first started, so it is fitted and
+   * never held.
    */
-  private async lookAtBusyCpu(ticket: OwnTicket): Promise<CpuLook | undefined> {
-    const { cpu, clock } = this.ports;
-    if (cpu === undefined) {
+  private async passCeiling(ticket: OwnTicket, step: 'small' | 'heavy' | 'light'): Promise<{ readonly kind: 'room'; readonly startIdle: StartIdleCpu } | CeilingFull | { readonly kind: 'admitting' }> {
+    const { ceiling, cpu } = this.ports;
+    if (ceiling === undefined) {
+      return { kind: 'room', startIdle: {} };
+    }
+    const reading = await ceiling.measure();
+    const startIdle = (reading.kind === 'measured' ? cpu?.startIdleOf({ kind: 'room', idlePct: 100 - reading.busyPct }) : undefined) ?? {};
+    if (ticket.waiter.back !== true) {
+      const ask = (): Promise<CeilingAnswer> => ceiling.admit(reading, step === 'heavy' ? heavyStart(startIdle.fit?.workers ?? ceiling.maxWorkers()) : LIGHT_START);
+      const answer = ticket.admitting ? await ask() : await this.underAdmitFile(ticket.waiter.id, ask);
+      if (answer?.kind !== 'room') {
+        return answer ?? { kind: 'admitting' };
+      }
+    }
+    ticket.passedCeiling = true;
+    return { kind: 'room', startIdle };
+  }
+
+  /** Runs `go` holding the admit file for the step with `id`; undefined, running nothing, while another admission holds it. */
+  private async underAdmitFile<T>(id: string, go: () => Promise<T>): Promise<T | undefined> {
+    const claim = await this.admit.claim(id);
+    if (claim === undefined) {
       return undefined;
     }
-    const lineSince = await this.cpuWait.since(cpu.busyWaitMs);
-    const since = lineSince ?? ticket.cpuWaitSince;
-    const waitedOut = since !== undefined && clock.now() - since >= cpu.busyWaitMs;
-    const look = await cpu.busyLook();
-    if (waitedOut) {
-      // The pass outlasts an idle moment: ending it here would have the next step on a busy host wait all over again.
-      return look.kind === 'room' ? look : { kind: 'room', idlePct: look.idlePct };
+    try {
+      return await go();
+    } finally {
+      await this.admit.release(claim);
     }
-    if (look.kind === 'cpu') {
-      ticket.cpuWaitSince ??= clock.now();
-      if (lineSince === undefined) {
-        await this.cpuWait.begin(ticket.cpuWaitSince);
-      }
-    } else if (lineSince !== undefined) {
-      await this.cpuWait.end();
-    }
-    return look;
   }
 
   /** Every share file, with what it says: undefined when it cannot be read as a share. */
@@ -2158,13 +2222,13 @@ export class HostLock {
       return { kind: 'busy', holder: { ...look, shares } };
     }
     let startIdle: StartIdleCpu = {};
-    // Steps still sharing the host may be what keeps its CPU busy, and this one waits for them to end before it runs.
+    // Steps still sharing the host may be what keeps its CPU busy: the step asks once they ended ({@link drain}).
     if (shares.length === 0) {
-      const cpu = await this.lookAtBusyCpu(ticket);
-      if (cpu?.kind === 'cpu') {
-        return { kind: 'busy', holder: { ...cpu, running: [] } };
+      const passed = await this.passCeiling(ticket, 'heavy');
+      if (passed.kind !== 'room') {
+        return { kind: 'busy', holder: passed };
       }
-      startIdle = this.ports.cpu?.startIdleOf(cpu) ?? {};
+      startIdle = passed.startIdle;
     }
     const took = await this.take(waiter.session, waiter.purpose, removeUnknown, waiter.id, holding);
     return took.kind === 'taken' ? { ...took, ...startIdle } : took;
@@ -2182,18 +2246,18 @@ export class HostLock {
     const hold = this.holdOf(ask, rules);
     const limit = ask.maxRunMinutes === undefined ? {} : { maxRunMinutes: ask.maxRunMinutes };
     const run = ask.run === undefined ? {} : { run: ask.run };
-    return { ...request, needMb: this.heldMbOf(need), heavy: hold.kind !== 'small', exclusive: hold.kind === 'whole', ...limit, ...run };
+    return { ...request, needMb: this.heldMbOf(need), heavy: hold.kind !== 'small', exclusive: hold.kind === 'whole' || hold.kind === 'away', ...limit, ...run };
   }
 
   /**
    * Writes this step's ticket in line, its wait running out at `deadline`, saying what it asks when it names a `request`:
    * at the end, or at its first arrival `arrivedAt` when it joins again (never later than now), marked `back` when it
-   * joins to take back its share.
+   * joins to take back its share and `light` when it will hold none.
    */
-  private async joinLine(session: string, purpose: string, deadline: number, request: TicketRequest | undefined, arrivedAt?: number, id?: string, back = false): Promise<OwnTicket> {
+  private async joinLine(session: string, purpose: string, deadline: number, request: TicketRequest | undefined, { arrivedAt, back, light }: Pick<StepAsk, 'arrivedAt' | 'back' | 'light'>): Promise<OwnTicket> {
     const now = Math.min(arrivedAt ?? this.ports.clock.now(), this.ports.clock.now());
     const waiter: LockWaiter = {
-      id: id ?? this.ports.newId(),
+      id: back?.id ?? this.ports.newId(),
       pid: this.ports.pid,
       session,
       purpose,
@@ -2202,22 +2266,24 @@ export class HostLock {
       expiresAt: ticketExpiry(deadline),
       stopsOnWithdraw: true,
       ...(request === undefined ? {} : { request }),
-      ...(back ? { back: true } : {}),
+      ...(back === undefined ? {} : { back: true }),
+      ...(light === true ? { light: true } : {}),
     };
     const name = `${String(now).padStart(ARRIVAL_DIGITS, '0')}-${waiter.id}.json`;
     await this.ports.files.write(join(this.queue, name), stored(waiter));
-    return { name, waiter, waitedOn: { kind: 'admitting' }, cpuWaitSince: undefined };
+    return { name, waiter, waitedOn: { kind: 'admitting' }, admitting: false, passedCeiling: false };
   }
 
-  /** The live waiters whose tickets come before `ticket`, oldest first; undefined once `ticket` is gone, withdrawn ({@link liveTickets}). */
-  private async waitersAhead(ticket: string): Promise<LockWaiter[] | undefined> {
+  /** The live waiters of `ticket`'s line, the light steps' or the others', whose tickets come before it, oldest first; undefined once it is gone, withdrawn ({@link liveTickets}). */
+  private async waitersAhead(ticket: OwnTicket): Promise<LockWaiter[] | undefined> {
     const names = await this.ports.files.list(this.queue);
-    if (!names.includes(ticket)) {
+    if (!names.includes(ticket.name)) {
       return undefined;
     }
-    const ahead = await this.liveTickets(names.filter((name) => name < ticket), 0);
+    const ahead = await this.liveTickets(names.filter((name) => name < ticket.name), 0);
     this.ports.ticketReads?.keep(this.queue, names);
-    return ahead.map(({ waiter }) => waiter);
+    const light = laneOf(ticket.waiter) === 'light';
+    return ahead.map(({ waiter }) => waiter).filter((waiter) => (laneOf(waiter) === 'light') === light);
   }
 
   /**

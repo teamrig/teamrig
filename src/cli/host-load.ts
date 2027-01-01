@@ -20,7 +20,7 @@ async function readOrNone<T>(read: () => T | Promise<T>): Promise<T | undefined>
 async function waitingOf(runtime: CliRuntime, team: string, config: KitConfig): Promise<number> {
   const kit = await openKit(runtime, team);
   const places = deliveryPlaces(config.delivery, kit.paths);
-  const lock = hostLockOf(runtime, places.hostLock, config.delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), teamZone(config, runtime));
+  const lock = hostLockOf(runtime, places.hostLock, config.delivery.queue, config, lineAdmissionOf(runtime, kit, config), teamZone(config, runtime));
   return (await lock.line()).length;
 }
 

@@ -29,6 +29,7 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `skills` | [object](#skills) |  | The team's Claude Code skills: the shared area prefix, the limits teamrig check holds each skill to, and how a session lists the skills of other areas. |
 | `contextFiles` | [object](#contextfiles) |  | Character budgets for the text Claude Code puts in every call's context; teamrig doctor flags a file over its budget. |
 | `memory` | [object](#memory) |  | What teamrig memory audit flags in the host's memory folder. |
+| `host` | [object](#host) |  | What teamrig leaves free on the computer it runs on, whatever the team. |
 | `lock` | [object](#lock) |  | The file lock each write of the team's state files takes (the task list, the exec audit, the GitHub sync), so two writes never interleave. |
 | `pushGuard` | [object](#pushguard) |  | The push guard: what a git push to a protected branch does. |
 | `changes` | [object](#changes) |  | Where teamrig changes reads what changed in the project. |
@@ -246,6 +247,14 @@ What teamrig memory audit flags in the host's memory folder.
 | --- | --- | --- | --- |
 | `auditDays` | integer (1 to 92) | `14` | The window, in days, the audit reads session transcripts over: a memory file no transcript read in it is stale. |
 | `procedureReads` | integer (1 to 1000) | `5` | Reads in the window at which a memory file holding ordered steps reads as a procedure, offered as a skill. |
+
+## `host`
+
+What teamrig leaves free on the computer it runs on, whatever the team.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `cpuMaxPct` | integer (50 to 100) | `95` | While more than this % of the host's CPU time is used, whatever program uses it, no queued step starts, small, heavy or light: each waits in its line, the most urgent first, until the host has room for it. Starts on one reading count by the cores they are expected to use, so an idle host takes several at once and a nearly full one takes one at a time. 100 turns this off. |
 
 ## `lock`
 
@@ -510,9 +519,7 @@ The host lock and the limits of one queued step.
 | `perSessionRunning` | integer (0 to 64) | `2` | In pipeline admission, a session with this many heavy steps running (the host lock or a heavy share of the host) waits for one to end, and later steps pass it; its small steps are not counted or held; 0 caps nothing. |
 | `maxHeavyParallel` | integer (1 to 64) | `2` | In pipeline admission, at most this many heavy queued steps share the host at once, each let in only while the memory gate has room for it beside the steps already sharing it; a merge and a deploy still take the whole host, waiting for every share to end. |
 | `maxSmallParallel` | integer (1 to 64) | `4` | In pipeline admission, small queued steps (teamrig queue --small) wait in a line of their own, never behind a heavy step, and at most this many share the host at once, each let in only while the memory gate has room for its need (smallReserveMb when none is learned or declared); a merge or a deploy holding the whole host still keeps them out. |
-| `heavyIdleCpuPct` | integer (0 to 100) | `25` | In pipeline admission, a heavy queued step joins another heavy one already sharing the host only while at least this % of the host's CPU time is idle (read over 2 seconds), as two test runs fanned out over every core slow each other until their time limits fire. A step let in while less than this is idle is also told how many processes to run at once (TEAMRIG\_CPU\_WORKERS) and gets up to 3 times its time limit; 0 reads no CPU, for busyIdleCpuPct too, and fits no step. |
-| `busyIdleCpuPct` | integer (0 to 100) | `10` | A small queued step, or a heavy one with no other heavy step beside it, waits while less than this % of the host's CPU time is idle (read over 2 seconds), whatever program keeps it busy, for cpuWaitMinutes at most; 0 turns this wait off. |
-| `cpuWaitMinutes` | integer (0 to 1440) | `5` | The longest the line waits on busyIdleCpuPct in all, counted from its first such wait; its steps then start on the busy host for 30 minutes without another. |
+| `heavyIdleCpuPct` | integer (0 to 100) | `25` | In pipeline admission, a heavy queued step joins another heavy one already sharing the host only while at least this % of the host's CPU time is idle (read over 2 seconds), as two test runs fanned out over every core slow each other until their time limits fire. A step let in while less than this is idle is also told how many processes to run at once (TEAMRIG\_CPU\_WORKERS) and gets up to 3 times its time limit; 0 lets it join whatever the CPU reads and fits no step. |
 | `allCoreKinds` | array (at most 8 items) of one of `"build"`, `"test"`, `"lint"`, `"push"`, `"merge"`, `"deploy"`, `"other"`, `"ship"` | `["test","push","merge","ship"]` | The kinds of queued step (teamrig queue --kind) whose runner starts a worker per core, such as a test suite or a push or merge running the local gate: in pipeline admission a heavy step of one of them waits while another shares the host, whatever the idle CPU, since each would get half the cores its per-test time limits assume; empty turns the check off. |
 | `waitOnAfter` | boolean | `true` | A merge or ship step waits, before it joins the line, until the tasks its own task is planned after (teamrig update --after) have landed: verifying, done, or merged since their status last changed. It holds no place in line, no memory and no ship slot meanwhile. teamrig queue --after names the tasks for any step and --after none follows none; false follows only those --after names. |
 | `afterAlertMinutes` | integer (1 to 10080) | `120` | A step waiting on the tasks it follows alerts the lead once after this many minutes, and waits on: it is never refused for time. |

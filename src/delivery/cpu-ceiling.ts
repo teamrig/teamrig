@@ -62,6 +62,17 @@ export type CpuReading = { readonly kind: 'measured'; readonly busyPct: number; 
  */
 export type CeilingAnswer = { readonly kind: 'room' } | { readonly kind: 'full'; readonly busyPct: number; readonly startingCores: number; readonly maxPct: number };
 
+/** A {@link CeilingAnswer} that holds the start. */
+export type CeilingFull = Extract<CeilingAnswer, { readonly kind: 'full' }>;
+
+/** The ceiling as who is about to start something asks it: a reading, then its admission under the admit file. */
+export interface StartCeiling {
+  measure(): Promise<CpuReading>;
+  admit(reading: CpuReading, start: CpuStart): Promise<CeilingAnswer>;
+  /** The most processes a step may run at once without filling the host past the ceiling by itself; 1 at least. */
+  maxWorkers(): number;
+}
+
 const UNMEASURED: CpuReading = { kind: 'unmeasured' };
 const ROOM: CeilingAnswer = { kind: 'room' };
 
@@ -97,14 +108,13 @@ function entriesOf<T>(text: string | undefined, name: string, isEntry: (value: u
  * lately, and `<lock>.cpu-starts`, the starts let in lately.
  *
  * The counters only grow and are the same for every process, so one read compared with a stored sample gives the true
- * average between the two, with no wait. {@link measure} reads the CPU and is called outside the admit file, only by
- * who has something to start; {@link admit} then decides under the admit file and reads no CPU, so a slow look never
- * holds up the other admissions.
+ * average between the two, with no wait. {@link measure} reads the CPU and is called only by who has something to
+ * start; {@link admit} then decides, under the admit file, and reads none.
  *
  * Neither file is trusted: a sample that cannot be of this host since it started is left out, and a file that cannot be
  * read or written holds nothing back. `maxPct` 100 turns the ceiling off: nothing is read or written.
  */
-export class CpuCeiling {
+export class CpuCeiling implements StartCeiling {
   private readonly samplesPath: string;
   private readonly startsPath: string;
   private readonly maxPct: number;
@@ -169,6 +179,10 @@ export class CpuCeiling {
     }
     await this.save(this.startsPath, { starts: [...listed, { at, cores: start.cores, heavy: start.heavy }] });
     return ROOM;
+  }
+
+  maxWorkers(): number {
+    return Math.max(1, Math.floor((this.ports.cpu.cores() * this.maxPct) / 100));
   }
 
   private isOff(): boolean {

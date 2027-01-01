@@ -31,7 +31,7 @@ async function openLock(runtime: CliRuntime): Promise<Opened> {
   const config = requireConfig(kit, runtime, 'read');
   const zone = teamZone(config, runtime);
   const { delivery } = config;
-  const lock = hostLockOf(runtime, deliveryPlaces(delivery, kit.paths).hostLock, delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), zone);
+  const lock = hostLockOf(runtime, deliveryPlaces(delivery, kit.paths).hostLock, delivery.queue, config, lineAdmissionOf(runtime, kit, config), zone);
   return { lock, zone, waitMs: delivery.queue.waitMinutes * MINUTE_MS, pollMs: delivery.wait.pollSeconds * 1_000 };
 }
 

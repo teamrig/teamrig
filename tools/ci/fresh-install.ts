@@ -232,16 +232,14 @@ function git(args: readonly string[]): RunRequest {
 const COPY_FOLDER = "require('node:fs').cpSync(process.argv[1], process.argv[2], { recursive: true })";
 
 /**
- * Turns the queue's CPU wait off in the scratch team's config file: a busy host would hold the queued step for
- * `delivery.queue.cpuWaitMinutes`, past the time limit the run gives each step (#3839). It writes the file itself, as
- * `config set` leaves the queue's keys to the owner.
+ * Turns the host's CPU ceiling off in the scratch team's config file: a busy host would hold the queued step past the
+ * time limit the run gives each step (#3839). It writes the file itself, as `config set` leaves the key to the owner.
  */
 const CPU_WAIT_OFF = [
   "const { readFileSync, writeFileSync } = require('node:fs')",
   'const path = process.argv[1]',
   "const config = JSON.parse(readFileSync(path, 'utf8'))",
-  'const queue = { ...config.delivery?.queue, busyIdleCpuPct: 0 }',
-  'writeFileSync(path, JSON.stringify({ ...config, delivery: { ...config.delivery, queue } }, null, 2))',
+  'writeFileSync(path, JSON.stringify({ ...config, host: { ...config.host, cpuMaxPct: 100 } }, null, 2))',
 ].join(';');
 
 /** Every step of the first run but the hooks, which hooks.json in the clone names. */

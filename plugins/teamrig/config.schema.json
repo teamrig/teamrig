@@ -441,6 +441,19 @@
         "procedureReads": { "description": "Reads in the window at which a memory file holding ordered steps reads as a procedure, offered as a skill.", "type": "integer", "minimum": 1, "maximum": 1000, "default": 5 }
       }
     },
+    "host": {
+      "description": "What teamrig leaves free on the computer it runs on, whatever the team.",
+      "type": "object",
+      "properties": {
+        "cpuMaxPct": {
+          "description": "While more than this % of the host's CPU time is used, whatever program uses it, no queued step starts, small, heavy or light: each waits in its line, the most urgent first, until the host has room for it. Starts on one reading count by the cores they are expected to use, so an idle host takes several at once and a nearly full one takes one at a time. 100 turns this off.",
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 100,
+          "default": 95
+        }
+      }
+    },
     "lock": {
       "description": "The file lock each write of the team's state files takes (the task list, the exec audit, the GitHub sync), so two writes never interleave.",
       "type": "object",
@@ -1134,25 +1147,11 @@
               "default": 4
             },
             "heavyIdleCpuPct": {
-              "description": "In pipeline admission, a heavy queued step joins another heavy one already sharing the host only while at least this % of the host's CPU time is idle (read over 2 seconds), as two test runs fanned out over every core slow each other until their time limits fire. A step let in while less than this is idle is also told how many processes to run at once (TEAMRIG_CPU_WORKERS) and gets up to 3 times its time limit; 0 reads no CPU, for busyIdleCpuPct too, and fits no step.",
+              "description": "In pipeline admission, a heavy queued step joins another heavy one already sharing the host only while at least this % of the host's CPU time is idle (read over 2 seconds), as two test runs fanned out over every core slow each other until their time limits fire. A step let in while less than this is idle is also told how many processes to run at once (TEAMRIG_CPU_WORKERS) and gets up to 3 times its time limit; 0 lets it join whatever the CPU reads and fits no step.",
               "type": "integer",
               "minimum": 0,
               "maximum": 100,
               "default": 25
-            },
-            "busyIdleCpuPct": {
-              "description": "A small queued step, or a heavy one with no other heavy step beside it, waits while less than this % of the host's CPU time is idle (read over 2 seconds), whatever program keeps it busy, for cpuWaitMinutes at most; 0 turns this wait off.",
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 100,
-              "default": 10
-            },
-            "cpuWaitMinutes": {
-              "description": "The longest the line waits on busyIdleCpuPct in all, counted from its first such wait; its steps then start on the busy host for 30 minutes without another.",
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 1440,
-              "default": 5
             },
             "allCoreKinds": {
               "description": "The kinds of queued step (teamrig queue --kind) whose runner starts a worker per core, such as a test suite or a push or merge running the local gate: in pipeline admission a heavy step of one of them waits while another shares the host, whatever the idle CPU, since each would get half the cores its per-test time limits assume; empty turns the check off.",

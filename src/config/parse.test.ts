@@ -54,7 +54,7 @@ describe('parseConfig', () => {
     assert.deepEqual(config.budget, DEFAULT_BUDGET);
     assert.deepEqual(config.delivery, {
       schedule: {},
-      queue: { lockTtlMinutes: 150, maxRunMinutes: 45, smallMaxRunMinutes: 10, waitMinutes: 60, memorySampleSeconds: 15, memoryFloorMb: 4096, smallReserveMb: 2048, heavyReserveMb: 2048, admission: 'pipeline', agingMinutes: 15, memoryPassMinutes: 15, perSessionRunning: 2, maxHeavyParallel: 2, maxSmallParallel: 4, heavyIdleCpuPct: 25, busyIdleCpuPct: 10, cpuWaitMinutes: 5, allCoreKinds: ['test', 'push', 'merge', 'ship'], waitOnAfter: true, afterAlertMinutes: 120 },
+      queue: { lockTtlMinutes: 150, maxRunMinutes: 45, smallMaxRunMinutes: 10, waitMinutes: 60, memorySampleSeconds: 15, memoryFloorMb: 4096, smallReserveMb: 2048, heavyReserveMb: 2048, admission: 'pipeline', agingMinutes: 15, memoryPassMinutes: 15, perSessionRunning: 2, maxHeavyParallel: 2, maxSmallParallel: 4, heavyIdleCpuPct: 25, allCoreKinds: ['test', 'push', 'merge', 'ship'], waitOnAfter: true, afterAlertMinutes: 120 },
       wait: { pollSeconds: 30, maxMinutes: 60 },
       checkTimeoutSeconds: 20,
       passEnv: [],
@@ -1359,10 +1359,26 @@ describe('parseConfig', () => {
     assert.deepEqual(config.paths, { inbox: '/srv/team/inbox' });
   });
 
+  it('reads how busy the host may be for something new to start, and refuses a share under half or over all of its CPU (T8427)', () => {
+    assert.deepEqual(parseConfig(ROSTER).config.host, { cpuMaxPct: 95 });
+    assert.deepEqual(parseConfig({ ...ROSTER, host: { cpuMaxPct: 80 } }).config.host, { cpuMaxPct: 80 });
+    for (const cpuMaxPct of [49, 101, '95']) {
+      const bad = parseConfig({ ...ROSTER, host: { cpuMaxPct } });
+      assert.deepEqual([paths(bad.issues), bad.config.host], [['host.cpuMaxPct'], { cpuMaxPct: 95 }], String(cpuMaxPct));
+    }
+  });
+
+  it('names host.cpuMaxPct for the two queue keys it replaced, keeping the rest of the config (T8427)', () => {
+    const { config, issues } = parseConfig({ ...ROSTER, delivery: { queue: { busyIdleCpuPct: 10, cpuWaitMinutes: 60, waitMinutes: 90 } } });
+    assert.deepEqual(paths(issues), ['delivery.queue.busyIdleCpuPct', 'delivery.queue.cpuWaitMinutes']);
+    issues.forEach((issue) => assert.match(issue.message, /^is no longer read: host\.cpuMaxPct says .*; delete it$/));
+    assert.equal(config.delivery.queue.waitMinutes, 90);
+  });
+
   it('keeps the delivery folder, host lock and queued step limits', () => {
     const delivery = {
       dir: 'data/deploys',
-      queue: { lockPath: 'data/deploys/host.lock', lockTtlMinutes: 90, maxRunMinutes: 80, smallMaxRunMinutes: 80, waitMinutes: 0, memorySampleSeconds: 0, memoryFloorMb: 0, smallReserveMb: 512, heavyReserveMb: 1024, admission: 'serial', agingMinutes: 0, memoryPassMinutes: 0, perSessionRunning: 0, maxHeavyParallel: 3, maxSmallParallel: 6, heavyIdleCpuPct: 0, busyIdleCpuPct: 0, cpuWaitMinutes: 0, allCoreKinds: [], waitOnAfter: false, afterAlertMinutes: 45 },
+      queue: { lockPath: 'data/deploys/host.lock', lockTtlMinutes: 90, maxRunMinutes: 80, smallMaxRunMinutes: 80, waitMinutes: 0, memorySampleSeconds: 0, memoryFloorMb: 0, smallReserveMb: 512, heavyReserveMb: 1024, admission: 'serial', agingMinutes: 0, memoryPassMinutes: 0, perSessionRunning: 0, maxHeavyParallel: 3, maxSmallParallel: 6, heavyIdleCpuPct: 0, allCoreKinds: [], waitOnAfter: false, afterAlertMinutes: 45 },
       wait: { pollSeconds: 5, maxMinutes: 0 },
       checkTimeoutSeconds: 45,
       passEnv: ['NPM_TOKEN', 'gh_token'],
@@ -1703,14 +1719,12 @@ describe('parseConfig', () => {
   it('reports an empty delivery folder or lock path, limits out of range and an unknown admission word', () => {
     const { config, issues } = parseConfig({
       ...ROSTER,
-      delivery: { dir: ' ', queue: { lockPath: '', lockTtlMinutes: 5, waitMinutes: -1, memorySampleSeconds: 601, memoryFloorMb: -1, smallReserveMb: 1_048_577, heavyReserveMb: -1, admission: 'fifo', agingMinutes: 1441, memoryPassMinutes: 1441, perSessionRunning: -1, maxHeavyParallel: 0, maxSmallParallel: 65, heavyIdleCpuPct: 101, busyIdleCpuPct: -1, cpuWaitMinutes: 1441 }, wait: { pollSeconds: 0 } },
+      delivery: { dir: ' ', queue: { lockPath: '', lockTtlMinutes: 5, waitMinutes: -1, memorySampleSeconds: 601, memoryFloorMb: -1, smallReserveMb: 1_048_577, heavyReserveMb: -1, admission: 'fifo', agingMinutes: 1441, memoryPassMinutes: 1441, perSessionRunning: -1, maxHeavyParallel: 0, maxSmallParallel: 65, heavyIdleCpuPct: 101 }, wait: { pollSeconds: 0 } },
     });
     assert.deepEqual(paths(issues).sort(), [
       'delivery.dir',
       'delivery.queue.admission',
       'delivery.queue.agingMinutes',
-      'delivery.queue.busyIdleCpuPct',
-      'delivery.queue.cpuWaitMinutes',
       'delivery.queue.heavyIdleCpuPct',
       'delivery.queue.heavyReserveMb',
       'delivery.queue.lockPath',
@@ -1728,7 +1742,7 @@ describe('parseConfig', () => {
     assert.equal(issues.find((issue) => issue.path === 'delivery.queue.admission')?.message, 'expected one of pipeline, serial (got "fifo")');
     assert.deepEqual(config.delivery, {
       schedule: {},
-      queue: { lockTtlMinutes: 150, maxRunMinutes: 45, smallMaxRunMinutes: 10, waitMinutes: 60, memorySampleSeconds: 15, memoryFloorMb: 4096, smallReserveMb: 2048, heavyReserveMb: 2048, admission: 'pipeline', agingMinutes: 15, memoryPassMinutes: 15, perSessionRunning: 2, maxHeavyParallel: 2, maxSmallParallel: 4, heavyIdleCpuPct: 25, busyIdleCpuPct: 10, cpuWaitMinutes: 5, allCoreKinds: ['test', 'push', 'merge', 'ship'], waitOnAfter: true, afterAlertMinutes: 120 },
+      queue: { lockTtlMinutes: 150, maxRunMinutes: 45, smallMaxRunMinutes: 10, waitMinutes: 60, memorySampleSeconds: 15, memoryFloorMb: 4096, smallReserveMb: 2048, heavyReserveMb: 2048, admission: 'pipeline', agingMinutes: 15, memoryPassMinutes: 15, perSessionRunning: 2, maxHeavyParallel: 2, maxSmallParallel: 4, heavyIdleCpuPct: 25, allCoreKinds: ['test', 'push', 'merge', 'ship'], waitOnAfter: true, afterAlertMinutes: 120 },
       wait: { pollSeconds: 30, maxMinutes: 60 },
       checkTimeoutSeconds: 20,
       passEnv: [],

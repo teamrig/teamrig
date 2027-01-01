@@ -120,7 +120,7 @@ export async function withdraw(args: ParsedArgs, runtime: CliRuntime): Promise<E
   const config = requireConfig(kit, runtime, 'read');
   const session = await ownSessionOf(args, runtime, kit, await rosterOf(runtime, kit, config));
   const zone = teamZone(config, runtime);
-  const lock = hostLockOf(runtime, deliveryPlaces(config.delivery, kit.paths).hostLock, config.delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), zone);
+  const lock = hostLockOf(runtime, deliveryPlaces(config.delivery, kit.paths).hostLock, config.delivery.queue, config, lineAdmissionOf(runtime, kit, config), zone);
   const follows = followWaitsOf(runtime, deliveryPlaces(config.delivery, kit.paths).hostLock);
   if (chosen === undefined) {
     const waiting = (await lock.line()).filter((waiter) => waiter.session === session);

@@ -19,6 +19,7 @@ import type {
   GithubConfig,
   IssueFieldsConfig,
   HeadroomConfig,
+  HostLoadConfig,
   IdleConfig,
   ExecConfig,
   HiringConfig,
@@ -518,6 +519,8 @@ export const DEFAULT_REFRESH: RefreshConfig = {
  * tab holds its MB 5 minutes, an estimate of how long a resumed session takes to load its transcript and MCP servers
  * (not measured yet); a longer hold only counts a loaded tab twice, both in free memory and in its hold, for longer.
  */
+export const DEFAULT_HOST_LOAD: HostLoadConfig = { cpuMaxPct: 95 };
+
 export const DEFAULT_HEADROOM: HeadroomConfig = { sessionMb: 1200, commitMaxPct: 92, closeIdleMinutes: 15, loadMinutes: 5 };
 
 /**
@@ -609,8 +612,6 @@ export const DEFAULT_QUEUE: QueueConfig = {
   maxHeavyParallel: 2,
   maxSmallParallel: 4,
   heavyIdleCpuPct: 25,
-  busyIdleCpuPct: 10,
-  cpuWaitMinutes: 5,
   allCoreKinds: ['test', 'push', 'merge', 'ship'],
   waitOnAfter: true,
   afterAlertMinutes: 120,

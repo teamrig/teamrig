@@ -771,7 +771,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const maxRunMinutes = maxRunMinutesOf(args, delivery.queue, small);
   const places = deliveryPlaces(delivery, kit.paths);
   const requests = teamRequestsOf(runtime.files, kit.paths, config.priorities, burstRushOf(runtime.files, kit.paths.bursts, runtime.clock));
-  const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), zone, requests);
+  const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config, lineAdmissionOf(runtime, kit, config), zone, requests);
   const parent = await parentLockOf(runtime, lock, say);
   const session = await sessionOf(args, runtime, kit, await rosterOf(runtime, kit, config), parent);
   const gate: StartGate = { cutoffUtc: delivery.schedule.queueCutoffUtc, pipelineFreezes: places.pipelineFreezes, kind: request.kind, zone, shipTool: shipToolCheckOf(runtime, kit, config, words, request.kind, detachedId !== undefined) };
@@ -834,7 +834,8 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       throw new RefusedError(await recordRefusalAlways(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: `a teamrig guard refused its line: ${guarded}` }));
     }
     const need = await needOf(runtime, places.ledger, { session, what, kind: request.kind, small, ...(declaredMb === undefined ? {} : { declaredMb }) }, delivery.queue);
-    const waiting = small ? 'waiting to share the host' : 'waiting for the host lock';
+    const weight = light ? 'light' : small ? 'small' : 'heavy';
+    const waiting = { light: 'waiting to start', small: 'waiting to share the host', heavy: 'waiting for the host lock' }[weight];
     const arrivedAt = firstArrival ?? runtime.clock.now();
     const stopped = async (): Promise<ExitCode> => {
       const ended = endedText(watching);
@@ -882,14 +883,13 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
         return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'withdrawn', reason: `withdrawn while it waited on the tasks it follows (teamrig withdraw): ${what} did not run` });
       }
     }
-    const takeAway = async (): Promise<Taking> => ({ kind: 'taken', lock: await lock.startAway(session, `light: ${what}`, { reserveMb: need.reserveMb, request: line }) });
     const take = (): Promise<Taking | undefined> =>
-      light ? takeAway() : unlessStopped(
+      unlessStopped(
         watching.stop,
         lock.acquire(
           session,
           // The purpose is what withdraw's list and other steps' wait lines show, so it names the step's real weight (#1511).
-          `${small ? 'small' : 'heavy'}: ${what}`,
+          `${weight}: ${what}`,
           delivery.queue.waitMinutes * MINUTE_MS,
           delivery.wait.pollSeconds * 1_000,
           (holder, ahead, arrivedAfter) => {
@@ -897,7 +897,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
             waits.tell({ cause: causeOfLockWait(holder), text });
             say(text);
           },
-          { need, request: line, exclusive, arrivedAt, maxRunMinutes, outlastRunning: true, ...(gate.cutoffUtc === undefined ? {} : { cutoffUtc: gate.cutoffUtc }), ...(detachedId === undefined ? {} : { run: detachedId }) },
+          { need, request: line, exclusive, ...(light ? { light } : {}), arrivedAt, maxRunMinutes, outlastRunning: true, ...(gate.cutoffUtc === undefined ? {} : { cutoffUtc: gate.cutoffUtc }), ...(detachedId === undefined ? {} : { run: detachedId }) },
           watching.stop,
         ),
       );

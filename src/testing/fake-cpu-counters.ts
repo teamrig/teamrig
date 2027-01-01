@@ -32,6 +32,11 @@ export class FakeCpuCounters implements HostCpu {
     return { idleMs: this.idleMs, totalMs: this.totalMs };
   }
 
+  /** The time on the clock these counters run with. */
+  protected nowMs(): number {
+    return this.clock.now();
+  }
+
   /** From now on the host is `pct` busy. */
   busy(pct: number): void {
     this.count();

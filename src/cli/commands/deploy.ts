@@ -58,7 +58,7 @@ export async function deploy(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   const { delivery, budget } = config;
   const places = deliveryPlaces(delivery, kit.paths);
   const say = logLineOf(runtime, zone);
-  const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), zone);
+  const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config, lineAdmissionOf(runtime, kit, config), zone);
   await refuseUnderParentLock(runtime, lock, say, zone, 'teamrig deploy');
   const watching = await watchStarters(runtime, say);
   try {
