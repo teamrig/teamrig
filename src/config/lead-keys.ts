@@ -32,7 +32,7 @@ export const LEAD_KEYS: ReadonlySet<string> = new Set([
   'loops.chainNudgeAt',
   'wake.enabled', 'wake.priority', 'wake.batchSeconds', 'wake.minGapMinutes', 'wake.maxGapMinutes', 'wake.pileUpTasks', 'wake.pileUpHours', 'wake.dayStartUtc',
   'tests.maxFailureChars', 'tests.idleStopSeconds',
-  'github.repos', 'github.watcher', 'github.closedDays', 'github.probeSeconds', 'github.similarThreshold', 'github.acceptLabel',
+  'github.repos', 'github.watcher', 'github.closedDays', 'github.probeSeconds', 'github.securityReadMinutes', 'github.similarThreshold', 'github.acceptLabel',
   'sync.scope.all', 'sync.scope.assigned', 'sync.scope.labels', 'sync.maxOpen', 'sync.maxNewPerSync',
   'decisions.batchTimesUtc', 'decisions.batchAt',
   'tabStatus.enabled', 'autoUpdate.suggestedChannel',

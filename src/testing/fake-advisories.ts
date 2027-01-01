@@ -1,4 +1,4 @@
-import type { AdvisoryCollaborators, Advisories, HostAdvisories, OpenAdvisory } from '../issues/advisories.ts';
+import type { AdvisoryCollaborators, Advisories, AdvisorySight, HostAdvisories, OpenAdvisory } from '../issues/advisories.ts';
 import type { HostEnd } from '../issues/host.ts';
 
 /** One collaborators set a FakeAdvisories took. */
@@ -28,6 +28,15 @@ export class FakeAdvisories implements Advisories {
       return Promise.resolve({ kind: 'failed', reason: this.readFailure });
     }
     return Promise.resolve({ kind: 'read', advisories: [...(this.held.get(repo.toLowerCase()) ?? [])] });
+  }
+
+  /** Visible in its held state while `repo` holds the advisory `id`, else hidden, as GitHub answers Not Found for both. */
+  advisorySight(repo: string, id: string): Promise<AdvisorySight> {
+    if (this.readFailure !== undefined) {
+      return Promise.resolve({ kind: 'failed', reason: this.readFailure });
+    }
+    const advisory = this.of(repo, id);
+    return Promise.resolve(advisory === undefined ? { kind: 'hidden' } : { kind: 'visible', state: advisory.state });
   }
 
   setCollaborators(repo: string, id: string, collaborators: AdvisoryCollaborators): Promise<HostEnd> {
@@ -65,6 +74,13 @@ export class FakeAdvisories implements Advisories {
   /** From now on, reading the open advisories fails for `reason`. */
   failsRead(reason: string): this {
     this.readFailure = reason;
+    return this;
+  }
+
+  /** From now on, `repo` no longer shows the advisory `id`, as when the token lost its read. */
+  hides(repo: string, id: string): this {
+    const key = repo.toLowerCase();
+    this.held.set(key, (this.held.get(key) ?? []).filter((advisory) => advisory.id !== id));
     return this;
   }
 

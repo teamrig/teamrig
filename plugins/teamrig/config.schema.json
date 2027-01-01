@@ -1824,6 +1824,13 @@
           "maximum": 3600,
           "default": 60
         },
+        "securityReadMinutes": {
+          "description": "How often teamrig issue watch reads each listed repository's private vulnerability reports and open secret-scanning alerts, in minutes, with the token saved for its owner. Each new report or alert is told once, as one urgent inbox line to roles.securityReviewer (else the lead) and one owner page, never its secret; a read GitHub refuses is told to the lead once. The token needs Repository security advisories and Secret scanning alerts read. 0 reads none.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440,
+          "default": 30
+        },
         "statusPush": {
           "description": "Whether the automatic sync also sends the status push (teamrig issue sync --push --yes), so each issue a task holds shows the task's status without a session running it, and assigns an outside person who claims an open issue by a /take comment, for 7 days unless a pull request links it. A due date or a start claims a task's issue for its session's login; a drop, or a task open again with no due date after a start, takes off only the assignees the push set itself. It sends labels, assignees and the claim replies only: a close waits for a session's teamrig issue sync --push --yes. Off by default: read the push's dry run (teamrig issue sync --push) first.",
           "type": "boolean",

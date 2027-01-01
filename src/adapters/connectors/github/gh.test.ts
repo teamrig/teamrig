@@ -14,8 +14,12 @@ import {
   advisoryCollaboratorsCall,
   advisoryListArgs,
   isAdvisoryAccept,
+  advisoryReadArgs,
   isAdvisoryCollaboratorsEdit,
   isAdvisoryList,
+  isAdvisoryRead,
+  isSecretAlertList,
+  secretAlertListArgs,
   isGhsaId,
   OPEN_ADVISORY_STATES,
   assigneeReadArgs,
@@ -1414,6 +1418,63 @@ describe('isAdvisoryList', () => {
   });
 });
 
+describe('isAdvisoryRead', () => {
+  it('takes one advisory of a repository by its GHSA id, as advisoryReadArgs makes it', () => {
+    const args = advisoryReadArgs('acme/web.site', 'GHSA-2222-3333-4444');
+    assert.deepEqual(args, ['api', 'repos/acme/web.site/security-advisories/GHSA-2222-3333-4444']);
+    assert.equal(isAdvisoryRead(args), true);
+    assert.equal(isAllowedGh(args), true);
+  });
+
+  it('refuses an id that is no GHSA id, a query, a method, field or flag, or a repository that is not one', () => {
+    const READ = advisoryReadArgs('acme/web', 'GHSA-2222-3333-4444');
+    const refused: string[][] = [
+      ['api', 'repos/acme/web/security-advisories/GHSA-2222-3333-444'],
+      ['api', 'repos/acme/web/security-advisories/..'],
+      ['api', 'repos/acme/web/security-advisories/GHSA-2222-3333-4444?state=draft'],
+      ['api', 'repos/acme/web/security-advisories/GHSA-2222-3333-4444/cve'],
+      ['api', 'repos/../web/security-advisories/GHSA-2222-3333-4444'],
+      [...READ, '-X', 'PATCH'],
+      [...READ, '-f', 'state=published'],
+      [...READ, '--input', '-'],
+    ];
+    for (const args of refused) {
+      assert.equal(isAdvisoryRead(args), false, args.join(' '));
+      assert.equal(isAllowedGh(args), false, args.join(' '));
+    }
+  });
+});
+
+describe('isSecretAlertList', () => {
+  it("takes one page of a repository's open secret-scanning alerts, as secretAlertListArgs makes it", () => {
+    const args = secretAlertListArgs('acme/web.site');
+    assert.deepEqual(args, ['api', 'repos/acme/web.site/secret-scanning/alerts?state=open&per_page=100&hide_secret=true']);
+    assert.equal(isSecretAlertList(args), true);
+    assert.equal(isAllowedGh(args), true);
+  });
+
+  it('refuses alerts with their secrets, resolved alerts, another page or query, one alert, a method, field or flag, or a repository that is not one', () => {
+    const READ = secretAlertListArgs('acme/web');
+    const refused: string[][] = [
+      ['api', 'repos/acme/web/secret-scanning/alerts?state=open&per_page=100'],
+      ['api', 'repos/acme/web/secret-scanning/alerts?state=open&per_page=100&hide_secret=false'],
+      ['api', 'repos/acme/web/secret-scanning/alerts?state=resolved&per_page=100&hide_secret=true'],
+      ['api', 'repos/acme/web/secret-scanning/alerts?per_page=100&hide_secret=true'],
+      ['api', 'repos/acme/web/secret-scanning/alerts?state=open&per_page=100&hide_secret=true&page=2'],
+      ['api', 'repos/acme/web/secret-scanning/alerts/7'],
+      ['api', 'repos/acme/web/secret-scanning/alerts/7/locations'],
+      ['api', 'repos/acme/../secret-scanning/alerts?state=open&per_page=100&hide_secret=true'],
+      [...READ, '-X', 'PATCH'],
+      [...READ, '-f', 'state=resolved'],
+      [...READ, '--paginate'],
+    ];
+    for (const args of refused) {
+      assert.equal(isSecretAlertList(args), false, args.join(' '));
+      assert.equal(isAllowedGh(args), false, args.join(' '));
+    }
+  });
+});
+
 describe('isAdvisoryCollaboratorsEdit', () => {
   const GHSA = 'GHSA-2c3f-4g5h-6j7m';
 
@@ -1613,7 +1674,7 @@ describe('ghRunnerOver', () => {
     }
     await assert.rejects(
       ghRunnerOver(run).run({ args: ['issue', 'close', '7'], env: {} }),
-      /teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, move, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories, set who collaborates on one and accept a report as a draft, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh issue close with these arguments/,
+      /teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, move, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories, read one, set who collaborates on it and accept a report as a draft, to read its open secret-scanning alerts, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh issue close with these arguments/,
     );
     assert.deepEqual(asked, []);
   });

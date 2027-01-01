@@ -7,8 +7,10 @@ import {
   isCommentRead,
   isCommentEdit,
   isAdvisoryList,
+  isAdvisoryRead,
   isAdvisoryCollaboratorsEdit,
   isAdvisoryAccept,
+  isSecretAlertList,
   COMMENTS_PAGE,
   isUserRead,
   isViewerRead,
@@ -618,6 +620,18 @@ export class FakeGh implements GhRunner {
     return this;
   }
 
+  /** By repository: its open secret-scanning alerts in REST's shape, which an alert list read answers. */
+  private readonly secretAlerts = new Map<string, JsonRecord[]>();
+
+  /** From now on, `repo` holds the open secret-scanning alerts `numbers`, each with its page and a secret GitHub would print. */
+  holdsSecretAlerts(repo: string, numbers: readonly number[]): this {
+    this.secretAlerts.set(
+      repo,
+      numbers.map((number) => ({ number, state: 'open', html_url: `https://github.com/${repo}/security/secret-scanning/${String(number)}`, secret_type: 'fake_token', secret: `fake-secret-${String(number)}` })),
+    );
+    return this;
+  }
+
   /** The advisories `repo` holds now, as the edits taken left them. */
   advisoriesOf(repo: string): readonly FakeAdvisory[] {
     return this.advisories.get(repo) ?? [];
@@ -954,6 +968,13 @@ export class FakeGh implements GhRunner {
     }
     if (isAdvisoryList(request.args)) {
       return this.advisoryList(request.args[1] ?? '');
+    }
+    if (isAdvisoryRead(request.args)) {
+      return this.advisoryRead(request.args[1] ?? '');
+    }
+    if (isSecretAlertList(request.args)) {
+      const [, repo = ''] = /^repos\/([^/]+\/[^/?]+)\/secret-scanning\//u.exec(request.args[1] ?? '') ?? [];
+      return this.canned.get(repo) ?? { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(this.secretAlerts.get(repo) ?? []), stderr: '' };
     }
     if (isAdvisoryCollaboratorsEdit(request)) {
       return this.writeFailure ?? this.advisoryEdit(request);
@@ -1313,6 +1334,19 @@ export class FakeGh implements GhRunner {
     const [, repo = '', state = ''] = /^repos\/([^/]+\/[^/?]+)\/security-advisories\?state=([a-z]+)&/u.exec(path) ?? [];
     const listed = this.advisoryAt(repo).filter((advisory) => advisory.state === state);
     return this.canned.get(repo) ?? { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(listed.map(restAdvisory)), stderr: '' };
+  }
+
+  /** One advisory as GitHub's REST API reads it; Not Found for one it does not hold, as for one a token may not see. */
+  private advisoryRead(path: string): GhResult {
+    const [, repo = '', id = ''] = /^repos\/([^/]+\/[^/]+)\/security-advisories\/(.+)$/u.exec(path) ?? [];
+    const canned = this.canned.get(repo);
+    if (canned !== undefined) {
+      return canned;
+    }
+    const advisory = this.advisoryAt(repo).find((held) => held.id === id);
+    return advisory === undefined
+      ? { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' }
+      : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(restAdvisory(advisory)), stderr: '' };
   }
 
   /** One advisory's collaborator edit as GitHub takes it: both lists become those sent on stdin; Not Found for one it does not hold. */

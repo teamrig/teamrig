@@ -30,10 +30,11 @@ import { CONNECTOR_OFF } from '../connector-off.ts';
 import { hostSessionRunOf } from '../session-process.ts';
 import { githubOffBy } from './issue-sync-auto.ts';
 import { issueSync } from './issue-sync.ts';
+import { securityRead, securityReadPortsOf } from './issue-security-read.ts';
 import { githubState, openGithubState } from '../github-state.ts';
 
 /**
- * `issue watch`: the team's one watch on its GitHub repositories, started hidden by the hooks (`ensureWatch`). Every
+ * `issue watch`: the team's one watch on its listed repositories, started hidden by the hooks (`ensureWatch`). Every
  * `github.probeSeconds` it asks GitHub whether each repository changed (IssueEvents.watch: conditional reads, free when
  * nothing changed) and runs `issue sync --auto` in this process only when one did (sync/watch.ts readDue). It holds
  * a lease file with its pid and a beat, so one runs per team; it stops when the lease is another's, when the config
@@ -197,6 +198,10 @@ async function watchLoop(runtime: CliRuntime, startedAt: number): Promise<string
         return 'another watch holds the lease';
       }
     }
+    // Private reports change no issue or pull request, so no probe sees them: they read on a timer of their own (T7083).
+    for (const line of await securityRead(runtime, kit, config, securityReadPortsOf(runtime, config))) {
+      runtime.out.stdout(line);
+    }
     await runtime.sleep(config.github.probeSeconds * 1000);
   }
 }
@@ -256,7 +261,7 @@ async function probeRound(
   team: string,
   marks: ReadonlyMap<string, WatchMarks>,
 ): Promise<{ readonly round: ProbeRound; readonly pending: ReadonlyMap<string, WatchMarks> }> {
-  // The probe goes over github.repos, GitHub's list, and asks its tracker.
+  // The probe goes over the listed repositories and asks their tracker.
   const host = (await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), connectorTeamOf(team, config))).tracker;
   const pending = new Map<string, WatchMarks>();
   let failed = false;

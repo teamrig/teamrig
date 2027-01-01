@@ -462,6 +462,7 @@ export const DEFAULT_GITHUB: GithubConfig = {
   sessions: {},
   closedDays: 14,
   probeSeconds: 60,
+  securityReadMinutes: 30,
   statusPush: false,
   acceptLabel: 'teamrig',
   designAssignees: [],

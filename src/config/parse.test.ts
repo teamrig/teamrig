@@ -48,7 +48,7 @@ describe('parseConfig', () => {
     assert.deepEqual(config.tests, { maxFailureChars: 4000, idleStopSeconds: 600 });
     assert.deepEqual(config.steps, { backupDays: 7 });
     assert.deepEqual(config.stackCheck, { everyDays: 30 });
-    assert.deepEqual(config.github, { repos: [], owners: {}, areaOwners: {}, areaPaths: {}, sessions: {}, closedDays: 14, probeSeconds: 60, statusPush: false, acceptLabel: 'teamrig', designAssignees: [], similarThreshold: 0.35, activity: true, followMax: 20, stamp: true, fields: DEFAULT_ISSUE_FIELDS });
+    assert.deepEqual(config.github, { repos: [], owners: {}, areaOwners: {}, areaPaths: {}, sessions: {}, closedDays: 14, probeSeconds: 60, securityReadMinutes: 30, statusPush: false, acceptLabel: 'teamrig', designAssignees: [], similarThreshold: 0.35, activity: true, followMax: 20, stamp: true, fields: DEFAULT_ISSUE_FIELDS });
     assert.deepEqual(config.sync, { scope: { all: false, assigned: 'team', labels: ['teamrig'] }, maxOpen: 200, maxNewPerSync: 50 });
     assert.deepEqual(config.register, DEFAULT_REGISTER);
     assert.deepEqual(config.budget, DEFAULT_BUDGET);
@@ -775,6 +775,7 @@ describe('parseConfig', () => {
       sessions: {},
       closedDays: 365,
       probeSeconds: 0,
+      securityReadMinutes: 30,
       statusPush: false,
       fields: DEFAULT_ISSUE_FIELDS,
       acceptLabel: 'teamrig',
@@ -810,6 +811,14 @@ describe('parseConfig', () => {
       assert.equal(parsed.config.github.probeSeconds, 60);
     }
     assert.deepEqual(parseConfig({ ...ROSTER, github: { probeSeconds: 29 } }).issues[0]?.message, 'expected 0 (no watch) or at least 30, got 29');
+    for (const good of [0, 1, 1440]) {
+      assert.equal(parseConfig({ ...ROSTER, github: { securityReadMinutes: good } }).config.github.securityReadMinutes, good);
+    }
+    for (const wrong of [-1, 1441, 2.5, '30']) {
+      const parsed = parseConfig({ ...ROSTER, github: { securityReadMinutes: wrong } });
+      assert.deepEqual(paths(parsed.issues), ['github.securityReadMinutes']);
+      assert.equal(parsed.config.github.securityReadMinutes, 30);
+    }
     const dropped = parseConfig({ ...ROSTER, github: { everyMinutes: 15 } });
     assert.deepEqual(paths(dropped.issues), ['github.everyMinutes']);
     assert.match(dropped.issues[0]?.message ?? '', /^is no longer read: issue watch syncs when GitHub changed/);

@@ -6,7 +6,7 @@ import { FakeCredentials, TEST_OWNERS } from '../../../testing/fake-credentials.
 import { FakeGh, restAdvisory, sentOf, type FakeAdvisory } from '../../../testing/fake-gh.ts';
 import { assertSameHeld } from '../../../testing/held-texts.ts';
 import { advisoriesIn, GitHubAdvisories } from './advisories.ts';
-import { advisoryListArgs, isAdvisoryAccept, isAdvisoryCollaboratorsEdit, isAdvisoryList, type GhRunner } from './gh.ts';
+import { advisoryListArgs, advisoryReadArgs, isAdvisoryAccept, isAdvisoryCollaboratorsEdit, isAdvisoryList, isAdvisoryRead, type GhRunner } from './gh.ts';
 import { RepoTokens } from './tokens.ts';
 
 const ENV = { HOME: '/u' };
@@ -96,6 +96,34 @@ describe('GitHubAdvisories (T7373)', () => {
     const many = Array.from({ length: 100 }, (_, index): FakeAdvisory => ({ ...TRIAGED, id: `GHSA-2222-3333-${String(index).padStart(4, '2').replace(/[01]/gu, 'c')}` }));
     const read = await advisoriesWith(new FakeGh().holdsAdvisories(REPO, many)).openAdvisories(REPO);
     assert.ok(read.kind === 'failed' && read.reason.includes('100 or more triage advisories'), JSON.stringify(read));
+  });
+});
+
+describe('GitHubAdvisories.advisorySight (T7083)', () => {
+  it('reads one advisory through the allowlisted read and gives its state', async () => {
+    const gh = new FakeGh().holdsAdvisories(REPO, [TRIAGED]);
+    assert.deepEqual(await advisoriesWith(gh).advisorySight(REPO, TRIAGED.id), { kind: 'visible', state: 'triage' });
+    assert.deepEqual(
+      gh.ran.map((request) => request.args),
+      [advisoryReadArgs(REPO, TRIAGED.id)],
+    );
+    assert.ok(gh.ran.every((request) => isAdvisoryRead(request.args) && request.input === undefined));
+  });
+
+  it('calls an advisory GitHub answers Not Found for hidden, as a token that lost its read sees it', async () => {
+    assert.deepEqual(await advisoriesWith(new FakeGh().holdsAdvisories(REPO, [])).advisorySight(REPO, TRIAGED.id), { kind: 'hidden' });
+  });
+
+  it('fails on an id that is no GHSA id before gh runs, on another refusal, and on an answer with no state', async () => {
+    const gh = new FakeGh();
+    const badId = await advisoriesWith(gh).advisorySight(REPO, '../../issues/7');
+    assert.equal(badId.kind, 'failed');
+    assert.deepEqual(gh.ran, []);
+    const refused = new FakeGh().answers(REPO, { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Resource not accessible by integration (HTTP 403)\n' });
+    const noRight = await advisoriesWith(refused).advisorySight(REPO, TRIAGED.id);
+    assert.ok(noRight.kind === 'failed' && noRight.reason.includes(`may not read the advisory ${TRIAGED.id} of ${REPO}`), JSON.stringify(noRight));
+    const stateless = new FakeGh().answers(REPO, { end: { kind: 'exited', code: 0 }, stdout: '{"ghsa_id":"x"}', stderr: '' });
+    assert.deepEqual(await advisoriesWith(stateless).advisorySight(REPO, TRIAGED.id), { kind: 'failed', reason: `gh printed no advisory state for the advisory ${TRIAGED.id} of ${REPO}` });
   });
 });
 

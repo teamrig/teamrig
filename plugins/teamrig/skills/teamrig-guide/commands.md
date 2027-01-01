@@ -1966,9 +1966,15 @@ Without `--yes` the counts read `to add` and `to change`, a new task's id is `ne
 The team's one watch on its GitHub repositories. The SessionStart and Stop hooks start it hidden in the background
 when none runs, so you do not run it yourself. Every `github.probeSeconds` (60 by default) it asks GitHub whether each
 repository's issues, pull requests or Actions runs changed, sending the answer it got last time: when nothing
-changed GitHub answers "not modified", which costs no rate limit. Only when something changed does it run
+changed the tracker answers "not modified", which costs no rate limit. Only when something changed does it run
 `teamrig issue sync --auto`. After a sync that failed it waits 15 minutes for the next, and a repository it cannot
 ask is synced every 15 minutes, so its failure still reaches the lead.
+
+Every `github.securityReadMinutes` (30 by default, 0 off) it also reads each repository's open private security
+advisories and secret-scanning alerts, which change no issue or change request: each one no read told before goes, by
+id or number alone, as one woken line to `roles.securityReviewer` (else the lead), with one owner page per run. Until a
+repository has an advisory recorded, only reports still in triage are told. A read gone blind (the token lost its
+advisories read) or failed is told to the lead once. Its state is in `security-reads.json`, beside the watch's own file.
 
 It holds `state/connectors/github/watch.json` with its process id and kit version and renews it each round, so one runs per
 team: a second prints `HELD` and stops. A hook of a newer kit takes an older watch's lease over and starts the new
