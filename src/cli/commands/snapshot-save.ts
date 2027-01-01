@@ -3,8 +3,9 @@ import { resolveTeam } from '../../core/team.ts';
 import { defaultSnapshotDir, snapshotDirOf, type StatusSnapshot } from '../../budget/snapshot.ts';
 import { storeSnapshot, type SnapshotSaving } from '../../budget/snapshot-save.ts';
 import { usagePoolOf } from '../../budget/usage-pool.ts';
-import { hostIdOf, loginFolderOf } from '../host.ts';
+import { hostIdOf } from '../host.ts';
 import { openKit, teamFolders } from '../kit.ts';
+import { loginFolderOf } from '../login-folder.ts';
 import type { LoadedTeam } from '../root-team.ts';
 import type { CliRuntime } from '../runtime.ts';
 
