@@ -173,16 +173,18 @@ export class MemoryGate {
  * `host commit charge: 30000 of 32000 MB, 2048 MB more for this step would pass 92% (open.headroom.commitMaxPct)`.
  * A step's MB is followed by its basis, when it has one: `(4096 kept free for the host + 7500 for this step, learned from 12 runs)`.
  * The tabs still loading are named after the steps: `…, 1500 MB held for 1 tab still loading, …`.
+ * `steps` says how the text before this one left the steps: `named` there, so `it` or `them` here, or not, so `counted`.
  */
-export function shortText(short: MemoryShort | CommitShort, sharing: number): string {
+export function shortText(short: MemoryShort | CommitShort, sharing: number, steps: 'named' | 'counted' = 'named'): string {
   const tabs = short.loading === undefined ? '' : `${short.loading.mb} MB held for ${tabsText(short.loading.tabs)} still loading`;
   if (short.kind === 'commit') {
     const basis = short.basis === undefined ? '' : ` (${short.basis})`;
     const held = tabs === '' ? '' : `${tabs} and `;
     return `host commit charge: ${short.usedMb} of ${limitText(short)}, ${held}${short.reserveMb} MB more for this step${basis} would pass ${short.maxPct}% (open.headroom.commitMaxPct)`;
   }
-  const steps = sharing === 0 ? '' : `, ${short.heldMb} MB held for ${sharing === 1 ? 'it' : 'them'}`;
-  const held = tabs === '' ? steps : `${steps}, ${tabs}`;
+  const holders = steps === 'counted' ? `${sharing} running step${sharing === 1 ? '' : 's'}` : sharing === 1 ? 'it' : 'them';
+  const stepsHeld = sharing === 0 ? '' : `, ${short.heldMb} MB held for ${holders}`;
+  const held = tabs === '' ? stepsHeld : `${stepsHeld}, ${tabs}`;
   const basis = short.basis === undefined ? '' : `, ${short.basis}`;
   const eighth = short.floorOfHostMb === undefined ? '' : ` (an eighth of its ${short.floorOfHostMb} MB)`;
   const need = short.hostMb === undefined ? `${short.floorMb} kept free for the host${eighth} + ${short.reserveMb} for this step${basis}` : `half the host's ${short.hostMb} MB`;

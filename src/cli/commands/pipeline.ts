@@ -1,10 +1,11 @@
 import type { TimeZone } from '../../core/zone.ts';
-import { holderText, isHeavyShare, sharesCount, type HostShare, type LockState, type LockWaiter } from '../../delivery/host-lock.ts';
+import { holderText, isHeavyShare, sharesCount, type HostShare, type LockState, type PlacedWaiter } from '../../delivery/host-lock.ts';
 import { parseLedger, type LedgerRecord, type RefusalRecord } from '../../delivery/ledger.ts';
 import { hostFloorMb, tabsText } from '../../delivery/memory-gate.ts';
 import { CPU_READ_GAP_MS, idlePctBetween } from '../../delivery/cpu.ts';
 import { holdersText, treeCpuDeltaMs, treeMb, type HostMemory, type ProcessRow } from '../../delivery/memory.ts';
 import type { FollowWaiter } from '../../delivery/follow-waits.ts';
+import { liveWaitText, type HostNow } from '../../delivery/wait-view.ts';
 import { deliveryPlaces } from '../../delivery/places.ts';
 import { liveFreezes, parsePipelineFreezes, pipelineFreezeText, type HolderAlive } from '../../delivery/pipeline-freezes.ts';
 import { minutesText } from '../../delivery/schedule.ts';
@@ -135,14 +136,14 @@ function runningLines(state: LockState, shares: readonly HostShare[], rows: read
   return [`RUNNING ${count === 0 ? 'none' : count}`, ...lines];
 }
 
-/** One waiter in line, its place counted from 1: how long it has waited, and what its ticket says it waits on. */
-function waiterLine(waiter: LockWaiter, place: number, nowMs: number, zone: TimeZone): string {
+/** One waiter in line, its place counted from 1: how long it has waited, and what it waits on, as `host` stands now. */
+function waiterLine({ waiter, ahead }: PlacedWaiter, place: number, host: HostNow, nowMs: number, zone: TimeZone): string {
   const head = `  ${place}. ${waiter.session} (${waiter.purpose}) for ${spanText(waiter.arrivedAt, nowMs)}`;
   const on = waiter.waitingOn;
   if (on === undefined) {
     return `${head}: its ticket names no cause (before its first look, or an older teamrig)`;
   }
-  return `${head}, on ${on.reason} since ${zone.minute(new Date(on.since))}: ${on.text}`;
+  return `${head}, on ${on.reason} since ${zone.minute(new Date(on.since))}: ${liveWaitText(on, ahead, host, zone)}`;
 }
 
 /** One step still waiting on the tasks it follows (T3461): how long since it was queued, and what it waited on at its last look. */
@@ -187,8 +188,8 @@ function refusalLine(record: RefusalRecord, zone: TimeZone): string {
  * the most memory. FROZEN: the pipeline freezes not yet ended (`teamrig pipeline freeze`), each marked when it holds
  * now. RUNNING: the lock's holder and each step sharing the
  * host (a heavy one named so), with its run time, the MB held for it and what its tree uses. WAITING: the line in the
- * order steps are let in (`HostLock.line`), each with how long it has waited and what its ticket says it waits on, with
- * that wait's numbers. WAITING ON TASKS, only while one does: the steps waiting on the tasks they follow (`--after`,
+ * order steps are let in (`HostLock.places`), each with how long it has waited and the cause its ticket says it waits
+ * on, with who it waits for and how many are ahead of it now (`liveWaitText`). WAITING ON TASKS, only while one does: the steps waiting on the tasks they follow (`--after`,
  * T3461) before they join the line, each with what it waited on at its last look. REFUSED: the queued steps of the last day that waited and
  * did not run, from the ledger. Exit 0.
  */
@@ -205,14 +206,14 @@ export async function pipeline(_args: ParsedArgs, runtime: CliRuntime): Promise<
   const tabs = await new TabHolds(tabHoldsDir(places.hostLock), runtime).held();
   const pids = runningPids(state, shares);
   const { rows, span } = await readCpuSpan(runtime, pids);
-  const line = await lock.line();
+  const line = await lock.places();
   const refused = parseLedger((await runtime.files.read(places.ledger)) ?? '').filter((record) => isRecentRefusal(record, nowMs - REFUSED_SPAN_MS));
   const lines = [
     ...(await hostLines(runtime.memory, delivery.queue.memoryFloorMb, { shares, tabs }, pids, rows, span)),
     ...frozenLines(await runtime.files.read(places.pipelineFreezes), places.pipelineFreezes, nowMs, zone, (pid) => runtime.sessionProcesses.alive(pid)),
     ...runningLines(state, shares, rows, nowMs, zone),
     `WAITING ${line.length === 0 ? 'none' : line.length}`,
-    ...line.map((waiter, index) => waiterLine(waiter, index + 1, nowMs, zone)),
+    ...line.map((waiter, index) => waiterLine(waiter, index + 1, { lock: state, shares }, nowMs, zone)),
     ...followLines(await followWaitsOf(runtime, places.hostLock).list(), nowMs, zone),
     `REFUSED in the last 24h: ${refused.length === 0 ? 'none' : refused.length}`,
     ...refused.map((record) => refusalLine(record, zone)),

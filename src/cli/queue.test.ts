@@ -1009,8 +1009,8 @@ describe('teamrig queue --small', () => {
     const result = await kit.run(SPECS, { steps, memory: new FakeHostMemory(6000), sessionProcesses: otherRuns() });
     const held = '1 small step: po (heavy: specs) since 2030-01-08 09:50 UTC; host memory: 6000 MB free, 2048 MB held for it, 6144 MB needed (4096 kept free for the host + 2048 for this step)';
     const short = 'host memory: 6000 MB free, 6144 MB needed (4096 kept free for the host + 2048 for this step)';
-    assert.deepEqual(result, { code: 2, stdout: [`2030-01-08 10:00:00 UTC waiting to share the host: ${held}`, `2030-01-08 10:05:00 UTC waiting to share the host: ${short}`, `REFUSED host memory still short: ${short}`], stderr: [] });
-    const refusal = { ...memoryRefused(SPECS_STEP, 6000, 'waiting to share the host', short), endedAt: '2030-01-08T10:06:00.000Z', waits: { memory: 6 * MINUTE } };
+    assert.deepEqual(result, { code: 2, stdout: [`2030-01-08 10:00:00 UTC waiting to share the host: ${held}`, `REFUSED host memory still short: ${short}`], stderr: [] });
+    const refusal = { ...memoryRefused(SPECS_STEP, 6000, 'waiting to share the host', short), endedAt: '2030-01-08T10:06:00.000Z', waits: { memory: 6 * MINUTE }, lastWait: { cause: 'memory', text: `waiting to share the host: ${held}` } };
     assert.deepEqual([steps.ran, ledgerOf(kit), kit.files.get(`${SHARED}/id-1.json`)], [[], [refusal], undefined]);
   });
 

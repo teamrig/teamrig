@@ -195,6 +195,17 @@ describe('shortText', () => {
     );
   });
 
+  it('counts the steps the held MB is for where no text before it names them (T8438)', () => {
+    const short = { kind: 'memory', freeMb: 7000, heldMb: 2048, needMb: 6144, floorMb: 4096, reserveMb: 2048 } as const;
+    const texts = [0, 1, 2].map((sharing) => shortText(short, sharing, 'counted'));
+    const need = '6144 MB needed (4096 kept free for the host + 2048 for this step)';
+    assert.deepEqual(texts, [
+      `host memory: 7000 MB free, ${need}`,
+      `host memory: 7000 MB free, 2048 MB held for 1 running step, ${need}`,
+      `host memory: 7000 MB free, 2048 MB held for 2 running steps, ${need}`,
+    ]);
+  });
+
   it('names the MB held for the tabs still loading after the small steps\' (T2199)', () => {
     const loading = { tabs: 2, mb: 2500 };
     assert.equal(

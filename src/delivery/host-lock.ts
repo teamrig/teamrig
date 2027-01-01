@@ -8,7 +8,7 @@ import { compareVersions, parseVersion, type Version } from '../core/release-ver
 import { KIT_VERSION } from '../core/version.ts';
 import type { TimeZone } from '../core/zone.ts';
 import { AdmitFile, admitFileOf } from './admit-file.ts';
-import { admissionOrder, classOf, laneOf, placeInLine, type AdmissionRules, type AdmissionSource } from './admission.ts';
+import { admissionOrder, classOf, laneOf, placeInLine, type AdmissionRules, type AdmissionSource, type RunningStep } from './admission.ts';
 import type { HeldWakes } from './held-wakes.ts';
 import { ceilingFullText, heavyStart, LIGHT_START, type CeilingAnswer, type CeilingFull, type StartCeiling } from './cpu-ceiling.ts';
 import { cappedAt, startIdleOf, type CpuFit, type CpuGate, type CpuShort, type StartIdleCpu } from './cpu.ts';
@@ -111,10 +111,10 @@ export interface TicketRequest extends LineRequest {
 }
 
 /**
- * What a waiter waits on, as its ticket says for a reader of the line (`teamrig pipeline`): its cause, its report as
- * the waiting step hears it (`waitText`), and since when (an ISO time) it has waited on that cause without a break.
- * The waiter writes it again only when its report changes (a new holder, a new place in line), so the numbers of a
- * wait on memory are the ones it first saw.
+ * What a waiter waits on, as its ticket says for a reader of the line (`teamrig pipeline`): its cause, that cause in
+ * words ({@link ticketText}), and since when (an ISO time) it has waited on it without a break. The waiter writes it
+ * again only when the cause changes, so it names no step, and the numbers of a wait on memory are the ones it first saw;
+ * a view puts the holder and the count ahead of now beside it (`liveWaitText`).
  */
 export interface WaitingOn {
   readonly reason: WaitCause;
@@ -126,6 +126,12 @@ export interface WaitingOn {
 interface Ticket {
   readonly name: string;
   readonly waiter: LockWaiter;
+}
+
+/** A waiter in the line, with the waiters ahead of it that it may not pass, first in line first. */
+export interface PlacedWaiter {
+  readonly waiter: LockWaiter;
+  readonly ahead: readonly LockWaiter[];
 }
 
 /** This step's own ticket, `waiter` what its last write says. */
@@ -553,9 +559,9 @@ export function holderText(holder: LockWait, zone: TimeZone): string {
     case 'smallCap':
       return `${stepsText(holder.running.length, 'small ')} running, the cap ${holder.cap} (delivery.queue.maxSmallParallel): ${heldText(holder.running, zone)}`;
     case 'cpu':
-      return `host CPU ${holder.idlePct}% idle, ${holder.needPct}% needed (delivery.queue.heavyIdleCpuPct) beside ${stepsText(holder.running.length, 'heavy ')}: ${heldText(holder.running, zone)}`;
+      return `${ticketText(holder, zone)} beside ${stepsText(holder.running.length, 'heavy ')}: ${heldText(holder.running, zone)}`;
     case 'full':
-      return ceilingFullText(holder);
+      return ticketText(holder, zone);
     case 'allCore':
       return `every core taken (delivery.queue.allCoreKinds) by ${heldText(holder.running, zone)}`;
     case 'shipSlot':
@@ -563,11 +569,48 @@ export function holderText(holder: LockWait, zone: TimeZone): string {
     case 'admitting':
       return 'another step being admitted';
     case 'cutoff':
+      return ticketText(holder, zone);
+  }
+}
+
+/**
+ * What a waiter's ticket says it waits on: the cause, with its limit or the numbers it was first told, and no running
+ * step or other waiter by name. The ticket is written again only when the cause changes ({@link WaitReports}), so a name
+ * in it would outlast its step.
+ */
+export function ticketText(holder: LockWait, zone: TimeZone): string {
+  switch (holder.kind) {
+    case 'held':
+    case 'unknown':
+      return CAUSE_WORDS.lock;
+    case 'queued':
+    case 'admitting':
+      return CAUSE_WORDS.line;
+    case 'draining':
+      return CAUSE_WORDS.draining;
+    case 'memory':
+    case 'commit':
+      return shortText(holder, holder.shares.length, 'counted');
+    case 'sessionCap':
+      return `${CAUSE_WORDS.session} of ${stepsText(holder.cap, '')}`;
+    case 'heavyCap':
+      return `${CAUSE_WORDS.heavyCap} of ${holder.cap}`;
+    case 'smallCap':
+      return `${CAUSE_WORDS.smallCap} of ${holder.cap} (delivery.queue.maxSmallParallel)`;
+    case 'cpu':
+      return `host CPU ${holder.idlePct}% idle, ${holder.needPct}% needed (delivery.queue.heavyIdleCpuPct)`;
+    case 'full':
+      return ceilingFullText(holder);
+    case 'allCore':
+      return 'every core taken (delivery.queue.allCoreKinds)';
+    case 'shipSlot':
+      return CAUSE_WORDS.shipSlot;
+    case 'cutoff':
       return `the queue cutoff ${zone.clockSpan(new Date(holder.from), new Date(holder.until))}, held in its place until ${zone.clock(new Date(holder.until))}`;
   }
 }
 
-/** A wait cause in words, for the waiter next in line as another waiter reads it. */
+/** A wait cause in words, for a waiter's own ticket and for the waiter next in line as another waiter reads it. */
 const CAUSE_WORDS: Readonly<Record<WaitCause, string>> = {
   lock: 'the host lock',
   line: 'the line',
@@ -653,11 +696,13 @@ export function sharesCount(shares: readonly HostShare[]): string {
  * arrived after it (`arrivedAfter`), which admission order ranked ahead of it.
  */
 export function waitText(holder: LockWait, ahead: number, zone: TimeZone, arrivedAfter = 0): string {
-  if (ahead === 0) {
-    return holderText(holder, zone);
-  }
+  return `${holderText(holder, zone)}${aheadText(ahead, arrivedAfter)}`;
+}
+
+/** The end of a waiter's report that counts the waiters ahead of it; nothing when none is. */
+export function aheadText(ahead: number, arrivedAfter = 0): string {
   const later = arrivedAfter === 0 ? '' : ` (${arrivedAfter} arrived after this step)`;
-  return `${holderText(holder, zone)}; ${ahead} ahead in line${later}`;
+  return ahead === 0 ? '' : `; ${ahead} ahead in line${later}`;
 }
 
 /** How many of `ahead` arrived after `own`. */
@@ -696,73 +741,69 @@ export function busyText(holder: LockWait, zone: TimeZone): string {
   }
 }
 
-/** The ids of `locks`, joined. */
-function idsOf(locks: readonly HostLockInfo[]): string {
-  return locks.map((lock) => lock.id).join(',');
-}
-
-/** Tells one report apart from the last: a new holder, a step its holder waits for ending, or a new place in line. */
-function waitKey(holder: LockWait, ahead: number): string {
-  switch (holder.kind) {
-    case 'held':
-      return `held ${holder.info.id} ${idsOf(holder.waitsFor ?? [])} ${ahead}`;
-    case 'queued':
-      return `queued ${holder.first.id} ${holder.first.waitingOn?.reason ?? ''} ${ahead}`;
-    case 'unknown':
-      return `unknown ${ahead}`;
-    case 'draining':
-    case 'memory':
-    case 'commit':
-      return `${holder.kind} ${idsOf(holder.shares)} ${ahead}`;
-    case 'sessionCap':
-    case 'heavyCap':
-    case 'smallCap':
-    case 'allCore':
-    case 'shipSlot':
-      return `${holder.kind} ${idsOf(holder.running)} ${ahead}`;
-    case 'cpu':
-      return `cpu ${idsOf(holder.running)} ${ahead}`;
-    case 'admitting':
-    case 'full':
-      return `${holder.kind} ${ahead}`;
-    case 'cutoff':
-      return `cutoff ${holder.until} ${ahead}`;
-  }
+/** Whether `holder` stands for a moment only: a lock file still being written, or another step holding the admit file. */
+function isMomentary(holder: LockWait): boolean {
+  return holder.kind === 'unknown' || holder.kind === 'admitting';
 }
 
 /**
- * One waiter's reports: `onWait` hears only a new holder or a new place in line, and each new report is what its
- * ticket says it waits on next (`WaitingOn`), its `since` kept while the cause stays the same. Another step being
- * admitted holds the admit file only for a moment, so once a wait was told, a look that finds it is passed over:
- * telling it would make the next look at the same holder new again, a line on each poll (T7666).
+ * One waiter's reports: `onWait` hears each new cause, with the holder and the place in line of that look, and the
+ * ticket says it from then on (`WaitingOn`). A new holder or place under the same cause is no report: with a hundred
+ * waiters each start would else write a hundred tickets and log lines. Another step being admitted holds the admit file
+ * only for a moment, so once a wait was told it is passed over (T7666), as is a lock file being written once the lock
+ * was told. When such a moment was told first, the settled holder of the same cause is told after it, for the log to
+ * name it; the ticket says the cause alone, so it stays as it is.
  */
 export class WaitReports {
   private readonly onWait: Tell;
   private readonly zone: TimeZone;
-  private told: string | undefined;
-  private waitingOn: WaitingOn | undefined;
+  private told: { readonly cause: WaitCause; readonly momentary: boolean } | undefined;
 
   constructor(onWait: Tell, zone: TimeZone) {
     this.onWait = onWait;
     this.zone = zone;
   }
 
-  /** Takes in the report of one look at `now`: what the ticket waits on next when it is new (and `onWait` heard it), else undefined. */
+  /** Takes in the report of one look at `now`: what the ticket waits on next when its cause is new, else undefined. */
   report(holder: LockWait, ahead: number, arrivedAfter: number, now: number): WaitingOn | undefined {
-    if (holder.kind === 'admitting' && this.told !== undefined) {
+    const { told } = this;
+    if (holder.kind === 'admitting' && told !== undefined) {
       return undefined;
     }
-    const key = `${waitKey(holder, ahead)} ${arrivedAfter}`;
-    if (key === this.told) {
+    const cause = causeOfLockWait(holder);
+    const momentary = isMomentary(holder);
+    const sameCause = told?.cause === cause;
+    if (sameCause && (momentary || !told.momentary)) {
       return undefined;
     }
-    this.told = key;
+    this.told = { cause, momentary };
     this.onWait(holder, ahead, arrivedAfter);
-    const reason = causeOfLockWait(holder);
-    const since = this.waitingOn?.reason === reason ? this.waitingOn.since : new Date(now).toISOString();
-    this.waitingOn = { reason, text: waitText(holder, ahead, this.zone, arrivedAfter), since };
-    return this.waitingOn;
+    return sameCause ? undefined : { reason: cause, text: ticketText(holder, this.zone), since: new Date(now).toISOString() };
   }
+}
+
+/** The steps running on the host as admission counts them: the lock's live holder, when there is one, then the live shares. */
+function runningLocks(holder: HostLockInfo | undefined, shares: readonly HostShare[]): RunningLock[] {
+  return [
+    ...(holder === undefined ? [] : [{ info: holder, small: false, shipSlot: false }]),
+    ...shares.map((share) => ({
+      info: share,
+      small: !isHeavyShare(share),
+      shipSlot: takesShipSlot(share.request?.kind),
+      ...(share.request?.repo === undefined ? {} : { shipRepo: share.request.repo }),
+    })),
+  ];
+}
+
+/** `running` as {@link placeInLine} reads it. */
+function runningSteps(running: readonly RunningLock[]): RunningStep[] {
+  return running.map(({ info, small, shipSlot, shipRepo }) => ({ session: info.session, small, shipSlot, ...(shipRepo === undefined ? {} : { shipRepo }) }));
+}
+
+/** Each ticket of `order` with the waiters it may not pass, by the rule its own step is told its place by ({@link placeInLine}). */
+function placed(order: readonly Ticket[], running: readonly RunningLock[], rules: AdmissionRules | undefined, now: number): PlacedWaiter[] {
+  const steps = runningSteps(running);
+  return order.map(({ name, waiter }) => ({ waiter, ahead: (placeInLine(order, name, steps, rules, now)?.ahead ?? []).map((ticket) => ticket.waiter) }));
 }
 
 /**
@@ -1266,16 +1307,23 @@ export class HostLock {
    * cap of steps keeps its place here, though later ones pass it while it waits ({@link placeInLine}).
    */
   async line(): Promise<LockWaiter[]> {
+    return (await this.places()).map(({ waiter }) => waiter);
+  }
+
+  /** The line as {@link line} gives it, each waiter with the ones ahead of it that it may not pass, as its own step is told them. */
+  async places(): Promise<PlacedWaiter[]> {
     const line = await this.tickets();
-    const admission = await this.rulesNow();
-    if (admission === undefined || admission.mode === 'serial') {
-      return line.map(({ waiter }) => waiter);
+    const rules = await this.rulesNow();
+    const { clock } = this.ports;
+    if (rules === undefined || rules.mode === 'serial') {
+      return placed(line, [], rules, clock.now());
     }
     const state = await this.state();
-    const running = [...(state.kind === 'held' ? [state.info.id] : []), ...(await this.shares()).map(({ id }) => id)];
-    const turns = await this.turnsLook(new Set(running));
-    const waiting = new Set(line.map(({ waiter }) => classOf(waiter, admission)));
-    return admissionOrder(line, this.ports.clock.now(), admission, turnsFor(turns.state, waiting)).map(({ waiter }) => waiter);
+    const running = runningLocks(state.kind === 'held' ? state.info : undefined, await this.shares());
+    const turns = await this.turnsLook(new Set(running.map(({ info }) => info.id)));
+    const waiting = new Set(line.map(({ waiter }) => classOf(waiter, rules)));
+    const now = clock.now();
+    return placed(admissionOrder(line, now, rules, turnsFor(turns.state, waiting)), running, rules, now);
   }
 
   /**
@@ -1536,7 +1584,7 @@ export class HostLock {
     const running = await this.running();
     const turns = await this.turnsLook(new Set(running.map(({ info }) => info.id)));
     const waiting = new Set(line.map(({ waiter }) => classOf(waiter, rules)));
-    const steps = running.map(({ info, small, shipSlot, shipRepo }) => ({ session: info.session, small, shipSlot, ...(shipRepo === undefined ? {} : { shipRepo }) }));
+    const steps = runningSteps(running);
     const now = this.ports.clock.now();
     const place = placeInLine(admissionOrder(line, now, rules, turnsFor(turns.state, waiting)), ticket.name, steps, rules, now);
     if (place === undefined) {
@@ -1612,14 +1660,7 @@ export class HostLock {
   /** The steps running on the host: the lock's live holder, then the live shares, oldest first (a stale share is removed). */
   private async running(): Promise<RunningLock[]> {
     const seen = await this.read();
-    const holder = seen.kind === 'held' && !this.isStale(seen.info) ? [{ info: seen.info, small: false, shipSlot: false }] : [];
-    const shares = (await this.liveShares()).map((share) => ({
-      info: share,
-      small: !isHeavyShare(share),
-      shipSlot: takesShipSlot(share.request?.kind),
-      ...(share.request?.repo === undefined ? {} : { shipRepo: share.request.repo }),
-    }));
-    return [...holder, ...shares];
+    return runningLocks(seen.kind === 'held' && !this.isStale(seen.info) ? seen.info : undefined, await this.liveShares());
   }
 
   /**

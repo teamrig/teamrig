@@ -1,10 +1,12 @@
 import { isRecord, numberField, stringField, type JsonRecord } from '../core/guards.ts';
+import type { TimeZone } from '../core/zone.ts';
 import type { DetachedRunRecord } from './detached-runs.ts';
 import { DIED_EXIT } from './detached-runs.ts';
-import type { AwayShare, HostShare, LockState, LockWaiter, TicketRequest } from './host-lock.ts';
+import type { AwayShare, HostShare, LockState, PlacedWaiter, TicketRequest } from './host-lock.ts';
 import type { LedgerRecord, QueuedStepRecord, RefusalOutcome, RefusalRecord } from './ledger.ts';
 import { takesShipSlot } from './process-request.ts';
 import { STOPPED_EXIT, TIMED_OUT_EXIT } from './steps.ts';
+import { liveWaitText } from './wait-view.ts';
 
 /**
  * The version of `teamrig queue --json` (docs/queue-json.md). It rises only on a renamed or removed field; a reader
@@ -118,7 +120,10 @@ export interface QueueViewInput {
   readonly shares: readonly HostShare[];
   /** The shares set aside (`HostLock.asideShares`), each naming when it was set aside. */
   readonly aside: readonly AwayShare[];
-  readonly line: readonly LockWaiter[];
+  /** The line with each waiter's place (`HostLock.places`). */
+  readonly line: readonly PlacedWaiter[];
+  /** The team's clock, for the times in what a waiter waits on. */
+  readonly zone: TimeZone;
   /** The detached runs still going, every team's. */
   readonly runs: readonly DetachedRunRecord[];
   /** The ledger's tail, in file order. */
@@ -333,9 +338,10 @@ export function queueView(input: QueueViewInput): QueueView {
   const aside = input.aside.map((share) => runningOf(share, 'heavy', true));
   const running = [...holder, ...shared, ...aside].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
 
-  const waiting = input.line.map((waiter, index): WaitingView => {
+  const waiting = input.line.map(({ waiter, ahead }, index): WaitingView => {
     const { step } = stepOf(waiter);
-    const waitingOn = waiter.waitingOn === undefined ? null : { reason: waitReasonOf(waiter.waitingOn.reason), text: waiter.waitingOn.text, since: waiter.waitingOn.since };
+    const on = waiter.waitingOn;
+    const waitingOn = on === undefined ? null : { reason: waitReasonOf(on.reason), text: liveWaitText(on, ahead, input, input.zone), since: on.since };
     return { ...step, merge: null, position: index + 1, arrivedAt: waiter.arrivedAt, waitingOn };
   });
 

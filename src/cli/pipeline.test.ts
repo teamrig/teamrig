@@ -48,7 +48,7 @@ const TESTS: LockWaiter = {
   arrivedAt: '2030-01-08T09:55:00.000Z',
   expiresAt: '2030-01-08T10:55:10.000Z',
   stopsOnWithdraw: true,
-  waitingOn: { reason: 'lock', text: 'lead (heavy: build) since 2030-01-08 11:48 IST', since: '2030-01-08T09:55:00.000Z' },
+  waitingOn: { reason: 'lock', text: 'the host lock', since: '2030-01-08T09:55:00.000Z' },
 };
 
 /** alpha's specs, in line since 09:59 UTC as an older teamrig queued them: its ticket names no cause. */
@@ -236,7 +236,7 @@ describe('teamrig pipeline', () => {
       '  alpha (heavy: build) shares the host as a heavy step, 4096 MB held for it, for 3m',
       'WAITING 2',
       '  1. alpha (heavy: specs) for 1m: its ticket names no cause (before its first look, or an older teamrig)',
-      '  2. bravo (heavy: test) for 5m, on lock since 2030-01-08 11:55 IST: lead (heavy: build) since 2030-01-08 11:48 IST',
+      '  2. bravo (heavy: test) for 5m, on lock since 2030-01-08 11:55 IST: the host lock; 1 ahead in line',
     ], "alpha's p1 step goes before bravo's, which names no request and so counts at p2");
   });
 

@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { KIT_VERSION } from '../core/version.ts';
+import { TimeZone } from '../core/zone.ts';
 import { RUN_RECORD_FORMAT, type DetachedRunRecord } from './detached-runs.ts';
 import type { AwayShare, HostShare, LockState, LockWaiter, TicketRequest } from './host-lock.ts';
 import type { LedgerRecord, QueuedStepRecord, RefusalRecord } from './ledger.ts';
@@ -16,6 +18,7 @@ function input(overrides: Partial<QueueViewInput> = {}): QueueViewInput {
     shares: [],
     aside: [],
     line: [],
+    zone: TimeZone.UTC,
     runs: [],
     ledger: [],
     statuses: new Map(),
@@ -105,13 +108,21 @@ describe('queueView', () => {
   });
 
   it('shows the line in order, what each waits on in kebab case, joined to its run by its process (T3364)', () => {
-    const waiter: LockWaiter = { id: 'w1', pid: 4242, session: 'alpha', purpose: 'heavy: T7 merge', arrivedAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T11:00:00.000Z', request: request(), waitingOn: { reason: 'shipSlot', text: 'the ship slot, held by beta', since: '2030-01-08T10:01:00.000Z' } };
+    const waiter: LockWaiter = { id: 'w1', pid: 4242, session: 'alpha', purpose: 'heavy: T7 merge', arrivedAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T11:00:00.000Z', request: request(), waitingOn: { reason: 'shipSlot', text: 'the ship slot', since: '2030-01-08T10:01:00.000Z' } };
     const older: LockWaiter = { id: 'w2', pid: 7, session: 'beta', purpose: 'heavy: npm test', arrivedAt: '2030-01-08T10:02:00.000Z', expiresAt: '2030-01-08T11:02:00.000Z' };
-    const view = queueView(input({ line: [waiter, older], runs: [RUN_RECORD], statuses: new Map([['w1', STATUS]]) }));
+    const view = queueView(input({ line: [{ waiter, ahead: [] }, { waiter: older, ahead: [waiter] }], runs: [RUN_RECORD], statuses: new Map([['w1', STATUS]]) }));
     assert.deepEqual(view.waiting, [
-      { id: 'w1', session: 'alpha', team: 'core', task: 'T7', priority: 1, kind: 'merge', what: 'T7 merge', run: RUN, log: 'C:/kit/detached/20300108-100000-4242.log', merge: null, position: 1, arrivedAt: '2030-01-08T10:00:00.000Z', waitingOn: { reason: 'ship-slot', text: 'the ship slot, held by beta', since: '2030-01-08T10:01:00.000Z' } },
+      { id: 'w1', session: 'alpha', team: 'core', task: 'T7', priority: 1, kind: 'merge', what: 'T7 merge', run: RUN, log: 'C:/kit/detached/20300108-100000-4242.log', merge: null, position: 1, arrivedAt: '2030-01-08T10:00:00.000Z', waitingOn: { reason: 'ship-slot', text: 'the ship slot', since: '2030-01-08T10:01:00.000Z' } },
       { id: 'w2', session: 'beta', team: null, task: null, priority: null, kind: 'other', what: 'npm test', run: null, log: null, merge: null, position: 2, arrivedAt: '2030-01-08T10:02:00.000Z', waitingOn: null },
     ]);
+  });
+
+  it('names in what a waiter waits on the holder of now and the count ahead, on the zone it is given (T8438)', () => {
+    const lock: LockState = { kind: 'held', info: { id: 'whole', pid: 1, session: 'gamma', purpose: 'heavy: deploy api', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:10:00.000Z', expiresAt: '2030-01-08T12:40:00.000Z' } };
+    const first: LockWaiter = { id: 'w1', pid: 7, session: 'beta', purpose: 'heavy: npm test', arrivedAt: '2030-01-08T10:02:00.000Z', expiresAt: '2030-01-08T11:02:00.000Z' };
+    const second: LockWaiter = { ...first, id: 'w2', waitingOn: { reason: 'lock', text: 'the host lock', since: '2030-01-08T10:03:00.000Z' } };
+    const view = queueView(input({ lock, line: [{ waiter: first, ahead: [] }, { waiter: second, ahead: [first] }] }));
+    assert.deepEqual(view.waiting.map((step) => step.waitingOn), [null, { reason: 'lock', text: 'gamma (heavy: deploy api) since 2030-01-08 10:10 UTC; 1 ahead in line', since: '2030-01-08T10:03:00.000Z' }]);
   });
 
   it('moves a run limit by the time its step spent away, and a set-aside share by the time since it was set aside (T3364, T4218)', () => {
@@ -133,7 +144,7 @@ describe('queueView', () => {
     const runs: DetachedRunRecord[] = [RUN_RECORD, { ...RUN_RECORD, id: 'run-2', team: 'web', what: 'T7 lint', log: 'C:\\kit\\detached\\run-2.log' }];
     const first: LockWaiter = { id: 'w1', pid: 4242, session: 'alpha', purpose: 'small: T7 lint', arrivedAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T11:00:00.000Z', request: request({ run: 'run-2' }) };
     const second: LockWaiter = { ...first, id: 'w2', request: request({ run: RUN }) };
-    const view = queueView(input({ line: [first, second], runs }));
+    const view = queueView(input({ line: [first, second].map((waiter) => ({ waiter, ahead: [] })), runs }));
     assert.deepEqual(
       view.waiting.map((step) => [step.id, step.what, step.team, step.run, step.log]),
       [
@@ -147,7 +158,7 @@ describe('queueView', () => {
     const runs: DetachedRunRecord[] = [RUN_RECORD, { ...RUN_RECORD, id: 'run-2', team: 'web', what: 'merge b', log: 'C:\\kit\\detached\\run-2.log' }, { ...RUN_RECORD, id: 'run-3', what: 'merge c' }];
     const first: LockWaiter = { id: 'w1', pid: 4242, session: 'alpha', purpose: 'merge app', arrivedAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T11:00:00.000Z', request: request() };
     const second: LockWaiter = { ...first, id: 'w2', session: 'beta', purpose: 'heavy: T8 merge', request: request({ task: 'T8' }) };
-    const view = queueView(input({ shares: [share({ purpose: 'merge site' })], line: [first, second], runs }));
+    const view = queueView(input({ shares: [share({ purpose: 'merge site' })], line: [first, second].map((waiter) => ({ waiter, ahead: [] })), runs }));
     assert.deepEqual(
       [...view.running, ...view.waiting].map((step) => [step.id, step.what, step.team, step.run, step.log]),
       [

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isRecord } from '../../src/core/guards.ts';
+import { TimeZone } from '../../src/core/zone.ts';
 import type { HostShare, LockWaiter } from '../../src/delivery/host-lock.ts';
 import { STEP_KINDS } from '../../src/delivery/process-request.ts';
 import { QUEUE_VIEW_VERSION, queueView, waitReasonOf } from '../../src/delivery/queue-view.ts';
@@ -50,7 +51,7 @@ describe('docs/queue-json.md', () => {
 
   it("shows the view's version, and a running and a waiting step with exactly the fields the view prints, each in a table", () => {
     const shown = example();
-    const view = queueView({ at: 0, lock: { kind: 'free' }, shares: [SHARE], aside: [], line: [WAITER], runs: [], ledger: [], statuses: new Map(), logTails: new Map(), logOf: (run) => run });
+    const view = queueView({ at: 0, lock: { kind: 'free' }, shares: [SHARE], aside: [], line: [{ waiter: WAITER, ahead: [] }], zone: TimeZone.UTC, runs: [], ledger: [], statuses: new Map(), logTails: new Map(), logOf: (run) => run });
     assert.equal(shown['version'], QUEUE_VIEW_VERSION);
     assert.deepEqual(Object.keys(shown).sort(), Object.keys(view).sort());
     for (const list of ['running', 'waiting'] as const) {

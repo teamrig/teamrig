@@ -149,8 +149,8 @@ function world(
   return { files, clock, running, lock, host };
 }
 
-/** What a step that joined the line at 10:00 behind the lock {@link infoOf} holds says it waits on, on the team's clock. */
-const HELD_BY_PO: WaitingOn = { reason: 'lock', text: 'po (heavy: build) since 2030-01-08 11:50 IST', since: '2030-01-08T10:00:00.000Z' };
+/** What a step that joined the line at 10:00 behind the lock {@link infoOf} holds says it waits on: the cause, its holder unnamed. */
+const HELD_BY_PO: WaitingOn = { reason: 'lock', text: 'the host lock', since: '2030-01-08T10:00:00.000Z' };
 
 /** A waiter in the line: bravo, run by `OTHER`, its wait lasting to 11:00. */
 function waiterOf(arrivedAt: string, overrides: Partial<LockWaiter> = {}): LockWaiter {
@@ -426,14 +426,14 @@ describe('HostLock.acquire', () => {
     assert.equal(JSON.parse(files.get(PATH) ?? '{}').session, 'alpha');
   });
 
-  it('tells of each new holder', async () => {
+  it('tells of its cause once, though another holder takes the lock meanwhile', async () => {
     const { lock } = world({ [PATH]: heldBy() }, (time, store) => async (ms) => {
       await time.sleep(ms);
       await store.write(PATH, heldBy({ id: 'third', session: 'bravo' }));
     });
     const told: string[] = [];
     await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, (holder) => told.push(holderText(holder, TimeZone.UTC)));
-    assert.deepEqual(told, ['po (heavy: build) since 2030-01-08 09:50 UTC', 'bravo (heavy: build) since 2030-01-08 09:50 UTC']);
+    assert.deepEqual(told, ['po (heavy: build) since 2030-01-08 09:50 UTC']);
   });
 
   it('gives up at the deadline, never sleeping past it, names the holder and leaves the line', async () => {
@@ -1279,7 +1279,7 @@ function changesOf<T>(seen: readonly T[]): T[] {
 }
 
 describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
-  it('says on its ticket from its first look the report the step hears, on the team clock, since that look', async () => {
+  it('says on its ticket from its first look the cause its step waits on, since that look, while the step hears the holder by name', async () => {
     const seen: (WaitingOn | undefined)[] = [];
     const { lock } = world({ [PATH]: heldBy() }, (time, store) => async (ms) => {
       seen.push(await waitingOnOf(store, time));
@@ -1288,7 +1288,7 @@ describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
     const told: string[] = [];
     await lock.acquire('alpha', 'heavy: test', 4_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, JERUSALEM)));
     assert.deepEqual(seen, [HELD_BY_PO, HELD_BY_PO]);
-    assert.deepEqual(told, [HELD_BY_PO.text]);
+    assert.deepEqual(told, ['po (heavy: build) since 2030-01-08 11:50 IST']);
   });
 
   it('keeps its since through a new holder of the same cause, and moves it when the cause changes', async () => {
@@ -1315,12 +1315,12 @@ describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
     assert.equal(taking.kind, 'taken');
     assert.deepEqual(seen, [
       HELD_BY_PO,
-      { ...HELD_BY_PO, text: 'bravo (heavy: build) since 2030-01-08 11:50 IST' },
+      HELD_BY_PO,
       { reason: 'memory', text: 'host memory: 5000 MB free, 8192 MB needed (4096 kept free for the host + 4096 for this step)', since: '2030-01-08T10:00:04.000Z' },
     ]);
   });
 
-  it('writes its ticket again only when its report changes, as the line misses it for a moment at each write', async () => {
+  it('writes its ticket again only when its cause changes, as the line misses it for a moment at each write', async () => {
     const clock = new FakeClock('2030-01-08T10:00:00Z');
     const files = new Counting({ [PATH]: heldBy() });
     const texts = new Set<string>();
@@ -1335,10 +1335,10 @@ describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
     assert.deepEqual(files.ticketWrites(), [2], 'written as it joined the line, then once with its first report');
   });
 
-  it('writes its ticket once when its line moves and its report changes at the same look', async () => {
+  it('writes its ticket once when its line moves and its cause changes at the same look', async () => {
     const [early, text] = ticket(waiterOf('2030-01-08T09:58:00.000Z', { id: 'early' }));
     const clock = new FakeClock('2030-01-08T10:00:00Z');
-    const files = new Counting({ [PATH]: heldBy(), [early]: text });
+    const files = new Counting({ [early]: text });
     const seen: unknown[] = [];
     let sleeps = 0;
     const sleep: Sleep = async (ms) => {
@@ -1346,16 +1346,17 @@ describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
       await clock.sleep(ms);
       sleeps += 1;
       if (sleeps === 1) {
+        await files.write(PATH, heldBy());
         await files.remove(early);
       }
     };
     const taking = await lockOver(files, clock, ME, sleep).acquire('alpha', 'heavy: test', 30_000, 30_000, () => undefined);
     assert.equal(taking.kind, 'busy');
     assert.deepEqual(changesOf(seen), [
-      { expiresAt: '2030-01-08T10:00:40.000Z', waitingOn: { ...HELD_BY_PO, text: `${HELD_BY_PO.text}; 1 ahead in line` } },
-      { expiresAt: '2030-01-08T10:01:10.000Z', waitingOn: HELD_BY_PO },
+      { expiresAt: '2030-01-08T10:00:40.000Z', waitingOn: { reason: 'line', text: 'the line', since: '2030-01-08T10:00:00.000Z' } },
+      { expiresAt: '2030-01-08T10:01:10.000Z', waitingOn: { ...HELD_BY_PO, since: '2030-01-08T10:00:30.000Z' } },
     ]);
-    assert.deepEqual(files.ticketWrites(), [3],'joining, its first report, then the move with its new report in one write');
+    assert.deepEqual(files.ticketWrites(), [3], 'joining, its first report, then the move with its new cause in one write');
   });
 
   it('keeps what it waits on when its line moves with no new report, its wait running out later', async () => {
@@ -1373,7 +1374,7 @@ describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
       }
     });
     await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined);
-    const waitingOn: WaitingOn = { ...HELD_BY_PO, text: `${HELD_BY_PO.text}; 1 ahead in line` };
+    const waitingOn = HELD_BY_PO;
     assert.deepEqual(changesOf(seen), [
       { expiresAt: '2030-01-08T10:01:10.000Z', waitingOn },
       { expiresAt: '2030-01-08T10:01:40.000Z', waitingOn },
@@ -1416,7 +1417,7 @@ describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
       }
     });
     const taking = await lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, () => undefined);
-    const draining: WaitingOn = { reason: 'draining', text: '1 small step: po (heavy: specs) since 2030-01-08 11:50 IST', since: '2030-01-08T10:00:00.000Z' };
+    const draining: WaitingOn = { reason: 'draining', text: 'the steps sharing the host', since: '2030-01-08T10:00:00.000Z' };
     assert.deepEqual([taking.kind, seen], ['taken', [draining, draining]]);
   });
 });
@@ -1663,7 +1664,7 @@ describe('HostLock admission (T2210)', () => {
     assert.deepEqual(seen, [
       {
         reason: 'session',
-        text: '2 steps of its session running, its cap 2: alpha (heavy: build) since 2030-01-08 11:50 IST, alpha (heavy: build) since 2030-01-08 11:55 IST',
+        text: "its session's cap of 2 steps",
         since: '2030-01-08T10:00:00.000Z',
       },
     ]);
@@ -1752,6 +1753,58 @@ describe('WaitReports', () => {
     [admitting, admitting, held].forEach((holder, at) => reports.report(holder, 0, 0, T0 + at * 2_000));
     assert.deepEqual(told, [admitting, held]);
   });
+
+  it('tells a cause once, whatever its holder, the number ahead or the later arrivals, and again after another cause (T8438)', () => {
+    const told: string[] = [];
+    const reports = new WaitReports((holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), TimeZone.UTC);
+    const other: LockWait = { kind: 'held', info: infoOf({ id: 'next', session: 'web' }) };
+    const queued: LockWait = { kind: 'queued', first: waiterOf('2030-01-08T09:59:00.000Z') };
+    const looks: [LockWait, number, number][] = [[held, 2, 0], [other, 2, 0], [other, 3, 1], [queued, 1, 0], [other, 1, 0]];
+    const answers = looks.map(([holder, ahead, later], at) => reports.report(holder, ahead, later, T0 + at * 2_000));
+    assert.deepEqual(told, [
+      'po (heavy: build) since 2030-01-08 09:50 UTC; 2 ahead in line',
+      'bravo (heavy: lint), next in line, waiting since 2030-01-08 09:59 UTC; 1 ahead in line',
+      'web (heavy: build) since 2030-01-08 09:50 UTC; 1 ahead in line',
+    ]);
+    assert.deepEqual(answers, [
+      { reason: 'lock', text: 'the host lock', since: '2030-01-08T10:00:00.000Z' },
+      undefined,
+      undefined,
+      { reason: 'line', text: 'the line', since: '2030-01-08T10:00:06.000Z' },
+      { reason: 'lock', text: 'the host lock', since: '2030-01-08T10:00:08.000Z' },
+    ]);
+  });
+
+  it('tells the holder found after a lock file still being written, with no second ticket write, and passes over that file from then on (T8438)', () => {
+    const unknown: LockWait = { kind: 'unknown' };
+    const told: LockWait[] = [];
+    const reports = new WaitReports((holder) => told.push(holder), TimeZone.UTC);
+    const answers = [unknown, unknown, held, unknown, held].map((holder, at) => reports.report(holder, 0, 0, T0 + at * 2_000));
+    assert.deepEqual(told, [unknown, held]);
+    assert.deepEqual(answers.map((answer) => answer?.text), ['the host lock', undefined, undefined, undefined, undefined]);
+  });
+});
+
+describe('HostLock.places (T8438)', () => {
+  const asked = { ...REQUEST, needMb: 0, heavy: true, exclusive: false };
+  const capped = waiterOf('2030-01-08T09:56:00.000Z', { id: 'capped', session: 'alpha', request: asked });
+  const first = waiterOf('2030-01-08T09:57:00.000Z', { id: 'first', request: asked });
+  const small = waiterOf('2030-01-08T09:58:00.000Z', { id: 'small', session: 'charlie', request: { ...asked, heavy: false } });
+  const last = waiterOf('2030-01-08T09:59:00.000Z', { id: 'last', session: 'delta', request: asked });
+
+  for (const [mode, expected] of [
+    ['pipeline', { capped: [], first: [], small: [], last: ['first'] }],
+    ['serial', { capped: [], first: ['capped'], small: ['capped', 'first'], last: ['capped', 'first', 'small'] }],
+  ] as const) {
+    it(`gives each waiter the ones its own step is told are ahead in ${mode} mode, writing nothing`, async () => {
+      const initial = Object.fromEntries([...sharesOf('alpha').map((share) => shareFile(share)), ...[capped, first, small, last].map((waiter) => ticket(waiter))]);
+      const { files, lock } = world(initial, undefined, undefined, { ...PIPELINE, mode });
+      const places = await lock.places();
+      assert.deepEqual(Object.fromEntries(places.map(({ waiter, ahead }) => [waiter.id, ahead.map(({ id }) => id)])), expected);
+      assert.deepEqual(places.map(({ waiter }) => waiter), await lock.line());
+      assert.deepEqual([files.get(ADMIT), (await files.list(SHARED)).length, (await lineOf(files)).length], [undefined, 2, 4]);
+    });
+  }
 });
 
 const TURNS = `${PATH}.turns.json`;
@@ -1919,7 +1972,7 @@ describe('HostLock heavy shares (T2210)', () => {
     assert.deepEqual([files.get(PATH), files.get(`${SHARED}/t1.json`), await lineOf(files)], [undefined, storedText(share), []]);
   });
 
-  it('keeps a heavy step waiting while the heavy steps run at their cap, naming them on its ticket, and lets it in when one ends', async () => {
+  it('keeps a heavy step waiting while the heavy steps run at their cap, naming them as it is told and the cap on its ticket, and lets it in when one ends', async () => {
     const first = heavyOf({ id: 'h1' });
     const seen: (WaitingOn | undefined)[] = [];
     const { clock, lock } = world(
@@ -1935,8 +1988,7 @@ describe('HostLock heavy shares (T2210)', () => {
     const told: string[] = [];
     const taking = await lock.acquire('alpha', 'heavy: build', 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { request: REQUEST });
     assert.deepEqual(told, ['2 heavy steps running, the cap 2: po (heavy: build) since 2030-01-08 09:50 UTC, web (heavy: build) since 2030-01-08 09:55 UTC']);
-    const capped = '2 heavy steps running, the cap 2: po (heavy: build) since 2030-01-08 11:50 IST, web (heavy: build) since 2030-01-08 11:55 IST';
-    assert.deepEqual(seen, [{ reason: 'heavyCap', text: capped, since: '2030-01-08T10:00:00.000Z' }]);
+    assert.deepEqual(seen, [{ reason: 'heavyCap', text: 'the heavy cap of 2', since: '2030-01-08T10:00:00.000Z' }]);
     assert.deepEqual([clock.sleeps, taking.kind === 'taken' ? taking.sharing : undefined], [[FIRST_IN_LINE_POLL_MS], { others: [WEB_HEAVY], heavy: true }]);
   });
 
@@ -2085,7 +2137,7 @@ describe('HostLock small and heavy lines (T3286)', () => {
     }
   });
 
-  it('keeps a small step waiting while maxSmallParallel small steps share the host, naming them on its ticket, and lets it in when one ends', async () => {
+  it('keeps a small step waiting while maxSmallParallel small steps share the host, naming them as it is told and the cap on its ticket, and lets it in when one ends', async () => {
     const [first, second] = smallShares;
     assert.ok(first !== undefined && second !== undefined);
     const seen: (WaitingOn | undefined)[] = [];
@@ -2103,7 +2155,7 @@ describe('HostLock small and heavy lines (T3286)', () => {
     const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { need: SMALL, request: REQUEST });
     const cap = '2 small steps running, the cap 2 (delivery.queue.maxSmallParallel): po (heavy: specs) since 2030-01-08 09:50 UTC, web (heavy: specs) since 2030-01-08 09:58 UTC';
     assert.deepEqual(told, [cap]);
-    assert.deepEqual(seen.map((waitingOn) => waitingOn?.reason), ['smallCap']);
+    assert.deepEqual(seen, [{ reason: 'smallCap', text: 'the small cap of 2 (delivery.queue.maxSmallParallel)', since: '2030-01-08T10:00:00.000Z' }]);
     assert.deepEqual(taking.kind === 'taken' ? taking.sharing : undefined, { others: [WEB_HEAVY, second], heavy: false }, 'the heavy share counts toward no small cap');
   });
 
@@ -2141,7 +2193,7 @@ describe('HostLock ship slot (T2727)', () => {
     heavyOf({ purpose: `heavy: ${kind}`, request: { ...REQUEST, kind, needMb: 4096, heavy: true, exclusive: false }, ...overrides });
   const SLOT_TEXT = 'the ship slot, held by po (heavy: ship) since 2030-01-08 09:50 UTC';
 
-  it('keeps a ship waiting while another ship shares the host, naming it on its ticket, and lets it in when that one ends', async () => {
+  it('keeps a ship waiting while another ship shares the host, naming it as it is told and the slot on its ticket, and lets it in when that one ends', async () => {
     const ship = runningOf('ship', { id: 's1' });
     const seen: (WaitingOn | undefined)[] = [];
     const { lock } = world(
@@ -2157,7 +2209,7 @@ describe('HostLock ship slot (T2727)', () => {
     const told: string[] = [];
     const taking = await lock.acquire('alpha', 'heavy: ship', 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { request: SHIP });
     assert.deepEqual(told, [SLOT_TEXT]);
-    assert.deepEqual(seen, [{ reason: 'shipSlot', text: 'the ship slot, held by po (heavy: ship) since 2030-01-08 11:50 IST', since: '2030-01-08T10:00:00.000Z' }]);
+    assert.deepEqual(seen, [{ reason: 'shipSlot', text: 'the ship slot', since: '2030-01-08T10:00:00.000Z' }]);
     assert.deepEqual(taking.kind === 'taken' ? taking.sharing : undefined, { others: [], heavy: true });
   });
 
@@ -2550,7 +2602,7 @@ describe('HostLock CPU room for a second heavy step (T2700)', () => {
     const told: string[] = [];
     const taking = await lock.acquire('alpha', 'heavy: build', 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { request: REQUEST });
     assert.deepEqual(told, [busyCpuText]);
-    const onTicket = 'host CPU 10% idle, 25% needed (delivery.queue.heavyIdleCpuPct) beside 1 heavy step: po (heavy: build) since 2030-01-08 11:50 IST';
+    const onTicket = 'host CPU 10% idle, 25% needed (delivery.queue.heavyIdleCpuPct)';
     assert.deepEqual(seen, [{ reason: 'cpu', text: onTicket, since: '2030-01-08T10:00:00.000Z' }]);
     assert.deepEqual([clock.sleeps, taking.kind === 'taken' ? taking.sharing : undefined, cpu.reads], [[FIRST_IN_LINE_POLL_MS], { freeMb: 16_000, others: [running], heavy: true }, 4]);
   });
