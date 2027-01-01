@@ -692,7 +692,10 @@ a session that only captures a key (`T=$(gh auth token)`) holds it all the same:
 tokens under (`teamrig-gh-<owner>`, `teamrig-ship-gh`), or asks teamrig's own git credential helper for a key
 (`git-credential get`, however teamrig is launched; a `git config` line that only names the helper passes). That call
 counts however the shell lets its words be spelled, and a word only known when the line runs, or added by `xargs` or
-`find -exec`, counts as the ask; the helper's `store` and `erase` pass when written out. A search or listing (`grep`,
+`find -exec`, counts as the ask; the helper's `store` and `erase` pass when written out. A setting whose value is a
+command (a pager, an editor or a prompt helper in a variable, a git config value or alias, set for one command or
+saved) is read as a line of its own under these rules, since a tool runs it later; an ordinary one
+(`GIT_PAGER='less -FRX'`, `git -c core.editor='code --wait'`) passes. A search or listing (`grep`,
 `rg`, `ls`, `Select-String`, `git grep`, `git log`; not `find`) or a teamrig record command (`teamrig add`, `set`,
 `update`, `approve`, `inbox add`) may still name the helper beside such a word, unless the line changes what its
 program names start or feeds a shell. Without this any session could read every key its user saved,
