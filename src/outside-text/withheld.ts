@@ -24,7 +24,7 @@ export function offersSomething(flags: readonly Flag[]): boolean {
 /** A name that starts with its host: the host has a dot, and a scope (`@scope/name`) is none. */
 const AFTER_HOST = /^[^/@\s]+\.[^/\s]+\/(.+)$/u;
 
-/** `names`, and each that starts with its host without it too: `evil/tool` says as much as `github.com/evil/tool`. */
+/** `names`, and each that starts with its host without it too: `evil/tool` says as much as the same name after its host. */
 function spellingsOf(names: readonly string[]): readonly string[] {
   return names.flatMap((name) => {
     const short = AFTER_HOST.exec(name)?.[1];
