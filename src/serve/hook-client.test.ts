@@ -188,7 +188,7 @@ describe('askServe', () => {
   });
 
   it('falls back on a refusal, a body over the limit included', async () => {
-    for (const status of [400, 401, 413, 502, 504]) {
+    for (const status of [400, 401, 409, 413, 502, 504]) {
       const ports = portsOf(provingThen(() => reply(status, 'refused\n')));
       assert.deepEqual(await askServe(CALL, PATHS, ports), { kind: 'fallback', reason: 'refused' }, String(status));
     }
