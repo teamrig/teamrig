@@ -454,6 +454,11 @@ matrix.
   48 hours and since unpublished, and on an npm maintainers list other than the reviewed `NPM_MAINTAINERS` (names
   only). Any other version, or a read that fails, fails the run, so a publish by hand or with a stolen credential
   shows within the hour.
+- The Node.js security releases teamrig warns about are compiled in (`src/requirements/node-security.ts`):
+  `node tools/release/node-security-cli.ts` compares them with nodejs.org's release index and exits 1 when one is behind,
+  `--write` rewrites the file, and a pull request lands it. It never lowers or drops a row, follows no redirect and
+  refuses a date in the future. The index carries no signature it checks, so the reviewer compares each raised row with
+  that release's post on nodejs.org.
 - Installs take the version in `plugins/teamrig/.claude-plugin/plugin.json`, not the newest commit:
   `claude plugin update` moves an install only when that version rises. A pull request never raises it: the release
   pull request does, from the commit subjects since the last release. While it is 0.x, a `feat` or a breaking

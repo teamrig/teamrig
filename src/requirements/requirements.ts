@@ -2,6 +2,7 @@ import { errorMessage } from '../core/guards.ts';
 import type { Env } from '../core/home.ts';
 import { findProgram, type PathSearchDeps } from '../core/path-search.ts';
 import type { HostSteps } from '../ports/host/index.ts';
+import type { NodeSecurityRow } from './node-security.ts';
 
 /**
  * The oldest Node.js teamrig supports: package.json's `engines.node`. No older one is tested (the tests run
@@ -43,6 +44,7 @@ export type Requirement = 'git' | 'Node.js' | 'the AI CLI';
 /**
  * - `git-missing`: no git on PATH;
  * - `git-old` / `node-old`: the running version, under the minimum;
+ * - `node-insecure`: the running Node.js is supported but misses its major's latest security release, `fixed`;
  * - `host-old`: the running AI CLI's version under its adapter's floor, with the step that updates it;
  * - `check-failed`: the check itself failed, so it is unknown.
  */
@@ -51,7 +53,13 @@ export type RequirementProblem =
   | { readonly kind: 'git-old'; readonly running: string }
   | { readonly kind: 'host-old'; readonly host: string; readonly running: string; readonly minimum: string; readonly update: string }
   | { readonly kind: 'node-old'; readonly running: string }
+  | { readonly kind: 'node-insecure'; readonly running: string; readonly fixed: string; readonly released: string }
   | { readonly kind: 'check-failed'; readonly requirement: Requirement; readonly reason: string };
+
+/** Whether teamrig runs all the same with `problem`: it is worth a warning, and never fails an install (T7510). */
+export function isAdvice(problem: RequirementProblem): boolean {
+  return problem.kind === 'node-insecure';
+}
 
 /** The AI CLI a run works in: its name, and its steps when its adapter has them. */
 export interface RunningHost {
@@ -66,6 +74,8 @@ export interface RunningHost {
 export interface RequirementDeps extends PathSearchDeps {
   /** `process.versions.node` of the process running teamrig. */
   readonly nodeVersion: string;
+  /** Each Node.js major's latest security release this teamrig knows. */
+  readonly nodeSecurity: readonly NodeSecurityRow[];
   /** The version `git version` names, such as `2.43.0` or `2.45.1.windows.1`; undefined when git could not tell. */
   readonly gitVersion: () => Promise<string | undefined>;
   /** The AI CLI the run works in; undefined when no adapter names it. */
@@ -99,10 +109,25 @@ function hostTooOld(host: RunningHost | undefined, env: Env): RequirementProblem
   return tooOld(parseVersion(floor.running(env) ?? ''), minimum, (running) => ({ kind: 'host-old', host: host.name, running, minimum: versionText(minimum), update }));
 }
 
+/**
+ * A supported Node.js older than its major's latest security release; none for a major the table lacks, as a teamrig
+ * release cannot judge a line newer than itself.
+ */
+function nodeInsecure(running: Version | undefined, table: readonly NodeSecurityRow[]): RequirementProblem | undefined {
+  const row = table.find(({ major }) => major === running?.major);
+  const fixed = row === undefined ? undefined : parseVersion(row.version);
+  return row === undefined || fixed === undefined ? undefined : tooOld(running, fixed, (text) => ({ kind: 'node-insecure', running: text, fixed: row.version, released: row.released }));
+}
+
+/** The running Node.js under teamrig's minimum, else behind on security fixes: one problem at most. */
+function nodeProblem(running: Version | undefined, table: readonly NodeSecurityRow[]): RequirementProblem | undefined {
+  return tooOld(running, MIN_NODE, (text) => ({ kind: 'node-old', running: text })) ?? nodeInsecure(running, table);
+}
+
 const CHECKS: ReadonlyArray<readonly [Requirement, (deps: RequirementDeps) => Promise<RequirementProblem | undefined>]> = [
   ['git', async (deps) => ((await findProgram('git', deps)) === undefined ? { kind: 'git-missing' } : tooOld(parseVersion((await deps.gitVersion()) ?? ''), MIN_GIT, (running) => ({ kind: 'git-old', running })))],
   ['the AI CLI', async (deps) => hostTooOld(deps.host(), deps.env)],
-  ['Node.js', async (deps) => tooOld(parseVersion(deps.nodeVersion), MIN_NODE, (running) => ({ kind: 'node-old', running }))],
+  ['Node.js', async (deps) => nodeProblem(parseVersion(deps.nodeVersion), deps.nodeSecurity)],
 ];
 
 /**
@@ -154,6 +179,8 @@ export function describeRequirement(problem: RequirementProblem, words: Requirem
       return `${problem.host} ${problem.running} is older than ${command} needs (${problem.minimum} or later): run ${problem.update}, then ${restartStep(problem.host)}.`;
     case 'node-old':
       return `Node.js ${problem.running} is older than ${command} supports (${versionText(MIN_NODE)} or later): install the current LTS from nodejs.org, then ${restart}.`;
+    case 'node-insecure':
+      return `Node.js ${problem.running} misses the security fixes of ${problem.fixed} (${problem.released}): let running turns and queued steps end, install Node.js ${problem.fixed} or a later release of its line from nodejs.org, then ${restart}.`;
     case 'check-failed':
       return `The ${command} check for ${problem.requirement} failed (${problem.reason}).`;
   }

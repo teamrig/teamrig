@@ -24,6 +24,7 @@ import { SessionRecordStore } from '../../sessions/record.ts';
 import { missedStartOf } from '../hookless-reopen.ts';
 import { showsLiveTasks } from '../../hooks/live-tasks.ts';
 import { requirementsNoteOnce } from '../../hooks/requirements-note.ts';
+import { isAdvice } from '../../requirements/requirements.ts';
 import { helperOf } from '../../hooks/helper-start.ts';
 import { opensSession, sessionStartContext, sessionStartReply, type CuttableNote, type SessionStartInput } from '../../hooks/session-start.ts';
 import { treeNoteOf } from '../../hooks/tree-note.ts';
@@ -1064,9 +1065,11 @@ export async function sessionStart(args: ParsedArgs, runtime: CliRuntime): Promi
     return EXIT.ok;
   }
   const { context, parts } = await startContextOf(runtime, kit, found.team, event);
+  const seat = startSeatOf(kit, parts);
   const requirementsNote = await requirementsNoteOnce({
-    // The status line an opening session shows names what the node and git steps find: the note keeps the rest.
-    problems: (await runtime.requirements.problems()).filter((problem) => !opens || !shownByInstallSteps(problem)),
+    // The status line an opening session shows names what the node and git steps find: the note keeps the rest. An
+    // advice is about the machine, not the session, so only the lead's start shows it, not every session's.
+    problems: (await runtime.requirements.problems()).filter((problem) => (isAdvice(problem) ? seat.kind === 'bound' && seat.lead : !opens || !shownByInstallSteps(problem))),
     log: new JsonlHintLog(agedLogOf(runtime, kit.paths, 'bind-hints')),
     hostSession: event?.session ?? null,
     now: new Date(runtime.clock.now()),
@@ -1076,7 +1079,7 @@ export async function sessionStart(args: ParsedArgs, runtime: CliRuntime): Promi
     // A team whose sessions all stopped has no watch; the first to start brings it back, before any turn ends.
     await ensureWatch(runtime, kit, kit.load.config).catch(() => undefined);
   }
-  const status = opens ? await statusNoticeOf(runtime, { kind: 'team', team: found.team, seat: startSeatOf(kit, parts) }, { kind: 'found', team: found.team, load: kit.load }, kit) : undefined;
+  const status = opens ? await statusNoticeOf(runtime, { kind: 'team', team: found.team, seat }, { kind: 'found', team: found.team, load: kit.load }, kit) : undefined;
   writeReply(runtime, 'session-start', sessionStartReply(context, [status, parts.duplicateNote, parts.modelNote, parts.recordNote, parts.modesNote, parts.envBindNote, requirementsNote]));
   return EXIT.ok;
 }

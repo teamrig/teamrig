@@ -8379,7 +8379,8 @@ WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, 
 ### teamrig install
 
 Sets teamrig up on this machine in one run, in eleven steps, each under its own `STEP` line: the prerequisites
-(Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix;
+(Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix, but a `WARN` line,
+with the install going on, for a Node.js that only misses its line's latest security release;
 the kit, as `teamrig kit install` does (the release `--tag` and `--commit` name copied into the kit home, its launcher
 written and `teamrig` put on your PATH), or `UNCHANGED` when the kit home already runs this version; then every AI CLI
 teamrig ships an adapter for, as `teamrig setup hosts` does, or only the one `--host` names; then the task UI for

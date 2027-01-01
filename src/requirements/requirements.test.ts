@@ -4,10 +4,12 @@ import { readFileSync } from 'node:fs';
 import type { Env } from '../core/home.ts';
 import type { PathProbe } from '../core/path-probe.ts';
 import type { HostSteps } from '../ports/host/index.ts';
+import type { NodeSecurityRow } from './node-security.ts';
 import { FakePathProbe } from '../testing/fake-processes.ts';
 import { OTHER_STEPS } from '../testing/shipped-steps.ts';
 import {
   describeRequirement,
+  isAdvice,
   isOlder,
   MIN_GIT,
   MIN_NODE,
@@ -25,6 +27,9 @@ const PATH = '/usr/local/bin:/usr/bin';
 const OTHER_VERSION = 'OTHER_VERSION';
 const CURRENT: Env = { PATH, [OTHER_VERSION]: '3.2.0' };
 
+/** A security table of the spec's own, so a refresh of the shipped one changes no spec here. */
+const NODE_SECURITY: readonly NodeSecurityRow[] = [{ major: 24, version: '24.6.1', released: '2030-01-02' }];
+
 /** A made-up AI CLI whose adapter declares its floor, 3.1.0, read from `$OTHER_VERSION`. */
 function otherHost(minimum = '3.1.0'): RunningHost {
   const steps: HostSteps = { ...OTHER_STEPS, version: { minimum, running: (env) => env[OTHER_VERSION] } };
@@ -32,7 +37,7 @@ function otherHost(minimum = '3.1.0'): RunningHost {
 }
 
 function deps(overrides: Partial<RequirementDeps> = {}): RequirementDeps {
-  return { env: CURRENT, platform: 'linux', probe: new FakePathProbe({ files: [GIT] }), nodeVersion: '22.19.0', gitVersion: async () => '2.43.0', host: () => otherHost(), ...overrides };
+  return { env: CURRENT, platform: 'linux', probe: new FakePathProbe({ files: [GIT] }), nodeVersion: '22.19.0', nodeSecurity: NODE_SECURITY, gitVersion: async () => '2.43.0', host: () => otherHost(), ...overrides };
 }
 
 function problems(overrides: Partial<RequirementDeps> = {}): Promise<readonly RequirementProblem[]> {
@@ -117,6 +122,19 @@ describe('requirementsCheck', () => {
     assert.deepEqual(await problems({ nodeVersion: '20.11.1' }), [{ kind: 'node-old', running: '20.11.1' }]);
   });
 
+  it("finds a Node.js older than its line's latest security release, and only there (T7510)", async () => {
+    const insecure = (running: string): RequirementProblem => ({ kind: 'node-insecure', running, fixed: '24.6.1', released: '2030-01-02' });
+    assert.deepEqual(await problems({ nodeVersion: '24.6.0' }), [insecure('24.6.0')]);
+    assert.deepEqual(await problems({ nodeVersion: '24.6.1' }), []);
+    assert.deepEqual(await problems({ nodeVersion: '24.7.0' }), []);
+    assert.deepEqual(await problems({ nodeVersion: '26.0.0' }), [], 'a line the table lacks');
+  });
+
+  it('names a Node.js under the minimum once, as too old, whatever the security table holds (T7510)', async () => {
+    const nodeSecurity: readonly NodeSecurityRow[] = [{ major: 20, version: '20.20.0', released: '2030-01-02' }];
+    assert.deepEqual(await problems({ nodeVersion: '20.11.1', nodeSecurity }), [{ kind: 'node-old', running: '20.11.1' }]);
+  });
+
   it('says nothing of a version it cannot read', async () => {
     assert.deepEqual(await problems({ env: { PATH }, nodeVersion: 'unknown' }), []);
   });
@@ -140,8 +158,23 @@ describe('requirementsCheck', () => {
   });
 });
 
+describe('isAdvice', () => {
+  it('holds only for the Node.js that misses security fixes: teamrig runs on it all the same (T7510)', () => {
+    assert.equal(isAdvice({ kind: 'node-insecure', running: '24.6.0', fixed: '24.6.1', released: '2030-01-02' }), true);
+    assert.equal(isAdvice({ kind: 'node-old', running: '20.11.1' }), false);
+    assert.equal(isAdvice({ kind: 'git-missing' }), false);
+  });
+});
+
 describe('describeRequirement', () => {
   const WORDS = { command: 'teamrig', host: 'Claude Code' };
+
+  it('names the security release to install, and to let running work end first (T7510)', () => {
+    assert.equal(
+      describeRequirement({ kind: 'node-insecure', running: '24.6.0', fixed: '24.6.1', released: '2030-01-02' }, WORDS),
+      'Node.js 24.6.0 misses the security fixes of 24.6.1 (2030-01-02): let running turns and queued steps end, install Node.js 24.6.1 or a later release of its line from nodejs.org, then restart Claude Code.',
+    );
+  });
 
   it('says what is wrong, then the fix, in plain words', () => {
     assert.equal(describeRequirement({ kind: 'git-missing' }, WORDS), 'git is not installed or not on PATH, and teamrig needs it: install it from git-scm.com, then restart Claude Code.');
