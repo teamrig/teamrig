@@ -337,7 +337,8 @@ privileged commands on review and reads without a prompt.
 
 How many sessions build, merge and deploy on one host has its own guide,
 [Ship from many sessions](guides/ship-from-many-sessions.md): the host lock, merging a branch, deploying it, when a
-step holds back, clean measurements and the deploy state in one read.
+step holds back, clean measurements and the deploy state in one read. For the way of working itself, with plain git and
+any agent, read [Run several AI coding agents on one repository without conflicts](guides/run-several-agents.md).
 
 ## Improving itself
 

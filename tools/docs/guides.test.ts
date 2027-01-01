@@ -44,6 +44,7 @@ describe('docs/guides', () => {
         'keep-it-safe.md',
         'plan-the-week.md',
         'recover.md',
+        'run-several-agents.md',
         'run-your-day.md',
         'ship-from-many-sessions.md',
         'start-here.md',

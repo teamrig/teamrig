@@ -4,7 +4,8 @@ Many sessions on one host each build, run tests and deploy whenever their change
 suites starve each other of memory, a deploy lands in the middle of another session's measurement, and each session
 ships its own way. teamrig's delivery commands put these steps in one line: queued steps take turns under a host
 lock, every branch merges and deploys the same checked way, and each step goes to a ledger, so a session can find
-the stretches no change touched. The `delivery` keys in the [team config](../configuration.md) set it.
+the stretches no change touched. The `delivery` keys in the [team config](../configuration.md) set it. How to split the
+work so that branches seldom clash is in [Run several AI coding agents on one repository](run-several-agents.md).
 
 - [One host lock](#one-host-lock)
 - [Merging a branch](#merging-a-branch)

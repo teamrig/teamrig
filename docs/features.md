@@ -191,5 +191,7 @@ flowchart LR
 notes between sessions and wakes, [Recover from a crash or a full context](guides/recover.md) a restore after a
 reboot, a fresh context, the turn log and a kit that will not start, [Plan the week](guides/plan-the-week.md) the week plan, the daily
 budget and bursts, [Ship from many sessions](guides/ship-from-many-sessions.md) the host lock, merging and
-deploying a change, and clean measurements beside deploys, and [Make it improve itself](guides/improve-itself.md)
-skills, their scorecard, team rules and the local rules that say otherwise.
+deploying a change, and clean measurements beside deploys,
+[Run several AI coding agents on one repository without conflicts](guides/run-several-agents.md) the way of working with
+plain git and any agent, and [Make it improve itself](guides/improve-itself.md) skills, their
+scorecard, team rules and the local rules that say otherwise.
