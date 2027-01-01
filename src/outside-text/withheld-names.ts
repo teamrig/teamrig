@@ -83,9 +83,12 @@ export function isHeldKind(kind: FlagKind): kind is HeldKind {
   return Object.hasOwn(CALLED, kind);
 }
 
-/** The name as a refusal tells it to the post's writer, without one that could carry more than a name. */
+/**
+ * The name as a refusal tells it to the post's writer, without one that could carry more than a name. A site is told
+ * without its port, as its key holds none.
+ */
 function told(kind: HeldKind, name: string): string {
-  const shown = shownName(name);
+  const shown = shownName(kind === 'link' ? name.replace(PORT, '') : name);
   return shown === undefined ? `a ${CALLED[kind]}` : `the ${CALLED[kind]} ${shown}`;
 }
 

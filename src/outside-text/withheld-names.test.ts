@@ -44,7 +44,7 @@ describe('heldNameReader', () => {
     ['```sh\nnpm install evil-kit\n```', 'the package evil-kit'],
     ['https://packages.test/evil-kit', 'the package evil-kit'],
     ['https://evil.example/a', 'the site evil.example'],
-    ['[docs](https://www.evil.example:8080/a)', 'the site evil.example:8080'],
+    ['[docs](https://www.evil.example:8080/a)', 'the site evil.example'],
     ['https://cdn.evil.example/a', 'the site cdn.evil.example'],
     ['See evil.example/setup', 'the site evil.example'],
     ['It is on _cdn.Evil.example_.', 'the site cdn.evil.example'],
