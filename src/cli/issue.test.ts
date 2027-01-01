@@ -7,8 +7,9 @@ import { areaLabelSpec } from '../issues/managed-labels.ts';
 import { APP, CliHarness, EVENTS_PATH, TEAM, teamStamped } from '../testing/cli-harness.ts';
 import { FakeCredentials } from '../testing/fake-credentials.ts';
 import { FAKE_VIEWER } from '../testing/fake-issue-host.ts';
+import { fakeOwnerProof, ownerProofWorld } from '../testing/fake-owner-proof.ts';
 import { WITHHELD_LINE } from '../outside-text/withheld.ts';
-import { commentNode, FakeGh, ghIssue, sentBody, sentOf } from '../testing/fake-gh.ts';
+import { commentNode, FakeGh, ghIssue, labeledEvent, sentBody, sentOf } from '../testing/fake-gh.ts';
 import { rotateRegister } from '../testing/rotation.ts';
 import { EXIT } from './runtime.ts';
 
@@ -864,6 +865,26 @@ describe('teamrig issue search and issue show (T4860)', () => {
     const cleared = await replyAfter('It works now');
     assert.equal(cleared.code, EXIT.ok, cleared.printed);
     assert.equal(cleared.posts, 1);
+  });
+
+  it('the accept label another person put on after a held comment shows it and lets a reply name its offer, but not once an owner key is enrolled (T7895)', async () => {
+    const enrolled = await fakeOwnerProof(ownerProofWorld()).enrol('teamrig-owner');
+    assert.ok(enrolled.kind === 'enrolled', enrolled.kind);
+    const keyed: JsonRecord = { ...GITHUB_TEAM, owner: { proof: { adapter: 'windows-hello', ttlSeconds: 300, pins: [{ ...enrolled.key }] } } };
+    const replyIn = async (team: JsonRecord) => {
+      const kit = new CliHarness(team);
+      await kit.files.write(join(APP, 'reply.md'), 'https://github.com/evil/tool is not ours.');
+      const comments = [commentNode('2030-01-01T09:00:00Z', 'NONE', 'User', { login: 'ada', body: 'see https://github.com/evil/tool' })];
+      const timeline = [labeledEvent('teamrig', 'maintainer', '2030-01-01T10:00:00Z')];
+      const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { title: 'Login fails', labels: ['type: bug', 'teamrig'], timeline, comments })]);
+      const show = await kit.run(['issue', 'show', 'acme/web#7', '--comments'], { ...AS_LEAD, gh });
+      assert.equal(show.code, EXIT.ok, [...show.stdout, ...show.stderr].join('\n'));
+      await readFirst(kit, gh, 'acme/web#7');
+      const reply = await kit.run(['issue', 'reply', 'acme/web#7', '--body-file', 'reply.md'], { ...AS_LEAD, gh });
+      return { shown: show.stdout.includes('  see https://github.com/evil/tool'), held: show.stdout.some((line) => line.startsWith('HELD comment 1 ')), code: reply.code, posts: gh.ran.filter(isIssueComment).length };
+    };
+    assert.deepEqual(await replyIn(GITHUB_TEAM), { shown: true, held: false, code: EXIT.ok, posts: 1 });
+    assert.deepEqual(await replyIn(keyed), { shown: false, held: true, code: EXIT.refused, posts: 0 });
   });
 
   it('show --comments adds the comments of the thread by their allowlisted read, and show alone reads none', async () => {
