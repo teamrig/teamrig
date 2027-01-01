@@ -878,7 +878,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       its tracker holds it now: state, kind, title, labels, assignees, author and body, and a flag
       for each thing an outsider's text hides, offers or presses for; --comments adds its comments,
       oldest first, each read the same way; an outsider's comment or pull request that hides
-      characters or offers code to run is held, one HELD line for most sessions (outsideText.hold)
+      characters or offers code to run is held, one HELD line for most sessions (outsideText.hold),
+      until a person other than its writer puts the accept label on
   issue open --repo <owner/name> --title <text> --body-file <path> [--label <label,...>]
       opens one issue on one of the team's repositories, adding no task: each label must already be
       the repository's, and the title and body pass the checks of every issue teamrig opens; one

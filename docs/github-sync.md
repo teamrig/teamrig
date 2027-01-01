@@ -44,7 +44,7 @@ Add a `github` block to the team config (`~/.teamrig/teams/<team>/config.json`):
 | `areaOwners` | Optional. A label to a session, such as `"area:cli": "cli"`: an issue with that label goes to the session of its area, whatever its repository. Matched without case; when an issue carries several, the first listed here wins. `teamrig issue label` makes a label listed here that a repository lacks, in one area colour and description. |
 | `closedDays` | How many days back closed issues are read, to finish their tasks. Default 14. |
 | `probeSeconds` | How often it asks GitHub whether a repository changed, in seconds: 0, or 30 to 3600. Default 60; 0 leaves the sync to `teamrig issue sync --yes`. |
-| `acceptLabel` | Optional. The label that lets an issue by someone outside the repository become a task ([below](#whose-issues-become-tasks)). Default `teamrig`. |
+| `acceptLabel` | Optional. The label that lets an issue by someone outside the repository become a task, and shows a held comment or pull request ([below](#whose-issues-become-tasks)). Default `teamrig`. |
 
 Who owns a new issue's task: the session of its first assignee listed in `owners`; else the session of its first
 label listed in `areaOwners`, so a person's pick beats the area; else its repository's session in `sessions`; else
@@ -70,6 +70,11 @@ Anyone can open an issue on a public repository, so teamrig takes only the issue
   an outsider's, since a workflow may copy an outsider's text into it.
 - **An edit undoes the accept.** When the title or body changes at or after the label went on, whoever edited it,
   the issue is not accepted any more. Once you have read the new text, remove the label and add it again.
+- **The same label clears held texts.** An outsider's comment or pull request that `outsideText.hold` keeps back shows
+  again once someone other than its writer adds the label after the text was written and last changed. One label clears
+  every text of the thread written before it, and on an issue it accepts the title and body for the sync as well, so
+  read the whole thread on GitHub first. It is as strong as the access that can set it: once the team has enrolled an
+  owner key, the label clears no held text.
 
 An issue that counts neither way writes nothing. A task the sync already added for one keeps its text: its priority
 and open or closed state still follow GitHub, its title and description stay as they are. The priority is the issue's

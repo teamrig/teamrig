@@ -1023,7 +1023,8 @@ export interface GithubConfig {
   /**
    * The label that lets an issue by an author outside the repository (not its owner, an organization member or a
    * collaborator) become a task: it counts when someone other than the author added it last and the title and body
-   * were not edited after that. Matched without case.
+   * were not edited after that. While no owner key is enrolled it also clears a text `outsideText.hold` keeps back, by
+   * the same rule held against that text's own writer and last change (issues/read.ts). Matched without case.
    */
   readonly acceptLabel: string;
   /**

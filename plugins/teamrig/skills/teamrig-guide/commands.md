@@ -2480,6 +2480,14 @@ the view follows the session the caller says it is, so it keeps a text from a se
 from one that gives another's name; and a package named in plain words, spelled in another way than its install line
 spells it, can stay in the text.
 
+A person clears a held text with the label `github.acceptLabel` names, put on the thread after the text was written and
+last changed, by someone other than its writer; a bot's label does not count. It clears every text of the thread written
+before it, and accepts an issue's title and body for the sync as well. The text then prints with its flags. An edit
+after the label holds the text again, and so does taking the label off. Once the team has enrolled an owner key, the
+label clears nothing. Without one it is only as strong as the access that can set it, so no session puts it on to read a
+text. A tracker that does not say who set a label clears nothing either. When the label's history cannot be read, a
+`NOTE` line says why and the text stays held.
+
 What a held text offers is kept out of the team's own posts too: a reply, an issue or any other post that names a
 repository, package or site of one is refused until the thread is read again without it. The team state keeps those
 names as hashes, for the newest 200 held parts of threads, so a session that opens the file reads no outsider's word. A
