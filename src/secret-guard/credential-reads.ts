@@ -3,6 +3,7 @@ import { SHIP_TOKEN, TOKEN_PREFIX } from '../issues/token-names.ts';
 import type { LineRuns, ProgramRun } from '../package-guard/programs.ts';
 import { changesVariable } from '../package-guard/variable-change.ts';
 import { isKnownWord, type ShellWord } from '../push-guard/tokenizer.ts';
+import { settingCommands } from './command-settings.ts';
 import { asksCredentialHelper } from './credential-helper-call.ts';
 import type { SecretFinding } from './findings.ts';
 
@@ -397,12 +398,15 @@ export function scriptCredentialFindings(text: string, script: string): SecretFi
  * line that runs only repository searches: it is text being looked for there, and a search of tracked files reads no
  * store. A store API stands aside on a line that only lists or searches files, which loads no code to call it. Both
  * stand aside on a line that only writes text (`onlyTextWrites`): a spec saved through a here-document, or a register
- * note that names the store's entry, reads no key.
+ * note that names the store's entry, reads no key. A setting whose value is a command (`settingCommands`) is read as the
+ * line itself is, since the tool it is set for starts it; what stands aside is asked of the line's own runs alone.
  */
 export function credentialReadFindings(command: string, runs: LineRuns, start: SearchStart): SecretFinding[] {
-  const lines = runs.programs.map((run) => [run.name, ...run.args.map((arg) => arg.text)].join(' '));
+  const started = [{ text: command, runs }, ...settingCommands(runs)];
+  const lines = started.flatMap((each) => each.runs.programs).map((run) => [run.name, ...run.args.map((arg) => arg.text)].join(' '));
   const byRun = STORE_COMMANDS.filter(({ pattern }) => lines.some((line) => pattern.test(line)));
-  const named = STORE_TEXTS.filter(({ label, pattern }) => pattern.test(command) || (label === HELPER_READ && helperCalled(command, runs)));
+  const helperAsked = (): boolean => started.some((each) => helperCalled(each.text, each.runs));
+  const named = STORE_TEXTS.filter(({ label, pattern }) => pattern.test(command) || (label === HELPER_READ && helperAsked()));
   const onlyText = named.some(({ name, api }) => name === true || api === true) && onlyTextWrites(runs);
   // Asked only when a credential name is on the line, as the work-tree check starts git.
   const onlySearches = !onlyText && named.some(({ name }) => name === true) && onlyRepoSearches(runs, start);
