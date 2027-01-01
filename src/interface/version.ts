@@ -15,7 +15,7 @@ export interface InterfaceVersion {
 }
 
 /** `major.minor` in digits, with no sign, space or leading zero, so one version has one spelling. */
-const VERSION_TEXT = /^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$/u;
+export const VERSION_TEXT = /^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$/u;
 
 /** The version `text` names as `major.minor`, or undefined when it names none. */
 export function parseInterfaceVersion(text: string): InterfaceVersion | undefined {

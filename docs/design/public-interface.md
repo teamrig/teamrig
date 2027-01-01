@@ -350,6 +350,35 @@ terminal a **host**: a program teamrig runs, speaking a small protocol, in the m
   - one atomic check, at the moment of delivery, that no turn runs, no question shows and the input holds nothing
     unsent.
 
+## Messages
+
+A front end and a core exchange the same messages on every route, this machine's service or a relay, so none of them
+names a URL or a header. [`interface-messages.schema.json`](../../plugins/teamrig/interface-messages.schema.json) holds
+their shapes and ships with the plugin; `src/interface/` builds and reads them.
+
+| Message | What it carries |
+| --- | --- |
+| `read` | a document's answer, as `teamrig read` prints it |
+| `changed` | an event frame, as `teamrig events` prints it: which documents moved, and to which revision |
+| `act` | one command name with typed arguments, answered by an `act-answer` |
+| `features` | the interface versions the core serves, its documents, its events and the acts it takes |
+| `state` | the connection to one machine: connecting, live, offline, too old, locked or failing |
+
+An `act` is held tighter than the rest, since it changes something:
+
+- **It runs at most once.** `id` is random and made by the sender; a repeat is answered with the first result. `at`
+  says when the act was made, so one older than the ids the core keeps is refused, never run again.
+- **It names what it acts on.** `on` lists each task or meeting at the revision the sender saw. That is the thing's own
+  revision, not its document's, which moves with every write of the register. The core refuses the act when one of
+  them moved since, and answers with what moved. A task's revision covers its waits, so a late answer never clears a
+  newer question.
+- **It names no actor.** Who acts comes from the channel, so an unknown field is refused, and so are the `session`,
+  `host` and `host-event` flags.
+- **It is never a command line.** The command is its words alone, and there is no place for the words after `--`.
+
+A refusal by the command's own rules comes back as the command's result, with its exit code. `refused` means nothing
+ran: the act could not be read, its command is not allowed, its id was used for another act, or it is too old.
+
 ## Versions and notice
 
 - The interface has its own version, `interface`, apart from the plugin's. Read documents, act results, event frames
