@@ -60,6 +60,10 @@ export const READ_ROUTE_COMMANDS: ReadonlyMap<string, ReadPositionals> = new Map
   // T2879: rule 6 sends every session to it while a class is delegated. It reads only the team's delegations log and
   // prints each text from it through printable (security T6860 F4).
   ['delegation list', 'none'],
+  // Security T5328: reads only which connectors the team config uses, and prints shipped step texts. C1: it leaves the
+  // route if it ever calls a tracker, reads a key, opens a path the caller names or prints a config value. C2: it leaves
+  // the route if an adapter from outside the shipped tables can ever serve a step text.
+  ['skills step', 'one'],
 ]);
 
 /** The read commands that are no route, each with why: a person's prompt or the classifier still judges them. */
@@ -69,7 +73,6 @@ export const READ_ROUTE_EXCLUDED: ReadonlyMap<string, string> = new Map([
   ['key list', 'it reads the credential store, which holds the keys; a prompt judges each read of it'],
   ['key check', 'it reads a key from the credential store and sends it over the network to the code host'],
   ['channel', 'an allow rule for its words would also approve `channel stable|preview --yes`, which writes user settings and reinstalls the plugin (T5232 C1)'],
-  ['skills step', 'new with T4860: it stays judged by a prompt until the security reviewer reads it as a route'],
   ['issue search', 'new with T4860: it reads the tracker with the key saved for the repository and prints outside text; a prompt judges it until the security reviewer reads it as a route'],
   ['issue show', 'new with T4860: it reads the tracker with the key saved for the repository and prints outside text; a prompt judges it until the security reviewer reads it as a route'],
   ['kit versions', 'new with T5278: it stays judged by a prompt until the security reviewer reads it as a route'],
