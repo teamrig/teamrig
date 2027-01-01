@@ -31,6 +31,7 @@ import { bodyFileOf } from '../body-file.ts';
 import { withDescriptions } from '../card-texts.ts';
 import type { Hosts } from '../issue-hosts.ts';
 import { teamProofState } from '../owner-proof-act.ts';
+import { signedClearanceOf } from '../signed-clearance.ts';
 import { keepWithheld } from '../withheld-ledger.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { reportRotation, set } from './register.ts';
@@ -559,7 +560,8 @@ export async function issueShow(args: ParsedArgs, runtime: CliRuntime): Promise<
     return EXIT.ok;
   }
   const proof = await teamProofState(runtime, checked.team.paths, checked.config);
-  const reading = textReadingOf(checked.config, runtime.shippedHosts, { team: checked.team.paths.team, id: checked.caller }, proof.kind);
+  const signed = signedClearanceOf(runtime, { paths: checked.team.paths, config: checked.config }, proof.kind);
+  const reading = textReadingOf(checked.config, runtime.shippedHosts, { team: checked.team.paths.team, id: checked.caller }, proof.kind, signed);
   const comments = args.switches.has('comments');
   const { end, held } = await showIssue(hosts.tracker, target, reading, (line) => runtime.out.stdout(line), comments);
   await keepWithheld(runtime, checked.team, target, held);

@@ -4,7 +4,7 @@ import { ID_PATTERN } from '../core/ids.ts';
 import { STAMP_MARKER, stampMarker, stampOf } from '../core/stamp-read.ts';
 import { STAMP_LINK } from '../core/stamp.ts';
 import type { GithubRepos } from '../hooks/gh-write-refusals.ts';
-import type { HeldView, TextReading } from '../issues/read.ts';
+import type { HeldView, SignedClearance, TextReading } from '../issues/read.ts';
 import type { Known, OutputForm, Screened, Screens } from '../outside-text/flags.ts';
 import { outputReader, outsideReader, withheldReader } from '../outside-text/gateway.ts';
 import type { OutsideText } from '../outside-text/outside-text.ts';
@@ -72,13 +72,15 @@ function heldViewOf(config: Pick<KitConfig, 'github' | 'serviceRoles' | 'roles' 
 /**
  * How a command reads the texts of an issue it shows `reader`, by the team's config and the AI CLIs teamrig ships with.
  * The accept label clears a held text only while no owner key was ever enrolled (`proof`, owner-proof/state.ts): any
- * holder of the team's token can put a label on, which is less than the owner's key asks for.
+ * holder of the team's token can put a label on, which is less than the owner's key asks for. From then on `signed`
+ * tells which texts that key cleared.
  */
 export function textReadingOf(
   config: Pick<KitConfig, 'github' | 'serviceRoles' | 'roles' | 'outsideText'>,
   hosts: ShippedHosts,
   reader: TextReader,
   proof: ProofState['kind'],
+  signed?: SignedClearance,
 ): TextReading {
   const { screens, known } = screeningOf(config.github.repos, hosts);
   return {
@@ -86,7 +88,7 @@ export function textReadingOf(
     withheld: withheldReader(screens.text),
     held: heldViewOf(config, reader),
     acceptLabel: proof === 'off' ? config.github.acceptLabel : undefined,
-    signed: undefined,
+    signed,
     team: ourLogins(config.github),
     known,
     ownComments: stampCommentsOf,
