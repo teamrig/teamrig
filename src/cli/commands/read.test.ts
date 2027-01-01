@@ -10,13 +10,16 @@ import { inboxLineOf } from '../../inbox/inbox.ts';
 import { lineHash } from '../../inbox/line-hash.ts';
 import { formatTeamWeek, TEAM_WEEK_IN_STATE } from '../../budget/team-week-summary.ts';
 import { RETAIN_DAYS } from '../../register/compaction.ts';
+import { textHash } from '../../register/description-cut.ts';
 import { EVENT_VERSION } from '../../register/events.ts';
 import { layoutPaths } from '../../register/layout.ts';
 import { GITHUB_ACTOR } from '../../register/policy.ts';
+import { textKeyFileText } from '../../serve/text-key.ts';
 import { formatSessionRecord } from '../../sessions/record.ts';
 import { formatTabNeed } from '../../tabs/need.ts';
 import { INTERFACE_MAJOR, INTERFACE_MINOR, INTERFACE_VERSION } from '../../interface/index.ts';
-import { CliHarness, CONFIG_PATH, EVENTS_PATH, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
+import { CliHarness, CONFIG_PATH, EVENTS_PATH, KIT, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
+import { FaultyFiles, systemError } from '../../testing/faulty-files.ts';
 import { hostCalled, SHIPPED_HOST, shippedHost } from '../../testing/host.ts';
 import { rotateRegister } from '../../testing/rotation.ts';
 import { normalisePath } from '../../testing/memory-files.ts';
@@ -228,6 +231,65 @@ describe('teamrig read tasks', () => {
     const before = await storeOf(kit);
     served(await kit.run(READ_TASKS));
     assert.deepEqual(await storeOf(kit), before);
+  });
+});
+
+describe('teamrig read tasks: the hash of a description left out (T8426)', () => {
+  const TEXT_KEY_PATH = join(KIT, 'serve-text.key');
+  const KEYED = /^[0-9a-f]{16}$/;
+
+  /** A kit whose one task's description, "what and why", a rotation left out of the snapshot. */
+  async function cutKit(key?: string): Promise<CliHarness> {
+    const kit = new CliHarness();
+    await add(kit, 'Ship the gate', 'alpha');
+    await rotateRegister(kit.files, EVENTS_PATH, { now: new Date(kit.clock.now()) });
+    if (key !== undefined) {
+      await kit.files.write(TEXT_KEY_PATH, textKeyFileText(key));
+    }
+    return kit;
+  }
+
+  /** The hash one read serves for the task, once the run is seen to print neither the register's own hash nor the key. */
+  function keyedHashOf(result: CliResult, key?: string): string {
+    const cut = recordField(tasksOf(served(result))[0] ?? {}, 'descriptionCut');
+    assert.equal(cut?.['chars'], 'what and why'.length);
+    const hash = String(cut['hash']);
+    assert.match(hash, KEYED);
+    const printed = [...result.stdout, ...result.stderr].join('\n');
+    assert.equal(printed.includes(textHash('what and why')), false, "the register's own hash is never served");
+    assert.equal(key !== undefined && printed.includes(key), false, 'the key is never printed');
+    return hash;
+  }
+
+  it("is the same at each read under the kit home's key", async () => {
+    const key = 'k'.repeat(43);
+    const kit = await cutKit(key);
+    const first = keyedHashOf(await kit.run(READ_TASKS), key);
+    assert.equal(keyedHashOf(await kit.run(READ_TASKS), key), first);
+  });
+
+  it('moves with the key, and the revision moves with it', async () => {
+    const kit = await cutKit('k'.repeat(43));
+    const before = await kit.run(READ_TASKS);
+    await kit.files.write(TEXT_KEY_PATH, textKeyFileText('o'.repeat(43)));
+    const after = await kit.run(READ_TASKS);
+    assert.notEqual(keyedHashOf(after), keyedHashOf(before));
+    assert.notEqual(served(after)['revision'], served(before)['revision']);
+  });
+
+  it('is made with a key for the one answer when the kit home has none, and the read writes none', async () => {
+    const kit = await cutKit();
+    const first = keyedHashOf(await kit.run(READ_TASKS));
+    assert.notEqual(keyedHashOf(await kit.run(READ_TASKS)), first);
+    assert.equal(kit.files.get(TEXT_KEY_PATH), undefined);
+  });
+
+  it('still answers when the key file may be neither opened nor looked at, as in a sandbox that denies it', async () => {
+    const kit = await cutKit('k'.repeat(43));
+    const files = new FaultyFiles(kit.files).fail('read', TEXT_KEY_PATH, systemError('EPERM'));
+    keyedHashOf(await kit.run(READ_TASKS, { files }));
+    files.fail('stamp', TEXT_KEY_PATH, systemError('EPERM'));
+    keyedHashOf(await kit.run(READ_TASKS, { files }));
   });
 });
 
