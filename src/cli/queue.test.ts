@@ -1302,6 +1302,24 @@ describe('teamrig queue on a full host (T8427)', () => {
     }
     assert.deepEqual([cpu.reads, kit.clock.sleeps], [0, []]);
   });
+
+  it("holds no audit, no release of a freeze and no agent's own stop", async () => {
+    const kit = new CliHarness({ ...TEAM, roles: { lead: 'lead', securityReviewer: 'bravo' } });
+    const cpu = new FakeCpuCounters(kit.clock, 100);
+    await kit.run(['add', '--title', 'Grant a read', '--description', 'what and why', '--priority', 'p1', '--session', 'alpha'], { cpu });
+    await kit.run(['pipeline', 'freeze', '--session', 'lead', '--to', '12:00', '--reason', 'the host is full'], { cpu });
+    const commands = [
+      ['audit', 'T1', '--verdict', 'Pass: read only, no secret', '--session', 'bravo'],
+      ['pipeline', 'unfreeze', '--session', 'lead'],
+      ['hook', 'stop'],
+      ['close', 'alpha', '--session', 'lead'],
+    ];
+    for (const argv of commands) {
+      const result = await kit.run(argv, { cpu, stdin: JSON.stringify({ session_id: 'tab-alpha', cwd: APP }) });
+      assert.doesNotMatch([...result.stdout, ...result.stderr].join('\n'), /cpuMaxPct|usage/, argv.join(' '));
+    }
+    assert.deepEqual([cpu.reads, kit.clock.sleeps], [0, []]);
+  });
 });
 
 describe('teamrig queue --pre-push', () => {
