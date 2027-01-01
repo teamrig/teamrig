@@ -86,7 +86,7 @@ export async function issuePush(args: ParsedArgs, runtime: CliRuntime): Promise<
     {
       host: hosts.tracker,
       pulls: hosts.codeHost,
-      gate: teamPostGate(team.roster, config, scanner),
+      gate: await teamPostGate(runtime, team),
       repos: reposOf(config.github.repos, args.flags.get('repo')),
       since: closedSince(new Date(runtime.clock.now()), config.github.closedDays),
       tasks: async () => (await team.register.snapshot()).state.tasks.values(),

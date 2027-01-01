@@ -13,12 +13,13 @@ import { teamPostGate } from '../team-post-gate.ts';
 import { githubOffBy } from './issue-sync-auto.ts';
 import { openTeam, type Team } from './register-team.ts';
 
-/** The caller's team and id, and the host kind of a repository of the team's that the caller may write to. */
+/** The caller's team and id, the host kind of a repository of the team's that the caller may write to, and the check of what is posted there. */
 export interface CheckedRepo {
   readonly team: Team;
   readonly caller: string;
   readonly config: KitConfig;
   readonly kind: HostKind;
+  readonly gate: PostGate;
 }
 
 /**
@@ -38,20 +39,15 @@ export async function checkedRepo(args: ParsedArgs, runtime: CliRuntime, repo: s
     const listed = repos.join(', ');
     throw new RefusedError(`${repo} is not one of the team's repositories: list it under github.repos in the team config${listed === '' ? '' : ` (now ${listed})`}`);
   }
-  return { team, caller, config: team.config, kind };
-}
-
-/** The check of what is posted to a checked repository. */
-export function postGateOf({ team, config }: CheckedRepo): PostGate {
-  return teamPostGate(team.roster, config, new SecretScanner(config.register.secretPatterns));
+  return { team, caller, config: team.config, kind, gate: await teamPostGate(runtime, team) };
 }
 
 /** A post the gate passed: its text as a host takes it, and what its writer is to weigh. */
 export type CheckedPost = Extract<Gated, { readonly kind: 'post' }>;
 
 /** `post` once the team's gate has passed it; refused when it may not be posted. */
-export function checkedPost(checked: CheckedRepo, post: Post): CheckedPost {
-  const gated = postGateOf(checked)(post);
+export function checkedPost({ gate }: Pick<CheckedRepo, 'gate'>, post: Post): CheckedPost {
+  const gated = gate(post);
   if (gated.kind === 'refused') {
     throw new RefusedError(gated.reason);
   }

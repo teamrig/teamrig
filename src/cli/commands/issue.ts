@@ -33,7 +33,7 @@ import type { Hosts } from '../issue-hosts.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { reportRotation, set } from './register.ts';
 import { openTeam } from './register-team.ts';
-import { checkedPost, checkedRepo, hostsAfter, postGateOf, type CheckedPost, type CheckedRepo } from './team-repo.ts';
+import { checkedPost, checkedRepo, hostsAfter, type CheckedPost, type CheckedRepo } from './team-repo.ts';
 
 /**
  * `issue reply <owner/name#n> --body-file <path> [--status <status>] [--pr <n>] [--followup <title>
@@ -92,7 +92,7 @@ async function sendChecked(hosts: Hosts, ask: ReplyAsk): Promise<ExitCode> {
     throw new RefusedError(`${check.reason}; nothing was written`);
   }
   const { logins } = issueAssigneesOf(checked.config);
-  const gate = postGateOf(checked);
+  const { gate } = checked;
   if (check.reads.issue.pull) {
     if (status !== undefined) {
       throw new RefusedError(`${targetText(target)} is a pull request, which shows no status of its own: --status sets the issue it answers; nothing was written`);
@@ -364,7 +364,7 @@ export async function issueLabel(args: ParsedArgs, runtime: CliRuntime): Promise
       say(`FAILED ${targetText(target)}: ${agreed.reason}; nothing was changed`);
       return EXIT.failed;
     }
-    return (await labelIssue(hosts.tracker, hosts.codeHost, postGateOf(checked), { target, add, remove, areaLabels }, say)) ? EXIT.ok : EXIT.failed;
+    return (await labelIssue(hosts.tracker, hosts.codeHost, checked.gate, { target, add, remove, areaLabels }, say)) ? EXIT.ok : EXIT.failed;
   });
 }
 

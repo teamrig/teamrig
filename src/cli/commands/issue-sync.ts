@@ -361,7 +361,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
     const hour = await reserveHour(runtime, kit, config);
     hour.lines.forEach(say);
     const writesPerRun = hour.writesPerRun;
-    const gate = teamPostGate(await rosterOf(runtime, kit, config), config, new SecretScanner(config.register.secretPatterns));
+    const gate = await teamPostGate(runtime, { paths: kit.paths, roster: await rosterOf(runtime, kit, config), config });
     // Before the push, so it plans against the assignees the claims set; the claims' writes share the run's budget.
     const claimed = await recordClaims(runtime, kit, config, { host, labelFiles: codeHost, gate, read: claimRead, started, writes: claimBudget(writesPerRun) });
     claimed.lines.forEach(say);
