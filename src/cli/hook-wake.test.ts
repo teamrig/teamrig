@@ -2407,6 +2407,16 @@ describe('hook wake-check on a full host (T8427)', () => {
     assert.equal(asks, 2);
   });
 
+  it('marks no resume of a turn the usage limit stopped as sent while it holds it', async () => {
+    const { kit, look, release } = await fullHost();
+    await failedTab(kit, kit.clock.now() - 24 * 60 * MINUTE, 'rate_limit');
+    const before = await alphaEntryOf(kit);
+    assert.deepEqual(await look(), HELD);
+    assert.deepEqual(await alphaEntryOf(kit), before);
+    await release();
+    assert.equal(kindOf(await look()), 'wake');
+  });
+
   it('claims no login retry it holds, so the tab is sent on once released', async () => {
     const { kit, look, release } = await fullHost();
     const marker = formatLoginMarker(stuckMarker([ALPHA_TAB], RECOVERED_AT));
