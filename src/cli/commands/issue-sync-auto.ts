@@ -12,6 +12,7 @@ import {
   leftOutNews,
   parseSyncState,
   SYNC_STATE_FORMAT,
+  unheldNews,
   type SyncRun,
   type SyncState,
 } from '../../sync/auto.ts';
@@ -82,7 +83,8 @@ async function writableState(runtime: CliRuntime, kit: Kit): Promise<SyncState |
  * the activity on a task's or a followed item (activity.ts), which wakes it for a question within the same gap, one to
  * each session told a watched issue's close, reopen or labels (issue-marks.ts), never woken, and one to the watcher for a
  * repository whose posts it could not read through, and one to the watcher naming the new issues that may be
- * duplicates (duplicates.ts), never woken. It gives a line for each inbox line that was refused, such as an
+ * duplicates (duplicates.ts) and one naming the outsiders' open pull requests newly held by no active task
+ * (`unheldNews`), neither ever woken. It gives a line for each inbox line that was refused, such as an
  * issue title that matches a secret pattern.
  */
 export async function reportAutoSync(runtime: CliRuntime, kit: Kit, config: KitConfig, run: SyncRun): Promise<string[]> {
@@ -125,6 +127,10 @@ export async function reportAutoSync(runtime: CliRuntime, kit: Kit, config: KitC
   const duplicates = duplicateLine(run.duplicates, config.github.similarThreshold);
   if (duplicates !== undefined) {
     posts.push({ to: watcher, text: duplicates, wake: false });
+  }
+  const unheld = unheldNews(before?.pulls ?? new Map(), after.pulls);
+  if (unheld !== undefined) {
+    posts.push({ to: watcher, text: unheld, wake: false });
   }
   const lines: string[] = [];
   // Each open security issue not paged before wakes its session and pages the owner, up to the run's cap; the rest

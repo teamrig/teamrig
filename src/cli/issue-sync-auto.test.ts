@@ -169,6 +169,21 @@ describe('teamrig issue sync --auto', () => {
     }
   });
 
+  it("tells the watcher once, never woken, an outsider's open pull request no active task holds, also across a failed read (T6399)", async () => {
+    const kit = await takenKit({ ...WIDE_TEAM, wake: { enabled: true }, github: { repos: ['acme/web'], watcher: 'alpha' } });
+    const stranger = ghPull('acme/web', 22, { author: 'stranger', authorAssociation: 'NONE', fork: true });
+    const read = (): FakeGh => new FakeGh().holds('acme/web', []).holdsPulls('acme/web', [stranger]);
+    const runs: readonly (readonly [FakeGh, number])[] = [[read(), EXIT.ok], [read(), EXIT.ok], [new FakeGh().answers('acme/web', REFUSED), EXIT.failed], [read(), EXIT.ok]];
+    for (const [gh, code] of runs) {
+      kit.clock.advance(MINUTE);
+      const result = await kit.run(['issue', 'sync', '--auto'], { gh });
+      assert.equal(result.code, code, [...result.stdout, ...result.stderr].join('\n'));
+    }
+    const told = githubLines(kit, 'alpha').filter((line) => line.startsWith('Issue sync found'));
+    assert.deepEqual(told.map((line) => line.split('; ')[0]), ['Issue sync found 1 open pull request(s) by people outside the repository that no active task holds: gh:acme/web#22']);
+    assert.deepEqual(parseSyncState(kit.files.get(STATE) ?? '')?.pulls.get('acme/web')?.open.map(({ number, unheld }) => [number, unheld]), [[22, true]]);
+  });
+
   it("reads the failed job's log of a session's own red pull request into a file the owner's line names, and wakes it", async () => {
     const kit = await takenKit({ ...WIDE_TEAM, wake: { enabled: true }, github: { repos: ['acme/web'], owners: { octocat: 'bravo' } } });
     const issues = [ghIssue('acme/web', 7, { title: 'Fix login', assignees: ['octocat'] })];

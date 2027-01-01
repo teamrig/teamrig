@@ -1,4 +1,6 @@
 import { priorityText } from '../../register/model.ts';
+import { unheldFix } from '../../sync/auto.ts';
+import { issueRef } from '../../sync/map.ts';
 import type { SyncPlan, SyncStep } from '../../sync/plan.ts';
 import { addCountText } from '../../sync/scope-hold.ts';
 import type { StepOutcome } from '../../sync/sync.ts';
@@ -71,6 +73,23 @@ export function leftOutLines(repo: string, leftOut: readonly number[], acceptLab
   const numbers = leftOut.slice(0, SHOWN_LEFT_OUT).map((number) => `#${number}`).join(' ');
   return [
     `LEFT OUT ${repo}: ${leftOut.length} open issue(s) by people outside the repository wait for someone to add the ${JSON.stringify(acceptLabel)} label: ${numbers}${more > 0 ? ` and ${more} more` : ''}`,
+  ];
+}
+
+/**
+ * The line naming the open pull requests by people outside a repository that no active task holds (pull-news.ts
+ * markUnheld), by number only, at most SHOWN_LEFT_OUT and then how many more, and the ways to have a task hold one;
+ * none when each is held.
+ */
+export function unheldLines(repo: string, unheld: readonly number[]): string[] {
+  const [first] = unheld;
+  if (first === undefined) {
+    return [];
+  }
+  const more = unheld.length - SHOWN_LEFT_OUT;
+  const numbers = unheld.slice(0, SHOWN_LEFT_OUT).map((number) => `#${number}`).join(' ');
+  return [
+    `UNHELD ${repo}: ${unheld.length} open pull request(s) by people outside the repository that no active task holds: ${numbers}${more > 0 ? ` and ${more} more` : ''}; ${unheldFix(issueRef(repo, first))}`,
   ];
 }
 

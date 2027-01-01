@@ -10,6 +10,7 @@ import {
   leftOutNews,
   parseSyncState,
   SYNC_STATE_FORMAT,
+  unheldNews,
   type AddedTask,
   type SyncState,
 } from './auto.ts';
@@ -35,7 +36,7 @@ const SCAN: MentionWatch = { cursor: '2030-01-08T09:00:00Z', seen: new Map([['co
 const WATCH: PullWatch = {
   cursor: '2030-01-08T09:00:00Z',
   open: [
-    { number: 4, mergeable: 'conflicting', checks: 'failing', review: 'changes-requested', logOwed: true, told: { head: 'aaa', jobs: [41, 52] } },
+    { number: 4, mergeable: 'conflicting', checks: 'failing', review: 'changes-requested', logOwed: true, told: { head: 'aaa', jobs: [41, 52] }, unheld: true },
     { number: 7, mergeable: 'unknown', checks: 'none', review: 'none' },
   ],
 };
@@ -59,7 +60,7 @@ describe('the sync state file', () => {
 
   it('writes the pinned fields of its format: a field added to the file raises SYNC_STATE_FORMAT', () => {
     const written: Readonly<Record<number, readonly string[]>> = {
-      8: [
+      9: [
         'failing[]',
         'finishedAt',
         'issues.*.*.labels[]',
@@ -78,6 +79,7 @@ describe('the sync state file', () => {
         'pulls.*.open[].review',
         'pulls.*.open[].told.head',
         'pulls.*.open[].told.jobs[]',
+        'pulls.*.open[].unheld',
         'startedAt',
         'v',
       ],
@@ -115,6 +117,9 @@ describe('the sync state file', () => {
     const untold = WATCH.open.map(({ number, mergeable, checks, review, logOwed }) => ({ number, mergeable, checks, review, ...(logOwed === undefined ? {} : { logOwed }) }));
     const seven: SyncState = { ...full, pulls: new Map([['acme/web', { ...WATCH, open: untold }]]) };
     assert.deepEqual(parseSyncState(formatSyncState(seven).replace(`"v":${SYNC_STATE_FORMAT}`, '"v":7')), seven);
+    const heldMarks = WATCH.open.map(({ number, mergeable, checks, review, logOwed, told }) => ({ number, mergeable, checks, review, ...(logOwed === undefined ? {} : { logOwed }), ...(told === undefined ? {} : { told }) }));
+    const eight: SyncState = { ...full, pulls: new Map([['acme/web', { ...WATCH, open: heldMarks }]]) };
+    assert.deepEqual(parseSyncState(formatSyncState(eight).replace(`"v":${SYNC_STATE_FORMAT}`, '"v":8')), eight);
   });
 
   it('reads a damaged file or one of another format as no sync yet', () => {
@@ -122,7 +127,8 @@ describe('the sync state file', () => {
     for (const text of [
       '',
       'not json',
-      '{"v":9,"startedAt":1,"failing":[]}',
+      '{"v":10,"startedAt":1,"failing":[]}',
+      '{"v":9,"startedAt":1,"failing":[],"pulls":{"acme/web":{"open":[{"number":4,"mergeable":"mergeable","checks":"none","review":"none","unheld":false}]}}}',
       ...['7', '{"jobs":[41]}', '{"head":"aaa"}', '{"head":"aaa","jobs":["41"]}', '{"head":"aaa","jobs":[0]}'].map(
         (told) => `{"v":8,"startedAt":1,"failing":[],"pulls":{"acme/web":{"open":[{"number":4,"mergeable":"mergeable","checks":"failing","review":"none","told":${told}}]}}}`,
       ),
@@ -241,6 +247,26 @@ describe('leftOutNews', () => {
   it('names at most ten and counts the rest', () => {
     const news = leftOutNews(NONE, new Map([['acme/web', Array.from({ length: 12 }, (_, index) => index + 1)]]), 'teamrig') ?? '';
     assert.match(news, /^GitHub sync left out 12 new open issue\(s\) by people outside the repository: gh:acme\/web#1, .*gh:acme\/web#10, and 2 more; /);
+    assert.ok(!news.includes('#11'), news);
+  });
+});
+
+describe('unheldNews (T6399)', () => {
+  const watch = (...numbers: number[]): PullWatch => ({ cursor: undefined, open: numbers.map((number) => ({ number, mergeable: 'mergeable', checks: 'none', review: 'none', unheld: true })) });
+
+  it('names only the pull requests not unheld before, by ref, with the ways to hold one', () => {
+    const before = new Map([['acme/web', watch(3)]]);
+    assert.equal(unheldNews(before, before), undefined);
+    assert.equal(unheldNews(before, NO_PULLS), undefined);
+    assert.equal(
+      unheldNews(before, new Map([['acme/web', watch(5, 3)], ['acme/api', watch(3)]])),
+      'Issue sync found 2 open pull request(s) by people outside the repository that no active task holds: gh:acme/web#5, gh:acme/api#3; take one in with teamrig issue intake <owner/name#n> --priority <p>, or link the task that answers it with teamrig update <id> --ref gh:acme/web#5',
+    );
+  });
+
+  it('names at most ten and counts the rest', () => {
+    const news = unheldNews(NO_PULLS, new Map([['acme/web', watch(...Array.from({ length: 12 }, (_, index) => index + 1))]])) ?? '';
+    assert.match(news, /^Issue sync found 12 open pull request\(s\) .*gh:acme\/web#10, and 2 more; /);
     assert.ok(!news.includes('#11'), news);
   });
 });
