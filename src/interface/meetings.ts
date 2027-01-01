@@ -39,7 +39,7 @@ export interface ServedMeeting {
 export interface MeetingsBody {
   readonly meetings: readonly ServedMeeting[];
   /**
-   * Since 1.25: on a read asked for recent finished meetings too (`--finished-within`), the moment a done or dropped
+   * Since 1.27: on a read asked for recent finished meetings too (`--finished-within`), the moment a done or dropped
    * meeting's end or drop must reach to be served. Null on a read that serves the scheduled and started ones alone.
    */
   readonly finishedSince: string | null;
