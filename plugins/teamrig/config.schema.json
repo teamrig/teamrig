@@ -446,7 +446,7 @@
       "type": "object",
       "properties": {
         "cpuMaxPct": {
-          "description": "While more than this % of the host's CPU time is used, whatever program uses it, no queued step starts, small, heavy or light: each waits in its line, the most urgent first, until the host has room for it. Starts on one reading count by the cores they are expected to use, so an idle host takes several at once and a nearly full one takes one at a time. 100 turns this off.",
+          "description": "While more than this % of the host's CPU time is used, whatever program uses it, no queued step starts, small, heavy or light: each waits in its line, the most urgent first, until the host has room for it. No idle session is woken either: its wake is held, the most urgent first, and decided again once there is room. Starts on one reading count by the cores they are expected to use, so an idle host takes several at once and a nearly full one takes one at a time. 100 turns this off.",
           "type": "integer",
           "minimum": 50,
           "maximum": 100,
