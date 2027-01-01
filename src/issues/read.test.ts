@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { FakeIssueHost } from '../testing/fake-issue-host.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
 import { outsideReader, withheldReader } from '../outside-text/gateway.ts';
+import { heldTextHash } from '../outside-text/hash.ts';
 import { textScreen } from '../outside-text/screen.ts';
 import { WITHHELD_LINE } from '../outside-text/withheld.ts';
 import type { IssueQuery, ThreadHistory } from './host.ts';
@@ -15,6 +16,7 @@ const READING: TextReading = {
   withheld: withheldReader(textScreen(OFFER_SITES, [])),
   held: 'shown',
   acceptLabel: undefined,
+  signed: undefined,
   team: new Set(['dana']),
   known: { repository: () => false, package: () => false, link: () => false },
   ownComments: () => new Set(),
@@ -356,5 +358,69 @@ describe('a held text a person cleared with the accept label (T7895)', () => {
     const off = pull(ACCEPTED);
     assert.deepEqual(await weighed(off, { ...CLEARS, held: 'shown' }), { lines: [`FLAG body ${FLAG}`], kept: ['repository'] });
     assert.deepEqual([clean, noLabel, off].map((host) => host.historiesRead.length), [0, 0, 0]);
+  });
+});
+
+describe("a held text the owner's key cleared (T7895)", () => {
+  const OFFER = 'see https://github.com/evil/tool';
+  const PULL = { pull: true, title: 'A faster login', body: OFFER };
+  const COMMENT = { ...OPENER, body: OFFER };
+  const PULL_HASH = heldTextHash([outsideText(PULL.title), outsideText(OFFER)]);
+  const COMMENT_HASH = heldTextHash([outsideText(OFFER)]);
+  const HISTORY: ThreadHistory = { labels: [], labelEvents: [], editedAt: undefined, renamedAt: undefined };
+
+  /** A reading whose owner signed `hashes` free in the thread of TARGET, and what it was asked. */
+  function signing(...hashes: readonly string[]): { readonly reading: TextReading; readonly asked: string[] } {
+    const asked: string[] = [];
+    const signed = (target: string, hash: string): Promise<boolean> => {
+      asked.push(`${target} ${hash}`);
+      return Promise.resolve(target === 'acme/web#7' && hashes.includes(hash));
+    };
+    return { reading: { ...AS_LINE, acceptLabel: 'accepted', signed }, asked };
+  }
+
+  /** The parts a read shows as held, and how many names' flags it gives the ledger. */
+  async function held(host: FakeIssueHost, reading: TextReading, target = TARGET): Promise<{ parts: readonly string[]; kept: number }> {
+    const lines: string[] = [];
+    const shown = await showIssue(host, target, reading, (line) => lines.push(line), true);
+    return { parts: lines.flatMap((line) => /^HELD (.+) \(/u.exec(line)?.[1] ?? []), kept: shown.held.flatMap(({ flags }) => flags).length };
+  }
+
+  const thread = (pull: Parameters<FakeIssueHost['holdsThread']>[1] = PULL, ...comments: Parameters<FakeIssueHost['holdsComments']>[1]): FakeIssueHost =>
+    new FakeIssueHost().holdsThread(7, pull).holdsComments(7, comments).holdsHistory(7, HISTORY);
+
+  it('shows the very text that was signed, whoever wrote it and whenever it changed, and reads no history for it', async () => {
+    const host = thread(PULL, COMMENT, { ...COMMENT, login: '', editor: { ...OPENER, login: '' } });
+    const { reading, asked } = signing(PULL_HASH, COMMENT_HASH);
+    assert.deepEqual(await held(host, reading), { parts: [], kept: 0 });
+    assert.deepEqual(asked, [`acme/web#7 ${PULL_HASH}`, `acme/web#7 ${COMMENT_HASH}`, `acme/web#7 ${COMMENT_HASH}`]);
+    assert.deepEqual(host.historiesRead, []);
+  });
+
+  it('holds a text edited since, and clears each text of the thread on its own', async () => {
+    const edited = { ...COMMENT, body: `${OFFER}s` };
+    assert.deepEqual(await held(thread(PULL, COMMENT, edited), signing(COMMENT_HASH).reading), { parts: ['title and body', 'comment 2'], kept: 2 });
+    assert.deepEqual((await held(thread({ ...PULL, title: 'A login' }), signing(PULL_HASH).reading)).parts, ['title and body']);
+    assert.deepEqual((await held(thread({ ...PULL, body: `${OFFER}s` }), signing(PULL_HASH).reading)).parts, ['title and body']);
+  });
+
+  it('asks by the thread in lower case, so one named in another case is the same thread', async () => {
+    const { reading, asked } = signing(PULL_HASH);
+    await held(thread(), reading, { ...TARGET, repo: 'Acme/Web' });
+    assert.deepEqual(asked, [`acme/web#7 ${PULL_HASH}`]);
+  });
+
+  it('leaves a text nobody signed to the accept label', async () => {
+    const labelled: ThreadHistory = { ...HISTORY, labels: ['accepted'], labelEvents: [{ label: 'accepted', at: '2030-01-03T00:00:00Z', actor: 'dana', actorKind: 'User' }] };
+    const host = thread({ ...PULL, opener: OPENER }).holdsHistory(7, labelled);
+    assert.deepEqual(await held(host, signing().reading), { parts: [], kept: 0 });
+  });
+
+  it('is asked nothing of a text that holds nothing back, or by a session that sees every text', async () => {
+    const clean = signing();
+    assert.deepEqual(await held(thread({ ...PULL, body: 'It is faster.' }), clean.reading), { parts: [], kept: 0 });
+    const off = signing();
+    assert.deepEqual((await held(thread(), { ...off.reading, held: 'shown' })).parts, []);
+    assert.deepEqual([...clean.asked, ...off.asked], []);
   });
 });

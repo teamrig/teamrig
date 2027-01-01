@@ -86,6 +86,7 @@ export function textReadingOf(
     withheld: withheldReader(screens.text),
     held: heldViewOf(config, reader),
     acceptLabel: proof === 'off' ? config.github.acceptLabel : undefined,
+    signed: undefined,
     team: ourLogins(config.github),
     known,
     ownComments: stampCommentsOf,

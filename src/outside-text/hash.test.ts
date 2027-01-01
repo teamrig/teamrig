@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { textHash } from '../core/text-hash.ts';
-import { hashOf, heldKeysOf, hunksHash, postHash } from './hash.ts';
+import { hashOf, heldKeysOf, heldTextHash, hunksHash, postHash } from './hash.ts';
 import { postOf } from '../testing/open-post-gate.ts';
 import type { OfferSites } from './offers.ts';
 import { outsideText } from './outside-text.ts';
@@ -11,6 +11,23 @@ describe('hashOf', () => {
   it('gives the hash of the held text, the same for each holder of it', () => {
     assert.equal(hashOf(outsideText('needs triage')), textHash('needs triage'));
     assert.equal(hashOf(outsideText('needs triage')), hashOf(outsideText('needs triage')));
+  });
+});
+
+describe('heldTextHash', () => {
+  const hash = (...texts: readonly string[]): string => heldTextHash(texts.map((text) => outsideText(text)));
+
+  it('gives the same texts in the same order one hash, and an edit of any of them another', () => {
+    assert.equal(hash('A title', 'a body'), hash('A title', 'a body'));
+    for (const other of [hash('A title', 'a body.'), hash('a title', 'a body'), hash('a body', 'A title'), hash('a body')]) {
+      assert.notEqual(other, hash('A title', 'a body'));
+    }
+  });
+
+  it('tells where one text ends and the next starts, whatever they quote', () => {
+    assert.notEqual(hash('ab', 'c'), hash('a', 'bc'));
+    assert.notEqual(hash('a","b'), hash('a', 'b'));
+    assert.notEqual(hash('', 'a'), hash('a'));
   });
 });
 

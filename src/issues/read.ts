@@ -1,6 +1,7 @@
 import { plainLine } from '../core/printable.ts';
 import type { Flag, Known, OwnComments, ScreenContext } from '../outside-text/flags.ts';
 import { flagLine, shownLine, type OutsideRead, type OutsideReader, type WithheldReader } from '../outside-text/gateway.ts';
+import { heldTextHash } from '../outside-text/hash.ts';
 import { holdsBack } from '../outside-text/hold-levels.ts';
 import { sameText, type OutsideText } from '../outside-text/outside-text.ts';
 import { acceptedSince, type OurLogins } from '../sync/trust.ts';
@@ -15,6 +16,12 @@ import type { WithheldPart } from './withheld-store.ts';
  */
 export type HeldView = 'shown' | 'line' | 'withheld';
 
+/**
+ * Whether the owner's key signed a held text free: `target` is its thread as targetText names it, in lower case, and
+ * `hash` its heldTextHash, so what was signed is the text itself and an edit holds it again.
+ */
+export type SignedClearance = (target: string, hash: string) => Promise<boolean>;
+
 /** What the texts of a shown issue are read with: the screen, and what it has to know of the team. */
 export interface TextReading {
   readonly read: OutsideReader;
@@ -24,6 +31,8 @@ export interface TextReading {
   readonly held: HeldView;
   /** The label a person clears a held text with (clearanceOf); undefined when no label does. */
   readonly acceptLabel: string | undefined;
+  /** Asked of a held text before the label; undefined in a team whose owner key signs no text free. */
+  readonly signed: SignedClearance | undefined;
   readonly team: OurLogins;
   readonly known: Known;
   /** The words of the HTML comments teamrig itself writes, which are no hidden text (see commentsIn). */
@@ -128,9 +137,10 @@ export async function showIssue(tracker: Tracker, target: IssueTarget, reading: 
   const title = thread.title === undefined ? undefined : reading.read(thread.title, context);
   const body = reading.read(thread.body, context);
   const texts = title === undefined ? [body] : [title, body];
+  const raw = thread.title === undefined ? [thread.body] : [thread.title, thread.body];
   const cleared = clearanceOf(tracker, target, reading, say);
   const { view, flags } = thread.pull
-    ? await weigh(texts, reading, () => cleared([thread.opener], ({ editedAt, renamedAt }) => [editedAt, renamedAt]))
+    ? await weigh(texts, reading, () => cleared({ texts: raw, writers: [thread.opener], changesOf: ({ editedAt, renamedAt }) => [editedAt, renamedAt] }))
     : SHOWN;
   say(`TITLE ${thread.title === undefined ? '' : titleText(thread.title, context, view, reading)}`);
   say(`LABELS ${listText(thread.labels)}`);
@@ -183,7 +193,7 @@ async function showComments(tracker: Tracker, reads: CommentReads, target: Issue
     const changed = comment.editor === undefined ? '' : `; last changed by ${authorText(editor, comment.editor)}`;
     const context = contextOf(author === 'inside' && editor === 'inside' ? 'inside' : 'outside', reading);
     const text = reading.read(comment.body, context);
-    const { view, flags } = await weigh([text], reading, () => commentCleared(comment, cleared));
+    const { view, flags } = await weigh([text], reading, () => cleared(heldComment(comment)));
     held.push(...flags);
     say(`${name} ${plainLine(comment.at)} ${authorText(author, comment)}${changed}`);
     if (view !== 'line') {
@@ -240,28 +250,57 @@ async function weigh(texts: readonly OutsideRead[], reading: TextReading, cleare
   return flags.length === 0 || (await cleared()) ? SHOWN : { view: reading.held, flags };
 }
 
+/** Texts held or shown together, as what clears them weighs them. */
+interface HeldTexts {
+  /** The texts as the tracker gave them: a title and body, or one comment. */
+  readonly texts: readonly OutsideText[];
+  /** Who wrote them; undefined for a writer the tracker does not tell. */
+  readonly writers: readonly (IssueComment | undefined)[];
+  /**
+   * When each changed, by the thread's history, undefined for a change that never was; no reader at all when the
+   * tracker does not tell the last change.
+   */
+  readonly changesOf: ((history: ThreadHistory) => readonly (string | undefined)[]) | undefined;
+}
+
+/** Whether a person cleared held texts as they are now. */
+type Clearance = (held: HeldTexts) => Promise<boolean>;
+
+const CLEARS_NONE: Clearance = () => Promise.resolve(false);
+
 /**
- * Whether a person cleared a held text as it is now, by who wrote it (undefined for a writer the tracker does not
- * tell) and when it changed (undefined for a change that never was).
+ * Clears the held texts of one thread: by the owner's key first, which signed the words themselves, so who wrote them
+ * and when they changed does not matter to it, then by the accept label. A session with no hold asks neither.
  */
-type Clearance = (writers: readonly (IssueComment | undefined)[], changesOf: (history: ThreadHistory) => readonly (string | undefined)[]) => Promise<boolean>;
+function clearanceOf(tracker: Tracker, target: IssueTarget, reading: TextReading, say: (line: string) => void): Clearance {
+  const { held, signed } = reading;
+  if (held === 'shown') {
+    return CLEARS_NONE;
+  }
+  const labelled = labelClearanceOf(tracker, target, reading.acceptLabel, say);
+  if (signed === undefined) {
+    return labelled;
+  }
+  const thread = targetText(target).toLowerCase();
+  return async (texts) => (await signed(thread, heldTextHash(texts.texts))) || labelled(texts);
+}
 
 /**
  * Clears a held text of one thread by the accept label: on the thread, put on last by a person who wrote none of the
- * text, after its last change (sync/trust.ts acceptedSince). A text with a writer not known is never cleared. The
- * thread's history is read once, at the first held text and so after that text. An edit that lands between the two
- * reads is then seen, and holds the text. A history that could not be read clears nothing, and one NOTE line says why.
+ * text, after its last change (sync/trust.ts acceptedSince). A text with a writer or a last change not known is never
+ * cleared. The thread's history is read once, at the first held text and so after that text. An edit that lands
+ * between the two reads is then seen, and holds the text. A history that could not be read clears nothing, and one
+ * NOTE line says why.
  */
-function clearanceOf(tracker: Tracker, target: IssueTarget, reading: TextReading, say: (line: string) => void): Clearance {
-  const { acceptLabel, held } = reading;
+function labelClearanceOf(tracker: Tracker, target: IssueTarget, acceptLabel: string | undefined, say: (line: string) => void): Clearance {
   const reads = tracker.histories;
-  if (held === 'shown' || acceptLabel === undefined || reads === undefined) {
-    return () => Promise.resolve(false);
+  if (acceptLabel === undefined || reads === undefined) {
+    return CLEARS_NONE;
   }
   let asked: Promise<ThreadHistory | undefined> | undefined;
-  return async (writers, changesOf) => {
+  return async ({ writers, changesOf }) => {
     const logins = writers.map((writer) => writer?.login ?? '');
-    if (logins.includes('')) {
+    if (changesOf === undefined || logins.includes('')) {
       return false;
     }
     asked ??= readHistory(reads, target, say);
@@ -281,13 +320,14 @@ async function readHistory(reads: ThreadHistoryReads, target: IssueTarget, say: 
   return undefined;
 }
 
-/**
- * Whether a person cleared a held comment. Its author and who last changed it both count as its writers, and one whose
- * last change the tracker does not tell is never cleared.
- */
-async function commentCleared(comment: ThreadComment, cleared: Clearance): Promise<boolean> {
+/** A comment as what clears it weighs it: its author and who last changed it both count as its writers. */
+function heldComment(comment: ThreadComment): HeldTexts {
   const { editor, editedAt } = comment;
-  return editedAt !== undefined && cleared(editor === undefined ? [comment] : [comment, editor], () => [editedAt]);
+  return {
+    texts: [comment.body],
+    writers: editor === undefined ? [comment] : [comment, editor],
+    changesOf: editedAt === undefined ? undefined : () => [editedAt],
+  };
 }
 
 /** A title on its one line, as `view` lets the session see it. */

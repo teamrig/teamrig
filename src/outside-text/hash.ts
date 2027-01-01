@@ -14,6 +14,14 @@ export function hashOf(text: OutsideText): string {
   return textHash(openOutsideText(text));
 }
 
+/**
+ * The hash of texts held together, in their order, which the owner's key signs to clear them (issues/read.ts): each
+ * is quoted, so no words moved from one text to the next keep the hash.
+ */
+export function heldTextHash(texts: readonly OutsideText[]): string {
+  return textHash(JSON.stringify(texts.map(openOutsideText)));
+}
+
 /** The hash `hashOf` gives a host's text that says what `post` does, without the footer a connector adds as it sends it. */
 export function postHash(post: PostText): string {
   return textHash(openPostText(post));
