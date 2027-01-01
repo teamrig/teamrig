@@ -690,6 +690,17 @@
         }
       }
     },
+    "outsideText": {
+      "description": "What happens to a text written by someone outside the team, a comment, a review or a pull request, that the outside-text screen flags.",
+      "type": "object",
+      "properties": {
+        "hold": {
+          "description": "Keeps an outside text from the sessions while it hides characters, or names a repository or a package the team does not know or a download piped into a shell: each session sees one line saying the text is held, and only the intake role and roles.securityReviewer read it, its links and package names left out, until a maintainer clears it. Any other flag is only shown beside the text. false shows every outside text with its flags; turning it off is the owner's call.",
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
     "secretGuard": {
       "description": "Refuses a Bash, PowerShell, Read or Grep call that would print a secret into the session, where it stays in the transcript and every later prompt: a secret file's content, the whole environment, a secret variable's value, a Kubernetes secret's data or a dump command's output (kubectl config view --raw); and a Bash or PowerShell line that holds a secret as text (a token, credentials in a URL or an Authorization header), as the line itself stays in the transcript; and a Write, Edit, MultiEdit or NotebookEdit whose written text holds one, unless it writes a secret file (paths). A value handed to the tool that needs it (a pipe into docker login --password-stdin, a redirect into a file) stays allowed, and the read-only shell hook never lets such a line run without a prompt.",
       "type": "object",

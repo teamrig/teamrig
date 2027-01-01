@@ -2294,6 +2294,16 @@ describe('parseConfig', () => {
     assert.deepEqual(bad.config.publicText, none);
   });
 
+  it('holds flagged outside texts until the team turns it off, and keeps the hold on a value it cannot read (T7895)', () => {
+    assert.deepEqual(parseConfig(ROSTER).config.outsideText, { hold: true });
+    const off = parseConfig({ ...ROSTER, outsideText: { hold: false } });
+    assert.deepEqual([off.issues, off.config.outsideText], [[], { hold: false }]);
+    for (const [outsideText, path] of [[{ hold: 'no' }, 'outsideText.hold'], [false, 'outsideText']] as const) {
+      const bad = parseConfig({ ...ROSTER, outsideText });
+      assert.deepEqual([paths(bad.issues), bad.config.outsideText], [[path], { hold: true }]);
+    }
+  });
+
   it('reads the read-only shell hook, off and trusting no prefix by default', () => {
     assert.deepEqual(parseConfig(ROSTER).config.readonlyShell, { enabled: false, allowPrefixes: [] });
     const allowPrefixes = ['npx tsc --noEmit', 'npx jest', '@scope/tool run', 'node --test=x'];

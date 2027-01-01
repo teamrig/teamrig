@@ -40,6 +40,7 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `commitGuard` | [object](#commitguard) |  | The commit guard: what a Bash or PowerShell call that runs git without the repository's hooks does. |
 | `prompts` | [object](#prompts) |  | The permission prompts a team's sessions meet; teamrig's own hooks raise none. |
 | `publicText` | [object](#publictext) |  | Warns when a raw gh call (gh issue, gh pr, gh release, gh api...) sends text to a public repository that holds the team's private words: a session's id or name as a whole token, a task id, a home path, an e-mail address or a private IP, and the owner's words. The exec guard reads the call's text flags, the files they name and gh api fields; text from stdin or built when the line runs counts as unreadable, a repository it cannot place or whose visibility lookup fails counts as public. The warning names each hit's kind and place, never the text. Warn only: nothing is refused. |
+| `outsideText` | [object](#outsidetext) |  | What happens to a text written by someone outside the team, a comment, a review or a pull request, that the outside-text screen flags. |
 | `secretGuard` | [object](#secretguard) |  | Refuses a Bash, PowerShell, Read or Grep call that would print a secret into the session, where it stays in the transcript and every later prompt: a secret file's content, the whole environment, a secret variable's value, a Kubernetes secret's data or a dump command's output (kubectl config view --raw); and a Bash or PowerShell line that holds a secret as text (a token, credentials in a URL or an Authorization header), as the line itself stays in the transcript; and a Write, Edit, MultiEdit or NotebookEdit whose written text holds one, unless it writes a secret file (paths). A value handed to the tool that needs it (a pipe into docker login --password-stdin, a redirect into a file) stays allowed, and the read-only shell hook never lets such a line run without a prompt. |
 | `dbWriteGuard` | [object](#dbwriteguard) |  | Asks before a Bash or PowerShell call writes to a database by hand: a SQL client (psql, mysql, mariadb, sqlite3, built in) or a program of the team's (programs) whose code writes, a Node script, node -e or stdin whose client of the team's (nodeClients) writes, a container or remote host running one (kubectl exec, docker exec, ssh), or a data script (entrypoints) run with its apply flag. A read stays silent. A team's lists only add: a missing or broken entry never switches a built-in off. |
 | `commits` | [object](#commits) |  | The small-commits rule: one logical change per commit; a commit over either bound needs a reason line. |
@@ -361,6 +362,14 @@ Warns when a raw gh call (gh issue, gh pr, gh release, gh api...) sends text to 
 | `enabled` | boolean | `false` | Whether the exec guard runs the check on raw gh writes. |
 | `words` | array (at most 64 items) of string (at most 120 characters) | `[]` | Words or phrases no public text may hold, besides session names and task ids: project, client or host names. Matched as whole words in any case, a phrase across any white space. teamrig's own post check reads the same list. `teamrig read` serves this key without its value. |
 | `allow` | array (at most 64 items) of string (at most 120 characters) | `[]` | Exact texts a hit may be and still pass, in any case: a project name the repository shows anyway. `teamrig read` serves this key without its value. |
+
+## `outsideText`
+
+What happens to a text written by someone outside the team, a comment, a review or a pull request, that the outside-text screen flags.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `hold` | boolean | `true` | Keeps an outside text from the sessions while it hides characters, or names a repository or a package the team does not know or a download piped into a shell: each session sees one line saying the text is held, and only the intake role and roles.securityReviewer read it, its links and package names left out, until a maintainer clears it. Any other flag is only shown beside the text. false shows every outside text with its flags; turning it off is the owner's call. |
 
 ## `secretGuard`
 

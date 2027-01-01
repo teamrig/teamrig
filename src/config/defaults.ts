@@ -36,6 +36,7 @@ import type {
   PolicyConfig,
   PromptsConfig,
   SecretGuardConfig,
+  OutsideTextConfig,
   PublicTextConfig,
   PushGuardConfig,
   UiConfig,
@@ -263,6 +264,9 @@ export const DEFAULT_SECRET_GUARD: SecretGuardConfig = { secretReads: 'deny', wr
 
 /** Off by default: the first release only warns, and a team turns it on once its words are set (#3599). */
 export const DEFAULT_PUBLIC_TEXT: PublicTextConfig = { enabled: false, words: [], allow: [] };
+
+/** On by default: a flag beside a text still puts the text in front of a session that may act on it (T7895). */
+export const DEFAULT_OUTSIDE_TEXT: OutsideTextConfig = { hold: true };
 
 /**
  * `ask` by default: a hand-run write is sometimes the right step, once the owner has seen its counts or preview, so
