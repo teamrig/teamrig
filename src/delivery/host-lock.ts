@@ -516,7 +516,7 @@ function ticketExpiry(deadline: number): string {
 const ARRIVAL_DIGITS = 15;
 
 /** A ticket's name; a writer's temporary sibling (`<name>.<pid>.<n>.tmp`) does not match. */
-const TICKET_NAME = /^\d{15}-[^/\\]+\.json$/;
+const TICKET_NAME = /^\d{15}-[^/\\]+\.(?:json|light)$/;
 
 /** A share's name, its id's; a writer's temporary sibling does not match. */
 const SHARE_NAME = /^[^/\\]+\.json$/;
@@ -2269,7 +2269,9 @@ export class HostLock {
       ...(back === undefined ? {} : { back: true }),
       ...(light === true ? { light: true } : {}),
     };
-    const name = `${String(now).padStart(ARRIVAL_DIGITS, '0')}-${waiter.id}.json`;
+    // An older teamrig knows no light line and reads `.json` tickets alone: it would hold its steps behind a light one for as
+    // long as the host is full.
+    const name = `${String(now).padStart(ARRIVAL_DIGITS, '0')}-${waiter.id}.${light === true ? 'light' : 'json'}`;
     await this.ports.files.write(join(this.queue, name), stored(waiter));
     return { name, waiter, waitedOn: { kind: 'admitting' }, admitting: false, passedCeiling: false };
   }
