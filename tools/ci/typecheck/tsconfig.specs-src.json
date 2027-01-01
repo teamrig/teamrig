@@ -1,0 +1,7 @@
+{
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": { "rootDir": "../../..", "outDir": "../../../.tmp/typecheck" },
+  "include": ["../../../src/**/*.test.ts"],
+  "exclude": ["../../../src/cli"],
+  "references": [{ "path": "./tsconfig.src.json" }, { "path": "./tsconfig.tools.json" }]
+}

@@ -292,6 +292,9 @@ dependency review, which reads GitHub's dependency graph ([Security checks](#sec
   checked once; a new commit is checked again. Only the runner writes a record: the pass-record guard refuses a
   session's own write of one (`hook pass-record-guard`).
 - It cannot be skipped: never push with `--no-verify`.
+- **Typecheck in parts**: `npm run typecheck` runs `tsc` once per config in `tools/ci/typecheck/` (the source, the tools,
+  three groups of specs), so no run loads the whole repository. Each prints its memory and fails over the ceiling in
+  `tools/ci/typecheck.ts`: split that config in two then, rather than raise the ceiling.
 - **Light checks** (the pre-push default): when the repository's entry in `tools/ship/repos.json` has the `ci` gate,
   a push to any branch but `main` runs the pre-push checks, about 45 s: the scrubs of the tree and the commits, the
   DCO sign-off, the size rule, the commit subjects, the typecheck, the build, the plugin's tests
