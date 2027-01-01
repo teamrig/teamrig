@@ -498,7 +498,7 @@ describe('watchStdoutWrites', () => {
     const seen: number[] = [];
     const state = { taken: 0, shared: 0 };
     const fs = {
-      writeSync: (fd: number, _data: string | NodeJS.ArrayBufferView, _at?: number | object | null): number => {
+      writeSync: (fd: number, _data: string | NodeJS.ArrayBufferView, _at?: number | object | null, _encoding?: string | number | null): number => {
         seen.push(fd);
         return state.taken;
       },
@@ -540,6 +540,19 @@ describe('watchStdoutWrites', () => {
     fs.writeSync(1, 'ab');
     fs.writeSync(1, Buffer.from('cd'), { offset: 0 });
     assert.equal(output(), undefined);
+  });
+
+  it('reads a string written as utf8 by name, and gives undefined for one in another encoding', () => {
+    const named = watchedFs();
+    named.state.taken = 2;
+    named.fs.writeSync(1, 'é', null, 'utf8');
+    named.fs.writeSync(1, 'é', null, 'utf-8');
+    named.fs.writeSync(1, 'é', null, null);
+    assert.equal(named.output(), 'ééé');
+    const other = watchedFs();
+    other.state.taken = 1;
+    other.fs.writeSync(1, 'é', null, 'latin1');
+    assert.equal(other.output(), undefined);
   });
 });
 

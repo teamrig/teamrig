@@ -490,6 +490,9 @@ export const nodeLauncherFiles: LauncherFiles = {
 
 const STDOUT = 1;
 
+/** The names of the one string encoding the watch on standard output reads. */
+const UTF8_NAMES: ReadonlySet<unknown> = new Set(['utf8', 'utf-8']);
+
 /** Writes `bytes` from `offset` on to the file `fd` and gives how many it took, as Node's `writeSync` does. */
 export type WriteBytes = (fd: number, bytes: Uint8Array, offset: number) => number;
 
@@ -506,11 +509,15 @@ export function writeWhole(write: WriteBytes, fd: number, text: string): void {
   }
 }
 
-/** The bytes a `writeSync(fd, data, at)` that took `written` of them put out; undefined for a form not read here. */
-function bytesOut(data: unknown, at: unknown, written: number): Uint8Array | undefined {
-  if (typeof data === 'string') return Buffer.from(data, 'utf8').subarray(0, written);
+/**
+ * The bytes a `writeSync(fd, data, at, encoding)` that took `written` of them put out, copied, as the caller may reuse its
+ * buffer; undefined for a form not read here, a string in an encoding but utf8 among them. For bytes, the fourth word is
+ * a length, which `written` already keeps to.
+ */
+function bytesOut(data: unknown, at: unknown, encoding: unknown, written: number): Uint8Array | undefined {
+  if (typeof data === 'string') return UTF8_NAMES.has(encoding ?? 'utf8') ? Buffer.from(data, 'utf8').subarray(0, written) : undefined;
   const from = at ?? 0;
-  return data instanceof Uint8Array && typeof from === 'number' ? data.slice(from, from + written) : undefined;
+  return data instanceof Uint8Array && typeof from === 'number' ? Buffer.from(data.subarray(from, from + written)) : undefined;
 }
 
 /**
@@ -524,8 +531,8 @@ export function watchStdoutWrites(fs: Pick<typeof nodeFs, 'writeSync'>, share: (
   const watched = new Proxy(fs.writeSync, {
     apply: (target, self, args: Parameters<typeof fs.writeSync>): number => {
       const written = Reflect.apply(target, self, args);
-      const [fd, data, at] = args;
-      if (fd === STDOUT && written > 0) chunks.push(bytesOut(data, at, written));
+      const [fd, data, at, encoding] = args;
+      if (fd === STDOUT && written > 0) chunks.push(bytesOut(data, at, encoding, written));
       return written;
     },
   });
