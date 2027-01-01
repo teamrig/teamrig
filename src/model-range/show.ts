@@ -82,13 +82,35 @@ function bandText(answer: BandAnswer, showModel: boolean): string {
   return `${modelText}effort ${effort.lowest}..${effort.highest} (usual ${effort.usual}); ${fromText(answer)}`;
 }
 
-/** Each session's work band, then each other kind of work whose band differs from it. */
-export function policyLines(input: PolicyShowInput): readonly string[] {
+/** Reads the band at each area and kind under the stored rules; the model ends are checked only where the AI CLI's ladder places its lead. */
+function bandReaderOf(input: PolicyShowInput): (area: string, kind: WorkKind) => BandAnswer {
   const rules = rangeRulesOf(input.team, input.teamRules, input.userRules);
   const { band, checked } = fallbackBandOf(input.models);
   const ladder = checked ? input.models?.ladder : undefined;
+  return (area, kind) => resolveBand(rules, { project: input.team, area, kind }, band, ladder);
+}
+
+/**
+ * The first session and kind of work whose band `after` refuses and `before` did not, with why; undefined when a change
+ * of the rules breaks no band. A band refused already is left out, so a clash elsewhere never blocks the edit mending it.
+ */
+export function newlyRefusedBand(before: PolicyShowInput, after: PolicyShowInput): string | undefined {
+  const was = bandReaderOf(before);
+  const is = bandReaderOf(after);
+  for (const area of after.sessions) {
+    for (const kind of WORK_KINDS) {
+      const answer = is(area, kind);
+      if (!answer.ok && was(area, kind).ok) return `${area}, ${kind} work: ${answer.problem}`;
+    }
+  }
+  return undefined;
+}
+
+/** Each session's work band, then each other kind of work whose band differs from it. */
+export function policyLines(input: PolicyShowInput): readonly string[] {
+  const bandAt = bandReaderOf(input);
   const showModel = input.models !== undefined;
-  const textAt = (area: string, kind: WorkKind): string => bandText(resolveBand(rules, { project: input.team, area, kind }, band, ladder), showModel);
+  const textAt = (area: string, kind: WorkKind): string => bandText(bandAt(area, kind), showModel);
   const head = `POLICY team ${input.team}: ${input.teamRules.length} team rule(s), ${input.userRules.length} of your own${showModel ? '' : '; this AI CLI has no models teamrig knows, so only effort is bounded'}`;
   return [
     head,

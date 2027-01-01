@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { HostModels } from '../ports/host/index.ts';
 import { LADDER, UNPLACED, band } from '../testing/fake-model-ladder.ts';
 import type { PolicyRule } from '../config/types.ts';
-import { fallbackBandOf, policyLines, rangeRulesOf, UNKNOWN_MODEL, type PolicyShowInput } from './show.ts';
+import { fallbackBandOf, newlyRefusedBand, policyLines, rangeRulesOf, UNKNOWN_MODEL, type PolicyShowInput } from './show.ts';
 
 const LEAD = { model: 'large-alias', effort: 'xhigh' } as const;
 
@@ -112,5 +112,40 @@ describe('policyLines', () => {
       `${HEAD}; this AI CLI has no models teamrig knows, so only effort is bounded`,
       "alpha: effort medium..max (usual medium); every end from teamrig's default",
     ]);
+  });
+});
+
+describe('newlyRefusedBand', () => {
+  const input = (teamRules: readonly PolicyRule[], userRules: readonly PolicyRule[] = [], models: HostModels | undefined = modelsOf()): PolicyShowInput => ({
+    team: 'shop',
+    sessions: ['alpha', 'beta'],
+    teamRules,
+    userRules,
+    models,
+  });
+  const CROSSED: PolicyRule = { area: 'beta', kind: 'lookup', effort: { highest: 'low' } };
+
+  it('passes a change that leaves every band whole', () => {
+    assert.equal(newlyRefusedBand(input([]), input([{ effort: { highest: 'xhigh' } }])), undefined);
+  });
+
+  it('names the session, the kind of work and the clash of a band the change leaves empty', () => {
+    assert.match(newlyRefusedBand(input([]), input([CROSSED])) ?? '', /^beta, lookup work: the effort range is empty: /);
+  });
+
+  it("sees a clash of a person's own rule with a narrower one of the team", () => {
+    const team: readonly PolicyRule[] = [{ area: 'alpha', effort: { usual: 'high' } }];
+    assert.match(newlyRefusedBand(input(team), input(team, [{ effort: { highest: 'medium' } }])) ?? '', /^alpha, work work: the effort range is empty: /);
+  });
+
+  it('lets an edit through past a band that was refused already, and still names one it breaks', () => {
+    assert.equal(newlyRefusedBand(input([CROSSED]), input([CROSSED, { area: 'alpha', effort: { usual: 'high' } }])), undefined);
+    assert.match(newlyRefusedBand(input([CROSSED]), input([CROSSED, { area: 'alpha', effort: { highest: 'low' } }])) ?? '', /^alpha, /);
+  });
+
+  it('checks the model ends only on an AI CLI whose ladder places its lead', () => {
+    const rules: readonly PolicyRule[] = [{ model: { lowest: 'top' } }];
+    assert.match(newlyRefusedBand(input([]), input(rules)) ?? '', /the model range is empty/);
+    assert.equal(newlyRefusedBand(input([], [], modelsOf(LEAD, false)), input(rules, [], modelsOf(LEAD, false))), undefined);
   });
 });
