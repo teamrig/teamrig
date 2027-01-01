@@ -4,7 +4,6 @@ import { readHeldText, type HeldTextRead } from '../../issues/held-text.ts';
 import { targetText } from '../../issues/host.ts';
 import { heldTextHash } from '../../outside-text/hash.ts';
 import type { ProofState } from '../../owner-proof/state.ts';
-import { refuseUnlessPerson } from '../agent-run.ts';
 import type { ParsedArgs } from '../args.ts';
 import { proveOwnerAct, proveRefusalText, recordOwnerAct, teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -17,17 +16,16 @@ import { hostsAfter, repoKindOf } from './team-repo.ts';
  * `issue clear <owner/name#n> [--comment <n>]` (T7895): the person reads one held text of a thread whole, with its flags,
  * and their owner key signs it free for every session: the comment `--comment` numbers as `issue show --comments` does,
  * or else a pull request's title and body. The signature is over the very text just shown, so an edit holds it again,
- * and it goes to the team's owner-act log, which `issue show` reads. Refused in any run but the person's own, as the
- * held text is what the sessions are kept from, and while no key is enrolled, when the accept label clears instead.
+ * and it goes to the team's owner-act log, which `issue show` reads. It prints what the sessions are kept from, so it
+ * is a person writer, refused before it loads where an agent runs it (src/core/settings-writers.ts), and refused here
+ * off a terminal, as a script may clear the host's mark but rarely holds one; no boundary against a process running as
+ * the owner. Refused too while no key is enrolled, when the accept label clears instead.
  * A text that holds nothing back and one signed already ask no gesture. Exit 1 when the text could not be read.
  */
 export async function issueClear(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
-  refuseUnlessPerson(
-    runtime,
-    `${KIT_NAME} issue clear`,
-    (mark) =>
-      `${KIT_NAME} issue clear prints a held text whole for the owner to judge, so it is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner runs it in their own terminal`,
-  );
+  if (!runtime.interactive) {
+    throw new RefusedError(`${KIT_NAME} issue clear prints a held text for the owner alone, so it runs only typed at a terminal: its input and output must both be one, not a pipe, a file or a script's`);
+  }
   const target = targetOf(args);
   const comment = commentOf(args.flags.get('comment'));
   const team = await openTeam(runtime, 'read');

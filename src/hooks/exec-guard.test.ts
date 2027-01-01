@@ -555,6 +555,12 @@ describe('execGuardReply', () => {
       [bash('$T key add acme'), 'key add'],
       [bash('./renamed key add acme'), 'key add'],
       [bash('teamrig key "$WHAT" acme'), 'key'],
+      // T7895: the command prints the held text, so a line that clears the host's mark must not reach it.
+      [bash('teamrig issue clear acme/web#7 --comment 1'), 'issue clear'],
+      [powershell('teamrig issue clear acme/web#7'), 'issue clear'],
+      [bash(`node ${INSTALL}/dist/cli/main.js issue clear acme/web#7`), 'issue clear'],
+      [bash('$T issue clear acme/web#7'), 'issue clear'],
+      [bash('teamrig issue "$WHAT" acme/web#7'), 'issue'],
     ] as const) {
       const found = await verdict(payload, quiet);
       assert.equal(found?.decision, 'deny', JSON.stringify(payload));
@@ -588,6 +594,8 @@ describe('execGuardReply', () => {
       'teamrig key check acme',
       './other ssh-key add k.pub',
       'echo "teamrig key add acme"',
+      'teamrig issue show acme/web#7 --comments',
+      'echo "teamrig issue clear acme/web#7"',
     ]) {
       assert.equal(await verdict(bash(line), quiet), undefined, line);
     }

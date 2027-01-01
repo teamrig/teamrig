@@ -103,14 +103,16 @@ interface PersonWriter {
 
 /**
  * The commands that write on every run, with no preview: saving or removing a key in the host's credential store
- * (`key add`, `key remove`). Their own check, a terminal on both ends, passes a session that fakes one with a pty
+ * (`key add`, `key remove`), and signing a held outside text free, which prints the text the sessions are kept from
+ * (`issue clear`, T7895). Their own check, a terminal on both ends, passes a session that fakes one with a pty
  * wrapper (security T5226 N-b), but the host's mark is still set there: so, like a settings writer's write, they are
  * refused where an agent's host runs them and on a host that tells no such run from the person's, and the exec guard
- * refuses a tool call that runs one (T5234). They read the key from the person's own typing, so `/teamrig`, which the
- * mod runs with no terminal, cannot run them either: the person's own terminal is their one route. Keyed by group.
+ * refuses a tool call that runs one (T5234). They need the person at a terminal, so `/teamrig`, which the mod runs
+ * with none, cannot run them either: the person's own terminal is their one route. Keyed by group.
  */
 export const PERSON_WRITERS: ReadonlyMap<string, PersonWriter> = new Map([
   ['key', { actions: new Set(['add', 'remove']), effect: "saves or removes a key in the host's credential store, a person's own act" }],
+  ['issue', { actions: new Set(['clear']), effect: "prints a held outside text whole and signs it free with the owner's key, a person's own act" }],
 ]);
 
 /** True when the command (its words joined, `key add`) is a person writer. */

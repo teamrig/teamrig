@@ -24,7 +24,7 @@ async function keyedTeam(world: OwnerProofWorld, extra: JsonRecord = {}): Promis
   if (enrolled.kind !== 'enrolled') throw new Error(`not enrolled: ${enrolled.kind}`);
   world.prompts.length = 0;
   const kit = new CliHarness({ ...GITHUB_TEAM, owner: { proof: { adapter: 'windows-hello', ttlSeconds: 300, pins: [{ ...enrolled.key }] } }, ...extra });
-  return { kit, person: { env: {}, ownerProof: (id) => (id === 'windows-hello' ? adapter : NO_OWNER_PROOF) } };
+  return { kit, person: { env: {}, interactive: true, ownerProof: (id) => (id === 'windows-hello' ? adapter : NO_OWNER_PROOF) } };
 }
 
 function printed({ stdout, stderr }: CliResult): string {
@@ -80,6 +80,16 @@ describe('teamrig issue clear (T7895)', () => {
     assert.deepEqual([gh.ran, world.prompts], [[], []]);
   });
 
+  it("is refused off a terminal before any read, as a script that cleared the host's mark runs there", async () => {
+    const world = ownerProofWorld();
+    const { kit, person } = await keyedTeam(world);
+    const gh = threadOf(OFFER);
+    const piped = refusal(await kit.run(CLEAR, { ...person, interactive: false, gh }));
+    assert.match(piped, /runs only typed at a terminal/u);
+    assert.ok(!piped.includes(OFFER), piped);
+    assert.deepEqual([gh.ran, world.prompts], [[], []]);
+  });
+
   it('keeps the text held when the gesture is declined or the proof is turned down', async () => {
     const world = ownerProofWorld();
     const { kit, person } = await keyedTeam(world);
@@ -94,7 +104,7 @@ describe('teamrig issue clear (T7895)', () => {
 
   it('names the accept label while no owner key is enrolled, and refuses a team that holds no text', async () => {
     const gh = threadOf(OFFER);
-    assert.match(refusal(await new CliHarness(GITHUB_TEAM).run(CLEAR, { env: {}, gh })), /no owner key is enrolled, .* putting the "teamrig" label on the thread/u);
+    assert.match(refusal(await new CliHarness(GITHUB_TEAM).run(CLEAR, { env: {}, interactive: true, gh })), /no owner key is enrolled, .* putting the "teamrig" label on the thread/u);
     const { kit, person } = await keyedTeam(ownerProofWorld(), { outsideText: { hold: false } });
     assert.match(refusal(await kit.run(CLEAR, { ...person, gh })), /outsideText\.hold is off/u);
     assert.deepEqual(gh.ran, []);

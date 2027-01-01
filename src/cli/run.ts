@@ -385,7 +385,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'issue similar': { effect: 'read', flags: [], load: async () => (await issueCommands()).issueSimilar },
   'issue search': { effect: 'read', flags: ['session', 'repo', 'state', 'kind'], load: async () => (await issueCommands()).issueSearch },
   'issue show': { effect: 'read', flags: ['session'], switches: ['comments'], load: async () => (await issueCommands()).issueShow },
-  'issue clear': { effect: 'write', flags: ['comment'], load: async () => (await issueClearCommand()).issueClear },
+  'issue clear': { effect: 'internal', flags: ['comment'], load: async () => (await issueClearCommand()).issueClear },
   'issue open': { effect: 'write', flags: ['session', 'repo', 'title', 'body-file', 'label'], load: async () => (await issueCommands()).issueOpen },
   'issue assign': { effect: 'write', flags: ['session', 'add', 'remove'], load: async () => (await issueCommands()).issueAssign },
   'issue intake': { effect: 'write', flags: ['session', 'priority', 'due', 'goals'], load: async () => (await issueIntakeCommands()).issueIntake },
@@ -1995,8 +1995,8 @@ export const COMMAND_HELP = new CommandHelp(USAGE, Object.keys(COMMANDS));
 
 /**
  * Refuses a settings writer's write unless the person runs it (src/core/settings-writers.ts): an agent's run by its
- * host's mark, and any run on a host that tells none from the person's. Its preview runs. A person writer (`key add`),
- * which has no preview, is refused the same way on every run (T5234).
+ * host's mark, and any run on a host that tells none from the person's. Its preview runs. A person writer (`key add`,
+ * `issue clear`), which has no preview, is refused the same way on every run (T5234).
  */
 function refuseSettingsWrite(command: string, switches: ReadonlySet<string>, runtime: CliRuntime): void {
   if (switches.has(WRITE_SWITCH) && isSettingsWriter(command)) {
