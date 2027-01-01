@@ -2677,7 +2677,7 @@ describe('HostLock under the CPU ceiling (T8427)', () => {
     const light = await lightOf(lock, 900, REQUEST);
     host.busy(97);
     const back = await lock.takeBack(light.id, 0, 30_000, () => undefined);
-    assert.equal(back.kind, 'taken');
+    assert.deepEqual([back.kind, back.kind === 'taken' ? back.fit : undefined], ['taken', { workers: 1, stretch: 3 }]);
   });
 
   it('names what just started when that is what keeps the next step out', () => {
