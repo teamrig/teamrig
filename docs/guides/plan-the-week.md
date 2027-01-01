@@ -112,6 +112,10 @@ Week: 31.0% used at 12:00 IDT (status line); the pace line is at 28.6%: 2.4 poin
   only blocker-priority tasks run, wake a session or start a helper, so the last `budget.reservePct` stays for
   incidents. A p0 waits for the reset unless you raise it to `blocker`. A status line's whole percent counts as its
   top (99% as 99.99%) unless the meter log is finer, so the stop comes early, never late.
+- With `budget.paceHold` set, the week is held earlier: once its use on the provider's meter is `startPts` points above
+  the pace line, every session, the lead too, runs only p0 and blocker work until the use is within `endPts` points of
+  the line (0 by default: until the line catches up). It is off by default, a rush lifts it, and `teamrig budget`
+  shows it while it holds.
 - A leader moves budget for a day: `teamrig budget lift` gives one session, or a sub-lead's group, a part of its
   parent's daily budget until a stop % (at most `budget.lift.maxStopPct`, 99.3), the end of the day or `--until`;
   the lead also tops up a session of a team under its own, `<team>/<session>`, from its own team's daily budget.

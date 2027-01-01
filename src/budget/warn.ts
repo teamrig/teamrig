@@ -267,7 +267,7 @@ function weekStopModelLine(facts: BudgetFacts, stop: WeekStop): string {
 }
 
 /** Why the pace hold holds: how far the week runs ahead of its pace line, and when that ends. */
-function paceHoldClause(hold: PaceHold): string {
+export function paceHoldClause(hold: PaceHold): string {
   const until = hold.endPts === 0 ? 'until the line catches up' : `until the use is within ${hold.endPts} points of the line`;
   return `the week runs ahead of its pace line: ${formatPct(hold.usedPct)} used, ${hold.gapPts.toFixed(1)} points above the line, and budget.paceHold holds from ${hold.startPts} points on, so ${until} only p0 and blocker work runs, in every session`;
 }

@@ -50,6 +50,7 @@ const WEEK: WeekReading = {
   calibration: NOTHING_LEARNED,
   covered: true,
   pace: { window: WINDOW, linePct: 20.853, gapPts: 36.147, state: 'ahead' },
+  paceHold: undefined,
   allowancePct: 10.25,
   plannedPct: (99.5 * 24) / 167,
   todayFrom: Date.parse('2026-10-15T00:00:00Z'),
@@ -73,6 +74,7 @@ const UNKNOWN: WeekReading = {
   calibration: NOTHING_LEARNED,
   covered: false,
   pace: undefined,
+  paceHold: undefined,
   allowancePct: undefined,
   plannedPct: undefined,
   todayFrom: Date.parse('2026-10-15T00:00:00Z'),
@@ -118,7 +120,7 @@ function inBurst(id: string, w: number): SessionToday {
 const SESSIONS: readonly SessionToday[] = [session('lead', 7_500_000, 310), session('alpha', 30_000_000, 1_000), session('bravo', 0, 0, 2, LIFT)];
 const OUTSIDE: OutsideToday = { w: 1_200_000, calls: 40, sessions: 2, top: [{ title: 'release checks', w: 1_100_000 }, { title: 'Docs', w: 100_000 }], places: [] };
 const NOBODY_OUTSIDE: OutsideToday = { w: 0, calls: 0, sessions: 0, top: [], places: [] };
-const REPORT: TodayReport = { week: WEEK, fiveHour: undefined, teamPct: WEEK.allowancePct, sessions: SESSIONS, groups: [], classes: undefined, peers: [], outside: OUTSIDE, behind: [], all: false, zone: TimeZone.UTC, overAction: 'ask-lead' };
+const REPORT: TodayReport = { week: WEEK, fiveHour: undefined, teamPct: WEEK.allowancePct, sessions: SESSIONS, groups: [], classes: undefined, peers: [], outside: OUTSIDE, behind: [], all: false, zone: TimeZone.UTC, overAction: 'ask-lead', paceHold: undefined };
 /** At WEEK's 7.5M W per percent: Roadmap 2% today and 10% of the week, Improvements past its 15%, a class the config dropped, and the rest. */
 const CLASSES: readonly ClassRow[] = [
   { name: 'Roadmap', todayW: 15_000_000, weekW: 75_000_000, allocationPct: 60 },
@@ -143,6 +145,18 @@ describe('todayLines', () => {
       todayLines({ ...REPORT, zone: JERUSALEM })[0],
       'Week: 57.0% used at 14:00 IDT (status line); the pace line is at 20.9%: 36.1 points ahead. Resets Wed 10-21 04:00 IDT.',
     );
+  });
+
+  it('prints the pace hold right under the week while it holds, and that a set one holds nothing with no meter reading (T8400)', () => {
+    const paceHold = { startPts: 10, endPts: 0 };
+    const held = { ...WEEK, paceHold: { usedPct: 57, gapPts: 36.147, ...paceHold } };
+    assert.equal(
+      todayLines({ ...REPORT, paceHold, week: held })[1],
+      'Pace hold: the week runs ahead of its pace line: 57.0% used, 36.1 points above the line, and budget.paceHold holds from 10 points on, so until the line catches up only p0 and blocker work runs, in every session.',
+    );
+    assert.match(todayLines({ ...REPORT, paceHold, week: UNKNOWN })[1] ?? '', /^Pace hold: budget\.paceHold holds nothing now: it reads only the provider's own meter/);
+    assert.ok(!todayLines({ ...REPORT, paceHold }).some((line) => line.startsWith('Pace hold')), 'set, read and not holding');
+    assert.ok(!todayLines({ ...REPORT, week: UNKNOWN }).some((line) => line.startsWith('Pace hold')), 'not set');
   });
 
   it('prints the five-hour window right under the week, and no line on a plan without one', () => {
