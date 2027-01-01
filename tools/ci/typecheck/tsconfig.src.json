@@ -1,0 +1,13 @@
+{
+  "//": "The source without its specs, checked once: its declarations, written to .tmp/typecheck, are what the other projects here check against, so none of them loads the source again (tools/ci/typecheck.ts).",
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": false,
+    "emitDeclarationOnly": true,
+    "rootDir": "../../..",
+    "outDir": "../../../.tmp/typecheck"
+  },
+  "include": ["../../../src"],
+  "exclude": ["../../../src/**/*.test.ts"]
+}

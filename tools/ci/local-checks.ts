@@ -48,13 +48,13 @@ export function prePushChecks(base: string): readonly LocalCheck[] {
 }
 
 /**
- * `npm run typecheck`: the source, then the plugin's mod (its hooks and state contract) under the same strict flags,
- * each its own step so the check lists stay CI's (#664). Then the casts check (T7189): a cast, a non-null assertion
+ * `npm run typecheck`: the source, the tools and the specs, a tsc run each (typecheck.ts), then the plugin's mod (its
+ * hooks and state contract) under the same strict flags, each its own step so the check lists stay CI's (#664). Then the casts check (T7189): a cast, a non-null assertion
  * or `any` passes the typecheck by turning it off. A short proof leaves all three to CI, which runs the typecheck and
  * the casts check's own spec over this repo (T8077).
  */
 const TYPECHECKS: readonly LocalCheck[] = [
-  { name: 'typecheck', argv: ['node', TSC, '-p', 'tsconfig.json'] },
+  { name: 'typecheck', argv: ['node', 'tools/ci/typecheck-cli.ts'] },
   { name: 'typecheck: mod', argv: ['node', TSC, '-p', 'tsconfig.mod.json'] },
   { name: 'casts', argv: ['node', 'tools/ci/casts-cli.ts'] },
 ];
