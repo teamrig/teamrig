@@ -14,7 +14,8 @@ import type { TeamPaths } from '../core/home.ts';
 import { PlainLogFile } from '../core/log-file.ts';
 import { indexMarks } from '../inbox/marks.ts';
 import { JsonlMarkLog } from '../inbox/store.ts';
-import { hostIdOf, loginFolderOf } from './host.ts';
+import { isUnsupported } from '../ports/host/index.ts';
+import { hostIdOf, hostPortsById, loginFolderOf, sessionVariablesOf } from './host.ts';
 import type { CliRuntime } from './runtime.ts';
 import { askSourcesIn } from './tree-asks.ts';
 import { loadTree, type KitTree } from './tree.ts';
@@ -38,17 +39,43 @@ export interface KitHomeUsage extends KitHomeAccounts {
 }
 
 /**
+ * Whether this run is on its session's own login: a hook, which names its AI CLI, or a run that a session's identity
+ * variable says it belongs to. An agent's marks alone do not count: a parked queue step keeps them and runs on no login.
+ */
+function runsOnSessionLogin(runtime: CliRuntime): boolean {
+  return runtime.hostId !== undefined || sessionVariablesOf(runtime).identity.some((name) => (runtime.env[name] ?? '') !== '');
+}
+
+/** Whether `folder` is the own folder of a shipped AI CLI other than this run's: a team on several records whichever started last. */
+function isOtherHostHome(runtime: CliRuntime, folder: string): boolean {
+  const running = hostIdOf(runtime);
+  return Object.keys(runtime.shippedHosts).some((id) => {
+    const paths = id === running ? undefined : hostPortsById(runtime, id)?.paths;
+    return paths !== undefined && !isUnsupported(paths) && paths.home(runtime.userHome) === folder;
+  });
+}
+
+/**
+ * The folder of the login the asking team is on: inside a session the one the run is on (`loginFolderOf`). A plain
+ * terminal, the idle pass or a queue step carries no login of the team, only the default one's folder, so there it is the
+ * folder `recorded` at the team's last start, unless none is or it is another AI CLI's (`isOtherHostHome`).
+ */
+function askerLoginFolder(runtime: CliRuntime, recorded: string | undefined): string {
+  return recorded === undefined || runsOnSessionLogin(runtime) || isOtherHostHome(runtime, recorded) ? loginFolderOf(runtime) : recorded;
+}
+
+/**
  * The asking team's Claude account and each team's of the kit home (`accountsOf`), read-only: each team's from its config
- * and the config dir its sessions last started in (budget/config-dir.ts), the asking team's from the one this process
- * runs in (`loginFolderOf`), so two logins with no `budget.account` read as two accounts, and teams on one login as one. With them the usage pools
- * it may count, from the same facts.
+ * and the config dir its sessions last started in (budget/config-dir.ts), the asking team's from the login it is on
+ * (`askerLoginFolder`), so two logins with no `budget.account` read as two accounts, and teams on one login as one.
+ * With them the usage pools it may count, from the same facts.
  */
 export async function kitHomeAccountsOf(runtime: CliRuntime, teams: KitTree['teams'], asker: AccountAsker): Promise<KitHomeUsage> {
   const facts = new Map<string, TeamAccountFacts>();
   for (const [team, { kit, config }] of teams) {
     facts.set(team, { account: config.budget.account, configDir: await readConfigDir(runtime.files, kit.paths.configDirRecord) });
   }
-  const loginFolder = loginFolderOf(runtime);
+  const loginFolder = askerLoginFolder(runtime, facts.get(asker.team)?.configDir);
   const { account, accounts } = accountsOf({ team: asker.team, account: asker.budget.account }, facts, loginFolder);
   const poolTeams = new Map<string, PoolTeam>();
   for (const [team, { kit, config }] of teams) {

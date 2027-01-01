@@ -24,8 +24,9 @@ import { contextPathOf, isContextFresh, parseContext } from '../statusline/conte
 import { APP, CliHarness, CONFIG_PATH, EVENTS_PATH, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { bareHost } from '../testing/bare-host.ts';
-import { NO_PATHS_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
+import { NO_PATHS_HOST, SHIPPED_HOST, shippedHost, unknownPlacesPaths } from '../testing/host.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
+import type { HostSource } from '../composition/host-ports.ts';
 import { HARNESS_POOL } from '../testing/login-pool.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { shippedStatusSource } from '../testing/shipped-status-line.ts';
@@ -345,6 +346,26 @@ describe('teamrig budget', () => {
       const { run } = await twoLogins({ budget: { account: 'work' } });
       assert.deepEqual(headOf(ok(await run(['budget'], AS_WEB))), ['Week: 80.0% used', 'Five-hour window: 70.0% used']);
       assert.deepEqual(headOf(ok(await run(['budget']))), ['Week: 30.0% used', 'Five-hour window: 10.0% used']);
+    });
+
+    it("reads the login the team last started on from a terminal outside any session, which has the default login's folder", async () => {
+      const { run } = await twoLogins();
+      assert.deepEqual(headOf(ok(await run(['budget'], { env: { TEAMRIG_TEAM: 'web' } }))), ['Week: 80.0% used', 'Five-hour window: 70.0% used']);
+    });
+
+    it('reads the login the run is on inside a session, or with its AI CLI named, whatever the team last started on', async () => {
+      const { run } = await twoLogins();
+      const inSession: RunOptions = { env: { TEAMRIG_TEAM: 'web', CLAUDE_CODE_SESSION_ID: BRAVO_TAB } };
+      assert.deepEqual(headOf(ok(await run(['budget'], inSession))), ['Week: 30.0% used', 'Five-hour window: 10.0% used']);
+      assert.deepEqual(headOf(ok(await run(['budget', '--host', DEFAULT_HOST], { env: { TEAMRIG_TEAM: 'web' } }))), ['Week: 30.0% used', 'Five-hour window: 10.0% used']);
+    });
+
+    it("passes over a recorded folder of another AI CLI, whose login is none of this one's", async () => {
+      const { kit, run } = await twoLogins();
+      await recordConfigDir(kit.files, join(teamHomeOf('web'), 'state', 'usage', 'claude-config-dir.json'), join(USER_HOME, '.other-cli'));
+      const otherCli: HostSource = (given) => ({ ...SHIPPED_HOST(given), paths: { ...unknownPlacesPaths(), home: (userHome) => join(userHome, '.other-cli') } });
+      const shippedHosts = { [DEFAULT_HOST]: shippedHost(SHIPPED_HOST), 'other-cli': shippedHost(otherCli) };
+      assert.deepEqual(headOf(ok(await run(['budget'], { ...AS_WEB, shippedHosts }))), ['Week: 80.0% used', 'Five-hour window: 70.0% used']);
     });
   });
 
