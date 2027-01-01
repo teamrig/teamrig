@@ -255,7 +255,9 @@ export async function runIdlePass(runtime: CliRuntime, kit: Kit, config: KitConf
         warnEach(runtime, await pagePromptHolds(runtime, kit, new SecretScanner(config.register.secretPatterns), now));
         warnEach(runtime, await tellFullHost(runtime, kit, config, now));
         // Whoever starts something releases held wakes too; a quiet host may start nothing else for a long time.
-        await heldWakesOf(runtime, hostLockOf(config.delivery.queue, kit.paths), config).release();
+        await heldWakesOf(runtime, hostLockOf(config.delivery.queue, kit.paths), config)
+          .release()
+          .catch((error: unknown) => runtime.out.stderr(`WARN the wakes held for the host's CPU were not released: ${errorMessage(error)}`));
         // The mod of a Claude Code tab checks only its own session; one of a host with no such mod is woken from here.
         (await wakeHostedSessions(runtime, kit, config, roster, roster.ids)).forEach((problem) => runtime.out.stderr(problem));
       }
