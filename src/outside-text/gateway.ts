@@ -7,6 +7,7 @@ import { readOutput } from './command-output.ts';
 import type { Flag, OutputForm, Screen, Screened, ScreenContext, Screens } from './flags.ts';
 import { openOutsideText, outsideText, type OutsideText } from './outside-text.ts';
 import { drawnLines, plainText } from './unseen.ts';
+import { offersSomething, withheldLines } from './withheld.ts';
 
 /**
  * The one place an outside text is opened, but for its hash (`hash.ts`). A caller that shows or keeps a text takes it
@@ -29,6 +30,17 @@ export function outsideReader(screen: Screen): OutsideReader {
   return (text, context) => {
     const raw = openOutsideText(text);
     return { ...screen(raw, context), stored: plainText(raw) };
+  };
+}
+
+/** Reads a held text for a session that judges it: its lines, without those that offer something (withheld.ts). */
+export type WithheldReader = (text: OutsideText, context: ScreenContext) => readonly string[];
+
+export function withheldReader(screen: Screen): WithheldReader {
+  return (text, context) => {
+    const raw = openOutsideText(text);
+    const names = screen(raw, context).flags.flatMap((flag) => flag.names.map(openOutsideText));
+    return withheldLines(raw, names, (part) => offersSomething(screen(part, context).flags));
   };
 }
 
