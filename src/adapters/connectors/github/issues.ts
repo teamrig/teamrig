@@ -432,7 +432,7 @@ function countOf(connection: JsonRecord | undefined): number {
 }
 
 /** A label event of the timeline, or nothing when the item is another kind or lacks its label or time. */
-function labelEventOf(event: JsonRecord): LabelEvent[] {
+export function labelEventOf(event: JsonRecord): LabelEvent[] {
   const label = recordField(event, 'label');
   const name = label === undefined ? undefined : stringField(label, 'name');
   const at = timeField(event, 'createdAt');
@@ -454,7 +454,7 @@ export function postOf(post: JsonRecord, timeKey: 'createdAt' | 'submittedAt'): 
 }
 
 /** The time of the newest change of title among the timeline events. */
-function latestRename(events: readonly JsonRecord[]): string | undefined {
+export function latestRename(events: readonly JsonRecord[]): string | undefined {
   const times = events.filter((event) => event['__typename'] === 'RenamedTitleEvent').flatMap((event) => timeField(event, 'createdAt') ?? []);
   return times.reduce<string | undefined>((latest, at) => (latest === undefined || Date.parse(at) > Date.parse(latest) ? at : latest), undefined);
 }
@@ -485,7 +485,7 @@ export function nodesOf(connection: unknown): JsonRecord[] {
 }
 
 /** The `key` of each node of a connection, such as each label's name; anything else is left out. */
-function namesOf(connection: unknown, key: string): string[] {
+export function namesOf(connection: unknown, key: string): string[] {
   return nodesOf(connection).flatMap((item) => {
     const name = stringField(item, key);
     return name === undefined ? [] : [name];

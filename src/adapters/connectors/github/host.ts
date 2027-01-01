@@ -45,6 +45,7 @@ import {
   type HostSearch,
   type HostThread,
   type HostThreadComments,
+  type HostThreadHistory,
   type HostThreadRead,
   type HostUse,
   type HostViewer,
@@ -71,6 +72,7 @@ import {
   type PullStand,
   type RepoRenames,
   type SecretScanner,
+  type ThreadHistoryReads,
   type ThreadRead,
   type ThreadReads,
   type WatchMarks,
@@ -118,6 +120,7 @@ import {
   labelCreateArgs,
   labelFileReadArgs,
   subIssueAddArgs,
+  threadHistoryArgs,
   PULL_FILES_PAGE,
   WATCH_PATHS,
   watchProbeArgs,
@@ -142,6 +145,7 @@ import { listLinks } from './links.ts';
 import { githubPostMarks } from './post-marks.ts';
 import { readPosts } from './posts.ts';
 import { pullStandIn } from './pull-stand.ts';
+import { threadHistoryIn } from './thread-history.ts';
 import { transferThrough, type TransferWrite } from './transfer.ts';
 import { COMMIT_FILES_MAX, COMPARE_COMMITS_MAX, commitIn, compareIn } from './pull-work.ts';
 import { listPulls, PULL_LIMIT } from './pulls.ts';
@@ -636,6 +640,23 @@ export class GitHubIssueHost implements IssueHost {
     return got === undefined
       ? { kind: 'failed', reason: `gh printed no comment list for ${shown}` }
       : { kind: 'read', comments: got.comments, more: got.listed >= COMMENTS_PAGE };
+  }
+
+  /** Who labelled a thread and when its own text changed (tracker.accept-label), for a held text a label clears. */
+  readonly histories: ThreadHistoryReads = { threadHistory: (target) => this.threadHistory(target) };
+
+  /**
+   * Reads a thread's label history (thread-history.ts): read, missing when GitHub answers Not Found or null, else failed
+   * with gh's own line or when the answer is off its shape, so a text stays held on any answer but a whole one.
+   */
+  private async threadHistory(target: IssueTarget): Promise<HostThreadHistory> {
+    const shown = targetText(target);
+    const read = await this.read(target.repo, threadHistoryArgs(target), `who labelled ${shown}`);
+    if (read.kind !== 'found') {
+      return read;
+    }
+    const answer = threadHistoryIn(read.stdout);
+    return answer.kind === 'unreadable' ? { kind: 'failed', reason: `gh printed no label history for ${shown}` } : answer;
   }
 
   /** Its posts marked for the response clock (tracker.clocks): the team's by its logins or the tie to the repository. */

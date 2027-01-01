@@ -44,6 +44,7 @@ import {
   discussionCreateFields,
   isDiscussionCreate,
   isPullStandRead,
+  isThreadHistoryRead,
   isPullCompareRead,
   isCommitRead,
   isPullFilesRead,
@@ -1043,6 +1044,10 @@ export class FakeGh implements GhRunner {
       const repository = this.stands.get(`${repo}#${(request.args[9] ?? '').slice('number='.length)}`);
       return this.canned.get(repo) ?? (repository === undefined ? notVisible(repo) : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ data: { repository } }), stderr: '' });
     }
+    if (isThreadHistoryRead(request.args)) {
+      const repo = ghRepoOf(request.args);
+      return this.canned.get(repo) ?? this.threadHistoryAnswer(repo, Number((request.args[9] ?? '').slice('number='.length)));
+    }
     if (isPullCompareRead(request.args)) {
       const [, repo = '', range = ''] = /^repos\/([^/]+\/[^/]+)\/compare\/(.+)$/u.exec(request.args[1] ?? '') ?? [];
       return this.canned.get(repo) ?? restAnswer(this.compares.get(`${repo} ${range}`));
@@ -1225,6 +1230,22 @@ export class FakeGh implements GhRunner {
     return name === undefined
       ? { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' }
       : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ node_id: repoNodeId(name), full_name: name, private: false }), stderr: '' };
+  }
+
+  /**
+   * The answer to a thread's label history (gh.ts THREAD_HISTORY_QUERY): the held issue's or pull request's labels, last
+   * edit and timeline, none of each it was not given; null for a number the repository does not hold.
+   */
+  private threadHistoryAnswer(repo: string, number: number): GhResult {
+    const issues = this.issues.get(repo);
+    const pulls = this.pulls.get(repo);
+    if (issues === undefined && pulls === undefined) {
+      return notVisible(repo);
+    }
+    const held = [...(issues ?? []), ...(pulls ?? [])].find((thread) => thread['number'] === number);
+    const issueOrPullRequest =
+      held === undefined ? null : { labels: held['labels'] ?? { nodes: [] }, lastEditedAt: held['lastEditedAt'] ?? null, timelineItems: { nodes: nodesOf(held['timelineItems']).slice(-TIMELINE_EVENTS) } };
+    return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ data: { repository: { issueOrPullRequest } } }), stderr: '' };
   }
 
   /** The answer to an issue's move (gh.ts TRANSFER_MUTATION): its number there is its node id's number plus 100. */
