@@ -4,7 +4,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeGitHooks } from '../testing/fake-git-hooks.ts';
-import { lazyGitHooks, nodeRuntimeOf, type NodeEntry, type NodeProcessContext } from './node-main.ts';
+import { lazyGitHooks, nodeRuntimeOf, ownProcessContext, type NodeEntry, type NodeProcessContext } from './node-main.ts';
 
 const QUIET_ENTRY: NodeEntry = {
   out: { stdout: () => undefined, stderr: () => undefined },
@@ -57,6 +57,12 @@ describe('lazyGitHooks', () => {
   });
 });
 
+describe('ownProcessContext', () => {
+  it("lets a hook's own process do an act that happens only once", () => {
+    assert.equal(ownProcessContext().mayActOnce(), true);
+  });
+});
+
 describe('nodeRuntimeOf', () => {
   it("takes the caller's environment, folder, parent process and shim line from its context, the process's own pid kept", async () => {
     const folder = mkdtempSync(join(tmpdir(), 'teamrig-context-'));
@@ -67,11 +73,13 @@ describe('nodeRuntimeOf', () => {
         callerPid: 424242,
         parentPid: 434343,
         cmdShimLine: 'teamrig list',
+        mayActOnce: () => false,
       };
       const runtime = await nodeRuntimeOf(QUIET_ENTRY, context);
       assert.equal(runtime.env, context.env);
       assert.equal(runtime.cwd, folder);
       assert.equal(runtime.cmdShimLine, 'teamrig list');
+      assert.equal(runtime.mayActOnce, context.mayActOnce);
       assert.equal(runtime.sessionProcesses.parentPid, 434343);
       assert.equal(runtime.pid, process.pid);
       // A program the run starts with no environment or folder of its own takes the caller's, not this process's.

@@ -255,6 +255,12 @@ export interface CliRuntime {
   readonly ticketReads?: TicketReads | undefined;
   /** Told how long a guard may take to answer (limitGuardAnswer, hook-guard-load.ts); undefined outside the guard entry. */
   readonly guardLimit?: ((ms: number) => void) | undefined;
+  /**
+   * Asked right before an act that may happen only once for a hook call (a post, a held record, a run of a command).
+   * True in a hook's own process. In a resident teamrig's run (serve/hook-worker.ts) it is false and hands the whole run
+   * back to its caller, which runs the hook itself: the place leaves with no act, and nothing that acts comes before it.
+   */
+  readonly mayActOnce: () => boolean;
   /** All of stdin, for hooks, which Claude Code feeds one JSON object. */
   readStdin(): Promise<string>;
   /**

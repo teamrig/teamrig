@@ -15,11 +15,13 @@ function messageOf(cause: unknown): string {
 /**
  * One run on this thread: the CLI with the call's arguments, stdin, folder, caller's process and environment, never
  * the server's. Its lines are kept and sent whole, as the client prints them at once, each ending with a newline as
- * the process's stdio wrote it.
+ * the process's stdio wrote it. A run that reached an act that happens only once is handed back whatever it then
+ * printed, returned or threw: its caller runs the hook itself, and it alone acts.
  */
 async function answer(main: HookMain, run: HookThreadRun, platform: NodeJS.Platform): Promise<HookThreadMessage> {
   let stdout = '';
   let stderr = '';
+  let handedBack = false;
   const entry: NodeEntry = {
     out: {
       stdout: (line) => {
@@ -32,13 +34,24 @@ async function answer(main: HookMain, run: HookThreadRun, platform: NodeJS.Platf
     script: run.script,
     readStdin: () => Promise.resolve(run.stdin),
   };
-  const context: NodeProcessContext = { env: callerEnv(run.env, platform), cwd: run.cwd, callerPid: run.callerPid, parentPid: run.parentPid };
+  const context: NodeProcessContext = {
+    env: callerEnv(run.env, platform),
+    cwd: run.cwd,
+    callerPid: run.callerPid,
+    parentPid: run.parentPid,
+    mayActOnce: () => {
+      handedBack = true;
+      return false;
+    },
+  };
+  let message: HookThreadMessage;
   try {
     const exitCode = await main(run.argv, entry, context);
-    return { kind: 'answered', stdout, stderr, exitCode };
+    message = { kind: 'answered', stdout, stderr, exitCode };
   } catch (cause) {
-    return { kind: 'crashed', message: messageOf(cause) };
+    message = { kind: 'crashed', message: messageOf(cause) };
   }
+  return handedBack ? { kind: 'handed-back' } : message;
 }
 
 /**

@@ -106,6 +106,8 @@ export interface NodeProcessContext {
   readonly parentPid: number;
   /** The command line teamrig's cmd shim passed (cmd-shim.ts), the run's alone. */
   readonly cmdShimLine?: string;
+  /** Whether the run may do an act that happens only once (`CliRuntime.mayActOnce`): always, in the caller's own process. */
+  readonly mayActOnce: () => boolean;
 }
 
 /**
@@ -121,6 +123,7 @@ export function ownProcessContext(): NodeProcessContext {
     cwd: process.cwd(),
     callerPid: process.pid,
     parentPid: process.ppid,
+    mayActOnce: () => true,
     ...(cmdShimLine === undefined ? {} : { cmdShimLine }),
   };
 }
@@ -270,6 +273,7 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     ownerProof: deferred.ownerProof,
     cmdShimLine,
     guardLimit: entry.guardLimit,
+    mayActOnce: context.mayActOnce,
     readStdin: entry.readStdin,
     readLine: nodeLineReader(process.stdin),
     newId: randomUUID,
