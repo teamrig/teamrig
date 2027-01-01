@@ -7566,7 +7566,7 @@ Claude Code or Node.js, [the check](requirements.md#the-requirements-check)), `n
 session does not hold that role there), `name-two-teams`, `task-id-two-teams` (a task id two registers of the tree
 hold, from teams that numbered apart before they joined it: a bare id reads the first), `effort-env`, `model-env`, `settings-json`, `launch-model`, `launch-effort`,
 `allow-wide`, `quiet-ask`, `deny-missing`, `project-missing`, `shell-history`, `page-webhook`, `cli-path`,
-`kit-home-open`, `handover-long` (a session's handover past [refresh.handoverWarnBytes], which each fresh start reads whole: move its
+`kit-home-open`, `update-unread`, `handover-long` (a session's handover past [refresh.handoverWarnBytes], which each fresh start reads whole: move its
 how-tos to skills and its code maps to reference files it names).
 
 A `tree-parent` or `tree-role` finding of the session's own team also shows in each session start note, since what
@@ -7691,6 +7691,16 @@ alike.
 
 ```text
 WARN kit-home-open C:\Users\you\.teamrig can be read by more than your account (BUILTIN\Users), and it holds the register, the inboxes and teamrig serve's token: run icacls "C:\Users\you\.teamrig" /inheritance:r /grant:r "*S-1-5-21-1-2-3-1001:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" /remove:g "*S-1-5-32-545"
+```
+
+`update-unread` is an installed teamrig or teamrig-pane whose published version the last
+[update check](#teamrig-hook-update-check) could not read, so a newer one can be out while every tab stays quiet. It
+says when the check ran, why it read nothing (no answer from the repository, a marketplace that does not list the
+plugin, a branch that is gone, and so on) and what to do. Doctor reads the check's kept answer only, never the
+network; the finding goes once a later check reads the version. An AI CLI with no plugin store gets none.
+
+```text
+WARN update-unread teamrig 0.332.0 (marketplace kit): the update check of 01-20 08:30 read no published version, as git got no answer from its repository, so a newer one can be out unseen: check the network and that git can read the repository without asking for a login; a later check tries again
 ```
 
 ### teamrig ui
@@ -12783,7 +12793,8 @@ install first). The network is asked at most every 6 hours across the machine; e
 only a commit not seen before is fetched, one commit deep and without file contents but the two files read. A plugin
 whose entry names another repository is read from that repository through a bare repository of its own
 (`<kit home>/updates/<marketplace>.<plugin>.git`). A directory marketplace is read in place. git never asks for a login; a marketplace that cannot be asked keeps what was
-known. Stdin: ignored.
+known. Why a plugin's version was not read is kept beside the answer, and [teamrig doctor](#teamrig-doctor) tells it
+(`update-unread`). Stdin: ignored.
 
 Flags: none.
 
