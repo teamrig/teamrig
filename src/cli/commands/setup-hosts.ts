@@ -3,7 +3,7 @@ import { KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { kitAutoUpdateChosen, kitAutoUpdateText, readKitAutoUpdate } from '../../kit/kit-auto-update.ts';
 import { KIT_MARKETPLACE } from '../../kit/kit-marketplace.ts';
-import { readKitCurrent } from '../../kit/kit-versions.ts';
+import { readKitCurrentState } from '../../kit/kit-versions.ts';
 import { findProgram, type HostProgram } from '../../open/host-program.ts';
 import { isUnsupported, type HostPlugin, type HostPorts, type PluginInstall } from '../../ports/host/index.ts';
 import { applyUpdate, runSteps, type StepDeps } from '../../update/runner.ts';
@@ -198,8 +198,9 @@ async function pluginSetup(runtime: CliRuntime, name: string, ports: HostPorts, 
  * update; undefined when the host updates no marketplace by itself or its plugin came from another one. A choice a
  * person made is never changed: the host's own, on or off, nor kit auto-update turned off, which says they want no
  * release installed unasked (a malformed record reads as off, as everywhere), nor a version `teamrig kit use` pinned,
- * which says no newer release moves them. A marketplace of the same name that comes from another repository is left
- * alone too. The settings are read anew here, as the host's own install steps may have written them.
+ * which says no newer release moves them (records that disagree on the version in use may hide such a pin, so they
+ * leave it alone too). A marketplace of the same name that comes from another repository is left alone too. The
+ * settings are read anew here, as the host's own install steps may have written them.
  */
 export async function pluginAutoUpdate(runtime: CliRuntime, name: string, ports: HostPorts, write: boolean): Promise<HostOutcome | undefined> {
   const { plugin, paths } = ports;
@@ -217,9 +218,12 @@ export async function pluginAutoUpdate(runtime: CliRuntime, name: string, ports:
   if (kitChoice.kind !== 'on' && (await kitAutoUpdateChosen(runtime.files, kitHome))) {
     return said(`UNCHANGED ${name}: ${what} is left as it is, as kit auto-update is ${kitAutoUpdateText(kitChoice)}`);
   }
-  const current = await readKitCurrent(runtime.files, kitHome);
-  if (current?.pinned === true) {
-    return said(`UNCHANGED ${name}: ${what} is left as it is, as teamrig kit use pinned ${current.version} (teamrig kit use --latest clears the pin)`);
+  const state = await readKitCurrentState(runtime.files, kitHome);
+  if (state.kind === 'disagree') {
+    return said(`UNCHANGED ${name}: ${what} is left as it is, as the records naming the version in use disagree or one is missing (teamrig kit use <version> names one)`);
+  }
+  if (state.kind === 'current' && state.current.pinned) {
+    return said(`UNCHANGED ${name}: ${what} is left as it is, as teamrig kit use pinned ${state.current.version} (teamrig kit use --latest clears the pin)`);
   }
   const target = settingsTargetFor(runtime, paths);
   const preview = `PREVIEW nothing written (add --yes to write) ${name}: ${what} is turned on in ${target.settingsPath}`;
