@@ -254,7 +254,7 @@ What teamrig leaves free on the computer it runs on, whatever the team.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `cpuMaxPct` | integer (50 to 100) | `95` | While more than this % of the host's CPU time is used, whatever program uses it, no queued step starts, small, heavy or light: each waits in its line, the most urgent first, until the host has room for it. No idle session is woken either: its wake is held, the most urgent first, and decided again once there is room. Starts on one reading count by the cores they are expected to use, so an idle host takes several at once and a nearly full one takes one at a time. 100 turns this off. |
+| `cpuMaxPct` | integer (50 to 100) | `95` | While more than this % of the host's CPU time is used, whatever program uses it, no queued step starts, small, heavy or light: each waits in its line, the most urgent first, until the host has room for it. No idle session is woken either: its wake is held, the most urgent first, and decided again once there is room. No new tab opens but the lead's and one a person opens, and no helper is launched. Starts on one reading count by the cores they are expected to use, so an idle host takes several at once and a nearly full one takes one at a time. 100 turns this off. |
 
 ## `lock`
 
