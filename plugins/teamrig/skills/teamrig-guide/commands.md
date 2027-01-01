@@ -4564,7 +4564,8 @@ teamrig serve runs at http://127.0.0.1:52144/; Ctrl-C ends it
 ### teamrig view
 
 Reads a file in a place teamrig's guards keep a shell line from naming at all, since a line's writes cannot be told
-from its reads: teamrig's install in the kit home, a team's config and exec log, its copies of its pinned terminal
+from its reads: teamrig's install in the kit home, a team's config and exec log, its owner proof files (the owner-act
+log, the nonce ledger, the enrolment record), its copies of its pinned terminal
 hosts, and the pass records in a repository's `.git/local-ci` folder. A refusal that keeps your shell from one of
 them names `teamrig view <path>` and your AI CLI's own file tool, either of which reads it.
 

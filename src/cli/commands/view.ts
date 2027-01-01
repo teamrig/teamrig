@@ -117,8 +117,8 @@ async function fileTextOf(runtime: CliRuntime, real: string): Promise<{ readonly
 
 /**
  * `teamrig view <path> [--lines <first>-<last>] [--grep <pattern>]` (T7703): prints a file, or a folder's entry names,
- * in a place teamrig's guards keep a session's shell line from naming at all (the install, a team's config and exec
- * log, its terminal host copies, the pass records), as numbered lines, at most a page at a time, with secrets masked.
+ * in a place teamrig's guards keep a session's shell line from naming at all (the install, a team's config, exec log and
+ * owner proofs, its terminal host copies, the pass records), as numbered lines, at most a page at a time, with secrets masked.
  * The path is judged by where it really leads, so a link out of a place is refused like any path outside them; a
  * path in none of them is refused, as every AI CLI's own file tool reads it. A secret file, by its name as given or
  * where it leads, is refused as the secret guard refuses a host read of it, before any of it is read.
@@ -140,8 +140,8 @@ export async function view(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
   const place = await guardedPlaceOf(real, readEnvOf(runtime, guard, await installPlacesOf(runtime, guard)));
   if (place === undefined) {
     throw new RefusedError(
-      `teamrig view reads only the places teamrig's guards keep a shell line from naming (the install, a team's config ` +
-        `and exec log, its terminal host copies, the pass records), and ${real} is in none of them: read it with your ` +
+      `teamrig view reads only the places teamrig's guards keep a shell line from naming (the install, a team's config, ` +
+        `exec log and owner proofs, its terminal host copies, the pass records), and ${real} is in none of them: read it with your ` +
         "AI CLI's own file tool.",
     );
   }
