@@ -16,7 +16,6 @@ import {
   leftoversCommand,
   parseHeadPull,
   parseLog,
-  planSweep,
   pullsOfHead,
   readStates,
   realLeftoversDeps,
@@ -78,17 +77,44 @@ test('a branch named by a pattern names its task by the first part that starts t
   assert.equal(taskOf('feat/parser-t5-x'), null);
 });
 
-test('a merge sweeps the leftovers of its own task only, never the merged head or a branch with work', () => {
-  const states: BranchState[] = [
-    { branch: 't5-new', sha: A, ahead: 0 },
-    { branch: 't5-old', sha: A, ahead: 0 },
-    { branch: 'T5-older', sha: A, ahead: 0 },
-    { branch: 't5-wip', sha: A, ahead: 2 },
-    { branch: 't50-other', sha: A, ahead: 0 },
-    { branch: 'docs-fix', sha: A, ahead: 0 },
-  ];
-  assert.deepEqual(planSweep('t5-new', states), { remove: ['t5-old', 'T5-older'], leave: ['t50-other', 'docs-fix'] });
-  assert.deepEqual(planSweep('docs-x', states), { remove: [], leave: ['t5-new', 't5-old', 'T5-older', 't50-other', 'docs-fix'] });
+/** The git runs and the branches GitHub is asked about as `head` merges, with `others` branches of other tasks on origin. */
+function sweepCost(head: string, others: number): { readonly git: string[]; readonly asked: string[]; readonly err: string[] } {
+  const names = ['t5-old', 'T5-older', 't5-wip', 't50-other', 'docs-fix', ...Array.from({ length: others }, (_, index) => `t${1000 + index}-x`)];
+  const calls: string[] = [];
+  const asked: string[] = [];
+  const err: string[] = [];
+  const git: Git = (...args) => {
+    calls.push(args[0] === 'log' ? `log ${args.at(-1)?.split('...').at(-1)}` : args.filter(arg => !arg.startsWith('-')).join(' '));
+    if (args[0] === 'for-each-ref') return [`HEAD ${A}`, `main ${A}`, `${head} ${A}`, ...names.map(name => `${name} ${B}`)].join('\n');
+    return args[0] === 'log' && args.at(-1)?.endsWith('/t5-wip') === true ? `\0${C} ${A}\n\nsrc/a.ts` : '';
+  };
+  const pullsOf = (branch: string): HeadPull[] => {
+    asked.push(branch);
+    return [];
+  };
+  sweepAfterMerge({ repo: 'O/R', head, sha: A }, PROFILE, { git, pullsOf, out: () => {}, err: line => err.push(line) });
+  return { git: calls, asked, err };
+}
+
+test('a merge reads the branches of its own task only, at a cost that does not grow with the branches on origin (T8156)', () => {
+  const few = sweepCost('t5-new', 0);
+  assert.deepEqual(few, {
+    git: [
+      'ls-remote origin refs/heads/t5-new',
+      'fetch origin',
+      'for-each-ref refs/remotes/origin/',
+      ...['t5-old', 'T5-older', 't5-wip'].map(branch => `log refs/remotes/origin/${branch}`),
+      'push origin t5-old',
+      'push origin T5-older',
+    ],
+    asked: ['t5-wip'],
+    err: [],
+  });
+  assert.deepEqual(sweepCost('t5-new', 400), few);
+});
+
+test('a merged head named for no task reads no other branch (T8156)', () => {
+  assert.deepEqual(sweepCost('docs-x', 400), { git: ['ls-remote origin refs/heads/docs-x'], asked: [], err: [] });
 });
 
 test('lists leftovers first, then branches with work, then the counts', () => {
@@ -318,25 +344,24 @@ describe('against a real origin', () => {
     assert.ok(!readStates(gitIn(repo), 'main', REGENERATED).some(state => state.branch === 't9-done'));
   });
 
-  test('after t5-new merged, the sweep deletes t5-new, t5-old and the closed head t6-work on origin, and names t7-merge and t9-done', () => {
+  test('after t5-new merged, the sweep deletes t5-new, t5-old and the closed head t5-closed on origin, and leaves other tasks alone', () => {
+    repo.git('push', '-q', 'origin', 't6-work:refs/heads/t5-closed');
     const out: string[] = [];
     const err: string[] = [];
     const asked: string[] = [];
     const pullsOf = (branch: string): HeadPull[] => {
       asked.push(branch);
-      return closedPulls(branch);
+      return branch === 't5-closed' ? [pull(8, { headSha: shaOf('t6-work') })] : closedPulls(branch);
     };
     sweepAfterMerge({ repo: 'O/R', head: 't5-new', sha: shaOf('t5-new') }, PROFILE, { git: gitIn(repo), pullsOf, out: line => out.push(line), err: line => err.push(line) });
     assert.deepEqual(err, []);
     assert.deepEqual(out, [
       'deleted t5-new: merged, and origin still had it',
       "deleted t5-old: an earlier push of t5-new's task, its work is on main",
-      'deleted t6-work: the head of #6, closed unmerged; Restore branch on the pull request brings it back',
-      'LEFTOVER t7-merge: the head of #7, closed unmerged, pushed again since; left to its owner',
-      "LEFTOVER t9-done: its work is on main; not t5-new's task, so left to its owner",
+      'deleted t5-closed: the head of #8, closed unmerged; Restore branch on the pull request brings it back',
     ]);
-    assert.deepEqual(asked, ['t6-work', 't7-merge', 't9-done'], 'the merged head and its deleted leftovers are not asked about');
-    assert.deepEqual(originBranches(), ['main', 't7-merge', 't9-done']);
+    assert.deepEqual(asked, ['t5-closed'], 'neither the merged head, its deleted leftovers nor another task\'s branch is asked about');
+    assert.deepEqual(originBranches(), ['main', 't6-work', 't7-merge', 't9-done']);
   });
 
   test('a merged head pushed again after the merge is named and kept', () => {
