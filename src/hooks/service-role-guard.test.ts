@@ -636,6 +636,34 @@ describe("chat guard: a shell line on a team's chat folder, whose outbox speaks 
   });
 });
 
+describe("owner proof guard: a shell line on the files that say what the owner's key signed (T7863)", () => {
+  const STATE = 'C:/u/.teamrig/teams/shop/state';
+
+  it("refuses a line that names one, a read too, whatever the session's own team", async () => {
+    for (const file of ['owner-acts.jsonl', 'owner-proof-nonces.json', 'owner-proof-enrolment.json']) {
+      for (const command of [`rm ${STATE}/${file}`, `cat ${STATE}/${file}`]) {
+        const decided = decisionOf(await outputOf(call('Bash', { command }), env({ configPath: undefined })));
+        assert.equal(decided?.decision, 'deny', command);
+        assert.match(decided.reason, /^teamrig owner proof guard: this Bash line names a file of a team's owner proofs, .+ Read one with `teamrig view <path>` or the Read tool, /, command);
+      }
+      assert.equal(await decide(call('PowerShell', { command: `Set-Content ${file} x` }, STATE)), 'deny', `${file} from the state folder`);
+    }
+  });
+
+  it('passes the commands that keep the files, teamrig view, a search of the source and the other state files', async () => {
+    for (const command of [
+      `teamrig view ${STATE}/owner-acts.jsonl`,
+      'teamrig config set budget.overAction warn --yes',
+      'teamrig check',
+      'git grep -n owner-acts.jsonl -- src',
+      `tail ${STATE}/events.jsonl`,
+    ]) {
+      assert.equal(await decide(call('Bash', { command })), undefined, command);
+    }
+    assert.match((await outputOf(call('Bash', { command: `teamrig view ${STATE}/owner-acts.jsonl > ${STATE}/owner-acts.jsonl` }), env())), /owner proof guard/);
+  });
+});
+
 describe('service-role guard: what a refused edit names, for refusal triage (T7454)', () => {
   async function reachedOf(payload: JsonRecord): Promise<readonly string[] | undefined> {
     const reply = await serviceRoleGuardReply(hookEventOf(payload, 'win32'), env());
