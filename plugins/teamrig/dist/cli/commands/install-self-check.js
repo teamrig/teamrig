@@ -1,7 +1,9 @@
 import { KIT_NAME, resolveKitHome } from "../../core/home.js";
+import { KIT_VERSION } from "../../core/version.js";
 import { hookLauncherProblem } from "../../kit/hook-launcher.js";
 import { isUnsupported } from "../../ports/host/index.js";
 import { cliLauncherFolder } from "../../restore/cli-launcher.js";
+import { kitPluginInstall, newerPublished, olderThanKit } from "../plugin-behind.js";
 import { pluginRootOf } from "../plugin-root.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { hostPresence, installingPlugin, pluginFilePath, pluginFileText } from "./setup-hosts.js";
@@ -14,8 +16,9 @@ const RERUN = `run npx ${KIT_NAME} install again`;
  * person to work on in an AI CLI that runs without teamrig (T7631). It reads, where each is kept: the kit home runs a
  * line (hookLauncherProblem: a current, intact version and its launcher), the user's PATH holds the kit's bin folder
  * (the persisted PATH, never this run's own, which a fresh install never has), and each AI CLI on the machine has
- * teamrig as `setup hosts` set it up: a host that installs plugins lists teamrig's, a host that keeps the person's
- * own hooks file holds teamrig's hooks, as `setup hooks` would leave it. A preview only says what it will read.
+ * teamrig as `setup hosts` set it up: a host that installs plugins lists teamrig's, no older than
+ * the kit while its marketplace publishes a newer one (T7975); a host that keeps the person's own hooks file holds
+ * teamrig's hooks, as `setup hooks` would leave it. A preview only says what it will read.
  */
 export async function selfCheckStep(runtime, hosts, write, team) {
     runtime.out.stdout('STEP self-check');
@@ -58,16 +61,22 @@ async function hostProblems(runtime, hosts, team) {
         const plugin = presence.kind === 'program' ? installingPlugin(ports) : undefined;
         const problem = plugin === undefined ? await ownFilesProblem(runtime, ports, team) : await pluginProblem(runtime, ports, plugin);
         if (problem !== undefined) {
-            problems.push(`${shipped.name}: ${problem}, so its sessions run without ${KIT_NAME}: ${RERUN}`);
+            problems.push(`${shipped.name}: ${problem}: ${RERUN}`);
         }
     }
     return problems;
 }
-/** Why the host's plugin list, read again after the hosts step, lacks teamrig's plugin. */
+/** What a host whose setup is missing does until it is there. */
+const RUNS_WITHOUT = `so its sessions run without ${KIT_NAME}`;
+/** Why the host's plugin list, read again after the hosts step, lacks teamrig's plugin or holds one behind the kit. */
 async function pluginProblem(runtime, ports, plugin) {
-    const listed = plugin.installs(await pluginFileText(runtime, ports, plugin.listFile)) ?? [];
+    const install = kitPluginInstall(plugin.installs(await pluginFileText(runtime, ports, plugin.listFile)) ?? []);
     const where = pluginFilePath(runtime, ports, plugin.listFile) ?? plugin.listFile;
-    return listed.some((each) => each.plugin === KIT_NAME) ? undefined : `its plugin list (${where}) does not hold ${KIT_NAME}'s plugin`;
+    if (install === undefined) {
+        return `its plugin list (${where}) does not hold ${KIT_NAME}'s plugin, ${RUNS_WITHOUT}`;
+    }
+    const newer = olderThanKit(install) ? await newerPublished(runtime, ports, plugin, install) : undefined;
+    return newer === undefined ? undefined : `its ${KIT_NAME} plugin is ${install.version}, behind the kit's ${KIT_VERSION}, and its marketplace publishes ${newer}, so its sessions run old hooks`;
 }
 /** Why the person's own hooks file of a host that loads no plugin lacks teamrig's hooks, as `setup hooks` plans it. */
 async function ownFilesProblem(runtime, ports, team) {
@@ -78,13 +87,13 @@ async function ownFilesProblem(runtime, ports, team) {
     try {
         const plan = await planHooksSetup(runtime, userHooks, pluginRootOf(runtime, 'install'), team);
         if (!plan.answer.ok) {
-            return `its hooks file ${plan.target} cannot be read (${plan.answer.problem})`;
+            return `its hooks file ${plan.target} cannot be read (${plan.answer.problem}), ${RUNS_WITHOUT}`;
         }
-        return plan.answer.value.file === undefined ? undefined : `its hooks file ${plan.target} lacks ${KIT_NAME}'s hooks`;
+        return plan.answer.value.file === undefined ? undefined : `its hooks file ${plan.target} lacks ${KIT_NAME}'s hooks, ${RUNS_WITHOUT}`;
     }
     catch (error) {
         if (error instanceof RefusedError) {
-            return `its hooks cannot be planned (${error.message})`;
+            return `its hooks cannot be planned (${error.message}), ${RUNS_WITHOUT}`;
         }
         throw error;
     }

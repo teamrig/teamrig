@@ -1,10 +1,12 @@
 import { join } from 'node:path';
 import { KIT_NAME } from "../../core/home.js";
+import { KIT_VERSION } from "../../core/version.js";
 import { KIT_MARKETPLACE } from "../../kit/kit-marketplace.js";
 import { findProgram } from "../../open/host-program.js";
 import { isUnsupported } from "../../ports/host/index.js";
-import { runSteps } from "../../update/runner.js";
+import { applyUpdate, runSteps } from "../../update/runner.js";
 import { noPositionals } from "../args.js";
+import { kitPluginInstall, newerPublished, olderThanKit } from "../plugin-behind.js";
 import { pluginRootOf } from "../plugin-root.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { hooksSetupLines } from "./setup-hooks.js";
@@ -77,11 +79,50 @@ export async function pluginFileText(runtime, ports, file) {
     const path = pluginFilePath(runtime, ports, file);
     return path === undefined ? '' : ((await runtime.files.read(path)) ?? '');
 }
-/** Installs teamrig's plugin through the host's own program, unless its plugin list already holds teamrig. */
+/** teamrig's install in the host's plugin list, read now; undefined when it holds none. */
+async function installedPlugin(runtime, ports, plugin) {
+    return kitPluginInstall(plugin.installs(await pluginFileText(runtime, ports, plugin.listFile)) ?? []);
+}
+/** What runs the host's program for its plugin steps. */
+function stepDeps(runtime, program) {
+    return { hooks: runtime.hooks, env: runtime.env, program: program.found, name: program.name, cwd: runtime.userHome };
+}
+function failedStep(name, outcome) {
+    return { lines: [`FAILED ${name}: ${outcome.step}${outcome.said === '' ? '' : `: ${outcome.said.slice(0, 300)}`}`], failed: true };
+}
+/**
+ * Updates the `before` install, older than the kit, by the host's own steps, then reads it back: a host may exit 0
+ * and leave the old version. Still behind the kit fails only where the marketplace publishes a newer one, as a channel
+ * that runs behind the kit has nothing to give.
+ */
+async function pluginUpdate(runtime, name, ports, plugin, program, before) {
+    const outcome = await applyUpdate({ ...stepDeps(runtime, program), plugin }, before.plugin, before.marketplace);
+    if (!outcome.ok) {
+        return failedStep(name, outcome);
+    }
+    const after = (await installedPlugin(runtime, ports, plugin)) ?? before;
+    const moved = after.version === before.version ? `UNCHANGED ${name}: ${KIT_NAME} ${after.version} is installed` : `UPDATED ${name}: ${KIT_NAME} ${before.version} to ${after.version}; a new session runs it`;
+    if (!olderThanKit(after)) {
+        return { lines: [moved], failed: false };
+    }
+    const newer = await newerPublished(runtime, ports, plugin, after);
+    if (newer !== undefined) {
+        return { lines: [`FAILED ${name}: ${KIT_NAME} is still ${after.version} after its update, and the ${after.marketplace} marketplace publishes ${newer}`], failed: true };
+    }
+    return { lines: [moved, `  NOTE the kit is ${KIT_VERSION}; no newer plugin was found in the ${after.marketplace} marketplace`], failed: false };
+}
+/** Installs teamrig's plugin through the host's own program, or updates the one its plugin list holds when it is older than the kit. */
 async function pluginSetup(runtime, name, ports, plugin, program, write) {
     const read = (file) => pluginFileText(runtime, ports, file);
-    const install = (plugin.installs(await read(plugin.listFile)) ?? []).find((each) => each.plugin === KIT_NAME);
+    const install = await installedPlugin(runtime, ports, plugin);
     const runLine = (step) => [program.name, ...step].join(' ');
+    if (install !== undefined && olderThanKit(install)) {
+        if (write) {
+            return pluginUpdate(runtime, name, ports, plugin, program, install);
+        }
+        const steps = plugin.updateSteps(install.plugin, install.marketplace).map((step) => `  RUN ${runLine(step)}`);
+        return { lines: [`PREVIEW nothing run (add --yes to run) ${name}: updates ${KIT_NAME} ${install.version}, older than the kit's ${KIT_VERSION}`, ...steps], failed: false };
+    }
     if (install !== undefined) {
         const update = plugin.updateSteps(install.plugin, install.marketplace).map((step) => `  NOTE to update it: ${runLine(step)}`);
         return { lines: [`UNCHANGED ${name}: ${KIT_NAME} ${install.version} is installed`, ...update], failed: false };
@@ -91,9 +132,9 @@ async function pluginSetup(runtime, name, ports, plugin, program, write) {
     if (!write) {
         return { lines: [`PREVIEW nothing run (add --yes to run) ${name}: installs ${KIT_NAME} ${source}`, ...steps.map((step) => `  RUN ${runLine(step)}`)], failed: false };
     }
-    const outcome = await runSteps({ hooks: runtime.hooks, env: runtime.env, program: program.found, name: program.name, cwd: runtime.userHome }, steps);
+    const outcome = await runSteps(stepDeps(runtime, program), steps);
     if (!outcome.ok) {
-        return { lines: [`FAILED ${name}: ${outcome.step}${outcome.said === '' ? '' : `: ${outcome.said.slice(0, 300)}`}`], failed: true };
+        return failedStep(name, outcome);
     }
     return { lines: [`INSTALLED ${name}: ${KIT_NAME} ${source}; a new session runs it`], failed: false };
 }

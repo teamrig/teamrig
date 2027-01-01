@@ -4300,7 +4300,7 @@ var KIT_VERSION;
 var init_version3 = __esm({
   "plugins/teamrig/dist/core/version.js"() {
     "use strict";
-    KIT_VERSION = "0.617.0";
+    KIT_VERSION = "0.617.1";
   }
 });
 
@@ -109646,13 +109646,13 @@ async function projectRulesOf(runtime, hosts2, folder) {
   const at2 = { shippedHosts: runtime.shippedHosts, env: runtime.env, platform: runtime.platform, cwd: folder };
   const own = userHooksHostId(runtime, userHooks.host);
   const read7 = new Set(own === void 0 ? [] : teamInstructionNamesOf(at2, [own], void 0));
-  const join193 = runtime.platform === "win32" ? win3245.join : posix41.join;
+  const join194 = runtime.platform === "win32" ? win3245.join : posix41.join;
   const rules2 = [];
   for (const name of teamInstructionNamesOf(at2, hosts2, own)) {
     if (read7.has(name)) {
       continue;
     }
-    const path = join193(folder, name);
+    const path = join194(folder, name);
     const text2 = await runtime.files.read(path);
     if (text2 !== void 0) {
       rules2.push({ ancestor: void 0, project: name, path, text: text2 });
@@ -131168,6 +131168,14 @@ var init_check3 = __esm({
         }
         return noticesOf(installs2, state);
       }
+      /**
+       * The version of `plugin` its `marketplace` publishes, asked now whatever the last check's age; what was known before
+       * when it cannot be asked, and undefined when nothing was.
+       */
+      async newest(plugin, marketplace) {
+        const state = await this.refresh(await this.installs(), await this.state(), this.deps.now());
+        return state.published[marketplace]?.versions[plugin];
+      }
       /** Hides `plugin`'s update notices until a version newer than `version` is published. */
       async dismiss(plugin, version) {
         const state = await this.state();
@@ -141028,8 +141036,8 @@ var init_files5 = __esm({
 // plugins/teamrig/dist/memory/reads.js
 import { posix as posix56, win32 as win3260 } from "node:path";
 async function countMemoryReads(deps, scan4) {
-  const join193 = (scan4.platform === "win32" ? win3260 : posix56).join;
-  const byKey2 = new Map(scan4.files.map((name) => [pathKey(join193(scan4.folder, name), scan4.platform), name]));
+  const join194 = (scan4.platform === "win32" ? win3260 : posix56).join;
+  const byKey2 = new Map(scan4.files.map((name) => [pathKey(join194(scan4.folder, name), scan4.platform), name]));
   const counts2 = /* @__PURE__ */ new Map();
   let budget2 = scan4.maxBytes;
   let bytesRead = 0;
@@ -154011,6 +154019,36 @@ var init_kit_marketplace = __esm({
   }
 });
 
+// plugins/teamrig/dist/cli/plugin-behind.js
+import { join as join177 } from "node:path";
+function kitPluginInstall(installs2) {
+  const own = installs2.filter((each) => each.plugin === KIT_NAME);
+  return own.find((each) => each.reach.kind === "every project") ?? own[0];
+}
+function olderThanKit(install4) {
+  return install4.reach.kind === "every project" && isNewer(KIT_VERSION, install4.version);
+}
+async function newerPublished(runtime, ports, plugin, install4) {
+  const pluginsFolder = isUnsupported(ports.paths) ? void 0 : ports.paths.pluginsFolder(runtime.userHome);
+  if (pluginsFolder === void 0) {
+    return void 0;
+  }
+  const paths = { pluginsFolder, updatesFolder: join177(resolveKitHome(runtime.env, runtime.userHome), "updates") };
+  const check4 = new UpdateCheck({ files: runtime.files, git: hookGit(runtime.hooks, runtime.env), paths, plugin, now: () => runtime.clock.now() });
+  const newest2 = await check4.newest(install4.plugin, install4.marketplace);
+  return newest2 !== void 0 && isNewer(newest2, install4.version) ? newest2 : void 0;
+}
+var init_plugin_behind = __esm({
+  "plugins/teamrig/dist/cli/plugin-behind.js"() {
+    "use strict";
+    init_home();
+    init_version3();
+    init_host2();
+    init_check3();
+    init_runner2();
+  }
+});
+
 // plugins/teamrig/dist/cli/commands/setup-skills.js
 var setup_skills_exports = {};
 __export(setup_skills_exports, {
@@ -154128,7 +154166,7 @@ __export(setup_hosts_exports, {
   pluginFilePath: () => pluginFilePath2,
   pluginFileText: () => pluginFileText
 });
-import { join as join177 } from "node:path";
+import { join as join178 } from "node:path";
 async function hosts(args, runtime) {
   noPositionals(args);
   const write2 = args.switches.has("yes");
@@ -154181,16 +154219,48 @@ async function hostPresence(runtime, ports) {
 }
 function pluginFilePath2(runtime, ports, file2) {
   const folder = isUnsupported(ports.paths) ? void 0 : ports.paths.pluginsFolder(runtime.userHome);
-  return folder === void 0 ? void 0 : join177(folder, file2);
+  return folder === void 0 ? void 0 : join178(folder, file2);
 }
 async function pluginFileText(runtime, ports, file2) {
   const path = pluginFilePath2(runtime, ports, file2);
   return path === void 0 ? "" : await runtime.files.read(path) ?? "";
 }
+async function installedPlugin(runtime, ports, plugin) {
+  return kitPluginInstall(plugin.installs(await pluginFileText(runtime, ports, plugin.listFile)) ?? []);
+}
+function stepDeps(runtime, program) {
+  return { hooks: runtime.hooks, env: runtime.env, program: program.found, name: program.name, cwd: runtime.userHome };
+}
+function failedStep(name, outcome2) {
+  return { lines: [`FAILED ${name}: ${outcome2.step}${outcome2.said === "" ? "" : `: ${outcome2.said.slice(0, 300)}`}`], failed: true };
+}
+async function pluginUpdate(runtime, name, ports, plugin, program, before) {
+  const outcome2 = await applyUpdate({ ...stepDeps(runtime, program), plugin }, before.plugin, before.marketplace);
+  if (!outcome2.ok) {
+    return failedStep(name, outcome2);
+  }
+  const after = await installedPlugin(runtime, ports, plugin) ?? before;
+  const moved = after.version === before.version ? `UNCHANGED ${name}: ${KIT_NAME} ${after.version} is installed` : `UPDATED ${name}: ${KIT_NAME} ${before.version} to ${after.version}; a new session runs it`;
+  if (!olderThanKit(after)) {
+    return { lines: [moved], failed: false };
+  }
+  const newer = await newerPublished(runtime, ports, plugin, after);
+  if (newer !== void 0) {
+    return { lines: [`FAILED ${name}: ${KIT_NAME} is still ${after.version} after its update, and the ${after.marketplace} marketplace publishes ${newer}`], failed: true };
+  }
+  return { lines: [moved, `  NOTE the kit is ${KIT_VERSION}; no newer plugin was found in the ${after.marketplace} marketplace`], failed: false };
+}
 async function pluginSetup(runtime, name, ports, plugin, program, write2) {
   const read7 = (file2) => pluginFileText(runtime, ports, file2);
-  const install4 = (plugin.installs(await read7(plugin.listFile)) ?? []).find((each) => each.plugin === KIT_NAME);
+  const install4 = await installedPlugin(runtime, ports, plugin);
   const runLine = (step) => [program.name, ...step].join(" ");
+  if (install4 !== void 0 && olderThanKit(install4)) {
+    if (write2) {
+      return pluginUpdate(runtime, name, ports, plugin, program, install4);
+    }
+    const steps2 = plugin.updateSteps(install4.plugin, install4.marketplace).map((step) => `  RUN ${runLine(step)}`);
+    return { lines: [`PREVIEW nothing run (add --yes to run) ${name}: updates ${KIT_NAME} ${install4.version}, older than the kit's ${KIT_VERSION}`, ...steps2], failed: false };
+  }
   if (install4 !== void 0) {
     const update2 = plugin.updateSteps(install4.plugin, install4.marketplace).map((step) => `  NOTE to update it: ${runLine(step)}`);
     return { lines: [`UNCHANGED ${name}: ${KIT_NAME} ${install4.version} is installed`, ...update2], failed: false };
@@ -154200,9 +154270,9 @@ async function pluginSetup(runtime, name, ports, plugin, program, write2) {
   if (!write2) {
     return { lines: [`PREVIEW nothing run (add --yes to run) ${name}: installs ${KIT_NAME} ${source}`, ...steps.map((step) => `  RUN ${runLine(step)}`)], failed: false };
   }
-  const outcome2 = await runSteps({ hooks: runtime.hooks, env: runtime.env, program: program.found, name: program.name, cwd: runtime.userHome }, steps);
+  const outcome2 = await runSteps(stepDeps(runtime, program), steps);
   if (!outcome2.ok) {
-    return { lines: [`FAILED ${name}: ${outcome2.step}${outcome2.said === "" ? "" : `: ${outcome2.said.slice(0, 300)}`}`], failed: true };
+    return failedStep(name, outcome2);
   }
   return { lines: [`INSTALLED ${name}: ${KIT_NAME} ${source}; a new session runs it`], failed: false };
 }
@@ -154235,11 +154305,13 @@ var init_setup_hosts = __esm({
   "plugins/teamrig/dist/cli/commands/setup-hosts.js"() {
     "use strict";
     init_home();
+    init_version3();
     init_kit_marketplace();
     init_host_program();
     init_host2();
     init_runner2();
     init_args();
+    init_plugin_behind();
     init_plugin_root();
     init_runtime();
     init_setup_hooks();
@@ -154248,7 +154320,7 @@ var init_setup_hosts = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/install-deny-lines.js
-import { extname as extname5, join as join178 } from "node:path";
+import { extname as extname5, join as join179 } from "node:path";
 async function denyLinesStep(runtime, hosts2, write2) {
   runtime.out.stdout("STEP deny lines");
   const outcomes = [];
@@ -154320,7 +154392,7 @@ async function addLines(runtime, target, missing2, write2) {
     await runtime.files.write(file2, added3.value);
     return { lines: [`INSTALLED ${name}: ${what} are in ${file2}, a new file`, ...steps], failed: false };
   }
-  const config = { configPath: file2, backupsDir: join178(kitHome, "backups"), backupName: target.backupName };
+  const config = { configPath: file2, backupsDir: join179(kitHome, "backups"), backupName: target.backupName };
   const backup2 = await writeTextWithBackup(runtime.files, config, added3.value, runtime.clock, extname5(file2));
   return { lines: [`INSTALLED ${name}: ${what} are in ${file2}; the old file is at ${backup2}`, ...steps], failed: false };
 }
@@ -154341,7 +154413,7 @@ var init_install_deny_lines = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/uninstall-deny-lines.js
-import { extname as extname6, join as join179 } from "node:path";
+import { extname as extname6, join as join180 } from "node:path";
 async function denyRemovals(runtime, kitHome) {
   const record = await readInstallRecord(runtime.files, installRecordPath(kitHome));
   const removals = [];
@@ -154379,7 +154451,7 @@ async function removeDenyLines(runtime, kitHome, plan2) {
   let record = plan2.record;
   for (const removal of plan2.removals) {
     if (removal.text !== void 0 && removal.removed > 0) {
-      const target = { configPath: removal.file, backupsDir: join179(kitHome, "backups"), backupName: removal.backupName };
+      const target = { configPath: removal.file, backupsDir: join180(kitHome, "backups"), backupName: removal.backupName };
       const backup2 = await writeTextWithBackup(runtime.files, target, removal.text, runtime.clock, extname6(removal.file));
       runtime.out.stdout(`WROTE ${removal.file}: deny lines removed ${removal.removed}; the old file is at ${backup2}`);
     }
@@ -154525,7 +154597,7 @@ __export(hooks_place_exports, {
   hooksPlaceOf: () => hooksPlaceOf
 });
 import { chmod as chmod5, lstat as lstat8, stat as stat7 } from "node:fs/promises";
-import { join as join180, resolve as resolve32 } from "node:path";
+import { join as join181, resolve as resolve32 } from "node:path";
 function failure(args, status3, stderr, unanswered) {
   return `git ${args.join(" ")} ${unanswered ?? `exited ${String(status3)}${stderr.trim() === "" ? "" : `: ${stderr.trim()}`}`}`;
 }
@@ -154545,7 +154617,7 @@ function hooksPlaceOf(run3, dir) {
   const commonArgs = ["rev-parse", "--git-common-dir"];
   const common = ask3(dir, commonArgs);
   const printed = common.stdout.trim();
-  return common.status === 0 && printed !== "" ? { kind: "git", dir: join180(resolve32(dir, printed), "hooks") } : { kind: "unreadable", reason: failure(commonArgs, common.status, common.stderr, common.unanswered) };
+  return common.status === 0 && printed !== "" ? { kind: "git", dir: join181(resolve32(dir, printed), "hooks") } : { kind: "unreadable", reason: failure(commonArgs, common.status, common.stderr, common.unanswered) };
 }
 function gitHooksOf(run3) {
   return {
@@ -154680,7 +154752,7 @@ var init_install_team = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/install-sandbox-lines.js
-import { extname as extname7, join as join181 } from "node:path";
+import { extname as extname7, join as join182 } from "node:path";
 async function sandboxLinesStep(runtime, hosts2, write2) {
   runtime.out.stdout("STEP sandbox lines");
   const pinned = await teamPins(runtime);
@@ -154759,7 +154831,7 @@ async function writePins(runtime, target, pinned, write2) {
     await runtime.files.write(file2, written3.text);
     return { lines: [`INSTALLED ${name}: ${what} ${are} in ${file2}, a new file, ${reach}`, ...steps], failed: false };
   }
-  const config = { configPath: file2, backupsDir: join181(kitHome, "backups"), backupName: sandboxBackupName(name) };
+  const config = { configPath: file2, backupsDir: join182(kitHome, "backups"), backupName: sandboxBackupName(name) };
   const backup2 = await writeTextWithBackup(runtime.files, config, written3.text, runtime.clock, extname7(file2));
   return { lines: [`INSTALLED ${name}: ${what} ${are} in ${file2}, ${reach}; the old file is at ${backup2}`, ...steps], failed: false };
 }
@@ -154783,7 +154855,7 @@ var init_install_sandbox_lines = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/uninstall-sandbox-lines.js
-import { extname as extname8, join as join182 } from "node:path";
+import { extname as extname8, join as join183 } from "node:path";
 async function sandboxRestores(runtime, kitHome) {
   const record = await readInstallRecord(runtime.files, installRecordPath(kitHome));
   const restores = [];
@@ -154829,7 +154901,7 @@ function keptLine2(restore2) {
 async function restoreSandboxLines(runtime, kitHome, plan2) {
   for (const restore2 of plan2) {
     if (restore2.text !== void 0) {
-      const target = { configPath: restore2.file, backupsDir: join182(kitHome, "backups"), backupName: restore2.backupName };
+      const target = { configPath: restore2.file, backupsDir: join183(kitHome, "backups"), backupName: restore2.backupName };
       const backup2 = await writeTextWithBackup(runtime.files, target, restore2.text, runtime.clock, extname8(restore2.file));
       runtime.out.stdout(`WROTE ${restore2.file}: the sandbox settings install changed put back; the old file is at ${backup2}`);
       for (const line of putLines(restore2))
@@ -154871,7 +154943,7 @@ __export(kit_exports, {
   kitVersions: () => kitVersions,
   releaseSourceOf: () => releaseSourceOf
 });
-import { join as join183 } from "node:path";
+import { join as join184 } from "node:path";
 function kitHomeOf2(runtime) {
   return resolveKitHome(runtime.env, runtime.userHome);
 }
@@ -155271,7 +155343,7 @@ async function kitUninstall(args, runtime) {
   const { userPath } = runtime.restore;
   const bin = cliLauncherFolder(kitHome);
   const onPath = await userPath.names(bin);
-  const stays = `NOTE ${join183(kitHome, "teams")}, the backups and the install clone stay; a host's teamrig plugin installs teamrig again at its next session start, so remove the plugin first`;
+  const stays = `NOTE ${join184(kitHome, "teams")}, the backups and the install clone stay; a host's teamrig plugin installs teamrig again at its next session start, so remove the plugin first`;
   if (!args.switches.has(WRITE_SWITCH)) {
     const preview2 = `PREVIEW nothing removed (add --${WRITE_SWITCH} to remove)`;
     for (const removal of removals) {
@@ -155294,7 +155366,7 @@ async function kitUninstall(args, runtime) {
   for (const removal of removals) {
     if (removal.file === void 0)
       continue;
-    const target = { configPath: removal.target, backupsDir: join183(kitHome, "backups"), backupName: `${removal.host}-hooks` };
+    const target = { configPath: removal.target, backupsDir: join184(kitHome, "backups"), backupName: `${removal.host}-hooks` };
     const backup2 = await writeConfigWithBackup(runtime.files, target, removal.file, runtime.clock);
     runtime.out.stdout(`WROTE ${removal.target}: removed ${removal.removed}; the old file is at ${backup2}`);
   }
@@ -157979,7 +158051,7 @@ var init_seen = __esm({
 });
 
 // plugins/teamrig/dist/issues/seen-store.js
-import { join as join184 } from "node:path";
+import { join as join185 } from "node:path";
 function seenRef(target) {
   return refOf(target);
 }
@@ -158021,7 +158093,7 @@ var init_seen_store = __esm({
         if (!ID_PATTERN.test(session)) {
           throw new Error(`Session id "${session}" is not valid: ${ID_RULE}.`);
         }
-        return join184(this.dir, `${session}.json`);
+        return join185(this.dir, `${session}.json`);
       }
     };
   }
@@ -161745,9 +161817,9 @@ var init_slash = __esm({
 });
 
 // plugins/teamrig/dist/restore/archive.js
-import { join as join185 } from "node:path";
+import { join as join186 } from "node:path";
 function restoreArchiveDir(kitHome) {
-  return join185(kitHome, "restore", "archive");
+  return join186(kitHome, "restore", "archive");
 }
 function formatArchived({ entry, archivedAt, reason }) {
   return `${JSON.stringify({ archivedAt: new Date(archivedAt).toISOString(), reason, entry: entryRecord(entry) }, null, 2)}
@@ -162969,7 +163041,7 @@ __export(cleanup_exports, {
   censusLine: () => censusLine,
   cleanup: () => cleanup
 });
-import { join as join186, resolve as resolve36 } from "node:path";
+import { join as join187, resolve as resolve36 } from "node:path";
 function censusLine(row, zone, yours) {
   const started2 = row.startedMs === void 0 ? "start unknown" : `started ${zone.minute(new Date(row.startedMs))}`;
   return `${STATE_WORD3[row.state]} ${row.kind} pid ${row.pid} ${ownerText(row.owner)}, ${started2}: ${row.reason}${yours ? "" : " (not yours)"}`;
@@ -162988,14 +163060,14 @@ function stopLine(row, outcome2) {
   }
 }
 async function namedPid(runtime, dir, name) {
-  const text2 = await runtime.files.read(join186(dir, name));
+  const text2 = await runtime.files.read(join187(dir, name));
   return text2 === void 0 ? void 0 : parseDispatcher(text2)?.pid;
 }
 async function stepHolders(runtime, dir) {
   const holders2 = /* @__PURE__ */ new Set();
   for (const name of await runtime.files.list(dir)) {
     if (name.endsWith(RUN_RECORD_SUFFIX)) {
-      const text2 = await runtime.files.read(join186(dir, name));
+      const text2 = await runtime.files.read(join187(dir, name));
       const record = text2 === void 0 ? void 0 : parseRunRecord(text2);
       if (record !== void 0) {
         holders2.add(record.pid);
@@ -164277,7 +164349,7 @@ __export(setup_backup_exports, {
   backup: () => backup,
   restore: () => restore
 });
-import { join as join187 } from "node:path";
+import { join as join188 } from "node:path";
 function portsOf2(runtime) {
   return { files: runtime.files, probe: runtime.probe, bytes: runtime.fileBytes };
 }
@@ -164370,7 +164442,7 @@ async function restore(args, runtime) {
   if (!STAMP.test(stamp)) {
     throw new UsageError(`"${stamp}" is not a backup stamp such as 20261025T120000Z; setup restore lists them`);
   }
-  const dir = join187(root, stamp);
+  const dir = join188(root, stamp);
   const read7 = await readManifest3(runtime.files, dir, setupHostOf(runtime));
   if (read7.kind === "missing") {
     throw new Error(`no setup backup ${stamp} in ${root}; setup restore lists them`);
@@ -164741,7 +164813,7 @@ var init_install_automode = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/install-git-hooks.js
-import { join as join188 } from "node:path";
+import { join as join189 } from "node:path";
 async function gitHooksStep(runtime, write2) {
   runtime.out.stdout("STEP git hooks");
   const team2 = await installTeam(runtime);
@@ -164788,7 +164860,7 @@ async function repoOutcome(runtime, repo, hookLines, write2) {
   const outcome2 = { lines: [], failed: false };
   try {
     for (const [hook, lines4] of byHook(hookLines)) {
-      const scriptOutcome = await scriptLines(runtime, name, join188(place.dir, hook), lines4, write2);
+      const scriptOutcome = await scriptLines(runtime, name, join189(place.dir, hook), lines4, write2);
       outcome2.lines.push(...scriptOutcome.lines);
       outcome2.failed ||= scriptOutcome.failed;
     }
@@ -164905,15 +164977,19 @@ async function hostProblems(runtime, hosts2, team2) {
     const plugin = presence.kind === "program" ? installingPlugin(ports) : void 0;
     const problem = plugin === void 0 ? await ownFilesProblem(runtime, ports, team2) : await pluginProblem(runtime, ports, plugin);
     if (problem !== void 0) {
-      problems.push(`${shipped.name}: ${problem}, so its sessions run without ${KIT_NAME}: ${RERUN2}`);
+      problems.push(`${shipped.name}: ${problem}: ${RERUN2}`);
     }
   }
   return problems;
 }
 async function pluginProblem(runtime, ports, plugin) {
-  const listed6 = plugin.installs(await pluginFileText(runtime, ports, plugin.listFile)) ?? [];
+  const install4 = kitPluginInstall(plugin.installs(await pluginFileText(runtime, ports, plugin.listFile)) ?? []);
   const where = pluginFilePath2(runtime, ports, plugin.listFile) ?? plugin.listFile;
-  return listed6.some((each) => each.plugin === KIT_NAME) ? void 0 : `its plugin list (${where}) does not hold ${KIT_NAME}'s plugin`;
+  if (install4 === void 0) {
+    return `its plugin list (${where}) does not hold ${KIT_NAME}'s plugin, ${RUNS_WITHOUT}`;
+  }
+  const newer = olderThanKit(install4) ? await newerPublished(runtime, ports, plugin, install4) : void 0;
+  return newer === void 0 ? void 0 : `its ${KIT_NAME} plugin is ${install4.version}, behind the kit's ${KIT_VERSION}, and its marketplace publishes ${newer}, so its sessions run old hooks`;
 }
 async function ownFilesProblem(runtime, ports, team2) {
   const { userHooks } = ports;
@@ -164923,29 +164999,32 @@ async function ownFilesProblem(runtime, ports, team2) {
   try {
     const plan2 = await planHooksSetup(runtime, userHooks, pluginRootOf(runtime, "install"), team2);
     if (!plan2.answer.ok) {
-      return `its hooks file ${plan2.target} cannot be read (${plan2.answer.problem})`;
+      return `its hooks file ${plan2.target} cannot be read (${plan2.answer.problem}), ${RUNS_WITHOUT}`;
     }
-    return plan2.answer.value.file === void 0 ? void 0 : `its hooks file ${plan2.target} lacks ${KIT_NAME}'s hooks`;
+    return plan2.answer.value.file === void 0 ? void 0 : `its hooks file ${plan2.target} lacks ${KIT_NAME}'s hooks, ${RUNS_WITHOUT}`;
   } catch (error) {
     if (error instanceof RefusedError) {
-      return `its hooks cannot be planned (${error.message})`;
+      return `its hooks cannot be planned (${error.message}), ${RUNS_WITHOUT}`;
     }
     throw error;
   }
 }
-var RERUN2;
+var RERUN2, RUNS_WITHOUT;
 var init_install_self_check = __esm({
   "plugins/teamrig/dist/cli/commands/install-self-check.js"() {
     "use strict";
     init_home();
+    init_version3();
     init_hook_launcher();
     init_host2();
     init_cli_launcher();
+    init_plugin_behind();
     init_plugin_root();
     init_runtime();
     init_setup_hosts();
     init_setup_hooks();
     RERUN2 = `run npx ${KIT_NAME} install again`;
+    RUNS_WITHOUT = `so its sessions run without ${KIT_NAME}`;
   }
 });
 
@@ -165860,7 +165939,7 @@ var init_read_sessions = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/read-plan.js
-import { join as join189 } from "node:path";
+import { join as join190 } from "node:path";
 function planSource(scope) {
   const { runtime, kit: kit2, config } = scope;
   const team2 = kit2.paths.team;
@@ -165944,12 +166023,12 @@ async function foldersStampsOf(runtime, folders) {
   return stamps;
 }
 async function weekStampsOf(runtime, folder) {
-  const summary = await runtime.files.stamp(join189(folder, WEEK_SUMMARY_FILE)) ?? null;
+  const summary = await runtime.files.stamp(join190(folder, WEEK_SUMMARY_FILE)) ?? null;
   return summary === null ? folderStampsOf(runtime, folder) : [WEEK_SUMMARY_FILE, summary];
 }
 async function folderStampsOf(runtime, folder) {
   const names2 = (await runtime.files.list(folder)).sort();
-  return [names2.join(","), ...await stampsOf(runtime, names2.map((name) => join189(folder, name)))];
+  return [names2.join(","), ...await stampsOf(runtime, names2.map((name) => join190(folder, name)))];
 }
 var init_read_plan = __esm({
   "plugins/teamrig/dist/cli/commands/read-plan.js"() {
@@ -166299,7 +166378,7 @@ var init_read_replies = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/read-usage.js
-import { join as join190 } from "node:path";
+import { join as join191 } from "node:path";
 function usageSource(scope) {
   const { runtime, kit: kit2, config, roster, range: range2, owner } = scope;
   const now = runtime.clock.now();
@@ -166311,7 +166390,7 @@ function usageSource(scope) {
       const read7 = await days2();
       const first = read7[0] ?? "";
       const before = Array.from({ length: read7.length }, (_, index) => new Date(Date.parse(first) - (read7.length - index) * MS_PER_DAY2).toISOString().slice(0, 10));
-      const files2 = [...before, ...read7].map((day) => join190(kit2.paths.rollup, rollupFileName(day)));
+      const files2 = [...before, ...read7].map((day) => join191(kit2.paths.rollup, rollupFileName(day)));
       return {
         document: "usage",
         args: [
@@ -167155,7 +167234,7 @@ var init_view2 = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/events-publish.js
-import { join as join191 } from "node:path";
+import { join as join192 } from "node:path";
 function isDue2(held3, revision, now) {
   return held3.revision !== revision || held3.validUntil !== null && now >= held3.validUntil;
 }
@@ -167264,7 +167343,7 @@ var init_events_publish = __esm({
       }
       /** Removes the index while it is still this publisher's, then the lock, so tabs fall back to their own reads. */
       async close() {
-        const index = join191(this.sources.paths.published, PUBLISHED_INDEX);
+        const index = join192(this.sources.paths.published, PUBLISHED_INDEX);
         const text2 = await this.runtime.files.read(index);
         if (text2 !== void 0 && publisherPidOf(text2) === this.runtime.pid) {
           await this.runtime.files.remove(index);
@@ -167279,7 +167358,7 @@ var init_events_publish = __esm({
             continue;
           }
           const body = answerOf5(document, held3.revision, [...held3.baseProblems, retryProblem], held3.body);
-          await this.runtime.files.write(join191(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}
+          await this.runtime.files.write(join192(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}
 `);
           this.published.set(document, { ...held3, builtAt: now, retryProblem });
           updated = true;
@@ -167305,7 +167384,7 @@ var init_events_publish = __esm({
         const answer10 = await source.build();
         const baseProblems = [...this.sources.warnings, ...answer10.problems];
         const body = answerOf5(document, revision, baseProblems, answer10.body);
-        await this.runtime.files.write(join191(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}
+        await this.runtime.files.write(join192(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}
 `);
         this.published.set(document, { revision, builtAt: now, validUntil: validUntilOf2(answer10.body), body: answer10.body, baseProblems, retryProblem: void 0 });
         return true;
@@ -167318,7 +167397,7 @@ var init_events_publish = __esm({
           documents: [...this.published].map(([document, { revision, builtAt }]) => ({ document, revision, at: new Date(builtAt).toISOString() })),
           inbox: this.inbox
         };
-        await this.runtime.files.write(join191(this.sources.paths.published, PUBLISHED_INDEX), `${JSON.stringify(index)}
+        await this.runtime.files.write(join192(this.sources.paths.published, PUBLISHED_INDEX), `${JSON.stringify(index)}
 `);
         this.indexAt = now;
       }
@@ -168324,7 +168403,7 @@ __export(serve_exports, {
   HOOK_ROUTE_NAMES: () => HOOK_ROUTE_NAMES,
   serve: () => serve
 });
-import { join as join192, posix as posix63, win32 as win3266 } from "node:path";
+import { join as join193, posix as posix63, win32 as win3266 } from "node:path";
 async function serve(args, runtime) {
   const [extra2] = args.positionals;
   if (extra2 !== void 0) {
@@ -168339,7 +168418,7 @@ async function serve(args, runtime) {
     return EXIT.refused;
   }
   const ports = await runtime.serve();
-  const store = ports.recordAt(join192(kitHome, SERVE_RECORD));
+  const store = ports.recordAt(join193(kitHome, SERVE_RECORD));
   const reused = await reusableService(store, {
     alive: (pid) => runtime.sessionProcesses.alive(pid),
     askProof: (port2, nonce) => ports.askProof(port2, nonce),
@@ -168384,7 +168463,7 @@ async function serve(args, runtime) {
     return EXIT.refused;
   }
   port = listening.port;
-  const hookKeyStore = ports.recordAt(join192(kitHome, SERVE_HOOK_KEY));
+  const hookKeyStore = ports.recordAt(join193(kitHome, SERVE_HOOK_KEY));
   const onSignal = stopOnSignal(runtime.signals, runtime.platform);
   try {
     await hookKeyStore.writePrivate(hookKeyFileText({ key: hookKey, env: envList }));
@@ -170450,8 +170529,8 @@ var init_run3 = __esm({
       person writes it, never an agent's tool call; --ask shows and asks the same yes but writes nothing
       and exits 10 on a typed yes (npx teamrig install runs it)
   setup hosts [--yes]   sets teamrig up in every AI CLI it ships an adapter for and finds on PATH: one that
-      installs plugins gets teamrig's plugin through its own program (one where teamrig is installed is left
-      as it is), one that loads none gets setup hooks and setup skills; a CLI not on PATH is skipped; without
+      installs plugins gets teamrig's plugin through its own program (one older than the kit is updated, one
+      as new is left as it is), one that loads none gets setup hooks and setup skills; a CLI not on PATH is skipped; without
       --yes it shows what it would run and write; a CLI whose setup fails is named and the run exits 1
   setup scan [--project <dir>] [--days <n>] [--max-mb <n>]   what the Claude Code setup costs every turn
       in the project (default: the team's, else the working folder) and what to slim: each file and the

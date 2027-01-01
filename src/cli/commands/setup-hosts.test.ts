@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { loadShippedHosts, type HostSource, type ShippedHosts } from '../../composition/host-ports.ts';
 import { isUnsupported, unsupported } from '../../ports/host/index.ts';
+import { KIT_VERSION } from '../../core/version.ts';
 import { hostDeps } from '../../testing/adapter-deps.ts';
 import { bareHost } from '../../testing/bare-host.ts';
 import { CliHarness, TEAM, USER_HOME, type RunOptions } from '../../testing/cli-harness.ts';
@@ -52,6 +53,24 @@ async function machine(...programs: readonly string[]): Promise<CliHarness> {
   return kit;
 }
 
+const OLD = '0.505.0';
+const REFRESH = '/bin/claude plugin marketplace update kit';
+const UPDATE = '/bin/claude plugin update teamrig@kit';
+
+/** The plugin list holding one teamrig install, for every project unless `projectPath` names one. */
+async function listVersion(kit: CliHarness, version: string, projectPath?: string): Promise<void> {
+  const reach = projectPath === undefined ? { scope: 'user' } : { scope: 'project', projectPath };
+  const plugins = { 'teamrig@kit': [{ ...reach, installPath: `/cache/kit/teamrig/${version}`, version }] };
+  await kit.files.write(join(PLUGINS, 'installed_plugins.json'), JSON.stringify({ version: 2, plugins }));
+}
+
+/** The kit marketplace as a folder on this machine that publishes teamrig at `version`. */
+async function publish(kit: CliHarness, version: string): Promise<void> {
+  await kit.files.write(join(PLUGINS, 'known_marketplaces.json'), JSON.stringify({ kit: { source: { source: 'directory', path: '/market' }, installLocation: '/market' } }));
+  await kit.files.write(join('/market', '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'kit', plugins: [{ name: 'teamrig', source: './plugins/teamrig' }] }));
+  await kit.files.write(join('/market', 'plugins/teamrig/.claude-plugin/plugin.json'), JSON.stringify({ name: 'teamrig', version }));
+}
+
 function run(kit: CliHarness, argv: readonly string[], shippedHosts: ShippedHosts, hooks = new FakeHooks()): ReturnType<CliHarness['run']> {
   const options: RunOptions = { hooks, platform: 'linux', env: { PATH: '/bin', CODEX_HOME, TEAMRIG_HOME: KIT_HOME }, probe: new MemoryPathProbe(kit.files), shippedHosts };
   return kit.run(['setup', 'hosts', ...argv], options);
@@ -88,15 +107,77 @@ describe('teamrig setup hosts: a host that installs plugins', () => {
     assert.deepEqual(hooks.commands, [INSTALL]);
   });
 
-  it('runs nothing where teamrig is installed, and names the update step', async () => {
+  it('runs nothing where teamrig is installed at the kit\'s version, and names the update step', async () => {
     const kit = await machine('claude');
-    const plugins = { 'teamrig@kit': [{ scope: 'user', installPath: '/cache/kit/teamrig/0.505.0', version: '0.505.0' }] };
-    await kit.files.write(join(PLUGINS, 'installed_plugins.json'), JSON.stringify({ version: 2, plugins }));
+    await listVersion(kit, KIT_VERSION);
     const hooks = new FakeHooks();
     const result = await run(kit, ['--yes'], claudeOnly(), hooks);
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
-    assert.equal(result.stdout[0], 'UNCHANGED Claude Code: teamrig 0.505.0 is installed');
+    assert.equal(result.stdout[0], `UNCHANGED Claude Code: teamrig ${KIT_VERSION} is installed`);
     assert.ok(result.stdout.slice(1).every((line) => line.startsWith('  NOTE to update it: claude plugin ')), result.stdout.join('\n'));
+    assert.deepEqual(hooks.ran, []);
+  });
+
+  it('shows the update of a plugin older than the kit without --yes, and runs nothing (T7975)', async () => {
+    const kit = await machine('claude');
+    await listVersion(kit, OLD);
+    const hooks = new FakeHooks();
+    const result = await run(kit, [], claudeOnly(), hooks);
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    assert.deepEqual(result.stdout, [
+      `PREVIEW nothing run (add --yes to run) Claude Code: updates teamrig ${OLD}, older than the kit's ${KIT_VERSION}`,
+      '  RUN claude plugin marketplace update kit',
+      '  RUN claude plugin update teamrig@kit',
+    ]);
+    assert.deepEqual(hooks.ran, []);
+  });
+
+  it('with --yes updates a plugin older than the kit (T7975)', async () => {
+    const kit = await machine('claude');
+    await listVersion(kit, OLD);
+    const hooks = new FakeHooks().answer(UPDATE.split(' '), { during: () => listVersion(kit, KIT_VERSION) });
+    const result = await run(kit, ['--yes'], claudeOnly(), hooks);
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    assert.deepEqual(hooks.commands, [REFRESH, UPDATE]);
+    assert.deepEqual(result.stdout, [`UPDATED Claude Code: teamrig ${OLD} to ${KIT_VERSION}; a new session runs it`]);
+  });
+
+  it('fails when the update exits 0 but leaves the old plugin while its marketplace publishes a newer one', async () => {
+    const kit = await machine('claude');
+    await listVersion(kit, OLD);
+    await publish(kit, KIT_VERSION);
+    const result = await run(kit, ['--yes'], claudeOnly());
+    assert.equal(result.code, EXIT.failed);
+    assert.deepEqual(result.stdout, [`FAILED Claude Code: teamrig is still ${OLD} after its update, and the kit marketplace publishes ${KIT_VERSION}`]);
+  });
+
+  it('passes with a note when the marketplace publishes nothing newer, as a channel behind the kit does', async () => {
+    const kit = await machine('claude');
+    await listVersion(kit, OLD);
+    await publish(kit, OLD);
+    const result = await run(kit, ['--yes'], claudeOnly());
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    assert.deepEqual(result.stdout, [
+      `UNCHANGED Claude Code: teamrig ${OLD} is installed`,
+      `  NOTE the kit is ${KIT_VERSION}; no newer plugin was found in the kit marketplace`,
+    ]);
+  });
+
+  it('names the update step that failed and exits failed', async () => {
+    const kit = await machine('claude');
+    await listVersion(kit, OLD);
+    const hooks = new FakeHooks().answer(REFRESH.split(' '), { lines: ['offline'], end: 1 });
+    const result = await run(kit, ['--yes'], claudeOnly(), hooks);
+    assert.equal(result.code, EXIT.failed);
+    assert.deepEqual(result.stdout, ['FAILED Claude Code: claude plugin marketplace update kit: offline']);
+  });
+
+  it('leaves an older install of a single project alone, which the update steps do not reach', async () => {
+    const kit = await machine('claude');
+    await listVersion(kit, OLD, '/work/app');
+    const hooks = new FakeHooks();
+    const result = await run(kit, ['--yes'], claudeOnly(), hooks);
+    assert.equal(result.stdout[0], `UNCHANGED Claude Code: teamrig ${OLD} is installed`);
     assert.deepEqual(hooks.ran, []);
   });
 

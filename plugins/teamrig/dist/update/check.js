@@ -111,6 +111,14 @@ export class UpdateCheck {
         }
         return noticesOf(installs, state);
     }
+    /**
+     * The version of `plugin` its `marketplace` publishes, asked now whatever the last check's age; what was known before
+     * when it cannot be asked, and undefined when nothing was.
+     */
+    async newest(plugin, marketplace) {
+        const state = await this.refresh(await this.installs(), await this.state(), this.deps.now());
+        return state.published[marketplace]?.versions[plugin];
+    }
     /** Hides `plugin`'s update notices until a version newer than `version` is published. */
     async dismiss(plugin, version) {
         const state = await this.state();

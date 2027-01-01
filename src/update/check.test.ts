@@ -140,6 +140,26 @@ function setup(versions: Readonly<Record<string, string>> = { 'teamrig@kit': '0.
 
 const NOTICE = { plugin: 'teamrig', marketplace: 'kit', installed: '0.332.0', newest: '0.333.0' };
 
+describe('UpdateCheck.newest', () => {
+  it('asks the marketplace again however fresh the last check is', async () => {
+    const { git, check } = setup();
+    await check().notices();
+    git.sha = 'bbb222';
+    git.version = '0.334.0';
+    assert.equal(await check().newest('teamrig', 'kit'), '0.334.0');
+  });
+
+  it('gives what was known when the marketplace cannot be asked, and nothing when nothing was', async () => {
+    const known = setup();
+    await known.check().notices();
+    known.git.online = false;
+    assert.equal(await known.check().newest('teamrig', 'kit'), '0.333.0');
+    const unknown = setup();
+    unknown.git.online = false;
+    assert.equal(await unknown.check().newest('teamrig', 'kit'), undefined);
+  });
+});
+
 describe('UpdateCheck.notices, a cloned marketplace', () => {
   it('asks the remote through its own bare repository and tells of the newer version', async () => {
     const { git, files, check } = setup();
