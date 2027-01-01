@@ -17,10 +17,12 @@ import { parseServeRecord } from './record.ts';
  */
 
 /**
- * The hooks the entries send to the service: the ones every tool call or prompt runs, whose answer is all they do and
- * which may run twice without harm. A client that gave up waiting runs the hook itself while the service may still be
- * running it, so a hook that changes a session's state once (session-start, stop, restore-track, pre-compact,
- * effort-writeback, the subagent hooks) or waits long (refresh-wake's 90 s rewake) stays in its own process.
+ * The hooks the entries send to the service: the ones every tool call or prompt runs. A client that gave up waiting runs
+ * the hook itself while the service may still be running it, so a served run never does a thing that may happen only
+ * once: it asks `mayActOnce` right before it, and is handed back to its client. What a served run may still write is
+ * listed per hook in src/cli/served-hook-writes.test.ts, which a hook added here must join. A hook that changes a
+ * session's state once (session-start, stop, restore-track, pre-compact, effort-writeback, the subagent hooks) or waits
+ * long (refresh-wake's 90 s rewake) stays in its own process.
  */
 export const SERVED_HOOKS: ReadonlySet<string> = new Set([
   'guards',
