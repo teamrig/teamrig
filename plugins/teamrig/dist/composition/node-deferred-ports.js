@@ -3,7 +3,11 @@ import { nodeFiles } from "../core/files.js";
 import { resolveKitHome } from "../core/home.js";
 import { realSleep } from "../core/lock.js";
 import { nodeProgramRunner } from "../core/program-runner.js";
-import { deferredChatWebhook, deferredCheckoutProbe, deferredExecSpawner, deferredFunction, deferredHookRunner, deferredHttpClient, deferredInstallMark, deferredOwnerProof, deferredReleaseAttestations, deferredRuntimeProbe, deferredStepRunner, deferredTerminalHosts, deferredTerminalPrograms, } from "./deferred-ports.js";
+import { deferredChatWebhook, deferredCheckoutProbe, deferredExecSpawner, deferredFunction, deferredHookRunner, deferredHttpClient, deferredInstallMark, deferredOwnerProof, deferredPrivateFolder, deferredReleaseAttestations, deferredRuntimeProbe, deferredStepRunner, deferredTerminalHosts, deferredTerminalPrograms, } from "./deferred-ports.js";
+/** The user's POSIX id from a process, undefined where the platform gives none (Windows). */
+export function userIdOf(proc) {
+    return proc.getuid?.();
+}
 export async function loadOverlayPackages(facts) {
     const [{ installedPackagesSource }, { loadOverlayPackages: loadPackages }] = await Promise.all([import("../overlay/installed.js"), import("../overlay/packages.js")]);
     return installedPackagesSource(nodeFiles(realSleep), resolveKitHome(facts.env, facts.userHome), loadPackages);
@@ -34,6 +38,9 @@ export async function loadMarkExecutable(facts) {
 export async function loadInstallMark(facts) {
     const { nodeInstallMark } = await import("../kit/install-mark.js");
     return nodeInstallMark(facts.platform, facts.env['SystemRoot'], nodeProgramRunner);
+}
+export async function loadPrivateFolder(facts) {
+    return (await import("../core/private-folder.js")).nodePrivateFolder(facts.platform, facts.uid);
 }
 export async function loadHookRunner(facts) {
     return (await import("../deploy/hooks.js")).nodeHookRunner(facts.platform);
@@ -66,6 +73,7 @@ export function nodeDeferredPorts(facts) {
         releaseAttestations: deferredReleaseAttestations(loadReleaseAttestations),
         markExecutable: deferredFunction(loadMarkExecutable.bind(undefined, facts)),
         installMark: deferredInstallMark(loadInstallMark.bind(undefined, facts)),
+        privateFolder: deferredPrivateFolder(loadPrivateFolder.bind(undefined, facts)),
         hooks: deferredHookRunner(loadHookRunner.bind(undefined, facts)),
         exec: {
             spawner: deferredExecSpawner(loadExecSpawner.bind(undefined, facts)),

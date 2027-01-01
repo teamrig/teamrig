@@ -3,6 +3,7 @@ import { nodeFiles } from '../core/files.ts';
 import { resolveKitHome, type Env } from '../core/home.ts';
 import type { HttpClient } from '../core/http.ts';
 import { realSleep } from '../core/lock.ts';
+import type { PrivateFolder } from '../core/private-folder.ts';
 import { nodeProgramRunner } from '../core/program-runner.ts';
 import type { ChatWebhook } from '../core/webhook.ts';
 import type { StepRunner } from '../delivery/steps.ts';
@@ -25,6 +26,7 @@ import {
   deferredHttpClient,
   deferredInstallMark,
   deferredOwnerProof,
+  deferredPrivateFolder,
   deferredReleaseAttestations,
   deferredRuntimeProbe,
   deferredStepRunner,
@@ -36,7 +38,7 @@ import type { TerminalPrograms } from './terminal-programs.ts';
 
 /**
  * The node adapters of the ports only a few commands call (hooks, steps, exec, the owner's proof, installs, release
- * checks), each loaded by its own `load<Port>` at the port's first call (T7036); serve's load through
+ * checks, the kit home's privacy), each loaded by its own `load<Port>` at the port's first call (T7036); serve's load through
  * cli/on-use-ports.ts (T7171). Apart from node-main.ts, which
  * every CLI start and every guard hook runs, so each loader is specced without a CLI run; this module imports each
  * adapter's module only as a type or through `import()`, which the closure spec holds.
@@ -50,6 +52,13 @@ export interface NodeProcessFacts {
   readonly pid: number;
   readonly execPath: string;
   readonly version: string;
+  /** The user's POSIX id, undefined on Windows, where Node.js gives none. */
+  readonly uid: number | undefined;
+}
+
+/** The user's POSIX id from a process, undefined where the platform gives none (Windows). */
+export function userIdOf(proc: { readonly getuid?: () => number }): number | undefined {
+  return proc.getuid?.();
 }
 
 /** The few-command ports node-main.ts hands the runtime, each built at its first call. */
@@ -63,6 +72,7 @@ export interface NodeDeferredPorts {
   readonly releaseAttestations: ReleaseAttestations;
   readonly markExecutable: MarkExecutable;
   readonly installMark: InstallMark;
+  readonly privateFolder: PrivateFolder;
   readonly hooks: HookRunner;
   readonly exec: ExecPorts;
   readonly webhook: ChatWebhook;
@@ -109,6 +119,10 @@ export async function loadInstallMark(facts: NodeProcessFacts): Promise<InstallM
   return nodeInstallMark(facts.platform, facts.env['SystemRoot'], nodeProgramRunner);
 }
 
+export async function loadPrivateFolder(facts: NodeProcessFacts): Promise<PrivateFolder> {
+  return (await import('../core/private-folder.ts')).nodePrivateFolder(facts.platform, facts.uid);
+}
+
 export async function loadHookRunner(facts: NodeProcessFacts): Promise<HookRunner> {
   return (await import('../deploy/hooks.ts')).nodeHookRunner(facts.platform);
 }
@@ -146,6 +160,7 @@ export function nodeDeferredPorts(facts: NodeProcessFacts): NodeDeferredPorts {
     releaseAttestations: deferredReleaseAttestations(loadReleaseAttestations),
     markExecutable: deferredFunction(loadMarkExecutable.bind(undefined, facts)),
     installMark: deferredInstallMark(loadInstallMark.bind(undefined, facts)),
+    privateFolder: deferredPrivateFolder(loadPrivateFolder.bind(undefined, facts)),
     hooks: deferredHookRunner(loadHookRunner.bind(undefined, facts)),
     exec: {
       spawner: deferredExecSpawner(loadExecSpawner.bind(undefined, facts)),

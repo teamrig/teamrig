@@ -18,6 +18,10 @@ export function deferredStepRunner(load) {
     const real = once(load);
     return { run: async (request, started) => (await real()).run(request, started) };
 }
+export function deferredPrivateFolder(load) {
+    const real = once(load);
+    return { ensure: async (path) => (await real()).ensure(path) };
+}
 export function deferredInstallMark(load) {
     const real = once(load);
     return {

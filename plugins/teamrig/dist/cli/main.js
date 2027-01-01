@@ -1453,6 +1453,10 @@ function deferredStepRunner(load2) {
   const real = once(load2);
   return { run: async (request3, started2) => (await real()).run(request3, started2) };
 }
+function deferredPrivateFolder(load2) {
+  const real = once(load2);
+  return { ensure: async (path) => (await real()).ensure(path) };
+}
 function deferredInstallMark(load2) {
   const real = once(load2);
   return {
@@ -4624,7 +4628,7 @@ var KIT_VERSION;
 var init_version3 = __esm({
   "plugins/teamrig/dist/core/version.js"() {
     "use strict";
-    KIT_VERSION = "0.617.3";
+    KIT_VERSION = "0.618.0";
   }
 });
 
@@ -9999,6 +10003,108 @@ var init_install_mark = __esm({
   }
 });
 
+// plugins/teamrig/dist/core/private-folder.js
+var private_folder_exports = {};
+__export(private_folder_exports, {
+  NO_POSIX_MODES: () => NO_POSIX_MODES,
+  PRIVATE_FOLDER_MODE: () => PRIVATE_FOLDER_MODE,
+  modeText: () => modeText,
+  nodeFolderOps: () => nodeFolderOps,
+  nodePrivateFolder: () => nodePrivateFolder,
+  posixPrivateFolder: () => posixPrivateFolder,
+  privateFolderLine: () => privateFolderLine,
+  privateFolderReport: () => privateFolderReport,
+  privateFolderWrote: () => privateFolderWrote,
+  reportedPrivateFolder: () => reportedPrivateFolder
+});
+import { chmod as chmod5, mkdir as mkdir4, stat as stat4 } from "node:fs/promises";
+function posixPrivateFolder(ops) {
+  return {
+    async ensure(path) {
+      const found2 = await ops.stat(path);
+      if (found2 === void 0) {
+        await ops.makeFolder(path, PRIVATE_FOLDER_MODE);
+        await ops.chmod(path, PRIVATE_FOLDER_MODE);
+        return { kind: "created", path };
+      }
+      if (found2.uid !== ops.uid) {
+        return { kind: "not-owned", path, uid: found2.uid };
+      }
+      if ((found2.mode & SHARED_BITS) === 0) {
+        return { kind: "private", path };
+      }
+      await ops.chmod(path, PRIVATE_FOLDER_MODE);
+      return { kind: "tightened", path, from: found2.mode & PERMISSION_BITS };
+    }
+  };
+}
+function reportedPrivateFolder(privacy) {
+  return { ensure: async (path) => privateFolderReport(await privacy.ensure(path)) };
+}
+async function folderStatOf(path) {
+  try {
+    const found2 = await stat4(path);
+    if (!found2.isDirectory()) {
+      throw new Error(`${path} is not a folder`);
+    }
+    return { mode: found2.mode, uid: found2.uid };
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") {
+      return void 0;
+    }
+    throw error;
+  }
+}
+function nodeFolderOps(uid) {
+  return {
+    stat: folderStatOf,
+    makeFolder: async (path, mode) => {
+      await mkdir4(path, { recursive: true, mode });
+    },
+    chmod: chmod5,
+    uid
+  };
+}
+function nodePrivateFolder(platform, uid) {
+  if (platform === "win32" || uid === void 0) {
+    return NO_POSIX_MODES;
+  }
+  return reportedPrivateFolder(posixPrivateFolder(nodeFolderOps(uid)));
+}
+function modeText(mode) {
+  return (mode & PERMISSION_BITS).toString(8).padStart(3, "0");
+}
+function privateFolderWrote(outcome2) {
+  return outcome2.kind === "created" || outcome2.kind === "tightened";
+}
+function privateFolderLine(outcome2) {
+  switch (outcome2.kind) {
+    case "created":
+      return `created the kit home ${outcome2.path} as ${modeText(PRIVATE_FOLDER_MODE)}, so only your account reads it`;
+    case "tightened":
+      return `tightened the kit home ${outcome2.path} from ${modeText(outcome2.from)} to ${modeText(PRIVATE_FOLDER_MODE)}, so only your account reads it`;
+    case "not-owned":
+      return `the kit home ${outcome2.path} belongs to uid ${outcome2.uid}, not to you, so teamrig left its mode as it is: move the kit home to a folder your own account owns`;
+    case "private":
+    case "not-posix":
+      return void 0;
+  }
+}
+function privateFolderReport(outcome2) {
+  return { outcome: outcome2, line: privateFolderLine(outcome2), wrote: privateFolderWrote(outcome2) };
+}
+var PRIVATE_FOLDER_MODE, SHARED_BITS, PERMISSION_BITS, NO_POSIX_MODES;
+var init_private_folder = __esm({
+  "plugins/teamrig/dist/core/private-folder.js"() {
+    "use strict";
+    init_guards();
+    PRIVATE_FOLDER_MODE = 448;
+    SHARED_BITS = 63;
+    PERMISSION_BITS = 511;
+    NO_POSIX_MODES = reportedPrivateFolder({ ensure: async (path) => ({ kind: "not-posix", path }) });
+  }
+});
+
 // plugins/teamrig/dist/core/zone.js
 function pad(value) {
   return String(value).padStart(2, "0");
@@ -12899,6 +13005,9 @@ var init_system = __esm({
 });
 
 // plugins/teamrig/dist/composition/node-deferred-ports.js
+function userIdOf(proc) {
+  return proc.getuid?.();
+}
 async function loadOverlayPackages2(facts) {
   const [{ installedPackagesSource: installedPackagesSource2 }, { loadOverlayPackages: loadPackages }] = await Promise.all([Promise.resolve().then(() => (init_installed(), installed_exports)), Promise.resolve().then(() => (init_packages(), packages_exports))]);
   return installedPackagesSource2(nodeFiles(realSleep), resolveKitHome(facts.env, facts.userHome), loadPackages);
@@ -12928,6 +13037,9 @@ async function loadMarkExecutable(facts) {
 async function loadInstallMark(facts) {
   const { nodeInstallMark: nodeInstallMark2 } = await Promise.resolve().then(() => (init_install_mark(), install_mark_exports));
   return nodeInstallMark2(facts.platform, facts.env["SystemRoot"], nodeProgramRunner);
+}
+async function loadPrivateFolder(facts) {
+  return (await Promise.resolve().then(() => (init_private_folder(), private_folder_exports))).nodePrivateFolder(facts.platform, facts.uid);
 }
 async function loadHookRunner(facts) {
   return (await Promise.resolve().then(() => (init_hooks2(), hooks_exports))).nodeHookRunner(facts.platform);
@@ -12959,6 +13071,7 @@ function nodeDeferredPorts(facts) {
     releaseAttestations: deferredReleaseAttestations(loadReleaseAttestations),
     markExecutable: deferredFunction(loadMarkExecutable.bind(void 0, facts)),
     installMark: deferredInstallMark(loadInstallMark.bind(void 0, facts)),
+    privateFolder: deferredPrivateFolder(loadPrivateFolder.bind(void 0, facts)),
     hooks: deferredHookRunner(loadHookRunner.bind(void 0, facts)),
     exec: {
       spawner: deferredExecSpawner(loadExecSpawner.bind(void 0, facts)),
@@ -30805,7 +30918,7 @@ var init_pin2 = __esm({
 });
 
 // plugins/teamrig/dist/core/path-probe.js
-import { stat as stat4 } from "node:fs/promises";
+import { stat as stat5 } from "node:fs/promises";
 var NODE_PATH_PROBE;
 var init_path_probe = __esm({
   "plugins/teamrig/dist/core/path-probe.js"() {
@@ -30813,7 +30926,7 @@ var init_path_probe = __esm({
     NODE_PATH_PROBE = {
       async kind(path) {
         try {
-          const stats2 = await stat4(path);
+          const stats2 = await stat5(path);
           return stats2.isFile() ? "file" : stats2.isDirectory() ? "folder" : "none";
         } catch {
           return "none";
@@ -30956,7 +31069,7 @@ var init_store_program = __esm({
 });
 
 // plugins/teamrig/dist/plugin-store/node-folders.js
-import { readdir as readdir7, stat as stat5 } from "node:fs/promises";
+import { readdir as readdir7, stat as stat6 } from "node:fs/promises";
 import { join as join28 } from "node:path";
 function isMissing(error) {
   const code2 = errorCode(error);
@@ -30970,7 +31083,7 @@ var init_node_folders = __esm({
     NODE_STORE_FOLDERS = {
       async changedAt(path) {
         try {
-          return (await stat5(path)).mtimeMs;
+          return (await stat6(path)).mtimeMs;
         } catch (error) {
           if (isMissing(error)) {
             return void 0;
@@ -31161,7 +31274,7 @@ __export(folder_privacy_exports, {
   windowsAclScript: () => windowsAclScript,
   windowsFolderPrivacy: () => windowsFolderPrivacy
 });
-import { stat as stat6 } from "node:fs/promises";
+import { stat as stat7 } from "node:fs/promises";
 import { win32 as win3231 } from "node:path";
 async function resolved(realPath, path) {
   try {
@@ -31287,7 +31400,7 @@ function nodeFolderPrivacy(deps) {
   return posixFolderPrivacy({
     realPath,
     statOf: async (path) => {
-      const facts = await stat6(path);
+      const facts = await stat7(path);
       return { mode: facts.mode, uid: facts.uid };
     },
     uid: process.getuid?.()
@@ -34764,8 +34877,8 @@ var init_head_file = __esm({
     NODE_HEAD_FILE_DISK = {
       kind: (path) => {
         try {
-          const stat8 = statSync2(path, { throwIfNoEntry: false });
-          return stat8 === void 0 ? void 0 : stat8.isDirectory() ? "folder" : stat8.isFile() ? "file" : void 0;
+          const stat9 = statSync2(path, { throwIfNoEntry: false });
+          return stat9 === void 0 ? void 0 : stat9.isDirectory() ? "folder" : stat9.isFile() ? "file" : void 0;
         } catch {
           return void 0;
         }
@@ -35569,7 +35682,7 @@ var init_shell = __esm({
 // plugins/teamrig/dist/worktree/files.js
 import { execFile as execFile4 } from "node:child_process";
 import { randomUUID as randomUUID3 } from "node:crypto";
-import { lstat as lstat7, mkdir as mkdir4, readdir as readdir8, readFile as readFile8, readlink, rename as rename4, rmdir as rmdir2, symlink, unlink as unlink2 } from "node:fs/promises";
+import { lstat as lstat7, mkdir as mkdir5, readdir as readdir8, readFile as readFile8, readlink, rename as rename4, rmdir as rmdir2, symlink, unlink as unlink2 } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { dirname as dirname15, resolve as resolve6 } from "node:path";
 async function listing(dir) {
@@ -35710,7 +35823,7 @@ var init_files2 = __esm({
         await rmdir2(path);
       },
       async makeFolder(path) {
-        await mkdir4(path, { recursive: true });
+        await mkdir5(path, { recursive: true });
       },
       async canonical(path) {
         try {
@@ -125911,6 +126024,10 @@ async function trackKitSelfInstall(runtime, kitHome) {
   const logged = restoreLogged(runtime, kitHome);
   const skipped2 = { note: void 0, installed: false };
   try {
+    const privacy = await runtime.privateFolder.ensure(kitHome);
+    if (privacy.line !== void 0) {
+      await logged(`kit: ${privacy.line}`);
+    }
     const plan2 = await planRunningKit({ files: runtime.files, kitHome, clientRoot: clientRootOf(runtime.self.script), version: KIT_VERSION });
     if (plan2.kind === "settled") {
       const launcher = syncKitLauncher(runtime.files, kitHome, kitStartLock(runtime, kitHome, logged)).then(kitLauncherLogLine);
@@ -154696,7 +154813,7 @@ __export(hooks_place_exports, {
   gitHooksOf: () => gitHooksOf,
   hooksPlaceOf: () => hooksPlaceOf
 });
-import { chmod as chmod5, lstat as lstat8, stat as stat7 } from "node:fs/promises";
+import { chmod as chmod6, lstat as lstat8, stat as stat8 } from "node:fs/promises";
 import { join as join182, resolve as resolve32 } from "node:path";
 function failure(args, status3, stderr, unanswered) {
   return `git ${args.join(" ")} ${unanswered ?? `exited ${String(status3)}${stderr.trim() === "" ? "" : `: ${stderr.trim()}`}`}`;
@@ -154724,14 +154841,14 @@ function gitHooksOf(run3) {
     place: (dir) => Promise.resolve(hooksPlaceOf(run3, dir)),
     mode: async (path) => {
       try {
-        return (await stat7(path)).mode & PERMISSION_BITS;
+        return (await stat8(path)).mode & PERMISSION_BITS2;
       } catch {
         return void 0;
       }
     },
     setMode: async (path, mode) => {
       try {
-        await chmod5(path, mode);
+        await chmod6(path, mode);
         return true;
       } catch {
         return false;
@@ -154746,14 +154863,14 @@ function gitHooksOf(run3) {
     }
   };
 }
-var NEW_SCRIPT_MODE, UNSET, PERMISSION_BITS;
+var NEW_SCRIPT_MODE, UNSET, PERMISSION_BITS2;
 var init_hooks_place = __esm({
   "plugins/teamrig/dist/git-hooks/hooks-place.js"() {
     "use strict";
     init_git_run();
     NEW_SCRIPT_MODE = 493;
     UNSET = 1;
-    PERMISSION_BITS = 4095;
+    PERMISSION_BITS2 = 4095;
   }
 });
 
@@ -155198,6 +155315,10 @@ async function installKitRelease(runtime, source, write2, command) {
     const current = await readKitCurrent(runtime.files, kitHome);
     runtime.out.stdout(`PREVIEW nothing written (add --${WRITE_SWITCH} to write): copy ${release} from ${clientRoot} to ${kitVersionFolder(kitHome, KIT_VERSION)}; current ${current?.version ?? "no version"} -> ${KIT_VERSION} unless a pin or a newer version holds it; then write ${cliLauncherPath(kitHome)}, the kit launcher, from the copy current names once it matches its integrity list`);
     return cliPutOnPath(runtime, kitHome, false);
+  }
+  const privacy = await runtime.privateFolder.ensure(kitHome);
+  if (privacy.line !== void 0) {
+    runtime.out.stdout(`${privacy.wrote ? "WROTE" : "NOTE"} ${privacy.line}`);
   }
   const outcome2 = await installRunningKit({
     files: runtime.files,
@@ -169662,8 +169783,9 @@ var init_run3 = __esm({
   kit install --tag <tag> --commit <sha> [--yes]   copies the running teamrig, a clone of the release
       branch at that tag and commit, into the kit home and names it current (unless a pin or a newer version
       holds it), then writes the kit launcher hook lines run and puts teamrig on the user's PATH as a session
-      start does; the teamrig install script runs it for a host with no teamrig plugin; without --yes it shows
-      the copy and the PATH steps and writes nothing; only the person writes it
+      start does; before the copy it makes the kit home your account's alone (0700 on macOS and Linux, as each
+      session start does too); the teamrig install script runs it for a host with no teamrig plugin; without
+      --yes it shows the copy and the PATH steps and writes nothing; only the person writes it
   kit update [--channel stable|preview] [--no-attestation] [--yes]   installs the newest release of the
       channel (default stable): the release tag at the head of its branch, cloned by that tag and checked to
       be the tag's commit, its integrity list checked to be one the release workflow attested under the tag's
@@ -170951,7 +171073,8 @@ async function nodeRuntimeOf(entry, context) {
     platform: process.platform,
     pid: process.pid,
     execPath: process.execPath,
-    version: process.version
+    version: process.version,
+    uid: userIdOf(process)
   });
   return {
     env,
@@ -171032,6 +171155,7 @@ async function nodeRuntimeOf(entry, context) {
     },
     kitTree: nodeKitTree(),
     installMark: deferred.installMark,
+    privateFolder: deferred.privateFolder,
     launcherFiles: nodeLauncherFiles,
     folderPrivacy: folderPrivacyOnUse({
       platform: process.platform,

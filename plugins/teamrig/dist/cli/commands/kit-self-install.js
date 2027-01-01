@@ -54,6 +54,11 @@ export async function trackKitSelfInstall(runtime, kitHome) {
     const logged = restoreLogged(runtime, kitHome);
     const skipped = { note: undefined, installed: false };
     try {
+        // First, before any write creates the kit home with the umask's mode (T7239); a home an older teamrig left open heals here.
+        const privacy = await runtime.privateFolder.ensure(kitHome);
+        if (privacy.line !== undefined) {
+            await logged(`kit: ${privacy.line}`);
+        }
         const plan = await planRunningKit({ files: runtime.files, kitHome, clientRoot: clientRootOf(runtime.self.script), version: KIT_VERSION });
         if (plan.kind === 'settled') {
             const launcher = syncKitLauncher(runtime.files, kitHome, kitStartLock(runtime, kitHome, logged)).then(kitLauncherLogLine);
