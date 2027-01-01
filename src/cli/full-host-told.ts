@@ -55,7 +55,8 @@ export async function tellFullHost(runtime: CliRuntime, kit: Kit, config: KitCon
   const told = await runtime.files.read(toldPath);
   const record = told === undefined ? undefined : parseObject(told);
   const toldAt = record === undefined ? undefined : numberField(record, 'at');
-  if (toldAt !== undefined && toldAt >= waits.since) {
+  // A time ahead of now (a clock set back, a damaged file) is no telling: taken as one, it would keep everyone untold until then.
+  if (toldAt !== undefined && toldAt <= now && toldAt >= waits.since) {
     return [];
   }
   // First, so a line or a page that cannot go out is not tried again every minute.
