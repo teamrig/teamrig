@@ -8,6 +8,7 @@ import { isHostSessionId } from '../core/host-session.ts';
 import { MS_PER_DAY, MS_PER_HOUR } from '../core/time.ts';
 import { coloured, meetingLabel, otherTabLabel, type StatusLineMeeting } from '../meeting/status-line.ts';
 import type { DatedRateLimits, RateLimits, RateWindow, StatusLine, UsageMeter } from '../ports/host/index.ts';
+import { storedPoolOf, type UsagePool } from './usage-pool.ts';
 
 /**
  * Status line snapshots: what Claude Code's status line input says about one session, saved as
@@ -20,6 +21,8 @@ import type { DatedRateLimits, RateLimits, RateWindow, StatusLine, UsageMeter } 
  * - `cwd`: the session's folder;
  * - `agent_name`, `model`: the agent's name and the model's display name, or null;
  * - `effort`, `host_version`: the session's effort level and the version of the host's program, or null or absent;
+ * - `host`, `login`: the AI CLI's id and the opaque key of the login's folder, the usage pool `rate_limits` is of
+ *   (`usage-pool.ts`); null or absent, both, when the writer does not know it;
  * - `rate_limits`: null, or `{ five_hour, seven_day }`, each null or absent, or
  *   `{ used_percentage, resets_at }` (percent used, and the reset in epoch seconds);
  * - `rate_limits_since`: when the session's snapshots began to show these rate limits, ISO 8601 UTC, so
@@ -52,6 +55,8 @@ export interface StatusSnapshot {
   readonly effort: string | null;
   /** The version of the host's program running the session. */
   readonly hostVersion: string | null;
+  /** The usage pool `rateLimits` is of, which the save names (snapshot-save.ts); null when the writer named none. */
+  readonly pool: UsagePool | null;
   readonly rateLimits: RateLimits | null;
   /** When the session's snapshots began to show `rateLimits`: the reading was taken by then; null: by `ts`. */
   readonly rateLimitsSince: string | null;
@@ -121,6 +126,7 @@ export function snapshotOfStatus(source: StatusSource, input: string, now: numbe
     model: reading.model ?? null,
     effort: reading.effort ?? null,
     hostVersion: reading.hostVersion ?? null,
+    pool: null,
     rateLimits,
     rateLimitsSince: rateLimits === null ? null : ts,
     rateLimitsAfter: null,
@@ -156,6 +162,7 @@ export function snapshotOfTranscript(session: TranscriptSession, reading: DatedR
     model: session.model ?? null,
     effort: session.effort ?? null,
     hostVersion: null,
+    pool: null,
     rateLimits: reading.limits,
     rateLimitsSince: new Date(Math.min(reading.at, now)).toISOString(),
     rateLimitsAfter: null,
@@ -196,6 +203,8 @@ export function formatSnapshot(snapshot: StatusSnapshot): string {
     model: snapshot.model,
     effort: snapshot.effort,
     host_version: snapshot.hostVersion,
+    host: snapshot.pool?.host ?? null,
+    login: snapshot.pool?.login ?? null,
     rate_limits: limits === null ? null : { five_hour: storedWindow(limits.fiveHour), seven_day: storedWindow(limits.sevenDay) },
     rate_limits_since: snapshot.rateLimitsSince,
     rate_limits_after: snapshot.rateLimitsAfter,
@@ -226,6 +235,7 @@ export function parseSnapshot(text: string): StatusSnapshot | undefined {
     model: textOrNull(stored['model']),
     effort: textOrNull(stored['effort']),
     hostVersion: textOrNull(stored['host_version']),
+    pool: storedPoolOf(stored['host'], stored['login']),
     rateLimits,
     rateLimitsSince: since,
     rateLimitsAfter: rateLimits === null ? null : timeUpTo(stored['rate_limits_after'], since ?? ts, false),

@@ -214,6 +214,7 @@ describe('teamrig merge', () => {
       model: null,
       effort: null,
       hostVersion: null,
+      pool: null,
       rateLimits: { fiveHour: null, sevenDay: { usedPct: 90, resetsAt: Date.parse('2030-01-08T12:00:00Z') } },
       rateLimitsSince: null,
       rateLimitsAfter: null,

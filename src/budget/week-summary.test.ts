@@ -25,6 +25,7 @@ function reading(sessionId: string, usedPct: number, since: string, after: strin
     model: 'Opus 5.5',
     effort: null,
     hostVersion: null,
+    pool: null,
     rateLimits: { fiveHour: null, sevenDay: { usedPct, resetsAt: RESETS_AT } },
     rateLimitsSince: since,
     rateLimitsAfter: after,

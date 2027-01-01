@@ -2,6 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { Files } from '../core/files.ts';
+import type { JsonRecord } from '../core/guards.ts';
+import { parseObject } from '../core/jsonl.ts';
 import { MS_PER_DAY } from '../core/time.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { MemoryFiles, normalisePath } from '../testing/memory-files.ts';
@@ -32,6 +34,7 @@ import {
   type WeekFold,
   type WeekUse,
 } from './snapshot.ts';
+import type { UsagePool } from './usage-pool.ts';
 import { shippedStatusSource } from '../testing/shipped-status-line.ts';
 
 const SID = '0b6f9c2e-5d1a-4c3e-9f7a-2e8d4b1c6a90';
@@ -62,7 +65,7 @@ const STATUS = JSON.stringify(STATUS_INPUT);
 /** The pinned file format: a status line of any make that writes this is read by `teamrig budget`. */
 const STORED =
   '{"ts":"2026-10-15T12:00:50.598Z","session_id":"0b6f9c2e-5d1a-4c3e-9f7a-2e8d4b1c6a90","cwd":"/work/app",' +
-  '"agent_name":"reviewer","model":"Opus 5.5","effort":"high","host_version":"2.1.0","rate_limits":{"five_hour":{"used_percentage":6,"resets_at":1792081200},' +
+  '"agent_name":"reviewer","model":"Opus 5.5","effort":"high","host_version":"2.1.0","host":null,"login":null,"rate_limits":{"five_hour":{"used_percentage":6,"resets_at":1792081200},' +
   '"seven_day":{"used_percentage":57,"resets_at":1792544400}},"rate_limits_since":"2026-10-15T12:00:50.598Z","rate_limits_after":null,' +
   '"cost_usd":857.79,"context_used_pct":15,"context_input_tokens":153654}';
 
@@ -75,6 +78,7 @@ function snapshot(overrides: Partial<StatusSnapshot> = {}): StatusSnapshot {
     model: 'Opus 5.5',
     effort: null,
     hostVersion: null,
+    pool: null,
     rateLimits: { fiveHour: null, sevenDay: { usedPct: 57, resetsAt: WEEK_RESET_S * 1000 } },
     rateLimitsSince: null,
     rateLimitsAfter: null,
@@ -180,6 +184,7 @@ describe('snapshotOfStatus and formatSnapshot', () => {
         model: 'Other 1',
         effort: 'low',
         hostVersion: '9.1',
+        pool: null,
         rateLimits: { fiveHour: null, sevenDay: { usedPct: 3, resetsAt: 5000 } },
         rateLimitsSince: ts,
         rateLimitsAfter: null,
@@ -220,6 +225,17 @@ describe('parseSnapshot', () => {
     assert.equal(formatSnapshot(read), STORED);
   });
 
+  it('keeps the usage pool its reading is of, and takes a half or unsafe one as none (T7791)', () => {
+    const pool = { host: 'claude-code', login: '0123456789abcdef' };
+    const text = formatSnapshot(snapshot({ pool }));
+    assert.deepEqual(parseSnapshot(text)?.pool, pool);
+    const poolWith = (fields: JsonRecord): UsagePool | null | undefined => parseSnapshot(JSON.stringify({ ...parseObject(text), ...fields }))?.pool;
+    assert.equal(poolWith({ host: null }), null);
+    assert.equal(poolWith({ login: null }), null);
+    assert.equal(poolWith({ host: '../up' }), null);
+    assert.equal(poolWith({ login: 'you@example.com' }), null);
+  });
+
   it('reads another status line that copies the whole rate_limits object, with keys it does not know', () => {
     const text = JSON.stringify({
       ts: '2026-10-15T11:47:43.179Z',
@@ -236,6 +252,7 @@ describe('parseSnapshot', () => {
       model: null,
       effort: null,
       hostVersion: null,
+      pool: null,
       rateLimits: { fiveHour: null, sevenDay: { usedPct: 47, resetsAt: WEEK_RESET_S * 1000 } },
       rateLimitsSince: null,
       rateLimitsAfter: null,

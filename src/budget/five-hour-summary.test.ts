@@ -32,6 +32,7 @@ function snapshotOf(fiveHour: RateWindow | null, since: string | null, ts = THIR
     model: 'Opus 5.5',
     effort: null,
     hostVersion: null,
+    pool: null,
     rateLimits: { fiveHour,sevenDay: { usedPct: 10, resetsAt: Date.parse('2030-01-14T01:00:00.000Z') } },
     rateLimitsSince: since,
     rateLimitsAfter: null,
