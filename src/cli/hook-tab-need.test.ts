@@ -78,6 +78,32 @@ describe('hooks: the tab file', () => {
     assert.deepEqual(await tabOf(kit), { ...asked, since: '2030-01-08T10:01:00.000Z' });
   });
 
+  it("writes nothing at a compaction's start or end in a run that may not act once, so the run that may keeps the ask (T7732)", async () => {
+    const kit = new CliHarness(TEAM);
+    const decision = payload('Stop', { stop_hook_active: false, last_assistant_message: 'T4 is ready.\n\nDecision needed: ship it?' });
+    await kit.run(['hook', 'stop'], { stdin: decision, env: ALPHA });
+    const asked = await tabOf(kit);
+    assert.equal(asked?.state, 'decision');
+    let asks = 0;
+    const mayActOnce = (): boolean => {
+      asks += 1;
+      return false;
+    };
+    const tabFiles = (): (readonly [string, string | undefined])[] => kit.files.paths().filter((path) => path.includes('tabs')).map((path) => [path, kit.files.get(path)] as const);
+    for (const event of ['PreCompact', 'PostCompact']) {
+      const stdin = payload(event, { trigger: 'auto' });
+      const before = tabFiles();
+      const served = await kit.run(['hook', 'tab-status'], { stdin, env: ALPHA, mayActOnce });
+      assert.deepEqual([served.code, served.stdout], [EXIT.ok, []]);
+      assert.deepEqual(tabFiles(), before, event);
+      await kit.run(['hook', 'tab-status'], { stdin, env: ALPHA });
+    }
+    assert.equal(asks, 2);
+    assert.deepEqual(await tabOf(kit), asked);
+    await kit.run(['hook', 'tab-status'], { stdin: payload('UserPromptSubmit', { prompt: 'go' }), env: ALPHA, mayActOnce });
+    assert.equal(asks, 2, 'every other event asks nothing, so its run stays served');
+  });
+
   it('keeps the file for an event that changes nothing, and writes none for a tab that is no session or on an error', async () => {
     const kit = new CliHarness(TEAM);
     await kit.run(['hook', 'tab-status'], { stdin: payload('UserPromptSubmit', { prompt: 'go' }), env: ALPHA });
