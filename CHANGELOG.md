@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.618.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.617.3...teamrig-v0.618.0) (2027-01-01)
+
+
+### Features
+
+* **core:** a port that makes a folder the user's alone, 0700 on POSIX (T7239) ([cf859b4](https://github.com/teamrig/teamrig/commit/cf859b42b68cf11c82ac26eaca923c141cf53774))
+* **kit:** each session start and kit install make the kit home user-only (T7239) ([2ab8ed5](https://github.com/teamrig/teamrig/commit/2ab8ed53f8fee1d2c03ba0fa811fb5ebb6ba72da))
+
+
+### Bug Fixes
+
+* **cli:** read the user's id through a specced helper, so node-main keeps its branch floor (T7239) ([dc0754b](https://github.com/teamrig/teamrig/commit/dc0754b76aab3c2e396749af262c108404440b48))
+* **core:** the private-folder port reports its own line, so the hook path loads no new module (T7239) ([23c549e](https://github.com/teamrig/teamrig/commit/23c549e4f915cadbbba9fc0c5d31cdd570c8c799))
+
 ## [0.617.3](https://github.com/teamrig/teamrig/compare/teamrig-v0.617.2...teamrig-v0.617.3) (2027-01-01)
 
 
