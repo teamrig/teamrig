@@ -18,9 +18,11 @@ import { seedKitHome } from '../../testing/kit-home.ts';
 import { EXIT } from '../runtime.ts';
 import { hookEnvAllows, hookEnvListOf } from '../../serve/hook-env.ts';
 import { hookKeyFileText, parseHookKeyFile } from '../../serve/hook-key-file.ts';
+import { textKeyFileText } from '../../serve/text-key.ts';
 
 const RECORD_PATH = join(KIT, 'serve.json');
 const HOOK_KEY_PATH = join(KIT, 'serve-hook.key');
+const TEXT_KEY_PATH = join(KIT, 'serve-text.key');
 const RECORDED_PID = 5150;
 const RECORDED_PORT = 4200;
 const RECORDED: ServeRecord = { port: RECORDED_PORT, pid: RECORDED_PID, token: 'held-token', version: '0.1.0' };
@@ -89,7 +91,7 @@ describe('teamrig serve', () => {
       assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
       assert.deepEqual(result.stdout, [`teamrig serve runs at http://127.0.0.1:${FAKE_FREE_PORT}/; Ctrl-C ends it`]);
       assert.deepEqual(held, { port: FAKE_FREE_PORT, pid: CLI_PID, token: 'minted-1', version: KIT_VERSION });
-      assert.deepEqual(serve.privateWrites, [HOOK_KEY_PATH, RECORD_PATH], 'the hook key goes down before the record names this start');
+      assert.deepEqual(serve.privateWrites, [TEXT_KEY_PATH, HOOK_KEY_PATH, RECORD_PATH], 'both keys go down before the record names this start');
       assert.equal(proof, proofOf('minted-1', 'nonce-1'));
       assert.equal(serve.handler, undefined, 'the socket is closed at the end');
       assert.equal(serve.records.has(RECORD_PATH), false, 'its own record is removed');
@@ -113,6 +115,25 @@ describe('teamrig serve', () => {
       assert.notEqual(file.key, 'minted-1', 'never the token');
       const allows = hookEnvAllows(file.env);
       assert.deepEqual(['TEAMRIG_TEAM', 'PATH', 'GH_TOKEN', 'NODE_OPTIONS'].map(allows), [true, true, false, false]);
+    });
+
+    it('writes a text key apart from the token and the hook key, and leaves it at its end (T8426)', async () => {
+      const kit = new CliHarness();
+      const { serve, signals, sleep } = world();
+      const result = await kit.run(['serve'], { serve: serve.ports, signals, sleep });
+      assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+      assert.equal(serve.records.get(TEXT_KEY_PATH), textKeyFileText('minted-3'));
+    });
+
+    it('keeps the text key a former start wrote, so the values made with it outlive a restart (T8426)', async () => {
+      const kit = new CliHarness();
+      const held = textKeyFileText('k'.repeat(43));
+      const { serve, signals, sleep } = world();
+      serve.records.set(TEXT_KEY_PATH, held);
+      const result = await kit.run(['serve'], { serve: serve.ports, signals, sleep });
+      assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+      assert.deepEqual(serve.privateWrites, [HOOK_KEY_PATH, RECORD_PATH], 'the text key is not written again');
+      assert.equal(serve.records.get(TEXT_KEY_PATH), held);
     });
 
     it('leaves a hook key another start wrote over its own', async () => {
@@ -254,7 +275,7 @@ describe('teamrig serve', () => {
       ]);
       const result = await kit.run(['serve', '--open'], { serve: serve.ports, signals, sleep });
       assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
-      assert.deepEqual(serve.opened, [`http://127.0.0.1:${FAKE_FREE_PORT}${OPEN_PATH}?${OPEN_CODE_KEY}=minted-3`], 'minted after the token and the hook key');
+      assert.deepEqual(serve.opened, [`http://127.0.0.1:${FAKE_FREE_PORT}${OPEN_PATH}?${OPEN_CODE_KEY}=minted-4`], 'minted after the token, the hook key and the text key');
       assert.deepEqual(swaps, [303, 401], 'the code opens once, and a replay is refused');
       assert.doesNotMatch(printed(result), /minted-/u);
     });
