@@ -8,7 +8,7 @@ import type { PostText } from './post-text.ts';
 export async function casePost(text: string): Promise<PostText> {
   // Loaded at the call, since the plugin API exports this and a guard's start reads that whole.
   const [{ SecretScanner }, { publicWordsOf }, { postGate }] = await Promise.all([import('../core/secrets.ts'), import('../public-text/words.ts'), import('./post-gate.ts')]);
-  const gate = postGate({ scanner: new SecretScanner([]), sessions: new Set(), owner: publicWordsOf([], [], { words: [], allow: [] }), withheld: new Set() });
+  const gate = postGate({ scanner: new SecretScanner([]), sessions: new Set(), owner: publicWordsOf([], [], { words: [], allow: [] }), withheld: () => undefined });
   const gated = gate({ subject: 'the text of the case', kind: 'comment', text });
   if (gated.kind === 'refused') {
     throw new Error(gated.reason);

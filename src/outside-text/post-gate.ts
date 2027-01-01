@@ -7,7 +7,6 @@ import { rewritten } from './gateway.ts';
 import type { OutsideText } from './outside-text.ts';
 import { checkedPostText, openPostText, type PostText } from './post-text.ts';
 import { hasUnseenCharacters } from './unseen.ts';
-import { namesOneOf } from './whole-name.ts';
 
 /**
  * The one check of everything a team posts, whichever command, sync or tool writes it: what comes out is the only text
@@ -37,8 +36,8 @@ export interface PostChecks {
   readonly sessions: ReadonlySet<string>;
   /** The owner's own list (`publicText`). */
   readonly owner: PublicWords;
-  /** The links, repositories and packages of outside texts held back from the team, as an offer names them. */
-  readonly withheld: ReadonlySet<string>;
+  /** What a text names that an outside text held back from the team offers, as a refusal tells it (withheld-names.ts `heldNameReader`). */
+  readonly withheld: (text: string) => string | undefined;
 }
 
 export type Gated =
@@ -90,8 +89,10 @@ const tooManyMarks: Rule = (subject, text) => {
     : undefined;
 };
 
-const withheld: Rule = (subject, text, checks) =>
-  namesOneOf(text, checks.withheld) ? `${subject} names a link or a package of an outside text that is held back: leave it out until a maintainer has cleared that text` : undefined;
+const withheld: Rule = (subject, text, checks) => {
+  const name = checks.withheld(text);
+  return name === undefined ? undefined : `${subject} names ${name}, which an outside text held back from the team offers: leave it out until a maintainer has cleared that text`;
+};
 
 /** Each kind's rules, in the order their refusals are given: the first one met is the one told. */
 const RULES: Readonly<Record<PostKind, readonly Rule[]>> = {

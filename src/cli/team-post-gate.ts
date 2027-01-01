@@ -17,7 +17,6 @@ export function teamPostGate(roster: Pick<Roster, 'ids' | 'nameOf'>, config: Kit
     scanner,
     sessions: insideWordsOf(roster.ids.map((id) => ({ id, name: roster.nameOf(id) })), repos),
     owner: publicWordsOf([], repos, config.publicText),
-    // Nothing records yet what a held back text names: T7895 fills this set.
-    withheld: new Set(),
+    withheld: () => undefined,
   });
 }
