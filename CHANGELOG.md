@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.617.3](https://github.com/teamrig/teamrig/compare/teamrig-v0.617.2...teamrig-v0.617.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* **scrub:** the tree scan reads 16 files at once, not one at a time (T8107) ([872caf2](https://github.com/teamrig/teamrig/commit/872caf27dc607132c59b3e2302a700b53c22bc1f))
+
 ## [0.617.2](https://github.com/teamrig/teamrig/compare/teamrig-v0.617.1...teamrig-v0.617.2) (2027-01-01)
 
 
