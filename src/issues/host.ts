@@ -6,7 +6,7 @@
  */
 
 import type { IssueFields } from './fields.ts';
-import type { HostIssue, IssueComment, IssueState, IssueThread, LinkedIssue, ReadComment, ThreadComment } from './issue.ts';
+import type { HostIssue, IssueComment, IssueState, IssueThread, LabelEvent, LinkedIssue, ReadComment, ThreadComment } from './issue.ts';
 import type { HostPosts } from './post.ts';
 import type { HostPull, PullChecks, PullState } from './pull.ts';
 import type { ThreadRead } from './thread-read.ts';
@@ -503,6 +503,38 @@ export interface CommentReadable {
   readonly commentReads?: CommentReads;
 }
 
+/** What tells whether a person's label stands for a thread's text as it is now (sync/trust.ts acceptedSince). */
+export interface ThreadHistory {
+  /** The labels on it now. */
+  readonly labels: readonly string[];
+  /** The labels put on it, oldest first, among the last timeline events the host reads. */
+  readonly labelEvents: readonly LabelEvent[];
+  /** When its body was last edited, an ISO time; undefined when it never was. */
+  readonly editedAt: string | undefined;
+  /** When its title last changed, among those same timeline events; undefined when none of them is a change of title. */
+  readonly renamedAt: string | undefined;
+}
+
+/** One read of a thread's history: read, missing when the access can see no such thread, or failed. */
+export type HostThreadHistory =
+  | { readonly kind: 'read'; readonly history: ThreadHistory }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'failed'; readonly reason: string };
+
+/** A tracker's read of who labelled one issue or pull request, and when its own text changed. */
+export interface ThreadHistoryReads {
+  threadHistory(target: IssueTarget): Promise<HostThreadHistory>;
+}
+
+/** A tracker's history read, when it has one. */
+export interface HistoryReadable {
+  /**
+   * A capability (an optional member, so no plugin API version rises; part of feature `tracker.accept-label`), so a
+   * tracker that cannot read who put a label on leaves it out, and no label there shows a held text.
+   */
+  readonly histories?: ThreadHistoryReads;
+}
+
 /**
  * How one issue's move to another repository ended: moved, with the place it holds now (its number there is new);
  * refused before anything was written (a pull request, which no tracker moves, or a repository the access cannot see);
@@ -573,6 +605,7 @@ export interface Tracker
     Renamable,
     CommentEditable,
     CommentReadable,
+    HistoryReadable,
     Transferable,
     Discussable {}
 

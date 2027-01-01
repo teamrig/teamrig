@@ -27,6 +27,7 @@ import type {
   LinkEnd,
   PostMarks,
   RepoRenames,
+  ThreadHistoryReads,
   ThreadReads,
   Tracker,
   WatchMarks,
@@ -70,6 +71,7 @@ export class StaleGuardTracker implements Tracker {
   readonly discussions?: Discussions;
   readonly commentEdits?: CommentEdits;
   readonly commentReads?: CommentReads;
+  readonly histories?: ThreadHistoryReads;
   readonly transfers?: IssueTransfers;
   readonly removeSubIssue?: (parent: IssueTarget, childId: number) => Promise<LinkEnd>;
   private readonly inner: Tracker;
@@ -98,6 +100,9 @@ export class StaleGuardTracker implements Tracker {
     }
     if (inner.commentReads !== undefined) {
       this.commentReads = inner.commentReads;
+    }
+    if (inner.histories !== undefined) {
+      this.histories = inner.histories;
     }
     if (inner.renames !== undefined) {
       this.renames = inner.renames;
