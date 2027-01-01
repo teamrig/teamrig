@@ -1087,6 +1087,11 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   policy   each session's model and effort band from the config's policy rules and your own
       <kit home>/policy.json, naming the rule each end comes from; a band the rules leave empty is
       REFUSED on its line; nothing enforces the band yet
+  policy set --user|--project|--area <session> [--kind <kind>] [--model <low>..<high>] [--model-usual <family>]
+      [--pin <model>] [--effort <low>..<high>] [--effort-usual <level>] [--clear] --reason "<why>" [--yes]
+      changes one range rule, in your own file (--user) or the team config, keeping the ends not given;
+      --clear removes the rule; without --yes it shows the change; --yes is for the person alone, REFUSED
+      where an agent runs it, and takes the owner's key once one is enrolled; each change is logged
   changes --since <version|date> [--until <version|date>] [--file <path>] [--area <area>]   what changed
       in the team's project, newest release first: its change notes, its tasks and its commits
       (changes.sources); a version it never released is REFUSED with the ones it did
