@@ -134,6 +134,11 @@ describe('hookRoute', () => {
     assert.deepEqual([reply.status, reply.headers[HOOK_ANSWER_MAC_HEADER]], [504, undefined]);
   });
 
+  it('answers a run handed back 409, unsigned, so the client runs the hook itself', async () => {
+    const reply = answered(await running({ kind: 'handed-back' }).route(signed(JSON.stringify(CALL))));
+    assert.deepEqual([reply.status, reply.headers[HOOK_ANSWER_MAC_HEADER]], [409, undefined]);
+  });
+
   it('answers a run whose thread failed 502, unsigned, so the client runs the hook itself', async () => {
     const reply = answered(await running({ kind: 'failed' }).route(signed(JSON.stringify(CALL))));
     assert.deepEqual([reply.status, reply.headers[HOOK_ANSWER_MAC_HEADER]], [502, undefined]);

@@ -1,12 +1,8 @@
 import type { HookCall, HookOutcome, HookRunner } from './hook-route.ts';
 import type { HookThreadRun } from './hook-thread-messages.ts';
 
-/** What a thread answered for one run: its whole output and exit code. */
-export interface HookThreadAnswer {
-  readonly stdout: string;
-  readonly stderr: string;
-  readonly exitCode: number;
-}
+/** What a thread answered for one run: its whole output and exit code, or that it handed the run back to its caller. */
+export type HookThreadAnswer = Extract<HookOutcome, { readonly kind: 'ran' | 'handed-back' }>;
 
 /**
  * One hook thread (hook-thread.ts on node): `loaded` settles once the thread loaded the CLI or failed to; `run`
@@ -57,7 +53,8 @@ interface Job {
  * Hook threads for a resident teamrig (T7567): at most `size` run at once, the rest wait first in, first out. A call
  * past its cap is answered timed-out, and the thread running it is stopped, since a run cannot be cut off any other
  * way, and its place goes to a fresh thread. A thread that fails or ends answers its call failed and is replaced the
- * same way. A failed or timed-out call is never a verdict: the client runs the hook in its own process.
+ * same way. A thread that hands a run back is as good as before and serves the next call. A call failed, timed out or
+ * handed back is never a verdict: the client runs the hook in its own process.
  */
 export function hookPool(parts: HookPoolParts): HookPool {
   const idle: HookThread[] = [];
@@ -125,7 +122,7 @@ export function hookPool(parts: HookPoolParts): HookPool {
           return;
         }
         idle.push(thread);
-        job.settle({ kind: 'ran', ...answer });
+        job.settle(answer);
         drain();
       },
       () => {

@@ -84,6 +84,7 @@ describe('hook thread messages', () => {
   it('reads each message kind and refuses a malformed one', () => {
     assert.equal(isHookThreadMessage({ kind: 'answered', stdout: '', stderr: '', exitCode: 0 }), true);
     assert.equal(isHookThreadMessage({ kind: 'answered', stdout: '', stderr: '' }), false);
+    assert.equal(isHookThreadMessage({ kind: 'handed-back' }), true);
     assert.equal(isHookThreadMessage({ kind: 'crashed' }), false);
     assert.equal(isHookThreadMessage({ kind: 'other' }), false);
     assert.equal(isHookThreadMessage(null), false);
