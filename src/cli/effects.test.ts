@@ -202,6 +202,7 @@ const EXPECTED = {
   'commits check': 'read',
   policy: 'read',
   'policy set': 'write',
+  'policy log': 'read',
   changes: 'read',
   'secrets staged': 'read',
   'secrets message': 'read',

@@ -103,6 +103,7 @@ const holdCommands = () => import('./commands/hold.ts');
 const commitsCommands = () => import('./commands/commits.ts');
 const policyCommands = () => import('./commands/policy.ts');
 const policySetCommand = () => import('./commands/policy-set.ts');
+const policyLogCommand = () => import('./commands/policy-log.ts');
 const changesCommands = () => import('./commands/changes.ts');
 const secretsCommands = () => import('./commands/secrets.ts');
 const publicTextCommands = () => import('./commands/public-text.ts');
@@ -461,6 +462,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
     switches: ['user', 'project', 'clear', 'yes'],
     load: async () => (await policySetCommand()).policySet,
   },
+  'policy log': { effect: 'read', flags: [], load: async () => (await policyLogCommand()).policyLog },
   changes: { effect: 'read', flags: ['since', 'until', 'file', 'area'], load: async () => (await changesCommands()).changes },
   'secrets staged': { effect: 'read', flags: [], load: async () => (await secretsCommands()).staged },
   'secrets message': { effect: 'read', flags: [], load: async () => (await secretsCommands()).message },
@@ -1647,6 +1649,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       changes one range rule, in your own file (--user) or the team config, keeping the ends not given;
       --clear removes the rule; without --yes it shows the change; --yes is for the person alone, REFUSED
       where an agent runs it, and takes the owner's key once one is enrolled; each change is logged
+  policy log   every range change policy set wrote on this machine, oldest first: your own and each team's,
+      with the rule before and after, whether the owner's key signed it and the reason; a line of the
+      log it cannot read prints as WARN
   changes --since <version|date> [--until <version|date>] [--file <path>] [--area <area>]   what changed
       in the team's project, newest release first: its change notes, its tasks and its commits
       (changes.sources); a version it never released is REFUSED with the ones it did
