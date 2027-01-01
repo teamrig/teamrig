@@ -116,7 +116,8 @@ with the clock as `stats` does; its `week` serves where the pace line starts, `s
 ends, `paceEnd` and `targetPct`, not a sampled line: the line rises with the active time, which the quiet hours
 `config` serves bend, so a reader draws it from those; 1.25 added no document but `secretEnv` to a terminal host's
 capabilities, [below](#terminals-as-a-protocol); 1.26 added `account` to each team's week in `sessions` and `budget`,
-an opaque key of its AI account, so a reader adds up only one account's weeks); [the commands page](../commands.md)
+an opaque key of its AI account, so a reader adds up only one account's weeks; 1.31 added no document but the
+`act`, `act-answer`, `features` and `state` messages, [below](#messages)); [the commands page](../commands.md)
 has its usage and the plugin's guide describes every field. What the design above left open is settled this way:
 
 - **One line a document.** Each document asked is one JSON object on one line of stdout, in the order asked, and
