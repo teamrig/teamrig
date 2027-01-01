@@ -35,6 +35,8 @@ const CHECKS: readonly LocalCheck[] = [
   { name: 'test', argv: ['node', 'test.ts'] },
 ];
 const NOW = new Date('2026-10-15T10:00:00Z');
+/** The scan of one pushed commit. */
+const scanOf = (commit: string): LocalCheck => ({ name: `scan ${commit.slice(0, 7)}`, argv: ['node', 'scan.ts', commit] });
 
 /** A git that answers from a script per argument list, in order; the last answer repeats. */
 class ScriptedGit implements Git {
@@ -197,30 +199,44 @@ describe('provePush', () => {
 
   it('passes a push with nothing to send, and a deletion, without running a check', async () => {
     const empty = fixture();
-    assert.deepEqual(await provePush([], CHECKS, empty.deps), { passed: true });
+    assert.deepEqual(await provePush([], scanOf, CHECKS, empty.deps), { passed: true });
     assert.deepEqual(empty.out, ['local checks: nothing to push']);
     assert.deepEqual(empty.git.calls, []);
 
     const deletion = fixture();
-    assert.deepEqual(await provePush([push('0'.repeat(40))], CHECKS, deletion.deps), { passed: true });
+    assert.deepEqual(await provePush([push('0'.repeat(40))], scanOf, CHECKS, deletion.deps), { passed: true });
     assert.deepEqual(deletion.out, ['local checks: refs/heads/topic is deleted, nothing to check']);
     assert.deepEqual(deletion.runs, []);
   });
 
-  it('passes a commit whose tree passed earlier, checked out or not', async () => {
+  it('passes a commit whose tree passed earlier, checked out or not, once its own scan passes', async () => {
     const { deps, out, runs } = fixture({ git: { [`rev-parse ${OTHER}^{tree}`]: [OTHER_TREE] }, files: { [OTHER_PATH]: record(OTHER_TREE) } });
-    assert.deepEqual(await provePush([push(OTHER)], CHECKS, deps), { passed: true });
-    assert.deepEqual(out, ['local checks: refs/heads/topic (tree ddddddd) passed earlier (2026-10-15T10:00:00.000Z, 2 check(s))']);
-    assert.deepEqual(runs, []);
+    assert.deepEqual(await provePush([push(OTHER)], scanOf, CHECKS, deps), { passed: true });
+    assert.deepEqual(out, ['pass: scan ccccccc ccccccc (2s)', 'local checks: refs/heads/topic (tree ddddddd) passed earlier (2026-10-15T10:00:00.000Z, 2 check(s))']);
+    assert.deepEqual(runs, ['scan ccccccc']);
+  });
+
+  it('refuses a commit whose own scan fails though its tree passed earlier, as another history may hold it (T8107)', async () => {
+    const { deps, out, runs } = fixture({ files: { [PATH]: record(TREE) }, results: { 'scan bbbbbbb': { status: 1, output: 'a.txt: a term\n', ms: 400 } } });
+    assert.deepEqual(await provePush([push(HEAD)], scanOf, CHECKS, deps), { passed: false, reason: 'scan bbbbbbb failed on commit bbbbbbb' });
+    assert.deepEqual(out, ['FAIL: scan bbbbbbb (exit 1, 0s)', 'a.txt: a term']);
+    assert.deepEqual(runs, ['scan bbbbbbb']);
+  });
+
+  it('says of a scan it stopped what hung, in the line and in the refusal (T8107)', async () => {
+    const stopped = 'it printed nothing for 1200 s';
+    const { deps, out } = fixture({ results: { 'scan bbbbbbb': { status: null, stopped, output: '', ms: 1_201_000 } } });
+    assert.deepEqual(await provePush([push(HEAD)], scanOf, CHECKS, deps), { passed: false, reason: `scan bbbbbbb failed on commit bbbbbbb: ${stopped}, so it was stopped` });
+    assert.equal(out[0], `FAIL: scan bbbbbbb (stopped: ${stopped}, 1201s)`);
   });
 
   it('refuses a commit with no record that is not checked out', async () => {
     const { deps, runs } = fixture({ git: { [`rev-parse ${OTHER}^{tree}`]: [OTHER_TREE] } });
-    assert.deepEqual(await provePush([push(OTHER, 'refs/heads/other')], CHECKS, deps), {
+    assert.deepEqual(await provePush([push(OTHER, 'refs/heads/other')], scanOf, CHECKS, deps), {
       passed: false,
       reason: 'refs/heads/other is at ccccccc, but the checkout has bbbbbbb and the checks run on the checkout: check out refs/heads/other and push again',
     });
-    assert.deepEqual(runs, []);
+    assert.deepEqual(runs, ['scan ccccccc']);
   });
 
   it('refuses an update or a deletion of main before any git call or check', async () => {
@@ -228,19 +244,19 @@ describe('provePush', () => {
     for (const localSha of [HEAD, '0'.repeat(40)]) {
       const { deps, git, runs } = fixture({ git: { [`rev-parse ${HEAD}^{tree}`]: [TREE] } });
       const toMain: PushUpdate = { localRef: 'refs/heads/topic', localSha, remoteRef: 'refs/heads/main' };
-      assert.deepEqual(await provePush([push(HEAD), toMain], CHECKS, deps), { passed: false, reason });
+      assert.deepEqual(await provePush([push(HEAD), toMain], scanOf, CHECKS, deps), { passed: false, reason });
       assert.deepEqual([git.calls, runs], [[], []]);
     }
   });
 
   it('runs the checks on the checked-out commit and stops on a failure', async () => {
     const passing = fixture({ git: { [`rev-parse ${HEAD}^{tree}`]: [TREE] } });
-    assert.deepEqual(await provePush([push(HEAD), push(HEAD, 'refs/heads/again')], CHECKS, passing.deps), { passed: true });
-    assert.deepEqual(passing.runs, ['lint', 'test'], 'the second update reuses the record the first wrote');
+    assert.deepEqual(await provePush([push(HEAD), push(HEAD, 'refs/heads/again')], scanOf, CHECKS, passing.deps), { passed: true });
+    assert.deepEqual(passing.runs, ['scan bbbbbbb', 'lint', 'test'], 'one scan per commit, and the second update reuses the record the first wrote');
     assert.ok(passing.files.has(PATH));
 
     const failing = fixture({ git: { [`rev-parse ${HEAD}^{tree}`]: [TREE] }, results: { test: { status: 1, output: 'boom', ms: 1 } } });
-    assert.deepEqual(await provePush([push(HEAD)], CHECKS, failing.deps), { passed: false, reason: 'test failed on tree aaaaaaa' });
+    assert.deepEqual(await provePush([push(HEAD)], scanOf, CHECKS, failing.deps), { passed: false, reason: 'test failed on tree aaaaaaa' });
   });
 });
 
@@ -400,14 +416,14 @@ describe('the short scope (T3414)', () => {
     const git = { [`rev-parse ${OTHER}^{tree}`]: [OTHER_TREE] };
     const update: PushUpdate = { localRef: 'refs/heads/topic', localSha: OTHER, remoteRef: 'refs/heads/topic' };
     const short = fixture({ git, files });
-    assert.deepEqual(await provePush([update], CHECKS, short.deps, 'short'), { passed: true });
-    assert.deepEqual(short.out, ['short checks: refs/heads/topic (tree ddddddd) passed earlier (2026-10-15T10:00:00.000Z, 2 check(s))']);
+    assert.deepEqual(await provePush([update], scanOf, CHECKS, short.deps, 'short'), { passed: true });
+    assert.deepEqual(short.out, ['pass: scan ccccccc ccccccc (2s)', 'short checks: refs/heads/topic (tree ddddddd) passed earlier (2026-10-15T10:00:00.000Z, 2 check(s))']);
 
     const full = fixture({ git, files });
-    assert.equal((await provePush([update], CHECKS, full.deps)).passed, false, 'a short record proves no full push');
+    assert.equal((await provePush([update], scanOf, CHECKS, full.deps)).passed, false, 'a short record proves no full push');
 
     const head = fixture({ git: { [`rev-parse ${HEAD}^{tree}`]: [TREE] } });
-    assert.deepEqual(await provePush([{ ...update, localSha: HEAD }], CHECKS, head.deps, 'short'), { passed: true });
+    assert.deepEqual(await provePush([{ ...update, localSha: HEAD }], scanOf, CHECKS, head.deps, 'short'), { passed: true });
     assert.deepEqual([...head.files.keys()], [SHORT_PATH]);
   });
 });

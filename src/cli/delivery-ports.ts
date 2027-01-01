@@ -30,6 +30,9 @@ export function logLineOf(runtime: Pick<CliRuntime, 'out' | 'clock'>, zone: Time
 
 type LockRuntime = Pick<CliRuntime, 'files' | 'clock' | 'sleep' | 'pid' | 'sessionProcesses' | 'newId'>;
 
+/** What the host lock runs on: the memory and CPU it gates steps by, and the ticket reads a dispatcher's steps share. */
+type HostLockRuntime = LockRuntime & Pick<CliRuntime, 'memory' | 'cpu' | 'ticketReads'>;
+
 /**
  * The host lock at `path`, held by this process for `delivery.queue.lockTtlMinutes`; a holder whose process ended is
  * stale. Every step that takes it or shares the host passes its memory gate first: free memory over
@@ -44,7 +47,7 @@ type LockRuntime = Pick<CliRuntime, 'files' | 'clock' | 'sleep' | 'pid' | 'sessi
  * (T4082): a command that queues a step passes its team's (`teamRequestsOf`), one that only reads the line none.
  */
 export function hostLockOf(
-  runtime: LockRuntime & Pick<CliRuntime, 'memory' | 'cpu'>,
+  runtime: HostLockRuntime,
   path: string,
   queue: Pick<QueueConfig, 'lockTtlMinutes' | 'memoryFloorMb' | 'heavyReserveMb' | keyof CpuGateConfig>,
   headroom: Pick<HeadroomConfig, 'commitMaxPct'>,
@@ -55,7 +58,13 @@ export function hostLockOf(
   const tabs = new TabHolds(tabHoldsDir(path), runtime);
   const memory = new MemoryGate(runtime.memory, runtime.sleep, { floorMb: queue.memoryFloorMb, heavyReserveMb: queue.heavyReserveMb, commitMaxPct: headroom.commitMaxPct }, () => tabs.live());
   const cpu = new CpuGate(runtime.cpu, runtime.sleep, queue);
-  return lockAt(runtime, path, queue.lockTtlMinutes * MINUTE_MS, zone, { memory, cpu, admission, ...(requests === undefined ? {} : { requests }) });
+  return lockAt(runtime, path, queue.lockTtlMinutes * MINUTE_MS, zone, {
+    memory,
+    cpu,
+    admission,
+    ...(requests === undefined ? {} : { requests }),
+    ...(runtime.ticketReads === undefined ? {} : { ticketReads: runtime.ticketReads }),
+  });
 }
 
 /** The `delivery.queue` keys that order the host lock's line. */
@@ -111,9 +120,9 @@ export function pipelineFreezesLockOf(runtime: LockRuntime, path: string, zone: 
 
 /**
  * What gates a lock that guards steps: the memory gate, the CPU gate for a heavy step, the rules its line is ordered
- * by, and where a waiting step reads its request again.
+ * by, where a waiting step reads its request again, and the ticket reads it shares with the steps beside it.
  */
-type StepGates = Pick<HostLockPorts, 'memory' | 'cpu' | 'admission' | 'requests'>;
+type StepGates = Pick<HostLockPorts, 'memory' | 'cpu' | 'admission' | 'requests' | 'ticketReads'>;
 
 /** The steps waiting on the tasks they follow (T3461), beside the host lock at `lockPath`. */
 export function followWaitsOf(runtime: LockRuntime, lockPath: string): FollowWaits {

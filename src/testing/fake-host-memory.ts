@@ -36,6 +36,8 @@ export class FakeHostMemory implements HostMemory {
   readonly watches: FakeWatch[] = [];
   /** How many times the holders were asked for. */
   holderLooks = 0;
+  /** How many times the processes were listed. */
+  processLists = 0;
   private readonly nextFree: number[] = [];
   private readonly nextRows: (readonly ProcessRow[])[] = [];
 
@@ -71,6 +73,7 @@ export class FakeHostMemory implements HostMemory {
   }
 
   async processes(): Promise<readonly ProcessRow[] | undefined> {
+    this.processLists += 1;
     return this.nextRows.shift() ?? this.rows;
   }
 

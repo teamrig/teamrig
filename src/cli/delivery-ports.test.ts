@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { basename, join } from 'node:path';
 import { FREEZES_LOCK_TTL_MS } from '../delivery/freeze-store.ts';
 import type { HostLockInfo, StepAsk, Taking } from '../delivery/host-lock.ts';
 import { TimeZone } from '../core/zone.ts';
@@ -10,6 +11,7 @@ import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { TabHolds, tabHoldsDir } from '../sessions/tab-holds.ts';
 import type { QueueConfig } from '../config/types.ts';
+import { TicketReads } from '../delivery/ticket-reads.ts';
 import { testConfig } from '../testing/config.ts';
 import { fixedAdmission } from '../testing/fixed-admission.ts';
 import { admissionRulesOf, freezesLockOf, hostLockOf, teamAdmissionOf } from './delivery-ports.ts';
@@ -110,6 +112,27 @@ describe('hostLockOf (T2210)', () => {
     const second = await lock.acquire('alpha', 'heavy: lint', 0, 30_000, () => undefined, SMALL);
 
     assert.equal(second.kind, 'taken');
+  });
+});
+
+describe('hostLockOf (T7997)', () => {
+  it("reads the tickets in line through the runtime's shared reads, when it has them", async () => {
+    const running = new FakeSessionProcesses().add({ pid: PID, parentPid: 1, name: 'node', commandLine: 'node cli.ts queue' });
+    const runtime = runtimeOf(new FakeHostMemory(16_000), running);
+    const asked: string[] = [];
+    const reads = new TicketReads(
+      {
+        read: async (path) => {
+          asked.push(basename(path));
+          return runtime.files.read(path);
+        },
+      },
+      runtime.clock,
+    );
+    const ahead = `${String(runtime.clock.now() - 1_000).padStart(15, '0')}-bravo.json`;
+    await runtime.files.write(join(`${PATH}.queue`, ahead), 'no ticket');
+    await lockOf({ ...runtime, ticketReads: reads }, QUEUE).acquire('alpha', 'heavy: build', 0, 30_000, () => undefined);
+    assert.ok(asked.includes(ahead));
   });
 });
 

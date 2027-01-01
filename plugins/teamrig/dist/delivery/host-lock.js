@@ -43,6 +43,11 @@ export const TICKET_GRACE_MS = 10_000;
  * each read folds the team's register, while a minute is short beside the wait of a step behind a long run.
  */
 export const REQUEST_REFRESH_MS = 60_000;
+/**
+ * How old a shared ticket read ({@link TicketReads}) a look may use while its step cannot take its turn yet (T7997): it
+ * can only hold a step back this long, as the look that takes a turn, under the admit file, reads every ticket now.
+ */
+export const SHARED_READ_MS = 10_000;
 /** Whether two line requests order a step the same: the same priority, class, share, front and rush. */
 function sameLinePlace(a, b) {
     return a.priority === b.priority && a.class === b.class && a.classPct === b.classPct && a.frontAt === b.frontAt && a.rush?.goal === b.rush?.goal && a.rush?.endsAt === b.rush?.endsAt;
@@ -1041,7 +1046,7 @@ export class HostLock {
             const ahead = await this.waitersAhead(ticket.name);
             return ahead === undefined ? undefined : { ahead, look: await this.inTurn(ticket, ahead, removeUnknown, ask, admission) };
         }
-        const view = await this.placeOf(ticket, admission);
+        const view = await this.placeOf(ticket, admission, SHARED_READ_MS);
         if (view === undefined) {
             return undefined;
         }
@@ -1066,7 +1071,7 @@ export class HostLock {
     }
     /** {@link lookInLine}'s look of a step first in line, under the admit file it claimed. */
     async lookAdmitting(ticket, removeUnknown, ask, admission) {
-        const view = await this.placeOf(ticket, admission);
+        const view = await this.placeOf(ticket, admission, 0);
         if (view === undefined) {
             return undefined;
         }
@@ -1118,10 +1123,11 @@ export class HostLock {
     /**
      * Where `ticket` stands in the line in admission order under `rules`, given the steps running now (the lock's live
      * holder and the live shares, each small or not) and the class turns with the steps' ends read; undefined once its
-     * ticket is gone, withdrawn.
+     * ticket is gone, withdrawn. The other tickets' text may be a shared read up to `maxAgeMs` old; which of them stand in
+     * the line is read now.
      */
-    async placeOf(ticket, rules) {
-        const line = await this.liveLine(ticket);
+    async placeOf(ticket, rules, maxAgeMs) {
+        const line = await this.liveLine(ticket, maxAgeMs);
         if (line === undefined) {
             return undefined;
         }
@@ -1643,42 +1649,55 @@ export class HostLock {
         if (!names.includes(ticket)) {
             return undefined;
         }
-        return (await this.liveTickets(names.filter((name) => name < ticket))).map(({ waiter }) => waiter);
+        const ahead = await this.liveTickets(names.filter((name) => name < ticket), 0);
+        this.ports.ticketReads?.keep(this.queue, names);
+        return ahead.map(({ waiter }) => waiter);
     }
     /**
      * The live tickets in line, `ticket` among them as this step last wrote it, the others oldest first; undefined once
      * `ticket` is gone, withdrawn ({@link liveTickets}).
      */
-    async liveLine(ticket) {
+    async liveLine(ticket, maxAgeMs) {
         const names = await this.ports.files.list(this.queue);
         if (!names.includes(ticket.name)) {
             return undefined;
         }
-        const others = await this.liveTickets(names.filter((name) => name !== ticket.name));
+        const others = await this.liveTickets(names.filter((name) => name !== ticket.name), maxAgeMs);
+        this.ports.ticketReads?.keep(this.queue, names);
         return [...others, { name: ticket.name, waiter: ticket.waiter }];
     }
-    /**
-     * The live tickets among the entries `names`, oldest first. A ticket whose process is gone, whose wait ran out or that
-     * cannot be read is removed (tickets are written whole); one gone meanwhile left the line.
-     */
-    async liveTickets(names) {
-        const { files } = this.ports;
+    /** The live tickets among the entries `names`, oldest first, by reads up to `maxAgeMs` old ({@link liveWaiter}). */
+    async liveTickets(names, maxAgeMs) {
         const live = [];
         for (const name of names.filter((entry) => TICKET_NAME.test(entry)).sort()) {
-            const path = join(this.queue, name);
-            const text = await files.read(path);
-            if (text === undefined) {
-                continue;
-            }
-            const waiter = parseWaiter(text);
-            if (waiter === undefined || this.isStale(waiter)) {
-                await files.remove(path);
-            }
-            else {
+            const waiter = await this.liveWaiter(name, maxAgeMs);
+            if (waiter !== undefined) {
                 live.push({ name, waiter });
             }
         }
         return live;
+    }
+    /**
+     * The waiter ticket `name` names, by a read up to `maxAgeMs` old; undefined once it left the line. A ticket whose
+     * process is gone, whose wait ran out or that cannot be read is removed (tickets are written whole), only ever by a
+     * read of now: a waiter may have written a later end of its wait since a shared one.
+     */
+    async liveWaiter(name, maxAgeMs) {
+        const { files, ticketReads } = this.ports;
+        const path = join(this.queue, name);
+        const text = ticketReads === undefined ? await files.read(path) : await ticketReads.read(this.queue, name, maxAgeMs);
+        if (text === undefined) {
+            return undefined;
+        }
+        const waiter = parseWaiter(text);
+        if (waiter !== undefined && !this.isStale(waiter)) {
+            return waiter;
+        }
+        if (ticketReads !== undefined && maxAgeMs > 0) {
+            return this.liveWaiter(name, 0);
+        }
+        await files.remove(path);
+        return undefined;
     }
     /** The live tickets in line, oldest first, with their names; a stale or unreadable one is left out, and left. */
     async tickets() {

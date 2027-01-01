@@ -4,6 +4,12 @@ import type { ListedProcess } from './session-processes.ts';
 /** Why a launcher counts as orphaned: its starter is gone, or the id it names now belongs to a later process. */
 export type OrphanReason = 'starter-gone' | 'starter-reused';
 
+/** What a `teamrig launch` command line runs: a session, and its team where the line names one. */
+export interface Launch {
+  readonly session: string;
+  readonly team: string | undefined;
+}
+
 /** One `teamrig launch` process: the root of a session's terminal tab, which runs and restarts its Claude Code. */
 export interface Launcher {
   readonly pid: number;
@@ -40,7 +46,7 @@ function wordsOf(commandLine: string): readonly string[] {
 }
 
 /** The session and team a `node <main.js> launch <id> --team <team> ...` command line runs; undefined for another one. */
-export function launchOf(name: string, commandLine: string): { readonly session: string; readonly team: string | undefined } | undefined {
+export function launchOf(name: string, commandLine: string): Launch | undefined {
   if (!NODE_PROGRAM.test(name)) {
     return undefined;
   }

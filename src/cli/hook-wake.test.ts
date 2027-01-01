@@ -1175,9 +1175,9 @@ describe('hook wake-check runs the idle pass', () => {
   /** Alpha's tab's wake check, over `files`, starting hidden programs through `processes`, with `folders` on disk. */
   function passCheck(
     kit: CliHarness,
-    { files = kit.files, processes = new FakeProcesses(), folders = [APP] }: { readonly files?: Files; readonly processes?: FakeProcesses; readonly folders?: readonly string[] } = {},
+    { files = kit.files, processes = new FakeProcesses(), folders = [APP], memory = new FakeHostMemory().lists([], COMMIT) }: { readonly files?: Files; readonly processes?: FakeProcesses; readonly folders?: readonly string[]; readonly memory?: FakeHostMemory } = {},
   ): Promise<CliResult> {
-    return kit.run(['hook', 'wake-check'], { stdin: payload(), files, processes, probe: new FakePathProbe({ folders }), memory: new FakeHostMemory().lists([], COMMIT) });
+    return kit.run(['hook', 'wake-check'], { stdin: payload(), files, processes, probe: new FakePathProbe({ folders }), memory });
   }
 
   /** The lead hands bravo a p1, which the wake check would wake bravo for. */
@@ -1575,6 +1575,27 @@ describe('hook wake-check runs the idle pass', () => {
       const state: unknown = JSON.parse(kit.files.get(PASS_STATE) ?? '');
       assert.equal(JSON.stringify(state).includes('told'), false, `${mode}: its mark dropped`);
     }
+  });
+
+  it('lists the host\'s processes once a pass for each kind of list, with a reopen to weigh and a hookless tab to name, and anew the next pass (T8042)', async () => {
+    const kit = await idleTeam();
+    await handBravo(kit);
+    await new SessionLog(kit.files, SESSION_LOG).append({ kind: 'reopen', session: 'alpha', at: new Date(kit.clock.now()).toISOString(), resumed: 'claude-alpha' });
+    kit.sessionProcesses.add({ pid: 8300, parentPid: 1, name: 'claude.exe', commandLine: 'claude --resume claude-alpha' });
+    let sessionLists = 0;
+    kit.sessionProcesses.whenListed(() => {
+      sessionLists += 1;
+    });
+    const memory = new FakeHostMemory().lists([], COMMIT);
+    kit.clock.advance(5 * MINUTE);
+    await passCheck(kit, { memory });
+    const logged = JSON.stringify(await logLines(kit, PASS_LOG));
+    assert.ok(logged.includes('REOPEN app-bravo'), 'the pass weighed the room for a reopen');
+    assert.ok(logged.includes('HOOKLESS app-alpha'), 'and named a hookless tab');
+    assert.deepEqual({ memory: memory.processLists, session: sessionLists }, { memory: 1, session: 1 });
+    kit.clock.advance(MINUTE);
+    await passCheck(kit, { memory });
+    assert.deepEqual({ memory: memory.processLists, session: sessionLists }, { memory: 2, session: 2 }, 'the next pass reads the host as it is then');
   });
 
   it('names no reopened tab whose resumed session no process runs any more, as the pass calls it AWAY (T6038)', async () => {

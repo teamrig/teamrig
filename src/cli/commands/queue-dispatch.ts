@@ -9,6 +9,7 @@ import { DETACHED_COMMANDS, isDetachedCommand, parseRunRecord, RUN_RECORD_SUFFIX
 import { claimParked, hasParked, park, parkedDirOf, parkedPathOf, parseParked, type HoldStep, type ParkedStep, type RunPending } from '../../delivery/parked.ts';
 import type { RunInProcess } from '../../delivery/host-lock.ts';
 import { readRunEnd } from '../../delivery/run-ends.ts';
+import { TicketReads } from '../../delivery/ticket-reads.ts';
 import { parseArgs, UsageError, type ParsedArgs } from '../args.ts';
 import { childEnvOf } from '../host.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode, type Output } from '../runtime.ts';
@@ -658,7 +659,8 @@ async function dropOwnWait(runtime: CliRuntime, dir: string): Promise<void> {
  * rather than beat the taker to it at every poll (T7740). Each step it takes runs under its claim (T7748), and at
  * each poll it adopts the steps an older teamrig's live dispatcher claims while their runs still wait for their turn,
  * runs them under the same id and log at their first place in the line, and stops that dispatcher once nothing names
- * it, so an older dispatcher's waiting steps never wait on its retiring. Given `sample`, it samples the host lock's
+ * it, so an older dispatcher's waiting steps never wait on its retiring. The steps it runs share their reads of the
+ * line's tickets (T7997), so its load does not grow with each step that waits. Given `sample`, it samples the host lock's
  * line once a minute while it holds the folder (T4266). Given `leave`, it takes each adopted step's old copy out of the
  * line before it runs the step (T7971).
  */
@@ -677,9 +679,10 @@ export async function dispatch(runtime: CliRuntime, dir: string, runners: Detach
   const told = new Set<string>();
   const sampled = sample === undefined ? undefined : pacedSampler(runtime, sample);
   const adoptedFrom = new Set<number>();
+  const stepsRuntime: CliRuntime = { ...runtime, ticketReads: new TicketReads(runtime.files, runtime.clock) };
   const start = (step: ParkedStep, taking: Taking): void => {
     runningIds.add(step.id);
-    const done: Promise<void> = runParked(runtime, step, runners, taking).finally(() => {
+    const done: Promise<void> = runParked(stepsRuntime, step, runners, taking).finally(() => {
       running.delete(done);
       runningIds.delete(step.id);
     });

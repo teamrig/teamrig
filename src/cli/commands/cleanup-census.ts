@@ -1,7 +1,7 @@
 import { LeadTree } from '../../config/lead-tree.ts';
 import type { TeamTree } from '../../config/tree.ts';
 import type { KitConfig } from '../../config/types.ts';
-import { launcherCensus, type Launcher, type OrphanReason } from '../../open/launcher-census.ts';
+import { launcherCensus, type Launch, type Launcher, type OrphanReason } from '../../open/launcher-census.ts';
 import type { ListedProcess } from '../../open/session-processes.ts';
 import { isDispatcherLine } from './queue-dispatch.ts';
 
@@ -60,11 +60,16 @@ export interface CensusInput {
   readonly nowMs: number;
 }
 
+/** Whose what a launcher runs is: its session's, or none's where its command line names no team. */
+export function ownerOfLaunch({ session, team }: Launch): Owner {
+  return team === undefined ? { kind: 'none' } : { kind: 'session', team, session };
+}
+
 function launcherRow(launcher: Launcher, own: ReadonlySet<number>): CensusRow {
   return {
     pid: launcher.pid,
     kind: 'launcher',
-    owner: launcher.team === undefined ? { kind: 'none' } : { kind: 'session', team: launcher.team, session: launcher.session },
+    owner: ownerOfLaunch(launcher),
     state: launcher.orphaned === undefined ? 'live' : 'stale',
     reason: launcher.orphaned === undefined ? 'its tab is open' : ORPHAN_TEXT[launcher.orphaned],
     startedMs: launcher.startedMs,
@@ -158,11 +163,10 @@ export function scopeOf(caller: string, team: string, config: Pick<KitConfig, 's
   return { kind: 'sessions', team, sessions: new Set([caller, ...(leads.isLeader(caller) ? leads.groupOf(caller) : [])]) };
 }
 
-/** Whether the row is the caller's to stop by its scope. */
-export function inScope(row: Pick<CensusRow, 'kind' | 'owner'>, scope: CleanupScope): boolean {
-  const { owner } = row;
+/** Whether what `owner` has is the caller's to stop by its scope. */
+export function inScope(owner: Owner, scope: CleanupScope): boolean {
   if (scope.kind === 'sessions') {
-    return row.kind === 'launcher' && owner.kind === 'session' && owner.team === scope.team && scope.sessions.has(owner.session);
+    return owner.kind === 'session' && owner.team === scope.team && scope.sessions.has(owner.session);
   }
   switch (owner.kind) {
     case 'session':

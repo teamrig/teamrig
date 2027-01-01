@@ -8,6 +8,8 @@
 # pull request. When the change touches the gate itself (GATE_PATHS of tools/ci/local-checks.ts), the light checks add
 # the gate's specs, and the short ones the specs that witness CI itself (gate-specs.ts) plus, for a build input, the
 # build and the plugin tests. Any other push gets every check CI runs.
+# Before those checks local.ts scans every pushed commit, its tree and what the commits the remote's main lacks add
+# (tools/scrub/pushed.ts), whatever is recorded, and leaves out of the light and short checks the scans that one covers.
 # There is no skip: never push with --no-verify.
 updates=$(cat)
 printf '%s\n' "$updates" | node src/cli/main.ts secrets pushed "$1" || exit 1

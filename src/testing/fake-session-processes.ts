@@ -1,5 +1,8 @@
 import type { EndHow, EndOutcome, FeedOutcome, FeedRequest, LineageLookup, ListedProcess, ProcessInfo, SessionProcesses } from '../open/session-processes.ts';
 
+/** What a listing says of a process's CPU time and age. */
+export type ProcessUsage = Pick<ListedProcess, 'cpuMs' | 'ageMs'>;
+
 /**
  * A process table in memory: only the processes added run, ending one also ends every process it started
  * (as the start-checked sweep does), and each look at a process, end and fed program is recorded. Feeding a program gives
@@ -14,10 +17,12 @@ export class FakeSessionProcesses implements SessionProcesses {
   readonly fed: FeedRequest[] = [];
   private readonly running = new Map<number, ProcessInfo>();
   private readonly starts = new Map<number, number>();
+  private readonly usage = new Map<number, ProcessUsage>();
   private readonly endFailures = new Map<number, string>();
   private readonly lingering = new Set<number>();
   private readonly feedOutcomes = new Map<string, FeedOutcome>();
   private childrenHidden = false;
+  private endsOne = false;
   /** Why the system will not list a process's starters; undefined while it does. */
   private lineageFailure: string | undefined;
   private listingHidden = false;
@@ -32,9 +37,10 @@ export class FakeSessionProcesses implements SessionProcesses {
     this.parentPid = parentPid;
   }
 
-  /** A running process; `startedMs` is when it started, as a Windows listing says, and absent as in a `ps` one. */
-  add(info: ProcessInfo, startedMs?: number): this {
+  /** A running process; `startedMs` is when it started, as a Windows listing says, and absent as in a `ps` one; `usage` its CPU time and age, none by default. */
+  add(info: ProcessInfo, startedMs?: number, usage: ProcessUsage = {}): this {
     this.running.set(info.pid, info);
+    this.usage.set(info.pid, usage);
     if (startedMs === undefined) {
       this.starts.delete(info.pid);
     } else {
@@ -52,6 +58,12 @@ export class FakeSessionProcesses implements SessionProcesses {
   /** An `ask` end of `pid` reports success but leaves it running, as a program that ignores SIGTERM. */
   linger(pid: number): this {
     this.lingering.add(pid);
+    return this;
+  }
+
+  /** From now on an end takes one process only, as a POSIX signal does: what it started runs on under pid 1. */
+  endOneOnly(): this {
+    this.endsOne = true;
     return this;
   }
 
@@ -157,7 +169,7 @@ export class FakeSessionProcesses implements SessionProcesses {
     }
     const listed = [...this.running.values()].map((info) => {
       const startedMs = this.starts.get(info.pid);
-      return startedMs === undefined ? { info } : { info, startedMs };
+      return { info, ...(startedMs === undefined ? {} : { startedMs }), ...this.usage.get(info.pid) };
     });
     this.onListed();
     return listed;
@@ -175,7 +187,10 @@ export class FakeSessionProcesses implements SessionProcesses {
     if (how === 'ask' && this.lingering.has(pid)) {
       return { kind: 'ended' };
     }
-    for (const ended of this.tree(pid)) {
+    if (this.endsOne) {
+      this.childrenOf(pid).forEach((child) => this.running.set(child.pid, { ...child, parentPid: 1 }));
+    }
+    for (const ended of this.endsOne ? [pid] : this.tree(pid)) {
       this.running.delete(ended);
       this.onEnded(ended);
     }

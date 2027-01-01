@@ -923,7 +923,12 @@ that file's remedy (compact for the register and the aged logs, none yet for an 
 file, BRANCH-LEFTOVER: more branches of a repository in `delivery.repos`, local and on origin as last fetched, look
 landed on its base (no commit off it, or each commit's subject on it) than [register.check.leftoverBranches] (default
 25, 0 turns it off), so [teamrig branch prune](#teamrig-branch-prune) `--repo <name>` lists them and with `--yes`
-deletes those it proves landed; it reads no network and is raised once a repository, OVER-CAP: the team has more tabs open than [open.headroom.maxTabs], naming the sessions `teamrig close` closes
+deletes those it proves landed; it reads no network and is raised once a repository,
+RUNAWAY: a process on this machine has used more minutes of CPU time than [register.check.runawayCpuMinutes] (default
+30, 0 turns it off), over a quarter of a core since its start, and runs under an AI CLI, under a shell whose starter is
+gone or with its own starter gone, and no queued step runs it; [teamrig cleanup runaway](#teamrig-cleanup-runaway) lists
+it, and with `--yes` ends one in the caller's scope, and the line names who may end another's; it is raised once a process, and not at all while a team's
+config, a host lock or the machine's processes cannot be read, OVER-CAP: the team has more tabs open than [open.headroom.maxTabs], naming the sessions `teamrig close` closes
 first, lowest-ranked work first; it is raised once while the team stands over its cap, and a team with no cap never
 shows it, HOST-CHANGED: the files of an outside terminal host pinned in [terminalHosts] no longer match its pin, naming
 the pinned and the found version and hash and the changed files where they are known; teamrig does not run that host, so
@@ -4763,6 +4768,41 @@ LIVE dispatcher pid 6010 shop, started 11-17 08:55: its detached folder names it
 STALE dispatcher pid 6644 (no team), started 11-15 19:03: no team's detached folder names it
 4 teamrig process(es), 2 stale, 2 of them yours to stop
 DRY RUN ended nothing; run it again with --yes to end the 2 stale
+```
+
+### teamrig cleanup runaway
+
+Lists each runaway on this machine: a process past [register.check.runawayCpuMinutes] of CPU time (default 30; 0 turns
+this off, so nothing is read), at over a quarter of a core since its start, that runs under an AI CLI, under a shell
+whose starter is gone, or with its own starter gone, such as a shell loop whose tab was closed. A queued step of any
+team on the machine and what it runs are never listed. Each line names the process to end, whose it is, where it hangs and the
+CPU time of each busy process under it, and no command line, as that may hold a secret.
+
+Without `--yes` it ends nothing. With `--yes` it ends each runaway of yours, and what that one started, after a fresh look shows its id still holds the same process (else it is shown `GONE`). Whose you may
+end is what [teamrig cleanup](#teamrig-cleanup) lets you stop: one under an AI CLI is the session's whose `teamrig launch`
+runs that AI CLI, and a shell whose starter is gone is the root team's lead's; another's ends in `(not yours)`. It leaves
+alone, whoever asks, and says so, one under an AI CLI no `teamrig launch` runs, one no AI CLI or shell is known to have
+started, and an orphaned shell that a queued step running now may have started. The line it runs on itself is never listed. A long job a session runs on purpose outside the queue is
+listed too, so read each line before `--yes`. Exit 0, or 1 when the runaways cannot be told (the processes cannot be
+listed, or a team's config or host lock cannot be read; it then ends nothing) or an end failed.
+
+Flags:
+
+- `--session <id|name>`: the caller, whose scope applies.
+- `--yes`: end each runaway in your scope, with what it started.
+
+Example:
+
+```sh
+teamrig cleanup runaway --session lead
+```
+
+Output:
+
+```text
+RUNAWAY pid 7312 bash.exe shop/api, under the AI CLI at pid 4188: pid 9020 sed.exe used 412 min of CPU
+1 runaway(s) over 30 min of CPU, 1 of them yours to end
+DRY RUN ended nothing; run it again with --yes to end the 1
 ```
 
 ### teamrig rename
@@ -9071,7 +9111,8 @@ So does each program teamrig starts for the team's code: `test` and the hooks of
 `worktree add`, and [refresh.endCommand]. The sessions `launch` starts leave out only the named list, as their own
 tools may need a key of the user's. A build or a test runs the repository's code, which needs none of the session's
 tokens. It waits for the lock until its line has not moved for `delivery.queue.waitMinutes` (60 by default) with no step running on the host. Waiters take it in their turn: each joins a line of tickets in `<lock>.queue` and only the
-first live one may take the lock, looking every 2 s; the rest look every `delivery.wait.pollSeconds` (30). With
+first live one may take the lock, looking every 2 s; the rest look every `delivery.wait.pollSeconds` (30). Detached steps waiting in
+one dispatcher share their reads of the tickets for up to 10 s; the look that takes a turn reads each ticket now. With
 `delivery.queue.admission` `pipeline` the line is in admission order: a step of the task its lead put at the
 [front](#teamrig-pipeline-front) first, then a p0 step, then by class
 turn, then by priority, which rises a level for each `delivery.queue.agingMinutes` (15) waited but never to p0, then by

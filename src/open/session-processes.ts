@@ -4,6 +4,7 @@ import { errorCode, errorMessage, isNonNegativeInteger, isRecord, stringField, t
 import type { Env } from '../core/home.ts';
 import { parseObject } from '../core/jsonl.ts';
 import { UTF8_OUTPUT } from '../core/powershell.ts';
+import { psTimeMs } from '../delivery/memory.ts';
 import { sweepTree, windowsSweepHost, type SweepHost } from '../delivery/tree-kill.ts';
 import { nodeProgramRunner, type ProgramResult, type ProgramRunner } from '../core/program-runner.ts';
 import { exitText, outcomeOfError } from './processes.ts';
@@ -161,10 +162,10 @@ export const LOOKUP_TIMEOUT_MS = 20_000;
 export const FEED_TIMEOUT_MS = 60_000;
 
 /**
- * `ps`'s arguments for every process: its id, its starter's and its command line, whole (`-ww`): without it `ps` cuts
- * each line to `$COLUMNS` even into a pipe, which a hook may inherit from its terminal.
+ * `ps`'s arguments for every process: its id, its starter's, its CPU time, its age and its command line, whole
+ * (`-ww`): without it `ps` cuts each line to `$COLUMNS` even into a pipe, which a hook may inherit from its terminal.
  */
-const POSIX_LISTING: readonly string[] = ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'args='];
+const POSIX_LISTING: readonly string[] = ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'time=', '-o', 'etime=', '-o', 'args='];
 
 /** A real process id; anything else never reaches a command line. */
 function isPid(pid: number): boolean {
@@ -193,7 +194,9 @@ function windowsChildren(pid: number): readonly string[] {
 /** Every process, with when it started in milliseconds since 1970 (0 where Windows does not say, as for its own). */
 function windowsListing(): readonly string[] {
   const started = "@{n='Started';e={if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 }}}";
-  const script = `$a = @(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,${started}); ConvertTo-Json -Compress -InputObject $a`;
+  // Kernel and user time come in 100 ns units: a tenth of a microsecond, so 10 000 make a millisecond.
+  const cpu = "@{n='CpuMs';e={[long][math]::Floor(([double]$_.KernelModeTime + [double]$_.UserModeTime) / 10000)}}";
+  const script = `$a = @(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,${started},${cpu}); ConvertTo-Json -Compress -InputObject $a`;
   return windowsArgs(script);
 }
 
@@ -201,6 +204,13 @@ function windowsListing(): readonly string[] {
 export interface ListedProcess {
   readonly info: ProcessInfo;
   readonly startedMs?: number;
+  /** The CPU time it has used since it started, kernel and user, in milliseconds; absent where the listing does not say. */
+  readonly cpuMs?: number;
+  /**
+   * How long it has run, in milliseconds, where the listing gives no start (`ps`). It is cut to whole seconds, so a start
+   * reckoned from it moves by up to one between two listings: never compare it as `startedMs` is compared.
+   */
+  readonly ageMs?: number;
 }
 
 /** One process of PowerShell's JSON; undefined for another shape. */
@@ -261,21 +271,24 @@ export function parsePosixProcess(pid: number, stdout: string): ProcessInfo | un
   return { pid, parentPid: Number(parent), name: programOf(commandLine), commandLine: commandLine.trim() };
 }
 
-/** Every process, from `ps -A -o pid= -o ppid= -o args=`'s lines. */
-export function parsePosixListing(stdout: string): readonly ProcessInfo[] {
-  return stdout.split(/\r?\n/).flatMap((line) => {
-    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+/** Every process, from `ps -A -o pid= -o ppid= -o time= -o etime= -o args=`'s lines; a time it cannot read is left out, never guessed. */
+export function parsePosixListing(stdout: string): readonly ListedProcess[] {
+  return stdout.split(/\r?\n/).flatMap((line): readonly ListedProcess[] => {
+    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.*)$/.exec(line);
     if (match === null) {
       return [];
     }
-    const [, pid = '', parent = '', commandLine = ''] = match;
-    return [{ pid: Number(pid), parentPid: Number(parent), name: programOf(commandLine), commandLine: commandLine.trim() }];
+    const [, pid = '', parent = '', time = '', etime = '', commandLine = ''] = match;
+    const info: ProcessInfo = { pid: Number(pid), parentPid: Number(parent), name: programOf(commandLine), commandLine: commandLine.trim() };
+    const cpuMs = psTimeMs(time);
+    const ageMs = psTimeMs(etime);
+    return [{ info, ...(cpuMs === undefined ? {} : { cpuMs }), ...(ageMs === undefined ? {} : { ageMs }) }];
   });
 }
 
-/** The processes `pid` started, from `ps -A -o pid= -o ppid= -o args=`'s lines. */
+/** The processes `pid` started, from `ps -A -o pid= -o ppid= -o time= -o etime= -o args=`'s lines. */
 export function parsePosixChildren(pid: number, stdout: string): readonly ProcessInfo[] {
-  return parsePosixListing(stdout).filter((info) => info.parentPid === pid);
+  return parsePosixListing(stdout).flatMap(({ info }) => (info.parentPid === pid ? [info] : []));
 }
 
 /** PowerShell's JSON array of every process with its start; undefined for other output, and an entry of another shape is left out. */
@@ -293,7 +306,12 @@ export function parseWindowsListing(stdout: string): readonly ListedProcess[] | 
   return entries.flatMap((entry) => {
     const info = isRecord(entry) ? processOfRecord(entry) : undefined;
     const started = isRecord(entry) ? entry['Started'] : undefined;
-    return info === undefined || !isNonNegativeInteger(started) ? [] : [{ info, startedMs: started }];
+    if (info === undefined || !isNonNegativeInteger(started)) {
+      return [];
+    }
+    // A CPU time of another shape (an older listing, or one Windows would not give) is left out, never guessed.
+    const cpu = isRecord(entry) ? entry['CpuMs'] : undefined;
+    return [isNonNegativeInteger(cpu) ? { info, startedMs: started, cpuMs: cpu } : { info, startedMs: started }];
   });
 }
 
@@ -401,7 +419,7 @@ async function lookUpListing(run: ProgramRunner, platform: NodeJS.Platform): Pro
     // A process whose starter ends is adopted (its parent id changes), so no id in this listing is an ended starter's.
     const result = await run({ program, args: POSIX_LISTING });
     return result.end.kind === 'exited' && result.end.code === 0
-      ? { kind: 'listed', listed: parsePosixListing(result.stdout).map((info) => ({ info })) }
+      ? { kind: 'listed', listed: parsePosixListing(result.stdout) }
       : { kind: 'failed', why: listingFailureOf(program, result, LOOKUP_TIMEOUT_MS) };
   } catch (error) {
     return { kind: 'failed', why: `${program} could not start: ${errorMessage(error)}` };

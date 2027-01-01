@@ -33,7 +33,13 @@ export function hostLockOf(runtime, path, queue, headroom, admission, zone, requ
     const tabs = new TabHolds(tabHoldsDir(path), runtime);
     const memory = new MemoryGate(runtime.memory, runtime.sleep, { floorMb: queue.memoryFloorMb, heavyReserveMb: queue.heavyReserveMb, commitMaxPct: headroom.commitMaxPct }, () => tabs.live());
     const cpu = new CpuGate(runtime.cpu, runtime.sleep, queue);
-    return lockAt(runtime, path, queue.lockTtlMinutes * MINUTE_MS, zone, { memory, cpu, admission, ...(requests === undefined ? {} : { requests }) });
+    return lockAt(runtime, path, queue.lockTtlMinutes * MINUTE_MS, zone, {
+        memory,
+        cpu,
+        admission,
+        ...(requests === undefined ? {} : { requests }),
+        ...(runtime.ticketReads === undefined ? {} : { ticketReads: runtime.ticketReads }),
+    });
 }
 /** The rules the host lock's line is ordered by: `delivery.queue.admission` and its keys, a ticket naming no class counting as `priorities.defaultClass`. */
 export function admissionRulesOf(queue, focus) {

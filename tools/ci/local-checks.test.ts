@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { isRecord } from '../lib/guards.ts';
-import { DEFAULT_BASE, NPM_TEST_ROOTS, gateChanges, gateChecks, localChecks, prePushChecks, shortChecks } from './local-checks.ts';
+import { besidePushedScrub, DEFAULT_BASE, NPM_TEST_ROOTS, gateChanges, gateChecks, localChecks, prePushChecks, pushedScrub, shortChecks } from './local-checks.ts';
 
 const read = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
@@ -28,6 +28,16 @@ function ciCommands(): string[] {
     return body.split('&&').map((part) => part.trim());
   });
 }
+
+describe('pushedScrub and besidePushedScrub', () => {
+  it('scans the one commit against the remote pushed to, and stands in for the three scans it covers and no other check (T8107)', () => {
+    assert.deepEqual(pushedScrub('abc', 'fork'), { name: 'scrub: pushed', argv: ['node', 'tools/scrub/cli.ts', '--pushed', 'abc', '--remote', 'fork'] });
+    for (const list of [shortChecks(DEFAULT_BASE, ['w.test.ts'], true), prePushChecks(DEFAULT_BASE)]) {
+      const left = new Set(besidePushedScrub(list));
+      assert.deepEqual(list.filter((check) => !left.has(check)).map((check) => check.name), ['scrub: tree', 'invisible characters', 'scrub: commits']);
+    }
+  });
+});
 
 describe('localChecks', () => {
   const checks = localChecks(DEFAULT_BASE);

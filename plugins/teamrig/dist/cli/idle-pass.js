@@ -201,9 +201,10 @@ async function wishOf(folderOf, id, reopening, top) {
  * each one teamrig closed reopens when the wake check would wake it, and one not running that teamrig did not close
  * opens only for exempted work it can start (`awayVerdict`, T7188). One reopen a pass, urgent lines first, the
  * oldest first, then the most urgent top task, and only on a settled plugin install for its folder with room on the
- * host, both read fresh (`reopenHoldOf`); the rest wait for the next pass, so reopens never outrun what the host can
- * hold. A running session's transcript is read in the folder `folderOf` names for it when its record names none, and
- * each close and reopen acts in that folder; a session whose folder is refused holds only itself (`judgeSession`).
+ * host (`reopenHoldOf`), which the open itself reads again (`admitTab`); the rest wait for the next pass, so reopens
+ * never outrun what the host can hold. A running session's transcript is read in the folder `folderOf` names for it
+ * when its record names none, and each close and reopen acts in that folder; a session whose folder is refused holds
+ * only itself (`judgeSession`).
  * A session under a leader's hold is neither woken nor reopened for work while it lasts ({@link heldStepOf}).
  */
 export async function idlePassOf(runtime, kit, config, roster, folderOf) {

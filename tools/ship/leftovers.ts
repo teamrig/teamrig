@@ -9,14 +9,16 @@ import { describeCredential } from './token-check.ts';
  * Remote branches ship cleans up after a change lands, since nothing else does (T1867, T2674):
  * - leftovers, branches whose work is already on main: a branch that fell behind main used to be rebased and pushed
  *   again under a new name, and the old name stayed forever (a rebase now goes back to the same branch, T4907).
- *   After a merge, ship deletes the leftovers of the merged branch's own task and names the rest.
+ *   After a merge, ship deletes the leftovers of the merged branch's own task.
  * - the merged head itself: GitHub's auto-delete is a repo setting a teamrig user may not have on, so after a
  *   merge ship deletes the head while origin still has it at the sha that merged.
  * - the heads of closed pull requests that never merged: GitHub's auto-delete acts only on a merge, and closing a
  *   pull request (`teamrig issue close`) runs on a key with no Contents access. Each such head is deleted while it
  *   is still at the closed pull request's head sha and no pull request on it is open; GitHub keeps a Restore
  *   branch button on the closed pull request, so the delete can be undone.
- * `ship.ts leftovers <repo dir>` deletes the closed heads and lists every other remote branch, leftovers first.
+ * A merge reads only the branches named for its own task, so what it costs does not grow with the branches on origin
+ * (T8156). `ship.ts leftovers <repo dir>`, run by hand, reads them all: it deletes the closed heads and lists every
+ * other remote branch, leftovers first.
  *
  * A branch's work is on main when each commit main lacks, after dropping the ones a commit on main repeats
  * (`git log --cherry-pick`), is no merge and touches only paths the repo's profile calls regenerated: the
@@ -72,35 +74,21 @@ export function taskOf(branch: string): string | null {
   return /(?:^|\/)(t\d+)-/i.exec(branch)?.[1]?.toLowerCase() ?? null;
 }
 
-/** Every branch on origin but main, with its sha and its work commits counted against main; fetches and prunes first. */
-export function readStates(git: Git, main: string, regenerated: readonly string[]): BranchState[] {
+/**
+ * Every branch on origin but main that `wanted` takes, with its sha and its work commits counted against main; fetches
+ * and prunes first. A branch not wanted costs no git run.
+ */
+export function readStates(git: Git, main: string, regenerated: readonly string[], wanted: (branch: string) => boolean = () => true): BranchState[] {
   git('fetch', '--quiet', '--prune', 'origin');
   const refs = git('for-each-ref', '--format=%(refname:lstrip=3) %(objectname)', 'refs/remotes/origin/')
     .split('\n')
     .map(line => line.trim().split(' '))
     .map(([branch = '', sha = '']) => ({ branch, sha }))
-    .filter(({ branch }) => branch !== '' && branch !== 'HEAD' && branch !== main);
+    .filter(({ branch }) => branch !== '' && branch !== 'HEAD' && branch !== main && wanted(branch));
   return refs.map(({ branch, sha }) => {
     const log = git('log', '--right-only', '--cherry-pick', '--format=%x00%H %P', '--name-only', `refs/remotes/origin/${main}...refs/remotes/origin/${branch}`);
     return { branch, sha, ahead: workCommits(parseLog(log), regenerated).length };
   });
-}
-
-export interface SweepPlan {
-  /** Leftovers of the merged branch's task: ship deletes them. */
-  readonly remove: readonly string[];
-  /** Leftovers of other tasks, or of no task: left to their owners. */
-  readonly leave: readonly string[];
-}
-
-/** Which leftovers a merge of `head` deletes: the ones named for its task. `head` itself is never one: settleMergedHead decides it by its sha. */
-export function planSweep(head: string, states: readonly BranchState[]): SweepPlan {
-  const task = taskOf(head);
-  const leftovers = states.filter(state => state.ahead === 0 && state.branch !== head).map(state => state.branch);
-  return {
-    remove: leftovers.filter(branch => task !== null && taskOf(branch) === task),
-    leave: leftovers.filter(branch => task === null || taskOf(branch) !== task),
-  };
 }
 
 /** A pull request whose head is a branch of the repo owner's account, as GitHub lists it. */
@@ -240,17 +228,19 @@ export function settleMergedHead({ head, sha }: MergedHead, deps: Pick<SweepDeps
 }
 
 /**
- * After a head merged: deletes the head itself (settleMergedHead), its task's leftovers and every closed
- * head (sweepClosedHeads) on origin, and names every other leftover. A failure here never fails the merge that
- * already landed: each is a `LEFTOVER` line for a hand delete.
+ * After a head merged: deletes the head itself (settleMergedHead), then, of the other branches named for its task, the
+ * leftovers and the closed heads (sweepClosedHeads) on origin. Branches of other tasks are not read, and a head named
+ * for no task has none to read (T8156). A failure here never fails the merge that already landed: each is a
+ * `LEFTOVER` line for a hand delete.
  */
 export function sweepAfterMerge(merged: MergedHead, profile: RepoProfile, deps: SweepDeps): void {
   settleMergedHead(merged, deps);
-  const { head } = merged;
+  const { head, repo } = merged;
+  const task = taskOf(head);
+  if (task === null) return;
   try {
-    const states = readStates(deps.git, profile.main, profile.regenerated);
-    const plan = planSweep(head, states);
-    for (const branch of plan.remove) {
+    const states = readStates(deps.git, profile.main, profile.regenerated, branch => branch !== head && taskOf(branch) === task);
+    for (const { branch } of states.filter(state => state.ahead === 0)) {
       try {
         deps.git('push', '--quiet', 'origin', '--delete', branch);
         deps.out(`deleted ${branch}: an earlier push of ${head}'s task, its work is on ${profile.main}`);
@@ -258,12 +248,7 @@ export function sweepAfterMerge(merged: MergedHead, profile: RepoProfile, deps: 
         deps.err(`LEFTOVER ${branch}: its work is on ${profile.main}, but the delete failed: ${messageOf(error)}`);
       }
     }
-    const closed = sweepClosedHeads(
-      states.filter(state => state.branch !== head && !plan.remove.includes(state.branch)),
-      merged.repo,
-      deps,
-    );
-    for (const branch of plan.leave.filter(branch => !closed.has(branch))) deps.out(`LEFTOVER ${branch}: its work is on ${profile.main}; not ${head}'s task, so left to its owner`);
+    sweepClosedHeads(states.filter(state => state.ahead > 0), repo, deps);
   } catch (error) {
     deps.err(`LEFTOVER sweep skipped: ${messageOf(error)}`);
   }

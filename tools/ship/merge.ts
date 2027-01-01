@@ -47,7 +47,7 @@ import { describeCredential } from './token-check.ts';
  * clean in the repo dir, with a pass record for its tree, else the local checks run there; see local-gate.ts). Before any GitHub call it refuses a change that renames a teamrig
  * command while a consumer on this machine still calls only the old name (see renamed-callers.ts). Once merged,
  * it deletes on origin the merged head while it is still at the merged sha, the branches an earlier push of the
- * same task left with no work main lacks, and every closed, unmerged pull request's head (leftovers.ts).
+ * same task left with no work main lacks, and that task's closed, unmerged pull requests' heads (leftovers.ts).
  *
  * `--release <task>` merges the repo's release pull request instead (T4645): the head its release tool pushed, read
  * from origin, only while it holds nothing but a release (release-pull.ts), on that task's approval; the merge never
@@ -851,7 +851,7 @@ export interface MergeDeps {
   gate: GateDeps;
   /** Why the change from main (`base`) to `tip` may not merge for a renamed command a consumer still calls, or null. */
   renamedCallers: (base: string, tip: string, repo: string) => string | null;
-  /** After a head merged: deletes it, its task's leftovers and the closed heads on origin, and names the rest (leftovers.ts); never throws. */
+  /** After a head merged: deletes it, its task's leftovers and its task's closed heads on origin (leftovers.ts); never throws. */
   sweep: (merged: MergedHead, profile: RepoProfile, gh: Gh) => void;
   /** Whether the caller may merge the branch at its head on the approval it names (approval.ts, T2788). */
   clearMerge: ClearMerge;
@@ -1407,7 +1407,7 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
     return done(1);
   }
   deps.out(`MERGED #${result.pull.number} into ${profile.main}, now at ${result.sha.slice(0, 7)}`);
-  // The sweep reads every remote branch for minutes, and the next merge can land meanwhile (T8347).
+  // The sweep reads and deletes branches on origin, and the next merge can land meanwhile (T8347).
   deps.turn.end();
   // A drifted or unchecked merge landed too: head's work is on main either way.
   deps.sweep({ repo, head, sha }, profile, gh);

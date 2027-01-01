@@ -180,7 +180,7 @@ describe('parseWindowsProcesses and parsePosixChildren', () => {
   });
 
   it("keep the processes ps lists under the pid, a login shell's dash included", () => {
-    const stdout = '    1     0 /sbin/init\n   51    41 -bash\n   52    41 /usr/bin/node /opt/mcp.js --port 3\n   53    52 sh -c ls\n\n';
+    const stdout = '    1     0 00:00:09 1-00:00:00 /sbin/init\n   51    41 00:00:00 02:00 -bash\n   52    41 00:01:00 02:00 /usr/bin/node /opt/mcp.js --port 3\n   53    52 00:00:00 00:01 sh -c ls\n\n';
     assert.deepEqual(parsePosixChildren(41, stdout), [
       { pid: 51, parentPid: 41, name: '-bash', commandLine: '-bash' },
       { pid: 52, parentPid: 41, name: 'node', commandLine: '/usr/bin/node /opt/mcp.js --port 3' },
@@ -201,11 +201,35 @@ describe('parseWindowsListing, parsePosixListing and lineageOf', () => {
     }
   });
 
-  it('read every process ps lists', () => {
-    assert.deepEqual(parsePosixListing('    1     0 /sbin/init\n   51    41 -bash\n\n'), [
-      { pid: 1, parentPid: 0, name: 'init', commandLine: '/sbin/init' },
-      { pid: 51, parentPid: 41, name: '-bash', commandLine: '-bash' },
+  it('read each process its CPU time in milliseconds, leaving out one of another shape (T7645)', () => {
+    const withCpu = (pid: number, cpu: unknown): string => JSON.stringify({ ProcessId: pid, ParentProcessId: 1, Name: 'sed.exe', CommandLine: 'sed', Started: 100, CpuMs: cpu });
+    const stdout = `[${withCpu(61, 51_000_000)},${withCpu(62, 0)},${withCpu(63, -1)},${withCpu(64, '9')},${withCpu(65, null)},${listingEntry(66, 1, 'bash.exe', 100)}]`;
+    assert.deepEqual(
+      parseWindowsListing(stdout)?.map((entry) => [entry.info.pid, entry.cpuMs]),
+      [
+        [61, 51_000_000],
+        [62, 0],
+        [63, undefined],
+        [64, undefined],
+        [65, undefined],
+        [66, undefined],
+      ],
+    );
+    assert.equal(Object.hasOwn(parseWindowsListing(`[${listingEntry(66, 1, 'bash.exe', 100)}]`)?.[0] ?? {}, 'cpuMs'), false, 'no CPU time adds no key');
+  });
+
+  it('read every process ps lists with its CPU time and age, as Linux and as macOS write them (T7645)', () => {
+    assert.deepEqual(parsePosixListing('    1     0 00:00:09 2-00:00:00 /sbin/init\n   51    41 1-02:00:00 1-03:00:00 -bash\n   52    51   3:04.50    04:05 sed -E s/a b/c/\n\n'), [
+      { info: { pid: 1, parentPid: 0, name: 'init', commandLine: '/sbin/init' }, cpuMs: 9_000, ageMs: 172_800_000 },
+      { info: { pid: 51, parentPid: 41, name: '-bash', commandLine: '-bash' }, cpuMs: 93_600_000, ageMs: 97_200_000 },
+      { info: { pid: 52, parentPid: 51, name: 'sed', commandLine: 'sed -E s/a b/c/' }, cpuMs: 184_500, ageMs: 245_000 },
     ]);
+  });
+
+  it('keep a process whose CPU time or age ps does not tell, without it (T7645)', () => {
+    const [found] = parsePosixListing('   51    41 - - bash -l\n');
+    assert.deepEqual(found, { info: { pid: 51, parentPid: 41, name: 'bash', commandLine: 'bash -l' } });
+    assert.deepEqual([Object.hasOwn(found ?? {}, 'cpuMs'), Object.hasOwn(found ?? {}, 'ageMs')], [false, false]);
   });
 
   it('follow each starter from the process up to the oldest still listed', () => {
@@ -289,9 +313,9 @@ describe('nodeSessionProcesses with a scripted system', () => {
     assert.deepEqual((await nodeSessionProcesses({ platform: 'win32', run: windows.run }).lineage(53))?.map((info) => info.name), ['node.exe', 'bash.exe', 'claude.exe']);
     assert.equal(windows.asked[0]?.program, 'powershell.exe');
     assert.match(windows.asked[0]?.args.join(' ') ?? '', /CreationDate/);
-    const posix = scripted(exited(0, '   41     7 claude\n   51    41 bash\n   53    51 node cli.js\n'));
+    const posix = scripted(exited(0, '   41     7 00:00:03 05:00 claude\n   51    41 00:00:00 04:00 bash\n   53    51 00:00:01 00:02 node cli.js\n'));
     assert.deepEqual((await nodeSessionProcesses({ platform: 'linux', run: posix.run }).lineage(53))?.map((info) => info.pid), [53, 51, 41]);
-    assert.deepEqual(posix.asked[0]?.args, ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'args=']);
+    assert.deepEqual(posix.asked[0]?.args, ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'time=', '-o', 'etime=', '-o', 'args=']);
     assert.equal(await nodeSessionProcesses({ platform: 'linux', run: posix.run }).lineage(0), undefined);
     assert.equal(posix.asked.length, 1, 'a bad id never reaches ps');
   });
@@ -309,17 +333,17 @@ describe('nodeSessionProcesses with a scripted system', () => {
     }
   });
 
-  it('lists every process from one listing: with each start from PowerShell on Windows, without from ps elsewhere', async () => {
+  it('lists every process from one listing: with each start from PowerShell on Windows, with its CPU time and age from ps elsewhere', async () => {
     const windows = scripted(exited(0, `[${listingEntry(41, 7, 'claude.exe', 100)},${listingEntry(51, 41, 'bash.exe', null)}]`));
     assert.deepEqual(
       (await nodeSessionProcesses({ platform: 'win32', run: windows.run }).list())?.map((entry) => [entry.info.pid, entry.startedMs]),
       [[41, 100]],
       'an entry with no readable start is left out',
     );
-    const posix = scripted(exited(0, '   41     7 claude\n   51    41 bash\n'));
+    const posix = scripted(exited(0, '   41     7 00:00:03 05:00 claude\n   51    41 00:00:00 04:00 bash\n'));
     assert.deepEqual(await nodeSessionProcesses({ platform: 'linux', run: posix.run }).list(), [
-      { info: { pid: 41, parentPid: 7, name: 'claude', commandLine: 'claude' } },
-      { info: { pid: 51, parentPid: 41, name: 'bash', commandLine: 'bash' } },
+      { info: { pid: 41, parentPid: 7, name: 'claude', commandLine: 'claude' }, cpuMs: 3_000, ageMs: 300_000 },
+      { info: { pid: 51, parentPid: 41, name: 'bash', commandLine: 'bash' }, cpuMs: 0, ageMs: 240_000 },
     ]);
     assert.equal(posix.asked.length, 1);
   });
@@ -341,7 +365,7 @@ describe('nodeSessionProcesses with a scripted system', () => {
   });
 
   it('gives a lineage that lists as listed, with no failure', async () => {
-    const posix = scripted(exited(0, '   41     7 claude\n   53    41 node cli.js\n', 'ps: a warning on stderr\n'));
+    const posix = scripted(exited(0, '   41     7 00:00:03 05:00 claude\n   53    41 00:00:01 00:02 node cli.js\n', 'ps: a warning on stderr\n'));
     const looked = await nodeSessionProcesses({ platform: 'linux', run: posix.run }).lineageLookup(53);
     assert.equal(looked.kind, 'listed');
     assert.deepEqual(looked.kind === 'listed' ? looked.lineage.map((info) => info.pid) : [], [53, 41]);
@@ -367,9 +391,9 @@ describe('nodeSessionProcesses with a scripted system', () => {
     ]);
     assert.equal(windows.asked[0]?.program, 'powershell.exe');
     assert.match(windows.asked[0]?.args.join(' ') ?? '', /ParentProcessId=41'/);
-    const posix = scripted(exited(0, '   51    41 bash\n   60     1 bash\n'));
+    const posix = scripted(exited(0, '   51    41 0:00.10 00:02 bash\n   60     1 0:00.20 00:03 bash\n'));
     assert.deepEqual((await nodeSessionProcesses({ platform: 'darwin', run: posix.run }).children(41))?.map((info) => info.pid), [51]);
-    assert.deepEqual(posix.asked[0]?.args, ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'args=']);
+    assert.deepEqual(posix.asked[0]?.args, ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'time=', '-o', 'etime=', '-o', 'args=']);
     assert.equal(await nodeSessionProcesses({ platform: 'win32', run: scripted(exited(1)).run }).children(41), undefined);
     assert.equal(await nodeSessionProcesses({ platform: 'linux', run: scripted(exited(1)).run }).children(41), undefined);
     const broken = nodeSessionProcesses({ platform: 'linux', run: async () => Promise.reject(new Error('no ps')) });

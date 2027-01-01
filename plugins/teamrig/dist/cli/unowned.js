@@ -17,7 +17,8 @@ import { formatIdlePassTrouble } from "./idle-pass-log.js";
  * rewriting the team's auto mode lines once they read the team as it was (AUTOMODE-STALE, T5338); a five-hour
  * window near full (FIVE-HOUR, T1968) stalls every session on the account at once; a part of this machine that
  * starts the restore and starts a file gone or something install did not set up (RESTORE-DEAD, RESTORE-STRAY, T2030)
- * is the machine's, every team's on it, so each of their leads hears of it; a state or inbox file near the task
+ * is the machine's, every team's on it, so each of their leads hears of it, as is a process that ran away from its
+ * session and takes the CPU they all share (RUNAWAY, T7645); a state or inbox file near the task
  * pane's read limit (LOG-SIZE, T3482) is the team's state, no one area's; an outside terminal host
  * whose files no longer match its pin (HOST-CHANGED) is the owner's to pin again; a team past its tab cap (OVER-CAP, T5479)
  * is the whole team's tab count, no one session's; a team with no security reviewer or delivery owner, or one named

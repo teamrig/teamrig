@@ -10,11 +10,15 @@ const ORPHAN_TEXT = {
     'starter-gone': 'its terminal has ended',
     'starter-reused': 'its terminal has ended and a later process holds its id',
 };
+/** Whose what a launcher runs is: its session's, or none's where its command line names no team. */
+export function ownerOfLaunch({ session, team }) {
+    return team === undefined ? { kind: 'none' } : { kind: 'session', team, session };
+}
 function launcherRow(launcher, own) {
     return {
         pid: launcher.pid,
         kind: 'launcher',
-        owner: launcher.team === undefined ? { kind: 'none' } : { kind: 'session', team: launcher.team, session: launcher.session },
+        owner: ownerOfLaunch(launcher),
         state: launcher.orphaned === undefined ? 'live' : 'stale',
         reason: launcher.orphaned === undefined ? 'its tab is open' : ORPHAN_TEXT[launcher.orphaned],
         startedMs: launcher.startedMs,
@@ -89,11 +93,10 @@ export function scopeOf(caller, team, config, tree) {
     const leads = new LeadTree(config);
     return { kind: 'sessions', team, sessions: new Set([caller, ...(leads.isLeader(caller) ? leads.groupOf(caller) : [])]) };
 }
-/** Whether the row is the caller's to stop by its scope. */
-export function inScope(row, scope) {
-    const { owner } = row;
+/** Whether what `owner` has is the caller's to stop by its scope. */
+export function inScope(owner, scope) {
     if (scope.kind === 'sessions') {
-        return row.kind === 'launcher' && owner.kind === 'session' && owner.team === scope.team && scope.sessions.has(owner.session);
+        return owner.kind === 'session' && owner.team === scope.team && scope.sessions.has(owner.session);
     }
     switch (owner.kind) {
         case 'session':

@@ -1350,6 +1350,7 @@ describe('parseConfig', () => {
       goalProgressDays: 2,
       overSizeMultiple: 1.5,
       leftoverBranches: 25,
+      runawayCpuMinutes: 30,
       weekLengthDays: 7,
       stopgapFiles: ['CLAUDE.md', '.claude/rules'],
     });
@@ -1763,6 +1764,15 @@ describe('parseConfig', () => {
       assert.equal(config.register.check.leftoverBranches, 25);
     }
     assert.equal(parseConfig({ ...ROSTER, register: { check: { leftoverBranches: 0 } } }).config.register.check.leftoverBranches, 0);
+  });
+
+  it('reads the runaway CPU limit as whole minutes from 0 to 10000, and falls back to 30 outside it (T7645)', () => {
+    for (const runawayCpuMinutes of [10001, -1, 2.5]) {
+      const { config, issues } = parseConfig({ ...ROSTER, register: { check: { runawayCpuMinutes } } });
+      assert.deepEqual(paths(issues), ['register.check.runawayCpuMinutes'], String(runawayCpuMinutes));
+      assert.equal(config.register.check.runawayCpuMinutes, 30);
+    }
+    assert.equal(parseConfig({ ...ROSTER, register: { check: { runawayCpuMinutes: 0 } } }).config.register.check.runawayCpuMinutes, 0);
   });
 
   it('drops bad priorities and keeps the defaults when none is left', () => {

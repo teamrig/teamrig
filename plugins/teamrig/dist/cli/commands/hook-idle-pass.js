@@ -13,6 +13,7 @@ import { readIdlePassState } from "../idle-pass-check.js";
 import { actsToStart, failedState, formatIdlePassRecord, formatIdlePassState, heldActs, isPassDue, passedState, stepsToLog, wokenAfter, } from "../idle-pass-log.js";
 import { MS_PER_MINUTE } from "../../core/time.js";
 import { teamZone } from "../kit.js";
+import { onePassRuntime } from "../pass-processes.js";
 import { postUrgentLine } from "../urgent-line.js";
 import { agedLogOf } from "../aged-logs.js";
 import { fileLockOf } from "../file-locks.js";
@@ -37,9 +38,11 @@ async function hooklessReopensNow(runtime, kit, roster, now) {
 /**
  * Runs the pass, each session in the folder `folderOf` names, as `teamrig sessions --pass` does. The pass reads
  * the host's processes and every session's record, transcript and budget; a failure there is the pass's, logged as
- * such, and must not cost the tab its wake answer.
+ * such, and must not cost the tab its wake answer. Its readers share the pass's lists of the host's processes
+ * (`onePassRuntime`): the acts it starts run apart and list them again.
  */
-async function runPass(runtime, kit, config, roster, folderOf, now) {
+async function runPass(caller, kit, config, roster, folderOf, now) {
+    const runtime = onePassRuntime(caller);
     try {
         const steps = await idlePassOf(runtime, kit, config, roster, folderOf);
         return { kind: 'ran', steps, hookless: await hooklessReopensNow(runtime, kit, roster, now) };

@@ -185,13 +185,26 @@ describe('local (the local gate CLI)', () => {
     assert.match(result.stdout, /^local checks: REFUSED the checkout has uncommitted changes \(\?\? b\.txt\)/);
   });
 
-  it('as the pre-push hook, proves each pushed commit and ignores the remote git names', () => {
-    const { head, tree } = commit();
-    recordPass(tree, head);
+  /** A stand-in for the scrub CLI: prints how it was called and passes, but for a tree scan, which fails. */
+  const SCRUB_STUB = "const args = process.argv.slice(2);\nconsole.log(args.join(' '));\nprocess.exit(args.includes('--tree') || process.env.SCAN_FAILS === '1' ? 1 : 0);\n";
+
+  it('as the pre-push hook, scans each pushed commit against the remote git names, then proves it', () => {
+    repo.init().write('tools/scrub/cli.ts', SCRUB_STUB);
+    repo.git('add', '-A');
+    repo.git('commit', '-q', '-m', 'a');
+    const head = repo.git('rev-parse', 'HEAD').trim();
+    recordPass(repo.git('rev-parse', 'HEAD^{tree}').trim(), head);
     const args = ['--pre-push', 'origin', 'https://example.invalid/repo.git'];
     const pushed = repo.run(CLI, args, {}, `refs/heads/topic ${head} refs/heads/topic ${'0'.repeat(40)}\n`);
     assert.equal(pushed.status, 0, pushed.stderr);
-    assert.match(pushed.stdout, /^local checks: refs\/heads\/topic \(tree [0-9a-f]{7}\) passed earlier/);
+    assert.match(pushed.stdout, /^pass: scrub: pushed [0-9a-f]{7} \(\d+s\)\nlocal checks: refs\/heads\/topic \(tree [0-9a-f]{7}\) passed earlier/);
+
+    const found = repo.run(CLI, args, { SCAN_FAILS: '1' }, `refs/heads/topic ${head} refs/heads/topic ${'0'.repeat(40)}\n`);
+    assert.equal(found.status, 1, 'a pass record of the tree never skips the scan of its commits');
+    assert.match(found.stdout, new RegExp(`^--pushed ${head} --remote origin$`, 'm'));
+
+    const unnamed = repo.run(CLI, ['--pre-push']);
+    assert.deepEqual([unnamed.status, unnamed.stderr], [2, "local: --pre-push needs the remote's name, as git gives it to the hook\n"]);
 
     const toMain = repo.run(CLI, args, {}, `refs/heads/topic ${head} refs/heads/main ${'0'.repeat(40)}\n`);
     assert.deepEqual([toMain.status, toMain.stdout], [1, 'local checks: REFUSED refs/heads/main changes only through a pull request: push a branch of your own and open a pull request from it\n']);
@@ -201,6 +214,18 @@ describe('local (the local gate CLI)', () => {
 
     const garbled = repo.run(CLI, args, {}, 'refs/heads/main\n');
     assert.deepEqual([garbled.status, garbled.stderr], [2, 'local: pre-push: unexpected line from git: refs/heads/main\n']);
+  });
+
+  it('as the pre-push hook, leaves the scans the pushed one covers out of a short proof, and keeps them in a full one (T8107)', () => {
+    repo.init().write('tools/scrub/cli.ts', SCRUB_STUB);
+    repo.git('add', '-A');
+    repo.git('commit', '-q', '-m', 'a');
+    const head = repo.git('rev-parse', 'HEAD').trim();
+    const line = `refs/heads/topic ${head} refs/heads/topic ${'0'.repeat(40)}\n`;
+    const short = repo.run(CLI, ['--pre-push', '--base', 'HEAD', 'origin', 'https://github.com/teamrig/teamrig.git'], {}, line);
+    assert.match(short.stdout, /^pass: scrub: pushed .*\nFAIL: DCO /m, short.stdout + short.stderr);
+    const full = repo.run(CLI, ['--pre-push', 'origin', 'https://example.invalid/repo.git'], {}, line);
+    assert.match(full.stdout, /^pass: scrub: pushed .*\nFAIL: scrub: tree /m, full.stdout + full.stderr);
   });
 
   it('exits 2 on an unknown option and outside a repo', () => {

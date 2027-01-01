@@ -15,6 +15,8 @@ import { type RepoProfile, slugOf } from '../ship/repos.ts';
  *   `CI_WITNESS_SPECS`) and, for a change of the build's inputs, the build and the plugin's tests, which CI never runs.
  *   It is for a branch of a repo whose main merges only on GitHub's required checks (repos.json
  *   `"mergeChecks": "changed"`), which run the typecheck, the build and the whole suite on the pull request (T8077).
+ * The pre-push hook scans each pushed commit first (local-checks.ts `pushedScrub`, T8107), so a light or short proof
+ * there leaves out the scrubs and the invisible characters scan, which that one covers.
  * A light or short proof's record lives apart, in `light/` or `short/`, so no reader of a pass record (a full proof,
  * `teamrig merge`'s self-merge gates) ever takes it for one, and neither takes the other's.
  */

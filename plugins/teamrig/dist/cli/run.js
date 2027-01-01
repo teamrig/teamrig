@@ -312,6 +312,7 @@ const COMMANDS = {
     hold: { effect: 'write', flags: ['session', 'until', 'reason'], switches: ['end'], load: async () => (await holdCommands()).hold },
     close: { effect: 'write', flags: ['session', 'project'], switches: ['yes'], load: async () => (await closeCommands()).close },
     cleanup: { effect: 'write', flags: ['session', 'pid'], switches: ['yes'], load: async () => (await cleanupCommands()).cleanup },
+    'cleanup runaway': { effect: 'write', flags: ['session'], switches: ['yes'], load: async () => (await cleanupCommands()).cleanupRunaway },
     rename: { effect: 'write', flags: ['session'], load: async () => (await teamCommands()).rename },
     hire: {
         effect: 'write',
@@ -1207,6 +1208,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       teams below, a sub-lead's group, else your own; without --yes it ends nothing, --yes ends each
       stale one of yours, --pid ends that one of yours even when live; a dispatcher holding a step
       and its own tab are never ended
+  cleanup runaway [--yes]      lists the processes on this host past register.check.runawayCpuMinutes of CPU
+      time that run under an AI CLI, a shell whose starter is gone or no starter, no queued step
+      among them, and which are yours to end: the scope cleanup has, by the session whose launch
+      runs the AI CLI, and an orphaned shell is the root lead's; without --yes it ends nothing,
+      with --yes it ends each one of yours and what it started; one under an AI CLI no launch runs
+      or with no starter, and the line it runs on itself, are never ended
   rename <id|name> <new-name>  records a session's new name; its old names keep finding it
       (the session itself or the lead); then prints the follow-up steps under the new name
   hire <id> --scope "<its job>" --reason "<why>" [--name <name>] [--model <model>] [--effort <level>]

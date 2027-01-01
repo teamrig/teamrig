@@ -129,6 +129,24 @@ function signedScrubbed(base: string): readonly LocalCheck[] {
   ];
 }
 
+/** The checks `pushedScrub` covers, by name. */
+const COVERED_BY_PUSHED_SCRUB: ReadonlySet<string> = new Set(['scrub: tree', 'invisible characters', 'scrub: commits']);
+
+/**
+ * The scrub of one pushed commit (tools/scrub/pushed.ts, T8107): its whole tree, every version the
+ * commits its remote's main lacks add, and their messages, for private data and raw invisible characters, read from
+ * git's objects in seconds. The pre-push hook runs it for every commit sent, whatever a pass record says: a
+ * record proves a tree, never the commits behind it.
+ */
+export function pushedScrub(commit: string, remote: string): LocalCheck {
+  return { name: 'scrub: pushed', argv: ['node', 'tools/scrub/cli.ts', '--pushed', commit, '--remote', remote] };
+}
+
+/** The checks left to run on a commit whose `pushedScrub` passed: all but the scans it covers. */
+export function besidePushedScrub(checks: readonly LocalCheck[]): readonly LocalCheck[] {
+  return checks.filter((check) => !COVERED_BY_PUSHED_SCRUB.has(check.name));
+}
+
 /**
  * The size rule and the commit subjects of the commits since the base. Each takes under a second, and a miss found
  * only at CI means a rewritten, re-pushed branch, so a short proof runs them too (security's condition C1, T4080).

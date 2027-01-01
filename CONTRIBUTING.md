@@ -282,6 +282,11 @@ dependency review, which reads GitHub's dependency graph ([Security checks](#sec
   the `main` rulesets refuse the same push from a clone without the hooks: their bypass actors skip them only through
   a pull request, so no one can change main outside one (see [Rules on `main`](#pull-requests)).
 - It proves a committed tree: it refuses uncommitted changes, and a pushed commit that is not checked out.
+- The hook first scans each pushed commit (`scrub: pushed`, `tools/scrub/pushed.ts`): its whole tree, every version
+  its commits that the remote's main lacks add, even one a later commit removes, and those commits' messages, for
+  private data and raw invisible characters. It reads them from git's objects in seconds. A pass record never skips it, as a
+  record proves a tree and not the commits behind it. Commits already on your remote branch are read again at each
+  push, as the private denylist may have grown since. Push to a remote by its name, not its URL, and fetch it once first.
 - It stops at the first failing check and prints its output.
 - A pass is recorded in the clone's git folder (`local-ci/<tree>.json`, shared by its worktrees), so a tree is
   checked once; a new commit is checked again. Only the runner writes a record: the pass-record guard refuses a
@@ -311,7 +316,8 @@ dependency review, which reads GitHub's dependency graph ([Security checks](#sec
 - **Short checks** (off by default): when the repository's entry in `tools/ship/repos.json` says
   `"mergeChecks": "changed"`, which needs the `ci` gate, a push to any branch but `main` runs only the short checks:
   the scrub, the invisible characters scan, the DCO sign-off, the size rule and the commit subjects, which must hold
-  before a commit is public. The typecheck, the casts check, the build and every spec, the changed files' own too, are
+  before a commit is public. In the hook the scan of the pushed commits stands in for the first two, here and in the
+  light checks. The typecheck, the casts check, the build and every spec, the changed files' own too, are
   left to required CI: read its result on the pull request and fix a failure there (T8077). A change to the gate
   itself (`.githooks/`, `.github/`, `tools/ci/`, `tools/ship/`, the tools its checks run or import: `tools/lib/`,
   `tools/scrub/`, `tools/dco/` and `tools/build/`, `src/push-guard/`, `package.json`, the lockfile or a

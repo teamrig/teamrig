@@ -110,6 +110,7 @@ const EXPECTED = {
   close: 'write',
   'ci rerun': 'write',
   cleanup: 'write',
+  'cleanup runaway': 'write',
   rename: 'write',
   queue: 'write',
   withdraw: 'write',

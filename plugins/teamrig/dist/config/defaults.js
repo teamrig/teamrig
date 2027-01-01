@@ -56,6 +56,8 @@ export const DEFAULT_REGISTER = {
      * overSizeMultiple: the old register flagged a task whose cost passed twice its estimate (T327).
      * leftoverBranches: a team prunes its landed branches with `teamrig branch prune` once their count reaches a page of
      * `git branch` output (T6932); fewer than that cost nothing to keep.
+     * runawayCpuMinutes: half an hour of CPU is past any step a session runs outside the queue, and hours before a loop
+     * left behind has cost a day (T7645: one ran 15 h unseen).
      * blockerOpenAfterHours: a blocker is fixed now, so half a working day unfixed is the time to ask why (T4329).
      */
     check: {
@@ -68,6 +70,7 @@ export const DEFAULT_REGISTER = {
         goalProgressDays: 1,
         overSizeMultiple: 2,
         leftoverBranches: 25,
+        runawayCpuMinutes: 30,
         weekLengthDays: 7,
         stopgapFiles: ['CLAUDE.md', '.claude/rules'],
     },

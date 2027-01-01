@@ -4628,7 +4628,7 @@ var KIT_VERSION;
 var init_version3 = __esm({
   "plugins/teamrig/dist/core/version.js"() {
     "use strict";
-    KIT_VERSION = "0.618.0";
+    KIT_VERSION = "0.619.0";
   }
 });
 
@@ -32759,7 +32759,8 @@ function windowsChildren(pid) {
 }
 function windowsListing() {
   const started2 = "@{n='Started';e={if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 }}}";
-  const script3 = `$a = @(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,${started2}); ConvertTo-Json -Compress -InputObject $a`;
+  const cpu = "@{n='CpuMs';e={[long][math]::Floor(([double]$_.KernelModeTime + [double]$_.UserModeTime) / 10000)}}";
+  const script3 = `$a = @(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,${started2},${cpu}); ConvertTo-Json -Compress -InputObject $a`;
   return windowsArgs(script3);
 }
 function processOfRecord(record) {
@@ -32812,16 +32813,19 @@ function parsePosixProcess(pid, stdout) {
 }
 function parsePosixListing(stdout) {
   return stdout.split(/\r?\n/).flatMap((line) => {
-    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.*)$/.exec(line);
     if (match === null) {
       return [];
     }
-    const [, pid = "", parent = "", commandLine3 = ""] = match;
-    return [{ pid: Number(pid), parentPid: Number(parent), name: programOf3(commandLine3), commandLine: commandLine3.trim() }];
+    const [, pid = "", parent = "", time = "", etime = "", commandLine3 = ""] = match;
+    const info = { pid: Number(pid), parentPid: Number(parent), name: programOf3(commandLine3), commandLine: commandLine3.trim() };
+    const cpuMs = psTimeMs(time);
+    const ageMs = psTimeMs(etime);
+    return [{ info, ...cpuMs === void 0 ? {} : { cpuMs }, ...ageMs === void 0 ? {} : { ageMs } }];
   });
 }
 function parsePosixChildren(pid, stdout) {
-  return parsePosixListing(stdout).filter((info) => info.parentPid === pid);
+  return parsePosixListing(stdout).flatMap(({ info }) => info.parentPid === pid ? [info] : []);
 }
 function parseWindowsListing(stdout) {
   let parsed15;
@@ -32837,7 +32841,11 @@ function parseWindowsListing(stdout) {
   return entries.flatMap((entry) => {
     const info = isRecord(entry) ? processOfRecord(entry) : void 0;
     const started2 = isRecord(entry) ? entry["Started"] : void 0;
-    return info === void 0 || !isNonNegativeInteger(started2) ? [] : [{ info, startedMs: started2 }];
+    if (info === void 0 || !isNonNegativeInteger(started2)) {
+      return [];
+    }
+    const cpu = isRecord(entry) ? entry["CpuMs"] : void 0;
+    return [isNonNegativeInteger(cpu) ? { info, startedMs: started2, cpuMs: cpu } : { info, startedMs: started2 }];
   });
 }
 function lineageOf(pid, listed6) {
@@ -32900,7 +32908,7 @@ async function lookUpListing(run3, platform) {
       return listed6 === void 0 ? { kind: "failed", why: `${program} gave no listing it could read: ${firstLineOf(result3.stderr)}` } : { kind: "listed", listed: listed6 };
     }
     const result2 = await run3({ program, args: POSIX_LISTING });
-    return result2.end.kind === "exited" && result2.end.code === 0 ? { kind: "listed", listed: parsePosixListing(result2.stdout).map((info) => ({ info })) } : { kind: "failed", why: listingFailureOf(program, result2, LOOKUP_TIMEOUT_MS) };
+    return result2.end.kind === "exited" && result2.end.code === 0 ? { kind: "listed", listed: parsePosixListing(result2.stdout) } : { kind: "failed", why: listingFailureOf(program, result2, LOOKUP_TIMEOUT_MS) };
   } catch (error) {
     return { kind: "failed", why: `${program} could not start: ${errorMessage(error)}` };
   }
@@ -33009,13 +33017,14 @@ var init_session_processes = __esm({
     init_guards();
     init_jsonl();
     init_powershell();
+    init_memory();
     init_tree_kill();
     init_program_runner();
     init_processes2();
     SESSION_HOPS = 3;
     LOOKUP_TIMEOUT_MS = 2e4;
     FEED_TIMEOUT_MS = 6e4;
-    POSIX_LISTING = ["-A", "-ww", "-o", "pid=", "-o", "ppid=", "-o", "args="];
+    POSIX_LISTING = ["-A", "-ww", "-o", "pid=", "-o", "ppid=", "-o", "time=", "-o", "etime=", "-o", "args="];
     EXEC_STUB_MS = 5e3;
   }
 });
@@ -35139,6 +35148,8 @@ var init_defaults = __esm({
        * overSizeMultiple: the old register flagged a task whose cost passed twice its estimate (T327).
        * leftoverBranches: a team prunes its landed branches with `teamrig branch prune` once their count reaches a page of
        * `git branch` output (T6932); fewer than that cost nothing to keep.
+       * runawayCpuMinutes: half an hour of CPU is past any step a session runs outside the queue, and hours before a loop
+       * left behind has cost a day (T7645: one ran 15 h unseen).
        * blockerOpenAfterHours: a blocker is fixed now, so half a working day unfixed is the time to ask why (T4329).
        */
       check: {
@@ -35151,6 +35162,7 @@ var init_defaults = __esm({
         goalProgressDays: 1,
         overSizeMultiple: 2,
         leftoverBranches: 25,
+        runawayCpuMinutes: 30,
         weekLengthDays: 7,
         stopgapFiles: ["CLAUDE.md", ".claude/rules"]
       },
@@ -36917,7 +36929,7 @@ function hookFilePlacesOf(runtime) {
   const seen = { env: runtime.env, platform: runtime.platform };
   const paths = runtime.platform === "win32" ? win3234 : posix29;
   const byFolder = /* @__PURE__ */ new Map();
-  const placeOf5 = (folder, host) => {
+  const placeOf6 = (folder, host) => {
     const place = byFolder.get(folder) ?? { hosts: /* @__PURE__ */ new Set(), entries: /* @__PURE__ */ new Set(), suffixes: /* @__PURE__ */ new Set() };
     place.hosts.add(host);
     byFolder.set(folder, place);
@@ -36929,10 +36941,10 @@ function hookFilePlacesOf(runtime) {
       continue;
     }
     for (const file2 of [userHooks.file(runtime.userHome), ...userHooks.configLines.map((lines4) => lines4.file(runtime.userHome))]) {
-      placeOf5(paths.dirname(file2), userHooks.host).entries.add(paths.basename(file2));
+      placeOf6(paths.dirname(file2), userHooks.host).entries.add(paths.basename(file2));
     }
     for (const set4 of userHooks.configFileSets ?? []) {
-      placeOf5(set4.folder(runtime.userHome), userHooks.host).suffixes.add(set4.suffix);
+      placeOf6(set4.folder(runtime.userHome), userHooks.host).suffixes.add(set4.suffix);
     }
   }
   return [...byFolder].map(([folder, { hosts: hosts2, entries, suffixes }]) => ({
@@ -48553,6 +48565,7 @@ var init_limits = __esm({
       goalProgressDays: { min: 0, max: 7 },
       overSizeMultiple: { min: 0, max: 10 },
       leftoverBranches: { min: 0, max: 1e4 },
+      runawayCpuMinutes: { min: 0, max: 1e4 },
       stopgapFiles: { maxItems: 20, maxLength: 260 },
       persistentFailureHours: { min: 1, max: 720 },
       /** At least one slice open, so work can ship; past 5 a session spreads its work as thin as no cap would (T2215). */
@@ -50289,6 +50302,7 @@ function parseRegister(read7, raw) {
       goalProgressDays: read7.integer(check4, "goalProgressDays", `${path}.check`, defaults.check.goalProgressDays, CONFIG_LIMITS.goalProgressDays),
       overSizeMultiple: read7.number(check4, "overSizeMultiple", `${path}.check`, defaults.check.overSizeMultiple, CONFIG_LIMITS.overSizeMultiple),
       leftoverBranches: read7.integer(check4, "leftoverBranches", `${path}.check`, defaults.check.leftoverBranches, CONFIG_LIMITS.leftoverBranches),
+      runawayCpuMinutes: read7.integer(check4, "runawayCpuMinutes", `${path}.check`, defaults.check.runawayCpuMinutes, CONFIG_LIMITS.runawayCpuMinutes),
       weekLengthDays: read7.integer(check4, "weekLengthDays", `${path}.check`, defaults.check.weekLengthDays, { min: 1, max: 31 }),
       stopgapFiles: read7.stringList(check4, "stopgapFiles", `${path}.check`, defaults.check.stopgapFiles, shortLine(CONFIG_LIMITS.stopgapFiles.maxLength, (value) => value.trim() === "" ? "expected a path" : void 0), CONFIG_LIMITS.stopgapFiles.maxItems)
     },
@@ -64447,7 +64461,7 @@ function cutoffWaitOf(cutoffUtc, now) {
   const span = queueCutoffSpan(now, cutoffUtc);
   return span !== void 0 && now >= span.from ? { kind: "cutoff", from: span.from, until: span.to } : void 0;
 }
-var FIRST_AWAY_KIT, ATTEMPTS2, FIRST_IN_LINE_POLL_MS, TICKET_GRACE_MS, REQUEST_REFRESH_MS, ARRIVAL_DIGITS, TICKET_NAME, SHARE_NAME, MARKER_NAME, MARKER_SUFFIX, STORED_ID, CAUSE_WORDS, WaitReports, Patience, HostLock;
+var FIRST_AWAY_KIT, ATTEMPTS2, FIRST_IN_LINE_POLL_MS, TICKET_GRACE_MS, REQUEST_REFRESH_MS, SHARED_READ_MS, ARRIVAL_DIGITS, TICKET_NAME, SHARE_NAME, MARKER_NAME, MARKER_SUFFIX, STORED_ID, CAUSE_WORDS, WaitReports, Patience, HostLock;
 var init_host_lock = __esm({
   "plugins/teamrig/dist/delivery/host-lock.js"() {
     "use strict";
@@ -64472,6 +64486,7 @@ var init_host_lock = __esm({
     FIRST_IN_LINE_POLL_MS = 2e3;
     TICKET_GRACE_MS = 1e4;
     REQUEST_REFRESH_MS = 6e4;
+    SHARED_READ_MS = 1e4;
     ARRIVAL_DIGITS = 15;
     TICKET_NAME = /^\d{15}-[^/\\]+\.json$/;
     SHARE_NAME = /^[^/\\]+\.json$/;
@@ -65030,7 +65045,7 @@ var init_host_lock = __esm({
           const ahead = await this.waitersAhead(ticket.name);
           return ahead === void 0 ? void 0 : { ahead, look: await this.inTurn(ticket, ahead, removeUnknown, ask3, admission) };
         }
-        const view2 = await this.placeOf(ticket, admission);
+        const view2 = await this.placeOf(ticket, admission, SHARED_READ_MS);
         if (view2 === void 0) {
           return void 0;
         }
@@ -65054,7 +65069,7 @@ var init_host_lock = __esm({
       }
       /** {@link lookInLine}'s look of a step first in line, under the admit file it claimed. */
       async lookAdmitting(ticket, removeUnknown, ask3, admission) {
-        const view2 = await this.placeOf(ticket, admission);
+        const view2 = await this.placeOf(ticket, admission, 0);
         if (view2 === void 0) {
           return void 0;
         }
@@ -65106,10 +65121,11 @@ var init_host_lock = __esm({
       /**
        * Where `ticket` stands in the line in admission order under `rules`, given the steps running now (the lock's live
        * holder and the live shares, each small or not) and the class turns with the steps' ends read; undefined once its
-       * ticket is gone, withdrawn.
+       * ticket is gone, withdrawn. The other tickets' text may be a shared read up to `maxAgeMs` old; which of them stand in
+       * the line is read now.
        */
-      async placeOf(ticket, rules2) {
-        const line = await this.liveLine(ticket);
+      async placeOf(ticket, rules2, maxAgeMs) {
+        const line = await this.liveLine(ticket, maxAgeMs);
         if (line === void 0) {
           return void 0;
         }
@@ -65623,41 +65639,55 @@ var init_host_lock = __esm({
         if (!names2.includes(ticket)) {
           return void 0;
         }
-        return (await this.liveTickets(names2.filter((name) => name < ticket))).map(({ waiter }) => waiter);
+        const ahead = await this.liveTickets(names2.filter((name) => name < ticket), 0);
+        this.ports.ticketReads?.keep(this.queue, names2);
+        return ahead.map(({ waiter }) => waiter);
       }
       /**
        * The live tickets in line, `ticket` among them as this step last wrote it, the others oldest first; undefined once
        * `ticket` is gone, withdrawn ({@link liveTickets}).
        */
-      async liveLine(ticket) {
+      async liveLine(ticket, maxAgeMs) {
         const names2 = await this.ports.files.list(this.queue);
         if (!names2.includes(ticket.name)) {
           return void 0;
         }
-        const others = await this.liveTickets(names2.filter((name) => name !== ticket.name));
+        const others = await this.liveTickets(names2.filter((name) => name !== ticket.name), maxAgeMs);
+        this.ports.ticketReads?.keep(this.queue, names2);
         return [...others, { name: ticket.name, waiter: ticket.waiter }];
       }
-      /**
-       * The live tickets among the entries `names`, oldest first. A ticket whose process is gone, whose wait ran out or that
-       * cannot be read is removed (tickets are written whole); one gone meanwhile left the line.
-       */
-      async liveTickets(names2) {
-        const { files: files2 } = this.ports;
+      /** The live tickets among the entries `names`, oldest first, by reads up to `maxAgeMs` old ({@link liveWaiter}). */
+      async liveTickets(names2, maxAgeMs) {
         const live = [];
         for (const name of names2.filter((entry) => TICKET_NAME.test(entry)).sort()) {
-          const path = join46(this.queue, name);
-          const text3 = await files2.read(path);
-          if (text3 === void 0) {
-            continue;
-          }
-          const waiter = parseWaiter(text3);
-          if (waiter === void 0 || this.isStale(waiter)) {
-            await files2.remove(path);
-          } else {
+          const waiter = await this.liveWaiter(name, maxAgeMs);
+          if (waiter !== void 0) {
             live.push({ name, waiter });
           }
         }
         return live;
+      }
+      /**
+       * The waiter ticket `name` names, by a read up to `maxAgeMs` old; undefined once it left the line. A ticket whose
+       * process is gone, whose wait ran out or that cannot be read is removed (tickets are written whole), only ever by a
+       * read of now: a waiter may have written a later end of its wait since a shared one.
+       */
+      async liveWaiter(name, maxAgeMs) {
+        const { files: files2, ticketReads } = this.ports;
+        const path = join46(this.queue, name);
+        const text3 = ticketReads === void 0 ? await files2.read(path) : await ticketReads.read(this.queue, name, maxAgeMs);
+        if (text3 === void 0) {
+          return void 0;
+        }
+        const waiter = parseWaiter(text3);
+        if (waiter !== void 0 && !this.isStale(waiter)) {
+          return waiter;
+        }
+        if (ticketReads !== void 0 && maxAgeMs > 0) {
+          return this.liveWaiter(name, 0);
+        }
+        await files2.remove(path);
+        return void 0;
       }
       /** The live tickets in line, oldest first, with their names; a stale or unreadable one is left out, and left. */
       async tickets() {
@@ -71818,6 +71848,7 @@ var init_lead_keys = __esm({
       "register.check.goalProgressDays",
       "register.check.overSizeMultiple",
       "register.check.leftoverBranches",
+      "register.check.runawayCpuMinutes",
       "register.check.weekLengthDays",
       "register.check.stopgapFiles",
       "register.review.mode",
@@ -79753,6 +79784,954 @@ var init_area_label_check = __esm({
   }
 });
 
+// plugins/teamrig/dist/composition/connector-switches.js
+function olderOffSwitchesOf(id) {
+  return SHIPPED_CONNECTOR_DECLARATIONS.find((declaration16) => declaration16.id === id)?.olderOffSwitches ?? [];
+}
+var SHIPPED_CONNECTOR_DECLARATIONS, OLDER_OFF_SWITCHES;
+var init_connector_switches = __esm({
+  "plugins/teamrig/dist/composition/connector-switches.js"() {
+    "use strict";
+    init_declaration6();
+    init_declaration7();
+    init_declaration8();
+    SHIPPED_CONNECTOR_DECLARATIONS = [declaration5, declaration6, declaration7];
+    OLDER_OFF_SWITCHES = SHIPPED_CONNECTOR_DECLARATIONS.flatMap((declaration16) => declaration16.olderOffSwitches ?? []);
+  }
+});
+
+// plugins/teamrig/dist/delivery/parked.js
+import { join as join62 } from "node:path";
+function parkedDirOf(detachedDir) {
+  return join62(detachedDir, PARKED_DIR);
+}
+function parkedPathOf(dir, id) {
+  return join62(dir, `${id}${PARKED_SUFFIX}`);
+}
+function formatParked(step) {
+  return `${JSON.stringify(step)}
+`;
+}
+function envOf(value) {
+  if (!isRecord(value)) {
+    return void 0;
+  }
+  const env = {};
+  for (const [name, text3] of Object.entries(value)) {
+    if (typeof text3 !== "string") {
+      return void 0;
+    }
+    env[name] = text3;
+  }
+  return env;
+}
+function parseParked(text3) {
+  let value;
+  try {
+    value = JSON.parse(text3);
+  } catch {
+    return void 0;
+  }
+  return parkedOf(value);
+}
+function parkedOf(value) {
+  if (!isRecord(value) || value["v"] !== PARKED_FORMAT && value["v"] !== PARKED_AFTER_FORMAT && value["v"] !== PARKED_QUIET_FORMAT) {
+    return void 0;
+  }
+  const record = value;
+  const after = stringField(record, "after");
+  const quiet2 = value["v"] === PARKED_QUIET_FORMAT;
+  if (quiet2 !== (value["quiet"] === true)) {
+    return void 0;
+  }
+  const afterFits = quiet2 ? value["after"] === after : value["v"] === PARKED_AFTER_FORMAT === (after !== void 0);
+  if (!afterFits) {
+    return void 0;
+  }
+  const [id, team2, session, what, log, cwd, parkedAt] = ["id", "team", "session", "what", "log", "cwd", "parkedAt"].map((key) => stringField(record, key));
+  const argv2 = record["argv"];
+  const env = envOf(record["env"]);
+  if (id === void 0 || team2 === void 0 || session === void 0 || what === void 0 || log === void 0 || cwd === void 0 || parkedAt === void 0 || !isStringArray(argv2) || env === void 0) {
+    return void 0;
+  }
+  const step = { v: PARKED_FORMAT, id, team: team2, session, what, log, argv: argv2, cwd, env, parkedAt };
+  const following = after === void 0 ? step : { ...step, v: PARKED_AFTER_FORMAT, after };
+  return quiet2 ? { ...following, v: PARKED_QUIET_FORMAT, quiet: quiet2 } : following;
+}
+async function park(files2, dir, step) {
+  const path = parkedPathOf(dir, step.id);
+  await files2.write(path, formatParked(step));
+  return path;
+}
+async function hasParked(files2, dir, skip = /* @__PURE__ */ new Set()) {
+  return (await files2.list(dir)).some((name) => name.endsWith(PARKED_SUFFIX) && !isTemporaryName(name) && !skip.has(join62(dir, name)));
+}
+async function parkedAfter(files2, dir, id) {
+  for (const name of (await files2.list(dir)).sort()) {
+    if (!name.endsWith(PARKED_SUFFIX) || isTemporaryName(name)) {
+      continue;
+    }
+    const text3 = await files2.read(join62(dir, name));
+    const step = text3 === void 0 ? void 0 : parseParked(text3);
+    if (step?.after === id) {
+      return step;
+    }
+  }
+  return void 0;
+}
+async function claimParked(files2, dir, pending = NONE_PENDING, hold2 = NO_HOLD) {
+  const steps = [];
+  const unreadable2 = [];
+  let held3 = 0;
+  for (const name of (await files2.list(dir)).sort()) {
+    if (!name.endsWith(PARKED_SUFFIX) || isTemporaryName(name)) {
+      continue;
+    }
+    const path = join62(dir, name);
+    const text3 = await files2.read(path);
+    if (text3 === void 0) {
+      continue;
+    }
+    const step = parseParked(text3);
+    if (step === void 0) {
+      unreadable2.push(path);
+      continue;
+    }
+    const after = step.after;
+    if (after !== void 0 && (steps.some(({ id }) => id === after) || await pending(after))) {
+      held3 += 1;
+      continue;
+    }
+    const claim2 = await hold2(step);
+    if (await files2.remove(path)) {
+      steps.push(step);
+    } else if (claim2 !== void 0) {
+      await files2.remove(claim2);
+    }
+  }
+  return { steps: steps.sort((a, b) => a.parkedAt.localeCompare(b.parkedAt)), unreadable: unreadable2, held: held3 };
+}
+var PARKED_DIR, PARKED_SUFFIX, PARKED_FORMAT, PARKED_AFTER_FORMAT, PARKED_QUIET_FORMAT, NONE_PENDING, NO_HOLD;
+var init_parked = __esm({
+  "plugins/teamrig/dist/delivery/parked.js"() {
+    "use strict";
+    init_files();
+    init_guards();
+    PARKED_DIR = "parked";
+    PARKED_SUFFIX = ".parked.json";
+    PARKED_FORMAT = 1;
+    PARKED_AFTER_FORMAT = 2;
+    PARKED_QUIET_FORMAT = 3;
+    NONE_PENDING = async () => false;
+    NO_HOLD = async () => void 0;
+  }
+});
+
+// plugins/teamrig/dist/delivery/claims.js
+import { join as join63 } from "node:path";
+function claimsDirOf(detachedDir) {
+  return join63(detachedDir, CLAIMS_DIR);
+}
+function claimPathOf(dir, id, pid) {
+  return join63(dir, `${id}.${pid}${CLAIM_SUFFIX}`);
+}
+function formatClaim(claim2) {
+  return `${JSON.stringify(claim2)}
+`;
+}
+function parseClaim2(text3) {
+  let value;
+  try {
+    value = JSON.parse(text3);
+  } catch {
+    return void 0;
+  }
+  if (!isRecord(value) || value["v"] !== CLAIM_FORMAT) {
+    return void 0;
+  }
+  const [pid, version, script3, claimedAt] = [numberField(value, "pid"), stringField(value, "version"), stringField(value, "script"), stringField(value, "claimedAt")];
+  const step = parkedOf(value["step"]);
+  if (pid === void 0 || !Number.isSafeInteger(pid) || version === void 0 || script3 === void 0 || claimedAt === void 0 || step === void 0) {
+    return void 0;
+  }
+  return { v: CLAIM_FORMAT, pid, version, script: script3, claimedAt, step };
+}
+async function writeClaim(files2, dir, claim2) {
+  const path = claimPathOf(dir, claim2.step.id, claim2.pid);
+  await files2.write(path, formatClaim(claim2));
+  return path;
+}
+async function listClaims(files2, dir) {
+  const found2 = [];
+  for (const name of await files2.list(dir)) {
+    if (!name.endsWith(CLAIM_SUFFIX) || isTemporaryName(name)) {
+      continue;
+    }
+    const path = join63(dir, name);
+    const text3 = await files2.read(path);
+    const claim2 = text3 === void 0 ? void 0 : parseClaim2(text3);
+    if (claim2 !== void 0 && claimPathOf(dir, claim2.step.id, claim2.pid) === path) {
+      found2.push({ path, claim: claim2 });
+    }
+  }
+  return found2.sort((a, b) => a.claim.claimedAt.localeCompare(b.claim.claimedAt));
+}
+var CLAIMS_DIR, CLAIM_SUFFIX, CLAIM_FORMAT, AdoptedError;
+var init_claims2 = __esm({
+  "plugins/teamrig/dist/delivery/claims.js"() {
+    "use strict";
+    init_files();
+    init_guards();
+    init_parked();
+    CLAIMS_DIR = "claims";
+    CLAIM_SUFFIX = ".claim.json";
+    CLAIM_FORMAT = 1;
+    AdoptedError = class extends Error {
+      name = "AdoptedError";
+      constructor() {
+        super("its step was adopted by a newer dispatcher, which runs it under the same id");
+      }
+    };
+  }
+});
+
+// plugins/teamrig/dist/delivery/run-ends.js
+import { join as join64 } from "node:path";
+function passed(end2) {
+  return end2.last.startsWith(PASSED_LAST);
+}
+function runEndsDirOf(detachedDir) {
+  return join64(detachedDir, RUN_ENDS_DIR);
+}
+function runEndPathOf(detachedDir, id) {
+  return join64(runEndsDirOf(detachedDir), `${id}${RUN_END_SUFFIX}`);
+}
+function formatRunEnd(end2) {
+  return `${JSON.stringify(end2)}
+`;
+}
+function parseRunEnd(text3) {
+  let value;
+  try {
+    value = JSON.parse(text3);
+  } catch {
+    return void 0;
+  }
+  if (!isRecord(value) || value["v"] !== RUN_END_FORMAT && value["v"] !== RUN_END_QUIET_FORMAT) {
+    return void 0;
+  }
+  const quiet2 = value["v"] === RUN_END_QUIET_FORMAT;
+  if (quiet2 && value["quiet"] !== true) {
+    return void 0;
+  }
+  const [id, session, last, endedAt] = [stringField(value, "id"), stringField(value, "session"), stringField(value, "last"), stringField(value, "endedAt")];
+  if (id === void 0 || session === void 0 || last === void 0 || endedAt === void 0) {
+    return void 0;
+  }
+  const end2 = { v: RUN_END_FORMAT, id, session, last, endedAt };
+  return quiet2 ? { ...end2, v: RUN_END_QUIET_FORMAT, quiet: quiet2 } : end2;
+}
+async function readRunEnd(files2, detachedDir, id) {
+  const text3 = await files2.read(runEndPathOf(detachedDir, id));
+  return text3 === void 0 ? void 0 : parseRunEnd(text3);
+}
+async function keepRunEnd(files2, detachedDir, end2) {
+  await files2.write(runEndPathOf(detachedDir, end2.id), formatRunEnd(end2));
+  const dir = runEndsDirOf(detachedDir);
+  const oldest = Date.parse(end2.endedAt) - RUN_END_KEEP_MS;
+  for (const name of await files2.list(dir)) {
+    if (!name.endsWith(RUN_END_SUFFIX)) {
+      continue;
+    }
+    const path = join64(dir, name);
+    const text3 = await files2.read(path);
+    const old = text3 === void 0 ? void 0 : parseRunEnd(text3);
+    if (old !== void 0 && Date.parse(old.endedAt) < oldest) {
+      await files2.remove(path);
+    }
+  }
+}
+var RUN_ENDS_DIR, RUN_END_SUFFIX, RUN_END_FORMAT, RUN_END_QUIET_FORMAT, RUN_END_KEEP_MS, PASSED_LAST, DIED_LAST;
+var init_run_ends = __esm({
+  "plugins/teamrig/dist/delivery/run-ends.js"() {
+    "use strict";
+    init_guards();
+    RUN_ENDS_DIR = "ended";
+    RUN_END_SUFFIX = ".end.json";
+    RUN_END_FORMAT = 1;
+    RUN_END_QUIET_FORMAT = 2;
+    RUN_END_KEEP_MS = 24 * 60 * 60 * 1e3;
+    PASSED_LAST = "DONE";
+    DIED_LAST = "DIED with no end of its own";
+  }
+});
+
+// plugins/teamrig/dist/delivery/ticket-reads.js
+import { join as join65 } from "node:path";
+var TicketReads;
+var init_ticket_reads = __esm({
+  "plugins/teamrig/dist/delivery/ticket-reads.js"() {
+    "use strict";
+    TicketReads = class {
+      files;
+      clock;
+      folders = /* @__PURE__ */ new Map();
+      constructor(files2, clock) {
+        this.files = files2;
+        this.clock = clock;
+      }
+      /** The text of ticket `name` in `folder`, from a read begun less than `maxAgeMs` ago, else read now; undefined when it is gone. */
+      async read(folder, name, maxAgeMs) {
+        const reads2 = this.readsOf(folder);
+        const last = reads2.get(name);
+        if (last !== void 0 && this.clock.now() - last.at < maxAgeMs) {
+          return last.text;
+        }
+        const read7 = { at: this.clock.now(), text: this.files.read(join65(folder, name)) };
+        reads2.set(name, read7);
+        try {
+          const text3 = await read7.text;
+          if (text3 === void 0) {
+            this.forget(reads2, name, read7);
+          }
+          return text3;
+        } catch (error) {
+          this.forget(reads2, name, read7);
+          throw error;
+        }
+      }
+      /** Forgets the reads of the tickets in `folder` that are not in `names`, its entries now: they left the line. */
+      keep(folder, names2) {
+        const reads2 = this.readsOf(folder);
+        const there = new Set(names2);
+        for (const name of [...reads2.keys()].filter((known) => !there.has(known))) {
+          reads2.delete(name);
+        }
+      }
+      /** Forgets `read`, unless a later read of the ticket took its place: a ticket is gone for a moment each time it is written again. */
+      forget(reads2, name, read7) {
+        if (reads2.get(name) === read7) {
+          reads2.delete(name);
+        }
+      }
+      readsOf(folder) {
+        const known = this.folders.get(folder);
+        if (known !== void 0) {
+          return known;
+        }
+        const reads2 = /* @__PURE__ */ new Map();
+        this.folders.set(folder, reads2);
+        return reads2;
+      }
+    };
+  }
+});
+
+// plugins/teamrig/dist/cli/commands/queue-dispatch.js
+import { join as join66 } from "node:path";
+function pacedSampler(runtime, sample) {
+  let last;
+  let told7 = false;
+  return async () => {
+    const now = runtime.clock.now();
+    if (last !== void 0 && now - last < LINE_SAMPLE_EVERY_MS) {
+      return;
+    }
+    last = now;
+    try {
+      await sample();
+    } catch (error) {
+      if (!told7) {
+        told7 = true;
+        runtime.out.stdout(`line sample failed, told once: ${errorMessage(error)}`);
+      }
+    }
+  };
+}
+function parseDispatcher(text3) {
+  let value;
+  try {
+    value = JSON.parse(text3);
+  } catch {
+    return void 0;
+  }
+  if (!isRecord(value)) {
+    return void 0;
+  }
+  const [pid, startedAt2, script3, version] = [numberField(value, "pid"), stringField(value, "startedAt"), stringField(value, "script"), stringField(value, "version")];
+  if (pid === void 0 || startedAt2 === void 0 || !Number.isSafeInteger(pid)) {
+    return void 0;
+  }
+  return { pid, startedAt: startedAt2, ...script3 === void 0 ? {} : { script: script3 }, ...version === void 0 ? {} : { version } };
+}
+function ownRecord(runtime) {
+  return `${JSON.stringify({ pid: runtime.pid, startedAt: new Date(runtime.clock.now()).toISOString(), script: runtime.self.script, version: KIT_VERSION })}
+`;
+}
+async function dispatcherRuns(runtime, record) {
+  if (!runtime.sessionProcesses.alive(record.pid)) {
+    return false;
+  }
+  const info = await runtime.sessionProcesses.describe(record.pid);
+  return info === void 0 || info.commandLine === "" || info.commandLine.includes(DISPATCH_WORDS);
+}
+async function liveRecord(runtime, dir, name) {
+  const text3 = await runtime.files.read(join66(dir, name));
+  const record = text3 === void 0 ? void 0 : parseDispatcher(text3);
+  return record !== void 0 && await dispatcherRuns(runtime, record) ? record : void 0;
+}
+async function liveDispatcher(runtime, dir) {
+  return await liveRecord(runtime, dir, DISPATCHER_RECORD);
+}
+function isDispatcherLine(commandLine3) {
+  return DISPATCHER_LINE.test(commandLine3.trim());
+}
+async function runsAStep(runtime, dir, pid) {
+  for (const name of await runtime.files.list(dir)) {
+    if (!name.endsWith(RUN_RECORD_SUFFIX)) {
+      continue;
+    }
+    const text3 = await runtime.files.read(join66(dir, name));
+    if (text3 !== void 0 && parseRunRecord(text3)?.pid === pid) {
+      return true;
+    }
+  }
+  return false;
+}
+async function retireOlder(runtime, dir, name, failed8) {
+  const text3 = await runtime.files.read(join66(dir, name));
+  const record = text3 === void 0 ? void 0 : parseDispatcher(text3);
+  if (record === void 0 || record.pid === runtime.pid || !ofOlderTeamrig(runtime, record) || !runtime.sessionProcesses.alive(record.pid)) {
+    return;
+  }
+  const info = await runtime.sessionProcesses.describe(record.pid);
+  if (info === void 0 || !isDispatcherLine(info.commandLine) || await runsAStep(runtime, dir, record.pid)) {
+    return;
+  }
+  const ended = await runtime.sessionProcesses.end(record.pid, "force");
+  if (ended.kind !== "failed") {
+    runtime.out.stdout(`stopped dispatcher pid ${record.pid} of ${record.script ?? ""}: an older teamrig, running no step`);
+  } else if (!failed8.has(record.pid)) {
+    failed8.add(record.pid);
+    runtime.out.stdout(`could not stop dispatcher pid ${record.pid} of ${record.script ?? ""}, an older teamrig: ${ended.error}`);
+  }
+}
+async function retireOlderDispatchers(runtime, dir, failed8) {
+  await retireOlder(runtime, dir, DISPATCHER_RECORD, failed8);
+  await retireOlder(runtime, dir, DISPATCHER_NEXT, failed8);
+}
+function releaseOrder(record) {
+  const [theirs, own] = [record.version === void 0 ? void 0 : parseVersion(record.version), parseVersion(KIT_VERSION)];
+  return theirs === void 0 || own === void 0 ? void 0 : compareVersions(theirs, own);
+}
+function ofOlderTeamrig(runtime, record) {
+  if (record.script === void 0) {
+    return false;
+  }
+  const order = releaseOrder(record);
+  return order === void 0 ? record.version === void 0 && record.script !== runtime.self.script : order < 0;
+}
+function ofNewerTeamrig(record) {
+  const order = releaseOrder(record);
+  return order !== void 0 && order > 0;
+}
+async function dispatcherServes(runtime, dir) {
+  const holder = await liveDispatcher(runtime, dir);
+  if (holder === void 0) {
+    return false;
+  }
+  if (!ofOlderTeamrig(runtime, holder)) {
+    return true;
+  }
+  const waiting = await liveRecord(runtime, dir, DISPATCHER_NEXT);
+  return waiting !== void 0 && !ofOlderTeamrig(runtime, waiting);
+}
+async function ensureDispatcher(runtime, dir) {
+  if (await dispatcherServes(runtime, dir)) {
+    return void 0;
+  }
+  const started2 = await runtime.processes.startHidden({
+    command: runtime.self.node,
+    args: [runtime.self.script, "queue", `--${DISPATCH_SWITCH}`],
+    cwd: runtime.cwd,
+    env: runtime.env,
+    log: join66(dir, DISPATCHER_LOG)
+  });
+  if (started2.kind === "started") {
+    return void 0;
+  }
+  return started2.kind === "missing" ? `${runtime.self.node} was not found` : started2.error;
+}
+async function parkStep(runtime, dir, step) {
+  const path = await park(runtime.files, parkedDirOf(dir), step);
+  const problem = await ensureDispatcher(runtime, dir);
+  if (problem !== void 0) {
+    await runtime.files.remove(path);
+    throw new RefusedError(`${step.what} did not start detached: ${problem}`);
+  }
+}
+async function holdFolder(runtime, dir) {
+  const path = join66(dir, DISPATCHER_RECORD);
+  const record = ownRecord(runtime);
+  if (await runtime.files.createExclusive(path, record)) {
+    return true;
+  }
+  if (await liveDispatcher(runtime, dir) !== void 0) {
+    return false;
+  }
+  return await runtime.files.remove(path) && await runtime.files.createExclusive(path, record);
+}
+function logOutput(runtime, log) {
+  let tail = Promise.resolve();
+  const write2 = (line) => {
+    tail = tail.then(() => runtime.files.append(log, `${line}
+`)).catch(() => void 0);
+  };
+  return { stdout: write2, stderr: write2, flushed: () => tail };
+}
+function stepRuntimeOf(runtime, step, out) {
+  const host = childEnvOf(runtime);
+  return {
+    ...runtime,
+    cwd: step.cwd,
+    env: dispatchedEnvOf(runtime.env, step.env, host.session, host.parked, OLDER_OFF_SWITCHES),
+    out,
+    steps: { run: (request3) => runtime.steps.run({ ...request3, log: request3.log ?? step.log }) }
+  };
+}
+function endOfParked(error) {
+  if (error instanceof AdoptedError) {
+    return error.message;
+  }
+  return error instanceof RefusedError ? `REFUSED ${error.message}` : `FAILED ${errorMessage(error)}`;
+}
+function withDispatcherWords(argv2, words) {
+  const end2 = argv2.indexOf("--");
+  return end2 === -1 ? [...argv2, ...words] : [...argv2.slice(0, end2), ...words, ...argv2.slice(end2)];
+}
+function dispatcherWordsOf(runner, args, taking) {
+  const claimed = taking.claim === void 0 ? [] : [`--${CLAIMED_SWITCH}`];
+  const keepsPlace = taking.arrivedAt !== void 0 && runner.flags.includes("arrived-at") && !args.flags.has("arrived-at");
+  return keepsPlace ? [...claimed, "--arrived-at", String(taking.arrivedAt)] : claimed;
+}
+async function dropClaim(runtime, claim2) {
+  if (claim2 === void 0) {
+    return;
+  }
+  try {
+    await runtime.files.remove(claim2);
+  } catch (error) {
+    runtime.out.stdout(`could not remove the claim ${claim2}: ${errorMessage(error)}`);
+  }
+}
+async function runParked(runtime, step, runners, taking) {
+  const out = logOutput(runtime, step.log);
+  try {
+    const [command, ...rest] = step.argv;
+    if (!isDetachedCommand(command)) {
+      throw new UsageError(`a parked step runs only a detached ${DETACHED_COMMANDS.join(" or ")} run: ${step.argv.join(" ")}`);
+    }
+    const runner = runners[command];
+    const read7 = (argv2) => parseArgs([command, ...argv2], { [command]: runner.flags }, { [command]: runner.switches }, {}, /* @__PURE__ */ new Set(["queue"]));
+    const parked = read7(rest);
+    if (!parked.flags.has("detached-run")) {
+      throw new UsageError(`a parked step runs only a detached ${DETACHED_COMMANDS.join(" or ")} run: ${step.argv.join(" ")}`);
+    }
+    if (parked.switches.has(CLAIMED_SWITCH)) {
+      throw new UsageError(`a parked step never names --${CLAIMED_SWITCH}, which only the dispatcher sets: ${step.argv.join(" ")}`);
+    }
+    const words = dispatcherWordsOf(runner, parked, taking);
+    await runner.run(words.length === 0 ? parked : read7(withDispatcherWords(rest, words)), stepRuntimeOf(runtime, step, out));
+  } catch (error) {
+    out.stdout(endOfParked(error));
+  }
+  await out.flushed();
+  await dropClaim(runtime, taking.claim);
+}
+function ownClaimOf(runtime, step) {
+  return { v: CLAIM_FORMAT, pid: runtime.pid, version: KIT_VERSION, script: runtime.self.script, claimedAt: new Date(runtime.clock.now()).toISOString(), step };
+}
+async function writeOwnClaim(runtime, dir, step) {
+  try {
+    return await writeClaim(runtime.files, claimsDirOf(dir), ownClaimOf(runtime, step));
+  } catch (error) {
+    runtime.out.stdout(`could not write the claim on step ${step.id}, which runs unclaimed: ${errorMessage(error)}`);
+    return void 0;
+  }
+}
+function arrivalOf(at2, now) {
+  const ms = Date.parse(at2);
+  return Number.isSafeInteger(ms) && ms > 0 && ms <= now ? ms : void 0;
+}
+async function holderEnded(runtime, pid) {
+  if (!runtime.sessionProcesses.alive(pid)) {
+    return true;
+  }
+  const info = await runtime.sessionProcesses.describe(pid);
+  return info !== void 0 && info.commandLine !== "" && !isDispatcherLine(info.commandLine);
+}
+async function claimStateOf(runtime, dir, claim2) {
+  if (claim2.pid === runtime.pid) {
+    return LEFT;
+  }
+  const text3 = await runtime.files.read(runRecordPathOf(dir, claim2.step.id));
+  const record = text3 === void 0 ? void 0 : parseRunRecord(text3);
+  if (await holderEnded(runtime, claim2.pid)) {
+    const named5 = record !== void 0 || await readRunEnd(runtime.files, dir, claim2.step.id) !== void 0;
+    return named5 ? { kind: "stale" } : { kind: "orphan" };
+  }
+  const holder = { pid: claim2.pid, startedAt: claim2.claimedAt, script: claim2.script, version: claim2.version };
+  const info = await runtime.sessionProcesses.describe(claim2.pid);
+  if (!ofOlderTeamrig(runtime, holder) || info === void 0 || !isDispatcherLine(info.commandLine)) {
+    return LEFT;
+  }
+  if (record === void 0 || record.pid !== claim2.pid || record.runningAt !== void 0) {
+    return LEFT;
+  }
+  return { kind: "waiting", arrivedAt: arrivalOf(record.startedAt, runtime.clock.now()) };
+}
+async function takeOver(runtime, dir, path, step) {
+  const own = await writeOwnClaim(runtime, dir, step);
+  if (own === void 0) {
+    return void 0;
+  }
+  if (!await runtime.files.remove(path)) {
+    await runtime.files.remove(own);
+    return void 0;
+  }
+  return own;
+}
+async function adoptWaitingSteps(runtime, dir) {
+  const claims = await listClaims(runtime.files, claimsDirOf(dir));
+  const states = await Promise.all(claims.map(async ({ claim: claim2 }) => await claimStateOf(runtime, dir, claim2)));
+  const held3 = new Set(claims.filter((_, at2) => states[at2]?.kind === "left" || states[at2]?.kind === "waiting").map(({ claim: claim2 }) => claim2.step.id));
+  const adopted = [];
+  for (const [at2, { path, claim: claim2 }] of claims.entries()) {
+    const state = states[at2];
+    if (state === void 0 || state.kind === "left") {
+      continue;
+    }
+    if (state.kind === "stale" || state.kind === "orphan" && held3.has(claim2.step.id)) {
+      await runtime.files.remove(path);
+      continue;
+    }
+    const own = await takeOver(runtime, dir, path, claim2.step);
+    if (own === void 0) {
+      continue;
+    }
+    if (state.kind === "orphan") {
+      held3.add(claim2.step.id);
+      runtime.out.stdout(`adopted step ${claim2.step.id} of dispatcher pid ${claim2.pid}, which ended before its run began`);
+      adopted.push({ step: claim2.step, claim: own, arrivedAt: void 0, from: void 0 });
+    } else {
+      runtime.out.stdout(`adopted waiting step ${claim2.step.id} from dispatcher pid ${claim2.pid} of ${claim2.script}`);
+      adopted.push({ step: claim2.step, claim: own, arrivedAt: state.arrivedAt, from: claim2.pid });
+    }
+  }
+  return adopted;
+}
+async function leaveOldPlaces(runtime, adopted, leave) {
+  const runs = adopted.flatMap(({ step, from }) => from === void 0 ? [] : [{ pid: from, run: step.id }]);
+  if (runs.length === 0) {
+    return;
+  }
+  try {
+    await leave(runs);
+  } catch (error) {
+    runtime.out.stdout(`could not take ${runs.length} adopted step(s) out of their old place in the line: ${errorMessage(error)}`);
+  }
+}
+async function retireAdopted(runtime, dir, from, failed8) {
+  const claims = await listClaims(runtime.files, claimsDirOf(dir));
+  for (const pid of [...from]) {
+    const info = runtime.sessionProcesses.alive(pid) ? await runtime.sessionProcesses.describe(pid) : void 0;
+    if (info === void 0 || !isDispatcherLine(info.commandLine)) {
+      from.delete(pid);
+      continue;
+    }
+    if (claims.some(({ claim: claim2 }) => claim2.pid === pid) || await runsAStep(runtime, dir, pid)) {
+      continue;
+    }
+    const ended = await runtime.sessionProcesses.end(pid, "force");
+    if (ended.kind !== "failed") {
+      from.delete(pid);
+      runtime.out.stdout(`stopped dispatcher pid ${pid}, whose waiting steps this one adopted`);
+    } else if (!failed8.has(pid)) {
+      failed8.add(pid);
+      runtime.out.stdout(`could not stop dispatcher pid ${pid}, whose waiting steps this one adopted: ${ended.error}`);
+    }
+  }
+}
+async function awaitHandOver(runtime, dir, failed8) {
+  const holder = await liveDispatcher(runtime, dir);
+  if (holder === void 0) {
+    return await holdFolder(runtime, dir);
+  }
+  const waiting = await liveRecord(runtime, dir, DISPATCHER_NEXT);
+  if (!ofOlderTeamrig(runtime, holder) || waiting !== void 0 && !ofOlderTeamrig(runtime, waiting)) {
+    return false;
+  }
+  await runtime.files.write(join66(dir, DISPATCHER_NEXT), ownRecord(runtime));
+  runtime.out.stdout(`dispatcher pid ${runtime.pid} waits for dispatcher pid ${holder.pid} of ${holder.script ?? ""} to hand ${dir} over`);
+  for (; ; ) {
+    await runtime.sleep(DISPATCH_POLL_MS);
+    await retireOlderDispatchers(runtime, dir, failed8);
+    if (await holdFolder(runtime, dir)) {
+      return true;
+    }
+    const [now, next] = [await liveDispatcher(runtime, dir), await liveRecord(runtime, dir, DISPATCHER_NEXT)];
+    if (now !== void 0 && !ofOlderTeamrig(runtime, now) || next !== void 0 && next.pid !== runtime.pid) {
+      return false;
+    }
+  }
+}
+async function takerOf(runtime, dir) {
+  const waiting = await liveRecord(runtime, dir, DISPATCHER_NEXT);
+  return waiting !== void 0 && ofNewerTeamrig(waiting) ? waiting : void 0;
+}
+async function takerStillComing(runtime, dir) {
+  return await liveDispatcher(runtime, dir) === void 0 && await takerOf(runtime, dir) !== void 0;
+}
+async function dropOwnWait(runtime, dir) {
+  const path = join66(dir, DISPATCHER_NEXT);
+  const text3 = await runtime.files.read(path);
+  if (text3 !== void 0 && parseDispatcher(text3)?.pid === runtime.pid) {
+    await runtime.files.remove(path);
+  }
+}
+async function dispatch(runtime, dir, runners, sample, leave) {
+  const failedStops = /* @__PURE__ */ new Set();
+  await retireOlderDispatchers(runtime, dir, failedStops);
+  if (!await holdFolder(runtime, dir) && !await awaitHandOver(runtime, dir, failedStops)) {
+    runtime.out.stdout(`a dispatcher already runs for ${dir}`);
+    return EXIT.ok;
+  }
+  await dropOwnWait(runtime, dir);
+  runtime.out.stdout(`dispatcher pid ${runtime.pid} for ${dir}`);
+  const running = /* @__PURE__ */ new Set();
+  const runningIds = /* @__PURE__ */ new Set();
+  const pending = runPendingOf(runtime, dir, runningIds);
+  const told7 = /* @__PURE__ */ new Set();
+  const sampled = sample === void 0 ? void 0 : pacedSampler(runtime, sample);
+  const adoptedFrom = /* @__PURE__ */ new Set();
+  const stepsRuntime = { ...runtime, ticketReads: new TicketReads(runtime.files, runtime.clock) };
+  const start3 = (step, taking) => {
+    runningIds.add(step.id);
+    const done2 = runParked(stepsRuntime, step, runners, taking).finally(() => {
+      running.delete(done2);
+      runningIds.delete(step.id);
+    });
+    running.add(done2);
+  };
+  let handedTo;
+  for (; ; ) {
+    if (handedTo === void 0) {
+      const taken2 = await adoptWaitingSteps(runtime, dir);
+      if (leave !== void 0) {
+        await leaveOldPlaces(runtime, taken2, leave);
+      }
+      for (const adopted of taken2) {
+        if (adopted.from !== void 0) {
+          adoptedFrom.add(adopted.from);
+        }
+        start3(adopted.step, adopted.arrivedAt === void 0 ? { claim: adopted.claim } : { claim: adopted.claim, arrivedAt: adopted.arrivedAt });
+      }
+      await retireAdopted(runtime, dir, adoptedFrom, failedStops);
+      await retireOlderDispatchers(runtime, dir, failedStops);
+      handedTo = await takerOf(runtime, dir);
+      if (handedTo !== void 0) {
+        await runtime.files.remove(join66(dir, DISPATCHER_RECORD));
+        runtime.out.stdout(`hands ${dir} to dispatcher pid ${handedTo.pid} of ${handedTo.script ?? ""}; ends once its ${running.size} running step(s) end`);
+      }
+    }
+    const claimed = handedTo === void 0 ? await claimAndTell(runtime, dir, told7, sampled, pending) : { steps: [], held: 0 };
+    for (const { step, claim: claim2 } of claimed.steps) {
+      runtime.out.stdout(`running parked step ${step.id}: ${step.what}`);
+      start3(step, { claim: claim2 });
+    }
+    if (claimed.steps.length === 0 && running.size === 0 && claimed.held === 0) {
+      if (handedTo === void 0) {
+        await runtime.files.remove(join66(dir, DISPATCHER_RECORD));
+      } else if (await takerStillComing(runtime, dir)) {
+        await runtime.sleep(DISPATCH_POLL_MS);
+        continue;
+      }
+      if (!await hasParked(runtime.files, parkedDirOf(dir), told7) || !await holdFolder(runtime, dir)) {
+        runtime.out.stdout(handedTo === void 0 ? "dispatcher ends: nothing parked or running" : "dispatcher ends: handed the folder over");
+        return EXIT.ok;
+      }
+      handedTo = void 0;
+      continue;
+    }
+    await runtime.sleep(DISPATCH_POLL_MS);
+  }
+}
+function runPendingOf(runtime, dir, runningIds) {
+  return async (id) => {
+    if (await readRunEnd(runtime.files, dir, id) !== void 0) {
+      return false;
+    }
+    if (runningIds.has(id)) {
+      return true;
+    }
+    const parked = await runtime.files.read(parkedPathOf(parkedDirOf(dir), id));
+    if (parked !== void 0 && parseParked(parked) !== void 0) {
+      return true;
+    }
+    const text3 = await runtime.files.read(runRecordPathOf(dir, id));
+    const record = text3 === void 0 ? void 0 : parseRunRecord(text3);
+    return record !== void 0 && runtime.sessionProcesses.alive(record.pid);
+  };
+}
+async function claimAndTell(runtime, dir, told7, sampled, pending) {
+  await sampled?.();
+  const claims = /* @__PURE__ */ new Map();
+  const hold2 = async (step) => {
+    const claim2 = await writeOwnClaim(runtime, dir, step);
+    if (claim2 !== void 0) {
+      claims.set(step.id, claim2);
+    }
+    return claim2;
+  };
+  const claimed = await claimParked(runtime.files, parkedDirOf(dir), pending, hold2);
+  for (const path of claimed.unreadable.filter((name) => !told7.has(name))) {
+    told7.add(path);
+    runtime.out.stdout(`left ${path}: it is no parked step`);
+  }
+  return { steps: claimed.steps.map((step) => ({ step, claim: claims.get(step.id) })), held: claimed.held };
+}
+var DISPATCHER_RECORD, DISPATCHER_NEXT, DISPATCHER_LOG, DISPATCH_POLL_MS, DISPATCH_SWITCH, DISPATCH_WORDS, LINE_SAMPLE_EVERY_MS, DISPATCHER_LINE, CLAIMED_SWITCH, LEFT;
+var init_queue_dispatch = __esm({
+  "plugins/teamrig/dist/cli/commands/queue-dispatch.js"() {
+    "use strict";
+    init_connector_switches();
+    init_child_env();
+    init_guards();
+    init_release_version();
+    init_version3();
+    init_claims2();
+    init_detached_runs();
+    init_parked();
+    init_run_ends();
+    init_ticket_reads();
+    init_args();
+    init_host5();
+    init_runtime();
+    DISPATCHER_RECORD = "dispatcher.json";
+    DISPATCHER_NEXT = "dispatcher.next.json";
+    DISPATCHER_LOG = "dispatcher.log";
+    DISPATCH_POLL_MS = 2e3;
+    DISPATCH_SWITCH = "dispatch";
+    DISPATCH_WORDS = `queue --${DISPATCH_SWITCH}`;
+    LINE_SAMPLE_EVERY_MS = 6e4;
+    DISPATCHER_LINE = /[\\/]dist[\\/]cli[\\/]main\.js"?\s+queue\s+--dispatch\s*$/;
+    CLAIMED_SWITCH = "claimed";
+    LEFT = { kind: "left" };
+  }
+});
+
+// plugins/teamrig/dist/cli/commands/cleanup-census.js
+function ownerOfLaunch({ session, team: team2 }) {
+  return team2 === void 0 ? { kind: "none" } : { kind: "session", team: team2, session };
+}
+function launcherRow(launcher, own) {
+  return {
+    pid: launcher.pid,
+    kind: "launcher",
+    owner: ownerOfLaunch(launcher),
+    state: launcher.orphaned === void 0 ? "live" : "stale",
+    reason: launcher.orphaned === void 0 ? "its tab is open" : ORPHAN_TEXT[launcher.orphaned],
+    startedMs: launcher.startedMs,
+    own: own.has(launcher.pid),
+    launcher
+  };
+}
+function teamsOf(folders) {
+  return [...new Set(folders.flatMap((folder) => folder.teams))].sort();
+}
+function runsAChild(pid, startedMs, listed6) {
+  return listed6.some((entry) => entry.info.parentPid === pid && entry.info.pid !== pid && !CONSOLE_HOST.test(entry.info.name) && !(startedMs !== void 0 && entry.startedMs !== void 0 && entry.startedMs < startedMs));
+}
+function dispatcherStand(pid, startedMs, input) {
+  const holding = input.folders.filter((folder) => folder.holders.has(pid));
+  if (holding.length > 0) {
+    return { owner: { kind: "teams", teams: teamsOf(holding) }, state: "holds", reason: "it holds a step: a newer dispatcher adopts its waiting steps, so it is never stopped" };
+  }
+  const naming2 = input.folders.filter((folder) => folder.named.has(pid));
+  if (naming2.length > 0) {
+    return { owner: { kind: "teams", teams: teamsOf(naming2) }, state: "live", reason: "its detached folder names it" };
+  }
+  if (input.own.has(pid)) {
+    return { owner: { kind: "none" }, state: "live", reason: "this command runs under it" };
+  }
+  if (runsAChild(pid, startedMs, input.listed)) {
+    return { owner: { kind: "none" }, state: "holds", reason: "a process it started still runs, so it is never stopped" };
+  }
+  if (startedMs !== void 0 && input.nowMs - startedMs < DISPATCHER_SETTLE_MS) {
+    return { owner: { kind: "none" }, state: "live", reason: "it started under 30 s ago, before its record" };
+  }
+  if (input.unread.length > 0) {
+    return { owner: { kind: "none" }, state: "live", reason: `the folder of ${input.unread.join(", ")} could not be read, as its config did not load` };
+  }
+  return { owner: { kind: "none" }, state: "stale", reason: "no team's detached folder names it" };
+}
+function cleanupCensus(input) {
+  const launchers = launcherCensus(input.listed, input.own).launchers.map((launcher) => launcherRow(launcher, input.own));
+  const dispatchers = input.listed.filter((entry) => isDispatcherLine(entry.info.commandLine)).map((entry) => ({
+    pid: entry.info.pid,
+    kind: "dispatcher",
+    ...dispatcherStand(entry.info.pid, entry.startedMs, input),
+    startedMs: entry.startedMs,
+    own: input.own.has(entry.info.pid)
+  }));
+  return [...launchers, ...dispatchers];
+}
+function scopeOf(caller, team2, config, tree) {
+  if (config.roles.lead === caller) {
+    return { kind: "tree", teams: /* @__PURE__ */ new Set([team2, ...tree.descendantsOf(team2)]), unowned: tree.parentOf(team2) === void 0 };
+  }
+  const leads = new LeadTree(config);
+  return { kind: "sessions", team: team2, sessions: /* @__PURE__ */ new Set([caller, ...leads.isLeader(caller) ? leads.groupOf(caller) : []]) };
+}
+function inScope2(owner, scope) {
+  if (scope.kind === "sessions") {
+    return owner.kind === "session" && owner.team === scope.team && scope.sessions.has(owner.session);
+  }
+  switch (owner.kind) {
+    case "session":
+      return scope.teams.has(owner.team);
+    case "teams":
+      return owner.teams.some((team2) => scope.teams.has(team2));
+    case "none":
+      return scope.unowned;
+  }
+}
+function ownerText(owner) {
+  switch (owner.kind) {
+    case "session":
+      return `${owner.team}/${owner.session}`;
+    case "teams":
+      return owner.teams.join(",");
+    case "none":
+      return "(no team)";
+  }
+}
+var DISPATCHER_SETTLE_MS, ORPHAN_TEXT, CONSOLE_HOST;
+var init_cleanup_census = __esm({
+  "plugins/teamrig/dist/cli/commands/cleanup-census.js"() {
+    "use strict";
+    init_lead_tree();
+    init_launcher_census();
+    init_queue_dispatch();
+    DISPATCHER_SETTLE_MS = 3e4;
+    ORPHAN_TEXT = {
+      "starter-gone": "its terminal has ended",
+      "starter-reused": "its terminal has ended and a later process holds its id"
+    };
+    CONSOLE_HOST = /^conhost\.exe$/i;
+  }
+});
+
 // plugins/teamrig/dist/sync/contributors.js
 function windowStart3(now, activeDays) {
   return now - activeDays * MS_PER_DAY2;
@@ -81073,7 +82052,7 @@ var init_warn = __esm({
 });
 
 // plugins/teamrig/dist/budget/warn-store.js
-import { join as join62 } from "node:path";
+import { join as join67 } from "node:path";
 function optionalTime(record, key) {
   if (!(key in record)) {
     return { ok: true, value: void 0 };
@@ -81167,7 +82146,7 @@ var init_warn_store = __esm({
         await this.files.write(path, formatWarnState(state));
       }
       pathOf(id) {
-        return join62(this.folder, `${id}.json`);
+        return join67(this.folder, `${id}.json`);
       }
     };
   }
@@ -82188,18 +83167,18 @@ var init_entry = __esm({
 });
 
 // plugins/teamrig/dist/restore/registry.js
-import { join as join63 } from "node:path";
+import { join as join68 } from "node:path";
 function restoreSessionsDir(kitHome) {
-  return join63(kitHome, "restore", "sessions");
+  return join68(kitHome, "restore", "sessions");
 }
 function restoreLogPath(kitHome) {
-  return join63(kitHome, "restore", "restore.log");
+  return join68(kitHome, "restore", "restore.log");
 }
 function sessionFileIn(dir, hostSession) {
   if (!isHostSessionId(hostSession)) {
     throw new Error(`${JSON.stringify(hostSession)} is not a host session id`);
   }
-  return join63(dir, `${hostSession}${SUFFIX2}`);
+  return join68(dir, `${hostSession}${SUFFIX2}`);
 }
 function sessionOfFile(name) {
   const id = name.endsWith(SUFFIX2) ? name.slice(0, -SUFFIX2.length) : "";
@@ -82342,12 +83321,12 @@ var init_view = __esm({
 });
 
 // plugins/teamrig/dist/statusline/context.js
-import { join as join64 } from "node:path";
+import { join as join69 } from "node:path";
 function contextDirOf(kitHome) {
-  return join64(kitHome, "statusline");
+  return join69(kitHome, "statusline");
 }
 function contextPathOf(kitHome, sessionId) {
-  return join64(contextDirOf(kitHome), `${sessionId}.json`);
+  return join69(contextDirOf(kitHome), `${sessionId}.json`);
 }
 function listingText(names2) {
   return [...names2].sort().join("\n");
@@ -82382,7 +83361,7 @@ async function writeContext(files2, kitHome, sessionId, context) {
   }
   const dir = contextDirOf(kitHome);
   for (const name of await files2.list(dir)) {
-    const other = join64(dir, name);
+    const other = join69(dir, name);
     const changed2 = other === path ? void 0 : await files2.modifiedAt(other);
     if (changed2 !== void 0 && context.writtenAt - changed2 >= CONTEXT_PRUNE_AGE_MS) {
       await files2.remove(other).catch(() => false);
@@ -82929,7 +83908,7 @@ function sum2(uses) {
 function percentOf(part, whole) {
   return whole === 0 ? null : part / whole * 100;
 }
-function planUse({ days: days2, placeOf: placeOf5, focus, session }) {
+function planUse({ days: days2, placeOf: placeOf6, focus, session }) {
   const byClass = new Map(focus.classes.map((workClass) => [workClass, newClassTally()]));
   const noTask = { w: 0, seconds: 0 };
   for (const { day, team: team2, tasks } of days2) {
@@ -82941,7 +83920,7 @@ function planUse({ days: days2, placeOf: placeOf5, focus, session }) {
         add(noTask, row);
         continue;
       }
-      const { workClass, planned: planned4 } = placeOf5(team2, day, row.task);
+      const { workClass, planned: planned4 } = placeOf6(team2, day, row.task);
       const tally2 = byClass.get(workClass) ?? newClassTally();
       byClass.set(workClass, tally2);
       add(planned4 ? tally2.planned : tally2.unplanned, row);
@@ -83003,7 +83982,7 @@ var init_week_tags = __esm({
 });
 
 // plugins/teamrig/dist/cli/stats-use.js
-import { join as join65 } from "node:path";
+import { join as join70 } from "node:path";
 function placerOf({ rolled, history }, runtime) {
   const { priorities, register } = rolled.config;
   const zone = teamZone(rolled.config, runtime);
@@ -83023,7 +84002,7 @@ async function rolledDays(runtime, { paths }, days2, lines4 = "USE lines") {
     if (day === void 0 || !days2.has(day)) {
       continue;
     }
-    const path = join65(paths.rollup, name);
+    const path = join70(paths.rollup, name);
     const parsed15 = parseRollup(await runtime.files.read(path) ?? "");
     if (parsed15 === void 0) {
       runtime.out.stderr(`WARN ${path}: damaged or from a newer teamrig, left out of the ${lines4}`);
@@ -83573,9 +84552,9 @@ var init_statusline_meeting = __esm({
 });
 
 // plugins/teamrig/dist/budget/snapshot-save.js
-import { join as join66 } from "node:path";
+import { join as join71 } from "node:path";
 async function storeSnapshot(saving, dir, snapshot, who2) {
-  const path = join66(dir, `${snapshot.sessionId}.json`);
+  const path = join71(dir, `${snapshot.sessionId}.json`);
   const previous = await saving.files.read(path);
   const dated2 = datedSnapshot(snapshot, previous === void 0 ? void 0 : parseSnapshot(previous));
   await saving.files.write(path, formatSnapshot(dated2));
@@ -84280,11 +85259,11 @@ var init_budget2 = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/hook-budget.js
-import { basename as basename17, dirname as dirname20, join as join67 } from "node:path";
+import { basename as basename17, dirname as dirname20, join as join72 } from "node:path";
 async function subagentsOf(folders, transcript) {
-  const dir = join67(dirname20(transcript), basename17(transcript, TRANSCRIPT2), "subagents");
+  const dir = join72(dirname20(transcript), basename17(transcript, TRANSCRIPT2), "subagents");
   const entries = await folders.entries(dir);
-  return entries.filter((entry) => !entry.folder && entry.name.endsWith(TRANSCRIPT2)).map((entry) => join67(dir, entry.name)).sort();
+  return entries.filter((entry) => !entry.folder && entry.name.endsWith(TRANSCRIPT2)).map((entry) => join72(dir, entry.name)).sort();
 }
 async function meterTab(runtime, store, id, transcript, budget2) {
   const transcripts = { main: [transcript], subagents: await subagentsOf(runtime.transcripts, transcript) };
@@ -84333,7 +85312,7 @@ async function budgetFactsOf(runtime, scope, transcript) {
   const { cuts } = await new CutLog(files2, kit2.paths.cuts).read();
   const cut7 = activeCut(cuts, lifts, id, now);
   const loaded = await loadTree(runtime);
-  const work = await cachedWork(files2, kit2.paths.events, join67(kit2.paths.usage, WORK_CACHE_FILE), config.register.priorities, now, askSourcesOf(loaded, kit2.paths.team));
+  const work = await cachedWork(files2, kit2.paths.events, join72(kit2.paths.usage, WORK_CACHE_FILE), config.register.priorities, now, askSourcesOf(loaded, kit2.paths.team));
   const split2 = budgetSplitOf({ team: kit2.paths.team, ids: roster.ids, sessions: budget2.sessions, leads: config.leads, work: work.weights, asks: work.awaited, pausable: pausableOf(config, kit2.paths.team, roster.ids), lifts, now, usedPct: week.usedPct });
   const others = await otherTeamsOnAccount(runtime, { team: kit2.paths.team, config, usageDir: kit2.paths.usage }, now, week.usedPct, loaded);
   const teams = { split: split2, others };
@@ -84698,7 +85677,7 @@ var init_day_schedule = __esm({
 });
 
 // plugins/teamrig/dist/sessions/tab-holds.js
-import { join as join68 } from "node:path";
+import { join as join73 } from "node:path";
 function isTime4(value) {
   return typeof value === "string" && !Number.isNaN(Date.parse(value));
 }
@@ -84750,7 +85729,7 @@ var init_tab_holds = __esm({
         const live = [];
         const spent = [];
         for (const name of (await files2.list(this.dir)).filter((entry) => HOLD_NAME.test(entry))) {
-          const path = join68(this.dir, name);
+          const path = join73(this.dir, name);
           const text3 = await files2.read(path);
           if (text3 === void 0) {
             continue;
@@ -84772,7 +85751,7 @@ var init_tab_holds = __esm({
         await this.ports.files.remove(this.pathOf(id));
       }
       pathOf(id) {
-        return join68(this.dir, `${id}.json`);
+        return join73(this.dir, `${id}.json`);
       }
     };
   }
@@ -84931,7 +85910,7 @@ var init_store7 = __esm({
 });
 
 // plugins/teamrig/dist/cli/settled-install.js
-import { join as join69, posix as posix35 } from "node:path";
+import { join as join74, posix as posix35 } from "node:path";
 function parsedJson(text3) {
   try {
     return JSON.parse(text3);
@@ -84964,7 +85943,7 @@ function scriptsOf(hooks2, root) {
   });
 }
 async function lackOf(files2, install4, rootVariable) {
-  const hooks2 = await files2.read(join69(install4.installPath, KIT_HOOKS));
+  const hooks2 = await files2.read(join74(install4.installPath, KIT_HOOKS));
   if (hooks2 === void 0) {
     return KIT_HOOKS;
   }
@@ -84973,7 +85952,7 @@ async function lackOf(files2, install4, rootVariable) {
     return `a ${KIT_HOOKS} that reads as a hooks file`;
   }
   for (const path of needed) {
-    if (await files2.modifiedAt(join69(install4.installPath, path)) === void 0) {
+    if (await files2.modifiedAt(join74(install4.installPath, path)) === void 0) {
       return path;
     }
   }
@@ -84985,7 +85964,7 @@ async function installStateOf2(runtime, project) {
   if (plugin === void 0 || pluginsFolder === void 0) {
     return SETTLED;
   }
-  const text3 = await runtime.files.read(join69(pluginsFolder, plugin.listFile));
+  const text3 = await runtime.files.read(join74(pluginsFolder, plugin.listFile));
   if (text3 === void 0) {
     return SETTLED;
   }
@@ -85002,7 +85981,7 @@ async function installStateOf2(runtime, project) {
     }
   }
   const now = runtime.clock.now();
-  const changedAt2 = newestNear(await storeTimesOf(runtime.pluginStore, [join69(pluginsFolder, plugin.listFile), join69(pluginsFolder, plugin.marketplacesFile)], installs2), now, REOPEN_SETTLE_MS);
+  const changedAt2 = newestNear(await storeTimesOf(runtime.pluginStore, [join74(pluginsFolder, plugin.listFile), join74(pluginsFolder, plugin.marketplacesFile)], installs2), now, REOPEN_SETTLE_MS);
   if (changedAt2 === void 0) {
     return SETTLED;
   }
@@ -86045,9 +87024,9 @@ var init_restart = __esm({
 });
 
 // plugins/teamrig/dist/restore/login.js
-import { join as join70 } from "node:path";
+import { join as join75 } from "node:path";
 function loginMarkerPath(kitHome) {
-  return join70(kitHome, "restore", "login.json");
+  return join75(kitHome, "restore", "login.json");
 }
 function loginExpired(marker) {
   return marker.recoveredAt === void 0;
@@ -86238,9 +87217,9 @@ var init_login2 = __esm({
 });
 
 // plugins/teamrig/dist/restore/day-probe.js
-import { join as join71 } from "node:path";
+import { join as join76 } from "node:path";
 function dayProbePath(kitHome) {
-  return join71(kitHome, "restore", "day-probe.json");
+  return join76(kitHome, "restore", "day-probe.json");
 }
 function gateDayProbe(existing2, moment, tab, now) {
   const claim2 = (why, probeMoment) => ({ kind: "claim", why, probe: { moment: probeMoment, tab, at: now, releasedAt: void 0 } });
@@ -86506,9 +87485,9 @@ var init_api_error = __esm({
 });
 
 // plugins/teamrig/dist/restore/prompt-marks.js
-import { join as join72 } from "node:path";
+import { join as join77 } from "node:path";
 function promptMarksDir(kitHome) {
-  return join72(kitHome, "restore", "prompts");
+  return join77(kitHome, "restore", "prompts");
 }
 var PROMPT_MARK_FORMAT, PROMPT_MARK_MAX_AGE_MS, PromptMarks;
 var init_prompt_marks = __esm({
@@ -86574,7 +87553,7 @@ var init_prompt_marks = __esm({
         if (!ID_PATTERN.test(key.team) || !ID_PATTERN.test(key.session)) {
           throw new Error(`${JSON.stringify(`${key.team}/${key.session}`)} is not a team session`);
         }
-        return join72(this.dir, `${key.team}.${key.session}.json`);
+        return join77(this.dir, `${key.team}.${key.session}.json`);
       }
     };
   }
@@ -86635,7 +87614,7 @@ var init_login_retry = __esm({
 });
 
 // plugins/teamrig/dist/wake/prompts.js
-import { join as join73 } from "node:path";
+import { join as join78 } from "node:path";
 function parseTakenAsks(text3) {
   const record = parseObject(text3.trim());
   if (record === void 0 || record[VERSION_FIELD] !== TAKEN_ASKS_FORMAT) {
@@ -86728,17 +87707,17 @@ var init_prompts = __esm({
         return taken2?.tab === tab && await this.files.remove(this.asksPathOf(id)) ? taken2.asks : [];
       }
       pathOf(id) {
-        return join73(this.folder, `${id}.prompt.json`);
+        return join78(this.folder, `${id}.prompt.json`);
       }
       asksPathOf(id) {
-        return join73(this.folder, `${id}.asks.json`);
+        return join78(this.folder, `${id}.asks.json`);
       }
     };
   }
 });
 
 // plugins/teamrig/dist/wake/store.js
-import { join as join74 } from "node:path";
+import { join as join79 } from "node:path";
 function finiteField(record, key) {
   const value = record[key];
   return typeof value === "number" && Number.isFinite(value) ? value : void 0;
@@ -86864,10 +87843,10 @@ var init_store8 = __esm({
       }
       /** The lock held while one tab of the session checks, so two tabs of it never wake it twice. */
       lockOf(id) {
-        return join74(this.folder, `${id}.lock`);
+        return join79(this.folder, `${id}.lock`);
       }
       pathOf(id) {
-        return join74(this.folder, `${id}.json`);
+        return join79(this.folder, `${id}.json`);
       }
     };
     WAKE_LOG_FORMAT = 1;
@@ -86875,9 +87854,9 @@ var init_store8 = __esm({
 });
 
 // plugins/teamrig/dist/cli/rollup-start.js
-import { join as join75 } from "node:path";
+import { join as join80 } from "node:path";
 function rollupRunLogOf(kit2) {
-  return join75(kit2.paths.rollup, "runs.log");
+  return join80(kit2.paths.rollup, "runs.log");
 }
 function logRollupRun(runtime, kit2, now, text3) {
   return runtime.files.append(rollupRunLogOf(kit2), `${new Date(now).toISOString()} ${text3}
@@ -86888,7 +87867,7 @@ async function startDailyRollup(runtime, kit2, session, dayStartUtc, now) {
   if (dayStart === void 0) {
     return;
   }
-  const marker = join75(kit2.paths.rollup, `${formatUtcDay(new Date(dayStart))}.started`);
+  const marker = join80(kit2.paths.rollup, `${formatUtcDay(new Date(dayStart))}.started`);
   if (await runtime.files.read(marker) !== void 0 || !await runtime.files.createExclusive(marker, `${session}
 `)) {
     return;
@@ -87007,7 +87986,7 @@ var init_week_trim_card = __esm({
 });
 
 // plugins/teamrig/dist/cli/week-trim-start.js
-import { join as join76 } from "node:path";
+import { join as join81 } from "node:path";
 function trimDayOf(zone, dayStartUtc, now) {
   const start3 = (dayStartUtc === void 0 ? void 0 : dayStartAt(dayStartUtc, now)) ?? now;
   return { start: start3, day: zone.day(new Date(start3)) };
@@ -87016,7 +87995,7 @@ function trimDeadlineOf(day) {
   return day.start + TRIM_CARD_HOURS * 60 * MS_PER_MINUTE;
 }
 function trimRunLogOf(kit2) {
-  return join76(kit2.paths.weekTrims, "runs.log");
+  return join81(kit2.paths.weekTrims, "runs.log");
 }
 async function startWeekTrim(runtime, kit2, team2, now) {
   if (team2.mode === "off") {
@@ -87028,7 +88007,7 @@ async function startWeekTrim(runtime, kit2, team2, now) {
   }
   const day = { start: start3, day: team2.zone.day(new Date(start3)) };
   const stage = now >= trimDeadlineOf(day) ? "deadline" : "day";
-  const marker = join76(kit2.paths.weekTrims, `${day.day}.${stage}.started`);
+  const marker = join81(kit2.paths.weekTrims, `${day.day}.${stage}.started`);
   if (await runtime.files.read(marker) !== void 0 || !await runtime.files.createExclusive(marker, `${team2.session}
 `)) {
     return;
@@ -87126,786 +88105,51 @@ var init_hookless_reopen = __esm({
   }
 });
 
-// plugins/teamrig/dist/delivery/parked.js
-import { join as join77 } from "node:path";
-function parkedDirOf(detachedDir) {
-  return join77(detachedDir, PARKED_DIR);
-}
-function parkedPathOf(dir, id) {
-  return join77(dir, `${id}${PARKED_SUFFIX}`);
-}
-function formatParked(step) {
-  return `${JSON.stringify(step)}
-`;
-}
-function envOf(value) {
-  if (!isRecord(value)) {
-    return void 0;
-  }
-  const env = {};
-  for (const [name, text3] of Object.entries(value)) {
-    if (typeof text3 !== "string") {
-      return void 0;
-    }
-    env[name] = text3;
-  }
-  return env;
-}
-function parseParked(text3) {
-  let value;
-  try {
-    value = JSON.parse(text3);
-  } catch {
-    return void 0;
-  }
-  return parkedOf(value);
-}
-function parkedOf(value) {
-  if (!isRecord(value) || value["v"] !== PARKED_FORMAT && value["v"] !== PARKED_AFTER_FORMAT && value["v"] !== PARKED_QUIET_FORMAT) {
-    return void 0;
-  }
-  const record = value;
-  const after = stringField(record, "after");
-  const quiet2 = value["v"] === PARKED_QUIET_FORMAT;
-  if (quiet2 !== (value["quiet"] === true)) {
-    return void 0;
-  }
-  const afterFits = quiet2 ? value["after"] === after : value["v"] === PARKED_AFTER_FORMAT === (after !== void 0);
-  if (!afterFits) {
-    return void 0;
-  }
-  const [id, team2, session, what, log, cwd, parkedAt] = ["id", "team", "session", "what", "log", "cwd", "parkedAt"].map((key) => stringField(record, key));
-  const argv2 = record["argv"];
-  const env = envOf(record["env"]);
-  if (id === void 0 || team2 === void 0 || session === void 0 || what === void 0 || log === void 0 || cwd === void 0 || parkedAt === void 0 || !isStringArray(argv2) || env === void 0) {
-    return void 0;
-  }
-  const step = { v: PARKED_FORMAT, id, team: team2, session, what, log, argv: argv2, cwd, env, parkedAt };
-  const following = after === void 0 ? step : { ...step, v: PARKED_AFTER_FORMAT, after };
-  return quiet2 ? { ...following, v: PARKED_QUIET_FORMAT, quiet: quiet2 } : following;
-}
-async function park(files2, dir, step) {
-  const path = parkedPathOf(dir, step.id);
-  await files2.write(path, formatParked(step));
-  return path;
-}
-async function hasParked(files2, dir, skip = /* @__PURE__ */ new Set()) {
-  return (await files2.list(dir)).some((name) => name.endsWith(PARKED_SUFFIX) && !isTemporaryName(name) && !skip.has(join77(dir, name)));
-}
-async function parkedAfter(files2, dir, id) {
-  for (const name of (await files2.list(dir)).sort()) {
-    if (!name.endsWith(PARKED_SUFFIX) || isTemporaryName(name)) {
-      continue;
-    }
-    const text3 = await files2.read(join77(dir, name));
-    const step = text3 === void 0 ? void 0 : parseParked(text3);
-    if (step?.after === id) {
-      return step;
-    }
-  }
-  return void 0;
-}
-async function claimParked(files2, dir, pending = NONE_PENDING, hold2 = NO_HOLD) {
-  const steps = [];
-  const unreadable2 = [];
-  let held3 = 0;
-  for (const name of (await files2.list(dir)).sort()) {
-    if (!name.endsWith(PARKED_SUFFIX) || isTemporaryName(name)) {
-      continue;
-    }
-    const path = join77(dir, name);
-    const text3 = await files2.read(path);
-    if (text3 === void 0) {
-      continue;
-    }
-    const step = parseParked(text3);
-    if (step === void 0) {
-      unreadable2.push(path);
-      continue;
-    }
-    const after = step.after;
-    if (after !== void 0 && (steps.some(({ id }) => id === after) || await pending(after))) {
-      held3 += 1;
-      continue;
-    }
-    const claim2 = await hold2(step);
-    if (await files2.remove(path)) {
-      steps.push(step);
-    } else if (claim2 !== void 0) {
-      await files2.remove(claim2);
-    }
-  }
-  return { steps: steps.sort((a, b) => a.parkedAt.localeCompare(b.parkedAt)), unreadable: unreadable2, held: held3 };
-}
-var PARKED_DIR, PARKED_SUFFIX, PARKED_FORMAT, PARKED_AFTER_FORMAT, PARKED_QUIET_FORMAT, NONE_PENDING, NO_HOLD;
-var init_parked = __esm({
-  "plugins/teamrig/dist/delivery/parked.js"() {
-    "use strict";
-    init_files();
-    init_guards();
-    PARKED_DIR = "parked";
-    PARKED_SUFFIX = ".parked.json";
-    PARKED_FORMAT = 1;
-    PARKED_AFTER_FORMAT = 2;
-    PARKED_QUIET_FORMAT = 3;
-    NONE_PENDING = async () => false;
-    NO_HOLD = async () => void 0;
-  }
-});
-
-// plugins/teamrig/dist/delivery/run-ends.js
-import { join as join78 } from "node:path";
-function passed(end2) {
-  return end2.last.startsWith(PASSED_LAST);
-}
-function runEndsDirOf(detachedDir) {
-  return join78(detachedDir, RUN_ENDS_DIR);
-}
-function runEndPathOf(detachedDir, id) {
-  return join78(runEndsDirOf(detachedDir), `${id}${RUN_END_SUFFIX}`);
-}
-function formatRunEnd(end2) {
-  return `${JSON.stringify(end2)}
-`;
-}
-function parseRunEnd(text3) {
-  let value;
-  try {
-    value = JSON.parse(text3);
-  } catch {
-    return void 0;
-  }
-  if (!isRecord(value) || value["v"] !== RUN_END_FORMAT && value["v"] !== RUN_END_QUIET_FORMAT) {
-    return void 0;
-  }
-  const quiet2 = value["v"] === RUN_END_QUIET_FORMAT;
-  if (quiet2 && value["quiet"] !== true) {
-    return void 0;
-  }
-  const [id, session, last, endedAt] = [stringField(value, "id"), stringField(value, "session"), stringField(value, "last"), stringField(value, "endedAt")];
-  if (id === void 0 || session === void 0 || last === void 0 || endedAt === void 0) {
-    return void 0;
-  }
-  const end2 = { v: RUN_END_FORMAT, id, session, last, endedAt };
-  return quiet2 ? { ...end2, v: RUN_END_QUIET_FORMAT, quiet: quiet2 } : end2;
-}
-async function readRunEnd(files2, detachedDir, id) {
-  const text3 = await files2.read(runEndPathOf(detachedDir, id));
-  return text3 === void 0 ? void 0 : parseRunEnd(text3);
-}
-async function keepRunEnd(files2, detachedDir, end2) {
-  await files2.write(runEndPathOf(detachedDir, end2.id), formatRunEnd(end2));
-  const dir = runEndsDirOf(detachedDir);
-  const oldest = Date.parse(end2.endedAt) - RUN_END_KEEP_MS;
-  for (const name of await files2.list(dir)) {
-    if (!name.endsWith(RUN_END_SUFFIX)) {
-      continue;
-    }
-    const path = join78(dir, name);
-    const text3 = await files2.read(path);
-    const old = text3 === void 0 ? void 0 : parseRunEnd(text3);
-    if (old !== void 0 && Date.parse(old.endedAt) < oldest) {
-      await files2.remove(path);
-    }
-  }
-}
-var RUN_ENDS_DIR, RUN_END_SUFFIX, RUN_END_FORMAT, RUN_END_QUIET_FORMAT, RUN_END_KEEP_MS, PASSED_LAST, DIED_LAST;
-var init_run_ends = __esm({
-  "plugins/teamrig/dist/delivery/run-ends.js"() {
-    "use strict";
-    init_guards();
-    RUN_ENDS_DIR = "ended";
-    RUN_END_SUFFIX = ".end.json";
-    RUN_END_FORMAT = 1;
-    RUN_END_QUIET_FORMAT = 2;
-    RUN_END_KEEP_MS = 24 * 60 * 60 * 1e3;
-    PASSED_LAST = "DONE";
-    DIED_LAST = "DIED with no end of its own";
-  }
-});
-
-// plugins/teamrig/dist/delivery/claims.js
-import { join as join79 } from "node:path";
-function claimsDirOf(detachedDir) {
-  return join79(detachedDir, CLAIMS_DIR);
-}
-function claimPathOf(dir, id, pid) {
-  return join79(dir, `${id}.${pid}${CLAIM_SUFFIX}`);
-}
-function formatClaim(claim2) {
-  return `${JSON.stringify(claim2)}
-`;
-}
-function parseClaim2(text3) {
-  let value;
-  try {
-    value = JSON.parse(text3);
-  } catch {
-    return void 0;
-  }
-  if (!isRecord(value) || value["v"] !== CLAIM_FORMAT) {
-    return void 0;
-  }
-  const [pid, version, script3, claimedAt] = [numberField(value, "pid"), stringField(value, "version"), stringField(value, "script"), stringField(value, "claimedAt")];
-  const step = parkedOf(value["step"]);
-  if (pid === void 0 || !Number.isSafeInteger(pid) || version === void 0 || script3 === void 0 || claimedAt === void 0 || step === void 0) {
-    return void 0;
-  }
-  return { v: CLAIM_FORMAT, pid, version, script: script3, claimedAt, step };
-}
-async function writeClaim(files2, dir, claim2) {
-  const path = claimPathOf(dir, claim2.step.id, claim2.pid);
-  await files2.write(path, formatClaim(claim2));
-  return path;
-}
-async function listClaims(files2, dir) {
-  const found2 = [];
-  for (const name of await files2.list(dir)) {
-    if (!name.endsWith(CLAIM_SUFFIX) || isTemporaryName(name)) {
-      continue;
-    }
-    const path = join79(dir, name);
-    const text3 = await files2.read(path);
-    const claim2 = text3 === void 0 ? void 0 : parseClaim2(text3);
-    if (claim2 !== void 0 && claimPathOf(dir, claim2.step.id, claim2.pid) === path) {
-      found2.push({ path, claim: claim2 });
-    }
-  }
-  return found2.sort((a, b) => a.claim.claimedAt.localeCompare(b.claim.claimedAt));
-}
-var CLAIMS_DIR, CLAIM_SUFFIX, CLAIM_FORMAT, AdoptedError;
-var init_claims2 = __esm({
-  "plugins/teamrig/dist/delivery/claims.js"() {
-    "use strict";
-    init_files();
-    init_guards();
-    init_parked();
-    CLAIMS_DIR = "claims";
-    CLAIM_SUFFIX = ".claim.json";
-    CLAIM_FORMAT = 1;
-    AdoptedError = class extends Error {
-      name = "AdoptedError";
-      constructor() {
-        super("its step was adopted by a newer dispatcher, which runs it under the same id");
-      }
-    };
-  }
-});
-
-// plugins/teamrig/dist/composition/connector-switches.js
-function olderOffSwitchesOf(id) {
-  return SHIPPED_CONNECTOR_DECLARATIONS.find((declaration16) => declaration16.id === id)?.olderOffSwitches ?? [];
-}
-var SHIPPED_CONNECTOR_DECLARATIONS, OLDER_OFF_SWITCHES;
-var init_connector_switches = __esm({
-  "plugins/teamrig/dist/composition/connector-switches.js"() {
-    "use strict";
-    init_declaration6();
-    init_declaration7();
-    init_declaration8();
-    SHIPPED_CONNECTOR_DECLARATIONS = [declaration5, declaration6, declaration7];
-    OLDER_OFF_SWITCHES = SHIPPED_CONNECTOR_DECLARATIONS.flatMap((declaration16) => declaration16.olderOffSwitches ?? []);
-  }
-});
-
-// plugins/teamrig/dist/cli/commands/queue-dispatch.js
-import { join as join80 } from "node:path";
-function pacedSampler(runtime, sample) {
-  let last;
-  let told7 = false;
-  return async () => {
-    const now = runtime.clock.now();
-    if (last !== void 0 && now - last < LINE_SAMPLE_EVERY_MS) {
-      return;
-    }
-    last = now;
+// plugins/teamrig/dist/cli/pass-processes.js
+function listedOnce(list5) {
+  let kept2;
+  const ask3 = async () => {
+    let rows;
     try {
-      await sample();
-    } catch (error) {
-      if (!told7) {
-        told7 = true;
-        runtime.out.stdout(`line sample failed, told once: ${errorMessage(error)}`);
+      rows = await list5();
+    } finally {
+      if (rows === void 0) {
+        kept2 = void 0;
       }
     }
+    return rows;
   };
+  return () => kept2 ??= ask3();
 }
-function parseDispatcher(text3) {
-  let value;
-  try {
-    value = JSON.parse(text3);
-  } catch {
-    return void 0;
-  }
-  if (!isRecord(value)) {
-    return void 0;
-  }
-  const [pid, startedAt2, script3, version] = [numberField(value, "pid"), stringField(value, "startedAt"), stringField(value, "script"), stringField(value, "version")];
-  if (pid === void 0 || startedAt2 === void 0 || !Number.isSafeInteger(pid)) {
-    return void 0;
-  }
-  return { pid, startedAt: startedAt2, ...script3 === void 0 ? {} : { script: script3 }, ...version === void 0 ? {} : { version } };
-}
-function ownRecord(runtime) {
-  return `${JSON.stringify({ pid: runtime.pid, startedAt: new Date(runtime.clock.now()).toISOString(), script: runtime.self.script, version: KIT_VERSION })}
-`;
-}
-async function dispatcherRuns(runtime, record) {
-  if (!runtime.sessionProcesses.alive(record.pid)) {
-    return false;
-  }
-  const info = await runtime.sessionProcesses.describe(record.pid);
-  return info === void 0 || info.commandLine === "" || info.commandLine.includes(DISPATCH_WORDS);
-}
-async function liveRecord(runtime, dir, name) {
-  const text3 = await runtime.files.read(join80(dir, name));
-  const record = text3 === void 0 ? void 0 : parseDispatcher(text3);
-  return record !== void 0 && await dispatcherRuns(runtime, record) ? record : void 0;
-}
-async function liveDispatcher(runtime, dir) {
-  return await liveRecord(runtime, dir, DISPATCHER_RECORD);
-}
-function isDispatcherLine(commandLine3) {
-  return DISPATCHER_LINE.test(commandLine3.trim());
-}
-async function runsAStep(runtime, dir, pid) {
-  for (const name of await runtime.files.list(dir)) {
-    if (!name.endsWith(RUN_RECORD_SUFFIX)) {
-      continue;
-    }
-    const text3 = await runtime.files.read(join80(dir, name));
-    if (text3 !== void 0 && parseRunRecord(text3)?.pid === pid) {
-      return true;
-    }
-  }
-  return false;
-}
-async function retireOlder(runtime, dir, name, failed8) {
-  const text3 = await runtime.files.read(join80(dir, name));
-  const record = text3 === void 0 ? void 0 : parseDispatcher(text3);
-  if (record === void 0 || record.pid === runtime.pid || !ofOlderTeamrig(runtime, record) || !runtime.sessionProcesses.alive(record.pid)) {
-    return;
-  }
-  const info = await runtime.sessionProcesses.describe(record.pid);
-  if (info === void 0 || !isDispatcherLine(info.commandLine) || await runsAStep(runtime, dir, record.pid)) {
-    return;
-  }
-  const ended = await runtime.sessionProcesses.end(record.pid, "force");
-  if (ended.kind !== "failed") {
-    runtime.out.stdout(`stopped dispatcher pid ${record.pid} of ${record.script ?? ""}: an older teamrig, running no step`);
-  } else if (!failed8.has(record.pid)) {
-    failed8.add(record.pid);
-    runtime.out.stdout(`could not stop dispatcher pid ${record.pid} of ${record.script ?? ""}, an older teamrig: ${ended.error}`);
-  }
-}
-async function retireOlderDispatchers(runtime, dir, failed8) {
-  await retireOlder(runtime, dir, DISPATCHER_RECORD, failed8);
-  await retireOlder(runtime, dir, DISPATCHER_NEXT, failed8);
-}
-function releaseOrder(record) {
-  const [theirs, own] = [record.version === void 0 ? void 0 : parseVersion(record.version), parseVersion(KIT_VERSION)];
-  return theirs === void 0 || own === void 0 ? void 0 : compareVersions(theirs, own);
-}
-function ofOlderTeamrig(runtime, record) {
-  if (record.script === void 0) {
-    return false;
-  }
-  const order = releaseOrder(record);
-  return order === void 0 ? record.version === void 0 && record.script !== runtime.self.script : order < 0;
-}
-function ofNewerTeamrig(record) {
-  const order = releaseOrder(record);
-  return order !== void 0 && order > 0;
-}
-async function dispatcherServes(runtime, dir) {
-  const holder = await liveDispatcher(runtime, dir);
-  if (holder === void 0) {
-    return false;
-  }
-  if (!ofOlderTeamrig(runtime, holder)) {
-    return true;
-  }
-  const waiting = await liveRecord(runtime, dir, DISPATCHER_NEXT);
-  return waiting !== void 0 && !ofOlderTeamrig(runtime, waiting);
-}
-async function ensureDispatcher(runtime, dir) {
-  if (await dispatcherServes(runtime, dir)) {
-    return void 0;
-  }
-  const started2 = await runtime.processes.startHidden({
-    command: runtime.self.node,
-    args: [runtime.self.script, "queue", `--${DISPATCH_SWITCH}`],
-    cwd: runtime.cwd,
-    env: runtime.env,
-    log: join80(dir, DISPATCHER_LOG)
-  });
-  if (started2.kind === "started") {
-    return void 0;
-  }
-  return started2.kind === "missing" ? `${runtime.self.node} was not found` : started2.error;
-}
-async function parkStep(runtime, dir, step) {
-  const path = await park(runtime.files, parkedDirOf(dir), step);
-  const problem = await ensureDispatcher(runtime, dir);
-  if (problem !== void 0) {
-    await runtime.files.remove(path);
-    throw new RefusedError(`${step.what} did not start detached: ${problem}`);
-  }
-}
-async function holdFolder(runtime, dir) {
-  const path = join80(dir, DISPATCHER_RECORD);
-  const record = ownRecord(runtime);
-  if (await runtime.files.createExclusive(path, record)) {
-    return true;
-  }
-  if (await liveDispatcher(runtime, dir) !== void 0) {
-    return false;
-  }
-  return await runtime.files.remove(path) && await runtime.files.createExclusive(path, record);
-}
-function logOutput(runtime, log) {
-  let tail = Promise.resolve();
-  const write2 = (line) => {
-    tail = tail.then(() => runtime.files.append(log, `${line}
-`)).catch(() => void 0);
-  };
-  return { stdout: write2, stderr: write2, flushed: () => tail };
-}
-function stepRuntimeOf(runtime, step, out) {
-  const host = childEnvOf(runtime);
+function memoryOf(memory) {
   return {
-    ...runtime,
-    cwd: step.cwd,
-    env: dispatchedEnvOf(runtime.env, step.env, host.session, host.parked, OLDER_OFF_SWITCHES),
-    out,
-    steps: { run: (request3) => runtime.steps.run({ ...request3, log: request3.log ?? step.log }) }
+    freeMb: () => memory.freeMb(),
+    totalMb: () => memory.totalMb(),
+    processes: listedOnce(() => memory.processes()),
+    commit: () => memory.commit(),
+    holders: () => memory.holders(),
+    watch: (root, intervalMs) => memory.watch(root, intervalMs)
   };
 }
-function endOfParked(error) {
-  if (error instanceof AdoptedError) {
-    return error.message;
-  }
-  return error instanceof RefusedError ? `REFUSED ${error.message}` : `FAILED ${errorMessage(error)}`;
-}
-function withDispatcherWords(argv2, words) {
-  const end2 = argv2.indexOf("--");
-  return end2 === -1 ? [...argv2, ...words] : [...argv2.slice(0, end2), ...words, ...argv2.slice(end2)];
-}
-function dispatcherWordsOf(runner, args, taking) {
-  const claimed = taking.claim === void 0 ? [] : [`--${CLAIMED_SWITCH}`];
-  const keepsPlace = taking.arrivedAt !== void 0 && runner.flags.includes("arrived-at") && !args.flags.has("arrived-at");
-  return keepsPlace ? [...claimed, "--arrived-at", String(taking.arrivedAt)] : claimed;
-}
-async function dropClaim(runtime, claim2) {
-  if (claim2 === void 0) {
-    return;
-  }
-  try {
-    await runtime.files.remove(claim2);
-  } catch (error) {
-    runtime.out.stdout(`could not remove the claim ${claim2}: ${errorMessage(error)}`);
-  }
-}
-async function runParked(runtime, step, runners, taking) {
-  const out = logOutput(runtime, step.log);
-  try {
-    const [command, ...rest] = step.argv;
-    if (!isDetachedCommand(command)) {
-      throw new UsageError(`a parked step runs only a detached ${DETACHED_COMMANDS.join(" or ")} run: ${step.argv.join(" ")}`);
-    }
-    const runner = runners[command];
-    const read7 = (argv2) => parseArgs([command, ...argv2], { [command]: runner.flags }, { [command]: runner.switches }, {}, /* @__PURE__ */ new Set(["queue"]));
-    const parked = read7(rest);
-    if (!parked.flags.has("detached-run")) {
-      throw new UsageError(`a parked step runs only a detached ${DETACHED_COMMANDS.join(" or ")} run: ${step.argv.join(" ")}`);
-    }
-    if (parked.switches.has(CLAIMED_SWITCH)) {
-      throw new UsageError(`a parked step never names --${CLAIMED_SWITCH}, which only the dispatcher sets: ${step.argv.join(" ")}`);
-    }
-    const words = dispatcherWordsOf(runner, parked, taking);
-    await runner.run(words.length === 0 ? parked : read7(withDispatcherWords(rest, words)), stepRuntimeOf(runtime, step, out));
-  } catch (error) {
-    out.stdout(endOfParked(error));
-  }
-  await out.flushed();
-  await dropClaim(runtime, taking.claim);
-}
-function ownClaimOf(runtime, step) {
-  return { v: CLAIM_FORMAT, pid: runtime.pid, version: KIT_VERSION, script: runtime.self.script, claimedAt: new Date(runtime.clock.now()).toISOString(), step };
-}
-async function writeOwnClaim(runtime, dir, step) {
-  try {
-    return await writeClaim(runtime.files, claimsDirOf(dir), ownClaimOf(runtime, step));
-  } catch (error) {
-    runtime.out.stdout(`could not write the claim on step ${step.id}, which runs unclaimed: ${errorMessage(error)}`);
-    return void 0;
-  }
-}
-function arrivalOf(at2, now) {
-  const ms = Date.parse(at2);
-  return Number.isSafeInteger(ms) && ms > 0 && ms <= now ? ms : void 0;
-}
-async function holderEnded(runtime, pid) {
-  if (!runtime.sessionProcesses.alive(pid)) {
-    return true;
-  }
-  const info = await runtime.sessionProcesses.describe(pid);
-  return info !== void 0 && info.commandLine !== "" && !isDispatcherLine(info.commandLine);
-}
-async function claimStateOf(runtime, dir, claim2) {
-  if (claim2.pid === runtime.pid) {
-    return LEFT;
-  }
-  const text3 = await runtime.files.read(runRecordPathOf(dir, claim2.step.id));
-  const record = text3 === void 0 ? void 0 : parseRunRecord(text3);
-  if (await holderEnded(runtime, claim2.pid)) {
-    const named5 = record !== void 0 || await readRunEnd(runtime.files, dir, claim2.step.id) !== void 0;
-    return named5 ? { kind: "stale" } : { kind: "orphan" };
-  }
-  const holder = { pid: claim2.pid, startedAt: claim2.claimedAt, script: claim2.script, version: claim2.version };
-  const info = await runtime.sessionProcesses.describe(claim2.pid);
-  if (!ofOlderTeamrig(runtime, holder) || info === void 0 || !isDispatcherLine(info.commandLine)) {
-    return LEFT;
-  }
-  if (record === void 0 || record.pid !== claim2.pid || record.runningAt !== void 0) {
-    return LEFT;
-  }
-  return { kind: "waiting", arrivedAt: arrivalOf(record.startedAt, runtime.clock.now()) };
-}
-async function takeOver(runtime, dir, path, step) {
-  const own = await writeOwnClaim(runtime, dir, step);
-  if (own === void 0) {
-    return void 0;
-  }
-  if (!await runtime.files.remove(path)) {
-    await runtime.files.remove(own);
-    return void 0;
-  }
-  return own;
-}
-async function adoptWaitingSteps(runtime, dir) {
-  const claims = await listClaims(runtime.files, claimsDirOf(dir));
-  const states = await Promise.all(claims.map(async ({ claim: claim2 }) => await claimStateOf(runtime, dir, claim2)));
-  const held3 = new Set(claims.filter((_, at2) => states[at2]?.kind === "left" || states[at2]?.kind === "waiting").map(({ claim: claim2 }) => claim2.step.id));
-  const adopted = [];
-  for (const [at2, { path, claim: claim2 }] of claims.entries()) {
-    const state = states[at2];
-    if (state === void 0 || state.kind === "left") {
-      continue;
-    }
-    if (state.kind === "stale" || state.kind === "orphan" && held3.has(claim2.step.id)) {
-      await runtime.files.remove(path);
-      continue;
-    }
-    const own = await takeOver(runtime, dir, path, claim2.step);
-    if (own === void 0) {
-      continue;
-    }
-    if (state.kind === "orphan") {
-      held3.add(claim2.step.id);
-      runtime.out.stdout(`adopted step ${claim2.step.id} of dispatcher pid ${claim2.pid}, which ended before its run began`);
-      adopted.push({ step: claim2.step, claim: own, arrivedAt: void 0, from: void 0 });
-    } else {
-      runtime.out.stdout(`adopted waiting step ${claim2.step.id} from dispatcher pid ${claim2.pid} of ${claim2.script}`);
-      adopted.push({ step: claim2.step, claim: own, arrivedAt: state.arrivedAt, from: claim2.pid });
-    }
-  }
-  return adopted;
-}
-async function leaveOldPlaces(runtime, adopted, leave) {
-  const runs = adopted.flatMap(({ step, from }) => from === void 0 ? [] : [{ pid: from, run: step.id }]);
-  if (runs.length === 0) {
-    return;
-  }
-  try {
-    await leave(runs);
-  } catch (error) {
-    runtime.out.stdout(`could not take ${runs.length} adopted step(s) out of their old place in the line: ${errorMessage(error)}`);
-  }
-}
-async function retireAdopted(runtime, dir, from, failed8) {
-  const claims = await listClaims(runtime.files, claimsDirOf(dir));
-  for (const pid of [...from]) {
-    const info = runtime.sessionProcesses.alive(pid) ? await runtime.sessionProcesses.describe(pid) : void 0;
-    if (info === void 0 || !isDispatcherLine(info.commandLine)) {
-      from.delete(pid);
-      continue;
-    }
-    if (claims.some(({ claim: claim2 }) => claim2.pid === pid) || await runsAStep(runtime, dir, pid)) {
-      continue;
-    }
-    const ended = await runtime.sessionProcesses.end(pid, "force");
-    if (ended.kind !== "failed") {
-      from.delete(pid);
-      runtime.out.stdout(`stopped dispatcher pid ${pid}, whose waiting steps this one adopted`);
-    } else if (!failed8.has(pid)) {
-      failed8.add(pid);
-      runtime.out.stdout(`could not stop dispatcher pid ${pid}, whose waiting steps this one adopted: ${ended.error}`);
-    }
-  }
-}
-async function awaitHandOver(runtime, dir, failed8) {
-  const holder = await liveDispatcher(runtime, dir);
-  if (holder === void 0) {
-    return await holdFolder(runtime, dir);
-  }
-  const waiting = await liveRecord(runtime, dir, DISPATCHER_NEXT);
-  if (!ofOlderTeamrig(runtime, holder) || waiting !== void 0 && !ofOlderTeamrig(runtime, waiting)) {
-    return false;
-  }
-  await runtime.files.write(join80(dir, DISPATCHER_NEXT), ownRecord(runtime));
-  runtime.out.stdout(`dispatcher pid ${runtime.pid} waits for dispatcher pid ${holder.pid} of ${holder.script ?? ""} to hand ${dir} over`);
-  for (; ; ) {
-    await runtime.sleep(DISPATCH_POLL_MS);
-    await retireOlderDispatchers(runtime, dir, failed8);
-    if (await holdFolder(runtime, dir)) {
-      return true;
-    }
-    const [now, next] = [await liveDispatcher(runtime, dir), await liveRecord(runtime, dir, DISPATCHER_NEXT)];
-    if (now !== void 0 && !ofOlderTeamrig(runtime, now) || next !== void 0 && next.pid !== runtime.pid) {
-      return false;
-    }
-  }
-}
-async function takerOf(runtime, dir) {
-  const waiting = await liveRecord(runtime, dir, DISPATCHER_NEXT);
-  return waiting !== void 0 && ofNewerTeamrig(waiting) ? waiting : void 0;
-}
-async function takerStillComing(runtime, dir) {
-  return await liveDispatcher(runtime, dir) === void 0 && await takerOf(runtime, dir) !== void 0;
-}
-async function dropOwnWait(runtime, dir) {
-  const path = join80(dir, DISPATCHER_NEXT);
-  const text3 = await runtime.files.read(path);
-  if (text3 !== void 0 && parseDispatcher(text3)?.pid === runtime.pid) {
-    await runtime.files.remove(path);
-  }
-}
-async function dispatch(runtime, dir, runners, sample, leave) {
-  const failedStops = /* @__PURE__ */ new Set();
-  await retireOlderDispatchers(runtime, dir, failedStops);
-  if (!await holdFolder(runtime, dir) && !await awaitHandOver(runtime, dir, failedStops)) {
-    runtime.out.stdout(`a dispatcher already runs for ${dir}`);
-    return EXIT.ok;
-  }
-  await dropOwnWait(runtime, dir);
-  runtime.out.stdout(`dispatcher pid ${runtime.pid} for ${dir}`);
-  const running = /* @__PURE__ */ new Set();
-  const runningIds = /* @__PURE__ */ new Set();
-  const pending = runPendingOf(runtime, dir, runningIds);
-  const told7 = /* @__PURE__ */ new Set();
-  const sampled = sample === void 0 ? void 0 : pacedSampler(runtime, sample);
-  const adoptedFrom = /* @__PURE__ */ new Set();
-  const start3 = (step, taking) => {
-    runningIds.add(step.id);
-    const done2 = runParked(runtime, step, runners, taking).finally(() => {
-      running.delete(done2);
-      runningIds.delete(step.id);
-    });
-    running.add(done2);
-  };
-  let handedTo;
-  for (; ; ) {
-    if (handedTo === void 0) {
-      const taken2 = await adoptWaitingSteps(runtime, dir);
-      if (leave !== void 0) {
-        await leaveOldPlaces(runtime, taken2, leave);
-      }
-      for (const adopted of taken2) {
-        if (adopted.from !== void 0) {
-          adoptedFrom.add(adopted.from);
-        }
-        start3(adopted.step, adopted.arrivedAt === void 0 ? { claim: adopted.claim } : { claim: adopted.claim, arrivedAt: adopted.arrivedAt });
-      }
-      await retireAdopted(runtime, dir, adoptedFrom, failedStops);
-      await retireOlderDispatchers(runtime, dir, failedStops);
-      handedTo = await takerOf(runtime, dir);
-      if (handedTo !== void 0) {
-        await runtime.files.remove(join80(dir, DISPATCHER_RECORD));
-        runtime.out.stdout(`hands ${dir} to dispatcher pid ${handedTo.pid} of ${handedTo.script ?? ""}; ends once its ${running.size} running step(s) end`);
-      }
-    }
-    const claimed = handedTo === void 0 ? await claimAndTell(runtime, dir, told7, sampled, pending) : { steps: [], held: 0 };
-    for (const { step, claim: claim2 } of claimed.steps) {
-      runtime.out.stdout(`running parked step ${step.id}: ${step.what}`);
-      start3(step, { claim: claim2 });
-    }
-    if (claimed.steps.length === 0 && running.size === 0 && claimed.held === 0) {
-      if (handedTo === void 0) {
-        await runtime.files.remove(join80(dir, DISPATCHER_RECORD));
-      } else if (await takerStillComing(runtime, dir)) {
-        await runtime.sleep(DISPATCH_POLL_MS);
-        continue;
-      }
-      if (!await hasParked(runtime.files, parkedDirOf(dir), told7) || !await holdFolder(runtime, dir)) {
-        runtime.out.stdout(handedTo === void 0 ? "dispatcher ends: nothing parked or running" : "dispatcher ends: handed the folder over");
-        return EXIT.ok;
-      }
-      handedTo = void 0;
-      continue;
-    }
-    await runtime.sleep(DISPATCH_POLL_MS);
-  }
-}
-function runPendingOf(runtime, dir, runningIds) {
-  return async (id) => {
-    if (await readRunEnd(runtime.files, dir, id) !== void 0) {
-      return false;
-    }
-    if (runningIds.has(id)) {
-      return true;
-    }
-    const parked = await runtime.files.read(parkedPathOf(parkedDirOf(dir), id));
-    if (parked !== void 0 && parseParked(parked) !== void 0) {
-      return true;
-    }
-    const text3 = await runtime.files.read(runRecordPathOf(dir, id));
-    const record = text3 === void 0 ? void 0 : parseRunRecord(text3);
-    return record !== void 0 && runtime.sessionProcesses.alive(record.pid);
+function sessionProcessesOf(processes) {
+  return {
+    parentPid: processes.parentPid,
+    alive: (pid) => processes.alive(pid),
+    describe: (pid) => processes.describe(pid),
+    children: (pid) => processes.children(pid),
+    lineage: (pid) => processes.lineage(pid),
+    lineageLookup: (pid) => processes.lineageLookup(pid),
+    list: listedOnce(() => processes.list()),
+    end: (pid, how) => processes.end(pid, how),
+    feed: (request3) => processes.feed(request3)
   };
 }
-async function claimAndTell(runtime, dir, told7, sampled, pending) {
-  await sampled?.();
-  const claims = /* @__PURE__ */ new Map();
-  const hold2 = async (step) => {
-    const claim2 = await writeOwnClaim(runtime, dir, step);
-    if (claim2 !== void 0) {
-      claims.set(step.id, claim2);
-    }
-    return claim2;
-  };
-  const claimed = await claimParked(runtime.files, parkedDirOf(dir), pending, hold2);
-  for (const path of claimed.unreadable.filter((name) => !told7.has(name))) {
-    told7.add(path);
-    runtime.out.stdout(`left ${path}: it is no parked step`);
-  }
-  return { steps: claimed.steps.map((step) => ({ step, claim: claims.get(step.id) })), held: claimed.held };
+function onePassRuntime(runtime) {
+  return { ...runtime, memory: memoryOf(runtime.memory), sessionProcesses: sessionProcessesOf(runtime.sessionProcesses) };
 }
-var DISPATCHER_RECORD, DISPATCHER_NEXT, DISPATCHER_LOG, DISPATCH_POLL_MS, DISPATCH_SWITCH, DISPATCH_WORDS, LINE_SAMPLE_EVERY_MS, DISPATCHER_LINE, CLAIMED_SWITCH, LEFT;
-var init_queue_dispatch = __esm({
-  "plugins/teamrig/dist/cli/commands/queue-dispatch.js"() {
+var init_pass_processes = __esm({
+  "plugins/teamrig/dist/cli/pass-processes.js"() {
     "use strict";
-    init_connector_switches();
-    init_child_env();
-    init_guards();
-    init_release_version();
-    init_version3();
-    init_claims2();
-    init_detached_runs();
-    init_parked();
-    init_run_ends();
-    init_args();
-    init_host5();
-    init_runtime();
-    DISPATCHER_RECORD = "dispatcher.json";
-    DISPATCHER_NEXT = "dispatcher.next.json";
-    DISPATCHER_LOG = "dispatcher.log";
-    DISPATCH_POLL_MS = 2e3;
-    DISPATCH_SWITCH = "dispatch";
-    DISPATCH_WORDS = `queue --${DISPATCH_SWITCH}`;
-    LINE_SAMPLE_EVERY_MS = 6e4;
-    DISPATCHER_LINE = /[\\/]dist[\\/]cli[\\/]main\.js"?\s+queue\s+--dispatch\s*$/;
-    CLAIMED_SWITCH = "claimed";
-    LEFT = { kind: "left" };
   }
 });
 
@@ -88243,7 +88487,7 @@ var init_detached_sweep = __esm({
 });
 
 // plugins/teamrig/dist/tabs/need.js
-import { join as join81 } from "node:path";
+import { join as join82 } from "node:path";
 function isTabState(value) {
   return STATES2.has(value);
 }
@@ -88394,7 +88638,7 @@ var init_need = __esm({
       }
       /** The session's tab file, for a reader that stamps it without reading it. */
       pathOf(id) {
-        return join81(this.folder, `${id}.json`);
+        return join82(this.folder, `${id}.json`);
       }
     };
   }
@@ -88557,9 +88801,9 @@ var init_write_places = __esm({
 });
 
 // plugins/teamrig/dist/chat/places.js
-import { join as join82 } from "node:path";
+import { join as join83 } from "node:path";
 function chatDirOf(paths) {
-  return join82(paths.state, "chat");
+  return join83(paths.state, "chat");
 }
 function chatWritePlacesOf(paths) {
   const dir = writePlaceOf(chatDirOf(paths));
@@ -88931,9 +89175,9 @@ var init_outbox = __esm({
 });
 
 // plugins/teamrig/dist/chat/table.js
-import { join as join83 } from "node:path";
+import { join as join84 } from "node:path";
 function noticeTablePath(dir) {
-  return join83(dir, "notices.jsonl");
+  return join84(dir, "notices.jsonl");
 }
 function atOf(line) {
   const record = parseObject(line.trim());
@@ -88988,7 +89232,7 @@ var init_table = __esm({
 });
 
 // plugins/teamrig/dist/chat/service.js
-import { join as join84 } from "node:path";
+import { join as join85 } from "node:path";
 function connectorsFor(kind, notices, configured) {
   if (Object.keys(notices).length === 0) {
     return configured.length === 1 ? configured : [];
@@ -88996,7 +89240,7 @@ function connectorsFor(kind, notices, configured) {
   return (notices[kind] ?? []).filter((id) => configured.includes(id));
 }
 function outboxPath(dir) {
-  return join84(dir, "outbox.json");
+  return join85(dir, "outbox.json");
 }
 async function readOutbox(deps) {
   const text3 = await deps.files.read(outboxPath(deps.dir));
@@ -89228,7 +89472,7 @@ __export(chat_raise_exports, {
   raiseChatPage: () => raiseChatPage
 });
 import { hostname } from "node:os";
-import { join as join85 } from "node:path";
+import { join as join86 } from "node:path";
 async function callerOf2(runtime, team2, kind) {
   if (NOTICE_KIND_SPECS[kind].sender === "alerts") {
     return "alerts";
@@ -89268,7 +89512,7 @@ async function openChats(runtime, team2, scanner) {
     zone: teamZone(config, runtime),
     aliases: config.chat.aliases,
     files: runtime.files,
-    lock: fileLockOf(runtime, join85(dir, "outbox.lock"), config.lock),
+    lock: fileLockOf(runtime, join86(dir, "outbox.lock"), config.lock),
     clock: runtime.clock,
     dir,
     team: paths.team,
@@ -89316,7 +89560,7 @@ async function flushChatOutbox(runtime, team2) {
 }
 async function outboxWaits(runtime, paths) {
   try {
-    const text3 = await runtime.files.read(join85(chatDirOf(paths), "outbox.json"));
+    const text3 = await runtime.files.read(join86(chatDirOf(paths), "outbox.json"));
     if (text3 === void 0) {
       return false;
     }
@@ -89537,7 +89781,8 @@ async function hooklessReopensNow(runtime, kit2, roster, now) {
   const listed6 = await runtime.sessionProcesses.list();
   return runningReopensOf(hookless, listed6?.map(({ info }) => info), sessionProcessCheckOf(runtime));
 }
-async function runPass(runtime, kit2, config, roster, folderOf2, now) {
+async function runPass(caller, kit2, config, roster, folderOf2, now) {
+  const runtime = onePassRuntime(caller);
   try {
     const steps = await idlePassOf(runtime, kit2, config, roster, folderOf2);
     return { kind: "ran", steps, hookless: await hooklessReopensNow(runtime, kit2, roster, now) };
@@ -89682,6 +89927,7 @@ var init_hook_idle_pass = __esm({
     init_idle_pass_log();
     init_time();
     init_kit();
+    init_pass_processes();
     init_urgent_line();
     init_aged_logs();
     init_file_locks();
@@ -89817,7 +90063,7 @@ var init_tab_status_note = __esm({
 });
 
 // plugins/teamrig/dist/setup/team-create.js
-import { join as join86 } from "node:path";
+import { join as join87 } from "node:path";
 function ok2(value) {
   return { ok: true, value };
 }
@@ -89947,7 +90193,7 @@ async function pointerStep(files2, team2, project, tree) {
   const found2 = await resolveTeam(files2, {}, [project]);
   switch (found2.kind) {
     case "none":
-      return ok2({ kind: "create", path: join86(project, TEAM_POINTER), text: formatConfig({ team: team2 }) });
+      return ok2({ kind: "create", path: join87(project, TEAM_POINTER), text: formatConfig({ team: team2 }) });
     case "broken":
       return fail2(`${found2.from} ${found2.problem}; fix or remove it, then run this again`);
     case "team":
@@ -90100,7 +90346,7 @@ var init_session_start = __esm({
 });
 
 // plugins/teamrig/dist/tabs/idle-compaction.js
-import { join as join87 } from "node:path";
+import { join as join88 } from "node:path";
 function onEmptyPrompt(state) {
   return IDLE_STATES.has(state);
 }
@@ -90141,7 +90387,7 @@ var init_idle_compaction = __esm({
       folder;
       constructor(files2, paths) {
         this.files = files2;
-        this.folder = join87(paths.tabs, "idle-compactions");
+        this.folder = join88(paths.tabs, "idle-compactions");
       }
       /** Notes that a compaction of session `id` started on an empty prompt at `at`, an ISO time, while its tab showed `tab`. */
       async note(id, at2, { state, kind, text: text3, task }) {
@@ -90161,7 +90407,7 @@ var init_idle_compaction = __esm({
         return this.files.remove(this.pathOf(id));
       }
       pathOf(id) {
-        return join87(this.folder, `${id}.json`);
+        return join88(this.folder, `${id}.json`);
       }
     };
   }
@@ -91414,7 +91660,7 @@ __export(hook_wake_exports, {
   wakeCheck: () => wakeCheck,
   wakeDropped: () => wakeDropped
 });
-import { join as join88 } from "node:path";
+import { join as join89 } from "node:path";
 function answer3(runtime, value) {
   runtime.out.stdout(JSON.stringify(value));
   return EXIT.ok;
@@ -91601,7 +91847,7 @@ async function tabRateLimitsOf(runtime, scope) {
   if (!isHostSessionId(tab)) {
     return null;
   }
-  const text3 = await runtime.files.read(join88(snapshotDirOf(config.budget, kit2.paths), `${tab}.json`));
+  const text3 = await runtime.files.read(join89(snapshotDirOf(config.budget, kit2.paths), `${tab}.json`));
   return (text3 === void 0 ? void 0 : parseSnapshot(text3))?.rateLimits ?? null;
 }
 async function decide(runtime, scope, store, parked, login) {
@@ -92317,9 +92563,9 @@ var init_launcher_survey = __esm({
 });
 
 // plugins/teamrig/dist/restore/launcher-refresh.js
-import { join as join89 } from "node:path";
+import { join as join90 } from "node:path";
 function launcherRecordPath(kitHome) {
-  return join89(kitHome, "bin", "launchers.json");
+  return join90(kitHome, "bin", "launchers.json");
 }
 function recordOf9(text3) {
   const record = text3 === void 0 ? void 0 : parseObject(text3.trim());
@@ -92519,6 +92765,471 @@ var init_launcher_record_check = __esm({
   }
 });
 
+// plugins/teamrig/dist/open/runaway-census.js
+function ageOf({ ageMs, startedMs }, nowMs) {
+  return ageMs ?? (startedMs === void 0 ? void 0 : nowMs - startedMs);
+}
+function isHot(entry, nowMs, cpuLimitMs) {
+  const ageMs = ageOf(entry, nowMs);
+  return entry.cpuMs !== void 0 && ageMs !== void 0 && entry.cpuMs >= cpuLimitMs && entry.cpuMs >= ageMs * RUNAWAY_CORE_SHARE;
+}
+function placeOf2(line, isSessionProcess2) {
+  const aiCli = line.findIndex((info) => isSessionProcess2(info));
+  if (aiCli > 0) {
+    return { reach: "ai-cli", own: line.slice(0, aiCli) };
+  }
+  const own = line.filter((info) => info.pid !== ADOPTER_PID);
+  const top = own.at(-1);
+  if (top !== void 0 && isShell(top.name)) {
+    return { reach: "orphaned-shell", own };
+  }
+  return own.length === 1 ? { reach: "starter-gone", own } : void 0;
+}
+function launchAbove(above) {
+  for (const { name, commandLine: commandLine3 } of above) {
+    const launch3 = launchOf2(name, commandLine3);
+    if (launch3 !== void 0) {
+      return launch3;
+    }
+  }
+  return void 0;
+}
+function runawayCensus({ listed: listed6, nowMs, cpuLimitMs, isSessionProcess: isSessionProcess2, steps }) {
+  const byPid = new Map(listed6.map((entry) => [entry.info.pid, entry]));
+  const stepPids = new Set(steps.map((step) => step.pid));
+  const aiClis = listed6.filter((entry) => isSessionProcess2(entry.info));
+  const spared = new Set(aiClis.flatMap((entry) => lineageOf(entry.info.pid, listed6).map((info) => info.pid)));
+  const runaways = /* @__PURE__ */ new Map();
+  for (const entry of listed6) {
+    const { info } = entry;
+    if (info.pid === IDLE_PID || !isHot(entry, nowMs, cpuLimitMs) || spared.has(info.pid) || launchOf2(info.name, info.commandLine) !== void 0) {
+      continue;
+    }
+    const line = lineageOf(info.pid, listed6);
+    const place = line.some(({ pid }) => stepPids.has(pid)) ? void 0 : placeOf2(line, isSessionProcess2);
+    if (place === void 0) {
+      continue;
+    }
+    const own = place.own.filter(({ pid }) => !spared.has(pid));
+    const rootInfo = own.findLast(({ name }) => isShell(name)) ?? own.at(-1);
+    const root = rootInfo === void 0 ? void 0 : byPid.get(rootInfo.pid);
+    if (root === void 0) {
+      continue;
+    }
+    const known = runaways.get(root.info.pid);
+    if (known !== void 0) {
+      runaways.set(root.info.pid, { ...known, hot: [...known.hot, entry] });
+      continue;
+    }
+    const rootAgeMs = ageOf(root, nowMs);
+    const maybeStep = steps.some(({ sinceMs }) => rootAgeMs === void 0 || nowMs - rootAgeMs >= sinceMs);
+    const launch3 = place.reach === "ai-cli" ? launchAbove(line.slice(place.own.length + 1)) : void 0;
+    runaways.set(root.info.pid, {
+      root,
+      hot: [entry],
+      reach: place.reach,
+      aiCliPid: place.reach === "ai-cli" ? line[place.own.length]?.pid : void 0,
+      launch: launch3,
+      endable: launch3 !== void 0 || place.reach === "orphaned-shell" && !maybeStep
+    });
+  }
+  return [...runaways.values()];
+}
+var RUNAWAY_CORE_SHARE, ADOPTER_PID, IDLE_PID;
+var init_runaway_census = __esm({
+  "plugins/teamrig/dist/open/runaway-census.js"() {
+    "use strict";
+    init_launchers();
+    init_launcher_census();
+    init_session_processes();
+    RUNAWAY_CORE_SHARE = 0.25;
+    ADOPTER_PID = 1;
+    IDLE_PID = 0;
+  }
+});
+
+// plugins/teamrig/dist/delivery/follow-waits.js
+import { join as join91 } from "node:path";
+function isTime5(value) {
+  return typeof value === "string" && !Number.isNaN(Date.parse(value));
+}
+function isWaitingOn2(value) {
+  return value === void 0 || isRecord(value) && typeof value["text"] === "string" && isTime5(value["since"]);
+}
+function isFollowWaiter(value) {
+  return isRecord(value) && typeof value["id"] === "string" && typeof value["pid"] === "number" && typeof value["session"] === "string" && typeof value["purpose"] === "string" && isTime5(value["arrivedAt"]) && isStringArray(value["follows"]) && isWaitingOn2(value["waitingOn"]);
+}
+function parseWaiter2(text3) {
+  if (text3 === void 0) {
+    return void 0;
+  }
+  try {
+    const value = JSON.parse(text3);
+    return isFollowWaiter(value) ? value : void 0;
+  } catch {
+    return void 0;
+  }
+}
+async function waitForFollows(waits, ports, request3, hooks2) {
+  let readiness = await hooks2.look();
+  if (readiness.kind !== "wait") {
+    return readiness.kind === "go" ? { kind: "go" } : { kind: "refused", reason: readiness.reason };
+  }
+  const { clock, sleep: sleep3 } = ports;
+  const start3 = clock.now();
+  const waiter = await waits.join(request3);
+  let told7;
+  let alerted = false;
+  try {
+    for (; ; ) {
+      if (readiness.kind === "go") {
+        return await waits.leave(waiter.id) ? { kind: "go" } : { kind: "withdrawn" };
+      }
+      if (readiness.kind === "refuse") {
+        return { kind: "refused", reason: readiness.reason };
+      }
+      if (readiness.reason !== told7) {
+        told7 = readiness.reason;
+        hooks2.onWait({ cause: "after", text: readiness.reason });
+        if (!await waits.tell(waiter, readiness.reason)) {
+          return { kind: "withdrawn" };
+        }
+      }
+      const waited = clock.now() - start3;
+      if (!alerted && waited >= request3.alertAfterMs) {
+        alerted = true;
+        await hooks2.alert(readiness.reason, waited);
+      }
+      await sleep3(request3.pollMs);
+      hooks2.stop?.throwIfAborted();
+      if (!await waits.holds(waiter.id)) {
+        return { kind: "withdrawn" };
+      }
+      readiness = await hooks2.look();
+    }
+  } finally {
+    await waits.leave(waiter.id);
+  }
+}
+var RECORD_NAME, FollowWaits;
+var init_follow_waits = __esm({
+  "plugins/teamrig/dist/delivery/follow-waits.js"() {
+    "use strict";
+    init_guards();
+    RECORD_NAME = /^[A-Za-z0-9-]+\.json$/;
+    FollowWaits = class {
+      dir;
+      ports;
+      constructor(lockPath, ports) {
+        this.dir = `${lockPath}.after`;
+        this.ports = ports;
+      }
+      pathOf(id) {
+        return join91(this.dir, `${id}.json`);
+      }
+      /** Records this process's step as waiting on `follows`. */
+      async join(step) {
+        const waiter = { id: this.ports.newId(), pid: this.ports.pid, ...step };
+        await this.ports.files.makeFolder(this.dir);
+        await this.ports.files.write(this.pathOf(waiter.id), JSON.stringify(waiter));
+        return waiter;
+      }
+      /** Says in its record what the step waits on now; false when the record is gone (withdrawn), which it does not write back. */
+      async tell(waiter, text3) {
+        if (!await this.holds(waiter.id)) {
+          return false;
+        }
+        const waitingOn = { text: text3, since: new Date(this.ports.clock.now()).toISOString() };
+        await this.ports.files.write(this.pathOf(waiter.id), JSON.stringify({ ...waiter, waitingOn }));
+        return true;
+      }
+      /** Whether the step's record is still there: false once it was withdrawn. */
+      async holds(id) {
+        return await this.ports.files.read(this.pathOf(id)) !== void 0;
+      }
+      /** Removes the step's record; false when it was already gone, as a withdrawn step's is. */
+      async leave(id) {
+        return this.ports.files.remove(this.pathOf(id));
+      }
+      /** The live waiting steps, first queued first; a record whose process is gone, or unreadable, is left out. */
+      async list() {
+        const names2 = (await this.ports.files.list(this.dir)).filter((name) => RECORD_NAME.test(name));
+        const waiters = [];
+        for (const name of names2) {
+          const waiter = parseWaiter2(await this.ports.files.read(join91(this.dir, name)));
+          if (waiter !== void 0 && this.ports.alive(waiter.pid)) {
+            waiters.push(waiter);
+          }
+        }
+        return waiters.sort((a, b) => Date.parse(a.arrivedAt) - Date.parse(b.arrivedAt));
+      }
+      /** Withdraws the waiting steps of `session` that `chosen` picks: removes each record, so it stops at its next look. Those removed. */
+      async withdraw(session, chosen) {
+        const done2 = [];
+        for (const waiter of await this.list()) {
+          if (waiter.session === session && chosen(waiter) && await this.leave(waiter.id)) {
+            done2.push(waiter);
+          }
+        }
+        return done2;
+      }
+    };
+  }
+});
+
+// plugins/teamrig/dist/cli/delivery-ports.js
+function logLineOf(runtime, zone) {
+  return (text3) => runtime.out.stdout(`${zone.second(new Date(runtime.clock.now()))} ${text3}`);
+}
+function hostLockOf3(runtime, path, queue2, headroom, admission, zone, requests) {
+  const tabs = new TabHolds(tabHoldsDir(path), runtime);
+  const memory = new MemoryGate(runtime.memory, runtime.sleep, { floorMb: queue2.memoryFloorMb, heavyReserveMb: queue2.heavyReserveMb, commitMaxPct: headroom.commitMaxPct }, () => tabs.live());
+  const cpu = new CpuGate(runtime.cpu, runtime.sleep, queue2);
+  return lockAt(runtime, path, queue2.lockTtlMinutes * MINUTE_MS8, zone, {
+    memory,
+    cpu,
+    admission,
+    ...requests === void 0 ? {} : { requests },
+    ...runtime.ticketReads === void 0 ? {} : { ticketReads: runtime.ticketReads }
+  });
+}
+function admissionRulesOf(queue2, focus) {
+  return {
+    mode: queue2.admission,
+    agingMinutes: queue2.agingMinutes,
+    memoryPassMinutes: queue2.memoryPassMinutes,
+    perSessionRunning: queue2.perSessionRunning,
+    maxHeavyParallel: queue2.maxHeavyParallel,
+    maxSmallParallel: queue2.maxSmallParallel,
+    defaultClass: focus.defaultClass
+  };
+}
+function teamAdmissionOf(config, reload) {
+  let last = admissionRulesOf(config.delivery.queue, config.priorities);
+  return {
+    async rules() {
+      const read7 = await reload();
+      if (read7 !== void 0) {
+        last = admissionRulesOf(read7.delivery.queue, read7.priorities);
+      }
+      return last;
+    }
+  };
+}
+function freezesLockOf(runtime, path, zone) {
+  return lockAt(runtime, path, FREEZES_LOCK_TTL_MS, zone, {});
+}
+function pipelineFreezesLockOf(runtime, path, zone) {
+  return lockAt(runtime, path, PIPELINE_FREEZES_LOCK_TTL_MS, zone, {});
+}
+function followWaitsOf(runtime, lockPath) {
+  return new FollowWaits(lockPath, {
+    files: runtime.files,
+    clock: runtime.clock,
+    pid: runtime.pid,
+    alive: (pid) => runtime.sessionProcesses.alive(pid),
+    newId: () => runtime.newId()
+  });
+}
+function lockAt(runtime, path, ttlMs, zone, gates) {
+  return new HostLock(path, ttlMs, {
+    files: runtime.files,
+    clock: runtime.clock,
+    sleep: runtime.sleep,
+    pid: runtime.pid,
+    alive: (pid) => runtime.sessionProcesses.alive(pid),
+    newId: () => runtime.newId(),
+    zone,
+    ...gates
+  });
+}
+function nextResetFrom(runtime, budget2, snapshotDir) {
+  return async (nowMs) => {
+    const fromStatus = weekUseAt(await readFolderWeek(runtime.files, snapshotDir, nowMs), nowMs)?.resetsAt;
+    const at2 = resolveReset(nowMs, fromStatus, budget2.reset);
+    if (at2 === void 0) {
+      return void 0;
+    }
+    return { at: at2, source: at2 === fromStatus ? "status line" : "budget.reset config" };
+  };
+}
+var MINUTE_MS8;
+var init_delivery_ports = __esm({
+  "plugins/teamrig/dist/cli/delivery-ports.js"() {
+    "use strict";
+    init_pace();
+    init_snapshot2();
+    init_week_summary();
+    init_cpu();
+    init_follow_waits();
+    init_freeze_store();
+    init_host_lock();
+    init_memory_gate();
+    init_pipeline_freezes();
+    init_tab_holds();
+    MINUTE_MS8 = 6e4;
+  }
+});
+
+// plugins/teamrig/dist/cli/line-admission.js
+async function lineConfigOf(runtime, kit2) {
+  const own = await reloadTeamConfig(runtime, kit2);
+  if (own.status !== "loaded") {
+    return void 0;
+  }
+  const above = await teamsAboveOf(runtime, { kit: kit2, config: own.config });
+  if (above === void 0) {
+    return void 0;
+  }
+  const root = above.at(-1);
+  if (root === void 0) {
+    return own.config;
+  }
+  const sharesRootLock = hostLockOf(own.config.delivery.queue, kit2.paths) === hostLockOf(root.config.delivery.queue, root.kit.paths);
+  return sharesRootLock ? root.config : own.config;
+}
+function lineAdmissionOf(runtime, kit2, config) {
+  return teamAdmissionOf(config, () => lineConfigOf(runtime, kit2));
+}
+var init_line_admission = __esm({
+  "plugins/teamrig/dist/cli/line-admission.js"() {
+    "use strict";
+    init_places();
+    init_delivery_ports();
+    init_kit();
+    init_root_team();
+  }
+});
+
+// plugins/teamrig/dist/cli/runaway-reading.js
+async function runningSteps(runtime, { teams, leftOut }) {
+  const unread2 = [...leftOut].filter(([, load2]) => load2.status !== "missing").map(([team2]) => team2);
+  if (unread2.length > 0) {
+    return { kind: "failed", why: `the config of ${unread2.join(", ")} cannot be read, so its queued steps cannot be told from a runaway` };
+  }
+  const locks = /* @__PURE__ */ new Map();
+  for (const team2 of teams.values()) {
+    const path = hostLockOf(team2.config.delivery.queue, team2.kit.paths);
+    locks.set(path, locks.get(path) ?? team2);
+  }
+  const steps = [];
+  for (const [path, { kit: kit2, config }] of locks) {
+    const lock = hostLockOf3(runtime, path, config.delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit2, config), teamZone(config, runtime));
+    const state = await lock.state();
+    if (state.kind === "unknown") {
+      return { kind: "failed", why: `the host lock ${path} cannot be read, so its queued step cannot be told from a runaway` };
+    }
+    const held3 = state.kind === "held" ? [state.info] : [];
+    const running = [...held3, ...await lock.shares(), ...await lock.asideShares()];
+    steps.push(...running.map(({ pid, acquiredAt }) => ({ pid, sinceMs: Date.parse(acquiredAt) })));
+  }
+  return { kind: "read", steps };
+}
+async function readRunaways(runtime, tree, cpuMinutes) {
+  const running = await runningSteps(runtime, tree);
+  if (running.kind === "failed") {
+    return running;
+  }
+  const listed6 = await runtime.sessionProcesses.list();
+  if (listed6 === void 0) {
+    return { kind: "failed", why: "the host's processes could not be listed" };
+  }
+  const runaways = runawayCensus({
+    listed: listed6,
+    nowMs: runtime.clock.now(),
+    cpuLimitMs: cpuMinutes * MINUTE_MS9,
+    isSessionProcess: sessionProcessCheckOf(runtime),
+    steps: running.steps
+  });
+  const own = new Set(lineageOf(runtime.pid, listed6).map(({ pid }) => pid));
+  return { kind: "read", runaways: runaways.filter(({ root }) => !own.has(root.info.pid)), listed: listed6 };
+}
+function runawayOwner({ reach, launch: launch3 }) {
+  if (launch3 !== void 0) {
+    return ownerOfLaunch(launch3);
+  }
+  return reach === "ai-cli" ? void 0 : { kind: "none" };
+}
+function leftBecause({ endable, reach }) {
+  if (endable) {
+    return void 0;
+  }
+  switch (reach) {
+    case "ai-cli":
+      return "no teamrig launcher runs its AI CLI, so it is no session's";
+    case "orphaned-shell":
+      return "a queued step that runs now may have started it";
+    case "starter-gone":
+      return "no AI CLI or shell is known to have started it";
+  }
+}
+function reachText({ reach, aiCliPid }) {
+  switch (reach) {
+    case "ai-cli":
+      return `under the AI CLI at pid ${aiCliPid ?? "?"}`;
+    case "orphaned-shell":
+      return "under a shell whose starter is gone";
+    case "starter-gone":
+      return "its starter is gone";
+  }
+}
+function runawayText(runaway) {
+  const hot = runaway.hot.map(({ info, cpuMs }) => `pid ${info.pid} ${info.name} used ${Math.round((cpuMs ?? 0) / MINUTE_MS9)} min of CPU`);
+  const owner = runawayOwner(runaway);
+  return `pid ${runaway.root.info.pid} ${runaway.root.info.name} ${owner === void 0 ? "(no session)" : ownerText(owner)}, ${reachText(runaway)}: ${hot.join(", ")}`;
+}
+var MINUTE_MS9;
+var init_runaway_reading = __esm({
+  "plugins/teamrig/dist/cli/runaway-reading.js"() {
+    "use strict";
+    init_places();
+    init_session_processes();
+    init_runaway_census();
+    init_cleanup_census();
+    init_delivery_ports();
+    init_host5();
+    init_kit();
+    init_line_admission();
+    MINUTE_MS9 = 6e4;
+  }
+});
+
+// plugins/teamrig/dist/cli/runaway-check.js
+function adviceText(runaway, lead) {
+  const left = leftBecause(runaway);
+  const owner = runawayOwner(runaway);
+  if (left === void 0 && owner !== void 0 && !inScope2(owner, lead)) {
+    const who2 = owner.kind === "session" ? "that session or its team's lead" : "the root team's lead";
+    return `it is not yours to end: ${who2} ends it with ${KIT_NAME} cleanup runaway --yes`;
+  }
+  return left === void 0 ? `${KIT_NAME} cleanup runaway lists it, and --yes ends it` : `${KIT_NAME} cleanup runaway leaves it alone, as ${left}, so look at it yourself`;
+}
+async function runawayWarnings(runtime, tree, cpuMinutes, lead) {
+  if (cpuMinutes === 0) {
+    return [];
+  }
+  const reading = await readRunaways(runtime, tree, cpuMinutes);
+  if (reading.kind === "failed") {
+    return [];
+  }
+  return reading.runaways.map((runaway) => {
+    const { info, startedMs } = runaway.root;
+    return {
+      key: `runaway ${info.pid}${startedMs === void 0 ? "" : ` ${startedMs}`}`,
+      source: "the runaway check [register.check.runawayCpuMinutes]",
+      text: `RUNAWAY ${runawayText(runaway)}; ${adviceText(runaway, lead)}`
+    };
+  });
+}
+var init_runaway_check = __esm({
+  "plugins/teamrig/dist/cli/runaway-check.js"() {
+    "use strict";
+    init_home();
+    init_cleanup_census();
+    init_runaway_reading();
+  }
+});
+
 // plugins/teamrig/dist/doctor/settings-env.js
 function sessionSettingsFiles({ paths, userHome }, project) {
   return [.../* @__PURE__ */ new Set([paths.userSettings(userHome), ...paths.folderSettings(project).map((file2) => file2.path)])];
@@ -92596,7 +93307,7 @@ var init_secret_guard_off_check = __esm({
 });
 
 // plugins/teamrig/dist/kit/hook-launcher.js
-import { join as join90 } from "node:path";
+import { join as join92 } from "node:path";
 import { ENTRY_FLAG, EVENT_FLAG as EVENT_FLAG2, LAUNCHER_ENTRIES } from "../kit/launcher.js";
 function hookLauncher(kitHome) {
   return {
@@ -92618,7 +93329,7 @@ async function hookLauncherProblem(files2, kitHome) {
     return `teamrig ${current.version} in the kit home differs from its integrity list: ${start3}`;
   }
   const path = cliLauncherPath(kitHome);
-  const shipped = await files2.read(join90(folder, KIT_LAUNCHER_FILE));
+  const shipped = await files2.read(join92(folder, KIT_LAUNCHER_FILE));
   const written3 = await files2.read(path);
   if (written3 === void 0 || written3 !== shipped) {
     return `the kit launcher ${path} is ${written3 === void 0 ? "missing" : `not the one teamrig ${current.version} ships`}: ${start3}`;
@@ -92669,7 +93380,7 @@ async function launcherSettled(files2, kitHome) {
   if (current === void 0) {
     return { kind: "missing", why: `no teamrig version is current in the kit home ${kitHome}` };
   }
-  const shipped = await files2.read(join90(kitVersionFolder(kitHome, current.version), KIT_LAUNCHER_FILE));
+  const shipped = await files2.read(join92(kitVersionFolder(kitHome, current.version), KIT_LAUNCHER_FILE));
   const path = cliLauncherPath(kitHome);
   return shipped !== void 0 && await files2.read(path) === shipped ? { kind: "unchanged", path, version: current.version } : void 0;
 }
@@ -92683,7 +93394,7 @@ async function launcherSynced(files2, kitHome) {
   if (check4.kind !== "intact") {
     return { kind: "missing", why: `teamrig ${current.version} in the kit home differs from its integrity list` };
   }
-  const shipped = await files2.read(join90(folder, KIT_LAUNCHER_FILE));
+  const shipped = await files2.read(join92(folder, KIT_LAUNCHER_FILE));
   if (shipped === void 0) {
     return { kind: "missing", why: `teamrig ${current.version} in the kit home ships no ${KIT_LAUNCHER_FILE}` };
   }
@@ -92705,7 +93416,7 @@ var init_hook_launcher = __esm({
 });
 
 // plugins/teamrig/dist/cli/user-settings.js
-import { join as join91 } from "node:path";
+import { join as join93 } from "node:path";
 function settingsTargetOf(runtime) {
   return settingsTargetFor(runtime, pathsOf(runtime));
 }
@@ -92713,8 +93424,8 @@ function settingsTargetFor(runtime, paths) {
   const kitHome = resolveKitHome(runtime.env, runtime.userHome);
   return {
     settingsPath: paths.userSettings(runtime.userHome),
-    backupsDir: join91(kitHome, "backups"),
-    allowRecordPath: join91(kitHome, "synced-allow-rules.json")
+    backupsDir: join93(kitHome, "backups"),
+    allowRecordPath: join93(kitHome, "synced-allow-rules.json")
   };
 }
 async function readUserSettings(runtime, path) {
@@ -92789,7 +93500,7 @@ __export(setup_hooks_exports, {
   hooksSetupLines: () => hooksSetupLines,
   planHooksSetup: () => planHooksSetup
 });
-import { join as join92, posix as posix38, win32 as win3242 } from "node:path";
+import { join as join94, posix as posix38, win32 as win3242 } from "node:path";
 async function hooks(args, runtime) {
   noPositionals(args);
   const port = userHooksOf(runtime, requiredFlag(args.flags, "host"));
@@ -92966,7 +93677,7 @@ async function configWritten(runtime, plan2, host, write2) {
     await runtime.files.write(plan2.file, plan2.text);
     return `WROTE ${plan2.file}: sets ${plan2.setting}`;
   }
-  const backupsDir = join92(resolveKitHome(runtime.env, runtime.userHome), "backups");
+  const backupsDir = join94(resolveKitHome(runtime.env, runtime.userHome), "backups");
   const backup2 = await writeTextWithBackup(runtime.files, { configPath: plan2.file, backupsDir, backupName: `${host}-${plan2.backupLabel}` }, plan2.text, runtime.clock, CONFIG_BACKUP_EXTENSION);
   return `WROTE ${plan2.file}: sets ${plan2.setting}; the old file is at ${backup2}`;
 }
@@ -92975,7 +93686,7 @@ async function written(runtime, target, existed, host, file2) {
     await runtime.files.write(target, formatConfig(file2));
     return void 0;
   }
-  const backupsDir = join92(resolveKitHome(runtime.env, runtime.userHome), "backups");
+  const backupsDir = join94(resolveKitHome(runtime.env, runtime.userHome), "backups");
   return writeConfigWithBackup(runtime.files, { configPath: target, backupsDir, backupName: `${host}-hooks` }, file2, runtime.clock);
 }
 var PLUGIN_HOOKS2, CONFIG_BACKUP_EXTENSION, MAIN_CONFIG_LABEL;
@@ -93099,7 +93810,7 @@ var init_hook_drift_check = __esm({
 });
 
 // plugins/teamrig/dist/git-hooks/hook-lines.js
-import { basename as basename18, dirname as dirname21, join as join93 } from "node:path";
+import { basename as basename18, dirname as dirname21, join as join95 } from "node:path";
 function callsHookLine(script3, hookLine) {
   const call = new RegExp(`(?:\\b${KIT_NAME}|cli/main\\.ts)\\s+${hookLine.command}\\s+${hookLine.sub}\\b`);
   return script3.split("\n").some((line) => !line.trimStart().startsWith("#") && call.test(line));
@@ -93111,7 +93822,7 @@ function hookScriptsDir(hooksDir) {
 async function missingHookLines(files2, scriptsDir, hookLines) {
   const missing2 = [];
   for (const hookLine of hookLines) {
-    if (!callsHookLine(await files2.read(join93(scriptsDir, hookLine.hook)) ?? "", hookLine)) {
+    if (!callsHookLine(await files2.read(join95(scriptsDir, hookLine.hook)) ?? "", hookLine)) {
       missing2.push(hookLine);
     }
   }
@@ -93224,7 +93935,7 @@ var init_branch_delete = __esm({
 });
 
 // plugins/teamrig/dist/worktree/prune.js
-import { dirname as dirname23, join as join94 } from "node:path";
+import { dirname as dirname23, join as join96 } from "node:path";
 function ownHistory(tip, offBase) {
   const own = [];
   const forks = /* @__PURE__ */ new Set();
@@ -93358,7 +94069,7 @@ function planPrune(git, request3) {
     } else if (request3.branchArchive === void 0) {
       kept2.push({ name, why: "no-archive" });
     } else {
-      deletions.push({ name, base, bundle: join94(request3.branchArchive, bundleName(name, tip)) });
+      deletions.push({ name, base, bundle: join96(request3.branchArchive, bundleName(name, tip)) });
     }
   }
   return { kind: "ready", plan: { mainDir: request3.mainDir, base, deletions, kept: kept2 } };
@@ -93426,7 +94137,7 @@ function remoteOutcome(judgement, pulls, request3) {
   if (request3.branchArchive === void 0) {
     return "no-archive";
   }
-  return { name, tip, why, bundle: join94(request3.branchArchive, bundleName(`${request3.remote}-${name}`, tip)) };
+  return { name, tip, why, bundle: join96(request3.branchArchive, bundleName(`${request3.remote}-${name}`, tip)) };
 }
 async function planRemotePrune(git, request3) {
   const found2 = baseOf4(git, request3.mainDir, request3.base);
@@ -94568,7 +95279,7 @@ function parseSyncState(text3) {
     return void 0;
   }
   const { startedAt: startedAt2, finishedAt, failing } = record;
-  if (!isTime5(startedAt2) || !(finishedAt === void 0 || isTime5(finishedAt)) || !Array.isArray(failing)) {
+  if (!isTime6(startedAt2) || !(finishedAt === void 0 || isTime6(finishedAt)) || !Array.isArray(failing)) {
     return void 0;
   }
   const repos = failing.filter((repo) => typeof repo === "string");
@@ -94711,7 +95422,7 @@ function parseWakes(value) {
     return void 0;
   }
   const entries = Object.entries(value);
-  const wakes2 = new Map(entries.flatMap(([key, at2]) => isTime5(at2) ? [[key, at2]] : []));
+  const wakes2 = new Map(entries.flatMap(([key, at2]) => isTime6(at2) ? [[key, at2]] : []));
   return wakes2.size === entries.length ? wakes2 : void 0;
 }
 function isOneOf2(list5, value) {
@@ -94751,7 +95462,7 @@ function watchRecord(watch2) {
 function mentionRecord(watch2) {
   return { cursor: watch2.cursor, seen: Object.fromEntries([...watch2.seen].map(([key, mark]) => [key, { logins: [...mark.logins], updatedAt: mark.updatedAt }])) };
 }
-function isTime5(value) {
+function isTime6(value) {
   return typeof value === "number" && Number.isFinite(value);
 }
 function finishState(state, now, run3, mentionWakes) {
@@ -95519,14 +96230,14 @@ var init_hire_cost = __esm({
 });
 
 // plugins/teamrig/dist/cli/task-files.js
-import { join as join95 } from "node:path";
+import { join as join97 } from "node:path";
 async function taskFilesLine(runtime, kitHome, team2, id) {
   const folder = taskFolder(kitHome, team2, id);
   const names2 = (await runtime.files.list(folder)).sort();
   if (names2.length === 0) {
     return `files in ${folder}: none yet`;
   }
-  const shown8 = await Promise.all(names2.slice(0, FILES_LINE_MAX_NAMES).map(async (name) => await runtime.probe.kind(join95(folder, name)) === "folder" ? `${name}/` : name));
+  const shown8 = await Promise.all(names2.slice(0, FILES_LINE_MAX_NAMES).map(async (name) => await runtime.probe.kind(join97(folder, name)) === "folder" ? `${name}/` : name));
   const more = names2.length - shown8.length;
   return `files in ${folder}: ${shown8.join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
 }
@@ -95807,11 +96518,11 @@ __export(config_exports, {
   teamSettingRows: () => teamSettingRows,
   validate: () => validate
 });
-import { extname as extname2, join as join96 } from "node:path";
+import { extname as extname2, join as join98 } from "node:path";
 import { isDeepStrictEqual as isDeepStrictEqual4 } from "node:util";
 function configSchemaPathOf(script3) {
   const root = clientRootOf(script3);
-  return extname2(script3) === ".ts" ? join96(root, "plugins", "teamrig", "config.schema.json") : join96(root, "config.schema.json");
+  return extname2(script3) === ".ts" ? join98(root, "plugins", "teamrig", "config.schema.json") : join98(root, "config.schema.json");
 }
 async function get(args, runtime) {
   const [key, extra2] = args.positionals;
@@ -96141,7 +96852,7 @@ var init_config2 = __esm({
 });
 
 // plugins/teamrig/dist/doctor/context-files.js
-import { dirname as dirname24, join as join97 } from "node:path";
+import { dirname as dirname24, join as join99 } from "node:path";
 function foldersUp(project) {
   const folders = [project];
   for (let parent = dirname24(project); parent !== folders.at(-1); parent = dirname24(parent)) {
@@ -96154,7 +96865,7 @@ function instructionPaths(paths, userHome, project) {
   return [.../* @__PURE__ */ new Set([paths.userInstructions(userHome), ...nearby])];
 }
 function skillFolders(paths, teamSkills, project) {
-  return [.../* @__PURE__ */ new Set([join97(teamSkills), ...paths === void 0 ? [] : [paths.projectSkills(project)]])];
+  return [.../* @__PURE__ */ new Set([join99(teamSkills), ...paths === void 0 ? [] : [paths.projectSkills(project)]])];
 }
 async function measure2(files2, path) {
   const text3 = await files2.read(path);
@@ -96355,27 +97066,27 @@ var init_session_lists = __esm({
 });
 
 // plugins/teamrig/dist/doctor/shell-history.js
-import { join as join98 } from "node:path";
+import { join as join100 } from "node:path";
 function envPath(env, name) {
   const value = env[name]?.trim();
   return value === void 0 || value === "" ? void 0 : value;
 }
 function psReadLineHistory({ env, userHome, platform }) {
   if (platform === "win32") {
-    const appData = envPath(env, "APPDATA") ?? join98(userHome, "AppData", "Roaming");
-    return join98(appData, "Microsoft", "Windows", "PowerShell", "PSReadLine", HISTORY_FILE);
+    const appData = envPath(env, "APPDATA") ?? join100(userHome, "AppData", "Roaming");
+    return join100(appData, "Microsoft", "Windows", "PowerShell", "PSReadLine", HISTORY_FILE);
   }
-  const data = envPath(env, "XDG_DATA_HOME") ?? join98(userHome, ".local", "share");
-  return join98(data, "powershell", "PSReadLine", HISTORY_FILE);
+  const data = envPath(env, "XDG_DATA_HOME") ?? join100(userHome, ".local", "share");
+  return join100(data, "powershell", "PSReadLine", HISTORY_FILE);
 }
 function powerShellProfiles({ env, userHome, platform }) {
   if (platform !== "win32") {
-    const config = envPath(env, "XDG_CONFIG_HOME") ?? join98(userHome, ".config");
-    return PROFILE_FILES.map((file2) => join98(config, "powershell", file2));
+    const config = envPath(env, "XDG_CONFIG_HOME") ?? join100(userHome, ".config");
+    return PROFILE_FILES.map((file2) => join100(config, "powershell", file2));
   }
   const oneDrives = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"].flatMap((name) => envPath(env, name) ?? []);
-  const documents = [...new Set([userHome, ...oneDrives, join98(userHome, "OneDrive")].map((folder) => join98(folder, "Documents")))];
-  return documents.flatMap((folder) => PROFILE_FOLDERS.flatMap((shell4) => PROFILE_FILES.map((file2) => join98(folder, shell4, file2))));
+  const documents = [...new Set([userHome, ...oneDrives, join100(userHome, "OneDrive")].map((folder) => join100(folder, "Documents")))];
+  return documents.flatMap((folder) => PROFILE_FOLDERS.flatMap((shell4) => PROFILE_FILES.map((file2) => join100(folder, shell4, file2))));
 }
 function setsHistoryGate(profile) {
   const code2 = profile.replace(/\0/g, "").replace(/<#[\s\S]*?#>/g, "").split(/\r?\n/).filter((line) => !line.trimStart().startsWith("#")).join("\n");
@@ -96875,21 +97586,21 @@ var init_archive = __esm({
 });
 
 // plugins/teamrig/dist/ui/install.js
-import { join as join99 } from "node:path";
+import { join as join101 } from "node:path";
 function uiFolder(home, version, pin) {
-  return join99(home, "ui", `${version}-${pin.toLowerCase()}`);
+  return join101(home, "ui", `${version}-${pin.toLowerCase()}`);
 }
 function stagingFolder(home, nonce) {
-  return join99(home, "ui", `.staging-${nonce}`);
+  return join101(home, "ui", `.staging-${nonce}`);
 }
 function pathIn(folder, path) {
-  return join99(folder, ...path.split("/"));
+  return join101(folder, ...path.split("/"));
 }
 async function filesUnder(files2, folder, prefix = "") {
   const found2 = [];
   for (const name of await files2.list(folder)) {
     const path = prefix === "" ? name : `${prefix}/${name}`;
-    const full = join99(folder, name);
+    const full = join101(folder, name);
     if (await files2.size(full) === void 0)
       found2.push(...await filesUnder(files2, full, path));
     else
@@ -96898,7 +97609,7 @@ async function filesUnder(files2, folder, prefix = "") {
   return found2;
 }
 async function installedEntry(files2, folder, pin) {
-  const mark = await files2.read(join99(folder, INSTALLED_MARK));
+  const mark = await files2.read(join101(folder, INSTALLED_MARK));
   if (mark === void 0) {
     return (await files2.list(folder)).length === 0 ? { state: "none" } : { state: "changed", reason: `its mark ${INSTALLED_MARK} is missing` };
   }
@@ -96927,7 +97638,7 @@ async function installArchive(files2, folder, staging, archive, source) {
       written3.push(path);
       await files2.write(path, file2.text);
     }
-    const mark = join99(staging, INSTALLED_MARK);
+    const mark = join101(staging, INSTALLED_MARK);
     written3.push(mark);
     await files2.write(mark, source);
     await files2.move(staging, folder);
@@ -97068,13 +97779,13 @@ var init_settings_hooks = __esm({
 });
 
 // plugins/teamrig/dist/rules/places.js
-import { extname as extname3, isAbsolute as isAbsolute11, join as join100, resolve as resolve11 } from "node:path";
+import { extname as extname3, isAbsolute as isAbsolute11, join as join102, resolve as resolve11 } from "node:path";
 function isPlaceKind(text3) {
   return PLACE_KINDS.some((kind) => kind === text3);
 }
 async function subfolders(files2, probe, folder) {
   const names2 = (await files2.list(folder)).filter((name) => !name.startsWith(".") && !SKIPPED_FOLDERS.has(name)).sort();
-  const kinds = await Promise.all(names2.map(async (name) => ({ path: join100(folder, name), kind: await probe.kind(join100(folder, name)) })));
+  const kinds = await Promise.all(names2.map(async (name) => ({ path: join102(folder, name), kind: await probe.kind(join102(folder, name)) })));
   return kinds.filter((entry) => entry.kind === "folder").map((entry) => entry.path);
 }
 async function nestedInstructions(files2, probe, project, instructionsIn) {
@@ -97104,7 +97815,7 @@ async function nestedInstructions(files2, probe, project, instructionsIn) {
 async function markdownBelow(files2, probe, folder, depth = 1) {
   const found2 = [];
   for (const name of (await files2.list(folder)).sort()) {
-    const path = join100(folder, name);
+    const path = join102(folder, name);
     const kind = await probe.kind(path);
     if (kind === "file" && extname3(name).toLowerCase() === ".md") {
       found2.push(path);
@@ -97658,7 +98369,7 @@ var init_rule_conflicts = __esm({
 });
 
 // plugins/teamrig/dist/cli/status.js
-import { join as join101 } from "node:path";
+import { join as join103 } from "node:path";
 async function installResults(runtime, team2) {
   const { env, platform, probe, requirements, self, userHome } = runtime;
   const kitHome = resolveKitHome(env, userHome);
@@ -97688,7 +98399,7 @@ async function dockedPaneOf(runtime) {
   if (plugin === void 0 || pluginsFolder === void 0) {
     return void 0;
   }
-  const text3 = await runtime.files.read(join101(pluginsFolder, plugin.listFile));
+  const text3 = await runtime.files.read(join103(pluginsFolder, plugin.listFile));
   const installs2 = text3 === void 0 ? [] : plugin.installs(text3) ?? [];
   for (const name of PANE_PLUGINS) {
     const install4 = installs2.find((each) => each.plugin === name);
@@ -98436,10 +99147,10 @@ function wakeRefusal(sender, group, targets, when) {
 }
 function wakeWithinMinutes(wakes2) {
   const batchMs = Math.max(...wakes2.map((wake) => wake.batchSeconds)) * SECOND_MS2;
-  return Math.max(1, Math.ceil((batchMs + WAKE_TICK_MS) / MINUTE_MS8));
+  return Math.max(1, Math.ceil((batchMs + WAKE_TICK_MS) / MINUTE_MS10));
 }
 function wakeDueClock(wakes2, now, zone) {
-  return zone.clock(new Date(now + wakeWithinMinutes(wakes2) * MINUTE_MS8));
+  return zone.clock(new Date(now + wakeWithinMinutes(wakes2) * MINUTE_MS10));
 }
 function withinText(wakes2, due) {
   const minutes2 = wakeWithinMinutes(wakes2);
@@ -98476,7 +99187,7 @@ function hostLoadLine({ idleCpuPct, freeMb, waiting }) {
   ];
   return parts2.length === 0 ? void 0 : `HOST ${parts2.join(", ")}: each woken session may queue more`;
 }
-var WAKE_NOW, SECOND_MS2, MINUTE_MS8, WAKE_AT_ONCE;
+var WAKE_NOW, SECOND_MS2, MINUTE_MS10, WAKE_AT_ONCE;
 var init_wake_now = __esm({
   "plugins/teamrig/dist/inbox/wake-now.js"() {
     "use strict";
@@ -98485,7 +99196,7 @@ var init_wake_now = __esm({
     init_decide2();
     WAKE_NOW = "now";
     SECOND_MS2 = 1e3;
-    MINUTE_MS8 = 60 * SECOND_MS2;
+    MINUTE_MS10 = 60 * SECOND_MS2;
     WAKE_AT_ONCE = { kind: "now" };
   }
 });
@@ -98658,253 +99369,6 @@ var init_verify_queue = __esm({
     init_store();
     init_verify();
     init_views();
-  }
-});
-
-// plugins/teamrig/dist/delivery/follow-waits.js
-import { join as join102 } from "node:path";
-function isTime6(value) {
-  return typeof value === "string" && !Number.isNaN(Date.parse(value));
-}
-function isWaitingOn2(value) {
-  return value === void 0 || isRecord(value) && typeof value["text"] === "string" && isTime6(value["since"]);
-}
-function isFollowWaiter(value) {
-  return isRecord(value) && typeof value["id"] === "string" && typeof value["pid"] === "number" && typeof value["session"] === "string" && typeof value["purpose"] === "string" && isTime6(value["arrivedAt"]) && isStringArray(value["follows"]) && isWaitingOn2(value["waitingOn"]);
-}
-function parseWaiter2(text3) {
-  if (text3 === void 0) {
-    return void 0;
-  }
-  try {
-    const value = JSON.parse(text3);
-    return isFollowWaiter(value) ? value : void 0;
-  } catch {
-    return void 0;
-  }
-}
-async function waitForFollows(waits, ports, request3, hooks2) {
-  let readiness = await hooks2.look();
-  if (readiness.kind !== "wait") {
-    return readiness.kind === "go" ? { kind: "go" } : { kind: "refused", reason: readiness.reason };
-  }
-  const { clock, sleep: sleep3 } = ports;
-  const start3 = clock.now();
-  const waiter = await waits.join(request3);
-  let told7;
-  let alerted = false;
-  try {
-    for (; ; ) {
-      if (readiness.kind === "go") {
-        return await waits.leave(waiter.id) ? { kind: "go" } : { kind: "withdrawn" };
-      }
-      if (readiness.kind === "refuse") {
-        return { kind: "refused", reason: readiness.reason };
-      }
-      if (readiness.reason !== told7) {
-        told7 = readiness.reason;
-        hooks2.onWait({ cause: "after", text: readiness.reason });
-        if (!await waits.tell(waiter, readiness.reason)) {
-          return { kind: "withdrawn" };
-        }
-      }
-      const waited = clock.now() - start3;
-      if (!alerted && waited >= request3.alertAfterMs) {
-        alerted = true;
-        await hooks2.alert(readiness.reason, waited);
-      }
-      await sleep3(request3.pollMs);
-      hooks2.stop?.throwIfAborted();
-      if (!await waits.holds(waiter.id)) {
-        return { kind: "withdrawn" };
-      }
-      readiness = await hooks2.look();
-    }
-  } finally {
-    await waits.leave(waiter.id);
-  }
-}
-var RECORD_NAME, FollowWaits;
-var init_follow_waits = __esm({
-  "plugins/teamrig/dist/delivery/follow-waits.js"() {
-    "use strict";
-    init_guards();
-    RECORD_NAME = /^[A-Za-z0-9-]+\.json$/;
-    FollowWaits = class {
-      dir;
-      ports;
-      constructor(lockPath, ports) {
-        this.dir = `${lockPath}.after`;
-        this.ports = ports;
-      }
-      pathOf(id) {
-        return join102(this.dir, `${id}.json`);
-      }
-      /** Records this process's step as waiting on `follows`. */
-      async join(step) {
-        const waiter = { id: this.ports.newId(), pid: this.ports.pid, ...step };
-        await this.ports.files.makeFolder(this.dir);
-        await this.ports.files.write(this.pathOf(waiter.id), JSON.stringify(waiter));
-        return waiter;
-      }
-      /** Says in its record what the step waits on now; false when the record is gone (withdrawn), which it does not write back. */
-      async tell(waiter, text3) {
-        if (!await this.holds(waiter.id)) {
-          return false;
-        }
-        const waitingOn = { text: text3, since: new Date(this.ports.clock.now()).toISOString() };
-        await this.ports.files.write(this.pathOf(waiter.id), JSON.stringify({ ...waiter, waitingOn }));
-        return true;
-      }
-      /** Whether the step's record is still there: false once it was withdrawn. */
-      async holds(id) {
-        return await this.ports.files.read(this.pathOf(id)) !== void 0;
-      }
-      /** Removes the step's record; false when it was already gone, as a withdrawn step's is. */
-      async leave(id) {
-        return this.ports.files.remove(this.pathOf(id));
-      }
-      /** The live waiting steps, first queued first; a record whose process is gone, or unreadable, is left out. */
-      async list() {
-        const names2 = (await this.ports.files.list(this.dir)).filter((name) => RECORD_NAME.test(name));
-        const waiters = [];
-        for (const name of names2) {
-          const waiter = parseWaiter2(await this.ports.files.read(join102(this.dir, name)));
-          if (waiter !== void 0 && this.ports.alive(waiter.pid)) {
-            waiters.push(waiter);
-          }
-        }
-        return waiters.sort((a, b) => Date.parse(a.arrivedAt) - Date.parse(b.arrivedAt));
-      }
-      /** Withdraws the waiting steps of `session` that `chosen` picks: removes each record, so it stops at its next look. Those removed. */
-      async withdraw(session, chosen) {
-        const done2 = [];
-        for (const waiter of await this.list()) {
-          if (waiter.session === session && chosen(waiter) && await this.leave(waiter.id)) {
-            done2.push(waiter);
-          }
-        }
-        return done2;
-      }
-    };
-  }
-});
-
-// plugins/teamrig/dist/cli/delivery-ports.js
-function logLineOf(runtime, zone) {
-  return (text3) => runtime.out.stdout(`${zone.second(new Date(runtime.clock.now()))} ${text3}`);
-}
-function hostLockOf3(runtime, path, queue2, headroom, admission, zone, requests) {
-  const tabs = new TabHolds(tabHoldsDir(path), runtime);
-  const memory = new MemoryGate(runtime.memory, runtime.sleep, { floorMb: queue2.memoryFloorMb, heavyReserveMb: queue2.heavyReserveMb, commitMaxPct: headroom.commitMaxPct }, () => tabs.live());
-  const cpu = new CpuGate(runtime.cpu, runtime.sleep, queue2);
-  return lockAt(runtime, path, queue2.lockTtlMinutes * MINUTE_MS9, zone, { memory, cpu, admission, ...requests === void 0 ? {} : { requests } });
-}
-function admissionRulesOf(queue2, focus) {
-  return {
-    mode: queue2.admission,
-    agingMinutes: queue2.agingMinutes,
-    memoryPassMinutes: queue2.memoryPassMinutes,
-    perSessionRunning: queue2.perSessionRunning,
-    maxHeavyParallel: queue2.maxHeavyParallel,
-    maxSmallParallel: queue2.maxSmallParallel,
-    defaultClass: focus.defaultClass
-  };
-}
-function teamAdmissionOf(config, reload) {
-  let last = admissionRulesOf(config.delivery.queue, config.priorities);
-  return {
-    async rules() {
-      const read7 = await reload();
-      if (read7 !== void 0) {
-        last = admissionRulesOf(read7.delivery.queue, read7.priorities);
-      }
-      return last;
-    }
-  };
-}
-function freezesLockOf(runtime, path, zone) {
-  return lockAt(runtime, path, FREEZES_LOCK_TTL_MS, zone, {});
-}
-function pipelineFreezesLockOf(runtime, path, zone) {
-  return lockAt(runtime, path, PIPELINE_FREEZES_LOCK_TTL_MS, zone, {});
-}
-function followWaitsOf(runtime, lockPath) {
-  return new FollowWaits(lockPath, {
-    files: runtime.files,
-    clock: runtime.clock,
-    pid: runtime.pid,
-    alive: (pid) => runtime.sessionProcesses.alive(pid),
-    newId: () => runtime.newId()
-  });
-}
-function lockAt(runtime, path, ttlMs, zone, gates) {
-  return new HostLock(path, ttlMs, {
-    files: runtime.files,
-    clock: runtime.clock,
-    sleep: runtime.sleep,
-    pid: runtime.pid,
-    alive: (pid) => runtime.sessionProcesses.alive(pid),
-    newId: () => runtime.newId(),
-    zone,
-    ...gates
-  });
-}
-function nextResetFrom(runtime, budget2, snapshotDir) {
-  return async (nowMs) => {
-    const fromStatus = weekUseAt(await readFolderWeek(runtime.files, snapshotDir, nowMs), nowMs)?.resetsAt;
-    const at2 = resolveReset(nowMs, fromStatus, budget2.reset);
-    if (at2 === void 0) {
-      return void 0;
-    }
-    return { at: at2, source: at2 === fromStatus ? "status line" : "budget.reset config" };
-  };
-}
-var MINUTE_MS9;
-var init_delivery_ports = __esm({
-  "plugins/teamrig/dist/cli/delivery-ports.js"() {
-    "use strict";
-    init_pace();
-    init_snapshot2();
-    init_week_summary();
-    init_cpu();
-    init_follow_waits();
-    init_freeze_store();
-    init_host_lock();
-    init_memory_gate();
-    init_pipeline_freezes();
-    init_tab_holds();
-    MINUTE_MS9 = 6e4;
-  }
-});
-
-// plugins/teamrig/dist/cli/line-admission.js
-async function lineConfigOf(runtime, kit2) {
-  const own = await reloadTeamConfig(runtime, kit2);
-  if (own.status !== "loaded") {
-    return void 0;
-  }
-  const above = await teamsAboveOf(runtime, { kit: kit2, config: own.config });
-  if (above === void 0) {
-    return void 0;
-  }
-  const root = above.at(-1);
-  if (root === void 0) {
-    return own.config;
-  }
-  const sharesRootLock = hostLockOf(own.config.delivery.queue, kit2.paths) === hostLockOf(root.config.delivery.queue, root.kit.paths);
-  return sharesRootLock ? root.config : own.config;
-}
-function lineAdmissionOf(runtime, kit2, config) {
-  return teamAdmissionOf(config, () => lineConfigOf(runtime, kit2));
-}
-var init_line_admission = __esm({
-  "plugins/teamrig/dist/cli/line-admission.js"() {
-    "use strict";
-    init_places();
-    init_delivery_ports();
-    init_kit();
-    init_root_team();
   }
 });
 
@@ -100304,9 +100768,9 @@ var init_open_tab = __esm({
 });
 
 // plugins/teamrig/dist/meeting/spotlight.js
-import { join as join103 } from "node:path";
+import { join as join104 } from "node:path";
 function spotlightHolderPath(kitHome) {
-  return join103(kitHome, "meeting-spotlight.json");
+  return join104(kitHome, "meeting-spotlight.json");
 }
 function spotlightRequest(target, env, cwd) {
   const { program, args } = powerShellRequest(WINDOWS_SPOTLIGHT_SCRIPT);
@@ -100734,9 +101198,9 @@ var init_session_env = __esm({
 });
 
 // plugins/teamrig/dist/open/session-launcher.js
-import { join as join104 } from "node:path";
+import { join as join105 } from "node:path";
 function sessionLauncherPath(kitHome) {
-  return join104(kitHome, "bin", "session-launch.mjs");
+  return join105(kitHome, "bin", "session-launch.mjs");
 }
 var HANDOFF_PIPE, SESSION_LAUNCHER_SCRIPT;
 var init_session_launcher5 = __esm({
@@ -100853,7 +101317,7 @@ for (;;) {
 });
 
 // plugins/teamrig/dist/sessions/close-mark.js
-import { join as join105 } from "node:path";
+import { join as join106 } from "node:path";
 var CLOSE_MARK_FRESH_MS, CloseMarks;
 var init_close_mark = __esm({
   "plugins/teamrig/dist/sessions/close-mark.js"() {
@@ -100886,7 +101350,7 @@ var init_close_mark = __esm({
         await this.files.remove(this.pathOf(id));
       }
       pathOf(id) {
-        return join105(this.folder, `${id}.json`);
+        return join106(this.folder, `${id}.json`);
       }
     };
   }
@@ -100927,7 +101391,7 @@ var init_listing = __esm({
 });
 
 // plugins/teamrig/dist/cli/skill-listing.js
-import { join as join106 } from "node:path";
+import { join as join107 } from "node:path";
 function launchAttribution(config, team2) {
   return {
     ...config.github.stamp ? { pr: stampFooter(void 0, team2) } : {},
@@ -100946,7 +101410,7 @@ async function launchListing(runtime, kit2, config, roster, id) {
   if (Object.keys(settings).length === 0) {
     return { settingsFile: void 0, note: "" };
   }
-  const path = join106(kit2.paths.launchSettings, `${id}.settings.json`);
+  const path = join107(kit2.paths.launchSettings, `${id}.settings.json`);
   await runtime.files.write(path, `${JSON.stringify(settings, null, 2)}
 `);
   const skillsWord = count4 === 1 ? "skill" : "skills";
@@ -101750,7 +102214,7 @@ __export(meetings_exports, {
   postponeToOf: () => postponeToOf,
   startMeetingLine: () => startMeetingLine
 });
-import { join as join107 } from "node:path";
+import { join as join108 } from "node:path";
 async function meetingsKit(args, runtime, access) {
   const found2 = await findTeam(runtime);
   const kit2 = await openKit(runtime, found2.team);
@@ -102046,7 +102510,7 @@ async function spotlightMeeting(runtime, mk, meeting) {
     until: spotlitUntil(meeting, mk.now),
     // A break-through lifts only the daily meeting's spotlight: the file names that meeting's start, never this one.
     breakthroughFile: mk.kit.paths.meetingBreakthrough,
-    log: join107(mk.kit.paths.logs, SPOTLIGHT_LOG),
+    log: join108(mk.kit.paths.logs, SPOTLIGHT_LOG),
     holderFile: spotlightHolderPath(mk.kit.paths.kitHome)
   };
   const { spotlight } = mk.config.meeting;
@@ -102766,7 +103230,7 @@ var init_refresh2 = __esm({
 });
 
 // plugins/teamrig/dist/core/session-asks.js
-import { join as join108 } from "node:path";
+import { join as join109 } from "node:path";
 function parseSessionAsk(text3) {
   const record = parseObject(text3.trim());
   if (record === void 0 || record[VERSION_FIELD] !== SESSION_ASK_FORMAT) {
@@ -102805,7 +103269,7 @@ var init_session_asks = __esm({
         await this.files.remove(this.pathOf(id));
       }
       pathOf(id) {
-        return join108(this.folder, `${id}.json`);
+        return join109(this.folder, `${id}.json`);
       }
     };
   }
@@ -103307,9 +103771,9 @@ var init_team_ask = __esm({
 });
 
 // plugins/teamrig/dist/config/user-file.js
-import { join as join109 } from "node:path";
+import { join as join110 } from "node:path";
 function userFilePath(kitHome) {
-  return join109(kitHome, USER_FILE_NAME);
+  return join110(kitHome, USER_FILE_NAME);
 }
 async function readUserFile(files2, kitHome) {
   const text3 = await files2.read(userFilePath(kitHome));
@@ -103463,7 +103927,7 @@ var init_review_gate = __esm({
 
 // plugins/teamrig/dist/merge/review-holds.js
 import { createHash as createHash19 } from "node:crypto";
-import { join as join110 } from "node:path";
+import { join as join111 } from "node:path";
 function changeHash(change2) {
   const { repo, branch, base, head, tree } = change2;
   return createHash19("sha256").update([repo, branch, base, head, tree].join("\0")).digest("hex").slice(0, 12);
@@ -103554,7 +104018,7 @@ var init_review_holds = __esm({
         return this.files.remove(this.pathOf(repo, branch));
       }
       pathOf(repo, branch) {
-        return join110(this.dir, `${encodeURIComponent(repo)}~${encodeURIComponent(branch)}.json`);
+        return join111(this.dir, `${encodeURIComponent(repo)}~${encodeURIComponent(branch)}.json`);
       }
     };
     HOLD_TEXT_FIELDS = ["id", "repo", "branch", "base", "head", "tree", "task", "session", "createdAt"];
@@ -105808,7 +106272,7 @@ __export(meeting_exports, {
   meetingPostpone: () => meetingPostpone,
   meetingStart: () => meetingStart
 });
-import { join as join111 } from "node:path";
+import { join as join112 } from "node:path";
 async function teamOfMeeting(runtime, access) {
   const kit2 = await openTeamKit(runtime);
   const config = requireConfig(kit2, runtime, access);
@@ -105994,7 +106458,7 @@ async function meetingStart(args, runtime) {
     startedAt: meeting.startedAt,
     until: Date.parse(meeting.startedAt) + MEETING_LAPSE_MS,
     breakthroughFile: mk.kit.paths.meetingBreakthrough,
-    log: join111(mk.kit.paths.logs, SPOTLIGHT_LOG),
+    log: join112(mk.kit.paths.logs, SPOTLIGHT_LOG),
     holderFile: spotlightHolderPath(mk.kit.paths.kitHome)
   };
   const { spotlight } = mk.config.meeting;
@@ -107125,10 +107589,13 @@ async function checkReport(args, runtime) {
   const holds5 = await promptHoldWarnings(runtime, own.paths, zone, new SecretScanner(own.config.register.secretPatterns), now.getTime());
   const logs = await logSizeWarnings(runtime.files, own.paths);
   const changedHosts = await hostChangedWarnings(own.config.terminalHosts, hostPinChanges(terminalHostsDir(own.paths.kitHome, own.team), async (path) => await runtime.fileBytes.read(path)));
-  const overCap = await tabCapWarnings(own.team, own.config.open.headroom.maxTabs, async () => {
-    const kit2 = await openKit(runtime, own.team);
-    return tabCapExcessOf(runtime, kit2, own.config, own.roster, await idleFactsOf(runtime, kit2, own.config, own.roster));
-  }, (id) => own.roster.nameOf(id) ?? id);
+  const [overCap, runaway] = await Promise.all([
+    tabCapWarnings(own.team, own.config.open.headroom.maxTabs, async () => {
+      const kit2 = await openKit(runtime, own.team);
+      return tabCapExcessOf(runtime, kit2, own.config, own.roster, await idleFactsOf(runtime, kit2, own.config, own.roster));
+    }, (id) => own.roster.nameOf(id) ?? id),
+    runawayWarnings(runtime, loaded, own.config.register.check.runawayCpuMinutes, scopeOf(own.config.roles.lead, own.team, own.config, loaded.tree))
+  ]);
   const sessionRuns = async (pid) => await hostSessionRunOf(runtime, pid) !== "other";
   const stalled = await restartStalledWarnings(transcriptsIfKept(runtime), runtime.files, sessionRuns, own.paths, own.config, zone, now.getTime());
   const held3 = await restartHeldFlags(runtime.files, sessionRuns, own.paths, own.config, zone, now.getTime());
@@ -107136,7 +107603,7 @@ async function checkReport(args, runtime) {
   const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
   const chat = chatConfigWarnings(own.team, own.config.chat, own.config.connectors, await teamChatConnectors(own.config));
   const lead = own.config.roles.lead;
-  const cover = coverUnowned([...unowned, ...idle, ...hooks2, ...leftover, ...stamps, ...off, ...ownerGate, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore2, ...late, ...areas, ...holds5, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles, ...chat], own.snapshot.state.tasks.values(), runtime.userHome);
+  const cover = coverUnowned([...unowned, ...idle, ...hooks2, ...leftover, ...stamps, ...off, ...ownerGate, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore2, ...late, ...areas, ...holds5, ...logs, ...changedHosts, ...overCap, ...runaway, ...stalled, ...roles, ...chat], own.snapshot.state.tasks.values(), runtime.userHome);
   return { sections, scope, skills: skills2, skillsDir: own.paths.skills, hires, duties, held: held3, unowned: cover.unowned, covered: cover.covered, lead, decisions: decisions2 };
 }
 async function leadDecisionsOf(runtime, own, loaded, now, zone) {
@@ -107249,6 +107716,7 @@ var init_register2 = __esm({
     init_log_size_check();
     init_github_late_check();
     init_area_label_check();
+    init_cleanup_census();
     init_issue_clock();
     init_prompt_hold_page();
     init_restart_held_check();
@@ -107257,6 +107725,7 @@ var init_register2 = __esm({
     init_reset_expiry_check();
     init_idle_pass_check();
     init_launcher_record_check();
+    init_runaway_check();
     init_secret_guard_off_check();
     init_hook_drift_check();
     init_secret_hook_check();
@@ -107895,7 +108364,7 @@ __export(week_trim_exports, {
   trimDay: () => trimDay,
   trimUndo: () => trimUndo
 });
-import { join as join112 } from "node:path";
+import { join as join113 } from "node:path";
 async function trimNow(args, runtime, keep3 = {}) {
   const now = new Date(runtime.clock.now());
   const { own } = await readRegisters(args, runtime);
@@ -107951,7 +108420,7 @@ async function trim2(args, runtime) {
   return EXIT.ok;
 }
 function recordPathOf(team2, day) {
-  return join112(team2.paths.weekTrims, recordFileOf(day));
+  return join113(team2.paths.weekTrims, recordFileOf(day));
 }
 async function recordOf11(runtime, team2, day) {
   const path = recordPathOf(team2, day);
@@ -108188,7 +108657,7 @@ async function applyParts(runtime, team2, lead, root) {
   const rootPaths = (await openKit(runtime, root)).paths;
   const lines4 = [];
   for (const day of recordDaysOf(await runtime.files.list(rootPaths.weekTrims)).slice(0, PART_DAYS)) {
-    const text3 = await runtime.files.read(join112(rootPaths.weekTrims, recordFileOf(day)));
+    const text3 = await runtime.files.read(join113(rootPaths.weekTrims, recordFileOf(day)));
     const rootRecord = text3 === void 0 ? void 0 : parseTrimRecord(text3);
     if (rootRecord === void 0 || rootRecord.day !== day) {
       lines4.push(`WARN ${root}'s week trim record of ${day} is no record: its parts wait until it is fixed`);
@@ -108344,7 +108813,7 @@ var init_week_trim2 = __esm({
 });
 
 // plugins/teamrig/dist/cli/check-seen.js
-import { join as join113 } from "node:path";
+import { join as join114 } from "node:path";
 function checkKeys(report4) {
   return /* @__PURE__ */ new Set([
     ...report4.sections.flatMap(({ team: team2, flags }) => flags.map((flag4) => taskFlagKey(flag4.kind, team2, flag4.task.id))),
@@ -108382,7 +108851,7 @@ function formatCheckSeen(seen) {
   return toJsonlLine({ [VERSION_FIELD]: CHECK_SEEN_FORMAT, at: new Date(seen.at).toISOString(), keys: [...seen.keys] });
 }
 function checkSeenOf(files2, paths, session) {
-  return new CheckSeen(files2, join113(paths.checkSeen, `${session}.json`));
+  return new CheckSeen(files2, join114(paths.checkSeen, `${session}.json`));
 }
 function newSinceLine(session, seen, zone) {
   return seen === void 0 ? `NEW every flag: no start or check --new of ${session} recorded what it showed yet` : `NEW since ${zone.weekdayMinute(new Date(seen.at))}, the last start or check --new of ${session} (check --all: every flag)`;
@@ -109302,7 +109771,7 @@ var init_model_check = __esm({
 });
 
 // plugins/teamrig/dist/hooks/model-notices.js
-import { join as join114 } from "node:path";
+import { join as join115 } from "node:path";
 function parseToldNotices(text3) {
   const record = parseObject(text3.trim());
   if (record === void 0) {
@@ -109348,7 +109817,7 @@ var init_model_notices = __esm({
         await this.files.write(this.pathOf(id), formatToldNotices({ claude, told: told7.slice(-MAX_TOLD) }));
       }
       pathOf(id) {
-        return join114(this.folder, `${id}.json`);
+        return join115(this.folder, `${id}.json`);
       }
     };
   }
@@ -109859,13 +110328,13 @@ async function projectRulesOf(runtime, hosts2, folder) {
   const at2 = { shippedHosts: runtime.shippedHosts, env: runtime.env, platform: runtime.platform, cwd: folder };
   const own = userHooksHostId(runtime, userHooks.host);
   const read7 = new Set(own === void 0 ? [] : teamInstructionNamesOf(at2, [own], void 0));
-  const join195 = runtime.platform === "win32" ? win3245.join : posix41.join;
+  const join196 = runtime.platform === "win32" ? win3245.join : posix41.join;
   const rules2 = [];
   for (const name of teamInstructionNamesOf(at2, hosts2, own)) {
     if (read7.has(name)) {
       continue;
     }
-    const path = join195(folder, name);
+    const path = join196(folder, name);
     const text3 = await runtime.files.read(path);
     if (text3 !== void 0) {
       rules2.push({ ancestor: void 0, project: name, path, text: text3 });
@@ -110146,20 +110615,20 @@ function isTime7(value) {
 function isPid2(value) {
   return typeof value === "number" && Number.isInteger(value) && value > 0;
 }
-var WATCH_LEASE_FORMAT, MINUTE_MS10, LEASE_GRACE_MS, BEAT_MS, BEAT_WORK_MAX_MS, RETRY_MS, IDLE_STOP_MS, LIFETIME_MS;
+var WATCH_LEASE_FORMAT, MINUTE_MS11, LEASE_GRACE_MS, BEAT_MS, BEAT_WORK_MAX_MS, RETRY_MS, IDLE_STOP_MS, LIFETIME_MS;
 var init_watch = __esm({
   "plugins/teamrig/dist/sync/watch.js"() {
     "use strict";
     init_jsonl();
     init_release_version();
     WATCH_LEASE_FORMAT = 1;
-    MINUTE_MS10 = 6e4;
-    LEASE_GRACE_MS = 2 * MINUTE_MS10;
+    MINUTE_MS11 = 6e4;
+    LEASE_GRACE_MS = 2 * MINUTE_MS11;
     BEAT_MS = 3e4;
-    BEAT_WORK_MAX_MS = 30 * MINUTE_MS10;
-    RETRY_MS = 15 * MINUTE_MS10;
-    IDLE_STOP_MS = 10 * MINUTE_MS10;
-    LIFETIME_MS = 24 * 60 * MINUTE_MS10;
+    BEAT_WORK_MAX_MS = 30 * MINUTE_MS11;
+    RETRY_MS = 15 * MINUTE_MS11;
+    IDLE_STOP_MS = 10 * MINUTE_MS11;
+    LIFETIME_MS = 24 * 60 * MINUTE_MS11;
   }
 });
 
@@ -110580,7 +111049,7 @@ var init_retired = __esm({
 });
 
 // plugins/teamrig/dist/sync/ci-excerpt.js
-import { join as join115 } from "node:path";
+import { join as join116 } from "node:path";
 async function withCiExcerpts(deps, events2) {
   let left = LOG_READS_PER_RUN;
   const read7 = [];
@@ -110628,7 +111097,7 @@ async function withCiExcerpts(deps, events2) {
         continue;
       }
     }
-    const file2 = join115(deps.dir, ciExcerptName(event.pull));
+    const file2 = join116(deps.dir, ciExcerptName(event.pull));
     try {
       await deps.files.write(file2, ciExcerptText(event.pull, logs, deps.now, deps.read));
     } catch (error) {
@@ -112422,16 +112891,16 @@ function isPushMinute(value) {
     return false;
   }
   const { minute: minute2, writes } = value;
-  return typeof minute2 === "number" && Number.isSafeInteger(minute2) && minute2 % MINUTE_MS11 === 0 && typeof writes === "number" && Number.isSafeInteger(writes) && writes >= 0;
+  return typeof minute2 === "number" && Number.isSafeInteger(minute2) && minute2 % MINUTE_MS12 === 0 && typeof writes === "number" && Number.isSafeInteger(writes) && writes >= 0;
 }
 function inHour(entry, now) {
-  return entry.minute + MINUTE_MS11 > now - HOUR_MS4;
+  return entry.minute + MINUTE_MS12 > now - HOUR_MS4;
 }
 function hourSent(hour, now) {
   return hour.filter((entry) => inHour(entry, now)).reduce((sum5, entry) => sum5 + entry.writes, 0);
 }
 function minuteOf(at2) {
-  return Math.floor(at2 / MINUTE_MS11) * MINUTE_MS11;
+  return Math.floor(at2 / MINUTE_MS12) * MINUTE_MS12;
 }
 function shiftWrites(hour, now, minute2, delta) {
   const kept2 = hour.filter((entry) => inHour(entry, now));
@@ -112444,14 +112913,14 @@ function shiftWrites(hour, now, minute2, delta) {
 function pushHourText(hour) {
   return toJsonlLine({ [VERSION_FIELD]: PUSH_HOUR_FORMAT, minutes: hour.map(({ minute: minute2, writes }) => ({ minute: minute2, writes })) });
 }
-var PUSH_HOUR_FORMAT, MINUTE_MS11, HOUR_MS4;
+var PUSH_HOUR_FORMAT, MINUTE_MS12, HOUR_MS4;
 var init_push_hour = __esm({
   "plugins/teamrig/dist/issues/push-hour.js"() {
     "use strict";
     init_guards();
     init_jsonl();
     PUSH_HOUR_FORMAT = 1;
-    MINUTE_MS11 = 6e4;
+    MINUTE_MS12 = 6e4;
     HOUR_MS4 = 36e5;
   }
 });
@@ -113870,7 +114339,7 @@ var init_hook_turn_end_pass = __esm({
 });
 
 // plugins/teamrig/dist/hooks/leader-digest.js
-import { join as join116 } from "node:path";
+import { join as join117 } from "node:path";
 function cursorAfter(events2) {
   let newest2;
   let seen = 0;
@@ -113984,7 +114453,7 @@ var init_leader_digest = __esm({
         await this.files.write(this.pathOf(id), formatDigestCursor(cursor));
       }
       pathOf(id) {
-        return join116(this.folder, `${id}.json`);
+        return join117(this.folder, `${id}.json`);
       }
     };
   }
@@ -114327,7 +114796,7 @@ var init_hook_hand_step = __esm({
 });
 
 // plugins/teamrig/dist/effort/writeback.js
-import { join as join117 } from "node:path";
+import { join as join118 } from "node:path";
 function parseWritebackMarks(text3) {
   const record = parseObject(text3.trim());
   if (record === void 0 || record[VERSION_FIELD] !== WRITEBACK_MARKS_FORMAT) {
@@ -114422,7 +114891,7 @@ var init_writeback = __esm({
         return this.files.write(this.pathOf(id), formatWritebackMarks(marks));
       }
       pathOf(id) {
-        return join117(this.dir, `${id}.json`);
+        return join118(this.dir, `${id}.json`);
       }
     };
   }
@@ -114788,9 +115257,9 @@ var init_prompt_secret = __esm({
 });
 
 // plugins/teamrig/dist/secret-guard/history-clean.js
-import { join as join118 } from "node:path";
+import { join as join119 } from "node:path";
 function historyPlaces(claudeDir) {
-  return { history: join118(claudeDir, "history.jsonl"), pasteCache: join118(claudeDir, "paste-cache") };
+  return { history: join119(claudeDir, "history.jsonl"), pasteCache: join119(claudeDir, "paste-cache") };
 }
 async function cleanHistory(files2, places, secrets, hashes) {
   const hits = /* @__PURE__ */ new Set();
@@ -114799,7 +115268,7 @@ async function cleanHistory(files2, places, secrets, hashes) {
     if (!name.endsWith(PASTE_SUFFIX)) {
       continue;
     }
-    const path = join118(places.pasteCache, name);
+    const path = join119(places.pasteCache, name);
     const found2 = secrets.hashesIn(await files2.read(path) ?? "", hashes);
     if (found2.length > 0) {
       await files2.remove(path);
@@ -114866,9 +115335,9 @@ var init_history_clean = __esm({
 });
 
 // plugins/teamrig/dist/secret-guard/history-pending.js
-import { join as join119 } from "node:path";
+import { join as join120 } from "node:path";
 function historyCleanFolder(kitHome) {
-  return join119(kitHome, "history-clean");
+  return join120(kitHome, "history-clean");
 }
 function pendingOf4(text3) {
   const record = text3 === void 0 ? void 0 : parseObject(text3);
@@ -114904,15 +115373,15 @@ var init_history_pending = __esm({
         this.files = files2;
         this.clock = clock;
         this.secrets = secrets;
-        this.pendingDir = join119(historyCleanFolder(kitHome), "pending");
-        this.logPath = join119(historyCleanFolder(kitHome), "log.jsonl");
+        this.pendingDir = join120(historyCleanFolder(kitHome), "pending");
+        this.logPath = join120(historyCleanFolder(kitHome), "log.jsonl");
       }
       /** At a block: records the prompt as pending, then cleans; the clean, or undefined when it failed (logged). */
       async blocked(claude, claudeDir, found2) {
         const hashes = [...new Set(found2.map(({ hash }) => hash))];
         const at2 = this.clock.now();
         const record = { at: at2, claude, claudeDir, hashes };
-        await this.files.createExclusive(join119(this.pendingDir, `${at2}-${hashes[0]?.slice(0, 12) ?? "none"}${RECORD_SUFFIX2}`), JSON.stringify({ [VERSION_FIELD]: PENDING_FORMAT, ...record }));
+        await this.files.createExclusive(join120(this.pendingDir, `${at2}-${hashes[0]?.slice(0, 12) ?? "none"}${RECORD_SUFFIX2}`), JSON.stringify({ [VERSION_FIELD]: PENDING_FORMAT, ...record }));
         const shapes = [...new Set(found2.map(({ id }) => id))];
         try {
           const clean = await cleanHistory(this.files, historyPlaces(claudeDir), this.secrets, new Set(hashes));
@@ -114931,7 +115400,7 @@ var init_history_pending = __esm({
           if (!name.endsWith(RECORD_SUFFIX2)) {
             continue;
           }
-          const path = join119(this.pendingDir, name);
+          const path = join120(this.pendingDir, name);
           const record = pendingOf4(await this.files.read(path));
           if (record === void 0 || now - record.at > EXPIRE_MS) {
             await this.files.remove(path);
@@ -115437,9 +115906,9 @@ var init_last_typed_format = __esm({
 });
 
 // plugins/teamrig/dist/sessions/last-typed.js
-import { join as join120 } from "node:path";
+import { join as join121 } from "node:path";
 function lastTypedPath(kitHome) {
-  return join120(kitHome, LAST_TYPED_FILE);
+  return join121(kitHome, LAST_TYPED_FILE);
 }
 var LastTypedStore;
 var init_last_typed = __esm({
@@ -115512,7 +115981,7 @@ var init_entry2 = __esm({
 });
 
 // plugins/teamrig/dist/turn-log/store.js
-import { join as join121 } from "node:path";
+import { join as join122 } from "node:path";
 function hourOf(at2) {
   return new Date(at2).toISOString().slice(0, 13);
 }
@@ -115534,7 +116003,7 @@ var init_store11 = __esm({
         this.dir = dir;
       }
       append(id, entry) {
-        return this.files.append(join121(this.dir, id, `${hourOf(entry.at)}.jsonl`), formatEntry2(entry));
+        return this.files.append(join122(this.dir, id, `${hourOf(entry.at)}.jsonl`), formatEntry2(entry));
       }
       /** The session's last entry: the last readable line of its newest hour's file; undefined with none. */
       async last(id) {
@@ -115542,7 +116011,7 @@ var init_store11 = __esm({
         if (newest2 === void 0) {
           return void 0;
         }
-        const tail = await this.files.readTail(join121(this.dir, id, `${newest2}.jsonl`), LAST_ENTRY_BYTES);
+        const tail = await this.files.readTail(join122(this.dir, id, `${newest2}.jsonl`), LAST_ENTRY_BYTES);
         const lines4 = tail?.split("\n") ?? [];
         for (let index = lines4.length - 1; index >= 0; index -= 1) {
           const record = parseObject(lines4[index]?.trim() ?? "");
@@ -115564,7 +116033,7 @@ var init_store11 = __esm({
         for (const id of ids) {
           for (const hour of await this.hours(id)) {
             if (Date.parse(`${hour}:00:00Z`) + HOUR_MS6 <= cutoff) {
-              await this.files.remove(join121(this.dir, id, `${hour}.jsonl`));
+              await this.files.remove(join122(this.dir, id, `${hour}.jsonl`));
               removed3 += 1;
             }
           }
@@ -115573,7 +116042,7 @@ var init_store11 = __esm({
       }
       /** The session's hours with a file, oldest first. */
       async hours(id) {
-        const names2 = await this.files.list(join121(this.dir, id));
+        const names2 = await this.files.list(join122(this.dir, id));
         return names2.flatMap((name) => HOUR_FILE.exec(name)?.slice(1, 2) ?? []).sort();
       }
     };
@@ -122648,7 +123117,7 @@ __export(hook_exec_guard_exports, {
   execGuard: () => execGuard,
   execGuardReplyOf: () => execGuardReplyOf
 });
-import { join as join122, resolve as resolve15 } from "node:path";
+import { join as join123, resolve as resolve15 } from "node:path";
 async function execGuardReplyOf(runtime, guard, event) {
   const by = runBy(runtime);
   const publicText = await publicTextEnvOf(runtime, guard);
@@ -122688,7 +123157,7 @@ async function publicTextEnvOf(runtime, guard) {
   const words = await teamPublicWordsOf(runtime, kit2, config);
   const configDir = ghConfigDirOf(resolveKitHome(runtime.env, runtime.userHome), runtime.platform);
   const childEnv = ghChildEnvOf(runtime.env, { configDir, inert: inertCommandOf(runtime.self.node) });
-  const cacheFile = join122(kit2.paths.state, VISIBILITY_FILE);
+  const cacheFile = join123(kit2.paths.state, VISIBILITY_FILE);
   const deps = {
     now: () => runtime.clock.now(),
     cache: {
@@ -122986,9 +123455,9 @@ var init_handover_write_guard = __esm({
 });
 
 // plugins/teamrig/dist/push-guard/pass-record.js
-import { join as join123, resolve as resolve16 } from "node:path";
+import { join as join124, resolve as resolve16 } from "node:path";
 function passRecordPath(root, gitCommonDir, tree) {
-  return join123(resolve16(root, gitCommonDir), PASS_RECORD_FOLDER, `${tree}.json`);
+  return join124(resolve16(root, gitCommonDir), PASS_RECORD_FOLDER, `${tree}.json`);
 }
 function parsePassRecord(text3, tree) {
   if (text3 === void 0)
@@ -123918,12 +124387,12 @@ __export(hook_install_guard_exports, {
   installGuardReplyOf: () => installGuardReplyOf,
   installPlacesOf: () => installPlacesOf
 });
-import { basename as basename21, dirname as dirname28, join as join124 } from "node:path";
+import { basename as basename21, dirname as dirname28, join as join125 } from "node:path";
 async function importRecordPlacesOf(runtime) {
   const teamsFolder = teamsFolderOf(runtime);
   const [folder, name] = [dirname28(IMPORT_RECORD_PATH), basename21(IMPORT_RECORD_PATH)];
   return (await runtime.files.list(teamsFolder)).map((team2) => ({
-    folder: join124(teamsFolder, team2, folder),
+    folder: join125(teamsFolder, team2, folder),
     entries: [name],
     what: `team ${team2}'s import record`,
     writer: "`teamrig team import --write` writes it"
@@ -125130,7 +125599,7 @@ var init_redactor = __esm({
 });
 
 // plugins/teamrig/dist/hooks/secret-redact.js
-import { isAbsolute as isAbsolute14, join as join125 } from "node:path";
+import { isAbsolute as isAbsolute14, join as join126 } from "node:path";
 function redactorOf(rules2) {
   return new ToolOutputRedactor(secretFindersOf(rules2));
 }
@@ -125163,7 +125632,7 @@ async function fixtureSourceOf(event, response, files2) {
   return call.linesNamePaths ? { from: "search", texts: answerTexts(response) } : void 0;
 }
 async function fileSourceOf(path, cwd, files2) {
-  const absolute = isAbsolute14(path) ? path : cwd === void 0 ? void 0 : join125(cwd, path);
+  const absolute = isAbsolute14(path) ? path : cwd === void 0 ? void 0 : join126(cwd, path);
   return { from: "file", path, resolved: absolute === void 0 ? void 0 : await files2.realPath(absolute) };
 }
 async function fixturesOf(event, response, redaction, rules2, files2) {
@@ -125514,9 +125983,9 @@ var init_hook_refresh_wake = __esm({
 });
 
 // plugins/teamrig/dist/inbox/host-launcher.js
-import { join as join126 } from "node:path";
+import { join as join127 } from "node:path";
 function inboxAddLauncherPath(kitHome) {
-  return join126(kitHome, "bin", "inbox-add.mjs");
+  return join127(kitHome, "bin", "inbox-add.mjs");
 }
 var INBOX_ADD_LAUNCHER_SCRIPT;
 var init_host_launcher = __esm({
@@ -125581,9 +126050,9 @@ var init_turn_error = __esm({
 });
 
 // plugins/teamrig/dist/statusline/launcher.js
-import { join as join127 } from "node:path";
+import { join as join128 } from "node:path";
 function launcherPath(kitHome) {
-  return join127(kitHome, "bin", "statusline.mjs");
+  return join128(kitHome, "bin", "statusline.mjs");
 }
 var LAUNCHER_SCRIPT;
 var init_launcher2 = __esm({
@@ -125729,9 +126198,9 @@ var init_old_kit_processes = __esm({
 });
 
 // plugins/teamrig/dist/kit/old-kit-sweep.js
-import { join as join128 } from "node:path";
+import { join as join129 } from "node:path";
 function oldKitSweepStampPath(kitHome) {
-  return join128(kitHome, "restore", "old-kit-sweep.at");
+  return join129(kitHome, "restore", "old-kit-sweep.at");
 }
 async function claimOldKitSweep(files2, kitHome, now) {
   const path = oldKitSweepStampPath(kitHome);
@@ -125878,9 +126347,9 @@ var init_kit_sweep = __esm({
 });
 
 // plugins/teamrig/dist/kit/kit-self-install.js
-import { isAbsolute as isAbsolute15, join as join129, relative as relative5 } from "node:path";
+import { isAbsolute as isAbsolute15, join as join130, relative as relative5 } from "node:path";
 function kitInstallLockPath(kitHome) {
-  return join129(kitHome, "versions.lock");
+  return join130(kitHome, "versions.lock");
 }
 function isWithin2(folder, path) {
   const rel = relative5(folder, path);
@@ -125894,7 +126363,7 @@ async function skippedRunningKit(read7) {
   if (isWithin2(kitVersionsFolder(kitHome), clientRoot)) {
     return { kind: "skipped", why: "runs-from-kit" };
   }
-  if (await files2.read(join129(clientRoot, CLIENT_MANIFEST)) === void 0) {
+  if (await files2.read(join130(clientRoot, CLIENT_MANIFEST)) === void 0) {
     return { kind: "skipped", why: "no-integrity-list" };
   }
   return void 0;
@@ -126098,9 +126567,9 @@ var init_kit_self_install2 = __esm({
 });
 
 // plugins/teamrig/dist/kit/kit-auto-install.js
-import { join as join130 } from "node:path";
+import { join as join131 } from "node:path";
 function kitAutoInstallPath(kitHome) {
-  return join130(kitHome, "updates", "kit-auto-update.json");
+  return join131(kitHome, "updates", "kit-auto-update.json");
 }
 function hintedOf(value) {
   if (!isRecord(value))
@@ -127512,7 +127981,7 @@ var init_readonly_shell = __esm({
 });
 
 // plugins/teamrig/dist/readonly-shell/snapshot.js
-import { join as join131 } from "node:path";
+import { join as join132 } from "node:path";
 function snapshotExportsIn(text3) {
   const names2 = /* @__PURE__ */ new Set();
   let all = false;
@@ -127538,7 +128007,7 @@ async function newestSnapshotExports(files2, dir) {
       newest2 = { name, made };
     }
   }
-  const text3 = newest2 === void 0 ? void 0 : await files2.read(join131(dir, newest2.name));
+  const text3 = newest2 === void 0 ? void 0 : await files2.read(join132(dir, newest2.name));
   return text3 === void 0 ? NO_SNAPSHOT : snapshotExportsIn(text3);
 }
 var NO_SNAPSHOT, UNREAD_SNAPSHOT, SNAPSHOT_FILE2, QUOTED, EXPORTING, ALL_EXPORT, DECLARED_NAME;
@@ -128071,7 +128540,7 @@ async function shipCallOf(program, parsed15, context) {
   }
   return await context.ownClient(program) ? run3 : void 0;
 }
-function placeOf2(cwd, word) {
+function placeOf3(cwd, word) {
   return ABSOLUTE.test(cwd) && !cwd.startsWith("/") ? win3255.resolve(cwd, word) : posix50.resolve(cwd, word);
 }
 async function shipNearMissOf(program, parsed15, context, cwd) {
@@ -128085,7 +128554,7 @@ async function shipNearMissOf(program, parsed15, context, cwd) {
     return [];
   }
   const relative16 = !isPathWord(tool);
-  const place = relative16 ? cwd === void 0 ? void 0 : placeOf2(cwd, tool) : tool;
+  const place = relative16 ? cwd === void 0 ? void 0 : placeOf3(cwd, tool) : tool;
   if (place === void 0 || !context.isShipTool(place)) {
     return [];
   }
@@ -129666,12 +130135,12 @@ var init_sandbox_writer = __esm({
 });
 
 // plugins/teamrig/dist/hooks/writer-results.js
-import { join as join132 } from "node:path";
+import { join as join133 } from "node:path";
 function isCallId(id) {
   return CALL_ID.test(id);
 }
 function resultsFolder(state, session) {
-  return join132(state, "results", session);
+  return join133(state, "results", session);
 }
 function lines3(value) {
   return Array.isArray(value) && value.every((line) => typeof line === "string") ? value : void 0;
@@ -129713,7 +130182,7 @@ var init_writer_results = __esm({
         if (!isCallId(id)) {
           throw new Error(`not a tool-call id: ${id}`);
         }
-        return join132(this.folder, `${id}${ENDING}`);
+        return join133(this.folder, `${id}${ENDING}`);
       }
       fresh(result2) {
         return this.clock.now() - result2.at < RESULT_HOURS * MS_PER_HOUR;
@@ -129739,7 +130208,7 @@ var init_writer_results = __esm({
           if (!name.endsWith(ENDING)) {
             continue;
           }
-          const path = join132(this.folder, name);
+          const path = join133(this.folder, name);
           const text3 = await this.files.read(path);
           const result2 = text3 === void 0 ? void 0 : resultOf3(text3);
           if (result2 === void 0 || !this.fresh(result2)) {
@@ -129837,7 +130306,7 @@ __export(hook_sandbox_writer_exports, {
   sandboxBootstrapReplyOf: () => sandboxBootstrapReplyOf,
   sandboxWriterReplyOf: () => sandboxWriterReplyOf
 });
-import { dirname as dirname33, isAbsolute as isAbsolute17, join as join133, relative as relative7, resolve as resolve20 } from "node:path";
+import { dirname as dirname33, isAbsolute as isAbsolute17, join as join134, relative as relative7, resolve as resolve20 } from "node:path";
 function writerCallOf(runtime, event) {
   const call = event.call;
   if (event.name !== "tool-start" || call?.kind !== "shell" || call.command === void 0) {
@@ -130026,7 +130495,7 @@ async function unfitFolderOf(runtime, folder) {
   if (dirname33(full) === full || toHome === "" || !isAbsolute17(toHome) && !toHome.startsWith("..")) {
     return `${full} is the user home, a folder above it or a drive root; create a team only in its project's folder`;
   }
-  if (await runtime.probe.kind(join133(full, ".git")) !== "none" || (await runtime.files.list(full)).length === 0) {
+  if (await runtime.probe.kind(join134(full, ".git")) !== "none" || (await runtime.files.list(full)).length === 0) {
     return void 0;
   }
   return `${full} is neither a git repository's top folder nor an empty folder; create a team only in its project's folder`;
@@ -130452,9 +130921,9 @@ var init_hook_prompt_refuse = __esm({
 });
 
 // plugins/teamrig/dist/refresh/clear-asks.js
-import { join as join134 } from "node:path";
+import { join as join135 } from "node:path";
 function clearAskDir(kitHome) {
-  return join134(kitHome, "clear-asks");
+  return join135(kitHome, "clear-asks");
 }
 function parseClearAsk(text3) {
   const record = parseObject(text3.trim());
@@ -131009,7 +131478,7 @@ function answer6(runtime, value) {
   runtime.out.stdout(JSON.stringify(value));
   return EXIT.ok;
 }
-async function scopeOf(runtime, origin) {
+async function scopeOf2(runtime, origin) {
   const scope = await wakeScopeOf(runtime, origin, false);
   if (scope.kind === "found" && !scope.config.needsYou.enabled) {
     return { kind: "off", why: "needsYou.enabled is false" };
@@ -131105,7 +131574,7 @@ function focusText(outcome2, title) {
 async function needsYouFocus(args, runtime) {
   noPositionals(args);
   const request3 = await readModRequest(runtime);
-  const scope = await scopeOf(runtime, request3?.event);
+  const scope = await scopeOf2(runtime, request3?.event);
   if (scope.kind === "off") {
     return answer6(runtime, scope);
   }
@@ -131283,7 +131752,7 @@ var init_hook_meeting_panel = __esm({
 });
 
 // plugins/teamrig/dist/update/check.js
-import { join as join135 } from "node:path";
+import { join as join136 } from "node:path";
 function textRecord(value) {
   if (!isRecord(value)) {
     return {};
@@ -131369,7 +131838,7 @@ var init_check3 = __esm({
         this.deps = deps;
       }
       get stateFile() {
-        return join135(this.deps.paths.updatesFolder, STATE_FILE);
+        return join136(this.deps.paths.updatesFolder, STATE_FILE);
       }
       /**
        * The updates to tell of now. Asks the network first when the last check is CHECK_EVERY_MS old, or dated ahead of
@@ -131400,7 +131869,7 @@ var init_check3 = __esm({
       }
       async installs() {
         const { plugin } = this.deps;
-        const text3 = await this.deps.files.read(join135(this.deps.paths.pluginsFolder, plugin.listFile));
+        const text3 = await this.deps.files.read(join136(this.deps.paths.pluginsFolder, plugin.listFile));
         return trackedInstallsOf((text3 === void 0 ? void 0 : plugin.installs(text3)) ?? []);
       }
       async state() {
@@ -131412,7 +131881,7 @@ var init_check3 = __esm({
       }
       async refresh(installs2, before, now) {
         await this.save({ ...before, checkedAt: now });
-        const known = await this.deps.files.read(join135(this.deps.paths.pluginsFolder, this.deps.plugin.marketplacesFile)) ?? "";
+        const known = await this.deps.files.read(join136(this.deps.paths.pluginsFolder, this.deps.plugin.marketplacesFile)) ?? "";
         const published = { ...before.published };
         for (const marketplace of [...new Set(installs2.map((install4) => install4.marketplace))]) {
           const source = this.deps.plugin.marketplaceSource(known, marketplace);
@@ -131436,7 +131905,7 @@ var init_check3 = __esm({
         if (url === void 0 || url === "") {
           return void 0;
         }
-        const repo = join135(this.deps.paths.updatesFolder, `${folderName(marketplace)}.git`);
+        const repo = join136(this.deps.paths.updatesFolder, `${folderName(marketplace)}.git`);
         if (!await this.ensureRepo(repo, url)) {
           return void 0;
         }
@@ -131528,7 +131997,7 @@ var init_check3 = __esm({
        */
       async versionElsewhere(marketplace, plugin, source) {
         const { git } = this.deps;
-        const repo = join135(this.deps.paths.updatesFolder, `${folderName(marketplace)}.${folderName(plugin)}.git`);
+        const repo = join136(this.deps.paths.updatesFolder, `${folderName(marketplace)}.${folderName(plugin)}.git`);
         if (!await this.ensureRepo(repo, source.url)) {
           return void 0;
         }
@@ -131557,7 +132026,7 @@ var init_check3 = __esm({
       /** Makes the bare repository once, and points its `origin` at `url` with blobs fetched on demand. */
       async ensureRepo(repo, url) {
         const { git, files: files2 } = this.deps;
-        if (await files2.read(join135(repo, "HEAD")) === void 0) {
+        if (await files2.read(join136(repo, "HEAD")) === void 0) {
           await files2.makeFolder(repo);
           if (await git.run(repo, ["init", "--bare", "--quiet"]) === void 0) {
             return false;
@@ -131572,7 +132041,7 @@ var init_check3 = __esm({
       }
       /** The versions a directory marketplace holds in place: a folder has no branches, so every plugin is read in it. */
       async versionsInFolder(folder, plugins) {
-        const read7 = (path) => this.deps.files.read(join135(folder, path));
+        const read7 = (path) => this.deps.files.read(join136(folder, path));
         const marketplace = await read7(MARKETPLACE_FILE);
         if (marketplace === void 0) {
           return void 0;
@@ -131641,14 +132110,14 @@ __export(hook_update_exports, {
   updateDismiss: () => updateDismiss,
   updatePathsOf: () => updatePathsOf
 });
-import { join as join136 } from "node:path";
+import { join as join137 } from "node:path";
 function answer8(runtime, value) {
   runtime.out.stdout(JSON.stringify(value));
   return EXIT.ok;
 }
 function updatePathsOf(runtime) {
   const pluginsFolder = pathsIfKnown(runtime)?.pluginsFolder(runtime.userHome);
-  return pluginsFolder === void 0 ? void 0 : { pluginsFolder, updatesFolder: join136(resolveKitHome(runtime.env, runtime.userHome), "updates") };
+  return pluginsFolder === void 0 ? void 0 : { pluginsFolder, updatesFolder: join137(resolveKitHome(runtime.env, runtime.userHome), "updates") };
 }
 function checkOf(runtime, plugin) {
   const paths = updatePathsOf(runtime);
@@ -132448,9 +132917,9 @@ var init_show = __esm({
 });
 
 // plugins/teamrig/dist/model-range/user-policy.js
-import { join as join137 } from "node:path";
+import { join as join138 } from "node:path";
 function userPolicyPath(kitHome) {
-  return join137(kitHome, USER_POLICY_FILE_NAME);
+  return join138(kitHome, USER_POLICY_FILE_NAME);
 }
 async function readUserPolicy(files2, kitHome) {
   const text3 = await files2.read(userPolicyPath(kitHome));
@@ -132768,7 +133237,7 @@ var init_git5 = __esm({
 });
 
 // plugins/teamrig/dist/changes/sources/notes.js
-import { join as join138 } from "node:path";
+import { join as join139 } from "node:path";
 function isKind5(text3) {
   return KINDS12.some((kind) => kind === text3);
 }
@@ -132842,15 +133311,15 @@ var init_notes = __esm({
     NOTES_SOURCE = {
       id: "notes",
       capabilities: { byVersion: false, byDate: false, byFile: false, byArea: false, classified: true },
-      detect: async ({ files: files2, project }) => (await files2.list(join138(project, NOTES_FOLDER))).some((name) => name.endsWith(".md")),
+      detect: async ({ files: files2, project }) => (await files2.list(join139(project, NOTES_FOLDER))).some((name) => name.endsWith(".md")),
       read: async ({ files: files2, project }) => {
         try {
-          const folder = join138(project, NOTES_FOLDER);
+          const folder = join139(project, NOTES_FOLDER);
           const names2 = (await files2.list(folder)).filter((name) => name.endsWith(".md") && name.toLowerCase() !== "readme.md").sort();
           const entries = [];
           const warnings = [];
           for (const name of names2) {
-            const text3 = await files2.read(join138(folder, name));
+            const text3 = await files2.read(join139(folder, name));
             if (text3 === void 0) {
               continue;
             }
@@ -133349,7 +133818,7 @@ var files_exports = {};
 __export(files_exports, {
   files: () => files
 });
-import { join as join139 } from "node:path";
+import { join as join140 } from "node:path";
 async function holderOf5(own, id) {
   if (own.snapshot.state.tasks.has(id)) {
     return own.team;
@@ -133367,7 +133836,7 @@ async function notesFolderOf(args, runtime) {
   noPositionals(args);
   const kit2 = await openTeamKit(runtime);
   const roster = await rosterOf(runtime, kit2, requireConfig(kit2, runtime, "read"));
-  return join139(kit2.paths.notes, sessionIdOf4(roster, callerOf(args.flags, runtime.env)));
+  return join140(kit2.paths.notes, sessionIdOf4(roster, callerOf(args.flags, runtime.env)));
 }
 async function files(args, runtime) {
   let folder;
@@ -133687,9 +134156,9 @@ var init_ui_guard = __esm({
 });
 
 // plugins/teamrig/dist/cli/ui-idle-ticker.js
-import { join as join140 } from "node:path";
+import { join as join141 } from "node:path";
 function uiIdlePassPath(kitHome) {
-  return join140(kitHome, "ui", "idle-pass.json");
+  return join141(kitHome, "ui", "idle-pass.json");
 }
 async function hasHostedSession(runtime, { kit: kit2, roster }) {
   const records = await new SessionRecordStore(runtime.files, kit2.paths).readEach(roster.ids);
@@ -133773,7 +134242,7 @@ __export(ui_exports, {
   uiFailureShownPath: () => uiFailureShownPath,
   uiStartedPath: () => uiStartedPath
 });
-import { join as join141 } from "node:path";
+import { join as join142 } from "node:path";
 async function kitOf(team2, runtime) {
   if (team2 === void 0) {
     const found2 = await lookForTeam(runtime);
@@ -133812,10 +134281,10 @@ function uiFailure(node, result2) {
   }
 }
 function uiFailurePath(kitHome) {
-  return join141(kitHome, "ui", "last-failure.log");
+  return join142(kitHome, "ui", "last-failure.log");
 }
 function uiFailureShownPath(kitHome) {
-  return join141(kitHome, "ui", "last-failure.shown.log");
+  return join142(kitHome, "ui", "last-failure.shown.log");
 }
 async function saveUiFailure(runtime, kitHome, uiVersion, failure2, result2) {
   const errors = result2.kind === "exited" ? result2.errors : void 0;
@@ -133865,7 +134334,7 @@ function uiArgv(runtime, start3, session) {
   ];
 }
 function uiStartedPath(kitHome) {
-  return join141(kitHome, "ui", "started.json");
+  return join142(kitHome, "ui", "started.json");
 }
 function isUiStartedMark(value) {
   return typeof value === "object" && value !== null && "v" in value && value.v === 1 && "at" in value && typeof value.at === "string";
@@ -134234,7 +134703,7 @@ function foreignIn(words, source) {
 function foreignNodeOptions(execArgv, nodeOptions) {
   return [...foreignIn(execArgv, "command line"), ...foreignIn(nodeOptions === void 0 ? [] : nodeOptionsWords(nodeOptions), "NODE_OPTIONS")];
 }
-function placeOf3(source) {
+function placeOf4(source) {
   return source === "NODE_OPTIONS" ? "in NODE_OPTIONS" : "on node's command line";
 }
 function nodeLaunchRefusal(execArgv, env, platform) {
@@ -134244,7 +134713,7 @@ function nodeLaunchRefusal(execArgv, env, platform) {
     return void 0;
   }
   const named5 = [
-    ...foreign.map(({ option, source }) => `${option} (${placeOf3(source)})`),
+    ...foreign.map(({ option, source }) => `${option} (${placeOf4(source)})`),
     ...cached ? ["a compile cache (NODE_COMPILE_CACHE)"] : []
   ].join(", ");
   const fixes = [
@@ -134390,7 +134859,7 @@ var init_credential_helper = __esm({
 });
 
 // plugins/teamrig/dist/worktree/add.js
-import { join as join142 } from "node:path";
+import { join as join143 } from "node:path";
 async function createWorktree(request3, ports, say) {
   const { branch, mainDir, setup: setup2 } = request3;
   const problem = branchNameProblem(branch);
@@ -134401,7 +134870,7 @@ async function createWorktree(request3, ports, say) {
   if (offPattern !== void 0) {
     return refused12(`${offPattern}: give a name that does, or --task <T id> to name it from its task`);
   }
-  const path = join142(request3.folder, branch.replaceAll("/", "-"));
+  const path = join143(request3.folder, branch.replaceAll("/", "-"));
   if (await ports.files.kindOf(path) !== "missing") {
     return refused12(`${path} is already there: give another branch name, or move what is there first`);
   }
@@ -134486,7 +134955,7 @@ var init_owner = __esm({
 });
 
 // plugins/teamrig/dist/worktree/remove.js
-import { dirname as dirname34, join as join143, relative as relative8, sep as sep4 } from "node:path";
+import { dirname as dirname34, join as join144, relative as relative8, sep as sep4 } from "node:path";
 function refused13(reason) {
   return { kind: "refused", reason };
 }
@@ -134540,7 +135009,7 @@ async function scanTree(files2, top) {
   const folders = [top];
   for (let folder = folders.pop(); folder !== void 0; folder = folders.pop()) {
     for (const entry of await files2.entries(folder)) {
-      const path = join143(folder, entry.name);
+      const path = join144(folder, entry.name);
       if (entry.name === ".git") {
         continue;
       }
@@ -134601,7 +135070,7 @@ function planBranch(git, request3, top, branch) {
   if (tip === void 0) {
     return `git cannot read the commit ${branch} points at, so it cannot be saved before its delete: run without --delete-branch to keep it`;
   }
-  return { name: branch, base, bundle: join143(request3.branchArchive, bundleName(branch, tip)) };
+  return { name: branch, base, bundle: join144(request3.branchArchive, bundleName(branch, tip)) };
 }
 function detachedMergedInto(git, top) {
   const base = git.defaultBase(top);
@@ -134617,7 +135086,7 @@ async function scanLeftover(files2, top) {
       if (entry.kind === "other") {
         return void 0;
       }
-      (entry.kind === "link" ? links : toWalk).push(join143(folder, entry.name));
+      (entry.kind === "link" ? links : toWalk).push(join144(folder, entry.name));
     }
   }
   return { links: links.sort(), folders: folders.reverse() };
@@ -135086,7 +135555,7 @@ __export(worktree_exports, {
   add: () => add4,
   remove: () => remove
 });
-import { join as join144, resolve as resolve26 } from "node:path";
+import { join as join145, resolve as resolve26 } from "node:path";
 async function add4(args, runtime) {
   const team2 = await teamAt2(runtime);
   const branch = await branchToAdd(args, runtime, team2);
@@ -135175,7 +135644,7 @@ async function remove(args, runtime) {
   }
   const team2 = await teamAt2(runtime);
   const request3 = { path, cwd: runtime.cwd, deleteBranch, base, worktreeFolders: worktreeFolders(runtime, team2) };
-  const branchArchive = team2 === void 0 ? {} : { branchArchive: join144(team2.kit.paths.archive, "branches") };
+  const branchArchive = team2 === void 0 ? {} : { branchArchive: join145(team2.kit.paths.archive, "branches") };
   const decision = await planRemoval({ ...request3, ...branchArchive }, runtime.worktrees);
   if (decision.kind === "refused") {
     throw new RefusedError(decision.reason);
@@ -135299,11 +135768,11 @@ var branch_exports = {};
 __export(branch_exports, {
   prune: () => prune2
 });
-import { join as join145 } from "node:path";
+import { join as join146 } from "node:path";
 async function prune2(args, runtime) {
   const team2 = await teamAt2(runtime);
   const { mainDir } = repoAt(args.flags.get("repo"), runtime, team2);
-  const branchArchive = team2 === void 0 ? {} : { branchArchive: join145(team2.kit.paths.archive, "branches") };
+  const branchArchive = team2 === void 0 ? {} : { branchArchive: join146(team2.kit.paths.archive, "branches") };
   const base = args.flags.get("base");
   const decision = planPrune(runtime.worktrees.git, { mainDir, base, ...branchArchive });
   if (decision.kind === "refused") {
@@ -135361,35 +135830,35 @@ var init_branch = __esm({
 });
 
 // plugins/teamrig/dist/setup/session-files.js
-import { join as join146 } from "node:path";
+import { join as join147 } from "node:path";
 function sessionFilesOf(paths, id) {
   return [
     // InboxDir, src/inbox/store.ts
-    join146(paths.inbox, `${id}.md`),
+    join147(paths.inbox, `${id}.md`),
     // RefreshStore, src/refresh/store.ts: the handover the session writes before a refresh, the refresh phase, a
     // restart, a request and what a refresh carried; the handover sits in a folder of its own (T6412), where a
     // teamrig before it wrote it straight in the handover folder. `hold.json` is a restart's hold by helpers
-    join146(paths.handover, id),
-    join146(paths.handover, `${id}.md`),
-    ...["json", "restart.json", "hold.json", "request.json", "carried.json"].map((suffix) => join146(paths.refresh, `${id}.${suffix}`)),
+    join147(paths.handover, id),
+    join147(paths.handover, `${id}.md`),
+    ...["json", "restart.json", "hold.json", "request.json", "carried.json"].map((suffix) => join147(paths.refresh, `${id}.${suffix}`)),
     // ModelNoticeStore, src/hooks/model-notices.ts
-    join146(paths.modelNotices, `${id}.json`),
+    join147(paths.modelNotices, `${id}.json`),
     // UsageStore, src/budget/store.ts, and WarnStore, src/budget/warn-store.ts
-    join146(paths.usage, `${id}.json`),
-    join146(paths.warn, `${id}.json`),
+    join147(paths.usage, `${id}.json`),
+    join147(paths.warn, `${id}.json`),
     // SessionAskStore, src/core/session-asks.ts
-    join146(paths.lastTaskAsks, `${id}.json`),
-    join146(paths.keepWorkingAsks, `${id}.json`),
-    join146(paths.keepWorkingPushes, `${id}.json`),
+    join147(paths.lastTaskAsks, `${id}.json`),
+    join147(paths.keepWorkingAsks, `${id}.json`),
+    join147(paths.keepWorkingPushes, `${id}.json`),
     // WakeStore and its lock, src/wake/store.ts, and WakePrompts, src/wake/prompts.ts
-    ...["json", "lock", "prompt.json", "asks.json"].map((suffix) => join146(paths.wake, `${id}.${suffix}`)),
+    ...["json", "lock", "prompt.json", "asks.json"].map((suffix) => join147(paths.wake, `${id}.${suffix}`)),
     // WakeAsks, src/wake/asks.ts, and TurnLog, src/turn-log/store.ts: a folder each
     asksFolderOf(paths.wakeAsks, id),
-    join146(paths.turnLog, id),
+    join147(paths.turnLog, id),
     // SessionRecordStore, src/sessions/record.ts
-    join146(paths.sessions, `${id}.json`),
+    join147(paths.sessions, `${id}.json`),
     // the settings a session is launched with, src/cli/skill-listing.ts
-    join146(paths.launchSettings, `${id}.settings.json`)
+    join147(paths.launchSettings, `${id}.settings.json`)
   ];
 }
 var init_session_files = __esm({
@@ -136180,7 +136649,7 @@ var init_bundle_format = __esm({
 });
 
 // plugins/teamrig/dist/setup/backup-places.js
-import { basename as basename22, dirname as dirname35, join as join147, posix as posix52, relative as relative11, sep as sep5, win32 as win3256 } from "node:path";
+import { basename as basename22, dirname as dirname35, join as join148, posix as posix52, relative as relative11, sep as sep5, win32 as win3256 } from "node:path";
 function parkedBeside(skills2, platform) {
   const on = pathsOn(platform);
   return on.join(on.dirname(skills2), PARKED_SKILLS);
@@ -136239,7 +136708,7 @@ function teamSkillsFolders(teamSkills) {
 }
 async function walk3(ports, folder, depth, found2, skipped2) {
   for (const name of (await ports.files.list(folder)).sort()) {
-    const path = join147(folder, name);
+    const path = join148(folder, name);
     const kind = await ports.probe.kind(path);
     if (kind === "file") {
       found2.push(path);
@@ -136317,7 +136786,7 @@ async function findSetupPlaces(ports, host, at2) {
   }
   if (at2.teamSkills !== void 0) {
     const root = dirname35(at2.teamSkills);
-    await named5("team-skills", { root, places: teamSkillsFolders(at2.teamSkills).map((name) => join147(root, name)) });
+    await named5("team-skills", { root, places: teamSkillsFolders(at2.teamSkills).map((name) => join148(root, name)) });
   }
   return { files: files2, absent, skipped: skipped2 };
 }
@@ -136392,7 +136861,7 @@ var init_backup_places = __esm({
 });
 
 // plugins/teamrig/dist/setup/backup-manifest.js
-import { isAbsolute as isAbsolute19, join as join148 } from "node:path";
+import { isAbsolute as isAbsolute19, join as join149 } from "node:path";
 function manifestText(manifest) {
   return `${JSON.stringify(manifest, null, 2)}
 `;
@@ -136474,7 +136943,7 @@ function parseManifest2(text3, hostOf5) {
   return files2 === void 0 || skipped2 === void 0 ? UNREADABLE5 : { kind: "read", manifest: { format: BACKUP_FORMAT, createdAt, ...at2, files: files2, absent, skipped: skipped2 }, host: lookup.host };
 }
 async function readManifest3(files2, dir, hostOf5) {
-  const text3 = await files2.read(join148(dir, MANIFEST2));
+  const text3 = await files2.read(join149(dir, MANIFEST2));
   return text3 === void 0 ? { kind: "missing" } : parseManifest2(text3, hostOf5);
 }
 var BACKUP_FORMAT, TEAM_SKILLS_FORMAT, NO_TEAM_SKILLS_FORMAT, BEFORE_HOST_FORMATS_HOST, SHA2567, UNREADABLE5;
@@ -136496,19 +136965,19 @@ var init_backup_manifest = __esm({
 
 // plugins/teamrig/dist/setup/backup.js
 import { createHash as createHash21 } from "node:crypto";
-import { join as join149 } from "node:path";
+import { join as join150 } from "node:path";
 function sha256Of4(bytes2) {
   return createHash21("sha256").update(bytes2).digest("hex");
 }
 function setupBackupsDir(env, userHome, platform) {
-  return join149(ownerStateDir(env, userHome, platform), KIT_NAME, "setup-backups");
+  return join150(ownerStateDir(env, userHome, platform), KIT_NAME, "setup-backups");
 }
 function storedPath(dir, stored2) {
-  return join149(dir, ...stored2.split("/"));
+  return join150(dir, ...stored2.split("/"));
 }
 async function backupSetup(ports, host, at2, root, now) {
   const stamp = backupStamp(now);
-  const dir = join149(root, stamp);
+  const dir = join150(root, stamp);
   if ((await ports.files.list(dir)).length > 0) {
     throw new Error(`setup backup ${stamp} already exists in ${root}; run it again in a second`);
   }
@@ -136540,14 +137009,14 @@ async function backupSetup(ports, host, at2, root, now) {
     absent,
     skipped: places.skipped
   };
-  if (!await ports.files.createExclusive(join149(dir, MANIFEST2), manifestText(manifest))) {
-    throw new Error(`${join149(dir, MANIFEST2)} already exists; run the backup again`);
+  if (!await ports.files.createExclusive(join150(dir, MANIFEST2), manifestText(manifest))) {
+    throw new Error(`${join150(dir, MANIFEST2)} already exists; run the backup again`);
   }
   return { stamp, dir, manifest, counts: counts2 };
 }
 async function listBackups(ports, root, hostOf5) {
   const stamps = (await ports.files.list(root)).filter((name) => STAMP.test(name)).sort();
-  return Promise.all(stamps.map(async (stamp) => ({ stamp, read: await readManifest3(ports.files, join149(root, stamp), hostOf5) })));
+  return Promise.all(stamps.map(async (stamp) => ({ stamp, read: await readManifest3(ports.files, join150(root, stamp), hostOf5) })));
 }
 function samePlace2(path, other) {
   return path === void 0 || other === void 0 ? path === other : pathKey(path) === pathKey(other);
@@ -136617,9 +137086,9 @@ var init_line_front = __esm({
 });
 
 // plugins/teamrig/dist/delivery/line-front-store.js
-import { join as join150 } from "node:path";
+import { join as join151 } from "node:path";
 function lineFrontPath(state) {
-  return join150(state, LINE_FRONT_FILE);
+  return join151(state, LINE_FRONT_FILE);
 }
 var LineFrontStore;
 var init_line_front_store = __esm({
@@ -137327,7 +137796,7 @@ var team_export_exports = {};
 __export(team_export_exports, {
   teamExport: () => teamExport
 });
-import { join as join151, resolve as resolve28 } from "node:path";
+import { join as join152, resolve as resolve28 } from "node:path";
 function reachOf3(caller, team2, loaded) {
   const own = caller.kind === "lead" ? caller.kit.paths.team : team2;
   if (own === void 0) {
@@ -137404,7 +137873,7 @@ async function readHosts2(runtime, chosen, scope) {
       continue;
     }
     for (const { kind, project, folder, namePrefixes } of moveFiles2.folders(scope)) {
-      const walked2 = await walkFolder(runtime.folders, folder, join151);
+      const walked2 = await walkFolder(runtime.folders, folder, join152);
       const carried2 = (path) => isCarried(folder, path, namePrefixes);
       const files2 = [];
       for (const path of walked2.files.filter(carried2)) {
@@ -137442,7 +137911,7 @@ function notAFileOf(path) {
   return { path, text: void 0, unread: "it is no regular file, folder or link" };
 }
 async function readTeam2(runtime, name, paths, config, parent) {
-  const walked2 = await walkFolder(runtime.folders, paths.home, join151);
+  const walked2 = await walkFolder(runtime.folders, paths.home, join152);
   const files2 = [];
   for (const path of walked2.files) {
     files2.push(await fileOf4(runtime, path));
@@ -137590,7 +138059,7 @@ async function teamExport(args, runtime) {
   return EXIT.ok;
 }
 function placed2(out, path) {
-  return join151(out, ...path.split("/"));
+  return join152(out, ...path.split("/"));
 }
 async function writeBundle2(runtime, out, writes) {
   for (const file2 of writes.files) {
@@ -137880,7 +138349,7 @@ function ok5(value) {
 function fail5(problem) {
   return { ok: false, problem };
 }
-function teamsOf(value) {
+function teamsOf2(value) {
   if (!Array.isArray(value) || value.length === 0) {
     return fail5('"teams" is no list of teams');
   }
@@ -138064,7 +138533,7 @@ function aboveOf(value, teams) {
 }
 function parseBundleManifest(format2, manifest) {
   const refused19 = (problem) => fail5(`${BUNDLE_MANIFEST}: ${problem}`);
-  const teams = teamsOf(manifest["teams"]);
+  const teams = teamsOf2(manifest["teams"]);
   if (!teams.ok) {
     return refused19(teams.problem);
   }
@@ -138116,9 +138585,9 @@ var init_bundle_manifest = __esm({
 });
 
 // plugins/teamrig/dist/team-move/import-apply.js
-import { join as join152, relative as relative13 } from "node:path";
+import { join as join153, relative as relative13 } from "node:path";
 function placed3(folder, path) {
-  return join152(folder, ...path.split("/"));
+  return join153(folder, ...path.split("/"));
 }
 async function holds3(bytes2, path, sha2562) {
   const read7 = await bytes2.read(path);
@@ -138144,7 +138613,7 @@ async function stageTeam(bytes2, folder, writes) {
   return void 0;
 }
 function stagedOf(staging, team2) {
-  return join152(staging, team2);
+  return join153(staging, team2);
 }
 function isStepOf(real, parentReal, name) {
   const rest = real.slice(parentReal.length);
@@ -138164,7 +138633,7 @@ async function walkPath(files2, home, folder, missing2) {
   }
   let path = home;
   for (const name of relative13(home, folder).split(/[\\/]+/).filter((part) => part !== "")) {
-    path = join152(path, name);
+    path = join153(path, name);
     const real = await files2.realPath(path);
     if (real === void 0) {
       return missing2 === "refuse" ? path : void 0;
@@ -138202,7 +138671,7 @@ async function strayIn(files2, folder, writes) {
   const walk4 = async (from, path, real2) => {
     for (const name of await files2.list(path)) {
       const at2 = from === "" ? name : `${from}/${name}`;
-      const entry = join152(path, name);
+      const entry = join153(path, name);
       if (expected.has(at2) && await files2.isPlainFile(entry)) {
         continue;
       }
@@ -138437,7 +138906,7 @@ var init_parent_supply = __esm({
 });
 
 // plugins/teamrig/dist/team-move/import-checks.js
-import { join as join153 } from "node:path";
+import { join as join154 } from "node:path";
 function holds4(record, keyPath2) {
   let at2 = record;
   for (const step of keyPath2) {
@@ -138608,7 +139077,7 @@ function checkDetaches(input, configs, contexts, tasks, refuse5) {
       team: team2.name,
       config: imported2.config,
       record: imported2.record,
-      paths: { home: team2.folder, state: join153(team2.folder, "state") },
+      paths: { home: team2.folder, state: join154(team2.folder, "state") },
       roster: new Roster(imported2.config, team2.name)
     };
     const tree = {
@@ -139209,9 +139678,9 @@ var init_import_writes = __esm({
 });
 
 // plugins/teamrig/dist/team-move/import-undo.js
-import { dirname as dirname37, join as join154, relative as relative14 } from "node:path";
+import { dirname as dirname37, join as join155, relative as relative14 } from "node:path";
 function placed4(folder, path) {
-  return join154(folder, ...path.split("/"));
+  return join155(folder, ...path.split("/"));
 }
 async function shaOf(bytes2, path) {
   const read7 = await bytes2.read(path);
@@ -139348,7 +139817,7 @@ async function planHostFiles(files2, bytes2, recorded, hostFolderOf2) {
     if (folder === void 0) {
       return `${file2.host} names no ${file2.kind} folder${file2.project === void 0 ? "" : ` of project ${file2.project}`} on this machine, so ${file2.path} cannot be found`;
     }
-    const target = join154(folder, ...file2.path.split("/"));
+    const target = join155(folder, ...file2.path.split("/"));
     const linked = await linkOnPath(files2, folder, dirname37(target));
     if (linked !== void 0 && await files2.realPath(dirname37(target)) !== void 0) {
       return `${linked} is a link, so ${target} may lie outside ${folder}; nothing is removed`;
@@ -139400,7 +139869,7 @@ async function planUndo(input) {
   if (!ID_PATTERN.test(team2)) {
     return refused19(`"${team2}" is no team name`);
   }
-  const folder = join154(input.teamsFolder, team2);
+  const folder = join155(input.teamsFolder, team2);
   const recordPath = placed4(folder, IMPORT_RECORD_PATH);
   const noRecord = refused19(`team ${team2} has no import record at ${recordPath}: it was not imported here, or its undo ran`);
   if (await files2.realPath(recordPath) === void 0) {
@@ -139515,7 +139984,7 @@ var init_import_undo = __esm({
 });
 
 // plugins/teamrig/dist/team-move/import-markers.js
-import { join as join155 } from "node:path";
+import { join as join156 } from "node:path";
 async function planMarkers(files2, tokens2, projects) {
   const steps = [];
   for (const token of tokens2) {
@@ -139528,7 +139997,7 @@ async function planMarkers(files2, tokens2, projects) {
   return steps;
 }
 async function markerStep(files2, name, { folder, team: team2 }) {
-  const path = join155(folder, TEAM_POINTER);
+  const path = join156(folder, TEAM_POINTER);
   const found2 = await pointerTeam(files2, [folder]);
   switch (found2.kind) {
     case "none":
@@ -139586,7 +140055,7 @@ __export(team_import_exports, {
   undoLines: () => undoLines,
   undoneLines: () => undoneLines
 });
-import { join as join156, relative as relative15, resolve as resolve29, sep as sep6 } from "node:path";
+import { join as join157, relative as relative15, resolve as resolve29, sep as sep6 } from "node:path";
 function layoutOf(text3) {
   return new Map([...pairsOf("layout", text3)].map(([team2, parent]) => [team2, parent === ROOT_WORD ? void 0 : parent]));
 }
@@ -139628,7 +140097,7 @@ async function fileEntryOf(runtime, path, at2) {
   }
 }
 async function entriesOf2(runtime, dir) {
-  const walked2 = await walkFolder(runtime.folders, dir, join156);
+  const walked2 = await walkFolder(runtime.folders, dir, join157);
   const pathOf5 = (path) => relative15(dir, path).split(sep6).join("/");
   const entries = [];
   for (const path of walked2.files.filter((file2) => pathOf5(file2) !== BUNDLE_MANIFEST)) {
@@ -139649,13 +140118,13 @@ function pinOf2(args, writes) {
   return pin;
 }
 async function manifestOf(runtime, dir, pin) {
-  const text3 = await runtime.files.read(join156(dir, BUNDLE_MANIFEST));
+  const text3 = await runtime.files.read(join157(dir, BUNDLE_MANIFEST));
   if (text3 === void 0) {
     throw new RefusedError(`${dir} holds no ${BUNDLE_MANIFEST}: it is no teamrig bundle`);
   }
   const sha2562 = sha256Of4(Buffer.from(text3, "utf8"));
   if (pin !== void 0 && pin !== sha2562) {
-    throw new RefusedError(`${join156(dir, BUNDLE_MANIFEST)} has sha256 ${sha2562}, not the ${pin} --manifest-sha names: it is not the bundle team export wrote`);
+    throw new RefusedError(`${join157(dir, BUNDLE_MANIFEST)} has sha256 ${sha2562}, not the ${pin} --manifest-sha names: it is not the bundle team export wrote`);
   }
   const read7 = readManifest2(text3);
   if (read7.kind === "refused") {
@@ -139667,7 +140136,7 @@ async function manifestOf(runtime, dir, pin) {
   }
   return { manifest: checked2.value, sha256: sha2562 };
 }
-function placeOf4(team2) {
+function placeOf5(team2) {
   const here = team2.parent === void 0 ? "root" : `under ${team2.parent}`;
   const was = team2.bundleParent === void 0 ? "a root" : `under ${team2.bundleParent}`;
   return team2.parent === team2.bundleParent ? here : `${here} (${was} in the bundle)`;
@@ -139736,7 +140205,7 @@ function importLines(dir, manifest, plan2, checks, hosts2, markers, writes = fal
   return [
     ...writes ? [] : ["DRY RUN nothing is written"],
     `BUNDLE ${dir}: format ${manifest.format}${writer}; ${plan2.files.length} file(s), ${bytes2} byte(s); highest id ${highest}`,
-    ...plan2.teams.map((team2) => `TEAM ${team2.name}: ${placeOf4(team2)}, into ${team2.folder}`),
+    ...plan2.teams.map((team2) => `TEAM ${team2.name}: ${placeOf5(team2)}, into ${team2.folder}`),
     ...plan2.above.map(aboveLine3),
     ...plan2.tokens.map((token) => `TOKEN ${token.name} = ${token.path} (${token.from})`),
     ...hostLines(hosts2),
@@ -139831,7 +140300,7 @@ async function teamImport(args, runtime) {
     userHome: runtime.userHome,
     platform: runtime.platform,
     namings: hostFolderNamings(runtime),
-    folderOf: (team2) => join156(teamsFolder, team2),
+    folderOf: (team2) => join157(teamsFolder, team2),
     layout,
     map
   });
@@ -139847,7 +140316,7 @@ async function teamImport(args, runtime) {
   }
   if (writes) {
     const writesOfTeams = importWrites({ plan: plan2, checks, hostFiles: hosts2.files, manifestSha256: sha2562, at: now.toISOString(), by: importedByOf(caller) });
-    await writeTeams(runtime, kitHome, join156(kitHome, STAGING_FOLDER, stampOf2(now)), plan2, writesOfTeams);
+    await writeTeams(runtime, kitHome, join157(kitHome, STAGING_FOLDER, stampOf2(now)), plan2, writesOfTeams);
     await writeHosts(runtime, plan2, hosts2);
     await writeMarkers(runtime, markers);
   }
@@ -140194,7 +140663,7 @@ var init_team_moved2 = __esm({
 });
 
 // plugins/teamrig/dist/register/compact-backup.js
-import { basename as basename23, join as join157 } from "node:path";
+import { basename as basename23, join as join158 } from "node:path";
 import { folderStamp } from "../install/install-teamrig.js";
 function compactBackupName(now, attempt = 0) {
   return `compact-${folderStamp(now)}${attempt === 0 ? "" : `-${attempt}`}`;
@@ -140239,7 +140708,7 @@ var init_compact_backup = __esm({
           return this.#folder;
         }
         for (let attempt = 0; ; attempt += 1) {
-          const folder = join157(this.#backupsDir, compactBackupName(this.#now, attempt));
+          const folder = join158(this.#backupsDir, compactBackupName(this.#now, attempt));
           if ((await this.#files.list(folder)).length === 0) {
             this.#folder = folder;
             return folder;
@@ -140251,7 +140720,7 @@ var init_compact_backup = __esm({
         if (text3 === void 0) {
           return;
         }
-        const target = join157(await this.#folderToUse(), basename23(source));
+        const target = join158(await this.#folderToUse(), basename23(source));
         const created2 = await this.#files.createExclusive(target, text3).catch((error) => {
           throw new BackupFailedError(source, String(error));
         });
@@ -141223,11 +141692,11 @@ var init_audit2 = __esm({
 });
 
 // plugins/teamrig/dist/memory/files.js
-import { join as join158 } from "node:path";
+import { join as join159 } from "node:path";
 async function memoryFilePaths(files2, folder, indexPath) {
   const found2 = [];
   for (const name of await files2.list(folder)) {
-    const path = join158(folder, name);
+    const path = join159(folder, name);
     if (name.endsWith(".md") && path !== indexPath && await files2.isPlainFile(path)) {
       found2.push({ name, path });
     }
@@ -141253,8 +141722,8 @@ var init_files5 = __esm({
 // plugins/teamrig/dist/memory/reads.js
 import { posix as posix56, win32 as win3260 } from "node:path";
 async function countMemoryReads(deps, scan4) {
-  const join195 = (scan4.platform === "win32" ? win3260 : posix56).join;
-  const byKey2 = new Map(scan4.files.map((name) => [pathKey(join195(scan4.folder, name), scan4.platform), name]));
+  const join196 = (scan4.platform === "win32" ? win3260 : posix56).join;
+  const byKey2 = new Map(scan4.files.map((name) => [pathKey(join196(scan4.folder, name), scan4.platform), name]));
   const counts2 = /* @__PURE__ */ new Map();
   let budget2 = scan4.maxBytes;
   let bytesRead = 0;
@@ -143164,7 +143633,7 @@ var init_rollup = __esm({
 });
 
 // plugins/teamrig/dist/budget/rollup-run.js
-import { join as join159 } from "node:path";
+import { join as join160 } from "node:path";
 function markClaimOf(tree, hostSession) {
   const marks = tree.flatMap(({ team: team2, roster, areaBySession }) => {
     const id = areaBySession.get(hostSession);
@@ -143250,7 +143719,7 @@ async function planDays(files2, input) {
     if (day < range2.from || day > range2.to) {
       continue;
     }
-    const path = join159(folder, rollupFileName(day));
+    const path = join160(folder, rollupFileName(day));
     const text3 = formatRollup({ day, team: team2, rows: rollup2.rows, tasks: rollup2.tasks });
     const stored2 = await files2.read(path);
     const outcome2 = stored2 === void 0 ? "inserted" : stored2 === text3 ? "unchanged" : "changed";
@@ -143399,7 +143868,7 @@ __export(burst_exports, {
   end: () => end,
   start: () => start
 });
-import { join as join160 } from "node:path";
+import { join as join161 } from "node:path";
 import { isDeepStrictEqual as isDeepStrictEqual8 } from "node:util";
 function countFlag(flags, name) {
   const text3 = flags.get(name);
@@ -143425,9 +143894,9 @@ function weekStatusLine(week, zone) {
   }
   return `WEEK ${formatPct(usedPct)} of the week used; the pace ends ${zone.weekdayMinute(new Date(window.paceEnd))}, the reset is ${zone.weekdayMinute(new Date(window.reset))}`;
 }
-async function teamsOf2(runtime, kit2, config, roster, now, usedPct) {
+async function teamsOf3(runtime, kit2, config, roster, now, usedPct) {
   const loaded = await loadTree(runtime);
-  const { weights: work, awaited: asks } = await cachedWork(runtime.files, kit2.paths.events, join160(kit2.paths.usage, WORK_CACHE_FILE), config.register.priorities, now, askSourcesOf(loaded, kit2.paths.team));
+  const { weights: work, awaited: asks } = await cachedWork(runtime.files, kit2.paths.events, join161(kit2.paths.usage, WORK_CACHE_FILE), config.register.priorities, now, askSourcesOf(loaded, kit2.paths.team));
   return teamsOnAccountOf(runtime, { team: kit2.paths.team, config, usageDir: kit2.paths.usage, ids: roster.ids, liftsPath: kit2.paths.lifts, work, asks }, now, usedPct, loaded);
 }
 async function teamSurplusOf(runtime, kit2, config, roster, week, now) {
@@ -143435,7 +143904,7 @@ async function teamSurplusOf(runtime, kit2, config, roster, week, now) {
   if (usedPct === void 0 || window === void 0) {
     return void 0;
   }
-  const teams = await teamsOf2(runtime, kit2, config, roster, now, usedPct);
+  const teams = await teamsOf3(runtime, kit2, config, roster, now, usedPct);
   return surplusOf({ window, now, usedPct, targetPct: config.budget.targetPct, config: config.burst, teams, homePartPct: config.budget.homePartPct });
 }
 function surplusStatusLine(surplus, config, zone) {
@@ -143581,7 +144050,7 @@ async function start(args, runtime) {
     zone,
     profile: DailyProfile.ofQuietHours(config.budget.quietHours),
     sessionsTodayPct: sessionsTodayPct(sessions2, week, bySession2, now),
-    teams: await teamsOf2(runtime, kit2, config, roster, now, week.usedPct),
+    teams: await teamsOf3(runtime, kit2, config, roster, now, week.usedPct),
     ownerAsk: ownerAsk(config)
   });
   if (decision.kind === "refused") {
@@ -143970,7 +144439,7 @@ __export(channel_exports, {
   show: () => show3,
   stable: () => stable
 });
-import { join as join161 } from "node:path";
+import { join as join162 } from "node:path";
 function channelOf2(ref) {
   const named5 = Object.entries(CHANNELS).find(([, each]) => each === ref);
   return named5 === void 0 ? `the branch ${ref ?? ""}, no channel teamrig names` : `the ${named5[0]} channel`;
@@ -143988,13 +144457,13 @@ async function installedOf2(runtime) {
   if (folder === void 0) {
     throw new RefusedError(`${KIT_NAME} does not know where this host keeps its installed plugins, so not which channel it follows`);
   }
-  const listPath = join161(folder, store.listFile);
+  const listPath = join162(folder, store.listFile);
   const installs2 = (store.installs(await runtime.files.read(listPath) ?? "") ?? []).filter((each) => each.plugin === KIT_NAME);
   const install4 = installs2.find((each) => each.reach.kind === "every project") ?? installs2[0];
   if (install4 === void 0) {
     throw new RefusedError(`${listPath} names no ${KIT_NAME} install from a marketplace, so it follows no channel`);
   }
-  return { store, install: install4, marketplacesText: await runtime.files.read(join161(folder, store.marketplacesFile)) ?? "" };
+  return { store, install: install4, marketplacesText: await runtime.files.read(join162(folder, store.marketplacesFile)) ?? "" };
 }
 async function show3(args, runtime) {
   noPositionals(args);
@@ -144267,7 +144736,7 @@ var permissions_exports = {};
 __export(permissions_exports, {
   trim: () => trim3
 });
-import { join as join162 } from "node:path";
+import { join as join163 } from "node:path";
 async function trim3(args, runtime) {
   noPositionals(args);
   const kit2 = await openTeamKit(runtime);
@@ -144294,7 +144763,7 @@ async function trim3(args, runtime) {
     return EXIT.ok;
   }
   const now = runtime.clock.now();
-  const backupDir = join162(ownerStateDir(runtime.env, runtime.userHome, runtime.platform), KIT_NAME, BACKUPS, backupStamp(now));
+  const backupDir = join163(ownerStateDir(runtime.env, runtime.userHome, runtime.platform), KIT_NAME, BACKUPS, backupStamp(now));
   const written3 = await applyTrim(permissions, runtime.files, plans, backupDir, now);
   const wrote = written3.filter((write2) => write2.result === "wrote").length;
   runtime.out.stdout(`WROTE ${wrote} of ${written3.length} file(s); their old text and a manifest are in ${backupDir}`);
@@ -144341,7 +144810,7 @@ var init_rank = __esm({
 });
 
 // plugins/teamrig/dist/setup/scan-context.js
-import { basename as basename25, dirname as dirname38, isAbsolute as isAbsolute21, join as join163, resolve as resolve30 } from "node:path";
+import { basename as basename25, dirname as dirname38, isAbsolute as isAbsolute21, join as join164, resolve as resolve30 } from "node:path";
 function importsOf(text3, importer, userHome) {
   const prose = text3.replace(CODE, " ");
   return Array.from(prose.matchAll(IMPORT), (match) => {
@@ -144382,7 +144851,7 @@ async function readSkills(files2, at2) {
 async function readAgentFolder(files2, folder, scope) {
   const listed6 = [];
   for (const file2 of (await files2.list(folder)).filter((name) => name.endsWith(AGENT_FILE)).sort()) {
-    const path = join163(folder, file2);
+    const path = join164(folder, file2);
     const text3 = await files2.read(path);
     if (text3 !== void 0) {
       const front = splitFrontmatter(text3).front;
@@ -144776,7 +145245,7 @@ var init_scan_unused = __esm({
 });
 
 // plugins/teamrig/dist/setup/scan-report.js
-function ageOf(ms) {
+function ageOf2(ms) {
   const minutes2 = Math.floor(ms / 6e4);
   if (minutes2 < 1) {
     return "under a minute";
@@ -144788,7 +145257,7 @@ function backupLine(backup2, now) {
   if (backup2 === void 0) {
     return `NO BACKUP of this setup: change nothing in it before ${KIT_NAME} setup backup makes one`;
   }
-  return `BACKUP ${backup2.stamp}, made ${ageOf(now - backup2.madeAt)} ago: ${KIT_NAME} setup restore ${backup2.stamp} previews putting the setup back`;
+  return `BACKUP ${backup2.stamp}, made ${ageOf2(now - backup2.madeAt)} ago: ${KIT_NAME} setup restore ${backup2.stamp} previews putting the setup back`;
 }
 function perTurn(tokens2) {
   return `~${formatCount(tokens2)} tokens/turn`;
@@ -144961,7 +145430,7 @@ var init_scan_duplicates = __esm({
 });
 
 // plugins/teamrig/dist/setup/scan-settings.js
-import { join as join164 } from "node:path";
+import { join as join165 } from "node:path";
 function wideFindings(plan2) {
   const removed3 = countOf3(plan2.trim.removed);
   return removed3 === 0 ? [] : [{ kind: "wide-allow", path: plan2.file.path, what: `${removed3} allow rule(s) approve a whole tool or hold a credential: ${formatCounts(plan2.trim.removed)}` }];
@@ -144991,7 +145460,7 @@ async function bypassFileFindings(permissions, files2, places) {
   for (const place of bypass.places) {
     const folder = place.folder(places.userHome, places.project);
     for (const name of (await files2.list(folder)).filter((one) => place.holds(one)).sort()) {
-      const path = join164(folder, name);
+      const path = join165(folder, name);
       const text3 = await files2.read(path);
       const setting = text3 === void 0 ? void 0 : bypass.read(text3);
       if (setting !== void 0)
@@ -145040,7 +145509,7 @@ var init_scan_settings = __esm({
 });
 
 // plugins/teamrig/dist/setup/scan-plugin-hooks.js
-import { join as join165 } from "node:path";
+import { join as join166 } from "node:path";
 async function jsonAt(files2, path) {
   const text3 = await files2.read(path);
   return text3 === void 0 ? void 0 : jsonObjectOf(text3);
@@ -145064,16 +145533,16 @@ function namedFiles(hooks2) {
   return Array.isArray(hooks2) ? hooks2.filter((path) => typeof path === "string") : [];
 }
 async function hooksSources(files2, installPath) {
-  const manifestPath = join165(installPath, ".claude-plugin", "plugin.json");
+  const manifestPath = join166(installPath, ".claude-plugin", "plugin.json");
   const manifest = await jsonAt(files2, manifestPath);
-  const named5 = namedFiles(manifest?.["hooks"]).map((path) => join165(installPath, path));
-  const paths = [join165(installPath, "hooks", "hooks.json"), ...named5].filter((path, index, all) => all.findIndex((other) => samePath5(other, path)) === index);
+  const named5 = namedFiles(manifest?.["hooks"]).map((path) => join166(installPath, path));
+  const paths = [join166(installPath, "hooks", "hooks.json"), ...named5].filter((path, index, all) => all.findIndex((other) => samePath5(other, path)) === index);
   const read7 = await Promise.all(paths.map(async (path) => ({ path, settings: await jsonAt(files2, path) })));
   const sources = read7.flatMap(({ path, settings }) => settings === void 0 ? [] : [{ path, settings }]);
   return manifest !== void 0 && isRecord(manifest["hooks"]) ? [...sources, { path: manifestPath, settings: manifest }] : sources;
 }
 async function scanPluginHooks(files2, plugin, at2, hooks2, secrets) {
-  const text3 = await files2.read(join165(at2.claudeDir, "plugins", plugin.listFile));
+  const text3 = await files2.read(join166(at2.claudeDir, "plugins", plugin.listFile));
   const installs2 = (text3 === void 0 ? void 0 : plugin.installs(text3)) ?? [];
   const enabled = await enabledPlugins(files2, at2);
   const found2 = /* @__PURE__ */ new Map();
@@ -145684,7 +146153,7 @@ var init_parse2 = __esm({
 });
 
 // plugins/teamrig/dist/test-run/logs.js
-import { join as join166 } from "node:path";
+import { join as join167 } from "node:path";
 function prefixOf(session) {
   return session === null ? "test-" : `test-${session}-`;
 }
@@ -145703,7 +146172,7 @@ async function reserveLog(files2, dir, session, firstText2) {
   const prefix = prefixOf(session);
   const [newest2 = 0] = await runNumbers(files2, dir, prefix);
   for (let next = newest2 + 1; ; next += 1) {
-    const path = join166(dir, `${prefix}${next}${SUFFIX3}`);
+    const path = join167(dir, `${prefix}${next}${SUFFIX3}`);
     if (await files2.createExclusive(path, firstText2)) {
       return path;
     }
@@ -145712,7 +146181,7 @@ async function reserveLog(files2, dir, session, firstText2) {
 async function pruneLogs(files2, dir, session, keep3 = KEPT_LOGS) {
   const prefix = prefixOf(session);
   for (const old of (await runNumbers(files2, dir, prefix)).slice(keep3)) {
-    await files2.remove(join166(dir, `${prefix}${old}${SUFFIX3}`));
+    await files2.remove(join167(dir, `${prefix}${old}${SUFFIX3}`));
   }
 }
 function endLine(end2) {
@@ -146124,7 +146593,7 @@ var init_queue_view = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/queue-json.js
-import { join as join167 } from "node:path";
+import { join as join168 } from "node:path";
 function refuseStepWords(args) {
   const given2 = [...[...args.flags.keys()].filter((flag4) => !JSON_FLAGS.has(flag4)), ...[...args.switches].filter((name) => name !== JSON_SWITCH)];
   if (given2.length > 0 || args.rest.length > 0) {
@@ -146148,7 +146617,7 @@ async function liveRunsOf2(runtime, dir) {
     if (!name.endsWith(RUN_RECORD_SUFFIX)) {
       continue;
     }
-    const text3 = await runtime.files.read(join167(dir, name));
+    const text3 = await runtime.files.read(join168(dir, name));
     const record = text3 === void 0 ? void 0 : parseRunRecord(text3);
     if (record !== void 0 && runtime.sessionProcesses.alive(record.pid)) {
       runs.push(record);
@@ -146208,13 +146677,13 @@ var init_queue_json = __esm({
 
 // plugins/teamrig/dist/delivery/push-pass.js
 import { createHash as createHash22 } from "node:crypto";
-import { join as join168 } from "node:path";
+import { join as join169 } from "node:path";
 function passFolder(tree) {
-  return join168(tree.gitDir, "teamrig", "pre-push");
+  return join169(tree.gitDir, "teamrig", "pre-push");
 }
 function passPath(tree, command) {
   const hash = createHash22("sha256").update(command).digest("hex").slice(0, 16);
-  return join168(passFolder(tree), `${tree.tree}-${hash}.json`);
+  return join169(passFolder(tree), `${tree.tree}-${hash}.json`);
 }
 function parsePass(text3) {
   let value;
@@ -146243,7 +146712,7 @@ async function recordPass(files2, tree, command, what, now) {
 `);
   const folder = passFolder(tree);
   for (const name of (await files2.list(folder)).filter((entry) => PASS_FILE.test(entry))) {
-    const path = join168(folder, name);
+    const path = join169(folder, name);
     const kept2 = parsePass(await files2.read(path) ?? "");
     if (kept2 === void 0 || !isFresh(kept2, now)) {
       await files2.remove(path);
@@ -146282,7 +146751,7 @@ function runLimitOf(baseMinutes, taken2, now) {
   if (fit === void 0) {
     return { minutes: baseMinutes, mark: {} };
   }
-  const left = (Date.parse(lock.expiresAt) - now) / MINUTE_MS12 - QUEUE_TTL_MARGIN_MINUTES;
+  const left = (Date.parse(lock.expiresAt) - now) / MINUTE_MS13 - QUEUE_TTL_MARGIN_MINUTES;
   const minutes2 = Math.max(baseMinutes, Math.floor(Math.min(baseMinutes * fit.stretch, left)));
   return { minutes: minutes2, mark: { fitted: { cpuWorkers: fit.workers, maxRunMinutes: minutes2 } } };
 }
@@ -146290,14 +146759,14 @@ function nestedRunMinutes(baseMinutes, env, cores) {
   const workers = cpuWorkersOf(env);
   return workers === void 0 || workers >= cores ? baseMinutes : Math.floor(baseMinutes * fitOfWorkers(workers, cores).stretch);
 }
-var MINUTE_MS12;
+var MINUTE_MS13;
 var init_cpu_fit = __esm({
   "plugins/teamrig/dist/delivery/cpu-fit.js"() {
     "use strict";
     init_defaults();
     init_cpu_workers();
     init_cpu();
-    MINUTE_MS12 = 6e4;
+    MINUTE_MS13 = 6e4;
   }
 });
 
@@ -146741,7 +147210,7 @@ var init_stoppable = __esm({
 });
 
 // plugins/teamrig/dist/worktree/linked-install.js
-import { join as join169 } from "node:path";
+import { join as join170 } from "node:path";
 function nameOf6(path) {
   return path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);
 }
@@ -146781,10 +147250,10 @@ function listOf11(names2) {
   return `${names2.slice(0, LISTED3).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`;
 }
 async function linkedInstallCheck(files2, folder, platform = process.platform) {
-  const modules = join169(folder, "node_modules");
-  const lockText2 = await files2.read(join169(folder, LOCKFILE));
+  const modules = join170(folder, "node_modules");
+  const lockText2 = await files2.read(join170(folder, LOCKFILE));
   const real = lockText2 === void 0 ? void 0 : await files2.realPath(modules);
-  const recordText2 = lockText2 === void 0 || real === void 0 ? void 0 : await files2.read(join169(real, INSTALL_RECORD));
+  const recordText2 = lockText2 === void 0 || real === void 0 ? void 0 : await files2.read(join170(real, INSTALL_RECORD));
   const drift = lockText2 === void 0 || recordText2 === void 0 ? void 0 : installDrift(lockText2, recordText2);
   if (drift === void 0 || real === void 0) {
     return CLEAN;
@@ -146810,7 +147279,7 @@ var init_linked_install = __esm({
 });
 
 // plugins/teamrig/dist/merge/gate-holds.js
-import { join as join170 } from "node:path";
+import { join as join171 } from "node:path";
 function gateHoldId(change2) {
   return `G${changeHash(change2)}`;
 }
@@ -146871,7 +147340,7 @@ var init_gate_holds = __esm({
         return this.files.remove(this.pathOf(repo, branch));
       }
       pathOf(repo, branch) {
-        return join170(this.dir, `${encodeURIComponent(repo)}~${encodeURIComponent(branch)}.json`);
+        return join171(this.dir, `${encodeURIComponent(repo)}~${encodeURIComponent(branch)}.json`);
       }
     };
     HOLD_TEXT_FIELDS2 = ["id", "repo", "branch", "base", "head", "tree", "task", "session", "reviewer", "createdAt"];
@@ -147099,7 +147568,7 @@ var init_decision_records = __esm({
 });
 
 // plugins/teamrig/dist/merge/dependencies.js
-import { join as join171 } from "node:path";
+import { join as join172 } from "node:path";
 async function rangeInstallTouches(git, dir, from, to) {
   const paths = git.changedPaths(dir, from, to);
   if (paths === void 0) {
@@ -147109,7 +147578,7 @@ async function rangeInstallTouches(git, dir, from, to) {
 }
 async function runDependencyCheck(ports, check4) {
   const { argv: argv2, cwd, baseline, env, timeoutMs, onLine } = check4;
-  const file2 = baseline === void 0 ? void 0 : { path: join171(check4.folder, `baseline-${ports.newId()}.${LOCKFILE}`), text: baseline };
+  const file2 = baseline === void 0 ? void 0 : { path: join172(check4.folder, `baseline-${ports.newId()}.${LOCKFILE}`), text: baseline };
   if (file2 !== void 0) {
     await ports.files.write(file2.path, file2.text);
   }
@@ -147351,9 +147820,9 @@ var init_owner_approval = __esm({
 });
 
 // plugins/teamrig/dist/merge/pending-merges.js
-import { join as join172 } from "node:path";
+import { join as join173 } from "node:path";
 function pendingMergePath(places, repo, branch) {
-  return join172(places.pendingMerges, `${encodeURIComponent(`${repo}/${branch}`)}.json`);
+  return join173(places.pendingMerges, `${encodeURIComponent(`${repo}/${branch}`)}.json`);
 }
 function formatPendingMerge(pending) {
   const { session, repo, branch, head, base, since: since2, note, merge: merge2 } = pending;
@@ -147553,7 +148022,7 @@ async function dependencyHold(git, top, onto, repo) {
 }
 function fittedStep(setup2, ports, taking, what) {
   const limit = runLimitOf(setup2.delivery.queue.maxRunMinutes, taking, ports.clock.now());
-  return { mark: { ...taking.markOf(what), ...limit.mark }, timeoutMs: limit.minutes * MINUTE_MS13 };
+  return { mark: { ...taking.markOf(what), ...limit.mark }, timeoutMs: limit.minutes * MINUTE_MS14 };
 }
 async function dependencyCheckRefusal(setup2, ports, plan2, taking, base) {
   const { top, branch, defaultBranch, repo } = plan2;
@@ -147929,7 +148398,7 @@ async function mergeBranch(setup2, ports, request3) {
     session: request3.session,
     purpose: `merge ${repo.name}`,
     line,
-    maxWaitMs: wait2.maxMinutes * MINUTE_MS13,
+    maxWaitMs: wait2.maxMinutes * MINUTE_MS14,
     pollMs: wait2.pollSeconds * 1e3,
     zone: setup2.zone,
     onWait: sayingWaits(waits, ports.say),
@@ -147988,7 +148457,7 @@ async function mergeBranch(setup2, ports, request3) {
   const how = outcome2.via === "push" ? `pushed ${outcome2.range} to ${defaultBranch}` : `merged ${outcome2.range} into ${defaultBranch} through the merge command`;
   return { kind: "done", summary: `${how}${deploys}` };
 }
-var MINUTE_MS13, PUSH_ATTEMPTS, MERGE_ENV, PROTECTED_BRANCHES;
+var MINUTE_MS14, PUSH_ATTEMPTS, MERGE_ENV, PROTECTED_BRANCHES;
 var init_merge = __esm({
   "plugins/teamrig/dist/merge/merge.js"() {
     "use strict";
@@ -148023,7 +148492,7 @@ var init_merge = __esm({
     init_pending_merges();
     init_review_check();
     init_review_gate_step();
-    MINUTE_MS13 = 6e4;
+    MINUTE_MS14 = 6e4;
     PUSH_ATTEMPTS = 3;
     MERGE_ENV = { branch: "TEAMRIG_MERGE_BRANCH", base: "TEAMRIG_MERGE_BASE", head: "TEAMRIG_MERGE_HEAD", checks: "TEAMRIG_MERGE_CHECKS" };
     PROTECTED_BRANCHES = ["main", "master"];
@@ -148315,7 +148784,7 @@ async function refuseUnstartable(runtime, gate, inLine) {
 async function alertFollowWait(runtime, context, wait2) {
   const { kit: kit2, config, say } = context;
   const lead = config.roles.lead;
-  const waited = minutesText(Math.round(wait2.waitedMs / MINUTE_MS14));
+  const waited = minutesText(Math.round(wait2.waitedMs / MINUTE_MS15));
   const text3 = `${wait2.session}'s queued ${wait2.what} has waited ${waited} on the tasks it follows (${wait2.reason}); it waits on, holding no place in line; teamrig withdraw --session ${wait2.session} --what "${wait2.what}" stops it`;
   say(`told ${lead}: it has waited ${waited} on the tasks it follows`);
   const problem = await postUrgentLine(runtime, kit2, config, { to: lead, from: wait2.session, text: text3 });
@@ -148452,7 +148921,7 @@ async function runUnderParent(runtime, say, parent, step) {
   const maxRunMinutes = nestedRunMinutes(step.maxRunMinutes, env, runtime.cpu.cores());
   say(`${STEP_RUNNING}${what} under the host lock of ${parent} (killed after ${minutesText(maxRunMinutes)})`);
   await step.reporting.started();
-  const end2 = await runStoppable(runtime, watching, (stop3) => runtime.steps.run({ command: commandLine2(words, runtime.platform), cwd: runtime.cwd, env, timeoutMs: maxRunMinutes * MINUTE_MS14, stop: stop3, cpu: "inherited" }));
+  const end2 = await runStoppable(runtime, watching, (stop3) => runtime.steps.run({ command: commandLine2(words, runtime.platform), cwd: runtime.cwd, env, timeoutMs: maxRunMinutes * MINUTE_MS15, stop: stop3, cpu: "inherited" }));
   return report3(runtime, say, end2, { ...step, maxRunMinutes });
 }
 function handsOver(watching, prePush) {
@@ -148511,7 +148980,7 @@ async function afterPrePush(runtime, prePush, what, code2, waitedMs) {
     return code2;
   }
   const next = passed3 === void 0 ? `no pass was recorded, as ${noPassText(prePush.before, after)}: commit, then push again` : "push again: it reuses this pass";
-  throw new RefusedError(`push declined: its checks waited ${minutesText(Math.round(waitedMs / MINUTE_MS14))} for the host lock, long enough for its connection to close; ${next}`);
+  throw new RefusedError(`push declined: its checks waited ${minutesText(Math.round(waitedMs / MINUTE_MS15))} for the host lock, long enough for its connection to close; ${next}`);
 }
 async function refuseStaleInstall(runtime, kind, folder, say) {
   if (!INSTALL_KINDS.has(kind)) {
@@ -148630,7 +149099,7 @@ async function queue(args, runtime) {
     const own = line.task === void 0 ? void 0 : (await register.read()).state.tasks.get(line.task);
     const follows = followsOf(afterFlag, request3.kind, own, delivery.queue.waitOnAfter);
     if (follows.length > 0) {
-      const followed = await unlessStopped(watching.stop, waitForFollows(followWaitsOf(runtime, places.hostLock), runtime, { session, purpose: `heavy: ${what}`, follows, arrivedAt: new Date(arrivedAt).toISOString(), pollMs: delivery.wait.pollSeconds * 1e3, alertAfterMs: delivery.queue.afterAlertMinutes * MINUTE_MS14 }, {
+      const followed = await unlessStopped(watching.stop, waitForFollows(followWaitsOf(runtime, places.hostLock), runtime, { session, purpose: `heavy: ${what}`, follows, arrivedAt: new Date(arrivedAt).toISOString(), pollMs: delivery.wait.pollSeconds * 1e3, alertAfterMs: delivery.queue.afterAlertMinutes * MINUTE_MS15 }, {
         look: followLookOf({ files: runtime.files, register, ledger: places.ledger, merges: places.merges, team: kit2.paths.team }, line.task, follows),
         onWait: (told7) => {
           waits.tell(told7);
@@ -148657,7 +149126,7 @@ async function queue(args, runtime) {
       session,
       // The purpose is what withdraw's list and other steps' wait lines show, so it names the step's real weight (#1511).
       `${small ? "small" : "heavy"}: ${what}`,
-      delivery.queue.waitMinutes * MINUTE_MS14,
+      delivery.queue.waitMinutes * MINUTE_MS15,
       delivery.wait.pollSeconds * 1e3,
       (holder, ahead, arrivedAfter) => {
         const text3 = `${waiting}: ${waitText2(holder, ahead, zone, arrivedAfter)}`;
@@ -148708,7 +149177,7 @@ async function queue(args, runtime) {
       say(`${STEP_RUNNING}${what} (killed after ${minutesText(limit.minutes)})`);
       await reporting.started();
       const awayMs = () => lock.awayMs(taking.lock.id);
-      const asked = { command: commandLine2(words, runtime.platform), cwd: runtime.cwd, env: { ...underLock2(step.env, taking.lock, taking.fit), [ENV.stepStatus]: lock.statusPathOf(taking.lock.id) }, timeoutMs: limit.minutes * MINUTE_MS14, awayMs, ...cpu };
+      const asked = { command: commandLine2(words, runtime.platform), cwd: runtime.cwd, env: { ...underLock2(step.env, taking.lock, taking.fit), [ENV.stepStatus]: lock.statusPathOf(taking.lock.id) }, timeoutMs: limit.minutes * MINUTE_MS15, awayMs, ...cpu };
       const mark = { ...owner, id: taking.lock.id, what, ...waited, ...startIdleOf(taking), ...limit.mark, ...taking.sharing === void 0 || taking.sharing.heavy ? {} : { shared: true }, ranIn: treeFieldsOf(folder, tree) };
       const end2 = await runStoppable(runtime, watching, (stop3) => runRecorded(runtime, { places, delivery, opened: (start4) => reporting.opened({ ledger: places.ledger, start: start4 }) }, { ...mark, request: { ...asked, stop: stop3 } }));
       const code2 = await report3(runtime, say, end2, { ...step, maxRunMinutes: limit.minutes });
@@ -148723,7 +149192,7 @@ async function queue(args, runtime) {
     watching.close();
   }
 }
-var MINUTE_MS14, STEP_RUNNING, LIGHT_TEXT, DETACHED_RUNNERS, INSTALL_KINDS;
+var MINUTE_MS15, STEP_RUNNING, LIGHT_TEXT, DETACHED_RUNNERS, INSTALL_KINDS;
 var init_queue = __esm({
   "plugins/teamrig/dist/cli/commands/queue.js"() {
     "use strict";
@@ -148780,7 +149249,7 @@ var init_queue = __esm({
     init_linked_install();
     init_detached_run();
     init_hook_input2();
-    MINUTE_MS14 = 6e4;
+    MINUTE_MS15 = 6e4;
     STEP_RUNNING = "running: ";
     LIGHT_TEXT = "runs holding no host share (--light): its command takes the whole host back with teamrig step-back before local work";
     DETACHED_RUNNERS = {
@@ -148798,7 +149267,7 @@ __export(test_exports, {
   runsOneSpecFile: () => runsOneSpecFile,
   test: () => test
 });
-import { join as join173 } from "node:path";
+import { join as join174 } from "node:path";
 function givenSession(args, runtime) {
   const flag4 = args.flags.get("session");
   if (flag4 !== void 0) {
@@ -148810,7 +149279,7 @@ function givenSession(args, runtime) {
 async function logPlace(runtime, session) {
   const found2 = await resolveTeam(runtime.files, runtime.env, teamFolders(runtime, [runtime.cwd]));
   if (found2.kind !== "team") {
-    return { dir: join173(resolveKitHome(runtime.env, runtime.userHome), "logs"), session, maxFailureChars: DEFAULT_TESTS.maxFailureChars, idleStopSeconds: DEFAULT_TESTS.idleStopSeconds, passEnv: DEFAULT_PASS_ENV, hidden: [], queued: false };
+    return { dir: join174(resolveKitHome(runtime.env, runtime.userHome), "logs"), session, maxFailureChars: DEFAULT_TESTS.maxFailureChars, idleStopSeconds: DEFAULT_TESTS.idleStopSeconds, passEnv: DEFAULT_PASS_ENV, hidden: [], queued: false };
   }
   const kit2 = await openKit(runtime, found2.team);
   if (kit2.load.status !== "loaded") {
@@ -149566,7 +150035,7 @@ var init_run_overlay = __esm({
 });
 
 // plugins/teamrig/dist/overlay/install.js
-import { join as join174 } from "node:path";
+import { join as join175 } from "node:path";
 function lastLines(result2, count4 = FAILURE_TAIL_LINES) {
   const text3 = result2.stderr.trim() === "" ? result2.stdout : result2.stderr;
   return text3.split(/\r?\n/).filter((line) => line.trim() !== "").slice(-count4);
@@ -149602,15 +150071,15 @@ function isStaleStaging(name, now) {
 }
 async function clearStaging(ports, home) {
   const now = ports.clock.now();
-  const leftovers = (await ports.files.list(home)).filter((name) => isStaleStaging(name, now)).map((name) => join174(home, name));
+  const leftovers = (await ports.files.list(home)).filter((name) => isStaleStaging(name, now)).map((name) => join175(home, name));
   for (const leftover of leftovers) {
     await ports.tree.removeFolder(leftover);
   }
   return leftovers;
 }
 async function buildIn(ports, request3, staging) {
-  await ports.files.write(join174(staging, "package.json"), overlayPackageText());
-  await ports.files.write(join174(staging, "package-lock.json"), overlayLockText());
+  await ports.files.write(join175(staging, "package.json"), overlayPackageText());
+  await ports.files.write(join175(staging, "package-lock.json"), overlayLockText());
   const { command, prefix } = request3.npm;
   const ci = await runStep(ports, `npm ${NPM_CI_ARGS.join(" ")}`, command, [...prefix, ...NPM_CI_ARGS], staging, request3.env);
   if (ci !== void 0)
@@ -149653,7 +150122,7 @@ async function installOverlay(ports, request3) {
   if (await installProblem(ports.files, folder) === void 0) {
     return { cleared, outcome: { kind: "present", folder } };
   }
-  const staging = join174(home, stagingFolderName(ports.clock.now(), ports.stagingName()));
+  const staging = join175(home, stagingFolderName(ports.clock.now(), ports.stagingName()));
   let failed8;
   try {
     failed8 = await buildIn(ports, request3, staging);
@@ -153010,7 +153479,7 @@ var init_reads2 = __esm({
 function lowerSet(values) {
   return new Set(values.map((value) => value.toLowerCase()));
 }
-function inScope2(issue, request3, keepsHeld) {
+function inScope3(issue, request3, keepsHeld) {
   if (request3.scope.all || keepsHeld && request3.held.includes(issue.number)) {
     return true;
   }
@@ -153064,7 +153533,7 @@ function referenceList(options = {}) {
     if (repo !== REPO4) {
       return Promise.resolve(lies.has("missingAsEmpty") ? { kind: "listed", issues: [], notes: [] } : { kind: "failed", reason: `no place ${repo}` });
     }
-    const wanted2 = issues.filter((issue) => issue.state === "open" || lies.has("keepsOldClosed") || (issue.closedOn ?? "") >= closedSince2).filter((issue) => request3 === void 0 || inScope2(issue, request3, !lies.has("dropsHeld")));
+    const wanted2 = issues.filter((issue) => issue.state === "open" || lies.has("keepsOldClosed") || (issue.closedOn ?? "") >= closedSince2).filter((issue) => request3 === void 0 || inScope3(issue, request3, !lies.has("dropsHeld")));
     return Promise.resolve({ kind: "listed", issues: paged(wanted2, lies).map((issue) => hostIssue2(issue, lies)), notes: [] });
   };
   const world = {
@@ -153361,7 +153830,7 @@ __export(conformance_client_exports, {
   scriptOf: () => scriptOf2
 });
 import { createHash as createHash23 } from "node:crypto";
-import { isAbsolute as isAbsolute23, join as join175 } from "node:path";
+import { isAbsolute as isAbsolute23, join as join176 } from "node:path";
 function scriptOf2(text3) {
   let parsed15;
   try {
@@ -153443,14 +153912,14 @@ async function conformanceClient(args, runtime) {
   }
   const wanted2 = stepsWanted(args.flags.get("steps"), script3.steps.length);
   const sha = createHash23("sha256").update(text3, "utf8").digest("hex");
-  const markPath = join175(home, CLIENT_MARK);
+  const markPath = join176(home, CLIENT_MARK);
   const mark = markOf2(await runtime.files.read(markPath));
   if (mark === void 0) {
     if ((await runtime.files.list(home)).length > 0) {
       throw new RefusedError(`${home} holds files the kit did not write: give an empty or missing folder`);
     }
-    await runtime.files.makeFolder(join175(home, "teams", script3.teamId));
-    await runtime.files.write(join175(home, "teams", script3.teamId, "config.json"), formatConfig(script3.team));
+    await runtime.files.makeFolder(join176(home, "teams", script3.teamId));
+    await runtime.files.write(join176(home, "teams", script3.teamId, "config.json"), formatConfig(script3.team));
   } else if (mark.script !== sha) {
     throw new RefusedError(`${home} was made from another script: give an empty folder`);
   } else if (mark.applied > wanted2) {
@@ -153992,7 +154461,7 @@ var init_key = __esm({
 });
 
 // plugins/teamrig/dist/kit/kit-update.js
-import { join as join176 } from "node:path";
+import { join as join177 } from "node:path";
 function releaseOrder2(a, b) {
   const wanted2 = parseVersion(a);
   const held3 = parseVersion(b);
@@ -154019,7 +154488,7 @@ async function findKitUpdate(ports, channel) {
   return order === 0 ? { kind: "current", release, current } : { kind: "newer", release, current };
 }
 function kitUpdateCloneFolder(kitHome, pid) {
-  return join176(kitHome, KIT_CLONES_FOLDER, `kit-update-${pid}`);
+  return join177(kitHome, KIT_CLONES_FOLDER, `kit-update-${pid}`);
 }
 async function applyKitUpdate(ports, release) {
   const folder = kitUpdateCloneFolder(ports.kitHome, ports.pid);
@@ -154061,9 +154530,9 @@ var init_kit_update = __esm({
 });
 
 // plugins/teamrig/dist/cli/install-record.js
-import { join as join177 } from "node:path";
+import { join as join178 } from "node:path";
 function installRecordPath(kitHome) {
-  return join177(kitHome, KIT_INSTALL_RECORD);
+  return join178(kitHome, KIT_INSTALL_RECORD);
 }
 async function readInstallRecord(files2, path) {
   const text3 = await files2.read(path);
@@ -154237,7 +154706,7 @@ var init_kit_marketplace = __esm({
 });
 
 // plugins/teamrig/dist/cli/plugin-behind.js
-import { join as join178 } from "node:path";
+import { join as join179 } from "node:path";
 function kitPluginInstall(installs2) {
   const own = installs2.filter((each) => each.plugin === KIT_NAME);
   return own.find((each) => each.reach.kind === "every project") ?? own[0];
@@ -154250,7 +154719,7 @@ async function newerPublished(runtime, ports, plugin, install4) {
   if (pluginsFolder === void 0) {
     return void 0;
   }
-  const paths = { pluginsFolder, updatesFolder: join178(resolveKitHome(runtime.env, runtime.userHome), "updates") };
+  const paths = { pluginsFolder, updatesFolder: join179(resolveKitHome(runtime.env, runtime.userHome), "updates") };
   const check4 = new UpdateCheck({ files: runtime.files, git: hookGit(runtime.hooks, runtime.env), paths, plugin, now: () => runtime.clock.now() });
   const newest2 = await check4.newest(install4.plugin, install4.marketplace);
   return newest2 !== void 0 && isNewer(newest2, install4.version) ? newest2 : void 0;
@@ -154383,7 +154852,7 @@ __export(setup_hosts_exports, {
   pluginFilePath: () => pluginFilePath2,
   pluginFileText: () => pluginFileText
 });
-import { join as join179 } from "node:path";
+import { join as join180 } from "node:path";
 async function hosts(args, runtime) {
   noPositionals(args);
   const write2 = args.switches.has("yes");
@@ -154436,7 +154905,7 @@ async function hostPresence(runtime, ports) {
 }
 function pluginFilePath2(runtime, ports, file2) {
   const folder = isUnsupported(ports.paths) ? void 0 : ports.paths.pluginsFolder(runtime.userHome);
-  return folder === void 0 ? void 0 : join179(folder, file2);
+  return folder === void 0 ? void 0 : join180(folder, file2);
 }
 async function pluginFileText(runtime, ports, file2) {
   const path = pluginFilePath2(runtime, ports, file2);
@@ -154537,7 +155006,7 @@ var init_setup_hosts = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/install-deny-lines.js
-import { extname as extname5, join as join180 } from "node:path";
+import { extname as extname5, join as join181 } from "node:path";
 async function denyLinesStep(runtime, hosts2, write2) {
   runtime.out.stdout("STEP deny lines");
   const outcomes = [];
@@ -154609,7 +155078,7 @@ async function addLines(runtime, target, missing2, write2) {
     await runtime.files.write(file2, added3.value);
     return { lines: [`INSTALLED ${name}: ${what} are in ${file2}, a new file`, ...steps], failed: false };
   }
-  const config = { configPath: file2, backupsDir: join180(kitHome, "backups"), backupName: target.backupName };
+  const config = { configPath: file2, backupsDir: join181(kitHome, "backups"), backupName: target.backupName };
   const backup2 = await writeTextWithBackup(runtime.files, config, added3.value, runtime.clock, extname5(file2));
   return { lines: [`INSTALLED ${name}: ${what} are in ${file2}; the old file is at ${backup2}`, ...steps], failed: false };
 }
@@ -154630,7 +155099,7 @@ var init_install_deny_lines = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/uninstall-deny-lines.js
-import { extname as extname6, join as join181 } from "node:path";
+import { extname as extname6, join as join182 } from "node:path";
 async function denyRemovals(runtime, kitHome) {
   const record = await readInstallRecord(runtime.files, installRecordPath(kitHome));
   const removals = [];
@@ -154668,7 +155137,7 @@ async function removeDenyLines(runtime, kitHome, plan2) {
   let record = plan2.record;
   for (const removal of plan2.removals) {
     if (removal.text !== void 0 && removal.removed > 0) {
-      const target = { configPath: removal.file, backupsDir: join181(kitHome, "backups"), backupName: removal.backupName };
+      const target = { configPath: removal.file, backupsDir: join182(kitHome, "backups"), backupName: removal.backupName };
       const backup2 = await writeTextWithBackup(runtime.files, target, removal.text, runtime.clock, extname6(removal.file));
       runtime.out.stdout(`WROTE ${removal.file}: deny lines removed ${removal.removed}; the old file is at ${backup2}`);
     }
@@ -154814,7 +155283,7 @@ __export(hooks_place_exports, {
   hooksPlaceOf: () => hooksPlaceOf
 });
 import { chmod as chmod6, lstat as lstat8, stat as stat8 } from "node:fs/promises";
-import { join as join182, resolve as resolve32 } from "node:path";
+import { join as join183, resolve as resolve32 } from "node:path";
 function failure(args, status3, stderr, unanswered) {
   return `git ${args.join(" ")} ${unanswered ?? `exited ${String(status3)}${stderr.trim() === "" ? "" : `: ${stderr.trim()}`}`}`;
 }
@@ -154834,7 +155303,7 @@ function hooksPlaceOf(run3, dir) {
   const commonArgs = ["rev-parse", "--git-common-dir"];
   const common = ask3(dir, commonArgs);
   const printed = common.stdout.trim();
-  return common.status === 0 && printed !== "" ? { kind: "git", dir: join182(resolve32(dir, printed), "hooks") } : { kind: "unreadable", reason: failure(commonArgs, common.status, common.stderr, common.unanswered) };
+  return common.status === 0 && printed !== "" ? { kind: "git", dir: join183(resolve32(dir, printed), "hooks") } : { kind: "unreadable", reason: failure(commonArgs, common.status, common.stderr, common.unanswered) };
 }
 function gitHooksOf(run3) {
   return {
@@ -154969,7 +155438,7 @@ var init_install_team = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/install-sandbox-lines.js
-import { extname as extname7, join as join183 } from "node:path";
+import { extname as extname7, join as join184 } from "node:path";
 async function sandboxLinesStep(runtime, hosts2, write2) {
   runtime.out.stdout("STEP sandbox lines");
   const pinned = await teamPins(runtime);
@@ -155048,7 +155517,7 @@ async function writePins(runtime, target, pinned, write2) {
     await runtime.files.write(file2, written3.text);
     return { lines: [`INSTALLED ${name}: ${what} ${are} in ${file2}, a new file, ${reach}`, ...steps], failed: false };
   }
-  const config = { configPath: file2, backupsDir: join183(kitHome, "backups"), backupName: sandboxBackupName(name) };
+  const config = { configPath: file2, backupsDir: join184(kitHome, "backups"), backupName: sandboxBackupName(name) };
   const backup2 = await writeTextWithBackup(runtime.files, config, written3.text, runtime.clock, extname7(file2));
   return { lines: [`INSTALLED ${name}: ${what} ${are} in ${file2}, ${reach}; the old file is at ${backup2}`, ...steps], failed: false };
 }
@@ -155072,7 +155541,7 @@ var init_install_sandbox_lines = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/uninstall-sandbox-lines.js
-import { extname as extname8, join as join184 } from "node:path";
+import { extname as extname8, join as join185 } from "node:path";
 async function sandboxRestores(runtime, kitHome) {
   const record = await readInstallRecord(runtime.files, installRecordPath(kitHome));
   const restores = [];
@@ -155118,7 +155587,7 @@ function keptLine2(restore2) {
 async function restoreSandboxLines(runtime, kitHome, plan2) {
   for (const restore2 of plan2) {
     if (restore2.text !== void 0) {
-      const target = { configPath: restore2.file, backupsDir: join184(kitHome, "backups"), backupName: restore2.backupName };
+      const target = { configPath: restore2.file, backupsDir: join185(kitHome, "backups"), backupName: restore2.backupName };
       const backup2 = await writeTextWithBackup(runtime.files, target, restore2.text, runtime.clock, extname8(restore2.file));
       runtime.out.stdout(`WROTE ${restore2.file}: the sandbox settings install changed put back; the old file is at ${backup2}`);
       for (const line of putLines(restore2))
@@ -155160,7 +155629,7 @@ __export(kit_exports, {
   kitVersions: () => kitVersions,
   releaseSourceOf: () => releaseSourceOf
 });
-import { join as join185 } from "node:path";
+import { join as join186 } from "node:path";
 function kitHomeOf2(runtime) {
   return resolveKitHome(runtime.env, runtime.userHome);
 }
@@ -155564,7 +156033,7 @@ async function kitUninstall(args, runtime) {
   const { userPath } = runtime.restore;
   const bin = cliLauncherFolder(kitHome);
   const onPath = await userPath.names(bin);
-  const stays = `NOTE ${join185(kitHome, "teams")}, the backups and the install clone stay; a host's teamrig plugin installs teamrig again at its next session start, so remove the plugin first`;
+  const stays = `NOTE ${join186(kitHome, "teams")}, the backups and the install clone stay; a host's teamrig plugin installs teamrig again at its next session start, so remove the plugin first`;
   if (!args.switches.has(WRITE_SWITCH)) {
     const preview2 = `PREVIEW nothing removed (add --${WRITE_SWITCH} to remove)`;
     for (const removal of removals) {
@@ -155587,7 +156056,7 @@ async function kitUninstall(args, runtime) {
   for (const removal of removals) {
     if (removal.file === void 0)
       continue;
-    const target = { configPath: removal.target, backupsDir: join185(kitHome, "backups"), backupName: `${removal.host}-hooks` };
+    const target = { configPath: removal.target, backupsDir: join186(kitHome, "backups"), backupName: `${removal.host}-hooks` };
     const backup2 = await writeConfigWithBackup(runtime.files, target, removal.file, runtime.clock);
     runtime.out.stdout(`WROTE ${removal.target}: removed ${removal.removed}; the old file is at ${backup2}`);
   }
@@ -155793,7 +156262,7 @@ async function openLock(runtime) {
   const zone = teamZone(config, runtime);
   const { delivery } = config;
   const lock = hostLockOf3(runtime, deliveryPlaces(delivery, kit2.paths).hostLock, delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit2, config), zone);
-  return { lock, zone, waitMs: delivery.queue.waitMinutes * MINUTE_MS15, pollMs: delivery.wait.pollSeconds * 1e3 };
+  return { lock, zone, waitMs: delivery.queue.waitMinutes * MINUTE_MS16, pollMs: delivery.wait.pollSeconds * 1e3 };
 }
 async function stepAway(_args, runtime) {
   const id = heldIdOf(runtime, "step-away");
@@ -155834,7 +156303,7 @@ async function stepBack(_args, runtime) {
       return EXIT.failed;
   }
 }
-var MINUTE_MS15;
+var MINUTE_MS16;
 var init_step_aside = __esm({
   "plugins/teamrig/dist/cli/commands/step-aside.js"() {
     "use strict";
@@ -155846,7 +156315,7 @@ var init_step_aside = __esm({
     init_line_admission();
     init_kit();
     init_runtime();
-    MINUTE_MS15 = 6e4;
+    MINUTE_MS16 = 6e4;
   }
 });
 
@@ -155857,7 +156326,7 @@ __export(pipeline_exports, {
   pipeline: () => pipeline
 });
 function spanText(fromIso, nowMs) {
-  return minutesText(Math.max(0, Math.floor((nowMs - Date.parse(fromIso)) / MINUTE_MS16)));
+  return minutesText(Math.max(0, Math.floor((nowMs - Date.parse(fromIso)) / MINUTE_MS17)));
 }
 function useText2(pid, rows) {
   return rows === void 0 ? "" : `, its tree uses ${treeMb(pid, rows)} MB`;
@@ -156001,7 +156470,7 @@ async function pipeline(_args, runtime) {
   lines4.forEach((text3) => runtime.out.stdout(text3));
   return EXIT.ok;
 }
-var MINUTE_MS16, REFUSED_SPAN_MS;
+var MINUTE_MS17, REFUSED_SPAN_MS;
 var init_pipeline = __esm({
   "plugins/teamrig/dist/cli/commands/pipeline.js"() {
     "use strict";
@@ -156018,8 +156487,8 @@ var init_pipeline = __esm({
     init_line_admission();
     init_kit();
     init_runtime();
-    MINUTE_MS16 = 6e4;
-    REFUSED_SPAN_MS = 24 * 60 * MINUTE_MS16;
+    MINUTE_MS17 = 6e4;
+    REFUSED_SPAN_MS = 24 * 60 * MINUTE_MS17;
   }
 });
 
@@ -156299,7 +156768,7 @@ async function pullAndDeploy(setup2, ports, request3, repo, pending, tag, taken2
   }
   ports.say(`pulled ${repo.main} to ${short6(pending.target)}`);
   const env = underLock2(hookEnv(setup2, ports, request3, repo, pending, { TEAMRIG_DEPLOY_TO: pending.target, ...tag === void 0 ? {} : { TEAMRIG_DEPLOY_TAG: tag } }), taken2.lock, taken2.fit);
-  const limitMs = () => runLimitOf(setup2.delivery.queue.maxRunMinutes, taken2, ports.clock.now()).minutes * MINUTE_MS17;
+  const limitMs = () => runLimitOf(setup2.delivery.queue.maxRunMinutes, taken2, ports.clock.now()).minutes * MINUTE_MS18;
   const show4 = shownBy(ports);
   if (pending.deps !== void 0) {
     const failed8 = await installDeps(setup2, ports, repo, pending.head, pending.deps, env, limitMs, show4);
@@ -156422,7 +156891,7 @@ async function deployRepo(setup2, ports, request3) {
     session: request3.session,
     purpose: `deploy ${repo.name}`,
     line: deployLine(setup2),
-    maxWaitMs: wait2.maxMinutes * MINUTE_MS17,
+    maxWaitMs: wait2.maxMinutes * MINUTE_MS18,
     pollMs: wait2.pollSeconds * 1e3,
     zone: setup2.zone,
     onWait: sayingWaits(waits, ports.say)
@@ -156456,7 +156925,7 @@ async function deployRepo(setup2, ports, request3) {
     await ports.lock.release(clearance.lock);
   }
 }
-var MINUTE_MS17, NO_DEPLOY_LINE;
+var MINUTE_MS18, NO_DEPLOY_LINE;
 var init_run = __esm({
   "plugins/teamrig/dist/deploy/run.js"() {
     "use strict";
@@ -156478,7 +156947,7 @@ var init_run = __esm({
     init_owner_approval2();
     init_hooks2();
     init_pending2();
-    MINUTE_MS17 = 6e4;
+    MINUTE_MS18 = 6e4;
     NO_DEPLOY_LINE = "no-deploy";
   }
 });
@@ -156513,7 +156982,7 @@ async function runCommand(ports, request3, env, minutes2) {
     argv: request3.argv,
     cwd: request3.dir,
     env,
-    timeoutMs: minutes2 * MINUTE_MS18,
+    timeoutMs: minutes2 * MINUTE_MS19,
     onLine: (line) => {
       const shown8 = show4(line).trim();
       if (shown8 !== "") {
@@ -156553,7 +157022,7 @@ async function redeployTargets(setup2, ports, request3) {
     session: request3.session,
     purpose: `deploy ${targets} of ${repo.name}`,
     line: deployLine(setup2),
-    maxWaitMs: wait2.maxMinutes * MINUTE_MS18,
+    maxWaitMs: wait2.maxMinutes * MINUTE_MS19,
     pollMs: wait2.pollSeconds * 1e3,
     zone: setup2.zone,
     onWait: sayingWaits(waits, ports.say)
@@ -156594,7 +157063,7 @@ async function redeployTargets(setup2, ports, request3) {
     await ports.lock.release(clearance.lock);
   }
 }
-var MINUTE_MS18;
+var MINUTE_MS19;
 var init_deploy = __esm({
   "plugins/teamrig/dist/deploy/deploy.js"() {
     "use strict";
@@ -156609,7 +157078,7 @@ var init_deploy = __esm({
     init_hooks2();
     init_pending2();
     init_run();
-    MINUTE_MS18 = 6e4;
+    MINUTE_MS19 = 6e4;
   }
 });
 
@@ -156989,8 +157458,8 @@ function touches2(targets, target) {
 function disruptions(input) {
   const deploys = input.records.filter(isDeploy);
   const fromDeploys = input.md.map((line) => {
-    const minute2 = Math.floor(line.rolledAt / MINUTE_MS19);
-    const twin = deploys.find((record) => record.session === line.session && record.repo === line.repo && Math.floor(Date.parse(record.rolledAt) / MINUTE_MS19) === minute2);
+    const minute2 = Math.floor(line.rolledAt / MINUTE_MS20);
+    const twin = deploys.find((record) => record.session === line.session && record.repo === line.repo && Math.floor(Date.parse(record.rolledAt) / MINUTE_MS20) === minute2);
     return {
       from: twin === void 0 ? line.rolledAt - input.assumedDeployMs : Date.parse(twin.startedAt),
       to: line.rolledAt + input.settleMs,
@@ -157048,11 +157517,11 @@ function stablePeriodsOf(all, target, span, minMs) {
   }
   return found2.filter((period) => period.to - period.from >= minMs);
 }
-var MINUTE_MS19;
+var MINUTE_MS20;
 var init_stable_periods = __esm({
   "plugins/teamrig/dist/delivery/stable-periods.js"() {
     "use strict";
-    MINUTE_MS19 = 6e4;
+    MINUTE_MS20 = 6e4;
   }
 });
 
@@ -157079,7 +157548,7 @@ function countText(count4) {
   return count4 === 0 ? "no stable period" : `${count4} stable period${count4 === 1 ? "" : "s"}`;
 }
 function periodLine(period, zone) {
-  return `  ${minuteText(period.from, zone)} to ${minuteText(period.to, zone)} (${minutesText(Math.round((period.to - period.from) / MINUTE_MS20))})`;
+  return `  ${minuteText(period.from, zone)} to ${minuteText(period.to, zone)} (${minutesText(Math.round((period.to - period.from) / MINUTE_MS21))})`;
 }
 function jobLine(job2, zone) {
   return `    under job ${job2.id} by ${job2.session}: ${job2.what} (from ${minuteText(job2.from, zone)}, ${job2.open ? "still running" : `ended ${minuteText(job2.to, zone)}`})`;
@@ -157125,12 +157594,12 @@ async function stablePeriods(args, runtime) {
       md,
       records,
       targetsOf: (repo) => repoTargets.get(repo) ?? [],
-      settleMs: settle5 * MINUTE_MS20,
-      assumedDeployMs: delivery.stablePeriods.assumedDeployMinutes * MINUTE_MS20,
-      lockTtlMs: delivery.queue.lockTtlMinutes * MINUTE_MS20,
+      settleMs: settle5 * MINUTE_MS21,
+      assumedDeployMs: delivery.stablePeriods.assumedDeployMinutes * MINUTE_MS21,
+      lockTtlMs: delivery.queue.lockTtlMinutes * MINUTE_MS21,
       nowMs
     });
-    const found2 = stablePeriodsOf(all, target, ask3.span, ask3.minMinutes * MINUTE_MS20);
+    const found2 = stablePeriodsOf(all, target, ask3.span, ask3.minMinutes * MINUTE_MS21);
     runtime.out.stdout(`${target} (settle ${minutesText(settle5)}): ${countText(found2.length)} of at least ${minutesText(ask3.minMinutes)}`);
     for (const period of found2) {
       runtime.out.stdout(periodLine(period, zone));
@@ -157139,7 +157608,7 @@ async function stablePeriods(args, runtime) {
   }
   return EXIT.ok;
 }
-var MINUTE_MS20;
+var MINUTE_MS21;
 var init_stable_periods2 = __esm({
   "plugins/teamrig/dist/cli/commands/stable-periods.js"() {
     "use strict";
@@ -157152,7 +157621,7 @@ var init_stable_periods2 = __esm({
     init_inputs();
     init_kit();
     init_runtime();
-    MINUTE_MS20 = 6e4;
+    MINUTE_MS21 = 6e4;
   }
 });
 
@@ -158272,7 +158741,7 @@ var init_seen = __esm({
 });
 
 // plugins/teamrig/dist/issues/seen-store.js
-import { join as join186 } from "node:path";
+import { join as join187 } from "node:path";
 function seenRef(target) {
   return refOf(target);
 }
@@ -158314,7 +158783,7 @@ var init_seen_store = __esm({
         if (!ID_PATTERN.test(session)) {
           throw new Error(`Session id "${session}" is not valid: ${ID_RULE}.`);
         }
-        return join186(this.dir, `${session}.json`);
+        return join187(this.dir, `${session}.json`);
       }
     };
   }
@@ -162038,9 +162507,9 @@ var init_slash = __esm({
 });
 
 // plugins/teamrig/dist/restore/archive.js
-import { join as join187 } from "node:path";
+import { join as join188 } from "node:path";
 function restoreArchiveDir(kitHome) {
-  return join187(kitHome, "restore", "archive");
+  return join188(kitHome, "restore", "archive");
 }
 function formatArchived({ entry, archivedAt, reason }) {
   return `${JSON.stringify({ archivedAt: new Date(archivedAt).toISOString(), reason, entry: entryRecord(entry) }, null, 2)}
@@ -162409,11 +162878,11 @@ async function factsOf2(deps, entries, since2) {
   }
   const closedByTeamrig2 = new Set(deps.teams.flatMap((team2) => [...team2.closed]));
   const movedTo = movedToOf(entries, deps.teams);
-  const placeOf5 = (entry) => {
+  const placeOf6 = (entry) => {
     const host = deps.hostOf(entry);
     return host.kind === "read" ? placeByEntry(host.placeOf)(entry) : void 0;
   };
-  return { now, since: since2, shutdown: await deps.shutdowns.lastShutdown(), running, stalled, transcripts, kinds, placeOf: placeOf5, unread: unread2, closedByTeamrig: closedByTeamrig2, movedTo };
+  return { now, since: since2, shutdown: await deps.shutdowns.lastShutdown(), running, stalled, transcripts, kinds, placeOf: placeOf6, unread: unread2, closedByTeamrig: closedByTeamrig2, movedTo };
 }
 function movedToOf(entries, teams) {
   const movedTo = /* @__PURE__ */ new Map();
@@ -163156,113 +163625,14 @@ var init_restore_install = __esm({
   }
 });
 
-// plugins/teamrig/dist/cli/commands/cleanup-census.js
-function launcherRow(launcher, own) {
-  return {
-    pid: launcher.pid,
-    kind: "launcher",
-    owner: launcher.team === void 0 ? { kind: "none" } : { kind: "session", team: launcher.team, session: launcher.session },
-    state: launcher.orphaned === void 0 ? "live" : "stale",
-    reason: launcher.orphaned === void 0 ? "its tab is open" : ORPHAN_TEXT[launcher.orphaned],
-    startedMs: launcher.startedMs,
-    own: own.has(launcher.pid),
-    launcher
-  };
-}
-function teamsOf3(folders) {
-  return [...new Set(folders.flatMap((folder) => folder.teams))].sort();
-}
-function runsAChild(pid, startedMs, listed6) {
-  return listed6.some((entry) => entry.info.parentPid === pid && entry.info.pid !== pid && !CONSOLE_HOST.test(entry.info.name) && !(startedMs !== void 0 && entry.startedMs !== void 0 && entry.startedMs < startedMs));
-}
-function dispatcherStand(pid, startedMs, input) {
-  const holding = input.folders.filter((folder) => folder.holders.has(pid));
-  if (holding.length > 0) {
-    return { owner: { kind: "teams", teams: teamsOf3(holding) }, state: "holds", reason: "it holds a step: a newer dispatcher adopts its waiting steps, so it is never stopped" };
-  }
-  const naming2 = input.folders.filter((folder) => folder.named.has(pid));
-  if (naming2.length > 0) {
-    return { owner: { kind: "teams", teams: teamsOf3(naming2) }, state: "live", reason: "its detached folder names it" };
-  }
-  if (input.own.has(pid)) {
-    return { owner: { kind: "none" }, state: "live", reason: "this command runs under it" };
-  }
-  if (runsAChild(pid, startedMs, input.listed)) {
-    return { owner: { kind: "none" }, state: "holds", reason: "a process it started still runs, so it is never stopped" };
-  }
-  if (startedMs !== void 0 && input.nowMs - startedMs < DISPATCHER_SETTLE_MS) {
-    return { owner: { kind: "none" }, state: "live", reason: "it started under 30 s ago, before its record" };
-  }
-  if (input.unread.length > 0) {
-    return { owner: { kind: "none" }, state: "live", reason: `the folder of ${input.unread.join(", ")} could not be read, as its config did not load` };
-  }
-  return { owner: { kind: "none" }, state: "stale", reason: "no team's detached folder names it" };
-}
-function cleanupCensus(input) {
-  const launchers = launcherCensus(input.listed, input.own).launchers.map((launcher) => launcherRow(launcher, input.own));
-  const dispatchers = input.listed.filter((entry) => isDispatcherLine(entry.info.commandLine)).map((entry) => ({
-    pid: entry.info.pid,
-    kind: "dispatcher",
-    ...dispatcherStand(entry.info.pid, entry.startedMs, input),
-    startedMs: entry.startedMs,
-    own: input.own.has(entry.info.pid)
-  }));
-  return [...launchers, ...dispatchers];
-}
-function scopeOf2(caller, team2, config, tree) {
-  if (config.roles.lead === caller) {
-    return { kind: "tree", teams: /* @__PURE__ */ new Set([team2, ...tree.descendantsOf(team2)]), unowned: tree.parentOf(team2) === void 0 };
-  }
-  const leads = new LeadTree(config);
-  return { kind: "sessions", team: team2, sessions: /* @__PURE__ */ new Set([caller, ...leads.isLeader(caller) ? leads.groupOf(caller) : []]) };
-}
-function inScope3(row, scope) {
-  const { owner } = row;
-  if (scope.kind === "sessions") {
-    return row.kind === "launcher" && owner.kind === "session" && owner.team === scope.team && scope.sessions.has(owner.session);
-  }
-  switch (owner.kind) {
-    case "session":
-      return scope.teams.has(owner.team);
-    case "teams":
-      return owner.teams.some((team2) => scope.teams.has(team2));
-    case "none":
-      return scope.unowned;
-  }
-}
-function ownerText(owner) {
-  switch (owner.kind) {
-    case "session":
-      return `${owner.team}/${owner.session}`;
-    case "teams":
-      return owner.teams.join(",");
-    case "none":
-      return "(no team)";
-  }
-}
-var DISPATCHER_SETTLE_MS, ORPHAN_TEXT, CONSOLE_HOST;
-var init_cleanup_census = __esm({
-  "plugins/teamrig/dist/cli/commands/cleanup-census.js"() {
-    "use strict";
-    init_lead_tree();
-    init_launcher_census();
-    init_queue_dispatch();
-    DISPATCHER_SETTLE_MS = 3e4;
-    ORPHAN_TEXT = {
-      "starter-gone": "its terminal has ended",
-      "starter-reused": "its terminal has ended and a later process holds its id"
-    };
-    CONSOLE_HOST = /^conhost\.exe$/i;
-  }
-});
-
 // plugins/teamrig/dist/cli/commands/cleanup.js
 var cleanup_exports = {};
 __export(cleanup_exports, {
   censusLine: () => censusLine,
-  cleanup: () => cleanup
+  cleanup: () => cleanup,
+  cleanupRunaway: () => cleanupRunaway
 });
-import { join as join188, resolve as resolve36 } from "node:path";
+import { join as join189, resolve as resolve36 } from "node:path";
 function censusLine(row, zone, yours) {
   const started2 = row.startedMs === void 0 ? "start unknown" : `started ${zone.minute(new Date(row.startedMs))}`;
   return `${STATE_WORD3[row.state]} ${row.kind} pid ${row.pid} ${ownerText(row.owner)}, ${started2}: ${row.reason}${yours ? "" : " (not yours)"}`;
@@ -163281,14 +163651,14 @@ function stopLine(row, outcome2) {
   }
 }
 async function namedPid(runtime, dir, name) {
-  const text3 = await runtime.files.read(join188(dir, name));
+  const text3 = await runtime.files.read(join189(dir, name));
   return text3 === void 0 ? void 0 : parseDispatcher(text3)?.pid;
 }
 async function stepHolders(runtime, dir) {
   const holders2 = /* @__PURE__ */ new Set();
   for (const name of await runtime.files.list(dir)) {
     if (name.endsWith(RUN_RECORD_SUFFIX)) {
-      const text3 = await runtime.files.read(join188(dir, name));
+      const text3 = await runtime.files.read(join189(dir, name));
       const record = text3 === void 0 ? void 0 : parseRunRecord(text3);
       if (record !== void 0) {
         holders2.add(record.pid);
@@ -163373,7 +163743,7 @@ async function cleanup(args, runtime) {
   const config = requireConfig(kit2, runtime, "read");
   const caller = sessionIdOf4(await rosterOf(runtime, kit2, config), named5);
   const loaded = await loadTree(runtime);
-  const scope = scopeOf2(caller, kit2.paths.team, config, loaded.tree);
+  const scope = scopeOf(caller, kit2.paths.team, config, loaded.tree);
   const listed6 = await runtime.sessionProcesses.list();
   if (listed6 === void 0) {
     runtime.out.stderr("FAILED the host's processes could not be listed, so nothing was read or ended");
@@ -163381,7 +163751,7 @@ async function cleanup(args, runtime) {
   }
   const own = new Set(lineageOf(runtime.pid, listed6).map((info) => info.pid));
   const rows = cleanupCensus({ listed: listed6, own, folders: await foldersOf4(runtime, loaded), unread: [...loaded.leftOut.keys()], nowMs: runtime.clock.now() });
-  const yours = (row) => inScope3(row, scope);
+  const yours = (row) => inScope2(row.owner, scope);
   const zone = TimeZone.of(runtime.timeZone) ?? TimeZone.UTC;
   for (const row of rows) {
     runtime.out.stdout(censusLine(row, zone, yours(row)));
@@ -163412,6 +163782,97 @@ async function cleanup(args, runtime) {
   }
   return finish(runtime, outcomes);
 }
+function isSameProcess(was, now) {
+  return now !== void 0 && now.info.name === was.info.name && now.info.commandLine === was.info.commandLine && now.startedMs === was.startedMs && (was.ageMs === void 0 || now.ageMs !== void 0 && now.ageMs >= was.ageMs);
+}
+function belowRoot({ root, hot }, listed6) {
+  const byPid = new Map(listed6.map((entry) => [entry.info.pid, entry]));
+  const pids = /* @__PURE__ */ new Set();
+  for (const { info } of hot) {
+    const line = lineageOf(info.pid, listed6).map(({ pid }) => pid);
+    line.slice(0, line.indexOf(root.info.pid)).reverse().forEach((pid) => pids.add(pid));
+  }
+  return [...pids].flatMap((pid) => byPid.get(pid) ?? []);
+}
+async function endListed(runtime, target, sameStarter) {
+  const { pid, parentPid } = target.info;
+  const listed6 = await runtime.sessionProcesses.list();
+  if (listed6 === void 0) {
+    return { kind: "failed", error: `pid ${pid} could not be re-read, so it was left running` };
+  }
+  const now = listed6.find((entry) => entry.info.pid === pid);
+  if (!isSameProcess(target, now) || sameStarter && now?.info.parentPid !== parentPid) {
+    return { kind: "gone" };
+  }
+  const outcome2 = await runtime.sessionProcesses.end(pid, "force");
+  return outcome2.kind === "failed" ? { kind: "failed", error: `pid ${pid}: ${outcome2.error}` } : outcome2;
+}
+async function endRunaway(runtime, runaway, listed6) {
+  const ended = await endListed(runtime, runaway.root, true);
+  if (ended.kind !== "ended") {
+    return ended;
+  }
+  for (const target of belowRoot(runaway, listed6)) {
+    const outcome2 = runtime.sessionProcesses.alive(target.info.pid) ? await endListed(runtime, target, false) : ended;
+    if (outcome2.kind === "failed") {
+      return outcome2;
+    }
+  }
+  return ended;
+}
+function runawayEndLine({ root: { info } }, outcome2) {
+  switch (outcome2.kind) {
+    case "ended":
+      return `ENDED pid ${info.pid} ${info.name} and the processes it started`;
+    case "gone":
+      return `GONE pid ${info.pid} ${info.name}: it had ended already`;
+    case "failed":
+      return `FAILED pid ${info.pid} ${info.name}: ${outcome2.error}`;
+  }
+}
+async function cleanupRunaway(args, runtime) {
+  noPositionals(args);
+  const named5 = callerOf(args.flags, runtime.env);
+  const kit2 = await openTeamKit(runtime);
+  const config = requireConfig(kit2, runtime, "read");
+  const caller = sessionIdOf4(await rosterOf(runtime, kit2, config), named5);
+  const cpuMinutes = config.register.check.runawayCpuMinutes;
+  if (cpuMinutes === 0) {
+    runtime.out.stdout("register.check.runawayCpuMinutes is 0, so no process counts as a runaway: nothing was read or ended");
+    return EXIT.ok;
+  }
+  const loaded = await loadTree(runtime);
+  const reading = await readRunaways(runtime, loaded, cpuMinutes);
+  if (reading.kind === "failed") {
+    runtime.out.stderr(`FAILED ${reading.why}, so nothing was ended`);
+    return EXIT.failed;
+  }
+  const { runaways, listed: listed6 } = reading;
+  const scope = scopeOf(caller, kit2.paths.team, config, loaded.tree);
+  const yours = (runaway) => {
+    const owner = runawayOwner(runaway);
+    return owner !== void 0 && inScope2(owner, scope);
+  };
+  for (const runaway of runaways) {
+    const left = leftBecause(runaway);
+    runtime.out.stdout(`RUNAWAY ${runawayText(runaway)}${left === void 0 ? yours(runaway) ? "" : " (not yours)" : `; left alone, as ${left}`}`);
+  }
+  const toEnd = runaways.filter((runaway) => runaway.endable && yours(runaway));
+  runtime.out.stdout(`${runaways.length} runaway(s) over ${cpuMinutes} min of CPU, ${toEnd.length} of them yours to end`);
+  if (!args.switches.has("yes")) {
+    if (toEnd.length > 0) {
+      runtime.out.stdout(`DRY RUN ended nothing; run it again with --yes to end the ${toEnd.length}`);
+    }
+    return EXIT.ok;
+  }
+  let failed8 = false;
+  for (const runaway of toEnd) {
+    const outcome2 = await endRunaway(runtime, runaway, listed6);
+    failed8 ||= outcome2.kind === "failed";
+    runtime.out.stdout(runawayEndLine(runaway, outcome2));
+  }
+  return failed8 ? EXIT.failed : EXIT.ok;
+}
 var STATE_WORD3;
 var init_cleanup = __esm({
   "plugins/teamrig/dist/cli/commands/cleanup.js"() {
@@ -163425,6 +163886,7 @@ var init_cleanup = __esm({
     init_args();
     init_inputs();
     init_kit();
+    init_runaway_reading();
     init_runtime();
     init_tree3();
     init_cleanup_census();
@@ -164570,7 +165032,7 @@ __export(setup_backup_exports, {
   backup: () => backup,
   restore: () => restore
 });
-import { join as join189 } from "node:path";
+import { join as join190 } from "node:path";
 function portsOf2(runtime) {
   return { files: runtime.files, probe: runtime.probe, bytes: runtime.fileBytes };
 }
@@ -164663,7 +165125,7 @@ async function restore(args, runtime) {
   if (!STAMP.test(stamp)) {
     throw new UsageError(`"${stamp}" is not a backup stamp such as 20261025T120000Z; setup restore lists them`);
   }
-  const dir = join189(root, stamp);
+  const dir = join190(root, stamp);
   const read7 = await readManifest3(runtime.files, dir, setupHostOf(runtime));
   if (read7.kind === "missing") {
     throw new Error(`no setup backup ${stamp} in ${root}; setup restore lists them`);
@@ -165034,7 +165496,7 @@ var init_install_automode = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/install-git-hooks.js
-import { join as join190 } from "node:path";
+import { join as join191 } from "node:path";
 async function gitHooksStep(runtime, write2) {
   runtime.out.stdout("STEP git hooks");
   const team2 = await installTeam(runtime);
@@ -165081,7 +165543,7 @@ async function repoOutcome(runtime, repo, hookLines, write2) {
   const outcome2 = { lines: [], failed: false };
   try {
     for (const [hook, lines4] of byHook(hookLines)) {
-      const scriptOutcome = await scriptLines(runtime, name, join190(place.dir, hook), lines4, write2);
+      const scriptOutcome = await scriptLines(runtime, name, join191(place.dir, hook), lines4, write2);
       outcome2.lines.push(...scriptOutcome.lines);
       outcome2.failed ||= scriptOutcome.failed;
     }
@@ -166160,7 +166622,7 @@ var init_read_sessions = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/read-plan.js
-import { join as join191 } from "node:path";
+import { join as join192 } from "node:path";
 function planSource(scope) {
   const { runtime, kit: kit2, config } = scope;
   const team2 = kit2.paths.team;
@@ -166244,12 +166706,12 @@ async function foldersStampsOf(runtime, folders) {
   return stamps;
 }
 async function weekStampsOf(runtime, folder) {
-  const summary = await runtime.files.stamp(join191(folder, WEEK_SUMMARY_FILE)) ?? null;
+  const summary = await runtime.files.stamp(join192(folder, WEEK_SUMMARY_FILE)) ?? null;
   return summary === null ? folderStampsOf(runtime, folder) : [WEEK_SUMMARY_FILE, summary];
 }
 async function folderStampsOf(runtime, folder) {
   const names2 = (await runtime.files.list(folder)).sort();
-  return [names2.join(","), ...await stampsOf(runtime, names2.map((name) => join191(folder, name)))];
+  return [names2.join(","), ...await stampsOf(runtime, names2.map((name) => join192(folder, name)))];
 }
 var init_read_plan = __esm({
   "plugins/teamrig/dist/cli/commands/read-plan.js"() {
@@ -166599,7 +167061,7 @@ var init_read_replies = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/read-usage.js
-import { join as join192 } from "node:path";
+import { join as join193 } from "node:path";
 function usageSource(scope) {
   const { runtime, kit: kit2, config, roster, range: range2, owner } = scope;
   const now = runtime.clock.now();
@@ -166611,7 +167073,7 @@ function usageSource(scope) {
       const read7 = await days2();
       const first = read7[0] ?? "";
       const before = Array.from({ length: read7.length }, (_, index) => new Date(Date.parse(first) - (read7.length - index) * MS_PER_DAY2).toISOString().slice(0, 10));
-      const files2 = [...before, ...read7].map((day) => join192(kit2.paths.rollup, rollupFileName(day)));
+      const files2 = [...before, ...read7].map((day) => join193(kit2.paths.rollup, rollupFileName(day)));
       return {
         document: "usage",
         args: [
@@ -167455,7 +167917,7 @@ var init_view2 = __esm({
 });
 
 // plugins/teamrig/dist/cli/commands/events-publish.js
-import { join as join193 } from "node:path";
+import { join as join194 } from "node:path";
 function isDue2(held3, revision, now) {
   return held3.revision !== revision || held3.validUntil !== null && now >= held3.validUntil;
 }
@@ -167564,7 +168026,7 @@ var init_events_publish = __esm({
       }
       /** Removes the index while it is still this publisher's, then the lock, so tabs fall back to their own reads. */
       async close() {
-        const index = join193(this.sources.paths.published, PUBLISHED_INDEX);
+        const index = join194(this.sources.paths.published, PUBLISHED_INDEX);
         const text3 = await this.runtime.files.read(index);
         if (text3 !== void 0 && publisherPidOf(text3) === this.runtime.pid) {
           await this.runtime.files.remove(index);
@@ -167579,7 +168041,7 @@ var init_events_publish = __esm({
             continue;
           }
           const body = answerOf6(document, held3.revision, [...held3.baseProblems, retryProblem], held3.body);
-          await this.runtime.files.write(join193(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}
+          await this.runtime.files.write(join194(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}
 `);
           this.published.set(document, { ...held3, builtAt: now, retryProblem });
           updated = true;
@@ -167605,7 +168067,7 @@ var init_events_publish = __esm({
         const answer9 = await source.build();
         const baseProblems = [...this.sources.warnings, ...answer9.problems];
         const body = answerOf6(document, revision, baseProblems, answer9.body);
-        await this.runtime.files.write(join193(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}
+        await this.runtime.files.write(join194(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}
 `);
         this.published.set(document, { revision, builtAt: now, validUntil: validUntilOf2(answer9.body), body: answer9.body, baseProblems, retryProblem: void 0 });
         return true;
@@ -167618,7 +168080,7 @@ var init_events_publish = __esm({
           documents: [...this.published].map(([document, { revision, builtAt }]) => ({ document, revision, at: new Date(builtAt).toISOString() })),
           inbox: this.inbox
         };
-        await this.runtime.files.write(join193(this.sources.paths.published, PUBLISHED_INDEX), `${JSON.stringify(index)}
+        await this.runtime.files.write(join194(this.sources.paths.published, PUBLISHED_INDEX), `${JSON.stringify(index)}
 `);
         this.indexAt = now;
       }
@@ -168530,7 +168992,7 @@ __export(serve_exports, {
   HOOK_ROUTE_NAMES: () => HOOK_ROUTE_NAMES,
   serve: () => serve
 });
-import { join as join194, posix as posix63, win32 as win3266 } from "node:path";
+import { join as join195, posix as posix63, win32 as win3266 } from "node:path";
 async function serve(args, runtime) {
   const [extra2] = args.positionals;
   if (extra2 !== void 0) {
@@ -168545,7 +169007,7 @@ async function serve(args, runtime) {
     return EXIT.refused;
   }
   const ports = await runtime.serve();
-  const store = ports.recordAt(join194(kitHome, SERVE_RECORD));
+  const store = ports.recordAt(join195(kitHome, SERVE_RECORD));
   const reused = await reusableService(store, {
     alive: (pid) => runtime.sessionProcesses.alive(pid),
     askProof: (port2, nonce) => ports.askProof(port2, nonce),
@@ -168590,7 +169052,7 @@ async function serve(args, runtime) {
     return EXIT.refused;
   }
   port = listening.port;
-  const hookKeyStore = ports.recordAt(join194(kitHome, SERVE_HOOK_KEY));
+  const hookKeyStore = ports.recordAt(join195(kitHome, SERVE_HOOK_KEY));
   const onSignal = stopOnSignal(runtime.signals, runtime.platform);
   try {
     await hookKeyStore.writePrivate(hookKeyFileText({ key: hookKey, env: envList }));
@@ -169410,6 +169872,7 @@ var init_run3 = __esm({
       hold: { effect: "write", flags: ["session", "until", "reason"], switches: ["end"], load: async () => (await holdCommands()).hold },
       close: { effect: "write", flags: ["session", "project"], switches: ["yes"], load: async () => (await closeCommands()).close },
       cleanup: { effect: "write", flags: ["session", "pid"], switches: ["yes"], load: async () => (await cleanupCommands()).cleanup },
+      "cleanup runaway": { effect: "write", flags: ["session"], switches: ["yes"], load: async () => (await cleanupCommands()).cleanupRunaway },
       rename: { effect: "write", flags: ["session"], load: async () => (await teamCommands()).rename },
       hire: {
         effect: "write",
@@ -170300,6 +170763,12 @@ var init_run3 = __esm({
       teams below, a sub-lead's group, else your own; without --yes it ends nothing, --yes ends each
       stale one of yours, --pid ends that one of yours even when live; a dispatcher holding a step
       and its own tab are never ended
+  cleanup runaway [--yes]      lists the processes on this host past register.check.runawayCpuMinutes of CPU
+      time that run under an AI CLI, a shell whose starter is gone or no starter, no queued step
+      among them, and which are yours to end: the scope cleanup has, by the session whose launch
+      runs the AI CLI, and an orphaned shell is the root lead's; without --yes it ends nothing,
+      with --yes it ends each one of yours and what it started; one under an AI CLI no launch runs
+      or with no starter, and the line it runs on itself, are never ended
   rename <id|name> <new-name>  records a session's new name; its old names keep finding it
       (the session itself or the lead); then prints the follow-up steps under the new name
   hire <id> --scope "<its job>" --reason "<why>" [--name <name>] [--model <model>] [--effort <level>]
