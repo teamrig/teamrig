@@ -143,6 +143,25 @@ describe('hook tool-end: a busy session sees its --wake now lines', () => {
     assert.equal(titledPromptOf(await kit.run(['hook', 'inbox-reminder'], { stdin: PROMPT })).context, undefined, 'recorded as shown: the prompt hook does not repeat it');
   });
 
+  it('hands over and takes nothing in a run that may not act once, and the lines once in the run that may (T7732)', async () => {
+    const kit = await alphaWithLine(true);
+    const shown = kit.files.get(SHOWN_LOG);
+    let asked = 0;
+    const mayActOnce = (): boolean => {
+      asked += 1;
+      return false;
+    };
+    assert.equal(linesOf(await kit.run(['hook', 'tool-end'], { stdin: BASH_END, env: TITLE_ON, mayActOnce })), undefined);
+    assert.equal(asked, 1);
+    assert.equal((await asksOf(kit)).length, 1);
+    assert.equal(kit.files.get(SHOWN_LOG), shown);
+
+    assert.match(linesOf(await kit.run(['hook', 'tool-end'], { stdin: BASH_END, env: TITLE_ON }))?.lines ?? '', LINE);
+    assert.deepEqual(await asksOf(kit), []);
+    await kit.run(['hook', 'tool-end'], { stdin: BASH_END, env: TITLE_ON, mayActOnce });
+    assert.equal(asked, 1, 'with no ask due nothing is asked, so the run stays served');
+  });
+
   it("names a failed tool's event, and takes a damaged ask with the valid ones", async () => {
     const kit = await alphaWithLine(true);
     await kit.files.write(join(ASKS, 'alpha', '1-0.json'), 'not an ask');
