@@ -2634,6 +2634,18 @@ describe('HostLock under the CPU ceiling (T8427)', () => {
     assert.equal(taking.kind, 'taken');
   });
 
+  it('names a light ticket so an older teamrig, which reads .json tickets alone, holds no step behind it', async () => {
+    const seen: string[] = [];
+    const made: World = busyWorld(100, {}, (clock, files) => async (ms) => {
+      seen.push(...(await files.list(QUEUE)));
+      await made.lock.withdraw('alpha', () => true);
+      await clock.sleep(ms);
+    });
+    await made.lock.acquire('alpha', 'light: merge', HOUR_MS, 30_000, () => undefined, { light: true, request: REQUEST });
+    assert.equal(seen.length, 1);
+    assert.match(seen[0] ?? '', /^\d{15}-[^/\\]+\.light$/);
+  });
+
   it('withdraws a light step the CPU holds, leaving no record of it', async () => {
     const made: World = busyWorld(100, {}, (clock) => async (ms) => {
       await made.lock.withdraw('alpha', () => true);
