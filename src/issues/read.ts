@@ -3,9 +3,9 @@ import type { Flag, Known, OwnComments, ScreenContext } from '../outside-text/fl
 import { flagLine, shownLine, type OutsideRead, type OutsideReader, type WithheldReader } from '../outside-text/gateway.ts';
 import { holdsBack } from '../outside-text/hold-levels.ts';
 import { sameText, type OutsideText } from '../outside-text/outside-text.ts';
-import type { OurLogins } from '../sync/trust.ts';
-import { targetText, type CommentReads, type IssueQuery, type IssueTarget, type Tracker } from './host.ts';
-import type { IssueComment } from './issue.ts';
+import { acceptedSince, type OurLogins } from '../sync/trust.ts';
+import { targetText, type CommentReads, type IssueQuery, type IssueTarget, type ThreadHistory, type ThreadHistoryReads, type Tracker } from './host.ts';
+import type { IssueComment, ThreadComment } from './issue.ts';
 import type { WithheldPart } from './withheld-store.ts';
 
 /**
@@ -22,6 +22,8 @@ export interface TextReading {
   readonly withheld: WithheldReader;
   /** What the session that asks sees of a held text. */
   readonly held: HeldView;
+  /** The label a person clears a held text with (clearanceOf); undefined when no label does. */
+  readonly acceptLabel: string | undefined;
   readonly team: OurLogins;
   readonly known: Known;
   /** The words of the HTML comments teamrig itself writes, which are no hidden text (see commentsIn). */
@@ -93,8 +95,9 @@ export async function searchIssues(tracker: Tracker, repo: string, query: IssueQ
  * or FAILED. The title, labels, assignees and author print on one plain line each, and each body line indented with
  * what is not drawn escaped, so the body cannot add a line that reads as one of these. A pull request whose title or
  * body holds back has both held, with one HELD line in place of the flags; an issue's never are, as its reader has to
- * know what it reports. `withComments` reads the thread's comments after it (showComments); a tracker that cannot fails
- * before anything is read. What it held is given back, for the ledger that keeps its names out of the team's posts.
+ * know what it reports. One a person cleared (clearanceOf) is shown with its flags. `withComments` reads the thread's
+ * comments after it (showComments); a tracker that cannot fails before anything is read. What it held is given back,
+ * for the ledger that keeps its names out of the team's posts.
  */
 export async function showIssue(tracker: Tracker, target: IssueTarget, reading: TextReading, say: (line: string) => void, withComments = false): Promise<ShownIssue> {
   const shown = targetText(target);
@@ -125,7 +128,10 @@ export async function showIssue(tracker: Tracker, target: IssueTarget, reading: 
   const title = thread.title === undefined ? undefined : reading.read(thread.title, context);
   const body = reading.read(thread.body, context);
   const texts = title === undefined ? [body] : [title, body];
-  const view = thread.pull ? viewOf(texts, reading) : 'shown';
+  const cleared = clearanceOf(tracker, target, reading, say);
+  const { view, flags } = thread.pull
+    ? await weigh(texts, reading, () => cleared([thread.opener], ({ editedAt, renamedAt }) => [editedAt, renamedAt]))
+    : SHOWN;
   say(`TITLE ${thread.title === undefined ? '' : titleText(thread.title, context, view, reading)}`);
   say(`LABELS ${listText(thread.labels)}`);
   say(`ASSIGNEES ${thread.assignees.length === 0 ? 'none' : thread.assignees.map(plainLine).join(', ')}`);
@@ -146,21 +152,21 @@ export async function showIssue(tracker: Tracker, target: IssueTarget, reading: 
   } else {
     say(heldLine('title and body', texts, view));
   }
-  const held: readonly PartRead[] = thread.pull ? [{ part: 'text', flags: heldFlags(texts), whole: true }] : [];
+  const held: readonly PartRead[] = thread.pull ? [{ part: 'text', flags, whole: true }] : [];
   if (comments === undefined) {
     return { end: 'read', held };
   }
-  const after = await showComments(tracker, comments, target, reading, say);
+  const after = await showComments(tracker, comments, target, reading, cleared, say);
   return { end: after.end, held: [...held, ...after.held] };
 }
 
 /**
  * Says the thread's comments, oldest first: COMMENTS with their count, then per comment a COMMENT line with its time
  * and its author's tie, its indented lines, COMMENT ENDS and its FLAG lines, or for one that holds back a HELD line in
- * place of the flags, and of the text too in the `line` view. One that another person changed since is the team's own
- * only when both are. A failed read says so after the issue, which is shown by then.
+ * place of the flags, and of the text too in the `line` view, unless a person cleared it. One that another person
+ * changed since is the team's own only when both are. A failed read says so after the issue, which is shown by then.
  */
-async function showComments(tracker: Tracker, reads: CommentReads, target: IssueTarget, reading: TextReading, say: (line: string) => void): Promise<ShownIssue> {
+async function showComments(tracker: Tracker, reads: CommentReads, target: IssueTarget, reading: TextReading, cleared: Clearance, say: (line: string) => void): Promise<ShownIssue> {
   const read = await reads.threadComments(target);
   if (read.kind !== 'read') {
     say(`FAILED the comments of ${targetText(target)}: ${read.kind === 'failed' ? read.reason : 'the tracker shows no such thread to this access'}`);
@@ -169,16 +175,16 @@ async function showComments(tracker: Tracker, reads: CommentReads, target: Issue
   const count = read.comments.length;
   const more = read.more ? `; the thread may hold more: only the oldest ${count} are read` : '';
   say(`COMMENTS ${count === 0 ? 'none' : String(count)}${more}`);
-  const flags: Flag[] = [];
-  read.comments.forEach((comment, index) => {
+  const held: Flag[] = [];
+  for (const [index, comment] of read.comments.entries()) {
     const name = `COMMENT ${index + 1}`;
     const author = tieOf(tracker, comment, reading.team);
     const editor = comment.editor === undefined ? author : tieOf(tracker, comment.editor, reading.team);
     const changed = comment.editor === undefined ? '' : `; last changed by ${authorText(editor, comment.editor)}`;
     const context = contextOf(author === 'inside' && editor === 'inside' ? 'inside' : 'outside', reading);
     const text = reading.read(comment.body, context);
-    const view = viewOf([text], reading);
-    flags.push(...heldFlags([text]));
+    const { view, flags } = await weigh([text], reading, () => commentCleared(comment, cleared));
+    held.push(...flags);
     say(`${name} ${plainLine(comment.at)} ${authorText(author, comment)}${changed}`);
     if (view !== 'line') {
       sayText(name, view === 'withheld' ? reading.withheld(comment.body, context) : text.lines, say);
@@ -188,8 +194,8 @@ async function showComments(tracker: Tracker, reads: CommentReads, target: Issue
     } else {
       say(heldLine(`comment ${index + 1}`, [text], view));
     }
-  });
-  return { end: 'read', held: [{ part: 'comments', flags, whole: !read.more }] };
+  }
+  return { end: 'read', held: [{ part: 'comments', flags: held, whole: !read.more }] };
 }
 
 /**
@@ -219,9 +225,69 @@ function heldFlags(texts: readonly OutsideRead[]): readonly Flag[] {
   return holdsBack(flags) ? flags : [];
 }
 
-/** What the session sees of texts held or shown together. */
-function viewOf(texts: readonly OutsideRead[], reading: TextReading): HeldView {
-  return heldFlags(texts).length > 0 ? reading.held : 'shown';
+/** What the session sees of texts held or shown together, and the flags the ledger keeps the names of. */
+interface Weighed {
+  readonly view: HeldView;
+  readonly flags: readonly Flag[];
+}
+
+/** Texts shown whole, whose names a post may give. */
+const SHOWN: Weighed = { view: 'shown', flags: [] };
+
+/** Weighs texts held or shown together; `cleared` is asked only when one of them holds back. */
+async function weigh(texts: readonly OutsideRead[], reading: TextReading, cleared: () => Promise<boolean>): Promise<Weighed> {
+  const flags = heldFlags(texts);
+  return flags.length === 0 || (await cleared()) ? SHOWN : { view: reading.held, flags };
+}
+
+/**
+ * Whether a person cleared a held text as it is now, by who wrote it (undefined for a writer the tracker does not
+ * tell) and when it changed (undefined for a change that never was).
+ */
+type Clearance = (writers: readonly (IssueComment | undefined)[], changesOf: (history: ThreadHistory) => readonly (string | undefined)[]) => Promise<boolean>;
+
+/**
+ * Clears a held text of one thread by the accept label: on the thread, put on last by a person who wrote none of the
+ * text, after its last change (sync/trust.ts acceptedSince). A text with a writer not known is never cleared. The
+ * thread's history is read once, at the first held text and so after that text. An edit that lands between the two
+ * reads is then seen, and holds the text. A history that could not be read clears nothing, and one NOTE line says why.
+ */
+function clearanceOf(tracker: Tracker, target: IssueTarget, reading: TextReading, say: (line: string) => void): Clearance {
+  const { acceptLabel, held } = reading;
+  const reads = tracker.histories;
+  if (held === 'shown' || acceptLabel === undefined || reads === undefined) {
+    return () => Promise.resolve(false);
+  }
+  let asked: Promise<ThreadHistory | undefined> | undefined;
+  return async (writers, changesOf) => {
+    const logins = writers.map((writer) => writer?.login ?? '');
+    if (logins.includes('')) {
+      return false;
+    }
+    asked ??= readHistory(reads, target, say);
+    const history = await asked;
+    return history !== undefined && logins.every((login) => acceptedSince(history, acceptLabel, login, changesOf(history)));
+  };
+}
+
+/** The thread's history, or undefined after the line that says why its held texts stay held. */
+async function readHistory(reads: ThreadHistoryReads, target: IssueTarget, say: (line: string) => void): Promise<ThreadHistory | undefined> {
+  const read = await reads.threadHistory(target);
+  if (read.kind === 'read') {
+    return read.history;
+  }
+  const why = read.kind === 'failed' ? read.reason : 'the tracker shows no such thread to this access';
+  say(`NOTE the held texts of ${targetText(target)} stay held, as who labelled it could not be read: ${why}`);
+  return undefined;
+}
+
+/**
+ * Whether a person cleared a held comment. Its author and who last changed it both count as its writers, and one whose
+ * last change the tracker does not tell is never cleared.
+ */
+async function commentCleared(comment: ThreadComment, cleared: Clearance): Promise<boolean> {
+  const { editor, editedAt } = comment;
+  return editedAt !== undefined && cleared(editor === undefined ? [comment] : [comment, editor], () => [editedAt]);
 }
 
 /** A title on its one line, as `view` lets the session see it. */

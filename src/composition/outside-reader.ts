@@ -10,6 +10,7 @@ import { outputReader, outsideReader, withheldReader } from '../outside-text/gat
 import type { OutsideText } from '../outside-text/outside-text.ts';
 import { rawScreen, textScreen } from '../outside-text/screen.ts';
 import { commentsIn } from '../outside-text/unseen.ts';
+import type { ProofState } from '../owner-proof/state.ts';
 import { ourLogins } from '../sync/trust.ts';
 import { githubWatcher } from '../sync/watcher.ts';
 import type { ShippedHosts } from './host-ports.ts';
@@ -68,13 +69,23 @@ function heldViewOf(config: Pick<KitConfig, 'github' | 'serviceRoles' | 'roles' 
   return reviews || githubWatcher(config) === reader.id ? 'withheld' : 'line';
 }
 
-/** How a command reads the texts of an issue it shows `reader`, by the team's config and the AI CLIs teamrig ships with. */
-export function textReadingOf(config: Pick<KitConfig, 'github' | 'serviceRoles' | 'roles' | 'outsideText'>, hosts: ShippedHosts, reader: TextReader): TextReading {
+/**
+ * How a command reads the texts of an issue it shows `reader`, by the team's config and the AI CLIs teamrig ships with.
+ * The accept label clears a held text only while no owner key was ever enrolled (`proof`, owner-proof/state.ts): any
+ * holder of the team's token can put a label on, which is less than the owner's key asks for.
+ */
+export function textReadingOf(
+  config: Pick<KitConfig, 'github' | 'serviceRoles' | 'roles' | 'outsideText'>,
+  hosts: ShippedHosts,
+  reader: TextReader,
+  proof: ProofState['kind'],
+): TextReading {
   const { screens, known } = screeningOf(config.github.repos, hosts);
   return {
     read: outsideReader(screens.text),
     withheld: withheldReader(screens.text),
     held: heldViewOf(config, reader),
+    acceptLabel: proof === 'off' ? config.github.acceptLabel : undefined,
     team: ourLogins(config.github),
     known,
     ownComments: stampCommentsOf,

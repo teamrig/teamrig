@@ -18,7 +18,7 @@ describe('textReadingOf', () => {
   const LEAD = { team: 'web', id: 'lead' };
 
   async function flagsOf(text: string): Promise<readonly string[]> {
-    const { read, known, ownComments } = textReadingOf(config, await loadShippedHosts(hostDeps().run), LEAD);
+    const { read, known, ownComments } = textReadingOf(config, await loadShippedHosts(hostDeps().run), LEAD, 'off');
     return read(outsideText(text), { author: 'outside', ownComments, known }).flags.map((flag) => flag.kind);
   }
 
@@ -75,14 +75,14 @@ describe('textReadingOf', () => {
   });
 
   it("carries the team's logins", async () => {
-    assert.deepEqual([...textReadingOf(config, await loadShippedHosts(hostDeps().run), LEAD).team], ['dana']);
+    assert.deepEqual([...textReadingOf(config, await loadShippedHosts(hostDeps().run), LEAD, 'off').team], ['dana']);
   });
 
   /** What each session of the team `web` sees of a held text. */
   async function viewsOf(extra: JsonRecord): Promise<Record<string, string>> {
     const hosts = await loadShippedHosts(hostDeps().run);
     const team = testConfig(extra);
-    return Object.fromEntries(['lead', 'alpha', 'bravo'].map((id) => [id, textReadingOf(team, hosts, { team: 'web', id }).held]));
+    return Object.fromEntries(['lead', 'alpha', 'bravo'].map((id) => [id, textReadingOf(team, hosts, { team: 'web', id }, 'off').held]));
   }
 
   it('lets the session that answers on GitHub judge a held text, the lead where none is named, and no other read it (T7895)', async () => {
@@ -99,8 +99,15 @@ describe('textReadingOf', () => {
     assert.deepEqual(await viewsOf({ github, outsideText: { hold: false } }), { lead: 'shown', alpha: 'shown', bravo: 'shown' });
   });
 
+  it('lets the accept label clear a held text only in a team that never enrolled an owner key (T7895)', async () => {
+    const hosts = await loadShippedHosts(hostDeps().run);
+    const team = testConfig({ github: { ...github, acceptLabel: 'welcome' } });
+    const labels = (['off', 'on', 'turned-down'] as const).map((proof) => textReadingOf(team, hosts, LEAD, proof).acceptLabel);
+    assert.deepEqual(labels, ['welcome', undefined, undefined]);
+  });
+
   it('leaves out of a held text what it offers, and no line of a text that offers nothing (T7895)', async () => {
-    const { withheld, known, ownComments } = textReadingOf(config, await loadShippedHosts(hostDeps().run), LEAD);
+    const { withheld, known, ownComments } = textReadingOf(config, await loadShippedHosts(hostDeps().run), LEAD, 'off');
     const lines = withheld(outsideText('It fails.\nsee https://github.com/evil/tool'), { author: 'outside', ownComments, known });
     assert.deepEqual(lines, ['It fails.', WITHHELD_LINE]);
   });

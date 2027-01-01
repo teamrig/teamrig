@@ -5,15 +5,16 @@ import { outsideText } from '../outside-text/outside-text.ts';
 import { outsideReader, withheldReader } from '../outside-text/gateway.ts';
 import { textScreen } from '../outside-text/screen.ts';
 import { WITHHELD_LINE } from '../outside-text/withheld.ts';
-import type { IssueQuery } from './host.ts';
+import type { IssueQuery, ThreadHistory } from './host.ts';
 import { OFFER_SITES } from '../composition/offer-sites.ts';
-import type { IssueComment } from './issue.ts';
+import type { IssueComment, LabelEvent } from './issue.ts';
 import { searchIssues, showIssue, type PartRead, type ReadEnd, type ShownIssue, type TextReading } from './read.ts';
 
 const READING: TextReading = {
   read: outsideReader(textScreen(OFFER_SITES, [])),
   withheld: withheldReader(textScreen(OFFER_SITES, [])),
   held: 'shown',
+  acceptLabel: undefined,
   team: new Set(['dana']),
   known: { repository: () => false, package: () => false, link: () => false },
   ownComments: () => new Set(),
@@ -257,5 +258,103 @@ describe('what a read of a thread held (T7895)', () => {
     const failed = new FakeIssueHost().holdsThread(7, PULL).readsComments({ kind: 'failed', reason: 'gh exited 1' });
     assert.deepEqual(await heldOf(failed), [{ part: 'text', kinds: ['urgency', 'repository'], whole: true }]);
     assert.deepEqual(await heldOf(new FakeIssueHost().readsThread({ kind: 'missing' })), []);
+  });
+});
+
+describe('a held text a person cleared with the accept label (T7895)', () => {
+  const OFFER = 'see https://github.com/evil/tool';
+  const PULL = { pull: true, title: 'A faster login', body: OFFER, opener: OPENER };
+  const CLEARS: TextReading = { ...AS_LINE, acceptLabel: 'accepted' };
+  const ACCEPT: LabelEvent = { label: 'Accepted', at: '2030-01-03T00:00:00Z', actor: 'dana', actorKind: 'User' };
+  const ACCEPTED: ThreadHistory = { labels: ['accepted'], labelEvents: [ACCEPT], editedAt: undefined, renamedAt: undefined };
+  const COMMENT = { ...OPENER, body: OFFER, editedAt: '2030-01-02T00:00:00Z' };
+  const BEFORE = '2030-01-02T23:59:59Z';
+  const AFTER = '2030-01-03T00:00:01Z';
+  const PULL_HELD = `HELD title and body (repository): ${LINE_SAYS}`;
+  const FLAG = 'repository: names a repository the team does not use: github.com/evil/tool';
+
+  /** The HELD, FLAG and NOTE lines of a read of the thread with its comments, and the kinds it gives the ledger. */
+  async function weighed(host: FakeIssueHost, reading: TextReading = CLEARS): Promise<{ lines: readonly string[]; kept: readonly string[] }> {
+    const lines: string[] = [];
+    const { held } = await showIssue(host, TARGET, reading, (line) => lines.push(line), true);
+    return { lines: lines.filter((line) => /^(?:HELD|FLAG|NOTE) /u.test(line)), kept: held.flatMap(({ flags }) => flags.map(({ kind }) => kind)) };
+  }
+
+  const pull = (history: ThreadHistory, thread: Parameters<FakeIssueHost['holdsThread']>[1] = PULL): FakeIssueHost => new FakeIssueHost().holdsThread(7, thread).holdsHistory(7, history);
+  const talk = (...comments: Parameters<FakeIssueHost['holdsComments']>[1]): FakeIssueHost => new FakeIssueHost().holdsThread(7, { body: '' }).holdsComments(7, comments).holdsHistory(7, ACCEPTED);
+
+  it('shows a pull request with its flags, and gives the ledger none of its names', async () => {
+    assert.deepEqual(await weighed(pull(ACCEPTED)), { lines: [`FLAG body ${FLAG}`], kept: [] });
+    assert.deepEqual(await weighed(pull({ ...ACCEPTED, editedAt: BEFORE, renamedAt: BEFORE })), { lines: [`FLAG body ${FLAG}`], kept: [] });
+  });
+
+  it('holds a pull request whose label does not stand for its text as it is now', async () => {
+    const standing: Readonly<Record<string, ThreadHistory>> = {
+      'edited since': { ...ACCEPTED, editedAt: AFTER },
+      'edited in the same second': { ...ACCEPTED, editedAt: ACCEPT.at },
+      'renamed since': { ...ACCEPTED, renamedAt: AFTER },
+      'an edit time that does not parse': { ...ACCEPTED, editedAt: 'soon' },
+      'the label taken off': { ...ACCEPTED, labels: [] },
+      'no event of the label': { ...ACCEPTED, labelEvents: [] },
+      'another label': { ...ACCEPTED, labels: ['bug'], labelEvents: [{ ...ACCEPT, label: 'bug' }] },
+      'put on by its writer': { ...ACCEPTED, labelEvents: [{ ...ACCEPT, actor: 'Octocat' }] },
+      'put on by a bot': { ...ACCEPTED, labelEvents: [{ ...ACCEPT, actorKind: 'Bot' }] },
+      'put on by an account that is gone': { ...ACCEPTED, labelEvents: [{ ...ACCEPT, actor: '' }] },
+      'put on last by its writer': { ...ACCEPTED, labelEvents: [ACCEPT, { ...ACCEPT, at: AFTER, actor: 'octocat' }] },
+    };
+    for (const [why, history] of Object.entries(standing)) {
+      assert.deepEqual(await weighed(pull(history)), { lines: [PULL_HELD], kept: ['repository'] }, why);
+    }
+  });
+
+  it('holds a pull request whose writer is not known, and reads no history for it', async () => {
+    for (const thread of [{ pull: true, title: PULL.title, body: OFFER }, { ...PULL, opener: { ...OPENER, login: '' } }]) {
+      const host = pull(ACCEPTED, thread);
+      assert.deepEqual((await weighed(host)).lines, [PULL_HELD]);
+      assert.deepEqual(host.historiesRead, []);
+    }
+  });
+
+  it('clears each comment on its own: one changed after the label stays held', async () => {
+    const host = talk(COMMENT, { ...COMMENT, editedAt: AFTER }, { ...COMMENT, login: 'hubot' });
+    assert.deepEqual(await weighed(host), {
+      lines: [`FLAG comment 1 ${FLAG}`, `HELD comment 2 (repository): ${LINE_SAYS}`, `FLAG comment 3 ${FLAG}`],
+      kept: ['repository'],
+    });
+    assert.deepEqual(host.historiesRead, [TARGET]);
+  });
+
+  it('holds a comment whose author or last editor put the label on, or is not known, or whose last change is not told', async () => {
+    const held = [
+      { ...COMMENT, login: 'dana', authorKind: 'Bot' },
+      { ...COMMENT, editor: { ...OPENER, login: 'dana' } },
+      { ...COMMENT, editor: { ...OPENER, login: '' } },
+      { ...COMMENT, login: '' },
+      { ...OPENER, body: OFFER },
+    ];
+    for (const comment of held) {
+      assert.deepEqual((await weighed(talk(comment))).lines, [`HELD comment 1 (repository): ${LINE_SAYS}`], JSON.stringify(comment));
+    }
+  });
+
+  it('keeps every held text of a thread whose history could not be read, and says why once', async () => {
+    const thread = (): FakeIssueHost => new FakeIssueHost().holdsThread(7, PULL).holdsComments(7, [COMMENT]);
+    const note = (why: string): string => `NOTE the held texts of acme/web#7 stay held, as who labelled it could not be read: ${why}`;
+    const held = [PULL_HELD, `HELD comment 1 (repository): ${LINE_SAYS}`];
+    const failed = thread().readsHistory({ kind: 'failed', reason: 'gh exited 1' });
+    assert.deepEqual(await weighed(failed), { lines: [note('gh exited 1'), ...held], kept: ['repository', 'repository'] });
+    assert.equal(failed.historiesRead.length, 1);
+    assert.deepEqual((await weighed(thread().readsHistory({ kind: 'missing' }))).lines, [note('the tracker shows no such thread to this access'), ...held]);
+    assert.deepEqual((await weighed(thread().withoutHistories())).lines, held);
+  });
+
+  it('reads no history of a thread that holds nothing, with no label to clear by, or in a team that turned the hold off', async () => {
+    const clean = pull(ACCEPTED, { ...PULL, body: 'It is faster.' });
+    assert.deepEqual(await weighed(clean), { lines: [], kept: [] });
+    const noLabel = pull(ACCEPTED);
+    assert.deepEqual((await weighed(noLabel, AS_LINE)).lines, [PULL_HELD]);
+    const off = pull(ACCEPTED);
+    assert.deepEqual(await weighed(off, { ...CLEARS, held: 'shown' }), { lines: [`FLAG body ${FLAG}`], kept: ['repository'] });
+    assert.deepEqual([clean, noLabel, off].map((host) => host.historiesRead.length), [0, 0, 0]);
   });
 });
