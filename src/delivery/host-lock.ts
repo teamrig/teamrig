@@ -1,6 +1,5 @@
 import { join } from 'node:path';
 import { QUEUE_TTL_MARGIN_MINUTES } from '../config/defaults.ts';
-import { isNonNegativeInteger, isRecord } from '../core/guards.ts';
 import type { Files } from '../core/files.ts';
 import { ENV, type Env } from '../core/home.ts';
 import type { Clock, Sleep } from '../core/lock.ts';
@@ -14,11 +13,12 @@ import type { HeldWakes } from './held-wakes.ts';
 import { ceilingFullText, heavyStart, LIGHT_START, type CeilingAnswer, type CeilingFull, type StartCeiling } from './cpu-ceiling.ts';
 import { cappedAt, startIdleOf, type CpuFit, type CpuGate, type CpuShort, type StartIdleCpu } from './cpu.ts';
 import { charge, DEFAULT_EXPECTED_MINUTES, EMPTY_TURNS, endedAtOf, endedText, isNewerTurns, parseTurns, settle, turnsFor, turnsText, type OpenCharge, type TurnsState } from './class-turns.ts';
+import { ARRIVAL_DIGITS, MARKER_NAME, MARKER_SUFFIX, markerId, parseAway, parseLock, parseShare, parseWaiter, SHARE_NAME, stored, TICKET_NAME } from './lock-records.ts';
 import { shortText, type CommitShort, type MemoryGate, type MemoryLook, type MemoryShort } from './memory-gate.ts';
-import { isLineRequest, sharesShipSlot, takesShipSlot, type LineRequest, type RequestSource } from './process-request.ts';
+import { sharesShipSlot, takesShipSlot, type LineRequest, type RequestSource } from './process-request.ts';
 import { queueCutoffSpan } from './schedule.ts';
 import type { TicketReads } from './ticket-reads.ts';
-import { WAIT_CAUSES, type WaitCause } from './wait-cause.ts';
+import type { WaitCause } from './wait-cause.ts';
 import { causeOfLockWait } from './wait-log.ts';
 
 /**
@@ -26,7 +26,7 @@ import { causeOfLockWait } from './wait-log.ts';
  * lock while a team moves its callers to teamrig; a field either adds is ignored.
  */
 export interface HostLockInfo {
-  /** Unique to one taking: only the step that took the lock releases it. Stored as `id` ({@link STORED_ID}). */
+  /** Unique to one taking: only the step that took the lock releases it. Stored as `id` (`lock-records.ts`). */
   readonly id: string;
   /** The process holding it; once that process is gone, the lock is stale. */
   readonly pid: number;
@@ -515,190 +515,8 @@ function ticketExpiry(deadline: number): string {
   return new Date(deadline + TICKET_GRACE_MS).toISOString();
 }
 
-/** Digits of a ticket's arrival time in its name: enough for any millisecond time, so names sort as times do. */
-const ARRIVAL_DIGITS = 15;
-
-/** A ticket's name; a writer's temporary sibling (`<name>.<pid>.<n>.tmp`) does not match. */
-const TICKET_NAME = /^\d{15}-[^/\\]+\.(?:json|light)$/;
-
-/** A share's name, its id's; a writer's temporary sibling does not match. */
-const SHARE_NAME = /^[^/\\]+\.json$/;
-
-/** An ended marker's name, its step's id's, as a share's is. */
-const MARKER_NAME = SHARE_NAME;
-
-const MARKER_SUFFIX = '.json';
-
-/** The id of the step an ended marker named `name` (one {@link MARKER_NAME} matches) is for. */
-function markerId(name: string): string {
-  return name.slice(0, -MARKER_SUFFIX.length);
-}
-
 function byAcquiredAt(a: HostLockInfo, b: HostLockInfo): number {
   return Date.parse(a.acquiredAt) - Date.parse(b.acquiredAt);
-}
-
-function isTime(value: unknown): value is string {
-  return typeof value === 'string' && !Number.isNaN(Date.parse(value));
-}
-
-/** A record's `kit`: a version, or left out by a writer that does not name one. */
-function isKit(value: unknown): value is string | undefined {
-  return value === undefined || typeof value === 'string';
-}
-
-/**
- * `value` without a `kit` that is not a version: a team's own deploy tool may write a field of that name for its own
- * use, and a field another writer adds is ignored, never a reason to read its lock as damaged and remove it.
- */
-function withoutForeignKit(value: unknown): unknown {
-  return isRecord(value) && !isKit(value['kit']) ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'kit')) : value;
-}
-
-/**
- * The name a lock's, a share's and a ticket's id is stored under: `id` (T1544, T1561). It was `token`, and the secret
- * redactor reads a long quoted literal given to `token` as a secret, so a session that showed the lock filed a rotation
- * task. The name changed only once a team's own deploy tool read `id` too, since a reader that misses its id takes the
- * lock for damaged and removes it, and two steps would run at once.
- */
-const STORED_ID = 'id';
-
-/**
- * `value` with its id under `id` alone, whichever name its writer stored it under: `token` from an older teamrig or deploy
- * tool still holding a lock; `id` wins in a file holding both. No `token` stays, so a record read and written back (a
- * renewed ticket) stores its id once.
- */
-function withId(value: unknown): unknown {
-  if (!isRecord(value) || !('token' in value)) {
-    return value;
-  }
-  const { token, ...rest } = value;
-  return typeof rest['id'] === 'string' || typeof token !== 'string' ? rest : { id: token, ...rest };
-}
-
-/** `record` as its file holds it: its id under {@link STORED_ID}. */
-function stored<T extends { readonly id: string }>(record: T): string {
-  const { id, ...rest } = record;
-  return JSON.stringify({ [STORED_ID]: id, ...rest });
-}
-
-function isHostLockInfo(value: unknown): value is HostLockInfo {
-  return (
-    isRecord(value) &&
-    typeof value['id'] === 'string' &&
-    typeof value['pid'] === 'number' &&
-    typeof value['session'] === 'string' &&
-    typeof value['purpose'] === 'string' &&
-    isKit(value['kit']) &&
-    isTime(value['acquiredAt']) &&
-    isTime(value['expiresAt']) &&
-    (value['awayMs'] === undefined || isNonNegativeInteger(value['awayMs'])) &&
-    (value['asked'] === undefined || isAwayAsk(value['asked']))
-  );
-}
-
-function isAwayAsk(value: unknown): value is AwayAsk {
-  return isRecord(value) && isNonNegativeInteger(value['reserveMb']) && (value['request'] === undefined || isTicketRequest(value['request']));
-}
-
-function isLockWaiter(value: unknown): value is LockWaiter {
-  return (
-    isRecord(value) &&
-    typeof value['id'] === 'string' &&
-    typeof value['pid'] === 'number' &&
-    typeof value['session'] === 'string' &&
-    typeof value['purpose'] === 'string' &&
-    isKit(value['kit']) &&
-    isTime(value['arrivedAt']) &&
-    isTime(value['expiresAt']) &&
-    (value['stopsOnWithdraw'] === undefined || typeof value['stopsOnWithdraw'] === 'boolean') &&
-    (value['request'] === undefined || isTicketRequest(value['request'])) &&
-    (value['waitingOn'] === undefined || isWaitingOn(value['waitingOn'])) &&
-    (value['back'] === undefined || typeof value['back'] === 'boolean')
-  );
-}
-
-function isTicketRequest(value: unknown): value is TicketRequest {
-  return (
-    isLineRequest(value) &&
-    isRecord(value) &&
-    isNonNegativeInteger(value['needMb']) &&
-    typeof value['heavy'] === 'boolean' &&
-    typeof value['exclusive'] === 'boolean' &&
-    (value['maxRunMinutes'] === undefined || isNonNegativeInteger(value['maxRunMinutes'])) &&
-    (value['run'] === undefined || typeof value['run'] === 'string')
-  );
-}
-
-function isWaitCause(value: unknown): value is WaitCause {
-  return WAIT_CAUSES.some((cause) => cause === value);
-}
-
-function isWaitingOn(value: unknown): value is WaitingOn {
-  return isRecord(value) && isWaitCause(value['reason']) && typeof value['text'] === 'string' && isTime(value['since']);
-}
-
-/**
- * `value` without its field `key` when `is` cannot read it (a cause or a kind a later kit added): a ticket or a share
- * read as damaged is removed, and its step would lose its place, or its held MB, for a field it does not hold the host by.
- */
-function withoutUnreadable(value: unknown, key: string, is: (field: unknown) => boolean): unknown {
-  return isRecord(value) && value[key] !== undefined && !is(value[key]) ? Object.fromEntries(Object.entries(value).filter(([name]) => name !== key)) : value;
-}
-
-/** A ticket's or a share's fields that {@link withoutUnreadable} drops: what a reader of the line or admission reads, never what holds the host. */
-function tidyTicket(value: unknown): unknown {
-  return withoutUnreadable(withoutUnreadable(value, 'waitingOn', isWaitingOn), 'request', isTicketRequest);
-}
-
-/**
- * A lock's or a share's away fields that {@link withoutUnreadable} drops: the away times only move its step's time
- * limit (T4218), and a lock whose `asked` is dropped keeps the whole host when set aside, as a lock of an older kit does.
- */
-function tidyAway(value: unknown): unknown {
-  return withoutUnreadable(withoutUnreadable(withoutUnreadable(value, 'awayMs', isNonNegativeInteger), 'awayAt', isTime), 'asked', isAwayAsk);
-}
-
-function isAwayShare(value: unknown): value is AwayShare {
-  return isHostShare(value) && isRecord(value) && (value['awayAt'] === undefined || isTime(value['awayAt'])) && (value['whole'] === undefined || typeof value['whole'] === 'boolean');
-}
-
-function isHostShare(value: unknown): value is HostShare {
-  return (
-    isHostLockInfo(value) &&
-    isRecord(value) &&
-    typeof value['reserveMb'] === 'number' &&
-    Number.isSafeInteger(value['reserveMb']) &&
-    value['reserveMb'] >= 0 &&
-    (value['heavy'] === undefined || typeof value['heavy'] === 'boolean') &&
-    (value['request'] === undefined || isTicketRequest(value['request']))
-  );
-}
-
-/** The record `text` holds when `is` takes it, once read and passed through `tidy` (by default, as it is). */
-function parseAs<T>(text: string, is: (value: unknown) => value is T, tidy: (value: unknown) => unknown = (value) => value): T | undefined {
-  try {
-    const value = tidy(withId(withoutForeignKit(JSON.parse(text))));
-    return is(value) ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function parseLock(text: string): HostLockInfo | undefined {
-  return parseAs(text, isHostLockInfo, tidyAway);
-}
-
-function parseWaiter(text: string): LockWaiter | undefined {
-  return parseAs(text, isLockWaiter, tidyTicket);
-}
-
-function parseShare(text: string): HostShare | undefined {
-  return parseAs(text, isHostShare, (value) => tidyAway(tidyTicket(value)));
-}
-
-function parseAway(text: string): AwayShare | undefined {
-  return parseAs(text, isAwayShare, (value) => tidyAway(tidyTicket(value)));
 }
 
 /**
