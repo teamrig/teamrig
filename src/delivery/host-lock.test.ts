@@ -23,6 +23,7 @@ import type { AdmissionRules, AdmissionSource } from './admission.ts';
 import { fixedAdmission, SettableAdmission } from '../testing/fixed-admission.ts';
 import type { OpenCharge } from './class-turns.ts';
 import { CpuCeiling } from './cpu-ceiling.ts';
+import type { HeldWakes, StartPlace } from './held-wakes.ts';
 import { CpuGate, startIdleOf, type CpuGateConfig } from './cpu.ts';
 import {
   busyText,
@@ -118,6 +119,7 @@ function world(
   cpu?: FakeHostCpu,
   requests?: RequestSource,
   busyPct?: number,
+  heldWakes?: Pick<HeldWakes, 'releaseAhead'>,
 ): World {
   const files = new MemoryFiles(initial);
   const clock = new FakeClock('2030-01-08T10:00:00Z');
@@ -141,6 +143,7 @@ function world(
     ...(admission === undefined ? {} : { admission: 'rules' in admission ? admission : fixedAdmission(admission) }),
     ...(cpu === undefined ? {} : { cpu: new CpuGate(cpu, noGap, CPU_GATE) }),
     ...(busyPct === undefined ? {} : { ceiling: new CpuCeiling(PATH, 95, { cpu: host, files, clock, sleep: passGap }) }),
+    ...(heldWakes === undefined ? {} : { heldWakes }),
     ...(requests === undefined ? {} : { requests }),
   });
   return { files, clock, running, lock, host };
@@ -2571,8 +2574,8 @@ describe('HostLock under the CPU ceiling (T8427)', () => {
     ['a step that takes the whole host', { request: REQUEST, exclusive: true }],
     ['a light step', { light: true, request: REQUEST }],
   ];
-  const busyWorld = (busyPct: number, initial: Readonly<Record<string, string>> = {}, each?: (clock: FakeClock, files: MemoryFiles) => Sleep): World =>
-    world(initial, each, new FakeHostMemory(64_000), { ...PIPELINE, maxSmallParallel: 8, perSessionRunning: 0 }, new FakeHostCpu(100), undefined, busyPct);
+  const busyWorld = (busyPct: number, initial: Readonly<Record<string, string>> = {}, each?: (clock: FakeClock, files: MemoryFiles) => Sleep, heldWakes?: Pick<HeldWakes, 'releaseAhead'>): World =>
+    world(initial, each, new FakeHostMemory(64_000), { ...PIPELINE, maxSmallParallel: 8, perSessionRunning: 0 }, new FakeHostCpu(100), undefined, busyPct, heldWakes);
 
   /** A busy world whose host calms down to `calmPct` once `afterMs` passed. */
   function calmingWorld(afterMs: number, calmPct: number, initial: Readonly<Record<string, string>> = {}): World {
@@ -2644,6 +2647,13 @@ describe('HostLock under the CPU ceiling (T8427)', () => {
     await made.lock.acquire('alpha', 'light: merge', HOUR_MS, 30_000, () => undefined, { light: true, request: REQUEST });
     assert.equal(seen.length, 1);
     assert.match(seen[0] ?? '', /^\d{15}-[^/\\]+\.light$/);
+  });
+
+  it('lets the more urgent held wakes go before a step about to start, and none less urgent', async () => {
+    const asked: StartPlace[] = [];
+    const { lock } = busyWorld(0, {}, undefined, { releaseAhead: async (_reading, place) => (place === undefined ? false : asked.push(place) > 0) });
+    await lock.acquire('alpha', 'small: x', 0, 30_000, () => undefined, { need: SMALL, request: { ...REQUEST, priority: 1 } });
+    assert.deepEqual(asked, [{ urgency: 1, since: Date.parse('2030-01-08T10:00:00Z') }]);
   });
 
   it('withdraws a light step the CPU holds, leaving no record of it', async () => {
