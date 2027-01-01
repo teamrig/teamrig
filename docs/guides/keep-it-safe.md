@@ -378,7 +378,7 @@ hash the same as the image actually running), and a runtime at another path, or 
 is refused with the path, hash prefix and version found and expected. A bare `node` in a request starts that same
 real path, the file checked, never a PATH lookup. The pin covers the client and a bare `node` only: a request whose
 first word is an absolute path to another node, or a program that finds its own node on the PATH (`npm`, `npx`, a
-`.cmd` shim), runs unpinned, so a reviewer reads a request's first word with that in mind. You or any session on the
+`.cmd` shim), does not run under the pin, so a reviewer reads a request's first word with that in mind. You or any session on the
 team files a pin, and after a Node.js upgrade files it again; the security reviewer or you approve it. A check a runtime
 runs on itself cannot hold against a hostile runtime, which can answer any check it runs: like the client pin and
 the option list, the runtime pin catches a wrong `node` (a PATH order, a version-manager switch, an unofficial
@@ -387,6 +387,20 @@ exec log, never in the plugin folder or a repository, and the service-role guard
 that log. Updating to the release that brings the pin is a breaking change for a team that already uses
 `teamrig exec`: every `exec dry-run` and `exec run` is refused until a pin is approved, so run `teamrig exec node-pin`
 once, then the security reviewer (or you) runs `teamrig exec approve P<n>` on it.
+
+Each program is bound too. `exec request` follows the links from the run's program and the dry run's to the real files,
+and stores their real paths and SHA-256 in the request, so the approval covers them; `exec status R<n>` shows both to
+the reviewer. `exec dry-run` and `exec run` read the files again and refuse when a path now leads to another file or the
+file's hash changed. They start the program by the real path they checked, under the name the request resolved it to.
+So a package update between the approval and the run refuses the run: file a new request. A request filed before
+teamrig bound these files is refused the same way, and an older teamrig that reads a new request's log line stops with
+`update teamrig`, so update every machine that shares the team's folder together.
+
+The hash covers the program's own file, not what that file loads or starts: a wrapper script's or a shim's hash (a
+`.cmd`, `.bat` or `.ps1` on Windows) covers the wrapper alone, and shared libraries and packages git ignores
+(`node_modules`) are not hashed. The bound lockfile says which packages should be installed, not which are. For a run
+that loads `node_modules`, a reviewer asks for a committed script that first installs from the lockfile, or treats the
+installed packages as unreviewed.
 
 ## Hand steps you run yourself
 

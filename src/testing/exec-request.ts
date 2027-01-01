@@ -1,5 +1,8 @@
 import type { ExecRequest, RequestDraft } from '../exec/request.ts';
 
+/** The SHA-256 the fixture's programs hash to. */
+export const PROGRAM_SHA = 'f'.repeat(64);
+
 /** A complete db-write request file's draft, as a requester writes it; each override replaces a whole field. */
 export function execDraft(overrides: Partial<RequestDraft> = {}): RequestDraft {
   return {
@@ -24,8 +27,8 @@ export function execDraft(overrides: Partial<RequestDraft> = {}): RequestDraft {
   };
 }
 
-/** A complete stored db-write request, R1 unless `overrides` says otherwise; each override replaces a whole field. */
-export function execRequest(overrides: Partial<ExecRequest> = {}): ExecRequest {
+/** A stored db-write request as one was filed before requests bound their programs' files; each override replaces a whole field. */
+export function unboundExecRequest(overrides: Partial<ExecRequest> = {}): ExecRequest {
   return {
     ...execDraft(),
     id: 'R1',
@@ -33,6 +36,18 @@ export function execRequest(overrides: Partial<ExecRequest> = {}): ExecRequest {
     createdAt: '2030-01-07T10:00:00.000Z',
     program: 'C:/nodejs/node.exe',
     dryRunProgram: 'C:/nodejs/node.exe',
+    ...overrides,
+  };
+}
+
+/** A complete stored db-write request, R1 unless `overrides` says otherwise, bound to the file of each program it starts; each override replaces a whole field. */
+export function execRequest(overrides: Partial<ExecRequest> = {}): ExecRequest {
+  const request = unboundExecRequest(overrides);
+  const { program, dryRunProgram } = request;
+  return {
+    ...request,
+    programFile: { path: program, sha256: PROGRAM_SHA },
+    ...(dryRunProgram === null ? {} : { dryRunProgramFile: { path: dryRunProgram, sha256: PROGRAM_SHA } }),
     ...overrides,
   };
 }

@@ -10,6 +10,7 @@ import { MS_PER_MINUTE } from '../core/time.ts';
 import { execRequest } from '../testing/exec-request.ts';
 import { FakeCheckout, searchOf } from '../testing/fake-checkout.ts';
 import { FakeExecSpawner } from '../testing/fake-exec-spawner.ts';
+import { FakeProgramProbe } from '../testing/fake-program-probe.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
@@ -50,6 +51,7 @@ interface World {
   readonly executor: Executor;
   readonly spawner: FakeExecSpawner;
   readonly checkout: FakeCheckout;
+  readonly programs: FakeProgramProbe;
   readonly clock: FakeClock;
   readonly files: MemoryFiles;
   /** Decides on the request, as the security reviewer approving it unless `ask` says otherwise. */
@@ -66,9 +68,10 @@ async function world({ request = execRequest(), credentials = CREDENTIALS, verif
   assert.ok(logged.ok, logged.ok ? '' : logged.refusal);
   const spawner = new FakeExecSpawner();
   const checkout = new FakeCheckout();
+  const programs = new FakeProgramProbe();
   const executor = new Executor({
     audit,
-    binding: { checkout, search: searchOf('C:/nodejs', NODE), node: NODE },
+    binding: { checkout, programs, search: searchOf('C:/nodejs', NODE), node: NODE },
     spawner,
     credentials: credentialsOf(credentials),
     verifier,
@@ -82,6 +85,7 @@ async function world({ request = execRequest(), credentials = CREDENTIALS, verif
     executor,
     spawner,
     checkout,
+    programs,
     clock,
     files,
     review: async (ask = {}) => {
@@ -120,7 +124,7 @@ describe('Executor.dryRun', () => {
   it('runs the dry run argv on the read variables and the base environment only, and logs it for the reviewer', async () => {
     const w = await world();
     const outcome = outcomeOf(await w.executor.dryRun('R1'));
-    assert.deepEqual(w.spawner.asks, [{ program: NODE, args: ['tools/fix-models.ts'], cwd: 'C:/work/app', env: { DB_READ_URI: READ_VALUE, ...BASE }, timeoutMs: 600_000 }]);
+    assert.deepEqual(w.spawner.asks, [{ program: NODE, argv0: NODE, args: ['tools/fix-models.ts'], cwd: 'C:/work/app', env: { DB_READ_URI: READ_VALUE, ...BASE }, timeoutMs: 600_000 }]);
     assert.equal(await w.files.read(join(OUT, 'R1-dry.log')), 'inserted 12\n');
     assert.deepEqual(outcome, { exitCode: 0, timedOut: false, outputSha256: sha256Hex('inserted 12\n'), outputFile: join(OUT, 'R1-dry.log'), tail: 'inserted 12' });
     assert.deepEqual((await w.record()).dryRun, { ...outcome, at: START });
@@ -166,12 +170,25 @@ describe('Executor.run', () => {
   it('runs the approved argv on its named variables only, and logs its start with the approval nonce, then its end', async () => {
     const w = await approved();
     const outcome = outcomeOf(await w.executor.run('R1'));
-    assert.deepEqual(w.spawner.asks[1], { program: NODE, args: ['tools/fix-models.ts', '--apply'], cwd: 'C:/work/app', env: { DB_WRITE_URI: WRITE_VALUE, ...BASE }, timeoutMs: 600_000 });
+    assert.deepEqual(w.spawner.asks[1], { program: NODE, argv0: NODE, args: ['tools/fix-models.ts', '--apply'], cwd: 'C:/work/app', env: { DB_WRITE_URI: WRITE_VALUE, ...BASE }, timeoutMs: 600_000 });
     assert.equal(outcome.outputFile, join(OUT, 'R1-run.log'));
     const { review, runStart, runEnd } = await w.record();
     assert.ok(typeof review?.nonce === 'string', 'the approval has a nonce');
     assert.deepEqual(runStart, { nonce: review.nonce, at: START });
     assert.deepEqual(runEnd, { ...outcome, at: START });
+  });
+
+  it('starts the checked file by its real path, called by the path the program resolved to', async () => {
+    const file = { path: 'C:/tools/node-22/node.exe', sha256: 'f'.repeat(64) };
+    const w = await world({ request: execRequest({ programFile: file, dryRunProgramFile: file }) });
+    w.programs.hold(NODE, file);
+    outcomeOf(await w.executor.dryRun('R1'));
+    await w.review();
+    outcomeOf(await w.executor.run('R1'));
+    assert.deepEqual(w.spawner.asks.map(({ program, argv0 }) => ({ program, argv0 })), [
+      { program: file.path, argv0: NODE },
+      { program: file.path, argv0: NODE },
+    ]);
   });
 
   it('uses an approval once: a second run is refused and starts nothing', async () => {
@@ -218,6 +235,14 @@ describe('Executor.run', () => {
     assert.equal((await w.record()).runStart, undefined);
   });
 
+  it('refuses a run whose program file changed after the approval, before it burns the nonce', async () => {
+    const w = await approved();
+    w.programs.hold(NODE, { path: NODE, sha256: 'e'.repeat(64) });
+    assert.match(refusalOf(await w.executor.run('R1')), /does not match its binding: .+ is not the file the request bound/u);
+    assert.equal(w.spawner.asks.length, 1);
+    assert.equal((await w.record()).runStart, undefined);
+  });
+
   it('refuses a run when the executor lacks a named variable, before it burns the nonce', async () => {
     const w = await approved({ credentials: { DB_READ_URI: READ_VALUE } });
     assert.match(refusalOf(await w.executor.run('R1')), /needs DB_WRITE_URI/u);
@@ -251,7 +276,7 @@ describe('nodeExecSpawner', () => {
   let dir = '';
   const spawner = nodeExecSpawner(process.platform);
   const env = baseEnvironment(dirname(process.execPath), process.env, process.platform);
-  const node = (script: string, ...args: string[]): SpawnAsk => ({ program: process.execPath, args: ['-e', script, ...args], cwd: dir, env, timeoutMs: 30_000 });
+  const node = (script: string, ...args: string[]): SpawnAsk => ({ program: process.execPath, argv0: process.execPath, args: ['-e', script, ...args], cwd: dir, env, timeoutMs: 30_000 });
 
   before(async () => {
     dir = await mkdtemp(join(tmpdir(), 'teamrig-exec-'));
@@ -266,6 +291,11 @@ describe('nodeExecSpawner', () => {
     const seen: unknown = JSON.parse(end.output);
     assert.deepEqual(seen, ['a "b" c', '%PATH%', '$HOME']);
     assert.deepEqual([end.exitCode, end.timedOut], [0, false]);
+  });
+
+  it('calls the process by argv0, not by the path it is started from', async () => {
+    const end = await spawner.run({ ...node('process.stdout.write(process.argv0)'), argv0: '/links/called-as' });
+    assert.deepEqual([end.output, end.exitCode], ['/links/called-as', 0]);
   });
 
   it('gives the process only the environment it is given, besides the names Windows or macOS add', async () => {

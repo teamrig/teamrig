@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { execRequest } from '../testing/exec-request.ts';
+import { execRequest, PROGRAM_SHA, unboundExecRequest } from '../testing/exec-request.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
@@ -99,7 +99,7 @@ describe('AuditLog (T755)', () => {
     assert.ok(first !== undefined && second !== undefined);
     const { hash, ...body } = first;
     assert.equal(hash, sha256Hex(canonicalJson(body)));
-    assert.deepEqual([body['v'], body['seq'], body['at'], body['prev']], [1, 1, START, GENESIS_HASH]);
+    assert.deepEqual([body['v'], body['seq'], body['at'], body['prev']], [3, 1, START, GENESIS_HASH]);
     assert.deepEqual([second['seq'], second['at'], second['prev']], [2, '2030-01-07T10:00:01.000Z', hash]);
     assert.equal(lock.runs, 2);
   });
@@ -219,7 +219,7 @@ describe('readAudit chain checks (T755)', () => {
       [[one, two.replace('"tail":"dry"', '"tail":"dry!"'), three].join('\n'), 2, /edited after it was written/u],
       [[one, three].join('\n'), 2, /seq 3 follows seq 1: a line is missing or repeated/u],
       [[one, two, three, '{"v":1,"seq":4'].join('\n'), 4, /torn or edited line/u],
-      [[one, two, three, '{"v":3,"seq":4}'].join('\n'), 4, /format v3; this teamrig reads v2: update teamrig/u],
+      [[one, two, three, '{"v":4,"seq":4}'].join('\n'), 4, /format v4; this teamrig reads v3: update teamrig/u],
       [[one, '{"v":1,"seq":2,"event":{"type":"dry-run"}}'].join('\n'), 2, /not an audit line/u],
     ];
     for (const [text, line, reason] of cases) {
@@ -252,6 +252,56 @@ describe('readAudit chain checks (T755)', () => {
   });
 });
 
+describe("AuditLog requests bound to their programs' files", () => {
+  it('writes a bound request on a v3 line and reads both files back', async () => {
+    const { files, log } = setup();
+    await appended(log, { type: 'request', request: execRequest() });
+    assert.deepEqual(linesOf(files).map((line) => parseObject(line)?.['v']), [3]);
+    assert.deepEqual(stateOf(files.get(PATH) ?? '').records.get('R1')?.request, execRequest());
+  });
+
+  it('still reads a log from before files were bound, its review included, and adds no field to its request', async () => {
+    const { files, log } = setup();
+    await approved(log, unboundExecRequest());
+    assert.deepEqual(linesOf(files).map((line) => parseObject(line)?.['v']), [1, 1, 1]);
+    const record = stateOf(files.get(PATH) ?? '').records.get('R1');
+    assert.equal(record?.review?.decision, 'approved');
+    assert.deepEqual(record.request, unboundExecRequest());
+    assert.equal(Object.hasOwn(record.request, 'programFile'), false, 'an absent file stays absent, or the reviewed hash changes');
+  });
+
+  it('holds an approval to the files: a review of the same request with another file is of a different request', async () => {
+    const { log } = setup();
+    const request = execRequest();
+    await appended(log, { type: 'request', request });
+    await appended(log, { type: 'dry-run', id: 'R1', outcome: outcome('dry') });
+    const other = execRequest({ programFile: { path: request.program, sha256: 'e'.repeat(64) } });
+    assert.match(refusalOf(await log.append(() => ({ type: 'review', review: review(other, outcome('dry')) }))), /different request/u);
+  });
+
+  it('refuses a request that binds only one of its two programs, or a dry run it does not have', async () => {
+    const file = { path: 'C:/nodejs/node.exe', sha256: PROGRAM_SHA };
+    const noDryRun = { dryRunArgv: null, dryRunProgram: null, preview: 'rows 1-12 of items' };
+    for (const request of [{ ...unboundExecRequest(), programFile: file }, { ...unboundExecRequest(), dryRunProgramFile: file }, { ...execRequest(noDryRun), dryRunProgramFile: file }]) {
+      const { files, log } = setup();
+      assert.match(refusalOf(await log.append(() => ({ type: 'request', request }))), /not an audit line/u);
+      assert.equal(files.get(PATH), undefined);
+    }
+  });
+
+  it('reads each request format only on its own line version, and no other event on a v3 line', async () => {
+    const bound = setup();
+    await appended(bound.log, { type: 'request', request: execRequest() });
+    const old = setup();
+    await approved(old.log, unboundExecRequest());
+    const [oldRequest = '', oldDryRun = ''] = linesOf(old.files);
+    for (const text of [(linesOf(bound.files)[0] ?? '').replace('"v":3', '"v":1'), oldRequest.replace('"v":1', '"v":3'), oldDryRun.replace('"v":1', '"v":3')]) {
+      const read = readAudit(text);
+      assert.match(read.ok ? '' : read.reason, /not an audit line/u);
+    }
+  });
+});
+
 describe('AuditLog runtime pins (#870)', () => {
   function pin(id: string, overrides: Partial<RuntimePin> = {}): RuntimePin {
     return { id, path: '/usr/local/bin/node', sha256: 'a'.repeat(64), version: 'v22.11.0', requester: 'owner', createdAt: START, ...overrides };
@@ -261,7 +311,7 @@ describe('AuditLog runtime pins (#870)', () => {
     return { id: filed.id, decision: 'approved', reviewer: 'security', note: 'hash matches SHASUMS256.txt', pinSha256: pinSha256(filed), scheme: 'unsigned', signature: '', ...overrides };
   }
 
-  it('files pins as P1, P2 on v2 lines, beside requests on v1 lines, and approves none until a review does', async () => {
+  it('files pins as P1, P2 on v2 lines, beside requests on v3 lines, and approves none until a review does', async () => {
     const { files, log } = setup();
     assert.equal(nextPinId(EMPTY_AUDIT), 'P1');
     await appended(log, { type: 'request', request: execRequest() });
@@ -269,7 +319,7 @@ describe('AuditLog runtime pins (#870)', () => {
     assert.equal(nextPinId(state), 'P2');
     assert.deepEqual(state.pins.get('P1'), { pin: pin('P1'), review: undefined });
     assert.equal(activePin(state), undefined);
-    assert.deepEqual(linesOf(files).map((line) => parseObject(line)?.['v']), [1, 2]);
+    assert.deepEqual(linesOf(files).map((line) => parseObject(line)?.['v']), [3, 2]);
     assert.equal(stateOf(files.get(PATH) ?? '').pins.size, 1, 'the log reads back');
   });
 
@@ -311,7 +361,7 @@ describe('AuditLog runtime pins (#870)', () => {
     assert.match(badReview.ok ? '' : badReview.reason, /not an audit line/u);
     const { files: requestFiles, log: requestLog } = setup();
     await appended(requestLog, { type: 'request', request: execRequest() });
-    const v2 = readAudit((linesOf(requestFiles)[0] ?? '').replace('"v":1', '"v":2'));
+    const v2 = readAudit((linesOf(requestFiles)[0] ?? '').replace('"v":3', '"v":2'));
     assert.match(v2.ok ? '' : v2.reason, /not an audit line/u);
   });
 });

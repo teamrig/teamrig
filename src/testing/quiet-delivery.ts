@@ -5,6 +5,7 @@ import { FakeExecSpawner } from './fake-exec-spawner.ts';
 import { FakeHooks } from './fake-hooks.ts';
 import { FakeHostCpu } from './fake-host-cpu.ts';
 import { FakeHostMemory } from './fake-host-memory.ts';
+import { FakeProgramProbe } from './fake-program-probe.ts';
 import { FakeRuntimeProbe } from './fake-runtime-probe.ts';
 import { FakeStarterWatch } from './fake-starter-watch.ts';
 import { FakeSteps } from './fake-steps.ts';
@@ -32,6 +33,6 @@ export function quietDelivery(): DeliveryWorld {
     starters: new FakeStarterWatch(),
     signals: new EventEmitter(),
     hooks: new FakeHooks(),
-    exec: { spawner: new FakeExecSpawner(), checkout: new FakeCheckout(), runtime: new FakeRuntimeProbe() },
+    exec: { spawner: new FakeExecSpawner(), checkout: new FakeCheckout(), programs: new FakeProgramProbe(), runtime: new FakeRuntimeProbe() },
   };
 }

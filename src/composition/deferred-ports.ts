@@ -4,6 +4,7 @@ import type { ChatWebhook } from '../core/webhook.ts';
 import type { StepRunner } from '../delivery/steps.ts';
 import type { HookRunner } from '../deploy/hooks.ts';
 import type { CheckoutProbe } from '../exec/binding.ts';
+import type { ProgramProbe } from '../exec/program-file.ts';
 import type { ExecSpawner } from '../exec/runner.ts';
 import type { RuntimeProbe } from '../exec/runtime-pin.ts';
 import type { InstallMark } from '../kit/install-mark.ts';
@@ -71,6 +72,11 @@ export function deferredCheckoutProbe(load: () => Promise<CheckoutProbe>): Check
     changes: async (dir) => (await real()).changes(dir),
     fileSha256: async (path) => (await real()).fileSha256(path),
   };
+}
+
+export function deferredProgramProbe(load: () => Promise<ProgramProbe>): ProgramProbe {
+  const real = once(load);
+  return { read: async (path) => (await real()).read(path) };
 }
 
 export function deferredRuntimeProbe(load: () => Promise<RuntimeProbe>): RuntimeProbe {

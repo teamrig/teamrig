@@ -9,6 +9,7 @@ import type { StepRunner } from '../delivery/steps.ts';
 import type { HookRunner } from '../deploy/hooks.ts';
 import type { CheckoutProbe } from '../exec/binding.ts';
 import type { ExecPorts } from '../exec/ports.ts';
+import type { ProgramProbe } from '../exec/program-file.ts';
 import type { ExecSpawner } from '../exec/runner.ts';
 import type { RuntimeProbe } from '../exec/runtime-pin.ts';
 import type { InstallMark } from '../kit/install-mark.ts';
@@ -25,6 +26,7 @@ import {
   deferredHttpClient,
   deferredInstallMark,
   deferredOwnerProof,
+  deferredProgramProbe,
   deferredReleaseAttestations,
   deferredRuntimeProbe,
   deferredStepRunner,
@@ -121,6 +123,10 @@ export async function loadCheckoutProbe(): Promise<CheckoutProbe> {
   return (await import('../exec/binding.ts')).GIT_CHECKOUT;
 }
 
+export async function loadProgramProbe(): Promise<ProgramProbe> {
+  return (await import('../exec/program-file.ts')).NODE_PROGRAMS;
+}
+
 export async function loadRuntimeProbe(facts: NodeProcessFacts): Promise<RuntimeProbe> {
   return (await import('../exec/runtime-pin.ts')).processRuntimeProbe(facts.platform, facts.execPath, facts.version);
 }
@@ -150,6 +156,7 @@ export function nodeDeferredPorts(facts: NodeProcessFacts): NodeDeferredPorts {
     exec: {
       spawner: deferredExecSpawner(loadExecSpawner.bind(undefined, facts)),
       checkout: deferredCheckoutProbe(loadCheckoutProbe),
+      programs: deferredProgramProbe(loadProgramProbe),
       runtime: deferredRuntimeProbe(loadRuntimeProbe.bind(undefined, facts)),
     },
     webhook: deferredChatWebhook(loadChatWebhook),
