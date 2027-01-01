@@ -38,6 +38,7 @@ export default defineHost({
       userHooks: opencodeUserHooks(deps, paths),
       pluginSkills: unsupported('OpenCode plugin skills port is not built yet'),
       moveFiles: unsupported('OpenCode move files port is not built yet'),
+      account: unsupported('OpenCode sign-in check is not built yet'),
     };
   },
 });

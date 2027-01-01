@@ -91,6 +91,7 @@ export const declaration: HostDeclaration = {
     'plugin.hook-trust': NOT_BUILT,
     'plugin.install-update': NOT_BUILT,
     'plugin.cli-on-path': NOT_BUILT,
+    'plugin.sign-in': BUILT,
     'budget.transcripts': partial('a helper Codex starts is counted as a session of its own: no recorded helper rollout shows how it names its parent'),
     'budget.usage': BUILT,
     'budget.model-share': NOT_BUILT,

@@ -125,6 +125,7 @@ The AI CLIs a session runs in.
 | `plugin.hook-trust` | guards stay on across a teamrig update | supported, built, not proven live | unsupported: not built for Codex CLI yet | partial (missing: no live run yet), built, not proven live | partial (missing: the guards firing on a loaded plugin), proved on [windows](proofs/opencode.md#pluginhook-trust), [linux](proofs/opencode.md#pluginhook-trust); unproved on macos |
 | `plugin.install-update` | installing and updating teamrig, and reading its version | supported, built, not proven live | unsupported: not built for Codex CLI yet | unsupported: Antigravity has no in-tab plugin reload mod | unsupported: The plugin store and setup hosts is not built yet: OpenCode's install and setup slice comes later, so the person does it by hand |
 | `plugin.cli-on-path` | `teamrig` on the path | supported, proved on [windows](proofs/claude-code.md#plugincli-on-path); unproved on linux, macos | unsupported: not built for Codex CLI yet | partial (missing: no live run yet), built, not proven live | unsupported: The path launcher is not built yet: OpenCode's install and setup slice comes later, so the person does it by hand |
+| `plugin.sign-in` | whether the CLI is signed in, read at install, and the step that signs it in | supported, built, not proven live | supported, built, not proven live | unsupported: Antigravity has no sign-in status command | unsupported: The sign-in check is not built yet: OpenCode's install and setup slice comes later, so the person does it by hand |
 
 ### budget
 

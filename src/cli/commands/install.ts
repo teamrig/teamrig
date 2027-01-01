@@ -17,6 +17,7 @@ import { gitHooksStep } from './install-git-hooks.ts';
 import { restoreStep } from './install-restore.ts';
 import { sandboxLinesStep } from './install-sandbox-lines.ts';
 import { selfCheckStep } from './install-self-check.ts';
+import { signInStep } from './install-sign-in.ts';
 import { statusLineStep } from './install-status-line.ts';
 import { tabTitleStep } from './install-tab-title.ts';
 import { taskUiStep } from './install-task-ui.ts';
@@ -25,7 +26,8 @@ import { hostSetup } from './setup-hosts.ts';
 
 /**
  * `teamrig install [--tag <tag> --commit <sha>] [--host <id>] [--yes]`: sets teamrig up on this machine in one run, in
- * steps: the prerequisites teamrig needs (Node.js, git, each AI CLI's version), the kit (the running release
+ * steps: the prerequisites teamrig needs (Node.js, git, each AI CLI's version), whether each AI CLI found here is signed in, with its
+ * sign-in step when not (install-sign-in.ts: a note, never a failure), the kit (the running release
  * copied into the kit home, its launcher written and `teamrig` put on PATH, as `kit install` does), then each AI CLI
  * teamrig ships an adapter for, or only the one `--host` names, as `setup hosts` does, then the task UI for those AI
  * CLIs (install-task-ui.ts): docked where the AI CLI installs plugins, else the pinned standalone UI, then teamrig's
@@ -87,6 +89,7 @@ async function installSteps(args: ParsedArgs, runtime: CliRuntime, source: KitSo
   const onKit = (name: string, run: () => Promise<ExitCode>): InstallPart => ({ name, run, skipped: { what: `the ${name}`, why: 'it runs on the kit' } });
   const parts: readonly InstallPart[] = [
     { name: 'prerequisites', run: () => prerequisitesStep(runtime) },
+    { name: 'sign-in', run: () => signInStep(runtime, hosts) },
     { name: 'kit', run: () => kitStep(runtime, source, write) },
     { name: 'hosts', run: () => hostsStep(runtime, hosts, write, args.common.get('team')), skipped: { what: 'every AI CLI', why: 'their hooks run the kit' } },
     onKit('task UI', () => taskUiStep(runtime, hosts, write)),

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { API_VERSION, apiVersionNotice, featuresOf, hostAdapterProblems, hostDeclarationProblems, isUnsupported } from '../../../plugin-api/index.ts';
 import { hostDeps } from '../../../testing/adapter-deps.ts';
+import { hostAccount } from './account.ts';
 import { declaration } from './declaration.ts';
 import { hostModels } from './models.ts';
 import { hostSteps } from './steps.ts';
@@ -58,7 +59,8 @@ describe('the Claude Code adapter', () => {
     assert.equal(adapter.declaration, declaration);
     assert.deepEqual(hostAdapterProblems(adapter), []);
     const ports = adapter.create(hostDeps());
-    assert.deepEqual(Object.keys(ports), ['hooks', 'toolCall', 'transcripts', 'transcriptFiles', 'usage', 'statusLine', 'paths', 'secrets', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills', 'moveFiles']);
+    assert.deepEqual(Object.keys(ports), ['hooks', 'toolCall', 'transcripts', 'transcriptFiles', 'usage', 'statusLine', 'paths', 'secrets', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills', 'moveFiles', 'account']);
+    assert.equal(ports.account, hostAccount);
     assert.equal(isUnsupported(ports.hooks), false);
     assert.equal(isUnsupported(ports.moveFiles), false, 'it names the files a team move carries');
     assert.equal(isUnsupported(ports.toolCall), false);

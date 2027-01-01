@@ -42,6 +42,7 @@ export default defineHost({
       userHooks: antigravityUserHooks(deps.platform),
       pluginSkills: antigravityPluginSkills(deps.platform),
       moveFiles: hostMoveFiles(paths),
+      account: unsupported('agy has no command that reports its sign-in; it asks at its first start'),
     };
   },
 });

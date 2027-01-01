@@ -27,6 +27,7 @@ const NO_PORTS: HostPorts = {
   models: unsupported('no models'),
   steps: unsupported('no steps'),
   userHooks: unsupported('no hooks file'),
+  account: unsupported('no sign-in'),
 };
 
 const WITH_STATUS_LINE: HostPorts = { ...NO_PORTS, statusLine: yesStatusLine().port };

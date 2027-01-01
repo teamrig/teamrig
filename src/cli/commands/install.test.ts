@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { loadShippedHosts, type ShippedHosts } from '../../composition/host-ports.ts';
 import { VERSION_FIELD } from '../../core/jsonl.ts';
+import type { ProgramRunner } from '../../core/program-runner.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { kitCurrentPath } from '../../kit/kit-versions.ts';
 import type { RequirementProblem } from '../../requirements/requirements.ts';
@@ -11,7 +12,9 @@ import { bareHost } from '../../testing/bare-host.ts';
 import { seedKitHome } from '../../testing/kit-home.ts';
 import { teamPaths } from '../../core/home.ts';
 import { CliHarness, TEAM, USER_HOME, type RunOptions } from '../../testing/cli-harness.ts';
+import { FakeGh } from '../../testing/fake-gh.ts';
 import { FakeHooks } from '../../testing/fake-hooks.ts';
+import { programOverGh } from '../../testing/program-over-gh.ts';
 import { FakeHttp } from '../../testing/fake-http.ts';
 import { ARCHIVE_FORMAT, sha256Hex } from '../../ui/archive.ts';
 import type { UiPin } from '../../ui/released.ts';
@@ -46,6 +49,12 @@ const INSTALL = '/bin/claude plugin install teamrig@teamrig';
 /** An absolute kit home on every OS. */
 const KIT_HOME = resolve('/', 'kit-home');
 const NO_VARIABLES = { marks: [], identity: [] };
+const QUIET_PROGRAM = programOverGh(new FakeGh());
+/** The programs an install runs: claude's sign-in status says it is signed in; any other goes to the quiet world's runner, as without this fake. */
+const SIGNED_IN: ProgramRunner = (request) =>
+  request.args.join(' ') === 'auth status --json'
+    ? Promise.resolve({ end: { kind: 'exited', code: 0 }, stdout: '{"loggedIn":true}\n', stderr: '' })
+    : QUIET_PROGRAM(request);
 const SHIPPED: ShippedHosts = { 'claude-code': { name: 'Claude Code', ports: SHIPPED_HOST, sessionVariables: NO_VARIABLES, repoGlobs: [] } };
 const PREVIEW_HOST = [
   'STEP hosts',
@@ -203,7 +212,9 @@ const UI_PIN: UiPin = { version: '0.90.0', url: UI_URL, sha256: sha256Hex(new Te
 const STANDALONE: ShippedHosts = {
   standalone: { name: 'Some CLI', ports: (given) => ({ ...bareHost(), launcher: SHIPPED_HOST(given).launcher }), sessionVariables: NO_VARIABLES, repoGlobs: [] },
 };
-const READY = ['STEP prerequisites', '  UNCHANGED every prerequisite is met', 'STEP kit', `  UNCHANGED teamrig ${KIT_VERSION} is current in ${KIT_HOME}`];
+/** The sign-in step on a machine whose claude says it is signed in (SIGNED_IN). */
+const SIGNED_IN_LINES = ['STEP sign-in', '  OK Claude Code is signed in'];
+const READY = ['STEP prerequisites', '  UNCHANGED every prerequisite is met', ...SIGNED_IN_LINES, 'STEP kit', `  UNCHANGED teamrig ${KIT_VERSION} is current in ${KIT_HOME}`];
 
 /**
  * A machine with the claude program on PATH, its kit home running this version unless `kit` is false, standing in
@@ -268,6 +279,7 @@ function run(kit: CliHarness, argv: readonly string[], given: InstallRun = {}): 
     shippedHosts: given.shippedHosts ?? SHIPPED,
     interactive: given.interactive ?? true,
     requirements: { problems: async () => problems },
+    program: SIGNED_IN,
     ...(given.releasedUi === undefined ? {} : { releasedUi: given.releasedUi }),
     ...(given.http === undefined ? {} : { http: given.http }),
     ...(given.restore === undefined ? {} : { restore: given.restore }),
@@ -319,7 +331,7 @@ describe('teamrig install', () => {
     const hooks = landing(kit);
     const result = await run(kit, ['--yes'], { hooks });
     assert.equal(result.code, EXIT.failed);
-    assert.deepEqual(result.stdout.slice(2), [
+    assert.deepEqual(result.stdout.slice(4), [
       'STEP kit',
       `  FAILED teamrig ${KIT_VERSION} is not installed in ${KIT_HOME}, and this run names no release to install: run npx teamrig install, which names it`,
       ...SKIPPED_AFTER_KIT,
@@ -333,8 +345,8 @@ describe('teamrig install', () => {
     const hooks = landing(kit);
     const result = await run(kit, [], { hooks, interactive: false });
     assert.equal(result.code, EXIT.failed);
-    assert.match(result.stdout[3] ?? '', /^ {2}FAILED /u);
-    assert.deepEqual(result.stdout.slice(4), [
+    assert.match(result.stdout[5] ?? '', /^ {2}FAILED /u);
+    assert.deepEqual(result.stdout.slice(6), [
       'STEP hosts',
       '  SKIPPED every AI CLI: their hooks run the kit, whose step failed',
       ...SKIPPED_UI,
@@ -361,7 +373,7 @@ describe('teamrig install', () => {
     assert.equal(result.stdout[0], 'STEP prerequisites');
     assert.match(result.stdout[1] ?? '', /^ {2}FAILED .*git/);
     assert.deepEqual(result.stdout.slice(-3), [...skippedAfter('prerequisites', 'hand-off'), stoppedAt('prerequisites')]);
-    assert.equal(result.stdout.filter((line) => line.startsWith('  SKIPPED ')).length, 13);
+    assert.equal(result.stdout.filter((line) => line.startsWith('  SKIPPED ')).length, 14);
     assert.deepEqual(hooks.commands, []);
   });
 
@@ -382,8 +394,8 @@ describe('teamrig install', () => {
       await writeKitRelease(kit.files, CLONE, KIT_VERSION);
       const result = await run(kit, RELEASE, { interactive: false, self: join(CLONE, 'dist', 'cli', 'main.js') });
       assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
-      assert.equal(result.stdout[2], 'STEP kit');
-      assert.match(result.stdout[3] ?? '', new RegExp(`^ {2}PREVIEW nothing written .*github-release v${KIT_VERSION}`, 'u'));
+      assert.equal(result.stdout[4], 'STEP kit');
+      assert.match(result.stdout[5] ?? '', new RegExp(`^ {2}PREVIEW nothing written .*github-release v${KIT_VERSION}`, 'u'));
       assert.equal(kit.files.get(kitCurrentPath(KIT_HOME)), undefined);
     });
 
@@ -393,8 +405,8 @@ describe('teamrig install', () => {
       const source = join('/', 'srv', 'src', 'teamrig', 'plugins', 'teamrig', 'dist', 'cli', 'main.js');
       const result = await run(kit, [...RELEASE, '--yes'], { hooks, self: source });
       assert.equal(result.code, EXIT.failed);
-      assert.match(result.stdout[3] ?? '', /^ {2}FAILED teamrig install: .* holds no integrity list/u);
-      assert.deepEqual(result.stdout.slice(4), [...SKIPPED_AFTER_KIT, stoppedAt('kit')]);
+      assert.match(result.stdout[5] ?? '', /^ {2}FAILED teamrig install: .* holds no integrity list/u);
+      assert.deepEqual(result.stdout.slice(6), [...SKIPPED_AFTER_KIT, stoppedAt('kit')]);
       assert.deepEqual([hooks.ran, kit.files.get(kitCurrentPath(KIT_HOME))], [[], undefined]);
     });
   });

@@ -103,6 +103,7 @@ export const declaration: HostDeclaration = {
     'plugin.hook-trust': SUPPORTED,
     'plugin.install-update': SUPPORTED,
     'plugin.cli-on-path': provedOnWindows('plugin.cli-on-path', RESCAN),
+    'plugin.sign-in': SUPPORTED,
     'budget.transcripts': SUPPORTED,
     'budget.usage': SUPPORTED,
     'budget.model-share': SUPPORTED,
