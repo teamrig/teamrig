@@ -23,7 +23,8 @@ import { fileLockOf } from '../file-locks.ts';
  * the next tool end looks again. A put-back ask whose line a dropped prompt marked as shown is left to the wake check,
  * whose prompt quotes it: the lines here would leave it out. `deliver` hands the lines to the host, and only then are
  * they recorded as shown and their asks taken: a run the host cuts before that shows its lines again and never loses
- * them (#4003). It is not called when no ask is due, at a helper's tool end, outside a
+ * them (#4003). A run that may not act once (`CliRuntime.mayActOnce`) takes no lock, ask or line: its caller may have
+ * left, and the lines would be recorded as shown to no one. It is not called when no ask is due, at a helper's tool end, outside a
  * team session or with `wake.enabled` false, which posts no asks.
  */
 export async function deliverAskedLines(runtime: CliRuntime, event: HookEvent, deliver: (text: string) => void): Promise<void> {
@@ -54,6 +55,9 @@ export async function deliverAskedLines(runtime: CliRuntime, event: HookEvent, d
   // Read first without the lock: at nearly every tool end none is due, and the lock is a file write.
   const first = await look();
   if (first.asks.length === 0 && first.spent.length === 0) {
+    return;
+  }
+  if (!runtime.mayActOnce()) {
     return;
   }
   const lock = fileLockOf(runtime, new WakeStore(files, kit.paths.wake).lockOf(id), { ...config.lock, waitMs: 0 });

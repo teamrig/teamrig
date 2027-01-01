@@ -55,7 +55,8 @@ async function weightOf(runtime: CliRuntime, kit: Kit, config: KitConfig, target
  * runs the team's landed ship tool on the holder's own task branch (ship-role-check.ts); an ask of the owner past the
  * cap; a hint for a near-miss ship or merge (shipNearMissOf); else none, so the permission check decides. It answers only with the switch on and a config that loaded with no
  * issue from this release (a newer one's or a broken key's config gives no role), and only once the allow is logged:
- * the cap counts the log, so a log it cannot write lets nothing past.
+ * the cap counts the log, so a log it cannot write lets nothing past, and a run that may not act once
+ * (`CliRuntime.mayActOnce`) neither logs nor allows.
  */
 export async function roleAllowReplyOf(runtime: CliRuntime, kit: Kit, event: HookEvent, cli: CommandTable, guardsPass: () => Promise<boolean>): Promise<HookReply | undefined> {
   const { load } = kit;
@@ -93,6 +94,9 @@ export async function roleAllowReplyOf(runtime: CliRuntime, kit: Kit, event: Hoo
   const weight = count ?? 1;
   if (isCappedCommand(call.command) && roleAllowsSince((await log.read()) ?? '', role, now - ROLE_CAP_WINDOW_MS) + weight > cap) {
     return roleCapReply(role, cap, weight);
+  }
+  if (!runtime.mayActOnce()) {
+    return undefined;
   }
   const acted = { command: call.command, target };
   const facts = { at: new Date(now), session: holder, hostSession, role, call: acted };
