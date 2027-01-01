@@ -4,7 +4,8 @@
  * marketplace for its newest commit; the answer, and the versions read from it, are kept in the kit home's
  * `updates/check.json`, so every other look reads the file only. A tab claims the check by writing its time before the
  * network is asked, so tabs that look together ask once. A marketplace that cannot be asked (offline, no access) keeps
- * what was known, and nothing shows: a failed check stays quiet until the next one.
+ * what was known, and no band shows: a failed check stays quiet until the next one, and why it read no version is kept
+ * beside the answer (`unread`, T5376) for `doctor` to tell.
  *
  * A cloned marketplace (github, git, url) is asked through a bare repository teamrig keeps for it, never Claude Code's
  * own clone: `git ls-remote` of the clone's `origin` names the newest commit of the branch the clone is on (under
@@ -22,6 +23,7 @@ import { isRecord } from '../core/guards.ts';
 import { compareVersions, parseVersion } from '../core/release-version.ts';
 import type { HostPlugin, MarketplaceSource } from '../ports/host/index.ts';
 import { channelOf, isBranchName, MARKETPLACE_FILE, pluginFilePath, pluginSourceOf, pluginVersionOf, sameRepository, trackedInstallsOf, type PluginSource, type TrackedInstall } from './sources.ts';
+import { isUnreadReason, unreadAll, type UnreadPlugins, type UnreadReason } from './unread.ts';
 
 /** How often the network is asked at most, across every tab of the machine. */
 export const CHECK_EVERY_MS = 6 * 60 * 60_000;
@@ -49,10 +51,23 @@ export interface Published {
   readonly remotes: Readonly<Record<string, string>>;
 }
 
-/** The kept state: the last network check, what each marketplace published then, and the versions the person dismissed. */
+/** An installed plugin whose published version the last check did not read, and why: a newer one can be out unseen. */
+export interface UnreadUpdate {
+  readonly plugin: string;
+  readonly marketplace: string;
+  readonly installed: string;
+  readonly reason: UnreadReason;
+  readonly checkedAt: number;
+}
+
+/**
+ * The kept state: the last network check, what each marketplace published then, why a plugin's version was not read, by
+ * marketplace, and the versions the person dismissed.
+ */
 export interface CheckState {
   readonly checkedAt: number | undefined;
   readonly published: Readonly<Record<string, Published>>;
+  readonly unread: Readonly<Record<string, UnreadPlugins>>;
   readonly dismissed: Readonly<Record<string, string>>;
 }
 
@@ -78,8 +93,11 @@ export interface UpdateCheckDeps {
   now(): number;
 }
 
+/** What a look at the kept answer needs: no git, and nothing written. */
+export type UpdateLook = Pick<UpdateCheckDeps, 'files' | 'paths' | 'plugin'>;
+
 const STATE_FILE = 'check.json';
-const EMPTY: CheckState = { checkedAt: undefined, published: {}, dismissed: {} };
+const EMPTY: CheckState = { checkedAt: undefined, published: {}, unread: {}, dismissed: {} };
 
 function textRecord(value: unknown): Readonly<Record<string, string>> {
   if (!isRecord(value)) {
@@ -102,6 +120,19 @@ function publishedRecord(value: unknown): Readonly<Record<string, Published>> {
   return Object.fromEntries(entries);
 }
 
+/** The kept reasons, leaving out a code this teamrig does not know; none in a file kept before they were (T5376). */
+function unreadRecord(value: unknown): Readonly<Record<string, UnreadPlugins>> {
+  if (!isRecord(value)) {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([marketplace, plugins]) => [
+      marketplace,
+      Object.fromEntries(Object.entries(isRecord(plugins) ? plugins : {}).filter((entry): entry is [string, UnreadReason] => isUnreadReason(entry[1]))),
+    ]),
+  );
+}
+
 /** The kept state; a missing file, or one of another shape, as nothing known. */
 export function parseCheckState(text: string | undefined): CheckState {
   let value: unknown;
@@ -117,6 +148,7 @@ export function parseCheckState(text: string | undefined): CheckState {
   return {
     checkedAt: typeof checkedAt === 'number' && Number.isFinite(checkedAt) ? checkedAt : undefined,
     published: publishedRecord(value['published']),
+    unread: unreadRecord(value['unread']),
     dismissed: textRecord(value['dismissed']),
   };
 }
@@ -146,6 +178,32 @@ export function noticesOf(installs: readonly TrackedInstall[], state: CheckState
   });
 }
 
+/** The installs whose published version the last check did not read, each with the reason; none before a first check. */
+export function unreadOf(installs: readonly TrackedInstall[], state: CheckState): readonly UnreadUpdate[] {
+  const { checkedAt } = state;
+  if (checkedAt === undefined) {
+    return [];
+  }
+  return installs.flatMap(({ plugin, marketplace, version }) => {
+    const reason = state.unread[marketplace]?.[plugin];
+    return reason === undefined ? [] : [{ plugin, marketplace, installed: version, reason, checkedAt }];
+  });
+}
+
+async function installsOf({ files, paths, plugin }: UpdateLook): Promise<readonly TrackedInstall[]> {
+  const text = await files.read(join(paths.pluginsFolder, plugin.listFile));
+  return trackedInstallsOf((text === undefined ? undefined : plugin.installs(text)) ?? []);
+}
+
+async function stateOf({ files, paths }: UpdateLook): Promise<CheckState> {
+  return parseCheckState(await files.read(join(paths.updatesFolder, STATE_FILE)));
+}
+
+/** `unreadOf` from the files alone: the host's plugin list and the kept answer, never the network. */
+export async function unreadUpdates(look: UpdateLook): Promise<readonly UnreadUpdate[]> {
+  return unreadOf(await installsOf(look), await stateOf(look));
+}
+
 /** A marketplace name as a folder name: anything but letters, digits, `.`, `_` and `-` becomes `_`. */
 function folderName(marketplace: string): string {
   return marketplace.replace(/[^A-Za-z0-9._-]/g, '_');
@@ -158,17 +216,13 @@ export class UpdateCheck {
     this.deps = deps;
   }
 
-  private get stateFile(): string {
-    return join(this.deps.paths.updatesFolder, STATE_FILE);
-  }
-
   /**
    * The updates to tell of now. Asks the network first when the last check is CHECK_EVERY_MS old, or dated ahead of
    * the clock (the clock set back since), and only when a tracked plugin is installed.
    */
   async notices(): Promise<readonly UpdateNotice[]> {
-    const installs = await this.installs();
-    let state = await this.state();
+    const installs = await installsOf(this.deps);
+    let state = await stateOf(this.deps);
     const now = this.deps.now();
     const stale = state.checkedAt === undefined || now - state.checkedAt >= CHECK_EVERY_MS || state.checkedAt > now;
     if (installs.length > 0 && stale) {
@@ -182,28 +236,18 @@ export class UpdateCheck {
    * when it cannot be asked, and undefined when nothing was.
    */
   async newest(plugin: string, marketplace: string): Promise<string | undefined> {
-    const state = await this.refresh(await this.installs(), await this.state(), this.deps.now());
+    const state = await this.refresh(await installsOf(this.deps), await stateOf(this.deps), this.deps.now());
     return state.published[marketplace]?.versions[plugin];
   }
 
   /** Hides `plugin`'s update notices until a version newer than `version` is published. */
   async dismiss(plugin: string, version: string): Promise<void> {
-    const state = await this.state();
+    const state = await stateOf(this.deps);
     await this.save({ ...state, dismissed: { ...state.dismissed, [plugin]: version } });
   }
 
-  private async installs(): Promise<readonly TrackedInstall[]> {
-    const { plugin } = this.deps;
-    const text = await this.deps.files.read(join(this.deps.paths.pluginsFolder, plugin.listFile));
-    return trackedInstallsOf((text === undefined ? undefined : plugin.installs(text)) ?? []);
-  }
-
-  private async state(): Promise<CheckState> {
-    return parseCheckState(await this.deps.files.read(this.stateFile));
-  }
-
   private async save(state: CheckState): Promise<void> {
-    await this.deps.files.write(this.stateFile, `${JSON.stringify(state, null, 2)}\n`);
+    await this.deps.files.write(join(this.deps.paths.updatesFolder, STATE_FILE), `${JSON.stringify(state, null, 2)}\n`);
   }
 
   private async refresh(installs: readonly TrackedInstall[], before: CheckState, now: number): Promise<CheckState> {
@@ -211,46 +255,57 @@ export class UpdateCheck {
     await this.save({ ...before, checkedAt: now });
     const known = (await this.deps.files.read(join(this.deps.paths.pluginsFolder, this.deps.plugin.marketplacesFile))) ?? '';
     const published: Record<string, Published> = { ...before.published };
+    // Only the marketplaces asked now change: another AI CLI's installs share the file, and keep their reasons.
+    const unread = new Map(Object.entries(before.unread));
     for (const marketplace of [...new Set(installs.map((install) => install.marketplace))]) {
       const source = this.deps.plugin.marketplaceSource(known, marketplace);
       const plugins = installs.filter((install) => install.marketplace === marketplace).map((install) => install.plugin);
-      const found = source === undefined ? undefined : await this.publishedBy(marketplace, source, plugins, before.published[marketplace]);
-      if (found !== undefined) {
-        published[marketplace] = found;
+      const reading = source === undefined ? unreadable(plugins, 'marketplace-unknown') : await this.publishedBy(marketplace, source, plugins, before.published[marketplace]);
+      if (reading.published !== undefined) {
+        published[marketplace] = reading.published;
+      }
+      if (Object.keys(reading.unread).length > 0) {
+        unread.set(marketplace, reading.unread);
+      } else {
+        unread.delete(marketplace);
       }
     }
     // Read again: a dismissal another tab saved while this one asked stays.
-    const latest = await this.state();
-    const after: CheckState = { checkedAt: now, published, dismissed: latest.dismissed };
+    const latest = await stateOf(this.deps);
+    const after: CheckState = { checkedAt: now, published, unread: Object.fromEntries(unread), dismissed: latest.dismissed };
     await this.save(after);
     return after;
   }
 
-  private async publishedBy(marketplace: string, source: MarketplaceSource, plugins: readonly string[], before: Published | undefined): Promise<Published | undefined> {
+  private async publishedBy(marketplace: string, source: MarketplaceSource, plugins: readonly string[], before: Published | undefined): Promise<Reading> {
     if (source.kind === 'directory') {
       return this.versionsInFolder(source.path, plugins);
     }
     const { git } = this.deps;
     const url = (await git.run(source.installLocation, ['remote', 'get-url', 'origin']))?.trim();
     if (url === undefined || url === '') {
-      return undefined;
+      return unreadable(plugins, 'no-clone-address');
     }
     const repo = join(this.deps.paths.updatesFolder, `${folderName(marketplace)}.git`);
     if (!(await this.ensureRepo(repo, url))) {
-      return undefined;
+      return unreadable(plugins, 'no-repository');
     }
     // The branch the clone is on: a marketplace added at a branch (a preview channel's) lists what that branch installs.
     const branch = (await git.run(source.installLocation, ['symbolic-ref', '-q', '--short', 'HEAD']))?.trim();
     const marketRef = branch !== undefined && isBranchName(branch) ? `refs/heads/${branch}` : 'HEAD';
-    const heads = refsOf(await git.run(repo, ['ls-remote', 'origin', marketRef, 'refs/heads/*']));
+    const listing = await git.run(repo, ['ls-remote', 'origin', marketRef, 'refs/heads/*']);
+    if (listing === undefined) {
+      return unreadable(plugins, 'not-asked');
+    }
+    const heads = refsOf(listing);
     const sha = heads.get(marketRef);
     if (sha === undefined) {
-      return undefined;
+      return unreadable(plugins, 'branch-missing');
     }
     // A plugin read from another repository may have moved there while the marketplace did not: read it again.
     const unchanged = before !== undefined && before.sha === sha && Object.keys(before.remotes).length === 0 && Object.entries(before.refs).every(([ref, seen]) => heads.get(`refs/heads/${ref}`) === seen);
     if (unchanged && plugins.every((plugin) => before.versions[plugin] !== undefined)) {
-      return before;
+      return { published: before, unread: {} };
     }
     const found = await this.versionsOnBranches({ marketplace, repo, url, marketRef, sha, heads }, plugins);
     await git.run(repo, ['gc', '--prune=now', '--quiet']);
@@ -270,18 +325,23 @@ export class UpdateCheck {
    * The versions at the marketplace's commit `sha` of `marketRef`: a plugin installed from a branch of the same
    * repository is read on that branch, one fetch per branch; one installed from another repository is read there.
    */
-  private async versionsOnBranches(at: MarketplaceAt, plugins: readonly string[]): Promise<Published | undefined> {
+  private async versionsOnBranches(at: MarketplaceAt, plugins: readonly string[]): Promise<Reading> {
     const { repo, url, marketRef, sha, heads } = at;
     const read = await this.fetched(repo, marketRef);
-    const marketplace = read === undefined ? undefined : await read(MARKETPLACE_FILE);
-    if (read === undefined || marketplace === undefined) {
-      return undefined;
+    if (read === undefined) {
+      return unreadable(plugins, 'not-asked');
     }
+    const marketplace = await read(MARKETPLACE_FILE);
+    if (marketplace === undefined) {
+      return unreadable(plugins, 'no-marketplace-file');
+    }
+    const reasons: Record<string, UnreadReason> = {};
     const sources = new Map<string, PluginSource>();
     const elsewhere = new Map<string, RemoteSource>();
     for (const plugin of plugins) {
       const found = pluginSourceOf(marketplace, plugin);
       if (found === undefined) {
+        reasons[plugin] = 'not-listed';
         continue;
       }
       if (found.url === undefined || sameRepository(found.url, url)) {
@@ -294,13 +354,15 @@ export class UpdateCheck {
     const versions: Record<string, string> = await this.versionsAt(read, [...sources].filter(([, each]) => !onBranch(each.ref)));
     const refs: Record<string, string> = {};
     for (const ref of new Set([...sources.values()].flatMap((each) => (each.ref !== undefined && onBranch(each.ref) ? [each.ref] : [])))) {
+      const onRef = [...sources].filter(([, each]) => each.ref === ref);
       const head = heads.get(`refs/heads/${ref}`);
       const readRef = head === undefined ? undefined : await this.fetched(repo, `refs/heads/${ref}`);
       if (head === undefined || readRef === undefined) {
+        Object.assign(reasons, unreadAll(onRef.map(([plugin]) => plugin), head === undefined ? 'branch-missing' : 'not-asked'));
         continue;
       }
       refs[ref] = head;
-      Object.assign(versions, await this.versionsAt(readRef, [...sources].filter(([, each]) => each.ref === ref)));
+      Object.assign(versions, await this.versionsAt(readRef, onRef));
     }
     // A plugin read on its own branch carries that branch's channel; one read with the marketplace, the clone's branch's.
     const marketBranch = marketRef.startsWith('refs/heads/') ? marketRef.slice('refs/heads/'.length) : undefined;
@@ -314,7 +376,8 @@ export class UpdateCheck {
     const remotes: Record<string, string> = {};
     for (const [plugin, each] of elsewhere) {
       const found = await this.versionElsewhere(at.marketplace, plugin, each);
-      if (found === undefined) {
+      if (typeof found === 'string') {
+        reasons[plugin] = found;
         continue;
       }
       remotes[plugin] = found.sha;
@@ -324,28 +387,35 @@ export class UpdateCheck {
         channels[plugin] = channel;
       }
     }
-    return { sha, refs, versions, channels, remotes };
+    return { published: { sha, refs, versions, channels, remotes }, unread: reasonsFor(plugins, versions, reasons) };
   }
 
   /**
    * `plugin`'s version on the branch of another repository its entry installs (its default branch for none), read
-   * through a bare repository of its own; undefined when that repository or branch cannot be read.
+   * through a bare repository of its own; the reason when it cannot be read.
    */
-  private async versionElsewhere(marketplace: string, plugin: string, source: RemoteSource): Promise<{ readonly sha: string; readonly version: string } | undefined> {
+  private async versionElsewhere(marketplace: string, plugin: string, source: RemoteSource): Promise<{ readonly sha: string; readonly version: string } | UnreadReason> {
     const { git } = this.deps;
     const repo = join(this.deps.paths.updatesFolder, `${folderName(marketplace)}.${folderName(plugin)}.git`);
     if (!(await this.ensureRepo(repo, source.url))) {
-      return undefined;
+      return 'no-repository';
     }
     const ref = source.ref !== undefined && isBranchName(source.ref) ? `refs/heads/${source.ref}` : 'HEAD';
-    const sha = refsOf(await git.run(repo, ['ls-remote', 'origin', ref])).get(ref);
-    const read = sha === undefined ? undefined : await this.fetched(repo, ref);
-    if (sha === undefined || read === undefined) {
-      return undefined;
+    const listing = await git.run(repo, ['ls-remote', 'origin', ref]);
+    if (listing === undefined) {
+      return 'not-asked';
+    }
+    const sha = refsOf(listing).get(ref);
+    if (sha === undefined) {
+      return 'branch-missing';
+    }
+    const read = await this.fetched(repo, ref);
+    if (read === undefined) {
+      return 'not-asked';
     }
     const version = (await this.versionsAt(read, [[plugin, source]]))[plugin];
     await git.run(repo, ['gc', '--prune=now', '--quiet']);
-    return version === undefined ? undefined : { sha, version };
+    return version === undefined ? 'no-version' : { sha, version };
   }
 
   /** Each plugin's version read from its folder through `read`, leaving out one whose plugin.json names none. */
@@ -379,18 +449,41 @@ export class UpdateCheck {
   }
 
   /** The versions a directory marketplace holds in place: a folder has no branches, so every plugin is read in it. */
-  private async versionsInFolder(folder: string, plugins: readonly string[]): Promise<Published | undefined> {
+  private async versionsInFolder(folder: string, plugins: readonly string[]): Promise<Reading> {
     const read = (path: string): Promise<string | undefined> => this.deps.files.read(join(folder, path));
     const marketplace = await read(MARKETPLACE_FILE);
     if (marketplace === undefined) {
-      return undefined;
+      return unreadable(plugins, 'no-marketplace-file');
     }
-    const sources = plugins.flatMap((plugin) => {
+    const sources: (readonly [string, PluginSource])[] = [];
+    const reasons: Record<string, UnreadReason> = {};
+    for (const plugin of plugins) {
       const found = pluginSourceOf(marketplace, plugin);
-      return found === undefined ? [] : [[plugin, found] as const];
-    });
-    return { sha: '', refs: {}, versions: await this.versionsAt(read, sources), channels: {}, remotes: {} };
+      if (found === undefined) {
+        reasons[plugin] = 'not-listed';
+      } else {
+        sources.push([plugin, found]);
+      }
+    }
+    const versions = await this.versionsAt(read, sources);
+    return { published: { sha: '', refs: {}, versions, channels: {}, remotes: {} }, unread: reasonsFor(plugins, versions, reasons) };
   }
+}
+
+/** What one look at a marketplace gave: what it publishes, undefined when it could not be read, and each unread plugin's reason. */
+interface Reading {
+  readonly published: Published | undefined;
+  readonly unread: UnreadPlugins;
+}
+
+/** A marketplace that could not be read at all, so none of `plugins` was. */
+function unreadable(plugins: readonly string[], reason: UnreadReason): Reading {
+  return { published: undefined, unread: unreadAll(plugins, reason) };
+}
+
+/** The reason of each of `plugins` with no version in `versions`: the one in `reasons`, else its plugin.json named none. */
+function reasonsFor(plugins: readonly string[], versions: Readonly<Record<string, string>>, reasons: UnreadPlugins): UnreadPlugins {
+  return Object.fromEntries(plugins.filter((plugin) => versions[plugin] === undefined).map((plugin) => [plugin, reasons[plugin] ?? 'no-version']));
 }
 
 /** Where a cloned marketplace was asked: its name, bare repository, address, the ref read and its commit, and its branches. */
