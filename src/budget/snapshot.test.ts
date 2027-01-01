@@ -34,7 +34,7 @@ import {
   type WeekFold,
   type WeekUse,
 } from './snapshot.ts';
-import type { UsagePool } from './usage-pool.ts';
+import { summaryFileOf, type UsagePool } from './usage-pool.ts';
 import { shippedStatusSource } from '../testing/shipped-status-line.ts';
 
 const SID = '0b6f9c2e-5d1a-4c3e-9f7a-2e8d4b1c6a90';
@@ -642,6 +642,17 @@ describe('pruneSnapshots', () => {
     await files.write(`/live/${SID}.json.5151.1.tmp`, '');
     assert.equal(await pruneSnapshots(files, '/live', NOW), 3);
     assert.deepEqual(files.paths(), [MARKER, '/live/notes.tmp', `/live/${SID}.json.5151.1.tmp`].sort());
+  });
+
+  it('removes the summaries of a login that saved nothing for over 8 days, and keeps the others and the plain ones', async () => {
+    const idle: UsagePool = { host: 'host-a', login: '00000000000000aa' };
+    const used: UsagePool = { host: 'host-a', login: '00000000000000bb' };
+    const clock = new FakeClock(NOW - SNAPSHOT_DAYS_KEPT * MS_PER_DAY - 1);
+    const files = new MemoryFiles({ [`/live/${summaryFileOf('.week', idle)}`]: '{}', [`/live/${summaryFileOf('.five-hour', idle)}`]: '{}', '/live/.week': '{}' }, clock);
+    clock.advance(1);
+    await files.write(`/live/${summaryFileOf('.week', used)}`, '{}');
+    assert.equal(await pruneSnapshots(files, '/live', NOW), 2);
+    assert.deepEqual(files.paths(), [MARKER, '/live/.week', `/live/${summaryFileOf('.week', used)}`].sort());
   });
 
   it('sweeps when the marker is damaged or dated after now, as after a clock set back', async () => {

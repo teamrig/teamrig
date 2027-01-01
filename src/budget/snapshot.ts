@@ -8,7 +8,7 @@ import { isHostSessionId } from '../core/host-session.ts';
 import { MS_PER_DAY, MS_PER_HOUR } from '../core/time.ts';
 import { coloured, meetingLabel, otherTabLabel, type StatusLineMeeting } from '../meeting/status-line.ts';
 import type { DatedRateLimits, RateLimits, RateWindow, StatusLine, UsageMeter } from '../ports/host/index.ts';
-import { storedPoolOf, type UsagePool } from './usage-pool.ts';
+import { poolOfSummary, storedPoolOf, type UsagePool } from './usage-pool.ts';
 
 /**
  * Status line snapshots: what Claude Code's status line input says about one session, saved as
@@ -520,7 +520,8 @@ function sweptRecently(marker: string | undefined, now: number): boolean {
 
 /**
  * Removes the folder's snapshots written more than `SNAPSHOT_DAYS_KEPT` days before `now` and the temporary
- * siblings its writes left (`SNAPSHOT_TEMPORARY_KEPT_MS`), so the folder holds the sessions of the last 8 days,
+ * siblings its writes left (`SNAPSHOT_TEMPORARY_KEPT_MS`), and the summaries of usage pools no login has saved to in those
+ * days, so the folder holds the sessions of the last 8 days,
  * not every session ever run, and every reader's walk of it stays bounded. It sweeps at most once an hour per
  * folder, claimed by stamping the marker file first (two status lines that sweep together remove the same files,
  * which is harmless); in between it reads only the marker. Other files, damaged snapshots among them, are left
@@ -532,7 +533,7 @@ export async function pruneSnapshots(files: Pick<Files, 'list' | 'read' | 'write
     return 0;
   }
   await files.write(marker, new Date(now).toISOString());
-  return (await removeOldSnapshots(files, dir, now)) + (await removeLeftTemporaries(files, dir, now));
+  return (await removeOldSnapshots(files, dir, now)) + (await removeLeftTemporaries(files, dir, now)) + (await removeIdlePoolSummaries(files, dir, now));
 }
 
 /** Removes the folder's snapshots written more than `SNAPSHOT_DAYS_KEPT` days before `now`; returns how many. */
@@ -548,12 +549,28 @@ async function removeOldSnapshots(files: Pick<Files, 'list' | 'read' | 'remove'>
 }
 
 /** Removes the folder's temporary siblings last changed more than `SNAPSHOT_TEMPORARY_KEPT_MS` before `now`; returns how many. */
-async function removeLeftTemporaries(files: Pick<Files, 'list' | 'modifiedAt' | 'remove'>, dir: string, now: number): Promise<number> {
+function removeLeftTemporaries(files: AgedFiles, dir: string, now: number): Promise<number> {
+  return removeUnchanged(files, dir, isTemporaryName, now - SNAPSHOT_TEMPORARY_KEPT_MS);
+}
+
+/**
+ * Removes the summaries of usage pools last changed more than `SNAPSHOT_DAYS_KEPT` days before `now`; returns how many.
+ * Both windows a pool's summary holds have reset by then, and while it stands the folder's readings that name no pool
+ * count for no other login (`countedPoolsIn`), so a login no longer used would hold them out for good.
+ */
+function removeIdlePoolSummaries(files: AgedFiles, dir: string, now: number): Promise<number> {
+  return removeUnchanged(files, dir, (name) => poolOfSummary(name) !== undefined, now - SNAPSHOT_DAYS_KEPT * MS_PER_DAY);
+}
+
+type AgedFiles = Pick<Files, 'list' | 'modifiedAt' | 'remove'>;
+
+/** Removes the folder's files `picked` by name that last changed before `oldest`; returns how many. */
+async function removeUnchanged(files: AgedFiles, dir: string, picked: (name: string) => boolean, oldest: number): Promise<number> {
   let removed = 0;
-  for (const name of (await files.list(dir)).filter(isTemporaryName)) {
+  for (const name of (await files.list(dir)).filter(picked)) {
     const path = join(dir, name);
     const changedAt = await files.modifiedAt(path);
-    if (changedAt !== undefined && now - changedAt > SNAPSHOT_TEMPORARY_KEPT_MS && (await files.remove(path))) {
+    if (changedAt !== undefined && changedAt < oldest && (await files.remove(path))) {
       removed += 1;
     }
   }
