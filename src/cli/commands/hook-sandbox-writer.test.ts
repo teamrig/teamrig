@@ -78,6 +78,8 @@ interface WriterOptions {
   readonly hookArgs?: readonly string[];
   readonly platform?: NodeJS.Platform;
   readonly shippedHosts?: ShippedHosts;
+  /** Whether the run may act once; default yes, as in the hook's own process. */
+  readonly mayActOnce?: () => boolean;
 }
 
 async function writer(kit: CliHarness, command: string, options: WriterOptions = {}): Promise<CliResult> {
@@ -93,6 +95,7 @@ async function writer(kit: CliHarness, command: string, options: WriterOptions =
     ...(options.memory === undefined ? {} : { memory: options.memory }),
     ...(options.platform === undefined ? {} : { platform: options.platform }),
     ...(options.shippedHosts === undefined ? {} : { shippedHosts: options.shippedHosts }),
+    ...(options.mayActOnce === undefined ? {} : { mayActOnce: options.mayActOnce }),
   });
 }
 
@@ -152,6 +155,25 @@ describe('the sandbox writer (T6012 W1)', () => {
     assert.equal(rewrittenOf(again)?.['command'], `teamrig result ${CALL} --session lead`);
     const list = await kit.run(['list', '--session', 'lead'], { env: LEAD_AGENT });
     assert.equal(list.stdout.join('\n').match(/Once/g)?.length, 1, 'one task, not two');
+  });
+
+  it('runs no line in a run that may not act once, and the line once in the run that may (T7732)', async () => {
+    const kit = new CliHarness(TEAM);
+    const line = 'teamrig add --title "Once" --description "Why" --priority p1 --session lead';
+    let asked = 0;
+    const servedRun = (): boolean => {
+      asked += 1;
+      return false;
+    };
+    assert.equal(decisionOf(await writer(kit, line, { mayActOnce: servedRun })), 'deny');
+    assert.equal(asked, 1);
+    assert.equal(await kit.files.read(join(TEAM_HOME, 'state', 'results', 'lead', `${CALL}.json`)), undefined);
+
+    assert.equal(decisionOf(await writer(kit, line)), 'allow');
+    const list = await kit.run(['list', '--session', 'lead'], { env: LEAD_AGENT });
+    assert.equal(list.stdout.join('\n').match(/Once/g)?.length, 1, 'one task, not two');
+    assert.equal(decisionOf(await writer(kit, line, { mayActOnce: servedRun })), 'allow');
+    assert.equal(asked, 1, 'a kept result is only read, so nothing is asked');
   });
 
   it('refuses a teamrig line it will not take, and runs nothing', async () => {
@@ -500,6 +522,22 @@ describe('the sandbox writer: bootstrap (T6012 W2, D4)', () => {
     const stored: unknown = JSON.parse((await kit.files.read(join(WEB, 'state', 'results', 'lead', `${CALL}.json`))) ?? '{}');
     assert.ok(isRecord(stored) && stored['code'] === 0, JSON.stringify(stored));
     assert.match((await kit.files.read(POINTER)) ?? '', /"web"/, 'the folder points at the new team');
+  });
+
+  it('makes and binds no team in a run that may not act once, and the team in the run that may (T7732)', async () => {
+    const kit = unbound();
+    let asked = 0;
+    const servedRun = (): boolean => {
+      asked += 1;
+      return false;
+    };
+    assert.equal(decisionOf(await writer(kit, CREATE, { ...options, mayActOnce: servedRun })), 'deny');
+    assert.equal(asked, 1);
+    assert.deepEqual([await kit.files.read(WEB_CONFIG), await kit.files.read(MARKS)], [undefined, undefined]);
+
+    const own = await writer(kit, CREATE, options);
+    assert.equal(decisionOf(own), 'allow', reasonOf(own));
+    assert.notEqual(await kit.files.read(WEB_CONFIG), undefined);
   });
 
   it("gives the new team its maker's own sandbox, approval and network as its open.restriction (E2)", async () => {
