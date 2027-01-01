@@ -133,7 +133,7 @@ describe('the answer to an act', () => {
     assert.deepEqual(actAnswer(ACT.id, { outcome: 'ran', exit: 0, out: ['T12 done'], err: [] }), { ...head, outcome: 'ran', exit: 0, out: ['T12 done'], err: [] });
     const moved = [{ kind: 'task', id: 'T12', revision: 'r8' }, { kind: 'meeting', id: 'M3', revision: null }] as const;
     assert.deepEqual(actAnswer(ACT.id, { outcome: 'moved', moved }), { ...head, outcome: 'moved', moved });
-    const reason = 'the command never checked what the act is on';
+    const reason = 'the command never checked what the act is on, so the act may have taken effect';
     assert.deepEqual(actAnswer(ACT.id, { outcome: 'failed', reason }), { ...head, outcome: 'failed', reason });
     assert.deepEqual(actAnswer(ACT.id, { outcome: 'unknown' }), { ...head, outcome: 'unknown' });
     assert.deepEqual(actAnswer(null, { outcome: 'refused', refusal: 'invalid', reason: 'an act is a JSON object' }), {

@@ -383,8 +383,9 @@ An `act` is held tighter than the rest, since it changes something:
 A refusal by the command's own rules comes back as the command's result, with its exit code. `refused` means nothing
 ran: the act could not be read, its command is not allowed, its id was used for another act, it is too old or ahead of
 the core's clock, or the core has no room to keep its id. `failed` means the command ended but the core cannot vouch
-for what it did, as when it never checked the revisions in `on`, and says why. It is a fault of the core, never a
-success, and like `unknown` it is not run again: the sender reads what the act was on before it makes a new one.
+for what it did, as when it never checked the revisions in `on`. It is a fault of the core, never a success, and its
+reason says what went wrong and that the act may have taken effect. An act answered `failed` or `unknown` is not run
+again: the sender reads what the act was on before it makes a new one.
 
 ## Versions and notice
 

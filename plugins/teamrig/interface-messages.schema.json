@@ -177,12 +177,12 @@
           }
         },
         {
-          "description": "The command ended, but the core cannot vouch for what it did, and why. It is not run again: read what it acts on first.",
+          "description": "The command ended, but the core cannot vouch for what it did, and why. The act may have taken effect, and the reason says so. It is not run again: read what it acts on first.",
           "required": ["reason"],
           "properties": { "outcome": { "const": "failed" }, "reason": { "type": "string" } }
         },
         {
-          "description": "The act was started once and its result was lost. It is not run again: read what it acts on first.",
+          "description": "The act was started once and its result was lost. The act may have taken effect. It is not run again: read what it acts on first.",
           "properties": { "outcome": { "const": "unknown" } }
         }
       ]

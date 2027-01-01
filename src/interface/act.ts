@@ -136,7 +136,8 @@ export interface ActRun {
 
 /**
  * `failed`: the command ended, but the core cannot vouch for what it did, as when it never checked the revisions the act
- * named. `unknown`: the act was started once and its result was lost, as by a restart. Neither is run again.
+ * named. `unknown`: the act was started once and its result was lost, as by a restart. Either may have taken effect, so
+ * neither is run again, and the reason of a `failed` says so to the person who reads it.
  */
 export const ACT_OUTCOMES = ['ran', 'moved', 'refused', 'failed', 'unknown'] as const;
 export type ActOutcome =
