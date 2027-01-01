@@ -1025,7 +1025,7 @@ them (`echo "exec approve R1"`). A command word only known when it runs counts o
   the person's typing, so the person runs them in their own terminal; `key list` and `key check` run anywhere.
 - **a held text's release**: `issue clear`, whatever client starts it, `$T issue clear ...` too: it prints an outside
   text the sessions are kept from and signs it free with the owner's key, so the CLI refuses it the same way and the
-  owner runs it in their own terminal. An `issue` command only known when it runs (`teamrig issue "$X"`) is refused as
+  owner runs it in their own terminal. An `issue` command only known when it runs (`issue "$X"`) is refused as
   well: write the command out.
 - **a hook**: any `hook` command (`hook slash-command`, `hook session-start`, ...), whatever client starts it,
   `$T hook ...` too. A hook takes the tab it runs for, and who typed a `/teamrig` line, from its stdin, which

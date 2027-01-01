@@ -2473,20 +2473,21 @@ failed, 2 when refused, else 0.
 While `outsideText.hold` is on, its default, an outsider's comment or change request is held when it hides characters
 or offers a repository, a package or a download run as it arrives. One `HELD` line then stands for its flags and names
 their kinds alone, and a change request's title and body are held together. Most sessions see no more than that line.
-The session that answers outsiders (`github.watcher`, else the holder of a service role with `issue close`, else the
+The session that answers outsiders (the one the `watcher` key names, else the holder of a service role with `issue close`, else the
 lead) and the one `roles.securityReviewer` names in this team see the text too, each line that offers something to
 open, install or run left out. An issue's own title and body are never held: they print with their flags. Two limits:
 the view follows the session the caller says it is, so it keeps a text from a session that reads in good faith, not
 from one that gives another's name; and a package named in plain words, spelled in another way than its install line
 spells it, can stay in the text.
 
-A person clears a held text with the label `github.acceptLabel` names, put on the thread after the text was written and
+A person clears a held text with the accept label (the `acceptLabel` key), put on the thread after the text was written and
 last changed, by someone other than its writer; a bot's label does not count. It clears every text of the thread written
 before it, and accepts an issue's title and body for the sync as well. The text then prints with its flags. An edit
 after the label holds the text again, and so does taking the label off. Once the team has enrolled an owner key, the
 label clears nothing: the owner clears each text with [teamrig issue clear](#teamrig-issue-clear) instead. Without a key
-the label is only as strong as the access that can set it, so no session puts it on to read a text. A tracker that does not say who set a label clears nothing either. When the label's history cannot be read, a
-`NOTE` line says why and the text stays held.
+the label is only as strong as the access that can set it, so no session puts it on to read a text. A tracker that does
+not say who set a label clears nothing either. When the label's history cannot be read, a `NOTE` line says why and the
+text stays held.
 
 What a held text offers is kept out of the team's own posts too: a reply, an issue or any other post that names a
 repository, package or site of one is refused until the thread is read again without it. The team state keeps those
@@ -2536,7 +2537,7 @@ It runs only from the owner's own terminal, never from a session, a pipe or a sc
 what the sessions are kept from: it is refused where an agent runs it, the
 [exec guard](hooks.md#before-a-shell-command-the-exec-guard) refuses a tool call that runs it, and it checks for a
 terminal on both ends. A session that needs a text cleared asks the owner, naming the thread and the comment's number.
-Refused too, with nothing signed: while no owner key is enrolled (the label `github.acceptLabel` names clears the text
+Refused too, with nothing signed: while no owner key is enrolled (the accept label clears the text
 then), while the owner proof is turned down, with `outsideText.hold` off, when the place named holds nothing back, and
 when the owner declines the prompt. A text the key signed before prints `UNCHANGED` and asks no second time. Exit 1
 when the text could not be read.
