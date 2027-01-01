@@ -68,6 +68,17 @@ describe('tellFullHost (T8427)', () => {
     assert.equal(webhook.posts.length, 2);
   });
 
+  it('takes a last telling ahead of now as none', async () => {
+    const kit = await harness();
+    const webhook = new FakeWebhook();
+    await waiting(kit, 'a', START - FULL_HOST_TOLD_AFTER_MS);
+    await kit.files.write(`${join(KIT, 'host.lock')}.full-told`, JSON.stringify({ v: 1, at: START + 24 * 60 * MINUTE }));
+    await tell(kit, webhook);
+    kit.clock.advance(MINUTE);
+    await tell(kit, webhook);
+    assert.deepEqual([webhook.posts.length, (await leadLines(kit)).length], [1, 1], 'told once, and the time kept is now');
+  });
+
   it('tells nothing under an hour, nor of a wait on anything but the CPU', async () => {
     const kit = await harness();
     const webhook = new FakeWebhook();
