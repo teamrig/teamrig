@@ -81,6 +81,7 @@ const CHILD_TAKES: Readonly<Record<Exclude<keyof KitConfig, keyof typeof REWORKE
   ownerGates: 'copy',
   pluginDirs: 'copy',
   securityGates: 'copy',
+  host: 'copy',
   hosts: 'copy',
   ruleConflicts: 'copy',
   messages: 'copy',
