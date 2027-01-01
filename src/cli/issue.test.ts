@@ -7,6 +7,7 @@ import { areaLabelSpec } from '../issues/managed-labels.ts';
 import { APP, CliHarness, EVENTS_PATH, TEAM, teamStamped } from '../testing/cli-harness.ts';
 import { FakeCredentials } from '../testing/fake-credentials.ts';
 import { FAKE_VIEWER } from '../testing/fake-issue-host.ts';
+import { WITHHELD_LINE } from '../outside-text/withheld.ts';
 import { commentNode, FakeGh, ghIssue, sentBody, sentOf } from '../testing/fake-gh.ts';
 import { rotateRegister } from '../testing/rotation.ts';
 import { EXIT } from './runtime.ts';
@@ -824,6 +825,21 @@ describe('teamrig issue search and issue show (T4860)', () => {
     const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'show', 'acme/web#7'], { ...AS_LEAD, gh });
     assert.ok(result.stdout.includes('AUTHOR outside the team: octocat'), result.stdout.join('\n'));
     assert.deepEqual(result.stdout.filter((line) => line.startsWith('FLAG ')), ['FLAG body repository: names a repository the team does not use: github.com/evil/tool']);
+  });
+
+  it('show --comments holds a comment that offers a repository: its lines without the offer for the lead, who answers on GitHub here, one line for another session (T7895)', async () => {
+    const body = 'It fails here too\nsee https://github.com/evil/tool';
+    const comments = [commentNode('2030-01-01T09:00:00Z', 'NONE', 'User', { login: 'ada', body })];
+    const header = 'COMMENT 1 2030-01-01T09:00:00Z outside the team: ada';
+    const saidTo = async (session: string): Promise<readonly string[]> => {
+      const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { title: 'Login fails', comments })]);
+      const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'show', 'acme/web#7', '--comments'], { env: { TEAMRIG_SESSION: session }, gh });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      assert.ok(result.stdout.every((line) => !line.includes('evil')), result.stdout.join('\n'));
+      return result.stdout.slice(result.stdout.indexOf(header)).map((line) => line.replace(/^(HELD [^:]+):.*$/u, '$1'));
+    };
+    assert.deepEqual(await saidTo('lead'), [header, '  It fails here too', `  ${WITHHELD_LINE}`, 'COMMENT 1 ENDS', 'HELD comment 1 (repository)']);
+    assert.deepEqual(await saidTo('alpha'), [header, 'HELD comment 1 (repository)']);
   });
 
   it('show --comments adds the comments of the thread by their allowlisted read, and show alone reads none', async () => {

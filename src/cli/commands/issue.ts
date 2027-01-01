@@ -544,7 +544,8 @@ function choiceOf<T extends string>(flags: Flags, flag: string, choices: readonl
  * `issue show <owner/name#n> [--comments]` (T4860): one issue or pull request of the team's repositories as its
  * tracker holds it now: state, kind, title, labels, assignees, author and body (issues/read.ts), all outside text
  * printed so it cannot add lines of its own, with a flag for each thing an outsider's text hides, offers or presses
- * for; `--comments` adds the thread's comments, read the same way. Exit 1 when the tracker shows no such item or a
+ * for; `--comments` adds the thread's comments, read the same way. What the caller sees of a comment or pull request
+ * that holds back hangs on who it is (composition/outside-reader.ts). Exit 1 when the tracker shows no such item or a
  * read failed, else 0.
  */
 export async function issueShow(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
@@ -554,7 +555,7 @@ export async function issueShow(args: ParsedArgs, runtime: CliRuntime): Promise<
   if (hosts === undefined) {
     return EXIT.ok;
   }
-  const reading = textReadingOf(checked.config, runtime.shippedHosts);
+  const reading = textReadingOf(checked.config, runtime.shippedHosts, { team: checked.team.paths.team, id: checked.caller });
   const comments = args.switches.has('comments');
   return (await showIssue(hosts.tracker, target, reading, (line) => runtime.out.stdout(line), comments)) === 'read' ? EXIT.ok : EXIT.failed;
 }
