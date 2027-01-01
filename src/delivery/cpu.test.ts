@@ -5,7 +5,7 @@ import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
 import { CPU_READ_GAP_MS, CpuGate, idlePctBetween, idlePctOver, nodeHostCpu, startIdleOf, type CpuFit, type CpuGateConfig, type CpuTimes, type HostCpu, type StartIdleCpu } from './cpu.ts';
 
 /** The gate's keys in these specs: the config defaults, with no all-core kind. */
-const GATE: CpuGateConfig = { heavyIdleCpuPct: 25, busyIdleCpuPct: 10, cpuWaitMinutes: 5, allCoreKinds: [] };
+const GATE: CpuGateConfig = { heavyIdleCpuPct: 25, allCoreKinds: [] };
 
 describe('CpuGate', () => {
   it('finds room when the idle share between two reads reaches the need', async () => {
@@ -22,7 +22,7 @@ describe('CpuGate', () => {
   it('holds a step back on a host busier than the need, naming the idle share and the need', async () => {
     const look = await new CpuGate(new FakeHostCpu(24), new FakeClock().sleep, GATE).look();
 
-    assert.deepEqual(look, { kind: 'cpu', key: 'heavyIdleCpuPct', idlePct: 24, needPct: 25 });
+    assert.deepEqual(look, { kind: 'cpu', idlePct: 24, needPct: 25 });
   });
 
   it('reads each look afresh, so a host that calms down lets the step in', async () => {
@@ -47,23 +47,6 @@ describe('CpuGate', () => {
 
     assert.deepEqual(await new CpuGate(still, new FakeClock().sleep, GATE).look(), { kind: 'room' });
   });
-
-  it('needs only busyIdleCpuPct in a busy look, naming its key, for the config\'s wait at most (T7734)', async () => {
-    const gate = new CpuGate(new FakeHostCpu(10).idles(9), new FakeClock().sleep, GATE);
-
-    assert.deepEqual(await gate.busyLook(), { kind: 'cpu', key: 'busyIdleCpuPct', idlePct: 9, needPct: 10 });
-    assert.deepEqual(await gate.busyLook(), { kind: 'room', idlePct: 10 });
-    assert.equal(gate.busyWaitMs, 5 * 60_000);
-  });
-
-  for (const off of [{ heavyIdleCpuPct: 0 }, { busyIdleCpuPct: 0 }]) {
-    it(`reads no CPU in a busy look with ${JSON.stringify(off)} (T7734)`, async () => {
-      const cpu = new FakeHostCpu(0);
-
-      assert.equal((await new CpuGate(cpu, new FakeClock().sleep, { ...GATE, ...off }).busyLook()).kind, 'room');
-      assert.equal(cpu.reads, 0);
-    });
-  }
 
   const fits: readonly (readonly [string, number, number, Partial<CpuGateConfig>, CpuFit | undefined])[] = [
     ['the idle cores, its limit stretched by the cores it goes without', 20, 24, {}, { workers: 4, stretch: 3 }],

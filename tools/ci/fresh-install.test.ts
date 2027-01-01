@@ -129,9 +129,10 @@ describe('installSteps', () => {
         assert.equal(result.status, 0, result.stderr);
         return JSON.parse(readFileSync(path, 'utf8'));
       };
-      assert.deepEqual(written({ name: 'demo' }), { name: 'demo', delivery: { queue: { busyIdleCpuPct: 0 } } });
+      assert.deepEqual(written({ name: 'demo' }), { name: 'demo', host: { cpuMaxPct: 100 } });
       assert.deepEqual(written({ delivery: { branch: 'main', queue: { waitMinutes: 9 } } }), {
-        delivery: { branch: 'main', queue: { waitMinutes: 9, busyIdleCpuPct: 0 } },
+        delivery: { branch: 'main', queue: { waitMinutes: 9 } },
+        host: { cpuMaxPct: 100 },
       });
     } finally {
       rmSync(home, { recursive: true, force: true });

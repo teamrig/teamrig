@@ -19,6 +19,7 @@ import { CLAIM_FORMAT, claimPathOf, claimsDirOf, writeClaim } from '../delivery/
 import { formatRunRecord, parseRunRecord, RUN_RECORD_FORMAT, runRecordPathOf } from '../delivery/detached-runs.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { APP, CliHarness, CONFIG_PATH, EVENTS_PATH, KIT, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { FakeCpuCounters } from '../testing/fake-cpu-counters.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
 import { BUSY_HOLDERS, BUSY_HOLDERS_TEXT, FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { cleanTree, FakeTrees, GIT_DIR } from '../testing/fake-trees.ts';
@@ -158,8 +159,8 @@ describe('teamrig queue', () => {
       code: 0,
       stdout: [
         '2030-01-08 10:00:00 UTC waiting for the host lock: 1 heavy step running, the cap 1: po (heavy: specs) since 2030-01-08 09:50 UTC',
-        '2030-01-08 10:00:06 UTC sharing the host as a heavy step: 2048 MB held for it (16000 MB free, 1 other heavy step)',
-        '2030-01-08 10:00:06 UTC running: build api (killed after 45m)',
+        '2030-01-08 10:00:08 UTC sharing the host as a heavy step: 2048 MB held for it (16000 MB free, 1 other heavy step)',
+        '2030-01-08 10:00:08 UTC running: build api (killed after 45m)',
         'DONE exit 0',
       ],
       stderr: [],
@@ -1093,7 +1094,7 @@ describe('teamrig queue --small', () => {
     await kit.files.append(`${SHARED}/other.json`, sharedBy('2030-01-08T10:05:00.000Z'));
     const result = await kit.run(BUILD, { steps, sessionProcesses: otherRuns() });
     const held = '1 small step: po (heavy: specs) since 2030-01-08 09:50 UTC';
-    assert.deepEqual(result, { code: 0, stdout: [`2030-01-08 10:00:02 UTC waiting for the host lock: ${held}`, '2030-01-08 10:05:00 UTC running: build api (killed after 45m)', 'DONE exit 0'], stderr: [] });
+    assert.deepEqual(result, { code: 0, stdout: [`2030-01-08 10:00:02 UTC waiting for the host lock: ${held}`, '2030-01-08 10:05:02 UTC running: build api (killed after 45m)', 'DONE exit 0'], stderr: [] });
     assert.equal(kit.files.get(LOCK), undefined);
   });
 
@@ -1135,7 +1136,7 @@ describe('teamrig queue --exclusive', () => {
     };
     const result = await kit.run(EXCLUSIVE, { steps, sessionProcesses: otherRuns(), sleep });
     const held = '1 small step: po (heavy: specs) since 2030-01-08 09:50 UTC';
-    assert.deepEqual(result, { code: 0, stdout: [`2030-01-08 10:00:02 UTC waiting for the host lock: ${held}`, '2030-01-08 10:05:00 UTC running: build api (killed after 45m)', 'DONE exit 0'], stderr: [] });
+    assert.deepEqual(result, { code: 0, stdout: [`2030-01-08 10:00:02 UTC waiting for the host lock: ${held}`, '2030-01-08 10:05:02 UTC running: build api (killed after 45m)', 'DONE exit 0'], stderr: [] });
     assert.deepEqual([steps.ran.length, kit.files.get(LOCK)], [1, undefined]);
     const request = { kind: 'build', class: 'Improvements', classPct: 15, needMb: 2048, heavy: true, exclusive: true, maxRunMinutes: 45 };
     assert.deepEqual([requests.length > 0, requests.filter((seen) => !isDeepStrictEqual(seen, request))], [true, []]);
@@ -1214,7 +1215,7 @@ describe('teamrig queue --light (T7350)', () => {
     const result = await kit.run(LIGHT, { steps, sessionProcesses: otherRuns() });
     assert.deepEqual(result, {
       code: 0,
-      stdout: [`2030-01-08 10:00:00 UTC ${LIGHT_TEXT}`, '2030-01-08 10:00:00 UTC running: land it (killed after 45m)', 'DONE exit 0'],
+      stdout: [`2030-01-08 10:00:02 UTC ${LIGHT_TEXT}`, '2030-01-08 10:00:02 UTC running: land it (killed after 45m)', 'DONE exit 0'],
       stderr: [],
     });
     assert.deepEqual(whileRunning, [heldBy(), ['alpha', 'light: land it', 4242, true, true]], "the other step keeps the lock, and this one holds only its away record");
@@ -1230,6 +1231,67 @@ describe('teamrig queue --light (T7350)', () => {
       assert.deepEqual([steps.ran, kit.files.get(LOCK), kit.files.get(LEDGER)], [[], undefined, undefined]);
     });
   }
+});
+
+describe('teamrig queue on a full host (T8427)', () => {
+  const LAND = ['node', 'ship.ts', 'merge'];
+  const light = (...words: readonly string[]): string[] => ['queue', '--session', 'alpha', '--what', 'land it', '--kind', 'merge', '--light', '--', ...words];
+
+  /** A host whose CPU is full for a minute: then `during` runs, and it is idle. */
+  class FullForAMinute extends FakeCpuCounters {
+    private readonly until: number;
+    private readonly during: () => Promise<void>;
+    private held = true;
+
+    constructor(kit: CliHarness, during: () => Promise<void> = async () => undefined) {
+      super(kit.clock, 100);
+      this.until = kit.clock.now() + MINUTE;
+      this.during = during;
+    }
+
+    override times(): ReturnType<FakeCpuCounters['times']> {
+      if (this.held && this.until <= this.nowMs()) {
+        this.held = false;
+        this.busy(0);
+        void this.during();
+      }
+      return super.times();
+    }
+  }
+
+  it('holds a light step until the host has room, saying why, then runs it', async () => {
+    const { kit, steps } = harness();
+    const result = await kit.run(light(...LAND), { steps: steps.ends(0, MINUTE), cpu: new FullForAMinute(kit) });
+    assert.equal(result.stdout[0], '2030-01-08 10:00:02 UTC waiting to start: host CPU 100% busy; nothing new starts over 95% (host.cpuMaxPct)');
+    assert.deepEqual([result.code, steps.ran.length], [0, 1]);
+  });
+
+  it('refuses a light step once a freeze began while the CPU held it, before it runs', async () => {
+    const { kit, steps } = harness();
+    const freeze = (): Promise<void> => kit.files.write(PIPELINE_FREEZES, pipelineFreezes({ from: '2030-01-08T10:00:30.000Z' }));
+    const result = await kit.run(light(...LAND), { steps, cpu: new FullForAMinute(kit, freeze) });
+    assert.deepEqual([result.code, steps.ran], [EXIT.refused, []]);
+    assert.deepEqual(await kit.files.list(`${LOCK}.away`), [], 'it leaves no record behind');
+  });
+
+  it('holds no command that brings a busy host down: withdraw, a freeze, an approval, an inbox line, a register change', async () => {
+    const kit = new CliHarness(TEAM);
+    const cpu = new FakeCpuCounters(kit.clock, 100);
+    await kit.run(['add', '--title', 'Land it', '--description', 'what and why', '--priority', 'p1', '--session', 'alpha'], { cpu });
+    const commands = [
+      ['set', 'T1', '--status', 'waiting', '--waits', 'approval:lead', '--note', 'head c0ffee1', '--session', 'alpha'],
+      ['approve', 'T1', '--note', 'tests green', '--session', 'lead'],
+      ['pipeline', 'freeze', '--session', 'lead', '--to', '12:00', '--reason', 'the host is full'],
+      ['withdraw', '--session', 'alpha', '--all'],
+      ['inbox', 'add', '--session', 'alpha', '--to', 'lead', '--text', 'the host is full'],
+    ];
+    for (const argv of commands) {
+      const result = await kit.run(argv, { cpu });
+      assert.doesNotMatch([...result.stdout, ...result.stderr].join('\n'), /cpuMaxPct|usage/, argv.join(' '));
+      assert.equal(result.code, EXIT.ok, `${argv.join(' ')}: ${[...result.stdout, ...result.stderr].join(' | ')}`);
+    }
+    assert.deepEqual([cpu.reads, kit.clock.sleeps], [0, []]);
+  });
 });
 
 describe('teamrig queue --pre-push', () => {

@@ -82,14 +82,14 @@ async function inTempHomeAsync(use: (home: string) => Promise<void>): Promise<vo
  * Lets the team's queued steps start whatever the host's memory and CPU: the default floor waits for 4 GB, which a 7 GB
  * runner (GitHub's macOS one) rarely has free, and a busy host's commit charge can sit past the default 92% of its
  * limit (#599); either way the step would wait out the whole hour. A host whose CPU is busy, as a full suite keeps it,
- * would hold the step for `cpuWaitMinutes` (#3839).
+ * would hold the step until it calms down (#3839).
  */
 function withoutHostWait(home: string, team: string): void {
   const path = join(home, 'teams', team, 'config.json');
   const config: unknown = JSON.parse(readFileSync(path, 'utf8'));
   assert.ok(isRecord(config), 'team create writes a config object');
-  const queue = { memoryFloorMb: 0, smallReserveMb: 0, heavyReserveMb: 0, busyIdleCpuPct: 0 };
-  writeFileSync(path, JSON.stringify({ ...config, delivery: { queue }, open: { headroom: { commitMaxPct: 100 } } }, null, 2));
+  const queue = { memoryFloorMb: 0, smallReserveMb: 0, heavyReserveMb: 0 };
+  writeFileSync(path, JSON.stringify({ ...config, delivery: { queue }, open: { headroom: { commitMaxPct: 100 } }, host: { cpuMaxPct: 100 } }, null, 2));
 }
 
 /** One command in a fresh kit home. */

@@ -14,18 +14,19 @@ import type { QueueConfig } from '../config/types.ts';
 import { TicketReads } from '../delivery/ticket-reads.ts';
 import { testConfig } from '../testing/config.ts';
 import { fixedAdmission } from '../testing/fixed-admission.ts';
+import { MAX_WINDOW_MS } from '../delivery/cpu-ceiling.ts';
 import { admissionRulesOf, freezesLockOf, hostLockOf, teamAdmissionOf } from './delivery-ports.ts';
 import type { CliRuntime } from './runtime.ts';
 
 const PATH = '/kit/host.lock';
-const QUEUE = { lockTtlMinutes: 150, memoryFloorMb: 4096, heavyReserveMb: 4096, admission: 'pipeline', agingMinutes: 15, memoryPassMinutes: 15, perSessionRunning: 1, maxHeavyParallel: 2, maxSmallParallel: 4, heavyIdleCpuPct: 25, busyIdleCpuPct: 10, cpuWaitMinutes: 5, allCoreKinds: ['test'] } as const;
-const HEADROOM = { commitMaxPct: 92 };
+const QUEUE = { lockTtlMinutes: 150, memoryFloorMb: 4096, heavyReserveMb: 4096, admission: 'pipeline', agingMinutes: 15, memoryPassMinutes: 15, perSessionRunning: 1, maxHeavyParallel: 2, maxSmallParallel: 4, heavyIdleCpuPct: 25, allCoreKinds: ['test'] } as const;
+const ROOM = { open: { headroom: { commitMaxPct: 92 } }, host: { cpuMaxPct: 95 } };
 const FOCUS = { defaultClass: 'Improvements' };
 const PID = 4242;
 
 /** The host lock at {@link PATH} over `runtime`, its line ordered by `queue`'s admission keys. */
 function lockOf(runtime: Parameters<typeof hostLockOf>[0], queue: Pick<QueueConfig, keyof typeof QUEUE>) {
-  return hostLockOf(runtime, PATH, queue, HEADROOM, fixedAdmission(admissionRulesOf(queue, FOCUS)), TimeZone.UTC);
+  return hostLockOf(runtime, PATH, queue, ROOM, fixedAdmission(admissionRulesOf(queue, FOCUS)), TimeZone.UTC);
 }
 
 /**
@@ -88,8 +89,11 @@ describe('hostLockOf (T2210)', () => {
   });
 
   it('caps no small step of a session at its heavy cap, a small step holding no place in it (T3286)', async () => {
-    const lock = lockOf(runtimeOf(new FakeHostMemory(16_000), running()), QUEUE);
+    const clock = new FakeClock('2030-01-08T10:00:00Z');
+    const lock = lockOf(runtimeOf(new FakeHostMemory(16_000), running(), clock), QUEUE);
     heldLock(await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined));
+    // The build counts as every core it may use until a later reading shows what it really does.
+    clock.advance(MAX_WINDOW_MS);
 
     const small = await lock.acquire('alpha', 'heavy: lint', 0, 30_000, () => undefined, SMALL);
 
@@ -142,14 +146,26 @@ describe('hostLockOf (T2700)', () => {
   it('keeps a second heavy step off a host whose CPU is less than delivery.queue.heavyIdleCpuPct idle, and lets it in at 0', async () => {
     const results: unknown[] = [];
     for (const heavyIdleCpuPct of [25, 0]) {
-      const runtime = runtimeOf(new FakeHostMemory(16_000), running(), new FakeClock('2030-01-08T10:00:00Z'), new FakeHostCpu(10));
+      const clock = new FakeClock('2030-01-08T10:00:00Z');
+      const runtime = runtimeOf(new FakeHostMemory(16_000), running(), clock, new FakeHostCpu(10));
       const lock = lockOf(runtime, { ...QUEUE, heavyIdleCpuPct });
       const first = heldLock(await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined));
+      // The CPU ceiling lets in one heavy step a reading: the next comes once a later one shows the first.
+      clock.advance(MAX_WINDOW_MS);
       const second = await lock.acquire('beta', 'heavy: build', 0, 30_000, () => undefined);
       results.push(second.kind === 'busy' ? second.holder : second.kind, first);
     }
     const [busy, running25, taken] = results;
-    assert.deepEqual([busy, taken], [{ kind: 'cpu', key: 'heavyIdleCpuPct', idlePct: 10, needPct: 25, running: [running25] }, 'taken']);
+    assert.deepEqual([busy, taken], [{ kind: 'cpu', idlePct: 10, needPct: 25, running: [running25] }, 'taken']);
+  });
+});
+
+describe('hostLockOf (T8427)', () => {
+  it('keeps every step off a host busier than host.cpuMaxPct, its files beside the host lock', async () => {
+    const runtime = runtimeOf(new FakeHostMemory(16_000), new FakeSessionProcesses(), new FakeClock('2030-01-08T10:00:00Z'), new FakeHostCpu(4));
+    const taking = await lockOf(runtime, QUEUE).acquire('alpha', 'small: specs', 0, 30_000, () => undefined, SMALL);
+    assert.deepEqual(taking, { kind: 'busy', holder: { kind: 'full', busyPct: 96, startingCores: 0, maxPct: 95 } });
+    assert.notEqual(await runtime.files.read(`${PATH}.cpu-samples`), undefined);
   });
 });
 

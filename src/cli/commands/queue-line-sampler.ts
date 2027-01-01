@@ -36,7 +36,7 @@ export function teamLineSampler(runtime: CliRuntime, kit: Kit, config: KitConfig
   const { queue } = config.delivery;
   const admission = lineAdmissionOf(runtime, kit, config);
   return lineSamplerOver({
-    lock: hostLockOf(runtime, places.hostLock, queue, config.open.headroom, admission, teamZone(config, runtime)),
+    lock: hostLockOf(runtime, places.hostLock, queue, config, admission, teamZone(config, runtime)),
     samples: new LineSamples(runtime.files, places.lineSamples, places.lineSamplesRolled),
     caps: { heavy: queue.maxHeavyParallel, small: queue.maxSmallParallel },
     now: () => runtime.clock.now(),

@@ -248,6 +248,15 @@ export interface SkillsConfig {
   readonly otherAreas: OtherAreaListing;
 }
 
+/** `host`: what teamrig leaves free on the computer it runs on, whatever the team. */
+export interface HostLoadConfig {
+  /**
+   * While more than this % of the host's CPU time is used, whatever program uses it, nothing new starts: each start
+   * waits, the most urgent first, until the host has room for it. 100 turns this off.
+   */
+  readonly cpuMaxPct: number;
+}
+
 export interface LockConfig {
   readonly ttlMs: number;
   readonly pollMs: number;
@@ -1452,18 +1461,10 @@ export interface QueueConfig {
    * In `pipeline` admission, a heavy queued step joins another heavy one already sharing the host only while at least
    * this % of the host's CPU time is idle (read over 2 seconds), as two test runs fanned out over every core slow each
    * other until their time limits fire. A step let in while less than this is idle is also told how many processes to
-   * run at once (TEAMRIG_CPU_WORKERS) and gets up to 3 times its time limit; 0 reads no CPU, for busyIdleCpuPct too,
+   * run at once (TEAMRIG_CPU_WORKERS) and gets up to 3 times its time limit; 0 lets it join whatever the CPU reads
    * and fits no step.
    */
   readonly heavyIdleCpuPct: number;
-  /**
-   * A small queued step, or a heavy one with no other heavy step beside it, waits while less than this % of the host's
-   * CPU time is idle (read over 2 seconds), whatever program keeps it busy, for cpuWaitMinutes at most; 0 turns this
-   * wait off.
-   */
-  readonly busyIdleCpuPct: number;
-  /** The longest the line waits on busyIdleCpuPct in all, counted from its first such wait; its steps then start on the busy host for 30 minutes without another. */
-  readonly cpuWaitMinutes: number;
   /**
    * The kinds of queued step (`teamrig queue --kind`) whose runner starts a worker per core, such as a test suite or a
    * push or merge running the local gate: in `pipeline` admission a heavy step of one of them waits while another
@@ -2417,6 +2418,7 @@ export interface KitConfig {
   readonly contextFiles: ContextFilesConfig;
   readonly memory: MemoryConfig;
   readonly lock: LockConfig;
+  readonly host: HostLoadConfig;
   readonly exec: ExecConfig;
   readonly changes: ChangesConfig;
   readonly pushGuard: PushGuardConfig;
