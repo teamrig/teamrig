@@ -29,7 +29,6 @@ import type { RunOutcome, RunRequest } from '../../open/processes.ts';
 import type { SessionLauncher } from '../../ports/host/index.ts';
 import { RefreshStore } from '../../refresh/store.ts';
 import { PromptMarks, promptMarksDir } from '../../restore/prompt-marks.ts';
-import { noRoomText } from '../../sessions/headroom.ts';
 import { CloseMarks } from '../../sessions/close-mark.ts';
 import { closedOf, lastCloseOf, SessionLog, type CloseRecord } from '../../sessions/log.ts';
 import { SessionRecordStore } from '../../sessions/record.ts';
@@ -37,7 +36,8 @@ import { teamWindowOf, type TabFocus } from '../../open/terminals.ts';
 import { urgentFirstPrompt, type WakeAsk } from '../../wake/asks.ts';
 import { WakePrompts } from '../../wake/prompts.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
-import { admitBusyText, admitTab, dropTabHold } from '../headroom.ts';
+import { runBy } from '../agent-run.ts';
+import { admitTab, dropTabHold, notAdmittedText } from '../headroom.ts';
 import { hookHealOf, missingHostHooks } from '../hook-drift-check.ts';
 import { cacheBinOf, childEnvOf, hostNameOf, launcherOf, launchHostOf, modeVariablesOf, recordHostNameOf, tabOpenerOf } from '../host.ts';
 import { findTeam, issueText, loadedConfig, openKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
@@ -206,7 +206,7 @@ export async function open(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
   if (fresh && args.switches.has('resume')) {
     throw new UsageError('--fresh starts a new session and --resume goes on in the last one: give one of them');
   }
-  const opened = await openSession(runtime, kit, config, roster, { team, id, project, terminal, asked: args.switches.has('resume'), focus: await tabFocusOf(runtime), ...(prompt === undefined ? {} : { prompt }), ...(given ? { projectGiven: true } : {}), ...(fresh ? { fresh } : {}) });
+  const opened = await openSession(runtime, kit, config, roster, { team, id, project, terminal, asked: args.switches.has('resume'), attended: true, focus: await tabFocusOf(runtime), ...(prompt === undefined ? {} : { prompt }), ...(given ? { projectGiven: true } : {}), ...(fresh ? { fresh } : {}) });
   return printOpenResult(runtime, opened);
 }
 
@@ -239,6 +239,8 @@ export interface OpenRequest {
   readonly fresh?: boolean;
   /** Whether `project` came from `--project`, which then wins over the folder a closed session ran in (teamrig/teamrig#819). */
   readonly projectGiven?: boolean;
+  /** A command run now, by a person or an agent, not the idle pass: a person's opens on a full CPU, with a warning. */
+  readonly attended?: boolean;
 }
 
 /**
@@ -307,12 +309,12 @@ export async function openSession(caller: CliRuntime, kit: Kit, config: KitConfi
   const prompt = checkedPrompt(urgentFirstPrompt(request.urgent ?? [], own, zone, PROMPT_MAX));
   const what = `open ${name} (session ${id})`;
   // The lead opens whatever the room: it is the session that decides which others run. Its tab is held all the same.
-  const admission = await admitTab(runtime, kit.paths, config, roster.ids, { session: id, anyRoom: id === roster.holderOf('lead') });
-  if (admission.kind === 'no-room') {
-    throw new RefusedError(noRoomText(what, admission.headroom));
+  const admission = await admitTab(runtime, kit.paths, config, roster.ids, { session: id, anyRoom: id === roster.holderOf('lead'), byPerson: request.attended === true && runBy(caller).kind === 'person' });
+  if (admission.kind !== 'admitted') {
+    throw new RefusedError(notAdmittedText(what, admission));
   }
-  if (admission.kind === 'busy') {
-    throw new RefusedError(admitBusyText(what));
+  if (admission.full !== undefined) {
+    runtime.out.stderr(`WARN ${what} goes on a full host: ${admission.full}`);
   }
   const opening = openSessionTab(runtime, { team, id, name, project: folder, prompt, terminal, teamWindow: config.open.teamWindow, focus, ...(resume === undefined ? {} : { resume }) });
   const { outcome, argv } = await opening.catch(async (error: unknown) => {

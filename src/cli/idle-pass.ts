@@ -18,7 +18,7 @@ import { byUrgency, clearedWaitWakes, COLD_WAKE_W, effectivePriority, HELD_PRIOR
 import { restExemptionOf, type RestExemption } from '../wake/exempt.ts';
 import { budgetFactsOf } from './commands/hook-budget.ts';
 import { dayStartFor } from './day-schedule.ts';
-import { headroomOf } from './headroom.ts';
+import { headroomNow } from './headroom.ts';
 import { closableText, idleFactsOf, idleVerdictOf, type Closable, type IdleFacts, type IdleVerdict } from './idle-check.ts';
 import type { Kit } from './kit.ts';
 import { RefusedError, type CliRuntime } from './runtime.ts';
@@ -331,7 +331,7 @@ export async function reopenHoldOf(runtime: CliRuntime, kit: Pick<Kit, 'paths'>,
   if (install.kind === 'unsettled') {
     return settleWaitText(install.why);
   }
-  const room = await headroomOf(runtime, kit.paths, config, roster.ids);
+  const room = await headroomNow(runtime, kit.paths, config, roster.ids);
   return room.short.length === 0 ? undefined : noRoomText(`reopen ${roster.nameOf(id) ?? id}`, room);
 }
 

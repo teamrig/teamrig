@@ -1,21 +1,25 @@
 import type { KitConfig } from '../config/types.ts';
 import type { TeamPaths } from '../core/home.ts';
-import { ADMIT_TTL_MS, AdmitFile } from '../delivery/admit-file.ts';
+import { ADMIT_TTL_MS, AdmitFile, admitFileOf } from '../delivery/admit-file.ts';
+import { ceilingFullText, LIGHT_START, type CeilingAnswer, type CpuCeiling } from '../delivery/cpu-ceiling.ts';
 import { deliveryPlaces } from '../delivery/places.ts';
-import { headroomFor, tabFloorOf, type Headroom } from '../sessions/headroom.ts';
+import { headroomFor, noRoomText, tabFloorOf, type Headroom } from '../sessions/headroom.ts';
 import { runningPlaces } from '../sessions/measure.ts';
 import { TabHolds, tabHoldsDir, type TabHold } from '../sessions/tab-holds.ts';
+import { cpuCeilingOf } from './delivery-ports.ts';
 import type { CliRuntime } from './runtime.ts';
 import { sessionPlacesOf } from './session-places.ts';
 
-type RoomConfig = Pick<KitConfig, 'delivery' | 'open'>;
+type RoomConfig = Pick<KitConfig, 'delivery' | 'open' | 'host'>;
+
+const ROOM: CeilingAnswer = { kind: 'room' };
 
 /**
  * The host's room for one more session of a team whose sessions are `ids`: its free memory, its commit charge, what
  * each of them running holds and what every team's tabs still loading hold (kept beside the host lock, which every
- * team shares). One process listing and one commit read, about a second each on Windows.
+ * team shares), and its CPU as `cpu` says. One process listing and one commit read, about a second each on Windows.
  */
-export async function headroomOf(runtime: CliRuntime, paths: TeamPaths, config: RoomConfig, ids: readonly string[]): Promise<Headroom> {
+export async function headroomOf(runtime: CliRuntime, paths: TeamPaths, config: RoomConfig, ids: readonly string[], cpu: CeilingAnswer): Promise<Headroom> {
   const [found, commit, loading] = await Promise.all([sessionPlacesOf(runtime, paths, ids), runtime.memory.commit(), tabHoldsOf(runtime, paths, config).live()]);
   const running = found === undefined ? [] : runningPlaces(found.places);
   const room = {
@@ -25,8 +29,15 @@ export async function headroomOf(runtime: CliRuntime, paths: TeamPaths, config: 
     runningCommittedMb: running.flatMap((place) => (place.committedMb === undefined ? [] : [place.committedMb])),
     loading,
     teamTabs: teamTabsOf(paths.team, running.map((place) => place.id), loading),
+    cpu,
   };
   return headroomFor(room, tabFloorOf(config.open.headroom, config.delivery.queue, runtime.memory.totalMb()), config.open.headroom);
+}
+
+/** {@link headroomOf} for who opens no tab by the answer: the CPU is measured, and no start is listed. */
+export async function headroomNow(runtime: CliRuntime, paths: TeamPaths, config: RoomConfig, ids: readonly string[]): Promise<Headroom> {
+  const ceiling = ceilingOf(runtime, paths, config);
+  return headroomOf(runtime, paths, config, ids, await ceiling.look(await ceiling.measure(), LIGHT_START));
 }
 
 /**
@@ -56,6 +67,15 @@ function tabHoldsOf(runtime: CliRuntime, paths: TeamPaths, config: RoomConfig): 
   return new TabHolds(tabHoldsDir(hostLockOf(paths, config)), runtime);
 }
 
+function ceilingOf(runtime: CliRuntime, paths: TeamPaths, config: RoomConfig): CpuCeiling {
+  return cpuCeilingOf(runtime, hostLockOf(paths, config), config);
+}
+
+function admitFileFor(runtime: CliRuntime, paths: TeamPaths, config: RoomConfig): AdmitFile {
+  const { files, clock, pid, sessionProcesses } = runtime;
+  return new AdmitFile(admitFileOf(hostLockOf(paths, config)), { files, clock, pid, alive: (other) => sessionProcesses.alive(other) });
+}
+
 /** How long a tab's admission waits between looks while another admission holds the host's admit file. */
 const ADMIT_POLL_MS = 1_000;
 
@@ -66,34 +86,45 @@ export const ADMIT_WAIT_MS = ADMIT_TTL_MS + ADMIT_POLL_MS;
 export interface TabToOpen {
   readonly session: string;
   readonly anyRoom: boolean;
+  /** Whether a person opens it, whose own command a full CPU never holds; memory and the tab cap do. */
+  readonly byPerson: boolean;
 }
 
 /**
- * A tab's admission: `admitted` with the hold written for it while it loads (`holdId`), `no-room` with the room it
- * lacks, or `busy` when other admissions held the host's admit file for all of `ADMIT_WAIT_MS`.
+ * A tab's admission: `admitted` with the hold written for it while it loads (`holdId`) and, when it opens on a full
+ * CPU, what was measured (`full`); `no-room` with the room it lacks, or `busy` when other admissions held the host's admit file for all of `ADMIT_WAIT_MS`.
  */
 export type TabAdmission =
-  | { readonly kind: 'admitted'; readonly holdId: string }
+  | { readonly kind: 'admitted'; readonly holdId: string; readonly full?: string }
   | { readonly kind: 'no-room'; readonly headroom: Headroom }
   | { readonly kind: 'busy' };
+
+/** Why `what` (`open web`) was not admitted. */
+export function notAdmittedText(what: string, admission: Exclude<TabAdmission, { readonly kind: 'admitted' }>): string {
+  return admission.kind === 'busy' ? admitBusyText(what) : noRoomText(what, admission.headroom);
+}
 
 /**
  * Admits one tab: under the host's admit file, which queued steps take too, so no tab or step reads the room another
  * just took as free, it reads the host's room and, where the tab fits (or opens whatever the room), writes a hold of
  * what the tab was counted at for `open.headroom.loadMinutes`, so every team's next admission counts the tab before
- * free memory shows it. A tab that opens whatever the room still waits for the file, and opens without it once the
+ * free memory shows it, and lists its start for the CPU's ceiling. The CPU is measured before the file is taken, as a
+ * first measure takes two seconds. A tab that opens whatever the room still waits for the file, and opens without it once the
  * wait is over.
  */
 export async function admitTab(runtime: CliRuntime, paths: TeamPaths, config: RoomConfig, ids: readonly string[], tab: TabToOpen): Promise<TabAdmission> {
-  const { files, clock, pid, sessionProcesses } = runtime;
-  const admit = new AdmitFile(`${hostLockOf(paths, config)}.admit`, { files, clock, pid, alive: (other) => sessionProcesses.alive(other) });
+  const { clock } = runtime;
+  const ceiling = ceilingOf(runtime, paths, config);
+  const reading = await ceiling.measure();
+  const admit = admitFileFor(runtime, paths, config);
   const holdId = runtime.newId();
   const claim = await claimWithin(runtime, admit, holdId);
   if (claim === undefined && !tab.anyRoom) {
     return { kind: 'busy' };
   }
   try {
-    const headroom = await headroomOf(runtime, paths, config, ids);
+    const cpu = await ceiling.look(reading, LIGHT_START);
+    const headroom = await headroomOf(runtime, paths, config, ids, tab.byPerson ? ROOM : cpu);
     if (headroom.short.length > 0 && !tab.anyRoom) {
       return { kind: 'no-room', headroom };
     }
@@ -107,11 +138,35 @@ export async function admitTab(runtime: CliRuntime, paths: TeamPaths, config: Ro
       openedAt: new Date(openedAt).toISOString(),
       expiresAt: new Date(openedAt + config.open.headroom.loadMinutes * 60_000).toISOString(),
     });
-    return { kind: 'admitted', holdId };
+    await ceiling.note(LIGHT_START);
+    return { kind: 'admitted', holdId, ...(cpu.kind === 'full' ? { full: ceilingFullText(cpu) } : {}) };
   } finally {
     if (claim !== undefined) {
       await admit.release(claim);
     }
+  }
+}
+
+/**
+ * Lets one start that is no new session tab through the CPU's ceiling (a restart's tab, the UI's window), listing it;
+ * why it may not go now, undefined when it may.
+ */
+export async function cpuHoldOf(runtime: CliRuntime, paths: TeamPaths, config: RoomConfig): Promise<string | undefined> {
+  const ceiling = ceilingOf(runtime, paths, config);
+  if (ceiling.off) {
+    return undefined;
+  }
+  const reading = await ceiling.measure();
+  const admit = admitFileFor(runtime, paths, config);
+  const claim = await claimWithin(runtime, admit, runtime.newId());
+  if (claim === undefined) {
+    return `other starts were being admitted for all of ${ADMIT_WAIT_MS / 1000} s`;
+  }
+  try {
+    const answer = await ceiling.admit(reading, LIGHT_START);
+    return answer.kind === 'full' ? ceilingFullText(answer) : undefined;
+  } finally {
+    await admit.release(claim);
   }
 }
 
@@ -133,6 +188,6 @@ export async function dropTabHold(runtime: CliRuntime, paths: TeamPaths, config:
 }
 
 /** Why `what` waits: other admissions held the host's admit file for all of the wait. */
-export function admitBusyText(what: string): string {
+function admitBusyText(what: string): string {
   return `the host's room could not be read to ${what}: other tabs and queued steps were being admitted for all of ${ADMIT_WAIT_MS / 1000} s; try again`;
 }

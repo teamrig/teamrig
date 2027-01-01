@@ -11,7 +11,7 @@ import type { TimeZone } from '../core/zone.ts';
 import { AdmitFile, admitFileOf } from './admit-file.ts';
 import { admissionOrder, classOf, laneOf, placeInLine, type AdmissionRules, type AdmissionSource } from './admission.ts';
 import type { HeldWakes } from './held-wakes.ts';
-import { heavyStart, LIGHT_START, type CeilingAnswer, type CeilingFull, type StartCeiling } from './cpu-ceiling.ts';
+import { ceilingFullText, heavyStart, LIGHT_START, type CeilingAnswer, type CeilingFull, type StartCeiling } from './cpu-ceiling.ts';
 import { startIdleOf, type CpuFit, type CpuGate, type CpuShort, type StartIdleCpu } from './cpu.ts';
 import { charge, DEFAULT_EXPECTED_MINUTES, EMPTY_TURNS, endedAtOf, endedText, isNewerTurns, parseTurns, settle, turnsFor, turnsText, type OpenCharge, type TurnsState } from './class-turns.ts';
 import { shortText, type CommitShort, type MemoryGate, type MemoryLook, type MemoryShort } from './memory-gate.ts';
@@ -741,7 +741,7 @@ export function holderText(holder: LockWait, zone: TimeZone): string {
     case 'cpu':
       return `host CPU ${holder.idlePct}% idle, ${holder.needPct}% needed (delivery.queue.heavyIdleCpuPct) beside ${stepsText(holder.running.length, 'heavy ')}: ${heldText(holder.running, zone)}`;
     case 'full':
-      return `host CPU ${holder.busyPct}% busy${holder.startingCores === 0 ? '' : `, and ${holder.startingCores} of its cores counted for what just started`}; nothing new starts over ${holder.maxPct}% (host.cpuMaxPct)`;
+      return ceilingFullText(holder);
     case 'allCore':
       return `every core taken (delivery.queue.allCoreKinds) by ${heldText(holder.running, zone)}`;
     case 'shipSlot':

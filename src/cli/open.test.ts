@@ -14,6 +14,7 @@ import { shellCommand } from '../open/quote.ts';
 import { SESSION_LAUNCHER_SCRIPT, sessionLauncherPath } from '../open/session-launcher.ts';
 import type { ConfigEffort, SessionStart } from '../ports/host/index.ts';
 import { hostDeps } from '../testing/adapter-deps.ts';
+import { FakeCpuCounters } from '../testing/fake-cpu-counters.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
 import { hostCalled, hostNaming, hostReadingLines, hostRestricting, hostRunning, hostStarting, NO_MARK_HOST, NO_SESSION_HOST, SHIPPED_HOST, SHIPPED_HOST_NAME, shippedHost, TEST_PROGRAM } from '../testing/host.ts';
@@ -45,6 +46,8 @@ const FOLDERS = new FakePathProbe({ folders: [APP] });
 const MB = 2 ** 20;
 /** Every team's tabs still loading, beside the host lock the harness's teams share. */
 const TAB_HOLDS = join(KIT, 'host.lock.tabs');
+/** The specs of a tab's memory and its waits run with the CPU's ceiling off, whose first read takes two seconds of the clock. */
+const CEILING_OFF = { host: { cpuMaxPct: 100 } };
 const ADMIT_FILE = join(KIT, 'host.lock.admit');
 
 /** What `open alpha` hands the new tab to run, with the default prompt. */
@@ -307,7 +310,7 @@ describe('teamrig open', () => {
   });
 
   it('holds the room an opened tab was counted at while it loads, so a second open right after it is refused (T2199)', async () => {
-    const kit = new CliHarness(TEAM);
+    const kit = new CliHarness({ ...TEAM, ...CEILING_OFF });
     const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
     const memory = new FakeHostMemory();
     const first = await kit.run(['open', 'alpha'], { probe: FOLDERS, processes, platform: 'win32', memory });
@@ -340,7 +343,7 @@ describe('teamrig open', () => {
   });
 
   it('refuses a tab while other admissions hold the admit file for all of the wait, but opens the lead without it (T2199)', async () => {
-    const kit = new CliHarness(TEAM);
+    const kit = new CliHarness({ ...TEAM, ...CEILING_OFF });
     // Live past both runs' waits, as admissions that follow one another without a gap.
     const claim = JSON.stringify({ ticket: 'step', pid: 5150, expiresAt: '2030-01-08T10:02:00.000Z' });
     await kit.files.write(ADMIT_FILE, claim);
@@ -359,7 +362,7 @@ describe('teamrig open', () => {
   });
 
   it('takes the admit file from an admission whose process is gone', async () => {
-    const kit = new CliHarness(TEAM);
+    const kit = new CliHarness({ ...TEAM, ...CEILING_OFF });
     await kit.files.write(ADMIT_FILE, JSON.stringify({ ticket: 'step', pid: 5150, expiresAt: '2030-01-08T10:00:20.000Z' }));
     const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
     const opened = await kit.run(['open', 'alpha'], { probe: FOLDERS, processes, platform: 'win32' });
@@ -1637,5 +1640,43 @@ describe('teamrig launch', () => {
       assert.equal(result.code, EXIT.usage, argv.join(' '));
       assert.ok(result.stderr[0]?.startsWith(message), result.stderr[0]);
     }
+  });
+});
+
+describe('teamrig open on a full host (T8427)', () => {
+  const AGENT_ENV = { CLAUDECODE: '1' };
+  const FULL = 'host CPU 100% busy; nothing new starts over 95% (host.cpuMaxPct)';
+  const terminal = (): FakeProcesses => new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+
+  it("refuses an agent's open, naming the reading and the key, and keeps no room for it", async () => {
+    const kit = new CliHarness(TEAM);
+    const processes = terminal();
+    const refused = await kit.run(['open', 'alpha'], { probe: FOLDERS, processes, platform: 'win32', env: AGENT_ENV, cpu: new FakeCpuCounters(kit.clock, 100) });
+    assert.deepEqual([refused.code, refused.stdout], [
+      EXIT.refused,
+      [`REFUSED no room on the host to open app-alpha (session alpha): ${FULL}. Try again once it has room: teamrig pipeline shows what runs`],
+    ]);
+    assert.deepEqual([processes.started, await kit.files.list(TAB_HOLDS), kit.files.get(ADMIT_FILE)], [[], [], undefined]);
+  });
+
+  it("opens a person's tab with a warning, and the lead's for an agent", async () => {
+    for (const [id, env] of [['alpha', {}], ['lead', AGENT_ENV]] as const) {
+      const kit = new CliHarness(TEAM);
+      const processes = terminal();
+      const opened = await kit.run(['open', id], { probe: FOLDERS, processes, platform: 'win32', env, cpu: new FakeCpuCounters(kit.clock, 100) });
+      assert.equal(opened.code, EXIT.ok, opened.stdout.join('\n'));
+      assert.match(opened.stdout[0] ?? '', /^OPENED /);
+      assert.match(opened.stderr.join('\n'), /^WARN open .* goes on a full host: host CPU 100% busy; nothing new starts over 95% \(host\.cpuMaxPct\)$/m);
+    }
+  });
+
+  it("counts a tab let in until a reading shows it, a person's too, so a nearly full host takes one", async () => {
+    const kit = new CliHarness(TEAM);
+    const cpu = new FakeCpuCounters(kit.clock, 90);
+    const processes = terminal();
+    assert.equal((await kit.run(['open', 'alpha'], { probe: FOLDERS, processes, platform: 'win32', cpu })).code, EXIT.ok);
+    const second = await kit.run(['open', 'bravo'], { probe: FOLDERS, processes, platform: 'win32', env: AGENT_ENV, memory: new FakeHostMemory(60_000), cpu });
+    assert.equal(second.code, EXIT.refused);
+    assert.match(second.stdout.join('\n'), /host CPU 90% busy, and 1 of its cores counted for what just started; nothing new starts over 95%/);
   });
 });
