@@ -91,6 +91,8 @@ export const TEAM_FILES: Readonly<Record<TeamFileKey, FileKind>> = {
   seen: team(true),
   unownedNotices: machine(),
   unownedNoticesLock: machine(),
+  withheldNames: team(),
+  withheldNamesLock: machine(),
   checkSeen: machine(true),
   usage: machine(true),
   configDirRecord: machine(),
