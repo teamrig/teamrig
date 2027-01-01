@@ -2,7 +2,7 @@ import { sessionTranscriptsIfKnown } from '../host.ts';
 import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { KIT_NAME } from '../../core/home.ts';
-import { decideColdSend, JsonlColdSendLog, type SentMessage } from '../../hooks/cold-send.ts';
+import { decideColdSend, JsonlColdSendLog, type ColdSendFacts, type SentMessage } from '../../hooks/cold-send.ts';
 import { refusal } from '../../hooks/permission.ts';
 import { RECEIVER_TABS, tabsOf } from '../../inbox/marks.ts';
 import type { HookReply } from '../../ports/host/index.ts';
@@ -36,7 +36,7 @@ export async function coldSendHold(runtime: CliRuntime, kit: Kit, config: KitCon
     return undefined;
   }
   const now = runtime.clock.now();
-  const verdict = await decideColdSend(new JsonlColdSendLog(runtime.files, kit.paths.coldSends), {
+  const facts: ColdSendFacts = {
     hostSession,
     to: receiver.id,
     name: roster.nameOf(receiver.id) ?? receiver.id,
@@ -45,6 +45,7 @@ export async function coldSendHold(runtime: CliRuntime, kit: Kit, config: KitCon
     now: new Date(now),
     command: KIT_NAME,
     wakeNow: config.wake.enabled,
-  });
+  };
+  const verdict = await decideColdSend(new JsonlColdSendLog(runtime.files, kit.paths.coldSends), facts, runtime.mayActOnce);
   return verdict.kind === 'hold' ? refusal(verdict.reason) : undefined;
 }

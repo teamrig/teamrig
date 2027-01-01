@@ -20,7 +20,8 @@ import { inboxDepsOf } from '../inbox-deps.ts';
  * send's hint stands), a receiver that is not a team session, the sender's own session, one not closed, one whose tab
  * was started by hand since its close (its session record is newer), and a message with no text (an idle
  * subscription). With wakes on, the denial also names `inbox add --wake now`, which posts the same ask, so the sender
- * posts such a line itself next time.
+ * posts such a line itself next time. Each post is a line of its own, so a run that may not act once
+ * (`CliRuntime.mayActOnce`) posts none.
  */
 export async function closedSendHold(runtime: CliRuntime, kit: Kit, config: KitConfig, roster: Roster, message: SentMessage, hostSession: string): Promise<HookReply | undefined> {
   const text = message.text.trim();
@@ -48,6 +49,9 @@ export async function closedSendHold(runtime: CliRuntime, kit: Kit, config: KitC
   // A home close (T1364) is of a session hired with no room, which never ran.
   const state = closed.hostSession === undefined ? `home (${closed.by} hired it at ${at} with no room on the host)` : `closed (${closed.by} closed it at ${at})`;
   const why = `${roster.nameOf(receiver.id) ?? receiver.id} is ${state}, so this message cannot reach it`;
+  if (!runtime.mayActOnce()) {
+    return undefined;
+  }
   const unposted = await postUrgentLine(runtime, kit, config, { to: receiver.id, from, text });
   const line = `${KIT_NAME} inbox add --to ${receiver.id} --text "..."${config.wake.enabled ? ' --wake now' : ''}`;
   return refusal(
