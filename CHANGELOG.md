@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.617.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.617.0...teamrig-v0.617.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **install:** a host plugin older than the kit is updated, and the self-check fails on one left behind (T7975) ([6953fc3](https://github.com/teamrig/teamrig/commit/6953fc33dc8e0342e15309222747591e0ad165db))
+
 ## [0.617.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.616.0...teamrig-v0.617.0) (2026-12-30)
 
 
