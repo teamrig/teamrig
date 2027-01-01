@@ -59,11 +59,24 @@ export function issueTrust(issue: HostIssue, acceptLabel: string): IssueTrust {
   if (isInsideAuthor(issue.authorAssociation)) {
     return 'trusted';
   }
-  if (!issue.labels.some((label) => sameLabel(label, acceptLabel))) {
-    return 'untrusted';
+  return acceptedSince(issue, acceptLabel, issue.author, [issue.lastEditedAt, issue.renamedAt]) ? 'accepted' : 'untrusted';
+}
+
+/**
+ * Whether the accept label stands for a text as it is now: it is on, a person other than the text's `author` put it on
+ * last, and each of the text's `changes` (undefined for one that never was) came before that. A change in the same
+ * second counts as after it, and so does one whose time does not parse, as nobody can tell which text was accepted.
+ */
+export function acceptedSince(marks: Pick<HostIssue, 'labels' | 'labelEvents'>, acceptLabel: string, author: string, changes: readonly (string | undefined)[]): boolean {
+  if (!marks.labels.some((label) => sameLabel(label, acceptLabel))) {
+    return false;
   }
-  const accept = issue.labelEvents.filter((event) => sameLabel(event.label, acceptLabel)).at(-1);
-  return accept !== undefined && byAnotherPerson(accept, issue.author) && !editedSince(issue, accept.at) ? 'accepted' : 'untrusted';
+  const accept = marks.labelEvents.filter((event) => sameLabel(event.label, acceptLabel)).at(-1);
+  if (accept === undefined || !byAnotherPerson(accept, author)) {
+    return false;
+  }
+  const accepted = Date.parse(accept.at);
+  return changes.every((change) => change === undefined || Date.parse(change) < accepted);
 }
 
 /** GitHub matches label names without case. */
@@ -71,13 +84,7 @@ function sameLabel(name: string, acceptLabel: string): boolean {
   return name.trim().toLowerCase() === acceptLabel.trim().toLowerCase();
 }
 
-/** A person's account GitHub still has, other than the issue's author. */
+/** A person's account GitHub still has, other than the text's author. */
 function byAnotherPerson(event: LabelEvent, author: string): boolean {
   return event.actorKind === PERSON && event.actor !== '' && event.actor.toLowerCase() !== author.toLowerCase();
-}
-
-/** Whether the body or the title changed at or after `at`: an edit in the same second as the accept counts as after it. */
-function editedSince(issue: HostIssue, at: string): boolean {
-  const accepted = Date.parse(at);
-  return [issue.lastEditedAt, issue.renamedAt].some((edit) => edit !== undefined && Date.parse(edit) >= accepted);
 }

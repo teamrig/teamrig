@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HostIssue, LabelEvent } from '../issues/issue.ts';
 import { heldIssue, type GivenIssue } from '../testing/host-issue.ts';
-import { isInsideAuthor, isOurAuthor, issueTrust, ourLogins } from './trust.ts';
+import { acceptedSince, isInsideAuthor, isOurAuthor, issueTrust, ourLogins } from './trust.ts';
 
 const ACCEPTED_AT = '2030-01-05T10:00:00Z';
 
@@ -105,6 +105,23 @@ describe('issueTrust', () => {
     assert.equal(issueTrust(acceptedBy(accept, { renamedAt: '2030-01-05T11:00:00Z' }), 'teamrig'), 'untrusted', 'title changed after');
     assert.equal(issueTrust(acceptedBy(accept, { lastEditedAt: ACCEPTED_AT }), 'teamrig'), 'untrusted', 'edited in the same second');
     assert.equal(issueTrust(acceptedBy(accept, { lastEditedAt: '2030-01-05T09:59:59Z', renamedAt: '2030-01-04T00:00:00Z' }), 'teamrig'), 'accepted');
+  });
+});
+
+describe('acceptedSince', () => {
+  const marks = { labels: ['teamrig'], labelEvents: [labelled('teamrig', 'maintainer')] };
+
+  it("weighs the label against the text's own author and changes, whoever opened the thread", () => {
+    assert.equal(acceptedSince(marks, 'teamrig', 'stranger', ['2030-01-05T09:59:59Z']), true);
+    assert.equal(acceptedSince(marks, 'teamrig', 'Maintainer', ['2030-01-05T09:59:59Z']), false, 'the author of the text put it on');
+    assert.equal(acceptedSince(marks, 'teamrig', 'stranger', ['2030-01-05T09:59:59Z', '2030-01-05T10:00:01Z']), false, 'one change came after');
+    assert.equal(acceptedSince(marks, 'teamrig', 'stranger', [undefined]), true, 'a text that never changed');
+  });
+
+  it('takes no label whose time, or whose text change, does not parse', () => {
+    assert.equal(acceptedSince(marks, 'teamrig', 'stranger', ['yesterday']), false);
+    const undated = { labels: ['teamrig'], labelEvents: [labelled('teamrig', 'maintainer', '')] };
+    assert.equal(acceptedSince(undated, 'teamrig', 'stranger', ['2030-01-05T09:59:59Z']), false);
   });
 });
 
