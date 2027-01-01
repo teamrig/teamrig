@@ -34,6 +34,19 @@ export function placeText(place: RulePlace): string {
   return parts.length === 0 ? 'every area and kind' : parts.join(', ');
 }
 
+/** `model mid..large, usual large, pinned x`: one part's ends, or nothing for a part the rule leaves out. */
+function partText(name: string, part: ModelPart | EffortPart | undefined): readonly string[] {
+  if (part === undefined) return [];
+  const range = part.lowest === undefined && part.highest === undefined ? [] : [`${part.lowest ?? ''}..${part.highest ?? ''}`];
+  const pin = 'pin' in part && part.pin !== undefined ? [`pinned ${part.pin}`] : [];
+  return [`${name} ${[...range, ...(part.usual === undefined ? [] : [`usual ${part.usual}`]), ...pin].join(', ')}`];
+}
+
+/** The ends a rule sets, in words: `model mid..large, usual large; effort ..high`. */
+export function ruleText(rule: RuleEnds): string {
+  return [...partText('model', rule.model), ...partText('effort', rule.effort)].join('; ');
+}
+
 /** The part with the given ends over the stored ones; undefined when neither side sets an end. */
 function mergedPart<Part extends object>(stored: Part | undefined, given: Part | undefined): Part | undefined {
   if (given === undefined || Object.keys(given).length === 0) return stored;

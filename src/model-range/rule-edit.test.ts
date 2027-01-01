@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ModelPart, PolicyRule } from '../config/types.ts';
 import { LADDER, SPLIT, UNPLACED } from '../testing/fake-model-ladder.ts';
-import { editRules, endsProblem, placeText, type EditedRules, type RuleEdit, type RulePlace } from './rule-edit.ts';
+import { editRules, endsProblem, placeText, ruleText, type EditedRules, type RuleEdit, type RulePlace } from './rule-edit.ts';
 
 const GENERAL: PolicyRule = { model: { lowest: 'mid', highest: 'large' }, effort: { usual: 'high' } };
 const LOOKUP: PolicyRule = { kind: 'lookup', effort: { highest: 'medium' } };
@@ -86,5 +86,12 @@ describe('endsProblem', () => {
   it('refuses a pin of no family, and a launch name where a family goes', () => {
     assert.equal(endsProblem({ model: { pin: UNPLACED } }, LADDER), `the pinned model ${UNPLACED} is of no model family teamrig knows`);
     assert.match(endsProblem({ model: { usual: 'mid-alias' } }, LADDER) ?? '', /^the usual model mid-alias is no model family/);
+  });
+});
+
+describe('ruleText', () => {
+  it('names each end a rule sets, the model part first, and nothing of a part it leaves out', () => {
+    assert.equal(ruleText({ model: { lowest: 'mid', highest: 'large', usual: 'large', pin: SPLIT }, effort: { highest: 'high' } }), `model mid..large, usual large, pinned ${SPLIT}; effort ..high`);
+    assert.equal(ruleText({ effort: { usual: 'high' } }), 'effort usual high');
   });
 });
