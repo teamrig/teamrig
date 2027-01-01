@@ -7,6 +7,7 @@ import { rewritten } from './gateway.ts';
 import type { OutsideText } from './outside-text.ts';
 import { checkedPostText, openPostText, type PostText } from './post-text.ts';
 import { hasUnseenCharacters } from './unseen.ts';
+import { namesOneOf } from './whole-name.ts';
 
 /**
  * The one check of everything a team posts, whichever command, sync or tool writes it: what comes out is the only text
@@ -141,22 +142,4 @@ const BYTE_ORDER_MARK = 0xfeff;
 /** `text` less the mark some editors put at the start of a file, which is no part of what was written. */
 function withoutByteOrderMark(text: string): string {
   return text.charCodeAt(0) === BYTE_ORDER_MARK ? text.slice(1) : text;
-}
-
-/** A character a name goes on with, so `host/owner/name` is not found in `host/owner/names`. */
-const NAME_CHAR = /[\p{L}\p{N}_-]/u;
-
-/** Whether `text` holds one of `names` as a whole name, any case. */
-function namesOneOf(text: string, names: ReadonlySet<string>): boolean {
-  const searched = text.toLowerCase();
-  return [...names].some((name) => name !== '' && holdsName(searched, name.toLowerCase()));
-}
-
-function holdsName(text: string, name: string): boolean {
-  for (let at = text.indexOf(name); at !== -1; at = text.indexOf(name, at + 1)) {
-    if (!NAME_CHAR.test(text.charAt(at - 1)) && !NAME_CHAR.test(text.charAt(at + name.length))) {
-      return true;
-    }
-  }
-  return false;
 }
