@@ -984,6 +984,16 @@ describe('runCli: hook secret-guard', () => {
     assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...run, stdin: bash('cat ~/.teamrig/serve-hook.key') })), 'deny', 'cat at the default place');
   });
 
+  it("refuses a Read and a shell read of serve's text key (T8426)", async () => {
+    const kit = new CliHarness();
+    const userHome = resolve(USER_HOME);
+    const run: RunOptions = { userHome, platform: process.platform };
+    const key = join(KIT, 'serve-text.key');
+    assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...run, stdin: read(key) })), 'deny');
+    assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...run, stdin: bash(`cat ${key.replaceAll('\\', '/')}`) })), 'deny');
+    assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...run, stdin: bash('cat ~/.teamrig/serve-text.key') })), 'deny', 'cat at the default place');
+  });
+
   it('keeps to the default place when CLAUDE_CONFIG_DIR is blank', async () => {
     const kit = new CliHarness();
     const userHome = resolve(USER_HOME);
