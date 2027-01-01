@@ -103,8 +103,9 @@ Claude Code leaves a marketplace that is not its own alone until its auto-update
 `teamrig setup hosts` turn it on for teamrig's marketplace in your Claude Code user settings (keeping the old file
 first), so Claude Code takes each release of your channel by itself. They write it only where you made no choice: an
 auto-update you set yourself in `/plugin`, under Marketplaces, stays as you set it, on or off. They leave it alone too
-where you turned `teamrig kit auto-update` off, where `teamrig kit use` pinned a version, and where your marketplace
-named teamrig comes from another repository than teamrig's own (a fork or a mirror). To stop it later, turn it off in
+where you turned `teamrig kit auto-update` off, where `teamrig kit use` pinned a version, where the kit home's records
+of the version in use disagree (`teamrig kit use <version>` names one), and where your marketplace named teamrig comes
+from another repository than teamrig's own (a fork or a mirror). To stop it later, turn it off in
 `/plugin`: once it is on, the setting is Claude Code's, so `teamrig kit auto-update off` or a pin set afterwards does
 not turn it off. The copy Claude Code pulls is the one its teamrig hooks run, whatever version the kit home has in use.
 

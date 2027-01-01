@@ -8442,7 +8442,8 @@ asked: kit auto-update stays on `stable` by default and the keys are `PENDING`. 
 AI CLI that can update a plugin's marketplace by itself to do so for teamrig's, as `teamrig setup hosts` does, so its
 plugin follows each release with nobody typing an update; an auto-update you set there yourself, on or off, is left as
 it is, and so is one where you turned kit auto-update off, just now or before, where `teamrig kit use` pinned a
-version, or where that marketplace does not come from teamrig's own repository. An AI CLI that updates no marketplace by
+version, where the kit home's records of the version in use disagree, or where that marketplace does not come from
+teamrig's own repository. An AI CLI that updates no marketplace by
 itself says `n/a`: kit auto-update moves its kit. `STEP self-check` then reads back what a writing run set up, so a
 step that went wrong unseen fails the install rather than leaving an AI CLI that runs without teamrig: the kit home runs
 a current, intact version with its launcher, your PATH as a new terminal gets it holds the kit's `bin` folder, and each
@@ -8539,7 +8540,8 @@ auto-update moves only the kit; one still old after it is `FAILED` when its mark
 single project is left as it is. A CLI that can update a
 plugin's marketplace by itself is then set to do so for teamrig's, in your own settings file of that CLI (the old file
 kept first): `WROTE` names the file; `UNCHANGED` says it is on already, that you turned it off there, that you turned
-kit auto-update off, that `teamrig kit use` pinned a version, or that the marketplace does not come from teamrig's own
+kit auto-update off, that `teamrig kit use` pinned a version, that the kit home's records of the version in use
+disagree (`teamrig kit use <version>` names one), or that the marketplace does not come from teamrig's own
 repository, each of which is left as it is. Once on, it is that CLI's own setting: turning kit auto-update off or
 pinning a version later does not turn it off, the CLI's own switch does. A CLI that loads no plugin gets `setup hooks`
 and `setup skills` for it, their lines indented under a `SETUP` line, so their refusals and

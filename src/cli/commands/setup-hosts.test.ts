@@ -346,6 +346,21 @@ describe("teamrig setup hosts: the host's own update of teamrig's marketplace", 
     }
   });
 
+  for (const [what, path, text] of [
+    ['a pinned record beside another version in current', kitCurrentPath(KIT_HOME), '0.506.0\n'],
+    ['a current.json that does not read', kitCurrentRecordPath(KIT_HOME), 'not json'],
+  ] as const) {
+    it(`leaves it alone where the records do not tell whether a version is pinned: ${what}`, async () => {
+      const kit = await installedMachine();
+      await useVersion(kit, true);
+      await kit.files.write(path, text);
+      for (const argv of [[], ['--yes']]) {
+        assert.equal(await lastLine(kit, argv), `UNCHANGED Claude Code: ${UPDATING} is left as it is, as the records naming the version in use disagree or one is missing (teamrig kit use <version> names one)`);
+      }
+      assert.equal(kit.files.get(SETTINGS), undefined);
+    });
+  }
+
   it('turns it on where the version in use is not pinned', async () => {
     const kit = await installedMachine();
     await useVersion(kit, false);
