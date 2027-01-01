@@ -45,7 +45,7 @@ export function paceHoldOf(input: PaceHoldInput): PaceHold | undefined {
   let usedPct = window.startPct;
   for (const reading of [...logged, statusUse]) {
     // The line rose since the last reading, so the hold may have ended before this reading's use came.
-    const stillHolding = holding && gapAt(usedPct, reading.at) > hold.endPts;
+    const stillHolding: boolean = holding && gapAt(usedPct, reading.at) > hold.endPts;
     holding = stillHolding || gapAt(reading.usedPct, reading.at) >= hold.startPts;
     usedPct = reading.usedPct;
   }
