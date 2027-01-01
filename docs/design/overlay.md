@@ -46,8 +46,9 @@ a pseudo-terminal teamrig owns, behind an internal overlay port (`src/overlay`) 
    OSC replies, and Claude Code binds it). The key is read as its byte, in its kitty keyboard protocol form, and in
    Windows' win32-input-mode form, which a ConPTY asks the terminal for as it starts (so on Windows, Esc and the
    view's own keys are read from that form too). It draws the task view as a box over the right of the screen, from the
-   register files the way `teamrig ui` reads them, with no model calls. Esc or the key again closes it and repaints the
-   screen from the model.
+   register files the way `teamrig ui` reads them, with no model calls. The box is drawn before that read starts, with
+   a line saying the tasks are being read, so a slow read never leaves a still screen with no sign of the key. Esc or
+   the key again closes it and repaints the screen from the model.
 4. **The version notice.** A one-line band at the top of the task view tells of a newer teamrig or teamrig-pane, read
    again at each open; while the view shows, U updates and D dismisses. The band reads its notices through a small
    port (`OverlayUpdates` in `src/overlay/update-band.ts`), since where they come from depends on how the AI CLI

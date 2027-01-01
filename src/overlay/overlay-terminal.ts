@@ -16,17 +16,23 @@ import { typedText } from './win32-input.ts';
 
 const ESC = '\u001b';
 
-/** What the view shows; a notice says why it shows less than it should, say when the register cannot be read. */
+/** What the view shows under its title; a notice says why it shows less than it should, say an unreadable register. */
 export interface OverlayContent {
-  readonly title: string;
   readonly sections: readonly TaskViewSection[];
   readonly notice?: string;
 }
 
-/** Reads what the view shows each time it opens; it never throws, a failed read answering a notice instead. */
+/**
+ * Reads what the view shows each time it opens; it never throws, a failed read answering a notice instead. The title
+ * is known before any read, so the view draws at once however long its read takes.
+ */
 export interface OverlayView {
+  readonly title: string;
   read(): Promise<OverlayContent>;
 }
+
+/** What the view shows from the key until its read answers. */
+export const READING: OverlayContent = { sections: [], notice: 'reading the tasks…' };
 
 export interface OverlayOptions {
   readonly key: OverlayKey;
@@ -49,7 +55,7 @@ export class OverlayTerminal implements HostTerminal {
   private disposed = false;
   /** Counts each open and close, so a slow open finds out a close came after it and draws nothing. */
   private turn = 0;
-  private content: OverlayContent | null = null;
+  private content: OverlayContent = READING;
 
   constructor(terminal: HostTerminal, options: OverlayOptions) {
     this.terminal = terminal;
@@ -140,15 +146,36 @@ export class OverlayTerminal implements HostTerminal {
     this.shown = true;
     this.turn += 1;
     const turn = this.turn;
-    this.content = null;
+    this.content = READING;
     this.guard(turn, this.load(turn));
   }
 
-  /** Reads what the view shows and draws it over the screen. */
+  /**
+   * Draws the view at once, then reads what it shows and draws it again. The AI CLI's output is held off the screen from
+   * the key on, so a view drawn only after a slow read would leave a frozen screen with no sign of the key (T7425). The
+   * version band is read on its own, so a slow check never holds the tasks back.
+   */
   private async load(turn: number): Promise<void> {
-    const [content] = await Promise.all([this.options.view.read(), this.band?.refresh()]);
+    await this.drawOver(turn);
+    if (turn !== this.turn) {
+      return;
+    }
+    this.guard(turn, this.refreshBand());
+    const content = await this.options.view.read();
+    if (turn !== this.turn) {
+      return;
+    }
     this.content = content;
     await this.drawOver(turn);
+  }
+
+  /** Reads the version band again and, when its line changed, draws the view that shows by then. */
+  private async refreshBand(): Promise<void> {
+    const before = this.band?.line();
+    await this.band?.refresh();
+    if (this.band?.line() !== before) {
+      this.bandChanged();
+    }
   }
 
   private async close(): Promise<void> {
@@ -165,18 +192,18 @@ export class OverlayTerminal implements HostTerminal {
   /** Draws the model's screen, then the view over it, unless the overlay moved on from `turn` meanwhile. */
   private async drawOver(turn: number): Promise<void> {
     await this.settled();
-    const content = this.content;
-    if (turn !== this.turn || !this.shown || this.disposed || content === null) {
+    if (turn !== this.turn || !this.shown || this.disposed) {
       return;
     }
-    this.paint(content);
+    this.paint(this.content);
   }
 
   /** Draws the model's screen with `content` over it. */
   private paint(content: OverlayContent): void {
     const footer = `Esc or ${this.options.key.name} closes`;
     const band = this.band?.line();
-    const box = band === undefined ? { ...content, footer } : { ...content, band, footer };
+    const { title } = this.options.view;
+    const box = band === undefined ? { title, ...content, footer } : { title, ...content, band, footer };
     this.terminal.write(this.screen.redraw() + drawBox(box, this.terminal.size()));
   }
 
@@ -198,8 +225,7 @@ export class OverlayTerminal implements HostTerminal {
     if (turn !== this.turn || !this.shown || this.disposed) {
       return;
     }
-    const title = this.content?.title ?? 'teamrig';
-    this.content = { title, sections: [], notice: `the task view failed: ${errorMessage(error)}` };
+    this.content = { sections: [], notice: `the task view failed: ${errorMessage(error)}` };
     try {
       this.paint(this.content);
     } catch {

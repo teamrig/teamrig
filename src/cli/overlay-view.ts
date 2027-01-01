@@ -12,14 +12,14 @@ import type { CliRuntime } from './runtime.ts';
 
 /** Session `id`'s task view, read from its team's register at each open, its times in the team's `zone`. */
 export function registerOverlayView(runtime: CliRuntime, paths: TeamPaths, config: KitConfig, id: string, zone: TimeZone): OverlayView {
-  const title = `${KIT_NAME} · ${id}`;
   return {
+    title: `${KIT_NAME} · ${id}`,
     async read(): Promise<OverlayContent> {
       try {
         const { tasks, tree } = await readLiveTree(runtime, paths, config, zone);
-        return { title, sections: taskViewSections({ tasks, owner: id, tree }) };
+        return { sections: taskViewSections({ tasks, owner: id, tree }) };
       } catch (error) {
-        return { title, sections: [], notice: `${KIT_NAME} could not read the register (${errorMessage(error)}); run \`${KIT_NAME} list --session ${id}\`.` };
+        return { sections: [], notice: `${KIT_NAME} could not read the register (${errorMessage(error)}); run \`${KIT_NAME} list --session ${id}\`.` };
       }
     },
   };
