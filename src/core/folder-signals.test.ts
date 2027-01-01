@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import {
   folderSignalsOver,
   nodeFolderSignals,
+  type FolderChange,
   type FolderWatch,
   type SystemWatcher,
   type WatchFolder,
@@ -62,6 +63,16 @@ describe('nodeFolderSignals', () => {
     assert.ok(written, 'no change told of a file written in the watched folder');
   });
 
+  it('names the file written in a watched folder', async () => {
+    const folder = join(root, 'named');
+    await mkdir(folder);
+    const told: FolderChange[] = [];
+    open.push(nodeFolderSignals.watch([folder], (change) => told.push(change)));
+    const named = (): number => told.filter((change) => change.folder === folder && change.name === 'alpha.md').length;
+    const written = await toldPast(0, named, (tries) => writeFile(join(folder, 'alpha.md'), `${tries}\n`));
+    assert.ok(written, `no change named the file written: ${JSON.stringify(told)}`);
+  });
+
   it('watches a folder not there yet through the folder above it, and the folder itself once it is made', async () => {
     const folder = join(root, 'later', 'tasks');
     let changes = 0;
@@ -104,11 +115,11 @@ describe('nodeFolderSignals', () => {
 /** A system watch a spec drives by hand: a change, an error, and whether it was closed. */
 class HandWatcher implements SystemWatcher {
   readonly folder: string;
-  readonly onEvent: () => void;
+  readonly onEvent: (name?: string) => void;
   closes = 0;
   private onError: ((error: Error) => void) | undefined;
 
-  constructor(folder: string, onEvent: () => void) {
+  constructor(folder: string, onEvent: (name?: string) => void) {
     this.folder = folder;
     this.onEvent = onEvent;
   }
@@ -165,6 +176,50 @@ describe('folderSignalsOver', () => {
     assert.equal(changes, 0);
     assert.deepEqual(watch.unwatched(), []);
     assert.equal(started[0]?.closes, 1);
+  });
+
+  it('tells which folder changed and the name the system gives, or no name when it gives none', () => {
+    const { started, watchFolder } = handWatches();
+    const told: FolderChange[] = [];
+    folderSignalsOver(watchFolder).watch(['/t/a', '/t/b'], (change) => told.push(change));
+    started[0]?.onEvent('one.json');
+    started[1]?.onEvent('two.json');
+    started[1]?.onEvent();
+    assert.deepEqual(told, [
+      { folder: '/t/a', name: 'one.json' },
+      { folder: '/t/b', name: 'two.json' },
+      { folder: '/t/b', name: undefined },
+    ]);
+  });
+
+  it('tells no name from a watch above the folder, even one delivered late, and names again from its own', () => {
+    const { started, watchFolder } = handWatches();
+    const told: FolderChange[] = [];
+    let made = false;
+    folderSignalsOver((folder, onEvent) => {
+      if (folder === '/t/a' && !made) {
+        throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      }
+      return watchFolder(folder, onEvent);
+    }).watch(['/t/a'], (change) => told.push(change));
+    made = true;
+    started[0]?.onEvent('a');
+    started[0]?.onEvent('late');
+    started[1]?.onEvent('one.json');
+    assert.deepEqual(started.map((each) => each.folder), ['/t', '/t/a']);
+    assert.deepEqual(told, [
+      { folder: '/t/a', name: undefined },
+      { folder: '/t/a', name: undefined },
+      { folder: '/t/a', name: 'one.json' },
+    ]);
+  });
+
+  it('tells no name when a watch fails', () => {
+    const { started, watchFolder } = handWatches();
+    const told: FolderChange[] = [];
+    folderSignalsOver(watchFolder).watch(['/t/a'], (change) => told.push(change));
+    started[0]?.fail();
+    assert.deepEqual(told, [{ folder: '/t/a', name: undefined }]);
   });
 
   it('names a folder none of whose folders above it can be watched', () => {

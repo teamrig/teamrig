@@ -1,10 +1,11 @@
-import type { FolderSignals, FolderWatch } from '../core/folder-signals.ts';
+import type { FolderChange, FolderSignals, FolderWatch } from '../core/folder-signals.ts';
 import { normalisePath } from './memory-files.ts';
 
 interface OpenWatch {
-  readonly folders: ReadonlySet<string>;
+  /** Each folder as the watcher named it, by its key. */
+  readonly folders: ReadonlyMap<string, string>;
   readonly refused: Set<string>;
-  readonly onChange: () => void;
+  readonly onChange: (change: FolderChange) => void;
 }
 
 /**
@@ -28,12 +29,12 @@ export class FakeFolderSignals implements FolderSignals {
 
   /** Every folder an open watch holds, sorted and each once. */
   watched(): string[] {
-    return [...new Set([...this.open].flatMap((each) => [...each.folders].filter((folder) => !each.refused.has(folder))))].sort();
+    return [...new Set([...this.open].flatMap((each) => [...each.folders.keys()].filter((folder) => !each.refused.has(folder))))].sort();
   }
 
-  watch(folders: readonly string[], onChange: () => void): FolderWatch {
+  watch(folders: readonly string[], onChange: (change: FolderChange) => void): FolderWatch {
     this.watchCount += 1;
-    const keyed = new Set(folders.map(normalisePath));
+    const keyed = new Map(folders.map((folder) => [normalisePath(folder), folder]));
     // `canWatch` is asked of each folder as the watcher named it, so a spec names folders as the code builds them.
     const refused = new Set(folders.filter((folder) => !this.canWatch(folder)).map(normalisePath));
     const opened: OpenWatch = { folders: keyed, refused, onChange };
@@ -44,10 +45,10 @@ export class FakeFolderSignals implements FolderSignals {
     };
   }
 
-  /** Something in `folder` changed: each open watch holding it is told. */
-  change(folder: string): void {
+  /** Something in `folder` changed, `name` when the system gives it: each open watch holding the folder is told. */
+  change(folder: string, name?: string): void {
     for (const each of this.watchesOf(folder)) {
-      each.onChange();
+      each.onChange({ folder: namedIn(each, folder), name });
     }
   }
 
@@ -55,7 +56,7 @@ export class FakeFolderSignals implements FolderSignals {
   fail(folder: string): void {
     for (const each of this.watchesOf(folder)) {
       each.refused.add(normalisePath(folder));
-      each.onChange();
+      each.onChange({ folder: namedIn(each, folder), name: undefined });
     }
   }
 
@@ -63,4 +64,9 @@ export class FakeFolderSignals implements FolderSignals {
     const key = normalisePath(folder);
     return [...this.open].filter((each) => each.folders.has(key) && !each.refused.has(key));
   }
+}
+
+/** `folder` as the watcher of `watch` named it. */
+function namedIn(watch: OpenWatch, folder: string): string {
+  return watch.folders.get(normalisePath(folder)) ?? folder;
 }

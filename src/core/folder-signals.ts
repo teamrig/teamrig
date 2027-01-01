@@ -12,10 +12,22 @@ export interface FolderWatch {
   close(): void;
 }
 
+/** One change told of a watched folder. */
+export interface FolderChange {
+  /** The watched folder, as its reader named it. */
+  readonly folder: string;
+  /**
+   * The name of what changed in it, as the system gives it: compare it with names already known, never join it into a
+   * path. Undefined means anything may have changed: the system gave no name, the folder is watched through one above
+   * it, or its watch failed.
+   */
+  readonly name: string | undefined;
+}
+
 /** Tells when anything in a folder changes, so a reader of its files looks again only then. */
 export interface FolderSignals {
   /** Watches each of `folders` (not the folders under it) and calls `onChange` after any change in one. */
-  watch(folders: readonly string[], onChange: () => void): FolderWatch;
+  watch(folders: readonly string[], onChange: (change: FolderChange) => void): FolderWatch;
 }
 
 /** Why a watch of a folder failed because the folder, or a folder on its path, is not there. */
@@ -27,8 +39,11 @@ export interface SystemWatcher {
   close(): void;
 }
 
-/** Starts the system's watch of one folder, calling `onEvent` at each change in it; throws when it cannot. */
-export type WatchFolder = (folder: string, onEvent: () => void) => SystemWatcher;
+/**
+ * Starts the system's watch of one folder, calling `onEvent` at each change in it with the name of what changed, when
+ * the system gives one; throws when it cannot.
+ */
+export type WatchFolder = (folder: string, onEvent: (name: string | undefined) => void) => SystemWatcher;
 
 /**
  * Folder signals over a system's folder watches, one level each. A folder that is not there is watched through the
@@ -55,7 +70,7 @@ export function folderSignalsOver(watchFolder: WatchFolder): FolderSignals {
  * reader's own wait does.
  */
 export const nodeFolderSignals: FolderSignals = folderSignalsOver(
-  (folder, onEvent) => watch(folder, { persistent: false }, onEvent),
+  (folder, onEvent) => watch(folder, { persistent: false }, (_event, name) => onEvent(name ?? undefined)),
 );
 
 /** The watch of one folder, or of the nearest folder above it while it is not there. */
@@ -63,12 +78,12 @@ class OneFolder {
   readonly folder: string;
   refused = false;
   private readonly watchFolder: WatchFolder;
-  private readonly onChange: () => void;
+  private readonly onChange: (change: FolderChange) => void;
   private watcher: SystemWatcher | undefined;
   private watchedAt: string | undefined;
   private closed = false;
 
-  constructor(folder: string, watchFolder: WatchFolder, onChange: () => void) {
+  constructor(folder: string, watchFolder: WatchFolder, onChange: (change: FolderChange) => void) {
     this.folder = folder;
     this.watchFolder = watchFolder;
     this.onChange = onChange;
@@ -85,7 +100,8 @@ class OneFolder {
     let at = this.folder;
     for (;;) {
       try {
-        this.watcher = this.watchFolder(at, () => this.changed());
+        const watched = at;
+        this.watcher = this.watchFolder(watched, (name) => this.changed(watched, name));
         this.watchedAt = at;
         this.watcher.on('error', () => this.fail());
         return;
@@ -100,7 +116,8 @@ class OneFolder {
     }
   }
 
-  private changed(): void {
+  /** `watched` is the folder whose watch told it, which a late event of a watch since closed may name. */
+  private changed(watched: string, name: string | undefined): void {
     if (this.closed) {
       return;
     }
@@ -109,7 +126,8 @@ class OneFolder {
       this.watcher?.close();
       this.attach();
     }
-    this.onChange();
+    // A name told from above is a folder on the way, not something in this folder.
+    this.onChange({ folder: this.folder, name: watched === this.folder ? name : undefined });
   }
 
   private fail(): void {
@@ -119,6 +137,6 @@ class OneFolder {
     this.watcher?.close();
     this.watcher = undefined;
     this.refused = true;
-    this.onChange();
+    this.onChange({ folder: this.folder, name: undefined });
   }
 }
