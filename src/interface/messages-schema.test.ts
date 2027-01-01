@@ -11,8 +11,11 @@ import {
   ACT_ITEMS_MAX,
   ACT_KEYS,
   ACT_OUTCOMES,
+  ACT_POSITIONAL,
   ACT_REFUSALS,
   ACT_REVISION,
+  ACT_TEXT_MAX,
+  ACT_VALUE,
   actAnswer,
   ACTED_ON_IDS,
   ACTED_ON_KEYS,
@@ -81,6 +84,9 @@ describe('interface-messages.schema.json', () => {
     assert.equal(objectAt(args, 'properties', 'positionals')['maxItems'], ACT_ITEMS_MAX);
     assert.equal(objectAt(args, 'properties', 'switches')['maxItems'], ACT_ITEMS_MAX);
     assert.equal(objectAt(args, 'properties', 'flags')['maxProperties'], ACT_ITEMS_MAX);
+    const texts = [objectAt(args, 'properties', 'positionals', 'items'), objectAt(args, 'properties', 'flags', 'additionalProperties')];
+    assert.deepEqual(texts.map((text) => text['pattern']), [ACT_POSITIONAL.source, ACT_VALUE.source]);
+    assert.deepEqual(texts.map((text) => text['maxLength']), [ACT_TEXT_MAX, ACT_TEXT_MAX]);
     const ids = listAt(objectAt(defs, 'thingId'), 'oneOf').map((entry) => [objectAt(entry, 'properties', 'kind')['const'], objectAt(entry, 'properties', 'id')['pattern']]);
     assert.deepEqual(ids, Object.entries(ACTED_ON_IDS).map(([kind, pattern]) => [kind, pattern.source]));
     assert.deepEqual(objectAt(defs, 'thingId', 'properties', 'kind')['enum'], Object.keys(ACTED_ON_IDS));

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ACT_ITEMS_MAX, actAnswer, ACTOR_FLAGS, readAct } from './act.ts';
+import { ACT_ITEMS_MAX, ACT_TEXT_MAX, actAnswer, ACTOR_FLAGS, readAct } from './act.ts';
 import { INTERFACE_MAJOR, INTERFACE_MINOR, INTERFACE_VERSION } from './version.ts';
 
 const ACT = {
@@ -40,6 +40,32 @@ describe('reading an act', () => {
       assert.match(problemOf({ args: { ...ACT.args, flags: { [flag]: 'lead' } } }), /^who acts comes from the channel/);
       assert.match(problemOf({ args: { ...ACT.args, switches: [flag] } }), /^who acts comes from the channel/);
     }
+  });
+
+  it('refuses a positional that a command line would read as a flag', () => {
+    for (const positionals of [['T12', '--session', 'lead'], ['--team'], ['--'], ['-h']]) {
+      assert.match(problemOf({ args: { ...ACT.args, positionals } }), /^a text has /);
+    }
+  });
+
+  it('refuses a flag value that a command line would read as the next flag, and takes one dash', () => {
+    for (const note of ['--session', '--', '--team other']) {
+      assert.match(problemOf({ args: { ...ACT.args, flags: { note } } }), /^a text has /);
+    }
+    const args = { ...ACT.args, flags: { note: '- one\n- two\t--session lead' } };
+    assert.deepEqual(readAct({ ...ACT, args }), { act: { ...ACT, args } });
+  });
+
+  it('refuses a control character, and a text past the bound, counted in characters', () => {
+    for (const code of [0, 7, 13, 27, 127, 155]) {
+      const text = `a${String.fromCharCode(code)}b`;
+      assert.match(problemOf({ args: { ...ACT.args, positionals: [text] } }), /^a text has /);
+      assert.match(problemOf({ args: { ...ACT.args, flags: { note: text } } }), /^a text has /);
+    }
+    const args = { ...ACT.args, flags: { note: '😀'.repeat(ACT_TEXT_MAX) } };
+    assert.deepEqual(readAct({ ...ACT, args }), { act: { ...ACT, args } });
+    assert.match(problemOf({ args: { ...ACT.args, flags: { note: 'x'.repeat(ACT_TEXT_MAX + 1) } } }), /^a text has /);
+    assert.match(problemOf({ args: { ...ACT.args, positionals: ['x'.repeat(ACT_TEXT_MAX + 1)] } }), /^a text has /);
   });
 
   it('refuses a command line in place of a command name', () => {
@@ -102,11 +128,12 @@ describe('reading an act', () => {
 });
 
 describe('the answer to an act', () => {
-  it('carries the result of the run, what moved, or why nothing ran', () => {
+  it('carries the result of the run, what moved, why nothing ran, or that its result was lost', () => {
     const head = { interface: INTERFACE_VERSION, message: 'act-answer', id: ACT.id };
     assert.deepEqual(actAnswer(ACT.id, { outcome: 'ran', exit: 0, out: ['T12 done'], err: [] }), { ...head, outcome: 'ran', exit: 0, out: ['T12 done'], err: [] });
     const moved = [{ kind: 'task', id: 'T12', revision: 'r8' }, { kind: 'meeting', id: 'M3', revision: null }] as const;
     assert.deepEqual(actAnswer(ACT.id, { outcome: 'moved', moved }), { ...head, outcome: 'moved', moved });
+    assert.deepEqual(actAnswer(ACT.id, { outcome: 'unknown' }), { ...head, outcome: 'unknown' });
     assert.deepEqual(actAnswer(null, { outcome: 'refused', refusal: 'invalid', reason: 'an act is a JSON object' }), {
       ...head,
       id: null,

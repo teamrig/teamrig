@@ -18,12 +18,21 @@ export const ACT_REVISION = /^[A-Za-z0-9_-]{1,64}$/;
 export const ACT_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 /** The most things one act may name, and the most words, flags or switches it may give. */
 export const ACT_ITEMS_MAX = 64;
+/** The longest positional or flag value, in characters. */
+export const ACT_TEXT_MAX = 16_384;
+/**
+ * A positional: no dash at its start, which a command line would read as a flag, so none can name who acts past
+ * {@link ACTOR_FLAGS}. Tabs and line ends are its only control characters.
+ */
+export const ACT_POSITIONAL = /^(?!-)[^\x00-\x08\x0B-\x1F\x7F-\x9F]*$/;
+/** A flag's value: no two dashes at its start, which the command line refuses too, and a positional's characters. */
+export const ACT_VALUE = /^(?!--)[^\x00-\x08\x0B-\x1F\x7F-\x9F]*$/;
 
 /**
- * The flags that say who acts or under which host. Who acts comes from the channel, never from a field, so an act
- * naming one of these is refused before any command reads it.
+ * The flags that say who acts, in which team or under which host: the ones any command takes. All of it comes from the
+ * channel, never from a field, so an act naming one of these is refused before any command reads it.
  */
-export const ACTOR_FLAGS: readonly string[] = ['session', 'host', 'host-event'];
+export const ACTOR_FLAGS: readonly string[] = ['session', 'team', 'host', 'host-event'];
 
 export const ACT_KEYS = ['interface', 'message', 'id', 'at', 'command', 'args', 'on'] as const;
 export const ACT_ARGS_KEYS = ['positionals', 'flags', 'switches'] as const;
@@ -103,8 +112,12 @@ export function readAct(value: unknown): ReadAct {
   return { act: { interface: version, message: 'act', id, at, command, args: args.args, on } };
 }
 
-/** Why the core ran nothing. `reused`: the id was used for another act; `expired`: older than the ids the core keeps. */
-export const ACT_REFUSALS = ['invalid', 'not-allowed', 'reused', 'expired'] as const;
+/**
+ * Why the core ran nothing. `reused`: the id was used for another act; `expired`: older than the ids the core keeps;
+ * `ahead`: dated past the core's clock, so it would outlive its id; `full`: no room to keep one more id, and none is
+ * dropped early for it.
+ */
+export const ACT_REFUSALS = ['invalid', 'not-allowed', 'reused', 'expired', 'ahead', 'full'] as const;
 export type ActRefusal = (typeof ACT_REFUSALS)[number];
 
 /** A thing that moved since the sender saw it, at its revision now; null when it is gone. */
@@ -121,11 +134,13 @@ export interface ActRun {
   readonly err: readonly string[];
 }
 
-export const ACT_OUTCOMES = ['ran', 'moved', 'refused'] as const;
+/** `unknown`: the act was started once and its result was lost, as by a restart. It is not run again. */
+export const ACT_OUTCOMES = ['ran', 'moved', 'refused', 'unknown'] as const;
 export type ActOutcome =
   | ({ readonly outcome: 'ran' } & ActRun)
   | { readonly outcome: 'moved'; readonly moved: readonly MovedThing[] }
-  | { readonly outcome: 'refused'; readonly refusal: ActRefusal; readonly reason: string };
+  | { readonly outcome: 'refused'; readonly refusal: ActRefusal; readonly reason: string }
+  | { readonly outcome: 'unknown' };
 
 /** The answer to an act. `id` is null when what came held no readable id. */
 export type ActAnswer = { readonly interface: string; readonly message: 'act-answer'; readonly id: string | null } & ActOutcome;
@@ -160,7 +175,15 @@ function readArgs(value: unknown): { readonly args: ActArgs } | { readonly probl
   if (names.some((name) => ACTOR_FLAGS.includes(name))) {
     return { problem: `who acts comes from the channel: an act gives no ${ACTOR_FLAGS.join(', ')}` };
   }
+  if (!positionals.every((text) => isText(text, ACT_POSITIONAL)) || !flags.every(([, text]) => isText(text, ACT_VALUE))) {
+    return { problem: `a text has up to ${ACT_TEXT_MAX} characters, no control character, and no dashes at its start` };
+  }
   return { args: { positionals, flags: Object.fromEntries(flags), switches } };
+}
+
+/** Counts characters as JSON Schema's `maxLength` does, so the schema and this reader take the same texts. */
+function isText(text: string, pattern: RegExp): boolean {
+  return pattern.test(text) && [...text].length <= ACT_TEXT_MAX;
 }
 
 function readActedOn(value: unknown): readonly ActedOn[] | undefined {

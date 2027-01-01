@@ -7,6 +7,7 @@
 export {
   actAnswer,
   ACT_REFUSALS,
+  ACTOR_FLAGS,
   readAct,
   type Act,
   type ActAnswer,

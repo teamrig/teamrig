@@ -368,17 +368,21 @@ their shapes and ships with the plugin; `src/interface/` builds and reads them.
 An `act` is held tighter than the rest, since it changes something:
 
 - **It runs at most once.** `id` is random and made by the sender; a repeat is answered with the first result. `at`
-  says when the act was made, so one older than the ids the core keeps is refused, never run again.
+  says when the act was made, so one older than the ids the core keeps is refused, never run again, and so is one
+  ahead of the core's clock. An act started once whose result was lost, as by a restart, is answered `unknown`.
 - **It names what it acts on.** `on` lists each task or meeting at the revision the sender saw. That is the thing's own
   revision, not its document's, which moves with every write of the register. The core refuses the act when one of
   them moved since, and answers with what moved. A task's revision covers its waits, so a late answer never clears a
   newer question.
-- **It names no actor.** Who acts comes from the channel, so an unknown field is refused, and so are the `session`,
-  `host` and `host-event` flags.
-- **It is never a command line.** The command is its words alone, and there is no place for the words after `--`.
+- **It names no actor.** Who acts, and in which team, comes from the channel, so an unknown field is refused, and so
+  are the `session`, `team`, `host` and `host-event` flags.
+- **It is never a command line.** The command is its words alone, and there is no place for the words after `--`. A
+  positional starts with no dash and a flag's value with no two, so neither can be read as a flag.
+- **Its texts are bounded.** Each has up to 16384 characters, and no control characters but tabs and line ends.
 
 A refusal by the command's own rules comes back as the command's result, with its exit code. `refused` means nothing
-ran: the act could not be read, its command is not allowed, its id was used for another act, or it is too old.
+ran: the act could not be read, its command is not allowed, its id was used for another act, it is too old or ahead of
+the core's clock, or the core has no room to keep its id.
 
 ## Versions and notice
 
