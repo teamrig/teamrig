@@ -1,5 +1,5 @@
 import { SecretScanner } from '../core/secrets.ts';
-import type { IssueDraft, LabelPost, LabelSpec } from '../issues/host.ts';
+import type { DiscussionDraft, IssueDraft, LabelPost, LabelSpec } from '../issues/host.ts';
 import { insideWordsOf } from '../issues/voice.ts';
 import { postGate, type PostGate, type PostKind } from '../outside-text/post-gate.ts';
 import type { PostText } from '../outside-text/post-text.ts';
@@ -38,6 +38,14 @@ export type WrittenDraft = Omit<IssueDraft, 'title' | 'body'> & { readonly title
 export function draftOf({ title, body, ...rest }: WrittenDraft): IssueDraft {
   const post = (text: string): PostText => postOf(text, text.trim() === '' ? 'label-description' : 'issue');
   return { ...rest, title: post(title), body: post(body) };
+}
+
+/** A discussion to open as a spec writes it, its title and body plain. */
+export type WrittenDiscussion = Omit<DiscussionDraft, 'title' | 'body'> & { readonly title: string; readonly body: string };
+
+/** `written` as a host is handed it to open. */
+export function discussionDraftOf({ title, body, ...rest }: WrittenDiscussion): DiscussionDraft {
+  return { ...rest, title: postOf(title), body: postOf(body) };
 }
 
 /** `spec` as a host is handed it to make. */

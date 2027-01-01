@@ -5,7 +5,7 @@ import { secretScanner } from '../../../testing/adapter-deps.ts';
 import { FakeCredentials, TEST_OWNERS } from '../../../testing/fake-credentials.ts';
 import { commentNode, FakeGh, ghCommit, ghIssue, ghPull, ghPullStand, labeledEvent, restComment, sentBody, sentOf, STAND_HEAD } from '../../../testing/fake-gh.ts';
 import { assertSameHeld } from '../../../testing/held-texts.ts';
-import { draftOf, labelPostOf, postOf } from '../../../testing/open-post-gate.ts';
+import { discussionDraftOf, draftOf, labelPostOf, postOf } from '../../../testing/open-post-gate.ts';
 import {
   assigneeReadArgs,
   COMMENTS_PAGE,
@@ -666,13 +666,14 @@ describe('GitHubIssueHost', () => {
   });
 
   it("opens a discussion through its category read and the one allowlisted mutation, stamped, with the owner's token, and says a refused one in plain words (T7756)", async () => {
-    const draft = { repo: 'acme/web', category: 'ideas', title: 'A dark theme', body: 'What would it change?' };
+    const written = { repo: 'acme/web', category: 'ideas', title: 'A dark theme', body: 'What would it change?' };
+    const draft = discussionDraftOf(written);
     const gh = new FakeGh().hasDiscussions('acme/web', ['Q&A', 'Ideas']);
     const host = hostWith(gh, new FakeCredentials().saves('teamrig-gh-acme', 'acme-issues-token'));
     assert.deepEqual(await host.discussions.openDiscussion(draft), { kind: 'opened', number: 1, url: 'https://github.com/acme/web/discussions/1' });
     assert.deepEqual(gh.ran.map(sentOf), [
       { args: discussionCategoriesArgs('acme', 'web') },
-      discussionCreateCall({ repo: 'R_acme_web', category: 'DIC_kw2', title: draft.title, body: withStampFooter(draft.body) }),
+      discussionCreateCall({ repo: 'R_acme_web', category: 'DIC_kw2', title: written.title, body: withStampFooter(written.body) }),
     ]);
     assert.ok(gh.ran.every((request) => isAllowedGhCall(request)));
     assert.deepEqual(gh.ran.map((request) => request.env['GH_TOKEN']), ['acme-issues-token', 'acme-issues-token']);

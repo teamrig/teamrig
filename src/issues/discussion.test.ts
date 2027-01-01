@@ -1,17 +1,18 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeIssueHost } from '../testing/fake-issue-host.ts';
+import { discussionDraftOf, type WrittenDiscussion } from '../testing/open-post-gate.ts';
 import { trackerOnly } from '../testing/split-hosts.ts';
 import { openDiscussion } from './discussion.ts';
-import type { DiscussionDraft, HostDiscussion } from './host.ts';
+import type { HostDiscussion } from './host.ts';
 
-const DRAFT: DiscussionDraft = { repo: 'acme/web', category: 'Ideas', title: 'A dark theme', body: 'What would it change for you?' };
+const DRAFT: WrittenDiscussion = { repo: 'acme/web', category: 'Ideas', title: 'A dark theme', body: 'What would it change for you?' };
 const ACCESS = 'ACCESS acme: writes as the test';
 
 /** The lines an open said and how it ended. */
-async function said(host: FakeIssueHost, draft: DiscussionDraft = DRAFT): Promise<{ lines: string[]; end: HostDiscussion }> {
+async function said(host: FakeIssueHost, draft: WrittenDiscussion = DRAFT): Promise<{ lines: string[]; end: HostDiscussion }> {
   const lines: string[] = [];
-  const end = await openDiscussion(trackerOnly(host), draft, (line) => {
+  const end = await openDiscussion(trackerOnly(host), discussionDraftOf(draft), (line) => {
     lines.push(line);
   });
   return { lines, end };

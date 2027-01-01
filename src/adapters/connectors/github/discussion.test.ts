@@ -1,12 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { DiscussionDraft } from '../../../plugin-api/index.ts';
+import { discussionDraftOf, type WrittenDiscussion } from '../../../testing/open-post-gate.ts';
 import { openDiscussionThrough, openedDiscussionIn, repoDiscussionsIn, type DiscussionCalls } from './discussion.ts';
 import { discussionCreateCall, type GhCall } from './gh.ts';
 import { discussionCategoriesArgs } from './queries.ts';
 import type { TransferRead, TransferWrite } from './transfer.ts';
 
-const DRAFT: DiscussionDraft = { repo: 'acme/web', category: 'Ideas', title: 'A dark theme', body: 'What would it change?' };
+const WRITTEN: WrittenDiscussion = { repo: 'acme/web', category: 'Ideas', title: 'A dark theme', body: 'What would it change?' };
+const DRAFT = discussionDraftOf(WRITTEN);
+const STAMP = '(stamped)';
 const PAGE = 'https://github.com/acme/web/discussions/12';
 const IDEAS = { id: 'DIC_kwIdeas', name: 'Ideas' };
 const SHOW = { id: 'DIC_kwShow', name: 'Show and tell' };
@@ -42,20 +44,24 @@ class FakeCalls implements DiscussionCalls {
     this.writes.push({ repo, call });
     return Promise.resolve(this.written);
   }
+
+  stamped(body: string): string {
+    return `${body} ${STAMP}`;
+  }
 }
 
 describe('openDiscussionThrough (T7756)', () => {
-  it('reads the categories, then opens the discussion in the one named', async () => {
+  it('reads the categories, then opens the discussion in the one named, its body stamped', async () => {
     const calls = new FakeCalls();
     assert.deepEqual(await openDiscussionThrough(calls, DRAFT), { kind: 'opened', number: 12, url: PAGE });
     assert.deepEqual(calls.reads, [{ repo: 'acme/web', args: discussionCategoriesArgs('acme', 'web') }]);
-    assert.deepEqual(calls.writes, [{ repo: 'acme/web', call: discussionCreateCall({ repo: 'R_web', category: IDEAS.id, title: DRAFT.title, body: DRAFT.body }) }]);
+    assert.deepEqual(calls.writes, [{ repo: 'acme/web', call: discussionCreateCall({ repo: 'R_web', category: IDEAS.id, title: WRITTEN.title, body: `${WRITTEN.body} ${STAMP}` }) }]);
   });
 
   it('finds a category by its name in any case', async () => {
     const calls = new FakeCalls();
     assert.equal((await openDiscussionThrough(calls, { ...DRAFT, category: 'show AND Tell' })).kind, 'opened');
-    assert.deepEqual(calls.writes.map(({ call }) => call), [discussionCreateCall({ repo: 'R_web', category: SHOW.id, title: DRAFT.title, body: DRAFT.body })]);
+    assert.deepEqual(calls.writes.map(({ call }) => call), [discussionCreateCall({ repo: 'R_web', category: SHOW.id, title: WRITTEN.title, body: `${WRITTEN.body} ${STAMP}` })]);
   });
 
   it('refuses before any write: no such category, none at all, discussions off, no such repository, an answer off its shape', async () => {

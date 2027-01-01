@@ -8,7 +8,7 @@ import type { HostPost, HostPosts } from '../issues/post.ts';
 import type { HostPull } from '../issues/pull.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
 import type { PullMark, ThreadRead } from '../issues/thread-read.ts';
-import type { WrittenDraft } from './open-post-gate.ts';
+import type { WrittenDiscussion, WrittenDraft } from './open-post-gate.ts';
 
 /** The login a fake host's access, and FakeGh's token, belong to until a test says otherwise: the account the sync runs as. */
 export const FAKE_VIEWER = 'sync-bot';
@@ -45,6 +45,11 @@ export function writtenDraft(draft: IssueDraft): WrittenDraft {
   return { ...draft, title: openPostText(draft.title), body: openPostText(draft.body) };
 }
 
+/** `draft` with its title and body as text, as `writtenDraft` gives an issue's. */
+export function writtenDiscussion(draft: DiscussionDraft): WrittenDiscussion {
+  return { ...draft, title: openPostText(draft.title), body: openPostText(draft.body) };
+}
+
 /** One write a FakeIssueHost took. */
 export type HostCall =
   | { readonly kind: 'open'; readonly draft: WrittenDraft }
@@ -53,7 +58,7 @@ export type HostCall =
   | { readonly kind: 'close'; readonly target: IssueTarget; readonly reason?: CloseReason; readonly duplicateId?: number }
   | { readonly kind: 'reopen'; readonly target: IssueTarget }
   | { readonly kind: 'transfer'; readonly target: IssueTarget; readonly toRepo: string }
-  | { readonly kind: 'discussion'; readonly draft: DiscussionDraft }
+  | { readonly kind: 'discussion'; readonly draft: WrittenDiscussion }
   | { readonly kind: 'label-add'; readonly target: IssueTarget; readonly labels: readonly string[] }
   | { readonly kind: 'label-remove'; readonly target: IssueTarget; readonly label: string }
   | { readonly kind: 'label-create'; readonly repo: string; readonly label: LabelSpec }
@@ -259,7 +264,7 @@ export class FakeIssueHost implements IssueHost {
   /** A discussion, recorded and opened as number 1, unless a test made it end otherwise (failsDiscussion) or took it away (withoutDiscussions). */
   discussions?: Discussions = {
     openDiscussion: (draft: DiscussionDraft): Promise<HostDiscussion> => {
-      this.calls.push({ kind: 'discussion', draft });
+      this.calls.push({ kind: 'discussion', draft: writtenDiscussion(draft) });
       return Promise.resolve(this.discussionEnd ?? { kind: 'opened', number: 1, url: `https://host.example/${draft.repo}/discussions/1` });
     },
   };

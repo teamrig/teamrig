@@ -1,12 +1,14 @@
-import { isRecord, plainLine, type DiscussionDraft, type HostDiscussion, type JsonRecord } from '../../../plugin-api/index.ts';
+import { isRecord, openPostText, plainLine, type DiscussionDraft, type HostDiscussion, type JsonRecord } from '../../../plugin-api/index.ts';
 import { CATEGORY_NODE_ID, discussionCreateCall, REPO_NODE_ID, type GhCall } from './gh.ts';
 import { discussionCategoriesArgs } from './queries.ts';
 import type { TransferRead, TransferWrite } from './transfer.ts';
 
-/** The GitHub host's read and write a discussion's opening runs through, each with the access its repository is reached with. */
+/** What a discussion's opening runs through: the GitHub host's read and write, each with the access its repository is reached with, and its stamp. */
 export interface DiscussionCalls {
   read(repo: string, args: readonly string[], what: string): Promise<TransferRead>;
   write(repo: string, call: GhCall): Promise<TransferWrite>;
+  /** `body` with the stamp every post of the team ends in. */
+  stamped(body: string): string;
 }
 
 /** One category of a repository's discussions: its node id and the name its people see. */
@@ -100,7 +102,7 @@ export async function openDiscussionThrough(calls: DiscussionCalls, draft: Discu
     const names = forum.categories.map((each) => each.name).join(', ');
     return { kind: 'refused', reason: plainLine(`${repo} has no discussion category ${JSON.stringify(category)}: it has ${names === '' ? 'none' : names}`) };
   }
-  const written = await calls.write(repo, discussionCreateCall({ repo: forum.id, category: found.id, title, body }));
+  const written = await calls.write(repo, discussionCreateCall({ repo: forum.id, category: found.id, title: openPostText(title), body: calls.stamped(openPostText(body)) }));
   if (written.kind === 'failed') {
     return written;
   }
