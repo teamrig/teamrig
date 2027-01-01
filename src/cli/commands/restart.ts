@@ -20,6 +20,7 @@ import { WakeAsks } from '../../wake/asks.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { fileRoutesOf, hostProgramsOf, leadLaunchOf, sessionProcessCheckOf, transcriptsOf } from '../host.ts';
 import { openKit, reloadTeamConfig, requireConfig, rosterOf, teamZone, type Kit } from '../kit.ts';
+import { cpuHoldOf } from '../headroom.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
 import { hiddenVariablesOf } from '../secret-env.ts';
@@ -132,6 +133,8 @@ export async function restart(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
       asks: new ClearAsks(runtime.files, clearAskDir(kit.paths.kitHome)),
       restore: new RestoreRegistry(runtime.files, restoreSessionsDir(kit.paths.kitHome)),
       isSessionProcess: sessionProcessCheckOf(runtime),
+      // The lead decides which sessions run, so its tab never waits for room, as in `open`.
+      tabHold: async () => (id === roster.holderOf('lead') ? undefined : cpuHoldOf(runtime, kit.paths, config)),
       openTab: async () => {
         // A restart is never typed by a person: its tab keeps the focus where the owner left it (T2510).
         const tab: SessionTab = { team, id, name, project, prompt: refreshPrompt(team, id, store.handoverPath(id)), terminal: terminalOf(config, id), teamWindow: config.open.teamWindow, focus: 'keep' };

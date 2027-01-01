@@ -133,6 +133,10 @@ class World {
   /** When each new tab opened, in ms. */
   readonly opened: number[] = [];
   opening: TabOpening = { kind: 'opened' };
+  /** Why each next look finds no CPU room for a new tab, first look first; then there is room. */
+  tabHolds: string[] = [];
+  /** How often the restart asked for room for a new tab. */
+  tabLooks = 0;
   /** Writes a transcript line during every wait, as a session at work. */
   busy = false;
   /** The effort level the team config starts the session on; undefined: it sets none. */
@@ -172,6 +176,10 @@ class World {
       },
       platform: options.platform ?? 'win32',
       hostPrograms: ['claude'],
+      tabHold: async () => {
+        this.tabLooks += 1;
+        return this.tabHolds.shift();
+      },
       openTab: async () => {
         this.opened.push(this.clock.now());
         return this.opening;
@@ -761,6 +769,29 @@ describe("runRestart when the session runs at another effort level than its conf
     const { world, asks } = await worldOf('xhigh', 'medium', { supervised: false });
     assert.deepEqual(await runRestart({ ...world.deps, asks }, PLAN), { kind: 'restarted', where: 'new tab', endCommand: { kind: 'done' } });
     assert.equal(world.opened.length, 1);
+  });
+
+  it('opens no new tab and ends nothing while the host is full, then goes on once it has room (T8427)', async () => {
+    const { world, asks } = await worldOf('xhigh', 'medium', { supervised: false });
+    world.tabHolds = ['host CPU 100% busy', 'host CPU 100% busy'];
+    const started = world.clock.now();
+    assert.deepEqual(await runRestart({ ...world.deps, asks }, PLAN), { kind: 'restarted', where: 'new tab', endCommand: { kind: 'done' } });
+    assert.deepEqual([world.tabLooks, asks.modes, world.opened.length], [3, ['end'], 1], 'its tab is asked to end only once there is room');
+    assert.ok((world.opened[0] ?? 0) - started >= 3 * DELAY_MS, 'each look follows a whole quiet window');
+  });
+
+  it('gives up at the hour when the host stays full, keeping the session and naming the host (T8427)', async () => {
+    const { world, asks } = await worldOf('xhigh', 'medium', { supervised: false });
+    world.tabHolds = Array<string>(1000).fill('host CPU 100% busy');
+    assert.deepEqual(await runRestart({ ...world.deps, asks }, PLAN), { kind: 'failed', why: 'it stayed busy for 60 minutes (host CPU 100% busy)' });
+    assert.deepEqual([asks.modes, world.opened, world.processes.ends], [[], [], []]);
+  });
+
+  it('asks for no room when launch starts the session again in its own tab (T8427)', async () => {
+    const { world, asks } = await worldOf('xhigh', 'medium');
+    world.tabHolds = ['host CPU 100% busy'];
+    assert.equal((await runRestart({ ...world.deps, asks }, PLAN)).kind, 'restarted');
+    assert.equal(world.tabLooks, 0);
   });
 
   it('asks for a /clear when the levels match, or either is unknown', async () => {
