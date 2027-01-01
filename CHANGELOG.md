@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.619.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.618.0...teamrig-v0.619.0) (2027-01-01)
+
+
+### Features
+
+* **cleanup:** cleanup runaway ends only what is in the caller's scope (T7645) ([18ecf97](https://github.com/teamrig/teamrig/commit/18ecf97efdebd0606d84379274ba6577e2c6bd40))
+* **cli:** check flags each runaway process on this host to the lead as RUNAWAY (T7645) ([a1e4f4a](https://github.com/teamrig/teamrig/commit/a1e4f4a86cbb08dddd1adb5995075328d76012ba))
+* **cli:** read this host's runaways beside every team's running steps (T7645) ([907b1bc](https://github.com/teamrig/teamrig/commit/907b1bcbcb651922f3cb1477805244b1dd4a1b4d))
+* **cli:** teamrig cleanup runaway lists this host's runaways and ends them with --yes (T7645) ([e8d9555](https://github.com/teamrig/teamrig/commit/e8d9555ddcad78ae50bdf8bd1e2900a005ff9abe))
+* **config:** register.check.runawayCpuMinutes, the CPU time past which a process may be a runaway (T7645) ([d721341](https://github.com/teamrig/teamrig/commit/d7213419697cfc67bb7c55df44ff00b6a65f69fa))
+* **open:** a census of runaway processes, by CPU time and where they hang (T7645) ([bcc00ca](https://github.com/teamrig/teamrig/commit/bcc00ca2aeb70786a2571e4c62ff77abb1e3e03d))
+* **open:** the ps listing reads each process's age (T7645) ([f027e2f](https://github.com/teamrig/teamrig/commit/f027e2fad7b6e2ed41f21233e81c1886a3040e83))
+* **open:** the ps listing reads each process's CPU time (T7645) ([013ae10](https://github.com/teamrig/teamrig/commit/013ae1087972d964c6e2b6d43928100eacb177bd))
+* **open:** the Windows process listing reads each process's CPU time (T7645) ([d05a9d4](https://github.com/teamrig/teamrig/commit/d05a9d4b889b3fec2adc92a96f180360a614f543))
+
+
+### Bug Fixes
+
+* **ship:** a landed merge reads only its own task's branches on origin (T8156) ([360d32a](https://github.com/teamrig/teamrig/commit/360d32a1b3243d307b358973996d930c86159c2d))
+
+
+### Performance Improvements
+
+* **cli:** the idle pass lists the host's processes once per kind of list ([bbab819](https://github.com/teamrig/teamrig/commit/bbab819c275ac67bcb434b4eceb389271ea88b44))
+* **queue:** a look that cannot take a turn may use a shared ticket read (T7997) ([7ce98a5](https://github.com/teamrig/teamrig/commit/7ce98a5fc1ae2ea51d4d284c89de35603475a508))
+* **queue:** a reader of the line's tickets that many steps can share (T7997) ([0cecec6](https://github.com/teamrig/teamrig/commit/0cecec632dd2e217c2c1b069f88c12e3970beadf))
+* **queue:** the steps waiting in one dispatcher share their ticket reads (T7997) ([a874107](https://github.com/teamrig/teamrig/commit/a874107f76a971156d79cc8704a7e7d30ece20ad))
+
 ## [0.618.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.617.3...teamrig-v0.618.0) (2027-01-01)
 
 
