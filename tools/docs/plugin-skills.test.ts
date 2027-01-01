@@ -230,6 +230,26 @@ describe('the regression-check skill', () => {
   });
 });
 
+describe('the ship-change skill', () => {
+  const skill = read(`${SKILLS}/ship-change/SKILL.md`);
+  const start = skill.indexOf('## First, the issue it answers');
+  const branch = skill.indexOf('## 1. A branch of its own');
+  const section = skill.slice(start, branch).replace(/\s+/g, ' ');
+
+  it('reads the issue for a taker and claims it before the branch', () => {
+    assert.ok(start !== -1 && start < branch, 'the issue comes before the branch');
+    for (const rule of ['`teamrig issue show <owner/name#n> --comments`', 'search the open change requests for it', 'Taken by someone else: talk, do not build.', 'A design issue is nobody\'s to take until it is agreed']) {
+      assert.ok(section.includes(rule), rule);
+    }
+  });
+
+  it("claims in the tracker's own fields with one comment at most, drafts early only where allowed, and lets go when stopped", () => {
+    for (const rule of ["in the tracker's own fields first", "--status 'in progress' --assign <login>`", 'One claim comment at most', "where the repository's rules allow one before its review", 'When you stop, let the issue go the same day']) {
+      assert.ok(section.includes(rule), rule);
+    }
+  });
+});
+
 describe('the write-issue skill', () => {
   const skill = read(`${SKILLS}/write-issue/SKILL.md`);
 
