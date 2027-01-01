@@ -140,12 +140,16 @@ export async function idleCompactionOf(runtime: CliRuntime, event: HookEvent): P
  * the host's own title off, sets the tab's title to a circle for what the session is doing (tabs/status.ts)
  * before its topic. Outside a team, with either off, for input that is not a hook payload or on any error, it
  * prints nothing. Either way it records a team session's tab in its tab file (hook-tab-need.ts), after a
- * compaction's start has read that file for what the tab showed (`idleCompactionOf`).
+ * compaction's start has read that file for what the tab showed (`idleCompactionOf`). Its start and its end each
+ * leave the next run other files to read, so a run that may not act once (`CliRuntime.mayActOnce`) does neither.
  */
 export async function tabStatus(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
   const { event } = await readHookInput(runtime);
   if (event === undefined) {
+    return EXIT.ok;
+  }
+  if ((event.name === 'compact-start' || event.name === 'compact-end') && !runtime.mayActOnce()) {
     return EXIT.ok;
   }
   const idle = await idleCompactionOf(runtime, event).catch((): NotedTab | undefined => undefined);
