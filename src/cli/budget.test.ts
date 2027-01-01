@@ -279,14 +279,18 @@ describe('teamrig budget', () => {
   });
 
   it("splits with no team recorded in another host's folder when its own host tells none of its folders", async () => {
-    const { kit, run } = await world({ ...TEAM, budget: { weeklyLimitW: 1_000_000_000, account: 'work' } });
-    await kit.files.write(teamConfigOf('web'), formatConfig({ configVersion: 1, sessions: ['lead', 'front', 'back'], roles: { lead: 'lead' } }));
+    const onSuchHost = async (): Promise<World> => {
+      const made = await world({ ...TEAM, budget: { weeklyLimitW: 1_000_000_000, account: 'work' } }, false);
+      await made.kit.files.write(teamConfigOf('web'), formatConfig({ configVersion: 1, sessions: ['lead', 'front', 'back'], roles: { lead: 'lead' } }));
+      ok(await made.run(['statusline'], { host: NO_PATHS_HOST, stdin: weekOnlyStatus(APP) }));
+      return made;
+    };
+    const { kit, run } = await onSuchHost();
     await recordConfigDir(kit.files, join(teamHomeOf('web'), 'state', 'usage', 'claude-config-dir.json'), join(USER_HOME, '.claude'));
     // Such a host names no transcripts folder either, so the team measures no session of its own (never Claude Code's
     // folder): only the account's share moves.
     assert.deepEqual(ok(await run(['budget'], { host: NO_PATHS_HOST })).slice(3, 4), ['  the team  0.0%   12.4%  0      0']);
-    const unrecorded = await world({ ...TEAM, budget: { weeklyLimitW: 1_000_000_000, account: 'work' } });
-    await unrecorded.kit.files.write(teamConfigOf('web'), formatConfig({ configVersion: 1, sessions: ['lead', 'front', 'back'], roles: { lead: 'lead' } }));
+    const unrecorded = await onSuchHost();
     assert.deepEqual(ok(await unrecorded.run(['budget'], { host: NO_PATHS_HOST })).slice(3, 4), ['  the team  0.0%    6.2%  0      0'], 'a team with no folder recorded is on its login');
   });
 
