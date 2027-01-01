@@ -1274,6 +1274,16 @@ describe('teamrig queue on a full host (T8427)', () => {
     assert.deepEqual(await kit.files.list(`${LOCK}.away`), [], 'it leaves no record behind');
   });
 
+  it("refuses a parked light step whose line a session's Bash guard refuses once the CPU let it go, though it passed before", async () => {
+    const { kit, steps } = harness();
+    const guard = (): Promise<void> => kit.files.write(CONFIG_PATH, JSON.stringify({ ...TEAM, pushGuard: { protectedBranches: ['main', 'feat'] } }));
+    const argv = ['queue', '--detached-run', DETACHED_ID, '--session', 'alpha', '--what', 'push feat', '--light', '--', 'git', 'push', '--force', 'origin', 'feat'];
+    const result = await kit.run(argv, { steps, cpu: new FullForAMinute(kit, guard) });
+    assert.match(result.stdout.join('\n'), /waiting to start: host CPU 100% busy/);
+    assert.match(result.stdout.at(-1) ?? '', /^REFUSED a teamrig guard refused its line: /);
+    assert.deepEqual([result.code, steps.ran], [EXIT.refused, []]);
+  });
+
   it('holds no command that brings a busy host down: withdraw, a freeze, an approval, an inbox line, a register change', async () => {
     const kit = new CliHarness(TEAM);
     const cpu = new FakeCpuCounters(kit.clock, 100);
