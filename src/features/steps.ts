@@ -65,6 +65,16 @@ export const STEPS = {
     doc: 'How a fix the reporter offers inside a private security report reaches the repository through its usual checks.',
     fallback: 'Once the report is confirmed, rate its severity. Low or medium: ask the reporter to open the fix as a normal change request on the repository on a day you name, worded as a hardening, so it runs every check and review, then merge and release it that same day. High or critical: keep the fix off the public repository until the release, in a private repository made for that report alone with its automation off (or a maintainer\'s own branch), reviewed and run through your local gate there, and land it with the release. Never land it from inside the private report.',
   },
+  'codehost.line-link': {
+    side: 'connector',
+    doc: 'How to link one line or range of a file at a fixed commit, and comment beside a line of a change request.',
+    fallback: "Link the line by the code host's own link to a file at a full commit id, never at a branch name, which moves; where it has none, write the path, line and full commit id.",
+  },
+  'codehost.change-checks': {
+    side: 'connector',
+    doc: "Where the code host shows a change request's check runs and its code scanner's alerts, each with its own link.",
+    fallback: "Read every check run and every scanner alert the code host shows on the change request, each by its own link; a read the host refuses is a finding to report, never a sign of no alerts.",
+  },
 } as const satisfies Readonly<Record<string, Step>>;
 
 export type StepId = keyof typeof STEPS;
