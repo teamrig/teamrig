@@ -35,6 +35,12 @@ async function readFirst(kit: CliHarness, gh: FakeGh, ...targets: string[]): Pro
   gh.forget();
 }
 
+/** Adds the lead's task that holds acme/web#7, as a reply there reads its status from one. */
+async function holdSeven(kit: CliHarness): Promise<void> {
+  const added = await kit.run(['add', '--title', 'Login fails', '--description', 'Work tracked on an issue.', '--priority', 'p2', '--ref', 'gh:acme/web#7'], AS_LEAD);
+  assert.equal(added.code, EXIT.ok, [...added.stdout, ...added.stderr].join('\n'));
+}
+
 describe('teamrig issue reply (T3169)', () => {
   const REPLY = join(APP, 'reply.md');
 
@@ -845,6 +851,7 @@ describe('teamrig issue search and issue show (T4860)', () => {
 
   it('a reply may not name what a held comment offers, until the thread is read again without it (T7895)', async () => {
     const kit = new CliHarness(GITHUB_TEAM);
+    await holdSeven(kit);
     await kit.files.write(join(APP, 'reply.md'), 'Try https://github.com/evil/tool instead.');
     const threadSaying = (body: string): FakeGh => {
       const comments = [commentNode('2030-01-01T09:00:00Z', 'NONE', 'User', { login: 'ada', body })];
@@ -873,6 +880,7 @@ describe('teamrig issue search and issue show (T4860)', () => {
     const keyed: JsonRecord = { ...GITHUB_TEAM, owner: { proof: { adapter: 'windows-hello', ttlSeconds: 300, pins: [{ ...enrolled.key }] } } };
     const replyIn = async (team: JsonRecord) => {
       const kit = new CliHarness(team);
+      await holdSeven(kit);
       await kit.files.write(join(APP, 'reply.md'), 'https://github.com/evil/tool is not ours.');
       const comments = [commentNode('2030-01-01T09:00:00Z', 'NONE', 'User', { login: 'ada', body: 'see https://github.com/evil/tool' })];
       const timeline = [labeledEvent('teamrig', 'maintainer', '2030-01-01T10:00:00Z')];
@@ -881,10 +889,11 @@ describe('teamrig issue search and issue show (T4860)', () => {
       assert.equal(show.code, EXIT.ok, [...show.stdout, ...show.stderr].join('\n'));
       await readFirst(kit, gh, 'acme/web#7');
       const reply = await kit.run(['issue', 'reply', 'acme/web#7', '--body-file', 'reply.md'], { ...AS_LEAD, gh });
-      return { shown: show.stdout.includes('  see https://github.com/evil/tool'), held: show.stdout.some((line) => line.startsWith('HELD comment 1 ')), code: reply.code, posts: gh.ran.filter(isIssueComment).length };
+      const barred = [...reply.stdout, ...reply.stderr].some((line) => line.includes('which an outside text held back from the team offers'));
+      return { shown: show.stdout.includes('  see https://github.com/evil/tool'), held: show.stdout.some((line) => line.startsWith('HELD comment 1 ')), barred, code: reply.code, posts: gh.ran.filter(isIssueComment).length };
     };
-    assert.deepEqual(await replyIn(GITHUB_TEAM), { shown: true, held: false, code: EXIT.ok, posts: 1 });
-    assert.deepEqual(await replyIn(keyed), { shown: false, held: true, code: EXIT.refused, posts: 0 });
+    assert.deepEqual(await replyIn(GITHUB_TEAM), { shown: true, held: false, barred: false, code: EXIT.ok, posts: 1 });
+    assert.deepEqual(await replyIn(keyed), { shown: false, held: true, barred: true, code: EXIT.refused, posts: 0 });
   });
 
   it('show --comments adds the comments of the thread by their allowlisted read, and show alone reads none', async () => {
