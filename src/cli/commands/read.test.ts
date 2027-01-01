@@ -9,7 +9,7 @@ import { HiringLog } from '../../hiring/log.ts';
 import { inboxLineOf } from '../../inbox/inbox.ts';
 import { lineHash } from '../../inbox/line-hash.ts';
 import { formatTeamWeek, TEAM_WEEK_IN_STATE } from '../../budget/team-week-summary.ts';
-import { RETAIN_DAYS } from '../../register/compaction.ts';
+import { EVENT_WINDOW_DAYS, RETAIN_DAYS } from '../../register/compaction.ts';
 import { textHash } from '../../register/description-cut.ts';
 import { EVENT_VERSION } from '../../register/events.ts';
 import { layoutPaths } from '../../register/layout.ts';
@@ -238,10 +238,14 @@ describe('teamrig read tasks: the hash of a description left out (T8426)', () =>
   const TEXT_KEY_PATH = join(KIT, 'serve-text.key');
   const KEYED = /^[0-9a-f]{16}$/;
 
-  /** A kit whose one task's description, "what and why", a rotation left out of the snapshot. */
+  /**
+   * A kit whose one task's description, "what and why", a rotation left out of the snapshot: run once the event that
+   * wrote it is older than the window a snapshot keeps, as an event inside the window keeps the text whole.
+   */
   async function cutKit(key?: string): Promise<CliHarness> {
     const kit = new CliHarness();
     await add(kit, 'Ship the gate', 'alpha');
+    kit.clock.advance((EVENT_WINDOW_DAYS + 1) * 24 * HOUR_MS);
     await rotateRegister(kit.files, EVENTS_PATH, { now: new Date(kit.clock.now()) });
     if (key !== undefined) {
       await kit.files.write(TEXT_KEY_PATH, textKeyFileText(key));
