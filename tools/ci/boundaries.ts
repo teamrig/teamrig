@@ -107,6 +107,7 @@ const SEND_WAYS: readonly SendWay[] = [
   {
     word: /(?:\bfrom|\bimport\s*\(?)\s*['"](?:(?:node:)?(?:https?|http2|net|tls|dgram)|undici)['"]/,
     users: [
+      'src/core/node-callback-listener.ts', // Listens on the loopback address alone, and answers with fixed pages.
       'src/serve/hook-client-node.ts', // The loopback address alone.
       'src/serve/node-listener.ts', // Listens on the loopback address alone.
     ],
