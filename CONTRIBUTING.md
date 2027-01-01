@@ -484,6 +484,12 @@ words, so a reader skimming the list knows it without reading on.
 - **Labels** are listed in `.github/labels.json`. The form sets the type. Maintainers and the GitHub watcher set
   the priority (`p1` to `p3`), the area (`area:cli`, `area:hooks`, ...) and the state (`needs-format`,
   `duplicate`, `teamrig`), which need triage rights.
+- **Before you start on one**, read its comments and the open pull requests for it. One with an assignee, a comment
+  taking it or an open pull request is taken: talk there, and do not build a second fix. A free one you take with a
+  `/take` comment ([Take an issue](docs/issues-and-pull-requests.md#take-an-issue)); then open your pull request early,
+  as a draft, so others see the work. A maintainer's session follows the plugin's
+  [ship-change skill](plugins/teamrig/skills/ship-change/SKILL.md#first-the-issue-it-answers), and opens no draft, as
+  `ship.ts pr` opens a pull request only on an approval.
 - **Security problems** go through a private advisory, never a public issue: the issue chooser links it, and
   [SECURITY.md](SECURITY.md) says what to send.
 - `tools/ci/github-format.ts` lists each form's sections and the pull request template's, and

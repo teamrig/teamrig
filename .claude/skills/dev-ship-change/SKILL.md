@@ -5,9 +5,10 @@ description: Land a finished teamrig change through small signed commits with Co
 
 # Ship a change
 
-The steps every repository shares (a branch per change, the description, one merge flow, a rebase back to the same
-branch) are the plugin's [ship-change skill](../../../plugins/teamrig/skills/ship-change/SKILL.md); these are teamrig's
-own on top of it.
+The steps every repository shares (the issue read for a taker and claimed first, a branch per change, the
+description, one merge flow, a rebase back to the same branch) are the plugin's
+[ship-change skill](../../../plugins/teamrig/skills/ship-change/SKILL.md); these are teamrig's own on top of it. Its
+early draft does not apply here: `ship.ts pr` opens one only on an approval.
 
 1. Before you build, settle the change's reach (CONTRIBUTING.md, Where a change lives): `plugin` by default, so a
    team's value is a config key with a default and a how-to is a plugin skill; `contributors` for what every sender

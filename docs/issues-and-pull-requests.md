@@ -62,6 +62,10 @@ An issue labelled `status:open` is free to take. Say so in a comment starting `/
 you seven days to link a pull request to it ([Claims](github-sync.md#claims-a-contributor-takes-an-issue-by-a-comment)).
 `good first issue` marks one whose body alone is enough to finish it.
 
+Look first whether someone has it: an assignee, a comment taking it or an open pull request for it. Then talk on that
+thread rather than building a second fix. Once it is yours, open your pull request early as a draft, so others see the
+work, and say so on the issue if you stop.
+
 ## Send a pull request
 
 - **From a fork**, a branch off its `main`, against this repository's `main`.
