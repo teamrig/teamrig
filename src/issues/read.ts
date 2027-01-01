@@ -213,18 +213,18 @@ async function showComments(tracker: Tracker, reads: CommentReads, target: Issue
  * What the screen is told of a text. No template of the repository is read, so a comment one of them leaves in a report
  * is flagged with any other: a checkout may hold an outsider's branch, whose templates would vouch for its own words.
  */
-function contextOf(author: ScreenContext['author'], reading: Pick<ScreenReading, 'ownComments' | 'known'>): ScreenContext {
+export function contextOf(author: ScreenContext['author'], reading: Pick<ScreenReading, 'ownComments' | 'known'>): ScreenContext {
   return { author, ownComments: reading.ownComments, known: reading.known };
 }
 
 /** Where a comment comes from: its time and who wrote and last changed it, as its line says them, and what the screen is told. */
-interface CommentSource {
+export interface CommentSource {
   readonly head: string;
   readonly context: ScreenContext;
 }
 
 /** A comment that another person changed since is read as the team's own only when both are of the team. */
-function commentSource(tracker: Tracker, comment: ThreadComment, reading: Pick<ScreenReading, 'team' | 'ownComments' | 'known'>): CommentSource {
+export function commentSource(tracker: Tracker, comment: ThreadComment, reading: Pick<ScreenReading, 'team' | 'ownComments' | 'known'>): CommentSource {
   const author = tieOf(tracker, comment, reading.team);
   const editor = comment.editor === undefined ? author : tieOf(tracker, comment.editor, reading.team);
   const changed = comment.editor === undefined ? '' : `; last changed by ${authorText(editor, comment.editor)}`;
@@ -235,12 +235,12 @@ function commentSource(tracker: Tracker, comment: ThreadComment, reading: Pick<S
 }
 
 /** Whether the tracker itself counts who wrote a text as one of the team; one it cannot tell, or a bot, is outside. */
-function tieOf(tracker: Tracker, by: IssueComment | undefined, team: OurLogins): ScreenContext['author'] {
+export function tieOf(tracker: Tracker, by: IssueComment | undefined, team: OurLogins): ScreenContext['author'] {
   return by !== undefined && tracker.clocks?.markPost(by, team) === 'ours' ? 'inside' : 'outside';
 }
 
 /** The tie comes before the login, so no login can claim one. */
-function authorText(author: ScreenContext['author'], by: IssueComment | undefined): string {
+export function authorText(author: ScreenContext['author'], by: IssueComment | undefined): string {
   if (by === undefined || by.login === '') {
     return 'not known, read as outside the team';
   }
@@ -248,7 +248,7 @@ function authorText(author: ScreenContext['author'], by: IssueComment | undefine
 }
 
 /** The flags of texts held or shown together, when one of them holds back: it holds them all. */
-function heldFlags(texts: readonly OutsideRead[]): readonly Flag[] {
+export function heldFlags(texts: readonly OutsideRead[]): readonly Flag[] {
   const flags = texts.flatMap((text) => text.flags);
   return holdsBack(flags) ? flags : [];
 }
@@ -373,12 +373,12 @@ function heldLine(part: string, texts: readonly OutsideRead[], view: Exclude<Hel
 }
 
 /** A text's lines, indented so none reads as a line of the command's own, and the line that ends it. */
-function sayText(name: string, lines: readonly string[], say: (line: string) => void): void {
+export function sayText(name: string, lines: readonly string[], say: (line: string) => void): void {
   lines.forEach((line) => say(`  ${line}`));
   say(`${name} ENDS`);
 }
 
-function sayFlags(part: string, { flags }: OutsideRead, say: (line: string) => void): void {
+export function sayFlags(part: string, { flags }: OutsideRead, say: (line: string) => void): void {
   flags.forEach((flag) => say(flagLine(part, flag)));
 }
 
