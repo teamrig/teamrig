@@ -228,14 +228,27 @@ function scriptKindOf(script: string): StepKind | undefined {
 const VALUED_FLAGS: ReadonlySet<string> = new Set(['--prefix', '-C', '--dir', '--cwd', '--filter', '-F', '--workspace']);
 
 /**
- * The kind of the script a package runner runs (`npm test`, `npm --prefix app run lint`, `pnpm build`): the word after
- * `run`, else its first word that is neither a flag nor a flag's value; undefined for another script.
+ * The script a package runner runs (`npm test`, `npm --prefix app run lint`, `pnpm build`): the word after `run`, else
+ * its first word that is neither a flag nor a flag's value; undefined when it names none.
  */
-function packageScriptKindOf(words: readonly string[], runner: number): StepKind | undefined {
+function packageScriptOf(words: readonly string[], runner: number): string | undefined {
   const rest = words.slice(runner + 1);
   const run = rest.findIndex((word) => word === 'run' || word === 'run-script');
-  const script = run >= 0 ? rest[run + 1] : rest.find((word, index) => !word.startsWith('-') && !VALUED_FLAGS.has(rest[index - 1] ?? ''));
+  return run >= 0 ? rest[run + 1] : rest.find((word, index) => !word.startsWith('-') && !VALUED_FLAGS.has(rest[index - 1] ?? ''));
+}
+
+/** The kind of the script a package runner runs; undefined for a script whose name shows none. */
+function packageScriptKindOf(words: readonly string[], runner: number): StepKind | undefined {
+  const script = packageScriptOf(words, runner);
   return script === undefined ? undefined : scriptKindOf(script);
+}
+
+/** The package scripts a command runs, by name, one for each package runner among its words. */
+export function scriptsOfCommand(words: readonly string[]): string[] {
+  return words.flatMap((word, index) => {
+    const script = PACKAGE_RUNNERS.has(programOf(word)) ? packageScriptOf(words, index) : undefined;
+    return script === undefined ? [] : [script];
+  });
 }
 
 /**
