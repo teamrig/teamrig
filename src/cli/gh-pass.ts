@@ -9,11 +9,13 @@ import { ghGitRunOf } from '../hooks/gh-git-runs.ts';
 import { ghOutputFormOf } from '../hooks/gh-output-form.ts';
 import { ghReachOf, repoHostRefusal, repoTarget, type GhReach } from '../hooks/gh-reach.ts';
 import { ghRouteOf } from '../hooks/gh-routes.ts';
+import { ghWatchOf, READ_AGAIN } from '../hooks/gh-watches.ts';
 import type { GithubRepos } from '../hooks/gh-write-refusals.ts';
 import { ghCallOf, remoteReposOf, repoValueOf, unreadCommandOf } from '../hooks/gh-writes.ts';
 import type { Flag, OutputForm } from '../outside-text/flags.ts';
 import { flagLine, matchesText } from '../outside-text/gateway.ts';
 import { outsideText, type OutsideText } from '../outside-text/outside-text.ts';
+import { CONNECTOR_RUN_TIMEOUT_MS } from '../plugin-api/connector.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { configDirRefusal, programOutsideCheckout } from './gh-child.ts';
 import type { Output } from './runtime.ts';
@@ -26,11 +28,12 @@ import type { Output } from './runtime.ts';
  * `users/` path, takes the owner's key; a run that reaches more than one owner, a host other than github.com, or none
  * teamrig can tell, is refused, as is a group that changes gh itself (auth, config, alias, extension) or runs code that
  * is not gh's (an alias or an extension would hold the key), and a command that starts git on a checkout or a clone
- * (hooks/gh-git-runs.ts, T7103). A write on one of the team's repositories
+ * (hooks/gh-git-runs.ts, T7103) or waits for checks to end (hooks/gh-watches.ts, T8225). A write on one of the team's repositories
  * (`github.repos`) stays with teamrig's own commands, which check who may write. What the words reach is read in
  * hooks/gh-reach.ts, which the exec guard shares. gh and git run by an absolute path found outside the checkout, in an
  * environment built for them (cli/gh-child.ts, T4961). What gh prints holds words of people outside the team, so it is
- * printed as the outside text gateway reads it, with what the screen found in it on stderr (T7901).
+ * printed as the outside text gateway reads it, with what the screen found in it on stderr (T7901). A run stopped
+ * before its end is told on stderr and never counts as done, as part of an answer reads like the whole one (T8225).
  */
 
 /**
@@ -177,6 +180,15 @@ function printRead(stdout: OutsideText, stderr: OutsideText, form: OutputForm, {
   oncePerKind([...printed.flags, ...told.flags]).forEach((flag) => out.stderr(`teamrig gh: ${flagLine('output', flag)}`));
 }
 
+/** What stopped gh before its end, the time limit or a signal, or undefined for a run that ended by itself. */
+function stopOf({ cut, end }: ProgramResult): string | undefined {
+  // Asked first: a run the limit ended may still say it exited 0, when a program it left behind held its output open.
+  if (cut === true) {
+    return `at its limit of ${CONNECTOR_RUN_TIMEOUT_MS / 1000} s`;
+  }
+  return end.kind === 'signal' ? `by ${end.signal}` : undefined;
+}
+
 /** Runs one gh call with its repository's or owner's saved key; a call teamrig will not run is refused before any key is read. */
 export async function ghPass(args: readonly string[], ports: GhPassPorts): Promise<GhPassOutcome> {
   const host = ports.env['GH_HOST'];
@@ -218,6 +230,10 @@ export async function ghPass(args: readonly string[], ports: GhPassPorts): Promi
   if (gitRun !== undefined) {
     return refused(`\`${gitRun.what}\` starts git, which takes its key from \`teamrig git-credential\`, not from teamrig gh. Run in its place: ${gitRun.instead}`);
   }
+  const watch = ghWatchOf(words);
+  if (watch !== undefined) {
+    return refused(`\`${watch.what}\` waits for an end that may come after the ${CONNECTOR_RUN_TIMEOUT_MS / 1000} s a run gets here. Run in its place: ${watch.instead}. ${READ_AGAIN}`);
+  }
   const access = await accessOf(picked, ports.keys);
   if (access instanceof NoAccessError) {
     return refused(access.message);
@@ -231,7 +247,11 @@ export async function ghPass(args: readonly string[], ports: GhPassPorts): Promi
   }
   const stderr = outsideText(result.stderr);
   printRead(outsideText(result.stdout), stderr, ghOutputFormOf(args), ports);
-  const ok = result.end.kind === 'exited' && result.end.code === 0;
+  const stop = stopOf(result);
+  if (stop !== undefined) {
+    ports.out.stderr(`teamrig gh: gh was stopped ${stop}: what it printed may not be all of it, so read no answer from it`);
+  }
+  const ok = stop === undefined && result.end.kind === 'exited' && result.end.code === 0;
   if (!ok && matchesText(stderr, KEY_FAILURE)) {
     ports.out.stderr(`teamrig gh: gh ran with ${access.credential}, the key saved for ${access.scope}; it may lack the right or be expired: save a new one with: ${access.save}`);
   }

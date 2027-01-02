@@ -210,6 +210,24 @@ describe('ghPass: the key of the owner a gh call reaches (T4897)', () => {
     }
   });
 
+  it('refuses a watch and names the one-time read, before any key is read (T8225)', async () => {
+    for (const [line, route] of [
+      ['run watch 12 -R globex/api', /teamrig gh -- run view <id>/u],
+      ['pr checks 5 -R globex/api --watch', /teamrig gh -- pr checks <number>/u],
+      ['pr checks 5 -R globex/api --watch=true', /teamrig gh -- pr checks <number>/u],
+    ] as const) {
+      const { programs, credentials, ports } = setup();
+      const why = refusalOf(await ghPass(line.split(' '), ports));
+      assert.match(why, route, line);
+      assert.match(why, /the 60 s a run gets here/u, line);
+      assert.equal(programs.ghRuns().length, 0, line);
+      assert.deepEqual(credentials.reads, [], line);
+    }
+    for (const line of ['pr checks 5 -R globex/api', 'pr checks 5 -R globex/api --watch=false', 'run watch -R globex/api --help']) {
+      assert.deepEqual(await ghPass(line.split(' '), setup().ports), { kind: 'ran', ok: true }, line);
+    }
+  });
+
   it('refuses a word of short flags that may hold -R, before any key is read (T7103)', async () => {
     const { programs, credentials, ports } = setup();
     assert.match(refusalOf(await ghPass(['pr', 'view', '5', '-wR', 'globex/api'], ports)), /may hold `-R`/u);
@@ -377,6 +395,34 @@ describe('ghPass: the key of the owner a gh call reaches (T4897)', () => {
       assert.equal(run.programs.requests.length, 0);
       assert.deepEqual(run.credentials.reads, []);
     }
+  });
+});
+
+describe('ghPass: a gh run stopped before its end (T8225)', () => {
+  const stopped = (how: string): string => `teamrig gh: gh was stopped ${how}: what it printed may not be all of it, so read no answer from it`;
+
+  it('names the time limit after what gh printed, and is not ok, whatever the run’s end says', async () => {
+    for (const end of [{ kind: 'signal', signal: 'SIGTERM' }, { kind: 'exited', code: 0 }] as const) {
+      const { programs, printed, ports } = setup();
+      programs.gh = { end, stdout: 'build\tpending\n', stderr: 'a notice\n', cut: true };
+      assert.deepEqual(await ghPass(['pr', 'checks', '5', '-R', 'globex/api'], ports), { kind: 'ran', ok: false }, end.kind);
+      assert.deepEqual(printed.stdoutLines, ['build\tpending'], end.kind);
+      assert.deepEqual(printed.stderrLines, ['a notice', stopped('at its limit of 60 s')], end.kind);
+    }
+  });
+
+  it('names the signal that stopped a run within its time', async () => {
+    const { programs, printed, ports } = setup();
+    programs.gh = { end: { kind: 'signal', signal: 'SIGKILL' }, stdout: '', stderr: '' };
+    assert.deepEqual(await ghPass(['pr', 'checks', '5', '-R', 'globex/api'], ports), { kind: 'ran', ok: false });
+    assert.deepEqual(printed.stderrLines, [stopped('by SIGKILL')]);
+  });
+
+  it('says nothing of a stop for a run that failed by itself', async () => {
+    const { programs, printed, ports } = setup();
+    programs.gh = { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'no checks reported\n' };
+    assert.deepEqual(await ghPass(['pr', 'checks', '5', '-R', 'globex/api'], ports), { kind: 'ran', ok: false });
+    assert.deepEqual(printed.stderrLines, ['no checks reported']);
   });
 });
 

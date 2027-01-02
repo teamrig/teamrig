@@ -2,6 +2,7 @@ import type { LineRuns } from '../package-guard/programs.ts';
 import type { ShellDialect, ShellWord } from '../push-guard/tokenizer.ts';
 import { ghGitRunOf } from './gh-git-runs.ts';
 import { ghReachOf, ownerOfRepo } from './gh-reach.ts';
+import { ghWatchOf, READ_AGAIN } from './gh-watches.ts';
 import { folderReposOf, placementInDoubt, teamrigIssueCall, type GhWriteEnv } from './gh-write-refusals.ts';
 import { ghCallOf, ghCommandSlotOf, mayBeGhCall } from './gh-writes.ts';
 
@@ -84,10 +85,12 @@ function readRefusalOf(read: GhRead, teamOwners: ReadonlySet<string>, folder: ()
   }
   const hit = teamOwnersOf(read, teamOwners, folder);
   const what = whatOf(read.args);
-  const route = `\`teamrig gh -- ${read.args.map((word) => wordFor(word, read.dialect)).join(' ')}\``;
+  const watch = ghWatchOf(read.args);
+  // teamrig gh refuses a watch, so the line to run is the one-time read, never the same words.
+  const route = watch === undefined ? `\`teamrig gh -- ${read.args.map((word) => wordFor(word, read.dialect)).join(' ')}\`.` : `${watch.instead}. ${READ_AGAIN}`;
   if (hit === undefined) {
     const owners = [...teamOwners].sort().join(', ');
-    return `\`${what}\` reads the repository of the folder it runs in (or \`GH_REPO\`) with this machine's own gh login, and the guard cannot tell which it is: the line may change it, git cannot tell, or a remote reaches GitHub in a form the guard cannot read. On a repository of ${owners}, run it on the key the team saved, naming the repository with \`-R <owner>/<name>\`: ${route}.`;
+    return `\`${what}\` reads the repository of the folder it runs in (or \`GH_REPO\`) with this machine's own gh login, and the guard cannot tell which it is: the line may change it, git cannot tell, or a remote reaches GitHub in a form the guard cannot read. On a repository of ${owners}, run it on the key the team saved, naming the repository with \`-R <owner>/<name>\`: ${route}`;
   }
   if (hit.length === 0) {
     return undefined;
@@ -96,7 +99,7 @@ function readRefusalOf(read: GhRead, teamOwners: ReadonlySet<string>, folder: ()
   if (gitRun !== undefined) {
     return `\`${what}\` reads ${hit.join(', ')}'s repositories with this machine's own gh login, which may be another project's key. It starts git, so run git itself, which takes the key the team saved: ${gitRun.instead}.`;
   }
-  return `\`${what}\` reads ${hit.join(', ')}'s repositories with this machine's own gh login, which may be another project's key. Run it on the key the team saved for ${hit.join(', ')}: ${route}.`;
+  return `\`${what}\` reads ${hit.join(', ')}'s repositories with this machine's own gh login, which may be another project's key. Run it on the key the team saved for ${hit.join(', ')}: ${route}`;
 }
 
 /**
