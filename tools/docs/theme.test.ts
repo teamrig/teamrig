@@ -31,8 +31,8 @@ describe('themeStyle', () => {
     assert.equal(light.size, Object.keys(TOKENS).length);
   });
 
-  it('writes text in the sans-serif stack, in the foreground colour', () => {
-    assert.match(rulesIn(css).get('text') ?? '', /^font-family:-apple-system,.*;fill:var\(--fg\)$/);
+  it('writes text in the brand font, then the system sans-serif stack, in the foreground colour', () => {
+    assert.match(rulesIn(css).get('text') ?? '', /^font-family:'Open Sans',-apple-system,.*;fill:var\(--fg\)$/);
   });
 });
 

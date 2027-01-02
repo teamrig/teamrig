@@ -1,7 +1,8 @@
 /**
- * What the drawn pictures share: XML escaping, the system font stacks GitHub itself uses, and the outer `<svg>`
+ * What the drawn pictures share: XML escaping, the font stacks, and the outer `<svg>`
  * frame with its text alternative (role, aria-label and title) and its stylesheet.
  */
+import { BRAND_FONT } from './fonts.ts';
 
 /** Escapes text for an element or a double-quoted attribute. Every attribute the pictures write is double-quoted, so an apostrophe stays as it is. */
 export function escapeXml(text: string): string {
@@ -10,8 +11,8 @@ export function escapeXml(text: string): string {
 
 /** GitHub's monospace stack. */
 export const MONO_FONTS = `ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace`;
-/** GitHub's sans-serif stack, so a picture's words look like the page around it. */
-export const SANS_FONTS = `-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif`;
+/** The brand's typeface, which the picture carries (fonts.ts), then GitHub's sans-serif stack for a character it lacks. */
+export const SANS_FONTS = `'${BRAND_FONT}',-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif`;
 
 export interface SvgPicture {
   readonly width: number;

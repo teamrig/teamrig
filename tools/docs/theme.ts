@@ -3,6 +3,7 @@
  * colour token has a value for GitHub's light theme and one for its dark theme, and the reader's colour scheme picks
  * the side. The hero and the commands screen are dark in either theme, as a terminal is, and keep their own palettes.
  */
+import { fontFaces } from './fonts.ts';
 import { SANS_FONTS } from './svg.ts';
 
 /** The colour tokens, each with its light value and its dark value. */
@@ -28,7 +29,7 @@ function declarations(side: 0 | 1): string {
     .join(';');
 }
 
-/** The stylesheet lines every themed picture opens with: the light tokens, the dark tokens, and the text's font and colour. */
+/** The stylesheet lines every themed picture opens with: the brand's font, the light tokens, the dark tokens, and the text's font and colour. */
 export function themeStyle(): string[] {
-  return [`:root{${declarations(0)}}`, `@media (prefers-color-scheme:dark){:root{${declarations(1)}}}`, `text{font-family:${SANS_FONTS};fill:var(--fg)}`];
+  return [...fontFaces(), `:root{${declarations(0)}}`, `@media (prefers-color-scheme:dark){:root{${declarations(1)}}}`, `text{font-family:${SANS_FONTS};fill:var(--fg)}`];
 }

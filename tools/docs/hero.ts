@@ -6,6 +6,7 @@
  * a still of the finished work, which is all it shows with motion turned off.
  */
 import { PLAYBACK } from './motion.ts';
+import { fontFaces } from './fonts.ts';
 import { escapeXml, MONO_FONTS, renderSvg, SANS_FONTS } from './svg.ts';
 import { Timeline, type Clock, type TypingSegment } from './timeline.ts';
 
@@ -233,6 +234,7 @@ export function renderHero(): string {
     height: HEIGHT,
     label: STORY,
     style: [
+      ...fontFaces(),
       `.mono{font-family:${MONO_FONTS}}.sans{font-family:${SANS_FONTS}}`,
       '.tab{font-size:14px}.line{font-size:15px}.small{font-size:12.5px}.title{font-size:15px;font-weight:600}.head{font-size:12px;font-weight:600;letter-spacing:.08em}',
       t.css(),

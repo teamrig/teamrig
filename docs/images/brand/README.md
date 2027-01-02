@@ -33,6 +33,9 @@ and dark values each meet both backgrounds.
   still show at that size; the previews use it for their 16 px icon.
 - [`icon-mono.svg`](icon-mono.svg): the same mark in one color, every fill and stroke `currentColor`.
 - [`colors.md`](colors.md): the palette.
+- [`fonts/`](fonts/): Open Sans 3.003 (googlefonts/opensans at bd7e376), regular and bold, cut to printable ASCII, the
+  middle dot and the ellipsis, under its [SIL Open Font License 1.1](fonts/OFL.txt). `npm run docs:images` puts both in
+  every picture with sans-serif words, as a picture on a page can load no outside file.
 - [`preview-light.svg`](preview-light.svg), [`preview-dark.svg`](preview-dark.svg): the pictures above.
 
 ## Social kit
