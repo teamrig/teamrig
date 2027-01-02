@@ -54,6 +54,7 @@ const PLACES: DeliveryPlaces = {
   merges: '/team/deploys/merges.jsonl',
   lineSamples: '/team/deploys/line-samples.jsonl',
   lineSamplesRolled: '/team/deploys/line-samples.1.jsonl',
+  followTold: '/team/deploys/follow-told',
 };
 const REQUEST: MergeRequest = { session: 'api', dir: WORKTREE, keepRemote: false, keepLocal: false };
 const NO_REVIEW: ReviewGateSetup = { reviewPaths: [], tree: new LeadTree(testConfig()), roles: {} };

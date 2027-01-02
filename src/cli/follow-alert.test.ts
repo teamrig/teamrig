@@ -22,7 +22,8 @@ const OWNED: PendingFollow = { id: 'T1', status: 'in-progress', owner: 'bravo' }
 /** Its owner left the team, so no session lands it. */
 const UNOWNED: PendingFollow = { ...OWNED, owner: 'gone' };
 
-type Waiting = Partial<Pick<FollowWaiter, 'session' | 'team' | 'follows'>> & { readonly minutes?: number };
+/** A `team` of null is an older teamrig's record, which names none. */
+type Waiting = Partial<Pick<FollowWaiter, 'session' | 'follows'>> & { readonly team?: string | null; readonly minutes?: number };
 
 let records = 0;
 
@@ -54,12 +55,12 @@ async function contextOf(kit: CliHarness, session = 'alpha', files: Files = kit.
   return { context, said };
 }
 
-/** Records a step that has waited `minutes`, by default alpha's on T1 for two hours; a `team` of undefined is an older teamrig's record. */
+/** Records a step that has waited `minutes`, by default alpha's on T1 for two hours. */
 async function waiting(kit: CliHarness, step: Waiting = {}): Promise<void> {
-  const { minutes = 120, ...given } = step;
+  const { minutes = 120, team = TEAM_ID, ...given } = step;
   const { context } = await contextOf(kit);
   const waits = followWaitsOf({ ...context.runtime, newId: () => `step-${++records}` }, deliveryPlaces(context.config.delivery, context.kit.paths).hostLock);
-  await waits.join({ session: 'alpha', team: TEAM_ID, follows: ['T1'], ...given, purpose: 'heavy: merge', arrivedAt: new Date(START - minutes * MINUTE).toISOString() });
+  await waits.join({ session: 'alpha', ...(team === null ? {} : { team }), follows: ['T1'], ...given, purpose: 'heavy: merge', arrivedAt: new Date(START - minutes * MINUTE).toISOString() });
 }
 
 function leadLines(kit: CliHarness): readonly string[] {
@@ -104,8 +105,8 @@ describe('alertFollowWaits (T8255)', () => {
     const kit = harness();
     await waiting(kit, { follows: ['T1', 'T2'] });
     await waiting(kit, { team: 'other' });
-    await waiting(kit, { team: undefined, session: 'bravo' });
-    await waiting(kit, { team: undefined, session: 'stranger' });
+    await waiting(kit, { team: null, session: 'bravo' });
+    await waiting(kit, { team: null, session: 'stranger' });
     const { context } = await contextOf(kit);
     await alertFollowWaits(context, [OWNED, { ...OWNED, id: 'T2' }]);
     assert.deepEqual(
