@@ -127,7 +127,7 @@ function world(
   cpu?: FakeHostCpu,
   requests?: RequestSource,
   busyPct?: number,
-  heldWakes?: Pick<HeldWakes, 'releaseAhead'>,
+  heldWakes?: Pick<HeldWakes, 'releaseAhead' | 'places'>,
 ): World {
   const files = new MemoryFiles(initial);
   const clock = new FakeClock('2030-01-08T10:00:00Z');
@@ -136,6 +136,7 @@ function world(
   const host = new FakeCpuCounters(clock, busyPct);
   // The ceiling's own gap passes on the clock but is no sleep of the lock's.
   const passGap: Sleep = async (ms) => clock.advance(ms);
+  const ceiling = busyPct === undefined ? undefined : new CpuCeiling(PATH, 95, { cpu: host, files, clock, sleep: passGap });
   let ids = 0;
   const lock = new HostLock(PATH, TTL_MS, {
     files,
@@ -151,9 +152,9 @@ function world(
     ...(memory === undefined ? {} : { memory: new MemoryGate(memory, noGap, GATE, noLoadingTabs) }),
     ...(admission === undefined ? {} : { admission: 'rules' in admission ? admission : fixedAdmission(admission) }),
     ...(cpu === undefined ? {} : { cpu: new CpuGate(cpu, noGap, CPU_GATE) }),
-    ...(busyPct === undefined ? {} : { ceiling: new CpuCeiling(PATH, 95, { cpu: host, files, clock, sleep: passGap }) }),
+    ...(ceiling === undefined ? {} : { ceiling }),
     ...(heldWakes === undefined ? {} : { heldWakes }),
-    ...(memory === undefined && cpu === undefined ? {} : { readings: gateReadings(clock, { memory, cpu, sleep: noGap }) }),
+    ...(memory === undefined && cpu === undefined && ceiling === undefined ? {} : { readings: gateReadings(clock, { memory, cpu, sleep: noGap, ceiling }) }),
     ...(requests === undefined ? {} : { requests }),
   });
   return { files, clock, running, lock, host };
@@ -1358,7 +1359,7 @@ describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
         await files.remove(early);
       }
     };
-    const taking = await lockOver(files, clock, ME, sleep).acquire('alpha', 'heavy: test', () => undefined);
+    const taking = await lockOver(files, clock, ME, sleep).acquire('alpha', 'heavy: test', 30_000, () => undefined);
     assert.equal(taking.kind, 'busy');
     assert.deepEqual(changesOf(seen), [
       { expiresAt: '2030-01-08T10:00:40.000Z', waitingOn: { reason: 'line', text: 'the line', since: '2030-01-08T10:00:00.000Z' } },
@@ -2632,7 +2633,7 @@ describe('HostLock under the CPU ceiling (T8427)', () => {
     ['a step that takes the whole host', { request: REQUEST, exclusive: true }],
     ['a light step', { light: true, request: REQUEST }],
   ];
-  const busyWorld = (busyPct: number, initial: Readonly<Record<string, string>> = {}, each?: (clock: FakeClock, files: MemoryFiles) => Sleep, heldWakes?: Pick<HeldWakes, 'releaseAhead'>): World =>
+  const busyWorld = (busyPct: number, initial: Readonly<Record<string, string>> = {}, each?: (clock: FakeClock, files: MemoryFiles) => Sleep, heldWakes?: Pick<HeldWakes, 'releaseAhead' | 'places'>): World =>
     world(initial, each, new FakeHostMemory(64_000), { ...PIPELINE, maxSmallParallel: 8, perSessionRunning: 0 }, new FakeHostCpu(100), undefined, busyPct, heldWakes);
 
   /** A busy world whose host calms down to `calmPct` once `afterMs` passed. */
@@ -2709,7 +2710,7 @@ describe('HostLock under the CPU ceiling (T8427)', () => {
 
   it('lets the more urgent held wakes go before a step about to start, and none less urgent', async () => {
     const asked: StartPlace[] = [];
-    const { lock } = busyWorld(0, {}, undefined, { releaseAhead: async (_reading, place) => (place === undefined ? false : asked.push(place) > 0) });
+    const { lock } = busyWorld(0, {}, undefined, { releaseAhead: async (_reading, place) => (place === undefined ? false : asked.push(place) > 0), places: async () => [] });
     await lock.acquire('alpha', 'small: x', 0, () => undefined, { need: SMALL, request: { ...REQUEST, priority: 1 } });
     assert.deepEqual(asked, [{ urgency: 1, since: Date.parse('2030-01-08T10:00:00Z') }]);
   });

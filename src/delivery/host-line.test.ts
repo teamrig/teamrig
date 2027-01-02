@@ -12,6 +12,7 @@ import { MemoryFiles, normalisePath } from '../testing/memory-files.ts';
 import { WatchedFiles } from '../testing/watched-files.ts';
 import type { AdmissionRules } from './admission.ts';
 import { EMPTY_TURNS, turnsText } from './class-turns.ts';
+import { CpuCeiling, LIGHT_START } from './cpu-ceiling.ts';
 import { HostLine, UNREADABLE_GRACE_MS, type LineView } from './host-line.ts';
 import type { HostLockInfo, HostShare, LockWaiter, TicketRequest } from './host-lock.ts';
 import { HostReadings } from './host-readings.ts';
@@ -23,7 +24,7 @@ const LOCK = join('state', 'host.lock');
 const QUEUE = `${LOCK}.queue`;
 const SHARED = `${LOCK}.shared`;
 const TURNS = `${LOCK}.turns.json`;
-const CPU_WAIT = `${LOCK}.cpu-wait`;
+const CPU_STARTS = `${LOCK}.cpu-starts`;
 const LATER = '2030-01-08T12:00:00.000Z';
 const PAST = '2030-01-08T09:59:00.000Z';
 const PIPELINE: AdmissionRules = { mode: 'pipeline', agingMinutes: 0, memoryPassMinutes: 15, perSessionRunning: 2, maxHeavyParallel: 2, maxSmallParallel: 4, defaultClass: 'Improvements' };
@@ -112,6 +113,7 @@ function world({ rules, tabs = [], withReadings = true }: WorldOptions = {}) {
   const gone = new Set<number>();
   const admission = rules === undefined ? undefined : new SettableAdmission(rules);
   const readings = new NotedReadings({ memory: new FakeHostMemory(), cpu: new FakeHostCpu(), clock, sleep: clock.sleep });
+  const ceiling = new CpuCeiling(LOCK, 95, { cpu: new FakeHostCpu(), files, clock, sleep: clock.sleep });
   const seen = { tabReads: 0 };
   const host = new HostLine(LOCK, {
     files,
@@ -120,6 +122,7 @@ function world({ rules, tabs = [], withReadings = true }: WorldOptions = {}) {
     signals,
     timers,
     readings: withReadings ? readings : undefined,
+    ceiling,
     admission,
     loading: () => {
       seen.tabReads += 1;
@@ -133,7 +136,7 @@ function world({ rules, tabs = [], withReadings = true }: WorldOptions = {}) {
     assert.ok(found !== undefined, 'the line can be read');
     return found;
   };
-  return { clock, memory, faulty, files, signals, timers, gone, admission, readings, seen, host, view };
+  return { clock, memory, faulty, files, signals, timers, gone, admission, readings, ceiling, seen, host, view };
 }
 
 const idsOf = ({ order }: LineView): string[] => order.map(({ waiter }) => waiter.id);
@@ -178,21 +181,22 @@ describe('HostLine: the order of the line (T8438)', () => {
     assert.deepEqual([admission.reads, step.views.at(-1)?.order.map(({ waiter }) => waiter.id)], [2, ['b', 'a']]);
   });
 
-  it('reads the loading tabs and the CPU wait once a look, however many steps wait', async () => {
+  it('reads the loading tabs and the starts the CPU ceiling counts once a look, however many steps wait', async () => {
     const tabs = [{ needMb: 300, needCommittedMb: 400 }];
-    const { memory, files, timers, seen, host } = world({ tabs });
-    await memory.write(CPU_WAIT, JSON.stringify({ since: PAST }));
+    const { clock, memory, files, timers, ceiling, seen, host } = world({ tabs });
+    const start = { ...LIGHT_START, at: clock.now() };
+    await ceiling.note(LIGHT_START);
     const steps = ['a', 'b', 'c'].map((id) => new Onlooker(id));
     for (const id of ['a', 'b', 'c']) {
       await memory.write(ticketPath(id), stored(ticket(id)));
     }
     steps.forEach((step) => void host.keep(step));
     await timers.advance(1_000);
-    const cpuReads = (): number => files.opened().filter((path) => path === normalisePath(CPU_WAIT)).length;
-    const before = [seen.tabReads, cpuReads()];
+    const startReads = (): number => files.opened().filter((path) => path === normalisePath(CPU_STARTS)).length;
+    const before = [seen.tabReads, startReads()];
     await timers.advance(WHOLE_LOOK_MS);
-    assert.deepEqual([seen.tabReads, cpuReads()], before.map((reads) => reads + 1));
-    assert.deepEqual(steps.map(({ views }) => [views.at(-1)?.tabs, views.at(-1)?.cpuSince]), steps.map(() => [tabs, Date.parse(PAST)]));
+    assert.deepEqual([seen.tabReads, startReads()], before.map((reads) => reads + 1));
+    assert.deepEqual(steps.map(({ views }) => [views.at(-1)?.tabs, views.at(-1)?.starts]), steps.map(() => [tabs, [start]]));
   });
 });
 
