@@ -5,7 +5,7 @@ import { KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import type { PathProbe } from '../../core/path-probe.ts';
 import { readContextFiles } from '../../doctor/context-files.ts';
 import { readDenyRules, readEffectiveDenyLines } from '../../doctor/deny-lines.ts';
-import { doctorFindings, formatFinding, type CliPathState, type ConfiguredProject, type ContextInput, type HandoverSize, type PageProblem, type SecretDeny, type SessionLaunch } from '../../doctor/doctor.ts';
+import { doctorFindings, formatFinding, type CliPathState, type ConfiguredProject, type ContextInput, type Finding, type HandoverSize, type PageProblem, type SecretDeny, type SessionLaunch } from '../../doctor/doctor.ts';
 import { readSessionLists } from '../../doctor/session-lists.ts';
 import { readSettingsEnv, sessionSettingsFiles } from '../../doctor/settings-env.ts';
 import { readShellHistory } from '../../doctor/shell-history.ts';
@@ -22,7 +22,7 @@ import { hostNameIfKnown, launchHostOf, modelsIfKnown, pathsIfKnown, permissions
 import { stepLines } from '../../install/steps.ts';
 import { statusLines } from '../../status/report.ts';
 import { doctorStatus, lookForKit } from '../doctor-status.ts';
-import { projectFolder, requireConfig, teamZone } from '../kit.ts';
+import { projectFolder, requireConfig, teamZone, type Kit } from '../kit.ts';
 import { readLeadStart } from '../lead-start.ts';
 import { pageCheckOf, type PageCheck } from '../login-page.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -69,8 +69,8 @@ async function treeSharedIds(runtime: CliRuntime, kitTree: KitTree, team: string
 
 /** The handover each of `ids` has written and its size in bytes; a session with none is left out. */
 async function handoverSizes(store: RefreshStore, ids: readonly string[]): Promise<HandoverSize[]> {
-  const read = await Promise.all(ids.map(async (session) => ({ session, text: await store.handover(session) })));
-  return read.flatMap(({ session, text }) => (text === undefined ? [] : [{ session, path: store.handoverPath(session), bytes: Buffer.byteLength(text, 'utf8') }]));
+  const read = await Promise.all(ids.map(async (session) => ({ session, handover: await store.peekHandover(session) })));
+  return read.flatMap(({ session, handover }) => (handover === undefined ? [] : [{ session, path: handover.path, bytes: Buffer.byteLength(handover.text, 'utf8') }]));
 }
 
 /** The settings files a session started in `project` reads; none on a host whose folders teamrig does not know. */
@@ -159,7 +159,18 @@ export async function doctor(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     return EXIT.ok;
   }
   const { kit } = look;
-  const config = requireConfig(kit, runtime, 'read');
+  const findings = await doctorFindingsOf(runtime, kit, requireConfig(kit, runtime, 'read'));
+  runtime.out.stdout(findings.length === 0 ? `DOCTOR clean, team ${kit.paths.team}` : `DOCTOR ${findings.length} finding(s), team ${kit.paths.team}`);
+  findings.forEach((finding) => runtime.out.stdout(formatFinding(finding)));
+  steps.forEach((line) => runtime.out.stdout(line));
+  return EXIT.ok;
+}
+
+/**
+ * The team's health findings `doctor` prints between its STATUS line and its INSTALL section, read from the stores and
+ * the machine and written nowhere: `doctor` prints them, and `read doctor` serves them.
+ */
+export async function doctorFindingsOf(runtime: CliRuntime, kit: Kit, config: KitConfig): Promise<Finding[]> {
   const { paths } = kit;
   const renameLog = await new JsonlRenameLog(runtime.files, paths.renames).read();
   const kitTree = await loadTree(runtime);
@@ -167,7 +178,7 @@ export async function doctor(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   const project = await projectFolder(runtime, config);
   const roster = new Roster(config, paths.team, renameLog.renames);
   const { records } = await new HiringLog(runtime.files, paths.hires).read();
-  const findings = doctorFindings({
+  return doctorFindings({
     requirements: await runtime.requirements.problems(),
     roster,
     configNames: config.names,
@@ -197,8 +208,4 @@ export async function doctor(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     command: KIT_NAME,
     host: hostNameIfKnown(runtime),
   });
-  runtime.out.stdout(findings.length === 0 ? `DOCTOR clean, team ${paths.team}` : `DOCTOR ${findings.length} finding(s), team ${paths.team}`);
-  findings.forEach((finding) => runtime.out.stdout(formatFinding(finding)));
-  steps.forEach((line) => runtime.out.stdout(line));
-  return EXIT.ok;
 }

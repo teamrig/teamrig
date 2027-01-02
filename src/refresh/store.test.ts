@@ -247,6 +247,18 @@ describe('RefreshStore', () => {
     assert.equal(files.get(older), '# Older\n', 'never moved over the newer one');
   });
 
+  it('peeks at a handover where it lies, the session folder first, and moves nothing (T6425)', async () => {
+    const files = new MemoryFiles();
+    const store = new RefreshStore(files, PATHS);
+    const older = join(PATHS.handover, 'alpha.md');
+    assert.equal(await store.peekHandover('alpha'), undefined);
+    await files.write(older, '# Older\n');
+    assert.deepEqual(await store.peekHandover('alpha'), { path: older, text: '# Older\n' });
+    assert.deepEqual([files.get(older), files.get(store.handoverPath('alpha'))], ['# Older\n', undefined]);
+    await files.write(store.handoverPath('alpha'), '# Newer\n');
+    assert.deepEqual(await store.peekHandover('alpha'), { path: store.handoverPath('alpha'), text: '# Newer\n' });
+  });
+
   it('gives the handover of a session whose refresh is ready where it is now, moved from the older place (T6412)', async () => {
     const files = new MemoryFiles();
     const store = new RefreshStore(files, PATHS);

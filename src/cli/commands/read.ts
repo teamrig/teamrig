@@ -40,6 +40,7 @@ import { budgetSource } from './read-budget.ts';
 import { goalsSource } from './read-goals.ts';
 import { historySource } from './read-history.ts';
 import { decisionsSource } from './read-decisions.ts';
+import { doctorSource, teamlessDoctorSource } from './read-doctor.ts';
 import { ownerBatchSource } from './read-owner-batch.ts';
 import { repliesSource } from './read-replies.ts';
 import { usageSource } from './read-usage.ts';
@@ -109,11 +110,13 @@ const SOURCES: Record<DocumentName, (scope: ReadScope) => DocumentSource> = {
   usage: usageSource,
   'owner-batch': ownerBatchSource,
   budget: budgetSource,
+  doctor: doctorSource,
 };
 
 /** The documents a run with no team is still answered: what a setup screen reads before there is a team to read. */
 const TEAMLESS: Partial<Record<DocumentName, (runtime: CliRuntime, scopeRuntime: CliRuntime) => DocumentSource>> = {
   config: teamlessConfigSource,
+  doctor: teamlessDoctorSource,
 };
 
 /**
@@ -465,8 +468,8 @@ async function callerTeamOf(
 /**
  * The documents `events --publish` writes for the whole team (T5655), so each tab reads one built copy instead of
  * spawning a `read` of its own. Each is the team-wide view: no owner, no conversation. `inbox` is one session's and
- * `meetings`, `goals`, `history`, `stats`, `replies`, `decisions` and `usage` are read on demand, so none of them is
- * published.
+ * `meetings`, `goals`, `history`, `stats`, `replies`, `decisions`, `usage` and `doctor` are read on demand, so none of
+ * them is published.
  */
 export const PUBLISHED_DOCUMENTS = ['tasks', 'sessions', 'config', 'plan', 'steps'] as const satisfies readonly DocumentName[];
 

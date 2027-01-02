@@ -139,6 +139,20 @@ export class RefreshStore {
     return this.files.read(this.handoverPath(id));
   }
 
+  /**
+   * The handover as it lies, for a command that only reads: its text and the file holding it, an older one read where
+   * a teamrig before T6412 left it, never moved. Undefined when the session has not written one.
+   */
+  async peekHandover(id: string): Promise<{ readonly path: string; readonly text: string } | undefined> {
+    for (const path of [this.handoverPath(id), this.olderHandoverPath(id)]) {
+      const text = await this.files.read(path);
+      if (text !== undefined) {
+        return { path, text };
+      }
+    }
+    return undefined;
+  }
+
   /** The session's state; undefined when it has none, or the file is damaged or from another format. */
   async state(id: string): Promise<RefreshState | undefined> {
     const text = await this.files.read(this.statePath(id));

@@ -116,12 +116,14 @@ with the clock as `stats` does; its `week` serves where the pace line starts, `s
 ends, `paceEnd` and `targetPct`, not a sampled line: the line rises with the active time, which the quiet hours
 `config` serves bend, so a reader draws it from those; 1.25 added no document but `secretEnv` to a terminal host's
 capabilities, [below](#terminals-as-a-protocol); 1.26 added `account` to each team's week in `sessions` and `budget`,
-an opaque key of its AI account, so a reader adds up only one account's weeks); [the commands page](../commands.md)
-has its usage and the plugin's guide describes every field. What the design above left open is settled this way:
+an opaque key of its AI account, so a reader adds up only one account's weeks; 1.27: `doctor`); [the commands
+page](../commands.md) has its usage and the plugin's guide describes every field. What the design above left open is
+settled this way:
 
 - **One line a document.** Each document asked is one JSON object on one line of stdout, in the order asked, and
   nothing else is written there: a refusal is one line on stderr. A run answers every document asked or none. With
-  no team yet, `config` alone is answered, with the machine's teams to join, so a setup screen has something to read.
+  no team yet, `config` and `doctor` alone are answered, `config` with the machine's teams to join and `doctor` with
+  the install checks, so a setup screen has something to read.
 - **`revision`.** 16 hex characters of a hash over the interface version, the document's name, the arguments that
   shape it and the stamp (size and change time) of every file it reads, a missing file counted as missing.
   teamrig's own version is hashed in too: a release may serve the same files differently with no new interface
@@ -143,7 +145,7 @@ has its usage and the plugin's guide describes every field. What the design abov
 - **No place on a disk is served.** `problems` names a file from its team's folder down and carries fixed texts
   with counts, never a parser's words, which may quote the line; `failures[].reason` is one fixed text. A meeting's
   `brief` is served as typed when it has no root, from the team's folder down when it is inside it, and by its file
-  name alone otherwise.
+  name alone otherwise. `doctor` is an exception, below.
 - **`config`.** Each key of the schema is a row, as `teamrig config get --json` prints it. The schema marks a key
   that names where a secret is kept (`x-teamrig-served: location`): its value is never served, only a fixed note,
   and a key of that kind with no mark is read as marked. A value comes less every key the schema does not name.
@@ -218,6 +220,14 @@ has its usage and the plugin's guide describes every field. What the design abov
   to 7 days, `null` past that, and the reader prices with it. The clock moves the range at the UTC day's end, given
   in `validUntil`; the revision covers the config, the rollup files of the range and the days before, and the
   account's meter log.
+- **`doctor` (1.27).** What `teamrig doctor` finds was only printed, so a health screen could not show it. `doctor`
+  serves the same checks as data: each install step and team setup check with its state (`ok`, `missing` with its
+  fix, or `unknown` when a probe could not tell) and the team's health findings, each with its kind and the line
+  that says its fix. Its checks probe this machine, so it serves the caller's own team only and refuses `--team`;
+  with no team it serves the install checks alone. Its texts name places on a disk, since a fix
+  names the file to open or the folder to add; the user's home, the part that tells who the person is, is shown as
+  `~`. No file stamp follows a live probe, so its revision hashes what the probes found: `--unless` saves a reader
+  the bytes of an unchanged answer, not the probes, and `validUntil`, a minute after `at`, says when to ask again.
 
 ## Act
 
