@@ -35,7 +35,7 @@ const SCAN: MentionWatch = { cursor: '2030-01-08T09:00:00Z', seen: new Map([['co
 const WATCH: PullWatch = {
   cursor: '2030-01-08T09:00:00Z',
   open: [
-    { number: 4, mergeable: 'conflicting', checks: 'failing', review: 'changes-requested', logOwed: true, told: { head: 'aaa', jobs: [41, 52] } },
+    { number: 4, mergeable: 'conflicting', checks: 'failing', review: 'changes-requested', logOwed: true, told: { head: 'aaa', jobs: [41, 52] }, landing: { head: 'aaa', queued: true, autoAt: '2030-01-08T08:00:00Z', gone: true } },
     { number: 7, mergeable: 'unknown', checks: 'none', review: 'none' },
   ],
 };
@@ -59,7 +59,7 @@ describe('the sync state file', () => {
 
   it('writes the pinned fields of its format: a field added to the file raises SYNC_STATE_FORMAT', () => {
     const written: Readonly<Record<number, readonly string[]>> = {
-      8: [
+      9: [
         'failing[]',
         'finishedAt',
         'issues.*.*.labels[]',
@@ -72,6 +72,10 @@ describe('the sync state file', () => {
         'paged.*[]',
         'pulls.*.cursor',
         'pulls.*.open[].checks',
+        'pulls.*.open[].landing.autoAt',
+        'pulls.*.open[].landing.gone',
+        'pulls.*.open[].landing.head',
+        'pulls.*.open[].landing.queued',
         'pulls.*.open[].logOwed',
         'pulls.*.open[].mergeable',
         'pulls.*.open[].number',
@@ -115,6 +119,8 @@ describe('the sync state file', () => {
     const untold = WATCH.open.map(({ number, mergeable, checks, review, logOwed }) => ({ number, mergeable, checks, review, ...(logOwed === undefined ? {} : { logOwed }) }));
     const seven: SyncState = { ...full, pulls: new Map([['acme/web', { ...WATCH, open: untold }]]) };
     assert.deepEqual(parseSyncState(formatSyncState(seven).replace(`"v":${SYNC_STATE_FORMAT}`, '"v":7')), seven);
+    const eight: SyncState = { ...full, pulls: new Map([['acme/web', { ...WATCH, open: WATCH.open.map(({ landing: _landing, ...mark }) => mark) }]]) };
+    assert.deepEqual(parseSyncState(formatSyncState(eight).replace(`"v":${SYNC_STATE_FORMAT}`, '"v":8')), eight, 'issue marks, mentions and pages kept');
   });
 
   it('reads a damaged file or one of another format as no sync yet', () => {
@@ -122,7 +128,10 @@ describe('the sync state file', () => {
     for (const text of [
       '',
       'not json',
-      '{"v":9,"startedAt":1,"failing":[]}',
+      '{"v":10,"startedAt":1,"failing":[]}',
+      ...['7', '{"queued":true}', '{"head":"","queued":true}', '{"head":"aaa"}', '{"head":"aaa","queued":false}', '{"head":"aaa","autoAt":"soon"}', '{"head":"aaa","autoAt":5}', '{"head":"aaa","queued":true,"gone":false}'].map(
+        (landing) => `{"v":9,"startedAt":1,"failing":[],"pulls":{"acme/web":{"open":[{"number":4,"mergeable":"mergeable","checks":"none","review":"none","landing":${landing}}]}}}`,
+      ),
       ...['7', '{"jobs":[41]}', '{"head":"aaa"}', '{"head":"aaa","jobs":["41"]}', '{"head":"aaa","jobs":[0]}'].map(
         (told) => `{"v":8,"startedAt":1,"failing":[],"pulls":{"acme/web":{"open":[{"number":4,"mergeable":"mergeable","checks":"failing","review":"none","told":${told}}]}}}`,
       ),

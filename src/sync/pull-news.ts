@@ -29,6 +29,19 @@ export interface PullMark {
   readonly logOwed?: true;
   /** The head commit whose failing checks were told, and the ids of the failed jobs told for it (T8209). */
   readonly told?: { readonly head: string; readonly jobs: readonly number[] };
+  /** How it was on its way to landing; left out when it was not (`landingStep`). */
+  readonly landing?: LandingMark;
+}
+
+/** A pull request on its way to landing, as the last read saw it: in the merge queue, or a person's auto-merge on. */
+export interface LandingMark {
+  /** The head commit that was to land. */
+  readonly head: string;
+  readonly queued?: true;
+  /** When a person switched its auto-merge on, an ISO time. */
+  readonly autoAt?: string;
+  /** The last read found it off its way, still open at the same head: the next read tells it, unless it landed meanwhile. */
+  readonly gone?: true;
 }
 
 /**
@@ -41,7 +54,10 @@ export interface PullWatch {
 }
 
 /** What happened to a pull request between two reads. */
-export type PullEventKind = 'opened' | 'merged' | 'closed' | 'conflict' | 'checks-failing' | 'ci-log' | 'checks-passing' | 'approved' | 'changes-requested';
+export type PullEventKind = 'opened' | 'merged' | 'closed' | 'conflict' | 'checks-failing' | 'ci-log' | 'checks-passing' | 'approved' | 'changes-requested' | LandingEventKind;
+
+/** News of a pull request that was on its way to landing (`landingStep`). */
+type LandingEventKind = 'dropped' | 'landing-moved' | 'landing-unapproved';
 
 export interface PullEvent {
   readonly kind: PullEventKind;
@@ -85,7 +101,8 @@ const FRESH = { mergeable: 'mergeable', checks: 'none', review: 'none' } as cons
  * ended in this read is dropped, as an open read cut at its limit leaves it out; it marks again silently when read.
  * A mark that owes a log read gives `ci-log` while its checks still fail, for ci-excerpt.ts to read or put off again,
  * unless they are told as a new failure, whose own log read covers it; the new mark owes nothing until `owingLogs`
- * says so, but for one whose checks are pending meanwhile.
+ * says so, but for one whose checks are pending meanwhile. One that was on its way to landing and is no more, or can
+ * no longer land as it is, is news by `landingStep`.
  */
 export function pullEvents(before: PullWatch | undefined, open: readonly HostPull[], changed: readonly HostPull[]): PullStep {
   const marks = new Map((before?.open ?? []).map((mark) => [mark.number, mark]));
@@ -108,9 +125,10 @@ export function pullEvents(before: PullWatch | undefined, open: readonly HostPul
     }
     const last = mark ?? (fresh ? { number: pull.number, ...FRESH } : undefined);
     const failure = failureStep(last, pull);
-    const now: PullMark = { number: pull.number, mergeable: pull.mergeable === 'unknown' ? (last?.mergeable ?? 'unknown') : pull.mergeable, checks: pull.checks, review: pull.review, ...failure.kept };
+    const landing = landingStep(last, pull);
+    const now: PullMark = { number: pull.number, mergeable: pull.mergeable === 'unknown' ? (last?.mergeable ?? 'unknown') : pull.mergeable, checks: pull.checks, review: pull.review, ...failure.kept, ...landing.kept };
     if (last !== undefined) {
-      events.push(...changes(last, now, failure.starts).map((kind) => ({ kind, pull })));
+      events.push(...[...changes(last, now, failure.starts), ...landing.news].map((kind) => ({ kind, pull })));
       if (last.logOwed === true && now.checks === 'failing' && !failure.starts) {
         events.push({ kind: 'ci-log', pull });
       }
@@ -200,6 +218,50 @@ function startsFailing(last: PullMark, head: string | undefined, toldHere: reado
   }
   const still = failed.filter(({ id }) => toldHere.includes(id));
   return untold && still.length > 0 && still.every(({ cancelled }) => cancelled === true);
+}
+
+/** What a pull request's way to landing gives as news, and what its new mark keeps of it. */
+interface LandingStep {
+  readonly news: readonly LandingEventKind[];
+  readonly kept: Pick<PullMark, 'landing'>;
+}
+
+/**
+ * A pull request on its way to landing that stops there says nothing on the host, so its session would wait for a
+ * merge that never comes (#2206). At the head marked:
+ * - off its way is `dropped`, told at the second read that finds it so: the host takes one out of its merge queue a
+ *   moment before it merges it, so a read between the two would tell a landing as a drop;
+ * - still on its way with its approval gone is `landing-unapproved`, as it waits for a review nobody knows of.
+ * A head that moved takes it off its way, which whoever pushed knows; only auto-merge still on from the same
+ * switching-on is news (`landing-moved`), as it would now land a head nobody switched it on for. Switched on again
+ * since, it is not.
+ */
+function landingStep(last: PullMark | undefined, pull: HostPull): LandingStep {
+  const was = last?.landing;
+  const now = landingMark(pull);
+  const kept = now === undefined ? {} : { landing: now };
+  if (was === undefined) {
+    return { news: [], kept };
+  }
+  if (was.head !== pull.headCommit) {
+    return { news: now?.autoAt !== undefined && now.autoAt === was.autoAt ? ['landing-moved'] : [], kept };
+  }
+  if (now === undefined) {
+    return was.gone === true ? { news: ['dropped'], kept } : { news: [], kept: { landing: { ...was, gone: true } } };
+  }
+  return { news: last?.review === 'approved' && pull.review === 'review-required' ? ['landing-unapproved'] : [], kept };
+}
+
+/**
+ * The mark of a pull request on its way to landing now; undefined when it is not, or has no head to mark. Auto-merge a
+ * bot switched on is no such way: a workflow's own token starts no merge queue, and nobody waits for it.
+ */
+function landingMark({ headCommit, landing }: HostPull): LandingMark | undefined {
+  const autoAt = landing?.auto?.bot === false ? landing.auto.at : undefined;
+  if (headCommit === undefined || headCommit === '' || landing === undefined || (!landing.queued && autoAt === undefined)) {
+    return undefined;
+  }
+  return { head: headCommit, ...(landing.queued ? { queued: true } : {}), ...(autoAt === undefined ? {} : { autoAt }) };
 }
 
 /** The events a mark's change makes: each state that starts with it; `failureStarts` says whether its failing checks do. */
@@ -349,6 +411,9 @@ const EVENT_WORDS: Readonly<Record<PullEventKind, string>> = {
   'checks-passing': 'checks passing',
   approved: 'approved',
   'changes-requested': 'changes requested',
+  dropped: 'dropped on its way to landing',
+  'landing-moved': 'its head moved with auto-merge still on',
+  'landing-unapproved': 'lost its approval on its way to landing',
 };
 
 /** One session's inbox line, and whether it wakes the session. */
@@ -361,8 +426,8 @@ export interface PullNews {
  * The inbox line for `events`, one entry per pull request in the order first seen, at most NAMED_PULLS named and
  * the rest counted. A title is outside input: quoted, as data, and cut short. Failing checks with an excerpt name
  * each failed job and step, quoted and cut the same way, and the file holding its log's end. It wakes the session only for what
- * needs its hand now (T3021 section 3): a conflict, failing checks, their log once it is out or changes requested on a session's own pull
- * request (one of our authors' branch that names a task, `ownBranchTask`). The rest (a merge, a close, an approval,
+ * needs its hand now (T3021 section 3): a conflict, failing checks, their log once it is out, changes requested or a landing that stopped
+ * (`landingStep`) on a session's own pull request (one of our authors' branch that names a task, `ownBranchTask`). The rest (a merge, a close, an approval,
  * checks passing, an outsider's conflict or red checks, which are the outsider's to fix, anything a follower hears,
  * and an outsider's new pull request, which is intake work for the watcher, githubWatcher, answered by its target, not
  * at once; waking the lead for each cost a full turn of its context) waits for the session's next turn. Anyone not
@@ -392,6 +457,9 @@ function wakes(kind: PullEventKind, pull: HostPull, ours: OurLogins): boolean {
     case 'checks-failing':
     case 'ci-log':
     case 'changes-requested':
+    case 'dropped':
+    case 'landing-moved':
+    case 'landing-unapproved':
       return ownBranchTask(pull, ours) !== undefined;
     case 'opened':
     case 'merged':
@@ -411,6 +479,21 @@ function conflictFix(pull: HostPull, ours: OurLogins): string {
   return isOurAuthor(pull.authorAssociation, pull.author, ours)
     ? 'rebase it onto the newest base and push it back to the same branch with --force-with-lease'
     : `teamrig pr conflicts ${pull.repo}#${pull.number} names its files: comment the rebase it needs, or take it over`;
+}
+
+/** The way back to landing, said with each landing event; empty for any other kind. */
+function landingFix(kind: PullEventKind, pull: HostPull): string {
+  const merge = `teamrig pr merge ${pull.repo}#${pull.number}`;
+  switch (kind) {
+    case 'dropped':
+      return `still open at the same head, out of the merge queue or its auto-merge off: read why, fix it, then ${merge} again`;
+    case 'landing-moved':
+      return `it would land a head nobody switched it on for: switch it off, have the new head approved, then ${merge}`;
+    case 'landing-unapproved':
+      return `it waits for a review: have its head approved again, then ${merge} if it is not on its way`;
+    default:
+      return '';
+  }
 }
 
 /** Failing checks that say nothing of the change: the jobs no step of which ran, and the summary job red because of them. */
@@ -433,7 +516,8 @@ function eventWords({ kind, pull, ci, untaken }: PullEvent, ours: OurLogins): st
     return `${EVENT_WORDS[kind]} (${conflictFix(pull, ours)})`;
   }
   if (kind !== 'opened') {
-    return EVENT_WORDS[kind];
+    const fix = landingFix(kind, pull);
+    return fix === '' ? EVENT_WORDS[kind] : `${EVENT_WORDS[kind]} (${fix})`;
   }
   const by = pull.author === '' ? 'a deleted account' : pull.author;
   const where = [...(isOurAuthor(pull.authorAssociation, pull.author, ours) ? [] : ['outside']), ...(pull.fork ? ['fork'] : []), ...(pull.draft ? ['draft'] : [])];
