@@ -82,7 +82,7 @@ import { hostPinChanges, terminalHostsDir } from '../../composition/terminal-hos
 import { FEATURE_HINTS } from '../../composition/feature-hints.ts';
 import { hostChangedWarnings } from '../host-changed-check.ts';
 import { logSizeWarnings } from '../log-size-check.ts';
-import { closedSinceOf, hintDayOf, openTabsOf } from '../hint-facts.ts';
+import { closedSinceOf, hintDayOf, openTabsOf, readHintFacts } from '../hint-facts.ts';
 import { offHelpsWarnings } from '../off-helps-check.ts';
 import { githubLateWarnings } from '../github-late-check.ts';
 import { areaLabelWarnings } from '../area-label-check.ts';
@@ -1578,8 +1578,15 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const autoMode = [...(await autoModeStaleWarnings(runtime, own.paths, own.config)), ...(await autoModeInstallWarnings(runtime, own.paths, own.config, project))];
   const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
   const chat = chatConfigWarnings(own.team, own.config.chat, own.config.connectors, await teamChatConnectors(own.config));
-  const openTabs = await openTabsOf(runtime, own.paths);
-  const day = await hintDayOf(own.config, async () => await readStoredWeek(runtime, own.paths, own.config, now.getTime()));
+  const hintFacts = await readHintFacts(
+    {
+      openTabs: async () => await openTabsOf(runtime, own.paths),
+      day: async () => await hintDayOf(own.config, async () => await readStoredWeek(runtime, own.paths, own.config, now.getTime())),
+      namesWindows: async () => await namesWindows(own.config.open.terminal, runtime),
+      closedSince: async () => await closedSinceOf(runtime.files, own.paths.sessionLog, own.config),
+    },
+    (line) => runtime.out.stderr(line),
+  );
   const offHelps = offHelpsWarnings(
     {
       team: own.team,
@@ -1588,12 +1595,9 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
       otherTeams: otherTeamConfigs(loaded, own.team),
       now: now.getTime(),
       usedPct,
-      openTabs,
-      day,
+      ...hintFacts,
       machineTeams: loaded.teams.size,
-      namesWindows: await namesWindows(own.config.open.terminal, runtime),
       zone,
-      closedSince: await closedSinceOf(runtime.files, own.paths.sessionLog, own.config),
     },
     FEATURE_HINTS,
   );

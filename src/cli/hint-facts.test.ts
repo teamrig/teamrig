@@ -1,16 +1,71 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import type { JsonRecord } from '../core/guards.ts';
 import { homeCloseOf, sessionLogLine } from '../sessions/log.ts';
 import { formatTabNeed, type TabNeed } from '../tabs/need.ts';
+import { CliHarness, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { testConfig } from '../testing/config.ts';
+import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { closedSinceOf, hintDayOf, openTabsOf } from './hint-facts.ts';
+import { closedSinceOf, hintDayOf, openTabsOf, readHintFacts, type HintFacts, type HintReads } from './hint-facts.ts';
+import { EXIT } from './runtime.ts';
 
 const PATHS = { tabs: '/team/state/tabs', tabAsks: '/team/state/tab-asks.stamp' };
 
 function tab(session: string, pid: number | null): TabNeed {
   return { session, state: 'ready', kind: null, text: null, task: null, pid, since: '2030-01-07T09:00:00.000Z' };
 }
+
+describe('readHintFacts: a read that fails (T4584)', () => {
+  const FACTS: HintFacts = { openTabs: [tab('alpha', 7100)], day: { allowancePct: 9, plannedPct: 14 }, namesWindows: true, closedSince: new Map([['alpha', 1]]) };
+  const READS: HintReads = {
+    openTabs: async () => FACTS.openTabs,
+    day: async () => FACTS.day,
+    namesWindows: async () => FACTS.namesWindows,
+    closedSince: async () => FACTS.closedSince,
+  };
+  const fails = async (): Promise<never> => {
+    throw systemError('EACCES');
+  };
+  const read = async (overrides: Partial<HintReads>): Promise<{ facts: HintFacts; lines: string[] }> => {
+    const lines: string[] = [];
+    const facts = await readHintFacts({ ...READS, ...overrides }, (line) => lines.push(line));
+    return { facts, lines };
+  };
+  const leftOut = (what: string): string => `WARN ${what} could not be read, so the OFF-HELPS hints that need it are left out: EACCES: simulated`;
+
+  it('gives every fact and says nothing while each read works', async () => {
+    assert.deepEqual(await read({}), { facts: FACTS, lines: [] });
+  });
+
+  it('leaves out the one fact, keeps the others, and says so in one line', async () => {
+    assert.deepEqual(await read({ openTabs: fails }), { facts: { ...FACTS, openTabs: undefined }, lines: [leftOut("the list of the team's open tabs")] });
+    assert.deepEqual(await read({ day: fails }), { facts: { ...FACTS, day: undefined }, lines: [leftOut("the account's week")] });
+    assert.deepEqual(await read({ namesWindows: fails }), { facts: { ...FACTS, namesWindows: false }, lines: [leftOut('what the terminal can do')] });
+    assert.deepEqual(await read({ closedSince: fails }), { facts: { ...FACTS, closedSince: new Map() }, lines: [leftOut('the session log')] });
+  });
+});
+
+describe('teamrig check and start with a hint read that fails (T4584)', () => {
+  const LEAD = { env: { TEAMRIG_SESSION: 'lead' } };
+  const LOG = join(TEAM_HOME, 'state', 'session-log.jsonl');
+
+  for (const command of ['check', 'start']) {
+    it(`${command} still reports, and names the read in one line`, async () => {
+      const team: JsonRecord = { ...TEAM, wake: { enabled: true } };
+      const kit = new CliHarness(team);
+      const files = new FaultyFiles(kit.files).fail('read', LOG, systemError('EACCES'));
+      const result = await kit.run([command], { ...LEAD, files });
+      assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+      assert.notEqual(result.stdout.length, 0);
+      assert.deepEqual(
+        result.stderr.filter((line) => line.includes('OFF-HELPS')),
+        ['WARN the session log could not be read, so the OFF-HELPS hints that need it are left out: EACCES: simulated'],
+      );
+    });
+  }
+});
 
 describe('openTabsOf (T4584)', () => {
   it('keeps the tabs whose process runs, and leaves out a killed tab and one with no process known', async () => {

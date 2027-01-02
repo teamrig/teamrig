@@ -19,8 +19,11 @@ export interface HintContext {
   readonly now: number;
   /** The share of the weekly limit used, in percent; undefined while no usage reading tells it. */
   readonly usedPct: number | undefined;
-  /** The team's tabs whose AI CLI still runs, with what each asks the user. */
-  readonly openTabs: readonly TabNeed[];
+  /**
+   * The team's tabs whose AI CLI still runs, with what each asks the user; undefined when they could not be read, which
+   * is not the same as none open: a probe that took it for none would call an open session closed.
+   */
+  readonly openTabs: readonly TabNeed[] | undefined;
   /** The account's day; undefined while it is unknown, or the budget's settings leave no hint to read it. */
   readonly day: DayPlan | undefined;
   /** How many teams this machine holds, of any tree, this one included. */

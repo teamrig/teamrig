@@ -324,6 +324,19 @@ describe('the feature hints: open.idle.reopenForDueToday (T4584)', () => {
   });
 });
 
+describe('the feature hints: open tabs that could not be read (T4584)', () => {
+  it('says nothing in each row that needs them, though its other facts hold', () => {
+    const openTabs = undefined;
+    const closedSince = new Map([['alpha', HINT_NOW - 3_600_000]]);
+    const tasks = [testTask({ due: '2030-01-07', assignedAt: new Date(HINT_NOW - 2_700_000).toISOString() })];
+    assert.notEqual(lineOf('open.idle.reopenForDueToday', { closedSince, tasks }), undefined, 'no tab open: the owner is closed');
+    assert.equal(lineOf('open.idle.reopenForDueToday', { closedSince, tasks, openTabs }), undefined, 'tabs unread: the owner may be open');
+    assert.equal(lineOf('tabStatus.enabled', { openTabs }), undefined);
+    assert.equal(lineOf('needsYou.osToast', { openTabs }), undefined);
+    assert.equal(lineOf('open.teamWindow', { namesWindows: true, machineTeams: 2, openTabs }), undefined);
+  });
+});
+
 describe('the feature hints: the table (T4584)', () => {
   it('holds one entry per key, each a config key path', () => {
     const keys = FEATURE_HINTS.map((hint) => hint.key);

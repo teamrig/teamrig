@@ -1,8 +1,10 @@
 import type { DayPlan } from '../budget/pause.ts';
 import type { WeekReading } from '../budget/week.ts';
 import type { KitConfig } from '../config/types.ts';
+import { errorMessage } from '../core/guards.ts';
 import type { TeamPaths } from '../core/home.ts';
 import type { SessionProcesses } from '../open/session-processes.ts';
+import type { HintContext } from '../register/feature-hint.ts';
 import { closedOf, SessionLog, type SessionLogFiles } from '../sessions/log.ts';
 import { TabNeedStore, type TabNeed } from '../tabs/need.ts';
 import type { CliRuntime } from './runtime.ts';
@@ -11,6 +13,31 @@ import type { CliRuntime } from './runtime.ts';
  * The facts the feature hints read (src/composition/feature-hints.ts) that `check` does not hold for another flag
  * (T4584): each costs little, as `check` runs at every work block's start.
  */
+export type HintFacts = Pick<HintContext, 'openTabs' | 'day' | 'namesWindows' | 'closedSince'>;
+
+/** How each fact is read; the names are those of the facts. */
+export type HintReads = { readonly [Fact in keyof HintFacts]: () => Promise<HintFacts[Fact]> };
+
+/**
+ * The facts, each read on its own. A read that fails leaves out the hints that need it and says so in one line: a hint
+ * is a suggestion, so it must not stop the check or the start report that carries the team's real warnings.
+ */
+export async function readHintFacts(reads: HintReads, warn: (line: string) => void): Promise<HintFacts> {
+  const orLeftOut = async <T>(what: string, read: () => Promise<T>, unread: T): Promise<T> => {
+    try {
+      return await read();
+    } catch (error) {
+      warn(`WARN ${what} could not be read, so the OFF-HELPS hints that need it are left out: ${errorMessage(error)}`);
+      return unread;
+    }
+  };
+  return {
+    openTabs: await orLeftOut("the list of the team's open tabs", reads.openTabs, undefined),
+    day: await orLeftOut("the account's week", reads.day, undefined),
+    namesWindows: await orLeftOut('what the terminal can do', reads.namesWindows, false),
+    closedSince: await orLeftOut('the session log', reads.closedSince, new Map()),
+  };
+}
 
 /** The team's tabs whose AI CLI still runs: a tab file outlives a tab that was killed, and one with no process known tells nothing. */
 export async function openTabsOf(

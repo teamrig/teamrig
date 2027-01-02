@@ -203,7 +203,7 @@ const tabStatusHint: FeatureHint = {
   key: 'tabStatus.enabled',
   isOff: (config) => !config.tabStatus.enabled,
   wouldHelp: ({ openTabs }) =>
-    openTabs.length < OFF_HELPS_MIN_OPEN_TABS
+    openTabs === undefined || openTabs.length < OFF_HELPS_MIN_OPEN_TABS
       ? undefined
       : `${openTabs.length} tabs of the team are open: a colored circle before each tab's title shows which works, which is done and which waits for the user. ` +
         `It shows where the AI CLI leaves the tab title to hooks, which ${KIT_NAME} install offers to set`,
@@ -215,7 +215,7 @@ const osToastHint: FeatureHint = {
   key: 'needsYou.osToast',
   isOff: (config) => config.needsYou.enabled && !config.needsYou.osToast,
   wouldHelp: ({ config, openTabs, now }) => {
-    const oldest = asksFor(openTabs, null, config.needsYou.kinds).at(-1);
+    const oldest = openTabs === undefined ? undefined : asksFor(openTabs, null, config.needsYou.kinds).at(-1);
     const waitedMs = oldest === undefined ? 0 : now - Date.parse(oldest.since);
     return oldest === undefined || waitedMs < PROMPT_HOLD_MS
       ? undefined
@@ -233,8 +233,11 @@ const teamWindowHint: FeatureHint = {
   key: 'open.teamWindow',
   isOff: (config) => !config.open.teamWindow,
   wouldHelp: ({ openTabs, machineTeams, namesWindows }) => {
+    if (openTabs === undefined || !namesWindows) {
+      return undefined;
+    }
     const shared = machineTeams > 1 && openTabs.length > 0;
-    if (!namesWindows || (!shared && openTabs.length <= OFF_HELPS_MAX_SHARED_WINDOW_TABS)) {
+    if (!shared && openTabs.length <= OFF_HELPS_MAX_SHARED_WINDOW_TABS) {
       return undefined;
     }
     const teams = shared ? `this machine has ${machineTeams} teams, and ` : '';
@@ -252,6 +255,9 @@ export const OFF_HELPS_MIN_CLOSED_WAIT_MS = 30 * 60 * 1000;
  * it. Right-now work is left out, as it reopens its owner with the key off too; so is a task its owner has begun.
  */
 function longestClosedWait({ tasks, openTabs, now, zone, closedSince }: HintContext): Task | undefined {
+  if (openTabs === undefined) {
+    return undefined;
+  }
   const open = new Set(openTabs.map((tab) => tab.session));
   const [longest] = tasks
     .filter((task) => {
