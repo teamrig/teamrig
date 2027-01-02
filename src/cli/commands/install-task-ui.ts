@@ -4,7 +4,8 @@ import { PANE_MARKETPLACE } from '../../kit/kit-marketplace.ts';
 import { isUnsupported, type HostPlugin, type HostPorts, type PluginInstall } from '../../ports/host/index.ts';
 import { releasedEntry, type UiPin } from '../../ui/released.ts';
 import { OLD_PANE_PLUGIN, PANE_PLUGIN } from '../../update/sources.ts';
-import { runSteps } from '../../update/runner.ts';
+import { paneMove, type PaneMove } from '../../update/pane-move.ts';
+import { runPlanned } from '../../update/runner.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { uiLookOf } from '../status.ts';
 import { hostPresence, pluginFileText, type FoundProgram, type HostOutcome } from './setup-hosts.ts';
@@ -55,40 +56,32 @@ interface DockingHost {
 /**
  * The task UI docked in `host`: `teamrig-ui` installed through its program unless its plugin list holds it, and each
  * every-project install of the old `teamrig-pane` uninstalled where the host names how. A project's own install of the
- * old name is left to the person, named in a NOTE, as it lives in that project's settings.
+ * old name is left to the person, named in a NOTE, as it lives in that project's settings. The lists are read again
+ * after each step, as a marketplace added fresh registers under its own catalog's name.
  */
 async function dockedUi(runtime: CliRuntime, host: DockingHost, write: boolean): Promise<HostOutcome> {
   const { name, ports, plugin, program } = host;
-  const installs = plugin.installs(await pluginFileText(runtime, ports, plugin.listFile)) ?? [];
-  const current = installs.find((each) => each.plugin === PANE_PLUGIN);
-  const olds = installs.filter((each) => each.plugin === OLD_PANE_PLUGIN);
-  const removable = plugin.uninstallSteps === undefined ? [] : uniqueByKey(olds.filter((each) => each.reach.kind === 'every project'));
-  const notes = olds.filter((each) => !removable.includes(each)).map((each) => `  NOTE ${name}: ${oldInstallNote(each)}`);
-  const steps = [
-    ...(current === undefined ? (plugin.installSteps?.(await pluginFileText(runtime, ports, plugin.marketplacesFile), PANE_PLUGIN, PANE_MARKETPLACE.name, PANE_MARKETPLACE.repository) ?? []) : []),
-    ...removable.flatMap((each) => plugin.uninstallSteps?.(OLD_PANE_PLUGIN, each.marketplace) ?? []),
-  ];
+  const plan = async (): Promise<PaneMove> =>
+    paneMove(plugin, await pluginFileText(runtime, ports, plugin.listFile), await pluginFileText(runtime, ports, plugin.marketplacesFile));
+  const { steps, docksFrom, removes, leaves, current } = await plan();
+  const notes = leaves.map((each) => `  NOTE ${name}: ${oldInstallNote(each)}`);
   if (steps.length === 0) {
     return { lines: [`UNCHANGED ${name}: the docked task UI ${PANE_PLUGIN} ${current?.version ?? ''} is installed`.trimEnd(), ...notes], failed: false };
   }
   const what = [
-    ...(current === undefined ? [`docks the task UI ${PANE_PLUGIN} from the ${PANE_MARKETPLACE.name} marketplace (${PANE_MARKETPLACE.repository})`] : []),
-    ...(removable.length > 0 ? [`uninstalls ${OLD_PANE_PLUGIN}, its name before the rename`] : []),
+    ...(docksFrom === undefined ? [] : [`docks the task UI ${PANE_PLUGIN} from the ${docksFrom} marketplace (${PANE_MARKETPLACE.repository})`]),
+    ...(removes.length > 0 ? [`uninstalls ${OLD_PANE_PLUGIN}, its name before the rename`] : []),
   ].join(' and ');
   const runLine = (step: readonly string[]): string => [program.name, ...step].join(' ');
   if (!write) {
     return { lines: [`PREVIEW nothing run (add --yes to run) ${name}: ${what}`, ...steps.map((step) => `  RUN ${runLine(step)}`), ...notes], failed: false };
   }
-  const outcome = await runSteps({ hooks: runtime.hooks, env: runtime.env, program: program.found, name: program.name, cwd: runtime.userHome }, steps);
+  const deps = { hooks: runtime.hooks, env: runtime.env, program: program.found, name: program.name, cwd: runtime.userHome };
+  const outcome = await runPlanned(deps, async () => (await plan()).steps);
   if (!outcome.ok) {
     return { lines: [`FAILED ${name}: ${outcome.step}${outcome.said === '' ? '' : `: ${outcome.said.slice(0, 300)}`}`, ...notes], failed: true };
   }
   return { lines: [`INSTALLED ${name}: the task UI ${PANE_PLUGIN} is docked; a new session shows it`, ...notes], failed: false };
-}
-
-/** One install per host key: the host uninstalls a plugin by its key, once. */
-function uniqueByKey(installs: readonly PluginInstall[]): readonly PluginInstall[] {
-  return installs.filter((each, at) => installs.findIndex((other) => other.key === each.key) === at);
 }
 
 function oldInstallNote(install: PluginInstall): string {

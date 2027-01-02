@@ -13,6 +13,8 @@ export interface WorldMarketplace {
   readonly ref?: string;
   /** Whether the host updates it by itself, as a person chose; none where nobody chose. */
   readonly autoUpdate?: boolean;
+  /** The `owner/name` of the repository a clone comes from; none for `acme/<name>`, and always none for a directory. */
+  readonly repository?: string;
 }
 
 /**
@@ -22,7 +24,7 @@ export interface WorldMarketplace {
 export interface PluginWorld {
   /** The plugin list holding these installs, in this order, and nothing else. */
   readonly list: (installs: readonly WorldInstall[]) => string;
-  /** The marketplace list holding these marketplaces and nothing else; a clone named `<name>` is of `acme/<name>`. */
+  /** The marketplace list holding these marketplaces and nothing else; a clone that names no repository is of `acme/<name>`. */
   readonly marketplaces: (entries: readonly WorldMarketplace[]) => string;
   /** User settings naming each of these marketplaces' sources themselves, as a person who added them there has. */
   readonly settings: (entries: readonly WorldMarketplace[]) => JsonRecord;
@@ -191,6 +193,23 @@ const CASES: readonly PluginCase[] = [
     },
   },
   {
+    id: 'plugin.marketplace-from',
+    title: 'finds the name a marketplace is listed under by the repository it was cloned from, the first asked for first',
+    features: ['plugin.install-update'],
+    run: ({ port, world }) => {
+      if (port.marketplaceFrom === undefined) {
+        return;
+      }
+      const panel: WorldMarketplace = { name: 'panel', source: { kind: 'clone', installLocation: '/home/me/marketplaces/panel' }, repository: 'acme/window' };
+      const text = world.marketplaces([DIRECTORY, { ...CLONE, repository: 'acme/tools' }, panel]);
+      assert.equal(port.marketplaceFrom(text, ['acme/window']), 'panel');
+      assert.equal(port.marketplaceFrom(text, ['acme/window', 'acme/tools']), 'panel');
+      assert.equal(port.marketplaceFrom(text, ['acme/gone', 'acme/tools']), CLONE.name);
+      assert.equal(port.marketplaceFrom(text, ['acme/gone']), undefined);
+      assert.equal(port.marketplaceFrom(world.marketplaces([]), ['acme/window']), undefined);
+    },
+  },
+  {
     id: 'plugin.channel-ref',
     title: 'reads the branch a cloned marketplace follows, its default branch apart from one not listed',
     features: ['plugin.install-update'],
@@ -293,6 +312,7 @@ export function yesPlugin(): PluginSubject {
       updateSteps: () => [['update']],
       installSteps: () => [['install']],
       uninstallSteps: () => [['uninstall']],
+      marketplaceFrom: () => 'market',
       marketplaceRef: () => ({ ref: undefined }),
       channelPlan: () => ({ ok: true, value: { settings: {}, before: undefined, after: undefined, steps: [['update']] } }),
       autoUpdatePlan: () => ({ kind: 'write', settings: {} }),

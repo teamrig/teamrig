@@ -75,3 +75,24 @@ export async function runSteps(deps: StepDeps, steps: readonly (readonly string[
   }
   return { ok: true };
 }
+
+/**
+ * Runs the steps `plan` gives, asking it again after each one, so a step that changes the host's lists (a marketplace
+ * added under a name nobody could know before) is planned from what they hold then. Each round runs the plan's first
+ * step not run yet; a step runs once at most, so a plan whose step left the lists as they were still ends. Stops at
+ * the first step that fails.
+ */
+export async function runPlanned(deps: StepDeps, plan: () => Promise<readonly (readonly string[])[]>): Promise<ApplyOutcome> {
+  const ran = new Set<string>();
+  for (;;) {
+    const next = (await plan()).find((step) => !ran.has(JSON.stringify(step)));
+    if (next === undefined) {
+      return { ok: true };
+    }
+    ran.add(JSON.stringify(next));
+    const outcome = await runSteps(deps, [next]);
+    if (!outcome.ok) {
+      return outcome;
+    }
+  }
+}

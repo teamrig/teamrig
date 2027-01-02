@@ -132,12 +132,18 @@ function updateSteps(plugin: string, marketplace: string): readonly (readonly st
 }
 
 /**
- * The marketplace added from its GitHub repository unless Claude Code already lists it, then the plugin installed at
- * Claude Code's default user scope, which serves every project: the way `/plugin` lands a first install.
+ * The marketplace added from its GitHub repository, or its clone updated when Claude Code already lists one, then the
+ * plugin installed at Claude Code's default user scope, which serves every project: the way `/plugin` lands a first
+ * install. An install reads the clone as it is, so a plugin its catalog gained since is not found without the update
+ * (probed 12-24). A marketplace in a local folder is read in place and needs neither.
  */
 function installSteps(marketplacesText: string, plugin: string, marketplace: string, repository: string): readonly (readonly string[])[] {
   const install = ['plugin', 'install', `${plugin}@${marketplace}`];
-  return marketplaceSource(marketplacesText, marketplace) === undefined ? [['plugin', 'marketplace', 'add', repository], install] : [install];
+  const source = marketplaceSource(marketplacesText, marketplace);
+  if (source === undefined) {
+    return [['plugin', 'marketplace', 'add', repository], install];
+  }
+  return source.kind === 'clone' ? [['plugin', 'marketplace', 'update', marketplace], install] : [install];
 }
 
 /** The plugin uninstalled from Claude Code's default user scope, the one `installSteps` installs it at. */
@@ -233,6 +239,18 @@ function isRepository(source: unknown, repository: string): boolean {
   return named?.toLowerCase() === repository.toLowerCase();
 }
 
+function marketplaceFrom(marketplacesText: string, repositories: readonly string[]): string | undefined {
+  const known = parsed(marketplacesText);
+  const names = isFields(known) ? Object.keys(known) : [];
+  for (const repository of repositories) {
+    const name = names.find((each) => isRepository(knownEntryOf(marketplacesText, each)?.['source'], repository));
+    if (name !== undefined) {
+      return name;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Claude Code updates a marketplace's plugins as it starts when `autoUpdate` says so on the settings'
  * `extraKnownMarketplaces` entry, then on the marketplace list's entry (where `/plugin` writes a person's toggle), and
@@ -269,6 +287,7 @@ export const hostPlugin: HostPlugin = {
   updateSteps,
   installSteps,
   uninstallSteps,
+  marketplaceFrom,
   marketplaceRef,
   channelPlan,
   autoUpdatePlan,
