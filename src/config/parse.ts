@@ -117,7 +117,8 @@ import {
   TERMINAL_HOST_LIMITS,
 } from './limits.ts';
 import { HIRE_CAP_DROPPED, IDLE_RETIRE_DROPPED, LARGE_WINDOW_DROPPED } from './migrate.ts';
-import { ConfigReader, describe, isValidRegex, shortLine, type Check, type ConfigIssue } from './reader.ts';
+import { ConfigReader, describe, isRepoName, isValidRegex, shortLine, type Check, type ConfigIssue } from './reader.ts';
+import { parseWatchRoles } from './parse-watch-roles.ts';
 import { splitAreaGlob } from './areas.ts';
 import {
   AUTO_RESTART_LEAD,
@@ -306,10 +307,6 @@ const isRoleHolder: Check<string> = (holder) =>
 const isTimeZone: Check<string> = (name) => (TimeZone.of(name) === undefined ? 'expected an IANA time zone name such as Asia/Jerusalem' : undefined);
 
 const isUtcTime: Check<string> = (time) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? undefined : 'expected a UTC time as HH:MM');
-
-/** A repository as GitHub names it: an owner login, a slash, then letters, digits, `.`, `_` or `-`. */
-const isRepoName: Check<string> = (repo) =>
-  /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9._-]{1,100}$/i.test(repo) ? undefined : 'expected a GitHub repository as owner/name';
 
 /** A GitHub login: letters, digits or -, starting with a letter or digit, at most 39 characters. */
 const isGithubLogin: Check<string> = (login) => (/^[a-z0-9][a-z0-9-]{0,38}$/i.test(login) ? undefined : 'expected a GitHub login: letters, digits or -, at most 39 characters');
@@ -671,10 +668,15 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
   reportRenamedKey(read, rolesRaw, 'roles', 'coordinatorOwner', 'deliveryOwner');
   const deliveryOwner = read.optionalString(rolesRaw, 'deliveryOwner', 'roles', isRoleHolder);
   const securityReviewer = read.optionalString(rolesRaw, 'securityReviewer', 'roles', isRoleHolder);
+  // A watch role adds its findings to this team's register, so its holder is a session of the team (#2325).
+  const boardKeeper = read.optionalString(rolesRaw, 'boardKeeper', 'roles', isSessionName);
+  const deliveryWatcher = read.optionalString(rolesRaw, 'deliveryWatcher', 'roles', isSessionName);
   for (const [key, name] of [
     ['lead', lead],
     ['deliveryOwner', deliveryOwner],
     ['securityReviewer', securityReviewer],
+    ['boardKeeper', boardKeeper],
+    ['deliveryWatcher', deliveryWatcher],
   ] as const) {
     // A holder on a team above is the tree's to check (tree-role), as only the tree sees that team.
     if (name !== undefined && name !== '' && sessions.length > 0 && !ADDRESS_PATTERN.test(name) && !sessions.includes(name)) {
@@ -731,6 +733,8 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
       lead,
       ...(deliveryOwner === undefined ? {} : { deliveryOwner }),
       ...(securityReviewer === undefined ? {} : { securityReviewer }),
+      ...(boardKeeper === undefined ? {} : { boardKeeper }),
+      ...(deliveryWatcher === undefined ? {} : { deliveryWatcher }),
     },
     leads,
     ownerGates,
@@ -825,6 +829,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     },
     github: parseGithub(read, read.section(raw, 'github', ''), sessions),
     sync: parseSync(read, read.section(raw, 'sync', '')),
+    watchRoles: parseWatchRoles(read, read.section(raw, 'watchRoles', '')),
     serviceRoles: parseServiceRoles(read, read.section(raw, 'serviceRoles', ''), sessions),
     connectors: parseConnectors(read, read.section(raw, 'connectors', '')),
     terminalHosts: parseTerminalHosts(read, read.section(raw, 'terminalHosts', '')),
