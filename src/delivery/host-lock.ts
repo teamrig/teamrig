@@ -12,8 +12,8 @@ import { admissionOrder, classOf, laneOf, placeInLine, type AdmissionRules, type
 import type { HeldWakes } from './held-wakes.ts';
 import { ceilingFullText, heavyStart, LIGHT_START, type CeilingAnswer, type CeilingFull, type StartCeiling } from './cpu-ceiling.ts';
 import { cappedAt, startIdleOf, type CpuFit, type CpuGate, type CpuShort, type StartIdleCpu } from './cpu.ts';
-import { charge, DEFAULT_EXPECTED_MINUTES, EMPTY_TURNS, endedAtOf, endedText, isNewerTurns, parseTurns, settle, turnsFor, turnsText, type OpenCharge, type TurnsState } from './class-turns.ts';
-import { ARRIVAL_DIGITS, byAcquiredAt, isHeavyShare, MARKER_NAME, MARKER_SUFFIX, markerId, parseAway, parseLock, parseShare, parseWaiter, SHARE_NAME, stored, TICKET_NAME } from './lock-records.ts';
+import { DEFAULT_EXPECTED_MINUTES, turnsFor, type OpenCharge } from './class-turns.ts';
+import { ARRIVAL_DIGITS, byAcquiredAt, isHeavyShare, parseAway, parseLock, parseShare, parseWaiter, SHARE_NAME, stored, TICKET_NAME } from './lock-records.ts';
 import { arrivedAfterOwn, cutoffWaitOf, runningLocks, runningSteps, sameLinePlace, ticketExpiry, type RunningLock } from './line-order.ts';
 import type { LineTicket } from './line-state.ts';
 import { shortText, type CommitShort, type MemoryGate, type MemoryLook, type MemoryShort } from './memory-gate.ts';
@@ -21,6 +21,7 @@ import { Patience, standingBehind, waitsForCpu } from './patience.ts';
 import { takesShipSlot, type LineRequest, type RequestSource } from './process-request.ts';
 import type { TicketReads } from './ticket-reads.ts';
 import { isBesideHeavy, waitBeforeTurn, waitOnShares, type Hold } from './turn.ts';
+import { TurnsFile, type TurnsLook } from './turns-file.ts';
 import type { WaitCause } from './wait-cause.ts';
 import { causeOfLockWait } from './wait-log.ts';
 
@@ -147,16 +148,6 @@ interface OwnTicket {
 interface LinePlace {
   readonly ahead: readonly LockWaiter[];
   readonly capped?: SessionCapWait;
-}
-
-/**
- * The class turns as one look found them: the turns file's text (undefined when there is none), its state once the
- * steps' ends were read, and the names of the ended markers read.
- */
-interface TurnsLook {
-  readonly text: string | undefined;
-  readonly state: TurnsState;
-  readonly markers: readonly string[];
 }
 
 /** A waiter's place in the admission order, with the class turns it was ordered by and the classes with a step in line, its own among them. */
@@ -785,8 +776,7 @@ export class HostLock {
   private readonly queue: string;
   private readonly shared: string;
   private readonly admit: AdmitFile;
-  private readonly turns: string;
-  private readonly ended: string;
+  private readonly turns: TurnsFile;
   private readonly away: string;
   private readonly status: string;
   private readonly ttlMs: number;
@@ -799,8 +789,7 @@ export class HostLock {
     this.away = `${path}.away`;
     this.status = `${path}.status`;
     this.admit = new AdmitFile(admitFileOf(path), ports);
-    this.turns = `${path}.turns.json`;
-    this.ended = `${path}.ended`;
+    this.turns = new TurnsFile(path, ports);
     this.ttlMs = ttlMs;
     this.ports = ports;
   }
@@ -924,7 +913,7 @@ export class HostLock {
 
   /**
    * Releases a lock or share this step took; false when it is no longer the holder (it expired and another step took
-   * it). Its end is marked first while its class's charge is open ({@link markEnded}). A share set aside
+   * it). Its end is marked first while its class's charge is open ({@link TurnsFile.markEnded}). A share set aside
    * ({@link setAside}) is dropped, its end marked as it stepped away.
    */
   async release(lock: HostLockInfo): Promise<boolean> {
@@ -971,7 +960,7 @@ export class HostLock {
   private async dropHeld(id: string): Promise<boolean> {
     let dropped = false;
     try {
-      await this.markEnded(id);
+      await this.turns.markEnded(id);
     } finally {
       // A mark that cannot be written costs its class one correction; a hold left behind would cost every step its turn.
       dropped = await this.removeHeld(id);
@@ -1047,7 +1036,7 @@ export class HostLock {
    * re-run once main moved): it waits in line as the step it was, at the place of its first taking, asking what it
    * asked, and its share names the step's process again. `none` when no live step set a share aside with the id; the
    * kept share then goes. Its new taking opens a new charge for its class under the same id, which the end marked as
-   * it stepped away does not close ({@link settle}).
+   * it stepped away does not close (`settle` in class-turns.ts).
    */
   async takeBack(id: string, maxWaitMs: number, pollMs: number, onWait: Tell, stop?: AbortSignal): Promise<TakeBack> {
     const { files } = this.ports;
@@ -1104,20 +1093,6 @@ export class HostLock {
     return seen.kind === 'held' && seen.info.id === id ? (seen.info.awayMs ?? 0) : 0;
   }
 
-  /**
-   * Marks the end of the step that took `id` (`<lock>.ended/<id>.json`) while its class's charge in the turns file is
-   * open, so the next admission corrects that charge to the minutes the step ran. It is written before the lock or share
-   * goes ({@link turnsLook} says why); a step admitted with no charge (`serial`, or no request) marks nothing.
-   */
-  private async markEnded(id: string): Promise<void> {
-    const { files, clock } = this.ports;
-    const name = `${id}${MARKER_SUFFIX}`;
-    if (!MARKER_NAME.test(name) || !parseTurns(await files.read(this.turns)).open.some(({ ticket }) => ticket === id)) {
-      return;
-    }
-    await files.write(join(this.ended, name), endedText(new Date(clock.now()).toISOString()));
-  }
-
   /** The lock or share while the taking with `id` holds it and it is not stale; undefined otherwise. Takes and removes nothing. */
   async heldWith(id: string): Promise<HostLockInfo | undefined> {
     const seen = await this.read();
@@ -1147,7 +1122,7 @@ export class HostLock {
     }
     const state = await this.state();
     const running = runningLocks(state.kind === 'held' ? state.info : undefined, await this.shares());
-    const turns = await this.turnsLook(new Set(running.map(({ info }) => info.id)));
+    const turns = await this.turns.look(new Set(running.map(({ info }) => info.id)));
     const waiting = new Set(line.map(({ waiter }) => classOf(waiter, rules)));
     const now = clock.now();
     return placed(admissionOrder(line, now, rules, turnsFor(turns.state, waiting)), running, rules, now);
@@ -1270,7 +1245,7 @@ export class HostLock {
    * One look in line under `admission`, the rules as this look read them: in arrival order (none, or `serial`), or in
    * admission order (`pipeline`), where a
    * step that finds itself first looks again under the admit file and takes its turn there, keeping the class turns
-   * ({@link keepTurns}); while another step holds that file, it waits on it (`admitting`). Undefined once its ticket is
+   * ({@link TurnsFile.keep}); while another step holds that file, it waits on it (`admitting`). Undefined once its ticket is
    * gone, withdrawn. A look that took its turn and then throws gives it up, so the next look finds no hold of its own to wait on.
    */
   private async lookInLine(ticket: OwnTicket, removeUnknown: boolean, ask: StepAsk, admission: AdmissionRules | undefined): Promise<LineLook | undefined> {
@@ -1313,8 +1288,9 @@ export class HostLock {
     }
     const looked = await this.lookFrom(view.place, ticket, removeUnknown, ask, admission);
     const { look } = looked;
+    const keep = (step: OpenCharge | undefined): Promise<void> => this.turns.keep(view.turns, view.waiting, step);
     // A light step holds nothing yet: its class is charged at each taking of the whole host.
-    await (look.kind === 'taken' ? this.orGiveUp(look, () => this.keepTurns(view, look.away === true ? undefined : this.openCharge(ticket.waiter, ask.need))) : this.keepTurns(view, undefined));
+    await (look.kind === 'taken' ? this.orGiveUp(look, () => keep(look.away === true ? undefined : this.openCharge(ticket.waiter, ask.need))) : keep(undefined));
     return looked;
   }
 
@@ -1409,7 +1385,7 @@ export class HostLock {
       return undefined;
     }
     const running = await this.running();
-    const turns = await this.turnsLook(new Set(running.map(({ info }) => info.id)));
+    const turns = await this.turns.look(new Set(running.map(({ info }) => info.id)));
     const waiting = new Set(line.map(({ waiter }) => classOf(waiter, rules)));
     const steps = runningSteps(running);
     const now = this.ports.clock.now();
@@ -1424,50 +1400,6 @@ export class HostLock {
     const mine = running.filter(({ info, small }) => !small && info.session === ticket.waiter.session);
     const capped: SessionCapWait = { kind: 'sessionCap', cap: place.cap, running: mine.map(({ info }) => info) };
     return { place: { ahead, capped }, turns, waiting };
-  }
-
-  /**
-   * The class turns as they stand, given the ids of the steps running now (`running`: the lock's live holder and the
-   * live shares), which the caller reads BEFORE this reads the ended markers: a release writes its marker before it
-   * removes its lock or share, so a step that ends meanwhile is seen running or ended, never neither, which would close
-   * its charge as a dead step's and drop the correction to the minutes it ran.
-   */
-  private async turnsLook(running: ReadonlySet<string>): Promise<TurnsLook> {
-    const { files } = this.ports;
-    const text = await files.read(this.turns);
-    const markers = (await files.list(this.ended)).filter((name) => MARKER_NAME.test(name));
-    const ended = new Map<string, number>();
-    for (const name of markers) {
-      const endedAt = endedAtOf(await files.read(join(this.ended, name)));
-      if (endedAt !== undefined) {
-        ended.set(markerId(name), endedAt);
-      }
-    }
-    return { text, state: settle(parseTurns(text), ended, running), markers };
-  }
-
-  /**
-   * Keeps, under the admit file, the class turns this admission read (`view`): with the steps' ends settled, and with
-   * `step`'s charge when a step was admitted. It writes the turns file when that changed it (a missing file with no
-   * turns stays missing), then removes each ended marker it read that no open charge names. In that order: a step that
-   * stops between the two leaves markers whose charges are closed, which the next admission removes, never counting an
-   * end twice. A turns file a newer teamrig wrote is kept as it is, its markers too, for a teamrig that reads it.
-   */
-  private async keepTurns(view: AdmissionView, step: OpenCharge | undefined): Promise<void> {
-    const { files } = this.ports;
-    const { turns, waiting } = view;
-    if (isNewerTurns(turns.text)) {
-      return;
-    }
-    const next = step === undefined ? turns.state : charge(turns.state, step, waiting);
-    const text = turnsText(next);
-    if (text !== (turns.text ?? turnsText(EMPTY_TURNS))) {
-      await files.write(this.turns, text);
-    }
-    const open = new Set(next.open.map(({ ticket }) => ticket));
-    for (const name of turns.markers.filter((marker) => !open.has(markerId(marker)))) {
-      await files.remove(join(this.ended, name));
-    }
   }
 
   /**
