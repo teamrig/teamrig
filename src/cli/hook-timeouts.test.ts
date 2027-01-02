@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { isRecord, isStringArray } from '../core/guards.ts';
 import { GUARD_LIMIT_MS, guardLimitMs } from './guard-runner.ts';
 import { WAKE_WAIT_MS } from './commands/hook-refresh-wake.ts';
-import { HOOK_OUTPUT_MARGIN_MS, HOOK_TIMEOUT_MS, hookLockDeadline } from './hook-timeouts.ts';
+import { HOOK_OUTPUT_MARGIN_MS, HOOK_TIMEOUT_MS, hookLockDeadline, SESSION_START_LIMIT_MS } from './hook-timeouts.ts';
 import { COMMAND_FLAGS } from './run.ts';
 import { CLEAR_TIMEOUT_MS } from '../mod/clear-hand.ts';
 import { HAND_TRACE_TIMEOUT_MS } from '../mod/hand-watch.ts';
@@ -76,6 +76,13 @@ describe('HOOK_TIMEOUT_MS (#737)', () => {
       const held = HOOK_TIMEOUT_MS[name];
       assert.ok(held !== undefined && held <= limit, `hook ${name}: ${String(held)} ms held, ${limit} ms given`);
     }
+  });
+
+  it('knows when hooks.json has cut a start, in its own hook or at a prompt (T8093)', async () => {
+    const limits = await manifestLimits();
+    assert.equal(limits.get('session-start'), SESSION_START_LIMIT_MS);
+    const prompt = limits.get('inbox-reminder');
+    assert.ok(prompt !== undefined && prompt <= SESSION_START_LIMIT_MS, `the prompt hook has ${String(prompt)} ms`);
   });
 
   it("holds the limit the plugin's mod gives the hooks its hands run", () => {

@@ -63,6 +63,12 @@ export const HOOK_TIMEOUT_MS: Readonly<Record<string, number>> = {
 // A map, so a name such as `constructor` reads as no hook rather than the object's own fields.
 const LIMITS: ReadonlyMap<string, number> = new Map(Object.entries(HOOK_TIMEOUT_MS));
 
+/**
+ * The longest any hooks line lets `hook session-start` run, in ms; the prompt hook has as long. A hook that reaches it
+ * was cut by the host, so what it prints after reaches no one (T8093). HOOK_TIMEOUT_MS holds the shortest instead.
+ */
+export const SESSION_START_LIMIT_MS = 60_000;
+
 /** The time a hook keeps after its last lock wait to print its output and exit, Node's start included. */
 export const HOOK_OUTPUT_MARGIN_MS = 3_000;
 
