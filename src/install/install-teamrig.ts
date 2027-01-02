@@ -602,6 +602,11 @@ export function runInstall(argv: readonly string[], env: InstallEnvironment): nu
 
 // Own process on purpose: the install script's entry, run as its own process.
 if (isEntry()) {
+  // Windows then finds a bare program (git) on PATH only, never in the folder it runs in: cli/program-lookup.ts's
+  // rule, repeated here because this file imports only Node's modules (T5233).
+  if (process.platform === 'win32') {
+    process.env['NoDefaultCurrentDirectoryInExePath'] ??= '1';
+  }
   process.exit(
     runInstall(process.argv.slice(2), {
       teamrigHome: process.env['TEAMRIG_HOME'],

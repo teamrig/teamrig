@@ -36,7 +36,7 @@ const LINGER_LIMITS_MS = [5_000, 15_000, 45_000];
  */
 const KILL_MS = 60_000;
 /** The modules the entry runs on, copied into a `cli` folder as they are, the kit launcher in `kit` beside it. */
-const COPIED = ['../kit/launcher.ts', 'guard-main.ts', 'guard-host.ts', 'guard-thread.ts', 'guard-thread-messages.ts', 'guard-worker.ts'];
+const COPIED = ['../kit/launcher.ts', 'guard-main.ts', 'guard-host.ts', 'guard-thread.ts', 'guard-thread-messages.ts', 'guard-worker.ts', 'program-lookup.ts'];
 
 interface Ended {
   readonly status: number | null;
