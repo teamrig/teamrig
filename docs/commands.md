@@ -1361,7 +1361,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       one owner or none teamrig can tell, for gh auth, config, alias, extension and any alias or
       extension, for a host other than github.com, and for a write on one of the team's github.repos,
       which names the teamrig command to run instead; gh runs up to 60 s and 32 MB of output; exit 0
-      when gh did, 1 otherwise, adding a line naming the key when gh says it lacks a right
+      when gh did within its time, 1 otherwise, adding a line when gh was stopped before its end, and
+      one naming the key when gh says it lacks a right
   conformance terminal --program <absolute path> --sha256 <hex> [--args <a,b>]   runs the terminal
       contract's cases on an outside terminal program over the terminal protocol, a staged copy of the
       file whose bytes hash to --sha256, each case on a new fake terminal of the program's own (kit

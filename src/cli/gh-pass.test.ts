@@ -380,6 +380,34 @@ describe('ghPass: the key of the owner a gh call reaches (T4897)', () => {
   });
 });
 
+describe('ghPass: a gh run stopped before its end (T8225)', () => {
+  const stopped = (how: string): string => `teamrig gh: gh was stopped ${how}: what it printed may not be all of it, so read no answer from it`;
+
+  it('names the time limit after what gh printed, and is not ok, whatever the run’s end says', async () => {
+    for (const end of [{ kind: 'signal', signal: 'SIGTERM' }, { kind: 'exited', code: 0 }] as const) {
+      const { programs, printed, ports } = setup();
+      programs.gh = { end, stdout: 'build\tpending\n', stderr: 'a notice\n', cut: true };
+      assert.deepEqual(await ghPass(['pr', 'checks', '5', '-R', 'globex/api'], ports), { kind: 'ran', ok: false }, end.kind);
+      assert.deepEqual(printed.stdoutLines, ['build\tpending'], end.kind);
+      assert.deepEqual(printed.stderrLines, ['a notice', stopped('at its limit of 60 s')], end.kind);
+    }
+  });
+
+  it('names the signal that stopped a run within its time', async () => {
+    const { programs, printed, ports } = setup();
+    programs.gh = { end: { kind: 'signal', signal: 'SIGKILL' }, stdout: '', stderr: '' };
+    assert.deepEqual(await ghPass(['pr', 'checks', '5', '-R', 'globex/api'], ports), { kind: 'ran', ok: false });
+    assert.deepEqual(printed.stderrLines, [stopped('by SIGKILL')]);
+  });
+
+  it('says nothing of a stop for a run that failed by itself', async () => {
+    const { programs, printed, ports } = setup();
+    programs.gh = { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'no checks reported\n' };
+    assert.deepEqual(await ghPass(['pr', 'checks', '5', '-R', 'globex/api'], ports), { kind: 'ran', ok: false });
+    assert.deepEqual(printed.stderrLines, ['no checks reported']);
+  });
+});
+
 describe('ghPass: gh prints what people outside the team wrote (T7901)', () => {
   /** What a call prints when gh ends with `result`, and how it ended. */
   async function printedOf(line: string, result: { readonly stdout?: string; readonly stderr?: string; readonly code?: number }): Promise<{ readonly outcome: GhPassOutcome; readonly stdout: readonly string[]; readonly stderr: readonly string[] }> {

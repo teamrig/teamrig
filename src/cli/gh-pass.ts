@@ -14,6 +14,7 @@ import { ghCallOf, remoteReposOf, repoValueOf, unreadCommandOf } from '../hooks/
 import type { Flag, OutputForm } from '../outside-text/flags.ts';
 import { flagLine, matchesText } from '../outside-text/gateway.ts';
 import { outsideText, type OutsideText } from '../outside-text/outside-text.ts';
+import { CONNECTOR_RUN_TIMEOUT_MS } from '../plugin-api/connector.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { configDirRefusal, programOutsideCheckout } from './gh-child.ts';
 import type { Output } from './runtime.ts';
@@ -30,7 +31,8 @@ import type { Output } from './runtime.ts';
  * (`github.repos`) stays with teamrig's own commands, which check who may write. What the words reach is read in
  * hooks/gh-reach.ts, which the exec guard shares. gh and git run by an absolute path found outside the checkout, in an
  * environment built for them (cli/gh-child.ts, T4961). What gh prints holds words of people outside the team, so it is
- * printed as the outside text gateway reads it, with what the screen found in it on stderr (T7901).
+ * printed as the outside text gateway reads it, with what the screen found in it on stderr (T7901). A run stopped
+ * before its end is told on stderr and never counts as done, as part of an answer reads like the whole one (T8225).
  */
 
 /**
@@ -177,6 +179,15 @@ function printRead(stdout: OutsideText, stderr: OutsideText, form: OutputForm, {
   oncePerKind([...printed.flags, ...told.flags]).forEach((flag) => out.stderr(`teamrig gh: ${flagLine('output', flag)}`));
 }
 
+/** What stopped gh before its end, the time limit or a signal, or undefined for a run that ended by itself. */
+function stopOf({ cut, end }: ProgramResult): string | undefined {
+  // Asked first: a run the limit ended may still say it exited 0, when a program it left behind held its output open.
+  if (cut === true) {
+    return `at its limit of ${CONNECTOR_RUN_TIMEOUT_MS / 1000} s`;
+  }
+  return end.kind === 'signal' ? `by ${end.signal}` : undefined;
+}
+
 /** Runs one gh call with its repository's or owner's saved key; a call teamrig will not run is refused before any key is read. */
 export async function ghPass(args: readonly string[], ports: GhPassPorts): Promise<GhPassOutcome> {
   const host = ports.env['GH_HOST'];
@@ -231,7 +242,11 @@ export async function ghPass(args: readonly string[], ports: GhPassPorts): Promi
   }
   const stderr = outsideText(result.stderr);
   printRead(outsideText(result.stdout), stderr, ghOutputFormOf(args), ports);
-  const ok = result.end.kind === 'exited' && result.end.code === 0;
+  const stop = stopOf(result);
+  if (stop !== undefined) {
+    ports.out.stderr(`teamrig gh: gh was stopped ${stop}: what it printed may not be all of it, so read no answer from it`);
+  }
+  const ok = stop === undefined && result.end.kind === 'exited' && result.end.code === 0;
   if (!ok && matchesText(stderr, KEY_FAILURE)) {
     ports.out.stderr(`teamrig gh: gh ran with ${access.credential}, the key saved for ${access.scope}; it may lack the right or be expired: save a new one with: ${access.save}`);
   }
