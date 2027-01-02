@@ -19,7 +19,7 @@ const FOLDERS = new FakePathProbe({ folders: [SHOP, APP] });
 const CREATE = ['team', 'create', 'shop', '--sessions', 'api,web', '--project', SHOP];
 const NEXT = 'Next: teamrig add --session lead --owner <id> --priority p<n> --title "<first task>" --description "<what and why>" for each session, then teamrig open <id> for each.';
 const SETTINGS = join(USER_HOME, '.claude', 'settings.json');
-const TITLE_SWITCH = `add "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1" to "env" in ${SETTINGS} and restart Claude Code, so it stops writing its own title over the circle (tabs of projects outside teamrig then keep the terminal's title)`;
+const TITLE_SWITCH = `type \`teamrig install\` in your own terminal, answer its yes (it first shows each change, "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1" under "env" in ${SETTINGS} among them) and restart Claude Code, so it stops writing its own title over the circle (tabs of projects outside teamrig then keep the terminal's title)`;
 
 const SETUP_ADDED = 'ADDED T1 Set up the team, in progress, owner lead: close it with teamrig set T1 --status done once every session runs its first task';
 const SETUP_KEPT = "UNCHANGED T1 Set up the team (in-progress, owner lead): the task list already has the team's setup";
@@ -211,9 +211,12 @@ describe('teamrig team create', () => {
   });
 
   it("names in its tab note the switch the host's hook port names, and its program, else says tab status is on", async () => {
-    const other = await new CliHarness(null, null).run(CREATE, { probe: FOLDERS, host: hostTitledBy(testTitleSwitch('OTHER_TITLE_OFF')) });
+    const settable = hostTitledBy({ ...testTitleSwitch('OTHER_TITLE_OFF'), settingsEnv: 'environment' });
+    const other = await new CliHarness(null, null).run(CREATE, { probe: FOLDERS, host: settable });
     assert.equal(other.code, EXIT.ok, other.stderr.join('\n'));
-    assert.match(other.stdout[2] ?? '', new RegExp(`once you add "OTHER_TITLE_OFF": "yes" to "env" in .+ and restart ${TEST_PROGRAM}, so it stops`, 'u'));
+    assert.match(other.stdout[2] ?? '', new RegExp(`once you type .teamrig install. .+"OTHER_TITLE_OFF": "yes" under "environment" in .+ and restart ${TEST_PROGRAM}, so it stops`, 'u'));
+    const unset = await new CliHarness(null, null).run(CREATE, { probe: FOLDERS, host: hostTitledBy(testTitleSwitch('OTHER_TITLE_OFF')) });
+    assert.match(unset.stdout[2] ?? '', /once you set OTHER_TITLE_OFF=yes in the environment/u, 'a host with no settings key for the switch is not sent to its settings');
     const untitled = await new CliHarness(null, null).run(CREATE, { probe: FOLDERS, host: hostTitledBy(undefined) });
     assert.match(untitled.stdout[2] ?? '', /^TAB STATUS on: /u, 'a host that writes no title of its own leaves it to the hooks');
   });

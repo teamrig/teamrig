@@ -3480,7 +3480,7 @@ Output:
 CREATED /home/you/.teamrig/teams/shop/config.json
 CREATED /home/you/shop/.teamrig.json
 ADDED .teamrig.json to /home/you/shop/.git/info/exclude: git ignores it in this clone only, as the team it names exists on this machine only
-NOTE each tab of team shop shows a colored circle before its title for what its session is doing once you add "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1" to "env" in /home/you/.claude/settings.json and restart Claude Code, so it stops writing its own title over the circle (tabs of projects outside teamrig then keep the terminal's title)
+NOTE each tab of team shop shows a colored circle before its title for what its session is doing once you type `teamrig install` in your own terminal, answer its yes (it first shows each change, "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1" under "env" in /home/you/.claude/settings.json among them) and restart Claude Code, so it stops writing its own title over the circle (tabs of projects outside teamrig then keep the terminal's title)
 ADDED T1 Set up the team, in progress, owner lead: close it with teamrig set T1 --status done once every session runs its first task
 Team shop: lead lead, sessions api, web.
 AUTOMODE-MISSING /home/you/.claude/settings.json lacks team shop's auto mode lines and 66 of teamrig's allow rules, so a session's teamrig commands may stop at a prompt or auto mode's classifier. Type `teamrig automode install --yes` once on this machine (it changes the person's permission settings, the owner's call).

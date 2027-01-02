@@ -28,7 +28,7 @@ first session start, terminals you open yourself find it too.
 
 Open Claude Code in your project (in a tab already open, type `/reload-plugins` first), ask for a team, and tell your
 lead what you want done. No config files to write. The first session start lists the secret deny lines your Claude
-settings lack, for you to paste: teamrig never writes your permissions.
+settings lack: type `teamrig install` in a terminal to see each change and add them on your yes.
 
 - **Your tasks in view:** install [teamrig-pane](https://github.com/teamrig/ui) and run `/teamrig-pane`
   in a tab. It shows the session's tasks beside the conversation and makes no model calls, so it costs no tokens.
