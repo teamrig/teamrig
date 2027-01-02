@@ -168,6 +168,13 @@ describe('the contributor kit', () => {
     assert.ok(contributing.includes('a design proposes its delivery plan'), 'CONTRIBUTING.md asks a design for its delivery plan');
   });
 
+  it('has a contributor look for a taker before building, and sends a session to the ship-change steps', () => {
+    const contributing = read('CONTRIBUTING.md').replace(/\s+/g, ' ');
+    assert.ok(contributing.includes('is taken: talk there, and do not build a second fix'));
+    assert.ok(contributing.includes('(plugins/teamrig/skills/ship-change/SKILL.md#first-the-issue-it-answers)'));
+    assert.ok(read('docs/issues-and-pull-requests.md').replace(/\s+/g, ' ').includes('Look first whether someone has it'));
+  });
+
   it('gives the still-relevant review step in one wording in the intake skill, the approvals skill and the guide', () => {
     const step =
       'main has not changed the code it touches since it was written, no later change already fixed or replaced it, ' +

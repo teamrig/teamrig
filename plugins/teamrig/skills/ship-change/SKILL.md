@@ -9,6 +9,26 @@ A change lands through its own branch and one change request on the code host, r
 step below holds for any repository and any code host; where the repository says more (its contributing guide, its
 template, its own skills), it wins.
 
+## First, the issue it answers
+
+Before the branch, so two people never build the same change. A change with no public issue, such as a security fix,
+skips this.
+
+- **Look for a taker.** Read the issue whole with its comments (`teamrig issue read <owner/name#n>`, then
+  `teamrig issue show <owner/name#n> --comments`) and search the open change requests for it (`teamrig issue search
+  <words> --repo <owner/name> --kind pull`). An assignee, a comment taking it or an open change request means it is
+  taken.
+- **Taken by someone else: talk, do not build.** Offer a review or a better idea on its thread, and start only once
+  they let it go or the maintainers give it to you. A design issue is nobody's to take until it is agreed.
+- **Free: show it as yours before the first commit**, in the tracker's own fields first. Where the sync sends the
+  status push, setting the task in progress shows the status and the assignee. Elsewhere `teamrig issue reply
+  <owner/name#n> --body-file <file> --status 'in progress' --assign <login>` sets both with one comment claiming it.
+  One claim comment at most, never a running log.
+- **Open the change request early, as a draft**, where the repository's rules allow one before its review, naming the
+  issue, so others see the work itself. Mark it ready once it is.
+- **Keep it true.** When you stop, let the issue go the same day: the task back to open, your assignee off
+  (`teamrig issue assign <owner/name#n> --remove <login>`), and a comment linking whatever is worth taking over.
+
 ## 1. A branch of its own
 
 - One change, one branch, cut from the newest default branch, in the session's own worktree:
