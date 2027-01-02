@@ -29,24 +29,30 @@ async function harnessWith(team: JsonRecord = TEAM_CONFIG): Promise<CliHarness> 
   return harness;
 }
 
+/** What a publisher at fault leaves of one file: other fields, a text as it stands, or undefined for no file at all. */
+type Alter = (published: JsonRecord) => JsonRecord | string | undefined;
+
 /** A store that changes one published file as it is written, as a publisher at fault would write it. */
 class AlteringFiles extends WatchedFiles {
   private readonly name: string;
-  private readonly alter: (published: JsonRecord) => JsonRecord;
+  private readonly alter: Alter;
 
-  constructor(harness: CliHarness, name: string, alter: (published: JsonRecord) => JsonRecord) {
+  constructor(harness: CliHarness, name: string, alter: Alter) {
     super(harness.files);
     this.name = name;
     this.alter = alter;
   }
 
-  override write(path: string, text: string): Promise<void> {
+  override async write(path: string, text: string): Promise<void> {
     if (basename(path) !== this.name) {
       return super.write(path, text);
     }
     const parsed: unknown = JSON.parse(text);
     assert.ok(isRecord(parsed));
-    return super.write(path, JSON.stringify(this.alter(parsed)));
+    const altered = this.alter(parsed);
+    if (altered !== undefined) {
+      await super.write(path, typeof altered === 'string' ? altered : JSON.stringify(altered));
+    }
   }
 }
 
@@ -114,8 +120,18 @@ describe('teamrig conformance client --published', () => {
       (index) => ({ ...index, inbox: rowsIn(index, 'inbox').map((row) => (row['session'] === 'dev' ? { ...row, revision: WRONG_REVISION } : row)) }),
       /^FAILED published inbox of dev: the index has revision "0{16}", and read answers "[0-9a-f]{16}"$/mu,
     ],
+    ['a document was never written', 'tasks.json', () => undefined, /^FAILED published tasks: its file is missing or no JSON object$/mu],
+    ['a document is cut short', 'tasks.json', () => '{', /^FAILED published tasks: its file is missing or no JSON object$/mu],
+    ['the index was never written', PUBLISHED_INDEX, () => undefined, /^FAILED published index: it is missing or no JSON object$/mu],
+    ['the index is a list', PUBLISHED_INDEX, () => '[]', /^FAILED published index: it is missing or no JSON object$/mu],
+    [
+      'the index holds a row that names nothing',
+      PUBLISHED_INDEX,
+      (index) => ({ ...index, documents: [...rowsIn(index, 'documents'), 'tasks'] }),
+      /^FAILED published \(unnamed\): the index names it, and it is not published$/mu,
+    ],
     ['the index names another interface', PUBLISHED_INDEX, (index) => ({ ...index, interface: '0.1' }), /^FAILED published index: it names interface "0\.1", not /mu],
-  ] as const satisfies readonly (readonly [string, string, (published: JsonRecord) => JsonRecord, RegExp])[]) {
+  ] as const satisfies readonly (readonly [string, string, Alter, RegExp])[]) {
     it(`fails when ${why}`, async () => {
       const harness = await harnessWith();
       const result = await harness.run([...CLIENT, '--published'], { files: new AlteringFiles(harness, file, alter) });
