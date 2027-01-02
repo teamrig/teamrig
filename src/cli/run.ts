@@ -1711,7 +1711,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the tip it was judged at. A dry run by default: lists each delete and the counts; --yes deletes
       them. REFUSED when git cannot list the local branches and history; FAILED when a delete failed,
       the rest carried out
-  queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--after T5,T6|none] [--small] [--exclusive] [--light] [--pre-push] [--detach] [--quiet] [--after-run <id>] -- <command ...> | queue --json   runs one queued step
+  queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--after T5,T6|none] [--small] [--exclusive] [--light] [--pre-push] [--detach] [--quiet] [--after-run <id>] [--local-why "<reason>: <text>"] -- <command ...> | queue --json   runs one queued step
       (a build, a test run, a database script) in its turn under the host lock, so the host runs only what its memory allows, and at
       below-normal CPU priority (nice 10 on POSIX; a blocker's step at normal), which every process it starts inherits, so your
       terminal and apps win the CPU: waits in line for the lock, kills the step and every process it started after
@@ -1767,7 +1767,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       says the step after it will not run), and also at the pass of a run whose next step is --quiet, as that step
       wakes no one; refused for a run id no run of the session holds. --quiet (with --detach): prints no QUEUED line
       and posts nothing when the step starts or passes; one that fails, is killed, refused, not run or found dead
-      leaves one inbox line that wakes no one (a loud step not run after it wakes its session itself). --json (no
+      leaves one inbox line that wakes no one (a loud step not run after it wakes its session itself). --local-why:
+      why a check the repository's CI runs again (delivery.repos.<name>.ciRepeats) must run here, the reason one of
+      ci-failure, live-proof, old-code or lead, the text one line of up to 200 characters, kept in the ledger; such a
+      step without it is REFUSED before it joins the line (never a push's or merge's own checks, a git hook's or the ship tool's). --json (no
       --what, step flags or command): prints the host queue as one JSON object and runs nothing: the running steps
       with their run limit, an estimate and a merge's read of its checks, the line with what each waits on, the last
       20 ended (docs/queue-json.md)
@@ -1884,12 +1887,13 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   deploy-status                the deploy state now: the host lock's holder, the queue cutoff and the
       reset blackout, the deploy freezes and jobs still open, and what each repository with a deploy block
       has pushed but not deployed (it fetches each main checkout)
-  test [--session <id|name>] -- <command ...>   runs a test command in the shell, writes all it printed
+  test [--session <id|name>] [--local-why "<reason>: <text>"] -- <command ...>   runs a test command in the shell, writes all it printed
       to a log as it arrives (each session keeps its newest 20) and prints one PASS or FAIL line, then each
       failing test within tests.maxFailureChars; a process the command left holding its output is let go
       2 s after the command ends, and the log says so; in a team through teamrig queue --kind test, one
       node spec file as --small, anything more as a heavy step; a run silent for tests.idleStopSeconds is
-      stopped with every process it started and fails; exit 0 when the command passed, 1 otherwise. One
+      stopped with every process it started and fails; exit 0 when the command passed, 1 otherwise. --local-why: why
+      a run the repository's CI repeats must run here, as queue takes it; without it such a run is REFUSED. One
       quoted word runs as a shell line ("npm run build && npm test"); several run as one command, each
       word passed as is, so a word that is only &&, || or ; is REFUSED before anything runs
   redact-exec [--session <id|name>] [--shell <cmd|sh|bash|powershell>] (--encoded-command <text> | -- <command ...>)
