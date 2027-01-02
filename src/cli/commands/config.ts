@@ -207,7 +207,7 @@ export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
   }
   leadOnly(await rosterOf(runtime, kit, config), callerOf(args.flags, runtime.env), 'changes the team config');
   if (!unset) {
-    await refuseAboutUnderRoot(runtime, kit.paths.team, config.team.parent, key);
+    await refuseAboutUnderRoot(runtime, kit.paths.team, config.team?.parent, key);
   }
   return configLockOf(runtime, kit, config).run(async (writer) => {
     // Read under the lock, so a change written meanwhile is kept.
