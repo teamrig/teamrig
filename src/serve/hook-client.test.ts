@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { HOOK_ROUTE_NAMES } from '../cli/commands/serve.ts';
+import { GUARD_HOOKS, SET_GUARDS } from '../cli/guard-runner.ts';
 import { proofOf } from './credentials.ts';
 import { askServe, HOOK_CLIENT_WAIT_MS, isServedHook, SERVED_HOOKS, sentEnvOf, servePathsOf, type HookClientCall, type HookClientPorts, type HookClientReply, type HookClientRequest } from './hook-client.ts';
 import { HOOK_MAC_HEADER, HOOK_NONCE_HEADER, HOOK_PATH, hookAnswerMac, isHookRequestMac } from './hook-signing.ts';
@@ -108,6 +109,10 @@ describe('isServedHook', () => {
 
   it('serves only hooks the service runs', () => {
     assert.deepEqual([...SERVED_HOOKS].filter((name) => !HOOK_ROUTE_NAMES.has(name)), []);
+  });
+
+  it('serves every guard the runner runs, as one name missing here takes its whole guard line out of the service (T838)', () => {
+    assert.deepEqual([...new Set([...GUARD_HOOKS, ...SET_GUARDS])].filter((name) => !SERVED_HOOKS.has(name)), []);
   });
 });
 

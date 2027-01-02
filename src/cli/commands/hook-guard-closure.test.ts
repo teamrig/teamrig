@@ -13,6 +13,7 @@ const GUARD_MODULES = [
   'hook-secret-guard.ts',
   'hook-db-write-guard.ts',
   'hook-exec-guard.ts',
+  'hook-queue-guard.ts',
   'hook-pass-record-guard.ts',
   'hook-install-guard.ts',
   'hook-service-role-guard.ts',

@@ -47,7 +47,7 @@ const ALLOW = /"permissionDecision":"allow"/;
 const ASKS_OFF: JsonRecord = { ...TEAM, prompts: { hookAsks: 'refuse' } };
 const REVIEWED: JsonRecord = { ...TEAM, roles: { lead: 'lead', securityReviewer: 'bravo' } };
 const WEEK_END = Date.parse('2030-01-14T01:00:00Z');
-const SHELL_SET = ['push-guard', 'package-guard', 'secret-guard', 'db-write-guard', 'exec-guard', 'pass-record-guard', 'install-guard', 'service-role-guard'];
+const SHELL_SET = ['push-guard', 'package-guard', 'secret-guard', 'db-write-guard', 'exec-guard', 'queue-guard', 'pass-record-guard', 'install-guard', 'service-role-guard'];
 
 const state = (...parts: readonly string[]): string => join(TEAM_HOME, 'state', ...parts);
 const TAB_FILE = state('tabs', 'alpha.json');
@@ -201,6 +201,7 @@ const SERVED_CASES: Readonly<Record<string, readonly ServedCase[]>> = {
   'secret-guard': [{ what: 'a token in a line', given: asAlpha(bash(`echo ${TOKEN}`)), prints: DENY, writes: [] }],
   'db-write-guard': [{ what: 'a delete by hand', given: asAlpha(bash('psql -c "DELETE FROM orders"')), prints: DENY, writes: [] }],
   'exec-guard': [{ what: 'a line that hides its host', given: asAlpha(bash('env -u CLAUDECODE teamrig list')), prints: DENY, writes: [] }],
+  'queue-guard': [{ what: 'a test outside the host lock', given: asAlpha(bash('npm test'), { ...TEAM, delivery: { queue: { unqueued: 'deny' } } }), prints: DENY, writes: [] }],
   'pass-record-guard': [{ what: 'a write of the delivery ledger', given: asAlpha(write(state('deploys', 'ledger.jsonl'))), prints: DENY, writes: [] }],
   'install-guard': [
     { what: 'a write in a plugin folder', given: asAlpha(write(join(USER_HOME, 'plugins', 'kit', 'hooks', 'hooks.json')), { ...TEAM, pluginDirs: ['~/plugins/kit'] }), prints: DENY, writes: [] },

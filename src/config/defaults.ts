@@ -599,6 +599,7 @@ export const QUEUE_TTL_MARGIN_MINUTES = 10;
  * with the lock file free, the second let in only while 25% of the CPU is idle. A team whose own deploy tool takes the lock file without first waiting for the shares in
  * `<lock>.shared` to end sets `serial`, else that tool could start a roll beside 2 heavy builds. A merge or ship step
  * waits for the tasks its own task is planned after to land, and the lead hears of a wait past 2 hours.
+ * A test or build run outside it is let through, so a fresh team's first `npm test` is not refused.
  */
 export const DEFAULT_QUEUE: QueueConfig = {
   lockTtlMinutes: 150,
@@ -619,6 +620,7 @@ export const DEFAULT_QUEUE: QueueConfig = {
   allCoreKinds: ['test', 'push', 'merge', 'ship'],
   waitOnAfter: true,
   afterAlertMinutes: 120,
+  unqueued: 'allow',
 };
 
 /** A waiting delivery step looks again every 30 seconds; a deploy step waits up to an hour for freezes and the host lock. */

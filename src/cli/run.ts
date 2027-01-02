@@ -71,6 +71,7 @@ const packageGuardCommand = () => import('./commands/hook-package-guard.ts');
 const secretGuardCommand = () => import('./commands/hook-secret-guard.ts');
 const dbWriteGuardCommand = () => import('./commands/hook-db-write-guard.ts');
 const execGuardCommand = () => import('./commands/hook-exec-guard.ts');
+const queueGuardCommand = () => import('./commands/hook-queue-guard.ts');
 const passRecordGuardCommand = () => import('./commands/hook-pass-record-guard.ts');
 const installGuardCommand = () => import('./commands/hook-install-guard.ts');
 const serviceRoleGuardCommand = () => import('./commands/hook-service-role-guard.ts');
@@ -507,6 +508,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'hook secret-guard': { effect: 'internal', flags: [], load: async () => (await secretGuardCommand()).secretGuard },
   'hook db-write-guard': { effect: 'internal', flags: [], load: async () => (await dbWriteGuardCommand()).dbWriteGuard },
   'hook exec-guard': { effect: 'internal', flags: [], load: async () => (await execGuardCommand()).execGuard },
+  'hook queue-guard': { effect: 'internal', flags: [], load: async () => (await queueGuardCommand()).queueGuard },
   'hook pass-record-guard': { effect: 'internal', flags: [], load: async () => (await passRecordGuardCommand()).passRecordGuard },
   'hook install-guard': { effect: 'internal', flags: [], load: async () => (await installGuardCommand()).installGuard },
   'hook service-role-guard': { effect: 'internal', flags: [], load: async () => (await serviceRoleGuardCommand()).serviceRoleGuard },
@@ -1959,7 +1961,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       one expiring within 7 days; fails on a key GitHub refuses
   key remove <owner|owner/name>   (from a person's own terminal only) removes the saved key; revoke it
       at GitHub too, as it says
-  hook guards <guard> ... | hook after <hook> ... | hook push-guard | hook package-guard | hook secret-guard | hook db-write-guard | hook exec-guard | hook pass-record-guard | hook install-guard | hook service-role-guard | hook cold-send | hook failed-send | hook missing-cli | hook route-reminder | hook loop-nudge | hook secret-redact | hook helper-gate | hook inbox-reminder | hook session-start | hook stop | hook subagent-start | hook subagent-stop | hook refresh-wake | hook restore-track | hook effort-writeback | hook tab-status | hook pre-compact | hook tool-end | hook readonly-allow | hook picker-guard | hook prompt-refuse | hook route-allow
+  hook guards <guard> ... | hook after <hook> ... | hook push-guard | hook package-guard | hook secret-guard | hook db-write-guard | hook exec-guard | hook queue-guard | hook pass-record-guard | hook install-guard | hook service-role-guard | hook cold-send | hook failed-send | hook missing-cli | hook route-reminder | hook loop-nudge | hook secret-redact | hook helper-gate | hook inbox-reminder | hook session-start | hook stop | hook subagent-start | hook subagent-stop | hook refresh-wake | hook restore-track | hook effort-writeback | hook tab-status | hook pre-compact | hook tool-end | hook readonly-allow | hook picker-guard | hook prompt-refuse | hook route-allow
       (run by the host with --host <id>, hook JSON on stdin; a host whose JSON does not name its event passes
       --host-event <Event>, such as Antigravity's hooks file)
   hook clear-dir | hook clear-claim [--hold [--why <reason>] [--helpers-since <ms>]] [--end]

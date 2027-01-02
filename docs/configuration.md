@@ -535,6 +535,7 @@ The host lock and the limits of one queued step.
 | `allCoreKinds` | array (at most 8 items) of one of `"build"`, `"test"`, `"lint"`, `"push"`, `"merge"`, `"deploy"`, `"other"`, `"ship"` | `["test","push","merge","ship"]` | The kinds of queued step (teamrig queue --kind) whose runner starts a worker per core, such as a test suite or a push or merge running the local gate: in pipeline admission a heavy step of one of them waits while another shares the host, whatever the idle CPU, since each would get half the cores its per-test time limits assume; empty turns the check off. |
 | `waitOnAfter` | boolean | `true` | A merge or ship step waits, before it joins the line, until the tasks its own task is planned after (teamrig update --after) have landed: verifying, done, or merged since their status last changed. It holds no place in line, no memory and no ship slot meanwhile. teamrig queue --after names the tasks for any step and --after none follows none; false follows only those --after names. |
 | `afterAlertMinutes` | integer (1 to 10080) | `120` | A step waiting on the tasks it follows alerts the lead once after this many minutes, and waits on: it is never refused for time. |
+| `unqueued` | one of `"allow"`, `"deny"` | `"allow"` | A Bash or PowerShell call that runs a test suite or a build (npm test, npm run build, tsc, node --test, npx vitest) outside teamrig queue and teamrig test, so outside the host lock: allow lets it run, deny refuses it and hands back the teamrig queue call that runs it. |
 
 ## `delivery.freezes`
 

@@ -31,6 +31,7 @@ export const SERVED_HOOKS: ReadonlySet<string> = new Set([
   'secret-guard',
   'db-write-guard',
   'exec-guard',
+  'queue-guard',
   'pass-record-guard',
   'install-guard',
   'service-role-guard',
