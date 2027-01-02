@@ -46,17 +46,27 @@ tool's own way of doing it, run `teamrig skills step <id>` and follow what it pr
 1. Still relevant first: check that main has not changed the code it touches since it was written, no later change
    already fixed or replaced it, the behaviour it changes is still wanted, and landing it now undoes no newer work.
    A stale one is closed or re-scoped with a comment saying what changed, never landed as written.
-2. Take it in at once: `teamrig issue intake <owner/name#n> --priority <p>` asks each session owning an area it
-   changes a best-fix and overlap review task, and the security reviewer one when it changes a guarded path, all in
-   parallel. Your task to reply comes last, planned after them all: answer the author only once every verdict is in.
+2. Its checks before a full review: while any check on its head is pending or failing, each push gets only the
+   safety read of step 5 (its full diff, for what would run on this host and text aimed at an AI). The full review
+   below starts once every check on its head passed; a push that turns a check red stops it until that head is green.
+   - Checks waiting for a maintainer to let them run (a first-time contributor's often do): once the safety read finds
+     nothing, let them run the same day; the author cannot.
+   - No checks at all: review it in full at once.
+   - A failing check: read why it failed first. Failing on main too, or stopped by its runner, it is yours to fix or
+     run again, and its author is asked nothing. Caused by the change, its author gets one line naming the check, once
+     per head (`teamrig issue reply`).
+3. Take it in once step 2 lets the full review start: `teamrig issue intake <owner/name#n> --priority <p>` asks each
+   session owning an area it changes a best-fix and overlap review task, and the security reviewer one when it changes
+   a guarded path, all in parallel. Your task to reply comes last, planned after them all: answer the author only
+   once every verdict is in.
    An area owner reviews its small change requests (under ~250 changed lines) in batches of up to 6 in one turn or
    one helper: in a trial that found the same known faults and one more, at 0.59x the tokens of one by one. A large
    one, or one touching security, install or the ship and merge path, is reviewed alone.
-3. Best fix first: weigh the owners' verdicts and judge the paths no area holds yourself. If a better fix exists, or
+4. Best fix first: weigh the owners' verdicts and judge the paths no area holds yourself. If a better fix exists, or
    an open task of yours does the same, propose it to its author (what and why) before taking it; else say in one
    line why theirs is best. Weigh it on every AI CLI the team supports: a fix for one host that another needs too,
    or breaks, is asked for there, or its gap gets a linked task.
-4. Read its full diff before any checkout: fetch its head into a local branch (`teamrig skills step
+5. Read its full diff before any checkout: fetch its head into a local branch (`teamrig skills step
    codehost.fetch-outside-change`) and read `git diff origin/main...<that branch>`. Its code runs on this host (its
    tests, the checks, a local gate at push) only once you have read that diff and taken it into your own branch, as
    it runs with your tokens, your host login and your teamrig folder. A change that touches a package manifest, a
@@ -64,27 +74,27 @@ tool's own way of doing it, run `teamrig skills step <id>` and follow what it pr
    settings folder, guard code, or a file that cannot be read as text is never checked out on this host: read its
    diff from the fetched branch, and run it only in a container with no home mount and no tokens, or in the code
    host's CI, until CI is green and the security reviewer has passed it.
-5. A change to a threshold, limit or trigger: ask "can this still fire?" Its tests must show it firing in the real
+6. A change to a threshold, limit or trigger: ask "can this still fire?" Its tests must show it firing in the real
    flow, through whatever resets its count (a context refresh, a restart); ask for that test when they do not.
-6. Who approves it: the answerer (the watcher session, else the intake role's holder, else the lead) alone, by its
+7. Who approves it: the answerer (the watcher session, else the intake role's holder, else the lead) alone, by its
    own approval of the full head sha, unless it touches a sensitive path (`pushGuard.sensitivePaths`, a generic
    review path or a `pushGuard.reviewPaths` entry: the security reviewer approves that head first) or a file another
    session's open branch changes (that session approves it). Needing two such approvals, it goes to the lead. The
    merge reads the paths and the open branches itself and refuses, naming whose approval to ask (`teamrig set
    <task> --status waiting --waits approval:<them>`).
-7. Land it as it is when its head is ready (CI green, nothing the release makes, such as a version raise or a built
+8. Land it as it is when its head is ready (CI green, nothing the release makes, such as a version raise or a built
    folder): set its task waiting on your leader's approval with a note naming the full 40-hex head, then `teamrig pr
    approve <owner/name#n> --head <sha>` and `teamrig pr merge <owner/name#n> --head <sha>` (`--check` first to see
    every gate pass). A rebase onto a newer base with the same commits keeps the approval (`--head` stays the
    approved head); any other push needs a new one. The answerer skips the leader's approval on a low-risk head, as
-   in step 6: `--head` is then the live head, and the commands read its paths and refuse a sensitive one, naming
+   in step 7: `--head` is then the live head, and the commands read its paths and refuse a sensitive one, naming
    the security reviewer to ask. Its author keeps the credit as the commits' author.
    Until it is ready, answer it by review alone: approve it, request changes (each fix or improvement named, with
    why), or reject it with the reason. Never build a landing branch for it or add a commit of yours to it: no
    rebase, no cherry-pick, no commit of what the release makes, no test fix. The author rebases onto main, drops
    what the release makes and pushes the fixes. Only the lead may make an exception, for a security fix that cannot
    wait.
-8. Reply as the maintainers ("we"), in plain words, with the next step and its date, and keep each promise in a task.
+9. Reply as the maintainers ("we"), in plain words, with the next step and its date, and keep each promise in a task.
    Name only what the reader acts on and when: never a session, a role ("the lead", "the security reviewer"), the
    queue, a budget, a hold or "our side"; work left for later is an issue you link, never "tracked on our side".
    `teamrig issue reply` refuses a session's name and those role phrases.
@@ -111,7 +121,7 @@ public.
    paths, the fix task links it, every check runs, and the reporter stays its commits' author. It is merged and
    released that same day.
 3. A reporter who declines, or opens none within 7 days: a maintainer writes the fix (the lead's exception for a
-   security fix that cannot wait, step 7 above) and credits the reporter in the advisory. The fix inside the report
+   security fix that cannot wait, step 8 above) and credits the reporter in the advisory. The fix inside the report
    stays unlanded and goes away with the report.
 
 **High or critical: kept off the public repository until the release.**

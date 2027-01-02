@@ -96,6 +96,19 @@ describe('the intake skill', () => {
     }
   });
 
+  it('reviews an outside change in full only once its checks passed, and never waits on checks its author cannot move (T4418)', () => {
+    for (const rule of [
+      'starts once every check on its head passed',
+      'each push gets only the safety read of step 5',
+      'Checks waiting for a maintainer to let them run',
+      'No checks at all: review it in full at once',
+      'Failing on main too, or stopped by its runner, it is yours to fix or run again',
+      'once per head',
+    ]) {
+      assert.ok(text.includes(rule), rule);
+    }
+  });
+
   it('sets the thread state before the words, and keeps the thread current the same day', () => {
     for (const rule of ['sets the state first and posts the words last', "`--status 'in progress' --assign <login>`", '**Each step on your side gets a comment the same day**']) {
       assert.ok(text.includes(rule), rule);
