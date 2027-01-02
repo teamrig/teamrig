@@ -92,10 +92,10 @@ describe('prePushChecks (T4344)', () => {
   const full = new Map(localChecks('upstream/main').map((check) => [check.name, check]));
   const checks = prePushChecks('upstream/main');
 
-  it('runs the scrubs, the invisible characters, the commit checks, the typechecks, the casts, the boundaries, the provider words, the host words, the terminal words, the build, the plugin tests and the docs checks, in that order', () => {
+  it('runs the scrubs, the invisible characters, the commit checks, the typechecks, the casts, the boundaries, the provider words, the host words, the terminal words, the host words of the docs, the build, the plugin tests and the docs checks, in that order', () => {
     assert.deepEqual(
       checks.map((check) => check.name),
-      ['scrub: tree', 'invisible characters', 'scrub: commits', 'DCO', 'size rule', 'commit subjects', 'typecheck', 'typecheck: mod', 'casts', 'boundaries', 'provider words', 'host words', 'terminal words', 'build: clean', 'build: compile', 'build: bundle', 'build: vendor', 'build: block replies', 'build: integrity', 'plugin tests', 'doc pictures', 'doc config reference', 'doc parity page', 'doc links', 'release stamps'],
+      ['scrub: tree', 'invisible characters', 'scrub: commits', 'DCO', 'size rule', 'commit subjects', 'typecheck', 'typecheck: mod', 'casts', 'boundaries', 'provider words', 'host words', 'terminal words', 'doc host words', 'build: clean', 'build: compile', 'build: bundle', 'build: vendor', 'build: block replies', 'build: integrity', 'plugin tests', 'doc pictures', 'doc config reference', 'doc parity page', 'doc links', 'release stamps'],
     );
   });
 

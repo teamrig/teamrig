@@ -91,7 +91,7 @@ export function weighCommit(commit: CommitStat, isTest: (path: string) => boolea
 }
 
 /** Whether the body has a `<trailer>: <reason>` line with a reason; the key matches in any case, as git trailers do. */
-export function hasLargeReason(body: string, trailer: string): boolean {
+export function hasReasonTrailer(body: string, trailer: string): boolean {
   const key = `${trailer.toLowerCase()}:`;
   return body.split(/\r?\n/).some((line) => line.toLowerCase().startsWith(key) && line.slice(key.length).trim() !== '');
 }
@@ -102,7 +102,7 @@ export function largeCommits(commits: readonly CommitStat[], rule: CommitSizeRul
   return commits.flatMap((commit) => {
     const weight = weighCommit(commit, isTest);
     const large = weight.lines > rule.maxLines || weight.files > rule.maxFiles;
-    return large && !hasLargeReason(commit.body, rule.largeCommitTrailer) ? [{ sha: commit.sha, subject: commit.subject, ...weight }] : [];
+    return large && !hasReasonTrailer(commit.body, rule.largeCommitTrailer) ? [{ sha: commit.sha, subject: commit.subject, ...weight }] : [];
   });
 }
 

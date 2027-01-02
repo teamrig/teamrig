@@ -27,6 +27,7 @@ import type { CommitLog } from '../push-guard/commit-size.ts';
 import { readPassRecord } from '../push-guard/pass-record.ts';
 import { commandLine } from '../test-run/shell.ts';
 import { decisionRecordHold } from './decision-records.ts';
+import { docLinkHold } from './doc-links.ts';
 import { rangeInstallTouches, runDependencyCheck } from './dependencies.ts';
 import { linkedInstallCheck } from '../worktree/linked-install.ts';
 import { withSshKeepalive } from './ssh-keepalive.ts';
@@ -99,6 +100,8 @@ export interface MergeSetup {
   readonly gated: GatedSetup | undefined;
   /** The team's task folders, one per task id, where the decision record gate looks for a task's design notes. */
   readonly tasksFolder: string;
+  /** The team's `commits.testPatterns`: the changed files the doc links gate does not weigh. */
+  readonly testPatterns: readonly string[];
   /** The team's focus, for the class and share its ticket in the host lock's line says it works for. */
   readonly focus: RequestFocus;
   /** The owner-approval check: the team and owner a recorded approval names, and whether owner-only acts ask for a proof. */
@@ -173,7 +176,7 @@ export function repoOf(checkout: Checkout, setup: MergeSetup, platform: NodeJS.P
     const [name, config] = listed;
     return { name, config, listed: true };
   }
-  return { name: basename(main), config: { mainCheckout: main, deploysOnPush: [], dependencyGate: false, reviewGate: false, decisionRecordGate: false, updateMainCheckout: false }, listed: false };
+  return { name: basename(main), config: { mainCheckout: main, deploysOnPush: [], dependencyGate: false, reviewGate: false, decisionRecordGate: false, docLinksGate: false, updateMainCheckout: false }, listed: false };
 }
 
 /** What `teamrig merge` merges: a branch of a checkout, into its remote's default branch. */
@@ -272,7 +275,7 @@ async function planOf(setup: MergeSetup, ports: MergePorts, request: MergeReques
   if (held !== undefined) {
     return { kind: 'refused', reason: held };
   }
-  // A pending merge passed this gate when it started, and once a merge commit has merged it the branch changes nothing against its remote.
+  // A pending merge passed this gate and the next when it started, and once a merge commit has merged it the branch changes nothing against its remote.
   const unrecorded =
     pending === undefined && repo.config.decisionRecordGate
       ? await decisionRecordHold(
@@ -282,6 +285,10 @@ async function planOf(setup: MergeSetup, ports: MergePorts, request: MergeReques
       : undefined;
   if (unrecorded !== undefined) {
     return { kind: 'refused', reason: unrecorded };
+  }
+  const stale = pending === undefined && repo.config.docLinksGate ? docLinkHold({ heldBy: `delivery.repos.${repo.name}.docLinksGate`, top, branch, head: 'HEAD', onto, testPatterns: setup.testPatterns }, ports) : undefined;
+  if (stale !== undefined) {
+    return { kind: 'refused', reason: stale };
   }
   return { kind: 'ready', plan: { session: request.session, top, branch, linked: checkout.linked, mainCheckout: checkout.mainCheckout, remote, defaultBranch, repo, pending } };
 }

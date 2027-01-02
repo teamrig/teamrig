@@ -5,7 +5,7 @@ import { SecretScanner } from '../../core/secrets.ts';
 import { sessionStartContext } from '../../hooks/session-start.ts';
 import { JsonlRenameLog } from '../../names/log.ts';
 import { RulesChangeLog, rulesDiff } from '../../rules/changes.ts';
-import { TEAM_RULES_MAX_CHARS } from '../../rules/pack.ts';
+import { TEAM_RULES_MAX_CHARS } from '../../rules/team-rules.ts';
 import { noPositionals, requiredFlag, type ParsedArgs } from '../args.ts';
 import { fileLockOf } from '../file-locks.ts';
 import { callerOf, sessionRef } from '../inputs.ts';

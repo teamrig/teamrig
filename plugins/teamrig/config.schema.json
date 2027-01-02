@@ -933,6 +933,10 @@
                 "description": "Refuse a branch (merge) whose task (a branch named t<n>-...) has a design note (a .md file in its task folder named for a design, such as design.md or pr2-design.md) until the change adds or changes a decision record in docsFolder/decisions/, so a design decided in a session's notes lands in the repository in its own words. With a docs folder outside the repository, a record there that names the task clears it.",
                 "type": "boolean"
               },
+              "docLinksGate": {
+                "description": "Refuse a branch (merge) that changes code a docs page describes and leaves the page as it was. A page names its code in a comment under a heading, <!-- describes: src/queue/**, src/cli/queue.ts -->, as globs from the repository root (one with no slash matches at any depth). A changed test file (commits.testPatterns) is not weighed, and a commit message line Docs-unchanged: <why> clears a branch whose pages all still hold.",
+                "type": "boolean"
+              },
               "updateMainCheckout": {
                 "description": "After the push, fast-forward the main checkout to it: only a fast-forward, only on the default branch with no tracked changes.",
                 "type": "boolean"

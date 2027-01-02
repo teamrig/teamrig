@@ -1,0 +1,21 @@
+{
+  "$comment": "The host-word check of the docs (tools/docs/doc-host-words-cli.ts): how many times the README and each page of docs names an AI CLI, the parity, commands, design and proof pages aside. A count may fall, never rise, and a page not listed may name none; `--write` records a fall and refuses a rise.",
+  "pages": {
+    "README.md": 15,
+    "docs/chat.md": 1,
+    "docs/configuration.md": 102,
+    "docs/features.md": 89,
+    "docs/glossary.md": 3,
+    "docs/guides/grow-the-team.md": 15,
+    "docs/guides/improve-itself.md": 60,
+    "docs/guides/keep-it-safe.md": 28,
+    "docs/guides/plan-the-week.md": 5,
+    "docs/guides/recover.md": 29,
+    "docs/guides/run-your-day.md": 8,
+    "docs/guides/ship-from-many-sessions.md": 1,
+    "docs/guides/start-here.md": 15,
+    "docs/how-it-works.md": 37,
+    "docs/issues-and-pull-requests.md": 4,
+    "docs/setup-by-hand.md": 12
+  }
+}

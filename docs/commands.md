@@ -1100,6 +1100,12 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       is for the person alone, REFUSED where an agent runs it
   commits check --base <ref> [--tip <ref>]   commits in base..tip (default HEAD) over the size rule
       with no reason line; any is REFUSED, for a merge script or CI
+  docs stale [--repo <name>] [--base <ref>] [--unlinked]   the docs pages whose described code changed
+      after the page last did, the page left longest first, with the day (UTC) it last changed; a page
+      names its code in a comment under a heading, <!-- describes: src/queue/** -->; read at --base
+      (default the branch origin/HEAD names, as last fetched, else HEAD), changed test files
+      [commits.testPatterns] left out; a listed page may still be right: it exits 0. --unlinked: lists
+      the Markdown pages that name no code too
   policy   each session's model and effort band from the config's policy rules and your own
       <kit home>/policy.json, naming the rule each end comes from; a band the rules leave empty is
       REFUSED on its line; nothing enforces the band yet
@@ -1270,7 +1276,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       here into origin's default branch: REFUSED for a detached HEAD, the default branch, uncommitted
       changes, nothing new, a dependency change delivery.repos.<name>.dependencyGate holds and
       no dependencyCheck may clear or, where decisionRecordGate is on, a branch whose t<n> task has a
-      design note and that adds no decision record to docsFolder/decisions/, from
+      design note and that adds no decision record to docsFolder/decisions/, or, where docLinksGate is on,
+      a branch that changes code a docs page says it describes and leaves the page (a commit line
+      Docs-unchanged: <why> clears it), from
       delivery.schedule.queueCutoffUtc to midnight UTC and in the
       resetBlackoutHours before the weekly token reset; waits up to delivery.wait.maxMinutes for
       deploy freezes on its deploysOnPush targets and for the host lock (longer while its line moves), rebases, REFUSES

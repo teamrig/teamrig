@@ -86,6 +86,8 @@ out of those. A session's own environment stays as it is.
 
 ## The requests
 
+<!-- describes: src/adapters/terminals/protocol/wire.ts, src/adapters/terminals/protocol/client.ts -->
+
 Each request's `params` and the `result` it answers. Any request may also answer `{"kind":"unserved"}` or
 `{"kind":"failed","why":"<one line>"}`.
 
@@ -131,6 +133,9 @@ The pane states:
 
 ## How teamrig runs your host
 
+<!-- describes: src/adapters/terminals/protocol/spawn.ts, src/adapters/terminals/protocol/stage.ts,
+  src/adapters/terminals/protocol/bundle*.ts -->
+
 - **By the exact bytes the owner pinned.** teamrig reads your program, checks its sha256 against the pin, and runs a
   private copy of those bytes, so the file cannot change between the check and the start. Your program therefore
   runs from teamrig's own folder, not from where you installed it: it must not load files that sit beside it. Ship it
@@ -148,6 +153,9 @@ The pane states:
 
 ## Pinning your host
 
+<!-- describes: src/adapters/terminals/protocol/manifest.ts, src/composition/terminal-host-*.ts,
+  src/cli/commands/owner-pin.ts, src/cli/host-changed-check.ts -->
+
 The team's owner names your host in the team config (`terminalHosts`), and only the owner sets it: a host of one file
 by its absolute path, its sha256 and its arguments; a host of more files by the path and sha256 of its
 `teamrig-host.json`, which lists every file ([the design](../design/public-interface.md#terminals-as-a-protocol)).
@@ -161,6 +169,8 @@ goes back to the version before, from the copy teamrig kept
 ([owner pin](../../plugins/teamrig/skills/teamrig-guide/commands.md#teamrig-owner-pin)).
 
 ## Testing your host
+
+<!-- describes: src/adapters/terminals/protocol/kit.ts, src/conformance/terminal/** -->
 
 `teamrig conformance terminal` runs teamrig's terminal contract, the same cases every built-in terminal passes,
 against your program through the protocol, run the way teamrig runs it (a private copy of the pinned bytes, the short

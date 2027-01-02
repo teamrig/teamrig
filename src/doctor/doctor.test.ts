@@ -13,7 +13,7 @@ import { lineHash } from '../inbox/line-hash.ts';
 import type { InboxMark } from '../inbox/marks.ts';
 import { unreadOf } from '../inbox/unread.ts';
 import type { Rename } from '../names/rename.ts';
-import { CONTEXT_MAX_CHARS, TEAM_RULES_MAX_CHARS } from '../rules/pack.ts';
+import { CONTEXT_MAX_CHARS, TEAM_RULES_MAX_CHARS } from '../rules/team-rules.ts';
 import { testConfig } from '../testing/config.ts';
 import { renameOf } from '../testing/rename.ts';
 import { JERUSALEM } from '../testing/zone.ts';

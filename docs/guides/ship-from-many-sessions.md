@@ -20,6 +20,10 @@ in, from its worktree to the task's proof, in
 
 ## One host lock
 
+<!-- describes: src/delivery/admission.ts, src/delivery/class-turns.ts, src/delivery/host-lock.ts,
+  src/delivery/memory-gate.ts, src/delivery/step-need.ts, src/delivery/line-front.ts, src/delivery/line-rush.ts,
+  src/delivery/push-pass.ts, src/merge/ssh-keepalive.ts -->
+
 `teamrig queue` runs one queued step, such as a build, a test run or a database script, in its turn under the host
 lock, so the host runs only as many queued steps at once as its memory allows instead of letting them compete for its
 CPU and memory:
@@ -108,6 +112,9 @@ host had.
 
 ## Merging a branch
 
+<!-- describes: src/merge/merge.ts, src/merge/dependencies.ts, src/merge/decision-records.ts, src/merge/doc-links.ts,
+  src/merge/doc-sweep.ts -->
+
 `teamrig merge`, run in a branch's worktree, merges the branch into origin's default branch, so every session merges
 its work one way: checked, pushed under the host lock and recorded. `teamrig deploy` then brings it to the running
 system.
@@ -140,13 +147,18 @@ DONE pushed 9a0b1c2d..4f1c2a9e to main; cloud-api deploy on push
 ```
 
 It is refused before any change in a detached HEAD, with uncommitted changes, on the default branch itself, for a
-branch with nothing new and, under `decisionRecordGate`, for a branch whose task has a design note and no decision
-record. Otherwise it waits up to `delivery.wait.maxMinutes` (60) for the freezes and the lock
+branch with nothing new, under `decisionRecordGate` for a branch whose task has a design note and no decision
+record and, under `docLinksGate`, for a branch that changes code a docs page describes and leaves the page. Otherwise it waits up to `delivery.wait.maxMinutes` (60) for the freezes and the lock
 (longer while its line moves), fetches, rebases and pushes, the push a queued step that runs the pre-push hook. When
 origin moved meanwhile, it rebases and pushes again, 3 times in all. Once merged, it deletes the branch on origin and
 here (`--keep-remote` and `--no-delete-local` keep them) and prints the `teamrig worktree remove` that ends the
-worktree. Exit 0 merged, 1 failed with the branch kept, 2 when the dependency check or the decision record gate
-refused it, 75 when the merge command waits.
+worktree. Exit 0 merged, 1 failed with the branch kept, 2 when the install check, the license check, the dependency
+check, the decision record gate or the doc links gate refused it, 75 when the merge command waits.
+
+Two of these checks need no setting and run after each rebase: the install check refuses a branch whose
+`package-lock.json` names a package missing from the `node_modules` the worktree holds or links to, since the push's
+checks would fail on it, and the license check refuses one whose root `package-lock.json` brings in a package under a
+license the team does not allow (`licenses`).
 
 Each repository is an entry of `delivery.repos`, found by its main checkout; one not listed gets a NOTE and none
 of these:
@@ -176,6 +188,11 @@ of these:
   `docs`), since a design settled in a session's notes is lost to every reader of the code unless it lands in the
   repository. [commands](../../plugins/teamrig/skills/teamrig-guide/commands.md#teamrig-merge) gives the record's
   format.
+- `docLinksGate`: refuses a branch that changes code a docs page says it describes, in a comment under a heading such as
+  `<!-- describes: src/queue/** -->`, until the branch changes the page too or a commit message says why the page still
+  holds, in a line `Docs-unchanged: <why>`.
+  [commands](../../plugins/teamrig/skills/teamrig-guide/commands.md#teamrig-merge) gives the rules of a link.
+  `teamrig docs stale` lists the pages already behind their code, with the gate on or off.
 - `updateMainCheckout`: after a merge from a worktree, fast-forwards the main checkout too, when it is on the
   default branch with no uncommitted changes.
 - `merge`: a command run in place of the push, for a repository that merges through pull requests. Exit 0: it merged,
@@ -186,6 +203,8 @@ of these:
   GitHub pull requests.
 
 ## The self-merge gates
+
+<!-- describes: src/merge/self-merge.ts, src/merge/gated-step.ts, src/merge/gate-holds.ts, src/merge/merge-log.ts -->
 
 Under `pushGuard.pushToProtected: gated`, `teamrig merge` checks five self-merge gates after the rebase, in order:
 
@@ -218,6 +237,8 @@ flowchart TD
 ```
 
 ## Deploying it
+
+<!-- describes: src/deploy/run.ts, src/deploy/deploy.ts, src/delivery/clearance.ts, src/delivery/targets.ts -->
 
 `teamrig deploy` brings what was pushed to a repository's default branch to the running system, one deploy on the host
 at a time: checked, pulled under the host lock, deployed and recorded. A repository gets a deploy block:
@@ -284,6 +305,9 @@ too, so unfreeze it first.
 
 ## When a step holds back
 
+<!-- describes: src/delivery/schedule.ts, src/delivery/pipeline-freezes.ts, src/delivery/starter-watch.ts,
+  src/cli/commands/withdraw.ts -->
+
 - **The queue cutoff:** no queued step, merge or deploy starts from `delivery.schedule.queueCutoffUtc` until
   midnight UTC; a queued step already waiting in line then is held in its place and takes its turn after midnight
   UTC, so no one re-queues it; set it to keep a nightly stretch free of builds.
@@ -300,6 +324,9 @@ too, so unfreeze it first.
   ```text
   FROZEN F3 2030-01-09 02:00 IST → 2030-01-09 04:00 IST, all steps, by lead (backup)
   ```
+
+  When no one knows the end ahead, `teamrig pipeline freeze --while --reason "<why>" -- <command>` holds the host
+  from now while that command runs, and the freeze ends with it, also when the command fails or its shell is killed.
 
 - **A wait that ran out:** a queued step is refused once its line has not moved for `waitMinutes`, a merge or a
   deploy after `delivery.wait.maxMinutes`, unless its line keeps moving. Neither
@@ -325,6 +352,8 @@ too, so unfreeze it first.
   re-run waits for memory and the lock like the first.
 
 ## Clean measurements
+
+<!-- describes: src/delivery/freezes.ts, src/delivery/stable-periods.ts, src/delivery/jobs.ts -->
 
 A session measuring a change, say its effect on latency, needs a stretch no deploy or build disturbed. A deploy freeze
 holds the merges and deploys of its targets while it measures:
@@ -374,6 +403,8 @@ JOB 3f9c1a7e on the whole host from 2030-01-08 10:30 IST (end it: teamrig job en
 ```
 
 ## The deploy state in one read
+
+<!-- describes: src/cli/commands/deploy-status.ts -->
 
 `teamrig deploy-status` prints the state now: who holds the host lock and which steps share the host, heavy ones first, the queue
 cutoff (its `heavy cutoff:` line) and the reset blackout (each marked IN FORCE while it holds), the deploy freezes

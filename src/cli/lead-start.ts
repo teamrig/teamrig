@@ -5,7 +5,7 @@ import { KIT_NAME } from '../core/home.ts';
 import type { LeadStart } from '../doctor/doctor.ts';
 import { sessionStartContext, type SessionStartInput } from '../hooks/session-start.ts';
 import type { Rename } from '../names/rename.ts';
-import { CONTEXT_MAX_CHARS } from '../rules/pack.ts';
+import { CONTEXT_MAX_CHARS } from '../rules/team-rules.ts';
 import { ownerDelegatesNow } from './commands/delegation.ts';
 import { blockStartOf, liveTasksNoteOf } from './commands/live-tasks.ts';
 import { rulesClockOf, teamZone, type Kit } from './kit.ts';

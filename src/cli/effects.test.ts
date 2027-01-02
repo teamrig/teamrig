@@ -202,6 +202,7 @@ const EXPECTED = {
   steps: 'read',
   'steps run': 'write',
   'commits check': 'read',
+  'docs stale': 'read',
   policy: 'read',
   changes: 'read',
   'secrets staged': 'read',

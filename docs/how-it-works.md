@@ -72,6 +72,8 @@ child teams, hires and retires, and setting up a team with a tab for each sessio
 
 ## Updating the plugin
 
+<!-- describes: src/mod/reload-hand.ts, src/mod/update-hand.ts, src/cli/commands/channel.ts -->
+
 Claude Code installs the version that the plugin's `plugin.json` gives and moves an install only when that version
 rises, so every change to the plugin raises it. It installs from the repository's `release` branch, the stable
 channel, where each release is main's commit with the built plugin on top. Each release is published first on the

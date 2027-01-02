@@ -16,6 +16,10 @@ Every command is in [commands](../../plugins/teamrig/skills/teamrig-guide/comman
 
 ## After a crash or a reboot
 
+<!-- describes: src/restore/run.ts, src/restore/plan.ts, src/restore/api-error.ts, src/restore/limit-resume.ts,
+  src/restore/login.ts, src/restore/logon.ts, src/restore/shortcut.ts, src/restore/launcher-refresh.ts,
+  src/tabs/prompt-hold.ts -->
+
 A shutdown, a reboot or a crash kills every Claude Code tab at once. teamrig puts them back: the `hook restore-track`
 hook records every Claude Code session on the machine, in a team or not, and `teamrig restore run` reopens each one
 the shutdown interrupted, in its folder (the worktree it went into, where Claude Code files its transcript) and at
@@ -98,6 +102,8 @@ teamrig restore run      # reopen the sessions the last shutdown killed
 
 ## A fresh context
 
+<!-- describes: src/refresh/**, src/mod/refresh-hand.ts, src/mod/clear-hand.ts -->
+
 A long session gets slow and costly, and what it was told early on fades. teamrig lets it start again at a task
 boundary without losing the thread.
 
@@ -149,7 +155,9 @@ sequenceDiagram
 - The turn end takes the handover as ready by itself once it is written since the hook asked, with a `## State`
   and a `## Next steps` section; one that falls short (missing, blank, too long, or without a section) is asked to
   be fixed, once per version. `teamrig refresh --ready` still answers the ask, for a handover complete without a
-  section.
+  section. An optional `## Decisions and dead ends` section, a line each, becomes draft case records at the fresh
+  start, which its note lists for the session to confirm or drop
+  ([drafts from the handover](../design/case-records.md#drafts-from-the-handover)).
 - A hook cannot run `/clear`, but a plugin mod can (`refresh.autoRestart`, on for the lead by default: the user types `/clear` for any other session once done with the screen). A hidden
   `teamrig restart` waits until the session has been idle `refresh.restartDelaySeconds` (15) with nothing running,
   then leaves an ask for its tab. A session with no work it can start waits for work first (its tab title reads
@@ -202,6 +210,8 @@ sequenceDiagram
 
 ## The turn log
 
+<!-- describes: src/turn-log/** -->
+
 A refresh, by hand or automatic, wipes what the tab showed. So teamrig keeps each session's prompts and replies
 for a day, for the task pane to show: one file per session and UTC hour,
 `state/turn-log/<session>/<YYYY-MM-DDTHH>.jsonl`, one JSON line per prompt you sent, per reply the session wrote
@@ -215,6 +225,8 @@ parses each line with teamrig's own `parseEntry` (from `src/read/index.ts`, in
 
 ## A kit that will not start
 
+<!-- describes: src/kit/launcher.ts -->
+
 teamrig on your PATH runs the kit launcher (`bin/teamrig.mjs` in the kit home, `~/.teamrig`, or `$TEAMRIG_HOME` when
 set), which checks the current version's files before it runs them. The launcher of every release before 0.563.1
 refuses a version that holds `dist/node_modules`, and 0.562.0 and later ship one. So a kit whose launcher comes from a
@@ -227,6 +239,10 @@ teamrig: teamrig files changed: dist/node_modules, ... not in the list; run team
 
 You get there by installing 0.562.0 or 0.563.0, or by moving an older kit, 0.561.0 say, to a later version with
 `kit use`. The 0.563.1 launcher and later accept these versions, so `kit update` from an older kit is safe.
+
+From 0.563.1 on, a launcher that finds the current version's files changed or missing refuses every call but one:
+`teamrig kit use <version> --yes` in a shell still runs, from a kept version whose own files are intact, and the refusal
+names the kept versions. Run that line, and skip the steps below, which are for an older launcher.
 
 - Claude Code: its hooks and guards run the plugin's own copy of teamrig, so only `teamrig` in a shell fails. Start a
   new session with the plugin at 0.563.1 or later: its start writes the current version's launcher, and `teamrig`

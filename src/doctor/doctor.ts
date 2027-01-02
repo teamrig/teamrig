@@ -18,7 +18,7 @@ import type { WideAllow } from '../permissions/trim.ts';
 import type { SharedTaskId } from '../register/shared-ids.ts';
 import { describeRequirement, type RequirementProblem } from '../requirements/requirements.ts';
 import { handoverSizeWarning } from '../refresh/decide.ts';
-import { CONTEXT_MAX_CHARS, TEAM_RULES_MAX_CHARS } from '../rules/pack.ts';
+import { CONTEXT_MAX_CHARS, TEAM_RULES_MAX_CHARS } from '../rules/team-rules.ts';
 import type { ContextFiles } from './context-files.ts';
 import { missingDenyLines, type SettingsDeny } from './deny-lines.ts';
 import type { SessionList, SessionListKind, SessionLists } from './session-lists.ts';

@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { formatConfig } from '../config/load.ts';
-import { TEAM_RULES_MAX_CHARS } from '../rules/pack.ts';
+import { TEAM_RULES_MAX_CHARS } from '../rules/team-rules.ts';
 import { findingLines } from '../testing/cli-harness.ts';
 import { SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../testing/team-tree.ts';
 

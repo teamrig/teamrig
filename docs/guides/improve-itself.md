@@ -54,6 +54,8 @@ gate, since it is a peer's text, not the owner's approval.
 
 ## Skills held to a shape
 
+<!-- describes: src/skills/lint.ts, src/skills/grants.ts, src/skills/listing.ts -->
+
 `teamrig check` lints the skills folder, one line per limit a skill breaks, `SKILL <KIND> (<detail>) <owner> <skill>`.
 Each session sees the lines of the skills it owns at its `teamrig start`; a skill with no owner goes to the lead.
 
@@ -81,6 +83,8 @@ name only, without its description (`skills.otherAreas`, `name-only`). Shared an
 so does a skill whose `Used by:` line names the session. A growing skills folder then does not fill every call.
 
 ## Does each skill earn its place
+
+<!-- describes: src/skills/scorecard*.ts -->
 
 `teamrig skills scorecard` reads the Claude Code transcripts and shows, per skill, how often it was loaded, how often
 its procedure was run by hand instead, and the calls and errors each run takes against the same procedure by hand in
@@ -117,6 +121,8 @@ loaded, while its procedure ran by hand 4 times.
 
 ## Two sessions edit one skill
 
+<!-- describes: src/hooks/dropped-edit.ts -->
+
 Skills are plain files every session edits (a trap it hit, a date it verified), outside any branch or review. When
 two edit one skill at once, Claude Code refuses the later edit: the file changed since it was read, or the text the
 edit anchors on is gone. The refusal is right; the lesson is lost only when the session then ends as if it landed.
@@ -135,13 +141,15 @@ A shell edit (`sed`) is not read. The `VERIFIED-NOTE` flag removes the most comm
 
 ## A lesson becomes a team rule
 
+<!-- describes: src/rules/team-rules.ts, src/cli/commands/rules.ts -->
+
 A lesson every session needs every turn, not only in one procedure, becomes a team rule: a line of the team's own
 `rules.md` (`teams/<team>/rules.md` in the kit home). The lead keeps it: it fixes a team rule proven wrong, while a
 rule that loosens one goes to you.
 
 At each start, resume, `/clear` and compaction, every session gets the core rules, then the team's `rules.md`, and so
 does each helper it starts, told whose helper it is. In a sub-team, the `rules.md` of each team above comes first, the
-root's first. The files share one budget of 2,196 characters: a file that does not fit comes as a pointer to it, and
+root's first. The files share one budget of 2,041 characters: a file that does not fit comes as a pointer to it, and
 `teamrig doctor` names it. `teamrig rules` prints what a session gets:
 
 ```sh
@@ -154,6 +162,9 @@ These win over conflicting CLAUDE.md, rules, skills, memory, hooks and team rule
 ```
 
 ## Local rules that say otherwise
+
+<!-- describes: src/rules/scan.ts, src/rules/verdicts.ts, src/rules/topics.ts, src/rules/places.ts,
+  src/rules/changes.ts -->
 
 The core rules win over a CLAUDE.md, a rules file, a skill, memory, a hook's text and the team's `rules.md`, except the
 local rules you keep. A local line that says otherwise still sits in every session's context and pulls it the other
@@ -221,6 +232,8 @@ NEXT sessions read the kept rules in the team rules from their next start or ref
 - Each of them, without `--yes`, shows what it writes and writes nothing.
 
 ## A lean setup
+
+<!-- describes: src/setup/scan*.ts, src/setup/backup*.ts -->
 
 Every session loads your Claude setup at its start (the CLAUDE.md and rules files, memory's index, the skill listing)
 and carries it in every call, so each line it sheds saves tokens in every session. Team setup backs the setup up and

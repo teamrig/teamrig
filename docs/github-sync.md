@@ -59,6 +59,8 @@ names the archived one.
 
 ### Whose issues become tasks
 
+<!-- describes: src/sync/trust.ts, src/sync/trust-rule.ts -->
+
 Anyone can open an issue on a public repository, so teamrig takes only the issues of people you trust:
 
 - **The repository's people.** An issue whose author GitHub ties to the repository as its owner, a member of its
@@ -151,6 +153,8 @@ for the token and shows nothing as you paste it. Run it in a terminal window of 
 On Linux without `secret-tool`, teamrig reads through the `gh` login.
 
 ## 3. Preview, then write
+
+<!-- describes: src/sync/plan.ts, src/sync/scope.ts, src/sync/scope-hold.ts, src/sync/moved.ts -->
 
 ```sh
 teamrig issue sync          # shows what it would do, writes nothing
@@ -271,6 +275,8 @@ and naming the place again brings them back in. That is the one way to read noth
 
 ### Signing in to Jira
 
+<!-- describes: src/adapters/connectors/jira/sign-in.ts -->
+
 `connectors.jira.signIn` picks how a site is signed in to; either way the credential is saved as
 `teamrig-jira-<site>`, the account's e-mail, a colon and the token, and a run with none says the command that saves
 it.
@@ -301,6 +307,8 @@ A team that saved a classic token before `signIn` existed signs in as `scoped-to
 key: set `"signIn": "classic-token"` to keep it, or save a scoped token instead.
 
 ## Then it runs on its own
+
+<!-- describes: src/sync/watch.ts, src/sync/watcher.ts, src/sync/auto.ts, src/sync/duplicates.ts -->
 
 Once the repositories are listed, nobody needs to run it. When a session of the team starts or ends a turn, its hook
 makes sure the team's one `teamrig issue watch` runs, starting it hidden in the background when none does. Every
@@ -336,6 +344,8 @@ reaches its owner within about a minute while an idle repository costs nothing.
   so it judges a few look-alikes instead of every issue. No GitHub call: the score reads the register alone.
 
 ### Pull request news
+
+<!-- describes: src/sync/pull-news.ts, src/sync/ci-excerpt.ts -->
 
 Each run also reads every open pull request of each repository, and those changed since the last automatic run, and
 compares them with what that run kept. The news is a pull request opened, merged or closed unmerged, or one that
@@ -398,6 +408,8 @@ fails again.
 
 ### Mentions of your users
 
+<!-- describes: src/sync/mentions.ts, src/sync/mention-route.ts -->
+
 Each automatic run also reads the comments, review comments, reviews and issue or pull request bodies of each
 repository written or edited since the last automatic run, and looks for an `@` naming one of your users: a login in
 `github.owners`. A mention counts only where GitHub itself would notify for it, so not inside code or a `>` quote.
@@ -421,6 +433,8 @@ repository written or edited since the last automatic run, and looks for an `@` 
 - A run by hand reads no posts.
 
 ### Activity on your tasks
+
+<!-- describes: src/sync/activity.ts, src/sync/follows.ts -->
 
 With `github.activity` on (the default), each automatic run also tells the owner of the task holding an issue or pull
 request what else happened on it since the last run. It uses what the run already read, so it costs no GitHub call.
@@ -452,6 +466,8 @@ request what else happened on it since the last run. It uses what the run alread
 
 ### Security issues
 
+<!-- describes: src/sync/security-alert.ts -->
+
 An open issue labelled `security` (any case, set by the issue form or by a maintainer) goes to its task's owner,
 else where the import would route it, an outsider's left-out report too. The automatic run wakes that session with a
 line naming only the issue's ref and URL, never its title, which may describe the hole, and pages the owner through
@@ -463,6 +479,8 @@ page that count them and name their refs (ten at most), and their sessions are n
 is woken with why.
 
 ## Answer times
+
+<!-- describes: src/sync/clock.ts, src/sync/replies.ts, src/sync/contributors.ts -->
 
 Each sync that writes (`--yes` or the automatic one) also times how long each open issue and pull request has waited
 for an answer of yours, so nobody outside waits unseen. A thread waits from the first post by someone outside the
@@ -526,6 +544,8 @@ environment it started with, so set `probeSeconds` to 0 to stop it.
 
 ## Moving your tasks to issues
 
+<!-- describes: src/sync/migrate.ts -->
+
 To move a team's task list to GitHub, say before a repository goes public, `teamrig issue migrate` opens one issue per
 task you choose. Issues are public on a public repository, so you write each one's wording yourself, in a row file
 of JSON lines. The [write-issue skill](../plugins/teamrig/skills/write-issue/SKILL.md) has the steps for a body a
@@ -569,6 +589,8 @@ teamrig issue migrate rows.jsonl --yes               # opens the issues
 
 ## Commenting on, labelling and closing
 
+<!-- describes: src/issues/write.ts, src/issues/assign.ts, src/issues/label-file.ts -->
+
 `teamrig issue reply` posts a maintainer's reply with the state it names (see [Replying](#replying)), `teamrig issue
 assign` adds assignees, `teamrig issue label` adds and takes off its labels (where the repository lacks it, it makes
 first, with a `MADE` line, the `design` label, a label the repository's `.github/labels.json` defines, with that
@@ -578,7 +600,9 @@ its `--comment` when given; a pull request closes
 unmerged. `--reason completed`, `not-planned` or `duplicate` says why it closed (GitHub keeps it on an issue only);
 `--duplicate-of` closes it as a duplicate of another issue of the same repository, which GitHub links as the
 original. `teamrig issue edit` replaces the body (the description) with the text of a file, so a spec of many lines
-keeps its shape; the title, state and labels stay, and GitHub keeps the old body in the edit history. `teamrig issue
+keeps its shape; the title, state and labels stay, and GitHub keeps the old body in the edit history. With `--comment
+<id|link>` it replaces the text of one posted comment instead, only one the team's own access wrote, and only shows
+what would change until `--yes`. `teamrig issue
 assign` gives one to its takers, at most 3 logins added and taken off together: it reads the item's labels and
 refuses an add to a design issue but for the logins in `github.designAssignees` (such as the team owner every design
 issue goes to), and reads each login as one GitHub may assign to that item (someone with access to
@@ -631,6 +655,8 @@ CLOSED acme/web#12
 
 ### Replying
 
+<!-- describes: src/issues/reply.ts -->
+
 A reply must never say more than the thread shows: "Picking this up" on an issue still labelled `status:open`, with
 no one assigned and its pull request unlinked, tells a contributor the issue is free when it is not. So
 `teamrig issue reply` is the only way a session comments, and it takes the state with the words. It reads the issue,
@@ -642,6 +668,8 @@ stops it, saying what it already did, and the comment is not posted. An issue no
 request takes no `--status` or `--pr`, and needs labels before a reply.
 
 ## A pull request in conflict
+
+<!-- describes: src/sync/pull-conflicts.ts -->
 
 When GitHub marks a pull request as conflicting, `teamrig pr conflicts` names the files to resolve. Run it in a
 clone of the repository: it fetches the pull request's head (a fork's too) and `origin`'s newest base, and merges them
@@ -665,6 +693,8 @@ request is rebased by its owner onto the newest base and pushed back to the same
 not `origin`'s default; the fetch uses git's own access to `origin`, not a token.
 
 ## Landing an outside pull request
+
+<!-- describes: src/cli/commands/pr.ts -->
 
 The session holding an outside pull request's task reviews and lands it itself, with the token saved for the
 repository's owner, once its leader approved the exact head: `teamrig pr approve` posts the approving review and
@@ -702,6 +732,8 @@ GitHub's own required checks and reviews still gate the landing; these commands 
 
 ## Taking in a pull request from outside
 
+<!-- describes: src/sync/intake.ts -->
+
 A pull request from outside the team is judged by the sessions that own what it changes before anyone answers its
 author. Name each area's paths in `github.areaPaths`, by the area labels `github.areaOwners` gives a session:
 
@@ -719,6 +751,8 @@ task to answer the author comes last, planned after every review, so the answer 
 paths no area holds, which you judge yourself. Nothing is written to GitHub.
 
 ## Showing each task's status on its issue
+
+<!-- describes: src/issues/status-push.ts, src/issues/push-*.ts -->
 
 `teamrig issue sync --push` plans the other way: for each issue a task holds (its ref `gh:owner/name#number`), what
 makes the issue show the task's status. On its own it only plans: it reads the issues, like the sync, and writes
@@ -805,6 +839,8 @@ PREVIEW nothing was written; a push would send 7 write(s) now, at most 40 a run,
 
 ### Claims: a contributor takes an issue by a comment
 
+<!-- describes: src/issues/claim.ts -->
+
 With the push on, the automatic sync also lets a contributor take an open issue themselves. A comment whose line
 starts with `/take`, "I'll take", "I'm working on" or "I can take" (not quoted, not in a code block) claims an issue
 that has no assignee, is neither a `design` nor a `security` issue, and is the repository's own or accepted (an
@@ -832,6 +868,8 @@ commenter, swaps `status:open` for `status:claimed`, and replies once with the r
   at most five claims a day per repository keep that small.
 
 ## Linking issues as the task tree
+
+<!-- describes: src/issues/links.ts -->
 
 `teamrig issue links` puts the task tree on the issues of `github.repos`. A task planned after another (`--after`),
 or waiting on it (`--waits task:T10`), both mirrored in one repository, makes its issue blocked by the other's on

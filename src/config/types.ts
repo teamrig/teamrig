@@ -1547,6 +1547,12 @@ export interface DeliveryRepoConfig {
    * docs folder outside the repository holds no branch's change: there a record that names the task clears it.
    */
   readonly decisionRecordGate: boolean;
+  /**
+   * Refuse a branch (merge) that changes code a docs page describes and leaves the page as it was. A page names its code
+   * in a comment under a heading, `<!-- describes: src/queue/** -->`; a changed test file (`commits.testPatterns`) is not
+   * weighed, and a commit message line `Docs-unchanged: <why>` clears a branch whose pages all still hold.
+   */
+  readonly docLinksGate: boolean;
   /** After the push, fast-forward the main checkout to it: only a fast-forward, only on the default branch with no tracked changes. */
   readonly updateMainCheckout: boolean;
   /**

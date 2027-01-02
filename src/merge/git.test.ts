@@ -336,6 +336,57 @@ describe('GIT_MERGE reading origin and a range', () => {
     }
   });
 
+  it('names the Markdown pages holding a text at a commit, from any folder of the checkout, and tells none from no answer (T4875)', () => {
+    const { repo } = repoWithOrigin('merge-pages');
+    try {
+      const first = commit(repo, 'docs/a b.md', '<!-- describes: src/a.ts -->\n', 'a page');
+      commit(repo, 'docs/é.MD', 'x <!-- describes: src/b.ts -->\n', 'a page in capitals');
+      commit(repo, 'src/a.ts', '// <!-- describes: src/a.ts -->\n', 'no page');
+      commit(repo, 'docs/plain.md', 'describes nothing\n', 'a page without the text');
+      repo.git('config', 'color.ui', 'always');
+      const pages = (dir: string, ref: string, text: string): readonly string[] | undefined => {
+        const found = git.pagesHolding(dir, ref, text);
+        return found === undefined ? undefined : [...found].sort();
+      };
+      assert.deepEqual(pages(repo.dir, first, '<!-- describes:'), ['docs/a b.md']);
+      assert.deepEqual(pages(repo.dir, 'HEAD', '<!-- describes:'), ['docs/a b.md', 'docs/é.MD']);
+      assert.deepEqual(pages(join(repo.dir, 'src'), 'HEAD', '<!-- describes:'), ['docs/a b.md', 'docs/é.MD']);
+      assert.deepEqual(pages(repo.dir, 'HEAD', 'held by no page'), []);
+      assert.equal(pages(repo.dir, 'no-such-ref', '<!-- describes:'), undefined);
+    } finally {
+      repo.remove();
+    }
+  });
+
+  it('names the last commit that changed each Markdown page, a merge that changed one by itself too (T4875)', () => {
+    const { repo } = repoWithOrigin('merge-page-changes');
+    try {
+      repo.git('config', 'log.showSignature', 'true');
+      repo.git('config', 'color.ui', 'always');
+      const first = commit(repo, 'docs/a b.md', 'one\n', 'a page');
+      const capitals = commit(repo, 'docs/é.MD', 'one\n', 'a page in capitals');
+      const merged = commit(repo, 'docs/merged.md', 'one\n', 'a page the merge changes');
+      commit(repo, 'src/a.ts', 'export {};\n', 'no page');
+      const main = repo.git('symbolic-ref', '--short', 'HEAD').trim();
+      repo.git('switch', '-q', '-c', 'side');
+      const side = commit(repo, 'docs/side.md', 'side\n', 'a page on a side branch');
+      repo.git('switch', '-q', main);
+      const again = commit(repo, 'docs/a b.md', 'two\n', 'the page again');
+      repo.git('merge', '-q', '--no-ff', '--no-commit', 'side');
+      const merge = commit(repo, 'docs/merged.md', 'by the merge\n', 'merge side');
+
+      const changes = git.pageChanges(join(repo.dir, 'src'), 'HEAD');
+      const commitOf = (path: string): string | undefined => changes?.get(path)?.commit;
+      assert.deepEqual(['docs/a b.md', 'docs/é.MD', 'docs/merged.md', 'docs/side.md', 'src/a.ts'].map(commitOf), [again, capitals, merge, side, undefined]);
+      assert.equal(changes?.get('docs/a b.md')?.at.getTime(), Number(repo.git('show', '-s', '--no-show-signature', '--format=%ct', again).trim()) * 1000);
+      assert.equal(git.pageChanges(repo.dir, first)?.get('docs/a b.md')?.commit, first);
+      assert.equal(git.pageChanges(repo.dir, merged)?.get('docs/merged.md')?.commit, merged);
+      assert.equal(git.pageChanges(repo.dir, 'no-such-ref'), undefined);
+    } finally {
+      repo.remove();
+    }
+  });
+
   it("gives a files read a limit that grows with the files it asks for, so a whole tree's read outlasts the query limit (T7724)", () => {
     assert.equal(batchReadLimitMs(0), QUERY_TIMEOUT_MS);
     assert.ok(batchReadLimitMs(200) > batchReadLimitMs(100));

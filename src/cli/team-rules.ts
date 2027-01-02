@@ -1,4 +1,5 @@
-import type { KeptRule, TeamRules } from '../rules/pack.ts';
+import type { KeptRule } from '../rules/pack.ts';
+import type { TeamRules } from '../rules/team-rules.ts';
 import type { Kit } from './kit.ts';
 import type { CliRuntime } from './runtime.ts';
 import { loadTree, type KitTree } from './tree.ts';

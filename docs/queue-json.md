@@ -26,6 +26,8 @@ release.
 
 ## The object
 
+<!-- describes: src/cli/commands/queue-json.ts -->
+
 | Field | What it holds |
 | --- | --- |
 | `version` | 1 |

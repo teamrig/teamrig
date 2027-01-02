@@ -9,7 +9,8 @@ import { teamPlace } from '../delivery/places.ts';
 import { approvalCleared } from '../register/approval.ts';
 import type { Task } from '../register/fold.ts';
 import type { TaskElsewhere } from '../register/tree.ts';
-import type { KeptRule, TeamRules } from '../rules/pack.ts';
+import type { KeptRule } from '../rules/pack.ts';
+import type { TeamRules } from '../rules/team-rules.ts';
 import type { Checked } from './team-create.ts';
 
 /**

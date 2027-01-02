@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { JsonRecord } from '../core/guards.ts';
-import { TEAM_RULES_MAX_CHARS } from '../rules/pack.ts';
+import { TEAM_RULES_MAX_CHARS } from '../rules/team-rules.ts';
 import { CliHarness, findingLines, RENAMES_PATH, renameRecordsOf, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { EXIT } from './runtime.ts';
 

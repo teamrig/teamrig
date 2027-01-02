@@ -14,6 +14,8 @@ Every command is in [commands](../../plugins/teamrig/skills/teamrig-guide/comman
 
 ## Who is on the team
 
+<!-- describes: src/hiring/**, src/config/tree.ts, src/inbox/reach.ts -->
+
 A team is a list of sessions with one lead, and a lead may also lead child teams, each with a lead and a task list
 of its own; each session learns at start who it is and whom to message.
 
@@ -80,7 +82,8 @@ a new one ([Setting up a team](#setting-up-a-team)). You still talk to one lead:
 The lead hires a worker it is sure the team needs with `teamrig hire`, within the team config's `hiring` block; a
 child team's lead hires the same way into its own team:
 
-- `policy`: `off` (no hires by command), `owner` (the default: each hire names who approved it), `lead`, or
+- `policy`: `off` (no hires by command), `owner` (the default: each hire names who approved it; once you enrol an
+  owner key, `owner.proof`, you run `hire --yes` yourself and the key signs the hire instead), `lead`, or
   `automatic` (the lead decides, and a hired session whose last open task closes is asked at its next turn end to
   write its handover). Under every policy only a lead over a session retires it, never the session itself.
 - No cap counts hires: with no room on the host for one more tab, `hire --yes` hires it home, closed until the idle pass opens it once it has work and room; each gets its part of the team's daily budget by its share and queued
@@ -115,6 +118,9 @@ at most `resumeMaxTokens` (250,000) and it was idle at most `resumeMaxIdleDays` 
 goes on in it. Else `teamrig open <id>` starts it fresh, its first prompt sending it to the handover.
 
 ## Setting up a team
+
+<!-- describes: src/setup/team-create.ts, src/setup/setup-task.ts, src/cli/commands/team-split.ts,
+  src/cli/commands/team-split-write.ts -->
 
 You tell Claude in any tab what you want the team to do: building, research, writing or any other work, for example
 "Price our new plan: one session gathers competitors' prices, one models price points, one drafts the

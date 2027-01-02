@@ -9,7 +9,8 @@ import { TimeZone } from '../core/zone.ts';
 import type { TeamMoved } from '../config/types.ts';
 import type { Rename } from '../names/rename.ts';
 import type { HookReply, StartKind } from '../ports/host/index.ts';
-import { CONTEXT_MAX_CHARS, renderCorePack, renderLeadRules, teamRulesPart, type KeptRule, type RulesClock, type TeamRules } from '../rules/pack.ts';
+import { renderCorePack, renderLeadRules, type KeptRule, type RulesClock } from '../rules/pack.ts';
+import { CONTEXT_MAX_CHARS, teamRulesPart, type TeamRules } from '../rules/team-rules.ts';
 
 /**
  * A long start note: shown in full when the context has room for it, else as the longest of its `shorter` forms that

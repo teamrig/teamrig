@@ -43,7 +43,7 @@ const WORLD: FakeGitAnswers = {
 };
 
 function check(limit: number): LeftoverCheck {
-  return { repos: { web: { mainCheckout: MAIN, deploysOnPush: [], dependencyGate: false, reviewGate: false, decisionRecordGate: false, updateMainCheckout: false } }, protectedBranches: ['main', 'master'], limit };
+  return { repos: { web: { mainCheckout: MAIN, deploysOnPush: [], dependencyGate: false, reviewGate: false, decisionRecordGate: false, docLinksGate: false, updateMainCheckout: false } }, protectedBranches: ['main', 'master'], limit };
 }
 
 describe('leftoverBranchWarnings (BRANCH-LEFTOVER, T6932)', () => {
