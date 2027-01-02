@@ -62,6 +62,13 @@ async function waitForText(path: string, holds: (text: string) => boolean, near:
   return textIn(path);
 }
 
+/** This process's variables, with `script` run by every node process started with them before its own. */
+function preloadedEnv(name: string, script: string): NodeJS.ProcessEnv {
+  const path = join(DIR, name);
+  writeFileSync(path, script);
+  return { ...process.env, NODE_OPTIONS: `--require ${JSON.stringify(path)}` };
+}
+
 /** The process ids under `pid` in a `ps -A -o pid= -o ppid=` listing, children before their own children. */
 function descendantsOf(pid: number, listing: string): number[] {
   const children = new Map<number, number[]>();
@@ -201,6 +208,30 @@ describe('nodeProcesses', () => {
     assert.equal(outcome.kind, 'failed');
     assert.match(outcome.kind === 'failed' ? outcome.error : '', /^exited with code 1: E[A-Z]+/);
     assert.equal(existsSync(marker), false);
+  });
+
+  it('ends a hidden program\'s launcher that never begins, tries once more and reports it as failed (T7981)', async () => {
+    const tries = join(DIR, 'tries.txt');
+    // Runs in the launcher before its own script, and holds it there: the nearest a spec gets to one never resumed.
+    const env = preloadedEnv('frozen.cjs', `require('node:fs').appendFileSync(${JSON.stringify(tries)}, 'x'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);`);
+    const outcome = await nodeProcesses({ hiddenBeginMs: 3000 }).startHidden({ command: NODE, args: ['-e', ''], cwd: TEMP, env });
+    assert.equal(outcome.kind, 'failed');
+    assert.match(outcome.kind === 'failed' ? outcome.error : '', /^its launcher did not begin within \d+ s, 2 times, and was ended each time$/);
+    // At most one each: a loaded host may end a launcher before even the preload ran.
+    assert.ok(textIn(tries).length <= 2, textIn(tries));
+  });
+
+  it('says a hidden program\'s launcher began before it opens the log or starts anything (T7981)', async () => {
+    const order = join(DIR, 'order.txt');
+    const log = join(DIR, 'ordered', 'run.log');
+    const env = preloadedEnv('order.cjs', `
+      const fs = require('node:fs');
+      const { openSync, writeSync } = fs;
+      const note = (word) => fs.appendFileSync(${JSON.stringify(order)}, word);
+      fs.writeSync = (fd, ...rest) => { if (fd === 1) note('word '); return writeSync(fd, ...rest); };
+      fs.openSync = (path, ...rest) => { if (path === ${JSON.stringify(log)}) note('log '); return openSync(path, ...rest); };`);
+    assert.deepEqual(await processes.startHidden({ command: NODE, args: ['-e', ''], cwd: TEMP, env, log }), { kind: 'started', end: 'spawned' });
+    assert.equal(textIn(order), 'word log ');
   });
 
   it('starts a hidden program that outlives a kill of its starter with every process the starter started', async () => {

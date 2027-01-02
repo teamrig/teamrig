@@ -26,7 +26,7 @@ import { nodeLauncherFiles } from '../kit/launcher.ts';
 import { shippedChats } from '../composition/chat-ports.ts';
 import { CREDENTIAL_TIMEOUT_MS, systemCredentialKeeper, systemCredentials } from '../core/credentials.ts';
 import { nodeProgramRunner, type ProgramRunner } from '../core/program-runner.ts';
-import { folderPrivacyOnUse, servePortsOnUse } from './on-use-ports.ts';
+import { folderPrivacyOnUse, hiddenStartRecordsOnUse, servePortsOnUse } from './on-use-ports.ts';
 import { bothTerminals, nodeTerminal } from '../core/terminal.ts';
 import { nodeHostTerminal } from '../overlay/node-terminal.ts';
 import { nodeFolderRunner } from '../overlay/folder-runner.ts';
@@ -132,7 +132,8 @@ export function ownProcessContext(): NodeProcessContext {
  *
  * Every guard hook builds this whole runtime, so a port only a few commands call (hooks, steps, exec, the owner's
  * proof, installs, release checks) loads its module at its first call, through composition/node-deferred-ports.ts
- * (T7036), and serve's and folder privacy's through on-use-ports.ts (T7171): a guard run never loads them.
+ * (T7036), and serve's, folder privacy's and the hidden starts' records through on-use-ports.ts (T7171, T7981): a
+ * guard's start never loads them.
  */
 export async function runWithNode(argv: readonly string[], entry: NodeEntry, context: NodeProcessContext = ownProcessContext()): Promise<ProcessExit> {
   return runCli(argv, await nodeRuntimeOf(entry, context));
@@ -187,7 +188,13 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     platform: process.platform,
     host,
     shippedHosts,
-    processes: nodeProcesses(),
+    processes: hiddenStartRecordsOnUse(nodeProcesses(), {
+      files: nodeFiles(realSleep),
+      kitHome: resolveKitHome(env, homedir()),
+      clock: systemClock,
+      script: entry.script,
+      newId: randomUUID,
+    }),
     stepHandoff: nodeStepHandoff(env),
     terminalModes: nodeTerminalModes(process.stdout),
     overlay: {

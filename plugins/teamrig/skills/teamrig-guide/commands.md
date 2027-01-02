@@ -946,6 +946,9 @@ the restore's record (`<kit home>/bin/launchers.json`, written by [restore insta
 `uninstall` and a newer version's first session start) RESTORE-DEAD: a logon entry or shortcut teamrig set up that
 starts a Node or launcher that is gone, such as one left on a Node an upgrade removed, and RESTORE-STRAY: a `Restore
 Claude Sessions` shortcut or logon entry that starts something else; `teamrig restore install --yes` repoints both,
+START-LOST: something teamrig starts with no window (a session's restart, wake or close, an update) may not have run, as
+what started it was ended first, such as a hook past its time limit; it names the command and when, by the record
+left in `<kit home>/hidden-starts/`, which a start that ended removes and a later one clears after 7 days,
 PROMPT-HELD: a tab of the team has waited 10 minutes or more on a permission prompt nobody answered, so its
 session and every session waiting on it stand still; the [idle pass](hooks.md#the-idle-pass) pages the owner once a
 hold, and only a person at that tab can answer it, and RESTART-STALLED: a session the automatic restart covers

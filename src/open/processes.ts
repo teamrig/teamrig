@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { errorCode, errorMessage } from '../core/guards.ts';
 import type { Env } from '../core/home.ts';
+import { scaledLimitMs } from '../core/time-limit.ts';
 
 /** A program started with no shell in between, so each argument reaches it exactly as written. */
 export interface ProgramRequest {
@@ -93,6 +94,8 @@ export interface Interrupts {
 export interface NodeProcessesOptions {
   /** How long an `exit` launcher may run before it counts as started; some stay up as the window. */
   readonly exitWaitMs?: number;
+  /** How long a hidden program's launcher may take to begin, before `scaledLimitMs`; `HIDDEN_BEGIN_MS` unless set. */
+  readonly hiddenBeginMs?: number;
   readonly interrupts?: Interrupts;
 }
 
@@ -198,6 +201,9 @@ const KEEPER = [
  * unopenable among them. The log is opened here, not by the caller, so the program holds its own handle to it once this
  * launcher is gone; an empty path drops the program's output.
  *
+ * Its first act is a word on stdout, which tells the caller it runs at all (`launchHidden`); a caller already gone
+ * reads none, and the program starts all the same.
+ *
  * A program is started detached, outside the job node puts its other children in, which ends them with this launcher.
  * Detached means no console, so a program that needs one (`VIA_KEEPER`) starts another way: cmd, this launcher's child,
  * gets a hidden console, and its `start /b` starts KEEPER in that console and outside the job, since the job lets a
@@ -207,6 +213,9 @@ const KEEPER = [
 const HIDDEN_LAUNCHER = `
 const [log, way, command, ...args] = process.argv.slice(1);
 const fs = require('node:fs');
+try {
+  fs.writeSync(1, 'begun');
+} catch {}
 const path = require('node:path');
 const fail = (error) => {
   process.stderr.write(String(error instanceof Error ? error.message : error));
@@ -255,43 +264,37 @@ try {
  * A hidden background program, with no console window, started through HIDDEN_LAUNCHER: the launcher has exited
  * when this resolves, so the program is no longer a descendant of this process and outlives a kill of it with every
  * process it started. That is how Claude Code ends a hook past its timeout (taskkill /T on Windows), which took the
- * automatic restart a Stop hook had just started with it.
+ * automatic restart a Stop hook had just started with it. A launcher that never begins is ended and started once more,
+ * then reported as failed (T7981). What holds the launcher to its limit loads at the first hidden
+ * start, as every guard's start loads this file (hook-guard-closure.test.ts).
  */
-function startHiddenProgram(request: HiddenRequest): Promise<StartOutcome> {
+async function startHiddenProgram(request: HiddenRequest, beginMs: number | undefined): Promise<StartOutcome> {
   const way = request.needsConsole === true && process.platform === 'win32' ? VIA_KEEPER : 'detached';
-  return new Promise((resolve) => {
-    let launcher;
-    try {
-      launcher = spawn(process.execPath, ['-e', HIDDEN_LAUNCHER, '--', request.log ?? '', way, request.command, ...request.args], {
-        cwd: request.cwd,
-        env: { ...request.env },
-        detached: true,
-        stdio: ['ignore', 'ignore', 'pipe'],
-        windowsHide: true,
-      });
-    } catch (error) {
-      resolve(outcomeOfError(error));
-      return;
+  const start = () =>
+    spawn(process.execPath, ['-e', HIDDEN_LAUNCHER, '--', request.log ?? '', way, request.command, ...request.args], {
+      cwd: request.cwd,
+      env: { ...request.env },
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+  try {
+    const { HIDDEN_BEGIN_MS, launchHidden } = await import('./hidden-launch.ts');
+    const end = await launchHidden(start, scaledLimitMs(beginMs ?? HIDDEN_BEGIN_MS, request.env));
+    if (end.kind === 'failed') {
+      return end;
     }
-    let stderr = '';
-    launcher.stderr.setEncoding('utf8');
-    launcher.stderr.on('data', (chunk: string) => {
-      stderr = `${stderr}${chunk}`.slice(0, ERROR_TEXT_MAX * 2);
-    });
-    launcher.once('error', (error) => resolve(outcomeOfError(error)));
-    launcher.once('close', (code) => {
-      switch (code) {
-        case 0:
-          resolve({ kind: 'started', end: 'spawned' });
-          break;
-        case LAUNCH_MISSING:
-          resolve({ kind: 'missing' });
-          break;
-        default:
-          resolve({ kind: 'failed', error: exitText(code, stderr) });
-      }
-    });
-  });
+    switch (end.code) {
+      case 0:
+        return { kind: 'started', end: 'spawned' };
+      case LAUNCH_MISSING:
+        return { kind: 'missing' };
+      default:
+        return { kind: 'failed', error: exitText(end.code, end.stderr) };
+    }
+  } catch (error) {
+    return outcomeOfError(error);
+  }
 }
 
 /** A program run in this tab, and the last of its error output kept so far ('' when none is kept). */
@@ -378,6 +381,6 @@ export function nodeProcesses(options: NodeProcessesOptions = {}): Processes {
     start: (request) => (request.mode === 'exit' ? startUntilExit(request, waitMs) : startDetached(request)),
     run: (request) => runAttached(request, interrupts),
     runHidden: runWithoutWindow,
-    startHidden: startHiddenProgram,
+    startHidden: (request) => startHiddenProgram(request, options.hiddenBeginMs),
   };
 }
