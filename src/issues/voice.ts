@@ -17,7 +17,7 @@ export interface SessionWords {
  * its issue bodies hold one (T7902). Each phrase here and below matches whole words, any case, and the lists are kept
  * narrow, as a wrong refusal costs a rewrite and a missed one only a phrase.
  */
-const ROLE_PHRASES: readonly string[] = ['the lead', 'lead session', 'security reviewer', 'security session', 'delivery owner'];
+const ROLE_PHRASES: readonly string[] = ['the lead', 'lead session', 'security reviewer', 'security session', 'delivery owner', 'performance owner'];
 
 /** Phrases that split the team from its reader, which no public text has a use for. */
 const SIDE_PHRASES: readonly string[] = ['our side'];
