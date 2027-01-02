@@ -1576,7 +1576,7 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const autoMode = [...(await autoModeStaleWarnings(runtime, own.paths, own.config)), ...(await autoModeInstallWarnings(runtime, own.paths, own.config, project))];
   const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
   const chat = chatConfigWarnings(own.team, own.config.chat, own.config.connectors, await teamChatConnectors(own.config));
-  const offHelps = offHelpsWarnings({ config: own.config, tasks, otherTeams: otherTeamConfigs(loaded, own.team) }, FEATURE_HINTS);
+  const offHelps = offHelpsWarnings({ config: own.config, tasks, otherTeams: otherTeamConfigs(loaded, own.team), now: now.getTime(), usedPct }, FEATURE_HINTS);
   const lead = own.config.roles.lead;
   const cover = coverUnowned([...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...ownerGate, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...runaway, ...stalled, ...roles, ...chat, ...offHelps], own.snapshot.state.tasks.values(), runtime.userHome);
   return { sections, scope, skills, skillsDir: own.paths.skills, hires, duties, held, unowned: cover.unowned, covered: cover.covered, lead, decisions };

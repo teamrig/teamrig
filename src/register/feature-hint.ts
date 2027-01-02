@@ -10,6 +10,10 @@ export interface HintContext {
   readonly tasks: readonly Task[];
   /** The configs of the other teams of its tree; empty for a team on its own. */
   readonly otherTeams: readonly KitConfig[];
+  /** When the check runs, in ms. */
+  readonly now: number;
+  /** The share of the weekly limit used, in percent; undefined while no usage reading tells it. */
+  readonly usedPct: number | undefined;
 }
 
 /** One feature that is off by default, and when it would help. */

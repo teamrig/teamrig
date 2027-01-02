@@ -8,6 +8,7 @@ import type { Task } from '../register/fold.ts';
 import { CliHarness, TEAM, TEAM_ID } from '../testing/cli-harness.ts';
 import { testConfig } from '../testing/config.ts';
 import { FakeGh } from '../testing/fake-gh.ts';
+import { hintContext } from '../testing/hint-context.ts';
 import { testTask } from '../testing/task.ts';
 import { teamConfigOf } from '../testing/team-tree.ts';
 import { FEATURE_HINTS, OFF_HELPS_MIN_ISSUE_TASKS } from './feature-hints.ts';
@@ -19,13 +20,13 @@ function issueTasks(repo: string, count: number, first = 1): Task[] {
 
 /** The keys of the OFF-HELPS warnings for this config and these tasks. */
 function warnedKeys(extra: JsonRecord, tasks: readonly Task[]): string[] {
-  return offHelpsWarnings({ config: testConfig(extra), tasks, otherTeams: [] }, FEATURE_HINTS).map((warning) => warning.key);
+  return offHelpsWarnings(hintContext({ config: testConfig(extra), tasks }), FEATURE_HINTS).map((warning) => warning.key);
 }
 
 describe('the feature hints: github.repos (T4584)', () => {
   it('names the repository most active tasks hold issues of, with the command that lists it', () => {
     const tasks = [...issueTasks('acme/web', 3), ...issueTasks('acme/api', 1, 10)];
-    assert.deepEqual(offHelpsWarnings({ config: testConfig(), tasks, otherTeams: [] }, FEATURE_HINTS), [
+    assert.deepEqual(offHelpsWarnings(hintContext({ tasks }), FEATURE_HINTS), [
       {
         key: 'off-helps github.repos',
         source: 'the feature hint check [featureHints.dismiss]',
@@ -56,8 +57,8 @@ describe('the feature hints: github.repos (T4584)', () => {
   it('leaves out a repository another team of the tree lists, and names the busiest that none lists', () => {
     const otherTeams = [testConfig({ github: { repos: ['Acme/Web'] } })];
     const shared = issueTasks('acme/web', 5);
-    assert.deepEqual(offHelpsWarnings({ config: testConfig(), tasks: shared, otherTeams }, FEATURE_HINTS), []);
-    const [warning, ...rest] = offHelpsWarnings({ config: testConfig(), tasks: [...shared, ...issueTasks('acme/api', 3, 10)], otherTeams }, FEATURE_HINTS);
+    assert.deepEqual(offHelpsWarnings(hintContext({ tasks: shared, otherTeams }), FEATURE_HINTS), []);
+    const [warning, ...rest] = offHelpsWarnings(hintContext({ tasks: [...shared, ...issueTasks('acme/api', 3, 10)], otherTeams }), FEATURE_HINTS);
     assert.deepEqual(rest, []);
     assert.match(warning?.text ?? '', /3 active tasks hold issues of acme\/api, .* Turn on: teamrig config set github\.repos acme\/api;/u);
   });
@@ -66,7 +67,7 @@ describe('the feature hints: github.repos (T4584)', () => {
 describe('the feature hints: github.statusPush (T4584)', () => {
   it('counts only the tasks holding issues of the listed repositories, and names the push plan to read first', () => {
     const tasks = [...issueTasks('acme/web', 2), ...issueTasks('acme/api', 1, 10), ...issueTasks('other/site', 4, 20)];
-    const [warning, ...rest] = offHelpsWarnings({ config: testConfig({ github: { repos: ['acme/web', 'acme/api'] } }), tasks, otherTeams: [] }, FEATURE_HINTS);
+    const [warning, ...rest] = offHelpsWarnings(hintContext({ config: testConfig({ github: { repos: ['acme/web', 'acme/api'] } }), tasks }), FEATURE_HINTS);
     assert.deepEqual([warning?.key, rest], ['off-helps github.statusPush', []]);
     assert.equal(
       warning?.text,
