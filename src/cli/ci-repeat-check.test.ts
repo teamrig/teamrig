@@ -6,6 +6,7 @@ import { parkedDirOf, PARKED_SUFFIX, parseParked } from '../delivery/parked.ts';
 import { APP, CliHarness, KIT, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { FakeMergeGit, MAIN_CHECKOUT } from '../testing/fake-merge-git.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
+import { FakeShell } from '../testing/fake-shell.ts';
 import { CLAUDE, FakeStarterWatch, SHELL } from '../testing/fake-starter-watch.ts';
 import { FakeSteps } from '../testing/fake-steps.ts';
 import { heldBy, otherRuns } from '../testing/held-lock.ts';
@@ -168,5 +169,53 @@ describe('--local-why (T8429)', () => {
     const { steps, result } = await queued(['--local-why', 'quick: a look around'], TESTS);
     assert.deepEqual([steps.ran.length, printed(result).includes('a look around')], [0, false]);
     assert.match(printed(result), /one of ci-failure, live-proof, old-code, lead/);
+  });
+});
+
+/** alpha's `teamrig test` of npm test, with `flags`. */
+async function tested(flags: readonly string[], given: Pick<Given, 'team' | 'env'> = {}): Promise<{ kit: CliHarness; shell: FakeShell; result: CliResult }> {
+  const kit = new CliHarness(given.team ?? REPEATING);
+  const shell = new FakeShell(kit.clock);
+  const result = await kit.run(['test', '--session', 'alpha', ...flags, '--', ...TESTS], {
+    shell,
+    starters: new FakeStarterWatch(),
+    mergeGit: new CountingGit(),
+    ...(given.env === undefined ? {} : { env: given.env }),
+  });
+  return { kit, shell, result };
+}
+
+describe('teamrig test of a check CI repeats (T8429)', () => {
+  const LOG = join(TEAM_HOME, 'state', 'logs', 'test-alpha-1.log');
+
+  it('is refused before its log is made, and recorded', async () => {
+    const { kit, shell, result } = await tested([]);
+    assert.equal(result.code, EXIT.refused, printed(result));
+    assert.match(printed(result), /test: npm test is a test step, which CI runs on the change request of app/);
+    assert.deepEqual([shell.ran.length, kit.files.get(LOG), recordsOf(kit)], [0, undefined, REFUSED]);
+  });
+
+  it('hands its reason to the queue in the environment, never in the shell line', async () => {
+    const text = `lead: "quoted" & %PATH% -- it's fine`;
+    const { shell, result } = await tested(['--local-why', text]);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    const [request] = shell.ran;
+    assert.deepEqual([request?.env['TEAMRIG_LOCAL_WHY'], request?.command.includes('quoted'), request?.command.includes('local-why')], [text, false, false]);
+  });
+
+  it('is refused when its reason looks like a secret, before its log is made and without printing it', async () => {
+    const secret = `ghp_${'a1B2'.repeat(9)}`;
+    const { kit, shell, result } = await tested(['--local-why', `lead: ${secret}`]);
+    assert.deepEqual([result.code, shell.ran.length, kit.files.get(LOG), printed(result).includes(secret)], [EXIT.refused, 0, undefined, false]);
+  });
+
+  it('is left to the queue under a queued step', async () => {
+    const { kit, shell, result } = await tested([], { env: { TEAMRIG_HOST_LOCK: 'other' } });
+    assert.deepEqual([result.code, shell.ran.length, recordsOf(kit)], [EXIT.ok, 1, []], printed(result));
+  });
+
+  it('runs for a team without the key', async () => {
+    const { shell, result } = await tested([], { team: UNSET });
+    assert.deepEqual([result.code, shell.ran.length], [EXIT.ok, 1], printed(result));
   });
 });
