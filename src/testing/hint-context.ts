@@ -6,5 +6,5 @@ export const HINT_NOW = Date.parse('2030-01-07T10:00:00.000Z');
 
 /** What a probe reads for a team on its own with no task, no usage reading and no open tab, with any field overridden. */
 export function hintContext(overrides: Partial<HintContext> = {}): HintContext {
-  return { config: testConfig(), tasks: [], otherTeams: [], now: HINT_NOW, usedPct: undefined, openTabs: [], day: undefined, ...overrides };
+  return { team: 'app', config: testConfig(), tasks: [], otherTeams: [], now: HINT_NOW, usedPct: undefined, openTabs: [], day: undefined, ...overrides };
 }

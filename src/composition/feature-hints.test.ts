@@ -6,13 +6,15 @@ import { formatConfig } from '../config/load.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import type { HintContext } from '../register/feature-hint.ts';
 import type { Task } from '../register/fold.ts';
+import type { TabNeed } from '../tabs/need.ts';
+import { PROMPT_HOLD_MS } from '../tabs/prompt-hold.ts';
 import { CliHarness, TEAM, TEAM_ID } from '../testing/cli-harness.ts';
 import { testConfig } from '../testing/config.ts';
 import { FakeGh } from '../testing/fake-gh.ts';
-import { hintContext } from '../testing/hint-context.ts';
+import { HINT_NOW, hintContext } from '../testing/hint-context.ts';
 import { testTask } from '../testing/task.ts';
 import { teamConfigOf } from '../testing/team-tree.ts';
-import { FEATURE_HINTS, OFF_HELPS_MIN_CHANGED_TASKS, OFF_HELPS_MIN_ISSUE_TASKS } from './feature-hints.ts';
+import { FEATURE_HINTS, OFF_HELPS_MIN_CHANGED_TASKS, OFF_HELPS_MIN_ISSUE_TASKS, OFF_HELPS_MIN_OPEN_TABS } from './feature-hints.ts';
 
 /** The two rows that read which issues the active tasks hold. */
 const ISSUE_LINK_HINTS = FEATURE_HINTS.filter((hint) => hint.key === 'github.repos' || hint.key === 'github.statusPush');
@@ -175,6 +177,80 @@ describe('the feature hints: budget.enabled (T4584)', () => {
     assert.equal(lineOf('budget.enabled', {}), undefined);
     assert.equal(lineOf('budget.enabled', { config: testConfig({ sessions: ['lead'] }), usedPct: 40 }), undefined);
     assert.equal(lineOf('budget.enabled', { config: testConfig({ budget: { enabled: true } }), usedPct: 40 }), undefined);
+  });
+});
+
+describe('the feature hints: budget.pauseByPriority (T4584)', () => {
+  const config = testConfig({ budget: { enabled: true } });
+  const day = { allowancePct: 9.04, plannedPct: 14.3 };
+
+  it('names what the short day gives and what the pace line plans', () => {
+    assert.equal(
+      lineOf('budget.pauseByPriority', { config, day }),
+      'OFF-HELPS budget.pauseByPriority is off: today is a short day: what is left of the week gives it 9% of the week, and the pace line plans 14.3%: ' +
+        'on such a day it funds the sessions with the most urgent queued tasks first and pauses those the day does not reach. ' +
+        'Turn on: teamrig config set budget.pauseByPriority true; or add budget.pauseByPriority to featureHints.dismiss to stop this line',
+    );
+  });
+
+  it('says nothing on a day that is not short, or that no reading gives', () => {
+    assert.equal(lineOf('budget.pauseByPriority', { config, day: { allowancePct: 14.3, plannedPct: 14.3 } }), undefined);
+    assert.equal(lineOf('budget.pauseByPriority', { config }), undefined);
+  });
+
+  it('says nothing to a team no session of which would be paused, with the budget off, or with the pause on', () => {
+    assert.equal(lineOf('budget.pauseByPriority', { config: testConfig({ sessions: ['lead'], budget: { enabled: true } }), day }), undefined);
+    assert.equal(lineOf('budget.pauseByPriority', { day }), undefined);
+    assert.equal(lineOf('budget.pauseByPriority', { config: testConfig({ budget: { enabled: true, pauseByPriority: true } }), day }), undefined);
+  });
+});
+
+/** An open tab of `session` that asks nothing, with any field overridden. */
+function openTab(session: string, overrides: Partial<TabNeed> = {}): TabNeed {
+  return { session, state: 'ready', kind: null, text: null, task: null, pid: 7100, since: new Date(HINT_NOW).toISOString(), ...overrides };
+}
+
+describe('the feature hints: tabStatus.enabled (T4584)', () => {
+  const openTabs = ['lead', 'alpha', 'bravo'].map((session) => openTab(session));
+
+  it('names the open tabs, and where the circle shows', () => {
+    assert.equal(
+      lineOf('tabStatus.enabled', { openTabs }),
+      "OFF-HELPS tabStatus.enabled is off: 3 tabs of the team are open: a colored circle before each tab's title shows which works, which is done and which " +
+        'waits for the user. It shows where the AI CLI leaves the tab title to hooks, which teamrig install offers to set. ' +
+        'Turn on: teamrig config set tabStatus.enabled true; or add tabStatus.enabled to featureHints.dismiss to stop this line',
+    );
+  });
+
+  it('says nothing with fewer tabs open, or with the circle on', () => {
+    assert.equal(lineOf('tabStatus.enabled', { openTabs: openTabs.slice(0, OFF_HELPS_MIN_OPEN_TABS - 1) }), undefined);
+    assert.equal(lineOf('tabStatus.enabled', { config: testConfig({ tabStatus: { enabled: true } }), openTabs }), undefined);
+  });
+});
+
+describe('the feature hints: needsYou.osToast (T4584)', () => {
+  const asking = (session: string, waitedMs: number, overrides: Partial<TabNeed> = {}): TabNeed =>
+    openTab(session, { kind: 'permission', text: 'Bash: npm test', since: new Date(HINT_NOW - waitedMs).toISOString(), ...overrides });
+
+  it('names the tab whose ask has waited longest, and not what it asks', () => {
+    assert.equal(
+      lineOf('needsYou.osToast', { openTabs: [asking('alpha', PROMPT_HOLD_MS), asking('bravo', PROMPT_HOLD_MS + 150_000), openTab('lead')] }),
+      "OFF-HELPS needsYou.osToast is off: bravo has waited 12 min for the user's answer in its tab: one notification of the operating system per ask " +
+        'reaches a user who has no tab of the team in view. Turn on: teamrig config set needsYou.osToast true; ' +
+        'or add needsYou.osToast to featureHints.dismiss to stop this line',
+    );
+  });
+
+  it('says nothing of a fresh ask, or of a kind the team does not show', () => {
+    assert.notEqual(lineOf('needsYou.osToast', { openTabs: [asking('alpha', PROMPT_HOLD_MS)] }), undefined);
+    assert.equal(lineOf('needsYou.osToast', { openTabs: [asking('alpha', PROMPT_HOLD_MS - 1)] }), undefined);
+    assert.equal(lineOf('needsYou.osToast', { openTabs: [asking('alpha', PROMPT_HOLD_MS, { kind: 'error' })] }), undefined);
+  });
+
+  it('says nothing with the band off, or with the notification on', () => {
+    const openTabs = [asking('alpha', PROMPT_HOLD_MS)];
+    assert.equal(lineOf('needsYou.osToast', { config: testConfig({ needsYou: { enabled: false } }), openTabs }), undefined);
+    assert.equal(lineOf('needsYou.osToast', { config: testConfig({ needsYou: { osToast: true } }), openTabs }), undefined);
   });
 });
 

@@ -8,6 +8,8 @@ import type { Task } from './fold.ts';
  * another team of its tree: a probe of a feature only one team should turn on asks `otherTeams` first.
  */
 export interface HintContext {
+  /** The id of the team the check runs for, which its config does not hold. */
+  readonly team: string;
   readonly config: KitConfig;
   readonly tasks: readonly Task[];
   /** The configs of the other teams of its tree; empty for a team on its own. */

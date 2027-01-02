@@ -1,9 +1,12 @@
+import { isShortDay, pausableOf } from '../budget/pause.ts';
 import { LeadTree } from '../config/lead-tree.ts';
 import { KIT_NAME } from '../core/home.ts';
 import { parseRef } from '../issues/ref.ts';
 import { issueTasksByRepo } from '../issues/tasks-by-repo.ts';
 import type { FeatureHint, HintContext } from '../register/feature-hint.ts';
 import { isImportSource } from '../register/model.ts';
+import { asksFor } from '../tabs/needs-you.ts';
+import { PROMPT_HOLD_MS } from '../tabs/prompt-hold.ts';
 
 /**
  * The features that are off by default and when each would help, for the OFF-HELPS check (src/cli/off-helps-check.ts,
@@ -165,5 +168,68 @@ const budgetHint: FeatureHint = {
   turnOn: () => `${KIT_NAME} config set budget.enabled true`,
 };
 
+/** How many of the team's sessions a short day would pause with the pause on: none in a team of the lead and its delivery owner. */
+function pausableCount({ team, config }: HintContext): number {
+  return pausableOf({ ...config, budget: { ...config.budget, pauseByPriority: true } }, team, config.sessions).size;
+}
+
+/** A share of the week in percent, to one decimal: a day's part is small, so whole percents could read as equal. */
+function dayPct(pct: number): string {
+  return `${Math.round(pct * 10) / 10}%`;
+}
+
+/** The short day's pause: it reads the budget's day, so it is asked about once the budget is on. */
+const pauseByPriorityHint: FeatureHint = {
+  key: 'budget.pauseByPriority',
+  isOff: (config) => config.budget.enabled && !config.budget.pauseByPriority,
+  wouldHelp: (context) => {
+    const { day } = context;
+    return day === undefined || !isShortDay(day) || pausableCount(context) === 0
+      ? undefined
+      : `today is a short day: what is left of the week gives it ${dayPct(day.allowancePct)} of the week, and the pace line plans ${dayPct(day.plannedPct)}: ` +
+          'on such a day it funds the sessions with the most urgent queued tasks first and pauses those the day does not reach';
+  },
+  turnOn: () => `${KIT_NAME} config set budget.pauseByPriority true`,
+};
+
+/** The fewest open tabs among which the one at work, or the one that waits for the user, is not seen at a glance. */
+export const OFF_HELPS_MIN_OPEN_TABS = 3;
+
+/** The circle before each tab's title: on in a new team, so it is asked about in one made before it. */
+const tabStatusHint: FeatureHint = {
+  key: 'tabStatus.enabled',
+  isOff: (config) => !config.tabStatus.enabled,
+  wouldHelp: ({ openTabs }) =>
+    openTabs.length < OFF_HELPS_MIN_OPEN_TABS
+      ? undefined
+      : `${openTabs.length} tabs of the team are open: a colored circle before each tab's title shows which works, which is done and which waits for the user. ` +
+        `It shows where the AI CLI leaves the tab title to hooks, which ${KIT_NAME} install offers to set`,
+  turnOn: () => `${KIT_NAME} config set tabStatus.enabled true`,
+};
+
+/** The OS notification of an ask: it goes out for the asks the needs-you band shows, so it is asked about while that is on. */
+const osToastHint: FeatureHint = {
+  key: 'needsYou.osToast',
+  isOff: (config) => config.needsYou.enabled && !config.needsYou.osToast,
+  wouldHelp: ({ config, openTabs, now }) => {
+    const oldest = asksFor(openTabs, null, config.needsYou.kinds).at(-1);
+    const waitedMs = oldest === undefined ? 0 : now - Date.parse(oldest.since);
+    return oldest === undefined || waitedMs < PROMPT_HOLD_MS
+      ? undefined
+      : `${oldest.session} has waited ${Math.floor(waitedMs / 60_000)} min for the user's answer in its tab: ` +
+          'one notification of the operating system per ask reaches a user who has no tab of the team in view';
+  },
+  turnOn: () => `${KIT_NAME} config set needsYou.osToast true`,
+};
+
 /** The hint table, in the order `check` prints it; each other off-by-default feature joins it with its probe (#1864). */
-export const FEATURE_HINTS: readonly FeatureHint[] = [importHint, statusPushHint, issueAtAddHint, leaderDigestHint, budgetHint];
+export const FEATURE_HINTS: readonly FeatureHint[] = [
+  importHint,
+  statusPushHint,
+  issueAtAddHint,
+  leaderDigestHint,
+  budgetHint,
+  pauseByPriorityHint,
+  tabStatusHint,
+  osToastHint,
+];
