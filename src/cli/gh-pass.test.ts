@@ -210,6 +210,24 @@ describe('ghPass: the key of the owner a gh call reaches (T4897)', () => {
     }
   });
 
+  it('refuses a watch and names the one-time read, before any key is read (T8225)', async () => {
+    for (const [line, route] of [
+      ['run watch 12 -R globex/api', /teamrig gh -- run view <id>/u],
+      ['pr checks 5 -R globex/api --watch', /teamrig gh -- pr checks <number>/u],
+      ['pr checks 5 -R globex/api --watch=true', /teamrig gh -- pr checks <number>/u],
+    ] as const) {
+      const { programs, credentials, ports } = setup();
+      const why = refusalOf(await ghPass(line.split(' '), ports));
+      assert.match(why, route, line);
+      assert.match(why, /the 60 s a run gets here/u, line);
+      assert.equal(programs.ghRuns().length, 0, line);
+      assert.deepEqual(credentials.reads, [], line);
+    }
+    for (const line of ['pr checks 5 -R globex/api', 'pr checks 5 -R globex/api --watch=false', 'run watch -R globex/api --help']) {
+      assert.deepEqual(await ghPass(line.split(' '), setup().ports), { kind: 'ran', ok: true }, line);
+    }
+  });
+
   it('refuses a word of short flags that may hold -R, before any key is read (T7103)', async () => {
     const { programs, credentials, ports } = setup();
     assert.match(refusalOf(await ghPass(['pr', 'view', '5', '-wR', 'globex/api'], ports)), /may hold `-R`/u);

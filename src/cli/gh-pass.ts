@@ -9,6 +9,7 @@ import { ghGitRunOf } from '../hooks/gh-git-runs.ts';
 import { ghOutputFormOf } from '../hooks/gh-output-form.ts';
 import { ghReachOf, repoHostRefusal, repoTarget, type GhReach } from '../hooks/gh-reach.ts';
 import { ghRouteOf } from '../hooks/gh-routes.ts';
+import { ghWatchOf, READ_AGAIN } from '../hooks/gh-watches.ts';
 import type { GithubRepos } from '../hooks/gh-write-refusals.ts';
 import { ghCallOf, remoteReposOf, repoValueOf, unreadCommandOf } from '../hooks/gh-writes.ts';
 import type { Flag, OutputForm } from '../outside-text/flags.ts';
@@ -27,7 +28,7 @@ import type { Output } from './runtime.ts';
  * `users/` path, takes the owner's key; a run that reaches more than one owner, a host other than github.com, or none
  * teamrig can tell, is refused, as is a group that changes gh itself (auth, config, alias, extension) or runs code that
  * is not gh's (an alias or an extension would hold the key), and a command that starts git on a checkout or a clone
- * (hooks/gh-git-runs.ts, T7103). A write on one of the team's repositories
+ * (hooks/gh-git-runs.ts, T7103) or waits for checks to end (hooks/gh-watches.ts, T8225). A write on one of the team's repositories
  * (`github.repos`) stays with teamrig's own commands, which check who may write. What the words reach is read in
  * hooks/gh-reach.ts, which the exec guard shares. gh and git run by an absolute path found outside the checkout, in an
  * environment built for them (cli/gh-child.ts, T4961). What gh prints holds words of people outside the team, so it is
@@ -228,6 +229,10 @@ export async function ghPass(args: readonly string[], ports: GhPassPorts): Promi
   const gitRun = ghGitRunOf(words);
   if (gitRun !== undefined) {
     return refused(`\`${gitRun.what}\` starts git, which takes its key from \`teamrig git-credential\`, not from teamrig gh. Run in its place: ${gitRun.instead}`);
+  }
+  const watch = ghWatchOf(words);
+  if (watch !== undefined) {
+    return refused(`\`${watch.what}\` waits for an end that may come after the ${CONNECTOR_RUN_TIMEOUT_MS / 1000} s a run gets here. Run in its place: ${watch.instead}. ${READ_AGAIN}`);
   }
   const access = await accessOf(picked, ports.keys);
   if (access instanceof NoAccessError) {

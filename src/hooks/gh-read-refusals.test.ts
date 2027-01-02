@@ -107,6 +107,15 @@ describe('ghReadRefusals: a read on a team owner (T4896)', () => {
     assert.deepEqual(refusals('gh repo clone someone/fork', FORK), []);
   });
 
+  it('names the one-time read, not the same words, for a watch, placed or not (T8225)', () => {
+    const checks = '`teamrig gh -- pr checks <number> -R <owner>/<name>`. It reads once and does not wait: read it again later.';
+    const run = '`teamrig gh -- run view <id> -R <owner>/<name>`. It reads once and does not wait: read it again later.';
+    assert.ok(refusal('gh pr checks 3 --watch').endsWith(`the key the team saved for acme: ${checks}`));
+    assert.ok(refusal('gh run watch 12 -R acme/web', FORK).endsWith(`the key the team saved for acme: ${run}`));
+    assert.ok(refusal('gh run watch 12', { ...TEAM, remotesOf: () => undefined }).endsWith(`naming the repository with \`-R <owner>/<name>\`: ${run}`));
+    assert.ok(refusal('gh pr checks 3 --watch=false').endsWith('`teamrig gh -- pr checks 3 --watch=false`.'));
+  });
+
   it('refuses a read whose short flags may hold -R, as it cannot tell the repository (T7103)', () => {
     assert.match(refusal('gh pr list -wR acme/web', FORK), /the guard cannot tell which it is/u);
     assert.deepEqual(refusals('$NPM run list -xR', FORK), []);
