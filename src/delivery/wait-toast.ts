@@ -73,17 +73,28 @@ export class WaitToastStore {
   }
 
   /**
-   * Claims the host's toast for a step waiting since `waitingSince`: true, with the time written as the last toast,
-   * when one is due at `now`; false when the step has not waited long enough, the toast is off, or another step showed
-   * one within `everyMinutes`. The read and the write run under the mutex, so of many steps polling at once one claims.
+   * Whether a toast is due at `now` for a step waiting since `waitingSince`, read without the mutex: the first in line
+   * asks every two seconds, and taking the file lock each time would make every other step wait for it.
    */
-  async claim(now: number, waitingSince: number, config: WaitToastConfig): Promise<boolean> {
+  async due(now: number, waitingSince: number, config: WaitToastConfig): Promise<boolean> {
     if (!waitToastDue(now - waitingSince, undefined, config)) {
       return false;
     }
+    const last = await this.read();
+    return waitToastDue(now - waitingSince, last === undefined ? undefined : now - last.at, config);
+  }
+
+  /**
+   * Claims the host's toast for a step waiting since `waitingSince`: true, with the time written as the last toast,
+   * when one is due at `now`; false when the step has not waited long enough, the toast is off, or another step showed
+   * one within `everyMinutes`. It asks again under the mutex, so of many steps that find one due at once one claims.
+   */
+  async claim(now: number, waitingSince: number, config: WaitToastConfig): Promise<boolean> {
+    if (!(await this.due(now, waitingSince, config))) {
+      return false;
+    }
     return this.mutex.run(async () => {
-      const last = await this.read();
-      if (!waitToastDue(now - waitingSince, last === undefined ? undefined : now - last.at, config)) {
+      if (!(await this.due(now, waitingSince, config))) {
         return false;
       }
       const toast: LastWaitToast = { at: now };

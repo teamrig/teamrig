@@ -65,6 +65,15 @@ describe('WaitToastStore (T4594)', () => {
     assert.deepEqual([mutex.runs, files.get(TOAST)], [0, undefined]);
   });
 
+  it('says whether one is due, and takes no lock while another step showed one lately', async () => {
+    const mutex = new InlineMutex();
+    const store = new WaitToastStore(new MemoryFiles({ [TOAST]: JSON.stringify({ at: 10 * MINUTE }) }), TOAST, mutex);
+    assert.equal(await store.due(20 * MINUTE, 0, CONFIG), false);
+    assert.equal(await store.claim(20 * MINUTE, 0, CONFIG), false);
+    assert.equal(await store.due(25 * MINUTE, 0, CONFIG), true);
+    assert.equal(mutex.runs, 0);
+  });
+
   it('reads a damaged file as no toast yet', async () => {
     for (const text of ['{', '{"at":"soon"}', '[]', 'null']) {
       const store = new WaitToastStore(new MemoryFiles({ [TOAST]: text }), TOAST, new InlineMutex());
