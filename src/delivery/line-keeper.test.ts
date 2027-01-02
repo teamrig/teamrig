@@ -146,6 +146,8 @@ class ScriptedStep implements KeptStep<LineTicket[]> {
   /** How often it tried to take its turn. */
   tries = 0;
   due = Number.POSITIVE_INFINITY;
+  /** When the time it may wait is over. */
+  deadline = Number.POSITIVE_INFINITY;
   protected readonly world: World;
   private readonly needMb: number;
   private readonly onTake: () => void;
@@ -190,6 +192,10 @@ class ScriptedStep implements KeptStep<LineTicket[]> {
 
   dueAt(): number {
     return this.due;
+  }
+
+  isPastDeadline(): boolean {
+    return this.deadline <= this.world.clock.now();
   }
 
   async withdrawn(): Promise<void> {
@@ -590,6 +596,37 @@ describe('LineKeeper: files that fail (T8438)', () => {
     assert.deepEqual(made.told, [text]);
     assert.deepEqual([...made.events].sort(), [`b ended: ${text}`, 'b quit', `c ended: ${text}`, 'c quit']);
     assert.equal(made.timers.running, 0);
+  });
+
+  it('ends no wait while a listing is refused for a moment, though its looks are 2 s apart, and goes on once it is not', async () => {
+    const made = await world({ roomMb: 100, tickets: [ticket('b'), ticket('c')], canWatch: () => false });
+    made.faulty.fail('list', QUEUE, systemError('EBUSY'));
+    made.keep(new ScriptedStep(made, 'b'));
+    made.keep(new ScriptedStep(made, 'c'));
+    await made.timers.advance(5 * UNWATCHED_LOOK_MS);
+    assert.deepEqual([made.events, made.told], [[], [`the line of ${LOCK} could not be looked at (EBUSY)`]]);
+    made.faulty.mend('list', QUEUE);
+    await made.timers.advance(UNWATCHED_LOOK_MS);
+    assert.deepEqual(made.events, ['b took', 'b over']);
+    await made.endShare('b');
+    await made.timers.advance(UNWATCHED_LOOK_MS);
+    assert.deepEqual(made.events, ['b took', 'b over', 'c took', 'c over']);
+  });
+
+  it('ends the wait of a step whose time is over while a listing stays refused, and no other', async () => {
+    const made = await world({ tickets: [ticket('b'), ticket('c')], canWatch: () => false });
+    made.faulty.fail('list', QUEUE, systemError('EBUSY'));
+    const late = new ScriptedStep(made, 'b');
+    late.deadline = made.clock.now() + 10 * UNWATCHED_LOOK_MS;
+    made.keep(late);
+    made.keep(new ScriptedStep(made, 'c'));
+    await made.timers.advance(10 * UNWATCHED_LOOK_MS - 1);
+    assert.deepEqual(made.events, []);
+    await made.timers.advance(UNWATCHED_LOOK_MS);
+    assert.deepEqual(made.events, ['b quit', `b ended: the line of ${LOCK} could not be looked at (EBUSY)`]);
+    assert.equal(await made.memory.read(ticketPath('b')), undefined, 'it left the line');
+    await made.timers.advance(10 * UNWATCHED_LOOK_MS);
+    assert.equal(made.events.length, 2, 'the other waits on');
   });
 
   it('reads the rules at the first look that gets as far as the order, though the whole look before it failed', async () => {

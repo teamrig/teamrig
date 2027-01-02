@@ -88,6 +88,10 @@ class Onlooker implements KeptStep<LineView> {
     return Number.POSITIVE_INFINITY;
   }
 
+  isPastDeadline(): boolean {
+    return false;
+  }
+
   withdrawn(): Promise<void> {
     return Promise.resolve();
   }

@@ -2,6 +2,7 @@ import { basename, dirname } from 'node:path';
 import type { FolderChange, FolderSignals, FolderWatch } from '../core/folder-signals.ts';
 import { errorCode } from '../core/guards.ts';
 import type { Clock } from '../core/lock.ts';
+import { isTransientFileError } from '../core/retry.ts';
 import type { Timers } from '../core/timers.ts';
 import type { HostReadings } from './host-readings.ts';
 import type { LineLook, LineState } from './line-state.ts';
@@ -22,7 +23,10 @@ export const SIGNAL_JOIN_MS = 50;
 /** The least time from the start of one look to the start of the next that a signal or a step's own time asks for. */
 export const LOOK_GAP_MS = 250;
 
-/** How many looks at the whole line, or readings of the host, may fail in a row before the waits that need them end. */
+/**
+ * How many looks at the whole line, or readings of the host, may fail in a row before the waits that need them end. A look
+ * that failed at a file refused for a moment is none of them.
+ */
 const FAILURES_IN_A_ROW = 3;
 
 /** What an act of a step came to: its wait is over, or it still waits. */
@@ -48,6 +52,8 @@ export interface KeptStep<V> {
   stillWaits(view: V): Promise<StepOutcome>;
   /** When it must be judged again though nothing changed, in ms; infinity for never. Later than now after {@link stillWaits}. */
   dueAt(): number;
+  /** Whether the time it may wait is over: asked after a look that failed, as {@link stillWaits} is not called then. */
+  isPastDeadline(): boolean;
   /** Its ticket is gone, as another process withdrew it: its wait is over. */
   withdrawn(): Promise<void>;
   /** Its wait ends by its `stop` or an error: it leaves the line and gives up what it holds. */
@@ -325,8 +331,14 @@ class Watchkeeping<V> {
     this.next = joined(this.next, { stamps: true, forced: true });
     const text = `the line of ${this.ports.path} could not be looked at (${codeOf(error)})`;
     this.tellOnce(text);
-    if (ask.whole && this.lookFailures.add()) {
+    if (ask.whole && !isTransientFileError(error) && this.lookFailures.add()) {
       this.endWith(this.steps, text);
+      return;
+    }
+    // No look gets as far as their own check while the files stay refused, so they would wait for ever.
+    const late = this.staying().filter(({ step }) => step.isPastDeadline());
+    if (late.length > 0) {
+      this.endWith(new Set(late), text);
     }
   }
 

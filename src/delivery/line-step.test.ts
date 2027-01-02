@@ -533,6 +533,17 @@ describe('LineStep: the whole host (T8438)', () => {
     assert.equal(refusalOf(step).kind, 'draining');
     assert.equal(await disk.read(LOCK), undefined);
   });
+
+  it('gives the lock up once it ran out though the line cannot be listed', async () => {
+    const { timers, disk, files, step } = await draining({ maxWaitMs: 60 * MINUTE_MS });
+    files.fail('list', QUEUE, systemError('EBUSY'));
+    await timers.advance(TTL_MS - MINUTE_MS);
+    assert.equal(step.ending().kind, 'waits');
+    assert.equal(parseLock((await disk.read(LOCK)) ?? '')?.id, 'a', 'refused looks alone do not cost it the lock');
+    await timers.advance(MINUTE_MS + PID_CHECK_MS);
+    assert.equal(step.ending().kind, 'failed');
+    assert.equal(await disk.read(LOCK), undefined);
+  });
 });
 
 describe('LineStep: a wait that ends without a turn (T8438)', () => {
@@ -586,6 +597,21 @@ describe('LineStep: a wait that ends without a turn (T8438)', () => {
     const late = await refused.joins('a', SMALL, { maxWaitMs: MINUTE_MS });
     await refused.timers.advance(MINUTE_MS);
     assert.equal(late.ending().kind, 'failed');
+  });
+
+  it('fails once its own time is over while the line cannot be listed, and leaves it, one with more time waiting on', async () => {
+    const { disk, files, timers, joins } = world();
+    await disk.write(LOCK, stored(lock('held')));
+    const late = await joins('a', SMALL, { maxWaitMs: MINUTE_MS });
+    const other = await joins('b', SMALL);
+    await timers.advance(0);
+    files.fail('list', QUEUE, systemError('EBUSY'));
+    await timers.advance(MINUTE_MS - 1);
+    assert.deepEqual([late.ending().kind, other.ending().kind], ['waits', 'waits']);
+    await timers.advance(PID_CHECK_MS);
+    assert.deepEqual([late.ending().kind, await late.ticket()], ['failed', undefined]);
+    await timers.advance(3 * WHOLE_LOOK_MS);
+    assert.equal(other.ending().kind, 'waits');
   });
 
   it('gets one true look when it may not wait', async () => {

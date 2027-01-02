@@ -240,6 +240,11 @@ export class LineStep implements KeptStep<LineView> {
     return this.due;
   }
 
+  isPastDeadline(): boolean {
+    const now = this.ports.clock.now();
+    return this.setup.patience.deadline <= now || this.isLockOver(now);
+  }
+
   async withdrawn(): Promise<void> {
     await this.giveUp();
     this.result = this.outOfLine();
@@ -683,13 +688,18 @@ export class LineStep implements KeptStep<LineView> {
   private isOutOfTime(): boolean {
     const now = this.ports.clock.now();
     const { deadline } = this.setup.patience;
-    if (this.draining !== undefined && Date.parse(this.draining.lock.expiresAt) <= now) {
+    if (this.isLockOver(now)) {
       return true;
     }
     if (this.verdict.kind === 'reading') {
       return this.wasRead && deadline + LAST_READING_MS <= now;
     }
     return deadline <= now;
+  }
+
+  /** Whether the lock it holds while it waits for the shares to end has run out. */
+  private isLockOver(now: number): boolean {
+    return this.draining !== undefined && Date.parse(this.draining.lock.expiresAt) <= now;
   }
 
   /** The next time that may change what it finds though no file does. */
