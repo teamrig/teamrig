@@ -76,6 +76,11 @@ export class LineState {
     return this.seen;
   }
 
+  /** Who holds the lock, as last read; undefined when nobody does, when its text names no holder, and when it is stale: its process is gone or its time ran out. */
+  holder(): HostLockInfo | undefined {
+    return this.seen.kind === 'held' && !this.isOver(this.seen.info) ? this.seen.info : undefined;
+  }
+
   /** The tickets in line, in arrival order. */
   waiting(): LineTicket[] {
     return this.tickets.entries().flatMap(({ name, state }) => (state.kind === 'record' ? [{ name, waiter: state.record }] : []));
@@ -118,7 +123,7 @@ export class LineState {
 
   /** The tickets first: a step writes its share before it removes its ticket, so one that starts meanwhile is seen in at least one. */
   private async look(tickets: Reach, shares: Reach, away: Reach, own: ReadonlySet<string>): Promise<LineLook> {
-    const isOver = (entry: LockWaiter | HostShare): boolean => Date.parse(entry.expiresAt) <= this.ports.clock.now() || !this.ports.alive(entry.pid);
+    const isOver = (entry: LockWaiter | HostShare): boolean => this.isOver(entry);
     const results: FolderResult[] = [
       { ...(await refreshed(this.tickets, tickets, isOver, own)), gates: true },
       { ...(await this.readLock()), gates: true },
@@ -131,6 +136,10 @@ export class LineState {
     const changed = results.some((each) => each.changed) || holdsStarts !== this.heldStarts;
     this.heldStarts = holdsStarts;
     return { changed, failed: results.flatMap(({ failed }) => failed), holdsStarts };
+  }
+
+  private isOver({ expiresAt, pid }: Pick<HostLockInfo, 'expiresAt' | 'pid'>): boolean {
+    return Date.parse(expiresAt) <= this.ports.clock.now() || !this.ports.alive(pid);
   }
 
   /** Reads the lock, one small file, whole: a folder that holds much else is not listed for it. A failed read keeps what was last read. */

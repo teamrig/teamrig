@@ -14,6 +14,7 @@ import { ceilingFullText, heavyStart, LIGHT_START, type CeilingAnswer, type Ceil
 import { cappedAt, startIdleOf, type CpuFit, type CpuGate, type CpuShort, type StartIdleCpu } from './cpu.ts';
 import { DEFAULT_EXPECTED_MINUTES, turnsFor, type OpenCharge } from './class-turns.ts';
 import { ARRIVAL_DIGITS, byAcquiredAt, isHeavyShare, parseAway, parseLock, parseShare, parseWaiter, SHARE_NAME, stored, TICKET_NAME } from './lock-records.ts';
+import { UNREADABLE_GRACE_MS } from './host-line.ts';
 import { arrivedAfterOwn, cutoffWaitOf, runningLocks, runningSteps, sameLinePlace, ticketExpiry, type RunningLock } from './line-order.ts';
 import type { LineTicket } from './line-state.ts';
 import { shortText, type CommitShort, type MemoryGate, type MemoryLook, type MemoryShort } from './memory-gate.ts';
@@ -770,7 +771,7 @@ function placed(order: readonly LineTicket[], running: readonly RunningLock[], r
  * waiting on memory; in admission order it does while `placeInLine` lets it, then waits on its own memory gate.
  */
 export class HostLock {
-  static readonly UNREADABLE_GRACE_MS = 10_000;
+  static readonly UNREADABLE_GRACE_MS = UNREADABLE_GRACE_MS;
 
   private readonly path: string;
   private readonly queue: string;

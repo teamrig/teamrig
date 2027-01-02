@@ -180,6 +180,19 @@ describe('LineState (T8438)', () => {
     assert.equal(look.holdsStarts, true);
   });
 
+  it('names the lock holder while its process runs and its time lasts', async () => {
+    const { clock, memory, gone, line } = world();
+    assert.equal(line.holder(), undefined);
+    await memory.write(LOCK, stored(lock('whole', { pid: 2 })));
+    await line.refresh('stamps', NONE);
+    assert.equal(line.holder()?.id, 'whole');
+    gone.add(2);
+    assert.equal(line.holder(), undefined);
+    gone.delete(2);
+    clock.advance(Date.parse(LATER) - clock.now());
+    assert.equal(line.holder(), undefined);
+  });
+
   it('finds no change in the lock this process wrote itself, and one in the next text of it', async () => {
     const { memory, line } = world();
     await line.refresh('stamps', NONE);
