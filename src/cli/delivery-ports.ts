@@ -85,13 +85,14 @@ export function hostLockOf(
   const tabs = new TabHolds(tabHoldsDir(path), runtime);
   const memory = new MemoryGate(runtime.memory, runtime.sleep, { floorMb: queue.memoryFloorMb, heavyReserveMb: queue.heavyReserveMb, commitMaxPct: room.open.headroom.commitMaxPct }, () => tabs.live());
   const cpu = new CpuGate(runtime.cpu, runtime.sleep, queue);
+  const ceiling = cpuCeilingOf(runtime, path, room);
   return lockAt(runtime, path, queue.lockTtlMinutes * MINUTE_MS, zone, {
     memory,
     cpu,
-    ceiling: cpuCeilingOf(runtime, path, room),
+    ceiling,
     heldWakes: heldWakesOf(runtime, path, room),
     admission,
-    readings: new HostReadings({ memory: runtime.memory, cpu: runtime.cpu, clock: runtime.clock, sleep: runtime.sleep }),
+    readings: new HostReadings({ memory: runtime.memory, cpu: runtime.cpu, clock: runtime.clock, sleep: runtime.sleep, ceiling }),
     ...(requests === undefined ? {} : { requests }),
     ...(runtime.lines === undefined ? {} : { lines: runtime.lines }),
   });

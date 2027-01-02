@@ -1,5 +1,6 @@
 import type { Clock, Sleep } from '../core/lock.ts';
 import { type HostCpu, idlePctBetween } from './cpu.ts';
+import { type CpuReading, type StartCeiling, UNMEASURED } from './cpu-ceiling.ts';
 import type { HostShare } from './host-lock.ts';
 import type { CommitCharge, MemoryProbe } from './memory.ts';
 import { FREE_READS, READ_GAP_MS } from './memory-gate.ts';
@@ -23,6 +24,8 @@ export interface HostReading {
   readonly freeMb: number;
   /** Undefined when the host's CPU time did not move. */
   readonly idlePct: number | undefined;
+  /** How busy the host was by the samples the CPU ceiling keeps, which it judges by; `unmeasured` with no ceiling. */
+  readonly load: CpuReading;
 }
 
 /** What tells whether a reading shows a heavy share's load. */
@@ -33,6 +36,8 @@ export interface HostReadingsPorts {
   readonly cpu: Pick<HostCpu, 'times'>;
   readonly clock: Clock;
   readonly sleep: Sleep;
+  /** The host's CPU ceiling; left out, a reading tells nothing of it. */
+  readonly ceiling?: Pick<StartCeiling, 'measure'> | undefined;
 }
 
 /**
@@ -128,7 +133,15 @@ export class HostReadings {
     return value;
   }
 
+  /** The window and the ceiling's own reading side by side, as that one sleeps too where no sample is kept to compare with. */
   private async read(): Promise<HostReading> {
+    const [window, load] = await Promise.all([this.window(), this.ports.ceiling?.measure() ?? UNMEASURED]);
+    const reading: HostReading = { ...window, load };
+    this.last = reading;
+    return reading;
+  }
+
+  private async window(): Promise<Omit<HostReading, 'load'>> {
     const { memory, cpu, clock, sleep } = this.ports;
     const beganAt = clock.now();
     const before = cpu.times();
@@ -137,9 +150,7 @@ export class HostReadings {
       await sleep(READ_GAP_MS);
       freeMb = Math.min(freeMb, memory.freeMb());
     }
-    const reading: HostReading = { beganAt, freeMb, idlePct: idlePctBetween(before, cpu.times()) };
-    this.last = reading;
-    return reading;
+    return { beganAt, freeMb, idlePct: idlePctBetween(before, cpu.times()) };
   }
 
   /** Whether `at` is less than `ms` ago; false for a time ahead of now, as the clock was set back since. */

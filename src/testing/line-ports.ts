@@ -1,5 +1,6 @@
 import type { Sleep } from '../core/lock.ts';
 import type { HostCpu } from '../delivery/cpu.ts';
+import type { StartCeiling } from '../delivery/cpu-ceiling.ts';
 import type { HostLockPorts } from '../delivery/host-lock.ts';
 import { HostReadings } from '../delivery/host-readings.ts';
 import { FREE_READS, READ_GAP_MS } from '../delivery/memory-gate.ts';
@@ -26,9 +27,11 @@ interface ReadHost {
   readonly cpu?: HostCpu | undefined;
   /** The gap between the reads of one reading; default it takes no time. */
   readonly sleep?: Sleep;
+  /** The CPU ceiling the steps are judged by; default there is none. */
+  readonly ceiling?: Pick<StartCeiling, 'measure'> | undefined;
 }
 
 /** The readings a lock's gates judge by, over `memory` and `cpu` (roomy and idle by default). */
-export function gateReadings(clock: FakeClock, { memory = new FakeHostMemory(), cpu = new FakeHostCpu(), sleep = async () => undefined }: ReadHost): HostReadings {
-  return new HostReadings({ memory, cpu, clock, sleep });
+export function gateReadings(clock: FakeClock, { memory = new FakeHostMemory(), cpu = new FakeHostCpu(), sleep = async () => undefined, ceiling }: ReadHost): HostReadings {
+  return new HostReadings({ memory, cpu, clock, sleep, ceiling });
 }
