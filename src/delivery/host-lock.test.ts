@@ -45,7 +45,9 @@ import {
   type StepNeed,
   type Taking,
   type TicketRequest,
+  type WaitedLook,
   type WaitingOn,
+  type WaitNotice,
   type Withdrawal,
   SHARED_READ_MS,
 } from './host-lock.ts';
@@ -3046,6 +3048,94 @@ describe('HostLock through the queue cutoff (T2896)', () => {
   it('names the cutoff as still holding it once its wait runs out', () => {
     const cutoff: LockWait = { kind: 'cutoff', from: Date.parse('2030-01-08T22:30:00.000Z'), until: MIDNIGHT };
     assert.equal(busyText(cutoff, TimeZone.UTC), 'still held by the queue cutoff 22:30-00:00 UTC, held in its place until 00:00 UTC');
+  });
+});
+
+describe('HostLock wait notice (T4594)', () => {
+  const START = Date.parse('2030-01-08T10:00:00.000Z');
+  const POLL = 30_000;
+
+  /** Keeps what each look told: what the step waits on, and for how long it has waited for the host. */
+  class HeardLooks implements WaitNotice {
+    readonly heard: { readonly kind: LockWait['kind']; readonly waitedMs: number; readonly line: readonly string[] }[] = [];
+    private readonly clock: FakeClock;
+
+    constructor(clock: FakeClock) {
+      this.clock = clock;
+    }
+
+    async look({ holder, since, line }: WaitedLook): Promise<void> {
+      this.heard.push({ kind: holder.kind, waitedMs: this.clock.now() - since, line: (await line()).map(({ session }) => session) });
+    }
+  }
+
+  /** The lock over `initial` at 10:00, each look told to `noticeOf` the clock; `passed` runs after each sleep. */
+  function noticed<T extends WaitNotice>(initial: Readonly<Record<string, string>>, noticeOf: (clock: FakeClock) => T, passed: (files: MemoryFiles, clock: FakeClock) => Promise<void> = async () => undefined, admission?: AdmissionRules): { readonly lock: HostLock; readonly notice: T } {
+    const files = new MemoryFiles(initial);
+    const clock = new FakeClock(START);
+    const notice = noticeOf(clock);
+    const sleep: Sleep = async (ms) => {
+      await clock.sleep(ms);
+      await passed(files, clock);
+    };
+    const lock = new HostLock(PATH, TTL_MS, { files, clock, sleep, pid: ME, zone: JERUSALEM, alive: (pid) => pid === ME || pid === OTHER, newId: () => 't1', waitNotice: notice, ...(admission === undefined ? {} : { admission: fixedAdmission(admission) }) });
+    return { lock, notice };
+  }
+
+  const heardBy = (clock: FakeClock): HeardLooks => new HeardLooks(clock);
+
+  it('hears every look of a still wait, though onWait hears it once', async () => {
+    const { lock, notice } = noticed({ [PATH]: heldBy() }, heardBy);
+    let told = 0;
+    await lock.acquire('alpha', 'heavy: test', 6_000, POLL, () => (told += 1));
+    assert.equal(told, 1);
+    assert.deepEqual(notice.heard, [0, 2_000, 4_000, 6_000].map((waitedMs) => ({ kind: 'held', waitedMs, line: ['alpha'] })));
+  });
+
+  it('hears nothing once the step is let in', async () => {
+    const { lock, notice } = noticed({}, heardBy);
+    assert.equal((await lock.acquire('alpha', 'heavy: test', 60_000, POLL, () => undefined)).kind, 'taken');
+    assert.deepEqual(notice.heard, []);
+  });
+
+  it('counts from the making of the ticket, not from the arrival it carries', async () => {
+    const { lock, notice } = noticed({ [PATH]: heldBy() }, heardBy);
+    await lock.acquire('alpha', 'heavy: test', 0, POLL, () => undefined, { arrivedAt: START - 60 * 60_000 });
+    assert.deepEqual(notice.heard.map(({ waitedMs }) => waitedMs), [0]);
+  });
+
+  it('counts the wait of a step that took the lock for the shares to end', async () => {
+    const [path, text] = shareFile(shareOf());
+    const { lock, notice } = noticed({ [path]: text }, heardBy);
+    await lock.acquire('alpha', 'heavy: build', 4_000, POLL, () => undefined);
+    assert.deepEqual(notice.heard.map(({ kind, waitedMs }) => [kind, waitedMs]), [['draining', 0], ['draining', 2_000], ['draining', 4_000]]);
+  });
+
+  it('hears nothing during the queue cutoff, and counts from its end', async () => {
+    const { lock, notice } = noticed({ [PATH]: heldBy({ expiresAt: '2030-01-09T03:00:00.000Z' }) }, heardBy);
+    await lock.acquire('alpha', 'heavy: test', 2_000, POLL, () => undefined, { cutoffUtc: '10:00' });
+    assert.deepEqual(notice.heard.map(({ kind, waitedMs }) => [kind, waitedMs]), [['held', 0], ['held', 2_000]]);
+  });
+
+  it("hears nothing while its session's own cap holds it, and counts from the last such look", async () => {
+    const own = [shareOf({ id: 'h1', session: 'alpha', heavy: true }), shareOf({ id: 'h2', session: 'alpha', heavy: true })];
+    const passed = async (files: MemoryFiles, clock: FakeClock): Promise<void> => {
+      if (clock.now() === START + 4_000) {
+        for (const share of own) {
+          const [path, text] = shareFile({ ...share, session: 'po' });
+          await files.write(path, text);
+        }
+      }
+    };
+    const { lock, notice } = noticed(Object.fromEntries(own.map((share) => shareFile(share))), heardBy, passed, PIPELINE);
+    await lock.acquire('alpha', 'heavy: build', 6_000, POLL, () => undefined, { request: REQUEST });
+    assert.deepEqual(notice.heard.map(({ kind, waitedMs }) => [kind, waitedMs]).slice(0, 2), [['heavyCap', 2_000], ['heavyCap', 4_000]]);
+  });
+
+  it('leaves the wait alone when the notice fails', async () => {
+    const failing: WaitNotice = { look: () => Promise.reject(new Error('no notifier')) };
+    const { lock } = noticed({ [PATH]: heldBy() }, () => failing, async (files) => void (await files.remove(PATH)));
+    assert.equal((await lock.acquire('alpha', 'heavy: test', 60_000, POLL, () => undefined)).kind, 'taken');
   });
 });
 

@@ -138,6 +138,11 @@ interface OwnTicket {
   admitting: boolean;
   /** Whether the CPU ceiling let its step in: a whole host taken while shares still ran is asked once they ended. */
   passedCeiling: boolean;
+  /**
+   * Since when it has waited for the host, epoch ms ({@link HostLock.tellWait}): when this ticket was made, not its
+   * `arrivedAt`, as a share taken back and a run another process took on carry the arrival of a wait long over.
+   */
+  hostSince: number;
 }
 
 /** A waiter's place in the line in admission order: the waiters ahead that it may not pass, and its session's cap when reached. */
@@ -435,6 +440,20 @@ type Tell = (holder: LockWait, ahead: number, arrivedAfter: number) => void;
 /** The lock as a reader sees it: free, held, stale (expired or its process gone; the next step removes it) or being written. */
 export type LockState = { readonly kind: 'free' } | { readonly kind: 'stale'; readonly info: HostLockInfo } | LockHolder;
 
+/** One look that found a step still waiting for the host, as a {@link WaitNotice} hears it. */
+export interface WaitedLook {
+  readonly holder: LockWait;
+  /** Since when the step has waited for the host without a break, epoch ms. */
+  readonly since: number;
+  /** The live waiters, the step among them, in the order they are let in ({@link HostLock.line}); it reads every ticket. */
+  line(): Promise<LockWaiter[]>;
+}
+
+/** Hears every look of a step that waits for the host, where `onWait` hears only a change, so it can tell of a long, still wait (T4594). */
+export interface WaitNotice {
+  look(look: WaitedLook): Promise<void>;
+}
+
 export interface HostLockPorts {
   readonly files: Files;
   readonly clock: Clock;
@@ -474,6 +493,8 @@ export interface HostLockPorts {
   readonly requests?: RequestSource;
   /** The ticket reads this step shares with the others waiting in its process (T7997); none reads every ticket at each look. */
   readonly ticketReads?: TicketReads;
+  /** Told of each look that leaves a step waiting for the host; none tells no one. */
+  readonly waitNotice?: WaitNotice;
 }
 
 type Seen = { readonly kind: 'missing' } | { readonly kind: 'unknown'; readonly text: string } | { readonly kind: 'held'; readonly info: HostLockInfo };
@@ -1537,6 +1558,7 @@ export class HostLock {
         if (!(await this.holdOn(ticket, patience, cutoff, reports))) {
           return this.outOfLine(ticket);
         }
+        await this.tellWait(ticket, cutoff);
         await sleep(Math.min(pollMs, cutoff.until - clock.now()));
         continue;
       }
@@ -1569,6 +1591,7 @@ export class HostLock {
       if (!(await this.waitOn(ticket, patience, standingBehind(ahead, holder), waitingOn)) || !(await this.outlast(ticket, patience, ask))) {
         return this.outOfLine(ticket);
       }
+      await this.tellWait(ticket, holder);
       const left = patience.deadline - clock.now();
       if (left <= 0) {
         return result;
@@ -1843,6 +1866,7 @@ export class HostLock {
       if (holder.kind === 'full' && Date.parse(lock.expiresAt) - clock.now() < this.ttlMs / 2) {
         lock = await this.renew(lock);
       }
+      await this.tellWait(ticket, holder);
       const left = Math.min(patience.deadline, Date.parse(lock.expiresAt)) - clock.now();
       if (left <= 0) {
         await this.dropHeld(lock.id);
@@ -1909,6 +1933,27 @@ export class HostLock {
       return true;
     }
     return this.rewrite(ticket, { ...ticket.waiter, expiresAt: ticketExpiry(patience.deadline) });
+  }
+
+  /**
+   * Tells the {@link WaitNotice} of a look that left this step waiting on `holder`. The queue cutoff and the session's
+   * own cap are no wait for the host, so the count starts again after each; another step's admission lasts a moment and
+   * says nothing. A notice that fails never costs the step its place.
+   */
+  private async tellWait(ticket: OwnTicket, holder: LockWait): Promise<void> {
+    const { clock, waitNotice } = this.ports;
+    switch (holder.kind) {
+      case 'admitting':
+        return;
+      case 'cutoff':
+        ticket.hostSince = holder.until;
+        return;
+      case 'sessionCap':
+        ticket.hostSince = clock.now();
+        return;
+      default:
+        await waitNotice?.look({ holder, since: ticket.hostSince, line: () => this.line() }).catch(() => undefined);
+    }
   }
 
   /**
@@ -2282,7 +2327,7 @@ export class HostLock {
     // long as the host is full.
     const name = `${String(now).padStart(ARRIVAL_DIGITS, '0')}-${waiter.id}.${light === true ? 'light' : 'json'}`;
     await this.ports.files.write(join(this.queue, name), stored(waiter));
-    return { name, waiter, waitedOn: { kind: 'admitting' }, admitting: false, passedCeiling: false };
+    return { name, waiter, waitedOn: { kind: 'admitting' }, admitting: false, passedCeiling: false, hostSince: this.ports.clock.now() };
   }
 
   /** The live waiters of `ticket`'s line, the light steps' or the others', whose tickets come before it, oldest first; undefined once it is gone, withdrawn ({@link liveTickets}). */
