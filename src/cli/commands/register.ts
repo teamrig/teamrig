@@ -82,7 +82,7 @@ import { hostPinChanges, terminalHostsDir } from '../../composition/terminal-hos
 import { FEATURE_HINTS } from '../../composition/feature-hints.ts';
 import { hostChangedWarnings } from '../host-changed-check.ts';
 import { logSizeWarnings } from '../log-size-check.ts';
-import { hintDayOf, openTabsOf } from '../hint-facts.ts';
+import { closedSinceOf, hintDayOf, openTabsOf } from '../hint-facts.ts';
 import { offHelpsWarnings } from '../off-helps-check.ts';
 import { githubLateWarnings } from '../github-late-check.ts';
 import { areaLabelWarnings } from '../area-label-check.ts';
@@ -1592,6 +1592,8 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
       day,
       machineTeams: loaded.teams.size,
       namesWindows: await namesWindows(own.config.open.terminal, runtime),
+      zone,
+      closedSince: await closedSinceOf(runtime.files, own.paths.sessionLog, own.config),
     },
     FEATURE_HINTS,
   );

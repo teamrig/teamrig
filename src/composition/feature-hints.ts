@@ -1,10 +1,13 @@
 import { isShortDay, pausableOf } from '../budget/pause.ts';
 import { LeadTree } from '../config/lead-tree.ts';
+import { isRightNow } from '../config/priorities.ts';
 import { KIT_NAME } from '../core/home.ts';
 import { parseRef } from '../issues/ref.ts';
 import { issueTasksByRepo } from '../issues/tasks-by-repo.ts';
 import type { FeatureHint, HintContext } from '../register/feature-hint.ts';
+import type { Task } from '../register/fold.ts';
 import { isImportSource } from '../register/model.ts';
+import { isDueToday } from '../register/views.ts';
 import { asksFor } from '../tabs/needs-you.ts';
 import { PROMPT_HOLD_MS } from '../tabs/prompt-hold.ts';
 
@@ -241,6 +244,47 @@ const teamWindowHint: FeatureHint = {
   turnOn: () => `${KIT_NAME} config set open.teamWindow true`,
 };
 
+/** How long a task due today waits for its closed owner before the wait is more than the idle pass's next rounds. */
+export const OFF_HELPS_MIN_CLOSED_WAIT_MS = 30 * 60 * 1000;
+
+/**
+ * The task due today or overdue that has waited longest for an owner teamrig had closed before the task was handed to
+ * it. Right-now work is left out, as it reopens its owner with the key off too; so is a task its owner has begun.
+ */
+function longestClosedWait({ tasks, openTabs, now, zone, closedSince }: HintContext): Task | undefined {
+  const open = new Set(openTabs.map((tab) => tab.session));
+  const [longest] = tasks
+    .filter((task) => {
+      const closedAt = closedSince.get(task.owner);
+      const assignedAt = Date.parse(task.assignedAt);
+      return (
+        closedAt !== undefined &&
+        !open.has(task.owner) &&
+        task.status === 'open' &&
+        !isRightNow(task.priority) &&
+        assignedAt >= closedAt &&
+        now - assignedAt >= OFF_HELPS_MIN_CLOSED_WAIT_MS &&
+        isDueToday(task, zone, now)
+      );
+    })
+    .sort((a, b) => Date.parse(a.assignedAt) - Date.parse(b.assignedAt));
+  return longest;
+}
+
+/** The reopen for a task due today: it goes through the team's wakes, so it is asked about while those are on. */
+const reopenForDueTodayHint: FeatureHint = {
+  key: 'open.idle.reopenForDueToday',
+  isOff: (config) => config.wake.enabled && !config.open.idle.reopenForDueToday,
+  wouldHelp: (context) => {
+    const task = longestClosedWait(context);
+    return task === undefined
+      ? undefined
+      : `${task.id} is due today or overdue and has waited ${Math.floor((context.now - Date.parse(task.assignedAt)) / 60_000)} min for ${task.owner}, closed when it was handed over: ` +
+          'with it on, such a task reopens its closed owner at once';
+  },
+  turnOn: () => `${KIT_NAME} config set open.idle.reopenForDueToday true`,
+};
+
 /** The hint table, in the order `check` prints it; each other off-by-default feature joins it with its probe (#1864). */
 export const FEATURE_HINTS: readonly FeatureHint[] = [
   importHint,
@@ -252,4 +296,5 @@ export const FEATURE_HINTS: readonly FeatureHint[] = [
   tabStatusHint,
   osToastHint,
   teamWindowHint,
+  reopenForDueTodayHint,
 ];

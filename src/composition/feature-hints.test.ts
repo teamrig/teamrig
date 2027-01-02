@@ -14,7 +14,14 @@ import { FakeGh } from '../testing/fake-gh.ts';
 import { HINT_NOW, hintContext } from '../testing/hint-context.ts';
 import { testTask } from '../testing/task.ts';
 import { teamConfigOf } from '../testing/team-tree.ts';
-import { FEATURE_HINTS, OFF_HELPS_MAX_SHARED_WINDOW_TABS, OFF_HELPS_MIN_CHANGED_TASKS, OFF_HELPS_MIN_ISSUE_TASKS, OFF_HELPS_MIN_OPEN_TABS } from './feature-hints.ts';
+import {
+  FEATURE_HINTS,
+  OFF_HELPS_MAX_SHARED_WINDOW_TABS,
+  OFF_HELPS_MIN_CHANGED_TASKS,
+  OFF_HELPS_MIN_CLOSED_WAIT_MS,
+  OFF_HELPS_MIN_ISSUE_TASKS,
+  OFF_HELPS_MIN_OPEN_TABS,
+} from './feature-hints.ts';
 
 /** The two rows that read which issues the active tasks hold. */
 const ISSUE_LINK_HINTS = FEATURE_HINTS.filter((hint) => hint.key === 'github.repos' || hint.key === 'github.statusPush');
@@ -278,6 +285,42 @@ describe('the feature hints: open.teamWindow (T4584)', () => {
     assert.equal(lineOf('open.teamWindow', { namesWindows: true, machineTeams: 2 }), undefined);
     assert.equal(lineOf('open.teamWindow', { machineTeams: 2, openTabs }), undefined);
     assert.equal(lineOf('open.teamWindow', { config: testConfig({ open: { teamWindow: true } }), namesWindows: true, machineTeams: 2, openTabs }), undefined);
+  });
+});
+
+describe('the feature hints: open.idle.reopenForDueToday (T4584)', () => {
+  const MIN = 60_000;
+  const minutesAgo = (minutes: number): string => new Date(HINT_NOW - minutes * MIN).toISOString();
+  const dueToday = (overrides: Partial<Task> = {}): Task => testTask({ due: '2030-01-07', assignedAt: minutesAgo(45), ...overrides });
+  const closedSince = new Map([['alpha', HINT_NOW - 60 * MIN]]);
+  const line = (overrides: Partial<HintContext>): string | undefined => lineOf('open.idle.reopenForDueToday', { closedSince, tasks: [dueToday()], ...overrides });
+
+  it('names the task that has waited longest for its closed owner', () => {
+    assert.equal(
+      line({ tasks: [dueToday({ id: 'T2', assignedAt: minutesAgo(31) }), dueToday()] }),
+      'OFF-HELPS open.idle.reopenForDueToday is off: T1 is due today or overdue and has waited 45 min for alpha, closed when it was handed over: ' +
+        'with it on, such a task reopens its closed owner at once. Turn on: teamrig config set open.idle.reopenForDueToday true; ' +
+        'or add open.idle.reopenForDueToday to featureHints.dismiss to stop this line',
+    );
+  });
+
+  it('counts an overdue task, and none due later, undated, right-now or begun', () => {
+    assert.notEqual(line({ tasks: [dueToday({ due: '2030-01-05' })] }), undefined);
+    for (const overrides of [{ due: '2030-01-08' }, { due: null }, { priority: 0 }, { status: 'in-progress' }] as const) {
+      assert.equal(line({ tasks: [dueToday(overrides)] }), undefined, JSON.stringify(overrides));
+    }
+  });
+
+  it('says nothing of a task handed over before the close or only just, or of an owner whose tab is open', () => {
+    assert.equal(line({ tasks: [dueToday({ assignedAt: minutesAgo(61) })] }), undefined);
+    assert.equal(line({ tasks: [dueToday({ assignedAt: new Date(HINT_NOW - OFF_HELPS_MIN_CLOSED_WAIT_MS + 1).toISOString() })] }), undefined);
+    assert.equal(line({ closedSince: new Map() }), undefined);
+    assert.equal(line({ openTabs: [openTab('alpha')] }), undefined);
+  });
+
+  it('says nothing with the wakes off, or with it on', () => {
+    assert.equal(line({ config: testConfig({ wake: { enabled: false } }) }), undefined);
+    assert.equal(line({ config: testConfig({ open: { idle: { reopenForDueToday: true } } }) }), undefined);
   });
 });
 

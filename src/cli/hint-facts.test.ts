@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { homeCloseOf, sessionLogLine } from '../sessions/log.ts';
 import { formatTabNeed, type TabNeed } from '../tabs/need.ts';
 import { testConfig } from '../testing/config.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { hintDayOf, openTabsOf } from './hint-facts.ts';
+import { closedSinceOf, hintDayOf, openTabsOf } from './hint-facts.ts';
 
 const PATHS = { tabs: '/team/state/tabs', tabAsks: '/team/state/tab-asks.stamp' };
 
@@ -35,5 +36,22 @@ describe('hintDayOf (T4584)', () => {
     const unread = async (): Promise<never> => assert.fail('the week was read');
     assert.equal(await hintDayOf(testConfig(), unread), undefined);
     assert.equal(await hintDayOf(testConfig({ budget: { enabled: true, pauseByPriority: true } }), unread), undefined);
+  });
+});
+
+describe('closedSinceOf (T4584)', () => {
+  const LOG = '/team/state/session-log.jsonl';
+  const CLOSED_AT = '2030-01-07T08:00:00.000Z';
+
+  it("gives the close of each of the team's closed sessions, and nothing for one never closed or off the team", async () => {
+    const files = new MemoryFiles();
+    await files.write(LOG, [homeCloseOf('alpha', 'lead', CLOSED_AT), homeCloseOf('gone', 'lead', CLOSED_AT)].map(sessionLogLine).join(''));
+    assert.deepEqual([...(await closedSinceOf(files, LOG, testConfig()))], [['alpha', Date.parse(CLOSED_AT)]]);
+  });
+
+  it('reads no log with the reopen on or the wakes off', async () => {
+    const unread = { read: async (): Promise<never> => assert.fail('the log was read'), append: async (): Promise<void> => undefined };
+    assert.equal((await closedSinceOf(unread, LOG, testConfig({ open: { idle: { reopenForDueToday: true } } }))).size, 0);
+    assert.equal((await closedSinceOf(unread, LOG, testConfig({ wake: { enabled: false } }))).size, 0);
   });
 });

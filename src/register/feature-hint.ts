@@ -1,5 +1,6 @@
 import type { DayPlan } from '../budget/pause.ts';
 import type { KitConfig } from '../config/types.ts';
+import type { TimeZone } from '../core/zone.ts';
 import type { TabNeed } from '../tabs/need.ts';
 import type { Task } from './fold.ts';
 
@@ -26,6 +27,10 @@ export interface HintContext {
   readonly machineTeams: number;
   /** Whether the terminal the team's tabs open in can open one in a window of a given name. */
   readonly namesWindows: boolean;
+  /** The team's zone, in which a task's due day is read. */
+  readonly zone: TimeZone;
+  /** When teamrig closed each session that is still closed, in ms by session id; empty where no hint reads it. */
+  readonly closedSince: ReadonlyMap<string, number>;
 }
 
 /** One feature that is off by default, and when it would help. */

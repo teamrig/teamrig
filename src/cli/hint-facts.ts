@@ -3,6 +3,7 @@ import type { WeekReading } from '../budget/week.ts';
 import type { KitConfig } from '../config/types.ts';
 import type { TeamPaths } from '../core/home.ts';
 import type { SessionProcesses } from '../open/session-processes.ts';
+import { closedOf, SessionLog, type SessionLogFiles } from '../sessions/log.ts';
 import { TabNeedStore, type TabNeed } from '../tabs/need.ts';
 import type { CliRuntime } from './runtime.ts';
 
@@ -34,4 +35,26 @@ export async function hintDayOf(
   }
   const { allowancePct, plannedPct } = await readWeek();
   return allowancePct === undefined || plannedPct === undefined ? undefined : { allowancePct, plannedPct };
+}
+
+/**
+ * When teamrig closed each of the team's sessions that is still closed, in ms, for the hint of the reopen for a task due
+ * today. The log is read only where that hint can show: with the team's wakes on, which that reopen needs, and the
+ * reopen off.
+ */
+export async function closedSinceOf(
+  files: SessionLogFiles,
+  sessionLog: string,
+  config: Pick<KitConfig, 'sessions' | 'wake' | 'open'>,
+): Promise<ReadonlyMap<string, number>> {
+  if (!config.wake.enabled || config.open.idle.reopenForDueToday) {
+    return new Map();
+  }
+  const { records } = await new SessionLog(files, sessionLog).read();
+  return new Map(
+    config.sessions.flatMap((session): [string, number][] => {
+      const close = closedOf(records, session);
+      return close === undefined ? [] : [[session, Date.parse(close.at)]];
+    }),
+  );
 }
