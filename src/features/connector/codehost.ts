@@ -10,4 +10,5 @@ export const CODEHOST_FEATURES = {
   'codehost.linked-pulls': { kind: 'codehost', doc: 'how many open pull requests close an issue', byDefault: 'on' },
   'codehost.pull-files': { kind: 'codehost', doc: 'the paths a pull request changes, so issue intake asks only the owners of its areas', byDefault: 'on' },
   'codehost.branch-pulls': { kind: 'codehost', doc: 'the pull requests each branch heads, so `branch prune` keeps a remote branch with one open', byDefault: 'on' },
+  'codehost.failed-runs': { kind: 'codehost', doc: "a watched workflow's latest run on the default branch, so a failed one reaches the team and owner", byDefault: 'on' },
 } as const satisfies ConnectorGroup<'codehost'>;

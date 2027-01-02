@@ -360,6 +360,8 @@ export {
   type PullFileRead,
   type BranchPullRead,
   type HostBranchPulls,
+  type HostWorkflowRun,
+  type WorkflowRunRead,
   type HostPullStand,
   type HostPullWork,
   type HostReach,
