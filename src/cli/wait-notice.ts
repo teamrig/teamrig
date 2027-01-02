@@ -69,7 +69,7 @@ class HostWaitNotice implements WaitNotice {
   async look({ holder, since, line }: WaitedLook): Promise<void> {
     const { clock, processes, platform, env, cwd } = this.runtime;
     await this.refresh(clock.now());
-    if (!(await this.store.claim(clock.now(), since, this.config))) {
+    if (!(await this.store.claim(clock, since, this.config))) {
       return;
     }
     const notice = waitNoticeText(await line(), holder, clock.now(), this.zone);

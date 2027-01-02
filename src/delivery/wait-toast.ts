@@ -1,7 +1,7 @@
 import type { WaitToastConfig } from '../config/types.ts';
 import type { Files } from '../core/files.ts';
 import { isRecord } from '../core/guards.ts';
-import type { Mutex } from '../core/lock.ts';
+import type { Clock, Mutex } from '../core/lock.ts';
 
 const MINUTE_MS = 60_000;
 
@@ -86,14 +86,17 @@ export class WaitToastStore {
 
   /**
    * Claims the host's toast for a step waiting since `waitingSince`: true, with the time written as the last toast,
-   * when one is due at `now`; false when the step has not waited long enough, the toast is off, or another step showed
-   * one within `everyMinutes`. It asks again under the mutex, so of many steps that find one due at once one claims.
+   * when one is due now; false when the step has not waited long enough, the toast is off, or another step showed
+   * one within `everyMinutes`. It asks again under the mutex, so of many steps that find one due at once one claims;
+   * the clock is read again there too, as a time read before another step claimed makes that toast look stamped in the
+   * future, which counts as none.
    */
-  async claim(now: number, waitingSince: number, config: WaitToastConfig): Promise<boolean> {
-    if (!(await this.due(now, waitingSince, config))) {
+  async claim(clock: Clock, waitingSince: number, config: WaitToastConfig): Promise<boolean> {
+    if (!(await this.due(clock.now(), waitingSince, config))) {
       return false;
     }
     return this.mutex.run(async () => {
+      const now = clock.now();
       if (!(await this.due(now, waitingSince, config))) {
         return false;
       }

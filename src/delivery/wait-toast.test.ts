@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { WaitToastConfig } from '../config/types.ts';
-import { FileLock } from '../core/lock.ts';
+import { FileLock, type Mutex } from '../core/lock.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
@@ -44,24 +44,24 @@ describe('WaitToastStore (T4594)', () => {
   it('claims the first toast once the step waited afterMinutes, and writes when', async () => {
     const files = new MemoryFiles();
     const store = new WaitToastStore(files, TOAST, new InlineMutex());
-    assert.equal(await store.claim(9 * MINUTE, 0, CONFIG), false);
-    assert.equal(await store.claim(10 * MINUTE, 0, CONFIG), true);
+    assert.equal(await store.claim(new FakeClock(9 * MINUTE), 0, CONFIG), false);
+    assert.equal(await store.claim(new FakeClock(10 * MINUTE), 0, CONFIG), true);
     assert.deepEqual(await store.read(), { at: 10 * MINUTE });
   });
 
   it('claims again only everyMinutes later, whichever step asks', async () => {
     const store = new WaitToastStore(new MemoryFiles(), TOAST, new InlineMutex());
-    assert.equal(await store.claim(10 * MINUTE, 0, CONFIG), true);
-    assert.equal(await store.claim(20 * MINUTE, 5 * MINUTE, CONFIG), false);
-    assert.equal(await store.claim(25 * MINUTE, 5 * MINUTE, CONFIG), true);
+    assert.equal(await store.claim(new FakeClock(10 * MINUTE), 0, CONFIG), true);
+    assert.equal(await store.claim(new FakeClock(20 * MINUTE), 5 * MINUTE, CONFIG), false);
+    assert.equal(await store.claim(new FakeClock(25 * MINUTE), 5 * MINUTE, CONFIG), true);
   });
 
   it('claims none and takes no lock while the toast is off or the step is new', async () => {
     const files = new MemoryFiles();
     const mutex = new InlineMutex();
     const store = new WaitToastStore(files, TOAST, mutex);
-    assert.equal(await store.claim(60 * MINUTE, 0, { afterMinutes: 10, everyMinutes: 0 }), false);
-    assert.equal(await store.claim(5 * MINUTE, 0, CONFIG), false);
+    assert.equal(await store.claim(new FakeClock(60 * MINUTE), 0, { afterMinutes: 10, everyMinutes: 0 }), false);
+    assert.equal(await store.claim(new FakeClock(5 * MINUTE), 0, CONFIG), false);
     assert.deepEqual([mutex.runs, files.get(TOAST)], [0, undefined]);
   });
 
@@ -69,7 +69,7 @@ describe('WaitToastStore (T4594)', () => {
     const mutex = new InlineMutex();
     const store = new WaitToastStore(new MemoryFiles({ [TOAST]: JSON.stringify({ at: 10 * MINUTE }) }), TOAST, mutex);
     assert.equal(await store.due(20 * MINUTE, 0, CONFIG), false);
-    assert.equal(await store.claim(20 * MINUTE, 0, CONFIG), false);
+    assert.equal(await store.claim(new FakeClock(20 * MINUTE), 0, CONFIG), false);
     assert.equal(await store.due(25 * MINUTE, 0, CONFIG), true);
     assert.equal(mutex.runs, 0);
   });
@@ -78,7 +78,7 @@ describe('WaitToastStore (T4594)', () => {
     for (const text of ['{', '{"at":"soon"}', '[]', 'null']) {
       const store = new WaitToastStore(new MemoryFiles({ [TOAST]: text }), TOAST, new InlineMutex());
       assert.equal(await store.read(), undefined, text);
-      assert.equal(await store.claim(10 * MINUTE, 0, CONFIG), true, text);
+      assert.equal(await store.claim(new FakeClock(10 * MINUTE), 0, CONFIG), true, text);
     }
   });
 
@@ -89,8 +89,24 @@ describe('WaitToastStore (T4594)', () => {
     const lockOf = (pid: number): FileLock =>
       new FileLock(waitToastLockPath(LOCK), { ttlMs: MINUTE, pollMs: 10, waitMs: MINUTE }, { files, clock, sleep: async () => {}, pid, alive: () => true, newId: () => `id-${pid}-${(takings += 1)}` });
     const steps = [1, 2, 3, 4, 5].map((pid) => new WaitToastStore(files, TOAST, lockOf(pid)));
-    const claims = await Promise.all(steps.map((store) => store.claim(clock.now(), 0, CONFIG)));
+    const claims = await Promise.all(steps.map((store) => store.claim(clock, 0, CONFIG)));
     assert.equal(claims.filter(Boolean).length, 1, JSON.stringify(claims));
     assert.equal(files.get(waitToastLockPath(LOCK)), undefined);
+  });
+
+  it('gives no second toast to a step that read the clock before another step claimed', async () => {
+    const clock = new FakeClock(30 * MINUTE);
+    const files = new MemoryFiles();
+    const other = new WaitToastStore(files, TOAST, new InlineMutex());
+    const claims: boolean[] = [];
+    const afterOther: Mutex = {
+      run: async (task) => {
+        clock.advance(5);
+        claims.push(await other.claim(clock, 0, CONFIG));
+        return task();
+      },
+    };
+    claims.push(await new WaitToastStore(files, TOAST, afterOther).claim(clock, 0, CONFIG));
+    assert.deepEqual(claims, [true, false]);
   });
 });
