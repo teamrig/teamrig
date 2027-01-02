@@ -111,6 +111,20 @@ describe('fitsReadRoute', () => {
     }
   });
 
+  it('passes skills step with one step id, --for or not (security T5328), never with none, two or a value starting with -', () => {
+    assert.equal(fits('skills step host.rename'), true);
+    assert.equal(fits('skills step tracker.link-child --for gh:acme/web#1'), true);
+    for (const line of [
+      'skills step',
+      'skills step host.rename tracker.link-child',
+      'skills step -x',
+      'skills step tracker.link-child --for -x',
+      'skills step tracker.link-child --for=-x',
+    ]) {
+      assert.equal(fits(line), false, line);
+    }
+  });
+
   it('refuses a command that is no read route', () => {
     for (const line of ['set T1 --status done', 'inbox read', 'inbox add --to x --text y', 'exec run', 'merge']) {
       assert.equal(fits(line), false, line);

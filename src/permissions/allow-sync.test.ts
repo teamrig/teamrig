@@ -52,6 +52,8 @@ const REVIEWED: readonly string[] = [
   'overview',
   // T2879: reviewed in its security re-check (tr-security), as rule 6 sends every session to it while a class is delegated.
   'delegation list',
+  // T5328: one step id and --for, compared with each connector's prefix alone; it prints shipped texts.
+  'skills step',
 ];
 
 function settings(allow: readonly string[]): JsonRecord {
