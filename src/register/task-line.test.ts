@@ -123,6 +123,12 @@ describe('task lines', () => {
     assert.deepEqual(parseTaskLine(onDisk(task)), task);
   });
 
+  it('reads back the digest of the card an answer was given on, on the decision and in the approval trail (T8018)', () => {
+    const answered = { by: 'owner', at: '2030-01-08T11:00:00.000Z', note: 'approved', answer: { kind: 'approve' }, cardRead: 'a1'.repeat(32) } as const;
+    const task = testTask({ id: 'T6', status: 'waiting', decided: answered, approvals: { asked: ['owner'], decided: { ...answered, cleared: ['owner'] } } });
+    assert.deepEqual(parseTaskLine(onDisk(task)), task);
+  });
+
   it('reads back the time a task spent in progress (T5541)', () => {
     const task = testTask({ id: 'T8', status: 'done', inProgressMs: 5_400_000 });
     assert.deepEqual(parseTaskLine(onDisk(task)), task);
@@ -262,6 +268,10 @@ describe('task lines', () => {
     assert.equal(parseTaskLine(editedLine(richTask, { decided: unanswered })), "T42: bad decision: answer option 0 is not an option's number from 1");
     const unnamed = { by: 'lead', at: '2030-01-08T11:00:00.000Z', note: 'yes', of: '' };
     assert.equal(parseTaskLine(editedLine(richTask, { decided: unnamed })), 'T42: bad decision: of is "", not a leader');
+    const misread = { by: 'owner', at: '2030-01-08T11:00:00.000Z', note: 'yes', answer: { kind: 'approve' }, cardRead: 'a1' };
+    assert.equal(parseTaskLine(editedLine(richTask, { decided: misread })), 'T42: bad decision: cardRead is "a1", not a card\'s digest');
+    const relayed = { by: 'lead', at: '2030-01-08T11:00:00.000Z', note: 'yes', cardRead: 'a1'.repeat(32) };
+    assert.equal(parseTaskLine(editedLine(richTask, { decided: relayed })), "T42: bad decision: cardRead is only kept beside the owner's own answer");
     assert.match(String(parseTaskLine(editedLine(richTask, { audits: [{ path: 'steps/grant.ps1', sha256: 'a'.repeat(64), at: '2030-01-08T09:00:00.000Z' }] }))), /^T42: bad audit /);
     assert.match(String(parseTaskLine(editedLine(richTask, { securityVerdict: { text: 'PASS', read: { question: 'q', options: [], recommend: 'r' }, by: 'security' } }))), /^T42: bad security verdict /);
   });

@@ -105,7 +105,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   owner decide <[team/]T<id>> --option <n>|--approve|--decline [--read <digest>]   the owner answers a
       card from the pane: kept in the task's history as the owner's decision, naming the option chosen
       or yes or no, which ends the task's wait on the owner and wakes its session to go on from it;
-      --read binds the answer to the card read (its cardDigest); refused on a task that waits on no
+      --read binds the answer to the card read (its cardDigest); a card that lists posts (set --posts) is
+      printed first with each post's whole text and its digest, and any answer to it needs --read;
+      refused on a task that waits on no
       decision or approval of the owner, an option its card lacks, yes or no to a decision, an option
       to an approval, a --read the card no longer matches, a security card without its current
       verdict, and where Claude Code sets $CLAUDECODE; once the owner enrolled a key (owner.proof), the
@@ -347,7 +349,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       [--skill <name>|none] [--followups T<id>,...|none] [--waits decision:<who>,approval:<who>,task:T<id>,time:<date>|none]
       [--question ".." --options "<a> | <b>" --recommend ".." --default ".." --why-ask ".." --gate ".." --affects ".." --commit <sha>]
       [--proof "<what proves it>"] [--watch "<what a sighting shows>"] [--met "<what shows it>"] [--due <date>]
-      [--ask <session> --text "<the work>"] [--one-commit] [--run <path>] [--security] [--drop-approval]
+      [--ask <session> --text "<the work>"] [--one-commit] [--run <path>] [--posts <path>] [--security] [--drop-approval]
       [--cause ".." --how ".." --prevent ".." --harden ".." --missed-test ".." --missed-monitor ".." --missed-log ".."]
       verifying needs --proof: what will prove the shipped change works; --due sets the date to verify by
       --watch (with done only, and evidence given or kept): a change tests or a dry run proved, whose live
@@ -390,6 +392,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       lower-cased; the card prints it, and drops it once no wait is on the owner's approval
       --run <path> (with a wait on the owner's decision or approval): the hand step file the owner runs,
       refused unless an audit (teamrig audit) pins it at its sha256 now; the card prints its run line
+      --posts <path> (with a wait on the owner's approval): the posts under the owner's account the owner
+      approves, as a JSON file: { "hours": 24, "posts": [{ "tracker", "repository", "kind": "issue" or
+      "change-request" or "advisory", "thread", "account": { "id", "name" }, "action": "comment", "file" }] };
+      at most 10, each file's text pinned at its sha256 now; hours, at most 24, is how long the yes holds
       a card on a gate in securityGates (permissions by default), or marked --security, reaches the owner
       only with the security verdict on it (teamrig audit --verdict): set it on your leader's wait first,
       then move the wait to the owner with the card unchanged; the card prints the verdict; check flags
@@ -433,7 +439,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       owner may answer a lower leader's wait. Never the task's own owner, and never a wait on the security
       reviewer (an approval it answers with approve). --answers names the decision when more than one waits
   update <id> --question .. [--options ..] [--recommend ..] [--default ..] [--why-ask ..] [--gate ..]
-      [--affects ..] [--commit <sha>] [--run <path>] [--security] [--note ..]   edits the card of a task
+      [--affects ..] [--commit <sha>] [--run <path>] [--posts <path>] [--security] [--note ..]   edits the card of a task
       waiting on the owner, its status and waits unchanged (its owner or a leader above it): the parts given
       replace the card's and are checked as a set's are, so a new question, options or recommendation on a
       security-related card needs a new verdict; the task's owner gets an inbox line naming the editor

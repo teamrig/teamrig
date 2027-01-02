@@ -102,14 +102,19 @@ PowerShell's call operator, a write cmdlet, a JSON object, or an ask to paste) i
 audits; a card that names a past paste ("pasted") passes, and a wait on a leader, which no human reads, is not held
 to it. The [hand-step skill](../hand-step/SKILL.md) has the steps to write the file.
 
+Posts that go out under a login of the owner's are asked for with `--posts <path>` on a wait on the owner's approval:
+a JSON file that lists each one's place, account and text file (`set`'s section in [commands](commands.md) has its
+shape). The card pins every text at its sha256, `owner decide` prints the texts whole before the owner answers, and the
+answer names the digest of the card it was given on, so a yes covers those texts at those places alone.
+
 A security-related ask reaches the owner only with the security reviewer's verdict on its card (core rule 9). A card
 on the owner's decision whose gate is in [securityGates] (`permissions` by default), or one set with `--security`
-on any wait on the owner, is refused until the task holds a verdict given on that card's question, options and
-recommendation. As the reviewer reads the card before the owner does, set it on your leader's wait first
+on any wait on the owner, is refused until the task holds a verdict given on that card's question, options,
+recommendation and posts. As the reviewer reads the card before the owner does, set it on your leader's wait first
 (`--waits decision:<leader>`, the security reviewer's for the lead), have the reviewer record what the review
 found (`teamrig audit T3 --verdict "<what the review found>"`), then set the wait on the owner with the card
-unchanged. The card prints `security: <verdict> (verdict by <reviewer>)`; an edit to its question, options or
-recommendation prints `STALE` in its place and needs a new verdict. A card handing an audited `--run` file needs
+unchanged. The card prints `security: <verdict> (verdict by <reviewer>)`; an edit to its question, options,
+recommendation or posts prints `STALE` in its place and needs a new verdict. A card handing an audited `--run` file needs
 none, as the audit is the reviewer's read. A card on another gate whose words name a guard, permission, secret or
 the like with no verdict is not refused, but `check` flags it `SECURITY-UNREVIEWED`.
 
@@ -369,7 +374,7 @@ checkpoint; a session may run it for itself.
 | `OWNER-ORDERED` | a task the owner ordered waits (or its proof waits) on the owner's decision or approval with no `--why-ask`, as one set before it was required, or while cards are not [register.requireDecisionCard], reads | The owner drops the wait on the owner, since the order approves its own work and proof, or sets it again with `--why-ask "<how the order must change, what new it needs, or why only the owner can see the result>"`. |
 | `UNGATED` | a task waits (or its proof waits) on the owner's decision with a card naming no owner gate or business decision, as one set before `--gate` was required reads [register.requireDecisionCard] | The owner decides it, or waits on its leader, since only an owner gate [ownerGates] or a business decision is the owner's; or sets it again with `--gate "<the owner gate, or business>"`. |
 | `OWNER-PROOF` | a task waits (or its proof waits) on the owner's decision or approval with a card asking about a test, measure or proof (a back-test, trial, dry run, benchmark) that names no `--affects`, as one set before it was required reads [register.requireDecisionCard] | The owner drops the wait on the owner and goes ahead, since the approved work approves its proof, and tells its leader; or, when it changes an approved number, spends money or writes data, sets it again with `--affects "<which>"`. |
-| `SECURITY-UNREVIEWED` | a task waits (or its proof waits) on the owner's decision or approval with a card whose question, options or recommendation name a guard, permission, deny, settings, secret, token, grant, exec, auto mode or a privileged step, with no security verdict on that card (none, or one given on another question, options or recommendation) and no audited `--run`; a warning, as `set` refuses only a card on a gate in [securityGates] or marked `--security` | The owner moves the wait to its leader, has the security reviewer read the card (`audit <id> --verdict "<what the review found>"`), then waits on the owner again with the card unchanged; or rewords a card that names no security matter. |
+| `SECURITY-UNREVIEWED` | a task waits (or its proof waits) on the owner's decision or approval with a card whose question, options or recommendation name a guard, permission, deny, settings, secret, token, grant, exec, auto mode or a privileged step, with no security verdict on that card (none, or one given on another question, options, recommendation or posts) and no audited `--run`; a warning, as `set` refuses only a card on a gate in [securityGates] or marked `--security` | The owner moves the wait to its leader, has the security reviewer read the card (`audit <id> --verdict "<what the review found>"`), then waits on the owner again with the card unchanged; or rewords a card that names no security matter. |
 | `RUN-CHANGED` | a task waits (or its proof waits) on a decision or an approval with a card whose hand step file (`--run`) changed or went since the audit on the task pinned it: every print of the card hashes the file again, and then prints that it is not to be run in place of its run line | The owner has the security reviewer audit it again (`audit <id> --file <path>`), or sets the card again without `--run`. |
 | `OVERLAP` | two in-progress tasks of the team whose branches, in the worktrees of its `[delivery.repos]` checkouts, change the same file, or files in the same area (the area map `teamrig issue intake` routes by), with no order agreed between them; raised on each of the two, naming the other, so each owner's `teamrig start` shows it | The two owners agree which goes first: one sets `--after` on the other, or waits on it (`--waits task:<id>`). |
 | `PEER-WAIT` | a `waiting` task (or a `verifying` task's proof) waits on the decision or the approval of a session that is neither the lead nor the owner, as an older teamrig wrote | The owner waits on that work by its task instead: `set --status waiting --ask <session> --text "<the work>"`. |

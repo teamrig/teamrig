@@ -80,7 +80,7 @@ export async function auditPin(runtime: CliRuntime, typed: string): Promise<Audi
 }
 
 /** The sha256 of `bytes`, in lowercase hex as an audit pins it. */
-function sha256Of(bytes: Uint8Array): string {
+export function sha256Of(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { hasUnprintable, plainLine, printable } from './printable.ts';
+import { hasUnprintable, plainLine, printable, unseenCounts, withUnseenShown } from './printable.ts';
 
 describe('plainLine', () => {
   it('turns control and format characters into spaces, so outside text stays one plain line', () => {
@@ -95,5 +95,48 @@ describe('hasUnprintable: joiners a script or an emoji needs', () => {
 
   it('leaves printable escaping every joiner, for text from outside', () => {
     assert.equal(printable('می\u200cخواهم'), 'می\\u200cخواهم');
+  });
+});
+
+/** One backslash, and characters that draw as nothing though they are neither control nor format, built at runtime. */
+const BACKSLASH = String.fromCodePoint(0x5c);
+const DRAWS_NOTHING: readonly (readonly [number, string])[] = [
+  [0x034f, 'u034f'],
+  [0x115f, 'u115f'],
+  [0x2800, 'u2800'],
+  [0x3164, 'u3164'],
+  [0xfe0f, 'ufe0f'],
+  [0xe0100, 'u{e0100}'],
+];
+
+describe('withUnseenShown', () => {
+  it('writes the characters that draw as nothing and are no format character, which printable leaves', () => {
+    for (const [code, escape] of DRAWS_NOTHING) {
+      const text = `a${String.fromCodePoint(code)}b`;
+      assert.equal(withUnseenShown(text), `a${BACKSLASH}${escape}b`);
+      assert.equal(printable(text), text, escape);
+    }
+  });
+
+  it('writes every character printable writes, as printable does, and leaves plain text', () => {
+    const text = `a\t${String.fromCodePoint(0x1b)}[2J${String.fromCodePoint(0x202e)}b${String.fromCodePoint(0x200b)}${String.fromCodePoint(0x2028)}c`;
+    assert.equal(withUnseenShown(text), printable(text));
+    assert.equal(withUnseenShown('naïve-файл, ship it 🚀'), 'naïve-файл, ship it 🚀');
+  });
+
+  it("leaves hasUnprintable passing an emoji's presentation selector, which a team rule may hold", () => {
+    assert.equal(hasUnprintable(`${String.fromCodePoint(0x2764, 0xfe0f)} ok`), false);
+  });
+});
+
+describe('unseenCounts', () => {
+  it('counts each unseen character by its escape, and not an escape the text spells out', () => {
+    const hidden = String.fromCodePoint(0x200b);
+    const text = `a${hidden}b${hidden}${String.fromCodePoint(0xfe0f)} ${BACKSLASH}u202e`;
+    assert.deepEqual([...unseenCounts(text)], [
+      [`${BACKSLASH}u200b`, 2],
+      [`${BACKSLASH}ufe0f`, 1],
+    ]);
+    assert.equal(unseenCounts('plain text').size, 0);
   });
 });

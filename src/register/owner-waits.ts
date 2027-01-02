@@ -39,8 +39,8 @@ export function isProofAsk(task: Task, ownerMarker: string): boolean {
 
 /**
  * The security word (securityWordOf) of a card on the owner's decision or approval that no security verdict covers
- * (T2761): no verdict, or one given on another question, options or recommendation (verdictIsCurrent). A card that
- * hands a hand step (`run`) is covered by its audit. Undefined for any other task. The write refuses only a card on a
+ * (T2761): no verdict, or one given on another question, options, recommendation or posts (verdictIsCurrent). A card
+ * that hands a hand step (`run`) is covered by its audit. Undefined for any other task. The write refuses only a card on a
  * security gate or marked `security`; this catches the rest by their words, for check to warn of (SECURITY-UNREVIEWED).
  */
 export function unreviewedSecurityWord(task: Task, ownerMarker: string): string | undefined {

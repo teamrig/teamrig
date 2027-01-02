@@ -11,11 +11,11 @@ import { approvalRolesOf, waitAnswerersOf } from './approval.ts';
 import { blockerHold } from './blocker-hold.ts';
 import type { SlicedGoal } from './focus.ts';
 import { NO_GOAL_TAGS } from './goals.ts';
-import { AFFECTS_FLAG, AFFECTS_USAGE, CARD_FLAGS, cardProblem, COMMIT_FLAG, cardTexts, GATE_FLAG, gateOf, gateUsage, keptCard, OPTION_SEPARATOR, proofWordOf, RUN_FLAG, sameCard, SECURITY_FLAG, typedHandStep, WHY_ASK_FLAG, whyAskUsage, type DecisionCard } from './card.ts';
+import { AFFECTS_FLAG, AFFECTS_USAGE, CARD_FLAGS, cardProblem, COMMIT_FLAG, cardTexts, GATE_FLAG, gateOf, gateUsage, keptCard, OPTION_SEPARATOR, POSTS_FLAG, proofWordOf, RUN_FLAG, sameCard, SECURITY_FLAG, typedHandStep, WHY_ASK_FLAG, whyAskUsage, type DecisionCard } from './card.ts';
 import { cardDigest } from './card-digest.ts';
 import { holdsDescription } from './description-cut.ts';
 import { auditOf, HAND_STEP_KINDS, handStepFileProblem, shortSha256, type AuditPin } from './hand-step.ts';
-import { verdictIsCurrent, verdictReadOf, type SecurityVerdictPin } from './security-verdict.ts';
+import { readPartsText, verdictIsCurrent, verdictReadOf, type SecurityVerdictPin } from './security-verdict.ts';
 import { ITEM_TYPES, sizeProblem, type ApprovalVerdict, type ItemType, type TaskFieldName, type TaskFields, type TaskLevel, type TaskPrep } from './events.ts';
 import { droppedApproval, isRepark, taskNumber, type RegisterState, type Task } from './fold.ts';
 import { commitsNamed } from './head-sha.ts';
@@ -35,6 +35,7 @@ import type { OwnerProofRecord } from '../owner-proof/record.ts';
 import type { ProofState } from '../owner-proof/state.ts';
 import { roleHolding } from '../permissions/service-roles.ts';
 import type { OwnerAnswer } from './owner-answer.ts';
+import { invitedPostOf } from './owner-posts.ts';
 
 /** Team policy, applied on WRITE only: the parser accepts any well-formed history. */
 export type Verdict<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
@@ -343,6 +344,8 @@ export interface DecideChange extends DeferChange {
   readonly ownerProof?: OwnerProofRecord;
   /** The owner's own answer (T5900): `owner decide` writes it, a leader's `update --decided` never. */
   readonly answer?: OwnerAnswer;
+  /** The digest of the card the owner read for that answer (T8018), when it was given with `--read`. */
+  readonly cardRead?: string;
 }
 
 /** An owner's action from the pane (T1298): an update written as `by`, the team's register.ownerSource. */
@@ -817,8 +820,9 @@ export class RegisterPolicy {
    * file only while an audit pins it (runProblem), and a card keeps it only while it asks the owner (T2312).
    * `--affects` goes only with a wait on the owner's decision or approval, and a card keeps it only while that holds;
    * while cards are required, a card asking the owner about a test, measure or proof asks only with it (proofCard, T2623).
-   * `--commit` goes only with a wait on the owner's approval, and a card keeps it only while that holds (T5900).
-   * A security-related card parked on the leader's decision for the reviewer's read keeps all three (parksForReview).
+   * `--commit` goes only with a wait on the owner's approval, and a card keeps it only while that holds (T5900), and so
+   * do the posts the owner is asked to approve (T8018). A security-related card parked on the leader's decision for the
+   * reviewer's read keeps its posts, `--gate`, `--why-ask` and `--affects` (parksForReview).
    */
   private cardChange(task: Task, input: StatusInput, waits: readonly WaitReason[]): Verdict<DecisionCard | null> {
     const asks = waits.filter((reason): reason is PersonWait => reason.kind === 'decision' || reason.kind === 'approval');
@@ -843,6 +847,9 @@ export class RegisterPolicy {
     if (given?.commit !== undefined && !approvesOwner) {
       return refuse(`${COMMIT_FLAG} names the commit ${ownerSource} approves, which the owner's proof signs: it goes only with a wait on ${ownerSource}'s approval`);
     }
+    if (given?.posts !== undefined && !approvesOwner && !parked) {
+      return refuse(`${POSTS_FLAG} lists the posts ${ownerSource} approves: it goes only with a wait on ${ownerSource}'s approval`);
+    }
     if (given?.whyAsk !== undefined && !ordered) {
       return refuse(`${WHY_ASK_FLAG} says why ${ownerSource} is asked about what ${ownerSource} ordered: it goes only with a wait on ${ownerSource}'s decision or approval of a task from ${ownerSource}`);
     }
@@ -856,7 +863,7 @@ export class RegisterPolicy {
     if (given?.gate !== undefined && gate === undefined) {
       return refuse(`${GATE_FLAG} "${given.gate}" is no owner gate [ownerGates] and no business decision: ${gateUsage(this.config.ownerGates)}`);
     }
-    const before = kept === null ? null : keptCard(kept, { whyAsk: ordered, gate: decidesOwner, run: owners.length > 0, affects: owners.length > 0 || parked, commit: approvesOwner });
+    const before = kept === null ? null : keptCard(kept, { whyAsk: ordered, gate: decidesOwner, run: owners.length > 0, affects: owners.length > 0 || parked, commit: approvesOwner, posts: approvesOwner || parked });
     if (given === undefined) {
       if (before !== null || owners.length === 0 || !requireDecisionCard || ordered) {
         return this.ownerAsk(task, owners, before);
@@ -879,6 +886,7 @@ export class RegisterPolicy {
       ...(parts.affects === undefined ? {} : { affects: parts.affects }),
       ...(parts.commit === undefined ? {} : { commit: parts.commit }),
       ...(parts.security === true ? { security: true } : {}),
+      ...(parts.posts === undefined ? {} : { posts: parts.posts }),
     };
     const problem = cardProblem(card, asks.some((reason) => reason.kind === 'decision'));
     return problem === undefined ? this.ownerAsk(task, owners, card) : refuse(problem);
@@ -926,11 +934,12 @@ export class RegisterPolicy {
   /**
    * What a card asking the owner (`owners`) must say besides its parts, and must not: no hand step in its text
    * (typedStepProblem); what it changes, on a test, measure or proof (proofProblem); the security verdict on it, on a
-   * security gate (securityProblem); why, on an owner's order; its gate, on a decision.
+   * security gate (securityProblem); why, on an owner's order; its gate, on a decision. A card parked on the leader for
+   * the reviewer's read, which asks no owner yet, is held to one of them: its posts' places (invitedPostProblem).
    */
   private ownerAsk(task: Task, owners: readonly PersonWait[], card: DecisionCard | null): Verdict<DecisionCard | null> {
-    const problem =
-      owners.length === 0 || card === null ? undefined : (this.typedStepProblem(task, card) ?? this.proofProblem(task, owners, card) ?? this.securityProblem(task, card));
+    const asked = owners.length === 0 || card === null ? undefined : (this.typedStepProblem(task, card) ?? this.proofProblem(task, owners, card) ?? this.securityProblem(task, card));
+    const problem = invitedPostProblem(task, card) ?? asked;
     if (problem !== undefined) {
       return refuse(problem);
     }
@@ -996,7 +1005,7 @@ export class RegisterPolicy {
     const { ownerSource } = this.config.register;
     return verdict === null
       ? { text: `${task.id}'s card ${gated ? `asks ${ownerSource} about ${card.gate}, a security gate [securityGates],` : `is marked ${SECURITY_FLAG}`} and has no security verdict`, stale: false }
-      : { text: `the security verdict ${verdict.by} gave on ${task.id}'s card read another question, options or recommendation`, stale: true };
+      : { text: `the security verdict ${verdict.by} gave on ${task.id}'s card read another ${readPartsText(verdict.read, card)}`, stale: true };
   }
 
   /** Who leads the task's owner: its sub-lead or the lead, and for the lead, the parent team's lead; undefined at the root. */
@@ -1321,8 +1330,9 @@ export class RegisterPolicy {
    * note says which option of the card the owner chose, or that the owner approved or declined, judged as
    * {@link decidedChange} judges one, with or without the proof. An option answers a wait on the owner's decision whose card has that option; yes
    * or no answers a wait on the owner's approval. With `read`, the digest of the card the owner read (cardDigest), only
-   * while the card still has it, so an option number never lands on a card edited in between. A security-related card
-   * needs its current verdict, as on its move to the owner (securityGap), since it may have changed while it sat on
+   * while the card still has it, so an option number never lands on a card edited in between; the Decided keeps it, and a
+   * card that lists posts is answered only with it (T8018), so the answer always says which posts it was given on. A
+   * security-related card needs its current verdict, as on its move to the owner (securityGap), since it may have changed while it sat on
    * the owner (#1517). With `signed`, the owner's signed proof of the answer (T4758 C1), kept on the Decided only when
    * it was signed on this team for this exact act (task and answer) and the card read, so a proof never lands on
    * another answer, another team's task or a card edited after it was signed (T5912).
@@ -1342,13 +1352,13 @@ export class RegisterPolicy {
     if (!decided.ok) {
       return decided;
     }
-    return ok({ ...decided.value, by, answer, ...(ownerProof === undefined ? {} : { ownerProof }) });
+    return ok({ ...decided.value, by, answer, ...(read === undefined ? {} : { cardRead: read.toLowerCase() }), ...(ownerProof === undefined ? {} : { ownerProof }) });
   }
 
   /**
    * Why the owner may not answer the card as it stands, checked before the answer itself so a card changed since it
-   * reached the owner is named as such: a `read` digest the card no longer has, or a security-related card without its
-   * current verdict (securityGap).
+   * reached the owner is named as such: a `read` digest the card no longer has, none for a card that lists posts, or a
+   * security-related card without its current verdict (securityGap).
    */
   private ownerAnswerHeld(task: Task, read: string | undefined): string | undefined {
     const by = this.config.register.ownerSource;
@@ -1358,10 +1368,13 @@ export class RegisterPolicy {
     if (task.card === null) {
       return read === undefined ? undefined : `${task.id} has no card, so --read matches nothing: answer it without --read`;
     }
+    if (read === undefined && task.card.posts !== undefined) {
+      return `${task.id}'s card lists posts, so its answer needs --read <cardDigest>, the digest of the card that was read: without it the answer does not say which posts it is about`;
+    }
     if (read !== undefined) {
       const now = cardDigest(task.card);
       if (read.toLowerCase() !== now) {
-        return `--read ${shortSha256(read.toLowerCase())} is not ${task.id}'s card as it stands (now ${shortSha256(now)}): its question, options or recommendation changed since it was read; read the card again and answer that`;
+        return `--read ${shortSha256(read.toLowerCase())} is not ${task.id}'s card as it stands (now ${shortSha256(now)}): its ${readPartsText(task.card)} changed since it was read; read the card again and answer that`;
       }
     }
     const gap = this.securityGap(task, task.card);
@@ -1593,7 +1606,7 @@ export class RegisterPolicy {
     const blocker = changes.priority === undefined && changes.after === undefined && changes.description === undefined ? undefined : blockerProblem(task, merged, treeTasks(state, elsewhere));
     const dated = changes.due === undefined || why !== null ? undefined : laterDueProblem(task, merged, treeTasks(state, elsewhere));
     const recorded = why === null ? text : [text, `Later because: ${why}`].filter((part) => part !== null).join(' ');
-    const problem = after ?? this.checkFields(merged, sourceRule, task) ?? blocker ?? dated ?? goals ?? this.checkText('note', recorded);
+    const problem = after ?? this.checkFields(merged, sourceRule, task) ?? liftedLocalProblem(task, changes) ?? blocker ?? dated ?? goals ?? this.checkText('note', recorded);
     return problem === undefined ? ok({ changes, note: recorded }) : refuse(problem);
   }
 
@@ -2143,6 +2156,24 @@ function loopProblem(id: string, other: string, tasks: ReadonlyMap<string, Task>
 /** Why a time to wait until (stored form) is refused, or undefined: it must be still to come. */
 function timeProblem(at: string, { now, zone }: Pick<StatusContext, 'now' | 'zone'>): string | undefined {
   return (parseDeadline(at, zone)?.getTime() ?? 0) > now.getTime() ? undefined : `time ${showStored(at, zone)} has passed: name a time to come`;
+}
+
+/**
+ * Why `card` may not stand on `task` (T8018), or undefined: a post to a place only the people let into it read is asked
+ * for on a task kept local alone, since any other ref can still be linked to a public issue without its owner's word.
+ * The words name the post by its number, never its place.
+ */
+function invitedPostProblem(task: Task, card: DecisionCard | null): string | undefined {
+  const post = invitedPostOf(card?.posts);
+  return post === undefined || isLocalRef(task.ref)
+    ? undefined
+    : `post ${post} goes to a private place, so its card stands only on a task kept local: first teamrig update ${task.id} --ref "${LOCAL_REF_PREFIX}<why>"`;
+}
+
+/** Why `changes` may not take `task` off its local ref, or undefined: its card asks for a post invitedPostProblem holds there. */
+function liftedLocalProblem(task: Task, changes: Partial<TaskFields>): string | undefined {
+  const post = changes.ref === undefined || isLocalRef(changes.ref) ? undefined : invitedPostOf(task.card?.posts);
+  return post === undefined ? undefined : `post ${post} of ${task.id}'s card goes to a private place, so ${task.id} keeps its "${LOCAL_REF_PREFIX.trim()}" ref while the card asks for it`;
 }
 
 /** True when `changes` point a task holding no issue ref at an issue: what issue migrate writes for each task it opens one for. */

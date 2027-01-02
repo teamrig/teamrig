@@ -11,7 +11,7 @@ export interface ServedSecurityVerdict {
   readonly verdict: string;
   readonly by: string;
   readonly at: string;
-  /** False once the card asks another question, options or recommendation than the verdict read. */
+  /** False once the card asks another question, options, recommendation or posts than the verdict read. */
   readonly current: boolean;
 }
 

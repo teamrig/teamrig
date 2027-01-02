@@ -68,6 +68,7 @@ import { autoModeInstallWarnings } from '../automode-install-check.ts';
 import { autoModeStaleWarnings } from '../automode-stale-check.ts';
 import { noPositionals, onePositional, requiredFlag, somePositionals, UsageError, type Flags, type ParsedArgs } from '../args.ts';
 import { handStepPin, readRunFiles } from '../hand-step-file.ts';
+import { ownerPostsPin } from '../owner-posts-file.ts';
 import { KitTreeGoals } from '../tree-goals.ts';
 import { addInputOf, callerOf, cardEditOf, changesOf, criticalOf, deadlineOf, dropApprovalOf, exemptOf, listFilterOf, NONE, oneCommitOf, pinOf, setInputOf, taskIdOf, taskRefOf, weekOf, withSecurityCard, type TypedTimes } from '../inputs.ts';
 import { findTeam, openKit, pastOrPresentIdOf, projectFolder, sessionIdOf, teamZone } from '../kit.ts';
@@ -683,6 +684,18 @@ async function runOf(flags: Flags, runtime: CliRuntime): Promise<Pick<StatusInpu
   return typed === undefined ? {} : { run: await handStepPin(runtime, 'run', typed) };
 }
 
+/**
+ * `card` with the posts `--posts <path>` asks the owner to approve (T8018), each text pinned at the sha256 its bytes
+ * have now; `card` as it was without the flag. Apart from the card's text flags (cardInputOf), as it reads files.
+ */
+async function withPosts(card: StatusInput['card'], flags: Flags, runtime: CliRuntime, config: KitConfig): Promise<Pick<StatusInput, 'card'>> {
+  const typed = flags.get('posts');
+  if (typed === undefined) {
+    return card === undefined ? {} : { card };
+  }
+  return { card: { ...card, posts: await ownerPostsPin(runtime, config, typed) } };
+}
+
 export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const id = taskIdOf(onePositional(args, 'id'));
   // A note alone is progress, not a status: `update --note` keeps the answer a restated `set` would clear (#701).
@@ -694,7 +707,9 @@ export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
   const typed = setInputOf(args.flags, typedTimes(runtime, team.zone));
   const { config, paths, register, roster } = team;
   const by = sessionIdOf(roster, caller);
-  const input = await withSpentClasses(runtime, team, { ...statusInputIds(team, withSecurityCard(typed.status, args.switches)), ...oneCommitOf(args.switches), ...dropApprovalOf(args.switches), ...(await runOf(args.flags, runtime)) });
+  const status = withSecurityCard(typed.status, args.switches);
+  const asked = { ...status, ...(await withPosts(status.card, args.flags, runtime, config)) };
+  const input = await withSpentClasses(runtime, team, { ...statusInputIds(team, asked), ...oneCommitOf(args.switches), ...dropApprovalOf(args.switches), ...(await runOf(args.flags, runtime)) });
   if (typed.ask !== null) {
     return setAsking(runtime, team, by, id, { ...typed.ask, owner: sessionIdOf(roster, typed.ask.owner) }, input);
   }
@@ -947,8 +962,8 @@ async function endMeetingIfAnswered(runtime: CliRuntime, caller: string): Promis
   await endDailyIfAnswered(runtime, { kind: 'session', caller });
 }
 
-/** The flags of a card edit (#3699) besides --note: the card flags `set` takes, with the hand step file `--run` names. */
-const CARD_EDIT_FLAGS: readonly string[] = ['question', 'options', 'recommend', 'default', 'why-ask', 'gate', 'affects', 'commit', 'run'];
+/** The flags of a card edit (#3699) besides --note: the card flags `set` takes, with the files `--run` and `--posts` name. */
+const CARD_EDIT_FLAGS: readonly string[] = ['question', 'options', 'recommend', 'default', 'why-ask', 'gate', 'affects', 'commit', 'run', 'posts'];
 
 /** `--security` beside a card edit: the card is security-related whatever its gate, as on a set. */
 const SECURITY_SWITCH = 'security';
@@ -978,7 +993,7 @@ function isCardEdit(args: ParsedArgs): boolean {
  */
 async function editCard(args: ParsedArgs, runtime: CliRuntime, team: Team, by: string, id: string): Promise<ExitCode> {
   const card = cardEditOf(args.flags, args.switches);
-  const input = { ...(card === undefined ? {} : { card }), ...(await runOf(args.flags, runtime)) };
+  const input = { ...(await withPosts(card, args.flags, runtime, team.config)), ...(await runOf(args.flags, runtime)) };
   const written = await team.register.editCard(by, id, input, args.flags.get('note'));
   const code = report(runtime, written, 'UPDATED', team);
   if (written.ok && written.value.task.owner !== by) {

@@ -3,7 +3,7 @@ import { ID_PATTERN } from '../core/ids.ts';
 import type { JsonlRecord } from '../core/jsonl.ts';
 import { parseIsoStamp, parseUtcDeadline } from '../core/time.ts';
 import { parseOwnerProofRecord, type OwnerProofRecord } from '../owner-proof/record.ts';
-import { parseOwnerAnswer, type OwnerAnswer } from './owner-answer.ts';
+import { isCardRead, parseOwnerAnswer, type OwnerAnswer } from './owner-answer.ts';
 import { BLOCKER_PRIORITY_ID, isTaskStatus, LEGACY_WAITING_STATUS, TASK_ID, WAIT_STATUSES, WORK_CLASS_NAME, type TaskStatus } from './model.ts';
 import { parseCard, type DecisionCard } from './card.ts';
 import { GOAL_TAG, isSlice } from './goals.ts';
@@ -31,7 +31,8 @@ import { parseWaits, type WaitReason } from './waits.ts';
  * `compact` rewrites, so it dropped such a field there (the archive keeps the lines as written); this one copies
  * each kept line as written (compaction.ts).
  * It later gained an update's `card` (#3699) the same way: an older reader ignores it and shows the card of the
- * task's latest status change.
+ * task's latest status change. A card's `posts` and a Decided's `cardRead` (T8018) came the same way too: an older
+ * reader shows the card without its posts and the answer without the card it was given on, so neither covers a post.
  * Version 3 adds the `moved` record (T1144), and only a moved line carries it: an older teamrig reads that line as a
  * newer format and writes to the register no more, so no session of it changes a task that moved to another team.
  * Parsing checks the FORMAT only (any priority from 0, and p0 marked blocker, any goal string): team policy is applied
@@ -261,6 +262,11 @@ export interface UpdateEvent extends EventBase {
    * rebuilds what the proof signed from the register; a leader's `update --decided` writes none.
    */
   readonly answer?: OwnerAnswer;
+  /**
+   * The digest of the card the owner read (cardDigest), as `owner decide --read` gave it (T8018), written only beside
+   * `answer`: the card goes with the task's next status, and this still says which one the answer was given on.
+   */
+  readonly cardRead?: string;
   /** What the task had cost on the UTC day its size was set, when it was set (T649); only an update that gives a size writes it. */
   readonly sizeBase?: SizeBase;
   /** A hand step file a session other than the task's owner audited for it, pinned at its sha256 (T2312); only `audit` writes it. */
@@ -484,6 +490,13 @@ export function parseEvent(line: JsonlRecord): EventParse {
       if (answer !== undefined && decided !== true) {
         return unreadable('answer is only kept on a Decided');
       }
+      const cardRead = record['cardRead'];
+      if (cardRead !== undefined && !isCardRead(cardRead)) {
+        return unreadable(`cardRead is ${JSON.stringify(cardRead)}, not a card's digest`);
+      }
+      if (cardRead !== undefined && answer === undefined) {
+        return unreadable("cardRead is only kept beside the owner's own answer");
+      }
       const sizeBase = record['sizeBase'] === undefined ? undefined : parseSizeBase(record['sizeBase']);
       if (typeof sizeBase === 'string') {
         return unreadable(sizeBase);
@@ -511,6 +524,7 @@ export function parseEvent(line: JsonlRecord): EventParse {
         ...(decidedOf === undefined ? {} : { decidedOf }),
         ...(ownerProof === undefined ? {} : { ownerProof }),
         ...(answer === undefined ? {} : { answer }),
+        ...(cardRead === undefined ? {} : { cardRead }),
         ...(sizeBase === undefined ? {} : { sizeBase }),
         ...(audit === undefined ? {} : { audit }),
         ...(securityVerdict === undefined ? {} : { securityVerdict }),

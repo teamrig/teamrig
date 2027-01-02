@@ -1,21 +1,26 @@
+import { ownerPostsParts, type OwnerPosts } from './owner-posts.ts';
+
 /**
  * The digest of what a decision card asks (#1517): SHA-256, as lowercase hex, over the UTF-8 bytes of
- * `JSON.stringify([question, options, recommend])`. `owner decide --read <digest>` binds the owner's answer to the card
- * the pane showed, so an option number never lands on a card edited in between. The read entry re-exports it, so the
- * pane computes the same value; it is plain code with no import at all, as a reader may run without Node built-ins
- * (`read/index.test.ts`), and synchronous, as the register's policy is.
+ * `JSON.stringify([question, options, recommend])`, with the posts' parts (ownerPostsParts) as a fourth element only
+ * on a card that asks for posts (T8018), so every other card keeps the digest it always had. `owner decide --read
+ * <digest>` binds the owner's answer to the card the pane showed, so an option number never lands on a card edited in
+ * between. The read entry re-exports it, so the pane computes the same value; it is plain code whose imports are as
+ * plain, as a reader may run without Node built-ins (`read/index.test.ts`), and synchronous, as the register's policy is.
  */
 
-/** The parts of a card its digest reads: the same three a security verdict pins (verdictReadOf). */
+/** The parts of a card its digest reads: the same a security verdict pins (verdictReadOf). */
 export interface DigestedCard {
   readonly question: string;
   readonly options: readonly string[];
   readonly recommend: string;
+  readonly posts?: OwnerPosts;
 }
 
 /** `card`'s digest: 64 lowercase hex characters. */
 export function cardDigest(card: DigestedCard): string {
-  return sha256Hex(new TextEncoder().encode(JSON.stringify([card.question, [...card.options], card.recommend])));
+  const asked = [card.question, [...card.options], card.recommend, ...(card.posts === undefined ? [] : [ownerPostsParts(card.posts)])];
+  return sha256Hex(new TextEncoder().encode(JSON.stringify(asked)));
 }
 
 /** True when `text` has a digest's shape: 64 hex characters, either case. */

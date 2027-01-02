@@ -258,13 +258,25 @@ Flags:
   file again, and one that changed or went since its audit prints `do not run` in place of the run line (`check`
   flags it `RUN-CHANGED`). A card asking the owner that types a step into a part (a backticked span, PowerShell's
   call operator, a write cmdlet, a JSON object, or an ask to paste) is refused unless it hands the step with `--run`.
+- `--posts <path>`: allowed only with a wait on the owner's approval, or on a security-related card parked on your
+  leader's decision for its verdict: the exact posts under a login of the owner's that the owner approves, listed in a
+  JSON file: `{ "hours": 24, "posts": [{ "tracker", "repository", "kind", "thread", "account": { "id", "name" },
+  "action", "file" }] }`. `kind` is `issue`, `change-request` or `advisory`; `action` is `comment`; `repository` is one
+  exact repository in lowercase; `thread` is text, the one issue's or change request's number or the advisory's id;
+  `account` is the login's fixed id and its name; `file` holds the post's whole text, a relative path read from the
+  folder you run it in. A card lists 1 to 10 posts; `hours`, 1 to 24 and 24 when left out, is how long a yes holds.
+  Each text is pinned at the sha256 its bytes have now, so an edited text needs the card set again. The card prints each
+  post with its place, account, path and sha256; `teamrig owner decide` prints the whole texts. A post to an `advisory`,
+  which only the people let into it read, needs a task kept local (its ref `local: <why>`), and the task keeps that ref
+  while its card asks for the post. Once no wait is on the owner's approval, the part is dropped. teamrig does not send
+  an approved post yet.
 - `--security`: marks the card security-related whatever its gate (a guard line, a secret, a grant), kept as long as
   the card is. Such a card, like one whose `--gate` is in [securityGates] (permissions by default), reaches the owner
   only with the security reviewer's verdict on it (core rule 9): set the card on your leader's wait first
   (`--waits decision:<leader>`, where it keeps its `--gate`, `--why-ask` and `--affects`), have the reviewer give
   `teamrig audit T<n> --verdict "<what the review found>"`, then move the wait to the owner with the
-  card unchanged. An edit to its question, options or recommendation needs a new verdict. The card prints the verdict
-  after its gate, or `STALE` once it asks something else; a card handing an audited `--run` file counts as reviewed.
+  card unchanged. An edit to its question, options, recommendation or posts needs a new verdict. The card prints the
+  verdict after its gate, or `STALE` once it asks something else; a card handing an audited `--run` file counts as reviewed.
 - `--ask <id|name>`: allowed only with `waiting`, and needs `--text`: adds the work you need as that session's task
   (from you, at your task's priority and goals, its description naming your task), tells that session, and sets
   your task waiting on it, in one write. `--note` defaults to the text, and other `--waits` reasons come first.
@@ -462,7 +474,7 @@ Flags:
   it changes the parts of the card a task waiting on the owner's decision or approval asks, its status and waits
   unchanged, so a leader putting the owner's batch or the meeting together makes an unclear card answerable without
   waking its session. The parts given replace the card's, the rest kept, and go through the checks a `set`'s card
-  does: a new question, options or recommendation on a security-related card needs a new security verdict, whoever
+  does: a new question, options, recommendation or posts on a security-related card needs a new security verdict, whoever
   wrote it. A card edit goes with a `--note` alone; one that changes nothing, or one on a task waiting on no decision
   or approval of the owner, is refused (that card is its owner's to set). The task's owner gets an inbox line naming
   the editor, and a later `set` keeps the edited card but for the parts it names.
@@ -474,6 +486,7 @@ Flags:
 - `--affects ..`: on a card edit, what a test, measure or proof asks the owner for, as on `set`.
 - `--commit <sha>`: on a card edit, the commit the owner approves, as on `set`.
 - `--run <path>`: on a card edit, the audited hand step file the card hands the owner, as on `set`.
+- `--posts <path>`: on a card edit, the list of the posts the owner approves, as on `set`.
 - `--security`: on a card edit, marks the card security-related, as on `set`.
 - `--decided`: records the owner's answer to a waiting card, the `--note` saying what the owner decided
   (`--note "owner decided: <decision>"`). The task drops its waits on the owner's decision and approval (a waiting
@@ -3957,8 +3970,9 @@ rest), and `cuts`. Since interface 1.6 each task also has:
   "whyAsk", "gate", "run", "affects", "commit", "security", "securityVerdict" }`, a part the card leaves out as `null`
   and `security` `true` when the question reaches the owner only with the security reviewer's verdict; `null` on any
   other task. Since 1.18 `securityVerdict` is the task's verdict, `{ "verdict", "by", "at", "current" }`, `current`
-  `false` once the card asks another question, options or recommendation than the verdict read (core prints it STALE:
-  offer no answer then), or `null` while none was given; its text is cut as `card.securityVerdict`. Its
+  `false` once the card asks another question, options, recommendation or posts than the verdict read (core prints it
+  STALE: offer no answer then), or `null` while none was given; its text is cut as `card.securityVerdict`. The posts a
+  card lists (`set --posts`) are not served. Its
   texts are cut as the other texts are, a cut named `card.<part>`; `commit`, a full 40-hex sha the register checked,
   is served as is.
 - `descriptionCut`: `{ "chars", "hash" }` when the register's snapshot left out a description it has, so
@@ -6391,8 +6405,13 @@ decision or approval of the owner, an option the card does not have, yes or no t
 approval and a `--read` digest the card no longer has, so an option number never picks an option of a card edited
 since it was read. A card on a security gate or marked `--security` is held to the rule its move to the owner
 follows, as it can change while it sits on the owner: it is refused while its security verdict is missing or was
-given on another question, options or recommendation. It writes as the owner, so the exec guard refuses it from an
-agent's tool call, and it refuses itself under `$CLAUDECODE`, as `owner note` does.
+given on another question, options, recommendation or posts. It writes as the owner, so the exec guard refuses it from
+an agent's tool call, and it refuses itself under `$CLAUDECODE`, as `owner note` does.
+
+A card that lists posts (`set --posts`) is printed before anything is answered: each post's place, account and sha256,
+its whole text behind a `|` margin with every character a reader cannot see written as an escape and counted, how long
+a yes holds, then `card digest: <digest>`. Any answer to it, a decline too, needs that digest as `--read`, and is
+refused while a post's file is gone or no longer has the sha256 on the card.
 
 Flags:
 
@@ -6400,8 +6419,10 @@ Flags:
 - `--approve`: yes to an approval.
 - `--decline`: no to an approval.
 - `--read <digest>`: the digest of the card the owner read, so the answer lands only on that card: SHA-256, in hex,
-  over `JSON.stringify([question, options, recommend])`; the pane computes it with `cardDigest` from teamrig's read
-  entry. An edit to the question, an option or the recommendation since the read is refused.
+  over `JSON.stringify([question, options, recommend])`, with the posts and their hours as a fourth element on a card
+  that lists posts; the pane computes it with `cardDigest` from teamrig's read entry. An edit to the question, an
+  option, the recommendation or the posts since the read is refused. A card that lists posts takes no answer without
+  it.
 
 Example:
 

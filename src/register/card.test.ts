@@ -1,8 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { TEST_CARD, TEST_GATE, TEST_OWNER_CARD } from '../testing/card.ts';
+import { TEST_POSTS, testPosts } from '../testing/owner-posts.ts';
 import { cardLines, cardProblem, cardTexts, gateChoices, gateOf, keptCard, namedTaskIds, parseCard, plainWords, proofWordOf, sameCard, securityLine, securityWordOf, typedHandStep } from './card.ts';
 import type { HandStepAudit, RunFiles } from './hand-step.ts';
+import { verdictReadOf } from './security-verdict.ts';
 
 const WHY_ASK = 'the ordered tier cannot ship at that price';
 
@@ -158,23 +160,23 @@ describe('the decision card', () => {
     const marked = { ...TEST_OWNER_CARD, security: true as const };
     assert.deepEqual(parseCard(marked), marked);
     assert.equal(parseCard({ ...TEST_CARD, security: 'yes' }), 'card security is not true');
-    assert.deepEqual(keptCard(marked, { whyAsk: false, gate: false, run: false, affects: false, commit: false }), { ...TEST_CARD, security: true });
+    assert.deepEqual(keptCard(marked, { whyAsk: false, gate: false, run: false, affects: false, commit: false, posts: false }), { ...TEST_CARD, security: true });
   });
 
   it('prints why the owner is asked under the question, and drops it on request', () => {
     const asked = { ...TEST_CARD, whyAsk: WHY_ASK };
     assert.deepEqual(cardTexts(asked), [TEST_CARD.question, WHY_ASK, ...TEST_CARD.options, TEST_CARD.recommend, TEST_CARD.byDefault]);
     assert.deepEqual(cardLines(asked, '  ', [], NO_FILES, null).slice(0, 2), ['  decide: Which pricing tier ships first', `  why asked: ${WHY_ASK}`]);
-    assert.deepEqual(keptCard(asked, { whyAsk: false, gate: true, run: false, affects: false, commit: false }), TEST_CARD);
-    assert.deepEqual(keptCard(asked, { whyAsk: true, gate: true, run: false, affects: false, commit: false }), asked);
+    assert.deepEqual(keptCard(asked, { whyAsk: false, gate: true, run: false, affects: false, commit: false, posts: false }), TEST_CARD);
+    assert.deepEqual(keptCard(asked, { whyAsk: true, gate: true, run: false, affects: false, commit: false, posts: false }), asked);
   });
 
   it('prints the gate that makes it the owner\'s under the question, and drops it on request (T1194)', () => {
     const both = { ...TEST_OWNER_CARD, whyAsk: WHY_ASK };
     assert.deepEqual(cardTexts(both), [TEST_CARD.question, TEST_GATE, WHY_ASK, ...TEST_CARD.options, TEST_CARD.recommend, TEST_CARD.byDefault]);
     assert.deepEqual(cardLines(both, '  ', [], NO_FILES, null).slice(0, 3), ['  decide: Which pricing tier ships first', `  gate: ${TEST_GATE}`, `  why asked: ${WHY_ASK}`]);
-    assert.deepEqual(keptCard(both, { whyAsk: true, gate: false, run: false, affects: false, commit: false }), { ...TEST_CARD, whyAsk: WHY_ASK });
-    assert.deepEqual(keptCard(both, { whyAsk: false, gate: false, run: false, affects: false, commit: false }), TEST_CARD);
+    assert.deepEqual(keptCard(both, { whyAsk: true, gate: false, run: false, affects: false, commit: false, posts: false }), { ...TEST_CARD, whyAsk: WHY_ASK });
+    assert.deepEqual(keptCard(both, { whyAsk: false, gate: false, run: false, affects: false, commit: false, posts: false }), TEST_CARD);
   });
 
   // T2623: a test, measure or proof of approved work is approved with it, so its card says what it changes.
@@ -238,8 +240,8 @@ describe('the decision card', () => {
       assert.equal(sameCard(tested, { ...tested }), true);
       assert.deepEqual(parseCard(tested), tested);
       assert.equal(parseCard({ ...TEST_CARD, affects: 400 }), 'card affects is not text');
-      assert.deepEqual(keptCard(tested, { whyAsk: false, gate: true, run: false, affects: true, commit: false }), tested);
-      assert.deepEqual(keptCard(tested, { whyAsk: false, gate: true, run: false, affects: false, commit: false }), TEST_OWNER_CARD);
+      assert.deepEqual(keptCard(tested, { whyAsk: false, gate: true, run: false, affects: true, commit: false, posts: false }), tested);
+      assert.deepEqual(keptCard(tested, { whyAsk: false, gate: true, run: false, affects: false, commit: false, posts: false }), TEST_OWNER_CARD);
     });
   });
 
@@ -263,9 +265,54 @@ describe('the decision card', () => {
     });
 
     it('keeps it only on request', () => {
-      const keep = { whyAsk: false, gate: false, run: false, affects: false };
+      const keep = { whyAsk: false, gate: false, run: false, affects: false, posts: false };
       assert.deepEqual(keptCard(approved, { ...keep, commit: true }), approved);
       assert.deepEqual(keptCard(approved, { ...keep, commit: false }), TEST_CARD);
+    });
+  });
+
+  describe('the posts an approval card asks for (T8018)', () => {
+    const asking = { ...TEST_CARD, posts: TEST_POSTS };
+
+    it('prints each with its whole sha256 after the default, and leaves them out of the prose texts', () => {
+      assert.deepEqual(cardLines(asking, '  ', [], NO_FILES, null), [
+        ...cardLines(TEST_CARD, '  ', [], NO_FILES, null),
+        `  post 1: comment on issue 12 of acme/shop (forge) as Olive Owner (account 1001): /w/tasks/T5/reply.md, sha256 ${'a'.repeat(64)}`,
+        '  posts hold: 24 h from the answer',
+      ]);
+      assert.deepEqual(cardTexts(asking), cardTexts(TEST_CARD), 'a task id in a path names no task the card is about');
+    });
+
+    it('tells a card apart by them', () => {
+      assert.equal(sameCard(asking, TEST_CARD), false);
+      assert.equal(sameCard(TEST_CARD, asking), false);
+      assert.equal(sameCard(asking, { ...TEST_CARD, posts: testPosts({ thread: '13' }) }), false);
+      assert.equal(sameCard(asking, { ...TEST_CARD, posts: testPosts() }), true);
+    });
+
+    it('reads them from a register line, and refuses a card whose posts are not exact ones', () => {
+      assert.deepEqual(parseCard(JSON.parse(JSON.stringify(asking))), asking);
+      assert.equal(parseCard({ ...TEST_CARD, posts: [] }), 'card posts needs rows as a list and hours as a number');
+      assert.equal(parseCard({ ...TEST_CARD, posts: testPosts({ repository: 'acme/*' }) }), 'card post 1: repository is not one exact repository in lowercase');
+    });
+
+    it('refuses to write a card whose posts are not exact ones', () => {
+      assert.equal(cardProblem(asking, true), undefined);
+      assert.equal(cardProblem({ ...TEST_CARD, posts: { ...TEST_POSTS, hours: 48 } }, true), 'posts hours is not a whole number from 1 to 24');
+    });
+
+    it('keeps them only on request', () => {
+      const keep = { whyAsk: false, gate: false, run: false, affects: false, commit: false };
+      assert.deepEqual(keptCard(asking, { ...keep, posts: true }), asking);
+      assert.deepEqual(keptCard(asking, { ...keep, posts: false }), TEST_CARD);
+    });
+
+    it('says a verdict is stale over the posts, named only where the card or the verdict has some', () => {
+      const verdict = { text: 'Pass: one reply', read: verdictReadOf(asking), by: 'bravo', at: '2030-01-08T09:00:00.000Z' };
+      const stale = "security: STALE: bravo's verdict read another question, options, recommendation or posts; do not decide until it is read again";
+      assert.equal(securityLine(asking, verdict), 'security: Pass: one reply (verdict by bravo)');
+      assert.equal(securityLine({ ...asking, posts: testPosts({ sha256: 'b'.repeat(64) }) }, verdict), stale);
+      assert.equal(securityLine(TEST_CARD, verdict), stale, 'the posts dropped since');
     });
   });
 
@@ -284,8 +331,8 @@ describe('the decision card', () => {
       assert.equal(sameCard(handed, TEST_OWNER_CARD), false);
       assert.equal(sameCard(handed, { ...TEST_OWNER_CARD, run: '/w/other.ps1' }), false);
       assert.equal(sameCard(handed, { ...handed }), true);
-      assert.deepEqual(keptCard(handed, { whyAsk: false, gate: true, run: true, affects: false, commit: false }), handed);
-      assert.deepEqual(keptCard(handed, { whyAsk: false, gate: true, run: false, affects: false, commit: false }), TEST_OWNER_CARD);
+      assert.deepEqual(keptCard(handed, { whyAsk: false, gate: true, run: true, affects: false, commit: false, posts: false }), handed);
+      assert.deepEqual(keptCard(handed, { whyAsk: false, gate: true, run: false, affects: false, commit: false, posts: false }), TEST_OWNER_CARD);
     });
 
     /** The file as its audit pinned it. */

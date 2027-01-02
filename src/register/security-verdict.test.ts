@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { TEST_CARD, TEST_OWNER_CARD } from '../testing/card.ts';
-import { parseSecurityVerdictPin, verdictIsCurrent, verdictReadOf, type SecurityVerdictPin } from './security-verdict.ts';
+import { TEST_POSTS, testPosts } from '../testing/owner-posts.ts';
+import { parseSecurityVerdictPin, readPartsText, verdictIsCurrent, verdictReadOf, type SecurityVerdictPin } from './security-verdict.ts';
 
 const PIN: SecurityVerdictPin = { text: 'Pass: read-only grant, no secret', read: verdictReadOf(TEST_CARD) };
 
@@ -27,6 +28,29 @@ describe('verdictReadOf and verdictIsCurrent: a verdict binds to the card parts 
     for (const card of edits) {
       assert.equal(verdictIsCurrent(PIN, card), false, JSON.stringify(card));
     }
+  });
+});
+
+describe('a verdict on a card that asks for posts binds to them (T8018)', () => {
+  const asking = { ...TEST_CARD, posts: TEST_POSTS };
+  const pin: SecurityVerdictPin = { text: 'Pass: one reply', read: verdictReadOf(asking) };
+
+  it('holds while the posts are the same, and goes stale once one is edited, added, dropped or holds longer', () => {
+    assert.equal(verdictIsCurrent(pin, { ...TEST_CARD, posts: testPosts() }), true);
+    assert.equal(verdictIsCurrent(pin, { ...TEST_CARD, posts: testPosts({ sha256: 'b'.repeat(64) }) }), false, 'another text');
+    assert.equal(verdictIsCurrent(pin, { ...TEST_CARD, posts: { ...TEST_POSTS, hours: 23 } }), false, 'another end');
+    assert.equal(verdictIsCurrent(pin, TEST_CARD), false, 'dropped');
+    assert.equal(verdictIsCurrent(PIN, asking), false, 'added after the verdict');
+  });
+
+  it('reads the pin back with them, and refuses one whose posts are not exact ones', () => {
+    assert.deepEqual(parseSecurityVerdictPin(JSON.parse(JSON.stringify(pin))), pin);
+    assert.equal(parseSecurityVerdictPin({ ...pin, read: { ...pin.read, posts: 'all' } }), 'bad security verdict: posts needs rows as a list and hours as a number');
+  });
+
+  it('names the posts in a refusal only where there are some', () => {
+    assert.equal(readPartsText(TEST_CARD, PIN.read), 'question, options or recommendation');
+    assert.equal(readPartsText(TEST_CARD, pin.read), 'question, options, recommendation or posts');
   });
 });
 

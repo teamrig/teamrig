@@ -2,6 +2,8 @@ import { formatAddress } from '../../core/address.ts';
 import { shortSha256 } from '../../register/hand-step.ts';
 import type { AuditSubject, Verdict } from '../../register/policy.ts';
 import type { WriteResult } from '../../register/register.ts';
+import { readPartsText } from '../../register/security-verdict.ts';
+import type { Task } from '../../register/fold.ts';
 import { onePositional, UsageError, type ParsedArgs } from '../args.ts';
 import { auditPin } from '../hand-step-file.ts';
 import { callerOf, taskIdOf } from '../inputs.ts';
@@ -15,11 +17,11 @@ import { treeCallerOf } from './team-ask.ts';
  * The line the task's owner reads: who audited which file at which sha256, and that an edit to it needs a new audit;
  * or who gave which security verdict on the card, and that an edit to what the card asks needs a new one.
  */
-function auditedNotice(by: string, id: string, subject: AuditSubject): string {
+function auditedNotice(by: string, id: string, subject: AuditSubject, card: Task['card']): string {
   if (subject.kind === 'file') {
     return `${by} audited the hand step ${subject.pin.path} for ${id} at sha256 ${shortSha256(subject.pin.sha256)}; an edit to it needs a new audit (core rule 11)`;
   }
-  return `${by} gave the security verdict on ${id}'s card: ${subject.text.trim()}; an edit to its question, options or recommendation needs a new verdict (core rule 9)`;
+  return `${by} gave the security verdict on ${id}'s card: ${subject.text.trim()}; an edit to its ${readPartsText(...(card === null ? [] : [card]))} needs a new verdict (core rule 9)`;
 }
 
 /**
@@ -36,7 +38,7 @@ async function reportAudit(runtime: CliRuntime, written: Verdict<WriteResult>, t
   const id = label === undefined ? task.id : `${label}/${task.id}`;
   if (task.owner !== by) {
     const shown = label === undefined ? task.owner : formatAddress({ team: label, id: task.owner });
-    await tellLine(runtime, team, by, task.owner, auditedNotice(by, id, subject), `${shown} was not told of the audit on ${id}`, shown);
+    await tellLine(runtime, team, by, task.owner, auditedNotice(by, id, subject, task.card), `${shown} was not told of the audit on ${id}`, shown);
   }
   return code;
 }
