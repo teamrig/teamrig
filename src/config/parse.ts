@@ -217,6 +217,7 @@ import {
   type RepliesConfig,
   type DeliveryConfig,
   type CiRepeatsConfig,
+  type LightPushConfig,
   type DeliveryRepoConfig,
   type QueueConfig,
   type MergeConfig,
@@ -1728,6 +1729,7 @@ function parseDeliveryRepos(read: ConfigReader, raw: JsonRecord): Record<string,
     const worktreeFolder = read.optionalString(entry, 'worktreeFolder', path, isPathText);
     const shipTool = read.optionalString(entry, 'shipTool', path, isPathText);
     const ciRepeats = entry['ciRepeats'] === undefined ? undefined : parseCiRepeats(read, entry['ciRepeats'], `${path}.ciRepeats`);
+    const lightPush = entry['lightPush'] === undefined ? undefined : parseLightPush(read, entry['lightPush'], `${path}.lightPush`);
     const worktreeSetup = entry['worktreeSetup'] === undefined ? undefined : read.stringListItem(entry['worktreeSetup'], `${path}.worktreeSetup`, HOOK_ARGV_MAX_ITEMS);
     repos[name] = {
       mainCheckout,
@@ -1742,6 +1744,7 @@ function parseDeliveryRepos(read: ConfigReader, raw: JsonRecord): Record<string,
       ...(worktreeFolder === undefined ? {} : { worktreeFolder }),
       ...(shipTool === undefined ? {} : { shipTool }),
       ...(ciRepeats === undefined ? {} : { ciRepeats }),
+      ...(lightPush === undefined ? {} : { lightPush }),
       ...(worktreeSetup === undefined ? {} : { worktreeSetup }),
       ...(merge === undefined ? {} : { merge }),
       ...(deploy === undefined ? {} : { deploy }),
@@ -1767,6 +1770,25 @@ function parseCiRepeats(read: ConfigReader, raw: unknown, path: string): CiRepea
     kinds: read.list(entry, 'kinds', path, [], kind, CI_REPEAT_KINDS.length),
     scripts: read.stringList(entry, 'scripts', path, [], undefined, CI_REPEAT_SCRIPTS_MAX_ITEMS),
   };
+}
+
+/**
+ * When a repository's push is light. Its globs are required and read all or none: one left out would let a push that
+ * runs the heavy checks share the host, so a bad list is reported and the whole key left out, and every push stays heavy.
+ */
+function parseLightPush(read: ConfigReader, raw: unknown, path: string): LightPushConfig | undefined {
+  const entry = read.objectItem(raw, path);
+  if (entry === undefined) {
+    return undefined;
+  }
+  const given = entry['heavyPaths'];
+  if (given === undefined) {
+    read.report(`${path}.heavyPaths`, 'is required: the globs whose change makes the pre-push hook run heavy checks, [] for none');
+    return undefined;
+  }
+  const { maxItems, maxLength } = CONFIG_LIMITS.heavyPushPaths;
+  const heavyPaths = read.stringList(entry, 'heavyPaths', path, [], shortLine(maxLength), maxItems);
+  return Array.isArray(given) && heavyPaths.length === given.length ? { heavyPaths } : undefined;
 }
 
 /** A repository's merge command; one with no usable command is reported and left out, so `teamrig merge` pushes the branch. */

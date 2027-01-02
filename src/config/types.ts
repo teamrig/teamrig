@@ -1500,6 +1500,12 @@ export interface CiRepeatsConfig {
   readonly scripts: readonly string[];
 }
 
+/** A repository whose pre-push hook runs short checks only, unless the push changes one of `heavyPaths`. */
+export interface LightPushConfig {
+  /** The globs, read as review globs, whose change makes the hook run its heavy checks. */
+  readonly heavyPaths: readonly string[];
+}
+
 /** A repository whose branches `teamrig merge` merges into its default branch. */
 export interface DeliveryRepoConfig {
   /** The repository's main checkout; a branch merges from any worktree of it. A relative path is in the team's folder. */
@@ -1569,6 +1575,12 @@ export interface DeliveryRepoConfig {
    * check is lost. Unset: none is refused.
    */
   readonly ciRepeats?: CiRepeatsConfig;
+  /**
+   * Set when this repository's pre-push hook runs only short checks, so a queued `git push` shares the host as a small
+   * step does instead of taking all of it (T8511); a push that changes one of its `heavyPaths`, or whose changes git
+   * cannot tell, still takes all of it. Unset: every queued push does.
+   */
+  readonly lightPush?: LightPushConfig;
   /**
    * What `teamrig worktree add` runs in a new worktree, such as a link to the main checkout's node_modules: a program
    * and its arguments, run without a shell, with the main checkout's folder in `TEAMRIG_MAIN_CHECKOUT`. Anything but
