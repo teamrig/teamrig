@@ -221,6 +221,10 @@ which the git hooks `npm run setup` sets do before each commit. Its coverage gat
   the limit passes) the run gets the limit again, up to three limits in all, as other steps' test runs can slow it
   that long.
 
+A passing coverage run lists, before its totals, the files leaving the most lines and branches uncovered, ranked by
+count: where a new spec covers the most. `npm run coverage -- --gaps <n>` lists `n` of them (10 by default, 0 for none),
+and CI's coverage log carries the same list.
+
 `npm test` and the coverage gate both end their output with the 30 slowest test files and tests
 (`tools/ci/slowest-reporter.ts`), in CI too, so a slow test shows where it lands. One file runs its tests one after
 another, so the slowest file is a floor under the suite's wall time.

@@ -244,15 +244,44 @@ export function suiteWorkers(cores: number, host: SuiteHost, fitted: number = MA
   return Math.min(MAX_SUITE_WORKERS, fitted, Math.max(1, wanted));
 }
 
-/** The coverage CLI's own options, after `--root`: `--alone` when the suite has its machine to itself. */
-export type CoverageOptions = { readonly kind: 'options'; readonly host: SuiteHost } | { readonly kind: 'unknown'; readonly option: string };
+/**
+ * The coverage CLI's own options, after `--root`: `--alone` when the suite has its machine to itself, and `--gaps <n>`,
+ * how many files a passing run lists by what they leave uncovered.
+ */
+export type CoverageOptions =
+  | { readonly kind: 'options'; readonly host: SuiteHost; readonly gaps: number }
+  | { readonly kind: 'unknown'; readonly option: string }
+  | { readonly kind: 'invalid'; readonly problem: string };
 
-export const COVERAGE_USAGE = 'coverage-cli.ts [--root <repo>] [--alone]';
+export const COVERAGE_USAGE = 'coverage-cli.ts [--root <repo>] [--alone] [--gaps <n>]';
+
+/**
+ * How many files a passing run lists when no `--gaps` is given: enough to show a contributor where tests are thinnest,
+ * few enough that the gate's log tail, which a merge or push keeps, still ends on its totals (T7809).
+ */
+export const DEFAULT_GAP_FILES = 10;
 
 /** Reads the options left after `--root`; the first one it does not know is named back. */
 export function coverageOptions(rest: readonly string[]): CoverageOptions {
-  const unknown = rest.find((option) => option !== '--alone');
-  return unknown === undefined ? { kind: 'options', host: rest.includes('--alone') ? 'alone' : 'shared' } : { kind: 'unknown', option: unknown };
+  let host: SuiteHost = 'shared';
+  let gaps = DEFAULT_GAP_FILES;
+  for (let at = 0; at < rest.length; at += 1) {
+    const option = rest[at];
+    if (option === '--alone') {
+      host = 'alone';
+    } else if (option === '--gaps') {
+      const value = rest[at + 1];
+      const count = value === undefined || !/^\d+$/.test(value) ? undefined : Number(value);
+      if (count === undefined) {
+        return { kind: 'invalid', problem: `--gaps takes a whole number of files, not ${value === undefined ? 'nothing' : `"${value}"`}` };
+      }
+      gaps = count;
+      at += 1;
+    } else if (option !== undefined) {
+      return { kind: 'unknown', option };
+    }
+  }
+  return { kind: 'options', host, gaps };
 }
 
 /** The most test files the suite runs at once on any host, by the owner's order (T4064). */
@@ -614,4 +643,29 @@ export function coverageTotals(run: CoverageRun, policy: CoveragePolicy): string
   const total = totalOf(measured);
   const tests = run.summary === undefined ? '' : `${run.summary.tests} tests; `;
   return `${tests}${measured.length} files: ${METRICS.map((metric) => `${metric} ${shown(percent(total[metric]))}`).join(', ')}`;
+}
+
+/** What a measured file leaves uncovered, by metric. */
+function missed(file: FileCoverage, metric: Metric): number {
+  return file[metric].found - file[metric].hit;
+}
+
+/**
+ * The gap map of a passing run (T7809): the `limit` measured source files that leave the most lines and branches
+ * uncovered, most first (a tie by path), each with its uncovered counts and percentages. Counts rank them, not
+ * percentages: a large file just over its floor can hide more untested code than a small one under it. A file with
+ * nothing uncovered is left out.
+ */
+export function coverageGaps(run: CoverageRun, policy: CoveragePolicy, limit: number): string[] {
+  const sourceSet = new Set(sourceFiles(run.listing, policy));
+  const weight = (file: FileCoverage): number => missed(file, 'lines') + missed(file, 'branches');
+  return run.report
+    .filter((file) => sourceSet.has(file.path) && METRICS.some((metric) => missed(file, metric) > 0))
+    .sort((a, b) => weight(b) - weight(a) || a.path.localeCompare(b.path))
+    .slice(0, limit)
+    .map((file) => {
+      const counts = METRICS.map((metric) => `${missed(file, metric)} ${metric}`).join(', ');
+      const shares = METRICS.map((metric) => `${metric} ${shown(percent(file[metric]))}`).join(', ');
+      return `${file.path}: ${counts} uncovered (${shares})`;
+    });
 }
