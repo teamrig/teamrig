@@ -10682,11 +10682,18 @@ made from another script, a `--steps` smaller than the steps already applied, an
 a flag that reaches past the home (`--issue`, `--issue-body`, `--issue-repo`, `--team`, `--wake`, `--wake-by`); exit 1
 when a step fails, naming it. A missing flag or a relative `--home` is a usage error.
 
+With `--published` it then checks the documents a tool reads from the published folder: it runs one pass of the real
+`events --json --publish` on the home and compares each published document, the index and every session's inbox revision
+with what `read` answers. When they agree, the JSON line also has `published`, the names of the documents compared.
+Each difference prints `FAILED published <document>: <what differs>` on stderr and the run exits 1 with no JSON line, as
+it does when another publisher already serves the home, since then nothing was compared.
+
 Flags:
 
 - `--script <file.json>`: the scripted team.
 - `--home <absolute path>`: the kit home, empty or missing on the first run, then the same one for each later run.
 - `--steps <n>`: apply the steps up to n; default all.
+- `--published`: after the steps, check that what `events --publish` writes is what `read` answers.
 
 Example:
 
