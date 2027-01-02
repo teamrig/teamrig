@@ -181,6 +181,19 @@ describe('HostLine: the order of the line (T8438)', () => {
     assert.deepEqual([admission.reads, step.views.at(-1)?.order.map(({ waiter }) => waiter.id)], [2, ['b', 'a']]);
   });
 
+  it('puts a step that ages past another before it at the next whole look, though nothing changed', async () => {
+    const { memory, files, timers, host } = world({ rules: { ...PIPELINE, agingMinutes: 10 } });
+    await memory.write(ticketPath('a'), stored(ticket('a', { arrivedAt: '2030-01-08T09:50:20.000Z', request: asking('Improvements', 2) })));
+    await memory.write(ticketPath('b'), stored(ticket('b', { arrivedAt: '2030-01-08T09:55:00.000Z', request: asking('Improvements', 1) })));
+    const step = new Onlooker('a');
+    void host.keep(step);
+    await timers.advance(1_000);
+    assert.deepEqual(step.views.map(idsOf).at(-1), ['b', 'a']);
+    await timers.advance(WHOLE_LOOK_MS);
+    assert.deepEqual(step.views.map(idsOf).at(-1), ['a', 'b']);
+    assert.deepEqual(files.written(), []);
+  });
+
   it('reads the loading tabs and the starts the CPU ceiling counts once a look, however many steps wait', async () => {
     const tabs = [{ needMb: 300, needCommittedMb: 400 }];
     const { clock, memory, files, timers, ceiling, seen, host } = world({ tabs });
