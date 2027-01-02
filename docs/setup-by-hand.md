@@ -1,24 +1,54 @@
 # Set up a team by hand
 
-Two small files, one minute.
+Most people never need this page: you ask your AI CLI for a team in plain words and it writes everything ([Your first
+team](guides/start-here.md#your-first-team)). This page is for when you would rather write the team yourself, or want
+to see what that setup writes. It is two small files and a minute of typing, on any AI CLI teamrig installs on.
 
-1. Install the plugin (the install commands in [Start here](guides/start-here.md#install)). Claude Code puts the `teamrig` command on the path of each session's Bash and PowerShell tools, and the first session start puts it on your own PATH, for terminals you open from then on.
-2. Describe your team in `~/.teamrig/teams/<team>/config.json`:
+## The steps
+
+1. **Install teamrig** on your AI CLI ([Start here](guides/start-here.md#install)), then
+   [check it is running](guides/start-here.md#check-it-is-running).
+2. **Name your team and its sessions.** A session is one tab of your AI CLI with its own part of the work; the lead is
+   the one you talk to. Write them in `~/.teamrig/teams/<team>/config.json`, where `<team>` is any short name you pick:
+
    ```json
    { "configVersion": 11, "sessions": ["lead", "api", "web", "data"], "roles": { "lead": "lead" } }
    ```
-3. Tie your project to the team: put `{"team": "<team>"}` in a `.teamrig.json` at the project's root. It names a team
-   on your machine only, so keep it out of git: add the line `.teamrig.json` to the repository's `.git/info/exclude`.
-4. Start one Claude Code tab per session, telling each its name, for example `TEAMRIG_SESSION=web claude`
-   (PowerShell: `$env:TEAMRIG_SESSION='web'; claude`).
 
-`teamrig team create <team> --sessions <id,id>` does steps 2 and 3 for you, and `teamrig open <session>` opens a tab
-for a session (step 4).
+3. **Tie your project to the team.** Put `{"team": "<team>"}` in a `.teamrig.json` file at the project's root. It
+   names a team on your machine only, so keep it out of git: add the line `.teamrig.json` to the repository's
+   `.git/info/exclude`.
+4. **Start one tab per session**, in the project folder, telling each its name in `TEAMRIG_SESSION`:
 
-Permissions: `teamrig automode install` adds allow rules to `permissions.allow` in `~/.claude/settings.json` for the
-commands that touch only the team's files (`teamrig list`, `teamrig set` and the like), so they run with no prompt in
-any mode. Never add a wider rule such as `"Bash(teamrig:*)"`: it would also approve the commands that post, merge or
-change the budget ([what was tested](../plugins/teamrig/skills/teamrig-guide/hooks.md#permissions)).
+   | AI CLI | macOS and Linux | Windows PowerShell |
+   | --- | --- | --- |
+   | Claude Code | `TEAMRIG_SESSION=web claude` | `$env:TEAMRIG_SESSION='web'; claude` |
+   | Codex CLI | `TEAMRIG_SESSION=web codex` | `$env:TEAMRIG_SESSION='web'; codex` |
+   | Antigravity CLI | `TEAMRIG_SESSION=web agy` | `$env:TEAMRIG_SESSION='web'; agy` |
+
+5. **Check the team is there:** in any of those tabs, `teamrig doctor` prints a first line such as
+   `STATUS teamrig <version> active · <AI CLI> · team <team> · you are web · all checks pass`. A line that ends in
+   `problem(s): <what>; fix: <how>` says what to change.
+
+Two commands do the typing for you: `teamrig team create <team> --sessions <id,id>` writes the files of steps 2 and 3,
+and `teamrig open <session>` opens a session's tab (step 4) in your terminal.
+
+**Permissions.** Run `teamrig automode install --yes` once on each machine, in your own terminal. It writes allow
+rules into your AI CLI's settings for the commands that touch only the team's files (`teamrig list`, `teamrig set` and
+the like), so they run without a prompt in any mode; without `--yes` it only shows what it would write. Never add a
+wider rule such as `"Bash(teamrig:*)"`: it would also approve the commands that post, merge or change the budget
+([what was tested](../plugins/teamrig/skills/teamrig-guide/hooks.md#permissions)).
+
+<details><summary>Steps for your AI CLI</summary>
+
+1. Check that `teamrig doctor` prints a first line that starts with `STATUS teamrig `; if not, follow
+   [Check it is running](guides/start-here.md#check-it-is-running) first.
+2. Ask the person for the team's name and its sessions, if they have not said; prefer `teamrig team create <team>
+   --sessions <id,id>` to writing the files, run first with `--dry-run` to show the person what it would write.
+3. Never run `teamrig automode install --yes` yourself: it changes the person's permission settings, and teamrig
+   refuses it from an agent. Tell the person to type it.
+
+</details>
 
 ## Configuration
 

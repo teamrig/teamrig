@@ -79,10 +79,22 @@ describe('README.md', () => {
     assert.match(quick, /```sh\nclaude plugin marketplace add teamrig\/teamrig\nclaude plugin install teamrig@teamrig\n```/, 'the Claude Code lines a clean profile proved');
     assert.match(quick, /On Windows, add teamrig-pane[^\n]*\n\n```sh\nclaude plugin marketplace add teamrig\/ui\nclaude plugin install teamrig-pane@teamrig-pane\n```/, 'teamrig-pane only on Windows');
     assert.match(quick, /node Downloads\/install-teamrig\.ts --host codex-cli --yes/, 'the route for an AI CLI with no teamrig plugin');
-    assert.ok(quick.includes('](docs/guides/start-here.md#an-ai-cli-with-no-teamrig-plugin)'), 'links what each install step writes');
+    assert.ok(quick.includes('](docs/guides/start-here.md#what-the-install-file-does)'), 'links what each install step writes');
     assert.match(quick, /```text\nSet up a team to <what you want done>\.\n```/);
     assert.match(quick, /`teamrig doctor`/);
     assert.match(quick, /<!-- Until `npx teamrig install` ships \(T6211\)/, 'marks where the one install command goes');
+  });
+
+  it('walks a person through install, a check that teamrig runs, then the ask, in that order (T7634)', () => {
+    const quick = section('## Quick start');
+    const steps = ['**1. Install.**', '**2. Check it is running.**', '**3. Ask for a team.**'].map((step) => quick.indexOf(step));
+    assert.ok(steps.every((at) => at >= 0), 'names the three steps');
+    assert.deepEqual([...steps].sort((a, b) => a - b), steps, 'in order');
+    const check = quick.slice(steps[1], steps[2]);
+    assert.match(check, /run `teamrig doctor`/);
+    assert.match(check, /`STATUS teamrig <version> active`/, "quotes the doctor's first line when teamrig runs");
+    assert.ok(check.includes('](docs/guides/start-here.md#check-it-is-running)'), 'links the full check');
+    assert.match(quick, /starts with `PASS`[^]*starts with `FAILED`/, "says what the install's last line means");
   });
 
   it("names Antigravity's host word beside the install line, so its user does not copy it as codex (T6374)", () => {
