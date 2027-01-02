@@ -71,6 +71,22 @@ describe('teamrig issue reply (T3169)', () => {
     assert.match(list.stdout.join('\n'), /T1 in-progress/u);
   });
 
+  it('closes the issue of a done task only when the reply gives --status (T5155)', async () => {
+    const kit = await replyKit();
+    const done = await kit.run(['set', 'T1', '--status', 'done', '--note', 'released', '--evidence', 'abc1234', '--skill', 'none', '--followups', 'none'], AS_LEAD);
+    assert.equal(done.code, EXIT.ok, [...done.stdout, ...done.stderr].join('\n'));
+    for (const [more, closes] of [[[], false], [['--status', 'done'], true]] as const) {
+      const gh = stale();
+      await readFirst(kit, gh, 'acme/web#922');
+      const result = await kit.run(['issue', 'reply', 'acme/web#922', '--body-file', 'reply.md', ...more], { ...AS_LEAD, gh });
+      const printed = [...result.stdout, ...result.stderr].join('\n');
+      assert.equal(result.code, EXIT.ok, printed);
+      assert.equal(gh.ran.some((request) => isIssueClose(request.args)), closes, printed);
+      assert.equal(/^KEPT acme\/web#922 open: T1 /mu.test(printed), !closes, printed);
+      assert.equal(gh.ran.filter(isIssueComment).length, 1, printed);
+    }
+  });
+
   it('posts the reply as given, with no footer, for a team that turned github.stamp off', async () => {
     const kit = await replyKit({ repos: ['acme/web'], stamp: false });
     const gh = stale();

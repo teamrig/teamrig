@@ -86,7 +86,7 @@ interface ReplyAsk {
 async function sendChecked(hosts: Hosts, ask: ReplyAsk): Promise<ExitCode> {
   const { args, runtime, checked, target, body, pull, assign, followup, status, passed } = ask;
   const say = (line: string): void => runtime.out.stdout(line);
-  const write: ReplyWrite = { target, body, assign, ...(pull === undefined ? {} : { pull }), ...(followup === undefined ? {} : { followup }) };
+  const write: ReplyWrite = { target, body, setsStatus: status !== undefined, assign, ...(pull === undefined ? {} : { pull }), ...(followup === undefined ? {} : { followup }) };
   const check = await checkReply(hosts.tracker, write, say);
   if (check.kind === 'refused') {
     throw new RefusedError(`${check.reason}; nothing was written`);

@@ -2184,7 +2184,9 @@ order:
    `--skill`, `--followups`, `--waits` and `--proof` go to it); a status may be given as the label shows it, such as
    `'in review'` for verifying. A `set` that refuses stops the reply before GitHub.
 2. The issue's status label and assignee as the register now holds them (the same plan as `teamrig issue sync
-   --push`), and the `--assign` logins.
+   --push`), and the `--assign` logins. Without `--status` a reply never closes the issue: one whose task is done or
+   dropped stays open with its labels and assignees as they are, and a `KEPT` line says that the next
+   `teamrig issue sync --push` closes it, how to close it now and how to keep it open.
 3. `--pr`: a `Closes #<n>` line added to the pull request's body when no line there closes the issue (GitHub links
    them by it), and the issue's labels it lacks, but for `status:` and `design`.
 4. `--followup`: a new issue for the part left over, its body from `--followup-body-file` with a `Split from #<n>.`

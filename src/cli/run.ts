@@ -1397,7 +1397,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       (teamrig set, with --note, --evidence, --skill, --followups, --waits, --proof; status words as the
       label shows them, such as 'in review', also go), and it sends the issue's status label and
       assignee from the register, --assign, the --pr link (a closing line in its body, the issue's
-      labels on it), the --followup issue (named in the comment), then the comment last; the first
+      labels on it), the --followup issue (named in the comment), then the comment last; without
+      --status it never closes the issue of a done or dropped task, and says so (KEPT); the first
       failure stops it, saying what was done, the comment not posted; a pull request needs labels and
       takes no --status or --pr; refuses an empty text, a secret shape, private data (a home folder
       path, an e-mail address), a task id, a session or role of the team ("the lead"), a publicText

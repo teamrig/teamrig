@@ -18,6 +18,8 @@ import { issuePushPlan, planIssue, pushAssignees, STATUS_LABEL_PREFIX, VIEWER_UN
 export interface ReplyWrite {
   readonly target: IssueTarget;
   readonly body: string;
+  /** The reply gave the status it sets (`--status`). Without it a finished task's close is not sent (sendReply). */
+  readonly setsStatus: boolean;
   readonly pull?: number;
   readonly followup?: FollowUp;
   readonly assign: readonly string[];
@@ -127,8 +129,10 @@ async function threadOf(host: IssueStore, target: IssueTarget, pull: boolean | u
 /**
  * Sends the reply, the comment last: the issue's status from `task` (the push's plan, applyPush's lines), the
  * assignees, the pull request's link (a closing line added to its body when it has none) and the issue's labels on
- * it, the follow-up issue, then the comment, which names the follow-up. The first failure stops it, saying what was
- * done, and the comment is not posted: a thread may show its state before its words, never words ahead of its state.
+ * it, the follow-up issue, then the comment, which names the follow-up. A close the plan holds is sent only when the
+ * reply gave the status: an answer on a finished task's thread must not end the talk unasked (T5155). The first
+ * failure stops it, saying what was done, and the comment is not posted: a thread may show its state before its
+ * words, never words ahead of its state.
  * `task` is the one holding an issue; a pull request has none, its labels checked by checkReply. `gate` checks the
  * follow-up's title and body before the first write, so a refused one leaves nothing done, and what is only whole
  * here: the comment once it names the follow-up, and the closing line. True when every step was done.
@@ -158,8 +162,14 @@ export async function sendReply(host: IssueStore & Comments & Labels & Assignees
     if (planned.kind === 'failed') {
       return failed(planned.reason);
     }
-    if (planned.plan.changes.length > 0) {
-      const pushed = await applyPush(host, gate, planned.plan, say);
+    // The whole change is left, not its close alone: its label and assignee writes are those of a closed issue.
+    const unasked = write.setsStatus ? [] : planned.plan.changes.filter((change) => change.close !== undefined);
+    const changes = planned.plan.changes.filter((change) => !unasked.includes(change));
+    if (unasked.length > 0) {
+      say(keptOpenLine(shown, task));
+    }
+    if (changes.length > 0) {
+      const pushed = await applyPush(host, gate, { ...planned.plan, changes }, say);
       // A held change adds a label the repository lacks; the status labels are made, so only a person's edit gets here.
       if (pushed.failed !== undefined || pushed.held > 0) {
         return failed(pushed.failed ?? `its status label is missing from ${target.repo}`);
@@ -207,6 +217,11 @@ export async function sendReply(host: IssueStore & Comments & Labels & Assignees
   }
   say(`COMMENTED ${shown}`);
   return true;
+}
+
+/** What a reply that gave no status says of the issue its finished `task` would close: why it is open, and each way on. */
+function keptOpenLine(shown: string, task: Task): string {
+  return `KEPT ${shown} open: ${task.id} holding it is ${task.status}, and the reply gave no --status; a session's teamrig issue sync --push closes it: to close it now, teamrig issue close ${shown}; to keep it open, move the task's ref (teamrig update ${task.id} --ref)`;
 }
 
 /** The follow-up as a host opens it, in the repository of `target`, or why `gate` lets its title or its body not be posted. */
