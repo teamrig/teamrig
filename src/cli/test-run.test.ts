@@ -275,7 +275,7 @@ describe('teamrig test', () => {
   it('prints its own help', async () => {
     const result = await new CliHarness().run(['test', '--help']);
     assert.equal(result.code, 0);
-    assert.ok(result.stdout[0]?.includes('test [--session <id|name>] -- <command ...>'));
+    assert.ok(result.stdout[0]?.includes('test [--session <id|name>] [--local-why "<reason>: <text>"] -- <command ...>'));
   });
 });
 
