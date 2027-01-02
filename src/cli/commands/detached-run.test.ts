@@ -52,7 +52,7 @@ describe('startedOnTurn (T5419)', () => {
     const turned = startedOnTurn(lock, report);
     const kinds: string[] = [];
     for (let look = 0; look < 3; look += 1) {
-      kinds.push((await turned.acquire('alpha', 'merge app', 60_000, 30_000, () => undefined)).kind);
+      kinds.push((await turned.acquire('alpha', 'merge app', 60_000, () => undefined)).kind);
     }
     await turned.release(HELD);
     assert.deepEqual([kinds, report.starts, lock.released], [['withdrawn', 'taken', 'taken'], 1, [HELD]]);
@@ -60,7 +60,7 @@ describe('startedOnTurn (T5419)', () => {
 
   it('tells nothing of a lock never taken', async () => {
     const report = counting();
-    await startedOnTurn(new ScriptedLock([{ kind: 'withdrawn' }]), report).acquire('alpha', 'merge app', 60_000, 30_000, () => undefined);
+    await startedOnTurn(new ScriptedLock([{ kind: 'withdrawn' }]), report).acquire('alpha', 'merge app', 60_000, () => undefined);
     assert.equal(report.starts, 0);
   });
 });
@@ -69,13 +69,13 @@ describe('a run whose step a newer dispatcher adopted (T7748)', () => {
   it('lets its turn go at once, tells no start and ends with AdoptedError', async () => {
     const lock = new ScriptedLock([{ kind: 'taken', lock: HELD }]);
     const report = counting(false);
-    await assert.rejects(startedOnTurn(lock, report).acquire('alpha', 'merge app', 60_000, 30_000, () => undefined), AdoptedError);
+    await assert.rejects(startedOnTurn(lock, report).acquire('alpha', 'merge app', 60_000, () => undefined), AdoptedError);
     assert.deepEqual([report.starts, lock.released], [0, [HELD]]);
   });
 
   it('asks nothing of a lock it never took', async () => {
     const report = counting(false);
-    const taking = await startedOnTurn(new ScriptedLock([{ kind: 'withdrawn' }]), report).acquire('alpha', 'merge app', 60_000, 30_000, () => undefined);
+    const taking = await startedOnTurn(new ScriptedLock([{ kind: 'withdrawn' }]), report).acquire('alpha', 'merge app', 60_000, () => undefined);
     assert.deepEqual([taking.kind, report.starts], ['withdrawn', 0]);
   });
 

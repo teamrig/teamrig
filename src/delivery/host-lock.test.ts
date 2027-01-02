@@ -414,7 +414,7 @@ describe('HostLock.acquire', () => {
   it('takes a free lock at once, telling no one it waited and leaving no ticket', async () => {
     const { clock, files, lock } = world();
     const told: LockWait[] = [];
-    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, (holder) => told.push(holder));
+    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, (holder) => told.push(holder));
     assert.equal(taking.kind, 'taken');
     assert.deepEqual([told, clock.sleeps, await lineOf(files)], [[], [], []]);
   });
@@ -429,7 +429,7 @@ describe('HostLock.acquire', () => {
       }
     });
     const told: string[] = [];
-    const taking = await lock.acquire('alpha', 'heavy: test', 60 * 60_000, 30_000, (holder) => told.push(holderText(holder, TimeZone.UTC)));
+    const taking = await lock.acquire('alpha', 'heavy: test', 60 * 60_000, (holder) => told.push(holderText(holder, TimeZone.UTC)));
     assert.equal(taking.kind, 'taken');
     assert.deepEqual(told, ['po (heavy: build) since 2030-01-08 09:50 UTC']);
     assert.deepEqual(clock.sleeps, [UNWATCHED_LOOK_MS, UNWATCHED_LOOK_MS]);
@@ -442,13 +442,13 @@ describe('HostLock.acquire', () => {
       await store.write(PATH, heldBy({ id: 'third', session: 'bravo' }));
     });
     const told: string[] = [];
-    await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, (holder) => told.push(holderText(holder, TimeZone.UTC)));
+    await lock.acquire('alpha', 'heavy: test', 60_000, (holder) => told.push(holderText(holder, TimeZone.UTC)));
     assert.deepEqual(told, ['po (heavy: build) since 2030-01-08 09:50 UTC']);
   });
 
   it('gives up at the deadline, never sleeping past it, names the holder and leaves the line', async () => {
     const { clock, files, lock } = world({ [PATH]: heldBy() });
-    const taking = await lock.acquire('alpha', 'heavy: test', 5_000, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: test', 5_000, () => undefined);
     assert.equal(taking.kind === 'busy' && taking.holder.kind === 'held' ? taking.holder.info.session : '', 'po');
     assert.deepEqual(clock.sleeps, [2_000, 2_000, 1_000]);
     assert.equal(files.get(PATH), heldBy());
@@ -461,20 +461,20 @@ describe('HostLock.acquire', () => {
       await time.sleep(ms);
       stop.abort();
     });
-    await assert.rejects(lock.acquire('alpha', 'heavy: test', 60 * 60_000, 30_000, () => undefined, undefined, stop.signal), (error) => error === stop.signal.reason);
+    await assert.rejects(lock.acquire('alpha', 'heavy: test', 60 * 60_000, () => undefined, undefined, stop.signal), (error) => error === stop.signal.reason);
     assert.deepEqual([clock.sleeps, files.get(PATH), await lineOf(files)], [[UNWATCHED_LOOK_MS], heldBy(), []], 'it left the line');
   });
 
   it('never takes even a free lock once its stop has aborted', async () => {
     const { files, lock } = world();
     const stop = AbortSignal.abort();
-    await assert.rejects(lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined, undefined, stop), (error) => error === stop.reason);
+    await assert.rejects(lock.acquire('alpha', 'heavy: test', 60_000, () => undefined, undefined, stop), (error) => error === stop.reason);
     assert.deepEqual([files.get(PATH), await lineOf(files)], [undefined, []]);
   });
 
   it('tries once when it may not wait', async () => {
     const { clock, lock } = world({ [PATH]: heldBy() });
-    const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: test', 0, () => undefined);
     assert.equal(taking.kind, 'busy');
     assert.deepEqual(clock.sleeps, []);
   });
@@ -482,7 +482,7 @@ describe('HostLock.acquire', () => {
   it('removes a file it cannot read once it has seen it so for 10 seconds', async () => {
     const { clock, files, lock } = world({ [PATH]: '{"tok' });
     const told: string[] = [];
-    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, (holder) => told.push(holderText(holder, TimeZone.UTC)));
+    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, (holder) => told.push(holderText(holder, TimeZone.UTC)));
     assert.equal(taking.kind, 'taken');
     assert.deepEqual(told, ['a writer that has not finished writing']);
     assert.deepEqual(clock.sleeps, Array.from({ length: HostLock.UNREADABLE_GRACE_MS / UNWATCHED_LOOK_MS }, () => UNWATCHED_LOOK_MS));
@@ -498,7 +498,7 @@ describe('HostLock.acquire', () => {
         await store.write(PATH, heldBy());
       }
     });
-    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 5_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, () => undefined);
     assert.equal(taking.kind, 'busy');
     assert.equal(files.get(PATH), heldBy());
   });
@@ -513,7 +513,7 @@ describe('HostLock.acquire in arrival order', () => {
       }
       await time.sleep(ms);
     });
-    await lock.acquire('alpha', 'heavy: test', 2_000, 30_000, () => undefined);
+    await lock.acquire('alpha', 'heavy: test', 2_000, () => undefined);
     const mine = waiterOf('2030-01-08T10:00:00.000Z', {
       id: 't1',
       pid: ME,
@@ -542,7 +542,7 @@ describe('HostLock.acquire in arrival order', () => {
       }
     });
     const told: string[] = [];
-    const taking = await lock.acquire('alpha', 'heavy: test', 60 * 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)));
+    const taking = await lock.acquire('alpha', 'heavy: test', 60 * 60_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)));
     assert.equal(taking.kind, 'taken');
     assert.deepEqual(told, [
       'po (heavy: build) since 2030-01-08 09:50 UTC; 1 ahead in line',
@@ -560,21 +560,21 @@ describe('HostLock.acquire in arrival order', () => {
   it("joins again at a step's first arrival, ahead of a waiter that came after it, and never later than now (T2304)", async () => {
     const [later, text] = ticket(waiterOf('2030-01-08T09:59:00.000Z'));
     const back = world({ [later]: text });
-    const taking = await back.lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { arrivedAt: Date.parse('2030-01-08T09:58:00.000Z') });
+    const taking = await back.lock.acquire('alpha', 'heavy: test', 0, () => undefined, { arrivedAt: Date.parse('2030-01-08T09:58:00.000Z') });
     assert.deepEqual([taking.kind, await lineOf(back.files)], ['taken', [later.slice(QUEUE.length + 1)]]);
     const seen: string[] = [];
     const ahead = world({ [later]: text, [PATH]: heldBy() }, (time, store) => async (ms) => {
       seen.push(...(await store.list(QUEUE)));
       await time.sleep(ms);
     });
-    await ahead.lock.acquire('alpha', 'heavy: test', 2_000, 30_000, () => undefined, { arrivedAt: Date.parse('2030-01-09T00:00:00.000Z') });
+    await ahead.lock.acquire('alpha', 'heavy: test', 2_000, () => undefined, { arrivedAt: Date.parse('2030-01-09T00:00:00.000Z') });
     assert.deepEqual(seen, [later.slice(QUEUE.length + 1), `${String(Date.parse('2030-01-08T10:00:00.000Z')).padStart(15, '0')}-t1.json`], 'a time past now joins at now');
   });
 
   it('never takes a free lock while an earlier live waiter is in line, and leaves that ticket', async () => {
     const [early, text] = ticket(waiterOf('2030-01-08T09:59:00.000Z'));
     const { files, lock } = world({ [early]: text });
-    const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: test', 0, () => undefined);
     assert.equal(taking.kind === 'busy' && taking.holder.kind === 'queued' ? taking.holder.first.session : '', 'bravo');
     assert.deepEqual([files.get(PATH), files.get(early), await lineOf(files)], [undefined, text, [early.slice(QUEUE.length + 1)]]);
   });
@@ -585,7 +585,7 @@ describe('HostLock.acquire in arrival order', () => {
     const [damaged] = ticket(waiterOf('2030-01-08T09:59:00.000Z', { id: 'damaged' }));
     const sibling = `${damaged}.4242.1.tmp`;
     const { clock, files, lock } = world(Object.fromEntries([gone, late, [damaged, '{"tok'], [sibling, 'partial']]));
-    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, () => undefined);
     assert.equal(taking.kind, 'taken');
     assert.deepEqual(clock.sleeps, []);
     assert.deepEqual(await lineOf(files), [sibling.slice(QUEUE.length + 1)], "a writer's temporary sibling is no ticket");
@@ -594,7 +594,7 @@ describe('HostLock.acquire in arrival order', () => {
   it('goes ahead of a waiter that arrived after it', async () => {
     const [later, text] = ticket(waiterOf('2030-01-08T10:01:00.000Z'));
     const { files, lock } = world({ [later]: text });
-    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, () => undefined);
     assert.equal(taking.kind, 'taken');
     assert.equal(files.get(later), text);
   });
@@ -625,7 +625,7 @@ describe('HostLock.acquire in a moving line', () => {
         await store.remove(early);
       }
     });
-    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, () => undefined);
     assert.equal(taking.kind === 'busy' && taking.holder.kind === 'held' ? taking.holder.info.session : '', 'po');
     assert.equal(passedOn(clock), 90_000, 'the line moved at 10:00:30, so its wait ran out a minute later');
     assert.deepEqual(expiries, [new Date(Date.parse('2030-01-08T10:01:00.000Z') + TICKET_GRACE_MS).toISOString(), new Date(Date.parse('2030-01-08T10:01:30.000Z') + TICKET_GRACE_MS).toISOString()]);
@@ -658,7 +658,7 @@ describe('HostLock.acquire in a moving line', () => {
           await change(store);
         }
       });
-      const taking = await lock.acquire('alpha', 'heavy: build', 5_000, 30_000, () => undefined);
+      const taking = await lock.acquire('alpha', 'heavy: build', 5_000, () => undefined);
       assert.deepEqual([taking.kind, passedOn(clock)], ['busy', 7_000], 'moved at 10:00:02, its wait ran out 5 s later');
     });
   }
@@ -667,7 +667,7 @@ describe('HostLock.acquire in a moving line', () => {
     const [path, text] = ticket(waiterOf('2030-01-08T09:59:00.000Z'));
     const files = new PendingDelete({ [path]: text }, path, 3);
     const clock = new FakeClock('2030-01-08T10:00:00Z');
-    const taking = await lockOver(files, clock).acquire('alpha', 'heavy: test', 120_000, 30_000, () => undefined);
+    const taking = await lockOver(files, clock).acquire('alpha', 'heavy: test', 120_000, () => undefined);
     assert.equal(taking.kind, 'taken');
     assert.deepEqual([files.refused, files.get(path), clock.sleeps], [3, undefined, [UNWATCHED_LOOK_MS, UNWATCHED_LOOK_MS]], 'it takes no turn past the ticket, looking again every 2 s');
   });
@@ -677,7 +677,7 @@ describe('HostLock.acquire in a moving line', () => {
       const [path, text] = ticket(waiterOf('2030-01-08T09:59:00.000Z'));
       const files = new PendingDelete({ [path]: text }, path, Number.POSITIVE_INFINITY, code);
       const clock = new FakeClock('2030-01-08T10:00:00Z');
-      const taking = await lockOver(files, clock).acquire('alpha', 'heavy: test', 5_000, 30_000, () => undefined);
+      const taking = await lockOver(files, clock).acquire('alpha', 'heavy: test', 5_000, () => undefined);
       assert.deepEqual(
         [taking.kind, passedOn(clock), files.get(PATH), files.get(path)],
         ['busy', 6_000, undefined, text],
@@ -697,7 +697,7 @@ describe('HostLock.acquire in a moving line', () => {
       await clock.sleep(ms);
       await files.write(PATH, heldBy({ id: 'third', session: 'bravo' }));
     };
-    const taking = await lockOver(files, clock, ME, sleep).acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined);
+    const taking = await lockOver(files, clock, ME, sleep).acquire('alpha', 'heavy: test', 60_000, () => undefined);
     assert.deepEqual([taking, done.map((withdrawal) => withdrawal.kind), await lineOf(files)], [{ kind: 'withdrawn' }, ['withdrawn'], []]);
   });
 
@@ -720,7 +720,7 @@ describe('HostLock.acquire outlasting a running step (T7777)', () => {
       seen.push((await mineOf(store, time))?.expiresAt);
       await time.sleep(ms);
     });
-    const taking = await lock.acquire('alpha', 'heavy: test', 5_000, 30_000, () => undefined, { outlastRunning: true });
+    const taking = await lock.acquire('alpha', 'heavy: test', 5_000, () => undefined, { outlastRunning: true });
     assert.deepEqual([taking.kind, passedOn(clock), await lineOf(files)], ['taken', RUN_ENDS_MS, []]);
     assert.deepEqual(changesOf(seen), ['2030-01-08T10:00:15.000Z', '2030-01-08T10:00:17.500Z', '2030-01-08T10:00:20.000Z', '2030-01-08T10:00:22.500Z', '2030-01-08T10:00:25.000Z']);
   });
@@ -728,21 +728,21 @@ describe('HostLock.acquire outlasting a running step (T7777)', () => {
   it('keeps its place behind a waiter while a step shares the host, giving up at the first wait that runs out with none running', async () => {
     const initial = Object.fromEntries([ticket(waiterOf('2030-01-08T09:59:00.000Z')), shareFile(shareOf({ expiresAt: '2030-01-08T10:00:12.000Z' }))]);
     const { clock, files, lock } = world(initial);
-    const taking = await lock.acquire('alpha', 'heavy: test', 5_000, 30_000, () => undefined, { outlastRunning: true });
+    const taking = await lock.acquire('alpha', 'heavy: test', 5_000, () => undefined, { outlastRunning: true });
     assert.equal(taking.kind === 'busy' ? taking.holder.kind : taking.kind, 'queued');
     assert.deepEqual([passedOn(clock), (await lineOf(files)).length], [15_000, 1], 'the share ended at 10:00:12, so only the waiter is left');
   });
 
   it('gives up at its deadline when no step runs, as while host memory stays short', async () => {
     const { clock, lock } = world({}, undefined, new FakeHostMemory(5000));
-    const taking = await lock.acquire('alpha', 'heavy: test', 5_000, 30_000, () => undefined, { outlastRunning: true });
+    const taking = await lock.acquire('alpha', 'heavy: test', 5_000, () => undefined, { outlastRunning: true });
     assert.equal(taking.kind === 'busy' ? taking.holder.kind : taking.kind, 'memory');
     assert.equal(passedOn(clock), 5_000);
   });
 
   it('holds the lock it took past its wait while the steps sharing the host run, then takes its turn', async () => {
     const { clock, lock } = world(Object.fromEntries([shareFile(shareOf({ expiresAt: '2030-01-08T10:00:12.000Z' }))]));
-    const taking = await lock.acquire('alpha', 'heavy: build', 5_000, 30_000, () => undefined, { outlastRunning: true });
+    const taking = await lock.acquire('alpha', 'heavy: build', 5_000, () => undefined, { outlastRunning: true });
     assert.deepEqual([taking.kind, passedOn(clock)], ['taken', RUN_ENDS_MS]);
   });
 
@@ -750,26 +750,26 @@ describe('HostLock.acquire outlasting a running step (T7777)', () => {
   function lateLooks(lateMs: number): (time: FakeClock, store: MemoryFiles) => Sleep {
     return (time, store) => async (ms) => {
       await time.sleep(ms + lateMs);
-      await lockOver(store, time, OTHER).acquire('charlie', 'heavy: lint', 0, 30_000, () => undefined);
+      await lockOver(store, time, OTHER).acquire('charlie', 'heavy: lint', 0, () => undefined);
     };
   }
 
   it('keeps its place while a step runs, though each look comes 40 s late and another waiter clears stale tickets', async () => {
     const { clock, lock } = world({ [PATH]: heldBy({ expiresAt: '2030-01-08T10:02:00.000Z' }) }, lateLooks(40_000));
-    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined, { outlastRunning: true });
+    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, () => undefined, { outlastRunning: true });
     assert.deepEqual([taking.kind, clock.sleeps], ['taken', [42_000, 42_000, 42_000]]);
   });
 
   it('says its wait ran out, never that it was withdrawn, when its ticket expired before a late last look', async () => {
     const { files, lock } = world(Object.fromEntries([ticket(waiterOf('2030-01-08T09:59:00.000Z'))]), lateLooks(20_000));
-    const taking = await lock.acquire('alpha', 'heavy: test', 5_000, 30_000, () => undefined, { outlastRunning: true });
+    const taking = await lock.acquire('alpha', 'heavy: test', 5_000, () => undefined, { outlastRunning: true });
     assert.equal(taking.kind === 'busy' ? taking.holder.kind : taking.kind, 'queued');
     assert.equal((await lineOf(files)).length, 1, 'only the waiter ahead is left');
   });
 
   it('still tries only once when it may not wait', async () => {
     const { clock, lock } = world({ [PATH]: heldBy() });
-    const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { outlastRunning: true });
+    const taking = await lock.acquire('alpha', 'heavy: test', 0, () => undefined, { outlastRunning: true });
     assert.deepEqual([taking.kind, clock.sleeps], ['busy', []]);
   });
 });
@@ -781,7 +781,7 @@ describe('HostLock.withdraw', () => {
       await time.sleep(ms);
       done = await lockOver(store, time, 77).withdraw('alpha', () => true);
     });
-    const taking = await lock.acquire('alpha', 'heavy: test', 60 * 60_000, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: test', 60 * 60_000, () => undefined);
     assert.deepEqual([taking, done.map((withdrawal) => `${withdrawal.kind} ${withdrawal.waiter.purpose}`)], [{ kind: 'withdrawn' }, ['withdrawn heavy: test']]);
     assert.deepEqual([fileOf(files), await lineOf(files), clock.sleeps], [JSON.parse(heldBy()), [], [UNWATCHED_LOOK_MS]]);
   });
@@ -793,7 +793,7 @@ describe('HostLock.withdraw', () => {
       await time.sleep(ms);
       done = await lockOver(store, time, 77).withdraw('alpha', () => true);
     });
-    const taking = await lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: build', 60 * 60_000, () => undefined);
     assert.deepEqual([taking, done.map((withdrawal) => withdrawal.kind)], [{ kind: 'withdrawn' }, ['withdrawn']]);
     assert.deepEqual([files.get(PATH), files.get(path), await lineOf(files)], [undefined, text, []], 'it released its lock and left the share');
   });
@@ -808,7 +808,7 @@ describe('HostLock.withdraw', () => {
       const files = new Interleaved({}, operation, at, async (store) => {
         done = await lockOver(store, clock, 77).withdraw('alpha', () => true);
       });
-      const taking = await lockOver(files, clock).acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined, ask);
+      const taking = await lockOver(files, clock).acquire('alpha', 'heavy: test', 60_000, () => undefined, ask);
       assert.deepEqual([taking, done.map((withdrawal) => withdrawal.kind)], [{ kind: 'withdrawn' }, ['withdrawn']]);
       assert.deepEqual([files.get(PATH), await files.list(SHARED), await lineOf(files)], [undefined, [], []]);
     });
@@ -923,7 +923,7 @@ function shareFile(share: HostShare, stores: (share: HostShare) => string = stor
 describe('HostLock shares', () => {
   it('lets a lone small step share a free host once free memory leaves the floor and its own MB, leaving the lock and the line', async () => {
     const { files, lock } = world({}, undefined, new FakeHostMemory(6144));
-    const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, 30_000, () => undefined, { need: SMALL });
+    const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, () => undefined, { need: SMALL });
     const share = { id: 't1', pid: ME, session: 'alpha', purpose: 'heavy: specs', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T12:30:00.000Z', reserveMb: 2048 };
     assert.deepEqual(taking, { kind: 'taken', lock: share, sharing: { freeMb: 6144, others: [], heavy: false } });
     assert.deepEqual([files.get(PATH), files.get(`${SHARED}/t1.json`), await lineOf(files)], [undefined, storedText(share), []]);
@@ -931,7 +931,7 @@ describe('HostLock shares', () => {
 
   it('keeps a lone small step waiting while free memory is under the floor plus its own MB (T2192)', async () => {
     const { files, lock } = world({}, undefined, new FakeHostMemory(6143));
-    const taking = await lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL });
+    const taking = await lock.acquire('alpha', 'heavy: specs', 0, () => undefined, { need: SMALL });
     assert.deepEqual(taking, { kind: 'busy', holder: { kind: 'memory', freeMb: 6143, heldMb: 0, needMb: 6144, floorMb: 4096, reserveMb: 2048, shares: [] } });
     assert.deepEqual([await files.list(SHARED), await lineOf(files)], [[], []]);
   });
@@ -939,7 +939,7 @@ describe('HostLock shares', () => {
   it('lets another small step in while the free memory less the MB held for the others leaves the floor and its own', async () => {
     const [path, text] = shareFile(shareOf());
     const { lock } = world({ [path]: text }, undefined, new FakeHostMemory(8192));
-    const taking = await lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL });
+    const taking = await lock.acquire('alpha', 'heavy: specs', 0, () => undefined, { need: SMALL });
     assert.deepEqual(taking.kind === 'taken' ? taking.sharing : undefined, { freeMb: 8192, others: [shareOf()], heavy: false });
   });
 
@@ -958,7 +958,7 @@ describe('HostLock shares', () => {
       new FakeHostMemory(8191),
     );
     const told: string[] = [];
-    const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { need: SMALL });
+    const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { need: SMALL });
     assert.deepEqual(told, ['1 small step: po (heavy: specs) since 2030-01-08 09:50 UTC; host memory: 8191 MB free, 2048 MB held for it, 6144 MB needed (4096 kept free for the host + 2048 for this step)']);
     assert.deepEqual(clock.sleeps, [UNWATCHED_LOOK_MS, UNWATCHED_LOOK_MS]);
     assert.deepEqual(taking.kind === 'taken' ? taking.sharing : undefined, { freeMb: 8191, others: [], heavy: false });
@@ -967,31 +967,31 @@ describe('HostLock shares', () => {
   it('gives up when memory stays short through its wait, writing no share', async () => {
     const [path, text] = shareFile(shareOf());
     const { files, lock } = world({ [path]: text }, undefined, new FakeHostMemory(100));
-    const taking = await lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL });
+    const taking = await lock.acquire('alpha', 'heavy: specs', 0, () => undefined, { need: SMALL });
     assert.equal(taking.kind === 'busy' ? taking.holder.kind : '', 'memory');
     assert.deepEqual([await files.list(SHARED), await lineOf(files)], [['other.json'], []]);
   });
 
   it('never shares a host whose lock is held, nor ahead of an earlier waiter', async () => {
     const held = world({ [PATH]: heldBy() });
-    const busy = await held.lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL });
+    const busy = await held.lock.acquire('alpha', 'heavy: specs', 0, () => undefined, { need: SMALL });
     const [early, text] = ticket(waiterOf('2030-01-08T09:59:00.000Z'));
     const queued = world({ [early]: text });
-    const behind = await queued.lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL });
+    const behind = await queued.lock.acquire('alpha', 'heavy: specs', 0, () => undefined, { need: SMALL });
     assert.deepEqual([busy.kind === 'busy' ? busy.holder.kind : '', behind.kind === 'busy' ? behind.holder.kind : ''], ['held', 'queued']);
     assert.deepEqual([await held.files.list(SHARED), await queued.files.list(SHARED)], [[], []]);
   });
 
   it('shares a host whose lock is stale, leaving that lock for the next step that takes the lock', async () => {
     const { files, lock } = world({ [PATH]: heldBy({ pid: 7 }) }, undefined, new FakeHostMemory(16_000));
-    const taking = await lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL });
+    const taking = await lock.acquire('alpha', 'heavy: specs', 0, () => undefined, { need: SMALL });
     assert.equal(taking.kind === 'taken' ? taking.sharing?.freeMb : undefined, 16_000);
     assert.equal(files.get(PATH), heldBy({ pid: 7 }));
   });
 
   it('removes a file it cannot read once it has seen it so for 10 seconds, then shares the host', async () => {
     const { clock, files, lock } = world({ [PATH]: '{"tok' }, undefined, new FakeHostMemory(16_000));
-    const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, 30_000, () => undefined, { need: SMALL });
+    const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, () => undefined, { need: SMALL });
     assert.equal(taking.kind === 'taken' ? taking.sharing?.freeMb : undefined, 16_000);
     assert.deepEqual([clock.sleeps.length, files.get(PATH)], [HostLock.UNREADABLE_GRACE_MS / UNWATCHED_LOOK_MS, undefined]);
   });
@@ -1009,7 +1009,7 @@ describe('HostLock shares', () => {
       }
     });
     const told: string[] = [];
-    const taking = await lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, (holder) => told.push(holderText(holder, TimeZone.UTC)));
+    const taking = await lock.acquire('alpha', 'heavy: build', 60 * 60_000, (holder) => told.push(holderText(holder, TimeZone.UTC)));
     assert.deepEqual(told, ['1 small step: po (heavy: specs) since 2030-01-08 09:50 UTC']);
     assert.deepEqual([clock.sleeps, holders], [[UNWATCHED_LOOK_MS, UNWATCHED_LOOK_MS], ['alpha', 'alpha']], 'it holds the lock while it waits');
     const renewed = { id: 't1', pid: ME, session: 'alpha', purpose: 'heavy: build', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T12:30:04.000Z' };
@@ -1024,7 +1024,7 @@ describe('HostLock shares', () => {
       await clock.sleep(ms);
       await files.remove(path);
     });
-    const taking = await lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: build', 60 * 60_000, () => undefined);
     const taken = { id: 't1', pid: ME, session: 'alpha', purpose: 'heavy: build', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T12:30:00.000Z' };
     assert.deepEqual([taking, fileOf(files), files.refused], [{ kind: 'taken', lock: taken }, onDisk(taken), 1]);
   });
@@ -1037,7 +1037,7 @@ describe('HostLock shares', () => {
       await clock.sleep(11 * 60_000);
       await files.remove(path);
     });
-    await assert.rejects(lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, () => undefined), /EPERM/);
+    await assert.rejects(lock.acquire('alpha', 'heavy: build', 60 * 60_000, () => undefined), /EPERM/);
   });
 
   it('throws a renew that fails with an error no reader causes (T6816)', async () => {
@@ -1048,13 +1048,13 @@ describe('HostLock shares', () => {
       await clock.sleep(ms);
       await files.remove(path);
     });
-    await assert.rejects(lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, () => undefined), /ENOSPC/);
+    await assert.rejects(lock.acquire('alpha', 'heavy: build', 60 * 60_000, () => undefined), /ENOSPC/);
   });
 
   it('gives up when the shares outlast its wait, releasing the lock it took', async () => {
     const [path, text] = shareFile(shareOf());
     const { clock, files, lock } = world({ [path]: text });
-    const taking = await lock.acquire('alpha', 'heavy: build', 5_000, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: build', 5_000, () => undefined);
     assert.equal(taking.kind === 'busy' ? taking.holder.kind : '', 'draining');
     assert.deepEqual([clock.sleeps, files.get(PATH), files.get(path), await lineOf(files)], [[2_000, 2_000, 1_000], undefined, text, []]);
   });
@@ -1066,14 +1066,14 @@ describe('HostLock shares', () => {
       await time.sleep(ms);
       stop.abort();
     });
-    await assert.rejects(lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, () => undefined, undefined, stop.signal), (error) => error === stop.signal.reason);
+    await assert.rejects(lock.acquire('alpha', 'heavy: build', 60 * 60_000, () => undefined, undefined, stop.signal), (error) => error === stop.signal.reason);
     assert.deepEqual([clock.sleeps, files.get(PATH), files.get(path), await lineOf(files)], [[UNWATCHED_LOOK_MS], undefined, text, []]);
   });
 
   it('never holds its lock past the lock expiry while it waits for the shares', async () => {
     const [path, text] = shareFile(shareOf({ expiresAt: '2030-01-09T10:00:00.000Z' }));
     const { clock, files, lock } = world({ [path]: text });
-    const taking = await lock.acquire('alpha', 'heavy: build', 4 * TTL_MS, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: build', 4 * TTL_MS, () => undefined);
     assert.equal(taking.kind === 'busy' ? taking.holder.kind : '', 'draining');
     assert.deepEqual([clock.sleeps.reduce((total, ms) => total + ms, 0), files.get(PATH)], [TTL_MS, undefined]);
   });
@@ -1084,7 +1084,7 @@ describe('HostLock shares', () => {
     const { clock, files, lock } = world(
       Object.fromEntries([gone, late, [`${SHARED}/damaged.json`, '{"tok'], [`${SHARED}/fresh.json.9001.1.tmp`, '{"tok']]),
     );
-    assert.equal((await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined)).kind, 'taken');
+    assert.equal((await lock.acquire('alpha', 'heavy: build', 0, () => undefined)).kind, 'taken');
     assert.deepEqual([clock.sleeps, await files.list(SHARED)], [[], ['fresh.json.9001.1.tmp']]);
   });
 
@@ -1123,8 +1123,8 @@ describe('HostLock shares', () => {
     const web = shareOf({ id: 's1', session: 'web', acquiredAt: '2030-01-08T09:55:00.000Z' });
     const initial = Object.fromEntries([[PATH, storedText(info)], shareFile(web), shareFile(shareOf({ id: 'gone', pid: 7 }))]);
     const told: string[] = [];
-    const step = await world(initial).lock.acquire('alpha', 'heavy: build', 0, 30_000, (holder) => told.push(holderText(holder, TimeZone.UTC)));
-    const smallStep = await world(initial).lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL });
+    const step = await world(initial).lock.acquire('alpha', 'heavy: build', 0, (holder) => told.push(holderText(holder, TimeZone.UTC)));
+    const smallStep = await world(initial).lock.acquire('alpha', 'heavy: specs', 0, () => undefined, { need: SMALL });
     const busy = { kind: 'busy', holder: { kind: 'held', info, waitsFor: [web] } };
     assert.deepEqual([step, smallStep], [busy, busy], 'a stale share is no step it waits for');
     assert.deepEqual(told, ['po (heavy: build) since 2030-01-08 09:50 UTC, waiting for 1 small step: web (heavy: specs) since 2030-01-08 09:55 UTC']);
@@ -1134,7 +1134,7 @@ describe('HostLock shares', () => {
     const older: HostLockInfo = { id: 'other', pid: OTHER, session: 'po', purpose: 'heavy: build', acquiredAt: '2030-01-08T09:50:00.000Z', expiresAt: '2030-01-08T12:20:00.000Z' };
     const kitless = world(Object.fromEntries([[PATH, storedText(older)], shareFile(shareOf({ id: 's1' }))]));
     const alone = world({ [PATH]: heldBy() });
-    const takings = [await kitless.lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined), await alone.lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined)];
+    const takings = [await kitless.lock.acquire('alpha', 'heavy: build', 0, () => undefined), await alone.lock.acquire('alpha', 'heavy: build', 0, () => undefined)];
     assert.deepEqual(
       takings.map((taking) => (taking.kind === 'busy' && taking.holder.kind === 'held' ? Object.keys(taking.holder) : [])),
       [
@@ -1153,13 +1153,13 @@ describe('HostLock memory gate (T2192)', () => {
       (time, store) => async (ms) => {
         await time.sleep(ms);
         if (later.length === 0) {
-          later.push(await lockOver(store, time, OTHER).acquire('bravo', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL }));
+          later.push(await lockOver(store, time, OTHER).acquire('bravo', 'heavy: specs', 0, () => undefined, { need: SMALL }));
         }
       },
       new FakeHostMemory(9000).readsFree(5000),
     );
     const told: string[] = [];
-    const taking = await lock.acquire('alpha', 'heavy: build', 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)));
+    const taking = await lock.acquire('alpha', 'heavy: build', 60_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)));
     assert.deepEqual(told, ['host memory: 5000 MB free, 8192 MB needed (4096 kept free for the host + 4096 for this step)']);
     const laterKinds = later.map((step) => (step.kind === 'busy' ? step.holder.kind : step.kind));
     assert.deepEqual([passedOn(clock), taking.kind, laterKinds], [READING_EVERY_MS, 'taken', ['queued']], 'the next reading of the host lets it in');
@@ -1169,7 +1169,7 @@ describe('HostLock memory gate (T2192)', () => {
   it('holds the MB a step asks for, more than the heavy reserve, and takes no lock while it is short', async () => {
     const { files, lock } = world({}, undefined, new FakeHostMemory(10_000));
     const need: StepNeed = { shares: false, reserveMb: 6000 };
-    const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, { need });
+    const taking = await lock.acquire('alpha', 'heavy: build', 0, () => undefined, { need });
     assert.deepEqual(taking, { kind: 'busy', holder: { kind: 'memory', freeMb: 10_000, heldMb: 0, needMb: 10_096, floorMb: 4096, reserveMb: 6000, shares: [] } });
     assert.equal(files.get(PATH), undefined);
   });
@@ -1177,14 +1177,14 @@ describe('HostLock memory gate (T2192)', () => {
   it('counts the MB held for the small steps sharing the host as taken when a step would take the lock', async () => {
     const [path, text] = shareFile(shareOf());
     const { files, lock } = world({ [path]: text }, undefined, new FakeHostMemory(10_000));
-    const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: build', 0, () => undefined);
     assert.deepEqual(taking, { kind: 'busy', holder: { kind: 'memory', freeMb: 10_000, heldMb: 2048, needMb: 8192, floorMb: 4096, reserveMb: 4096, shares: [shareOf()] } });
     assert.deepEqual([files.get(PATH), files.get(path)], [undefined, text]);
   });
 
   it('waits while the commit charge with the step counted would pass its limit, though free memory has room', async () => {
     const { files, lock } = world({}, undefined, new FakeHostMemory(16_000).lists([], { usedMb: 28_000, limitMb: 32_000 }));
-    const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: build', 0, () => undefined);
     assert.deepEqual(taking, { kind: 'busy', holder: { kind: 'commit', usedMb: 28_000, limitMb: 32_000, maxPct: 92, reserveMb: 4096, shares: [] } });
     assert.equal(files.get(PATH), undefined);
   });
@@ -1193,7 +1193,7 @@ describe('HostLock memory gate (T2192)', () => {
     const kinds: string[] = [];
     for (const initial of [{ [PATH]: heldBy() }, { [PATH]: '{"tok' }]) {
       for (const ask of [{}, { need: SMALL }]) {
-        const taking = await world(initial, undefined, new FakeHostMemory(100)).lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, ask);
+        const taking = await world(initial, undefined, new FakeHostMemory(100)).lock.acquire('alpha', 'heavy: build', 0, () => undefined, ask);
         kinds.push(taking.kind === 'busy' ? taking.holder.kind : taking.kind);
       }
     }
@@ -1212,13 +1212,13 @@ describe('HostLock ids, stored under id and read under token too (T1544, T1561)'
 
     const [path, text] = shareFile(shareOf(), newer);
     const shared = world({ [path]: text });
-    const build = await shared.lock.acquire('alpha', 'heavy: build', 5_000, 30_000, () => undefined);
+    const build = await shared.lock.acquire('alpha', 'heavy: build', 5_000, () => undefined);
     assert.deepEqual([build.kind === 'busy' ? build.holder.kind : '', shared.files.get(path), await shared.lock.heldWith('other')], ['draining', text, shareOf()]);
 
     const waiter = waiterOf('2030-01-08T09:59:00.000Z');
     const [early, ticketText] = ticket(waiter, newer);
     const queued = world({ [early]: ticketText });
-    const behind = await queued.lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined);
+    const behind = await queued.lock.acquire('alpha', 'heavy: test', 0, () => undefined);
     assert.deepEqual([behind.kind === 'busy' && behind.holder.kind === 'queued' ? behind.holder.first : undefined, queued.files.get(early)], [waiter, ticketText]);
   });
 
@@ -1231,9 +1231,9 @@ describe('HostLock ids, stored under id and read under token too (T1544, T1561)'
       await time.sleep(ms);
       await store.remove(PATH);
     });
-    assert.equal((await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined)).kind, 'taken');
+    assert.equal((await lock.acquire('alpha', 'heavy: test', 60_000, () => undefined)).kind, 'taken');
     const sharing = world();
-    assert.equal((await sharing.lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL })).kind, 'taken');
+    assert.equal((await sharing.lock.acquire('alpha', 'heavy: specs', 0, () => undefined, { need: SMALL })).kind, 'taken');
     const texts = [tickets[0], files.get(PATH), sharing.files.get(`${SHARED}/t1.json`)].map((text) => text ?? '{}');
     assert.deepEqual(
       texts.map((text) => Object.keys(JSON.parse(text))).map((keys) => [keys[0], keys.includes('token')]),
@@ -1297,7 +1297,7 @@ describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
       await time.sleep(ms);
     });
     const told: string[] = [];
-    await lock.acquire('alpha', 'heavy: test', 4_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, JERUSALEM)));
+    await lock.acquire('alpha', 'heavy: test', 4_000, (holder, ahead) => told.push(waitText(holder, ahead, JERUSALEM)));
     assert.deepEqual(seen, [HELD_BY_PO, HELD_BY_PO]);
     assert.deepEqual(told, ['po (heavy: build) since 2030-01-08 11:50 IST']);
   });
@@ -1322,7 +1322,7 @@ describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
       },
       memory,
     );
-    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, () => undefined);
     assert.equal(taking.kind, 'taken');
     assert.deepEqual(changesOf(seen), [
       HELD_BY_PO,
@@ -1340,7 +1340,7 @@ describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
       }
       await clock.sleep(ms);
     };
-    const taking = await lockOver(files, clock, ME, sleep).acquire('alpha', 'heavy: test', 10_000, 30_000, () => undefined);
+    const taking = await lockOver(files, clock, ME, sleep).acquire('alpha', 'heavy: test', 10_000, () => undefined);
     assert.deepEqual([taking.kind, clock.sleeps.length, texts.size], ['busy', 5, 1], 'one text through its five looks');
     assert.deepEqual(files.ticketWrites(), [2], 'written as it joined the line, then once with its first report');
   });
@@ -1358,7 +1358,7 @@ describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
         await files.remove(early);
       }
     };
-    const taking = await lockOver(files, clock, ME, sleep).acquire('alpha', 'heavy: test', 30_000, 30_000, () => undefined);
+    const taking = await lockOver(files, clock, ME, sleep).acquire('alpha', 'heavy: test', () => undefined);
     assert.equal(taking.kind, 'busy');
     assert.deepEqual(changesOf(seen), [
       { expiresAt: '2030-01-08T10:00:40.000Z', waitingOn: { reason: 'line', text: 'the line', since: '2030-01-08T10:00:00.000Z' } },
@@ -1379,7 +1379,7 @@ describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
         await store.write(earlier, earlierText);
       }
     });
-    await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined);
+    await lock.acquire('alpha', 'heavy: test', 60_000, () => undefined);
     const waitingOn = HELD_BY_PO;
     assert.deepEqual(changesOf(seen), [
       { expiresAt: '2030-01-08T10:01:10.000Z', waitingOn },
@@ -1394,7 +1394,7 @@ describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
     const text = JSON.stringify({ ...onDisk(later), waitingOn: { reason: 'disk', text: 'host disk busy', since: '2030-01-08T09:59:00.000Z' } });
     const { files, lock } = world(Object.fromEntries([ticket(known), [path, text]]));
     const told: number[] = [];
-    const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, (_holder, ahead) => told.push(ahead));
+    const taking = await lock.acquire('alpha', 'heavy: test', 0, (_holder, ahead) => told.push(ahead));
     assert.deepEqual([taking.kind, told], ['busy', [2]], 'a step behind it still counts it ahead');
     assert.deepEqual(await lock.line(), [known, later]);
     assert.equal(files.get(path), text, 'its ticket is left as it was');
@@ -1406,7 +1406,7 @@ describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
     const files = new Interleaved({ [PATH]: heldBy() }, 'read', (path) => path === PATH, async (store) => {
       done = await lockOver(store, clock, 77).withdraw('alpha', () => true);
     });
-    const taking = await lockOver(files, clock).acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined);
+    const taking = await lockOver(files, clock).acquire('alpha', 'heavy: test', 60_000, () => undefined);
     assert.deepEqual([taking, done.map((withdrawal) => withdrawal.kind), clock.sleeps, await lineOf(files)], [{ kind: 'withdrawn' }, ['withdrawn'], [], []]);
   });
 
@@ -1422,7 +1422,7 @@ describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
         await store.remove(path);
       }
     });
-    const taking = await lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: build', 60 * 60_000, () => undefined);
     const draining: WaitingOn = { reason: 'draining', text: 'the steps sharing the host', since: '2030-01-08T10:00:00.000Z' };
     assert.deepEqual([taking.kind, seen], ['taken', [draining, draining]]);
   });
@@ -1452,7 +1452,7 @@ describe("HostLock tickets and shares: what the step asks (T2210)", () => {
         },
         memory,
       );
-      const taking = await lock.acquire('alpha', 'heavy: test', 2_000, 30_000, () => undefined, { ...(need === undefined ? {} : { need }), request: REQUEST });
+      const taking = await lock.acquire('alpha', 'heavy: test', 2_000, () => undefined, { ...(need === undefined ? {} : { need }), request: REQUEST });
       assert.deepEqual([taking.kind, seen], ['busy', [{ ...REQUEST, ...held }]]);
     });
   }
@@ -1463,20 +1463,20 @@ describe("HostLock tickets and shares: what the step asks (T2210)", () => {
       seen.push(await requestOf(store, time));
       await time.sleep(ms);
     });
-    await lock.acquire('alpha', 'heavy: test', 2_000, 30_000, () => undefined, { need: SMALL });
+    await lock.acquire('alpha', 'heavy: test', 2_000, () => undefined, { need: SMALL });
     assert.deepEqual(seen, [undefined]);
   });
 
   it("copies its ticket's request onto the share it takes, beside the reserveMb an older kit reads", async () => {
     const { files, lock } = world({}, undefined, new FakeHostMemory(6144));
-    const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, 30_000, () => undefined, { need: SMALL, request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, () => undefined, { need: SMALL, request: REQUEST });
     const share = shareOf({ id: 't1', pid: ME, session: 'alpha', acquiredAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T12:30:00.000Z', request: { ...REQUEST, needMb: 2048, heavy: false, exclusive: false } });
     assert.deepEqual([taking.kind === 'taken' ? taking.lock : undefined, files.get(`${SHARED}/t1.json`), await lock.shares()], [share, storedText(share), [share]]);
   });
 
   it('carries the minutes its step may run onto its share, for a reader to show when it is killed (T3364)', async () => {
     const { files, lock } = world({}, undefined, new FakeHostMemory(6144));
-    const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, 30_000, () => undefined, { need: SMALL, request: REQUEST, maxRunMinutes: 45 });
+    const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, () => undefined, { need: SMALL, request: REQUEST, maxRunMinutes: 45 });
     const share = shareOf({ id: 't1', pid: ME, session: 'alpha', acquiredAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T12:30:00.000Z', request: { ...REQUEST, needMb: 2048, heavy: false, exclusive: false, maxRunMinutes: 45 } });
     assert.deepEqual([taking.kind === 'taken' ? taking.lock : undefined, await lock.shares()], [share, [share]]);
     await files.write(`${SHARED}/t9.json`, storedText({ ...share, id: 't9', request: { ...REQUEST, needMb: 2048, heavy: false, exclusive: false, maxRunMinutes: 1.5 } }));
@@ -1485,7 +1485,7 @@ describe("HostLock tickets and shares: what the step asks (T2210)", () => {
 
   it('carries the detached run its step runs in onto its share, a request naming an unreadable run left out (T3364)', async () => {
     const { files, lock } = world({}, undefined, new FakeHostMemory(6144));
-    const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, 30_000, () => undefined, { need: SMALL, request: REQUEST, run: 'run-1' });
+    const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, () => undefined, { need: SMALL, request: REQUEST, run: 'run-1' });
     const share = shareOf({ id: 't1', pid: ME, session: 'alpha', acquiredAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T12:30:00.000Z', request: { ...REQUEST, needMb: 2048, heavy: false, exclusive: false, run: 'run-1' } });
     assert.deepEqual([taking.kind === 'taken' ? taking.lock : undefined, await lock.shares()], [share, [share]]);
     await files.write(`${SHARED}/t9.json`, storedText({ ...share, id: 't9', request: { ...REQUEST, needMb: 2048, heavy: false, exclusive: false, run: 7 } }));
@@ -1499,7 +1499,7 @@ describe("HostLock tickets and shares: what the step asks (T2210)", () => {
     const text = JSON.stringify({ ...onDisk(later), request: { ...REQUEST, kind: 'vm', needMb: 4096, heavy: true, exclusive: true } });
     const { files, lock } = world(Object.fromEntries([ticket(older), [path, text]]));
     const told: number[] = [];
-    const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, (_holder, ahead) => told.push(ahead), { request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: test', 0, (_holder, ahead) => told.push(ahead), { request: REQUEST });
     assert.deepEqual([taking.kind, told], ['busy', [2]], 'a step behind them still counts both ahead');
     assert.deepEqual(await lock.line(), [older, later]);
     assert.equal(files.get(path), text, 'its ticket is left as it was');
@@ -1511,7 +1511,7 @@ describe("HostLock tickets and shares: what the step asks (T2210)", () => {
     const [path] = shareFile(later);
     const text = JSON.stringify({ ...onDisk(later), request: { ...REQUEST, classPct: 'x', needMb: 2048, heavy: false, exclusive: false } });
     const { files, lock } = world(Object.fromEntries([shareFile(older), [path, text]]), undefined, new FakeHostMemory(10_240));
-    const taking = await lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL, request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: specs', 0, () => undefined, { need: SMALL, request: REQUEST });
     assert.deepEqual(taking.kind === 'taken' ? taking.sharing : undefined, { freeMb: 10_240, others: [older, later], heavy: false }, 'the floor, both shares and its own MB fit');
     assert.equal(files.get(path), text, 'its share is left as it was');
   });
@@ -1536,7 +1536,7 @@ describe('HostLock admission (T2210)', () => {
   it("takes a free lock before an earlier waiter of a later priority, leaving that ticket and no admit file", async () => {
     const [early, text] = bravoAt(3);
     const { files, lock } = world({ [early]: text }, undefined, undefined, PIPELINE);
-    const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: test', 0, () => undefined, { request: REQUEST });
     assert.equal(taking.kind, 'taken');
     assert.deepEqual([files.get(early), files.get(ADMIT)], [text, undefined]);
   });
@@ -1546,7 +1546,7 @@ describe('HostLock admission (T2210)', () => {
     const results: string[] = [];
     for (const priority of [1, 3]) {
       const { lock } = world(Object.fromEntries([ticket(older)]), undefined, undefined, PIPELINE);
-      const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: { ...REQUEST, priority } });
+      const taking = await lock.acquire('alpha', 'heavy: test', 0, () => undefined, { request: { ...REQUEST, priority } });
       results.push(taking.kind === 'busy' && taking.holder.kind === 'queued' ? `queued behind ${taking.holder.first.id}` : taking.kind);
     }
     assert.deepEqual(results, ['taken', 'queued behind older']);
@@ -1559,7 +1559,7 @@ describe('HostLock admission (T2210)', () => {
     it(`keeps arrival order with ${label}: an earlier waiter of a later priority stays ahead`, async () => {
       const [early] = bravoAt(3);
       const { files, lock } = world(Object.fromEntries([bravoAt(3)]), undefined, undefined, admission);
-      const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: REQUEST });
+      const taking = await lock.acquire('alpha', 'heavy: test', 0, () => undefined, { request: REQUEST });
       assert.equal(taking.kind === 'busy' && taking.holder.kind === 'queued' ? taking.holder.first.id : taking.kind, 'bravo');
       assert.deepEqual([files.get(PATH), files.get(ADMIT), await lineOf(files)], [undefined, undefined, [early.slice(QUEUE.length + 1)]]);
     });
@@ -1571,7 +1571,7 @@ describe('HostLock admission (T2210)', () => {
     const results: unknown[] = [];
     for (const admission of [{ ...PIPELINE, maxHeavyParallel: 3 }, { ...PIPELINE, mode: 'serial' } as const]) {
       const { lock } = world(initial, undefined, undefined, admission);
-      const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, { request: { ...REQUEST, priority: 3 } });
+      const taking = await lock.acquire('alpha', 'heavy: build', 0, () => undefined, { request: { ...REQUEST, priority: 3 } });
       results.push(taking.kind === 'busy' ? taking.holder.kind : taking.kind === 'taken' ? taking.sharing : taking.kind);
     }
     assert.deepEqual(results, [{ others: running, heavy: true }, 'queued']);
@@ -1588,7 +1588,7 @@ describe('HostLock admission (T2210)', () => {
      */
     const smallStep = async (initial: Readonly<Record<string, string>>, admission: AdmissionRules, need?: StepNeed): Promise<string> => {
       const { lock } = world(initial, undefined, new FakeHostMemory(10_240), admission);
-      const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, { ...(need === undefined ? {} : { need }), request: { ...REQUEST, priority: 3 } });
+      const taking = await lock.acquire('alpha', 'heavy: build', 0, () => undefined, { ...(need === undefined ? {} : { need }), request: { ...REQUEST, priority: 3 } });
       return taking.kind === 'busy' ? (taking.holder.kind === 'queued' ? `queued behind ${taking.holder.first.id}` : taking.holder.kind) : taking.kind;
     };
 
@@ -1625,7 +1625,7 @@ describe('HostLock admission (T2210)', () => {
     const { lock } = world(Object.fromEntries([shareFile(shareOf({ id: 'c1', session: 'charlie' })), bravo, delta]), undefined, undefined, PIPELINE);
     const told: string[] = [];
     const ask = { request: { ...REQUEST, priority: 3 }, arrivedAt: Date.parse('2030-01-08T09:58:00.000Z') };
-    await lock.acquire('alpha', 'heavy: build', 0, 30_000, (holder, ahead, arrivedAfter) => told.push(waitText(holder, ahead, TimeZone.UTC, arrivedAfter)), ask);
+    await lock.acquire('alpha', 'heavy: build', 0, (holder, ahead, arrivedAfter) => told.push(waitText(holder, ahead, TimeZone.UTC, arrivedAfter)), ask);
     assert.deepEqual(told, ['bravo (heavy: lint), next in line, waiting on host memory since 2030-01-08 09:40 UTC; 2 ahead in line (1 arrived after this step)']);
   });
 
@@ -1638,7 +1638,7 @@ describe('HostLock admission (T2210)', () => {
     const told: string[] = [];
     for (const initial of [Object.fromEntries(shares.map((share) => shareFile(share))), Object.fromEntries([[PATH, heldBy({ session: 'alpha' })], shareFile(first)])]) {
       const { files, lock } = world(initial, undefined, new FakeHostMemory(16_000), PIPELINE);
-      const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, (wait, ahead) => told.push(waitText(wait, ahead, TimeZone.UTC)), { request: REQUEST });
+      const taking = await lock.acquire('alpha', 'heavy: build', 0, (wait, ahead) => told.push(waitText(wait, ahead, TimeZone.UTC)), { request: REQUEST });
       results.push(taking, (await files.list(SHARED)).length, await lineOf(files));
     }
     assert.deepEqual(results, [
@@ -1666,7 +1666,7 @@ describe('HostLock admission (T2210)', () => {
       new FakeHostMemory(16_000),
       PIPELINE,
     );
-    await lock.acquire('alpha', 'heavy: build', 2_000, 30_000, () => undefined, { request: REQUEST });
+    await lock.acquire('alpha', 'heavy: build', 2_000, () => undefined, { request: REQUEST });
     assert.deepEqual(seen, [
       {
         reason: 'session',
@@ -1679,21 +1679,21 @@ describe('HostLock admission (T2210)', () => {
   it('sets no cap at perSessionRunning 0: a session sharing the host twice shares it a third time', async () => {
     const shares = sharesOf('alpha');
     const { lock } = world(Object.fromEntries(shares.map((share) => shareFile(share))), undefined, undefined, { ...PIPELINE, perSessionRunning: 0, maxHeavyParallel: 3 });
-    const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, { request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: build', 0, () => undefined, { request: REQUEST });
     assert.deepEqual(taking.kind === 'taken' ? taking.sharing : undefined, { others: shares, heavy: true });
   });
 
   it("waits while another live step's claim holds the admit file, taking nothing and leaving the claim", async () => {
     const claim = JSON.stringify({ ticket: 'bravo', pid: OTHER, expiresAt: '2030-01-08T10:00:20.000Z' });
     const { files, lock } = world({ [ADMIT]: claim }, undefined, undefined, PIPELINE);
-    const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: test', 0, () => undefined, { request: REQUEST });
     assert.deepEqual([taking, files.get(PATH), files.get(ADMIT)], [{ kind: 'busy', holder: { kind: 'admitting' } }, undefined, claim]);
   });
 
   it('takes its turn once a live claim on the admit file runs out, looking every 2 s meanwhile', async () => {
     const claim = JSON.stringify({ ticket: 'bravo', pid: OTHER, expiresAt: '2030-01-08T10:00:30.000Z' });
     const { clock, files, lock } = world({ [ADMIT]: claim }, undefined, undefined, PIPELINE);
-    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined, { request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, () => undefined, { request: REQUEST });
     assert.deepEqual([taking.kind, files.get(ADMIT)], ['taken', undefined]);
     assert.deepEqual(clock.sleeps, Array.from({ length: 15 }, () => UNWATCHED_LOOK_MS));
   });
@@ -1705,7 +1705,7 @@ describe('HostLock admission (T2210)', () => {
   ] as const) {
     it(`removes a claim on the admit file ${label} and takes its turn at once`, async () => {
       const { clock, files, lock } = world({ [ADMIT]: claim }, undefined, undefined, PIPELINE);
-      const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: REQUEST });
+      const taking = await lock.acquire('alpha', 'heavy: test', 0, () => undefined, { request: REQUEST });
       assert.deepEqual([taking.kind, files.get(ADMIT), clock.sleeps], ['taken', undefined, []]);
     });
   }
@@ -1719,7 +1719,7 @@ describe('HostLock admission (T2210)', () => {
       await store.write(path, text);
     });
     const clock = new FakeClock('2030-01-08T10:00:00Z');
-    const taking = await lockOver(files, clock, ME, clock.sleep, PIPELINE).acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: REQUEST });
+    const taking = await lockOver(files, clock, ME, clock.sleep, PIPELINE).acquire('alpha', 'heavy: test', 0, () => undefined, { request: REQUEST });
     assert.deepEqual(claims, [{ ticket: 't1', pid: ME, expiresAt: '2030-01-08T10:00:30.000Z' }]);
     assert.deepEqual([taking, files.get(PATH), files.get(ADMIT), await lineOf(files)], [{ kind: 'busy', holder: { kind: 'queued', first: urgent } }, undefined, undefined, [path.slice(QUEUE.length + 1)]]);
   });
@@ -1840,7 +1840,7 @@ describe('HostLock class turns (T2210)', () => {
     const presets: Readonly<Record<string, string>>[] = [{}, Object.fromEntries([turnsFile({ Maintenance: 100, Roadmap: 10 })])];
     for (const preset of presets) {
       const { lock } = world({ ...Object.fromEntries([bravoAt(1)]), ...preset }, undefined, undefined, PIPELINE);
-      const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: { ...roadmap, priority: 3 } });
+      const taking = await lock.acquire('alpha', 'heavy: test', 0, () => undefined, { request: { ...roadmap, priority: 3 } });
       results.push(taking.kind === 'busy' && taking.holder.kind === 'queued' ? `queued behind ${taking.holder.first.id}` : taking.kind);
     }
     assert.deepEqual(results, ['queued behind bravo', 'taken'], "with no turns, priority decides; with turns, it is Roadmap's turn");
@@ -1864,7 +1864,7 @@ describe('HostLock class turns (T2210)', () => {
   ] as const) {
     it(`charges the class of a step it admits ${label}, the charge kept open under its ticket's id`, async () => {
       const { files, lock } = world({}, undefined, undefined, PIPELINE);
-      const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { ...(need === undefined ? {} : { need }), request: REQUEST });
+      const taking = await lock.acquire('alpha', 'heavy: test', 0, () => undefined, { ...(need === undefined ? {} : { need }), request: REQUEST });
       assert.equal(taking.kind, 'taken');
       assert.deepEqual(turnsIn(files), { v: 1, floor: 0, classes: { Maintenance: turn }, open: [{ ...maintenance('t1'), minutes }] }, `${minutes} minutes at 25% is ${turn}`);
     });
@@ -1883,12 +1883,12 @@ describe('HostLock class turns (T2210)', () => {
       const clock = new FakeClock('2030-01-08T10:00:00Z');
       const lock = lockOver(files, clock, ME, clock.sleep, PIPELINE);
       const ask = { ...(need === undefined ? {} : { need }), exclusive, request: REQUEST };
-      const first = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, ask);
+      const first = await lock.acquire('alpha', 'heavy: test', 0, () => undefined, ask);
       assert.ok(first.kind === 'taken');
       clock.advance(30 * 60_000);
       assert.equal(await lock.release(first.lock), true);
       assert.deepEqual(marks, ['{"endedAt":"2030-01-08T10:30:00.000Z"}'], 'the mark is there once it is gone');
-      const second = await lock.acquire('alpha', 'heavy: lint', 0, 30_000, () => undefined, ask);
+      const second = await lock.acquire('alpha', 'heavy: lint', 0, () => undefined, ask);
       assert.equal(second.kind, 'taken');
       // 30 minutes run where 5 were charged at 25%: 20 + 100; then the second step's 5 minutes: 140.
       assert.deepEqual(turnsIn(files), { v: 1, floor: 120, classes: { Maintenance: 140 }, open: [maintenance('t2', '2030-01-08T10:30:00.000Z')] });
@@ -1899,9 +1899,9 @@ describe('HostLock class turns (T2210)', () => {
   it("closes the charge of a step that died before marking its end, its estimate standing, and keeps a running step's charge open", async () => {
     const preset = turnsFile({ Maintenance: 20 }, [maintenance('gone', '2030-01-08T09:00:00.000Z')]);
     const dead = world(Object.fromEntries([preset]), undefined, undefined, PIPELINE);
-    const taken = await dead.lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: REQUEST });
+    const taken = await dead.lock.acquire('alpha', 'heavy: test', 0, () => undefined, { request: REQUEST });
     const live = world(Object.fromEntries([preset, [PATH, heldBy({ id: 'gone' })]]), undefined, undefined, PIPELINE);
-    const busy = await live.lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: REQUEST });
+    const busy = await live.lock.acquire('alpha', 'heavy: test', 0, () => undefined, { request: REQUEST });
     assert.deepEqual([taken.kind, turnsIn(dead.files)], ['taken', { v: 1, floor: 20, classes: { Maintenance: 40 }, open: [maintenance('t1')] }]);
     assert.deepEqual([busy.kind, live.files.get(TURNS)], ['busy', preset[1]], 'the running step keeps its charge, and the file stays as it was');
   });
@@ -1911,14 +1911,14 @@ describe('HostLock class turns (T2210)', () => {
     const waiting = ticket(waiterOf('2030-01-08T09:59:00.000Z', { request: { ...roadmap, needMb: 0, heavy: true, exclusive: false } }));
     const initial = Object.fromEntries([turnsFile({ Maintenance: 10, Roadmap: 50, Idle: 0, Busy: 0 }, [running]), shareFile(shareOf()), waiting]);
     const { files, lock } = world(initial, undefined, new FakeHostMemory(16_000), PIPELINE);
-    const taking = await lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL, request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: specs', 0, () => undefined, { need: SMALL, request: REQUEST });
     assert.equal(taking.kind, 'taken', "Maintenance's 10 is under the waiting Roadmap's 50");
     assert.deepEqual(turnsIn(files), { v: 1, floor: 10, classes: { Maintenance: 30, Roadmap: 50, Idle: 10, Busy: 0 }, open: [running, maintenance('t1')] });
   });
 
   it('reads a damaged turns file as no turns, so priority orders the line, and writes the file whole at the admission', async () => {
     const { files, lock } = world(Object.fromEntries([bravoAt(3), [TURNS, '{"floor":']]), undefined, undefined, PIPELINE);
-    const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: roadmap });
+    const taking = await lock.acquire('alpha', 'heavy: test', 0, () => undefined, { request: roadmap });
     assert.equal(taking.kind, 'taken', 'its p1 passes the p3 waiter');
     assert.deepEqual(turnsIn(files), { v: 1, floor: 0, classes: { Roadmap: 10 }, open: [{ ticket: 't1', class: 'Roadmap', pct: 50, at: '2030-01-08T10:00:00.000Z', minutes: 5 }] });
   });
@@ -1928,7 +1928,7 @@ describe('HostLock class turns (T2210)', () => {
     const newer = '{"v":2,"floor":0,"classes":{"Maintenance":0,"Roadmap":100},"open":[],"weights":{}}';
     const mark = `${ENDED}/gone.json`;
     const { files, lock } = world(Object.fromEntries([bravoAt(3), [TURNS, newer], [mark, '{"endedAt":"2030-01-08T09:30:00.000Z"}']]), undefined, undefined, PIPELINE);
-    const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: roadmap });
+    const taking = await lock.acquire('alpha', 'heavy: test', 0, () => undefined, { request: roadmap });
     assert.ok(taking.kind === 'taken', 'its p1 passes the p3 waiter');
     assert.equal(await lock.release(taking.lock), true);
     assert.deepEqual([files.get(TURNS), await files.list(ENDED)], [newer, ['gone.json']]);
@@ -1939,7 +1939,7 @@ describe('HostLock class turns (T2210)', () => {
     const results: string[] = [];
     for (const classes of [{ Improvements: 100, Maintenance: 10 }, { Improvements: 10, Maintenance: 100 }]) {
       const { lock } = world(Object.fromEntries([ticket(older), turnsFile(classes)]), undefined, undefined, PIPELINE);
-      const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: { ...REQUEST, priority: 3 } });
+      const taking = await lock.acquire('alpha', 'heavy: test', 0, () => undefined, { request: { ...REQUEST, priority: 3 } });
       results.push(taking.kind === 'busy' && taking.holder.kind === 'queued' ? `queued behind ${taking.holder.first.id}` : taking.kind);
     }
     assert.deepEqual(results, ['taken', 'queued behind older']);
@@ -1951,7 +1951,7 @@ describe('HostLock class turns (T2210)', () => {
   ] as const) {
     it(`writes no turns file and marks no end for ${label}`, async () => {
       const { files, lock } = world({}, undefined, undefined, admission);
-      const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, ask);
+      const taking = await lock.acquire('alpha', 'heavy: test', 0, () => undefined, ask);
       assert.ok(taking.kind === 'taken');
       assert.equal(await lock.release(taking.lock), true);
       assert.deepEqual([files.get(TURNS), await files.list(ENDED)], [undefined, []]);
@@ -1971,7 +1971,7 @@ describe('HostLock heavy shares (T2210)', () => {
   it('lets a second heavy step share the host in pipeline mode, writing its share marked heavy and leaving the lock file free', async () => {
     const running = heavyOf();
     const { files, lock } = world(Object.fromEntries([shareFile(running)]), undefined, new FakeHostMemory(16_000), PIPELINE);
-    const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, { request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: build', 0, () => undefined, { request: REQUEST });
     const request = { ...REQUEST, needMb: 4096, heavy: true, exclusive: false };
     const share = heavyOf({ id: 't1', pid: ME, session: 'alpha', acquiredAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T12:30:00.000Z', request });
     assert.deepEqual(taking, { kind: 'taken', lock: share, sharing: { freeMb: 16_000, others: [running], heavy: true } });
@@ -1992,7 +1992,7 @@ describe('HostLock heavy shares (T2210)', () => {
       PIPELINE,
     );
     const told: string[] = [];
-    const taking = await lock.acquire('alpha', 'heavy: build', 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: build', 60_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { request: REQUEST });
     assert.deepEqual(told, ['2 heavy steps running, the cap 2: po (heavy: build) since 2030-01-08 09:50 UTC, web (heavy: build) since 2030-01-08 09:55 UTC']);
     assert.deepEqual(seen, [{ reason: 'heavyCap', text: 'the heavy cap of 2', since: '2030-01-08T10:00:00.000Z' }]);
     assert.deepEqual([clock.sleeps, taking.kind === 'taken' ? taking.sharing : undefined], [[UNWATCHED_LOOK_MS], { others: [WEB_HEAVY], heavy: true }]);
@@ -2001,7 +2001,7 @@ describe('HostLock heavy shares (T2210)', () => {
   it('keeps a second heavy step waiting at maxHeavyParallel 1, refusing it when its wait runs out, and writes no share', async () => {
     const running = heavyOf();
     const { files, lock } = world(Object.fromEntries([shareFile(running)]), undefined, undefined, { ...PIPELINE, maxHeavyParallel: 1 });
-    const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, { request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: build', 0, () => undefined, { request: REQUEST });
     assert.deepEqual([taking, await files.list(SHARED)], [{ kind: 'busy', holder: { kind: 'heavyCap', cap: 1, running: [running] } }, ['other.json']]);
     assert.equal(taking.kind === 'busy' ? busyText(taking.holder, TimeZone.UTC) : '', 'heavy cap still reached: 1 heavy step running, the cap 1: po (heavy: build) since 2030-01-08 09:50 UTC');
   });
@@ -2015,7 +2015,7 @@ describe('HostLock heavy shares (T2210)', () => {
       await time.sleep(ms);
     };
     const { lock } = world(Object.fromEntries([shareFile(running)]), raise, undefined, admission);
-    const taking = await lock.acquire('alpha', 'heavy: build', 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: build', 60_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { request: REQUEST });
     assert.deepEqual(told, ['1 heavy step running, the cap 1: po (heavy: build) since 2030-01-08 09:50 UTC']);
     assert.deepEqual([taking.kind === 'taken' ? taking.sharing : undefined, admission.reads], [{ others: [running], heavy: true }, 4], 'as it joined, at each of its two looks and as it took its turn');
   });
@@ -2023,7 +2023,7 @@ describe('HostLock heavy shares (T2210)', () => {
   it('lets a small step share the host beside the heavy steps running at their cap', async () => {
     const running = [heavyOf({ id: 'h1' }), WEB_HEAVY];
     const { lock } = world(Object.fromEntries(running.map((share) => shareFile(share))), undefined, new FakeHostMemory(16_000), PIPELINE);
-    const taking = await lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL, request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: specs', 0, () => undefined, { need: SMALL, request: REQUEST });
     assert.deepEqual(taking.kind === 'taken' ? taking.sharing : undefined, { freeMb: 16_000, others: running, heavy: false }, 'the floor, 8192 MB held for them and its own 2048 fit');
   });
 
@@ -2033,7 +2033,7 @@ describe('HostLock heavy shares (T2210)', () => {
     const told: string[] = [];
     for (const freeMb of [12_287, 12_288]) {
       const { lock } = world(Object.fromEntries([shareFile(running)]), undefined, new FakeHostMemory(freeMb), PIPELINE);
-      const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, (holder) => told.push(holderText(holder, TimeZone.UTC)), { request: REQUEST });
+      const taking = await lock.acquire('alpha', 'heavy: build', 0, (holder) => told.push(holderText(holder, TimeZone.UTC)), { request: REQUEST });
       results.push(taking.kind === 'busy' ? taking.holder : taking.kind);
     }
     assert.deepEqual(results, [{ kind: 'memory', freeMb: 12_287, heldMb: 4096, needMb: 8192, floorMb: 4096, reserveMb: 4096, shares: [running] }, 'taken']);
@@ -2050,13 +2050,13 @@ describe('HostLock heavy shares (T2210)', () => {
     ] as const) {
       const ask = { ...(exclusive === undefined ? {} : { exclusive }), request: REQUEST };
       const free = world({}, undefined, undefined, admission);
-      const taking = await free.lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, ask);
+      const taking = await free.lock.acquire('alpha', 'heavy: build', 0, () => undefined, ask);
       results.push([taking.kind === 'taken' ? taking.sharing?.heavy : taking.kind, free.files.get(PATH) !== undefined, (await free.files.list(SHARED)).length]);
       const held = world({ [PATH]: heldBy() }, (time, store) => async (ms) => {
         seen.push(await requestOf(store, time));
         await time.sleep(ms);
       }, undefined, admission);
-      await held.lock.acquire('alpha', 'heavy: build', 2_000, 30_000, () => undefined, ask);
+      await held.lock.acquire('alpha', 'heavy: build', 2_000, () => undefined, ask);
     }
     assert.deepEqual(results, [
       [undefined, true, 0],
@@ -2080,7 +2080,7 @@ describe('HostLock heavy shares (T2210)', () => {
       PIPELINE,
     );
     const told: string[] = [];
-    const taking = await lock.acquire('alpha', 'heavy: deploy', 5_000, 30_000, (holder) => told.push(holderText(holder, TimeZone.UTC)), { exclusive: true, request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: deploy', 5_000, (holder) => told.push(holderText(holder, TimeZone.UTC)), { exclusive: true, request: REQUEST });
     assert.deepEqual([taking, told], [{ kind: 'busy', holder: { kind: 'draining', shares: [heavyOf()] } }, ['1 heavy step: po (heavy: build) since 2030-01-08 09:50 UTC']]);
     assert.deepEqual([holders, files.get(PATH), files.get(path)], [['alpha', 'alpha', 'alpha'], undefined, text], 'it held the lock while it waited, then released it');
   });
@@ -2088,7 +2088,7 @@ describe('HostLock heavy shares (T2210)', () => {
   it('keeps a heavy step behind a held lock file, naming its holder and the heavy step that holder waits for', async () => {
     const { files, lock } = world(Object.fromEntries([[PATH, heldBy()], shareFile(WEB_HEAVY)]), undefined, undefined, PIPELINE);
     const told: string[] = [];
-    const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, (holder) => told.push(holderText(holder, TimeZone.UTC)), { request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: build', 0, (holder) => told.push(holderText(holder, TimeZone.UTC)), { request: REQUEST });
     assert.deepEqual([taking, (await files.list(SHARED)).length], [{ kind: 'busy', holder: { kind: 'held', info: infoOf(), waitsFor: [WEB_HEAVY] } }, 1]);
     assert.deepEqual(told, ['po (heavy: build) since 2030-01-08 09:50 UTC, waiting for 1 heavy step: web (heavy: build) since 2030-01-08 09:55 UTC']);
   });
@@ -2122,13 +2122,13 @@ describe('HostLock small and heavy lines (T3286)', () => {
   it('lets a small step share the host while a heavy step ahead of it waits on the heavy cap', async () => {
     const files = Object.fromEntries([shareFile(heavyOf({ id: 'h1' })), shareFile(WEB_HEAVY), waitingAhead(false)]);
     const { lock } = world(files, undefined, undefined, PIPELINE);
-    const taking = await lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL, request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: specs', 0, () => undefined, { need: SMALL, request: REQUEST });
     assert.deepEqual(taking.kind === 'taken' ? taking.sharing?.heavy : taking, false);
   });
 
   it('lets a heavy step take its turn while a small step ahead of it waits, as the small line holds no heavy step', async () => {
     const { lock } = world(Object.fromEntries([waitingAhead(true)]), undefined, undefined, PIPELINE);
-    const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, { request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: build', 0, () => undefined, { request: REQUEST });
     assert.deepEqual(taking.kind === 'taken' ? taking.sharing?.heavy : taking, true);
   });
 
@@ -2138,7 +2138,7 @@ describe('HostLock small and heavy lines (T3286)', () => {
       [{ ...PIPELINE, mode: 'serial' }, false],
     ] as const) {
       const { lock } = world(Object.fromEntries([waitingAhead(small)]), undefined, undefined, admission);
-      const taking = await lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL, request: REQUEST });
+      const taking = await lock.acquire('alpha', 'heavy: specs', 0, () => undefined, { need: SMALL, request: REQUEST });
       assert.deepEqual(taking.kind === 'busy' ? taking.holder.kind : taking.kind, 'queued', admission.mode);
     }
   });
@@ -2158,7 +2158,7 @@ describe('HostLock small and heavy lines (T3286)', () => {
       { ...PIPELINE, maxSmallParallel: 2 },
     );
     const told: string[] = [];
-    const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { need: SMALL, request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { need: SMALL, request: REQUEST });
     const cap = '2 small steps running, the cap 2 (delivery.queue.maxSmallParallel): po (heavy: specs) since 2030-01-08 09:50 UTC, web (heavy: specs) since 2030-01-08 09:58 UTC';
     assert.deepEqual(told, [cap]);
     assert.deepEqual(seen, [{ reason: 'smallCap', text: 'the small cap of 2 (delivery.queue.maxSmallParallel)', since: '2030-01-08T10:00:00.000Z' }]);
@@ -2167,26 +2167,26 @@ describe('HostLock small and heavy lines (T3286)', () => {
 
   it('refuses a small step at the small cap when its wait runs out, writing no share', async () => {
     const { files, lock } = world(Object.fromEntries(smallShares.map((share) => shareFile(share))), undefined, undefined, { ...PIPELINE, maxSmallParallel: 2 });
-    const taking = await lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL, request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: specs', 0, () => undefined, { need: SMALL, request: REQUEST });
     assert.deepEqual([taking, await files.list(SHARED)], [{ kind: 'busy', holder: { kind: 'smallCap', cap: 2, running: smallShares } }, ['s1.json', 's2.json']]);
     assert.match(taking.kind === 'busy' ? busyText(taking.holder, TimeZone.UTC) : '', /^small cap still reached: 2 small steps running, the cap 2 /);
   });
 
   it('caps no small step in serial mode', async () => {
     const { lock } = world(Object.fromEntries(smallShares.map((share) => shareFile(share))), undefined, undefined, { ...PIPELINE, mode: 'serial', maxSmallParallel: 1 });
-    const taking = await lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL, request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: specs', 0, () => undefined, { need: SMALL, request: REQUEST });
     assert.equal(taking.kind, 'taken');
   });
 
   it("counts only a session's heavy steps toward its cap, and holds none of its small steps on it", async () => {
     const alphaSmall = [shareOf({ id: 's1', session: 'alpha' }), shareOf({ id: 's2', session: 'alpha' })];
     const heavyStep = world(Object.fromEntries(alphaSmall.map((share) => shareFile(share))), undefined, undefined, PIPELINE);
-    const heavy = await heavyStep.lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, { request: REQUEST });
+    const heavy = await heavyStep.lock.acquire('alpha', 'heavy: build', 0, () => undefined, { request: REQUEST });
     const alphaHeavy = [heavyOf({ id: 'h1', session: 'alpha' }), heavyOf({ id: 'h2', session: 'alpha' })];
     const smallStep = world(Object.fromEntries(alphaHeavy.map((share) => shareFile(share))), undefined, undefined, { ...PIPELINE, maxHeavyParallel: 3 });
-    const small = await smallStep.lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL, request: REQUEST });
+    const small = await smallStep.lock.acquire('alpha', 'heavy: specs', 0, () => undefined, { need: SMALL, request: REQUEST });
     const capped = world(Object.fromEntries([...alphaHeavy, ...alphaSmall].map((share) => shareFile(share))), undefined, undefined, { ...PIPELINE, maxHeavyParallel: 3 });
-    const third = await capped.lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, { request: REQUEST });
+    const third = await capped.lock.acquire('alpha', 'heavy: build', 0, () => undefined, { request: REQUEST });
     assert.deepEqual([heavy.kind, small.kind], ['taken', 'taken']);
     assert.deepEqual(third, { kind: 'busy', holder: { kind: 'sessionCap', cap: 2, running: alphaHeavy } }, 'its small steps are not named among its running');
   });
@@ -2213,7 +2213,7 @@ describe('HostLock ship slot (T2727)', () => {
       PIPELINE,
     );
     const told: string[] = [];
-    const taking = await lock.acquire('alpha', 'heavy: ship', 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { request: SHIP });
+    const taking = await lock.acquire('alpha', 'heavy: ship', 60_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { request: SHIP });
     assert.deepEqual(told, [SLOT_TEXT]);
     assert.deepEqual(seen, [{ reason: 'shipSlot', text: 'the ship slot', since: '2030-01-08T10:00:00.000Z' }]);
     assert.deepEqual(taking.kind === 'taken' ? taking.sharing : undefined, { others: [], heavy: true });
@@ -2223,7 +2223,7 @@ describe('HostLock ship slot (T2727)', () => {
     for (const kind of ['ship', 'merge', 'deploy'] as const) {
       const running = runningOf(kind);
       const { files, lock } = world(Object.fromEntries([shareFile(running)]), undefined, undefined, PIPELINE);
-      const taking = await lock.acquire('alpha', 'heavy: ship', 0, 30_000, () => undefined, { request: SHIP });
+      const taking = await lock.acquire('alpha', 'heavy: ship', 0, () => undefined, { request: SHIP });
       assert.deepEqual([taking, await files.list(SHARED)], [{ kind: 'busy', holder: { kind: 'shipSlot', running: [running] } }, ['other.json']], kind);
     }
   });
@@ -2231,11 +2231,11 @@ describe('HostLock ship slot (T2727)', () => {
   it('lets a ship share the host beside steps that hold no slot, and a build or a step that names no request beside a ship', async () => {
     const beside = [runningOf('build', { id: 'b1' }), runningOf('push', { id: 'p1', session: 'web' }), shareOf({ id: 'old' })];
     const shipping = world(Object.fromEntries(beside.map((share) => shareFile(share))), undefined, undefined, { ...PIPELINE, maxHeavyParallel: 3 });
-    const ship = await shipping.lock.acquire('alpha', 'heavy: ship', 0, 30_000, () => undefined, { request: SHIP });
+    const ship = await shipping.lock.acquire('alpha', 'heavy: ship', 0, () => undefined, { request: SHIP });
     assert.equal(ship.kind, 'taken');
     for (const ask of [{ request: { ...REQUEST, kind: 'build' } }, {}] as const) {
       const building = world(Object.fromEntries([shareFile(runningOf('ship'))]), undefined, undefined, PIPELINE);
-      const taking = await building.lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, ask);
+      const taking = await building.lock.acquire('alpha', 'heavy: build', 0, () => undefined, ask);
       assert.equal(taking.kind, 'taken');
     }
   });
@@ -2245,7 +2245,7 @@ describe('HostLock ship slot (T2727)', () => {
     const looks: string[] = [];
     for (const holder of [runningOf('ship', { id: 's1' }), runningOf('build', { id: 'b1' })]) {
       const { lock } = world(Object.fromEntries([shareFile(holder), merge]), undefined, undefined, PIPELINE);
-      const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, { request: { ...REQUEST, kind: 'build' } });
+      const taking = await lock.acquire('alpha', 'heavy: build', 0, () => undefined, { request: { ...REQUEST, kind: 'build' } });
       looks.push(taking.kind === 'busy' ? taking.holder.kind : taking.kind);
     }
     assert.deepEqual(looks, ['taken', 'queued'], 'with no ship running, the merge may start, so the build stays behind it');
@@ -2261,7 +2261,7 @@ describe('HostLock ship slot (T2727)', () => {
       [undefined, '/r/b'],
     ] as const) {
       const { lock } = world(Object.fromEntries([shareFile(shipOf(running))]), undefined, undefined, PIPELINE);
-      const taking = await lock.acquire('alpha', 'heavy: ship', 0, 30_000, () => undefined, { request: { ...SHIP, ...(mine === undefined ? {} : { repo: mine }) } });
+      const taking = await lock.acquire('alpha', 'heavy: ship', 0, () => undefined, { request: { ...SHIP, ...(mine === undefined ? {} : { repo: mine }) } });
       looks.push(taking.kind === 'busy' ? taking.holder.kind : taking.kind);
     }
     assert.deepEqual(looks, ['taken', 'shipSlot', 'shipSlot', 'shipSlot']);
@@ -2273,7 +2273,7 @@ describe('HostLock ship slot (T2727)', () => {
     for (const repo of ['/r/a', '/r/b']) {
       const holder = runningOf('ship', { id: 's1', request: { ...REQUEST, kind: 'ship', repo, needMb: 4096, heavy: true, exclusive: false } });
       const { lock } = world(Object.fromEntries([shareFile(holder), merge]), undefined, undefined, PIPELINE);
-      const taking = await lock.acquire('alpha', 'heavy: ship', 0, 30_000, () => undefined, { request: { ...SHIP, repo: '/r/c' } });
+      const taking = await lock.acquire('alpha', 'heavy: ship', 0, () => undefined, { request: { ...SHIP, repo: '/r/c' } });
       looks.push(taking.kind === 'busy' ? taking.holder.kind : taking.kind);
     }
     assert.deepEqual(looks, ['taken', 'queued'], 'with no ship of its repository running, the merge may start, so the ship stays behind it');
@@ -2296,7 +2296,7 @@ describe('HostLock setting a share aside while its step waits on a remote servic
   /** A merge that took the ship slot at 10:00 as share `t1` of this process, under pipeline rules. */
   async function merging(): Promise<World> {
     const at = world({}, undefined, undefined, PIPELINE);
-    const taking = await at.lock.acquire('alpha', 'heavy: merge', 0, 30_000, () => undefined, { request: MERGE });
+    const taking = await at.lock.acquire('alpha', 'heavy: merge', 0, () => undefined, { request: MERGE });
     assert.equal(taking.kind, 'taken');
     return at;
   }
@@ -2314,7 +2314,7 @@ describe('HostLock setting a share aside while its step waits on a remote servic
     assert.ok(aside.kind === 'aside');
     assert.ok(isRecord(held));
     assert.deepEqual([aside.share.id, aside.share.request?.kind, await files.list(SHARED), shareIn(files, AWAY)], ['t1', 'merge', [], { ...held, awayAt: '2030-01-08T10:00:00.000Z' }]);
-    const ship = await lockOver(files, clock, OTHER, clock.sleep, PIPELINE).acquire('bravo', 'heavy: ship', 0, 30_000, () => undefined, { request: SHIP });
+    const ship = await lockOver(files, clock, OTHER, clock.sleep, PIPELINE).acquire('bravo', 'heavy: ship', 0, () => undefined, { request: SHIP });
     assert.equal(ship.kind, 'taken');
   });
 
@@ -2338,7 +2338,7 @@ describe('HostLock setting a share aside while its step waits on a remote servic
     assert.ok(isRecord(kept));
     await lock.setAside('t1');
     const step = async (session: string): Promise<void> => {
-      const taking = await lock.acquire(session, 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL, request: REQUEST });
+      const taking = await lock.acquire(session, 'heavy: specs', 0, () => undefined, { need: SMALL, request: REQUEST });
       assert.ok(taking.kind === 'taken');
       await lock.release(taking.lock);
     };
@@ -2358,7 +2358,7 @@ describe('HostLock setting a share aside while its step waits on a remote servic
     clock.advance(20 * 60_000);
     const [later, text] = ticket(waiterOf('2030-01-08T10:10:00.000Z', { request: { ...MERGE, needMb: 0, heavy: true, exclusive: false } }));
     await files.write(later, text);
-    const back = await asking.takeBack('t1', 0, 30_000, () => undefined);
+    const back = await asking.takeBack('t1', 0, () => undefined);
     assert.equal(back.kind, 'taken');
     assert.deepEqual(
       [shareIn(files, SHARED), shareIn(files, AWAY)],
@@ -2369,14 +2369,14 @@ describe('HostLock setting a share aside while its step waits on a remote servic
 
   it('takes the share back ahead of a later heavy step that admission order alone ranks first, as its step already ran in its turn (T4196)', async () => {
     const at = world({}, undefined, undefined, PIPELINE);
-    const merge = await at.lock.acquire('alpha', 'heavy: merge', 0, 30_000, () => undefined, { request: { ...MERGE, priority: 3 } });
+    const merge = await at.lock.acquire('alpha', 'heavy: merge', 0, () => undefined, { request: { ...MERGE, priority: 3 } });
     assert.equal(merge.kind, 'taken');
     const asking = lockOver(at.files, at.clock, OTHER, at.clock.sleep, PIPELINE);
     assert.equal((await asking.setAside('t1')).kind, 'aside');
     at.clock.advance(20 * 60_000);
     const [later, text] = ticket(waiterOf('2030-01-08T10:10:00.000Z', { request: { ...REQUEST, needMb: 0, heavy: true, exclusive: false } }));
     await at.files.write(later, text);
-    const back = await asking.takeBack('t1', 0, 30_000, () => undefined);
+    const back = await asking.takeBack('t1', 0, () => undefined);
     assert.equal(back.kind, 'taken', 'the later p1 test outranks the p3 merge by priority, but the merge ran before it joined');
   });
 
@@ -2387,19 +2387,19 @@ describe('HostLock setting a share aside while its step waits on a remote servic
     clock.advance(10 * 60_000);
     assert.equal(await lock.awayMs('t1'), 10 * 60_000, 'away');
     // Its own lock, so the ship's id is not t1's.
-    const ship = await lock.acquire('bravo', 'heavy: ship', 0, 30_000, () => undefined, { request: SHIP });
+    const ship = await lock.acquire('bravo', 'heavy: ship', 0, () => undefined, { request: SHIP });
     assert.ok(ship.kind === 'taken');
-    assert.equal((await lock.takeBack('t1', 0, 30_000, () => undefined)).kind, 'busy');
+    assert.equal((await lock.takeBack('t1', 0, () => undefined)).kind, 'busy');
     clock.advance(10 * 60_000);
     assert.equal(await lock.awayMs('t1'), 20 * 60_000, 'back in line behind a ship');
     await lock.release(ship.lock);
-    assert.equal((await lock.takeBack('t1', 0, 30_000, () => undefined)).kind, 'taken');
+    assert.equal((await lock.takeBack('t1', 0, () => undefined)).kind, 'taken');
     clock.advance(5 * 60_000);
     assert.equal(await lock.awayMs('t1'), 20 * 60_000, 'taken back: the time it runs since counts');
     await lock.setAside('t1');
     clock.advance(3 * 60_000);
     assert.equal(await lock.awayMs('t1'), 23 * 60_000, 'away a second time');
-    assert.equal((await lock.takeBack('t1', 0, 30_000, () => undefined)).kind, 'taken');
+    assert.equal((await lock.takeBack('t1', 0, () => undefined)).kind, 'taken');
     assert.deepEqual([await lock.awayMs('t1'), await lock.awayMs('nope'), await lock.awayMs('../x')], [23 * 60_000, 0, 0]);
   });
 
@@ -2411,7 +2411,7 @@ describe('HostLock setting a share aside while its step waits on a remote servic
     await files.write(`${AWAY}/t1.json`, JSON.stringify({ ...away, awayMs: -5, awayAt: 'soon' }));
     clock.advance(60_000);
     assert.equal(await lock.awayMs('t1'), 0);
-    assert.equal((await lock.takeBack('t1', 0, 30_000, () => undefined)).kind, 'taken');
+    assert.equal((await lock.takeBack('t1', 0, () => undefined)).kind, 'taken');
     const held = shareIn(files, SHARED);
     assert.ok(isRecord(held));
     await files.write(`${SHARED}/t1.json`, JSON.stringify({ ...held, awayMs: 'long' }));
@@ -2421,7 +2421,7 @@ describe('HostLock setting a share aside while its step waits on a remote servic
 
   it('reads the away time a lock holding the whole host carries, and 0 for a lock of another id (T4218)', async () => {
     const whole = world({}, undefined, undefined, PIPELINE);
-    const taking = await whole.lock.acquire('alpha', 'heavy: merge', 0, 30_000, () => undefined, { request: MERGE, exclusive: true });
+    const taking = await whole.lock.acquire('alpha', 'heavy: merge', 0, () => undefined, { request: MERGE, exclusive: true });
     assert.ok(taking.kind === 'taken');
     assert.equal(await whole.lock.awayMs(taking.lock.id), 0);
     await whole.files.write(PATH, JSON.stringify({ ...taking.lock, awayMs: 5 * 60_000 }));
@@ -2431,9 +2431,9 @@ describe('HostLock setting a share aside while its step waits on a remote servic
   it('waits in line for the slot when a ship took it meanwhile, keeping the share aside when its wait runs out', async () => {
     const { files, clock, lock } = await merging();
     await lock.setAside('t1');
-    const ship = await lockOver(files, clock, OTHER, clock.sleep, PIPELINE).acquire('bravo', 'heavy: ship', 0, 30_000, () => undefined, { request: SHIP });
+    const ship = await lockOver(files, clock, OTHER, clock.sleep, PIPELINE).acquire('bravo', 'heavy: ship', 0, () => undefined, { request: SHIP });
     assert.equal(ship.kind, 'taken');
-    const back = await lock.takeBack('t1', 0, 30_000, () => undefined);
+    const back = await lock.takeBack('t1', 0, () => undefined);
     assert.equal(back.kind === 'busy' ? back.holder.kind : back.kind, 'shipSlot');
     assert.notEqual(files.get(`${AWAY}/t1.json`), undefined);
   });
@@ -2443,9 +2443,9 @@ describe('HostLock setting a share aside while its step waits on a remote servic
     clock.advance(30 * 60_000);
     await lock.setAside('t1');
     clock.advance(10 * 60_000);
-    assert.equal((await lock.takeBack('t1', 0, 30_000, () => undefined)).kind, 'taken');
+    assert.equal((await lock.takeBack('t1', 0, () => undefined)).kind, 'taken');
     clock.advance(60_000);
-    assert.equal((await lock.acquire('bravo', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL, request: REQUEST })).kind, 'taken');
+    assert.equal((await lock.acquire('bravo', 'heavy: specs', 0, () => undefined, { need: SMALL, request: REQUEST })).kind, 'taken');
     // 30 minutes run where 5 were charged at 25%: 20 + 100; its new taking's 5 minutes: 140; bravo's: 160.
     assert.deepEqual(turnsIn(files), {
       v: 1,
@@ -2457,15 +2457,15 @@ describe('HostLock setting a share aside while its step waits on a remote servic
 
   it('keeps a step holding the whole host, and finds nothing to set aside or take back for an unknown id or a gone step', async () => {
     const whole = world({}, undefined, undefined, PIPELINE);
-    const taking = await whole.lock.acquire('alpha', 'heavy: merge', 0, 30_000, () => undefined, { request: MERGE, exclusive: true });
+    const taking = await whole.lock.acquire('alpha', 'heavy: merge', 0, () => undefined, { request: MERGE, exclusive: true });
     assert.ok(taking.kind === 'taken');
     assert.deepEqual(await whole.lock.setAside('t1'), { kind: 'whole', lock: taking.lock });
     assert.notEqual(whole.files.get(PATH), undefined);
-    assert.deepEqual([await whole.lock.setAside('nope'), await whole.lock.takeBack('nope', 0, 30_000, () => undefined), await whole.lock.takeBack('../x', 0, 30_000, () => undefined)], [{ kind: 'none' }, { kind: 'none' }, { kind: 'none' }]);
+    assert.deepEqual([await whole.lock.setAside('nope'), await whole.lock.takeBack('nope', 0, () => undefined), await whole.lock.takeBack('../x', 0, () => undefined)], [{ kind: 'none' }, { kind: 'none' }, { kind: 'none' }]);
     const { files, running, lock } = await merging();
     await lock.setAside('t1');
     running.delete(ME);
-    assert.deepEqual([await lock.takeBack('t1', 0, 30_000, () => undefined), files.get(`${AWAY}/t1.json`)], [{ kind: 'none' }, undefined]);
+    assert.deepEqual([await lock.takeBack('t1', 0, () => undefined), files.get(`${AWAY}/t1.json`)], [{ kind: 'none' }, undefined]);
   });
 
   it("lists the shares set aside, for a reader to show as waiting on a remote service, leaving out a gone step's (T3364)", async () => {
@@ -2484,7 +2484,7 @@ describe('HostLock setting a share aside while its step waits on a remote servic
 describe('HostLock step status files (T3364)', () => {
   it("names a step's status file by its ticket id beside the lock, and removes it as the step releases its hold", async () => {
     const { files, lock } = world({}, undefined, undefined, PIPELINE);
-    const taking = await lock.acquire('alpha', 'heavy: merge', 0, 30_000, () => undefined, { request: { ...REQUEST, kind: 'merge' } });
+    const taking = await lock.acquire('alpha', 'heavy: merge', 0, () => undefined, { request: { ...REQUEST, kind: 'merge' } });
     assert.ok(taking.kind === 'taken');
     const status = lock.statusPathOf(taking.lock.id);
     assert.equal(status, join(`${PATH}.status`, `${taking.lock.id}.json`));
@@ -2513,7 +2513,7 @@ describe('HostLock a step admitted away, which takes the whole host only for its
   it('admits it with no share while another step holds the whole host, its record asking the whole host back', async () => {
     const { files, lock } = world({}, undefined, undefined, PIPELINE);
     const light = await lightOf(lock, 900, MERGE);
-    const whole = await lock.acquire('bravo', 'heavy: merge', 0, 30_000, () => undefined, { request: MERGE, exclusive: true });
+    const whole = await lock.acquire('bravo', 'heavy: merge', 0, () => undefined, { request: MERGE, exclusive: true });
     assert.equal(whole.kind, 'taken', 'the light step holds nothing the whole host waits on');
     const away = recordIn(files, `${AWAY}/${light.id}.json`);
     assert.deepEqual(
@@ -2525,14 +2525,14 @@ describe('HostLock a step admitted away, which takes the whole host only for its
   it('takes the whole host back in its turn, sets it aside again after, and stays away when it steps away twice', async () => {
     const { files, clock, lock } = world({}, undefined, undefined, PIPELINE);
     const light = await lightOf(lock, 900, MERGE);
-    const other = await lock.acquire('bravo', 'heavy: merge', 0, 30_000, () => undefined, { request: MERGE, exclusive: true });
+    const other = await lock.acquire('bravo', 'heavy: merge', 0, () => undefined, { request: MERGE, exclusive: true });
     assert.ok(other.kind === 'taken');
     clock.advance(10 * 60_000);
     assert.equal(await lock.awayMs(light.id), 10 * 60_000, 'away from its start');
-    const busy = await lock.takeBack(light.id, 0, 30_000, () => undefined);
+    const busy = await lock.takeBack(light.id, 0, () => undefined);
     assert.equal(busy.kind === 'busy' ? busy.holder.kind : busy.kind, 'held', 'it waits for the whole host like any exclusive step');
     await lock.release(other.lock);
-    const back = await lock.takeBack(light.id, 0, 30_000, () => undefined);
+    const back = await lock.takeBack(light.id, 0, () => undefined);
     assert.ok(back.kind === 'taken');
     const held = recordIn(files, PATH);
     assert.deepEqual([held?.['id'], held?.['pid'], held?.['asked'], held?.['awayMs'], await files.list(AWAY)], ['t1', ME, ASKED, 10 * 60_000, []]);
@@ -2540,7 +2540,7 @@ describe('HostLock a step admitted away, which takes the whole host only for its
     const aside = await lock.setAside(light.id);
     assert.deepEqual([aside.kind, files.get(PATH), recordIn(files, `${AWAY}/t1.json`)?.['whole']], ['aside', undefined, true]);
     assert.equal((await lock.setAside(light.id)).kind, 'aside', 'already away: it stays so');
-    assert.equal((await lock.takeBack(light.id, 0, 30_000, () => undefined)).kind, 'taken');
+    assert.equal((await lock.takeBack(light.id, 0, () => undefined)).kind, 'taken');
     assert.deepEqual(recordIn(files, PATH)?.['asked'], ASKED, 'taken back whole again');
     assert.equal(await lock.release(light), true);
     assert.deepEqual([files.get(PATH), await files.list(AWAY)], [undefined, []]);
@@ -2550,11 +2550,11 @@ describe('HostLock a step admitted away, which takes the whole host only for its
     const [path, text] = shareFile(shareOf());
     const { files, lock } = world({ [path]: text }, undefined, undefined, PIPELINE);
     const light = await lightOf(lock, 900, MERGE);
-    const busy = await lock.takeBack(light.id, 0, 30_000, () => undefined);
+    const busy = await lock.takeBack(light.id, 0, () => undefined);
     assert.equal(busy.kind === 'busy' ? busy.holder.kind : busy.kind, 'draining');
     assert.deepEqual([files.get(PATH), await files.list(AWAY)], [undefined, ['t1.json']], 'no lock is left, and its record is kept');
     await files.remove(path);
-    assert.equal((await lock.takeBack(light.id, 0, 30_000, () => undefined)).kind, 'taken');
+    assert.equal((await lock.takeBack(light.id, 0, () => undefined)).kind, 'taken');
   });
 
   it('removes its record on its release while away, and once its process is gone at the next look', async () => {
@@ -2563,14 +2563,14 @@ describe('HostLock a step admitted away, which takes the whole host only for its
     assert.deepEqual([await lock.release(light), await files.list(AWAY)], [true, []]);
     const killed = await lightOf(lock, 0);
     await files.write(`${AWAY}/${killed.id}.json`, JSON.stringify({ ...recordIn(files, `${AWAY}/${killed.id}.json`), pid: 7777 }));
-    const next = await lock.acquire('bravo', 'heavy: specs', 0, 30_000, () => undefined, { request: REQUEST });
+    const next = await lock.acquire('bravo', 'heavy: specs', 0, () => undefined, { request: REQUEST });
     assert.deepEqual([next.kind, await files.list(AWAY), await lock.setAside(killed.id)], ['taken', [], { kind: 'none' }]);
   });
 
   it('keeps the whole host of a lock whose ask cannot be read, as a lock of an older teamrig', async () => {
     const { files, lock } = world({}, undefined, undefined, PIPELINE);
     const light = await lightOf(lock, 900, MERGE);
-    assert.equal((await lock.takeBack(light.id, 0, 30_000, () => undefined)).kind, 'taken');
+    assert.equal((await lock.takeBack(light.id, 0, () => undefined)).kind, 'taken');
     const held = recordIn(files, PATH);
     await files.write(PATH, JSON.stringify({ ...held, asked: { reserveMb: -1 } }));
     const aside = await lock.setAside(light.id);
@@ -2581,7 +2581,7 @@ describe('HostLock a step admitted away, which takes the whole host only for its
 
 /** Alpha's light step, just started: the lock it holds its place by. */
 async function lightOf(lock: HostLock, reserveMb: number, request?: LineRequest): Promise<HostLockInfo> {
-  const taking = await lock.acquire('alpha', 'light: merge', 0, 30_000, () => undefined, { light: true, need: { shares: false, reserveMb }, ...(request === undefined ? {} : { request }) });
+  const taking = await lock.acquire('alpha', 'light: merge', 0, () => undefined, { light: true, need: { shares: false, reserveMb }, ...(request === undefined ? {} : { request }) });
   if (taking.kind !== 'taken') {
     throw new Error(`the light step did not start: ${taking.kind}`);
   }
@@ -2606,7 +2606,7 @@ describe('HostLock CPU room for a second heavy step (T2700)', () => {
       cpu,
     );
     const told: string[] = [];
-    const taking = await lock.acquire('alpha', 'heavy: build', 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: build', 60_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { request: REQUEST });
     assert.deepEqual(told, [busyCpuText]);
     const onTicket = 'host CPU 10% idle, 25% needed (delivery.queue.heavyIdleCpuPct)';
     assert.deepEqual(changesOf(seen), [{ reason: 'cpu', text: onTicket, since: '2030-01-08T10:00:00.000Z' }]);
@@ -2616,7 +2616,7 @@ describe('HostLock CPU room for a second heavy step (T2700)', () => {
   it('refuses a second heavy step whose wait runs out on a busy CPU, writing no share, and says the CPU is still busy', async () => {
     const running = heavyOf();
     const { files, lock } = world(Object.fromEntries([shareFile(running)]), undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(10));
-    const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, { request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: build', 0, () => undefined, { request: REQUEST });
     assert.deepEqual([taking, await files.list(SHARED)], [{ kind: 'busy', holder: { kind: 'cpu', idlePct: 10, needPct: 25, running: [running] } }, ['other.json']]);
     const holder: LockWait = { kind: 'cpu', idlePct: 10, needPct: 25, running: [running] };
     assert.deepEqual([holderText(holder, TimeZone.UTC), busyText(holder, TimeZone.UTC), waitText(holder, 1, TimeZone.UTC)], [busyCpuText, `host CPU still busy: ${busyCpuText}`, `${busyCpuText}; 1 ahead in line`]);
@@ -2651,27 +2651,27 @@ describe('HostLock under the CPU ceiling (T8427)', () => {
       const { clock, lock } = calmingWorld(3 * HOUR_MS, 20);
       const from = clock.now();
       const told: string[] = [];
-      const taking = await lock.acquire('alpha', 'heavy: x', HOUR_MS, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), ask);
+      const taking = await lock.acquire('alpha', 'heavy: x', HOUR_MS, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), ask);
       assert.deepEqual([taking.kind, told], ['taken', ['host CPU 100% busy; nothing new starts over 95% (host.cpuMaxPct)']]);
       assert.ok(clock.now() - from >= 3 * HOUR_MS && clock.now() - from < 3 * HOUR_MS + 2 * 60_000, String(clock.now() - from));
     });
 
     it(`starts ${label} without a wait on an idle host`, async () => {
       const { clock, lock } = busyWorld(0);
-      const taking = await lock.acquire('alpha', 'heavy: x', HOUR_MS, 30_000, () => undefined, ask);
+      const taking = await lock.acquire('alpha', 'heavy: x', HOUR_MS, () => undefined, ask);
       assert.deepEqual([taking.kind, clock.sleeps], ['taken', []]);
     });
   }
 
   it('refuses a step that asked not to wait at all', async () => {
     const { files, lock } = busyWorld(100);
-    const taking = await lock.acquire('alpha', 'heavy: x', 0, 30_000, () => undefined, { request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: x', 0, () => undefined, { request: REQUEST });
     assert.deepEqual([taking, await files.list(SHARED), await files.list(QUEUE)], [{ kind: 'busy', holder: { kind: 'full', busyPct: 100, startingCores: 0, maxPct: 95 } }, [], []]);
   });
 
   it('keeps the steps behind the one the CPU holds in line too, and starts them all', async () => {
     const { lock } = calmingWorld(3 * HOUR_MS, 0);
-    const takings = await Promise.all(['alpha', 'bravo', 'carol'].map((session) => lock.acquire(session, 'small: x', HOUR_MS, 30_000, () => undefined, { need: SMALL, request: REQUEST })));
+    const takings = await Promise.all(['alpha', 'bravo', 'carol'].map((session) => lock.acquire(session, 'small: x', HOUR_MS, () => undefined, { need: SMALL, request: REQUEST })));
     assert.deepEqual(takings.map(({ kind }) => kind), ['taken', 'taken', 'taken']);
   });
 
@@ -2679,7 +2679,7 @@ describe('HostLock under the CPU ceiling (T8427)', () => {
     const { clock, lock } = busyWorld(90);
     const started: (readonly [string, number])[] = [];
     const start = async (session: string, priority: number): Promise<void> => {
-      await lock.acquire(session, 'light: merge', HOUR_MS, 30_000, () => undefined, { light: true, request: { ...REQUEST, priority } });
+      await lock.acquire(session, 'light: merge', HOUR_MS, () => undefined, { light: true, request: { ...REQUEST, priority } });
       started.push([session, clock.now()]);
     };
     await Promise.all([start('alpha', 2), start('bravo', 2), start('carol', -1)]);
@@ -2691,7 +2691,7 @@ describe('HostLock under the CPU ceiling (T8427)', () => {
 
   it('starts a light step beside a whole host held, and behind no heavy step in line', async () => {
     const { lock } = world(Object.fromEntries([[PATH, storedText(infoOf())], ticket(waiterOf('2030-01-08T09:59:00.000Z'))]), undefined, undefined, PIPELINE, undefined, undefined, 0);
-    const taking = await lock.acquire('alpha', 'light: merge', 0, 30_000, () => undefined, { light: true, request: REQUEST });
+    const taking = await lock.acquire('alpha', 'light: merge', 0, () => undefined, { light: true, request: REQUEST });
     assert.equal(taking.kind, 'taken');
   });
 
@@ -2702,7 +2702,7 @@ describe('HostLock under the CPU ceiling (T8427)', () => {
       await made.lock.withdraw('alpha', () => true);
       await clock.sleep(ms);
     });
-    await made.lock.acquire('alpha', 'light: merge', HOUR_MS, 30_000, () => undefined, { light: true, request: REQUEST });
+    await made.lock.acquire('alpha', 'light: merge', HOUR_MS, () => undefined, { light: true, request: REQUEST });
     assert.equal(seen.length, 1);
     assert.match(seen[0] ?? '', /^\d{15}-[^/\\]+\.light$/);
   });
@@ -2710,7 +2710,7 @@ describe('HostLock under the CPU ceiling (T8427)', () => {
   it('lets the more urgent held wakes go before a step about to start, and none less urgent', async () => {
     const asked: StartPlace[] = [];
     const { lock } = busyWorld(0, {}, undefined, { releaseAhead: async (_reading, place) => (place === undefined ? false : asked.push(place) > 0) });
-    await lock.acquire('alpha', 'small: x', 0, 30_000, () => undefined, { need: SMALL, request: { ...REQUEST, priority: 1 } });
+    await lock.acquire('alpha', 'small: x', 0, () => undefined, { need: SMALL, request: { ...REQUEST, priority: 1 } });
     assert.deepEqual(asked, [{ urgency: 1, since: Date.parse('2030-01-08T10:00:00Z') }]);
   });
 
@@ -2719,7 +2719,7 @@ describe('HostLock under the CPU ceiling (T8427)', () => {
       await made.lock.withdraw('alpha', () => true);
       await clock.sleep(ms);
     });
-    const taking = await made.lock.acquire('alpha', 'light: merge', HOUR_MS, 30_000, () => undefined, { light: true, request: REQUEST });
+    const taking = await made.lock.acquire('alpha', 'light: merge', HOUR_MS, () => undefined, { light: true, request: REQUEST });
     assert.deepEqual([taking.kind, await made.lock.asideShares(), await made.files.list(QUEUE)], ['withdrawn', [], []]);
   });
 
@@ -2735,7 +2735,7 @@ describe('HostLock under the CPU ceiling (T8427)', () => {
       }
     });
     const causes: string[] = [];
-    const taking = await made.lock.acquire('alpha', 'heavy: merge', HOUR_MS, 30_000, (holder) => causes.push(holder.kind), { request: REQUEST, exclusive: true });
+    const taking = await made.lock.acquire('alpha', 'heavy: merge', HOUR_MS, (holder) => causes.push(holder.kind), { request: REQUEST, exclusive: true });
     assert.deepEqual([taking.kind, causes], ['taken', ['draining', 'full']]);
     assert.ok(taking.kind === 'taken' && Date.parse(taking.lock.expiresAt) - made.clock.now() === TTL_MS, 'its step gets its whole time');
   });
@@ -2744,7 +2744,7 @@ describe('HostLock under the CPU ceiling (T8427)', () => {
     const { lock, host } = busyWorld(0);
     const light = await lightOf(lock, 900, REQUEST);
     host.busy(97);
-    const back = await lock.takeBack(light.id, 0, 30_000, () => undefined);
+    const back = await lock.takeBack(light.id, 0, () => undefined);
     assert.deepEqual([back.kind, back.kind === 'taken' ? back.fit : undefined], ['taken', { workers: 1, stretch: 3 }]);
   });
 
@@ -2772,7 +2772,7 @@ describe('HostLock: the idle CPU a step was let in on (T7734)', () => {
 
   /** The idle CPU the taking of alpha's step `ask` names on `host`, or how the step ended when it took nothing. */
   async function startIdleOn(host: { readonly lock: HostLock }, ask: StepAsk): Promise<number | string | undefined> {
-    const taking = await host.lock.acquire('alpha', 'heavy: x', 60 * 60_000, 30_000, () => undefined, ask);
+    const taking = await host.lock.acquire('alpha', 'heavy: x', 60 * 60_000, () => undefined, ask);
     return taking.kind === 'taken' ? taking.startIdleCpuPct : taking.kind;
   }
 
@@ -2795,7 +2795,7 @@ describe('HostLock: the idle CPU a step was let in on (T7734)', () => {
     it(`fits ${label} let in on a busy host to the cores found idle, and with heavyIdleCpuPct idle keeps only a heavy one under the CPU ceiling`, async () => {
       const startOn = async (busyPct: number): Promise<unknown> => {
         const { lock } = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(), undefined, busyPct);
-        const taking = await lock.acquire('alpha', 'heavy: x', 60 * 60_000, 30_000, () => undefined, ask);
+        const taking = await lock.acquire('alpha', 'heavy: x', 60 * 60_000, () => undefined, ask);
         return taking.kind === 'taken' ? startIdleOf(taking) : taking.kind;
       };
       assert.deepEqual([await startOn(94), await startOn(75)], [{ startIdleCpuPct: 6, fit: { workers: 1, stretch: 3 } }, { startIdleCpuPct: 25, ...idler }]);
@@ -2834,7 +2834,7 @@ describe('HostLock all-core steps never share the host (T6513)', () => {
     const cpu = new FakeHostCpu(100);
     const { files, lock } = world(Object.fromEntries([shareFile(suite)]), undefined, new FakeHostMemory(16_000), PIPELINE, cpu);
     const told: string[] = [];
-    const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { request: { ...REQUEST, kind: 'push' } });
+    const taking = await lock.acquire('alpha', 'heavy: test', 0, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { request: { ...REQUEST, kind: 'push' } });
     const holder: LockWait = { kind: 'allCore', running: [suite] };
     assert.deepEqual([taking, told, cpu.reads, await files.list(SHARED)], [{ kind: 'busy', holder }, [suiteText], 0, ['other.json']]);
     assert.deepEqual([busyText(holder, TimeZone.UTC), waitText(holder, 1, TimeZone.UTC)], [`every core still taken by po (heavy: test) since 2030-01-08 09:50 UTC`, `${suiteText}; 1 ahead in line`]);
@@ -2842,9 +2842,9 @@ describe('HostLock all-core steps never share the host (T6513)', () => {
 
   it('lets a step of another kind in beside an all-core step, and an all-core step beside a heavy step of another kind', async () => {
     const beside = world(Object.fromEntries([shareFile(suite)]), undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(100));
-    const build = await beside.lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, { request: { ...REQUEST, kind: 'build' } });
+    const build = await beside.lock.acquire('alpha', 'heavy: build', 0, () => undefined, { request: { ...REQUEST, kind: 'build' } });
     const other = world(Object.fromEntries([shareFile(heavyOf())]), undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(100));
-    const test = await other.lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: REQUEST });
+    const test = await other.lock.acquire('alpha', 'heavy: test', 0, () => undefined, { request: REQUEST });
     assert.deepEqual([build.kind, test.kind], ['taken', 'taken']);
   });
 
@@ -2864,7 +2864,7 @@ describe('HostLock all-core steps never share the host (T6513)', () => {
       admission: fixedAdmission(PIPELINE),
       cpu: new CpuGate(new FakeHostCpu(100), noGap, { ...CPU_GATE, allCoreKinds: [] }),
     });
-    const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: test', 0, () => undefined, { request: REQUEST });
     assert.equal(taking.kind, 'taken');
   });
 });
@@ -2930,7 +2930,7 @@ describe('HostLock: the steps of one process share their line (T7997, T8438)', (
       const clock = new FakeClock('2030-01-08T10:00:00Z');
       const waits = { ...linePorts(clock), ...(shares ? { lines: new HostLines(() => {}) } : {}) };
       const takings = await Promise.all(
-        ['a', 'b', 'c', 'd', 'e'].map((prefix) => stepOver(files, clock, prefix, waits).acquire(prefix, 'heavy: test', 5_000, 30_000, () => undefined, { request: ALPHA })),
+        ['a', 'b', 'c', 'd', 'e'].map((prefix) => stepOver(files, clock, prefix, waits).acquire(prefix, 'heavy: test', 5_000, () => undefined, { request: ALPHA })),
       );
       assert.deepEqual([takings.map(({ kind }) => kind), files.readsOf(bravo)], [['busy', 'busy', 'busy', 'busy', 'busy'], expected]);
     });
@@ -2942,7 +2942,7 @@ describe('HostLock: the steps of one process share their line (T7997, T8438)', (
     const raised = storedText(waiterOf('2030-01-08T10:00:00.000Z', { request: requestAt(0) }));
     const files = new Interleaved({ [path]: low }, 'createExclusive', (created) => normalisePath(created) === `${PATH}.admit`, (store) => store.write(path, raised));
     const clock = new FakeClock('2030-01-08T10:00:00Z');
-    const taking = await stepOver(files, clock, 'a').acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: ALPHA });
+    const taking = await stepOver(files, clock, 'a').acquire('alpha', 'heavy: test', 0, () => undefined, { request: ALPHA });
     assert.equal(taking.kind === 'busy' && taking.holder.kind === 'queued' ? taking.holder.first.id : taking.kind, 'bravo');
     assert.equal(files.get(path), raised, 'it was raised once the step had its turn by the old read');
   });
@@ -2952,7 +2952,7 @@ describe('HostLock: the steps of one process share their line (T7997, T8438)', (
     for (const [now, stays] of [[bravoText, true], [over, false]] as const) {
       const files = new Interleaved({ [bravo]: over }, 'read', (path) => normalisePath(path) === normalisePath(bravo), (store) => store.write(bravo, now));
       const clock = new FakeClock('2030-01-08T10:00:00Z');
-      await stepOver(files, clock, 'a').acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: ALPHA });
+      await stepOver(files, clock, 'a').acquire('alpha', 'heavy: test', 0, () => undefined, { request: ALPHA });
       assert.equal(files.get(bravo) !== undefined, stays);
     }
   });
@@ -2966,7 +2966,7 @@ describe('HostLock: the steps of one process share their line (T7997, T8438)', (
       }
       await clock.sleep(ms);
     };
-    const taking = await stepOver(files, clock, 'a', linePorts(clock, pass)).acquire('alpha', 'heavy: test', 5 * 60_000, 30_000, () => undefined, { request: ALPHA });
+    const taking = await stepOver(files, clock, 'a', linePorts(clock, pass)).acquire('alpha', 'heavy: test', 5 * 60_000, () => undefined, { request: ALPHA });
     assert.deepEqual([taking.kind, passedOn(clock)], ['withdrawn', UNWATCHED_LOOK_MS]);
   });
 });
@@ -2982,14 +2982,14 @@ describe('HostLock: a waiting step reads its request again (T4082)', () => {
     it(`moves ahead of an earlier p1 step at its next read, a minute after it joined, with ${label}`, async () => {
       const requests = new ScriptedRequests((request) => ({ ...answer, kind: request.kind }));
       const { clock, lock } = world(Object.fromEntries([bravoAt(1)]), undefined, undefined, PIPELINE, undefined, requests);
-      const taking = await lock.acquire('alpha', 'heavy: test', 5 * 60_000, 30_000, () => undefined, { request: ALPHA });
+      const taking = await lock.acquire('alpha', 'heavy: test', 5 * 60_000, () => undefined, { request: ALPHA });
       assert.deepEqual([taking.kind, passedOn(clock), requests.reads], ['taken', 60_000 + LOOK_GAP_MS, 1], 'its new place is judged at the look after the one that read it');
     });
   }
 
   it('keeps its place behind the earlier step with no source to read again', async () => {
     const { lock } = world(Object.fromEntries([bravoAt(1)]), undefined, undefined, PIPELINE);
-    const taking = await lock.acquire('alpha', 'heavy: test', 5 * 60_000, 30_000, () => undefined, { request: ALPHA });
+    const taking = await lock.acquire('alpha', 'heavy: test', 5 * 60_000, () => undefined, { request: ALPHA });
     assert.equal(taking.kind === 'busy' && taking.holder.kind === 'queued' ? taking.holder.first.id : taking.kind, 'bravo');
   });
 
@@ -3003,7 +3003,7 @@ describe('HostLock: a waiting step reads its request again (T4082)', () => {
       await clock.sleep(ms);
     };
     const lock = lockOver(files, clock, ME, sleep, PIPELINE, requests);
-    await lock.acquire('alpha', 'heavy: test', 210_000, 30_000, () => undefined, { request: REQUEST });
+    await lock.acquire('alpha', 'heavy: test', 210_000, () => undefined, { request: REQUEST });
     return { writes: files.writesEndingWith('-t1.json'), priorities: changesOf(priorities) };
   }
 
@@ -3030,7 +3030,7 @@ describe('HostLock: a waiting step reads its request again (T4082)', () => {
   it('never reads for a step whose request names no task', async () => {
     const requests = new ScriptedRequests((request) => ({ ...REQUEST, kind: request.kind, priority: 0 }));
     const { clock, lock } = world({ [PATH]: heldBy() }, undefined, undefined, PIPELINE, undefined, requests);
-    await lock.acquire('alpha', 'heavy: test', 150_000, 30_000, () => undefined, { request: { kind: 'test', class: 'Improvements', classPct: 15 } });
+    await lock.acquire('alpha', 'heavy: test', 150_000, () => undefined, { request: { kind: 'test', class: 'Improvements', classPct: 15 } });
     assert.deepEqual([requests.reads, new Date(clock.now()).toISOString()], [0, '2030-01-08T10:02:30.000Z']);
   });
 });
@@ -3044,7 +3044,7 @@ describe('HostLock through the queue cutoff (T2896)', () => {
   it('takes no free lock during the cutoff, and takes it at midnight UTC though its wait is shorter than the hold, told once', async () => {
     const { clock, lock } = world();
     const told: string[] = [];
-    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, (holder) => told.push(holderText(holder, JERUSALEM)), CUTOFF);
+    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, (holder) => told.push(holderText(holder, JERUSALEM)), CUTOFF);
     assert.deepEqual([taking.kind, clock.now(), told], ['taken', MIDNIGHT, [HELD]]);
   });
 
@@ -3059,7 +3059,7 @@ describe('HostLock through the queue cutoff (T2896)', () => {
         await files.remove(PATH);
       }
     });
-    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined, CUTOFF);
+    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, () => undefined, CUTOFF);
     const held = { expiresAt: new Date(MIDNIGHT + 60_000 + TICKET_GRACE_MS).toISOString(), waitingOn: { reason: 'cutoff', text: HELD, since: '2030-01-08T10:00:00.000Z' } };
     assert.deepEqual([taking.kind, changesOf(seen), files.writesEndingWith('-t1.json')], ['taken', [held], 2], 'its first write, then one in the hold');
   });
@@ -3070,7 +3070,7 @@ describe('HostLock through the queue cutoff (T2896)', () => {
       await time.sleep(ms);
       done = await lockOver(store, time, 77).withdraw('alpha', () => true);
     });
-    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined, CUTOFF);
+    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, () => undefined, CUTOFF);
     assert.deepEqual([taking, done.map((withdrawal) => withdrawal.kind), await lineOf(files), clock.sleeps], [{ kind: 'withdrawn' }, ['withdrawn'], [], [UNWATCHED_LOOK_MS]]);
     assert.equal(files.get(PATH), undefined);
   });
@@ -3099,9 +3099,9 @@ describe('HostLock a taking that throws holds nothing (T7087)', () => {
       await clock.sleep(ms);
       await files.remove(path);
     });
-    await assert.rejects(lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, () => undefined), /ENOSPC/);
+    await assert.rejects(lock.acquire('alpha', 'heavy: build', 60 * 60_000, () => undefined), /ENOSPC/);
     assert.deepEqual([await heldIn(files), await lineOf(files)], [[undefined, []], []]);
-    assert.equal((await lock.acquire('bravo', 'heavy: lint', 0, 30_000, () => undefined)).kind, 'taken');
+    assert.equal((await lock.acquire('bravo', 'heavy: lint', 0, () => undefined)).kind, 'taken');
   });
 
   it('throws the first error when giving the lock up fails too', async () => {
@@ -3113,7 +3113,7 @@ describe('HostLock a taking that throws holds nothing (T7087)', () => {
       await clock.sleep(ms);
       await memory.remove(path);
     });
-    await assert.rejects(lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, () => undefined), /ENOSPC/);
+    await assert.rejects(lock.acquire('alpha', 'heavy: build', 60 * 60_000, () => undefined), /ENOSPC/);
   });
 
   for (const [label, admission] of [
@@ -3125,7 +3125,7 @@ describe('HostLock a taking that throws holds nothing (T7087)', () => {
       const files = new FaultyFiles(memory).fail('remove', OWN_TICKET, systemError('EPERM'));
       const clock = new FakeClock('2030-01-08T10:00:00Z');
       const lock = lockOver(files, clock, ME, clock.sleep, admission);
-      await assert.rejects(lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: REQUEST }), /EPERM/);
+      await assert.rejects(lock.acquire('alpha', 'heavy: test', 0, () => undefined, { request: REQUEST }), /EPERM/);
       assert.deepEqual(await heldIn(memory), [undefined, []]);
     });
   }
@@ -3143,7 +3143,7 @@ describe('HostLock a taking that throws holds nothing (T7087)', () => {
         files.mend(operation, path);
         await clock.sleep(ms);
       }, PIPELINE);
-      const taking = await lock.acquire('alpha', 'heavy: deploy', 10 * 60_000, 2_000, () => undefined, { request: REQUEST, exclusive: true });
+      const taking = await lock.acquire('alpha', 'heavy: deploy', 10 * 60_000, () => undefined, { request: REQUEST, exclusive: true });
       assert.deepEqual([taking.kind, taking.kind === 'taken' ? taking.lock.acquiredAt : undefined], ['taken', takenAt]);
     });
   }
@@ -3154,7 +3154,7 @@ describe('HostLock a taking that throws holds nothing (T7087)', () => {
     const lock = lockOver(files, new FakeClock('2030-01-08T10:00:00Z'), ME, undefined, PIPELINE);
     const light = await lightOf(lock, 0);
     files.fail('remove', `${AWAY}/${light.id}.json`, systemError('EPERM'));
-    await assert.rejects(lock.takeBack(light.id, 0, 30_000, () => undefined), /EPERM/);
+    await assert.rejects(lock.takeBack(light.id, 0, () => undefined), /EPERM/);
     assert.deepEqual([await heldIn(memory), await memory.list(AWAY)], [[undefined, []], ['t1.json']]);
   });
 
@@ -3163,7 +3163,7 @@ describe('HostLock a taking that throws holds nothing (T7087)', () => {
     const files = new FaultyFiles(memory).fail('write', `${ENDED}/t1.json`, systemError('EPERM'));
     const clock = new FakeClock('2030-01-08T10:00:00Z');
     const lock = lockOver(files, clock, ME, clock.sleep, PIPELINE);
-    const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: test', 0, () => undefined, { request: REQUEST });
     assert.ok(taking.kind === 'taken');
     await assert.rejects(lock.release(taking.lock), /EPERM/);
     assert.deepEqual(await heldIn(memory), [undefined, []]);

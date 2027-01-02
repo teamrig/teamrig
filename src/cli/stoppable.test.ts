@@ -19,7 +19,7 @@ class SeenLock implements Pick<HostLock, 'acquire' | 'release'> {
   readonly released: HostLockInfo[] = [];
 
   async acquire(...args: Parameters<HostLock['acquire']>): Promise<Taking> {
-    this.stops.push(args[6]);
+    this.stops.push(args[5]);
     return { kind: 'taken', lock: HELD };
   }
 
@@ -35,8 +35,8 @@ describe('stoppable ports', () => {
     const stop = new AbortController();
     const own = new AbortController();
     const stoppable = stoppableLock(lock, stop.signal);
-    await stoppable.acquire('alpha', 'deploy app', 60_000, 30_000, () => undefined);
-    await stoppable.acquire('alpha', 'deploy app', 60_000, 30_000, () => undefined, undefined, own.signal);
+    await stoppable.acquire('alpha', 'deploy app', 60_000, () => undefined);
+    await stoppable.acquire('alpha', 'deploy app', 60_000, () => undefined, undefined, own.signal);
     await stoppable.release(HELD);
     assert.equal(lock.stops[0], stop.signal);
     own.abort();

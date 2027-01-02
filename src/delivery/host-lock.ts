@@ -825,7 +825,7 @@ export class HostLock {
    * reason before its next look, as `fetch` does, leaving the line and releasing a lock it held while the small steps
    * ended, so a step no one waits for any more never takes the lock.
    */
-  async acquire(session: string, purpose: string, maxWaitMs: number, _pollMs: number, onWait: Tell, ask: StepAsk = {}, stop?: AbortSignal): Promise<Taking> {
+  async acquire(session: string, purpose: string, maxWaitMs: number, onWait: Tell, ask: StepAsk = {}, stop?: AbortSignal): Promise<Taking> {
     const { clock, pid, memory, cpu, requests, zone } = this.ports;
     const patience = new Patience(clock.now(), maxWaitMs);
     const ticket = await this.joinLine(session, purpose, patience.deadline, this.ticketRequestOf(ask, await this.rulesNow()), ask);
@@ -986,7 +986,7 @@ export class HostLock {
    * kept share then goes. Its new taking opens a new charge for its class under the same id, which the end marked as
    * it stepped away does not close (`settle` in class-turns.ts).
    */
-  async takeBack(id: string, maxWaitMs: number, pollMs: number, onWait: Tell, stop?: AbortSignal): Promise<TakeBack> {
+  async takeBack(id: string, maxWaitMs: number, onWait: Tell, stop?: AbortSignal): Promise<TakeBack> {
     const { files } = this.ports;
     const name = `${id}.json`;
     if (!SHARE_NAME.test(name)) {
@@ -1009,7 +1009,7 @@ export class HostLock {
       outlastRunning: true,
       back: { id, pid: share.pid, awayMs: share.awayMs ?? 0, ...(share.awayAt === undefined ? {} : { awayAt: Date.parse(share.awayAt) }), ...(whole ? { asked } : {}) },
     };
-    const taking = await this.acquire(share.session, share.purpose, maxWaitMs, pollMs, onWait, ask, stop);
+    const taking = await this.acquire(share.session, share.purpose, maxWaitMs, onWait, ask, stop);
     if (taking.kind === 'taken') {
       await this.orGiveUp(taking.lock, () => files.remove(path));
     }

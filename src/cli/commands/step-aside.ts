@@ -23,7 +23,6 @@ interface Opened {
   readonly lock: HostLock;
   readonly zone: TimeZone;
   readonly waitMs: number;
-  readonly pollMs: number;
 }
 
 async function openLock(runtime: CliRuntime): Promise<Opened> {
@@ -32,7 +31,7 @@ async function openLock(runtime: CliRuntime): Promise<Opened> {
   const zone = teamZone(config, runtime);
   const { delivery } = config;
   const lock = hostLockOf(runtime, deliveryPlaces(delivery, kit.paths).hostLock, delivery.queue, config, lineAdmissionOf(runtime, kit, config), zone);
-  return { lock, zone, waitMs: delivery.queue.waitMinutes * MINUTE_MS, pollMs: delivery.wait.pollSeconds * 1_000 };
+  return { lock, zone, waitMs: delivery.queue.waitMinutes * MINUTE_MS };
 }
 
 /**
@@ -69,9 +68,9 @@ export async function stepAway(_args: ParsedArgs, runtime: CliRuntime): Promise<
  */
 export async function stepBack(_args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const id = heldIdOf(runtime, 'step-back');
-  const { lock, zone, waitMs, pollMs } = await openLock(runtime);
+  const { lock, zone, waitMs } = await openLock(runtime);
   const say = logLineOf(runtime, zone);
-  const back = await lock.takeBack(id, waitMs, pollMs, (holder, ahead, arrivedAfter) => say(`waiting to take back its host share: ${waitText(holder, ahead, zone, arrivedAfter)}`));
+  const back = await lock.takeBack(id, waitMs, (holder, ahead, arrivedAfter) => say(`waiting to take back its host share: ${waitText(holder, ahead, zone, arrivedAfter)}`));
   switch (back.kind) {
     case 'taken':
       runtime.out.stdout(`BACK ${back.lock.purpose}: its host share is taken back`);

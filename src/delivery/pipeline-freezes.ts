@@ -12,7 +12,6 @@ export const PIPELINE_FREEZES_LOCK_FILE = 'pipeline-freezes.lock';
 /** The lock is held for one read and write: it lasts 60 s and is waited for 15 s, as the deploy freezes' lock. */
 export const PIPELINE_FREEZES_LOCK_TTL_MS = 60_000;
 const LOCK_WAIT_MS = 15_000;
-const LOCK_POLL_MS = 500;
 
 const DAY_MS = 86_400_000;
 /** A freeze lasts at most 7 days: a typo'd month or year would otherwise stop every queue for good. */
@@ -191,7 +190,7 @@ type FreezesChange<T> = { readonly kind: 'write'; readonly freezes: readonly Pip
  * unreadable file is left as it is and the change refused, since writing over it would drop the freezes it holds.
  */
 async function changePipelineFreezes<T>(ports: FreezePorts, places: PipelineFreezePlaces, session: string, change: (kept: readonly PipelineFreeze[], nowMs: number) => FreezesChange<T>): Promise<FreezeOutcome<T>> {
-  const taking = await ports.lock.acquire(session, 'pipeline freezes write', LOCK_WAIT_MS, LOCK_POLL_MS, () => undefined);
+  const taking = await ports.lock.acquire(session, 'pipeline freezes write', LOCK_WAIT_MS, () => undefined);
   if (taking.kind === 'busy') {
     return { kind: 'busy', reason: `the pipeline freezes are being written (${holderText(taking.holder, ports.zone)}); try again` };
   }

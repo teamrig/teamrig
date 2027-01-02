@@ -902,7 +902,6 @@ export async function queue(given: ParsedArgs, runtime: CliRuntime): Promise<Exi
           // The purpose is what withdraw's list and other steps' wait lines show, so it names the step's real weight (#1511).
           `${weight}: ${what}`,
           delivery.queue.waitMinutes * MINUTE_MS,
-          delivery.wait.pollSeconds * 1_000,
           (holder, ahead, arrivedAfter) => {
             const text = `${waiting}: ${waitText(holder, ahead, zone, arrivedAfter)}`;
             waits.tell({ cause: causeOfLockWait(holder), text });

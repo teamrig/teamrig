@@ -99,7 +99,6 @@ export async function takeWhenClear(readiness: (phase: ClearancePhase) => Promis
       request.session,
       request.purpose,
       Math.max(0, deadline - clock.now()),
-      request.pollMs,
       (holder, ahead, arrivedAfter) => request.onWait({ cause: causeOfLockWait(holder), text: `the host lock: ${waitText(holder, ahead, request.zone, arrivedAfter)}` }),
       {
         request: request.line,

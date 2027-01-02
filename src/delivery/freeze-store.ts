@@ -13,7 +13,6 @@ export const CLAIMS_LOCK_FILE = 'claims.lock';
 /** The freezes are written under their own lock, held for one read and write: it lasts 60 s and is waited for 15 s. */
 export const FREEZES_LOCK_TTL_MS = 60_000;
 const FREEZES_LOCK_WAIT_MS = 15_000;
-const FREEZES_LOCK_POLL_MS = 500;
 
 /** The first line of `claims.md`, as a team's own deploy tool writes it, in the old name of a deploy freeze. */
 export const CLAIMS_MD_HEADER = '# Quiet claims: active only until their end time (see README.md, rule 3)';
@@ -97,7 +96,7 @@ export function renderClaimsMd(freezes: readonly Freeze[]): string {
  * freezes file is left as it is and the change refused, since writing over it would drop the freezes it holds.
  */
 async function changeFreezes<T>(ports: FreezePorts, places: FreezePlaces, session: string, change: (active: readonly Freeze[]) => FreezesChange<T>): Promise<FreezeOutcome<T>> {
-  const taking = await ports.lock.acquire(session, 'claims write', FREEZES_LOCK_WAIT_MS, FREEZES_LOCK_POLL_MS, () => undefined);
+  const taking = await ports.lock.acquire(session, 'claims write', FREEZES_LOCK_WAIT_MS, () => undefined);
   if (taking.kind === 'busy') {
     return { kind: 'busy', reason: `the freezes are being written (${holderText(taking.holder, ports.zone)}); try again` };
   }

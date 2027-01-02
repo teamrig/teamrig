@@ -84,9 +84,9 @@ describe('hostLockOf (T2210)', () => {
 
   it('orders the line by delivery.queue.admission: in pipeline mode a session running perSessionRunning heavy steps waits on its cap', async () => {
     const lock = lockOf(runtimeOf(new FakeHostMemory(16_000), running()), QUEUE);
-    const first = heldLock(await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined));
+    const first = heldLock(await lock.acquire('alpha', 'heavy: build', 0, () => undefined));
 
-    const second = await lock.acquire('alpha', 'heavy: build web', 0, 30_000, () => undefined);
+    const second = await lock.acquire('alpha', 'heavy: build web', 0, () => undefined);
 
     assert.equal(second.kind, 'busy');
     assert.deepEqual(second.kind === 'busy' ? second.holder : undefined, { kind: 'sessionCap', cap: 1, running: [first] });
@@ -95,29 +95,29 @@ describe('hostLockOf (T2210)', () => {
   it('caps no small step of a session at its heavy cap, a small step holding no place in it (T3286)', async () => {
     const clock = new FakeClock('2030-01-08T10:00:00Z');
     const lock = lockOf(runtimeOf(new FakeHostMemory(16_000), running(), clock), QUEUE);
-    heldLock(await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined));
+    heldLock(await lock.acquire('alpha', 'heavy: build', 0, () => undefined));
     // The build counts as every core it may use until a later reading shows what it really does.
     clock.advance(MAX_WINDOW_MS);
 
-    const small = await lock.acquire('alpha', 'heavy: lint', 0, 30_000, () => undefined, SMALL);
+    const small = await lock.acquire('alpha', 'heavy: lint', 0, () => undefined, SMALL);
 
     assert.equal(small.kind, 'taken');
   });
 
   it('caps no session in serial mode, the line in arrival order as before', async () => {
     const lock = lockOf(runtimeOf(new FakeHostMemory(16_000), running()), { ...QUEUE, admission: 'serial' });
-    heldLock(await lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, SMALL));
+    heldLock(await lock.acquire('alpha', 'heavy: specs', 0, () => undefined, SMALL));
 
-    const second = await lock.acquire('alpha', 'heavy: lint', 0, 30_000, () => undefined, SMALL);
+    const second = await lock.acquire('alpha', 'heavy: lint', 0, () => undefined, SMALL);
 
     assert.equal(second.kind, 'taken');
   });
 
   it('caps no session when delivery.queue.perSessionRunning is 0', async () => {
     const lock = lockOf(runtimeOf(new FakeHostMemory(16_000), running()), { ...QUEUE, perSessionRunning: 0 });
-    heldLock(await lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, SMALL));
+    heldLock(await lock.acquire('alpha', 'heavy: specs', 0, () => undefined, SMALL));
 
-    const second = await lock.acquire('alpha', 'heavy: lint', 0, 30_000, () => undefined, SMALL);
+    const second = await lock.acquire('alpha', 'heavy: lint', 0, () => undefined, SMALL);
 
     assert.equal(second.kind, 'taken');
   });
@@ -158,7 +158,7 @@ describe('hostLockOf (T7997, T8438)', () => {
       );
       const runtime = { ...runtimeOf(new FakeHostMemory(16_000), running, clock), files, ...(shares ? { lines: new HostLines(() => {}) } : {}) };
       clock.advance(10_000);
-      const takings = await Promise.all(['alpha', 'delta'].map((session) => lockOf(runtime, QUEUE).acquire(session, 'heavy: build', 5_000, 30_000, () => undefined)));
+      const takings = await Promise.all(['alpha', 'delta'].map((session) => lockOf(runtime, QUEUE).acquire(session, 'heavy: build', 5_000, () => undefined)));
       assert.deepEqual([takings.map(({ kind }) => kind), files.reads], [['busy', 'busy'], expected]);
     });
   }
@@ -173,11 +173,11 @@ describe('hostLockOf (T2700)', () => {
       const clock = new FakeClock('2030-01-08T10:00:00Z');
       const runtime = runtimeOf(new FakeHostMemory(16_000), running(), clock, new FakeHostCpu(10));
       const lock = lockOf(runtime, { ...QUEUE, heavyIdleCpuPct });
-      const first = heldLock(await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined));
+      const first = heldLock(await lock.acquire('alpha', 'heavy: build', 0, () => undefined));
       lock.began(first.id);
       // The CPU ceiling lets in one heavy step a reading: the next comes once a later one shows the first.
       clock.advance(MAX_WINDOW_MS);
-      const second = await lock.acquire('beta', 'heavy: build', 0, 30_000, () => undefined);
+      const second = await lock.acquire('beta', 'heavy: build', 0, () => undefined);
       results.push(second.kind === 'busy' ? second.holder : second.kind, first);
     }
     const [busy, running25, taken] = results;
@@ -188,7 +188,7 @@ describe('hostLockOf (T2700)', () => {
 describe('hostLockOf (T8427)', () => {
   it('keeps every step off a host busier than host.cpuMaxPct, its files beside the host lock', async () => {
     const runtime = runtimeOf(new FakeHostMemory(16_000), new FakeSessionProcesses(), new FakeClock('2030-01-08T10:00:00Z'), new FakeHostCpu(4));
-    const taking = await lockOf(runtime, QUEUE).acquire('alpha', 'small: specs', 0, 30_000, () => undefined, SMALL);
+    const taking = await lockOf(runtime, QUEUE).acquire('alpha', 'small: specs', 0, () => undefined, SMALL);
     assert.deepEqual(taking, { kind: 'busy', holder: { kind: 'full', busyPct: 96, startingCores: 0, maxPct: 95 } });
     assert.notEqual(await runtime.files.read(`${PATH}.cpu-samples`), undefined);
   });
@@ -198,7 +198,7 @@ describe('hostLockOf (T2192)', () => {
   it('gates a step on free memory over delivery.queue.memoryFloorMb plus heavyReserveMb', async () => {
     const lock = lockOf(runtimeOf(new FakeHostMemory(100)), QUEUE);
 
-    const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: build', 0, () => undefined);
 
     assert.deepEqual(taking, { kind: 'busy', holder: { kind: 'memory', freeMb: 100, heldMb: 0, needMb: 8192, floorMb: 4096, reserveMb: 4096, shares: [] } });
   });
@@ -207,7 +207,7 @@ describe('hostLockOf (T2192)', () => {
     const memory = new FakeHostMemory(16_000).lists([], { usedMb: 28_000, limitMb: 32_000 });
     const lock = lockOf(runtimeOf(memory), QUEUE);
 
-    const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: build', 0, () => undefined);
 
     assert.deepEqual(taking, { kind: 'busy', holder: { kind: 'commit', usedMb: 28_000, limitMb: 32_000, maxPct: 92, reserveMb: 4096, shares: [] } });
   });
@@ -219,9 +219,9 @@ describe('hostLockOf (T2192)', () => {
     await tabs.add({ id: 'h1', team: 'alpha', session: 'web', needMb: 2500, needCommittedMb: 5000, openedAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T10:05:00.000Z' });
     const lock = lockOf(runtime, QUEUE);
 
-    const waiting = await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined);
+    const waiting = await lock.acquire('alpha', 'heavy: build', 0, () => undefined);
     clock.advance(5 * 60_000);
-    const loaded = await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined);
+    const loaded = await lock.acquire('alpha', 'heavy: build', 0, () => undefined);
 
     assert.deepEqual(waiting, {
       kind: 'busy',
@@ -233,7 +233,7 @@ describe('hostLockOf (T2192)', () => {
   it('holds a lock taken on a roomy host for delivery.queue.lockTtlMinutes', async () => {
     const lock = lockOf(runtimeOf(new FakeHostMemory(16_000)), QUEUE);
 
-    const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'heavy: build', 0, () => undefined);
 
     assert.equal(heldMinutes(heldLock(taking)), 150);
   });
@@ -243,7 +243,7 @@ describe('freezesLockOf (T2192)', () => {
   it('takes its lock for a minute however short host memory is, as it guards no step', async () => {
     const lock = freezesLockOf(runtimeOf(new FakeHostMemory(100)), PATH, TimeZone.UTC);
 
-    const taking = await lock.acquire('alpha', 'freeze: write', 0, 30_000, () => undefined);
+    const taking = await lock.acquire('alpha', 'freeze: write', 0, () => undefined);
 
     assert.equal(heldMinutes(heldLock(taking)), FREEZES_LOCK_TTL_MS / 60_000);
   });

@@ -63,7 +63,7 @@ function eitherStop(stop: AbortSignal, own: AbortSignal | undefined): AbortSigna
 /** `lock`, whose wait rejects with the stop's reason once `stop` aborts, releasing what it took (`HostLock.acquire`). */
 export function stoppableLock(lock: LockPort, stop: AbortSignal): LockPort {
   return {
-    acquire: (session, purpose, maxWaitMs, pollMs, onWait, ask, own) => lock.acquire(session, purpose, maxWaitMs, pollMs, onWait, ask, eitherStop(stop, own)),
+    acquire: (session, purpose, maxWaitMs, onWait, ask, own) => lock.acquire(session, purpose, maxWaitMs, onWait, ask, eitherStop(stop, own)),
     release: (held) => lock.release(held),
   };
 }
