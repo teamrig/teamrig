@@ -711,8 +711,8 @@ test("fetches main once more when the fetch lost a ref-store race with another f
 });
 
 test('reads the repo dir and the polling flags', () => {
-  assert.deepEqual(parseArgs(['C:/repo']), { dir: 'C:/repo', head: null, timeoutMin: 45, intervalS: 60, noteFile: null, approved: null, release: null, preflight: false });
-  assert.deepEqual(parseArgs(['C:/repo', '--head', 'feature/x', '--timeout-min', '5', '--interval-s', '10']), { dir: 'C:/repo', head: 'feature/x', timeoutMin: 5, intervalS: 10, noteFile: null, approved: null, release: null, preflight: false });
+  assert.deepEqual(parseArgs(['C:/repo']), { dir: 'C:/repo', head: null, timeoutMin: 45, intervalS: 60, noteFile: null, approved: null, release: null, preflight: false, keepLocal: false });
+  assert.deepEqual(parseArgs(['C:/repo', '--head', 'feature/x', '--timeout-min', '5', '--interval-s', '10']), { dir: 'C:/repo', head: 'feature/x', timeoutMin: 5, intervalS: 10, noteFile: null, approved: null, release: null, preflight: false, keepLocal: false });
   assert.equal(parseArgs(['C:/repo', '--approved', 'abc1234def']).approved, 'abc1234def');
   assert.throws(() => parseArgs(['C:/repo', '--approved', 'HEAD']), /usage: ship\.ts merge/);
   assert.throws(() => parseArgs([]), /usage: ship\.ts merge/);
@@ -910,6 +910,7 @@ function runFixture(fixture: RunFixture = {}): {
   local: FakeGate;
   renamedCallers: ReturnType<typeof mock.fn<MergeDeps['renamedCallers']>>;
   sweep: ReturnType<typeof mock.fn<MergeDeps['sweep']>>;
+  clearLocal: ReturnType<typeof mock.fn<MergeDeps['clearLocal']>>;
   clearMerge: ReturnType<typeof mock.fn<MergeDeps['clearMerge']>>;
   clearTaskMerge: ReturnType<typeof mock.fn<MergeDeps['clearTaskMerge']>>;
   pullTask: ReturnType<typeof mock.fn<MergeDeps['pullTask']>>;
@@ -979,6 +980,7 @@ function runFixture(fixture: RunFixture = {}): {
   const ghFor = mock.fn((_token: string): Gh => github);
   const renamedCallers = mock.fn((_base: string, _tip: string, _repo: string): string | null => fixture.renamedCallers ?? null);
   const sweep = mock.fn<MergeDeps['sweep']>(() => undefined);
+  const clearLocal = mock.fn<MergeDeps['clearLocal']>(() => Promise.resolve());
   const clearMerge = mock.fn<MergeDeps['clearMerge']>(() => Promise.resolve(fixture.clearance ?? { kind: 'approved', by: 'lead' }));
   const clearTaskMerge = mock.fn<MergeDeps['clearTaskMerge']>(() => Promise.resolve(fixture.clearance ?? { kind: 'approved', by: 'lead' }));
   const pullTask = mock.fn<MergeDeps['pullTask']>(() => Promise.resolve(fixture.task === null ? undefined : (fixture.task ?? TASK)));
@@ -1032,6 +1034,7 @@ function runFixture(fixture: RunFixture = {}): {
     gate: local.gate,
     renamedCallers,
     sweep,
+    clearLocal,
     clearMerge,
     clearTaskMerge,
     pullTask,
@@ -1073,10 +1076,10 @@ function runFixture(fixture: RunFixture = {}): {
     out: line => out.push(line),
     err: line => err.push(line),
   };
-  return { deps, gitCalls, out, err, ghFor, ghWrites: writes, local, renamedCallers, sweep, clearMerge, clearTaskMerge, pullTask, releaseRefusal, catchUp, releaseCatchUp, releaseRepush, shareCalls, enqueued, statusWrites };
+  return { deps, gitCalls, out, err, ghFor, ghWrites: writes, local, renamedCallers, sweep, clearLocal, clearMerge, clearTaskMerge, pullTask, releaseRefusal, catchUp, releaseCatchUp, releaseRepush, shareCalls, enqueued, statusWrites };
 }
 
-const ARGS: MergeArgs = { dir: 'C:/repo', head: BRANCH, timeoutMin: 10, intervalS: 60, noteFile: null, approved: null, release: null, preflight: false };
+const ARGS: MergeArgs = { dir: 'C:/repo', head: BRANCH, timeoutMin: 10, intervalS: 60, noteFile: null, approved: null, release: null, preflight: false, keepLocal: false };
 /** What `ship.ts merge` says once the lead's approval cleared the head (T2788). */
 const APPROVED_LINE = `merge of ${BRANCH} abc1234de: approved by lead`;
 
@@ -1296,6 +1299,7 @@ test('a drift check whose fetch lost a race keeps the merge a success: retried o
     `UNCHECKED the drift check could not run: could not compare main999 with the checked abc1234: ${REF_RACE}; check by hand that main999 holds the tree the checks passed on`,
   ]);
   assert.equal(twice.sweep.mock.callCount(), 1, 'a landed merge sweeps its head as usual');
+  assert.equal(twice.clearLocal.mock.callCount(), 1, 'and its worktree goes');
 });
 
 test('a head main moved past while the merge waited is caught up and the head catch-up names merges (T2809)', async () => {
@@ -2110,6 +2114,44 @@ test("once merged, drifted or not, it sweeps the merged head's leftovers; a refu
   }
 });
 
+test('a merged head is cleared from the repo dir last, at the sha that merged; a release, a drift, a refusal and --no-delete-local keep it (T5571)', async () => {
+  for (const [fixture, landed] of [
+    [{}, { repo: REPO, head: BRANCH, sha: SHA }],
+    [{ queue: true }, { repo: REPO, head: BRANCH, sha: SHA }],
+    [{ mainTip: MOVED, catchUp: [CAUGHT_UP] }, { repo: REPO, head: NEXT, sha: REBASED }],
+  ] as const) {
+    const merged = runFixture(fixture);
+    const order: string[] = [];
+    merged.sweep.mock.mockImplementation(() => {
+      order.push('sweep');
+    });
+    merged.clearLocal.mock.mockImplementation(() => {
+      order.push('clearLocal');
+      return Promise.resolve();
+    });
+    assert.equal(await runMerge(ARGS, merged.deps), 0);
+    assert.deepEqual(merged.clearLocal.mock.calls.map(call => call.arguments), [[landed, 'main']]);
+    assert.deepEqual(order, ['sweep', 'clearLocal']);
+  }
+
+  const switched = runFixture();
+  assert.equal(await runMerge({ ...ARGS, keepLocal: true }, switched.deps), 0);
+  const release = runFixture({ release: {} });
+  assert.equal(await runMerge({ ...ARGS, head: null, release: 'T9' }, release.deps), 0);
+  const drifted = runFixture({ mergedTree: 'tree-other' });
+  assert.equal(await runMerge(ARGS, drifted.deps), 1);
+  const refused = runFixture({ mainTip: MOVED });
+  assert.equal(await runMerge(ARGS, refused.deps), 1);
+  for (const kept of [switched, release, drifted, refused]) assert.equal(kept.clearLocal.mock.callCount(), 0);
+});
+
+test('parseArgs takes --no-delete-local wherever it stands, beside --preflight (T5571)', () => {
+  assert.equal(parseArgs(['C:/repo', '--no-delete-local', '--head', 'feature/x']).keepLocal, true);
+  const both = parseArgs(['C:/repo', '--head', 'feature/x', '--preflight', '--no-delete-local', '--approved', 'abc1234']);
+  assert.deepEqual([both.head, both.approved, both.preflight, both.keepLocal], ['feature/x', 'abc1234', true, true]);
+  assert.equal(parseArgs(['C:/repo', '--preflight']).keepLocal, false);
+});
+
 test('the command turns a usage or git error into one line and exit 1', async t => {
   const consoleError = t.mock.method(console, 'error', () => undefined);
   assert.equal(await mergeCommand([]), 1);
@@ -2302,7 +2344,7 @@ test('a branch whose task links no issue opens no pull request and says how to l
 });
 
 test('parseArgs takes --preflight wherever it stands, and every other flag keeps its value (T6679)', () => {
-  const merge = { dir: 'C:/repo', head: 'feature/x', timeoutMin: 45, intervalS: 60, noteFile: 'C:/n.md', approved: 'abc1234', release: null, preflight: true };
+  const merge = { dir: 'C:/repo', head: 'feature/x', timeoutMin: 45, intervalS: 60, noteFile: 'C:/n.md', approved: 'abc1234', release: null, preflight: true, keepLocal: false };
   assert.deepEqual(parseArgs(['C:/repo', '--preflight', '--head', 'feature/x', '--approved', 'abc1234', '--note-file', 'C:/n.md']), merge);
   assert.deepEqual(parseArgs(['C:/repo', '--head', 'feature/x', '--approved', 'abc1234', '--note-file', 'C:/n.md', '--preflight']), merge);
   assert.equal(parseArgs(['C:/repo', '--head', 'feature/x']).preflight, false);

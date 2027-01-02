@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import { isRaiseOnly, parsePlan, parseShipArgs, withPlanVersion, withRaiseLast, withRaisedVersion } from './ship-plan.ts';
 
 test('reads a ship\'s repo, plan and base, merging only when asked', () => {
-  assert.deepEqual(parseShipArgs(['C:/w', 'C:/s/plan.json']), { repo: 'C:/w', plan: 'C:/s/plan.json', base: 'origin/main', merge: false, noteFile: null, approved: null });
-  assert.deepEqual(parseShipArgs(['C:/w', 'C:/s/plan.json', 'origin/dev', '--merge']), { repo: 'C:/w', plan: 'C:/s/plan.json', base: 'origin/dev', merge: true, noteFile: null, approved: null });
-  assert.deepEqual(parseShipArgs(['C:/w', '--merge', '--note-file', 'C:/s/note.md', 'C:/s/plan.json']), { repo: 'C:/w', plan: 'C:/s/plan.json', base: 'origin/main', merge: true, noteFile: 'C:/s/note.md', approved: null });
+  assert.deepEqual(parseShipArgs(['C:/w', 'C:/s/plan.json']), { repo: 'C:/w', plan: 'C:/s/plan.json', base: 'origin/main', merge: false, noteFile: null, approved: null, keepLocal: false });
+  assert.deepEqual(parseShipArgs(['C:/w', 'C:/s/plan.json', 'origin/dev', '--merge']), { repo: 'C:/w', plan: 'C:/s/plan.json', base: 'origin/dev', merge: true, noteFile: null, approved: null, keepLocal: false });
+  assert.deepEqual(parseShipArgs(['C:/w', '--merge', '--note-file', 'C:/s/note.md', 'C:/s/plan.json']), { repo: 'C:/w', plan: 'C:/s/plan.json', base: 'origin/main', merge: true, noteFile: 'C:/s/note.md', approved: null, keepLocal: false });
 });
 
 test('reads the approved head a merge names, a short or a full sha (T2788)', () => {
@@ -19,6 +19,11 @@ test('refuses --approved without a sha, or without --merge', () => {
   assert.throws(() => parseShipArgs(['C:/w', 'plan.json', '--merge', '--approved', 'HEAD']), /--approved needs the approved head's sha/);
   assert.throws(() => parseShipArgs(['C:/w', 'plan.json', '--merge', '--approved', '5efae2']), /--approved needs the approved head's sha/);
   assert.throws(() => parseShipArgs(['C:/w', 'plan.json', '--approved', '5efae2e91']), /--approved clears the merge that --merge runs: pass --merge too/);
+});
+
+test('reads --no-delete-local, which keeps what --merge removes, and refuses it without --merge (T5571)', () => {
+  assert.equal(parseShipArgs(['C:/w', '--no-delete-local', 'plan.json', '--merge']).keepLocal, true);
+  assert.throws(() => parseShipArgs(['C:/w', 'plan.json', '--no-delete-local']), /pass --merge too/);
 });
 
 test('refuses ship arguments it cannot read', () => {

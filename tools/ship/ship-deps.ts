@@ -23,7 +23,7 @@ import { TEAMRIG_VERSION_FILES } from './version-bump.ts';
  * repos.json by the repo's origin. Each piece is tested in its own module; ship-deps.test.ts runs the ones that stay
  * inside a temp repo.
  */
-export function realShipDeps(repo: string, noteFile: string | null): ShipDeps {
+export function realShipDeps(repo: string, noteFile: string | null, keepLocal: boolean): ShipDeps {
   const run = (command: string, args: readonly string[]): void => {
     console.log(`\n$ ${command} ${args.join(' ')}`);
     execFileSync(command, args, { cwd: repo, stdio: 'inherit' });
@@ -50,7 +50,7 @@ export function realShipDeps(repo: string, noteFile: string | null): ShipDeps {
     proveTree: (scope) => proveTree(repo, profile.local, realGateDeps(repo, log), scope),
     mergeChecks: profile.mergeChecks,
     push: () => pushOwnBranch(gitLine, profile.main),
-    merge: (branch) => mergeBranch([repo, '--head', branch, ...(noteFile === null ? [] : ['--note-file', noteFile])]),
+    merge: (branch) => mergeBranch([repo, '--head', branch, ...(noteFile === null ? [] : ['--note-file', noteFile]), ...(keepLocal ? ['--no-delete-local'] : [])]),
     mainMove: () => mainMovedPast(gitLine, profile.main),
     clearMerge: clearMergeFrom(process.env, { env: process.env, userHome: homedir(), files: nodeFiles(realSleep), clock: systemClock }, repoChanges(git, profile.main, profile.regenerated), shippedHostGlobs()),
     ...approvalReads(git, `refs/remotes/origin/${profile.main}`, () => teamrigShipWritesOf(profile.regenerated)),

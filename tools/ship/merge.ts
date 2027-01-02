@@ -23,6 +23,7 @@ import { type MergeOutcome, type PullRequest, commentOnPull, findOpenPull, openP
 import { type MergedHead, pullsOfHead, sweepAfterMerge } from './leftovers.ts';
 import { type GateDeps, proveTree, realGateDeps } from './local-gate.ts';
 import { type LandingTurn, type TurnAsk, frontTaskOf, processLandingTurn } from './landing-turn.ts';
+import { clearMergedWorktree } from './merged-worktree.ts';
 import { type HeldReleaseRequest, type ReleaseCatchUpRequest, catchUpRelease, repushHeldRelease } from './release-catch-up.ts';
 import { releaseRefusal } from './release-pull.ts';
 import { queueLanding } from './merge-queue.ts';
@@ -48,6 +49,8 @@ import { describeCredential } from './token-check.ts';
  * command while a consumer on this machine still calls only the old name (see renamed-callers.ts). Once merged,
  * it deletes on origin the merged head while it is still at the merged sha, the branches an earlier push of the
  * same task left with no work main lacks, and that task's closed, unmerged pull requests' heads (leftovers.ts).
+ * Last, a repo dir that is the merged head's linked worktree goes with its local branch, unless `--no-delete-local` is
+ * given, the merge drifted, or the worktree holds anything else (merged-worktree.ts, T5571).
  *
  * `--release <task>` merges the repo's release pull request instead (T4645): the head its release tool pushed, read
  * from origin, only while it holds nothing but a release (release-pull.ts), on that task's approval; the merge never
@@ -593,15 +596,17 @@ export interface MergeArgs {
    * approval) and exit, merging nothing; a queue runs it before the host-lock wait, so a bad note fails at once.
    */
   preflight: boolean;
+  /** `--no-delete-local` (T5571): the merged branch and its linked worktree stay, for work still owed there. */
+  keepLocal: boolean;
 }
 
 export function parseArgs(argv: readonly string[]): MergeArgs {
-  const usage = 'usage: ship.ts merge <repo dir> [--head <branch> | --release <task>] [--approved <sha>] [--timeout-min <n>] [--interval-s <n>] [--note-file <path>] [--preflight]';
+  const usage = 'usage: ship.ts merge <repo dir> [--head <branch> | --release <task>] [--approved <sha>] [--timeout-min <n>] [--interval-s <n>] [--note-file <path>] [--no-delete-local] [--preflight]';
   const [dir, ...flags] = argv;
   if (dir === undefined || dir.startsWith('--')) throw new Error(usage);
-  // The one switch, taken out wherever it stands, so every other flag keeps its value after it.
-  const rest = flags.filter(flag => flag !== '--preflight');
-  const parsed: MergeArgs = { dir, head: null, timeoutMin: 45, intervalS: 60, noteFile: null, approved: null, release: null, preflight: rest.length < flags.length };
+  // The switches, taken out wherever they stand, so every other flag keeps its value after it.
+  const rest = flags.filter(flag => flag !== '--preflight' && flag !== '--no-delete-local');
+  const parsed: MergeArgs = { dir, head: null, timeoutMin: 45, intervalS: 60, noteFile: null, approved: null, release: null, preflight: flags.includes('--preflight'), keepLocal: flags.includes('--no-delete-local') };
   for (let i = 0; i < rest.length; i += 2) {
     const [flag, value] = [rest[i], rest[i + 1]];
     if (value === undefined) throw new Error(`${flag ?? ''} needs a value`);
@@ -853,6 +858,8 @@ export interface MergeDeps {
   renamedCallers: (base: string, tip: string, repo: string) => string | null;
   /** After a head merged: deletes it, its task's leftovers and its task's closed heads on origin (leftovers.ts); never throws. */
   sweep: (merged: MergedHead, profile: RepoProfile, gh: Gh) => void;
+  /** Last, after a head merged: removes the repo dir when it is that head's linked worktree, with its local branch (merged-worktree.ts, T5571); never throws. */
+  clearLocal: (merged: MergedHead, main: string) => Promise<void>;
   /** Whether the caller may merge the branch at its head on the approval it names (approval.ts, T2788). */
   clearMerge: ClearMerge;
   /** Whether the caller may merge the release pull request's head on the approval of the release task it names (T4645). */
@@ -1419,6 +1426,8 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
     // The merge landed: a check that could not read main is no failure of it, so the exit stays 0 (#1452).
     deps.err(`UNCHECKED the drift check could not run: ${result.reason}; check by hand that ${result.sha.slice(0, 7)} holds the tree the checks passed on`);
   }
+  // Last, since nothing may read the repo dir once it is gone; a drifted merge returned above, its tree kept to look into.
+  if (args.release === null && !args.keepLocal) await deps.clearLocal({ repo, head, sha }, profile.main);
   return done(0);
 }
 
@@ -1457,6 +1466,15 @@ export function realMergeDeps(dir: string): MergeDeps {
     scrubRules: () => scrubRules(undefined, { git: createGit(dir), readFile: path => readFile(path) }),
     renamedCallers: (base, tip, repo) => renamedCallersRefusal({ base, tip, repo }, { env: process.env, userHome: homedir() }, realRenamedCallersDeps(dir, out)),
     sweep: (merged, profile, gh) => sweepAfterMerge(merged, profile, { git, pullsOf: pullsOfHead(gh, merged.repo), out, err }),
+    clearLocal: (merged, main) =>
+      clearMergedWorktree(dir, merged, {
+        git,
+        fetchMain: () => {
+          mainBranchOf(git, main).tip();
+        },
+        runCli: runOwnCli,
+        out,
+      }),
     clearMerge: clearMergeFrom(process.env, kitReader, changes, hostGlobs),
     clearTaskMerge: clearTaskMergeFrom(process.env, kitReader, changes, hostGlobs),
     // The untrimmed git: a trim would hide a whitespace edit in the diff the release check reads.
