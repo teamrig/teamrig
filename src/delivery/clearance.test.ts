@@ -62,7 +62,6 @@ function world(initial: Readonly<Record<string, string>> = {}, maxWaitMs: number
   const lock = new HostLock(LOCK_PATH, 150 * 60_000, {
     files,
     clock,
-    sleep,
     ...linePorts(clock, sleep),
     ...(memory === undefined && busyPct === undefined ? {} : { readings: gateReadings(clock, { memory, cpu }) }),
     pid: ME,

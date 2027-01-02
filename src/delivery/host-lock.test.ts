@@ -29,7 +29,6 @@ import type { HeldWakes, StartPlace } from './held-wakes.ts';
 import { CpuGate, startIdleOf, type CpuGateConfig } from './cpu.ts';
 import {
   busyText,
-  FIRST_IN_LINE_POLL_MS,
   HostLock,
   holderText,
   sharesCount,
@@ -51,7 +50,7 @@ import {
 } from './host-lock.ts';
 import { HostLines } from './host-line.ts';
 import { READING_EVERY_MS } from './host-readings.ts';
-import { LOOK_GAP_MS } from './line-keeper.ts';
+import { LOOK_GAP_MS, UNWATCHED_LOOK_MS } from './line-keeper.ts';
 import { TICKET_GRACE_MS } from './line-order.ts';
 import { isHeavyShare } from './lock-records.ts';
 import { MemoryGate, type MemoryGateConfig } from './memory-gate.ts';
@@ -141,7 +140,6 @@ function world(
   const lock = new HostLock(PATH, TTL_MS, {
     files,
     clock,
-    sleep: passes,
     ...linePorts(clock, passes),
     pid: ME,
     zone: JERUSALEM,
@@ -188,7 +186,6 @@ function lockOver(files: Files, clock: FakeClock, pid: number = ME, sleep: Sleep
   return new HostLock(PATH, TTL_MS, {
     files,
     clock,
-    sleep,
     ...linePorts(clock, sleep),
     pid,
     zone: JERUSALEM,
@@ -435,7 +432,7 @@ describe('HostLock.acquire', () => {
     const taking = await lock.acquire('alpha', 'heavy: test', 60 * 60_000, 30_000, (holder) => told.push(holderText(holder, TimeZone.UTC)));
     assert.equal(taking.kind, 'taken');
     assert.deepEqual(told, ['po (heavy: build) since 2030-01-08 09:50 UTC']);
-    assert.deepEqual(clock.sleeps, [FIRST_IN_LINE_POLL_MS, FIRST_IN_LINE_POLL_MS]);
+    assert.deepEqual(clock.sleeps, [UNWATCHED_LOOK_MS, UNWATCHED_LOOK_MS]);
     assert.equal(JSON.parse(files.get(PATH) ?? '{}').session, 'alpha');
   });
 
@@ -465,7 +462,7 @@ describe('HostLock.acquire', () => {
       stop.abort();
     });
     await assert.rejects(lock.acquire('alpha', 'heavy: test', 60 * 60_000, 30_000, () => undefined, undefined, stop.signal), (error) => error === stop.signal.reason);
-    assert.deepEqual([clock.sleeps, files.get(PATH), await lineOf(files)], [[FIRST_IN_LINE_POLL_MS], heldBy(), []], 'it left the line');
+    assert.deepEqual([clock.sleeps, files.get(PATH), await lineOf(files)], [[UNWATCHED_LOOK_MS], heldBy(), []], 'it left the line');
   });
 
   it('never takes even a free lock once its stop has aborted', async () => {
@@ -488,7 +485,7 @@ describe('HostLock.acquire', () => {
     const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, (holder) => told.push(holderText(holder, TimeZone.UTC)));
     assert.equal(taking.kind, 'taken');
     assert.deepEqual(told, ['a writer that has not finished writing']);
-    assert.deepEqual(clock.sleeps, Array.from({ length: HostLock.UNREADABLE_GRACE_MS / FIRST_IN_LINE_POLL_MS }, () => FIRST_IN_LINE_POLL_MS));
+    assert.deepEqual(clock.sleeps, Array.from({ length: HostLock.UNREADABLE_GRACE_MS / UNWATCHED_LOOK_MS }, () => UNWATCHED_LOOK_MS));
     assert.equal(JSON.parse(files.get(PATH) ?? '{}').session, 'alpha');
   });
 
@@ -552,7 +549,7 @@ describe('HostLock.acquire in arrival order', () => {
       'bravo (heavy: lint), next in line, waiting since 2030-01-08 09:59 UTC; 1 ahead in line',
       'bravo (heavy: build) since 2030-01-08 09:50 UTC',
     ]);
-    assert.deepEqual([...new Set(clock.sleeps)], [FIRST_IN_LINE_POLL_MS], 'folders that cannot be watched are looked at every 2 s, behind a waiter too');
+    assert.deepEqual([...new Set(clock.sleeps)], [UNWATCHED_LOOK_MS], 'folders that cannot be watched are looked at every 2 s, behind a waiter too');
     assert.deepEqual([fileOf(files), taking.kind === 'taken' ? taking.lock.id : ''], [
       { id: 't1', pid: ME, session: 'alpha', purpose: 'heavy: test', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:01:02.000Z', expiresAt: '2030-01-08T12:31:02.000Z' },
       't1',
@@ -672,7 +669,7 @@ describe('HostLock.acquire in a moving line', () => {
     const clock = new FakeClock('2030-01-08T10:00:00Z');
     const taking = await lockOver(files, clock).acquire('alpha', 'heavy: test', 120_000, 30_000, () => undefined);
     assert.equal(taking.kind, 'taken');
-    assert.deepEqual([files.refused, files.get(path), clock.sleeps], [3, undefined, [FIRST_IN_LINE_POLL_MS, FIRST_IN_LINE_POLL_MS]], 'it takes no turn past the ticket, looking again every 2 s');
+    assert.deepEqual([files.refused, files.get(path), clock.sleeps], [3, undefined, [UNWATCHED_LOOK_MS, UNWATCHED_LOOK_MS]], 'it takes no turn past the ticket, looking again every 2 s');
   });
 
   for (const code of ['EPERM', 'EIO']) {
@@ -786,7 +783,7 @@ describe('HostLock.withdraw', () => {
     });
     const taking = await lock.acquire('alpha', 'heavy: test', 60 * 60_000, 30_000, () => undefined);
     assert.deepEqual([taking, done.map((withdrawal) => `${withdrawal.kind} ${withdrawal.waiter.purpose}`)], [{ kind: 'withdrawn' }, ['withdrawn heavy: test']]);
-    assert.deepEqual([fileOf(files), await lineOf(files), clock.sleeps], [JSON.parse(heldBy()), [], [FIRST_IN_LINE_POLL_MS]]);
+    assert.deepEqual([fileOf(files), await lineOf(files), clock.sleeps], [JSON.parse(heldBy()), [], [UNWATCHED_LOOK_MS]]);
   });
 
   it('stops a step holding the lock while small steps end once withdrawn, releasing the lock', async () => {
@@ -963,7 +960,7 @@ describe('HostLock shares', () => {
     const told: string[] = [];
     const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { need: SMALL });
     assert.deepEqual(told, ['1 small step: po (heavy: specs) since 2030-01-08 09:50 UTC; host memory: 8191 MB free, 2048 MB held for it, 6144 MB needed (4096 kept free for the host + 2048 for this step)']);
-    assert.deepEqual(clock.sleeps, [FIRST_IN_LINE_POLL_MS, FIRST_IN_LINE_POLL_MS]);
+    assert.deepEqual(clock.sleeps, [UNWATCHED_LOOK_MS, UNWATCHED_LOOK_MS]);
     assert.deepEqual(taking.kind === 'taken' ? taking.sharing : undefined, { freeMb: 8191, others: [], heavy: false });
   });
 
@@ -996,7 +993,7 @@ describe('HostLock shares', () => {
     const { clock, files, lock } = world({ [PATH]: '{"tok' }, undefined, new FakeHostMemory(16_000));
     const taking = await lock.acquire('alpha', 'heavy: specs', 60_000, 30_000, () => undefined, { need: SMALL });
     assert.equal(taking.kind === 'taken' ? taking.sharing?.freeMb : undefined, 16_000);
-    assert.deepEqual([clock.sleeps.length, files.get(PATH)], [HostLock.UNREADABLE_GRACE_MS / FIRST_IN_LINE_POLL_MS, undefined]);
+    assert.deepEqual([clock.sleeps.length, files.get(PATH)], [HostLock.UNREADABLE_GRACE_MS / UNWATCHED_LOOK_MS, undefined]);
   });
 
   it('makes a step that took the lock wait, holding it, for the shares to end, then renews its lock', async () => {
@@ -1014,7 +1011,7 @@ describe('HostLock shares', () => {
     const told: string[] = [];
     const taking = await lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, (holder) => told.push(holderText(holder, TimeZone.UTC)));
     assert.deepEqual(told, ['1 small step: po (heavy: specs) since 2030-01-08 09:50 UTC']);
-    assert.deepEqual([clock.sleeps, holders], [[FIRST_IN_LINE_POLL_MS, FIRST_IN_LINE_POLL_MS], ['alpha', 'alpha']], 'it holds the lock while it waits');
+    assert.deepEqual([clock.sleeps, holders], [[UNWATCHED_LOOK_MS, UNWATCHED_LOOK_MS], ['alpha', 'alpha']], 'it holds the lock while it waits');
     const renewed = { id: 't1', pid: ME, session: 'alpha', purpose: 'heavy: build', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T12:30:04.000Z' };
     assert.deepEqual([taking, fileOf(files)], [{ kind: 'taken', lock: renewed }, onDisk(renewed)]);
   });
@@ -1070,7 +1067,7 @@ describe('HostLock shares', () => {
       stop.abort();
     });
     await assert.rejects(lock.acquire('alpha', 'heavy: build', 60 * 60_000, 30_000, () => undefined, undefined, stop.signal), (error) => error === stop.signal.reason);
-    assert.deepEqual([clock.sleeps, files.get(PATH), files.get(path), await lineOf(files)], [[FIRST_IN_LINE_POLL_MS], undefined, text, []]);
+    assert.deepEqual([clock.sleeps, files.get(PATH), files.get(path), await lineOf(files)], [[UNWATCHED_LOOK_MS], undefined, text, []]);
   });
 
   it('never holds its lock past the lock expiry while it waits for the shares', async () => {
@@ -1698,7 +1695,7 @@ describe('HostLock admission (T2210)', () => {
     const { clock, files, lock } = world({ [ADMIT]: claim }, undefined, undefined, PIPELINE);
     const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined, { request: REQUEST });
     assert.deepEqual([taking.kind, files.get(ADMIT)], ['taken', undefined]);
-    assert.deepEqual(clock.sleeps, Array.from({ length: 15 }, () => FIRST_IN_LINE_POLL_MS));
+    assert.deepEqual(clock.sleeps, Array.from({ length: 15 }, () => UNWATCHED_LOOK_MS));
   });
 
   for (const [label, claim] of [
@@ -1998,7 +1995,7 @@ describe('HostLock heavy shares (T2210)', () => {
     const taking = await lock.acquire('alpha', 'heavy: build', 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { request: REQUEST });
     assert.deepEqual(told, ['2 heavy steps running, the cap 2: po (heavy: build) since 2030-01-08 09:50 UTC, web (heavy: build) since 2030-01-08 09:55 UTC']);
     assert.deepEqual(seen, [{ reason: 'heavyCap', text: 'the heavy cap of 2', since: '2030-01-08T10:00:00.000Z' }]);
-    assert.deepEqual([clock.sleeps, taking.kind === 'taken' ? taking.sharing : undefined], [[FIRST_IN_LINE_POLL_MS], { others: [WEB_HEAVY], heavy: true }]);
+    assert.deepEqual([clock.sleeps, taking.kind === 'taken' ? taking.sharing : undefined], [[UNWATCHED_LOOK_MS], { others: [WEB_HEAVY], heavy: true }]);
   });
 
   it('keeps a second heavy step waiting at maxHeavyParallel 1, refusing it when its wait runs out, and writes no share', async () => {
@@ -2857,7 +2854,6 @@ describe('HostLock all-core steps never share the host (T6513)', () => {
     const lock = new HostLock(PATH, TTL_MS, {
       files,
       clock,
-      sleep: clock.sleep,
       ...linePorts(clock),
       readings: gateReadings(clock, { memory: new FakeHostMemory(16_000), cpu: new FakeHostCpu(100), sleep: noGap }),
       pid: ME,
@@ -2913,7 +2909,6 @@ describe('HostLock: the steps of one process share their line (T7997, T8438)', (
     return new HostLock(PATH, TTL_MS, {
       files,
       clock,
-      sleep: clock.sleep,
       ...waits,
       pid: ME,
       zone: JERUSALEM,
@@ -2972,7 +2967,7 @@ describe('HostLock: the steps of one process share their line (T7997, T8438)', (
       await clock.sleep(ms);
     };
     const taking = await stepOver(files, clock, 'a', linePorts(clock, pass)).acquire('alpha', 'heavy: test', 5 * 60_000, 30_000, () => undefined, { request: ALPHA });
-    assert.deepEqual([taking.kind, passedOn(clock)], ['withdrawn', FIRST_IN_LINE_POLL_MS]);
+    assert.deepEqual([taking.kind, passedOn(clock)], ['withdrawn', UNWATCHED_LOOK_MS]);
   });
 });
 
@@ -3076,7 +3071,7 @@ describe('HostLock through the queue cutoff (T2896)', () => {
       done = await lockOver(store, time, 77).withdraw('alpha', () => true);
     });
     const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined, CUTOFF);
-    assert.deepEqual([taking, done.map((withdrawal) => withdrawal.kind), await lineOf(files), clock.sleeps], [{ kind: 'withdrawn' }, ['withdrawn'], [], [FIRST_IN_LINE_POLL_MS]]);
+    assert.deepEqual([taking, done.map((withdrawal) => withdrawal.kind), await lineOf(files), clock.sleeps], [{ kind: 'withdrawn' }, ['withdrawn'], [], [UNWATCHED_LOOK_MS]]);
     assert.equal(files.get(PATH), undefined);
   });
 

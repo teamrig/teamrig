@@ -659,8 +659,8 @@ async function dropOwnWait(runtime: CliRuntime, dir: string): Promise<void> {
  * rather than beat the taker to it at every poll (T7740). Each step it takes runs under its claim (T7748), and at
  * each poll it adopts the steps an older teamrig's live dispatcher claims while their runs still wait for their turn,
  * runs them under the same id and log at their first place in the line, and stops that dispatcher once nothing names
- * it, so an older dispatcher's waiting steps never wait on its retiring. The steps it runs share their reads of the
- * line's tickets (T7997), so its load does not grow with each step that waits. Given `sample`, it samples the host lock's
+ * it, so an older dispatcher's waiting steps never wait on its retiring. The steps it runs wait in one line kept
+ * in memory (T7997, T8438), so its load does not grow with each step that waits. Given `sample`, it samples the host lock's
  * line once a minute while it holds the folder (T4266). Given `leave`, it takes each adopted step's old copy out of the
  * line before it runs the step (T7971).
  */

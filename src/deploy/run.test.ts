@@ -96,7 +96,6 @@ class World {
     this.lock = new HostLock(PLACES.hostLock, 150 * 60_000, {
       files: this.files,
       clock: this.clock,
-      sleep,
       ...linePorts(this.clock, sleep),
       pid: 7,
       alive: () => true,

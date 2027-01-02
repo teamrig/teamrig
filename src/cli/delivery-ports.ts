@@ -170,7 +170,6 @@ function lockAt(runtime: LockRuntime, path: string, ttlMs: number, zone: TimeZon
   return new HostLock(path, ttlMs, {
     files: runtime.files,
     clock: runtime.clock,
-    sleep: runtime.sleep,
     pid: runtime.pid,
     alive: (pid) => runtime.sessionProcesses.alive(pid),
     newId: () => runtime.newId(),
