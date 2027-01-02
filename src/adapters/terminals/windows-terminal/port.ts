@@ -32,10 +32,15 @@ function notStarted(outcome: Exclude<StartOutcome, { kind: 'started' }>): { read
   return { kind: 'failed', why: outcome.kind === 'missing' ? 'Windows Terminal is not installed' : outcome.error };
 }
 
-/** The launcher that opens the pane's tab: `-w 0` is the most recent window; a name is the window of that name, made when none is open. */
+/**
+ * The launcher that opens the pane's tab: `-w 0` is the most recent window; a name is the window of that name, made
+ * when none is open. `--profile` gives the tab that profile's icon, colours and settings; the tab still runs the
+ * pane's command, not the profile's own command line.
+ */
 export function launcherOf(request: PaneOpen): StartRequest {
-  const { title, folder, argv, window } = request;
-  return { command: 'wt.exe', args: ['-w', window ?? '0', 'new-tab', '--title', title, '-d', folder, '--', ...argv], cwd: request.folder, mode: 'exit' };
+  const { title, folder, argv, window, profile } = request;
+  const profiled = profile === undefined ? [] : ['--profile', profile];
+  return { command: 'wt.exe', args: ['-w', window ?? '0', 'new-tab', ...profiled, '--title', title, '-d', folder, '--', ...argv], cwd: request.folder, mode: 'exit' };
 }
 
 /** A launch through the keep-focus script: the start it was, and whether the focus stayed with the new tab. */
@@ -100,7 +105,8 @@ export function windowsTerminalPort(deps: TerminalDeps): TerminalPort {
   return {
     capabilities: async () => ({ requests: ['open', 'focus'], interfaces: [INTERFACE_VERSION], seesDraft: false }),
     open: async (request: PaneOpen): Promise<OpenAnswer> => {
-      const refused = misread([request.title, request.folder, ...(request.window === undefined ? [] : [request.window]), ...request.argv]);
+      const named = [request.window, request.profile].filter((text) => text !== undefined);
+      const refused = misread([request.title, request.folder, ...named, ...request.argv]);
       if (refused !== undefined) {
         return refused;
       }

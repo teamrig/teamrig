@@ -13,11 +13,14 @@ describe('the GNOME Terminal adapter', () => {
     assert.equal(apiVersionNotice(declaration.apiVersion, API_VERSION), undefined);
   });
 
-  it('opens a pane it has no id of, and claims nothing else', () => {
+  it('opens a pane it has no id of, in a named profile too, and claims nothing else', () => {
     const claimed = featuresOf('terminal')
       .filter((row) => declaration.manifest[row.id].kind !== 'unsupported')
       .map((row) => [row.id, declaration.manifest[row.id].kind]);
-    assert.deepEqual(claimed, [['pane.open', 'partial']]);
+    assert.deepEqual(claimed, [
+      ['pane.open', 'partial'],
+      ['pane.profile', 'supported'],
+    ]);
     const open = declaration.manifest['pane.open'];
     assert.equal(open.kind === 'partial' ? open.missing : '', 'an id of the pane it opened');
   });

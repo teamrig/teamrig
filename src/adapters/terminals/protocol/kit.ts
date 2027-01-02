@@ -117,16 +117,19 @@ export async function kitLeaks(transport: Transport): Promise<readonly KitLeak[]
   return leaks;
 }
 
-/** One pane of a `kit.panes` answer, its window sent as null when it is in none teamrig named. */
+/** One pane of a `kit.panes` answer, its window sent as null when it is in none teamrig named, its profile left out when it opened in none teamrig named. */
 function shownOf(value: unknown): ShownPane | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
-  const { pane, title, folder, argv, window } = value;
+  const { pane, title, folder, argv, window, profile } = value;
   if (typeof pane !== 'string' || pane === '' || typeof title !== 'string' || typeof folder !== 'string' || !isStringArray(argv) || (window !== null && typeof window !== 'string')) {
     return undefined;
   }
-  return { pane, title, folder, argv, window: window ?? undefined };
+  if (profile !== undefined && typeof profile !== 'string') {
+    return undefined;
+  }
+  return { pane, title, folder, argv, window: window ?? undefined, ...(profile === undefined ? {} : { profile }) };
 }
 
 function isBooleans(value: unknown): value is readonly boolean[] {

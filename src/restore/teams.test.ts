@@ -36,6 +36,8 @@ const APP: RestoreTeam = {
   ]),
   terminal: 'windows-terminal',
   teamWindow: true,
+  tabProfile: { 'windows-terminal': 'Windows PowerShell' },
+  tabShell: { 'windows-terminal': 'powershell' },
   areaBySession: new Map([[OTHER, 'alpha']]),
   efforts: new Map([['alpha', 'medium']]),
   terminals: new Map([['alpha', 'headless']]),
@@ -49,6 +51,8 @@ const WEB: RestoreTeam = {
   names: new Map([['front', 'web-front']]),
   terminal: 'auto',
   teamWindow: false,
+  tabProfile: {},
+  tabShell: {},
   areaBySession: new Map([
     [SESSION, 'front'],
     [OTHER, 'gone'],
@@ -68,6 +72,8 @@ describe('teamSessionOf', () => {
       isLead: true,
       terminal: 'windows-terminal',
       teamWindow: true,
+      tabProfile: { 'windows-terminal': 'Windows PowerShell' },
+      tabShell: { 'windows-terminal': 'powershell' },
       launched: true,
       effort: undefined,
     });
@@ -92,6 +98,8 @@ describe('teamSessionOf', () => {
       isLead: false,
       terminal: 'auto',
       teamWindow: false,
+      tabProfile: {},
+      tabShell: {},
       launched: false,
       effort: undefined,
     });

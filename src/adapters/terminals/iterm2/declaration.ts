@@ -21,6 +21,7 @@ export const declaration: TerminalDeclaration = {
     'pane.open': SUPPORTED,
     'pane.split': NOT_ASKED,
     'pane.window': { kind: 'unsupported', notice: 'a pane opens as a tab of the current iTerm2 window: teamrig names no other' },
+    'pane.profile': { kind: 'unsupported', notice: 'a pane opens in the default iTerm2 profile: teamrig names no other yet' },
     'pane.focus': NOT_ASKED,
     'pane.close': NOT_ASKED,
     'pane.restart': NOT_ASKED,

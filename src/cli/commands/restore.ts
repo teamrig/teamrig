@@ -63,6 +63,8 @@ async function restoreTeamsOf(runtime: CliRuntime, teams: ReadonlyMap<string, Tr
       names: new Map(roster.ids.map((id) => [id, roster.nameOf(id) ?? id])),
       terminal: config.open.terminal,
       teamWindow: config.open.teamWindow,
+      tabProfile: config.open.tabProfile,
+      tabShell: config.open.tabShell,
       areaBySession: indexMarks(marks).areaBySession,
       closed: new Set(roster.ids.flatMap((id) => closedOf(records, id)?.hostSession ?? [])),
       moved: config.team?.moved,
@@ -142,6 +144,8 @@ async function openRestoredTab(runtime: CliRuntime, tab: ReopenTab, terminal: Te
       prompt: tab.prompt,
       terminal: terminal ?? team.terminal,
       teamWindow: team.teamWindow,
+      tabProfiles: team.tabProfile,
+      tabShells: team.tabShell,
       focus: 'keep',
       resume: tab.hostSession,
       ...(tab.effort === undefined ? {} : { effort: tab.effort }),
@@ -163,7 +167,14 @@ async function openRestoredTab(runtime: CliRuntime, tab: ReopenTab, terminal: Te
     ...(tab.prompt === undefined ? [] : ['--encoded-prompt', encodePrompt(tab.prompt)]),
   ];
   const window = team === undefined ? undefined : teamWindowOf(team.teamWindow, team.team);
-  const outcome = await openTab(tabOpenerOf(runtime), terminal ?? team?.terminal ?? 'auto', { title: tab.title, folder: tab.folder, argv, window, focus: 'keep' });
+  const outcome = await openTab(tabOpenerOf(runtime), terminal ?? team?.terminal ?? 'auto', {
+    title: tab.title,
+    folder: tab.folder,
+    argv,
+    window,
+    focus: 'keep',
+    ...(team === undefined ? {} : { profiles: team.tabProfile, shells: team.tabShell }),
+  });
   return reopenOutcomeOf(runtime, outcome, tab.folder, argv);
 }
 

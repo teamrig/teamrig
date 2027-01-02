@@ -13,13 +13,14 @@ describe('the Windows Terminal adapter', () => {
     assert.equal(apiVersionNotice(declaration.apiVersion, API_VERSION), undefined);
   });
 
-  it('opens a pane, in a named window too, and brings it forward, and claims nothing else: no split (T5870)', () => {
+  it('opens a pane, in a named window or profile too, and brings it forward, and claims nothing else: no split (T5870)', () => {
     const claimed = featuresOf('terminal')
       .filter((row) => declaration.manifest[row.id].kind !== 'unsupported')
       .map((row) => [row.id, declaration.manifest[row.id].kind]);
     assert.deepEqual(claimed, [
       ['pane.open', 'supported'],
       ['pane.window', 'supported'],
+      ['pane.profile', 'supported'],
       ['pane.focus', 'supported'],
     ]);
   });

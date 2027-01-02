@@ -2,7 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
-import { END_WAIT_MS, endAndWait, SHELL_RECHECK_MS, tabProcessOf, workCutOffBy, type TabEnder } from './end-tab.ts';
+import { END_WAIT_MS, endAndWait, endTab, keepShellOf, SHELL_RECHECK_MS, tabProcessOf, workCutOffBy, type TabEnder } from './end-tab.ts';
+import { keepShellArgv } from './tab-shell.ts';
 
 const CLAUDE = { pid: 8100, parentPid: 8000, name: 'claude.exe', commandLine: 'claude --resume 1' };
 const TAB = { pid: 8000, parentPid: 7900, name: 'powershell.exe', commandLine: 'powershell -NoExit -Command claude --resume 1' };
@@ -77,5 +78,59 @@ describe('ending a tab', () => {
     assert.deepEqual(inTime.clock.sleeps, [SHELL_RECHECK_MS], 'a look that ends by the deadline is taken');
     const quiet = enderOf(new FakeSessionProcesses().add(CLAUDE));
     assert.equal(await workCutOffBy({ ...quiet, lookDeadline: quiet.clock.now() - 1 }, CLAUDE), undefined, 'no shell needs no second look, deadline or not');
+  });
+});
+
+describe('ending a tab open.tabShell keeps open (T7481)', () => {
+  const LAUNCH = ['node', '/kit/bin/session-launch.mjs', 'launch', 'alpha', '--team', 'app'];
+  const WIN_KEEP = { pid: 7900, parentPid: 7800, name: 'powershell.exe', commandLine: keepShellArgv('powershell', LAUNCH).join(' ') };
+  const POSIX_KEEP = { pid: 7900, parentPid: 7800, name: 'bash', commandLine: keepShellArgv('bash', LAUNCH).join(' ') };
+  const LAUNCHER = { pid: 8000, parentPid: 7900, name: 'node.exe', commandLine: LAUNCH.join(' ') };
+  const UNDER_LAUNCHER = { ...CLAUDE, parentPid: LAUNCHER.pid };
+
+  it('finds the keep-shell above the launcher, and none for a tab without one or a lineage the system would not give', async () => {
+    assert.equal(await keepShellOf(enderOf(new FakeSessionProcesses().add(WIN_KEEP).add(LAUNCHER).add(UNDER_LAUNCHER)), CLAUDE.pid), WIN_KEEP.pid);
+    assert.equal(await keepShellOf(enderOf(new FakeSessionProcesses().add(LAUNCHER).add(UNDER_LAUNCHER)), CLAUDE.pid), undefined);
+    assert.equal(await keepShellOf(enderOf(new FakeSessionProcesses().add(TAB).add(CLAUDE)), CLAUDE.pid), undefined, 'a hand-reopened tab shell runs no launch');
+    const blind = new FakeSessionProcesses().add(WIN_KEEP).add(LAUNCHER).add(UNDER_LAUNCHER).hideLineage();
+    assert.equal(await keepShellOf(enderOf(blind), CLAUDE.pid), undefined);
+  });
+
+  for (const [platform, keep] of [['win32', WIN_KEEP], ['linux', POSIX_KEEP]] as const) {
+    it(`on ${platform} ends the keep-shell first, so the tab closes with its AI CLI`, async () => {
+      const processes = new FakeSessionProcesses().add(keep).add(LAUNCHER).add(UNDER_LAUNCHER);
+      const ender = enderOf(processes, platform);
+      assert.equal(await endTab(ender, await tabProcessOf(ender, UNDER_LAUNCHER), CLAUDE.pid), undefined);
+      assert.deepEqual(processes.ends, [{ pid: keep.pid, how: 'ask' }]);
+      assert.deepEqual([keep.pid, LAUNCHER.pid, CLAUDE.pid].map((pid) => processes.alive(pid)), [false, false, false]);
+    });
+  }
+
+  it('still ends the AI CLI when the keep-shell end leaves it running, as an end that reaches one process alone does', async () => {
+    const processes = new FakeSessionProcesses().add(POSIX_KEEP).add(UNDER_LAUNCHER).add(LAUNCHER);
+    // An end that reaches the shell alone (POSIX signals one process): the AI CLI outlives it once.
+    let outlived = false;
+    processes.whenEnded((pid) => {
+      if (pid === CLAUDE.pid && !outlived) {
+        outlived = true;
+        processes.add(UNDER_LAUNCHER);
+      }
+    });
+    const ender = enderOf(processes, 'linux');
+    assert.equal(await endTab(ender, CLAUDE.pid, CLAUDE.pid), undefined);
+    assert.deepEqual(processes.ends, [{ pid: POSIX_KEEP.pid, how: 'ask' }, { pid: CLAUDE.pid, how: 'ask' }]);
+  });
+
+  it('says why when the keep-shell will not end, and leaves the AI CLI running', async () => {
+    const processes = new FakeSessionProcesses().add(WIN_KEEP).add(LAUNCHER).add(UNDER_LAUNCHER).failEnd(WIN_KEEP.pid, 'Access is denied');
+    assert.equal(await endTab(enderOf(processes), CLAUDE.pid, CLAUDE.pid), `could not end process ${WIN_KEEP.pid}: Access is denied`);
+    assert.ok(processes.alive(CLAUDE.pid));
+  });
+
+  it('ends as before a tab with no keep-shell', async () => {
+    const processes = new FakeSessionProcesses().add(TAB).add(CLAUDE);
+    const ender = enderOf(processes);
+    assert.equal(await endTab(ender, await tabProcessOf(ender, CLAUDE), CLAUDE.pid), undefined);
+    assert.deepEqual(processes.ends, [{ pid: TAB.pid, how: 'ask' }]);
   });
 });

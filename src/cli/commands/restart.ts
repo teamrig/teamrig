@@ -137,7 +137,7 @@ export async function restart(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
       tabHold: async () => (id === roster.holderOf('lead') ? undefined : cpuHoldOf(runtime, kit.paths, config)),
       openTab: async () => {
         // A restart is never typed by a person: its tab keeps the focus where the owner left it (T2510).
-        const tab: SessionTab = { team, id, name, project, prompt: refreshPrompt(team, id, store.handoverPath(id)), terminal: terminalOf(config, id), teamWindow: config.open.teamWindow, focus: 'keep' };
+        const tab: SessionTab = { team, id, name, project, prompt: refreshPrompt(team, id, store.handoverPath(id)), terminal: terminalOf(config, id), teamWindow: config.open.teamWindow, tabProfiles: config.open.tabProfile, tabShells: config.open.tabShell, focus: 'keep' };
         const { outcome } = await openSessionTab(runtime, tab);
         if (outcome.kind !== 'opened') {
           return outcome;

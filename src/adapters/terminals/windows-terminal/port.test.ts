@@ -44,6 +44,19 @@ describe('the Windows Terminal port', () => {
     assert.deepEqual(processes.started[0]?.args.slice(0, 2), ['-w', 'teamrig-shop']);
   });
 
+  it('opens the tab in the profile it names, still running the pane command after -- (T7481)', async () => {
+    const processes = opened(new FakeProcesses());
+    await windowsTerminalPort(terminalDeps({ processes })).open({ ...PANE, profile: 'Windows PowerShell' });
+    assert.deepEqual(processes.started[0]?.args, ['-w', '0', 'new-tab', '--profile', 'Windows PowerShell', '--title', TITLE, '-d', PANE.folder, '--', ...PANE.argv]);
+  });
+
+  it('will not hand Windows Terminal a profile it would split or expand (T7481)', async () => {
+    const processes = opened(new FakeProcesses());
+    const answer = await windowsTerminalPort(terminalDeps({ processes })).open({ ...PANE, profile: '%PROFILE%' });
+    assert.deepEqual(answer, { kind: 'failed', why: 'Windows Terminal would misread "%PROFILE%" (it holds ; " % or a control character)' });
+    assert.deepEqual(processes.started, []);
+  });
+
   it('will not hand Windows Terminal an argument it would split or expand, and starts nothing', async () => {
     for (const unsafe of ['a;b', 'say "hi"', '%PATH%', 'line\nbreak']) {
       const processes = opened(new FakeProcesses());

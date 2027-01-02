@@ -2664,6 +2664,29 @@
           "type": "boolean",
           "default": false
         },
+        "tabProfile": {
+          "description": "The terminal's own profile each tab of the team's sessions opens in (teamrig open, a meeting start, a refresh restart, the idle pass's reopen and a restore after a reboot), by terminal, such as { \"windows-terminal\": \"Windows PowerShell\" }. Windows Terminal, Konsole and GNOME Terminal open the named profile; the other terminals name no profiles and open as before. A terminal left out opens its default profile.",
+          "type": "object",
+          "propertyNames": { "enum": ["tmux", "windows-terminal", "macos-terminal", "iterm2", "gnome-terminal", "konsole", "x-terminal-emulator", "headless"] },
+          "additionalProperties": {
+            "description": "The profile's name, as the terminal lists it: one line, not starting with -.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[^\\r\\n-][^\\r\\n]*$"
+          },
+          "default": {}
+        },
+        "tabShell": {
+          "description": "The shell each tab of the team's sessions stays open in once its AI CLI ends (teamrig open, a meeting start, a refresh restart, the idle pass's reopen and a restore after a reboot), by terminal, such as { \"windows-terminal\": \"powershell\" }. PowerShell runs the AI CLI under -NoExit; bash, zsh and sh run it, then an interactive shell. A terminal left out runs the AI CLI alone, so its tab ends with it. Not cmd: its /k strips quotes by rules an argument list cannot hold to.",
+          "type": "object",
+          "propertyNames": { "enum": ["tmux", "windows-terminal", "macos-terminal", "iterm2", "gnome-terminal", "konsole", "x-terminal-emulator", "headless"] },
+          "additionalProperties": {
+            "description": "The shell the tab stays open in.",
+            "enum": ["powershell", "pwsh", "bash", "zsh", "sh"]
+          },
+          "default": {}
+        },
         "overlay": {
           "description": "Starts each session's AI CLI under teamrig run, so the overlay key (overlayKey) draws the session's task view over its own tab and closes it again, with no split and no second window. Where the overlay cannot run (its packages missing, or no terminal a person types in), the AI CLI starts as usual with a one-line note. Off starts the AI CLI directly.",
           "type": "boolean",

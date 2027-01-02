@@ -114,6 +114,7 @@ async function answer(port: TerminalPort, method: unknown, params: JsonRecord): 
         folder: text(params, 'folder'),
         argv: argvOf(params['argv']),
         window: typeof params['window'] === 'string' ? params['window'] : undefined,
+        ...(typeof params['profile'] === 'string' ? { profile: params['profile'] } : {}),
         focus: params['focus'] === 'keep' ? 'keep' : 'take',
         identity: identityOf(params['identity']),
         wakeToken: text(params, 'wakeToken'),

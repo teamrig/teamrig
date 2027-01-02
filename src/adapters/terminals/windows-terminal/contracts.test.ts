@@ -15,14 +15,18 @@ class FakeWindowsTerminal implements TerminalProcesses {
   private selected: string | undefined;
 
   async start(request: StartRequest): Promise<StartOutcome> {
-    const [wFlag, window, verb, titleFlag, title, dFlag, folder, dashes, ...argv] = request.args;
+    const [wFlag, window, verb, ...rest] = request.args;
+    // `--profile <name>` comes right after `new-tab` when the pane names a profile.
+    const profiled = rest[0] === '--profile';
+    const profile = profiled ? rest[1] : undefined;
+    const [titleFlag, title, dFlag, folder, dashes, ...argv] = profiled ? rest.slice(2) : rest;
     if (request.command !== 'wt.exe' || wFlag !== '-w' || verb !== 'new-tab' || titleFlag !== '--title' || dFlag !== '-d' || dashes !== '--') {
       return { kind: 'failed', error: `fake Windows Terminal cannot read ${request.args.join(' ')}` };
     }
-    if (window === undefined || title === undefined || folder === undefined) {
+    if (window === undefined || title === undefined || folder === undefined || (profiled && profile === undefined)) {
       return { kind: 'failed', error: 'fake Windows Terminal misses an argument' };
     }
-    this.shown.push({ pane: title, title, folder, argv, window: window === '0' ? undefined : window });
+    this.shown.push({ pane: title, title, folder, argv, window: window === '0' ? undefined : window, ...(profile === undefined ? {} : { profile }) });
     this.selected = title;
     return { kind: 'started', end: 'exited' };
   }

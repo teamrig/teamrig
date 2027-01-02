@@ -26,6 +26,8 @@ export interface ReferenceOptions {
   readonly eager?: boolean;
   /** Opens every pane wherever it likes, whatever window it is given the name of. */
   readonly oneWindow?: boolean;
+  /** Opens every pane in its default profile, whatever profile it is given the name of. */
+  readonly oneProfile?: boolean;
 }
 
 interface Pane extends ShownPane {
@@ -50,6 +52,7 @@ export function referenceTerminal(options: ReferenceOptions = {}): TerminalSubje
   const lies = options.lies ?? [];
   const eager = options.eager ?? false;
   const oneWindow = options.oneWindow ?? false;
+  const oneProfile = options.oneProfile ?? false;
   const panes: Pane[] = [];
   let front: string | undefined;
 
@@ -95,7 +98,16 @@ export function referenceTerminal(options: ReferenceOptions = {}): TerminalSubje
     capabilities: () => Promise.resolve({ requests: serves, interfaces: ['1.0'], seesDraft }),
     open: (request) =>
       answer('open', { kind: 'opened', pane: 'pane-1' }, () => {
-        const id = add({ title: request.title, folder: request.folder, argv: request.argv, window: oneWindow ? undefined : request.window, identity: request.identity, token: request.wakeToken });
+        const profile = oneProfile ? undefined : request.profile;
+        const id = add({
+          title: request.title,
+          folder: request.folder,
+          argv: request.argv,
+          window: oneWindow ? undefined : request.window,
+          ...(profile === undefined ? {} : { profile }),
+          identity: request.identity,
+          token: request.wakeToken,
+        });
         if (request.focus === 'take' || front === undefined) {
           front = id;
         }
@@ -136,7 +148,10 @@ export function referenceTerminal(options: ReferenceOptions = {}): TerminalSubje
   };
 
   const world: TerminalWorld = {
-    panes: () => panes.filter((pane) => pane.state !== 'gone').map(({ pane, title, folder, argv, window }) => ({ pane, title, folder, argv, window })),
+    panes: () =>
+      panes
+        .filter((pane) => pane.state !== 'gone')
+        .map(({ pane, title, folder, argv, window, profile }) => ({ pane, title, folder, argv, window, ...(profile === undefined ? {} : { profile }) })),
     front: () => front,
     put: (id, state) => {
       const pane = panes.find((each) => each.pane === id);

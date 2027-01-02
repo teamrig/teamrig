@@ -1,4 +1,4 @@
-import { HOST_ADAPTERS } from '../composition/adapters.ts';
+import { HOST_ADAPTERS, isTerminalId, TERMINAL_IDS, type TerminalId } from '../composition/adapters.ts';
 import { ADMISSION_MODES, isAdmissionMode } from '../delivery/admission.ts';
 import { ASSIGNED_SCOPES, isAssignedScope } from '../sync/scope.ts';
 import { CHANGE_SOURCE_IDS, isChangeSourceId } from '../changes/ids.ts';
@@ -170,6 +170,12 @@ import {
   isSecretWrites,
   isSkipHooks,
   isTerminalChoice,
+  TAB_PROFILE_MAX_LENGTH,
+  TAB_PROFILE_PATTERN,
+  type TabProfiles,
+  isTabShell,
+  TAB_SHELLS,
+  type TabShells,
   isLaunchSandbox,
   isExpiringResetKind,
   isResetKind,
@@ -2523,6 +2529,45 @@ function overlayKeyRefusal(name: string): string | undefined {
   return read.kind === 'refused' ? read.why : undefined;
 }
 
+/** A profile name, free text in Windows Terminal, Konsole and GNOME Terminal alike, within the shape a terminal argument allows. */
+const isProfileName: Check<string> = (name) =>
+  TAB_PROFILE_PATTERN.test(name) && name.length <= TAB_PROFILE_MAX_LENGTH
+    ? undefined
+    : `expected a profile name: one line of at most ${TAB_PROFILE_MAX_LENGTH} characters, not starting with -`;
+
+/** A shell a tab stays open in. */
+const isTabShellName: Check<string> = (name) => (isTabShell(name) ? undefined : `expected one of ${TAB_SHELLS.join(', ')}`);
+
+/**
+ * A map under `open` keyed by a terminal teamrig opens tabs in (not auto or print), each value passing `check` and
+ * narrowed by `isValue`; a bad row is reported and left out, the good ones stay.
+ */
+function parseByTerminal<T extends string>(read: ConfigReader, raw: JsonRecord, path: string, check: Check<string>, isValue: (text: string) => text is T): Partial<Record<TerminalId, T>> {
+  const rows: Partial<Record<TerminalId, T>> = {};
+  for (const key of Object.keys(raw)) {
+    const value = read.optionalString(raw, key, path, check);
+    if (value === undefined || !isValue(value)) {
+      continue;
+    }
+    if (!isTerminalId(key)) {
+      read.report(`${path}.${key}`, `is not a terminal: expected one of ${TERMINAL_IDS.join(', ')}`);
+      continue;
+    }
+    rows[key] = value;
+  }
+  return rows;
+}
+
+/** `open.tabProfile`: each value a profile's name, which `isProfileName` has already held to its shape. */
+function parseTabProfiles(read: ConfigReader, raw: JsonRecord): TabProfiles {
+  return parseByTerminal(read, raw, 'open.tabProfile', isProfileName, (name): name is string => name !== '');
+}
+
+/** `open.tabShell`: each value a shell a tab stays open in. */
+function parseTabShells(read: ConfigReader, raw: JsonRecord): TabShells {
+  return parseByTerminal(read, raw, 'open.tabShell', isTabShellName, isTabShell);
+}
+
 function parseOpen(read: ConfigReader, raw: JsonRecord, sessions: readonly string[]): OpenConfig {
   const terminal = read.string(raw, 'terminal', 'open', DEFAULT_OPEN.terminal, isTerminalName);
   const model = read.optionalString(raw, 'model', 'open', isModel);
@@ -2532,6 +2577,8 @@ function parseOpen(read: ConfigReader, raw: JsonRecord, sessions: readonly strin
     ...(model === undefined ? {} : { model }),
     ...(isEffortLevel(effort) ? { effort } : {}),
     teamWindow: read.boolean(raw, 'teamWindow', 'open', DEFAULT_OPEN.teamWindow),
+    tabProfile: parseTabProfiles(read, read.section(raw, 'tabProfile', 'open')),
+    tabShell: parseTabShells(read, read.section(raw, 'tabShell', 'open')),
     overlay: read.boolean(raw, 'overlay', 'open', DEFAULT_OPEN.overlay),
     overlayKey: read.string(raw, 'overlayKey', 'open', DEFAULT_OPEN.overlayKey, overlayKeyRefusal),
     headroom: parseHeadroom(read, read.section(raw, 'headroom', 'open')),
