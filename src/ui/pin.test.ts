@@ -6,7 +6,7 @@ import { RELEASED_UI } from './pin.ts';
 
 describe('RELEASED_UI', () => {
   it('names a plain version, an https address and a lowercase sha256', () => {
-    assert.ok(RELEASED_UI !== undefined, 'a teamrig-pane release is pinned');
+    assert.ok(RELEASED_UI !== undefined, 'a teamrig-ui release is pinned');
     assert.ok(isArchivePath(RELEASED_UI.version) && !RELEASED_UI.version.includes('/'), RELEASED_UI.version);
     assert.equal(new URL(RELEASED_UI.url).protocol, 'https:');
     assert.match(RELEASED_UI.sha256, /^[0-9a-f]{64}$/);
@@ -14,7 +14,7 @@ describe('RELEASED_UI', () => {
 
   it("fetches the archive the teamrig/ui release of that same version carries", () => {
     assert.ok(RELEASED_UI !== undefined);
-    const tag = `teamrig-pane-v${RELEASED_UI.version}`;
+    const tag = `teamrig-ui-v${RELEASED_UI.version}`;
     assert.equal(RELEASED_UI.url, `https://github.com/teamrig/ui/releases/download/${tag}/teamrig-ui.json`);
   });
 
