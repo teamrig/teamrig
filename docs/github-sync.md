@@ -843,6 +843,7 @@ would change:
 ```sh
 teamrig issue links
 teamrig issue links --yes
+teamrig issue links --task T9
 ```
 
 ```text
@@ -860,6 +861,10 @@ PREVIEW nothing was written; teamrig issue links --yes adds the links above
   is printed `SKIPPED` and counted on a `LEFT` line to take off by hand, and the run does not fail. A part GitHub already shows under another parent gets only its blocker, and
   a part of several features gets only blockers, as an issue has one parent. The `LEFT` line counts what
   it leaves for a person, an edge to another repository among them.
+- **One goal at a time.** `--task T9` plans only the links of that task and the parts under it (a feature's parts, and
+  theirs when a part is a feature too), so a goal can go on GitHub without the rest of the task list. A `TREE` line
+  counts its tasks, and the `PREVIEW` line repeats the limit. What such a task is only planned after or waits on still
+  blocks its issue; that other task's own links are left alone.
 - **Rerun to finish.** It stops a repository at its first failed link (a refused token or a rate limit would refuse
   the rest too); a rerun reads GitHub again and adds only what is still missing.
 - **The task list is only read.** The links live on GitHub; nothing changes in teamrig.
