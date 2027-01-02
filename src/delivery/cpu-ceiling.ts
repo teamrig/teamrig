@@ -46,7 +46,7 @@ interface CpuSample extends CpuTimes {
 }
 
 /** A start let in at `at`, epoch ms. */
-interface ListedStart extends CpuStart {
+export interface ListedStart extends CpuStart {
   readonly at: number;
 }
 
@@ -71,11 +71,18 @@ export function ceilingFullText({ busyPct, startingCores, maxPct }: CeilingFull)
   return `host CPU ${busyPct}% busy${starting}; nothing new starts over ${maxPct}% (host.cpuMaxPct)`;
 }
 
-/** The ceiling as who is about to start something asks it: a reading, then its admission under the admit file. */
+/**
+ * The ceiling as who is about to start something asks it: a reading, then its admission under the admit file. Who waits
+ * judges the reading it has beside {@link starts}, so a wait claims no file.
+ */
 export interface StartCeiling {
   /** Turned off (`host.cpuMaxPct` 100): it holds nothing, so nothing need ask it. */
   readonly off: boolean;
   measure(): Promise<CpuReading>;
+  /** The starts let in lately, as {@link judge} counts them; none with the ceiling off, which reads no file. */
+  starts(): Promise<readonly ListedStart[]>;
+  /** Whether `start` has room by `reading` beside `starts`. It lists nothing, so only {@link admit} lets a start go. */
+  judge(reading: CpuReading, start: CpuStart, starts: readonly ListedStart[]): CeilingAnswer;
   admit(reading: CpuReading, start: CpuStart): Promise<CeilingAnswer>;
   /** The most processes a step may run at once without filling the host past the ceiling by itself; 1 at least. */
   maxWorkers(): number;
@@ -83,7 +90,8 @@ export interface StartCeiling {
   workerCap(): number | undefined;
 }
 
-const UNMEASURED: CpuReading = { kind: 'unmeasured' };
+/** The reading of who could measure nothing, which holds no start. */
+export const UNMEASURED: CpuReading = { kind: 'unmeasured' };
 const ROOM: CeilingAnswer = { kind: 'room' };
 
 export interface CpuCeilingPorts {
@@ -167,13 +175,13 @@ export class CpuCeiling implements StartCeiling {
 
   /** {@link admit}'s answer with nothing listed: for who asks ahead of a start, or may not wait for the admit file. */
   async look(reading: CpuReading, start: CpuStart): Promise<CeilingAnswer> {
-    return this.off ? ROOM : this.answer(reading, start, await this.listed());
+    return this.judge(reading, start, await this.starts());
   }
 
   /** Lists a start that goes whatever the room, so those after it count it. The caller holds the admit file. */
   async note(start: CpuStart): Promise<void> {
     if (!this.off) {
-      await this.list(start, await this.listed());
+      await this.list(start, await this.starts());
     }
   }
 
@@ -189,8 +197,8 @@ export class CpuCeiling implements StartCeiling {
     if (this.off) {
       return ROOM;
     }
-    const listed = await this.listed();
-    const answer = this.answer(reading, start, listed);
+    const listed = await this.starts();
+    const answer = this.judge(reading, start, listed);
     if (answer.kind === 'room') {
       await this.list(start, listed);
     }
@@ -210,19 +218,21 @@ export class CpuCeiling implements StartCeiling {
     return most < this.ports.cpu.cores() ? most : undefined;
   }
 
-  private answer(reading: CpuReading, start: CpuStart, listed: readonly ListedStart[]): CeilingAnswer {
-    if (reading.kind !== 'measured') {
+  judge(reading: CpuReading, start: CpuStart, starts: readonly ListedStart[]): CeilingAnswer {
+    if (this.off || reading.kind !== 'measured') {
       return ROOM;
     }
-    const unseen = listed.filter((one) => one.at >= reading.showsBefore);
+    const unseen = starts.filter((one) => one.at >= reading.showsBefore);
     const startingCores = unseen.reduce((sum, one) => sum + one.cores, 0);
     const startingPct = unseen.length === 0 ? 0 : ((startingCores + start.cores) * 100) / this.ports.cpu.cores();
     const secondHeavy = start.heavy && unseen.some((one) => one.heavy);
     return secondHeavy || reading.busyPct + startingPct > this.maxPct ? { kind: 'full', busyPct: reading.busyPct, startingCores, maxPct: this.maxPct } : ROOM;
   }
 
-  /** The starts let in lately. */
-  private async listed(): Promise<readonly ListedStart[]> {
+  async starts(): Promise<readonly ListedStart[]> {
+    if (this.off) {
+      return [];
+    }
     const now = this.ports.clock.now();
     return entriesOf(await this.load(this.startsPath), 'starts', isListedStart).filter((one) => one.at <= now && now - one.at <= START_KEPT_MS);
   }
