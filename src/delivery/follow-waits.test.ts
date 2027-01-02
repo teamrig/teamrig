@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { FollowWaits, waitForFollows, type FollowWaitHooks, type FollowWaitRequest } from './follow-waits.ts';
-import type { FollowReadiness } from './follows.ts';
+import type { FollowReadiness, PendingFollow } from './follows.ts';
 import type { WaitTold } from './wait-log.ts';
 
 const LOCK = '/team/delivery/host.lock';
@@ -25,18 +25,19 @@ function storeOf(clock = new FakeClock(START), options: { readonly pid?: number;
 
 const STEP = { session: 'dev', purpose: 'heavy: T5 merge', arrivedAt: START, follows: ['T3'] };
 const REQUEST: FollowWaitRequest = { ...STEP, pollMs: 30_000, alertAfterMs: 120 * MINUTE };
-const WAITING: FollowReadiness = { kind: 'wait', reason: 'waiting on T3 (waiting) to land, not yet in line', pending: [{ id: 'T3', status: 'waiting', owner: 'dev' }] };
+const PENDING: PendingFollow = { id: 'T3', status: 'waiting', owner: 'dev' };
+const WAITING: FollowReadiness = { kind: 'wait', reason: 'waiting on T3 (waiting) to land, not yet in line', pending: [PENDING] };
 
 /** Hooks whose look answers each reading in turn, the last one for ever after. */
 function hooksOf(answers: readonly FollowReadiness[], extra: Partial<FollowWaitHooks> = {}) {
   const told: WaitTold[] = [];
-  const alerts: { readonly reason: string; readonly waitedMs: number }[] = [];
+  const alerts: (readonly PendingFollow[])[] = [];
   let looks = 0;
   const hooks: FollowWaitHooks = {
     look: async () => answers[Math.min(looks++, answers.length - 1)] ?? { kind: 'go' },
     onWait: (one) => told.push(one),
-    alert: async (reason, waitedMs) => {
-      alerts.push({ reason, waitedMs });
+    alert: async (pending) => {
+      alerts.push(pending);
     },
     ...extra,
   };
@@ -54,6 +55,13 @@ describe('FollowWaits', () => {
     await files.write(`${LOCK}.after/bad.json`, '{"id":');
     const purposes = (await live.list()).map((waiter) => waiter.purpose);
     assert.deepEqual(purposes, ['heavy: T7 ship', 'heavy: T6 merge']);
+  });
+
+  it('keeps the team of a step, and reads the record of an older teamrig, which names none', async () => {
+    const { waits } = storeOf();
+    await waits.join({ ...STEP, team: 'app' });
+    await waits.join(STEP);
+    assert.deepEqual((await waits.list()).map(({ team }) => team).sort(), ['app', undefined]);
   });
 
   it("withdraws only the chosen steps of the session, which then no longer hold their record", async () => {
@@ -128,8 +136,25 @@ describe('waitForFollows', () => {
     const answers: FollowReadiness[] = [...Array.from({ length: 400 }, () => WAITING), { kind: 'go' }];
     const { hooks, alerts } = hooksOf(answers);
     assert.deepEqual(await waitForFollows(waits, { clock, sleep: clock.sleep }, REQUEST, hooks), { kind: 'go' });
-    assert.deepEqual(alerts, [{ reason: WAITING.reason, waitedMs: 120 * MINUTE }]);
+    assert.deepEqual(alerts, [[PENDING]]);
     assert.equal(clock.sleeps.length, 400);
+  });
+
+  it('does not alert before the alert time', async () => {
+    const { clock, waits } = storeOf();
+    const { hooks, alerts } = hooksOf([...Array.from({ length: 240 }, () => WAITING), { kind: 'go' }]);
+    await waitForFollows(waits, { clock, sleep: clock.sleep }, REQUEST, hooks);
+    assert.deepEqual(alerts, []);
+  });
+
+  it('alerts again once a task it waits on changed owner, not when only its status did', async () => {
+    const { clock, waits } = storeOf();
+    const working: PendingFollow = { ...PENDING, status: 'in-progress' };
+    const handedOn: PendingFollow = { ...working, owner: 'ops' };
+    const answers = [PENDING, working, handedOn, handedOn].map((task): FollowReadiness => ({ kind: 'wait', reason: `waiting on T3 (${task.status})`, pending: [task] }));
+    const { hooks, alerts } = hooksOf([...answers, { kind: 'go' }]);
+    await waitForFollows(waits, { clock, sleep: clock.sleep }, { ...REQUEST, alertAfterMs: 0 }, hooks);
+    assert.deepEqual(alerts, [[PENDING], [handedOn]]);
   });
 
   it('stops at its next look once its record is withdrawn, and does not run', async () => {

@@ -18,7 +18,7 @@ import { keepRunEnd, readRunEnd, RUN_END_FORMAT, runEndPathOf } from '../deliver
 import { CLAIM_FORMAT, claimPathOf, claimsDirOf, writeClaim } from '../delivery/claims.ts';
 import { formatRunRecord, parseRunRecord, RUN_RECORD_FORMAT, runRecordPathOf } from '../delivery/detached-runs.ts';
 import { KIT_VERSION } from '../core/version.ts';
-import { APP, CliHarness, CONFIG_PATH, EVENTS_PATH, KIT, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { APP, CLI_PID, CliHarness, CONFIG_PATH, EVENTS_PATH, KIT, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { FakeCpuCounters } from '../testing/fake-cpu-counters.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
 import { BUSY_HOLDERS, BUSY_HOLDERS_TEXT, FakeHostMemory } from '../testing/fake-host-memory.ts';
@@ -2777,14 +2777,17 @@ describe('teamrig queue: a step waits on the tasks it follows, outside the line 
 
   it('tells the lead once when it has waited delivery.queue.afterAlertMinutes, and waits on', async () => {
     const { kit, steps } = harness({ ...TEAM, delivery: { queue: { afterAlertMinutes: 2 } } });
+    kit.sessionProcesses.add({ pid: CLI_PID, parentPid: 1, name: 'node.exe', commandLine: 'node' });
     await followingTasks(kit);
     const { sleep } = landing(kit, 20);
     const result = await kit.run(['queue', '--session', 'alpha', '--what', 'build api', '--after', 'T1', '--', 'npm', 'run', 'build'], { steps, sleep });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
-    const alerts = ((await kit.files.read(LEAD_INBOX)) ?? '').split('\n').filter((line) => line.includes('has waited'));
+    const alerts = ((await kit.files.read(LEAD_INBOX)) ?? '').split('\n').filter((line) => line.includes('queued step'));
     assert.deepEqual(alerts, [
-      `- 2030-01-08 10:02 alpha: alpha's queued build api has waited 2m on the tasks it follows (waiting on T1 (open) to land, not yet in line); it waits on, holding no place in line; teamrig withdraw --session alpha --what "build api" stops it`,
+      '- 2030-01-08 10:02 alpha: 1 queued step waits on T1 (open, owner alpha), the longest for 2m: alpha 1; it waits on, holding no place in line; teamrig pipeline lists them',
     ]);
     assert.equal(steps.ran.length, 1, 'it ran once T1 merged');
+    assert.deepEqual(await new WakeAsks(kit.files, ASKS).read('lead'), [], 'alpha lands T1, so the lead is not woken');
+    assert.deepEqual(kit.files.paths().filter((path) => path.includes('follow-told')), [], 'T1 landed, so a later wait on it is told of anew');
   });
 });
