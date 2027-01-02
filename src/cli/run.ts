@@ -1635,11 +1635,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       against its default, and read-only with why (the roster, an owner gate, a folder, a map, a key off
       the lead's list); <key> may name a key under a map entry the file holds
       (delivery.repos.<name>.shipTool), read-only; --json for a screen; --team for another team of your tree,
-      or for any team of the kit home where no team is found
+      or, where no team is found, for any team of the kit home (the person alone: REFUSED where an agent runs it)
   config set <key> <value> | config set <key> --unset [--yes] [--session <id|name>]   the lead only:
       changes one key config get marks editable, the value read by the key's type (a list as JSON or
       a,b); --unset removes it to read its default; without --yes it shows the change; the whole new
-      config is checked before it is written, the old one kept as a backup; REFUSED for a read-only key;
+      config is checked before it is written, the old one kept as a backup; REFUSED for a read-only key, and
+      for about.* (the project's name, description, group and accent) on a team under another: set it on its root;
       an owner-gated key of one value, once the owner enrolled a key, the owner sets in their own
       terminal, --yes asking that key's proof (REFUSED where an agent runs it)
   config validate [--team <id>] | config migrate [--yes]   validate takes --team as config get does;

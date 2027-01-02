@@ -3592,6 +3592,7 @@ session it leaves behind is refused, even one already approved there, with how t
 first, or set the task waiting on a session of its own team. A team
 hung under a new parent lists each key of the account's week (`budget.weeklyLimitW` and the like) it sets that the
 new parent would supply, with both values: it keeps its own unless `--drop-keys` drops it, so the parent's applies.
+Its `about` block is left out, as only a root team is a project: an `ABOUT` line shows what it held.
 Each AI CLI file the bundle carries goes to that AI CLI's folder here, one `HOST` line per folder with its count; an
 AI CLI this teamrig does not ship or that keeps no such folder here, a file outside the teams' own skill names, a
 file already at its place (the import never overwrites one: move it aside first) and a link below the AI CLI's
@@ -7833,7 +7834,8 @@ Flags:
   ones that apply), for a settings screen such as the pane's.
 - `--team <id>`: reads another team of your tree, above, below or beside yours; a team outside it, or one with no
   config in the kit home, is refused. Run where no team is found (your own shell, outside every project folder, with
-  no `$TEAMRIG_TEAM`), it reads the team it names, refused only when the kit home holds no config for it.
+  no `$TEAMRIG_TEAM`), it reads the team it names, for the person alone: where an agent runs it, or teamrig cannot tell
+  who does, it is refused before the team is looked up. An agent runs it in a team's session, for a team of its tree.
 
 Example:
 
@@ -7866,6 +7868,11 @@ config file, in their own editor, then `teamrig config validate`; or, where this
 shows the change; `--yes` runs only in the owner's own terminal (refused under `$CLAUDECODE` and where an agent's run
 cannot be told), shows the act on stderr and asks the key's gesture, and a declined, turned-down or unverified proof
 writes nothing. The gesture runs outside the config lock; a value changed meanwhile refuses the write.
+
+A project is a root team with the teams under it, so `about.name`, `about.description`, `about.group` and
+`about.accent` are set only there: on a team under another the set is refused, naming the root team whose lead sets it.
+`--unset` still clears one left on such a team; where it holds two or more, delete the block by hand. None of the four
+changes what a session may do.
 
 Set to the value it already holds, an owner-gated key is signed as it stands when no act the owner's key signed
 accounts for that value (it was set before the key was enrolled, or by hand, or the owner-act log no longer holds an
