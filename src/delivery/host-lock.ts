@@ -98,6 +98,8 @@ export interface LockWaiter {
   readonly waitingOn?: WaitingOn;
   /** True when its step is taking back the share it set aside ({@link HostLock.takeBack}), so admission keeps its arrival place (T4196); left out otherwise. */
   readonly back?: boolean;
+  /** True for a step that will hold no share ({@link StepAsk}'s `light`), which stands in the light steps' own line; left out otherwise. */
+  readonly light?: boolean;
 }
 
 /**

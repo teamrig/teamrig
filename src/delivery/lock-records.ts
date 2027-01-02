@@ -105,7 +105,8 @@ function isLockWaiter(value: unknown): value is LockWaiter {
     (value['stopsOnWithdraw'] === undefined || typeof value['stopsOnWithdraw'] === 'boolean') &&
     (value['request'] === undefined || isTicketRequest(value['request'])) &&
     (value['waitingOn'] === undefined || isWaitingOn(value['waitingOn'])) &&
-    (value['back'] === undefined || typeof value['back'] === 'boolean')
+    (value['back'] === undefined || typeof value['back'] === 'boolean') &&
+    (value['light'] === undefined || typeof value['light'] === 'boolean')
   );
 }
 
