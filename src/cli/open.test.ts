@@ -92,7 +92,7 @@ describe('teamrig open', () => {
     const result = await openAlpha(processes, { platform: 'win32' });
     assert.deepEqual(result, { code: EXIT.ok, stdout: [`OPENED app-alpha (session alpha) in a new Windows Terminal tab in ${APP}, on the default model and effort`], stderr: [] });
     assert.deepEqual(processes.started, [
-      { command: 'wt.exe', args: ['-w', '0', 'new-tab', '--title', '[app] alpha', '-d', APP, '--', ...launchArgv()], cwd: APP, mode: 'exit' },
+      { command: 'wt.exe', args: ['-w', '0', 'new-tab', '--title', '[app] alpha', '-d', APP, '--', ...launchArgv()], cwd: APP, env: { TEAMRIG_HOME: KIT }, mode: 'exit' },
     ]);
   });
 

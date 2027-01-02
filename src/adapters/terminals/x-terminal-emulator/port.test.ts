@@ -6,13 +6,14 @@ import { FakeProcesses } from '../../../testing/fake-processes.ts';
 import { xTerminalEmulatorPort } from './port.ts';
 
 const PANE: PaneOpen = { title: 'worker [p1]', folder: '/work/my repo', argv: ['claude', '--resume'], window: undefined, focus: 'take', identity: {}, wakeToken: 'token' };
+const ENV = { PATH: '/bin' };
 
 describe('the x-terminal-emulator port', () => {
   it('opens a window titled by the pane, started in its folder, the command as separate arguments', async () => {
     const processes = new FakeProcesses().onStart('x-terminal-emulator', { kind: 'started', end: 'spawned' });
-    assert.deepEqual(await xTerminalEmulatorPort(terminalDeps({ processes })).open(PANE), { kind: 'opened', pane: 'worker [p1]' });
+    assert.deepEqual(await xTerminalEmulatorPort(terminalDeps({ processes, env: ENV })).open(PANE), { kind: 'opened', pane: 'worker [p1]' });
     assert.deepEqual(processes.started, [
-      { command: 'x-terminal-emulator', args: ['-T', 'worker [p1]', '-e', 'claude', '--resume'], cwd: '/work/my repo', mode: 'spawn' },
+      { command: 'x-terminal-emulator', args: ['-T', 'worker [p1]', '-e', 'claude', '--resume'], cwd: '/work/my repo', env: ENV, mode: 'spawn' },
     ]);
   });
 

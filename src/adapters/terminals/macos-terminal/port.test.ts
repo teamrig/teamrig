@@ -6,13 +6,14 @@ import { FakeProcesses } from '../../../testing/fake-processes.ts';
 import { macosTerminalPort } from './port.ts';
 
 const PANE: PaneOpen = { title: 'worker [p1]', folder: '/work/my repo', argv: ['claude', "it's"], window: undefined, focus: 'take', identity: {}, wakeToken: 'token' };
+const ENV = { PATH: '/bin' };
 const SCRIPT = ['-e', 'on run argv', '-e', 'tell application "Terminal"', '-e', 'activate', '-e', 'do script (item 1 of argv)', '-e', 'end tell', '-e', 'end run'];
 
 describe('the macOS Terminal port', () => {
   it('opens a window that runs the command as quoted shell text, handed to AppleScript as its run argument', async () => {
     const processes = new FakeProcesses().onStart('osascript', { kind: 'started', end: 'exited' });
-    assert.deepEqual(await macosTerminalPort(terminalDeps({ platform: 'darwin', processes })).open(PANE), { kind: 'opened', pane: 'worker [p1]' });
-    assert.deepEqual(processes.started, [{ command: 'osascript', args: [...SCRIPT, "cd '/work/my repo' && 'claude' 'it'\\''s'"], cwd: '/work/my repo', mode: 'exit' }]);
+    assert.deepEqual(await macosTerminalPort(terminalDeps({ platform: 'darwin', processes, env: ENV })).open(PANE), { kind: 'opened', pane: 'worker [p1]' });
+    assert.deepEqual(processes.started, [{ command: 'osascript', args: [...SCRIPT, "cd '/work/my repo' && 'claude' 'it'\\''s'"], cwd: '/work/my repo', env: ENV, mode: 'exit' }]);
   });
 
   it('brings Terminal forward only when the focus is taken', async () => {

@@ -24,6 +24,7 @@ export function tmuxPort(deps: TerminalDeps): TerminalPort {
         command: 'tmux',
         args: ['new-window', ...keep, '-c', request.folder, '-n', request.title, ...request.argv],
         cwd: request.folder,
+        env: deps.env,
         mode: 'exit',
       });
       switch (outcome.kind) {
@@ -54,6 +55,7 @@ export function tmuxPort(deps: TerminalDeps): TerminalPort {
         command: 'tmux',
         args: ['split-window', '-h', ...keep, '-c', request.folder, ...request.argv],
         cwd: request.folder,
+        env: deps.env,
         mode: 'exit',
       });
       return outcome.kind === 'started' ? { kind: 'split' } : notStarted(outcome);

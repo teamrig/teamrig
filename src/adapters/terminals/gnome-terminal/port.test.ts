@@ -6,13 +6,14 @@ import { FakeProcesses } from '../../../testing/fake-processes.ts';
 import { gnomeTerminalPort } from './port.ts';
 
 const PANE: PaneOpen = { title: 'worker [p1]', folder: '/work/my repo', argv: ['claude', '--resume'], window: undefined, focus: 'take', identity: {}, wakeToken: 'token' };
+const ENV = { PATH: '/bin' };
 
 describe('the GNOME Terminal port', () => {
   it('opens a tab in its folder, the command as separate arguments, and waits for the launcher to exit', async () => {
     const processes = new FakeProcesses().onStart('gnome-terminal', { kind: 'started', end: 'exited' });
-    assert.deepEqual(await gnomeTerminalPort(terminalDeps({ processes })).open(PANE), { kind: 'opened', pane: 'worker [p1]' });
+    assert.deepEqual(await gnomeTerminalPort(terminalDeps({ processes, env: ENV })).open(PANE), { kind: 'opened', pane: 'worker [p1]' });
     assert.deepEqual(processes.started, [
-      { command: 'gnome-terminal', args: ['--tab', '--working-directory=/work/my repo', '--', 'claude', '--resume'], cwd: '/work/my repo', mode: 'exit' },
+      { command: 'gnome-terminal', args: ['--tab', '--working-directory=/work/my repo', '--', 'claude', '--resume'], cwd: '/work/my repo', env: ENV, mode: 'exit' },
     ]);
   });
 

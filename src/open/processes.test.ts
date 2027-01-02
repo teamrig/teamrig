@@ -109,18 +109,36 @@ describe('nodeProcesses', () => {
     // The outcome is under test, not the 10 s wait: a loaded host once took 10.8 s to end `node -e ''` (T7287). The
     // wait ends at the launcher's exit, so a long one costs nothing on a quiet host; the running case has its own spec.
     const patient = nodeProcesses({ exitWaitMs: 120_000 });
-    assert.deepEqual(await patient.start({ command: NODE, args: ['-e', ''], cwd: DIR, mode: 'exit' }), { kind: 'started', end: 'exited' });
-    const failed = await patient.start({ command: NODE, args: ['-e', 'console.error("no server running\\nmore"); process.exit(3)'], cwd: DIR, mode: 'exit' });
+    assert.deepEqual(await patient.start({ command: NODE, args: ['-e', ''], cwd: DIR, env: process.env, mode: 'exit' }), { kind: 'started', end: 'exited' });
+    const failed = await patient.start({ command: NODE, args: ['-e', 'console.error("no server running\\nmore"); process.exit(3)'], cwd: DIR, env: process.env, mode: 'exit' });
     assert.deepEqual(failed, { kind: 'failed', error: 'exited with code 3: no server running' });
   });
 
   it('counts a launcher still running after the wait as started and running', async () => {
     const quick = nodeProcesses({ exitWaitMs: 50 });
-    assert.deepEqual(await quick.start({ command: NODE, args: ['-e', 'setTimeout(() => {}, 1500)'], cwd: TEMP, mode: 'exit' }), { kind: 'started', end: 'running' });
+    assert.deepEqual(await quick.start({ command: NODE, args: ['-e', 'setTimeout(() => {}, 1500)'], cwd: TEMP, env: process.env, mode: 'exit' }), { kind: 'started', end: 'running' });
   });
 
   it('starts a terminal window detached, as spawned', async () => {
-    assert.deepEqual(await processes.start({ command: NODE, args: ['-e', ''], cwd: TEMP, mode: 'spawn' }), { kind: 'started', end: 'spawned' });
+    assert.deepEqual(await processes.start({ command: NODE, args: ['-e', ''], cwd: TEMP, env: process.env, mode: 'spawn' }), { kind: 'started', end: 'spawned' });
+  });
+
+  it("starts a launcher with the given variables alone, none of this process's own among them, in either mode", async () => {
+    const env = { ...process.env, TEAMRIG_SPEC_GIVEN: 'given' };
+    process.env['TEAMRIG_SPEC_OWN'] = 'own';
+    try {
+      for (const mode of ['exit', 'spawn'] as const) {
+        const marker = join(DIR, `start-${mode}.txt`);
+        const part = `${marker}.part`;
+        // Written beside the marker and renamed in, so the marker exists only once its whole content does.
+        const script = `const fs = require("node:fs"); fs.writeFileSync(${JSON.stringify(part)}, [process.env.TEAMRIG_SPEC_GIVEN, process.env.TEAMRIG_SPEC_OWN ?? "none"].join(" ")); fs.renameSync(${JSON.stringify(part)}, ${JSON.stringify(marker)})`;
+        assert.equal((await processes.start({ command: NODE, args: ['-e', script], cwd: TEMP, env, mode })).kind, 'started', mode);
+        await waitForFile(marker);
+        assert.equal(readFileSync(marker, 'utf8'), 'given none', mode);
+      }
+    } finally {
+      delete process.env['TEAMRIG_SPEC_OWN'];
+    }
   });
 
   it('starts a hidden program detached, with the given variables', async () => {
@@ -235,8 +253,8 @@ describe('nodeProcesses', () => {
   });
 
   it('reports a program that is not installed as missing', async () => {
-    assert.deepEqual(await processes.start({ command: MISSING, args: [], cwd: DIR, mode: 'exit' }), { kind: 'missing' });
-    assert.deepEqual(await processes.start({ command: MISSING, args: [], cwd: DIR, mode: 'spawn' }), { kind: 'missing' });
+    assert.deepEqual(await processes.start({ command: MISSING, args: [], cwd: DIR, env: process.env, mode: 'exit' }), { kind: 'missing' });
+    assert.deepEqual(await processes.start({ command: MISSING, args: [], cwd: DIR, env: process.env, mode: 'spawn' }), { kind: 'missing' });
     assert.deepEqual(await processes.run({ command: MISSING, args: [], cwd: DIR, env: process.env }), { kind: 'missing' });
     assert.deepEqual(await processes.startHidden({ command: MISSING, args: [], cwd: TEMP, env: process.env }), { kind: 'missing' });
   });
@@ -244,8 +262,8 @@ describe('nodeProcesses', () => {
   it('reports a request it cannot even start as failed, without throwing', async () => {
     const args = ['bad\0argument'];
     for (const outcome of [
-      await processes.start({ command: NODE, args, cwd: DIR, mode: 'exit' }),
-      await processes.start({ command: NODE, args, cwd: TEMP, mode: 'spawn' }),
+      await processes.start({ command: NODE, args, cwd: DIR, env: process.env, mode: 'exit' }),
+      await processes.start({ command: NODE, args, cwd: TEMP, env: process.env, mode: 'spawn' }),
       await processes.run({ command: NODE, args, cwd: DIR, env: process.env }),
       await processes.startHidden({ command: NODE, args, cwd: TEMP, env: process.env }),
     ]) {

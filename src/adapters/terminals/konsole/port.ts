@@ -17,6 +17,7 @@ export function konsolePort(deps: TerminalDeps): TerminalPort {
         command: 'konsole',
         args: ['--new-tab', '--workdir', request.folder, '-e', ...request.argv],
         cwd: request.folder,
+        env: deps.env,
         mode: 'spawn',
       });
       switch (outcome.kind) {

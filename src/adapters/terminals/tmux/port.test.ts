@@ -6,15 +6,16 @@ import { FakeProcesses } from '../../../testing/fake-processes.ts';
 import { tmuxPort } from './port.ts';
 
 const PANE: PaneOpen = { title: 'worker [p1]', folder: '/work/repo', argv: ['claude', '--resume'], window: undefined, focus: 'take', identity: {}, wakeToken: 'token' };
+const ENV = { PATH: '/bin' };
 
 const SPLIT: PaneSplit = { title: 'board', folder: '/work/repo', argv: ['teamrig', 'ui'], focus: 'keep', identity: {}, wakeToken: 'token' };
 
 describe('the tmux port', () => {
   it('opens a pane as a new window named by its title, in its folder, the command as separate arguments', async () => {
     const processes = new FakeProcesses().onStart('tmux', { kind: 'started', end: 'exited' });
-    assert.deepEqual(await tmuxPort(terminalDeps({ processes })).open(PANE), { kind: 'opened', pane: 'worker [p1]' });
+    assert.deepEqual(await tmuxPort(terminalDeps({ processes, env: ENV })).open(PANE), { kind: 'opened', pane: 'worker [p1]' });
     assert.deepEqual(processes.started, [
-      { command: 'tmux', args: ['new-window', '-c', '/work/repo', '-n', 'worker [p1]', 'claude', '--resume'], cwd: '/work/repo', mode: 'exit' },
+      { command: 'tmux', args: ['new-window', '-c', '/work/repo', '-n', 'worker [p1]', 'claude', '--resume'], cwd: '/work/repo', env: ENV, mode: 'exit' },
     ]);
   });
 
@@ -48,8 +49,8 @@ describe('the tmux port', () => {
 
   it('splits the pane this run works in, beside it, in its folder, the focus kept there with -d', async () => {
     const processes = new FakeProcesses().onStart('tmux', { kind: 'started', end: 'exited' });
-    assert.deepEqual(await tmuxPort(terminalDeps({ processes })).split(SPLIT), { kind: 'split' });
-    assert.deepEqual(processes.started, [{ command: 'tmux', args: ['split-window', '-h', '-d', '-c', '/work/repo', 'teamrig', 'ui'], cwd: '/work/repo', mode: 'exit' }]);
+    assert.deepEqual(await tmuxPort(terminalDeps({ processes, env: ENV })).split(SPLIT), { kind: 'split' });
+    assert.deepEqual(processes.started, [{ command: 'tmux', args: ['split-window', '-h', '-d', '-c', '/work/repo', 'teamrig', 'ui'], cwd: '/work/repo', env: ENV, mode: 'exit' }]);
   });
 
   it('moves the focus to the split pane when asked to take it, and answers failed when tmux cannot split', async () => {

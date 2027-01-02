@@ -8,6 +8,7 @@ import { conhostOf, headlessPort, tmuxSessionOf } from './port.ts';
 const PANE: PaneOpen = { title: 'worker [p1]', folder: '/work/my repo', argv: ['claude', '--resume'], window: undefined, focus: 'take', identity: {}, wakeToken: 'token' };
 const WINDOWS_PANE: PaneOpen = { ...PANE, folder: 'C:\\work\\my repo' };
 const WINDOWS_ENV = { SystemRoot: 'C:\\Win\\', ComSpec: 'C:\\Win\\system32\\cmd.exe' };
+const ENV = { PATH: '/bin' };
 
 describe('the headless port', () => {
   it('on Windows starts the command under conhost --headless through cmd start, detached, in the pane folder', async () => {
@@ -19,6 +20,7 @@ describe('the headless port', () => {
         command: 'C:\\Win\\system32\\cmd.exe',
         args: ['/d', '/c', 'start', '', 'C:\\Win\\System32\\conhost.exe', '--headless', 'claude', '--resume'],
         cwd: 'C:\\work\\my repo',
+        env: WINDOWS_ENV,
         mode: 'spawn',
       },
     ]);
@@ -48,9 +50,9 @@ describe('the headless port', () => {
 
   it('elsewhere starts a detached tmux session named after the title, in the pane folder', async () => {
     const processes = new FakeProcesses().onStart('tmux', { kind: 'started', end: 'exited' });
-    assert.deepEqual(await headlessPort(terminalDeps({ processes })).open(PANE), { kind: 'opened', pane: 'teamrig-worker__p1_' });
+    assert.deepEqual(await headlessPort(terminalDeps({ processes, env: ENV })).open(PANE), { kind: 'opened', pane: 'teamrig-worker__p1_' });
     assert.deepEqual(processes.started, [
-      { command: 'tmux', args: ['new-session', '-d', '-s', 'teamrig-worker__p1_', '-c', '/work/my repo', 'claude', '--resume'], cwd: '/work/my repo', mode: 'exit' },
+      { command: 'tmux', args: ['new-session', '-d', '-s', 'teamrig-worker__p1_', '-c', '/work/my repo', 'claude', '--resume'], cwd: '/work/my repo', env: ENV, mode: 'exit' },
     ]);
   });
 

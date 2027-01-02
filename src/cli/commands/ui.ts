@@ -9,6 +9,7 @@ import type { Terminal } from '../../open/terminals.ts';
 import { RELEASED_UI } from '../../ui/pin.ts';
 import { releasedEntry, type UiPin } from '../../ui/released.ts';
 import { releasedEnv, uiRequest } from '../../ui/start.ts';
+import { marksSet } from '../agent-run.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
 import { resolveKitHome } from '../../core/home.ts';
 import { LastTypedStore } from '../../sessions/last-typed.ts';
@@ -398,8 +399,11 @@ export function uiCommand(
       return { shown: EXIT.ok, failed: EXIT.failed, refused: EXIT.refused }[placed];
     }
     const { node, script } = runtime.self;
+    // Shown here, the UI is part of this run, so what it calls back tells an agent's run as this one does. A window, split
+    // or tab is opened for the person and gets no mark: its environment is the opener's, stripped of them (tabOpenerOf).
+    const ownEnv: Env = { ...env, ...marksSet(runtime) };
     const request = {
-      ...uiRequest({ entry, node, script, ...start, cwd: runtime.cwd, env, ...(session === undefined ? {} : { session }) }),
+      ...uiRequest({ entry, node, script, ...start, cwd: runtime.cwd, env: ownEnv, ...(session === undefined ? {} : { session }) }),
       keepErrors: UI_ERRORS_KEPT,
     };
     await markUiStarted(runtime, kit.paths.kitHome);

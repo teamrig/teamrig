@@ -33,9 +33,9 @@ function notStarted(outcome: Exclude<StartOutcome, { kind: 'started' }>): { read
 }
 
 /** The launcher that opens the pane's tab: `-w 0` is the most recent window; a name is the window of that name, made when none is open. */
-export function launcherOf(request: PaneOpen): StartRequest {
+export function launcherOf(request: PaneOpen, env: TerminalDeps['env']): StartRequest {
   const { title, folder, argv, window } = request;
-  return { command: 'wt.exe', args: ['-w', window ?? '0', 'new-tab', '--title', title, '-d', folder, '--', ...argv], cwd: request.folder, mode: 'exit' };
+  return { command: 'wt.exe', args: ['-w', window ?? '0', 'new-tab', '--title', title, '-d', folder, '--', ...argv], cwd: request.folder, env, mode: 'exit' };
 }
 
 /** A launch through the keep-focus script: the start it was, and whether the focus stayed with the new tab. */
@@ -104,7 +104,7 @@ export function windowsTerminalPort(deps: TerminalDeps): TerminalPort {
       if (refused !== undefined) {
         return refused;
       }
-      const launcher = launcherOf(request);
+      const launcher = launcherOf(request, deps.env);
       const { outcome, focusLost } = request.focus === 'keep' ? await startKeepingFocus(launcher) : { outcome: await deps.processes.start(launcher), focusLost: false };
       if (outcome.kind !== 'started') {
         return notStarted(outcome);

@@ -31,9 +31,9 @@ function opened(processes: FakeProcesses): FakeProcesses {
 describe('the Windows Terminal port', () => {
   it('opens a titled tab in the most recent window, in its folder, the command after --', async () => {
     const processes = opened(new FakeProcesses());
-    assert.deepEqual(await windowsTerminalPort(terminalDeps({ processes })).open(PANE), { kind: 'opened', pane: TITLE });
+    assert.deepEqual(await windowsTerminalPort(terminalDeps({ processes, env: ENV })).open(PANE), { kind: 'opened', pane: TITLE });
     assert.deepEqual(processes.started, [
-      { command: 'wt.exe', args: ['-w', '0', 'new-tab', '--title', TITLE, '-d', PANE.folder, '--', ...PANE.argv], cwd: PANE.folder, mode: 'exit' },
+      { command: 'wt.exe', args: ['-w', '0', 'new-tab', '--title', TITLE, '-d', PANE.folder, '--', ...PANE.argv], cwd: PANE.folder, env: ENV, mode: 'exit' },
     ]);
     assert.deepEqual([processes.ran, processes.ranHidden], [[], []]);
   });
@@ -99,8 +99,8 @@ describe('the Windows Terminal port', () => {
   it('starts the launcher plainly when Windows PowerShell cannot run the keep-focus script', async () => {
     for (const unavailable of [{ kind: 'missing' }, { kind: 'failed', error: 'EACCES' }] as const) {
       const processes = opened(new FakeProcesses().onRun('powershell.exe', unavailable));
-      assert.deepEqual(await windowsTerminalPort(terminalDeps({ processes })).open({ ...PANE, focus: 'keep' }), { kind: 'opened', pane: TITLE });
-      assert.deepEqual(processes.started, [launcherOf(PANE)]);
+      assert.deepEqual(await windowsTerminalPort(terminalDeps({ processes, env: ENV })).open({ ...PANE, focus: 'keep' }), { kind: 'opened', pane: TITLE });
+      assert.deepEqual(processes.started, [launcherOf(PANE, ENV)]);
     }
   });
 
