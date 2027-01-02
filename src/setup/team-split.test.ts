@@ -196,6 +196,12 @@ describe('planTeamSplit', () => {
     assert.deepEqual(valueOf(plan()).leftOut, []);
   });
 
+  it("leaves the project's about block with the parent, as the child is no root team (T8088)", () => {
+    const split = valueOf(plan(new Map(), parentOf({ ...RECORD, about: { name: 'App', accent: 'teal' } })));
+    assert.equal(split.config['about'], undefined);
+    assert.deepEqual(split.leftOut, ['about']);
+  });
+
   it('trims the parent of the moved keys and reports the sub-lead lists the border cuts', () => {
     assert.deepEqual(valueOf(plan()).trim, {
       keys: ['names.alpha', 'leads.bravo', 'launch.carol'],
