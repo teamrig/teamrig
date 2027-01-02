@@ -53,6 +53,14 @@ describe('nodeHookRunner', () => {
     assert.deepEqual(lines, ['first', 'second', 'set']);
   });
 
+  it('streams each stderr line apart from stdout to a request that hears it', async () => {
+    const errorLines: string[] = [];
+    const { lines, request: run } = request('console.log("progress"); process.stderr.write("why\\r\\nit failed"); process.exitCode = 1;', { onErrorLine: (line) => errorLines.push(line) });
+    assert.deepEqual(await runner.run(run), { kind: 'exited', code: 1 });
+    assert.deepEqual(lines, ['progress']);
+    assert.deepEqual(errorLines, ['why', 'it failed']);
+  });
+
   it('passes each argument as one word, read by no shell', async () => {
     const { lines, request: run } = request('console.log(JSON.stringify(process.argv.slice(1)))', {});
     const words = ['a && echo injected', '%PATH%', '$HOME', '"quoted"'];
@@ -95,6 +103,16 @@ describe('nodeHookRunner', () => {
     assert.deepEqual(await recording.run(request('').request), { kind: 'exited', code: 0 });
     assert.equal(lowered.length, 1);
     assert.equal(lowered[0]?.[1], STEP_PRIORITY);
+  });
+
+  it('leaves a hook that keeps its priority at the one it started with', async () => {
+    const lowered: number[] = [];
+    const recording = nodeHookRunner(process.platform, nodeTreeKill(process.platform), {
+      of: () => constants.priority.PRIORITY_NORMAL,
+      set: (pid) => lowered.push(pid),
+    });
+    assert.deepEqual(await recording.run(request('', { keepsPriority: true }).request), { kind: 'exited', code: 0 });
+    assert.deepEqual(lowered, []);
   });
 
   it('runs its hook at below-normal priority on this host', async () => {

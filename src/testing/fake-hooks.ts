@@ -5,9 +5,10 @@ interface Advancing {
   advance(ms: number): void;
 }
 
-/** How one fake hook run goes: the lines it prints, how it ends (default exit 0), how long it takes, and what it does meanwhile. */
+/** How one fake hook run goes: the lines it prints on stdout and on stderr, how it ends (default exit 0), how long it takes, and what it does meanwhile. */
 export interface HookScript {
   readonly lines?: readonly string[];
+  readonly errorLines?: readonly string[];
   readonly end?: HookEnd | number;
   readonly takesMs?: number;
   readonly during?: (request: HookRequest) => Promise<void>;
@@ -50,6 +51,9 @@ export class FakeHooks implements HookRunner {
     await script.during?.(request);
     for (const line of script.lines ?? []) {
       request.onLine(line);
+    }
+    for (const line of script.errorLines ?? []) {
+      request.onErrorLine?.(line);
     }
     this.clock?.advance(script.takesMs ?? 0);
     if (request.stop?.aborted === true) {
