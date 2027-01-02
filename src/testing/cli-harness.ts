@@ -241,6 +241,8 @@ export interface RunOptions {
   readonly cmdShimLine?: string;
   /** Whether the run may do an act that happens only once; default yes, as in a hook's own process. */
   readonly mayActOnce?: () => boolean;
+  /** Whether the run may still write state a later event writes too; default yes, as in a hook's own process. */
+  readonly mayWriteState?: () => boolean;
   /** The project history `teamrig changes` reads, such as a `FakeChangeGit`; default none. */
   readonly changeGit?: ChangeGit;
   /** The commits git lists for any range; default none. */
@@ -516,6 +518,7 @@ export class CliHarness {
       ...(options.self === undefined ? {} : { self: options.self }),
       out,
       mayActOnce: options.mayActOnce ?? (() => true),
+      mayWriteState: options.mayWriteState ?? (() => true),
       ...(options.configFormat === undefined ? {} : { configFormat: options.configFormat }),
       ...(options.cmdShimLine === undefined ? {} : { cmdShimLine: options.cmdShimLine }),
     };

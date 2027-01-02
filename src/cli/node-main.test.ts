@@ -61,6 +61,10 @@ describe('ownProcessContext', () => {
   it("lets a hook's own process do an act that happens only once", () => {
     assert.equal(ownProcessContext().mayActOnce(), true);
   });
+
+  it("lets a hook's own process write state", () => {
+    assert.equal(ownProcessContext().mayWriteState(), true);
+  });
 });
 
 describe('nodeRuntimeOf', () => {
@@ -74,12 +78,14 @@ describe('nodeRuntimeOf', () => {
         parentPid: 434343,
         cmdShimLine: 'teamrig list',
         mayActOnce: () => false,
+        mayWriteState: () => false,
       };
       const runtime = await nodeRuntimeOf(QUIET_ENTRY, context);
       assert.equal(runtime.env, context.env);
       assert.equal(runtime.cwd, folder);
       assert.equal(runtime.cmdShimLine, 'teamrig list');
       assert.equal(runtime.mayActOnce, context.mayActOnce);
+      assert.equal(runtime.mayWriteState, context.mayWriteState);
       assert.equal(runtime.sessionProcesses.parentPid, 434343);
       assert.equal(runtime.pid, process.pid);
       // A program the run starts with no environment or folder of its own takes the caller's, not this process's.
