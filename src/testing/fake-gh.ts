@@ -252,9 +252,9 @@ export function commentNode(at: string, association: string, kind = 'User', text
   return { createdAt: at, authorAssociation: association, author: { __typename: kind, ...(text.login === undefined ? {} : { login: text.login }) }, body: text.body ?? '' };
 }
 
-/** A pull request as the changed read gives it: that query asks for no comments or reviews (the adapter's queries.ts). */
-function withoutPosts(pull: JsonRecord): JsonRecord {
-  const { comments: _comments, reviews: _reviews, ...rest } = pull;
+/** A pull request as the changed read gives it: that query asks for no comments, reviews or landing (the adapter's queries.ts). */
+function withoutOpenFields(pull: JsonRecord): JsonRecord {
+  const { comments: _comments, reviews: _reviews, mergeQueueEntry: _entry, autoMergeRequest: _auto, ...rest } = pull;
   return rest;
 }
 
@@ -292,6 +292,10 @@ export interface PullSpec {
   readonly fork?: boolean;
   readonly mergeable?: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';
   readonly reviewDecision?: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null;
+  /** When it entered the merge queue; it stands in none unless set. */
+  readonly enqueuedAt?: string;
+  /** Auto-merge: switched on at `at` by an account of `kind` (`User` unless set), null for a deleted one; off unless set. */
+  readonly autoMerge?: { readonly at: string; readonly kind?: string | null };
   /** The last commit's sha; none unless set. */
   readonly oid?: string;
   /** The last commit's check rollup; null for a commit with no checks. */
@@ -323,6 +327,8 @@ export function ghPull(repo: string, number: number, spec: PullSpec = {}): JsonR
     author: { __typename: spec.authorKind ?? 'User', login: spec.author ?? 'maintainer' },
     comments: { nodes: [...(spec.comments ?? [])] },
     reviews: { nodes: [...(spec.reviews ?? [])] },
+    mergeQueueEntry: spec.enqueuedAt === undefined ? null : { enqueuedAt: spec.enqueuedAt },
+    autoMergeRequest: spec.autoMerge === undefined ? null : { enabledAt: spec.autoMerge.at, enabledBy: spec.autoMerge.kind === null ? null : { __typename: spec.autoMerge.kind ?? 'User', login: 'switcher' } },
     headRefName: spec.head ?? 't1-change',
     isCrossRepository: spec.fork ?? false,
     mergeable: spec.mergeable ?? 'MERGEABLE',
@@ -1105,7 +1111,7 @@ export class FakeGh implements GhRunner {
           : query === ISSUE_LINKS_QUERY
             ? (issues ?? [])
             : query === PULL_REQUESTS_QUERY
-              ? (pulls ?? []).map(withoutPosts)
+              ? (pulls ?? []).map(withoutOpenFields)
               : query === OPEN_PULLS_QUERY
                 ? (pulls ?? []).filter((pull) => pull['state'] === 'OPEN')
                 : undefined;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { HostPull } from '../issues/pull.ts';
 import { SecretScanner } from '../core/secrets.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
-import { eventsByRecipient, owingLogs, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, untoldNews, type PullEvent, type PullTaskRules, type PullWatch } from './pull-news.ts';
+import { eventsByRecipient, landingCheckOwed, owingLogs, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, untoldNews, type PullEvent, type PullTaskRules, type PullWatch } from './pull-news.ts';
 
 const T0 = '2030-01-01T00:00:00Z';
 const T1 = '2030-01-02T00:00:00Z';
@@ -227,6 +227,83 @@ describe('pullEvents', () => {
   });
 });
 
+describe('a landing that stops (#2206)', () => {
+  const QUEUED = { headCommit: 'aaa', landing: { queued: true } } as const;
+  const AUTO = { headCommit: 'aaa', landing: { queued: false, auto: { at: T1, bot: false } } } as const;
+  const OFF = { headCommit: 'aaa' } as const;
+  /** The watch after reads of pull request 1 as each of `specs`, and the events of the last. */
+  const reads = (...specs: readonly PullSpec[]): { events: string[]; after: PullWatch } => {
+    let after = watched(1);
+    let events: readonly PullEvent[] = [];
+    for (const spec of specs) {
+      ({ events, after } = pullEvents(after, [pull(1, spec)], []));
+    }
+    return { events: kinds(events), after };
+  };
+  const landing = (watch: PullWatch): unknown => watch.open[0]?.landing;
+
+  it("marks one in the merge queue or with a person's auto-merge on, silently, and no bot's auto-merge nor one with no head", () => {
+    assert.deepEqual([reads(QUEUED).events, landing(reads(QUEUED).after)], [[], { head: 'aaa', queued: true }]);
+    assert.deepEqual([reads(AUTO).events, landing(reads(AUTO).after)], [[], { head: 'aaa', autoAt: T1 }]);
+    for (const spec of [{ headCommit: 'aaa', landing: { queued: false, auto: { at: T1, bot: true } } }, { landing: { queued: true } }, { ...QUEUED, headCommit: '' }]) {
+      assert.deepEqual(landing(reads(spec).after), undefined);
+    }
+  });
+
+  it('tells a drop at the second read that finds it off its way, once', () => {
+    for (const on of [QUEUED, AUTO]) {
+      assert.deepEqual(reads(on, OFF).events, []);
+      assert.deepEqual(reads(on, OFF, OFF).events, ['1 dropped']);
+      assert.deepEqual(reads(on, OFF, OFF, OFF).events, []);
+    }
+    const botLeft = { headCommit: 'aaa', landing: { queued: false, auto: { at: T1, bot: true } } };
+    assert.deepEqual(reads(QUEUED, botLeft, botLeft).events, ['1 dropped'], "a bot's auto-merge left behind lands nothing");
+  });
+
+  it('tells no drop for one that merged after the read that found it gone, went back on its way, or left the queue with auto-merge on', () => {
+    const gone = reads(QUEUED, OFF).after;
+    const merged = pull(1, { ...OFF, state: 'merged', updatedAt: T1, mergedAt: T1, closedAt: T1 });
+    assert.deepEqual(kinds(pullEvents(gone, [], [merged]).events), ['1 merged']);
+    assert.deepEqual(reads(QUEUED, OFF, QUEUED, OFF).events, [], 'back on its way, the next drop is a first read again');
+    assert.deepEqual(reads(QUEUED, AUTO, AUTO).events, []);
+  });
+
+  it('owes a second read only between the read that found it gone and the next', () => {
+    const owed = (...specs: readonly PullSpec[]): boolean => landingCheckOwed(new Map([['acme/api', watched(2)], ['acme/web', reads(...specs).after]]));
+    assert.deepEqual([owed(QUEUED), owed(QUEUED, OFF), owed(QUEUED, OFF, OFF), owed(QUEUED, OFF, QUEUED)], [false, true, false, false]);
+    assert.equal(landingCheckOwed(new Map()), false);
+  });
+
+  it('tells a moved head only while auto-merge is on from the same switching-on', () => {
+    assert.deepEqual(reads(AUTO, { ...AUTO, headCommit: 'bbb' }).events, ['1 landing-moved']);
+    assert.deepEqual(reads(AUTO, { ...AUTO, headCommit: 'bbb' }, { ...AUTO, headCommit: 'bbb' }).events, [], 'once a head');
+    assert.deepEqual(reads(AUTO, { headCommit: 'bbb', landing: { queued: false, auto: { at: T2, bot: false } } }).events, [], 'switched on again for the new head');
+    assert.deepEqual(reads(QUEUED, { headCommit: 'bbb' }, { headCommit: 'bbb' }).events, [], 'whoever pushed knows');
+    assert.deepEqual(reads(QUEUED, { ...QUEUED, headCommit: 'bbb' }).events, []);
+  });
+
+  it('tells an approval lost at the same head while it is on its way', () => {
+    assert.deepEqual(reads({ ...AUTO, review: 'approved' }, { ...AUTO, review: 'review-required' }).events, ['1 landing-unapproved']);
+    assert.deepEqual(reads({ ...AUTO, review: 'review-required' }, { ...AUTO, review: 'review-required' }).events, []);
+    assert.deepEqual(reads({ ...OFF, review: 'approved' }, { ...OFF, review: 'review-required' }).events, []);
+  });
+
+  it('drops a landing event another sync told meanwhile, and keeps one it did not', () => {
+    const gone = reads(QUEUED, OFF).after;
+    const { events, after } = pullEvents(gone, [pull(1, OFF)], []);
+    const news = new Map([['alpha', events]]);
+    assert.deepEqual(untoldNews(news, new Map([['acme/web', gone]])), news);
+    assert.deepEqual(untoldNews(news, new Map([['acme/web', after]])), new Map());
+  });
+
+  it('names the way back', () => {
+    const words = (kind: PullEvent['kind']): string => pullNewsText([{ kind, pull: pull(1) }], OURS).text;
+    assert.match(words('dropped'), /: dropped on its way to landing \(still open at the same head, .* teamrig pr merge acme\/web#1 again\)$/);
+    assert.match(words('landing-moved'), /: its head moved with auto-merge still on \(.*switch it off, .* teamrig pr merge acme\/web#1\)$/);
+    assert.match(words('landing-unapproved'), /: lost its approval on its way to landing \(.* approved again, .*\)$/);
+  });
+});
+
 describe('pullRecipient', () => {
   const ownerOf = (task: string): string | undefined => (task === 'T12' ? 'bravo' : undefined);
 
@@ -366,7 +443,7 @@ describe('pullNewsText', () => {
     }
     assert.equal(pullNewsText([{ kind: 'checks-passing', pull: pull(1, { head: 't12-fix' }) }], OURS).wake, false);
     assert.equal(pullNewsText([{ kind: 'opened', pull: pull(1, { authorAssociation: 'CONTRIBUTOR' }) }], OURS).wake, false);
-    for (const kind of ['conflict', 'checks-failing', 'ci-log', 'changes-requested'] as const) {
+    for (const kind of ['conflict', 'checks-failing', 'ci-log', 'changes-requested', 'dropped', 'landing-moved', 'landing-unapproved'] as const) {
       assert.equal(pullNewsText([{ kind, pull: pull(1, { head: 't12-fix' }), followed: true }], OURS).wake, false, `${kind} told to a follower`);
       assert.equal(pullNewsText([{ kind, pull: pull(1, { head: 't12-fix' }) }], OURS).wake, true, kind);
       assert.equal(pullNewsText([{ kind, pull: pull(1, { head: 'main-hotfix' }) }], OURS).wake, false, `${kind} on a branch naming no task`);
@@ -440,7 +517,7 @@ describe('pullTasks', () => {
     const outside = pull(26, { authorAssociation: 'NONE', author: 'stranger' });
     assert.deepEqual(pullTasks([opened(outside)], at(['gh:acme/web#26'])), []);
     assert.equal(pullTasks([opened(outside), opened(outside)], at()).length, 1);
-    for (const kind of ['merged', 'closed', 'conflict', 'checks-failing', 'approved', 'changes-requested'] as const) {
+    for (const kind of ['merged', 'closed', 'conflict', 'checks-failing', 'approved', 'changes-requested', 'dropped'] as const) {
       assert.deepEqual(pullTasks([{ kind, pull: outside }], at()), [], kind);
     }
   });

@@ -306,8 +306,9 @@ Once the repositories are listed, nobody needs to run it. When a session of the 
 makes sure the team's one `teamrig issue watch` runs, starting it hidden in the background when none does. Every
 `probeSeconds` (60) the watch asks GitHub whether each repository's issues, pull requests or Actions runs changed. It
 sends the answer it got last time, so GitHub answers "not modified" when nothing changed, and that answer does not
-count against the rate limit. Only when something changed does it run `teamrig issue sync --auto`, so a new issue
-reaches its owner within about a minute while an idle repository costs nothing.
+count against the rate limit. Only when something changed does it run `teamrig issue sync --auto`, and once more
+after a run that found a pull request off its way to landing (below), so a new issue reaches its owner within about a
+minute while an idle repository costs nothing.
 
 - After a sync that failed, the next waits 15 minutes; a repository the watch cannot ask is synced every 15 minutes, so
   its failure still reaches the lead.
@@ -345,6 +346,12 @@ while it lasts; the first run on a repository only notes what is there. Failing 
 failed job, though the checks read pending in between: a new commit that fails is told again, and so is a re-run that
 fails again.
 
+A pull request is on its way to landing while it stands in the merge queue or a person switched its auto-merge on;
+auto-merge a bot switched on does not count. One that stops there is news too, told with the way back. It left the
+queue or its auto-merge went off, still open at the same head: this is told at the second read that finds it so, as
+GitHub takes a pull request out of its queue a moment before it merges it. Or its head moved with the same auto-merge
+still on, which would now land a head nobody switched it on for. Or it lost its approval, so it waits for a review.
+
 - It goes to the owner of the task the pull request's branch names (`t42-login` names T42) when one of the team's
   own authors pushed that branch to the repository itself: the repository's owner, or a login in `owners`. A
   collaborator or member the team never listed counts as an outsider, since write access lets anyone push a
@@ -370,8 +377,8 @@ fails again.
   session following it (`teamrig follow`). Such a copy never wakes.
 - Each session gets one inbox line, for example
   `github: GitHub pull requests: gh:acme/web#20 "Fix the login redirect": conflicts with its base (rebase it onto the
-  newest base and push it back to the same branch with --force-with-lease)`. A conflict, failing checks or changes
-  requested on the session's own pull request (a `t<id>-` branch of one of the team's authors, not a fork) also wake
+  newest base and push it back to the same branch with --force-with-lease)`. A conflict, failing checks, changes
+  requested or a landing that stopped on the session's own pull request (a `t<id>-` branch of one of the team's authors, not a fork) also wake
   the session (when `wake.enabled`); a merge, a close, an approval, green checks, an outsider's conflict, red checks
   or changes requested, and an outsider's new pull request, which is the watcher's intake work, wait for its next turn.
 - A conflict says the way out: on one of the team's own pull requests, a rebase onto the newest base pushed back to

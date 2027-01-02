@@ -101,11 +101,16 @@ describe('the shipped queries', () => {
     assert.doesNotMatch(PULL_REQUESTS_QUERY, /comments\(|reviews\(/);
   });
 
-  it('read the open pull requests alone, with the same fields and their posts', () => {
+  it('ask, in the open read only, for the merge queue entry and who switched auto-merge on (#2206)', () => {
+    assert.ok(OPEN_PULLS_QUERY.includes('mergeQueueEntry { enqueuedAt } autoMergeRequest { enabledAt enabledBy { __typename login } }'), OPEN_PULLS_QUERY);
+    assert.doesNotMatch(PULL_REQUESTS_QUERY, /mergeQueueEntry|autoMergeRequest/);
+  });
+
+  it('read the open pull requests alone, with the same fields, their posts and their landing', () => {
     assert.ok(OPEN_PULLS_QUERY.includes('states: [OPEN]'));
     assert.doesNotMatch(OPEN_PULLS_QUERY, /mutation|body/i);
-    const withoutPosts = OPEN_PULLS_QUERY.replace('states: [OPEN], ', '').replace(/\n\s*comments\(last: [^\n]*\n\s*reviews\(last: [^\n]*/, '');
-    assert.equal(withoutPosts, PULL_REQUESTS_QUERY);
+    const shared = OPEN_PULLS_QUERY.replace('states: [OPEN], ', '').replace(/\n\s*comments\(last: [^\n]*\n\s*reviews\(last: [^\n]*\n\s*mergeQueueEntry [^\n]*/, '');
+    assert.equal(shared, PULL_REQUESTS_QUERY);
     assert.deepEqual(pullPageArgs(PAGE, 'open'), ['api', 'graphql', '-f', `query=${OPEN_PULLS_QUERY}`, '-f', 'owner=acme', '-f', 'name=web']);
   });
 

@@ -19,6 +19,7 @@ import {
   type ProbeRound,
   type WatchLease,
 } from '../../sync/watch.ts';
+import { landingCheckOwed } from '../../sync/pull-news.ts';
 import { GITHUB_REPOS_HOST, type WatchMarks } from '../../issues/host.ts';
 import { SessionRecordStore } from '../../sessions/record.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
@@ -28,14 +29,15 @@ import { openTeamKit, requireConfig, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { CONNECTOR_OFF } from '../connector-off.ts';
 import { hostSessionRunOf } from '../session-process.ts';
-import { githubOffBy } from './issue-sync-auto.ts';
+import { githubOffBy, readSyncState } from './issue-sync-auto.ts';
 import { issueSync } from './issue-sync.ts';
 import { githubState, openGithubState } from '../github-state.ts';
 
 /**
  * `issue watch`: the team's one watch on its GitHub repositories, started hidden by the hooks (`ensureWatch`). Every
  * `github.probeSeconds` it asks GitHub whether each repository changed (IssueEvents.watch: conditional reads, free when
- * nothing changed) and runs `issue sync --auto` in this process only when one did (sync/watch.ts readDue). It holds
+ * nothing changed) and runs `issue sync --auto` in this process only when one did (sync/watch.ts readDue), or when the
+ * last sync left a landing to look at a second time (pull-news.ts landingCheckOwed). It holds
  * a lease file with its pid and a beat, so one runs per team; it stops when the lease is another's, when the config
  * lists no repository or sets 0 seconds, under TEAMRIG_GITHUB=off, once no team session ran for 10 minutes, and once
  * it ran 24 hours. A hook of a newer kit takes over an older watch's lease, so an update reaches the watch at once.
@@ -187,7 +189,7 @@ async function watchLoop(runtime: CliRuntime, startedAt: number): Promise<string
     }
     const renew = (): Promise<boolean> => beat(runtime, kit, config);
     const { round, pending } = await whileBeating(runtime, renew, () => probeRound(runtime, config, kit.paths.team, marks));
-    if (readDue(last, round, now)) {
+    if (readDue(last, await roundOwed(runtime, kit, round), now)) {
       const code = await whileBeating(runtime, renew, () => issueSync(AUTO_SYNC, runtime));
       last = { at: now, ok: code !== EXIT.failed };
       if (last.ok) {
@@ -199,6 +201,15 @@ async function watchLoop(runtime: CliRuntime, startedAt: number): Promise<string
     }
     await runtime.sleep(config.github.probeSeconds * 1000);
   }
+}
+
+/** The round as the sync should take it: one that found nothing new counts as a change while a second read is owed. */
+async function roundOwed(runtime: CliRuntime, kit: Kit, round: ProbeRound): Promise<ProbeRound> {
+  if (round !== 'unchanged') {
+    return round;
+  }
+  const state = await readSyncState(runtime, kit);
+  return state !== undefined && landingCheckOwed(state.pulls) ? 'changed' : round;
 }
 
 /**

@@ -9,6 +9,7 @@ import {
   type IssueComment,
   type JsonRecord,
   type PullChecks,
+  type PullLandingState,
   type PullMergeable,
   type PullReview,
   type PullState,
@@ -125,6 +126,7 @@ export function pullOf(item: unknown, repo: string): HostPull | null {
     return null;
   }
   const headCommit = stringField(commitOf(item) ?? {}, 'oid');
+  const landing = landingOf(item);
   return {
     repo,
     number,
@@ -146,6 +148,7 @@ export function pullOf(item: unknown, repo: string): HostPull | null {
     mergeable: MERGEABLE[stringField(item, 'mergeable') ?? ''] ?? 'unknown',
     checks: rollupChecks(rollupStateOf(item)) ?? 'none',
     review: REVIEWS[stringField(item, 'reviewDecision') ?? ''] ?? 'none',
+    ...(landing === undefined ? {} : { landing }),
     failedJobs: failedJobsOf(rollupOf(item)),
     ...(cancelledOnlyOf(rollupOf(item)) ? { cancelledOnly: true } : {}),
     closes: closedIssuesOf(recordField(item, 'closingIssuesReferences'), repo),
@@ -164,6 +167,20 @@ function closedIssuesOf(references: JsonRecord | undefined, repo: string): numbe
     }
   }
   return numbers;
+}
+
+/**
+ * Its place in the merge queue and its auto-merge; undefined when it has neither. An auto-merge whose switcher's account
+ * is gone counts as a person's: GitHub names a bot for as long as its app is there.
+ */
+function landingOf(item: JsonRecord): PullLandingState | undefined {
+  const queued = isRecord(item['mergeQueueEntry']);
+  const request = recordField(item, 'autoMergeRequest');
+  const at = request === undefined ? undefined : timeField(request, 'enabledAt');
+  if (request === undefined || at === undefined) {
+    return queued ? { queued } : undefined;
+  }
+  return { queued, auto: { at, bot: kindOf(recordField(request, 'enabledBy')) === 'Bot' } };
 }
 
 /** Its comments and submitted reviews, oldest first; a review still pending has no time and is left out. */
