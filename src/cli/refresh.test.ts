@@ -9,7 +9,7 @@ import { HOOKS_ONLY_HOST, hostTelling, NO_SESSION_HOST, SHIPPED_HOST, shippedHos
 import type { PromptOrigin, RestartRequest } from '../refresh/state.ts';
 import { RefreshStore } from '../refresh/store.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
-import { HOLDING_BUDGET, stopTheWeek, storeTaskSpend } from '../testing/budget-hold.ts';
+import { HOLDING_BUDGET, stopTheWeek, storeTaskSpend, type StatusHost } from '../testing/budget-hold.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { CONTEXT_MAX_CHARS } from '../rules/pack.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
@@ -484,18 +484,16 @@ describe('runCli: context refresh', () => {
     const HELD_DAY_W = 150_000_000;
     const QUIET_NOW = { startUtc: '09:00', endUtc: '11:00', action: 'ask' };
     /** The host alpha's turn ends in, by its id among `shippedHosts`, and the team config keys beside the budget. */
-    interface TurnEndSetup {
-      readonly host?: string;
-      readonly shippedHosts?: ShippedHosts;
+    interface TurnEndSetup extends StatusHost {
       readonly team?: JsonRecord;
     }
     /** Alpha's turn end with its handover written, T2 open at `priority`, and what `rest` sets up on the team's budget. */
-    const turnEnd = async (budget: JsonRecord, priority: string, rest: (kit: CliHarness) => Promise<void>, setup: TurnEndSetup = {}): Promise<'armed' | 'parked'> => {
+    const turnEnd = async (budget: JsonRecord, priority: string, rest: (kit: CliHarness, on: StatusHost) => Promise<void>, setup: TurnEndSetup = {}): Promise<'armed' | 'parked'> => {
       const { host, shippedHosts, team } = setup;
       const kit = new CliHarness({ ...AUTO_RESTART_TEAM, budget, ...team });
       const store = await handoverWritten(kit);
       await openTask(kit, 'alpha', priority);
-      await rest(kit);
+      await rest(kit, setup);
       const env = { TEAMRIG_SESSION: 'alpha', CLAUDE_PROJECT_DIR: APP };
       const argv = ['hook', 'stop', ...(host === undefined ? [] : ['--host', host])];
       const options = { env, stdin: stopPayload(true), sessionProcesses: UNDER_CLAUDE(), processes: new FakeProcesses(), ...(shippedHosts === undefined ? {} : { shippedHosts }) };
@@ -507,7 +505,7 @@ describe('runCli: context refresh', () => {
       assert.ok(!reply.includes('no work it can start now'), reply);
       return parked === undefined ? 'armed' : 'parked';
     };
-    const spent = (kit: CliHarness): Promise<void> => storeTaskSpend(kit, 'alpha', 'T1', HELD_DAY_W);
+    const spent = (kit: CliHarness, on: StatusHost = {}): Promise<void> => storeTaskSpend(kit, 'alpha', 'T1', HELD_DAY_W, undefined, on);
     const nothing = async (): Promise<void> => {};
 
     const cases: readonly { readonly name: string; readonly budget: JsonRecord; readonly priority: string; readonly rest: (kit: CliHarness) => Promise<void>; readonly want: 'armed' | 'parked' }[] = [

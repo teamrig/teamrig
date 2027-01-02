@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { ignoreClosedPipe, processOutput } from '../cli/closed-pipe.ts';
 import { HOST_PROGRAM_TIMEOUT_MS, loadRunningHost } from '../composition/host-ports.ts';
 import { nodeTranscriptSource } from '../budget/discover.ts';
+import { loginFolderIn, usagePoolOf } from '../budget/usage-pool.ts';
 import { nodeFiles } from '../core/files.ts';
 import { resolveKitHome } from '../core/home.ts';
 import { realSleep, systemClock } from '../core/lock.ts';
@@ -29,15 +30,22 @@ const extension = extname(fileURLToPath(import.meta.url));
 // Own process on purpose: the status line's entry script, run as its own process for one session.
 async function entryDeps(): Promise<EntryDeps> {
   const running = await loadRunningHost(nodeProgramRunner(HOST_PROGRAM_TIMEOUT_MS));
-  const { statusLine, usage, transcripts } = running.ports({ env: process.env, platform: process.platform });
+  const userHome = homedir();
+  const { statusLine, usage, transcripts, paths } = running.ports({ env: process.env, platform: process.platform });
   return {
     files: nodeFiles(realSleep),
     now: systemClock.now,
-    kitHome: resolveKitHome(process.env, homedir()),
+    kitHome: resolveKitHome(process.env, userHome),
     cwd: process.cwd(),
     checkout: HEAD_FILE_CHECKOUT,
     transcripts: nodeTranscriptSource,
-    host: { name: running.name, statusLine, usage: portIfSupported(usage), transcripts: portIfSupported(transcripts) },
+    host: {
+      name: running.name,
+      pool: usagePoolOf(running.id, loginFolderIn(portIfSupported(paths), userHome)),
+      statusLine,
+      usage: portIfSupported(usage),
+      transcripts: portIfSupported(transcripts),
+    },
   };
 }
 

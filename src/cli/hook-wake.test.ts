@@ -2142,6 +2142,7 @@ async function alphaSnapshot(kit: CliHarness, rateLimits: RateLimits): Promise<v
     model: null,
     effort: null,
     hostVersion: null,
+    pool: null,
     rateLimits,
     rateLimitsSince: ts,
     rateLimitsAfter: null,

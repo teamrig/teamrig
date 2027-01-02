@@ -2,6 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { Files } from '../core/files.ts';
+import type { JsonRecord } from '../core/guards.ts';
+import { parseObject } from '../core/jsonl.ts';
 import { MS_PER_DAY } from '../core/time.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { MemoryFiles, normalisePath } from '../testing/memory-files.ts';
@@ -32,6 +34,7 @@ import {
   type WeekFold,
   type WeekUse,
 } from './snapshot.ts';
+import { summaryFileOf, type UsagePool } from './usage-pool.ts';
 import { shippedStatusSource } from '../testing/shipped-status-line.ts';
 
 const SID = '0b6f9c2e-5d1a-4c3e-9f7a-2e8d4b1c6a90';
@@ -75,6 +78,7 @@ function snapshot(overrides: Partial<StatusSnapshot> = {}): StatusSnapshot {
     model: 'Opus 5.5',
     effort: null,
     hostVersion: null,
+    pool: null,
     rateLimits: { fiveHour: null, sevenDay: { usedPct: 57, resetsAt: WEEK_RESET_S * 1000 } },
     rateLimitsSince: null,
     rateLimitsAfter: null,
@@ -180,6 +184,7 @@ describe('snapshotOfStatus and formatSnapshot', () => {
         model: 'Other 1',
         effort: 'low',
         hostVersion: '9.1',
+        pool: null,
         rateLimits: { fiveHour: null, sevenDay: { usedPct: 3, resetsAt: 5000 } },
         rateLimitsSince: ts,
         rateLimitsAfter: null,
@@ -220,6 +225,17 @@ describe('parseSnapshot', () => {
     assert.equal(formatSnapshot(read), STORED);
   });
 
+  it('keeps the usage pool its reading is of, and takes a half or unsafe one as none (T7791)', () => {
+    const pool = { host: 'claude-code', login: '0123456789abcdef' };
+    const text = formatSnapshot(snapshot({ pool }));
+    assert.deepEqual(parseSnapshot(text)?.pool, pool);
+    const poolWith = (fields: JsonRecord): UsagePool | null | undefined => parseSnapshot(JSON.stringify({ ...parseObject(text), ...fields }))?.pool;
+    assert.equal(poolWith({ host: null }), null);
+    assert.equal(poolWith({ login: null }), null);
+    assert.equal(poolWith({ host: '../up' }), null);
+    assert.equal(poolWith({ login: 'you@example.com' }), null);
+  });
+
   it('reads another status line that copies the whole rate_limits object, with keys it does not know', () => {
     const text = JSON.stringify({
       ts: '2026-10-15T11:47:43.179Z',
@@ -236,6 +252,7 @@ describe('parseSnapshot', () => {
       model: null,
       effort: null,
       hostVersion: null,
+      pool: null,
       rateLimits: { fiveHour: null, sevenDay: { usedPct: 47, resetsAt: WEEK_RESET_S * 1000 } },
       rateLimitsSince: null,
       rateLimitsAfter: null,
@@ -625,6 +642,17 @@ describe('pruneSnapshots', () => {
     await files.write(`/live/${SID}.json.5151.1.tmp`, '');
     assert.equal(await pruneSnapshots(files, '/live', NOW), 3);
     assert.deepEqual(files.paths(), [MARKER, '/live/notes.tmp', `/live/${SID}.json.5151.1.tmp`].sort());
+  });
+
+  it('removes the summaries of a login that saved nothing for over 8 days, and keeps the others and the plain ones', async () => {
+    const idle: UsagePool = { host: 'host-a', login: '00000000000000aa' };
+    const used: UsagePool = { host: 'host-a', login: '00000000000000bb' };
+    const clock = new FakeClock(NOW - SNAPSHOT_DAYS_KEPT * MS_PER_DAY - 1);
+    const files = new MemoryFiles({ [`/live/${summaryFileOf('.week', idle)}`]: '{}', [`/live/${summaryFileOf('.five-hour', idle)}`]: '{}', '/live/.week': '{}' }, clock);
+    clock.advance(1);
+    await files.write(`/live/${summaryFileOf('.week', used)}`, '{}');
+    assert.equal(await pruneSnapshots(files, '/live', NOW), 2);
+    assert.deepEqual(files.paths(), [MARKER, '/live/.week', `/live/${summaryFileOf('.week', used)}`].sort());
   });
 
   it('sweeps when the marker is damaged or dated after now, as after a clock set back', async () => {

@@ -79,14 +79,14 @@ export function loadHostPorts(run: ProgramRunner, importer: ModuleImporter = imp
 }
 
 /**
- * Loads only the host adapter teamrig runs in and gives its name beside the way to build its ports: for an entry that
+ * Loads only the host adapter teamrig runs in and gives its id and name beside the way to build its ports: for an entry that
  * names the host in what it prints without loading every shipped adapter, as the status line's lean entry does
  * (T6808). The name is the declaration's, the one `loadShippedHosts` gives the same host. A refused adapter throws
  * every reason, as `loadHostPorts` does.
  */
-export async function loadRunningHost(run: ProgramRunner, importer: ModuleImporter = importModule): Promise<Pick<ShippedHost, 'name' | 'ports'>> {
+export async function loadRunningHost(run: ProgramRunner, importer: ModuleImporter = importModule): Promise<Pick<ShippedHost, 'name' | 'ports'> & { readonly id: string }> {
   const adapter = await adapterOf(DEFAULT_HOST, importer);
-  return { name: adapter.declaration.name, ports: sourceFrom(adapter, DEFAULT_HOST, run) };
+  return { id: DEFAULT_HOST, name: adapter.declaration.name, ports: sourceFrom(adapter, DEFAULT_HOST, run) };
 }
 
 /** Every host adapter teamrig ships with, each id beside the way to build its ports. */

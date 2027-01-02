@@ -1,6 +1,4 @@
 import { resolveReset } from '../budget/pace.ts';
-import { weekUseAt } from '../budget/snapshot.ts';
-import { readFolderWeek } from '../budget/week-summary.ts';
 import type { BudgetConfig, PrioritiesConfig, HeadroomConfig, HostLoadConfig, KitConfig, QueueConfig } from '../config/types.ts';
 import type { AdmissionRules, AdmissionSource } from '../delivery/admission.ts';
 import { AdmitFile, admitFileOf } from '../delivery/admit-file.ts';
@@ -15,7 +13,9 @@ import { PIPELINE_FREEZES_LOCK_TTL_MS } from '../delivery/pipeline-freezes.ts';
 import type { RequestSource } from '../delivery/process-request.ts';
 import type { ResetTime } from '../delivery/schedule.ts';
 import type { TimeZone } from '../core/zone.ts';
+import type { TeamPaths } from '../core/home.ts';
 import { TabHolds, tabHoldsDir } from '../sessions/tab-holds.ts';
+import { weekUseOnAccount } from './account-teams.ts';
 import type { CliRuntime } from './runtime.ts';
 
 const MINUTE_MS = 60_000;
@@ -176,10 +176,17 @@ function lockAt(runtime: LockRuntime, path: string, ttlMs: number, zone: TimeZon
   });
 }
 
-/** The next weekly token reset at each check: the one the status line last reported, else the one `budget.reset` sets; undefined when neither says. */
-export function nextResetFrom(runtime: Pick<CliRuntime, 'files'>, budget: Pick<BudgetConfig, 'reset'>, snapshotDir: string): (nowMs: number) => Promise<ResetTime | undefined> {
+/**
+ * The next weekly token reset at each check: the one the status line last reported on the team's account
+ * (`weekUseOnAccount`), else the one `budget.reset` sets; undefined when neither says.
+ */
+export function nextResetFrom(
+  runtime: CliRuntime,
+  budget: Pick<BudgetConfig, 'reset' | 'account' | 'statusSnapshotDir'>,
+  paths: Pick<TeamPaths, 'team' | 'home' | 'kitHome'>,
+): (nowMs: number) => Promise<ResetTime | undefined> {
   return async (nowMs) => {
-    const fromStatus = weekUseAt(await readFolderWeek(runtime.files, snapshotDir, nowMs), nowMs)?.resetsAt;
+    const fromStatus = (await weekUseOnAccount(runtime, budget, paths, nowMs))?.resetsAt;
     const at = resolveReset(nowMs, fromStatus, budget.reset);
     if (at === undefined) {
       return undefined;

@@ -1,4 +1,3 @@
-import { snapshotDirOf } from '../../budget/snapshot.ts';
 import { LeadTree } from '../../config/lead-tree.ts';
 import { teamRequestsOf } from '../../delivery/line-requests.ts';
 import { burstRushOf } from '../../delivery/line-rush.ts';
@@ -116,7 +115,7 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
           lock: startedOnTurn(stoppableLock(lock, stop), reporting),
           env: runtime.env,
           platform: runtime.platform,
-          nextReset: nextResetFrom(runtime, budget, snapshotDirOf(budget, kit.paths)),
+          nextReset: nextResetFrom(runtime, budget, kit.paths),
           newId: () => runtime.newId(),
           say,
         },

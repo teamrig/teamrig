@@ -1,4 +1,3 @@
-import { snapshotDirOf } from '../../budget/snapshot.ts';
 import { deliveryPlaces, teamPlace } from '../../delivery/places.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { redeployTargets } from '../../deploy/deploy.ts';
@@ -77,7 +76,7 @@ export async function deploy(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
       env: runtime.env,
       platform: runtime.platform,
       scanner: new SecretScanner(config.register.secretPatterns),
-      nextReset: nextResetFrom(runtime, budget, snapshotDirOf(budget, kit.paths)),
+      nextReset: nextResetFrom(runtime, budget, kit.paths),
       newId: () => runtime.newId(),
       say,
       taskOf: registerTaskOf(runtime.files, kit.paths.events),

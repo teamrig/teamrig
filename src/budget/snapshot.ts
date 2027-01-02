@@ -8,6 +8,7 @@ import { isHostSessionId } from '../core/host-session.ts';
 import { MS_PER_DAY, MS_PER_HOUR } from '../core/time.ts';
 import { coloured, meetingLabel, otherTabLabel, type StatusLineMeeting } from '../meeting/status-line.ts';
 import type { DatedRateLimits, RateLimits, RateWindow, StatusLine, UsageMeter } from '../ports/host/index.ts';
+import { poolOfSummary, storedPoolOf, type UsagePool } from './usage-pool.ts';
 
 /**
  * Status line snapshots: what Claude Code's status line input says about one session, saved as
@@ -20,6 +21,8 @@ import type { DatedRateLimits, RateLimits, RateWindow, StatusLine, UsageMeter } 
  * - `cwd`: the session's folder;
  * - `agent_name`, `model`: the agent's name and the model's display name, or null;
  * - `effort`, `host_version`: the session's effort level and the version of the host's program, or null or absent;
+ * - `host`, `login`: the AI CLI's id and the opaque key of the login's folder, the usage pool `rate_limits` is of
+ *   (`usage-pool.ts`); both absent when the writer does not know it;
  * - `rate_limits`: null, or `{ five_hour, seven_day }`, each null or absent, or
  *   `{ used_percentage, resets_at }` (percent used, and the reset in epoch seconds);
  * - `rate_limits_since`: when the session's snapshots began to show these rate limits, ISO 8601 UTC, so
@@ -34,9 +37,9 @@ import type { DatedRateLimits, RateLimits, RateWindow, StatusLine, UsageMeter } 
  *
  * `teamrig statusline` also prunes the folder (`pruneSnapshots`): a snapshot written more than 8 days
  * ago is removed, as it can no longer hold a reading of the current week, and so is a write's temporary
- * sibling over an hour old, left by a status line stopped before its rename. It also keeps the folder's
- * week summary, `<snapshot folder>/.week` (`week-summary.ts`): the folder's readings of the week folded
- * into one, which readers open instead of every snapshot.
+ * sibling over an hour old, left by a status line stopped before its rename. It also keeps the week
+ * summary of each usage pool in the folder, `<snapshot folder>/.week.<host>.<login>` (`week-summary.ts`), or `.week` for
+ * the readings that name none: the pool's readings of the week folded into one, which readers open instead of every snapshot.
  */
 
 /** The plan's windows as the host's usage meter reads them: a snapshot stores that reading unchanged. */
@@ -52,6 +55,8 @@ export interface StatusSnapshot {
   readonly effort: string | null;
   /** The version of the host's program running the session. */
   readonly hostVersion: string | null;
+  /** The usage pool `rateLimits` is of, which the save names (snapshot-save.ts); null when the writer named none. */
+  readonly pool: UsagePool | null;
   readonly rateLimits: RateLimits | null;
   /** When the session's snapshots began to show `rateLimits`: the reading was taken by then; null: by `ts`. */
   readonly rateLimitsSince: string | null;
@@ -121,6 +126,7 @@ export function snapshotOfStatus(source: StatusSource, input: string, now: numbe
     model: reading.model ?? null,
     effort: reading.effort ?? null,
     hostVersion: reading.hostVersion ?? null,
+    pool: null,
     rateLimits,
     rateLimitsSince: rateLimits === null ? null : ts,
     rateLimitsAfter: null,
@@ -156,6 +162,7 @@ export function snapshotOfTranscript(session: TranscriptSession, reading: DatedR
     model: session.model ?? null,
     effort: session.effort ?? null,
     hostVersion: null,
+    pool: null,
     rateLimits: reading.limits,
     rateLimitsSince: new Date(Math.min(reading.at, now)).toISOString(),
     rateLimitsAfter: null,
@@ -196,6 +203,7 @@ export function formatSnapshot(snapshot: StatusSnapshot): string {
     model: snapshot.model,
     effort: snapshot.effort,
     host_version: snapshot.hostVersion,
+    ...(snapshot.pool === null ? {} : { host: snapshot.pool.host, login: snapshot.pool.login }),
     rate_limits: limits === null ? null : { five_hour: storedWindow(limits.fiveHour), seven_day: storedWindow(limits.sevenDay) },
     rate_limits_since: snapshot.rateLimitsSince,
     rate_limits_after: snapshot.rateLimitsAfter,
@@ -226,6 +234,7 @@ export function parseSnapshot(text: string): StatusSnapshot | undefined {
     model: textOrNull(stored['model']),
     effort: textOrNull(stored['effort']),
     hostVersion: textOrNull(stored['host_version']),
+    pool: storedPoolOf(stored['host'], stored['login']),
     rateLimits,
     rateLimitsSince: since,
     rateLimitsAfter: rateLimits === null ? null : timeUpTo(stored['rate_limits_after'], since ?? ts, false),
@@ -510,7 +519,8 @@ function sweptRecently(marker: string | undefined, now: number): boolean {
 
 /**
  * Removes the folder's snapshots written more than `SNAPSHOT_DAYS_KEPT` days before `now` and the temporary
- * siblings its writes left (`SNAPSHOT_TEMPORARY_KEPT_MS`), so the folder holds the sessions of the last 8 days,
+ * siblings its writes left (`SNAPSHOT_TEMPORARY_KEPT_MS`), and the summaries of usage pools no login has saved to in those
+ * days, so the folder holds the sessions of the last 8 days,
  * not every session ever run, and every reader's walk of it stays bounded. It sweeps at most once an hour per
  * folder, claimed by stamping the marker file first (two status lines that sweep together remove the same files,
  * which is harmless); in between it reads only the marker. Other files, damaged snapshots among them, are left
@@ -522,7 +532,7 @@ export async function pruneSnapshots(files: Pick<Files, 'list' | 'read' | 'write
     return 0;
   }
   await files.write(marker, new Date(now).toISOString());
-  return (await removeOldSnapshots(files, dir, now)) + (await removeLeftTemporaries(files, dir, now));
+  return (await removeOldSnapshots(files, dir, now)) + (await removeLeftTemporaries(files, dir, now)) + (await removeIdlePoolSummaries(files, dir, now));
 }
 
 /** Removes the folder's snapshots written more than `SNAPSHOT_DAYS_KEPT` days before `now`; returns how many. */
@@ -538,12 +548,28 @@ async function removeOldSnapshots(files: Pick<Files, 'list' | 'read' | 'remove'>
 }
 
 /** Removes the folder's temporary siblings last changed more than `SNAPSHOT_TEMPORARY_KEPT_MS` before `now`; returns how many. */
-async function removeLeftTemporaries(files: Pick<Files, 'list' | 'modifiedAt' | 'remove'>, dir: string, now: number): Promise<number> {
+function removeLeftTemporaries(files: AgedFiles, dir: string, now: number): Promise<number> {
+  return removeUnchanged(files, dir, isTemporaryName, now - SNAPSHOT_TEMPORARY_KEPT_MS);
+}
+
+/**
+ * Removes the summaries of usage pools last changed more than `SNAPSHOT_DAYS_KEPT` days before `now`; returns how many.
+ * Both windows a pool's summary holds have reset by then, and while it stands the folder's readings that name no pool
+ * count for no other login (`countedPoolsIn`), so a login no longer used would hold them out for good.
+ */
+function removeIdlePoolSummaries(files: AgedFiles, dir: string, now: number): Promise<number> {
+  return removeUnchanged(files, dir, (name) => poolOfSummary(name) !== undefined, now - SNAPSHOT_DAYS_KEPT * MS_PER_DAY);
+}
+
+type AgedFiles = Pick<Files, 'list' | 'modifiedAt' | 'remove'>;
+
+/** Removes the folder's files `picked` by name that last changed before `oldest`; returns how many. */
+async function removeUnchanged(files: AgedFiles, dir: string, picked: (name: string) => boolean, oldest: number): Promise<number> {
   let removed = 0;
-  for (const name of (await files.list(dir)).filter(isTemporaryName)) {
+  for (const name of (await files.list(dir)).filter(picked)) {
     const path = join(dir, name);
     const changedAt = await files.modifiedAt(path);
-    if (changedAt !== undefined && now - changedAt > SNAPSHOT_TEMPORARY_KEPT_MS && (await files.remove(path))) {
+    if (changedAt !== undefined && changedAt < oldest && (await files.remove(path))) {
       removed += 1;
     }
   }

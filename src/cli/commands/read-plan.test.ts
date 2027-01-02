@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { summaryFileOf } from '../../budget/usage-pool.ts';
 import { WEEK_SUMMARY_FILE } from '../../budget/week-summary.ts';
 import { formatConfig } from '../../config/load.ts';
 import type { JsonRecord } from '../../core/guards.ts';
@@ -8,6 +9,7 @@ import { INTERFACE_VERSION } from '../../interface/index.ts';
 import { layoutPaths } from '../../register/layout.ts';
 import { TEST_OWNER_CARD_FLAGS } from '../../testing/card.ts';
 import { CliHarness, KIT, TEAM_HOME, type RunOptions } from '../../testing/cli-harness.ts';
+import { HARNESS_POOL } from '../../testing/login-pool.ts';
 import { normalisePath } from '../../testing/memory-files.ts';
 import { problemsOf, rowsOf, served } from '../../testing/read-answers.ts';
 import { rotateRegister } from '../../testing/rotation.ts';
@@ -206,6 +208,25 @@ describe('teamrig read plan', () => {
     assert.equal(await revision(), first, 'a snapshot the summary already folded moves nothing the plan reads');
     await kit.files.write(join(live, WEEK_SUMMARY_FILE), '{"v":2,"reading":null,"followed_by":"2030-01-01T00:00:00.000Z"}');
     assert.notEqual(await revision(), first, 'the summary moves it');
+  });
+
+  it("stamps each login's week summary, and never a snapshot beside them (T7791)", async () => {
+    const kit = await needingTheRoot();
+    const live = join(KIT, 'usage', 'live');
+    const snapshot = join(live, 'one.json');
+    const own = join(live, summaryFileOf(WEEK_SUMMARY_FILE, HARNESS_POOL));
+    const other = join(live, summaryFileOf(WEEK_SUMMARY_FILE, { ...HARNESS_POOL, login: '00000000000000aa' }));
+    await kit.files.write(snapshot, '{}\n');
+    await kit.files.write(own, '{"v":2,"reading":null,"followed_by":null}');
+    const revision = async () => String(served(await kit.run(READ_PLAN, AS_WEB))['revision']);
+    const first = await revision();
+    await kit.files.write(snapshot, '{"ts":"later"}\n');
+    assert.equal(await revision(), first, 'a snapshot beside a summary moves nothing');
+    await kit.files.write(own, '{"v":2,"reading":null,"followed_by":"2030-01-01T00:00:00.000Z"}');
+    const moved = await revision();
+    assert.notEqual(moved, first, "the login's own summary moves it");
+    await kit.files.write(other, '{"v":2,"reading":null,"followed_by":null}');
+    assert.notEqual(await revision(), moved, 'a summary of one more login moves it');
   });
 
   it('serves the plan beside a team folder whose config cannot be read, and moves its revision when that config is written', async () => {

@@ -14,6 +14,7 @@ import { emptyWarnState } from '../budget/warn.ts';
 import { WarnStore } from '../budget/warn-store.ts';
 import { WakeAsks } from '../wake/asks.ts';
 import { formatTeamWeek, TEAM_WEEK_IN_STATE } from '../budget/team-week-summary.ts';
+import { summaryFileOf } from '../budget/usage-pool.ts';
 import { WEEK_SUMMARY_FILE } from '../budget/week-summary.ts';
 import { formatConfig } from '../config/load.ts';
 import type { JsonRecord } from '../core/guards.ts';
@@ -23,8 +24,10 @@ import { contextPathOf, isContextFresh, parseContext } from '../statusline/conte
 import { APP, CliHarness, CONFIG_PATH, EVENTS_PATH, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { bareHost } from '../testing/bare-host.ts';
-import { NO_PATHS_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
+import { NO_PATHS_HOST, SHIPPED_HOST, shippedHost, unknownPlacesPaths } from '../testing/host.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
+import type { HostSource } from '../composition/host-ports.ts';
+import { HARNESS_POOL } from '../testing/login-pool.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { shippedStatusSource } from '../testing/shipped-status-line.ts';
 import { SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../testing/team-tree.ts';
@@ -42,6 +45,9 @@ const STRANGER = '0000000c-0000-4000-8000-000000000003';
 /** 1% of the week is 10M W. */
 const LIMITED: JsonRecord = { ...TEAM, budget: { weeklyLimitW: 1_000_000_000 } };
 const LIVE = join(KIT, 'usage', 'live');
+/** The summaries the harness's login keeps in {@link LIVE}. */
+const WEEK_SUMMARY = join(LIVE, summaryFileOf(WEEK_SUMMARY_FILE, HARNESS_POOL));
+const FIVE_HOUR_SUMMARY = join(LIVE, summaryFileOf(FIVE_HOUR_SUMMARY_FILE, HARNESS_POOL));
 const MARKS = join(TEAM_HOME, 'state', 'inbox-marks.jsonl');
 const ASKS = join(TEAM_HOME, 'state', 'wake-asks');
 
@@ -274,14 +280,18 @@ describe('teamrig budget', () => {
   });
 
   it("splits with no team recorded in another host's folder when its own host tells none of its folders", async () => {
-    const { kit, run } = await world({ ...TEAM, budget: { weeklyLimitW: 1_000_000_000, account: 'work' } });
-    await kit.files.write(teamConfigOf('web'), formatConfig({ configVersion: 1, sessions: ['lead', 'front', 'back'], roles: { lead: 'lead' } }));
+    const onSuchHost = async (): Promise<World> => {
+      const made = await world({ ...TEAM, budget: { weeklyLimitW: 1_000_000_000, account: 'work' } }, false);
+      await made.kit.files.write(teamConfigOf('web'), formatConfig({ configVersion: 1, sessions: ['lead', 'front', 'back'], roles: { lead: 'lead' } }));
+      ok(await made.run(['statusline'], { host: NO_PATHS_HOST, stdin: weekOnlyStatus(APP) }));
+      return made;
+    };
+    const { kit, run } = await onSuchHost();
     await recordConfigDir(kit.files, join(teamHomeOf('web'), 'state', 'usage', 'claude-config-dir.json'), join(USER_HOME, '.claude'));
     // Such a host names no transcripts folder either, so the team measures no session of its own (never Claude Code's
     // folder): only the account's share moves.
     assert.deepEqual(ok(await run(['budget'], { host: NO_PATHS_HOST })).slice(3, 4), ['  the team  0.0%   12.4%  0      0']);
-    const unrecorded = await world({ ...TEAM, budget: { weeklyLimitW: 1_000_000_000, account: 'work' } });
-    await unrecorded.kit.files.write(teamConfigOf('web'), formatConfig({ configVersion: 1, sessions: ['lead', 'front', 'back'], roles: { lead: 'lead' } }));
+    const unrecorded = await onSuchHost();
     assert.deepEqual(ok(await unrecorded.run(['budget'], { host: NO_PATHS_HOST })).slice(3, 4), ['  the team  0.0%    6.2%  0      0'], 'a team with no folder recorded is on its login');
   });
 
@@ -299,6 +309,64 @@ describe('teamrig budget', () => {
     await saveReading(kit, webLive, BRAVO_TAB, 45);
     await saveReading(kit, opsLive, STRANGER, 80);
     assert.match(ok(await run(['budget']))[0] ?? '', /^Week: 45\.0% used at 11:00 UTC \(status line\)/);
+  });
+
+  describe('two logins whose teams save in one snapshot folder (T7791)', () => {
+    const WEB_LOGIN = join(USER_HOME, '.claude-work');
+    const AS_WEB: RunOptions = { env: { TEAMRIG_TEAM: 'web', CLAUDE_CONFIG_DIR: WEB_LOGIN } };
+    const WEB_RESET = RESET + MS_PER_DAY;
+    const WEB_FIVE_HOUR_RESET = Date.parse('2030-01-08T14:00:00Z');
+    const APP_FIVE_HOUR_RESET = Date.parse('2030-01-08T13:00:00Z');
+
+    /** The status input of `session`: its login's week and five-hour window, each its use and its reset. */
+    function reading(session: string, week: readonly [number, number], fiveHour: readonly [number, number]): string {
+      const windowOf = ([usedPct, resetsAt]: readonly [number, number]): JsonRecord => ({ used_percentage: usedPct, resets_at: resetsAt / 1000 });
+      return JSON.stringify({ session_id: session, cwd: APP, rate_limits: { five_hour: windowOf(fiveHour), seven_day: windowOf(week) } });
+    }
+
+    /** The harness team at 30% and the team `web`, on another login, at 80% of a week and a window that both reset later. */
+    async function twoLogins(web: JsonRecord = {}): Promise<World> {
+      const made = await world(LIMITED, false);
+      await made.kit.files.write(teamConfigOf('web'), formatConfig({ configVersion: 1, sessions: ['lead', 'front', 'back'], roles: { lead: 'lead' }, ...web }));
+      await onAnotherLogin(made.kit, 'web');
+      ok(await made.run(['statusline'], { stdin: reading(ALPHA_TAB, [30, RESET], [10, APP_FIVE_HOUR_RESET]) }));
+      ok(await made.run(['statusline'], { ...AS_WEB, stdin: reading(BRAVO_TAB, [80, WEB_RESET], [70, WEB_FIVE_HOUR_RESET]) }));
+      return made;
+    }
+
+    const headOf = (lines: readonly string[]): readonly (string | undefined)[] => lines.slice(0, 2).map((line) => /^.*?% used/.exec(line)?.[0]);
+
+    it("shows each team its own login's week and five-hour window, whichever resets later", async () => {
+      const { run } = await twoLogins();
+      assert.deepEqual(headOf(ok(await run(['budget']))), ['Week: 30.0% used', 'Five-hour window: 10.0% used']);
+      assert.deepEqual(headOf(ok(await run(['budget'], AS_WEB))), ['Week: 80.0% used', 'Five-hour window: 70.0% used']);
+    });
+
+    it("finds the login's own reading for a team that names its budget.account", async () => {
+      const { run } = await twoLogins({ budget: { account: 'work' } });
+      assert.deepEqual(headOf(ok(await run(['budget'], AS_WEB))), ['Week: 80.0% used', 'Five-hour window: 70.0% used']);
+      assert.deepEqual(headOf(ok(await run(['budget']))), ['Week: 30.0% used', 'Five-hour window: 10.0% used']);
+    });
+
+    it("reads the login the team last started on from a terminal outside any session, which has the default login's folder", async () => {
+      const { run } = await twoLogins();
+      assert.deepEqual(headOf(ok(await run(['budget'], { env: { TEAMRIG_TEAM: 'web' } }))), ['Week: 80.0% used', 'Five-hour window: 70.0% used']);
+    });
+
+    it('reads the login the run is on inside a session, or with its AI CLI named, whatever the team last started on', async () => {
+      const { run } = await twoLogins();
+      const inSession: RunOptions = { env: { TEAMRIG_TEAM: 'web', CLAUDE_CODE_SESSION_ID: BRAVO_TAB } };
+      assert.deepEqual(headOf(ok(await run(['budget'], inSession))), ['Week: 30.0% used', 'Five-hour window: 10.0% used']);
+      assert.deepEqual(headOf(ok(await run(['budget', '--host', DEFAULT_HOST], { env: { TEAMRIG_TEAM: 'web' } }))), ['Week: 30.0% used', 'Five-hour window: 10.0% used']);
+    });
+
+    it("passes over a recorded folder of another AI CLI, whose login is none of this one's", async () => {
+      const { kit, run } = await twoLogins();
+      await recordConfigDir(kit.files, join(teamHomeOf('web'), 'state', 'usage', 'claude-config-dir.json'), join(USER_HOME, '.other-cli'));
+      const otherCli: HostSource = (given) => ({ ...SHIPPED_HOST(given), paths: { ...unknownPlacesPaths(), home: (userHome) => join(userHome, '.other-cli') } });
+      const shippedHosts = { [DEFAULT_HOST]: shippedHost(SHIPPED_HOST), 'other-cli': shippedHost(otherCli) };
+      assert.deepEqual(headOf(ok(await run(['budget'], { ...AS_WEB, shippedHosts }))), ['Week: 80.0% used', 'Five-hour window: 70.0% used']);
+    });
   });
 
   it('keeps what it measured, so a second run reads only what is new', async () => {
@@ -1094,7 +1162,7 @@ describe('teamrig statusline', () => {
     const result = await kit.run(['statusline'], { stdin: status(APP) });
     assert.deepEqual([result.code, result.stdout, result.stderr], [EXIT.ok, [SHOWN], []]);
     assert.match(kit.files.get(join(LIVE, SNAPSHOT)) ?? '', /"seven_day":\{"used_percentage":30,"resets_at":1894582800\}/);
-    assert.match(kit.files.get(join(LIVE, WEEK_SUMMARY_FILE)) ?? '', /^\{"v":2,"reading":\{"used_percentage":30,"resets_at":1894582800,"at":"2030-01-08T10:00:00\.000Z","after":/);
+    assert.match(kit.files.get(WEEK_SUMMARY) ?? '', /^\{"v":2,"reading":\{"used_percentage":30,"resets_at":1894582800,"at":"2030-01-08T10:00:00\.000Z","after":/);
   });
 
   it('keeps what it read from the team, fresh until a file it read changes', async () => {
@@ -1116,14 +1184,14 @@ describe('teamrig statusline', () => {
     assert.deepEqual([result.code, result.stdout, result.stderr], [EXIT.ok, [reason], [`teamrig statusline: ${reason}; nothing saved`]]);
     const passed = await kit.run(['statusline', '--pass'], { stdin: `${status(APP)}\n`, host: bareHost });
     assert.deepEqual([passed.code, passed.stdout], [EXIT.ok, [status(APP)]]);
-    assert.deepEqual([kit.files.get(join(LIVE, SNAPSHOT)), kit.files.get(join(LIVE, WEEK_SUMMARY_FILE))], [undefined, undefined]);
+    assert.deepEqual(await kit.files.list(LIVE), []);
   });
 
   it("folds the status input's five-hour reading into the folder's summary", async () => {
     const kit = new CliHarness(LIMITED);
     await kit.run(['statusline'], { stdin: status(APP) });
     assert.equal(
-      kit.files.get(join(LIVE, FIVE_HOUR_SUMMARY_FILE)),
+      kit.files.get(FIVE_HOUR_SUMMARY),
       '{"v":1,"resets_at":1894496400,"used_percentage":6,"at":"2030-01-08T10:00:00.000Z","first_percentage":6,"first_at":"2030-01-08T10:00:00.000Z"}',
     );
   });
@@ -1132,8 +1200,8 @@ describe('teamrig statusline', () => {
     const kit = new CliHarness(LIMITED);
     const input = JSON.stringify({ session_id: ALPHA_TAB, cwd: APP, rate_limits: { five_hour: null, seven_day: { used_percentage: 30, resets_at: RESET / 1000 } } });
     assert.equal((await kit.run(['statusline'], { stdin: input })).code, EXIT.ok);
-    assert.notEqual(kit.files.get(join(LIVE, WEEK_SUMMARY_FILE)), undefined);
-    assert.equal(kit.files.get(join(LIVE, FIVE_HOUR_SUMMARY_FILE)), undefined);
+    assert.notEqual(kit.files.get(WEEK_SUMMARY), undefined);
+    assert.deepEqual((await kit.files.list(LIVE)).filter((name) => name.startsWith(FIVE_HOUR_SUMMARY_FILE)), []);
   });
 
   it("shows the session's effort level from the status input right after the model", async () => {
@@ -1370,7 +1438,7 @@ describe('teamrig statusline', () => {
 
   it('tells a failed week summary write on stderr and still shows the status, saves the snapshot and prunes', async () => {
     const kit = new CliHarness(LIMITED);
-    const files = new FaultyFiles(kit.files).fail('write', join(LIVE, WEEK_SUMMARY_FILE), systemError('EACCES'));
+    const files = new FaultyFiles(kit.files).fail('write', WEEK_SUMMARY, systemError('EACCES'));
     assert.deepEqual(await kit.run(['statusline'], { stdin: status(APP), files }), {
       code: EXIT.ok,
       stdout: [SHOWN],
@@ -1382,21 +1450,21 @@ describe('teamrig statusline', () => {
 
   it('tells a failed five-hour summary write on stderr and still folds the week, shows the status and prunes', async () => {
     const kit = new CliHarness(LIMITED);
-    const files = new FaultyFiles(kit.files).fail('write', join(LIVE, FIVE_HOUR_SUMMARY_FILE), systemError('EACCES'));
+    const files = new FaultyFiles(kit.files).fail('write', FIVE_HOUR_SUMMARY, systemError('EACCES'));
     assert.deepEqual(await kit.run(['statusline'], { stdin: status(APP), files }), {
       code: EXIT.ok,
       stdout: [SHOWN],
       stderr: ['teamrig statusline: the five-hour summary was not updated: EACCES: simulated'],
     });
-    assert.notEqual(kit.files.get(join(LIVE, WEEK_SUMMARY_FILE)), undefined);
+    assert.notEqual(kit.files.get(WEEK_SUMMARY), undefined);
     assert.notEqual(kit.files.get(join(LIVE, SNAPSHOT_PRUNED_FILE)), undefined);
   });
 
   it('still folds the five-hour reading when the week summary write fails', async () => {
     const kit = new CliHarness(LIMITED);
-    const files = new FaultyFiles(kit.files).fail('write', join(LIVE, WEEK_SUMMARY_FILE), systemError('EACCES'));
+    const files = new FaultyFiles(kit.files).fail('write', WEEK_SUMMARY, systemError('EACCES'));
     await kit.run(['statusline'], { stdin: status(APP), files });
-    assert.notEqual(kit.files.get(join(LIVE, FIVE_HOUR_SUMMARY_FILE)), undefined);
+    assert.notEqual(kit.files.get(FIVE_HOUR_SUMMARY), undefined);
   });
 
   describe('while the owner meets the lead (T2513)', () => {

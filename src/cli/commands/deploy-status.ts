@@ -1,4 +1,3 @@
-import { snapshotDirOf } from '../../budget/snapshot.ts';
 import { quietClaimText, readFreezes } from '../../delivery/freezes.ts';
 import { holderText, sharesText, type LockState } from '../../delivery/host-lock.ts';
 import { parseLedger } from '../../delivery/ledger.ts';
@@ -85,7 +84,7 @@ export async function deployStatus(_args: ParsedArgs, runtime: CliRuntime): Prom
     say(`sharing the host: ${sharesText(shares, zone)}`);
   }
   say(`heavy cutoff: ${cutoffText(nowMs, delivery.schedule.queueCutoffUtc, zone)}`);
-  const reset = await nextResetFrom(runtime, budget, snapshotDirOf(budget, kit.paths))(nowMs);
+  const reset = await nextResetFrom(runtime, budget, kit.paths)(nowMs);
   say(`deploy blackout: ${blackoutText(nowMs, reset, delivery.schedule.resetBlackoutHours, zone)}`);
   const freezes = await readFreezes(runtime.files, places.freezes);
   if (freezes.kind === 'unreadable') {

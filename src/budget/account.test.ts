@@ -18,6 +18,7 @@ import { shippedStatusSource } from '../testing/shipped-status-line.ts';
 import { accountHolderOf, accountsOf, accountTeamsOf, accountWeekOf, workCacheFileOf, type AccountScope, type AccountTeamSource, type SnapshotDirSource, type TeamAccountFacts } from './account.ts';
 import { LiftLog, type Lift } from './lift.ts';
 import { formatSnapshot, snapshotOfStatus } from './snapshot.ts';
+import type { UsagePools } from './usage-pool.ts';
 
 const CONFIG_DIR = join('/', 'u', '.claude');
 const NOW = Date.parse('2030-01-07T10:00:00Z');
@@ -257,6 +258,10 @@ describe('accountWeekOf', () => {
   const CHARLIE = '0000000c-0000-4000-8000-000000000003';
   const DELTA = '0000000d-0000-4000-8000-000000000004';
 
+  /** The snapshots saved here name no usage pool, so these count wherever no other account writes. */
+  const POOLS: UsagePools = { host: 'claude-code', logins: new Set(), mixedFolders: new Set() };
+  const WEEK_SCOPE = { ...SCOPE, pools: POOLS };
+
   function dirSourceOf(team: string, budget: SnapshotDirSource['config']['budget'] = {}): SnapshotDirSource {
     return { kit: { paths: { home: join(KIT_HOME, 'teams', team), kitHome: KIT_HOME } }, config: { budget } };
   }
@@ -283,7 +288,7 @@ describe('accountWeekOf', () => {
       ['web', dirSourceOf('web')],
     ]);
 
-    const fold = await accountWeekOf(files, teams, OWN, SCOPE);
+    const fold = await accountWeekOf(files, teams, OWN, WEEK_SCOPE);
 
     assert.equal(fold.best?.usedPct, 46, "ops's 80 is on another account; ui and web share the kit's folder");
   });
@@ -295,9 +300,9 @@ describe('accountWeekOf', () => {
     const teams = new Map([['qa', dirSourceOf('qa', { statusSnapshotDir: qa })]]);
 
     const others = new FaultyFiles(memory).fail('list', qa, systemError('EACCES'));
-    assert.equal((await accountWeekOf(others, teams, OWN, SCOPE)).best?.usedPct, 40);
+    assert.equal((await accountWeekOf(others, teams, OWN, WEEK_SCOPE)).best?.usedPct, 40);
 
     const own = new FaultyFiles(memory).fail('list', OWN, systemError('EACCES'));
-    await assert.rejects(accountWeekOf(own, teams, OWN, SCOPE), /EACCES/);
+    await assert.rejects(accountWeekOf(own, teams, OWN, WEEK_SCOPE), /EACCES/);
   });
 });

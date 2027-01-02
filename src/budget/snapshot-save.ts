@@ -3,6 +3,7 @@ import type { Files } from '../core/files.ts';
 import { errorMessage } from '../core/guards.ts';
 import { foldIntoFiveHourSummary } from './five-hour-summary.ts';
 import { datedSnapshot, formatSnapshot, parseSnapshot, pruneSnapshots, type StatusSnapshot } from './snapshot.ts';
+import type { UsagePool } from './usage-pool.ts';
 import { foldIntoWeekSummary } from './week-summary.ts';
 
 /**
@@ -17,22 +18,24 @@ export interface SnapshotSaving {
 }
 
 /**
- * Saves `snapshot` as its session's file in `dir`, dated by the session's previous snapshot (`datedSnapshot`), folds it
- * into the folder's week and five-hour summaries and prunes the folder's old snapshots. A failed write throws; a failed
+ * Saves `snapshot` as its session's file in `dir`, dated by the session's previous snapshot (`datedSnapshot`) and naming
+ * `pool`, the login it was read on, when it holds a reading of the plan's windows; one with none names no pool. Folds it
+ * into that pool's week and five-hour summaries there and prunes the folder's old snapshots. A failed write throws; a failed
  * fold or prune is told under `who` (the command's name, as `teamrig statusline`), never stopping the rest. Returns the
  * snapshot as saved.
  */
-export async function storeSnapshot(saving: SnapshotSaving, dir: string, snapshot: StatusSnapshot, who: string): Promise<StatusSnapshot> {
+export async function storeSnapshot(saving: SnapshotSaving, dir: string, snapshot: StatusSnapshot, pool: UsagePool, who: string): Promise<StatusSnapshot> {
   const path = join(dir, `${snapshot.sessionId}.json`);
   const previous = await saving.files.read(path);
-  const dated = datedSnapshot(snapshot, previous === undefined ? undefined : parseSnapshot(previous));
+  const ofPool: StatusSnapshot = { ...snapshot, pool: snapshot.rateLimits === null ? null : pool };
+  const dated = datedSnapshot(ofPool, previous === undefined ? undefined : parseSnapshot(previous));
   await saving.files.write(path, formatSnapshot(dated));
   await foldQuietly(saving, dir, dated, who);
   await pruneQuietly(saving, dir, who);
   return dated;
 }
 
-/** Folds the saved snapshot into the folder's summaries; a failure is told, never stopping the other fold. */
+/** Folds the saved snapshot into its pool's summaries; a failure is told, never stopping the other fold. */
 async function foldQuietly(saving: SnapshotSaving, dir: string, snapshot: StatusSnapshot, who: string): Promise<void> {
   try {
     await foldIntoWeekSummary(saving.files, dir, snapshot, saving.now());

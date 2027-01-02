@@ -1,9 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { basename, join } from 'node:path';
+import { recordConfigDir } from '../budget/config-dir.ts';
+import { formatSnapshot, snapshotOfStatus } from '../budget/snapshot.ts';
+import { formatConfig } from '../config/load.ts';
+import { teamPaths } from '../core/home.ts';
 import { FREEZES_LOCK_TTL_MS } from '../delivery/freeze-store.ts';
 import type { HostLockInfo, StepAsk, Taking } from '../delivery/host-lock.ts';
 import { TimeZone } from '../core/zone.ts';
+import { APP, CliHarness, KIT, TEAM_ID, USER_HOME } from '../testing/cli-harness.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
@@ -15,7 +20,9 @@ import { TicketReads } from '../delivery/ticket-reads.ts';
 import { testConfig } from '../testing/config.ts';
 import { fixedAdmission } from '../testing/fixed-admission.ts';
 import { MAX_WINDOW_MS } from '../delivery/cpu-ceiling.ts';
-import { admissionRulesOf, freezesLockOf, hostLockOf, teamAdmissionOf } from './delivery-ports.ts';
+import { shippedStatusSource } from '../testing/shipped-status-line.ts';
+import { teamConfigOf } from '../testing/team-tree.ts';
+import { admissionRulesOf, freezesLockOf, hostLockOf, nextResetFrom, teamAdmissionOf } from './delivery-ports.ts';
 import type { CliRuntime } from './runtime.ts';
 
 const PATH = '/kit/host.lock';
@@ -240,5 +247,38 @@ describe('teamAdmissionOf (T2942)', () => {
     const source = teamAdmissionOf(launched, () => Promise.resolve(reads.shift()));
     assert.equal((await source.rules()).maxHeavyParallel, 3);
     assert.equal((await source.rules()).maxHeavyParallel, 3);
+  });
+});
+
+describe('nextResetFrom (T7791)', () => {
+  const WEB_RESET = Date.parse('2030-01-14T01:00:00Z');
+  const WEB_LIVE = join(KIT, 'web-live');
+  const WEB = teamPaths(KIT, 'web', undefined);
+
+  /** The harness team with no reading of its own, beside a team `web` whose status line saved one in a folder of its own, its sessions on `webLogin`. */
+  async function besideWeb(webLogin: string): Promise<CliHarness> {
+    const kit = new CliHarness();
+    await kit.files.write(
+      teamConfigOf('web'),
+      formatConfig({ configVersion: 1, sessions: ['lead', 'front'], roles: { lead: 'lead' }, budget: { statusSnapshotDir: WEB_LIVE } }),
+    );
+    await recordConfigDir(kit.files, WEB.configDirRecord, webLogin);
+    const input = JSON.stringify({ session_id: 'w1', cwd: APP, rate_limits: { seven_day: { used_percentage: 40, resets_at: WEB_RESET / 1000 } } });
+    const snapshot = snapshotOfStatus(shippedStatusSource(), input, kit.clock.now());
+    assert.ok(snapshot, input);
+    await kit.files.write(join(WEB_LIVE, 'w1.json'), formatSnapshot(snapshot));
+    return kit;
+  }
+
+  const resetOf = (kit: CliHarness) => nextResetFrom(kit.runtime(), testConfig().budget, teamPaths(KIT, TEAM_ID, undefined))(kit.clock.now());
+
+  it('takes the reset from the folder of another team on the same login', async () => {
+    const kit = await besideWeb(join(USER_HOME, '.claude'));
+    assert.deepEqual(await resetOf(kit), { at: WEB_RESET, source: 'status line' });
+  });
+
+  it('leaves out the reset of a team on another login', async () => {
+    const kit = await besideWeb(join(USER_HOME, '.claude-work'));
+    assert.equal(await resetOf(kit), undefined);
   });
 });

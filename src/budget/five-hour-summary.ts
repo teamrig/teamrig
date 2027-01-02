@@ -3,6 +3,7 @@ import type { Files } from '../core/files.ts';
 import { numberField } from '../core/guards.ts';
 import { parseObject, recordVersion, VERSION_FIELD, writableObject } from '../core/jsonl.ts';
 import type { StatusSnapshot } from './snapshot.ts';
+import { countedPoolsIn, summaryFileOf, type UsagePools } from './usage-pool.ts';
 
 /**
  * The five-hour summary: the current five-hour window's readings folded into one, kept beside the snapshots as
@@ -17,7 +18,8 @@ import type { StatusSnapshot } from './snapshot.ts';
  *
  * The folder holds no history of a window, so a reader opens this file alone, and a missing or damaged one starts
  * again from the next reading: rebuilding it from every snapshot would cost an account with no window that read on
- * each status line run, for nothing. Its name is not a `.json` one, so no reader takes it for a snapshot.
+ * each status line run, for nothing. Each usage pool has its own, `.five-hour.<host>.<login>` (usage-pool.ts); the one
+ * with no suffix is of the readings that name no pool. Its name is not a `.json` one, so no reader takes it for a snapshot.
  */
 export const FIVE_HOUR_SUMMARY_FILE = '.five-hour';
 
@@ -96,15 +98,25 @@ export function parseFiveHourSummary(text: string): FiveHourFold | undefined {
   return { resetsAt: resetsAt * MS_PER_SECOND, usedPct, at, firstPct, firstAt };
 }
 
-/** The folder's five-hour window when one is running at `now`: undefined for an account with none, or one that has reset. */
-export async function readFolderFiveHour(files: Pick<Files, 'read'>, dir: string, now: number): Promise<FiveHourFold | undefined> {
-  const text = await files.read(join(dir, FIVE_HOUR_SUMMARY_FILE));
-  const fold = text === undefined ? undefined : parseFiveHourSummary(text);
-  return fold === undefined || fold.resetsAt <= now ? undefined : fold;
+/**
+ * The folder's five-hour window that counts for `pools` (`countedPoolsIn`) when one is running at `now`: undefined for
+ * an account with none, or one that has reset.
+ */
+export async function readFolderFiveHour(files: Pick<Files, 'list' | 'read'>, dir: string, now: number, pools: UsagePools): Promise<FiveHourFold | undefined> {
+  const names = await files.list(dir);
+  let running: FiveHourFold | undefined;
+  for (const name of countedPoolsIn(pools, dir, names).map((pool) => summaryFileOf(FIVE_HOUR_SUMMARY_FILE, pool))) {
+    const text = names.includes(name) ? await files.read(join(dir, name)) : undefined;
+    const fold = text === undefined ? undefined : parseFiveHourSummary(text);
+    if (fold !== undefined && fold.resetsAt > now) {
+      running = running === undefined ? fold : mergeFiveHour(running, fold);
+    }
+  }
+  return running;
 }
 
 /**
- * Folds a snapshot just saved in the folder into its summary, written only when that changes it. A snapshot with no
+ * Folds a snapshot just saved in the folder into its pool's summary, written only when that changes it. A snapshot with no
  * window touches nothing. Two status lines that fold at once may lose one's reading (the later write wins); that
  * session's next run folds it again. Returns whether it wrote the summary. A summary a newer teamrig wrote is refused
  * (`NewerDataError`), never overwritten.
@@ -114,7 +126,7 @@ export async function foldIntoFiveHourSummary(files: Pick<Files, 'read' | 'write
   if (reading === undefined) {
     return false;
   }
-  const path = join(dir, FIVE_HOUR_SUMMARY_FILE);
+  const path = join(dir, summaryFileOf(FIVE_HOUR_SUMMARY_FILE, snapshot.pool));
   const text = await files.read(path);
   writableObject(path, text, FIVE_HOUR_SUMMARY_FORMAT);
   const kept = text === undefined ? undefined : parseFiveHourSummary(text);

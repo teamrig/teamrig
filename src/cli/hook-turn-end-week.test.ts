@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { parseSnapshot } from '../budget/snapshot.ts';
+import { summaryFileOf } from '../budget/usage-pool.ts';
 import { WEEK_SUMMARY_FILE } from '../budget/week-summary.ts';
 import type { DatedRateLimits } from '../ports/host/index.ts';
 import { APP, CLAUDE_SESSION, CliHarness, KIT, TEAM } from '../testing/cli-harness.ts';
 import { hostReadingTranscriptWeek, SHIPPED_HOST } from '../testing/host.ts';
+import { HARNESS_POOL } from '../testing/login-pool.ts';
 import { EXIT } from './runtime.ts';
 
 const LIVE = join(KIT, 'usage', 'live');
@@ -37,14 +39,14 @@ describe("the Stop hook saves the plan's reading a transcript tells (T5060)", ()
     assert.equal(code, EXIT.ok);
     const saved = parseSnapshot(kit.files.get(join(LIVE, `${CLAUDE_SESSION}.json`)) ?? '');
     assert.deepEqual([saved?.sessionId, saved?.cwd, saved?.rateLimits, saved?.rateLimitsSince], [CLAUDE_SESSION, APP, READING.limits, '2030-01-08T09:58:00.000Z']);
-    assert.match(kit.files.get(join(LIVE, WEEK_SUMMARY_FILE)) ?? '', /"used_percentage":61/);
+    assert.match(kit.files.get(join(LIVE, summaryFileOf(WEEK_SUMMARY_FILE, HARNESS_POOL))) ?? '', /"used_percentage":61/);
   });
 
   it('saves nothing when the tail tells no reading, the transcript is missing or the session id is not one', async () => {
     for (const [transcript, session] of [['{"type":"response_item"}\n', CLAUDE_SESSION], [undefined, CLAUDE_SESSION], ['token_count\n', 'not-a-session']] as const) {
       const { kit, code } = await stopWith(transcript, { session });
       assert.equal(code, EXIT.ok);
-      assert.deepEqual([kit.files.get(join(LIVE, `${session}.json`)), kit.files.get(join(LIVE, WEEK_SUMMARY_FILE))], [undefined, undefined], `${transcript ?? 'missing'} ${session}`);
+      assert.deepEqual(await kit.files.list(LIVE), [], `${transcript ?? 'missing'} ${session}`);
     }
   });
 

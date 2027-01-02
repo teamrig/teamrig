@@ -92,7 +92,7 @@ describe('loadHostPorts', () => {
 });
 
 describe('loadRunningHost', () => {
-  it('loads only the host teamrig runs in, its name the declaration names beside the way to build its ports (T6808)', async () => {
+  it('loads only the host teamrig runs in, its id and the name its declaration gives beside the way to build its ports (T6808)', async () => {
     const asked: string[] = [];
     const importer: ModuleImporter = (specifier) => {
       asked.push(specifier);
@@ -100,7 +100,7 @@ describe('loadRunningHost', () => {
     };
     const running = await loadRunningHost(run, importer);
     assert.deepEqual(asked, [`../adapters/hosts/${DEFAULT_HOST}/index.ts`]);
-    assert.equal(running.name, 'Standin Host');
+    assert.deepEqual([running.id, running.name], [DEFAULT_HOST, 'Standin Host']);
     assert.deepEqual(running.ports({ env: {}, platform: 'linux' }), everyPortUnsupported());
   });
 

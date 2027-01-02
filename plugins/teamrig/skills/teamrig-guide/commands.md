@@ -11674,11 +11674,14 @@ its line with "teamrig hooks off" in red, in or out of a team; each AI CLI's ada
 [teamrig restore](#teamrig-restore) brings it back by its recorded Claude session. It also removes the folder's snapshots written more than
 8 days ago, which hold no reading of the current week, and the temporary files over an hour old that a status line
 stopped before its rename left, sweeping the folder at most once an hour (its `.pruned` file says when it last did),
-so every reader's walk of the folder stays bounded. Each reading it saves also goes into the folder's `.week` file,
-the week's reading that counts, which `teamrig budget` and every hook read instead of each snapshot in the folder,
-so a burst of tabs opening at once stays quick. A reading that shows a five-hour window goes into the folder's
-`.five-hour` file the same way, for `teamrig budget` and `teamrig check`; a plan with no such window never gets one. It always exits 0, so a bad input or
-a full disk never breaks the status bar; what went wrong goes to stderr. With `--pass` it prints the status JSON
+so every reader's walk of the folder stays bounded. Each snapshot that shows the plan's use names its AI CLI (`host`)
+and its login (`login`, an opaque key made from the login's folder), and its reading also goes into that login's
+`.week.<host>.<login>` file in the folder, the week's reading that counts, which `teamrig budget` and every hook read
+instead of each snapshot in the folder, so a burst of tabs opening at once stays quick. A reading that shows a
+five-hour window goes into the login's `.five-hour.<host>.<login>` file the same way, for `teamrig budget` and
+`teamrig check`; a plan with no such window never gets one. So two logins that share the folder each keep their own
+week and window, and a team counts only its own account's. The same sweep removes these files of a login once they are
+unchanged for over 8 days. It always exits 0, so a bad input or a full disk never breaks the status bar; what went wrong goes to stderr. With `--pass` it prints the status JSON
 again instead of its status, for the status line after it in a pipe. A plugin cannot set the status line:
 [teamrig statusline install](#teamrig-statusline-install) sets it up.
 
@@ -11714,11 +11717,17 @@ times date it: `rate_limits_since`, when the session's snapshots began to show t
 time another is known to follow, then takes the highest of the rest. Without them it takes the highest
 reading of the week, and the owner's reset in the middle of a week shows only when that week ends.
 
-A folder with no `.week` file is read in full, every snapshot each time. If you move a folder from `teamrig
-statusline` to your own status line, delete its `.week` and `.five-hour`: teamrig keeps reading the last week and
-window they hold, which your status line never updates. The five-hour window is read from `.five-hour` alone, never
-from the snapshots, so under your own status line `teamrig budget` prints no window line and `teamrig check` no
-FIVE-HOUR.
+Leave `host` and `login` out: teamrig reads a named login's use only from the files `teamrig statusline` keeps for it.
+Your readings then name no login. A team that reads the folder counts them, unless they may be another account's: a
+team on another account writes in the folder too, or teamrig keeps a file there for another AI CLI or for a login
+outside the reading team's account. If yours are not counted for that reason, have your status line write in a folder
+of its own and point that team's `budget.statusSnapshotDir` at it.
+
+A folder with no week file is read in full, every snapshot each time. If you move a folder from `teamrig
+statusline` to your own status line, delete every `.week*` and `.five-hour*` file in it: teamrig keeps reading the
+last week and window they hold, which your status line never updates. The five-hour window is read from the
+`.five-hour*` files alone, never from the snapshots, so under your own status line `teamrig budget` prints no window
+line and `teamrig check` no FIVE-HOUR.
 
 ### teamrig statusline install
 
