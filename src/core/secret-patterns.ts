@@ -30,11 +30,14 @@ export interface SecretPattern {
  * and a long hyphenated word (`sk-learn-compatible-...`) does not.
  * A webhook URL is a credential whole, since whoever holds it can post: its shape is the host, the path and the
  * token after them, the host in any case as a URL's is. The address with no token, as documentation writes it, passes.
+ * An App's installation token is `ghs_`, the App's id, `_` and a JSON web token, some 520 characters whose number its
+ * issuer leaves open; the older form is letters and digits alone. The JWT's own shape misses it, as no word boundary
+ * comes after the `_`, and the frame is matched rather than any long run, so a long name after the prefix passes (T7781).
  * An npm token is `npm_` and exactly 36 letters and digits, so npm's own variables (`npm_config_...`) pass.
  */
 export const SECRET_TOKEN_PATTERNS: readonly SecretPattern[] = [
   { id: 'private-key', description: 'private key block', pattern: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/ },
-  { id: 'github-token', description: 'GitHub token', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})\b/ },
+  { id: 'github-token', description: 'GitHub token', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]+_eyJ[A-Za-z0-9_.-]{35,}[A-Za-z0-9_-]|(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})\b)/ },
   { id: 'anthropic-key', description: 'Anthropic API key', pattern: /\bsk-ant-[A-Za-z0-9_-]{20,}/ },
   { id: 'sk-key', description: 'API key with an sk- prefix', pattern: /\bsk-(?!ant-)(?:proj-|svcacct-|admin-)?(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{32,}/ },
   { id: 'aws-key', description: 'AWS access key id', pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },

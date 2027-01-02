@@ -8,6 +8,9 @@ const ALL = [...SECRET_TOKEN_PATTERNS, ...SECRET_TEXT_PATTERNS];
 /** The ids of every pattern `text` matches. */
 const ids = (text: string): string[] => ALL.filter(({ pattern }) => pattern.test(text)).map(({ id }) => id);
 
+/** A made-up GitHub App installation token in the current form: the prefix, the App's id and a JSON web token (T7781). */
+const INSTALLATION_TOKEN = join('ghs', '_1234567_eyJ', 'k4Tz'.repeat(8), '.eyJ', 'Qx-7m_'.repeat(50), '.', 'sG9_'.repeat(20), '-');
+
 /** Each pattern with texts it must match and near misses it must let through. */
 const CASES: ReadonlyArray<{ readonly id: string; readonly hits: readonly string[]; readonly misses: readonly string[] }> = [
   {
@@ -17,8 +20,8 @@ const CASES: ReadonlyArray<{ readonly id: string; readonly hits: readonly string
   },
   {
     id: 'github-token',
-    hits: ['ghp', 'gho', 'ghs', 'ghu', 'ghr'].map((prefix) => join(prefix, '_', 'a1'.repeat(18))).concat(join('github', '_pat_', 'B2_'.repeat(14))),
-    misses: [join('ghp', '_', 'a'.repeat(20)), join('ghx', '_', 'a'.repeat(36)), 'the ghp_ prefix marks a personal token', join('github', '_pat_', 'short')],
+    hits: ['ghp', 'gho', 'ghs', 'ghu', 'ghr'].map((prefix) => join(prefix, '_', 'a1'.repeat(18))).concat(join('github', '_pat_', 'B2_'.repeat(14)), INSTALLATION_TOKEN),
+    misses: [join('ghp', '_', 'a'.repeat(20)), join('ghx', '_', 'a'.repeat(36)), 'the ghp_ prefix marks a personal token', join('github', '_pat_', 'short'), 'an installation token reads ghs_APPID_JWT', join('ghs', '_1234567_eyJ', 'short'), join('ghs', '_token_of_the_installation_as_the_workflow_reads_it')],
   },
   {
     id: 'anthropic-key',
@@ -212,6 +215,11 @@ describe('secret patterns', () => {
       assert.ok(found !== undefined && group !== undefined, id);
       assert.equal(found.pattern.exec(text)?.[group], value, id);
     }
+  });
+
+  it("matches a GitHub App's installation token whole, signature included, and not the sentence's end after it (T7781)", () => {
+    const pattern = ALL.find(({ id }) => id === 'github-token')?.pattern;
+    assert.equal(pattern?.exec(`use ${INSTALLATION_TOKEN}. Then go on`)?.[0], INSTALLATION_TOKEN);
   });
 
   it('lets commit shas, ids and ordinary prose through every pattern', () => {
