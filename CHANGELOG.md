@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.624.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.623.0...teamrig-v0.624.0) (2027-01-02)
+
+
+### Features
+
+* **hire:** a performance owner role, asked for from 10 sessions on (T8466) ([229d6b5](https://github.com/teamrig/teamrig/commit/229d6b58d7f2cb3d344aa88787855dcdca3e2240))
+* **hooks:** marks that tell whether a conversation got its start (T8093) ([3b2c52a](https://github.com/teamrig/teamrig/commit/3b2c52a2de8bd05ee9893f887937c911bd8756f4))
+* **issues:** a public post names no performance owner of the team (T8466) ([0646bb2](https://github.com/teamrig/teamrig/commit/0646bb2849e6b8dcd34983cdf3ba5b3604e4967b))
+
+
+### Bug Fixes
+
+* **hooks:** the next prompt gives the start a cut start hook did not (T8093) ([a8b5bf2](https://github.com/teamrig/teamrig/commit/a8b5bf2004c87696029bc7626904c3c800da09b2))
+* **queue:** refuse a merge its tab may not run before it waits (T8093) ([1a33687](https://github.com/teamrig/teamrig/commit/1a33687e9c0a322f50adb271b5af8edb2c80448e))
+
 ## [0.623.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.622.0...teamrig-v0.623.0) (2027-01-02)
 
 
