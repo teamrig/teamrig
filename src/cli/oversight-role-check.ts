@@ -49,8 +49,9 @@ export function roleMissingText(team: string, role: AncestorRole, parentHolder: 
 
 /**
  * ROLE-MISSING and ROLE-UNREACHABLE (T5477), for `check`: every team needs a security reviewer and a delivery owner,
- * its own or one on a team above it. A role no one holds leaves privileged commands, hand steps or the delivery flow
- * with no reviewer, and the team config is no one session's but the lead's, so each warning goes to the lead. A role
+ * and one of `missingFrom` sessions or more a performance owner (T8466), its own or one on a team above it. A role no
+ * one holds leaves privileged commands, hand steps, the delivery flow or what the team's work costs to run with no one
+ * over it, and the team config is no one session's but the lead's, so each warning goes to the lead. A role
  * left to a team above counts only while that team is in the tree and the session named holds the role there: the
  * tree's own `tree-role` problems say when it does not. Each key names the team and the role, so the lead is told
  * once while it stands.
@@ -67,7 +68,7 @@ export function oversightRoleWarnings(tree: TeamTree, team: string, policy: Hiri
       : [],
   );
   const missing = ANCESTOR_ROLES.flatMap((role): UnownedWarning[] =>
-    roleHolderOf(node.roles, role, team) === undefined
+    roleHolderOf(node.roles, role, team) === undefined && node.sessions.length >= OVERSIGHT_ROLES[oversightWordOf(role)].missingFrom
       ? [{ key: `role-missing ${team} ${role}`, source, text: roleMissingText(team, role, parentHolderOf(tree, team, role), policy) }]
       : [],
   );

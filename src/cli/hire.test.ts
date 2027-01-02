@@ -231,7 +231,15 @@ describe('hire', () => {
     assert.match(own.stdout[0] ?? '', /for "port the importer"/, 'a --scope given wins over the brief');
     const unknown = await hire(kit, 'other', '--role', 'lead');
     assert.equal(unknown.code, EXIT.usage);
-    assert.match(unknown.stderr.join('\n'), /--role "lead" is not one of security, delivery/);
+    assert.match(unknown.stderr.join('\n'), /--role "lead" is not one of security, delivery, performance/);
+  });
+
+  it('hires a performance owner from its brief with --role, on a team of any size (T8466)', async () => {
+    const kit = new CliHarness(LEAD_TEAM);
+    const result = await hire(kit, 'perf', '--role', 'performance', '--yes');
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    assert.match(result.stdout[0] ?? '', /^HIRED perf \(name app-perf\) for "Performance owner \(roles\.performanceOwner\): /);
+    assert.deepEqual(configOf(kit)['roles'], { lead: 'lead', performanceOwner: 'perf' });
   });
 
   it('refuses bad flags', async () => {

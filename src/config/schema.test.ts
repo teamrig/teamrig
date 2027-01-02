@@ -497,7 +497,7 @@ describe('config.schema.json', () => {
     const defs = schema['$defs'];
     const holder = isRecord(defs) ? defs['roleHolder'] : undefined;
     assert.ok(isRecord(holder));
-    for (const role of ['deliveryOwner', 'securityReviewer']) {
+    for (const role of ['deliveryOwner', 'securityReviewer', 'performanceOwner']) {
       assert.equal(nodeAt(schema, `roles.${role}`)['$ref'], '#/$defs/roleHolder');
     }
     const pattern = new RegExp(String(holder['pattern']));

@@ -75,6 +75,11 @@ describe('planTeamSplit', () => {
     });
   });
 
+  it("leaves the performance owner to the parent's holder too (T8466)", () => {
+    const parent = parentOf({ ...RECORD, roles: { lead: 'lead', performanceOwner: 'dave' } });
+    assert.deepEqual(valueOf(plan(new Map(), parent)).config['roles'], { lead: 'alpha', performanceOwner: 'app/dave' });
+  });
+
   it('keeps a role the parent leaves to a team above as that team holds it, and adds only the shared delivery config', () => {
     const record: JsonRecord = { team: { id: 'app', parent: 'org' }, sessions: ['lead', 'alpha', 'bravo'], roles: { lead: 'lead', deliveryOwner: 'org/po' } };
     const parent = parentOf(record);

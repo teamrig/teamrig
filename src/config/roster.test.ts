@@ -130,6 +130,6 @@ describe('isServedBy', () => {
 
 describe('isRole', () => {
   it('accepts only the role keys', () => {
-    assert.deepEqual(['lead', 'deliveryOwner', 'securityReviewer', 'owner', 'toString'].map(isRole), [true, true, true, false, false]);
+    assert.deepEqual(['lead', 'deliveryOwner', 'securityReviewer', 'performanceOwner', 'owner', 'toString'].map(isRole), [true, true, true, true, false, false]);
   });
 });

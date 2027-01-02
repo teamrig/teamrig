@@ -714,14 +714,15 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       (the session itself or the lead); then prints the follow-up steps under the new name
   hire <id> --scope "<its job>" --reason "<why>" [--name <name>] [--model <model>] [--effort <level>]
       [--review <YYYY-MM-DD>] [--approved-by "<who>"] [--burst] [--yes]
-  hire <id> --role security|delivery [--scope "<its job>"] [--reason "<why>"] [...the flags above]
+  hire <id> --role security|delivery|performance [--scope "<its job>"] [--reason "<why>"] [...the flags above]
       (a lead: the lead, or a sub-lead into its own group) adds a worker the leader is sure the team needs,
       or hires a retired one back, within hiring.policy, on the team's default model and effort
       (open.model, open.effort), else the lead's, unless given;
       without --yes it shows the hire and writes nothing; under hiring.policy owner once an owner key is
       enrolled, --yes runs only in the owner's own terminal, the owner's key signing the hire;
-      --role: a hire for the team's unheld security reviewer or delivery owner, written as its holder
-      (roles.securityReviewer, roles.deliveryOwner), its job and reason from the role's brief unless given;
+      --role: a hire for the team's unheld security reviewer, delivery owner or performance owner, written as
+      its holder (roles.securityReviewer, roles.deliveryOwner, roles.performanceOwner), its job and reason from
+      the role's brief unless given;
       with no room on the host for one more session it is hired home, left closed until there is room;
       --burst: a hire for the burst in force, within its hires, never a cheaper model or lower effort, due to
       retire when the burst is over (under hiring.policy owner the burst's approver approves it, or once an

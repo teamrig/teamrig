@@ -90,6 +90,20 @@ describe('parseConfig', () => {
     assert.deepEqual(paths(bad.issues), ['roles.lead', 'roles.deliveryOwner', 'roles.securityReviewer']);
   });
 
+  it('holds a performance owner to the same rules as the other two roles (T8466)', () => {
+    const rolesOf = (performanceOwner: string): ReturnType<typeof parseConfig> =>
+      parseConfig({ sessions: ['alpha', 'perf'], roles: { lead: 'alpha', performanceOwner }, team: { id: 'web', parent: 'root' } });
+    for (const holder of ['perf', 'root/perf']) {
+      const { config, issues } = rolesOf(holder);
+      assert.deepEqual(issues, [], holder);
+      assert.deepEqual(config.roles, { lead: 'alpha', performanceOwner: holder });
+    }
+    for (const holder of ['gone', 'a/b/c']) {
+      assert.deepEqual(paths(rolesOf(holder).issues), ['roles.performanceOwner'], holder);
+    }
+    assert.deepEqual(rolesOf('web/perf').issues, [{ path: 'roles.performanceOwner', message: 'names its own team web: write the bare id' }]);
+  });
+
   it('leaves the optional roles out when the config does not assign them', () => {
     const { config, issues } = parseConfig({ sessions: ['alpha'], roles: { lead: 'alpha' } });
     assert.deepEqual(issues, []);

@@ -7,6 +7,7 @@ describe('oversight roles', () => {
   it('takes only the words it names', () => {
     assert.equal(isOversightWord('security'), true);
     assert.equal(isOversightWord('delivery'), true);
+    assert.equal(isOversightWord('performance'), true);
     assert.equal(isOversightWord('lead'), false);
     assert.equal(isOversightWord('Security'), false);
   });

@@ -12,9 +12,16 @@ import { EXIT } from './runtime.ts';
 
 const BOTH: Omit<RolesConfig, 'lead'> = { securityReviewer: 'guard', deliveryOwner: 'ship' };
 
-/** A team led by `lead` with members `guard`, `ship` and `dev`, under `parent` when given. */
-function team(id: string, roles: Omit<RolesConfig, 'lead'>, parent?: string): TeamNode {
-  const config = testConfig({ sessions: ['lead', 'guard', 'ship', 'dev'], roles: { lead: 'lead', ...roles }, team: parent === undefined ? { id } : { id, parent } });
+const MEMBERS: readonly string[] = ['lead', 'guard', 'ship', 'dev'];
+
+/** {@link MEMBERS} and as many more as make a team of `size` sessions. */
+function membersOf(size: number): string[] {
+  return [...MEMBERS, ...Array.from({ length: size - MEMBERS.length }, (_, index) => `dev${index + 2}`)];
+}
+
+/** A team led by `lead`, with members `guard`, `ship` and `dev` unless `sessions` says otherwise, under `parent` when given. */
+function team(id: string, roles: Omit<RolesConfig, 'lead'>, parent?: string, sessions: readonly string[] = MEMBERS): TeamNode {
+  const config = testConfig({ sessions, roles: { lead: 'lead', ...roles }, team: parent === undefined ? { id } : { id, parent } });
   return teamNodeOf(id, config, new Roster(config, id));
 }
 
@@ -27,6 +34,20 @@ describe('oversightRoleWarnings', () => {
     const tree = new TeamTree([team('app', BOTH), team('web', { securityReviewer: 'app/guard', deliveryOwner: 'app/ship' }, 'app')]);
     assert.deepEqual(oversightRoleWarnings(tree, 'app', 'lead'), []);
     assert.deepEqual(oversightRoleWarnings(tree, 'web', 'lead'), []);
+  });
+
+  it('asks for a performance owner from 10 sessions on, each team by its own size, a holder above counting (T8466)', () => {
+    const keysOf = (tree: TeamTree, id: string): string[] => oversightRoleWarnings(tree, id, 'lead').map((warning) => warning.key);
+    assert.deepEqual(keysOf(new TeamTree([team('app', BOTH, undefined, membersOf(9))]), 'app'), []);
+    const ten = new TeamTree([team('app', BOTH, undefined, membersOf(10)), team('web', { securityReviewer: 'app/guard', deliveryOwner: 'app/ship' }, 'app')]);
+    assert.deepEqual(keysOf(ten, 'app'), ['role-missing app performanceOwner']);
+    assert.match(textsOf(ten, 'app')[0] ?? '', /has no performance owner \(roles\.performanceOwner\).*\(teamrig hire <id> --role performance --yes\)$/);
+    assert.deepEqual(keysOf(ten, 'web'), [], 'a small child team is not asked for one');
+    const held = new TeamTree([
+      team('app', { ...BOTH, performanceOwner: 'dev' }, undefined, membersOf(10)),
+      team('web', { securityReviewer: 'app/guard', deliveryOwner: 'app/ship', performanceOwner: 'app/dev' }, 'app', membersOf(10)),
+    ]);
+    assert.deepEqual([...keysOf(held, 'app'), ...keysOf(held, 'web')], []);
   });
 
   it('names each missing role of a root team with the hire fix only, keyed by team and role (T6342)', () => {

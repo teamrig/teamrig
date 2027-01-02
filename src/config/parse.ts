@@ -671,10 +671,12 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
   reportRenamedKey(read, rolesRaw, 'roles', 'coordinatorOwner', 'deliveryOwner');
   const deliveryOwner = read.optionalString(rolesRaw, 'deliveryOwner', 'roles', isRoleHolder);
   const securityReviewer = read.optionalString(rolesRaw, 'securityReviewer', 'roles', isRoleHolder);
+  const performanceOwner = read.optionalString(rolesRaw, 'performanceOwner', 'roles', isRoleHolder);
   for (const [key, name] of [
     ['lead', lead],
     ['deliveryOwner', deliveryOwner],
     ['securityReviewer', securityReviewer],
+    ['performanceOwner', performanceOwner],
   ] as const) {
     // A holder on a team above is the tree's to check (tree-role), as only the tree sees that team.
     if (name !== undefined && name !== '' && sessions.length > 0 && !ADDRESS_PATTERN.test(name) && !sessions.includes(name)) {
@@ -691,6 +693,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
   for (const [key, holder] of [
     ['deliveryOwner', deliveryOwner],
     ['securityReviewer', securityReviewer],
+    ['performanceOwner', performanceOwner],
   ] as const) {
     const at = holder === undefined ? undefined : splitAddress(holder)?.team;
     if (at !== undefined && at === team?.id) {
@@ -731,6 +734,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
       lead,
       ...(deliveryOwner === undefined ? {} : { deliveryOwner }),
       ...(securityReviewer === undefined ? {} : { securityReviewer }),
+      ...(performanceOwner === undefined ? {} : { performanceOwner }),
     },
     leads,
     ownerGates,
