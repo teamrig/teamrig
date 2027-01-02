@@ -1189,8 +1189,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       delivery.queue.heavyReserveMb without --small, else with neither delivery.queue.smallReserveMb (a seventh of a smaller host's RAM).
       The wait line says where a learned or declared need came from. --after: the tasks the step
       follows; before it joins the line it waits, holding no place, memory or ship slot, until each has
-      landed (verifying, done, or merged since its status last changed), and tells the lead once after
-      delivery.queue.afterAlertMinutes; a merge or ship step follows its --task's own after-tasks unless
+      landed (verifying, done, or merged since its status last changed); after
+      delivery.queue.afterAlertMinutes the lead gets one line per such task, however many steps wait on
+      it, which wakes the lead only when no session on the team owns the task; a merge or ship step follows its --task's own after-tasks unless
       delivery.queue.waitOnAfter is false, and --after none follows none. --small (a spec run, a lint):
       shares the host with other small steps, waiting in a line of its own, never behind a heavy step,
       under pipeline at most delivery.queue.maxSmallParallel at once, and is killed after
