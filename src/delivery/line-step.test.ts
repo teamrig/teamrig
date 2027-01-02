@@ -10,17 +10,19 @@ import { FakeHostMemory, noLoadingTabs } from '../testing/fake-host-memory.ts';
 import { FakeTimers } from '../testing/fake-timers.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { SettableAdmission } from '../testing/fixed-admission.ts';
-import { MemoryFiles } from '../testing/memory-files.ts';
+import { MemoryFiles, normalisePath } from '../testing/memory-files.ts';
 import { ScriptedRequests } from '../testing/scripted-requests.ts';
+import { WatchedFiles } from '../testing/watched-files.ts';
 import type { Files } from '../core/files.ts';
 import type { AdmissionRules } from './admission.ts';
 import { ADMIT_TTL_MS, AdmitFile } from './admit-file.ts';
 import { parseTurns } from './class-turns.ts';
 import { CpuGate } from './cpu.ts';
-import { CpuCeiling } from './cpu-ceiling.ts';
+import { CpuCeiling, heavyStart, MAX_WINDOW_MS } from './cpu-ceiling.ts';
+import { HeldWakes } from './held-wakes.ts';
 import { HostLine, UNREADABLE_GRACE_MS } from './host-line.ts';
 import { WaitReports, type AwayShare, type HostLockInfo, type HostShare, type LockWait, type LockWaiter, type Look, type StepAsk, type Taking, type TicketRequest } from './host-lock.ts';
-import { CHARGE_HOLDS_MS, HostReadings, READING_EVERY_MS } from './host-readings.ts';
+import { CHARGE_HOLDS_MS, HostReadings, READING_EVERY_MS, SHARE_START_MS } from './host-readings.ts';
 import { TICKET_GRACE_MS, ticketExpiry } from './line-order.ts';
 import { LAST_READING_MS, LineStep, RETRY_MS, type StepHolder, type StepHolds } from './line-step.ts';
 import { parseLock, parseShare, parseWaiter, stored } from './lock-records.ts';
@@ -34,6 +36,9 @@ const SHARED = `${LOCK}.shared`;
 const TURNS = `${LOCK}.turns.json`;
 const AWAY = `${LOCK}.away`;
 const ADMIT = `${LOCK}.admit`;
+const CPU_SAMPLES = `${LOCK}.cpu-samples`;
+const CPU_STARTS = `${LOCK}.cpu-starts`;
+const HELD_WAKES = `${LOCK}.held-wakes`;
 const START = '2030-01-08T10:00:00.000Z';
 const LATER = '2030-01-08T12:00:00.000Z';
 const MINUTE_MS = 60_000;
@@ -48,8 +53,9 @@ const SERIAL: AdmissionRules = { ...PIPELINE, mode: 'serial' };
 const SMALL: StepAsk = { need: { shares: true, reserveMb: 100 } };
 const HEAVY: StepAsk = {};
 const WHOLE: StepAsk = { exclusive: true };
+const LIGHT: StepAsk = { light: true };
 
-const ticketName = (id: string, arrivedAt: string = '2030-01-08T09:00:00.000Z'): string => `${String(Date.parse(arrivedAt)).padStart(15, '0')}-${id}.json`;
+const ticketName = (id: string, arrivedAt: string, light: boolean = false): string => `${String(Date.parse(arrivedAt)).padStart(15, '0')}-${id}.${light ? 'light' : 'json'}`;
 const sharePath = (id: string): string => join(SHARED, `${id}.json`);
 const awayPath = (id: string): string => join(AWAY, `${id}.json`);
 
@@ -152,6 +158,20 @@ class NotedHolds implements StepHolds {
   }
 }
 
+/** What the processes of one host share: its clock and timers, its files, and its cores. */
+interface SharedHost {
+  readonly clock: FakeClock;
+  readonly disk: MemoryFiles;
+  readonly signals: FakeFolderSignals;
+  readonly timers: FakeTimers;
+  readonly host: FakeCpuCounters;
+}
+
+function newHost(start: string, busyPct: number | undefined): SharedHost {
+  const clock = new FakeClock(start);
+  return { clock, disk: new MemoryFiles({}, clock), signals: new FakeFolderSignals(), timers: new FakeTimers(clock), host: new FakeCpuCounters(clock, busyPct) };
+}
+
 interface WorldOptions {
   readonly rules?: AdmissionRules;
   readonly start?: string;
@@ -159,6 +179,8 @@ interface WorldOptions {
   readonly cpuGate?: boolean;
   /** With it every start passes a CPU ceiling of 95% over a host that busy, its `host` the spec's to change. */
   readonly busyPct?: number | undefined;
+  /** The host of another world, which this one is a second process on, under the same ceiling. */
+  readonly beside?: SharedHost;
   readonly requests?: RequestSource;
 }
 
@@ -171,21 +193,19 @@ interface JoinOptions {
 /** How a step's keeping stands. */
 type Ending = { readonly kind: 'waits' } | { readonly kind: 'ended' } | { readonly kind: 'failed'; readonly error: unknown };
 
-function world({ rules = PIPELINE, start = START, memoryGate = false, cpuGate = false, busyPct, requests }: WorldOptions = {}) {
-  const clock = new FakeClock(start);
-  const disk = new MemoryFiles({}, clock);
-  const files = new FaultyFiles(disk);
-  const signals = new FakeFolderSignals();
-  const timers = new FakeTimers(clock);
+function world({ rules = PIPELINE, start = START, memoryGate = false, cpuGate = false, busyPct, beside, requests }: WorldOptions = {}) {
+  const { clock, disk, signals, timers, host } = beside ?? newHost(start, busyPct);
+  const watched = new WatchedFiles(disk);
+  const files = new FaultyFiles(watched);
   const memory = new HookedMemory();
   const cpu = new FakeHostCpu();
   const admission = new SettableAdmission(rules);
   const alive = (): boolean => true;
-  const host = new FakeCpuCounters(clock, busyPct);
-  const ceiling = busyPct === undefined ? undefined : new CpuCeiling(LOCK, 95, { cpu: host, files, clock, sleep: timers.sleep });
+  const ceiling = busyPct === undefined && beside === undefined ? undefined : new CpuCeiling(LOCK, 95, { cpu: host, files, clock, sleep: timers.sleep });
   const readings = new HostReadings({ memory, cpu, clock, sleep: timers.sleep, ceiling });
   const line = new HostLine(LOCK, { files, clock, alive, signals, timers, readings, ceiling, admission, loading: noLoadingTabs, tell: () => {} });
   const admit = new AdmitFile(ADMIT, { files, clock, pid: 1, alive });
+  const heldWakes = ceiling === undefined ? undefined : new HeldWakes(LOCK, { files, clock, ceiling, admit, newId: () => 'unused' });
   const holds = new NotedHolds(files, clock);
   const ports = {
     line,
@@ -196,14 +216,16 @@ function world({ rules = PIPELINE, start = START, memoryGate = false, cpuGate = 
     memory: memoryGate ? new MemoryGate(memory, timers.sleep, { floorMb: 1000, heavyReserveMb: 500, commitMaxPct: 90 }, noLoadingTabs) : undefined,
     cpu: cpuGate ? new CpuGate(cpu, timers.sleep, { heavyIdleCpuPct: 50, allCoreKinds: [] }) : undefined,
     ceiling,
+    heldWakes,
     requests,
   };
 
   /** Puts a step of this process in the line and has the line keep it. */
   const joins = async (id: string, ask: StepAsk, { maxWaitMs = 10 * MINUTE_MS, stop, over = {} }: JoinOptions = {}) => {
     const patience = new Patience(clock.now(), maxWaitMs);
-    const waiter: LockWaiter = { id, pid: 1, session: 'po', purpose: 'test', arrivedAt: '2030-01-08T09:00:00.000Z', expiresAt: ticketExpiry(patience.deadline), ...over };
-    const name = ticketName(id, waiter.arrivedAt);
+    const light = ask.light === true;
+    const waiter: LockWaiter = { id, pid: 1, session: 'po', purpose: 'test', arrivedAt: '2030-01-08T09:00:00.000Z', expiresAt: ticketExpiry(patience.deadline), ...(light ? { light } : {}), ...over };
+    const name = ticketName(id, waiter.arrivedAt, light);
     await line.line.tickets.add(name, waiter);
     const told: LockWait[] = [];
     const reports = new WaitReports((holder) => void told.push(holder), TimeZone.UTC);
@@ -245,11 +267,33 @@ function world({ rules = PIPELINE, start = START, memoryGate = false, cpuGate = 
   /** Another process's step waits in line since `arrivedAt`; its ticket's path. */
   const waitsBefore = async (id: string, over: Partial<LockWaiter> = {}): Promise<string> => {
     const arrivedAt = '2030-01-08T08:00:00.000Z';
-    const path = join(QUEUE, ticketName(id, arrivedAt));
+    const path = join(QUEUE, ticketName(id, arrivedAt, over.light));
     await disk.write(path, stored({ id, pid: OTHER_PID, session: 'other', purpose: 'test', arrivedAt, expiresAt: LATER, ...over }));
     return path;
   };
-  return { clock, disk, files, signals, timers, memory, cpu, host, admission, readings, line, holds, joins, goes, waitsBefore };
+  return { clock, disk, files, watched, signals, timers, memory, cpu, host, admission, readings, line, holds, joins, goes, waitsBefore };
+}
+
+/** Another process on the host: the starts it lists, and the wakes it holds for the CPU. */
+function otherProcess({ clock, disk, host }: SharedHost) {
+  const ceiling = new CpuCeiling(LOCK, 95, { cpu: host, files: disk, clock, sleep: clock.sleep });
+  const admit = new AdmitFile(ADMIT, { files: disk, clock, pid: OTHER_PID, alive: () => true });
+  const wakes = new HeldWakes(LOCK, { files: disk, clock, ceiling, admit, newId: () => 'h1' });
+  /** It starts a heavy step of `workers` processes. */
+  const starts = (workers: number): Promise<void> => ceiling.note(heavyStart(workers));
+  /** It holds a wake of `session` on the full host; whether that wake is released. */
+  const holdsWake = async (session: string, urgency: number): Promise<() => Promise<boolean>> => {
+    const wake = { team: 'app', session };
+    assert.equal(await wakes.start(wake, urgency), 'held');
+    return async () => (await disk.read(wakes.releaseFileOf(wake))) !== undefined;
+  };
+  return { starts, holdsWake };
+}
+
+/** The host is `pct` busy from now on, and every sample of before is too old to count. */
+async function settles({ host, timers }: SharedHost, pct: number): Promise<void> {
+  host.busy(pct);
+  await timers.advance(MAX_WINDOW_MS + 1);
 }
 
 type World = ReturnType<typeof world>;
@@ -603,6 +647,159 @@ describe('LineStep: the gates on the host (T8438)', () => {
     readings.began('a');
     await timers.advance(READING_EVERY_MS + READING_MS);
     takenBy(second);
+  });
+});
+
+describe('LineStep: under the CPU ceiling (T8438)', () => {
+  /** A start shows in the first reading ten seconds after a sample that was taken after it. */
+  const SHOWN_MS = 30_000;
+
+  /** One process took its turn, and the signals tell the other: a ticket left, a share or the lock came, the admit file went. */
+  const turnIsTold = async ({ signals, timers }: SharedHost): Promise<void> => {
+    signals.change(QUEUE);
+    signals.change(SHARED);
+    signals.change(dirname(ADMIT));
+    await timers.advance(HEARD_MS);
+  };
+
+  it('holds ten steps of every lane on a full host by one reading each five seconds, with no process, admission or end of a wait', async () => {
+    const { timers, memory, cpu, watched, joins } = world({ memoryGate: true, cpuGate: true, busyPct: 100 });
+    const steps: Joined[] = [];
+    for (const [ask, heavy, ids] of [[SMALL, false, ['s1', 's2', 's3', 's4']], [HEAVY, true, ['h1', 'h2', 'h3']], [LIGHT, false, ['l1', 'l2', 'l3']]] as const) {
+      for (const id of ids) {
+        steps.push(await joins(id, ask, { maxWaitMs: 4 * MINUTE_MS, over: { request: { ...asking(2), heavy } } }));
+      }
+    }
+    await timers.advance(10 * MINUTE_MS - 1);
+    assert.deepEqual(new Set(steps.map(({ ending }) => ending().kind)), new Set(['waits']));
+    assert.deepEqual([cpu.reads / 2, memory.commitReads], [120, 0]);
+    const countOf = (paths: readonly string[], path: string): number => paths.filter((one) => one === normalisePath(path)).length;
+    assert.equal(countOf(watched.written(), ADMIT), 0);
+    assert.ok(countOf(watched.opened(), CPU_SAMPLES) <= 120, 'the samples are read once a reading');
+    assert.ok(countOf(watched.written(), CPU_SAMPLES) <= 60, 'and written each ten seconds at most');
+    assert.equal(countOf(watched.opened(), CPU_STARTS), countOf(watched.opened(), TURNS), 'the starts are read once a look, as the turns are');
+    assert.deepEqual(watched.touched().filter((path) => path.startsWith(normalisePath(HELD_WAKES))), [], 'no wake could go, so none is looked for');
+  });
+
+  it('lets one heavy step of two processes in, and the other once a reading shows the first', async () => {
+    const one = world({ busyPct: 0 });
+    const two = world({ beside: one });
+    const over = { request: { ...asking(2), heavy: true } };
+    const steps = [await one.joins('a', HEAVY, { over }), await two.joins('b', HEAVY, { over })];
+    await one.timers.advance(READING_MS);
+    await turnIsTold(one);
+    const held = steps.filter(({ ending }) => ending().kind === 'waits');
+    const [late] = held;
+    assert.ok(late !== undefined && held.length === 1, 'one went, one waits');
+    await one.timers.advance(SHARE_START_MS + READING_EVERY_MS + READING_MS);
+    assert.deepEqual([late.ending().kind, late.causes().at(-1)], ['waits', 'full']);
+    await one.timers.advance(SHOWN_MS);
+    takenBy(late);
+  });
+
+  it('reads the commit charge again only once a reading shows the start that took its room meanwhile', async () => {
+    const at = world({ memoryGate: true, busyPct: 0 });
+    const { timers, memory, joins } = at;
+    const other = otherProcess(at);
+    memory.beforeCommit = async () => {
+      memory.beforeCommit = () => Promise.resolve();
+      await other.starts(7);
+    };
+    const step = await joins('a', SMALL);
+    await timers.advance(READING_MS);
+    assert.deepEqual([step.ending().kind, step.causes(), memory.commitReads], ['waits', ['full'], 1]);
+    await timers.advance(2 * READING_EVERY_MS);
+    assert.deepEqual([step.ending().kind, step.causes(), memory.commitReads], ['waits', ['full'], 1]);
+    await timers.advance(SHOWN_MS);
+    takenBy(step);
+    assert.equal(memory.commitReads, 2);
+  });
+
+  it('starts a light step beside a held host, behind light steps alone', async () => {
+    const { disk, timers, joins, goes, waitsBefore } = world({ busyPct: 0 });
+    await disk.write(LOCK, stored(lock('merge')));
+    await waitsBefore('small', { request: asking(0) });
+    await waitsBefore('heavy', { request: { ...asking(0), heavy: true } });
+    const first = await waitsBefore('light', { light: true, request: asking(2) });
+    const step = await joins('a', LIGHT, { over: { request: asking(2) } });
+    await timers.advance(READING_MS);
+    const [told] = step.told;
+    assert.ok(told?.kind === 'queued' && step.told.length === 1);
+    assert.equal(told.first.id, 'light');
+    await goes(first);
+    await timers.advance(HEARD_MS + READING_MS);
+    assert.equal(takenBy(step).away, true);
+    assert.equal(parseLock((await disk.read(LOCK)) ?? '')?.id, 'merge');
+    assert.notEqual(await disk.read(awayPath('a')), undefined);
+  });
+
+  it('leaves no away record of a light step withdrawn as it starts', async () => {
+    const { disk, timers, holds, joins } = world({ busyPct: 0 });
+    const step = await joins('a', LIGHT);
+    holds.onHold = async () => void (await disk.remove(step.path));
+    await timers.advance(READING_MS);
+    assert.deepEqual(step.ending(), { kind: 'ended' });
+    assert.deepEqual(step.step.outcome(), { kind: 'withdrawn' });
+    assert.deepEqual([holds.dropped, await disk.read(awayPath('a'))], [['a'], undefined]);
+  });
+
+  it('releases a more urgent held wake first, and waits when that took the room; a less urgent one stays held', async () => {
+    for (const [urgency, released, end] of [[0, true, 'waits'], [3, false, 'ended']] as const) {
+      const at = world({ busyPct: 100 });
+      const isReleased = await otherProcess(at).holdsWake('alpha', urgency);
+      await settles(at, 80);
+      const step = await at.joins('a', SMALL, { over: { request: asking(2) } });
+      await at.timers.advance(READING_MS);
+      assert.deepEqual([await isReleased(), step.ending().kind, step.causes()], [released, end, released ? ['full'] : []]);
+    }
+  });
+
+  it('releases a more urgent held wake while the step itself waits for a start to show', async () => {
+    const at = world({ busyPct: 100 });
+    const other = otherProcess(at);
+    const isReleased = await other.holdsWake('alpha', 0);
+    await settles(at, 0);
+    await other.starts(1);
+    const step = await at.joins('a', HEAVY, { over: { request: { ...asking(2), heavy: true } } });
+    await at.timers.advance(READING_MS);
+    assert.deepEqual([await isReleased(), step.ending().kind, step.causes()], [true, 'waits', ['full']]);
+    assert.equal(await at.disk.read(ADMIT), undefined, 'the admit file is free again');
+  });
+
+  it('renews the lock of a step that waits for the CPU once the steps beside it ended, and runs it when there is room', async () => {
+    const { clock, disk, timers, host, holds, goes, joins } = world({ busyPct: 100 });
+    await disk.write(sharePath('s1'), stored(share('s1')));
+    const step = await joins('a', WHOLE);
+    await timers.advance(READING_MS);
+    await goes(sharePath('s1'));
+    for (let passedMs = 0; passedMs < 3 * TTL_MS; passedMs += MINUTE_MS) {
+      await timers.advance(MINUTE_MS);
+      const held = parseLock((await disk.read(LOCK)) ?? '');
+      assert.ok(held?.id === 'a' && Date.parse(held.expiresAt) > clock.now(), 'its lock is live');
+    }
+    assert.deepEqual([step.ending().kind, step.causes()], ['waits', ['draining', 'full']]);
+    assert.ok(holds.renewed.length >= 3);
+    host.busy(0);
+    await timers.advance(MINUTE_MS);
+    assert.ok(Date.parse(takenBy(step).lock.expiresAt) > clock.now() + TTL_MS - MINUTE_MS);
+    assert.deepEqual(holds.dropped, []);
+  });
+
+  it('never lets two steps of a serial line pass on one room', async () => {
+    const one = world({ rules: SERIAL, busyPct: 80 });
+    const two = world({ rules: SERIAL, beside: one });
+    const listing = one.files.hold('write', CPU_STARTS);
+    const first = await one.joins('a', HEAVY);
+    await one.timers.advance(READING_MS);
+    await listing.reached;
+    const second = await two.joins('b', LIGHT);
+    await one.timers.advance(READING_MS);
+    assert.deepEqual([second.ending().kind, second.causes().at(-1)], ['waits', 'admitting'], 'the first has its room, not listed yet');
+    listing.resume();
+    await one.timers.advance(0);
+    await turnIsTold(one);
+    takenBy(first);
+    assert.deepEqual([second.ending().kind, second.causes().at(-1)], ['waits', 'full']);
   });
 });
 

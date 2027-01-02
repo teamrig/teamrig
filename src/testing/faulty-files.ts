@@ -8,8 +8,14 @@ export function systemError(code: string, message: string = `${code}: simulated`
   return Object.assign(new Error(message), { code });
 }
 
+/** A call that waits: whom to tell that it came, and what it waits for. */
+interface HeldCall {
+  readonly reached: () => void;
+  readonly resumed: Promise<void>;
+}
+
 /**
- * `Files` over another `Files` that fails or stalls chosen operations on chosen paths, for the error paths a
+ * `Files` over another `Files` that fails, holds or stalls chosen operations on chosen paths, for the error paths a
  * disk produces (a permission refused, a folder where a file should be, a read that outlives a hook's timeout).
  * Every other call passes through.
  */
@@ -17,6 +23,7 @@ export class FaultyFiles implements Files {
   private readonly inner: Files;
   private readonly faults = new Map<string, Error>();
   private readonly stalls = new Map<string, () => void>();
+  private readonly holds = new Map<string, HeldCall>();
 
   constructor(inner: Files) {
     this.inner = inner;
@@ -39,6 +46,18 @@ export class FaultyFiles implements Files {
     return new Promise((reached) => {
       this.stalls.set(keyOf(operation, path), reached);
     });
+  }
+
+  /** The next `operation` on `path` waits until `resume` is called, for a spec of what another process does meanwhile. */
+  hold(operation: FileOperation, path: string): { readonly reached: Promise<void>; readonly resume: () => void } {
+    let resume = (): void => undefined;
+    const resumed = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const reached = new Promise<void>((resolve) => {
+      this.holds.set(keyOf(operation, path), { reached: resolve, resumed });
+    });
+    return { reached, resume };
   }
 
   async read(path: string): Promise<string | undefined> {
@@ -131,6 +150,12 @@ export class FaultyFiles implements Files {
     if (reached !== undefined) {
       reached();
       await new Promise<never>(() => undefined);
+    }
+    const held = this.holds.get(key);
+    if (held !== undefined) {
+      this.holds.delete(key);
+      held.reached();
+      await held.resumed;
     }
   }
 }
