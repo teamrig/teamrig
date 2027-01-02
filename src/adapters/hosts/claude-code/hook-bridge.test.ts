@@ -460,7 +460,7 @@ describe("the permission mode in Claude Code's hook input", () => {
   });
 
   it('keeps a word no recording holds as unmapped, until one shows the hook input carries it', () => {
-    for (const word of ['auto', 'manual', 'Default', 'defaultish']) {
+    for (const word of ['manual', 'bypass', 'Default', 'defaultish']) {
       assert.deepEqual(parse({ hook_event_name: 'PreToolUse', permission_mode: word })?.permission, { mode: 'unmapped', hostWord: word }, word);
     }
   });

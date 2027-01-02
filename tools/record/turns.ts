@@ -49,13 +49,20 @@ function allowedTools(platform: NodeJS.Platform): string {
 export const SEALED_ENV: Readonly<Record<string, string>> = { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' };
 
 /**
- * The recorded session's turns, in order: a new session that calls each tool, the session resumed for one more
- * prompt, then a manual compaction. Each is sealed: `--setting-sources project` in an empty folder loads no user or
- * project hook, so only the recorder plugin's hooks run, and `--strict-mcp-config` with no MCP config loads none of
- * the account's connectors, whose tool names a transcript would list.
+ * The arguments that seal a turn: `--setting-sources project` in an empty folder loads no user or project hook, so
+ * only the recorder plugin's hooks run, and `--strict-mcp-config` with no MCP config loads none of the account's
+ * connectors, whose tool names a transcript would list.
+ */
+export function sealedArgs(pluginDir: string, model: string): string[] {
+  return ['--plugin-dir', pluginDir, '--setting-sources', 'project', '--strict-mcp-config', '--model', model];
+}
+
+/**
+ * The recorded session's turns, in order, each sealed: a new session that calls each tool, the session resumed for one
+ * more prompt, then a manual compaction.
  */
 export function turnsOf(input: TurnInput): Turn[] {
-  const sealed = ['--plugin-dir', input.pluginDir, '--setting-sources', 'project', '--strict-mcp-config', '--model', input.model];
+  const sealed = sealedArgs(input.pluginDir, input.model);
   const steps = toolSteps(input.platform).map((step, index) => `${index + 1}. ${step}.`);
   const prompt = `Do these steps in order, one tool call per step; skip none and add none.\n${steps.join('\n')}\nThen reply with the word done.`;
   return [

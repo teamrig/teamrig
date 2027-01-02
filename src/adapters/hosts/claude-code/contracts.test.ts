@@ -21,9 +21,10 @@ import {
   type WorldInstall,
   type WorldIdentity,
 } from '../../../conformance/index.ts';
-import { isStringArray, recordField, stringField, type JsonRecord, type RateWindow } from '../../../plugin-api/index.ts';
+import { isStringArray, recordField, stringField, type JsonRecord, type PermissionMode, type RateWindow } from '../../../plugin-api/index.ts';
 import { describeContracts } from '../../../testing/contracts.ts';
 import { FolderNames } from '../../../testing/folder-names.ts';
+import { loadModeRecordings } from '../../../testing/recorded-modes.ts';
 import { inputsOf, loadRecording } from '../../../testing/recorded.ts';
 import { promptLine, resultsLine } from '../../../testing/transcript-lines.ts';
 import { declaration } from './declaration.ts';
@@ -145,11 +146,32 @@ const launcherWorld: LauncherWorld = {
   places: { tab: { startedAs: 'cli' }, background: { startedAs: 'cli', sessionKind: 'bg' }, elsewhere: { startedAs: 'sdk-ts' } },
 };
 
-const recording = loadRecording('claude-code', new FolderNames({ cwd: '/work/app', temp: '/tmp', home: '/u' }));
+const folders = new FolderNames({ cwd: '/work/app', temp: '/tmp', home: '/u' });
+const recording = loadRecording('claude-code', folders);
+const modeRecordings = loadModeRecordings('claude-code', folders);
 
-/** Every recorded input that carries a permission mode: the session was recorded in Claude Code's default mode. */
+/** teamrig's name for the mode each `--permission-mode` word launches a session in. */
+const LAUNCHED: Readonly<Record<string, PermissionMode>> = {
+  manual: 'ask',
+  acceptEdits: 'accept-edits',
+  plan: 'plan',
+  auto: 'auto',
+  dontAsk: 'no-prompts',
+  bypassPermissions: 'bypass',
+};
+
+/** One recorded input per launch word; a word on one side alone reads as unmapped or as an empty input, which the contract fails. */
+const launchedInputs = [...new Set([...Object.keys(LAUNCHED), ...Object.keys(modeRecordings.inputs)])].map((word) => ({
+  input: JSON.stringify(modeRecordings.inputs[word] ?? {}),
+  mode: LAUNCHED[word] ?? 'unmapped',
+}));
+
+/** Every recorded input that carries a permission mode: the session in Claude Code's default mode, then one per mode. */
 const permissionModeWorld: PermissionModeWorld = {
-  recorded: recording.inputs.filter(({ input }) => stringField(input, 'permission_mode') !== undefined).map(({ input }) => ({ input: JSON.stringify(input), mode: 'ask' })),
+  recorded: [
+    ...recording.inputs.filter(({ input }) => stringField(input, 'permission_mode') !== undefined).map(({ input }) => ({ input: JSON.stringify(input), mode: 'ask' as const })),
+    ...launchedInputs,
+  ],
   withWord: (word) => JSON.stringify({ ...inputsOf(recording, 'PreToolUse')[0]?.input, permission_mode: word }),
   withoutMode: () => JSON.stringify(inputsOf(recording, 'SessionStart')[0]?.input),
 };

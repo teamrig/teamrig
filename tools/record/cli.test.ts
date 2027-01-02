@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isRecord, recordField, stringField, type JsonRecord } from '../lib/guards.ts';
 import { TempRepo, type CliRun } from '../lib/temp-repo.ts';
@@ -99,40 +98,37 @@ describe('record cli', () => {
   let repo: TempRepo;
   let fake: string;
   let projects: string;
-  /** The throwaway folders a `--keep` run left, removed after the test. */
-  let kept: string[];
   beforeEach(() => {
     repo = new TempRepo('record-cli');
     repo.write('plugins/teamrig/hooks/hooks.json', MANIFEST);
     fake = join(repo.outside, 'fake-claude.mjs');
     repo.write('../outside/fake-claude.mjs', FAKE_CLAUDE);
     projects = join(repo.outside, 'projects');
-    kept = [];
   });
   afterEach(() => {
-    for (const base of kept) {
-      rmSync(base, { recursive: true, force: true });
-    }
     repo.remove();
   });
 
+  /** The temp folder is the test's own, so no test sees the throwaway folder of a recorder that runs beside it. */
+  function ownTemp(): Readonly<Record<string, string>> {
+    return { TEMP: repo.outside, TMP: repo.outside, TMPDIR: repo.outside };
+  }
+
   function record(args: readonly string[] = [], mode = ''): CliRun {
-    return repo.run(CLI, ['--claude', process.execPath, '--claude-arg', fake, ...args], { [PROJECTS_ENV]: projects, [MODE_ENV]: mode });
+    return repo.run(CLI, ['--claude', process.execPath, '--claude-arg', fake, ...args], { ...ownTemp(), [PROJECTS_ENV]: projects, [MODE_ENV]: mode });
   }
 
   /** The folders the recorder made in the temp folder and has not removed. */
   function recorderFolders(): string[] {
-    const temp = realpathSync.native(tmpdir());
-    return readdirSync(temp)
-      .filter((name) => name.startsWith('teamrig-record-') && existsSync(join(temp, name, 'out.jsonl')))
-      .map((name) => join(temp, name));
+    return readdirSync(repo.outside)
+      .filter((name) => name.startsWith('teamrig-record-') && existsSync(join(repo.outside, name, 'out.jsonl')))
+      .map((name) => join(repo.outside, name));
   }
 
   it('records the three sealed turns into a scrubbed fixture, replaces an older one and removes what it made', () => {
     repo.write('fixtures/hooks/Old.json', '[]\n');
     repo.write('fixtures/transcripts/helper-9.jsonl', '{}\n');
     repo.write('fixtures/expected/pins.json', '{}\n');
-    const before = recorderFolders();
     const result = record(['--out', 'fixtures', '--model', 'sonnet']);
     assert.deepEqual(result, { status: 0, stdout: `record: 6 hook input(s) of ${VERSION_LINE} written to ${join(repo.dir, 'fixtures')}\n`, stderr: '' });
     const out = join(repo.dir, 'fixtures');
@@ -140,7 +136,7 @@ describe('record cli', () => {
     assert.deepEqual(readdirSync(join(out, 'transcripts')).sort(), ['helper-1.jsonl', 'session.jsonl']);
     assert.ok(repo.has('fixtures/expected/pins.json'));
 
-    const project = `{{temp}}/${basename(dirname(repo.outside))}/outside/projects/{{cwd-slug}}`;
+    const project = '{{temp}}/projects/{{cwd-slug}}';
     const common = { session_id: SCRUBBED_ID, transcript_path: `${project}/${SCRUBBED_ID}.jsonl`, cwd: '{{cwd}}' };
     assert.deepEqual(jsonOf(join(out, 'hooks', 'SessionStart.json')), [
       { ...common, hook_event_name: 'SessionStart', source: 'startup', model: 'sonnet' },
@@ -177,7 +173,7 @@ describe('record cli', () => {
       unwritten: [helperPath('a2')],
     });
 
-    assert.deepEqual(recorderFolders(), before);
+    assert.deepEqual(recorderFolders(), []);
     assert.deepEqual(readdirSync(projects), []);
   });
 
@@ -194,7 +190,6 @@ describe('record cli', () => {
     assert.equal(result.status, 0, result.stderr);
     const base = /^record: kept (.+)$/m.exec(result.stdout)?.[1] ?? '';
     assert.ok(recorderFolders().includes(base), result.stdout);
-    kept.push(base);
     assert.deepEqual(readdirSync(base).sort(), ['cwd', 'out.jsonl', 'plugin']);
     assert.deepEqual(readdirSync(join(base, 'plugin')).sort(), ['.claude-plugin', 'hooks', 'record.cjs']);
     assert.equal(readFileSync(join(base, 'out.jsonl'), 'utf8').trimEnd().split('\n').length, 6);
@@ -204,16 +199,15 @@ describe('record cli', () => {
   });
 
   it('exits 2 with the turn that failed and what it printed, writes no fixture and removes what it made', () => {
-    const before = recorderFolders();
     const result = record(['--out', 'fixtures'], 'fail');
     assert.deepEqual(result, { status: 2, stdout: '', stderr: `record: the resume turn: ${process.execPath} ended with exit 3: the model is overloaded\n` });
     assert.equal(repo.has('fixtures'), false);
-    assert.deepEqual(recorderFolders(), before);
+    assert.deepEqual(recorderFolders(), []);
   });
 
   it('exits 2 when the program that runs Claude Code cannot start', () => {
     const missing = join(repo.outside, 'no-claude');
-    const result = repo.run(CLI, ['--claude', missing]);
+    const result = repo.run(CLI, ['--claude', missing], ownTemp());
     assert.equal(result.status, 2, result.stdout);
     assert.match(result.stderr, /^record: version: .+no-claude did not run: .*ENOENT/);
   });
