@@ -7,18 +7,8 @@ import { FREE_READS, hostFloorMb, MemoryGate, READ_GAP_MS, shortText, smallReser
 
 const CONFIG: MemoryGateConfig = { floorMb: 4096, heavyReserveMb: 4096, commitMaxPct: 92 };
 
-/** Host memory that counts its commit-charge reads. */
-class CountingMemory extends FakeHostMemory {
-  commitReads = 0;
-
-  override async commit(): Promise<CommitCharge | undefined> {
-    this.commitReads += 1;
-    return super.commit();
-  }
-}
-
 /** A gate over `memory`, its reads spaced by a fake clock's sleeps, with `loading` the tabs still loading (none by default). */
-function gateOf(memory: CountingMemory, config: MemoryGateConfig = CONFIG, loading: readonly LoadingTab[] = []): { gate: MemoryGate; clock: FakeClock } {
+function gateOf(memory: FakeHostMemory, config: MemoryGateConfig = CONFIG, loading: readonly LoadingTab[] = []): { gate: MemoryGate; clock: FakeClock } {
   const clock = new FakeClock();
   return { gate: new MemoryGate(memory, clock.sleep, config, async () => loading), clock };
 }
@@ -31,7 +21,7 @@ const TWO_TABS: readonly LoadingTab[] = [
 
 describe('MemoryGate.look', () => {
   it('finds room once three reads a second apart clear the floor and the reserve, then reads the commit charge once', async () => {
-    const memory = new CountingMemory().readsFree(9000, 8500, 8800);
+    const memory = new FakeHostMemory().readsFree(9000, 8500, 8800);
     const { gate, clock } = gateOf(memory);
     assert.deepEqual(await gate.look(4096, 0), { kind: 'room', freeMb: 8500 });
     assert.equal(FREE_READS, 3);
@@ -40,7 +30,7 @@ describe('MemoryGate.look', () => {
   });
 
   it('is short at once on a first read under the need, with no wait and no commit read', async () => {
-    const memory = new CountingMemory().readsFree(6000);
+    const memory = new FakeHostMemory().readsFree(6000);
     const { gate, clock } = gateOf(memory);
     assert.deepEqual(await gate.look(2048, 0), { kind: 'memory', freeMb: 6000, heldMb: 0, needMb: 6144, floorMb: 4096, reserveMb: 2048 });
     assert.deepEqual(clock.sleeps, []);
@@ -48,7 +38,7 @@ describe('MemoryGate.look', () => {
   });
 
   it('counts the least of its reads: a later read under the need makes it short', async () => {
-    const memory = new CountingMemory().readsFree(9000, 7000, 9000);
+    const memory = new FakeHostMemory().readsFree(9000, 7000, 9000);
     const { gate, clock } = gateOf(memory);
     assert.deepEqual(await gate.look(4096, 0), { kind: 'memory', freeMb: 7000, heldMb: 0, needMb: 8192, floorMb: 4096, reserveMb: 4096 });
     assert.deepEqual(clock.sleeps, [READ_GAP_MS]);
@@ -56,7 +46,7 @@ describe('MemoryGate.look', () => {
   });
 
   it('counts the MB held for the small steps sharing the host as taken', async () => {
-    const memory = new CountingMemory();
+    const memory = new FakeHostMemory();
     memory.free = 9000;
     const { gate } = gateOf(memory);
     assert.equal((await gate.look(2048, 2048)).kind, 'room', '9000 - 2048 held leaves 6952 of the 6144 needed');
@@ -64,7 +54,7 @@ describe('MemoryGate.look', () => {
   });
 
   it('keeps free an eighth of a small host, so an 8 GB host runs a small step (T5676)', async () => {
-    const memory = new CountingMemory();
+    const memory = new FakeHostMemory();
     memory.total = 7168;
     memory.free = 3038;
     const { gate } = gateOf(memory);
@@ -74,7 +64,7 @@ describe('MemoryGate.look', () => {
   });
 
   it('keeps the config floor on a host of 32 GB or more: a 65536 MB host still needs 6144 MB for a 2048 MB step', async () => {
-    const memory = new CountingMemory();
+    const memory = new FakeHostMemory();
     memory.total = 65_536;
     memory.free = 6000;
     const { gate } = gateOf(memory);
@@ -82,7 +72,7 @@ describe('MemoryGate.look', () => {
   });
 
   it('needs at most half the host RAM, so a small host still runs a step', async () => {
-    const memory = new CountingMemory();
+    const memory = new FakeHostMemory();
     memory.total = 12000;
     memory.free = 6500;
     const { gate } = gateOf(memory);
@@ -92,7 +82,7 @@ describe('MemoryGate.look', () => {
   });
 
   it('is short on a commit charge the reserve would push past its percent of the limit, and passes one at it exactly', async () => {
-    const memory = new CountingMemory().lists([], { usedMb: 27392, limitMb: 32000 });
+    const memory = new FakeHostMemory().lists([], { usedMb: 27392, limitMb: 32000 });
     memory.free = 16000;
     const { gate } = gateOf(memory);
     assert.deepEqual(await gate.look(2049, 0), { kind: 'commit', usedMb: 27392, limitMb: 32000, maxPct: 92, reserveMb: 2049 });
@@ -100,7 +90,7 @@ describe('MemoryGate.look', () => {
   });
 
   it('judges the commit charge against the limit the page files can grow to, and waits at that grown limit (T5622)', async () => {
-    const memory = new CountingMemory().lists([], { usedMb: 101_908, limitMb: 114_053, reachMb: 130_437 });
+    const memory = new FakeHostMemory().lists([], { usedMb: 101_908, limitMb: 114_053, reachMb: 130_437 });
     memory.free = 30_000;
     const { gate } = gateOf(memory);
     assert.deepEqual(await gate.look(7000, 0), { kind: 'room', freeMb: 30_000 }, '108908 MB passes 92% of the limit now but not of 130437 MB');
@@ -109,7 +99,7 @@ describe('MemoryGate.look', () => {
   });
 
   it('checks free memory only on a host that gives no commit charge', async () => {
-    const memory = new CountingMemory();
+    const memory = new FakeHostMemory();
     memory.free = 16000;
     const { gate } = gateOf(memory);
     assert.deepEqual(await gate.look(4096, 0), { kind: 'room', freeMb: 16000 });
@@ -117,7 +107,7 @@ describe('MemoryGate.look', () => {
   });
 
   it('counts the free memory the tabs still loading will take as held, beside the small steps (T2199)', async () => {
-    const memory = new CountingMemory();
+    const memory = new FakeHostMemory();
     memory.free = 10_000;
     assert.equal((await gateOf(memory).gate.look(2048, 2000)).kind, 'room', 'with no tab loading 10000 - 2000 held leaves 8000 of the 6144 needed');
     const { gate } = gateOf(memory, CONFIG, TWO_TABS);
@@ -134,7 +124,7 @@ describe('MemoryGate.look', () => {
   });
 
   it('counts the commit charge the tabs still loading will add, the step\'s reserve on top (T2199)', async () => {
-    const memory = new CountingMemory().lists([], { usedMb: 22_000, limitMb: 32_000 });
+    const memory = new FakeHostMemory().lists([], { usedMb: 22_000, limitMb: 32_000 });
     memory.free = 16_000;
     assert.equal((await gateOf(memory).gate.look(4096, 0)).kind, 'room', 'with no tab loading 22000 + 4096 MB is under 92% of 32000 MB (29440)');
     const { gate } = gateOf(memory, CONFIG, TWO_TABS);
@@ -246,7 +236,7 @@ describe('shortText', () => {
 
 describe('MemoryGate.judgeFree and judgeCommit (T8438)', () => {
   it('judge numbers read before, with no read of free memory, of the commit charge or of the tabs', () => {
-    const memory = new CountingMemory().readsFree(1);
+    const memory = new FakeHostMemory().readsFree(1);
     const clock = new FakeClock();
     const gate = new MemoryGate(memory, clock.sleep, CONFIG, async () => assert.fail('the caller reads the tabs'));
     assert.equal(gate.judgeFree(6144, 2048, 0, []), undefined, '4096 kept free and 2048 for the step fit exactly');
@@ -260,7 +250,7 @@ describe('MemoryGate.judgeFree and judgeCommit (T8438)', () => {
   });
 
   it('count the tabs they are given, which the gate reads for its caller (T2199)', async () => {
-    const { gate } = gateOf(new CountingMemory(), CONFIG, TWO_TABS);
+    const { gate } = gateOf(new FakeHostMemory(), CONFIG, TWO_TABS);
     const charge: CommitCharge = { usedMb: 24_000, limitMb: 32_000 };
     assert.deepEqual([gate.judgeFree(8000, 2048, 0, []), gate.judgeCommit(charge, 2048, [])], [undefined, undefined]);
     const tabs = await gate.loading();

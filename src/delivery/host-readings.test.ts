@@ -12,19 +12,9 @@ const START = Date.parse('2030-01-08T10:00:00Z');
 const WINDOW_MS = 2 * READ_GAP_MS;
 const CHARGE: CommitCharge = { usedMb: 30_000, limitMb: 32_000 };
 
-/** Host memory that counts its commit-charge reads. */
-class CountingMemory extends FakeHostMemory {
-  commitReads = 0;
-
-  override async commit(): Promise<CommitCharge | undefined> {
-    this.commitReads += 1;
-    return super.commit();
-  }
-}
-
 function world() {
   const clock = new FakeClock(START);
-  const memory = new CountingMemory().lists([], CHARGE);
+  const memory = new FakeHostMemory().lists([], CHARGE);
   const cpu = new FakeHostCpu(40);
   return { clock, memory, cpu, readings: new HostReadings({ memory, cpu, clock, sleep: clock.sleep }) };
 }
@@ -203,6 +193,20 @@ describe('HostReadings: the commit charge (T8438)', () => {
     assert.equal(readings.holdingCharge, undefined);
   });
 
+  it('tells until when it holds steps back, and nothing once it holds none', async () => {
+    const { clock, readings } = world();
+    assert.equal(readings.chargeHoldsUntil, undefined, 'before the first read');
+    await readings.readCharge();
+    clock.advance(CHARGE_HOLDS_MS - 1);
+    assert.equal(readings.chargeHoldsUntil, START + CHARGE_HOLDS_MS);
+    clock.advance(1);
+    assert.equal(readings.chargeHoldsUntil, undefined, 'once it ran out');
+    await readings.readCharge();
+    clock.advance(1);
+    readings.ended('any');
+    assert.equal(readings.chargeHoldsUntil, undefined, 'once a step ended');
+  });
+
   it('is read anew each time it is asked for', async () => {
     const { memory, readings } = world();
     await readings.readCharge();
@@ -215,5 +219,6 @@ describe('HostReadings: the commit charge (T8438)', () => {
     memory.lists([]);
     assert.equal(await readings.readCharge(), undefined);
     assert.equal(readings.holdingCharge, undefined);
+    assert.equal(readings.chargeHoldsUntil, undefined);
   });
 });

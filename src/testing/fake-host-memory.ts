@@ -36,6 +36,8 @@ export class FakeHostMemory implements HostMemory {
   readonly watches: FakeWatch[] = [];
   /** How many times the holders were asked for. */
   holderLooks = 0;
+  /** How many times the commit charge was read. */
+  commitReads = 0;
   /** How many times the processes were listed. */
   processLists = 0;
   private readonly nextFree: number[] = [];
@@ -78,6 +80,7 @@ export class FakeHostMemory implements HostMemory {
   }
 
   async commit(): Promise<CommitCharge | undefined> {
+    this.commitReads += 1;
     return this.charge;
   }
 

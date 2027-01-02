@@ -115,6 +115,11 @@ export class HostReadings {
     return charge !== undefined && this.endedAt <= charge.readAt && this.isWithin(charge.readAt, CHARGE_HOLDS_MS) ? charge.value : undefined;
   }
 
+  /** When {@link holdingCharge} stops holding a step back though no step ends before; undefined when it holds none back. */
+  get chargeHoldsUntil(): number | undefined {
+    return this.holdingCharge === undefined || this.charge === undefined ? undefined : this.charge.readAt + CHARGE_HOLDS_MS;
+  }
+
   /** Reads the commit charge, for one step that has room in all else; undefined on a host that gives none. */
   async readCharge(): Promise<CommitCharge | undefined> {
     const readAt = this.ports.clock.now();
