@@ -1,15 +1,17 @@
 import { parseIssueTarget, targetText, type IssueTarget, type PullStand } from '../../issues/host.ts';
 import { printable } from '../../core/printable.ts';
+import { MS_PER_MINUTE } from '../../core/time.ts';
 import { holderOf } from '../../issues/status-push.ts';
 import { ownerApprovalVerdict, type CarryRule } from '../../merge/owner-approval.ts';
 import { pullCarry } from '../../merge/pull-carry.ts';
 import { pullPathsOf } from '../../merge/pull-paths.ts';
+import { followQueue, type QueueEnd } from '../../merge/queue-follow.ts';
 import { answerNamesFullHead, approvedTaskOf, isFullCommitSha } from '../../register/approval.ts';
 import type { Task } from '../../register/fold.ts';
 import { pullConflicts } from '../../sync/pull-conflicts.ts';
 import { githubWatcher } from '../../sync/watcher.ts';
 import { answererClearance, clearanceText, sensitivePathsOf } from '../approval-clearance.ts';
-import { onePositional, requiredFlag } from '../args.ts';
+import { onePositional, requiredFlag, UsageError } from '../args.ts';
 import { repoGlobsOf } from '../host.ts';
 import { ownerProofReader, teamProofState } from '../owner-proof-act.ts';
 import type { Hosts } from '../issue-hosts.ts';
@@ -20,6 +22,12 @@ import { checkedRepo, hostsAfter, type CheckedRepo } from './team-repo.ts';
 
 /** A commit id as the report prints it. */
 const SHORT_SHA = 7;
+
+/** How long `pr merge` follows a queued pull request unless `--wait` says otherwise: long enough for a drop at entry, short enough for a session's shell. */
+const DEFAULT_WAIT_MINUTES = 1;
+
+/** The longest `--wait`: past two hours a queue is stuck, and following it longer tells no more. */
+const MAX_WAIT_MINUTES = 120;
 
 /**
  * `pr conflicts <owner/name#n> [--base <branch>]` (T2693): in a clone of the pull request's repository, fetches the
@@ -101,18 +109,21 @@ export async function prApprove(args: ParsedArgs, runtime: CliRuntime): Promise<
 }
 
 /**
- * `pr merge <owner/name#n> --head <sha> [--check]` (T4817): lands one pull request of the team's repositories, through
+ * `pr merge <owner/name#n> --head <sha> [--wait <minutes>] [--check]` (T4817): lands one pull request of the team's repositories, through
  * its repository's merge queue when it has one, else merged by rebase, both pinned to the head read, so GitHub
  * refuses it if the head moved. The same gates as `pr approve` (an approved head carries to the same work rebased,
  * T5117; the owner's signed approval holds, T7421), plus no conflicts, not queued already and the live head's checks all passed: an admin token may bypass the
- * branch's own required checks, so this gate does not leave them to GitHub (T4958 C3). Exit 2 when refused, 1 when
- * the host failed, else 0.
+ * branch's own required checks, so this gate does not leave them to GitHub (T4958 C3). One that entered the queue is
+ * followed for `--wait` minutes (T5372), so a drop is seen here and not hours later; one queued already is followed the
+ * same way when `--wait` is given, with nothing written. Exit 2 when refused, 1 when the
+ * host failed or the pull request left the queue unmerged, else 0.
  */
 export async function prMerge(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
-  return land(args, runtime, 'merge');
+  // Read before any gate or write: a bad value must not leave a pull request queued and unfollowed.
+  return land(args, runtime, 'merge', waitMinutesOf(args));
 }
 
-async function land(args: ParsedArgs, runtime: CliRuntime, step: LandingStep): Promise<ExitCode> {
+async function land(args: ParsedArgs, runtime: CliRuntime, step: LandingStep, waitMinutes = 0): Promise<ExitCode> {
   const say = (line: string): void => runtime.out.stdout(line);
   const cleared = await clearedPull(args, runtime, step);
   if (cleared.kind === 'ended') {
@@ -132,8 +143,7 @@ async function land(args: ParsedArgs, runtime: CliRuntime, step: LandingStep): P
     say(`CARRIED ${name} at ${head}: it carries the approved ${carried.approved.slice(0, 9)}'s ${count}, patch for patch, onto a newer base`);
   }
   if (args.switches.has('check')) {
-    const would = step === 'approve' ? 'approve' : pull.mergeQueue ? 'add to the merge queue' : 'merge by rebase';
-    say(`CHECK ${name} at ${head}: every gate passes, so pr ${step} would ${would} it; nothing was written`);
+    say(`CHECK ${name} at ${head}: every gate passes, so pr ${step} would ${wouldDo(step, pull)}; nothing was written`);
     return EXIT.ok;
   }
   if (step === 'approve') {
@@ -145,13 +155,96 @@ async function land(args: ParsedArgs, runtime: CliRuntime, step: LandingStep): P
     say(`APPROVED ${name} at ${head}`);
     return EXIT.ok;
   }
+  const follow = async (): Promise<ExitCode> => {
+    const end = await followQueue({
+      queued: pull,
+      read: () => hosts.codeHost.pullStand(target),
+      clock: runtime.clock,
+      sleep: runtime.sleep,
+      waitMs: waitMinutes * MS_PER_MINUTE,
+    });
+    return sayQueueEnd(runtime, end, { name, head, waitMinutes });
+  };
+  if (pull.queued) {
+    say(`QUEUED ${name} at ${head}: it is in the merge queue already, so it is only followed`);
+    return follow();
+  }
   const landed = await hosts.codeHost.landPull(target, pull);
   if (landed.kind === 'failed') {
     runtime.out.stderr(`FAILED ${name}: ${landed.reason}`);
     return EXIT.failed;
   }
-  say(landed.kind === 'enqueued' ? `ENQUEUED ${name} at ${head}: it lands once the merge queue's checks pass` : `MERGED ${name} at ${head}`);
-  return EXIT.ok;
+  if (landed.kind !== 'enqueued') {
+    say(`MERGED ${name} at ${head}`);
+    return EXIT.ok;
+  }
+  say(`ENQUEUED ${name} at ${head}: it lands once the merge queue's checks pass`);
+  return waitMinutes === 0 ? EXIT.ok : follow();
+}
+
+/** What `step` would do to the pull request as read, for `--check`. */
+function wouldDo(step: LandingStep, pull: PullStand): string {
+  if (step === 'approve') {
+    return 'approve it';
+  }
+  if (pull.queued) {
+    return 'follow it in the merge queue';
+  }
+  return pull.mergeQueue ? 'add it to the merge queue' : 'merge it by rebase';
+}
+
+/** True when `--wait` itself asks to follow: the default wait follows only what this command queued. */
+function asksToFollow(args: ParsedArgs): boolean {
+  return args.flags.has('wait') && waitMinutesOf(args) > 0;
+}
+
+/** The minutes `--wait` gives a queued pull request to land, DEFAULT_WAIT_MINUTES unless given; 0 follows it not at all. */
+function waitMinutesOf(args: ParsedArgs): number {
+  const text = args.flags.get('wait');
+  if (text === undefined) {
+    return DEFAULT_WAIT_MINUTES;
+  }
+  const minutes = /^\d+$/.test(text) ? Number(text) : Number.NaN;
+  if (!(minutes <= MAX_WAIT_MINUTES)) {
+    throw new UsageError(`--wait is a whole number of minutes from 0 (do not follow it) to ${String(MAX_WAIT_MINUTES)}`);
+  }
+  return minutes;
+}
+
+/** The pull request a follow was about, as its lines name it. */
+interface Followed {
+  readonly name: string;
+  readonly head: string;
+  readonly waitMinutes: number;
+}
+
+/**
+ * Prints how the followed pull request ended and gives its exit: 0 once merged or still on its way, since the queue
+ * goes on without this command, 1 when it left the queue unmerged. The host's own words are escaped.
+ */
+function sayQueueEnd(runtime: CliRuntime, end: QueueEnd, followed: Followed): ExitCode {
+  const { name, head, waitMinutes } = followed;
+  switch (end.kind) {
+    case 'merged':
+      runtime.out.stdout(`MERGED ${name} at ${head}`);
+      return EXIT.ok;
+    case 'waiting': {
+      const unread = end.unread === undefined ? '' : ` (its last read failed: ${printable(end.unread)})`;
+      runtime.out.stdout(`WAITING ${name} at ${head}: not landed after ${String(waitMinutes)} min${unread}; the merge queue goes on, so check it again later`);
+      return EXIT.ok;
+    }
+    case 'dropped': {
+      const reason = end.reason === null ? 'the code host gives no reason' : printable(end.reason);
+      runtime.out.stderr(`DROPPED ${name} at ${head} from the merge queue: ${reason}; rebase the branch if it conflicts, else read the failed checks of its merge queue run, then run pr merge again`);
+      return EXIT.failed;
+    }
+    case 'moved':
+      runtime.out.stderr(`MOVED ${name}: its head is now ${end.head.slice(0, SHORT_SHA)}, not the queued ${head}; read the new head, then run pr merge again`);
+      return EXIT.failed;
+    case 'closed':
+      runtime.out.stderr(`CLOSED ${name} at ${head}: it was closed unmerged`);
+      return EXIT.failed;
+  }
 }
 
 /**
@@ -230,7 +323,7 @@ async function registerCleared(args: ParsedArgs, runtime: CliRuntime, step: Land
   if (read.kind === 'missing') {
     throw new RefusedError(`${target.repo} has no pull request #${target.number} this access can see; nothing was written`);
   }
-  const standing = standRefusal(read.pull, step);
+  const standing = standRefusal(read.pull, step, asksToFollow(args));
   if (standing !== undefined) {
     throw new RefusedError(`${name}: ${standing}; nothing was written`);
   }
@@ -323,8 +416,11 @@ function ownTask(target: IssueTarget, tasks: Iterable<Task>, caller: string): Ta
   return holder.task;
 }
 
-/** Why the pull request as read may not take `step`, or undefined when it may; its head is pullCarry's to judge. */
-function standRefusal(pull: PullStand, step: LandingStep): string | undefined {
+/**
+ * Why the pull request as read may not take `step`, or undefined when it may; its head is pullCarry's to judge. With
+ * `follow`, one in the merge queue already passes: it is only read from there on, so the queue judges the rest.
+ */
+function standRefusal(pull: PullStand, step: LandingStep, follow: boolean): string | undefined {
   if (pull.state !== 'open') {
     return `it is ${pull.state}`;
   }
@@ -334,11 +430,11 @@ function standRefusal(pull: PullStand, step: LandingStep): string | undefined {
   if (pull.base !== pull.defaultBranch) {
     return `it targets ${pull.base}, not the default branch ${pull.defaultBranch}`;
   }
+  if (step === 'merge' && pull.queued) {
+    return follow ? undefined : 'it is already in the merge queue: give --wait <minutes> to follow it there';
+  }
   if (step === 'merge' && pull.conflicts) {
     return `it conflicts with ${pull.base}: its author rebases it first`;
-  }
-  if (step === 'merge' && pull.queued) {
-    return 'it is already in the merge queue';
   }
   if (step === 'merge' && pull.checksHead !== pull.head) {
     return `the checks the code host gave are of commit ${pull.checksHead.slice(0, 9)}, not its head ${pull.head.slice(0, 9)}: a merge needs the head's own, so run it again once the host shows them`;

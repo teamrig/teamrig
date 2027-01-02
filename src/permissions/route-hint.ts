@@ -27,7 +27,7 @@ export const ROUTE_FORMS: ReadonlyMap<string, string> = new Map([
   ['exec request', `${KIT_NAME} exec request --file <request.json> [--session <id>]`],
   ['worktree remove', `${KIT_NAME} worktree remove <path> [--session <id>] [--delete-branch] [--dry-run]`],
   ['pr approve', `${KIT_NAME} pr approve <owner>/<name>#<number> --head <40-hex sha> [--session <id>] [--check]`],
-  ['pr merge', `${KIT_NAME} pr merge <owner>/<name>#<number> --head <40-hex sha> [--session <id>] [--check]`],
+  ['pr merge', `${KIT_NAME} pr merge <owner>/<name>#<number> --head <40-hex sha> [--wait <minutes>] [--session <id>] [--check]`],
 ]);
 
 /** The landing routes match only where `pr` itself checks the leader's approval of that head (route-pr.ts). */

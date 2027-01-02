@@ -1,4 +1,4 @@
-import { isRecord, type PullChecks, type PullStand, type PullState } from '../../../plugin-api/index.ts';
+import { isRecord, type PullChecks, type PullQueueRemoval, type PullStand, type PullState } from '../../../plugin-api/index.ts';
 import { rollupChecks } from './pulls.ts';
 
 /** GraphQL's PullRequestState, as `pr approve` and `pr merge` read it, in teamrig's words. */
@@ -43,13 +43,15 @@ export function pullStandIn(stdout: string): PullStandAnswer {
   if (!isRecord(pullRequest)) {
     return { kind: 'unreadable' };
   }
-  const { id, state, isDraft, headRefOid, baseRefName, mergeable, mergeQueueEntry, commits } = pullRequest;
+  const { id, state, isDraft, headRefOid, baseRefName, mergeable, mergeQueueEntry, timelineItems, commits } = pullRequest;
   const pullState = typeof state === 'string' ? STATE_OF.get(state) : undefined;
   const last = lastCommitChecks(commits);
+  const lastRemoval = lastRemovalOf(timelineItems);
   if (
     typeof id !== 'string' ||
     pullState === undefined ||
     last === undefined ||
+    lastRemoval === undefined ||
     typeof isDraft !== 'boolean' ||
     typeof headRefOid !== 'string' ||
     typeof baseRefName !== 'string' ||
@@ -72,8 +74,32 @@ export function pullStandIn(stdout: string): PullStandAnswer {
       conflicts: mergeable === 'CONFLICTING',
       checks: last.checks,
       checksHead: last.oid,
+      lastRemoval,
     },
   };
+}
+
+/**
+ * The newest removal from the merge queue, from `timelineItems(last:1)` held to that event: null when there is none,
+ * undefined off its shape. GitHub's schema lets the reason be null.
+ */
+function lastRemovalOf(timelineItems: unknown): PullQueueRemoval | null | undefined {
+  const nodes = isRecord(timelineItems) ? timelineItems['nodes'] : undefined;
+  if (!Array.isArray(nodes)) {
+    return undefined;
+  }
+  if (nodes.length === 0) {
+    return null;
+  }
+  const last: unknown = nodes.at(-1);
+  if (!isRecord(last)) {
+    return undefined;
+  }
+  const { id, reason } = last;
+  if (typeof id !== 'string' || (reason !== null && typeof reason !== 'string')) {
+    return undefined;
+  }
+  return { id, reason: reason === null ? null : reason.toLowerCase() };
 }
 
 /** The commit `commits(last:1)` names and its checks; undefined when it names none or its checks are unreadable. */

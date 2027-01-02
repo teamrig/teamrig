@@ -655,7 +655,8 @@ export interface LabelFiles {
  * `mergeQueue` says whether the repository's default branch lands through a queue, `queued` whether this pull
  * request is in it now, `conflicts` whether the host found it conflicting with its base, and `checks` its head's
  * checks taken together (`none` when the head has none). `checksHead` is the full sha of the commit the host gave
- * those checks for: a merge takes them only when that is `head` (T4977).
+ * those checks for: a merge takes them only when that is `head` (T4977). `lastRemoval` is the newest time
+ * it left the merge queue, null when it never did (T5372).
  */
 export interface PullStand {
   readonly id: string;
@@ -669,6 +670,17 @@ export interface PullStand {
   readonly conflicts: boolean;
   readonly checks: PullChecks;
   readonly checksHead: string;
+  readonly lastRemoval: PullQueueRemoval | null;
+}
+
+/**
+ * One time a pull request left the merge queue: the host's own id of it, which tells a new removal from an old one,
+ * and the host's word for why in lower case, null when it gives none. A host may name a landing as a removal too, so
+ * a removal is a drop only while the pull request is not merged.
+ */
+export interface PullQueueRemoval {
+  readonly id: string;
+  readonly reason: string | null;
 }
 
 /** One read of where a pull request stands: read, missing (none the access can see), or the read failed. */

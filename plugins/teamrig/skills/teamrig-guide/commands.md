@@ -2734,30 +2734,37 @@ APPROVED acme/web#12 at d00d5ee
 ### teamrig pr merge
 
 Lands one PR of the team's repositories with the gates of `teamrig pr approve`, also refused while it conflicts with
-its base, is in the merge queue already or any check on its head has not passed (pending, failing or none). Where
+its base, is in the merge queue already (unless `--wait` is given) or any check on its head has not passed (pending, failing or none). Where
 the repository has a merge queue it enters it (`ENQUEUED`), else it is merged by rebase (`MERGED`); both are pinned
 to the head read, so the code host refuses the landing if the head moved since. teamrig reads the checks itself, as a
-token that may bypass the branch's rules skips the code host's own. Exit 1 when the code host failed, 2 when refused,
-else 0.
+token that may bypass the branch's rules skips the code host's own. A queued one is then followed for `--wait`
+minutes, reading only: `MERGED` once it landed, `DROPPED` with the code host's reason when the queue removed it,
+`MOVED` when its head changed, `CLOSED` when it was closed unmerged, or `WAITING` when it is still on its way at the
+end (the queue goes on without the command). One in the merge queue already is followed the same way when `--wait` is
+given, after a `QUEUED` line and with nothing written. Exit 1 when the code host failed or it was dropped, moved or closed, 2
+when refused, else 0.
 
 Flags:
 
 - `--head <sha>`: the head the leader's approval names, all 40 hex digits; a head rebased onto a newer base with the
   same commits carries it, as in `teamrig pr approve`. The answerer's own clearance of a low-risk head works as in
   `teamrig pr approve`, at the live head only.
+- `--wait <minutes>`: how long to follow a queued one, a whole number from 0 (not at all) to 120; 1 by default. Give a
+  long wait only to a command your shell lets run that long.
 - `--check`: prints what it would do once every gate passes, and writes nothing.
 - `--session <id|name>`: the caller, who must own the task.
 
 Example:
 
 ```sh
-teamrig pr merge acme/web#12 --head d00d5eed1234567890abcdef1234567890abcdef
+teamrig pr merge acme/web#12 --head d00d5eed1234567890abcdef1234567890abcdef --wait 30
 ```
 
 Output:
 
 ```text
 ENQUEUED acme/web#12 at d00d5ee: it lands once the merge queue's checks pass
+DROPPED acme/web#12 at d00d5ee from the merge queue: failed_checks; rebase the branch if it conflicts, else read the failed checks of its merge queue run, then run pr merge again
 ```
 
 ### teamrig ci rerun
