@@ -4713,7 +4713,9 @@ close. A tab whose newest reopen resumed its AI CLI session and took no turn sin
 closed with that marked in the log, and its next reopen opens fresh rather than stall the same way. Once its refresh is ready (its context is in its
 handover, and the close says `teamrig open <name> starts it fresh on its handover`), the lead's close skips the urgent
 line, the work and the quiet minutes, a restart that loses nothing: the line wakes its fresh start and the work stays
-in the register; the idle pass still holds all three. It refuses any session in a turn, at a tool call (running, or waiting on a permission or an answer), waiting on a decision it put to the
+in the register; the idle pass still holds all three. The idle pass also keeps a session whose automatic restart is pending: the tab may hold
+that restart for its person longer (`refresh.holdAfterActivityMinutes`) than a session may stay quiet, and then starts it fresh itself. The
+lead's close of a ready session skips that too. It refuses any session in a turn, at a tool call (running, or waiting on a permission or an answer), waiting on a decision it put to the
 person (a `Decision needed:` line) or still running background work, one whose Claude Code runs shells the end
 would cut off, and one too big or idle to resume (`hiring.resumeMaxTokens`,
 `hiring.resumeMaxIdleDays`): retire that one with its handover instead, unless its refresh is ready, as its reopen then

@@ -10,6 +10,7 @@ import { resumeVerdict } from '../hiring/rehire.ts';
 import { bookedMeetingOf, MeetingSchedule, type ScheduledMeeting } from '../meeting/schedule.ts';
 import { workCutOffBy, type TabEnder } from '../open/end-tab.ts';
 import type { ProcessInfo } from '../open/session-processes.ts';
+import { restartMayAct } from '../refresh/restart.ts';
 import { readRunningWork } from '../refresh/running.ts';
 import { RefreshStore } from '../refresh/store.ts';
 import type { Task } from '../register/fold.ts';
@@ -89,6 +90,8 @@ export interface IdleFacts {
   readonly meetings: readonly ScheduledMeeting[];
   /** The sessions whose refresh is ready (`RefreshStore.readyHandover`): a reopen starts them fresh on their handover. */
   readonly readyHandovers: ReadonlySet<string>;
+  /** The sessions whose automatic restart may still act (`restartMayAct`) on the host session their record names. */
+  readonly pendingRestarts: ReadonlySet<string>;
   /** Each session's tasks with a run of its own queued or running in the host queue (`queuedTasksOf`): the run's end wakes it. */
   readonly queued: ReadonlyMap<string, ReadonlySet<string>>;
   /** Each session's last wake by the idle pass for work it could start (`wokenAfter` in src/cli/idle-pass-log.ts). */
@@ -151,9 +154,14 @@ export async function idleFactsOf(runtime: CliRuntime, kit: Kit, config: KitConf
   const { meetings } = await new MeetingSchedule(runtime.files, kit.paths.meetings).read();
   const refresh = new RefreshStore(runtime.files, kit.paths);
   const readyHandovers = new Set<string>();
+  const pendingRestarts = new Set<string>();
   for (const id of roster.ids) {
     if ((await refresh.readyHandover(id)) !== undefined) {
       readyHandovers.add(id);
+    }
+    const request = await refresh.restart(id);
+    if (request !== undefined && request.hostSession === found.records.get(id)?.hostSession && restartMayAct(request, now)) {
+      pendingRestarts.add(id);
     }
   }
   const runs = await liveRunsOf({ files: runtime.files, alive: (pid) => runtime.sessionProcesses.alive(pid) }, detachedDirOf(config.delivery, kit.paths), kit.paths.team);
@@ -165,7 +173,7 @@ export async function idleFactsOf(runtime: CliRuntime, kit: Kit, config: KitConf
     return reopen === undefined ? [] : [[id, reopen] as const];
   }));
   const startGate = await readStartGate(runtime, kit.paths, config, snapshot.state.tasks, now);
-  return { records: found.records, places: found.places, tasks: snapshot.state.tasks, elsewhere, asks, meetings, readyHandovers, queued, woken, reopens, startGate, now, zone: teamZone(config, runtime) };
+  return { records: found.records, places: found.places, tasks: snapshot.state.tasks, elsewhere, asks, meetings, readyHandovers, pendingRestarts, queued, woken, reopens, startGate, now, zone: teamZone(config, runtime) };
 }
 
 /** A session's transcript measured, with its last change known. */
@@ -281,7 +289,8 @@ export function startableOf(config: KitConfig, facts: Pick<IdleFacts, 'tasks' | 
  * the host's process list, an urgent line waiting to wake it (closed, it would
  * reopen at the next pass for it), as a leader a task waiting on its answer or a session it leads that runs (T3387), a
  * time wait of its own ending soon, quiet too briefly since the latest of its last own transcript entry, its tab's
- * start (its record's time) and teamrig's newest reopen of it in the session log (T6922), a
+ * start (its record's time) and teamrig's newest reopen of it in the session log (T6922), an automatic restart that
+ * may still act on it (T7728), a
  * transcript in a project folder no folder `open` could resume it in has (`resumeFolderOf`: the project, or a folder
  * it ran in, which its close records), a turn not ended (under way, at a tool call, or a decision put to the person),
  * work running in the background, work it can start within `maxPriority`, a last session too big or old to resume
@@ -291,7 +300,7 @@ export function startableOf(config: KitConfig, facts: Pick<IdleFacts, 'tasks' | 
  * (about a second each on Windows), so only a session every other check would close pays for them.
  *
  * The lead's restart of a session whose refresh is ready (`readyClosesAtOnce`) skips the urgent lines, the quiet
- * minutes and the work it can start (T6535, T6550): its fresh start takes the lines and the work.
+ * minutes, its pending restart and the work it can start (T6535, T6550): its fresh start takes the lines and the work.
  *
  * Work it can start never keeps a quiet session for good (T1247, #1354): a task with a run of its own in the
  * host queue does not count, as the run's end wakes it; for the rest the pass wakes it first (`wake`), keeps it while
@@ -356,6 +365,11 @@ export async function idleVerdictOf(runtime: CliRuntime, config: KitConfig, rost
   const needed = config.open.headroom.closeIdleMinutes;
   if (idleMinutes < needed && !restart) {
     return keep(`has been quiet ${idleMinutes} min; it closes after ${needed} (open.headroom.closeIdleMinutes)`);
+  }
+  // The tab's mod holds the /clear for the person longer (refresh.holdAfterActivityMinutes) than a session may stay
+  // quiet, so a close here would end a session its own restart was about to carry on (T7728).
+  if (facts.pendingRestarts.has(id) && !restart) {
+    return keep('has an automatic restart pending: it starts fresh on its handover in its own tab');
   }
   if (sessions === undefined) {
     return keep('runs on a host whose transcripts folder teamrig does not know, so the folder it would be resumed in is unknown');
