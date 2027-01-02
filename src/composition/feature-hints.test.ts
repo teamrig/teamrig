@@ -14,14 +14,17 @@ import { testTask } from '../testing/task.ts';
 import { teamConfigOf } from '../testing/team-tree.ts';
 import { FEATURE_HINTS, OFF_HELPS_MIN_CHANGED_TASKS, OFF_HELPS_MIN_ISSUE_TASKS } from './feature-hints.ts';
 
+/** The two rows that read which issues the active tasks hold. */
+const ISSUE_LINK_HINTS = FEATURE_HINTS.filter((hint) => hint.key === 'github.repos' || hint.key === 'github.statusPush');
+
 /** `count` active tasks holding issues of `repo`, numbered from `first`. */
 function issueTasks(repo: string, count: number, first = 1): Task[] {
   return Array.from({ length: count }, (_, index) => testTask({ id: `T${first + index}`, ref: `gh:${repo}#${first + index}` }));
 }
 
-/** The keys of the OFF-HELPS warnings for this config and these tasks. */
+/** The keys of the import's and the status push's OFF-HELPS warnings for this config and these tasks. */
 function warnedKeys(extra: JsonRecord, tasks: readonly Task[]): string[] {
-  return offHelpsWarnings(hintContext({ config: testConfig(extra), tasks }), FEATURE_HINTS).map((warning) => warning.key);
+  return offHelpsWarnings(hintContext({ config: testConfig(extra), tasks }), ISSUE_LINK_HINTS).map((warning) => warning.key);
 }
 
 describe('the feature hints: github.repos (T4584)', () => {
@@ -88,6 +91,42 @@ describe('the feature hints: github.statusPush (T4584)', () => {
 function lineOf(key: string, overrides: Partial<HintContext>): string | undefined {
   return offHelpsWarnings(hintContext(overrides), FEATURE_HINTS).find((warning) => warning.key === `off-helps ${key}`)?.text;
 }
+
+describe('the feature hints: github.issueAtAdd (T4584)', () => {
+  const config = testConfig({ github: { repos: ['acme/web', 'acme/api'] } });
+  const local = (count: number): Task[] => Array.from({ length: count }, (_, index) => testTask({ id: `T${100 + index}` }));
+
+  it('names the listed repository most of the added tasks hold an issue of, and what an add then needs', () => {
+    assert.equal(
+      lineOf('github.issueAtAdd', { config, tasks: [...issueTasks('acme/web', 6), ...issueTasks('acme/api', 1, 20), ...local(2)] }),
+      'OFF-HELPS github.issueAtAdd is off: 6 of the 9 tasks added in the last 7 days hold an issue of acme/web: with it on, no task is added without one by ' +
+        'oversight, as an add is then refused unless it gives --issue, a --ref to an issue, --local <reason> or --issue-later <reason>. ' +
+        'Turn on: teamrig config set github.issueAtAdd acme/web; or add github.issueAtAdd to featureHints.dismiss to stop this line',
+    );
+  });
+
+  it('needs more than half of the added tasks, and counts finished ones', () => {
+    const done = issueTasks('acme/web', 5).map((task): Task => ({ ...task, status: 'done' }));
+    assert.notEqual(lineOf('github.issueAtAdd', { config, tasks: [...done, ...local(4)] }), undefined);
+    assert.equal(lineOf('github.issueAtAdd', { config, tasks: [...done, ...local(5)] }), undefined);
+  });
+
+  it('leaves out imported tasks, older ones, and a repository the team does not list or another team of its tree does', () => {
+    const tasks = issueTasks('acme/web', 5);
+    const first = (extra: Partial<Task>): Task[] => tasks.map((task, index) => (index === 0 ? { ...task, ...extra } : task));
+    assert.notEqual(lineOf('github.issueAtAdd', { config, tasks }), undefined);
+    assert.equal(lineOf('github.issueAtAdd', { config, tasks: first({ source: 'github' }) }), undefined);
+    assert.equal(lineOf('github.issueAtAdd', { config, tasks: first({ createdAt: '2029-12-31T09:59:59.000Z' }) }), undefined);
+    assert.equal(lineOf('github.issueAtAdd', { config, tasks: issueTasks('other/site', 5) }), undefined);
+    assert.equal(lineOf('github.issueAtAdd', { config, tasks, otherTeams: [testConfig({ github: { repos: ['acme/web'] } })] }), undefined);
+  });
+
+  it('says nothing once it is set, nor while no repository is listed', () => {
+    const tasks = issueTasks('acme/web', 5);
+    assert.equal(lineOf('github.issueAtAdd', { config: testConfig({ github: { repos: ['acme/web'], issueAtAdd: 'acme/web' } }), tasks }), undefined);
+    assert.equal(lineOf('github.issueAtAdd', { config: testConfig(), tasks }), undefined);
+  });
+});
 
 describe('the feature hints: register.leaderDigest (T4584)', () => {
   const SESSIONS = ['lead', 'alpha', 'bravo', 'charlie', 'delta'];

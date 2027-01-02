@@ -1,7 +1,9 @@
 import { LeadTree } from '../config/lead-tree.ts';
 import { KIT_NAME } from '../core/home.ts';
+import { parseRef } from '../issues/ref.ts';
 import { issueTasksByRepo } from '../issues/tasks-by-repo.ts';
 import type { FeatureHint, HintContext } from '../register/feature-hint.ts';
+import { isImportSource } from '../register/model.ts';
 
 /**
  * The features that are off by default and when each would help, for the OFF-HELPS check (src/cli/off-helps-check.ts,
@@ -14,6 +16,8 @@ import type { FeatureHint, HintContext } from '../register/feature-hint.ts';
  * below it, the import or the push would serve too little to ask the lead about.
  */
 export const OFF_HELPS_MIN_ISSUE_TASKS = 3;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * The repository most active tasks hold issues of, when it reaches OFF_HELPS_MIN_ISSUE_TASKS. One that another team of
@@ -60,13 +64,51 @@ const statusPushHint: FeatureHint = {
   turnOn: () => `${KIT_NAME} config set github.statusPush true`,
 };
 
+/** The fewest tasks added in a week with an issue of one repository that make an issue per task the team's way. */
+export const OFF_HELPS_MIN_ADDED_WITH_ISSUE = 5;
+
+/** The week's tasks the team added itself, and how many of them hold an issue of the repository most do. */
+interface AddedWithIssue {
+  readonly repo: string;
+  readonly linked: number;
+  readonly added: number;
+}
+
+/**
+ * The listed repository more than half of the last week's tasks hold an issue of, whatever their status now. A task
+ * the import made holds its issue by itself and tells nothing of what the team does at an add, so it is left out; so
+ * is a repository another team of the tree lists.
+ */
+function issueAtAddHabit({ config, tasks, otherTeams, now }: HintContext): AddedWithIssue | undefined {
+  const elsewhere = new Set(otherTeams.flatMap((other) => other.github.repos));
+  const added = tasks.filter((task) => !isImportSource(task.source) && now - Date.parse(task.createdAt) <= 7 * DAY_MS);
+  const repos = added.map((task) => parseRef(task.ref)?.repo);
+  const [most] = config.github.repos
+    .filter((repo) => !elsewhere.has(repo))
+    .map((repo) => ({ repo, linked: repos.filter((held) => held === repo).length, added: added.length }))
+    .sort((a, b) => b.linked - a.linked);
+  return most !== undefined && most.linked >= OFF_HELPS_MIN_ADDED_WITH_ISSUE && most.linked * 2 > most.added ? most : undefined;
+}
+
+/** The issue each add opens or names: it serves only a listed repository, so it is asked about once some are. */
+const issueAtAddHint: FeatureHint = {
+  key: 'github.issueAtAdd',
+  isOff: (config) => config.github.repos.length > 0 && config.github.issueAtAdd === undefined,
+  wouldHelp: (context) => {
+    const habit = issueAtAddHabit(context);
+    return habit === undefined
+      ? undefined
+      : `${habit.linked} of the ${habit.added} tasks added in the last 7 days hold an issue of ${habit.repo}: with it on, no task is added without one by oversight, ` +
+          'as an add is then refused unless it gives --issue, a --ref to an issue, --local <reason> or --issue-later <reason>';
+  },
+  turnOn: (context) => `${KIT_NAME} config set github.issueAtAdd ${issueAtAddHabit(context)?.repo ?? '<owner/name>'}`,
+};
+
 /** The fewest sessions under a leader whose register changes are more than it reads one by one. */
 export const OFF_HELPS_MIN_LED_SESSIONS = 3;
 
 /** The fewest tasks of a leader's tree changed by others in a day that a digest of them saves reading. */
 export const OFF_HELPS_MIN_CHANGED_TASKS = 10;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** What a leader's digest would have shown over the last day. */
 interface LedChanges {
@@ -124,4 +166,4 @@ const budgetHint: FeatureHint = {
 };
 
 /** The hint table, in the order `check` prints it; each other off-by-default feature joins it with its probe (#1864). */
-export const FEATURE_HINTS: readonly FeatureHint[] = [importHint, statusPushHint, leaderDigestHint, budgetHint];
+export const FEATURE_HINTS: readonly FeatureHint[] = [importHint, statusPushHint, issueAtAddHint, leaderDigestHint, budgetHint];
