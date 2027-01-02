@@ -28,10 +28,10 @@ text{font-family:'Open Sans',-apple-system,BlinkMacSystemFont,'Segoe UI','Noto S
 <g data-step="teamrig" class="a1">
 <text x="0" y="142" class="name">With teamrig</text>
 <text x="0" y="164" class="sub">same subscription</text>
-<rect x="182.0" y="116" width="682.4" height="60" rx="6" class="work"/>
+<rect x="182.0" y="116" width="674.6" height="60" rx="6" class="work"/>
 <text x="194.0" y="152" class="title">Work</text>
-<rect x="868.4" y="116" width="89.6" height="60" rx="6" class="waste"/>
-<text x="880.4" y="152" class="title waste-words">Handoffs</text>
+<rect x="860.6" y="116" width="97.4" height="60" rx="6" class="waste"/>
+<text x="872.6" y="152" class="title waste-words">Handoffs</text>
 </g>
 <text x="0" y="216" data-step="caption" class="caption a2">Same usage, more done: no task done twice, idle agents stop, messages short and batched.</text>
 </svg>
