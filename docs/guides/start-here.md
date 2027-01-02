@@ -12,14 +12,14 @@ learn the five words every other page uses. Each step links to the page with the
 
 ### Claude Code
 
-Install teamrig, and teamrig-pane to keep your tasks beside the conversation:
+Install teamrig, and teamrig-ui to keep your tasks beside the conversation:
 
 ```sh
 claude plugin marketplace add teamrig/teamrig
 claude plugin install teamrig@teamrig
 
 claude plugin marketplace add teamrig/ui
-claude plugin install teamrig-pane@teamrig-pane
+claude plugin install teamrig-ui@teamrig-pane
 ```
 
 Both repositories are public, so no GitHub account or key is needed: Claude Code clones over SSH when you have a key,
@@ -30,7 +30,7 @@ Open Claude Code in your project (in a tab already open, type `/reload-plugins` 
 lead what you want done. No config files to write. The first session start lists the secret deny lines your Claude
 settings lack, for you to paste: teamrig never writes your permissions.
 
-- **Your tasks in view:** install [teamrig-pane](https://github.com/teamrig/ui) and run `/teamrig-pane`
+- **Your tasks in view:** install [teamrig-ui](https://github.com/teamrig/ui) and run `/teamrig-ui`
   in a tab. It shows the session's tasks beside the conversation and makes no model calls, so it costs no tokens.
 - **A command by hand:** type it after `/teamrig`, such as `/teamrig budget`. It runs on your machine and shows what
   it printed, also with no model call.
@@ -77,7 +77,7 @@ team's files, and gives auto mode the team's facts, so neither a prompt nor auto
 ([permissions](../../plugins/teamrig/skills/teamrig-guide/hooks.md#permissions)); `teamrig doctor`, `teamrig check`
 and the session start say when that install is missing or was wiped, or when a rule in your AI CLI's settings blocks
 a teamrig command. Windows and Linux: a fresh install, a
-first team and every hook pass on both; tab circles and teamrig-pane: Windows only.
+first team and every hook pass on both; tab circles and teamrig-ui: Windows only.
 
 Not sure teamrig is running? Run `teamrig doctor` in a terminal: it checks every install step and prints the fix for
 any that is missing.
@@ -91,7 +91,7 @@ any that is missing.
    session start costs and what to slim, and you answer yes or no to each group of findings.
 4. On your yes, the tab becomes your lead: it writes the team, gives each session its first task and opens a tab for
    it. There are no config files to write.
-5. Type `/teamrig-pane` in a tab to keep the tasks in view. It makes no model calls, so it costs no tokens.
+5. Type `/teamrig-ui` in a tab to keep the tasks in view. It makes no model calls, so it costs no tokens.
 
 From then on you tell the lead what you want, and it hands the work out. [Setting up a
 team](grow-the-team.md#setting-up-a-team) shows each step, and [Set up a team by hand](../setup-by-hand.md) the two
