@@ -4,7 +4,8 @@ import type { HostPlugin } from '../ports/host/index.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { shippedPlugin } from '../testing/shipped-plugin.ts';
-import { CHECK_EVERY_MS, isNewer, noticesOf, parseCheckState, UpdateCheck, type UpdateGit } from './check.ts';
+import { CHECK_EVERY_MS, isNewer, noticesOf, parseCheckState, unreadOf, unreadUpdates, UpdateCheck, type CheckState, type UpdateGit } from './check.ts';
+import type { UnreadReason } from './unread.ts';
 
 const PLUGINS = '/claude/plugins';
 const UPDATES = '/kit/updates';
@@ -41,8 +42,11 @@ class FakeGit implements UpdateGit {
   readonly calls: string[] = [];
   sha = 'aaa111';
   version = '0.333.0';
-  marketplace = MARKETPLACE;
+  /** The marketplace file on the default branch; undefined for a repository without one. */
+  marketplace: string | undefined = MARKETPLACE;
   online = true;
+  /** Git commands that fail, whatever else holds. */
+  readonly failing = new Set<string>();
   /** The branch Claude Code's clone of the marketplace is on; undefined for a detached HEAD. */
   cloneBranch: string | undefined;
   /** The remote's other branches: each one's commit, plugin version and marketplace file. */
@@ -66,6 +70,9 @@ class FakeGit implements UpdateGit {
     const where = cwd.replace(/\\/g, '/');
     this.calls.push(`${where}: ${args.join(' ')}`);
     const [command] = args;
+    if (command !== undefined && this.failing.has(command)) {
+      return undefined;
+    }
     if (command === 'remote') {
       return where === CLONE ? `${this.cloneUrl}\n` : undefined;
     }
@@ -135,7 +142,8 @@ function setup(versions: Readonly<Record<string, string>> = { 'teamrig@kit': '0.
   const files = new MemoryFiles({ [`${PLUGINS}/installed_plugins.json`]: installed(versions), [`${PLUGINS}/known_marketplaces.json`]: KNOWN, ...extra }, clock);
   const git = new FakeGit(files);
   const check = (): UpdateCheck => new UpdateCheck({ files, git, paths: { pluginsFolder: PLUGINS, updatesFolder: UPDATES }, plugin, now: () => clock.now() });
-  return { clock, files, git, check };
+  const unread = (): CheckState['unread'] => parseCheckState(files.get(`${UPDATES}/check.json`)).unread;
+  return { clock, files, git, check, plugin, unread };
 }
 
 const NOTICE = { plugin: 'teamrig', marketplace: 'kit', installed: '0.332.0', newest: '0.333.0' };
@@ -180,6 +188,7 @@ describe('UpdateCheck.notices, a cloned marketplace', () => {
     assert.deepEqual(parseCheckState(files.get(`${UPDATES}/check.json`)), {
       checkedAt: START,
       published: { kit: { sha: 'aaa111', refs: {}, versions: { teamrig: '0.333.0' }, channels: {}, remotes: {} } },
+      unread: {},
       dismissed: {},
     });
   });
@@ -427,6 +436,128 @@ describe('UpdateCheck.notices, a directory marketplace', () => {
   });
 });
 
+describe('UpdateCheck, why a version was not read (T5376)', () => {
+  const OTHER = 'https://github.com/other/kit.git';
+  const cases: readonly { readonly name: string; readonly reason: UnreadReason; readonly arrange: (git: FakeGit) => void }[] = [
+    { name: "the host's clone names no origin", reason: 'no-clone-address', arrange: (git) => { git.cloneUrl = ''; } },
+    { name: 'the bare repository cannot be made', reason: 'no-repository', arrange: (git) => { git.failing.add('init'); } },
+    { name: 'the remote gives no answer', reason: 'not-asked', arrange: (git) => { git.online = false; } },
+    { name: 'the fetch of the marketplace fails', reason: 'not-asked', arrange: (git) => { git.failing.add('fetch'); } },
+    { name: "the remote lacks the clone's branch", reason: 'branch-missing', arrange: (git) => { git.cloneBranch = 'gone'; } },
+    { name: 'the repository holds no marketplace file', reason: 'no-marketplace-file', arrange: (git) => { git.marketplace = undefined; } },
+    { name: 'the marketplace does not list the plugin', reason: 'not-listed', arrange: (git) => { git.marketplace = JSON.stringify({ name: 'kit', plugins: [] }); } },
+    { name: 'the remote lacks the branch the entry installs', reason: 'branch-missing', arrange: (git) => { git.marketplace = subdirMarketplace('release'); } },
+    { name: 'plugin.json names no release version', reason: 'no-version', arrange: (git) => { git.version = 'main'; } },
+    {
+      name: 'another repository lacks the branch the entry installs',
+      reason: 'branch-missing',
+      arrange: (git) => {
+        git.marketplace = subdirMarketplace('release', OTHER);
+        git.others.set(OTHER, new Map([['preview', { sha: 'pre111', version: '0.335.0', marketplace: '' }]]));
+      },
+    },
+    {
+      name: 'the plugin.json of another repository names no release version',
+      reason: 'no-version',
+      arrange: (git) => {
+        git.marketplace = subdirMarketplace('release', OTHER);
+        git.others.set(OTHER, new Map([['release', { sha: 'rel111', version: 'next', marketplace: '' }]]));
+      },
+    },
+  ];
+  for (const { name, reason, arrange } of cases) {
+    it(`keeps ${reason} when ${name}`, async () => {
+      const { git, check, unread } = setup();
+      arrange(git);
+      assert.deepEqual(await check().notices(), []);
+      assert.deepEqual(unread(), { kit: { teamrig: reason } });
+    });
+  }
+
+  it('keeps marketplace-unknown for a marketplace the marketplace list does not name', async () => {
+    const { check, unread } = setup({ 'teamrig@gone': '0.332.0' });
+    await check().notices();
+    assert.deepEqual(unread(), { gone: { teamrig: 'marketplace-unknown' } });
+  });
+
+  it('tells a folder with no marketplace file, one not listing the plugin, and a plugin with no plugin.json apart', async () => {
+    const installs = { 'teamrig@local': '0.332.0' };
+    const file = '/work/local/.claude-plugin/marketplace.json';
+    for (const [extra, reason] of [[{}, 'no-marketplace-file'], [{ [file]: '{"plugins":[]}' }, 'not-listed'], [{ [file]: MARKETPLACE }, 'no-version']] as const) {
+      const { check, unread } = setup(installs, extra);
+      await check().notices();
+      assert.deepEqual(unread(), { local: { teamrig: reason } });
+    }
+  });
+
+  it('keeps a reason for the one plugin not read, beside the version of the one that was', async () => {
+    const { check, unread } = setup({ 'teamrig@kit': '0.332.0', 'teamrig-ui@kit': '0.90.0' });
+    assert.deepEqual(await check().notices(), [NOTICE]);
+    assert.deepEqual(unread(), { kit: { 'teamrig-ui': 'not-listed' } });
+  });
+
+  it('keeps the older answer beside the reason, and drops the reason once the version is read', async () => {
+    const { git, clock, check, unread } = setup();
+    await check().notices();
+    git.online = false;
+    clock.advance(CHECK_EVERY_MS);
+    assert.deepEqual(await check().notices(), [NOTICE]);
+    assert.deepEqual(unread(), { kit: { teamrig: 'not-asked' } });
+    git.online = true;
+    clock.advance(CHECK_EVERY_MS);
+    await check().notices();
+    assert.deepEqual(unread(), {});
+  });
+
+  it('keeps the reasons through a dismissal, a look inside CHECK_EVERY_MS and the claim of the next check', async () => {
+    const { git, clock, check, unread } = setup();
+    git.online = false;
+    await check().notices();
+    await check().dismiss('teamrig', '0.1.0');
+    await check().notices();
+    assert.deepEqual(unread(), { kit: { teamrig: 'not-asked' } });
+    let claimed: CheckState['unread'] | undefined;
+    git.duringAsk = async () => {
+      claimed = unread();
+    };
+    clock.advance(CHECK_EVERY_MS);
+    await check().notices();
+    assert.deepEqual(claimed, { kit: { teamrig: 'not-asked' } });
+  });
+
+  it('keeps the reasons of a marketplace it did not ask: another AI CLI shares the file', async () => {
+    const kept = { checkedAt: START - CHECK_EVERY_MS, published: {}, unread: { theirs: { teamrig: 'not-listed' } }, dismissed: {} };
+    const { check, unread } = setup({ 'teamrig@kit': '0.332.0' }, { [`${UPDATES}/check.json`]: JSON.stringify(kept) });
+    await check().notices();
+    assert.deepEqual(unread(), { theirs: { teamrig: 'not-listed' } });
+  });
+});
+
+describe('unreadOf and unreadUpdates (T5376)', () => {
+  const install = { plugin: 'teamrig', marketplace: 'kit', version: '0.332.0' };
+  const state: CheckState = { checkedAt: START, published: {}, unread: { kit: { teamrig: 'not-asked' }, gone: { teamrig: 'no-version' } }, dismissed: {} };
+
+  it('gives each install with a reason, and nothing for a plugin no longer installed', () => {
+    assert.deepEqual(unreadOf([install], state), [{ plugin: 'teamrig', marketplace: 'kit', installed: '0.332.0', reason: 'not-asked', checkedAt: START }]);
+    assert.deepEqual(unreadOf([{ ...install, marketplace: 'other' }], state), []);
+  });
+
+  it('gives nothing before a first check', () => {
+    assert.deepEqual(unreadOf([install], { ...state, checkedAt: undefined }), []);
+  });
+
+  it('reads the kept answer from the files alone, asking git nothing', async () => {
+    const { git, files, check, plugin } = setup();
+    git.online = false;
+    await check().notices();
+    const asked = git.calls.length;
+    assert.deepEqual(await unreadUpdates({ files, plugin, paths: { pluginsFolder: PLUGINS, updatesFolder: UPDATES } }), [
+      { plugin: 'teamrig', marketplace: 'kit', installed: '0.332.0', reason: 'not-asked', checkedAt: START },
+    ]);
+    assert.equal(git.calls.length, asked);
+  });
+});
+
 describe('UpdateCheck.dismiss', () => {
   it('hides the dismissed version until a newer one is published', async () => {
     const { git, clock, check } = setup();
@@ -442,7 +573,7 @@ describe('UpdateCheck.dismiss', () => {
 
 describe('parseCheckState', () => {
   it('reads a missing file, bad JSON and another shape as nothing known', () => {
-    const empty = { checkedAt: undefined, published: {}, dismissed: {} };
+    const empty = { checkedAt: undefined, published: {}, unread: {}, dismissed: {} };
     assert.deepEqual(parseCheckState(undefined), empty);
     assert.deepEqual(parseCheckState('not json'), empty);
     assert.deepEqual(parseCheckState('[]'), empty);
@@ -457,6 +588,7 @@ describe('parseCheckState', () => {
         broken: { versions: {} },
         unbranched: { sha: 'b', versions: { teamrig: '1.0.0' } },
       },
+      unread: { kit: { teamrig: 'not-asked', 'teamrig-ui': 'a later code' }, broken: 'not-asked' },
       dismissed: { teamrig: '1.0.0', other: false },
     });
     assert.deepEqual(parseCheckState(text), {
@@ -465,6 +597,7 @@ describe('parseCheckState', () => {
         kit: { sha: 'a', refs: { release: 'r' }, versions: { teamrig: '1.0.0' }, channels: { teamrig: 'stable' }, remotes: { teamrig: 'z' } },
         unlabelled: { sha: 'c', refs: {}, versions: { teamrig: '1.0.0' }, channels: {}, remotes: {} },
       },
+      unread: { kit: { teamrig: 'not-asked' }, broken: {} },
       dismissed: { teamrig: '1.0.0' },
     });
   });
@@ -478,13 +611,13 @@ describe('isNewer and noticesOf', () => {
   });
 
   it('leaves out an install whose marketplace published nothing for it', () => {
-    const state = { checkedAt: START, published: { kit: { sha: 'a', refs: {}, versions: {}, channels: {}, remotes: {} } }, dismissed: {} };
+    const state = { checkedAt: START, published: { kit: { sha: 'a', refs: {}, versions: {}, channels: {}, remotes: {} } }, unread: {}, dismissed: {} };
     assert.deepEqual(noticesOf([{ plugin: 'teamrig', marketplace: 'kit', version: '0.1.0' }], state), []);
   });
 
   it('names the channel a version was read on, and none when it was read off a channel (T5133)', () => {
     const install = { plugin: 'teamrig', marketplace: 'kit', version: '0.1.0' };
-    const on = { checkedAt: START, published: { kit: { sha: 'a', refs: {}, versions: { teamrig: '0.2.0' }, channels: { teamrig: 'preview' }, remotes: {} } }, dismissed: {} };
+    const on = { checkedAt: START, published: { kit: { sha: 'a', refs: {}, versions: { teamrig: '0.2.0' }, channels: { teamrig: 'preview' }, remotes: {} } }, unread: {}, dismissed: {} };
     assert.deepEqual(noticesOf([install], on), [{ plugin: 'teamrig', marketplace: 'kit', installed: '0.1.0', newest: '0.2.0', channel: 'preview' }]);
     const off = { ...on, published: { kit: { ...on.published.kit, channels: {} } } };
     assert.deepEqual(noticesOf([install], off), [{ plugin: 'teamrig', marketplace: 'kit', installed: '0.1.0', newest: '0.2.0' }]);

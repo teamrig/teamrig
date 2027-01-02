@@ -24,6 +24,8 @@ import { missingDenyLines, type SettingsDeny } from './deny-lines.ts';
 import type { SessionList, SessionListKind, SessionLists } from './session-lists.ts';
 import type { SettingsEnv } from './settings-env.ts';
 import type { ShellHistory } from './shell-history.ts';
+import type { UnreadUpdate } from '../update/check.ts';
+import { updateUnreadText } from './update-unread.ts';
 
 /**
  * Days an inbox may wait with unread lines and no read before doctor flags it. Hard-coded for now;
@@ -75,6 +77,8 @@ export const UNREAD_INBOX_DAYS = 7;
  *   own (T5095: the owner's `teamrig ui` was not found in PowerShell);
  * - `kit-home-open`: an account besides the user's can read the kit home, or teamrig cannot tell who can, so `serve`
  *   refuses to record its token there and the register, inboxes and handovers are readable to them (T7185, F2);
+ * - `update-unread`: an installed plugin whose published version the last update check could not read, so a newer one
+ *   can be out with no update told (T5376);
  * - `handover-long`: a session's handover past `refresh.handoverWarnBytes`, which its every fresh start reads whole,
  *   most often as it holds how-tos or code maps that belong in skills and reference files (T2537).
  */
@@ -108,6 +112,7 @@ export type FindingKind =
   | 'page-webhook'
   | 'cli-path'
   | 'kit-home-open'
+  | 'update-unread'
   | 'handover-long';
 
 /** A session's handover file and its size in bytes, as `doctor` weighs it against `refresh.handoverWarnBytes`. */
@@ -259,6 +264,8 @@ export interface DoctorInput {
   readonly cliPath: CliPathState;
   /** Who can read the kit home (`FolderPrivacy.judge`), judged at the folder it resolves to. */
   readonly kitHome: FolderPrivacyVerdict;
+  /** The installed plugins whose published version the last update check did not read (`unreadUpdates`), from its kept answer. */
+  readonly updateUnread: readonly UnreadUpdate[];
   /** The handover each session on the team has written, and the team's `refresh.handoverWarnBytes` (0: off). */
   readonly handovers: { readonly files: readonly HandoverSize[]; readonly warnBytes: RefreshConfig['handoverWarnBytes'] };
   /** The team's own budget switch and quiet hours: `quietHours` is no account key, so a child team is checked on its own. */
@@ -702,6 +709,11 @@ function kitHomeFindings({ kitHome, command }: DoctorInput): Finding[] {
   return [{ kind: 'kit-home-open', detail: `${privacyProblem(kitHome)}, and it holds the register, the inboxes and ${command} serve's token: ${fix}` }];
 }
 
+/** Each plugin the last update check read no published version of: the tabs stay quiet then, as if none were out. */
+function updateUnreadFindings({ updateUnread, zone }: DoctorInput): Finding[] {
+  return updateUnread.map((unread) => ({ kind: 'update-unread', detail: updateUnreadText(unread, zone) }));
+}
+
 /** Each session whose handover is past the warning size, named as the team knows it; the size note is the refresh's own. */
 function handoverFindings({ handovers: { files, warnBytes }, roster }: DoctorInput): Finding[] {
   return files.flatMap(({ session, path, bytes }): Finding[] => {
@@ -738,7 +750,7 @@ function quietHoursFindings({ budget, now, zone }: DoctorInput): Finding[] {
  * inboxes nobody reads, rules too long to show, a lead's start past the cap or with a rules file cut to a pointer, text every call re-reads over its budget (files, and the lists the newest
  * session holds), a broken tree of teams or a session name two teams use, a variable that overrides every model or effort
  * choice, a launch with a model but no effort, local allow rules that approve a whole tool or program or hold a credential,
- * quiet hours that ask before a helper launch nobody answers at night, secret deny lines no settings file holds, a configured project folder that is no folder here, a PowerShell history no profile keeps credentials out of, a page webhook that gives no URL, a teamrig bin folder off the user's PATH, a kit home others can read, and a handover past its warning size.
+ * quiet hours that ask before a helper launch nobody answers at night, secret deny lines no settings file holds, a configured project folder that is no folder here, a PowerShell history no profile keeps credentials out of, a page webhook that gives no URL, a teamrig bin folder off the user's PATH, a kit home others can read, a plugin whose published version the update check could not read, and a handover past its warning size.
  * It reads only; every fix is the user's.
  */
 export function doctorFindings(input: DoctorInput): Finding[] {
@@ -763,6 +775,7 @@ export function doctorFindings(input: DoctorInput): Finding[] {
     ...pageFindings(input),
     ...cliPathFindings(input),
     ...kitHomeFindings(input),
+    ...updateUnreadFindings(input),
     ...handoverFindings(input),
   ];
 }

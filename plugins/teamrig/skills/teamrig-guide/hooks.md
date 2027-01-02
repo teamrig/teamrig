@@ -2104,7 +2104,8 @@ repository's old name, before it moved to another owner) is read there, the host
 repository of its own (`~/.teamrig/updates/<marketplace>.<plugin>.git`), on its `ref` branch or else the default
 branch, and asked again at each network check. The answer is kept in
 `~/.teamrig/updates/check.json`, and every other look reads that file only. A marketplace that cannot be asked
-(offline, no access) keeps what was known, and nothing shows.
+(offline, no access) keeps what was known, and no band shows; [`teamrig doctor`](commands.md#teamrig-doctor) tells why
+a version was not read (`update-unread`).
 
 While a newer version than the installed one is published, the band above the prompt reads, in green,
 `teamrig: teamrig 0.334.0 (stable) is out (you run 0.333.0)`, naming the release channel the version was read on
