@@ -1321,7 +1321,7 @@
           "type": "object",
           "properties": {
             "pollSeconds": {
-              "description": "A waiting step looks again after this many seconds; the first in line for the host lock every 2 at most.",
+              "description": "A waiting step looks again at the deploy freezes and the tasks it follows after this many seconds; the line for the host lock is looked at whenever it changes.",
               "type": "integer",
               "minimum": 1,
               "maximum": 600,

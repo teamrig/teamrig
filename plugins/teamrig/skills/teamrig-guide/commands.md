@@ -9244,8 +9244,9 @@ So does each program teamrig starts for the team's code: `test` and the hooks of
 `worktree add`, and [refresh.endCommand]. The sessions `launch` starts leave out only the named list, as their own
 tools may need a key of the user's. A build or a test runs the repository's code, which needs none of the session's
 tokens. It waits for the lock until its line has not moved for `delivery.queue.waitMinutes` (60 by default) with no step running on the host. Waiters take it in their turn: each joins a line of tickets in `<lock>.queue` and only the
-first live one may take the lock, looking every 2 s; the rest look every `delivery.wait.pollSeconds` (30). Detached steps waiting in
-one dispatcher share their reads of the tickets for up to 10 s; the look that takes a turn reads each ticket now. With
+first live one may take the lock. The line is looked at whenever its folder changes, the processes it names are checked every 2 s, and the
+whole line is read again every 30 s, or every 2 s where its folder cannot be watched. Detached steps waiting in one dispatcher share
+one such line, kept in memory; a step takes its turn on tickets read at that moment. With
 `delivery.queue.admission` `pipeline` the line is in admission order: a step of the task its lead put at the
 [front](#teamrig-pipeline-front) first, then a p0 step, then by class
 turn, then by priority, which rises a level for each `delivery.queue.agingMinutes` (15) waited but never to p0, then by
@@ -9970,7 +9971,7 @@ The repository is the entry of `delivery.repos` whose `mainCheckout` is this che
   runs twice. A plain push has no such checks before it lands, so the key is only for a merge command.
 
 A repository not listed gets a NOTE and none of these. Then `teamrig merge` waits up to `delivery.wait.maxMinutes` (60),
-looking every `delivery.wait.pollSeconds` (30), for the freezes and the host lock (see `teamrig queue`; longer while its line moves), fetches,
+for the freezes, looking every `delivery.wait.pollSeconds` (30), and for the host lock, in its line (see `teamrig queue`; longer while its line moves), fetches,
 rebases onto origin's default branch, runs the `dependencyCheck` on a dependency change, the owner-approval check
 (see Owner approvals below), the review gate and, under
 `pushGuard.pushToProtected: gated`, the self-merge gates (see Gate holds below), and pushes there (or runs the

@@ -583,7 +583,7 @@ How a delivery step waits.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `pollSeconds` | integer (1 to 600) | `30` | A waiting step looks again after this many seconds; the first in line for the host lock every 2 at most. |
+| `pollSeconds` | integer (1 to 600) | `30` | A waiting step looks again at the deploy freezes and the tasks it follows after this many seconds; the line for the host lock is looked at whenever it changes. |
 | `maxMinutes` | integer (0 to 1440) | `60` | A deploy step (teamrig merge, deploy) waits this many minutes at most for deploy freezes and the host lock, then is refused; a wait for the lock goes on past them while its line keeps moving or a step runs on the host. |
 
 ## `delivery.schedule`
