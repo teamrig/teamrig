@@ -162,19 +162,21 @@ export const CLOSING_REFS = 5;
  * failure is told once for it (sync/pull-news.ts), and each check run of that commit gives its name, how it ended and
  * its id (an Actions job's id), so a failed one's log can be read (pulls.ts). When each ran, a status context's state
  * and whether the list was cut tell a head whose only failures are cancelled jobs (pulls.ts cancelledOnlyOf). The
- * issues it closes once merged route its news to the tasks holding them, whatever its branch is named. With `posts`
+ * issues it closes once merged route its news to the tasks holding them, whatever its branch is named. With `open`
  * (the open read only: the changed read also pages merged and closed ones, which never become threads), its newest
- * comments and reviews give only when and by whom, so the response clock sees who spoke last (clock.ts).
+ * comments and reviews give only when and by whom, so the response clock sees who spoke last (clock.ts). The open read
+ * also asks whether it stands in the merge queue and who switched auto-merge on, as only an open one can still land.
  */
-function pullNode(posts: boolean): string {
-  const postFields = posts
+function pullNode(open: boolean): string {
+  const openFields = open
     ? `
         comments(last: ${COMMENTS_READ}) { nodes { createdAt authorAssociation author { __typename login } } }
-        reviews(last: ${COMMENTS_READ}) { nodes { submittedAt authorAssociation author { __typename login } } }`
+        reviews(last: ${COMMENTS_READ}) { nodes { submittedAt authorAssociation author { __typename login } } }
+        mergeQueueEntry { enqueuedAt } autoMergeRequest { enabledAt enabledBy { __typename login } }`
     : '';
   return `nodes {
         number title url state isDraft createdAt updatedAt closedAt mergedAt authorAssociation
-        author { __typename login }${postFields}
+        author { __typename login }${openFields}
         headRefName isCrossRepository mergeable reviewDecision
         closingIssuesReferences(first: ${CLOSING_REFS}) { nodes { number repository { nameWithOwner } } }
         commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: ${CHECK_CONTEXTS}) { pageInfo { hasNextPage } nodes { __typename ... on CheckRun { name conclusion databaseId startedAt completedAt } ... on StatusContext { state } } } } } } }

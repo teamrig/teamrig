@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { commentNode, FakeGh, ghPull, reviewNode } from '../../../testing/fake-gh.ts';
+import { commentNode, FakeGh, ghPull, reviewNode, type PullSpec } from '../../../testing/fake-gh.ts';
 import { assertSameHeld } from '../../../testing/held-texts.ts';
 import { isIssueQuery } from './gh.ts';
 import { outsideText, type HostPull } from '../../../plugin-api/index.ts';
@@ -221,6 +221,30 @@ describe('pullOf', () => {
     }
     const pull = pullOf(ghPull('acme/web', 1, { checks: 'FAILURE' }), 'acme/web');
     assert.ok(pull !== null && !('headCommit' in pull));
+  });
+
+  describe('landing (#2206)', () => {
+    const at = '2030-01-02T00:00:00Z';
+
+    it('reads its place in the merge queue, and since when auto-merge is on and whether a bot switched it on', () => {
+      const landing = (spec: PullSpec): HostPull['landing'] => pullOf(ghPull('acme/web', 1, spec), 'acme/web')?.landing;
+      assert.deepEqual(landing({ enqueuedAt: at }), { queued: true });
+      assert.deepEqual(landing({ autoMerge: { at } }), { queued: false, auto: { at, bot: false } });
+      assert.deepEqual(landing({ autoMerge: { at, kind: 'Bot' } }), { queued: false, auto: { at, bot: true } });
+      assert.deepEqual(landing({ enqueuedAt: at, autoMerge: { at } }), { queued: true, auto: { at, bot: false } });
+    });
+
+    it("counts a deleted account's auto-merge as a person's", () => {
+      assert.deepEqual(pullOf(ghPull('acme/web', 1, { autoMerge: { at, kind: null } }), 'acme/web')?.landing, { queued: false, auto: { at, bot: false } });
+    });
+
+    it('is left out when neither is on, when GitHub sends neither field, and for an auto-merge with no time', () => {
+      const { mergeQueueEntry: _entry, autoMergeRequest: _auto, ...unasked } = ghPull('acme/web', 1);
+      for (const item of [ghPull('acme/web', 1), unasked, ghPull('acme/web', 1, { autoMerge: { at: 'soon' } })]) {
+        const pull = pullOf(item, 'acme/web');
+        assert.ok(pull !== null && !('landing' in pull));
+      }
+    });
   });
 
   it('reads its comments and submitted reviews as posts, oldest first, without their text (#1351)', () => {

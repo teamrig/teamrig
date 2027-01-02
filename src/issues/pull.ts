@@ -34,6 +34,14 @@ export type PullChecks = (typeof PULL_CHECKS)[number];
 export const PULL_REVIEWS = ['approved', 'changes-requested', 'review-required', 'none'] as const;
 export type PullReview = (typeof PULL_REVIEWS)[number];
 
+/** An open pull request the host was told to land by itself: in its merge queue, set to merge once its checks pass, or both. */
+export interface PullLandingState {
+  /** It stands in the merge queue. */
+  readonly queued: boolean;
+  /** Auto-merge is on: since when, an ISO time, and whether a bot switched it on. Left out while it is off. */
+  readonly auto?: { readonly at: string; readonly bot: boolean };
+}
+
 export interface HostPull {
   readonly repo: string;
   readonly number: number;
@@ -71,6 +79,11 @@ export interface HostPull {
   readonly mergeable: PullMergeable;
   readonly checks: PullChecks;
   readonly review: PullReview;
+  /**
+   * How it is on its way to landing. Left out when it is not, when the host cannot tell, and from a read of changed
+   * pull requests, which does not ask.
+   */
+  readonly landing?: PullLandingState;
   /** The failed checks of its last commit, at most the first the query reads (queries.ts); empty when none failed. */
   readonly failedJobs: readonly FailedJob[];
   /**
