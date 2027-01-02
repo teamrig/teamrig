@@ -233,6 +233,10 @@ REPORTER acme/eng: 5b10a2844c20165700ede21g (Dana Reporter) let in 2 issue(s), N
 
 `teamrig issue sync --yes` takes the reporters it lists, so the next preview marks only reporters who are new since.
 
+A Jira issue limited to some people by a security level is never imported, whoever reported it: the import leaves it
+out and a `NOTE` line says how many it left out, naming none. One given a level after its import is no longer refreshed.
+`issue show`, `issue search` and `issue reply` do not read such an issue either.
+
 Every import, GitHub's and each other tracker's, makes tasks only of the team's issues by default: those assigned to
 one of the team's people (on GitHub the logins `github.owners` maps, on Jira the accounts `connectors.jira.people`
 names, else the signed-in account), and those carrying a label of `sync.scope.labels` (`teamrig`) or the accept label.

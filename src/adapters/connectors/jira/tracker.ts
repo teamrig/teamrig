@@ -58,6 +58,7 @@ import { NOT_BUILT } from './declaration.ts';
 import { openableNames, openingType } from './issue-type.ts';
 import { stateReasonOf } from './resolution.ts';
 import { jqlString, scopeClause } from './scope.ts';
+import { LEVEL_FIELD, levelOf, openAmongJql } from './security-level.ts';
 import { CLASSIC_RUN_WARNING } from './sign-in.ts';
 import { browseUrl, credentialName, issueKey, issueNumber, parseProject, projectProblem, type JiraProject } from './site.ts';
 import { closingStep, isDoneStatus } from './transitions.ts';
@@ -86,14 +87,14 @@ export const LISTED_MISSING = 10;
 /** The comments one read of an issue's comments asks for, one bounded page: the newest for the claim pass, the oldest for a reader. */
 export const COMMENT_PAGE = 100;
 
-/** The fields a list asks of each issue: what a HostIssue is made of, and nothing else. */
-const LIST_FIELDS = ['summary', 'description', 'status', 'resolution', 'labels', 'assignee', 'reporter', 'updated', 'created', 'resolutiondate', 'statuscategorychangedate', 'comment'] as const;
+/** The fields a list asks of each issue: what a HostIssue is made of, and its security level. */
+const LIST_FIELDS = ['summary', 'description', 'status', 'resolution', 'labels', 'assignee', 'reporter', 'updated', 'created', 'resolutiondate', 'statuscategorychangedate', 'comment', LEVEL_FIELD] as const;
 
-/** The fields a read of one issue as it is now asks for: what an IssueThread is made of, and nothing else. */
-const THREAD_FIELDS = ['summary', 'description', 'status', 'labels', 'assignee'] as const;
+/** The fields a read of one issue as it is now asks for: what an IssueThread is made of, and its security level. */
+const THREAD_FIELDS = ['summary', 'description', 'status', 'labels', 'assignee', LEVEL_FIELD] as const;
 
-/** The fields a search asks of each issue it finds: what a FoundIssue is made of, and nothing else. */
-const FOUND_FIELDS = ['summary', 'status'] as const;
+/** The fields a search asks of each issue it finds: what a FoundIssue is made of, and its security level. */
+const FOUND_FIELDS = ['summary', 'status', LEVEL_FIELD] as const;
 
 /** The JQL clause each state of a search adds; `all` adds none. */
 const STATE_CLAUSE: Readonly<Record<IssueQuery['state'], string>> = { open: ' AND statusCategory != Done', closed: ' AND statusCategory = Done', all: '' };
@@ -133,9 +134,25 @@ type Failed = { readonly kind: 'failed'; readonly reason: string };
 interface Searched {
   readonly kind: 'searched';
   readonly issues: readonly HostIssue[];
+  /** The numbers a security level kept out of `issues`: counted in a note, never named. */
+  readonly restricted: readonly number[];
   readonly notes: readonly string[];
   /** True when the search stopped at MAX_PAGES with more to read (HostList.cut). */
   readonly cut: boolean;
+}
+
+/** One item of an answer that read as an issue: what it read as, and the item, which holds its security level. */
+interface ReadItem<T> {
+  readonly number: number;
+  readonly issue: T;
+  readonly value: unknown;
+}
+
+/** Items parted by their security level: those open to all who see the project, and the numbers of the rest. */
+interface Sifted<T> {
+  readonly kind: 'sifted';
+  readonly open: readonly ReadItem<T>[];
+  readonly restricted: readonly number[];
 }
 
 /** A list that was read. */
@@ -308,6 +325,19 @@ function issueThread(body: unknown): IssueThread | undefined {
     body: outsideText(adfText(fields['description'])),
     ...(summary === undefined ? {} : { title: outsideText(summary) }),
   };
+}
+
+/** The items of one answer that read as issues of `project`, each beside what it was read of. */
+function readItems(repo: string, project: JiraProject, items: readonly unknown[]): ReadItem<HostIssue>[] {
+  return items.flatMap((value) => {
+    const issue = hostIssue(repo, project, value);
+    return issue === undefined ? [] : [{ number: issue.number, issue, value }];
+  });
+}
+
+/** What a list says of the issues a security level kept out: how many, never which. */
+function restrictedNotes(restricted: readonly number[]): string[] {
+  return restricted.length === 0 ? [] : [`${restricted.length} issue(s) limited by a Jira security level were left out`];
 }
 
 /** One issue a search found, or undefined when it does not read as an issue of `project` with a summary and a status. */
@@ -503,7 +533,7 @@ export class JiraTracker implements Tracker {
   /**
    * A search of one project: one page of Jira's search for issues whose text holds the words, quoted as one JQL
    * string (scope.ts jqlString) so no word adds a clause of its own. A Jira issue is never a pull request, so a search
-   * of pull requests alone finds none and sends nothing.
+   * of pull requests alone finds none and sends nothing. An issue with a security level is left out (`sift`).
    */
   readonly search: IssueSearch = {
     searchIssues: async (repo: string, query: IssueQuery): Promise<HostSearch> => {
@@ -524,8 +554,15 @@ export class JiraTracker implements Tracker {
       if (page.kind === 'failed') {
         return page;
       }
-      const issues = page.issues.map((item) => foundIssue(repo, project, item)).filter((issue) => issue !== undefined);
-      return { kind: 'found', issues, more: page.next !== undefined || issues.length < page.issues.length };
+      const read = page.issues.flatMap((value) => {
+        const issue = foundIssue(repo, project, value);
+        return issue === undefined ? [] : [{ number: issue.target.number, issue, value }];
+      });
+      const sifted = await this.sift(repo, project, read);
+      if (sifted.kind === 'failed') {
+        return sifted;
+      }
+      return { kind: 'found', issues: sifted.open.map(({ issue }) => issue), more: page.next !== undefined || read.length < page.issues.length };
     },
   };
 
@@ -553,7 +590,7 @@ export class JiraTracker implements Tracker {
     const { rule, notes } = await this.ruleOf(project);
     if (request === undefined || request.scope.all) {
       const searched = await this.searchPages(repo, project, rule, jql, closedFrom);
-      return searched.kind === 'failed' ? searched : { kind: 'listed', issues: searched.issues, notes: [...notes, ...searched.notes], cut: searched.cut };
+      return searched.kind === 'failed' ? searched : { kind: 'listed', issues: searched.issues, notes: [...notes, ...searched.notes, ...restrictedNotes(searched.restricted)], cut: searched.cut };
     }
     const scoped = await this.scopedList(repo, project, rule, jql, closedFrom, request);
     return scoped.kind === 'listed' ? { ...scoped, notes: [...notes, ...scoped.notes] } : scoped;
@@ -585,7 +622,7 @@ export class JiraTracker implements Tracker {
     if (clause.kind === 'failed') {
       return clause;
     }
-    const searched = clause.kind === 'none' ? { kind: 'searched', issues: [], notes: [], cut: false } as const : await this.searchPages(repo, project, rule, `${jql} AND (${clause.jql})`, closedFrom);
+    const searched = clause.kind === 'none' ? { kind: 'searched', issues: [], restricted: [], notes: [], cut: false } as const : await this.searchPages(repo, project, rule, `${jql} AND (${clause.jql})`, closedFrom);
     const listed = await this.withHeld(repo, project, rule, searched, request);
     return listed.kind === 'failed' ? listed : { ...listed, people };
   }
@@ -595,17 +632,18 @@ export class JiraTracker implements Tracker {
     if (searched.kind === 'failed') {
       return searched;
     }
-    const listed = new Set(searched.issues.map((issue) => issue.number));
+    const listed = new Set([...searched.issues.map((issue) => issue.number), ...searched.restricted]);
     const held = await this.heldIssues(repo, project, rule, [...new Set(request.held)].filter((number) => !listed.has(number)));
     if (held.kind === 'failed') {
       return held;
     }
-    return { kind: 'listed', issues: [...searched.issues, ...held.issues], notes: [...searched.notes, ...held.notes], cut: searched.cut };
+    return { kind: 'listed', issues: [...searched.issues, ...held.issues], notes: [...searched.notes, ...held.notes, ...restrictedNotes([...searched.restricted, ...held.restricted])], cut: searched.cut };
   }
 
   /** The pages of one search of `jql`: the issues read, the closed ones cut to `closedFrom`, and what the list says of its read. */
   private async searchPages(repo: string, project: JiraProject, rule: ResolvedTrust, jql: string, closedFrom: string): Promise<Searched | Failed> {
     const issues: HostIssue[] = [];
+    const restricted: number[] = [];
     let unreadable = 0;
     let token: string | undefined;
     for (let page = 0; page < MAX_PAGES; page += 1) {
@@ -614,13 +652,15 @@ export class JiraTracker implements Tracker {
       if (body.kind === 'failed') {
         return body;
       }
-      for (const item of body.issues) {
-        const issue = hostIssue(repo, project, item);
-        if (issue === undefined) {
-          unreadable += 1;
-        } else if (issue.closedAt === undefined || issue.closedAt >= closedFrom) {
-          issues.push(await this.judged(project, rule, issue, item));
-        }
+      const read = readItems(repo, project, body.issues);
+      unreadable += body.issues.length - read.length;
+      const sifted = await this.sift(repo, project, read.filter(({ issue }) => issue.closedAt === undefined || issue.closedAt >= closedFrom));
+      if (sifted.kind === 'failed') {
+        return sifted;
+      }
+      restricted.push(...sifted.restricted);
+      for (const { issue, value } of sifted.open) {
+        issues.push(await this.judged(project, rule, issue, value));
       }
       token = body.next;
       if (token === undefined) {
@@ -630,6 +670,7 @@ export class JiraTracker implements Tracker {
     return {
       kind: 'searched',
       issues,
+      restricted,
       cut: token !== undefined,
       notes: [
         ...(token === undefined ? [] : [`the list reached ${MAX_PAGES * PAGE_SIZE} issues, so it may leave some out`]),
@@ -641,10 +682,12 @@ export class JiraTracker implements Tracker {
   /**
    * The held issues `numbers` names, read by key in batches of BULK_KEYS (`/issue/bulkfetch`), each whatever its state
    * or close day: a held task's close must arrive. Not by a `key in` search, which Jira refuses whole when one key is
-   * gone; a key Jira does not give (deleted, moved, out of the sign-in's sight) is named in a note instead.
+   * gone; a key Jira does not give (deleted, moved, out of the sign-in's sight) is named in a note instead. One given a security level since is
+   * counted among the restricted, never named, so its task is no longer refreshed.
    */
   private async heldIssues(repo: string, project: JiraProject, rule: ResolvedTrust, numbers: readonly number[]): Promise<Searched | Failed> {
     const issues: HostIssue[] = [];
+    const restricted: number[] = [];
     let unreadable = 0;
     for (let start = 0; start < numbers.length; start += BULK_KEYS) {
       const keys = numbers.slice(start, start + BULK_KEYS).map((number) => issueKey(project, number));
@@ -656,22 +699,25 @@ export class JiraTracker implements Tracker {
       if (!Array.isArray(items)) {
         return failed(`Jira's answer to the read of ${repo}'s held issues did not read as a list of issues`);
       }
-      for (const item of items) {
-        const issue = hostIssue(repo, project, item);
-        if (issue === undefined) {
-          unreadable += 1;
-        } else {
-          issues.push(await this.judged(project, rule, issue, item));
-        }
+      const read = readItems(repo, project, items);
+      unreadable += items.length - read.length;
+      const sifted = await this.sift(repo, project, read);
+      if (sifted.kind === 'failed') {
+        return sifted;
+      }
+      restricted.push(...sifted.restricted);
+      for (const { issue, value } of sifted.open) {
+        issues.push(await this.judged(project, rule, issue, value));
       }
     }
-    const given = new Set(issues.map((issue) => issue.number));
+    const given = new Set([...issues.map((issue) => issue.number), ...restricted]);
     const missing = numbers.filter((number) => !given.has(number)).map((number) => issueKey(project, number));
     const more = missing.length - LISTED_MISSING;
     const named = `${missing.slice(0, LISTED_MISSING).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
     return {
       kind: 'searched',
       issues,
+      restricted,
       // Read by key, each held issue Jira still has is given whatever the search's cap.
       cut: false,
       notes: [
@@ -679,6 +725,59 @@ export class JiraTracker implements Tracker {
         ...(unreadable > 0 ? [`${unreadable} held item(s) Jira gave did not read as issues of ${project.key} and were left out`] : []),
       ],
     };
+  }
+
+  /**
+   * `read`, issues of one answer, parted by whether a security level limits them. Those whose answer leaves the level
+   * out are settled by one search of their keys for no level (security-level.ts), and one it does not give back counts
+   * as restricted. A search that fails fails the read, so no issue is let in or dropped on a guess.
+   */
+  private async sift<T>(repo: string, project: JiraProject, read: readonly ReadItem<T>[]): Promise<Sifted<T> | Failed> {
+    const unsaid = read.filter(({ value }) => levelOf(value) === 'unsaid').map(({ number }) => number);
+    const settled = await this.withNoLevel(repo, project, unsaid);
+    if (settled.kind === 'failed') {
+      return settled;
+    }
+    const isOpen = ({ number, value }: ReadItem<T>): boolean => levelOf(value) === 'open' || settled.numbers.has(number);
+    return { kind: 'sifted', open: read.filter(isOpen), restricted: read.filter((item) => !isOpen(item)).map(({ number }) => number) };
+  }
+
+  /** Those of `numbers` a search finds with no security level; none of them asks nothing. */
+  private async withNoLevel(repo: string, project: JiraProject, numbers: readonly number[]): Promise<{ readonly kind: 'settled'; readonly numbers: ReadonlySet<number> } | Failed> {
+    const found = new Set<number>();
+    if (numbers.length === 0) {
+      return { kind: 'settled', numbers: found };
+    }
+    const jql = openAmongJql(numbers.map((number) => issueKey(project, number)));
+    let token: string | undefined;
+    // A page may hold fewer than asked, but a search of n keys has at most n pages with an issue on them.
+    for (let page = 0; page < numbers.length; page += 1) {
+      const body = this.searched(repo, await this.client.post(project.site, '/search/jql', { jql, fields: [LEVEL_FIELD], maxResults: PAGE_SIZE, ...(token === undefined ? {} : { nextPageToken: token }) }));
+      if (body.kind === 'failed') {
+        return body;
+      }
+      for (const item of body.issues) {
+        const key = isRecord(item) ? stringField(item, 'key') : undefined;
+        const number = key === undefined ? undefined : issueNumber(project, key);
+        if (number !== undefined && levelOf(item) !== 'restricted') {
+          found.add(number);
+        }
+      }
+      token = body.next;
+      if (token === undefined) {
+        break;
+      }
+    }
+    return { kind: 'settled', numbers: found };
+  }
+
+  /** Why the one issue `body` answers is not read, when a security level limits it or the level could not be read; else undefined. */
+  private async limited(target: IssueTarget, place: Place, body: unknown): Promise<Failed | undefined> {
+    const sifted = await this.sift(target.repo, place.project, [{ number: target.number, issue: undefined, value: body }]);
+    if (sifted.kind === 'failed') {
+      return sifted;
+    }
+    return sifted.restricted.length === 0 ? undefined : failed(`${place.key} is limited to some people by its Jira security level, or Jira did not say it has none, so teamrig does not read it`);
   }
 
   /**
@@ -758,24 +857,29 @@ export class JiraTracker implements Tracker {
 
   /**
    * Jira's own id of the issue, which it writes as a string of digits. Core reads it of the original a duplicate's
-   * close names, so that close is refused for an original Jira does not show; no link is made by it.
+   * close names, so that close is refused for an original Jira does not show or a security level limits; no link is
+   * made by it.
    */
   async issueId(target: IssueTarget): Promise<HostIssueId> {
     const place = this.place(target);
     if (place.kind === 'failed') {
       return place;
     }
-    const answer = await this.client.get(place.project.site, `/issue/${place.key}?fields=summary`);
+    const answer = await this.client.get(place.project.site, `/issue/${place.key}?fields=${LEVEL_FIELD}`);
     if (answer.kind !== 'ok') {
       return answer;
     }
     const id = isRecord(answer.body) ? stringField(answer.body, 'id') : undefined;
-    return id !== undefined && ISSUE_ID.test(id) ? { kind: 'found', id: Number(id) } : failed(`Jira's answer for ${place.key} names no id for the issue`);
+    if (id === undefined || !ISSUE_ID.test(id)) {
+      return failed(`Jira's answer for ${place.key} names no id for the issue`);
+    }
+    return (await this.limited(target, place, answer.body)) ?? { kind: 'found', id: Number(id) };
   }
 
   /**
    * The issue as it is now, by one read of it: its state by its status, its labels, the account holding it and its
-   * description as plain text. An issue Jira does not show is missing, as for its id.
+   * description as plain text. An issue Jira does not show is missing, as for its id, and one a security level limits
+   * is a failure that says so.
    */
   async thread(target: IssueTarget): Promise<HostThread> {
     const place = this.place(target);
@@ -787,7 +891,10 @@ export class JiraTracker implements Tracker {
       return answer;
     }
     const thread = issueThread(answer.body);
-    return thread === undefined ? failed(`Jira's answer for ${place.key} did not read as an issue`) : { kind: 'read', thread };
+    if (thread === undefined) {
+      return failed(`Jira's answer for ${place.key} did not read as an issue`);
+    }
+    return (await this.limited(target, place, answer.body)) ?? { kind: 'read', thread };
   }
 
   /** Posts `body` as one comment of plain paragraphs. A text with no line is refused here: Jira takes no empty comment. */
@@ -816,12 +923,24 @@ export class JiraTracker implements Tracker {
     return { kind: 'read', comments: oldestFirst(comments.flatMap((value: unknown) => readComment(value, since) ?? [])) };
   }
 
-  /** The comments of a thread with their text (tracker.comment-reads): one page from the oldest, a full one saying there may be more. */
+  /**
+   * The comments of a thread with their text (tracker.comment-reads): one page from the oldest, a full one saying there
+   * may be more. The answer for comments names no level of their issue, so the issue's own is read first, and the
+   * comments of one a security level limits are never asked for.
+   */
   readonly commentReads: CommentReads = {
     threadComments: async (target: IssueTarget): Promise<HostThreadComments> => {
       const place = this.place(target);
       if (place.kind === 'failed') {
         return place;
+      }
+      const level = await this.client.get(place.project.site, `/issue/${place.key}?fields=${LEVEL_FIELD}`);
+      if (level.kind !== 'ok') {
+        return level;
+      }
+      const limited = await this.limited(target, place, level.body);
+      if (limited !== undefined) {
+        return limited;
       }
       const answer = await this.client.get(place.project.site, `/issue/${place.key}/comment?orderBy=created&maxResults=${COMMENT_PAGE}`);
       if (answer.kind !== 'ok') {

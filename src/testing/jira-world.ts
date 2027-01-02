@@ -373,7 +373,7 @@ export class JiraWorld implements HttpClient {
         : [...this.issues].filter(([, issue]) => (asked.done === undefined || issue.done === asked.done) && asked.words.every((word) => `${issue.summary}\n${issue.description}`.toLowerCase().includes(word)));
     const more = matches.length > asked.maxResults;
     return answered(200, {
-      issues: matches.slice(0, asked.maxResults).map(([number, issue]) => ({ key: `${this.key}-${String(number)}`, fields: { summary: issue.summary, status: statusOf(issue.done) } })),
+      issues: matches.slice(0, asked.maxResults).map(([number, issue]) => ({ key: `${this.key}-${String(number)}`, fields: { summary: issue.summary, status: statusOf(issue.done), security: null } })),
       isLast: !more,
       ...(more ? { nextPageToken: 'page-2' } : {}),
     });
@@ -432,6 +432,7 @@ export class JiraWorld implements HttpClient {
         updated: issue.closedAt ?? CREATED,
         resolutiondate: issue.closedAt ?? null,
         statuscategorychangedate: issue.closedAt ?? CREATED,
+        security: null,
         comment: { comments: issue.comments.map(({ body }) => ({ body: docOf(body), created: CREATED, author: null })) },
       },
     };
@@ -461,6 +462,7 @@ export class JiraWorld implements HttpClient {
           status: statusOf(issue.done),
           assignee: issue.assignee === null ? null : { accountId: issue.assignee },
           labels: issue.labels,
+          security: null,
         },
       });
     }
