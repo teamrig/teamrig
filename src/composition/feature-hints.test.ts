@@ -4,9 +4,9 @@ import { offHelpsWarnings } from '../cli/off-helps-check.ts';
 import { EXIT } from '../cli/runtime.ts';
 import { formatConfig } from '../config/load.ts';
 import type { JsonRecord } from '../core/guards.ts';
+import type { HintContext } from '../register/feature-hint.ts';
 import type { Task } from '../register/fold.ts';
 import { CliHarness, TEAM, TEAM_ID } from '../testing/cli-harness.ts';
-import type { HintContext } from '../register/feature-hint.ts';
 import { testConfig } from '../testing/config.ts';
 import { FakeGh } from '../testing/fake-gh.ts';
 import { hintContext } from '../testing/hint-context.ts';
@@ -119,6 +119,23 @@ describe('the feature hints: register.leaderDigest (T4584)', () => {
     assert.match(lineOf('register.leaderDigest', { config: grouped, tasks: byLead }) ?? '', /is off: alpha leads 3 sessions, and others changed 10 tasks/u);
     assert.equal(lineOf('register.leaderDigest', { config: testConfig(), tasks: changed(12) }), undefined);
     assert.equal(lineOf('register.leaderDigest', { config: testConfig({ sessions: SESSIONS, register: { leaderDigest: true } }), tasks: changed(12) }), undefined);
+  });
+});
+
+describe('the feature hints: budget.enabled (T4584)', () => {
+  it('names the sessions that share the week and its use, a reading of 0% included', () => {
+    assert.equal(
+      lineOf('budget.enabled', { usedPct: 41.6 }),
+      'OFF-HELPS budget.enabled is off: 3 sessions share one weekly limit, 42% of it used so far: the budget warns a session that passes its share of the ' +
+        'day and tells each how to pace its work. Turn on: teamrig config set budget.enabled true; or add budget.enabled to featureHints.dismiss to stop this line',
+    );
+    assert.match(lineOf('budget.enabled', { usedPct: 0 }) ?? '', /, 0% of it used so far/u);
+  });
+
+  it('says nothing with no usage reading, for a team of one, or with the budget on', () => {
+    assert.equal(lineOf('budget.enabled', {}), undefined);
+    assert.equal(lineOf('budget.enabled', { config: testConfig({ sessions: ['lead'] }), usedPct: 40 }), undefined);
+    assert.equal(lineOf('budget.enabled', { config: testConfig({ budget: { enabled: true } }), usedPct: 40 }), undefined);
   });
 });
 

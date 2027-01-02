@@ -108,5 +108,20 @@ const leaderDigestHint: FeatureHint = {
   turnOn: () => `${KIT_NAME} config set register.leaderDigest true`,
 };
 
+/** The fewest sessions that share a week, so one's use is another's loss. */
+export const OFF_HELPS_MIN_BUDGET_SESSIONS = 2;
+
+/** The budget's live warning: a child team takes the setting of the team above, so its own config tells whether it is on. */
+const budgetHint: FeatureHint = {
+  key: 'budget.enabled',
+  isOff: (config) => !config.budget.enabled,
+  wouldHelp: ({ config, usedPct }) =>
+    usedPct === undefined || config.sessions.length < OFF_HELPS_MIN_BUDGET_SESSIONS
+      ? undefined
+      : `${config.sessions.length} sessions share one weekly limit, ${Math.round(usedPct)}% of it used so far: ` +
+        'the budget warns a session that passes its share of the day and tells each how to pace its work',
+  turnOn: () => `${KIT_NAME} config set budget.enabled true`,
+};
+
 /** The hint table, in the order `check` prints it; each other off-by-default feature joins it with its probe (#1864). */
-export const FEATURE_HINTS: readonly FeatureHint[] = [importHint, statusPushHint, leaderDigestHint];
+export const FEATURE_HINTS: readonly FeatureHint[] = [importHint, statusPushHint, leaderDigestHint, budgetHint];
