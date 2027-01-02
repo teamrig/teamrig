@@ -225,11 +225,11 @@ until its line is found or a clean runs 10 minutes after the stop (a day at most
 inbox lines: they come at the next prompt. Under a broken `.teamrig.json` it stops prompts too, with the shipped
 shapes only. Transcripts of earlier prompts are not cleaned.
 
-A tab teamrig reopened whose start hook did not run (an AI CLI under load can skip it while later hooks run) gets its
-start with its first prompt instead, once per reopen: the team rules, the session's record on the tab that runs it
-(wakes and the idle pass go by it) and the start's notes, under a line saying the start hook did not run. After any
-other start whose hook was cut, such as one that clears the conversation, the first prompt moves the record to the new
-conversation, silently.
+A tab whose start hook did not run, or was cut at its time limit (an AI CLI under load can do either while later hooks
+run), gets its start with its next prompt instead, once per start: after a reopen, a clear of the conversation, a
+compaction or a resume alike. It holds the team rules, the session's record on the conversation that runs it (wakes and
+the idle pass go by it), the start's notes and, after a context refresh, the pointer to the handover, under a line
+saying the start hook did not run.
 
 When your inbox has lines this Claude Code session has not been shown, they are added to your prompt, at most 5
 lines and 1,500 characters at a time:
