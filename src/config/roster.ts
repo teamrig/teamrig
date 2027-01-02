@@ -30,6 +30,14 @@ export function roleHolderOf(roles: RolesConfig, role: Role, team: string): Sess
 }
 
 /**
+ * Whether the team with these `roles` names `holder` in one that serves it (`ANCESTOR_ROLES`). `holder` is written as
+ * the config writes it: a bare id for a session of the team itself, `<team>/<id>` for one of a team above.
+ */
+export function isServedBy(roles: RolesConfig, holder: string): boolean {
+  return ANCESTOR_ROLES.some((role) => roles[role] === holder);
+}
+
+/**
  * A session found by id or name, or why none was. `pastId` is the id a former name belonged to
  * when that session is no longer on the team, so its old records stay reachable.
  */

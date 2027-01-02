@@ -1,4 +1,5 @@
 import { LeadTree } from '../../config/lead-tree.ts';
+import { isServedBy } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { WAKE_AT_ONCE, wakeRefusal, type WakeSender, type WakeTarget } from '../../inbox/wake-now.ts';
 import type { TeamTree } from '../../config/tree.ts';
@@ -108,7 +109,6 @@ function mayWakeOwner(caller: TreeCaller, target: Team, asked: string, owner: st
   const { from } = caller;
   const sender: WakeSender = { team: from.team, id: from.id, leader: leads.isLeader(from.id), teamLead: leads.lead === from.id, below: caller.tree.descendantsOf(from.team) };
   const label = formatAddress({ team: asked, id: owner });
-  const { deliveryOwner, securityReviewer } = caller.config.roles;
-  const wakeTarget: WakeTarget = { label, team: asked, teamLead: target.config.roles.lead === owner, servesSender: [deliveryOwner, securityReviewer].includes(label) };
+  const wakeTarget: WakeTarget = { label, team: asked, teamLead: target.config.roles.lead === owner, servesSender: isServedBy(caller.config.roles, label) };
   return wakeRefusal(sender, false, [wakeTarget], WAKE_AT_ONCE) === undefined;
 }

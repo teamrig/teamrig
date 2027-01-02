@@ -47,7 +47,7 @@ export interface WakeTarget {
   readonly team: string;
   /** It holds its own team's lead role. */
   readonly teamLead: boolean;
-  /** The sender's team config names it in `roles` (deliveryOwner, securityReviewer), as the session serving that team. */
+  /** The sender's team config names it in `roles` as a holder that serves that team (`isServedBy`). */
   readonly servesSender: boolean;
 }
 

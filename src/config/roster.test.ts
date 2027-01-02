@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { renameOf } from '../testing/rename.ts';
-import { isRole, roleHolderOf, Roster } from './roster.ts';
+import { ANCESTOR_ROLES, isRole, isServedBy, roleHolderOf, Roster } from './roster.ts';
 
 const CONFIG = {
   sessions: ['lead', 'alpha', 'bravo'],
@@ -115,6 +115,16 @@ describe('roleHolderOf (T1143)', () => {
     assert.deepEqual(roleHolderOf(roles, 'deliveryOwner', 'web'), { team: 'web', id: 'alpha' });
     assert.deepEqual(roleHolderOf(roles, 'securityReviewer', 'web'), { team: 'root', id: 'security' });
     assert.equal(roleHolderOf({ lead: 'lead' }, 'securityReviewer', 'web'), undefined);
+  });
+});
+
+describe('isServedBy', () => {
+  it('finds the holder of every role that serves a team, as the config writes it, and never its lead', () => {
+    for (const role of ANCESTOR_ROLES) {
+      assert.equal(isServedBy({ lead: 'lead', [role]: 'root/holder' }, 'root/holder'), true, role);
+      assert.equal(isServedBy({ lead: 'lead', [role]: 'root/holder' }, 'holder'), false, role);
+    }
+    assert.equal(isServedBy({ lead: 'lead' }, 'lead'), false);
   });
 });
 
