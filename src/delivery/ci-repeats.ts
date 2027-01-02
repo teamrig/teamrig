@@ -73,13 +73,18 @@ function commandsOf(words: readonly string[]): readonly (readonly string[])[] {
 /**
  * What of `repeats` a step of `kind` running `words` does again; undefined when CI repeats none of it. A step that
  * pushes, merges, ships or deploys is never a repeat, whatever checks its line runs first: it is the way to CI, or past it.
+ * A push is read from the words too, as a given kind may name another.
  */
 export function ciRepeatIn(repeats: CiRepeatsConfig, kind: StepKind, words: readonly string[]): CiRepeat | undefined {
   if (takesWholeHost(kind)) {
     return undefined;
   }
   const commands = commandsOf(words);
-  const repeated = [kind, ...commands.map(kindOfCommand)].find((found) => isCiRepeatKind(found) && repeats.kinds.includes(found));
+  const shown = commands.map(kindOfCommand);
+  if (shown.includes('push')) {
+    return undefined;
+  }
+  const repeated = [kind, ...shown].find((found) => isCiRepeatKind(found) && repeats.kinds.includes(found));
   if (repeated !== undefined) {
     return { by: 'kind', name: repeated };
   }
