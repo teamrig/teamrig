@@ -1,10 +1,12 @@
 import { contentOf, lined, objectReads, uneven, Unreadable, type ObjectReads } from './object-reads.ts';
+import { addedTexts } from './push-lines.ts';
 import { withPushObjects, type PushObjectsDeps, type UnreadObjects } from './push-objects.ts';
 import type { SentRef } from './push-refs.ts';
 
 /**
  * Every text a push would add to a public repository (#3599 slice 2a), read from the objects it sends. What the code
- * host already shows is left out. Either all of it is read, or the push is unreadable as a whole.
+ * host already shows is left out. Either all of it is read, or the push is unreadable as a whole. One thing is left
+ * out: the content of a file that holds NUL bytes and is not UTF-16.
  */
 
 /** One text of a push, with the kind of place a reader would find it in. */
@@ -13,9 +15,10 @@ export interface PushText {
    * - `ref`: the full name of a branch or tag on the other side
    * - `person`: an author, committer or tagger line, which holds an address by its nature
    * - `commit`, `tag`: the rest of the object, its message and every other header
-   * - `file`: the content of a file
+   * - `path`: the path of a file that is new or has a new name
+   * - `file`: lines a commit adds to a file, those of one place together, or the whole file a ref names
    */
-  readonly where: 'ref' | 'person' | 'commit' | 'tag' | 'file';
+  readonly where: 'ref' | 'person' | 'commit' | 'tag' | 'path' | 'file';
   readonly text: string;
 }
 
@@ -135,7 +138,8 @@ export async function pushTexts(refs: readonly SentRef[], shown: readonly string
       const named = await namedBy(refs.map(({ id }) => id), shown, reads);
       const commits = await newCommits(named.commits, shown, reads);
       const objects = await reads.objects(commits);
-      const texts = [...names, ...named.texts, ...objects.flatMap((bytes) => objectTexts('commit', decoded(bytes)))].filter(({ text }) => text !== '');
+      const added = await addedTexts(commits, reads);
+      const texts = [...names, ...named.texts, ...objects.flatMap((bytes) => objectTexts('commit', decoded(bytes))), ...added].filter(({ text }) => text !== '');
       if (texts.reduce((sum, { text }) => sum + Buffer.byteLength(text), 0) > MAX_TEXT_BYTES) {
         throw new Unreadable('the push holds more text than the check reads');
       }
