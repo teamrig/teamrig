@@ -2,7 +2,7 @@ import { isRecord, isStringArray, stringField } from "../core/guards.js";
 import { parseJsonl } from "../core/jsonl.js";
 import { formatUtcMinute } from "../core/time.js";
 import { TASK_ID } from "../register/model.js";
-import { isStepKind } from "./process-request.js";
+import { isLocalWhy, isStepKind } from "./process-request.js";
 import { WAIT_CAUSES } from "./wait-cause.js";
 /** The ledger's file name in the delivery folder: one JSON record a line, appended. */
 export const LEDGER_FILE = 'ledger.jsonl';
@@ -74,16 +74,19 @@ function waitsField(record) {
 }
 /**
  * A step's request as its record names it: a known kind, a register task id and that task's priority (a whole number),
- * each left out when it is missing or bad, and the priority also without its task; then the detached run it ran in.
+ * each left out when it is missing or bad, and the priority also without its task; then the detached run it ran in and
+ * its reason to run a check CI repeats.
  */
 function requestFieldsOf(record) {
     const [kind, text, priority, run] = [record['kind'], stringField(record, 'task'), wholeField(record, 'priority'), stringField(record, 'run')];
     const task = text !== undefined && TASK_ID.test(text) ? text : undefined;
+    const localWhy = record['localWhy'];
     return {
         ...(isStepKind(kind) ? { kind } : {}),
         ...(task === undefined ? {} : { task }),
         ...(task === undefined || priority === undefined ? {} : { priority }),
         ...(run !== undefined && DETACHED_RUN_ID.test(run) ? { run } : {}),
+        ...(isLocalWhy(localWhy) ? { localWhy: { reason: localWhy.reason, text: localWhy.text } } : {}),
     };
 }
 /** A queued step's folder and tree (#708), each field kept only when it is a non-empty string or, `dirty`, a boolean. */

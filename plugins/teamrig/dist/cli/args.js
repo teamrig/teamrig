@@ -30,6 +30,13 @@ export function isHookCommand(command) {
 /** Ends a command's own flags: every word after it belongs to the command line it runs. */
 export const REST_MARKER = '--';
 /**
+ * What one line does, given its command's `declared` effect: a line of a `read` command that carries one of the
+ * command's `writeSwitches` (`recall --rebuild`) is a `write`, so every rule on writes holds for it.
+ */
+export function effectOfLine(declared, writeSwitches, switches) {
+    return declared === 'read' && writeSwitches.some((name) => switches.has(name)) ? 'write' : declared;
+}
+/**
  * The command a line names: three words when they form a command (a group word, then a two-word command), else two
  * (`inbox read`), else one; a group word before `--help`.
  */

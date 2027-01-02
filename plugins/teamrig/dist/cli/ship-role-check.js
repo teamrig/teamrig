@@ -29,7 +29,7 @@ function isInside(path, folder) {
     return isAtOrBelow(path, folder) && !samePath(path, folder);
 }
 /** True when git reads both places as one repository. */
-function sameRepository(git, a, b) {
+export function sameRepository(git, a, b) {
     const first = git.commonDir(a);
     const second = git.commonDir(b);
     return first !== undefined && second !== undefined && samePath(first, second);

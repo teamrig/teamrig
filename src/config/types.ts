@@ -4,7 +4,7 @@ import type { TaskStatus } from '../register/model.ts';
 import type { ItemType } from '../register/events.ts';
 import type { CoreRuleKey } from '../rules/keys.ts';
 import type { AdmissionMode } from '../delivery/admission.ts';
-import type { StepKind } from '../delivery/process-request.ts';
+import type { CiRepeatKind, StepKind } from '../delivery/process-request.ts';
 import type { NeedKind } from '../tabs/need-kind.ts';
 import type { NoticeKind } from '../chat/kind.ts';
 import type { ServiceCommand } from '../permissions/service-commands.ts';
@@ -1492,6 +1492,14 @@ export interface DeliveryWaitConfig {
   readonly maxMinutes: number;
 }
 
+/** The local checks a repository's required CI runs again on every change request, each list empty unless set. */
+export interface CiRepeatsConfig {
+  /** The step kinds, as `teamrig queue --kind` or the command's own words name them. */
+  readonly kinds: readonly CiRepeatKind[];
+  /** Package scripts by their exact name, for one whose name shows no kind, such as a `check` that runs the whole gate. */
+  readonly scripts: readonly string[];
+}
+
 /** A repository whose branches `teamrig merge` merges into its default branch. */
 export interface DeliveryRepoConfig {
   /** The repository's main checkout; a branch merges from any worktree of it. A relative path is in the team's folder. */
@@ -1555,6 +1563,12 @@ export interface DeliveryRepoConfig {
    * role runs a ship.
    */
   readonly shipTool?: string;
+  /**
+   * The checks `teamrig queue` and `teamrig test` refuse in this repository's checkouts without a `--local-why`, as its
+   * CI runs them again (T8429). A kind belongs here only when required CI runs it on every change request, else the
+   * check is lost. Unset: none is refused.
+   */
+  readonly ciRepeats?: CiRepeatsConfig;
   /**
    * What `teamrig worktree add` runs in a new worktree, such as a link to the main checkout's node_modules: a program
    * and its arguments, run without a shell, with the main checkout's folder in `TEAMRIG_MAIN_CHECKOUT`. Anything but

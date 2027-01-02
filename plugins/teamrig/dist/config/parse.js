@@ -3,7 +3,7 @@ import { ADMISSION_MODES, isAdmissionMode } from "../delivery/admission.js";
 import { ASSIGNED_SCOPES, isAssignedScope } from "../sync/scope.js";
 import { CHANGE_SOURCE_IDS, isChangeSourceId } from "../changes/ids.js";
 import { deployTargetsOf } from "../delivery/targets.js";
-import { isStepKind, STEP_KINDS } from "../delivery/process-request.js";
+import { CI_REPEAT_KINDS, isCiRepeatKind, isStepKind, STEP_KINDS } from "../delivery/process-request.js";
 import { ADDRESS_PATTERN, splitAddress } from "../core/address.js";
 import { isRecord } from "../core/guards.js";
 import { expandHomePath, isHomePath } from "./home-path.js";
@@ -1323,6 +1323,7 @@ function parseDeliveryRepos(read, raw) {
         reportRenamedKey(read, entry, path, 'followMainCheckout', 'updateMainCheckout');
         const worktreeFolder = read.optionalString(entry, 'worktreeFolder', path, isPathText);
         const shipTool = read.optionalString(entry, 'shipTool', path, isPathText);
+        const ciRepeats = entry['ciRepeats'] === undefined ? undefined : parseCiRepeats(read, entry['ciRepeats'], `${path}.ciRepeats`);
         const worktreeSetup = entry['worktreeSetup'] === undefined ? undefined : read.stringListItem(entry['worktreeSetup'], `${path}.worktreeSetup`, HOOK_ARGV_MAX_ITEMS);
         repos[name] = {
             mainCheckout,
@@ -1336,12 +1337,30 @@ function parseDeliveryRepos(read, raw) {
             updateMainCheckout: read.boolean(entry, 'updateMainCheckout', path, false),
             ...(worktreeFolder === undefined ? {} : { worktreeFolder }),
             ...(shipTool === undefined ? {} : { shipTool }),
+            ...(ciRepeats === undefined ? {} : { ciRepeats }),
             ...(worktreeSetup === undefined ? {} : { worktreeSetup }),
             ...(merge === undefined ? {} : { merge }),
             ...(deploy === undefined ? {} : { deploy }),
         };
     }
     return repos;
+}
+/** The package scripts `ciRepeats.scripts` names at most. */
+const CI_REPEAT_SCRIPTS_MAX_ITEMS = 64;
+/** The checks a repository's CI runs again; a bad kind or script is reported and left out, so its step is not refused. */
+function parseCiRepeats(read, raw, path) {
+    const entry = read.objectItem(raw, path);
+    if (entry === undefined) {
+        return undefined;
+    }
+    const kind = (value, itemPath) => {
+        const text = read.stringItem(value, itemPath, oneOf(CI_REPEAT_KINDS));
+        return isCiRepeatKind(text) ? text : undefined;
+    };
+    return {
+        kinds: read.list(entry, 'kinds', path, [], kind, CI_REPEAT_KINDS.length),
+        scripts: read.stringList(entry, 'scripts', path, [], undefined, CI_REPEAT_SCRIPTS_MAX_ITEMS),
+    };
 }
 /** A repository's merge command; one with no usable command is reported and left out, so `teamrig merge` pushes the branch. */
 function parseMerge(read, raw, path) {

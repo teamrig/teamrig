@@ -49,6 +49,7 @@ export const declaration: HostDeclaration = {
     'rules.rules-folder': PART('a rules folder route', 'OpenCode has no rules folder; point its instructions array at the files'),
     'rules.memory': CANNOT('OpenCode has no per-project memory index; team facts stay in teamrig notes and skills'),
     'rules.case-records': PART("the handover's decisions and dead ends: they show at a fresh start, which OpenCode cannot make yet (context.refresh)", 'drafts on done, confirm and drop run in the CLI; the handover capture waits on a fresh start'),
+    'rules.recall': PART('memory notes: OpenCode has no per-project memory index teamrig can read (rules.memory)', 'recall answers from case records, skills and task notes, .opencode/skills included'),
     'rules.start-size': PART('a measured cap and its live proof', "the context hook sees the whole system prompt; teamrig's part is measured, not capped yet"),
     'inbox.prompt-line': PART('a live proof that the lines reach the model at a prompt', "the prompt hook appends teamrig's lines to the admitted prompt"),
     'context.compact-hold': CANNOT("OpenCode's session.compaction can supply a summary but cannot hold the compaction"),

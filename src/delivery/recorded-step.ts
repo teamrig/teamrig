@@ -7,7 +7,7 @@ import type { StartIdleCpu } from './cpu.ts';
 import { appendRecord, type QueuedStepRecord, type RefusalOutcome } from './ledger.ts';
 import { holdersText, type HostMemory, type MemoryPeaks, type WatchRoot } from './memory.ts';
 import type { DeliveryPlaces } from './places.ts';
-import { processRequest, type ProcessRequest } from './process-request.ts';
+import { processRequest, type LocalWhy, type ProcessRequest } from './process-request.ts';
 import type { RunTreeFields } from './run-tree.ts';
 import { exitCodeOf, STOPPED_EXIT, TIMED_OUT_EXIT, type StepEnd, type StepRequest, type StepRunner } from './steps.ts';
 import type { WaitCause } from './wait-cause.ts';
@@ -59,6 +59,8 @@ export interface StepOwner extends ProcessRequest {
   readonly session: string;
   /** The detached run the step runs in (`teamrig queue --detach`, `teamrig merge --detach`); recorded as `run`. */
   readonly run?: string;
+  /** Why the step runs here though its repository's CI repeats it (`--local-why`, T8429); recorded as `localWhy`. */
+  readonly localWhy?: LocalWhy;
 }
 
 /** A queued step as the ledger names it. */
@@ -97,9 +99,13 @@ export function marksOfTaking(owner: StepOwner, waited: Waited & StartIdleCpu): 
   };
 }
 
-/** An owner's request as its records store it: `kind`, and `task` and its `priority` when it names them, then its `run`. */
-function requestFieldsOf(owner: StepOwner): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority' | 'run'> {
-  return { ...processRequest(owner.kind, owner.task, owner.priority), ...(owner.run === undefined ? {} : { run: owner.run }) };
+/** An owner's request as its records store it: `kind`, and `task` and its `priority` when it names them, then its `run` and its `localWhy`. */
+function requestFieldsOf(owner: StepOwner): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority' | 'run' | 'localWhy'> {
+  return {
+    ...processRequest(owner.kind, owner.task, owner.priority),
+    ...(owner.run === undefined ? {} : { run: owner.run }),
+    ...(owner.localWhy === undefined ? {} : { localWhy: owner.localWhy }),
+  };
 }
 
 /** A mark's wait as the start record stores it: `queuedAt` as an ISO time, `waits` only when any cause took time. */

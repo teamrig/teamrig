@@ -79,7 +79,7 @@ function hitsOf(database, text, { limit, minScore = RECALL_MIN_SCORE, kinds }) {
     }
     // The plus keeps the ids out of FTS5's search too, and one statement reads every hit, as each walks all that matches.
     const rows = database.prepare(`
-    SELECT documents.id AS id, source, path, outside, at, documents.title AS title, documents.body AS body, record, model, snippet(words, 1, '', '', '...', ${NEAR_WORDS}) AS near
+    SELECT documents.id AS id, source, path, size, changed_at, outside, at, documents.title AS title, documents.body AS body, record, model, snippet(words, 1, '', '', '...', ${NEAR_WORDS}) AS near
     FROM words CROSS JOIN documents ON documents.id = words.rowid WHERE words MATCH ? AND +words.rowid IN (SELECT value FROM json_each(?))
   `).all(match, JSON.stringify(best.map(({ id }) => id)));
     const rowOf = new Map(rows.map((row) => [numberOf(row, 'id'), row]));
@@ -103,6 +103,7 @@ function hitOf(row, score, pathOfNewer) {
         score,
         lines: [clipEnd(plainLine(first), LINE_MAX), clipEnd(plainLine(textOf(row, 'near')), LINE_MAX)],
         context: { at: numberOf(row, 'at'), ...(model === undefined ? {} : { model }) },
+        indexed: { size: numberOf(row, 'size'), changedAt: numberOf(row, 'changed_at') },
         ...(supersededBy === undefined ? {} : { supersededBy }),
     };
 }

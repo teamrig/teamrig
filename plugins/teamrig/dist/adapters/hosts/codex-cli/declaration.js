@@ -36,6 +36,8 @@ export const declaration = {
         'rules.memory': NOT_BUILT,
         // The drafts are written by the CLI, and the handover's lines join the start text the session-start hook gives.
         'rules.case-records': BUILT,
+        // The index and its commands are the CLI's own; what Codex keeps for a project is read through the paths port.
+        'rules.recall': partial("Codex's own memory and the skills of its project folder are not read: no paths port yet"),
         'rules.start-size': partial('the AGENTS.md 32 KiB cap and the skill-listing limit are not modelled'),
         'inbox.prompt-line': provedOnWindows('inbox.prompt-line'),
         // The hook input names the rollout (transcript_path), so the hold reads its context estimate with no paths port.

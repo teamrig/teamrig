@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { Clock } from '../core/lock.ts';
 import { SecretShapes } from '../core/secret-shapes.ts';
 import type { SourceRead } from '../recall/documents.ts';
-import type { RecallHit, RecallIndex, RecallOptions } from '../recall/recall-index.ts';
+import { RECALL_SOURCES, type RecallHit, type RecallIndex, type RecallOptions } from '../recall/recall-index.ts';
 import { FakeClock } from './fake-clock.ts';
 import { caseDocument, DOCUMENT_AT, readsOf, recallDocument, unrelatedDocuments } from './recall-documents.ts';
 
@@ -72,11 +72,25 @@ export function itIsARecallIndex(create: (world: RecallWorld) => RecallIndex): v
     const index = await indexOf(readsOf(relay, outside, ...others));
     const [hit, ...more] = await hitsOf(index, 'which address does the relay loopback use?', { minScore: 0.1 });
     assert.deepEqual(more, []);
-    assert.deepEqual({ ...hit, score: 0 }, { path: '/m/relay.md', source: 'memory', outside: false, score: 0, lines: ['relay', 'The relay binds the loopback address.'], context: { at: DOCUMENT_AT } });
+    assert.deepEqual({ ...hit, score: 0 }, { path: '/m/relay.md', source: 'memory', outside: false, score: 0, lines: ['relay', 'The relay binds the loopback address.'], context: { at: DOCUMENT_AT }, indexed: { size: relay.size, changedAt: relay.changedAt } });
     const [task] = await hitsOf(index, 'toaster fuse');
     assert.equal(task?.outside, true);
     assert.equal(task?.lines[0], 'Toaster fuse');
     assert.ok(task?.lines.every((line) => !/\p{Cc}/u.test(line)));
+  });
+
+  it("gives each hit its document's own size and time of change, whatever its source", async () => {
+    const states = RECALL_SOURCES.map((source, place) => ({ source, size: 40 + place, changedAt: DOCUMENT_AT + place + 0.5 }));
+    const documents = states.map(({ source, ...state }) => {
+      const document = source === 'case' ? caseDocument('C1', 'relay loopback') : recallDocument({ source, path: `/${source}/relay`, body: 'relay loopback' });
+      return { ...document, ...state };
+    });
+    const hits = await hitsOf(await indexOf(readsOf(...documents, ...others)), 'relay loopback', { minScore: 0 });
+    const held = new Map(hits.map(({ source, indexed }) => [source, indexed]));
+    assert.equal(hits.length, states.length);
+    for (const { source, ...state } of states) {
+      assert.deepEqual(held.get(source), state, source);
+    }
   });
 
   it('puts the better match first, holds to the limit and to the lowest score asked for', async () => {

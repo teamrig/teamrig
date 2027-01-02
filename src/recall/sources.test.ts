@@ -15,7 +15,7 @@ import { testTask } from '../testing/task.ts';
 import { assertGrowsLinearly } from '../testing/time-bound.ts';
 import type { SourceRead } from './documents.ts';
 import type { RecallSourceName } from './recall-index.ts';
-import { QUOTED_LINE, readSources, type SourceDeps } from './sources.ts';
+import { fileState, QUOTED_LINE, readSources, type SourceDeps } from './sources.ts';
 
 const HOME = '/u';
 const PROJECT = '/w/app';
@@ -148,6 +148,21 @@ describe('the memory files recall reads', () => {
     assert.deepEqual([read, skipped], [2, []]);
     assert.deepEqual(documents.find((document) => document.path === path), { source: 'memory', path, title: 'relay: Where the relay binds', body: text, outside: false, at: CHANGED_AT, size: Buffer.byteLength(text), changedAt: CHANGED_AT });
     assert.equal(documents.find((document) => document.path !== path)?.outside, true);
+  });
+
+  it('hold the size and time a file had before its text was read, so a write in between shows as a change', async () => {
+    const path = join(MEMORY, 'relay.md');
+    class WrittenMeanwhile extends MemoryFiles {
+      override async read(asked: string): Promise<string | undefined> {
+        await this.write(asked, 'Newer.\n');
+        return super.read(asked);
+      }
+    }
+    const files = new WrittenMeanwhile({ [path]: 'Old.\n' }, new FakeClock(CHANGED_AT));
+    const { documents } = await sourceOf({ ...world(), files }, 'memory');
+    assert.deepEqual(documents.map(({ body, size }) => [body, size]), [['Newer.\n', 5]]);
+    assert.deepEqual(await fileState(files, path), { size: 7, changedAt: CHANGED_AT });
+    assert.equal(await fileState(files, join(MEMORY, 'gone.md')), undefined);
   });
 
   it('are none, and no error, for AI CLIs that keep no folder', async () => {

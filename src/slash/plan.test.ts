@@ -37,6 +37,14 @@ describe('planSlash', () => {
     assert.deepEqual(planSlash(['who'], TABLE), { kind: 'as-typed', argv: ['who'], effect: 'read' });
   });
 
+  it('takes a line of a read command as a write when it carries one of its write switches', () => {
+    const table: CommandTable = { ...TABLE, writeSwitches: { list: ['all'] } };
+    assert.deepEqual(planSlash(['list', '--all'], table), { kind: 'fill', command: 'list', argv: ['list', '--all'], effect: 'write' });
+    assert.deepEqual(planSlash(['list'], table), { kind: 'fill', command: 'list', argv: ['list'], effect: 'read' });
+    assert.deepEqual(planSlash(['recall', '--rebuild'], COMMAND_TABLE), { kind: 'fill', command: 'recall', argv: ['recall', '--rebuild'], effect: 'write' });
+    assert.deepEqual(planSlash(['recall', 'why'], COMMAND_TABLE), { kind: 'fill', command: 'recall', argv: ['recall', 'why'], effect: 'read' });
+  });
+
   it('treats a command with no effect as a write', () => {
     assert.deepEqual(planSlash(['mystery'], TABLE), { kind: 'fill', command: 'mystery', argv: ['mystery'], effect: 'write' });
   });
@@ -86,7 +94,7 @@ describe('withSession', () => {
 
 describe("planSlash over the CLI's own table", () => {
   it('runs these reads as the tab session at once', () => {
-    assert.deepEqual(sessionReads(COMMAND_TABLE), ['list', 'show', 'check', 'plan', 'trim', 'verify', 'stats', 'report done', 'goal list', 'goal show', 'inbox status', 'replies', 'rules', 'meeting list', 'decisions', 'read', 'view', 'issue search', 'issue show', 'budget', 'schedule']);
+    assert.deepEqual(sessionReads(COMMAND_TABLE), ['list', 'show', 'check', 'plan', 'trim', 'verify', 'stats', 'report done', 'recall', 'goal list', 'goal show', 'inbox status', 'replies', 'rules', 'meeting list', 'decisions', 'read', 'view', 'issue search', 'issue show', 'budget', 'schedule']);
     assert.deepEqual(sessionReads(TABLE), ['list']);
   });
 

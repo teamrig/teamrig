@@ -170,6 +170,16 @@ describe('recordQueuedStep', () => {
   });
 });
 
+describe('recordQueuedStep: the reason to run a check CI repeats (T8429)', () => {
+  it('records it on the start and end records', async () => {
+    const { files, ports } = world();
+    const localWhy = { reason: 'live-proof', text: 'the trial on this host' } as const;
+    await recordQueuedStep(ports, UNSAMPLED, { session: 'po', kind: 'build', what: 'build', localWhy }, async () => 0, () => 0);
+    const start = { ...START, localWhy };
+    assert.deepEqual(records(files), [start, { ...start, endedAt: '2030-01-08T10:00:00.000Z', exitCode: 0 }]);
+  });
+});
+
 describe('recordQueuedStep: the wait', () => {
   it('records the ms waited by cause and the free memory at the queueing on the start record, the end record keeping them', async () => {
     const { files, steps, ports } = world();

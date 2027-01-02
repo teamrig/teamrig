@@ -120,3 +120,7 @@ export function isFeature(task) {
 }
 /** Task ids are `T` and a positive integer, allocated in order by the register. */
 export const TASK_ID = /^T[1-9]\d*$/;
+/** Every task id `text` names as a word of its own, each once, in order; one after a team (`web/T1`) counts too. */
+export function taskIdsIn(text) {
+    return [...new Set(text.split(/[^A-Za-z0-9]+/).filter((word) => TASK_ID.test(word)))];
+}

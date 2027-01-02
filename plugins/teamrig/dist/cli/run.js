@@ -11,7 +11,7 @@ import { MERGE_FLAGS, MERGE_SWITCHES } from "./commands/merge-args.js";
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from "./commands/queue-args.js";
 import { CommandHelp } from "./help.js";
 import { isHookCommand, runHook } from "./hook-run.js";
-import { HELP, parseArgs, UsageError, VERSION } from "./args.js";
+import { effectOfLine, HELP, parseArgs, UsageError, VERSION } from "./args.js";
 import { RENAMED } from "./renamed.js";
 import { EXIT, RefusedError } from "./runtime.js";
 import { guardInputGate } from "./hook-input-gate.js";
@@ -25,6 +25,7 @@ const statsCommands = () => import("./commands/stats.js");
 const reportCommands = () => import("./commands/report.js");
 const goalCommands = () => import("./commands/goal.js");
 const caseCommands = () => import("./commands/case.js");
+const recallCommands = () => import("./commands/recall.js");
 const inboxCommands = () => import("./commands/inbox.js");
 const repliesCommands = () => import("./commands/replies.js");
 const overviewCommand = () => import("./commands/overview.js");
@@ -208,6 +209,7 @@ const COMMANDS = {
     'report done': { effect: 'read', flags: ['session', 'day'], switches: ['all'], load: async () => (await reportCommands()).reportDone },
     'case confirm': { effect: 'write', flags: ['session', 'why'], load: async () => (await caseCommands()).caseConfirm },
     'case drop': { effect: 'write', flags: ['session', 'why'], load: async () => (await caseCommands()).caseDrop },
+    recall: { effect: 'read', writeSwitches: ['rebuild'], flags: ['session'], switches: ['json', 'rebuild'], load: async () => (await recallCommands()).recall },
     'goal add': { effect: 'write', flags: ['session', 'title', 'start', 'target', 'parent'], load: async () => (await goalCommands()).goalAdd },
     'goal set': { effect: 'write', flags: ['session', 'target', 'title', 'slice', 'note'], load: async () => (await goalCommands()).goalSet },
     'goal slice': { effect: 'write', flags: ['session', 'title', 'owner', 'ship', 'proof', 'tasks', 'size', 'proven', 'note'], load: async () => (await goalCommands()).goalSlice },
@@ -433,7 +435,7 @@ const COMMANDS = {
     'worktree add': { effect: 'write', flags: ['repo', 'task', 'type'], load: async () => (await worktreeCommands()).add },
     'worktree remove': { effect: 'write', flags: ['base', 'session'], switches: ['delete-branch', 'dry-run'], load: async () => (await worktreeCommands()).remove },
     'branch prune': { effect: 'write', flags: ['repo', 'base'], switches: ['yes'], load: async () => (await branchCommands()).prune },
-    test: { effect: 'write', flags: ['session'], rest: true, load: async () => (await testCommand()).test },
+    test: { effect: 'write', flags: ['session', 'local-why'], rest: true, load: async () => (await testCommand()).test },
     'redact-exec': { effect: 'write', flags: ['session', 'shell', 'encoded-command'], rest: true, load: async () => (await redactExecCommand()).redactExec },
     run: { effect: 'write', flags: ['session'], rest: true, load: async () => (await runOverlayCommand()).runOverlay },
     'overlay install': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await overlayInstallCommand()).overlayInstall },
@@ -525,10 +527,12 @@ export const COMMAND_FLAGS = Object.fromEntries(Object.entries(COMMANDS).map(([n
 export const COMMAND_SWITCHES = Object.fromEntries(Object.entries(COMMANDS).map(([name, spec]) => [name, spec.switches ?? []]));
 /** Each command's effect, so `/teamrig` knows what runs at once, what only when the person typed it, and what never. */
 export const COMMAND_EFFECTS = Object.fromEntries(Object.entries(COMMANDS).map(([name, spec]) => [name, spec.effect]));
+/** Each command's switches that make its line a write, for a command that is a read without them. */
+export const COMMAND_WRITE_SWITCHES = Object.fromEntries(Object.entries(COMMANDS).flatMap(([name, spec]) => (spec.writeSwitches === undefined ? [] : [[name, spec.writeSwitches]])));
 /** The commands that take a command line after `--`. */
 export const COMMAND_REST = new Set(Object.entries(COMMANDS).flatMap(([name, spec]) => (spec.rest === true ? [name] : [])));
 /** The table a line is read with, and each command's effect: what `/teamrig` plans a line from (src/slash/plan.ts). */
-export const COMMAND_TABLE = { flags: COMMAND_FLAGS, switches: COMMAND_SWITCHES, renamed: RENAMED, rest: COMMAND_REST, effects: COMMAND_EFFECTS };
+export const COMMAND_TABLE = { flags: COMMAND_FLAGS, switches: COMMAND_SWITCHES, renamed: RENAMED, rest: COMMAND_REST, effects: COMMAND_EFFECTS, writeSwitches: COMMAND_WRITE_SWITCHES };
 export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|name>, else $${ENV.session}; every command takes --session <id|name> and --team <team>, and --host <id> for the host it runs in, else the first in hosts)
   team create <team> --sessions <id,id> [--lead <id>] [--project <dir>] [--parent <team>] [--sandbox <kind>] [--approval <word>] [--network on|off] [--new] [--dry-run]
       writes the team config, ties the project folder to the team (the lead defaults to lead) and
@@ -1031,6 +1035,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       incident, reopened or owner-decided task gets when set done), adding why the case went as it did
   case drop <C<n>> --why "<why not>"   the owning session turns a draft case record down, adding why
       it is no lesson to keep; the file stays, and recall skips it
+  recall "<question>" [--json]   up to 5 places the team already wrote about it, best first, from its case
+      records, memory notes, skills and task notes: places to look, not answers; it reads the index as built
+  recall --rebuild   builds that index anew from its sources, naming each document it left out and why; a
+      build that fails leaves an index built before, if any, as it was
   goal add <tag> --title "<title>" --target <YYYY-MM-DD> [--start <YYYY-MM-DD>] [--parent <tag>]
       the lead adds one of the team's goals: a tag (A1, A2.1), a title and its planned window from
       --start (default today) to --target; --parent: the goal it is part of (a key result, refused past
@@ -1674,7 +1682,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the tip it was judged at. A dry run by default: lists each delete and the counts; --yes deletes
       them. REFUSED when git cannot list the local branches and history; FAILED when a delete failed,
       the rest carried out
-  queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--after T5,T6|none] [--small] [--exclusive] [--light] [--pre-push] [--detach] [--quiet] [--after-run <id>] -- <command ...> | queue --json   runs one queued step
+  queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--after T5,T6|none] [--small] [--exclusive] [--light] [--pre-push] [--detach] [--quiet] [--after-run <id>] [--local-why "<reason>: <text>"] -- <command ...> | queue --json   runs one queued step
       (a build, a test run, a database script) in its turn under the host lock, so the host runs only what its memory allows, and at
       below-normal CPU priority (nice 10 on POSIX; a blocker's step at normal), which every process it starts inherits, so your
       terminal and apps win the CPU: waits in line for the lock, kills the step and every process it started after
@@ -1730,7 +1738,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       says the step after it will not run), and also at the pass of a run whose next step is --quiet, as that step
       wakes no one; refused for a run id no run of the session holds. --quiet (with --detach): prints no QUEUED line
       and posts nothing when the step starts or passes; one that fails, is killed, refused, not run or found dead
-      leaves one inbox line that wakes no one (a loud step not run after it wakes its session itself). --json (no
+      leaves one inbox line that wakes no one (a loud step not run after it wakes its session itself). --local-why:
+      why a check the repository's CI runs again (delivery.repos.<name>.ciRepeats) must run here, the reason one of
+      ci-failure, live-proof, old-code or lead, the text one line of up to 200 characters, kept in the ledger; such a
+      step without it is REFUSED before it joins the line (never a push's or merge's own checks, a git hook's or the ship tool's). --json (no
       --what, step flags or command): prints the host queue as one JSON object and runs nothing: the running steps
       with their run limit, an estimate and a merge's read of its checks, the line with what each waits on, the last
       20 ended (docs/queue-json.md)
@@ -1847,12 +1858,13 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   deploy-status                the deploy state now: the host lock's holder, the queue cutoff and the
       reset blackout, the deploy freezes and jobs still open, and what each repository with a deploy block
       has pushed but not deployed (it fetches each main checkout)
-  test [--session <id|name>] -- <command ...>   runs a test command in the shell, writes all it printed
+  test [--session <id|name>] [--local-why "<reason>: <text>"] -- <command ...>   runs a test command in the shell, writes all it printed
       to a log as it arrives (each session keeps its newest 20) and prints one PASS or FAIL line, then each
       failing test within tests.maxFailureChars; a process the command left holding its output is let go
       2 s after the command ends, and the log says so; in a team through teamrig queue --kind test, one
       node spec file as --small, anything more as a heavy step; a run silent for tests.idleStopSeconds is
-      stopped with every process it started and fails; exit 0 when the command passed, 1 otherwise. One
+      stopped with every process it started and fails; exit 0 when the command passed, 1 otherwise. --local-why: why
+      a run the repository's CI repeats must run here, as queue takes it; without it such a run is REFUSED. One
       quoted word runs as a shell line ("npm run build && npm test"); several run as one command, each
       word passed as is, so a word that is only &&, || or ; is REFUSED before anything runs
   redact-exec [--session <id|name>] [--shell <cmd|sh|bash|powershell>] (--encoded-command <text> | -- <command ...>)
@@ -1992,6 +2004,7 @@ export async function runCli(given, runtime) {
         if (spec === undefined) {
             throw new UsageError(`unknown command "${args.command}"`);
         }
+        const effect = effectOfLine(spec.effect, spec.writeSwitches ?? [], args.switches);
         const teamFlag = args.flags.get('team') ?? args.common.get('team');
         // Loaded only when the choice needs the team's list (host-choice.ts): a hook loads none of the config code for it.
         const teamHosts = async () => (await import("./team-hosts.js")).teamHostsOf(runtime, teamFlag);
@@ -2007,7 +2020,7 @@ export async function runCli(given, runtime) {
                 const common = await import("./common-flags.js");
                 await common.checkCommonFlags(args, run);
             }
-            if (spec.effect === 'write' && spec.bindsTab !== true) {
+            if (effect === 'write' && spec.bindsTab !== true) {
                 // A write runs only as the tab's own session, whatever --session says (T3082); a tab's binding has its own rule.
                 await (await tabSessionCommands()).refuseAnotherTabSession(args, run);
             }
@@ -2035,7 +2048,7 @@ export async function runCli(given, runtime) {
         // unless it may ask its person's yes and go on to write; a run that only asks (--ask) never writes.
         const asks = spec.terminalYes === true && mayAskYes(hosted) && !args.switches.has(ASK_SWITCH);
         const preview = isSettingsWriter(args.command) && !args.switches.has(WRITE_SWITCH) && !asks;
-        if (spec.effect !== 'write' || args.switches.has('dry-run') || preview) {
+        if (effect !== 'write' || args.switches.has('dry-run') || preview) {
             if (spec.startsSession === true) {
                 // A session a frozen team's launch would start works that team here, beside its moved copy (T6844).
                 await (await import("./moved-guard.js")).refuseMovedTeam(args, hosted);

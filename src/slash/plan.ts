@@ -1,4 +1,5 @@
 import {
+  effectOfLine,
   parseArgs,
   REST_MARKER,
   UsageError,
@@ -17,6 +18,8 @@ export interface CommandTable {
   readonly renamed: Renamed;
   readonly rest: CommandRest;
   readonly effects: CommandEffects;
+  /** The switches that make a line of a `read` command a `write`; a command left out has none. */
+  readonly writeSwitches?: CommandSwitches;
 }
 
 /**
@@ -67,7 +70,7 @@ export function planSlash(argv: readonly string[], table: CommandTable): SlashPl
     return { kind: 'as-typed', argv, effect: 'read' };
   }
   const { command } = parsed;
-  const declared = table.effects[command];
+  const declared = effectOfLine(table.effects[command], table.writeSwitches?.[command] ?? [], parsed.switches);
   if (declared === 'internal') {
     return { kind: 'internal', command };
   }

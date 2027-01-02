@@ -7,5 +7,6 @@ export const RULES_FEATURES = {
   'rules.rules-folder': { doc: 'the rules folder of a project', byDefault: 'on' },
   'rules.memory': { doc: 'memory files kept between sessions', byDefault: 'on' },
   'rules.case-records': { doc: "case records drafted on a qualifying done and from a handover's decisions and dead ends", byDefault: 'on' },
+  'rules.recall': { doc: "a question answered from the team's case records, memory notes, skills and task notes", byDefault: 'on' },
   'rules.start-size': { doc: "the CLI's limits on the start text, a rules file and a skill's listing", byDefault: 'on' },
 } as const satisfies HostGroup<'rules'>;

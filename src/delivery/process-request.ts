@@ -20,6 +20,45 @@ export function isStepKind(value: unknown): value is StepKind {
   return STEP_KINDS.some((kind) => kind === value);
 }
 
+/** The kinds of step a change request's CI can repeat (`delivery.repos.<name>.ciRepeats`): its checks, never a step that moves a branch. */
+export const CI_REPEAT_KINDS = ['build', 'test', 'lint'] as const satisfies readonly StepKind[];
+
+export type CiRepeatKind = (typeof CI_REPEAT_KINDS)[number];
+
+export function isCiRepeatKind(value: unknown): value is CiRepeatKind {
+  return CI_REPEAT_KINDS.some((kind) => kind === value);
+}
+
+/**
+ * Why a step that repeats a CI check runs here all the same (`--local-why`): to find the cause of a CI failure, to prove
+ * something live, to see a spec fail on the old code, or on the lead's word.
+ */
+export const LOCAL_WHY_REASONS = ['ci-failure', 'live-proof', 'old-code', 'lead'] as const;
+
+export type LocalWhyReason = (typeof LOCAL_WHY_REASONS)[number];
+
+export function isLocalWhyReason(value: unknown): value is LocalWhyReason {
+  return LOCAL_WHY_REASONS.some((reason) => reason === value);
+}
+
+/** A step's reason to run here a check its repository's CI repeats: which of the reasons, and the caller's own words. */
+export interface LocalWhy {
+  readonly reason: LocalWhyReason;
+  readonly text: string;
+}
+
+/** The characters a reason's own words hold at most, as it stands in every record of its step. */
+export const LOCAL_WHY_MAX_LENGTH = 200;
+
+/** A reason as a record stores it. */
+export function isLocalWhy(value: unknown): value is LocalWhy {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const { reason, text } = value;
+  return isLocalWhyReason(reason) && typeof text === 'string' && text !== '' && text.length <= LOCAL_WHY_MAX_LENGTH;
+}
+
 /**
  * The kinds that move a main branch, which hold their repository's ship slot (T2727): two of them beside each other
  * race to main, and the later one's rebase or merge fails after its whole run. A `push` is not one, as most push a branch.
@@ -219,14 +258,27 @@ function scriptKindOf(script: string): StepKind | undefined {
 const VALUED_FLAGS: ReadonlySet<string> = new Set(['--prefix', '-C', '--dir', '--cwd', '--filter', '-F', '--workspace']);
 
 /**
- * The kind of the script a package runner runs (`npm test`, `npm --prefix app run lint`, `pnpm build`): the word after
- * `run`, else its first word that is neither a flag nor a flag's value; undefined for another script.
+ * The script a package runner runs (`npm test`, `npm --prefix app run lint`, `pnpm build`): the word after `run`, else
+ * its first word that is neither a flag nor a flag's value; undefined when it names none.
  */
-function packageScriptKindOf(words: readonly string[], runner: number): StepKind | undefined {
+function packageScriptOf(words: readonly string[], runner: number): string | undefined {
   const rest = words.slice(runner + 1);
   const run = rest.findIndex((word) => word === 'run' || word === 'run-script');
-  const script = run >= 0 ? rest[run + 1] : rest.find((word, index) => !word.startsWith('-') && !VALUED_FLAGS.has(rest[index - 1] ?? ''));
+  return run >= 0 ? rest[run + 1] : rest.find((word, index) => !word.startsWith('-') && !VALUED_FLAGS.has(rest[index - 1] ?? ''));
+}
+
+/** The kind of the script a package runner runs; undefined for a script whose name shows none. */
+function packageScriptKindOf(words: readonly string[], runner: number): StepKind | undefined {
+  const script = packageScriptOf(words, runner);
   return script === undefined ? undefined : scriptKindOf(script);
+}
+
+/** The package scripts a command runs, by name, one for each package runner among its words. */
+export function scriptsOfCommand(words: readonly string[]): string[] {
+  return words.flatMap((word, index) => {
+    const script = PACKAGE_RUNNERS.has(programOf(word)) ? packageScriptOf(words, index) : undefined;
+    return script === undefined ? [] : [script];
+  });
 }
 
 /**

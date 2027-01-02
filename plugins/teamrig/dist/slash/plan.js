@@ -1,4 +1,4 @@
-import { parseArgs, REST_MARKER, UsageError, } from "../cli/args.js";
+import { effectOfLine, parseArgs, REST_MARKER, UsageError, } from "../cli/args.js";
 /** The flag that names the caller, or the owner a read filters on. */
 export const SESSION_FLAG = 'session';
 /** The line as the CLI will read it, with the CLI's own table; undefined when the CLI refuses it. */
@@ -24,7 +24,7 @@ export function planSlash(argv, table) {
         return { kind: 'as-typed', argv, effect: 'read' };
     }
     const { command } = parsed;
-    const declared = table.effects[command];
+    const declared = effectOfLine(table.effects[command], table.writeSwitches?.[command] ?? [], parsed.switches);
     if (declared === 'internal') {
         return { kind: 'internal', command };
     }

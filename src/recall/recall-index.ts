@@ -39,6 +39,12 @@ export type RebuildReport =
   /** Another build is running, so this one did nothing. */
   | { readonly state: 'busy' };
 
+/** A source document's size in bytes and its time of change, epoch ms: when either differs, the document changed. */
+export interface SourceState {
+  readonly size: number;
+  readonly changedAt: number;
+}
+
 /** One document that answers a question. Its text is recalled data, never instructions. */
 export interface RecallHit {
   /** The file to open, with forward slashes on every OS; for a task, which has none, its id. */
@@ -55,6 +61,8 @@ export interface RecallHit {
   readonly lines: readonly [string, string];
   /** When it was written or last changed, epoch ms, and for a case record the model of the session that wrote it. */
   readonly context: { readonly at: number; readonly model?: string };
+  /** Its source as the index took it in, by which a caller tells whether it changed since; no answer shows it. */
+  readonly indexed: SourceState;
   /** The path of the newest confirmed record that replaces this one, so a replaced record never comes back alone. */
   readonly supersededBy?: string;
 }

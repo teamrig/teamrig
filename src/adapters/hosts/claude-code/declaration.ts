@@ -61,6 +61,7 @@ export const declaration: HostDeclaration = {
     'rules.rules-folder': SUPPORTED,
     'rules.memory': provedOnWindows('rules.memory', REFRESH_RUN),
     'rules.case-records': SUPPORTED,
+    'rules.recall': SUPPORTED,
     'rules.start-size': provedOnWindows('rules.start-size', REFRESH_RUN),
     'inbox.prompt-line': provedOnWindows('inbox.prompt-line', SCAN),
     'context.compact-hold': SUPPORTED,

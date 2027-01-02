@@ -39,7 +39,7 @@ export const HOST_PORT_FEATURES = {
   transcriptFiles: ['budget.transcripts', 'sessions.resume', 'sessions.carry'],
   usage: ['budget.usage', 'context.size', 'budget.week-reading', 'budget.five-hour', 'budget.pools', 'budget.windows'],
   statusLine: ['budget.status-line'],
-  paths: ['rules.instruction-files', 'rules.rules-folder', 'rules.memory', 'rules.start-size', 'skills.team', 'helpers.agent-types', 'hooks.readonly-allow'],
+  paths: ['rules.instruction-files', 'rules.rules-folder', 'rules.memory', 'rules.recall', 'rules.start-size', 'skills.team', 'helpers.agent-types', 'hooks.readonly-allow'],
   secrets: ['hooks.file-guard', 'hooks.output-redact', 'hooks.prompt-secret'],
   permissions: ['permissions.deny-lines', 'permissions.allow-sync', 'permissions.auto-mode-routes'],
   plugin: ['plugin.install-update', 'plugin.cli-on-path'],

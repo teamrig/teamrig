@@ -10,6 +10,7 @@ import { commandHeader, LiveLog, pruneLogs, reserveLog } from "../../test-run/lo
 import { cleanOutput, parseTestOutput } from "../../test-run/parse.js";
 import { labelOf, reportLines } from "../../test-run/report.js";
 import { commandLine } from "../../test-run/shell.js";
+import { LOCAL_WHY_FLAG, localWhyOf, refuseCiRepeat, refuseSecretWhy, withLocalWhy, withoutLocalWhy } from "../ci-repeat-check.js";
 import { sessionRef, shellWordsOf } from "../inputs.js";
 import { openKit, rosterOf, teamFolders } from "../kit.js";
 import { EXIT } from "../runtime.js";
@@ -30,17 +31,18 @@ function givenSession(args, runtime) {
  * kit home's logs folder and the default cap, so the command works in any folder.
  */
 async function logPlace(runtime, session) {
-    const found = await resolveTeam(runtime.files, runtime.env, teamFolders(runtime, [runtime.cwd]));
-    if (found.kind !== 'team') {
-        return { dir: join(resolveKitHome(runtime.env, runtime.userHome), 'logs'), session, maxFailureChars: DEFAULT_TESTS.maxFailureChars, idleStopSeconds: DEFAULT_TESTS.idleStopSeconds, passEnv: DEFAULT_PASS_ENV, hidden: [], queued: false };
+    const team = await resolveTeam(runtime.files, runtime.env, teamFolders(runtime, [runtime.cwd]));
+    if (team.kind !== 'team') {
+        return { dir: join(resolveKitHome(runtime.env, runtime.userHome), 'logs'), session, maxFailureChars: DEFAULT_TESTS.maxFailureChars, idleStopSeconds: DEFAULT_TESTS.idleStopSeconds, passEnv: DEFAULT_PASS_ENV, hidden: [] };
     }
-    const kit = await openKit(runtime, found.team);
+    const kit = await openKit(runtime, team.team);
     if (kit.load.status !== 'loaded') {
-        return { dir: kit.paths.logs, session, maxFailureChars: DEFAULT_TESTS.maxFailureChars, idleStopSeconds: DEFAULT_TESTS.idleStopSeconds, passEnv: DEFAULT_PASS_ENV, hidden: [], queued: false };
+        return { dir: kit.paths.logs, session, maxFailureChars: DEFAULT_TESTS.maxFailureChars, idleStopSeconds: DEFAULT_TESTS.idleStopSeconds, passEnv: DEFAULT_PASS_ENV, hidden: [] };
     }
     const { config } = kit.load;
-    const known = session === null ? undefined : (await rosterOf(runtime, kit, config)).lookup(session);
-    return { dir: kit.paths.logs, session: known?.ok === true ? known.id : session, maxFailureChars: config.tests.maxFailureChars, idleStopSeconds: config.tests.idleStopSeconds, passEnv: config.delivery.passEnv, hidden: await hiddenVariablesOf(runtime, config), queued: true };
+    const found = session === null ? undefined : (await rosterOf(runtime, kit, config)).lookup(session);
+    const known = found?.ok === true ? found.id : undefined;
+    return { dir: kit.paths.logs, session: known ?? session, maxFailureChars: config.tests.maxFailureChars, idleStopSeconds: config.tests.idleStopSeconds, passEnv: config.delivery.passEnv, hidden: await hiddenVariablesOf(runtime, config), queued: { kit, config, ...(known === undefined ? {} : { session: known }) } };
 }
 /** A spec file's name, and the characters of a glob, which may match many. */
 const SPEC_FILE = /\.test\.[cm]?[jt]sx?$/;
@@ -70,6 +72,24 @@ export function queuedWords(self, words, session) {
 function queuedWhat(words) {
     return `test: ${labelOf(words)}`;
 }
+/**
+ * Refuses a run that repeats a check its repository's CI runs (ci-repeat-check.ts), or whose reason looks like it holds a
+ * secret, before its log is made: the queue it starts would refuse it too, but as a failed run with a log. Under a
+ * queued step, and for a session the roster does not know, the queue decides by itself.
+ */
+async function refuseUpFront(runtime, team, words, folder, why) {
+    const { kit, config, session } = team;
+    refuseSecretWhy(config, why);
+    if (session !== undefined && (runtime.env[ENV.hostLock] ?? '').trim() === '') {
+        await refuseCiRepeat(runtime, kit, config, { session, what: queuedWhat(words), words, folder, request: { kind: 'test' } }, why);
+    }
+}
+/** The run's environment: no credential the team holds back, and the reason of `args` for the queue alone, which a bare run has no use for. */
+function runEnv(runtime, place, args) {
+    const env = withoutLocalWhy(withoutCredentials(runtime.env, place.passEnv, place.hidden));
+    const why = args.flags.get(LOCAL_WHY_FLAG);
+    return place.queued === undefined || why === undefined ? env : { ...env, [ENV.localWhy]: why };
+}
 /** Runs the command; when it cannot start, the log (holding the command line) says why before the error goes on. */
 async function runLogged(runtime, request, log, live) {
     try {
@@ -85,24 +105,29 @@ async function runLogged(runtime, request, log, live) {
  * numbered log (the session's newest 20 are kept) and prints one PASS or FAIL line, then each failing
  * test within `tests.maxFailureChars`, so a long test run costs the model a few lines. A run that prints
  * nothing for `tests.idleStopSeconds` (a queued one from its step's start) is stopped with every process it started
- * and fails (#1532). Exit 0 when
- * the command passed, 1 otherwise.
+ * and fails (#1532). In a team, a run its repository's CI repeats needs `--local-why` (`refuseUpFront`). Exit 0 when
+ * the command passed, 1 otherwise, 2 refused.
  */
-export async function test(args, runtime) {
+export async function test(given, runtime) {
+    const args = withLocalWhy(given, runtime.env);
+    const why = localWhyOf(args);
     const words = shellWordsOf(args, runtime.platform);
     const place = await logPlace(runtime, givenSession(args, runtime));
     const command = commandLine(words, runtime.platform);
     const folder = stepFolderOf(words, runtime.cwd, runtime.platform);
+    if (place.queued !== undefined) {
+        await refuseUpFront(runtime, place.queued, words, folder, why);
+    }
     const header = treeHeader(folder, runtime.trees.ranIn(folder)) + commandHeader(command);
     const log = await reserveLog(runtime.files, place.dir, place.session, header);
-    const run = place.queued ? commandLine(queuedWords(runtime.self, words, place.session), runtime.platform) : command;
+    const run = place.queued !== undefined ? commandLine(queuedWords(runtime.self, words, place.session), runtime.platform) : command;
     const started = runtime.clock.now();
     const live = new LiveLog(runtime.files, log);
     // A queued run is timed from its step's start line: its wait for its turn in the queue prints nothing for long spells.
     // Only the line's start is matched: the label reaches the queue through a shell line, which may print it otherwise
     // (cmd.exe expands %NAME% even inside double quotes), and before its step starts the queue prints nothing of the step's.
-    const idleFrom = place.queued ? { idleFrom: STEP_RUNNING } : {};
-    const result = await runLogged(runtime, { command: run, cwd: runtime.cwd, env: withoutCredentials(runtime.env, place.passEnv, place.hidden), idleMs: place.idleStopSeconds * 1000, ...idleFrom }, log, live);
+    const idleFrom = place.queued !== undefined ? { idleFrom: STEP_RUNNING } : {};
+    const result = await runLogged(runtime, { command: run, cwd: runtime.cwd, env: runEnv(runtime, place, args), idleMs: place.idleStopSeconds * 1000, ...idleFrom }, log, live);
     const tookMs = runtime.clock.now() - started;
     const output = cleanOutput(result.output);
     await live.end(result.end, result.heldOpen === true);

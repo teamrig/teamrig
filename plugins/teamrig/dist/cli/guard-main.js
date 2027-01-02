@@ -89,6 +89,11 @@ var init_home = __esm({
        * starts a worker per core reads it. Unset for a small step on an idle host, and where the ceiling limits nothing.
        */
       cpuWorkers: "TEAMRIG_CPU_WORKERS",
+      /**
+       * The reason `teamrig test --local-why` was given, set for the `teamrig queue` it starts alone: in the command, one
+       * shell line, its text would be read as shell. The queue takes it out of its step's environment.
+       */
+      localWhy: "TEAMRIG_LOCAL_WHY",
       /** The session `teamrig launch` runs Claude Code for: it starts Claude Code again after an automatic restart. */
       launched: "TEAMRIG_LAUNCHED",
       /**

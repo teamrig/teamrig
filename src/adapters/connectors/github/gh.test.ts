@@ -991,6 +991,32 @@ describe('the label calls', () => {
     }
   });
 
+  it('refuses a percent escape anywhere in an endpoint but a label segment, which a server could decode to another path', () => {
+    const text = JSON.stringify({ body: 'hi' });
+    const calls: readonly GhCall[] = [
+      { args: ['api', 'gr%61phql', '-f', `query=${OPEN_ISSUES_QUERY}`] },
+      { ...issueCreateCall(DRAFT), args: ['api', 'repos/acm%65/web/issues', '-X', 'POST', '--input', '-'] },
+      { args: ['api', 'repos/acme/w%65b/issues/7/comments', '-X', 'POST', '--input', '-'], input: text },
+      { args: ['api', 'repos/acme/web/%69ssues/7/comments', '-X', 'POST', '--input', '-'], input: text },
+      { args: ['api', 'repos/acme/web/issues/%37/comments', '-X', 'POST', '--input', '-'], input: text },
+      { args: ['api', 'repos/acme/web/issues/7/%63omments', '-X', 'POST', '--input', '-'], input: text },
+      { args: ['api', 'repos/acme/web/issues/7/l%61bels', '-X', 'POST', '-f', 'labels[]=p1'] },
+      { args: ['api', 'repos/acme/web/issues/7/assignee%73', '-X', 'POST', '-f', 'assignees[]=octocat'] },
+      { args: ['api', 'repos/acme/web/assignees/octo%63at'] },
+      { args: ['api', 'users/octo%63at'] },
+      { args: ['api', 'repos/acme/web/l%61bels/p1'] },
+      { args: ['api', 'repos/acme/web/issues/7/sub%5Fissues', '-X', 'POST', '-F', 'sub_issue_id=12'] },
+      { args: ['api', '-i', 'repos/acme/web/%69ssues?state=all&sort=updated&per_page=1'] },
+    ];
+    for (const call of calls) {
+      const { args } = call;
+      const at = args[1] === '-i' ? 2 : 1;
+      const plain = args.map((arg, index) => (index === at ? decodeURIComponent(arg) : arg));
+      assert.equal(isAllowedGhCall({ ...call, args: plain }), true, `the same call unescaped passes: ${plain.slice(1).join(' ')}`);
+      assert.equal(isAllowedGhCall(call), false, args.slice(1).join(' '));
+    }
+  });
+
   it("refuses a remove that steps out of the label's segment, carries a field or flag, or deletes the repository's label", () => {
     for (const args of [
       ['api', 'repos/acme/web/issues/7/labels/..', '-X', 'DELETE'],

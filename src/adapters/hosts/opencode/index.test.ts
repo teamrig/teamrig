@@ -16,8 +16,8 @@ describe('the OpenCode adapter', () => {
   });
 
   it('answers every host feature of the registry, honestly', () => {
-    // 61 rows at the registry this slice was built against; hostDeclarationProblems refuses a missing or stray id.
-    assert.equal(Object.keys(declaration.manifest).length, 61);
+    // 62 rows at the registry this slice was built against; hostDeclarationProblems refuses a missing or stray id.
+    assert.equal(Object.keys(declaration.manifest).length, 62);
     for (const row of Object.values(declaration.manifest)) {
       assert.ok(row.kind === 'partial' || row.kind === 'unsupported' || row.kind === 'supported');
     }

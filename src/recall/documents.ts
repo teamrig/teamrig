@@ -1,6 +1,6 @@
 import type { CaseKind } from '../cases/record.ts';
 import type { SecretShapes } from '../core/secret-shapes.ts';
-import type { RecallSourceName, SkippedDocument, SourceCount } from './recall-index.ts';
+import type { RecallSourceName, SkippedDocument, SourceCount, SourceState } from './recall-index.ts';
 import type { RecordLink } from './superseded.ts';
 
 /** What only a case record tells of itself. */
@@ -11,7 +11,7 @@ export interface RecallRecord extends RecordLink {
 }
 
 /** One document as an index takes it in: every text of it that is stored is its path, title, body or record's model. */
-export interface RecallDocument {
+export interface RecallDocument extends SourceState {
   readonly source: RecallSourceName;
   /** The file to open, with forward slashes on every OS; for a task, which has none, its id. */
   readonly path: string;
@@ -21,9 +21,6 @@ export interface RecallDocument {
   readonly outside: boolean;
   /** When it was written or last changed, epoch ms, as a hit shows it. */
   readonly at: number;
-  /** The source's size in bytes and its time of change, epoch ms, by which a later update tells what changed. */
-  readonly size: number;
-  readonly changedAt: number;
   readonly record?: RecallRecord;
 }
 

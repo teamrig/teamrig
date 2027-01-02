@@ -38,6 +38,7 @@ import { JsonlEventLog } from "../../register/store.js";
 import { commandLine } from "../../test-run/shell.js";
 import { requiredFlag, UsageError } from "../args.js";
 import { followWaitsOf, hostLockOf, logLineOf } from "../delivery-ports.js";
+import { localWhyOf, refuseCiRepeat, refuseSecretWhy, withLocalWhy, withoutLocalWhy } from "../ci-repeat-check.js";
 import { lineAdmissionOf } from "../line-admission.js";
 import { identityOf } from "../host.js";
 import { sessionRef, shellWordsOf } from "../inputs.js";
@@ -582,15 +583,18 @@ async function refuseStaleInstall(runtime, kind, folder, say) {
  * reaper ends a Bash tool's shell alone), it kills a running step, records exit 129 and frees the lock; a waiting step
  * goes on as a detached run that keeps its place in line while the tab's Claude Code runs (`handsOver`), else stops. With `--pre-push` (a git pre-push hook's checks) it reuses their fresh pass on a clean tree, records
  * one when they pass, and declines a push whose checks waited past PRE_PUSH_MAX_WAIT_MS for the lock (push-pass.ts).
+ * A check its repository's CI repeats is refused before the line unless `--local-why` says why it runs here (ci-repeat-check.ts).
  * Exit 0 when the command passed, 1 when it failed, was killed or was stopped, 2 refused.
  */
-export async function queue(args, runtime) {
-    if (args.switches.has(DISPATCH_SWITCH)) {
-        return dispatchParked(args, runtime);
+export async function queue(given, runtime) {
+    if (given.switches.has(DISPATCH_SWITCH)) {
+        return dispatchParked(given, runtime);
     }
-    if (args.switches.has('json')) {
-        return await queueJson(args, runtime);
+    if (given.switches.has('json')) {
+        return await queueJson(given, runtime);
     }
+    const args = withLocalWhy(given, runtime.env);
+    const why = localWhyOf(args);
     const words = shellWordsOf(args, runtime.platform);
     const what = requiredFlag(args.flags, 'what');
     const request = requestOf(args, words, what);
@@ -614,6 +618,7 @@ export async function queue(args, runtime) {
     const firstArrival = arrivedAtOf(args, runtime.clock.now());
     const kit = await openTeamKit(runtime);
     const config = requireConfig(kit, runtime, 'read');
+    refuseSecretWhy(config, why);
     const { delivery } = config;
     const zone = teamZone(config, runtime);
     const say = logLineOf(runtime, zone);
@@ -627,6 +632,11 @@ export async function queue(args, runtime) {
     const parent = await parentLockOf(runtime, lock, say);
     const session = await sessionOf(args, runtime, kit, await rosterOf(runtime, kit, config), parent);
     const gate = { cutoffUtc: delivery.schedule.queueCutoffUtc, pipelineFreezes: places.pipelineFreezes, kind: request.kind, zone, shipTool: shipToolCheckOf(runtime, kit, config, words, request.kind, detachedId !== undefined) };
+    // A push's own checks run under its lock or as `--pre-push`, a parked run was let in when it was parked, and a ship
+    // tool is the way to CI: none is a check run beside CI (T8429).
+    if (parent === undefined && detachedId === undefined && !args.switches.has('pre-push') && gate.shipTool === undefined) {
+        await refuseCiRepeat(runtime, kit, config, { session, what, words, folder, request }, why);
+    }
     if (detach) {
         if (parent !== undefined) {
             throw new UsageError('--detach under a live host lock: a step a queued step starts runs at once under its lock, and that step waits for its result; run it without --detach');
@@ -653,7 +663,7 @@ export async function queue(args, runtime) {
     const watching = detachedId === undefined ? await watchStarters(runtime, say) : unwatched();
     try {
         const hidden = await hiddenVariablesOf(runtime, config);
-        const step = { what, words, maxRunMinutes, watching, reporting, env: withoutCredentials(runtime.env, delivery.passEnv, hidden) };
+        const step = { what, words, maxRunMinutes, watching, reporting, env: withoutLocalWhy(withoutCredentials(runtime.env, delivery.passEnv, hidden)) };
         const heldBack = heldBackCredentials(runtime.env, delivery.passEnv, hidden);
         if (heldBack.length > 0) {
             // Names only: a step that fails for want of one shows which, and delivery.passEnv is how its owner hands it on.
@@ -676,7 +686,7 @@ export async function queue(args, runtime) {
         const shipped = withShipTask(request, () => shipTaskOfWords(runtime.mergeGit, kit, config, words, runtime.cwd));
         const line = withRepo(await requests.current(shipped), () => shipSlotRepoOf(runtime.mergeGit, kit, config, words, runtime.cwd, runtime.platform));
         // Only the ticket carries the class for now: the ledger's start and refusal records keep the fields their readers take.
-        const owner = { session, ...processRequest(line.kind, line.task, line.priority), ...(detachedId === undefined ? {} : { run: detachedId }) };
+        const owner = { session, ...processRequest(line.kind, line.task, line.priority), ...(detachedId === undefined ? {} : { run: detachedId }), ...(why === undefined ? {} : { localWhy: why }) };
         const waits = new WaitLog(runtime.clock, runtime.memory.freeMb());
         // A parked step is a file anyone can write: its words meet the session's Bash guards again before it waits (T4265).
         const guarded = detachedId === undefined ? undefined : await stepGuardRefusal(runtime, kit, words);
