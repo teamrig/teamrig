@@ -945,6 +945,14 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       opens one discussion on one of the team's repositories, adding no task: the category is one the
       repository has, by its name in any case, and the title and body pass the checks of a reply;
       the token needs Discussions (read and write)
+  github advisory answer --advisory <id> --body-file <path> [--repo <owner/name>] [--task <id>]
+      [--code <code>] [--yes [--resend]]   posts the file's text as one comment in the private thread
+      of an advisory still in triage or a draft; without --yes it shows the text, who can read the
+      thread and a code that binds both, posting nothing; --yes needs --task, a task of yours your
+      leader approved with a note naming the advisory id and that code, which the leader takes from a
+      preview it ran itself; a lead with no leader gives the code with --code; the same answer is never
+      posted twice, and --resend posts one whose end is unknown again, 10 minutes after it was begun;
+      the token needs Repository security advisories
   budget [<id|name>] [--loops|--burn|--misses] [--day <YYYY-MM-DD>] [--all]
       each session's use today, measured from the Claude Code transcripts, against the week's pace,
       the team's spend by class against priorities.allocation, and the use outside the team by folder;

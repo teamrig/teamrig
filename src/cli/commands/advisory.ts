@@ -14,7 +14,7 @@ import { openTeamKit, requireConfig } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { approversIn } from '../ship-approval.ts';
 import { listedTracker } from './listed-tracker.ts';
-import { checkedRepo } from './team-repo.ts';
+import { checkedRepo, type CheckedRepo } from './team-repo.ts';
 
 /**
  * {@link ADVISORY_COLLABORATORS_COMMAND} `--add <login> | --remove <login> [--advisory <id>] [--repo <owner/name>]
@@ -41,7 +41,7 @@ export async function advisoryCollaborators(args: ParsedArgs, runtime: CliRuntim
   }
   const { tracker, repos } = listed;
   if (write && change.kind === 'add') {
-    await clearWrite(args, runtime, repos[0] ?? '', { named: change.login, act: `add ${change.login}` });
+    await clearWrite(args, await checkedRepo(args, runtime, repos[0] ?? ''), { named: change.login, act: `add ${change.login}` });
   }
   const advisories = advisoriesOf(runtime.run, runtime.credentials, runtime.env, new SecretScanner(config.register.secretPatterns));
   const told = new Set<string>();
@@ -91,7 +91,7 @@ export async function advisoryAccept(args: ParsedArgs, runtime: CliRuntime): Pro
   }
   const { tracker, repos } = listed;
   if (write) {
-    await clearWrite(args, runtime, repos[0] ?? '', { named: id, act: `accept ${id}` });
+    await clearWrite(args, await checkedRepo(args, runtime, repos[0] ?? ''), { named: id, act: `accept ${id}` });
   }
   const advisories = advisoriesOf(runtime.run, runtime.credentials, runtime.env, new SecretScanner(config.register.secretPatterns));
   const told = new Set<string>();
@@ -191,22 +191,27 @@ export interface ApprovedAct {
   readonly act: string;
 }
 
+/** The task a gated write was cleared on, with the caller and its leaders: what a second word of its approval is checked on. */
+export type GatedTask = Omit<WriteApproval, keyof ApprovedAct>;
+
 /**
- * Refuses a gated `--yes` the caller's leader did not approve for what it names (approvalRefusal); returns when it may
- * go. The caller must be on the team and the repository the team's, as for every write of `issue` and `pr`.
+ * Refuses a gated `--yes` the caller's leader did not approve for what it names (approvalRefusal); gives the task when
+ * it may go, undefined for a caller with no leader. `checked` holds the caller to the team and the repository to the
+ * team's, as for every write of `issue` and `pr`.
  */
-async function clearWrite(args: ParsedArgs, runtime: CliRuntime, repo: string, wanted: ApprovedAct): Promise<void> {
-  const checked = await checkedRepo(args, runtime, repo);
+export async function clearWrite(args: ParsedArgs, checked: CheckedRepo, wanted: ApprovedAct): Promise<GatedTask | undefined> {
   const approvers = approversIn(checked.team.paths.team, checked.config, checked.caller, checked.team.above);
   if (approvers.length === 0) {
-    return;
+    return undefined;
   }
   const id = requiredFlag(args.flags, 'task').trim().toUpperCase();
   const task = (await checked.team.register.snapshot()).state.tasks.get(id);
-  const refused = approvalRefusal({ id, task, caller: checked.caller, approvers, ...wanted });
+  const gate: GatedTask = { id, task, caller: checked.caller, approvers };
+  const refused = approvalRefusal({ ...gate, ...wanted });
   if (refused !== undefined) {
     throw new RefusedError(`${refused}; nothing was read or written`);
   }
+  return gate;
 }
 
 /** What a gated write's approval is checked on: the task `--task` names (undefined when the register has none), the caller, its leaders and what the write is for. */
@@ -218,7 +223,7 @@ export interface WriteApproval extends ApprovedAct {
 }
 
 /**
- * Why a gated write (`--add`, an accept) may not go, else undefined: the task must exist, be the caller's own (only its
+ * Why a gated write (`--add`, an accept, an answer) may not go, else undefined: the task must exist, be the caller's own (only its
  * owner acts on it), wait on the approval of one of the caller's leaders and have it, and that answer must name what
  * the write is for (a login, an advisory id) as a word, so an approval to add one person lets in no other and one to
  * accept one report accepts no other. A caller with no leader (a root team's lead) needs none.

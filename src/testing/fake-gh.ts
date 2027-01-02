@@ -9,6 +9,8 @@ import {
   isAdvisoryList,
   isAdvisoryCollaboratorsEdit,
   isAdvisoryAccept,
+  isAdvisoryComment,
+  isAdvisoryThreadRead,
   COMMENTS_PAGE,
   isUserRead,
   isViewerRead,
@@ -69,8 +71,9 @@ import { FAKE_VIEWER } from './fake-issue-host.ts';
 import type { PullMark } from '../issues/thread-read.ts';
 import { BRANCH_PULLS_QUERY, DISCUSSION_CATEGORIES_QUERY, HEAD_VARIABLES, ISSUE_FIELDS_QUERY, ISSUE_LINKS_QUERY, ISSUE_PAGE_SIZE, LIST_QUERIES, OPEN_PULLS_QUERY, PULL_PAGE_SIZE, PULL_REQUESTS_QUERY, RAW_FIELD, TIMELINE_EVENTS } from '../adapters/connectors/github/queries.ts';
 
-/** A security advisory as FakeGh.holdsAdvisories keeps it: its id, state, summary and who collaborates on it. */
+/** A security advisory as FakeGh.holdsAdvisories keeps it: its id, state, summary, who collaborates on it, and who opened it when a test says. */
 export interface FakeAdvisory {
+  readonly reporter?: string;
   readonly id: string;
   readonly state: 'triage' | 'draft' | 'published' | 'closed';
   readonly summary: string;
@@ -84,6 +87,7 @@ export function restAdvisory(advisory: FakeAdvisory): JsonRecord {
     ghsa_id: advisory.id,
     summary: advisory.summary,
     state: advisory.state,
+    author: advisory.reporter === undefined ? null : { login: advisory.reporter, type: 'User' },
     collaborating_users: advisory.users.length === 0 ? null : advisory.users.map((login) => ({ login, type: 'User' })),
     collaborating_teams: advisory.teams.length === 0 ? null : advisory.teams.map((slug) => ({ slug, name: slug })),
   };
@@ -609,6 +613,8 @@ export class FakeGh implements GhRunner {
   private readonly postedComments = new Map<string, FakePostedComment>();
   /** By repository: its security advisories, which an advisory list read answers and a collaborator edit or an accept changes. */
   private readonly advisories = new Map<string, FakeAdvisory[]>();
+  /** By `<repo> <GHSA id>`: the texts in an advisory's private thread, each comment's id its place from 1. */
+  private readonly advisoryThreads = new Map<string, string[]>();
 
   /**
    * From now on, `repo` holds `advisories`: a list read of one state answers those in it in REST's shape, and a
@@ -618,6 +624,17 @@ export class FakeGh implements GhRunner {
   holdsAdvisories(repo: string, advisories: readonly FakeAdvisory[]): this {
     this.advisories.set(repo, advisories.map((advisory) => ({ ...advisory })));
     return this;
+  }
+
+  /** From now on, the private thread of the advisory `id` of `repo` holds a comment for each of `texts`, numbered from 1. */
+  holdsAdvisoryThread(repo: string, id: string, texts: readonly string[]): this {
+    this.advisoryThreads.set(`${repo} ${id}`, [...texts]);
+    return this;
+  }
+
+  /** The texts in the private thread of the advisory `id` of `repo` now, the posted ones among them. */
+  advisoryThreadOf(repo: string, id: string): readonly string[] {
+    return this.advisoryThreads.get(`${repo} ${id}`) ?? [];
   }
 
   /** The advisories `repo` holds now, as the edits taken left them. */
@@ -993,6 +1010,12 @@ export class FakeGh implements GhRunner {
     }
     if (isAdvisoryAccept(request)) {
       return this.writeFailure ?? this.advisoryAccept(request.args[1] ?? '');
+    }
+    if (isAdvisoryThreadRead(request.args)) {
+      return this.advisoryThreadRead(request.args[1] ?? '');
+    }
+    if (isAdvisoryComment(request)) {
+      return this.writeFailure ?? this.advisoryComment(request);
     }
     if (isIssueRead(request.args)) {
       return this.issueRead(request.args[1] ?? '');
@@ -1387,6 +1410,32 @@ export class FakeGh implements GhRunner {
     const accepted: FakeAdvisory = { ...advisory, state: 'draft' };
     held[index] = accepted;
     return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(restAdvisory(accepted)), stderr: '' };
+  }
+
+  /** An advisory's thread, or one comment of it by id, as GitHub's REST API answers; what a test set first, and Not Found for an advisory or comment it does not hold. */
+  private advisoryThreadRead(path: string): GhResult {
+    const [, repo = '', id = '', commentId] = /^repos\/([^/]+\/[^/]+)\/security-advisories\/([^/]+)\/comments(?:\/([0-9]+))?/u.exec(path) ?? [];
+    const canned = this.canned.get(repo);
+    if (canned !== undefined) {
+      return canned;
+    }
+    const comments = this.advisoryThreadOf(repo, id).map((body, index) => ({ id: index + 1, body }));
+    const answer = commentId === undefined ? comments : comments[Number(commentId) - 1];
+    return answer === undefined || !this.advisoryAt(repo).some((advisory) => advisory.id === id)
+      ? { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' }
+      : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(answer), stderr: '' };
+  }
+
+  /** One comment posted in an advisory's thread as GitHub takes it, answered with its id and text; Not Found for an advisory it does not hold. */
+  private advisoryComment(request: GhRequest): GhResult {
+    const [, repo = '', id = ''] = /^repos\/([^/]+\/[^/]+)\/security-advisories\/([^/]+)\/comments$/u.exec(request.args[1] ?? '') ?? [];
+    if (!this.advisoryAt(repo).some((advisory) => advisory.id === id)) {
+      return { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' };
+    }
+    const body = bodyFieldOf(request.input) ?? '';
+    const texts = [...this.advisoryThreadOf(repo, id), body];
+    this.advisoryThreads.set(`${repo} ${id}`, texts);
+    return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ id: texts.length, body }), stderr: '' };
   }
 
   private advisoryAt(repo: string): FakeAdvisory[] {

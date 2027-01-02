@@ -99,6 +99,7 @@ Give the token only what the commands you run need:
 | `teamrig github advisory collaborators` | **Repository security advisories: Read-only** for the preview, **Repository security advisories: Read and write** with `--yes` |
 | `teamrig github advisory accept` | **Repository security advisories: Read-only** for the preview, **Repository security advisories: Read and write** with `--yes` |
 | `teamrig github discussion create` | **Discussions: Read and write** |
+| `teamrig github advisory answer` | **Repository security advisories: Read-only** for the preview, **Repository security advisories: Read and write** with `--yes` |
 
 ### Why one token per owner
 

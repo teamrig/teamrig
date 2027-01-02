@@ -1061,6 +1061,51 @@ export function isAdvisoryAccept(call: GhCall): boolean {
   return sameArgs(call.args.slice(2), ['-X', 'PATCH', ...STDIN_BODY]) && bodyFields(call.input, ['state'])?.['state'] === ACCEPTED_ADVISORY_STATE;
 }
 
+/** Whether a match of an advisory's path (the repository, then the id) names a repository and an advisory, so it steps to no other API. */
+function namesAdvisory(match: RegExpExecArray | null): boolean {
+  return match !== null && REPO_NAME.test(match[1] ?? '') && isGhsaId(match[2] ?? '');
+}
+
+/** The run that posts one comment in the private thread of the advisory `ghsaId` of `repo` (T8118), its body on stdin so it stays text of any length. */
+export function advisoryCommentCall(repo: string, ghsaId: string, body: string): GhCall {
+  return { args: ['api', `repos/${repo}/security-advisories/${ghsaId}/comments`, '-X', 'POST', ...STDIN_BODY], input: JSON.stringify({ body }) };
+}
+
+/** `repos/<owner>/<name>/security-advisories/<GHSA id>/comments`: one advisory's private thread. */
+const ADVISORY_COMMENTS_PATH = /^repos\/([^/]+\/[^/]+)\/security-advisories\/([^/]+)\/comments$/u;
+
+/**
+ * True for advisoryCommentCall's run and nothing more: one comment, its text not blank, posted in one advisory's
+ * private thread. Another key in the body, a method, field or flag, `--input` naming a file, or a path to one posted
+ * comment is refused, so the answer cannot edit or delete a comment, nor change the advisory.
+ */
+export function isAdvisoryComment(call: GhCall): boolean {
+  return (
+    call.args[0] === 'api' &&
+    namesAdvisory(ADVISORY_COMMENTS_PATH.exec(call.args[1] ?? '')) &&
+    sameArgs(call.args.slice(2), ['-X', 'POST', ...STDIN_BODY]) &&
+    (bodyFieldOf(call.input) ?? '').trim() !== ''
+  );
+}
+
+/** The command line that reads one page of an advisory's private thread, GitHub's most per page: a GET, never a write. */
+export function advisoryCommentsArgs(repo: string, ghsaId: string): string[] {
+  return ['api', `repos/${repo}/security-advisories/${ghsaId}/comments?per_page=${String(ADVISORY_PAGE)}`];
+}
+
+/** The command line that reads one comment of an advisory's private thread, by the id its post returned. */
+export function advisoryCommentArgs(repo: string, ghsaId: string, commentId: number): string[] {
+  return ['api', `repos/${repo}/security-advisories/${ghsaId}/comments/${String(commentId)}`];
+}
+
+/** An advisory's thread, one page of it, or one comment in it by id. */
+const ADVISORY_THREAD_PATH = /^repos\/([^/]+\/[^/]+)\/security-advisories\/([^/]+)\/comments(?:\?per_page=100|\/[1-9][0-9]{0,15})$/u;
+
+/** True for advisoryCommentsArgs's or advisoryCommentArgs's line and nothing more: a GET with no method, field or flag. */
+export function isAdvisoryThreadRead(args: readonly string[]): boolean {
+  return args.length === 2 && args[0] === 'api' && namesAdvisory(ADVISORY_THREAD_PATH.exec(args[1] ?? ''));
+}
+
 /** One `gh` run: its arguments, passed as a list and never read by a shell, any stdin (GhCall), and the environment. */
 export interface GhRequest extends GhCall {
   readonly env: Env;
@@ -1441,25 +1486,26 @@ export function isPullMerge(args: readonly string[]): boolean {
   return target !== undefined && FULL_SHA.test(head) && sameArgs(args, pullMergeArgs(target, head));
 }
 
-/** A command line the runner will not start: none of a shipped query's page, a watch probe, one issue's creation, comment, body, labels, close, reopen, move, link, type or field, one comment's read or edit, a failed job's log, a CI run's read or re-run, the open security advisories' read, one's collaborators set or a report's accept, one discussion's opening, a mention scan's read, or a pull request's changed files, stand read, approval or landing. */
+/** A command line the runner will not start: none of a shipped query's page, a watch probe, one issue's creation, comment, body, labels, close, reopen, move, link, type or field, one comment's read or edit, a failed job's log, a CI run's read or re-run, the open security advisories' read, one's collaborators set, a report's accept, or its private thread's read or answer, one discussion's opening, a mention scan's read, or a pull request's changed files, stand read, approval or landing. */
 export class GhRefusedError extends Error {
   override readonly name = 'GhRefusedError';
 
   constructor(args: readonly string[]) {
-    super(`teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, move, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories, set who collaborates on one and accept a report as a draft, to open a discussion, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh ${args.slice(0, 2).join(' ')} with these arguments`);
+    super(`teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, move, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories, set who collaborates on one, accept a report as a draft and answer in its private thread, to open a discussion, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh ${args.slice(0, 2).join(' ')} with these arguments`);
   }
 }
 
 /**
  * True for each fixed run the runner starts with stdin (isAllowedGh for one without): the four that send an issue's
  * text there, an issue's create, a comment, a body edit and a comment's edit, an advisory's collaborator lists
- * (T7373), a report's accept as a draft (T7616) and a discussion's opening (T7756), and nothing else.
+ * (T7373), a report's accept as a draft (T7616), an answer in its private thread (T8118) and a discussion's opening
+ * (T7756), and nothing else.
  */
 export function isAllowedGhCall(call: GhCall): boolean {
   if (call.input === undefined) {
     return isAllowedGh(call.args);
   }
-  return isIssueCreate(call) || isIssueComment(call) || isIssueBodyEdit(call) || isCommentEdit(call) || isAdvisoryCollaboratorsEdit(call) || isAdvisoryAccept(call) || isDiscussionCreate(call);
+  return isIssueCreate(call) || isIssueComment(call) || isIssueBodyEdit(call) || isCommentEdit(call) || isAdvisoryCollaboratorsEdit(call) || isAdvisoryAccept(call) || isAdvisoryComment(call) || isDiscussionCreate(call);
 }
 
 /**
@@ -1501,6 +1547,7 @@ export function isAllowedGh(args: readonly string[]): boolean {
     isJobRead(args) ||
     isRunRerun(args) ||
     isAdvisoryList(args) ||
+    isAdvisoryThreadRead(args) ||
     isMentionRead(args) ||
     isReviewRead(args) ||
     isPullFilesRead(args) ||
@@ -1574,11 +1621,21 @@ function ghRunEnv(env: Env): Env {
 }
 
 /**
+ * The request body as the allow list read it, printed again: JSON.parse keeps the last of two equal keys and nothing
+ * says GitHub's reader does, so the caller's own bytes could name one value to the check and another to GitHub.
+ */
+function checkedBody(input: string): string {
+  const parsed: unknown = JSON.parse(input);
+  return JSON.stringify(parsed);
+}
+
+/**
  * The gh runner over the program runner a connector is handed (plugin-api/connector.ts), which starts the
  * program with no shell, so an issue title or a repository name can never become a command, and holds each run to
  * the connector limits of time and output. This is the one way the GitHub code reaches `gh`: a command line off the
  * allow list is refused with GhRefusedError before `run` is asked, and gh runs in ghRunEnv's environment. It keeps
- * what each repository's label file named when it read one, so it makes only those labels beside its own.
+ * what each repository's label file named when it read one, so it makes only those labels beside its own. A request
+ * body goes out as the check read it (checkedBody).
  */
 export function ghRunnerOver(run: ProgramRunner): GhRunner {
   const labelFiles = new LabelFileReads();
@@ -1587,7 +1644,7 @@ export function ghRunnerOver(run: ProgramRunner): GhRunner {
       if (!isAllowedGhCall(request) && (request.input !== undefined || !isFileLabelCreate(request.args, labelFiles.of))) {
         throw new GhRefusedError(request.args);
       }
-      const input = request.input === undefined ? {} : { input: request.input };
+      const input = request.input === undefined ? {} : { input: checkedBody(request.input) };
       const result = await run({ program: GH_PROGRAM, args: request.args, ...input, env: ghRunEnv(request.env) });
       labelFiles.note(request.args, result);
       return result;

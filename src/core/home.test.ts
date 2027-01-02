@@ -89,6 +89,8 @@ describe('teamPaths', () => {
     assert.equal(paths.effortWriteback, join(TEAM_HOME, 'state', 'effort-writeback'));
     assert.equal(paths.effortChanges, join(TEAM_HOME, 'state', 'effort-changes.jsonl'));
     assert.equal(paths.replies, join(TEAM_HOME, 'state', 'replies.json'));
+    assert.equal(paths.advisoryAnswers, join(TEAM_HOME, 'state', 'advisory-answers.json'));
+    assert.equal(paths.advisoryAnswersLock, join(TEAM_HOME, 'state', 'advisory-answers.lock'));
     assert.equal(paths.unownedNotices, join(TEAM_HOME, 'state', 'unowned-notices.json'));
     assert.equal(paths.unownedNoticesLock, join(TEAM_HOME, 'state', 'unowned-notices.lock'));
     assert.equal(paths.checkSeen, join(TEAM_HOME, 'state', 'check-seen'));

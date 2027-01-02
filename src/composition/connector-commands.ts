@@ -13,5 +13,8 @@ export const ADVISORY_COLLABORATORS_COMMAND = 'github advisory collaborators';
 /** The command that accepts a private vulnerability report still in triage as a draft advisory (T7616). */
 export const ADVISORY_ACCEPT_COMMAND = 'github advisory accept';
 
+/** The command that posts one answer in an open advisory's private thread (T8118). */
+export const ADVISORY_ANSWER_COMMAND = 'github advisory answer';
+
 /** The command that opens a discussion on one of the team's repositories (T7756). */
 export const DISCUSSION_CREATE_COMMAND = 'github discussion create';
