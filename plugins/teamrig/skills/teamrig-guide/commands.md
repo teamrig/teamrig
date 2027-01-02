@@ -955,8 +955,9 @@ re-arms it), its Claude Code still running (with its tab gone, its next start ta
 long it sat and its last row in the restart log (`refresh/restarts.jsonl`), with why the process lookup failed when
 that stopped the restart, it is raised once a handover, and typing /clear in its tab gives it its fresh start,
 ROLE-MISSING: the team holds no security reviewer [roles.securityReviewer] or delivery owner [roles.deliveryOwner],
-its own or one on a team above it, so no session reviews privileged commands and hand steps or owns the delivery
-flow; it names `teamrig hire <id> --role security|delivery --yes` with an id not on the team (with `--approved-by "<who>"`
+or, from 10 sessions on, its lead included, no performance owner [roles.performanceOwner], its own or one on a team
+above it, so no session reviews privileged commands and hand steps, owns the delivery flow, or owns what the product
+and its tools cost to run; it names `teamrig hire <id> --role security|delivery|performance --yes` with an id not on the team (with `--approved-by "<who>"`
 under `hiring.policy` owner, and no hire under off), and the parent's holder
 when there is one (no command names it on the team yet), ROLE-UNREACHABLE: the team leaves a role to a session on a team that
 is not above it, or one that does not hold that role on its own team; each is raised once a role while it stands,
@@ -3099,7 +3100,7 @@ of reach, `group:` on a session that leads no one, a task no register of your tr
 you, or a line any receiving team's secret patterns refuse is `REFUSED` (exit 2) and posts nothing. With `--wake now`
 or `--wake-by`, so is a group sent by a session that leads no one, and a session of another team unless you lead
 your team and it sits on a team below yours, leads its own team, or is named in your team's `roles` (deliveryOwner,
-securityReviewer), since a wake spends that team's budget line: post the line without the flag instead. Both flags
+securityReviewer, performanceOwner), since a wake spends that team's budget line: post the line without the flag instead. Both flags
 together, a `--wake-by` time that is not a time, and one already past are usage errors (exit 64): send a line due now
 with `--wake now`.
 
@@ -4983,8 +4984,9 @@ names are machine-wide.
   a lead over it (the lead, or its sub-lead) keeps it, under every `hiring.policy`, and only the hire log changes;
   `--scope`, `--role`, `--name`, `--model`, `--effort`, `--approved-by` and `--burst` are refused, as its job and
   launch stay.
-- A hire for an oversight role the team has no holder for (`--role security` or `--role delivery`) is written as
-  that role's holder (`roles.securityReviewer` or `roles.deliveryOwner`), with the role's brief as its job and "the
+- A hire for an oversight role the team has no holder for (`--role security`, `--role delivery` or
+  `--role performance`) is written as that role's holder (`roles.securityReviewer`, `roles.deliveryOwner` or
+  `roles.performanceOwner`), with the role's brief as its job and "the
   team has no <role>" as its reason unless `--scope` or `--reason` gives one. A role another session holds is
   refused: hire without `--role` (no command frees or moves a role yet).
 - A burst hire (`--burst`) is for the burst in force ([teamrig burst start](#teamrig-burst-start)), within that burst's
@@ -5004,7 +5006,8 @@ Flags:
 - `--session <id|name>`: the caller, the lead.
 - `--scope "<its job>"`: its job; required, unless `--role` gives it.
 - `--reason "<why>"`: why it is needed; required, unless `--role` gives it.
-- `--role security|delivery`: hire it as the team's unheld security reviewer or delivery owner.
+- `--role security|delivery|performance`: hire it as the team's unheld security reviewer, delivery owner or performance
+  owner.
 - `--name <name>`: its display and Claude Code session name.
 - `--model <model>`: the model it starts on; the lead's own by default. A name the host does not run is refused.
 - `--effort <level>`: the effort it starts at; the lead's own by default.
@@ -5057,8 +5060,8 @@ the hire log (`state/hires.jsonl`). Its tasks, inbox and records stay where they
 - It refuses while the session owns open tasks, unless `--to <heir>` hands them over.
 - It refuses without the session's handover (`<handover>/<id>.md`, the file a refresh writes: open work, next
   steps, branches, traps), unless `--no-handover "<why>"` says why there is none.
-- It refuses while a role (`roles.lead`, `roles.deliveryOwner`, `roles.securityReviewer`), `github.owners`, `github.areaOwners` or
-  `github.sessions` names the session: point those at another session first.
+- It refuses while a role (`roles.lead`, `roles.deliveryOwner`, `roles.securityReviewer`, `roles.performanceOwner`), `github.owners`,
+  `github.areaOwners` or `github.sessions` names the session: point those at another session first.
 - `check` flags a burst hire to retire once its burst is over (RETIRE-DUE), and each hired session past its review
   day (REVIEW-DUE), which a keep clears ([teamrig hire](#teamrig-hire)). A hire with no task is never due to retire
   for it: the idle pass deactivates it.
@@ -7562,7 +7565,7 @@ Claude Code or Node.js, [the check](requirements.md#the-requirements-check)), `n
 `name-shared`, `name-config`, `name-reserved` (a name Claude Code keeps for itself: `main`, `team-lead`, `user`,
 `system`), `rename-log`, `inbox-orphan`, `inbox-unread`, `rules-long`, `lead-start`, `context-size`,
 `context-lists`, `tree-id`, `tree-parent`, `tree-loop`, `tree-depth`, `tree-children`, `tree-role` (a
-`roles.securityReviewer` or `roles.deliveryOwner` of `<team>/<id>` whose team is not above this one, or whose
+`roles.securityReviewer`, `roles.deliveryOwner` or `roles.performanceOwner` of `<team>/<id>` whose team is not above this one, or whose
 session does not hold that role there), `name-two-teams`, `task-id-two-teams` (a task id two registers of the tree
 hold, from teams that numbered apart before they joined it: a bare id reads the first), `effort-env`, `model-env`, `settings-json`, `launch-model`, `launch-effort`,
 `allow-wide`, `quiet-ask`, `deny-missing`, `project-missing`, `shell-history`, `page-webhook`, `cli-path`,
