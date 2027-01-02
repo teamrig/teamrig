@@ -1,15 +1,18 @@
+import { roleHolderOf } from '../config/roster.ts';
 import type { KitConfig } from '../config/types.ts';
 import { ID_PATTERN } from '../core/ids.ts';
 import { STAMP_MARKER, stampMarker, stampOf } from '../core/stamp-read.ts';
 import { STAMP_LINK } from '../core/stamp.ts';
 import type { GithubRepos } from '../hooks/gh-write-refusals.ts';
-import type { TextReading } from '../issues/read.ts';
+import type { HeldView, ScreenReading, SignedClearance, TextReading } from '../issues/read.ts';
 import type { Known, OutputForm, Screened, Screens } from '../outside-text/flags.ts';
-import { outputReader, outsideReader } from '../outside-text/gateway.ts';
+import { outputReader, outsideReader, withheldReader } from '../outside-text/gateway.ts';
 import type { OutsideText } from '../outside-text/outside-text.ts';
 import { rawScreen, textScreen } from '../outside-text/screen.ts';
 import { commentsIn } from '../outside-text/unseen.ts';
+import type { ProofState } from '../owner-proof/state.ts';
 import { ourLogins } from '../sync/trust.ts';
+import { githubWatcher } from '../sync/watcher.ts';
 import type { ShippedHosts } from './host-ports.ts';
 import { GITHUB, OFFER_SITES } from './offer-sites.ts';
 
@@ -46,10 +49,58 @@ function screeningOf(repos: readonly string[], hosts: ShippedHosts): { readonly 
   return { screens: { text: textScreen(OFFER_SITES, names), raw: rawScreen(OFFER_SITES, names) }, known: knownOf(repos, links) };
 }
 
-/** How a command reads the texts of an issue it shows, by the team's config and the AI CLIs teamrig ships with. */
-export function textReadingOf({ github }: { readonly github: Pick<KitConfig['github'], 'owners' | 'repos'> }, hosts: ShippedHosts): TextReading {
-  const { screens, known } = screeningOf(github.repos, hosts);
-  return { read: outsideReader(screens.text), team: ourLogins(github), known, ownComments: stampCommentsOf };
+/** The session a command shows a text to: its id in the team that runs the command. */
+export interface TextReader {
+  readonly team: string;
+  readonly id: string;
+}
+
+/**
+ * What `reader` sees of a text that holds back: all of it in a team that turned `outsideText.hold` off; its lines
+ * without what they offer for the sessions that judge it, the one that answers on GitHub (githubWatcher) and the
+ * security reviewer; one line for any other.
+ */
+function heldViewOf(config: Pick<KitConfig, 'github' | 'serviceRoles' | 'roles' | 'outsideText'>, reader: TextReader): HeldView {
+  if (!config.outsideText.hold) {
+    return 'shown';
+  }
+  const reviewer = roleHolderOf(config.roles, 'securityReviewer', reader.team);
+  const reviews = reviewer?.team === reader.team && reviewer.id === reader.id;
+  return reviews || githubWatcher(config) === reader.id ? 'withheld' : 'line';
+}
+
+/**
+ * The accept label, which clears a held text only while no owner key was ever enrolled (`proof`, owner-proof/state.ts),
+ * else undefined: any holder of the team's token can put a label on, which is less than the owner's key asks for.
+ */
+export function clearingLabelOf(config: Pick<KitConfig, 'github'>, proof: ProofState['kind']): string | undefined {
+  return proof === 'off' ? config.github.acceptLabel : undefined;
+}
+
+/**
+ * How a command reads the texts of an issue it shows `reader`, by the team's config and the AI CLIs teamrig ships with.
+ * The accept label clears a held text while it may (`clearingLabelOf`); from then on `signed` tells which texts the
+ * owner's key cleared.
+ */
+export function textReadingOf(
+  config: Pick<KitConfig, 'github' | 'serviceRoles' | 'roles' | 'outsideText'>,
+  hosts: ShippedHosts,
+  reader: TextReader,
+  proof: ProofState['kind'],
+  signed?: SignedClearance,
+): TextReading {
+  return {
+    ...screenReadingOf(config, hosts),
+    held: heldViewOf(config, reader),
+    acceptLabel: clearingLabelOf(config, proof),
+    signed,
+  };
+}
+
+/** The screen an issue's texts are read through, by the team's config and the AI CLIs teamrig ships with, whoever reads them. */
+export function screenReadingOf(config: Pick<KitConfig, 'github'>, hosts: ShippedHosts): ScreenReading {
+  const { screens, known } = screeningOf(config.github.repos, hosts);
+  return { read: outsideReader(screens.text), withheld: withheldReader(screens.text), team: ourLogins(config.github), known, ownComments: stampCommentsOf };
 }
 
 /** Reads what a program printed of a tracker, in the form its call asked for. */

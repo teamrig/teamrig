@@ -1,5 +1,6 @@
-import type { Flag, Offer, Screen, Steering } from './flags.ts';
+import type { Flag, FlagKind, Offer, Screen, Steering } from './flags.ts';
 import { commandOfferReader, offerReader, shownName, type OfferSites } from './offers.ts';
+import { outsideText, type OutsideText } from './outside-text.ts';
 import { steeringReader } from './steering.ts';
 import { drawnLines, hasUnseenCharacters, unseenIn } from './unseen.ts';
 
@@ -42,13 +43,25 @@ function offerFlags(offers: readonly Offer[]): readonly Flag[] {
   const named = offers.filter(isNamed);
   const kinds = [...new Set(named.map((offer) => offer.kind))];
   return [
-    ...kinds.map((kind) => ({ kind, says: `${OFFER_SAYS[kind]}: ${listed(named.filter((offer) => offer.kind === kind))}` })),
-    ...(named.length === offers.length ? [] : [{ kind: 'piped-download', says: 'runs a download as it arrives' } as const]),
+    ...kinds.map((kind) => {
+      const ofKind = named.filter((offer) => offer.kind === kind);
+      return { kind, says: `${OFFER_SAYS[kind]}: ${listed(ofKind)}`, names: heldNames(ofKind) };
+    }),
+    ...(named.length === offers.length ? [] : [nameless('piped-download', 'runs a download as it arrives')]),
   ];
 }
 
+/** The names of `offers`, without the link that could not be read, which has none. */
+function heldNames(offers: readonly NamedOffer[]): readonly OutsideText[] {
+  return offers.flatMap(({ name }) => (name === undefined ? [] : [outsideText(name)]));
+}
+
+function nameless(kind: FlagKind, says: string): Flag {
+  return { kind, says, names: [] };
+}
+
 function steeringFlags(signs: readonly Steering[]): readonly Flag[] {
-  return signs.map((sign) => ({ kind: sign, says: STEERING_SAYS[sign] }));
+  return signs.map((sign) => nameless(sign, STEERING_SAYS[sign]));
 }
 
 /**
@@ -67,7 +80,7 @@ export function textScreen(sites: OfferSites, assistants: readonly string[]): Sc
     return {
       lines,
       flags: [
-        ...(unseen.length === 0 ? [] : [{ kind: 'unseen', says: `holds what its page does not show: ${unseen.join(', ')}` } as const]),
+        ...(unseen.length === 0 ? [] : [nameless('unseen', `holds what its page does not show: ${unseen.join(', ')}`)]),
         ...offerFlags(offersIn(text, context.known)),
         ...steeringFlags(steeringIn(text)),
       ],
@@ -105,7 +118,7 @@ export function rawScreen(sites: OfferSites, assistants: readonly string[]): Scr
     return {
       lines,
       flags: [
-        ...(hasUnseenCharacters(text) ? [{ kind: 'unseen', says: 'holds characters that are not drawn' } as const] : []),
+        ...(hasUnseenCharacters(text) ? [nameless('unseen', 'holds characters that are not drawn')] : []),
         ...offerFlags(offersIn(words, context.known)),
         ...steeringFlags(steeringIn(words).filter((sign) => sign === 'assistant')),
       ],

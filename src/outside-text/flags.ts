@@ -1,3 +1,5 @@
+import type { OutsideText } from './outside-text.ts';
+
 /**
  * What the screen of outside text is told and what it finds: types alone, so the gateway and what loads it reach none of
  * the screen's own code, which needs Node.
@@ -44,6 +46,8 @@ export type FlagKind = 'unseen' | Offer['kind'] | Steering;
 export interface Flag {
   readonly kind: FlagKind;
   readonly says: string;
+  /** Every name the finding is of, those `says` leaves out too; held, as its author chose each. None for a finding of no name. */
+  readonly names: readonly OutsideText[];
 }
 
 /** A text as a session may read it: its lines with nothing unseen in them, and at most one flag of each kind. */

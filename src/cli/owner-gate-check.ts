@@ -1,31 +1,23 @@
 import type { SettingRow } from '../config/settings.ts';
 import type { KitConfig, ServiceRoleConfig } from '../config/types.ts';
 import type { TeamPaths } from '../core/home.ts';
-import type { OwnerApprovalPorts } from '../merge/owner-approval.ts';
 import { ownerActChange } from '../owner-acts/claims.ts';
 import { bySignedTime, ownerGateFindings, rolledBackTargets, targetsOf, type DatedChange } from '../owner-acts/gate-check.ts';
 import { readOwnerActs, type OwnerActEntry, type OwnerActLine } from '../owner-acts/log.ts';
 import { NonceLedgerError, type KeptNonce } from '../owner-proof/nonce-store.ts';
-import type { PinnedKey } from '../owner-proof/pin.ts';
-import { recordSignature } from '../owner-proof/record-bytes.ts';
 import type { ProofState } from '../owner-proof/state.ts';
-import { issuedNear, verifyRecordedProof } from '../owner-proof/verify.ts';
+import { ownerActRefusal, type OwnerActCheck } from './owner-act-refusal.ts';
 import { ownerProofLedger, ownerProofReader, proveRefusalText, teamProofState } from './owner-proof-act.ts';
 import type { CliRuntime } from './runtime.ts';
 import type { UnownedWarning } from './unowned.ts';
 
 /** What the owner gate check reads; each read runs only once the proof is known to be on. */
-export interface OwnerGateCheck {
-  /** The team folder each act was signed for. */
-  readonly team: string;
+export interface OwnerGateCheck extends OwnerActCheck {
   /** The owner-act log's path, which a task may name to cover the warning about its lines. */
   readonly logPath: string;
   /** The nonce ledger's path, which a task may name to cover the warning that it cannot be read. */
   readonly ledgerPath: string;
   readonly state: () => Promise<ProofState>;
-  /** The team's pinned owner keys: checking a signature needs only these, never the adapter that signs. */
-  readonly pins: readonly PinnedKey[];
-  readonly reads: OwnerApprovalPorts;
   readonly entries: () => Promise<readonly OwnerActEntry[]>;
   /** The acts the nonce ledger kept, each of which the log must still hold a line for. */
   readonly kept: () => Promise<readonly KeptNonce[]>;
@@ -54,22 +46,6 @@ interface OwnerGateReading {
 }
 
 const NOTHING_UNPROVEN: OwnerGateReading = { warnings: [], targets: new Set() };
-
-/** Why a line's proof does not hold for the words and time on its line, or undefined when it does. */
-async function lineRefusal(check: OwnerGateCheck, line: OwnerActLine): Promise<string | undefined> {
-  const { ownerProof } = line;
-  const { challenge } = ownerProof;
-  const verdict = verifyRecordedProof({
-    challenge,
-    signature: recordSignature(ownerProof),
-    pins: check.pins,
-    expected: { team: check.team, hostId: await check.reads.hostId(), act: line.act, commit: null, cardDigest: null },
-    nonce: await check.reads.nonceOf(challenge.nonce),
-    actId: ownerProof.actId,
-  });
-  if (!verdict.ok) return verdict.reason;
-  return issuedNear(line.at, challenge.issuedAt) ? undefined : `issued at ${challenge.issuedAt}, not when the line was written`;
-}
 
 /** The log's lines read once: the acts that hold, why each other line counts for nothing, and every nonce a line names. */
 interface CountedLines {
@@ -111,7 +87,7 @@ async function countLines(check: OwnerGateCheck): Promise<CountedLines> {
     const { line } = entry;
     const { nonce } = line.ownerProof.challenge;
     nonces.add(nonce);
-    const refusal = (await lineRefusal(check, line)) ?? (counted.has(nonce) ? 'a copy of an act counted already' : undefined);
+    const refusal = (await ownerActRefusal(check, line)) ?? (counted.has(nonce) ? 'a copy of an act counted already' : undefined);
     if (refusal !== undefined) {
       failed.push(lineWords(line, refusal));
       continue;

@@ -658,7 +658,7 @@ function reachedWords(line: {
  * command through a client that is no install of this plugin, one only known when it runs, or one whose files differ
  * from its build; whenever the line runs a `teamrig owner` command, through any client, as it acts as the owner, or a
  * settings writer's write (`permissions trim --yes` and the rest of SETTINGS_WRITERS), as it changes a permission, or
- * a person writer's run (`key add`, PERSON_WRITERS), as only the person saves a key, or a `teamrig hook` command, as it trusts the stdin the line gives it; whenever a bound tab's `teamrig start` or `teamrig
+ * a person writer's run (`key add`, `issue clear`, PERSON_WRITERS), as only the person saves a key or signs a held text free, or a `teamrig hook` command, as it trusts the stdin the line gives it; whenever a bound tab's `teamrig start` or `teamrig
  * inbox read`, through any client, binds it to another session (`bindRefusalOf`); whenever the line changes
  * a mark of an agent's run (`sessionVariables.marks`), which tells teamrig a command runs under a host; and when a shell on the line takes its commands
  * from a pipe the guard cannot read, or a package runner hands its line to a shell the line names that the guard

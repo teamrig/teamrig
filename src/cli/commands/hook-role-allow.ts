@@ -1,6 +1,5 @@
 import type { KitConfig } from '../../config/types.ts';
 import { toJsonlLine } from '../../core/jsonl.ts';
-import { SecretScanner } from '../../core/secrets.ts';
 import { anyRoleShips, ROLE_CAP_WINDOW_MS, roleAllowRecord, roleAllowReply, roleAllowsSince, roleCapReply, shipNearMissReply } from '../../hooks/service-role-allow.ts';
 import { roleHolding } from '../../permissions/service-roles.ts';
 import { isCappedCommand, MIGRATE_COMMAND } from '../../permissions/service-commands.ts';
@@ -44,7 +43,7 @@ async function shipNearMissOf(shell: ShellCall, cwd: string | undefined, config:
  */
 async function weightOf(runtime: CliRuntime, kit: Kit, config: KitConfig, target: string): Promise<number | undefined> {
   const { teamPostGate } = await import('../team-post-gate.ts');
-  const gate = teamPostGate(await rosterOf(runtime, kit, config), config, new SecretScanner(config.register.secretPatterns));
+  const gate = await teamPostGate(runtime, { paths: kit.paths, roster: await rosterOf(runtime, kit, config), config });
   return migrateWeightOf(runtime.files, target, gate);
 }
 

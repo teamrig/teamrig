@@ -53,6 +53,9 @@ import {
   pullEnqueueArgs,
   pullMergeArgs,
   pullStandArgs,
+  isThreadHistoryRead,
+  THREAD_HISTORY_QUERY,
+  threadHistoryArgs,
   GhRefusedError,
   isAllowedGh,
   isAllowedGhCall,
@@ -1679,6 +1682,33 @@ describe('ghRunnerOver', () => {
   it("passes the program runner's rejection on, as when gh is not installed", async () => {
     const missing = new Error('spawn gh ENOENT');
     await assert.rejects(ghRunnerOver(() => Promise.reject(missing)).run({ args: READ, env: {} }), missing);
+  });
+});
+
+describe("a thread's label history read (T7895)", () => {
+  const history = threadHistoryArgs({ repo: 'acme/web', number: 12 });
+
+  it('takes the one query of an issue or a pull request by its number, and asks for no text of the thread', () => {
+    assert.deepEqual(history, ['api', 'graphql', '-f', `query=${THREAD_HISTORY_QUERY}`, '-f', 'owner=acme', '-f', 'name=web', '-F', 'number=12']);
+    assert.equal(isThreadHistoryRead(history), true);
+    assert.equal(isPullStandRead(history), false);
+    assert.equal(isAllowedGh(history), true);
+    assert.doesNotMatch(THREAD_HISTORY_QUERY, /mutation|\btitle\b|\bbody/u);
+  });
+
+  it('refuses another query, a number that is no number or an @file, a name that is no repository, or an extra flag', () => {
+    const refused: string[][] = [
+      [...history.slice(0, 9), 'number=@secret.txt'],
+      [...history.slice(0, 9), 'number=012'],
+      [...history.slice(0, 8), '-f', 'number=12'],
+      [...history, '--paginate'],
+      [...history.slice(0, 3), 'query=query{viewer{login}}', ...history.slice(4)],
+      [...history.slice(0, 5), 'owner=../acme', ...history.slice(6)],
+    ];
+    for (const args of refused) {
+      assert.equal(isThreadHistoryRead(args), false, args.join(' '));
+      assert.equal(isAllowedGh(args), false, args.join(' '));
+    }
   });
 });
 

@@ -174,6 +174,7 @@ const followCommands = () => import('./commands/follow.ts');
 const issueWatchCommands = () => import('./commands/issue-watch.ts');
 const issueMigrateCommands = () => import('./commands/issue-migrate.ts');
 const issueCommands = () => import('./commands/issue.ts');
+const issueClearCommand = () => import('./commands/issue-clear.ts');
 const issueIntakeCommands = () => import('./commands/issue-intake.ts');
 const prCommands = () => import('./commands/pr.ts');
 const ciCommands = () => import('./commands/ci.ts');
@@ -384,6 +385,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'issue similar': { effect: 'read', flags: [], load: async () => (await issueCommands()).issueSimilar },
   'issue search': { effect: 'read', flags: ['session', 'repo', 'state', 'kind'], load: async () => (await issueCommands()).issueSearch },
   'issue show': { effect: 'read', flags: ['session'], switches: ['comments'], load: async () => (await issueCommands()).issueShow },
+  'issue clear': { effect: 'internal', flags: ['comment'], load: async () => (await issueClearCommand()).issueClear },
   'issue open': { effect: 'write', flags: ['session', 'repo', 'title', 'body-file', 'label'], load: async () => (await issueCommands()).issueOpen },
   'issue assign': { effect: 'write', flags: ['session', 'add', 'remove'], load: async () => (await issueCommands()).issueAssign },
   'issue intake': { effect: 'write', flags: ['session', 'priority', 'due', 'goals'], load: async () => (await issueIntakeCommands()).issueIntake },
@@ -1428,7 +1430,14 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   issue show <owner/name#n> [--comments]   one issue or pull request of the team's repositories as
       its tracker holds it now: state, kind, title, labels, assignees, author and body, and a flag
       for each thing an outsider's text hides, offers or presses for; --comments adds its comments,
-      oldest first, each read the same way
+      oldest first, each read the same way; an outsider's comment or pull request that hides
+      characters or offers code to run is held, one HELD line for most sessions (outsideText.hold),
+      until a person other than its writer puts the accept label on, or, once an owner key is
+      enrolled, until the owner clears it with issue clear
+  issue clear <owner/name#n> [--comment <n>]   the owner alone, in their own terminal: prints one
+      held text whole with its flags, a comment by its number or else a pull request's title and
+      body, then asks the owner's key to sign it free for every session; an edit holds it again;
+      refused while no owner key is enrolled, when the accept label clears
   issue open --repo <owner/name> --title <text> --body-file <path> [--label <label,...>]
       opens one issue on one of the team's repositories, adding no task: each label must already be
       the repository's, and the title and body pass the checks of every issue teamrig opens; one
@@ -1987,8 +1996,8 @@ export const COMMAND_HELP = new CommandHelp(USAGE, Object.keys(COMMANDS));
 
 /**
  * Refuses a settings writer's write unless the person runs it (src/core/settings-writers.ts): an agent's run by its
- * host's mark, and any run on a host that tells none from the person's. Its preview runs. A person writer (`key add`),
- * which has no preview, is refused the same way on every run (T5234).
+ * host's mark, and any run on a host that tells none from the person's. Its preview runs. A person writer (`key add`,
+ * `issue clear`), which has no preview, is refused the same way on every run (T5234).
  */
 function refuseSettingsWrite(command: string, switches: ReadonlySet<string>, runtime: CliRuntime): void {
   if (switches.has(WRITE_SWITCH) && isSettingsWriter(command)) {

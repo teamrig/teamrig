@@ -30,6 +30,8 @@ export const OWNER_GATED_KEYS: readonly (readonly string[])[] = [
   ['secretGuard'],
   // The words a public post may not hold: a session that could drop one could post it (#3599 condition 6).
   ['publicText'],
+  // Whether a flagged text from outside waits for a maintainer: a session steered by one could let the next through (T7895).
+  ['outsideText'],
   ['packageGuard'],
   // Which licenses a package may come under: the team's legal choice, not a session's (T7894).
   ['licenses'],

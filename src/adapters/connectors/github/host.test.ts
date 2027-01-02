@@ -54,6 +54,7 @@ import {
   PULL_FILES_PAGE,
   userReadArgs,
   repoReadArgs,
+  threadHistoryArgs,
   issueReadArgs,
   issueTransferArgs,
   discussionCreateCall,
@@ -723,8 +724,8 @@ describe('GitHubIssueHost', () => {
     assertSameHeld(await host.commentReads.threadComments(TARGET), {
       kind: 'read',
       comments: [
-        { at: '2030-01-01T09:00:00Z', login: 'ada', authorAssociation: 'NONE', authorKind: 'User', body: outsideText('It fails here too') },
-        { at: '2030-01-01T11:00:00Z', login: 'maintainer', authorAssociation: 'MEMBER', authorKind: 'User', body: outsideText('Thanks.') },
+        { at: '2030-01-01T09:00:00Z', login: 'ada', authorAssociation: 'NONE', authorKind: 'User', body: outsideText('It fails here too'), editedAt: '2030-01-01T09:00:00Z' },
+        { at: '2030-01-01T11:00:00Z', login: 'maintainer', authorAssociation: 'MEMBER', authorKind: 'User', body: outsideText('Thanks.'), editedAt: '2030-01-01T11:00:00Z' },
       ],
       more: false,
     });
@@ -735,6 +736,26 @@ describe('GitHubIssueHost', () => {
     assert.ok(full.kind === 'read' && full.more && full.comments.length === COMMENTS_PAGE);
     const odd = await hostWith(new FakeGh().answers('acme/web', { end: { kind: 'exited', code: 0 }, stdout: '{}', stderr: '' })).commentReads.threadComments(TARGET);
     assert.deepEqual(odd, { kind: 'failed', reason: 'gh printed no comment list for the comments of acme/web#7' });
+  });
+
+  it('reads who labelled an issue or a pull request in one line, missing for a number GitHub answers null, and fails on an answer off its shape (T7895)', async () => {
+    const timeline = [labeledEvent('accepted', 'maintainer', '2030-01-03T00:00:00Z')];
+    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { labels: ['accepted'], lastEditedAt: '2030-01-02T00:00:00Z', timeline })]).holdsPulls('acme/web', [ghPull('acme/web', 9)]);
+    const host = hostWith(gh);
+    assert.deepEqual(await host.histories.threadHistory(TARGET), {
+      kind: 'read',
+      history: {
+        labels: ['accepted'],
+        labelEvents: [{ label: 'accepted', at: '2030-01-03T00:00:00Z', actor: 'maintainer', actorKind: 'User' }],
+        editedAt: '2030-01-02T00:00:00Z',
+        renamedAt: undefined,
+      },
+    });
+    assert.deepEqual(gh.ran.map((request) => request.args), [threadHistoryArgs(TARGET)]);
+    assert.deepEqual(await host.histories.threadHistory({ repo: 'acme/web', number: 9 }), { kind: 'read', history: { labels: [], labelEvents: [], editedAt: undefined, renamedAt: undefined } });
+    assert.deepEqual(await host.histories.threadHistory({ repo: 'acme/web', number: 8 }), { kind: 'missing' });
+    const odd = await hostWith(new FakeGh().answers('acme/web', { end: { kind: 'exited', code: 0 }, stdout: '{}', stderr: '' })).histories.threadHistory(TARGET);
+    assert.deepEqual(odd, { kind: 'failed', reason: 'gh printed no label history for acme/web#7' });
   });
 
   it("reads a pull request's changed paths through the one files read, and fails on one GitHub does not show (T3187)", async () => {

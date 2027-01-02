@@ -4,7 +4,7 @@ import { SecretScanner } from '../core/secrets.ts';
 import { insideWordsOf } from '../issues/voice.ts';
 import { publicWordsOf } from '../public-text/words.ts';
 import { outsideText } from './outside-text.ts';
-import { postGate, rewrittenPost, type Gated, type PostKind } from './post-gate.ts';
+import { MAX_DIRECTION_MARKS, postGate, rewrittenPost, type Gated, type PostKind } from './post-gate.ts';
 import { checkedPostText, openPostText } from './post-text.ts';
 
 const KINDS: readonly PostKind[] = ['comment', 'issue', 'note', 'subject', 'label', 'label-description'];
@@ -21,7 +21,7 @@ const gate = postGate({
   scanner: new SecretScanner(['hunter-\\d+']),
   sessions: insideWordsOf([{ id: 'tr-dev', name: 'acme-tr-dev' }], ['acme/web']),
   owner: publicWordsOf([], ['acme/web'], { words: ['Project Falcon'], allow: [] }),
-  withheld: new Set(['github.com/mallory/tool', 'evil.example']),
+  withheld: (text) => (text.includes('evil.example') ? 'the site evil.example' : undefined),
 });
 
 /** What the gate did with a text: `post`, or the reason it gave. */
@@ -41,8 +41,7 @@ const ROWS: readonly { readonly what: string; readonly text: string; readonly re
   { what: 'a role', text: 'It waits on the lead.', refusedBy: ['comment'], reason: /^--text names "the lead", which only/u },
   { what: "an owner's word", text: 'As in project falcon.', refusedBy: ['comment', 'issue', 'note'], reason: /^--text holds one of the owner's private words/u },
   { what: 'a character that is not drawn', text: `Fix${ZERO_WIDTH_SPACE}ed.`, refusedBy: KINDS, reason: /^--text holds characters that are not drawn/u },
-  { what: 'a withheld repository', text: 'See https://GitHub.com/mallory/tool.', refusedBy: ['comment', 'issue', 'note'], reason: /^--text names a link or a package of an outside text that is held back/u },
-  { what: 'a page of a withheld host', text: 'See evil.example/setup', refusedBy: ['comment', 'issue', 'note'], reason: /^--text names a link or a package/u },
+  { what: 'a page of a withheld host', text: 'See evil.example/setup', refusedBy: ['comment', 'issue', 'note'], reason: /^--text names the site evil\.example, which an outside text held back from the team offers/u },
 ];
 
 describe('postGate', () => {
@@ -129,6 +128,14 @@ describe('postGate', () => {
     }
   });
 
+  it('takes as many direction marks as a post may hold, each in its place, and refuses one more', () => {
+    const marked = (count: number): string => Array.from({ length: count }, (_, at) => `(3${DIRECTION_MARKS[at % DIRECTION_MARKS.length]})`).join(' ');
+    for (const kind of PROSE) {
+      assert.equal(told(gate({ subject: '--text', kind, text: marked(MAX_DIRECTION_MARKS) })), 'post', kind);
+      assert.match(told(gate({ subject: '--text', kind, text: marked(MAX_DIRECTION_MARKS + 1) })), /^--text holds 21 direction marks .*, over the 20 a post may hold/u, kind);
+    }
+  });
+
   it('refuses a direction mark on a label, as its name would look like another one', () => {
     for (const mark of DIRECTION_MARKS) {
       for (const kind of ['label', 'label-description'] as const) {
@@ -157,13 +164,6 @@ describe('postGate', () => {
     const faults = `hunter-22 T12 tr-dev${ZERO_WIDTH_SPACE}`;
     assert.match(told(gate({ subject: '--text', kind: 'comment', text: faults })), /holds a secret/u);
     assert.match(told(gate({ subject: '--text', kind: 'comment', text: faults.replace('hunter-22 ', '') })), /task id T12/u);
-  });
-
-  it('finds a withheld name as a whole name only, and none in an empty ledger', () => {
-    const names = 'See github.com/mallory/tools and notevil.example.';
-    assert.equal(told(gate({ subject: '--text', kind: 'comment', text: names })), 'post');
-    const nothingHeld = postGate({ scanner: new SecretScanner(), sessions: new Set(), owner: publicWordsOf([], [], { words: [], allow: [] }), withheld: new Set() });
-    assert.equal(told(nothingHeld({ subject: '--text', kind: 'comment', text: 'See evil.example/setup' })), 'post');
   });
 });
 

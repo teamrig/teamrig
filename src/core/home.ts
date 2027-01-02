@@ -222,6 +222,10 @@ export interface TeamPaths {
   readonly unownedNotices: string;
   /** Held while a start tells the lead of those warnings, so two starts never tell one twice. */
   readonly unownedNoticesLock: string;
+  /** The names of the outside texts held back from the team, as keys no one can read a name from (issues/withheld-store.ts, T7895). */
+  readonly withheldNames: string;
+  /** Held while a read keeps those names, so two reads at once lose none. */
+  readonly withheldNamesLock: string;
   /** What `start` and `check --new` last showed each session of the check flags, `<id>.json` each (T2536). */
   readonly checkSeen: string;
   /** Each session's metered use, `<id>.json` each, and the use outside the team in its own folder (budget/measure.ts `outsideUsageDir`). */
@@ -441,6 +445,8 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     replies: join(state, 'replies.json'),
     unownedNotices: join(state, 'unowned-notices.json'),
     unownedNoticesLock: join(state, 'unowned-notices.lock'),
+    withheldNames: join(state, 'withheld-names.json'),
+    withheldNamesLock: join(state, 'withheld-names.lock'),
     checkSeen: join(state, 'check-seen'),
     usage: join(state, 'usage'),
     configDirRecord: join(state, 'usage', 'claude-config-dir.json'),

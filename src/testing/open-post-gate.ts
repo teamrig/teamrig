@@ -18,7 +18,7 @@ export function openPostGate({ secretPatterns = [], sessions = [], ownerWords = 
     scanner: new SecretScanner(secretPatterns),
     sessions: insideWordsOf(sessions.map((id) => ({ id, name: undefined })), []),
     owner: publicWordsOf([], [], { words: ownerWords, allow: [] }),
-    withheld: new Set(),
+    withheld: () => undefined,
   });
 }
 

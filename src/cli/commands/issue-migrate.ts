@@ -53,7 +53,7 @@ export async function issueMigrate(args: ParsedArgs, runtime: CliRuntime): Promi
     return EXIT.ok;
   }
   const scanner = new SecretScanner(team.config.register.secretPatterns);
-  const rows = await rowsAt(runtime, path, teamPostGate(team.roster, team.config, scanner));
+  const rows = await rowsAt(runtime, path, await teamPostGate(runtime, team));
   const { snapshot, elsewhere } = await team.register.snapshotWithElsewhere();
   const judge: RefJudge = (task, ref) => {
     const verdict = policy.update(task, by, { ref }, refNote(task.ref), snapshot.state, elsewhere);

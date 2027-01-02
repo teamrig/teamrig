@@ -17,7 +17,7 @@ import {
   type ProgramRunner,
   type ShellEnd,
 } from '../../../plugin-api/index.ts';
-import { QUERY_VARIABLES, RAW_FIELD } from './queries.ts';
+import { QUERY_VARIABLES, RAW_FIELD, TIMELINE_EVENTS } from './queries.ts';
 
 /** The program the GitHub CLI is run as. */
 export const GH_PROGRAM = 'gh';
@@ -36,7 +36,8 @@ export const GH_PROGRAM = 'gh';
  * links, for a link an ordering edge made, T3155), and `issue watch`'s two probes, conditional reads that tell whether a repository changed (isWatchProbe), the read of one failed Actions job's log
  * (the pull request monitor names its failed step), the reads of a repository's comments, review comments, issue
  * and pull request bodies changed since a time and of one pull request's reviews (the mention scan), the read of one
- * page of a pull request's changed files (issue intake, which keeps their paths), and `pr approve` and `pr merge`'s
+ * page of a pull request's changed files (issue intake, which keeps their paths), the read of who labelled one issue or
+ * pull request and when its text changed (issue show, for a held text a label clears, T7895), and `pr approve` and `pr merge`'s
  * lines (T4817): one pull request's stand read, its APPROVE review pinned to a full head sha with a fixed body, and
  * its landing pinned to that sha, by enqueue where the repository has a merge queue, else a rebase merge, and one
  * issue's move to another repository of the same owner by its node id (issue transfer, isIssueTransfer). The runner
@@ -1242,24 +1243,53 @@ export const ENQUEUE_MUTATION =
   'mutation($id:ID!,$head:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$head}){mergeQueueEntry{state position}}}';
 
 /**
- * The command line that reads where one pull request stands: PULL_STAND_QUERY with its owner and name raw, and its
- * number typed (`-F`), since GraphQL takes an Int; isPullStandRead holds the number to digits, so no `@file` rides on it.
+ * The command line that asks `query` of one issue or pull request: its owner and name raw, and its number typed
+ * (`-F`), since GraphQL takes an Int; isNumberRead holds the number to digits, so no `@file` rides on it.
  */
-export function pullStandArgs(target: IssueNumber): string[] {
+function numberReadArgs(query: string, target: IssueNumber): string[] {
   const [owner = '', name = ''] = target.repo.split('/');
-  return ['api', 'graphql', RAW_FIELD, `query=${PULL_STAND_QUERY}`, RAW_FIELD, `owner=${owner}`, RAW_FIELD, `name=${name}`, TYPED_FIELD, `number=${target.number}`];
+  return ['api', 'graphql', RAW_FIELD, `query=${query}`, RAW_FIELD, `owner=${owner}`, RAW_FIELD, `name=${name}`, TYPED_FIELD, `number=${target.number}`];
 }
 
-/** `number=<n>`: a pull request's number, digits only. */
+/** `number=<n>`: an issue's or a pull request's number, digits only. */
 const NUMBER_PAIR = /^number=([1-9][0-9]{0,9})$/u;
 
-/** True for pullStandArgs's line and nothing more: the one query, a repository name, a number of digits. */
-export function isPullStandRead(args: readonly string[]): boolean {
+/** True for numberReadArgs's line of `query` and nothing more: that one query, a repository name, a number of digits. */
+function isNumberRead(query: string, args: readonly string[]): boolean {
   const owner = (args[5] ?? '').startsWith('owner=') ? (args[5] ?? '').slice('owner='.length) : '';
   const name = (args[7] ?? '').startsWith('name=') ? (args[7] ?? '').slice('name='.length) : '';
   const number = NUMBER_PAIR.exec(args[9] ?? '')?.[1];
   const repo = `${owner}/${name}`;
-  return number !== undefined && REPO_NAME.test(repo) && sameArgs(args, pullStandArgs({ repo, number: Number(number) }));
+  return number !== undefined && REPO_NAME.test(repo) && sameArgs(args, numberReadArgs(query, { repo, number: Number(number) }));
+}
+
+/** The command line that reads where one pull request stands. */
+export function pullStandArgs(target: IssueNumber): string[] {
+  return numberReadArgs(PULL_STAND_QUERY, target);
+}
+
+/** True for pullStandArgs's line and nothing more. */
+export function isPullStandRead(args: readonly string[]): boolean {
+  return isNumberRead(PULL_STAND_QUERY, args);
+}
+
+/** What THREAD_HISTORY_QUERY reads of an issue, and the same of a pull request. */
+const THREAD_HISTORY_FIELDS = `labels(first:100){nodes{name}} lastEditedAt timelineItems(itemTypes:[LABELED_EVENT,RENAMED_TITLE_EVENT],last:${TIMELINE_EVENTS}){nodes{__typename ... on LabeledEvent{createdAt actor{__typename login} label{name}} ... on RenamedTitleEvent{createdAt}}}`;
+
+/**
+ * The read of whether a person's label stands for a thread's text (T7895): the labels on one issue or pull request now,
+ * who put each on and when, and when its body and title last changed. No text of the thread but its label names.
+ */
+export const THREAD_HISTORY_QUERY = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issueOrPullRequest(number:$number){... on Issue{${THREAD_HISTORY_FIELDS}} ... on PullRequest{${THREAD_HISTORY_FIELDS}}}}}`;
+
+/** The command line that reads the label history of one issue or pull request. */
+export function threadHistoryArgs(target: IssueNumber): string[] {
+  return numberReadArgs(THREAD_HISTORY_QUERY, target);
+}
+
+/** True for threadHistoryArgs's line and nothing more. */
+export function isThreadHistoryRead(args: readonly string[]): boolean {
+  return isNumberRead(THREAD_HISTORY_QUERY, args);
 }
 
 /**
@@ -1505,6 +1535,7 @@ export function isAllowedGh(args: readonly string[]): boolean {
     isReviewRead(args) ||
     isPullFilesRead(args) ||
     isPullStandRead(args) ||
+    isThreadHistoryRead(args) ||
     isPullCompareRead(args) ||
     isCommitRead(args) ||
     isPullApprove(args) ||

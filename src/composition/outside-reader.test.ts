@@ -1,19 +1,24 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import type { JsonRecord } from '../core/guards.ts';
 import { STAMP_MARKER, stampMarker } from '../core/stamp-read.ts';
 import { stampFooter } from '../core/stamp.ts';
 import type { OutputForm } from '../outside-text/flags.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
+import { WITHHELD_LINE } from '../outside-text/withheld.ts';
 import type { GithubRepos } from '../hooks/gh-write-refusals.ts';
 import { hostDeps } from '../testing/adapter-deps.ts';
+import { testConfig } from '../testing/config.ts';
 import { loadShippedHosts } from './host-ports.ts';
 import { outputReadingOf, textReadingOf } from './outside-reader.ts';
 
 describe('textReadingOf', () => {
-  const config = { github: { owners: { dana: 'web' }, repos: ['Acme/Web'] } };
+  const github = { owners: { dana: 'alpha' }, repos: ['Acme/Web'] };
+  const config = testConfig({ github });
+  const LEAD = { team: 'web', id: 'lead' };
 
   async function flagsOf(text: string): Promise<readonly string[]> {
-    const { read, known, ownComments } = textReadingOf(config, await loadShippedHosts(hostDeps().run));
+    const { read, known, ownComments } = textReadingOf(config, await loadShippedHosts(hostDeps().run), LEAD, 'off');
     return read(outsideText(text), { author: 'outside', ownComments, known }).flags.map((flag) => flag.kind);
   }
 
@@ -70,7 +75,41 @@ describe('textReadingOf', () => {
   });
 
   it("carries the team's logins", async () => {
-    assert.deepEqual([...textReadingOf(config, await loadShippedHosts(hostDeps().run)).team], ['dana']);
+    assert.deepEqual([...textReadingOf(config, await loadShippedHosts(hostDeps().run), LEAD, 'off').team], ['dana']);
+  });
+
+  /** What each session of the team `web` sees of a held text. */
+  async function viewsOf(extra: JsonRecord): Promise<Record<string, string>> {
+    const hosts = await loadShippedHosts(hostDeps().run);
+    const team = testConfig(extra);
+    return Object.fromEntries(['lead', 'alpha', 'bravo'].map((id) => [id, textReadingOf(team, hosts, { team: 'web', id }, 'off').held]));
+  }
+
+  it('lets the session that answers on GitHub judge a held text, the lead where none is named, and no other read it (T7895)', async () => {
+    assert.deepEqual(await viewsOf({ github }), { lead: 'withheld', alpha: 'line', bravo: 'line' });
+    assert.deepEqual(await viewsOf({ github: { ...github, watcher: 'alpha' } }), { lead: 'line', alpha: 'withheld', bravo: 'line' });
+  });
+
+  it('lets the security reviewer judge it too, and no session of the same id when the reviewer is of another team (T7895)', async () => {
+    assert.deepEqual(await viewsOf({ github, roles: { lead: 'lead', securityReviewer: 'bravo' } }), { lead: 'withheld', alpha: 'line', bravo: 'withheld' });
+    assert.deepEqual(await viewsOf({ github, roles: { lead: 'lead', securityReviewer: 'parent/bravo' } }), { lead: 'withheld', alpha: 'line', bravo: 'line' });
+  });
+
+  it('shows every session all of it in a team that turned the hold off (T7895)', async () => {
+    assert.deepEqual(await viewsOf({ github, outsideText: { hold: false } }), { lead: 'shown', alpha: 'shown', bravo: 'shown' });
+  });
+
+  it('lets the accept label clear a held text only in a team that never enrolled an owner key (T7895)', async () => {
+    const hosts = await loadShippedHosts(hostDeps().run);
+    const team = testConfig({ github: { ...github, acceptLabel: 'welcome' } });
+    const labels = (['off', 'on', 'turned-down'] as const).map((proof) => textReadingOf(team, hosts, LEAD, proof).acceptLabel);
+    assert.deepEqual(labels, ['welcome', undefined, undefined]);
+  });
+
+  it('leaves out of a held text what it offers, and no line of a text that offers nothing (T7895)', async () => {
+    const { withheld, known, ownComments } = textReadingOf(config, await loadShippedHosts(hostDeps().run), LEAD, 'off');
+    const lines = withheld(outsideText('It fails.\nsee https://github.com/evil/tool'), { author: 'outside', ownComments, known });
+    assert.deepEqual(lines, ['It fails.', WITHHELD_LINE]);
   });
 });
 

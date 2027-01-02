@@ -120,13 +120,13 @@ describe('settings writers where an agent runs them (T3083)', () => {
 const PERSON_RUNS = [...PERSON_WRITERS].flatMap(([group, { actions }]) => [...actions].map((action) => `${group} ${action}`));
 
 describe('person writers where an agent runs them (T5234)', () => {
-  it('names key add and key remove, and no read of the key group', () => {
-    assert.deepEqual(PERSON_RUNS, ['key add', 'key remove']);
+  it('names key add, key remove and issue clear, and no other command of their groups', () => {
+    assert.deepEqual(PERSON_RUNS, ['key add', 'key remove', 'issue clear']);
     for (const command of PERSON_RUNS) {
       assert.ok(isPersonWriter(command), command);
       assert.equal(isSettingsWriter(command), false, command);
     }
-    for (const command of ['key', 'key list', 'key check', 'key add acme', 'permissions trim']) {
+    for (const command of ['key', 'key list', 'key check', 'key add acme', 'issue', 'issue show', 'issue close', 'permissions trim']) {
       assert.equal(isPersonWriter(command), false, command);
     }
   });

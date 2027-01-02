@@ -1,4 +1,4 @@
-import { targetText, type CloseReason, type DiscussionDraft, type Discussions, type HostDiscussion, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type CommentReads, type HostPostedComment, type HostThreadComments, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type IssueTransfers, type HostTransfer, type LabelNaming, type ThreadReads, type LabelPost, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
+import { targetText, type CloseReason, type DiscussionDraft, type Discussions, type HostDiscussion, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type CommentReads, type HostPostedComment, type HostThreadComments, type HostThreadHistory, type ThreadHistory, type ThreadHistoryReads, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type IssueTransfers, type HostTransfer, type LabelNaming, type ThreadReads, type LabelPost, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
 import type { FieldValue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
 import type { HostIssue, IssueComment, IssueThread, LinkedIssue, ThreadComment } from '../issues/issue.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
@@ -329,6 +329,10 @@ export class FakeIssueHost implements IssueHost {
   private wholeEnd: HostThreadRead | undefined;
   private readonly threadTalk = new Map<number, { readonly comments: readonly GivenComment[]; readonly more: boolean }>();
   private talkEnd: HostThreadComments | undefined;
+  private readonly heldHistories = new Map<number, ThreadHistory>();
+  private historyEnd: HostThreadHistory | undefined;
+  /** The threads whose history was read, in order. */
+  readonly historiesRead: IssueTarget[] = [];
 
   private readonly files = new Map<string, HostPullFiles>();
   /**
@@ -777,6 +781,33 @@ export class FakeIssueHost implements IssueHost {
   /** From now on, it cannot read a thread's comments, as a tracker without tracker.comment-reads. */
   withoutCommentReads(): this {
     delete this.commentReads;
+    return this;
+  }
+
+  /** From now on, a read of the history of `number` in any repository gives `history`. */
+  holdsHistory(number: number, history: ThreadHistory): this {
+    this.heldHistories.set(number, history);
+    return this;
+  }
+
+  /** From now on, every read of a thread's history ends as `end`. */
+  readsHistory(end: HostThreadHistory): this {
+    this.historyEnd = end;
+    return this;
+  }
+
+  /** The history a test gave the thread (holdsHistory); no label and no change for any other thread. */
+  histories?: ThreadHistoryReads = {
+    threadHistory: (target: IssueTarget): Promise<HostThreadHistory> => {
+      this.historiesRead.push(target);
+      const history = this.heldHistories.get(target.number) ?? { labels: [], labelEvents: [], editedAt: undefined, renamedAt: undefined };
+      return Promise.resolve(this.historyEnd ?? { kind: 'read', history });
+    },
+  };
+
+  /** From now on, it cannot read who labelled a thread, as a tracker without that part of tracker.accept-label. */
+  withoutHistories(): this {
+    delete this.histories;
     return this;
   }
 

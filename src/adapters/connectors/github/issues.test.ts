@@ -507,7 +507,7 @@ describe('threadCommentsIn', () => {
     const stdout = JSON.stringify([
       { created_at: '2030-01-01T09:00:00Z', author_association: 'NONE', user: { login: 'ada', type: 'User' }, body: 'It fails here too' },
       { created_at: 'not a time', author_association: 'NONE', user: { login: 'eve', type: 'User' }, body: 'left out' },
-      { created_at: '2030-01-01T10:00:00Z', author_association: 'NONE', user: null },
+      { created_at: '2030-01-01T10:00:00Z', updated_at: 'not a time', author_association: 'NONE', user: null },
     ]);
     assertSameHeld(threadCommentsIn(stdout), {
       comments: [
@@ -516,6 +516,12 @@ describe('threadCommentsIn', () => {
       ],
       listed: 3,
     });
+  });
+
+  it('gives when each text last changed', () => {
+    const posted = { created_at: '2030-01-01T09:00:00Z', author_association: 'NONE', user: { login: 'ada', type: 'User' }, body: 'x' };
+    const read = threadCommentsIn(JSON.stringify([{ ...posted, updated_at: '2030-01-01T09:30:00Z' }, { ...posted, updated_at: posted.created_at }, posted]));
+    assert.deepEqual(read?.comments.map((comment) => comment.editedAt), ['2030-01-01T09:30:00Z', '2030-01-01T09:00:00Z', undefined]);
   });
 
   it('reads no list from text that is not a JSON list', () => {

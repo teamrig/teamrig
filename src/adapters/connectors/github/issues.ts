@@ -432,7 +432,7 @@ function countOf(connection: JsonRecord | undefined): number {
 }
 
 /** A label event of the timeline, or nothing when the item is another kind or lacks its label or time. */
-function labelEventOf(event: JsonRecord): LabelEvent[] {
+export function labelEventOf(event: JsonRecord): LabelEvent[] {
   const label = recordField(event, 'label');
   const name = label === undefined ? undefined : stringField(label, 'name');
   const at = timeField(event, 'createdAt');
@@ -454,7 +454,7 @@ export function postOf(post: JsonRecord, timeKey: 'createdAt' | 'submittedAt'): 
 }
 
 /** The time of the newest change of title among the timeline events. */
-function latestRename(events: readonly JsonRecord[]): string | undefined {
+export function latestRename(events: readonly JsonRecord[]): string | undefined {
   const times = events.filter((event) => event['__typename'] === 'RenamedTitleEvent').flatMap((event) => timeField(event, 'createdAt') ?? []);
   return times.reduce<string | undefined>((latest, at) => (latest === undefined || Date.parse(at) > Date.parse(latest) ? at : latest), undefined);
 }
@@ -485,7 +485,7 @@ export function nodesOf(connection: unknown): JsonRecord[] {
 }
 
 /** The `key` of each node of a connection, such as each label's name; anything else is left out. */
-function namesOf(connection: unknown, key: string): string[] {
+export function namesOf(connection: unknown, key: string): string[] {
   return nodesOf(connection).flatMap((item) => {
     const name = stringField(item, key);
     return name === undefined ? [] : [name];
@@ -580,7 +580,8 @@ export interface ThreadCommentsRead {
 /**
  * The comments the same read printed, each with its text held as outside text, and the count GitHub listed, before a
  * comment lacking its time is left out: a full page shows by that count. No comment names an editor, as REST names
- * none: on GitHub only its author or someone with write access can change it. Undefined when gh printed no list.
+ * none: on GitHub only its author or someone with write access can change it. `editedAt` is REST's `updated_at`, left
+ * out when that is no time. Undefined when gh printed no list.
  */
 export function threadCommentsIn(stdout: string): ThreadCommentsRead | undefined {
   const items = commentItems(stdout);
@@ -589,7 +590,11 @@ export function threadCommentsIn(stdout: string): ThreadCommentsRead | undefined
   }
   const comments = items.flatMap((item): ThreadComment[] => {
     const facts = isRecord(item) ? commentFacts(item) : undefined;
-    return !isRecord(item) || facts === undefined ? [] : [{ ...facts, body: outsideText(stringField(item, 'body') ?? '') }];
+    if (!isRecord(item) || facts === undefined) {
+      return [];
+    }
+    const editedAt = timeField(item, 'updated_at');
+    return [{ ...facts, body: outsideText(stringField(item, 'body') ?? ''), ...(editedAt === undefined ? {} : { editedAt }) }];
   });
   return { comments, listed: items.length };
 }

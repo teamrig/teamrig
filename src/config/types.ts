@@ -485,6 +485,15 @@ export interface SecretGuardConfig {
 }
 
 /**
+ * The hold on texts from outside the team (outside-text/): what a stranger writes reaches every session that reads it,
+ * so a team that lets one through unread is the owner's choice, and the whole key is owner-gated (T7895).
+ */
+export interface OutsideTextConfig {
+  /** Whether an outside text with a flag that holds is kept from the sessions until a maintainer clears it. */
+  readonly hold: boolean;
+}
+
+/**
  * The public-text check on raw gh writes (#3599, public-text/gh-check.ts): a gh call that sends text to a public
  * repository is read for the team's private words, and the exec guard warns with each hit's kind and place. The words
  * are the owner's, so the whole key is owner-gated.
@@ -1014,7 +1023,8 @@ export interface GithubConfig {
   /**
    * The label that lets an issue by an author outside the repository (not its owner, an organization member or a
    * collaborator) become a task: it counts when someone other than the author added it last and the title and body
-   * were not edited after that. Matched without case.
+   * were not edited after that. While no owner key is enrolled it also clears a text `outsideText.hold` keeps back, by
+   * the same rule held against that text's own writer and last change (issues/read.ts). Matched without case.
    */
   readonly acceptLabel: string;
   /**
@@ -2431,6 +2441,8 @@ export interface KitConfig {
   readonly secretGuard: SecretGuardConfig;
   /** Warns when a raw gh write sends the team's private words to a public repository (exec guard, #3599). */
   readonly publicText: PublicTextConfig;
+  /** Keeps a flagged text from outside the team away from the sessions until a maintainer clears it (T7895). */
+  readonly outsideText: OutsideTextConfig;
   /** Asks before a call that writes to a database by hand (hook-db-write-guard). */
   readonly dbWriteGuard: DbWriteGuardConfig;
   readonly commits: CommitsConfig;

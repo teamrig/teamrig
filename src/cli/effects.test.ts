@@ -155,6 +155,7 @@ const EXPECTED = {
   'issue similar': 'read',
   'issue search': 'read',
   'issue show': 'read',
+  'issue clear': 'internal',
   'issue open': 'write',
   'issue assign': 'write',
   'issue intake': 'write',

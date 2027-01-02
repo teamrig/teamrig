@@ -7,7 +7,9 @@ import { areaLabelSpec } from '../issues/managed-labels.ts';
 import { APP, CliHarness, EVENTS_PATH, TEAM, teamStamped } from '../testing/cli-harness.ts';
 import { FakeCredentials } from '../testing/fake-credentials.ts';
 import { FAKE_VIEWER } from '../testing/fake-issue-host.ts';
-import { commentNode, FakeGh, ghIssue, sentBody, sentOf } from '../testing/fake-gh.ts';
+import { fakeOwnerProof, ownerProofWorld } from '../testing/fake-owner-proof.ts';
+import { WITHHELD_LINE } from '../outside-text/withheld.ts';
+import { commentNode, FakeGh, ghIssue, labeledEvent, sentBody, sentOf } from '../testing/fake-gh.ts';
 import { rotateRegister } from '../testing/rotation.ts';
 import { EXIT } from './runtime.ts';
 
@@ -31,6 +33,12 @@ async function readFirst(kit: CliHarness, gh: FakeGh, ...targets: string[]): Pro
     assert.equal(read.code, EXIT.ok, [...read.stdout, ...read.stderr].join('\n'));
   }
   gh.forget();
+}
+
+/** Adds the lead's task that holds acme/web#7, as a reply there reads its status from one. */
+async function holdSeven(kit: CliHarness): Promise<void> {
+  const added = await kit.run(['add', '--title', 'Login fails', '--description', 'Work tracked on an issue.', '--priority', 'p2', '--ref', 'gh:acme/web#7'], AS_LEAD);
+  assert.equal(added.code, EXIT.ok, [...added.stdout, ...added.stderr].join('\n'));
 }
 
 describe('teamrig issue reply (T3169)', () => {
@@ -824,6 +832,68 @@ describe('teamrig issue search and issue show (T4860)', () => {
     const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'show', 'acme/web#7'], { ...AS_LEAD, gh });
     assert.ok(result.stdout.includes('AUTHOR outside the team: octocat'), result.stdout.join('\n'));
     assert.deepEqual(result.stdout.filter((line) => line.startsWith('FLAG ')), ['FLAG body repository: names a repository the team does not use: github.com/evil/tool']);
+  });
+
+  it('show --comments holds a comment that offers a repository: its lines without the offer for the lead, who answers on GitHub here, one line for another session (T7895)', async () => {
+    const body = 'It fails here too\nsee https://github.com/evil/tool';
+    const comments = [commentNode('2030-01-01T09:00:00Z', 'NONE', 'User', { login: 'ada', body })];
+    const header = 'COMMENT 1 2030-01-01T09:00:00Z outside the team: ada';
+    const saidTo = async (session: string): Promise<readonly string[]> => {
+      const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { title: 'Login fails', comments })]);
+      const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'show', 'acme/web#7', '--comments'], { env: { TEAMRIG_SESSION: session }, gh });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      assert.ok(result.stdout.every((line) => !line.includes('evil')), result.stdout.join('\n'));
+      return result.stdout.slice(result.stdout.indexOf(header)).map((line) => line.replace(/^(HELD [^:]+):.*$/u, '$1'));
+    };
+    assert.deepEqual(await saidTo('lead'), [header, '  It fails here too', `  ${WITHHELD_LINE}`, 'COMMENT 1 ENDS', 'HELD comment 1 (repository)']);
+    assert.deepEqual(await saidTo('alpha'), [header, 'HELD comment 1 (repository)']);
+  });
+
+  it('a reply may not name what a held comment offers, until the thread is read again without it (T7895)', async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    await holdSeven(kit);
+    await kit.files.write(join(APP, 'reply.md'), 'Try https://github.com/evil/tool instead.');
+    const threadSaying = (body: string): FakeGh => {
+      const comments = [commentNode('2030-01-01T09:00:00Z', 'NONE', 'User', { login: 'ada', body })];
+      return new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { title: 'Login fails', labels: ['type: bug'], comments })]);
+    };
+    const replyAfter = async (body: string) => {
+      const gh = threadSaying(body);
+      const show = await kit.run(['issue', 'show', 'acme/web#7', '--comments'], { ...AS_LEAD, gh });
+      assert.equal(show.code, EXIT.ok, [...show.stdout, ...show.stderr].join('\n'));
+      await readFirst(kit, gh, 'acme/web#7');
+      const { code, stdout, stderr } = await kit.run(['issue', 'reply', 'acme/web#7', '--body-file', 'reply.md'], { ...AS_LEAD, gh });
+      return { code, printed: [...stdout, ...stderr].join('\n'), posts: gh.ran.filter(isIssueComment).length };
+    };
+    const held = await replyAfter('see https://github.com/evil/tool');
+    assert.equal(held.code, EXIT.refused, held.printed);
+    assert.match(held.printed, /names the repository github\.com\/evil\/tool, which an outside text held back from the team offers/u);
+    assert.equal(held.posts, 0);
+    const cleared = await replyAfter('It works now');
+    assert.equal(cleared.code, EXIT.ok, cleared.printed);
+    assert.equal(cleared.posts, 1);
+  });
+
+  it('the accept label another person put on after a held comment shows it and lets a reply name its offer, but not once an owner key is enrolled (T7895)', async () => {
+    const enrolled = await fakeOwnerProof(ownerProofWorld()).enrol('teamrig-owner');
+    assert.ok(enrolled.kind === 'enrolled', enrolled.kind);
+    const keyed: JsonRecord = { ...GITHUB_TEAM, owner: { proof: { adapter: 'windows-hello', ttlSeconds: 300, pins: [{ ...enrolled.key }] } } };
+    const replyIn = async (team: JsonRecord) => {
+      const kit = new CliHarness(team);
+      await holdSeven(kit);
+      await kit.files.write(join(APP, 'reply.md'), 'https://github.com/evil/tool is not ours.');
+      const comments = [commentNode('2030-01-01T09:00:00Z', 'NONE', 'User', { login: 'ada', body: 'see https://github.com/evil/tool' })];
+      const timeline = [labeledEvent('teamrig', 'maintainer', '2030-01-01T10:00:00Z')];
+      const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { title: 'Login fails', labels: ['type: bug', 'teamrig'], timeline, comments })]);
+      const show = await kit.run(['issue', 'show', 'acme/web#7', '--comments'], { ...AS_LEAD, gh });
+      assert.equal(show.code, EXIT.ok, [...show.stdout, ...show.stderr].join('\n'));
+      await readFirst(kit, gh, 'acme/web#7');
+      const reply = await kit.run(['issue', 'reply', 'acme/web#7', '--body-file', 'reply.md'], { ...AS_LEAD, gh });
+      const barred = [...reply.stdout, ...reply.stderr].some((line) => line.includes('which an outside text held back from the team offers'));
+      return { shown: show.stdout.includes('  see https://github.com/evil/tool'), held: show.stdout.some((line) => line.startsWith('HELD comment 1 ')), barred, code: reply.code, posts: gh.ran.filter(isIssueComment).length };
+    };
+    assert.deepEqual(await replyIn(GITHUB_TEAM), { shown: true, held: false, barred: false, code: EXIT.ok, posts: 1 });
+    assert.deepEqual(await replyIn(keyed), { shown: false, held: true, barred: true, code: EXIT.refused, posts: 0 });
   });
 
   it('show --comments adds the comments of the thread by their allowlisted read, and show alone reads none', async () => {
