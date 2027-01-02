@@ -11,7 +11,7 @@ const LOCAL = '"local":{"runner":"tools/ci/local.ts"}';
 
 test('reads each repo\'s main branch, gate and check lists, looked up without regard to case', () => {
   const profiles = parseProfiles(`{"Owner/Repo":{"main":"main","gate":"ci","checks":["a","b"]}}`);
-  assert.deepEqual(profileFor(profiles, 'owner/repo'), { slug: 'Owner/Repo', main: 'main', gate: 'ci', checks: ['a', 'b'], summary: null, local: { runner: null }, regenerated: [], flaky: [], conditional: [], aliases: [], mergeChecks: 'full', pullSections: [], release: null, queue: false, checkMinutes: 30 });
+  assert.deepEqual(profileFor(profiles, 'owner/repo'), { slug: 'Owner/Repo', main: 'main', gate: 'ci', checks: ['a', 'b'], summary: null, local: { runner: null }, regenerated: [], flaky: [], conditional: [], scans: [], aliases: [], mergeChecks: 'full', pullSections: [], release: null, queue: false, checkMinutes: 30 });
   const local = parseProfiles(`{"Owner/Local":{"main":"main","gate":"local","checks":[],${LOCAL}}}`);
   assert.deepEqual(profileFor(local, 'Owner/Local').local, { runner: 'tools/ci/local.ts' });
 });
@@ -290,6 +290,24 @@ test('reads the conditional checks, and refuses them without a summary, or one n
     assert.throws(() => parseProfiles(entry(conditional)), /O\/R "conditional" needs a list of its "checks", the summary apart/, conditional);
   }
   assert.throws(() => parseProfiles(entry('["t","t"]')), /O\/R lists a conditional check twice/);
+});
+
+test('reads the code scans, none when not listed, and refuses a part that is missing or blank, a name among the checks, a repeat, or the local gate (T6553)', () => {
+  const entry = (scans: string, gate = 'ci'): string => `{"O/R":{"main":"main","gate":"${gate}","checks":["a"],${LOCAL},"scans":${scans}}}`;
+  const scan = '{"job":"scan","result":"Scan","app":"scanner"}';
+  assert.deepEqual(profileFor(parseProfiles(entry(`[${scan}]`)), 'O/R').scans, [{ job: 'scan', result: 'Scan', app: 'scanner' }]);
+  assert.deepEqual(profileFor(parseProfiles('{"O/R":{"main":"main","gate":"ci","checks":["a"]}}'), 'O/R').scans, []);
+  for (const scans of ['"scan"', '["scan"]', '[{"job":"scan","result":"Scan"}]', '[{"job":"scan","result":" ","app":"scanner"}]', '[{"job":"a","result":"Scan","app":"scanner"}]', '[{"job":"scan","result":"a","app":"scanner"}]']) {
+    assert.throws(() => parseProfiles(entry(scans)), /O\/R "scans" needs a list of \{ "job", "result", "app" \} names/, scans);
+  }
+  assert.throws(() => parseProfiles(entry(`[${scan},${scan}]`)), /O\/R lists a scan job twice/);
+  assert.throws(() => parseProfiles(entry(`[${scan}]`, 'local')), /O\/R "scans" needs the "ci" gate/);
+});
+
+test('the shipped repos.json names the job codeql.yml runs as teamrig\'s scan, and the check GitHub reports its findings in (T6553)', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/codeql.yml', import.meta.url), 'utf8');
+  const jobs = [...workflow.matchAll(/^ {4}name: (.+)$/gm)].map(match => match[1]?.trim());
+  assert.deepEqual(profileFor(readProfiles(), 'teamrig/teamrig').scans, jobs.map(job => ({ job, result: 'CodeQL', app: 'github-advanced-security' })));
 });
 
 test('the shipped repos.json leaves teamrig\'s windows and macOS test legs conditional, which a docs-only run does not make (T4617)', () => {

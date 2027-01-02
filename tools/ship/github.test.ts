@@ -230,7 +230,7 @@ test('reads the newest runs\' latest jobs and the commit statuses of the sha', (
     if (path === `repos/${REPO}/commits/${SHA}/status`) return JSON.stringify({ statuses: [{ context: 'ext/ci', state: 'success' }] });
     throw new Error(`unexpected ${path}`);
   });
-  assert.deepEqual(readChecks(gh, REPO, SHA, 'dev', { names: ['gates', 'ext/ci'], summary: null, flaky: [], conditional: [], checkMinutes: 30 }, NOW).outcomes.map(({ state }) => state), ['passed', 'passed']);
+  assert.deepEqual(readChecks(gh, REPO, SHA, 'dev', { names: ['gates', 'ext/ci'], summary: null, flaky: [], conditional: [], scans: [], checkMinutes: 30 }, NOW).outcomes.map(({ state }) => state), ['passed', 'passed']);
   assert.equal(gh.mock.callCount(), 3);
 });
 
@@ -243,7 +243,7 @@ test('a read awaits a runner only while the unfinished required jobs are all que
       if (path === `repos/${REPO}/commits/${SHA}/status`) return JSON.stringify({ statuses: statuses.map(([context, state]) => ({ context, state })) });
       throw new Error(`unexpected ${path}`);
     };
-    return readChecks(gh, REPO, SHA, 'dev', { names: ['gates', 'macos', 'ext/ci'], summary: null, flaky: [], conditional: [], checkMinutes: 30 }, NOW).awaitsRunner;
+    return readChecks(gh, REPO, SHA, 'dev', { names: ['gates', 'macos', 'ext/ci'], summary: null, flaky: [], conditional: [], scans: [], checkMinutes: 30 }, NOW).awaitsRunner;
   };
   assert.equal(read([['gates', 'completed'], ['macos', 'queued']]), true);
   assert.equal(read([['gates', 'queued'], ['macos', 'queued']], [['ext/ci', 'success']]), true);
@@ -263,7 +263,7 @@ test('a jobs memo spares the jobs call of a run GitHub has not changed, and read
     if (path === `repos/${REPO}/commits/${SHA}/status`) return '{"statuses":[]}';
     throw new Error(`unexpected ${path}`);
   });
-  const required = { names: ['gates'], summary: null, flaky: [], conditional: [], checkMinutes: 30 };
+  const required = { names: ['gates'], summary: null, flaky: [], conditional: [], scans: [], checkMinutes: 30 };
   const jobReads = (): number => gh.mock.calls.filter(call => (call.arguments[0][1] ?? '').includes('/jobs?')).length;
   const memo: JobsMemo = new Map();
   readChecks(gh, REPO, SHA, 'dev', required, NOW, memo);
@@ -314,7 +314,7 @@ test('reads only the runs of the merged branch, so a cancelled run of the same s
     if (jobs === undefined) throw new Error(`unexpected ${path}`);
     return jobs;
   };
-  const required = { names: ['windows'], summary: null, flaky: [], conditional: [], checkMinutes: 30 };
+  const required = { names: ['windows'], summary: null, flaky: [], conditional: [], scans: [], checkMinutes: 30 };
   const before = readChecks(ghFor(false), REPO, SHA, 't2657-b', required, NOW);
   assert.equal(before.ciStarted, false, 'no run, suite or status of the new branch yet');
   assert.deepEqual(before.outcomes.map(({ state }) => state), ['missing']);
@@ -354,7 +354,7 @@ function emptyRunList(suites: string | Error, jobs: readonly { name: string; con
 }
 
 const SUITES = JSON.stringify({ check_suites: [{ id: 5, head_branch: 'dev' }, { id: 6, head_branch: 'dev' }, { id: 8, head_branch: 'old' }] });
-const GATES_AND_TEST = { names: ['gates', 'test'], summary: null, flaky: [], conditional: [], checkMinutes: 30 };
+const GATES_AND_TEST = { names: ['gates', 'test'], summary: null, flaky: [], conditional: [], scans: [], checkMinutes: 30 };
 
 test('a run list that shows no run of the branch reads the runs from the check suites of that branch (T6400)', () => {
   const gh = emptyRunList(SUITES, [{ name: 'gates', conclusion: 'success' }, { name: 'test', conclusion: 'success' }]);
@@ -495,5 +495,92 @@ test('readChecks settles the jobs it reads at the time given (#1341)', () => {
     if (path === `repos/${REPO}/commits/${SHA}/status`) return '{"statuses":[]}';
     throw new Error(`unexpected ${path}`);
   });
-  assert.deepEqual(readChecks(gh, REPO, SHA, 'dev', { names: ['gates', 'test'], summary: null, flaky: [], conditional: [], checkMinutes: 30 }, T0).outcomes.map(({ state }) => state), ['passed', 'failed']);
+  assert.deepEqual(readChecks(gh, REPO, SHA, 'dev', { names: ['gates', 'test'], summary: null, flaky: [], conditional: [], scans: [], checkMinutes: 30 }, T0).outcomes.map(({ state }) => state), ['passed', 'failed']);
+});
+
+/** A code scan as teamrig's repos.json names it, and the gates check beside it. */
+const SCAN = { job: 'scan (js)', result: 'CodeQL', app: 'code-scanner' };
+const WITH_SCAN = { names: ['gates'], summary: null, flaky: [], conditional: [], scans: [SCAN], checkMinutes: 30 };
+const CHECK_RUNS = `repos/${REPO}/commits/${SHA}/check-runs?check_name=CodeQL&per_page=100`;
+
+interface FakeCheckRun {
+  id: number;
+  status: string;
+  conclusion: string | null;
+  title?: string;
+  app?: string;
+}
+
+/** A head whose run has `jobs` (name to conclusion, null while it is queued), and the check runs named as the scan's result. */
+function scannedHead(jobs: Readonly<Record<string, string | null>>, results: readonly FakeCheckRun[] | Error): Mock<Gh> {
+  return mock.fn<Gh>(args => {
+    const path = args[1] ?? '';
+    if (path.startsWith(`repos/${REPO}/actions/runs?head_sha=${SHA}`)) return JSON.stringify({ workflow_runs: [{ id: 11, workflow_id: 1, event: 'pull_request', run_number: 1, run_attempt: 1, head_branch: 'dev' }] });
+    if (path.startsWith(`repos/${REPO}/actions/runs/11/jobs`)) {
+      return JSON.stringify({ jobs: Object.entries(jobs).map(([name, conclusion]) => ({ name, conclusion, status: conclusion === null ? 'queued' : 'completed', steps: conclusion === null ? [] : [{ name: 'run' }] })) });
+    }
+    if (path === `repos/${REPO}/commits/${SHA}/status`) return '{"statuses":[]}';
+    if (path === CHECK_RUNS) {
+      if (results instanceof Error) throw results;
+      return JSON.stringify({ check_runs: results.map(({ id, status, conclusion, title, app }) => ({ id, status, conclusion, html_url: `https://github.com/${REPO}/runs/${id}`, output: { title: title ?? null }, app: { slug: app ?? SCAN.app } })) });
+    }
+    throw new Error(`unexpected ${path}`);
+  });
+}
+
+const SCANNED = { gates: 'success', [SCAN.job]: 'success' };
+const scanStates = (gh: Gh): string[] => readChecks(gh, REPO, SHA, 'dev', WITH_SCAN, NOW).outcomes.map(({ name, state }) => `${name}: ${state}`);
+const readsResult = (gh: Mock<Gh>): boolean => gh.mock.calls.some(call => call.arguments[0][1] === CHECK_RUNS);
+
+test('a scan whose job passed fails the head when its app reports a new finding, naming it (T6553)', () => {
+  // PR 2883: the scan's job passed, as the scan ran, while the app's own check failed on a new alert.
+  const gh = scannedHead(SCANNED, [{ id: 7, status: 'completed', conclusion: 'failure', title: '1 new alert' }]);
+  const { outcomes } = readChecks(gh, REPO, SHA, 'dev', WITH_SCAN, NOW);
+  assert.equal(verdictOf(outcomes), 'failed');
+  assert.deepEqual(outcomes[2], { name: 'CodeQL', state: 'failed', detail: `failure, 1 new alert, https://github.com/${REPO}/runs/7`, reruns: [] });
+});
+
+test('a scan passes on its app\'s success alone: a neutral result fails, one not there or not done yet waits (T6553)', () => {
+  const resultOf = (...results: readonly FakeCheckRun[]): string | undefined => scanStates(scannedHead(SCANNED, results))[2];
+  assert.equal(resultOf({ id: 7, status: 'completed', conclusion: 'success' }), 'CodeQL: passed');
+  assert.equal(resultOf({ id: 7, status: 'completed', conclusion: 'neutral' }), 'CodeQL: failed');
+  assert.equal(resultOf({ id: 7, status: 'in_progress', conclusion: null }), 'CodeQL: pending');
+  assert.equal(resultOf(), 'CodeQL: missing');
+  assert.equal(resultOf({ id: 7, status: 'completed', conclusion: 'success', app: 'another-app' }), 'CodeQL: missing', "another app's check of that name says nothing of the scan");
+});
+
+test('the newest result of a scan counts, in whatever order GitHub lists them (T6553)', () => {
+  const older: FakeCheckRun = { id: 7, status: 'completed', conclusion: 'failure' };
+  const newer: FakeCheckRun = { id: 8, status: 'completed', conclusion: 'success' };
+  assert.equal(scanStates(scannedHead(SCANNED, [older, newer]))[2], 'CodeQL: passed');
+  assert.equal(scanStates(scannedHead(SCANNED, [newer, older]))[2], 'CodeQL: passed');
+});
+
+test('a scan\'s result is read only once its job and every check passed, and never for a change it skips (T6553)', () => {
+  const cases: readonly (readonly [jobs: Readonly<Record<string, string | null>>, states: readonly string[]])[] = [
+    [{ gates: 'success' }, ['gates: passed']],
+    [{ gates: 'success', [SCAN.job]: null }, ['gates: passed', 'scan (js): pending']],
+    [{ gates: 'success', [SCAN.job]: 'failure' }, ['gates: passed', 'scan (js): failed']],
+    [{ gates: null, [SCAN.job]: 'success' }, ['gates: pending', 'scan (js): passed']],
+  ];
+  for (const [jobs, states] of cases) {
+    const gh = scannedHead(jobs, []);
+    assert.deepEqual(scanStates(gh), states);
+    assert.equal(readsResult(gh), false, states.join(', '));
+  }
+});
+
+test('a scan\'s queued job counts as waiting for a runner (T6553)', () => {
+  assert.equal(readChecks(scannedHead({ gates: 'success', [SCAN.job]: null }, []), REPO, SHA, 'dev', WITH_SCAN, NOW).awaitsRunner, true);
+});
+
+test('with no scan listed, a scan\'s job and result are not looked at (T6553)', () => {
+  const gh = scannedHead({ gates: 'success', [SCAN.job]: 'failure' }, []);
+  assert.deepEqual(readChecks(gh, REPO, SHA, 'dev', { ...WITH_SCAN, scans: [] }, NOW).outcomes.map(({ name }) => name), ['gates']);
+  assert.equal(readsResult(gh), false);
+});
+
+test('GitHub refusing the read of a scan\'s result throws: an unread result is no pass (T6553)', () => {
+  const refused = scannedHead(SCANNED, new Error(`gh api ${CHECK_RUNS}: HTTP 403: Resource not accessible by personal access token`));
+  assert.throws(() => scanStates(refused), GITHUB_REFUSAL);
 });

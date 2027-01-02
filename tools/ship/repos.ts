@@ -40,6 +40,19 @@ export interface ReleasePull {
   queue: boolean;
 }
 
+/**
+ * A code scan whose findings another app reports as a check of its own (T6553): the job passes once the scan ran, while
+ * a new finding fails only the app's check, which is no Actions job and so is not one of `checks`.
+ */
+export interface Scan {
+  /** The Actions job that runs the scan. A change the scan skips has no such job, and then no result to wait for. */
+  job: string;
+  /** The name of the check run that holds the scan's verdict. */
+  result: string;
+  /** The slug of the GitHub App that makes it: a check run of that name by another app says nothing of the scan. */
+  app: string;
+}
+
 export interface RepoProfile {
   slug: string;
   /**
@@ -80,6 +93,11 @@ export interface RepoProfile {
    * is one of `checks`, never the summary, and needs a summary to be named. Empty when not listed.
    */
   conditional: readonly string[];
+  /**
+   * The code scans whose result must pass too, where the scan ran (github.ts `readChecks`). Empty when not listed. Only
+   * for a public repo: the ship token gets no Checks permission on a private one, so each merge there would be refused.
+   */
+  scans: readonly Scan[];
   /** What a --merge run checks locally before it pushes; `full` when not listed. `changed` needs the `ci` gate. */
   mergeChecks: MergeChecks;
   /**
@@ -144,6 +162,23 @@ function parseConditional(slug: string, value: unknown, checks: readonly string[
   }
   if (new Set(value).size !== value.length) throw new Error(`repos.json: ${slug} lists a conditional check twice`);
   return value;
+}
+
+function parseScans(slug: string, value: unknown, checks: readonly string[], gate: Gate): readonly Scan[] {
+  if (value === undefined) return [];
+  const refusal = `repos.json: ${slug} "scans" needs a list of { "job", "result", "app" } names, the job and result not among its "checks"`;
+  if (!Array.isArray(value)) throw new Error(refusal);
+  const scans = value.map((item: unknown): Scan => {
+    const entry: Record<string, unknown> = isRecord(item) ? item : {};
+    const job = entry['job'];
+    const result = entry['result'];
+    const app = entry['app'];
+    if (!isText(job) || !isText(result) || !isText(app) || checks.includes(job) || checks.includes(result)) throw new Error(refusal);
+    return { job, result, app };
+  });
+  if (new Set(scans.map(scan => scan.job)).size !== scans.length) throw new Error(`repos.json: ${slug} lists a scan job twice`);
+  if (gate !== 'ci') throw new Error(`repos.json: ${slug} "scans" needs the "ci" gate: the local gate reads no check on GitHub`);
+  return scans;
 }
 
 function parsePullSections(slug: string, value: unknown): readonly string[] {
@@ -214,7 +249,7 @@ export function repoSlugs(profiles: ReadonlyMap<string, RepoProfile>): string[] 
 
 export function parseProfiles(json: string): Map<string, RepoProfile> {
   const body: unknown = JSON.parse(json);
-  if (!isRecord(body)) throw new Error('repos.json: expected { "<owner>/<repo>": { "main", "gate", "checks", "summary", "local", "regenerated", "flaky", "conditional", "aliases", "mergeChecks", "pullSections", "release", "queue", "checkMinutes" } }');
+  if (!isRecord(body)) throw new Error('repos.json: expected { "<owner>/<repo>": { "main", "gate", "checks", "summary", "local", "regenerated", "flaky", "conditional", "scans", "aliases", "mergeChecks", "pullSections", "release", "queue", "checkMinutes" } }');
   const profiles = new Map<string, RepoProfile>();
   for (const [slug, entry] of Object.entries(body)) {
     if (!isRecord(entry) || typeof entry['main'] !== 'string' || !isNameList(entry['checks'])) throw new Error(`repos.json: ${slug} needs "main" and a "checks" list of names`);
@@ -234,6 +269,7 @@ export function parseProfiles(json: string): Map<string, RepoProfile> {
       regenerated: parseRegenerated(slug, entry['regenerated']),
       flaky: parseFlaky(slug, entry['flaky'], entry['checks'], summary),
       conditional: parseConditional(slug, entry['conditional'], entry['checks'], summary),
+      scans: parseScans(slug, entry['scans'], entry['checks'], gate),
       mergeChecks: parseMergeChecks(slug, entry['mergeChecks'], gate),
       pullSections: parsePullSections(slug, entry['pullSections']),
       release: parseRelease(slug, entry['release'], gate),

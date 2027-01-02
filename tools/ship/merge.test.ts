@@ -11,7 +11,7 @@ import type { CatchUp } from './catch-up.ts';
 import type { Gh, RequiredChecks } from './github.ts';
 import type { Credential } from './keychain.ts';
 import type { GateDeps } from './local-gate.ts';
-import { type MainBranch, type MergeArgs, type MergeDeps, type MergeRequest, type MergeResult, type Waiter, CHECK_READ_TRIES, lackingSections, MERGE_MOVING_MS, MERGE_SETTLE, PULL_HEAD_SETTLE, ciProof, directLanding, mainBranchOf, mergeBranch, mergeCommand, mergeRun, mergeThroughPull, NO_CI_MINUTES, noCiRefusal, parseArgs, promptWhileHeld, pullBody, realMergeDeps, runMerge, missingSections, stepShareOf, timedLines, waitForChecks } from './merge.ts';
+import { type MainBranch, type MergeArgs, type MergeDeps, type MergeRequest, type MergeResult, type Proven, type Waiter, CHECK_READ_TRIES, lackingSections, MERGE_MOVING_MS, MERGE_SETTLE, PULL_HEAD_SETTLE, ciProof, directLanding, mainBranchOf, mergeBranch, mergeCommand, mergeRun, mergeThroughPull, NO_CI_MINUTES, noCiRefusal, parseArgs, promptWhileHeld, pullBody, realMergeDeps, runMerge, missingSections, stepShareOf, timedLines, waitForChecks } from './merge.ts';
 import { TimeZone } from '../../src/core/zone.ts';
 import type { PullTask } from './pull-task.ts';
 import { parseProfiles } from './repos.ts';
@@ -164,7 +164,7 @@ const request = (overrides: Partial<MergeRequest> = {}): MergeRequest => ({
 });
 
 const POLLING = { timeoutMs: 10 * MINUTE, intervalMs: MINUTE };
-const CHECKS: RequiredChecks = { names: ['gates', 'test'], summary: null, flaky: [], conditional: [], checkMinutes: 30 };
+const CHECKS: RequiredChecks = { names: ['gates', 'test'], summary: null, flaky: [], conditional: [], scans: [], checkMinutes: 30 };
 
 /**
  * mergeThroughPull on the `ci` gate: checks gates and test on GitHub, then GitHub's merge call; `settler` is the clock a
@@ -191,6 +191,24 @@ test('a failed check stops the wait at once', async () => {
   const waiter = fakeWaiter();
   assert.equal((await waitForChecks(gh, REPO, SHA, HEAD, CHECKS,waiter, { timeoutMs: 10 * MINUTE, intervalMs: MINUTE })).verdict, 'failed');
   assert.deepEqual(waiter.slept, []);
+});
+
+test('the ci gate refuses a head whose code scan reports a finding, and waits for a result that comes late (T6553)', async () => {
+  const withScan: RequiredChecks = { ...CHECKS, scans: [{ job: 'scan (js)', result: 'CodeQL', app: 'code-scanner' }] };
+  const prove = async (waiter: Waiter, results: readonly (string | null)[]): Promise<Proven> => {
+    const { gh } = fakeGitHub({ rounds: [[...green, ['scan (js)', 'completed', 'success']]] });
+    let reads = 0;
+    const scanned: Gh = args => {
+      if (!(args[1] ?? '').includes('/check-runs?check_name=CodeQL')) return gh(args);
+      const conclusion = results[Math.min(reads++, results.length - 1)] ?? null;
+      return JSON.stringify({ check_runs: conclusion === null ? [] : [{ id: 7, status: 'completed', conclusion, html_url: 'https://github.com/x/y/runs/7', output: { title: '1 new alert' }, app: { slug: 'code-scanner' } }] });
+    };
+    return ciProof(scanned, REPO, HEAD, withScan, waiter, POLLING).prove(SHA, () => {});
+  };
+  assert.deepEqual(await prove(fakeWaiter(), ['failure']), { passed: false, reason: 'failed: CodeQL (failure, 1 new alert, https://github.com/x/y/runs/7)' });
+  const late = fakeWaiter();
+  assert.deepEqual(await prove(late, [null, 'success']), { passed: true, passedOnRerun: [] });
+  assert.deepEqual(late.slept, [MINUTE]);
 });
 
 test('a head GitHub started no CI for ends the wait after NO_CI_MINUTES, not at the deadline, saying how a person restarts it (T6400)', async () => {
@@ -500,7 +518,7 @@ test('a re-run GitHub refuses fails the unstarted check with its error; one stil
 });
 
 test('the summary job failing beside an unstarted leg is re-run with it; failing again past the re-run cap refuses (T2675)', async () => {
-  const withSummary: RequiredChecks = { names: ['gates', 'test', 'all'], summary: 'all', flaky: [], conditional: [], checkMinutes: 30 };
+  const withSummary: RequiredChecks = { names: ['gates', 'test', 'all'], summary: 'all', flaky: [], conditional: [], scans: [], checkMinutes: 30 };
   const echo: readonly JobState[] = [['gates', 'completed', 'success'], macosUnstarted, ['all', 'completed', 'failure']];
   const recovers = fakeGitHub({ rounds: [echo, [...green, ['all', 'completed', 'success']]] });
   const passed = await waitForChecks(recovers.gh, REPO, SHA, HEAD, withSummary,fakeWaiter(), POLLING);
@@ -2380,7 +2398,7 @@ describe('ship.ts merge --preflight judges the merge before the host and writes 
   });
 });
 
-const FLAKY: RequiredChecks = { names: ['gates', 'test'], summary: null, flaky: ['test'], conditional: [], checkMinutes: 30 };
+const FLAKY: RequiredChecks = { names: ['gates', 'test'], summary: null, flaky: ['test'], conditional: [], scans: [], checkMinutes: 30 };
 const testFails: readonly JobState[] = [
   ['gates', 'completed', 'success'],
   ['test', 'completed', 'failure'],
