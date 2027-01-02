@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { toolUseOf, type ToolUse } from '../budget/line.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { promptLine, replyLine, resultsLine, transcript } from '../testing/transcript-lines.ts';
-import { commandNormalized, leadNudgeLine, leadStopLine, leadTallyOf, leadWorkOf, OwnPaths, taskOwnersOf, tasksSearched, TeamFolders, type LeadPaths, type SubTeamPlace } from './lead-boundary.ts';
+import { commandNormalized, leadLineAt, leadNudgeLine, leadStopLine, leadTallyOf, leadWorkOf, OwnPaths, taskOwnersOf, tasksSearched, TeamFolders, type LeadPaths, type SubTeamPlace } from './lead-boundary.ts';
 import { everyShippedToolCall, shippedToolCall, shippedToolUse, shippedTranscripts } from '../testing/shipped-transcripts.ts';
 import { turnTasksOf, turnToolsOf } from './loop-nudge.ts';
 
@@ -176,6 +176,19 @@ describe('the lead boundary', () => {
     assert.equal(leadNudgeLine([g1], g1, PATHS, 0), undefined);
     const own = tool('Edit', { path: '~/ops/lead/agenda.md' }, 'o1');
     assert.equal(leadNudgeLine([own], own, PATHS, 3), undefined);
+  });
+
+  it('words the line by the rank it is given, for a turn counted elsewhere (T8318)', () => {
+    const edit = tool('Edit', { path: 'C:/app/a.ts' }, 'e1');
+    assert.match(leadLineAt(edit, PATHS, 1, 3) ?? '', /^teamrig: the lead edited a\.ts itself\./);
+    assert.equal(leadLineAt(edit, PATHS, 2, 3), undefined);
+    assert.equal(leadLineAt(g1, PATHS, 1, 3), undefined);
+    assert.match(leadLineAt(g1, PATHS, 3, 3) ?? '', /^teamrig: the lead made 3 code searches itself this turn\./);
+    assert.equal(leadLineAt(g1, PATHS, 1, 0), undefined);
+    const fetch = tool('WebFetch', { url: 'https://vendor.example/terms' }, 'w1');
+    assert.match(leadLineAt(fetch, PATHS, 1, 3, ['alpha']) ?? '', /Send the question to alpha as/);
+    const own = tool('Edit', { path: '~/ops/lead/agenda.md' }, 'o1');
+    assert.equal(leadLineAt(own, PATHS, 1, 3), undefined);
   });
 
   it('shows the owner what the lead did itself, naming at most three files', () => {

@@ -469,26 +469,36 @@ function researchLine(call: CallWork, askOwners: readonly string[]): string {
 }
 
 /**
- * The line for the lead's model after `current`, once a turn per kind: at its first edit, its first
- * test or build, its first research and its `searchNudgeAt`-th code search (0: never for searches).
- * `turn` includes `current`; `askOwners` are the sessions a research nudge names when the call names none
+ * The line for the lead's model after `current`, the turn's `rank`-th call of its kind of hand-off work, once a turn
+ * per kind: at its first edit, its first test or build, its first research and its `searchNudgeAt`-th code search
+ * (0: never for searches). `askOwners` are the sessions a research nudge names when the call names none
  * (`taskOwnersOf` the turn's prompt).
  */
-export function leadNudgeLine(turn: readonly ToolUse[], current: ToolUse, paths: LeadPaths, searchNudgeAt: number, askOwners: readonly string[] = []): string | undefined {
-  const tally = leadTallyOf(turn, paths);
+export function leadLineAt(current: ToolUse, paths: LeadPaths, rank: number, searchNudgeAt: number, askOwners: readonly string[] = []): string | undefined {
   const call = callWorkOf(current, paths);
   switch (call?.work) {
     case 'edit':
-      return tally.edits === 1 ? `teamrig: the lead edited ${call.name} itself. ${HAND_OFF}` : undefined;
+      return rank === 1 ? `teamrig: the lead edited ${call.name} itself. ${HAND_OFF}` : undefined;
     case 'check':
-      return tally.checks === 1 ? `teamrig: the lead ran a test or a build itself. ${HAND_OFF}` : undefined;
+      return rank === 1 ? `teamrig: the lead ran a test or a build itself. ${HAND_OFF}` : undefined;
     case 'search':
-      return searchNudgeAt > 0 && tally.searches === searchNudgeAt ? `teamrig: the lead made ${searchNudgeAt} code searches itself this turn. ${HAND_OFF}` : undefined;
+      return searchNudgeAt > 0 && rank === searchNudgeAt ? `teamrig: the lead made ${searchNudgeAt} code searches itself this turn. ${HAND_OFF}` : undefined;
     case 'research':
-      return tally.research === 1 ? researchLine(call, askOwners) : undefined;
+      return rank === 1 ? researchLine(call, askOwners) : undefined;
     case undefined:
       return undefined;
   }
+}
+
+/** `leadLineAt` with the rank counted from the turn's own calls, `current` included, on a host whose transcript gives them. */
+export function leadNudgeLine(turn: readonly ToolUse[], current: ToolUse, paths: LeadPaths, searchNudgeAt: number, askOwners: readonly string[] = []): string | undefined {
+  const work = leadWorkOf(current, paths);
+  if (work === undefined) {
+    return undefined;
+  }
+  const tally = leadTallyOf(turn, paths);
+  const ranks: Readonly<Record<LeadWork, number>> = { edit: tally.edits, check: tally.checks, search: tally.searches, research: tally.research };
+  return leadLineAt(current, paths, ranks[work], searchNudgeAt, askOwners);
 }
 
 function counted(count: number, one: string, many: string): string {
