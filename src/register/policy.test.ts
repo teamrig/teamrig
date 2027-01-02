@@ -2216,6 +2216,18 @@ describe('RegisterPolicy.editCard: a card edit on a task waiting on the owner (#
     assert.equal(error(tree.editCard(bravos, 'charlie', { card: { options } }, undefined)), "only the owner (bravo) or a leader above bravo (alpha or lead) edits T1's card", 'a leader of another branch');
   });
 
+  it('names the card edit when it refuses the set of a leader who may edit the card, and only then (#2589)', () => {
+    const tree = new RegisterPolicy(testConfig({ sessions: ['lead', 'alpha', 'bravo', 'charlie', 'delta'], leads: { alpha: ['bravo'], charlie: ['delta'] } }));
+    const bravos = testTask({ owner: 'bravo', status: 'waiting', waits: OWNER_DECISION, card: TEST_OWNER_CARD });
+    const input = { status: 'waiting', note: 'a clearer question', card: { options } } as const;
+    const refusal = 'only the owner (bravo) sets the status of T1';
+    const route = `${refusal}; to change its card, use teamrig update T1 with the card flags (--question, --options, --recommend, --default)`;
+    assert.equal(error(tree.setStatus(bravos, 'lead', input, CTX)), route, 'the lead');
+    assert.equal(error(tree.setStatus(bravos, 'alpha', input, CTX)), route, 'its sub-lead');
+    assert.equal(error(tree.setStatus(bravos, 'charlie', input, CTX)), refusal, 'a leader of another branch');
+    assert.equal(error(tree.setStatus(testTask({ owner: 'bravo' }), 'lead', input, CTX)), refusal, 'a task that waits on no owner decision');
+  });
+
   it("refuses a task that waits on no decision or approval of the owner's, whose card is its owner's to set", () => {
     const refusal = 'T1 waits on no decision or approval of owner: its card is its owner\'s to set, with set --status';
     assert.equal(error(policy.editCard(TASK, 'lead', { card: TEST_CARD }, undefined)), refusal);

@@ -23,7 +23,7 @@ or take it to the lead.
 | Output | Fix |
 | --- | --- |
 | `REFUSED T1 already tracks this (open, owner api)` | An active task has this title: work on that one, or ask its owner. |
-| `REFUSED only the owner (api) sets the status of T1` | Tell the owner in an inbox line; only it sets the status. |
+| `REFUSED only the owner (api) sets the status of T1` | Tell the owner in an inbox line; only it sets the status. A leader refused on a task waiting on the owner's decision or approval is also told the way to change its card: `teamrig update T1` with the card flags. |
 | `REFUSED done needs --evidence: a commit, test count, path or number that proves it` | Add `--evidence` with real proof. |
 | `REFUSED done needs --skill <name> (the skill written or updated) or --skill none` | Add `--skill <name>` or `--skill none`. |
 | `REFUSED no skill named x; write it first or use --skill none` | Write the skill to `<skills folder>/x/SKILL.md` first, or use `none`. |
