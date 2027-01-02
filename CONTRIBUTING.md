@@ -305,7 +305,9 @@ dependency review, which reads GitHub's dependency graph ([Security checks](#sec
   record is not the one installed. It runs in CI (on Windows in a leg of its own, part `kit`, as it
   takes about 10 minutes there), in the release workflow before the preview
   publish and in `npm run check` (the full local gate), never in the light checks: it clones the pinned releases, and
-  on Windows kit install writes the user's Path in the registry, which the tool reads first and writes back. Move its
+  on Windows kit install writes the user's Path in the registry, which the tool reads first and writes back. With `--installs` it
+  runs `teamrig install --yes` whole instead, once clean and once with a broken hooks file, where it must stop and say
+  so; it refuses that off a GitHub-hosted runner, as an install writes the machine's own logon entry. Move its
   pins when stable moves. The build writes the dist the plugin's tests load, which main does not track, so it leaves the checkout clean. The plugin's tests need
   Claude Code: without it on the `PATH`, light checks skip them with a printed note and record only the checks that
   ran; a maintainer's full checks (`npm run check`, which still refuse without it) run them. A light pass is recorded

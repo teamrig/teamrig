@@ -1,7 +1,8 @@
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { teamConfigFile } from '../../src/core/home.ts';
 import { isRecord, recordField, stringField } from '../lib/guards.ts';
 import type { RunRequest, RunResult } from './dist-smoke.ts';
+import type { Shard } from './shard.ts';
 import type { SpawnOptions } from './spawn-run.ts';
 
 /**
@@ -9,7 +10,7 @@ import type { SpawnOptions } from './spawn-run.ts';
  * home and every call made through its kit launcher (`<kit home>/bin/teamrig.mjs`, what PATH and the hook lines of a
  * host with no plugin run). fresh-install.ts runs the plugin's own bin and never the launcher, so a launcher that
  * refuses every call (0.562.0) and a `kit use` that keeps the old launcher (T7072) both passed it. Three runs, each in
- * its own scratch home:
+ * its own scratch home, so CI may share the runs out over several runners (gatePlan, T8001):
  * - fresh: the built release installed by `kit install`, then the calls, then the install record changed, on which the
  *   guard hook entry of each shipped AI CLI must block the same harmless tool call;
  * - upgrade and rollback, per older release FROM (current stable and the oldest one supported): FROM installed by its
@@ -19,6 +20,10 @@ import type { SpawnOptions } from './spawn-run.ts';
  * The calls: `--version` names the version expected to run, `add` makes a task, `list` shows every task made so far
  * (a register made on one version reads on the next and on the one rolled back to), `doctor` runs to its report, and
  * the guard hook entry of each shipped AI CLI passes a harmless tool call.
+ *
+ * Asked for its installs (installPlan), the gate makes two other runs instead, a person's whole `teamrig install --yes`
+ * each (T7980, installRuns): one that must pass its own self-check, and one with a broken hooks file that must stop
+ * there and say so.
  */
 
 /**
@@ -38,12 +43,17 @@ export interface GateInput {
   readonly nodePath: string;
   /** The release this checkout built. */
   readonly built: GateRelease;
+  /** Whether the fresh run is among the runs: a shard may hold upgrades alone (gatePlan). */
+  readonly fresh: boolean;
+  /** Whether the two `teamrig install` runs are among the runs: only on a hosted runner (installPlan). */
+  readonly installs: boolean;
   /** The older releases upgraded from and rolled back to, each cloned at its tag. */
   readonly from: readonly GateRelease[];
   /** The AI CLIs that take a blocked tool call from the hook's printed reply on exit 0; the others take exit 2. */
   readonly replyHosts: readonly string[];
   /** The PATH programs are found on (git, node). */
   readonly path: string;
+  readonly platform: NodeJS.Platform;
 }
 
 export interface GateStep {
@@ -68,10 +78,19 @@ export const WORKER = 'web';
 /** The words in a call's output that say the launcher or the kit refused the code it was to run. */
 const REFUSALS = /teamrig files changed|not in the list|refus/iu;
 
-/** The kit home, the project and the launcher of one run's home. */
-export function homeLayout(home: string): { readonly kit: string; readonly project: string; readonly launcher: string } {
+/** Where one run's home keeps its kit home, project, launcher, Codex folder and stand-in programs. */
+export interface HomeLayout {
+  readonly kit: string;
+  readonly project: string;
+  readonly launcher: string;
+  readonly codex: string;
+  /** First on the run's PATH; empty unless the run writes a stand-in program there. */
+  readonly programs: string;
+}
+
+export function homeLayout(home: string): HomeLayout {
   const kit = join(home, '.teamrig');
-  return { kit, project: join(home, 'project'), launcher: join(kit, 'bin', 'teamrig.mjs') };
+  return { kit, project: join(home, 'project'), launcher: join(kit, 'bin', 'teamrig.mjs'), codex: join(home, '.codex'), programs: join(home, 'programs') };
 }
 
 /**
@@ -80,6 +99,7 @@ export function homeLayout(home: string): { readonly kit: string; readonly proje
  * kit install and kit use are the person's alone, and no team or session, so the runner's own never leaks in.
  */
 export function gateEnv(input: Pick<GateInput, 'path'>, home: string, inherited: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  const layout = homeLayout(home);
   const env: Record<string, string> = {};
   for (const key of ['SystemRoot', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'TMPDIR']) {
     const value = inherited[key];
@@ -89,10 +109,10 @@ export function gateEnv(input: Pick<GateInput, 'path'>, home: string, inherited:
     ...env,
     HOME: home,
     USERPROFILE: home,
-    PATH: input.path,
-    TEAMRIG_HOME: homeLayout(home).kit,
+    PATH: `${layout.programs}${delimiter}${input.path}`,
+    TEAMRIG_HOME: layout.kit,
     CLAUDE_CONFIG_DIR: join(home, '.claude'),
-    CODEX_HOME: join(home, '.codex'),
+    CODEX_HOME: layout.codex,
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_TERMINAL_PROMPT: '0',
     GIT_AUTHOR_NAME: 'dev',
@@ -181,6 +201,17 @@ export function hookPayload(project: string): string {
   return JSON.stringify({ session_id: 'kit-gate', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git status' }, cwd: project });
 }
 
+/** `--version` through the launcher names the version expected to run. */
+function versionStep(input: GateInput, home: string, version: string, cwd: string): GateStep {
+  const label = `--version on ${version}`;
+  return {
+    label,
+    request: viaLauncher(input, home, ['--version']),
+    cwd,
+    check: (result) => exitsZero(label)(result) ?? (result.stdout.includes(version) ? undefined : `${label}: runs ${result.stdout.trim()}, not ${version}`),
+  };
+}
+
 /**
  * The calls after a move, all through the launcher: the version that runs, a task made, every task made so far
  * listed, doctor to its report, and the guard hook entry of each AI CLI in `hosts`.
@@ -191,11 +222,7 @@ export function callSteps(input: GateInput, home: string, version: string, title
   const call = (label: string, args: readonly string[], check: GateStep['check'], stdin?: string): GateStep => ({ label: `${label} ${at}`, request: viaLauncher(input, home, args, stdin), cwd: project, check });
   const title = titles[titles.length - 1] ?? taskTitle(version, 0);
   return [
-    call('--version', ['--version'], (result) => {
-      const zero = exitsZero(`--version ${at}`)(result);
-      if (zero !== undefined) return zero;
-      return result.stdout.includes(version) ? undefined : `--version ${at}: runs ${result.stdout.trim()}, not ${version}`;
-    }),
+    versionStep(input, home, version, project),
     call('add', ['add', '--team', TEAM, '--session', LEAD, '--owner', WORKER, '--priority', 'p2', '--title', title, '--description', 'a gate task'], exitsZero(`add ${at}`)),
     call('list', ['list', '--team', TEAM, '--all'], (result) => {
       const zero = exitsZero(`list ${at}`)(result);
@@ -309,9 +336,116 @@ export function upgradeRun(input: GateInput, from: GateRelease): GateRun {
   };
 }
 
-/** Every run of the gate: fresh, then one upgrade and rollback per older release that is older than the built one. */
+/** The runs of the input: fresh when it asks for it, one upgrade and rollback per older release, then the two installs when it asks for them. */
 export function gateRuns(input: GateInput): readonly GateRun[] {
-  return [freshRun(input), ...input.from.filter((from) => from.version !== input.built.version).map((from) => upgradeRun(input, from))];
+  return [...(input.fresh ? [freshRun(input)] : []), ...input.from.map((from) => upgradeRun(input, from)), ...(input.installs ? installRuns(input) : [])];
+}
+
+/**
+ * Whether this is a GitHub-hosted runner, a machine thrown away after its job. Only there may the gate run
+ * `teamrig install`: it writes the machine's own logon entry and shortcuts, even from a scratch home.
+ */
+export function hostedRunner(env: Readonly<Record<string, string | undefined>>): boolean {
+  return env['GITHUB_ACTIONS'] === 'true' && env['RUNNER_ENVIRONMENT'] === 'github-hosted';
+}
+
+/** A file a run needs before its first call. */
+export interface GateFile {
+  readonly path: string;
+  readonly text: string;
+}
+
+/**
+ * A stand-in `codex` in `folder`, found on PATH as the real one is: a script on macOS and Linux, npm's .cmd launcher and
+ * its target on Windows. A bare runner has no AI CLI, and the install skips each one it does not find.
+ */
+export function standInCodex(platform: NodeJS.Platform, folder: string): readonly GateFile[] {
+  if (platform !== 'win32') return [{ path: join(folder, 'codex'), text: '#!/bin/sh\necho "codex-cli 0.0.0"\n' }];
+  return [
+    { path: join(folder, 'codex.cmd'), text: '@ECHO off\r\nSET dp0=%~dp0\r\nnode "%dp0%\\codex.js" %*\r\n' },
+    { path: join(folder, 'codex.js'), text: "console.log('codex-cli 0.0.0');\n" },
+  ];
+}
+
+/** Writes the files argv[1] lists as JSON, each one runnable, since a stand-in program must be. */
+const WRITE_FILES =
+  "const fs = require('node:fs'); const { dirname } = require('node:path'); for (const { path, text } of JSON.parse(process.argv[1])) { fs.mkdirSync(dirname(path), { recursive: true }); fs.writeFileSync(path, text, { mode: 0o755 }); }";
+
+/** The lines under each `STEP <name>` line of an install's output, by step, in order. */
+export function installSections(stdout: string): ReadonlyMap<string, readonly string[]> {
+  const sections = new Map<string, string[]>();
+  let lines: string[] | undefined;
+  for (const line of stdout.split(/\r?\n/u)) {
+    const name = /^STEP (.+)$/u.exec(line)?.[1];
+    if (name !== undefined) {
+      lines = [];
+      sections.set(name, lines);
+    } else if (line.startsWith('  ')) {
+      lines?.push(line.trim());
+    }
+  }
+  return sections;
+}
+
+function lastLine(stdout: string): string {
+  return stdout.trimEnd().split(/\r?\n/u).at(-1) ?? '';
+}
+
+/** What an install that went wrong said: each FAILED line, its last line and its error output. */
+function installSaid(result: RunResult): string {
+  const lines = result.stdout.split(/\r?\n/u).map((line) => line.trim());
+  return [...new Set([...lines.filter((line) => line.startsWith('FAILED')), lastLine(result.stdout).trim(), result.stderr.trim()])].filter((line) => line !== '').join(' | ');
+}
+
+/** What is wrong with an install that must pass: its exit, its self-check and its last line. */
+export function installedProblem(result: RunResult, version: string): string | undefined {
+  const wrong = (what: string): string => `teamrig install: ${what}: ${installSaid(result)}`;
+  if (result.status !== 0) return wrong(`exit ${result.status ?? 'none'}`);
+  if (!(installSections(result.stdout).get('self-check') ?? []).some((line) => line.startsWith('OK teamrig is set up'))) return wrong('its self-check did not pass');
+  return lastLine(result.stdout).startsWith(`PASS teamrig ${version} is installed`) ? undefined : wrong('its last line is no PASS');
+}
+
+/**
+ * What is wrong with an install that must stop at the hosts step: it exits 1, names Codex under that step, skips every
+ * step after it, the self-check among them, and says last that it stopped.
+ */
+export function stoppedProblem(result: RunResult): string | undefined {
+  const wrong = (what: string): string => `teamrig install with a broken hooks file: ${what}: ${installSaid(result)}`;
+  if (result.status !== 1) return wrong(`exit ${result.status ?? 'none'}, not 1`);
+  const sections = [...installSections(result.stdout)];
+  const at = sections.findIndex(([name]) => name === 'hosts');
+  if (!(sections[at]?.[1] ?? []).some((line) => line.startsWith('FAILED Codex CLI'))) return wrong('its hosts step does not name Codex CLI FAILED');
+  const later = sections.slice(at + 1);
+  if (!later.some(([name]) => name === 'self-check')) return wrong('it names no self-check step after hosts');
+  const ran = later.filter(([, lines]) => lines.length !== 1 || !/^SKIPPED .+: the install stopped at the hosts step, which failed$/u.test(lines[0] ?? ''));
+  if (ran.length > 0) return wrong(`it went on to ${ran.map(([name]) => name).join(', ')}`);
+  return lastLine(result.stdout).startsWith('FAILED the install stopped at the hosts step') ? undefined : wrong('its last line does not say it stopped');
+}
+
+/**
+ * A person's whole `teamrig install --yes` of the built release with Codex CLI on PATH, twice: on a clean home, which
+ * must pass and leave a launcher that runs, and with a Codex hooks file that is no JSON, which must stop there. Only
+ * for a hosted runner (hostedRunner).
+ */
+export function installRuns(input: GateInput): readonly GateRun[] {
+  const { version, commit } = input.built;
+  const run = (name: string, folder: string, files: (home: string) => readonly GateFile[], check: GateStep['check'], after: (home: string) => readonly GateStep[]): GateRun => {
+    const home = join(input.root, folder);
+    const written = [...standInCodex(input.platform, homeLayout(home).programs), ...files(home)];
+    return {
+      name,
+      home,
+      steps: [
+        { label: 'write the stand-in Codex CLI', request: { file: input.nodePath, args: ['-e', WRITE_FILES, JSON.stringify(written)], input: '' }, cwd: home, check: exitsZero('write the stand-in Codex CLI') },
+        { label: 'teamrig install --yes', request: cli(input, input.built, ['install', '--tag', `v${version}`, '--commit', commit, '--yes']), cwd: home, check },
+        ...after(home),
+      ],
+    };
+  };
+  return [
+    run(`install ${version}`, 'install', () => [], (result) => installedProblem(result, version), (home) => [versionStep(input, home, version, home)]),
+    run(`install ${version} with a broken hooks file`, 'install-stopped', (home) => [{ path: join(homeLayout(home).codex, 'hooks.json'), text: '{ "hooks": ' }], stoppedProblem, () => []),
+  ];
 }
 
 export interface GateReport {
@@ -383,6 +517,47 @@ export function pinnedReleases(text: string): readonly PinnedRelease[] | string 
     pinned.push({ version, commit });
   }
   return pinned;
+}
+
+/** The runs one call of the gate makes: the fresh one or not, an upgrade and rollback per release in `pins`, the two installs or not. */
+export interface GatePlan {
+  readonly fresh: boolean;
+  readonly installs: boolean;
+  readonly pins: readonly PinnedRelease[];
+}
+
+/**
+ * The whole gate of the built version `built`, or one shard's part of it: the runs (fresh, then each pinned release) are
+ * dealt out in turn, so the shards 1 to n hold every run once whatever kit-gate.json pins. A pin equal to the built
+ * version is no upgrade, so it is dropped before the runs are counted. A string refuses a shard that would run nothing,
+ * as its leg would pass having proved nothing.
+ */
+export function gatePlan(pins: readonly PinnedRelease[], built: string, shard: Shard = { index: 1, count: 1 }): GatePlan | string {
+  const mine = (at: number): boolean => at % shard.count === shard.index - 1;
+  const older = pins.filter((pin) => pin.version !== built);
+  const runs = older.length + 1;
+  if (shard.index > runs) return `shard ${String(shard.index)}/${String(shard.count)} holds none of the ${String(runs)} runs`;
+  return { fresh: mine(0), installs: false, pins: older.filter((_, at) => mine(at + 1)) };
+}
+
+/**
+ * The two `teamrig install` runs alone, for a job of their own: with the other runs they pass the 20 minutes of a Windows
+ * leg. A string refuses them off a hosted runner, where they would change a person's machine, and with a shard, which
+ * deals out the other runs.
+ */
+export function installPlan(env: Readonly<Record<string, string | undefined>>, shard: string | undefined): GatePlan | string {
+  if (!hostedRunner(env)) return "--installs writes this machine's own logon entry and shortcuts, so only a GitHub-hosted runner may run it";
+  return shard === undefined ? { fresh: false, installs: true, pins: [] } : '--installs takes no --shard';
+}
+
+/** The line a gate that found nothing ends with: what it proved of the built release `version`, no more than it ran. */
+export function passLine(version: string, plan: GatePlan, platform: NodeJS.Platform): string {
+  const proved = [
+    ...(plan.fresh ? ['installs'] : []),
+    ...(plan.pins.length > 0 ? [`upgrades from ${plan.pins.map((pin) => pin.version).join(', ')} and rolls back`] : []),
+    ...(plan.installs ? ['installs whole by teamrig install and stops at a broken hooks file'] : []),
+  ];
+  return `kit-gate: ${version} ${proved.join(', ')}, through the kit launcher on ${platform}`;
 }
 
 /**

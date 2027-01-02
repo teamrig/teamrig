@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { teamConfigFile } from '../../src/core/home.ts';
 import type { RunRequest, RunResult } from './dist-smoke.ts';
@@ -11,22 +11,32 @@ import {
   callSteps,
   freshRun,
   gateEnv,
+  gatePlan,
   gateRuns,
   homeLayout,
+  hostedRunner,
+  installedProblem,
+  installPlan,
+  installRuns,
   keepUserPath,
+  passLine,
   pinnedReleases,
   powerShell,
   restoreUserPath,
   runGate,
   schemaHosts,
   sharedHosts,
+  standInCodex,
+  stoppedProblem,
   taskTitle,
   upgradeRun,
   windowsUserPath,
   type GateInput,
+  type GatePlan,
   type GateRelease,
   type GateStep,
   type GateWatch,
+  type PinnedRelease,
   type PowerShell,
   type UserPath,
 } from './kit-gate.ts';
@@ -35,7 +45,7 @@ const ROOT = '/scratch/kit-gate-1';
 const NODE = '/usr/bin/node';
 const BUILT: GateRelease = { version: '0.564.0', commit: 'b'.repeat(40), plugin: '/checkout/plugins/teamrig', hosts: ['claude-code', 'codex-cli', 'opencode'] };
 const OLD: GateRelease = { version: '0.561.0', commit: 'a'.repeat(40), plugin: `${ROOT}/release-0.561.0/plugins/teamrig`, hosts: ['claude-code', 'codex-cli'] };
-const INPUT: GateInput = { root: ROOT, nodePath: NODE, built: BUILT, from: [OLD], replyHosts: ['codex-cli'], path: '/usr/bin' };
+const INPUT: GateInput = { root: ROOT, nodePath: NODE, built: BUILT, fresh: true, installs: false, from: [OLD], replyHosts: ['codex-cli'], path: '/usr/bin', platform: 'linux' };
 const ALL_HOSTS = '["claude-code","codex-cli","opencode"]';
 const SHARED_HOSTS = '["claude-code","codex-cli"]';
 
@@ -104,8 +114,8 @@ function fakeKit(broken?: (request: RunRequest) => RunResult | undefined): { rea
 }
 
 describe('kit gate', () => {
-  it('runs fresh first, then one upgrade and rollback per older release, skipping one the built release equals', () => {
-    const runs = gateRuns({ ...INPUT, from: [OLD, { ...OLD, version: BUILT.version }] });
+  it('runs fresh first, then one upgrade and rollback per older release', () => {
+    const runs = gateRuns(INPUT);
     assert.deepEqual(
       runs.map((run) => run.name),
       ['fresh 0.564.0', '0.561.0 -> 0.564.0 -> back'],
@@ -113,6 +123,73 @@ describe('kit gate', () => {
     assert.deepEqual(
       runs.map((run) => run.home),
       [join(ROOT, 'fresh'), join(ROOT, 'from-0.561.0')],
+    );
+  });
+
+  it('leaves the fresh run out when its input asks for the upgrades alone', () => {
+    assert.deepEqual(
+      gateRuns({ ...INPUT, fresh: false }).map((run) => run.name),
+      ['0.561.0 -> 0.564.0 -> back'],
+    );
+  });
+
+  describe('gatePlan', () => {
+    const pin = (version: string): PinnedRelease => ({ version, commit: 'a'.repeat(40) });
+    const PINS = [pin('0.1.0'), pin('0.2.0'), pin('0.3.0')];
+    const BUILT_VERSION = '0.4.0';
+    const planned = (plan: GatePlan | string): GatePlan => {
+      assert.ok(typeof plan !== 'string', String(plan));
+      return plan;
+    };
+
+    it('holds every run when no shard is named', () => {
+      assert.deepEqual(gatePlan(PINS, BUILT_VERSION), { fresh: true, installs: false, pins: PINS });
+    });
+
+    it('deals every run to exactly one shard, however many shards and pins there are (T8001)', () => {
+      for (let pins = 1; pins <= PINS.length; pins += 1) {
+        const listed = PINS.slice(0, pins);
+        for (let count = 1; count <= pins + 1; count += 1) {
+          const plans = Array.from({ length: count }, (_, at) => planned(gatePlan(listed, BUILT_VERSION, { index: at + 1, count })));
+          const label = `${String(pins)} pins in ${String(count)} shards`;
+          assert.equal(plans.filter((plan) => plan.fresh).length, 1, label);
+          assert.deepEqual(plans.flatMap((plan) => plan.pins.map((each) => each.version)).sort(), listed.map((each) => each.version), label);
+          for (const plan of plans) assert.ok(plan.fresh || plan.pins.length > 0, `${label}: a shard runs nothing`);
+        }
+      }
+    });
+
+    it('refuses a shard that would run nothing, which would pass having proved nothing', () => {
+      assert.equal(gatePlan([pin('0.1.0')], BUILT_VERSION, { index: 3, count: 3 }), 'shard 3/3 holds none of the 2 runs');
+    });
+
+    it('counts no run for a pin equal to the built version, so a shard left with that pin alone is refused (T7980)', () => {
+      const pins = [pin('0.1.0'), pin(BUILT_VERSION)];
+      assert.deepEqual(gatePlan(pins, BUILT_VERSION), { fresh: true, installs: false, pins: [pin('0.1.0')] });
+      assert.equal(gatePlan(pins, BUILT_VERSION, { index: 3, count: 3 }), 'shard 3/3 holds none of the 2 runs');
+    });
+  });
+
+  it('says it proved only what the plan ran', () => {
+    const pins = [
+      { version: '0.1.0', commit: 'a'.repeat(40) },
+      { version: '0.2.0', commit: 'b'.repeat(40) },
+    ];
+    assert.equal(passLine('0.3.0', { fresh: true, installs: false, pins }, 'linux'), 'kit-gate: 0.3.0 installs, upgrades from 0.1.0, 0.2.0 and rolls back, through the kit launcher on linux');
+    assert.equal(passLine('0.3.0', { fresh: true, installs: false, pins: [] }, 'win32'), 'kit-gate: 0.3.0 installs, through the kit launcher on win32');
+    assert.equal(passLine('0.3.0', { fresh: false, installs: false, pins: pins.slice(0, 1) }, 'win32'), 'kit-gate: 0.3.0 upgrades from 0.1.0 and rolls back, through the kit launcher on win32');
+    assert.equal(passLine('0.3.0', { fresh: false, installs: true, pins: [] }, 'darwin'), 'kit-gate: 0.3.0 installs whole by teamrig install and stops at a broken hooks file, through the kit launcher on darwin');
+  });
+
+  it('plans the two installs alone, on a hosted runner and with no shard (T7980)', () => {
+    const hosted = { GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' };
+    assert.deepEqual(installPlan(hosted, undefined), { fresh: false, installs: true, pins: [] });
+    assert.equal(installPlan(hosted, '1/2'), '--installs takes no --shard');
+    assert.match(String(installPlan({ ...hosted, RUNNER_ENVIRONMENT: 'self-hosted' }, undefined)), /only a GitHub-hosted runner/u);
+    assert.match(String(installPlan({}, undefined)), /only a GitHub-hosted runner/u);
+    assert.deepEqual(
+      gateRuns({ ...INPUT, fresh: false, installs: true, from: [] }).map((run) => run.name),
+      ['install 0.564.0', 'install 0.564.0 with a broken hooks file'],
     );
   });
 
@@ -305,7 +382,7 @@ describe('kit gate', () => {
     const env = gateEnv(INPUT, '/h', { PATH: '/x', CLAUDECODE: '1', TEAMRIG_SESSION: 'lead', TEAMRIG_HOME: '/real', SystemRoot: 'C:\\Windows' });
     assert.equal(env['TEAMRIG_HOME'], join('/h', '.teamrig'));
     assert.equal(env['HOME'], '/h');
-    assert.equal(env['PATH'], '/usr/bin');
+    assert.equal(env['PATH'], `${join('/h', 'programs')}${delimiter}/usr/bin`);
     assert.equal(env['SystemRoot'], 'C:\\Windows');
     for (const name of ['CLAUDECODE', 'TEAMRIG_SESSION', 'TEAMRIG_TEAM']) assert.equal(env[name], undefined, name);
   });
@@ -322,6 +399,58 @@ describe('kit gate', () => {
     const { readFile } = await import('node:fs/promises');
     const pins = pinnedReleases(await readFile(new URL('./kit-gate.json', import.meta.url), 'utf8'));
     assert.ok(Array.isArray(pins) && pins.length >= 2, String(pins));
+  });
+
+  describe('teamrig install', () => {
+    const PASSED = `STEP hosts\n  SETUP Codex CLI: hooks\nSTEP self-check\n  OK teamrig is set up: the kit home runs it\nSTEP hand-off\n  BY HAND, in this order:\nPASS teamrig ${BUILT.version} is installed: take the steps\n`;
+    const SKIP = 'the install stopped at the hosts step, which failed';
+    const STOPPED = `STEP kit\n  WROTE it\nSTEP hosts\n  FAILED Codex CLI: hooks.json is not valid JSON\nSTEP task UI\n  SKIPPED the task UI: ${SKIP}\nSTEP self-check\n  SKIPPED the self-check: ${SKIP}\nFAILED the install stopped at the hosts step, so teamrig is not set up\n`;
+    const stopped = (stdout: string, status: number = 1): RunResult => ({ status, stdout, stderr: '' });
+
+    it('runs only on a GitHub-hosted runner', () => {
+      assert.equal(hostedRunner({ GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' }), true);
+      assert.equal(hostedRunner({ GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'self-hosted' }), false);
+      assert.equal(hostedRunner({ RUNNER_ENVIRONMENT: 'github-hosted' }), false);
+      assert.equal(hostedRunner({}), false);
+    });
+
+    it('is run by the built release, clean and with a broken hooks file, each in a home of its own', () => {
+      const [clean, broken] = installRuns(INPUT);
+      assert.deepEqual([clean?.home, broken?.home], [join(ROOT, 'install'), join(ROOT, 'install-stopped')]);
+      for (const run of [clean, broken]) {
+        assert.deepEqual(run?.steps[1]?.request.args, [join(BUILT.plugin, 'dist', 'cli', 'main.js'), 'install', '--tag', 'v0.564.0', '--commit', BUILT.commit, '--yes']);
+      }
+      assert.doesNotMatch(clean?.steps[0]?.request.args.at(-1) ?? '', /hooks\.json/u);
+      assert.match(broken?.steps[0]?.request.args.at(-1) ?? '', /hooks\.json/u);
+      assert.equal(clean?.steps[1]?.check(ok(PASSED)), undefined);
+      assert.equal(broken?.steps[1]?.check(stopped(STOPPED)), undefined);
+      assert.equal(clean?.steps[2]?.request.args[0], homeLayout(join(ROOT, 'install')).launcher);
+    });
+
+    it('finds a stand-in Codex CLI as a script, and on Windows as an npm launcher with its target', () => {
+      assert.deepEqual(standInCodex('darwin', '/p').map((file) => file.path), [join('/p', 'codex')]);
+      const windows = standInCodex('win32', '/p');
+      assert.deepEqual(windows.map((file) => file.path), [join('/p', 'codex.cmd'), join('/p', 'codex.js')]);
+      assert.match(windows[0]?.text ?? '', /"%dp0%\\codex\.js" %\*\r\n$/u);
+    });
+
+    it('must pass with its self-check OK and PASS as its last line', () => {
+      assert.equal(installedProblem(ok(PASSED), BUILT.version), undefined);
+      assert.match(installedProblem({ status: 1, stdout: `${STOPPED}`, stderr: 'boom' }, BUILT.version) ?? '', /exit 1: FAILED Codex CLI: hooks\.json is not valid JSON \| FAILED the install .+ \| boom$/u);
+      assert.match(installedProblem({ status: null, stdout: '', stderr: 'ETIMEDOUT' }, BUILT.version) ?? '', /exit none: ETIMEDOUT$/u);
+      assert.match(installedProblem(ok(PASSED.replace('  OK', '  MAYBE')), BUILT.version) ?? '', /self-check did not pass/u);
+      assert.match(installedProblem(ok(`${PASSED}more\n`), BUILT.version) ?? '', /last line is no PASS: more$/u);
+    });
+
+    it('must stop at the failed hosts step, skip every later one and say so last', () => {
+      assert.equal(stoppedProblem(stopped(STOPPED)), undefined);
+      assert.match(stoppedProblem(stopped(STOPPED, 0)) ?? '', /exit 0, not 1/u);
+      assert.match(stoppedProblem({ status: null, stdout: '', stderr: '' }) ?? '', /exit none, not 1/u);
+      assert.match(stoppedProblem(stopped(STOPPED.replace('FAILED Codex CLI', 'SKIPPED Codex CLI'))) ?? '', /does not name Codex CLI FAILED/u);
+      assert.match(stoppedProblem(stopped(STOPPED.replace('STEP self-check', 'STEP other'))) ?? '', /names no self-check step/u);
+      assert.match(stoppedProblem(stopped(STOPPED.replace(`SKIPPED the task UI: ${SKIP}`, 'INSTALLED the task UI'))) ?? '', /it went on to task UI/u);
+      assert.match(stoppedProblem(stopped(`${STOPPED}more\n`)) ?? '', /last line does not say it stopped/u);
+    });
   });
 
   describe('restoreUserPath', () => {

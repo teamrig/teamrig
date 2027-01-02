@@ -1,5 +1,6 @@
 import { EXIT_FINDINGS } from '../lib/exit.ts';
 import { TEST_FILES } from './coverage.ts';
+import { parseShard } from './shard.ts';
 import { hangFinding, type SuiteEnd } from './suite-run.ts';
 
 /** How the suite CLI exits: the suite's status, or a failure with its line for a suite stopped as hung or by a signal. */
@@ -23,8 +24,6 @@ export const SUITE_USAGE = 'suite-cli.ts [--root <repo>] [--shard <i>/<n>]';
 /** The suite CLI's options, after `--root`: the shard of the suite a CI leg runs, if any. */
 export type SuiteOptions = { readonly kind: 'options'; readonly shard: string | undefined } | { readonly kind: 'invalid'; readonly problem: string };
 
-const SHARD = /^([1-9]\d*)\/([1-9]\d*)$/;
-
 /** Reads the options left after `--root`: `--shard <i>/<n>`, with 1 <= i <= n, at most once. */
 export function suiteOptions(rest: readonly string[]): SuiteOptions {
   let shard: string | undefined;
@@ -33,8 +32,8 @@ export function suiteOptions(rest: readonly string[]): SuiteOptions {
     if (option !== '--shard') return { kind: 'invalid', problem: `unknown option ${option ?? ''}` };
     if (shard !== undefined) return { kind: 'invalid', problem: '--shard is given twice' };
     const value = rest[at + 1] ?? '';
-    const parts = SHARD.exec(value);
-    if (parts === null || Number(parts[1]) > Number(parts[2])) return { kind: 'invalid', problem: `--shard needs <i>/<n> with 1 <= i <= n, not "${value}"` };
+    const parsed = parseShard(value);
+    if (typeof parsed === 'string') return { kind: 'invalid', problem: parsed };
     shard = value;
     at += 1;
   }
