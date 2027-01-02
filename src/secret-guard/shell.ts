@@ -42,7 +42,7 @@ export function shellFindings(command: string, context: ShellContext, rules: Sec
   const printing = runs.programs.filter((run) => !quiet(run));
   const printingBare = runs.bare.filter((bare) => !quiet(bare));
   // Resolved as runsOf resolves where the line starts, so a run that moved nowhere has this same folder.
-  const start: SearchStart = context.inWorkTree === undefined ? NO_SEARCH_START : { dir: new Location(context.cwd, context.home).dir, inWorkTree: context.inWorkTree };
+  const start: SearchStart = context.inWorkTree === undefined ? NO_SEARCH_START : { dir: new Location(context.cwd, context.home).dir, home: context.home, inWorkTree: context.inWorkTree };
   // A pick asks git as it stands when the hook runs: a step before the search on the same line (staging, a commit) or
   // an environment pointing git at another repository or index makes the search read files the pick never saw, so
   // only a line of repository searches alone may settle a pathspec by git's answer.

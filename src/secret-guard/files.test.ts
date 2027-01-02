@@ -154,11 +154,25 @@ describe('fileFindings', () => {
       );
     });
 
+    it('asks git in the folder a -C leads the search to, past the options that keep the pager off (#3784)', () => {
+      const picks = new FakeGitPicks(['C:/v/src/a.ts']);
+      assert.deepEqual(printed("git -C C:/v grep -n x origin/main -- 'src/**'; git --no-pager -C /c/v -C sub grep x -- 'src/**'", 'bash', picks), []);
+      assert.deepEqual(
+        picks.asked.map(({ dir }) => dir),
+        ['C:\\v', 'C:\\v\\sub'],
+      );
+      assert.deepEqual(printed("git -C C:/v grep x -- 'src/**'", 'bash', new FakeGitPicks(['C:/v/src/.env'])), ['the content of src/**']);
+    });
+
     it('asks nothing for a line whose text passes, or one an ask could read differently', () => {
       const picks = new FakeGitPicks([]);
       assert.deepEqual(printed('git grep x -- src; git grep x origin/main -- src', 'bash', picks), []);
       const unsettled = [
-        "git -C /w grep x -- 'src/**'",
+        "git -c core.pager=less grep x -- 'src/**'",
+        "git -CC:/v grep x -- 'src/**'",
+        "git -C a/.. grep -e x -- 'src/**'",
+        "git -C a -C .. grep x -- 'src/**'",
+        "git --git-dir=C:/v/.git grep x -- 'src/**'",
         "git grep --untracked x -- 'src/**'",
         "git grep --no-index x -- 'src/**'",
         "git grep --recurse x -- 'src/**'",
