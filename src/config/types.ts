@@ -1486,7 +1486,7 @@ export interface QueueConfig {
 
 /** How a delivery step waits. */
 export interface DeliveryWaitConfig {
-  /** A waiting step looks again at the deploy freezes and the tasks it follows after this many seconds; the line for the host lock is looked at whenever it changes. */
+  /** A waiting step looks again at the deploy freezes, a deploy's checks and the tasks it follows after this many seconds; the line for the host lock is looked at whenever it changes. */
   readonly pollSeconds: number;
   /** A deploy step (`teamrig merge`, `deploy`) waits this many minutes at most for deploy freezes and the host lock, then is refused; a wait in a line for the lock that keeps moving goes on past them. */
   readonly maxMinutes: number;
