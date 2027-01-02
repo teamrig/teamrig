@@ -262,10 +262,11 @@ describe('teamrig queue', () => {
     assert.deepEqual(ledgerOf(kit)[0], start);
   });
 
-  it("runs a step on an idle host as usual, without the worker count of a fitted step it was started from (T7734)", async () => {
+  it("keeps a heavy step on an idle host under the CPU ceiling, its limit as usual, not at the worker count of the step it was started from (T7734, T8427)", async () => {
     const { kit, steps } = harness();
     await kit.run(BUILD, { steps, env: { TEAMRIG_CPU_WORKERS: '1' } });
-    assert.deepEqual([steps.ran[0]?.env['TEAMRIG_CPU_WORKERS'], steps.ran[0]?.timeoutMs], [undefined, 45 * MINUTE]);
+    assert.deepEqual([steps.ran[0]?.env['TEAMRIG_CPU_WORKERS'], steps.ran[0]?.timeoutMs], ['7', 45 * MINUTE]);
+    assert.equal(JSON.stringify(ledgerOf(kit)).includes('cpuWorkers'), false, 'its record is no fitted one');
   });
 
   it('prints FAILED for a step a signal stopped, recorded as exit 1', async () => {

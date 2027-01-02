@@ -2728,16 +2728,27 @@ describe('HostLock: the idle CPU a step was let in on (T7734)', () => {
     assert.equal(await startIdleOn(ungated, WHOLE), undefined);
   });
 
-  for (const [label, ask] of [['a small step', { need: SMALL, request: REQUEST }], ['a step that takes the whole host', WHOLE]] as const) {
-    it(`fits ${label} let in on a busy host to the cores found idle, and none with heavyIdleCpuPct idle`, async () => {
+  const CAPPED = { workers: 7, stretch: 1 };
+
+  for (const [label, ask, idler] of [
+    ['a small step', { need: SMALL, request: REQUEST }, {}],
+    ['a step that takes the whole host', WHOLE, { fit: CAPPED }],
+  ] as const) {
+    it(`fits ${label} let in on a busy host to the cores found idle, and with heavyIdleCpuPct idle keeps only a heavy one under the CPU ceiling`, async () => {
       const startOn = async (busyPct: number): Promise<unknown> => {
         const { lock } = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(), undefined, busyPct);
         const taking = await lock.acquire('alpha', 'heavy: x', 60 * 60_000, 30_000, () => undefined, ask);
         return taking.kind === 'taken' ? startIdleOf(taking) : taking.kind;
       };
-      assert.deepEqual([await startOn(94), await startOn(75)], [{ startIdleCpuPct: 6, fit: { workers: 1, stretch: 3 } }, { startIdleCpuPct: 25 }]);
+      assert.deepEqual([await startOn(94), await startOn(75)], [{ startIdleCpuPct: 6, fit: { workers: 1, stretch: 3 } }, { startIdleCpuPct: 25, ...idler }]);
     });
   }
+
+  it('keeps a heavy step let in beside a heavy one under the CPU ceiling too, with the reading of its own look (T8427)', async () => {
+    const { lock } = world(Object.fromEntries([shareFile(heavyOf())]), undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(40), undefined, 0);
+    const taking = await lock.acquire('alpha', 'heavy: x', 60 * 60_000, 30_000, () => undefined, { request: REQUEST });
+    assert.deepEqual(taking.kind === 'taken' ? startIdleOf(taking) : taking.kind, { startIdleCpuPct: 40, fit: CAPPED });
+  });
 
   it('names the reading taken once the shares ended, for a step that waited for them after it took the whole host', async () => {
     const host = world(

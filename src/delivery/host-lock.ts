@@ -12,7 +12,7 @@ import { AdmitFile, admitFileOf } from './admit-file.ts';
 import { admissionOrder, classOf, laneOf, placeInLine, type AdmissionRules, type AdmissionSource } from './admission.ts';
 import type { HeldWakes } from './held-wakes.ts';
 import { ceilingFullText, heavyStart, LIGHT_START, type CeilingAnswer, type CeilingFull, type StartCeiling } from './cpu-ceiling.ts';
-import { startIdleOf, type CpuFit, type CpuGate, type CpuShort, type StartIdleCpu } from './cpu.ts';
+import { cappedAt, startIdleOf, type CpuFit, type CpuGate, type CpuShort, type StartIdleCpu } from './cpu.ts';
 import { charge, DEFAULT_EXPECTED_MINUTES, EMPTY_TURNS, endedAtOf, endedText, isNewerTurns, parseTurns, settle, turnsFor, turnsText, type OpenCharge, type TurnsState } from './class-turns.ts';
 import { shortText, type CommitShort, type MemoryGate, type MemoryLook, type MemoryShort } from './memory-gate.ts';
 import { isLineRequest, sharesShipSlot, takesShipSlot, type LineRequest, type RequestSource } from './process-request.ts';
@@ -2068,9 +2068,8 @@ export class HostLock {
     if (passed.kind !== 'room') {
       return { kind: 'busy', holder: passed };
     }
-    if (!besideHeavy) {
-      startIdle = passed.startIdle;
-    }
+    // Beside a heavy step the gate's own look, over the last 2 seconds, fits it; the cap holds either way.
+    startIdle = besideHeavy ? cappedAt(startIdle, this.ports.ceiling?.workerCap()) : passed.startIdle;
     const share: HostShare = {
       ...this.newLock(waiter.session, waiter.purpose, waiter.id, holding),
       reserveMb: this.heldMbOf(need),
@@ -2102,7 +2101,8 @@ export class HostLock {
   }
 
   /**
-   * The CPU ceiling's answer for a step about to start (T8427): `room`, with its fit to the cores found idle; or what
+   * The CPU ceiling's answer for a step about to start (T8427): `room`, with its fit to the cores found idle, a heavy
+   * step's never more workers than the ceiling leaves room for, so its runner alone does not fill the host; or what
    * holds it, a full host, or another admission holding the admit file, which this look claims unless it runs under it
    * already. Asked last of a look, so the CPU is read only for a step that would start: a read waits only where no one
    * read it in the last minute, on a host where little starts. A step taking back its share was let in when it first started, so it is fitted and
@@ -2114,7 +2114,8 @@ export class HostLock {
       return { kind: 'room', startIdle: {} };
     }
     const reading = await ceiling.measure();
-    const startIdle = (reading.kind === 'measured' ? cpu?.startIdleOf({ kind: 'room', idlePct: 100 - reading.busyPct }) : undefined) ?? {};
+    const fitted = (reading.kind === 'measured' ? cpu?.startIdleOf({ kind: 'room', idlePct: 100 - reading.busyPct }) : undefined) ?? {};
+    const startIdle = step === 'heavy' ? cappedAt(fitted, ceiling.workerCap()) : fitted;
     if (ticket.waiter.back !== true) {
       const { request, arrivedAt } = ticket.waiter;
       const ask = async (): Promise<CeilingAnswer> => {

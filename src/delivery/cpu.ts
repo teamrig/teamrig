@@ -49,8 +49,9 @@ export interface CpuShort {
 export type CpuLook = { readonly kind: 'room'; readonly idlePct?: number } | CpuShort;
 
 /**
- * How a step let in on a busy host is fitted to its idle cores (T7734): `workers`, how many processes it should run at
- * once, and `stretch`, how many times its usual time limit it gets, since fewer workers take longer.
+ * How many processes a step should run at once, `workers`, and how many times its usual time limit it gets, `stretch`.
+ * A step let in on a busy host is fitted to its idle cores (T7734), with more time as fewer workers take longer; a heavy
+ * one on an idler host is only kept under the CPU ceiling ({@link cappedAt}), with its usual time: stretch 1.
  */
 export interface CpuFit {
   readonly workers: number;
@@ -66,8 +67,17 @@ export function fitOfWorkers(workers: number, cores: number): CpuFit {
 export interface StartIdleCpu {
   /** The share of the host's CPU time idle in the look that let the step in, a whole percent; left out when no look measured it. */
   readonly startIdleCpuPct?: number;
-  /** The step's fit to that idle share; left out on a host idle enough to run it as usual. */
+  /** The step's fit to that idle share, or its cap alone; left out for a step that runs as usual. */
   readonly fit?: CpuFit;
+}
+
+/** `startIdle` of a step that may run at most `cap` processes at once, however idle the host; as it is with no cap. */
+export function cappedAt(startIdle: StartIdleCpu, cap: number | undefined): StartIdleCpu {
+  if (cap === undefined) {
+    return startIdle;
+  }
+  const { fit } = startIdle;
+  return { ...startIdle, fit: fit === undefined ? { workers: cap, stretch: 1 } : { ...fit, workers: Math.min(fit.workers, cap) } };
 }
 
 /** `from`'s {@link StartIdleCpu} alone, to hand on from a lock taken to the step's mark and its record. */
