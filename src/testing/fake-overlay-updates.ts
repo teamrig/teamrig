@@ -2,8 +2,8 @@ import type { OverlayUpdates, UpdateResult, VersionNotice } from '../overlay/upd
 
 /**
  * The band's notice source a spec sets: it answers `listed`, keeps each dismissal and update it was asked for, and
- * dismissing a notice takes it off the list as a real source does. Held, an update answers only once released; a
- * failure set makes the next call of that kind throw it.
+ * dismissing a notice takes it off the list as a real source does. Held, an update answers only once released, and so
+ * do the notices once holdNotices() was called; a failure set makes the next call of that kind throw it.
  */
 export class FakeOverlayUpdates implements OverlayUpdates {
   listed: VersionNotice[];
@@ -16,6 +16,7 @@ export class FakeOverlayUpdates implements OverlayUpdates {
   failUpdate: Error | null = null;
   private held: (() => void) | null = null;
   private isHeld = false;
+  private heldNotices: (() => void)[] | null = null;
 
   constructor(listed: readonly VersionNotice[] = []) {
     this.listed = [...listed];
@@ -31,10 +32,27 @@ export class FakeOverlayUpdates implements OverlayUpdates {
     this.held = null;
   }
 
+  /** From now on, each read of the notices waits for releaseNotices(). */
+  holdNotices(): void {
+    this.heldNotices = [];
+  }
+
+  releaseNotices(): void {
+    const held = this.heldNotices ?? [];
+    this.heldNotices = null;
+    for (const answer of held) {
+      answer();
+    }
+  }
+
   notices(): Promise<readonly VersionNotice[]> {
     this.reads += 1;
     const failure = this.failNotices;
     this.failNotices = null;
+    const held = this.heldNotices;
+    if (held !== null && failure === null) {
+      return new Promise((resolve) => held.push(() => resolve([...this.listed])));
+    }
     return failure === null ? Promise.resolve([...this.listed]) : Promise.reject(failure);
   }
 

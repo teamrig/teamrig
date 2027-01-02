@@ -7,6 +7,7 @@ import { drawBox } from './box.ts';
 import { DEFAULT_OVERLAY_KEY } from './key-scanner.ts';
 import {
   OverlayTerminal,
+  READING,
   runWithOverlay,
   type OverlayContent,
   type OverlayOptions,
@@ -17,17 +18,19 @@ import { noticeLine, resultLine, type VersionNotice } from './update-band.ts';
 
 const KEY = DEFAULT_OVERLAY_KEY.bytes;
 const ESC = '\u001b';
-const CONTENT: OverlayContent = { title: 'teamrig · s1', sections: [{ heading: 'Working on', rows: ['T1 a task'] }] };
+const TITLE = 'teamrig · s1';
+const CONTENT: OverlayContent = { sections: [{ heading: 'Working on', rows: ['T1 a task'] }] };
 const FOOTER = 'Esc or Ctrl+] closes';
 const RUN: PassThroughRun = { program: 'ai-cli', args: [], cwd: 'work', env: {} };
 
 /** Lets every pending promise run. */
 const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
-/** A view that answers `content`, counting its reads; held, a read waits for release(). */
+/** A view that answers `content` as it is at the read, counting its reads; held, each read waits for its release. */
 class FakeView implements OverlayView {
+  readonly title = TITLE;
   reads = 0;
-  private waiting: ((error?: Error) => void) | null = null;
+  private waiting: ((error?: Error) => void)[] = [];
   private isHeld = false;
   /** Set, each read fails with it. */
   failure: Error | null = null;
@@ -43,15 +46,18 @@ class FakeView implements OverlayView {
 
   release(): void {
     this.isHeld = false;
-    this.waiting?.();
-    this.waiting = null;
+    this.answerHeld();
+  }
+
+  /** Answers only the read held first. */
+  releaseFirst(): void {
+    this.waiting.shift()?.();
   }
 
   /** Fails the held read with `error`. */
   fail(error: Error): void {
     this.isHeld = false;
-    this.waiting?.(error);
-    this.waiting = null;
+    this.answerHeld(error);
   }
 
   read(): Promise<OverlayContent> {
@@ -62,9 +68,18 @@ class FakeView implements OverlayView {
     if (!this.isHeld) {
       return Promise.resolve(this.content);
     }
+    const { content } = this;
     return new Promise((resolve, reject) => {
-      this.waiting = (error) => (error === undefined ? resolve(this.content) : reject(error));
+      this.waiting.push((error) => (error === undefined ? resolve(content) : reject(error)));
     });
+  }
+
+  private answerHeld(error?: Error): void {
+    const waiting = this.waiting;
+    this.waiting = [];
+    for (const answer of waiting) {
+      answer(error);
+    }
   }
 }
 
@@ -90,13 +105,16 @@ function rig(view = new FakeView(), updates?: FakeOverlayUpdates): Rig {
 }
 
 const boxOf = (content: OverlayContent, size = { cols: 100, rows: 20 }): string =>
-  drawBox({ ...content, footer: FOOTER }, size);
+  drawBox({ title: TITLE, ...content, footer: FOOTER }, size);
+
+/** The screen of a model fed `fed` with the view showing `content` over it. */
+const viewOver = (fed: readonly string[], content: OverlayContent): string => FakeScreenModel.redrawOf(fed) + boxOf(content);
 
 const NEWER: VersionNotice = { name: 'teamrig', installed: '1.2.0', newest: '1.3.0' };
 
 /** The screen drawn from nothing with the view over it, `band` in its top line. */
 const withBand = (band: string): string =>
-  FakeScreenModel.redrawOf([]) + drawBox({ ...CONTENT, band, footer: FOOTER }, { cols: 100, rows: 20 });
+  FakeScreenModel.redrawOf([]) + drawBox({ title: TITLE, ...CONTENT, band, footer: FOOTER }, { cols: 100, rows: 20 });
 
 describe('OverlayTerminal', () => {
   it('passes every byte both ways while closed, the model fed all the AI CLI draws', async () => {
@@ -117,7 +135,7 @@ describe('OverlayTerminal', () => {
     assert.equal(overlay.isShown, true);
     assert.equal(view.reads, 1);
     assert.deepEqual(typed, []);
-    assert.deepEqual(terminal.drawn, ['ready> ', FakeScreenModel.redrawOf(['ready> ']) + boxOf(CONTENT)]);
+    assert.deepEqual(terminal.drawn, ['ready> ', viewOver(['ready> '], READING), viewOver(['ready> '], CONTENT)]);
   });
 
   it('sends on what was typed before the key in the same piece, and drops what came after it', async () => {
@@ -201,15 +219,78 @@ describe('OverlayTerminal', () => {
     assert.deepEqual(terminal.drawn, ['slow']);
     screen.release();
     await settle();
-    assert.deepEqual(terminal.drawn, ['slow', FakeScreenModel.redrawOf(['slow']) + boxOf(CONTENT)]);
+    assert.deepEqual(terminal.drawn, ['slow', viewOver(['slow'], READING), viewOver(['slow'], CONTENT)]);
     screen.hold();
     draw('more');
     terminal.type(ESC);
     await settle();
-    assert.equal(terminal.drawn.length, 2);
+    assert.equal(terminal.drawn.length, 3);
     screen.release();
     await settle();
     assert.equal(terminal.drawn.at(-1), FakeScreenModel.redrawOf(['slow', 'more']));
+  });
+
+  it('draws the view at once while its read is slow, over the screen as it was at the key, then the tasks', async () => {
+    const view = new FakeView();
+    view.hold();
+    const { terminal, draw } = rig(view);
+    draw('logo');
+    terminal.type(KEY);
+    await settle();
+    assert.deepEqual(terminal.drawn, ['logo', viewOver(['logo'], READING)]);
+    view.release();
+    await settle();
+    assert.deepEqual(terminal.drawn.slice(2), [viewOver(['logo'], CONTENT)]);
+  });
+
+  it('draws the view before its read starts, so a read that holds the process cannot hide it', async () => {
+    const terminal = new FakeHostTerminal({ cols: 100, rows: 20 });
+    let drawnAtRead: readonly string[] = [];
+    const view: OverlayView = {
+      title: TITLE,
+      read: async () => {
+        drawnAtRead = [...terminal.drawn];
+        return CONTENT;
+      },
+    };
+    new OverlayTerminal(terminal, { key: DEFAULT_OVERLAY_KEY, view, screens: new FakeScreenMaker() }).onInput(() => undefined);
+    terminal.type(KEY);
+    await settle();
+    assert.deepEqual(drawnAtRead, [viewOver([], READING)]);
+  });
+
+  it('reads nothing when it was closed before its first draw', async () => {
+    const { terminal, screen, view, draw } = rig();
+    screen.hold();
+    draw('slow');
+    terminal.type(KEY);
+    terminal.type(ESC);
+    screen.release();
+    await settle();
+    assert.equal(view.reads, 0);
+    assert.deepEqual(terminal.drawn, ['slow', FakeScreenModel.redrawOf(['slow'])]);
+  });
+
+  it('never shows the answer of an earlier open in a later one', async () => {
+    const view = new FakeView({ sections: [], notice: 'old' });
+    view.hold();
+    const { terminal } = rig(view);
+    terminal.type(KEY);
+    await settle();
+    terminal.type(ESC);
+    await settle();
+    view.content = CONTENT;
+    terminal.type(KEY);
+    await settle();
+    view.releaseFirst();
+    await settle();
+    // A resize draws what the view holds by now.
+    terminal.resizeTo({ cols: 100, rows: 20 });
+    await settle();
+    assert.equal(terminal.drawn.at(-1), viewOver([], READING));
+    view.release();
+    await settle();
+    assert.equal(terminal.drawn.at(-1), viewOver([], CONTENT));
   });
 
   it('draws nothing when it was closed before its read answered', async () => {
@@ -223,11 +304,11 @@ describe('OverlayTerminal', () => {
     view.release();
     await settle();
     assert.equal(overlay.isShown, false);
-    assert.deepEqual(terminal.drawn, [FakeScreenModel.redrawOf([])]);
+    assert.deepEqual(terminal.drawn, [viewOver([], READING), FakeScreenModel.redrawOf([])]);
   });
 
   it('shows the notice of a view that could not read the register', async () => {
-    const failed: OverlayContent = { title: 'teamrig · s1', sections: [], notice: 'cannot read the register' };
+    const failed: OverlayContent = { sections: [], notice: 'cannot read the register' };
     const { terminal } = rig(new FakeView(failed));
     terminal.type(KEY);
     await settle();
@@ -240,7 +321,7 @@ describe('OverlayTerminal', () => {
     const { terminal, overlay, typed } = rig(view);
     terminal.type(KEY);
     await settle();
-    const failed: OverlayContent = { title: 'teamrig', sections: [], notice: 'the task view failed: register gone' };
+    const failed: OverlayContent = { sections: [], notice: 'the task view failed: register gone' };
     assert.equal(terminal.drawn.at(-1), FakeScreenModel.redrawOf([]) + boxOf(failed));
     terminal.type(ESC);
     await settle();
@@ -256,7 +337,6 @@ describe('OverlayTerminal', () => {
     await settle();
     assert.equal(overlay.isShown, true);
     const failed: OverlayContent = {
-      title: CONTENT.title,
       sections: [],
       notice: 'the task view failed: the emulator could not draw the screen',
     };
@@ -285,7 +365,7 @@ describe('OverlayTerminal', () => {
     view.fail(new Error('late'));
     await settle();
     assert.equal(overlay.isShown, false);
-    assert.deepEqual(terminal.drawn, [FakeScreenModel.redrawOf([])]);
+    assert.deepEqual(terminal.drawn, [viewOver([], READING), FakeScreenModel.redrawOf([])]);
   });
 
   it('closes even when the screen cannot be drawn back, and keeps passing keys on', async () => {
@@ -354,6 +434,20 @@ describe('OverlayTerminal version band', () => {
     assert.equal(terminal.drawn.at(-1), FakeScreenModel.redrawOf([]) + boxOf(CONTENT));
     assert.equal(updates.reads, 2, 'the notices are read again at each open');
   });
+  it('never holds the tasks back for a slow check, and draws the band once it answers', async () => {
+    const updates = new FakeOverlayUpdates([NEWER]);
+    updates.holdNotices();
+    const { terminal } = rig(new FakeView(), updates);
+    terminal.type(KEY);
+    await settle();
+    assert.equal(terminal.drawn.at(-1), viewOver([], CONTENT));
+    const drawn = terminal.drawn.length;
+    updates.releaseNotices();
+    await settle();
+    assert.equal(terminal.drawn.at(-1), withBand(noticeLine(NEWER, 0)));
+    assert.equal(terminal.drawn.length, drawn + 1);
+  });
+
 
   it('on U, runs the update and draws the band again while it runs and once it ended, the key never sent on', async () => {
     const updates = new FakeOverlayUpdates([NEWER]);

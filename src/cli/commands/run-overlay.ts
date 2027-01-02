@@ -23,7 +23,7 @@ const NOT_INTERACTIVE: PackagesLoad = { kind: 'missing', why: 'this is no termin
 
 /** A view that shows only `notice`: the overlay still opens and closes, and says why it has no tasks. */
 function noticeView(notice: string): OverlayView {
-  return { read: async () => ({ title: KIT_NAME, sections: [], notice }) };
+  return { title: KIT_NAME, read: async () => ({ sections: [], notice }) };
 }
 
 /** The view the overlay key opens, and that key. */

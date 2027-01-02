@@ -27,8 +27,8 @@ describe('registerOverlayView', () => {
     await add('Of bravo', 'bravo');
     const view = await viewOf(harness, 'alpha');
 
+    assert.equal(view.title, 'teamrig · alpha');
     const first = await view.read();
-    assert.equal(first.title, 'teamrig · alpha');
     assert.equal(first.notice, undefined);
     assert.deepEqual(
       first.sections.map(({ heading }) => heading),
