@@ -83,6 +83,8 @@ describe('OFFER_SITES', () => {
 
   it('reads a short repository name on the host its prefix means', () => {
     assert.deepEqual(offered('npm install owner/name'), ['repository github.com/owner/name']);
+    assert.deepEqual(offered('npm install github:owner/name'), ['repository github.com/owner/name']);
+    assert.deepEqual(offered('npx github:owner/name'), ['repository github.com/owner/name']);
     assert.deepEqual(offered('npm install gitlab:owner/name'), ['repository gitlab.com/owner/name']);
   });
 });
