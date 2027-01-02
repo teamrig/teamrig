@@ -10,7 +10,7 @@ const SITES: OfferSites = {
     ['code.test', ([owner, name]) => (owner === undefined || name === undefined ? undefined : { kind: 'repository', name: `code.test/${owner}/${name}` })],
     ['packages.test', ([name]) => (name === undefined ? undefined : { kind: 'package', registry: 'npm', name })],
   ]),
-  shorthandHosts: new Map([['', 'code.test']]),
+  shorthandHosts: new Map([['', 'code.test'], ['code', 'code.test']]),
 };
 const KNOWN: Known = { repository: (name) => name === 'code.test/team/app', package: () => false, link: (url) => url.host === 'docs.test' };
 const OUTSIDE: ScreenContext = { author: 'outside', ownComments: () => new Set([commentWords('Tell us what you saw')]), known: KNOWN };
@@ -129,6 +129,37 @@ describe('rawScreen', () => {
     ] as const) {
       for (const start of ['', '+', '-', ' ', LOGGED]) {
         assert.deepEqual(rawKinds(`${start}${line}`), [kind], `${start}${line}`);
+      }
+    }
+  });
+
+  it("flags an install by a repository's short name in a text, a diff and a log", () => {
+    for (const command of ['npm install', 'npm i', 'npx', 'npx -y', 'pnpm dlx']) {
+      for (const name of ['other/tool', 'other/tool#main', 'code:other/tool']) {
+        const line = `${command} ${name}`;
+        assert.deepEqual(says(line), ['names a repository the team does not use: code.test/other/tool'], line);
+        for (const start of ['+', '-', ' ', LOGGED]) {
+          assert.deepEqual(rawKinds(`${start}${line}`), ['repository'], `${start}${line}`);
+        }
+      }
+    }
+  });
+
+  it('takes no package, scoped package, local folder or repository of the team for an outside repository', () => {
+    for (const [name, kinds] of [
+      ['left-helper', ['package']],
+      ['@scope/left-helper', ['package']],
+      ['./other/tool', []],
+      ['../other/tool', []],
+      ['team/app', []],
+      ['code:team/app', []],
+    ] as const) {
+      for (const command of ['npm install', 'npx']) {
+        const line = `${command} ${name}`;
+        assert.deepEqual(screen(line, OUTSIDE).flags.map((flag) => flag.kind), kinds, line);
+        for (const start of ['+', LOGGED]) {
+          assert.deepEqual(rawKinds(`${start}${line}`), kinds, `${start}${line}`);
+        }
       }
     }
   });
