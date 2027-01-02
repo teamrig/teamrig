@@ -53,7 +53,10 @@ moved for `delivery.queue.waitMinutes` (60), and one that runs is killed, with e
 `delivery.queue.maxRunMinutes` (45; `--max-minutes` for one step). A step that exits by itself also has what it
 left running ended, so a lasting service (a dev server, a watcher) belongs outside the queue. When the host's process list cannot be read, only
 the step's own process ends, so no process that merely reuses an old id is hit. A test run wrapped in `teamrig test`, as
-above, gets both the lock and the short summary. The lock is `host.lock` in the kit home, one for every team on the
+above, gets both the lock and the short summary. Where CI runs a check again on every change request, name it in
+`delivery.repos.<name>.ciRepeats` (kinds such as `test`, or package scripts): the queue and `teamrig test` then refuse it
+on this host unless `--local-why "ci-failure: <what you look for>"` says why it must run here, so the host's turns go to
+work CI cannot do. The lock is `host.lock` in the kit home, one for every team on the
 host, unless `delivery.queue.lockPath` names another; a lock past `lockTtlMinutes` (150), or whose process is
 gone, is taken over by the next step that takes the lock (a step that shares the host leaves it).
 

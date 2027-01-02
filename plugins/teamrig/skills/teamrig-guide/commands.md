@@ -9559,6 +9559,14 @@ Flags:
   refused (exit 64) without `--detach`, for a value that is not a run id, and for an id no run of the session holds.
 - `--quiet`: with `--detach`, print no `QUEUED` line and post nothing when the step starts or passes; any other end
   leaves one inbox line that wakes no one (see above); refused without `--detach` (exit 64).
+- `--local-why "<reason>: <text>"`: why a check the repository's CI runs again on the change request
+  ([delivery.repos] `ciRepeats`, which names kinds and package scripts) must run on this host. The reason is
+  `ci-failure` (to find the cause of a red check), `live-proof`, `old-code` (to show a test fails on the old code) or
+  `lead` (the lead asked for it); the text is one line of up to 200 characters, kept in the step's ledger records as a
+  claim, not an approval. Without it such a step is REFUSED (exit 2) before it joins the line, and the refusal is
+  recorded: push and read the checks instead. Never refused: a push's or merge's own checks, a git hook's, the
+  repository's ship tool, and a step parked before the key was set. A malformed value is refused (exit 64), and one
+  that looks like it holds a secret too (exit 2). With `ciRepeats` unset, nothing is refused.
 - `--detached-run <id>`: the hidden run `--detach` or a hand-over starts, `<id>` its `<UTC yyyymmdd-hhmmss>-<pid>`; set
   by them only, so another value is refused (exit 64), as is `--detach` with it.
 - `--dispatch`: the team's hidden dispatcher that runs the parked steps (see above); started by `--detach` and the
@@ -10794,6 +10802,8 @@ Flags:
 
 - `--session <id|name>`: the session the log is named after; default `$TEAMRIG_SESSION`, else none
   (`test-<n>.log`).
+- `--local-why "<reason>: <text>"`: why a run the repository's CI repeats must run here, as
+  [teamrig queue](#teamrig-queue) takes it. Without it such a run is REFUSED (exit 2) before its log is made.
 
 Example:
 
