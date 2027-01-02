@@ -9,6 +9,7 @@ import { nodeFiles } from '../core/files.ts';
 import { effectiveGitSettings, runGit } from '../core/git-run.ts';
 import { nodeLineReader } from '../core/line-reader.ts';
 import { nodeFolderSignals } from '../core/folder-signals.ts';
+import { nodeTimers } from '../core/timers.ts';
 import { GIT_TREES } from '../delivery/git-tree.ts';
 import { nodeHostCpu } from '../delivery/cpu.ts';
 import { nodeHostMemory } from '../delivery/memory.ts';
@@ -200,6 +201,7 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     sessionProcesses,
     starters: starterWatch(sessionProcesses, { pid: context.callerPid, shells: launchingShellsOf(env, context.parentPid) }, isSessionProcess, nodeEvery),
     folderSignals: nodeFolderSignals,
+    timers: nodeTimers,
     signals: process,
     shell: nodeShellRunner(),
     steps: deferred.steps,

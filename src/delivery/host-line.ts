@@ -222,3 +222,28 @@ export class HostLine {
     return info.kit === undefined || shares.length === 0 ? { kind: 'held', info } : { kind: 'held', info, waitsFor: shares };
   }
 }
+
+/**
+ * The lines of one process, one per lock, which its steps share: each is made by the first step that waits in it and
+ * kept for the later ones, so a process with many steps waiting keeps one line and not one per step.
+ */
+export class HostLines {
+  /** Tells a line's own troubles where the process tells its own, as the step that made the line may end before it. */
+  readonly tell: (text: string) => void;
+  private readonly lines = new Map<string, HostLine>();
+
+  constructor(tell: (text: string) => void) {
+    this.tell = tell;
+  }
+
+  /** The line of the lock at `path`, made by `make` when this process has none yet. */
+  at(path: string, make: () => HostLine): HostLine {
+    const known = this.lines.get(path);
+    if (known !== undefined) {
+      return known;
+    }
+    const line = make();
+    this.lines.set(path, line);
+    return line;
+  }
+}

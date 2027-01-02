@@ -19,8 +19,8 @@ import { CpuGate } from './cpu.ts';
 import { HostLine, UNREADABLE_GRACE_MS } from './host-line.ts';
 import { WaitReports, type HostLockInfo, type HostShare, type LockWait, type LockWaiter, type Look, type StepAsk, type Taking, type TicketRequest } from './host-lock.ts';
 import { CHARGE_HOLDS_MS, HostReadings, READING_EVERY_MS } from './host-readings.ts';
-import { ticketExpiry } from './line-order.ts';
-import { LineStep, RETRY_MS, type StepHolder, type StepHolds } from './line-step.ts';
+import { TICKET_GRACE_MS, ticketExpiry } from './line-order.ts';
+import { LAST_READING_MS, LineStep, RETRY_MS, type StepHolder, type StepHolds } from './line-step.ts';
 import { parseLock, parseShare, parseWaiter, stored } from './lock-records.ts';
 import { MemoryGate } from './memory-gate.ts';
 import { Patience } from './patience.ts';
@@ -600,7 +600,68 @@ describe('LineStep: the gates on the host (T8438)', () => {
   });
 });
 
+describe('LineStep: a heavy step whose wait ends before a reading may judge it (T8438)', () => {
+  /** A world where a heavy step of this process just started, on a host `idlePct` idle. */
+  const besideHeavy = async (idlePct: number) => {
+    const at = world({ cpuGate: true });
+    at.cpu.idlePct = idlePct;
+    const first = await at.joins('a', HEAVY, { maxWaitMs: 0 });
+    await at.timers.advance(READING_MS);
+    takenBy(first);
+    return at;
+  };
+
+  it('is judged by the next reading that shows the step beside it, its refusal naming the cause', async () => {
+    for (const [idlePct, end] of [[30, 'cpu'], [60, 'taken']] as const) {
+      const { timers, readings, joins } = await besideHeavy(idlePct);
+      readings.began('a');
+      const second = await joins('b', HEAVY, { maxWaitMs: 0 });
+      await timers.advance(0);
+      assert.equal(second.ending().kind, 'waits', 'the reading there is began before the first step did');
+      await timers.advance(READING_EVERY_MS);
+      assert.equal(end === 'taken' ? takenBy(second).kind : refusalOf(second).kind, end);
+    }
+  });
+
+  it('is judged beside a step another process just started', async () => {
+    const { clock, disk, timers, cpu, joins } = world({ cpuGate: true });
+    cpu.idlePct = 30;
+    await disk.write(sharePath('s1'), stored(share('s1', { heavy: true, acquiredAt: new Date(clock.now()).toISOString() })));
+    const step = await joins('b', HEAVY, { maxWaitMs: 0 });
+    await timers.advance(READING_MS);
+    assert.equal(step.ending().kind, 'waits', 'the first reading began with the share');
+    await timers.advance(READING_EVERY_MS);
+    assert.equal(refusalOf(step).kind, 'cpu');
+  });
+
+  it('gives up while its ticket still lasts when the command beside it never begins', async () => {
+    assert.ok(LAST_READING_MS < TICKET_GRACE_MS);
+    const { timers, joins } = await besideHeavy(60);
+    const second = await joins('b', HEAVY, { maxWaitMs: 0 });
+    await timers.advance(LAST_READING_MS - 1);
+    assert.equal(second.ending().kind, 'waits');
+    await timers.advance(1);
+    assert.equal(refusalOf(second).kind, 'admitting');
+    assert.equal(await second.ticket(), undefined);
+  });
+});
+
 describe('LineStep: its ticket (T8438)', () => {
+  it('is due at half its wait only when it may start again then, or its ticket must say a later end', async () => {
+    const { clock, timers, joins, goes, waitsBefore } = world();
+    const first = await waitsBefore('first');
+    await waitsBefore('next');
+    const start = clock.now();
+    const step = await joins('a', SMALL);
+    const patient = await joins('b', { ...SMALL, outlastRunning: true });
+    await timers.advance(0);
+    assert.deepEqual([step.step.dueAt(), patient.step.dueAt()], [start + 10 * MINUTE_MS, start + 5 * MINUTE_MS]);
+    await timers.advance(MINUTE_MS);
+    await goes(first);
+    await timers.advance(HEARD_MS);
+    assert.equal(step.step.dueAt(), start + 5 * MINUTE_MS);
+  });
+
   it('says a new cause at once, and a later end of its wait only once half of the one it says is gone', async () => {
     const { timers, joins, goes, waitsBefore } = world();
     const first = await waitsBefore('first');

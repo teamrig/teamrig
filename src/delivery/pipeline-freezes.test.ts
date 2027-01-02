@@ -4,6 +4,7 @@ import { SecretScanner } from '../core/secrets.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { TimeZone } from '../core/zone.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
+import { linePorts } from '../testing/line-ports.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { withdrawnLock } from '../testing/withdrawn-lock.ts';
 import type { FreezePorts } from './freeze-store.ts';
@@ -44,9 +45,9 @@ interface World {
 }
 
 function world(initial: Readonly<Record<string, string>> = {}): World {
-  const files = new MemoryFiles(initial);
   const clock = new FakeClock(NOW);
-  const lock = new HostLock(LOCK, PIPELINE_FREEZES_LOCK_TTL_MS, { files, clock, sleep: clock.sleep, pid: 7, alive: (pid) => pid === 7 || pid === 9, newId: () => 'pf-1', zone: TimeZone.UTC });
+  const files = new MemoryFiles(initial, clock);
+  const lock = new HostLock(LOCK, PIPELINE_FREEZES_LOCK_TTL_MS, { files, clock, sleep: clock.sleep, ...linePorts(clock), pid: 7, alive: (pid) => pid === 7 || pid === 9, newId: () => 'pf-1', zone: TimeZone.UTC });
   return { files, clock, ports: { files, clock, zone: TimeZone.UTC, lock } };
 }
 

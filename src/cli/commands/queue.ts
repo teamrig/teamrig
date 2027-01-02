@@ -961,6 +961,7 @@ export async function queue(given: ParsedArgs, runtime: CliRuntime): Promise<Exi
       }
       say(`${STEP_RUNNING}${what} (killed after ${minutesText(limit.minutes)})`);
       await reporting.started();
+      lock.began(taking.lock.id);
       // A merge that steps away while its checks run (teamrig step-away) holds nothing meanwhile: that time, and its wait
       // in line to take its share back, does not count against its limit (T4218).
       const awayMs = (): Promise<number> => lock.awayMs(taking.lock.id);

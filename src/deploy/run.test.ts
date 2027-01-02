@@ -8,6 +8,7 @@ import type { DeliveryPlaces } from '../delivery/places.ts';
 import type { Env } from '../core/home.ts';
 import { SecretScanner } from '../core/secrets.ts';
 import { KIT_VERSION } from '../core/version.ts';
+import type { Sleep } from '../core/lock.ts';
 import { TimeZone } from '../core/zone.ts';
 import { BASELINE_LOCK_ENV } from '../merge/dependencies.ts';
 import { LOCKFILE } from '../merge/manifest.ts';
@@ -17,6 +18,7 @@ import { BUSY_HOLDERS, BUSY_HOLDERS_TEXT, defaultGateOn, FakeHostMemory } from '
 import { FakeMergeGit, MAIN_CHECKOUT, WORKTREE } from '../testing/fake-merge-git.ts';
 import { waiterAhead } from '../testing/held-lock.ts';
 import { lineRequests } from '../testing/line-tickets.ts';
+import { FIRST_READING_MS, gateReadings, linePorts } from '../testing/line-ports.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import type { ApprovedTask } from '../merge/owner-approval.ts';
 import type { WorkCommit } from '../merge/work-commits.ts';
@@ -86,19 +88,21 @@ class World {
   readonly tasks = new Map<string, ApprovedTask>();
 
   constructor(options: Options = {}) {
-    this.files = new MemoryFiles(options.freezes === undefined ? {} : { [PLACES.freezes]: options.freezes });
+    this.files = new MemoryFiles(options.freezes === undefined ? {} : { [PLACES.freezes]: options.freezes }, this.clock);
+    const sleep: Sleep = async (ms) => {
+      this.asked.push(...(await lineRequests(this.files, PLACES.hostLock)));
+      await this.clock.sleep(ms);
+    };
     this.lock = new HostLock(PLACES.hostLock, 150 * 60_000, {
       files: this.files,
       clock: this.clock,
-      sleep: async (ms) => {
-        this.asked.push(...(await lineRequests(this.files, PLACES.hostLock)));
-        await this.clock.sleep(ms);
-      },
+      sleep,
+      ...linePorts(this.clock, sleep),
       pid: 7,
       alive: () => true,
       newId: () => 'lock-1',
       zone: TimeZone.UTC,
-      ...(options.memoryGated === true ? { memory: defaultGateOn(this.memory, this.clock.sleep) } : {}),
+      ...(options.memoryGated === true ? { memory: defaultGateOn(this.memory, this.clock.sleep), readings: gateReadings(this.clock, { memory: this.memory, sleep: this.clock.sleep }) } : {}),
     });
     const delivery: DeliveryConfig = {
       schedule: options.schedule ?? {},
@@ -323,7 +327,7 @@ describe('deployRepo', () => {
       endedAt: new Date(endedAt).toISOString(),
       outcome: 'timedOut',
       reason,
-      waits: { memory: endedAt - Date.parse('2030-01-08T10:00:00Z') },
+      waits: { memory: endedAt - Date.parse('2030-01-08T10:00:00Z') - FIRST_READING_MS },
       lastWait: { cause: 'memory', text: `the host lock: ${short}` },
       queueFreeMb: 5000,
       endFreeMb: 5000,

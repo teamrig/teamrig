@@ -8,12 +8,12 @@ import { standingSince } from './cpu-wait-file.ts';
 import type { CpuGate, CpuLook, StartIdleCpu } from './cpu.ts';
 import type { HostLine, LineView } from './host-line.ts';
 import type { AwayAsk, HostLockInfo, HostShare, LockWait, LockWaiter, Look, StepAsk, StepBack, Taking, TicketRequest, WaitReports } from './host-lock.ts';
-import type { HostReading } from './host-readings.ts';
+import { READING_EVERY_MS, SHARE_START_MS, type HostReading } from './host-readings.ts';
 import type { Judgement, KeptStep, StepOutcome } from './line-keeper.ts';
 import { arrivedAfterOwn, cutoffWaitOf, runningSteps, sameLinePlace, ticketExpiry } from './line-order.ts';
 import type { LineTicket } from './line-state.ts';
 import { isHeavyShare, stored } from './lock-records.ts';
-import type { CommitShort, MemoryGate, MemoryShort } from './memory-gate.ts';
+import { FREE_READS, READ_GAP_MS, type CommitShort, type MemoryGate, type MemoryShort } from './memory-gate.ts';
 import { standingBehind, type Patience } from './patience.ts';
 import type { LineRequest, RequestSource } from './process-request.ts';
 import { queueCutoffSpan } from './schedule.ts';
@@ -21,6 +21,13 @@ import { cpuKeyOf, holdOf, waitBeforeTurn, waitOnShares, type Hold } from './tur
 
 /** How soon a step that had its turn but could not take it, as a file was refused, is judged again though nothing changed. */
 export const RETRY_MS = 2_000;
+
+/**
+ * How long past its wait's end a heavy step stays for a reading it may be judged by: a share just taken beside it may miss
+ * the next reading and show in the one after. Less than `TICKET_GRACE_MS`, so its ticket lasts as long; bounded, as a
+ * step beside it whose command never begins leaves no reading to judge by.
+ */
+export const LAST_READING_MS = READING_EVERY_MS + SHARE_START_MS + (FREE_READS - 1) * READ_GAP_MS;
 
 /** How old a waiting step's line request may be before a look reads it again. */
 const REQUEST_AGE_MS = 60_000;
@@ -80,8 +87,8 @@ interface Waited {
 /** What a step finds when it is judged. */
 type Verdict =
   | ({ readonly kind: 'waits'; readonly onReading: boolean } & Waited)
-  /** No reading of the host it may be judged by: `none` when there is none at all, which lasts two seconds at most. */
-  | { readonly kind: 'reading'; readonly none: boolean }
+  /** No reading of the host it may be judged by now. */
+  | { readonly kind: 'reading' }
   /** Its ticket left the line. */
   | { readonly kind: 'gone' }
   | { readonly kind: 'go'; readonly hold: Hold; readonly freeMb?: number; readonly startIdle: StartIdleCpu; readonly endsCpuWait: boolean };
@@ -106,11 +113,13 @@ export class LineStep implements KeptStep<LineView> {
   /** The lock it took, while steps still share the host. */
   private draining: Taken | undefined;
   /** What the last look found. */
-  private verdict: Verdict = { kind: 'reading', none: true };
+  private verdict: Verdict = { kind: 'reading' };
   /** What kept it from the turn the last look gave it. */
   private refused: Waited | undefined;
   /** The reading it was judged by: reading the commit charge may take longer than a reading stays current. */
   private reading: HostReading | undefined;
+  /** Whether there was a reading at any look: one gone stale since does not hold its refusal back for ever. */
+  private wasRead = false;
   /** Whether the line has class turns, so a turn is taken under the admit file. */
   private byTurns = false;
   /** What it last waited on, which its refusal names. */
@@ -147,6 +156,7 @@ export class LineStep implements KeptStep<LineView> {
     const { readings } = this.ports.line;
     this.byTurns = view.turns !== undefined;
     this.reading = readings?.current;
+    this.wasRead ||= this.reading !== undefined;
     this.verdict = this.look(view, readings?.holdingCharge);
     const { verdict } = this;
     return verdict.kind === 'go' ? { kind: 'ready' } : { kind: 'waits', onReading: verdict.kind === 'reading' || (verdict.kind === 'waits' && verdict.onReading) };
@@ -248,7 +258,7 @@ export class LineStep implements KeptStep<LineView> {
     }
     const { reading } = this;
     if (reading === undefined || (hold.kind !== 'small' && !readings.servesHeavy(reading, view.shares.filter(isHeavyShare)))) {
-      return { kind: 'reading', none: reading === undefined };
+      return { kind: 'reading' };
     }
     const shortOfMemory = (short: MemoryShort | CommitShort | undefined, onReading: boolean): Gates | undefined => {
       const basis = this.setup.ask.need?.basis;
@@ -478,13 +488,20 @@ export class LineStep implements KeptStep<LineView> {
     return { ...current, needMb, heavy, exclusive, ...(maxRunMinutes === undefined ? {} : { maxRunMinutes }), ...(run === undefined ? {} : { run }), ...(repo === undefined ? {} : { repo }) };
   }
 
-  /** Whether its wait ran out. Never before the host was read once, so a step that may not wait still gets one true look. */
+  /**
+   * Whether its wait ran out. Never before the host was read once, and for {@link LAST_READING_MS} not while no
+   * reading may judge it, so a step that may not wait still gets one true look and its refusal names a cause.
+   */
   private isOutOfTime(): boolean {
     const now = this.ports.clock.now();
-    if (this.draining !== undefined && Date.parse(this.draining.lock.expiresAt) <= now) {
-      return true;
+    const { deadline } = this.setup.patience;
+    if (this.draining !== undefined) {
+      return Math.min(deadline, Date.parse(this.draining.lock.expiresAt)) <= now;
     }
-    return this.setup.patience.deadline <= now && !(this.draining === undefined && this.verdict.kind === 'reading' && this.verdict.none);
+    if (this.verdict.kind === 'reading') {
+      return this.wasRead && deadline + LAST_READING_MS <= now;
+    }
+    return deadline <= now;
   }
 
   /** The next time that may change what it finds though no file does. */
@@ -492,10 +509,13 @@ export class LineStep implements KeptStep<LineView> {
     const now = this.ports.clock.now();
     const { ask, patience } = this.setup;
     const cutoff = queueCutoffSpan(now, ask.cutoffUtc);
+    // Half the wait matters only to a wait that may start again then, or to a ticket that must say a later end.
+    const looksAtHalf = ask.outlastRunning === true || ticketExpiry(patience.deadline) !== this.waiter.expiresAt;
     const times = [
       again,
-      this.halfAt,
+      looksAtHalf ? this.halfAt : undefined,
       patience.deadline,
+      patience.deadline + LAST_READING_MS,
       view.removeUnknownAt,
       this.ports.line.readings?.chargeHoldsUntil,
       cutoff?.from,

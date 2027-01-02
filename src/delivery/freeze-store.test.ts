@@ -4,6 +4,7 @@ import { SecretScanner } from '../core/secrets.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { TimeZone } from '../core/zone.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
+import { linePorts } from '../testing/line-ports.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { addFreeze, FREEZES_LOCK_TTL_MS, freezeRefusal, endFreeze, renderClaimsMd, type FreezePorts, type FreezeRequest, type FreezeRules } from './freeze-store.ts';
 import { withdrawnLock } from '../testing/withdrawn-lock.ts';
@@ -29,9 +30,9 @@ interface World {
 }
 
 function world(initial: Readonly<Record<string, string>> = {}): World {
-  const files = new MemoryFiles(initial);
   const clock = new FakeClock('2030-01-08T10:00:00Z');
-  const lock = new HostLock(LOCK, FREEZES_LOCK_TTL_MS, { files, clock, sleep: clock.sleep, pid: 7, alive: (pid) => pid === 7 || pid === 9, newId: () => 'claims-1', zone: TimeZone.UTC });
+  const files = new MemoryFiles(initial, clock);
+  const lock = new HostLock(LOCK, FREEZES_LOCK_TTL_MS, { files, clock, sleep: clock.sleep, ...linePorts(clock), pid: 7, alive: (pid) => pid === 7 || pid === 9, newId: () => 'claims-1', zone: TimeZone.UTC });
   return { files, clock, ports: { files, clock, zone: TimeZone.UTC, lock } };
 }
 

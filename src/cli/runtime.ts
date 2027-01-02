@@ -8,7 +8,7 @@ import type { HostMemory } from '../delivery/memory.ts';
 import type { TreeState } from '../delivery/push-pass.ts';
 import type { Every, StarterWatch } from '../delivery/starter-watch.ts';
 import type { StepRunner } from '../delivery/steps.ts';
-import type { TicketReads } from '../delivery/ticket-reads.ts';
+import type { HostLines } from '../delivery/host-line.ts';
 import type { SignalSource } from '../core/ending-signals.ts';
 import type { FileBytes } from '../core/file-bytes.ts';
 import type { Files } from '../core/files.ts';
@@ -22,6 +22,7 @@ import type { ExecPorts } from '../exec/ports.ts';
 import type { HookEventName, HookReply } from '../ports/host/index.ts';
 import type { PromptCarry } from '../hooks/hook-carry.ts';
 import type { Clock, Sleep } from '../core/lock.ts';
+import type { Timers } from '../core/timers.ts';
 import type { UiPin } from '../ui/released.ts';
 import type { PathProbe } from '../core/path-probe.ts';
 import type { StoreFolders } from '../plugin-store/store.ts';
@@ -163,8 +164,10 @@ export interface CliRuntime {
   readonly cpu: HostCpu;
   /** The processes that started this one, so a queued step whose launching shell was ended stops too. */
   readonly starters: StarterWatch;
-  /** Tells when anything in a folder changes, so `teamrig events` looks at its files only then (T5758). */
+  /** Tells when anything in a folder changes, so `teamrig events` and a step waiting in line look at their files only then (T5758, T8438). */
   readonly folderSignals: FolderSignals;
+  /** One-shot timers that can be called off, for a wait a change may end first. */
+  readonly timers: Timers;
   /** Where a queued step hears this process being ended (Ctrl-C, a kill, its terminal closing), so it ends its step first. */
   readonly signals: SignalSource;
   /** Runs the command-line tool of a connector, such as `gh`, each run held to the two connector limits of time and output (plugin-api/connector.ts). */
@@ -251,8 +254,8 @@ export interface CliRuntime {
   readonly carried?: PromptCarry | undefined;
   /** cmd.exe's whole command line, which the `teamrig.cmd` shim passes, for the arguments cmd cut at a line break (cmd-shim.ts). */
   readonly cmdShimLine?: string | undefined;
-  /** The host lock ticket reads the steps of one dispatcher share (T7997); `dispatch` (queue-dispatch.ts) sets it for each step it runs. */
-  readonly ticketReads?: TicketReads | undefined;
+  /** The host lock lines the steps of one dispatcher share (T8438); `dispatch` (queue-dispatch.ts) sets it for each step it runs. */
+  readonly lines?: HostLines | undefined;
   /** Told how long a guard may take to answer (limitGuardAnswer, hook-guard-load.ts); undefined outside the guard entry. */
   readonly guardLimit?: ((ms: number) => void) | undefined;
   /** All of stdin, for hooks, which Claude Code feeds one JSON object. */

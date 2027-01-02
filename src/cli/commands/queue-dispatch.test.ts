@@ -137,13 +137,13 @@ describe('queue --dispatch (T4093)', () => {
     assert.deepEqual([kit.files.get(RECORD), await kit.files.list(PARKED)], [undefined, []]);
   });
 
-  it('gives every step it runs the same ticket reads, so a waiting step costs no read of the whole line (T7997)', async () => {
+  it('gives every step it runs the same lines, so a waiting step costs no look of its own (T7997, T8438)', async () => {
     const kit = new CliHarness();
     await park(kit.files, PARKED, BUILD);
     await park(kit.files, PARKED, TEST);
-    const given: CliRuntime['ticketReads'][] = [];
+    const given: CliRuntime['lines'][] = [];
     await runDispatcher(kit, async (_args, runtime) => {
-      given.push(runtime.ticketReads);
+      given.push(runtime.lines);
       return EXIT.ok;
     });
     assert.equal(given.length, 2);

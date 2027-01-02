@@ -10,6 +10,7 @@ import { FollowWaits } from '../delivery/follow-waits.ts';
 import { FREEZES_LOCK_TTL_MS } from '../delivery/freeze-store.ts';
 import { HeldWakes } from '../delivery/held-wakes.ts';
 import { HostLock, type HostLockPorts } from '../delivery/host-lock.ts';
+import { HostReadings } from '../delivery/host-readings.ts';
 import { MemoryGate } from '../delivery/memory-gate.ts';
 import { PIPELINE_FREEZES_LOCK_TTL_MS } from '../delivery/pipeline-freezes.ts';
 import type { RequestSource } from '../delivery/process-request.ts';
@@ -31,10 +32,10 @@ export function logLineOf(runtime: Pick<CliRuntime, 'out' | 'clock'>, zone: Time
   return (text) => runtime.out.stdout(`${zone.second(new Date(runtime.clock.now()))} ${text}`);
 }
 
-type LockRuntime = Pick<CliRuntime, 'files' | 'clock' | 'sleep' | 'pid' | 'sessionProcesses' | 'newId'>;
+type LockRuntime = Pick<CliRuntime, 'files' | 'clock' | 'sleep' | 'pid' | 'sessionProcesses' | 'newId' | 'folderSignals' | 'timers' | 'out' | 'lines'>;
 
-/** What the host lock runs on: the memory and CPU it gates steps by, and the ticket reads a dispatcher's steps share. */
-type HostLockRuntime = LockRuntime & Pick<CliRuntime, 'memory' | 'cpu' | 'ticketReads'>;
+/** What the host lock runs on: the memory and CPU it gates steps by, besides what every lock needs. */
+type HostLockRuntime = LockRuntime & Pick<CliRuntime, 'memory' | 'cpu'>;
 
 /** What the host must have left for a step to start, whatever the step: its commit charge and its CPU. */
 export interface HostRoomConfig {
@@ -90,8 +91,9 @@ export function hostLockOf(
     ceiling: cpuCeilingOf(runtime, path, room),
     heldWakes: heldWakesOf(runtime, path, room),
     admission,
+    readings: new HostReadings({ memory: runtime.memory, cpu: runtime.cpu, clock: runtime.clock, sleep: runtime.sleep }),
     ...(requests === undefined ? {} : { requests }),
-    ...(runtime.ticketReads === undefined ? {} : { ticketReads: runtime.ticketReads }),
+    ...(runtime.lines === undefined ? {} : { lines: runtime.lines }),
   });
 }
 
@@ -148,9 +150,10 @@ export function pipelineFreezesLockOf(runtime: LockRuntime, path: string, zone: 
 
 /**
  * What gates a lock that guards steps: the memory gate, the CPU gate for a heavy step, the rules its line is ordered
- * by, where a waiting step reads its request again, and the ticket reads it shares with the steps beside it.
+ * by, where a waiting step reads its request again, the readings its gates judge by, and the lines it shares with the
+ * steps beside it: of steps that share a line, the readings of the first serve them all.
  */
-type StepGates = Pick<HostLockPorts, 'memory' | 'cpu' | 'ceiling' | 'heldWakes' | 'admission' | 'requests' | 'ticketReads'>;
+type StepGates = Pick<HostLockPorts, 'memory' | 'cpu' | 'ceiling' | 'heldWakes' | 'admission' | 'requests' | 'readings' | 'lines'>;
 
 /** The steps waiting on the tasks they follow (T3461), beside the host lock at `lockPath`. */
 export function followWaitsOf(runtime: LockRuntime, lockPath: string): FollowWaits {
@@ -172,6 +175,9 @@ function lockAt(runtime: LockRuntime, path: string, ttlMs: number, zone: TimeZon
     alive: (pid) => runtime.sessionProcesses.alive(pid),
     newId: () => runtime.newId(),
     zone,
+    signals: runtime.folderSignals,
+    timers: runtime.timers,
+    tell: runtime.lines?.tell ?? ((text) => runtime.out.stderr(text)),
     ...gates,
   });
 }

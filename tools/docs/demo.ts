@@ -4,6 +4,7 @@ import { EXIT } from '../../src/cli/runtime.ts';
 import { formatConfig } from '../../src/config/load.ts';
 import type { JsonRecord } from '../../src/core/guards.ts';
 import { FakeClock } from '../../src/testing/fake-clock.ts';
+import { RunningTimers } from '../../src/testing/fake-timers.ts';
 import { MemoryFiles } from '../../src/testing/memory-files.ts';
 import { MemoryFolderListing } from '../../src/testing/memory-folder-listing.ts';
 import { quietWorld } from '../../src/testing/quiet-world.ts';
@@ -58,6 +59,7 @@ export async function runDemo(steps: readonly DemoStep[], config: JsonRecord = D
     [join(PROJECT, '.teamrig.json')]: JSON.stringify({ team: DEMO_TEAM }),
   });
   const clock = new FakeClock(DEMO_START);
+  const timers = new RunningTimers(clock);
   const runs: DemoRun[] = [];
   for (const step of steps) {
     const out: string[] = [];
@@ -72,6 +74,7 @@ export async function runDemo(steps: readonly DemoStep[], config: JsonRecord = D
       clock,
       timeZone: 'UTC',
       sleep: clock.sleep,
+      timers,
       ...quietWorld('main'),
       out: { stdout: (line) => out.push(line), stderr: (line) => out.push(line) },
     });

@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { CPU_READ_GAP_MS } from '../delivery/cpu.ts';
-import { FIRST_IN_LINE_POLL_MS } from '../delivery/host-lock.ts';
+import { READING_EVERY_MS } from '../delivery/host-readings.ts';
 import { parseQueuedStep, type QueuedStepRecord, type RefusalOutcome, type RefusalRecord } from '../delivery/ledger.ts';
 import { lineFrontPath, LineFrontStore } from '../delivery/line-front-store.ts';
+import { UNWATCHED_LOOK_MS } from '../delivery/line-keeper.ts';
 import { isLineSample } from '../delivery/line-sample.ts';
 import { LINE_SAMPLE_EVERY_MS } from './commands/queue-dispatch.ts';
 import { LIGHT_TEXT } from './commands/queue.ts';
@@ -93,10 +94,11 @@ function buildRefused(endedAt: string, lockMs: number, outcome: RefusalOutcome, 
   return refused(BUILD_STEP, ROOMY_FREE_MB, { endedAt, outcome, reason, waits: { lock: lockMs }, lastWait });
 }
 
-/** The refusal record of alpha's `step`, refused at 10:01 after a minute's wait on host memory stuck at `freeMb`: `waiting` starts its wait line. */
+/** The refusal record of alpha's `step`, refused at 10:01 after a minute in line, all but its first reading of the host waiting on memory stuck at `freeMb`: `waiting` starts its wait line. */
 function memoryRefused(step: Step, freeMb: number, waiting: string, short: string): RefusalRecord {
   const lastWait = { cause: 'memory', text: `${waiting}: ${short}` } as const;
-  return refused(step, freeMb, { endedAt: '2030-01-08T10:01:00.000Z', outcome: 'timedOut', reason: `host memory still short: ${short}`, waits: { memory: MINUTE }, lastWait });
+  // Its minute ends as a reading begins, so it is refused on that last reading, two seconds later.
+  return refused(step, freeMb, { endedAt: '2030-01-08T10:01:02.000Z', outcome: 'timedOut', reason: `host memory still short: ${short}`, waits: { memory: MINUTE }, lastWait });
 }
 
 const SPECS = ['queue', '--session', 'alpha', '--what', 'specs', '--small', '--', 'npm', 'test'];
@@ -132,13 +134,13 @@ describe('teamrig queue', () => {
       whileRunning = [kit.files.get(LOCK), JSON.parse(kit.files.get(`${SHARED}/id-1.json`) ?? '{}')];
     });
     const result = await kit.run(BUILD, { steps });
-    assert.deepEqual(result, { code: 0, stdout: [heavyShared('2030-01-08 10:00:04 UTC'), '2030-01-08 10:00:04 UTC running: build api (killed after 45m)', 'DONE exit 0'], stderr: [] });
+    assert.deepEqual(result, { code: 0, stdout: [heavyShared('2030-01-08 10:00:02 UTC'), '2030-01-08 10:00:02 UTC running: build api (killed after 45m)', 'DONE exit 0'], stderr: [] });
     const request = { kind: 'build', class: 'Improvements', classPct: 15, needMb: 2048, heavy: true, exclusive: false, maxRunMinutes: 45 };
-    const share = { id: 'id-1', pid: 4242, session: 'alpha', purpose: 'heavy: build api', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:04.000Z', expiresAt: '2030-01-08T12:30:04.000Z', reserveMb: 2048, heavy: true, request };
+    const share = { id: 'id-1', pid: 4242, session: 'alpha', purpose: 'heavy: build api', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:02.000Z', expiresAt: '2030-01-08T12:30:02.000Z', reserveMb: 2048, heavy: true, request };
     assert.deepEqual(whileRunning, [undefined, share]);
     assert.equal(kit.files.get(`${SHARED}/id-1.json`), undefined, 'the share is released');
-    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:00:04.000Z', endedAt: null, exitCode: null };
-    assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:05:04.000Z', exitCode: 0 }], 'a heavy share is not recorded as shared: that marks a small step');
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
+    assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:05:02.000Z', exitCode: 0 }], 'a heavy share is not recorded as shared: that marks a small step');
   });
 
   it('reads the heavy cap again at each look, so a step waiting on it is let in once the team raises maxHeavyParallel (T2942)', async () => {
@@ -159,8 +161,8 @@ describe('teamrig queue', () => {
       code: 0,
       stdout: [
         '2030-01-08 10:00:00 UTC waiting for the host lock: 1 heavy step running, the cap 1: po (heavy: specs) since 2030-01-08 09:50 UTC',
-        '2030-01-08 10:00:08 UTC sharing the host as a heavy step: 2048 MB held for it (16000 MB free, 1 other heavy step)',
-        '2030-01-08 10:00:08 UTC running: build api (killed after 45m)',
+        '2030-01-08 10:00:04 UTC sharing the host as a heavy step: 2048 MB held for it (16000 MB free, 1 other heavy step)',
+        '2030-01-08 10:00:04 UTC running: build api (killed after 45m)',
         'DONE exit 0',
       ],
       stderr: [],
@@ -175,19 +177,19 @@ describe('teamrig queue', () => {
       lockWhileRunning = JSON.parse(kit.files.get(LOCK) ?? '{}');
     });
     const result = await kit.run(BUILD, { steps });
-    assert.deepEqual(result, { code: 0, stdout: ['2030-01-08 10:00:04 UTC running: build api (killed after 45m)', 'DONE exit 0'], stderr: [] });
+    assert.deepEqual(result, { code: 0, stdout: ['2030-01-08 10:00:02 UTC running: build api (killed after 45m)', 'DONE exit 0'], stderr: [] });
     assert.deepEqual(lockWhileRunning, {
       id: 'id-1',
       pid: 4242,
       session: 'alpha',
       purpose: 'heavy: build api',
       kit: KIT_VERSION,
-      acquiredAt: '2030-01-08T10:00:04.000Z',
-      expiresAt: '2030-01-08T12:30:04.000Z',
+      acquiredAt: '2030-01-08T10:00:02.000Z',
+      expiresAt: '2030-01-08T12:30:02.000Z',
     });
     assert.equal(kit.files.get(LOCK), undefined, 'the lock is released');
-    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:00:04.000Z', endedAt: null, exitCode: null };
-    assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:05:04.000Z', exitCode: 0 }]);
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
+    assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:05:02.000Z', exitCode: 0 }]);
   });
 
   it('runs the command line in the shell, in the current folder with the environment as it is, limited to 45 minutes', async () => {
@@ -237,28 +239,28 @@ describe('teamrig queue', () => {
     assert.deepEqual(result, {
       code: 1,
       stdout: [
-        heavyShared('2030-01-08 10:00:04 UTC'),
-        '2030-01-08 10:00:04 UTC running: build api (killed after 45m)',
-        '2030-01-08 10:45:04 UTC timed out after 45m: killed its process tree',
+        heavyShared('2030-01-08 10:00:02 UTC'),
+        '2030-01-08 10:00:02 UTC running: build api (killed after 45m)',
+        '2030-01-08 10:45:02 UTC timed out after 45m: killed its process tree',
         'TIMED OUT killed, recorded as exit 124',
       ],
       stderr: [],
     });
-    assert.deepEqual(ledgerOf(kit)[1], { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:00:04.000Z', endedAt: '2030-01-08T10:45:04.000Z', exitCode: 124, endFreeMb: ROOMY_FREE_MB });
+    assert.deepEqual(ledgerOf(kit)[1], { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: '2030-01-08T10:45:02.000Z', exitCode: 124, endFreeMb: ROOMY_FREE_MB });
   });
 
   it('tells a step let in on few idle cores its worker count, and gives it a longer limit, said, applied and recorded (T7734)', async () => {
     const { kit, steps } = harness();
     const result = await kit.run(BUILD, { steps: steps.ends({ kind: 'timedOut' }, 135 * MINUTE), cpu: new FakeHostCpu(20, 10) });
     assert.deepEqual(result.stdout, [
-      heavyShared('2030-01-08 10:00:04 UTC'),
-      '2030-01-08 10:00:04 UTC few cores are idle: TEAMRIG_CPU_WORKERS=2 asks it to run that many processes at once',
-      '2030-01-08 10:00:04 UTC running: build api (killed after 2h15m)',
-      '2030-01-08 12:15:04 UTC timed out after 2h15m: killed its process tree',
+      heavyShared('2030-01-08 10:00:02 UTC'),
+      '2030-01-08 10:00:02 UTC few cores are idle: TEAMRIG_CPU_WORKERS=2 asks it to run that many processes at once',
+      '2030-01-08 10:00:02 UTC running: build api (killed after 2h15m)',
+      '2030-01-08 12:15:02 UTC timed out after 2h15m: killed its process tree',
       'TIMED OUT killed, recorded as exit 124',
     ]);
     assert.deepEqual([steps.ran[0]?.env['TEAMRIG_CPU_WORKERS'], steps.ran[0]?.timeoutMs], ['2', 135 * MINUTE]);
-    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 20, cpuWorkers: 2, maxRunMinutes: 135, cwd: APP, startedAt: '2030-01-08T10:00:04.000Z', endedAt: null, exitCode: null };
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 20, cpuWorkers: 2, maxRunMinutes: 135, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
     assert.deepEqual(ledgerOf(kit)[0], start);
   });
 
@@ -286,7 +288,7 @@ describe('teamrig queue', () => {
   it('kills the step after --max-minutes', async () => {
     const { kit, steps } = harness();
     const result = await kit.run(['queue', '--session', 'alpha', '--what', 'replay', '--max-minutes', '90', '--', 'npm', 'run', 'replay'], { steps });
-    assert.equal(result.stdout[1], '2030-01-08 10:00:04 UTC running: replay (killed after 1h30m)');
+    assert.equal(result.stdout[1], '2030-01-08 10:00:02 UTC running: replay (killed after 1h30m)');
     assert.equal(steps.ran[0]?.timeoutMs, 90 * MINUTE);
   });
 
@@ -317,7 +319,7 @@ describe('teamrig queue', () => {
     const { kit, steps } = harness();
     steps.ends(0, MINUTE);
     const result = await kit.run(BUILD, { steps, timeZone: 'Asia/Jerusalem' });
-    assert.deepEqual(result.stdout, [heavyShared('2030-01-08 12:00:04 IST'), '2030-01-08 12:00:04 IST running: build api (killed after 45m)', 'DONE exit 0']);
+    assert.deepEqual(result.stdout, [heavyShared('2030-01-08 12:00:02 IST'), '2030-01-08 12:00:02 IST running: build api (killed after 45m)', 'DONE exit 0']);
   });
 
   it('holds a step already in line in its place through the cutoff, and runs it after midnight UTC, with delivery.queue.admission serial (T2896)', async () => {
@@ -330,13 +332,13 @@ describe('teamrig queue', () => {
       stdout: [
         '2030-01-08 10:00:00 UTC waiting for the host lock: po (heavy: build) since 2030-01-08 09:50 UTC',
         '2030-01-08 10:30:00 UTC waiting for the host lock: the queue cutoff 10:30-00:00 UTC, held in its place until 00:00 UTC',
-        '2030-01-09 00:00:04 UTC running: build api (killed after 45m)',
+        '2030-01-09 00:00:02 UTC running: build api (killed after 45m)',
         'DONE exit 0',
       ],
       stderr: [],
     });
-    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', waits: { lock: 30 * MINUTE, cutoff: 13.5 * 60 * MINUTE + FIRST_IN_LINE_POLL_MS + CPU_READ_GAP_MS }, queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-09T00:00:04.000Z', endedAt: null, exitCode: null };
-    assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-09T00:01:04.000Z', exitCode: 0 }]);
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', waits: { lock: 30 * MINUTE, cutoff: 13.5 * 60 * MINUTE + CPU_READ_GAP_MS }, queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-09T00:00:02.000Z', endedAt: null, exitCode: null };
+    assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-09T00:01:02.000Z', exitCode: 0 }]);
   });
 
   it('refuses under a pipeline freeze on its kind before taking the lock, and runs under one on other kinds', async () => {
@@ -401,7 +403,7 @@ describe('teamrig queue', () => {
     await kit.files.write(PIPELINE_FREEZES, pipelineFreezes({ from: '2030-01-08T10:30:00.000Z' }));
     const result = await kit.run(BUILD, { steps, sessionProcesses: otherRuns() });
     assert.deepEqual(result.stdout.at(-1), `REFUSED ${FROZEN}`);
-    const refusal = buildRefused('2030-01-08T10:40:04.000Z', 40 * MINUTE + FIRST_IN_LINE_POLL_MS + CPU_READ_GAP_MS, 'refused', FROZEN);
+    const refusal = buildRefused('2030-01-08T10:40:02.000Z', 40 * MINUTE + CPU_READ_GAP_MS, 'refused', FROZEN);
     assert.deepEqual([steps.ran, kit.files.get(LOCK), ledgerOf(kit)], [[], undefined, [refusal]]);
   });
 
@@ -415,7 +417,7 @@ describe('teamrig queue', () => {
       stdout: ['2030-01-08 10:00:00 UTC waiting for the host lock: po (heavy: build), next in line, waiting since 2030-01-08 09:50 UTC; 1 ahead in line', 'REFUSED host lock still held by po (heavy: build), next in line, waiting since 2030-01-08 09:50 UTC'],
       stderr: [],
     });
-    assert.deepEqual(kit.clock.sleeps, [30_000, 30_000], 'a step behind another looks every pollSeconds');
+    assert.deepEqual(kit.clock.sleeps, Array.from({ length: MINUTE / UNWATCHED_LOOK_MS }, () => UNWATCHED_LOOK_MS), 'its folders cannot be watched here, so the line is looked at by time');
     assert.deepEqual([steps.ran, kit.files.get(LOCK), kit.files.get(ahead)], [[], undefined, ticket]);
     const lastWait = { cause: 'line', text: 'waiting for the host lock: po (heavy: build), next in line, waiting since 2030-01-08 09:50 UTC; 1 ahead in line' } as const;
     const end = { endedAt: '2030-01-08T10:01:00.000Z', outcome: 'timedOut', reason: 'host lock still held by po (heavy: build), next in line, waiting since 2030-01-08 09:50 UTC', waits: { line: MINUTE }, lastWait } as const;
@@ -457,8 +459,8 @@ describe('teamrig queue', () => {
     await kit.files.write(LOCK, heldBy('2030-01-08T10:03:00.000Z'));
     assert.equal((await kit.run(BUILD, { steps, memory, sessionProcesses: otherRuns() })).code, 0);
     assert.deepEqual(memory.watches, [{ root: FakeSteps.PID, intervalMs: 15_000, stopped: true }], "the step's own process's tree, not the dispatcher's (T4291), every 15 s");
-    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', waits: { lock: 3 * MINUTE + 2_000 + CPU_READ_GAP_MS }, queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:03:04.000Z', endedAt: null, exitCode: null };
-    assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:08:04.000Z', exitCode: 0, peakTreeMb: 1900, ownPeak: true, lowFreeMb: 6400 }]);
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', waits: { lock: 3 * MINUTE + CPU_READ_GAP_MS }, queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:03:02.000Z', endedAt: null, exitCode: null };
+    assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:08:02.000Z', exitCode: 0, peakTreeMb: 1900, ownPeak: true, lowFreeMb: 6400 }]);
   });
 
   it('watches no memory when the config samples it every 0 seconds', async () => {
@@ -499,15 +501,15 @@ describe('teamrig queue', () => {
     assert.deepEqual(result, {
       code: 1,
       stdout: [
-        '2030-01-08 10:00:04 UTC running: build api (killed after 45m)',
-        '2030-01-08 10:00:04 UTC its launching shell ended (bash.exe 4100): killed its process tree',
+        '2030-01-08 10:00:02 UTC running: build api (killed after 45m)',
+        '2030-01-08 10:00:02 UTC its launching shell ended (bash.exe 4100): killed its process tree',
         "STOPPED killed, recorded as exit 129; re-run the same command in the background with no human's OK, unless you or the human stopped it on purpose or its part run changed stored data",
       ],
       stderr: [],
     });
     assert.equal(steps.ran[0]?.stop?.aborted, true);
-    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:00:04.000Z', endedAt: null, exitCode: null };
-    assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:00:04.000Z', exitCode: 129, endFreeMb: ROOMY_FREE_MB }]);
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
+    assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:00:02.000Z', exitCode: 129, endFreeMb: ROOMY_FREE_MB }]);
     assert.deepEqual([kit.files.get(LOCK), starters.openWatches], [undefined, 0]);
   });
 
@@ -523,8 +525,8 @@ describe('teamrig queue', () => {
       });
       const result = await kit.run(BUILD, { steps, signals, platform: 'linux' });
       assert.deepEqual(result.stdout, [
-        '2030-01-08 10:00:04 UTC running: build api (killed after 45m)',
-        `2030-01-08 10:00:04 UTC this run got ${signal}: killed its process tree`,
+        '2030-01-08 10:00:02 UTC running: build api (killed after 45m)',
+        `2030-01-08 10:00:02 UTC this run got ${signal}: killed its process tree`,
         "STOPPED killed, recorded as exit 129; re-run the same command in the background with no human's OK, unless you or the human stopped it on purpose or its part run changed stored data",
       ]);
       assert.deepEqual([result.code, steps.ran[0]?.stop?.aborted, kit.files.get(LOCK)], [1, true, undefined]);
@@ -564,8 +566,8 @@ describe('teamrig queue', () => {
     const result = await kit.run(BUILD, { steps, starters: new FakeStarterWatch([]) });
     assert.deepEqual(result.stdout, [
       '2030-01-08 10:00:00 UTC could not list the processes that started this one: the step runs on if its shell ends',
-      heavyShared('2030-01-08 10:00:04 UTC'),
-      '2030-01-08 10:00:04 UTC running: build api (killed after 45m)',
+      heavyShared('2030-01-08 10:00:02 UTC'),
+      '2030-01-08 10:00:02 UTC running: build api (killed after 45m)',
       'DONE exit 0',
     ]);
   });
@@ -648,7 +650,7 @@ describe('teamrig queue', () => {
       const result = await kit.run(BUILD, { steps, env: { TEAMRIG_HOST_LOCK: 'other' } });
       assert.deepEqual(result.stdout.slice(0, 2), [
         '2030-01-08 10:00:00 UTC $TEAMRIG_HOST_LOCK names no live host lock: taking the lock as usual',
-        '2030-01-08 10:00:04 UTC running: build api (killed after 45m)',
+        '2030-01-08 10:00:02 UTC running: build api (killed after 45m)',
       ]);
       assert.deepEqual([result.code, steps.ran[0]?.env['TEAMRIG_HOST_LOCK'], ledgerOf(kit).length], [0, 'id-1', 2]);
     });
@@ -771,8 +773,8 @@ describe('teamrig queue', () => {
       const { kit, steps } = harness();
       steps.ends(0, MINUTE);
       assert.equal((await kit.run(['queue', '--session', 'alpha', '--what', what, ...flags, '--', ...command], { steps })).code, 0);
-      const start = { type: 'heavy', id: 'id-1', session: 'alpha', what, ...request, kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:00:04.000Z', endedAt: null, exitCode: null };
-      assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:01:04.000Z', exitCode: 0 }]);
+      const start = { type: 'heavy', id: 'id-1', session: 'alpha', what, ...request, kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
+      assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:01:02.000Z', exitCode: 0 }]);
     });
   }
 
@@ -782,8 +784,8 @@ describe('teamrig queue', () => {
     assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
     steps.ends(0, MINUTE);
     assert.equal((await kit.run(['queue', '--session', 'alpha', '--what', 'T1 build', '--', 'npm', 'run', 'build'], { steps })).code, 0);
-    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'T1 build', kind: 'build', task: 'T1', priority: 2, kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:00:04.000Z', endedAt: null, exitCode: null };
-    assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:01:04.000Z', exitCode: 0 }]);
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'T1 build', kind: 'build', task: 'T1', priority: 2, kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
+    assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:01:02.000Z', exitCode: 0 }]);
   });
 
   describe('the CPU priority of a step that took its turn (T7966)', () => {
@@ -921,21 +923,21 @@ describe('teamrig queue --small', () => {
       whileRunning = [kit.files.get(LOCK), JSON.parse(kit.files.get(`${SHARED}/id-1.json`) ?? '{}')];
     });
     const result = await kit.run(SPECS, { steps });
-    const lines = [`2030-01-08 10:00:04 UTC sharing the host: 2048 MB held for it (${ROOMY_FREE_MB} MB free, 0 other small steps)`, '2030-01-08 10:00:04 UTC running: specs (killed after 10m)', 'DONE exit 0'];
+    const lines = [`2030-01-08 10:00:02 UTC sharing the host: 2048 MB held for it (${ROOMY_FREE_MB} MB free, 0 other small steps)`, '2030-01-08 10:00:02 UTC running: specs (killed after 10m)', 'DONE exit 0'];
     assert.deepEqual(result, { code: 0, stdout: lines, stderr: [] });
     const request = { kind: 'test', class: 'Improvements', classPct: 15, needMb: 2048, heavy: false, exclusive: false, maxRunMinutes: 10 };
-    const share = { id: 'id-1', pid: 4242, session: 'alpha', purpose: 'small: specs', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:04.000Z', expiresAt: '2030-01-08T12:30:04.000Z', reserveMb: 2048, request };
+    const share = { id: 'id-1', pid: 4242, session: 'alpha', purpose: 'small: specs', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:02.000Z', expiresAt: '2030-01-08T12:30:02.000Z', reserveMb: 2048, request };
     assert.deepEqual(whileRunning, [undefined, share], 'a step whose label names no task asks at the default class, with no priority');
     assert.equal(kit.files.get(`${SHARED}/id-1.json`), undefined, 'the share is released');
-    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'specs', kind: 'test', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, shared: true, cwd: APP, startedAt: '2030-01-08T10:00:04.000Z', endedAt: null, exitCode: null };
-    assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:05:04.000Z', exitCode: 0 }]);
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'specs', kind: 'test', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, shared: true, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
+    assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:05:02.000Z', exitCode: 0 }]);
   });
 
   it('kills it after delivery.queue.smallMaxRunMinutes, or a shorter --max-minutes', async () => {
     const { kit, steps } = harness({ ...TEAM, delivery: { queue: { smallMaxRunMinutes: 12 } } });
-    assert.equal((await kit.run(SPECS, { steps })).stdout[1], '2030-01-08 10:00:04 UTC running: specs (killed after 12m)');
+    assert.equal((await kit.run(SPECS, { steps })).stdout[1], '2030-01-08 10:00:02 UTC running: specs (killed after 12m)');
     const shorter = ['queue', '--session', 'alpha', '--what', 'specs', '--small', '--max-minutes', '5', '--', 'npm', 'test'];
-    assert.equal((await kit.run(shorter, { steps })).stdout[1], '2030-01-08 10:00:08 UTC running: specs (killed after 5m)');
+    assert.equal((await kit.run(shorter, { steps })).stdout[1], '2030-01-08 10:00:04 UTC running: specs (killed after 5m)');
     assert.deepEqual(steps.ran.map((request) => request.timeoutMs), [12 * MINUTE, 5 * MINUTE]);
   });
 
@@ -954,7 +956,7 @@ describe('teamrig queue --small', () => {
     await kit.files.append(LEDGER, `${[...runs, ranBefore('bravo', 'specs', 9000), ranBefore('alpha', 'lint', 9000)].join('\n')}\n`);
     steps.ends(0, MINUTE);
     const { stdout } = await kit.run(SPECS, { steps });
-    assert.equal(stdout[0], `2030-01-08 10:00:04 UTC sharing the host: 2375 MB held for it (${ROOMY_FREE_MB} MB free, 0 other small steps)`);
+    assert.equal(stdout[0], `2030-01-08 10:00:02 UTC sharing the host: 2375 MB held for it (${ROOMY_FREE_MB} MB free, 0 other small steps)`);
   });
 
   it('runs on an 8 GB host: holds a seventh of its RAM when that is under smallReserveMb, past a floor of an eighth (T5676)', async () => {
@@ -964,7 +966,7 @@ describe('teamrig queue --small', () => {
     steps.ends(0, MINUTE);
     const result = await kit.run(SPECS, { steps, memory });
     assert.equal(result.code, 0);
-    assert.equal(result.stdout[0], '2030-01-08 10:00:04 UTC sharing the host: 1024 MB held for it (3038 MB free, 0 other small steps)', '896 kept free + 1024 = 1920 of the 3038 MB free');
+    assert.equal(result.stdout[0], '2030-01-08 10:00:02 UTC sharing the host: 1024 MB held for it (3038 MB free, 0 other small steps)', '896 kept free + 1024 = 1920 of the 3038 MB free');
   });
 
   it('holds a learned need in full on a small host: only the default reserve scales (T5676)', async () => {
@@ -974,7 +976,7 @@ describe('teamrig queue --small', () => {
     memory.total = 7168;
     steps.ends(0, MINUTE);
     const { stdout } = await kit.run(SPECS, { steps, memory });
-    assert.equal(stdout[0], '2030-01-08 10:00:04 UTC sharing the host: 2375 MB held for it (6000 MB free, 0 other small steps)');
+    assert.equal(stdout[0], '2030-01-08 10:00:02 UTC sharing the host: 2375 MB held for it (6000 MB free, 0 other small steps)');
   });
 
   it('joins a small step sharing the host while the memory allows it', async () => {
@@ -982,7 +984,7 @@ describe('teamrig queue --small', () => {
     await kit.files.append(`${SHARED}/other.json`, sharedBy());
     steps.ends(0, MINUTE);
     const { stdout } = await kit.run(SPECS, { steps, sessionProcesses: otherRuns() });
-    assert.equal(stdout[0], `2030-01-08 10:00:04 UTC sharing the host: 1000 MB held for it (${ROOMY_FREE_MB} MB free, 1 other small step)`);
+    assert.equal(stdout[0], `2030-01-08 10:00:02 UTC sharing the host: 1000 MB held for it (${ROOMY_FREE_MB} MB free, 1 other small step)`);
   });
 
   it('shares the host under pipeline admission beside its session\'s 2 heavy steps, its cap holding no small step (T3286)', async () => {
@@ -991,7 +993,7 @@ describe('teamrig queue --small', () => {
     await kit.files.append(`${SHARED}/a2.json`, ownHeavyShare('a2', 'heavy: build web'));
     steps.ends(0, MINUTE);
     const { stdout } = await kit.run(SPECS, { steps, sessionProcesses: otherRuns() });
-    assert.equal(stdout[0], `2030-01-08 10:00:04 UTC sharing the host: 2048 MB held for it (${ROOMY_FREE_MB} MB free, 0 other small steps, 2 heavy steps)`);
+    assert.equal(stdout[0], `2030-01-08 10:00:02 UTC sharing the host: 2048 MB held for it (${ROOMY_FREE_MB} MB free, 0 other small steps, 2 heavy steps)`);
   });
 
   it('shares the host beside its session\'s 2 running steps with delivery.queue.admission serial (T2210)', async () => {
@@ -1000,7 +1002,7 @@ describe('teamrig queue --small', () => {
     await kit.files.append(`${SHARED}/a2.json`, ownShare('a2', 'heavy: build'));
     steps.ends(0, MINUTE);
     const { stdout } = await kit.run(SPECS, { steps, sessionProcesses: otherRuns() });
-    assert.equal(stdout[0], `2030-01-08 10:00:04 UTC sharing the host: 2048 MB held for it (${ROOMY_FREE_MB} MB free, 2 other small steps)`);
+    assert.equal(stdout[0], `2030-01-08 10:00:02 UTC sharing the host: 2048 MB held for it (${ROOMY_FREE_MB} MB free, 2 other small steps)`);
   });
 
   it('waits while the small steps sharing the host hold the memory it needs, past delivery.queue.waitMinutes while one runs, then refuses a wait after the last one ended, recording its refusal (T7777)', async () => {
@@ -1009,8 +1011,9 @@ describe('teamrig queue --small', () => {
     const result = await kit.run(SPECS, { steps, memory: new FakeHostMemory(6000), sessionProcesses: otherRuns() });
     const held = '1 small step: po (heavy: specs) since 2030-01-08 09:50 UTC; host memory: 6000 MB free, 2048 MB held for it, 6144 MB needed (4096 kept free for the host + 2048 for this step)';
     const short = 'host memory: 6000 MB free, 6144 MB needed (4096 kept free for the host + 2048 for this step)';
-    assert.deepEqual(result, { code: 2, stdout: [`2030-01-08 10:00:00 UTC waiting to share the host: ${held}`, `REFUSED host memory still short: ${short}`], stderr: [] });
-    const refusal = { ...memoryRefused(SPECS_STEP, 6000, 'waiting to share the host', short), endedAt: '2030-01-08T10:06:00.000Z', waits: { memory: 6 * MINUTE }, lastWait: { cause: 'memory', text: `waiting to share the host: ${held}` } };
+    assert.deepEqual(result, { code: 2, stdout: [`2030-01-08 10:00:02 UTC waiting to share the host: ${held}`, `REFUSED host memory still short: ${short}`], stderr: [] });
+    // The share's end is seen by the next look by time, and the wait begun again then ends on one last reading.
+    const refusal = { ...memoryRefused(SPECS_STEP, 6000, 'waiting to share the host', short), endedAt: '2030-01-08T10:06:04.000Z', waits: { memory: 6 * MINUTE + UNWATCHED_LOOK_MS }, lastWait: { cause: 'memory', text: `waiting to share the host: ${held}` } };
     assert.deepEqual([steps.ran, ledgerOf(kit), kit.files.get(`${SHARED}/id-1.json`)], [[], [refusal], undefined]);
   });
 
@@ -1018,7 +1021,7 @@ describe('teamrig queue --small', () => {
     const { kit, steps } = harness({ ...TEAM, delivery: { queue: { waitMinutes: 1 }, wait: { pollSeconds: 30 } } });
     const result = await kit.run(SPECS, { steps, memory: new FakeHostMemory(6000) });
     const short = 'host memory: 6000 MB free, 6144 MB needed (4096 kept free for the host + 2048 for this step)';
-    assert.deepEqual(result, { code: 2, stdout: [`2030-01-08 10:00:00 UTC waiting to share the host: ${short}`, `REFUSED host memory still short: ${short}`], stderr: [] });
+    assert.deepEqual(result, { code: 2, stdout: [`2030-01-08 10:00:02 UTC waiting to share the host: ${short}`, `REFUSED host memory still short: ${short}`], stderr: [] });
     assert.deepEqual([steps.ran, ledgerOf(kit), await kit.files.list(SHARED)], [[], [memoryRefused(SPECS_STEP, 6000, 'waiting to share the host', short)], []]);
   });
 
@@ -1026,7 +1029,7 @@ describe('teamrig queue --small', () => {
     const { kit, steps } = harness({ ...TEAM, delivery: { queue: { waitMinutes: 1 }, wait: { pollSeconds: 30 } } });
     const result = await kit.run(BUILD, { steps, memory: new FakeHostMemory(5000) });
     const short = 'host memory: 5000 MB free, 6144 MB needed (4096 kept free for the host + 2048 for this step)';
-    assert.deepEqual(result, { code: 2, stdout: [`2030-01-08 10:00:00 UTC waiting for the host lock: ${short}`, `REFUSED host memory still short: ${short}`], stderr: [] });
+    assert.deepEqual(result, { code: 2, stdout: [`2030-01-08 10:00:02 UTC waiting for the host lock: ${short}`, `REFUSED host memory still short: ${short}`], stderr: [] });
     assert.deepEqual([steps.ran, ledgerOf(kit), kit.files.get(LOCK)], [[], [memoryRefused(BUILD_STEP, 5000, 'waiting for the host lock', short)], undefined]);
   });
 
@@ -1035,7 +1038,7 @@ describe('teamrig queue --small', () => {
     const result = await kit.run(BUILD, { steps, memory: new FakeHostMemory(5000).holds(BUSY_HOLDERS) });
     const short = 'host memory: 5000 MB free, 6144 MB needed (4096 kept free for the host + 2048 for this step)';
     const reason = `host memory still short: ${short}; ${BUSY_HOLDERS_TEXT}`;
-    assert.deepEqual(result.stdout, [`2030-01-08 10:00:00 UTC waiting for the host lock: ${short}`, `REFUSED ${reason}`]);
+    assert.deepEqual(result.stdout, [`2030-01-08 10:00:02 UTC waiting for the host lock: ${short}`, `REFUSED ${reason}`]);
     assert.deepEqual(ledgerOf(kit), [{ ...memoryRefused(BUILD_STEP, 5000, 'waiting for the host lock', short), reason }]);
   });
 
@@ -1045,8 +1048,8 @@ describe('teamrig queue --small', () => {
     const memory = new FakeHostMemory(ROOMY_FREE_MB).readsFree(5000, 5000, 5000);
     assert.equal((await kit.run(BUILD, { steps, memory })).code, 0);
     const [start] = ledgerOf(kit);
-    const short = 3 * FIRST_IN_LINE_POLL_MS + CPU_READ_GAP_MS;
-    assert.deepEqual(start, { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', waits: { memory: short }, queueFreeMb: 5000, startIdleCpuPct: 100, cwd: APP, startedAt: new Date(Date.parse('2030-01-08T10:00:00Z') + short).toISOString(), endedAt: null, exitCode: null }, 'it waits two short looks of the first in line, then its last look, memory and CPU, before it takes the lock');
+    const startsAfterMs = READING_EVERY_MS + CPU_READ_GAP_MS;
+    assert.deepEqual(start, { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', waits: { memory: READING_EVERY_MS }, queueFreeMb: 5000, startIdleCpuPct: 100, cwd: APP, startedAt: new Date(Date.parse('2030-01-08T10:00:00Z') + startsAfterMs).toISOString(), endedAt: null, exitCode: null }, 'its first reading, 2 s long, finds memory short, and the next, begun 5 s after it, lets it in');
   });
 
   it('holds for a heavy step its latest runs\' peak with a quarter more when that passes delivery.queue.heavyReserveMb (T2192)', async () => {
@@ -1054,7 +1057,7 @@ describe('teamrig queue --small', () => {
     await kit.files.append(LEDGER, `${[ranBefore('alpha', 'build api', 2000), ranBefore('alpha', 'build api', 6000), ranBefore('bravo', 'build api', 9000)].join('\n')}\n`);
     const result = await kit.run(BUILD, { steps, memory: new FakeHostMemory(10_000) });
     const short = 'host memory: 10000 MB free, 11596 MB needed (4096 kept free for the host + 7500 for this step, learned from 2 runs)';
-    assert.deepEqual(result, { code: 2, stdout: [`2030-01-08 10:00:00 UTC waiting for the host lock: ${short}`, `REFUSED host memory still short: ${short}`], stderr: [] });
+    assert.deepEqual(result, { code: 2, stdout: [`2030-01-08 10:00:02 UTC waiting for the host lock: ${short}`, `REFUSED host memory still short: ${short}`], stderr: [] });
   });
 
   it('holds for a heavy step the median of what the host lost during its runs when that passes their peak (T2209)', async () => {
@@ -1062,7 +1065,7 @@ describe('teamrig queue --small', () => {
     await kit.files.append(LEDGER, `${[ranBefore('alpha', 'build api', 1000, { startFreeMb: 12_000, lowFreeMb: 4000 }), ranBefore('alpha', 'build api', 1200, { startFreeMb: 12_000, lowFreeMb: 6000 })].join('\n')}\n`);
     const result = await kit.run(BUILD, { steps, memory: new FakeHostMemory(10_000) });
     const short = 'host memory: 10000 MB free, 11096 MB needed (4096 kept free for the host + 7000 for this step, learned from 2 runs)';
-    assert.deepEqual(result.stdout, [`2030-01-08 10:00:00 UTC waiting for the host lock: ${short}`, `REFUSED host memory still short: ${short}`]);
+    assert.deepEqual(result.stdout, [`2030-01-08 10:00:02 UTC waiting for the host lock: ${short}`, `REFUSED host memory still short: ${short}`]);
   });
 
   it('falls back to its session\'s runs of the same kind when none has its label, and names the kind (T2209)', async () => {
@@ -1070,7 +1073,7 @@ describe('teamrig queue --small', () => {
     await kit.files.append(LEDGER, `${ranBefore('alpha', 'T8 build', 6000, { kind: 'build' })}\n`);
     const result = await kit.run(BUILD, { steps, memory: new FakeHostMemory(10_000) });
     const short = 'host memory: 10000 MB free, 11596 MB needed (4096 kept free for the host + 7500 for this step, learned from 1 build run)';
-    assert.deepEqual(result.stdout, [`2030-01-08 10:00:00 UTC waiting for the host lock: ${short}`, `REFUSED host memory still short: ${short}`]);
+    assert.deepEqual(result.stdout, [`2030-01-08 10:00:02 UTC waiting for the host lock: ${short}`, `REFUSED host memory still short: ${short}`]);
   });
 
   it('holds for a step the MB it declares with --memory-mb when more than it learned (T2209)', async () => {
@@ -1078,7 +1081,7 @@ describe('teamrig queue --small', () => {
     const declared = ['queue', '--session', 'alpha', '--what', 'build api', '--memory-mb', '9000', '--', 'npm', 'run', 'build'];
     const result = await kit.run(declared, { steps, memory: new FakeHostMemory(10_000) });
     const short = 'host memory: 10000 MB free, 13096 MB needed (4096 kept free for the host + 9000 for this step, declared with --memory-mb)';
-    assert.deepEqual(result, { code: 2, stdout: [`2030-01-08 10:00:00 UTC waiting for the host lock: ${short}`, `REFUSED host memory still short: ${short}`], stderr: [] });
+    assert.deepEqual(result, { code: 2, stdout: [`2030-01-08 10:00:02 UTC waiting for the host lock: ${short}`, `REFUSED host memory still short: ${short}`], stderr: [] });
     assert.deepEqual(steps.ran, []);
   });
 
@@ -1087,7 +1090,7 @@ describe('teamrig queue --small', () => {
     await kit.files.append(LEDGER, `${ranBefore('alpha', 'build api', 1200)}\n`);
     const result = await kit.run(BUILD, { steps, memory: new FakeHostMemory(5000) });
     const short = 'host memory: 5000 MB free, 6144 MB needed (4096 kept free for the host + 2048 for this step)';
-    assert.deepEqual(result.stdout, [`2030-01-08 10:00:00 UTC waiting for the host lock: ${short}`, `REFUSED host memory still short: ${short}`]);
+    assert.deepEqual(result.stdout, [`2030-01-08 10:00:02 UTC waiting for the host lock: ${short}`, `REFUSED host memory still short: ${short}`]);
   });
 
   it('makes a step without it wait for the small steps sharing the host with delivery.queue.admission serial, past delivery.queue.waitMinutes while one runs, then runs it (T7777)', async () => {
@@ -1103,8 +1106,8 @@ describe('teamrig queue --small', () => {
     const { kit, steps } = harness(PIPELINE);
     await kit.files.append(`${SHARED}/other.json`, sharedBy());
     const result = await kit.run(BUILD, { steps, sessionProcesses: otherRuns() });
-    const sharing = `2030-01-08 10:00:04 UTC sharing the host as a heavy step: 2048 MB held for it (${ROOMY_FREE_MB} MB free, 0 other heavy steps, 1 small step)`;
-    assert.deepEqual(result, { code: 0, stdout: [sharing, '2030-01-08 10:00:04 UTC running: build api (killed after 45m)', 'DONE exit 0'], stderr: [] });
+    const sharing = `2030-01-08 10:00:02 UTC sharing the host as a heavy step: 2048 MB held for it (${ROOMY_FREE_MB} MB free, 0 other heavy steps, 1 small step)`;
+    assert.deepEqual(result, { code: 0, stdout: [sharing, '2030-01-08 10:00:02 UTC running: build api (killed after 45m)', 'DONE exit 0'], stderr: [] });
     assert.deepEqual([kit.files.get(LOCK), kit.files.get(`${SHARED}/other.json`)], [undefined, sharedBy()]);
   });
 });
@@ -1119,12 +1122,12 @@ describe('teamrig queue --exclusive', () => {
       whileRunning = [JSON.parse(kit.files.get(LOCK) ?? '{}'), kit.files.get(`${SHARED}/id-1.json`)];
     });
     const result = await kit.run(EXCLUSIVE, { steps });
-    assert.deepEqual(result, { code: 0, stdout: ['2030-01-08 10:00:04 UTC running: build api (killed after 45m)', 'DONE exit 0'], stderr: [] });
-    const lock = { id: 'id-1', pid: 4242, session: 'alpha', purpose: 'heavy: build api', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:04.000Z', expiresAt: '2030-01-08T12:30:04.000Z' };
+    assert.deepEqual(result, { code: 0, stdout: ['2030-01-08 10:00:02 UTC running: build api (killed after 45m)', 'DONE exit 0'], stderr: [] });
+    const lock = { id: 'id-1', pid: 4242, session: 'alpha', purpose: 'heavy: build api', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:02.000Z', expiresAt: '2030-01-08T12:30:02.000Z' };
     assert.deepEqual(whileRunning, [lock, undefined]);
     assert.equal(kit.files.get(LOCK), undefined, 'the lock is released');
-    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:00:04.000Z', endedAt: null, exitCode: null };
-    assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:05:04.000Z', exitCode: 0 }]);
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
+    assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:05:02.000Z', exitCode: 0 }]);
   });
 
   it('asks for the whole host on its ticket and waits for the small steps sharing it to end, past delivery.queue.waitMinutes while one runs, then runs, leaving no lock (T2210, T7777)', async () => {
@@ -1159,7 +1162,7 @@ describe('teamrig queue --exclusive', () => {
         whileRunning = [kit.files.get(LOCK), kit.files.get(`${SHARED}/id-1.json`)];
       });
       const result = await kit.run(['queue', '--session', 'alpha', '--what', 'land it', '--kind', kind, '--', 'npm', 'run', 'build'], { steps });
-      assert.deepEqual(result, { code: 0, stdout: ['2030-01-08 10:00:04 UTC running: land it (killed after 45m)', 'DONE exit 0'], stderr: [] });
+      assert.deepEqual(result, { code: 0, stdout: ['2030-01-08 10:00:02 UTC running: land it (killed after 45m)', 'DONE exit 0'], stderr: [] });
       const [lock, share] = whileRunning;
       assert.match(lock ?? '', /"session":"alpha","purpose":"heavy: land it"/, 'the step holds the lock file');
       assert.equal(share, undefined, 'and no share');
@@ -1173,7 +1176,7 @@ describe('teamrig queue --exclusive', () => {
       whileRunning = [kit.files.get(LOCK), kit.files.get(`${SHARED}/id-1.json`)];
     });
     const result = await kit.run(['queue', '--session', 'alpha', '--what', 'send it', '--', 'git', 'push', '--force-with-lease', 'origin', 'HEAD'], { steps });
-    assert.deepEqual(result, { code: 0, stdout: ['2030-01-08 10:00:04 UTC running: send it (killed after 45m)', 'DONE exit 0'], stderr: [] });
+    assert.deepEqual(result, { code: 0, stdout: ['2030-01-08 10:00:02 UTC running: send it (killed after 45m)', 'DONE exit 0'], stderr: [] });
     const [lock, share] = whileRunning;
     assert.match(lock ?? '', /"session":"alpha","purpose":"heavy: send it"/, 'the step holds the lock file');
     assert.equal(share, undefined, 'and no share');
@@ -1332,13 +1335,13 @@ describe('teamrig queue --pre-push', () => {
     const { kit, steps } = harness();
     const trees = new FakeTrees(cleanTree());
     steps.ends(0, MINUTE);
-    const ran = [heavyShared('2030-01-08 10:00:04 UTC'), '2030-01-08 10:00:04 UTC running: pre-push checks (killed after 45m)', 'DONE exit 0'];
+    const ran = [heavyShared('2030-01-08 10:00:02 UTC'), '2030-01-08 10:00:02 UTC running: pre-push checks (killed after 45m)', 'DONE exit 0'];
     assert.deepEqual(await kit.run(PRE_PUSH, { steps, trees }), { code: 0, stdout: ran, stderr: [] });
     assert.equal((await kit.files.list(PASSES)).length, 1);
     await kit.files.write(LOCK, heldBy());
     assert.deepEqual(await kit.run(PRE_PUSH, { steps, trees, sessionProcesses: otherRuns() }), {
       code: 0,
-      stdout: ['2030-01-08 10:01:04 UTC pre-push checks passed on this tree (c0ffee1) at 2030-01-08 10:01 UTC: not run again', 'DONE exit 0'],
+      stdout: ['2030-01-08 10:01:02 UTC pre-push checks passed on this tree (c0ffee1) at 2030-01-08 10:01 UTC: not run again', 'DONE exit 0'],
       stderr: [],
     });
     assert.deepEqual([steps.ran.length, ledgerOf(kit).length, kit.files.get(LOCK)], [1, 2, heldBy()], 'nothing ran or was recorded, and the lock stayed with its holder');
@@ -1369,7 +1372,7 @@ describe('teamrig queue --pre-push', () => {
       code: 2,
       stdout: [
         '2030-01-08 10:00:00 UTC waiting for the host lock: po (heavy: build) since 2030-01-08 09:50 UTC',
-        '2030-01-08 10:03:04 UTC running: pre-push checks (killed after 45m)',
+        '2030-01-08 10:03:02 UTC running: pre-push checks (killed after 45m)',
         'DONE exit 0',
         `${DECLINED} push again: it reuses this pass`,
       ],
@@ -1656,7 +1659,7 @@ describe('teamrig queue --detached-run (T2227)', () => {
     const starters = new FakeStarterWatch();
     steps.ends(0, MINUTE).whileRunning(async () => starters.end());
     const result = await kit.run(hiddenArgs, { steps, starters });
-    assert.deepEqual(result, { code: 0, stdout: [`# folder: ${APP}\n# git: none, it ran outside a git repository`, `2030-01-08 10:00:00 UTC detached run ${DETACHED_ID}: runs inside the queue dispatcher (pid 4242), which every session's steps share: do not stop that process; to drop this step while it waits: teamrig withdraw --session alpha --what ${DETACHED_ID}`, '2030-01-08 10:00:04 UTC running: build api (killed after 1h30m)', 'DONE exit 0'], stderr: [] });
+    assert.deepEqual(result, { code: 0, stdout: [`# folder: ${APP}\n# git: none, it ran outside a git repository`, `2030-01-08 10:00:00 UTC detached run ${DETACHED_ID}: runs inside the queue dispatcher (pid 4242), which every session's steps share: do not stop that process; to drop this step while it waits: teamrig withdraw --session alpha --what ${DETACHED_ID}`, '2030-01-08 10:00:02 UTC running: build api (killed after 1h30m)', 'DONE exit 0'], stderr: [] });
     assert.deepEqual([steps.ran[0]?.stop?.aborted, starters.openWatches], [false, 0], 'the shell that ran --detach ended long ago: it stops nothing');
     assert.deepEqual(await alphaLines(kit), [`queue ${DETACHED_ID} started: build api; log ${DETACHED_LOG}`, `queue ${DETACHED_ID} ended: build api: DONE exit 0; log ${DETACHED_LOG}`]);
     assert.deepEqual(await alphaWakes(kit), [`alpha: queue ${DETACHED_ID} ended: build api: DONE exit 0; log ${DETACHED_LOG}`], 'only the end wakes it');
@@ -1691,9 +1694,9 @@ describe('teamrig queue --detached-run (T2227)', () => {
       return looks.shift() ?? clean;
     };
     const result = await kit.run(DETACHED_BUILD, { steps: steps.ends(0), trees });
-    const changed = '2030-01-08 10:00:04 UTC the tree changed while it waited; it runs on /work at c0ffee12345, with uncommitted changes';
+    const changed = '2030-01-08 10:00:02 UTC the tree changed while it waited; it runs on /work at c0ffee12345, with uncommitted changes';
     assert.equal(result.stdout[0], `# folder: ${APP}\n# git: /work at c0ffee12345, clean`);
-    assert.deepEqual(result.stdout.slice(-3), [changed, '2030-01-08 10:00:04 UTC running: build api (killed after 45m)', 'DONE exit 0']);
+    assert.deepEqual(result.stdout.slice(-3), [changed, '2030-01-08 10:00:02 UTC running: build api (killed after 45m)', 'DONE exit 0']);
     assert.deepEqual(trees.ranLooks, [APP, APP], 'once as it starts, once as its step starts');
     const start = parseQueuedStep(ledgerOf(kit)[0]);
     assert.deepEqual([start?.cwd, start?.gitTop, start?.head, start?.dirty], [APP, '/work', 'c0ffee12345', true]);
@@ -1740,7 +1743,7 @@ describe('teamrig queue --detached-run (T2227)', () => {
     const { kit, steps } = harness();
     assert.equal((await kit.run(DETACHED_BUILD, { steps: steps.ends(0) })).code, 0);
     assert.deepEqual([await readRunEnd(kit.files, DETACHED_DIR, DETACHED_ID), kit.files.get(DETACHED_RECORD)], [
-      { v: RUN_END_FORMAT, id: DETACHED_ID, session: 'alpha', last: 'DONE exit 0', endedAt: '2030-01-08T10:00:04.000Z' },
+      { v: RUN_END_FORMAT, id: DETACHED_ID, session: 'alpha', last: 'DONE exit 0', endedAt: '2030-01-08T10:00:02.000Z' },
       undefined,
     ]);
   });
@@ -1918,7 +1921,7 @@ describe('teamrig queue --detached-run (T2227)', () => {
     });
     assert.equal((await kit.run(DETACHED_BUILD, { steps })).code, 0);
     const step = { ledger: LEDGER, start: ledgerOf(kit)[0] };
-    assert.deepEqual(seen, [{ v: 3, command: 'queue', id: DETACHED_ID, team: 'app', session: 'alpha', what: 'build api', log: DETACHED_LOG, pid: 4242, startedAt: '2030-01-08T10:00:00.000Z', runningAt: '2030-01-08T10:00:04.000Z', step }]);
+    assert.deepEqual(seen, [{ v: 3, command: 'queue', id: DETACHED_ID, team: 'app', session: 'alpha', what: 'build api', log: DETACHED_LOG, pid: 4242, startedAt: '2030-01-08T10:00:00.000Z', runningAt: '2030-01-08T10:00:02.000Z', step }]);
     assert.equal(kit.files.get(DETACHED_RECORD), undefined);
     assert.equal((await kit.run(['start'], { env: { TEAMRIG_SESSION: 'bravo' } })).code, 0);
     assert.equal((await alphaWakes(kit)).length, 1, 'a sweep after its own end tells nothing more');
@@ -1929,7 +1932,7 @@ describe('teamrig queue --detached-run (T2227)', () => {
     const files = new FaultyFiles(kit.files).fail('write', DETACHED_RECORD, systemError('EACCES', 'EACCES: permission denied'));
     const result = await kit.run(DETACHED_BUILD, { steps: steps.ends(0), files });
     const unwritten = (at: string): string => `2030-01-08 ${at} UTC its run record was not written, so a death of this run goes untold: EACCES: permission denied`;
-    assert.deepEqual([result.code, result.stdout.filter((line) => line.includes('run record'))], [0, [unwritten('10:00:00'), unwritten('10:00:04'), unwritten('10:00:04')]], 'at its start, when its step runs and when its ledger step opens (T2942)');
+    assert.deepEqual([result.code, result.stdout.filter((line) => line.includes('run record'))], [0, [unwritten('10:00:00'), unwritten('10:00:02'), unwritten('10:00:02')]], 'at its start, when its step runs and when its ledger step opens (T2942)');
   });
 });
 
@@ -2133,7 +2136,7 @@ describe('teamrig queue hands a waiting step over when its shell ended under a l
     const { kit, steps } = harness({ ...TEAM, delivery: { schedule: { queueCutoffUtc: '09:30' } } });
     const handed = ['queue', '--detached-run', HANDED_ID, '--session', 'alpha', '--arrived-at', ARRIVED, '--what', 'build api', '--', 'npm', 'run', 'build'];
     const result = await kit.run(handed, { steps: steps.ends(0, MINUTE) });
-    assert.deepEqual([result.code, result.stdout.slice(-4)], [0, ['2030-01-08 10:00:00 UTC waiting for the host lock: the queue cutoff 09:30-00:00 UTC, held in its place until 00:00 UTC', heavyShared('2030-01-09 00:00:04 UTC'), '2030-01-09 00:00:04 UTC running: build api (killed after 45m)', 'DONE exit 0']]);
+    assert.deepEqual([result.code, result.stdout.slice(-4)], [0, ['2030-01-08 10:00:00 UTC waiting for the host lock: the queue cutoff 09:30-00:00 UTC, held in its place until 00:00 UTC', heavyShared('2030-01-09 00:00:02 UTC'), '2030-01-09 00:00:02 UTC running: build api (killed after 45m)', 'DONE exit 0']]);
   });
 
   it('holds a detached run parked before the cutoff in line through it too, as its --detach call let it in line (T2896)', async () => {
@@ -2760,7 +2763,7 @@ describe('teamrig queue: a step waits on the tasks it follows, outside the line 
     assert.deepEqual([result.code, steps.ran.length, result.stderr], [EXIT.ok, 1, []]);
     assert.deepEqual(result.stdout, [
       '2030-01-08 10:00:00 UTC waiting on T1 (open) to land, not yet in line',
-      '2030-01-08 10:01:04 UTC running: T2 merge (killed after 45m)',
+      '2030-01-08 10:01:02 UTC running: T2 merge (killed after 45m)',
       'DONE exit 0',
     ]);
   });
@@ -2771,7 +2774,7 @@ describe('teamrig queue: a step waits on the tasks it follows, outside the line 
     const none = await kit.run(['queue', '--session', 'alpha', '--what', 'T2 merge', '--kind', 'merge', '--task', 'T2', '--after', 'none', '--', 'npm', 'run', 'merge'], { steps });
     const unknown = await kit.run(['queue', '--session', 'alpha', '--what', 'build api', '--after', 'T9', '--', 'npm', 'run', 'build'], { steps });
     assert.deepEqual([none.code, unknown.code, steps.ran.length], [EXIT.ok, EXIT.refused, 1]);
-    assert.deepEqual(none.stdout, ['2030-01-08 10:00:04 UTC running: T2 merge (killed after 45m)', 'DONE exit 0']);
+    assert.deepEqual(none.stdout, ['2030-01-08 10:00:02 UTC running: T2 merge (killed after 45m)', 'DONE exit 0']);
     assert.deepEqual([unknown.stdout, unknown.stderr], [['REFUSED build api follows T9: T9 is no task of team app'], []]);
   });
 

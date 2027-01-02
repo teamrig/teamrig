@@ -74,6 +74,7 @@ import type { PointerGit } from '../setup/pointer-ignore.ts';
 import { FakeClock } from './fake-clock.ts';
 import { FakeUserPath, quietRestore } from './fake-restore.ts';
 import { FakeSessionProcesses } from './fake-session-processes.ts';
+import { RunningTimers } from './fake-timers.ts';
 import { MemoryFiles, memoryFileBytes } from './memory-files.ts';
 import { MemoryFolderListing } from './memory-folder-listing.ts';
 import { programOverGh } from './program-over-gh.ts';
@@ -369,6 +370,8 @@ export interface RunOptions {
 export class CliHarness {
   readonly files: MemoryFiles;
   readonly clock = new FakeClock('2030-01-08T10:00:00Z');
+  /** One for all runs over this clock: two would each pass the time, and it would run double. */
+  private readonly timers = new RunningTimers(this.clock);
   /** The processes a run sees unless it brings its own: none runs until a spec adds one, such as a lock's holder. */
   readonly sessionProcesses = new FakeSessionProcesses();
   /** The kit home `$TEAMRIG_HOME` names in a run: `KIT`, until `atDefaultHome`. */
@@ -453,6 +456,7 @@ export class CliHarness {
       clock: this.clock,
       timeZone: options.timeZone ?? 'UTC',
       sleep: options.sleep ?? this.clock.sleep,
+      timers: options.sleep === undefined ? this.timers : new RunningTimers(this.clock, options.sleep),
       ...quietWorld(options.branch, options.stdin),
       ...(options.idleSleep === undefined ? {} : { idleSleep: options.idleSleep }),
       ...(options.every === undefined ? {} : { every: options.every }),

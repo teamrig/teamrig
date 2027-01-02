@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { basename, dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isRecord } from '../core/guards.ts';
 import type { Sleep } from '../core/lock.ts';
@@ -18,6 +18,7 @@ import type { Files } from '../core/files.ts';
 import { FakeCpuCounters } from '../testing/fake-cpu-counters.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
 import { FakeHostMemory, noLoadingTabs } from '../testing/fake-host-memory.ts';
+import { gateReadings, linePorts } from '../testing/line-ports.ts';
 import { ScriptedRequests } from '../testing/scripted-requests.ts';
 import { JERUSALEM } from '../testing/zone.ts';
 import type { AdmissionRules, AdmissionSource } from './admission.ts';
@@ -46,13 +47,15 @@ import {
   type TicketRequest,
   type WaitingOn,
   type Withdrawal,
-  SHARED_READ_MS,
+  type HostLockPorts,
 } from './host-lock.ts';
+import { HostLines } from './host-line.ts';
+import { READING_EVERY_MS } from './host-readings.ts';
+import { LOOK_GAP_MS } from './line-keeper.ts';
 import { TICKET_GRACE_MS } from './line-order.ts';
 import { isHeavyShare } from './lock-records.ts';
 import { MemoryGate, type MemoryGateConfig } from './memory-gate.ts';
 import type { LineRequest, RequestSource } from './process-request.ts';
-import { TicketReads } from './ticket-reads.ts';
 
 const PATH = '/kit/host.lock';
 const QUEUE = `${PATH}.queue`;
@@ -62,6 +65,11 @@ const TTL_MS = 150 * 60_000;
 const REDACTOR = new ToolOutputRedactor([new SecretShapes(), new EnvAssignments(new SecretNames(DEFAULT_SECRET_ENV_NAMES))]);
 const ME = 4242;
 const OTHER = 9001;
+
+/** The ms passed on `clock` since 10:00, when the clock of every world here starts. */
+function passedOn(clock: FakeClock): number {
+  return clock.now() - Date.parse('2030-01-08T10:00:00Z');
+}
 
 /** `record` as this teamrig stores it: its id under `id`, first (T1561). */
 function onDisk<T extends { readonly id: string }>(record: T): { readonly id: string } & Omit<T, 'id'> {
@@ -125,6 +133,7 @@ function world(
   const files = new MemoryFiles(initial);
   const clock = new FakeClock('2030-01-08T10:00:00Z');
   const running = new Set([ME, OTHER]);
+  const passes = sleep === undefined ? clock.sleep : sleep(clock, files);
   const host = new FakeCpuCounters(clock, busyPct);
   // The ceiling's own gap passes on the clock but is no sleep of the lock's.
   const passGap: Sleep = async (ms) => clock.advance(ms);
@@ -132,7 +141,8 @@ function world(
   const lock = new HostLock(PATH, TTL_MS, {
     files,
     clock,
-    sleep: sleep === undefined ? clock.sleep : sleep(clock, files),
+    sleep: passes,
+    ...linePorts(clock, passes),
     pid: ME,
     zone: JERUSALEM,
     alive: (pid) => running.has(pid),
@@ -145,6 +155,7 @@ function world(
     ...(cpu === undefined ? {} : { cpu: new CpuGate(cpu, noGap, CPU_GATE) }),
     ...(busyPct === undefined ? {} : { ceiling: new CpuCeiling(PATH, 95, { cpu: host, files, clock, sleep: passGap }) }),
     ...(heldWakes === undefined ? {} : { heldWakes }),
+    ...(memory === undefined && cpu === undefined ? {} : { readings: gateReadings(clock, { memory, cpu, sleep: noGap }) }),
     ...(requests === undefined ? {} : { requests }),
   });
   return { files, clock, running, lock, host };
@@ -178,6 +189,7 @@ function lockOver(files: Files, clock: FakeClock, pid: number = ME, sleep: Sleep
     files,
     clock,
     sleep,
+    ...linePorts(clock, sleep),
     pid,
     zone: JERUSALEM,
     alive: (running) => running === ME || running === OTHER,
@@ -521,16 +533,14 @@ describe('HostLock.acquire in arrival order', () => {
 
   it('leaves a released lock to the waiter that arrived first, telling of it, then takes it in turn', async () => {
     const [early, text] = ticket(waiterOf('2030-01-08T09:59:00.000Z'));
-    let sleeps = 0;
     const { clock, files, lock } = world({ [PATH]: heldBy(), [early]: text }, (time, store) => async (ms) => {
       await time.sleep(ms);
-      sleeps += 1;
-      if (sleeps === 1) {
+      if (passedOn(time) === 30_000) {
         await store.remove(PATH);
-      } else if (sleeps === 2) {
+      } else if (passedOn(time) === 60_000) {
         await store.write(PATH, heldBy({ id: 'bravo-lock', session: 'bravo' }));
         await store.remove(early);
-      } else {
+      } else if (passedOn(time) === 62_000) {
         await store.remove(PATH);
       }
     });
@@ -542,7 +552,7 @@ describe('HostLock.acquire in arrival order', () => {
       'bravo (heavy: lint), next in line, waiting since 2030-01-08 09:59 UTC; 1 ahead in line',
       'bravo (heavy: build) since 2030-01-08 09:50 UTC',
     ]);
-    assert.deepEqual(clock.sleeps, [30_000, 30_000, FIRST_IN_LINE_POLL_MS], 'behind a waiter it looks every poll, first in line every 2 s');
+    assert.deepEqual([...new Set(clock.sleeps)], [FIRST_IN_LINE_POLL_MS], 'folders that cannot be watched are looked at every 2 s, behind a waiter too');
     assert.deepEqual([fileOf(files), taking.kind === 'taken' ? taking.lock.id : ''], [
       { id: 't1', pid: ME, session: 'alpha', purpose: 'heavy: test', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:01:02.000Z', expiresAt: '2030-01-08T12:31:02.000Z' },
       't1',
@@ -607,7 +617,6 @@ describe('HostLock.acquire in a moving line', () => {
   it('waits on while its line moves, giving up once it has not moved for its whole wait, its ticket lasting as long', async () => {
     const [early, text] = ticket(waiterOf('2030-01-08T09:58:00.000Z', { id: 'early' }));
     const expiries: string[] = [];
-    let sleeps = 0;
     const { clock, files, lock } = world({ [PATH]: heldBy(), [early]: text }, (time, store) => async (ms) => {
       const [mine] = (await store.list(QUEUE)).filter((name) => name.endsWith('-t1.json'));
       const expiresAt = String(JSON.parse(store.get(`${QUEUE}/${mine}`) ?? '{}').expiresAt);
@@ -615,14 +624,13 @@ describe('HostLock.acquire in a moving line', () => {
         expiries.push(expiresAt);
       }
       await time.sleep(ms);
-      sleeps += 1;
-      if (sleeps === 1) {
+      if (passedOn(time) === 30_000) {
         await store.remove(early);
       }
     });
     const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined);
     assert.equal(taking.kind === 'busy' && taking.holder.kind === 'held' ? taking.holder.info.session : '', 'po');
-    assert.equal(clock.sleeps.reduce((total, ms) => total + ms, 0), 90_000, 'the line moved at 10:00:30, so its wait ran out a minute later');
+    assert.equal(passedOn(clock), 90_000, 'the line moved at 10:00:30, so its wait ran out a minute later');
     assert.deepEqual(expiries, [new Date(Date.parse('2030-01-08T10:01:00.000Z') + TICKET_GRACE_MS).toISOString(), new Date(Date.parse('2030-01-08T10:01:30.000Z') + TICKET_GRACE_MS).toISOString()]);
     assert.deepEqual(await lineOf(files), []);
   });
@@ -654,7 +662,7 @@ describe('HostLock.acquire in a moving line', () => {
         }
       });
       const taking = await lock.acquire('alpha', 'heavy: build', 5_000, 30_000, () => undefined);
-      assert.deepEqual([taking.kind, clock.sleeps], ['busy', [2_000, 2_000, 2_000, 1_000]], 'moved at 10:00:02, its wait ran out 5 s later');
+      assert.deepEqual([taking.kind, passedOn(clock)], ['busy', 7_000], 'moved at 10:00:02, its wait ran out 5 s later');
     });
   }
 
@@ -662,19 +670,24 @@ describe('HostLock.acquire in a moving line', () => {
     const [path, text] = ticket(waiterOf('2030-01-08T09:59:00.000Z'));
     const files = new PendingDelete({ [path]: text }, path, 3);
     const clock = new FakeClock('2030-01-08T10:00:00Z');
-    // Three refused looks 30 s apart end at 10:01:30, inside a two-minute wait; a refused look never moves the line.
     const taking = await lockOver(files, clock).acquire('alpha', 'heavy: test', 120_000, 30_000, () => undefined);
     assert.equal(taking.kind, 'taken');
-    assert.deepEqual([files.refused, clock.sleeps.length], [3, 3], 'each refused look waits one poll, taking no turn past the ticket');
+    assert.deepEqual([files.refused, files.get(path), clock.sleeps], [3, undefined, [FIRST_IN_LINE_POLL_MS, FIRST_IN_LINE_POLL_MS]], 'it takes no turn past the ticket, looking again every 2 s');
   });
 
-  it('still fails a wait on a refusal that is no transient code, or once the wait ran out', async () => {
-    const [path, text] = ticket(waiterOf('2030-01-08T09:59:00.000Z'));
-    const odd = new PendingDelete({ [path]: text }, path, 1, 'EIO');
-    await assert.rejects(lockOver(odd, new FakeClock('2030-01-08T10:00:00Z')).acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined), /EIO/u);
-    const lasting = new PendingDelete({ [path]: text }, path, Number.POSITIVE_INFINITY);
-    await assert.rejects(lockOver(lasting, new FakeClock('2030-01-08T10:00:00Z')).acquire('alpha', 'heavy: test', 5_000, 30_000, () => undefined), /EPERM/u);
-  });
+  for (const code of ['EPERM', 'EIO']) {
+    it(`waits its whole wait behind a ticket that cannot be read (${code}), taking no turn past it and leaving it there (T8438)`, async () => {
+      const [path, text] = ticket(waiterOf('2030-01-08T09:59:00.000Z'));
+      const files = new PendingDelete({ [path]: text }, path, Number.POSITIVE_INFINITY, code);
+      const clock = new FakeClock('2030-01-08T10:00:00Z');
+      const taking = await lockOver(files, clock).acquire('alpha', 'heavy: test', 5_000, 30_000, () => undefined);
+      assert.deepEqual(
+        [taking.kind, passedOn(clock), files.get(PATH), files.get(path)],
+        ['busy', 6_000, undefined, text],
+        'its wait ran out at 5 s, seen at the next look, as looks are 2 s apart while a file fails',
+      );
+    });
+  }
 
   it('stops, never writing its ticket back, when the ticket was withdrawn as the line moved', async () => {
     const clock = new FakeClock('2030-01-08T10:00:00Z');
@@ -701,8 +714,8 @@ describe('HostLock.acquire in a moving line', () => {
 });
 
 describe('HostLock.acquire outlasting a running step (T7777)', () => {
-  /** The 2 s looks of a step first in line for 12 s; its 5 s wait starts again at each look with half of it gone. */
-  const TWELVE_SECONDS = [2_000, 2_000, 2_000, 2_000, 2_000, 2_000];
+  /** When the running step ends, past the 5 s wait of the step behind it, which starts again each time half of it is gone. */
+  const RUN_ENDS_MS = 12_000;
 
   it('starts its wait again each time half of it is gone while the lock holder runs, its ticket lasting as long, then takes the lock', async () => {
     const seen: unknown[] = [];
@@ -711,8 +724,8 @@ describe('HostLock.acquire outlasting a running step (T7777)', () => {
       await time.sleep(ms);
     });
     const taking = await lock.acquire('alpha', 'heavy: test', 5_000, 30_000, () => undefined, { outlastRunning: true });
-    assert.deepEqual([taking.kind, clock.sleeps, await lineOf(files)], ['taken', TWELVE_SECONDS, []]);
-    assert.deepEqual(changesOf(seen), ['2030-01-08T10:00:15.000Z', '2030-01-08T10:00:19.000Z', '2030-01-08T10:00:23.000Z']);
+    assert.deepEqual([taking.kind, passedOn(clock), await lineOf(files)], ['taken', RUN_ENDS_MS, []]);
+    assert.deepEqual(changesOf(seen), ['2030-01-08T10:00:15.000Z', '2030-01-08T10:00:17.500Z', '2030-01-08T10:00:20.000Z', '2030-01-08T10:00:22.500Z', '2030-01-08T10:00:25.000Z']);
   });
 
   it('keeps its place behind a waiter while a step shares the host, giving up at the first wait that runs out with none running', async () => {
@@ -720,20 +733,20 @@ describe('HostLock.acquire outlasting a running step (T7777)', () => {
     const { clock, files, lock } = world(initial);
     const taking = await lock.acquire('alpha', 'heavy: test', 5_000, 30_000, () => undefined, { outlastRunning: true });
     assert.equal(taking.kind === 'busy' ? taking.holder.kind : taking.kind, 'queued');
-    assert.deepEqual([clock.sleeps, (await lineOf(files)).length], [[5_000, 5_000, 5_000], 1], 'the share ended at 10:00:12, so only the waiter is left');
+    assert.deepEqual([passedOn(clock), (await lineOf(files)).length], [15_000, 1], 'the share ended at 10:00:12, so only the waiter is left');
   });
 
   it('gives up at its deadline when no step runs, as while host memory stays short', async () => {
     const { clock, lock } = world({}, undefined, new FakeHostMemory(5000));
     const taking = await lock.acquire('alpha', 'heavy: test', 5_000, 30_000, () => undefined, { outlastRunning: true });
     assert.equal(taking.kind === 'busy' ? taking.holder.kind : taking.kind, 'memory');
-    assert.deepEqual(clock.sleeps, [2_000, 2_000, 1_000]);
+    assert.equal(passedOn(clock), 5_000);
   });
 
   it('holds the lock it took past its wait while the steps sharing the host run, then takes its turn', async () => {
     const { clock, lock } = world(Object.fromEntries([shareFile(shareOf({ expiresAt: '2030-01-08T10:00:12.000Z' }))]));
     const taking = await lock.acquire('alpha', 'heavy: build', 5_000, 30_000, () => undefined, { outlastRunning: true });
-    assert.deepEqual([taking.kind, clock.sleeps], ['taken', TWELVE_SECONDS]);
+    assert.deepEqual([taking.kind, passedOn(clock)], ['taken', RUN_ENDS_MS]);
   });
 
   /** A loaded host: each sleep ends `lateMs` late, and another waiter's look then removes the stale tickets in the line. */
@@ -1152,7 +1165,7 @@ describe('HostLock memory gate (T2192)', () => {
     const taking = await lock.acquire('alpha', 'heavy: build', 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)));
     assert.deepEqual(told, ['host memory: 5000 MB free, 8192 MB needed (4096 kept free for the host + 4096 for this step)']);
     const laterKinds = later.map((step) => (step.kind === 'busy' ? step.holder.kind : step.kind));
-    assert.deepEqual([clock.sleeps, taking.kind, laterKinds], [[FIRST_IN_LINE_POLL_MS], 'taken', ['queued']]);
+    assert.deepEqual([passedOn(clock), taking.kind, laterKinds], [READING_EVERY_MS, 'taken', ['queued']], 'the next reading of the host lets it in');
     assert.deepEqual(await files.list(SHARED), [], 'the later small step wrote no share');
   });
 
@@ -1314,8 +1327,7 @@ describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
     );
     const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined);
     assert.equal(taking.kind, 'taken');
-    assert.deepEqual(seen, [
-      HELD_BY_PO,
+    assert.deepEqual(changesOf(seen), [
       HELD_BY_PO,
       { reason: 'memory', text: 'host memory: 5000 MB free, 8192 MB needed (4096 kept free for the host + 4096 for this step)', since: '2030-01-08T10:00:04.000Z' },
     ]);
@@ -1341,12 +1353,10 @@ describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
     const clock = new FakeClock('2030-01-08T10:00:00Z');
     const files = new Counting({ [early]: text });
     const seen: unknown[] = [];
-    let sleeps = 0;
     const sleep: Sleep = async (ms) => {
       seen.push(await mineOf(files, clock));
       await clock.sleep(ms);
-      sleeps += 1;
-      if (sleeps === 1) {
+      if (passedOn(clock) === 30_000) {
         await files.write(PATH, heldBy());
         await files.remove(early);
       }
@@ -1364,12 +1374,10 @@ describe('HostLock waitingOn: what a waiter says it waits on (T2209)', () => {
     const [first, firstText] = ticket(waiterOf('2030-01-08T09:58:00.000Z', { id: 'e1' }));
     const [earlier, earlierText] = ticket(waiterOf('2030-01-08T09:57:00.000Z', { id: 'e0' }));
     const seen: unknown[] = [];
-    let sleeps = 0;
     const { lock } = world({ [PATH]: heldBy(), [first]: firstText }, (time, store) => async (ms) => {
       seen.push(await mineOf(store, time));
       await time.sleep(ms);
-      sleeps += 1;
-      if (sleeps === 1) {
+      if (passedOn(time) === 30_000) {
         await store.remove(first);
         await store.write(earlier, earlierText);
       }
@@ -2012,7 +2020,7 @@ describe('HostLock heavy shares (T2210)', () => {
     const { lock } = world(Object.fromEntries([shareFile(running)]), raise, undefined, admission);
     const taking = await lock.acquire('alpha', 'heavy: build', 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { request: REQUEST });
     assert.deepEqual(told, ['1 heavy step running, the cap 1: po (heavy: build) since 2030-01-08 09:50 UTC']);
-    assert.deepEqual([taking.kind === 'taken' ? taking.sharing : undefined, admission.reads], [{ others: [running], heavy: true }, 3]);
+    assert.deepEqual([taking.kind === 'taken' ? taking.sharing : undefined, admission.reads], [{ others: [running], heavy: true }, 4], 'as it joined, at each of its two looks and as it took its turn');
   });
 
   it('lets a small step share the host beside the heavy steps running at their cap', async () => {
@@ -2604,8 +2612,8 @@ describe('HostLock CPU room for a second heavy step (T2700)', () => {
     const taking = await lock.acquire('alpha', 'heavy: build', 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), { request: REQUEST });
     assert.deepEqual(told, [busyCpuText]);
     const onTicket = 'host CPU 10% idle, 25% needed (delivery.queue.heavyIdleCpuPct)';
-    assert.deepEqual(seen, [{ reason: 'cpu', text: onTicket, since: '2030-01-08T10:00:00.000Z' }]);
-    assert.deepEqual([clock.sleeps, taking.kind === 'taken' ? taking.sharing : undefined, cpu.reads], [[FIRST_IN_LINE_POLL_MS], { freeMb: 16_000, others: [running], heavy: true }, 4]);
+    assert.deepEqual(changesOf(seen), [{ reason: 'cpu', text: onTicket, since: '2030-01-08T10:00:00.000Z' }]);
+    assert.deepEqual([passedOn(clock), taking.kind === 'taken' ? taking.sharing : undefined, cpu.reads], [READING_EVERY_MS, { freeMb: 16_000, others: [running], heavy: true }, 4]);
   });
 
   it('refuses a second heavy step whose wait runs out on a busy CPU, writing no share, and says the CPU is still busy', async () => {
@@ -2850,6 +2858,8 @@ describe('HostLock all-core steps never share the host (T6513)', () => {
       files,
       clock,
       sleep: clock.sleep,
+      ...linePorts(clock),
+      readings: gateReadings(clock, { memory: new FakeHostMemory(16_000), cpu: new FakeHostCpu(100), sleep: noGap }),
       pid: ME,
       zone: JERUSALEM,
       alive: () => true,
@@ -2892,18 +2902,19 @@ class ReadCountingFiles extends MemoryFiles {
   }
 }
 
-describe('HostLock: steps of one process share their ticket reads (T7997)', () => {
+describe('HostLock: the steps of one process share their line (T7997, T8438)', () => {
   /** Alpha's step: a p3 test, behind any earlier p1 ticket. */
   const ALPHA = { ...REQUEST, priority: 3 };
   const [bravo, bravoText] = bravoAt(1);
 
-  /** The host lock over `files` as one more step of this process sees it, its ids starting with `prefix`. */
-  function stepOver(files: Files, clock: FakeClock, prefix: string, ticketReads?: TicketReads, sleep: Sleep = clock.sleep): HostLock {
+  /** The host lock over `files` as one more step of this process sees it, waiting by `waits`, its ids starting with `prefix`. */
+  function stepOver(files: Files, clock: FakeClock, prefix: string, waits: Pick<HostLockPorts, 'signals' | 'timers' | 'tell' | 'lines'> = linePorts(clock)): HostLock {
     let ids = 0;
     return new HostLock(PATH, TTL_MS, {
       files,
       clock,
-      sleep,
+      sleep: clock.sleep,
+      ...waits,
       pid: ME,
       zone: JERUSALEM,
       alive: (running) => running === ME || running === OTHER,
@@ -2912,61 +2923,56 @@ describe('HostLock: steps of one process share their ticket reads (T7997)', () =
         return `${prefix}${ids}`;
       },
       admission: fixedAdmission(PIPELINE),
-      ...(ticketReads === undefined ? {} : { ticketReads }),
     });
   }
 
   for (const [label, shares, expected] of [
-    ['once for all five while the read is young', true, 1],
-    ['five times with no shared reads', false, 5],
+    ['once for all five when they share a line', true, 1],
+    ['once for each with a line of its own', false, 5],
   ] as const) {
-    it(`reads the ticket ahead of five waiting steps ${label}`, async () => {
+    it(`reads the ticket ahead of five waiting steps ${label}, at none of their later looks`, async () => {
       const files = new ReadCountingFiles({ [bravo]: bravoText });
       const clock = new FakeClock('2030-01-08T10:00:00Z');
-      const reads = shares ? new TicketReads(files, clock) : undefined;
-      for (const prefix of ['a', 'b', 'c', 'd', 'e']) {
-        const taking = await stepOver(files, clock, prefix, reads).acquire(prefix, 'heavy: test', 0, 30_000, () => undefined, { request: ALPHA });
-        assert.equal(taking.kind, 'busy');
-      }
-      assert.equal(files.readsOf(bravo), expected);
+      const waits = { ...linePorts(clock), ...(shares ? { lines: new HostLines(() => {}) } : {}) };
+      const takings = await Promise.all(
+        ['a', 'b', 'c', 'd', 'e'].map((prefix) => stepOver(files, clock, prefix, waits).acquire(prefix, 'heavy: test', 5_000, 30_000, () => undefined, { request: ALPHA })),
+      );
+      assert.deepEqual([takings.map(({ kind }) => kind), files.readsOf(bravo)], [['busy', 'busy', 'busy', 'busy', 'busy'], expected]);
     });
   }
 
   it('takes no turn on an old read: a step ahead raised since it holds this one back under the admit file', async () => {
-    const [path, low] = ticket(waiterOf('2030-01-08T10:00:00.000Z', { request: { ...REQUEST, priority: 5, needMb: 0, heavy: true, exclusive: false } }));
-    const raised = storedText(waiterOf('2030-01-08T10:00:00.000Z', { request: { ...REQUEST, priority: 0, needMb: 0, heavy: true, exclusive: false } }));
-    const files = new MemoryFiles({ [path]: low });
+    const requestAt = (priority: number): TicketRequest => ({ ...REQUEST, priority, needMb: 0, heavy: true, exclusive: false });
+    const [path, low] = ticket(waiterOf('2030-01-08T10:00:00.000Z', { request: requestAt(5) }));
+    const raised = storedText(waiterOf('2030-01-08T10:00:00.000Z', { request: requestAt(0) }));
+    const files = new Interleaved({ [path]: low }, 'createExclusive', (created) => normalisePath(created) === `${PATH}.admit`, (store) => store.write(path, raised));
     const clock = new FakeClock('2030-01-08T10:00:00Z');
-    const reads = new TicketReads(files, clock);
-    await reads.read(dirname(path), basename(path), SHARED_READ_MS);
-    await files.write(path, raised);
-    const taking = await stepOver(files, clock, 'a', reads).acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: ALPHA });
+    const taking = await stepOver(files, clock, 'a').acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: ALPHA });
     assert.equal(taking.kind === 'busy' && taking.holder.kind === 'queued' ? taking.holder.first.id : taking.kind, 'bravo');
+    assert.equal(files.get(path), raised, 'it was raised once the step had its turn by the old read');
   });
 
-  it('keeps a ticket whose wait was written longer since the shared read, and removes one that ran out by a read of now', async () => {
-    for (const [now, stays] of [[bravoText, true], [storedText(waiterOf('2030-01-08T09:59:00.000Z', { expiresAt: '2030-01-08T09:59:30.000Z' })), false]] as const) {
-      const files = new MemoryFiles({ [bravo]: storedText(waiterOf('2030-01-08T09:59:00.000Z', { expiresAt: '2030-01-08T09:59:30.000Z' })) });
+  it('keeps a ticket whose wait was written longer since it was read, and removes one that ran out by a read of now', async () => {
+    const over = storedText(waiterOf('2030-01-08T09:59:00.000Z', { expiresAt: '2030-01-08T09:59:30.000Z' }));
+    for (const [now, stays] of [[bravoText, true], [over, false]] as const) {
+      const files = new Interleaved({ [bravo]: over }, 'read', (path) => normalisePath(path) === normalisePath(bravo), (store) => store.write(bravo, now));
       const clock = new FakeClock('2030-01-08T10:00:00Z');
-      const reads = new TicketReads(files, clock);
-      await reads.read(dirname(bravo), basename(bravo), SHARED_READ_MS);
-      await files.write(bravo, now);
-      await stepOver(files, clock, 'a', reads).acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: ALPHA });
+      await stepOver(files, clock, 'a').acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: ALPHA });
       assert.equal(files.get(bravo) !== undefined, stays);
     }
   });
 
-  it('stops a withdrawn step at its next look, though its ticket was read young', async () => {
+  it('stops a withdrawn step at its next look, though no other ticket changed', async () => {
     const files = new MemoryFiles({ [bravo]: bravoText });
     const clock = new FakeClock('2030-01-08T10:00:00Z');
-    const sleep: Sleep = async (ms) => {
+    const pass: Sleep = async (ms) => {
       for (const name of (await files.list(QUEUE)).filter((entry) => entry.endsWith('-a1.json'))) {
         await files.remove(`${QUEUE}/${name}`);
       }
       await clock.sleep(ms);
     };
-    const taking = await stepOver(files, clock, 'a', new TicketReads(files, clock), sleep).acquire('alpha', 'heavy: test', 5 * 60_000, 2_000, () => undefined, { request: ALPHA });
-    assert.deepEqual([taking.kind, clock.now()], ['withdrawn', Date.parse('2030-01-08T10:00:02Z')]);
+    const taking = await stepOver(files, clock, 'a', linePorts(clock, pass)).acquire('alpha', 'heavy: test', 5 * 60_000, 30_000, () => undefined, { request: ALPHA });
+    assert.deepEqual([taking.kind, passedOn(clock)], ['withdrawn', FIRST_IN_LINE_POLL_MS]);
   });
 });
 
@@ -2982,7 +2988,7 @@ describe('HostLock: a waiting step reads its request again (T4082)', () => {
       const requests = new ScriptedRequests((request) => ({ ...answer, kind: request.kind }));
       const { clock, lock } = world(Object.fromEntries([bravoAt(1)]), undefined, undefined, PIPELINE, undefined, requests);
       const taking = await lock.acquire('alpha', 'heavy: test', 5 * 60_000, 30_000, () => undefined, { request: ALPHA });
-      assert.deepEqual([taking.kind, new Date(clock.now()).toISOString(), requests.reads], ['taken', '2030-01-08T10:01:00.000Z', 1]);
+      assert.deepEqual([taking.kind, passedOn(clock), requests.reads], ['taken', 60_000 + LOOK_GAP_MS, 1], 'its new place is judged at the look after the one that read it');
     });
   }
 
@@ -3045,7 +3051,6 @@ describe('HostLock through the queue cutoff (T2896)', () => {
     const told: string[] = [];
     const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, (holder) => told.push(holderText(holder, JERUSALEM)), CUTOFF);
     assert.deepEqual([taking.kind, clock.now(), told], ['taken', MIDNIGHT, [HELD]]);
-    assert.equal(clock.sleeps.at(-1), 30_000, 'the last sleep ends at midnight, never past it');
   });
 
   it('writes its ticket again once in the hold, saying the cutoff and a wait ending its maxWait after midnight', async () => {
@@ -3071,7 +3076,7 @@ describe('HostLock through the queue cutoff (T2896)', () => {
       done = await lockOver(store, time, 77).withdraw('alpha', () => true);
     });
     const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined, CUTOFF);
-    assert.deepEqual([taking, done.map((withdrawal) => withdrawal.kind), await lineOf(files), clock.sleeps], [{ kind: 'withdrawn' }, ['withdrawn'], [], [30_000]]);
+    assert.deepEqual([taking, done.map((withdrawal) => withdrawal.kind), await lineOf(files), clock.sleeps], [{ kind: 'withdrawn' }, ['withdrawn'], [], [FIRST_IN_LINE_POLL_MS]]);
     assert.equal(files.get(PATH), undefined);
   });
 

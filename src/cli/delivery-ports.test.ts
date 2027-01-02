@@ -1,28 +1,29 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { basename, join } from 'node:path';
 import { FREEZES_LOCK_TTL_MS } from '../delivery/freeze-store.ts';
+import { HostLines } from '../delivery/host-line.ts';
 import type { HostLockInfo, StepAsk, Taking } from '../delivery/host-lock.ts';
 import { TimeZone } from '../core/zone.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
+import { FakeFolderSignals } from '../testing/fake-folder-signals.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { TabHolds, tabHoldsDir } from '../sessions/tab-holds.ts';
 import type { QueueConfig } from '../config/types.ts';
-import { TicketReads } from '../delivery/ticket-reads.ts';
 import { testConfig } from '../testing/config.ts';
+import { RunningTimers } from '../testing/fake-timers.ts';
 import { fixedAdmission } from '../testing/fixed-admission.ts';
 import { MAX_WINDOW_MS } from '../delivery/cpu-ceiling.ts';
 import { admissionRulesOf, freezesLockOf, hostLockOf, teamAdmissionOf } from './delivery-ports.ts';
-import type { CliRuntime } from './runtime.ts';
 
 const PATH = '/kit/host.lock';
 const QUEUE = { lockTtlMinutes: 150, memoryFloorMb: 4096, heavyReserveMb: 4096, admission: 'pipeline', agingMinutes: 15, memoryPassMinutes: 15, perSessionRunning: 1, maxHeavyParallel: 2, maxSmallParallel: 4, heavyIdleCpuPct: 25, allCoreKinds: ['test'] } as const;
 const ROOM = { open: { headroom: { commitMaxPct: 92 } }, host: { cpuMaxPct: 95 } };
 const FOCUS = { defaultClass: 'Improvements' };
 const PID = 4242;
+const OTHER_PID = 9001;
 
 /** The host lock at {@link PATH} over `runtime`, its line ordered by `queue`'s admission keys. */
 function lockOf(runtime: Parameters<typeof hostLockOf>[0], queue: Pick<QueueConfig, keyof typeof QUEUE>) {
@@ -44,12 +45,15 @@ function runtimeOf(
   processes: FakeSessionProcesses = new FakeSessionProcesses(),
   clock: FakeClock = new FakeClock('2030-01-08T10:00:00Z'),
   cpu: FakeHostCpu = new FakeHostCpu(),
-): Pick<CliRuntime, 'files' | 'clock' | 'sleep' | 'pid' | 'sessionProcesses' | 'newId' | 'memory' | 'cpu'> {
+): Parameters<typeof hostLockOf>[0] {
   let ids = 0;
   return {
     files: new MemoryFiles({}, clock),
     clock,
     sleep: clock.sleep,
+    folderSignals: new FakeFolderSignals(() => false),
+    timers: new RunningTimers(clock),
+    out: { stdout: () => undefined, stderr: () => undefined },
     pid: PID,
     sessionProcesses: processes,
     newId: () => {
@@ -119,25 +123,45 @@ describe('hostLockOf (T2210)', () => {
   });
 });
 
-describe('hostLockOf (T7997)', () => {
-  it("reads the tickets in line through the runtime's shared reads, when it has them", async () => {
-    const running = new FakeSessionProcesses().add({ pid: PID, parentPid: 1, name: 'node', commandLine: 'node cli.ts queue' });
-    const runtime = runtimeOf(new FakeHostMemory(16_000), running);
-    const asked: string[] = [];
-    const reads = new TicketReads(
-      {
-        read: async (path) => {
-          asked.push(basename(path));
-          return runtime.files.read(path);
-        },
-      },
-      runtime.clock,
-    );
-    const ahead = `${String(runtime.clock.now() - 1_000).padStart(15, '0')}-bravo.json`;
-    await runtime.files.write(join(`${PATH}.queue`, ahead), 'no ticket');
-    await lockOf({ ...runtime, ticketReads: reads }, QUEUE).acquire('alpha', 'heavy: build', 0, 30_000, () => undefined);
-    assert.ok(asked.includes(ahead));
-  });
+/** Files that count how often the one named `name` was read. */
+class CountedReads extends MemoryFiles {
+  reads = 0;
+  private readonly name: string;
+
+  constructor(name: string, clock: FakeClock) {
+    super({}, clock);
+    this.name = name;
+  }
+
+  override async read(path: string): Promise<string | undefined> {
+    this.reads += path.endsWith(this.name) ? 1 : 0;
+    return super.read(path);
+  }
+}
+
+describe('hostLockOf (T7997, T8438)', () => {
+  for (const [label, shares, expected] of [
+    ["once for two locks that wait in the runtime's shared lines", true, 1],
+    ['once for each lock when the runtime has no shared lines', false, 2],
+  ] as const) {
+    it(`reads the ticket ahead ${label}`, async () => {
+      const clock = new FakeClock('2030-01-08T10:00:00Z');
+      const running = new FakeSessionProcesses();
+      for (const pid of [PID, OTHER_PID]) {
+        running.add({ pid, parentPid: 1, name: 'node', commandLine: 'node cli.ts queue' });
+      }
+      const ahead = `${String(clock.now() - 1_000).padStart(15, '0')}-bravo.json`;
+      const files = new CountedReads(ahead, clock);
+      await files.write(
+        `${PATH}.queue/${ahead}`,
+        JSON.stringify({ id: 'bravo', pid: OTHER_PID, session: 'bravo', purpose: 'heavy: lint', arrivedAt: '2030-01-08T09:59:59.000Z', expiresAt: '2030-01-08T11:00:00.000Z' }),
+      );
+      const runtime = { ...runtimeOf(new FakeHostMemory(16_000), running, clock), files, ...(shares ? { lines: new HostLines(() => {}) } : {}) };
+      clock.advance(10_000);
+      const takings = await Promise.all(['alpha', 'delta'].map((session) => lockOf(runtime, QUEUE).acquire(session, 'heavy: build', 5_000, 30_000, () => undefined)));
+      assert.deepEqual([takings.map(({ kind }) => kind), files.reads], [['busy', 'busy'], expected]);
+    });
+  }
 });
 
 describe('hostLockOf (T2700)', () => {
@@ -150,6 +174,7 @@ describe('hostLockOf (T2700)', () => {
       const runtime = runtimeOf(new FakeHostMemory(16_000), running(), clock, new FakeHostCpu(10));
       const lock = lockOf(runtime, { ...QUEUE, heavyIdleCpuPct });
       const first = heldLock(await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined));
+      lock.began(first.id);
       // The CPU ceiling lets in one heavy step a reading: the next comes once a later one shows the first.
       clock.advance(MAX_WINDOW_MS);
       const second = await lock.acquire('beta', 'heavy: build', 0, 30_000, () => undefined);

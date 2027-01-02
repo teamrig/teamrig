@@ -9,7 +9,7 @@ import { DETACHED_COMMANDS, isDetachedCommand, parseRunRecord, RUN_RECORD_SUFFIX
 import { claimParked, hasParked, park, parkedDirOf, parkedPathOf, parseParked, type HoldStep, type ParkedStep, type RunPending } from '../../delivery/parked.ts';
 import type { RunInProcess } from '../../delivery/host-lock.ts';
 import { readRunEnd } from '../../delivery/run-ends.ts';
-import { TicketReads } from '../../delivery/ticket-reads.ts';
+import { HostLines } from '../../delivery/host-line.ts';
 import { parseArgs, UsageError, type ParsedArgs } from '../args.ts';
 import { childEnvOf } from '../host.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode, type Output } from '../runtime.ts';
@@ -679,7 +679,7 @@ export async function dispatch(runtime: CliRuntime, dir: string, runners: Detach
   const told = new Set<string>();
   const sampled = sample === undefined ? undefined : pacedSampler(runtime, sample);
   const adoptedFrom = new Set<number>();
-  const stepsRuntime: CliRuntime = { ...runtime, ticketReads: new TicketReads(runtime.files, runtime.clock) };
+  const stepsRuntime: CliRuntime = { ...runtime, lines: new HostLines((text) => runtime.out.stdout(text)) };
   const start = (step: ParkedStep, taking: Taking): void => {
     runningIds.add(step.id);
     const done: Promise<void> = runParked(stepsRuntime, step, runners, taking).finally(() => {

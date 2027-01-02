@@ -1,9 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import type { Sleep } from '../core/lock.ts';
 import { TimeZone } from '../core/zone.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { FakeCpuCounters } from '../testing/fake-cpu-counters.ts';
 import { FakeHostMemory, noLoadingTabs } from '../testing/fake-host-memory.ts';
+import { gateReadings, linePorts } from '../testing/line-ports.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { refusalOf, takeWhenClear, type ClearancePhase, type ClearanceRequest, type Readiness } from './clearance.ts';
 import { lineRequests } from '../testing/line-tickets.ts';
@@ -48,18 +50,21 @@ interface World {
  * ordered by those rules; with `busyPct`, the step passes the CPU ceiling of a host that busy (the config defaults).
  */
 function world(initial: Readonly<Record<string, string>> = {}, maxWaitMs: number = 60 * 60_000, memory?: FakeHostMemory, admission?: AdmissionRules, busyPct?: number): World {
-  const files = new MemoryFiles(initial);
   const clock = new FakeClock('2030-01-08T10:00:00Z');
+  const files = new MemoryFiles(initial, clock);
   const [asked, tickets]: [unknown[], string[]] = [[], []];
   const cpu = new FakeCpuCounters(clock, busyPct);
+  const sleep: Sleep = async (ms) => {
+    asked.push(...(await lineRequests(files, LOCK_PATH)));
+    tickets.push(...(await files.list(`${LOCK_PATH}.queue`)));
+    await clock.sleep(ms);
+  };
   const lock = new HostLock(LOCK_PATH, 150 * 60_000, {
     files,
     clock,
-    sleep: async (ms) => {
-      asked.push(...(await lineRequests(files, LOCK_PATH)));
-      tickets.push(...(await files.list(`${LOCK_PATH}.queue`)));
-      await clock.sleep(ms);
-    },
+    sleep,
+    ...linePorts(clock, sleep),
+    ...(memory === undefined && busyPct === undefined ? {} : { readings: gateReadings(clock, { memory, cpu }) }),
     pid: ME,
     alive: (pid) => pid === ME || pid === OTHER,
     newId: () => 'mine',
