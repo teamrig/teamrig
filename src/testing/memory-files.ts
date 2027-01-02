@@ -88,6 +88,15 @@ export class MemoryFiles implements Files {
     this.put(normalisePath(path), text);
   }
 
+  /** Nothing holds a file here, so there is one attempt and `may` is asked once. */
+  async writeWhile(path: string, text: string, may: () => boolean): Promise<boolean> {
+    if (!may()) {
+      return false;
+    }
+    await this.write(path, text);
+    return true;
+  }
+
   async createExclusive(path: string, text: string): Promise<boolean> {
     const key = normalisePath(path);
     if (this.contents.has(key)) {
@@ -131,6 +140,10 @@ export class MemoryFiles implements Files {
     this.changedAt.delete(key);
     this.raw.delete(key);
     return this.contents.delete(key);
+  }
+
+  async removeWhile(path: string, may: () => boolean): Promise<boolean> {
+    return may() && (await this.remove(path));
   }
 
   /** Removes a made folder nothing is below; a folder with files below it is not empty, so it stays. */

@@ -1,7 +1,8 @@
 import type { Files } from '../core/files.ts';
 import { normalisePath } from './memory-files.ts';
 
-export type FileOperation = keyof Files;
+/** The operations a fault can be set on; `writeWhile` and `removeWhile` go by the faults of `write` and `remove`. */
+export type FileOperation = Exclude<keyof Files, 'writeWhile' | 'removeWhile'>;
 
 /** A Node system error as `fs` throws it: a message and a `code` such as EACCES. */
 export function systemError(code: string, message: string = `${code}: simulated`): Error {
@@ -66,6 +67,12 @@ export class FaultyFiles implements Files {
     return this.inner.write(path, text);
   }
 
+  /** A disk that refuses a write refuses this one too, so a fault set on `write` holds for both. */
+  async writeWhile(path: string, text: string, may: () => boolean): Promise<boolean> {
+    await this.check('write', path);
+    return this.inner.writeWhile(path, text, may);
+  }
+
   async createExclusive(path: string, text: string): Promise<boolean> {
     await this.check('createExclusive', path);
     return this.inner.createExclusive(path, text);
@@ -84,6 +91,12 @@ export class FaultyFiles implements Files {
   async remove(path: string): Promise<boolean> {
     await this.check('remove', path);
     return this.inner.remove(path);
+  }
+
+  /** As `writeWhile`: a fault set on `remove` holds for both. */
+  async removeWhile(path: string, may: () => boolean): Promise<boolean> {
+    await this.check('remove', path);
+    return this.inner.removeWhile(path, may);
   }
 
   async removeFolder(path: string): Promise<boolean> {

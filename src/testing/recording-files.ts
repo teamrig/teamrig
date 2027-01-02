@@ -40,6 +40,10 @@ export class RecordingFiles implements Files {
     return this.inner.write(path, text);
   }
 
+  writeWhile(path: string, text: string, may: () => boolean): Promise<boolean> {
+    return this.inner.writeWhile(path, text, this.notedIfAllowed(path, may));
+  }
+
   createExclusive(path: string, text: string): Promise<boolean> {
     this.note(path);
     return this.inner.createExclusive(path, text);
@@ -57,6 +61,10 @@ export class RecordingFiles implements Files {
   remove(path: string): Promise<boolean> {
     this.note(path);
     return this.inner.remove(path);
+  }
+
+  removeWhile(path: string, may: () => boolean): Promise<boolean> {
+    return this.inner.removeWhile(path, this.notedIfAllowed(path, may));
   }
 
   removeFolder(path: string): Promise<boolean> {
@@ -88,6 +96,17 @@ export class RecordingFiles implements Files {
 
   isPlainFile(path: string): Promise<boolean> {
     return this.inner.isPlainFile(path);
+  }
+
+  /** `may`, noting the path at each yes: a change that was told no changes nothing, so it is not noted. */
+  private notedIfAllowed(path: string, may: () => boolean): () => boolean {
+    return () => {
+      const allowed = may();
+      if (allowed) {
+        this.note(path);
+      }
+      return allowed;
+    };
   }
 
   private note(path: string): void {

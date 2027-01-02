@@ -65,7 +65,13 @@ describe('ScopeInputs', () => {
     assert.ok((await tracker.realPath('/other/sub/a.txt')) !== undefined);
     assert.equal(await tracker.isPlainFile('/other/sub/a.txt'), true);
     assert.equal(await tracker.move('/other/sub/b.txt', '/other/sub/c.txt'), true);
-    assert.equal(await tracker.remove('/other/sub/c.txt'), true);
+    assert.equal(await tracker.writeWhile('/other/sub/c.txt', 'late', () => false), false);
+    assert.equal(await base.read('/other/sub/c.txt'), 'x');
+    assert.equal(await tracker.writeWhile('/other/sub/c.txt', 'y', () => true), true);
+    assert.equal(await base.read('/other/sub/c.txt'), 'y');
+    assert.equal(await tracker.removeWhile('/other/sub/c.txt', () => false), false);
+    assert.equal(await tracker.removeWhile('/other/sub/c.txt', () => true), true);
+    assert.equal(await tracker.remove('/other/sub/c.txt'), false);
     assert.equal(await tracker.remove('/other/sub/a.txt'), true);
     assert.equal(await tracker.removeFolder('/other/sub'), true);
     assert.equal(await inputs.moved(), false);

@@ -60,6 +60,10 @@ export class WatchedFiles implements Files {
     return this.inner.write(this.note(path, 'written'), text);
   }
 
+  writeWhile(path: string, text: string, may: () => boolean): Promise<boolean> {
+    return this.inner.writeWhile(this.note(path, 'written'), text, may);
+  }
+
   createExclusive(path: string, text: string): Promise<boolean> {
     return this.inner.createExclusive(this.note(path, 'written'), text);
   }
@@ -74,6 +78,10 @@ export class WatchedFiles implements Files {
 
   remove(path: string): Promise<boolean> {
     return this.inner.remove(this.note(path, 'written'));
+  }
+
+  removeWhile(path: string, may: () => boolean): Promise<boolean> {
+    return this.inner.removeWhile(this.note(path, 'written'), may);
   }
 
   removeFolder(path: string): Promise<boolean> {
