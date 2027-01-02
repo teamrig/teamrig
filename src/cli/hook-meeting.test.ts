@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { MEETING_LAPSE_MS, parseMeeting } from '../meeting/state.ts';
 import { APP, CLAUDE_SESSION, CliHarness, decisionOf, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
+import { OvertakenFiles } from '../testing/overtaken-files.ts';
 
 const LEAD_TAB = '0123abcd-0000-4000-8000-0000000000b1';
 const MEETING_FILE = join(TEAM_HOME, 'state', 'meeting.json');
@@ -70,6 +71,22 @@ describe('the cold-send hook during the daily meeting', () => {
       await kit.files.read(BREAKTHROUGH_FILE),
       `${JSON.stringify({ startedAt, atMs: kit.clock.now(), from: 'bravo' })}\n`,
     );
+  });
+
+  it('keeps the break-through a later send recorded when a served run goes on after its client left (T8481)', async () => {
+    const kit = await teamInMeeting();
+    let waits = true;
+    let later: string | undefined;
+    const files = new OvertakenFiles(kit.files, MEETING_FILE, async () => {
+      waits = false;
+      await kit.run(['hook', 'cold-send'], { stdin: send('lead', 'CRITICAL: the site is still down'), env: { TEAMRIG_SESSION: 'bravo' } });
+      later = await kit.files.read(BREAKTHROUGH_FILE);
+    });
+    const stdin = send('lead', 'CRITICAL: the site is down');
+    await kit.run(['hook', 'cold-send'], { stdin, env: { TEAMRIG_SESSION: 'alpha' }, files, mayActOnce: () => false, mayWriteState: () => waits });
+    assert.equal(files.overtaken, true, 'the run read the meeting');
+    assert.match(later ?? '', /"from":"bravo"/);
+    assert.equal(await kit.files.read(BREAKTHROUGH_FILE), later);
   });
 
   it("records no break-through for a held message, the lead's own CRITICAL send, another receiver or no open meeting (T2524)", async () => {

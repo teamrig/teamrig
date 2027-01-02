@@ -193,6 +193,29 @@ const BUDGET_WRITES = [USAGE_FILE, ...['period.json', 'sessions.week.json', 'tas
 const CPU_SAMPLES = join(KIT, 'host.lock.cpu-samples');
 const RESTORE_ENTRY = join(restoreSessionsDir(KIT), `${CLAUDE_SESSION}.json`);
 
+const ANSWERS_LOG = 'each line is appended under the log\'s lock, where its archive runs too; no cap counts an allow written twice, as a served run logs no role\'s allow';
+const WEEK_SUMMARY = 'made whole from the usage files and only shown or used as a first check; the next reading of the budget writes it again';
+const SECRET_RECORD = 'only appended to, under the incidents\' lock: the later run reads the log there and names the task it finds, so a leak gets one task, and a second incident line names the same call';
+
+/**
+ * Why a run may still write a path after its client left and ran the hook itself (T8481, C4), for each path of
+ * {@link SERVED_CASES} it does write then. Any other path is asked for by `CliRuntime.mayWriteState` and left alone.
+ */
+const WRITTEN_LATE: ReadonlyMap<string, string> = new Map([
+  [state('prompt-answers.jsonl'), ANSWERS_LOG],
+  [state('prompt-answers.lock'), ANSWERS_LOG],
+  [USAGE_FILE, 'replaced only at the revision the run read, and its totals and read positions change together, so the next run counts again what an older file lacks'],
+  [state('usage', 'period.json'), 'moved on from what each reading sees: a reset an older file lacks is seen again at the next one, and a percent logged twice is read once'],
+  [state('usage', 'sessions.week.json'), WEEK_SUMMARY],
+  [state('usage', 'tasks.week.json'), WEEK_SUMMARY],
+  [state('usage', 'team.week.json'), WEEK_SUMMARY],
+  [state('usage', 'work.cache.json'), 'holds the stamps of the files it was read from, taken before the read, so an older one is not used'],
+  [state('usage', 'meter-log.jsonl'), 'only appended to, and its reader skips a percent it has in that week'],
+  [state('usage', 'bursts.jsonl'), 'only appended to, and a second end of the same burst changes nothing'],
+  [CPU_SAMPLES, 'a sample lost from it misleads one reading at most'],
+  ...SECRET_WRITES.map((path): [string, string] => [path, SECRET_RECORD]),
+]);
+
 /** Each hook of {@link SERVED_HOOKS} with calls that reach its writes, and the whole list of the paths it may write. */
 const SERVED_CASES: Readonly<Record<string, readonly ServedCase[]>> = {
   guards: [{ what: 'a push to main', line: ['guards', ...SHELL_SET, 'route-allow', 'sandbox-writer'], given: asAlpha(bash('git push origin main')), prints: DENY, writes: [] }],
@@ -260,7 +283,22 @@ describe('what a hook run in the service may write (T7732)', () => {
     assert.deepEqual(Object.keys(SERVED_CASES).sort(), [...SERVED_HOOKS].sort());
   });
 
+  it('gives a reason to write late only for a path a served hook writes (T8481)', () => {
+    const written = new Set(Object.values(SERVED_CASES).flatMap((cases) => cases.flatMap(({ writes }) => writes)));
+    assert.deepEqual([...WRITTEN_LATE.keys()].filter((path) => !written.has(path)), []);
+  });
+
   for (const [hook, cases] of Object.entries(SERVED_CASES)) {
+    it(`leaves every path of ${hook} with no written reason alone once its client left (T8481)`, async () => {
+      for (const { what, line = [hook], given, writes } of cases) {
+        const { kit, options } = await given();
+        const files = new RecordingFiles(kit.files);
+        const result = await kit.run(['hook', ...line], { ...options, files, mayActOnce: () => false, mayWriteState: () => false });
+        assert.equal(result.code, EXIT.ok, what);
+        assert.deepEqual(files.written(), writes.filter((path) => WRITTEN_LATE.has(path)).map(normalisePath).sort(), what);
+      }
+    });
+
     it(`holds ${hook} to its list`, async () => {
       for (const { what, line = [hook], given, prints, writes } of cases) {
         const { kit, options } = await given();
