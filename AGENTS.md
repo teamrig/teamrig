@@ -56,5 +56,5 @@ CLIs that read only it (`npm run docs:agents`): edit this file, never that one.
 | [`dev-add-config-key`](.claude/skills/dev-add-config-key/SKILL.md) | a new key in the team config |
 | [`dev-update-docs`](.claude/skills/dev-update-docs/SKILL.md) | the docs a change must update, and the checks that hold them to the code |
 | [`dev-ship-change`](.claude/skills/dev-ship-change/SKILL.md) | from the last commit to the merge: checks, push, pull request |
-| [`dev-ship-release`](.claude/skills/dev-ship-release/SKILL.md) | merging the release pull request: the lead's approval of its head, then `ship.ts merge --release` |
+| [`dev-ship-release`](.claude/skills/dev-ship-release/SKILL.md) | how the release pull request merges: the release App on green checks, or `ship.ts merge --release` on the lead's approval when it did not |
 | [`dev-github-intake`](.claude/skills/dev-github-intake/SKILL.md) | a maintainer taking in issues and pull requests: the plugin's intake skill plus this repository's labels, guarded paths and landing |
