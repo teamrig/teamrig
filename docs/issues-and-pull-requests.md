@@ -42,10 +42,18 @@ Open the **Bug report** form. It asks for:
 - **TL;DR**: what the fault is, in one or two short sentences of plain words. Every form opens with one.
 - **What happened**: the command you ran and its real output, cut to the lines that matter.
 - **What was expected.**
-- **Steps**: from a plain Claude Code with only teamrig installed, so a maintainer can see it too.
-- **Version** (`teamrig --version`) and **OS**.
+- **Steps**: from a plain AI CLI with only teamrig installed, so a maintainer can see it too; or why there are none.
+- **How often**: every time, sometimes or once.
+- **Version** (`teamrig --version`, and how it was installed) and **OS**.
+- **Environment**, if it matters: the AI CLI and its version, the terminal, the tracker, a config key or flag in play.
+- **Evidence**: only the part that shows the fault: teamrig's log lines by run id or time window, the failing lines
+  with the context before them, memory or CPU readings over time for a resource fault, a screenshot or short
+  recording for the pane. Say what you cut.
+- **What was tried**: workarounds, and what each changed.
 
-Take every token, key, home-folder path, host name and e-mail address out of what you paste: an issue is public.
+Take every token, key, cookie and auth header, home-folder path, host and user name and e-mail address out of what you
+paste, and crop or blur a screenshot: an issue is public. The [write-issue skill](../plugins/teamrig/skills/write-issue/SKILL.md#a-bug-report)
+gives an agent the same format for a bug in any product.
 
 ## Ask for a feature
 

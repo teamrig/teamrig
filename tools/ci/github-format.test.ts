@@ -116,6 +116,22 @@ describe('.github issue forms, labels and pull request template', () => {
     assert.deepEqual(labels.find((label) => label.name === DESIGN_LABEL_SPEC.name), DESIGN_LABEL_SPEC);
   });
 
+  it("asks for the write-issue skill's bug report sections, in order, the maintainer's regressions only in the skill (T7749)", () => {
+    const skill = readFileSync(new URL('../../plugins/teamrig/skills/write-issue/SKILL.md', import.meta.url), 'utf8');
+    const section = /^### A bug report\n([\s\S]*?)^## /m.exec(skill)?.[1] ?? '';
+    const asked = [...section.matchAll(/^- \*\*([^*]+)\*\*:/gm)].map((match) => match[1]);
+    const bug = ISSUE_FORMS['bug'];
+    assert.ok(bug !== undefined, 'ISSUE_FORMS has no bug form');
+    assert.deepEqual(asked, [...bug.sections.map(({ name }) => name), 'Regressions considered']);
+  });
+
+  it('asks a bug for its evidence scrubbed: tokens, cookies, paths, names and a cropped screenshot (T7749)', () => {
+    const yaml = read('ISSUE_TEMPLATE/bug.yml').replace(/\s+/g, ' ');
+    for (const word of ['tokens', 'cookies and auth headers', 'home-folder paths', 'host and user names', 'crop or blur a screenshot']) {
+      assert.ok(yaml.includes(word), word);
+    }
+  });
+
   it('gives the pull request template its sections, in order', () => {
     assert.deepEqual(sectionsOf(read('pull_request_template.md')), PULL_SECTIONS);
   });

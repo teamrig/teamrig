@@ -75,6 +75,32 @@ These headings, in this order. Leave one out only when it has nothing to say, ne
   if any.
 - **Starting points**: the files, functions and docs to read first, by path and name; line numbers drift.
 
+### A bug report
+
+A bug, in any product, opens with the evidence a maintainer needs to see it without a round trip, in place of
+Scope through Deliverables:
+
+- **TL;DR**: as above.
+- **What happened**: the exact output, error or refusal line, not a retelling.
+- **What was expected**: and why.
+- **Steps**: from a fresh start, so a maintainer can see it too; or why there are none (seen once, under load).
+- **How often**: every time, sometimes (how often, under what), or once.
+- **Version**: of the product, and how it was installed.
+- **OS**: and its version.
+- **Environment**: the rest that changes the path: the tool or AI CLI and its version, terminal, browser or device,
+  tracker, the config or flag in play.
+- **Evidence**: what fits the software, cut to the part that shows the bug, by time window, by request, job or run
+  id, or by the failing lines with the context that shows the cause; say what was cut and where the whole sits. For
+  example: a web app, the HAR entries of the failing requests only, the console errors, and the server lines for the
+  same request ids; a CLI, the command, its exit code and its own log lines by run id; a memory or CPU bug, readings
+  over time with the process list, not one number; a screen, a screenshot or short recording.
+- **What was tried**: workarounds and what each changed.
+- **Regressions considered**: as above, once the cause is known.
+
+Scrub every piece before it leaves the machine: tokens, keys, cookies and auth headers, home folder paths, e-mail
+addresses, host and user names; crop or blur a screenshot and check it by eye. A security hole goes only to the
+private route (section 2).
+
 ## 4. A goal is a parent with sub-issues
 
 Work that splits into parts different people can take is a parent issue, the goal (its Why, the parts, their order,
