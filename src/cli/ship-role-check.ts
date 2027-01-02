@@ -221,6 +221,12 @@ function shipToolArgsOf(kit: Kit, config: KitConfig, words: readonly string[], c
   return at < 0 ? undefined : words.slice(at + 1);
 }
 
+/** Whether a step's ship tool run merges (`--merge`, or the `merge` form); undefined for a step that runs no ship tool. */
+export function shipToolMerges(kit: Kit, config: KitConfig, words: readonly string[], cwd: string): boolean | undefined {
+  const args = shipToolArgsOf(kit, config, words, cwd);
+  return args === undefined ? undefined : args[0] === 'merge' || args.includes('--merge');
+}
+
 /**
  * Why a step that runs a configured ship tool may not run under `kind` (T3414); undefined when the kind fits it, or
  * the step runs no ship tool. A run that merges (`--merge`, or the `merge` form) moves main, so it takes the host's
@@ -228,11 +234,10 @@ function shipToolArgsOf(kit: Kit, config: KitConfig, words: readonly string[], c
  * run beside the others while another ship holds the slot.
  */
 export function shipKindRefusal(kit: Kit, config: KitConfig, words: readonly string[], cwd: string, kind: StepKind): string | undefined {
-  const args = shipToolArgsOf(kit, config, words, cwd);
-  if (args === undefined) {
+  const merges = shipToolMerges(kit, config, words, cwd);
+  if (merges === undefined) {
     return undefined;
   }
-  const merges = args[0] === 'merge' || args.includes('--merge');
   if (merges && !takesShipSlot(kind)) {
     return `a ship tool run that merges moves main, so it holds the ship slot: queue it with --kind ship or --kind merge, not --kind ${kind}`;
   }

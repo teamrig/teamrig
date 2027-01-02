@@ -2408,6 +2408,62 @@ describe('teamrig queue runs a ship tool only under a kind that fits it (T3414)'
   });
 });
 
+describe('teamrig queue refuses a merge its tab may not run before it waits (T8093)', () => {
+  const TAB = { CLAUDE_CODE_SESSION_ID: '9f8e7d6c-1111-2222-3333-444455556666' };
+  const WORKTREE = '/repo/app/.claude/worktrees/t1-cli';
+  const MERGE = ['queue', '--session', 'alpha', '--what', 'merge T1', '--kind', 'merge', '--', 'node', SHIP_TOOL, 'merge', WORKTREE];
+  const UNBOUND =
+    "REFUSED this Claude Code tab is not bound to alpha alone: a merge runs from the merging session's own tab, whose every inbox mark names that session (a tab that read another session's inbox merges nothing)";
+
+  /** A shipping team whose tab's inbox marks name `read`, in order. */
+  async function tabThatRead(...read: readonly string[]): Promise<{ kit: CliHarness; steps: FakeSteps }> {
+    const made = harness(SHIPPING);
+    for (const session of read) {
+      const mark = { v: 1, area: session, line: 0, at: '2030-01-08T09:00:00.000Z', claudeSession: TAB.CLAUDE_CODE_SESSION_ID, lastLineHash: null };
+      await made.kit.files.append(join(TEAM_HOME, 'state', 'inbox-marks.jsonl'), `${JSON.stringify(mark)}\n`);
+    }
+    return made;
+  }
+
+  for (const [name, read] of [
+    ['read no inbox', []],
+    ["read another session's inbox before its own", ['bravo', 'alpha']],
+  ] as const) {
+    it(`refuses at once, running nothing and starting no detached run, a merge from a tab that ${name}`, async () => {
+      const { kit, steps } = await tabThatRead(...read);
+      const processes = new FakeProcesses();
+      const refused = { code: EXIT.refused, stdout: [UNBOUND], stderr: [] };
+      assert.deepEqual(await kit.run(MERGE, { steps, mergeGit: shipGit(), env: TAB }), refused);
+      assert.deepEqual(await kit.run([...MERGE.slice(0, 7), '--detach', ...MERGE.slice(7)], { steps, mergeGit: shipGit(), processes, env: TAB }), refused);
+      assert.deepEqual([steps.ran, processes.hidden, ledgerOf(kit)], [[], [], []]);
+    });
+  }
+
+  it('runs a merge from the tab bound to its session', async () => {
+    const { kit, steps } = await tabThatRead('alpha');
+    const result = await kit.run(MERGE, { steps, mergeGit: shipGit(), env: TAB });
+    assert.deepEqual([result.code, steps.ran.length], [EXIT.ok, 1]);
+  });
+
+  it('checks the session the merge itself reads, $TEAMRIG_SESSION, before the one the step names', async () => {
+    const { kit, steps } = await tabThatRead('alpha');
+    const result = await kit.run(MERGE, { steps, mergeGit: shipGit(), env: { ...TAB, TEAMRIG_SESSION: 'bravo' } });
+    assert.deepEqual([result.code, result.stdout, steps.ran], [EXIT.refused, [UNBOUND.replace('bound to alpha', 'bound to bravo')], []]);
+  });
+
+  for (const [name, argv, env] of [
+    ['a merge where the host tells no tab', MERGE, {}],
+    ['a ship that merges nothing', SHIP_STEP, TAB],
+    ['a parked merge, checked when it was queued', ['queue', '--detached-run', DETACHED_ID, ...MERGE.slice(1)], TAB],
+  ] as const) {
+    it(`leaves ${name} to run`, async () => {
+      const { kit, steps } = await tabThatRead();
+      const result = await kit.run(argv, { steps, mergeGit: shipGit(), env });
+      assert.deepEqual([result.code, steps.ran.length], [EXIT.ok, 1], result.stdout.join('\n'));
+    });
+  }
+});
+
 describe("teamrig queue refuses a waiting ship only when the code its tool runs changed, not when main moved on (T3419)", () => {
   /**
    * The ship tool's checkout pinned at main `base`, moved while the step waits to `b1`, a later main, with main gone on
