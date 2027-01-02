@@ -1,7 +1,8 @@
 import { toolUseOf, type ToolUse } from '../../budget/line.ts';
 import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
-import { leadNudgeLine, leadWorkOf, taskOwnersOf } from '../../hooks/lead-boundary.ts';
+import { leadLineAt, leadNudgeLine, leadWorkOf, taskOwnersOf } from '../../hooks/lead-boundary.ts';
+import { LeadTurnStore } from '../../hooks/lead-turn.ts';
 import { chainOf, nudgeLine, turnTasksOf, turnToolsOf } from '../../hooks/loop-nudge.ts';
 import { TRANSCRIPT_TAIL_BYTES } from '../../names/title.ts';
 import type { HookEvent, HookReply, ToolCallShape } from '../../ports/host/index.ts';
@@ -59,13 +60,48 @@ async function leadBoundaryLine(runtime: CliRuntime, kit: Kit, config: KitConfig
 }
 
 /**
+ * The lead-boundary line on a host whose hooks name no transcript to count the turn from: ranked by the record
+ * teamrig keeps of the turn itself, which the prompt hook starts (hook-lead-turn.ts, T8318). No chain nudge there,
+ * as its line is a price read from the transcript.
+ */
+async function recordedBoundaryLines(event: HookEvent, runtime: CliRuntime): Promise<readonly string[]> {
+  const current = currentToolOf(event);
+  // Before the team is read, so a call that cannot be counted opens nothing.
+  if (event.session === undefined || current === undefined || toolCallIfShaped(runtime) === undefined) {
+    return [];
+  }
+  const found = await sessionTeam(event.cwd, runtime);
+  const kit = found.kind === 'team' ? await openKit(runtime, found.team) : undefined;
+  if (kit === undefined || kit.load.status !== 'loaded' || !kit.load.config.leadBoundary.enabled) {
+    return [];
+  }
+  const { config } = kit.load;
+  const tab = await tabSessionOf(runtime, kit, config, event);
+  if (tab?.id !== config.roles.lead) {
+    return [];
+  }
+  const paths = await turnLeadPathsOf(runtime, kit, config, await loadTree(runtime), [current]);
+  const work = leadWorkOf(current, paths);
+  const place = work === undefined ? undefined : await new LeadTurnStore(runtime.files, kit.paths.leadTurn).add(event.session, work, current.id);
+  if (place === undefined) {
+    return [];
+  }
+  const owners = work === 'research' ? await promptTaskOwners(runtime, kit, config, place.tasks).catch((): readonly string[] => []) : [];
+  const line = leadLineAt(current, paths, place.rank, config.leadBoundary.searchNudgeAt, owners);
+  return line === undefined ? [] : [line];
+}
+
+/**
  * The lines for this call: the chain nudge and, on the lead's tab, the lead-boundary nudge; none for a
- * helper's call, outside a loaded team or with both off.
+ * helper's call, outside a loaded team or with both off. Without a transcript only the lead-boundary nudge is left.
  */
 async function loopNudgeLines(event: HookEvent, runtime: CliRuntime): Promise<readonly string[]> {
-  const transcript = event.transcript;
-  if (transcript === undefined || event.helper?.id !== undefined) {
+  if (event.helper?.id !== undefined) {
     return [];
+  }
+  const transcript = event.transcript;
+  if (transcript === undefined) {
+    return recordedBoundaryLines(event, runtime);
   }
   const found = await sessionTeam(event.cwd, runtime);
   const kit = found.kind === 'team' ? await openKit(runtime, found.team) : undefined;

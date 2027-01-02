@@ -73,6 +73,7 @@ import { helperGateReply, promptBudgetLine, repeatBudgetLines, stopBudgetLines }
 import { ensureWatch } from './issue-watch.ts';
 import { turnEndIdlePass } from './hook-turn-end-pass.ts';
 import { leaderDigestText } from './hook-leader-digest.ts';
+import { startLeadTurn } from './hook-lead-turn.ts';
 import { limitGuardAnswer } from './hook-guard-load.ts';
 import { closedSendHold } from './hook-closed-send.ts';
 import { coldSendHold } from './hook-cold-send.ts';
@@ -224,7 +225,8 @@ async function cancelledRestartLine(
  * start of a reopened tab whose start hook did not run (`missedStartText`), notes a Claude Code rename of the session, titles a
  * bound tab that has no title after its session (so a /clear keeps it bound), says once how to bind a tab that is
  * not bound, moves the session's record to this conversation when it names another (hook-session-record.ts
- * recordPromptSession), shows the session's new inbox lines, to a leader the register changes in its tree since its last prompt
+ * recordPromptSession), starts the lead's turn record on a host that names no transcript (hook-lead-turn.ts), shows the
+ * session's new inbox lines, to a leader the register changes in its tree since its last prompt
  * (hook-leader-digest.ts) and, once per level while it is past its daily budget and the
  * team is ahead of its pace line, tells the model to finish the step in hand; or one line when its team pointer
  * is broken.
@@ -269,6 +271,8 @@ export async function inboxReminder(args: ParsedArgs, runtime: CliRuntime): Prom
   const hint = await bindHintOnce(runtime, kit, binding, hostSession);
   // Found like a rename: `$TEAMRIG_SESSION` first, so a session is shown its lines before its first `inbox read`.
   const session = await teamSessionOf(runtime, kit, own.roster, hostSession);
+  // A record that cannot be written leaves the lead boundary silent for the turn, never the prompt unanswered.
+  await startLeadTurn(runtime, kit, config, session, event).catch(() => undefined);
   // As the start would have, before anything else reads the session's state; never fails the prompt.
   const missedStart = session === undefined ? undefined : await missedStartText(runtime, kit, found.team, own.roster, session, event).catch(() => undefined);
   const id = rosterIdOf(own.roster, session);

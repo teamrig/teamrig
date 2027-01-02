@@ -1,9 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import type { HostSource } from '../composition/host-ports.ts';
+import { loadShippedHosts, type HostSource } from '../composition/host-ports.ts';
 import type { Files } from '../core/files.ts';
 import type { JsonRecord } from '../core/guards.ts';
+import { hostDeps } from '../testing/adapter-deps.ts';
 import { APP, CLAUDE_SESSION, CliHarness, EVENTS_PATH, TEAM, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { NO_PATHS_HOST, UNKNOWN_PLACES_HOST } from '../testing/host.ts';
@@ -140,5 +141,99 @@ describe('the lead boundary hooks', () => {
     assert.match((await afterTool(kit, notes, web)).stdout.join(''), /Send the question to ui\/lead as/, 'a middle lead sends it to its own child team');
     const rules: FixtureTool = { id: 'last', name: 'Edit', path: join(teamHomeOf('web'), 'rules.md') };
     assert.deepEqual((await afterTool(await withTurn(kit, rules), rules, AS_LEAD)).stdout, [], "a sub-team's rules are the parent lead's own");
+  });
+});
+
+describe('the lead boundary on a host whose hooks name no transcript (T8318)', () => {
+  const RECORD = join(TEAM_HOME, 'state', 'lead-turn.jsonl');
+  const FILE = join(APP, 'src', 'a.ts');
+  const EDITED = /teamrig: the lead edited a\.ts itself\. The lead hands such work/;
+
+  /** OpenCode's own ports, so its real hook input is what the hooks read. */
+  async function openCode(): Promise<HostSource> {
+    const shipped = (await loadShippedHosts(hostDeps().run))['opencode'];
+    assert.ok(shipped !== undefined, 'teamrig ships OpenCode');
+    return shipped.ports;
+  }
+
+  function hook(kit: CliHarness, name: string, event: string, input: JsonRecord, env: Readonly<Record<string, string>>, host: HostSource, files?: Files): Promise<CliResult> {
+    const stdin = JSON.stringify({ sessionID: 'ses_lead', __teamrig_cwd: APP, ...input });
+    return kit.run(['hook', name, '--host-event', event], { stdin, env, host, ...(files === undefined ? {} : { files }) });
+  }
+
+  async function prompt(kit: CliHarness, host: HostSource, text = 'go', env: Readonly<Record<string, string>> = AS_LEAD, over: JsonRecord = {}): Promise<void> {
+    assert.equal((await hook(kit, 'inbox-reminder', 'prompt', { prompt: { text }, ...over }, env, host)).code, 0);
+  }
+
+  async function after(kit: CliHarness, host: HostSource, call: JsonRecord, env: Readonly<Record<string, string>> = AS_LEAD, files?: Files): Promise<string> {
+    return (await hook(kit, 'loop-nudge', 'tool-end', call, env, host, files)).stdout.join('');
+  }
+
+  it('hands the lead one line at the first edit of each turn', async () => {
+    const [kit, host] = [new CliHarness(TEAM), await openCode()];
+    await prompt(kit, host);
+    assert.match(await after(kit, host, { tool: 'edit', id: 'c1', input: { filePath: FILE } }), EDITED);
+    assert.doesNotMatch(await after(kit, host, { tool: 'edit', id: 'c2', input: { filePath: FILE } }), EDITED, 'once a turn');
+    await prompt(kit, host);
+    assert.match(await after(kit, host, { tool: 'edit', id: 'c3', input: { filePath: FILE } }), EDITED, 'a new prompt starts a new turn');
+  });
+
+  it('hands the line at the searchNudgeAt-th code search, an edit in between not counted', async () => {
+    const kit = new CliHarness({ ...TEAM, leadBoundary: { searchNudgeAt: 2 } });
+    const host = await openCode();
+    const grep = (id: string): JsonRecord => ({ tool: 'grep', id, input: { pattern: 'x', path: join(APP, 'src') } });
+    await prompt(kit, host);
+    assert.doesNotMatch(await after(kit, host, grep('c1')), /code searches/);
+    await after(kit, host, { tool: 'edit', id: 'c2', input: { filePath: FILE } });
+    assert.match(await after(kit, host, grep('c3')), /the lead made 2 code searches itself this turn/);
+  });
+
+  it('names the owner of the task the prompt asks about, and keeps the line generic when the register cannot be read', async () => {
+    const [kit, host] = [new CliHarness(TEAM), await openCode()];
+    await kit.run(['add', '--title', 'Vendor terms', '--description', 'what and why', '--priority', 'p2', '--owner', 'alpha', '--session', 'lead']);
+    const lookup = { tool: 'webfetch', id: 'c1', input: { url: 'https://vendor.example/terms' } };
+    await prompt(kit, host, 'The owner asks about T1: what do the vendor terms allow?');
+    assert.match(await after(kit, host, lookup), /research itself \(vendor\.example\)\. Send the question to alpha as/);
+    await prompt(kit, host, 'The owner asks about T1 again');
+    const unreadable = new FaultyFiles(kit.files).fail('read', EVENTS_PATH, systemError('EACCES', 'EACCES: permission denied'));
+    assert.match(await after(kit, host, lookup, AS_LEAD, unreadable), /research itself \(vendor\.example\)\. Send the question to the session that owns it/);
+  });
+
+  it('keeps no record and says nothing for another session, a helper or with leadBoundary off', async () => {
+    const host = await openCode();
+    const edit = { tool: 'edit', id: 'c1', input: { filePath: FILE } };
+    const other = new CliHarness(TEAM);
+    await prompt(other, host, 'go', { TEAMRIG_SESSION: 'alpha' });
+    assert.doesNotMatch(await after(other, host, edit, { TEAMRIG_SESSION: 'alpha' }), EDITED);
+    assert.equal(await other.files.read(RECORD), undefined);
+    const off = new CliHarness({ ...TEAM, leadBoundary: { enabled: false } });
+    await prompt(off, host);
+    assert.doesNotMatch(await after(off, host, edit), EDITED);
+    assert.equal(await off.files.read(RECORD), undefined);
+    const helped = new CliHarness(TEAM);
+    await prompt(helped, host);
+    const started = await helped.files.read(RECORD);
+    assert.ok(started !== undefined, "the lead's own prompt starts the record");
+    await prompt(helped, host, 'T9', AS_LEAD, { __teamrig_parent: 'ses_lead' });
+    assert.doesNotMatch(await after(helped, host, { ...edit, __teamrig_parent: 'ses_lead' }), EDITED);
+    assert.equal(await helped.files.read(RECORD), started, 'a helper neither restarts the record nor adds to it');
+  });
+
+  it('answers the prompt when the record cannot be written', async () => {
+    const [kit, host] = [new CliHarness(TEAM), await openCode()];
+    const full = new FaultyFiles(kit.files).fail('write', RECORD, systemError('ENOSPC', 'ENOSPC: no space left on device'));
+    assert.equal((await hook(kit, 'inbox-reminder', 'prompt', { prompt: { text: 'go' } }, AS_LEAD, host, full)).code, 0);
+    assert.doesNotMatch(await after(kit, host, { tool: 'edit', id: 'c1', input: { filePath: FILE } }), EDITED);
+  });
+
+  it("writes none of the prompt's words, paths or addresses in the record", async () => {
+    const [kit, host] = [new CliHarness(TEAM), await openCode()];
+    await prompt(kit, host, 'look at T1 for the vendor');
+    await after(kit, host, { tool: 'webfetch', id: 'c1', input: { url: 'https://vendor.example/terms' } });
+    await after(kit, host, { tool: 'edit', id: 'c2', input: { filePath: FILE } });
+    const record = (await kit.files.read(RECORD)) ?? '';
+    assert.match(record, /"T1"/);
+    assert.match(record, /"c2"/);
+    assert.doesNotMatch(record, /vendor|a\.ts/);
   });
 });
