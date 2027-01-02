@@ -1651,12 +1651,14 @@ describe('teamrig open on a full host (T8427)', () => {
   it("refuses an agent's open, naming the reading and the key, and keeps no room for it", async () => {
     const kit = new CliHarness(TEAM);
     const processes = terminal();
-    const refused = await kit.run(['open', 'alpha'], { probe: FOLDERS, processes, platform: 'win32', env: AGENT_ENV, cpu: new FakeCpuCounters(kit.clock, 100) });
+    const memory = new FakeHostMemory();
+    const refused = await kit.run(['open', 'alpha'], { probe: FOLDERS, processes, platform: 'win32', env: AGENT_ENV, memory, cpu: new FakeCpuCounters(kit.clock, 100) });
     assert.deepEqual([refused.code, refused.stdout], [
       EXIT.refused,
       [`REFUSED no room on the host to open app-alpha (session alpha): ${FULL}. Try again once it has room: teamrig pipeline shows what runs`],
     ]);
     assert.deepEqual([processes.started, await kit.files.list(TAB_HOLDS), kit.files.get(ADMIT_FILE)], [[], [], undefined]);
+    assert.equal(memory.processLists, 0, 'the full host lists no process for an answer that is already no');
   });
 
   it("opens a person's tab with a warning, and the lead's for an agent", async () => {

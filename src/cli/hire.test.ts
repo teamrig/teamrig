@@ -125,11 +125,12 @@ describe('hire', () => {
 
   it('hires a session home while the CPU is full, listing no start of its own (T8427)', async () => {
     const kit = new CliHarness(LEAD_TEAM);
-    const hired = await kit.run(['hire', 'helper', ...JOB, '--yes', '--session', 'lead'], { cpu: new FakeCpuCounters(kit.clock, 100) });
+    const memory = new FakeHostMemory();
+    const hired = await kit.run(['hire', 'helper', ...JOB, '--yes', '--session', 'lead'], { memory, cpu: new FakeCpuCounters(kit.clock, 100) });
     assert.equal(hired.code, EXIT.ok, hired.stdout.join('\n'));
     assert.match(hired.stdout[0] ?? '', /, home until the host has room; /);
     assert.match(hired.stdout[1] ?? '', /^NOTE no room on the host to open helper: host CPU 100% busy; nothing new starts over 95% \(host\.cpuMaxPct\)\. /);
-    assert.equal(kit.files.get(join(KIT, 'host.lock.cpu-starts')), undefined);
+    assert.deepEqual([kit.files.get(join(KIT, 'host.lock.cpu-starts')), memory.processLists], [undefined, 0]);
   });
 
   it('hires a third session beside two earlier hires: no cap bounds hiring', async () => {

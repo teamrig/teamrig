@@ -10,7 +10,6 @@ import { parkRulesOf } from '../register/park.ts';
 import { isActive } from '../register/stats.ts';
 import { TaskTree, type TasksElsewhere } from '../register/tree.ts';
 import { waitingOnYouText } from '../register/views.ts';
-import { noRoomText } from '../sessions/headroom.ts';
 import { awayVerdict, reopenVerdict, type AwayVerdict, type ReopenInput, type ReopenVerdict } from '../sessions/idle.ts';
 import { closedOf, SessionLog, type SessionLogRecord } from '../sessions/log.ts';
 import { urgentLinesText } from '../wake/asks.ts';
@@ -18,7 +17,7 @@ import { byUrgency, clearedWaitWakes, COLD_WAKE_W, effectivePriority, HELD_PRIOR
 import { restExemptionOf, type RestExemption } from '../wake/exempt.ts';
 import { budgetFactsOf } from './commands/hook-budget.ts';
 import { dayStartFor } from './day-schedule.ts';
-import { headroomNow } from './headroom.ts';
+import { noRoomNow } from './headroom.ts';
 import { closableText, idleFactsOf, idleVerdictOf, type Closable, type IdleFacts, type IdleVerdict } from './idle-check.ts';
 import type { Kit } from './kit.ts';
 import { RefusedError, type CliRuntime } from './runtime.ts';
@@ -331,8 +330,7 @@ export async function reopenHoldOf(runtime: CliRuntime, kit: Pick<Kit, 'paths'>,
   if (install.kind === 'unsettled') {
     return settleWaitText(install.why);
   }
-  const room = await headroomNow(runtime, kit.paths, config, roster.ids);
-  return room.short.length === 0 ? undefined : noRoomText(`reopen ${roster.nameOf(id) ?? id}`, room);
+  return noRoomNow(runtime, kit.paths, config, roster.ids, `reopen ${roster.nameOf(id) ?? id}`);
 }
 
 function idsText(tasks: readonly Task[]): string {
