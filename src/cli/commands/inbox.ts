@@ -1,5 +1,5 @@
 import { LeadTree } from '../../config/lead-tree.ts';
-import type { Roster } from '../../config/roster.ts';
+import { isServedBy, type Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { formatAddress, type SessionAddress } from '../../core/address.ts';
 import { errorMessage } from '../../core/guards.ts';
@@ -395,16 +395,15 @@ async function wakeSenderOf(own: SenderTeam, recipients: readonly Recipient[], r
 
 /**
  * A recipient as the wake gate reads it: whether it leads its team, and whether the sender's team config names it in
- * `roles` (deliveryOwner, securityReviewer hold `<team>/<id>` when the holder sits on a team above).
+ * `roles` as a holder that serves it (`isServedBy`; `<team>/<id>` when the holder sits on a team above).
  */
 function wakeTargetOf(own: SenderTeam, recipient: Recipient): WakeTarget {
-  const { deliveryOwner, securityReviewer } = own.config.roles;
   const named = recipient.crossing ? formatAddress({ team: recipient.team, id: recipient.id }) : recipient.id;
   return {
     label: recipient.label,
     team: recipient.team,
     teamLead: recipient.config.roles.lead === recipient.id,
-    servesSender: [deliveryOwner, securityReviewer].includes(named),
+    servesSender: isServedBy(own.config.roles, named),
   };
 }
 
