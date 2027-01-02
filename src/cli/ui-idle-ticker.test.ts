@@ -50,8 +50,10 @@ describe('the idle passes the UI runs (T5634)', () => {
   it('runs each minute the pass of a team with a session in a host with no wake check, as its tab would', async () => {
     const kit = await teamWithClosedBravo('dry-run');
     await hostAlpha(kit);
+    const startedAt = kit.clock.now();
     assert.deepEqual((await runUiIdlePasses(runtimeOf(kit))).teams, ['app']);
-    kit.clock.advance(IDLE_PASS_EVERY_MS - 1);
+    // The minute counts from the pass's start, and the pass itself takes the time of a CPU reading.
+    kit.clock.advance(startedAt + IDLE_PASS_EVERY_MS - 1 - kit.clock.now());
     assert.deepEqual((await runUiIdlePasses(runtimeOf(kit))).teams, [], 'the pass runs at most once a minute');
     kit.clock.advance(1);
     assert.deepEqual((await runUiIdlePasses(runtimeOf(kit))).teams, ['app']);
