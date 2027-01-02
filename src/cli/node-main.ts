@@ -39,7 +39,7 @@ import { LOOKUP_TIMEOUT_MS, nodeSessionProcesses } from '../open/session-process
 import { nodeStepHandoff } from '../open/step-handoff.ts';
 import { nodeTerminalModes } from '../open/terminal-reset.ts';
 import { httpPackageRegistry } from '../package-guard/registry.ts';
-import { GIT_CLI, GIT_COMMIT_LOG } from '../push-guard/git.ts';
+import { GIT_CLI, GIT_COMMIT_LOG, GIT_HELPER_CHAIN } from '../push-guard/git.ts';
 import { GIT_CHANGES } from '../changes/git.ts';
 import { gitSecrets } from '../secret-guard/secrets-git.ts';
 import type { GitHooks } from '../git-hooks/hooks-place.ts';
@@ -180,6 +180,7 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     gitSettings: effectiveGitSettings,
     pointerGit: GIT_POINTER,
     commitLog: GIT_COMMIT_LOG,
+    helperChain: GIT_HELPER_CHAIN,
     secretsGit: gitSecrets(env),
     gitHooks: lazyGitHooks(async () => (await import('../git-hooks/hooks-place.ts')).gitHooksOf(runGit)),
     out: entry.out,

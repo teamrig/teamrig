@@ -8,6 +8,7 @@ import type { CommitGate, PushToProtected, SkipHooks } from '../config/types.ts'
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import type { CommitRange, CommitStat } from '../push-guard/commit-size.ts';
 import { GIT_CLI } from '../push-guard/git.ts';
+import type { HelperEntry } from '../push-guard/helper-chain.ts';
 import type { ConfigValue } from '../push-guard/invocations.ts';
 import type { GitRead } from '../core/git-run.ts';
 import { leasedReason, type RepoState } from '../push-guard/push.ts';
@@ -18,6 +19,10 @@ import {
   allowedPushNote,
   clearedPushNote,
   commitsOf,
+  credentialExposureReason,
+  helperChainDoubt,
+  helperChainReason,
+  UNKNOWN_FOLDER_DOUBT,
   protectedBranchesOf,
   pushGuardReply,
   pushToProtectedOf,
@@ -48,6 +53,7 @@ function env(branch = 'feature') {
     pushToProtected: 'ask',
     commits: DEFAULT_COMMITS,
     commitLog: { between: () => ({ kind: 'listed', commits: [] }) },
+    helpers: { entries: mock.fn((_dir: string): GitRead<readonly HelperEntry[]> => ({ ok: true, value: [] })) },
     skipHooks: 'deny',
     clearance: async () => assert.fail('read the clearance outside pushToProtected: lead'),
   } satisfies PushGuardEnv;
@@ -152,7 +158,8 @@ describe('pushGuardOutput', () => {
     for (const command of ['git -C "$REPO" push', 'cd "$REPO" && git push', "bash -c 'git push origin feature", 'git push $ARGS']) {
       const output = await pushGuardOutput(payload(command), env());
       assert.equal(decisionOf(output), 'deny', command);
-      assert.match(output, /The guard cannot tell whether this command pushes to a protected branch \(main\): .+\. Write the push out plainly, a branch named and no command built at run time\. teamrig guards never ask a person/, command);
+      // A push from a folder only known when it runs also earns the doubt about that folder's credential helpers (T5110).
+      assert.match(output, /The guard cannot tell whether this command pushes to a protected branch \(main\): .+\. Write the push out plainly, a branch named and no command built at run time\. (teamrig push guard: a git command here reaches a remote from a folder only known when the line runs, .+ )?teamrig guards never ask a person/, command);
       assert.doesNotMatch(output, /pushToProtected/, command);
     }
   });
@@ -434,6 +441,149 @@ describe('pushGuardOutput: skipped hooks', () => {
     assert.equal(skipHooksHold('deny', [written, doubt]), 'deny');
     assert.equal(skipHooksHold('ask', [written]), 'ask');
     assert.equal(skipHooksHold('deny', [doubt]), 'ask');
+  });
+});
+
+describe('pushGuardOutput: credential exposures (T5110)', () => {
+  it('refuses a line that changes how git connects or whom it hands credentials, under every switch, naming each setting', async () => {
+    const lax: PushGuardEnv = { ...env(), protectedBranches: [], skipHooks: 'allow', pushToProtected: 'allow' };
+    const { decision, reason } = hookOutput(await pushGuardOutput(payload('git -c http.sslVerify=false push origin feature && GIT_TRACE_CURL=1 git fetch'), lax));
+    assert.equal(decision, 'deny');
+    assert.equal(reason, credentialExposureReason([
+      { dir: resolve('/work/app'), subcommand: 'push', by: '-c http.sslVerify=false' },
+      { dir: resolve('/work/app'), subcommand: 'fetch', by: 'GIT_TRACE_CURL=1' },
+    ]));
+    assert.equal(
+      reason,
+      'teamrig push guard: this changes how git connects to a remote or which helpers get its credentials: git push (-c http.sslVerify=false), ' +
+        "git fetch (GIT_TRACE_CURL=1). TLS checks, proxies, trusted certificates, wire tracing and credential helpers stay as the user's own git " +
+        'config sets them; run the command without that setting. If a remote truly needs a change there, the human makes it outside the session.',
+    );
+    assert.equal(hookOutput(await pushGuardOutput(payload('git config --global credential.helper store', { tool_name: 'PowerShell' }), env())).decision, 'deny');
+  });
+
+  it('refuses one before a hook skip, and leaves a setting on a command that reaches no remote', async () => {
+    const { reason } = hookOutput(await pushGuardOutput(payload('GIT_SSL_NO_VERIFY=1 git push --no-verify origin feature'), env()));
+    assert.match(reason, /^teamrig push guard: this changes how git connects/);
+    assert.equal(await pushGuardOutput(payload('git -c http.sslVerify=false log && git push origin feature'), env()), '');
+  });
+});
+
+describe('pushGuardOutput: credential helpers after teamrig\'s (T5110)', () => {
+  const URL = 'https://example.test/team';
+  const WIRED: readonly HelperEntry[] = [
+    { key: `credential.${URL}.helper`, value: '' },
+    { key: `credential.${URL}.helper`, value: "!'/opt/node' '/opt/teamrig/main.js' git-credential" },
+  ];
+  const listing = (entries: GitRead<readonly HelperEntry[]>) => {
+    const entriesOf = mock.fn((_dir: string): GitRead<readonly HelperEntry[]> => entries);
+    return { env: { ...env(), helpers: { entries: entriesOf } } satisfies PushGuardEnv, entriesOf };
+  };
+
+  it('refuses a command that reaches a remote from a repository listing a helper after teamrig\'s, saying how to clear it', async () => {
+    const { env: guarded } = listing({ ok: true, value: [...WIRED, { key: 'credential.helper', value: 'store' }] });
+    const dir = resolve('/work/app');
+    const { decision, reason } = hookOutput(await pushGuardOutput(payload('git fetch origin'), guarded));
+    assert.equal(decision, 'deny');
+    assert.equal(reason, helperChainReason(dir, [{ url: URL, by: 'credential.helper store' }]));
+    assert.equal(
+      reason,
+      `teamrig push guard: git in ${dir} lists a credential helper beside teamrig's own for the same remote: credential.helper store. ` +
+        "git would hand that helper the key teamrig's helper gives. Remove that helper from the config that sets it, or start over " +
+        `with \`git -C ${dir} config --local --remove-section credential.${URL}\` and wire teamrig's helper again with \`teamrig worktree add\`.`,
+    );
+  });
+
+  it('holds a command back when git does not list the helpers, and reads each folder once', async () => {
+    const { env: unread, entriesOf } = listing({ ok: false, reason: 'stopped by SIGTERM' });
+    const { decision, reason } = hookOutput(await pushGuardOutput(payload('git fetch && git pull'), unread));
+    assert.equal(decision, 'deny');
+    assert.ok(reason.startsWith(helperChainDoubt(resolve('/work/app'), 'stopped by SIGTERM')), reason);
+    assert.ok(reason.endsWith(` ${ASK_REFUSED_NOTE}`), reason);
+    assert.equal(entriesOf.mock.callCount(), 1);
+  });
+
+  it('keeps the refusal a push to a protected branch earns anyway, in place of the doubt about unread helpers', async () => {
+    const { env: unread, entriesOf } = listing({ ok: false, reason: 'not a git repository' });
+    // The folder a clone on the same line makes does not exist when the hook reads it.
+    const line = 'git clone https://example.test/team/a.git x && git -C x push -f origin HEAD:main';
+    const { decision, reason } = hookOutput(await pushGuardOutput(payload(line), unread));
+    assert.deepEqual(entriesOf.mock.calls.map((call) => call.arguments[0]), [resolve('/work/app/x')]);
+    assert.equal(decision, 'deny');
+    assert.equal(reason, hookOutput(await pushGuardOutput(payload(line), env())).reason);
+    assert.ok(!reason.startsWith(helperChainDoubt(resolve('/work/app/x'), 'not a git repository')), reason);
+    assert.ok(!reason.endsWith(ASK_REFUSED_NOTE), reason);
+  });
+
+  it('keeps an uncleared push refusal under pushToProtected lead, and the doubt over a cleared push note', async () => {
+    const NONE: Extract<PushClearance, { readonly kind: 'none' }> = { kind: 'none', approver: 'boss', why: 'no approval' };
+    const under = (clearance: PushClearance): PushGuardEnv => ({ ...listing({ ok: false, reason: 'stopped by SIGTERM' }).env, pushToProtected: 'lead', clearance: async () => clearance });
+    const uncleared = hookOutput(await pushGuardOutput(payload('git push origin main'), under(NONE)));
+    assert.deepEqual([uncleared.decision, uncleared.reason], ['deny', unclearedPushReason(NONE, ['main'], 'lead')]);
+    const cleared = hookOutput(await pushGuardOutput(payload('git push origin main'), under({ kind: 'lead', lead: 'boss' })));
+    assert.equal(cleared.decision, 'deny');
+    assert.ok(cleared.reason.startsWith(helperChainDoubt(resolve('/work/app'), 'stopped by SIGTERM')), cleared.reason);
+  });
+
+  it('refuses for a later helper before reading the clearance', async () => {
+    const clearance = mock.fn(async (): Promise<PushClearance> => ({ kind: 'lead', lead: 'boss' }));
+    const guarded: PushGuardEnv = { ...listing({ ok: true, value: [...WIRED, { key: 'credential.helper', value: 'store' }] }).env, pushToProtected: 'lead', clearance };
+    const { decision, reason } = hookOutput(await pushGuardOutput(payload('git push origin main'), guarded));
+    assert.deepEqual([decision, reason], ['deny', helperChainReason(resolve('/work/app'), [{ url: URL, by: 'credential.helper store' }])]);
+    assert.equal(clearance.mock.callCount(), 0);
+  });
+
+  it('reads no helpers for a command that reaches no remote, or a clone', async () => {
+    const { env: unread, entriesOf } = listing({ ok: false, reason: 'not asked' });
+    for (const command of ['git status', 'git commit -m x', 'git clone https://example.test/team/a.git', 'git -C "$DIR" status']) {
+      assert.equal(await pushGuardOutput(payload(command), unread), '', command);
+    }
+    assert.equal(entriesOf.mock.callCount(), 0);
+  });
+
+  it('holds back a remote command from a folder only known when the line runs, whose config it cannot read', async () => {
+    const { env: wired, entriesOf } = listing({ ok: true, value: WIRED });
+    const { decision, reason } = hookOutput(await pushGuardOutput(payload('git -C "$(cat dir.txt)" fetch origin'), wired));
+    assert.equal(decision, 'deny');
+    assert.ok(reason.startsWith(UNKNOWN_FOLDER_DOUBT), reason);
+    assert.ok(reason.endsWith(` ${ASK_REFUSED_NOTE}`), reason);
+    assert.equal(entriesOf.mock.callCount(), 0);
+  });
+
+  it('asks about a push and the doubt about its helpers as one question, the push first', async () => {
+    const { env: unread } = listing({ ok: false, reason: 'stopped by SIGTERM' });
+    const line = 'git push origin main';
+    const alone = hookOutput(await pushGuardOutput(payload(line), env()));
+    assert.ok(alone.reason.endsWith(` ${ASK_REFUSED_NOTE}`), alone.reason);
+    const pushReason = alone.reason.slice(0, -` ${ASK_REFUSED_NOTE}`.length);
+    const joined = hookOutput(await pushGuardOutput(payload(line), unread));
+    const doubt = helperChainDoubt(resolve('/work/app'), 'stopped by SIGTERM');
+    assert.deepEqual([joined.decision, joined.reason], ['deny', `${pushReason} ${doubt} ${ASK_REFUSED_NOTE}`]);
+    const dynamic = hookOutput(await pushGuardOutput(payload('git -C "$REPO" push'), env()));
+    assert.match(dynamic.reason, /^The guard cannot tell whether this command pushes to a protected branch \(main\): the folder it runs in is only known when it runs\./);
+    assert.ok(dynamic.reason.endsWith(` ${UNKNOWN_FOLDER_DOUBT} ${ASK_REFUSED_NOTE}`), dynamic.reason);
+  });
+
+  it("keeps what the push's question hinges on when the doubt about its helpers joins it (T7454)", async () => {
+    const { env: unread } = listing({ ok: false, reason: 'stopped by SIGTERM' });
+    const reply = await pushGuardReply(hookEventOf(payload('git push origin main'), 'linux'), unread);
+    assert.ok(reply?.verdict?.kind === 'deny');
+    assert.deepEqual(reply.verdict.reached, ['origin/main']);
+  });
+
+  it('reads the folder a literal variable names, and refuses for a later helper there over a doubt about another folder', async () => {
+    const { env: guarded, entriesOf } = listing({ ok: true, value: [...WIRED, { key: 'credential.helper', value: 'store' }] });
+    const dir = resolve('/work/app/repo');
+    const literal = hookOutput(await pushGuardOutput(payload('d=repo; git -C "$d" fetch origin'), guarded));
+    assert.deepEqual([literal.decision, literal.reason], ['deny', helperChainReason(dir, [{ url: URL, by: 'credential.helper store' }])]);
+    assert.deepEqual(entriesOf.mock.calls.map((call) => call.arguments[0]), [dir]);
+    const both = hookOutput(await pushGuardOutput(payload('git -C "$X" fetch && git -C repo fetch'), guarded));
+    assert.deepEqual([both.decision, both.reason], ['deny', helperChainReason(dir, [{ url: URL, by: 'credential.helper store' }])]);
+  });
+
+  it('lets a command through from a repository listing only teamrig\'s wiring', async () => {
+    const { env: wired } = listing({ ok: true, value: WIRED });
+    assert.equal(await pushGuardOutput(payload('git fetch origin'), wired), '');
   });
 });
 

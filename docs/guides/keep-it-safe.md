@@ -12,6 +12,7 @@ your main branch on your git host too.
 
 - [Safe pushes](#safe-pushes)
 - [Skipped hooks](#skipped-hooks)
+- [How git connects](#how-git-connects)
 - [Unvetted packages](#unvetted-packages)
 - [Secrets kept out of the conversation](#secrets-kept-out-of-the-conversation)
 - [Secrets kept out of commits](#secrets-kept-out-of-commits)
@@ -169,6 +170,21 @@ A word only known when the line runs that may do the same, such as `$FLAGS` wher
 `-m $msg` the shell may split, is refused as a question; `-m "$msg"` in bash, or a path or branch after `--`, passes.
 `commitGuard.skipHooks` (`deny` by default, `ask` or `allow`) sets what such a line gets; a missing or broken config
 keeps `deny`. A rule in a team's instructions can be missed; the guard holds it on every line.
+
+## How git connects
+
+A git command that reaches a remote hands it the credentials git's helpers give. The push guard's hook keeps where
+that connection goes, and which helpers get the credentials, as your own git config sets them: it refuses a line that
+turns TLS checks off, sets a proxy, trusted certificates or a credential helper of its own, turns on wire tracing, or
+points git at a config file of its choosing (an include, or a `HOME` or `GIT_CONFIG_GLOBAL` of its own) for a git
+command that reaches a remote, whether given for the run (`git -c`, a `GIT_SSL_*`, proxy or trace variable) or
+written with `git config`. No config key turns it off: a remote that needs a proxy or a certificate gets it in your
+own git config, set by you outside the session.
+
+git hands a key to every credential helper its config lists for that remote, so before a git command that reaches a
+remote the hook also reads the helpers git would run in that folder, replaying the list as git builds it, and refuses
+the line when any helper but `teamrig git-credential` is left on it for the same remote, before or after it, naming it
+and how to remove it. When git cannot list them, or the folder is only known when the line runs, it asks.
 
 ## Unvetted packages
 

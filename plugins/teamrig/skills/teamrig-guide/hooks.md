@@ -12,7 +12,7 @@ When the team's `hosts` does not list the host a hook line names (a team made af
 | `SubagentStart` (each helper) | `hook subagent-start` | Gives the helper the team rules and whose helper it is ([A helper's start](#a-helpers-start)) |
 | `SessionStart` (`/clear`), in the background | `hook refresh-wake` | Wakes a session that `/clear` started from its context refresh, so it carries on without a prompt |
 | `UserPromptSubmit` (each prompt) | `hook inbox-reminder` | Stops a prompt that holds a secret and cleans it out of Claude Code's prompt history ([Each prompt](#each-prompt)); cancels a waiting automatic restart; shows new inbox lines; shows a leader the [register changes in its tree](#each-prompt-the-leader-digest) since its last prompt; binds a tab started by hand by its title; records a Claude Code rename; tells the model when its budget holds it |
-| `PreToolUse` on `Bash` and `PowerShell` | `hook push-guard` | Refuses a push to a protected branch with the route to take, unless `pushGuard.pushToProtected` clears it; refuses a force-push or delete of one, and a git command run without the repository's hooks ([the commit guard](#before-a-shell-command-the-commit-guard)) |
+| `PreToolUse` on `Bash` and `PowerShell` | `hook push-guard` | Refuses a push to a protected branch with the route to take, unless `pushGuard.pushToProtected` clears it; refuses a force-push or delete of one, and a git command run without the repository's hooks ([the commit guard](#before-a-shell-command-the-commit-guard)) or with its own connection or credential-helper settings, or where git lists a credential helper after teamrig's own for the same remote ([how git connects](#before-a-shell-command-how-git-connects)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook package-guard` | Refuses a package runner that would fetch and run a package outside the project's lockfile, an install of a version the registry does not vouch for or whose license the team does not allow, an `npx --no <bin>` that hands the bin's flag to npm, and an install that would rewrite a `node_modules` linked to another checkout's ([the package guard](#before-a-shell-command-the-package-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Read`, `Grep`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook secret-guard` | Refuses a call that would print a secret file, a secret variable, the whole environment, a Kubernetes secret's data or a dump command's output into the conversation, or whose command line or written text holds a secret ([the secret guard](#before-a-shell-command-or-a-read-the-secret-guard)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook db-write-guard` | Refuses a line that writes to a database by hand (a built-in SQL client, a database program or Node client module the team names, a data script the team names run with its apply flag), naming the counts or preview to show the owner first, unless `dbWriteGuard.writes` is `allow` ([the db-write guard](#before-a-shell-command-the-db-write-guard)) |
@@ -441,6 +441,47 @@ broken config keeps `deny`, so a config mistake never turns the guard off. It ap
 `pushGuard.protectedBranches` lists, and under `ask` a push the push guard refuses stays refused. Like the push
 guard, it reads only the line: a hook skipped inside a script the line runs, or a `core.hooksPath` written into a
 config file by hand, is not seen.
+
+## Before a shell command: how git connects
+
+A git command that reaches a remote hands it the credentials git's helpers give, so the settings that decide where
+the connection goes and who gets those credentials stay as the user's own git config sets them. The push guard's
+hook refuses a line that sets one for a git command that reaches a remote (`push`, `fetch`, `pull`, `clone`,
+`ls-remote`, `remote`, `submodule`, `archive`, `maintenance`, `credential` and git's transport commands):
+
+- `-c` or `--config-env` of `http.sslVerify` (unless true), `http.proxy`, `http.sslCAInfo`, `http.sslCAPath`,
+  `http.curloptResolve` or `credential.helper`, scoped to a URL or not, a remote's `remote.<name>.proxy`, or an
+  `include.path` or `includeIf.<condition>.path`, which reads a config file that may set any of them; an empty
+  value, which resets a list or includes nothing, does not count, and a `-c` whose key is only known when the line
+  runs does;
+- `GIT_SSL_NO_VERIFY` or `GIT_CURL_VERBOSE` (any value), `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `HOME` or
+  `XDG_CONFIG_HOME` (any value: each moves where git finds its global or system config), a non-empty
+  `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`, `HTTPS_PROXY`, `ALL_PROXY`, `SSL_CERT_FILE` or `SSL_CERT_DIR`, `GIT_TRACE_CURL`
+  on, `GIT_TRACE_REDACT` off, or a `GIT_CONFIG_PARAMETERS` or `GIT_CONFIG_KEY_<n>` naming one of the keys above;
+- a `git config` that sets one of those keys, or one whose key is only known when the line runs, which every later
+  command reads.
+
+A setting counts as the commit guard's switches do: set for git, for a shell or git that runs it, or earlier in its
+shell, whatever its value there. The reason: "teamrig push guard: this changes how git connects to a remote or which
+helpers get its credentials: git push (-c http.sslVerify=false). TLS checks, proxies, trusted certificates, wire
+tracing and credential helpers stay as the user's own git config sets them; run the command without that setting. If
+a remote truly needs a change there, the human makes it outside the session." No config key turns it off: a remote
+that needs a proxy or a certificate gets it in the user's own git config.
+
+git runs every credential helper its config lists for a URL, in order, and hands each one the key any of them gave.
+So before a git command that reaches a remote, the hook also reads the helpers git in that folder would run
+(`git config --get-regexp` there) and replays git's list for each URL
+[teamrig git-credential](commands.md#teamrig-git-credential) serves, as git builds it: a helper for that URL or an
+overlapping one, or a helper for every URL, joins the list, and an empty value resets it. When the list keeps a helper
+beside teamrig's, before or after it, or a reset drops teamrig's, it refuses the line: "teamrig push guard: git in
+/home/you/app lists a credential helper beside teamrig's own for the same remote: credential.helper store. git would
+hand that helper the key teamrig's helper gives. Remove that helper from the config that sets it, or start over with
+`git -C /home/you/app config --local --remove-section credential.https://git.example.com/acme` and wire teamrig's
+helper again with `teamrig worktree add`." URLs are compared loosely, so they may overlap where git's own match would
+not, never the other way: case, `%XX` escapes, a user part, a default port and a port's leading zeros do not set two
+apart. The same line listed twice is fine. When git does not list them (a folder off the local drives, or git fails),
+or the folder is only known when the line runs, it asks instead, together with any question about the push itself;
+a clone, whose new repository has no helpers yet, is not read.
 
 ## Before a shell command: the package guard
 
