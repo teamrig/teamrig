@@ -4,6 +4,7 @@ import { osErrorText } from '../../core/guards.ts';
 import { resolveKitHome } from '../../core/home.ts';
 import type { AccountBudget } from '../../config/types.ts';
 import { parseObject } from '../../core/jsonl.ts';
+import { printable } from '../../core/printable.ts';
 import { WRITE_SWITCH } from '../../core/settings-writers.ts';
 import { sha256Of } from '../../setup/backup.ts';
 import { detachLines } from '../../setup/team-detach.ts';
@@ -23,6 +24,7 @@ import { moveScopeOf, type ScopeTeam } from '../../team-move/move-scope.ts';
 import { namedProjects } from '../../team-move/project-names.ts';
 import { applyIgnore, ignoreLines, ignoreStep, type IgnoreStep } from '../../setup/pointer-ignore.ts';
 import { suppliedKeyPath, type ParentSupply } from '../../team-move/parent-supply.ts';
+import type { LeftAbout } from '../../team-move/project-about.ts';
 import { onePositional, UsageError, type ParsedArgs } from '../args.ts';
 import { TimeZone } from '../../core/zone.ts';
 import { hostFolderNamings } from '../host-folder-namings.ts';
@@ -93,6 +95,11 @@ function suppliedLines(supply: ParentSupply): string[] {
     (key) =>
       `SUPPLIED ${supply.team}: ${suppliedKeyPath(key.key)} ${valueText(key.own)}, which ${supply.parent} would supply as ${valueText(key.parentValue)}: ${key.dropped ? "dropped, so the parent's applies" : 'kept; --drop-keys drops it'}`,
   );
+}
+
+/** What a team stops being called once it hangs under a parent; the text is the bundle's, so its marks are escaped. */
+function leftAboutLine({ team, parent, about }: LeftAbout): string {
+  return `ABOUT ${team}: ${printable(valueText(about))} left out: only a root team is a project, and ${team} goes under ${parent}`;
 }
 
 /**
@@ -269,6 +276,7 @@ export function importLines(dir: string, manifest: BundleManifest, plan: ImportP
       .map((config) => `GATED ${config.team}: ${config.gatedKeys.join(', ')}: owner-gated keys, shown for the owner's check`),
     ...checks.detaches.flatMap((detach) => detachLines(detach).map((line) => `DETACH ${line}`)),
     ...checks.supplies.flatMap(suppliedLines),
+    ...checks.leftAbouts.map(leftAboutLine),
     ...checks.uncarried.map((mark) => `UNCARRIED ${mark.team} ${mark.task} ${mark.kind}: ${mark.detail}`),
     ...[...plan.refusals, ...checks.refusals, ...hosts.refusals].map((refusal) => `REFUSED ${refusal.subject}: ${refusal.reason}`),
   ];
