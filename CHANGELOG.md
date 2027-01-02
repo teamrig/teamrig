@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.622.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.621.0...teamrig-v0.622.0) (2027-01-02)
+
+
+### Features
+
+* **docs:** a tool draws the social kit's PNG and JPEG files from the brand SVGs (T6692) ([2468034](https://github.com/teamrig/teamrig/commit/2468034e8cf6132144f454bb62b110888a95aa2d))
+
+
+### Bug Fixes
+
+* **hooks:** a prompt moves the session's record to its own conversation (T8030) ([ba4b96d](https://github.com/teamrig/teamrig/commit/ba4b96df91ae6a6a33f68f9cf43258d6e4f73f5d))
+* **queue:** a step whose line pushes is never refused as a check CI repeats, whatever its kind (T8484) ([51ece1f](https://github.com/teamrig/teamrig/commit/51ece1f7912bee2056020c14fe7c7145f085c7b8))
+
 ## [0.621.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.620.0...teamrig-v0.621.0) (2027-01-02)
 
 
