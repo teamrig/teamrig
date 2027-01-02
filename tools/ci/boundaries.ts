@@ -123,7 +123,8 @@ const SEND_WAYS: readonly SendWay[] = [
     word: /\bChatPort\b/,
     users: [
       `${ADAPTERS}connectors/`, // A chat connector is what sends.
-      'src/chat/service.ts', // The one caller that sends, once the message's shape is checked.
+      'src/chat/new-credential.ts', // Sends a new credential's one test notice, teamrig's own text, once its shape is checked.
+      'src/chat/service.ts', // Sends every other message, once its shape is checked.
       'src/chat/start.ts', // Starts the connectors and hands them to the service.
       'src/composition/chat-ports.ts', // Makes them from the config.
       'src/outside-text/held-chat.ts', // Holds what comes in as outside text.

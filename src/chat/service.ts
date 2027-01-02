@@ -15,7 +15,7 @@ import { appendNoticeRows, readNoticeRows, type NoticeRow } from './table.ts';
  * kind is mapped to (option C), through the outbox's caps and digests; a connector's `retry-after` is waited out, a
  * `refused`, `unknown` or `failed` send is told to the sender's lead once and never sent again (an `unknown` one may
  * have arrived, so a resend could double it), save that a body whose marks the app refused goes once more as plain
- * text. Each message's sender, text and links are checked once more just before it goes, whatever wrote the outbox, and
+ * text. A send that arrived without its formatting, by that resend or the connector's own, is told once too. Each message's sender, text and links are checked once more just before it goes, whatever wrote the outbox, and
  * each message taken is a row of the notice table.
  * The local notices stay as they are: this is beside them, never in their place.
  */
@@ -49,7 +49,7 @@ export interface ChatNoticeDeps extends BuildDeps {
   readonly notices: ChatConfig['notices'];
   /** The configured chat connectors, built, by id. */
   readonly connectors: Readonly<Record<string, ChatPort>>;
-  /** Tells the sender's lead one line: a notice refused, or a send refused or failed. */
+  /** Tells the sender's lead one line: a notice refused, a send refused or failed, or one that lost its formatting. */
   readonly tellLead: (line: string) => Promise<void>;
 }
 
@@ -100,7 +100,7 @@ async function writeOutbox(deps: ChatNoticeDeps, state: OutboxState): Promise<vo
 }
 
 /** The app's reason, cut to one short line with any secret shape redacted: it goes into the lead's inbox. */
-function reasonLine(reason: string, deps: ChatNoticeDeps): string {
+export function reasonLine(reason: string, deps: Pick<ChatNoticeDeps, 'scanner'>): string {
   return deps.scanner.redact(reason.replace(/\s+/g, ' ').trim()).slice(0, 200);
 }
 
@@ -178,6 +178,9 @@ export class ChatNotices {
       for (const { delivery, result } of results) {
         if (result.kind === 'sent') {
           rows.push(...delivery.notices.map(({ notice }) => this.rowOf(notice, delivery.connector, result.messageIds, now)));
+          if (delivery.plain === true || result.unformatted === true) {
+            lines.push(`chat connector ${delivery.connector} sent ${noticeIds(delivery)} without its formatting, which the app refused`);
+          }
         } else if (result.kind === 'retry-after' && delivery.tries + 1 < MAX_RETRIES) {
           const seconds = Math.min(Math.max(Math.ceil(result.seconds), 1), MAX_RETRY_SECONDS);
           again.push({ ...delivery, tries: delivery.tries + 1, notBefore: now + seconds * 1000 });

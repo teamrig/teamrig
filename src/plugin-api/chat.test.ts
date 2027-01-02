@@ -8,7 +8,7 @@ import { recordingRunner } from '../testing/waking-host.ts';
 import { chatDeclarationData, connectorDeclarationData } from '../testing/manifests.ts';
 import { assertSameHeld } from '../testing/held-texts.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
-import { chatCredentialPrefix, isChatCredentialName } from './chat.ts';
+import { chatCredentialDigest, chatCredentialPrefix, isChatCredentialDigest, isChatCredentialName } from './chat.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { CHAT_SENDERS_KEY, connectorDeclarationProblems, defineChatConnector, defineConnector, isConnectorDeclaration, type ConnectorDeclaration } from './connector.ts';
 import type { ChatDeps } from './chat.ts';
@@ -123,6 +123,19 @@ describe('defineChatConnector (#2473 review C2)', () => {
     assert.equal(isChatCredentialName('tg', 'teamrig-chat-tg-bot'), false);
     assert.equal(isChatCredentialName('tg', 'teamrig-chat-tg-bot-token'), false);
     assert.equal(isChatCredentialName('tg', 'teamrig-chat-tg-bot.token'), false);
+  });
+});
+
+describe("a chat credential's digest (#2473 slice 2)", () => {
+  it('is marked sha256, the same for the same credential and another for another, and never the credential', () => {
+    const digest = chatCredentialDigest('a-credential');
+    assert.match(digest, /^sha256:[0-9a-f]{64}$/);
+    assert.ok(isChatCredentialDigest(digest));
+    assert.equal(chatCredentialDigest('a-credential'), digest);
+    assert.notEqual(chatCredentialDigest('another'), digest);
+    for (const raw of ['', 'a-credential', 'a1'.repeat(32), digest.toUpperCase(), `${digest}0`, `${digest}\n`]) {
+      assert.equal(isChatCredentialDigest(raw), false, JSON.stringify(raw));
+    }
   });
 });
 

@@ -84,6 +84,18 @@ const CASES: ReadonlyArray<{ readonly id: string; readonly hits: readonly string
     ],
   },
   {
+    id: 'telegram-bot-token',
+    hits: [join('123456789', ':', 'aB3_-'.repeat(7)), join('https://api.telegram.org/', 'bot', '1234567890', ':', 'Zz9-_'.repeat(7), '/getMe')],
+    misses: [
+      join('123456789', ':', 'aB3_-'.repeat(7).slice(1)),
+      join('123456789', ':', 'aB3_-'.repeat(7), 'c'),
+      join('sha256', ':', 'a1'.repeat(32)),
+      'at 16:04:12 IST',
+      '127.0.0.1:8080',
+      'gh:teamrig/teamrig#4137',
+    ],
+  },
+  {
     id: 'slack-webhook',
     hits: [
       join('https://hooks.slack', '.com/services/', 'T0AB12CD3', '/', 'B0EF45GH6', '/', 'a1B2c3'.repeat(4)),

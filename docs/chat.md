@@ -4,7 +4,7 @@ A team can tell you what needs you on a chat app you read on your phone. A chat 
 reaches the app; teamrig decides everything else, once for every app: which events send a notice, what a notice
 holds, who may send, how notices fold and how many go out in an hour. The notices go beside the local ones (the
 OS notification, the tab's band, the lead's inbox, the webhook page), never in their place: with no chat connector
-configured nothing changes.
+configured nothing changes. To set one up, follow its guide: [Get the team's notices on Telegram](guides/telegram.md).
 
 Only the owner sets this up. The `connectors` section and the whole `chat` section are owner-gated
 ([Every config key](configuration.md#chat)): a session that could add a connector or map a kind could send the
@@ -74,9 +74,16 @@ dropped, and goes once the hour has room.
 
 A connector that asks to wait (`retry-after`) is waited out, three tries at most. One that refuses a message or
 fails to send it is told to the lead once and the message is not sent again, since a failed send may still have
-arrived. At start a missing or locked credential waits and is read again at the next notice; a refused one ends the
-connector until the owner replaces it; another reader holding the same credential is an alarm, since the credential
+arrived. A long message goes in parts: once one part has arrived, a later one that fails ends the send, and the lead
+is told how many arrived. Formatting the app refuses is dropped and the same words go once more as plain text, which
+the lead is told too. At start a missing or locked credential waits and is read again at the next notice, and an app that
+cannot be reached waits and is tried again then; a refused credential ends the connector until the owner replaces it;
+another reader holding the same credential is an alarm, since the credential
 may have leaked. The lead hears of a connector that did not start when a notice could not go for it.
+
+The first time a connector starts with a new credential, just before the team's next notice, one test notice goes to
+its chat, so you see that it works. To tell a new credential, teamrig keeps a one-way digest of the last one, never
+the credential, in `state/chat/`. A test notice that does not arrive is told to the lead and not sent again.
 
 Each message sent is a row of the notice table (ids only, kept 30 days) under the team's state folder, `chat/`,
 beside the outbox.

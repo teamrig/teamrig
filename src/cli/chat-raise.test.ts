@@ -6,6 +6,7 @@ import type { JsonRecord } from '../core/guards.ts';
 import { TabNeedStore } from '../tabs/need.ts';
 import { TEST_OWNER_CARD_FLAGS, TEST_CARD } from '../testing/card.ts';
 import { APP, CliHarness, TEAM, TEAM_HOME, type RunOptions } from '../testing/cli-harness.ts';
+import { chatCredentialDigest } from '../plugin-api/chat.ts';
 import { FakeChat } from '../testing/fake-chat.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
 import { flushChatOutbox, raiseChatNotice, raiseChatPage, type ChatTeam } from './chat-raise.ts';
@@ -184,6 +185,17 @@ describe('raiseChatNotice and the outbox flush (#2806)', () => {
     assert.deepEqual(a.sent, []);
     assert.equal(await kit.files.read(join(TEAM_HOME, 'state', 'chat', 'outbox.json')), undefined);
     assert.match((await kit.files.read(LEAD_INBOX)) ?? '', NOT_THE_LEAD);
+  });
+
+  it('sends one test notice before the first notice of a new credential, and none at the next', async () => {
+    const kit = teamWith();
+    const a = new FakeChat().startsWith({ kind: 'ready', credential: chatCredentialDigest('first') });
+    const runtime = kit.runtime({ chats: chatsOf({ a }) });
+    const team = await opened(runtime);
+    const page = { kind: 'page' as const, fields: { source: 'ci', failure: 'red' } };
+    await raiseChatNotice(runtime, team, page);
+    await raiseChatNotice(runtime, team, page);
+    assert.deepEqual(a.texts().map((text) => text.split('\n')[1]), ["Test: this chat now gets the team's notices", 'Outside failure: ci · failing red', 'Outside failure: ci · failing red']);
   });
 
   it('tells the lead why a connector did not start, only when a notice could not go', async () => {

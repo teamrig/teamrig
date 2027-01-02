@@ -378,6 +378,9 @@ suites as every other part of its kind. [The glossary](glossary.md) gives each o
 A terminal or editor plugs in as a host program that speaks the terminal protocol, with no change to teamrig's code:
 its own guide is [Build your own terminal host](guides/build-a-terminal-host.md).
 
+A chat app you read on your phone can carry what needs you ([Chat notices](chat.md)): setting up the first one has its
+own guide, [Get the team's notices on Telegram](guides/telegram.md).
+
 A program that only shows the team's files, such as the [teamrig-pane](https://github.com/teamrig/ui)
 task pane, reads them through `src/read/index.ts`: the same parse and replay every teamrig command uses, with no
 `node:` import anywhere behind it, so it runs where Node's built-in modules do not. It takes the text of the task

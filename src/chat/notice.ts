@@ -167,6 +167,15 @@ export function singleBody(notice: BuiltNotice, deps: BodyDeps): ChatBody {
   return bodyOf([{ text: head, mark: { kind: 'bold' } }, { text: '\n' }, ...notice.line]);
 }
 
+/** What a new credential's test notice says after its first line: core's own fixed words. */
+const TEST_LINE = "Test: this chat now gets the team's notices";
+
+/** The test notice of `team`, from the alert jobs: no kind, no number, as no reply answers it. */
+export function testBody(team: string, at: number, deps: BodyDeps): ChatBody {
+  const head = `${teamName(team, deps.aliases)} · ${ALERTS_SENDER} · ${clockOf(at, deps.zone)}`;
+  return bodyOf([{ text: head, mark: { kind: 'bold' } }, { text: `\n${TEST_LINE}` }]);
+}
+
 /**
  * Several notices of one sender as one digest (rule 7): the bold first line names the sender, how many it folds and
  * the time; each notice is a list item led by its short id and task, so a reply can name the one it answers. One

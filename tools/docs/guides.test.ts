@@ -47,6 +47,7 @@ describe('docs/guides', () => {
         'run-your-day.md',
         'ship-from-many-sessions.md',
         'start-here.md',
+        'telegram.md',
       ],
     );
   });

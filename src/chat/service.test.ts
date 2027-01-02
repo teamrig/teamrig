@@ -248,7 +248,8 @@ describe("a connector's answer (#2473)", () => {
     assert.ok((marked?.marks.length ?? 0) > 0);
     assert.deepEqual(plain, { text: marked?.text, marks: [] }, 'the same text, no marks');
     assert.equal(chat().sent.length, 1);
-    assert.deepEqual(told, []);
+    assert.deepEqual(told, ['chat connector phone sent N1 without its formatting, which the app refused']);
+    told.length = 0;
     chat().answersNext({ kind: 'refused', reason: 'bad entities', marks: true }, { kind: 'refused', reason: 'bad entities', marks: true });
     await service.raise('lead', BLOCKER);
     await service.flush();
@@ -257,6 +258,18 @@ describe("a connector's answer (#2473)", () => {
     chat().answersNext({ kind: 'refused', reason: 'chat not found', marks: false });
     await service.raise('lead', BLOCKER);
     assert.equal(chat().attempts.length, 5, 'a refusal of anything but the marks is not resent');
+  });
+
+  it('tells the lead once of a send whose connector had to drop some formatting, and records it as sent', async () => {
+    const { service, chat, told, files } = world();
+    chat().answersNext({ kind: 'sent', messageIds: ['7', '8'], unformatted: true }, { kind: 'sent', messageIds: ['9'], unformatted: false });
+    await service.raise('lead', BLOCKER);
+    await service.flush();
+    assert.equal(chat().attempts.length, 1, 'it arrived, so it is not sent again');
+    assert.deepEqual(told, ['chat connector phone sent N1 without its formatting, which the app refused']);
+    assert.deepEqual((await readNoticeRows(files, DIR)).map((row) => row.messages), [['7', '8']]);
+    await service.raise('lead', BLOCKER);
+    assert.equal(told.length, 1, 'a send that kept its formatting tells nothing');
   });
 
   it('holds a message the check finds unsafe just before it goes, and reports it', async () => {
@@ -392,6 +405,21 @@ describe('the notice table (#2473)', () => {
 });
 
 describe('starting the chat connectors (#2473)', () => {
+  it('waits on an app that cannot be reached, or a start that throws, and blames no credential', async () => {
+    const throwing = new FakeChat();
+    const chats = {
+      down: new FakeChat().startsWith({ kind: 'unreachable', reason: 'no answer' }),
+      broken: { start: () => Promise.reject(new Error('bug')), send: throwing.send, poll: throwing.poll },
+    };
+    const started = await startChats(chats);
+    assert.deepEqual(started.ready, {});
+    assert.deepEqual(started.outcomes, { down: 'waits', broken: 'waits' });
+    assert.deepEqual(started.lines, [
+      'chat connector down: its app could not be reached (no answer); it waits and tries again at the next start',
+      'chat connector broken: its app could not be reached (bug); it waits and tries again at the next start',
+    ]);
+  });
+
   it("tells the three credential results apart: only a refused one ends the connector", async () => {
     const chats = {
       ready: new FakeChat(),

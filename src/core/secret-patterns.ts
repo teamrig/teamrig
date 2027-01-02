@@ -30,6 +30,8 @@ export interface SecretPattern {
  * and a long hyphenated word (`sk-learn-compatible-...`) does not.
  * A webhook URL is a credential whole, since whoever holds it can post: its shape is the host, the path and the
  * token after them, the host in any case as a URL's is. The address with no token, as documentation writes it, passes.
+ * A Telegram bot token is the bot's id, a colon and exactly 35 characters; no word boundary comes before it, since the
+ * Bot API's address writes it right after `bot`.
  * An npm token is `npm_` and exactly 36 letters and digits, so npm's own variables (`npm_config_...`) pass.
  */
 export const SECRET_TOKEN_PATTERNS: readonly SecretPattern[] = [
@@ -44,6 +46,7 @@ export const SECRET_TOKEN_PATTERNS: readonly SecretPattern[] = [
   { id: 'jwt', description: 'JSON web token', pattern: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/ },
   { id: 'npm-token', description: 'npm token', pattern: /\bnpm_[A-Za-z0-9]{36}(?![A-Za-z0-9])/ },
   { id: 'discord-webhook', description: 'Discord webhook URL', pattern: /\bdiscord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[A-Za-z0-9_-]{20,}/i },
+  { id: 'telegram-bot-token', description: 'Telegram bot token', pattern: /(?<!\d)\d{6,}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/ },
   {
     id: 'slack-webhook',
     description: 'Slack webhook URL',

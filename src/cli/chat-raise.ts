@@ -1,8 +1,9 @@
 import { hostname } from 'node:os';
 import { join } from 'node:path';
+import { testNewCredentials } from '../chat/new-credential.ts';
 import { ALERTS_SENDER, NOTICE_KIND_SPECS, type NoticeKind } from '../chat/kind.ts';
 import { chatDirOf } from '../chat/places.ts';
-import { ChatNotices, type NoticeCaller, type RaiseResult } from '../chat/service.ts';
+import { ChatNotices, type ChatNoticeDeps, type NoticeCaller, type RaiseResult } from '../chat/service.ts';
 import { startChats } from '../chat/start.ts';
 import type { Roster } from '../config/roster.ts';
 import type { KitConfig } from '../config/types.ts';
@@ -98,14 +99,14 @@ interface Opened {
   readonly ready: number;
 }
 
-/** The team's chat connectors built and started, and the service over them. */
+/** The team's chat connectors built and started, each new credential's test notice sent, and the service over them. */
 async function openChats(runtime: CliRuntime, team: ChatTeam, scanner: SecretScanner): Promise<Opened> {
   const { paths, config, roster } = team;
   const { lead } = config.roles;
   const built = await runtime.chats.ports(config, { run: runtime.run, http: runtime.http, credentials: runtime.credentials, env: runtime.env, scanner, stamp: false });
   const started = await startChats(built.ports);
   const dir = chatDirOf(paths);
-  const notices = new ChatNotices({
+  const deps: ChatNoticeDeps = {
     scanner,
     hostNames: machineNames(),
     zone: teamZone(config, runtime),
@@ -121,8 +122,9 @@ async function openChats(runtime: CliRuntime, team: ChatTeam, scanner: SecretSca
     notices: config.chat.notices,
     connectors: started.ready,
     tellLead: (line) => tellLeadOf(runtime, team, scanner, line),
-  });
-  return { notices, faults: [...built.problems, ...started.lines], ready: Object.keys(started.ready).length };
+  };
+  await testNewCredentials(started.credentials, deps);
+  return { notices: new ChatNotices(deps), faults: [...built.problems, ...started.lines], ready: Object.keys(started.ready).length };
 }
 
 /** Raises `event` for `team`; see the module comment. */
