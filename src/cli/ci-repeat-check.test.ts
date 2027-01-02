@@ -153,7 +153,7 @@ describe('--local-why (T8429)', () => {
     const text = `lead: "quoted" & %PATH% -- it's fine`;
     const { kit, result } = await queued(['--local-why', text, '--detach'], TESTS);
     assert.equal(result.code, EXIT.ok, printed(result));
-    const id = /QUEUED (\S+)/.exec(printed(result))?.[1] ?? '';
+    const id = /QUEUED ([^\s:]+):/.exec(printed(result))?.[1] ?? '';
     const parked = parseParked(kit.files.get(join(parkedDirOf(join(DEPLOYS, 'detached')), `${id}${PARKED_SUFFIX}`)) ?? '');
     const argv = parked?.argv ?? [];
     assert.deepEqual([argv[argv.indexOf('--local-why') + 1], argv.slice(-3)], [text, ['--', ...TESTS]]);
