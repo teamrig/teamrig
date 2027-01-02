@@ -12,8 +12,12 @@ import { sessionLogins } from './status-push.ts';
 const TARGET = { repo: 'acme/web', number: 922 };
 const LOGINS = sessionLogins({ octocat: 'bravo' });
 
+/** A reply as a test gives it: one that set no status, unless it says so. */
+type TestReply = Omit<ReplyWrite, 'setsStatus'> & Partial<Pick<ReplyWrite, 'setsStatus'>>;
+
 /** Runs the reads, then the send, as `issue reply` does once the register is set; the lines said, and the end. */
-async function reply(host: FakeIssueHost, write: ReplyWrite, status: 'open' | 'verifying' | 'done' = 'verifying', gate: PostGate = openPostGate()): Promise<{ lines: string[]; ok: boolean }> {
+async function reply(host: FakeIssueHost, given: TestReply, status: 'open' | 'verifying' | 'done' | 'dropped' = 'verifying', gate: PostGate = openPostGate()): Promise<{ lines: string[]; ok: boolean }> {
+  const write: ReplyWrite = { setsStatus: false, ...given };
   const lines: string[] = [];
   const say = (line: string): void => {
     lines.push(line);
@@ -76,7 +80,7 @@ describe('issue reply (T3169)', () => {
   it('replies on a labelled pull request with no status of its own: no task, no status write, the comment', async () => {
     const host = new FakeIssueHost().holdsThread(922, { pull: true, labels: ['bug'] });
     const lines: string[] = [];
-    const write: ReplyWrite = { target: TARGET, body: 'Thanks, landing it.', assign: [] };
+    const write: ReplyWrite = { target: TARGET, body: 'Thanks, landing it.', setsStatus: false, assign: [] };
     const check = await checkReply(host, write, (line) => lines.push(line));
     assert.ok(check.kind === 'read');
     assert.ok(await sendReply(host, openPostGate(), write, check.reads, undefined, LOGINS, (line) => lines.push(line)));
@@ -131,10 +135,45 @@ describe('issue reply (T3169)', () => {
     assert.deepEqual(host.calls, []);
   });
 
+  it('leaves the issue of a finished task open when the reply gave no status, saying so, and still assigns and comments (T5155)', async () => {
+    for (const status of ['done', 'dropped'] as const) {
+      const host = new FakeIssueHost().holdsThread(922, { labels: ['bug', 'status:in review'], assignees: ['octocat'] });
+      const { lines, ok } = await reply(host, { target: TARGET, body: 'Yes, that works too.', assign: ['monalisa'] }, status);
+      assert.ok(ok, lines.join('\n'));
+      assert.deepEqual(host.calls.map((call) => call.kind), ['assign', 'comment'], status);
+      const kept = lines.filter((line) => line.startsWith('KEPT '));
+      assert.equal(kept.length, 1, lines.join('\n'));
+      assert.ok(kept[0]?.startsWith(`KEPT acme/web#922 open: T5 holding it is ${status}, and the reply gave no --status;`), kept[0]);
+    }
+  });
+
+  it('closes the issue of a finished task when the reply gave the status, before the comment (T5155)', async () => {
+    for (const status of ['done', 'dropped'] as const) {
+      const host = new FakeIssueHost().holdsThread(922, { labels: ['bug'], assignees: ['octocat'] });
+      const { lines, ok } = await reply(host, { target: TARGET, body: 'Released.', setsStatus: true, assign: [] }, status);
+      assert.ok(ok, lines.join('\n'));
+      const kinds = host.calls.map((call) => call.kind);
+      assert.ok(kinds.includes('close'), kinds.join());
+      assert.equal(kinds.at(-1), 'comment');
+      assert.ok(!lines.some((line) => line.startsWith('KEPT ')), lines.join('\n'));
+    }
+  });
+
+  it("says nothing of a close on a finished task's issue that no push closes: a design issue, one an outside login holds, one closed already (T5155)", async () => {
+    const threads = [{ labels: ['design'], assignees: ['octocat'] }, { labels: ['bug'], assignees: ['outsider'] }, { labels: ['bug'], state: 'closed' }] as const;
+    for (const thread of threads) {
+      const host = new FakeIssueHost().holdsThread(922, thread);
+      const { lines, ok } = await reply(host, { target: TARGET, body: 'Thanks.', assign: [] }, 'done');
+      assert.ok(ok, lines.join('\n'));
+      assert.ok(!host.calls.some((call) => call.kind === 'close'));
+      assert.ok(!lines.some((line) => line.startsWith('KEPT ')), lines.join('\n'));
+    }
+  });
+
   it('reads and sends with a tracker that is no code host (T4619)', async () => {
     const host = new FakeIssueHost().hasLabels('status:in review').holdsThread(922, { labels: ['status:open'] }).holdsThread(7, { pull: true, body: 'Adds it.', labels: [] });
     const tracker = trackerOnly(host);
-    const write: ReplyWrite = { target: TARGET, body: 'On it.', pull: 7, followup: { title: 'The rest', body: followupBody('', TARGET) }, assign: [] };
+    const write: ReplyWrite = { target: TARGET, body: 'On it.', setsStatus: false, pull: 7, followup: { title: 'The rest', body: followupBody('', TARGET) }, assign: [] };
     const lines: string[] = [];
     const say = (line: string): void => {
       lines.push(line);
@@ -169,7 +208,7 @@ describe('issue reply (T3169)', () => {
 
 describe('what a reply posts, whole (T7902)', () => {
   const answered = (body: string): FakeIssueHost => new FakeIssueHost().hasLabels('status:in review').holdsThread(1272, { pull: true, body });
-  const REPLY: ReplyWrite = { target: TARGET, body: 'Answered by #1272.', pull: 1272, assign: [] };
+  const REPLY: ReplyWrite = { target: TARGET, body: 'Answered by #1272.', setsStatus: false, pull: 1272, assign: [] };
 
   it('posts no comment the follow-up line makes a refused one, and says the follow-up is open', async () => {
     const host = new FakeIssueHost().hasLabels('status:in review');

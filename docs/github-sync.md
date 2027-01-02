@@ -641,6 +641,10 @@ the issue's labels on it, the `--followup` issue (named in the comment), and the
 stops it, saying what it already did, and the comment is not posted. An issue no task holds is refused; a pull
 request takes no `--status` or `--pr`, and needs labels before a reply.
 
+A reply closes an issue only when it gives `--status`. Without it, an issue whose task is done or dropped stays open,
+so an answer to a late question does not end the thread: a `KEPT` line says so, and how to close the issue now or keep
+it open past the next `teamrig issue sync --push`, which closes it.
+
 ## A pull request in conflict
 
 When GitHub marks a pull request as conflicting, `teamrig pr conflicts` names the files to resolve. Run it in a
