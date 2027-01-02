@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { contrast } from './colour.ts';
 import { themeStyle, TOKENS, type Token } from './theme.ts';
+import { THEMES } from './social-kit.ts';
 import { mediaIn, rulesIn } from './stylesheet.ts';
 
 const css = themeStyle().join('\n');
@@ -45,6 +46,11 @@ describe('TOKENS', () => {
           assert.ok(ratio >= 4.5, `${text} on ${ground}: ${ratio.toFixed(2)}`);
         }
       }
+    });
+
+    it(`draws the brand's purple, readable as small text on the page, in a ${scheme} colour scheme`, () => {
+      assert.equal(colour('purple', side), THEMES.find(({ name }) => name === scheme)?.purple);
+      assert.ok(contrast(colour('purple', side), colour('bg', side)) >= 4.5);
     });
 
     it(`makes the purple, amber and green marks stand out from the page in a ${scheme} colour scheme`, () => {

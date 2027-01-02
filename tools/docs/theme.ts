@@ -13,7 +13,8 @@ export const TOKENS = {
   line: ['#d1d9e0', '#3d444d'],
   tile: ['#f6f8fa', '#151b23'],
   bg: ['#ffffff', '#0d1117'],
-  purple: ['#8250df', '#a371f7'],
+  /** The brand's purple (docs/images/brand/colors.md). It is readable as small text on the page; on a light tile or tint it is too faint for that. */
+  purple: ['#8957e5', '#a371f7'],
   /** Purple at about 13% on the page, opaque, so lines drawn behind a lead stay hidden. */
   tint: ['#f0eafb', '#221e36'],
   amber: ['#9a6700', '#d29922'],
