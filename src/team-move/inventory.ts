@@ -85,6 +85,7 @@ export const TEAM_FILES: Readonly<Record<TeamFileKey, FileKind>> = {
   verifyNotices: machine(),
   modelNotices: machine(true),
   leaderDigest: machine(true),
+  leadTurn: machine(),
   effortWriteback: machine(true),
   effortChanges: team(),
   replies: team(),

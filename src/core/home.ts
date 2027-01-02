@@ -217,6 +217,8 @@ export interface TeamPaths {
   readonly modelNotices: string;
   /** How far each leader's prompt digest has read the register (hooks/leader-digest.ts), `<id>.json` each. */
   readonly leaderDigest: string;
+  /** The hand-off work of the lead's turn, on an AI CLI whose hooks name no transcript (hooks/lead-turn.ts, T8318). */
+  readonly leadTurn: string;
   /** How far each session's typed `/effort` lines were written back to its `launch` entry, `<id>.json` each (T2441). */
   readonly effortWriteback: string;
   /** One line per effort a typed `/effort` wrote back to the config: who, from, to, and the old config's copy. */
@@ -441,6 +443,7 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     verifyNotices: join(state, 'verify-notices.jsonl'),
     modelNotices: join(state, 'model-notices'),
     leaderDigest: join(state, 'leader-digest'),
+    leadTurn: join(state, 'lead-turn.jsonl'),
     effortWriteback: join(state, 'effort-writeback'),
     effortChanges: join(state, 'effort-changes.jsonl'),
     replies: join(state, 'replies.json'),

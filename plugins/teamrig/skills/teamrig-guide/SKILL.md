@@ -111,6 +111,7 @@ current folder or above it, else in `$CLAUDE_PROJECT_DIR` or above. Everything e
     refresh/             context-refresh state
     model-notices/       the model notices each session was shown
     leader-digest/       how far each leader's prompt digest has read the register
+    lead-turn.jsonl      the lead's hand-off work this turn, on an AI CLI whose hooks name no transcript
     verify-notices.jsonl today's verify notices, so each is given once a day
     logs/                teamrig test's whole outputs, test-<session>-<n>.log, the newest 20 each
 ```

@@ -86,6 +86,7 @@ describe('teamPaths', () => {
     assert.equal(paths.verifyNotices, join(TEAM_HOME, 'state', 'verify-notices.jsonl'));
     assert.equal(paths.modelNotices, join(TEAM_HOME, 'state', 'model-notices'));
     assert.equal(paths.leaderDigest, join(TEAM_HOME, 'state', 'leader-digest'));
+    assert.equal(paths.leadTurn, join(TEAM_HOME, 'state', 'lead-turn.jsonl'));
     assert.equal(paths.effortWriteback, join(TEAM_HOME, 'state', 'effort-writeback'));
     assert.equal(paths.effortChanges, join(TEAM_HOME, 'state', 'effort-changes.jsonl'));
     assert.equal(paths.replies, join(TEAM_HOME, 'state', 'replies.json'));
