@@ -4,12 +4,14 @@ import { wireCredentialHelper } from '../../worktree/credential-helper.ts';
 import { LeadTree } from '../../config/lead-tree.ts';
 import { samePath } from '../../core/paths.ts';
 import { classOf } from '../../register/focus.ts';
+import type { TaskStatus } from '../../register/model.ts';
 import { itemTypeOf } from '../../register/item-types.ts';
 import { JsonlEventLog } from '../../register/store.ts';
 import { createWorktree, type AddRequest } from '../../worktree/add.ts';
 import { isBranchType, taskBranchName } from '../../worktree/branch-name.ts';
 import { removalRefusal } from '../../worktree/owner.ts';
 import { carryOut, clearLeftover, describeLeftover, describePlan, planRemoval, type RemovalPlan, type WorktreeFolder } from '../../worktree/remove.ts';
+import { pruneWorktrees, worktreePruneSummary, type PruneTask } from '../../worktree/worktree-prune.ts';
 import { credentialFreeHooks } from '../../deploy/hooks.ts';
 import { onePositional, UsageError, type ParsedArgs } from '../args.ts';
 import { helperRequestOf } from '../git-helper-request.ts';
@@ -75,6 +77,9 @@ async function wireHelper(mainDir: string, runtime: CliRuntime): Promise<ExitCod
       return EXIT.failed;
   }
 }
+
+/** The statuses that end a task's work in its worktree: merged and waiting for its proof, landed, or given up. */
+const FINISHED: readonly TaskStatus[] = ['verifying', 'done', 'dropped'];
 
 /** Where `worktree add` makes a worktree: the main checkout git runs in, the folder, and the setup run in it. */
 type AddPlace = Pick<AddRequest, 'mainDir' | 'folder' | 'setup'>;
@@ -184,6 +189,48 @@ export async function remove(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   }
   await carryOut(decision.plan, runtime.worktrees, (line) => runtime.out.stdout(line));
   runtime.out.stdout(`OK removed ${decision.plan.top}`);
+  return EXIT.ok;
+}
+
+/**
+ * `worktree prune [--repo <name>] [--base <ref>] [--yes] [--session <id|name>]`: removes the caller's own worktrees whose
+ * task is finished and whose work is on the base, each with its branch (worktree/worktree-prune.ts, T5570). A dry run
+ * by default. REFUSED, exit 2, outside a team, where no register tells whose a worktree is, for a caller that names no
+ * session, and when git cannot list the worktrees; FAILED, exit 1, when any removal failed, the rest carried out.
+ */
+export async function prune(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
+  const team = await teamAt(runtime);
+  if (team === undefined) {
+    throw new RefusedError(`${runtime.cwd} is in no team, so no register tells which worktrees are yours: remove one with teamrig worktree remove <path>`);
+  }
+  const { mainDir } = repoAt(args.flags.get('repo'), runtime, team);
+  const { kit, config } = team;
+  const caller = await tabSessionOf(args, runtime, kit, await rosterOf(runtime, kit, config), 'removes worktrees only as itself');
+  if (caller === undefined) {
+    throw new RefusedError(`worktree prune removes one session's worktrees, and nothing names it: give --session <id|name>`);
+  }
+  const { state } = await new JsonlEventLog(runtime.files, kit.paths.events).read();
+  const taskOf = (id: string): PruneTask | undefined => {
+    const task = state.tasks.get(id);
+    return task === undefined ? undefined : { owner: task.owner, finished: FINISHED.includes(task.status) };
+  };
+  const apply = args.switches.has('yes');
+  const say = (line: string): void => runtime.out.stdout(line);
+  const end = await pruneWorktrees({ mainDir, cwd: runtime.cwd, base: args.flags.get('base'), caller, taskOf }, runtime.worktrees, apply, say);
+  if (end.kind === 'refused') {
+    throw new RefusedError(end.reason);
+  }
+  const { result } = end;
+  const summary = worktreePruneSummary(result, apply);
+  if (result.failed > 0) {
+    say(summary);
+    say(`FAILED ${result.failed} worktree(s) not ${apply ? 'removed; the rest carried out' : 'read; nothing removed'}`);
+    return EXIT.failed;
+  }
+  say(apply ? `OK ${summary}` : summary);
+  if (!apply) {
+    say('dry run: nothing removed; give --yes to remove them, and the files git ignores in them');
+  }
   return EXIT.ok;
 }
 

@@ -1147,6 +1147,18 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       partway, as a rerun no longer knows the branch; in a team, one on --base by subject alone (a
       rebase merge changed a patch) is saved as a git bundle in the state archive first; --dry-run:
       prints the steps
+  worktree prune [--repo <name>] [--base <ref>] [--yes] [--session <id|name>]   removes your own worktrees whose
+      task is finished (verifying, done or dropped) and whose work is on the base, each with its branch,
+      in the repository --repo names, else the one it runs in: a worktree is for the task its branch
+      names (t<id>-), or on a detached HEAD, as teamrig merge leaves it, the one its folder names. Each
+      one passes every check of worktree remove; one that fails a check, or with a commit whose change
+      is not on --base (default the branch origin/HEAD names, which always judges a detached HEAD), is
+      kept and listed with why, one landed by subject alone too. Those of your unfinished tasks, of
+      other sessions, even ones you lead, and naming no task are only counted. It fetches nothing, so
+      fetch first. A dry run by default: lists each removal and the counts; --yes removes them, and with
+      each folder the files git ignores in it, such as a local .env, which no check looks at. REFUSED
+      outside a team, for a caller that names no session, or when git cannot list the worktrees; FAILED
+      when a removal failed, the rest carried out
   branch prune [--repo <name>] [--base <ref>] [--yes]   deletes the branches whose work is on --base
       (default the branch origin/HEAD names), local and on origin, in the repository --repo names, else
       the one it runs in: a branch with no commit off the base as it is; one whose every commit the base

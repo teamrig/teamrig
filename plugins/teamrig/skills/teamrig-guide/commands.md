@@ -9109,6 +9109,55 @@ link that would not go, or git refusing the removal) first puts each link it unl
 `(its links are back: node_modules)`, so the worktree still builds; a link it cannot put back is named with its target,
 to link again by hand.
 
+### teamrig worktree prune
+
+Removes the caller's own worktrees whose task is finished and whose work is on the base, each with its branch, so
+finished tasks leave no folders behind. `teamrig branch prune` keeps every branch a worktree has checked out, so run
+this one first.
+
+A worktree is for the task its branch names (`fix/t12-parser` is T12's), or, on no branch (a detached HEAD, as
+`teamrig merge` leaves it), the one its folder names (`fix-t12-parser`). It is looked at when the caller owns that task
+and the task is verifying, done or dropped. Then it passes every check of
+[teamrig worktree remove](#teamrig-worktree-remove): one that is locked, has uncommitted changes, holds a real
+`node_modules` folder or has a program running inside is kept. So is a branch with a commit whose change is not on the
+base, one landed by subject alone included (a rebase merge changed its patch): `teamrig worktree remove <path>
+--delete-branch` saves and removes that one. A detached HEAD goes once the branch `origin/HEAD` names holds every
+commit of it. Each one kept is listed with why.
+
+The worktrees of the caller's unfinished tasks, of other sessions, even ones the caller leads, and those that name no
+task are only counted. It fetches nothing, so fetch first: a base read before the last merge only keeps more.
+
+Without `--yes` it is a dry run: it lists each removal and the counts and removes nothing. On Windows it renames each
+looked-at folder aside and straight back, in a dry run too, as that is how it learns whether a program runs inside.
+With `--yes` each worktree is checked right before its removal; one that fails is told, the rest go on, and the run
+ends `FAILED` (exit 1). It refuses (exit 2) outside a team, for a caller that names no session, and when git cannot
+list the worktrees.
+
+A removed folder takes the files git ignores in it along, such as a local `.env` or a build: no check looks at them, as
+in `teamrig worktree remove`. Move out what you still need before `--yes`.
+
+Flags:
+
+- `--repo <name>`: the team repository (`delivery.repos.<name>`) to prune; default the repository it runs in.
+- `--base <ref>`: the branch the work lands on, for a worktree on a branch; default the branch `origin/HEAD` names.
+- `--yes`: removes the worktrees the dry run lists, and their branches.
+- `--session <id|name>`: the session whose worktrees go, when the tab is bound to none.
+
+Example:
+
+```sh
+teamrig worktree prune
+```
+
+Output:
+
+```text
+would remove /home/you/app-worktrees/fix-t12-parser (T12) and its branch fix/t12-parser: every commit of it is on origin/main
+kept /home/you/app-worktrees/fix-t14-routes (T14): /home/you/app-worktrees/fix-t14-routes has uncommitted changes or untracked files (notes.md): commit or remove them first
+worktrees: 1 to remove, 1 of finished tasks kept; left alone: 2 of your unfinished tasks, 9 of other sessions, 1 naming no task
+dry run: nothing removed; give --yes to remove them, and the files git ignores in them
+```
+
 ### teamrig branch prune
 
 Deletes the branches whose work is already on the base, local and on origin, so merged and dead branches do not pile

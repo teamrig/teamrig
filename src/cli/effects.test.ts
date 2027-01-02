@@ -211,6 +211,7 @@ const EXPECTED = {
   'public-text check': 'read',
   'worktree add': 'write',
   'worktree remove': 'write',
+  'worktree prune': 'write',
   'branch prune': 'write',
   test: 'write',
   'redact-exec': 'write',
