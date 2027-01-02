@@ -1912,7 +1912,10 @@ Pull requests: each run also reads every open pull request of each repository, a
 unmerged, or one that starts to conflict with its base, to fail its checks, or gets approved or changes requested,
 and with [github.activity] on one whose checks pass after failing or running; each is told once, never again while
 it lasts, and the first read of a repository only marks what is there. Failing checks are told once per head commit
-and failed job; a new commit or a re-run that fails is told again. It goes to the owner of the task the pull
+and failed job; a new commit or a re-run that fails is told again. News too is one that stops on its way to landing
+(in the merge queue, or its auto-merge switched on by a person): it left the queue or its auto-merge went off at the
+same head, told at the second read that finds it so; its head moved with that auto-merge still on; or it lost its
+approval. The line names the way back. It goes to the owner of the task the pull
 request's branch names (`t<id>-...`) when an author inside the repository pushed that branch to the repository
 itself, else to `[github.watcher]` (unset: the first holder of a service role holding `issue close`, else the
 lead). That answerer approves an outside change at its head alone, and teamrig's own ship merge takes that
@@ -1935,7 +1938,7 @@ Flags:
   naming the tasks added for it, and one to the lead when a repository starts failing (once, not at every run) or
   when every repository reads again, and one when it leaves out an outsider's issue it did not leave out before (by
   ref only, at most ten named), and one to each session with pull request news (at most eight pull requests named;
-  it also wakes the session for a conflict, failing checks or changes requested on its own pull request, a `t<id>-` branch by the
+  it also wakes the session for a conflict, failing checks, changes requested or a landing that stopped on its own pull request, a `t<id>-` branch by the
   repository's owner or a login in `github.owners`, when `wake.enabled`; an outsider's new pull request wakes no one, as
   it is the watcher's intake work). When its own pull request's checks start failing, it reads the
   end of each failed job's log (at most 5 a run) into `state/connectors/github/ci/<owner>-<name>-<number>.md` and the line names
@@ -2038,7 +2041,8 @@ The team's one watch on its GitHub repositories. The SessionStart and Stop hooks
 when none runs, so you do not run it yourself. Every `github.probeSeconds` (60 by default) it asks GitHub whether each
 repository's issues, pull requests or Actions runs changed, sending the answer it got last time: when nothing
 changed GitHub answers "not modified", which costs no rate limit. Only when something changed does it run
-`teamrig issue sync --auto`. After a sync that failed it waits 15 minutes for the next, and a repository it cannot
+`teamrig issue sync --auto`, and once more after a run that found a landing stopped. After a sync
+that failed it waits 15 minutes for the next, and a repository it cannot
 ask is synced every 15 minutes, so its failure still reaches the lead.
 
 It holds `state/connectors/github/watch.json` with its process id and kit version and renews it each round, so one runs per
