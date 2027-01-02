@@ -21,7 +21,7 @@ import { shortText, type CommitShort, type MemoryGate, type MemoryLook, type Mem
 import { Patience, standingBehind, waitsForCpu } from './patience.ts';
 import { takesShipSlot, type LineRequest, type RequestSource } from './process-request.ts';
 import type { TicketReads } from './ticket-reads.ts';
-import { isBesideHeavy, waitBeforeTurn, waitOnShares, type Hold } from './turn.ts';
+import { holdOf, isBesideHeavy, waitBeforeTurn, waitOnShares, type Hold } from './turn.ts';
 import { TurnsFile, type TurnsLook } from './turns-file.ts';
 import type { WaitCause } from './wait-cause.ts';
 import { causeOfLockWait } from './wait-log.ts';
@@ -1331,7 +1331,7 @@ export class HostLock {
 
   /** One look in its turn behind the waiters `ahead`: the lock for a step that takes the whole host ({@link takeInTurn}), else a share of it ({@link shareInTurn}). */
   private async inTurn(ticket: OwnTicket, ahead: readonly LockWaiter[], removeUnknown: boolean, ask: StepAsk, rules: AdmissionRules | undefined): Promise<Look> {
-    const hold = this.holdOf(ask, rules);
+    const hold = holdOf(ask, rules);
     const holding = this.holdingOf(ask.back);
     if (hold.kind === 'away') {
       return this.startInTurn(ticket, ahead, ask.need);
@@ -1354,24 +1354,6 @@ export class HostLock {
   /** The rules the line is ordered by as the team's config reads now ({@link HostLockPorts.admission}); none for a lock with no rules. */
   private async rulesNow(): Promise<AdmissionRules | undefined> {
     return this.ports.admission?.rules();
-  }
-
-  /**
-   * How a step that asks `ask` holds the host: the whole of it (the lock file) when exclusive; a small share when its
-   * need shares, in admission's `pipeline` mode at most `maxSmallParallel` at once; a heavy share in `pipeline` mode,
-   * at most `maxHeavyParallel` at once; else the whole host.
-   */
-  private holdOf(ask: StepAsk, admission: AdmissionRules | undefined): Hold {
-    if (ask.light === true) {
-      return { kind: 'away' };
-    }
-    if (ask.exclusive === true) {
-      return { kind: 'whole' };
-    }
-    if (ask.need?.shares === true) {
-      return { kind: 'small', cap: admission?.mode === 'pipeline' ? admission.maxSmallParallel : undefined };
-    }
-    return admission?.mode === 'pipeline' ? { kind: 'heavy', cap: admission.maxHeavyParallel } : { kind: 'whole' };
   }
 
   /**
@@ -1832,7 +1814,7 @@ export class HostLock {
     if (request === undefined) {
       return undefined;
     }
-    const hold = this.holdOf(ask, rules);
+    const hold = holdOf(ask, rules);
     const limit = ask.maxRunMinutes === undefined ? {} : { maxRunMinutes: ask.maxRunMinutes };
     const run = ask.run === undefined ? {} : { run: ask.run };
     return { ...request, needMb: this.heldMbOf(need), heavy: hold.kind !== 'small', exclusive: hold.kind === 'whole' || hold.kind === 'away', ...limit, ...run };

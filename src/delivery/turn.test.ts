@@ -1,8 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import type { AdmissionRules } from './admission.ts';
 import type { HostShare, LockHolder, LockWaiter, TicketRequest } from './host-lock.ts';
 import type { StepKind } from './process-request.ts';
-import { isBesideHeavy, waitBeforeTurn, waitOnShares, type Hold } from './turn.ts';
+import { holdOf, isBesideHeavy, waitBeforeTurn, waitOnShares, type Hold } from './turn.ts';
 
 const LATER = '2030-01-08T12:00:00.000Z';
 const SMALL: Hold = { kind: 'small', cap: 2 };
@@ -23,6 +24,38 @@ function share(id: string, over: Partial<HostShare> = {}): HostShare {
 
 const noAllCore = (): boolean => false;
 const testsTakeAll = (kind: StepKind | undefined): boolean => kind === 'test';
+
+describe('holdOf', () => {
+  const PIPELINE: AdmissionRules = { mode: 'pipeline', agingMinutes: 0, memoryPassMinutes: 15, perSessionRunning: 2, maxHeavyParallel: 3, maxSmallParallel: 4, defaultClass: 'Improvements' };
+  const SERIAL: AdmissionRules = { ...PIPELINE, mode: 'serial' };
+  const need = { shares: true, reserveMb: 100 };
+
+  it('gives a light step nothing yet, whatever else it asks', () => {
+    for (const rules of [PIPELINE, SERIAL, undefined]) {
+      assert.deepEqual(holdOf({ light: true, exclusive: true, need }, rules), { kind: 'away' });
+    }
+  });
+
+  it('gives an exclusive step the whole host, also one whose need is small', () => {
+    for (const rules of [PIPELINE, SERIAL, undefined]) {
+      assert.deepEqual(holdOf({ exclusive: true, need }, rules), WHOLE);
+    }
+  });
+
+  it('gives a small step a share, capped in pipeline mode alone', () => {
+    assert.deepEqual(holdOf({ need }, PIPELINE), { kind: 'small', cap: 4 });
+    assert.deepEqual(holdOf({ need }, SERIAL), { kind: 'small', cap: undefined });
+    assert.deepEqual(holdOf({ need }, undefined), { kind: 'small', cap: undefined });
+  });
+
+  it('gives any other step a heavy share in pipeline mode, else the whole host', () => {
+    for (const ask of [{}, { need: { ...need, shares: false } }]) {
+      assert.deepEqual(holdOf(ask, PIPELINE), { kind: 'heavy', cap: 3 });
+      assert.deepEqual(holdOf(ask, SERIAL), WHOLE);
+      assert.deepEqual(holdOf(ask, undefined), WHOLE);
+    }
+  });
+});
 
 describe('waitBeforeTurn', () => {
   it('has a step wait on a live lock, whoever is first in line', () => {

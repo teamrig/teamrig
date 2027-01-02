@@ -1,4 +1,5 @@
-import type { HostShare, LockHolder, LockWait, LockWaiter } from './host-lock.ts';
+import type { AdmissionRules } from './admission.ts';
+import type { HostShare, LockHolder, LockWait, LockWaiter, StepAsk } from './host-lock.ts';
 import { isHeavyShare } from './lock-records.ts';
 import { sharesShipSlot, takesShipSlot, type StepKind } from './process-request.ts';
 
@@ -7,6 +8,24 @@ import { sharesShipSlot, takesShipSlot, type StepKind } from './process-request.
  * share at most `cap` heavy shares at once, the whole host (the lock file), or nothing until it comes back (`away`).
  */
 export type Hold = { readonly kind: 'away' } | { readonly kind: 'small'; readonly cap: number | undefined } | { readonly kind: 'heavy'; readonly cap: number } | { readonly kind: 'whole' };
+
+/**
+ * How a step that asks `ask` holds the host: nothing yet when light; the whole of it (the lock file) when exclusive; a small share when its need
+ * shares, in `pipeline` mode at most `maxSmallParallel` at once; a heavy share in `pipeline` mode, at most
+ * `maxHeavyParallel` at once; else the whole host.
+ */
+export function holdOf(ask: Pick<StepAsk, 'light' | 'exclusive' | 'need'>, rules: AdmissionRules | undefined): Hold {
+  if (ask.light === true) {
+    return { kind: 'away' };
+  }
+  if (ask.exclusive === true) {
+    return { kind: 'whole' };
+  }
+  if (ask.need?.shares === true) {
+    return { kind: 'small', cap: rules?.mode === 'pipeline' ? rules.maxSmallParallel : undefined };
+  }
+  return rules?.mode === 'pipeline' ? { kind: 'heavy', cap: rules.maxHeavyParallel } : { kind: 'whole' };
+}
 
 /**
  * What keeps a step from its turn before the host is looked at: `lock`, the lock's live holder or one that cannot be
