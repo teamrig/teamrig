@@ -4,7 +4,7 @@ import type { ModuleImporter } from '../composition/loader.ts';
 import type { PaneOpen } from '../plugin-api/index.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
 import { terminalDeclarationData } from '../testing/manifests.ts';
-import { besideOf, candidatesOf, FOCUS_LOST_NOTE, mintWakeToken, openedWords, openSplit, openTab } from './open-tab.ts';
+import { besideOf, candidatesOf, FOCUS_LOST_NOTE, mintWakeToken, namesWindows, openedWords, openSplit, openTab } from './open-tab.ts';
 import type { TabRequest } from './terminals.ts';
 import type { Env } from '../core/home.ts';
 
@@ -184,6 +184,21 @@ describe('candidatesOf (T6335)', () => {
     assert.deepEqual(await candidatesOf('auto', { env: {}, platform: 'linux' }), ['gnome-terminal', 'konsole', 'x-terminal-emulator']);
     assert.deepEqual(await candidatesOf('konsole', { env: { TMUX: 'x' }, platform: 'win32' }), ['konsole']);
     assert.deepEqual(await candidatesOf('print', { env: { TMUX: 'x' }, platform: 'linux' }), []);
+  });
+});
+
+describe('namesWindows (T4584)', () => {
+  it('holds where the terminal a tab opens in names windows, and not for another one, or for print', async () => {
+    assert.equal(await namesWindows('auto', { env: {}, platform: 'win32' }), true);
+    assert.equal(await namesWindows('auto', { env: {}, platform: 'linux' }), false);
+    assert.equal(await namesWindows('auto', { env: { TMUX: 'x' }, platform: 'darwin' }), false);
+    assert.equal(await namesWindows('konsole', { env: {}, platform: 'win32' }), false);
+    assert.equal(await namesWindows('print', { env: {}, platform: 'win32' }), false);
+  });
+
+  it('reads the first terminal alone when a later one names windows', async () => {
+    assert.deepEqual(await candidatesOf('auto', { env: { TMUX: 'x' }, platform: 'win32' }), ['tmux', 'windows-terminal']);
+    assert.equal(await namesWindows('auto', { env: { TMUX: 'x' }, platform: 'win32' }), false);
   });
 });
 

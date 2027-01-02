@@ -27,6 +27,7 @@ import { approvalRolesOf, waitAnswerersOf } from '../../register/approval.ts';
 import { byFlagKind, checkTasks, leaderWaitFlags, noIssueFlags, peerWaitFlags, runFileFlags, unknownGoalFlags, untriagedFlags } from '../../register/check.ts';
 import { currentWeekOf } from '../../register/week.ts';
 import type { ApprovalVerdict, TaskFields } from '../../register/events.ts';
+import { namesWindows } from '../../open/open-tab.ts';
 import { fitLines, leftOfWeek, overLimitFlag, weekFit, type WeekFit } from '../../register/fit.ts';
 import type { Task } from '../../register/fold.ts';
 import type { RunFiles } from '../../register/hand-step.ts';
@@ -1579,7 +1580,21 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const chat = chatConfigWarnings(own.team, own.config.chat, own.config.connectors, await teamChatConnectors(own.config));
   const openTabs = await openTabsOf(runtime, own.paths);
   const day = await hintDayOf(own.config, async () => await readStoredWeek(runtime, own.paths, own.config, now.getTime()));
-  const offHelps = offHelpsWarnings({ team: own.team, config: own.config, tasks, otherTeams: otherTeamConfigs(loaded, own.team), now: now.getTime(), usedPct, openTabs, day }, FEATURE_HINTS);
+  const offHelps = offHelpsWarnings(
+    {
+      team: own.team,
+      config: own.config,
+      tasks,
+      otherTeams: otherTeamConfigs(loaded, own.team),
+      now: now.getTime(),
+      usedPct,
+      openTabs,
+      day,
+      machineTeams: loaded.teams.size,
+      namesWindows: await namesWindows(own.config.open.terminal, runtime),
+    },
+    FEATURE_HINTS,
+  );
   const lead = own.config.roles.lead;
   const cover = coverUnowned([...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...ownerGate, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...runaway, ...stalled, ...roles, ...chat, ...offHelps], own.snapshot.state.tasks.values(), runtime.userHome);
   return { sections, scope, skills, skillsDir: own.paths.skills, hires, duties, held, unowned: cover.unowned, covered: cover.covered, lead, decisions };

@@ -22,6 +22,10 @@ export interface HintContext {
   readonly openTabs: readonly TabNeed[];
   /** The account's day; undefined while it is unknown, or the budget's settings leave no hint to read it. */
   readonly day: DayPlan | undefined;
+  /** How many teams this machine holds, of any tree, this one included. */
+  readonly machineTeams: number;
+  /** Whether the terminal the team's tabs open in can open one in a window of a given name. */
+  readonly namesWindows: boolean;
 }
 
 /** One feature that is off by default, and when it would help. */

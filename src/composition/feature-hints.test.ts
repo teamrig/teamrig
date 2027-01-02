@@ -14,7 +14,7 @@ import { FakeGh } from '../testing/fake-gh.ts';
 import { HINT_NOW, hintContext } from '../testing/hint-context.ts';
 import { testTask } from '../testing/task.ts';
 import { teamConfigOf } from '../testing/team-tree.ts';
-import { FEATURE_HINTS, OFF_HELPS_MIN_CHANGED_TASKS, OFF_HELPS_MIN_ISSUE_TASKS, OFF_HELPS_MIN_OPEN_TABS } from './feature-hints.ts';
+import { FEATURE_HINTS, OFF_HELPS_MAX_SHARED_WINDOW_TABS, OFF_HELPS_MIN_CHANGED_TASKS, OFF_HELPS_MIN_ISSUE_TASKS, OFF_HELPS_MIN_OPEN_TABS } from './feature-hints.ts';
 
 /** The two rows that read which issues the active tasks hold. */
 const ISSUE_LINK_HINTS = FEATURE_HINTS.filter((hint) => hint.key === 'github.repos' || hint.key === 'github.statusPush');
@@ -251,6 +251,33 @@ describe('the feature hints: needsYou.osToast (T4584)', () => {
     const openTabs = [asking('alpha', PROMPT_HOLD_MS)];
     assert.equal(lineOf('needsYou.osToast', { config: testConfig({ needsYou: { enabled: false } }), openTabs }), undefined);
     assert.equal(lineOf('needsYou.osToast', { config: testConfig({ needsYou: { osToast: true } }), openTabs }), undefined);
+  });
+});
+
+describe('the feature hints: open.teamWindow (T4584)', () => {
+  const tabs = (count: number): TabNeed[] => Array.from({ length: count }, (_, index) => openTab(`s${index}`));
+
+  it('names the teams of the machine and the open tabs', () => {
+    assert.equal(
+      lineOf('open.teamWindow', { namesWindows: true, machineTeams: 2, openTabs: tabs(3) }),
+      'OFF-HELPS open.teamWindow is off: this machine has 2 teams, and 3 tabs of this team are open: each new tab opens in the window used last, ' +
+        "and with it on, in one window of the team's own, apart from every other tab. " +
+        'Turn on: teamrig config set open.teamWindow true; or add open.teamWindow to featureHints.dismiss to stop this line',
+    );
+    assert.match(lineOf('open.teamWindow', { namesWindows: true, machineTeams: 2, openTabs: tabs(1) }) ?? '', /, and 1 tab of this team is open: /u);
+  });
+
+  it("names the tabs alone for the machine's one team, once they are many", () => {
+    const many = OFF_HELPS_MAX_SHARED_WINDOW_TABS + 1;
+    assert.match(lineOf('open.teamWindow', { namesWindows: true, openTabs: tabs(many) }) ?? '', /^OFF-HELPS open\.teamWindow is off: 6 tabs of this team are open: /u);
+    assert.equal(lineOf('open.teamWindow', { namesWindows: true, openTabs: tabs(many - 1) }), undefined);
+  });
+
+  it('says nothing with no tab open, in a terminal that names no window, or with it on', () => {
+    const openTabs = tabs(8);
+    assert.equal(lineOf('open.teamWindow', { namesWindows: true, machineTeams: 2 }), undefined);
+    assert.equal(lineOf('open.teamWindow', { machineTeams: 2, openTabs }), undefined);
+    assert.equal(lineOf('open.teamWindow', { config: testConfig({ open: { teamWindow: true } }), namesWindows: true, machineTeams: 2, openTabs }), undefined);
   });
 });
 

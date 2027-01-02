@@ -69,6 +69,14 @@ export function windowClassAmong(declarations: readonly TerminalDeclaration[], i
   return undefined;
 }
 
+/**
+ * Whether the first terminal among `ids`, the one a tab opens in, names the window a pane opens in (`pane.window`). A
+ * later one is tried only when the first cannot open, so what it supports tells nothing of where tabs open.
+ */
+export function firstNamesWindows(declarations: readonly TerminalDeclaration[], ids: readonly string[]): boolean {
+  return declarations.find((declaration) => declaration.id === ids[0])?.manifest['pane.window']?.kind === 'supported';
+}
+
 /** The variables the terminals set in their panes to tell a run it works inside them, each once, in table order. */
 export function insideVariables(declarations: readonly TerminalDeclaration[]): readonly string[] {
   return [...new Set(declarations.flatMap((declaration) => (declaration.place?.inside === undefined ? [] : [declaration.place.inside])))];

@@ -222,6 +222,25 @@ const osToastHint: FeatureHint = {
   turnOn: () => `${KIT_NAME} config set needsYou.osToast true`,
 };
 
+/** The most tabs of one team a window holds beside other tabs before finding one of them takes a search. */
+export const OFF_HELPS_MAX_SHARED_WINDOW_TABS = 5;
+
+/** The window of the team's own: it opens only in a terminal that names windows, so elsewhere it is not asked about. */
+const teamWindowHint: FeatureHint = {
+  key: 'open.teamWindow',
+  isOff: (config) => !config.open.teamWindow,
+  wouldHelp: ({ openTabs, machineTeams, namesWindows }) => {
+    const shared = machineTeams > 1 && openTabs.length > 0;
+    if (!namesWindows || (!shared && openTabs.length <= OFF_HELPS_MAX_SHARED_WINDOW_TABS)) {
+      return undefined;
+    }
+    const teams = shared ? `this machine has ${machineTeams} teams, and ` : '';
+    const tabs = openTabs.length === 1 ? '1 tab of this team is open' : `${openTabs.length} tabs of this team are open`;
+    return `${teams}${tabs}: each new tab opens in the window used last, and with it on, in one window of the team's own, apart from every other tab`;
+  },
+  turnOn: () => `${KIT_NAME} config set open.teamWindow true`,
+};
+
 /** The hint table, in the order `check` prints it; each other off-by-default feature joins it with its probe (#1864). */
 export const FEATURE_HINTS: readonly FeatureHint[] = [
   importHint,
@@ -232,4 +251,5 @@ export const FEATURE_HINTS: readonly FeatureHint[] = [
   pauseByPriorityHint,
   tabStatusHint,
   osToastHint,
+  teamWindowHint,
 ];
