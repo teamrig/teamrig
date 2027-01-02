@@ -85,6 +85,47 @@ describe('listLines', () => {
     assert.deepEqual(listLines(rows, true), [`${formatTask(testTask({ id: 'T5', status: 'in-progress' }), undefined, TREE)} · ahead: in progress`, formatTask(testTask(), undefined, TREE)]);
   });
 
+  it('prints the open subtasks of a row under it, two spaces deeper, in both forms (T5202)', () => {
+    const at = NOW.toISOString();
+    const subtasks = [
+      { n: 1, title: 'Write the specs', status: 'done', at, by: 'alpha' },
+      { n: 2, title: 'Ship it', status: 'open', at, by: 'alpha' },
+    ] as const;
+    const rows = [row({ id: 'T1', subtasks })];
+    assert.deepEqual(listLines(rows, true), [formatTask(testTask({ subtasks }), undefined, TREE), '  T1.2 Ship it']);
+    assert.deepEqual(listLines(rows, false), ['LIST 1 task(s) (short rows; --all for every field)', 'T1 open, p2, owner alpha | Add a health check', '  T1.2 Ship it']);
+  });
+
+  /** `count` open steps, each with a title past the short form's cut. */
+  function openSteps(count: number): Task['subtasks'] {
+    return Array.from({ length: count }, (_, index) => ({ n: index + 1, title: LONG_TITLE, status: 'open', at: NOW.toISOString(), by: 'alpha' }));
+  }
+
+  it("cuts a long subtask title in the short form as a task's, and prints it whole with --all (T5202)", () => {
+    const rows = [row({ id: 'T1', subtasks: openSteps(1) })];
+    assert.equal(listLines(rows, false).at(-1), '  T1.1 Move the nightly export onto the shared queue and drop the…');
+    assert.equal(listLines(rows, true).at(-1), `  T1.1 ${LONG_TITLE}`);
+  });
+
+  it('counts the tasks the short form leaves out, not their subtasks (T5202)', () => {
+    const rows = manyTasks(60).map(({ task }) => row({ ...task, subtasks: openSteps(1) }));
+    const lines = listLines(rows, false);
+    assert.equal(printedChars(lines) <= SHORT_FORM_CHARS, true);
+    const shown = lines.filter((line) => /^T\d+ /.test(line)).length;
+    assert.match(lines.at(-1) ?? '', new RegExp(`^\\+${60 - shown} more[ ,]`));
+  });
+
+  it('says how many subtasks of the last task shown the cut leaves out, with tasks after it or none (T5202)', () => {
+    const long = row({ id: 'T1', priority: 1, subtasks: openSteps(80) });
+    const alone = listLines([long], false);
+    const shown = alone.filter((line) => line.startsWith('  T1.')).length;
+    assert.equal(alone.at(-1), `+${80 - shown} more subtask(s) of the last task shown (--all lists every task in full)`);
+    const followed = listLines([long, row({ id: 'T2', priority: 2 })], false);
+    const shownToo = followed.filter((line) => line.startsWith('  T1.')).length;
+    assert.equal(followed.at(-1), `+1 more, and ${80 - shownToo} more subtask(s) of the last task shown (--all lists every task in full)`);
+    assert.equal(printedChars(followed) <= SHORT_FORM_CHARS, true);
+  });
+
   it("prints one owner's tasks as short rows in plan order, without an owner summary", () => {
     const rows = [row({ id: 'T3', priority: 2 }), row({ id: 'T1', priority: 2, due: '2030-01-09' }), row({ id: 'T2', priority: 1, title: LONG_TITLE })];
     assert.deepEqual(listLines(rows, false), [

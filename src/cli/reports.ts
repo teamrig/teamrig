@@ -11,7 +11,7 @@ import type { Task } from '../register/fold.ts';
 import { DEFAULT_LEVEL_NAMES, type LevelNames } from '../register/level-names.ts';
 import type { TaskStatus } from '../register/model.ts';
 import { planOrder, type TaskTree, type WaitingOnYou } from '../register/tree.ts';
-import { aheadText, formatShortTask, formatTask, formatWaitingOnYou, type PlacedRow } from '../register/views.ts';
+import { aheadText, formatShortTask, formatTask, formatWaitingOnYou, openSubtaskLines, type PlacedRow } from '../register/views.ts';
 import { formatSkillFlag, type SkillFlag } from '../skills/lint.ts';
 import { formatHeldFlag, type HeldFlag } from './restart-held-check.ts';
 import { coveredHeading, coveredRow, unownedHeading, unownedRow, type CoveredWarning, type UnownedWarning } from './unowned.ts';
@@ -160,10 +160,13 @@ function firstOf(lines: readonly string[], shown: number): string[] {
 
 /**
  * `list`: every field of every row with `all`, in the given order, else the short form; each row ends with why it
- * sorts ahead of the next one ({@link aheadText}); `names` labels each level.
+ * sorts ahead of the next one ({@link aheadText}), and its open subtasks follow it two spaces deeper (T5202); `names`
+ * labels each level.
  */
 export function listLines(rows: readonly TaskRow[], all: boolean, names: LevelNames = DEFAULT_LEVEL_NAMES): string[] {
-  return all ? rows.map((row, index) => `${formatTask(row.task, row.team, row.tree, names)}${aheadText(row, rows[index + 1])}`) : shortList(rows, names);
+  return all
+    ? rows.flatMap((row, index) => [`${formatTask(row.task, row.team, row.tree, names)}${aheadText(row, rows[index + 1])}`, ...openSubtaskLines(row.task, '  ')])
+    : shortList(rows, names);
 }
 
 function ownerOf({ task, team }: TaskRow): string {
@@ -200,15 +203,42 @@ function shortList(rows: readonly TaskRow[], names: LevelNames): string[] {
   const grouped = groupUnderFeatures([...rows].sort(byRowPlanOrder));
   const tops = grouped.filter(({ depth }) => depth === 0).map(({ row }) => row);
   const nextTop = new Map(tops.map((row, index) => [row, tops[index + 1]]));
-  const line = ({ row, depth }: GroupedRow<TaskRow>) => {
+  const linesOf = ({ row, depth }: GroupedRow<TaskRow>): ShortLine[] => {
     const ahead = depth === 0 ? aheadText(row, nextTop.get(row)) : '';
-    return `${'  '.repeat(depth)}${formatShortTask(row.task, SHORT_TITLE_CHARS, row.team, row.tree, names)}${ahead}`;
+    const steps = openSubtaskLines(row.task, '  '.repeat(depth + 1), SHORT_TITLE_CHARS);
+    return [
+      { kind: 'task', text: `${'  '.repeat(depth)}${formatShortTask(row.task, SHORT_TITLE_CHARS, row.team, row.tree, names)}${ahead}` },
+      ...steps.map((text): ShortLine => ({ kind: 'subtask', text })),
+    ];
   };
+  const head = [`LIST ${rows.length} task(s)${ownerCount}${hint}`, ...summary].map((text): ShortLine => ({ kind: 'head', text }));
+  const lines = [...head, ...grouped.flatMap(linesOf)];
   return fitBudget(
-    [`LIST ${rows.length} task(s)${ownerCount}${hint}`, ...summary, ...grouped.map(line)],
+    lines.map(({ text }) => text),
     SHORT_FORM_CHARS,
-    (left) => `+${left} more (--all lists every task in full)`,
+    (left) => `+${leftOutText(lines.slice(lines.length - left))} (--all lists every task in full)`,
   );
+}
+
+/** A line of the short `list`: its head (the `LIST` line and the owners' counts), a task's row, or an open subtask under one. */
+interface ShortLine {
+  readonly kind: 'head' | 'task' | 'subtask';
+  readonly text: string;
+}
+
+/**
+ * What the short `list` leaves out, `left` being its lines from the cut on: `12 more` tasks, a task's subtasks going
+ * uncounted with it, and `3 more subtask(s) of the last task shown` when the cut falls among those (T5202).
+ */
+function leftOutText(left: readonly ShortLine[]): string {
+  const tasks = left.filter(({ kind }) => kind === 'task').length;
+  const nextTask = left.findIndex(({ kind }) => kind === 'task');
+  const subtasks = left.slice(0, nextTask === -1 ? left.length : nextTask).filter(({ kind }) => kind === 'subtask').length;
+  const ofLast = `${subtasks} more subtask(s) of the last task shown`;
+  if (subtasks === 0) {
+    return `${tasks} more`;
+  }
+  return tasks === 0 ? ofLast : `${tasks} more, and ${ofLast}`;
 }
 
 /** `check`: every flag in full with `all`, else the short form. */

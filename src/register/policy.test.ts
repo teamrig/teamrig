@@ -2655,3 +2655,43 @@ describe("RegisterPolicy.decide: a session waited on below the owner's leaders a
     assert.deepEqual(policy.decide(legacy, 'bravo', 'owner decided: go', 'off', 'owner'), { ok: false, error: "only the owner (alpha) or the lead (lead) records the owner's decision on T1" });
   });
 });
+
+describe('RegisterPolicy.subtask: the steps of a task (T5202)', () => {
+  const policy = new RegisterPolicy(testConfig({ sessions: ['lead', 'alpha', 'bravo', 'charlie'], leads: { alpha: ['bravo'] } }));
+  const task = testTask({ owner: 'bravo', subtasks: [{ n: 1, title: 'Write it', status: 'open', at: NOW.toISOString(), by: 'bravo' }] });
+  const add = { action: 'add', n: 2, title: 'Ship it' } as const;
+
+  it("lets the task's owner, the lead and a sub-lead above the owner change its steps", () => {
+    for (const caller of ['bravo', 'lead', 'alpha']) {
+      assert.deepEqual(policy.subtask(task, caller, add), { ok: true, value: add }, caller);
+    }
+  });
+
+  it('refuses any other session, naming who may', () => {
+    assert.match(error(policy.subtask(task, 'charlie', add)), /^only the owner \(bravo\) or .* changes the subtasks of T1$/);
+  });
+
+  it('refuses a blank, multi-line or secret-holding title and a change the steps cannot take, each named after the task', () => {
+    assert.equal(error(policy.subtask(task, 'bravo', { ...add, title: ' ' })), 'T1: a subtask title is blank');
+    assert.equal(error(policy.subtask(task, 'bravo', { ...add, title: 'a\nb' })), 'T1: a subtask title is one line');
+    assert.match(error(policy.subtask(task, 'bravo', { ...add, title: `log in at ${credentialUrl()}` })), /^T1: title looks like it holds a secret/);
+    assert.equal(error(policy.subtask(task, 'bravo', { ...add, n: 3 })), 'T1: subtask 3 is not the next number, 2');
+    assert.equal(error(policy.subtask(task, 'bravo', { action: 'reopen', n: 1 })), 'T1: subtask 1 is open');
+    assert.equal(error(policy.subtask(task, 'bravo', { action: 'done', n: 4 })), 'T1: there is no subtask 4');
+  });
+
+  it("holds a step's title to the limit of a task's, register.maxTitle", () => {
+    const short = new RegisterPolicy(testConfig({ sessions: ['lead', 'bravo'], register: { maxTitle: 20 } }));
+    const longest = { ...add, title: 'x'.repeat(20) };
+    assert.deepEqual(short.subtask(task, 'bravo', longest), { ok: true, value: longest });
+    assert.equal(error(short.subtask(task, 'bravo', { ...add, title: 'x'.repeat(21) })), 'T1: the title has 21 characters; the limit is 20');
+  });
+
+  it('refuses a new step on a done or dropped task, whose own steps still move', () => {
+    for (const status of ['done', 'dropped'] as const) {
+      const finished = { ...task, status };
+      assert.equal(error(policy.subtask(finished, 'bravo', add)), `T1 is ${status}: a finished task takes no new subtask`);
+      assert.deepEqual(policy.subtask(finished, 'bravo', { action: 'done', n: 1 }), { ok: true, value: { action: 'done', n: 1 } });
+    }
+  });
+});

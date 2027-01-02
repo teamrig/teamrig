@@ -31,6 +31,20 @@ describe('writerLineOf', () => {
     assert.equal(viaPath.kind === 'take' ? viaPath.program : undefined, KIT_PATH, 'the program word the line ran it by');
   });
 
+  it("takes the four subtask commands, which write only a task's own steps (T5202)", () => {
+    assert.deepEqual(bash('teamrig subtask add T1 --title "Write the specs" --session w1'), {
+      kind: 'take',
+      command: 'subtask add',
+      program: 'teamrig',
+      argv: ['subtask', 'add', 'T1', '--title', 'Write the specs', '--session', 'w1'],
+    });
+    for (const action of ['done', 'drop', 'reopen']) {
+      const line = bash(`teamrig subtask ${action} T1.2`);
+      assert.equal(line.kind === 'take' ? line.command : undefined, `subtask ${action}`);
+      assert.equal(kindOf(bash(`teamrig subtask ${action} T1.2 --session w2`)), 'refuse', `${action} as another session`);
+    }
+  });
+
   it('takes the same line from PowerShell and cmd', () => {
     assert.equal(kindOf(writerLineOf("teamrig add --title 'a b'", 'powershell', CALLER, [])), 'take');
     assert.equal(kindOf(writerLineOf('teamrig add --title "a b"', 'cmd', CALLER, [])), 'take');

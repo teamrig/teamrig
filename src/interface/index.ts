@@ -47,6 +47,7 @@ export {
   type ServedImported,
   type ServedMoved,
   type ServedStatusChange,
+  type ServedSubtaskChange,
   type ServedUpdate,
 } from './history.ts';
 export { inboxBody, type InboxBody, type InboxInput, type ServedLine } from './inbox.ts';
@@ -134,6 +135,7 @@ export {
   type ServedDescriptionCut,
   type ServedPrep,
   type ServedSizeBase,
+  type ServedSubtask,
   type ServedTask,
   type ServedWait,
   type TasksBody,

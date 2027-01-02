@@ -8,6 +8,7 @@ import { itemTypeOf } from './item-types.ts';
 import { DEFAULT_LEVEL_NAMES, levelLabel, type LevelNames } from './level-names.ts';
 import type { ApprovalAnswer, Task } from './fold.ts';
 import { ACTIVE_STATUSES, GITHUB_SOURCE, isFeature, priorityText, type TaskStatus } from './model.ts';
+import { openSubtasks, type SubtaskStatus } from './subtasks.ts';
 import { isUntriaged, type Leaders } from './park.ts';
 import { reviewLines, reviewPartNames } from './review.ts';
 import { decidingKey, planOrder, type RankedPlace, type TaskTree, type Unblocks, type WaitingOnYou } from './tree.ts';
@@ -430,6 +431,8 @@ export function formatEvent(event: RegisterEvent, zone: TimeZone): string {
       return `${head} to=${event.to}`;
     case 'imported':
       return `${head} manifest=${shortSha256(event.manifestSha256)}`;
+    case 'subtask':
+      return `${head} ${event.action}=${event.n}${event.title === undefined ? '' : ` "${event.title}"`}`;
   }
 }
 
@@ -495,8 +498,30 @@ function descriptionLines(description: string): string[] {
 }
 
 /**
+ * Each open step of `task` (T5202) as `<indent>T5.2 <title>`, in number order: what is left of it; each title whole, or
+ * cut to `titleChars` characters when given.
+ */
+export function openSubtaskLines(task: Task, indent: string, titleChars?: number): string[] {
+  return openSubtasks(task.subtasks).map(({ n, title }) => `${indent}${task.id}.${n} ${titleChars === undefined ? title : cut(title, titleChars)}`);
+}
+
+/**
+ * `subtasks: 1 of 3 done, 1 dropped`, then its open steps ({@link openSubtaskLines}), for `show`; nothing for a task with
+ * none. A dropped step counts in neither number, as it will never be done.
+ */
+export function subtaskDetailLines(task: Task): string[] {
+  if (task.subtasks.length === 0) {
+    return [];
+  }
+  const count = (status: SubtaskStatus) => task.subtasks.filter((subtask) => subtask.status === status).length;
+  const dropped = count('dropped');
+  const kept = task.subtasks.length - dropped;
+  return [`subtasks: ${count('done')} of ${kept} done${dropped === 0 ? '' : `, ${dropped} dropped`}`, ...openSubtaskLines(task, '  ')];
+}
+
+/**
  * `show`: the task line, its description (its sections, {@link descriptionLines}), a feature's parts
- * ({@link featurePartsText}), its status details, its files, then its history; `tree` reads the task line as {@link formatTask} does, and `extras.sizeCost` words its
+ * ({@link featurePartsText}), its subtasks ({@link subtaskDetailLines}), its status details, its files, then its history; `tree` reads the task line as {@link formatTask} does, and `extras.sizeCost` words its
  * size's cost beside the percent.
  */
 export function formatTaskDetail(task: Task, events: readonly RegisterEvent[], tree: TaskTree, extras: DetailExtras): string {
@@ -510,6 +535,7 @@ export function formatTaskDetail(task: Task, events: readonly RegisterEvent[], t
   if (isFeature(task)) {
     lines.push(featurePartsText(task, tree));
   }
+  lines.push(...subtaskDetailLines(task));
   if (task.pin !== null) {
     lines.push(`pinned by ${task.pin}: above every other task of ${task.owner}`);
   }
