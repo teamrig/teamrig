@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { request as httpRequest } from 'node:http';
 import { FakeClock } from '../testing/fake-clock.ts';
-import { fakeBodyReader } from '../testing/serve-request.ts';
+import { fakeBodyReader, stayingCaller } from '../testing/serve-request.ts';
 import { serveApp, textAnswer } from './app.ts';
 import { isProof, ServeCredentials } from './credentials.ts';
 import type { BodyRead, ServeHandler } from './listener.ts';
@@ -97,6 +97,71 @@ describe('nodeLocalListener', () => {
   });
 });
 
+/** Settles once `left` aborted, at once when it has. */
+function aborted(left: AbortSignal): Promise<void> {
+  return left.aborted ? Promise.resolve() : new Promise((done) => left.addEventListener('abort', () => done(), { once: true }));
+}
+
+describe('ServeRequest.left on a real connection', () => {
+  it('aborts when the caller closes its connection while the handler still works', async () => {
+    let sawLeft: () => void = () => undefined;
+    const handled = new Promise<void>((done) => {
+      sawLeft = done;
+    });
+    const listening = await nodeLocalListener.listen(0, async (request) => {
+      client.destroy();
+      await aborted(request.left);
+      sawLeft();
+      return textAnswer(200, 'nobody reads this\n');
+    });
+    const client = httpRequest({ host: '127.0.0.1', port: listening.port, path: '/' });
+    client.on('error', () => undefined);
+    try {
+      client.end();
+      await handled;
+    } finally {
+      await listening.close();
+    }
+  });
+
+  it('aborts for a caller that left while its body was still read, before the handler looked', async () => {
+    let sawLeft: () => void = () => undefined;
+    const handled = new Promise<void>((done) => {
+      sawLeft = done;
+    });
+    const listening = await nodeLocalListener.listen(0, async (request) => {
+      client.destroy();
+      assert.deepEqual(await request.readBody(CAP, 60_000), { kind: 'failed' });
+      await aborted(request.left);
+      sawLeft();
+      return textAnswer(200, 'nobody reads this\n');
+    });
+    const client = httpRequest({ host: '127.0.0.1', port: listening.port, method: 'POST', path: '/' });
+    client.on('error', () => undefined);
+    try {
+      client.write('part');
+      await handled;
+    } finally {
+      await listening.close();
+    }
+  });
+
+  it('stays unaborted after an answer sent whole, its connection closed since', async () => {
+    const lefts: AbortSignal[] = [];
+    const listening = await nodeLocalListener.listen(0, async (request) => {
+      lefts.push(request.left);
+      return textAnswer(200, 'whole\n');
+    });
+    try {
+      const response = await fetch(`http://127.0.0.1:${listening.port}/`);
+      assert.equal(await response.text(), 'whole\n');
+    } finally {
+      await listening.close();
+    }
+    assert.deepEqual(lefts.map((left) => left.aborted), [false]);
+  });
+});
+
 describe('nodeAskProof', () => {
   it('reads nothing from a port where no service listens', async () => {
     const listening = await nodeLocalListener.listen(0, () => Promise.reject(new Error('unused')));
@@ -132,7 +197,7 @@ describe('nodeAskOneTimeCode', () => {
 
 describe('serveRequestOf', () => {
   it('reads the path and query, lower-cases header names and joins a header sent twice', () => {
-    const read = serveRequestOf('GET', '/api/read?team=t1&documents=tasks', { Host: '127.0.0.1:1', 'x-twice': ['a', 'b'] }, fakeBodyReader());
+    const read = serveRequestOf('GET', '/api/read?team=t1&documents=tasks', { Host: '127.0.0.1:1', 'x-twice': ['a', 'b'] }, fakeBodyReader(), stayingCaller());
     assert.equal(read.path, '/api/read');
     assert.equal(read.query.get('team'), 't1');
     assert.equal(read.headers.get('host'), '127.0.0.1:1');

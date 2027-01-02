@@ -13,7 +13,7 @@ import { parseServeRecord, serveRecordText, type ServeRecord } from '../../serve
 import { CLI_PID, CliHarness, KIT, type CliResult } from '../../testing/cli-harness.ts';
 import { FakeFolderPrivacy } from '../../testing/fake-folder-privacy.ts';
 import { FAKE_FREE_PORT, FakeServe } from '../../testing/fake-serve.ts';
-import { fakeBodyReader } from '../../testing/serve-request.ts';
+import { fakeBodyReader, stayingCaller } from '../../testing/serve-request.ts';
 import { seedKitHome } from '../../testing/kit-home.ts';
 import { EXIT } from '../runtime.ts';
 import { hookEnvAllows, hookEnvListOf } from '../../serve/hook-env.ts';
@@ -49,7 +49,7 @@ function world(steps: readonly Step[] = []): { readonly serve: FakeServe; readon
 async function ask(serve: FakeServe, path: string, query: Record<string, string> = {}): Promise<ServeReply> {
   const handler = serve.handler;
   assert.ok(handler !== undefined, 'the service listens');
-  const request: ServeRequest = { method: 'GET', path, query: new URLSearchParams(query), headers: new Map([['host', `127.0.0.1:${serve.port}`]]), readBody: fakeBodyReader() };
+  const request: ServeRequest = { method: 'GET', path, query: new URLSearchParams(query), headers: new Map([['host', `127.0.0.1:${serve.port}`]]), readBody: fakeBodyReader(), left: stayingCaller() };
   return handler(request);
 }
 
@@ -145,7 +145,7 @@ describe('teamrig serve', () => {
             [HOOK_NONCE_HEADER, nonce],
             [HOOK_MAC_HEADER, hookRequestMac('minted-2', nonce, body)],
           ]);
-          const reply = await handler({ method: 'POST', path: HOOK_PATH, query: new URLSearchParams(), headers, readBody: fakeBodyReader(body) });
+          const reply = await handler({ method: 'POST', path: HOOK_PATH, query: new URLSearchParams(), headers, readBody: fakeBodyReader(body), left: stayingCaller() });
           status = statusOf(reply);
           const mac = reply.kind === 'answer' ? reply.headers[HOOK_ANSWER_MAC_HEADER] : undefined;
           signedAnswer = mac !== undefined && isHookAnswerMac('minted-2', nonce, bodyOf(reply), mac);

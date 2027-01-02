@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { fakeBodyReader, type FakeBody } from '../testing/serve-request.ts';
+import { fakeBodyReader, stayingCaller, type FakeBody } from '../testing/serve-request.ts';
 import { SECURITY_HEADERS } from './app.ts';
 import { HOOK_BODY_LIMIT, hookRoute, type HookCall, type HookOutcome } from './hook-route.ts';
 import { HOOK_ANSWER_MAC_HEADER, HOOK_MAC_HEADER, HOOK_NONCE_HEADER, HOOK_PATH, hookRequestMac, isHookAnswerMac } from './hook-signing.ts';
@@ -22,7 +22,7 @@ const CALL = {
 };
 
 function request(body: FakeBody, headers: Readonly<Record<string, string>>, method = 'POST'): ServeRequest {
-  return { method, path: HOOK_PATH, query: new URLSearchParams(), headers: new Map(Object.entries(headers)), readBody: fakeBodyReader(body) };
+  return { method, path: HOOK_PATH, query: new URLSearchParams(), headers: new Map(Object.entries(headers)), readBody: fakeBodyReader(body), left: stayingCaller() };
 }
 
 /** A request whose body is `body`, signed under `key`. */
@@ -142,6 +142,23 @@ describe('hookRoute', () => {
   it('answers a run whose thread failed 502, unsigned, so the client runs the hook itself', async () => {
     const reply = answered(await running({ kind: 'failed' }).route(signed(JSON.stringify(CALL))));
     assert.deepEqual([reply.status, reply.headers[HOOK_ANSWER_MAC_HEADER]], [502, undefined]);
+  });
+
+  it('hands the runner the signal that tells when the client left', async () => {
+    const lefts: AbortSignal[] = [];
+    const route = hookRoute({
+      key: KEY,
+      hookNames: HOOK_NAMES,
+      isAllowedEnv: () => true,
+      run: async (_call, left) => {
+        lefts.push(left);
+        return { kind: 'handed-back' };
+      },
+    });
+    const asked = signed(JSON.stringify(CALL));
+    await route(asked);
+    assert.equal(lefts.length, 1);
+    assert.equal(lefts[0], asked.left);
   });
 
   it('takes POST alone', async () => {

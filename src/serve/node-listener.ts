@@ -72,7 +72,13 @@ export async function nodeAskOneTimeCode(port: number, token: string): Promise<s
 }
 
 /** The request as the service reads it: header names in lower case, a header sent twice joined by `, `. */
-export function serveRequestOf(method: string | undefined, url: string | undefined, headers: IncomingHttpHeaders, readBody: ServeRequest['readBody']): ServeRequest {
+export function serveRequestOf(
+  method: string | undefined,
+  url: string | undefined,
+  headers: IncomingHttpHeaders,
+  readBody: ServeRequest['readBody'],
+  left: AbortSignal,
+): ServeRequest {
   const parsed = new URL(url ?? '/', 'http://local.invalid');
   const read = new Map<string, string>();
   for (const [name, value] of Object.entries(headers)) {
@@ -80,7 +86,18 @@ export function serveRequestOf(method: string | undefined, url: string | undefin
       read.set(name.toLowerCase(), Array.isArray(value) ? value.join(', ') : value);
     }
   }
-  return { method: method ?? 'GET', path: parsed.pathname, query: parsed.searchParams, headers: read, readBody };
+  return { method: method ?? 'GET', path: parsed.pathname, query: parsed.searchParams, headers: read, readBody, left };
+}
+
+/** The signal of {@link ServeRequest.left}: `response` closes after every answer, and before its end was sent only when the caller left. */
+function leftSignal(response: ServerResponse): AbortSignal {
+  const left = new AbortController();
+  response.once('close', () => {
+    if (!response.writableFinished) {
+      left.abort();
+    }
+  });
+  return left.signal;
 }
 
 /**
@@ -129,9 +146,11 @@ function readBody(request: IncomingMessage, limit: number, waitMs: number): Prom
 }
 
 async function answer(request: IncomingMessage, response: ServerResponse, handler: ServeHandler): Promise<void> {
+  // Watched before the handler sees the request, so a caller that leaves during its first step is not missed.
+  const left = leftSignal(response);
   let reply: ServeReply;
   try {
-    reply = await handler(serveRequestOf(request.method, request.url, request.headers, nodeBodyReader(request)));
+    reply = await handler(serveRequestOf(request.method, request.url, request.headers, nodeBodyReader(request), left));
   } catch {
     // The reason may hold register text, so the caller gets none of it.
     reply = { kind: 'answer', status: 500, headers: { 'content-type': 'text/plain; charset=utf-8' }, body: 'the service failed\n' };

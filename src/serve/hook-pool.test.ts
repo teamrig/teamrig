@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { stayingCaller } from '../testing/serve-request.ts';
 import { hookPool, type HookThread, type HookThreadAnswer, type HookTimer } from './hook-pool.ts';
-import type { HookCall } from './hook-route.ts';
+import type { HookCall, HookOutcome } from './hook-route.ts';
 import type { HookThreadRun } from './hook-thread-messages.ts';
 
 const CALL: HookCall = { argv: ['hook', 'guards', '--host', 'codex'], stdin: '{}', cwd: '/work/app', env: { PATH: '/usr/bin' }, callerPid: 4100, parentPid: 4000 };
@@ -79,10 +80,13 @@ class FakeTimers {
   }
 }
 
-function pool(
-  size: number,
-  holdLoads = false,
-): { readonly threads: FakeThread[]; readonly timers: FakeTimers; readonly pool: ReturnType<typeof hookPool> } {
+/** A pool as the specs call it: a call's client stays to the end unless the spec passes its own `left`. */
+interface SpecPool {
+  run(call: HookCall, left?: AbortSignal): Promise<HookOutcome>;
+  close(): void;
+}
+
+function pool(size: number, holdLoads = false): { readonly threads: FakeThread[]; readonly timers: FakeTimers; readonly pool: SpecPool } {
   const threads: FakeThread[] = [];
   const timers = new FakeTimers();
   const built = hookPool({
@@ -96,7 +100,7 @@ function pool(
       return thread;
     },
   });
-  return { threads, timers, pool: built };
+  return { threads, timers, pool: { run: (call, left = stayingCaller()) => built.run(call, left), close: () => built.close() } };
 }
 
 /** Lets the pool's promise callbacks run. */
@@ -184,6 +188,49 @@ describe('hookPool', () => {
     await running;
     await settle();
     assert.deepEqual(thread.runs.map((run) => run.cwd), ['/work/app']);
+  });
+
+  it('hands back a waiting call whose client left, never giving it to a thread, and serves the next one', async () => {
+    const { threads, timers, pool: built } = pool(1);
+    const leaving = new AbortController();
+    const running = built.run(CALL);
+    const gone = built.run({ ...CALL, cwd: '/work/gone' }, leaving.signal);
+    const next = built.run({ ...CALL, cwd: '/work/next' });
+    await settle();
+    leaving.abort();
+    assert.deepEqual(await gone, { kind: 'handed-back' });
+    assert.deepEqual(timers.started.map((entry) => entry.cancelled), [false, true, false]);
+    const thread = threadAt(threads, 0);
+    thread.answer('ran');
+    await running;
+    await settle();
+    thread.answer('next');
+    assert.deepEqual(await next, { kind: 'ran', stdout: 'next', stderr: '', exitCode: 0 });
+    assert.deepEqual(thread.runs.map((run) => run.cwd), ['/work/app', '/work/next']);
+  });
+
+  it('hands back a call whose client left before it was asked, starting no thread and no timer', async () => {
+    const { threads, timers, pool: built } = pool(1);
+    assert.deepEqual(await built.run(CALL, AbortSignal.abort()), { kind: 'handed-back' });
+    await settle();
+    assert.deepEqual([threads.length, timers.started.length], [0, 0]);
+  });
+
+  it('keeps the thread of a running call whose client left, and serves the next call on it', async () => {
+    const { threads, pool: built } = pool(1);
+    const leaving = new AbortController();
+    const left = built.run(CALL, leaving.signal);
+    await settle();
+    leaving.abort();
+    const thread = threadAt(threads, 0);
+    assert.equal(thread.terminated, false);
+    thread.answer('late');
+    await left;
+    const next = built.run({ ...CALL, cwd: '/work/next' });
+    await settle();
+    thread.answer('next');
+    assert.deepEqual(await next, { kind: 'ran', stdout: 'next', stderr: '', exitCode: 0 });
+    assert.equal(threads.length, 1);
   });
 
   it('answers a call failed when its thread fails, and replaces the thread', async () => {

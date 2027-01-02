@@ -15,6 +15,8 @@ export type BodyRead =
 export interface ServeRequest extends GateRequest {
   /** The body, at most `limit` bytes within `waitMs`; a second call answers as the first did. */
   readBody(limit: number, waitMs: number): Promise<BodyRead>;
+  /** Aborted once the caller's connection closed before its answer was sent whole, so nobody reads the answer any more. */
+  readonly left: AbortSignal;
 }
 
 /** Where a stream's frames go; `write` or `end` after the caller left does nothing. */

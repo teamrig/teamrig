@@ -25,9 +25,9 @@ export interface HookCall {
 }
 
 /**
- * What a hook run came to: what it printed and its exit code, that it reached an act that happens only once and left it
- * to the client's own run, that it ran past its time and was stopped, or that its thread failed or the server is
- * closing, so nothing ran to an answer.
+ * What a hook run came to: what it printed and its exit code, that it was left to the client's own run (it reached an act
+ * that happens only once, or the client was gone before it started), that it ran past its time and was stopped, or that
+ * its thread failed or the server is closing, so nothing ran to an answer.
  */
 export type HookOutcome =
   | { readonly kind: 'ran'; readonly stdout: string; readonly stderr: string; readonly exitCode: number }
@@ -35,8 +35,11 @@ export type HookOutcome =
   | { readonly kind: 'timed-out' }
   | { readonly kind: 'failed' };
 
-/** Runs one hook call apart from every other, so no run reads or leaves another's state. */
-export type HookRunner = (call: HookCall) => Promise<HookOutcome>;
+/**
+ * Runs one hook call apart from every other, so no run reads or leaves another's state. `left` aborts once the client
+ * is gone (`ServeRequest.left`): it runs the hook itself by then, so a call not yet started is not run.
+ */
+export type HookRunner = (call: HookCall, left: AbortSignal) => Promise<HookOutcome>;
 
 /** What the hook route is built from. */
 export interface HookRouteParts {
@@ -90,7 +93,7 @@ export function hookRoute(parts: HookRouteParts): Route {
     if (call === undefined) {
       return textAnswer(400, 'no hook call\n');
     }
-    const outcome = await parts.run(call);
+    const outcome = await parts.run(call, request.left);
     if (outcome.kind === 'handed-back') {
       return textAnswer(409, 'the hook runs in its own process\n');
     }
