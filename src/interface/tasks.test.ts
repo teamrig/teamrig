@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer';
 import { describe, it } from 'node:test';
 import { SecretScanner } from '../core/secrets.ts';
 import type { DecisionCard } from '../register/card.ts';
+import type { DescriptionCut } from '../register/description-cut.ts';
 import type { Task } from '../register/fold.ts';
 import { testTask } from '../testing/task.ts';
 import { cutText, tasksBody, UnknownCursorError, type Connector, type ServedTask, type SourceNames, type TasksBody, type TasksPage } from './index.ts';
@@ -23,6 +24,9 @@ const SESSION_NAMES = new Map([
 ]);
 
 const NAMES: SourceNames = { owner: 'owner', connectors: [TRACKER], nameOf: (session) => SESSION_NAMES.get(session) };
+
+/** Stands for the keyed hash: names what it was asked of, so a spec sees the register's own mark is not served as is. */
+const cutHashOf = (id: string, cut: DescriptionCut): string => `keyed:${id}:${cut.chars}:${cut.hash}`;
 
 /** Every field a served task has, in the order the document writes them: the contract of interface 1.0, then 1.6's. */
 const SERVED_FIELDS = [
@@ -68,7 +72,7 @@ const SERVED_FIELDS = [
 ];
 
 function bodyOf(tasks: readonly Task[], owner: string | null = null, page: TasksPage | null = null, finishedSince: string | null = null): TasksBody {
-  return tasksBody({ tasks, retired: 0, owner, shapes: new SecretScanner(), connectors: [TRACKER], names: NAMES, page, finishedSince });
+  return tasksBody({ tasks, retired: 0, owner, shapes: new SecretScanner(), connectors: [TRACKER], names: NAMES, page, finishedSince, cutHashOf });
 }
 
 function only(body: TasksBody): ServedTask {
@@ -288,7 +292,7 @@ describe('the tasks document', () => {
     assert.equal(task.description, null);
     assert.deepEqual(
       [task.descriptionCut, task.sizeBase, task.prepares, task.noGoal, task.startedAt, task.waitsAt],
-      [{ chars: 812, hash: '1a2b3c4d' }, { day: '2030-01-06', w: 1200 }, { goal: 'g1', slice: 2 }, true, '2030-01-07T10:00:00.000Z', '2030-01-07T11:00:00.000Z'],
+      [{ chars: 812, hash: `keyed:${task.id}:812:1a2b3c4d` }, { day: '2030-01-06', w: 1200 }, { goal: 'g1', slice: 2 }, true, '2030-01-07T10:00:00.000Z', '2030-01-07T11:00:00.000Z'],
     );
   });
 
@@ -346,7 +350,7 @@ describe('the tasks document', () => {
   });
 
   it('serves the count of retired tasks it was given, whatever the owner asked', () => {
-    const body = tasksBody({ tasks: [testTask({ id: 'T1', owner: 'alpha' })], retired: 3, owner: 'bravo', shapes: new SecretScanner(), connectors: [TRACKER], names: NAMES, page: null, finishedSince: null });
+    const body = tasksBody({ tasks: [testTask({ id: 'T1', owner: 'alpha' })], retired: 3, owner: 'bravo', shapes: new SecretScanner(), connectors: [TRACKER], names: NAMES, page: null, finishedSince: null, cutHashOf });
 
     assert.deepEqual([body.tasks, body.retired], [[], 3]);
   });

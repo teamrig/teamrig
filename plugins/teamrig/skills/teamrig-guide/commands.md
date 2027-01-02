@@ -3962,7 +3962,8 @@ rest), and `cuts`. Since interface 1.6 each task also has:
   texts are cut as the other texts are, a cut named `card.<part>`; `commit`, a full 40-hex sha the register checked,
   is served as is.
 - `descriptionCut`: `{ "chars", "hash" }` when the register's snapshot left out a description it has, so
-  `description` is `null`.
+  `description` is `null`. `hash` changes when the text does: compare it only with the one the same kit home gave for
+  the same task. It is made with a key `teamrig serve` writes at its first start; before that each answer has its own.
 - `sizeBase`: `{ "day", "w" }`, what the task had cost that UTC day when it got its current size; its spend over size
   counts from there. `null` when it got its size at creation.
 - `prepares`: `{ "goal", "slice" }`, the goal slice the task prepares, or `null`; `noGoal`: `true` when a leader
@@ -4523,6 +4524,8 @@ It is a command for a person or the app: `/teamrig serve` is refused, since it r
 - One runs per machine. It records its port, pid, version and a random token in `serve.json` in the kit home,
   created user-only in one step. That file is a secret to the guards, so no session reads it; a session never needs
   it, as its own `teamrig` calls read the register directly.
+- Its first start also writes `serve-text.key` beside the record, user-only and a secret to the guards alike: the key
+  of the `hash` in `descriptionCut`. Later starts keep it, and nothing removes it.
 - A second start finds the recorded one, checks that its process is alive and that it proves it holds the recorded
   token, and then prints `teamrig serve runs at http://127.0.0.1:<port>/ (pid <pid>, teamrig <version>)` and ends
   with exit 0. A record that fails the check is not trusted: the start begins a new service with a new token.

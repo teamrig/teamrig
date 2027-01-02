@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { ENV, type Env, type TeamPaths } from '../../core/home.ts';
+import { join } from 'node:path';
+import { ENV, SERVE_TEXT_KEY, type Env, type TeamPaths } from '../../core/home.ts';
 import { ID_PATTERN, ID_RULE } from '../../core/ids.ts';
 import { PlainLogFile } from '../../core/log-file.ts';
 import { SecretScanner } from '../../core/secrets.ts';
@@ -30,6 +31,7 @@ import { RETAIN_DAYS } from '../../register/compaction.ts';
 import { layoutPaths } from '../../register/layout.ts';
 import { TASK_ID } from '../../register/model.ts';
 import type { StatsRange } from '../../register/stats.ts';
+import { servedCutHash, textKeyAt, textKeyStamp } from '../../serve/text-key.ts';
 import { UsageError, type ParsedArgs } from '../args.ts';
 import { sessionRef } from '../inputs.ts';
 import { foundTeamOf, loadedConfig, lookForTeam, openKit, pastOrPresentIdOf, rosterOf } from '../kit.ts';
@@ -573,11 +575,13 @@ export function revisionOf(parts: RevisionParts): string {
  * once, and a folder's own stamp does not move with its entries on every file system. A page asked is no part of
  * the revision: every page carries the whole set's, so a reader paging through knows the set moved between pages.
  * `--finished-within` is, by the moment it reaches back to: the start of a UTC day, so the answer and its revision
- * move once a day as old tasks leave it, never on every read.
+ * move once a day as old tasks leave it, never on every read. The text key (T8426) is read for each answer and counts
+ * by its stamp, so a new key changes the revision as it changes the hashes served.
  */
 function tasksSource(scope: ReadScope): DocumentSource {
   const { runtime, kit, config, roster } = scope;
   const layout = layoutPaths(kit.paths.events);
+  const textKeyPath = join(kit.paths.kitHome, SERVE_TEXT_KEY);
   const finishedSince = scope.finishedWithinDays === null ? null : finishedSinceOf(runtime.clock.now(), scope.finishedWithinDays);
   return {
     async parts() {
@@ -591,11 +595,13 @@ function tasksSource(scope: ReadScope): DocumentSource {
         stamps: [
           ...(await stampsOf(runtime, [kit.load.path, kit.paths.renames, layout.snapshot, layout.tail])),
           (await runtime.files.list(layout.archive)).join(','),
+          await textKeyStamp(runtime.files, textKeyPath),
         ],
       };
     },
     async build() {
       const register = await workingSetOf(runtime, kit.paths, layout);
+      const textKey = await textKeyAt(runtime.files, textKeyPath);
       try {
         const body = tasksBody({
           tasks: register.tasks.values(),
@@ -606,6 +612,7 @@ function tasksSource(scope: ReadScope): DocumentSource {
           names: { owner: config.register.ownerSource, connectors: DOCUMENT_CONNECTORS, nameOf: (session) => roster.nameOf(session) },
           page: scope.page,
           finishedSince,
+          cutHashOf: (id, cut) => servedCutHash(textKey, kit.paths.team, id, cut),
         });
         return { body, problems: register.problems };
       } catch (error) {

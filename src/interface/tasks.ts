@@ -1,3 +1,4 @@
+import type { DescriptionCut } from '../register/description-cut.ts';
 import type { Task } from '../register/fold.ts';
 import type { WaitReason } from '../register/waits.ts';
 import { servedCard, type ServedCard } from './card.ts';
@@ -82,7 +83,7 @@ export interface ServedTask {
   readonly card: ServedCard | null;
   /**
    * Since 1.6: not null when the task has a description the register's snapshot left out, so `description` is null;
-   * its length in UTF-16 code units and a hash that tells an edited text from the one cut.
+   * its length in UTF-16 code units and a keyed hash that tells an edited text from the one cut ({@link ServedDescriptionCut}).
    */
   readonly descriptionCut: ServedDescriptionCut | null;
   /** Since 1.6: what the task had cost on the day it got its current size, which its spend over size counts from. */
@@ -97,7 +98,10 @@ export interface ServedTask {
   readonly waitsAt: string;
 }
 
-/** A description the register's snapshot left out. */
+/**
+ * A description the register's snapshot left out. `hash` is made with a key of the kit home serving it (T8426), never
+ * the register's own mark: it compares only with the hash the same kit home serves for the same task.
+ */
 export interface ServedDescriptionCut {
   readonly chars: number;
   readonly hash: string;
@@ -178,6 +182,8 @@ export interface TasksInput {
   readonly page: TasksPage | null;
   /** An ISO instant: a done or dropped task whose `statusAt` is before it is left out; null serves every one. */
   readonly finishedSince: string | null;
+  /** The `hash` to serve for the description a task's line left out: keyed, so the register's plain one is never served. */
+  readonly cutHashOf: (id: string, cut: DescriptionCut) => string;
 }
 
 /**
@@ -234,7 +240,7 @@ function firstServedIndex(owned: readonly Task[], after: string | null): number 
   return at + 1;
 }
 
-function servedTask(task: Task, served: ServedText, input: Pick<TasksInput, 'connectors' | 'names'>): ServedTask {
+function servedTask(task: Task, served: ServedText, input: Pick<TasksInput, 'connectors' | 'names' | 'cutHashOf'>): ServedTask {
   const source = sourceOf(served, task.id, task.source, input.names);
   // A tracker's import carries its author's words: only the title and the description hold them, the rest is the team's.
   const wrote = source.kind === 'connector' ? 'outside' : 'team';
@@ -283,7 +289,7 @@ function servedTask(task: Task, served: ServedText, input: Pick<TasksInput, 'con
           },
     after: [...task.after],
     card: task.card === null ? null : servedCard(served, task.id, task.card, task.securityVerdict),
-    descriptionCut: task.descriptionCut === null ? null : { chars: task.descriptionCut.chars, hash: task.descriptionCut.hash },
+    descriptionCut: task.descriptionCut === null ? null : { chars: task.descriptionCut.chars, hash: input.cutHashOf(task.id, task.descriptionCut) },
     sizeBase: task.sizeBase === null ? null : { day: task.sizeBase.day, w: task.sizeBase.w },
     prepares: task.prepares === null ? null : { goal: task.prepares.goal, slice: task.prepares.slice },
     noGoal: task.noGoal,

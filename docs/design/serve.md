@@ -137,6 +137,12 @@ secret to those guards, and holding the port alone gives nothing.
   whether names are read in any case), and the client sends only the variables it lets through, so a token or key in
   the client's environment never crosses the socket; a file with no whole list, as an older start wrote, is a
   fallback (T7731, C1). At its end a start removes the key only while the file still holds its own.
+- **The text key.** The first start writes a third random key (32 bytes) to `<kit home>/serve-text.key` the same
+  user-only way, and it is on the secret guard's paths too. `descriptionCut.hash` of `read tasks` is an HMAC-SHA256
+  under it of the register's own mark of the text, bound to the team and the task and cut to 16 hex digits, so the
+  hash tells a reader that a left-out description changed and nothing about its words. No start removes the key, so a
+  hash stays comparable over a restart; a new key gives new hashes and a new revision. `teamrig read` only reads the
+  file: with none there, or one it may not read, it uses a random key for that one answer, never the plain mark (T8426).
 - **The hook route.** `POST /api/hook` checks that MAC before it parses a byte of the body, runs only a
   `hook <name>.. --host <id>` line whose names are all `teamrig hook` commands, and passes the client's variables
   only when the hosts' session variables, the terminals' inside variables, the system ones or a `TEAMRIG_` name

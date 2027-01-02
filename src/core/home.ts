@@ -84,12 +84,19 @@ export const SERVE_RECORD = 'serve.json';
 export const SERVE_HOOK_KEY = 'serve-hook.key';
 
 /**
+ * The kit home's file of the key `read` and `teamrig serve` make a left-out text's served hash with (T8426): written
+ * by the first `teamrig serve` and kept over its restarts, so a hash a reader holds stays comparable.
+ */
+export const SERVE_TEXT_KEY = 'serve-text.key';
+
+/**
  * The kit home's files whose content is a secret. The serve record holds the token that reads every team under the
  * kit home, so a session reading it would pass its own "own team and above" limit (T7185, C1); its own `teamrig`
  * calls never need it, as the CLI reads the register directly. The hook key would let a tool call forge a guard's
- * answer to a hook client (T7567, M1), and only the hook client the AI CLI starts reads it.
+ * answer to a hook client (T7567, M1), and only the hook client the AI CLI starts reads it. The text key is what keeps
+ * a served hash from being tested against guessed texts (T8426).
  */
-export const KIT_SECRET_ENTRIES: readonly string[] = [SERVE_RECORD, SERVE_HOOK_KEY];
+export const KIT_SECRET_ENTRIES: readonly string[] = [SERVE_RECORD, SERVE_HOOK_KEY, SERVE_TEXT_KEY];
 
 /**
  * The kit home's folder of teamrig's release clones (T5714): the install script's (`install/teamrig`,

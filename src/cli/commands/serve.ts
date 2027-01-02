@@ -7,7 +7,7 @@ import { serveFollow } from './serve-events.ts';
 import { EVENTS_PASS_MS } from './events.ts';
 import { stopOnSignal } from '../../core/ending-signals.ts';
 import { privacyProblem, type FolderPrivacyVerdict } from '../../core/folder-privacy.ts';
-import { resolveKitHome, SERVE_HOOK_KEY, SERVE_RECORD } from '../../core/home.ts';
+import { resolveKitHome, SERVE_HOOK_KEY, SERVE_RECORD, SERVE_TEXT_KEY } from '../../core/home.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { CurrentVersionReader, newerVersion } from '../../kit/newer-current.ts';
 import { LruAnswerCache } from '../../serve/answer-cache.ts';
@@ -27,6 +27,7 @@ import type { ServePorts } from '../../serve/ports.ts';
 import { pagesRoute } from '../../serve/pages-route.ts';
 import { READ_PATH, readRoute } from '../../serve/read-route.ts';
 import { parseServeRecord, reusableService, serveRecordText, type ServeRecordStore } from '../../serve/record.ts';
+import { keepTextKey } from '../../serve/text-key.ts';
 
 /** The folder below the installed plugin's root the app's pages are served from. */
 export const APP_FOLDER = 'app';
@@ -41,7 +42,8 @@ const HIGHEST_PORT = 65_535;
  * `<kit home>/serve-hook.key` (T7567, M1; T7731, C1), records itself user-only in `<kit home>/serve.json` (C3) and serves until Ctrl-C, a kill signal, or
  * `<kit home>/current` naming a newer teamrig than its own (as `events` ends). `--open` hands the browser a one-time
  * open code, never the token (C2). Neither the token nor a code is ever printed. At its end it removes the record only
- * while the record is still its own, so a start that took over after it keeps its own.
+ * while the record is still its own, so a start that took over after it keeps its own. The first start also writes the
+ * text key user-only to `<kit home>/serve-text.key`, and no start removes it (T8426).
  */
 export async function serve(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const [extra] = args.positionals;
@@ -105,7 +107,9 @@ export async function serve(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const hookKeyStore = ports.recordAt(join(kitHome, SERVE_HOOK_KEY));
   const onSignal = stopOnSignal(runtime.signals, runtime.platform);
   try {
-    // The key goes down before the record, so a client that reads this start's record never finds a former start's key.
+    // Kept at the end, unlike the two after it, so the values it makes stay the same over a restart.
+    await keepTextKey(ports.recordAt(join(kitHome, SERVE_TEXT_KEY)), ports.mint);
+    // The hook key goes down before the record, so a client that reads this start's record never finds a former start's key.
     await hookKeyStore.writePrivate(hookKeyFileText({ key: hookKey, env: envList }));
     await store.writePrivate(serveRecordText({ port, pid: runtime.pid, token, version: KIT_VERSION }));
     runtime.out.stdout(`teamrig serve runs at ${addressOf(port)}; Ctrl-C ends it`);
