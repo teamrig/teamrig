@@ -1633,6 +1633,11 @@ Lead boundary: this turn the lead did 2 edits (CLAUDE.md, hook.ts), 1 test or bu
 It never blocks. `leadBoundary.enabled: false` turns both off. A helper's calls are not counted: handing work to one
 is the point.
 
+An AI CLI whose hooks name no transcript, such as OpenCode, gives no past calls to count. There teamrig keeps its own
+small record of the lead's turn in `<home>/teams/<team>/state/lead-turn.jsonl`: each prompt starts it afresh with the
+ids of the tasks the prompt names, and each call that is work to hand off adds its kind and its id, never a command, a
+path or the prompt's words. The lead's model gets the same lines from it; the line at the turn's end is not shown there.
+
 ## End of a turn: context refresh
 
 At the end of every turn, the Stop hook measures your context from the transcript. At or over
