@@ -209,6 +209,19 @@ async function passOnce(runtime: CliRuntime, kit: Kit, config: KitConfig, roster
   return passedState(now, run.steps, { ...held, ...started }, told, toLog.length > 0 ? now : previous?.logged, wokenAfter(previous?.woken, run.steps, now, posted));
 }
 
+/**
+ * Releases the wakes held for the host's CPU that fit now. Whoever starts something does too, but a quiet host may start
+ * nothing else for a long time. Why it could not is returned, so the rest of the pass still runs.
+ */
+async function releaseHeldWakes(runtime: CliRuntime, kit: Kit, config: KitConfig): Promise<readonly string[]> {
+  try {
+    await heldWakesOf(runtime, hostLockOf(config.delivery.queue, kit.paths), config).release();
+    return [];
+  } catch (error) {
+    return [`the wakes held for the host's CPU were not released: ${errorMessage(error)}`];
+  }
+}
+
 /** Says each thing a part of the pass could not do; none of them stops the rest. */
 function warnEach(runtime: CliRuntime, problems: readonly string[]): void {
   for (const problem of problems) {
@@ -253,11 +266,9 @@ export async function runIdlePass(runtime: CliRuntime, kit: Kit, config: KitConf
         warnEach(runtime, (await sweepDeadDetachedRuns(runtime, kit, config)).problems);
         warnEach(runtime, await sweepDeadTabs(runtime, kit.paths, roster.ids));
         warnEach(runtime, await pagePromptHolds(runtime, kit, new SecretScanner(config.register.secretPatterns), now));
+        // Before the telling, so a wake the host has room for now is let go, not told of as waiting.
+        warnEach(runtime, await releaseHeldWakes(runtime, kit, config));
         warnEach(runtime, await tellFullHost(runtime, kit, config, now));
-        // Whoever starts something releases held wakes too; a quiet host may start nothing else for a long time.
-        await heldWakesOf(runtime, hostLockOf(config.delivery.queue, kit.paths), config)
-          .release()
-          .catch((error: unknown) => runtime.out.stderr(`WARN the wakes held for the host's CPU were not released: ${errorMessage(error)}`));
         // The mod of a Claude Code tab checks only its own session; one of a host with no such mod is woken from here.
         (await wakeHostedSessions(runtime, kit, config, roster, roster.ids)).forEach((problem) => runtime.out.stderr(problem));
       }

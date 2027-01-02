@@ -68,6 +68,21 @@ describe('tellFullHost (T8427)', () => {
     assert.equal(webhook.posts.length, 2);
   });
 
+  it('tells of held wakes with no step in line, and counts them beside the steps', async () => {
+    const kit = await harness();
+    const webhook = new FakeWebhook();
+    const since = START - FULL_HOST_TOLD_AFTER_MS;
+    await kit.files.write(join(`${join(KIT, 'host.lock')}.held-wakes`, 'app.alpha.json'), JSON.stringify({ v: 1, id: 'h1', urgency: 0, since }));
+    await tell(kit, webhook);
+    await kit.files.remove(`${join(KIT, 'host.lock')}.full-told`);
+    await waiting(kit, 'a', START - MINUTE);
+    await tell(kit, webhook);
+    assert.deepEqual(webhook.posts.map(({ content }) => content), [
+      "app: 1 session wake waits for the host's CPU, the longest since 09:00 UTC (60 min); nothing new starts on a full host",
+      "app: 1 queued step and 1 session wake wait for the host's CPU, the longest since 09:00 UTC (60 min); nothing new starts on a full host",
+    ]);
+  });
+
   it('takes a last telling ahead of now as none', async () => {
     const kit = await harness();
     const webhook = new FakeWebhook();

@@ -9193,8 +9193,8 @@ most urgent first, for as long as the host is full: this wait never counts towar
 go by what the host really does: one is counted by the cores it is expected to use until a reading shows it, so an idle
 host takes several at once, a nearly full one takes one at a time, and no reading lets in two heavy steps. A step that
 takes the whole host asks once the steps sharing it ended. A step under its own step's lock (a git hook's checks) and
-one taking back its share were let in already and never wait for it. `host.cpuMaxPct` 100 turns it off. Once a step has
-waited an hour for the CPU, the idle pass tells the delivery owner (the lead with none) and pages the owner through the
+one taking back its share were let in already and never wait for it. `host.cpuMaxPct` 100 turns it off. Once a step or a
+held session wake has waited an hour for the CPU, the idle pass tells the delivery owner (the lead with none) and pages the owner through the
 team's `alerts` webhook, once per stretch.
 
 A step of any kind let in while less than `heavyIdleCpuPct` of the CPU was idle is fitted to the idle cores: its
