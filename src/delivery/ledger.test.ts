@@ -133,6 +133,12 @@ describe('parseLedger', () => {
     assert.deepEqual(parseLedger(lines.map((line) => JSON.stringify(line)).join('\n')), [{ ...queuedStep, run }, queuedStep, queuedStep]);
   });
 
+  it('reads why a check CI repeats ran here, and leaves out a reason of another shape (T8429)', () => {
+    const why = { ...queuedStep, localWhy: { reason: 'ci-failure', text: 'the queue specs, red on CI' } };
+    const bad = [{ reason: 'because', text: 'x' }, { reason: 'lead', text: '' }, { reason: 'lead', text: 'x'.repeat(201) }, 'lead: x'].map((localWhy) => ({ ...queuedStep, localWhy }));
+    assert.deepEqual(parseLedger([why, ...bad].map((line) => JSON.stringify(line)).join('\n')), [why, ...bad.map(() => queuedStep)]);
+  });
+
   it('keeps a priority only as a whole number beside a good task, as it is that task\'s (T2209)', () => {
     const lines = [{ ...queuedStep, task: 'T12', priority: -1 }, { ...queuedStep, task: 'T12', priority: 1.5 }, { ...queuedStep, priority: 2 }, { ...queuedStep, task: 'T0', priority: 2 }];
     assert.deepEqual(parseLedger(lines.map((line) => JSON.stringify(line)).join('\n')), [{ ...queuedStep, task: 'T12' }, { ...queuedStep, task: 'T12' }, queuedStep, queuedStep]);
@@ -174,6 +180,11 @@ describe('parseLedger: refusals', () => {
   it('reads the detached run a refused step waited in (T3364)', () => {
     const run = '20261116-172426-62136';
     assert.deepEqual(parseLedger([{ ...refusal, run }, { ...refusal, run: 'r' }].map((record) => JSON.stringify(record)).join('\n')), [{ ...refusal, run }, refusal]);
+  });
+
+  it('reads the reason a refused step gave for running here (T8429)', () => {
+    const why = { ...refusal, localWhy: { reason: 'lead', text: 'asked for it' } };
+    assert.deepEqual(parseLedger(JSON.stringify(why)), [why]);
   });
 
   it('leaves out a refusal with an unknown outcome, a bad last wait or a missing field (T2209)', () => {

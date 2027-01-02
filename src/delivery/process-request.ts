@@ -30,6 +30,36 @@ export function isCiRepeatKind(value: unknown): value is CiRepeatKind {
 }
 
 /**
+ * Why a step that repeats a CI check runs here all the same (`--local-why`): to find the cause of a CI failure, to prove
+ * something live, to see a spec fail on the old code, or on the lead's word.
+ */
+export const LOCAL_WHY_REASONS = ['ci-failure', 'live-proof', 'old-code', 'lead'] as const;
+
+export type LocalWhyReason = (typeof LOCAL_WHY_REASONS)[number];
+
+export function isLocalWhyReason(value: unknown): value is LocalWhyReason {
+  return LOCAL_WHY_REASONS.some((reason) => reason === value);
+}
+
+/** A step's reason to run here a check its repository's CI repeats: which of the reasons, and the caller's own words. */
+export interface LocalWhy {
+  readonly reason: LocalWhyReason;
+  readonly text: string;
+}
+
+/** The characters a reason's own words hold at most, as it stands in every record of its step. */
+export const LOCAL_WHY_MAX_LENGTH = 200;
+
+/** A reason as a record stores it. */
+export function isLocalWhy(value: unknown): value is LocalWhy {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const { reason, text } = value;
+  return isLocalWhyReason(reason) && typeof text === 'string' && text !== '' && text.length <= LOCAL_WHY_MAX_LENGTH;
+}
+
+/**
  * The kinds that move a main branch, which hold their repository's ship slot (T2727): two of them beside each other
  * race to main, and the later one's rebase or merge fails after its whole run. A `push` is not one, as most push a branch.
  */

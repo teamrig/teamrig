@@ -3,7 +3,7 @@ import { isRecord, isStringArray, stringField, type JsonRecord } from '../core/g
 import { parseJsonl } from '../core/jsonl.ts';
 import { formatUtcMinute } from '../core/time.ts';
 import { TASK_ID } from '../register/model.ts';
-import { isStepKind, type StepKind } from './process-request.ts';
+import { isLocalWhy, isStepKind, type LocalWhy, type StepKind } from './process-request.ts';
 import { WAIT_CAUSES, type WaitCause } from './wait-cause.ts';
 import type { WaitTold, WaitTotals } from './wait-log.ts';
 
@@ -37,6 +37,8 @@ export interface QueuedStepRecord {
   readonly priority?: number;
   /** The detached queue run (`teamrig queue --detach`) the step ran in, which names its log; absent for a step run in a tab. */
   readonly run?: string;
+  /** Why it ran here though its repository's CI repeats it (`--local-why`, T8429), when its caller said. */
+  readonly localWhy?: LocalWhy;
   /** The teamrig version that ran the step; an older teamrig or a team's own deploy tool leaves it out. */
   readonly kit?: string;
   /** An ISO time: when the step began to wait for the host lock, so its wait is `startedAt` less this. */
@@ -159,6 +161,8 @@ export interface RefusalRecord {
   readonly priority?: number;
   /** The detached queue run (`teamrig queue --detach`) the step ran in, which names its log; absent for a step run in a tab. */
   readonly run?: string;
+  /** Why it was to run here though its repository's CI repeats it (`--local-why`, T8429), when its caller said. */
+  readonly localWhy?: LocalWhy;
   readonly kit?: string;
   /** An ISO time: when the step began to wait. */
   readonly queuedAt: string;
@@ -256,16 +260,19 @@ function waitsField(record: JsonRecord): WaitTotals | undefined {
 
 /**
  * A step's request as its record names it: a known kind, a register task id and that task's priority (a whole number),
- * each left out when it is missing or bad, and the priority also without its task; then the detached run it ran in.
+ * each left out when it is missing or bad, and the priority also without its task; then the detached run it ran in and
+ * its reason to run a check CI repeats.
  */
-function requestFieldsOf(record: JsonRecord): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority' | 'run'> {
+function requestFieldsOf(record: JsonRecord): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority' | 'run' | 'localWhy'> {
   const [kind, text, priority, run] = [record['kind'], stringField(record, 'task'), wholeField(record, 'priority'), stringField(record, 'run')];
   const task = text !== undefined && TASK_ID.test(text) ? text : undefined;
+  const localWhy = record['localWhy'];
   return {
     ...(isStepKind(kind) ? { kind } : {}),
     ...(task === undefined ? {} : { task }),
     ...(task === undefined || priority === undefined ? {} : { priority }),
     ...(run !== undefined && DETACHED_RUN_ID.test(run) ? { run } : {}),
+    ...(isLocalWhy(localWhy) ? { localWhy: { reason: localWhy.reason, text: localWhy.text } } : {}),
   };
 }
 
@@ -284,7 +291,7 @@ function parsedTreeFieldsOf(record: JsonRecord): Pick<QueuedStepRecord, 'cwd' | 
 /** The optional fields a record carries, each left out when it is missing or bad, since they only add to it. */
 function queuedStepExtrasOf(
   record: JsonRecord,
-): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority' | 'run' | 'kit' | 'queuedAt' | 'waits' | 'shared' | 'cwd' | 'gitTop' | 'head' | 'dirty' | 'ownPeak' | 'cpuMs' | 'startIdleCpuPct' | 'cpuWorkers' | 'maxRunMinutes' | StepMemoryField> {
+): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority' | 'run' | 'localWhy' | 'kit' | 'queuedAt' | 'waits' | 'shared' | 'cwd' | 'gitTop' | 'head' | 'dirty' | 'ownPeak' | 'cpuMs' | 'startIdleCpuPct' | 'cpuWorkers' | 'maxRunMinutes' | StepMemoryField> {
   const [kit, queuedAt, waits, cpuMs] = [stringField(record, 'kit'), timeField(record, 'queuedAt'), waitsField(record), wholeField(record, 'cpuMs')];
   const startIdleCpuPct = wholeField(record, 'startIdleCpuPct');
   const [cpuWorkers, maxRunMinutes] = [wholeField(record, 'cpuWorkers'), wholeField(record, 'maxRunMinutes')];
