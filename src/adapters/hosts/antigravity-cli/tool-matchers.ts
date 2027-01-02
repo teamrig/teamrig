@@ -23,6 +23,7 @@ const AGY_PATTERN_OF: Readonly<Record<string, string>> = {
 const AGY_TOOLS_OF: Readonly<Record<string, readonly AntigravityToolName[]>> = {
   Bash: ['run_command'],
   PowerShell: ['run_command'],
+  Monitor: [],
   Read: ['view_file', 'read_file'],
   Grep: ['grep_search'],
   Glob: ['find_by_name', 'list_dir'],

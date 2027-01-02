@@ -61,6 +61,7 @@ describe('readonlyShellReply', () => {
 
   it('prints nothing for another tool, a missing command or an input that names no tool', () => {
     assert.equal(readonlyShellOutput(call('Read', 'grep x f'), RULES, NO_SECRET, 'linux'), '');
+    assert.equal(readonlyShellOutput(call('Monitor', 'grep x f'), RULES, NO_SECRET, 'linux'), '', 'a line whose output no hook sees (T7670)');
     assert.equal(readonlyShellOutput(call('Bash', 7), RULES, NO_SECRET, 'linux'), '');
     assert.equal(readonlyShellOutput({ tool_name: 'Bash' }, RULES, NO_SECRET, 'linux'), '');
     assert.equal(readonlyShellOutput({}, RULES, NO_SECRET, 'linux'), '');

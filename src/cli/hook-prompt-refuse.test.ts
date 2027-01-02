@@ -127,6 +127,14 @@ describe('hook prompt-refuse', () => {
     assert.match(routeHintOf(relative, COMMAND_TABLE, SHIPPED_RULES) ?? '', /written `teamrig merge \[--session <id>\].*`, with the program word a bare `teamrig`/u);
   });
 
+  it('runs no line whose output no hook sees, and names no form or hint that says it would run (T7670)', async () => {
+    const kit = new CliHarness(ASKS_OFF);
+    for (const command of ['git status', 'teamrig merge --session alpha', 'cd /w && npm test', 'teamrig list | sort']) {
+      assert.deepEqual(permissionOf(await kit.run(HOOK, { stdin: request('Monitor', { tool_input: { command, description: 'watch' } }) })), REFUSED('Monitor'), command);
+    }
+    assert.deepEqual(permissionOf(await kit.run(HOOK, { stdin: bashRequest('git status') })), { behavior: 'allow' }, 'the same line on Bash');
+  });
+
   it("names the allow rule a synced command takes, and only the plain-line hint on a host that keeps no permission rule (T6014)", async () => {
     const kit = new CliHarness(ASKS_OFF);
     const piped = 'teamrig list | sort';

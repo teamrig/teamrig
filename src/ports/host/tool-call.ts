@@ -59,6 +59,12 @@ export interface ShellCall extends ToolCallBase {
    * to the shell, each rewritten text. A guard weighs each reading and takes the stricter verdict.
    */
   readonly readings: readonly string[];
+  /**
+   * Set where the host hands no hook what the command prints, so nothing the hooks do to an answer (its secrets masked,
+   * T7670) reaches it. The guards judge the line as any other; no hook allows it in the person's place
+   * (hooks/allowable-shell.ts), so the host's own permission check decides.
+   */
+  readonly outputUnseen?: true;
 }
 
 /** One file read. */

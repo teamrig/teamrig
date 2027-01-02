@@ -29,6 +29,7 @@ describe('agyMatcherOf', () => {
 
   it('names no tool when agy has none of the matcher’s tools', () => {
     assert.deepEqual(agyMatcherOf('NotebookEdit|ExitPlanMode'), { ok: true, matcher: undefined });
+    assert.deepEqual(agyMatcherOf('Monitor'), { ok: true, matcher: undefined });
   });
 
   it('refuses a tool, or an empty name, it has no rule for', () => {

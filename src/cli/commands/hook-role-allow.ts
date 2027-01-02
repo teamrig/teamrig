@@ -1,6 +1,7 @@
 import type { KitConfig } from '../../config/types.ts';
 import { toJsonlLine } from '../../core/jsonl.ts';
 import { SecretScanner } from '../../core/secrets.ts';
+import { allowableShell } from '../../hooks/allowable-shell.ts';
 import { anyRoleShips, ROLE_CAP_WINDOW_MS, roleAllowRecord, roleAllowReply, roleAllowsSince, roleCapReply, shipNearMissReply } from '../../hooks/service-role-allow.ts';
 import { roleHolding } from '../../permissions/service-roles.ts';
 import { isCappedCommand, MIGRATE_COMMAND } from '../../permissions/service-commands.ts';
@@ -65,7 +66,7 @@ export async function roleAllowReplyOf(runtime: CliRuntime, kit: Kit, event: Hoo
   const { config } = load;
   const hostSession = event.session;
   const shell = event.call;
-  if (hostSession === undefined || shell?.kind !== 'shell' || shell.command === undefined) {
+  if (hostSession === undefined || !allowableShell(shell)) {
     return undefined;
   }
   const context = { ...kitContextOf(runtime, event, cli), repos: config.github.repos, isShipTool: shipToolTest(kit, config) };

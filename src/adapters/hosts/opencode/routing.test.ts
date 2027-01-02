@@ -98,6 +98,7 @@ describe('the hooks-file routing table', () => {
     assert.equal(routing.postToolFailure.always.some((one) => one.args.includes('tool-end')), true);
     assert.ok(commandsFor(routing.preTool, 'read').every((one) => !one.args.includes('push-guard')));
     assert.ok(commandsFor(routing.preTool, 'bash').some((one) => one.args.includes('push-guard')));
+    assert.ok(commandsFor(routing.preTool, 'monitor').every((one) => !one.args.includes('push-guard')), "a tool of OpenCode's own by that name is not Claude Code's");
     assert.ok(commandsFor(routing.preTool, 'task').some((one) => one.args.includes('helper-gate')));
     assert.ok(commandsFor(routing.postTool, 'some_search').some((one) => one.args.includes('secret-redact')));
     assert.ok(commandsFor(routing.postTool, 'unknown_tool').some((one) => one.args.includes('secret-redact')));

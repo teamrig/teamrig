@@ -24,6 +24,7 @@ const EXEMPT: Readonly<Record<string, string>> = {
   'budget/line.ts': "reads a tool use's command off a transcript line or a call to count a turn's work for the budget and the loop nudge; it allows or refuses no call",
   'conformance/host/sandbox-writer.ts':
     "a host contract: it reads a fixture call's command only to assert the bridge hands it over unchanged; it allows or refuses no call",
+  'hooks/allowable-shell.ts': 'asks only whether the call holds a command line at all, which every reading of it does or does not alike; its callers judge the line',
   'hooks/cd-compound.ts':
     "refuses only, never allows: a line it lets go meets Claude Code's own prompt, a refused one its rerun form, so no reading lets a line run unchecked",
   'hooks/prompt-refuse.ts': 'reads the command only for the refusal log line; the call is refused in every reading',
@@ -55,7 +56,8 @@ interface CommandReading {
   /**
    * It reads a shell call's command: off a hook payload, naming both `tool_input` and `command` as strings; off the
    * call the host port hands it, narrowing its kind to `shell` and reading the member `command`; or off that call's
-   * input as the host sent it, reading the member `input` and naming `command` as a string.
+   * input as the host sent it, reading the member `input` and naming `command` as a string; or off a call
+   * `allowableShell` passed, whatever it then hands it to.
    */
   readonly readsCommand: boolean;
   /** Imports a function that gives every reading, or reads the shell call's `readings`. */
@@ -93,6 +95,11 @@ function narrowsToShell(node: ts.Node): boolean {
   return sides.some(isShellKind) && sides.some((side) => ts.isPropertyAccessExpression(side) && side.name.text === 'kind');
 }
 
+/** True where `allowableShell` (hooks/allowable-shell.ts) guards a call: one it passes is a shell call that holds a command. */
+function takesCommandedShell(node: ts.Node): boolean {
+  return ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'allowableShell';
+}
+
 /** Reads a source's string literals, members and imports; comments are no tokens, so prose naming a field is not a read. */
 function commandReadingOf(fileName: string, source: string): CommandReading {
   const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
@@ -100,11 +107,13 @@ function commandReadingOf(fileName: string, source: string): CommandReading {
   const members = new Set<string>();
   let importsReadings = false;
   let narrowsShell = false;
+  let takesCommanded = false;
   const visit = (node: ts.Node): void => {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
       strings.add(node.text);
     }
     narrowsShell ||= narrowsToShell(node);
+    takesCommanded ||= takesCommandedShell(node);
     const member = memberOf(node);
     if (member !== undefined) {
       members.add(member);
@@ -120,7 +129,7 @@ function commandReadingOf(fileName: string, source: string): CommandReading {
   const offCall = narrowsShell && (members.has('command') || members.has('readings'));
   // The input as the host sent it holds the line as written too, and a read of it takes none of the call's readings.
   const offInput = members.has('input') && strings.has('command');
-  return { readsCommand: offPayload || offCall || offInput, importsReadings: importsReadings || members.has('readings') };
+  return { readsCommand: offPayload || offCall || offInput || takesCommanded, importsReadings: importsReadings || members.has('readings') };
 }
 
 /** Every non-test TypeScript source under `dir`, but those in a skipped folder. */
@@ -189,6 +198,14 @@ describe('commandReadingOf', () => {
   it('finds the shell call narrowed in a switch', () => {
     const source = "switch (call.kind) { case 'shell': return call.command; default: return undefined; }";
     assert.deepEqual(commandReadingOf('a.ts', source), { readsCommand: true, importsReadings: false });
+  });
+
+  it('finds the shell call allowableShell passed, weighed when it takes the readings or hands it on whole (T7670)', () => {
+    const narrowed = 'if (!allowableShell(call)) return undefined;';
+    assert.deepEqual(commandReadingOf('a.ts', `${narrowed}\nconst text = call.command;`), { readsCommand: true, importsReadings: false });
+    assert.deepEqual(commandReadingOf('a.ts', `${narrowed}\nconst texts = call.readings;`), { readsCommand: true, importsReadings: true });
+    const handed = `import { shellRouteOf } from '../permissions/sanctioned.ts';\n${narrowed}\nreturn shellRouteOf(call, context);`;
+    assert.deepEqual(commandReadingOf('a.ts', handed), { readsCommand: true, importsReadings: true });
   });
 
   it('finds the shell call read only by its readings, so a scan of the known guards never goes blind on one', () => {
