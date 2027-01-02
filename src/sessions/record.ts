@@ -15,8 +15,8 @@ export const SESSION_RECORD_FORMAT = 1;
 export const SESSION_RECORD_NEXT_FORMAT = 2;
 
 /**
- * Where a session last started, `<id>.json` each: its SessionStart hook records the Claude Code process its tab
- * runs in and that tab's Claude Code session at every start (a new tab, a /clear, a resume, a compaction). The
+ * Where a session last started, `<id>.json` each: its session-start hook records the AI CLI process its tab
+ * runs in and that tab's host session at every start (a new tab, a /clear, a resume, a compaction). The
  * newest start overwrites the last, so the file names the tab the session runs in now, and once that process is
  * gone the session is closed.
  */
@@ -45,6 +45,11 @@ export interface SessionRecord {
   readonly modes?: HostModes;
 }
 
+/** The AI CLI process the record's tab runs in, whichever host it is: the stored field keeps the first host's name. */
+export function hostPidOf(record: SessionRecord): number {
+  return record.claudePid;
+}
+
 /** A record file's content; undefined when it is damaged or from a format this code does not read. */
 export function parseSessionRecord(text: string): SessionRecord | undefined {
   const record = parseObject(text.trim());
@@ -55,10 +60,10 @@ export function parseSessionRecord(text: string): SessionRecord | undefined {
   if (format !== SESSION_RECORD_FORMAT && format !== SESSION_RECORD_NEXT_FORMAT) {
     return undefined;
   }
-  const claudePid = record['claudePid'];
+  const pid = record['claudePid'];
   const hostSession = hostSessionOf(record, 'claudeSession');
   const at = stringField(record, 'at');
-  if (!isNonNegativeInteger(claudePid) || claudePid === 0 || hostSession === undefined || at === undefined || Number.isNaN(Date.parse(at))) {
+  if (!isNonNegativeInteger(pid) || pid === 0 || hostSession === undefined || at === undefined || Number.isNaN(Date.parse(at))) {
     return undefined;
   }
   const transcript = optionalText(record, 'transcript');
@@ -68,7 +73,7 @@ export function parseSessionRecord(text: string): SessionRecord | undefined {
   }
   const modes = hostModesField(record['modes']);
   return {
-    claudePid,
+    claudePid: pid,
     hostSession,
     at,
     ...(transcript === undefined ? {} : { transcript }),

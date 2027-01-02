@@ -1,10 +1,8 @@
 import { instantField, stringField, type JsonRecord } from '../core/guards.ts';
-import { hostSessionOf } from '../core/host-session.ts';
-import { parseJsonl, toJsonlLine } from '../core/jsonl.ts';
 import type { LogFile } from '../core/log-file.ts';
 import { START_KINDS, type StartKind } from '../ports/host/index.ts';
-import type { SessionRecord } from '../sessions/record.ts';
-import { HINT_VERSION } from './hint-log.ts';
+import { hostPidOf, type SessionRecord } from '../sessions/record.ts';
+import { JsonlHintLog } from './hint-log.ts';
 
 /**
  * Whether each conversation got its start (T8093). The session-start hook prints once, at its very end, so a hook the
@@ -43,13 +41,13 @@ function begunReason(kind: StartKind | undefined): string {
   return kind === undefined ? BEGUN : `${BEGUN} ${kind}`;
 }
 
-/** The marks of `conversation` among the log's `records`, in the order they were written. */
-export function startMarksOf(records: readonly JsonRecord[], conversation: string): StartMarksRead {
+/** The marks among one conversation's `records`, in the order they were written. */
+function startMarksOf(records: readonly JsonRecord[]): StartMarksRead {
   let read = NO_START_MARKS;
   for (const record of records) {
     const at = instantField(record, 'at');
     const [mark, word] = (stringField(record, 'reason') ?? '').split(' ');
-    if (at === undefined || hostSessionOf(record, 'claudeSession') !== conversation) {
+    if (at === undefined) {
       continue;
     }
     if (mark === GIVEN) {
@@ -63,26 +61,22 @@ export function startMarksOf(records: readonly JsonRecord[], conversation: strin
 
 /** The start marks in the team's hint log. */
 export class StartMarks {
-  private readonly log: LogFile;
+  private readonly hints: JsonlHintLog;
 
   constructor(log: LogFile) {
-    this.log = log;
+    this.hints = new JsonlHintLog(log);
   }
 
   async of(conversation: string): Promise<StartMarksRead> {
-    return startMarksOf(parseJsonl((await this.log.read()) ?? '').records.map(({ record }) => record), conversation);
+    return startMarksOf(await this.hints.linesOf(conversation));
   }
 
   async begin(conversation: string, kind: StartKind | undefined, at: Date): Promise<void> {
-    await this.mark(conversation, begunReason(kind), at);
+    await this.hints.record(conversation, begunReason(kind), at);
   }
 
   async give(conversation: string, at: Date): Promise<void> {
-    await this.mark(conversation, GIVEN, at);
-  }
-
-  private async mark(conversation: string, reason: string, at: Date): Promise<void> {
-    await this.log.append(toJsonlLine({ v: HINT_VERSION, claudeSession: conversation, reason, at: at.toISOString() }));
+    await this.hints.record(conversation, GIVEN, at);
   }
 }
 
@@ -97,5 +91,5 @@ export function movedStartOf(before: SessionRecord | undefined, after: SessionRe
   if (before === undefined || before.hostSession === conversation || after?.hostSession !== conversation) {
     return undefined;
   }
-  return before.claudePid === after.claudePid ? 'cleared' : 'new';
+  return hostPidOf(before) === hostPidOf(after) ?'cleared' : 'new';
 }

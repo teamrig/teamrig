@@ -3,7 +3,7 @@ import { KIT_NAME, type TeamPaths } from '../core/home.ts';
 import { KIND_TAIL_BYTES, transcriptKindOf } from '../restore/transcript-kind.ts';
 import { measureSessions, runningPlaces, type RunningPlace } from '../sessions/measure.ts';
 import { sessionPlacesOf, type SessionPlacesRuntime } from './session-places.ts';
-import { SessionRecordStore, type SessionRecord } from '../sessions/record.ts';
+import { hostPidOf, SessionRecordStore, type SessionRecord } from '../sessions/record.ts';
 import { processHostNameOf, recordHostNameOf, sessionCommandLinesOf, sessionProcessCheckOf, transcriptsIfKept } from './host.ts';
 import { RefusedError, type CliRuntime } from './runtime.ts';
 import { hostSessionRunOf, type SessionProcessRuntime } from './session-process.ts';
@@ -100,7 +100,7 @@ async function recordedRunOf(
   record: SessionRecord,
   own: number | undefined,
 ): Promise<LiveRunLook> {
-  const pid = record.claudePid;
+  const pid = hostPidOf(record);
   if (pid === own) {
     return NO_LIVE_RUN;
   }

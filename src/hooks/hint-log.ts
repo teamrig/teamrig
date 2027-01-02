@@ -1,9 +1,9 @@
-import { stringField } from '../core/guards.ts';
+import { stringField, type JsonRecord } from '../core/guards.ts';
 import { hostSessionOf } from '../core/host-session.ts';
 import { parseJsonl, toJsonlLine } from '../core/jsonl.ts';
 import type { LogFile } from '../core/log-file.ts';
 
-export const HINT_VERSION = 1;
+const HINT_VERSION = 1;
 
 /**
  * The hints the hooks already gave, so each is given once per Claude Code session: the prompt hook's
@@ -28,10 +28,15 @@ export class JsonlHintLog implements HintLog {
     this.log = log;
   }
 
+  /** The session's lines, of any version, in the order they were written. */
+  async linesOf(hostSession: string): Promise<JsonRecord[]> {
+    const { records } = parseJsonl((await this.log.read()) ?? '');
+    return records.map((line) => line.record).filter((record) => hostSessionOf(record, 'claudeSession') === hostSession);
+  }
+
   /** A line of any version naming the session and reason counts: a newer teamrig gave that hint too. */
   async shown(hostSession: string, reason: string): Promise<boolean> {
-    const { records } = parseJsonl((await this.log.read()) ?? '');
-    return records.some((line) => hostSessionOf(line.record, 'claudeSession') === hostSession && stringField(line.record, 'reason') === reason);
+    return (await this.linesOf(hostSession)).some((record) => stringField(record, 'reason') === reason);
   }
 
   async record(hostSession: string, reason: string, at: Date): Promise<void> {
