@@ -375,7 +375,7 @@ const BUILT: Readonly<Record<string, { readonly text: string; readonly via: Subm
 };
 
 /** Exported functions named `<name>Prompt` that build no prompt for a tab: codecs, readers, a log and text and state tests. */
-const NOT_BUILDERS: ReadonlySet<string> = new Set(['encodePrompt', 'decodePrompt', 'parseWakePrompt', 'formatWakePrompt', 'isPushedPrompt', 'logPrompt', 'onEmptyPrompt', 'titleAtPrompt']);
+const NOT_BUILDERS: ReadonlySet<string> = new Set(['encodePrompt', 'decodePrompt', 'parseWakePrompt', 'formatWakePrompt', 'isPushedPrompt', 'logPrompt', 'missedStartAtPrompt', 'onEmptyPrompt', 'titleAtPrompt']);
 
 /** Every `export function <name>Prompt` in src/, tests aside. */
 async function exportedPromptFunctions(): Promise<Set<string>> {
