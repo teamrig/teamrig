@@ -51,12 +51,14 @@ import { parentLockOf } from '../parent-lock.ts';
 import { hiddenVariablesOf } from '../secret-env.ts';
 import { EXIT, RefusedError, WithdrawnError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { rerunAdvice, stoppedWhileWaiting, unlessStopped, watchStarters } from '../stoppable.ts';
+import { tabCallerOf } from '../ship-approval.ts';
 import {
   SHIP_TOOL_READS,
   SHIP_TOOL_REREAD_MS,
   shipKindRefusal,
   shipSlotRepoOf,
   shipTaskOfWords,
+  shipToolMerges,
   shipToolOfWords,
   shipToolPinOf,
   shipToolStartRead,
@@ -288,6 +290,18 @@ function shipToolCheckOf(runtime: CliRuntime, kit: Kit, config: KitConfig, words
 function refusedShipTool(tool: string, reason: string): ShipToolGate {
   const read: ShipToolRead = () => ({ ok: true, value: reason });
   return { tool, beforeWait: read, read };
+}
+
+/**
+ * Refuses a ship tool's merge queued from a tab that is not bound to the merging session alone (T8093): the merge
+ * refuses it itself (`tabCallerOf`), but only at its turn, after the whole wait in line. The session is the one the
+ * merge reads, `$TEAMRIG_SESSION`, else the step's. Where the host tells no tab the merge alone answers.
+ */
+async function refuseUnboundMerge(runtime: CliRuntime, kit: Kit, config: KitConfig, words: readonly string[], session: string): Promise<void> {
+  const { sessionId } = identityOf(runtime);
+  if (sessionId !== undefined && shipToolMerges(kit, config, words, runtime.cwd) === true) {
+    await tabCallerOf(runtime, kit.paths.team, sessionId, envSession(runtime) ?? session);
+  }
 }
 
 async function refuseUnstartable(runtime: CliRuntime, gate: StartGate, inLine: boolean): Promise<void> {
@@ -784,6 +798,9 @@ export async function queue(given: ParsedArgs, runtime: CliRuntime): Promise<Exi
   // tool is the way to CI: none is a check run beside CI (T8429).
   if (parent === undefined && detachedId === undefined && !args.switches.has('pre-push') && gate.shipTool === undefined) {
     await refuseCiRepeat(runtime, kit, config, { session, what, words, folder, request }, why);
+  }
+  if (detachedId === undefined && parent === undefined) {
+    await refuseUnboundMerge(runtime, kit, config, words, session);
   }
   if (detach) {
     if (parent !== undefined) {
