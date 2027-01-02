@@ -1,11 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { formatConfig } from '../../config/load.ts';
+import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import { settingsWriteRefusal } from '../../core/settings-writers.ts';
 import type { CliHarness, CliResult } from '../../testing/cli-harness.ts';
-import { SUB_TEAMS, teamConfigOf, treeHarness } from '../../testing/team-tree.ts';
+import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../../testing/fake-owner-proof.ts';
+import { provedTreeHarness, SUB_TEAMS, teamConfigOf, treeHarness, type ProvedTree } from '../../testing/team-tree.ts';
 import { EXIT } from '../runtime.ts';
 import { withMoved, withoutMoved } from '../../setup/team-moved.ts';
+import { teamMovedAct, teamUnmoveAct } from './team-moved.ts';
 
 const ADD_TO_OPS = ['add', '--title', 'x', '--description', 'what and why', '--priority', 'p2', '--session', 'lead', '--team', 'ops'];
 
@@ -100,6 +103,76 @@ describe('team unmove (T6037)', () => {
     const moved = await movedTree();
     const agent = await teamOf(moved, 'unmove', ['ops', '--yes', '--session', 'lead'], { CLAUDECODE: '1' });
     assert.deepEqual(agent.stdout, [`REFUSED ${settingsWriteRefusal('team unmove', 'CLAUDECODE')}`]);
+  });
+});
+
+const OPS_MOVED: JsonRecord = { ...SUB_TEAMS['ops'], team: { id: 'ops', parent: 'app', moved: { to: 'office-pc', at: '2030-01-08T09:00:00.000Z' } } };
+
+/** The tree with the owner's key enrolled in each team `keyed` names, the enrolment's prompt cleared. */
+async function provedOf(world: OwnerProofWorld, keyed: readonly string[], config: { readonly ops?: JsonRecord } = {}): Promise<ProvedTree> {
+  const proved = await provedTreeHarness(fakeOwnerProof(world), keyed, config);
+  world.prompts.length = 0;
+  return proved;
+}
+
+describe("team moved and unmove with an owner key enrolled: the key signs the write (T7436)", () => {
+  it("marks the team moved after one gesture of the owner's key, showing the act signed", async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedOf(world,['ops']);
+    const result = await kit.run(['team', 'moved', 'ops', '--to', 'office-pc', '--yes', '--session', 'lead'], options);
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.equal(world.prompts.length, 1);
+    assert.ok(result.stderr.includes("the owner's key is asked to sign: teamrig team moved ops --to office-pc"), result.stderr.join('\n'));
+    assert.ok(result.stdout.some((line) => line.startsWith(`WROTE ${teamConfigOf('ops')}: team ops moved to office-pc on 2030-01-08 10:00 UTC, signed by the owner's key (old copy: `)), result.stdout.join('\n'));
+  });
+
+  it("thaws the team after the owner's key signs the unmove", async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedOf(world,['ops'], { ops: OPS_MOVED });
+    const result = await kit.run(['team', 'unmove', 'ops', '--yes', '--session', 'lead'], options);
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.ok(result.stderr.includes("the owner's key is asked to sign: teamrig team unmove ops"), result.stderr.join('\n'));
+    assert.ok(result.stdout.some((line) => line.startsWith(`WROTE ${teamConfigOf('ops')}: team ops is no longer marked moved, signed by the owner's key (old copy: `)), result.stdout.join('\n'));
+    const config = await configOf(kit, 'ops');
+    assert.ok(isRecord(config));
+    assert.deepEqual(config['team'], { id: 'ops', parent: 'app' });
+  });
+
+  it("asks the caller's key where the marked team enrolled none, so a key above holds the teams below", async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedOf(world,['app']);
+    const result = await kit.run(['team', 'moved', 'ops', '--to', 'office-pc', '--yes', '--session', 'lead'], options);
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.equal(world.prompts.length, 1);
+    world.gesture = 'decline';
+    const refused = await kit.run(['team', 'unmove', 'ops', '--yes', '--session', 'lead'], options);
+    assert.equal(refused.code, EXIT.refused);
+    assert.match(refused.stdout.join('\n'), /the owner declined the proof at the prompt; team ops is unchanged$/);
+  });
+
+  it('asks nothing on a dry run, and refuses a declined gesture and a turned-down proof, writing nothing', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedOf(world,['ops']);
+    const before = await kit.files.read(teamConfigOf('ops'));
+    assert.equal((await kit.run(['team', 'moved', 'ops', '--to', 'office-pc', '--session', 'lead'], options)).code, EXIT.ok);
+    assert.deepEqual(world.prompts, []);
+    world.gesture = 'decline';
+    const declined = await kit.run(['team', 'moved', 'ops', '--to', 'office-pc', '--yes', '--session', 'lead'], options);
+    assert.equal(declined.code, EXIT.refused);
+    assert.match(declined.stdout.join('\n'), /the owner declined the proof at the prompt; team ops is unchanged$/);
+    world.gesture = 'approve';
+    world.ready = false;
+    const down = await kit.run(['team', 'moved', 'ops', '--to', 'office-pc', '--yes', '--session', 'lead'], options);
+    assert.equal(down.code, EXIT.refused);
+    assert.match(down.stdout.join('\n'), /the owner proof is turned down: .*; team ops is unchanged$/);
+    assert.equal(await kit.files.read(teamConfigOf('ops')), before);
+  });
+});
+
+describe('teamMovedAct and teamUnmoveAct', () => {
+  it('name the team and the machine, --yes left out', () => {
+    assert.deepEqual(teamMovedAct('ops', 'office-pc'), ['team', 'moved', 'ops', '--to', 'office-pc']);
+    assert.deepEqual(teamUnmoveAct('ops'), ['team', 'unmove', 'ops']);
   });
 });
 

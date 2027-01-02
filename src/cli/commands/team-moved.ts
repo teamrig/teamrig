@@ -6,24 +6,35 @@ import { onePositional, UsageError, type ParsedArgs } from '../args.ts';
 import { callerOf } from '../inputs.ts';
 import { configFileJson, configLockOf, leadOnly, openTeamKit, requireConfig, rosterOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { proveTeamAct, signedNote, type ProvingTeam } from '../team-owner-proof.ts';
 import { loadTree, type TreeTeam } from '../tree.ts';
 
 /**
  * `team moved <team> --to <machine> [--yes]` and `team unmove <team> [--yes]` (T6037, T5476 design, close the old
  * side): once a team is imported on another machine, the owner freezes the copy left here, so its writes are refused
  * (src/cli/moved-guard.ts) while its files stay for a rollback, and thaws it again. Each is the lead's dry run of its own
- * team or one below it; with `--yes`, the owner's alone (src/core/settings-writers.ts), it writes the team's config.
+ * team or one below it; with `--yes`, the owner's alone (src/core/settings-writers.ts), it writes the team's config,
+ * once an owner key is enrolled only after that key signed it (T7436): which copy takes writes is which register
+ * answers the team's approvals.
  */
 
 /** The names the config's copy before each write is kept under in the team's backups. */
 export const MOVED_BACKUP_NAME = 'config.moved';
 export const UNMOVE_BACKUP_NAME = 'config.unmove';
 
+/** The team a lead marks, and the caller's own team it runs from. */
+interface Marked {
+  readonly name: string;
+  readonly found: TreeTeam;
+  readonly caller: ProvingTeam;
+}
+
 /** The team the caller's lead marks: its own, or one below it with no team below, loaded in the tree. */
-async function teamToMark(args: ParsedArgs, runtime: CliRuntime, what: string): Promise<{ readonly name: string; readonly found: TreeTeam }> {
+async function teamToMark(args: ParsedArgs, runtime: CliRuntime, what: string): Promise<Marked> {
   const name = onePositional(args, 'team');
   const ownKit = await openTeamKit(runtime);
-  leadOnly(await rosterOf(runtime, ownKit, requireConfig(ownKit, runtime, 'read')), callerOf(args.flags, runtime.env), what);
+  const ownConfig = requireConfig(ownKit, runtime, 'read');
+  leadOnly(await rosterOf(runtime, ownKit, ownConfig), callerOf(args.flags, runtime.env), what);
   const kitTree = await loadTree(runtime);
   const found = kitTree.teams.get(name);
   if (found === undefined) {
@@ -37,7 +48,17 @@ async function teamToMark(args: ParsedArgs, runtime: CliRuntime, what: string): 
   if (children.length > 0) {
     throw new RefusedError(`team ${name} has teams below it (${children.join(', ')}); mark each of them first, so no team below a frozen one still works`);
   }
-  return { name, found };
+  return { name, found, caller: { kit: ownKit, config: ownConfig } };
+}
+
+/** The words of `team moved` the owner's key signs: the team and the machine, --yes left out. */
+export function teamMovedAct(team: string, to: string): readonly string[] {
+  return ['team', 'moved', team, '--to', to];
+}
+
+/** The words of `team unmove` the owner's key signs: the team, --yes left out. */
+export function teamUnmoveAct(team: string): readonly string[] {
+  return ['team', 'unmove', team];
 }
 
 /** Writes `next` as the team's config under its lock, once the file still holds the record it was made from. */
@@ -58,7 +79,7 @@ export async function teamMoved(args: ParsedArgs, runtime: CliRuntime): Promise<
   if (!MACHINE_NAME_PATTERN.test(to)) {
     throw new UsageError(`--to ${to} is no machine name: ${MACHINE_NAME_RULE}`);
   }
-  const { name, found } = await teamToMark(args, runtime, 'marks a team moved');
+  const { name, found, caller } = await teamToMark(args, runtime, 'marks a team moved');
   const now = new Date(runtime.clock.now());
   const moved = { to, at: now.toISOString() };
   const before = found.config.team?.moved;
@@ -75,14 +96,16 @@ export async function teamMoved(args: ParsedArgs, runtime: CliRuntime): Promise<
     return EXIT.ok;
   }
   const record = await configFileJson(runtime, found.kit.load.path);
+  // Signed outside the config lock, as the owner may take long; writeConfig refuses a file changed meanwhile.
+  const proof = await proveTeamAct(runtime, found, caller, teamMovedAct(name, to), name);
   const backup = await writeConfig(runtime, found.kit, record, withMoved(record, name, moved), MOVED_BACKUP_NAME, found);
-  runtime.out.stdout(`WROTE ${found.kit.load.path}: team ${name} moved to ${to} on ${zone.minute(now)} (old copy: ${backup})`);
+  runtime.out.stdout(`WROTE ${found.kit.load.path}: team ${name} moved to ${to} on ${zone.minute(now)}${signedNote(proof)} (old copy: ${backup})`);
   runtime.out.stdout(`NEXT close team ${name}'s sessions here and work it on ${to}; teamrig team unmove ${name} --yes thaws it`);
   return EXIT.ok;
 }
 
 export async function teamUnmove(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
-  const { name, found } = await teamToMark(args, runtime, 'thaws a moved team');
+  const { name, found, caller } = await teamToMark(args, runtime, 'thaws a moved team');
   const moved = found.config.team?.moved;
   if (moved === undefined) {
     throw new RefusedError(`team ${name} is not marked moved; there is nothing to thaw`);
@@ -101,8 +124,9 @@ export async function teamUnmove(args: ParsedArgs, runtime: CliRuntime): Promise
   if (next === undefined) {
     throw new RefusedError(`${found.kit.load.path} holds no team.moved; nothing was written`);
   }
+  const proof = await proveTeamAct(runtime, found, caller, teamUnmoveAct(name), name);
   const backup = await writeConfig(runtime, found.kit, record, next, UNMOVE_BACKUP_NAME, found);
-  runtime.out.stdout(`WROTE ${found.kit.load.path}: team ${name} is no longer marked moved (old copy: ${backup})`);
+  runtime.out.stdout(`WROTE ${found.kit.load.path}: team ${name} is no longer marked moved${signedNote(proof)} (old copy: ${backup})`);
   runtime.out.stdout(`NEXT if team ${name} was imported on ${moved.to}, remove that import there, so only one copy works`);
   return EXIT.ok;
 }

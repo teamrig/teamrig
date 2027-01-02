@@ -5,9 +5,10 @@ import { formatConfig } from '../../config/load.ts';
 import type { JsonRecord } from '../../core/guards.ts';
 import { settingsWriteRefusal } from '../../core/settings-writers.ts';
 import type { CliHarness, CliResult } from '../../testing/cli-harness.ts';
-import { SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../../testing/team-tree.ts';
+import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../../testing/fake-owner-proof.ts';
+import { provedTreeHarness, SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness, type ProvedTree } from '../../testing/team-tree.ts';
 import { EXIT } from '../runtime.ts';
-import { withRulesAbove } from './team-detach.ts';
+import { teamDetachAct, withRulesAbove } from './team-detach.ts';
 
 /** Team `ops` under `app`, with `app`'s `alpha` as its security reviewer. */
 const OPS_REVIEWED: JsonRecord = { ...SUB_TEAMS['ops'], roles: { lead: 'lead', securityReviewer: 'app/alpha' } };
@@ -117,6 +118,53 @@ describe('team detach (T5950 slice D)', () => {
     const kit = await treeHarness({ roles: { lead: 'lead', securityReviewer: 'ops/run' } });
     const result = await detachOf(kit, ['ops', '--session', 'lead']);
     assert.deepEqual(result.stdout, ["REFUSED team ops's sessions hold roles of other teams; give them to sessions of those teams first: team app's securityReviewer is ops/run"]);
+  });
+});
+
+/** {@link tree} with the owner's key enrolled in each team `keyed` names. */
+async function provedTree(world: OwnerProofWorld, keyed: readonly string[]): Promise<ProvedTree> {
+  const proved = await provedTreeHarness(fakeOwnerProof(world), keyed, { ops: OPS_REVIEWED });
+  await proved.kit.files.write(join(teamHomeOf('app'), 'rules.md'), APP_RULES);
+  world.prompts.length = 0;
+  return proved;
+}
+
+describe("team detach with an owner key enrolled: the key signs the write (T7436)", () => {
+  it("detaches after one gesture of the owner's key, showing the act with its roles signed", async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTree(world, ['ops']);
+    const result = await kit.run(['team', 'detach', 'ops', '--role', 'securityReviewer=ops-run', '--yes', '--session', 'lead'], options);
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.equal(world.prompts.length, 1);
+    assert.ok(result.stderr.includes("the owner's key is asked to sign: teamrig team detach ops --role securityReviewer=run"), result.stderr.join('\n'));
+    assert.ok(result.stdout.some((line) => line.startsWith(`WROTE ${teamConfigOf('ops')}: team ops is a root team, signed by the owner's key (old copy: `)), result.stdout.join('\n'));
+  });
+
+  it("asks the caller's key where the team enrolled none, and refuses a declined gesture writing nothing", async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTree(world, ['app']);
+    world.gesture = 'decline';
+    const before = await kit.files.read(teamConfigOf('ops'));
+    const result = await kit.run(['team', 'detach', 'ops', '--yes', '--session', 'lead'], options);
+    assert.equal(result.code, EXIT.refused, result.stdout.join('\n'));
+    assert.match(result.stdout.join('\n'), /the owner declined the proof at the prompt; team ops is unchanged$/);
+    assert.equal(world.prompts.length, 1);
+    assert.equal(await kit.files.read(teamConfigOf('ops')), before);
+    assert.equal(await kit.files.read(join(teamHomeOf('ops'), 'rules.md')), undefined);
+  });
+
+  it('asks nothing on a dry run', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTree(world, ['ops']);
+    assert.equal((await kit.run(['team', 'detach', 'ops', '--session', 'lead'], options)).code, EXIT.ok);
+    assert.deepEqual(world.prompts, []);
+  });
+});
+
+describe('teamDetachAct', () => {
+  it('names the team and each role given by session id in role order, --yes left out', () => {
+    assert.deepEqual(teamDetachAct('ops', {}), ['team', 'detach', 'ops']);
+    assert.deepEqual(teamDetachAct('ops', { securityReviewer: 'run', deliveryOwner: 'lead' }), ['team', 'detach', 'ops', '--role', 'deliveryOwner=lead,securityReviewer=run']);
   });
 });
 

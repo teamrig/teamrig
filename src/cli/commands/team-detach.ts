@@ -9,6 +9,7 @@ import { onePositional, UsageError, type ParsedArgs } from '../args.ts';
 import { callerOf, pairsOf } from '../inputs.ts';
 import { configFileJson, configLockOf, leadOnly, openTeamKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { proveTeamAct, signedNote, type TeamActProof } from '../team-owner-proof.ts';
 import { keptRulesAboveOf, readTeamRules } from '../team-rules.ts';
 import { TreeTasks } from '../tree-tasks.ts';
 import { loadTree, type KitTree, type TreeTeam } from '../tree.ts';
@@ -18,7 +19,8 @@ import { loadTree, type KitTree, type TreeTeam } from '../tree.ts';
  * team of its tree, its own or one below it, a root team of its own on this machine, planned as `team import` plans a
  * team whose parent stayed behind (src/setup/team-detach.ts). With `--yes` it writes the team's rules.md and config;
  * that write changes who approves the team's work, so it is the owner's step, refused where an agent runs it
- * (src/core/settings-writers.ts). A team with teams below it is refused: v1 detaches one team, never a subtree.
+ * (src/core/settings-writers.ts), and once an owner key is enrolled it writes only after that key signed it (T7436).
+ * A team with teams below it is refused: v1 detaches one team, never a subtree.
  */
 
 /** The name the config's copy before the detach is kept under in the team's backups. */
@@ -106,7 +108,8 @@ export async function teamDetach(args: ParsedArgs, runtime: CliRuntime): Promise
   const rulesAbove = (await readTeamRules(runtime, found.kit, kitTree)).filter((rules) => rules.ancestor !== undefined);
   const tree: DetachTree = { rulesAbove, keptAbove: keptRulesAboveOf(found.kit, kitTree), ...(await treeTasksOf(runtime, kitTree, name)) };
   const day = teamZone(team.config, runtime).day(new Date(runtime.clock.now()));
-  const plan = planTeamDetach(team, tree, { roles: rolesOf(args.flags.get('role'), found), day });
+  const choices: DetachChoices = { roles: rolesOf(args.flags.get('role'), found), day };
+  const plan = planTeamDetach(team, tree, choices);
   if (!plan.ok) {
     throw new RefusedError(plan.problem);
   }
@@ -116,9 +119,20 @@ export async function teamDetach(args: ParsedArgs, runtime: CliRuntime): Promise
   }
   detachLines(plan.value).forEach((line) => runtime.out.stdout(`DETACH ${line}`));
   if (writes) {
-    await writeDetach(runtime, found.kit, team, plan.value);
+    // Signed outside the config lock, as the owner may take long; writeDetach refuses a file changed meanwhile.
+    const proof = await proveTeamAct(runtime, found, { kit: ownKit, config: ownConfig }, teamDetachAct(name, choices.roles), name);
+    await writeDetach(runtime, found.kit, team, plan.value, proof);
   }
   return EXIT.ok;
+}
+
+/** The words of `team detach` the owner's key signs: the team and each role given, by session id in role order, --yes left out. */
+export function teamDetachAct(team: string, roles: DetachChoices['roles']): readonly string[] {
+  const given = ANCESTOR_ROLES.flatMap((role) => {
+    const session = roles[role];
+    return session === undefined ? [] : [`${role}=${session}`];
+  });
+  return ['team', 'detach', team, ...(given.length === 0 ? [] : ['--role', given.join(',')])];
 }
 
 /** True when the config file holds just what the plan was made from. */
@@ -138,7 +152,7 @@ export function withRulesAbove(text: string, append: string): string | undefined
  * Writes the detach under the team's config lock: the config is read again and must be the one planned from, the rules
  * of the teams above go into rules.md first and the config last, so a run that stops between them is run again whole.
  */
-async function writeDetach(runtime: CliRuntime, kit: Kit, team: DetachingTeam, plan: DetachPlan): Promise<void> {
+async function writeDetach(runtime: CliRuntime, kit: Kit, team: DetachingTeam, plan: DetachPlan, proof: TeamActProof): Promise<void> {
   await configLockOf(runtime, kit, team.config).run(async (writer) => {
     if (!sameRecord(await configFileJson(runtime, kit.load.path), team.record)) {
       throw new RefusedError(`${kit.load.path} changed since it was read; nothing was written, run the command again`);
@@ -149,7 +163,7 @@ async function writeDetach(runtime: CliRuntime, kit: Kit, team: DetachingTeam, p
       runtime.out.stdout(`WROTE ${kit.paths.teamRules}: the rules of the teams above`);
     }
     const backup = await writer.write(plan.config, DETACH_BACKUP_NAME);
-    runtime.out.stdout(`WROTE ${kit.load.path}: team ${team.team} is a root team (old copy: ${backup})`);
+    runtime.out.stdout(`WROTE ${kit.load.path}: team ${team.team} is a root team${signedNote(proof)} (old copy: ${backup})`);
   });
   runtime.out.stdout(`NEXT restart team ${team.team}'s sessions, so each starts with its new roles and rules`);
 }
