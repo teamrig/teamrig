@@ -72,6 +72,7 @@ export async function runDemo(steps: readonly DemoStep[], config: JsonRecord = D
       clock,
       timeZone: 'UTC',
       sleep: clock.sleep,
+      mayActOnce: () => true,
       ...quietWorld('main'),
       out: { stdout: (line) => out.push(line), stderr: (line) => out.push(line) },
     });

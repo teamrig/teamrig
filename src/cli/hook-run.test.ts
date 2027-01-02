@@ -183,9 +183,15 @@ describe('runHook', () => {
     const PROMPT = JSON.stringify({ session_id: SESSION, hook_event_name: 'UserPromptSubmit', prompt: 'hi' });
 
     /** One hook run in `harness` on `host`, fed `input`; what it printed and its exit code. */
-    async function run(harness: CliHarness, input: string, hook: CommandRun, host: HostSource = CARRYING_HOST): Promise<{ readonly printed: string[]; readonly code: number }> {
+    async function run(
+      harness: CliHarness,
+      input: string,
+      hook: CommandRun,
+      host: HostSource = CARRYING_HOST,
+      mayActOnce: () => boolean = () => true,
+    ): Promise<{ readonly printed: string[]; readonly code: number }> {
       const printed: string[] = [];
-      const base = harness.runtime({ host }, { stdout: (line) => printed.push(line), stderr: () => undefined });
+      const base = harness.runtime({ host, mayActOnce }, { stdout: (line) => printed.push(line), stderr: () => undefined });
       const code = await runHook(hook, ARGS, { ...base, readStdin: () => Promise.resolve(input) }, recorder().report);
       return { printed, code };
     }
@@ -197,6 +203,22 @@ describe('runHook', () => {
       assert.deepEqual(first.printed, [replyText('prompt', { context: 'tests failed\n\nteam rules', notice: 'see log' })]);
       const second = await run(harness, PROMPT, hookReplying({ context: 'team rules' }, 'prompt'));
       assert.deepEqual(second.printed, [replyText('prompt', { context: 'team rules' })]);
+    });
+
+    it('keeps no text in a run that may not act once, and keeps it once in the run that may (T7732)', async () => {
+      const harness = new CliHarness();
+      let asked = 0;
+      const servedRun = (): boolean => {
+        asked += 1;
+        return false;
+      };
+      await run(harness, TOOL_END, hookReplying(undefined, 'tool-end'), CARRYING_HOST, servedRun);
+      assert.equal(asked, 0, 'a tool end with no text keeps nothing, so nothing is asked');
+      await run(harness, TOOL_END, hookReplying({ context: 'tests failed' }, 'tool-end'), CARRYING_HOST, servedRun);
+      assert.equal(asked, 1);
+      await run(harness, TOOL_END, hookReplying({ context: 'tests failed' }, 'tool-end'));
+      const { printed } = await run(harness, PROMPT, hookReplying(undefined, 'prompt'));
+      assert.deepEqual(printed, [replyText('prompt', { context: 'tests failed' })]);
     });
 
     it('gives the kept text alone when the prompt hook passes with nothing to say', async () => {

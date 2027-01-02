@@ -1,4 +1,5 @@
 import { basename, dirname, isAbsolute, relative, sep } from 'node:path';
+import { MS_PER_DAY } from "../../core/time.js";
 import { layoutPaths, MissingSegmentError, readHistory, readWorkingSet } from "../../register/layout.js";
 import { lacksEventsOf, windowOpensAfter } from "../../register/snapshot.js";
 function sameNames(one, other) {
@@ -85,6 +86,15 @@ export class ScopeInputs {
         }
         return false;
     }
+}
+/**
+ * Where `--finished-within <days>` reaches back to now: the start of the UTC day that many days before today's, as an
+ * ISO instant; null when the run named no days. A source asks at each `parts` and `build` and never keeps the answer:
+ * a publisher's sources live for days, and a kept one would hold its window at the day it started.
+ */
+export function finishedSinceOf(scope) {
+    const days = scope.finishedWithinDays;
+    return days === null ? null : new Date((Math.floor(scope.runtime.clock.now() / MS_PER_DAY) - days) * MS_PER_DAY).toISOString();
 }
 /** Each path's stamp, in order; null for a file that is not there. */
 export async function stampsOf(runtime, paths) {

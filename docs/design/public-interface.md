@@ -116,7 +116,9 @@ with the clock as `stats` does; its `week` serves where the pace line starts, `s
 ends, `paceEnd` and `targetPct`, not a sampled line: the line rises with the active time, which the quiet hours
 `config` serves bend, so a reader draws it from those; 1.25 added no document but `secretEnv` to a terminal host's
 capabilities, [below](#terminals-as-a-protocol); 1.26 added `account` to each team's week in `sessions` and `budget`,
-an opaque key of its AI account, so a reader adds up only one account's weeks); [the commands page](../commands.md)
+an opaque key of its AI account, so a reader adds up only one account's weeks; 1.27 added `--finished-within` and
+`finishedSince` to `meetings`, the ended and dropped ones of the days asked, and had `events --publish` write `meetings`,
+`replies` and each open tab's `inbox` too); [the commands page](../commands.md)
 has its usage and the plugin's guide describes every field. What the design above left open is settled this way:
 
 - **One line a document.** Each document asked is one JSON object on one line of stdout, in the order asked, and
@@ -258,7 +260,11 @@ which is less than ids and statuses: a frame names documents and revisions, and 
 at most once a second, only after a folder told of a change (every second while one cannot be watched, and at least
 every 30 seconds for a change the system did not tell of), and sends at most one frame a look. With `--publish` a
 published document's frame comes on its own, once its file and the index hold the revision it names, so a tab that acts
-on it at once never reads the old file; `plan`, the slowest, is built last and holds no other back. Once an update makes
+on it at once never reads the old file; `plan`, the slowest, is built last and holds no other back. Since 1.27 a session's
+inbox is a file of its own, `inbox/<session>.json`, written only while the session's tab is open, so a view reads it
+with no process started. Writing it marks nothing read, it passes the same secret scan as `read inbox`, and one
+session reading its lines rebuilds no other's file. The index's `at` for it is null while no file holds it: the
+reader then runs `read inbox` itself. Once an update makes
 a newer teamrig current, it ends with exit 0 and an `ENDED` line on stderr, so the tool starts the new version's
 follower; a newer version already current at its start ends nothing. The named pipe or socket, for a tool that cannot keep a child process, and frames that name a task or
 a session come after it, in a later minor version with the same frame envelope.

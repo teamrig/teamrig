@@ -20,5 +20,5 @@ export function meetingsBody(input) {
         startedAt: row.startedAt,
         endedAt: row.endedAt,
     }));
-    return { meetings, cuts: served.cuts };
+    return { meetings, finishedSince: input.finishedSince, cuts: served.cuts };
 }

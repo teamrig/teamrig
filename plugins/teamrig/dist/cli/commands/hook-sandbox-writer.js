@@ -183,6 +183,8 @@ function withId(call) {
     return id !== undefined && isCallId(id) ? { ...call, id } : undefined;
 }
 const NO_ID = 'the host gave this call no id to keep its result under';
+/** A run that may not act once (`CliRuntime.mayActOnce`) is handed back, so this refusal is seen only if that is lost. */
+const HANDED_BACK = "the line runs only in the hook's own process";
 /**
  * The writer's reply to a call: undefined where it does not run (no rewrite, no sandbox, no team session, no teamrig
  * line); a refusal for a teamrig line it will not take; else a rewrite to the stored result's read, after one run of
@@ -234,6 +236,9 @@ export async function sandboxWriterReplyOf(runtime, guard, event, deps) {
     }
     const results = new WriterResults(runtime.files, runtime.clock, resultsFolder(kit.paths.state, session));
     if ((await results.read(kept.id)) === undefined) {
+        if (!runtime.mayActOnce()) {
+            return refuse(writerRefusal(HANDED_BACK).reason);
+        }
         await results.write(kept.id, await runAs(runtime, event, session, run.argv, deps));
     }
     return rewriteTo(kept, line, session);
@@ -321,6 +326,9 @@ export async function sandboxBootstrapReplyOf(runtime, event, deps) {
     const pinned = writerRunOf(line, restriction, approvalOrderOf(runtime));
     if (!pinned.ok) {
         return pinned.reply;
+    }
+    if (!runtime.mayActOnce()) {
+        return refuse(writerRefusal(HANDED_BACK).reason);
     }
     const run = await runWith(runtime, event, runtime.env, [...pinned.argv, '--new', '--project', folder], deps);
     const made = await openKit(runtime, line.team);

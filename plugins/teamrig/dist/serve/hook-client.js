@@ -15,10 +15,12 @@ import { parseServeRecord } from "./record.js";
  * answer, so a guard never lets a call through on a failure.
  */
 /**
- * The hooks the entries send to the service: the ones every tool call or prompt runs, whose answer is all they do and
- * which may run twice without harm. A client that gave up waiting runs the hook itself while the service may still be
- * running it, so a hook that changes a session's state once (session-start, stop, restore-track, pre-compact,
- * effort-writeback, the subagent hooks) or waits long (refresh-wake's 90 s rewake) stays in its own process.
+ * The hooks the entries send to the service: the ones every tool call or prompt runs. A client that gave up waiting runs
+ * the hook itself while the service may still be running it, so a served run never does a thing that may happen only
+ * once: it asks `mayActOnce` right before it, and is handed back to its client. What a served run may still write is
+ * listed per hook in src/cli/served-hook-writes.test.ts, which a hook added here must join. A hook that changes a
+ * session's state once (session-start, stop, restore-track, pre-compact, effort-writeback, the subagent hooks) or waits
+ * long (refresh-wake's 90 s rewake) stays in its own process.
  */
 export const SERVED_HOOKS = new Set([
     'guards',
@@ -72,8 +74,9 @@ function fallback(reason) {
 }
 /**
  * Asks the running service to run `call`. The service must first prove it holds the serve record's token, as a second
- * `teamrig serve` start asks (T7185, C4), so no hook input reaches a stranger who took a dead service's port; the call
- * is then signed with the hook key under a fresh nonce, and the answer is taken only with its MAC under that nonce.
+ * `teamrig serve` start asks (T7185, C4), and the call goes on the connection that carried the proof, so no hook input
+ * reaches a stranger who took a dead service's port, before the proof or after it (T7732, S1); the call is then signed
+ * with the hook key under a fresh nonce, and the answer is taken only with its MAC under that nonce.
  */
 export async function askServe(call, paths, ports) {
     const recordText = await ports.readText(paths.record);
@@ -86,21 +89,31 @@ export async function askServe(call, paths, ports) {
     if (keyFile === undefined) {
         return fallback('no-key');
     }
+    const connection = ports.connect(record.port);
+    try {
+        return await askOn(connection, call, record.token, keyFile, ports);
+    }
+    finally {
+        connection.close();
+    }
+}
+/** The proof and then the call, both on `connection`, within {@link HOOK_CLIENT_WAIT_MS} together. */
+async function askOn(connection, call, token, keyFile, ports) {
     const { key } = keyFile;
     const deadline = ports.now() + HOOK_CLIENT_WAIT_MS;
     const left = () => Math.max(0, deadline - ports.now());
     const proofNonce = ports.mint();
-    const proof = await ports.send({ method: 'GET', port: record.port, path: `${PROOF_PATH}?${PROOF_NONCE_KEY}=${proofNonce}`, headers: {}, timeoutMs: left() });
+    const proof = await connection.send({ method: 'GET', path: `${PROOF_PATH}?${PROOF_NONCE_KEY}=${proofNonce}`, headers: {}, timeoutMs: left() });
     if (proof === undefined) {
         return fallback('unreachable');
     }
-    if (proof.status !== 200 || !isProof(record.token, proofNonce, new TextDecoder().decode(proof.body).trim())) {
+    if (proof.status !== 200 || !isProof(token, proofNonce, new TextDecoder().decode(proof.body).trim())) {
         return fallback('no-proof');
     }
     const nonce = ports.mint();
     const body = JSON.stringify({ ...call, env: sentEnvOf(call.env, hookEnvAllows(keyFile.env)) });
     const headers = { 'content-type': 'application/json', [HOOK_NONCE_HEADER]: nonce, [HOOK_MAC_HEADER]: hookRequestMac(key, nonce, body) };
-    const reply = await ports.send({ method: 'POST', port: record.port, path: HOOK_PATH, headers, body, timeoutMs: left() });
+    const reply = await connection.send({ method: 'POST', path: HOOK_PATH, headers, body, timeoutMs: left() });
     if (reply === undefined) {
         return fallback('unreachable');
     }

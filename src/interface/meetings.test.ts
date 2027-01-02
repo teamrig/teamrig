@@ -28,15 +28,20 @@ function row(overrides: Partial<MeetingInput> = {}): MeetingInput {
 }
 
 function bodyOf(...rows: MeetingInput[]): MeetingsBody {
-  return meetingsBody({ rows, shapes: new SecretScanner() });
+  return meetingsBody({ rows, finishedSince: null, shapes: new SecretScanner() });
 }
 
 describe('meetingsBody', () => {
   it('serves a meeting as its row, field for field and in this order', () => {
     const full = row({ with: ['bravo'], tasks: ['T1', 'T2'], brief: 'app/notes/alpha/brief.md', status: 'started' });
     const body = bodyOf(full);
-    assert.deepEqual(body, { meetings: [full], cuts: [] });
+    assert.deepEqual(body, { meetings: [full], finishedSince: null, cuts: [] });
     assert.deepEqual(Object.keys(body.meetings[0] ?? {}), ['id', 'at', 'atText', 'minutes', 'session', 'with', 'tasks', 'about', 'brief', 'status', 'missed', 'startedAt', 'endedAt']);
+  });
+
+  it('names where its finished meetings reach back to', () => {
+    const finishedSince = '2030-01-01T00:00:00.000Z';
+    assert.equal(meetingsBody({ rows: [], finishedSince, shapes: new SecretScanner() }).finishedSince, finishedSince);
   });
 
   it('keeps the order it is handed', () => {

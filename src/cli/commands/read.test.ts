@@ -20,7 +20,7 @@ import { CliHarness, CONFIG_PATH, EVENTS_PATH, TEAM, TEAM_HOME, type CliResult }
 import { hostCalled, SHIPPED_HOST, shippedHost } from '../../testing/host.ts';
 import { rotateRegister } from '../../testing/rotation.ts';
 import { normalisePath } from '../../testing/memory-files.ts';
-import { answersOf, problemsOf, rowsOf, served } from '../../testing/read-answers.ts';
+import { answersOf, problemsOf, publishedReadOf, rowsOf, served } from '../../testing/read-answers.ts';
 import { teamConfigOf, teamHomeOf, teamInboxOf, treeHarness } from '../../testing/team-tree.ts';
 import { WatchedFiles } from '../../testing/watched-files.ts';
 import { USAGE } from '../run.ts';
@@ -31,6 +31,7 @@ import {
   PUBLISHED_DOCUMENTS,
   PUBLISHED_FINISHED_WITHIN_DAYS,
   publishedSourcesOf,
+  type PublishedSources,
   requestOf,
   revisionOf,
   type AnswerCache,
@@ -962,7 +963,7 @@ describe('teamrig read: what is asked', () => {
     ['a --max-bytes that is no count', [...READ_TASKS, '--max-bytes', '1MB'], /--max-bytes takes a whole number of bytes, such as 1000000; got "1MB"/],
     ['a --max-bytes of 0', [...READ_TASKS, '--max-bytes', '0'], /--max-bytes takes a whole number of bytes/],
     ['an --after that is no task id', [...READ_TASKS, '--max-bytes', '1000', '--after', '../T1'], /--after takes a task id, such as T12; got "\.\.\/T1"/],
-    ['--finished-within on a run that asks no tasks', [...READ_SESSIONS, '--finished-within', '7'], /--finished-within narrows tasks, and this run does not ask for tasks/],
+    ['--finished-within on a run that asks neither tasks nor meetings', [...READ_SESSIONS, '--finished-within', '7'], /--finished-within narrows tasks and meetings, and this run asks for neither/],
     ['a --finished-within that is no count', [...READ_TASKS, '--finished-within', '7d'], /--finished-within takes whole days, such as 7; got "7d"/],
     ['a --finished-within of 0', [...READ_TASKS, '--finished-within', '0'], /--finished-within takes whole days, such as 7; got "0"/],
   ];
@@ -1168,19 +1169,24 @@ describe('teamrig read: what could not be read', () => {
   });
 });
 
+/** Each session's inbox revision, as a publisher's look stamps them. */
+async function inboxRevisionsOf(published: PublishedSources): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+  for (const [session, source] of published.inboxes) {
+    found.set(session, revisionOf(await source.parts()));
+  }
+  return found;
+}
+
 describe('publishedSourcesOf', () => {
-  it("serves the team-wide documents at the revisions read answers, tasks with the finished ones of the days it publishes", async () => {
+  it('serves the team-wide documents at the revisions read answers, tasks and meetings with the finished ones of the days it publishes', async () => {
     const kit = new CliHarness();
     const published = await publishedSourcesOf({ finishedWithinDays: null, sinceHours: 24 }, kit.runtime());
 
-    assert.deepEqual([...published.documents.keys()], [...PUBLISHED_DOCUMENTS]);
-    const tasks = published.documents.get('tasks');
-    assert.ok(tasks !== undefined);
-    const read = served(await kit.run([...READ_TASKS, '--finished-within', String(PUBLISHED_FINISHED_WITHIN_DAYS)]));
-    assert.equal(revisionOf(await tasks.parts()), read['revision']);
-    const sessions = published.documents.get('sessions');
-    assert.ok(sessions !== undefined);
-    assert.equal(revisionOf(await sessions.parts()), served(await kit.run(READ_SESSIONS))['revision']);
+    assert.deepEqual([...published.documents.keys()], ['tasks', 'sessions', 'config', 'plan', 'steps', 'meetings', 'replies']);
+    for (const [document, source] of published.documents) {
+      assert.equal(revisionOf(await source.parts()), served(await kit.run(publishedReadOf(document)))['revision'], document);
+    }
   });
 
   it('serves finished tasks as far back as compaction keeps them in the working set', async () => {
@@ -1199,6 +1205,26 @@ describe('publishedSourcesOf', () => {
     assert.equal(revisionOf(await tasks.parts()), kept['revision']);
   });
 
+  it('moves the window of a publisher that runs on as the UTC day turns, as a new read does', async () => {
+    const kit = new CliHarness();
+    await add(kit, 'Old drop', 'alpha');
+    const dropped = await kit.run(['set', 'T1', '--status', 'dropped', '--note', 'no longer wanted', '--session', 'alpha']);
+    assert.equal(dropped.code, EXIT.ok, dropped.stderr.join('\n'));
+    const published = await publishedSourcesOf({ finishedWithinDays: 1, sinceHours: 24 }, kit.runtime());
+    const tasks = published.documents.get('tasks');
+    assert.ok(tasks !== undefined);
+    const before = revisionOf(await tasks.parts());
+
+    kit.clock.advance(2 * 24 * HOUR_MS);
+
+    const read = served(await kit.run([...READ_TASKS, '--finished-within', '1']));
+    const { body } = await tasks.build();
+    assert.ok(isRecord(body));
+    assert.notEqual(read['revision'], before);
+    assert.equal(revisionOf(await tasks.parts()), read['revision']);
+    assert.deepEqual([body['tasks'], body['finishedSince']], [[], read['finishedSince']]);
+  });
+
   it('names the days it publishes in the help', () => {
     assert.ok(USAGE.includes(`tasks with the last ${PUBLISHED_FINISHED_WITHIN_DAYS} days' finished ones`));
   });
@@ -1215,20 +1241,47 @@ describe('publishedSourcesOf', () => {
   it("stamps every session's inbox at the revision that session's read answers, and moves only the one posted to", async () => {
     const kit = new CliHarness();
     const published = await publishedSourcesOf({ finishedWithinDays: null, sinceHours: 24 }, kit.runtime());
-    const revisions = async (): Promise<Map<string, string>> => {
-      const found = new Map<string, string>();
-      for (const [session, source] of published.inboxes) {
-        found.set(session, revisionOf(await source.parts()));
-      }
-      return found;
-    };
 
     assert.deepEqual([...published.inboxes.keys()], ['lead', 'alpha', 'bravo']);
-    const before = await revisions();
+    const before = await inboxRevisionsOf(published);
     assert.equal(before.get('alpha'), served(await kit.run(READ_INBOX))['revision']);
     await kit.files.append(ALPHA_INBOX, `${inboxLineOf(new Date(kit.clock.now()), GITHUB_ACTOR, 'ship it')}\n`);
-    const after = await revisions();
+    const after = await inboxRevisionsOf(published);
     assert.notEqual(after.get('alpha'), before.get('alpha'));
     assert.deepEqual([after.get('lead'), after.get('bravo')], [before.get('lead'), before.get('bravo')]);
+  });
+
+  it("moves only the inbox of the session that read its own, not one inbox more for the team's shared marks", async () => {
+    const kit = new CliHarness();
+    await post(kit, 'lead', 'alpha', 'First');
+    const published = await publishedSourcesOf({ finishedWithinDays: null, sinceHours: 24 }, kit.runtime());
+    const before = await inboxRevisionsOf(published);
+    await markRead(kit);
+    const after = await inboxRevisionsOf(published);
+
+    assert.notEqual(after.get('alpha'), before.get('alpha'));
+    assert.equal(after.get('alpha'), served(await kit.run(READ_INBOX))['revision']);
+    assert.deepEqual([after.get('lead'), after.get('bravo')], [before.get('lead'), before.get('bravo')]);
+  });
+
+  it("moves every inbox when a line of the shared marks cannot be read, as each one's problems say so", async () => {
+    const kit = new CliHarness();
+    const published = await publishedSourcesOf({ finishedWithinDays: null, sinceHours: 24 }, kit.runtime());
+    const before = await inboxRevisionsOf(published);
+    await kit.files.append(INBOX_MARKS, 'not json\n');
+    const after = await inboxRevisionsOf(published);
+
+    assert.deepEqual([...after].filter(([session, revision]) => revision === before.get(session)), []);
+    assert.equal(after.get('alpha'), served(await kit.run(READ_INBOX))['revision']);
+  });
+
+  it("reads the team's marks once for all its inboxes, and not again while they stand still", async () => {
+    const kit = new CliHarness();
+    await markRead(kit);
+    const files = new WatchedFiles(kit.files);
+    const published = await publishedSourcesOf({ finishedWithinDays: null, sinceHours: 24 }, kit.runtime({ files }));
+    await inboxRevisionsOf(published);
+    await inboxRevisionsOf(published);
+    assert.equal(files.opened().filter((path) => normalisePath(path) === normalisePath(INBOX_MARKS)).length, 1);
   });
 });

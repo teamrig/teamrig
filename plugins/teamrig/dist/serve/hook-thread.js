@@ -28,6 +28,11 @@ export function nodeHookThread(workerScript) {
             pending?.reject(failure.cause);
             pending = undefined;
         };
+        const settle = (answer) => {
+            const answered = pending;
+            pending = undefined;
+            answered?.resolve(answer);
+        };
         worker.on('message', (value) => {
             if (!isHookThreadMessage(value)) {
                 fail(new Error('the hook thread sent a message the server cannot read'));
@@ -41,12 +46,12 @@ export function nodeHookThread(workerScript) {
                 case 'crashed':
                     fail(new Error(value.message));
                     return;
-                case 'answered': {
-                    const answered = pending;
-                    pending = undefined;
-                    answered?.resolve({ stdout: value.stdout, stderr: value.stderr, exitCode: value.exitCode });
+                case 'answered':
+                    settle({ kind: 'ran', stdout: value.stdout, stderr: value.stderr, exitCode: value.exitCode });
                     return;
-                }
+                case 'handed-back':
+                    settle({ kind: 'handed-back' });
+                    return;
             }
         });
         let thrown;

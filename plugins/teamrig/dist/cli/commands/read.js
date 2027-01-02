@@ -1,18 +1,18 @@
 import { createHash } from 'node:crypto';
 import { ENV } from "../../core/home.js";
 import { ID_PATTERN, ID_RULE } from "../../core/ids.js";
-import { PlainLogFile } from "../../core/log-file.js";
 import { SecretScanner } from "../../core/secrets.js";
 import { KIT_VERSION } from "../../core/version.js";
 import { lineHash } from "../../inbox/line-hash.js";
-import { indexMarks } from "../../inbox/marks.js";
-import { InboxDir, JsonlMarkLog } from "../../inbox/store.js";
+import { StampedMarks } from "../../inbox/stamped-marks.js";
+import { InboxDir } from "../../inbox/store.js";
 import { unreadOf } from "../../inbox/unread.js";
 import { answerOf, checkInterfaceRange, DOCUMENTS, inboxBody, isDocumentName, parseInterfaceVersion, revisionText, tasksBody, unchangedAnswer, UnknownCursorError, } from "../../interface/index.js";
 import { DOCUMENT_CONNECTORS } from "../../composition/document-connectors.js";
 import { RETAIN_DAYS } from "../../register/compaction.js";
 import { layoutPaths } from "../../register/layout.js";
 import { TASK_ID } from "../../register/model.js";
+import { TabNeedStore } from "../../tabs/need.js";
 import { UsageError } from "../args.js";
 import { sessionRef } from "../inputs.js";
 import { foundTeamOf, loadedConfig, lookForTeam, openKit, pastOrPresentIdOf, rosterOf } from "../kit.js";
@@ -33,15 +33,10 @@ import { meetingsSource } from "./read-meetings.js";
 import { planSource } from "./read-plan.js";
 import { selfOf, sessionsSource } from "./read-sessions.js";
 import { once } from "../../core/once.js";
-import { configProblemsOf, ScopeInputs, skippedOf, stampsOf, workingSetOf } from "./read-source.js";
+import { configProblemsOf, finishedSinceOf, ScopeInputs, skippedOf, stampsOf, workingSetOf } from "./read-source.js";
 /** How far back `inbox` serves the lines already read, when `--since` names no other reach. */
 const READ_LINES_HOURS = 24;
 const HOUR_MS = 3_600_000;
-const DAY_MS = 24 * HOUR_MS;
-/** The start of the UTC day `days` days before the one `now` falls in: where `--finished-within <days>` reaches back to. */
-function finishedSinceOf(now, days) {
-    return new Date(Math.floor(now / DAY_MS) * DAY_MS - days * DAY_MS).toISOString();
-}
 /** A revision as `read` serves one ({@link revisionOf}); `--unless` takes no other text. */
 const REVISION_PATTERN = /^[0-9a-f]{16}$/;
 const UNLESS_FORM = '--unless takes <document>=<revision>[,<document>=<revision>...], a revision being the 16 hex characters read answered';
@@ -132,15 +127,15 @@ export function documentFlagsOf(args, documents) {
 }
 /**
  * `--finished-within <days>`: serve `tasks` with only the done and dropped tasks of the last that many days, so a
- * reader drawing what is in hand does not fold the team's whole past. Refused on a run that does not ask for `tasks`,
- * as `--max-bytes` is.
+ * reader drawing what is in hand does not fold the team's whole past, and `meetings` with the ones ended or dropped in
+ * those days beside the open ones. Refused on a run that asks for neither, as `--max-bytes` is without `tasks`.
  */
 function finishedWithinOf(typed, documents) {
     if (typed === undefined) {
         return null;
     }
-    if (!documents.includes('tasks')) {
-        throw new UsageError('--finished-within narrows tasks, and this run does not ask for tasks');
+    if (!documents.includes('tasks') && !documents.includes('meetings')) {
+        throw new UsageError('--finished-within narrows tasks and meetings, and this run asks for neither');
     }
     if (!/^[1-9]\d{0,4}$/.test(typed)) {
         throw new UsageError(`--finished-within takes whole days, such as 7; got "${typed}"`);
@@ -355,18 +350,20 @@ async function callerTeamOf(request, runtime, scopeRuntime) {
 }
 /**
  * The documents `events --publish` writes for the whole team (T5655), so each tab reads one built copy instead of
- * spawning a `read` of its own. Each is the team-wide view: no owner, no conversation. `inbox` is one session's and
- * `meetings`, `goals`, `history`, `stats`, `replies`, `decisions` and `usage` are read on demand, so none of them is
- * published.
+ * spawning a `read` of its own. Each is the team-wide view: no owner, no conversation. `goals`, `history`, `stats`,
+ * `decisions`, `usage` and `owner-batch` are read on demand, so none of them is published. `inbox` is one session's,
+ * so it is no part of this list: each session with an open tab gets a file of its own (T7898). `meetings` and `replies`
+ * (T7898) serve no `validUntil`: what the clock moves in them, a meeting's `missed` and a reply being late, a reader
+ * works out from the times they serve.
  */
-export const PUBLISHED_DOCUMENTS = ['tasks', 'sessions', 'config', 'plan', 'steps'];
+export const PUBLISHED_DOCUMENTS = ['tasks', 'sessions', 'config', 'plan', 'steps', 'meetings', 'replies'];
 /**
- * How many days back the published `tasks` serves done and dropped tasks, when `--finished-within` names no other:
- * compaction's RETAIN_DAYS, so a tab reading the published copy holds every finished task the working set still has,
- * as a tab asking `read tasks --finished-within` of the same days does (T5999).
+ * How many days back the published `tasks` and `meetings` serve done and dropped ones, when `--finished-within` names
+ * no other: compaction's RETAIN_DAYS, so a tab reading the published copy holds every finished task the working set
+ * still has, as a tab asking `read tasks --finished-within` of the same days does (T5999).
  */
 export const PUBLISHED_FINISHED_WITHIN_DAYS = RETAIN_DAYS;
-/** The sources `events --publish` builds from, always of the caller's own team and of no one session. */
+/** The sources `events --publish` builds from, always of the caller's own team; the documents are of no one session. */
 export async function publishedSourcesOf(flags, runtime) {
     const inputs = new ScopeInputs(runtime.files);
     const scopeRuntime = { ...runtime, files: inputs.tracker() };
@@ -389,9 +386,26 @@ export async function publishedSourcesOf(flags, runtime) {
     return {
         paths: scope.kit.paths,
         documents: new Map(PUBLISHED_DOCUMENTS.map((name) => [name, SOURCES[name](scope)])),
-        inboxes: new Map(scope.roster.ids.map((id) => [id, inboxSource({ ...scope, asker: id })])),
+        inboxes: new Map(scope.roster.ids.map((id) => [id, sessionInboxOf(scope, id)])),
+        asker: flags.session === undefined ? null : inboxSessionOf(scope.roster, flags.session),
         warnings: scope.warnings,
         scopeMoved: (files) => inputs.moved(files),
+    };
+}
+function sessionInboxOf(scope, session) {
+    const { runtime, kit } = scope;
+    const tabs = new TabNeedStore(runtime.files, kit.paths);
+    return {
+        ...inboxSource({ ...scope, asker: session }),
+        async tabOpen() {
+            try {
+                const need = await tabs.read(session);
+                return need !== undefined && (need.pid === null || runtime.sessionProcesses.alive(need.pid));
+            }
+            catch {
+                return true;
+            }
+        },
     };
 }
 /**
@@ -427,6 +441,7 @@ async function scopeOf(request, runtime, scopeRuntime, own) {
         range: request.range,
         page: request.page,
         finishedWithinDays: request.finishedWithinDays,
+        marks: new StampedMarks(runtime.files, kit.paths.inboxMarks),
         warnings: configProblemsOf(kit.paths, load),
     };
 }
@@ -450,7 +465,6 @@ export function revisionOf(parts) {
 function tasksSource(scope) {
     const { runtime, kit, config, roster } = scope;
     const layout = layoutPaths(kit.paths.events);
-    const finishedSince = scope.finishedWithinDays === null ? null : finishedSinceOf(runtime.clock.now(), scope.finishedWithinDays);
     return {
         async parts() {
             return {
@@ -458,7 +472,7 @@ function tasksSource(scope) {
                 args: [
                     ['team', kit.paths.team],
                     ['owner', scope.owner],
-                    ['finishedSince', finishedSince],
+                    ['finishedSince', finishedSinceOf(scope)],
                 ],
                 stamps: [
                     ...(await stampsOf(runtime, [kit.load.path, kit.paths.renames, layout.snapshot, layout.tail])),
@@ -477,7 +491,7 @@ function tasksSource(scope) {
                     connectors: DOCUMENT_CONNECTORS,
                     names: { owner: config.register.ownerSource, connectors: DOCUMENT_CONNECTORS, nameOf: (session) => roster.nameOf(session) },
                     page: scope.page,
-                    finishedSince,
+                    finishedSince: finishedSinceOf(scope),
                 });
                 return { body, problems: register.problems };
             }
@@ -493,7 +507,9 @@ function tasksSource(scope) {
 /**
  * `inbox`: the asking session's own inbox, its unread lines and the read ones of the last `--since` hours. It reads
  * the config (the secret shapes, the session's name), the renames, the session's inbox file and the read marks, and
- * never `readInbox`, which marks the lines read. The clock is no part of its revision: a line leaves the window with
+ * never `readInbox`, which marks the lines read. The marks are one log of the whole team, so its stamp is no part of
+ * the revision: the session's own mark is, with the count of lines left out, which the problems name. Another session
+ * reading its inbox then moves nothing here. The clock is no part of its revision: a line leaves the window with
  * no file changing, so a reader holding an unchanged revision applies the window again over the `at` it holds.
  */
 function inboxSource(scope) {
@@ -507,23 +523,27 @@ function inboxSource(scope) {
     }
     const session = inboxSessionOf(roster, scope.asker);
     const inboxes = new InboxDir(runtime.files, kit.paths.inbox);
-    const marks = new JsonlMarkLog(new PlainLogFile(runtime.files, kit.paths.inboxMarks));
     return {
         async parts() {
+            const { byArea, unreadable, newer } = await scope.marks.look();
+            const mark = byArea.get(session);
             return {
                 document: 'inbox',
                 args: [
                     ['team', kit.paths.team],
                     ['session', session],
                     ['since', String(scope.sinceHours)],
+                    ['markLine', mark === undefined ? null : String(mark.line)],
+                    ['markHash', mark?.lastLineHash ?? null],
+                    ['marksLeftOut', `${unreadable} ${newer}`],
                 ],
-                stamps: await stampsOf(runtime, [kit.load.path, kit.paths.renames, inboxes.pathOf(session), kit.paths.inboxMarks]),
+                stamps: await stampsOf(runtime, [kit.load.path, kit.paths.renames, inboxes.pathOf(session)]),
             };
         },
         async build() {
             const lines = (await inboxes.lines(session)) ?? [];
-            const log = await marks.read();
-            const mark = indexMarks(log.marks).byArea.get(session) ?? null;
+            const marks = await scope.marks.look();
+            const mark = marks.byArea.get(session) ?? null;
             const body = inboxBody({
                 session: { id: session, name: roster.nameOf(session) ?? session },
                 lines,
@@ -533,7 +553,7 @@ function inboxSource(scope) {
                 connectors: DOCUMENT_CONNECTORS,
                 shapes: new SecretScanner(config.register.secretPatterns),
             });
-            return { body, problems: skippedOf(kit.paths, kit.paths.inboxMarks, log) };
+            return { body, problems: skippedOf(kit.paths, kit.paths.inboxMarks, marks) };
         },
     };
 }

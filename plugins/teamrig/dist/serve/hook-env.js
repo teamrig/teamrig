@@ -6,6 +6,8 @@ import { isRecord, isStringArray } from "../core/guards.js";
  */
 /** Every variable teamrig itself reads, by its prefix. */
 export const TEAMRIG_VARIABLE_PREFIX = 'TEAMRIG_';
+/** How a variable that holds a secret is named, in any case: the prefix alone lets none of these through (T7732, S2). */
+const SECRET_NAME = /_(?:TOKEN|KEY|SECRET|PASSWORD)$/i;
 /**
  * What the system tells a program of its user, folders and language, which a hook or what it starts (git, a host's
  * program, the shell) reads: the home and temporary folders, the program search path, on Windows the system folder
@@ -53,12 +55,15 @@ export const SYSTEM_VARIABLES = [
 export function hookEnvListOf(named, platform) {
     return { names: [...new Set([...SYSTEM_VARIABLES, ...named])], prefix: TEAMRIG_VARIABLE_PREFIX, foldCase: platform === 'win32' };
 }
-/** Whether `list` lets a variable named `name` through: one of its names, or a longer name with its prefix. */
+/**
+ * Whether `list` lets a variable named `name` through: one of its names, or a longer name with its prefix that is not
+ * named as a secret. A hook that needs a secret-named variable has it declared, so the list names it.
+ */
 export function hookEnvAllows(list) {
     const fold = list.foldCase ? (name) => name.toUpperCase() : (name) => name;
     const allowed = new Set(list.names.map(fold));
     const prefix = fold(list.prefix);
-    return (name) => allowed.has(fold(name)) || (fold(name).startsWith(prefix) && name.length > prefix.length);
+    return (name) => allowed.has(fold(name)) || (fold(name).startsWith(prefix) && name.length > prefix.length && !SECRET_NAME.test(name));
 }
 /**
  * Whether a variable of the client's may reach the run: teamrig's own, the system's, or one of `named` (the hosts'

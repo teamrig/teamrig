@@ -15,6 +15,7 @@ export function isHookThreadMessage(value) {
     }
     switch (value['kind']) {
         case 'loaded':
+        case 'handed-back':
             return true;
         case 'load-failed':
         case 'crashed':

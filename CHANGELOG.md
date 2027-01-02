@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.623.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.622.0...teamrig-v0.623.0) (2027-01-02)
+
+
+### Features
+
+* **hooks:** a refusal report and kept tool-end text ask before they are written (T7732) ([962ea5f](https://github.com/teamrig/teamrig/commit/962ea5f9121cc6011ae1b4819d08bd5383176c25))
+* **hooks:** a tab's compaction marks ask before they are written (T7732) ([704ad01](https://github.com/teamrig/teamrig/commit/704ad01dd1dc13035ef4d201c220411154533b6e))
+* **hooks:** shown inbox lines and a role allow ask before they are recorded (T7732) ([a9de0dc](https://github.com/teamrig/teamrig/commit/a9de0dc83a18a1c2762418f97d96d8c5e50e5be7))
+* **hooks:** the sandbox writer asks before it runs a line (T7732) ([8c5f87a](https://github.com/teamrig/teamrig/commit/8c5f87a7293a68fafc97bb71a650bb241fba77dc))
+* **hooks:** the two holds on a send ask before they record or post (T7732) ([a923d16](https://github.com/teamrig/teamrig/commit/a923d16f40e8ac7036ff1e1d62975cad42e7adef))
+* **serve:** a hook run asks before an act that happens only once, and a hook thread hands it back (T7732) ([1d29d56](https://github.com/teamrig/teamrig/commit/1d29d56efa885370afeb306f4a5af6f7a4b2d40c))
+* **serve:** a hook thread can hand a run back to its caller, answered as an unsigned 409 (T7732) ([b9654fd](https://github.com/teamrig/teamrig/commit/b9654fdfd94e997f24396d8ae045d8dea91fd683))
+
+
+### Bug Fixes
+
+* **serve:** a hook call carries no teamrig variable named as a secret (T7732) ([c3a75df](https://github.com/teamrig/teamrig/commit/c3a75dfb7d5d159b7749fe76de36e017588a659a))
+* **serve:** a hook call goes on the connection that carried the proof (T7732) ([5c3432c](https://github.com/teamrig/teamrig/commit/5c3432c89c0517f8d2076374efeda8e91c25fbfa))
+
 ## [0.622.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.621.0...teamrig-v0.622.0) (2027-01-02)
 
 

@@ -1,6 +1,8 @@
 import { basename, dirname, isAbsolute, relative, sep } from 'node:path';
+import { MS_PER_DAY } from '../../core/time.ts';
 import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
+import type { StampedMarks } from '../../inbox/stamped-marks.ts';
 import type { Files } from '../../core/files.ts';
 import type { TeamPaths } from '../../core/home.ts';
 import type { RevisionParts, SessionPlace, TasksPage } from '../../interface/index.ts';
@@ -41,8 +43,13 @@ export interface ReadScope {
   readonly range: StatsRange;
   /** The one page of `tasks` asked (`--max-bytes`, `--after`); null serves every task, which only `tasks` minds. */
   readonly page: TasksPage | null;
-  /** How many days back `tasks` serves done and dropped tasks (`--finished-within`); null serves every one. */
+  /**
+   * How many days back `tasks` and `meetings` serve finished ones (`--finished-within`); with null `tasks` serves
+   * every one and `meetings` none.
+   */
   readonly finishedWithinDays: number | null;
+  /** The team's read marks, one reader for every inbox of the scope, so a look over them all reads the log once. */
+  readonly marks: StampedMarks;
   /** What the config's own read has to tell: every document is read through it, so each carries these. */
   readonly warnings: readonly string[];
 }
@@ -147,13 +154,24 @@ export class ScopeInputs {
 }
 
 /**
- * One document: what its revision is made of, and its answer. `parts` reads file stamps only and is asked first,
- * so a write landing while `build` reads leaves the answer newer than its revision, never older: the reader's next
- * comparison then sees a change and reads again.
+ * One document: what its revision is made of, and its answer. `parts` is asked first and reads file stamps, and beside
+ * them only what a file that many documents share holds of this one (`inbox`: its session's mark). A write landing
+ * while `build` reads so leaves the answer newer than its revision, never older: the reader's next comparison then
+ * sees a change and reads again.
  */
 export interface DocumentSource {
   parts(): Promise<RevisionParts>;
   build(): Promise<Built>;
+}
+
+/**
+ * Where `--finished-within <days>` reaches back to now: the start of the UTC day that many days before today's, as an
+ * ISO instant; null when the run named no days. A source asks at each `parts` and `build` and never keeps the answer:
+ * a publisher's sources live for days, and a kept one would hold its window at the day it started.
+ */
+export function finishedSinceOf(scope: Pick<ReadScope, 'runtime' | 'finishedWithinDays'>): string | null {
+  const days = scope.finishedWithinDays;
+  return days === null ? null : new Date((Math.floor(scope.runtime.clock.now() / MS_PER_DAY) - days) * MS_PER_DAY).toISOString();
 }
 
 /** Each path's stamp, in order; null for a file that is not there. */

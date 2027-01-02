@@ -5,7 +5,7 @@ import type { Files } from '../core/files.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { homeCloseOf, SessionLog, type CloseRecord } from '../sessions/log.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
-import { APP, CLAUDE_SESSION, CliHarness, decisionOf, reasonOf, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { APP, CLAUDE_SESSION, CliHarness, decisionOf, reasonOf, TEAM, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { WakeAsks } from '../wake/asks.ts';
 
@@ -27,8 +27,8 @@ async function closedAlpha(mode: string, extra: JsonRecord = {}, reader = 'lead'
   return kit;
 }
 
-function coldSend(kit: CliHarness, stdin: string, files: Files = kit.files): Promise<CliResult> {
-  return kit.run(['hook', 'cold-send'], { stdin, files });
+function coldSend(kit: CliHarness, stdin: string, files: Files = kit.files, options: RunOptions = {}): Promise<CliResult> {
+  return kit.run(['hook', 'cold-send'], { ...options, stdin, files });
 }
 
 async function asksOf(kit: CliHarness): Promise<number> {
@@ -112,6 +112,25 @@ describe('a send to a session teamrig closed', () => {
     for (const kit of [refused, unposted]) {
       assert.equal(await asksOf(kit), 0, 'a line not in the inbox wakes no one');
     }
+  });
+
+  it('posts nothing in a run that may not act once, and one urgent line in the run that may (T7732)', async () => {
+    const kit = await closedAlpha('on');
+    const inbox = join(TEAM_HOME, 'state', 'inbox', 'alpha.md');
+    let asked = 0;
+    await coldSend(kit, send('alpha'), kit.files, {
+      mayActOnce: () => {
+        asked += 1;
+        return false;
+      },
+    });
+    assert.equal(asked, 1);
+    assert.equal(await asksOf(kit), 0);
+    assert.doesNotMatch((await kit.files.read(inbox)) ?? '', /Review the fix/);
+
+    assert.equal(decisionOf(await coldSend(kit, send('alpha'))), 'deny');
+    assert.equal(await asksOf(kit), 1);
+    assert.equal((await kit.files.read(inbox))?.split('Review the fix on T1.').length, 2);
   });
 
   it('names no --wake now on a team with wakes off', async () => {

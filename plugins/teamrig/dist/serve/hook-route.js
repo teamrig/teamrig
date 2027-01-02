@@ -39,6 +39,9 @@ export function hookRoute(parts) {
             return textAnswer(400, 'no hook call\n');
         }
         const outcome = await parts.run(call);
+        if (outcome.kind === 'handed-back') {
+            return textAnswer(409, 'the hook runs in its own process\n');
+        }
         if (outcome.kind === 'timed-out') {
             return textAnswer(504, 'the hook ran past its time\n');
         }

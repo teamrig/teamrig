@@ -80,7 +80,8 @@ export function isHookCommand(command) {
  *
  * On a host whose tool-end reply has no room for text (`toolEndText: 'next-prompt'`, T5583), a tool-end or
  * tool-failed reply's context and notice are kept for the session, and a prompt hook's reply gives them first, once
- * (`runtime.carried`, hook-reply.ts). A run inside another prompt run leaves the take to the outer one.
+ * (`runtime.carried`, hook-reply.ts). A run inside another prompt run leaves the take to the outer one. A run that
+ * may not act once (`runtime.mayActOnce`) keeps none, so no text is kept twice.
  */
 export async function runHook(command, args, runtime, report = reportByTeam, deadlineMs = REPORT_DEADLINE_MS) {
     let input;
@@ -111,7 +112,8 @@ export async function runHook(command, args, runtime, report = reportByTeam, dea
             await settlePrompt(carry, ownCarry, given, code);
         }
         const kept = toolEnd;
-        if (carry !== undefined && hasCarried(kept)) {
+        // Asked last, so a tool end with no text to keep stays with the run that answers it.
+        if (carry !== undefined && hasCarried(kept) && runtime.mayActOnce()) {
             await quietly(() => carry.store.keep(carry.session, kept));
         }
     }

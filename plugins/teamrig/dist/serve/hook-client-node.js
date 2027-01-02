@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { request } from 'node:http';
+import { Agent, request } from 'node:http';
 import { HOOK_ANSWER_MAC_HEADER } from "./hook-signing.js";
 import { askServe, isServedHook, servePathsOf } from "./hook-client.js";
 /**
@@ -19,11 +19,24 @@ const LOOPBACK = '127.0.0.1';
 /** The most of an answer the client reads: a hook prints a few lines; a service past this is not answering a hook. */
 export const HOOK_ANSWER_LIMIT = 4 * 1024 * 1024;
 /**
- * Sends one request on `node:http` and resolves with the reply, or undefined on any failure: no connection, no whole
- * reply within the time, or a body past {@link HOOK_ANSWER_LIMIT}. No keep-alive agent, so no idle socket holds the
- * hook's process open after its answer.
+ * A connection to the service on `port` through `node:http`. Its agent keeps the first request's socket for the next
+ * one; should that socket be gone, the agent opens another, and the request is dropped before a byte of it is written.
+ * `close` destroys the agent, so no idle socket holds the hook's process open after its answer. A reply's body past
+ * `limit` bytes is a failed request.
  */
-export function nodeHookSend(sent, limit = HOOK_ANSWER_LIMIT) {
+export function nodeHookConnection(port, limit = HOOK_ANSWER_LIMIT) {
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    let first;
+    const takes = (socket) => {
+        first ??= socket;
+        return socket === first;
+    };
+    return {
+        send: (sent) => sendOn({ agent, port, limit, takes }, sent),
+        close: () => agent.destroy(),
+    };
+}
+function sendOn({ agent, port, limit, takes }, sent) {
     return new Promise((resolve) => {
         let settled = false;
         const finish = (reply) => {
@@ -33,11 +46,11 @@ export function nodeHookSend(sent, limit = HOOK_ANSWER_LIMIT) {
                 resolve(reply);
             }
         };
-        const headers = { ...sent.headers, connection: 'close' };
+        const headers = { ...sent.headers };
         if (sent.body !== undefined) {
             headers['content-length'] = String(Buffer.byteLength(sent.body));
         }
-        const asked = request({ host: LOOPBACK, port: sent.port, path: sent.path, method: sent.method, headers, agent: false }, (response) => {
+        const asked = request({ host: LOOPBACK, port, path: sent.path, method: sent.method, headers, agent }, (response) => {
             const chunks = [];
             let size = 0;
             response.on('data', (chunk) => {
@@ -60,7 +73,15 @@ export function nodeHookSend(sent, limit = HOOK_ANSWER_LIMIT) {
             finish(undefined);
         }, sent.timeoutMs);
         asked.on('error', () => finish(undefined));
-        asked.end(sent.body);
+        // Nothing is written before this event, so a request given another socket than the first leaves no byte on it.
+        asked.once('socket', (socket) => {
+            if (takes(socket)) {
+                asked.end(sent.body);
+                return;
+            }
+            asked.destroy();
+            finish(undefined);
+        });
     });
 }
 /** The client's ports on the real filesystem, network and clock. */
@@ -74,7 +95,7 @@ export function nodeHookClientPorts() {
                 return undefined;
             }
         },
-        send: (sent) => nodeHookSend(sent),
+        connect: (port) => nodeHookConnection(port),
         mint: () => randomBytes(32).toString('base64url'),
         now: () => performance.now(),
     };

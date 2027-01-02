@@ -41,8 +41,19 @@ describe('nodeHookThread', () => {
   it('waits for the loaded thread, then answers each run in turn with its output and exit code', async () => {
     const thread = nodeHookThread(threadScript('answering', ANSWERING));
     try {
-      assert.deepEqual(await thread.run(RUN), { stdout: 'hook guards {"a":1}\n', stderr: 'from /kit/main.js\n', exitCode: 2 });
-      assert.deepEqual(await thread.run({ ...RUN, argv: ['hook', 'status'] }), { stdout: 'hook status {"a":1}\n', stderr: 'from /kit/main.js\n', exitCode: 2 });
+      assert.deepEqual(await thread.run(RUN), { kind: 'ran', stdout: 'hook guards {"a":1}\n', stderr: 'from /kit/main.js\n', exitCode: 2 });
+      assert.deepEqual(await thread.run({ ...RUN, argv: ['hook', 'status'] }), { kind: 'ran', stdout: 'hook status {"a":1}\n', stderr: 'from /kit/main.js\n', exitCode: 2 });
+    } finally {
+      thread.terminate();
+    }
+  });
+
+  it('answers a run the thread hands back, and runs the next one on the same thread', async () => {
+    const onRun = "post(run.cwd === '/back' ? { kind: 'handed-back' } : { kind: 'answered', stdout: 'ran', stderr: '', exitCode: 0 })";
+    const thread = nodeHookThread(threadScript('handing-back', `post({ kind: 'loaded' });\nport.on('message', (run) => ${onRun});`));
+    try {
+      assert.deepEqual(await thread.run({ ...RUN, cwd: '/back' }), { kind: 'handed-back' });
+      assert.deepEqual(await thread.run(RUN), { kind: 'ran', stdout: 'ran', stderr: '', exitCode: 0 });
     } finally {
       thread.terminate();
     }

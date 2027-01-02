@@ -4,7 +4,7 @@ import { isRecord } from '../core/guards.ts';
 import { isProof } from './credentials.ts';
 import { PROOF_NONCE_KEY, PROOF_PATH } from './gate.ts';
 import { hookEnvAllows } from './hook-env.ts';
-import { parseHookKeyFile } from './hook-key-file.ts';
+import { parseHookKeyFile, type HookKeyFile } from './hook-key-file.ts';
 import { HOOK_ANSWER_MAC_HEADER, HOOK_MAC_HEADER, HOOK_NONCE_HEADER, HOOK_PATH, hookRequestMac, isHookAnswerMac } from './hook-signing.ts';
 import { parseServeRecord } from './record.ts';
 
@@ -17,10 +17,12 @@ import { parseServeRecord } from './record.ts';
  */
 
 /**
- * The hooks the entries send to the service: the ones every tool call or prompt runs, whose answer is all they do and
- * which may run twice without harm. A client that gave up waiting runs the hook itself while the service may still be
- * running it, so a hook that changes a session's state once (session-start, stop, restore-track, pre-compact,
- * effort-writeback, the subagent hooks) or waits long (refresh-wake's 90 s rewake) stays in its own process.
+ * The hooks the entries send to the service: the ones every tool call or prompt runs. A client that gave up waiting runs
+ * the hook itself while the service may still be running it, so a served run never does a thing that may happen only
+ * once: it asks `mayActOnce` right before it, and is handed back to its client. What a served run may still write is
+ * listed per hook in src/cli/served-hook-writes.test.ts, which a hook added here must join. A hook that changes a
+ * session's state once (session-start, stop, restore-track, pre-compact, effort-writeback, the subagent hooks) or waits
+ * long (refresh-wake's 90 s rewake) stays in its own process.
  */
 export const SERVED_HOOKS: ReadonlySet<string> = new Set([
   'guards',
@@ -79,10 +81,9 @@ export interface HookClientCall {
   readonly parentPid: number;
 }
 
-/** One request to the service on the loopback address. */
+/** One request on a {@link HookConnection}. */
 export interface HookClientRequest {
   readonly method: 'GET' | 'POST';
-  readonly port: number;
   /** The path with its query. */
   readonly path: string;
   readonly headers: Readonly<Record<string, string>>;
@@ -97,12 +98,26 @@ export interface HookClientReply {
   readonly body: Uint8Array;
 }
 
+/**
+ * One connection to the loopback address, held for one ask: every request on it reaches the process that answered the
+ * first, so a proof holds for what is sent after it (T7732, S1).
+ */
+export interface HookConnection {
+  /**
+   * The reply, or undefined when nothing answered in time, the connection failed or the body ran past its cap. Once
+   * the connection is lost, a request sends nothing and gives undefined; it never opens another.
+   */
+  send(request: HookClientRequest): Promise<HookClientReply | undefined>;
+  /** Ends the connection, so it holds no process open. */
+  close(): void;
+}
+
 /** What the client reads and sends through. */
 export interface HookClientPorts {
   /** A file's text, or undefined when it cannot be read. */
   readText(path: string): Promise<string | undefined>;
-  /** The reply, or undefined when nothing answered in time, the connection failed or the body ran past its cap. */
-  send(request: HookClientRequest): Promise<HookClientReply | undefined>;
+  /** A connection to the service on `port`, opened by its first request. */
+  connect(port: number): HookConnection;
   /** A fresh nonce: 32 random bytes, base64url. */
   mint(): string;
   /** Milliseconds on a clock that only moves forward. */
@@ -129,8 +144,9 @@ function fallback(reason: HookFallbackReason): HookAsk {
 
 /**
  * Asks the running service to run `call`. The service must first prove it holds the serve record's token, as a second
- * `teamrig serve` start asks (T7185, C4), so no hook input reaches a stranger who took a dead service's port; the call
- * is then signed with the hook key under a fresh nonce, and the answer is taken only with its MAC under that nonce.
+ * `teamrig serve` start asks (T7185, C4), and the call goes on the connection that carried the proof, so no hook input
+ * reaches a stranger who took a dead service's port, before the proof or after it (T7732, S1); the call is then signed
+ * with the hook key under a fresh nonce, and the answer is taken only with its MAC under that nonce.
  */
 export async function askServe(call: HookClientCall, paths: { readonly record: string; readonly key: string }, ports: HookClientPorts): Promise<HookAsk> {
   const recordText = await ports.readText(paths.record);
@@ -143,23 +159,33 @@ export async function askServe(call: HookClientCall, paths: { readonly record: s
   if (keyFile === undefined) {
     return fallback('no-key');
   }
+  const connection = ports.connect(record.port);
+  try {
+    return await askOn(connection, call, record.token, keyFile, ports);
+  } finally {
+    connection.close();
+  }
+}
+
+/** The proof and then the call, both on `connection`, within {@link HOOK_CLIENT_WAIT_MS} together. */
+async function askOn(connection: HookConnection, call: HookClientCall, token: string, keyFile: HookKeyFile, ports: HookClientPorts): Promise<HookAsk> {
   const { key } = keyFile;
   const deadline = ports.now() + HOOK_CLIENT_WAIT_MS;
   const left = (): number => Math.max(0, deadline - ports.now());
 
   const proofNonce = ports.mint();
-  const proof = await ports.send({ method: 'GET', port: record.port, path: `${PROOF_PATH}?${PROOF_NONCE_KEY}=${proofNonce}`, headers: {}, timeoutMs: left() });
+  const proof = await connection.send({ method: 'GET', path: `${PROOF_PATH}?${PROOF_NONCE_KEY}=${proofNonce}`, headers: {}, timeoutMs: left() });
   if (proof === undefined) {
     return fallback('unreachable');
   }
-  if (proof.status !== 200 || !isProof(record.token, proofNonce, new TextDecoder().decode(proof.body).trim())) {
+  if (proof.status !== 200 || !isProof(token, proofNonce, new TextDecoder().decode(proof.body).trim())) {
     return fallback('no-proof');
   }
 
   const nonce = ports.mint();
   const body = JSON.stringify({ ...call, env: sentEnvOf(call.env, hookEnvAllows(keyFile.env)) });
   const headers = { 'content-type': 'application/json', [HOOK_NONCE_HEADER]: nonce, [HOOK_MAC_HEADER]: hookRequestMac(key, nonce, body) };
-  const reply = await ports.send({ method: 'POST', port: record.port, path: HOOK_PATH, headers, body, timeoutMs: left() });
+  const reply = await connection.send({ method: 'POST', path: HOOK_PATH, headers, body, timeoutMs: left() });
   if (reply === undefined) {
     return fallback('unreachable');
   }

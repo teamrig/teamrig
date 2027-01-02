@@ -84,6 +84,7 @@ export function ownProcessContext() {
         cwd: process.cwd(),
         callerPid: process.pid,
         parentPid: process.ppid,
+        mayActOnce: () => true,
         ...(cmdShimLine === undefined ? {} : { cmdShimLine }),
     };
 }
@@ -223,6 +224,7 @@ export async function nodeRuntimeOf(entry, context) {
         ownerProof: deferred.ownerProof,
         cmdShimLine,
         guardLimit: entry.guardLimit,
+        mayActOnce: context.mayActOnce,
         readStdin: entry.readStdin,
         readLine: nodeLineReader(process.stdin),
         newId: randomUUID,

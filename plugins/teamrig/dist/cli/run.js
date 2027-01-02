@@ -1150,8 +1150,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       unless given), sessions (every
       session of your tree of teams: its place, hire, state and unread count; a hire's and a
       retirement's words only for your own team and the teams above it), meetings (the team's
-      scheduled and started meetings by time, as meeting list --json prints them), config (the team,
-      its zone, its priorities and every key of the team config as config get --json reads it, a key
+      scheduled and started meetings by time, as meeting list --json prints them, and with
+      --finished-within the ended and dropped ones of those days too), config (the team, its zone,
+      its priorities and every key of the team config as config get --json reads it, a key
       naming where a secret is kept without its value; with no team here config alone is answered,
       with the teams of this machine to join).
       --conversation: the host's id of the conversation the program runs in; sessions then names the
@@ -1164,7 +1165,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       last task served while more remain, null on the last page. --after: the next a page gave, the
       task the next page starts after; every page carries the same revision while nothing changed.
       --finished-within: serve tasks with only the done and dropped tasks of the last that many whole
-      days, counted from the start of today's UTC day; finishedSince names that moment.
+      days, and meetings with the ended and dropped ones of those days too, counted from the start of
+      today's UTC day; finishedSince names that moment.
       --interface: the version you speak, refused when this teamrig does not serve it. It writes nothing
   events --json [--documents <document>[,...]] [--session <id|name>] [--conversation <id>] [--team <id>]
       [--owner <id|name>] [--since <hours>] [--task <id>] [--range <days>] [--finished-within <days>]
@@ -1177,12 +1179,13 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       only with --task); the other flags are read's, and so are its refusals, on stderr before the
       first frame. It ends with exit 0 once the
       program that started it is gone or reads its stdout no more. It writes nothing, but with
-      --publish: it then also writes tasks, sessions, config, plan and steps, team-wide, to the
-      team's state/documents folder with an index.json of their revisions and every session's inbox
-      revision, rewritten at least every 30 s; tasks with the last 8 days' finished ones unless
-      --finished-within says otherwise. It holds state/publisher.lock while it runs: a second one
-      ends with an ENDED line and exit 0. --publish refuses --documents, --team, --owner,
-      --conversation, --task and --range
+      --publish: it then also writes tasks, sessions, config, plan, steps, meetings and replies,
+      team-wide, to the team's state/documents folder, the inbox of each session with an open tab to
+      inbox/<session>.json there, marking none read, and an index.json of their revisions and every
+      session's inbox revision, rewritten at least every 30 s; tasks with the last 8 days' finished ones
+      and meetings with those days' ended and dropped ones, unless --finished-within says otherwise.
+      It holds state/publisher.lock while it runs: a second one ends with an ENDED line and exit 0.
+      --publish refuses --documents, --team, --owner, --conversation, --task and --range
   serve [--port <port>] [--open]   the local service the teamrig app reads: read's and events' answers
       over HTTP on 127.0.0.1 only, for every team under the kit home, built once per revision. One per
       machine: a start that finds a recorded service proving it holds its token prints its address and

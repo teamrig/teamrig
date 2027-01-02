@@ -65,14 +65,18 @@ export function coldSendReason(facts) {
 /**
  * Send or hold. A cold receiver's first send from a tab is held and recorded; the tab's next send
  * to it within the window goes. A log that cannot be read or written never holds a message: the
- * hold saves tokens, and a send held for good would cost a blocker.
+ * hold saves tokens, and a send held for good would cost a blocker. A hold counts once per send, so
+ * it is recorded only where `mayActOnce` allows it (`CliRuntime.mayActOnce`), asked only when one is due.
  */
-export async function decideColdSend(log, facts) {
+export async function decideColdSend(log, facts, mayActOnce) {
     if (!isCold(facts.idleMs, facts.coldAfterMinutes)) {
         return SEND;
     }
     try {
         if (await log.heldSince(facts.hostSession, facts.to, new Date(facts.now.getTime() - RESEND_WINDOW_MS))) {
+            return SEND;
+        }
+        if (!mayActOnce()) {
             return SEND;
         }
         await log.record(facts.hostSession, facts.to, facts.now);

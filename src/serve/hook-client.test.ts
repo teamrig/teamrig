@@ -46,17 +46,34 @@ function reply(status: number, body: string, answerMac?: string): HookClientRepl
   return { status, answerMac, body: new TextEncoder().encode(body) };
 }
 
-function portsOf(service: Service, files: Readonly<Record<string, string>> = defaultFiles()): HookClientPorts & { readonly sent: HookClientRequest[] } {
+/** One connection the client opened, and how often it closed it. */
+interface OpenedConnection {
+  readonly port: number;
+  closed: number;
+}
+
+function portsOf(service: Service, files: Readonly<Record<string, string>> = defaultFiles()): HookClientPorts & { readonly sent: HookClientRequest[]; readonly opened: OpenedConnection[] } {
   const sent: HookClientRequest[] = [];
+  const opened: OpenedConnection[] = [];
   let count = 0;
   let clock = 1_000;
   return {
     sent,
+    opened,
     readText: (path) => Promise.resolve(files[path]),
-    send: (request) => {
-      sent.push(request);
-      clock += 100;
-      return Promise.resolve(service(request));
+    connect: (port) => {
+      const connection: OpenedConnection = { port, closed: 0 };
+      opened.push(connection);
+      return {
+        send: async (request) => {
+          sent.push(request);
+          clock += 100;
+          return service(request);
+        },
+        close: () => {
+          connection.closed += 1;
+        },
+      };
     },
     mint: () => `nonce-${String(++count).padStart(20, '0')}`,
     now: () => clock,
@@ -99,13 +116,27 @@ describe('askServe', () => {
     const ports = portsOf(realService());
     assert.deepEqual(await askServe(CALL, PATHS, ports), { kind: 'answered', stdout: '{"decision":"allow"}\n', stderr: 'a note\n', exitCode: 0 });
     assert.deepEqual(
-      ports.sent.map((request) => [request.method, request.port, request.path.split('?')[0]]),
+      ports.sent.map((request) => [request.method, request.path.split('?')[0]]),
       [
-        ['GET', PORT, '/proof'],
-        ['POST', PORT, HOOK_PATH],
+        ['GET', '/proof'],
+        ['POST', HOOK_PATH],
       ],
     );
     assert.deepEqual(JSON.parse(ports.sent[1]?.body ?? ''), { ...CALL, env: { TEAMRIG_TEAM: 'a', CLAUDECODE: '1' } });
+  });
+
+  it('asks the proof and the call on one connection and closes it, whatever came of the ask (T7732, S1)', async () => {
+    const services: readonly Service[] = [realService(), () => undefined, () => reply(200, 'not-the-proof'), provingThen(() => undefined), provingThen(() => reply(401, 'refused\n'))];
+    for (const service of services) {
+      const ports = portsOf(service);
+      await askServe(CALL, PATHS, ports);
+      assert.deepEqual(ports.opened, [{ port: PORT, closed: 1 }]);
+    }
+    const failing = portsOf(() => {
+      throw new Error('the send failed');
+    });
+    await assert.rejects(askServe(CALL, PATHS, failing), /the send failed/);
+    assert.deepEqual(failing.opened, [{ port: PORT, closed: 1 }]);
   });
 
   it('gives both requests no more than the client wait together', async () => {
@@ -157,7 +188,7 @@ describe('askServe', () => {
   });
 
   it('falls back on a refusal, a body over the limit included', async () => {
-    for (const status of [400, 401, 413, 502, 504]) {
+    for (const status of [400, 401, 409, 413, 502, 504]) {
       const ports = portsOf(provingThen(() => reply(status, 'refused\n')));
       assert.deepEqual(await askServe(CALL, PATHS, ports), { kind: 'fallback', reason: 'refused' }, String(status));
     }

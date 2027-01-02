@@ -123,6 +123,22 @@ describe('hook route-allow: service roles', () => {
     assert.equal(decisionOf(await refusing.run(HOOK, { stdin: call(CLOSE), env: ALPHA })), 'deny');
   });
 
+  it('spends none of the cap in a run that may not act once, and one in the run that may (T7732)', async () => {
+    const kit = await boundKit({ prompts: { serviceRoleDailyCap: 1 } });
+    let asked = 0;
+    const mayActOnce = (): boolean => {
+      asked += 1;
+      return false;
+    };
+    assert.equal(decisionOf(await kit.run(HOOK, { stdin: call(CLOSE), env: ALPHA, mayActOnce })), undefined);
+    assert.equal(asked, 1);
+    assert.deepEqual(await answersOf(kit), []);
+
+    assert.equal(decisionOf(await kit.run(HOOK, { stdin: call(CLOSE), env: ALPHA })), 'allow');
+    assert.equal((await answersOf(kit)).length, 1);
+    assert.equal(decisionOf(await kit.run(HOOK, { stdin: call(CLOSE), env: ALPHA })), 'deny');
+  });
+
   it('gives no role with the switch off, with any config issue, or when the log cannot be written', async () => {
     const off = await boundKit({ prompts: { routeAllow: 'off' } });
     assert.deepEqual(await off.run(HOOK, { stdin: call(CLOSE), env: ALPHA }), NOTHING);

@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { request } from 'node:http';
+import { Agent, request } from 'node:http';
+import type { Socket } from 'node:net';
 import { HOOK_ANSWER_MAC_HEADER } from './hook-signing.ts';
-import { askServe, isServedHook, servePathsOf, type HookAsk, type HookClientPorts, type HookClientReply, type HookClientRequest } from './hook-client.ts';
+import { askServe, isServedHook, servePathsOf, type HookAsk, type HookClientPorts, type HookClientReply, type HookClientRequest, type HookConnection } from './hook-client.ts';
 
 /** The facts of the hook's own process the call carries and the paths come from. */
 export interface HookProcessContext {
@@ -32,11 +33,33 @@ const LOOPBACK = '127.0.0.1';
 export const HOOK_ANSWER_LIMIT = 4 * 1024 * 1024;
 
 /**
- * Sends one request on `node:http` and resolves with the reply, or undefined on any failure: no connection, no whole
- * reply within the time, or a body past {@link HOOK_ANSWER_LIMIT}. No keep-alive agent, so no idle socket holds the
- * hook's process open after its answer.
+ * A connection to the service on `port` through `node:http`. Its agent keeps the first request's socket for the next
+ * one; should that socket be gone, the agent opens another, and the request is dropped before a byte of it is written.
+ * `close` destroys the agent, so no idle socket holds the hook's process open after its answer. A reply's body past
+ * `limit` bytes is a failed request.
  */
-export function nodeHookSend(sent: HookClientRequest, limit = HOOK_ANSWER_LIMIT): Promise<HookClientReply | undefined> {
+export function nodeHookConnection(port: number, limit = HOOK_ANSWER_LIMIT): HookConnection {
+  const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+  let first: Socket | undefined;
+  const takes = (socket: Socket): boolean => {
+    first ??= socket;
+    return socket === first;
+  };
+  return {
+    send: (sent) => sendOn({ agent, port, limit, takes }, sent),
+    close: () => agent.destroy(),
+  };
+}
+
+/** What one request needs of its connection; `takes` tells whether a socket is the connection's own. */
+interface ConnectionParts {
+  readonly agent: Agent;
+  readonly port: number;
+  readonly limit: number;
+  readonly takes: (socket: Socket) => boolean;
+}
+
+function sendOn({ agent, port, limit, takes }: ConnectionParts, sent: HookClientRequest): Promise<HookClientReply | undefined> {
   return new Promise((resolve) => {
     let settled = false;
     const finish = (reply: HookClientReply | undefined): void => {
@@ -46,11 +69,11 @@ export function nodeHookSend(sent: HookClientRequest, limit = HOOK_ANSWER_LIMIT)
         resolve(reply);
       }
     };
-    const headers: Record<string, string> = { ...sent.headers, connection: 'close' };
+    const headers: Record<string, string> = { ...sent.headers };
     if (sent.body !== undefined) {
       headers['content-length'] = String(Buffer.byteLength(sent.body));
     }
-    const asked = request({ host: LOOPBACK, port: sent.port, path: sent.path, method: sent.method, headers, agent: false }, (response) => {
+    const asked = request({ host: LOOPBACK, port, path: sent.path, method: sent.method, headers, agent }, (response) => {
       const chunks: Buffer[] = [];
       let size = 0;
       response.on('data', (chunk: Buffer) => {
@@ -73,7 +96,15 @@ export function nodeHookSend(sent: HookClientRequest, limit = HOOK_ANSWER_LIMIT)
       finish(undefined);
     }, sent.timeoutMs);
     asked.on('error', () => finish(undefined));
-    asked.end(sent.body);
+    // Nothing is written before this event, so a request given another socket than the first leaves no byte on it.
+    asked.once('socket', (socket) => {
+      if (takes(socket)) {
+        asked.end(sent.body);
+        return;
+      }
+      asked.destroy();
+      finish(undefined);
+    });
   });
 }
 
@@ -87,7 +118,7 @@ export function nodeHookClientPorts(): HookClientPorts {
         return undefined;
       }
     },
-    send: (sent) => nodeHookSend(sent),
+    connect: (port) => nodeHookConnection(port),
     mint: () => randomBytes(32).toString('base64url'),
     now: () => performance.now(),
   };

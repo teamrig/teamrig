@@ -63,6 +63,21 @@ describe('runCli: a hook refusal goes to the security reviewer', () => {
     assert.equal(refusalLines(kit, 'alpha').length, 0);
   });
 
+  it('posts no line in a run that may not act once, and one in the run that may (T7732)', async () => {
+    const kit = await working();
+    let asked = 0;
+    const mayActOnce = (): boolean => {
+      asked += 1;
+      return false;
+    };
+    assert.equal(decisionOf(await kit.run(['hook', 'push-guard'], { ...AS_ALPHA, stdin: FORCE_PUSH, mayActOnce })), 'deny');
+    assert.equal(asked, 1);
+    assert.deepEqual(refusalLines(kit, 'bravo'), []);
+
+    assert.equal(decisionOf(await kit.run(['hook', 'push-guard'], { ...AS_ALPHA, stdin: FORCE_PUSH })), 'deny');
+    assert.equal(refusalLines(kit, 'bravo').length, 1);
+  });
+
   it('posts a refused permission prompt too', async () => {
     const kit = await working();
     const request = JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: CLAUDE_SESSION, cwd: APP, tool_name: 'Bash', tool_input: { command: 'make deploy' } });

@@ -23,7 +23,8 @@ async function tasksInProgress(runtime, scope) {
  * and the reason are masked as a hook log masks them, so the inbox never refuses them as a secret. It never writes to
  * stdout: the hook's answer is all the host may read there. The input is read by the host's bridge, the event
  * `--host-event` named included; one it cannot read (the input gate's refusal) still goes, from the folder the
- * hook runs in, with no session, tool or call named.
+ * hook runs in, with no session, tool or call named. Each post is a line of its own, so a run that may not act once
+ * (`CliRuntime.mayActOnce`) posts none.
  */
 export async function reportRefusal(runtime, input, refusal) {
     const event = hooksOf(runtime).parse(input, runtime.hostEvent);
@@ -51,5 +52,8 @@ export async function reportRefusal(runtime, input, refusal) {
         lead: named(team.config.roles.lead),
     };
     const scanner = new SecretScanner(team.config.register.secretPatterns);
+    if (!runtime.mayActOnce()) {
+        return;
+    }
     await postToHolder(runtime, team, reviewer, { from: KIT_NAME, text: refusalLine(facts, scanner) });
 }

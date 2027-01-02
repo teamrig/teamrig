@@ -21,6 +21,7 @@ const TAB = '0123abcd-0000-4000-8000-00000000000a';
 const OTHER_TAB = '0123abcd-0000-4000-8000-00000000000b';
 const NOW = new Date('2030-01-08T10:00:00Z');
 const HOUR = 3_600_000;
+const ownRun = (): boolean => true;
 
 function factsAt(now: Date, overrides: Partial<ColdSendFacts> = {}): ColdSendFacts {
   return { hostSession: TAB, to: 'alpha', name: 'app-alpha', idleMs: 2 * HOUR, coldAfterMinutes: 60, now, command: 'teamrig', wakeNow: true, ...overrides };
@@ -61,32 +62,48 @@ describe('isCold', () => {
 describe('decideColdSend', () => {
   it('sends to a warm session and writes nothing', async () => {
     const files = new MemoryFiles();
-    const verdict = await decideColdSend(new JsonlColdSendLog(files, LOG), factsAt(NOW, { idleMs: 59 * 60_000 }));
+    const verdict = await decideColdSend(new JsonlColdSendLog(files, LOG), factsAt(NOW, { idleMs: 59 * 60_000 }), ownRun);
     assert.deepEqual(verdict, { kind: 'send' });
     assert.equal(await files.read(LOG), undefined);
   });
 
   it("holds a cold session's first send, then lets the tab's next send within the window go", async () => {
     const log = new JsonlColdSendLog(new MemoryFiles(), LOG);
-    const first = await decideColdSend(log, factsAt(NOW));
+    const first = await decideColdSend(log, factsAt(NOW), ownRun);
     assert.equal(first.kind, 'hold');
-    const repeat = await decideColdSend(log, factsAt(new Date(NOW.getTime() + RESEND_WINDOW_MS)));
+    const repeat = await decideColdSend(log, factsAt(new Date(NOW.getTime() + RESEND_WINDOW_MS)), ownRun);
     assert.deepEqual(repeat, { kind: 'send' });
   });
 
   it('holds again once the window has passed, and holds each tab and receiver on its own', async () => {
     const log = new JsonlColdSendLog(new MemoryFiles(), LOG);
-    await decideColdSend(log, factsAt(NOW));
-    assert.equal((await decideColdSend(log, factsAt(new Date(NOW.getTime() + RESEND_WINDOW_MS + 1)))).kind, 'hold');
-    assert.equal((await decideColdSend(log, factsAt(NOW, { hostSession: OTHER_TAB }))).kind, 'hold');
-    assert.equal((await decideColdSend(log, factsAt(NOW, { to: 'bravo', name: 'app-bravo' }))).kind, 'hold');
+    await decideColdSend(log, factsAt(NOW), ownRun);
+    assert.equal((await decideColdSend(log, factsAt(new Date(NOW.getTime() + RESEND_WINDOW_MS + 1)), ownRun)).kind, 'hold');
+    assert.equal((await decideColdSend(log, factsAt(NOW, { hostSession: OTHER_TAB }), ownRun)).kind, 'hold');
+    assert.equal((await decideColdSend(log, factsAt(NOW, { to: 'bravo', name: 'app-bravo' }), ownRun)).kind, 'hold');
   });
 
   it('sends when the hold log cannot be read or written, so no message is held for good', async () => {
     const unreadable = new FaultyFiles(new MemoryFiles()).fail('readTail', LOG, new Error('disk gone'));
-    assert.deepEqual(await decideColdSend(new JsonlColdSendLog(unreadable, LOG), factsAt(NOW)), { kind: 'send' });
+    assert.deepEqual(await decideColdSend(new JsonlColdSendLog(unreadable, LOG), factsAt(NOW), ownRun), { kind: 'send' });
     const unwritable = new FaultyFiles(new MemoryFiles()).fail('append', LOG, new Error('disk full'));
-    assert.deepEqual(await decideColdSend(new JsonlColdSendLog(unwritable, LOG), factsAt(NOW)), { kind: 'send' });
+    assert.deepEqual(await decideColdSend(new JsonlColdSendLog(unwritable, LOG), factsAt(NOW), ownRun), { kind: 'send' });
+  });
+
+  it('records no hold in a run that may not act once, so the run that may still holds the send (T7732)', async () => {
+    const files = new MemoryFiles();
+    const log = new JsonlColdSendLog(files, LOG);
+    let asked = 0;
+    const servedRun = (): boolean => {
+      asked += 1;
+      return false;
+    };
+    assert.deepEqual(await decideColdSend(log, factsAt(NOW), servedRun), { kind: 'send' });
+    assert.equal(asked, 1);
+    assert.equal(await files.read(LOG), undefined);
+    assert.equal((await decideColdSend(log, factsAt(NOW), ownRun)).kind, 'hold');
+    assert.deepEqual(await decideColdSend(log, factsAt(NOW), servedRun), { kind: 'send' });
+    assert.equal(asked, 1, 'a resend records nothing, so nothing is asked');
   });
 });
 

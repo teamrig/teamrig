@@ -9,6 +9,7 @@ import {
   inBookedMeeting,
   isMeetingId,
   isMissed,
+  isOpenOrChangedSince,
   keptMeetings,
   MEETING_TITLE_MAX,
   meetingInTabOf,
@@ -122,6 +123,15 @@ describe('meeting views', () => {
     assert.equal(isMissed(meeting(), end - 1), false);
     assert.equal(isMissed(meeting(), end), true);
     assert.equal(isMissed(meeting({ status: 'started' }), end + MS_PER_DAY), false);
+  });
+
+  it('reaches back by the last change: every open meeting, and one ended or dropped at or after the moment', () => {
+    const open = meeting({ changedAt: AT - 30 * MS_PER_DAY });
+    const started = meeting({ status: 'started', startedAt: AT - 30 * MS_PER_DAY, changedAt: AT - 30 * MS_PER_DAY });
+    const droppedUnstarted = meeting({ status: 'dropped', changedAt: AT });
+    const ended = meeting({ status: 'done', startedAt: AT - 1, changedAt: AT });
+    assert.deepEqual([open, started, droppedUnstarted, ended].map((one) => isOpenOrChangedSince(one, AT)), [true, true, true, true]);
+    assert.deepEqual([droppedUnstarted, ended].map((one) => isOpenOrChangedSince(one, AT + 1)), [false, false]);
   });
 
   it('sorts by time, ids breaking a tie', () => {

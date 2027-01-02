@@ -239,6 +239,8 @@ export interface RunOptions {
   readonly configFormat?: ConfigFormat;
   /** cmd.exe's command line the `teamrig.cmd` shim passes; default none, as from Bash. */
   readonly cmdShimLine?: string;
+  /** Whether the run may do an act that happens only once; default yes, as in a hook's own process. */
+  readonly mayActOnce?: () => boolean;
   /** The project history `teamrig changes` reads, such as a `FakeChangeGit`; default none. */
   readonly changeGit?: ChangeGit;
   /** The commits git lists for any range; default none. */
@@ -513,6 +515,7 @@ export class CliHarness {
       ...(options.ownerProof === undefined ? {} : { ownerProof: options.ownerProof }),
       ...(options.self === undefined ? {} : { self: options.self }),
       out,
+      mayActOnce: options.mayActOnce ?? (() => true),
       ...(options.configFormat === undefined ? {} : { configFormat: options.configFormat }),
       ...(options.cmdShimLine === undefined ? {} : { cmdShimLine: options.cmdShimLine }),
     };

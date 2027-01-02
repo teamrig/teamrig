@@ -8,7 +8,10 @@ import { INTERFACE_VERSION } from './version.ts';
  */
 export interface RevisionParts {
   readonly document: DocumentName;
-  /** What the reader asked for that shapes the answer, as name and value; null for one it left out. */
+  /**
+   * What the reader asked for that shapes the answer, as name and value; null for one it left out. What the document
+   * takes from a file others share is named here too, where that file's stamp would move it for their sake.
+   */
   readonly args: readonly (readonly [string, string | null])[];
   /** The stamp of each file the document reads, in a fixed order; null for a file that is not there. */
   readonly stamps: readonly (string | null)[];

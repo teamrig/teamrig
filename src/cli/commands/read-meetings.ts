@@ -2,9 +2,9 @@ import { isAbsolute, posix, win32 } from 'node:path';
 import { SecretScanner } from '../../core/secrets.ts';
 import { meetingsBody } from '../../interface/index.ts';
 import { meetingRows } from '../../meeting/rows.ts';
-import { MeetingSchedule } from '../../meeting/schedule.ts';
+import { isOpenMeeting, isOpenOrChangedSince, MeetingSchedule, type ScheduledMeeting } from '../../meeting/schedule.ts';
 import { teamZone } from '../kit.ts';
-import { belowOf, servedPathOf, stampsOf, type DocumentSource, type ReadScope, type ServedFolder } from './read-source.ts';
+import { belowOf, finishedSinceOf, servedPathOf, stampsOf, type DocumentSource, type ReadScope, type ServedFolder } from './read-source.ts';
 
 /** Either OS's separator: a brief typed on one OS is read on another when a team's folder is shared. */
 const SEPARATORS = /[\\/]+/;
@@ -27,11 +27,22 @@ export function servedBriefOf(folder: ServedFolder, brief: string): string {
   return brief.split(SEPARATORS).filter((part) => part !== '').at(-1) ?? '';
 }
 
+/** The meetings served: the open ones, and with `finishedSince` the ones ended or dropped from then on. */
+function servedOf(meetings: readonly ScheduledMeeting[], finishedSince: string | null): ScheduledMeeting[] {
+  if (finishedSince === null) {
+    return meetings.filter(isOpenMeeting);
+  }
+  const since = Date.parse(finishedSince);
+  return meetings.filter((meeting) => isOpenOrChangedSince(meeting, since));
+}
+
 /**
  * `meetings`: the owner's scheduled and started meetings of the team, by time, as `meeting list --json` prints
- * them. It reads the config (the zone, the secret shapes) and the meetings file. The clock is no part of its
- * revision: `missed` turns true when a slot ends with no file changing, so a reader holding an unchanged revision
- * reads it again from `status`, `at` and `minutes`.
+ * them, and with `--finished-within` the ones ended or dropped in those days, as far back as the file
+ * keeps them. It reads the config (the zone, the secret shapes) and the meetings file. The clock is no part
+ * of its revision: `missed` turns true when a slot ends with no file changing, so a reader holding an unchanged
+ * revision reads it again from `status`, `at` and `minutes`. The window's start is part of it, so it moves once a UTC
+ * day.
  */
 export function meetingsSource(scope: ReadScope): DocumentSource {
   const { runtime, kit, config } = scope;
@@ -43,15 +54,18 @@ export function meetingsSource(scope: ReadScope): DocumentSource {
         args: [
           ['team', kit.paths.team],
           ['zone', zone.name],
+          ['finishedSince', finishedSinceOf(scope)],
         ],
         stamps: await stampsOf(runtime, [kit.load.path, kit.paths.meetings]),
       };
     },
     async build() {
       const { meetings, skipped } = await new MeetingSchedule(runtime.files, kit.paths.meetings).read();
-      const rows = meetingRows({ meetings, all: false, now: runtime.clock.now(), atText: (at) => zone.weekdayMinute(at) });
+      const finishedSince = finishedSinceOf(scope);
+      const rows = meetingRows({ meetings: servedOf(meetings, finishedSince), all: true, now: runtime.clock.now(), atText: (at) => zone.weekdayMinute(at) });
       const body = meetingsBody({
         rows: rows.map((row) => ({ ...row, brief: row.brief === null ? null : servedBriefOf(kit.paths, row.brief) })),
+        finishedSince,
         shapes: new SecretScanner(config.register.secretPatterns),
       });
       const problems = skipped > 0 ? [`${servedPathOf(kit.paths, kit.paths.meetings)}: ${skipped} damaged or newer line(s) left out`] : [];

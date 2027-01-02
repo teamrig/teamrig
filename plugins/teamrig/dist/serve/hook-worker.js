@@ -26,6 +26,7 @@ function isHookThreadMessage(value) {
   }
   switch (value["kind"]) {
     case "loaded":
+    case "handed-back":
       return true;
     case "load-failed":
     case "crashed":
@@ -4280,7 +4281,7 @@ var init_version2 = __esm({
   "plugins/teamrig/dist/interface/version.js"() {
     "use strict";
     INTERFACE_MAJOR = 1;
-    INTERFACE_MINOR = 26;
+    INTERFACE_MINOR = 27;
     INTERFACE_VERSION = `${INTERFACE_MAJOR}.${INTERFACE_MINOR}`;
     VERSION_TEXT = /^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$/u;
   }
@@ -4314,7 +4315,7 @@ var KIT_VERSION;
 var init_version3 = __esm({
   "plugins/teamrig/dist/core/version.js"() {
     "use strict";
-    KIT_VERSION = "0.622.0";
+    KIT_VERSION = "0.623.0";
   }
 });
 
@@ -31513,7 +31514,7 @@ function hookPool(parts2) {
         return;
       }
       idle.push(thread);
-      job2.settle({ kind: "ran", ...answer10 });
+      job2.settle(answer10);
       drain();
     }, () => {
       if (!running.delete(job2)) {
@@ -31601,6 +31602,11 @@ function nodeHookThread(workerScript) {
       pending?.reject(failure2.cause);
       pending = void 0;
     };
+    const settle5 = (answer10) => {
+      const answered4 = pending;
+      pending = void 0;
+      answered4?.resolve(answer10);
+    };
     worker.on("message", (value) => {
       if (!isHookThreadMessage(value)) {
         fail6(new Error("the hook thread sent a message the server cannot read"));
@@ -31614,12 +31620,12 @@ function nodeHookThread(workerScript) {
         case "crashed":
           fail6(new Error(value.message));
           return;
-        case "answered": {
-          const answered4 = pending;
-          pending = void 0;
-          answered4?.resolve({ stdout: value.stdout, stderr: value.stderr, exitCode: value.exitCode });
+        case "answered":
+          settle5({ kind: "ran", stdout: value.stdout, stderr: value.stderr, exitCode: value.exitCode });
           return;
-        }
+        case "handed-back":
+          settle5({ kind: "handed-back" });
+          return;
       }
     });
     let thrown;
@@ -52686,6 +52692,9 @@ async function reportRefusal(runtime, input, refusal2) {
     lead: named5(team2.config.roles.lead)
   };
   const scanner = new SecretScanner(team2.config.register.secretPatterns);
+  if (!runtime.mayActOnce()) {
+    return;
+  }
   await postToHolder(runtime, team2, reviewer, { from: KIT_NAME, text: refusalLine(facts, scanner) });
 }
 var init_hook_refusal_report = __esm({
@@ -52777,7 +52786,7 @@ async function runHook(command, args, runtime, report4 = reportByTeam, deadlineM
       await settlePrompt(carry, ownCarry, given2, code);
     }
     const kept3 = toolEnd2;
-    if (carry !== void 0 && hasCarried(kept3)) {
+    if (carry !== void 0 && hasCarried(kept3) && runtime.mayActOnce()) {
       await quietly(() => carry.store.keep(carry.session, kept3));
     }
   }
@@ -53475,6 +53484,9 @@ function nextMeetingId(read7) {
 function isOpenMeeting(meeting) {
   return meeting.status === "scheduled" || meeting.status === "started";
 }
+function isOpenOrChangedSince(meeting, since2) {
+  return isOpenMeeting(meeting) || meeting.changedAt >= since2;
+}
 function bookedMeetingOf(meetings, session, now) {
   return meetings.find((meeting) => meeting.status === "started" && (meeting.session === session || meeting.with.includes(session)) && now < meeting.changedAt + MEETING_LAPSE_MS);
 }
@@ -53502,7 +53514,7 @@ function byTime(meetings) {
 }
 function keptMeetings(read7, now) {
   const since2 = now - FINISHED_KEEP_DAYS * MS_PER_DAY2;
-  return read7.meetings.filter((meeting) => isOpenMeeting(meeting) || meeting.changedAt >= since2 || idNumber(meeting.id) === read7.lastNumber);
+  return read7.meetings.filter((meeting) => isOpenOrChangedSince(meeting, since2) || idNumber(meeting.id) === read7.lastNumber);
 }
 var MEETING_SCHEDULE_FORMAT, FINISHED_KEEP_DAYS, DEFAULT_MEETING_MINUTES, ABOUT_MAX, MEETING_STATUSES, MEETING_ID, MEETING_TITLE_MAX, MeetingSchedule;
 var init_schedule = __esm({
@@ -58570,12 +58582,15 @@ function coldSendReason(facts) {
   }
   return held3 + `Write it as one inbox line instead: ${line}, with --wake now if it must act now (a blocker, incident, decision or same-area conflict), so lines posted together wake it once. Only for a live back-and-forth, send it again: a send to it within ${window} min goes through.`;
 }
-async function decideColdSend(log, facts) {
+async function decideColdSend(log, facts, mayActOnce) {
   if (!isCold(facts.idleMs, facts.coldAfterMinutes)) {
     return SEND;
   }
   try {
     if (await log.heldSince(facts.hostSession, facts.to, new Date(facts.now.getTime() - RESEND_WINDOW_MS))) {
+      return SEND;
+    }
+    if (!mayActOnce()) {
       return SEND;
     }
     await log.record(facts.hostSession, facts.to, facts.now);
@@ -92035,6 +92050,9 @@ async function tabStatus(args, runtime) {
   if (event === void 0) {
     return EXIT.ok;
   }
+  if ((event.name === "compact-start" || event.name === "compact-end") && !runtime.mayActOnce()) {
+    return EXIT.ok;
+  }
   const idle = await idleCompactionOf(runtime, event).catch(() => void 0);
   const [tabTitle2] = await Promise.all([
     tabStatusTitleOf(runtime, event, idle?.state).catch(() => void 0),
@@ -106051,7 +106069,7 @@ function meetingsBody(input) {
     startedAt: row.startedAt,
     endedAt: row.endedAt
   }));
-  return { meetings, cuts: served2.cuts };
+  return { meetings, finishedSince: input.finishedSince, cuts: served2.cuts };
 }
 var init_meetings2 = __esm({
   "plugins/teamrig/dist/interface/meetings.js"() {
@@ -106731,6 +106749,10 @@ import { basename as basename19, dirname as dirname25, isAbsolute as isAbsolute1
 function sameNames(one, other) {
   return one.length === other.length && one.every((name, index) => name === other[index]);
 }
+function finishedSinceOf(scope) {
+  const days2 = scope.finishedWithinDays;
+  return days2 === null ? null : new Date((Math.floor(scope.runtime.clock.now() / MS_PER_DAY2) - days2) * MS_PER_DAY2).toISOString();
+}
 async function stampsOf(runtime, paths) {
   const stamps = [];
   for (const path of paths) {
@@ -106828,6 +106850,7 @@ var ScopeInputs;
 var init_read_source = __esm({
   "plugins/teamrig/dist/cli/commands/read-source.js"() {
     "use strict";
+    init_time();
     init_layout();
     init_snapshot();
     ScopeInputs = class {
@@ -116496,6 +116519,9 @@ async function closedSendHold(runtime, kit2, config, roster, message2, hostSessi
   const at2 = teamZone(config, runtime).clock(new Date(closed.at));
   const state = closed.hostSession === void 0 ? `home (${closed.by} hired it at ${at2} with no room on the host)` : `closed (${closed.by} closed it at ${at2})`;
   const why = `${roster.nameOf(receiver.id) ?? receiver.id} is ${state}, so this message cannot reach it`;
+  if (!runtime.mayActOnce()) {
+    return void 0;
+  }
   const unposted = await postUrgentLine(runtime, kit2, config, { to: receiver.id, from, text: text2 });
   const line = `${KIT_NAME} inbox add --to ${receiver.id} --text "..."${config.wake.enabled ? " --wake now" : ""}`;
   return refusal(unposted === void 0 ? `${why}; ${KIT_NAME} posted it as an urgent line in its inbox, and the idle pass reopens it within about a minute with the line quoted in its first prompt. Do not send it again.` + (config.wake.enabled ? ` Next time post it yourself: ${line}.` : "") : `${why}, and ${KIT_NAME} could not post it as an urgent line: ${unposted}. Tell the lead the urgent line failed; unless that says it is in the inbox, leave it with ${line} once that is fixed.`);
@@ -116534,7 +116560,7 @@ async function coldSendHold(runtime, kit2, config, roster, message2, hostSession
     return void 0;
   }
   const now = runtime.clock.now();
-  const verdict = await decideColdSend(new JsonlColdSendLog(runtime.files, kit2.paths.coldSends), {
+  const facts = {
     hostSession,
     to: receiver.id,
     name: roster.nameOf(receiver.id) ?? receiver.id,
@@ -116543,7 +116569,8 @@ async function coldSendHold(runtime, kit2, config, roster, message2, hostSession
     now: new Date(now),
     command: KIT_NAME,
     wakeNow: config.wake.enabled
-  });
+  };
+  const verdict = await decideColdSend(new JsonlColdSendLog(runtime.files, kit2.paths.coldSends), facts, runtime.mayActOnce);
   return verdict.kind === "hold" ? refusal(verdict.reason) : void 0;
 }
 var init_hook_cold_send = __esm({
@@ -128938,6 +128965,9 @@ async function deliverAskedLines(runtime, event, deliver3) {
   if (first.asks.length === 0 && first.spent.length === 0) {
     return;
   }
+  if (!runtime.mayActOnce()) {
+    return;
+  }
   const lock = fileLockOf(runtime, new WakeStore(files2, kit2.paths.wake).lockOf(id), { ...config.lock, waitMs: 0 });
   try {
     await lock.run(async () => {
@@ -131652,6 +131682,9 @@ async function roleAllowReplyOf(runtime, kit2, event, cli, guardsPass) {
   if (isCappedCommand(call.command) && roleAllowsSince(await log.read() ?? "", role, now - ROLE_CAP_WINDOW_MS) + weight > cap) {
     return roleCapReply(role, cap, weight);
   }
+  if (!runtime.mayActOnce()) {
+    return void 0;
+  }
   const acted = { command: call.command, target };
   const facts = { at: new Date(now), session: holder, hostSession, role, call: acted };
   await log.append(toJsonlLine(roleAllowRecord(count4 === void 0 ? facts : { ...facts, count: count4 })));
@@ -132366,6 +132399,9 @@ async function sandboxWriterReplyOf(runtime, guard, event, deps) {
   }
   const results = new WriterResults(runtime.files, runtime.clock, resultsFolder(kit2.paths.state, session));
   if (await results.read(kept3.id) === void 0) {
+    if (!runtime.mayActOnce()) {
+      return refuse3(writerRefusal2(HANDED_BACK).reason);
+    }
     await results.write(kept3.id, await runAs(runtime, event, session, run3.argv, deps));
   }
   return rewriteTo(kept3, line, session);
@@ -132433,6 +132469,9 @@ async function sandboxBootstrapReplyOf(runtime, event, deps) {
   if (!pinned.ok) {
     return pinned.reply;
   }
+  if (!runtime.mayActOnce()) {
+    return refuse3(writerRefusal2(HANDED_BACK).reason);
+  }
   const run3 = await runWith(runtime, event, runtime.env, [...pinned.argv, "--new", "--project", folder], deps);
   const made = await openKit(runtime, line.team);
   if (run3.code !== EXIT.ok || made.load.status !== "loaded") {
@@ -132455,7 +132494,7 @@ async function keptBootstrap(runtime, kit2, call, line, tab) {
   const stored2 = await new WriterResults(runtime.files, runtime.clock, resultsFolder(kit2.paths.state, lead)).read(call.id);
   return stored2 === void 0 ? void 0 : rewriteTo(call, line, lead);
 }
-var WRITER_SANDBOXES, BINDING_COMMAND, TEAM_CREATE, OPEN, HIRE, refuse3, NO_ID;
+var WRITER_SANDBOXES, BINDING_COMMAND, TEAM_CREATE, OPEN, HIRE, refuse3, NO_ID, HANDED_BACK;
 var init_hook_sandbox_writer = __esm({
   "plugins/teamrig/dist/cli/commands/hook-sandbox-writer.js"() {
     "use strict";
@@ -132482,6 +132521,7 @@ var init_hook_sandbox_writer = __esm({
     HIRE = "hire";
     refuse3 = (reason) => ({ verdict: { kind: "deny", reason } });
     NO_ID = "the host gave this call no id to keep its result under";
+    HANDED_BACK = "the line runs only in the hook's own process";
   }
 });
 
@@ -168644,6 +168684,45 @@ var init_audit3 = __esm({
   }
 });
 
+// plugins/teamrig/dist/inbox/stamped-marks.js
+var StampedMarks;
+var init_stamped_marks = __esm({
+  "plugins/teamrig/dist/inbox/stamped-marks.js"() {
+    "use strict";
+    init_marks();
+    init_store2();
+    StampedMarks = class {
+      files;
+      path;
+      held;
+      constructor(files2, path) {
+        this.files = files2;
+        this.path = path;
+      }
+      async look() {
+        const stamp = await this.files.stamp(this.path);
+        if (this.held !== void 0 && this.held.stamp === stamp) {
+          return await this.held.look;
+        }
+        const held3 = { stamp, look: this.read() };
+        this.held = held3;
+        try {
+          return await held3.look;
+        } catch (error) {
+          if (this.held === held3) {
+            this.held = void 0;
+          }
+          throw error;
+        }
+      }
+      async read() {
+        const { marks, unreadable: unreadable2, newer } = await inboxMarkLogOf(this.files, this.path).read();
+        return { byArea: indexMarks(marks).byArea, unreadable: unreadable2, newer };
+      }
+    };
+  }
+});
+
 // plugins/teamrig/dist/config/named-keys.js
 function namedOnly(value, node, definitions) {
   return walked(value, candidatesOf2([node], definitions), definitions);
@@ -169664,6 +169743,13 @@ function servedBriefOf(folder, brief) {
   }
   return brief.split(SEPARATORS2).filter((part) => part !== "").at(-1) ?? "";
 }
+function servedOf(meetings, finishedSince) {
+  if (finishedSince === null) {
+    return meetings.filter(isOpenMeeting);
+  }
+  const since2 = Date.parse(finishedSince);
+  return meetings.filter((meeting) => isOpenOrChangedSince(meeting, since2));
+}
 function meetingsSource(scope) {
   const { runtime, kit: kit2, config } = scope;
   const zone = teamZone(config, runtime);
@@ -169673,16 +169759,19 @@ function meetingsSource(scope) {
         document: "meetings",
         args: [
           ["team", kit2.paths.team],
-          ["zone", zone.name]
+          ["zone", zone.name],
+          ["finishedSince", finishedSinceOf(scope)]
         ],
         stamps: await stampsOf(runtime, [kit2.load.path, kit2.paths.meetings])
       };
     },
     async build() {
       const { meetings, skipped: skipped2 } = await new MeetingSchedule(runtime.files, kit2.paths.meetings).read();
-      const rows = meetingRows({ meetings, all: false, now: runtime.clock.now(), atText: (at2) => zone.weekdayMinute(at2) });
+      const finishedSince = finishedSinceOf(scope);
+      const rows = meetingRows({ meetings: servedOf(meetings, finishedSince), all: true, now: runtime.clock.now(), atText: (at2) => zone.weekdayMinute(at2) });
       const body = meetingsBody({
         rows: rows.map((row) => ({ ...row, brief: row.brief === null ? null : servedBriefOf(kit2.paths, row.brief) })),
+        finishedSince,
         shapes: new SecretScanner(config.register.secretPatterns)
       });
       const problems = skipped2 > 0 ? [`${servedPathOf(kit2.paths, kit2.paths.meetings)}: ${skipped2} damaged or newer line(s) left out`] : [];
@@ -169719,9 +169808,6 @@ __export(read_exports, {
   sourcesOf: () => sourcesOf2
 });
 import { createHash as createHash28 } from "node:crypto";
-function finishedSinceOf(now, days2) {
-  return new Date(Math.floor(now / DAY_MS15) * DAY_MS15 - days2 * DAY_MS15).toISOString();
-}
 async function read6(args, runtime) {
   const request2 = requestOf5(args, runtime.env);
   try {
@@ -169775,8 +169861,8 @@ function finishedWithinOf(typed, documents) {
   if (typed === void 0) {
     return null;
   }
-  if (!documents.includes("tasks")) {
-    throw new UsageError("--finished-within narrows tasks, and this run does not ask for tasks");
+  if (!documents.includes("tasks") && !documents.includes("meetings")) {
+    throw new UsageError("--finished-within narrows tasks and meetings, and this run asks for neither");
   }
   if (!/^[1-9]\d{0,4}$/.test(typed)) {
     throw new UsageError(`--finished-within takes whole days, such as 7; got "${typed}"`);
@@ -169979,9 +170065,25 @@ async function publishedSourcesOf(flags, runtime) {
   return {
     paths: scope.kit.paths,
     documents: new Map(PUBLISHED_DOCUMENTS.map((name) => [name, SOURCES3[name](scope)])),
-    inboxes: new Map(scope.roster.ids.map((id) => [id, inboxSource({ ...scope, asker: id })])),
+    inboxes: new Map(scope.roster.ids.map((id) => [id, sessionInboxOf(scope, id)])),
+    asker: flags.session === void 0 ? null : inboxSessionOf(scope.roster, flags.session),
     warnings: scope.warnings,
     scopeMoved: (files2) => inputs.moved(files2)
+  };
+}
+function sessionInboxOf(scope, session) {
+  const { runtime, kit: kit2 } = scope;
+  const tabs = new TabNeedStore(runtime.files, kit2.paths);
+  return {
+    ...inboxSource({ ...scope, asker: session }),
+    async tabOpen() {
+      try {
+        const need = await tabs.read(session);
+        return need !== void 0 && (need.pid === null || runtime.sessionProcesses.alive(need.pid));
+      } catch {
+        return true;
+      }
+    }
   };
 }
 async function scopeOf3(request2, runtime, scopeRuntime, own) {
@@ -170011,6 +170113,7 @@ async function scopeOf3(request2, runtime, scopeRuntime, own) {
     range: request2.range,
     page: request2.page,
     finishedWithinDays: request2.finishedWithinDays,
+    marks: new StampedMarks(runtime.files, kit2.paths.inboxMarks),
     warnings: configProblemsOf(kit2.paths, load2)
   };
 }
@@ -170020,7 +170123,6 @@ function revisionOf(parts2) {
 function tasksSource(scope) {
   const { runtime, kit: kit2, config, roster } = scope;
   const layout = layoutPaths(kit2.paths.events);
-  const finishedSince = scope.finishedWithinDays === null ? null : finishedSinceOf(runtime.clock.now(), scope.finishedWithinDays);
   return {
     async parts() {
       return {
@@ -170028,7 +170130,7 @@ function tasksSource(scope) {
         args: [
           ["team", kit2.paths.team],
           ["owner", scope.owner],
-          ["finishedSince", finishedSince]
+          ["finishedSince", finishedSinceOf(scope)]
         ],
         stamps: [
           ...await stampsOf(runtime, [kit2.load.path, kit2.paths.renames, layout.snapshot, layout.tail]),
@@ -170047,7 +170149,7 @@ function tasksSource(scope) {
           connectors: DOCUMENT_CONNECTORS,
           names: { owner: config.register.ownerSource, connectors: DOCUMENT_CONNECTORS, nameOf: (session) => roster.nameOf(session) },
           page: scope.page,
-          finishedSince
+          finishedSince: finishedSinceOf(scope)
         });
         return { body, problems: register.problems };
       } catch (error) {
@@ -170070,23 +170172,27 @@ function inboxSource(scope) {
   }
   const session = inboxSessionOf(roster, scope.asker);
   const inboxes = new InboxDir(runtime.files, kit2.paths.inbox);
-  const marks = new JsonlMarkLog(new PlainLogFile(runtime.files, kit2.paths.inboxMarks));
   return {
     async parts() {
+      const { byArea, unreadable: unreadable2, newer } = await scope.marks.look();
+      const mark = byArea.get(session);
       return {
         document: "inbox",
         args: [
           ["team", kit2.paths.team],
           ["session", session],
-          ["since", String(scope.sinceHours)]
+          ["since", String(scope.sinceHours)],
+          ["markLine", mark === void 0 ? null : String(mark.line)],
+          ["markHash", mark?.lastLineHash ?? null],
+          ["marksLeftOut", `${unreadable2} ${newer}`]
         ],
-        stamps: await stampsOf(runtime, [kit2.load.path, kit2.paths.renames, inboxes.pathOf(session), kit2.paths.inboxMarks])
+        stamps: await stampsOf(runtime, [kit2.load.path, kit2.paths.renames, inboxes.pathOf(session)])
       };
     },
     async build() {
       const lines4 = await inboxes.lines(session) ?? [];
-      const log = await marks.read();
-      const mark = indexMarks(log.marks).byArea.get(session) ?? null;
+      const marks = await scope.marks.look();
+      const mark = marks.byArea.get(session) ?? null;
       const body = inboxBody({
         session: { id: session, name: roster.nameOf(session) ?? session },
         lines: lines4,
@@ -170096,7 +170202,7 @@ function inboxSource(scope) {
         connectors: DOCUMENT_CONNECTORS,
         shapes: new SecretScanner(config.register.secretPatterns)
       });
-      return { body, problems: skippedOf(kit2.paths, kit2.paths.inboxMarks, log) };
+      return { body, problems: skippedOf(kit2.paths, kit2.paths.inboxMarks, marks) };
     }
   };
 }
@@ -170107,17 +170213,16 @@ function inboxSessionOf(roster, asker) {
   }
   return found2.id;
 }
-var READ_LINES_HOURS, HOUR_MS7, DAY_MS15, REVISION_PATTERN, UNLESS_FORM, CONVERSATION_PATTERN, SOURCES3, TEAMLESS, PUBLISHED_DOCUMENTS, PUBLISHED_FINISHED_WITHIN_DAYS;
+var READ_LINES_HOURS, HOUR_MS7, REVISION_PATTERN, UNLESS_FORM, CONVERSATION_PATTERN, SOURCES3, TEAMLESS, PUBLISHED_DOCUMENTS, PUBLISHED_FINISHED_WITHIN_DAYS;
 var init_read3 = __esm({
   "plugins/teamrig/dist/cli/commands/read.js"() {
     "use strict";
     init_home();
     init_ids();
-    init_log_file();
     init_secrets();
     init_version3();
     init_line_hash();
-    init_marks();
+    init_stamped_marks();
     init_store2();
     init_unread();
     init_interface();
@@ -170125,6 +170230,7 @@ var init_read3 = __esm({
     init_compaction();
     init_layout();
     init_model();
+    init_need();
     init_args();
     init_inputs();
     init_kit();
@@ -170148,7 +170254,6 @@ var init_read3 = __esm({
     init_read_source();
     READ_LINES_HOURS = 24;
     HOUR_MS7 = 36e5;
-    DAY_MS15 = 24 * HOUR_MS7;
     REVISION_PATTERN = /^[0-9a-f]{16}$/;
     UNLESS_FORM = "--unless takes <document>=<revision>[,<document>=<revision>...], a revision being the 16 hex characters read answered";
     CONVERSATION_PATTERN = /^[\w.:-]{1,128}$/;
@@ -170172,7 +170277,7 @@ var init_read3 = __esm({
     TEAMLESS = {
       config: teamlessConfigSource
     };
-    PUBLISHED_DOCUMENTS = ["tasks", "sessions", "config", "plan", "steps"];
+    PUBLISHED_DOCUMENTS = ["tasks", "sessions", "config", "plan", "steps", "meetings", "replies"];
     PUBLISHED_FINISHED_WITHIN_DAYS = RETAIN_DAYS;
   }
 });
@@ -170332,11 +170437,27 @@ var init_view2 = __esm({
 
 // plugins/teamrig/dist/cli/commands/events-publish.js
 import { join as join196 } from "node:path";
-function planLast(documents) {
-  return [...documents.filter(({ document }) => document !== "plan"), ...documents.filter(({ document }) => document === "plan")];
+function fileOf6({ document, session }) {
+  return session === null ? `${document}.json` : inboxFileOf(session);
 }
-function gapOf(document, held3) {
-  return Math.max(document === "plan" ? PLAN_GAP_MS : PUBLISH_GAP_MS, held3.tookMs * BUILD_REST_FACTOR);
+function inboxFileOf(session) {
+  return join196(PUBLISHED_INBOXES, `${session}.json`);
+}
+async function leftInboxes(runtime, sources) {
+  try {
+    const names2 = await runtime.files.list(join196(sources.paths.published, PUBLISHED_INBOXES));
+    return names2.filter((name) => name.endsWith(".json") || isTemporaryName(name)).map((name) => join196(PUBLISHED_INBOXES, name));
+  } catch {
+    return [];
+  }
+}
+function copiesOf({ documents, inbox }) {
+  const copies = documents.map(({ document, revision }) => ({ document, session: null, revision }));
+  const inboxes = inbox.filter(({ open: open5 }) => open5).map(({ session, revision }) => ({ document: "inbox", session, revision }));
+  return [...copies.filter(({ document }) => document !== "plan"), ...inboxes, ...copies.filter(({ document }) => document === "plan")];
+}
+function gapOf(held3) {
+  return Math.max(held3.document === "plan" ? PLAN_GAP_MS : PUBLISH_GAP_MS, held3.tookMs * BUILD_REST_FACTOR);
 }
 function isDue2(held3, revision, now) {
   return held3.revision !== revision || held3.validUntil !== null && now >= held3.validUntil;
@@ -170347,7 +170468,7 @@ function validUntilOf2(body) {
   return Number.isNaN(at2) ? null : at2;
 }
 function sameInbox(one, other) {
-  return one.length === other.length && one.every((entry, index) => entry.session === other[index]?.session && entry.revision === other[index]?.revision);
+  return one.length === other.length && one.every((entry, index) => entry.session === other[index]?.session && entry.revision === other[index]?.revision && entry.at === other[index]?.at);
 }
 function publisherPidOf(text2) {
   try {
@@ -170359,10 +170480,11 @@ function publisherPidOf(text2) {
     return void 0;
   }
 }
-var PUBLISH_GAP_MS, BUILD_REST_FACTOR, PLAN_GAP_MS, PUBLISHER_STALE_MS, PUBLISH_HEARTBEAT_MS, PUBLISHED_INDEX, Publisher;
+var PUBLISH_GAP_MS, BUILD_REST_FACTOR, PLAN_GAP_MS, PUBLISHER_STALE_MS, PUBLISH_HEARTBEAT_MS, PUBLISHED_INDEX, PUBLISHED_INBOXES, Publisher;
 var init_events_publish = __esm({
   "plugins/teamrig/dist/cli/commands/events-publish.js"() {
     "use strict";
+    init_files();
     init_guards();
     init_version3();
     init_interface();
@@ -170374,106 +170496,215 @@ var init_events_publish = __esm({
     PUBLISHER_STALE_MS = 75e3;
     PUBLISH_HEARTBEAT_MS = 3e4;
     PUBLISHED_INDEX = "index.json";
+    PUBLISHED_INBOXES = "inbox";
     Publisher = class _Publisher {
       runtime;
       sources;
       hold;
       sync;
+      /** Each file's last build, by its name in the published folder. */
       published = /* @__PURE__ */ new Map();
+      /** Each inbox file that could not be built, by its name. */
+      failed = /* @__PURE__ */ new Map();
+      /** The inbox files to remove, by name, once an index that names none of them is written. */
+      stale;
       seen = { documents: [], inbox: [] };
       inbox = [];
       indexAt;
-      constructor(runtime, sources, hold2, sync) {
+      constructor(runtime, sources, hold2, stale, sync) {
         this.runtime = runtime;
         this.sources = sources;
         this.hold = hold2;
+        this.stale = new Set(stale);
         this.sync = sync;
       }
       /** Takes the publisher's lock, never waiting: undefined while a live publisher holds it. */
       static async start(runtime, sources, sync) {
         const lock = fileLockOf(runtime, sources.paths.publisherLock, { ttlMs: PUBLISHER_STALE_MS, pollMs: PUBLISH_GAP_MS, waitMs: 0 });
         const hold2 = await lock.hold();
-        return hold2 === void 0 ? void 0 : new _Publisher(runtime, sources, hold2, sync);
+        return hold2 === void 0 ? void 0 : new _Publisher(runtime, sources, hold2, await leftInboxes(runtime, sources), sync);
       }
       /** Switches to reloaded sources after settings moved, keeping each document's last build time and revision. */
       use(sources) {
         this.sources = sources;
       }
-      /** Takes in what a look found, which the next {@link pass} builds from. */
+      /** Takes in what a look found, which the next {@link pass} builds from, and gives up the inbox of each closed tab. */
       looked(look) {
         this.seen = { documents: look.documents.filter(({ document }) => this.sources.documents.has(document)), inbox: look.inbox };
+        const open5 = new Set(look.inbox.filter((entry) => entry.open).map(({ session }) => inboxFileOf(session)));
+        for (const file2 of [...this.inboxFiles(), ...this.failed.keys()]) {
+          if (!open5.has(file2)) {
+            this.giveUp(file2);
+            this.failed.delete(file2);
+          }
+        }
       }
-      /** The revision `document`'s file holds now; undefined before its first build. */
+      /** The revision the file behind `document` in this run's frames holds now; undefined while no file holds one. */
       revisionOf(document) {
-        return this.published.get(document)?.revision;
+        const file2 = this.framedFileOf(document);
+        return file2 === void 0 ? void 0 : this.published.get(file2)?.revision;
       }
       /**
-       * Builds each document whose revision moved or whose `validUntil` passed, once its gap passed, `plan` last. Each is
-       * written, then named in the index, then told to `announce`, before the next is built. With nothing built, the index
-       * is written when an inbox moved or the heartbeat is due. False once the lock is no longer this publisher's: another
-       * took it over as stale, and this one must end, writing no further index.
+       * Whether a frame naming `document` at `revision` waits for a build: this publisher writes its file, which does not
+       * hold that revision yet. One whose files cannot be stamped (null) is never built, and one that failed at that
+       * revision has no file to wait for, so the look tells of both.
+       */
+      owes({ document, revision }) {
+        const file2 = this.framedFileOf(document);
+        return file2 !== void 0 && revision !== null && this.published.get(file2)?.revision !== revision && this.failed.get(file2)?.revision !== revision;
+      }
+      /**
+       * Builds each copy whose revision moved or whose `validUntil` passed, once its gap passed: the documents, the inbox
+       * of each open tab, then `plan`. Each is written, then named in the index, then told to `announce`, before the next
+       * is built; of the inboxes, only the asking session's is told. With nothing built, the index is written when what it
+       * says of an inbox moved or the heartbeat is due. False once the lock is no longer this publisher's: another took it
+       * over as stale, and this one must end, writing no further index.
        */
       async pass(announce3) {
-        let indexDue = !sameInbox(this.inbox, this.seen.inbox) || this.indexAt === void 0 || this.runtime.clock.now() - this.indexAt >= PUBLISH_HEARTBEAT_MS;
+        let retried = false;
         let synced = false;
-        for (const { document, revision } of planLast(this.seen.documents)) {
+        for (const copy of copiesOf(this.seen)) {
+          const { document, session, revision } = copy;
           const now = this.runtime.clock.now();
-          const held3 = this.published.get(document);
-          if (revision === null || held3 !== void 0 && (!isDue2(held3, revision, now) || now - held3.builtAt < gapOf(document, held3))) {
+          if (revision === null || !this.isBuildDue(fileOf6(copy), revision, now)) {
             continue;
           }
           if (!synced) {
             synced = true;
             const retryProblem = this.sync === void 0 ? void 0 : await this.sync.sync();
             if (retryProblem !== void 0) {
-              if (await this.markRetry(retryProblem, now)) {
-                indexDue = true;
-              }
+              retried = await this.markRetry(retryProblem, now);
               break;
             }
           }
-          const built = await this.build(document);
+          const built = session === null ? await this.build(copy) : await this.buildInbox(copy, revision);
           if (built === void 0) {
             continue;
           }
           if (!await this.writeIndex()) {
             return false;
           }
-          indexDue = false;
-          announce3({ document, revision: built });
+          retried = false;
+          if (session === null || session === this.sources.asker) {
+            announce3({ document, revision: built });
+          }
         }
-        return !indexDue || await this.writeIndex();
+        return !(retried || this.isIndexDue()) || await this.writeIndex();
       }
-      /** Removes the index while it is still this publisher's, then the lock, so tabs fall back to their own reads. */
+      /**
+       * Removes the index while it is still this publisher's, and then its inbox files, so tabs fall back to their own
+       * reads; the lock goes in any case. The files of a publisher that took over stay.
+       */
       async close() {
-        const index = join196(this.sources.paths.published, PUBLISHED_INDEX);
-        const text2 = await this.runtime.files.read(index);
-        if (text2 !== void 0 && publisherPidOf(text2) === this.runtime.pid) {
-          await this.runtime.files.remove(index);
+        try {
+          const index = this.pathOf(PUBLISHED_INDEX);
+          const text2 = await this.runtime.files.read(index);
+          if (text2 !== void 0 && publisherPidOf(text2) === this.runtime.pid) {
+            await this.runtime.files.remove(index);
+            this.inboxFiles().forEach((file2) => this.stale.add(file2));
+            await this.removeStale();
+          }
+        } finally {
+          await this.hold.release();
         }
-        await this.hold.release();
       }
-      /** Surfaces a mid-write reload retry in each already-published document's `problems`, keeping its last good body and revision. */
+      pathOf(file2) {
+        return join196(this.sources.paths.published, file2);
+      }
+      /** The inbox files built and not given up. */
+      inboxFiles() {
+        return [...this.published].filter(([, { document }]) => document === "inbox").map(([file2]) => file2);
+      }
+      /** The file a frame's `document` names: `inbox` is the asking session's, while its tab is open. Undefined for none. */
+      framedFileOf(document) {
+        if (document !== "inbox") {
+          return this.sources.documents.has(document) ? fileOf6({ document, session: null }) : void 0;
+        }
+        const asked = this.seen.inbox.find(({ session, open: open5 }) => open5 && session === this.sources.asker);
+        return asked === void 0 ? void 0 : inboxFileOf(asked.session);
+      }
+      isBuildDue(file2, revision, now) {
+        const failure2 = this.failed.get(file2);
+        if (failure2 !== void 0 && failure2.revision === revision && now - failure2.at < PUBLISH_HEARTBEAT_MS) {
+          return false;
+        }
+        const held3 = this.published.get(file2);
+        return held3 === void 0 || isDue2(held3, revision, now) && now - held3.builtAt >= gapOf(held3);
+      }
+      isIndexDue() {
+        return this.indexAt === void 0 || this.runtime.clock.now() - this.indexAt >= PUBLISH_HEARTBEAT_MS || !sameInbox(this.inbox, this.inboxRows());
+      }
+      /** What the index says of each inbox: its file's revision and time while one holds it, else the revision seen now. */
+      inboxRows() {
+        return this.seen.inbox.map(({ session, revision }) => {
+          const held3 = this.published.get(inboxFileOf(session));
+          return held3 === void 0 ? { session, revision, at: null } : { session, revision: held3.revision, at: new Date(held3.builtAt).toISOString() };
+        });
+      }
+      /** Forgets an inbox file's build and marks the file to remove, once the next index no longer names it. */
+      giveUp(file2) {
+        this.published.delete(file2);
+        this.stale.add(file2);
+      }
+      /** Removes the files given up; one that cannot be removed now stays for the next index write. */
+      async removeStale() {
+        for (const file2 of [...this.stale]) {
+          try {
+            await this.runtime.files.remove(this.pathOf(file2));
+            this.stale.delete(file2);
+          } catch {
+          }
+        }
+      }
+      /**
+       * Builds one session's inbox. A failure gives its file up and still answers `seen`, the revision the look found, so
+       * the index and the frame tell the session to read its inbox itself. Undefined when nothing was tried to the end.
+       */
+      async buildInbox(copy, seen) {
+        const file2 = fileOf6(copy);
+        try {
+          const built = await this.build(copy);
+          if (built !== void 0) {
+            this.failed.delete(file2);
+            this.stale.delete(file2);
+          }
+          return built;
+        } catch {
+          this.giveUp(file2);
+          this.failed.set(file2, { revision: seen, at: this.runtime.clock.now() });
+          return seen;
+        }
+      }
+      /** Surfaces a mid-write reload retry in each already-published copy's `problems`, keeping its last good body and revision. */
       async markRetry(retryProblem, now) {
         let updated = false;
-        for (const [document, held3] of this.published) {
+        for (const [file2, held3] of [...this.published]) {
           if (held3.retryProblem === retryProblem) {
             continue;
           }
-          const body = answerOf5(document, held3.revision, [...held3.baseProblems, retryProblem], held3.body);
-          await this.runtime.files.write(join196(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}
+          const body = answerOf5(held3.document, held3.revision, [...held3.baseProblems, retryProblem], held3.body);
+          try {
+            await this.runtime.files.write(this.pathOf(file2), `${JSON.stringify(body)}
 `);
-          this.published.set(document, { ...held3, builtAt: now, retryProblem });
+            this.published.set(file2, { ...held3, builtAt: now, retryProblem });
+          } catch (error) {
+            if (held3.document !== "inbox") {
+              throw error;
+            }
+            this.giveUp(file2);
+            this.failed.set(file2, { revision: held3.revision, at: now });
+          }
           updated = true;
         }
         return updated;
       }
       /**
-       * Builds one document and writes its answer, the revision taken before the build, as `read` takes it. Gives that
+       * Builds one copy and writes its answer, the revision taken before the build, as `read` takes it. Gives that
        * revision, or undefined when nothing was written.
        */
-      async build(document) {
-        const source = this.sources.documents.get(document);
+      async build(copy) {
+        const { document, session } = copy;
+        const source = session === null ? this.sources.documents.get(document) : this.sources.inboxes.get(session);
         if (source === void 0) {
           return void 0;
         }
@@ -170491,32 +170722,37 @@ var init_events_publish = __esm({
         const answer10 = await source.build();
         const baseProblems = [...this.sources.warnings, ...answer10.problems];
         const body = answerOf5(document, revision, baseProblems, answer10.body);
-        await this.runtime.files.write(join196(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}
+        const file2 = fileOf6(copy);
+        await this.runtime.files.write(this.pathOf(file2), `${JSON.stringify(body)}
 `);
         const builtAt = this.runtime.clock.now();
-        this.published.set(document, { revision, builtAt, tookMs: builtAt - startedAt2, validUntil: validUntilOf2(answer10.body), body: answer10.body, baseProblems, retryProblem: void 0 });
+        this.published.set(file2, { document, revision, builtAt, tookMs: builtAt - startedAt2, validUntil: validUntilOf2(answer10.body), body: answer10.body, baseProblems, retryProblem: void 0 });
         return revision;
       }
-      /** Refreshes the lock, then writes the index; false, with nothing written, once the lock is another's. */
+      /**
+       * Refreshes the lock, writes the index, then removes the inbox files given up, which this index no longer names;
+       * false, with nothing written or removed, once the lock is another's.
+       */
       async writeIndex() {
         if (!await this.hold.refresh()) {
           return false;
         }
-        this.inbox = this.seen.inbox;
+        this.inbox = this.inboxRows();
         const now = this.runtime.clock.now();
         const index = {
           interface: INTERFACE_VERSION,
           at: new Date(now).toISOString(),
           publisher: { pid: this.runtime.pid, version: KIT_VERSION },
           documents: [...this.sources.documents.keys()].flatMap((document) => {
-            const held3 = this.published.get(document);
+            const held3 = this.published.get(fileOf6({ document, session: null }));
             return held3 === void 0 ? [] : [{ document, revision: held3.revision, at: new Date(held3.builtAt).toISOString() }];
           }),
           inbox: this.inbox
         };
-        await this.runtime.files.write(join196(this.sources.paths.published, PUBLISHED_INDEX), `${JSON.stringify(index)}
+        await this.runtime.files.write(this.pathOf(PUBLISHED_INDEX), `${JSON.stringify(index)}
 `);
         this.indexAt = now;
+        await this.removeStale();
         return true;
       }
     };
@@ -170653,25 +170889,23 @@ async function events(args, runtime) {
   }
   const watching = await runtime.starters.watch();
   const ended = () => watching.stop.aborted || runtime.out.closed?.aborted === true;
-  const published = async (look, announce3) => {
-    if (publisher === void 0) {
-      return true;
-    }
-    publisher.looked({ documents: look.revisions, inbox: look.inbox });
-    return publisher.pass(announce3);
+  const look = async () => {
+    const found2 = await looks.look();
+    publisher?.looked({ documents: found2.revisions, inbox: found2.inbox });
+    return found2;
   };
+  const published = async (announce3) => publisher === void 0 || publisher.pass(announce3);
   const overtaken = () => {
     runtime.out.stderr(`ENDED another events --publish took team ${followed.published?.paths.team ?? ""} over; read what it publishes`);
     return EXIT.ok;
   };
   try {
     looks.beginPass();
-    const first = await looks.look();
-    if (!await published(first, () => void 0)) {
+    const first = await look();
+    if (!await published(() => void 0)) {
       return overtaken();
     }
     const told7 = new Told(first.revisions.map(({ document, revision }) => ({ document, revision: publisher?.revisionOf(document) ?? revision })));
-    let last = first;
     runtime.out.stdout(JSON.stringify(helloFrame(told7.revisions())));
     const tell2 = (now) => {
       const frame = changedFrame(told7.take(now));
@@ -170686,15 +170920,15 @@ async function events(args, runtime) {
       }
       looks.beginPass();
       if (looks.due()) {
-        last = await looks.look();
-        const superseding = last.current === first.current ? void 0 : newerVersion(last.current, KIT_VERSION);
+        const found2 = await look();
+        const superseding = found2.current === first.current ? void 0 : newerVersion(found2.current, KIT_VERSION);
         if (superseding !== void 0) {
           runtime.out.stderr(`ENDED teamrig ${superseding} is installed, and this follower ran ${KIT_VERSION}; start it again`);
           return EXIT.ok;
         }
-        tell2(last.revisions.filter((entry) => !awaitsBuild(entry, followed.published, publisher)));
+        tell2(found2.revisions.filter((entry) => publisher?.owes(entry) !== true));
       }
-      if (!await published(last, (written3) => tell2([written3]))) {
+      if (!await published((written3) => tell2([written3]))) {
         return overtaken();
       }
     }
@@ -170715,9 +170949,6 @@ async function events(args, runtime) {
     await publisher?.close();
   }
 }
-function awaitsBuild({ document, revision }, published, publisher) {
-  return published?.documents.has(document) === true && revision !== null && publisher?.revisionOf(document) !== revision;
-}
 async function followedOf(request2, publish, runtime) {
   if (!publish) {
     const read7 = await sourcesOf2(request2, runtime);
@@ -170725,14 +170956,11 @@ async function followedOf(request2, publish, runtime) {
   }
   const published = await publishedSourcesOf(request2, runtime);
   const sources = new Map(published.documents);
-  let inboxMoved;
-  if (request2.session !== void 0) {
-    const inbox = await sourcesOf2({ ...request2, documents: ["inbox"] }, runtime);
-    inbox.sources.forEach((source, name) => sources.set(name, source));
-    inboxMoved = inbox.scopeMoved;
+  const inbox = published.asker === null ? void 0 : published.inboxes.get(published.asker);
+  if (inbox !== void 0) {
+    sources.set("inbox", inbox);
   }
-  const scopeMoved = async (files2, onlyFolders) => await published.scopeMoved(files2, onlyFolders) || (inboxMoved === void 0 ? false : await inboxMoved(files2, onlyFolders));
-  return { sources, inboxes: published.inboxes, published, scopeMoved };
+  return { sources, inboxes: published.inboxes, published, scopeMoved: published.scopeMoved };
 }
 function sameFolders(one, other) {
   return one.length === other.length && one.every((folder, index) => folder === other[index]);
@@ -170779,12 +171007,12 @@ async function revisionsOf(sources) {
   }
   return revisions;
 }
-async function inboxRevisionsOf(inboxes) {
-  const revisions = [];
+async function inboxLooksOf(inboxes) {
+  const looks = [];
   for (const [session, source] of inboxes) {
-    revisions.push({ session, revision: await revisionOrNull(source) });
+    looks.push({ session, revision: await revisionOrNull(source), open: await source.tabOpen() });
   }
-  return revisions;
+  return looks;
 }
 async function revisionOrNull(source) {
   try {
@@ -170930,7 +171158,7 @@ var init_events5 = __esm({
           }
           return {
             revisions: await revisionsOf(this.target.sources),
-            inbox: await inboxRevisionsOf(this.target.inboxes),
+            inbox: await inboxLooksOf(this.target.inboxes),
             current
           };
         });
@@ -171265,7 +171493,7 @@ function hookEnvAllows(list5) {
   const fold = list5.foldCase ? (name) => name.toUpperCase() : (name) => name;
   const allowed2 = new Set(list5.names.map(fold));
   const prefix = fold(list5.prefix);
-  return (name) => allowed2.has(fold(name)) || fold(name).startsWith(prefix) && name.length > prefix.length;
+  return (name) => allowed2.has(fold(name)) || fold(name).startsWith(prefix) && name.length > prefix.length && !SECRET_NAME.test(name);
 }
 function parseHookEnvList(value) {
   if (!isRecord(value)) {
@@ -171277,12 +171505,13 @@ function parseHookEnvList(value) {
   }
   return { names: names2, prefix, foldCase };
 }
-var TEAMRIG_VARIABLE_PREFIX2, SYSTEM_VARIABLES2;
+var TEAMRIG_VARIABLE_PREFIX2, SECRET_NAME, SYSTEM_VARIABLES2;
 var init_hook_env = __esm({
   "plugins/teamrig/dist/serve/hook-env.js"() {
     "use strict";
     init_guards();
     TEAMRIG_VARIABLE_PREFIX2 = "TEAMRIG_";
+    SECRET_NAME = /_(?:TOKEN|KEY|SECRET|PASSWORD)$/i;
     SYSTEM_VARIABLES2 = [
       "PATH",
       "CDPATH",
@@ -171377,6 +171606,9 @@ function hookRoute(parts2) {
       return textAnswer(400, "no hook call\n");
     }
     const outcome2 = await parts2.run(call);
+    if (outcome2.kind === "handed-back") {
+      return textAnswer(409, "the hook runs in its own process\n");
+    }
     if (outcome2.kind === "timed-out") {
       return textAnswer(504, "the hook ran past its time\n");
     }
@@ -173255,8 +173487,9 @@ var init_run3 = __esm({
       unless given), sessions (every
       session of your tree of teams: its place, hire, state and unread count; a hire's and a
       retirement's words only for your own team and the teams above it), meetings (the team's
-      scheduled and started meetings by time, as meeting list --json prints them), config (the team,
-      its zone, its priorities and every key of the team config as config get --json reads it, a key
+      scheduled and started meetings by time, as meeting list --json prints them, and with
+      --finished-within the ended and dropped ones of those days too), config (the team, its zone,
+      its priorities and every key of the team config as config get --json reads it, a key
       naming where a secret is kept without its value; with no team here config alone is answered,
       with the teams of this machine to join).
       --conversation: the host's id of the conversation the program runs in; sessions then names the
@@ -173269,7 +173502,8 @@ var init_run3 = __esm({
       last task served while more remain, null on the last page. --after: the next a page gave, the
       task the next page starts after; every page carries the same revision while nothing changed.
       --finished-within: serve tasks with only the done and dropped tasks of the last that many whole
-      days, counted from the start of today's UTC day; finishedSince names that moment.
+      days, and meetings with the ended and dropped ones of those days too, counted from the start of
+      today's UTC day; finishedSince names that moment.
       --interface: the version you speak, refused when this teamrig does not serve it. It writes nothing
   events --json [--documents <document>[,...]] [--session <id|name>] [--conversation <id>] [--team <id>]
       [--owner <id|name>] [--since <hours>] [--task <id>] [--range <days>] [--finished-within <days>]
@@ -173282,12 +173516,13 @@ var init_run3 = __esm({
       only with --task); the other flags are read's, and so are its refusals, on stderr before the
       first frame. It ends with exit 0 once the
       program that started it is gone or reads its stdout no more. It writes nothing, but with
-      --publish: it then also writes tasks, sessions, config, plan and steps, team-wide, to the
-      team's state/documents folder with an index.json of their revisions and every session's inbox
-      revision, rewritten at least every 30 s; tasks with the last 8 days' finished ones unless
-      --finished-within says otherwise. It holds state/publisher.lock while it runs: a second one
-      ends with an ENDED line and exit 0. --publish refuses --documents, --team, --owner,
-      --conversation, --task and --range
+      --publish: it then also writes tasks, sessions, config, plan, steps, meetings and replies,
+      team-wide, to the team's state/documents folder, the inbox of each session with an open tab to
+      inbox/<session>.json there, marking none read, and an index.json of their revisions and every
+      session's inbox revision, rewritten at least every 30 s; tasks with the last 8 days' finished ones
+      and meetings with those days' ended and dropped ones, unless --finished-within says otherwise.
+      It holds state/publisher.lock while it runs: a second one ends with an ENDED line and exit 0.
+      --publish refuses --documents, --team, --owner, --conversation, --task and --range
   serve [--port <port>] [--open]   the local service the teamrig app reads: read's and events' answers
       over HTTP on 127.0.0.1 only, for every team under the kit home, built once per revision. One per
       machine: a start that finds a recorded service proving it holds its token prints its address and
@@ -174094,6 +174329,7 @@ function ownProcessContext() {
     cwd: process.cwd(),
     callerPid: process.pid,
     parentPid: process.ppid,
+    mayActOnce: () => true,
     ...cmdShimLine === void 0 ? {} : { cmdShimLine }
   };
 }
@@ -174219,6 +174455,7 @@ async function nodeRuntimeOf(entry, context) {
     ownerProof: deferred.ownerProof,
     cmdShimLine,
     guardLimit: entry.guardLimit,
+    mayActOnce: context.mayActOnce,
     readStdin: entry.readStdin,
     readLine: nodeLineReader(process.stdin),
     newId: randomUUID5
@@ -174322,6 +174559,7 @@ function messageOf3(cause) {
 async function answer9(main, run3, platform) {
   let stdout = "";
   let stderr = "";
+  let handedBack = false;
   const entry = {
     out: {
       stdout: (line) => {
@@ -174336,13 +174574,24 @@ async function answer9(main, run3, platform) {
     script: run3.script,
     readStdin: () => Promise.resolve(run3.stdin)
   };
-  const context = { env: callerEnv(run3.env, platform), cwd: run3.cwd, callerPid: run3.callerPid, parentPid: run3.parentPid };
+  const context = {
+    env: callerEnv(run3.env, platform),
+    cwd: run3.cwd,
+    callerPid: run3.callerPid,
+    parentPid: run3.parentPid,
+    mayActOnce: () => {
+      handedBack = true;
+      return false;
+    }
+  };
+  let message2;
   try {
     const exitCode = await main(run3.argv, entry, context);
-    return { kind: "answered", stdout, stderr, exitCode };
+    message2 = { kind: "answered", stdout, stderr, exitCode };
   } catch (cause) {
-    return { kind: "crashed", message: messageOf3(cause) };
+    message2 = { kind: "crashed", message: messageOf3(cause) };
   }
+  return handedBack ? { kind: "handed-back" } : message2;
 }
 async function serveHookRuns(port, load2, platform) {
   const post = (message2) => port.postMessage(message2);

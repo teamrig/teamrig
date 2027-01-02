@@ -17,7 +17,8 @@ import { FakeFolderSignals } from '../../testing/fake-folder-signals.ts';
 import { FakeStarterWatch } from '../../testing/fake-starter-watch.ts';
 import { FaultyFiles, systemError } from '../../testing/faulty-files.ts';
 import { normalisePath } from '../../testing/memory-files.ts';
-import { rowsOf, served } from '../../testing/read-answers.ts';
+import { publishedReadOf, rowsOf, served } from '../../testing/read-answers.ts';
+import { TabNeedStore } from '../../tabs/need.ts';
 import { teamInboxOf } from '../../testing/team-tree.ts';
 import { WatchedFiles } from '../../testing/watched-files.ts';
 import type { Sleep } from '../../core/lock.ts';
@@ -25,7 +26,7 @@ import { runCli } from '../run.ts';
 import { EXIT } from '../runtime.ts';
 import { EVENTS_FALLBACK_MS, EVENTS_PASS_MS, RELOAD_RETRY_PROBLEM } from './events.ts';
 import { BUILD_REST_FACTOR, PLAN_GAP_MS, PUBLISH_GAP_MS, PUBLISH_HEARTBEAT_MS, PUBLISHED_INDEX } from './events-publish.ts';
-import { PUBLISHED_DOCUMENTS, PUBLISHED_FINISHED_WITHIN_DAYS } from './read.ts';
+import { PUBLISHED_DOCUMENTS } from './read.ts';
 
 const EVENTS = ['events', '--json', '--session', 'alpha'] as const;
 const ALPHA_INBOX = teamInboxOf('app', 'alpha');
@@ -468,10 +469,9 @@ describe('teamrig events', () => {
       return parsed;
     }
 
-    /** What `read` answers of a published document now, `tasks` over the days the publisher serves. */
+    /** What `read` answers of a published document now, over the days the publisher serves. */
     async function readOf(kit: CliHarness, document: string): Promise<JsonRecord> {
-      const days = document === 'tasks' ? ['--finished-within', String(PUBLISHED_FINISHED_WITHIN_DAYS)] : [];
-      return served(await kit.run(['read', document, '--json', ...days]));
+      return served(await kit.run(publishedReadOf(document)));
     }
 
     function timedWaits(kit: CliHarness, starters: FakeStarterWatch, steps: readonly Step[]): { readonly sleep: Sleep; readonly asked: number[] } {
@@ -506,7 +506,7 @@ describe('teamrig events', () => {
       }
       const inbox = [];
       for (const session of SESSIONS) {
-        inbox.push({ session, revision: served(await kit.run(['read', 'inbox', '--json', '--session', session]))['revision'] });
+        inbox.push({ session, revision: served(await kit.run(['read', 'inbox', '--json', '--session', session]))['revision'], at: null });
       }
       assert.deepEqual(index, {
         interface: INTERFACE_VERSION,
@@ -515,6 +515,36 @@ describe('teamrig events', () => {
         documents: revisions,
         inbox,
       });
+    });
+
+    it('publishes a meeting dropped and a reply owed at its next pass (T7898)', async () => {
+      const kit = new CliHarness();
+      const lead = async (...argv: readonly string[]): Promise<void> => {
+        const result = await kit.run([...argv, '--session', 'lead']);
+        assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      };
+      await lead('meeting', 'schedule', '--meets', 'alpha', '--at', '2030-01-08 14:00', '--about', 'the release plan');
+      const starters = new FakeStarterWatch();
+      const statuses: unknown[][] = [];
+      const owed: number[] = [];
+      const record = async (): Promise<void> => {
+        statuses.push(rowsOf(await jsonAt(kit, join(PUBLISHED, 'meetings.json')), 'meetings').map((meeting) => meeting['status']));
+        owed.push(rowsOf(await jsonAt(kit, join(PUBLISHED, 'replies.json')), 'replies').length);
+      };
+      const { sleep } = waits(starters, [
+        async () => {
+          await record();
+          await lead('meeting', 'drop', 'M1', '--note', 'settled by mail');
+          const clock = { tracker: 'github', repo: 'acme/web', ref: 'gh:acme/web#4', kind: 'bug', owner: 'alpha', title: 'It stops', author: 'stranger', assignedTo: '', since: kit.clock.now() };
+          await kit.files.write(join(TEAM_HOME, 'state', 'replies.json'), JSON.stringify({ v: 2, clocks: [clock] }));
+          kit.clock.advance(PUBLISH_GAP_MS);
+        },
+        record,
+      ]);
+      const [, ...changed] = framesOf(await kit.run(PUBLISH, { starters, sleep }));
+      assert.deepEqual([statuses, owed], [[['scheduled'], ['dropped']], [0, 1]]);
+      // The drop posts to alpha's inbox, whose unread count sessions serves.
+      assert.deepEqual(changed.map((frame) => namedIn(frame)), [['sessions'], ['meetings'], ['replies']]);
     });
 
     it('removes its index and its lock once its starter ends', async () => {
@@ -629,8 +659,9 @@ describe('teamrig events', () => {
       assert.equal(after?.['at'], new Date(kit.clock.now()).toISOString());
       assert.deepEqual(entries[1], { document: 'plan', revision: before?.['revision'], at: after?.['at'] }, 'the index marks the build');
       assert.notEqual(entries[1]?.['at'], entries[0]?.['at']);
-      const rebuilt = files.written().filter((path) => path.endsWith('.json') && !path.endsWith(PUBLISHED_INDEX));
-      assert.equal(rebuilt.length, PUBLISHED_DOCUMENTS.length + 1, `only plan is built again: ${rebuilt.join(', ')}`);
+      const written = files.written().filter((path) => path.endsWith('.json') && !path.endsWith(PUBLISHED_INDEX));
+      const rebuilt = written.slice(PUBLISHED_DOCUMENTS.length).map((path) => basename(path, '.json'));
+      assert.deepEqual(rebuilt, ['tasks', 'meetings', 'plan'], 'plan by its validUntil, and tasks and meetings, whose window moved with the UTC day');
     });
 
     it('builds nothing while nothing changes, and writes its index again at each heartbeat', async () => {
@@ -719,7 +750,7 @@ describe('teamrig events', () => {
         const kit = new CliHarness();
         const { acts } = await actsOf(kit, [moveAll(kit, PLAN_GAP_MS)]);
         const frames = changedOf(acts);
-        assert.deepEqual(frames.map(({ body }) => namedIn(body)), [['tasks'], ['sessions'], ['config'], ['steps'], ['plan']]);
+        assert.deepEqual(frames.map(({ body }) => namedIn(body)), [['tasks'], ['sessions'], ['config'], ['steps'], ['meetings'], ['replies'], ['plan']]);
         for (const frame of frames) {
           const [document] = namedIn(frame.body);
           const revision = revisionIn(frame.body, String(document));
@@ -796,6 +827,262 @@ describe('teamrig events', () => {
       });
     });
 
+    describe('the inbox of each session with an open tab (T7898)', () => {
+      const INBOXES = join(PUBLISHED, 'inbox');
+      const ALPHA_FILE = join(INBOXES, 'alpha.json');
+
+      function tabsOf(kit: CliHarness): TabNeedStore {
+        return new TabNeedStore(kit.files, { tabs: join(TEAM_HOME, 'state', 'tabs'), tabAsks: join(TEAM_HOME, 'state', 'tab-asks.stamp') });
+      }
+
+      async function openTab(kit: CliHarness, session: string, pid: number | null = null): Promise<void> {
+        await tabsOf(kit).record({ session, state: 'working', kind: null, text: null, task: null, pid, since: new Date(kit.clock.now()).toISOString() });
+      }
+
+      async function inboxOf(kit: CliHarness, session: string): Promise<JsonRecord> {
+        return served(await kit.run(['read', 'inbox', '--json', '--session', session]));
+      }
+
+      async function rowOf(kit: CliHarness, session: string): Promise<JsonRecord | undefined> {
+        return rowsOf(await jsonAt(kit, INDEX), 'inbox').find((row) => row['session'] === session);
+      }
+
+      async function publishedNames(kit: CliHarness): Promise<string[]> {
+        return kit.files.list(INBOXES);
+      }
+
+      /** A publisher's run over `steps` whose clock moves with its waits, and the inbox files it wrote, by name and in order. */
+      async function inboxesWritten(kit: CliHarness, steps: readonly Step[], { argv = PUBLISH, files = kit.files }: { readonly argv?: readonly string[]; readonly files?: Files } = {}) {
+        const starters = new FakeStarterWatch();
+        const written: string[] = [];
+        const told = new ToldFiles(files, (path) => {
+          if (normalisePath(dirname(path)) === normalisePath(INBOXES)) {
+            written.push(basename(path, '.json'));
+          }
+        });
+        const { sleep } = timedWaits(kit, starters, steps);
+        const frames = framesOf(await kit.run(argv, { starters, sleep, files: told }));
+        return { written, frames };
+      }
+
+      it('writes it as read answers it, and names its revision and its time in the index', async () => {
+        const kit = new CliHarness();
+        await openTab(kit, 'alpha');
+        await post(kit, 'First');
+        const { written } = await inboxesWritten(kit, [
+          async () => {
+            assert.deepEqual(await jsonAt(kit, ALPHA_FILE), await inboxOf(kit, 'alpha'));
+            const revision = (await inboxOf(kit, 'alpha'))['revision'];
+            assert.deepEqual(await rowOf(kit, 'alpha'), { session: 'alpha', revision, at: new Date(kit.clock.now() - EVENTS_PASS_MS).toISOString() });
+          },
+        ]);
+        assert.deepEqual(written, ['alpha'], 'a session with no tab gets no file');
+      });
+
+      it('writes it again for a new line, and leaves the marks and every line as unread as before', async () => {
+        const kit = new CliHarness();
+        await openTab(kit, 'alpha');
+        await post(kit, 'First');
+        const marks = join(TEAM_HOME, 'state', 'inbox-marks.jsonl');
+        const before = await kit.files.read(marks);
+        const { written } = await inboxesWritten(kit, [
+          () => post(kit, 'Second'),
+          async () => {
+            const file = await jsonAt(kit, ALPHA_FILE);
+            assert.deepEqual(file, await inboxOf(kit, 'alpha'));
+            assert.equal(rowsOf(file, 'lines').length, 2);
+          },
+        ]);
+        assert.deepEqual(written, ['alpha', 'alpha']);
+        assert.equal(await kit.files.read(marks), before);
+      });
+
+      it('builds only the inbox of the session that read its own', async () => {
+        const kit = new CliHarness();
+        await openTab(kit, 'alpha');
+        await openTab(kit, 'bravo');
+        await post(kit, 'First');
+        const { written } = await inboxesWritten(kit, [
+          async () => {
+            assert.equal((await kit.run(['inbox', 'read', '--session', 'alpha'])).code, EXIT.ok);
+          },
+          async () => assert.deepEqual(await jsonAt(kit, ALPHA_FILE), await inboxOf(kit, 'alpha')),
+        ]);
+        assert.deepEqual(written, ['alpha', 'bravo', 'alpha']);
+      });
+
+      for (const [how, close] of [
+        ['its tab file goes', async (kit: CliHarness) => void (await tabsOf(kit).remove('alpha'))],
+        ['its process ends, the tab file left behind', async (kit: CliHarness) => void kit.sessionProcesses.exit(OTHER_PID)],
+      ] as const) {
+        it(`removes the file and builds no more once ${how}, the index naming the revision with no time`, async () => {
+          const kit = new CliHarness();
+          withOther(kit);
+          await openTab(kit, 'alpha', OTHER_PID);
+          const { written } = await inboxesWritten(kit, [
+            async () => {
+              assert.deepEqual(await publishedNames(kit), ['alpha.json']);
+              await close(kit);
+              await post(kit, 'After the tab');
+            },
+            async () => {
+              assert.deepEqual(await publishedNames(kit), []);
+              assert.deepEqual(await rowOf(kit, 'alpha'), { session: 'alpha', revision: (await inboxOf(kit, 'alpha'))['revision'], at: null });
+            },
+          ]);
+          assert.deepEqual(written, ['alpha']);
+        });
+      }
+
+      it('removes the file of a session that left the roster', async () => {
+        const kit = new CliHarness(TEAM);
+        await openTab(kit, 'bravo');
+        await inboxesWritten(kit, [
+          async () => {
+            assert.deepEqual(await publishedNames(kit), ['bravo.json']);
+            await kit.files.write(CONFIG_PATH, `${JSON.stringify({ ...TEAM, sessions: ['lead', 'alpha'] })}\n`);
+          },
+          () => undefined,
+          async () => {
+            assert.deepEqual(await publishedNames(kit), []);
+            assert.equal(await rowOf(kit, 'bravo'), undefined);
+          },
+        ]);
+      });
+
+      it('publishes the rest when one inbox cannot be written, and tries that one again at the heartbeat', async () => {
+        const kit = new CliHarness();
+        await openTab(kit, 'alpha');
+        await openTab(kit, 'bravo');
+        const files = new FaultyFiles(kit.files).fail('write', ALPHA_FILE, systemError('EACCES'));
+        const { frames } = await inboxesWritten(
+          kit,
+          [
+            async () => {
+              assert.deepEqual(await publishedNames(kit), ['bravo.json']);
+              assert.deepEqual(await rowOf(kit, 'alpha'), { session: 'alpha', revision: (await inboxOf(kit, 'alpha'))['revision'], at: null });
+              assert.ok((await kit.files.read(join(PUBLISHED, 'plan.json'))) !== undefined);
+              files.mend('write', ALPHA_FILE);
+            },
+            async () => {
+              assert.deepEqual(await publishedNames(kit), ['bravo.json'], 'the same revision is not tried every pass');
+              kit.clock.advance(PUBLISH_HEARTBEAT_MS);
+            },
+            async () => assert.deepEqual(await jsonAt(kit, ALPHA_FILE), await inboxOf(kit, 'alpha')),
+          ],
+          { files },
+        );
+        assert.equal(frames.length, 1, 'no frame names an inbox to a run that follows none');
+      });
+
+      it("tells of the asking session's inbox once its file and the index hold the revision", async () => {
+        const kit = new CliHarness();
+        await openTab(kit, 'alpha');
+        const heard: string[] = [];
+        const starters = new FakeStarterWatch();
+        const files = new ToldFiles(kit.files, (path) => void heard.push(basename(path)));
+        const { sleep } = timedWaits(kit, starters, [
+          () => {
+            heard.length = 0;
+            return post(kit, 'hello');
+          },
+        ]);
+        const frames: JsonRecord[] = [];
+        const stdout = (line: string): void => {
+          const frame: unknown = JSON.parse(line);
+          assert.ok(isRecord(frame));
+          frames.push(frame);
+          heard.push(`frame ${namedIn(frame).join(',')}`);
+        };
+        assert.equal(await runCli([...PUBLISH, '--session', 'alpha'], kit.runtime({ starters, sleep, files }, { stdout, stderr: () => undefined })), EXIT.ok);
+        const at = heard.indexOf('frame inbox');
+        assert.ok(at > 0 && heard.slice(0, at).includes('alpha.json') && heard[at - 1] === PUBLISHED_INDEX, heard.join(' '));
+        assert.equal(revisionIn(frames.at(-1), 'inbox') ?? revisionIn(frames.at(-2), 'inbox'), (await inboxOf(kit, 'alpha'))['revision']);
+      });
+
+      it("tells of the asking session's inbox when its file cannot be written, so its reader reads it itself", async () => {
+        const kit = new CliHarness();
+        await openTab(kit, 'alpha');
+        const files = new FaultyFiles(kit.files).fail('write', ALPHA_FILE, systemError('EACCES'));
+        const { frames } = await inboxesWritten(kit, [() => post(kit, 'hello')], { argv: [...PUBLISH, '--session', 'alpha'], files });
+        assert.equal(frames.slice(1).filter((frame) => namedIn(frame).includes('inbox')).length, 1);
+      });
+
+      it("follows the asking session's inbox when --session gives its name", async () => {
+        const kit = new CliHarness();
+        await openTab(kit, 'alpha');
+        const { written, frames } = await inboxesWritten(kit, [() => post(kit, 'hello')], { argv: [...PUBLISH, '--session', 'app-alpha'] });
+        assert.deepEqual(written, ['alpha', 'alpha']);
+        const told = frames.slice(1).filter((frame) => namedIn(frame).includes('inbox'));
+        assert.deepEqual(told.map((frame) => revisionIn(frame, 'inbox')), [(await inboxOf(kit, 'alpha'))['revision']]);
+      });
+
+      it('gives up an inbox that cannot be marked while the settings cannot be read, marks the rest, and builds it once they can', async () => {
+        const kit = new CliHarness(TEAM);
+        await openTab(kit, 'alpha');
+        await openTab(kit, 'bravo');
+        const files = new FaultyFiles(kit.files);
+        const starters = new FakeStarterWatch();
+        const signals = new FakeFolderSignals();
+        let checked = 0;
+        const { sleep } = waits(starters, [
+          () => undefined,
+          // The clock stands still, so the look sees the line and the gap holds its build back.
+          async () => {
+            await post(kit, 'hello');
+            signals.change(dirname(ALPHA_INBOX));
+          },
+          async () => {
+            await kit.files.write(CONFIG_PATH, '{"configVersion":');
+            files.fail('write', ALPHA_FILE, systemError('EACCES'));
+            kit.clock.advance(PUBLISH_GAP_MS);
+          },
+          async () => {
+            assert.deepEqual(await publishedNames(kit), ['bravo.json']);
+            assert.equal((await rowOf(kit, 'alpha'))?.['at'], null);
+            for (const file of [join(INBOXES, 'bravo.json'), join(PUBLISHED, 'plan.json')]) {
+              assert.deepEqual((await jsonAt(kit, file))['problems'], [RELOAD_RETRY_PROBLEM], file);
+            }
+            checked += 1;
+            files.mend('write', ALPHA_FILE);
+            await kit.files.write(CONFIG_PATH, `${JSON.stringify(TEAM)}\n`);
+            signals.change(dirname(CONFIG_PATH));
+            kit.clock.advance(PUBLISH_GAP_MS);
+          },
+          async () => {
+            assert.deepEqual(await jsonAt(kit, ALPHA_FILE), await inboxOf(kit, 'alpha'));
+            checked += 1;
+          },
+        ]);
+        framesOf(await kit.run(PUBLISH, { starters, sleep, files, folderSignals: signals }));
+        assert.equal(checked, 2);
+      });
+
+      it('removes the files an earlier publisher left at its first pass, and its own once it ends', async () => {
+        const kit = new CliHarness();
+        await openTab(kit, 'alpha');
+        await kit.files.write(join(INBOXES, 'bravo.json'), '{}');
+        await inboxesWritten(kit, [async () => assert.deepEqual(await publishedNames(kit), ['alpha.json'])]);
+        assert.deepEqual(await publishedNames(kit), []);
+      });
+
+      it('leaves the files to the publisher that took its lock and its index over', async () => {
+        const kit = new CliHarness();
+        withOther(kit);
+        await openTab(kit, 'alpha');
+        const starters = new FakeStarterWatch();
+        const { sleep } = waits(starters, [
+          async () => {
+            await kit.files.write(LOCK, lockText(OTHER_PID, kit.clock.now(), 'other'));
+            await kit.files.write(INDEX, JSON.stringify({ publisher: { pid: OTHER_PID } }));
+            await tabsOf(kit).remove('alpha');
+          },
+        ]);
+        assert.match((await kit.run(PUBLISH, { starters, sleep })).stderr.join('\n'), /^ENDED another events --publish took team app over/u);
+        assert.deepEqual(await publishedNames(kit), ['alpha.json']);
+      });
+    });
+
     for (const [flag, value] of [
       ['documents', 'tasks'],
       ['team', 'app'],
@@ -847,8 +1134,7 @@ describe('teamrig events', () => {
         assert.ok(afterSteps !== undefined);
         assert.deepEqual(rowsOf(afterSteps, 'steps'), [], 'migrated config-format step must clear from published steps.json');
         for (const document of PUBLISHED_DOCUMENTS) {
-          const days = document === 'tasks' ? ['--finished-within', String(PUBLISHED_FINISHED_WITHIN_DAYS)] : [];
-          const fresh = served(await kit.run(['read', document, '--json', ...days], { configFormat: NEXT_FORMAT }));
+          const fresh = served(await kit.run(publishedReadOf(document), { configFormat: NEXT_FORMAT }));
           assert.deepEqual(afterDocs.get(document), fresh, document);
         }
       });

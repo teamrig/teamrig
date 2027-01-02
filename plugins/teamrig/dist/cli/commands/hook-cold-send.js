@@ -30,7 +30,7 @@ export async function coldSendHold(runtime, kit, config, roster, message, hostSe
         return undefined;
     }
     const now = runtime.clock.now();
-    const verdict = await decideColdSend(new JsonlColdSendLog(runtime.files, kit.paths.coldSends), {
+    const facts = {
         hostSession,
         to: receiver.id,
         name: roster.nameOf(receiver.id) ?? receiver.id,
@@ -39,6 +39,7 @@ export async function coldSendHold(runtime, kit, config, roster, message, hostSe
         now: new Date(now),
         command: KIT_NAME,
         wakeNow: config.wake.enabled,
-    });
+    };
+    const verdict = await decideColdSend(new JsonlColdSendLog(runtime.files, kit.paths.coldSends), facts, runtime.mayActOnce);
     return verdict.kind === 'hold' ? refusal(verdict.reason) : undefined;
 }

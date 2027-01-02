@@ -75,6 +75,32 @@ describe('serveHookRuns', () => {
     ]);
   });
 
+  const endings: readonly { readonly name: string; readonly end: () => Promise<number> }[] = [
+    { name: 'an answer', end: () => Promise.resolve(0) },
+    { name: 'a refusal', end: () => Promise.resolve(2) },
+    { name: 'a throw', end: () => Promise.reject(new Error('it broke')) },
+  ];
+  for (const { name, end } of endings) {
+    it(`hands a run back over ${name} once it asked to act, its output dropped, and answers the next run as usual`, async () => {
+      const asked: boolean[] = [];
+      const main: HookMain = (_argv, entry, context) => {
+        entry.out.stdout(context.cwd);
+        entry.out.stderr('a note');
+        if (context.cwd === '/work/two') {
+          return Promise.resolve(0);
+        }
+        asked.push(context.mayActOnce());
+        return end();
+      };
+      assert.deepEqual(await served(main, [RUN, { ...RUN, cwd: '/work/two' }], 3), [
+        { kind: 'loaded' },
+        { kind: 'handed-back' },
+        { kind: 'answered', stdout: '/work/two\n', stderr: 'a note\n', exitCode: 0 },
+      ]);
+      assert.deepEqual(asked, [false]);
+    });
+  }
+
   it('says load-failed when the CLI does not load', async () => {
     assert.deepEqual(await served(new Error('no module'), [], 1), [{ kind: 'load-failed', message: 'no module' }]);
   });
@@ -84,6 +110,7 @@ describe('hook thread messages', () => {
   it('reads each message kind and refuses a malformed one', () => {
     assert.equal(isHookThreadMessage({ kind: 'answered', stdout: '', stderr: '', exitCode: 0 }), true);
     assert.equal(isHookThreadMessage({ kind: 'answered', stdout: '', stderr: '' }), false);
+    assert.equal(isHookThreadMessage({ kind: 'handed-back' }), true);
     assert.equal(isHookThreadMessage({ kind: 'crashed' }), false);
     assert.equal(isHookThreadMessage({ kind: 'other' }), false);
     assert.equal(isHookThreadMessage(null), false);

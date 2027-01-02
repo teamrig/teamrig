@@ -156,7 +156,7 @@ function hookEnvAllows(list) {
   const fold = list.foldCase ? (name) => name.toUpperCase() : (name) => name;
   const allowed = new Set(list.names.map(fold));
   const prefix = fold(list.prefix);
-  return (name) => allowed.has(fold(name)) || fold(name).startsWith(prefix) && name.length > prefix.length;
+  return (name) => allowed.has(fold(name)) || fold(name).startsWith(prefix) && name.length > prefix.length && !SECRET_NAME.test(name);
 }
 function parseHookEnvList(value) {
   if (!isRecord(value)) {
@@ -168,10 +168,12 @@ function parseHookEnvList(value) {
   }
   return { names, prefix, foldCase };
 }
+var SECRET_NAME;
 var init_hook_env = __esm({
   "plugins/teamrig/dist/serve/hook-env.js"() {
     "use strict";
     init_guards();
+    SECRET_NAME = /_(?:TOKEN|KEY|SECRET|PASSWORD)$/i;
   }
 });
 
@@ -279,21 +281,29 @@ async function askServe(call, paths, ports) {
   if (keyFile === void 0) {
     return fallback("no-key");
   }
+  const connection = ports.connect(record.port);
+  try {
+    return await askOn(connection, call, record.token, keyFile, ports);
+  } finally {
+    connection.close();
+  }
+}
+async function askOn(connection, call, token, keyFile, ports) {
   const { key } = keyFile;
   const deadline = ports.now() + HOOK_CLIENT_WAIT_MS;
   const left = () => Math.max(0, deadline - ports.now());
   const proofNonce = ports.mint();
-  const proof = await ports.send({ method: "GET", port: record.port, path: `${PROOF_PATH}?${PROOF_NONCE_KEY}=${proofNonce}`, headers: {}, timeoutMs: left() });
+  const proof = await connection.send({ method: "GET", path: `${PROOF_PATH}?${PROOF_NONCE_KEY}=${proofNonce}`, headers: {}, timeoutMs: left() });
   if (proof === void 0) {
     return fallback("unreachable");
   }
-  if (proof.status !== 200 || !isProof(record.token, proofNonce, new TextDecoder().decode(proof.body).trim())) {
+  if (proof.status !== 200 || !isProof(token, proofNonce, new TextDecoder().decode(proof.body).trim())) {
     return fallback("no-proof");
   }
   const nonce = ports.mint();
   const body = JSON.stringify({ ...call, env: sentEnvOf(call.env, hookEnvAllows(keyFile.env)) });
   const headers = { "content-type": "application/json", [HOOK_NONCE_HEADER]: nonce, [HOOK_MAC_HEADER]: hookRequestMac(key, nonce, body) };
-  const reply = await ports.send({ method: "POST", port: record.port, path: HOOK_PATH, headers, body, timeoutMs: left() });
+  const reply = await connection.send({ method: "POST", path: HOOK_PATH, headers, body, timeoutMs: left() });
   if (reply === void 0) {
     return fallback("unreachable");
   }
@@ -379,11 +389,11 @@ __export(hook_client_node_exports, {
   HOOK_ANSWER_LIMIT: () => HOOK_ANSWER_LIMIT,
   nodeAskServe: () => nodeAskServe,
   nodeHookClientPorts: () => nodeHookClientPorts,
-  nodeHookSend: () => nodeHookSend
+  nodeHookConnection: () => nodeHookConnection
 });
 import { randomBytes as randomBytes2 } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { request } from "node:http";
+import { Agent, request } from "node:http";
 function nodeAskServe(argv, stdin, context, ports = nodeHookClientPorts()) {
   if (!isServedHook(argv)) {
     return Promise.resolve({ kind: "fallback", reason: "not-served" });
@@ -391,7 +401,19 @@ function nodeAskServe(argv, stdin, context, ports = nodeHookClientPorts()) {
   const call = { argv, stdin, cwd: context.cwd, env: context.env, callerPid: context.callerPid, parentPid: context.parentPid };
   return askServe(call, servePathsOf(context.env, context.userHome), ports);
 }
-function nodeHookSend(sent, limit = HOOK_ANSWER_LIMIT) {
+function nodeHookConnection(port, limit = HOOK_ANSWER_LIMIT) {
+  const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+  let first;
+  const takes = (socket) => {
+    first ??= socket;
+    return socket === first;
+  };
+  return {
+    send: (sent) => sendOn({ agent, port, limit, takes }, sent),
+    close: () => agent.destroy()
+  };
+}
+function sendOn({ agent, port, limit, takes }, sent) {
   return new Promise((resolve) => {
     let settled = false;
     const finish = (reply) => {
@@ -401,11 +423,11 @@ function nodeHookSend(sent, limit = HOOK_ANSWER_LIMIT) {
         resolve(reply);
       }
     };
-    const headers = { ...sent.headers, connection: "close" };
+    const headers = { ...sent.headers };
     if (sent.body !== void 0) {
       headers["content-length"] = String(Buffer.byteLength(sent.body));
     }
-    const asked = request({ host: LOOPBACK, port: sent.port, path: sent.path, method: sent.method, headers, agent: false }, (response) => {
+    const asked = request({ host: LOOPBACK, port, path: sent.path, method: sent.method, headers, agent }, (response) => {
       const chunks = [];
       let size = 0;
       response.on("data", (chunk) => {
@@ -428,7 +450,14 @@ function nodeHookSend(sent, limit = HOOK_ANSWER_LIMIT) {
       finish(void 0);
     }, sent.timeoutMs);
     asked.on("error", () => finish(void 0));
-    asked.end(sent.body);
+    asked.once("socket", (socket) => {
+      if (takes(socket)) {
+        asked.end(sent.body);
+        return;
+      }
+      asked.destroy();
+      finish(void 0);
+    });
   });
 }
 function nodeHookClientPorts() {
@@ -440,7 +469,7 @@ function nodeHookClientPorts() {
         return void 0;
       }
     },
-    send: (sent) => nodeHookSend(sent),
+    connect: (port) => nodeHookConnection(port),
     mint: () => randomBytes2(32).toString("base64url"),
     now: () => performance.now()
   };

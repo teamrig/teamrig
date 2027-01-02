@@ -33,9 +33,10 @@ class TeamChangedError extends Error {
  * runs `read --unless` for what it wants of them. A refusal goes to stderr before the first frame, as `read`'s does.
  *
  * It looks only at the stamps `read` hashes a revision from: it folds no register, builds no document, and writes no
- * file, no mark and no lock. With `--publish` it also builds the team-wide documents and writes them for every tab
- * to read, under the publisher's lock (events-publish.ts, T5655); a second publisher of the team ends at once. Its
- * frame for a document it publishes follows that document's file and the index, one frame each (T7844). It ends with exit 0 once the process that started it is gone or its stdout's reader is;
+ * file, no mark and no lock. With `--publish` it also builds the team-wide documents, and the inbox of each session
+ * with an open tab (T7898), and writes them for every tab to read, under the publisher's lock (events-publish.ts,
+ * T5655); a second publisher of the team ends at once. Its frame for a document it publishes, the asking session's
+ * inbox among them, follows that document's file and the index, one frame each (T7844). It ends with exit 0 once the process that started it is gone or its stdout's reader is;
  * the reader's end is seen only at a frame's write, so with nothing changing it is the starter's end that stops it.
  * It also ends with exit 0, an `ENDED` line on stderr, once `<kit home>/current` moves to a version newer than its own
  * (T5813): a follower left on an old version after an update ran on for days. A version current already named at its
@@ -86,26 +87,24 @@ export async function events(args, runtime) {
     }
     const watching = await runtime.starters.watch();
     const ended = () => watching.stop.aborted || runtime.out.closed?.aborted === true;
-    const published = async (look, announce) => {
-        if (publisher === undefined) {
-            return true;
-        }
-        publisher.looked({ documents: look.revisions, inbox: look.inbox });
-        return publisher.pass(announce);
+    const look = async () => {
+        const found = await looks.look();
+        publisher?.looked({ documents: found.revisions, inbox: found.inbox });
+        return found;
     };
+    const published = async (announce) => publisher === undefined || publisher.pass(announce);
     const overtaken = () => {
         runtime.out.stderr(`ENDED another events --publish took team ${followed.published?.paths.team ?? ''} over; read what it publishes`);
         return EXIT.ok;
     };
     try {
         looks.beginPass();
-        const first = await looks.look();
+        const first = await look();
         // The first pass is told by hello, which names each published document at the revision its file holds.
-        if (!(await published(first, () => undefined))) {
+        if (!(await published(() => undefined))) {
             return overtaken();
         }
         const told = new Told(first.revisions.map(({ document, revision }) => ({ document, revision: publisher?.revisionOf(document) ?? revision })));
-        let last = first;
         runtime.out.stdout(JSON.stringify(helloFrame(told.revisions())));
         const tell = (now) => {
             const frame = changedFrame(told.take(now));
@@ -120,16 +119,17 @@ export async function events(args, runtime) {
             }
             looks.beginPass();
             if (looks.due()) {
-                last = await looks.look();
-                const superseding = last.current === first.current ? undefined : newerVersion(last.current, KIT_VERSION);
+                const found = await look();
+                const superseding = found.current === first.current ? undefined : newerVersion(found.current, KIT_VERSION);
                 if (superseding !== undefined) {
                     runtime.out.stderr(`ENDED teamrig ${superseding} is installed, and this follower ran ${KIT_VERSION}; start it again`);
                     return EXIT.ok;
                 }
-                tell(last.revisions.filter((entry) => !awaitsBuild(entry, followed.published, publisher)));
+                // What the publisher still has to write is told once its file holds it.
+                tell(found.revisions.filter((entry) => publisher?.owes(entry) !== true));
             }
             // A publisher passes every wait, a look or not: a build its gap held back is due with no new change.
-            if (!(await published(last, (written) => tell([written])))) {
+            if (!(await published((written) => tell([written])))) {
                 return overtaken();
             }
         }
@@ -169,13 +169,6 @@ class Told {
     }
 }
 /**
- * Whether a look's revision is told only once the publisher wrote it: a published document's, unless its file holds
- * that revision already. One whose files cannot be stamped (null) is never built, so the look tells of it.
- */
-function awaitsBuild({ document, revision }, published, publisher) {
-    return published?.documents.has(document) === true && revision !== null && publisher?.revisionOf(document) !== revision;
-}
-/**
  * The sources a run follows. A publisher's frames name the published documents, and the asking session's inbox when
  * `--session` names one, from the same sources it builds from, so one look serves both.
  */
@@ -186,14 +179,11 @@ async function followedOf(request, publish, runtime) {
     }
     const published = await publishedSourcesOf(request, runtime);
     const sources = new Map(published.documents);
-    let inboxMoved;
-    if (request.session !== undefined) {
-        const inbox = await sourcesOf({ ...request, documents: ['inbox'] }, runtime);
-        inbox.sources.forEach((source, name) => sources.set(name, source));
-        inboxMoved = inbox.scopeMoved;
+    const inbox = published.asker === null ? undefined : published.inboxes.get(published.asker);
+    if (inbox !== undefined) {
+        sources.set('inbox', inbox);
     }
-    const scopeMoved = async (files, onlyFolders) => (await published.scopeMoved(files, onlyFolders)) || (inboxMoved === undefined ? false : await inboxMoved(files, onlyFolders));
-    return { sources, inboxes: published.inboxes, published, scopeMoved };
+    return { sources, inboxes: published.inboxes, published, scopeMoved: published.scopeMoved };
 }
 /**
  * When the follower looks at its files again (T5758). A look stamps each file every document reads, which over a
@@ -299,7 +289,7 @@ export class Looks {
             }
             return {
                 revisions: await revisionsOf(this.target.sources),
-                inbox: await inboxRevisionsOf(this.target.inboxes),
+                inbox: await inboxLooksOf(this.target.inboxes),
                 current,
             };
         });
@@ -381,13 +371,13 @@ async function revisionsOf(sources) {
     }
     return revisions;
 }
-/** Each session's inbox revision, by the same rule: a stamp refused names the inbox with no revision. */
-async function inboxRevisionsOf(inboxes) {
-    const revisions = [];
+/** Each session's inbox: its revision by the same rule, a stamp refused giving none, and whether its tab is open. */
+async function inboxLooksOf(inboxes) {
+    const looks = [];
     for (const [session, source] of inboxes) {
-        revisions.push({ session, revision: await revisionOrNull(source) });
+        looks.push({ session, revision: await revisionOrNull(source), open: await source.tabOpen() });
     }
-    return revisions;
+    return looks;
 }
 async function revisionOrNull(source) {
     try {
