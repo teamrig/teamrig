@@ -23,7 +23,7 @@ function mib(bytes: number): string {
 /**
  * What shrinks the file, as `teamrig compact` does it (cli/commands/compact.ts): it archives the register's tail
  * whole, rewrites the snapshot one line per kept task with the tasks done longest ago retired, and moves each aged
- * log's records past its keep window to the archive (cli/aged-logs.ts). No command trims any other file of the two
+ * log's records its rule picks past its keep window to the archive (cli/aged-logs.ts). No command trims any other file of the two
  * folders, so the warning says so rather than send the lead to a compact that leaves the file as it is.
  */
 function remedyOf(path: string, paths: LogSizePaths): string {
@@ -36,7 +36,7 @@ function remedyOf(path: string, paths: LogSizePaths): string {
     return 'teamrig compact archives it whole and folds it into the snapshot';
   }
   if (aged !== undefined) {
-    return `teamrig compact moves its records older than ${aged.policy.keepDays} days to the archive`;
+    return `teamrig compact moves ${aged.rule.moves(aged.policy.keepDays)} to the archive`;
   }
   return 'no teamrig command trims it yet, so archive or trim it by hand';
 }
