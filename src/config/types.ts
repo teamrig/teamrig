@@ -30,6 +30,12 @@ export interface RolesConfig {
    * A session id of the team, or `<team>/<id>`, the reviewer of a team above it (T1143).
    */
   readonly securityReviewer?: string;
+  /**
+   * Owns what the team's product and its tools cost to run (CPU, memory, disk, network, tokens, waiting time), when the
+   * team has that role (T8466). A session id of the team, or `<team>/<id>`, the performance owner of a team above it
+   * (T1143).
+   */
+  readonly performanceOwner?: string;
 }
 
 /** One priority level; tasks print it as `p<id>`, and p1 is the most urgent. */

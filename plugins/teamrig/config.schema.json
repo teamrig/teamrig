@@ -114,6 +114,10 @@
         "securityReviewer": {
           "description": "Reviews the privileged commands sessions ask to run (exec) and the hand steps they give the human (core rule 11), when the team has that role; the owner always may too. A child team may leave it to a team above.",
           "$ref": "#/$defs/roleHolder"
+        },
+        "performanceOwner": {
+          "description": "Owns what the team's product and its tools cost to run (CPU, memory, disk, network, tokens, waiting time), when the team has that role; check asks for one from 10 sessions on. A child team may leave it to a team above.",
+          "$ref": "#/$defs/roleHolder"
         }
       }
     },

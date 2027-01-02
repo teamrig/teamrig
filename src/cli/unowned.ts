@@ -24,7 +24,7 @@ import { formatIdlePassTrouble, type IdlePassTrouble } from './idle-pass-log.ts'
  * session and takes the CPU they all share (RUNAWAY, T7645); a state or inbox file near the task
  * pane's read limit (LOG-SIZE, T3482) is the team's state, no one area's; an outside terminal host
  * whose files no longer match its pin (HOST-CHANGED) is the owner's to pin again; a team past its tab cap (OVER-CAP, T5479)
- * is the whole team's tab count, no one session's; a team with no security reviewer or delivery owner, or one named
+ * is the whole team's tab count, no one session's; a team with no holder for an oversight role it needs, or one named
  * on a team it cannot reach (ROLE-MISSING, ROLE-UNREACHABLE, T5477), is a gap in the team config, which only the
  * lead sets, as is an area label on open issues that the area map routes to no one (AREA-UNMAPPED); a chat
  * kind mapped to no chat connector, or to an id that is none (CHAT-UNROUTED, CHAT-UNKNOWN, #2473), is the owner's

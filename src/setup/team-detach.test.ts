@@ -87,6 +87,13 @@ describe('planTeamDetach', () => {
     ]);
   });
 
+  it('moves a performance owner above like the other roles (T8466)', () => {
+    const team = webOf({ ...WEB_RECORD, roles: { lead: 'ann', performanceOwner: 'app/perf' } });
+    const { config, rolesMoved } = plan(treeOf(), CHOICES, team);
+    assert.deepEqual(config['roles'], { lead: 'ann', performanceOwner: 'ann' });
+    assert.deepEqual(rolesMoved, [{ role: 'performanceOwner', from: 'app/perf', to: 'ann' }]);
+  });
+
   it('moves a role to the session the choices name', () => {
     const { config } = plan(treeOf(), { ...CHOICES, roles: { securityReviewer: 'bob' } });
     assert.deepEqual(config['roles'], { lead: 'ann', securityReviewer: 'bob', deliveryOwner: 'ann' });
