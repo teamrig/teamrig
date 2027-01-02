@@ -50,7 +50,8 @@ function wakeNamed(name: string): WakeOf | undefined {
   return end === 'json' && rest.length === 0 && ID_PATTERN.test(team) && ID_PATTERN.test(session) ? { team, session } : undefined;
 }
 
-function isBefore(a: StartPlace, b: StartPlace): boolean {
+/** Whether the start at `a` goes before the one at `b`. */
+export function isBefore(a: StartPlace, b: StartPlace): boolean {
   return a.urgency < b.urgency || (a.urgency === b.urgency && a.since < b.since);
 }
 

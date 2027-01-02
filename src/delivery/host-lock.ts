@@ -397,7 +397,7 @@ export interface HostLockPorts {
   /** The CPU ceiling every step passes as it starts, whatever it holds (T8427); none starts it on a full host too. */
   readonly ceiling?: StartCeiling;
   /** The wakes the ceiling holds: a step about to start lets those more urgent than it go first. */
-  readonly heldWakes?: Pick<HeldWakes, 'releaseAhead'>;
+  readonly heldWakes?: Pick<HeldWakes, 'releaseAhead' | 'places'>;
   /**
    * How the line is ordered (T2210): absent or `serial`, in arrival order, with no admit file and no session cap;
    * `pipeline`, in admission order (see the class). Read again at each look, so a rule the team changes reaches the
@@ -739,6 +739,8 @@ export class HostLock {
     removeUnknown: (text) => this.removeAt(this.path, (seen) => seen === text),
     renew: (lock) => this.renew(lock),
     drop: (id) => this.dropHeld(id),
+    startAway: (waiter, reserveMb) => this.startAway(waiter, reserveMb),
+    dropAway: (id) => this.ports.files.remove(join(this.away, `${id}.json`)),
   };
 
   constructor(path: string, ttlMs: number, ports: HostLockPorts) {
@@ -756,6 +758,7 @@ export class HostLock {
         signals: ports.signals,
         timers: ports.timers,
         readings: ports.readings,
+        ceiling: ports.ceiling,
         admission: ports.admission,
         loading: ports.memory?.loading,
         tell: (text) => ports.tell(text),
@@ -828,15 +831,33 @@ export class HostLock {
    * ended, so a step no one waits for any more never takes the lock.
    */
   async acquire(session: string, purpose: string, maxWaitMs: number, onWait: Tell, ask: StepAsk = {}, stop?: AbortSignal): Promise<Taking> {
-    const { clock, pid, memory, cpu, requests, zone } = this.ports;
+    const { clock, pid, memory, cpu, ceiling, heldWakes, requests, zone } = this.ports;
     const patience = new Patience(clock.now(), maxWaitMs);
     const ticket = await this.joinLine(session, purpose, patience.deadline, this.ticketRequestOf(ask, await this.rulesNow()), ask);
     const step = new LineStep(
-      { line: this.waitLine, admit: this.admit, holds: this.holds, clock, pid, memory, cpu, requests },
+      { line: this.waitLine, admit: this.admit, holds: this.holds, clock, pid, memory, cpu, ceiling, heldWakes, requests },
       { ticket, ask, patience, reports: new WaitReports(onWait, zone), stop },
     );
     await this.waitLine.keep(step);
     return step.outcome();
+  }
+
+  /**
+   * Starts a light step as if it had stepped away at once, holding `reserveMb` once it comes back. Its record
+   * `<lock>.away/<id>.json` names this process, so it goes once this process is gone, and its release removes it.
+   */
+  private async startAway(waiter: LockWaiter, reserveMb: number): Promise<HostLockInfo> {
+    const lock = this.newLock(waiter.session, waiter.purpose, waiter.id, { pid: this.ports.pid });
+    const share: AwayShare = {
+      ...lock,
+      reserveMb,
+      heavy: true,
+      ...(waiter.request === undefined ? {} : { request: waiter.request }),
+      whole: true,
+      awayAt: new Date(this.ports.clock.now()).toISOString(),
+    };
+    await this.ports.files.write(join(this.away, `${lock.id}.json`), stored(share));
+    return lock;
   }
 
   /**

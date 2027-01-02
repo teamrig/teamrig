@@ -5,7 +5,7 @@ import type { Clock } from '../core/lock.ts';
 import type { Timers } from '../core/timers.ts';
 import { admissionOrder, classOf, type AdmissionRules, type AdmissionSource } from './admission.ts';
 import { turnsFor } from './class-turns.ts';
-import { CpuWaitFile } from './cpu-wait-file.ts';
+import type { ListedStart, StartCeiling } from './cpu-ceiling.ts';
 import type { HostShare, LockHolder } from './host-lock.ts';
 import type { HostReadings } from './host-readings.ts';
 import { LineKeeper, type KeptStep, type LineKeeperPorts } from './line-keeper.ts';
@@ -40,8 +40,8 @@ export interface LineView {
   readonly turns: LineTurns | undefined;
   /** Every team's tabs still loading on the host. */
   readonly tabs: readonly LoadingTab[];
-  /** When the line's wait on a busy CPU began, as its file says; undefined with none. */
-  readonly cpuSince: number | undefined;
+  /** The starts the host let in lately, which its CPU ceiling counts until a reading shows them. */
+  readonly starts: readonly ListedStart[];
   /** From when on the first in line may remove a lock file that cannot be read as a lock; undefined while there is none. */
   readonly removeUnknownAt: number | undefined;
 }
@@ -55,6 +55,8 @@ export interface HostLinePorts {
   readonly timers: Timers;
   /** The host's CPU and free memory, one reading for all steps; left out where no step waits on them. */
   readonly readings?: HostReadings | undefined;
+  /** The host's CPU ceiling, asked here only for the starts it counts, once per look for all steps; left out, there are none. */
+  readonly ceiling?: Pick<StartCeiling, 'starts'> | undefined;
   /**
    * The rules the line is ordered by; left out, it is in arrival order. One source serves every step of the process, the
    * first one's: the order is the line's, so two steps that judged it by different rules could both hold the turn theirs.
@@ -79,7 +81,6 @@ const NO_READINGS: LineKeeperPorts<LineView>['readings'] = {
 export class HostLine {
   readonly line: LineState;
   readonly turns: TurnsFile;
-  readonly cpuWait: CpuWaitFile;
   readonly readings: HostReadings | undefined;
   private readonly ports: HostLinePorts;
   private readonly keeper: LineKeeper<LineView>;
@@ -99,7 +100,6 @@ export class HostLine {
     this.readings = readings;
     this.line = new LineState(path, { files, clock, alive });
     this.turns = new TurnsFile(path, { files, clock });
-    this.cpuWait = new CpuWaitFile(`${path}.cpu-wait`, { files, clock });
     this.keeper = new LineKeeper({
       path,
       beside: [`${basename(path)}.admit`],
@@ -163,9 +163,9 @@ export class HostLine {
     const removeUnknownAt = this.unknownUntil(now);
     const rules = await this.rulesFor(look);
     const waiting = line.waiting();
-    const [turns, tabs, cpuSince] = await Promise.all([this.turnsOf(waiting, rules, runningIds), this.ports.loading?.() ?? [], this.cpuWait.read()]);
+    const [turns, tabs, starts] = await Promise.all([this.turnsOf(waiting, rules, runningIds), this.ports.loading?.() ?? [], this.ports.ceiling?.starts() ?? []]);
     const classTurns = turns === undefined ? new Map<string, number>() : turnsFor(turns.look.state, turns.waiting);
-    return { now, rules, order: admissionOrder(waiting, now, rules, classTurns), lock: this.lockOf(shares), shares, running, turns, tabs, cpuSince, removeUnknownAt };
+    return { now, rules, order: admissionOrder(waiting, now, rules, classTurns), lock: this.lockOf(shares), shares, running, turns, tabs, starts, removeUnknownAt };
   }
 
   private async rulesFor(look: 'whole' | 'change'): Promise<AdmissionRules | undefined> {
