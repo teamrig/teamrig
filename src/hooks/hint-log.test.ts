@@ -10,6 +10,17 @@ const TAB = '0a1b2c3d-1111-2222-3333-444455556666';
 const OTHER_TAB = '9f8e7d6c-1111-2222-3333-444455556666';
 const NOW = new Date('2030-01-08T10:00:00Z');
 
+describe('JsonlHintLog', () => {
+  it("reads one session's lines of any version in their order, and no other's (T8093)", async () => {
+    const line = (v: number, field: string, tab: string, reason: string): string => `{"v":${v},"${field}":"${tab}","reason":"${reason}","at":"${NOW.toISOString()}"}\n`;
+    const files = new MemoryFiles({
+      [LOG]: `${line(1, 'claudeSession', TAB, 'first')}not json\n${line(1, 'claudeSession', OTHER_TAB, 'other')}${line(2, 'hostSession', TAB, 'second')}`,
+    });
+    const lines = await new JsonlHintLog(new PlainLogFile(files, LOG)).linesOf(TAB);
+    assert.deepEqual(lines.map((record) => record['reason']), ['first', 'second']);
+  });
+});
+
 describe('firstHint', () => {
   it('lets each reason through once per Claude Code session, and records it', async () => {
     const files = new MemoryFiles();
