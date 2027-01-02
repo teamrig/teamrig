@@ -18,6 +18,7 @@ import type { Files } from '../core/files.ts';
 import { FakeCpuCounters } from '../testing/fake-cpu-counters.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
 import { FakeHostMemory, noLoadingTabs } from '../testing/fake-host-memory.ts';
+import { ScriptedRequests } from '../testing/scripted-requests.ts';
 import { JERUSALEM } from '../testing/zone.ts';
 import type { AdmissionRules, AdmissionSource } from './admission.ts';
 import { fixedAdmission, SettableAdmission } from '../testing/fixed-admission.ts';
@@ -50,7 +51,7 @@ import {
 import { TICKET_GRACE_MS } from './line-order.ts';
 import { isHeavyShare } from './lock-records.ts';
 import { MemoryGate, type MemoryGateConfig } from './memory-gate.ts';
-import type { LineRequest, ProcessRequest, RequestSource } from './process-request.ts';
+import type { LineRequest, RequestSource } from './process-request.ts';
 import { TicketReads } from './ticket-reads.ts';
 
 const PATH = '/kit/host.lock';
@@ -2861,27 +2862,6 @@ describe('HostLock all-core steps never share the host (T6513)', () => {
     assert.equal(taking.kind, 'taken');
   });
 });
-
-/** A request source a spec answers from `answer`, counting its reads; `fails` throws instead at the reads it names (1 the first). */
-class ScriptedRequests implements RequestSource {
-  reads = 0;
-  private readonly answer: (request: ProcessRequest, read: number) => LineRequest;
-  private readonly fails: ReadonlyMap<number, Error>;
-
-  constructor(answer: (request: ProcessRequest, read: number) => LineRequest, fails: ReadonlyMap<number, Error> = new Map()) {
-    this.answer = answer;
-    this.fails = fails;
-  }
-
-  async current(request: ProcessRequest): Promise<LineRequest> {
-    this.reads += 1;
-    const failure = this.fails.get(this.reads);
-    if (failure !== undefined) {
-      throw failure;
-    }
-    return this.answer(request, this.reads);
-  }
-}
 
 /** Files in memory that count the writes to each path. */
 class WriteCountingFiles extends MemoryFiles {
