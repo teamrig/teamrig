@@ -56,7 +56,7 @@ function isInside(path: string, folder: string): boolean {
 }
 
 /** True when git reads both places as one repository. */
-function sameRepository(git: MergeGit, a: string, b: string): boolean {
+export function sameRepository(git: MergeGit, a: string, b: string): boolean {
   const first = git.commonDir(a);
   const second = git.commonDir(b);
   return first !== undefined && second !== undefined && samePath(first, second);

@@ -1,10 +1,21 @@
 import type { CiRepeatsConfig } from '../config/types.ts';
-import { isCiRepeatKind, kindOfCommand, scriptsOfCommand, takesWholeHost, type StepKind } from './process-request.ts';
+import { isCiRepeatKind, isLocalWhyReason, kindOfCommand, LOCAL_WHY_MAX_LENGTH, scriptsOfCommand, takesWholeHost, type LocalWhy, type StepKind } from './process-request.ts';
 
 /** What of a repository's `ciRepeats` a step matched: one of its kinds, or one of its package scripts. */
 export interface CiRepeat {
   readonly by: 'kind' | 'script';
   readonly name: string;
+}
+
+/** A character that ends a line or steers a terminal: a reason's words are one plain line in a record. */
+const NOT_PLAIN = /[\p{Cc}\p{Zl}\p{Zp}]/u;
+
+/** `<reason>: <text>` as `--local-why` takes it, the text trimmed; undefined for another reason, or a text that is empty, too long or no plain line. */
+export function parseLocalWhy(given: string): LocalWhy | undefined {
+  const colon = given.indexOf(':');
+  const reason = given.slice(0, Math.max(colon, 0)).trim();
+  const text = given.slice(colon + 1).trim();
+  return isLocalWhyReason(reason) && text !== '' && text.length <= LOCAL_WHY_MAX_LENGTH && !NOT_PLAIN.test(text) ? { reason, text } : undefined;
 }
 
 /** What ends one command of a shell line, outside quotes: `&&`, `||`, `;`, `|`, `&` and a line's end. */

@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CiRepeatsConfig } from '../config/types.ts';
-import { ciRepeatIn, type CiRepeat } from './ci-repeats.ts';
-import type { StepKind } from './process-request.ts';
+import { ciRepeatIn, parseLocalWhy, type CiRepeat } from './ci-repeats.ts';
+import { LOCAL_WHY_MAX_LENGTH, LOCAL_WHY_REASONS, type StepKind } from './process-request.ts';
 
 const REPEATS: CiRepeatsConfig = { kinds: ['test', 'build'], scripts: ['check'] };
 const TEST: CiRepeat = { by: 'kind', name: 'test' };
@@ -38,4 +38,32 @@ describe('ciRepeatIn (T8429)', () => {
   it('takes nothing for a repeat with both lists empty', () => {
     assert.equal(ciRepeatIn({ kinds: [], scripts: [] }, 'test', ['npm', 'test']), undefined);
   });
+});
+
+describe('parseLocalWhy (T8429)', () => {
+  for (const reason of LOCAL_WHY_REASONS) {
+    it(`reads ${reason} with its words, trimmed`, () => {
+      assert.deepEqual(parseLocalWhy(`${reason}:  see run 12: lint  `), { reason, text: 'see run 12: lint' });
+    });
+  }
+
+  it('takes a text of the longest length and none past it', () => {
+    const longest = 'x'.repeat(LOCAL_WHY_MAX_LENGTH);
+    assert.deepEqual([parseLocalWhy(`lead: ${longest}`)?.text, parseLocalWhy(`lead: ${longest}x`)], [longest, undefined]);
+  });
+
+  const refused: readonly (readonly [string, string])[] = [
+    ['an unknown reason', 'quick: a look'],
+    ['a reason with no colon', 'lead'],
+    ['no reason', ': a look'],
+    ['an empty text', 'lead:  '],
+    ['a text of two lines', 'lead: one\ntwo'],
+    ['a text with a terminal escape', `lead: one${String.fromCharCode(27)}[2J`],
+    ['a text with a line separator', `lead: one${String.fromCharCode(0x2028)}two`],
+  ];
+  for (const [name, text] of refused) {
+    it(`takes no ${name}`, () => {
+      assert.equal(parseLocalWhy(text), undefined);
+    });
+  }
 });
