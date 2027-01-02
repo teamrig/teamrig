@@ -131,6 +131,7 @@ import { openTeam, postNamed, postNotice, teamOf, tellAnswer, tellAssigned, tell
 import { noteOverlaps, teamOverlapFlags } from './start-overlap.ts';
 import { askTeam, treeCallerOf } from './team-ask.ts';
 import { levelLabelsFor, type LevelLabelSources } from '../level-labels.ts';
+import { mayWakeInTree } from '../wake-in-tree.ts';
 
 /** What a time the caller types is read against: this moment and the zone of the caller's own team. */
 function typedTimes(runtime: CliRuntime, zone: TimeZone): TypedTimes {
@@ -518,27 +519,41 @@ interface TreeSession {
   readonly home: TreeTeam;
 }
 
+/** The parent team's lead once its line is posted, and whether the line's setter may wake it (mayWakeInTree). */
+interface ToldLeadAbove extends TreeSession {
+  readonly mayWake: boolean;
+}
+
 /**
  * The parent team's lead (`<team>/<id>`, T1140), who gets its line in its own team's inbox (tellAcross); returns that
  * lead as the tree loaded it once its line is posted, else undefined.
  */
-async function tellLeadAbove(runtime: CliRuntime, team: Team, by: string, above: string, text: string): Promise<TreeSession | undefined> {
+async function tellLeadAbove(runtime: CliRuntime, team: Team, by: string, above: string, text: string): Promise<ToldLeadAbove | undefined> {
   const address = splitAddress(above);
   const aboveTeam = address?.team;
-  const home = aboveTeam === undefined ? undefined : (await loadTree(runtime)).teams.get(aboveTeam);
+  const { tree, teams } = await loadTree(runtime);
+  const home = aboveTeam === undefined ? undefined : teams.get(aboveTeam);
   if (address === undefined || aboveTeam === undefined || home === undefined) {
     runtime.out.stderr(`WARN ${above} was not told of the wait on it: its team has no config in this kit home`);
     return undefined;
   }
   const session: TreeSession = { address: { team: aboveTeam, id: address.session }, home };
-  return (await tellAcross(runtime, team, by, session, text)) ? session : undefined;
+  if (!(await tellAcross(runtime, team, by, session, text))) {
+    return undefined;
+  }
+  const setter = { address: { team: team.paths.team, id: by }, config: team.config };
+  return { ...session, mayWake: mayWakeInTree(tree, setter, { address: session.address, config: home.config }) };
 }
 
 /**
  * A wait on a review set on goal work of the team's rush wakes its answerer at once (T2839), in its own team when it
- * is the parent team's lead (`above`), as `inbox add --wake now` would; its line is posted already.
+ * is the parent team's lead (`above`), as `inbox add --wake now` would; its line is posted already. A setter that
+ * flag refuses, a child team's session other than its lead, leaves the parent lead its line alone.
  */
-async function wakeReviewerForRush(runtime: CliRuntime, team: Team, by: string, task: Task, receiver: string, above: TreeSession | undefined, text: string): Promise<void> {
+async function wakeReviewerForRush(runtime: CliRuntime, team: Team, by: string, task: Task, receiver: string, above: ToldLeadAbove | undefined, text: string): Promise<void> {
+  if (above?.mayWake === false) {
+    return;
+  }
   const target = above === undefined ? { wakeAsks: team.paths.wakeAsks, wakeEnabled: team.config.wake.enabled } : { wakeAsks: above.home.kit.paths.wakeAsks, wakeEnabled: above.home.config.wake.enabled };
   const line = { to: above?.address.id ?? receiver, from: above === undefined ? by : formatAddress({ team: team.paths.team, id: by }), text, at: runtime.clock.now() };
   const note = rushWakeNote(await wakeForRush({ files: runtime.files, bursts: team.paths.bursts }, target, task, line), receiver, task.id);
