@@ -43,6 +43,7 @@ import { commandLine } from '../../test-run/shell.ts';
 import { requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { followWaitsOf, hostLockOf, logLineOf, type Say } from '../delivery-ports.ts';
 import { localWhyOf, refuseCiRepeat, refuseSecretWhy, withLocalWhy, withoutLocalWhy } from '../ci-repeat-check.ts';
+import { isLightPush } from '../light-push.ts';
 import { lineAdmissionOf } from '../line-admission.ts';
 import { identityOf } from '../host.ts';
 import { sessionRef, shellWordsOf } from '../inputs.ts';
@@ -332,7 +333,8 @@ async function refuseWaited(runtime: CliRuntime, ledger: string, waits: WaitLog,
  * would share the host under `pipeline` admission. A step that moves a main branch (`takesShipSlot`: a merge, a ship,
  * a deploy) takes it whole without the flag, as `teamrig merge` does: its gate run beside another heavy step timed out
  * under the load and was killed at its limit, re-running each time (T7013). A push does too, as it runs the pre-push
- * gate (`takesWholeHost`, T7115), but `--small` keeps it shared: a repository with no heavy hook pushes in seconds. A
+ * gate (`takesWholeHost`, T7115), but `--small` keeps it shared: a repository with no heavy hook pushes in seconds, and
+ * one that says so in its `lightPush` needs no flag, which `queue` reads later, as it asks git (`isLightPush`, T8511). A
  * small step shares by definition, so it refuses `--exclusive`, and a step that moves a main branch refuses `--small`.
  */
 function exclusiveOf(args: ParsedArgs, small: boolean, kind: StepKind): boolean {
@@ -727,7 +729,8 @@ async function refuseStaleInstall(runtime: CliRuntime, kind: StepKind, folder: s
  * `pipeline` admission, at most `maxHeavyParallel` at once and joining another only while `heavyIdleCpuPct` of the
  * host's CPU is idle (`hostLockOf`'s CPU gate, which holds any other step a bounded time on a host with next to none idle), and takes the lock, waiting for every share to end, under
  * `serial` or with `--exclusive`. A small step is killed after `smallMaxRunMinutes` instead, and its `--max-minutes`
- * goes no higher. Once the shell that started it ends (Claude Code's
+ * goes no higher. A push whose repository's `lightPush` says its hook is short shares the host as a small step does,
+ * under the limit of a heavy one (`isLightPush`). Once the shell that started it ends (Claude Code's
  * reaper ends a Bash tool's shell alone), it kills a running step, records exit 129 and frees the lock; a waiting step
  * goes on as a detached run that keeps its place in line while the tab's Claude Code runs (`handsOver`), else stops. With `--pre-push` (a git pre-push hook's checks) it reuses their fresh pass on a clean tree, records
  * one when they pass, and declines a push whose checks waited past PRE_PUSH_MAX_WAIT_MS for the lock (push-pass.ts).
@@ -843,8 +846,11 @@ export async function queue(given: ParsedArgs, runtime: CliRuntime): Promise<Exi
       await refuseAdopted(reporting);
       throw new RefusedError(await recordRefusalAlways(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: `a teamrig guard refused its line: ${guarded}` }));
     }
-    const need = await needOf(runtime, places.ledger, { session, what, kind: request.kind, small, ...(declaredMb === undefined ? {} : { declaredMb }) }, delivery.queue);
-    const weight = light ? 'light' : small ? 'small' : 'heavy';
+    // A push whose hook runs short checks shares the host as a small step does, but keeps the run limit of its flags (T8511).
+    const lightPush = request.kind === 'push' && !small && !light && !args.switches.has('exclusive') && isLightPush(runtime, kit, config, words, folder);
+    const shares = small || lightPush;
+    const need = await needOf(runtime, places.ledger, { session, what, kind: request.kind, small: shares, ...(declaredMb === undefined ? {} : { declaredMb }) }, delivery.queue);
+    const weight = light ? 'light' : shares ? 'small' : 'heavy';
     const waiting = { light: 'waiting to start', small: 'waiting to share the host', heavy: 'waiting for the host lock' }[weight];
     const arrivedAt = firstArrival ?? runtime.clock.now();
     const stopped = async (): Promise<ExitCode> => {
@@ -907,7 +913,7 @@ export async function queue(given: ParsedArgs, runtime: CliRuntime): Promise<Exi
             waits.tell({ cause: causeOfLockWait(holder), text });
             say(text);
           },
-          { need, request: line, exclusive, ...(light ? { light } : {}), arrivedAt, maxRunMinutes, outlastRunning: true, ...(gate.cutoffUtc === undefined ? {} : { cutoffUtc: gate.cutoffUtc }), ...(detachedId === undefined ? {} : { run: detachedId }) },
+          { need, request: line, exclusive: exclusive && !lightPush, ...(light ? { light } : {}), arrivedAt, maxRunMinutes, outlastRunning: true, ...(gate.cutoffUtc === undefined ? {} : { cutoffUtc: gate.cutoffUtc }), ...(detachedId === undefined ? {} : { run: detachedId }) },
           watching.stop,
         ),
       );
