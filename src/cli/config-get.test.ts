@@ -7,6 +7,7 @@ import { CONFIG_MIGRATIONS, type ConfigFormat } from '../config/migrate.ts';
 import { CONFIG_VERSION } from '../config/types.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { CliHarness, CONFIG_PATH, TEAM } from '../testing/cli-harness.ts';
+import { NO_SESSION_HOST } from '../testing/host.ts';
 import { SUB_TEAMS, teamConfigOf, treeHarness } from '../testing/team-tree.ts';
 import { configSchemaPathOf, schemaSettingsOf, type SchemaSettings } from './commands/config.ts';
 import { loadedConfig, openTeamKit } from './kit.ts';
@@ -172,6 +173,33 @@ describe('config get', () => {
       assert.equal(none.code, EXIT.refused, command.join(' '));
       assert.match(none.stdout[0] ?? '', /no team here/);
     }
+  });
+
+  it('with no team here, refuses --team to an agent and to a run it cannot tell, saying nothing of the team (T8088)', async () => {
+    const kit = new CliHarness(CURRENT_TEAM, null);
+    await kit.files.write(configSchemaPathOf(SELF.script), SCHEMA_TEXT);
+    for (const command of [['config', 'get'], ['config', 'validate']]) {
+      for (const team of ['app', 'nope']) {
+        const agent = await kit.run([...command, '--team', team], { self: SELF, env: { CLAUDECODE: '1' } });
+        assert.equal(agent.code, EXIT.refused, `${command.join(' ')} ${team}`);
+        assert.match(agent.stdout[0] ?? '', /no team is found here, so --team would read any team of this kit home, .*\(CLAUDECODE is set: .*the person types it in their own terminal$/);
+        const untold = await kit.run([...command, '--team', team], { self: SELF, host: NO_SESSION_HOST });
+        assert.equal(untold.code, EXIT.refused, `${command.join(' ')} ${team}`);
+        assert.match(untold.stdout[0] ?? '', /reading a team by --team where no team is found is for the person alone/);
+      }
+    }
+  });
+
+  it('shows what a project is called, and names an about block on a team under another as a problem (T8088)', async () => {
+    const kit = await treeHarness({ about: { name: 'Web shop' } });
+    await kit.files.write(configSchemaPathOf(SELF.script), SCHEMA_TEXT);
+    const named = await kit.run(['config', 'get', 'about.name', '--json'], { self: SELF });
+    assert.equal(named.code, EXIT.ok, named.stdout.join('\n'));
+    assert.deepEqual(rowsOf(named.stdout).map((row) => [row['path'], row['value'], row['editable']]), [['about.name', 'Web shop', true]]);
+    await kit.files.write(teamConfigOf('ui'), formatConfig({ ...SUB_TEAMS['ui'], about: { name: 'Screens' } }));
+    const child = await kit.run(['config', 'validate', '--team', 'ui'], { self: SELF });
+    assert.equal(child.code, EXIT.failed, child.stdout.join('\n'));
+    assert.ok(child.stdout.some((line) => line.includes('is read only on a root team, and this team is under web')), child.stdout.join('\n'));
   });
 
   it('validates another team of the caller\'s tree with --team, and refuses one outside it (#2757)', async () => {

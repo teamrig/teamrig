@@ -84,8 +84,9 @@ export interface SchemaSettings {
 /**
  * The kit `config get` and `config validate` read: the caller's team's, else with `--team` that of another team of the
  * caller's tree, above, below or beside it; a team outside the tree, or with no config here, is refused. Run where no
- * team is found (a person's own shell: every session has `$TEAMRIG_TEAM`), there is no tree to keep to, so `--team`
- * names the team read, refused only when the kit home holds no config for it.
+ * team is found there is no tree to keep to, so `--team` names any team with a config here, for the person alone: a
+ * missing team proves no person, as an agent's run can clear `$TEAMRIG_TEAM`. Who asks is told before whether the team
+ * is there, so the refusal says nothing of it.
  */
 async function readKitOf(runtime: CliRuntime, team: string | undefined): Promise<Kit> {
   if (team === undefined) {
@@ -93,6 +94,13 @@ async function readKitOf(runtime: CliRuntime, team: string | undefined): Promise
   }
   const found = await lookForTeam(runtime);
   if (found.kind === 'none') {
+    refuseUnlessPerson(
+      runtime,
+      'reading a team by --team where no team is found',
+      (mark) =>
+        `no team is found here, so --team would read any team of this kit home, which is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); ` +
+        "run it in a team's session for a team of its tree, or the person types it in their own terminal",
+    );
     const kit = ID_PATTERN.test(team) ? await openKit(runtime, team) : undefined;
     if (kit === undefined || kit.load.status === 'missing') {
       throw new RefusedError(`no team ${team} with a config in this kit home`);
