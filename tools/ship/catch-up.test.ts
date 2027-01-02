@@ -15,6 +15,9 @@ const TIP = 'moved00bbb';
 const REBASED = 'rebased0ccc';
 const REQUEST: CatchUpRequest = { head: HEAD, tip: TIP, main: 'main', regenerated: [] };
 
+/** git in `dir` as `CatchUpDeps.gitBytes` runs it: its stdout byte for byte. */
+const bytesIn = (dir: string): CatchUpDeps['gitBytes'] => (...args) => execFileSync('git', ['-C', dir, ...args]);
+
 /** A repo with nothing regenerated writes no file and builds nothing. */
 const NO_REGENERATION = {
   readText: (path: string): string => {
@@ -43,9 +46,9 @@ interface Fixture {
 }
 
 /** git in a repo dir whose `HEAD` main moved past; every call is kept, and one it does not expect throws. */
-function fakeGit(fixture: Fixture = {}): { git: (...args: string[]) => string; calls: string[] } {
+function fakeGit(fixture: Fixture = {}): Pick<CatchUpDeps, 'git' | 'gitBytes'> & { calls: string[] } {
   const calls: string[] = [];
-  const diff = (from: string, to: string): string => ['diff', '--unified=3', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', from, to].join(' ');
+  const diff = (from: string, to: string): string => ['diff', '--unified=3', '--no-color', '--no-ext-diff', '--text', '--no-textconv', '--no-renames', from, to].join(' ');
   const answers: Record<string, string> = {
     [`rev-parse refs/heads/${HEAD}`]: SHA,
     'rev-parse --abbrev-ref HEAD': fixture.checkedOut ?? HEAD,
@@ -76,22 +79,22 @@ function fakeGit(fixture: Fixture = {}): { git: (...args: string[]) => string; c
     if (answer === undefined) throw new Error(`unexpected git ${key}`);
     return answer;
   };
-  return { git, calls };
+  return { git, gitBytes: (...args) => Buffer.from(git(...args)), calls };
 }
 
 test('the same change on a newer main has the same own diff; a changed line does not', () => {
-  const { git } = fakeGit();
-  assert.equal(ownDiff(git, BASE, SHA), ownDiff(git, TIP, REBASED));
+  const { gitBytes } = fakeGit();
+  assert.equal(ownDiff(gitBytes, BASE, SHA), ownDiff(gitBytes, TIP, REBASED));
   const changed = fakeGit({ diffOnTip: DIFF_ON_TIP.replace('+more', '+other') });
-  assert.notEqual(ownDiff(changed.git, BASE, SHA), ownDiff(changed.git, TIP, REBASED));
+  assert.notEqual(ownDiff(changed.gitBytes, BASE, SHA), ownDiff(changed.gitBytes, TIP, REBASED));
   const moved = fakeGit({ diffOnTip: DIFF_ON_TIP.replace('@@ -14 +14,2 @@ export function a() {', '@@ -14 +14,2 @@ export function b() {') });
-  assert.notEqual(ownDiff(moved.git, BASE, SHA), ownDiff(moved.git, TIP, REBASED), 'the same lines in another function are another change');
+  assert.notEqual(ownDiff(moved.gitBytes, BASE, SHA), ownDiff(moved.gitBytes, TIP, REBASED), 'the same lines in another function are another change');
 });
 
 test('a head main moved past rebases cleanly onto its tip in place, keeps its diff, and is pushed to the same branch with a lease on its old sha (T2809, T4907)', () => {
-  const { git, calls } = fakeGit();
+  const { git, gitBytes, calls } = fakeGit();
   const log: string[] = [];
-  assert.deepEqual(catchUp({ ...NO_REGENERATION, git, log: (line) => log.push(line) }, REQUEST), { kind: 'rebased', head: HEAD, sha: REBASED });
+  assert.deepEqual(catchUp({ ...NO_REGENERATION, git, gitBytes, log: (line) => log.push(line) }, REQUEST), { kind: 'rebased', head: HEAD, sha: REBASED });
   assert.ok(!calls.some((call) => call.startsWith('switch') || call.startsWith('branch')), 'no new branch: the same pull request');
   assert.equal(calls.at(-1), `push --quiet --force-with-lease=refs/heads/${HEAD}:${SHA} origin HEAD:refs/heads/${HEAD}`);
   assert.deepEqual(log, [`main moved to moved00, which ${HEAD} abc1234 does not contain: rebased it cleanly with the same diff and pushed it to ${HEAD} rebased; merging that`]);
@@ -101,8 +104,8 @@ test('a head main moved past rebases cleanly onto its tip in place, keeps its di
 const RESTORED = [`reset --quiet --hard ${SHA}`];
 
 test('a conflicting rebase is aborted and refused, with the head back on its sha', () => {
-  const { git, calls } = fakeGit({ rebase: 'conflict' });
-  const result = catchUp({ ...NO_REGENERATION, git, log: () => undefined }, REQUEST);
+  const { git, gitBytes, calls } = fakeGit({ rebase: 'conflict' });
+  const result = catchUp({ ...NO_REGENERATION, git, gitBytes, log: () => undefined }, REQUEST);
   assert.equal(result.kind, 'refused');
   assert.match(result.kind === 'refused' ? result.reason : '', /^main moved to moved00, which t9-change abc1234 does not contain, and rebasing it onto that tip conflicts: rebase it by hand/);
   assert.deepEqual(calls.slice(-2), ['rebase --abort', ...RESTORED]);
@@ -110,16 +113,16 @@ test('a conflicting rebase is aborted and refused, with the head back on its sha
 });
 
 test('a clean rebase whose diff changed is refused and never pushed', () => {
-  const { git, calls } = fakeGit({ diffOnTip: DIFF_ON_TIP.replace('+more', '+other') });
-  const result = catchUp({ ...NO_REGENERATION, git, log: () => undefined }, REQUEST);
+  const { git, gitBytes, calls } = fakeGit({ diffOnTip: DIFF_ON_TIP.replace('+more', '+other') });
+  const result = catchUp({ ...NO_REGENERATION, git, gitBytes, log: () => undefined }, REQUEST);
   assert.match(result.kind === 'refused' ? result.reason : '', /, and its diff changes when rebased onto that tip: rebase it by hand, check it/);
   assert.deepEqual(calls.slice(-1), RESTORED);
   assert.ok(!calls.some((call) => call.startsWith('push')));
 });
 
 test('a failed push is refused with its error, the repo dir back on the head', () => {
-  const { git, calls } = fakeGit({ push: new Error('pre-push: the local gate failed') });
-  const result = catchUp({ ...NO_REGENERATION, git, log: () => undefined }, REQUEST);
+  const { git, gitBytes, calls } = fakeGit({ push: new Error('pre-push: the local gate failed') });
+  const result = catchUp({ ...NO_REGENERATION, git, gitBytes, log: () => undefined }, REQUEST);
   assert.match(result.kind === 'refused' ? result.reason : '', /, and pushing it rebased to t9-change failed: pre-push: the local gate failed$/);
   assert.ok(calls.includes(`merge-base HEAD ${TIP}`), 'main was read again and had not moved');
   assert.deepEqual(calls.slice(-1), RESTORED);
@@ -127,9 +130,9 @@ test('a failed push is refused with its error, the repo dir back on the head', (
 
 test('a failed push while main moved again comes back as moved, with the new tip, the repo dir back on the head (T4131)', () => {
   const AGAIN = 'again00ddd';
-  const { git, calls } = fakeGit({ push: new Error('pre-push: the plugin version 0.2.1 is already on main'), movedTo: AGAIN });
+  const { git, gitBytes, calls } = fakeGit({ push: new Error('pre-push: the plugin version 0.2.1 is already on main'), movedTo: AGAIN });
   const log: string[] = [];
-  const result = catchUp({ ...NO_REGENERATION, git, log: (line) => log.push(line) }, REQUEST);
+  const result = catchUp({ ...NO_REGENERATION, git, gitBytes, log: (line) => log.push(line) }, REQUEST);
   assert.equal(result.kind, 'moved');
   assert.equal(result.kind === 'moved' ? result.tip : '', AGAIN);
   assert.match(result.kind === 'moved' ? result.reason : '', /^t9-change abc1234 was caught up, and main moved again to again00 while it was pushed rebased to t9-change, and that push failed: pre-push: the plugin version 0\.2\.1 is already on main$/);
@@ -143,8 +146,8 @@ test('a head not checked out, or a repo dir with uncommitted changes, is refused
     [{ checkedOut: 'other' }, /, and it is not checked out in the repo dir to be rebased there/],
     [{ status: ' M src/a.ts' }, /, and the repo dir has uncommitted changes/],
   ] as const) {
-    const { git, calls } = fakeGit(fixture);
-    const result = catchUp({ ...NO_REGENERATION, git, log: () => undefined }, REQUEST);
+    const { git, gitBytes, calls } = fakeGit(fixture);
+    const result = catchUp({ ...NO_REGENERATION, git, gitBytes, log: () => undefined }, REQUEST);
     assert.match(result.kind === 'refused' ? result.reason : '', why);
     assert.ok(!calls.some((call) => call.startsWith('reset') || call.startsWith('rebase')));
   }
@@ -166,13 +169,13 @@ test("a main edit within git's 3 context lines of the change changes its own dif
   git('init', '-q');
   const base = commit(BASE_LINES);
   const change = commit(BASE_LINES.flatMap((line) => (line === '  log(c);' ? [line, '  if (isForce(c)) return deny();'] : [line])));
-  const own = ownDiff(git, base, change);
+  const own = ownDiff(bytesIn(dir), base, change);
   const onMain = (from: string, to: string): string => {
     git('checkout', '-q', base);
     const tip = commit(BASE_LINES.map((line) => (line === from ? to : line)));
     git('checkout', '-q', change);
     git('-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'rebase', '-q', tip);
-    return ownDiff(git, tip, git('rev-parse', 'HEAD'));
+    return ownDiff(bytesIn(dir), tip, git('rev-parse', 'HEAD'));
   };
   assert.notEqual(onMain('  const c = parse(cmd);', '  const c = parse(cmd).slice(1);'), own, 'the added check now tests another value');
   assert.equal(onMain('export const far = 1;', 'export const far = 2;'), own);
@@ -196,8 +199,25 @@ test("two different changes have different own diffs even where the repo's attri
   const allowed = commit('allow\n');
   git('checkout', '-q', base);
   const denied = commit('deny\n');
-  assert.notEqual(ownDiff(git, base, allowed), ownDiff(git, base, denied));
+  assert.notEqual(ownDiff(bytesIn(dir), base, allowed), ownDiff(bytesIn(dir), base, denied));
 });
+
+for (const [what, one, other] of [
+  ['a byte outside UTF-8', [0x63, 0xe8, 0x0a], [0x63, 0xe9, 0x0a]],
+  ["blanks at the end of the diff's last line", [0x63, 0x0a], [0x63, 0x20, 0x20, 0x0a]],
+  ['the content of a binary file', [0x00, 0x01], [0x00, 0x02]],
+] as const) {
+  test(`two changes that differ only in ${what} have different own diffs (T8325)`, (t) => {
+    const { git, gitBytes, dir, commitFiles } = teamrigRepo(t);
+    const base = git('rev-parse', 'HEAD');
+    const commitBytes = (bytes: readonly number[]): string => {
+      git('switch', '-q', '--detach', base);
+      writeFileSync(join(dir, 'notes.txt'), Buffer.from(bytes));
+      return commitFiles({}, 'docs: notes');
+    };
+    assert.notEqual(ownDiff(gitBytes, base, commitBytes(one)), ownDiff(gitBytes, base, commitBytes(other)));
+  });
+}
 
 test('regenerationFor makes teamrig\'s version files and dist again only for exactly that list (T2988)', () => {
   assert.equal(regenerationFor(listedPaths(TEAMRIG_REGENERATION)), TEAMRIG_REGENERATION);
@@ -221,6 +241,7 @@ const release = (version: string): string => `{\n  ".": "${version}"\n}\n`;
 interface TeamrigRepo {
   readonly dir: string;
   readonly git: (...args: string[]) => string;
+  readonly gitBytes: CatchUpDeps['gitBytes'];
   readonly build: () => void;
   readonly commitFiles: (files: Readonly<Record<string, string>>, message: string) => string;
   readonly raise: (version: string, message: string) => string;
@@ -317,7 +338,7 @@ function baseRepo(root: string): TeamrigRepo {
     build();
     return commitFiles({}, 'build: rebuild the plugin dist');
   };
-  return { dir, git, build, commitFiles, raise };
+  return { dir, git, gitBytes: bytesIn(dir), build, commitFiles, raise };
 }
 
 /** What the change and main each commit before main moves past the change. */
@@ -387,12 +408,12 @@ test('a commit or a push in a template copy starts no git maintenance that would
 function catchUpOf<S extends { readonly tip: string }>(repo: TeamrigRepo, shas: S) {
   const request: CatchUpRequest = { head: HEAD, tip: shas.tip, main: 'main', regenerated: listedPaths(TEAMRIG_REGENERATION) };
   const log: string[] = [];
-  const deps: CatchUpDeps = { git: repo.git, log: (line) => log.push(line), readText: (path) => readFileSync(join(repo.dir, path), 'utf8'), writeText: (path, text) => writeFileSync(join(repo.dir, path), text), build: repo.build };
+  const deps: CatchUpDeps = { git: repo.git, gitBytes: repo.gitBytes, log: (line) => log.push(line), readText: (path) => readFileSync(join(repo.dir, path), 'utf8'), writeText: (path, text) => writeFileSync(join(repo.dir, path), text), build: repo.build };
   return { ...repo, ...shas, request, deps, log };
 }
 
 test('a teamrig head main moved past drops its version and dist commits, replays its work, raises again on main\'s version and rebuilds the dist (T2988)', (t) => {
-  const { git, dir, tip, sha, request, deps, log, base } = movedPast(t);
+  const { git, gitBytes, dir, tip, sha, request, deps, log, base } = movedPast(t);
   const caught = catchUp(deps, request);
   assert.equal(caught.kind, 'rebased');
   const head = caught.kind === 'rebased' ? caught.head : '';
@@ -409,7 +430,7 @@ test('a teamrig head main moved past drops its version and dist commits, replays
   assert.equal(git('show', 'HEAD:plugins/teamrig/dist/a.js'), '// built\nexport const a = 2;', 'the dist built from the replayed source');
   assert.equal(git('show', 'HEAD:plugins/teamrig/dist/b.js'), "// built\nexport const b = 1;", 'main\'s own dist stays');
   assert.equal(git('status', '--porcelain'), '');
-  assert.equal(ownDiff(git, tip, 'HEAD', workPathspec(TEAMRIG_REGENERATION)), ownDiff(git, base, sha, workPathspec(TEAMRIG_REGENERATION)), 'the approved work, unchanged');
+  assert.equal(ownDiff(gitBytes, tip, 'HEAD', workPathspec(TEAMRIG_REGENERATION)), ownDiff(gitBytes, base, sha, workPathspec(TEAMRIG_REGENERATION)), 'the approved work, unchanged');
   assert.deepEqual(log, [`main moved to ${tip.slice(0, 7)}, which ${HEAD} ${sha.slice(0, 7)} does not contain: replayed its work with the same diff, raised the version 0.1.1 again as 0.2.1, rebuilt the dist (1 file(s)), and pushed it to ${HEAD} ${git('rev-parse', 'HEAD').slice(0, 7)}; merging that`]);
 });
 
@@ -423,7 +444,7 @@ test('a teamrig head with no raise and no dist replays its work and makes nothin
   const sha = commitFiles({ 'tools/x.ts': 'export const x = 1;\n' }, 'tools: x');
   git('push', '-q', 'origin', HEAD);
   const log: string[] = [];
-  const caught = catchUp({ git, log: (line) => log.push(line), ...NO_REGENERATION }, { head: HEAD, tip, main: 'main', regenerated: listedPaths(TEAMRIG_REGENERATION) });
+  const caught = catchUp({ git, gitBytes: repo.gitBytes, log: (line) => log.push(line), ...NO_REGENERATION }, { head: HEAD, tip, main: 'main', regenerated: listedPaths(TEAMRIG_REGENERATION) });
   assert.equal(caught.kind, 'rebased');
   assert.deepEqual(git('log', '--format=%s', `${tip}..HEAD`).split('\n'), ['tools: x']);
   assert.match(log[0] ?? '', new RegExp(`does not contain: replayed its work with the same diff, nothing to make again, and pushed it to ${HEAD} `));
@@ -446,6 +467,7 @@ test('a teamrig head caught up onto a main that tracks no dist drops its dist co
   const builds: string[] = [];
   const deps: CatchUpDeps = {
     git,
+    gitBytes: repo.gitBytes,
     log: (line) => log.push(line),
     readText: (path) => readFileSync(join(repo.dir, path), 'utf8'),
     writeText: (path, text) => writeFileSync(join(repo.dir, path), text),
@@ -494,13 +516,13 @@ function manifestChange(t: { after: (fn: () => void) => void }, change: (repo: T
 const SET_MANIFEST = (version: string): string => `fix(release): the release manifest starts from main's version, ${version} (T9)`;
 
 test("a release manifest the change set to its plugin version is set again to the caught-up head's, in a commit of its own (T4298)", (t) => {
-  const { git, dir, base, tip, sha, request, deps, log } = manifestChange(t, ({ commitFiles }) => commitFiles({ [RELEASE]: release('0.1.0') }, SET_MANIFEST('0.1.0')));
+  const { git, gitBytes, dir, base, tip, sha, request, deps, log } = manifestChange(t, ({ commitFiles }) => commitFiles({ [RELEASE]: release('0.1.0') }, SET_MANIFEST('0.1.0')));
   assert.equal(catchUp(deps, request).kind, 'rebased');
   assert.deepEqual(git('log', '--format=%s', `${tip}..HEAD`).split('\n'), [SET_MANIFEST('0.2.0'), 'tools: x']);
   assert.equal(git('show', '--format=', '--name-only', 'HEAD'), RELEASE, 'the manifest alone');
   assert.equal(readFileSync(join(dir, RELEASE), 'utf8'), release('0.2.0'), "main's plugin version");
   assert.equal(git('status', '--porcelain'), '');
-  assert.equal(ownDiff(git, tip, 'HEAD', workPathspec(TEAMRIG_REGENERATION)), ownDiff(git, base, sha, workPathspec(TEAMRIG_REGENERATION)), 'the approved work, unchanged');
+  assert.equal(ownDiff(gitBytes, tip, 'HEAD', workPathspec(TEAMRIG_REGENERATION)), ownDiff(gitBytes, base, sha, workPathspec(TEAMRIG_REGENERATION)), 'the approved work, unchanged');
   assert.match(log[0] ?? '', /: replayed its work with the same diff, set \.release-please-manifest\.json 0\.1\.0 again as 0\.2\.0, and pushed it to t9-change /);
 });
 
@@ -660,7 +682,7 @@ function stackedOnLanded(t: { after: (fn: () => void) => void }, options: { pare
   git('switch', '-q', HEAD);
   const logs: string[] = [];
   const request: CatchUpRequest = { head: HEAD, tip, main: 'main', regenerated: listedPaths(TEAMRIG_REGENERATION) };
-  const deps: CatchUpDeps = { git, log: (line) => logs.push(line), readText: (path) => readFileSync(join(repo.dir, path), 'utf8'), writeText: (path, text) => writeFileSync(join(repo.dir, path), text), build: repo.build };
+  const deps: CatchUpDeps = { git, gitBytes: repo.gitBytes, log: (line) => logs.push(line), readText: (path) => readFileSync(join(repo.dir, path), 'utf8'), writeText: (path, text) => writeFileSync(join(repo.dir, path), text), build: repo.build };
   return { ...repo, base, tip, sha, request, deps, logs };
 }
 
@@ -673,7 +695,7 @@ test("a head stacked on a parent that merged first replays only its own work fro
 });
 
 test("a stacked head in a repo that makes nothing again is rebased from the parent's tip, its own diff read from there (T3343)", (t) => {
-  const { git, commitFiles } = teamrigRepo(t);
+  const { git, gitBytes, commitFiles } = teamrigRepo(t);
   const base = git('rev-parse', 'HEAD');
   commitFiles({ 'src/b.ts': 'export const b = 1;\n' }, 'main: its own work');
   git('switch', '-q', '--create', HEAD, base);
@@ -684,7 +706,7 @@ test("a stacked head in a repo that makes nothing again is rebased from the pare
   const tip = commitFiles({ 'src/a.ts': 'export const a = 2;\n' }, "a: the parent's work (T8)");
   git('push', '-q', 'origin', 'main');
   git('switch', '-q', HEAD);
-  const deps: CatchUpDeps = { git, log: () => undefined, readText: () => '', writeText: () => undefined, build: () => undefined };
+  const deps: CatchUpDeps = { git, gitBytes, log: () => undefined, readText: () => '', writeText: () => undefined, build: () => undefined };
   const caught = catchUp(deps, { head: HEAD, tip, main: 'main', regenerated: [] });
   assert.equal(reasonOf(caught), '');
   assert.deepEqual(git('log', '--format=%s', `${tip}..HEAD`).split('\n'), ['c: c arrives (T9)']);

@@ -5,7 +5,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createGit, GitError, gitSyncIn, gitWithLivePushIn, STDOUT_TAIL_LINES } from './git.ts';
+import { createGit, gitBytesIn, GitError, gitSyncIn, gitWithLivePushIn, STDOUT_TAIL_LINES } from './git.ts';
 import { TempRepo } from './temp-repo.ts';
 
 describe('createGit', () => {
@@ -72,6 +72,15 @@ describe('gitSyncIn', () => {
   it('gives git its input on stdin (T8187)', () => {
     const head = repo.git('rev-parse', 'HEAD').trim();
     assert.equal(gitSyncIn(repo.dir, repo.env)(['cat-file', '--batch-check=%(objecttype)'], `${head}\n`), 'commit\n');
+  });
+
+  it('returns a blob byte for byte through gitBytesIn, which throws a GitError when git fails (T8325)', () => {
+    const git = gitBytesIn(repo.dir, repo.env);
+    const content = Buffer.from([0x63, 0xe8, 0x0a]);
+    repo.write('latin.txt', content);
+    const blob = repo.git('hash-object', '-w', '--', 'latin.txt').trim();
+    assert.deepEqual(git(['cat-file', 'blob', blob]), content);
+    assert.throws(() => git(['cat-file', 'blob', 'no-such-blob']), GitError);
   });
 
   it('returns stdout as text and throws a GitError with no stdout tail when git fails silently', () => {

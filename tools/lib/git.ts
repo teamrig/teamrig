@@ -73,6 +73,14 @@ export function createGit(cwd: string, env?: Readonly<Record<string, string>>): 
  * names it.
  */
 export function gitSyncIn(cwd: string, env?: Readonly<Record<string, string>>): (args: readonly string[], input?: string) => string {
+  return (args, input) => runSync(cwd, env, args, 'pipe', input).toString('utf8');
+}
+
+/**
+ * `gitSyncIn` for a diff that is hashed or compared: it returns stdout byte for byte. Read as UTF-8, every byte outside
+ * it turns into the same U+FFFD, so two contents that differ only there read alike (T8325).
+ */
+export function gitBytesIn(cwd: string, env?: Readonly<Record<string, string>>): (args: readonly string[], input?: string) => Buffer {
   return (args, input) => runSync(cwd, env, args, 'pipe', input);
 }
 
@@ -83,27 +91,29 @@ export function gitSyncIn(cwd: string, env?: Readonly<Record<string, string>>): 
  * gate's reason stands in the output right above it. Every other command is captured, as its caller reads it.
  */
 export function gitWithLivePushIn(cwd: string, env?: Readonly<Record<string, string>>): (args: readonly string[], input?: string) => string {
-  return (args, input) => runSync(cwd, env, args, args[0] === 'push' ? 'inherit' : 'pipe', input);
+  return (args, input) => runSync(cwd, env, args, args[0] === 'push' ? 'inherit' : 'pipe', input).toString('utf8');
 }
 
-/** Runs git to its end with its stdout captured ('pipe') or shown as it comes ('inherit', which returns ''), and `input` as its stdin. */
-function runSync(cwd: string, env: Readonly<Record<string, string>> | undefined, args: readonly string[], stdout: 'pipe' | 'inherit', input?: string): string {
+/** Runs git to its end with its stdout captured ('pipe') or shown as it comes ('inherit', which returns no byte), and `input` as its stdin. */
+function runSync(cwd: string, env: Readonly<Record<string, string>> | undefined, args: readonly string[], stdout: 'pipe' | 'inherit', input?: string): Buffer {
   const run = spawnSync('git', [...args], {
     cwd,
-    encoding: 'utf8',
+    encoding: 'buffer',
     maxBuffer: MAX_OUTPUT_BYTES,
     windowsHide: true,
     stdio: ['pipe', stdout, 'pipe'],
-    ...(input === undefined ? {} : { input }),
+    // As bytes: Node would encode a string by `encoding`, and 'buffer' names no text encoding, so it throws.
+    ...(input === undefined ? {} : { input: Buffer.from(input, 'utf8') }),
     ...(env === undefined ? {} : { env }),
   });
-  // Node types an inherited stdout as text, yet answers null for it.
-  const printed = run.stdout ?? '';
-  if (run.error !== undefined) throw new GitError(args, run.stderr ?? '', run.error, printed);
+  // Node types an inherited stdout, and both of a git that never started, as bytes, yet answers null for them.
+  const printed = run.stdout ?? Buffer.alloc(0);
+  const stderr = (run.stderr ?? Buffer.alloc(0)).toString('utf8');
+  if (run.error !== undefined) throw new GitError(args, stderr, run.error, printed.toString('utf8'));
   if (run.status !== 0) {
     const ended = run.status === null ? `signal ${String(run.signal)}` : `exit code ${run.status}`;
-    throw new GitError(args, run.stderr, new Error(`git ${args.join(' ')} ended with ${ended}`), printed);
+    throw new GitError(args, stderr, new Error(`git ${args.join(' ')} ended with ${ended}`), printed.toString('utf8'));
   }
-  if (run.stderr !== '') process.stderr.write(run.stderr);
+  if (stderr !== '') process.stderr.write(stderr);
   return printed;
 }

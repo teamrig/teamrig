@@ -3,8 +3,13 @@ import { describe, it } from 'node:test';
 import { landedRun, patchIdOf, type WorkCommit, workChanges } from './work-commits.ts';
 
 describe('patchIdOf: a diff hashed so a rebase keeps it and a change to its lines moves it (T5900)', () => {
-  const diff = (index: string, hunk: string, line: string): string =>
-    `diff --git a/a.ts b/a.ts\nindex ${index} 100644\n--- a/a.ts\n+++ b/a.ts\n@@ ${hunk} @@ near\n-old\n+${line}\n`;
+  const diff = (index: string, hunk: string, line: string, heading = 'near'): Buffer =>
+    Buffer.from(`diff --git a/a.ts b/a.ts\nindex ${index} 100644\n--- a/a.ts\n+++ b/a.ts\n@@ ${hunk} @@ ${heading}\n-old\n+${line}\n`);
+
+  it('counts a byte outside UTF-8 as itself (T8325)', () => {
+    const ending = (byte: number): Buffer => Buffer.concat([diff('1111111..2222222', '-3,1 +3,1', 'new'), Buffer.from([0x2b, byte, 0x0a])]);
+    assert.notEqual(patchIdOf(ending(0xe8)), patchIdOf(ending(0xe9)));
+  });
 
   it('drops the blob ids and the hunk positions', () => {
     assert.equal(patchIdOf(diff('1111111..2222222', '-3,1 +3,1', 'new')), patchIdOf(diff('3333333..4444444', '-9,1 +10,1', 'new')));
@@ -25,7 +30,7 @@ describe('patchIdOf: a diff hashed so a rebase keeps it and a change to its line
 
     it(`drops a hunk heading whole when it holds U+${code.toString(16).padStart(4, '0')} (T8323)`, () => {
       const inside = String.fromCharCode(code);
-      const under = (heading: string): string => patchIdOf(diff('1111111..2222222', '-3,1 +3,1', 'new').replace('@@ near', `@@ ${heading}`));
+      const under = (heading: string): string => patchIdOf(diff('1111111..2222222', '-3,1 +3,1', 'new', heading));
       assert.equal(under(`one${inside}a`), under(`two${inside}b`));
     });
   }

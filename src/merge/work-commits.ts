@@ -36,11 +36,12 @@ export function cutHunkHeaders(patch: string): string {
  * The patch id of one commit's diff as git prints it with `--binary --full-index` (T5900): a hash of the diff with
  * each hunk header cut to `@@` and its `index` lines dropped, so a rebase over other lines keeps it. Unlike
  * `git patch-id`, whitespace counts (an indent is code in YAML or Python) and a binary change hashes its content, not
- * one fixed line.
+ * one fixed line. It takes the bytes git printed, so a caller cannot hand it text whose decoding lost some (T8325).
  */
-export function patchIdOf(diff: string): string {
-  const kept = diff.split('\n').filter((line) => !line.startsWith(INDEX_LINE));
-  return createHash('sha256').update(cutHunkHeaders(kept.join('\n'))).digest('hex');
+export function patchIdOf(diff: Buffer): string {
+  // latin1 gives each byte one character, and the hash turns each back into its byte.
+  const kept = diff.toString('latin1').split('\n').filter((line) => !line.startsWith(INDEX_LINE));
+  return createHash('sha256').update(cutHunkHeaders(kept.join('\n')), 'latin1').digest('hex');
 }
 
 /**

@@ -680,7 +680,8 @@ export type HostLanding = { readonly kind: 'enqueued' } | { readonly kind: 'merg
 /**
  * One file one commit changes, as a code host reads it: its path (and the one it had, for a rename), how it changed,
  * and its patch, the diff's hunks with their `@@` lines; null when the host shows none (a binary file, or a diff too
- * large to send), when `blob`, the id of its content after the commit, stands in for it.
+ * large to send), when `blob`, the id of its content after the commit, stands in for it. A host that decodes a patch may
+ * put U+FFFD where a byte was not UTF-8; `blob` then counts beside it (merge/host-work.ts).
  */
 export interface HostCommitFile {
   readonly path: string;

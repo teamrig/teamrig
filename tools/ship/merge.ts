@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { nodeFiles } from '../../src/core/files.ts';
 import { ENV } from '../../src/core/home.ts';
-import { createGit, gitWithLivePushIn } from '../lib/git.ts';
+import { createGit, gitBytesIn, gitWithLivePushIn } from '../lib/git.ts';
 import type { ScrubRule } from '../scrub/rules.ts';
 import { scrubRules } from '../scrub/run.ts';
 import { realSleep, systemClock } from '../../src/core/lock.ts';
@@ -13,7 +13,7 @@ import { NODE_PRIORITIES, lowerStep, raiseToNormal, type Priorities } from '../.
 import { TimeZone } from '../../src/core/zone.ts';
 import { landedRun, type WorkCommit } from '../../src/merge/work-commits.ts';
 import { clearanceText } from '../../src/cli/approval-clearance.ts';
-import { type ClearMerge, type ClearTaskMerge, type ShipWrites, approvedRebase, clearMergeFrom, clearTaskMergeFrom, originRepoChanges, taskOfBranch, teamrigShipWritesOf, workCommitsOf } from './approval.ts';
+import { type ClearMerge, type ClearTaskMerge, type HashGit, type ShipWrites, approvedRebase, clearMergeFrom, clearTaskMergeFrom, originRepoChanges, taskOfBranch, teamrigShipWritesOf, workCommitsOf } from './approval.ts';
 import { shippedHostGlobs } from './host-globs.ts';
 import { buildScriptOf, buildSteps } from './build-steps.ts';
 import { type CatchUp, type CatchUpRequest, catchUp } from './catch-up.ts';
@@ -1438,6 +1438,8 @@ export function realMergeDeps(dir: string): MergeDeps {
   // Untrimmed, so a -z path list keeps a name that starts or ends with a space whole.
   const runGit = gitWithLivePushIn(dir);
   const git = (...gitArgs: string[]): string => runGit(gitArgs).trim();
+  const hashGit: HashGit = { text: runGit, bytes: gitBytesIn(dir) };
+  const gitBytes = (...gitArgs: string[]): Buffer => hashGit.bytes(gitArgs);
   const kitReader = { env: process.env, userHome: homedir(), files: nodeFiles(realSleep), clock: systemClock };
   const profiles = readProfiles();
   const changes = originRepoChanges(runGit, profiles);
@@ -1465,6 +1467,7 @@ export function realMergeDeps(dir: string): MergeDeps {
       catchUp(
         {
           git,
+          gitBytes,
           log: out,
           readText: (path) => readFileSync(join(dir, path), 'utf8'),
           writeText: (path, text) => writeFileSync(join(dir, path), text),
@@ -1476,15 +1479,15 @@ export function realMergeDeps(dir: string): MergeDeps {
         },
         request,
       ),
-    releaseCatchUp: request => catchUpRelease({ git, log: out }, request),
-    releaseRepush: request => repushHeldRelease({ git, log: out }, request),
+    releaseCatchUp: request => catchUpRelease({ git, gitBytes, log: out }, request),
+    releaseRepush: request => repushHeldRelease({ git, gitBytes, log: out }, request),
     workOf: rev => {
       const main = mainOf();
-      return workCommitsOf(runGit, rev, main.ref, main.writes);
+      return workCommitsOf(hashGit, rev, main.ref, main.writes);
     },
     landedOf: rev => {
       const main = mainOf();
-      return landedRun(workCommitsOf(runGit, rev, main.ref, main.writes), workCommitsOf(runGit, main.ref, rev, main.writes));
+      return landedRun(workCommitsOf(hashGit, rev, main.ref, main.writes), workCommitsOf(hashGit, main.ref, rev, main.writes));
     },
     pullTask: pullTaskFrom(process.env, kitReader),
     share: promptWhileHeld(stepShareOf(process.env, runOwnCli)),

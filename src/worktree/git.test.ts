@@ -253,6 +253,27 @@ describe('GIT_WORKTREES', () => {
     }
   });
 
+  it('gives two commits that differ in one byte outside UTF-8 two patches (T8325)', () => {
+    const repo = new TempRepo('wt-patch-bytes').init();
+    try {
+      repo.git('commit', '-q', '--allow-empty', '-m', 'base');
+      const base = repo.git('rev-parse', 'HEAD').trim();
+      const commitOf = (byte: number): string => {
+        repo.git('switch', '-q', '--detach', base);
+        repo.write('a.txt', Buffer.from([0x78, byte, 0x0a]));
+        repo.git('add', '-A');
+        repo.git('commit', '-q', '-m', `byte ${byte}`);
+        return repo.git('rev-parse', 'HEAD').trim();
+      };
+      const [one, two] = [commitOf(0xe8), commitOf(0xe9)];
+      const patches = git.patchIds(repo.dir, [one, two]);
+      assert.equal(patches?.size, 2);
+      assert.notEqual(patches.get(one), patches.get(two));
+    } finally {
+      repo.remove();
+    }
+  });
+
   it("counts the commits of a worktree's detached HEAD not on a base, as it counts a branch's (T1856)", () => {
     const { repo, worktree } = repoWithWorktree('wt-head-merged');
     try {

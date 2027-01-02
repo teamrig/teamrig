@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
+import { gitBytesIn } from '../lib/git.ts';
 import { TempRepo } from '../lib/temp-repo.ts';
 import { catchUpRelease, releaseMoveRefusal, repushHeldRelease } from './release-catch-up.ts';
 
@@ -10,6 +11,7 @@ describe('release catch-up (T5055)', () => {
   let repo: TempRepo;
   let logged: string[];
   const git = (...args: string[]): string => repo.git(...args).trim();
+  const gitBytes = (...args: string[]): Buffer => gitBytesIn(repo.dir, repo.env)(args);
   const commit = (path: string, content: string, message: string): string => {
     repo.write(path, content);
     git('add', '--all');
@@ -24,7 +26,7 @@ describe('release catch-up (T5055)', () => {
     git('push', '-q', 'origin', 'main');
     return { sha: onOrigin(RELEASE), tip: git('rev-parse', 'HEAD') };
   };
-  const catchUp = (sha: string, tip: string) => catchUpRelease({ git, log: (line) => logged.push(line) }, { head: RELEASE, sha, tip, main: 'main' });
+  const catchUp = (sha: string, tip: string) => catchUpRelease({ git, gitBytes, log: (line) => logged.push(line) }, { head: RELEASE, sha, tip, main: 'main' });
 
   const originOf = (of: TempRepo): string => join(of.outside, 'origin.git');
 
@@ -160,7 +162,7 @@ describe('release catch-up (T5055)', () => {
   });
 
   const HELD = ['https://github.com/o/r/actions/runs/1'];
-  const repush = (sha: string, tip: string) => repushHeldRelease({ git, log: (line) => logged.push(line) }, { head: RELEASE, sha, tip, main: 'main', held: HELD });
+  const repush = (sha: string, tip: string) => repushHeldRelease({ git, gitBytes, log: (line) => logged.push(line) }, { head: RELEASE, sha, tip, main: 'main', held: HELD });
 
   it('pushes a held head already on main again as a new sha with the same diff, on the same branch, and goes back (T5915)', () => {
     const sha = onOrigin(RELEASE);

@@ -247,6 +247,18 @@ function mergeContextOf(env: Env, reader: KitReader, changes: ChangeReads, hostG
 /** Runs git in the repo, `input` on its stdin when given, and returns its stdout; throws when git fails. */
 export type GitText = (args: readonly string[], input?: string) => string;
 
+/** Runs git as `GitText` does and returns its stdout byte for byte. */
+export type GitBytes = (args: readonly string[], input?: string) => Buffer;
+
+/**
+ * The git a patch hash is read by: `bytes` for each diff that is hashed, since text drops which byte outside UTF-8 stood
+ * in it and two contents would share a hash (T8325); `text` for the shas, subjects and versions beside it.
+ */
+export interface HashGit {
+  readonly text: GitText;
+  readonly bytes: GitBytes;
+}
+
 /**
  * The paths a ship writes again on every run, split by how an approval hashes them (security verdict T2914, F1):
  * - `generated`: folders the build empties and rebuilds (each ends in `/`), left out of every hash, since no
@@ -309,8 +321,8 @@ const DIFF_OPTIONS = ['--no-renames', '--no-color', '--no-ext-diff', '--text', '
  * it and any change to the branch's own lines moves it. A merge checks the branch it pushes against the fingerprint
  * of the head its approver named.
  */
-export function changePatch(git: GitText, rev: string, mainRef: string, writes: ShipWrites): string {
-  return changePatchFrom(git, git(['merge-base', rev, mainRef]).trim(), rev, writes);
+export function changePatch(git: HashGit, rev: string, mainRef: string, writes: ShipWrites): string {
+  return changePatchFrom(git, git.text(['merge-base', rev, mainRef]).trim(), rev, writes);
 }
 
 /**
@@ -318,8 +330,8 @@ export function changePatch(git: GitText, rev: string, mainRef: string, writes: 
  * first, the parent's last commit inside it, so the parent's work, which main holds under new shas, is no part of it
  * (T3343).
  */
-export function changePatchFrom(git: GitText, from: string, rev: string, writes: ShipWrites): string {
-  return diffHash(git(['diff', '--unified=0', ...DIFF_OPTIONS, from, rev, '--', '.', ...excludedOf(writes.generated)]), writes, shipsInAt(git, from, rev));
+export function changePatchFrom(git: HashGit, from: string, rev: string, writes: ShipWrites): string {
+  return diffHash(git.bytes(['diff', '--unified=0', ...DIFF_OPTIONS, from, rev, '--', '.', ...excludedOf(writes.generated)]), writes, shipsInAt(git.text, from, rev));
 }
 
 const excludedOf = (generated: readonly string[]): string[] => generated.map((path) => `:(exclude)${path}`);
@@ -345,10 +357,11 @@ function shipsInAt(git: GitText, from: string, rev: string): ShipsIn {
 
 /**
  * A diff's sections, each version file's masked (`maskedSection`) and each release stamp file's added stamps
- * (`stampedSection`); a version-only change leaves no line.
+ * (`stampedSection`); a version-only change leaves no line. The lines are latin1, one character per byte, so they hold
+ * every byte of the diff; the paths and versions they are searched for are ASCII, which reads the same in it.
  */
-function normalizedOf(diff: string, writes: ShipWrites, shipsIn: ShipsIn): string[] {
-  return sectionsOf(linesOf(diff)).flatMap((section) => {
+function normalizedOf(diff: Buffer, writes: ShipWrites, shipsIn: ShipsIn): string[] {
+  return sectionsOf(linesOf(diff.toString('latin1'))).flatMap((section) => {
     const path = sectionPath(section);
     const file = writes.versionFiles.find((one) => one.path === path);
     if (file !== undefined) return maskedSection(section, file);
@@ -361,12 +374,12 @@ function normalizedOf(diff: string, writes: ShipWrites, shipsIn: ShipsIn): strin
  * The sha256 of a diff with its blob ids and hunk positions dropped, so moving the lines it changes keeps it, and
  * each version file's version token masked.
  */
-function diffHash(diff: string, writes: ShipWrites, shipsIn: ShipsIn): string {
+function diffHash(diff: Buffer, writes: ShipWrites, shipsIn: ShipsIn): string {
   const normalized = normalizedOf(diff, writes, shipsIn)
     .filter((line) => !line.startsWith('index '))
     .map((line) => (line.startsWith('@@') ? '@@' : line))
     .join('\n');
-  return createHash('sha256').update(normalized).digest('hex');
+  return createHash('sha256').update(normalized, 'latin1').digest('hex');
 }
 
 /**
@@ -449,10 +462,10 @@ function changesNothing(hunk: readonly string[]): boolean {
  * raises the version is no work commit: a ship sets those again each run. Each patch id hashes the diff with 3 lines
  * of context, blob ids and hunk positions dropped; whitespace counts, unlike in git's, so a whitespace edit moves it.
  */
-export function workCommitsOf(git: GitText, rev: string, mainRef: string, writes: ShipWrites): WorkCommit[] {
-  const commits = commitRowsOf(git(['rev-list', '--reverse', '--parents', '--format=subject %s', rev, `^${mainRef}`]));
-  const shipsIn = shipsInAt(git, git(['merge-base', rev, mainRef]).trim(), rev);
-  const diffs = commitDiffsOf(git, commits.filter((commit) => !commit.merge).map((commit) => commit.sha), writes.generated);
+export function workCommitsOf(git: HashGit, rev: string, mainRef: string, writes: ShipWrites): WorkCommit[] {
+  const commits = commitRowsOf(git.text(['rev-list', '--reverse', '--parents', '--format=subject %s', rev, `^${mainRef}`]));
+  const shipsIn = shipsInAt(git.text, git.text(['merge-base', rev, mainRef]).trim(), rev);
+  const diffs = commitDiffsOf(git.bytes, commits.filter((commit) => !commit.merge).map((commit) => commit.sha), writes.generated);
   return commits.flatMap(({ sha, subject, merge }): WorkCommit[] => {
     if (merge) return [{ sha, subject, merge, patch: '' }];
     const diff = diffs.get(sha);
@@ -481,8 +494,8 @@ const DIFFS_PER_GIT = 200;
  * heads each commit by its sha even when it has no diff, so one git never read is missing here, not empty. A sha alone
  * on a line is always such a head: every line of a diff starts with a mark or a word of its header.
  */
-function commitDiffsOf(git: GitText, shas: readonly string[], generated: readonly string[]): ReadonlyMap<string, string> {
-  const diffs = new Map<string, string>();
+function commitDiffsOf(git: GitBytes, shas: readonly string[], generated: readonly string[]): ReadonlyMap<string, Buffer> {
+  const diffs = new Map<string, Buffer>();
   for (let from = 0; from < shas.length; from += DIFFS_PER_GIT) {
     const batch = shas.slice(from, from + DIFFS_PER_GIT);
     const heads = new Set(batch);
@@ -490,9 +503,9 @@ function commitDiffsOf(git: GitText, shas: readonly string[], generated: readonl
     let sha: string | null = null;
     let lines: string[] = [];
     const close = (): void => {
-      if (sha !== null) diffs.set(sha, lines.join('\n'));
+      if (sha !== null) diffs.set(sha, Buffer.from(lines.join('\n'), 'latin1'));
     };
-    for (const line of linesOf(printed)) {
+    for (const line of linesOf(printed.toString('latin1'))) {
       if (heads.has(line)) {
         close();
         sha = line;
@@ -524,7 +537,7 @@ export interface ApprovalReads extends RebaseReads {
  * The approval reads of a repo against `mainRef`. `writesOf` is called at each read, never here: a profile whose
  * regenerated paths no approval can skip (`shipWritesOf` throws) then refuses only a --merge, not every ship.
  */
-export function approvalReads(git: GitText, mainRef: string, writesOf: () => ShipWrites): ApprovalReads {
+export function approvalReads(git: HashGit, mainRef: string, writesOf: () => ShipWrites): ApprovalReads {
   return {
     patchOf: (rev, from) => (from === null ? changePatch(git, rev, mainRef, writesOf()) : changePatchFrom(git, from, rev, writesOf())),
     workOf: (rev) => workCommitsOf(git, rev, mainRef, writesOf()),

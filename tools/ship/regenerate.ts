@@ -76,17 +76,25 @@ export interface ReplayPlan {
 }
 
 type Git = (...args: string[]) => string;
+type GitBytes = (...args: string[]) => Buffer;
+
+/** The git a replay is planned by: `git` for what it reads as text, `gitBytes` for the version files it compares. */
+export interface ReplayReads {
+  readonly git: Git;
+  readonly gitBytes: GitBytes;
+}
 
 const versionAt = (git: Git, rev: string, file: VersionFile): Version => versionIn(git('show', `${rev}:${file.path}`), file);
 
 /**
- * The file at `rev` with its version written as one fixed word, so two texts that differ only in the version a ship
- * or a catch-up rewrites read equal; null when the file is not there.
+ * The file at `rev` with its version written as one fixed word, so two contents that differ only in the version a ship
+ * or a catch-up rewrites read equal; null when the file is not there. It is read as latin1, one character per byte, so
+ * a byte outside UTF-8 or a blank at the file's end counts (T8325); the version's pattern is ASCII, the same in it.
  */
-export function maskedAt(git: Git, rev: string, file: VersionFile): string | null {
+export function maskedAt(gitBytes: GitBytes, rev: string, file: VersionFile): string | null {
   let text: string;
   try {
-    text = git('show', `${rev}:${file.path}`);
+    text = gitBytes('show', `${rev}:${file.path}`).toString('latin1');
   } catch {
     return null;
   }
@@ -97,14 +105,14 @@ export function maskedAt(git: Git, rev: string, file: VersionFile): string | nul
  * Whether the commit changes `path` only as a regeneration does: a path in the dist, or a version file or follower of
  * which it changes nothing but the version. Any other change to a version file is work to replay (T5869).
  */
-function regeneratedIn(git: Git, regeneration: Regeneration, commit: LoggedCommit, path: string): boolean {
+function regeneratedIn(gitBytes: GitBytes, regeneration: Regeneration, commit: LoggedCommit, path: string): boolean {
   if (!isRegenerated(path, listedPaths(regeneration))) return false;
   const file = [...regeneration.versionFiles, ...regeneration.followers].find((listed) => listed.path === path);
   if (file === undefined) return true;
   const [parent] = commit.parents;
   if (parent === undefined) return false;
-  const before = maskedAt(git, parent, file);
-  return before !== null && before === maskedAt(git, commit.sha, file);
+  const before = maskedAt(gitBytes, parent, file);
+  return before !== null && before === maskedAt(gitBytes, commit.sha, file);
 }
 
 /**
@@ -133,11 +141,11 @@ function followOf(git: Git, regeneration: Regeneration, dropped: readonly Logged
  * when the raise on main sets another (a doc's "since 0.416.0" would go stale). Any of those ships again with its plan
  * (`ship.ts <dir> <plan.json> --merge`), which sets the raise and the mentions on main's version (sync.ts).
  */
-export function planReplay(git: Git, regeneration: Regeneration, base: string, sha: string, tip: string): ReplayPlan | string {
+export function planReplay({ git, gitBytes }: ReplayReads, regeneration: Regeneration, base: string, sha: string, tip: string): ReplayPlan | string {
   const commits = parseLog(git('log', '--reverse', '--format=%x00%H %P', '--name-only', `${base}..${sha}`));
   const merge = commits.find((commit) => commit.parents.length > 1);
   if (merge !== undefined) return `it holds the merge commit ${merge.sha.slice(0, 9)}, which is not replayed`;
-  const regenerated = new Map(commits.map((commit) => [commit, commit.files.map((file) => regeneratedIn(git, regeneration, commit, file))]));
+  const regenerated = new Map(commits.map((commit) => [commit, commit.files.map((file) => regeneratedIn(gitBytes, regeneration, commit, file))]));
   const mixed = commits.find((commit) => {
     const marks = regenerated.get(commit) ?? [];
     return marks.includes(true) && marks.includes(false);

@@ -77,7 +77,7 @@ export class TempRepo {
   }
 
   /** Writes a file at a `/`-separated path under `dir`, creating its folders; returns its absolute path. */
-  write(path: string, content: string): string {
+  write(path: string, content: string | Uint8Array): string {
     const absolute = join(this.dir, ...path.split('/'));
     mkdirSync(dirname(absolute), { recursive: true });
     writeFileSync(absolute, content);

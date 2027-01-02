@@ -5,7 +5,7 @@ import { EXIT, RefusedError } from '../../src/cli/runtime.ts';
 import { mergeStandingOf, type MergeStanding } from '../../src/cli/ship-approval.ts';
 import { CLAUDE_SESSION, CliHarness, TEAM, TEAM_HOME } from '../../src/testing/cli-harness.ts';
 import { shippedHostGlobs } from './host-globs.ts';
-import { gitSyncIn } from '../lib/git.ts';
+import { gitBytesIn, gitSyncIn } from '../lib/git.ts';
 import { TempRepo } from '../lib/temp-repo.ts';
 import { landedRun, type WorkCommit, workChanges } from '../../src/merge/work-commits.ts';
 import { DEFAULT_SENSITIVE_PATHS } from '../../src/config/defaults.ts';
@@ -30,11 +30,19 @@ import {
   taskOfBranch,
   teamrigShipWritesOf,
   workCommitsOf,
+  type HashGit,
 } from './approval.ts';
 import { profileFor, readProfiles } from './repos.ts';
 import { TEAMRIG_RELEASE_MANIFEST, TEAMRIG_RELEASE_STAMPS, TEAMRIG_SHIP_VERSION_FILES, TEAMRIG_VERSION_FILES } from './version-bump.ts';
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567';
+
+/** The git the hashed reads run in `repo()`, asked at each call, since each test starts in a repo of its own. */
+const hashGitOf = (repo: () => TempRepo): HashGit => ({
+  text: (args, input) => gitSyncIn(repo().dir, repo().env)(args, input),
+  bytes: (args, input) => gitBytesIn(repo().dir, repo().env)(args, input),
+});
+
 const MANIFEST = 'plugins/teamrig/.claude-plugin/plugin.json';
 const VERSION_TS = 'src/core/version.ts';
 /** A key a plugin manifest runs commands by, in every session that loads it. */
@@ -589,7 +597,7 @@ describe('changePatch on a repo with no src/core/version.ts, as teamrig-pane is 
 
   it('fingerprints a head whose diff changes a Markdown file, which read teamrig\'s version file and threw before', () => {
     const writes = teamrigShipWritesOf(['dist/', PANE_MANIFEST, TEAMRIG_RELEASE_MANIFEST.path]);
-    const git = (args: readonly string[], input?: string): string => gitSyncIn(repo.dir, repo.env)(args, input);
+    const git = hashGitOf(() => repo);
     const approved = changePatch(git, 'HEAD', 'main', writes);
     assert.match(approved, /^[0-9a-f]{64}$/);
     repo.write(README, '# Pane\n\nRuns on Node 24 (since 0.85.0).\n');
@@ -601,7 +609,7 @@ describe('changePatch on a repo with no src/core/version.ts, as teamrig-pane is 
 describe('changePatch: the fingerprint of what a branch changes over main', () => {
   const WRITES = shipWritesOf(['dist/', MANIFEST, VERSION_TS], TEAMRIG_VERSION_FILES, TEAMRIG_RELEASE_STAMPS);
   let repo: TempRepo;
-  const git = (args: readonly string[], input?: string): string => gitSyncIn(repo.dir, repo.env)(args, input);
+  const git = hashGitOf(() => repo);
   const commitFiles = (subject: string, files: Readonly<Record<string, string>>): string => {
     for (const [path, text] of Object.entries(files)) repo.write(path, text);
     repo.git('add', '--', ...Object.keys(files));
@@ -871,6 +879,21 @@ describe('changePatch: the fingerprint of what a branch changes over main', () =
       assert.deepEqual(workChanges(work(approved), work()), [`changed ${approved.slice(0, 9)} "docs: notes", now ${swapped.slice(0, 9)}`]);
     });
 
+    it('tells apart two contents that differ only in a byte outside UTF-8, by the fingerprint too (T8325)', () => {
+      const base = repo.git('rev-parse', 'HEAD').trim();
+      const commitByte = (byte: number): string => {
+        repo.write('notes.txt', Buffer.from([0x63, byte, 0x0a]));
+        repo.git('add', '--', 'notes.txt');
+        repo.git('commit', '-q', '-m', 'docs: notes');
+        return repo.git('rev-parse', 'HEAD').trim();
+      };
+      const approved = commitByte(0xe8);
+      repo.git('checkout', '-q', '-b', 't1-latin', base);
+      const swapped = commitByte(0xe9);
+      assert.deepEqual(workChanges(work(approved), work(swapped)), [`changed ${approved.slice(0, 9)} "docs: notes", now ${swapped.slice(0, 9)}`]);
+      assert.notEqual(patch(swapped), patch(approved));
+    });
+
     it('moves the patch id of a commit whose own lines or context changed', () => {
       const approved = repo.git('rev-parse', 'HEAD').trim();
       repo.git('checkout', '-q', 'main');
@@ -895,9 +918,15 @@ describe('changePatch: the fingerprint of what a branch changes over main', () =
 
     it('starts as many gits for a long range as for a short one (T8187)', () => {
       let starts = 0;
-      const counted = (args: readonly string[], input?: string): string => {
-        starts += 1;
-        return git(args, input);
+      const counted: HashGit = {
+        text: (args, input) => {
+          starts += 1;
+          return git.text(args, input);
+        },
+        bytes: (args, input) => {
+          starts += 1;
+          return git.bytes(args, input);
+        },
       };
       const startsOf = (): number => {
         starts = 0;
@@ -921,7 +950,7 @@ describe('changePatch: the fingerprint of what a branch changes over main', () =
     });
 
     it('throws when git printed no diff for a commit, never reading it as one that changes nothing (T8187)', () => {
-      assert.throws(() => workCommitsOf((args) => git(args, ''), 'HEAD', 'main', WRITES), /git diff-tree printed nothing for the commit [0-9a-f]{40}/);
+      assert.throws(() => workCommitsOf({ ...git, bytes: (args) => git.bytes(args, '') }, 'HEAD', 'main', WRITES), /git diff-tree printed nothing for the commit [0-9a-f]{40}/);
     });
   });
 });
@@ -929,7 +958,7 @@ describe('changePatch: the fingerprint of what a branch changes over main', () =
 describe('a branch stacked on a parent that merged first keeps its approval once rebased past the parent (T3343)', () => {
   const WRITES = shipWritesOf(['dist/', MANIFEST, VERSION_TS], TEAMRIG_VERSION_FILES, TEAMRIG_RELEASE_STAMPS);
   let repo: TempRepo;
-  const git = (args: readonly string[], input?: string): string => gitSyncIn(repo.dir, repo.env)(args, input);
+  const git = hashGitOf(() => repo);
   const commitFiles = (subject: string, files: Readonly<Record<string, string>>): string => {
     for (const [path, text] of Object.entries(files)) repo.write(path, text);
     repo.git('add', '--', ...Object.keys(files));
