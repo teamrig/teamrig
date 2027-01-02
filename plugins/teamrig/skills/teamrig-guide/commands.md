@@ -12697,8 +12697,13 @@ tab file (`<team>/state/tabs/<id>.json`, which the tab-status, tool-end and stop
 the team's other tabs now, of a kind `needsYou.kinds` names: a permission prompt, a question or plan, an MCP form, a
 `Decision needed:` line or an API error. A file whose Claude Code process no longer runs asks nobody. During the
 owner's open meeting each ask still shows, but offers Focus only when its task is a p0 one. With `needsYou.osToast`
-on, it also starts one OS notification per ask across the team, marked sent under a lock so one tab sends it. It
-writes nothing else. Stdin: `{"session_id", "cwd"}`.
+on, it also starts one OS notification per ask across the team, marked sent under a lock so one tab sends it.
+
+An asking tab that crashes changes no file, so while asks show one tab of the team looks for it every 10 s. That tab
+holds the watch in `<team>/state/needs-you-watch.json` for 60 s from its last look; any other tab takes it after that.
+Each look asks whether the process is there; what it runs is asked once an ask is 5 minutes old and then every 5
+minutes, once for the whole team, as that starts a program. The tab that finds an ask's process ended writes
+`<team>/state/tab-asks.stamp`, so every other tab looks at once. Stdin: `{"session_id", "cwd"}`.
 
 Flags: none.
 
@@ -12712,9 +12717,9 @@ Output: one JSON line, exit 0: `{"kind":"asks","asks"}` (`asks`: newest first, e
 `{"session","tab","kind","text","task","since","focus"}`, `tab` the asking tab's title and `focus` whether its band
 offers Focus), or `{"kind":"off","why"}`. Each also carries `watch`, the files and folders the answer read that can
 turn no ask into one (`<team>/state/tab-asks.stamp`, which the same hooks write only when an ask begins, changes or
-ends, the team config, the renames and the inbox marks; the config alone with `needsYou.enabled` off; none outside a
-team session), and `recheckAt`, epoch ms: 10 s on while asks show, since a tab's process ending changes no file; else
-null. A mod that finds neither looks every 10 s.
+ends, the team config, the renames, the inbox marks and the meeting; the config alone with `needsYou.enabled` off;
+none outside a team session), and `recheckAt`, epoch ms: while asks show, 10 s on for the tab that holds the watch and
+10 s after that watch runs out for the others; else null. A mod that finds neither looks every 10 s.
 
 ### teamrig hook needs-you-focus
 

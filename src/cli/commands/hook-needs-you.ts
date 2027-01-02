@@ -5,6 +5,7 @@ import { LockBusyError } from '../../core/lock.ts';
 import { showNotice } from '../../meeting/notify.ts';
 import { MeetingStore, phaseOf } from '../../meeting/state.ts';
 import { focusTab, sessionTabTitles, type FocusOutcome } from '../../open/focus.ts';
+import { AskWatchStore, nextAskWatch, provenAsks, type AskWatch, type ProvenAsks } from '../../tabs/ask-watch.ts';
 import type { NeedKind } from '../../tabs/need-kind.ts';
 import { TabNeedStore } from '../../tabs/need.ts';
 import { asksFor, NeedsYouSent, offersFocus, type AskingTab } from '../../tabs/needs-you.ts';
@@ -36,9 +37,10 @@ export interface ShownAsk {
  * time set), else at the hand's own recheck. The watch names every file the answer read that can turn no ask into
  * one: the asks stamp, written after every ask that begins, changes or ends (never the tabs folder, which changes at
  * each turn's start and end in any tab and so started a CLI in every other tab, #4017),
- * the team config (`needsYou`, the roster), the renames and the inbox marks that bind a tab to its session. What no
- * file shows, an asking tab's process ending and the meeting's Focus gate, matters only while asks are shown, so
- * an answer with asks sets `recheckAt` to ASKS_RECHECK_MS on. With `needsYou.enabled` off only the config can turn
+ * the team config (`needsYou`, the roster), the renames and the inbox marks that bind a tab to its session, and the
+ * meeting, which holds the Focus. What no file shows is an asking tab's process ending: while asks are shown one tab of
+ * the team looks for it every ASKS_RECHECK_MS and writes the stamp, and the others' `recheckAt` comes only once that
+ * tab's watch would have run out (src/tabs/ask-watch.ts, T8455). With `needsYou.enabled` off only the config can turn
  * the band on, so that answer names the config alone.
  */
 export interface NeedsYouLook {
@@ -49,9 +51,6 @@ export interface NeedsYouLook {
 /** What `hook needs-you` answers the plugin's mod, one JSON line: the other tabs' asks now, newest first; or why none. */
 export type NeedsYouAnswer = ({ readonly kind: 'asks'; readonly asks: readonly ShownAsk[] } | { readonly kind: 'off'; readonly why: string }) & NeedsYouLook;
 
-/** How soon a mod showing asks asks again: the hand's tick (src/mod/needs-you-hand.ts NEEDS_YOU_TICK_MS). */
-export const ASKS_RECHECK_MS = 10_000;
-
 /** What `hook needs-you-focus` answers: how bringing the asking tab to the front went, or why it was not tried. */
 export type NeedsYouFocusAnswer =
   | { readonly kind: FocusOutcome['kind']; readonly text: string }
@@ -61,7 +60,7 @@ export type NeedsYouFocusAnswer =
 /** The files a found tab's answer read: see NeedsYouLook. */
 function watchOf(scope: Found): readonly string[] {
   const { paths } = scope.kit;
-  return [paths.tabAsks, paths.config, paths.renames, paths.inboxMarks];
+  return [paths.tabAsks, paths.config, paths.renames, paths.inboxMarks, paths.meeting];
 }
 
 function answer(runtime: CliRuntime, value: NeedsYouAnswer | NeedsYouFocusAnswer): ExitCode {
@@ -78,17 +77,46 @@ async function scopeOf(runtime: CliRuntime, origin: HookOrigin | undefined): Pro
   return scope;
 }
 
+/** The team's asks at one look: every tab's as its file says, the watch they were looked at by, and which still run. */
+interface AsksNow {
+  readonly asking: readonly AskingTab[];
+  readonly watch: AskWatch;
+  readonly proven: ProvenAsks;
+}
+
 /**
- * The team's asks now (own: null for every tab's), of the kinds the config names. A file whose Claude Code process no
- * longer runs is a tab that ended without its SessionEnd (a crash, a killed window): it asks nobody. A file with no
- * process recorded is kept, since nothing tells it ended. Sessions off the roster are left out.
+ * The team's asks now, the caller's own too, of the kinds the config names. A file whose AI CLI process no longer runs
+ * is a tab that ended without its SessionEnd (a crash, a killed window): it asks nobody. Sessions off the roster are
+ * left out. Writes nothing.
  */
-async function liveAsks(runtime: CliRuntime, scope: Found, own: string | null): Promise<AskingTab[]> {
-  const tabs = await new TabNeedStore(runtime.files, scope.kit.paths).readAll();
+async function asksNow(runtime: CliRuntime, scope: Found): Promise<AsksNow> {
+  const [tabs, watch] = await Promise.all([new TabNeedStore(runtime.files, scope.kit.paths).readAll(), new AskWatchStore(runtime.files, scope.kit.paths.needsYouWatch).read()]);
   const members = new Set(scope.roster.ids);
-  const asks = asksFor(tabs, own, scope.config.needsYou.kinds).filter((need) => members.has(need.session));
-  const live = await Promise.all(asks.map(async (need) => need.pid === null || (await hostSessionRunOf(runtime, need.pid)) !== 'other'));
-  return asks.filter((_, index) => live[index] === true);
+  const asking = asksFor(tabs, null, scope.config.needsYou.kinds).filter((need) => members.has(need.session));
+  const processes = {
+    alive: (pid: number) => runtime.sessionProcesses.alive(pid),
+    runsSession: async (pid: number) => (await hostSessionRunOf(runtime, pid)) !== 'other',
+  };
+  return { asking, watch, proven: await provenAsks(asking, watch, scope.id, processes, runtime.clock.now()) };
+}
+
+/** The asks of the tabs other than the caller's. */
+function othersOf(scope: Found, now: AsksNow): readonly AskingTab[] {
+  return now.proven.live.filter((need) => need.session !== scope.id);
+}
+
+/** Keeps the team's watch after this look, tells the other tabs of each ask that ended, and says when to look again. */
+async function keepWatch(runtime: CliRuntime, scope: Found, now: AsksNow, shows: boolean): Promise<number | null> {
+  const step = nextAskWatch(now.watch, now.asking, now.proven, scope.id, shows, runtime.clock.now());
+  if (step.write !== undefined) {
+    await new AskWatchStore(runtime.files, scope.kit.paths.needsYouWatch).write(step.write);
+  }
+  const [ended] = step.ended;
+  if (ended !== undefined) {
+    // One mark tells of them all, as each tab reads every ask again.
+    await new TabNeedStore(runtime.files, scope.kit.paths).stampAsks(ended);
+  }
+  return step.recheckAt;
 }
 
 async function meetingOpen(runtime: CliRuntime, scope: Found): Promise<boolean> {
@@ -120,8 +148,7 @@ const OWN_TASK = /^T\d{1,9}$/;
  * of any tab. The chat notice is the host's alert job's (D1) and carries the tab and the ask's kind alone, never the
  * ask's own words: those are the asking session's, and a worker reaches the user through its leader.
  */
-async function notifyNew(runtime: CliRuntime, scope: Found): Promise<void> {
-  const all = await liveAsks(runtime, scope, null);
+async function notifyNew(runtime: CliRuntime, scope: Found, all: readonly AskingTab[]): Promise<void> {
   const sent = new NeedsYouSent(runtime.files, scope.kit.paths.needsYouSent);
   let fresh: AskingTab[];
   try {
@@ -144,7 +171,7 @@ async function notifyNew(runtime: CliRuntime, scope: Found): Promise<void> {
 }
 
 /**
- * `hook needs-you`, run by the mod's NeedsYouHand in every open tab of the team every few seconds (T2511): the asks of
+ * `hook needs-you`, run by the mod's NeedsYouHand in every open tab of the team as its last answer said (T2511): the asks of
  * the team's other tabs (a permission prompt, a question, a form, a decision line), newest first, for the tab's toast
  * and its band with Focus and Dismiss. During the owner's open meeting the band offers Focus only for a p0 task's ask.
  * With `needsYou.osToast` on it also sends one OS notification per ask across the team.
@@ -160,16 +187,17 @@ export async function needsYou(args: ParsedArgs, runtime: CliRuntime): Promise<E
   if (!scope.config.needsYou.enabled) {
     return answer(runtime, { kind: 'off', why: 'needsYou.enabled is false', watch: [scope.kit.paths.config], recheckAt: null });
   }
+  const now = await asksNow(runtime, scope);
   // Declarations alone, not the adapters: a team whose connectors are a tracker and a code host loads no chat code.
   const chats = (await runtime.chats.ids(scope.config)).length > 0;
   if (scope.config.needsYou.osToast || chats) {
-    await notifyNew(runtime, scope);
+    await notifyNew(runtime, scope, now.proven.live);
   }
   if (chats) {
     // This hook ticks in every tab, so it is where a digest held past its window goes out (#2806).
     await flushChatOutbox(runtime, { paths: scope.kit.paths, config: scope.config, roster: scope.roster });
   }
-  const asks = await liveAsks(runtime, scope, scope.id);
+  const asks = othersOf(scope, now);
   const focus = await focusGateOf(runtime, scope, asks);
   const shown = asks.map((need) => ({
     session: need.session,
@@ -180,7 +208,7 @@ export async function needsYou(args: ParsedArgs, runtime: CliRuntime): Promise<E
     since: need.since,
     focus: focus(need),
   }));
-  const recheckAt = shown.length === 0 ? null : runtime.clock.now() + ASKS_RECHECK_MS;
+  const recheckAt = await keepWatch(runtime, scope, now, shown.length > 0);
   return answer(runtime, { kind: 'asks', asks: shown, watch: watchOf(scope), recheckAt });
 }
 
@@ -212,7 +240,7 @@ export async function needsYouFocus(args: ParsedArgs, runtime: CliRuntime): Prom
   if (target === undefined) {
     return answer(runtime, { kind: 'refused', why: 'stdin names no session' });
   }
-  const need = (await liveAsks(runtime, scope, scope.id)).find((each) => each.session === target);
+  const need = othersOf(scope, await asksNow(runtime, scope)).find((each) => each.session === target);
   if (need === undefined) {
     return answer(runtime, { kind: 'refused', why: `${target} asks nothing now` });
   }

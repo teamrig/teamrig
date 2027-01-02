@@ -138,6 +138,7 @@ export const TEAM_FILES: Readonly<Record<TeamFileKey, FileKind>> = {
   tabAsks: machine(),
   needsYouSent: machine(),
   needsYouLock: machine(),
+  needsYouWatch: machine(),
   promptHoldsPaged: machine(),
   sessionLog: machine(),
   closing: machine(true),
