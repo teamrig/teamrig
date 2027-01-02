@@ -1,6 +1,4 @@
 import { join, resolve } from 'node:path';
-import { gitKeys } from '../../composition/git-keys.ts';
-import { wireCredentialHelper } from '../../worktree/credential-helper.ts';
 import { LeadTree } from '../../config/lead-tree.ts';
 import { samePath } from '../../core/paths.ts';
 import { classOf } from '../../register/focus.ts';
@@ -12,11 +10,11 @@ import { removalRefusal } from '../../worktree/owner.ts';
 import { carryOut, clearLeftover, describeLeftover, describePlan, planRemoval, type RemovalPlan, type WorktreeFolder } from '../../worktree/remove.ts';
 import { credentialFreeHooks } from '../../deploy/hooks.ts';
 import { onePositional, UsageError, type ParsedArgs } from '../args.ts';
-import { helperRequestOf } from '../git-helper-request.ts';
 import { hostNameOf, identityOf } from '../host.ts';
 import { taskIdOf } from '../inputs.ts';
 import { rosterOf } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { wireSavedKey } from '../saved-key-helper.ts';
 import { hiddenVariablesOf } from '../secret-env.ts';
 import { repoAt, reposOf, teamAt, type TeamAt } from '../team-repos.ts';
 import { worktreeFolderOf } from '../worktree-folder.ts';
@@ -55,11 +53,7 @@ export async function add(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
  * leaves git as it was and is said as a NOTE, the worktree being made; a config write that fails is FAILED.
  */
 async function wireHelper(mainDir: string, runtime: CliRuntime): Promise<ExitCode> {
-  const keys = gitKeys(runtime.credentials);
-  const end = await wireCredentialHelper(await helperRequestOf(runtime, mainDir), {
-    git: runtime.worktrees.git,
-    scopeOf: async (url) => await keys.scopeOf(url, runtime.http),
-  });
+  const end = await wireSavedKey(runtime, mainDir);
   switch (end.kind) {
     case 'wired':
       runtime.out.stdout(`OK ${end.line}`);

@@ -1829,7 +1829,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       checks the self-merge gates (a live task of its own, a pass record of the rebased tree, commit
       sizes, a test changed with source, reviewGate on: REFUSED on a miss, held for the session's leader
       with the set command that asks, except a task miss; each merge is a line in merges.jsonl)
-      and pushes (each a queued step
+      and pushes with the key saved for the origin's owner, else with git's login settings as they were, saying which (each a queued step
       in the ledger; again when origin moved meanwhile), or, where delivery.repos.<name>.merge is
       set, runs its command in place of the push (0 merged, once origin holds it; 75 WAITING, say on a
       pull request's checks: run merge again once it merged), records the merge as a deploy of deploysOnPush, deletes the branch on origin

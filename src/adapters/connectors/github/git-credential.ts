@@ -110,11 +110,11 @@ export async function githubHelperScope(remoteUrl: string, keys: Pick<RepoTokens
   // The raw prefix too: URL drops a default `:443`, which git would still send as the host, so the helper would quit there.
   const url = URL.canParse(remoteUrl) && remoteUrl.toLowerCase().startsWith(`https://${GITHUB_HOST}/`) ? new URL(remoteUrl) : undefined;
   if (url === undefined || url.protocol !== 'https:' || url.hostname !== GITHUB_HOST || url.port !== '' || url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') {
-    return { skip: `origin ${remoteUrl} is no https://${GITHUB_HOST}/<owner>/<name> URL` };
+    return { skip: `${originName(remoteUrl)} is no https://${GITHUB_HOST}/<owner>/<name> URL free of a login, port, query or fragment` };
   }
   const repo = repoOfGitPath(url.pathname.slice(1));
   if (repo === undefined) {
-    return { skip: `origin ${remoteUrl} names no <owner>/<name> repository` };
+    return { skip: `${originName(remoteUrl)} names no <owner>/<name> repository` };
   }
   const access = await keys.accessFor(`${repo.owner}/${repo.name}`);
   if (access instanceof NoAccessError) {
@@ -136,8 +136,21 @@ export async function githubHelperScope(remoteUrl: string, keys: Pick<RepoTokens
           `remove it with git config --local --remove-section credential.https://${GITHUB_HOST}`,
       };
     case 'unknown':
-      return { skip: `teamrig could not tell whether the key saved as ${access.credential} can push to ${repo.owner}/${repo.name} (${rights.why}); the next worktree add asks again` };
+      return { skip: `teamrig could not tell whether the key saved as ${access.credential} can push to ${repo.owner}/${repo.name} (${rights.why}); the next worktree add or merge asks again` };
   }
+}
+
+/**
+ * The origin as a skip text may name it: these texts reach the terminal and a detached step's log file, and an origin
+ * can hold a login. So only its scheme, host and path are named, and an origin that is no URL with a host, or still
+ * holds an `@` (a login cut by an unencoded `/`), is not quoted at all.
+ */
+function originName(remoteUrl: string): string {
+  const url = URL.canParse(remoteUrl) ? new URL(remoteUrl) : undefined;
+  if (url === undefined || url.host === '' || url.pathname.includes('@')) {
+    return 'origin (not shown, as it may hold a login)';
+  }
+  return `origin ${url.protocol}//${url.host}${url.pathname}`;
 }
 
 function quit(why: string): GitAnswer {
