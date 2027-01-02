@@ -105,6 +105,16 @@ describe('nodeHookRunner', () => {
     assert.equal(lowered[0]?.[1], STEP_PRIORITY);
   });
 
+  it('leaves a hook that keeps its priority at the one it started with', async () => {
+    const lowered: number[] = [];
+    const recording = nodeHookRunner(process.platform, nodeTreeKill(process.platform), {
+      of: () => constants.priority.PRIORITY_NORMAL,
+      set: (pid) => lowered.push(pid),
+    });
+    assert.deepEqual(await recording.run(request('', { keepsPriority: true }).request), { kind: 'exited', code: 0 });
+    assert.deepEqual(lowered, []);
+  });
+
   it('runs its hook at below-normal priority on this host', async () => {
     const { lines, request: run } = request('console.log(require("node:os").getPriority())');
     assert.deepEqual(await runner.run(run), { kind: 'exited', code: 0 });

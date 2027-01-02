@@ -39,6 +39,7 @@ describe('applyUpdate', () => {
     ]);
     assert.equal(hooks.ran[0]?.timeoutMs, APPLY_TIMEOUT_MS);
     assert.equal(hooks.ran[0]?.cwd, '/home');
+    assert.deepEqual(hooks.ran.map((request) => request.keepsPriority), [true, true]);
   });
 
   it('stops at the first step that fails, naming it with what it printed', async () => {

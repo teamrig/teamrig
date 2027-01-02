@@ -32,6 +32,8 @@ export interface HookRequest {
   readonly onLine: (line: string) => void;
   /** Hears each line the hook prints on stderr, as it comes; without it the hook's stderr is this process's. */
   readonly onErrorLine?: (line: string) => void;
+  /** Runs the hook at this process's own priority, not below normal: for a short program a person started and waits for. */
+  readonly keepsPriority?: boolean;
 }
 
 /** How a hook ended: as a step does, killed by its stop too, or not started at all (no such program, or a missing folder). */
@@ -87,7 +89,7 @@ function readLines(stream: Readable | null, onLine: ((line: string) => void) | u
 
 /**
  * The real runner: Node's `spawn` with no shell, stdout read line by line, lowered to below-normal priority as it
- * starts, as a queued step is (a merge or deploy command is one); its time limit or its `stop` kills the tree. A killed
+ * starts, as a queued step is (a merge or deploy command is one), unless it keeps its priority; its time limit or its `stop` kills the tree. A killed
  * hook is reported once the kill is done.
  */
 export function nodeHookRunner(platform: NodeJS.Platform, kill: TreeKill = nodeTreeKill(platform), priorities: Priorities = NODE_PRIORITIES): HookRunner {
@@ -114,7 +116,7 @@ export function nodeHookRunner(platform: NodeJS.Platform, kill: TreeKill = nodeT
           windowsHide: true,
           detached: platform !== 'win32',
         });
-        if (child.pid !== undefined) {
+        if (child.pid !== undefined && request.keepsPriority !== true) {
           lowerStep(priorities, child.pid);
         }
         let killed: RunKill | undefined;

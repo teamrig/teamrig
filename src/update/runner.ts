@@ -58,7 +58,10 @@ export async function applyUpdate(deps: ApplyDeps, plugin: string, marketplace: 
   return runSteps(deps, deps.plugin.updateSteps(plugin, marketplace));
 }
 
-/** Runs each of the host program's `steps` in order, each killed past APPLY_TIMEOUT_MS, until one fails. */
+/**
+ * Runs each of the host program's `steps` in order, each killed past APPLY_TIMEOUT_MS, until one fails. A person asked
+ * for them and waits: below normal, a full CPU starves a plugin's clone until the limit stops it (T8512).
+ */
 export async function runSteps(deps: StepDeps, steps: readonly (readonly string[])[]): Promise<ApplyOutcome> {
   for (const step of steps) {
     const lines: string[] = [];
@@ -68,6 +71,7 @@ export async function runSteps(deps: StepDeps, steps: readonly (readonly string[
       cwd: deps.cwd,
       env: deps.env,
       timeoutMs: APPLY_TIMEOUT_MS,
+      keepsPriority: true,
       onLine: (line) => lines.push(line),
       onErrorLine: (line) => errorLines.push(line),
     });
