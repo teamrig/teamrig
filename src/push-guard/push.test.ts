@@ -426,6 +426,17 @@ describe('evaluatePushes: where a push hides', () => {
     ]);
   });
 
+  it('reads the same command behind the kit launcher’s own words', () => {
+    expectRows([
+      ['teamrig --launcher-entry main queue --what x -- git push origin main', 'ask'],
+      ['teamrig --launcher-event Stop test -- git push -f origin main', 'deny'],
+      ['teamrig --launcher-entry main --launcher-event Stop queue --what x -- "git push origin main"', 'ask'],
+      ['teamrig --launcher-entry main queue --what x -- git push origin feature', 'allow'],
+      ['teamrig --launcher-entry $X queue --what x -- git push origin main', 'ask', 'doubt'],
+      ['teamrig.ps1 --launcher-entry main queue --what x -- git push origin main', 'ask'],
+    ]);
+  });
+
   it('reads the command teamrig pipeline freeze --while runs after its --, outside the queue', () => {
     expectRows([
       ['teamrig pipeline freeze --while --reason "PC down" -- git push -f origin main', 'deny'],

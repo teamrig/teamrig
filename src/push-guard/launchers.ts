@@ -308,6 +308,11 @@ const TEAMRIG_RUNNERS: ReadonlySet<string> = new Set(['queue', 'heavy', 'test', 
  * `--`, so judging them refuses nothing that would run.
  */
 const TEAMRIG_WRAPPERS: ReadonlySet<string> = new Set([...TEAMRIG_RUNNERS, 'pipeline']);
+/**
+ * The flags the kit launcher takes off the front of teamrig's words, each with the word after it (src/kit/launcher.ts
+ * `ENTRY_FLAG` and `EVENT_FLAG`, not imported, so a guard loads no launcher code; a spec holds them equal).
+ */
+export const LAUNCHER_FLAGS: ReadonlySet<string> = new Set(['--launcher-entry', '--launcher-event']);
 /** The shell Node's `spawn` starts with `shell: true`, which runs a teamrig runner's command given as one word. */
 export const SPAWN_SHELL: ShellDialect = process.platform === 'win32' ? 'cmd' : 'bash';
 
@@ -337,6 +342,32 @@ const PROGRAM_FILE = /\.(?:exe|com)$/i;
 export function programName(text: string): string {
   const base = text.slice(Math.max(text.lastIndexOf('/'), text.lastIndexOf('\\')) + 1).toLowerCase();
   return base.replace(/\.(?:exe|cmd|bat|com)$/, '');
+}
+
+/** True when `name`, as {@link programName} gives it, is teamrig's: its launcher, or a PowerShell script named as it. */
+export function isTeamrig(name: string): boolean {
+  return name === 'teamrig' || name === 'teamrig.ps1';
+}
+
+/** True when `word` is one of the kit launcher's own flags. */
+export function isLauncherFlag(word: ShellWord | undefined): boolean {
+  return word !== undefined && !word.dynamic && LAUNCHER_FLAGS.has(word.text);
+}
+
+/**
+ * The words teamrig's CLI gets of `words`: the kit launcher's own flags and their values taken off the front, as its
+ * `readWords` does. A flag with no word after it stays, as there. A value only known when it runs may expand to
+ * several words, the subcommand among them, so it stays as the first word: its reader finds the subcommand unknown.
+ */
+export function cliWords(words: readonly ShellWord[]): readonly ShellWord[] {
+  let index = 0;
+  while (index + 1 < words.length && isLauncherFlag(words[index])) {
+    if (words[index + 1]?.dynamic === true) {
+      return words.slice(index + 1);
+    }
+    index += 2;
+  }
+  return words.slice(index);
 }
 
 /** Whether a word names a shell. */
@@ -733,8 +764,8 @@ class LaunchReader {
     if (this.dialect !== 'powershell' && name === 'start') {
       return this.cmdStart(args);
     }
-    if (name === 'teamrig') {
-      return this.teamrig(args, head);
+    if (isTeamrig(name)) {
+      return this.teamrig(cliWords(args), head);
     }
     return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherConfig: this.otherConfig, loose: this.loose };
   }
@@ -1197,7 +1228,7 @@ class LaunchReader {
    * subcommand only known when it runs may be a wrapper, so the command is opaque; it keeps its words for the exec
    * guard, as it may be `exec approve`. So is a wrapper whose words before the first literal `--` (all of them when
    * there is none) hold one only known when it runs: it may expand to a `--` of its own, or to several words, so where
-   * the command starts is unknown.
+   * the command starts is unknown. `args` are the CLI's words, the launcher's own taken off ({@link cliWords}).
    */
   private teamrig(args: readonly ShellWord[], head: ShellWord): Step {
     const [subcommand] = args;

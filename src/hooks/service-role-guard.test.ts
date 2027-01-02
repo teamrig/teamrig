@@ -104,6 +104,8 @@ describe('service-role guard: roles grant and revoke', () => {
       'node C:/u/.claude/plugins/cache/teamrig/teamrig/0.1.0/dist/cli/guard-main.js roles grant github --holder alpha --yes',
       'npx teamrig roles grant github --holder alpha --yes',
       'npx tsx src/cli/main.ts roles grant github --holder alpha --yes',
+      'teamrig --launcher-entry main roles grant github --holder alpha --yes',
+      'node C:/u/.teamrig/bin/teamrig.mjs --launcher-event Stop roles revoke github --yes',
       'pnpm dlx teamrig@latest roles revoke github --yes',
       'yarn teamrig roles grant github --holder alpha',
       'bunx teamrig roles grant github --holder alpha',
