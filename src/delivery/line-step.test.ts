@@ -296,6 +296,14 @@ async function settles({ host, timers }: SharedHost, pct: number): Promise<void>
   await timers.advance(MAX_WINDOW_MS + 1);
 }
 
+/** One process took its turn, and the signals tell the other: a ticket left, a share or the lock came, the admit file went. */
+async function turnIsTold({ signals, timers }: SharedHost): Promise<void> {
+  signals.change(QUEUE);
+  signals.change(SHARED);
+  signals.change(dirname(ADMIT));
+  await timers.advance(HEARD_MS);
+}
+
 type World = ReturnType<typeof world>;
 type Joined = Awaited<ReturnType<World['joins']>>;
 type Taken = Extract<Taking, { readonly kind: 'taken' }>;
@@ -636,6 +644,38 @@ describe('LineStep: the gates on the host (T8438)', () => {
     assert.equal(memory.commitReads, 1);
   });
 
+  it('never lets a step of each lane start on memory with room for one, though two processes judge them at once', async () => {
+    const one = world({ memoryGate: true });
+    const two = world({ memoryGate: true, beside: one });
+    for (const { memory } of [one, two]) {
+      memory.free = 1_550;
+    }
+    const writing = one.files.hold('write', sharePath('a'));
+    const heavy = await one.joins('a', HEAVY, { over: { request: { ...asking(2), heavy: true } } });
+    const small = await two.joins('b', SMALL, { over: { request: asking(2) } });
+    await one.timers.advance(READING_MS);
+    await writing.reached;
+    assert.deepEqual([small.ending().kind, small.causes()], ['waits', ['admitting']], 'the first has its room, its share not written yet');
+    writing.resume();
+    await one.timers.advance(0);
+    await turnIsTold(one);
+    takenBy(heavy);
+    assert.deepEqual([small.ending().kind, small.causes()], ['waits', ['admitting', 'memory']]);
+    await two.goes(sharePath('a'));
+    await one.timers.advance(READING_EVERY_MS);
+    takenBy(small);
+  });
+
+  it('counts the memory of a share that came since the look that gave it its turn, told by no signal', async () => {
+    const { disk, timers, memory, joins } = world({ memoryGate: true });
+    memory.free = 1_550;
+    memory.beforeCommit = () => disk.write(sharePath('s1'), stored(share('s1', { reserveMb: 500 })));
+    const step = await joins('a', SMALL);
+    await timers.advance(READING_MS);
+    assert.deepEqual([step.ending().kind, step.causes()], ['waits', ['memory']]);
+    assert.equal(await disk.read(sharePath('a')), undefined);
+  });
+
   it('lets a second heavy step in on a reading that began after the command of the first did', async () => {
     const { timers, readings, joins } = world({ cpuGate: true });
     const first = await joins('a', HEAVY);
@@ -653,14 +693,6 @@ describe('LineStep: the gates on the host (T8438)', () => {
 describe('LineStep: under the CPU ceiling (T8438)', () => {
   /** A start shows in the first reading ten seconds after a sample that was taken after it. */
   const SHOWN_MS = 30_000;
-
-  /** One process took its turn, and the signals tell the other: a ticket left, a share or the lock came, the admit file went. */
-  const turnIsTold = async ({ signals, timers }: SharedHost): Promise<void> => {
-    signals.change(QUEUE);
-    signals.change(SHARED);
-    signals.change(dirname(ADMIT));
-    await timers.advance(HEARD_MS);
-  };
 
   it('holds ten steps of every lane on a full host by one reading each five seconds, with no process, admission or end of a wait', async () => {
     const { timers, memory, cpu, watched, joins } = world({ memoryGate: true, cpuGate: true, busyPct: 100 });
