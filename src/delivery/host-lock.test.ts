@@ -3018,6 +3018,30 @@ describe('HostLock: a waiting step reads its request again (T4082)', () => {
     assert.equal(changed.writes - unchanged.writes, 1, 'one more write, for the one change');
   });
 
+  for (const [label, change] of [
+    ['its priority', { priority: 0 }],
+    ['its front', { frontAt: '2030-01-08T10:00:30.000Z' }],
+  ] as const) {
+    it(`keeps its run, run limit and repository when ${label} changes, so its run can still be withdrawn (T8203)`, async () => {
+      const moved: LineRequest = { ...REQUEST, ...change };
+      const requests = new ScriptedRequests(({ kind }) => ({ ...moved, kind }));
+      const seen: TicketRequest[] = [];
+      let done: Withdrawal[] = [];
+      const adopterLooks = (time: FakeClock, store: MemoryFiles): Sleep => async (ms) => {
+        const held = await requestOf(store, time);
+        if (held !== undefined && seen.length === 0 && held.priority === moved.priority && held.frontAt === moved.frontAt) {
+          seen.push(held);
+          done = await lockOver(store, time, OTHER).withdrawRuns([{ pid: ME, run: 'r1' }]);
+        }
+        await time.sleep(ms);
+      };
+      const { files, lock } = world({ [PATH]: heldBy() }, adopterLooks, undefined, PIPELINE, undefined, requests);
+      const taking = await lock.acquire('alpha', 'heavy: test', 5 * 60_000, () => undefined, { request: { ...REQUEST, repo: '/r/a' }, maxRunMinutes: 45, run: 'r1' });
+      assert.deepEqual(seen, [{ ...moved, repo: '/r/a', needMb: 0, heavy: true, exclusive: false, maxRunMinutes: 45, run: 'r1' }]);
+      assert.deepEqual([taking.kind, done.map(({ kind }) => kind), await lineOf(files)], ['withdrawn', ['withdrawn'], []]);
+    });
+  }
+
   it('passes a read a transient file error fails, and takes the change at the next one', async () => {
     const requests = new ScriptedRequests((request) => ({ ...REQUEST, kind: request.kind, priority: 0 }), new Map([[1, systemError('EBUSY')]]));
     const { priorities } = await waitBehindLock(requests);
