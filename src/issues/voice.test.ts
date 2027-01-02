@@ -36,7 +36,7 @@ describe('the voice of a public post (T6877)', () => {
 describe('the voice of an issue or pull request body (T7902)', () => {
   const words = insideWordsOf(SESSIONS, []);
 
-  for (const phrase of ['the lead', 'lead session', 'security reviewer', 'security session', 'delivery owner']) {
+  for (const phrase of ['the lead', 'lead session', 'security reviewer', 'security session', 'delivery owner', 'performance owner']) {
     it(`takes a body that names "${phrase}" with a note to its writer, and refuses a comment that does`, () => {
       const text = `A task may wait on ${phrase}.`;
       assert.equal(bodyVoiceRefusal('--body-file', text, words), undefined);
