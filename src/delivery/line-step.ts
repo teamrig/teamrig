@@ -4,7 +4,7 @@ import type { AdmitFile } from './admit-file.ts';
 import { placeInLine } from './admission.ts';
 import { DEFAULT_EXPECTED_MINUTES, type OpenCharge } from './class-turns.ts';
 import type { CommitCharge } from './memory.ts';
-import type { CpuGate, StartIdleCpu } from './cpu.ts';
+import { cappedAt, type CpuGate, type StartIdleCpu } from './cpu.ts';
 import { heavyStart, LIGHT_START, type CeilingFull, type CpuReading, type CpuStart, type StartCeiling } from './cpu-ceiling.ts';
 import { isBefore, type HeldWakes, type StartPlace } from './held-wakes.ts';
 import type { HostLine, LineView } from './host-line.ts';
@@ -345,22 +345,24 @@ export class LineStep implements KeptStep<LineView> {
     if (short !== undefined) {
       return short;
     }
-    // Beside another heavy step the fit comes from the pair of reads that step was just judged by.
-    const startIdle = besideHeavy ? cpu.startIdleOf(idle) : entry.startIdle;
+    // Beside another heavy step the fit comes from the pair of reads that step was just judged by; the cap holds either way.
+    const startIdle = besideHeavy ? cappedAt(cpu.startIdleOf(idle), ceiling?.workerCap()) : entry.startIdle;
     return { kind: 'room', ...(memory === undefined ? {} : { freeMb: reading.freeMb }), startIdle, admission: entry.admission };
   }
 
   /**
-   * How the step starts by the ceiling's part of `reading`: fitted to the cores idle then, and counted at that many. A step
-   * taking back its share was let in when it first started, so it is fitted and never held.
+   * How the step starts by the ceiling's part of `reading`: fitted to the cores idle then, a heavy one never to more than
+   * the ceiling leaves room for, so its runner alone does not fill the host; and counted at that many. A step taking back
+   * its share was let in when it first started, so it is fitted and never held.
    */
   private entryOn(ceiling: StartCeiling, { load }: HostReading, hold: Hold): Entry {
     const fitted = load.kind === 'measured' ? this.ports.cpu?.startIdleOf({ kind: 'room', idlePct: 100 - load.busyPct }) : undefined;
-    const startIdle = fitted ?? {};
+    const light = isLightStart(hold);
+    const startIdle = light ? (fitted ?? {}) : cappedAt(fitted ?? {}, ceiling.workerCap());
     if (this.setup.ask.back !== undefined) {
       return { startIdle, admission: undefined };
     }
-    const start = isLightStart(hold) ? LIGHT_START : heavyStart(startIdle.fit?.workers ?? ceiling.maxWorkers());
+    const start = light ? LIGHT_START : heavyStart(startIdle.fit?.workers ?? ceiling.maxWorkers());
     return { startIdle, admission: { ceiling, load, start } };
   }
 

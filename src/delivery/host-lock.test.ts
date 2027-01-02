@@ -2806,7 +2806,7 @@ describe('HostLock: the idle CPU a step was let in on (T7734)', () => {
 
   it('keeps a heavy step let in beside a heavy one under the CPU ceiling too, with the reading of its own look (T8427)', async () => {
     const { lock } = world(Object.fromEntries([shareFile(heavyOf())]), undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(40), undefined, 0);
-    const taking = await lock.acquire('alpha', 'heavy: x', 60 * 60_000, 30_000, () => undefined, { request: REQUEST });
+    const taking = await lock.acquire('alpha', 'heavy: x', 60 * 60_000, () => undefined, { request: REQUEST });
     assert.deepEqual(taking.kind === 'taken' ? startIdleOf(taking) : taking.kind, { startIdleCpuPct: 40, fit: CAPPED });
   });
 

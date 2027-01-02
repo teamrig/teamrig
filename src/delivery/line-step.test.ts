@@ -681,6 +681,16 @@ describe('LineStep: under the CPU ceiling (T8438)', () => {
     assert.deepEqual(watched.touched().filter((path) => path.startsWith(normalisePath(HELD_WAKES))), [], 'no wake could go, so none is looked for');
   });
 
+  it('keeps a heavy step on an idle host under the ceiling, also one that takes its share back, and no small or light one (T8427)', async () => {
+    const back: StepAsk = { back: { id: 'a', pid: OTHER_PID, awayMs: 0 } };
+    for (const [ask, fit] of [[HEAVY, { workers: 7, stretch: 1 }], [WHOLE, { workers: 7, stretch: 1 }], [back, { workers: 7, stretch: 1 }], [SMALL, undefined], [LIGHT, undefined]] as const) {
+      const { timers, joins } = world({ busyPct: 0 });
+      const step = await joins('a', ask);
+      await timers.advance(READING_MS);
+      assert.deepEqual(takenBy(step).fit, fit, JSON.stringify(ask));
+    }
+  });
+
   it('lets one heavy step of two processes in, and the other once a reading shows the first', async () => {
     const one = world({ busyPct: 0 });
     const two = world({ beside: one });
