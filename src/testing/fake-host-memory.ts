@@ -1,6 +1,6 @@
 import { DEFAULT_HEADROOM, DEFAULT_QUEUE } from '../config/defaults.ts';
 import type { Sleep } from '../core/lock.ts';
-import type { CommitCharge, HostMemory, MemoryHolder, MemoryPeaks, MemoryWatch, ProcessRow, WatchRoot } from '../delivery/memory.ts';
+import type { CommitCharge, HostMemory, MemoryHolder, MemoryPeaks, MemoryWatch, ProcessesWithHolders, ProcessRow, WatchRoot } from '../delivery/memory.ts';
 import { MemoryGate, type LoadingTabs } from '../delivery/memory-gate.ts';
 
 /** One watch a step started: its root as read when it began and, once stopped, as read then; its interval; whether it was stopped. */
@@ -40,6 +40,7 @@ export class FakeHostMemory implements HostMemory {
   processLists = 0;
   private readonly nextFree: number[] = [];
   private readonly nextRows: (readonly ProcessRow[])[] = [];
+  private during: () => void = () => undefined;
 
   constructor(free: number = 8000) {
     this.free = free;
@@ -72,9 +73,22 @@ export class FakeHostMemory implements HostMemory {
     return this;
   }
 
+  /** From now on, each list of the processes or of the holders runs `during` first, such as a clock that moves on while it runs. */
+  listsWhile(during: () => void): this {
+    this.during = during;
+    return this;
+  }
+
   async processes(): Promise<readonly ProcessRow[] | undefined> {
     this.processLists += 1;
+    this.during();
     return this.nextRows.shift() ?? this.rows;
+  }
+
+  /** One list, counted as a list of the processes: undefined when either the processes or the holders cannot be listed. */
+  async processesWithHolders(): Promise<ProcessesWithHolders | undefined> {
+    const rows = await this.processes();
+    return rows === undefined || this.named === undefined ? undefined : { rows, holders: this.named };
   }
 
   async commit(): Promise<CommitCharge | undefined> {
@@ -89,6 +103,7 @@ export class FakeHostMemory implements HostMemory {
 
   async holders(): Promise<readonly MemoryHolder[] | undefined> {
     this.holderLooks += 1;
+    this.during();
     return this.named;
   }
 

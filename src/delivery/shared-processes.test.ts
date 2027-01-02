@@ -247,6 +247,15 @@ describe('sharedHostMemory, outside its watches', () => {
     const shared = sharedHostMemory(memory, sharingOf(new MemoryFiles({}, clock), clock), NO_TICKS);
     assert.deepEqual([shared.freeMb(), shared.totalMb(), await shared.commit(), await shared.holders()], [6000, 32768, { usedMb: 10, limitMb: 20 }, []]);
   });
+
+  it('lists the processes with their holders fresh, whatever sample is there (T8494)', async () => {
+    const clock = new FakeClock(100_000);
+    const files = new MemoryFiles({ [FILE]: sampleText(100_000, OLD_ROWS) }, clock);
+    const memory = new CountingMemory().lists(ROWS).holds([{ name: 'node', mb: 3000, processes: 2 }]);
+    const shared = sharedHostMemory(memory, sharingOf(files, clock), NO_TICKS);
+    assert.deepEqual(await shared.processesWithHolders(), { rows: ROWS, holders: [{ name: 'node', mb: 3000, processes: 2 }] });
+    assert.equal(memory.listed, 1);
+  });
 });
 
 describe('nodeProcessSharing, on real files', () => {

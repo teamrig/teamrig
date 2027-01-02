@@ -50,6 +50,10 @@ describe('onePassRuntime (T8042)', () => {
     assert.equal(pass.memory.totalMb(), memory.total);
     assert.deepEqual([await pass.memory.holders(), await pass.memory.holders()], [BUSY_HOLDERS, BUSY_HOLDERS]);
     assert.equal(memory.holderLooks, 2);
+    memory.lists(ROWS);
+    const both = { rows: ROWS, holders: BUSY_HOLDERS };
+    assert.deepEqual([await pass.memory.processesWithHolders(), await pass.memory.processesWithHolders()], [both, both]);
+    assert.equal(memory.processLists, 2);
     assert.deepEqual(await pass.memory.watch(() => TAB.pid, 250).stop(), { peakTreeMb: 7 });
     assert.deepEqual(memory.watches, [{ root: TAB.pid, intervalMs: 250, stopped: true }]);
 

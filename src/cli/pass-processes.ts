@@ -26,6 +26,7 @@ function memoryOf(memory: HostMemory): HostMemory {
     processes: listedOnce(() => memory.processes()),
     commit: () => memory.commit(),
     holders: () => memory.holders(),
+    processesWithHolders: () => memory.processesWithHolders(),
     watch: (root, intervalMs) => memory.watch(root, intervalMs),
   };
 }

@@ -79,6 +79,17 @@ export interface MemoryHolder {
   readonly processes: number;
 }
 
+/** One process with the program it runs, where its list names one. */
+export interface NamedProcessRow extends ProcessRow {
+  readonly program?: string;
+}
+
+/** One process list read both ways: each process, and the programs by the memory they hold, most first. */
+export interface ProcessesWithHolders {
+  readonly rows: readonly ProcessRow[];
+  readonly holders: readonly MemoryHolder[];
+}
+
 /** How many of the programs holding the most memory a refusal names. */
 export const TOP_HOLDERS = 3;
 
@@ -97,6 +108,11 @@ export interface HostMemory extends MemoryProbe {
    * apart from the process list a watch samples, since only a refusal after a wait on memory asks it.
    */
   holders(): Promise<readonly MemoryHolder[] | undefined>;
+  /**
+   * The host's processes and its programs by memory held, from one list: for a reader that needs both, as each list of
+   * every process costs the host seconds of CPU (T8494). The lister is left out of both; undefined when the list fails.
+   */
+  processesWithHolders(): Promise<ProcessesWithHolders | undefined>;
 }
 
 /** Calls `tick` every `ms` until the returned function is called. */
@@ -247,7 +263,7 @@ export function parsePsRows(text: string): ProcessRow[] {
 }
 
 /** A listed row with its memory in bytes, from the lister's unit (KB for `ps`). */
-function inBytes(row: ProcessRow, bytesPerUnit: number): ProcessRow {
+function inBytes<Row extends ProcessRow>(row: Row, bytesPerUnit: number): Row {
   const bytes = row.bytes * bytesPerUnit;
   return row.committed === undefined ? { ...row, bytes } : { ...row, bytes, committed: row.committed * bytesPerUnit };
 }
@@ -346,10 +362,46 @@ export function parseMeminfoCommit(text: string): CommitCharge | undefined {
 }
 
 /** How a host lists its processes: the command, and its output as rows in bytes. */
-interface ListCommand {
+export interface ListCommand<Row extends ProcessRow = ProcessRow> {
   readonly file: string;
   readonly args: readonly string[];
-  rows(stdout: string): ProcessRow[];
+  rows(stdout: string): Row[];
+}
+
+/** The processes `command` lists, the lister and every process it started left out; undefined when it fails. */
+function listedBy<Row extends ProcessRow>({ file, args, rows: rowsOf }: ListCommand<Row>): Promise<readonly Row[] | undefined> {
+  return new Promise((resolve) => {
+    const lister = execFile(file, args, { windowsHide: true, maxBuffer: LIST_MAX_BUFFER }, (error, stdout) => {
+      if (error !== null) {
+        resolve(undefined);
+        return;
+      }
+      const rows = rowsOf(stdout);
+      const own = new Set(lister.pid === undefined ? [] : treeOf(lister.pid, rows).map((row) => row.pid));
+      resolve(rows.filter((row) => !own.has(row.pid)));
+    });
+  });
+}
+
+/** The PowerShell that prints a line per Win32_Process: `cells`, each an expression on `$_`, joined by commas. */
+function windowsListScript(cells: readonly string[]): string {
+  const format = cells.map((_, index) => `{${index}}`).join(',');
+  return `Get-CimInstance Win32_Process | ForEach-Object { '${format}' -f ${cells.join(',')} }`;
+}
+
+/** The cells of a row `parseProcessRows` reads, in its order. */
+const WINDOWS_ROW_CELLS: readonly string[] = [
+  '$_.ProcessId',
+  '$_.ParentProcessId',
+  '$_.WorkingSetSize',
+  '$(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 })',
+  '$_.PrivatePageCount',
+  '[long][math]::Floor(([double]$_.KernelModeTime + [double]$_.UserModeTime) / 10000)',
+];
+
+/** The arguments that run `script` in powershell.exe with no profile and no prompt. */
+function powershellArgs(script: string): readonly string[] {
+  return ['-NoProfile', '-NonInteractive', '-Command', script];
 }
 
 /**
@@ -359,10 +411,7 @@ interface ListCommand {
  */
 function listCommand(platform: NodeJS.Platform): ListCommand {
   if (platform === 'win32') {
-    const started = '$(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 })';
-    const cpu = '[long][math]::Floor(([double]$_.KernelModeTime + [double]$_.UserModeTime) / 10000)';
-    const script = `Get-CimInstance Win32_Process | ForEach-Object { '{0},{1},{2},{3},{4},{5}' -f $_.ProcessId,$_.ParentProcessId,$_.WorkingSetSize,${started},$_.PrivatePageCount,${cpu} }`;
-    return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command', script], rows: parseProcessRows };
+    return { file: 'powershell.exe', args: powershellArgs(windowsListScript(WINDOWS_ROW_CELLS)), rows: parseProcessRows };
   }
   return { file: 'ps', args: ['-A', '-o', 'pid=,ppid=,rss=,time='], rows: (stdout) => parsePsRows(stdout).map((row) => inBytes(row, 1024)) };
 }
@@ -374,34 +423,95 @@ const HOLDER_LINE = /^\s*(\d+)(?:,|\s+)(.*\S)\s*$/;
  * A process's program as a holder names it: the last part of a full path (`ps` on macOS prints one) and no `.exe`. A
  * name with a slash that is no path, such as Linux's `kworker/0:1`, stays whole.
  */
-function programOf(listed: string): string {
-  const program = listed.startsWith('/') ? listed.slice(listed.lastIndexOf('/') + 1) : listed;
+function programOf(shown: string, listed: ListedName): string {
+  const started = listed === 'commandLine' ? (shown.split(/\s/)[0] ?? shown) : shown;
+  const program = started.startsWith('/') ? started.slice(started.lastIndexOf('/') + 1) : started;
   return program.replace(/\.exe$/i, '');
 }
 
-/** What a named process list shows after the memory: the program (`program`), or a command line whose first word is it. */
+/** What a named process list shows for a process: the program (`program`), or a command line whose first word is it. */
 export type ListedName = 'program' | 'commandLine';
+
+/** The memory one process holds, by its program. */
+interface HeldMemory {
+  readonly program: string;
+  readonly bytes: number;
+}
+
+/** What each program of `held` holds across its processes, most first, then by name. */
+function summedHolders(held: readonly HeldMemory[]): MemoryHolder[] {
+  const sums = new Map<string, { readonly bytes: number; readonly processes: number }>();
+  for (const { program, bytes } of held) {
+    const sum = sums.get(program) ?? { bytes: 0, processes: 0 };
+    sums.set(program, { bytes: sum.bytes + bytes, processes: sum.processes + 1 });
+  }
+  return [...sums]
+    .map(([name, sum]) => ({ name, mb: Math.round(sum.bytes / MB), processes: sum.processes }))
+    .sort((a, b) => b.mb - a.mb || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
 
 /**
  * The programs a named process list holds memory in, most first (then by name), each process's memory, in the
  * lister's unit (`bytesPerUnit` bytes), summed by program; a line that is not a whole number and a name is left out.
  */
 export function parseHolders(text: string, bytesPerUnit: number, listed: ListedName = 'program'): MemoryHolder[] {
-  const held = new Map<string, { readonly bytes: number; readonly processes: number }>();
-  for (const line of text.split(/\r?\n/)) {
+  const held = text.split(/\r?\n/).flatMap((line): HeldMemory[] => {
     const match = HOLDER_LINE.exec(line);
     const amount = Number(match?.[1]);
     const shown = match?.[2];
-    if (shown === undefined || !Number.isSafeInteger(amount)) {
-      continue;
-    }
-    const name = programOf(listed === 'commandLine' ? (shown.split(/\s/)[0] ?? shown) : shown);
-    const sum = held.get(name) ?? { bytes: 0, processes: 0 };
-    held.set(name, { bytes: sum.bytes + amount * bytesPerUnit, processes: sum.processes + 1 });
+    return shown === undefined || !Number.isSafeInteger(amount) ? [] : [{ program: programOf(shown, listed), bytes: amount * bytesPerUnit }];
+  });
+  return summedHolders(held);
+}
+
+/** `row` with the program `shown` names, alone when it names none; nothing when its numbers were damaged. */
+function namedRow(row: ProcessRow | undefined, shown: string | undefined, listed: ListedName): NamedProcessRow[] {
+  const name = shown?.trim() ?? '';
+  if (row === undefined) {
+    return [];
   }
-  return [...held]
-    .map(([name, sum]) => ({ name, mb: Math.round(sum.bytes / MB), processes: sum.processes }))
-    .sort((a, b) => b.mb - a.mb || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return [name === '' ? row : { ...row, program: programOf(name, listed) }];
+}
+
+/** A Windows line of a named list: the six numbers of a row, then the name, which may hold commas itself. */
+const WINDOWS_NAMED_LINE = /^((?:[^,]*,){5}[^,]*)(?:,(.*))?$/;
+
+/** Rows of `<the six numbers of parseProcessRows>,<name>` lines; a line with no name gives its row alone, a damaged one nothing. */
+export function parseNamedProcessRows(text: string): NamedProcessRow[] {
+  return text.split(/\r?\n/).flatMap((line) => {
+    const [, numbers = '', name] = WINDOWS_NAMED_LINE.exec(line) ?? [];
+    return namedRow(parseProcessRows(numbers)[0], name, 'program');
+  });
+}
+
+/** A `ps` line of a named list: the four cells of a row, then the name or command line, which may hold blanks. */
+const PS_NAMED_LINE = /^\s*(\S+\s+\S+\s+\S+\s+\S+)(?:\s+(.*))?$/;
+
+/** Rows of `ps -o pid=,ppid=,rss=,time=,<name>` lines, in KB as `parsePsRows` gives them; a line with no name gives its row alone, a damaged one nothing. */
+export function parseNamedPsRows(text: string, listed: ListedName): NamedProcessRow[] {
+  return text.split(/\r?\n/).flatMap((line) => {
+    const [, cells = '', name] = PS_NAMED_LINE.exec(line) ?? [];
+    return namedRow(parsePsRows(cells)[0], name, listed);
+  });
+}
+
+/** `listCommand` with each process's program as the last column, which alone may hold commas and blanks. */
+export function namedRowsCommand(platform: NodeJS.Platform): ListCommand<NamedProcessRow> {
+  if (platform === 'win32') {
+    return { file: 'powershell.exe', args: powershellArgs(windowsListScript([...WINDOWS_ROW_CELLS, '$_.Name'])), rows: parseNamedProcessRows };
+  }
+  const { column, listed } = psNameColumn(platform);
+  return {
+    file: 'ps',
+    args: ['-A', '-ww', '-o', `pid=,ppid=,rss=,time=,${column}`],
+    rows: (stdout) => parseNamedPsRows(stdout, listed).map((row) => inBytes(row, 1024)),
+  };
+}
+
+/** `listed` read both ways; a process its list names no program for is a row and no holder. */
+export function withHolders(listed: readonly NamedProcessRow[]): ProcessesWithHolders {
+  const held = listed.flatMap(({ program, bytes }): HeldMemory[] => (program === undefined ? [] : [{ program, bytes }]));
+  return { rows: listed.map(({ program: _program, ...row }) => row), holders: summedHolders(held) };
 }
 
 /** `mb` as a person reads it: GB with one decimal from 1 GB, else MB. */
@@ -413,6 +523,13 @@ function sizeText(mb: number): string {
 export function holdersText(holders: readonly MemoryHolder[], count: number = TOP_HOLDERS): string | undefined {
   const named = holders.slice(0, count).map((holder) => `${holder.name} ${sizeText(holder.mb)}${holder.processes > 1 ? ` in ${holder.processes} processes` : ''}`);
   return named.length === 0 ? undefined : `top memory holders: ${named.join(', ')}`;
+}
+
+/** The `ps` column that names a process's program, and what it shows. */
+function psNameColumn(platform: NodeJS.Platform): { readonly column: string; readonly listed: ListedName } {
+  // Linux's comm is the main thread's name, which a program may set: Node 24 names its main thread MainThread, so
+  // every node process would be listed as that. The command line's first word is the program as it was started.
+  return platform === 'linux' ? { column: 'args=', listed: 'commandLine' } : { column: 'comm=', listed: 'program' };
 }
 
 /**
@@ -427,15 +544,10 @@ export function namedListCommand(platform: NodeJS.Platform): {
   readonly listed: ListedName;
 } {
   if (platform === 'win32') {
-    const script = "Get-CimInstance Win32_Process | ForEach-Object { '{0},{1}' -f $_.WorkingSetSize,$_.Name }";
-    return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command', script], bytesPerUnit: 1, listed: 'program' };
+    return { file: 'powershell.exe', args: powershellArgs(windowsListScript(['$_.WorkingSetSize', '$_.Name'])), bytesPerUnit: 1, listed: 'program' };
   }
-  if (platform === 'linux') {
-    // Linux's comm is the main thread's name, which a program may set: Node 24 names its main thread MainThread, so
-    // every node process would be listed as that. The command line's first word is the program as it was started.
-    return { file: 'ps', args: ['-A', '-ww', '-o', 'rss=,args='], bytesPerUnit: 1024, listed: 'commandLine' };
-  }
-  return { file: 'ps', args: ['-A', '-ww', '-o', 'rss=,comm='], bytesPerUnit: 1024, listed: 'program' };
+  const { column, listed } = psNameColumn(platform);
+  return { file: 'ps', args: ['-A', '-ww', '-o', `rss=,${column}`], bytesPerUnit: 1024, listed };
 }
 
 /** The host's programs by the memory they hold; undefined when the list fails. The lister itself is counted: a few dozen MB. */
@@ -458,7 +570,7 @@ function outputOf(file: string, args: readonly string[]): Promise<string | undef
  */
 async function commitOf(platform: NodeJS.Platform): Promise<CommitCharge | undefined> {
   if (platform === 'win32') {
-    const text = await outputOf('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_COMMIT_SCRIPT]);
+    const text = await outputOf('powershell.exe', powershellArgs(WINDOWS_COMMIT_SCRIPT));
     return text === undefined ? undefined : parseWindowsCommitReport(text, Math.round(totalmem() / MB));
   }
   if (platform !== 'linux') {
@@ -538,22 +650,11 @@ export function freeMbOf(platform: NodeJS.Platform, run: RunSync, nodeFreeBytes:
  * started are left out, so a watch does not count its own sampling.
  */
 export function nodeMemoryProbe(platform: NodeJS.Platform, run: RunSync = nodeRunSync): MemoryProbe {
-  const { file, args, rows: rowsOf } = listCommand(platform);
+  const command = listCommand(platform);
   return {
     freeMb: () => freeMbOf(platform, run, freemem),
     totalMb: () => Math.round(totalmem() / MB),
-    processes: () =>
-      new Promise((resolve) => {
-        const lister = execFile(file, args, { windowsHide: true, maxBuffer: LIST_MAX_BUFFER }, (error, stdout) => {
-          if (error !== null) {
-            resolve(undefined);
-            return;
-          }
-          const rows = rowsOf(stdout);
-          const own = new Set(lister.pid === undefined ? [] : treeOf(lister.pid, rows).map((row) => row.pid));
-          resolve(rows.filter((row) => !own.has(row.pid)));
-        });
-      }),
+    processes: () => listedBy(command),
     commit: () => commitOf(platform),
   };
 }
@@ -561,5 +662,13 @@ export function nodeMemoryProbe(platform: NodeJS.Platform, run: RunSync = nodeRu
 /** The real host memory: the node probe, its watches timed by `nodeEvery`, and the host's named process list. */
 export function nodeHostMemory(platform: NodeJS.Platform): HostMemory {
   const probe = nodeMemoryProbe(platform);
-  return { ...probe, watch: (root, intervalMs) => watchMemory(probe, root, intervalMs, nodeEvery), holders: () => holdersOf(platform) };
+  return {
+    ...probe,
+    watch: (root, intervalMs) => watchMemory(probe, root, intervalMs, nodeEvery),
+    holders: () => holdersOf(platform),
+    processesWithHolders: async () => {
+      const listed = await listedBy(namedRowsCommand(platform));
+      return listed === undefined ? undefined : withHolders(listed);
+    },
+  };
 }
