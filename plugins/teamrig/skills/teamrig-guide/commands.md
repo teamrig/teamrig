@@ -9765,8 +9765,9 @@ session that waits on the host lock sees why without reading the lock, the ticke
   host's RAM), the share of CPU time idle over 2 s (`CPU 15% idle`; left out when the host's CPU time did not move),
   the commit charge, the MB held for the steps sharing the host (heavy and small) and for the tabs still loading (each
   named by its team and session, held for `open.headroom.loadMinutes` after its open), what the running steps'
-  process trees use (MB, and the cores their CPU time kept busy over the same 2 s, where the host lists CPU time per
-  process), and the top memory holders.
+  process trees use (MB, and the cores their CPU time kept busy between two process lists, where the host lists CPU
+  time per process), and the top memory holders. It lists every process twice while a step runs and once while none
+  does, as each list costs a full host seconds of CPU.
 - `FROZEN`: the [pipeline freezes](#teamrig-pipeline-freeze) not yet ended (`none`, or their count and one line
   each: id, start and end, the step kinds it holds, who set it and why, and the process holding a `--while` one), the
   one holding now marked `holding now`.

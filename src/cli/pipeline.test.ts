@@ -83,7 +83,7 @@ const NO_STEPS = ['FROZEN none', 'RUNNING none', 'WAITING none', 'REFUSED in the
 const PIPELINE_FREEZES = join(KIT, 'pipeline-freezes.json');
 
 describe('teamrig pipeline', () => {
-  it("says on a quiet host its free memory, RAM and floor, and that nothing runs, waits or was refused, listing no processes", async () => {
+  it("says on a quiet host its free memory, RAM and floor, and that nothing runs, waits or was refused, where it lists no processes", async () => {
     const kit = new CliHarness(TEAM);
     const memory = new FakeHostMemory(16000).lists(undefined);
     const result = await kit.run(['pipeline'], { memory });
@@ -99,6 +99,40 @@ describe('teamrig pipeline', () => {
     const memory = new FakeHostMemory(16000).listsInTurn(before, after);
     const result = await kit.run(['pipeline'], { memory, cpu: new FakeHostCpu(15), sessionProcesses: running(HOLDER) });
     assert.equal(result.stdout[0], "HOST 16000 MB free of 32768 MB, 4096 MB kept free (delivery.queue.memoryFloorMb); CPU 15% idle; the running steps' trees use 3000 MB, 2.5 cores");
+  });
+
+  it("lists every process twice while a step runs, its cores over the time between the lists and not the read gap alone (T8494)", async () => {
+    const kit = new CliHarness(TEAM);
+    await kit.files.write(LOCK, JSON.stringify(HELD));
+    // Each list takes 12 s, as on a full host: with the 2 s gap, 14 s pass between the ends of the two.
+    const memory = new FakeHostMemory(16000)
+      .listsInTurn([{ ...row(HOLDER, 1, 100), cpuMs: 1000 }], [{ ...row(HOLDER, 1, 100), cpuMs: 36_000 }])
+      .listsWhile(() => kit.clock.advance(12_000))
+      .holds(BUSY_HOLDERS);
+    const result = await kit.run(['pipeline'], { memory, cpu: new FakeHostCpu(15), sessionProcesses: running(HOLDER) });
+    assert.deepEqual(result.stdout.slice(0, 2), [
+      "HOST 16000 MB free of 32768 MB, 4096 MB kept free (delivery.queue.memoryFloorMb); CPU 15% idle; the running steps' trees use 100 MB, 2.5 cores",
+      `  ${BUSY_HOLDERS_TEXT}`,
+    ]);
+    assert.equal(memory.processLists + memory.holderLooks, 2);
+  });
+
+  it('lists every process once while no step runs, and still names the top memory holders (T8494)', async () => {
+    const kit = new CliHarness(TEAM);
+    const memory = new FakeHostMemory(16000).lists([row(7, 1, 9000)]).holds(BUSY_HOLDERS);
+    const result = await kit.run(['pipeline'], { memory });
+    assert.equal(result.stdout[1], `  ${BUSY_HOLDERS_TEXT}`);
+    assert.equal(memory.processLists + memory.holderLooks, 1);
+  });
+
+  it('leaves the cores out where the clock was set back between the two lists (T8494)', async () => {
+    const kit = new CliHarness(TEAM);
+    await kit.files.write(LOCK, JSON.stringify(HELD));
+    const memory = new FakeHostMemory(16000)
+      .listsInTurn([{ ...row(HOLDER, 1, 100), cpuMs: 1000 }], [{ ...row(HOLDER, 1, 100), cpuMs: 6000 }])
+      .listsWhile(() => kit.clock.advance(-12_000));
+    const result = await kit.run(['pipeline'], { memory, cpu: new FakeHostCpu(15), sessionProcesses: running(HOLDER) });
+    assert.equal(result.stdout[0], "HOST 16000 MB free of 32768 MB, 4096 MB kept free (delivery.queue.memoryFloorMb); CPU 15% idle; the running steps' trees use 100 MB");
   });
 
   it("leaves the CPU out where the host's CPU time did not move, and the cores where it lists no CPU time (T7734)", async () => {

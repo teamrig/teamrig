@@ -1252,7 +1252,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   pipeline                    the host's queued steps now, taking nothing: HOST (free memory, RAM,
       the floor, the CPU idle share over 2 s, the commit charge, the MB held for the steps sharing
       the host and for the tabs still loading, what the running steps' process trees use (MB, and
-      cores kept busy over the same 2 s), the top memory holders), FROZEN (the pipeline
+      cores kept busy between two process lists), the top memory holders), FROZEN (the pipeline
       freezes not yet ended, each marked when it holds now), RUNNING (the lock's holder and each step
       sharing the host, a heavy one named so: run time, MB held, tree use), WAITING (the line in the
       order steps are let in: how long each waited and what its ticket says it waits on, with that
