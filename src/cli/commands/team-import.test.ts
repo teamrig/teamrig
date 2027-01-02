@@ -28,9 +28,9 @@ const SCHEMA_TEXT = await readFile(new URL('../../../plugins/teamrig/config.sche
 const BUNDLE = resolve('/', 'bundle');
 
 /** Team `shop`'s config text, a root team or one under `parent`, with `project` as its team.project when given. */
-function shopConfig(parent?: string, project?: string, budget?: JsonRecord, repos?: JsonRecord): string {
+function shopConfig({ parent, project, budget, repos, about }: BundleShape = {}): string {
   const team = { id: 'shop', ...(parent === undefined ? {} : { parent }), ...(project === undefined ? {} : { project }) };
-  return `${JSON.stringify({ configVersion: 1, team, sessions: ['lead'], roles: { lead: 'lead', deliveryOwner: 'lead' }, ...(budget === undefined ? {} : { budget }), ...(repos === undefined ? {} : { delivery: { repos } }) })}\n`;
+  return `${JSON.stringify({ configVersion: 1, team, sessions: ['lead'], roles: { lead: 'lead', deliveryOwner: 'lead' }, ...(budget === undefined ? {} : { budget }), ...(repos === undefined ? {} : { delivery: { repos } }), ...(about === undefined ? {} : { about }) })}\n`;
 }
 
 /** A file of team `shop` in the bundle: its text as the manifest names it, and as the folder holds it. */
@@ -53,6 +53,8 @@ interface BundleShape {
   readonly budget?: JsonRecord;
   /** Team `shop`'s `delivery.repos`, when it names any. */
   readonly repos?: JsonRecord;
+  /** Team `shop`'s `about` block, when it is a named project. */
+  readonly about?: JsonRecord;
   /** What the tree's root team `app`, already here, adds to its config. */
   readonly root?: JsonRecord;
   readonly tokens?: readonly string[];
@@ -100,7 +102,7 @@ async function withBundle(shape: BundleShape = {}): Promise<CliHarness> {
 /** The schema beside the CLI and the bundle of team `shop` written into `kit`'s files. */
 async function bundleInto(kit: CliHarness, shape: BundleShape = {}): Promise<CliHarness> {
   await kit.files.write(configSchemaPathOf(SELF.script), SCHEMA_TEXT);
-  const files: Bundled[] = [{ path: 'config.json', text: shopConfig(shape.parent, shape.project, shape.budget, shape.repos), onDisk: shape.onDisk }, ...(shape.extra ?? [])];
+  const files: Bundled[] = [{ path: 'config.json', text: shopConfig(shape), onDisk: shape.onDisk }, ...(shape.extra ?? [])];
   const manifest = {
     v: shape.format ?? 1,
     teamrig: '1.2.3',
@@ -193,6 +195,22 @@ describe('teamrig team import', () => {
     const result = await importOf(kit, ['--layout', 'shop=app']);
     assert.equal(result.code, EXIT.ok, printed(result));
     assert.deepEqual(startingWith(result, 'SUPPLIED '), ['SUPPLIED shop: budget.weeklyLimitW 2000000, which app would supply as 5000000: kept; --drop-keys drops it']);
+  });
+
+  it('shows the about block a root team loses under a parent, its invisible characters escaped, and none for one that stays a root (T8088)', async () => {
+    const named = { about: { name: 'Web shop' } };
+    const hung = await importOf(await withBundle(named), ['--layout', 'shop=app']);
+    assert.equal(hung.code, EXIT.ok, printed(hung));
+    assert.deepEqual(startingWith(hung, 'ABOUT '), ['ABOUT shop: {"name":"Web shop"} left out: only a root team is a project, and shop goes under app']);
+    const root = await importOf(await withBundle(named));
+    assert.equal(root.code, EXIT.ok, printed(root));
+    assert.deepEqual(startingWith(root, 'ABOUT '), []);
+    const reordering = String.fromCodePoint(0x202e);
+    const unclean = await importOf(await withBundle({ about: { name: `Web${reordering}shop` } }), ['--layout', 'shop=app']);
+    assert.equal(unclean.code, EXIT.refused, printed(unclean));
+    const escaped = `\\u${reordering.charCodeAt(0).toString(16)}`;
+    assert.deepEqual(startingWith(unclean, 'ABOUT '), [`ABOUT shop: {"name":"Web${escaped}shop"} left out: only a root team is a project, and shop goes under app`]);
+    assert.ok(!printed(unclean).includes(reordering), 'the character is never printed as it is');
   });
 
   it('marks a key --drop-keys names as dropped, and refuses one the new parent would not supply', async () => {
@@ -304,7 +322,7 @@ describe('teamrig team import', () => {
     assert.deepEqual([...startingWith(dry, 'TOKEN '), ...startingWith(dry, 'REFUSED')], [], printed(dry));
     const result = await importOf(kit, ['--yes', '--manifest-sha', await manifestShaOf(kit)]);
     assert.equal(result.code, EXIT.ok, printed(result));
-    assert.equal(await kit.files.read(join(teamHomeOf('shop'), 'config.json')), shopConfig(undefined, '~/code/shop'));
+    assert.equal(await kit.files.read(join(teamHomeOf('shop'), 'config.json')), shopConfig({ project: '~/code/shop' }));
     const load = await loadConfig(kit.files, join(teamHomeOf('shop'), 'config.json'), USER_HOME);
     assert.equal(load.status === 'loaded' ? load.config.team?.project : load.status, `${USER_HOME}/code/shop`);
   });
