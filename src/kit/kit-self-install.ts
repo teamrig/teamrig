@@ -83,21 +83,26 @@ export async function planRunningKit(read: KitSelfInstallRead): Promise<KitSelfI
 
 /**
  * The session-start note of an install that left `current` elsewhere, named each time so it is never silent: a pin, or
- * an older plugin (a move from the preview channel back to stable) whose version an install never moves down to;
- * else undefined.
+ * an older plugin (a move from the preview channel back to stable) whose version an install never moves down to, kept
+ * or past the versions kept; else undefined.
  */
 export function kitSelfInstallNote(outcome: KitSelfInstallOutcome): string | undefined {
-  return outcome.kind === 'pinned' || outcome.kind === 'older' ? keptAsideNote(outcome) : undefined;
+  return outcome.kind === 'pinned' || outcome.kind === 'older' || outcome.kind === 'past-window' ? asideNote(outcome) : undefined;
 }
 
-/** An install whose version was kept while `current` stays elsewhere: a pin, or a newer current. */
-export type KeptAsideOutcome = Extract<KitSelfInstallOutcome, { readonly kind: 'pinned' | 'older' }>;
+/** An install that left `current` elsewhere: a pin, a newer current, or a version past the ones kept beside it. */
+export type AsideOutcome = Extract<KitSelfInstallOutcome, { readonly kind: 'pinned' | 'older' | 'past-window' }>;
 
-/** Why `current` stays where it is after a kept-aside install, and the `teamrig kit use` line that moves it. */
-export function keptAsideNote(outcome: KeptAsideOutcome): string {
-  return outcome.kind === 'pinned'
-    ? `teamrig pinned at ${outcome.pinned}; ${outcome.version} is installed; \`teamrig kit use --latest\` moves to it.`
-    : `teamrig ${outcome.current} stays current; this plugin's ${outcome.version} is older and kept; \`teamrig kit use ${outcome.version}\` moves to it.`;
+/** Why `current` stays where it is after such an install, and the `teamrig kit use` line that moves it to a kept version. */
+export function asideNote(outcome: AsideOutcome): string {
+  switch (outcome.kind) {
+    case 'pinned':
+      return `teamrig pinned at ${outcome.pinned}; ${outcome.version} is installed; \`teamrig kit use --latest\` moves to it.`;
+    case 'older':
+      return `teamrig ${outcome.current} stays current; this plugin's ${outcome.version} is older and kept; \`teamrig kit use ${outcome.version}\` moves to it.`;
+    case 'past-window':
+      return `teamrig ${outcome.current} stays current; this plugin's ${outcome.version} is past the versions kept beside it, so it was not copied.`;
+  }
 }
 
 /** What a session start or `teamrig kit install` says of a kept copy that failed its check and was copied again. */
@@ -135,6 +140,8 @@ export function kitInstallOutcomeText(outcome: KitSelfInstallOutcome): string | 
       return `${outcome.version} kept; current pinned at ${outcome.pinned}${repair}`;
     case 'older':
       return `${outcome.version} kept; current ${outcome.current} is newer${repair}`;
+    case 'past-window':
+      return `${outcome.version} not copied: past the versions kept beside current ${outcome.current}`;
     case 'current':
       return why === undefined ? undefined : `${outcome.version} current${repair}`;
     case 'refused':

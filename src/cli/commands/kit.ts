@@ -17,7 +17,7 @@ import { cliLauncherFolder, cliLauncherPath } from '../../restore/cli-launcher.t
 import { cliOnPathSteps } from '../../restore/cli-on-path.ts';
 import { restoreLogPath } from '../../restore/registry.ts';
 import type { UserPath } from '../../restore/user-path.ts';
-import { installRunningKit, keptAsideNote, KIT_COMMAND_LOCK, kitInstallLockPath, kitInstallOutcomeText, kitRepairNote, kitRepairOf } from '../../kit/kit-self-install.ts';
+import { asideNote, installRunningKit, KIT_COMMAND_LOCK, kitInstallLockPath, kitInstallOutcomeText, kitRepairNote, kitRepairOf } from '../../kit/kit-self-install.ts';
 import {
   damagedPreviewWhy,
   KIT_LOCK_BUSY,
@@ -348,7 +348,8 @@ async function installReported(command: string, outcome: KitInstallOutcome, rele
       break;
     case 'pinned':
     case 'older':
-      runtime.out.stdout(`NOTE ${keptAsideNote(outcome)}`);
+    case 'past-window':
+      runtime.out.stdout(`NOTE ${asideNote(outcome)}`);
       break;
   }
   return launcherWritten(runtime, kitHome, log);

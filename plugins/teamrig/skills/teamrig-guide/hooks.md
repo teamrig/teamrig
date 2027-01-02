@@ -2402,7 +2402,9 @@ and names it current. It keeps the two versions before it for `teamrig kit use` 
 from the kit home already copies nothing, and one that finds another start copying (the `versions.lock` held) leaves
 it to that one. A start of an older version copies it and keeps it, but the newer current one stays, logged as `kit:
 <old> kept; current <current> is newer` and said at the start: ``teamrig <current> stays current; this plugin's <old>
-is older and kept; `teamrig kit use <old>` moves to it.`` Each change goes to `restore/restore.log` as `kit: <old> ->
+is older and kept; `teamrig kit use <old>` moves to it.`` A version past the ones kept (behind the two before the
+current one or, beside a pin, newer but not the newest) is not copied: each start logs `kit: <version> not copied:
+past the versions kept beside current <current>` and says so. Each change goes to `restore/restore.log` as `kit: <old> ->
 <new>: current`, or `kit: refused: <reason>` when the copy does not match its list. After `teamrig kit use <version>`
 pinned an older one, the start keeps the newer copy but moves nothing, logs `kit: <new> kept; current pinned at
 <old>`, and says so at every start: `teamrig pinned at <old>; <new> is installed; teamrig kit use --latest moves to
