@@ -208,7 +208,12 @@ Every change ships tests, so the next change cannot break it unnoticed:
   `readsWorld()`, whose cases file issues by hand in any state and post comments on them; `readsPortOf`
   (`src/testing/reads-port.ts`) gives the port of a tracker that has a search. The
   list the issue import reads (`tracker.issue-import`) is the `import-list` contract, bound over the fake's
-  `importWorld()`: its cases file open and closed issues past one page and hold the list to them, whole or scoped.
+  `importWorld()`: its cases file open and closed issues past one page and hold the list to them, whole or scoped. A
+  code host's reads of its pull requests (`codehost.pull-news`, `codehost.pull-files`, `codehost.branch-pulls`,
+  `codehost.ci-excerpt`) are the `codehost-pulls` contract, bound over the fake's `pullsWorld()`; `pullsPortOf`
+  (`src/testing/pulls-port.ts`) gives the port of a code host that has both optional reads. How it approves and lands
+  one (`codehost.pr-land`) is the `codehost-landing` contract, bound over the fake's `landingWorld()`: its cases push to
+  a pull request after it was read and hold the landing to the head that was read.
 
 `npm run check` runs every gate CI runs on the tree; the local gate also checks each pushed commit's sign-off and scrubs it,
 which the git hooks `npm run setup` sets do before each commit. Its coverage gate (`npm run coverage`) fails when:

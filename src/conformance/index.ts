@@ -18,6 +18,8 @@ import { TERMINAL_CONTRACT } from './terminal/terminal.ts';
 import { TRACKER_CONTRACT } from './connector/tracker.ts';
 import { TRACKER_READS_CONTRACT } from './connector/reads.ts';
 import { IMPORT_LIST_CONTRACT } from './connector/import-list.ts';
+import { CODEHOST_PULLS_CONTRACT } from './connector/pulls.ts';
+import { CODEHOST_LANDING_CONTRACT } from './connector/landing.ts';
 
 export { bind, defineContract, osOf, runCases, type Binding, type BoundCase, type BoundContract, type CaseOutcome, type CaseResult, type Contract, type ContractCase, type Subject } from './contract.ts';
 export { choiceOf, type Choice, type ChoiceRequest, type Chosen, type ContractOutline } from './choice.ts';
@@ -40,6 +42,10 @@ export { TRACKER_READS_CONTRACT, type Filing, type Remark, type TrackerReadsCase
 export { nothingReads, READS_LIES, referenceReads, yesReads, type ReadsLie, type ReadsOptions } from './connector/reads-reference.ts';
 export { IMPORT_LIST_CONTRACT, type ImportListCase, type ImportListPort, type ImportListSubject, type ImportListWorld, type Listing } from './connector/import-list.ts';
 export { LIST_LIES, nothingList, referenceList, yesList, type ListLie, type ListOptions } from './connector/import-list-reference.ts';
+export { CODEHOST_PULLS_CONTRACT, type ChangedFile, type CodeHostPullsCase, type CodeHostPullsPort, type CodeHostPullsSubject, type CodeHostPullsWorld, type FailedCheck, type FiledPull, type PullFiling } from './connector/pulls.ts';
+export { nothingPulls, PULLS_LIES, referencePulls, yesPulls, type PullsLie, type PullsOptions } from './connector/pulls-reference.ts';
+export { CODEHOST_LANDING_CONTRACT, type CodeHostLandingCase, type CodeHostLandingSubject, type CodeHostLandingWorld, type LandingCommit, type LandingFile, type LandingFiling, type LandingOutcome, type LandingPull } from './connector/landing.ts';
+export { LANDING_LIES, nothingLanding, referenceLanding, yesLanding, type LandingLie, type LandingOptions } from './connector/landing-reference.ts';
 export { LAUNCHER_CONTRACT, nothingLauncher, yesLauncher, type LauncherCase, type LauncherOf, type LauncherSubject, type LauncherWorld, type WorldIdentity } from './host/launcher.ts';
 
 /**
@@ -62,4 +68,6 @@ export const CONTRACTS: readonly KitEntry[] = [
   entryOf(TRACKER_READS_CONTRACT),
   entryOf(SANDBOX_WRITER_CONTRACT),
   entryOf(IMPORT_LIST_CONTRACT),
+  entryOf(CODEHOST_PULLS_CONTRACT),
+  entryOf(CODEHOST_LANDING_CONTRACT),
 ];
