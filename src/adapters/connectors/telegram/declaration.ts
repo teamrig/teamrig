@@ -13,7 +13,7 @@ const NOT_A_CODE_HOST: Support = { kind: 'unsupported', notice: 'Telegram is a c
 
 /** What the Telegram connector says of itself: what this adapter does today, not what Telegram could do. */
 export const declaration: ConnectorDeclaration = {
-  apiVersion: '3.0.0',
+  apiVersion: '4.0.0',
   id: 'telegram',
   name: 'Telegram',
   kinds: ['chat'],
@@ -25,6 +25,7 @@ export const declaration: ConnectorDeclaration = {
     'tracker.issue-import': NOT_A_TRACKER,
     'tracker.issue-read': NOT_A_TRACKER,
     'tracker.thread-read': NOT_A_TRACKER,
+    'tracker.comment-reads': NOT_A_TRACKER,
     'tracker.accept-label': NOT_A_TRACKER,
     'tracker.watch': NOT_A_TRACKER,
     'tracker.issue-open': NOT_A_TRACKER,
@@ -33,6 +34,7 @@ export const declaration: ConnectorDeclaration = {
     'tracker.close': NOT_A_TRACKER,
     'tracker.reopen': NOT_A_TRACKER,
     'tracker.transfer': NOT_A_TRACKER,
+    'tracker.discussion': NOT_A_TRACKER,
     'tracker.labels': NOT_A_TRACKER,
     'tracker.status-push': NOT_A_TRACKER,
     'tracker.assign': NOT_A_TRACKER,
