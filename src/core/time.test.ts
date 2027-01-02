@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { addUtcDays, formatUtcDay, formatUtcHour, formatUtcMinute, isMinuteInSpan, parseDayStart, parseDeadline, parseIsoStamp, parseTypedInstant, parseUtcDay, parseUtcDeadline, showStored, storedDeadline, typedDeadline, typedTimeHint, utcMinuteOf } from './time.ts';
+import { addUtcDays, formatUtcDay, formatUtcHour, formatUtcMinute, isMinuteInSpan, parseDayStart, parseDeadline, parseIsoStamp, parseTypedInstant, parseUpcomingInstant, parseUtcDay, parseUtcDeadline, showStored, storedDeadline, typedDeadline, typedTimeHint, utcMinuteOf } from './time.ts';
 import { TimeZone } from './zone.ts';
 import { JERUSALEM } from '../testing/zone.ts';
 
@@ -127,6 +127,46 @@ describe('in the team zone', () => {
   it('says how to type a time, with the zone', () => {
     assert.equal(typedTimeHint(JERUSALEM, NOW), 'HH:MM or YYYY-MM-DD HH:MM in Asia/Jerusalem (IDT), or marked UTC');
     assert.equal(typedTimeHint(TimeZone.UTC, NOW), 'HH:MM or YYYY-MM-DD HH:MM in UTC', 'a UTC clock needs no mark');
+  });
+});
+
+describe('parseUpcomingInstant', () => {
+  const read = (text: string, now: string): string | undefined => parseUpcomingInstant(text, Date.parse(now), JERUSALEM)?.toISOString();
+
+  it('reads a bare time as its next occurrence: later today, else tomorrow, now itself included (T7121)', () => {
+    const NOW = '2030-01-08T21:10:00Z';
+    assert.equal(read('23:30', NOW), '2030-01-08T21:30:00.000Z', 'later today, 23:10 there');
+    assert.equal(read('00:30', NOW), '2030-01-08T22:30:00.000Z', 'past today, so tomorrow');
+    assert.equal(read('00:30 IST', NOW), '2030-01-08T22:30:00.000Z');
+    assert.equal(read('23:10', NOW), '2030-01-09T21:10:00.000Z', 'now is not ahead');
+  });
+
+  it("reads a time marked UTC across the zone's midnight", () => {
+    assert.equal(read('23:30 UTC', '2030-01-08T23:00:00Z'), '2030-01-08T23:30:00.000Z', 'half an hour ahead, though 01-09 has begun there');
+    assert.equal(read('22:30 UTC', '2030-01-08T23:00:00Z'), '2030-01-09T22:30:00.000Z');
+    const behind = TimeZone.of('America/New_York');
+    assert.ok(behind !== undefined);
+    const evening = Date.parse('2030-01-09T01:00:00Z');
+    assert.deepEqual(
+      ['02:00 UTC', '00:30 UTC'].map((text) => parseUpcomingInstant(text, evening, behind)?.toISOString()),
+      ['2030-01-09T02:00:00.000Z', '2030-01-10T00:30:00.000Z'],
+      'on 01-08 there UTC is a day on, so its next 00:30 is two days after',
+    );
+  });
+
+  it("keeps the zone's clock over a change of clocks, and leaves a mark whose season ends overnight past", () => {
+    const BEFORE = '2026-10-24T18:00:00Z';
+    assert.equal(read('09:00', BEFORE), '2026-10-25T07:00:00.000Z', 'tomorrow is IST');
+    assert.equal(read('09:00 IST', BEFORE), '2026-10-25T07:00:00.000Z');
+    assert.equal(read('09:00 IDT', BEFORE), '2026-10-24T06:00:00.000Z', 'no 09:00 IDT is ahead, so it stays today');
+  });
+
+  it('reads a time with its day as typed, past or not, and refuses what is no time', () => {
+    const NOW = '2030-01-08T10:00:00Z';
+    assert.deepEqual(
+      ['2030-01-08 09:00', '2030-01-08', '2030-01-08T09:00:00Z', '24:00', '09:00 EST', 'soon'].map((text) => read(text, NOW)),
+      ['2030-01-08T07:00:00.000Z', '2030-01-07T22:00:00.000Z', '2030-01-08T09:00:00.000Z', undefined, undefined, undefined],
+    );
   });
 });
 

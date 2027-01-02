@@ -167,6 +167,26 @@ export function parseTypedInstant(text: string, nowMs: number, zone: TimeZone): 
 }
 
 /**
+ * A time ahead a person types: a bare `HH:MM` is its next occurrence after now, so `00:30` typed at 23:10 is tomorrow's,
+ * and anything with its day reads as `parseTypedInstant` reads it. The day filled in is the zone's, so a time marked UTC
+ * may be of the day before (`23:30 UTC` typed at 01:00 in a zone ahead of UTC) or two days on (in one behind it, whose
+ * evening is UTC's next day). A time with no reading ahead, such as one marked with a season that ends overnight, stays
+ * today's, for the caller to refuse as past.
+ */
+export function parseUpcomingInstant(text: string, nowMs: number, zone: TimeZone): Date | undefined {
+  const trimmed = text.trim();
+  const typed = parseTypedInstant(trimmed, nowMs, zone);
+  const match = TYPED_MINUTE.exec(trimmed);
+  if (match === null || match[1] !== undefined) {
+    return typed;
+  }
+  const today = zone.day(new Date(nowMs));
+  return [-1, 0, 1, 2]
+    .map((days) => parseTypedInstant(`${addUtcDays(today, days) ?? today} ${trimmed}`, nowMs, zone))
+    .find((at) => at !== undefined && at.getTime() > nowMs) ?? typed;
+}
+
+/**
  * The stored form of a deadline a person types: a bare day stays that day of the team's zone, and a time, read as
  * `parseTypedInstant` reads it, becomes its minute in UTC. Undefined when it reads as neither.
  */

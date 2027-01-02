@@ -27,7 +27,7 @@ import { inboxDepsOf } from '../inbox-deps.ts';
 import { movedRefusal } from '../moved-guard.ts';
 import { wakeHostedSessions } from '../hosted-wake.ts';
 import { identityOf, sessionTranscriptsIfKnown } from '../host.ts';
-import { callerOf, instantOf, sessionRef } from '../inputs.ts';
+import { callerOf, sessionRef, upcomingInstantOf } from '../inputs.ts';
 import { findTeam, openKit, openTeamKit, pastOrPresentIdOf, requireConfig, rosterOf, sessionIdOf, teamZone } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readMeasuredTurns, readTodayWPerPct } from '../stored-week.ts';
@@ -556,7 +556,7 @@ function wakeWhenOf(wake: string | undefined, wakeBy: string | undefined, now: n
   if (wakeBy === undefined) {
     return wake === undefined ? undefined : WAKE_AT_ONCE;
   }
-  const at = instantOf('--wake-by', wakeBy, { nowMs: now, zone });
+  const at = upcomingInstantOf('--wake-by', wakeBy, { nowMs: now, zone });
   if (at <= now) {
     throw new UsageError(`--wake-by "${wakeBy}" is past (${zone.shortMinute(new Date(at))}); --wake now wakes each receiver at once`);
   }

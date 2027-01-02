@@ -41,7 +41,7 @@ import { focusTab, sessionTabTitles } from '../../open/focus.ts';
 import { shellCommand } from '../../open/quote.ts';
 import { WakeAsks, type WakeAsk } from '../../wake/asks.ts';
 import { noPositionals, onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
-import { callerOf, instantOf, listOf, taskIdOf } from '../inputs.ts';
+import { callerOf, listOf, taskIdOf, upcomingInstantOf } from '../inputs.ts';
 import { findTeam, openKit, requireConfig, rosterOf, sessionIdOf, teamZone, type Access, type Kit } from '../kit.ts';
 import { liveRunOf } from '../live-run.ts';
 import { runBy } from '../agent-run.ts';
@@ -277,7 +277,7 @@ function movedAt(args: ParsedArgs, mk: MeetingsKit): number {
 
 /** A start time ahead of now, on the team's clock unless marked. */
 function futureAt(text: string, mk: MeetingsKit): number {
-  const at = instantOf('--at', text, { nowMs: mk.now, zone: mk.zone });
+  const at = upcomingInstantOf('--at', text, { nowMs: mk.now, zone: mk.zone });
   if (at <= mk.now) {
     throw new RefusedError(`--at ${mk.zone.weekdayMinute(new Date(at))} is past: a meeting is booked ahead`);
   }
@@ -801,7 +801,7 @@ export function postponeToOf(args: ParsedArgs, now: number, zone: TimeZone, dail
     }
     return { kind: 'at', at: inMinutes(now, minutes) };
   }
-  const at = instantOf('--at', atText ?? '', { nowMs: now, zone });
+  const at = upcomingInstantOf('--at', atText ?? '', { nowMs: now, zone });
   if (at <= now) {
     throw new RefusedError(`--at ${zone.weekdayMinute(new Date(at))} is past: a meeting is postponed ahead`);
   }

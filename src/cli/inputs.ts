@@ -1,6 +1,6 @@
 import { ENV, type Env } from '../core/home.ts';
 import { ID_PATTERN, NAME_PATTERN, NAME_RULE } from '../core/ids.ts';
-import { parseTypedInstant, parseUtcDay, storedDeadline, typedDeadline, typedTimeHint } from '../core/time.ts';
+import { parseTypedInstant, parseUpcomingInstant, parseUtcDay, storedDeadline, typedDeadline, typedTimeHint } from '../core/time.ts';
 import type { TimeZone } from '../core/zone.ts';
 import { isFullCommitSha } from '../register/approval.ts';
 import { COMMIT_USAGE, OPTION_SEPARATOR, optionsSplitText, splitOptions, type DecisionCard } from '../register/card.ts';
@@ -164,7 +164,15 @@ export interface TypedTimes {
 
 /** `--since 09:00`: a time in ms, as `parseTypedInstant` reads it. */
 export function instantOf(flag: string, text: string, times: TypedTimes): number {
-  const instant = parseTypedInstant(text, times.nowMs, times.zone);
+  return readInstant(flag, text, times, parseTypedInstant(text, times.nowMs, times.zone));
+}
+
+/** `--wake-by 00:30`: a time ahead in ms, as `parseUpcomingInstant` reads it; the caller refuses a typed day already past. */
+export function upcomingInstantOf(flag: string, text: string, times: TypedTimes): number {
+  return readInstant(flag, text, times, parseUpcomingInstant(text, times.nowMs, times.zone));
+}
+
+function readInstant(flag: string, text: string, times: TypedTimes, instant: Date | undefined): number {
   if (instant === undefined) {
     throw new UsageError(`${flag} "${text}" is not a time: ${typedTimeHint(times.zone, times.nowMs)}; YYYY-MM-DD (its start) or an ISO time with its zone`);
   }
