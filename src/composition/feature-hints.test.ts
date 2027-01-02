@@ -6,12 +6,13 @@ import { formatConfig } from '../config/load.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import type { Task } from '../register/fold.ts';
 import { CliHarness, TEAM, TEAM_ID } from '../testing/cli-harness.ts';
+import type { HintContext } from '../register/feature-hint.ts';
 import { testConfig } from '../testing/config.ts';
 import { FakeGh } from '../testing/fake-gh.ts';
 import { hintContext } from '../testing/hint-context.ts';
 import { testTask } from '../testing/task.ts';
 import { teamConfigOf } from '../testing/team-tree.ts';
-import { FEATURE_HINTS, OFF_HELPS_MIN_ISSUE_TASKS } from './feature-hints.ts';
+import { FEATURE_HINTS, OFF_HELPS_MIN_CHANGED_TASKS, OFF_HELPS_MIN_ISSUE_TASKS } from './feature-hints.ts';
 
 /** `count` active tasks holding issues of `repo`, numbered from `first`. */
 function issueTasks(repo: string, count: number, first = 1): Task[] {
@@ -80,6 +81,44 @@ describe('the feature hints: github.statusPush (T4584)', () => {
   it('says nothing with the push on, or too few tasks holding the listed issues', () => {
     assert.deepEqual(warnedKeys({ github: { repos: ['acme/web'], statusPush: true } }, issueTasks('acme/web', 5)), []);
     assert.deepEqual(warnedKeys({ github: { repos: ['acme/web'] } }, [...issueTasks('acme/web', 2), ...issueTasks('other/site', 5, 10)]), []);
+  });
+});
+
+/** The text of the one row `key`, or undefined while it says nothing. */
+function lineOf(key: string, overrides: Partial<HintContext>): string | undefined {
+  return offHelpsWarnings(hintContext(overrides), FEATURE_HINTS).find((warning) => warning.key === `off-helps ${key}`)?.text;
+}
+
+describe('the feature hints: register.leaderDigest (T4584)', () => {
+  const SESSIONS = ['lead', 'alpha', 'bravo', 'charlie', 'delta'];
+  const team = testConfig({ sessions: SESSIONS });
+  const changed = (count: number, overrides: Partial<Task> = {}): Task[] =>
+    Array.from({ length: count }, (_, index) => testTask({ id: `T${index + 1}`, updatedBy: 'alpha', ...overrides }));
+
+  it('names the leader, its sessions and the tasks others changed in the last day', () => {
+    assert.equal(
+      lineOf('register.leaderDigest', { config: team, tasks: changed(12) }),
+      'OFF-HELPS register.leaderDigest is off: lead leads 4 sessions, and others changed 12 tasks of its tree in the last 24 hours: the digest shows each ' +
+        'leader those changes once, at its next prompt, with no wake. Turn on: teamrig config set register.leaderDigest true; ' +
+        'or add register.leaderDigest to featureHints.dismiss to stop this line',
+    );
+  });
+
+  it("counts neither the leader's own changes, nor older ones, nor tasks outside its tree", () => {
+    const short = changed(OFF_HELPS_MIN_CHANGED_TASKS - 1);
+    const line = (extra: Partial<Task>): string | undefined => lineOf('register.leaderDigest', { config: team, tasks: [...short, testTask({ id: 'T99', updatedBy: 'alpha', ...extra })] });
+    assert.notEqual(line({}), undefined);
+    assert.equal(line({ updatedBy: 'lead' }), undefined);
+    assert.equal(line({ updatedAt: '2030-01-06T09:59:59.000Z' }), undefined);
+    assert.equal(line({ owner: 'someone-else' }), undefined);
+  });
+
+  it('names a sub-lead when its own group is the one others change, and says nothing of a small group or with the digest on', () => {
+    const grouped = testConfig({ sessions: SESSIONS, leads: { alpha: ['bravo', 'charlie', 'delta'] } });
+    const byLead = changed(10, { owner: 'bravo', updatedBy: 'lead' });
+    assert.match(lineOf('register.leaderDigest', { config: grouped, tasks: byLead }) ?? '', /is off: alpha leads 3 sessions, and others changed 10 tasks/u);
+    assert.equal(lineOf('register.leaderDigest', { config: testConfig(), tasks: changed(12) }), undefined);
+    assert.equal(lineOf('register.leaderDigest', { config: testConfig({ sessions: SESSIONS, register: { leaderDigest: true } }), tasks: changed(12) }), undefined);
   });
 });
 

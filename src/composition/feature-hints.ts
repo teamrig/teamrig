@@ -1,3 +1,4 @@
+import { LeadTree } from '../config/lead-tree.ts';
 import { KIT_NAME } from '../core/home.ts';
 import { issueTasksByRepo } from '../issues/tasks-by-repo.ts';
 import type { FeatureHint, HintContext } from '../register/feature-hint.ts';
@@ -59,5 +60,53 @@ const statusPushHint: FeatureHint = {
   turnOn: () => `${KIT_NAME} config set github.statusPush true`,
 };
 
+/** The fewest sessions under a leader whose register changes are more than it reads one by one. */
+export const OFF_HELPS_MIN_LED_SESSIONS = 3;
+
+/** The fewest tasks of a leader's tree changed by others in a day that a digest of them saves reading. */
+export const OFF_HELPS_MIN_CHANGED_TASKS = 10;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** What a leader's digest would have shown over the last day. */
+interface LedChanges {
+  readonly leader: string;
+  readonly sessions: number;
+  readonly changed: number;
+}
+
+/**
+ * The leader with the most tasks of its tree changed by others in the last day, among those past both thresholds.
+ * The digest shows a leader the changes of its own group's tasks and its own, never those it wrote itself.
+ */
+function busiestLeader({ config, tasks, now }: HintContext): LedChanges | undefined {
+  const tree = new LeadTree(config);
+  const recent = tasks.filter((task) => now - Date.parse(task.updatedAt) <= DAY_MS);
+  const [busiest] = config.sessions
+    .filter((id) => tree.isLeader(id))
+    .map((leader) => {
+      const group = tree.groupOf(leader);
+      const owners = new Set([leader, ...group]);
+      return { leader, sessions: group.length, changed: recent.filter((task) => owners.has(task.owner) && task.updatedBy !== leader).length };
+    })
+    .filter(({ sessions, changed }) => sessions >= OFF_HELPS_MIN_LED_SESSIONS && changed >= OFF_HELPS_MIN_CHANGED_TASKS)
+    .sort((a, b) => b.changed - a.changed);
+  return busiest;
+}
+
+/** The leader digest: it serves a leader whose group changes more tasks than it can follow by reading each. */
+const leaderDigestHint: FeatureHint = {
+  key: 'register.leaderDigest',
+  isOff: (config) => !config.register.leaderDigest,
+  wouldHelp: (context) => {
+    const busiest = busiestLeader(context);
+    return busiest === undefined
+      ? undefined
+      : `${busiest.leader} leads ${busiest.sessions} sessions, and others changed ${busiest.changed} tasks of its tree in the last 24 hours: ` +
+          'the digest shows each leader those changes once, at its next prompt, with no wake';
+  },
+  turnOn: () => `${KIT_NAME} config set register.leaderDigest true`,
+};
+
 /** The hint table, in the order `check` prints it; each other off-by-default feature joins it with its probe (#1864). */
-export const FEATURE_HINTS: readonly FeatureHint[] = [importHint, statusPushHint];
+export const FEATURE_HINTS: readonly FeatureHint[] = [importHint, statusPushHint, leaderDigestHint];
