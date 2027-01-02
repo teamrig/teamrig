@@ -150,8 +150,8 @@ async function recordedForRestore(alpha: Alpha): Promise<RestoreRegistry> {
 async function tabsOfAlphaAndLead(alpha: Alpha, pid: number): Promise<TabNeedStore> {
   const tabs = new TabNeedStore(alpha.kit.files, { tabs: join(TEAM_HOME, 'state', 'tabs'), tabAsks: join(TEAM_HOME, 'state', 'tab-asks.stamp') });
   const since = new Date(NOW - 75 * MINUTE_MS).toISOString();
-  await tabs.record({ session: 'alpha', state: 'working', kind: null, text: null, task: null, pid, since });
-  await tabs.record({ session: 'lead', state: 'working', kind: null, text: null, task: null, pid: 9100, since });
+  await tabs.record({ session: 'alpha', state: 'working', kind: null, text: null, task: null, pid, since }, () => true);
+  await tabs.record({ session: 'lead', state: 'working', kind: null, text: null, task: null, pid: 9100, since }, () => true);
   return tabs;
 }
 

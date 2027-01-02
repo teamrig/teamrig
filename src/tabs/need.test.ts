@@ -9,6 +9,7 @@ import { askOf, formatTabNeed, NEED_TEXT_MAX_CHARS, parseTabNeed, TabNeedStore, 
 
 const PATHS = { tabs: join('/', 'team', 'state', 'tabs'), tabAsks: join('/', 'team', 'state', 'tab-asks.stamp') };
 const SINCE = '2030-01-08T10:00:00.000Z';
+const ALWAYS = (): boolean => true;
 const WAITING: TabNeed = { session: 'alpha', state: 'waiting', kind: 'permission', text: 'Bash: npm test', task: null, pid: 6900, since: SINCE };
 
 /** The hook event the shipped host's bridge reads from the host's event `name` with these payload `fields`. */
@@ -102,16 +103,16 @@ describe('TabNeedStore', () => {
     const files = new MemoryFiles();
     const store = new TabNeedStore(files, PATHS);
     assert.deepEqual(await store.readAll(), []);
-    assert.equal(await store.record(WAITING), true);
-    assert.equal(await store.record({ ...WAITING, since: '2030-01-08T10:05:00.000Z' }), false);
+    assert.equal(await store.record(WAITING, ALWAYS), true);
+    assert.equal(await store.record({ ...WAITING, since: '2030-01-08T10:05:00.000Z' }, ALWAYS), false);
     assert.deepEqual(await store.read('alpha'), WAITING);
     const bravo: TabNeed = { ...WAITING, session: 'bravo', state: 'working', kind: null, text: null };
-    assert.equal(await store.record(bravo), true);
+    assert.equal(await store.record(bravo, ALWAYS), true);
     await files.write(join(PATHS.tabs, 'damaged.json'), '{not json');
     await files.write(join(PATHS.tabs, 'notes.txt'), 'x');
     assert.deepEqual(await store.readAll(), [WAITING, bravo]);
-    assert.equal(await store.remove('alpha'), true);
-    assert.equal(await store.remove('alpha'), false);
+    assert.equal(await store.remove('alpha', ALWAYS), true);
+    assert.equal(await store.remove('alpha', ALWAYS), false);
     const left = [PATHS.tabAsks, join(PATHS.tabs, 'bravo.json'), join(PATHS.tabs, 'damaged.json'), join(PATHS.tabs, 'notes.txt')];
     assert.deepEqual(files.paths().sort(), left.map(normalisePath).sort());
   });
@@ -125,18 +126,31 @@ describe('TabNeedStore', () => {
       return (await files.stamp(PATHS.tabAsks)) !== before;
     };
     const working: TabNeed = { ...WAITING, state: 'working', kind: null, text: null };
-    assert.equal(await stamps(() => store.record(working)), false, 'a turn starts');
-    assert.equal(await stamps(() => store.record({ ...working, state: 'ready' })), false, 'a turn ends');
-    assert.equal(await stamps(() => store.record(WAITING)), true, 'an ask begins');
-    assert.equal(await stamps(() => store.record({ ...WAITING, task: 'T1' })), true, 'an ask changes');
-    assert.equal(await stamps(() => store.record({ ...WAITING, task: 'T1', pid: 6901 })), true, 'its process changes, so an ask read as ended lives');
-    assert.equal(await stamps(() => store.record(working)), true, 'an ask ends');
-    assert.equal(await stamps(() => store.remove('alpha')), false, 'a session that asks nothing ends');
-    assert.equal(await stamps(() => store.record(WAITING)), true);
+    assert.equal(await stamps(() => store.record(working, ALWAYS)), false, 'a turn starts');
+    assert.equal(await stamps(() => store.record({ ...working, state: 'ready' }, ALWAYS)), false, 'a turn ends');
+    assert.equal(await stamps(() => store.record(WAITING, ALWAYS)), true, 'an ask begins');
+    assert.equal(await stamps(() => store.record({ ...WAITING, task: 'T1' }, ALWAYS)), true, 'an ask changes');
+    assert.equal(await stamps(() => store.record({ ...WAITING, task: 'T1', pid: 6901 }, ALWAYS)), true, 'its process changes, so an ask read as ended lives');
+    assert.equal(await stamps(() => store.record(working, ALWAYS)), true, 'an ask ends');
+    assert.equal(await stamps(() => store.remove('alpha', ALWAYS)), false, 'a session that asks nothing ends');
+    assert.equal(await stamps(() => store.record(WAITING, ALWAYS)), true);
     const changeOf = async (path: string): Promise<number> => Number((await files.stamp(path))?.split(':')[1]);
     assert.ok((await changeOf(store.pathOf('alpha'))) < (await changeOf(PATHS.tabAsks)), 'the stamp comes after the tab file');
-    assert.equal(await stamps(() => store.remove('alpha')), true, 'an asking session ends');
-    assert.equal(await stamps(() => store.record({ ...WAITING, pid: 6901 })), true);
+    assert.equal(await stamps(() => store.remove('alpha', ALWAYS)), true, 'an asking session ends');
+    assert.equal(await stamps(() => store.record({ ...WAITING, pid: 6901 }, ALWAYS)), true);
     assert.equal(await stamps(() => store.removeOf('alpha', 6901)), true, 'an asking session is closed');
+  });
+
+  it('changes neither the tab file nor the ask stamp once its caller may not write, and removes none then (T8481)', async () => {
+    const files = new MemoryFiles();
+    const store = new TabNeedStore(files, PATHS);
+    const never = (): boolean => false;
+    assert.equal(await store.record(WAITING, never), false);
+    assert.deepEqual(files.paths(), []);
+    await store.record(WAITING, ALWAYS);
+    const stamp = await files.stamp(PATHS.tabAsks);
+    assert.equal(await store.record({ ...WAITING, state: 'working', kind: null, text: null }, never), false);
+    assert.equal(await store.remove('alpha', never), false);
+    assert.deepEqual([await store.read('alpha'), await files.stamp(PATHS.tabAsks)], [WAITING, stamp]);
   });
 });

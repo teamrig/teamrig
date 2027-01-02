@@ -5,6 +5,8 @@ import type { JsonRecord } from '../core/guards.ts';
 import { TabNeedStore, type TabNeed } from '../tabs/need.ts';
 import { APP, CLAUDE_SESSION, CliHarness, TEAM, TEAM_HOME, USER_HOME } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
+import { normalisePath } from '../testing/memory-files.ts';
+import { OvertakenFiles } from '../testing/overtaken-files.ts';
 import { EXIT } from './runtime.ts';
 
 const TABS = join(TEAM_HOME, 'state', 'tabs');
@@ -20,6 +22,18 @@ function payload(event: string, fields: JsonRecord = {}): string {
 
 function tabOf(kit: CliHarness): Promise<TabNeed | undefined> {
   return new TabNeedStore(kit.files, { tabs: TABS, tabAsks: TAB_ASKS }).read('alpha');
+}
+
+/** Runs tab-status on `stdin` in a resident teamrig whose client leaves and runs `later` itself once the run has read the tab file. */
+async function overtaken(kit: CliHarness, stdin: string, later: string): Promise<void> {
+  let waits = true;
+  const files = new OvertakenFiles(kit.files, join(TABS, 'alpha.json'), async () => {
+    waits = false;
+    assert.equal((await kit.run(['hook', 'tab-status'], { stdin: later, env: ALPHA })).code, EXIT.ok);
+  });
+  await kit.run(['hook', 'tab-status'], { stdin, env: ALPHA, files, mayActOnce: () => false, mayWriteState: () => waits });
+  assert.equal(files.overtaken, true, 'the run read the tab file');
+  assert.equal(files.written().includes(normalisePath(join(TABS, 'alpha.json'))), false, 'the late run left the tab file');
 }
 
 const WORKING: TabNeed = { session: 'alpha', state: 'working', kind: null, text: null, task: null, pid: CLAUDE_PID, since: SINCE };
@@ -102,6 +116,28 @@ describe('hooks: the tab file', () => {
     assert.deepEqual(await tabOf(kit), asked);
     await kit.run(['hook', 'tab-status'], { stdin: payload('UserPromptSubmit', { prompt: 'go' }), env: ALPHA, mayActOnce });
     assert.equal(asks, 2, 'every other event asks nothing, so its run stays served');
+  });
+
+  it("keeps what a later event's own run left when a served run goes on after its client left (T8481)", async () => {
+    const prompt = payload('UserPromptSubmit', { prompt: 'go' });
+    const asked = payload('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'npm test' } });
+    const wrote = new CliHarness(TEAM);
+    await overtaken(wrote, prompt, asked);
+    assert.equal((await tabOf(wrote))?.state, 'waiting', 'the later event wrote its state');
+    const same = new CliHarness(TEAM);
+    await same.run(['hook', 'tab-status'], { stdin: prompt, env: ALPHA });
+    await overtaken(same, asked, prompt);
+    assert.deepEqual(await tabOf(same), WORKING, 'the later event found its state there already');
+    const ended = new CliHarness(TEAM);
+    await ended.run(['hook', 'tab-status'], { stdin: prompt, env: ALPHA });
+    await overtaken(ended, asked, payload('SessionEnd'));
+    assert.equal(await tabOf(ended), undefined, 'the later event removed the file');
+  });
+
+  it('keeps the file a resumed session wrote when the served run of its earlier end goes on (T8481)', async () => {
+    const kit = new CliHarness(TEAM);
+    await overtaken(kit, payload('SessionEnd'), payload('UserPromptSubmit', { prompt: 'go' }));
+    assert.deepEqual(await tabOf(kit), WORKING);
   });
 
   it('keeps the file for an event that changes nothing, and writes none for a tab that is no session or on an error', async () => {

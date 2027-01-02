@@ -202,23 +202,28 @@ export class TabNeedStore {
     return needs.filter((need): need is TabNeed => need !== undefined);
   }
 
-  /** Writes the tab unless its file already shows the same (`sameTab`); true when it wrote. */
-  async record(need: TabNeed): Promise<boolean> {
+  /**
+   * Writes the tab unless its file already shows the same (`sameTab`), or `may` says no: a later event of the session
+   * may have written it since the read (`Files.writeWhile`). True when it wrote.
+   */
+  async record(need: TabNeed, may: () => boolean): Promise<boolean> {
     const current = await this.read(need.session);
     if (current !== undefined && sameTab(current, need)) {
       return false;
     }
-    await this.files.write(this.pathOf(need.session), formatTabNeed(need));
+    if (!(await this.files.writeWhile(this.pathOf(need.session), formatTabNeed(need), may))) {
+      return false;
+    }
     if (asks(current) || asks(need)) {
       await this.stampAsks(need.session);
     }
     return true;
   }
 
-  /** Removes the session's file, as its session ends; true when there was one. */
-  async remove(id: string): Promise<boolean> {
+  /** Removes the session's file, as its session ends, while `may` says yes; true when this call removed one. */
+  async remove(id: string, may: () => boolean): Promise<boolean> {
     const current = await this.read(id);
-    const removed = await this.files.remove(this.pathOf(id));
+    const removed = await this.files.removeWhile(this.pathOf(id), may);
     if (removed && asks(current)) {
       await this.stampAsks(id);
     }
@@ -237,14 +242,15 @@ export class TabNeedStore {
   /**
    * Removes the session's file when its tab is AI CLI process `pid`'s, or names no process or cannot be read: a
    * close ends that process before its own end could remove it. A file a later start wrote, naming another process,
-   * stays. True when it removed one.
+   * stays. True when it removed one. It asks no `may`: a close and the idle pass run in a process of their own, never
+   * in a resident teamrig.
    */
   async removeOf(id: string, pid: number): Promise<boolean> {
     const current = await this.read(id);
     if (current?.pid !== undefined && current.pid !== null && current.pid !== pid) {
       return false;
     }
-    return this.remove(id);
+    return this.remove(id, () => true);
   }
 
   /** The session's tab file, for a reader that stamps it without reading it. */

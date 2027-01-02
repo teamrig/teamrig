@@ -1,5 +1,5 @@
 import type { HookCall, HookOutcome, HookRunner } from './hook-route.ts';
-import type { HookThreadRun } from './hook-thread-messages.ts';
+import { clientLeftFlag, raiseClientLeft, type HookThreadRun } from './hook-thread-messages.ts';
 
 /** What a thread answered for one run: its whole output and exit code, or that it handed the run back to its caller. */
 export type HookThreadAnswer = Extract<HookOutcome, { readonly kind: 'ran' | 'handed-back' }>;
@@ -45,7 +45,10 @@ export const HOOK_THREADS_MOST = 4;
 interface Job {
   readonly call: HookCall;
   readonly settle: (outcome: HookOutcome) => void;
-  readonly cancelTimer: () => void;
+  /** Stops the cap's timer and the watch on the client, once the call is answered. */
+  readonly release: () => void;
+  /** Raised once the client no longer waits for this call, which the thread running it reads before it writes. */
+  readonly clientLeft: SharedArrayBuffer;
   thread?: HookThread;
 }
 
@@ -53,8 +56,10 @@ interface Job {
  * Hook threads for a resident teamrig (T7567): at most `size` run at once, the rest wait first in, first out. A call
  * past its cap is answered timed-out, and the thread running it is stopped, since a run cannot be cut off any other
  * way, and its place goes to a fresh thread. A thread that fails or ends answers its call failed and is replaced the
- * same way. A thread that hands a run back is as good as before and serves the next call. A call failed, timed out or
- * handed back is never a verdict: the client runs the hook in its own process.
+ * same way. A thread that hands a run back is as good as before and serves the next call. A call whose client left
+ * before a thread took it is handed back without running; one that left during the run has its flag raised, and the
+ * thread runs on, since stopping it could leave a write half done. A call failed, timed out or handed back is never a
+ * verdict: the client runs the hook in its own process.
  */
 export function hookPool(parts: HookPoolParts): HookPool {
   const idle: HookThread[] = [];
@@ -116,7 +121,7 @@ export function hookPool(parts: HookPoolParts): HookPool {
   const start = (job: Job, thread: HookThread): void => {
     job.thread = thread;
     running.add(job);
-    thread.run({ ...job.call, argv: [...job.call.argv], script: parts.script }).then(
+    thread.run({ ...job.call, argv: [...job.call.argv], script: parts.script, clientLeft: job.clientLeft }).then(
       (answer) => {
         if (!running.delete(job)) {
           return;
@@ -136,34 +141,59 @@ export function hookPool(parts: HookPoolParts): HookPool {
     );
   };
 
-  const run: HookRunner = (call) =>
+  /** Takes `job` out of the line; false when it is not in it, as a thread has it or it was answered. */
+  const unqueue = (job: Job): boolean => {
+    const queued = waiting.indexOf(job);
+    if (queued < 0) {
+      return false;
+    }
+    waiting.splice(queued, 1);
+    return true;
+  };
+
+  const run: HookRunner = (call, left) =>
     new Promise<HookOutcome>((resolve) => {
       if (closed) {
         resolve({ kind: 'failed' });
         return;
       }
+      if (left.aborted) {
+        resolve({ kind: 'handed-back' });
+        return;
+      }
       let settled = false;
+      const onLeft = (): void => {
+        raiseClientLeft(job.clientLeft);
+        if (unqueue(job)) {
+          job.settle({ kind: 'handed-back' });
+        }
+      };
+      const cancelTimer = parts.timer(parts.capMs, () => {
+        unqueue(job);
+        // The answer sends the client to its own run, and a stopped thread may still finish the step it is in.
+        raiseClientLeft(job.clientLeft);
+        if (running.delete(job) && job.thread !== undefined) {
+          spend(job.thread);
+        }
+        job.settle({ kind: 'timed-out' });
+        drain();
+      });
       const job: Job = {
         call,
+        clientLeft: clientLeftFlag(),
         settle: (outcome) => {
           if (!settled) {
             settled = true;
-            job.cancelTimer();
+            job.release();
             resolve(outcome);
           }
         },
-        cancelTimer: parts.timer(parts.capMs, () => {
-          const queued = waiting.indexOf(job);
-          if (queued >= 0) {
-            waiting.splice(queued, 1);
-          }
-          if (running.delete(job) && job.thread !== undefined) {
-            spend(job.thread);
-          }
-          job.settle({ kind: 'timed-out' });
-          drain();
-        }),
+        release: () => {
+          cancelTimer();
+          left.removeEventListener('abort', onLeft);
+        },
       };
+      left.addEventListener('abort', onLeft, { once: true });
       waiting.push(job);
       drain();
     });
@@ -178,6 +208,7 @@ export function hookPool(parts: HookPoolParts): HookPool {
       loading.clear();
       for (const job of [...running]) {
         running.delete(job);
+        raiseClientLeft(job.clientLeft);
         job.thread?.terminate();
         job.settle({ kind: 'failed' });
       }

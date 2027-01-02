@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { HookThreadRun } from './hook-thread-messages.ts';
+import { clientLeftFlag, raiseClientLeft, type HookThreadRun } from './hook-thread-messages.ts';
 import { hookWorkerUrl, nodeHookThread } from './hook-thread.ts';
 
 const folder = mkdtempSync(join(tmpdir(), 'teamrig-hook-thread-'));
@@ -17,7 +17,7 @@ function threadScript(name: string, body: string): URL {
   return pathToFileURL(path);
 }
 
-const RUN: HookThreadRun = { argv: ['hook', 'guards'], stdin: '{"a":1}', cwd: '/work', env: {}, callerPid: 11, parentPid: 10, script: '/kit/main.js' };
+const RUN: HookThreadRun = { argv: ['hook', 'guards'], stdin: '{"a":1}', cwd: '/work', env: {}, callerPid: 11, parentPid: 10, waitsUntil: 1_800_000_003_500, script: '/kit/main.js', clientLeft: clientLeftFlag() };
 
 const ANSWERING = `
 post({ kind: 'loaded' });
@@ -54,6 +54,30 @@ describe('nodeHookThread', () => {
     try {
       assert.deepEqual(await thread.run({ ...RUN, cwd: '/back' }), { kind: 'handed-back' });
       assert.deepEqual(await thread.run(RUN), { kind: 'ran', stdout: 'ran', stderr: '', exitCode: 0 });
+    } finally {
+      thread.terminate();
+    }
+  });
+
+  it('lets a thread busy with a run see its flag raised, with no message to handle', async () => {
+    const busy = [
+      "post({ kind: 'loaded' });",
+      "port.on('message', (run) => {",
+      '  const flag = new Int32Array(run.clientLeft);',
+      '  const end = Date.now() + 20_000;',
+      '  while (Atomics.load(flag, 0) === 0 && Date.now() < end);',
+      "  post({ kind: 'answered', stdout: String(Atomics.load(flag, 0)), stderr: '', exitCode: 0 });",
+      '});',
+    ].join('\n');
+    const thread = nodeHookThread(threadScript('busy', busy));
+    try {
+      const run: HookThreadRun = { ...RUN, clientLeft: clientLeftFlag() };
+      const answer = thread.run(run);
+      await thread.loaded;
+      // The run is posted by the next turn, so a copy of the flag in place of the flag itself would stay down.
+      await new Promise((resolve) => setImmediate(resolve));
+      raiseClientLeft(run.clientLeft);
+      assert.deepEqual(await answer, { kind: 'ran', stdout: '1', stderr: '', exitCode: 0 });
     } finally {
       thread.terminate();
     }

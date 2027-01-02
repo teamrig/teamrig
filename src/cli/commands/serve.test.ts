@@ -13,7 +13,7 @@ import { parseServeRecord, serveRecordText, type ServeRecord } from '../../serve
 import { CLI_PID, CliHarness, KIT, type CliResult } from '../../testing/cli-harness.ts';
 import { FakeFolderPrivacy } from '../../testing/fake-folder-privacy.ts';
 import { FAKE_FREE_PORT, FakeServe } from '../../testing/fake-serve.ts';
-import { fakeBodyReader } from '../../testing/serve-request.ts';
+import { fakeBodyReader, stayingCaller } from '../../testing/serve-request.ts';
 import { seedKitHome } from '../../testing/kit-home.ts';
 import { EXIT } from '../runtime.ts';
 import { hookEnvAllows, hookEnvListOf } from '../../serve/hook-env.ts';
@@ -49,7 +49,7 @@ function world(steps: readonly Step[] = []): { readonly serve: FakeServe; readon
 async function ask(serve: FakeServe, path: string, query: Record<string, string> = {}): Promise<ServeReply> {
   const handler = serve.handler;
   assert.ok(handler !== undefined, 'the service listens');
-  const request: ServeRequest = { method: 'GET', path, query: new URLSearchParams(query), headers: new Map([['host', `127.0.0.1:${serve.port}`]]), readBody: fakeBodyReader() };
+  const request: ServeRequest = { method: 'GET', path, query: new URLSearchParams(query), headers: new Map([['host', `127.0.0.1:${serve.port}`]]), readBody: fakeBodyReader(), left: stayingCaller() };
   return handler(request);
 }
 
@@ -131,7 +131,7 @@ describe('teamrig serve', () => {
     it('runs a hook call signed with its hook key on its hook threads, the variables cut to the allowlist, and closes them at its end', async () => {
       const kit = new CliHarness();
       // The shell guards' set line: sandbox-writer runs only as a member, never as a hook alone (T7567).
-      const call = { argv: ['hook', 'guards', 'push-guard', 'readonly-allow', 'sandbox-writer', '--host', 'claude-code'], stdin: '{}', cwd: '/work/app', env: { PATH: '/usr/bin', NOT_A_HOOK_VARIABLE: 'kept out' }, callerPid: 4100, parentPid: 4000 };
+      const call = { argv: ['hook', 'guards', 'push-guard', 'readonly-allow', 'sandbox-writer', '--host', 'claude-code'], stdin: '{}', cwd: '/work/app', env: { PATH: '/usr/bin', NOT_A_HOOK_VARIABLE: 'kept out' }, callerPid: 4100, parentPid: 4000, waitsUntil: kit.clock.now() + 1_000 };
       const body = JSON.stringify(call);
       let status = 0;
       let signedAnswer = false;
@@ -145,7 +145,7 @@ describe('teamrig serve', () => {
             [HOOK_NONCE_HEADER, nonce],
             [HOOK_MAC_HEADER, hookRequestMac('minted-2', nonce, body)],
           ]);
-          const reply = await handler({ method: 'POST', path: HOOK_PATH, query: new URLSearchParams(), headers, readBody: fakeBodyReader(body) });
+          const reply = await handler({ method: 'POST', path: HOOK_PATH, query: new URLSearchParams(), headers, readBody: fakeBodyReader(body), left: stayingCaller() });
           status = statusOf(reply);
           const mac = reply.kind === 'answer' ? reply.headers[HOOK_ANSWER_MAC_HEADER] : undefined;
           signedAnswer = mac !== undefined && isHookAnswerMac('minted-2', nonce, bodyOf(reply), mac);

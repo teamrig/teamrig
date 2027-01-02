@@ -12,14 +12,15 @@ import { parseServeRecord } from './record.ts';
  * The client side of `POST /api/hook` (T7567, slice 3): a hook's entry asks the running `teamrig serve` to run the hook
  * with its modules already loaded, and runs it in its own process when the service cannot answer. A failure of any
  * kind, a service that is not there, that cannot prove it holds the serve record's token, that publishes no variable
- * allowlist beside its hook key, that refuses or that answers without the hook key's MAC, is a fallback and never an
- * answer, so a guard never lets a call through on a failure.
+ * allowlist beside its hook key or not the contract this client knows, that refuses or that answers without the hook
+ * key's MAC, is a fallback and never an answer, so a guard never lets a call through on a failure.
  */
 
 /**
  * The hooks the entries send to the service: the ones every tool call or prompt runs. A client that gave up waiting runs
  * the hook itself while the service may still be running it, so a served run never does a thing that may happen only
- * once: it asks `mayActOnce` right before it, and is handed back to its client. What a served run may still write is
+ * once: it asks `mayActOnce` right before it, and is handed back to its client. State that a later event also writes it
+ * writes only while its client waits: it asks `mayWriteState` before each attempt. What a served run may still write is
  * listed per hook in src/cli/served-hook-writes.test.ts, which a hook added here must join. A hook that changes a
  * session's state once (session-start, stop, restore-track, pre-compact, effort-writeback, the subagent hooks) or waits
  * long (refresh-wake's 90 s rewake) stays in its own process.
@@ -122,6 +123,8 @@ export interface HookClientPorts {
   mint(): string;
   /** Milliseconds on a clock that only moves forward. */
   now(): number;
+  /** Milliseconds since the epoch, which the service's threads read too. */
+  wallNow(): number;
 }
 
 /** Why the client runs a hook in its own process; `not-served` is a line the entries never send (see {@link isServedHook}). */
@@ -183,9 +186,12 @@ async function askOn(connection: HookConnection, call: HookClientCall, token: st
   }
 
   const nonce = ports.mint();
-  const body = JSON.stringify({ ...call, env: sentEnvOf(call.env, hookEnvAllows(keyFile.env)) });
+  // One rest for both ends: the service is told the moment this request gives up, never a later one (T8481, C5).
+  const rest = left();
+  const waitsUntil = Math.floor(ports.wallNow() + rest);
+  const body = JSON.stringify({ ...call, env: sentEnvOf(call.env, hookEnvAllows(keyFile.env)), waitsUntil });
   const headers = { 'content-type': 'application/json', [HOOK_NONCE_HEADER]: nonce, [HOOK_MAC_HEADER]: hookRequestMac(key, nonce, body) };
-  const reply = await connection.send({ method: 'POST', path: HOOK_PATH, headers, body, timeoutMs: left() });
+  const reply = await connection.send({ method: 'POST', path: HOOK_PATH, headers, body, timeoutMs: rest });
   if (reply === undefined) {
     return fallback('unreachable');
   }

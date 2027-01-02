@@ -1,13 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { MessageChannel, type MessagePort } from 'node:worker_threads';
-import { isHookThreadMessage, isHookThreadRun, type HookThreadMessage, type HookThreadRun } from './hook-thread-messages.ts';
-import { serveHookRuns, type HookMain } from './hook-worker.ts';
+import { clientLeftFlag, isHookThreadMessage, isHookThreadRun, raiseClientLeft, type HookThreadMessage, type HookThreadRun } from './hook-thread-messages.ts';
+import { HOOK_WRITE_MARGIN_MS, serveHookRuns, type HookMain } from './hook-worker.ts';
 
-const RUN: HookThreadRun = { argv: ['hook', 'guards', '--host', 'codex'], stdin: '{"a":1}', cwd: '/work/one', env: { TEAMRIG_TEAM: 'one' }, callerPid: 11, parentPid: 10, script: '/kit/main.js' };
+const NOW = 1_800_000_000_000;
+const WAITS_UNTIL = NOW + 3_500;
 
-/** Posts `runs` on a channel served by `main`, and collects the thread's messages until it sent `count`. */
-async function served(main: HookMain | Error, runs: readonly unknown[], count: number): Promise<HookThreadMessage[]> {
+const RUN: HookThreadRun = { argv: ['hook', 'guards', '--host', 'codex'], stdin: '{"a":1}', cwd: '/work/one', env: { TEAMRIG_TEAM: 'one' }, callerPid: 11, parentPid: 10, waitsUntil: WAITS_UNTIL, script: '/kit/main.js', clientLeft: clientLeftFlag() };
+
+/** Posts `runs` on a channel served by `main`, and collects the thread's messages until it sent `count`; its clock reads `now`. */
+async function served(main: HookMain | Error, runs: readonly unknown[], count: number, now: () => number = () => NOW): Promise<HookThreadMessage[]> {
   const { port1, port2 } = new MessageChannel();
   const got: HookThreadMessage[] = [];
   const all = new Promise<void>((resolve) => {
@@ -19,7 +22,7 @@ async function served(main: HookMain | Error, runs: readonly unknown[], count: n
       }
     });
   });
-  await serveHookRuns(port2, () => (main instanceof Error ? Promise.reject(main) : Promise.resolve(main)), 'linux');
+  await serveHookRuns(port2, () => (main instanceof Error ? Promise.reject(main) : Promise.resolve(main)), 'linux', now);
   for (const run of runs) {
     port1.postMessage(run);
   }
@@ -101,6 +104,63 @@ describe('serveHookRuns', () => {
     });
   }
 
+  it('does not start a run whose client left or is about to stop waiting, and starts one a moment before that', async () => {
+    const ran: string[] = [];
+    const main: HookMain = (_argv, _entry, context) => {
+      ran.push(context.cwd);
+      return Promise.resolve(0);
+    };
+    const gone = clientLeftFlag();
+    raiseClientLeft(gone);
+    const late: HookThreadRun = { ...RUN, cwd: '/work/late', waitsUntil: NOW + HOOK_WRITE_MARGIN_MS, clientLeft: clientLeftFlag() };
+    const inTime: HookThreadRun = { ...RUN, cwd: '/work/in-time', waitsUntil: NOW + HOOK_WRITE_MARGIN_MS + 1, clientLeft: clientLeftFlag() };
+    assert.deepEqual(await served(main, [{ ...RUN, clientLeft: gone }, late, inTime], 4), [
+      { kind: 'loaded' },
+      { kind: 'handed-back' },
+      { kind: 'handed-back' },
+      { kind: 'answered', stdout: '', stderr: '', exitCode: 0 },
+    ]);
+    assert.deepEqual(ran, ['/work/in-time']);
+  });
+
+  it('answers a run that asked to write while its client waits as usual', async () => {
+    const asked: boolean[] = [];
+    const main: HookMain = (_argv, _entry, context) => {
+      asked.push(context.mayWriteState());
+      return Promise.resolve(0);
+    };
+    assert.deepEqual(await served(main, [RUN], 2), [{ kind: 'loaded' }, { kind: 'answered', stdout: '', stderr: '', exitCode: 0 }]);
+    assert.deepEqual(asked, [true]);
+  });
+
+  it('hands a run back once it asked to write after its client left', async () => {
+    const clientLeft = clientLeftFlag();
+    const asked: boolean[] = [];
+    const main: HookMain = (_argv, _entry, context) => {
+      asked.push(context.mayWriteState());
+      raiseClientLeft(clientLeft);
+      asked.push(context.mayWriteState());
+      return Promise.resolve(0);
+    };
+    assert.deepEqual(await served(main, [{ ...RUN, clientLeft }], 2), [{ kind: 'loaded' }, { kind: 'handed-back' }]);
+    assert.deepEqual(asked, [true, false]);
+  });
+
+  it('keeps a no to the end of its run when the clock is set back, and asks anew for the next run', async () => {
+    let now = NOW;
+    const asked: boolean[] = [];
+    const main: HookMain = (_argv, _entry, context) => {
+      for (const at of [WAITS_UNTIL, NOW]) {
+        now = at;
+        asked.push(context.mayWriteState());
+      }
+      return Promise.resolve(0);
+    };
+    const next: HookThreadRun = { ...RUN, waitsUntil: WAITS_UNTIL + 3_500, clientLeft: clientLeftFlag() };
+    assert.deepEqual(await served(main, [RUN, next], 3, () => now), [{ kind: 'loaded' }, { kind: 'handed-back' }, { kind: 'answered', stdout: '', stderr: '', exitCode: 0 }]);
+    assert.deepEqual(asked, [false, false, true, true]);
+  });
+
   it('says load-failed when the CLI does not load', async () => {
     assert.deepEqual(await served(new Error('no module'), [], 1), [{ kind: 'load-failed', message: 'no module' }]);
   });
@@ -120,6 +180,9 @@ describe('hook thread messages', () => {
     assert.equal(isHookThreadRun(RUN), true);
     assert.equal(isHookThreadRun({ ...RUN, env: { A: 1 } }), false);
     assert.equal(isHookThreadRun({ ...RUN, argv: [1] }), false);
+    assert.equal(isHookThreadRun({ ...RUN, waitsUntil: '1' }), false);
+    assert.equal(isHookThreadRun({ ...RUN, clientLeft: new ArrayBuffer(4) }), false);
+    assert.equal(isHookThreadRun({ ...RUN, clientLeft: new SharedArrayBuffer(0) }), false);
     assert.equal(isHookThreadRun([]), false);
   });
 });

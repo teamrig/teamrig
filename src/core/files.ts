@@ -73,9 +73,18 @@ function openedOrMissing<T>(opening: () => Promise<T>, sleep: Sleep): Promise<T 
   }, sleep);
 }
 
-/** Removes a file: true when this call removed it, false when it was missing. Repeated while another process holds it open. */
-function removeFile(path: string, sleep: Sleep): Promise<boolean> {
+/** The question of a change nothing can outdate: it is made whenever the disk lets it. */
+const always = (): boolean => true;
+
+/**
+ * Removes a file: true when this call removed it, false when it was missing or `may` said no. Repeated while another
+ * process holds it open, and `may` is asked before each attempt.
+ */
+function removeFile(path: string, sleep: Sleep, may: () => boolean = always): Promise<boolean> {
   return retryTransient(async () => {
+    if (!may()) {
+      return false;
+    }
     try {
       await unlink(path);
       return true;
@@ -94,14 +103,36 @@ function removeFile(path: string, sleep: Sleep): Promise<boolean> {
  * moment between a create and a chmod; Windows ignores it, and the file takes its folder's ACL.
  */
 export async function writeAtomic(path: string, data: string | Uint8Array, sleep: Sleep, mode?: number): Promise<void> {
+  await replaceFile(path, data, sleep, always, mode);
+}
+
+/**
+ * `writeAtomic`, with `may` asked right before each attempt at the rename: true when the file was replaced, false when
+ * `may` said no, which leaves the file as it is. The rename may be repeated for about 10 s, so a yes from before the
+ * first attempt says nothing about the last.
+ */
+async function replaceFile(path: string, data: string | Uint8Array, sleep: Sleep, may: () => boolean, mode?: number): Promise<boolean> {
   await mkdir(dirname(path), { recursive: true });
   const temporary = temporaryOf(path);
   await writeFile(temporary, data, mode === undefined ? undefined : { mode, flag: 'wx' });
+  let replaced = false;
   try {
-    await retryTransient(() => rename(temporary, path), sleep, REPLACE_RETRY_DELAYS_MS);
-  } catch (error) {
-    await removeFile(temporary, sleep);
-    throw error;
+    replaced = await retryTransient(
+      async () => {
+        if (!may()) {
+          return false;
+        }
+        await rename(temporary, path);
+        return true;
+      },
+      sleep,
+      REPLACE_RETRY_DELAYS_MS,
+    );
+    return replaced;
+  } finally {
+    if (!replaced) {
+      await removeFile(temporary, sleep);
+    }
   }
 }
 
@@ -144,6 +175,12 @@ export interface Files {
   append(path: string, text: string): Promise<void>;
   /** Replaces the file atomically (write a sibling, then rename), creating folders as needed. */
   write(path: string, text: string): Promise<void>;
+  /**
+   * `write` for state a later writer may have replaced meanwhile: `may` is asked right before each attempt to put the
+   * file in place, as a file held open makes that take several. True when this call replaced the file; false when
+   * `may` said no, which leaves the file as it is.
+   */
+  writeWhile(path: string, text: string, may: () => boolean): Promise<boolean>;
   /** Creates the file only if it does not exist yet; false when it already exists. */
   createExclusive(path: string, text: string): Promise<boolean>;
   /** Entry names in a folder; empty when the folder does not exist. */
@@ -155,6 +192,8 @@ export interface Files {
    * removing one file, only one is told true, so a removal can settle which of them acted first.
    */
   remove(path: string): Promise<boolean>;
+  /** `remove` with `may` asked right before each attempt, as in `writeWhile`: false too when `may` said no. */
+  removeWhile(path: string, may: () => boolean): Promise<boolean>;
   /**
    * Removes an empty folder: true when this call removed it, false when nothing was there or it still holds an
    * entry, which no call removes along with it. For an owner's undo that clears only the folders its files emptied.
@@ -236,6 +275,9 @@ export function nodeFiles(sleep: Sleep): Files {
     async write(path, text) {
       await writeAtomic(path, text, sleep);
     },
+    async writeWhile(path, text, may) {
+      return replaceFile(path, text, sleep, may);
+    },
     async createExclusive(path, text) {
       return createOnce(path, text, sleep);
     },
@@ -254,6 +296,9 @@ export function nodeFiles(sleep: Sleep): Files {
     },
     async remove(path) {
       return removeFile(path, sleep);
+    },
+    async removeWhile(path, may) {
+      return removeFile(path, sleep, may);
     },
     async removeFolder(path) {
       return retryTransient(async () => {

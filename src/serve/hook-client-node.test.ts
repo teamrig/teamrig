@@ -8,6 +8,7 @@ import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ENV, SERVE_RECORD } from '../core/home.ts';
+import { systemClock } from '../core/lock.ts';
 import { HOOK_COMMANDS } from '../hooks/exec-guard.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { serveApp, textAnswer } from './app.ts';
@@ -74,6 +75,7 @@ describe('askServe through node:http', () => {
       key: KEY,
       hookNames: HOOK_COMMANDS,
       isAllowedEnv: (name) => name === 'TEAMRIG_TEAM',
+      clock: systemClock,
       run: (call) => {
         ran.push(call);
         return Promise.resolve({ kind: 'ran', stdout: `ran ${call.argv[1] ?? ''}\n`, stderr: '', exitCode: 0 });
@@ -112,6 +114,7 @@ describe('nodeAskServe', () => {
     },
     mint: () => 'nonce',
     now: () => 0,
+    wallNow: () => 0,
   });
 
   it('falls back as not-served for a line the entries never send, reading and sending nothing', async () => {

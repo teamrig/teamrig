@@ -1,5 +1,7 @@
 import { isRecord, isStringArray, type JsonRecord } from '../core/guards.ts';
+import type { Clock } from '../core/lock.ts';
 import { NO_STORE, SECURITY_HEADERS, textAnswer, type Route } from './app.ts';
+import { HOOK_CLIENT_WAIT_MS } from './hook-client.ts';
 import { HOOK_ANSWER_MAC_HEADER, HOOK_MAC_HEADER, HOOK_NONCE_HEADER, hookAnswerMac, isHookRequestMac, isHookWireValue } from './hook-signing.ts';
 import type { ServeReply } from './listener.ts';
 
@@ -22,12 +24,17 @@ export interface HookCall {
   readonly callerPid: number;
   /** The client's parent, where the walk up to the session starts. */
   readonly parentPid: number;
+  /**
+   * When the client stops waiting and runs the hook itself, in milliseconds since the epoch; never later than the
+   * client's whole wait from the moment the route took the call, whatever the client sent.
+   */
+  readonly waitsUntil: number;
 }
 
 /**
- * What a hook run came to: what it printed and its exit code, that it reached an act that happens only once and left it
- * to the client's own run, that it ran past its time and was stopped, or that its thread failed or the server is
- * closing, so nothing ran to an answer.
+ * What a hook run came to: what it printed and its exit code, that it was left to the client's own run (it reached an act
+ * that happens only once, or the client was gone before it started), that it ran past its time and was stopped, or that
+ * its thread failed or the server is closing, so nothing ran to an answer.
  */
 export type HookOutcome =
   | { readonly kind: 'ran'; readonly stdout: string; readonly stderr: string; readonly exitCode: number }
@@ -35,8 +42,11 @@ export type HookOutcome =
   | { readonly kind: 'timed-out' }
   | { readonly kind: 'failed' };
 
-/** Runs one hook call apart from every other, so no run reads or leaves another's state. */
-export type HookRunner = (call: HookCall) => Promise<HookOutcome>;
+/**
+ * Runs one hook call apart from every other, so no run reads or leaves another's state. `left` aborts once the client
+ * is gone (`ServeRequest.left`): it runs the hook itself by then, so a call not yet started is not run.
+ */
+export type HookRunner = (call: HookCall, left: AbortSignal) => Promise<HookOutcome>;
 
 /** What the hook route is built from. */
 export interface HookRouteParts {
@@ -46,6 +56,8 @@ export interface HookRouteParts {
   readonly hookNames: ReadonlySet<string>;
   /** Whether a variable of the client's may reach the run: the hosts' session variables and those hooks read. */
   isAllowedEnv(name: string): boolean;
+  /** The wall clock the client's `waitsUntil` is cut by; both ends run on this machine, so they read the same one. */
+  readonly clock: Clock;
   readonly run: HookRunner;
 }
 
@@ -90,7 +102,7 @@ export function hookRoute(parts: HookRouteParts): Route {
     if (call === undefined) {
       return textAnswer(400, 'no hook call\n');
     }
-    const outcome = await parts.run(call);
+    const outcome = await parts.run(call, request.left);
     if (outcome.kind === 'handed-back') {
       return textAnswer(409, 'the hook runs in its own process\n');
     }
@@ -112,20 +124,23 @@ function signedAnswer(key: string, nonce: string, body: string): ServeReply {
 }
 
 /** The call the body holds, or undefined for anything else: no JSON, a field missing or of another type, no hook line. */
-function hookCallOf(bytes: Uint8Array, parts: Pick<HookRouteParts, 'hookNames' | 'isAllowedEnv'>): HookCall | undefined {
+function hookCallOf(bytes: Uint8Array, parts: Pick<HookRouteParts, 'hookNames' | 'isAllowedEnv' | 'clock'>): HookCall | undefined {
   const value = parsedJson(bytes);
   if (!isRecord(value)) {
     return undefined;
   }
-  const { argv, stdin, cwd, env, callerPid, parentPid } = value;
+  const { argv, stdin, cwd, env, callerPid, parentPid, waitsUntil } = value;
   if (!isStringArray(argv) || !isHookLine(argv, parts.hookNames) || typeof stdin !== 'string' || !isFolderText(cwd)) {
     return undefined;
   }
-  if (!isRecord(env) || !isPid(callerPid) || !isPid(parentPid)) {
+  if (!isRecord(env) || !isPid(callerPid) || !isPid(parentPid) || !isWholeNumber(waitsUntil)) {
     return undefined;
   }
   const allowed = allowedEnvOf(env, parts.isAllowedEnv);
-  return allowed === undefined ? undefined : { argv, stdin, cwd, env: allowed, callerPid, parentPid };
+  if (allowed === undefined) {
+    return undefined;
+  }
+  return { argv, stdin, cwd, env: allowed, callerPid, parentPid, waitsUntil: Math.min(waitsUntil, parts.clock.now() + HOOK_CLIENT_WAIT_MS) };
 }
 
 function parsedJson(bytes: Uint8Array): unknown {
@@ -150,7 +165,11 @@ function isFolderText(value: unknown): value is string {
 }
 
 function isPid(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+  return isWholeNumber(value) && value > 0;
+}
+
+function isWholeNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value);
 }
 
 /** The variables the allowlist lets through; undefined when one holds no text, so a malformed call runs nothing. */

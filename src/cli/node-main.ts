@@ -108,6 +108,8 @@ export interface NodeProcessContext {
   readonly cmdShimLine?: string;
   /** Whether the run may do an act that happens only once (`CliRuntime.mayActOnce`): always, in the caller's own process. */
   readonly mayActOnce: () => boolean;
+  /** Whether the run may still write state a later event writes too (`CliRuntime.mayWriteState`): always, in the caller's own process. */
+  readonly mayWriteState: () => boolean;
 }
 
 /**
@@ -124,6 +126,7 @@ export function ownProcessContext(): NodeProcessContext {
     callerPid: process.pid,
     parentPid: process.ppid,
     mayActOnce: () => true,
+    mayWriteState: () => true,
     ...(cmdShimLine === undefined ? {} : { cmdShimLine }),
   };
 }
@@ -274,6 +277,7 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     cmdShimLine,
     guardLimit: entry.guardLimit,
     mayActOnce: context.mayActOnce,
+    mayWriteState: context.mayWriteState,
     readStdin: entry.readStdin,
     readLine: nodeLineReader(process.stdin),
     newId: randomUUID,

@@ -5,7 +5,7 @@ import { proofOf } from './credentials.ts';
 import { askServe, HOOK_CLIENT_WAIT_MS, isServedHook, SERVED_HOOKS, sentEnvOf, servePathsOf, type HookClientCall, type HookClientPorts, type HookClientReply, type HookClientRequest } from './hook-client.ts';
 import { HOOK_MAC_HEADER, HOOK_NONCE_HEADER, HOOK_PATH, hookAnswerMac, isHookRequestMac } from './hook-signing.ts';
 import { hookEnvListOf } from './hook-env.ts';
-import { hookKeyFileText } from './hook-key-file.ts';
+import { HOOK_CONTRACT, hookKeyFileText } from './hook-key-file.ts';
 import { serveRecordText } from './record.ts';
 
 /** Built from parts at run time, so no file holds a secret-shaped value whole. */
@@ -20,6 +20,9 @@ const CALL: HookClientCall = { argv: ['hook', 'tab-status', '--host', 'claude-co
 /** What the service publishes beside its key: a host that declares `CLAUDECODE`. */
 const ENV_LIST = hookEnvListOf(['CLAUDECODE'], 'linux');
 const ANSWER = `${JSON.stringify({ stdout: '{"decision":"allow"}\n', stderr: 'a note\n', exitCode: 0 })}\n`;
+
+/** The wall clock's time when the fake ports' own clock shows 0. */
+const WALL_START = 1_800_000_000_000;
 
 type Service = (sent: HookClientRequest) => HookClientReply | undefined;
 
@@ -77,6 +80,7 @@ function portsOf(service: Service, files: Readonly<Record<string, string>> = def
     },
     mint: () => `nonce-${String(++count).padStart(20, '0')}`,
     now: () => clock,
+    wallNow: () => WALL_START + clock,
   };
 }
 
@@ -122,7 +126,20 @@ describe('askServe', () => {
         ['POST', HOOK_PATH],
       ],
     );
-    assert.deepEqual(JSON.parse(ports.sent[1]?.body ?? ''), { ...CALL, env: { TEAMRIG_TEAM: 'a', CLAUDECODE: '1' } });
+    assert.deepEqual(JSON.parse(ports.sent[1]?.body ?? ''), { ...CALL, env: { TEAMRIG_TEAM: 'a', CLAUDECODE: '1' }, waitsUntil: WALL_START + 1_000 + HOOK_CLIENT_WAIT_MS });
+  });
+
+  it('tells the service, as a whole number, the moment its own request gives up (T8481, C5)', async () => {
+    let clock = 0;
+    const now = (): number => {
+      clock += 0.3;
+      return clock;
+    };
+    const ports = { ...portsOf(realService()), now, wallNow: () => WALL_START };
+    await askServe(CALL, PATHS, ports);
+    const asked = ports.sent[1];
+    assert.ok(asked !== undefined && !Number.isInteger(asked.timeoutMs), 'the rest of the wait is no whole number here');
+    assert.equal(JSON.parse(asked.body ?? '').waitsUntil, WALL_START + Math.floor(asked.timeoutMs));
   });
 
   it('asks the proof and the call on one connection and closes it, whatever came of the ask (T7732, S1)', async () => {
@@ -164,12 +181,21 @@ describe('askServe', () => {
       [{ [PATHS.record]: record }, 'no-key'],
       [{ [PATHS.record]: record, [PATHS.key]: '\n' }, 'no-key'],
       [{ [PATHS.record]: record, [PATHS.key]: `${KEY}\n` }, 'no-key'],
-      [{ [PATHS.record]: record, [PATHS.key]: `${JSON.stringify({ key: KEY })}\n` }, 'no-key'],
-      [{ [PATHS.record]: record, [PATHS.key]: `${JSON.stringify({ key: KEY, env: { names: 'PATH', prefix: 'TEAMRIG_', foldCase: false } })}\n` }, 'no-key'],
+      [{ [PATHS.record]: record, [PATHS.key]: `${JSON.stringify({ contract: HOOK_CONTRACT, key: KEY })}\n` }, 'no-key'],
+      [{ [PATHS.record]: record, [PATHS.key]: `${JSON.stringify({ contract: HOOK_CONTRACT, key: KEY, env: { names: 'PATH', prefix: 'TEAMRIG_', foldCase: false } })}\n` }, 'no-key'],
     ];
     for (const [files, reason] of cases) {
       const ports = portsOf(realService(), files);
       assert.deepEqual(await askServe(CALL, PATHS, ports), { kind: 'fallback', reason });
+      assert.equal(ports.sent.length, 0);
+    }
+  });
+
+  it('sends nothing to a service whose key file names no contract, as one started before the upgrade, or another one (T8481, C2)', async () => {
+    const env = { names: ENV_LIST.names, prefix: ENV_LIST.prefix, foldCase: ENV_LIST.foldCase };
+    for (const file of [{ key: KEY, env }, { contract: HOOK_CONTRACT + 1, key: KEY, env }]) {
+      const ports = portsOf(realService(), { ...defaultFiles(), [PATHS.key]: `${JSON.stringify(file)}\n` });
+      assert.deepEqual(await askServe(CALL, PATHS, ports), { kind: 'fallback', reason: 'no-key' });
       assert.equal(ports.sent.length, 0);
     }
   });

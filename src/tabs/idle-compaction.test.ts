@@ -47,8 +47,8 @@ describe('IdleCompactionStore', () => {
   it('removes a note, as a compaction inside a turn or the session end does, and says whether there was one', async () => {
     const notes = new IdleCompactionStore(new MemoryFiles(), PATHS);
     await notes.note('alpha', AT, READY);
-    assert.equal(await notes.remove('alpha'), true);
-    assert.equal(await notes.remove('alpha'), false);
+    assert.equal(await notes.remove('alpha', () => true), true);
+    assert.equal(await notes.remove('alpha', () => true), false);
     assert.equal(await notes.take('alpha'), undefined);
   });
 

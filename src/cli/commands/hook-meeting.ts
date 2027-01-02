@@ -66,10 +66,13 @@ async function dailyHold(runtime: CliRuntime, kit: Kit, config: KitConfig, roste
   return reason === undefined ? undefined : refusal(reason);
 }
 
-/** Records the break-through for the spotlight; a failed write only says so, as the message goes either way. */
+/**
+ * Records the break-through for the spotlight; a failed write only says so, as the message goes either way. A run whose
+ * client left (`CliRuntime.mayWriteState`) records none, as a later break-through may stand there by then.
+ */
 async function noteBreakthrough(runtime: CliRuntime, kit: Kit, breakthrough: Breakthrough): Promise<void> {
   try {
-    await recordBreakthrough(runtime.files, kit.paths.meetingBreakthrough, breakthrough);
+    await recordBreakthrough(runtime.files, kit.paths.meetingBreakthrough, breakthrough, runtime.mayWriteState);
   } catch (error) {
     runtime.out.stderr(`${KIT_NAME}: the spotlight stays on, as the break-through could not be recorded: ${errorMessage(error)}`);
   }

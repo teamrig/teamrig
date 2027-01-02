@@ -1,7 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { fakeBodyReader, type FakeBody } from '../testing/serve-request.ts';
+import { FakeClock } from '../testing/fake-clock.ts';
+import { fakeBodyReader, stayingCaller, type FakeBody } from '../testing/serve-request.ts';
 import { SECURITY_HEADERS } from './app.ts';
+import { HOOK_CLIENT_WAIT_MS } from './hook-client.ts';
 import { HOOK_BODY_LIMIT, hookRoute, type HookCall, type HookOutcome } from './hook-route.ts';
 import { HOOK_ANSWER_MAC_HEADER, HOOK_MAC_HEADER, HOOK_NONCE_HEADER, HOOK_PATH, hookRequestMac, isHookAnswerMac } from './hook-signing.ts';
 import type { ServeReply, ServeRequest } from './listener.ts';
@@ -11,6 +13,9 @@ const NONCE = 'a-fresh-nonce-0123456789';
 const HOOK_NAMES: ReadonlySet<string> = new Set(['guards', 'push-guard', 'tab-status']);
 const ALLOWED_ENV: ReadonlySet<string> = new Set(['PATH', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'TEAMRIG_TEAM']);
 
+/** The wall clock's time in every spec here. */
+const NOW = 1_800_000_000_000;
+
 /** A call as a client sends it. */
 const CALL = {
   argv: ['hook', 'guards', 'push-guard', '--host', 'claude-code'],
@@ -19,10 +24,11 @@ const CALL = {
   env: { PATH: '/usr/bin', CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'session-1', TEAMRIG_TEAM: 'app' },
   callerPid: 4100,
   parentPid: 4000,
+  waitsUntil: NOW + 3_000,
 };
 
 function request(body: FakeBody, headers: Readonly<Record<string, string>>, method = 'POST'): ServeRequest {
-  return { method, path: HOOK_PATH, query: new URLSearchParams(), headers: new Map(Object.entries(headers)), readBody: fakeBodyReader(body) };
+  return { method, path: HOOK_PATH, query: new URLSearchParams(), headers: new Map(Object.entries(headers)), readBody: fakeBodyReader(body), left: stayingCaller() };
 }
 
 /** A request whose body is `body`, signed under `key`. */
@@ -46,6 +52,7 @@ function running(outcome: HookOutcome = { kind: 'ran', stdout: '{"decision":"all
     key: KEY,
     hookNames: HOOK_NAMES,
     isAllowedEnv: (name) => ALLOWED_ENV.has(name),
+    clock: new FakeClock(NOW),
     run: async (call) => {
       ran.push(call);
       return outcome;
@@ -112,12 +119,25 @@ describe('hookRoute', () => {
       JSON.stringify({ ...CALL, env: { ...CALL.env, PATH: 7 } }),
       JSON.stringify({ ...CALL, callerPid: 0 }),
       JSON.stringify({ ...CALL, parentPid: 1.5 }),
-      JSON.stringify({ argv: CALL.argv, stdin: CALL.stdin, cwd: CALL.cwd, env: CALL.env, callerPid: CALL.callerPid }),
+      JSON.stringify({ argv: CALL.argv, stdin: CALL.stdin, cwd: CALL.cwd, env: CALL.env, callerPid: CALL.callerPid, waitsUntil: CALL.waitsUntil }),
+      JSON.stringify({ ...CALL, waitsUntil: undefined }),
+      JSON.stringify({ ...CALL, waitsUntil: String(CALL.waitsUntil) }),
+      JSON.stringify({ ...CALL, waitsUntil: NOW + 0.5 }),
+      JSON.stringify({ ...CALL, waitsUntil: Number.MAX_SAFE_INTEGER + 1 }),
+      JSON.stringify({ ...CALL, waitsUntil: null }),
     ];
     for (const body of bodies) {
       assert.equal(answered(await route(signed(body))).status, 400, body);
     }
     assert.deepEqual(ran, []);
+  });
+
+  it('cuts a client\'s wait to the most a client waits from now, and keeps a shorter or a past one (T8481, C5)', async () => {
+    const { ran, route } = running();
+    for (const waitsUntil of [Number.MAX_SAFE_INTEGER, NOW + HOOK_CLIENT_WAIT_MS + 1, NOW + 1, NOW - 1]) {
+      assert.equal(answered(await route(signed(JSON.stringify({ ...CALL, waitsUntil })))).status, 200);
+    }
+    assert.deepEqual(ran.map((call) => call.waitsUntil), [NOW + HOOK_CLIENT_WAIT_MS, NOW + HOOK_CLIENT_WAIT_MS, NOW + 1, NOW - 1]);
   });
 
   it('lets through only the variables the allowlist names: one it cuts, or the client did not send, is unset in the run', async () => {
@@ -142,6 +162,24 @@ describe('hookRoute', () => {
   it('answers a run whose thread failed 502, unsigned, so the client runs the hook itself', async () => {
     const reply = answered(await running({ kind: 'failed' }).route(signed(JSON.stringify(CALL))));
     assert.deepEqual([reply.status, reply.headers[HOOK_ANSWER_MAC_HEADER]], [502, undefined]);
+  });
+
+  it('hands the runner the signal that tells when the client left', async () => {
+    const lefts: AbortSignal[] = [];
+    const route = hookRoute({
+      key: KEY,
+      hookNames: HOOK_NAMES,
+      isAllowedEnv: () => true,
+      clock: new FakeClock(NOW),
+      run: async (_call, left) => {
+        lefts.push(left);
+        return { kind: 'handed-back' };
+      },
+    });
+    const asked = signed(JSON.stringify(CALL));
+    await route(asked);
+    assert.equal(lefts.length, 1);
+    assert.equal(lefts[0], asked.left);
   });
 
   it('takes POST alone', async () => {

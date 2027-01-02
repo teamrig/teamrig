@@ -46,6 +46,10 @@ export class ReachedFolders implements Files {
     return this.inner.write(path, text);
   }
 
+  writeWhile(path: string, text: string, may: () => boolean): Promise<boolean> {
+    return this.inner.writeWhile(path, text, may);
+  }
+
   createExclusive(path: string, text: string): Promise<boolean> {
     return this.inner.createExclusive(path, text);
   }
@@ -60,6 +64,10 @@ export class ReachedFolders implements Files {
 
   remove(path: string): Promise<boolean> {
     return this.inner.remove(path);
+  }
+
+  removeWhile(path: string, may: () => boolean): Promise<boolean> {
+    return this.inner.removeWhile(path, may);
   }
 
   removeFolder(path: string): Promise<boolean> {

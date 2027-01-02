@@ -50,13 +50,24 @@ describe('day-start probe store', () => {
   it('releases the probe at a reply under the lock, and takes no lock for a reply that changes nothing', async () => {
     const lock = new InlineMutex();
     const store = new DayProbeStore(new MemoryFiles(), PATH, lock);
-    assert.equal(await store.release({ kind: 'answered', tab: TAB_B, at: AT }), undefined, 'no probe, nothing to release');
+    assert.equal(await store.release({ kind: 'answered', tab: TAB_B, at: AT }, () => true), undefined, 'no probe, nothing to release');
     await store.claim(MOMENT, TAB_A, AT);
-    assert.equal(await store.release({ kind: 'tool', tab: TAB_B, at: AT + 1_000 }), undefined);
+    assert.equal(await store.release({ kind: 'tool', tab: TAB_B, at: AT + 1_000 }, () => true), undefined);
     assert.equal(lock.runs, 1, 'every tool end of every tab reads the probe; only a release locks');
-    const released = await store.release({ kind: 'tool', tab: TAB_A, at: AT + 9_000 });
+    const released = await store.release({ kind: 'tool', tab: TAB_A, at: AT + 9_000 }, () => true);
     assert.deepEqual([released?.releasedAt, (await store.read())?.releasedAt, lock.runs], [AT + 9_000, AT + 9_000, 2]);
     assert.equal((await store.claim(MOMENT, TAB_B, AT + 10_000)).kind, 'free');
+  });
+
+  it('leaves the probe to a run that may still write: a no before the lock takes none, and one under it writes nothing (T8481)', async () => {
+    const lock = new InlineMutex();
+    const store = new DayProbeStore(new MemoryFiles(), PATH, lock);
+    await store.claim(MOMENT, TAB_A, AT);
+    const reply = { kind: 'tool', tab: TAB_A, at: AT + 9_000 } as const;
+    assert.equal(await store.release(reply, () => false), undefined);
+    assert.equal(lock.runs, 1, 'only the claim locked');
+    assert.equal(await store.release(reply, () => lock.runs === 1), undefined, 'the client left while the run held the lock');
+    assert.deepEqual([(await store.read())?.releasedAt, lock.runs], [undefined, 2]);
   });
 
   it('reads a damaged file as no probe, and replaces it at the next claim', async () => {
@@ -80,7 +91,7 @@ describe('day-start probe store', () => {
     assert.deepEqual([await files.read(PATH), lock.runs], [newer, 1], 'the claim read the file again under the lock and left it');
     const raced = new MemoryFiles({ [PATH]: formatDayProbe({ moment: MOMENT, tab: TAB_A, at: AT, releasedAt: undefined }) });
     const racedStore = new DayProbeStore(raced, PATH, new WrittenFirstMutex(raced, newer));
-    await assert.rejects(racedStore.release({ kind: 'tool', tab: TAB_A, at: AT + 9_000 }), isNewer);
+    await assert.rejects(racedStore.release({ kind: 'tool', tab: TAB_A, at: AT + 9_000 }, () => true), isNewer);
     assert.equal(await raced.read(PATH), newer);
   });
 });

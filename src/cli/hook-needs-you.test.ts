@@ -32,7 +32,7 @@ async function team(needsYou: JsonRecord = {}, launch: JsonRecord = {}): Promise
 async function tabs(kit: CliHarness, ...needs: readonly TabNeed[]): Promise<void> {
   const store = new TabNeedStore(kit.files, { tabs: TABS, tabAsks: TAB_ASKS });
   for (const need of needs) {
-    await store.record(need);
+    await store.record(need, () => true);
   }
 }
 

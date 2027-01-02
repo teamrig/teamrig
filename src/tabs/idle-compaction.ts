@@ -79,9 +79,12 @@ export class IdleCompactionStore {
     return notedTabOf(text);
   }
 
-  /** Removes the session's note, as a compaction starts inside a turn or the session ends; true when there was one. */
-  remove(id: string): Promise<boolean> {
-    return this.files.remove(this.pathOf(id));
+  /**
+   * Removes the session's note, as a compaction starts inside a turn or the session ends, while `may` says yes: a
+   * session resumed since may have noted a compaction of its own. True when this call removed one.
+   */
+  remove(id: string, may: () => boolean): Promise<boolean> {
+    return this.files.removeWhile(this.pathOf(id), may);
   }
 
   private pathOf(id: string): string {

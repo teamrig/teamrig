@@ -25,7 +25,7 @@ import { KIT_VERSION } from '../core/version.ts';
 import type { ChatWebhook } from '../core/webhook.ts';
 import { installKitVersion, kitCurrentPath, kitVersionFolder, useKitVersion } from '../kit/kit-versions.ts';
 import { dayProbePath, formatDayProbe, parseDayProbe, type DayProbe } from '../restore/day-probe.ts';
-import type { RestoreEntry } from '../restore/entry.ts';
+import { TOOL_END_WRITE_MS, type RestoreEntry } from '../restore/entry.ts';
 import { cliLauncherFolder, cliLauncherPath, cliShims, KIT_LAUNCHER_FILE } from '../restore/cli-launcher.ts';
 import { cliOnPathNote } from '../restore/cli-on-path.ts';
 import { CLIENT_MANIFEST, clientRootOf } from '../exec/client-integrity.ts';
@@ -59,6 +59,8 @@ import { SEEDED_LAUNCHER_TEXT, seedKitHome } from '../testing/kit-home.ts';
 import { oldKitSweepStampPath, OLD_KIT_SWEEP_EVERY_MS } from '../kit/old-kit-sweep.ts';
 import { KIT_AUTO_INSTALL_EVERY_MS, kitAutoInstallPath, recordKitAutoInstalled } from '../kit/kit-auto-install.ts';
 import { kitAutoUpdatePath } from '../kit/kit-auto-update.ts';
+import { normalisePath } from '../testing/memory-files.ts';
+import { OvertakenFiles } from '../testing/overtaken-files.ts';
 import { RecordingMark } from '../testing/recording-mark.ts';
 import { RecordingPrivateFolder } from '../testing/recording-private-folder.ts';
 import { kitMarkedPaths } from '../kit/install-mark.ts';
@@ -301,6 +303,21 @@ describe('hook restore-track', () => {
     await track(kit, 'not json');
     await track(kit, JSON.stringify({ hook_event_name: 'Stop', session_id: CLAUDE_SESSION }), {});
     assert.deepEqual(await kit.files.list(restoreSessionsDir(KIT)), []);
+  });
+
+  it("keeps the state a later event's own run wrote when a served tool end goes on after its client left (T8481)", async () => {
+    const kit = new CliHarness();
+    await track(kit, payload('UserPromptSubmit', { prompt: 'ship T1' }));
+    kit.clock.advance(TOOL_END_WRITE_MS);
+    let waits = true;
+    const files = new OvertakenFiles(kit.files, ENTRY_FILE, async () => {
+      waits = false;
+      await track(kit, payload('Stop', { stop_hook_active: false }));
+    });
+    await kit.run(['hook', 'tool-end'], { stdin: payload('PostToolUse', { tool_name: 'Bash' }), env: LAUNCHED, files, mayActOnce: () => false, mayWriteState: () => waits });
+    assert.equal(files.overtaken, true, 'the run read the entry');
+    assert.equal((await entryOf(kit))?.state, 'ready');
+    assert.equal(files.written().includes(normalisePath(ENTRY_FILE)), false, 'the late run left the entry');
   });
 
   it('lets the turn go on when the registry cannot be written', async () => {

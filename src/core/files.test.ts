@@ -133,6 +133,46 @@ describe('nodeFiles', () => {
     }
   });
 
+  it('writes and removes while it may, and says whether this call did it', async () => {
+    const path = join(root, 'while', 'state.json');
+    assert.equal(await files.writeWhile(path, 'first', () => true), true);
+    assert.equal(await files.writeWhile(path, 'second', () => false), false);
+    assert.equal(await files.read(path), 'first');
+    assert.deepEqual(await readdir(join(root, 'while')), ['state.json'], 'a write told no leaves no temporary file');
+    assert.equal(await files.removeWhile(path, () => false), false);
+    assert.equal(await files.read(path), 'first');
+    assert.equal(await files.removeWhile(path, () => true), true);
+    assert.equal(await files.removeWhile(path, () => true), false, 'a missing file is no removal');
+  });
+
+  it('asks again before each attempt of a write, so one told no meanwhile leaves the file', async () => {
+    const path = join(root, 'while-held', 'state.json');
+    await files.write(path, 'newer');
+    // Windows refuses each rename while this handle is open, so the question turns to no between two attempts.
+    // Elsewhere the first rename would succeed, so there the no comes before it.
+    const refused = process.platform === 'win32';
+    const reader = await open(path, 'r');
+    let waits = 0;
+    let may = refused;
+    const held = nodeFiles(async () => {
+      waits += 1;
+      if (waits === 2) {
+        may = false;
+        await reader.close();
+      }
+    });
+    try {
+      assert.equal(await held.writeWhile(path, 'late', () => may), false);
+    } finally {
+      if (waits < 2) {
+        await reader.close();
+      }
+    }
+    assert.equal(waits, refused ? 2 : 0);
+    assert.equal(await files.read(path), 'newer');
+    assert.deepEqual(await readdir(join(root, 'while-held')), ['state.json']);
+  });
+
   it('reads a file removed while another process holds it open as missing once the holder closes it (T3201)', async () => {
     const folder = join(root, 'pending');
     const [ticket, tail, head] = ['ticket.json', 'tail.jsonl', 'head.txt'].map((name) => join(folder, name));

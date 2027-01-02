@@ -836,7 +836,7 @@ describe('teamrig events', () => {
       }
 
       async function openTab(kit: CliHarness, session: string, pid: number | null = null): Promise<void> {
-        await tabsOf(kit).record({ session, state: 'working', kind: null, text: null, task: null, pid, since: new Date(kit.clock.now()).toISOString() });
+        await tabsOf(kit).record({ session, state: 'working', kind: null, text: null, task: null, pid, since: new Date(kit.clock.now()).toISOString() }, () => true);
       }
 
       async function inboxOf(kit: CliHarness, session: string): Promise<JsonRecord> {
@@ -912,7 +912,7 @@ describe('teamrig events', () => {
       });
 
       for (const [how, close] of [
-        ['its tab file goes', async (kit: CliHarness) => void (await tabsOf(kit).remove('alpha'))],
+        ['its tab file goes', async (kit: CliHarness) => void (await tabsOf(kit).remove('alpha', () => true))],
         ['its process ends, the tab file left behind', async (kit: CliHarness) => void kit.sessionProcesses.exit(OTHER_PID)],
       ] as const) {
         it(`removes the file and builds no more once ${how}, the index naming the revision with no time`, async () => {
@@ -1075,7 +1075,7 @@ describe('teamrig events', () => {
           async () => {
             await kit.files.write(LOCK, lockText(OTHER_PID, kit.clock.now(), 'other'));
             await kit.files.write(INDEX, JSON.stringify({ publisher: { pid: OTHER_PID } }));
-            await tabsOf(kit).remove('alpha');
+            await tabsOf(kit).remove('alpha', () => true);
           },
         ]);
         assert.match((await kit.run(PUBLISH, { starters, sleep })).stderr.join('\n'), /^ENDED another events --publish took team app over/u);
@@ -1342,10 +1342,12 @@ describe('teamrig events', () => {
           readHead: (path, maxBytes) => base.readHead(path, maxBytes),
           append: (path, text) => base.append(path, text),
           write: (path, text) => base.write(path, text),
+          writeWhile: (path, text, may) => base.writeWhile(path, text, may),
           createExclusive: (path, text) => base.createExclusive(path, text),
           list: (dir) => base.list(dir),
           makeFolder: (path) => base.makeFolder(path),
           remove: (path) => base.remove(path),
+          removeWhile: (path, may) => base.removeWhile(path, may),
           removeFolder: (path) => base.removeFolder(path),
           move: (from, to) => base.move(from, to),
           stamp: async (path) => {

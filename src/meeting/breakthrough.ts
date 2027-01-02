@@ -20,7 +20,7 @@ export function formatBreakthrough(breakthrough: Breakthrough): string {
   return `${JSON.stringify(breakthrough)}\n`;
 }
 
-/** Records `breakthrough` as the last one, replacing any earlier. */
-export async function recordBreakthrough(files: Files, path: string, breakthrough: Breakthrough): Promise<void> {
-  await files.write(path, formatBreakthrough(breakthrough));
+/** Records `breakthrough` as the last one, replacing any earlier; `may` is asked right before each attempt, and a no leaves the file as it is. */
+export async function recordBreakthrough(files: Pick<Files, 'writeWhile'>, path: string, breakthrough: Breakthrough, may: () => boolean): Promise<void> {
+  await files.writeWhile(path, formatBreakthrough(breakthrough), may);
 }

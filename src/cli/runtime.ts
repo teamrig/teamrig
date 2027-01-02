@@ -261,6 +261,12 @@ export interface CliRuntime {
    * back to its caller, which runs the hook itself: the place leaves with no act, and nothing that acts comes before it.
    */
   readonly mayActOnce: () => boolean;
+  /**
+   * Asked right before each attempt to write or remove state that a later event also writes. True in a hook's own
+   * process. In a resident teamrig's run it is true only while the run's client still waits, so nothing newer of that
+   * event exists; a no hands the whole run back to the client and stays a no to the run's end.
+   */
+  readonly mayWriteState: () => boolean;
   /** All of stdin, for hooks, which Claude Code feeds one JSON object. */
   readStdin(): Promise<string>;
   /**
