@@ -81,6 +81,7 @@ import { hostPinChanges, terminalHostsDir } from '../../composition/terminal-hos
 import { FEATURE_HINTS } from '../../composition/feature-hints.ts';
 import { hostChangedWarnings } from '../host-changed-check.ts';
 import { logSizeWarnings } from '../log-size-check.ts';
+import { hintDayOf, openTabsOf } from '../hint-facts.ts';
 import { offHelpsWarnings } from '../off-helps-check.ts';
 import { githubLateWarnings } from '../github-late-check.ts';
 import { areaLabelWarnings } from '../area-label-check.ts';
@@ -114,7 +115,7 @@ import { connectorTeamOf } from '../issue-hosts.ts';
 import { loadTree, otherTeamConfigs, skillOwnersElsewhere, type KitTree, type TreeTeam } from '../tree.ts';
 import { readBursts } from '../burst-reading.ts';
 import { readScaleOutBudget } from '../hire-cost.ts';
-import { readWPerPct } from '../stored-week.ts';
+import { readStoredWeek, readWPerPct } from '../stored-week.ts';
 import { readSizeBase, readTaskSpend } from '../task-spend.ts';
 import { taskFilesLine } from '../task-files.ts';
 import { teamPostGate } from '../team-post-gate.ts';
@@ -1576,7 +1577,9 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const autoMode = [...(await autoModeStaleWarnings(runtime, own.paths, own.config)), ...(await autoModeInstallWarnings(runtime, own.paths, own.config, project))];
   const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
   const chat = chatConfigWarnings(own.team, own.config.chat, own.config.connectors, await teamChatConnectors(own.config));
-  const offHelps = offHelpsWarnings({ config: own.config, tasks, otherTeams: otherTeamConfigs(loaded, own.team), now: now.getTime(), usedPct }, FEATURE_HINTS);
+  const openTabs = await openTabsOf(runtime, own.paths);
+  const day = await hintDayOf(own.config, async () => await readStoredWeek(runtime, own.paths, own.config, now.getTime()));
+  const offHelps = offHelpsWarnings({ config: own.config, tasks, otherTeams: otherTeamConfigs(loaded, own.team), now: now.getTime(), usedPct, openTabs, day }, FEATURE_HINTS);
   const lead = own.config.roles.lead;
   const cover = coverUnowned([...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...ownerGate, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...runaway, ...stalled, ...roles, ...chat, ...offHelps], own.snapshot.state.tasks.values(), runtime.userHome);
   return { sections, scope, skills, skillsDir: own.paths.skills, hires, duties, held, unowned: cover.unowned, covered: cover.covered, lead, decisions };

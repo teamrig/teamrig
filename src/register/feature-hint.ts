@@ -1,4 +1,6 @@
+import type { DayPlan } from '../budget/pause.ts';
 import type { KitConfig } from '../config/types.ts';
+import type { TabNeed } from '../tabs/need.ts';
 import type { Task } from './fold.ts';
 
 /**
@@ -14,6 +16,10 @@ export interface HintContext {
   readonly now: number;
   /** The share of the weekly limit used, in percent; undefined while no usage reading tells it. */
   readonly usedPct: number | undefined;
+  /** The team's tabs whose AI CLI still runs, with what each asks the user. */
+  readonly openTabs: readonly TabNeed[];
+  /** The account's day; undefined while it is unknown, or the budget's settings leave no hint to read it. */
+  readonly day: DayPlan | undefined;
 }
 
 /** One feature that is off by default, and when it would help. */
