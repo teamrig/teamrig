@@ -194,7 +194,7 @@ describe('ghPass: the key of the owner a gh call reaches (T4897)', () => {
       ['repo sync globex/api', /merge-upstream/u],
       ['repo fork globex/api --clone', /forks/u],
       ['repo create globex/new --push', /orgs\/<owner>\/repos/u],
-      ['gist clone abc', /gist\.github\.com/u],
+      ['gist clone abc', /<id>\.git/u],
       ['issue develop 7 -R globex/api', /git switch -c/u],
       ['pr create -R globex/api --title x', /pulls -f title/u],
       ['pr merge 5 -R globex/api -sd', /without `-d`/u],
