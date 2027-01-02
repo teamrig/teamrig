@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import type { Readable } from 'node:stream';
 import { lowerStep, NODE_PRIORITIES, type Priorities } from '../core/priority.ts';
 import { NOT_STARTED_EXIT } from '../delivery/recorded-step.ts';
 import { exitCodeOf, type StepEnd } from '../delivery/steps.ts';
@@ -27,8 +28,10 @@ export interface HookRequest {
   readonly timeoutMs: number;
   /** Once this aborts, the hook is killed with every process it started, as at its time limit. */
   readonly stop?: AbortSignal;
-  /** Hears each line the hook prints on stdout, as it comes; its stdin is closed and its stderr is this process's. */
+  /** Hears each line the hook prints on stdout, as it comes; its stdin is closed. */
   readonly onLine: (line: string) => void;
+  /** Hears each line the hook prints on stderr, as it comes; without it the hook's stderr is this process's. */
+  readonly onErrorLine?: (line: string) => void;
 }
 
 /** How a hook ended: as a step does, killed by its stop too, or not started at all (no such program, or a missing folder). */
@@ -72,6 +75,16 @@ export function hookEndText(end: HookEnd): string {
   }
 }
 
+/** Tells `onLine` each line of `stream`, and resolves once all are read; at once for a stream no one hears. */
+function readLines(stream: Readable | null, onLine: ((line: string) => void) | undefined): Promise<void> {
+  if (stream === null || onLine === undefined) {
+    return Promise.resolve();
+  }
+  const lines = createInterface({ input: stream, crlfDelay: Number.POSITIVE_INFINITY });
+  lines.on('line', onLine);
+  return new Promise((done) => lines.once('close', done));
+}
+
 /**
  * The real runner: Node's `spawn` with no shell, stdout read line by line, lowered to below-normal priority as it
  * starts, as a queued step is (a merge or deploy command is one); its time limit or its `stop` kills the tree. A killed
@@ -97,7 +110,7 @@ export function nodeHookRunner(platform: NodeJS.Platform, kill: TreeKill = nodeT
           shell: false,
           cwd: request.cwd,
           env: { ...request.env },
-          stdio: ['ignore', 'pipe', 'inherit'],
+          stdio: ['ignore', 'pipe', request.onErrorLine === undefined ? 'inherit' : 'pipe'],
           windowsHide: true,
           detached: platform !== 'win32',
         });
@@ -122,9 +135,7 @@ export function nodeHookRunner(platform: NodeJS.Platform, kill: TreeKill = nodeT
         } else {
           request.stop?.addEventListener('abort', onStop, { once: true });
         }
-        const lines = createInterface({ input: child.stdout, crlfDelay: Number.POSITIVE_INFINITY });
-        lines.on('line', request.onLine);
-        const read = new Promise<void>((done) => lines.once('close', done));
+        const read = Promise.all([readLines(child.stdout, request.onLine), readLines(child.stderr, request.onErrorLine)]);
         child.once('error', (error) => {
           ended();
           settle({ kind: 'notStarted', error: error.message });

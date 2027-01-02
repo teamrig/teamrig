@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { FakeHooks } from '../testing/fake-hooks.ts';
+import { FakeHooks, type HookScript } from '../testing/fake-hooks.ts';
 import { shippedPlugin } from '../testing/shipped-plugin.ts';
 import { APPLY_TIMEOUT_MS, applyUpdate, GIT_TIMEOUT_MS, hookGit, runSteps } from './runner.ts';
 
@@ -28,6 +28,7 @@ describe('hookGit', () => {
 describe('applyUpdate', () => {
   const program = { command: '/bin/node', prefix: ['/lib/claude/cli.js'] };
   const plugin = shippedPlugin();
+  const UPDATE = ['/bin/node', '/lib/claude/cli.js', 'plugin', 'update', 'teamrig@kit'] as const;
 
   it('updates the marketplace, then the plugin, through Claude Code', async () => {
     const hooks = new FakeHooks();
@@ -49,6 +50,22 @@ describe('applyUpdate', () => {
     });
     assert.equal(hooks.ran.length, 1);
   });
+
+  it('says what the step printed on stderr, not the progress it printed on stdout', async () => {
+    const hooks = new FakeHooks().answer(UPDATE, { lines: ['Checking for updates'], errorLines: ['fatal: no route to host'], end: 1 });
+    assert.deepEqual(await applyUpdate({ hooks, env: {}, program, name: 'claude', cwd: '/home', plugin }, 'teamrig', 'kit'), { ok: false, step: 'claude plugin update teamrig@kit', said: 'fatal: no route to host' });
+  });
+
+  for (const [why, script, said] of [
+    ['ran out of time', { lines: ['Checking for updates'], end: { kind: 'timedOut' } }, 'not finished after 3 minutes, so it was stopped; it had printed: Checking for updates'],
+    ['ran out of time printing nothing', { end: { kind: 'timedOut' } }, 'not finished after 3 minutes, so it was stopped'],
+    ['could not start', { end: { kind: 'notStarted', error: 'ENOENT' } }, 'could not start (ENOENT)'],
+  ] as const satisfies readonly (readonly [string, HookScript, string])[]) {
+    it(`says so when the step ${why}`, async () => {
+      const hooks = new FakeHooks().answer(UPDATE, script);
+      assert.deepEqual(await applyUpdate({ hooks, env: {}, program, name: 'claude', cwd: '/home', plugin }, 'teamrig', 'kit'), { ok: false, step: 'claude plugin update teamrig@kit', said });
+    });
+  }
 
   it("runs the steps the host's plugin port names, in its order", async () => {
     const hooks = new FakeHooks();

@@ -53,6 +53,14 @@ describe('nodeHookRunner', () => {
     assert.deepEqual(lines, ['first', 'second', 'set']);
   });
 
+  it('streams each stderr line apart from stdout to a request that hears it', async () => {
+    const errorLines: string[] = [];
+    const { lines, request: run } = request('console.log("progress"); process.stderr.write("why\\r\\nit failed"); process.exitCode = 1;', { onErrorLine: (line) => errorLines.push(line) });
+    assert.deepEqual(await runner.run(run), { kind: 'exited', code: 1 });
+    assert.deepEqual(lines, ['progress']);
+    assert.deepEqual(errorLines, ['why', 'it failed']);
+  });
+
   it('passes each argument as one word, read by no shell', async () => {
     const { lines, request: run } = request('console.log(JSON.stringify(process.argv.slice(1)))', {});
     const words = ['a && echo injected', '%PATH%', '$HOME', '"quoted"'];

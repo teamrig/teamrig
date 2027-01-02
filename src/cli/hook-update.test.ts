@@ -131,12 +131,12 @@ describe('runCli: hook update-apply', () => {
     assert.deepEqual(hooks.commands, [[...CLAUDE, 'plugin', 'marketplace', 'update', 'local'].join(' '), [...CLAUDE, 'plugin', 'update', 'teamrig@local'].join(' ')]);
   });
 
-  it('names the step that failed and what it printed', async () => {
+  it('gives the reason before the step that failed', async () => {
     const kit = await installed('local');
     const hooks = new FakeHooks().answer([...CLAUDE, 'plugin', 'update', 'teamrig@local'], { lines: ['Plugin not found'], end: 1 });
     assert.deepEqual(answerOf(await run(kit, 'update-apply', hooks, '{"plugin": "teamrig"}')), {
       kind: 'failed',
-      why: 'claude plugin update teamrig@local failed: Plugin not found',
+      why: 'Plugin not found (claude plugin update teamrig@local)',
     });
   });
 

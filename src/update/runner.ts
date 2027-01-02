@@ -3,7 +3,7 @@
  * process tree killed past it): git for the check, and the host program's own plugin commands for the update itself, so
  * the install lands exactly as the host's own plugin command would land it.
  */
-import { succeeded, type HookRunner } from '../deploy/hooks.ts';
+import { hookEndText, succeeded, type HookEnd, type HookRunner } from '../deploy/hooks.ts';
 import { gitEnvironment } from '../core/git-run.ts';
 import type { Env } from '../core/home.ts';
 import type { HostProgram } from '../open/host-program.ts';
@@ -32,7 +32,7 @@ export function hookGit(hooks: HookRunner, env: Env): UpdateGit {
   };
 }
 
-/** How an update ended: done, or the step that failed with what it printed. */
+/** How an update ended: done, or the step that failed with why: what it printed, or how it ended when it was cut short. */
 export type ApplyOutcome = { readonly ok: true } | { readonly ok: false; readonly step: string; readonly said: string };
 
 /** What runs the host's program: the runner, its environment and folder, and the program found on this machine. */
@@ -62,16 +62,31 @@ export async function applyUpdate(deps: ApplyDeps, plugin: string, marketplace: 
 export async function runSteps(deps: StepDeps, steps: readonly (readonly string[])[]): Promise<ApplyOutcome> {
   for (const step of steps) {
     const lines: string[] = [];
+    const errorLines: string[] = [];
     const end = await deps.hooks.run({
       argv: [deps.program.command, ...deps.program.prefix, ...step],
       cwd: deps.cwd,
       env: deps.env,
       timeoutMs: APPLY_TIMEOUT_MS,
       onLine: (line) => lines.push(line),
+      onErrorLine: (line) => errorLines.push(line),
     });
     if (!succeeded(end)) {
-      return { ok: false, step: `${deps.name} ${step.join(' ')}`, said: lines.join('\n').trim() };
+      return { ok: false, step: `${deps.name} ${step.join(' ')}`, said: whyOf(end, lines, errorLines) };
     }
   }
   return { ok: true };
+}
+
+/**
+ * Why a step failed: what it printed on stderr, where a host's program puts its reason, else on stdout, which may hold
+ * only its progress (T8512). A step cut short had no chance to say why, so how it ended comes first.
+ */
+function whyOf(end: HookEnd, lines: readonly string[], errorLines: readonly string[]): string {
+  const printed = errorLines.join('\n').trim() || lines.join('\n').trim();
+  if (end.kind === 'exited') {
+    return printed;
+  }
+  const cut = end.kind === 'timedOut' ? `not finished after ${APPLY_TIMEOUT_MS / 60_000} minutes, so it was stopped` : hookEndText(end);
+  return printed === '' ? cut : `${cut}; it had printed: ${printed}`;
 }

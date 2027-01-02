@@ -111,7 +111,7 @@ not turn it off. The copy Claude Code pulls is the one its teamrig hooks run, wh
 
 teamrig's mod also tells you: once a newer teamrig or teamrig-pane is published, a band above the prompt names it
 (`teamrig: teamrig 0.334.0 (stable) is out (you run 0.333.0)`, with its release channel) with an Update button,
-which runs the two commands above for that plugin and shows "updating", then "updated, reloading" (or the failure in red, with Update again), and a
+which runs the two commands above for that plugin and shows "updating", then "updated, reloading" (or why it failed in red, with Update again), and a
 Dismiss button, which hides that version until a newer one is out. An update made in any tab hides the band in every
 other tab within seconds. The network is asked at most
 every 6 hours across the machine, and a failed check shows nothing (the guide's

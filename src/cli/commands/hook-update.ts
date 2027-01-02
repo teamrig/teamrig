@@ -20,6 +20,9 @@ export type UpdateAnswer =
   | { readonly kind: 'applied'; readonly plugin: string; readonly version: string }
   | { readonly kind: 'failed'; readonly why: string };
 
+/** The most of a failed step's own words an answer carries: a failed clone names its folder before its reason. */
+const MAX_WHY_CHARS = 600;
+
 function answer(runtime: CliRuntime, value: UpdateAnswer): ExitCode {
   runtime.out.stdout(JSON.stringify(value));
   return EXIT.ok;
@@ -111,8 +114,9 @@ export async function updateApply(args: ParsedArgs, runtime: CliRuntime): Promis
   }
   const outcome = await applyUpdate({ hooks: runtime.hooks, env: runtime.env, program: claude.program, name: launcher.program, cwd: runtime.userHome, plugin: store }, notice.plugin, notice.marketplace);
   if (!outcome.ok) {
-    const said = outcome.said === '' ? '' : `: ${outcome.said.slice(0, 300)}`;
-    return answer(runtime, { kind: 'failed', why: `${outcome.step} failed${said}` });
+    // The reason before the step: the band shows only the first words of it (src/mod/update-hand.ts).
+    const why = outcome.said === '' ? `${outcome.step} failed` : `${outcome.said.slice(0, MAX_WHY_CHARS)} (${outcome.step})`;
+    return answer(runtime, { kind: 'failed', why });
   }
   return answer(runtime, { kind: 'applied', plugin: notice.plugin, version: notice.newest });
 }
