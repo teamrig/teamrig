@@ -21,10 +21,8 @@ export function userPolicyPath(kitHome: string): string {
   return join(kitHome, USER_POLICY_FILE_NAME);
 }
 
-/** The user's range file under `kitHome`; a missing one sets nothing, a broken one sets what it can and says why. */
-export async function readUserPolicy(files: Files, kitHome: string): Promise<UserPolicy> {
-  const text = await files.read(userPolicyPath(kitHome));
-  if (text === undefined) return { rules: [], issues: [] };
+/** The rules a range file's text holds, and what was refused in it. */
+function parseUserPolicy(text: string): UserPolicy {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -38,4 +36,30 @@ export async function readUserPolicy(files: Files, kitHome: string): Promise<Use
   }
   const rules = readPolicyRules(read, raw, '', { allowed: false });
   return { rules, issues: read.issues };
+}
+
+/** The user's range file under `kitHome`; a missing one sets nothing, a broken one sets what it can and says why. */
+export async function readUserPolicy(files: Files, kitHome: string): Promise<UserPolicy> {
+  const text = await files.read(userPolicyPath(kitHome));
+  return text === undefined ? { rules: [], issues: [] } : parseUserPolicy(text);
+}
+
+function userPolicyText(rules: readonly PolicyRule[]): string {
+  return `${JSON.stringify({ rules }, null, 2)}\n`;
+}
+
+/** What the file's own reader would refuse of these rules; none when they can be written. */
+export function userRulesIssues(rules: readonly PolicyRule[]): readonly ConfigIssue[] {
+  return parseUserPolicy(userPolicyText(rules)).issues;
+}
+
+/**
+ * Replaces the user's range file with these rules, unless its own reader would refuse any of them: then nothing is
+ * written and the issues come back. The caller holds the policy lock, and has refused a file with issues of its own,
+ * as this write would drop what the reader left out of it.
+ */
+export async function writeUserRules(files: Files, kitHome: string, rules: readonly PolicyRule[]): Promise<readonly ConfigIssue[]> {
+  const issues = userRulesIssues(rules);
+  if (issues.length === 0) await files.write(userPolicyPath(kitHome), userPolicyText(rules));
+  return issues;
 }

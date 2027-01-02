@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { budgetSetupAct } from '../cli/commands/budget-setup.ts';
 import { configSetAct } from '../cli/commands/config.ts';
+import { policySetAct } from '../cli/commands/policy-set.ts';
 import { rolesGrantAct, rolesRevokeAct } from '../cli/commands/roles.ts';
 import { ownerActChange } from './claims.ts';
 
@@ -92,6 +93,7 @@ describe('ownerActChange', () => {
       ['roles', 'grant', 'ship', '--who', 's-1'],
       ['roles', 'revoke'],
       ['roles', 'revoke', 'ship', '--holder'],
+      policySetAct({ store: 'project', place: {}, edit: { kind: 'clear' }, reason: 'why' }),
       ['pr', 'approve', 'T1'],
       [],
     ]) {

@@ -8740,6 +8740,72 @@ alpha: model mid..large (usual large), effort medium..max (usual xhigh); from ar
 A rule your file refuses prints as a `WARN` line first, and the rest still show. A band whose ends cross (a lowest
 above its usual or highest, or a pinned model outside the range) prints `REFUSED` and the clash on its line.
 
+### teamrig policy set
+
+Changes one rule of the model and effort range `teamrig policy` shows: in your own `<kit home>/policy.json`
+(`--user`, every team you run), in the team config for the whole project (`--project`), or there for one session
+(`--area`). It changes only the ends you give and keeps the rule's others; `--clear` removes the whole rule. Without
+`--yes` it shows the rule before and after and writes nothing, in any run. Only the person changes a range: `--yes` is
+refused where an agent runs it (an agent's tool call, a script it runs or a hook), so type it in your own terminal. Once
+the owner has enrolled a key (`owner.proof`), that key signs the change; with none enrolled, a `NOTE` line says so. A
+change of the team config keeps the old file in the team's `backups` folder, and each change adds one line to the log
+`teamrig policy log` prints.
+
+Flags:
+
+- `--user`: your own rule, for every team you run; give exactly one of this, `--project` and `--area`.
+- `--project`: the team's rule, for every session.
+- `--area <session>`: the team's rule for one session.
+- `--kind <kind>`: the rule for one kind of work (`work`, `research`, `checklist`, `lookup`); without it, for every kind.
+- `--model <low>..<high>`: the lowest and highest model family; `<low>..` or `..<high>` sets one end.
+- `--model-usual <family>`: the model family a session usually runs at.
+- `--pin <model>`: one exact model.
+- `--effort <low>..<high>`: the lowest and highest effort level, each end as in `--model`.
+- `--effort-usual <level>`: the usual effort level; a highest level below the usual in force needs it too.
+- `--clear`: removes the rule; it goes with none of the ends above.
+- `--reason "<why>"`: why the range changes, one line of at most 300 characters; always needed, and kept in the log.
+- `--yes`: write it, in your own terminal.
+
+Example:
+
+```sh
+teamrig policy set --project --kind lookup --effort ..medium --effort-usual medium --reason "lookups need no more"
+```
+
+Output:
+
+```text
+PREVIEW the team's rule for lookup work: none -> effort ..medium, usual medium; nothing written (add --yes to write, in your own terminal)
+```
+
+It is `REFUSED` (exit 2), with nothing written, when the change would leave a session no band it had before, names a
+model family teamrig does not know, or changes nothing; when your own file holds something teamrig cannot read, which a
+write would drop; when the owner declines the key's prompt; and when the rules changed while the prompt was open.
+
+### teamrig policy log
+
+Shows every change `teamrig policy set` wrote on this machine, oldest first: of your own range and of each team's, with
+the rule before and after, whether the owner's key signed it, and the reason. Times are on the team's clock. It reads
+`<kit home>/policy-log.jsonl` and changes nothing; a rule changed by hand in a file is not in it.
+
+Flags: none.
+
+Example:
+
+```sh
+teamrig policy log
+```
+
+Output:
+
+```text
+2030-01-08 11:00 UTC team app's rule for lookup work: none -> effort ..medium, usual medium; signed by the owner's key; reason: lookups need no more
+2030-01-09 09:30 UTC your own rule for every area and kind: effort low.. -> none; not signed; reason: back to the default
+```
+
+A line of the log it cannot read, such as one edited by hand, prints as a `WARN` line with its number and why. With no
+change logged it says so.
+
 ### teamrig channel
 
 Shows the release channel this machine's teamrig install follows. On the stable channel, the install follows its
