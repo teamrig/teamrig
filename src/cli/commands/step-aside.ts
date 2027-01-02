@@ -7,6 +7,7 @@ import { hostLockOf, logLineOf } from '../delivery-ports.ts';
 import { lineAdmissionOf } from '../line-admission.ts';
 import { openTeamKit, requireConfig, teamZone } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { waitNoticeOf } from '../wait-notice.ts';
 
 const MINUTE_MS = 60_000;
 
@@ -26,12 +27,15 @@ interface Opened {
   readonly pollMs: number;
 }
 
-async function openLock(runtime: CliRuntime): Promise<Opened> {
+/** The host lock of the step's team; `noticeOf` is given by a command that waits in its line. */
+async function openLock(runtime: CliRuntime, noticeOf?: typeof waitNoticeOf): Promise<Opened> {
   const kit = await openTeamKit(runtime);
   const config = requireConfig(kit, runtime, 'read');
   const zone = teamZone(config, runtime);
   const { delivery } = config;
-  const lock = hostLockOf(runtime, deliveryPlaces(delivery, kit.paths).hostLock, delivery.queue, config, lineAdmissionOf(runtime, kit, config), zone);
+  const { hostLock } = deliveryPlaces(delivery, kit.paths);
+  const waiter = noticeOf === undefined ? {} : { waitNotice: noticeOf(runtime, kit, config, hostLock, zone) };
+  const lock = hostLockOf(runtime, hostLock, delivery.queue, config, lineAdmissionOf(runtime, kit, config), zone, waiter);
   return { lock, zone, waitMs: delivery.queue.waitMinutes * MINUTE_MS, pollMs: delivery.wait.pollSeconds * 1_000 };
 }
 
@@ -69,7 +73,7 @@ export async function stepAway(_args: ParsedArgs, runtime: CliRuntime): Promise<
  */
 export async function stepBack(_args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const id = heldIdOf(runtime, 'step-back');
-  const { lock, zone, waitMs, pollMs } = await openLock(runtime);
+  const { lock, zone, waitMs, pollMs } = await openLock(runtime, waitNoticeOf);
   const say = logLineOf(runtime, zone);
   const back = await lock.takeBack(id, waitMs, pollMs, (holder, ahead, arrivedAfter) => say(`waiting to take back its host share: ${waitText(holder, ahead, zone, arrivedAfter)}`));
   switch (back.kind) {

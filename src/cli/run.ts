@@ -1748,7 +1748,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       more; with no such run, its session's runs of the same --kind and size, never other), or
       its --memory-mb when more; at least
       delivery.queue.heavyReserveMb without --small, else with neither delivery.queue.smallReserveMb (a seventh of a smaller host's RAM).
-      The wait line says where a learned or declared need came from. --after: the tasks the step
+      The wait line says where a learned or declared need came from. While steps wait for the host, an OS
+      notice says so after delivery.queue.waitToast.afterMinutes, then each everyMinutes (0: none), one for the
+      whole host. --after: the tasks the step
       follows; before it joins the line it waits, holding no place, memory or ship slot, until each has
       landed (verifying, done, or merged since its status last changed), and tells the lead once after
       delivery.queue.afterAlertMinutes; a merge or ship step follows its --task's own after-tasks unless

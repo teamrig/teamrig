@@ -219,6 +219,7 @@ import {
   type CiRepeatsConfig,
   type DeliveryRepoConfig,
   type QueueConfig,
+  type WaitToastConfig,
   type MergeConfig,
   type MergeChecks,
   type DeployConfig,
@@ -1874,6 +1875,17 @@ function parseQueue(read: ConfigReader, raw: JsonRecord): QueueConfig {
     allCoreKinds: read.list(raw, 'allCoreKinds', path, DEFAULT_QUEUE.allCoreKinds, stepKind, STEP_KINDS.length),
     waitOnAfter: read.boolean(raw, 'waitOnAfter', path, DEFAULT_QUEUE.waitOnAfter),
     afterAlertMinutes: read.integer(raw, 'afterAlertMinutes', path, DEFAULT_QUEUE.afterAlertMinutes, CONFIG_LIMITS.queueAfterAlertMinutes),
+    waitToast: parseWaitToast(read, read.section(raw, 'waitToast', path)),
+  };
+}
+
+/** `delivery.queue.waitToast`: when a queued step's wait shows an OS notice (T4594). */
+function parseWaitToast(read: ConfigReader, raw: JsonRecord): WaitToastConfig {
+  const path = 'delivery.queue.waitToast';
+  const defaults = DEFAULT_QUEUE.waitToast;
+  return {
+    afterMinutes: read.integer(raw, 'afterMinutes', path, defaults.afterMinutes, CONFIG_LIMITS.queueWaitToastAfterMinutes),
+    everyMinutes: read.integer(raw, 'everyMinutes', path, defaults.everyMinutes, CONFIG_LIMITS.queueWaitToastEveryMinutes),
   };
 }
 

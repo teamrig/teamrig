@@ -20,6 +20,7 @@ import { EXIT, RefusedError, WithdrawnError, type CliRuntime, type ExitCode } fr
 import { hiddenVariablesOf } from '../secret-env.ts';
 import { credentialFreeHooks } from '../../deploy/hooks.ts';
 import { stoppableHooks, stoppableLock, stoppableSleep, stoppableSteps, stoppedWhileWaiting, unlessStopped, watchStarters } from '../stoppable.ts';
+import { waitNoticeOf } from '../wait-notice.ts';
 import { arrivedAtOf, claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, reportError, startDetached, startedOnTurn, UNREPORTED, unwatched, type Reporting } from './detached-run.ts';
 import { MERGE_SWITCHES } from './merge-args.ts';
 
@@ -54,7 +55,8 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const places = deliveryPlaces(delivery, kit.paths);
   const say = logLineOf(runtime, zone);
   const tree = new LeadTree(config);
-  const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config, lineAdmissionOf(runtime, kit, config), zone, teamRequestsOf(runtime.files, kit.paths, config.priorities, burstRushOf(runtime.files, kit.paths.bursts, runtime.clock)));
+  const requests = teamRequestsOf(runtime.files, kit.paths, config.priorities, burstRushOf(runtime.files, kit.paths.bursts, runtime.clock));
+  const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config, lineAdmissionOf(runtime, kit, config), zone, { requests, waitNotice: waitNoticeOf(runtime, kit, config, places.hostLock, zone) });
   await refuseUnderParentLock(runtime, lock, say, zone, 'teamrig merge');
   const branch = runtime.mergeGit.checkoutOf(runtime.cwd)?.branch;
   if (detach) {

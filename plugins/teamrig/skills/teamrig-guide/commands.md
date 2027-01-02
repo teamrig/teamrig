@@ -9302,6 +9302,15 @@ MB on a 7168 MB host), so a small host runs it; a learned or declared need is ne
 `(4096 kept free for the host + 7500 for this step, learned from 2 runs)`, `learned from 1 build run` when its kind's runs taught it,
 `declared with --memory-mb`.
 
+A long wait also shows outside the terminal. Once a queued step, a merge, a deploy or a `teamrig step-back` has waited
+`delivery.queue.waitToast.afterMinutes` (10) for the host, the person at the machine gets an OS notice: a toast on
+Windows, a banner on macOS, `notify-send` on Linux. It says how many steps wait, which waits longest, what they wait
+on, and the commands that show the line (`teamrig pipeline`) or take a step out of it (`teamrig withdraw`). It comes
+again each `delivery.queue.waitToast.everyMinutes` (15) while a step still waits, one for the whole host however many
+steps or teams wait; 0 shows none, and a change reaches the steps already waiting within a minute. A step held by the
+queue cutoff or by its session's own cap shows none, as it does not wait for the machine. A notice that cannot be
+shown changes nothing for the step.
+
 With `--small` (a spec run, a lint) the step shares the host with other small steps instead of taking the lock.
 In its turn, while the lock is not held and host memory lets it in, it writes a share in `<lock>.shared` and runs.
 Under `pipeline` at most `delivery.queue.maxSmallParallel` (4) small steps run at once; past that cap it waits

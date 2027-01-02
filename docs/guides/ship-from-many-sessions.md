@@ -74,6 +74,11 @@ starts on a host about to run out of memory, nor just as a tab opened. A step's 
 `--what` (a commit id in it set aside), plus a quarter, one run more than twice the next highest set aside: at least `heavyReserveMb` (2048) for a heavy step, else `smallReserveMb` (2048, or a seventh of a
 smaller host's RAM) before it has a run, so an 8 GB host still runs a small step.
 
+When steps wait long for the host, teamrig tells you even with no terminal in sight: after
+`delivery.queue.waitToast.afterMinutes` (10) an OS notice says how many steps wait, which waits longest and on what, and
+it comes again each `delivery.queue.waitToast.everyMinutes` (15) until the line is through. There is one for the whole
+host, however many steps wait. To turn it off, set `everyMinutes` to 0.
+
 A small step, such as a spec run or a lint, runs with `--small`: it shares the host with other small steps instead
 of taking the lock, at most `delivery.queue.maxSmallParallel` (4) at once, and never waits behind a heavy step. A
 small step is killed after `smallMaxRunMinutes` (10), since a hung one holds back every step waiting for the lock. A heavy step (one without `--small`, such as a build or a full suite) shares the host too, at
