@@ -1,5 +1,6 @@
 import type { ConnectorDeclaration, Support } from '../../../plugin-api/index.ts';
 import { CONFIG_KEYS } from './config.ts';
+import { API_TOKENS_PAGE } from './sign-in.ts';
 
 const NOT_A_CHAT_APP: Support = { kind: 'unsupported', notice: 'Jira is no chat app: notices reach the user through a chat connector' };
 
@@ -31,6 +32,12 @@ function unsupported(notice: string): Support {
 /** An assign names an account by its id, and Jira keeps one per issue. */
 const ONE_ASSIGNEE: Support = partial('a second assignee', 'a Jira issue holds one assignee, named by its account id, so an assign replaces who held it');
 
+/**
+ * Where a person finds the apps their Atlassian account is connected to. Atlassian's docs name no address for the list
+ * itself (read 2026-12-28), so this is the account's own page and the credential's words say what to look for there.
+ */
+const ACCOUNT_PAGE = 'https://id.atlassian.com/manage-profile';
+
 export const declaration: ConnectorDeclaration = {
   apiVersion: '5.0.0',
   id: 'jira',
@@ -39,6 +46,10 @@ export const declaration: ConnectorDeclaration = {
   refPrefix: 'jira:',
   terms: ['Jira', 'JQL'],
   configKeys: CONFIG_KEYS,
+  credentials: [
+    { configKey: 'site', what: "site's API token", revokeAt: API_TOKENS_PAGE },
+    { configKey: 'site', prefix: 'oauth-', what: "site's OAuth sign-in, a connected app of the Atlassian account", revokeAt: ACCOUNT_PAGE },
+  ],
   // The words Jira's own docs give each level (11-25): the same as the `jira` preset of levels.names.
   levelNames: {
     goal: { singular: 'Initiative', plural: 'Initiatives' },

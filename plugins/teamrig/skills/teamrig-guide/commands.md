@@ -893,10 +893,10 @@ proof is on (`owner.proof`), an owner-gated key off its default, or a service ro
 what the newest act the owner's key signed left (the newest by when it was signed, wherever its line stands), or a line
 of the team's owner-act log that counts for nothing: its proof does not hold, it copies an act counted already, or it
 was signed at the same instant as another. It also shows a signed act the log no longer holds, while that act still
-decides a key or a role, and an owner-proof nonce ledger that cannot be read. A value set before the key was enrolled
+decides a key, a role or a connector, a connector section put back after its signed removal, and an owner-proof nonce ledger that cannot be read. A value set before the key was enrolled
 shows too, until the owner signs it as it stands (`config set`, `roles grant`) or sets it back (the
 `owner.proof.adapter` that `owner enrol` wrote does not show); for a lost act the owner runs the same `config set`,
-`roles grant` or `roles revoke` again, HOOK-DRIFT: a host in the team's
+`roles grant`, `roles revoke` or `connector remove` again, and that last one takes out a connector put back, HOOK-DRIFT: a host in the team's
 `hosts` whose hooks live in a file of the person's (Codex CLI's `hooks.json`, `config.toml` and its profiles) where
 `teamrig setup hooks --host <name>` would write anything today: a teamrig handler missing, changed or stale, the file
 gone, or a setting the guards need taken out, so that host's sessions may run unguarded; it is planned afresh at each
@@ -7923,6 +7923,42 @@ NOTE every command reads it as version 4 already; once written, a tab on a teamr
 
 A current config prints `UNCHANGED <path> needs no migration`, and one from a newer teamrig is refused.
 
+### teamrig connector remove
+
+Takes a connector's whole section (`connectors.<id>`) out of the team config. What the team may reach outside is the
+owner's to change, so the owner's enrolled key (`owner.proof`) signs it. Without `--yes` any run shows the change and
+writes nothing. `--yes` runs only in the owner's own terminal: it is refused where an agent runs it (`$CLAUDECODE` is
+set there) or where that cannot be told, and the [exec guard](hooks.md#before-a-shell-command-the-exec-guard) refuses a
+tool call that runs it. It says the change on stderr, asks the key's gesture, checks the whole new config, and keeps the
+old file in `backups/`; a declined, turned-down or unverified proof writes nothing.
+
+Flags:
+
+- `--yes`: writes the change after the owner's key signed it.
+
+Example:
+
+```sh
+teamrig connector remove acme-tracker
+```
+
+Output:
+
+```text
+PREVIEW remove connectors.acme-tracker {"site":"acme"} -> (unset); nothing written (add --yes: the owner's key signs it)
+```
+
+It refuses an id the config does not hold, naming the ones it does; a connector that `chat.notices` still names, until
+it is taken out there; the write while no owner key is enrolled; and an older config until it is updated. A connector
+already gone whose signed removal the owner-act log lost is signed again as it stands, which clears its
+OWNER-GATE-UNPROVEN.
+
+The connector's saved credentials stay in this computer's store, as another team may use them. After the write it names
+each one still saved, or that it could not read, with the page to revoke it on, which is what ends it, and the
+[key remove](#teamrig-key-remove) line that deletes it here; it never prints the secret. For a connector teamrig does
+not ship it says that it cannot name its credential, and for a shipped one that declares none, that the
+keys saved with `teamrig key add` stay and `teamrig key list` names the team's.
+
 ### teamrig steps
 
 Lists the one-time steps teamrig needs its person to take, in plain words: what each is, why it is needed, what it
@@ -10741,11 +10777,16 @@ acme  teamrig-gh-acme  octo, classic, scopes repo, workflow, no expiry
 
 ### teamrig key remove
 
-Removes the saved key for an owner or one repository, from a person's own terminal only (REFUSED from a session, a
-pipe or a script, as [key add](#teamrig-key-add) is). Nothing saved is no failure. It prints the store it removed the key from; the key still works at
-the code host until you revoke it there, which it says with the page to do it on.
+Removes the saved key for an owner or one repository, or a connector's saved credential, from a person's own terminal
+only (REFUSED from a session, a pipe or a script, as [key add](#teamrig-key-add) is). Nothing saved is no failure. It
+prints the store it removed the key from; the key still works until you revoke it where it was made, which it says with
+the page to do it on.
 
-Flags: none.
+Flags:
+
+- `--credential <name>`: in place of the owner or repository, the full name of a credential a connector teamrig ships
+  reads, as [connector remove](#teamrig-connector-remove) prints it. Any other name is REFUSED. It is deleted for every
+  team on this computer that uses it.
 
 Example, run by a session:
 

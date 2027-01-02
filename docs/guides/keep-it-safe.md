@@ -261,11 +261,12 @@ sit in a file of yours (Codex CLI) is checked the same way: once that file or it
 
 Once you enrolled a key (`owner.proof`), `teamrig check` also compares the owner-gated config with the acts that key
 signed, and warns the lead (OWNER-GATE-UNPROVEN) of each owner-gated key or service role that no signed act accounts
-for, such as one edited by hand or set before you enrolled the key. To keep it, run the same `teamrig config set` or
+for, such as one edited by hand or set before you enrolled the key, and of a connector put back after your key signed
+its removal (`teamrig connector remove <id> --yes` takes it out again). To keep a key or a role, run the same `teamrig config set` or
 `teamrig roles grant` with `--yes` in your own terminal: your key signs it as it stands and the config is not changed.
 It also warns when the kept record of those acts was changed: a copied line, or a signed act that is gone while it
-still decides a key or a role. The warning names each lost act; run that `teamrig config set`, `teamrig roles grant` or
-`teamrig roles revoke` again with `--yes` to clear it.
+still decides a key, a role or a connector. The warning names each lost act; run that `teamrig config set`,
+`teamrig roles grant`, `teamrig roles revoke` or `teamrig connector remove` again with `--yes` to clear it.
 
 A secret typed or pasted into a prompt goes the same way: the prompt hook stops a prompt that holds a token,
 credentials in a URL, an Authorization or API key header, a quoted literal given to a secret-like name or a

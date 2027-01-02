@@ -61,6 +61,7 @@ const inboxCommands = () => import('./commands/inbox.ts');
 const repliesCommands = () => import('./commands/replies.ts');
 const overviewCommand = () => import('./commands/overview.ts');
 const configCommands = () => import('./commands/config.ts');
+const connectorCommands = () => import('./commands/connector.ts');
 const stepsCommands = () => import('./commands/steps.ts');
 const hookCommands = () => import('./commands/hook.ts');
 const pushGuardCommand = () => import('./commands/hook-push-guard.ts');
@@ -453,6 +454,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'config set': { effect: 'write', flags: ['session'], switches: ['unset', 'yes'], load: async () => (await configCommands()).set },
   'config validate': { effect: 'read', flags: ['team'], load: async () => (await configCommands()).validate },
   'config migrate': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await configCommands()).migrate },
+  'connector remove': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await connectorCommands()).remove },
   steps: { effect: 'read', flags: [], load: async () => (await stepsCommands()).list },
   'steps run': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await stepsCommands()).run },
   'commits check': { effect: 'read', flags: ['base', 'tip'], load: async () => (await commitsCommands()).check },
@@ -478,7 +480,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'key list': { effect: 'read', flags: [], load: async () => (await keyCommands()).keyList },
   // add and remove run only in the person's own terminal (C7), never from /teamrig, which has none.
   'key add': { effect: 'internal', flags: [], load: async () => (await keyCommands()).keyAdd },
-  'key remove': { effect: 'internal', flags: [], load: async () => (await keyCommands()).keyRemove },
+  'key remove': { effect: 'internal', flags: ['credential'], load: async () => (await keyCommands()).keyRemove },
   'key check': { effect: 'read', flags: [], load: async () => (await keyCommands()).keyCheck },
   queue: { effect: 'write', flags: QUEUE_FLAGS, switches: QUEUE_SWITCHES, rest: true, load: async () => (await queueCommand()).queue },
   withdraw: { effect: 'write', flags: ['session', 'what'], switches: ['all'], load: async () => (await withdrawCommand()).withdraw },
@@ -1645,6 +1647,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   config validate [--team <id>] | config migrate [--yes]   validate takes --team as config get does;
       migrate shows an older config rewritten in this format and the first teamrig that reads it, as a
       tab on an older one refuses every write after; --yes writes it
+  connector remove <id> [--yes]   takes a connector's section out of the team config, once the owner
+      enrolled a key: shows the change, and --yes asks that key's proof, for the owner in their own
+      terminal (REFUSED where an agent runs it); REFUSED while chat.notices still names the connector
   steps | steps run <id> [--yes]   the one-time steps teamrig needs you to take, such as updating the
       team settings' layout: what each changes and what to type; run without --yes shows the change and
       where its backup goes, --yes takes it after the backup, removing the step's earlier backups; --yes
@@ -1943,8 +1948,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   key check [<owner|owner/name>]   asks GitHub, at its API host over https only, whose each saved key is,
       its kind, rights and expiry, never printing the key; warns on a classic or never-expiring key and
       one expiring within 7 days; fails on a key GitHub refuses
-  key remove <owner|owner/name>   (from a person's own terminal only) removes the saved key; revoke it
-      at GitHub too, as it says
+  key remove <owner|owner/name> | key remove --credential <name>   (from a person's own terminal only)
+      removes the saved key, or the saved credential of a connector by the name connector remove gives;
+      revoke it where it was made too, as it says
   hook guards <guard> ... | hook after <hook> ... | hook push-guard | hook package-guard | hook secret-guard | hook db-write-guard | hook exec-guard | hook pass-record-guard | hook install-guard | hook service-role-guard | hook cold-send | hook failed-send | hook missing-cli | hook route-reminder | hook loop-nudge | hook secret-redact | hook helper-gate | hook inbox-reminder | hook session-start | hook stop | hook subagent-start | hook subagent-stop | hook refresh-wake | hook restore-track | hook effort-writeback | hook tab-status | hook pre-compact | hook tool-end | hook readonly-allow | hook picker-guard | hook prompt-refuse | hook route-allow
       (run by the host with --host <id>, hook JSON on stdin; a host whose JSON does not name its event passes
       --host-event <Event>, such as Antigravity's hooks file)

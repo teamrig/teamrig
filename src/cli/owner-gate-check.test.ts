@@ -13,6 +13,7 @@ import { fakeOwnerProof, ownerProofWorld } from '../testing/fake-owner-proof.ts'
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { configSetAct } from './commands/config.ts';
+import { connectorRemoveAct } from './commands/connector.ts';
 import { rolesGrantAct, rolesRevokeAct } from './commands/roles.ts';
 import { ownerGateWarnings, type OwnerGateCheck } from './owner-gate-check.ts';
 import { ownerProofLedger, ownerProofReader, proveOwnerAct, recordOwnerAct, teamProofState, type OwnerProofRuntime } from './owner-proof-act.ts';
@@ -65,6 +66,7 @@ async function rig(): Promise<Rig> {
 interface CheckOptions {
   readonly raw?: JsonRecord;
   readonly roles?: Readonly<Record<string, ServiceRoleConfig>>;
+  readonly connectors?: OwnerGateCheck['connectors'];
   readonly state?: () => Promise<ProofState>;
   readonly pins?: OwnerGateCheck['pins'];
 }
@@ -81,6 +83,7 @@ function checkOf(r: Rig, options: CheckOptions = {}): OwnerGateCheck {
     kept: () => ownerProofLedger(r.runtime, PATHS, r.config).keptActs(),
     rows: async () => settingRows(SCHEMA, options.raw ?? {}, []),
     roles: options.roles ?? {},
+    connectors: options.connectors ?? {},
   };
 }
 
@@ -209,6 +212,17 @@ describe('ownerGateWarnings', () => {
     const roles = { ship: { holders: ['s-1', 's-2'], commands: ['queue ship'] } } satisfies Record<string, ServiceRoleConfig>;
     assert.deepEqual(await keysOf(checkOf(r, { roles })), ['owner-gate-unproven serviceRoles.ship.holders.s-2']);
   });
+
+  it('warns of a connector section put back by hand after its signed removal, naming the way back', async () => {
+    const r = await rig();
+    await r.sign(connectorRemoveAct('jira'));
+    assert.deepEqual(await keysOf(checkOf(r, { connectors: { slack: {} } })), []);
+    const [warning, ...rest] = await ownerGateWarnings(checkOf(r, { connectors: { jira: { site: 'acme' } } }));
+    assert.deepEqual(rest, []);
+    assert.equal(warning?.key, 'owner-gate-unproven connectors.jira');
+    assert.match(warning?.text ?? '', /connectors\.jira is in the config, but the owner's key last signed its removal\. .*\(a connector by connector remove\)/);
+    assert.deepEqual(warning?.names, ['connectors.jira']);
+  });
 });
 
 describe('ownerGateWarnings, on a log whose lines were copied, moved or removed', () => {
@@ -261,6 +275,16 @@ describe('ownerGateWarnings, on a log whose lines were copied, moved or removed'
     const [warning, ...rest] = await ownerGateWarnings(checkOf(r, { raw: BLOCK }));
     assert.deepEqual(rest, []);
     assert.deepEqual(warning?.names, [PATHS.ownerActs, 'budget.overAction']);
+  });
+
+  it('names a signed connector remove the log no longer holds', async () => {
+    const r = await rig();
+    await signAll(r, [GRANT, connectorRemoveAct('jira')]);
+    await rewriteLog(r, keepFirst);
+    const [warning, ...rest] = await ownerGateWarnings(checkOf(r, { roles: HELD, connectors: { jira: {} } }));
+    assert.deepEqual(rest, []);
+    assert.match(warning?.text ?? '', /which decide connectors\.jira: "connector remove jira" signed at /);
+    assert.deepEqual(warning?.names, [PATHS.ownerActs, 'connectors.jira']);
   });
 
   it('names both of two removed acts that say the same', async () => {

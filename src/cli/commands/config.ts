@@ -9,8 +9,6 @@ import { KIT_NAME } from '../../core/home.ts';
 import { ID_PATTERN } from '../../core/ids.ts';
 import { clientRootOf } from '../../exec/client-integrity.ts';
 import { ownerProofAdapterOf } from '../../owner-proof/port.ts';
-import type { ProofState } from '../../owner-proof/state.ts';
-import { refuseUnlessPerson } from '../agent-run.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
 import { writeConfigMigration } from '../config-migration.ts';
 import { callerOf } from '../inputs.ts';
@@ -31,7 +29,8 @@ import {
   type LoadedConfig,
 } from '../kit.ts';
 import { teamUnsignedTargets } from '../owner-gate-check.ts';
-import { proveOwnerAct, proveRefusalText, recordOwnerAct, teamProofState } from '../owner-proof-act.ts';
+import { writeAsOwner } from '../owner-config-write.ts';
+import { teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree } from '../tree.ts';
 import { enrolCommand } from './owner-enrol.ts';
@@ -194,7 +193,19 @@ export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
   const value = typed?.value;
   if (proof !== undefined) {
     // The owner's proof stands in for the lead's say: the owner, not a session, sets an owner gate.
-    return ownerSet(runtime, { kit, config, path: load.path, rows, row, key, value, text, act: configSetAct(key, text), proof, yes: args.switches.has('yes') });
+    return writeAsOwner(runtime, {
+      kit,
+      config,
+      path: load.path,
+      key,
+      value,
+      act: configSetAct(key, text),
+      proof,
+      unsigned: async () => (await teamUnsignedTargets(runtime, { paths: kit.paths, config }, async () => rows)).has(key),
+      yes: args.switches.has('yes'),
+      backupName: SET_BACKUP_NAME,
+      words: { command: 'config set', verb: 'set', line: ownerSetLine(key, text), shown: (one) => shownSetting(one, row) },
+    });
   }
   leadOnly(await rosterOf(runtime, kit, config), callerOf(args.flags, runtime.env), 'changes the team config');
   return configLockOf(runtime, kit, config).run(async (writer) => {
@@ -253,109 +264,6 @@ async function ownerStep(runtime: CliRuntime, path: string, row: SettingRow, tex
 /** The words of `config set` the owner's key signs: the key and its value as typed, or `--unset`. */
 export function configSetAct(key: string, text: string | undefined): readonly string[] {
   return ['config', 'set', key, text ?? '--unset'];
-}
-
-interface OwnerSet {
-  readonly kit: Kit;
-  readonly config: KitConfig;
-  readonly path: string;
-  /** The rows read with `row`, so the owner gate check reads the file as this set does. */
-  readonly rows: readonly SettingRow[];
-  readonly row: SettingRow;
-  readonly key: string;
-  readonly value: unknown;
-  /** The value as typed; undefined for --unset. */
-  readonly text: string | undefined;
-  readonly act: readonly string[];
-  readonly proof: ProofState;
-  readonly yes: boolean;
-}
-
-/**
- * `config set` of an owner-gated key once the owner enrolled a key (T5900 S4): without --yes a preview, in any run;
- * with --yes only in the person's own run, after their key signed the act. The gesture runs outside the config lock,
- * as the owner may take long; the file is read again under it, and a value changed meanwhile refuses the write, since
- * the owner signed against the value they were shown. A value the key already holds is signed as it stands when no
- * act the owner's key signed accounts for it (T7521), such as one set before the key was enrolled: the owner's way to
- * clear its OWNER-GATE-UNPROVEN; else it is unchanged and asks no gesture.
- */
-async function ownerSet(runtime: CliRuntime, set: OwnerSet): Promise<ExitCode> {
-  const { kit, config, row, key, value } = set;
-  if (set.yes) {
-    refuseUnlessPerson(
-      runtime,
-      `${KIT_NAME} config set ${key}`,
-      (mark) =>
-        `${key} is an owner gate, so ${KIT_NAME} config set of it is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); ` +
-        `the owner types it in their own terminal: ${ownerSetLine(key, set.text)}`,
-    );
-  }
-  const shown = await configFileJson(runtime, set.path);
-  const old = settingAt(shown, key);
-  if (isDeepStrictEqual(old, value)) {
-    return (await unproven(runtime, set)) ? signAsItStands(runtime, set, old) : unchanged(runtime, key, old, row);
-  }
-  checkedNextConfig(withSetting(shown, key, value), runtime.userHome);
-  const what = `${key} ${shownSetting(old, row)} -> ${shownSetting(value, row)}`;
-  if (!set.yes) {
-    runtime.out.stdout(`PREVIEW set ${what}; nothing written (add --yes: the owner's key signs it)`);
-    return EXIT.ok;
-  }
-  const at = runtime.clock.now();
-  const outcome = await proveOwnerAct(runtime, kit.paths, config, set.proof, { team: kit.paths.team, act: set.act, commit: null, cardDigest: null });
-  if (outcome.kind === 'refused') {
-    throw new RefusedError(`${proveRefusalText(outcome.refusal)}; ${key} is unchanged`);
-  }
-  return configLockOf(runtime, kit, config).run(async (writer) => {
-    const file = await configFileJson(runtime, set.path);
-    if (!isDeepStrictEqual(settingAt(file, key), old)) {
-      throw new RefusedError(`${key} changed while the owner's key was asked (now ${shownSetting(settingAt(file, key), row)}); nothing written, run config set again`);
-    }
-    const next = withSetting(file, key, value);
-    checkedNextConfig(next, runtime.userHome);
-    const backup = await writer.write(next, SET_BACKUP_NAME);
-    await recordOwnerAct(runtime, kit.paths, config, { at, act: set.act, outcome });
-    runtime.out.stdout(`SET ${what}, signed by the owner's key; the old config is at ${backup}`);
-    return EXIT.ok;
-  });
-}
-
-function unchanged(runtime: CliRuntime, key: string, value: unknown, row: SettingRow): ExitCode {
-  runtime.out.stdout(`UNCHANGED ${key} ${shownSetting(value, row)}`);
-  return EXIT.ok;
-}
-
-/** Whether the owner gate check finds no act the owner's key signed that left `set.key` as it is (T7521). */
-async function unproven(runtime: CliRuntime, set: OwnerSet): Promise<boolean> {
-  const unsigned = await teamUnsignedTargets(runtime, { paths: set.kit.paths, config: set.config }, async () => set.rows);
-  return unsigned.has(set.key);
-}
-
-/**
- * Signs the value `set.key` holds as it stands and keeps the act, writing nothing to the config: the act accounts for
- * the value from now on. The value is read again under the lock after the gesture, as for a change.
- */
-async function signAsItStands(runtime: CliRuntime, set: OwnerSet, old: unknown): Promise<ExitCode> {
-  const { kit, config, row, key } = set;
-  const what = `${key} ${shownSetting(old, row)} as it stands, which no act the owner's key signed set`;
-  if (!set.yes) {
-    runtime.out.stdout(`PREVIEW sign ${what}; nothing written (add --yes: the owner's key signs it)`);
-    return EXIT.ok;
-  }
-  const at = runtime.clock.now();
-  const outcome = await proveOwnerAct(runtime, kit.paths, config, set.proof, { team: kit.paths.team, act: set.act, commit: null, cardDigest: null });
-  if (outcome.kind === 'refused') {
-    throw new RefusedError(`${proveRefusalText(outcome.refusal)}; ${key} stays unsigned`);
-  }
-  return configLockOf(runtime, kit, config).run(async () => {
-    const now = settingAt(await configFileJson(runtime, set.path), key);
-    if (!isDeepStrictEqual(now, old)) {
-      throw new RefusedError(`${key} changed while the owner's key was asked (now ${shownSetting(now, row)}); nothing kept, run config set again`);
-    }
-    await recordOwnerAct(runtime, kit.paths, config, { at, act: set.act, outcome });
-    runtime.out.stdout(`SIGNED ${key} ${shownSetting(old, row)} as it stands, by the owner's key; the config is unchanged`);
-    return EXIT.ok;
-  });
 }
 
 /** The row of `key`; refused for an unknown key or a group. Whether it is read-only is the caller's to judge. */

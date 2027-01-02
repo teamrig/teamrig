@@ -13,6 +13,7 @@ const CONFIG_KEYS = 'its configKeys must name each config key in camelCase besid
 const KINDS = 'its kinds must list tracker, codehost or chat, each once';
 const REF_PREFIX = 'its refPrefix must be a lower-case word ending in a colon';
 const OLDER_OFF_SWITCHES = "its olderOffSwitches must each be a TEAMRIG_ variable in upper case, none of teamrig's own nor TEAMRIG_CONNECTOR_<ID>";
+const CREDENTIALS = 'its credentials must each name one of its configKeys, what the credential is in one line, the https page that revokes it, and any prefix as lower-case words each ending in -';
 const LEVEL_NAMES ='its levelNames must name each of goal, feature, task, subtask with a singular and a plural, each one line of at most 40 characters';
 
 describe('a connector declaration', () => {
@@ -69,6 +70,37 @@ describe('a connector declaration', () => {
     for (const configKeys of [undefined, 'site', ['site'], { Site: 'the site' }, { 'issue-type': 'the type' }, { site: '' }, { site: ' ' }, { site: 7 }, { site: 'the site\nand more' }]) {
       assert.deepEqual(connectorDeclarationProblems(connectorDeclarationData({ configKeys })), [CONFIG_KEYS], JSON.stringify(configKeys));
     }
+  });
+
+  it('lists the credentials it reads, if any, each by a config key, what it is and the page that revokes it (T7386)', () => {
+    const configKeys = { site: 'the site' };
+    const token = { configKey: 'site', what: "site's token", revokeAt: 'https://tracker.example/tokens' };
+    for (const credentials of [undefined, [], [token], [token, { ...token, prefix: 'oauth-' }], [{ ...token, prefix: 'app-sign-' }]]) {
+      assert.deepEqual(connectorDeclarationProblems(connectorDeclarationData({ configKeys, credentials })), [], JSON.stringify(credentials));
+    }
+    const broken: readonly unknown[] = [
+      token,
+      ['site'],
+      [{ ...token, configKey: 'project' }],
+      [{ ...token, configKey: 'constructor' }],
+      [{ ...token, what: ' ' }],
+      [{ ...token, what: 'a token\nand more' }],
+      [{ ...token, revokeAt: 'http://tracker.example/tokens' }],
+      [{ ...token, revokeAt: 'the settings page' }],
+      [{ ...token, prefix: 'oauth' }],
+      [{ ...token, prefix: 'OAuth-' }],
+      [{ ...token, prefix: '' }],
+      [token, { ...token, prefix: 7 }],
+    ];
+    for (const credentials of broken) {
+      assert.deepEqual(connectorDeclarationProblems(connectorDeclarationData({ configKeys, credentials })), [CREDENTIALS], JSON.stringify(credentials));
+    }
+  });
+
+  it('takes no credentials on a chat connector, whose keys are named by its id (T7386)', () => {
+    const credentials = [{ configKey: 'room', what: 'bot token', revokeAt: 'https://chat.example/bots' }];
+    const chat = connectorDeclarationData({ kinds: ['chat'], chatHosts: ['chat.example'], manifest: manifestOf('connector', UNSUPPORTED), configKeys: { room: 'the room' }, credentials });
+    assert.deepEqual(connectorDeclarationProblems(chat), ['its credentials are not for a chat connector, whose keys are named by its id']);
   });
 
   it('may name each level of work in its own words, or leave them out', () => {

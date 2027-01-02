@@ -2,13 +2,15 @@ import { isDeepStrictEqual } from 'node:util';
 import { settingValueOf } from '../config/setting-edit.ts';
 import { isOwnerSettable, type SettingRow } from '../config/settings.ts';
 import type { ServiceRoleConfig } from '../config/types.ts';
+import type { JsonRecord } from '../core/guards.ts';
 import type { OwnerActChange } from './claims.ts';
 
 /**
  * The check of the team's config against the owner acts the owner's key signed (T7521): each owner-settable key and
  * each service role holder and command must be what the newest signed act left, so a hand edit of config.json, or a
- * value set before the key was enrolled, shows until the owner signs it. Pure: the caller verifies each act's proof
- * first and passes only the acts that hold.
+ * value set before the key was enrolled, shows until the owner signs it. A connector section is found only once a
+ * signed act removed it (T7386): no act signs a section in, so one no act removed is not told. Pure: the caller
+ * verifies each act's proof first and passes only the acts that hold.
  */
 
 /** One part of the config no signed act accounts for: the dotted target and what is wrong with it, in words. */
@@ -17,12 +19,14 @@ export interface GateFinding {
   readonly text: string;
 }
 
-/** What the check reads: the verified acts, oldest first by when each was signed, the team's setting rows, and its service roles. */
+/** What the check reads: the verified acts, oldest first by when each was signed, the team's setting rows, its service roles and its connector sections. */
 export interface GateCheckInput {
   readonly changes: readonly OwnerActChange[];
   /** The schema's rows read against the team's file; undefined when the schema could not be read, so no key is checked. */
   readonly rows: readonly SettingRow[] | undefined;
   readonly roles: Readonly<Record<string, ServiceRoleConfig>>;
+  /** Each connector's section of the config under its id. */
+  readonly connectors: Readonly<Record<string, JsonRecord>>;
 }
 
 interface SignedRole {
@@ -30,10 +34,11 @@ interface SignedRole {
   readonly commands: Set<string>;
 }
 
-/** What the signed acts left, newest last: each key's text (undefined for unset) and each role's holders and commands. */
+/** What the signed acts left, newest last: each key's text (undefined for unset), each role's holders and commands, and the connectors removed. */
 interface Signed {
   readonly settings: Map<string, string | undefined>;
   readonly roles: Map<string, SignedRole>;
+  readonly removedConnectors: Set<string>;
 }
 
 /** The holder word a grant to every session of the team signs, and that `serviceRoles` holds as its holders. */
@@ -50,6 +55,7 @@ const ENROLMENT_KEY = 'owner.proof.adapter';
 function signedOf(changes: readonly OwnerActChange[]): Signed {
   const settings = new Map<string, string | undefined>();
   const roles = new Map<string, SignedRole>();
+  const removedConnectors = new Set<string>();
   for (const change of changes) {
     switch (change.kind) {
       case 'settings':
@@ -73,9 +79,12 @@ function signedOf(changes: readonly OwnerActChange[]): Signed {
         if (role.holders.size === 0) roles.delete(change.role);
         break;
       }
+      case 'connector-remove':
+        removedConnectors.add(change.id);
+        break;
     }
   }
-  return { settings, roles };
+  return { settings, roles, removedConnectors };
 }
 
 function shown(value: unknown): string {
@@ -125,6 +134,18 @@ function roleFindings(roles: Readonly<Record<string, ServiceRoleConfig>>, signed
   return findings;
 }
 
+/** A section put back by hand after the owner's key signed its removal. */
+function connectorFindings(connectors: Readonly<Record<string, JsonRecord>>, removed: ReadonlySet<string>): GateFinding[] {
+  return Object.keys(connectors)
+    .filter((id) => removed.has(id))
+    .map((id) => ({ target: connectorTarget(id), text: `${connectorTarget(id)} is in the config, but the owner's key last signed its removal` }));
+}
+
+/** The target for a connector's whole section. */
+export function connectorTarget(id: string): string {
+  return `connectors.${id}`;
+}
+
 /** The target for a whole service role, which a revoke changes and a signed act missing from the log may have changed. */
 export function roleTarget(name: string): string {
   return `serviceRoles.${name}`;
@@ -152,9 +173,17 @@ export function bySignedTime(dated: readonly DatedChange[]): readonly OwnerActCh
   return dated.toSorted((a, b) => (a.issuedAt === b.issuedAt ? 0 : a.issuedAt < b.issuedAt ? -1 : 1)).map((entry) => entry.change);
 }
 
-/** The parts of the config a change is about: each key it sets, or its whole service role. */
+/** The parts of the config a change is about: each key it sets, its whole service role, or its connector's section. */
 export function targetsOf(change: OwnerActChange): readonly string[] {
-  return change.kind === 'settings' ? change.sets.map((set) => set.path) : [roleTarget(change.role)];
+  switch (change.kind) {
+    case 'settings':
+      return change.sets.map((set) => set.path);
+    case 'grant':
+    case 'revoke':
+      return [roleTarget(change.role)];
+    case 'connector-remove':
+      return [connectorTarget(change.id)];
+  }
 }
 
 function sameSetting(path: string, a: Signed, b: Signed): boolean {
@@ -176,11 +205,19 @@ export function rolledBackTargets(verified: readonly DatedChange[], missing: rea
   for (const name of new Set([...held.roles.keys(), ...whole.roles.keys()])) {
     if (!isDeepStrictEqual(held.roles.get(name), whole.roles.get(name))) targets.add(roleTarget(name));
   }
+  // More acts only add removals, so what `held` lacks is the whole difference.
+  for (const id of whole.removedConnectors) {
+    if (!held.removedConnectors.has(id)) targets.add(connectorTarget(id));
+  }
   return targets;
 }
 
-/** Every owner-settable key and service role grant the signed acts do not account for, keys first, in schema order. */
+/** Every owner-settable key, service role grant and connector section the signed acts do not account for: keys first, in schema order. */
 export function ownerGateFindings(input: GateCheckInput): readonly GateFinding[] {
   const signed = signedOf(input.changes);
-  return [...(input.rows === undefined ? [] : settingFindings(input.rows, signed.settings)), ...roleFindings(input.roles, signed.roles)];
+  return [
+    ...(input.rows === undefined ? [] : settingFindings(input.rows, signed.settings)),
+    ...roleFindings(input.roles, signed.roles),
+    ...connectorFindings(input.connectors, signed.removedConnectors),
+  ];
 }

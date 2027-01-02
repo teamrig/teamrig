@@ -1094,6 +1094,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   config validate [--team <id>] | config migrate [--yes]   validate takes --team as config get does;
       migrate shows an older config rewritten in this format and the first teamrig that reads it, as a
       tab on an older one refuses every write after; --yes writes it
+  connector remove <id> [--yes]   takes a connector's section out of the team config, once the owner
+      enrolled a key: shows the change, and --yes asks that key's proof, for the owner in their own
+      terminal (REFUSED where an agent runs it); REFUSED while chat.notices still names the connector
   steps | steps run <id> [--yes]   the one-time steps teamrig needs you to take, such as updating the
       team settings' layout: what each changes and what to type; run without --yes shows the change and
       where its backup goes, --yes takes it after the backup, removing the step's earlier backups; --yes
@@ -1392,8 +1395,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   key check [<owner|owner/name>]   asks GitHub, at its API host over https only, whose each saved key is,
       its kind, rights and expiry, never printing the key; warns on a classic or never-expiring key and
       one expiring within 7 days; fails on a key GitHub refuses
-  key remove <owner|owner/name>   (from a person's own terminal only) removes the saved key; revoke it
-      at GitHub too, as it says
+  key remove <owner|owner/name> | key remove --credential <name>   (from a person's own terminal only)
+      removes the saved key, or the saved credential of a connector by the name connector remove gives;
+      revoke it where it was made too, as it says
   hook guards <guard> ... | hook after <hook> ... | hook push-guard | hook package-guard | hook secret-guard | hook db-write-guard | hook exec-guard | hook pass-record-guard | hook install-guard | hook service-role-guard | hook cold-send | hook failed-send | hook missing-cli | hook route-reminder | hook loop-nudge | hook secret-redact | hook helper-gate | hook inbox-reminder | hook session-start | hook stop | hook subagent-start | hook subagent-stop | hook refresh-wake | hook restore-track | hook effort-writeback | hook tab-status | hook pre-compact | hook tool-end | hook readonly-allow | hook picker-guard | hook prompt-refuse | hook route-allow
       (run by the host with --host <id>, hook JSON on stdin; a host whose JSON does not name its event passes
       --host-event <Event>, such as Antigravity's hooks file)

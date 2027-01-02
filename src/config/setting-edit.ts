@@ -98,14 +98,14 @@ function boundsText(min: number | undefined, max: number | undefined): string {
   return min !== undefined ? `${min} or more` : `${max ?? ''} or less`;
 }
 
-/** The value at a dotted path of the file, if it holds one. */
+/** The value at a dotted path of the file, if it holds one: a word every object inherits, such as `constructor`, is no key of it. */
 export function settingAt(file: JsonRecord, path: string): unknown {
   let node: unknown = file;
   for (const key of path.split('.')) {
     if (!isRecord(node)) {
       return undefined;
     }
-    node = node[key];
+    node = Object.hasOwn(node, key) ? node[key] : undefined;
   }
   return node;
 }

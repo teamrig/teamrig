@@ -6,7 +6,8 @@ import { KIT_NAME } from './home.ts';
  * handler it lists), the team config's own format, which teamrig version or release channel every host's hooks run
  * (`channel`, T5234), or what runs at login (T3083; core rule 6 makes permissions an owner gate), or that moves a
  * team's data out or in or out of its tree (`team export`, `team import`, `team detach`, T5950), or freezes or thaws
- * the copy a move left (`team moved`, `team unmove`, T6037).
+ * the copy a move left (`team moved`, `team unmove`, T6037), or drops a connector the team reaches outside by
+ * (`connector remove`, T7386).
  * Each previews without `--yes` and writes with it. Their write is refused where an agent's host runs it (a mark of
  * the host's is set: an agent's tool call, a script it runs, a hook) and on a host that tells no such run from the
  * person's, and the exec guard refuses a tool call that runs one; a
@@ -19,6 +20,8 @@ export const SETTINGS_WRITERS: ReadonlyMap<string, ReadonlySet<string>> = new Ma
   // code behind every host's guards (security T5232 N3).
   ['channel', new Set(['stable', 'preview'])],
   ['config', new Set(['migrate'])],
+  // Drops what the team may reach outside, signed by the owner's key (T7386).
+  ['connector', new Set(['remove'])],
   // Moves the code behind every host's guards, a rollback to older guards or a release fetched by tag included (T5278
   // design D, C1, C3), or takes it out with a host's hook lines; auto-update lets a session start move it (T6180).
   ['kit', new Set(['use', 'install', 'update', 'uninstall', 'auto-update'])],
@@ -50,6 +53,7 @@ const TEAM_MOVE_EFFECT = "copies whole teams' registers, notes and memory out to
  */
 const WRITE_EFFECTS: ReadonlyMap<string, string> = new Map([
   ['channel', "moves the host's teamrig plugin to another release channel and reinstalls it, the code behind every guard, a change only the owner makes"],
+  ['connector remove', "drops a connector's section of the team config, what the team may reach outside, a change only the owner makes"],
   ['team detach', "writes a team's config, roles and rules as a root team of its own, a change of who approves its work only the owner makes"],
   ['team moved', "freezes a team's copy on this machine so its writes are refused, a choice of which machine's copy works only the owner makes"],
   ['team unmove', "thaws a team's frozen copy so it takes writes beside the copy it moved to, a choice of which machine's copy works only the owner makes"],

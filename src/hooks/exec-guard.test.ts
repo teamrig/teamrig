@@ -535,6 +535,8 @@ describe('execGuardReply', () => {
       [bash(`node ${INSTALL}/dist/cli/main.js install --yes`), 'install'],
       [bash('teamrig channel preview --yes'), 'channel preview'],
       [powershell('teamrig channel stable --yes'), 'channel stable'],
+      [bash('teamrig connector remove jira --yes'), 'connector remove'],
+      [powershell('teamrig connector remove jira --yes'), 'connector remove'],
     ] as const) {
       const found = await verdict(payload, quiet);
       assert.equal(found?.decision, 'deny', JSON.stringify(payload));
@@ -549,6 +551,7 @@ describe('execGuardReply', () => {
     for (const [payload, command] of [
       [bash('teamrig key add acme'), 'key add'],
       [bash('teamrig key remove acme/web'), 'key remove'],
+      [bash('teamrig key remove --credential teamrig-jira-acme'), 'key remove'],
       [powershell('teamrig key add acme'), 'key add'],
       [bash(`node ${INSTALL}/dist/cli/main.js key add acme`), 'key add'],
       [bash("bash -c 'teamrig key remove acme'"), 'key remove'],

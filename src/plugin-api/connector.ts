@@ -39,6 +39,27 @@ export interface ConnectorDeclaration extends AdapterDeclaration<'connector'> {
    * takes that one (T7104). Left out, none.
    */
   readonly olderOffSwitches?: readonly string[];
+  /**
+   * The credentials the connector reads from the operating system's store, so teamrig can name what stays saved when
+   * the connector is removed, and delete it for a person who asks. Left out, none; never on a chat connector, whose
+   * keys are named by its id alone (chatCredentialPrefix).
+   */
+  readonly credentials?: readonly ConnectorCredential[];
+}
+
+/**
+ * One credential a connector reads, saved as `teamrig-<connector id>-<prefix><value of configKey>`, the value trimmed
+ * and in lower case. Data only: teamrig builds the name and checks it, so no connector points a delete at another's key.
+ */
+export interface ConnectorCredential {
+  /** The key of the connector's section whose value ends the name, one of its `configKeys`. */
+  readonly configKey: string;
+  /** What stands before that value, lower-case words each ending in `-` (`oauth-`), where one value has two credentials. */
+  readonly prefix?: string;
+  /** What it is, in the words a person knows it by: one line that reads after "the". */
+  readonly what: string;
+  /** The https page a person ends it on, which deleting the saved copy does not do. */
+  readonly revokeAt: string;
 }
 
 /**
@@ -233,6 +254,44 @@ function isOlderOffSwitches(value: unknown): boolean {
   );
 }
 
+const CREDENTIAL_PREFIX = /^([a-z][a-z0-9]*-)+$/;
+
+/** What is wrong with a declaration's `credentials`, given its kinds and config keys. */
+function credentialProblems(declaration: JsonRecord): readonly string[] {
+  const credentials = declaration['credentials'];
+  if (credentials === undefined) {
+    return [];
+  }
+  if (kindsOf(declaration)?.includes('chat') === true) {
+    return ["its credentials are not for a chat connector, whose keys are named by its id"];
+  }
+  const keys = declaration['configKeys'];
+  return Array.isArray(credentials) && credentials.every((credential) => isCredential(credential, isRecord(keys) ? keys : {}))
+    ? []
+    : ['its credentials must each name one of its configKeys, what the credential is in one line, the https page that revokes it, and any prefix as lower-case words each ending in -'];
+}
+
+function isCredential(value: unknown, configKeys: JsonRecord): boolean {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const configKey = stringField(value, 'configKey');
+  const what = stringField(value, 'what');
+  const revokeAt = stringField(value, 'revokeAt');
+  const prefix = value['prefix'];
+  return (
+    configKey !== undefined &&
+    Object.hasOwn(configKeys, configKey) &&
+    what !== undefined &&
+    what.trim() !== '' &&
+    !what.includes('\n') &&
+    revokeAt !== undefined &&
+    URL.canParse(revokeAt) &&
+    new URL(revokeAt).protocol === 'https:' &&
+    (prefix === undefined || (typeof prefix === 'string' && CREDENTIAL_PREFIX.test(prefix)))
+  );
+}
+
 const REF_PREFIX = /^[a-z][a-z0-9-]*:$/;
 const CONFIG_KEY = /^[a-z][a-zA-Z0-9]*$/;
 
@@ -276,6 +335,7 @@ export function connectorDeclarationProblems(value: unknown): readonly string[] 
       ? []
       : [`its levelNames must name each of ${NAMED_LEVELS.join(', ')} with a singular and a plural, each one line of at most ${MAX_LEVEL_LABEL} characters`]),
     ...(isOlderOffSwitches(value['olderOffSwitches']) ? [] : [`its olderOffSwitches must each be a TEAMRIG_ variable in upper case, none of teamrig's own nor ${CONNECTOR_OFF_PREFIX}<ID>`]),
+    ...credentialProblems(value),
   ];
 }
 
