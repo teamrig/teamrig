@@ -44,8 +44,8 @@ export const ALONE: UsageBar = {
 export const WITH_TEAMRIG: UsageBar = {
   name: 'With teamrig',
   shares: [
-    { title: 'Work', share: 88, work: true },
-    { title: 'Handoffs', share: 12, work: false },
+    { title: 'Work', share: 87, work: true },
+    { title: 'Handoffs', share: 13, work: false },
   ],
 };
 

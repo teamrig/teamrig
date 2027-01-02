@@ -304,7 +304,7 @@ export function renderGrowth(): string {
       '.chapter{font-size:24px;font-weight:700}.sub{font-size:15px;fill:var(--muted)}',
       '.node.you{fill:var(--bg);stroke:var(--fg)}.node.lead{fill:var(--tint);stroke:var(--purple)}.node.member{fill:var(--tile);stroke:var(--line)}',
       '.node.gone{fill:var(--bg);stroke:var(--muted);stroke-dasharray:6 6}',
-      '.label{font-weight:600}.label.lead{fill:var(--purple)}.label.gone{fill:var(--muted)}',
+      '.label{font-weight:600}.label.gone{fill:var(--muted)}',
       '.edge{fill:none;stroke:var(--muted);stroke-opacity:.5}.edge.gone{stroke-dasharray:6 6}',
       '.tag{font-size:15px;font-weight:600;fill:var(--green)}',
       t.css(),

@@ -90,6 +90,14 @@ describe('renderGrowth', () => {
   });
 });
 
+describe('the lead pills', () => {
+  it('writes a lead\'s name in the text colour, as the brand purple is too faint for small text on the tint', () => {
+    assert.ok(labels('lead').length > 1);
+    assert.equal(valueOf(rules.get('.label.lead') ?? '', 'fill'), undefined);
+    assert.equal(valueOf(rules.get('.node.lead') ?? '', 'stroke'), 'var(--purple)');
+  });
+});
+
 describe('layoutErrors', () => {
   it('finds nothing wrong with the story as drawn', () => {
     assert.deepEqual(layoutErrors(PEOPLE, ZOOMS), []);
