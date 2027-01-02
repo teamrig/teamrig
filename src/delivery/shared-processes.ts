@@ -157,6 +157,7 @@ export function sharedHostMemory(memory: HostMemory, sharing: ProcessSharing, ev
     processes: () => memory.processes(),
     commit: () => memory.commit(),
     holders: () => memory.holders(),
+    processesWithHolders: () => memory.processesWithHolders(),
     watch: (root, intervalMs) =>
       watchMemory({ freeMb: () => memory.freeMb(), totalMb: () => memory.totalMb(), processes: sourceFor(intervalMs), commit: () => memory.commit() }, root, intervalMs, every),
   };

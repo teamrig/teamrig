@@ -8,10 +8,13 @@ import {
   linuxCommitOf,
   freeMbOf,
   namedListCommand,
+  namedRowsCommand,
   nodeHostMemory,
   nodeMemoryProbe,
   parseHolders,
   parseMeminfoCommit,
+  parseNamedProcessRows,
+  parseNamedPsRows,
   parseProcessRows,
   parsePsRows,
   psTimeMs,
@@ -21,6 +24,7 @@ import {
   treeCpuDeltaMs,
   treeMb,
   watchMemory,
+  withHolders,
   type CommitCharge,
   type Every,
   type MemoryProbe,
@@ -547,5 +551,98 @@ describe('nodeHostMemory holders (T2209)', () => {
     const node = holders.find((holder) => holder.name === 'node');
     assert.ok(node !== undefined && node.mb > 0 && node.processes >= 1, `node holds ${node?.mb} MB`);
     assert.deepEqual(holders.map((holder) => holder.mb), holders.map((holder) => holder.mb).sort((a, b) => b - a), 'most memory first');
+  });
+});
+
+describe('parseNamedProcessRows (T8494)', () => {
+  it('reads a Windows row and its program, whose name may hold commas and blanks', () => {
+    assert.deepEqual(parseNamedProcessRows('10,1,2048,500,4096,1250,node.exe\r\n11,10,1024,600,2048,40,My App, v2.EXE\r\n'), [
+      { pid: 10, parent: 1, bytes: 2048, startedMs: 500, committed: 4096, cpuMs: 1250, program: 'node' },
+      { pid: 11, parent: 10, bytes: 1024, startedMs: 600, committed: 2048, cpuMs: 40, program: 'My App, v2' },
+    ]);
+  });
+
+  it('gives a line with no name its row alone, and leaves out a damaged or short line', () => {
+    assert.deepEqual(parseNamedProcessRows('12,1,1024,0,0,0\n13,1,1024,0,0,0,\n9,x,1,0,0,0,bad.exe\n14,1,1024,node.exe\n\n'), [
+      { pid: 12, parent: 1, bytes: 1024, startedMs: 0, committed: 0, cpuMs: 0 },
+      { pid: 13, parent: 1, bytes: 1024, startedMs: 0, committed: 0, cpuMs: 0 },
+    ]);
+  });
+});
+
+describe('parseNamedPsRows (T8494)', () => {
+  it("reads a Linux row in KB and its program, the command line's first word", () => {
+    assert.deepEqual(parseNamedPsRows('    1     0  1024 00:01:02 /usr/bin/node /srv/app/main.js --port 1\n    2     0     0 00:00:00 [kworker/0:1]\n', 'commandLine'), [
+      { pid: 1, parent: 0, bytes: 1024, cpuMs: 62_000, program: 'node' },
+      { pid: 2, parent: 0, bytes: 0, cpuMs: 0, program: '[kworker/0:1]' },
+    ]);
+  });
+
+  it('reads a macOS row and its program, whose path may hold blanks', () => {
+    assert.deepEqual(parseNamedPsRows('  77    1 2048   0:00.50 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n', 'program'), [
+      { pid: 77, parent: 1, bytes: 2048, cpuMs: 500, program: 'Google Chrome' },
+    ]);
+  });
+
+  it('gives a line with no name its row alone, and leaves out a header or damaged line', () => {
+    assert.deepEqual(parseNamedPsRows('  PID  PPID   RSS     TIME COMM\n 9 1 1 00:00:01\n 9 x 1 00:00:01 node\n 9 1 node\n', 'program'), [{ pid: 9, parent: 1, bytes: 1, cpuMs: 1000 }]);
+  });
+});
+
+describe('namedRowsCommand (T8494)', () => {
+  it('asks `ps` for whole lines with the name last on Linux and macOS, and gives the memory in bytes', () => {
+    const linux = namedRowsCommand('linux');
+    const mac = namedRowsCommand('darwin');
+    assert.deepEqual(linux.args, ['-A', '-ww', '-o', 'pid=,ppid=,rss=,time=,args=']);
+    assert.deepEqual(mac.args, ['-A', '-ww', '-o', 'pid=,ppid=,rss=,time=,comm=']);
+    assert.deepEqual(linux.rows('5 1 2 00:00:01 node main.js\n'), [{ pid: 5, parent: 1, bytes: 2048, cpuMs: 1000, program: 'node' }]);
+    assert.deepEqual(mac.rows('5 1 2 0:01.00 /opt/my tools/node\n'), [{ pid: 5, parent: 1, bytes: 2048, cpuMs: 1000, program: 'node' }]);
+  });
+
+  it('asks PowerShell for the name as the last column on Windows', () => {
+    const windows = namedRowsCommand('win32');
+    assert.equal(windows.file, 'powershell.exe');
+    assert.match(windows.args.at(-1) ?? '', /,\$_\.Name \}$/);
+  });
+});
+
+describe('withHolders (T8494)', () => {
+  it('gives the rows without their program and what each program holds, a row that names none counted in no holder', () => {
+    const listed = [
+      { pid: 10, parent: 1, bytes: 100 * MB, cpuMs: 5, program: 'node' },
+      { pid: 11, parent: 1, bytes: 300 * MB, program: 'claude' },
+      { pid: 12, parent: 1, bytes: 50 * MB, program: 'node' },
+      { pid: 13, parent: 1, bytes: 900 * MB },
+    ];
+    assert.deepEqual(withHolders(listed), {
+      rows: [
+        { pid: 10, parent: 1, bytes: 100 * MB, cpuMs: 5 },
+        { pid: 11, parent: 1, bytes: 300 * MB },
+        { pid: 12, parent: 1, bytes: 50 * MB },
+        { pid: 13, parent: 1, bytes: 900 * MB },
+      ],
+      holders: [
+        { name: 'claude', mb: 300, processes: 1 },
+        { name: 'node', mb: 150, processes: 2 },
+      ],
+    });
+  });
+});
+
+describe('nodeHostMemory processesWithHolders (T8494)', () => {
+  it('lists this process and node among the holders from one list, and leaves out the lister it started', async () => {
+    const both = await nodeHostMemory(process.platform).processesWithHolders();
+    assert.ok(both !== undefined, 'the host lists its processes');
+    const { rows, holders } = both;
+    assert.ok(treeMb(process.pid, rows) > 0, 'this process is listed with its memory');
+    assert.ok((rows.find((row) => row.pid === process.pid)?.cpuMs ?? -1) >= 0, 'this process is listed with its CPU time');
+    assert.deepEqual(
+      treeOf(process.pid, rows).filter((row) => row.pid !== process.pid),
+      [],
+      'this process has no child left in its list: the lister is left out',
+    );
+    const node = holders.find((holder) => holder.name === 'node');
+    assert.ok(node !== undefined && node.mb > 0, `node holds ${node?.mb} MB`);
+    assert.ok(holders.reduce((total, holder) => total + holder.processes, 0) <= rows.length, 'the holders count no process the rows leave out');
   });
 });

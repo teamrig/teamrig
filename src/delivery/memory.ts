@@ -79,6 +79,17 @@ export interface MemoryHolder {
   readonly processes: number;
 }
 
+/** One process with the program it runs, where its list names one. */
+export interface NamedProcessRow extends ProcessRow {
+  readonly program?: string;
+}
+
+/** One process list read both ways: each process, and the programs by the memory they hold, most first. */
+export interface ProcessesWithHolders {
+  readonly rows: readonly ProcessRow[];
+  readonly holders: readonly MemoryHolder[];
+}
+
 /** How many of the programs holding the most memory a refusal names. */
 export const TOP_HOLDERS = 3;
 
@@ -97,6 +108,11 @@ export interface HostMemory extends MemoryProbe {
    * apart from the process list a watch samples, since only a refusal after a wait on memory asks it.
    */
   holders(): Promise<readonly MemoryHolder[] | undefined>;
+  /**
+   * The host's processes and its programs by memory held, from one list: for a reader that needs both, as each list of
+   * every process costs the host seconds of CPU (T8494). The lister is left out of both; undefined when the list fails.
+   */
+  processesWithHolders(): Promise<ProcessesWithHolders | undefined>;
 }
 
 /** Calls `tick` every `ms` until the returned function is called. */
@@ -247,7 +263,7 @@ export function parsePsRows(text: string): ProcessRow[] {
 }
 
 /** A listed row with its memory in bytes, from the lister's unit (KB for `ps`). */
-function inBytes(row: ProcessRow, bytesPerUnit: number): ProcessRow {
+function inBytes<Row extends ProcessRow>(row: Row, bytesPerUnit: number): Row {
   const bytes = row.bytes * bytesPerUnit;
   return row.committed === undefined ? { ...row, bytes } : { ...row, bytes, committed: row.committed * bytesPerUnit };
 }
@@ -346,7 +362,7 @@ export function parseMeminfoCommit(text: string): CommitCharge | undefined {
 }
 
 /** How a host lists its processes: the command, and its output as rows in bytes. */
-interface ListCommand<Row extends ProcessRow = ProcessRow> {
+export interface ListCommand<Row extends ProcessRow = ProcessRow> {
   readonly file: string;
   readonly args: readonly string[];
   rows(stdout: string): Row[];
@@ -446,6 +462,56 @@ export function parseHolders(text: string, bytesPerUnit: number, listed: ListedN
     return shown === undefined || !Number.isSafeInteger(amount) ? [] : [{ program: programOf(shown, listed), bytes: amount * bytesPerUnit }];
   });
   return summedHolders(held);
+}
+
+/** `row` with the program `shown` names, alone when it names none; nothing when its numbers were damaged. */
+function namedRow(row: ProcessRow | undefined, shown: string | undefined, listed: ListedName): NamedProcessRow[] {
+  const name = shown?.trim() ?? '';
+  if (row === undefined) {
+    return [];
+  }
+  return [name === '' ? row : { ...row, program: programOf(name, listed) }];
+}
+
+/** A Windows line of a named list: the six numbers of a row, then the name, which may hold commas itself. */
+const WINDOWS_NAMED_LINE = /^((?:[^,]*,){5}[^,]*)(?:,(.*))?$/;
+
+/** Rows of `<the six numbers of parseProcessRows>,<name>` lines; a line with no name gives its row alone, a damaged one nothing. */
+export function parseNamedProcessRows(text: string): NamedProcessRow[] {
+  return text.split(/\r?\n/).flatMap((line) => {
+    const [, numbers = '', name] = WINDOWS_NAMED_LINE.exec(line) ?? [];
+    return namedRow(parseProcessRows(numbers)[0], name, 'program');
+  });
+}
+
+/** A `ps` line of a named list: the four cells of a row, then the name or command line, which may hold blanks. */
+const PS_NAMED_LINE = /^\s*(\S+\s+\S+\s+\S+\s+\S+)(?:\s+(.*))?$/;
+
+/** Rows of `ps -o pid=,ppid=,rss=,time=,<name>` lines, in KB as `parsePsRows` gives them; a line with no name gives its row alone, a damaged one nothing. */
+export function parseNamedPsRows(text: string, listed: ListedName): NamedProcessRow[] {
+  return text.split(/\r?\n/).flatMap((line) => {
+    const [, cells = '', name] = PS_NAMED_LINE.exec(line) ?? [];
+    return namedRow(parsePsRows(cells)[0], name, listed);
+  });
+}
+
+/** `listCommand` with each process's program as the last column, which alone may hold commas and blanks. */
+export function namedRowsCommand(platform: NodeJS.Platform): ListCommand<NamedProcessRow> {
+  if (platform === 'win32') {
+    return { file: 'powershell.exe', args: powershellArgs(windowsListScript([...WINDOWS_ROW_CELLS, '$_.Name'])), rows: parseNamedProcessRows };
+  }
+  const { column, listed } = psNameColumn(platform);
+  return {
+    file: 'ps',
+    args: ['-A', '-ww', '-o', `pid=,ppid=,rss=,time=,${column}`],
+    rows: (stdout) => parseNamedPsRows(stdout, listed).map((row) => inBytes(row, 1024)),
+  };
+}
+
+/** `listed` read both ways; a process its list names no program for is a row and no holder. */
+export function withHolders(listed: readonly NamedProcessRow[]): ProcessesWithHolders {
+  const held = listed.flatMap(({ program, bytes }): HeldMemory[] => (program === undefined ? [] : [{ program, bytes }]));
+  return { rows: listed.map(({ program: _program, ...row }) => row), holders: summedHolders(held) };
 }
 
 /** `mb` as a person reads it: GB with one decimal from 1 GB, else MB. */
@@ -596,5 +662,13 @@ export function nodeMemoryProbe(platform: NodeJS.Platform, run: RunSync = nodeRu
 /** The real host memory: the node probe, its watches timed by `nodeEvery`, and the host's named process list. */
 export function nodeHostMemory(platform: NodeJS.Platform): HostMemory {
   const probe = nodeMemoryProbe(platform);
-  return { ...probe, watch: (root, intervalMs) => watchMemory(probe, root, intervalMs, nodeEvery), holders: () => holdersOf(platform) };
+  return {
+    ...probe,
+    watch: (root, intervalMs) => watchMemory(probe, root, intervalMs, nodeEvery),
+    holders: () => holdersOf(platform),
+    processesWithHolders: async () => {
+      const listed = await listedBy(namedRowsCommand(platform));
+      return listed === undefined ? undefined : withHolders(listed);
+    },
+  };
 }
