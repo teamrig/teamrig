@@ -2,6 +2,7 @@ import type { Files } from '../core/files.ts';
 import { isNonNegativeInteger, isRecord, type JsonRecord } from '../core/guards.ts';
 import { parseObject, recordVersion, toJsonlLine } from '../core/jsonl.ts';
 import type { Clock, Mutex } from '../core/lock.ts';
+import { parseOwnerProofRecord, type OwnerProofRecord } from '../owner-proof/record.ts';
 import { canonicalJson, sha256Hex } from './digest.ts';
 import { readStoredRequest, requestSha256, type ExecRequest } from './request.ts';
 import { PIN_ID, pinSha256, readStoredPin, type RuntimePin } from './runtime-pin.ts';
@@ -60,6 +61,11 @@ export interface Review {
   /** How the approval is signed (`unsigned` in phase 1) and the signature over what it binds. */
   readonly scheme: string;
   readonly signature: string;
+  /**
+   * The owner key's proof that the owner gave this approval (T7388), kept when the team's owner proof is on; absent
+   * on every other review and on lines written before it, which read as they always did.
+   */
+  readonly ownerProof?: OwnerProofRecord;
 }
 
 /** The decisions a runtime pin takes: it is approved or refused, never escalated. */
@@ -77,6 +83,8 @@ export interface PinReview {
   readonly pinSha256: string;
   readonly scheme: string;
   readonly signature: string;
+  /** The owner key's proof of the owner's approval, as on a request's review (T7388). */
+  readonly ownerProof?: OwnerProofRecord;
 }
 
 export type AuditEvent =
@@ -217,6 +225,18 @@ function grantOf(decision: ReviewDecision, expiresAt: unknown, nonce: unknown): 
   return isInstant(expiresAt) && isText(nonce) ? { expiresAt, nonce } : undefined;
 }
 
+/**
+ * A review's owner proof as a spread: empty when the line holds none, undefined when it holds one out of form, which
+ * breaks the line like any other field that does not fit.
+ */
+function ownerProofOf(value: JsonRecord): { readonly ownerProof?: OwnerProofRecord } | undefined {
+  if (!('ownerProof' in value)) {
+    return {};
+  }
+  const ownerProof = parseOwnerProofRecord(value['ownerProof']);
+  return typeof ownerProof === 'string' ? undefined : { ownerProof };
+}
+
 function parseReview(value: unknown): Review | undefined {
   if (!isRecord(value)) {
     return undefined;
@@ -225,9 +245,11 @@ function parseReview(value: unknown): Review | undefined {
   const decision = REVIEW_DECISIONS.find((candidate) => candidate === value['decision']);
   const reviewed = value['requestSha256'];
   const grant = decision === undefined ? undefined : grantOf(decision, value['expiresAt'], value['nonce']);
+  const proof = ownerProofOf(value);
   if (
     decision === undefined ||
     grant === undefined ||
+    proof === undefined ||
     !isRequestId(id) ||
     !isText(reviewer) ||
     typeof ownerGated !== 'boolean' ||
@@ -239,7 +261,7 @@ function parseReview(value: unknown): Review | undefined {
   ) {
     return undefined;
   }
-  return { id, decision, reviewer, ownerGated, note, requestSha256: reviewed, dryRunSha256, ...grant, scheme, signature };
+  return { id, decision, reviewer, ownerGated, note, requestSha256: reviewed, dryRunSha256, ...grant, scheme, signature, ...proof };
 }
 
 function parsePinReview(value: unknown): PinReview | undefined {
@@ -249,10 +271,11 @@ function parsePinReview(value: unknown): PinReview | undefined {
   const { id, reviewer, note, scheme, signature } = value;
   const decision = PIN_DECISIONS.find((candidate) => candidate === value['decision']);
   const reviewed = value['pinSha256'];
-  if (decision === undefined || typeof id !== 'string' || !PIN_ID.test(id) || !isText(reviewer) || typeof note !== 'string' || !isSha256(reviewed) || !isText(scheme) || typeof signature !== 'string') {
+  const proof = ownerProofOf(value);
+  if (decision === undefined || proof === undefined || typeof id !== 'string' || !PIN_ID.test(id) || !isText(reviewer) || typeof note !== 'string' || !isSha256(reviewed) || !isText(scheme) || typeof signature !== 'string') {
     return undefined;
   }
-  return { id, decision, reviewer, note, pinSha256: reviewed, scheme, signature };
+  return { id, decision, reviewer, note, pinSha256: reviewed, scheme, signature, ...proof };
 }
 
 /** A runtime pin's event, which only a v2 line holds; undefined for any other. */

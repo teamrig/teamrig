@@ -4,6 +4,7 @@ import { execRequest } from '../testing/exec-request.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
+import { OWNER_PROOF_RECORD } from '../testing/owner-proof-record.ts';
 import { MS_PER_HOUR, MS_PER_MINUTE } from '../core/time.ts';
 import { AuditLog, type AuditAppend, type AuditEvent, type AuditState, type Review, type RunOutcome } from './audit.ts';
 import { sha256Hex } from './digest.ts';
@@ -18,6 +19,7 @@ import {
   pinReviewPayload,
   pinSignatureValid,
   RANDOM_NONCES,
+  reviewPayload,
   signatureValid,
   UnsignedReviews,
   type NonceSource,
@@ -295,6 +297,46 @@ describe('decidePinReview (#870)', () => {
     assert.equal(signed.signature, signer.sign(pinReviewPayload(signed)));
     assert.equal(pinSignatureValid(signed, signer), true);
     assert.equal(pinSignatureValid({ ...signed, pinSha256: 'f'.repeat(64) }, signer), false);
+  });
+
+  it("keeps the owner's proof on the owner's approval only, under the signature (T7388)", async () => {
+    const signer = new KeyedSigner();
+    const { review } = await pinWorld(PIN, { ...KIT, signer });
+    assert.match(refusal(await review({ ownerProof: OWNER_PROOF_RECORD })), /only the owner's approval carries an owner proof, not security's approved review of P1/u);
+    assert.match(refusal(await review({ reviewer: 'owner', decision: 'refused', note: 'no', ownerProof: OWNER_PROOF_RECORD })), /not owner's refused review of P1/u);
+    const result = await review({ reviewer: 'owner', ownerProof: OWNER_PROOF_RECORD });
+    assert.ok(result.ok);
+    const signed = result.state.pins.get('P1')?.review;
+    assert.ok(signed !== undefined);
+    assert.deepEqual(signed.ownerProof, OWNER_PROOF_RECORD);
+    assert.equal(pinSignatureValid(signed, signer), true);
+    assert.equal(pinSignatureValid({ ...signed, ownerProof: { ...OWNER_PROOF_RECORD, signature: 'b3RoZXI=' } }, signer), false);
+  });
+});
+
+describe('owner proofs on request reviews (T7388)', () => {
+  it("keeps the owner's proof on the owner's approval, and the signature covers it", async () => {
+    const signer = new KeyedSigner();
+    const review = reviewOf(await (await world(execRequest({ ownerGated: true }), { signer })).review({ reviewer: 'owner', ownerProof: OWNER_PROOF_RECORD }));
+    assert.deepEqual(review.ownerProof, OWNER_PROOF_RECORD);
+    assert.ok(signatureValid(review, signer));
+    assert.equal(signatureValid({ ...review, ownerProof: { ...OWNER_PROOF_RECORD, actId: '00000000-0000-4000-8000-000000000002' } }, signer), false);
+    const { ownerProof: _dropped, ...stripped } = review;
+    assert.equal(signatureValid(stripped, signer), false, 'a proof taken off after signing breaks the signature');
+  });
+
+  it('signs a review without a proof over the same payload as before the proof existed', async () => {
+    const review = reviewOf(await (await world()).review({}));
+    assert.equal('ownerProof' in review, false);
+    assert.doesNotMatch(reviewPayload(review), /ownerProof/u);
+  });
+
+  it("refuses a proof on any review but the owner's approval: a forged refusal only stops a run", async () => {
+    const { review } = await world(execRequest({ ownerGated: true }));
+    assert.match(refusalOf(await review({ decision: 'escalated', note: 'deletes history', ownerProof: OWNER_PROOF_RECORD })), /only the owner's approval carries an owner proof, not security's escalated review of R1/u);
+    assert.match(refusalOf(await review({ reviewer: 'owner', decision: 'refused', note: 'no', ownerProof: OWNER_PROOF_RECORD })), /not owner's refused review of R1/u);
+    const security = await world();
+    assert.match(refusalOf(await security.review({ ownerProof: OWNER_PROOF_RECORD })), /not security's approved review of R1/u);
   });
 });
 

@@ -5,10 +5,11 @@ import type { Files } from '../core/files.ts';
 import type { Env } from '../core/home.ts';
 import { envVariable } from '../core/path-search.ts';
 import type { SecretScanner } from '../core/secrets.ts';
-import type { AuditLog, RequestRecord, RunOutcome } from './audit.ts';
+import type { AuditLog, RequestRecord, Review, RunOutcome } from './audit.ts';
 import { bindingProblems, stageCommand, type BindingDeps, type ExecStage } from './binding.ts';
 import { sha256Hex } from './digest.ts';
 import { redact, tailOf, type InjectedValue } from './redact.ts';
+import type { ExecRequest } from './request.ts';
 import { signatureValid, type ReviewVerifier } from './review.ts';
 
 /** A process's output kept in memory, at most this many bytes; a command that prints more is cut, and says so. */
@@ -134,6 +135,12 @@ export interface ExecutorDeps {
   readonly spawner: ExecSpawner;
   readonly credentials: CredentialSource;
   readonly verifier: ReviewVerifier;
+  /**
+   * Why `review`, the approval of `request`, may start nothing beyond the log's own checks (an approval in the owner's
+   * name that the owner's key did not sign); undefined when it may. Asked before the run's start is logged, so a
+   * refusal burns no nonce.
+   */
+  readonly ownerCheck: (request: ExecRequest, review: Review) => Promise<string | undefined>;
   readonly scanner: SecretScanner;
   readonly files: Files;
   /** The folder the output files go in: the team's exec/out. */
@@ -158,14 +165,14 @@ function dryRunRefusal(id: string, record: RequestRecord): string | undefined {
 }
 
 /** The nonce `record`'s approval gives its run; or why it may not run, checked before the start is logged. Expiry and window are the log's checks. */
-function approvedNonce(id: string, record: RequestRecord, verifier: ReviewVerifier): { readonly nonce: string } | string {
+function approvedNonce(id: string, record: RequestRecord, verifier: ReviewVerifier): { readonly nonce: string; readonly review: Review } | string {
   const { review } = record;
   if (review === undefined) return `${id} is not approved${record.escalation === undefined ? '' : ': it waits for the owner'}`;
   if (review.decision !== 'approved') return `${id} was refused by ${review.reviewer}: ${review.note}`;
   if (review.nonce === null) return `${id}'s approval has no nonce`;
   if (!signatureValid(review, verifier)) return `${id}'s approval signature is not valid for what it binds`;
   if (record.runStart !== undefined) return `${id} already ran: an approval is used once`;
-  return { nonce: review.nonce };
+  return { nonce: review.nonce, review };
 }
 
 /**
@@ -202,6 +209,8 @@ export class Executor {
     if (typeof record === 'string') return refused(record);
     const approved = approvedNonce(id, record, this.deps.verifier);
     if (typeof approved === 'string') return refused(approved);
+    const ownerProblem = await this.deps.ownerCheck(record.request, approved.review);
+    if (ownerProblem !== undefined) return refused(ownerProblem);
     const prepared = await this.prepare(record, 'run', record.request.envNames);
     if (typeof prepared === 'string') return refused(prepared);
     const { nonce } = approved;

@@ -2,14 +2,18 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { formatConfig } from '../config/load.ts';
-import type { RequestDraft } from '../exec/request.ts';
-import { APP, CliHarness, TEAM, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
+import { requestSha256, type RequestDraft } from '../exec/request.ts';
+import { NO_OWNER_PROOF, type OwnerProofAdapters } from '../owner-proof/port.ts';
+import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testing/fake-owner-proof.ts';
+import { APP, CliHarness, CONFIG_PATH, TEAM, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { execDraft } from '../testing/exec-request.ts';
 import { FakeCheckout, probeOf } from '../testing/fake-checkout.ts';
 import { FakeExecSpawner } from '../testing/fake-exec-spawner.ts';
 import { FakeRuntimeProbe } from '../testing/fake-runtime-probe.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
-import { AuditLog } from '../exec/audit.ts';
+import { AuditLog, type AuditDecision, type AuditState, type Review } from '../exec/audit.ts';
+import { decidePinReview, decideReview, RANDOM_NONCES, UnsignedReviews, type ReviewAsk, type ReviewKit } from '../exec/review.ts';
+import type { OwnerProofRecord } from '../owner-proof/record.ts';
 import { pinSha256, RuntimeImageMismatchError, type RuntimeImage } from '../exec/runtime-pin.ts';
 import { FakeWebhook } from '../testing/fake-webhook.ts';
 import { quietWorld } from '../testing/quiet-world.ts';
@@ -39,6 +43,8 @@ interface ExecTeamOptions {
   readonly pinned?: boolean;
   /** The path the client was started by (`process.execPath`); default the runtime's real path. */
   readonly execPath?: string;
+  /** The owner proof adapter for each id; default none, so the proof stays off unless the config enrols a key. */
+  readonly ownerProof?: OwnerProofAdapters;
 }
 
 /** A team whose exec PATH holds node, run on Windows with both database variables set, over one fake spawner and webhook. */
@@ -50,7 +56,7 @@ class ExecTeam {
   private readonly options: RunOptions;
   private pinned: boolean;
 
-  constructor(config: JsonRecord = EXEC_TEAM, { env = {}, webhook = new FakeWebhook(), execArgv = [], pinned = true, execPath = NODE_RUNTIME.path }: ExecTeamOptions = {}) {
+  constructor(config: JsonRecord = EXEC_TEAM, { env = {}, webhook = new FakeWebhook(), execArgv = [], pinned = true, execPath = NODE_RUNTIME.path, ownerProof }: ExecTeamOptions = {}) {
     this.kit = new CliHarness(config);
     this.webhook = webhook;
     this.pinned = !pinned;
@@ -61,6 +67,7 @@ class ExecTeam {
       exec: { spawner: this.spawner, checkout: new FakeCheckout(), runtime: this.runtime },
       webhook,
       env: { DB_READ_URI: 'db://read', DB_WRITE_URI: 'db://write', ...env },
+      ...(ownerProof === undefined ? {} : { ownerProof }),
     };
   }
 
@@ -637,5 +644,146 @@ describe('runCli: exec node-pin, the runtime a privileged command starts under (
       team.webhook.posts.map(({ content }) => content),
       ['teamrig exec app: APPROVED P1 by bravo: dry runs and runs start only under Node.js v22.11.0 at C:\\nodejs\\node.exe (SHA-256 aaaaaaaaaaaa) [runtime pin, asked by alpha]'],
     );
+  });
+});
+
+describe("runCli: exec signs the owner's approval with the owner's key (T7388)", () => {
+  /** A team whose owner enrolled a key with the fake adapter, so the owner proof is on. */
+  async function proofTeam(world: OwnerProofWorld, options: ExecTeamOptions = {}): Promise<{ readonly team: ExecTeam; readonly proof: JsonRecord }> {
+    const adapter = fakeOwnerProof(world);
+    const enrolled = await adapter.enrol('teamrig-owner');
+    if (enrolled.kind !== 'enrolled') throw new Error(`not enrolled: ${enrolled.kind}`);
+    const proof: JsonRecord = { adapter: 'windows-hello', ttlSeconds: 300, pins: [{ ...enrolled.key }] };
+    return { team: new ExecTeam({ ...EXEC_TEAM, owner: { proof } }, { ...options, ownerProof: (id) => (id === 'windows-hello' ? adapter : NO_OWNER_PROOF) }), proof };
+  }
+
+  /** R1 requested and dry-run on a team whose owner proof is on; the owner's P1 approval before it is proved too. */
+  async function provedTeam(world: OwnerProofWorld): Promise<ExecTeam> {
+    const team = await dryRun(execDraft(), (await proofTeam(world)).team);
+    world.prompts.length = 0;
+    return team;
+  }
+
+  const FORGER: ReviewKit = { reviewers: { owner: 'owner', security: 'bravo' }, signer: new UnsignedReviews(), nonces: RANDOM_NONCES };
+
+  /** Appends `decide`'s review straight to the log, as a session that names the owner without the owner's key could. */
+  async function forge(team: ExecTeam, decide: (state: AuditState) => AuditDecision): Promise<void> {
+    const appended = await new AuditLog(AUDIT, team.kit.files, new InlineMutex(), team.kit.clock).append(decide);
+    assert.ok(appended.ok, appended.ok ? '' : appended.refusal);
+  }
+
+  /** An approval of `id` in the owner's name, carrying `ownerProof` when given. */
+  function ownerApproval(id: string, ownerProof?: OwnerProofRecord): ReviewAsk {
+    return { id, decision: 'approved', reviewer: 'owner', note: '', ...(ownerProof === undefined ? {} : { ownerProof }) };
+  }
+
+  async function auditState(team: ExecTeam): Promise<AuditState> {
+    const read = await new AuditLog(AUDIT, team.kit.files, new InlineMutex(), team.kit.clock).read();
+    assert.ok(read.ok, read.ok ? '' : read.reason);
+    return read.state;
+  }
+
+  async function settledReview(team: ExecTeam): Promise<Review | undefined> {
+    return (await auditState(team)).records.get('R1')?.review;
+  }
+
+  it("asks the owner's key once, keeps its proof on the approval, bound to the request the log holds, and runs", async () => {
+    const world = ownerProofWorld();
+    const team = await provedTeam(world);
+    const approved = await team.run('approve', 'R1', '--session', 'owner');
+    assertOk(approved);
+    assert.match(approved.stdout[0] ?? '', /^APPROVED R1 by owner until /);
+    assert.equal(world.prompts.length, 1);
+    assert.match(approved.stderr.join('\n'), /the owner's key is asked to sign: teamrig exec approve R1 [0-9a-f]{64}/);
+    const state = await auditState(team);
+    const record = state.records.get('R1');
+    assert.ok(record !== undefined);
+    assert.deepEqual(record.review?.ownerProof?.challenge.act, ['exec', 'approve', 'R1', requestSha256(record.request)]);
+    assertOk(await team.run('run', 'R1'));
+  });
+
+  it("keeps the proof on the owner's runtime pin approval, bound to the pin the log holds", async () => {
+    const state = await auditState(await provedTeam(ownerProofWorld()));
+    const pinned = state.pins.get('P1');
+    assert.ok(pinned !== undefined);
+    assert.deepEqual(pinned.review?.ownerProof?.challenge.act, ['exec', 'approve', 'P1', pinSha256(pinned.pin)]);
+  });
+
+  it('refuses the approval and logs nothing when the owner declines the prompt', async () => {
+    const world = ownerProofWorld();
+    const team = await provedTeam(world);
+    const before = await team.kit.files.read(AUDIT);
+    world.gesture = 'decline';
+    assertRefused(await team.run('approve', 'R1', '--session', 'owner'), /R1 is not approved: the owner declined the proof at the prompt/);
+    assert.equal(world.prompts.length, 1);
+    assert.equal(await team.kit.files.read(AUDIT), before);
+    assertRefused(await team.run('run', 'R1'), /R1 is not approved/);
+  });
+
+  it("asks no key for an approval the log would refuse, so the owner signs nothing that is not logged", async () => {
+    const world = ownerProofWorld();
+    const team = await provedTeam(world);
+    const before = await team.kit.files.read(AUDIT);
+    assert.equal((await team.run('approve', 'R9', '--session', 'owner')).code, EXIT.refused);
+    assert.deepEqual(world.prompts, []);
+    assert.equal(await team.kit.files.read(AUDIT), before);
+  });
+
+  it("asks no key for the owner's refusal or the security reviewer's approval, and keeps no proof on them", async () => {
+    const world = ownerProofWorld();
+    const refusing = await provedTeam(world);
+    assertOk(await refusing.run('refuse', 'R1', '--session', 'owner', '--note', 'use the read tool'));
+    const reviewing = await provedTeam(world);
+    assertOk(await reviewing.run('approve', 'R1', '--session', 'bravo'));
+    assert.deepEqual(world.prompts, []);
+    assert.equal((await settledReview(refusing))?.ownerProof, undefined);
+    assert.equal((await settledReview(reviewing))?.ownerProof, undefined);
+  });
+
+  it("refuses to run an approval in the owner's name that carries no owner proof, and starts nothing", async () => {
+    const team = await provedTeam(ownerProofWorld());
+    await forge(team, (state) => decideReview(state, ownerApproval('R1'), team.kit.clock.now(), FORGER));
+    assertRefused(await team.run('run', 'R1'), /R1's approval by the owner carries no owner proof; the owner approves it again/);
+    assert.equal(team.spawner.asks.length, 1);
+    assert.equal((await auditState(team)).records.get('R1')?.runStart, undefined);
+  });
+
+  it("refuses to run a request whose owner approval carries the proof made for another request", async () => {
+    const world = ownerProofWorld();
+    const team = await provedTeam(world);
+    assertOk(await team.request());
+    assertOk(await team.run('dry-run', 'R2'));
+    assertOk(await team.run('approve', 'R1', '--session', 'owner'));
+    const proof = (await settledReview(team))?.ownerProof;
+    assert.ok(proof !== undefined);
+    await forge(team, (state) => decideReview(state, ownerApproval('R2', proof), team.kit.clock.now(), FORGER));
+    assertRefused(await team.run('run', 'R2'), /R2's approval by the owner carries an owner proof that does not hold \(other-act\)/);
+    assert.equal((await auditState(team)).records.get('R2')?.runStart, undefined);
+  });
+
+  it("refuses to run the owner's proved approval while the owner proof is turned down, as it cannot be checked", async () => {
+    const world = ownerProofWorld();
+    const { team, proof } = await proofTeam(world);
+    await dryRun(execDraft(), team);
+    assertOk(await team.run('approve', 'R1', '--session', 'owner'));
+    await team.kit.files.write(CONFIG_PATH, formatConfig({ ...EXEC_TEAM, owner: { proof: { ...proof, adapter: 'none' } } }));
+    assertRefused(await team.run('run', 'R1'), /approval by the owner cannot be checked: the owner proof is turned down/);
+    assert.equal((await auditState(team)).records.get('R1')?.runStart, undefined);
+  });
+
+  it("refuses a dry run under a runtime pin approved in the owner's name with no owner proof", async () => {
+    const { team } = await proofTeam(ownerProofWorld(), { pinned: false });
+    assertOk(await team.request());
+    assertOk(await team.run('node-pin', '--session', 'alpha'));
+    await forge(team, (state) => decidePinReview(state, ownerApproval('P1'), FORGER));
+    assertRefused(await team.run('dry-run', 'R1'), /P1's approval by the owner carries no owner proof/);
+    assert.deepEqual(team.spawner.asks, []);
+  });
+
+  it('approves as before, asking no key and keeping no proof, while the owner proof is off', async () => {
+    const team = await dryRun();
+    assertOk(await team.run('approve', 'R1', '--session', 'owner'));
+    assert.equal((await settledReview(team))?.ownerProof, undefined);
+    assertOk(await team.run('run', 'R1'));
   });
 });
