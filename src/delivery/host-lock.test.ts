@@ -32,7 +32,6 @@ import {
   holderText,
   sharesCount,
   sharesText,
-  TICKET_GRACE_MS,
   underLock,
   waitText,
   WaitReports,
@@ -48,6 +47,7 @@ import {
   type Withdrawal,
   SHARED_READ_MS,
 } from './host-lock.ts';
+import { TICKET_GRACE_MS } from './line-order.ts';
 import { isHeavyShare } from './lock-records.ts';
 import { MemoryGate, type MemoryGateConfig } from './memory-gate.ts';
 import type { LineRequest, ProcessRequest, RequestSource } from './process-request.ts';

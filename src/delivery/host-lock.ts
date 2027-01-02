@@ -8,15 +8,17 @@ import { compareVersions, parseVersion, type Version } from '../core/release-ver
 import { KIT_VERSION } from '../core/version.ts';
 import type { TimeZone } from '../core/zone.ts';
 import { AdmitFile, admitFileOf } from './admit-file.ts';
-import { admissionOrder, classOf, laneOf, placeInLine, type AdmissionRules, type AdmissionSource, type RunningStep } from './admission.ts';
+import { admissionOrder, classOf, laneOf, placeInLine, type AdmissionRules, type AdmissionSource } from './admission.ts';
 import type { HeldWakes } from './held-wakes.ts';
 import { ceilingFullText, heavyStart, LIGHT_START, type CeilingAnswer, type CeilingFull, type StartCeiling } from './cpu-ceiling.ts';
 import { cappedAt, startIdleOf, type CpuFit, type CpuGate, type CpuShort, type StartIdleCpu } from './cpu.ts';
 import { charge, DEFAULT_EXPECTED_MINUTES, EMPTY_TURNS, endedAtOf, endedText, isNewerTurns, parseTurns, settle, turnsFor, turnsText, type OpenCharge, type TurnsState } from './class-turns.ts';
 import { ARRIVAL_DIGITS, byAcquiredAt, isHeavyShare, MARKER_NAME, MARKER_SUFFIX, markerId, parseAway, parseLock, parseShare, parseWaiter, SHARE_NAME, stored, TICKET_NAME } from './lock-records.ts';
+import { arrivedAfterOwn, cutoffWaitOf, runningLocks, runningSteps, sameLinePlace, ticketExpiry, type RunningLock } from './line-order.ts';
+import type { LineTicket } from './line-state.ts';
 import { shortText, type CommitShort, type MemoryGate, type MemoryLook, type MemoryShort } from './memory-gate.ts';
+import { Patience, standingBehind, waitsForCpu } from './patience.ts';
 import { takesShipSlot, type LineRequest, type RequestSource } from './process-request.ts';
-import { queueCutoffSpan } from './schedule.ts';
 import type { TicketReads } from './ticket-reads.ts';
 import { isBesideHeavy, waitBeforeTurn, waitOnShares, type Hold } from './turn.ts';
 import type { WaitCause } from './wait-cause.ts';
@@ -123,12 +125,6 @@ export interface WaitingOn {
   readonly since: string;
 }
 
-/** A ticket in the line: its file name and what it says. */
-interface Ticket {
-  readonly name: string;
-  readonly waiter: LockWaiter;
-}
-
 /** A waiter in the line, with the waiters ahead of it that it may not pass, first in line first. */
 export interface PlacedWaiter {
   readonly waiter: LockWaiter;
@@ -168,18 +164,6 @@ interface AdmissionView {
   readonly place: LinePlace;
   readonly turns: TurnsLook;
   readonly waiting: ReadonlySet<string>;
-}
-
-/**
- * A step running on the host now, as admission counts it: the lock's holder or a share, whether it is a small step's
- * share (T3286), and whether its share holds the ship slot (T4333; never the lock's holder, which keeps every step out).
- */
-interface RunningLock {
-  readonly info: HostLockInfo;
-  readonly small: boolean;
-  readonly shipSlot: boolean;
-  /** The repository whose slot its share holds (#1711); left out, every repository's. */
-  readonly shipRepo?: string;
 }
 
 /** One look in line: the waiters ahead that this step may not pass, and what it found. */
@@ -489,12 +473,6 @@ const ATTEMPTS = 3;
 export const FIRST_IN_LINE_POLL_MS = 2_000;
 
 /**
- * How long a ticket outlives its step's wait: the last look comes at the wait's end, and no other step may remove the
- * ticket meanwhile, so a step whose live ticket is gone knows it was withdrawn.
- */
-export const TICKET_GRACE_MS = 10_000;
-
-/**
  * How often, at most, a waiting step reads its task's priority, class and front again (T4082): a change is rare, and
  * each read folds the team's register, while a minute is short beside the wait of a step behind a long run.
  */
@@ -505,16 +483,6 @@ export const REQUEST_REFRESH_MS = 60_000;
  * can only hold a step back this long, as the look that takes a turn, under the admit file, reads every ticket now.
  */
 export const SHARED_READ_MS = 10_000;
-
-/** Whether two line requests order a step the same: the same priority, class, share, front and rush. */
-function sameLinePlace(a: LineRequest, b: LineRequest): boolean {
-  return a.priority === b.priority && a.class === b.class && a.classPct === b.classPct && a.frontAt === b.frontAt && a.rush?.goal === b.rush?.goal && a.rush?.endsAt === b.rush?.endsAt;
-}
-
-/** A ticket's `expiresAt` for a wait that runs out at `deadline`. */
-function ticketExpiry(deadline: number): string {
-  return new Date(deadline + TICKET_GRACE_MS).toISOString();
-}
 
 /**
  * `env` for a process a step starts while it holds `lock`: a `teamrig queue` that process starts (a git hook's checks
@@ -695,12 +663,6 @@ export function aheadText(ahead: number, arrivedAfter = 0): string {
   return ahead === 0 ? '' : `; ${ahead} ahead in line${later}`;
 }
 
-/** How many of `ahead` arrived after `own`. */
-function arrivedAfterOwn(ahead: readonly LockWaiter[], own: LockWaiter): number {
-  const at = Date.parse(own.arrivedAt);
-  return ahead.filter((waiter) => Date.parse(waiter.arrivedAt) > at).length;
-}
-
 /** Why a step was refused when its wait ran out: `host memory still short: …`, `session cap still reached: …` or `host lock still held by …`. */
 export function busyText(holder: LockWait, zone: TimeZone): string {
   switch (holder.kind) {
@@ -772,143 +734,10 @@ export class WaitReports {
   }
 }
 
-/** The steps running on the host as admission counts them: the lock's live holder, when there is one, then the live shares. */
-function runningLocks(holder: HostLockInfo | undefined, shares: readonly HostShare[]): RunningLock[] {
-  return [
-    ...(holder === undefined ? [] : [{ info: holder, small: false, shipSlot: false }]),
-    ...shares.map((share) => ({
-      info: share,
-      small: !isHeavyShare(share),
-      shipSlot: takesShipSlot(share.request?.kind),
-      ...(share.request?.repo === undefined ? {} : { shipRepo: share.request.repo }),
-    })),
-  ];
-}
-
-/** `running` as {@link placeInLine} reads it. */
-function runningSteps(running: readonly RunningLock[]): RunningStep[] {
-  return running.map(({ info, small, shipSlot, shipRepo }) => ({ session: info.session, small, shipSlot, ...(shipRepo === undefined ? {} : { shipRepo }) }));
-}
-
 /** Each ticket of `order` with the waiters it may not pass, by the rule its own step is told its place by ({@link placeInLine}). */
-function placed(order: readonly Ticket[], running: readonly RunningLock[], rules: AdmissionRules | undefined, now: number): PlacedWaiter[] {
+function placed(order: readonly LineTicket[], running: readonly RunningLock[], rules: AdmissionRules | undefined, now: number): PlacedWaiter[] {
   const steps = runningSteps(running);
   return order.map(({ name, waiter }) => ({ waiter, ahead: (placeInLine(order, name, steps, rules, now)?.ahead ?? []).map((ticket) => ticket.waiter) }));
-}
-
-/**
- * The ids of the steps a waiter stands behind at one look: the waiters ahead, the lock's holder and the steps it
- * waits for, the steps sharing the host, its own session's steps running at its cap, the heavy or the small steps at
- * their cap, the step holding the ship slot.
- */
-function standingBehind(ahead: readonly LockWaiter[], holder: LockWait): Set<string> {
-  const ids = new Set(ahead.map((waiter) => waiter.id));
-  switch (holder.kind) {
-    case 'held':
-      ids.add(holder.info.id);
-      for (const share of holder.waitsFor ?? []) {
-        ids.add(share.id);
-      }
-      break;
-    case 'queued':
-      ids.add(holder.first.id);
-      break;
-    case 'draining':
-    case 'memory':
-    case 'commit':
-      for (const share of holder.shares) {
-        ids.add(share.id);
-      }
-      break;
-    case 'sessionCap':
-    case 'heavyCap':
-    case 'smallCap':
-    case 'cpu':
-    case 'allCore':
-    case 'shipSlot':
-      for (const info of holder.running) {
-        ids.add(info.id);
-      }
-      break;
-    case 'unknown':
-    case 'admitting':
-    case 'full':
-    case 'cutoff':
-      break;
-  }
-  return ids;
-}
-
-/** Whether `wait` is for the host's CPU, or behind a step that waits for it: no step's end is due then, and the wait does not run out (T8427). */
-function waitsForCpu(wait: LockWait): boolean {
-  return wait.kind === 'full' || (wait.kind === 'queued' && wait.first.waitingOn?.reason === 'cpu');
-}
-
-/** The queue cutoff holding a step in line at `now` ({@link StepAsk}'s `cutoffUtc`); undefined outside it, or with none set. */
-function cutoffWaitOf(cutoffUtc: string | undefined, now: number): CutoffWait | undefined {
-  const span = queueCutoffSpan(now, cutoffUtc);
-  return span !== undefined && now >= span.from ? { kind: 'cutoff', from: span.from, until: span.to } : undefined;
-}
-
-/**
- * When a wait runs out: `maxWaitMs` after its line last moved, so a step far back in a line that keeps moving waits on
- * while the oldest work goes first. The line moved when a step this one stood behind at its last look (a waiter ahead,
- * the lock's holder, a small step sharing the host) is gone at this one. For a step that outlasts the running ones, a
- * step running on the host once half the wait is gone starts it again ({@link startAgain}).
- */
-class Patience {
-  private readonly maxWaitMs: number;
-  private movedAt: number;
-  private behind: ReadonlySet<string> = new Set();
-
-  constructor(start: number, maxWaitMs: number) {
-    this.movedAt = start;
-    this.maxWaitMs = maxWaitMs;
-  }
-
-  get deadline(): number {
-    return this.movedAt + this.maxWaitMs;
-  }
-
-  /** Takes in one look at `now`, the steps this one stands behind then; true when the line moved since the last look. */
-  look(behind: ReadonlySet<string>, now: number): boolean {
-    const moved = [...this.behind].some((id) => !behind.has(id));
-    this.behind = behind;
-    if (moved) {
-      this.movedAt = now;
-    }
-    return moved;
-  }
-
-  /** Whether half the wait or more is gone at `now`. */
-  halfGone(now: number): boolean {
-    return now - this.movedAt >= this.maxWaitMs / 2;
-  }
-
-  /**
-   * Starts the wait again from `now`, for a wait running out while a step still runs. False, changing nothing, for a wait
-   * of no length, whose step asked not to wait at all.
-   */
-  startAgain(now: number): boolean {
-    if (this.maxWaitMs <= 0) {
-      return false;
-    }
-    this.movedAt = now;
-    return true;
-  }
-
-  /**
-   * A hold on the whole line until `until` (the queue cutoff): the wait runs out no sooner than `maxWaitMs` after it, and
-   * the steps stood behind are forgotten, as the line takes up again from there. True when that moved the wait's end.
-   */
-  holdUntil(until: number): boolean {
-    this.behind = new Set();
-    if (until <= this.movedAt) {
-      return false;
-    }
-    this.movedAt = until;
-    return true;
-  }
 }
 
 /**
@@ -2119,7 +1948,7 @@ export class HostLock {
    * The live tickets in line, `ticket` among them as this step last wrote it, the others oldest first; undefined once
    * `ticket` is gone, withdrawn ({@link liveTickets}).
    */
-  private async liveLine(ticket: OwnTicket, maxAgeMs: number): Promise<Ticket[] | undefined> {
+  private async liveLine(ticket: OwnTicket, maxAgeMs: number): Promise<LineTicket[] | undefined> {
     const names = await this.ports.files.list(this.queue);
     if (!names.includes(ticket.name)) {
       return undefined;
@@ -2130,8 +1959,8 @@ export class HostLock {
   }
 
   /** The live tickets among the entries `names`, oldest first, by reads up to `maxAgeMs` old ({@link liveWaiter}). */
-  private async liveTickets(names: readonly string[], maxAgeMs: number): Promise<Ticket[]> {
-    const live: Ticket[] = [];
+  private async liveTickets(names: readonly string[], maxAgeMs: number): Promise<LineTicket[]> {
+    const live: LineTicket[] = [];
     for (const name of names.filter((entry) => TICKET_NAME.test(entry)).sort()) {
       const waiter = await this.liveWaiter(name, maxAgeMs);
       if (waiter !== undefined) {
@@ -2165,9 +1994,9 @@ export class HostLock {
   }
 
   /** The live tickets in line, oldest first, with their names; a stale or unreadable one is left out, and left. */
-  private async tickets(): Promise<Ticket[]> {
+  private async tickets(): Promise<LineTicket[]> {
     const { files } = this.ports;
-    const found: Ticket[] = [];
+    const found: LineTicket[] = [];
     for (const name of (await files.list(this.queue)).filter((entry) => TICKET_NAME.test(entry)).sort()) {
       const text = await files.read(join(this.queue, name));
       const waiter = text === undefined ? undefined : parseWaiter(text);
