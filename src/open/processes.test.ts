@@ -82,10 +82,10 @@ function descendantsOf(pid: number, listing: string): number[] {
  * Kills a process with every process it started, as Claude Code ends a hook past its timeout: on Windows through the
  * start-checked sweep, which never ends a stranger behind a reused id as `taskkill /T` can (T2336).
  */
-async function killTree(child: ChildProcess): Promise<void> {
+async function killTree(child: ChildProcess, startedMs: number): Promise<void> {
   const pid = child.pid;
   if (process.platform === 'win32') {
-    await nodeTreeKill('win32')(child);
+    await nodeTreeKill('win32')(child, startedMs);
     return;
   }
   if (pid === undefined) {
@@ -215,12 +215,13 @@ describe('nodeProcesses', () => {
       console.log((await nodeProcesses().startHidden(${request})).kind);
       setInterval(() => undefined, 1000);
     })`;
+    const startedMs = Date.now();
     const hook = spawn(NODE, ['-e', starter], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
     // An empty line when the starter ends without a word, so a broken starter fails here instead of hanging.
     const [first] = await Promise.race([once(hook.stdout, 'data'), once(hook, 'exit').then(() => [''])]);
     assert.equal(String(first).trim(), 'started');
     assert.ok(hook.pid !== undefined);
-    await killTree(hook);
+    await killTree(hook, startedMs);
     await waitForFile(marker);
     assert.equal(readFileSync(marker, 'utf8'), 'alive');
   });

@@ -3,7 +3,7 @@ import { availableParallelism } from 'node:os';
 import { errorCode } from '../../src/core/guards.ts';
 import { treeOf, wholeNumberLines, type ProcessLink } from '../../src/delivery/processes.ts';
 import { nodeTreeKill, type TreeKill } from '../../src/delivery/tree-kill.ts';
-import { silenceHostCpu, watchSilence, type SilenceHostCpu } from '../../src/test-run/silence.ts';
+import { silenceHostCpu, watchSilence, type RunTreeKill, type SilenceHostCpu } from '../../src/test-run/silence.ts';
 import { DEFAULT_SUITE_IDLE_SECONDS } from './coverage.ts';
 
 /**
@@ -102,7 +102,9 @@ const seconds = (ms: number): string => `${Math.round(ms / 1000)} s`;
 
 /** Runs the program with no window and no stdin, keeping its output; it never rejects. */
 export async function runProgram(request: ProgramRequest, limits: CheckLimits): Promise<CheckRun> {
+  // Taken before the spawn, so it is at or before the program's start, as the tree kill needs.
   const started = Date.now();
+  const kill: RunTreeKill = (held) => limits.kill(held, started);
   const kept = { out: '', err: '' };
   let bytes = 0;
   let overflow: Promise<void> | undefined;
@@ -114,13 +116,13 @@ export async function runProgram(request: ProgramRequest, limits: CheckLimits): 
     const end = await watchSilence(
       child,
       request.idleMs,
-      limits.kill,
+      kill,
       (stream, chunk) => {
         if (overflow !== undefined) return;
         kept[stream] += chunk.toString();
         bytes += Buffer.byteLength(chunk);
         if (bytes <= limits.maxOutputBytes) return;
-        overflow = limits.kill(child).then(() => {
+        overflow = kill(child).then(() => {
           child.stdout.destroy();
           child.stderr.destroy();
         });

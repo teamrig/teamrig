@@ -164,7 +164,7 @@ export function nodeStepRunner(
       new Promise((resolve, reject) => {
         const launch = stepLaunchOf(platform, request.command, ownPriorityOf(priorities), request.cpu);
         const output = stepOutputOf(platform, request.log);
-        // Taken before the spawn, so it is at or before the step's start, as the Windows orphan sweep needs.
+        // Taken before the spawn, so it is at or before the step's start, as the tree kill and the Windows orphan sweep need.
         const startedMs = Date.now();
         let child;
         try {
@@ -195,7 +195,7 @@ export function nodeStepRunner(
           if (killed !== undefined) {
             return;
           }
-          killed = { why, done: kill(child) };
+          killed = { why, done: kill(child, startedMs) };
         };
         const limit = startLimit(request.timeoutMs, request.awayMs, () => killAs('timedOut'));
         const onStop = (): void => killAs('stopped');

@@ -140,7 +140,7 @@ export const nodeGroupSignal: GroupSignal = (pid, signal) => {
 
 /** A POSIX kill that sends the held process's group SIGTERM, and `kill`s it only when it is still there `graceMs` later. */
 export function termFirst(kill: TreeKill, graceMs: number, send: GroupSignal = nodeGroupSignal): TreeKill {
-  return async (held) => {
+  return async (held, startedMs) => {
     if (!signalGroup(send, held, 'SIGTERM')) {
       return;
     }
@@ -151,7 +151,7 @@ export function termFirst(kill: TreeKill, graceMs: number, send: GroupSignal = n
         return;
       }
     }
-    await kill(held);
+    await kill(held, startedMs);
   };
 }
 
@@ -184,12 +184,15 @@ export function nodeShellRunner(options: NodeShellOptions = {}): ShellRunner {
   const platform = options.platform ?? process.platform;
   const graceMs = options.graceMs ?? HELD_OUTPUT_GRACE_MS;
   const treeKill = options.kill ?? nodeTreeKill(platform);
-  const kill = platform === 'win32' ? treeKill : termFirst(treeKill, options.termGraceMs ?? TERM_GRACE_MS, options.groupSignal);
+  const runKill = platform === 'win32' ? treeKill : termFirst(treeKill, options.termGraceMs ?? TERM_GRACE_MS, options.groupSignal);
   const cpu = options.cpu ?? silenceHostCpu();
   const signals = options.signals ?? process;
   const grouped = platform !== 'win32';
   return {
     run: async (request) => {
+      // Taken before the spawn, so it is at or before the command's start, as the tree kill needs.
+      const startedMs = Date.now();
+      const kill = (held: HeldProcess): Promise<void> => runKill(held, startedMs);
       const child = spawn(request.command, {
         shell: request.shell ?? true,
         cwd: request.cwd,

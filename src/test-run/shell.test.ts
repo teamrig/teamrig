@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { endOf } from '../core/shell-end.ts';
 import { CpuGate } from '../delivery/cpu.ts';
-import { nodeTreeKill, type HeldProcess, type TreeKill } from '../delivery/tree-kill.ts';
+import { LIST_TRIES, nodeTreeKill, openWindowsSweep, type HeldProcess, type SweepOpener, type TreeKill } from '../delivery/tree-kill.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
 import { commandLine, hasLineStarting, nodeShellRunner, termFirst, unrunnableReason, type GroupSignal } from './shell.ts';
@@ -176,11 +176,15 @@ describe('nodeShellRunner idle stop (#1532)', () => {
     return !alive(pid);
   }
 
-  it('stops a command that prints once and never ends, with the process it started, keeping what it printed', async () => {
-    const command = script(
+  /** A command that starts a process, prints `command <pid>` and `grandchild <pid>` at once, and never ends; nor does that process. */
+  const hanging = (): string =>
+    script(
       'hang.mjs',
-      "import { spawn } from 'node:child_process';\nconst child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });\nprocess.stdout.write(`grandchild ${child.pid}\\n`);\nsetInterval(() => {}, 1000);\n",
+      "import { spawn } from 'node:child_process';\nconst child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });\nprocess.stdout.write(`command ${process.pid}\\ngrandchild ${child.pid}\\n`);\nsetInterval(() => {}, 1000);\n",
     );
+
+  it('stops a command that prints once and never ends, with the process it started, keeping what it printed', async () => {
+    const command = hanging();
     // The silence clock starts at spawn: a loaded host may take seconds to start node, so the first output gets a
     // load-tolerant window, as in the coverage gate's own spec; the silence after it still ends the run.
     const idleMs = 10_000;
@@ -190,6 +194,37 @@ describe('nodeShellRunner idle stop (#1532)', () => {
     assert.ok(pid > 0, output);
     assert.equal(await gone(pid, 5_000), true, 'the process the command started is ended with it');
   });
+
+  // POSIX ends the process group and lists nothing.
+  if (process.platform === 'win32') {
+    it('ends what the stopped command started when the host lists its processes only after its shell is gone (T7848)', async () => {
+      const lateLists: SweepOpener = () => {
+        const real = openWindowsSweep();
+        let failing = LIST_TRIES;
+        return {
+          host: {
+            list: () => (failing-- > 0 ? Promise.resolve(undefined) : real.host.list()),
+            kill: (targets) => real.host.kill(targets),
+            now: () => real.host.now(),
+          },
+          close: () => real.close(),
+        };
+      };
+      const idleMs = 10_000;
+      const { end, output } = await nodeShellRunner({ kill: nodeTreeKill('win32', lateLists), cpu: calm }).run({ command: hanging(), cwd: DIR, env: ENV, idleMs });
+      assert.deepEqual(end, { kind: 'idle', silentMs: idleMs });
+      const pids = [...output.matchAll(/(?:command|grandchild) (\d+)/g)].map((match) => Number(match[1]));
+      assert.equal(pids.length, 2, output);
+      const left: number[] = [];
+      for (const pid of pids) {
+        if (!(await gone(pid, 5_000))) {
+          left.push(pid);
+          process.kill(pid);
+        }
+      }
+      assert.deepEqual(left, [], 'the command and the process it started are ended with its shell');
+    });
+  }
 
   it('times nothing before a line opening with idleFrom, then stops a command silent after it (a queued run waiting its turn)', async () => {
     // The step's label as printed differs from the one the caller computed (cmd.exe expands %NAME% in it), and a line
@@ -262,9 +297,9 @@ process.exitCode = end.kind === 'stopped' ? 1 : 0;
       signals,
       groupSignal,
       termGraceMs: 150,
-      kill: async (held) => {
+      kill: async (held, startedMs) => {
         killed.push(held.pid);
-        await kill(held);
+        await kill(held, startedMs);
       },
     });
     const run = runner.run({ command, cwd: DIR, env: ENV, idleMs: 0 });
@@ -328,7 +363,7 @@ describe('termFirst (#1532)', () => {
   it('sends the group SIGTERM and stops there once the group is gone, with no kill', async () => {
     const group = groupOf(['ESRCH']);
     const tree = countingKill();
-    await termFirst(tree.kill, 5_000, group.send)(held(42));
+    await termFirst(tree.kill, 5_000, group.send)(held(42), 0);
     assert.deepEqual(group.sent, [[42, 'SIGTERM'], [42, 0]]);
     assert.deepEqual(tree.calls, []);
   });
@@ -336,7 +371,7 @@ describe('termFirst (#1532)', () => {
   it('kills the group once the grace is over while it is still there', async () => {
     const group = groupOf([undefined]);
     const tree = countingKill();
-    await termFirst(tree.kill, 120, group.send)(held(42));
+    await termFirst(tree.kill, 120, group.send)(held(42), 0);
     assert.equal(group.sent[0]?.[1], 'SIGTERM');
     assert.ok(group.sent.length > 1, 'looked at the group during the grace');
     assert.deepEqual(tree.calls, [42]);
@@ -345,17 +380,17 @@ describe('termFirst (#1532)', () => {
   it('takes a group it may not signal (EPERM) as still there, as macOS says of one ended and not yet reaped', async () => {
     const group = groupOf(['EPERM']);
     const tree = countingKill();
-    await termFirst(tree.kill, 120, group.send)(held(42));
+    await termFirst(tree.kill, 120, group.send)(held(42), 0);
     assert.deepEqual(tree.calls, [42]);
   });
 
   it('does nothing more when SIGTERM finds no group, or the process never started', async () => {
     const missing = groupOf([], 'ESRCH');
     const tree = countingKill();
-    await termFirst(tree.kill, 5_000, missing.send)(held(42));
+    await termFirst(tree.kill, 5_000, missing.send)(held(42), 0);
     assert.deepEqual(missing.sent, [[42, 'SIGTERM']]);
     const unstarted = groupOf([]);
-    await termFirst(tree.kill, 5_000, unstarted.send)(held(undefined));
+    await termFirst(tree.kill, 5_000, unstarted.send)(held(undefined), 0);
     assert.deepEqual(unstarted.sent, []);
     assert.deepEqual(tree.calls, []);
   });

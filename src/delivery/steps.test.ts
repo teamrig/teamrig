@@ -19,11 +19,11 @@ const IDLE_MS = 30_000;
  * had yet to start it under load (T645). Waits at most 10 s; settles once the kill is done.
  */
 function killOnceStarted(started: string, kill: TreeKill): TreeKill {
-  return async (held) => {
+  return async (held, startedMs) => {
     for (let tries = 0; tries < 200 && !existsSync(started); tries += 1) {
       await wait(50);
     }
-    await kill(held);
+    await kill(held, startedMs);
   };
 }
 
@@ -269,8 +269,8 @@ describe('nodeStepRunner', () => {
   it('reports a step killed at its limit only once its kill is done', async () => {
     const events: string[] = [];
     const treeKill = nodeTreeKill(process.platform);
-    const slowKill: TreeKill = async (held) => {
-      await treeKill(held);
+    const slowKill: TreeKill = async (held, startedMs) => {
+      await treeKill(held, startedMs);
       await wait(200);
       events.push('kill done');
     };
@@ -310,9 +310,9 @@ describe('nodeStepRunner', () => {
   it('kills a step at once whose stop aborted before it started', async () => {
     const treeKill = nodeTreeKill(process.platform);
     const killed: (number | undefined)[] = [];
-    const recording = nodeStepRunner(process.platform, (held) => {
+    const recording = nodeStepRunner(process.platform, (held, startedMs) => {
       killed.push(held.pid);
-      return treeKill(held);
+      return treeKill(held, startedMs);
     });
     const ranItsCourse = join(dir, 'aborted-step-ran-its-course');
     // A clock bound fails under load, where one tree kill can take 20 s (T990): the kill must begin while run starts
