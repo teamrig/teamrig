@@ -102,7 +102,7 @@ describe('chat notices beside the local ones (#2806)', () => {
     const b = new FakeChat();
     await kit.run(['inbox', 'read', '--session', 'alpha'], { env: { CLAUDE_CODE_SESSION_ID: ALPHA_TAB } });
     kit.sessionProcesses.add({ pid: 7100, parentPid: 1, name: 'claude.exe', commandLine: 'claude' });
-    await new TabNeedStore(kit.files, { tabs: join(TEAM_HOME, 'state', 'tabs'), tabAsks: join(TEAM_HOME, 'state', 'tab-asks.stamp') }).record({ session: 'bravo', state: 'waiting', kind: 'permission', text: 'Bash: cat secret-notes', task: 'T1', pid: 7100, since: '2030-01-08T09:58:00.000Z' });
+    await new TabNeedStore(kit.files, { tabs: join(TEAM_HOME, 'state', 'tabs'), tabAsks: join(TEAM_HOME, 'state', 'tab-asks.stamp') }).record({ session: 'bravo', state: 'waiting', kind: 'permission', text: 'Bash: cat secret-notes', task: 'T1', pid: 7100, since: '2030-01-08T09:58:00.000Z' }, () => true);
     const look = { stdin: JSON.stringify({ session_id: ALPHA_TAB, cwd: APP }), processes: new FakeProcesses(), platform: 'win32' as const, chats: chatsOf({ b }) };
     assert.equal((await kit.run(['hook', 'needs-you'], look)).code, EXIT.ok);
     assert.equal(b.sent.length, 1);

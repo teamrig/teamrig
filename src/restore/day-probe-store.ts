@@ -41,17 +41,18 @@ export class DayProbeStore {
     });
   }
 
-  /** Releases the probe at `reply` (`releaseDayProbe`); the probe as released, or undefined when the reply changed nothing. */
-  async release(reply: DayProbeReply): Promise<DayProbe | undefined> {
-    if (releaseDayProbe(await this.read(), reply) === undefined) {
+  /**
+   * Releases the probe at `reply` (`releaseDayProbe`) while `may` says yes, asked before the lock too, so a no takes
+   * none; the probe as released, or undefined when this call changed nothing.
+   */
+  async release(reply: DayProbeReply, may: () => boolean): Promise<DayProbe | undefined> {
+    if (releaseDayProbe(await this.read(), reply) === undefined || !may()) {
       return undefined;
     }
     return this.lock.run(async () => {
       const released = releaseDayProbe(await this.readWritable(), reply);
-      if (released !== undefined) {
-        await this.files.write(this.path, formatDayProbe(released));
-      }
-      return released;
+      const written = released !== undefined && (await this.files.writeWhile(this.path, formatDayProbe(released), may));
+      return written ? released : undefined;
     });
   }
 

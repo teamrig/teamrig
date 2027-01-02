@@ -25,10 +25,11 @@ export async function recordTabNeed(runtime: CliRuntime, event: HookEvent, scope
   }
   const store = new TabNeedStore(runtime.files, session.kit.paths);
   if (change === 'reset') {
-    await store.remove(session.id);
+    await store.remove(session.id, runtime.mayWriteState);
     return;
   }
   const since = new Date(runtime.clock.now()).toISOString();
   const pid = runtime.sessionProcesses.parentPid;
-  await store.record(idle === undefined ? tabNeedOf(session.id, change, event, pid, since) : { session: session.id, state: change, kind: idle.kind, text: idle.text, task: idle.task, pid, since });
+  const need = idle === undefined ? tabNeedOf(session.id, change, event, pid, since) : { session: session.id, state: change, kind: idle.kind, text: idle.text, task: idle.task, pid, since };
+  await store.record(need, runtime.mayWriteState);
 }

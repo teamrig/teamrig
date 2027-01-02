@@ -68,6 +68,16 @@ export class RestoreRegistry {
     await this.files.remove(this.pathOf(hostSession));
   }
 
+  /** `write` for a hook's run, which a later event of the session may have overtaken (`Files.writeWhile`); true when it wrote. */
+  writeWhile(entry: RestoreEntry, may: () => boolean): Promise<boolean> {
+    return this.files.writeWhile(this.pathOf(entry.hostSession), formatEntry(entry), may);
+  }
+
+  /** `remove` while `may` says yes, as in `writeWhile`; true when this call removed the entry. */
+  removeWhile(hostSession: string, may: () => boolean): Promise<boolean> {
+    return this.files.removeWhile(this.pathOf(hostSession), may);
+  }
+
   /** Every readable entry, oldest first; a damaged file or one of another name is skipped. */
   async list(): Promise<readonly RestoreEntry[]> {
     const names = await this.files.list(this.dir);

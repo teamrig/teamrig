@@ -130,7 +130,7 @@ export async function idleCompactionOf(runtime: CliRuntime, event: HookEvent): P
     await notes.note(scope.id, new Date(runtime.clock.now()).toISOString(), tab);
   } else {
     // A compaction inside a turn, or the session's end: no note stays from an earlier one that never ended.
-    await notes.remove(scope.id);
+    await notes.remove(scope.id, runtime.mayWriteState);
   }
   return undefined;
 }

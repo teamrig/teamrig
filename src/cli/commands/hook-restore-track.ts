@@ -101,14 +101,17 @@ async function namedFacts(facts: TrackFacts, lookup: TeamLookup): Promise<TrackF
 /**
  * Writes the event into its session's restore entry, or removes the entry at an end the person chose. A turn that
  * failed on a transient API error with every retry spent (src/restore/api-error.ts) is logged as left for the person,
- * named by the lookup's team and session when its environment names none.
+ * named by the lookup's team and session when its environment names none. A run a later event may have overtaken
+ * (`CliRuntime.mayWriteState`) changes and logs nothing.
  */
 async function trackEntry(event: TrackEvent, facts: TrackFacts, lookup: TeamLookup, runtime: CliRuntime, kitHome: string): Promise<void> {
   const registry = new RestoreRegistry(runtime.files, restoreSessionsDir(kitHome));
   const change = applyEvent(await registry.read(facts.hostSession), event, facts);
   switch (change.kind) {
     case 'write': {
-      await registry.write(change.entry);
+      if (!(await registry.writeWhile(change.entry, runtime.mayWriteState))) {
+        return;
+      }
       const spentOn = event.kind === 'error' ? apiRetriesSpentOn(change.entry) : undefined;
       if (spentOn !== undefined) {
         const label = tabLabelOf(await namedFacts(facts, lookup));
@@ -117,7 +120,7 @@ async function trackEntry(event: TrackEvent, facts: TrackFacts, lookup: TeamLook
       return;
     }
     case 'remove':
-      await registry.remove(facts.hostSession);
+      await registry.removeWhile(facts.hostSession, runtime.mayWriteState);
       return;
     case 'none':
       return;
@@ -238,7 +241,7 @@ async function trackDayProbe(event: TrackEvent, facts: TrackFacts, lookup: TeamL
     return;
   }
   const path = dayProbePath(kitHome);
-  const released = await new DayProbeStore(runtime.files, path, fileLockOf(runtime, `${path}.lock`, LOGIN_LOCK)).release(reply);
+  const released = await new DayProbeStore(runtime.files, path, fileLockOf(runtime, `${path}.lock`, LOGIN_LOCK)).release(reply, runtime.mayWriteState);
   if (released !== undefined) {
     const label = tabLabelOf(await namedFacts(facts, lookup));
     await runtime.files.append(restoreLogPath(kitHome), `${new Date(facts.at).toISOString()} ${dayProbeReleaseLine(label, reply, released)}\n`);
