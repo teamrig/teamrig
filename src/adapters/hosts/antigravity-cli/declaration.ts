@@ -57,7 +57,7 @@ export const declaration: HostDeclaration = {
   apiVersion: '5.0.0',
   id: 'antigravity-cli',
   name: 'Antigravity CLI',
-  steps: ['host.hooks-file', 'host.skills-folder'],
+  steps: ['host.hooks-file', 'host.skills-folder', 'host.see-app'],
   sessionVariables: {
     marks: ['ANTIGRAVITY_CONVERSATION_ID'],
     identity: ['ANTIGRAVITY_CONVERSATION_ID'],

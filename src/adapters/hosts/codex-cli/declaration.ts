@@ -33,7 +33,7 @@ export const declaration: HostDeclaration = {
   // .codex folder (its config and hooks): each changes what a session does, whether the paths port is built or not.
   repoGlobs: ['AGENTS.md', 'AGENTS.override.md', '**/.codex/**'],
   terms: ['Codex', 'AGENTS.md', '.codex/', 'CODEX_HOME'],
-  steps: ['host.hooks-file', 'host.skills-folder'],
+  steps: ['host.hooks-file', 'host.skills-folder', 'host.see-app'],
   manifest: {
     'rules.session-start': provedOnWindows('rules.session-start'),
     'rules.instruction-files': partial("setup hooks has Codex read the team's other rules files (CLAUDE.md) after AGENTS.md, only in a trusted project and only the first a folder holds; no paths port yet"),

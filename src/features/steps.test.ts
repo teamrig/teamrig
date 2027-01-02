@@ -35,7 +35,7 @@ describe('the step registry', () => {
 
   it("lists one side's steps in registry order, and none for a side that serves none", () => {
     assert.deepEqual(stepsOf('connector'), ['tracker.link-child', 'codehost.private-report', 'codehost.fetch-outside-change', 'codehost.private-report-fix']);
-    assert.deepEqual(stepsOf('host'), ['host.rename', 'host.slim-setup', 'host.denial-sources', 'host.hooks-file', 'host.skills-folder']);
+    assert.deepEqual(stepsOf('host'), ['host.rename', 'host.slim-setup', 'host.denial-sources', 'host.hooks-file', 'host.skills-folder', 'host.see-app']);
     assert.deepEqual(stepsOf('terminal'), []);
   });
 });
