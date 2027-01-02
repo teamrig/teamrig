@@ -4,6 +4,7 @@ import { FakeClock } from '../testing/fake-clock.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { CPU_READ_GAP_MS } from './cpu.ts';
+import { UNMEASURED } from './cpu-ceiling.ts';
 import { CHARGE_HOLDS_MS, HostReadings, READING_EVERY_MS, SHARE_START_MS, type HeavyShare } from './host-readings.ts';
 import type { CommitCharge } from './memory.ts';
 import { READ_GAP_MS } from './memory-gate.ts';
@@ -26,7 +27,7 @@ describe('HostReadings: one window (T8438)', () => {
   it('reads free memory three times and the CPU twice over the same two seconds, the least free memory counting', async () => {
     const { clock, memory, cpu, readings } = world();
     memory.readsFree(9000, 7000, 8000);
-    assert.deepEqual(await readings.take(), { beganAt: START, freeMb: 7000, idlePct: 40 });
+    assert.deepEqual(await readings.take(), { beganAt: START, freeMb: 7000, idlePct: 40, load: UNMEASURED });
     assert.deepEqual(clock.sleeps, [READ_GAP_MS, READ_GAP_MS]);
     assert.equal(WINDOW_MS, CPU_READ_GAP_MS, 'no shorter than the gap the CPU gate reads over');
     assert.equal(cpu.reads, 2);

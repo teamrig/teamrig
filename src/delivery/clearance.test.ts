@@ -54,6 +54,7 @@ function world(initial: Readonly<Record<string, string>> = {}, maxWaitMs: number
   const files = new MemoryFiles(initial, clock);
   const [asked, tickets]: [unknown[], string[]] = [[], []];
   const cpu = new FakeCpuCounters(clock, busyPct);
+  const ceiling = busyPct === undefined ? undefined : new CpuCeiling(LOCK_PATH, 95, { cpu, files, clock, sleep: clock.sleep });
   const sleep: Sleep = async (ms) => {
     asked.push(...(await lineRequests(files, LOCK_PATH)));
     tickets.push(...(await files.list(`${LOCK_PATH}.queue`)));
@@ -63,16 +64,14 @@ function world(initial: Readonly<Record<string, string>> = {}, maxWaitMs: number
     files,
     clock,
     ...linePorts(clock, sleep),
-    ...(memory === undefined && busyPct === undefined ? {} : { readings: gateReadings(clock, { memory, cpu }) }),
+    ...(memory === undefined && busyPct === undefined ? {} : { readings: gateReadings(clock, { memory, cpu, ceiling }) }),
     pid: ME,
     alive: (pid) => pid === ME || pid === OTHER,
     newId: () => 'mine',
     zone: TimeZone.UTC,
     ...(memory === undefined ? {} : { memory: new MemoryGate(memory, async () => undefined, { floorMb: 4096, heavyReserveMb: 4096, commitMaxPct: 92 }, noLoadingTabs) }),
     ...(admission === undefined ? {} : { admission: fixedAdmission(admission) }),
-    ...(busyPct === undefined
-      ? {}
-      : { cpu: new CpuGate(cpu, clock.sleep, { heavyIdleCpuPct: 25, allCoreKinds: [] }), ceiling: new CpuCeiling(LOCK_PATH, 95, { cpu, files, clock, sleep: clock.sleep }) }),
+    ...(ceiling === undefined ? {} : { cpu: new CpuGate(cpu, clock.sleep, { heavyIdleCpuPct: 25, allCoreKinds: [] }), ceiling }),
   });
   const [waits, causes]: [string[], WaitCause[]] = [[], []];
   const onWait: ClearanceRequest['onWait'] = (told) => {
