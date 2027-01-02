@@ -2,9 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { isRecord } from '../core/guards.ts';
 import { SecretShapes } from '../core/secret-shapes.ts';
+import type { ToolAnswer } from '../ports/host/index.ts';
 import { EnvAssignments } from './env-assignments.ts';
 import { DEFAULT_SECRET_ENV_NAMES, SecretNames } from './names.ts';
-import { MAX_ACCOUNTS, ToolOutputRedactor, type SecretFinder } from './redactor.ts';
+import { answerTexts, KEPT_LEVELS, MAX_ACCOUNTS, TOO_DEEP, ToolOutputRedactor, type SecretFinder } from './redactor.ts';
 
 const join = (...parts: string[]): string => parts.join('');
 const TOKEN = join('gh', 'p_', 'a1'.repeat(18));
@@ -128,6 +129,48 @@ describe('ToolOutputRedactor', () => {
     const { secrets } = new ToolOutputRedactor([one, two, one]).redact({ stdout: PASSWORD, stderr: PASSWORD });
     assert.deepEqual(secrets, [{ value: PASSWORD, kind: 'first kind', shapes: ['one', 'two'] }]);
     assert.deepEqual(redactor.redact({ stdout: 'ok' }).secrets, []);
+  });
+});
+
+describe('ToolOutputRedactor: answers of any depth', () => {
+  const LEVELS = 20_000;
+  /** `inner` inside `levels` lists or records, one in the other. */
+  const nested = (inner: unknown, levels: number, wrap: (value: unknown) => ToolAnswer): ToolAnswer => {
+    let answer = wrap(inner);
+    for (let level = 1; level < levels; level += 1) answer = wrap(answer);
+    return answer;
+  };
+  const wraps: readonly (readonly [string, (value: unknown) => ToolAnswer])[] = [
+    ['lists', (value) => [value]],
+    ['records', (value) => ({ next: value })],
+  ];
+
+  for (const [name, wrap] of wraps) {
+    it(`finds a secret ${LEVELS} ${name} down, and gives an answer without it that JSON.stringify can print`, () => {
+      const { response, classes } = redactor.redact(nested(TOKEN, LEVELS, wrap));
+      assert.deepEqual(classes, ['GitHub token']);
+      const printed = JSON.stringify(response);
+      assert.equal(printed.includes(TOKEN), false);
+      assert.equal(printed.includes(TOO_DEEP), true);
+    });
+
+    it(`keeps ${KEPT_LEVELS} ${name} whole and puts the notice in place of the next one`, () => {
+      assert.equal(JSON.stringify(redactor.redact(nested(TOKEN, KEPT_LEVELS, wrap)).response), JSON.stringify(nested(GITHUB, KEPT_LEVELS, wrap)));
+      assert.equal(JSON.stringify(redactor.redact(nested(TOKEN, KEPT_LEVELS + 1, wrap)).response), JSON.stringify(nested(TOO_DEEP, KEPT_LEVELS, wrap)));
+    });
+  }
+
+  it('replaces a secret beside a deep part, and gives a deep answer without one back as it is', () => {
+    const { response } = redactor.redact({ stdout: TOKEN, deep: nested('ok', LEVELS, (value) => [value]) });
+    assert.equal(isRecord(response) ? response['stdout'] : undefined, GITHUB);
+    const clean = nested('ok', LEVELS, (value) => [value]);
+    assert.equal(redactor.redact(clean).response, clean);
+  });
+
+  it('reads the texts depth first, in the order the answer holds them, and no key', () => {
+    assert.deepEqual(answerTexts({ a: 'one', b: ['two', { c: 'three', d: [['four'], 5, null] }, 'five'], e: { f: 'six' }, g: true }), ['one', 'two', 'three', 'four', 'five', 'six']);
+    assert.deepEqual(answerTexts('alone'), ['alone']);
+    assert.deepEqual(answerTexts(undefined), []);
   });
 });
 

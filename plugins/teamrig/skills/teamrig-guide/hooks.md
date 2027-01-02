@@ -828,6 +828,17 @@ page marks this host's row partial. An MCP tool's result is replaced in its own 
 its text) where the host is known to take that replacement, withheld whole where the host drops a blocked result, and
 only read elsewhere; the parity page names which host does which.
 
+When the redactor itself fails on a result (its code does not load, or it throws), a host that takes a replaced result
+or drops a blocked one gets the result withheld whole, since nothing checked it. The model reads this in its place:
+
+```text
+teamrig: the secret redactor failed on this result, so it was withheld whole, unchecked. The call itself ran. Fix: update the teamrig plugin and restart the session; if that does not clear it, tell your lead.
+```
+
+One stderr line names the error's class, never its message, which may quote the result. No rotation task is filed, as
+no secret was found. The notice needs the hook to answer: one stopped at its hook line's timeout (60 seconds on Claude
+Code) gives the host nothing to put in the result's place.
+
 Each kind found gets a priority 1 task to rotate it, filed by the session for the team's `roles.securityReviewer`,
 else its lead, who gets an inbox line ("Rotate the GitHub token a Bash result showed web on 2026-10-29"). A tool's
 name that is not plain (letters, digits, `_`, `.`, `:` and `-`, at most 128) is written as "a tool's result", and the

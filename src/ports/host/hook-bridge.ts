@@ -204,6 +204,12 @@ export interface HookBridge {
    * launcher. Optional: left out, or for an event not named, a block with no reply of its own is exit 2.
    */
   readonly blocksByReply?: Readonly<Record<string, HookEventName>> | undefined;
+  /**
+   * The answer that stands in for `call`'s own when the secret redactor could not check it (T7943): `notice` in a shape
+   * the host takes for that tool, built from constants, with nothing copied from the withheld answer. Optional: left
+   * out, the notice goes in the plain form of the answer's own kind.
+   */
+  withheldAnswer?(call: ToolCall, notice: string): ToolAnswer;
 }
 
 /** What process starts a hook (`HookBridge.hookParent`). */

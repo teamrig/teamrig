@@ -257,6 +257,25 @@ describe("a reply to Claude Code's hook", () => {
     assert.equal(bridge.reply('prompt', { verdict: { kind: 'block', reason: 'not now' } }), '{"decision":"block","reason":"not now"}');
   });
 
+  it('stands a notice in for a result in the shape of its tool, with nothing copied from it (T7943)', () => {
+    const standIn = (tool_name: string, tool_response: unknown, tool_input: object = {}): unknown => {
+      const call = parse({ hook_event_name: 'PostToolUse', tool_name, tool_input, tool_response })?.call;
+      assert.ok(call !== undefined, tool_name);
+      return bridge.withheldAnswer?.(call, 'withheld');
+    };
+    const shell = { stdout: 'withheld', stderr: '', interrupted: false, isImage: false };
+    for (const tool of ['Bash', 'PowerShell']) {
+      assert.deepEqual(standIn(tool, { stdout: 'raw', stderr: 'raw', interrupted: true }), shell, tool);
+    }
+    assert.deepEqual(standIn('Read', { type: 'text', file: { filePath: 'a.txt', content: 'raw' } }, { file_path: '/repo/a.txt' }), {
+      type: 'text',
+      file: { filePath: '/repo/a.txt', content: 'withheld', numLines: 1, startLine: 1, totalLines: 1 },
+    });
+    assert.deepEqual(standIn('Grep', { mode: 'content', content: 'raw' }), { mode: 'content', numFiles: 0, filenames: [], content: 'withheld', numLines: 1 });
+    assert.deepEqual(standIn('mcp__notes__read', [{ type: 'text', text: 'raw' }]), [{ type: 'text', text: 'withheld' }]);
+    assert.equal(standIn('mcp__notes__query', 'raw'), 'withheld');
+  });
+
   it("gives context after a tool call, replaces the tool's answer and sets the tab's title", () => {
     assert.equal(bridge.reply('tool-end', { context: 'inbox: 1 new' }), '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"inbox: 1 new"}}');
     assert.equal(bridge.reply('tool-end', { toolOutput: { stdout: '[redacted]' }, context: 'a secret was hidden' }), '{"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":{"stdout":"[redacted]"},"additionalContext":"a secret was hidden"}}');

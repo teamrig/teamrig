@@ -11796,7 +11796,8 @@ After a tool call, runs the `PostToolUse` hooks it names on the call in one proc
 replaced tool output `secret-redact` gives, and every hook's lines for the model, in the order named. The plugin's
 hooks run each tool's after-call hooks this way, so a shell call starts one process for them, not three. It names
 only `secret-redact`, `loop-nudge`, `missing-cli`, `failed-send` and `route-reminder`, each once; any other name is a
-usage error. A hook that throws gives no answer and leaves one stderr line naming it, so the others still answer.
+usage error. A hook that throws gives no answer and leaves one stderr line naming it, so the others still answer;
+only `secret-redact` answers all the same, with a notice in place of the result it could not check.
 See [Hooks and permissions](hooks.md#hooks-and-permissions).
 
 Flags: none.
@@ -11896,7 +11897,9 @@ teamrig hook secret-redact < post-tool-use.json
 
 Output: nothing for a result that holds no secret, with `secretGuard.redact` set to `false`, outside a team's
 projects, for another tool's result or for input that is not a hook payload; otherwise a JSON `PostToolUse` output
-with the redacted result (`updatedToolOutput`) and the line naming the kinds (`additionalContext`).
+with the redacted result (`updatedToolOutput`) and the line naming the kinds (`additionalContext`). When the redactor
+fails, the result it could not check is withheld whole, a notice in its place, and one stderr line names the error's
+class.
 
 ### teamrig hook db-write-guard
 

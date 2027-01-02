@@ -120,6 +120,24 @@ function replaceableOf(tool: string, response: unknown): ToolAnswer | undefined 
   return tool === 'Read' && stringField(response, 'type') !== 'text' ? undefined : response;
 }
 
+/**
+ * `notice` as the whole result of `call`, in the result shape of its tool: Claude Code ignores a replacement that does
+ * not fit the tool's own schema and keeps the original, so a stand-in of another shape would let the result through.
+ */
+function withheldAnswerOf(call: ToolCall, notice: string): ToolAnswer {
+  if (MCP_TOOL.test(call.name)) {
+    return Array.isArray(call.replaceable) ? [{ type: 'text', text: notice }] : notice;
+  }
+  switch (call.name) {
+    case 'Read':
+      return { type: 'text', file: { filePath: call.kind === 'read' ? (call.path ?? '') : '', content: notice, numLines: 1, startLine: 1, totalLines: 1 } };
+    case 'Grep':
+      return { mode: 'content', numFiles: 0, filenames: [], content: notice, numLines: 1 };
+    default:
+      return { stdout: notice, stderr: '', interrupted: false, isImage: false };
+  }
+}
+
 function callOf(payload: JsonRecord, shape: ToolCallShape): ToolCall | undefined {
   const tool = stringField(payload, 'tool_name');
   if (tool === undefined) {
@@ -273,5 +291,6 @@ export function hookBridge(shape: ToolCallShape): HookBridge {
     inputRewrite: true,
     // Claude Code starts its hooks itself, exec form, no shell between.
     hookParent: 'session',
+    withheldAnswer: withheldAnswerOf,
   };
 }
