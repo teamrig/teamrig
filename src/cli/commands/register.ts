@@ -1558,7 +1558,7 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const late = await githubLateWarnings(runtime.files, own.paths, zone, now.getTime(), own.config.replies, teamOwnerFirst(own.config));
   const areas = await areaLabelWarnings(runtime.files, own.paths, own.config.github.areaOwners);
   const restore = await restoreLauncherWarnings(runtime.files, resolveKitHome(runtime.env, runtime.userHome));
-  const holds = await promptHoldWarnings(runtime, own.paths, zone, new SecretScanner(own.config.register.secretPatterns), now.getTime());
+  const holds = await promptHoldWarnings(runtime, own.paths, zone, new SecretScanner(own.config.register.secretPatterns), now.getTime(), (line) => runtime.out.stderr(line));
   const logs = await logSizeWarnings(runtime.files, own.paths);
   const changedHosts = await hostChangedWarnings(own.config.terminalHosts, hostPinChanges(terminalHostsDir(own.paths.kitHome, own.team), async (path) => await runtime.fileBytes.read(path)));
   // Each may list the host's processes, which takes seconds on Windows, so the two run side by side.
