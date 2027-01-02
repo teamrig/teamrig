@@ -17,7 +17,7 @@ import type { ParsedArgs } from '../args.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { MERGE_FLAGS, MERGE_SWITCHES } from './merge-args.ts';
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from './queue-args.ts';
-import { DISPATCH_POLL_MS, DISPATCHER_LOG, DISPATCHER_NEXT, DISPATCHER_RECORD, dispatch, ensureDispatcher, isDispatcherLine, LINE_SAMPLE_EVERY_MS, parkStep, type DetachedRunners, type LineLeaver, type LineSampler, type StepRun } from './queue-dispatch.ts';
+import { DISPATCH_POLL_MS, DISPATCHER_LOG, DISPATCHER_NEXT, DISPATCHER_RECORD, dispatch, ensureDispatcher, isDispatcherLine, LINE_SAMPLE_EVERY_MS, LOG_TRIM_EVERY_MS, parkStep, type DetachedRunners, type LineLeaver, type LineSampler, type StepRun } from './queue-dispatch.ts';
 
 const DETACHED = resolve('/', 'deploys', 'detached');
 const PARKED = parkedDirOf(DETACHED);
@@ -970,6 +970,95 @@ describe('the dispatcher samples the host lock line (T4266)', () => {
     assert.deepEqual(lines.filter((line) => line.startsWith('line sample')), ['line sample failed, told once: disk full']);
     assert.equal(kit.files.get(BUILD.log), 'ran build\n');
     assert.equal(lines.at(-1), 'dispatcher ends: nothing parked or running');
+  });
+});
+
+describe('the dispatcher trims the logs of ended runs (T8087)', () => {
+  const OLD_LOG = join(DETACHED, '20291201-100000-7.log');
+  const LATER_LOG = join(DETACHED, '20291201-100001-8.log');
+
+  /** Files whose `aged` logs were last written long ago, and whose `held` ones cannot be removed. */
+  class TrimmedFiles extends MemoryFiles {
+    readonly aged = new Set<string>();
+    readonly held = new Set<string>();
+
+    async old(path: string): Promise<void> {
+      await this.write(path, 'output\n');
+      this.aged.add(path);
+    }
+
+    override async modifiedAt(path: string): Promise<number | undefined> {
+      return this.aged.has(path) ? 0 : super.modifiedAt(path);
+    }
+
+    override async remove(path: string): Promise<boolean> {
+      if (this.held.has(path)) {
+        throw new Error('EPERM: held open');
+      }
+      return super.remove(path);
+    }
+  }
+
+  /** Runs one step for `ms` of the dispatcher's polls, calling `atPoll` with the time passed at each. */
+  async function runFor(kit: CliHarness, files: TrimmedFiles, ms: number, atPoll: (passed: number) => Promise<void> = async () => undefined): Promise<string[]> {
+    await park(files, PARKED, BUILD);
+    const start = kit.clock.now();
+    let release: () => void = () => undefined;
+    const done = new Promise<void>((resolveGate) => {
+      release = resolveGate;
+    });
+    const sleep = async (slept: number): Promise<void> => {
+      kit.clock.advance(slept);
+      const passed = kit.clock.now() - start;
+      await atPoll(passed);
+      if (passed >= ms) {
+        release();
+      }
+    };
+    const lines: string[] = [];
+    const runtime = kit.runtime({ files, sleep }, { stdout: (line) => lines.push(line), stderr: (line) => lines.push(line) });
+    assert.equal(await dispatch(runtime, DETACHED, runnersOf(recording([], () => done))), EXIT.ok);
+    assert.equal(files.get(BUILD.log), 'ran build\n', 'the step ran, and its own log stays');
+    return lines;
+  }
+
+  it('removes an old log while a step still runs, then looks again an hour later, not at every poll', async () => {
+    const kit = new CliHarness();
+    const files = new TrimmedFiles({}, kit.clock);
+    await files.old(OLD_LOG);
+    const goneAt = new Map<string, number>();
+    const lines = await runFor(kit, files, LOG_TRIM_EVERY_MS + DISPATCH_POLL_MS * 20, async (passed) => {
+      if (passed === DISPATCH_POLL_MS * 20) {
+        await files.old(LATER_LOG);
+      }
+      for (const path of files.aged) {
+        if (files.get(path) === undefined && !goneAt.has(path)) {
+          goneAt.set(path, passed);
+        }
+      }
+    });
+    assert.ok((goneAt.get(OLD_LOG) ?? Infinity) < DISPATCH_POLL_MS * 20, 'the first trim runs at the start');
+    assert.ok((goneAt.get(LATER_LOG) ?? 0) >= LOG_TRIM_EVERY_MS, 'a log found old later waits for the next hour');
+    assert.deepEqual(lines.filter((line) => line.startsWith('removed ')), ['removed 1 log(s) of ended runs, 0.0 MiB', 'removed 1 log(s) of ended runs, 0.0 MiB']);
+  });
+
+  it('tells only the first failed trim, and still runs the step', async () => {
+    const kit = new CliHarness();
+    const files = new TrimmedFiles({}, kit.clock);
+    await files.old(OLD_LOG);
+    files.held.add(OLD_LOG);
+    const lines = await runFor(kit, files, LOG_TRIM_EVERY_MS + DISPATCH_POLL_MS * 20);
+    assert.deepEqual(lines.filter((line) => line.startsWith('log trim')), [`log trim failed, told once: ${OLD_LOG}: EPERM: held open`]);
+    assert.equal(lines.at(-1), 'dispatcher ends: nothing parked or running');
+  });
+
+  it('ends only once a trim under way has ended', async () => {
+    const kit = new CliHarness();
+    const files = new TrimmedFiles({}, kit.clock);
+    await files.old(OLD_LOG);
+    const { lines } = await runDispatcher(kit, recording([]), { files });
+    assert.equal(files.get(OLD_LOG), undefined);
+    assert.deepEqual(lines.slice(-2), ['removed 1 log(s) of ended runs, 0.0 MiB', 'dispatcher ends: nothing parked or running']);
   });
 });
 

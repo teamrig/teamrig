@@ -1223,6 +1223,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       --what, step flags or command): prints the host queue as one JSON object and runs nothing: the running steps
       with their run limit, an estimate and a merge's read of its checks, the line with what each waits on, the last
       20 ended (docs/queue-json.md)
+  queue logs                  what the dispatcher's next trim of the ended detached runs' logs would
+      do, removing nothing: how many it would remove and keep, their MiB and when the oldest of each
+      was last written. Exit 1 when a log could not be looked at
   withdraw (--what <text> | --all) [--session <id|name>]   takes this session's steps waiting for the
       host lock (queue, merge, deploy) out of its line, and those still waiting on the tasks they
       follow (queue --after) out of that wait, so a re-ordered or abandoned step leaves it:
