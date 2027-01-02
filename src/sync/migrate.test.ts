@@ -7,7 +7,8 @@ import type { Task } from '../register/fold.ts';
 import { writtenDraft } from '../testing/fake-issue-host.ts';
 import { openPostGate, postOf } from '../testing/open-post-gate.ts';
 import { testTask } from '../testing/task.ts';
-import { MAX_TITLE, countsLine, parseMigrateRows, planMigration, previewMarkdown, rowLabels, type IssueRow, type MigrateRow, type RefJudge } from './migrate.ts';
+import { MAX_TITLE, countsLine, parseMigrateRows, planMigration, previewMarkdown, rowLabels, taskIssueRow, type IssueRow, type MigrateRow, type RefJudge } from './migrate.ts';
+import type { LocalOnlyRule } from './local-only.ts';
 
 const REPO = 'acme/tool';
 
@@ -41,6 +42,8 @@ function tasksOf(...tasks: Task[]): Map<string, Task> {
 }
 
 const allow: RefJudge = () => undefined;
+/** The team's security reviewer and critical owners (local-only.ts). */
+const OFF_RULE: LocalOnlyRule = { securityReviewer: 'security', criticalOwners: [] };
 
 describe('parseMigrateRows', () => {
   it('reads an issue row and a local row, skipping blank lines and trimming text', () => {
@@ -119,7 +122,7 @@ describe('parseMigrateRows', () => {
 
   it('gives a row the notes on its title, then on its body, and hands them on with the issue it opens', () => {
     const rows = parsed(issueLine({ title: 'Show who the lead is', body: 'The security reviewer reads it.' }));
-    const [create, ...more] = planMigration(rows, tasksOf(testTask()), [REPO], allow).creates;
+    const [create, ...more] = planMigration(rows, tasksOf(testTask()), [REPO], allow, OFF_RULE).creates;
     assert.deepEqual(more, []);
     assert.equal(create?.notes.length, 2);
     assert.match(create.notes[0] ?? '', /^T1's title names "the lead"/u);
@@ -151,7 +154,7 @@ describe('rowLabels', () => {
 describe('planMigration', () => {
   it('opens an issue for a live task with no ref, and keeps a local row local', () => {
     const local: MigrateRow = { decision: 'local', id: 'T2', reason: 'Private.' };
-    const plan = planMigration([issueRow(), local], tasksOf(testTask(), testTask({ id: 'T2', status: 'waiting' })), [REPO], allow);
+    const plan = planMigration([issueRow(), local], tasksOf(testTask(), testTask({ id: 'T2', status: 'waiting' })), [REPO], allow, OFF_RULE);
     assert.deepEqual({ ...plan, creates: plan.creates.map((create) => ({ ...create, draft: writtenDraft(create.draft) })) }, {
       creates: [{ id: 'T1', draft: { repo: REPO, title: 'Add a health check', body: 'Why and what.', labels: ['enhancement', 'p2'] }, wording: { title: 'Add a health check', body: 'Why and what.' }, replaces: null, notes: [] }],
       local: [local],
@@ -161,7 +164,7 @@ describe('planMigration', () => {
   });
 
   it('skips a row whose task is missing or finished, issue and local alike', () => {
-    const plan = planMigration([issueRow({ id: 'T9' }), issueRow(), { decision: 'local', id: 'T2', reason: 'x' }], tasksOf(testTask({ status: 'done' }), testTask({ id: 'T2', status: 'dropped' })), [REPO], allow);
+    const plan = planMigration([issueRow({ id: 'T9' }), issueRow(), { decision: 'local', id: 'T2', reason: 'x' }], tasksOf(testTask({ status: 'done' }), testTask({ id: 'T2', status: 'dropped' })), [REPO], allow, OFF_RULE);
     assert.deepEqual(plan.skipped, [
       { id: 'T9', reason: 'no such task in the working set' },
       { id: 'T1', reason: 'the task is done' },
@@ -172,12 +175,12 @@ describe('planMigration', () => {
   });
 
   it('skips a task that holds its issue already, so a rerun opens no second one', () => {
-    const plan = planMigration([issueRow()], tasksOf(testTask({ ref: `gh:${REPO}#7` })), [REPO], allow);
+    const plan = planMigration([issueRow()], tasksOf(testTask({ ref: `gh:${REPO}#7` })), [REPO], allow, OFF_RULE);
     assert.deepEqual(plan.skipped, [{ id: 'T1', reason: `the task has its issue already: gh:${REPO}#7` }]);
   });
 
   it('replaces a ref that is no issue, naming it', () => {
-    const plan = planMigration([issueRow()], tasksOf(testTask({ ref: 'notes/plan.md' })), [REPO], allow);
+    const plan = planMigration([issueRow()], tasksOf(testTask({ ref: 'notes/plan.md' })), [REPO], allow, OFF_RULE);
     assert.deepEqual(plan.skipped, []);
     assert.deepEqual(
       plan.creates.map((create) => [create.id, create.replaces]),
@@ -186,7 +189,7 @@ describe('planMigration', () => {
   });
 
   it("skips a repo outside the team's github.repos", () => {
-    const plan = planMigration([issueRow({ repo: 'acme/other' })], tasksOf(testTask()), [REPO, 'acme/pane'], allow);
+    const plan = planMigration([issueRow({ repo: 'acme/other' })], tasksOf(testTask()), [REPO, 'acme/pane'], allow, OFF_RULE);
     assert.deepEqual(plan.skipped, [{ id: 'T1', reason: `acme/other is not one of github.repos (${REPO}, acme/pane)` }]);
   });
 
@@ -196,14 +199,24 @@ describe('planMigration', () => {
       asked.push(`${task.id} ${ref}`);
       return 'not your task';
     };
-    const plan = planMigration([issueRow()], tasksOf(testTask()), [REPO], judge);
+    const plan = planMigration([issueRow()], tasksOf(testTask()), [REPO], judge, OFF_RULE);
     assert.deepEqual(asked, [`T1 gh:${REPO}#1`]);
     assert.deepEqual(plan.skipped, [{ id: 'T1', reason: 'not your task' }]);
   });
 
+  it('skips a task that must stay local whatever its row says, asking no judge (T3349)', () => {
+    const plan = planMigration([issueRow(), issueRow({ id: 'T2' }), issueRow({ id: 'T3' })], tasksOf(testTask({ ref: 'local: names a host' }), testTask({ id: 'T2', type: 'bug', critical: true }), testTask({ id: 'T3', owner: 'security' })), [REPO], () => 'asked', OFF_RULE);
+    assert.deepEqual(plan.creates, []);
+    assert.deepEqual(plan.skipped.map((skip) => skip.reason), [
+      'it gets no public issue: its ref keeps it local; clear that ref first (update --ref none) once it may be public',
+      'it gets no public issue: it is critical, and its issue could tell a security hole',
+      'it gets no public issue: the security reviewer (security) owns it',
+    ]);
+  });
+
   it('lists each live task no row names, and leaves out finished ones', () => {
     const tasks = tasksOf(testTask(), testTask({ id: 'T3', status: 'verifying' }), testTask({ id: 'T4', status: 'done' }), testTask({ id: 'T5', status: 'in-progress' }));
-    assert.deepEqual(planMigration([issueRow()], tasks, [REPO], allow).unrowed, ['T3', 'T5']);
+    assert.deepEqual(planMigration([issueRow()], tasks, [REPO], allow, OFF_RULE).unrowed, ['T3', 'T5']);
   });
 });
 
@@ -214,6 +227,7 @@ describe('previewMarkdown', () => {
       tasksOf(testTask({ ref: 'notes/plan.md' }), testTask({ id: 'T2' }), testTask({ id: 'T3' })),
       [REPO],
       allow,
+      OFF_RULE,
     );
     assert.equal(
       previewMarkdown(plan),
@@ -254,5 +268,24 @@ describe('previewMarkdown', () => {
     const empty = { creates: [], local: [], skipped: [], unrowed: [] };
     assert.equal(countsLine(empty), '0 issue(s) to open, 0 kept local, 0 skipped, 0 live task(s) with no row');
     assert.equal(previewMarkdown(empty).split('None.').length - 1, 4);
+  });
+});
+
+describe('taskIssueRow', () => {
+  it("makes one task's issue row from its own kind of work and priority, the wording trimmed (T3349)", () => {
+    assert.deepEqual(taskIssueRow(testTask({ type: 'bug', priority: 0 }), REPO, ' Retry fails ', ' Why. ', openPostGate()), {
+      ok: true,
+      value: issueRow({ type: 'bug', priority: 'p1', title: 'Retry fails', body: 'Why.' }),
+    });
+    for (const type of [null, 'task'] as const) {
+      const row = taskIssueRow(testTask({ type, priority: 3 }), REPO, 'A', 'B', openPostGate());
+      assert.ok(row.ok && row.value.type === 'task' && row.value.priority === 'p3', type ?? 'null');
+    }
+  });
+
+  it('refuses wording a row would be refused for: empty, naming a task id (T3349)', () => {
+    assert.equal(taskIssueRow(testTask(), REPO, ' ', 'Why.', openPostGate()).ok, false);
+    const named = taskIssueRow(testTask(), REPO, 'Retry fails', 'Follows T12.', openPostGate());
+    assert.ok(!named.ok && /T12/u.test(named.error), JSON.stringify(named));
   });
 });

@@ -2,14 +2,17 @@ import { resolve } from 'node:path';
 import { KIT_NAME } from '../../core/home.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { issueRef } from '../../sync/map.ts';
-import { countsLine, parseMigrateRows, planMigration, previewMarkdown, replacedRefNote, type MigrateCreate, type MigratePlan, type MigrateRow, type RefJudge } from '../../sync/migrate.ts';
-import { assignDesign } from '../../issues/assignable.ts';
-import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
-import { DESIGN_LABEL } from '../../issues/design-label.ts';
+import { localOnlyRuleOf } from '../../sync/local-only.ts';
+import { countsLine, parseMigrateRows, planMigration, previewMarkdown, replacedRefNote, taskIssueRow, type MigrateCreate, type MigratePlan, type MigrateRow, type RefJudge } from '../../sync/migrate.ts';
+import { issueRepoOf } from '../../sync/issue-at-add.ts';
+import type { Task } from '../../register/fold.ts';
+import type { Verdict } from '../../register/policy.ts';
+import { settleNewIssue } from '../../issues/at-create.ts';
+import { atCreateSetupOf } from '../../composition/issue-assignees.ts';
 import { GITHUB_REPOS_HOST } from '../../issues/host.ts';
 import type { PostGate } from '../../outside-text/post-gate.ts';
 import { RegisterPolicy } from '../../register/policy.ts';
-import { onePositional, type ParsedArgs } from '../args.ts';
+import { noPositionals, onePositional, UsageError, type ParsedArgs } from '../args.ts';
 import { callerOf } from '../inputs.ts';
 import { connectorTeamOf, hostsOf } from '../issue-hosts.ts';
 import { sessionIdOf } from '../kit.ts';
@@ -25,18 +28,21 @@ export const SHOWN_UNROWED = 20;
 
 /**
  * `issue migrate <file> [--out <preview.md>] [--yes]` (T2550): moves the caller's team's tasks to GitHub issues from a
- * file of JSON-lines rows (sync/migrate.ts), each a task's public wording or the reason it stays local. Without
+ * file of JSON-lines rows (sync/migrate.ts), each a task's public wording or the reason it stays local;
+ * `issue migrate --task <id> --issue <title> --issue-body <text> [--issue-repo <owner/name>]` (T3349) opens one task's
+ * issue with no file, its kind of work and priority the task's own, in the repository `add --issue` would pick. Without
  * `--yes` it writes nothing but the `--out` preview, a page with every issue in full for a reviewer. `--yes` opens
  * each planned issue through the issue host port (issues/host.ts; on GitHub with the token saved for the repository's
  * owner, never the gh login; no saved token, or one the store could not read, stops the run), then points
  * the task's ref at it as `update <id> --ref` by the caller would, so the sync adds no second
- * task for it; a ref that is no issue gives way, named in the update's note. A design issue it opens is assigned to
- * the team's design assignees; an assign that fails is reported and stops nothing, as the status push assigns it later.
+ * task for it; a ref that is no issue gives way, named in the update's note. Each issue it opens is assigned and typed
+ * as the status and field pushes would (settleNewIssue, T3349); a write that fails is reported and stops nothing, as
+ * those pushes set it later.
  * It stops at the first failure, and a rerun skips each task already holding its issue. Exit 1 when
  * gh failed, 2 when the register refused a ref, else 0.
  */
 export async function issueMigrate(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
-  const path = resolve(runtime.cwd, onePositional(args, 'file'));
+  const one = args.flags.get('task');
   const write = args.switches.has('yes');
   const caller = callerOf(args.flags, runtime.env);
   const team = await openTeam(runtime, write ? 'write' : 'read');
@@ -53,13 +59,16 @@ export async function issueMigrate(args: ParsedArgs, runtime: CliRuntime): Promi
     return EXIT.ok;
   }
   const scanner = new SecretScanner(team.config.register.secretPatterns);
-  const rows = await rowsAt(runtime, path, teamPostGate(team.roster, team.config, scanner));
+  const gate = teamPostGate(team.roster, team.config, scanner);
   const { snapshot, elsewhere } = await team.register.snapshotWithElsewhere();
+  const rows = one === undefined ? await rowsAt(runtime, resolve(runtime.cwd, fileOf(args)), gate) : [taskRow(args, snapshot.state.tasks.get(one), one, (asked) => issueRepoOf(asked, team.config.github), gate)];
   const judge: RefJudge = (task, ref) => {
     const verdict = policy.update(task, by, { ref }, refNote(task.ref), snapshot.state, elsewhere);
     return verdict.ok ? undefined : verdict.error;
   };
-  const plan = planMigration(rows, snapshot.state.tasks, team.config.github.repos, judge);
+  const planned = planMigration(rows, snapshot.state.tasks, team.config.github.repos, judge, localOnlyRuleOf(team.config));
+  // One task's run says nothing of the tasks it was never asked about.
+  const plan = one === undefined ? planned : { ...planned, unrowed: [] };
   const out = args.flags.get('out');
   if (out !== undefined) {
     const at = resolve(runtime.cwd, out);
@@ -70,10 +79,46 @@ export async function issueMigrate(args: ParsedArgs, runtime: CliRuntime): Promi
   // Told of the issues that open only: a skipped row posts nothing.
   plan.creates.flatMap((create) => create.notes).forEach((note) => runtime.out.stderr(`NOTE ${note}`));
   if (!write) {
-    say(`PREVIEW nothing was written; ${KIT_NAME} issue migrate <file> --yes opens the issues and sets each task's ref`);
+    say(one === undefined ? `PREVIEW nothing was written; ${KIT_NAME} issue migrate <file> --yes opens the issues and sets each task's ref` : `PREVIEW nothing was written; the same command with --yes opens the issue and sets ${one}'s ref`);
     return EXIT.ok;
   }
   return openIssues(runtime, team, by, plan.creates, scanner);
+}
+
+/** The flags that give one task's issue. */
+const ISSUE_FLAGS = ['issue', 'issue-body', 'issue-repo'] as const;
+
+/** The row file a run without `--task` names; the issue flags belong to `--task`, a file's rows holding their own. */
+function fileOf(args: ParsedArgs): string {
+  if (ISSUE_FLAGS.some((flag) => args.flags.has(flag))) {
+    throw new UsageError('--issue, --issue-body and --issue-repo go with --task <id>: a row file holds each issue\'s own');
+  }
+  return onePositional(args, 'file');
+}
+
+/**
+ * The one row of `--task <id>`: the task's issue, in the repository `repoFor` picks from `--issue-repo` as `add --issue`
+ * would; refused when there is no such task or the wording is not public.
+ */
+function taskRow(args: ParsedArgs, task: Task | undefined, id: string, repoFor: (asked: string | undefined) => Verdict<string>, gate: PostGate): MigrateRow {
+  noPositionals(args);
+  const title = args.flags.get('issue');
+  const body = args.flags.get('issue-body');
+  if (title === undefined || body === undefined) {
+    throw new UsageError('--task takes --issue <title> and --issue-body <text>: the issue\'s public wording');
+  }
+  if (task === undefined) {
+    throw new RefusedError(`no task ${id} in the working set`);
+  }
+  const repo = repoFor(args.flags.get('issue-repo'));
+  if (!repo.ok) {
+    throw new RefusedError(repo.error);
+  }
+  const row = taskIssueRow(task, repo.value, title, body, gate);
+  if (!row.ok) {
+    throw new RefusedError(row.error);
+  }
+  return row.value;
 }
 
 /** The rows of the file at `path`; refused when it is missing or a row is bad, its wording as `gate` judges it. */
@@ -109,8 +154,9 @@ function planLines(plan: MigratePlan): string[] {
 /** Opens each issue and sets its task's ref, in order, stopping at the first failure. */
 async function openIssues(runtime: CliRuntime, team: Team, by: string, creates: readonly MigrateCreate[], scanner: SecretScanner): Promise<ExitCode> {
   const say = (line: string): void => runtime.out.stdout(line);
-  // planMigration plans issues only for github.repos, GitHub's list, so every one opens on GitHub's tracker.
+  // planMigration plans issues only for the team's repos list, which the repos host serves, so each opens on its tracker.
   const host = (await hostsOf(GITHUB_REPOS_HOST, runtime, scanner, connectorTeamOf(team.paths.team, team.config))).tracker;
+  const setup = atCreateSetupOf(team.config);
   const told = new Set<string>();
   let opened = 0;
   const stopped = (id: string): string => `STOPPED at ${id} after opening ${opened} issue(s); fix the cause and rerun: tasks holding their issue are skipped`;
@@ -141,9 +187,7 @@ async function openIssues(runtime: CliRuntime, team: Team, by: string, creates: 
     reportRotation(runtime, verdict.value.rotation, team.paths);
     opened += 1;
     say(`OPENED ${create.id} ${ref}`);
-    if (create.draft.labels.includes(DESIGN_LABEL)) {
-      (await assignDesign(host, end.target, issueAssigneesOf(team.config).design, `${create.id} ${ref}`, 'the status push assigns it later')).forEach(say);
-    }
+    await settleNewIssue(host, end.target, verdict.value.task, create.draft.labels, setup, `${create.id} ${ref}`, say);
   }
   say(`DONE opened ${opened} issue(s) and set each task's ref`);
   return EXIT.ok;
