@@ -62,7 +62,7 @@ async function runInProcess(launcher) {
       // Parts of a hook call's answer, which a status line never gives.
       blockReplies: new Map(),
       writeReply: () => {},
-      hasReplied: () => false,
+      output: () => '',
       onEnd: () => {},
       exit: () => {
         refused = true;
