@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.621.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.620.0...teamrig-v0.621.0) (2027-01-02)
+
+
+### Features
+
+* **config:** delivery.repos.&lt;name&gt;.ciRepeats names the local checks a repository's CI repeats (T8429) ([a803496](https://github.com/teamrig/teamrig/commit/a803496dfceadfc10a4762f72e41ad07338a5687))
+* **queue:** a check the repository's CI repeats is refused unless --local-why says why it runs here (T8429) ([0012a49](https://github.com/teamrig/teamrig/commit/0012a49e33f856bd587ebd27110ff86b21495154))
+* **queue:** a pure rule reads whether a step repeats a check the repository's CI runs (T8429) ([01741a6](https://github.com/teamrig/teamrig/commit/01741a6ce10579574cbac4d32f729e3e875a8fe2))
+* **queue:** a step's records carry why it runs a check CI repeats (T8429) ([5819a46](https://github.com/teamrig/teamrig/commit/5819a4693734d6dd44e6cf5d8d2bb2c8ff4aa75a))
+* **recall:** answer a question on the command line ([353fe14](https://github.com/teamrig/teamrig/commit/353fe14b311b67208168096485a22460c99f4bc2))
+* **recall:** build the recall index on the command line ([cd0e818](https://github.com/teamrig/teamrig/commit/cd0e818ff4b81ebb65afc526c6a1fb1506274c95))
+* **recall:** keep a task that stays off the tracker to its owner and leaders ([#3903](https://github.com/teamrig/teamrig/issues/3903)) ([47fd228](https://github.com/teamrig/teamrig/commit/47fd22812304e19142e687df2ec50402e1fa3ab0))
+* **recall:** leave out a hit whose source changed since the index was built ([#3903](https://github.com/teamrig/teamrig/issues/3903)) ([5447b2f](https://github.com/teamrig/teamrig/commit/5447b2f831a6b8c8bca5b7d438ced1ebcc583773))
+* **recall:** say in one place who may use the recall index ([86f33bd](https://github.com/teamrig/teamrig/commit/86f33bd1fd3503310e4df5e0bbcdb1fbd73730e3))
+* **recall:** say what each AI CLI gives recall ([955254a](https://github.com/teamrig/teamrig/commit/955254a4929431b16be463e942d0aa04a02cfbd9))
+* **test:** teamrig test refuses a check CI repeats before its log is made, and takes --local-why (T8429) ([d4dec06](https://github.com/teamrig/teamrig/commit/d4dec063d2fddb83a7492cd2d13f527f902fc20a))
+
+
+### Bug Fixes
+
+* **recall:** look past hits that cannot be shown until five can ([#3903](https://github.com/teamrig/teamrig/issues/3903)) ([29e64ec](https://github.com/teamrig/teamrig/commit/29e64ec0f7cd8861ad9e0a07147f58fa7273c788))
+* **recall:** name a skipped case record by its id alone ([#3903](https://github.com/teamrig/teamrig/issues/3903)) ([57681f7](https://github.com/teamrig/teamrig/commit/57681f750313a4438256cfef3e8a587b81dfa9c3))
+
 ## [0.620.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.619.0...teamrig-v0.620.0) (2027-01-02)
 
 
