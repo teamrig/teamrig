@@ -49,6 +49,12 @@ export function dueTime(task: Pick<Task, 'due'>, zone: TimeZone): number | undef
   return task.due === null ? undefined : parseDeadline(task.due, zone)?.getTime();
 }
 
+/** Whether the task's own deadline falls on `now`'s day in the team's `zone`, or is past. */
+export function isDueToday(task: Pick<Task, 'due'>, zone: TimeZone, now: number): boolean {
+  const due = dueTime(task, zone);
+  return due !== undefined && (due <= now || zone.day(new Date(due)) === zone.day(new Date(now)));
+}
+
 /**
  * Plan order on the tasks' own due dates: due date (undated last), then id; with no tree there is no band or score to
  * read. For rows no effective due reaches (finished tasks) and readers with no tree; {@link TaskTree.byPlanOrder} orders
