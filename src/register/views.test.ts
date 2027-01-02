@@ -25,6 +25,7 @@ import {
   formatVerifySummary,
   formatWaitingOnYou,
   formatWatchRow,
+  isDueToday,
   personWaitNotice,
   selectTasks,
   SHOWN_HISTORY_EVENTS,
@@ -787,6 +788,16 @@ describe("the views in the team's zone", () => {
   it('ends a bare due day at midnight there and reads a stored minute as UTC', () => {
     assert.equal(dueTime({ due: '2030-01-09' }, JERUSALEM), Date.parse('2030-01-09T21:59:59.999Z'));
     assert.equal(dueTime({ due: '2030-01-09 21:00' }, JERUSALEM), Date.parse('2030-01-09T21:00:00.000Z'));
+  });
+
+  it('counts a deadline of the day there, or a past one, as due today', () => {
+    const now = Date.parse('2030-01-08T22:30:00.000Z');
+    assert.equal(isDueToday({ due: '2030-01-09' }, JERUSALEM, now), true, 'the 9th began at 22:00 UTC there');
+    assert.equal(isDueToday({ due: '2030-01-09' }, TimeZone.UTC, now), false);
+    assert.equal(isDueToday({ due: '2030-01-09 21:00' }, JERUSALEM, now), true);
+    assert.equal(isDueToday({ due: '2030-01-02' }, JERUSALEM, now), true);
+    assert.equal(isDueToday({ due: '2030-01-10' }, JERUSALEM, now), false);
+    assert.equal(isDueToday({ due: null }, JERUSALEM, now), false);
   });
 
   it('orders a bare day by its end there', () => {

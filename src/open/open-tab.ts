@@ -7,7 +7,7 @@ import { launchEnvOf, type HostVariables } from '../core/child-env.ts';
 import type { Env } from '../core/home.ts';
 import type { TerminalDeclaration } from '../plugin-api/index.ts';
 import type { Processes } from './processes.ts';
-import { autoOrder, besideTerminal, insideVariables, paneLabel, windowClassAmong } from './terminal-places.ts';
+import { autoOrder, besideTerminal, firstNamesWindows, insideVariables, paneLabel, windowClassAmong } from './terminal-places.ts';
 import type { TabRequest, Terminal } from './terminals.ts';
 
 /**
@@ -100,6 +100,11 @@ export async function candidatesOf(choice: TerminalChoice, deps: Pick<OpenTabDep
  */
 export async function windowClassOf(choice: TerminalChoice, deps: Pick<OpenTabDeps, 'env' | 'platform'>): Promise<string | undefined> {
   return windowClassAmong(await placedTerminals(), await candidatesOf(choice, deps));
+}
+
+/** Whether the terminal `choice` opens a tab in can open it in a window of a given name (`firstNamesWindows`), so `open.teamWindow` does something here. */
+export async function namesWindows(choice: TerminalChoice, deps: Pick<OpenTabDeps, 'env' | 'platform'>): Promise<boolean> {
+  return firstNamesWindows(await placedTerminals(), await candidatesOf(choice, deps));
 }
 
 /** The token a new pane's wakes must carry: 32 random bytes, so no other pane's token and no guess allows a wake of it. */

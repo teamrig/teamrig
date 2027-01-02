@@ -27,6 +27,7 @@ import { approvalRolesOf, waitAnswerersOf } from '../../register/approval.ts';
 import { byFlagKind, checkTasks, leaderWaitFlags, noIssueFlags, peerWaitFlags, runFileFlags, unknownGoalFlags, untriagedFlags } from '../../register/check.ts';
 import { currentWeekOf } from '../../register/week.ts';
 import type { ApprovalVerdict, TaskFields } from '../../register/events.ts';
+import { namesWindows } from '../../open/open-tab.ts';
 import { fitLines, leftOfWeek, overLimitFlag, weekFit, type WeekFit } from '../../register/fit.ts';
 import type { Task } from '../../register/fold.ts';
 import type { RunFiles } from '../../register/hand-step.ts';
@@ -81,6 +82,7 @@ import { hostPinChanges, terminalHostsDir } from '../../composition/terminal-hos
 import { FEATURE_HINTS } from '../../composition/feature-hints.ts';
 import { hostChangedWarnings } from '../host-changed-check.ts';
 import { logSizeWarnings } from '../log-size-check.ts';
+import { closedSinceOf, hintDayOf, openTabsOf, readHintFacts } from '../hint-facts.ts';
 import { offHelpsWarnings } from '../off-helps-check.ts';
 import { githubLateWarnings } from '../github-late-check.ts';
 import { areaLabelWarnings } from '../area-label-check.ts';
@@ -114,7 +116,7 @@ import { connectorTeamOf } from '../issue-hosts.ts';
 import { loadTree, otherTeamConfigs, skillOwnersElsewhere, type KitTree, type TreeTeam } from '../tree.ts';
 import { readBursts } from '../burst-reading.ts';
 import { readScaleOutBudget } from '../hire-cost.ts';
-import { readWPerPct } from '../stored-week.ts';
+import { readStoredWeek, readWPerPct } from '../stored-week.ts';
 import { readSizeBase, readTaskSpend } from '../task-spend.ts';
 import { taskFilesLine } from '../task-files.ts';
 import { teamPostGate } from '../team-post-gate.ts';
@@ -1576,7 +1578,29 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const autoMode = [...(await autoModeStaleWarnings(runtime, own.paths, own.config)), ...(await autoModeInstallWarnings(runtime, own.paths, own.config, project))];
   const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
   const chat = chatConfigWarnings(own.team, own.config.chat, own.config.connectors, await teamChatConnectors(own.config));
-  const offHelps = offHelpsWarnings({ config: own.config, tasks, otherTeams: otherTeamConfigs(loaded, own.team) }, FEATURE_HINTS);
+  const hintFacts = await readHintFacts(
+    {
+      openTabs: async () => await openTabsOf(runtime, own.paths),
+      day: async () => await hintDayOf(own.config, async () => await readStoredWeek(runtime, own.paths, own.config, now.getTime())),
+      namesWindows: async () => await namesWindows(own.config.open.terminal, runtime),
+      closedSince: async () => await closedSinceOf(runtime.files, own.paths.sessionLog, own.config),
+    },
+    (line) => runtime.out.stderr(line),
+  );
+  const offHelps = offHelpsWarnings(
+    {
+      team: own.team,
+      config: own.config,
+      tasks,
+      otherTeams: otherTeamConfigs(loaded, own.team),
+      now: now.getTime(),
+      usedPct,
+      ...hintFacts,
+      machineTeams: loaded.teams.size,
+      zone,
+    },
+    FEATURE_HINTS,
+  );
   const lead = own.config.roles.lead;
   const cover = coverUnowned([...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...ownerGate, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...runaway, ...stalled, ...roles, ...chat, ...offHelps], own.snapshot.state.tasks.values(), runtime.userHome);
   return { sections, scope, skills, skillsDir: own.paths.skills, hires, duties, held, unowned: cover.unowned, covered: cover.covered, lead, decisions };

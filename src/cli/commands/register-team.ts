@@ -12,7 +12,7 @@ import { priorityText } from '../../register/model.ts';
 import type { Verdict } from '../../register/policy.ts';
 import type { Register, WriteResult } from '../../register/register.ts';
 import { TaskTree } from '../../register/tree.ts';
-import { assignedNotice, cut, dueTime, waitingOnYouText } from '../../register/views.ts';
+import { assignedNotice, cut, isDueToday, waitingOnYouText } from '../../register/views.ts';
 import { sameWait } from '../../register/waits.ts';
 import { WakeAsks } from '../../wake/asks.ts';
 import { HELD_PRIORITY } from '../../wake/decide.ts';
@@ -91,9 +91,7 @@ function urgentWhy(team: Team, task: Task, now: number): string | undefined {
   if (isRightNow(task.priority)) {
     return `is a ${priorityText(task.priority)}`;
   }
-  const due = dueTime(task, team.zone);
-  const today = due !== undefined && (due <= now || team.zone.day(new Date(due)) === team.zone.day(new Date(now)));
-  return today && team.config.open.idle.reopenForDueToday ? 'is due today' : undefined;
+  return team.config.open.idle.reopenForDueToday && isDueToday(task, team.zone, now) ? 'is due today' : undefined;
 }
 
 /**
