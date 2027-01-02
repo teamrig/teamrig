@@ -106,9 +106,10 @@ function loadingOf(tabs: readonly LoadingTab[], mb: number): { readonly loading?
  */
 export class MemoryGate {
   readonly config: MemoryGateConfig;
+  /** Reads the tabs still loading, for {@link judgeFree} and {@link judgeCommit}: one read serves every step judged at a look. */
+  readonly loading: LoadingTabs;
   private readonly probe: GateProbe;
   private readonly sleep: Sleep;
-  private readonly loading: LoadingTabs;
 
   constructor(probe: GateProbe, sleep: Sleep, config: MemoryGateConfig, loading: LoadingTabs) {
     this.probe = probe;
@@ -121,29 +122,21 @@ export class MemoryGate {
   async look(reserveMb: number, heldMb: number): Promise<MemoryLook> {
     const tabs = await this.loading();
     let freeMb = this.probe.freeMb();
-    let short = this.freeShort(freeMb, reserveMb, heldMb, tabs);
+    let short = this.judgeFree(freeMb, reserveMb, heldMb, tabs);
     for (let read = 1; short === undefined && read < FREE_READS; read += 1) {
       await this.sleep(READ_GAP_MS);
       freeMb = Math.min(freeMb, this.probe.freeMb());
-      short = this.freeShort(freeMb, reserveMb, heldMb, tabs);
+      short = this.judgeFree(freeMb, reserveMb, heldMb, tabs);
     }
-    return short ?? this.commitShort(await this.probe.commit(), reserveMb, tabs) ?? { kind: 'room', freeMb };
+    return short ?? this.judgeCommit(await this.probe.commit(), reserveMb, tabs) ?? { kind: 'room', freeMb };
   }
 
   /**
    * Whether `freeMb`, read before, is too low for a step that holds `reserveMb` beside the `heldMb` held for the steps on
-   * the host; undefined when it has room. The tabs still loading are read now: one opened since that read is not in it.
+   * the host and the `tabs` still loading, read no earlier than `freeMb`: a tab opened since is not in it. Undefined when
+   * it has room.
    */
-  async judgeFree(freeMb: number, reserveMb: number, heldMb: number): Promise<MemoryShort | undefined> {
-    return this.freeShort(freeMb, reserveMb, heldMb, await this.loading());
-  }
-
-  /** Whether `charge`, read before, leaves too little for a step that holds `reserveMb`, as {@link judgeFree} does; a host that gives none has room. */
-  async judgeCommit(charge: CommitCharge | undefined, reserveMb: number): Promise<CommitShort | undefined> {
-    return this.commitShort(charge, reserveMb, await this.loading());
-  }
-
-  private freeShort(freeMb: number, reserveMb: number, heldMb: number, tabs: readonly LoadingTab[]): MemoryShort | undefined {
+  judgeFree(freeMb: number, reserveMb: number, heldMb: number, tabs: readonly LoadingTab[]): MemoryShort | undefined {
     const tabsMb = tabs.reduce((total, tab) => total + tab.needMb, 0);
     const hostMb = this.probe.totalMb();
     const floorMb = hostFloorMb(this.config.floorMb, hostMb);
@@ -156,7 +149,8 @@ export class MemoryGate {
     return { kind: 'memory', freeMb, heldMb, needMb, floorMb, reserveMb, ...scaled, ...(capped ? { hostMb } : {}), ...loadingOf(tabs, tabsMb) };
   }
 
-  private commitShort(charge: CommitCharge | undefined, reserveMb: number, tabs: readonly LoadingTab[]): CommitShort | undefined {
+  /** Whether `charge`, read before, leaves too little for a step that holds `reserveMb`, as {@link judgeFree} does; a host that gives none has room. */
+  judgeCommit(charge: CommitCharge | undefined, reserveMb: number, tabs: readonly LoadingTab[]): CommitShort | undefined {
     const { commitMaxPct } = this.config;
     const tabsMb = tabs.reduce((total, tab) => total + tab.needCommittedMb, 0);
     if (charge === undefined || (charge.usedMb + tabsMb + reserveMb) * 100 <= commitMaxPct * commitCeilingMb(charge)) {

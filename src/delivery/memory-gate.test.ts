@@ -245,26 +245,26 @@ describe('shortText', () => {
 });
 
 describe('MemoryGate.judgeFree and judgeCommit (T8438)', () => {
-  it('judge numbers read before, with no read of free memory or of the commit charge', async () => {
+  it('judge numbers read before, with no read of free memory, of the commit charge or of the tabs', () => {
     const memory = new CountingMemory().readsFree(1);
-    const { gate, clock } = gateOf(memory);
-    assert.equal(await gate.judgeFree(6144, 2048, 0), undefined, '4096 kept free and 2048 for the step fit exactly');
-    assert.deepEqual(await gate.judgeFree(6144, 2048, 1), { kind: 'memory', freeMb: 6144, heldMb: 1, needMb: 6144, floorMb: 4096, reserveMb: 2048 });
-    assert.equal(await gate.judgeCommit({ usedMb: 27_392, limitMb: 32_000 }, 2048), undefined, '29440 MB is 92% of 32000 MB exactly');
-    assert.deepEqual(await gate.judgeCommit({ usedMb: 27_392, limitMb: 32_000 }, 2049), { kind: 'commit', usedMb: 27_392, limitMb: 32_000, maxPct: 92, reserveMb: 2049 });
-    assert.equal(await gate.judgeCommit(undefined, 2048), undefined, 'a host that gives no charge has room');
+    const clock = new FakeClock();
+    const gate = new MemoryGate(memory, clock.sleep, CONFIG, async () => assert.fail('the caller reads the tabs'));
+    assert.equal(gate.judgeFree(6144, 2048, 0, []), undefined, '4096 kept free and 2048 for the step fit exactly');
+    assert.deepEqual(gate.judgeFree(6144, 2048, 1, []), { kind: 'memory', freeMb: 6144, heldMb: 1, needMb: 6144, floorMb: 4096, reserveMb: 2048 });
+    assert.equal(gate.judgeCommit({ usedMb: 27_392, limitMb: 32_000 }, 2048, []), undefined, '29440 MB is 92% of 32000 MB exactly');
+    assert.deepEqual(gate.judgeCommit({ usedMb: 27_392, limitMb: 32_000 }, 2049, []), { kind: 'commit', usedMb: 27_392, limitMb: 32_000, maxPct: 92, reserveMb: 2049 });
+    assert.equal(gate.judgeCommit(undefined, 2048, []), undefined, 'a host that gives no charge has room');
     assert.equal(memory.freeMb(), 1, 'the queued read is still there');
     assert.equal(memory.commitReads, 0);
     assert.deepEqual(clock.sleeps, []);
   });
 
-  it('count the tabs that load now, one opened since the numbers were read too (T2199)', async () => {
-    let tabs: readonly LoadingTab[] = [];
-    const gate = new MemoryGate(new FakeHostMemory(), new FakeClock().sleep, CONFIG, async () => tabs);
+  it('count the tabs they are given, which the gate reads for its caller (T2199)', async () => {
+    const { gate } = gateOf(new CountingMemory(), CONFIG, TWO_TABS);
     const charge: CommitCharge = { usedMb: 24_000, limitMb: 32_000 };
-    assert.deepEqual([await gate.judgeFree(8000, 2048, 0), await gate.judgeCommit(charge, 2048)], [undefined, undefined]);
-    tabs = TWO_TABS;
-    assert.deepEqual((await gate.judgeFree(8000, 2048, 0))?.loading, { tabs: 2, mb: 2500 });
-    assert.deepEqual((await gate.judgeCommit(charge, 2048))?.loading, { tabs: 2, mb: 5000 });
+    assert.deepEqual([gate.judgeFree(8000, 2048, 0, []), gate.judgeCommit(charge, 2048, [])], [undefined, undefined]);
+    const tabs = await gate.loading();
+    assert.deepEqual(gate.judgeFree(8000, 2048, 0, tabs)?.loading, { tabs: 2, mb: 2500 });
+    assert.deepEqual(gate.judgeCommit(charge, 2048, tabs)?.loading, { tabs: 2, mb: 5000 });
   });
 });
