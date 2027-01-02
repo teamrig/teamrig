@@ -149,8 +149,9 @@ has its usage and the plugin's guide describes every field. What the design abov
 - **`config`.** Each key of the schema is a row, as `teamrig config get --json` prints it. The schema marks a key
   that names where a secret is kept (`x-teamrig-served: location`): its value is never served, only a fixed note,
   and a key of that kind with no mark is read as marked. A value comes less every key the schema does not name.
-  A row's path is what a reader asks by, so renaming a config key takes a field away from it: a spec pins the paths
-  teamrig-ui reads, and one of them is renamed only once the released pane reads both names.
+  A row's path is what a reader asks by, so renaming a config key takes a field away from it: a removal, which
+  follows the major version rule (Versions and notice). On top of that rule, a spec pins the paths teamrig-ui reads,
+  and one of them is renamed only once the released pane reads both names.
 - **`plan` (1.1).** A reader must not rank tasks itself: plan order needs every register of the tree, the goals and
   the metered spend, and a second copy of that rule would drift. So `plan` serves the answers of teamrig's own task
   tree, the tree `teamrig list` prints from: the team's active tasks in plan order, each with the keys of that
@@ -363,9 +364,9 @@ terminal a **host**: a program teamrig runs, speaking a small protocol, in the m
 - The interface has its own version, `interface`, apart from the plugin's. Read documents, act results, event frames
   and host answers all carry it.
 - **Minor** (1.0 to 1.1): a new document, field, act, frame or request. Readers ignore what they do not know.
-- **Major** (1.x to 2.0): a removal or a change in meaning. teamrig serves the old major beside the new one for at
-  least 30 days, and gives notice at least 30 days before, in the release notes and as a `deprecated` field on what
-  goes.
+- **Major** (1.x to 2.0): a removal or a change in meaning; renaming a served config key is a removal. teamrig serves
+  the old major beside the new one for at least 30 days, and gives notice at least 30 days before, in the release
+  notes and as a `deprecated` field on what goes.
 - **A security fix may break the interface at once, without notice.** The release notes name what broke once the fix
   ships.
 - A tool or host states the range it supports; teamrig refuses a range it cannot serve, and says which it serves.
