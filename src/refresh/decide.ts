@@ -788,6 +788,12 @@ function smallAgain(state: Extract<RefreshState, { readonly phase: 'boundary' | 
   return fresh ? { ...counted, baseline: null } : counted;
 }
 
+/** The line that points a fresh start at its handover, with the host's own words on reading before an edit where it has such a rule. */
+function handoverPointer(task: string | null, handoverPath: string, readBeforeEdit: string | undefined): string {
+  const after = task === null ? 'mid-task' : `after ${task}`;
+  return [`You were refreshed ${after}; read your handover first: ${handoverPath}. Then carry on with its next steps.`, ...(readBeforeEdit === undefined ? [] : [readBeforeEdit])].join(' ');
+}
+
 /**
  * SessionStart: the first fresh start after the handover was written points the session at it, once, and, on a host
  * that refuses an edit of a file the new context has not read (`readBeforeEdit`, the host's own words), says so: on
@@ -812,10 +818,9 @@ export function decideStart(
     return reset === state ? { kind: 'none' } : { kind: 'reset', state: reset };
   }
   if (state.phase === 'ready' && FRESH_STARTS.has(start)) {
-    const after = state.task === null ? 'mid-task' : `after ${state.task}`;
     return {
       kind: 'inject',
-      note: [`You were refreshed ${after}; read your handover first: ${handoverPath}. Then carry on with its next steps.`, ...(readBeforeEdit === undefined ? [] : [readBeforeEdit])].join(' '),
+      note: handoverPointer(state.task, handoverPath, readBeforeEdit),
       state: { phase: 'refreshed', task: state.task, at: now, baseline: null },
     };
   }
@@ -823,6 +828,25 @@ export function decideStart(
     return { kind: 'reset', state: { ...state, tokens: null } };
   }
   return { kind: 'none' };
+}
+
+/**
+ * The pointer once more, for a prompt that gives the start a cut hook began at `missedSince` (epoch ms): a refresh taken
+ * since was taken by that hook and told to no one (T8093). Undefined for any other state or start, which `decideStart`
+ * answers; the state stays as taken, so this changes none.
+ */
+export function pointerAgain(
+  state: RefreshState | undefined,
+  start: StartKind | undefined,
+  settings: Pick<RefreshSettings, 'enabled'>,
+  handoverPath: string,
+  missedSince: number | undefined,
+  readBeforeEdit: string | undefined,
+): string | undefined {
+  if (!settings.enabled || state?.phase !== 'refreshed' || start === undefined || !FRESH_STARTS.has(start) || missedSince === undefined) {
+    return undefined;
+  }
+  return Date.parse(state.at) >= missedSince ? handoverPointer(state.task, handoverPath, readBeforeEdit) : undefined;
 }
 
 /**

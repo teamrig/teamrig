@@ -18,10 +18,7 @@ import { ModelNoticeStore } from '../../hooks/model-notices.ts';
 import { sentMessageOf } from '../../hooks/cold-send.ts';
 import { failedSendLine, failedSendOf } from '../../hooks/failed-send.ts';
 import { deliveredSendOf } from '../../hooks/route-reminder.ts';
-import { firstHint, JsonlHintLog } from '../../hooks/hint-log.ts';
-import { SessionLog } from '../../sessions/log.ts';
-import { SessionRecordStore } from '../../sessions/record.ts';
-import { missedStartOf } from '../hookless-reopen.ts';
+import { JsonlHintLog } from '../../hooks/hint-log.ts';
 import { showsLiveTasks } from '../../hooks/live-tasks.ts';
 import { requirementsNoteOnce } from '../../hooks/requirements-note.ts';
 import { helperOf } from '../../hooks/helper-start.ts';
@@ -39,6 +36,7 @@ import { TRANSCRIPT_TAIL_BYTES } from '../../names/title.ts';
 import {
   decideStart,
   decideStop,
+  pointerAgain,
   reaskGrowth,
   thousands,
   type StopContext,
@@ -88,7 +86,8 @@ import { turnEndWeekReading } from './hook-turn-end-week.ts';
 import { promptSecretBlock } from './hook-prompt-secret.ts';
 import { checkHooklessTabs } from './hook-hookless.ts';
 import { dueFactsAt, inMeetingNow } from './hook-refresh-mod.ts';
-import { recordPromptSession, recordSessionStart } from './hook-session-record.ts';
+import { beginStart, missedStartAtPrompt, type MissedStart } from './hook-missed-start.ts';
+import { recordSessionStart } from './hook-session-record.ts';
 import { envSession, hookScopeOf, readHookInput, sessionScopeOf, sessionTeam, startSessionOf, teamScopeOf, teamSessionOf, turnLeadPathsOf, type SessionScope, type TeamScope } from './hook-input.ts';
 import { writeReply } from '../hook-reply.ts';
 import { ownerDelegatesNow } from './delegation.ts';
@@ -221,10 +220,9 @@ async function cancelledRestartLine(
  * of Claude Code's prompt history (hook-prompt-secret.ts); a stopped prompt gets nothing below. Else it
  * logs a team session's prompt for the task pane (hook-turn-log.ts), cancels a pending
  * automatic restart (not for a wake the wake check sent through it), binds a hand-started tab by its title, gives the
- * start of a reopened tab whose start hook did not run (`missedStartText`), notes a Claude Code rename of the session, titles a
+ * start of a tab whose start hook did not run or was cut (hook-missed-start.ts), notes a Claude Code rename of the session, titles a
  * bound tab that has no title after its session (so a /clear keeps it bound), says once how to bind a tab that is
- * not bound, moves the session's record to this conversation when it names another (hook-session-record.ts
- * recordPromptSession), shows the session's new inbox lines, to a leader the register changes in its tree since its last prompt
+ * not bound, moves the session's record to this conversation when it names another, shows the session's new inbox lines, to a leader the register changes in its tree since its last prompt
  * (hook-leader-digest.ts) and, once per level while it is past its daily budget and the
  * team is ahead of its pace line, tells the model to finish the step in hand; or one line when its team pointer
  * is broken.
@@ -269,13 +267,10 @@ export async function inboxReminder(args: ParsedArgs, runtime: CliRuntime): Prom
   const hint = await bindHintOnce(runtime, kit, binding, hostSession);
   // Found like a rename: `$TEAMRIG_SESSION` first, so a session is shown its lines before its first `inbox read`.
   const session = await teamSessionOf(runtime, kit, own.roster, hostSession);
-  // As the start would have, before anything else reads the session's state; never fails the prompt.
-  const missedStart = session === undefined ? undefined : await missedStartText(runtime, kit, found.team, own.roster, session, event).catch(() => undefined);
   const id = rosterIdOf(own.roster, session);
-  if (id !== undefined) {
-    // After a missed start, which records the session itself.
-    await recordPromptSession(runtime, kit, own.roster.ids, id, hostSession, event.transcript);
-  }
+  // As the start would have, before anything else reads the session's state; never fails the prompt.
+  const missed = id === undefined ? undefined : await missedStartAtPrompt(runtime, kit, own.roster.ids, { id, hostSession, transcript: event.transcript });
+  const missedText = missed === undefined ? undefined : await missedStartText(runtime, kit, found.team, event, missed).catch(() => undefined);
   // Taken once: teamrig's wake is known by the text it kept for the tab, which marks one prompt only.
   // A prompt whose wake record cannot be read is told as unknown (null), not as a person's.
   const sent = session === undefined ? undefined : await sentPromptOf(runtime, kit.paths.wake, session, event).catch(() => null);
@@ -298,41 +293,21 @@ export async function inboxReminder(args: ParsedArgs, runtime: CliRuntime): Prom
   const lines = session === undefined ? undefined : await inboxLinesFor(runtime, kit, session, hostSession, teamZone(config, runtime));
   // An unreadable title may be one the user set, so only a title read as absent is given.
   const sessionTitle = title.kind === 'read' ? tabTitleFor(own.roster, session, title.title) : undefined;
-  const texts = [missedStart, bound, renamed, hint, cancelled, lines, digest, budgetLine].filter((text): text is string => text !== undefined);
+  // Marked given last: a prompt cut before its reply leaves the start to the next one.
+  const startText = missed !== undefined && missedText !== undefined && (await missed.give()) ? missedText : undefined;
+  const texts = [startText, bound, renamed, hint, cancelled, lines, digest, budgetLine].filter((text): text is string => text !== undefined);
   writeReply(runtime, 'prompt', { context: texts.length === 0 ? undefined : texts.join('\n'), sessionTitle });
   return EXIT.ok;
 }
 
 /**
- * The start of session `session` when its tab's start hook did not run (T7644): under load a reopened tab can run no
- * start hook while its later hooks run, which leaves the session's record on the closed tab's process (wakes and the
- * idle pass go by it) and the session without its rules. Its prompt finds the reopen (`missedStartOf`) and runs the
- * start there, once per reopen and host session; undefined when no start was missed.
+ * The text of a start the tab missed (hook-missed-start.ts), run at its prompt as the start hook would have: that hook
+ * did not run (T7644) or was cut at its time limit (T8093), which left the session without its rules and its handover.
  */
-async function missedStartText(runtime: CliRuntime, kit: Kit, team: string, roster: Roster, session: string, event: HookEvent): Promise<string | undefined> {
-  const id = rosterIdOf(roster, session);
-  const hostSession = event.session;
-  if (id === undefined || hostSession === undefined) {
-    return undefined;
-  }
-  const { records } = await new SessionLog(runtime.files, kit.paths.sessionLog).read();
-  const missed = missedStartOf(records, await new SessionRecordStore(runtime.files, kit.paths).read(id), id);
-  if (missed === undefined) {
-    return undefined;
-  }
-  const start = missed.resumed === hostSession ? 'resumed' : 'new';
-  // The record first, before the hint and the start's heavy reads: a hook cut at its timeout after marking the hint
-  // left the record on the closed tab's process for good, and the idle pass reopened the session again (T7807). The
-  // start below records again and finds this run its own, so its notes are the ones given.
-  await recordSessionStart(runtime, kit, roster.ids, id, hostSession, event.transcript, start);
-  // Recorded before the start runs: a start whose record cannot be written gives its rules once, not at every prompt.
-  const log = new JsonlHintLog(agedLogOf(runtime, kit.paths, 'bind-hints'));
-  if (!(await firstHint(log, hostSession, `missed-start ${new Date(missed.at).toISOString()}`, new Date(runtime.clock.now())))) {
-    return undefined;
-  }
-  const { context, parts } = await startContextOf(runtime, kit, team, { ...event, start });
+async function missedStartText(runtime: CliRuntime, kit: Kit, team: string, event: HookEvent, missed: MissedStart): Promise<string> {
+  const { context, parts } = await startContextOf(runtime, kit, team, { ...event, start: missed.kind, missedSince: missed.since });
   const notes = [parts.duplicateNote, parts.modelNote, parts.recordNote, parts.modesNote, parts.envBindNote].filter((note): note is string => note !== undefined);
-  return [`${KIT_NAME}: this tab's start hook did not run, so its start comes with this prompt.`, context, ...notes].join('\n');
+  return [`${KIT_NAME}: this tab's start hook did not run to its end, so its start comes with this prompt.`, context, ...notes].join('\n');
 }
 
 /**
@@ -460,7 +435,12 @@ async function helperGateOf(runtime: CliRuntime, event: HookEvent): Promise<Hook
 }
 
 /** What a session's start reads of its hook event. */
-type StartEvent = Pick<HookEvent, 'session' | 'cwd' | 'transcript' | 'title' | 'start' | 'model'>;
+type StartEvent = Pick<HookEvent, 'session' | 'cwd' | 'transcript' | 'title' | 'start' | 'model'> & MissedSince;
+
+/** When the cut start a prompt gives again began, epoch ms; undefined at a start of the hook's own. */
+interface MissedSince {
+  readonly missedSince?: number;
+}
 
 /** What the carry reads of a start: its kind and the fresh transcript. */
 export type CarryEvent = Pick<StartEvent, 'start' | 'transcript'>;
@@ -610,9 +590,13 @@ async function carryOfTranscript(runtime: CliRuntime, transcript: string, now: n
   return reader === undefined ? undefined : readCarry(reader, runtime.files, transcript, now, carryPlaces(runtime), inherited, handoverPath);
 }
 
-async function carryFrom(runtime: CliRuntime, store: RefreshStore, id: string, transcript: string, now: number): Promise<CarryRead> {
+/**
+ * The record's jobs count for the old session, and for the fresh one too: a start cut after it moved them to the fresh
+ * transcript is given again (T8093), and would else lose them. Jobs are keyed by id, so none is counted twice.
+ */
+async function carryFrom(runtime: CliRuntime, store: RefreshStore, id: string, transcript: string, fresh: string | undefined, now: number): Promise<CarryRead> {
   const record = await store.carried(id);
-  const inherited = record?.transcript === transcript ? record.crons : [];
+  const inherited = record !== undefined && (record.transcript === transcript || record.transcript === fresh) ? record.crons : [];
   return { carry: await carryOfTranscript(runtime, transcript, now, inherited, store.handoverPath(id)), inherited };
 }
 
@@ -639,7 +623,7 @@ async function carriedLinesOf(runtime: CliRuntime, store: RefreshStore, id: stri
   const start = carryStartOf(kind);
   let read: CarryRead;
   try {
-    read = await carryFrom(runtime, store, id, transcript, now);
+    read = await carryFrom(runtime, store, id, transcript, fresh, now);
   } catch (error) {
     return [`${KIT_NAME} could not read what your old session left in ${transcript} (${errorMessage(error)}); check CronList against your handover.`];
   }
@@ -754,7 +738,13 @@ async function refreshStartOf(runtime: CliRuntime, kit: Kit, config: KitConfig, 
     await store.adoptOlderHandover(id);
     const now = new Date(runtime.clock.now()).toISOString();
     const state = await store.state(id);
-    const decision = decideStart(state, start.start, config.refresh, store.handoverPath(id), now, fileRoutesOf(runtime)?.readBeforeEdit);
+    const readBeforeEdit = fileRoutesOf(runtime)?.readBeforeEdit;
+    // First, as decideStart reads a taken refresh as one the session was told of.
+    const again = pointerAgain(state, start.start, config.refresh, store.handoverPath(id), start.missedSince, readBeforeEdit);
+    if (again !== undefined) {
+      return { note: [again, ...(await refreshNoteLinesOf(runtime, kit, config, store, id, state, start))].join('\n'), refreshed: true };
+    }
+    const decision = decideStart(state, start.start, config.refresh, store.handoverPath(id), now, readBeforeEdit);
     if (decision.kind !== 'inject') {
       if (decision.kind === 'reset') {
         await store.setState(id, decision.state);
@@ -762,9 +752,12 @@ async function refreshStartOf(runtime: CliRuntime, kit: Kit, config: KitConfig, 
       const recordNote = config.refresh.enabled ? await carryRecordAt(runtime, store, id, start) : undefined;
       return recordNote === undefined ? NO_REFRESH : { note: recordNote, refreshed: false };
     }
-    await store.setState(id, decision.state);
+    // The slow reads first: a hook cut in them leaves the handover ready for the next start. Then the time of the take is
+    // read again, as the wake answers only to a take a moment old (WAKE_WINDOW_MS).
+    const lines = await refreshNoteLinesOf(runtime, kit, config, store, id, state, start);
+    await store.setState(id, { ...decision.state, at: new Date(runtime.clock.now()).toISOString() });
     await store.clearRequest(id);
-    return { note: [decision.note, ...(await refreshNoteLinesOf(runtime, kit, config, store, id, state, start))].join('\n'), refreshed: true };
+    return { note: [decision.note, ...lines].join('\n'), refreshed: true };
   } catch (error) {
     return { note: `${KIT_NAME} could not check for a refresh handover (${errorMessage(error)}); if you wrote one before a /clear, read it first.`, refreshed: false };
   }
@@ -1069,6 +1062,7 @@ export async function sessionStart(args: ParsedArgs, runtime: CliRuntime): Promi
     writeReply(runtime, 'session-start', sessionStartReply(await helperContextOf(runtime, kit, event?.session, helper.agentType)));
     return EXIT.ok;
   }
+  const given = await beginStart(runtime, kit, event?.session, event?.start);
   const { context, parts } = await startContextOf(runtime, kit, found.team, event);
   const requirementsNote = await requirementsNoteOnce({
     // The status line an opening session shows names what the node and git steps find: the note keeps the rest.
@@ -1084,6 +1078,7 @@ export async function sessionStart(args: ParsedArgs, runtime: CliRuntime): Promi
   }
   const status = opens ? await statusNoticeOf(runtime, { kind: 'team', team: found.team, seat: startSeatOf(kit, parts) }, { kind: 'found', team: found.team, load: kit.load }, kit) : undefined;
   writeReply(runtime, 'session-start', sessionStartReply(context, [status, parts.duplicateNote, parts.modelNote, parts.recordNote, parts.modesNote, parts.envBindNote, requirementsNote]));
+  await given();
   return EXIT.ok;
 }
 
@@ -1122,7 +1117,7 @@ interface StartContext {
  * and the context it gives the model. The SessionStart hook runs it, and the prompt hook of a tab whose start that hook
  * missed (T7644).
  */
-async function startContextOf(runtime: CliRuntime, kit: Kit, team: string, event: HookEvent | undefined): Promise<StartContext> {
+async function startContextOf(runtime: CliRuntime, kit: Kit, team: string, event: (HookEvent & MissedSince) | undefined): Promise<StartContext> {
   const parts = kit.load.status === 'loaded' ? await teamPartsOf(runtime, kit, kit.load.config, event ?? UNKNOWN_START) : UNLOADED_PARTS;
   const rules = sessionStartContext({ team, load: kit.load, ...parts, command: KIT_NAME, platform: runtime.platform, clock: rulesClockOf(runtime) });
   // A resumed or compacted session's transcript tells the restriction its last turn ran under; a new one's tells none yet.

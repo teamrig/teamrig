@@ -12,6 +12,7 @@ import {
   HANDOVER_SECTIONS,
   missingSections,
   noticeOf,
+  pointerAgain,
   REASK_SHARE,
   reaskGrowth,
   SMALLEST_MODEL_WINDOW,
@@ -810,6 +811,33 @@ describe('decideReady', () => {
 
 /** The line a host that refuses an edit of an unread file gives (Claude Code's shape). */
 const READ_BEFORE_EDIT = 'Read a file with the Read tool before you Edit or Write it: a read by cat or sed, or one before the refresh, does not count.';
+
+describe('pointerAgain (T8093)', () => {
+  const TAKEN: RefreshState = { phase: 'refreshed', task: 'T12', at: NOW, baseline: null };
+  const SINCE = Date.parse(NOW);
+  const again = (state: RefreshState | undefined, start: 'cleared' | 'new' | 'compacted' | 'resumed' | undefined, since: number | undefined, enabled = true): string | undefined =>
+    pointerAgain(state, start, { enabled }, HANDOVER, since, undefined);
+
+  it('points a fresh start at the handover again when the cut start it stands for took the refresh', () => {
+    for (const start of ['cleared', 'new'] as const) {
+      assert.equal(again(TAKEN, start, SINCE), `You were refreshed after T12; read your handover first: ${HANDOVER}. Then carry on with its next steps.`, start);
+    }
+  });
+
+  it('says nothing of a refresh taken before that start, at a start that keeps its context, or with no cut start', () => {
+    assert.equal(again(TAKEN, 'cleared', SINCE + 1), undefined);
+    assert.equal(again(TAKEN, 'compacted', SINCE), undefined);
+    assert.equal(again(TAKEN, 'resumed', SINCE), undefined);
+    assert.equal(again(TAKEN, undefined, SINCE), undefined);
+    assert.equal(again(TAKEN, 'cleared', undefined), undefined);
+  });
+
+  it('leaves a handover still ready to decideStart, and says nothing with the refresh off', () => {
+    assert.equal(again(READY, 'cleared', 0), undefined);
+    assert.equal(again(undefined, 'cleared', 0), undefined);
+    assert.equal(again(TAKEN, 'cleared', SINCE, false), undefined);
+  });
+});
 
 describe('decideStart', () => {
   it("gives a host with no read-before-edit rule only the handover pointer, never another host's tool (T7703)", () => {
