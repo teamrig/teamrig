@@ -70,6 +70,34 @@
         }
       }
     },
+    "about": {
+      "description": "What people call this project and how they tell it from the others on the machine. A project is a root team with the teams under it, so only a team with no parent takes this block.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The project's name for people, one line of plain text. Unset, the team's id stands for it.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "description": {
+          "description": "What the project is, one line of plain text.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "group": {
+          "description": "A set of projects to show together, such as one customer's: write the same text on each of them. It changes nothing a session may do.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "accent": {
+          "description": "The project's color, by name; each is drawn in a shade that reads on a light and on a dark background. A name this teamrig does not know is left out with a warning.",
+          "enum": ["blue", "teal", "green", "amber", "orange", "pink", "purple", "gray"]
+        }
+      }
+    },
     "sessions": {
       "description": "Every session id on the team, the lead included. Ids key every file and record, so they never change; a rename only appends to the team's rename log.",
       "type": "array",

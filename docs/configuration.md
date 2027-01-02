@@ -15,6 +15,7 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `$schema` | string |  | The JSON schema this file follows, for an editor's completion and checks. |
 | `configVersion` | integer (at least 1) | `1` | The config format. The CLI migrates older files and refuses to write newer ones. |
 | `team` | [object](#team) |  | Where the team sits in a tree of teams. A team with no parent is the root of its own tree. teamrig team create writes it. |
+| `about` | [object](#about) |  | What people call this project and how they tell it from the others on the machine. A project is a root team with the teams under it, so only a team with no parent takes this block. |
 | `sessions` (required) | array (unique) of [session name](#shared-types) |  | Every session id on the team, the lead included. Ids key every file and record, so they never change; a rename only appends to the team's rename log. |
 | `names` | map from [session name](#shared-types) to string (matching `^[a-z][a-z0-9-]{0,64}$`) | `{}` | Each session's first display and Claude Code session name, by id. A session not listed is named \<team>-\<id>. A name must be unique, never another session's id and never one Claude Code keeps for itself (main, team-lead, user, system), since a message to one never reaches a session. A rename in the team's rename log wins over it, and it keeps finding the session. |
 | `leads` | map from [session name](#shared-types) to array (at least 1 item, unique) of [session name](#shared-types) | `{}` | Each sub-lead's members, by id: a sub-lead leads the sessions it lists, and roles.lead every session no sub-lead lists; a sub-lead may list sub-leads, at any depth. A session has one leader, roles.lead is never a member, and no sub-lead leads itself. Written by teamrig promote and demote. |
@@ -115,6 +116,17 @@ Set by teamrig team moved when the team moved to another machine, and dropped by
 | --- | --- | --- | --- |
 | `to` (required) | string (matching `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`) |  | The machine the team moved to, as the owner named it. |
 | `at` (required) | string |  | When the owner froze the team here, a UTC time. |
+
+## `about`
+
+What people call this project and how they tell it from the others on the machine. A project is a root team with the teams under it, so only a team with no parent takes this block.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `name` | string (1 to 60 characters) |  | The project's name for people, one line of plain text. Unset, the team's id stands for it. |
+| `description` | string (1 to 240 characters) |  | What the project is, one line of plain text. |
+| `group` | string (1 to 60 characters) |  | A set of projects to show together, such as one customer's: write the same text on each of them. It changes nothing a session may do. |
+| `accent` | one of `"blue"`, `"teal"`, `"green"`, `"amber"`, `"orange"`, `"pink"`, `"purple"`, `"gray"` |  | The project's color, by name; each is drawn in a shade that reads on a light and on a dark background. A name this teamrig does not know is left out with a warning. |
 
 ## `roles`
 

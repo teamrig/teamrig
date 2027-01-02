@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { HOST_ADAPTERS } from '../composition/adapters.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { NAME_PATTERN, RESERVED_NAMES } from '../core/ids.ts';
+import { ABOUT_TEXT_LIMITS, PROJECT_ACCENTS } from './about.ts';
 import { MODEL_NAME_MAX_LENGTH, MODEL_NAME_PATTERN } from './launch.ts';
 import {
   APPLY_FLAG_PATTERN,
@@ -387,8 +388,20 @@ function hasDescription(node: JsonRecord): boolean {
 describe('config.schema.json', () => {
   it('describes every key the parser produces', async () => {
     const schema = await loadSchema();
-    const missing = [...walkConfig(asJson(EVERY_KEY), schema, '')].filter(([, , node]) => node === undefined).map(([path]) => path);
-    assert.deepEqual(missing, []);
+    // Only a root team takes `about`, and EVERY_KEY names a parent.
+    const root = { ...ROSTER, about: { name: 'Web shop', description: 'The shop.', group: 'Retail', accent: 'teal' } };
+    for (const raw of [EVERY_KEY, root]) {
+      const missing = [...walkConfig(asJson(raw), schema, '')].filter(([, , node]) => node === undefined).map(([path]) => path);
+      assert.deepEqual(missing, []);
+    }
+  });
+
+  it('takes the about texts and accents the parser takes (T8088)', async () => {
+    const schema = await loadSchema();
+    for (const key of ['name', 'description', 'group'] as const) {
+      assert.equal(nodeAt(schema, `about.${key}`)['maxLength'], ABOUT_TEXT_LIMITS[key], key);
+    }
+    assert.deepEqual(nodeAt(schema, 'about.accent')['enum'], [...PROJECT_ACCENTS]);
   });
 
   it('says in words what every key does', async () => {

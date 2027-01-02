@@ -9,8 +9,10 @@
  * (which parts a bug's review needs) and github.repos (a repository gh migrate and issue reply may write to).
  * github.watcher, who hears the GitHub news no task owner takes, is staffing like the roster's work order, not a
  * permission: the loader refuses a name that is not one of the sessions, so a set cannot name one.
+ * The about keys are words and a colour people see; about.group gathers projects in a list and grants nothing in them.
  */
 export const LEAD_KEYS: ReadonlySet<string> = new Set([
+  'about.name', 'about.description', 'about.group', 'about.accent',
   'messages.maxLines', 'messages.coldAfterMinutes',
   'register.goalPattern', 'register.goals', 'register.maxTitle', 'register.maxText', 'register.requireDescription', 'register.raiseWaitedOn',
   'register.similarThreshold', 'register.requireEvidenceOnDone', 'register.requireSkillOnDone', 'register.requireNoteOn', 'register.requireFollowupsOn',
