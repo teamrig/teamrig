@@ -551,6 +551,10 @@ as how teamrig works today.
 - **A leg a docs run leaves out**: a check listed `conditional` in `tools/ship/repos.json` (teamrig's windows and
   macOS test legs) is one the run makes only for some changes; once `every check passed` passed without it, the
   merge stops waiting for it, and one that does show must pass.
+- **A code scan's result**: a scan listed under `scans` in `tools/ship/repos.json` (teamrig's CodeQL) has two checks:
+  the job that runs it, and the result its app reports, which alone fails on a new finding. Where the job ran, the
+  merge needs both to pass and names the finding's check when it stops; a docs-only change runs no scan and waits for
+  none.
 - **The landing turn**: merges of one repository on the `ci` gate land one at a time. A merge whose checks passed, or
   whose head is behind main, takes the turn before it lands or catches up, the oldest first, and keeps it until it
   lands or ends, at most 2 hours on one head, so one landing never restarts the checks of every other ready merge. It
