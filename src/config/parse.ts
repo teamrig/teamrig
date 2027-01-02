@@ -3,7 +3,7 @@ import { ADMISSION_MODES, isAdmissionMode } from '../delivery/admission.ts';
 import { ASSIGNED_SCOPES, isAssignedScope } from '../sync/scope.ts';
 import { CHANGE_SOURCE_IDS, isChangeSourceId } from '../changes/ids.ts';
 import { deployTargetsOf } from '../delivery/targets.ts';
-import { isStepKind, STEP_KINDS, type StepKind } from '../delivery/process-request.ts';
+import { CI_REPEAT_KINDS, isCiRepeatKind, isStepKind, STEP_KINDS, type CiRepeatKind, type StepKind } from '../delivery/process-request.ts';
 import { ADDRESS_PATTERN, splitAddress } from '../core/address.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { expandHomePath, isHomePath } from './home-path.ts';
@@ -216,6 +216,7 @@ import {
   type RushConfig,
   type RepliesConfig,
   type DeliveryConfig,
+  type CiRepeatsConfig,
   type DeliveryRepoConfig,
   type QueueConfig,
   type MergeConfig,
@@ -1726,6 +1727,7 @@ function parseDeliveryRepos(read: ConfigReader, raw: JsonRecord): Record<string,
     reportRenamedKey(read, entry, path, 'followMainCheckout', 'updateMainCheckout');
     const worktreeFolder = read.optionalString(entry, 'worktreeFolder', path, isPathText);
     const shipTool = read.optionalString(entry, 'shipTool', path, isPathText);
+    const ciRepeats = entry['ciRepeats'] === undefined ? undefined : parseCiRepeats(read, entry['ciRepeats'], `${path}.ciRepeats`);
     const worktreeSetup = entry['worktreeSetup'] === undefined ? undefined : read.stringListItem(entry['worktreeSetup'], `${path}.worktreeSetup`, HOOK_ARGV_MAX_ITEMS);
     repos[name] = {
       mainCheckout,
@@ -1739,12 +1741,32 @@ function parseDeliveryRepos(read: ConfigReader, raw: JsonRecord): Record<string,
       updateMainCheckout: read.boolean(entry, 'updateMainCheckout', path, false),
       ...(worktreeFolder === undefined ? {} : { worktreeFolder }),
       ...(shipTool === undefined ? {} : { shipTool }),
+      ...(ciRepeats === undefined ? {} : { ciRepeats }),
       ...(worktreeSetup === undefined ? {} : { worktreeSetup }),
       ...(merge === undefined ? {} : { merge }),
       ...(deploy === undefined ? {} : { deploy }),
     };
   }
   return repos;
+}
+
+/** The package scripts `ciRepeats.scripts` names at most. */
+const CI_REPEAT_SCRIPTS_MAX_ITEMS = 64;
+
+/** The checks a repository's CI runs again; a bad kind or script is reported and left out, so its step is not refused. */
+function parseCiRepeats(read: ConfigReader, raw: unknown, path: string): CiRepeatsConfig | undefined {
+  const entry = read.objectItem(raw, path);
+  if (entry === undefined) {
+    return undefined;
+  }
+  const kind = (value: unknown, itemPath: string): CiRepeatKind | undefined => {
+    const text = read.stringItem(value, itemPath, oneOf(CI_REPEAT_KINDS));
+    return isCiRepeatKind(text) ? text : undefined;
+  };
+  return {
+    kinds: read.list(entry, 'kinds', path, [], kind, CI_REPEAT_KINDS.length),
+    scripts: read.stringList(entry, 'scripts', path, [], undefined, CI_REPEAT_SCRIPTS_MAX_ITEMS),
+  };
 }
 
 /** A repository's merge command; one with no usable command is reported and left out, so `teamrig merge` pushes the branch. */
