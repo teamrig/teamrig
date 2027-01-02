@@ -121,5 +121,6 @@ export function nodeHookClientPorts(): HookClientPorts {
     connect: (port) => nodeHookConnection(port),
     mint: () => randomBytes(32).toString('base64url'),
     now: () => performance.now(),
+    wallNow: () => Date.now(),
   };
 }

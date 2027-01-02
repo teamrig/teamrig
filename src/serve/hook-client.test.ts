@@ -21,6 +21,9 @@ const CALL: HookClientCall = { argv: ['hook', 'tab-status', '--host', 'claude-co
 const ENV_LIST = hookEnvListOf(['CLAUDECODE'], 'linux');
 const ANSWER = `${JSON.stringify({ stdout: '{"decision":"allow"}\n', stderr: 'a note\n', exitCode: 0 })}\n`;
 
+/** The wall clock's time when the fake ports' own clock shows 0. */
+const WALL_START = 1_800_000_000_000;
+
 type Service = (sent: HookClientRequest) => HookClientReply | undefined;
 
 /** A service holding the token and the hook key, answering each call with `answer`, signed. */
@@ -77,6 +80,7 @@ function portsOf(service: Service, files: Readonly<Record<string, string>> = def
     },
     mint: () => `nonce-${String(++count).padStart(20, '0')}`,
     now: () => clock,
+    wallNow: () => WALL_START + clock,
   };
 }
 
@@ -122,7 +126,20 @@ describe('askServe', () => {
         ['POST', HOOK_PATH],
       ],
     );
-    assert.deepEqual(JSON.parse(ports.sent[1]?.body ?? ''), { ...CALL, env: { TEAMRIG_TEAM: 'a', CLAUDECODE: '1' } });
+    assert.deepEqual(JSON.parse(ports.sent[1]?.body ?? ''), { ...CALL, env: { TEAMRIG_TEAM: 'a', CLAUDECODE: '1' }, waitsUntil: WALL_START + 1_000 + HOOK_CLIENT_WAIT_MS });
+  });
+
+  it('tells the service, as a whole number, the moment its own request gives up (T8481, C5)', async () => {
+    let clock = 0;
+    const now = (): number => {
+      clock += 0.3;
+      return clock;
+    };
+    const ports = { ...portsOf(realService()), now, wallNow: () => WALL_START };
+    await askServe(CALL, PATHS, ports);
+    const asked = ports.sent[1];
+    assert.ok(asked !== undefined && !Number.isInteger(asked.timeoutMs), 'the rest of the wait is no whole number here');
+    assert.equal(JSON.parse(asked.body ?? '').waitsUntil, WALL_START + Math.floor(asked.timeoutMs));
   });
 
   it('asks the proof and the call on one connection and closes it, whatever came of the ask (T7732, S1)', async () => {

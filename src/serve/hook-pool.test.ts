@@ -5,7 +5,7 @@ import { hookPool, type HookThread, type HookThreadAnswer, type HookTimer } from
 import type { HookCall, HookOutcome } from './hook-route.ts';
 import type { HookThreadRun } from './hook-thread-messages.ts';
 
-const CALL: HookCall = { argv: ['hook', 'guards', '--host', 'codex'], stdin: '{}', cwd: '/work/app', env: { PATH: '/usr/bin' }, callerPid: 4100, parentPid: 4000 };
+const CALL: HookCall = { argv: ['hook', 'guards', '--host', 'codex'], stdin: '{}', cwd: '/work/app', env: { PATH: '/usr/bin' }, callerPid: 4100, parentPid: 4000, waitsUntil: 1_800_000_003_500 };
 
 /**
  * A thread a spec answers by hand: each run waits until the spec answers or fails it. It loads at once unless the

@@ -45,7 +45,7 @@ describe('nodeServePorts', () => {
       platform: process.platform,
     });
     const pool = ports.hookPool(fileURLToPath(new URL('../cli/main.ts', import.meta.url)));
-    const call = { argv: ['--version'], stdin: '', cwd: process.cwd(), env: {}, callerPid: process.pid, parentPid: process.ppid };
+    const call = { argv: ['--version'], stdin: '', cwd: process.cwd(), env: {}, callerPid: process.pid, parentPid: process.ppid, waitsUntil: Date.now() + 600_000 };
     try {
       // A first call may pass its cap while the thread still loads the CLI on a loaded host: the load outlives it, so
       // a later call runs on the loaded thread.

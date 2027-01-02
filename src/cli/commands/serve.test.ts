@@ -131,7 +131,7 @@ describe('teamrig serve', () => {
     it('runs a hook call signed with its hook key on its hook threads, the variables cut to the allowlist, and closes them at its end', async () => {
       const kit = new CliHarness();
       // The shell guards' set line: sandbox-writer runs only as a member, never as a hook alone (T7567).
-      const call = { argv: ['hook', 'guards', 'push-guard', 'readonly-allow', 'sandbox-writer', '--host', 'claude-code'], stdin: '{}', cwd: '/work/app', env: { PATH: '/usr/bin', NOT_A_HOOK_VARIABLE: 'kept out' }, callerPid: 4100, parentPid: 4000 };
+      const call = { argv: ['hook', 'guards', 'push-guard', 'readonly-allow', 'sandbox-writer', '--host', 'claude-code'], stdin: '{}', cwd: '/work/app', env: { PATH: '/usr/bin', NOT_A_HOOK_VARIABLE: 'kept out' }, callerPid: 4100, parentPid: 4000, waitsUntil: kit.clock.now() + 1_000 };
       const body = JSON.stringify(call);
       let status = 0;
       let signedAnswer = false;

@@ -91,7 +91,7 @@ export async function serve(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       [EVENTS_PATH, eventsRoute({ open: serveFollow(runtime), sleep: runtime.sleep, clock: runtime.clock, passMs: EVENTS_PASS_MS })],
     ]),
     fallback: pagesFallback(runtime),
-    hook: hookRoute({ key: hookKey, hookNames: HOOK_ROUTE_NAMES, isAllowedEnv: hookEnvAllows(envList), run: hooks.run }),
+    hook: hookRoute({ key: hookKey, hookNames: HOOK_ROUTE_NAMES, isAllowedEnv: hookEnvAllows(envList), clock: runtime.clock, run: hooks.run }),
   });
   let listening: Listening;
   try {
