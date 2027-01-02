@@ -189,6 +189,8 @@ const unreached = asAlpha(send('app-alpha', 'the ask', { success: false, message
 const USAGE_FILE = state('usage', 'alpha.json');
 /** What a reading of the budget rewrites: the tab's usage and the week's summaries, each a whole file. */
 const BUDGET_WRITES = [USAGE_FILE, ...['period.json', 'sessions.week.json', 'tasks.week.json', 'team.week.json'].map((name) => state('usage', name))];
+/** The host's CPU counters a launch the budget lets go is judged by: a whole file, and a sample lost from it misleads one reading at most. */
+const CPU_SAMPLES = join(KIT, 'host.lock.cpu-samples');
 const RESTORE_ENTRY = join(restoreSessionsDir(KIT), `${CLAUDE_SESSION}.json`);
 
 /** Each hook of {@link SERVED_HOOKS} with calls that reach its writes, and the whole list of the paths it may write. */
@@ -219,11 +221,11 @@ const SERVED_CASES: Readonly<Record<string, readonly ServedCase[]>> = {
     { what: 'a CRITICAL send into the meeting', given: criticalInMeeting, prints: null, writes: [state('meeting-breakthrough.json')] },
   ],
   'helper-gate': [
-    { what: 'a helper launch', given: () => helperLaunch('within a percent'), prints: /additionalContext/, writes: [...BUDGET_WRITES, state('usage', 'work.cache.json')] },
+    { what: 'a helper launch', given: () => helperLaunch('within a percent'), prints: /additionalContext/, writes: [...BUDGET_WRITES, state('usage', 'work.cache.json'), CPU_SAMPLES] },
     // Two runs that both log the percent are read as one: the log's reader skips a percent it has in that week.
-    { what: 'a helper launch as the week passed a percent', given: () => helperLaunch('past a percent'), prints: /additionalContext/, writes: [...BUDGET_WRITES, state('usage', 'work.cache.json'), state('usage', 'meter-log.jsonl')] },
+    { what: 'a helper launch as the week passed a percent', given: () => helperLaunch('past a percent'), prints: /additionalContext/, writes: [...BUDGET_WRITES, state('usage', 'work.cache.json'), state('usage', 'meter-log.jsonl'), CPU_SAMPLES] },
     // The start of the rush read the work before this call, so its cache stands.
-    { what: 'a helper launch past the stop of a rush', given: () => helperLaunch('past a rush'), prints: /hookSpecificOutput/, writes: [...BUDGET_WRITES, state('usage', 'bursts.jsonl')] },
+    { what: 'a helper launch past the stop of a rush', given: () => helperLaunch('past a rush'), prints: /hookSpecificOutput/, writes: [...BUDGET_WRITES, state('usage', 'bursts.jsonl'), CPU_SAMPLES] },
   ],
   after: [
     { what: 'a result with a token', line: ['after', 'secret-redact', 'loop-nudge', 'missing-cli'], given: leaked, prints: /redacted/, writes: SECRET_WRITES },
