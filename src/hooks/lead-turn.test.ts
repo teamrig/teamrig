@@ -82,6 +82,14 @@ describe("the lead's turn record", () => {
     assert.equal((await store.add('tab-1', 'edit', 'call_1.a:b-C'.padEnd(128, 'x'), 9))?.rank, 1);
   });
 
+  it('starts no turn of a host session whose id has a strange shape', async () => {
+    const files = new MemoryFiles();
+    for (const session of ['', 'tab 1', 'tab\n1', 'x'.repeat(129)]) {
+      await new LeadTurnStore(files, PATH).start(session, ['T1']);
+      assert.deepEqual(files.paths(), [], session);
+    }
+  });
+
   it('stops writing a kind of work once its last rank is noted', async () => {
     const files = new MemoryFiles();
     const store = await startedOn(files);

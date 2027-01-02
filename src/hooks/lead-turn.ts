@@ -9,8 +9,8 @@ export const LEAD_TURN_FORMAT = 1;
 /** The most task ids kept of one prompt, so a long paste cannot grow the record. */
 export const MAX_TURN_TASKS = 20;
 
-/** A call id is the host's text: only one of this shape is written, so nothing else of a host's reaches the file. */
-const CALL_ID = /^[\w.:-]{1,128}$/;
+/** A session's and a call's id are the host's text: only one of this shape is written, so no other text reaches the file. */
+const HOST_ID = /^[\w.:-]{1,128}$/;
 
 const TASK_ID = /^T[1-9]\d*$/;
 
@@ -40,7 +40,8 @@ function callsOf(turn: LeadTurn, work: LeadWork): readonly JsonRecord[] {
  * The hand-off work of the lead's turn, kept by teamrig for an AI CLI whose hooks name no transcript to count it from
  * (T8318). One file per team, as only the lead's tab writes it: its first line holds the host session and the ids of
  * the tasks the prompt named, each later line a kind of work and a call's id. It never holds a prompt's words, a
- * command, a path or an address. Each prompt starts it afresh, so it never grows past one turn.
+ * command, a path or an address. Each prompt starts it afresh, so it never grows past one turn. It is advice only: any
+ * session on the machine can write the file, so no gate, approval, budget figure or record of who did what may read it.
  */
 export class LeadTurnStore {
   private readonly files: Files;
@@ -51,8 +52,11 @@ export class LeadTurnStore {
     this.path = path;
   }
 
-  /** Starts a turn of `hostSession`, in place of the turn before. */
+  /** Starts a turn of `hostSession`, in place of the turn before; writes nothing for a session id of a strange shape. */
   async start(hostSession: string, tasks: readonly string[]): Promise<void> {
+    if (!HOST_ID.test(hostSession)) {
+      return;
+    }
     await this.files.write(this.path, toJsonlLine({ [VERSION_FIELD]: LEAD_TURN_FORMAT, session: hostSession, tasks: turnTaskIds(tasks) }));
   }
 
@@ -64,7 +68,7 @@ export class LeadTurnStore {
    * other's line and both miss the first place.
    */
   async add(hostSession: string, work: LeadWork, call: string, lastRank: number): Promise<LeadTurnPlace | undefined> {
-    if (!CALL_ID.test(call)) {
+    if (!HOST_ID.test(call)) {
       return undefined;
     }
     const before = await this.turnOf(hostSession);
