@@ -18,7 +18,7 @@ import { auditOf, HAND_STEP_KINDS, handStepFileProblem, shortSha256, type AuditP
 import { verdictIsCurrent, verdictReadOf, type SecurityVerdictPin } from './security-verdict.ts';
 import { ITEM_TYPES, sizeProblem, type ApprovalVerdict, type ItemType, type TaskFieldName, type TaskFields, type TaskLevel, type TaskPrep } from './events.ts';
 import { droppedApproval, isRepark, taskNumber, type RegisterState, type Task } from './fold.ts';
-import { commitsNamed } from './head-sha.ts';
+import { commitsNamed, unapprovedCommits } from './head-sha.ts';
 import { ACTIVE_STATUSES, BLOCKER_PRIORITY_ID, FOLLOWUP_STATUSES, GITHUB_SOURCE, hasIssueOrReason, IMPORT_SOURCES, isImportSource, isIssueRef, isLocalRef, isTopPriority, ISSUE_LATER_REF_PREFIX, LOCAL_REF_PREFIX, priorityText, SESSION_NAME, WAIT_STATUSES, type ImportSource, type TaskStatus } from './model.ts';
 import { ITEM_TYPE_TRAITS, traitsOf } from './item-types.ts';
 import { waitsOnOwner } from './owner-waits.ts';
@@ -1930,7 +1930,8 @@ function trimDescription(changes: Partial<TaskFields>): Partial<TaskFields> {
  * leader's approval before its step ends needs `--drop-approval`, since a merge queued on it is refused once it is gone;
  * the flag on a set that drops none is refused too, so it never reads as having done something. The refusal names the
  * approval and its sha, and the ways to record progress that keep it: the same wait set again keeps it only with the
- * approved head in its note (T3094), so that way is named with the head to write.
+ * approved head in its note (T3094), so that way is named with the head to write. A wait refused over a commit in its
+ * note names that commit (T8108), so its author sees which word to take out.
  */
 function approvalDropProblem(task: Task, input: StatusInput, waits: readonly WaitReason[]): string | null {
   const answer = droppedApproval(task, input.status, waits, input.note ?? null);
@@ -1942,9 +1943,11 @@ function approvalDropProblem(task: Task, input: StatusInput, waits: readonly Wai
   }
   const sha = commitsNamed(answer.note)[0];
   const what = sha === undefined ? `${answer.by}'s approval` : `${answer.by}'s approval of ${sha}`;
+  const unapproved = input.status === 'waiting' ? unapprovedCommits(input.note ?? null, answer.note)[0] : undefined;
   const restated = input.status === 'waiting' && sha !== undefined && sameWaits(task.waits, waits);
   return [
     `${task.id} holds ${what}, and setting it ${input.status} drops it, so a merge waiting on it is refused`,
+    ...(unapproved === undefined ? [] : [`its note names the commit ${unapproved}, which the approval does not name`]),
     `record progress with teamrig update ${task.id} --note "..." instead, ${restated ? `set the same wait again with the approved head ${sha} in --note, ` : ''}or hold it behind a task or a time with --status waiting --waits approval:${answer.by},task:T<id>|time:<date>`,
     `give it up only for a new ask (a new head): add --drop-approval`,
   ].join('; ');

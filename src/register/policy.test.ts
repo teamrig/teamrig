@@ -2383,6 +2383,12 @@ describe('RegisterPolicy.setStatus: a set that would drop an approval (T3207)', 
     assert.equal(error(policy.setStatus(approved, 'alpha', { status: 'waiting', note: 'new head 9f8e7d6c', waits: [lead], dropApproval: true }, CTX)), 'allowed');
   });
 
+  it('lets a hold beside the approval name a run id, and names the unapproved commit of one it refuses (T8108)', () => {
+    const hold = (note: string): string => error(policy.setStatus(approved, 'alpha', { status: 'waiting', note, waits: [lead, later] }, CTX));
+    assert.equal(hold('its push is run 20261225-132159-16400'), 'allowed');
+    assert.match(hold('after main 9f8e7d6c, run 20261225-132159-16400'), /is refused; its note names the commit 9f8e7d6c, which the approval does not name; record progress/);
+  });
+
   it('refuses --drop-approval on a set that drops none, and holds a declined answer to nothing', () => {
     const refusal = "--drop-approval goes only with a set that drops T1's approval, and it holds none this set drops";
     assert.equal(error(policy.setStatus(TASK, 'alpha', { status: 'waiting', note: 'x', waits: [lead], dropApproval: true }, CTX)), refusal);

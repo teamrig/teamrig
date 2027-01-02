@@ -8,6 +8,11 @@ describe('commitsNamed', () => {
     assert.deepEqual(commitsNamed('abc123 is short, ABCDEF1 is upper case'), ['abcdef1']);
     assert.deepEqual(commitsNamed(null), []);
   });
+
+  it('reads no commit in a whole run id, and still one in an all-digit abbreviation (T8108)', () => {
+    assert.deepEqual(commitsNamed('push run 20261225-132159-16400 is first in line'), []);
+    assert.deepEqual(commitsNamed('head 12345678, run 20261225-132159-16400'), ['12345678']);
+  });
 });
 
 describe('namesUnapprovedCommit', () => {

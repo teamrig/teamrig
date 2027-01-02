@@ -1,6 +1,7 @@
 import type { Files } from '../core/files.ts';
 import { isRecord, isStringArray, stringField, type JsonRecord } from '../core/guards.ts';
 import { parseJsonl } from '../core/jsonl.ts';
+import { RUN_ID_SHAPE } from '../core/run-id.ts';
 import { formatUtcMinute } from '../core/time.ts';
 import { TASK_ID } from '../register/model.ts';
 import { isLocalWhy, isStepKind, type LocalWhy, type StepKind } from './process-request.ts';
@@ -11,7 +12,7 @@ import type { WaitTold, WaitTotals } from './wait-log.ts';
 export const LEDGER_FILE = 'ledger.jsonl';
 
 /** A detached queue run's id, `<yyyymmdd>-<hhmmss>-<pid>` (UTC), which also names its log. */
-export const DETACHED_RUN_ID = /^\d{8}-\d{6}-\d+$/;
+export const DETACHED_RUN_ID = new RegExp(`^${RUN_ID_SHAPE}$`);
 
 /** The people's ledger beside it: one line a deploy, appended. */
 export const LEDGER_MD_FILE = 'ledger.md';
