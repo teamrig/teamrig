@@ -101,6 +101,8 @@ export interface Harness {
 export interface HarnessOptions {
   readonly node?: string;
   readonly logMaxBytes?: number;
+  /** The judged calls a session keeps; each one a spec fills costs a real Node start, so a spec of the bound sets it low. */
+  readonly maxJudged?: number;
   readonly source?: unknown;
   readonly events?: readonly FakeEvent[];
   /** A load stamp written before the plugin loads, to prove a newer format is not overwritten. */
@@ -156,6 +158,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     dir,
     routing,
     logMaxBytes: options.logMaxBytes ?? 4096,
+    ...(options.maxJudged === undefined ? {} : { maxJudged: options.maxJudged }),
     timeouts: { guardMs: hookTimeoutMs, textMs: hookTimeoutMs, toolEndMs: hookTimeoutMs },
   };
   const file = join(dir, 'index.ts');

@@ -19,11 +19,14 @@ export interface BridgeOptions {
   readonly routing: Routing;
   /** The most bytes a miss or timing log keeps before it is emptied; a proof run can set it smaller. */
   readonly logMaxBytes?: number;
+  /** The most judged calls a session keeps before its oldest is dropped; a spec can set it smaller. */
+  readonly maxJudged?: number;
   /** Test-only overrides of the hooks file's timeouts, in milliseconds. */
   readonly timeouts?: { readonly guardMs?: number; readonly textMs?: number; readonly toolEndMs?: number };
 }
 
 const DEFAULT_LOG_MAX_BYTES = 262_144;
+const DEFAULT_MAX_JUDGED = 256;
 
 /**
  * The bridge plugin. It holds no teamrig import, no dependency and no guard: it maps each OpenCode hook to the
@@ -59,7 +62,7 @@ const PROMPT_NOT_ANSWERED =
   "teamrig could not check this prompt, so it was replaced. Resend it. The original text is lost from this session."
 const REWRITE_NOT_APPLIED =
   "teamrig's guard rewrote this call after a later plugin changed it, which OpenCode's permission hook cannot apply, so the call is refused"
-const MAX_JUDGED = 256
+const MAX_JUDGED = __MAX_JUDGED__
 
 function appendCapped(file, line) {
   try {
@@ -701,6 +704,7 @@ export function bridgePluginSource(options: BridgeOptions): string {
     .replace('__ROUTING__', JSON.stringify(options.routing))
     .replace('__TIMEOUTS__', JSON.stringify(options.timeouts ?? {}))
     .replace('__LOG_MAX__', String(options.logMaxBytes ?? DEFAULT_LOG_MAX_BYTES))
+    .replace('__MAX_JUDGED__', String(options.maxJudged ?? DEFAULT_MAX_JUDGED))
     .replace('__STAMP_FORMAT__', String(LOAD_STAMP_FORMAT));
 }
 

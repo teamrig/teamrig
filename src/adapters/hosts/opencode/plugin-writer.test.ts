@@ -50,6 +50,11 @@ describe('the OpenCode bridge plugin', () => {
     assert.ok(source.includes('v: STAMP_FORMAT'));
   });
 
+  it('keeps at most 256 judged calls a session unless the writer is given another bound', () => {
+    assert.ok(bridgePluginSource(OPTIONS).includes('const MAX_JUDGED = 256\n'));
+    assert.ok(bridgePluginSource({ ...OPTIONS, maxJudged: 4 }).includes('const MAX_JUDGED = 4\n'));
+  });
+
   it('maps every OpenCode tool and an unknown one as routing.ts does', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'teamrig-opencode-mapping-'));
     try {
