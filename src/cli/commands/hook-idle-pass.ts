@@ -207,6 +207,13 @@ async function passOnce(runtime: CliRuntime, kit: Kit, config: KitConfig, roster
   return passedState(now, run.steps, { ...held, ...started }, told, toLog.length > 0 ? now : previous?.logged, wokenAfter(previous?.woken, run.steps, now, posted));
 }
 
+/** Says each thing a part of the pass could not do; none of them stops the rest. */
+function warnEach(runtime: CliRuntime, problems: readonly string[]): void {
+  for (const problem of problems) {
+    runtime.out.stderr(`WARN ${problem}`);
+  }
+}
+
 /**
  * The idle pass as `hook wake-check` runs it (T1100), unless `open.idle.mode` is off: once every `IDLE_PASS_EVERY_MS`
  * across the team, claimed under a lock no check waits for, it works out what `teamrig sessions --pass` prints and
@@ -240,10 +247,10 @@ export async function runIdlePass(runtime: CliRuntime, kit: Kit, config: KitConf
       if (isPassDue(previous, now)) {
         ran = true;
         await files.write(kit.paths.idlePass, formatIdlePassState(await passOnce(runtime, kit, config, roster, folderOf, previous, now)));
-        (await sweepDeadDetachedRuns(runtime, kit, config)).problems.forEach((problem) => runtime.out.stderr(`WARN ${problem}`));
-        (await sweepDeadTabs(runtime, kit.paths, roster.ids)).forEach((problem) => runtime.out.stderr(`WARN ${problem}`));
-        (await pagePromptHolds(runtime, kit, new SecretScanner(config.register.secretPatterns), now)).forEach((problem) => runtime.out.stderr(`WARN ${problem}`));
-        (await tellFullHost(runtime, kit, config, now)).forEach((problem) => runtime.out.stderr(`WARN ${problem}`));
+        warnEach(runtime, (await sweepDeadDetachedRuns(runtime, kit, config)).problems);
+        warnEach(runtime, await sweepDeadTabs(runtime, kit.paths, roster.ids));
+        warnEach(runtime, await pagePromptHolds(runtime, kit, new SecretScanner(config.register.secretPatterns), now));
+        warnEach(runtime, await tellFullHost(runtime, kit, config, now));
         // The mod of a Claude Code tab checks only its own session; one of a host with no such mod is woken from here.
         (await wakeHostedSessions(runtime, kit, config, roster, roster.ids)).forEach((problem) => runtime.out.stderr(problem));
       }
