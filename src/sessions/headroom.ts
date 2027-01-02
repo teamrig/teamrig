@@ -1,5 +1,4 @@
 import type { HeadroomConfig, QueueConfig } from '../config/types.ts';
-import { ceilingFullText, type CeilingAnswer } from '../delivery/cpu-ceiling.ts';
 import { commitCeilingMb, type CommitCharge } from '../delivery/memory.ts';
 import { hostFloorMb, tabsText, type LoadingTab } from '../delivery/memory-gate.ts';
 import { KIT_NAME } from '../core/home.ts';
@@ -21,8 +20,6 @@ export interface HostRoom {
   readonly loading: readonly LoadingTab[];
   /** The team's own tabs open: its sessions running and its tabs still loading whose session is not yet seen running. */
   readonly teamTabs: number;
-  /** Whether the host's CPU has room for one more start (`host.cpuMaxPct`). */
-  readonly cpu: CeilingAnswer;
 }
 
 /**
@@ -33,8 +30,6 @@ export interface Headroom {
   readonly needMb: number;
   readonly needCommittedMb: number;
   readonly short: readonly string[];
-  /** Only the CPU is short, which passes by itself: closing a session is not what makes the room. */
-  readonly cpuOnly: boolean;
 }
 
 /** The MB free memory keeps with a new tab, and the config key it comes from, as a refusal names it. */
@@ -77,7 +72,7 @@ function sumOf(values: readonly number[]): number {
  * against the commit charge (a session commits about twice what it holds resident). The tabs still loading hold
  * their MB of both, since the host shows neither yet. Free memory less those holds must stay over `floor` with it,
  * and the commit charge with the holds at most `commitMaxPct` of the limit; a host that gives no commit charge is
- * checked on free memory only. A host whose CPU is full has no room either. A team at `maxTabs` open tabs has no room for one more, whatever the host holds.
+ * checked on free memory only. A team at `maxTabs` open tabs has no room for one more, whatever the host holds.
  */
 export function headroomFor(room: HostRoom, floor: TabFloor, config: HeadroomConfig): Headroom {
   const needMb = medianOf(room.runningMb) ?? config.sessionMb;
@@ -100,12 +95,7 @@ export function headroomFor(room: HostRoom, floor: TabFloor, config: HeadroomCon
   if (cap !== undefined) {
     short.push(cap);
   }
-  const { cpu } = room;
-  const cpuOnly = cpu.kind === 'full' && short.length === 0;
-  if (cpu.kind === 'full') {
-    short.push(ceilingFullText(cpu));
-  }
-  return { needMb, needCommittedMb, short, cpuOnly };
+  return { needMb, needCommittedMb, short };
 }
 
 /** The limit a refusal judges against: `its 100000 MB limit`, or `the 130000 MB its 114000 MB limit can grow to with the page files`. */
@@ -121,16 +111,13 @@ export function tabCapShort(open: number, maxTabs: number | undefined): string |
   return `the team has ${tabsText(open)} open, at its cap of ${maxTabs} (open.headroom.maxTabs)`;
 }
 
-/** What `what` waits for while only the CPU is short. */
+/** Why `what` is refused while the host's CPU is full (`full`), which passes by itself: closing a session is not what makes the room. */
 export function cpuShortText(what: string, full: string): string {
   return `no room on the host to ${what}: ${full}. Try again once it has room: ${KIT_NAME} pipeline shows what runs`;
 }
 
 /** Why `what` (`open web`, `hire web`) is refused: the host's room and how to make some. */
 export function noRoomText(what: string, headroom: Headroom): string {
-  if (headroom.cpuOnly) {
-    return cpuShortText(what, headroom.short.join('; '));
-  }
   const counted = `counted at ${headroom.needMb} MB resident and ${headroom.needCommittedMb} MB committed`;
   return `no room on the host to ${what}, ${counted}: ${headroom.short.join('; ')}. Close a session first: ${KIT_NAME} sessions lists what each one holds`;
 }
