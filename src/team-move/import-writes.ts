@@ -12,6 +12,7 @@ import type { PlannedHostImport } from './import-host-plan.ts';
 import { IMPORT_RECORD_PATH } from './import-places.ts';
 import type { ImportPlan, PlannedTeam } from './import-plan.ts';
 import { withoutBudgetKeys } from './parent-supply.ts';
+import { withoutAbout } from './project-about.ts';
 
 /**
  * The files a team import writes (T5476 design, section 2; T5950 slice I2): each team's planned files, with the
@@ -76,7 +77,8 @@ function writeOf(path: string, text: string): ImportWrite {
 
 /**
  * The config the import writes for a team: its detach's when made root; when re-parented, its new parent's name and
- * none of the week keys the owner dropped by `--drop-keys`, so the parent's apply.
+ * none of the week keys the owner dropped by `--drop-keys`, so the parent's apply, nor its project's `about`, which
+ * only a root team keeps.
  */
 function configOf(team: PlannedTeam, input: ImportWriteInput): string | undefined {
   const detach = input.checks.detaches.find((planned) => planned.team === team.name);
@@ -91,7 +93,7 @@ function configOf(team: PlannedTeam, input: ImportWriteInput): string | undefine
     return undefined;
   }
   const dropped = input.checks.supplies.find((supply) => supply.team === team.name)?.keys.filter((key) => key.dropped).map((key) => key.key) ?? [];
-  const kept = withoutBudgetKeys(record, dropped);
+  const kept = withoutAbout(withoutBudgetKeys(record, dropped));
   const linked = kept['team'];
   const link: JsonRecord = isRecord(linked) ? linked : {};
   return formatConfig({ ...kept, team: { ...link, parent: team.parent } });

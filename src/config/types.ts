@@ -1,5 +1,6 @@
 import { TERMINAL_IDS } from '../composition/adapters.ts';
 import type { JsonRecord } from '../core/guards.ts';
+import type { AboutConfig } from './about.ts';
 import type { TaskStatus } from '../register/model.ts';
 import type { ItemType } from '../register/events.ts';
 import type { CoreRuleKey } from '../rules/keys.ts';
@@ -2380,6 +2381,8 @@ export interface KitConfig {
   readonly configVersion: number;
   /** Unset in a config written before team trees: the team is then the root of its own tree. */
   readonly team?: TeamLink;
+  /** What people call the project this root team heads; never set on a team with a parent (src/config/about.ts). */
+  readonly about?: AboutConfig;
   /**
    * The IANA time zone, such as `Asia/Jerusalem`, the kit shows people every time in (zone-marked: `09:00 IDT`)
    * and reads the times they type in; unset, the machine's own. Stored times stay UTC.

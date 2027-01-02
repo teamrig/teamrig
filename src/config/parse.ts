@@ -118,6 +118,7 @@ import {
 } from './limits.ts';
 import { HIRE_CAP_DROPPED, IDLE_RETIRE_DROPPED, LARGE_WINDOW_DROPPED } from './migrate.ts';
 import { ConfigReader, describe, isValidRegex, shortLine, type Check, type ConfigIssue } from './reader.ts';
+import { readAbout } from './about.ts';
 import { splitAreaGlob } from './areas.ts';
 import {
   AUTO_RESTART_LEAD,
@@ -688,6 +689,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
   const leads = readLeads(read, read.section(raw, 'leads', ''), sessions, lead);
   const launch = readLaunch(read, read.section(raw, 'launch', ''), sessions);
   const team = readTeam(read, raw);
+  const about = readAbout(read, raw, team?.parent);
   for (const [key, holder] of [
     ['deliveryOwner', deliveryOwner],
     ['securityReviewer', securityReviewer],
@@ -724,6 +726,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
   const config: KitConfig = {
     configVersion: read.integer(raw, 'configVersion', '', 1, { min: 1 }),
     ...(team === undefined ? {} : { team }),
+    ...(about === undefined ? {} : { about }),
     ...(timeZone === undefined ? {} : { timeZone }),
     sessions,
     names,

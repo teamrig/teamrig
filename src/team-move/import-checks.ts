@@ -15,6 +15,7 @@ import { planTeamDetach, type DetachingTeam, type DetachPlan, type DetachTree } 
 import { ABOVE_CONTEXT, ABOVE_RULES, bundleAbovePath, bundleFilePath } from './bundle-format.ts';
 import type { ImportPlan, ImportRefusal, PlannedTeam } from './import-plan.ts';
 import { checkParentSupplies, type ParentSupply } from './parent-supply.ts';
+import { leftAbouts, type LeftAbout } from './project-about.ts';
 
 /**
  * The checks a team import runs on what its plan would write (T5476 design, section 2; T5950 slice I1): each team's
@@ -50,6 +51,8 @@ export interface ImportChecks {
   readonly detaches: readonly DetachPlan[];
   /** The keys of the account's week each team hung under a new parent sets that the parent would supply, kept or dropped. */
   readonly supplies: readonly ParentSupply[];
+  /** The project's `about` block of each team hung under a new parent, which its config here is written without. */
+  readonly leftAbouts: readonly LeftAbout[];
   /** The audits, open owner cards and approvals the import leaves behind, by task. */
   readonly uncarried: readonly UncarriedMark[];
   readonly refusals: readonly ImportRefusal[];
@@ -343,10 +346,11 @@ export async function checkImport(input: ImportCheckInput): Promise<ImportChecks
   const configs = checkConfigs(input, contexts, refuse);
   const tasks = await tasksOf(input.plan, configs, refuse);
   const detaches = checkDetaches(input, configs, contexts, tasks, refuse);
+  const records = new Map(configs.map((config) => [config.team, config.record]));
   const supplies = checkParentSupplies(
     {
       plan: input.plan,
-      records: new Map(configs.map((config) => [config.team, config.record])),
+      records,
       detaches,
       budgetsBefore: new Map(configs.map((config) => [config.team, config.budgetAbove])),
       budgetsHere: input.budgetsHere ?? new Map(),
@@ -354,7 +358,7 @@ export async function checkImport(input: ImportCheckInput): Promise<ImportChecks
     },
     refuse,
   );
-  return { configs, detaches, supplies, uncarried: uncarriedOf(tasks), refusals };
+  return { configs, detaches, supplies, leftAbouts: leftAbouts(input.plan, records), uncarried: uncarriedOf(tasks), refusals };
 }
 
 /**

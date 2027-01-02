@@ -55,7 +55,7 @@ type ChildTake = 'split' | 'own' | 'copy';
 
 /**
  * How the child takes every other key of the parent's config, so a key added to the config cannot be left out without
- * a choice here: `github` is the parent's alone, as each repository's issues go to one team, and so is `connectors`,
+ * a choice here: `about` names a project, which only a root team is; `github` is the parent's alone, as each repository's issues go to one team, and so is `connectors`,
  * as a connector's section names the tracker one team's tasks go to, and `sync` with them, as it scopes those imports,
  * and `chat`, as its kind map names those connectors;
  * `paths` are a team's own folders, and `serviceRoles` stay the parent's, as a grant is the owner's for one team and a
@@ -70,6 +70,7 @@ const CHILD_TAKES: Readonly<Record<Exclude<keyof KitConfig, keyof typeof REWORKE
   roles: 'split',
   leads: 'split',
   launch: 'split',
+  about: 'own',
   github: 'own',
   connectors: 'own',
   chat: 'own',

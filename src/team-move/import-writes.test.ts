@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
+import { parseConfig } from '../config/parse.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { parseObject, toJsonlLine } from '../core/jsonl.ts';
 import { TimeZone } from '../core/zone.ts';
@@ -145,6 +146,17 @@ describe('importWrites', () => {
     const dropped = parseObject(fileIn(await writesOf(plan, new Map([['web', ['budget.weeklyLimitW']]])), 'web', 'config.json') ?? '');
     assert.deepEqual(dropped?.['budget'], { targetPct: 80 });
     assert.deepEqual(dropped?.['team'], { id: 'web', parent: 'ops' });
+  });
+
+  it("writes a root team hung under a parent without its project's about block, and a team that stays a root with it (T8088)", async () => {
+    const ops: JsonRecord = { team: { id: 'ops' }, sessions: ['run'], roles: { lead: 'run' }, about: { name: 'Operations' } };
+    const shop: JsonRecord = { team: { id: 'shop' }, sessions: ['ann'], roles: { lead: 'ann' }, about: { name: 'Shop', accent: 'teal' } };
+    const plan = planOf([teamOf('ops', undefined), { ...teamOf('shop', 'ops'), bundleParent: undefined }], [configOf('ops', ops), configOf('shop', shop)]);
+    const writes = await writesOf(plan);
+    const hung = parseObject(fileIn(writes, 'shop', 'config.json') ?? '') ?? {};
+    assert.deepEqual(hung, { team: { id: 'shop', parent: 'ops' }, sessions: ['ann'], roles: { lead: 'ann' } });
+    assert.deepEqual(parseConfig(hung).issues, [], 'the config reads in its new place');
+    assert.equal(fileIn(writes, 'ops', 'config.json'), JSON.stringify(ops));
   });
 
   it('appends one imported event to each task that leaves an audit behind, and records the written sha256', async () => {
