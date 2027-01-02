@@ -122,7 +122,9 @@ public.
    removed after the advisory is out; or, where the team keeps no such repository, on a maintainer's own local
    branch, the reporter credited in the advisory.
 2. Your full local gate runs on it, and the security reviewer reviews one commit and approves it by its full id: the
-   landing takes that commit, never the private branch's tip at the time.
+   landing takes that commit, never the private branch's tip at the time. Where a private repository holds the fix, work in
+   a clone of that repository, never in a worktree of the public one: there `origin` is public, so one ordinary push
+   would publish the fix.
 3. On the release day that commit is pushed to the public repository as a hardening change request and merged, the
    release follows at once, and the advisory is published after it. The private repository is then archived.
 
