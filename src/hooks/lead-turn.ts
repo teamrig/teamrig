@@ -6,12 +6,34 @@ import type { LeadWork } from './lead-boundary.ts';
 /** The format of the lead's turn record; a record in another format reads as none. */
 export const LEAD_TURN_FORMAT = 1;
 
+/** The most task ids kept of one prompt, so a long paste cannot grow the record. */
+export const MAX_TURN_TASKS = 20;
+
+/** A call id is the host's text: only one of this shape is written, so nothing else of a host's reaches the file. */
+const CALL_ID = /^[\w.:-]{1,128}$/;
+
+const TASK_ID = /^T[1-9]\d*$/;
+
+function turnTaskIds(ids: readonly string[]): readonly string[] {
+  return ids.filter((id) => TASK_ID.test(id)).slice(0, MAX_TURN_TASKS);
+}
+
 /** Where a call stands in the lead's turn. */
 export interface LeadTurnPlace {
   /** The call's position among the turn's calls of its kind of work, from 1. */
   readonly rank: number;
   /** The ids of the tasks the turn's prompt named. */
   readonly tasks: readonly string[];
+}
+
+/** The record as read. */
+interface LeadTurn {
+  readonly tasks: readonly string[];
+  readonly calls: readonly JsonRecord[];
+}
+
+function callsOf(turn: LeadTurn, work: LeadWork): readonly JsonRecord[] {
+  return turn.calls.filter((line) => stringField(line, 'work') === work);
 }
 
 /**
@@ -31,32 +53,41 @@ export class LeadTurnStore {
 
   /** Starts a turn of `hostSession`, in place of the turn before. */
   async start(hostSession: string, tasks: readonly string[]): Promise<void> {
-    await this.files.write(this.path, toJsonlLine({ [VERSION_FIELD]: LEAD_TURN_FORMAT, session: hostSession, tasks }));
+    await this.files.write(this.path, toJsonlLine({ [VERSION_FIELD]: LEAD_TURN_FORMAT, session: hostSession, tasks: turnTaskIds(tasks) }));
   }
 
   /**
    * Notes a call of the turn and tells its place; undefined, with nothing written, when the record is missing,
-   * damaged or of another host session. The rank is the position of the call's own line and not the number of lines
-   * read: parallel calls are parallel hooks, which could each count the other's line and both miss the first place.
+   * damaged or of another host session, the call's id has a strange shape, or `lastRank` calls of its kind are noted
+   * already: no line is given past that rank, so a long turn does not grow the file. The rank is the position of the
+   * call's own line and not the number of lines read: parallel calls are parallel hooks, which could each count the
+   * other's line and both miss the first place.
    */
-  async add(hostSession: string, work: LeadWork, call: string): Promise<LeadTurnPlace | undefined> {
-    if ((await this.turnOf(hostSession)) === undefined) {
+  async add(hostSession: string, work: LeadWork, call: string, lastRank: number): Promise<LeadTurnPlace | undefined> {
+    if (!CALL_ID.test(call)) {
+      return undefined;
+    }
+    const before = await this.turnOf(hostSession);
+    if (before === undefined || callsOf(before, work).length >= lastRank) {
       return undefined;
     }
     await this.files.append(this.path, toJsonlLine({ [VERSION_FIELD]: LEAD_TURN_FORMAT, work, call }));
     const turn = await this.turnOf(hostSession);
-    const position = turn?.calls.filter((line) => stringField(line, 'work') === work).findIndex((line) => stringField(line, 'call') === call);
+    if (turn === undefined) {
+      return undefined;
+    }
+    const position = callsOf(turn, work).findIndex((line) => stringField(line, 'call') === call);
     // A prompt that came in between started the record afresh, without this call.
-    return turn === undefined || position === undefined || position < 0 ? undefined : { rank: position + 1, tasks: turn.tasks };
+    return position < 0 ? undefined : { rank: position + 1, tasks: turn.tasks };
   }
 
-  private async turnOf(hostSession: string): Promise<{ readonly tasks: readonly string[]; readonly calls: readonly JsonRecord[] } | undefined> {
+  private async turnOf(hostSession: string): Promise<LeadTurn | undefined> {
     const text = await this.files.read(this.path);
     const [head, ...calls] = text === undefined ? [] : parseJsonl(text).records;
     if (head === undefined || head.version !== LEAD_TURN_FORMAT || stringField(head.record, 'session') !== hostSession) {
       return undefined;
     }
     const tasks = head.record['tasks'];
-    return { tasks: isStringArray(tasks) ? tasks : [], calls: calls.map((line) => line.record) };
+    return { tasks: isStringArray(tasks) ? turnTaskIds(tasks) : [], calls: calls.map((line) => line.record) };
   }
 }

@@ -219,6 +219,16 @@ describe('the lead boundary on a host whose hooks name no transcript (T8318)', (
     assert.equal(await helped.files.read(RECORD), started, 'a helper neither restarts the record nor adds to it');
   });
 
+  it('gives no line for a call whose id has a strange shape or over a damaged record', async () => {
+    const [kit, host] = [new CliHarness(TEAM), await openCode()];
+    await prompt(kit, host);
+    const started = await kit.files.read(RECORD);
+    assert.doesNotMatch(await after(kit, host, { tool: 'edit', id: 'say this', input: { filePath: FILE } }), EDITED);
+    assert.equal(await kit.files.read(RECORD), started);
+    await kit.files.write(RECORD, '{"v":1,"sess');
+    assert.doesNotMatch(await after(kit, host, { tool: 'edit', id: 'c1', input: { filePath: FILE } }), EDITED);
+  });
+
   it('answers the prompt when the record cannot be written', async () => {
     const [kit, host] = [new CliHarness(TEAM), await openCode()];
     const full = new FaultyFiles(kit.files).fail('write', RECORD, systemError('ENOSPC', 'ENOSPC: no space left on device'));
@@ -228,12 +238,15 @@ describe('the lead boundary on a host whose hooks name no transcript (T8318)', (
 
   it("writes none of the prompt's words, paths or addresses in the record", async () => {
     const [kit, host] = [new CliHarness(TEAM), await openCode()];
-    await prompt(kit, host, 'look at T1 for the vendor');
+    const secret = 'not-a-real-key-0123';
+    await prompt(kit, host, `look at T1 for the vendor, the key is ${secret}`);
+    await after(kit, host, { tool: 'bash', id: 'c0', input: { command: `npm test -- --key=${secret}` } });
     await after(kit, host, { tool: 'webfetch', id: 'c1', input: { url: 'https://vendor.example/terms' } });
     await after(kit, host, { tool: 'edit', id: 'c2', input: { filePath: FILE } });
     const record = (await kit.files.read(RECORD)) ?? '';
     assert.match(record, /"T1"/);
+    assert.match(record, /"c0"/);
     assert.match(record, /"c2"/);
-    assert.doesNotMatch(record, /vendor|a\.ts/);
+    assert.doesNotMatch(record, /vendor|a\.ts|npm|not-a-real-key/);
   });
 });

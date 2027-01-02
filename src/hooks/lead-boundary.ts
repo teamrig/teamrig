@@ -468,6 +468,14 @@ function researchLine(call: CallWork, askOwners: readonly string[]): string {
   return `teamrig: the lead did research itself (${call.name}). Send the question to ${to} as a register task with a deadline and relay its answer [leadBoundary].`;
 }
 
+/** The one rank of a kind of work that brings the lead its line; undefined for searches with `searchNudgeAt` 0. */
+export function leadNudgeRank(work: LeadWork, searchNudgeAt: number): number | undefined {
+  if (work !== 'search') {
+    return 1;
+  }
+  return searchNudgeAt > 0 ? searchNudgeAt : undefined;
+}
+
 /**
  * The line for the lead's model after `current`, the turn's `rank`-th call of its kind of hand-off work, once a turn
  * per kind: at its first edit, its first test or build, its first research and its `searchNudgeAt`-th code search
@@ -476,17 +484,18 @@ function researchLine(call: CallWork, askOwners: readonly string[]): string {
  */
 export function leadLineAt(current: ToolUse, paths: LeadPaths, rank: number, searchNudgeAt: number, askOwners: readonly string[] = []): string | undefined {
   const call = callWorkOf(current, paths);
-  switch (call?.work) {
+  if (call === undefined || rank !== leadNudgeRank(call.work, searchNudgeAt)) {
+    return undefined;
+  }
+  switch (call.work) {
     case 'edit':
-      return rank === 1 ? `teamrig: the lead edited ${call.name} itself. ${HAND_OFF}` : undefined;
+      return `teamrig: the lead edited ${call.name} itself. ${HAND_OFF}`;
     case 'check':
-      return rank === 1 ? `teamrig: the lead ran a test or a build itself. ${HAND_OFF}` : undefined;
+      return `teamrig: the lead ran a test or a build itself. ${HAND_OFF}`;
     case 'search':
-      return searchNudgeAt > 0 && rank === searchNudgeAt ? `teamrig: the lead made ${searchNudgeAt} code searches itself this turn. ${HAND_OFF}` : undefined;
+      return `teamrig: the lead made ${searchNudgeAt} code searches itself this turn. ${HAND_OFF}`;
     case 'research':
-      return rank === 1 ? researchLine(call, askOwners) : undefined;
-    case undefined:
-      return undefined;
+      return researchLine(call, askOwners);
   }
 }
 

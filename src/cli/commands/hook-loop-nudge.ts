@@ -1,7 +1,7 @@
 import { toolUseOf, type ToolUse } from '../../budget/line.ts';
 import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
-import { leadLineAt, leadNudgeLine, leadWorkOf, taskOwnersOf } from '../../hooks/lead-boundary.ts';
+import { leadLineAt, leadNudgeLine, leadNudgeRank, leadWorkOf, taskOwnersOf } from '../../hooks/lead-boundary.ts';
 import { LeadTurnStore } from '../../hooks/lead-turn.ts';
 import { chainOf, nudgeLine, turnTasksOf, turnToolsOf } from '../../hooks/loop-nudge.ts';
 import { TRANSCRIPT_TAIL_BYTES } from '../../names/title.ts';
@@ -82,7 +82,11 @@ async function recordedBoundaryLines(event: HookEvent, runtime: CliRuntime): Pro
   }
   const paths = await turnLeadPathsOf(runtime, kit, config, await loadTree(runtime), [current]);
   const work = leadWorkOf(current, paths);
-  const place = work === undefined ? undefined : await new LeadTurnStore(runtime.files, kit.paths.leadTurn).add(event.session, work, current.id);
+  const lastRank = work === undefined ? undefined : leadNudgeRank(work, config.leadBoundary.searchNudgeAt);
+  if (work === undefined || lastRank === undefined) {
+    return [];
+  }
+  const place = await new LeadTurnStore(runtime.files, kit.paths.leadTurn).add(event.session, work, current.id, lastRank);
   if (place === undefined) {
     return [];
   }

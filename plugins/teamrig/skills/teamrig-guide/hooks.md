@@ -1635,8 +1635,8 @@ is the point.
 
 An AI CLI whose hooks name no transcript, such as OpenCode, gives no past calls to count. There teamrig keeps its own
 small record of the lead's turn in `<home>/teams/<team>/state/lead-turn.jsonl`: each prompt starts it afresh with the
-ids of the tasks the prompt names, and each call that is work to hand off adds its kind and its id, never a command, a
-path or the prompt's words. The lead's model gets the same lines from it; the line at the turn's end is not shown there.
+ids of the tasks the prompt names (at most 20), and each call that is work to hand off adds its kind and its id until
+that kind's line was given, never a command, a path or the prompt's words. The lead's model gets the same lines from it; the line at the turn's end is not shown there.
 
 ## End of a turn: context refresh
 
