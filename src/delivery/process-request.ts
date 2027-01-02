@@ -20,6 +20,15 @@ export function isStepKind(value: unknown): value is StepKind {
   return STEP_KINDS.some((kind) => kind === value);
 }
 
+/** The kinds of step a change request's CI can repeat (`delivery.repos.<name>.ciRepeats`): its checks, never a step that moves a branch. */
+export const CI_REPEAT_KINDS = ['build', 'test', 'lint'] as const satisfies readonly StepKind[];
+
+export type CiRepeatKind = (typeof CI_REPEAT_KINDS)[number];
+
+export function isCiRepeatKind(value: unknown): value is CiRepeatKind {
+  return CI_REPEAT_KINDS.some((kind) => kind === value);
+}
+
 /**
  * The kinds that move a main branch, which hold their repository's ship slot (T2727): two of them beside each other
  * race to main, and the later one's rebase or merge fails after its whole run. A `push` is not one, as most push a branch.

@@ -1572,6 +1572,22 @@ describe('parseConfig', () => {
     assert.equal(config.delivery.repos['bad']?.shipTool, undefined);
   });
 
+  it('reads the checks a repository’s CI repeats, each list empty unless set, and reports a kind that is no check (T8429)', () => {
+    const repos = {
+      set: { mainCheckout: 'repos/set', ciRepeats: { kinds: ['build', 'test'], scripts: ['check'] } },
+      some: { mainCheckout: 'repos/some', ciRepeats: { kinds: ['lint', 'push'], scripts: [' '] } },
+      empty: { mainCheckout: 'repos/empty', ciRepeats: {} },
+      unset: { mainCheckout: 'repos/unset' },
+      bad: { mainCheckout: 'repos/bad', ciRepeats: ['test'] },
+    };
+    const { config, issues } = parseConfig({ ...ROSTER, delivery: { repos } });
+    assert.deepEqual(paths(issues).sort(), ['delivery.repos.bad.ciRepeats', 'delivery.repos.some.ciRepeats.kinds[1]', 'delivery.repos.some.ciRepeats.scripts[0]']);
+    assert.deepEqual(
+      ['set', 'some', 'empty', 'unset', 'bad'].map((name) => config.delivery.repos[name]?.ciRepeats),
+      [{ kinds: ['build', 'test'], scripts: ['check'] }, { kinds: ['lint'], scripts: [] }, { kinds: [], scripts: [] }, undefined, undefined],
+    );
+  });
+
   it('reads a repository’s merge command, and leaves out one that is not a program with its arguments', () => {
     const command = ['node', 'tools/merge.ts'];
     const repos = {

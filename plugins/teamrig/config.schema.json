@@ -948,6 +948,26 @@
                 "type": "string",
                 "minLength": 1
               },
+              "ciRepeats": {
+                "description": "The checks teamrig queue and teamrig test refuse in this repository's checkouts without --local-why, as its CI runs them again on the change request. A kind or script belongs here only when required CI runs it on every change request, else the check is lost. The checks of a push or merge, a git hook's, and a run of shipTool are never refused. Unset: none is refused.",
+                "type": "object",
+                "properties": {
+                  "kinds": {
+                    "description": "The step kinds CI repeats, as teamrig queue --kind or the command's own words name them.",
+                    "type": "array",
+                    "maxItems": 3,
+                    "items": { "enum": ["build", "test", "lint"] },
+                    "default": []
+                  },
+                  "scripts": {
+                    "description": "Package scripts CI repeats, by their exact name, for one whose name shows no kind, such as a check that runs the whole gate.",
+                    "type": "array",
+                    "maxItems": 64,
+                    "items": { "type": "string", "minLength": 1 },
+                    "default": []
+                  }
+                }
+              },
               "worktreeSetup": {
                 "description": "What teamrig worktree add runs in a new worktree, such as a link to the main checkout node_modules: a program and its arguments, run without a shell, with the main checkout folder in TEAMRIG_MAIN_CHECKOUT. Anything but exit 0 leaves the worktree in place and fails the add. Unset: nothing runs.",
                 "type": "array",
