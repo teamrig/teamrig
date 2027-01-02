@@ -3,6 +3,7 @@ import { FakeChangeGit } from './fake-change-git.ts';
 import { FakeGitHooks } from './fake-git-hooks.ts';
 import { FakeMergeGit } from './fake-merge-git.ts';
 import { FakePullGit } from './fake-pull-git.ts';
+import { FakeSecretsGit } from './fake-secrets-git.ts';
 import { FakeTaskFilesGit } from './fake-task-files-git.ts';
 import { noWorktrees } from './fake-worktrees.ts';
 
@@ -25,15 +26,7 @@ export function quietGit(branch: string): GitWorld {
     gitSettings: () => undefined,
     pointerGit: { state: () => ({ kind: 'no-git' }) },
     commitLog: { between: () => ({ kind: 'listed', commits: [] }) },
-    secretsGit: {
-      root: () => undefined,
-      staged: () => undefined,
-      isCommit: () => false,
-      commits: () => undefined,
-      tagMessages: () => undefined,
-      hooksDir: () => undefined,
-      blob: () => undefined,
-    },
+    secretsGit: new FakeSecretsGit(undefined),
     gitHooks: new FakeGitHooks(),
     worktrees: noWorktrees(),
     trees: { checked: () => ({ kind: 'none' }), ranIn: () => ({ kind: 'outside' }) },

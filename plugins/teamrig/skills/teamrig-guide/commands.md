@@ -8820,7 +8820,9 @@ OK no secret in the staged change (3 file(s))
 ```
 
 A secret is `REFUSED` (exit 2), named by file and line and its shape, never by value, with how to read it by
-reference instead; a folder outside a repository, or an index git cannot read, is `FAILED` (exit 1).
+reference instead; a folder outside a repository, or an index git cannot read, is `FAILED` (exit 1), with why
+git failed. A git that does not answer in time (10 s, or 60 s for the change itself) is asked once more; stalled again,
+the line says it `did not answer within` that time, as on a busy host: run it again.
 
 ### teamrig secrets message
 
@@ -8892,8 +8894,8 @@ OK no secret in the 2 commit(s) pushed to origin
 
 A secret is `REFUSED` (exit 2), named by the commit's short id, file and line, or by the tag's short id and message
 line (`4f1c2a9 tag message line 3`); a stdin line git would not write, a range git cannot list (an older git) or a
-tag it cannot read is `FAILED` (exit 1). With tags pushed, the line counts them: `OK no secret in the 2 commit(s) and
-1 tag message(s) pushed to origin`.
+tag it cannot read is `FAILED` (exit 1), with why git failed, as in `secrets staged`. With tags pushed, the line counts
+them: `OK no secret in the 2 commit(s) and 1 tag message(s) pushed to origin`.
 
 It reads stdin to its end, so run by hand it waits for the lines on stdin. A pre-push hook with another step that
 reads them too (`git lfs pre-push`, a CI gate) reads them once and gives each step its copy:

@@ -6,7 +6,6 @@ import { messageLines, type CommitAdds, type TagMessage } from '../../secret-gua
 import { pushRanges, rangeArgs } from '../../secret-guard/push-range.ts';
 import { MIN_GIT, versionText } from '../../requirements/requirements.ts';
 import { secretRulesOf, type SecretRules } from '../../secret-guard/rules.ts';
-import { MAX_TAG_DEPTH } from '../../secret-guard/secrets-git.ts';
 import { textFindings } from '../../secret-guard/text-scan.ts';
 import { UsageError, noPositionals, onePositional, type ParsedArgs } from '../args.ts';
 import { secretFilesOf } from '../secret-files.ts';
@@ -27,11 +26,11 @@ export async function staged(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   noPositionals(args);
   const root = repoRoot(runtime);
   const adds = runtime.secretsGit.staged(runtime.cwd);
-  if (adds === undefined) {
-    throw new Error(`git cannot read the staged change in ${runtime.cwd}`);
+  if (!adds.ok) {
+    throw new Error(`git cannot read the staged change in ${runtime.cwd}: ${adds.reason}`);
   }
-  refuseFound('the staged change adds', (await scannerOf(runtime, root)).staged(adds), `unstage it, ${BY_REFERENCE}`);
-  runtime.out.stdout(`OK no secret in the staged change (${adds.paths.length} file(s))`);
+  refuseFound('the staged change adds', (await scannerOf(runtime, root)).staged(adds.value), `unstage it, ${BY_REFERENCE}`);
+  runtime.out.stdout(`OK no secret in the staged change (${adds.value.paths.length} file(s))`);
   return EXIT.ok;
 }
 
@@ -90,17 +89,19 @@ export async function pushed(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   const tags = new Map<string, TagMessage>();
   for (const range of ranges) {
     const listed = git.commits(runtime.cwd, range);
-    if (listed === undefined) {
-      throw new Error(`git cannot list the commits ${rangeArgs(range).join(' ')} in ${runtime.cwd} (the scan needs git ${versionText(MIN_GIT)} or later, to read what a merge's resolution added)`);
+    if (!listed.ok) {
+      throw new Error(
+        `git cannot list the commits ${rangeArgs(range).join(' ')} in ${runtime.cwd} (the scan needs git ${versionText(MIN_GIT)} or later, to read what a merge's resolution added): ${listed.reason}`,
+      );
     }
-    for (const commit of listed) {
+    for (const commit of listed.value) {
       commits.set(commit.sha, commit);
     }
     const tagged = git.tagMessages(runtime.cwd, range.tip);
-    if (tagged === undefined) {
-      throw new Error(`git cannot read the object ${range.tip} in ${runtime.cwd}, or it is a tag of more than ${MAX_TAG_DEPTH} tags`);
+    if (!tagged.ok) {
+      throw new Error(`git cannot read the object ${range.tip} in ${runtime.cwd}: ${tagged.reason}`);
     }
-    for (const tag of tagged) {
+    for (const tag of tagged.value) {
       tags.set(tag.sha, tag);
     }
   }
@@ -114,10 +115,10 @@ export async function pushed(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
 
 function repoRoot(runtime: CliRuntime): string {
   const root = runtime.secretsGit.root(runtime.cwd);
-  if (root === undefined) {
-    throw new Error(`${runtime.cwd} is not in a git repository`);
+  if (!root.ok) {
+    throw new Error(`git cannot name the repository of ${runtime.cwd}: ${root.reason}`);
   }
-  return root;
+  return root.value;
 }
 
 /**
