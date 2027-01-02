@@ -4,7 +4,7 @@ import { TASK_WORK_CLASSES, type TeamDayRollup, type UseRow } from './rollup-fil
  * The usage table of `teamrig budget --usage --by session`: each session's W over a span of the daily rollups, with
  * how much of it did task work, how much of that task work named no task, its top tasks, and its W over the span
  * before, so a reader ranks the sessions and sees which are rising. Pure: the caller reads the rollup files and
- * weighs them (`weighedDays`), since the rollup holds raw W. `--by project` and `--by task` regroup the same
+ * weighs them (`weighedDays`), since the rollup holds raw W. `--by folder` and `--by task` regroup the same
  * rollups (`groupUse`, `taskUse`).
  */
 

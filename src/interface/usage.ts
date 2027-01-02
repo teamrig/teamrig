@@ -25,7 +25,7 @@ export interface ServedSessionUse {
   readonly tasks: readonly { readonly task: string; readonly w: number; readonly seconds: number }[];
 }
 
-/** The sessions of one project folder summed, as `--by project` shows them. */
+/** The sessions of one project folder summed, as `--by folder` shows them. */
 export interface ServedProjectUse {
   /** The folder, the user's home as `~`; `no project` when neither the session nor its team sets one. */
   readonly project: string;

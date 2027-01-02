@@ -10992,7 +10992,7 @@ Flags:
   the next prompt ends the turn; a turn still open counts its share at once. Helpers' W goes to no task. Reads
   alone: no session, table, `--day` or `--all` with it.
 - `--all`: every session, idle ones too, every outside title, and with `--loops`, `--burn` or `--misses` all 8 days.
-- `--usage --by session|project|task [--range 7d|30d|90d|180d|1y|all] [--tree] [--json]`: where the range's W went,
+- `--usage --by session|folder|task [--range 7d|30d|90d|180d|1y|all] [--tree] [--json]`: where the range's W went,
   in place of all the above, from the daily rollups (`budget rollup`), so only closed UTC days count, against the
   same number of days before. The first USAGE line gives the range's W, active time and turns and its change;
   then one line per row, most W first, at most 20, the rest summed on one `USAGE other: N more ..` line (W and
@@ -11000,8 +11000,8 @@ Flags:
   - `session`: its W, active minutes, turns, W a turn, coordination share (W that did no task's work), no-task share
     (task work that named no task), change (`new` when it used none before; left out when no day before is rolled
     up) and top three tasks by W.
-  - `project`: the sessions of each project folder summed: a session's own `launch` project, else its team's
-    (`no project` when neither is set), the home folder as `~`; its session count and top three sessions. A
+  - `folder`: the sessions of each project folder summed: a session's own `launch` project, else its team's
+    (`no folder` when neither is set), the home folder as `~`; its session count and top three sessions. A
     session counts in the folder it is in now, the days before too. A session with no W in the range is in no
     folder's change, though the total's change counts it, so the folders' changes need not add up to the total's.
   - `task`: each task's W (the task work of the turns that named it, split as `--task` splits it), minutes, change
@@ -11019,7 +11019,7 @@ Flags:
   USAGE ~/dev/app: 1.9M W (19.0% of a week), 800 min, 500 turns, 3 sessions; +20%; top alpha 1.52M W, lead 300k W
   USAGE T12: 610k W (6.1% of a week), 240 min; +40%; by alpha 610k W
   ```
-- `--by session|project|task`: the cut of `--usage`; it needs `--usage`.
+- `--by session|folder|task`: the cut of `--usage`; it needs `--usage`.
 - `--range 7d|30d|90d|180d|1y|all`: the closed UTC days `--usage` counts, through yesterday (default `7d`): today has
   no rollup yet, so it would set one day fewer against the days before; `all` starts at the oldest rollup.
 - `--tree`: with `--usage`, the lead only: its team and every team under it, each session named `<team>/<id>` and

@@ -5,8 +5,11 @@ import { once } from '../../core/once.ts';
 import { MS_PER_DAY } from '../../core/time.ts';
 import { usageBody } from '../../interface/index.ts';
 import { accountWeekOn } from '../account-teams.ts';
-import { capped, rangeDaysOf, usageCutsOf, weekRateOf } from '../budget-usage.ts';
+import { capped, NO_FOLDER, rangeDaysOf, usageCutsOf, weekRateOf } from '../budget-usage.ts';
 import { stampsOf, type DocumentSource, type ReadScope } from './read-source.ts';
+
+/** What the versioned document calls {@link NO_FOLDER}: a text it already serves, so a rename in the CLI leaves it. */
+const SERVED_NO_FOLDER = 'no project';
 
 /**
  * `usage`: where the W of `--range` went, from the team's daily rollups, cut by session, project folder and task at
@@ -47,8 +50,8 @@ export function usageSource(scope: ReadScope): DocumentSource {
       const cuts = await usageCutsOf(runtime, [team], read, owner === null ? undefined : { team: kit.paths.team, session: owner });
       const { first, last, days: count, rolledUp, previousRolledUp, ...rest } = cuts;
       // Each cut at most USAGE_ROWS_MAX rows and one folded rest, as budget --usage shows it, so the served rows stay bounded.
-      const { sessions: allSessions, projects: allProjects, tasks: allTasks, ...table } = rest;
-      const [sessions, projects, tasks] = [capped(allSessions), capped(allProjects), capped(allTasks)];
+      const { sessions: allSessions, folders: allFolders, tasks: allTasks, ...table } = rest;
+      const [sessions, folders, tasks] = [capped(allSessions), capped(allFolders), capped(allTasks)];
       const body = usageBody({
         table,
         first,
@@ -58,9 +61,9 @@ export function usageSource(scope: ReadScope): DocumentSource {
         previousRolledUp,
         wPerPct: await weekRateOf(runtime, team, count, now),
         sessions: sessions.rows,
-        projects: projects.rows,
+        projects: folders.rows.map((row) => (row.group === NO_FOLDER ? { ...row, group: SERVED_NO_FOLDER } : row)),
         tasks: tasks.rows,
-        other: { sessions: sessions.other, projects: projects.other, tasks: tasks.other },
+        other: { sessions: sessions.other, projects: folders.other, tasks: tasks.other },
         validUntil: (Math.floor(now / MS_PER_DAY) + 1) * MS_PER_DAY,
         shapes: new SecretScanner(config.register.secretPatterns),
       });
