@@ -65,13 +65,14 @@ export async function stepAway(_args: ParsedArgs, runtime: CliRuntime): Promise<
  * `teamrig step-back`: takes back in its turn the host share its queued step set aside (`teamrig step-away`), at the
  * place of its first taking, waiting as `teamrig queue` does and printing each new reason once. Exit 0 taken back, or
  * nothing set aside; 1 when its wait ran out or it was withdrawn (`teamrig withdraw`); 64 (usage) refused outside a
- * queued step.
+ * queued step. With `--small`, a step queued `--light` takes a small share in place of the whole host, for local work
+ * that is light this once (T8501).
  */
-export async function stepBack(_args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
+export async function stepBack(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const id = heldIdOf(runtime, 'step-back');
   const { lock, zone, waitMs, pollMs } = await openLock(runtime);
   const say = logLineOf(runtime, zone);
-  const back = await lock.takeBack(id, waitMs, pollMs, (holder, ahead, arrivedAfter) => say(`waiting to take back its host share: ${waitText(holder, ahead, zone, arrivedAfter)}`));
+  const back = await lock.takeBack(id, waitMs, pollMs, (holder, ahead, arrivedAfter) => say(`waiting to take back its host share: ${waitText(holder, ahead, zone, arrivedAfter)}`), { small: args.switches.has('small') });
   switch (back.kind) {
     case 'taken':
       runtime.out.stdout(`BACK ${back.lock.purpose}: its host share is taken back`);

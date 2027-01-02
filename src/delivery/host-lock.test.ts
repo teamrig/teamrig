@@ -2488,6 +2488,21 @@ describe('HostLock a step admitted away, which takes the whole host only for its
     assert.deepEqual([files.get(PATH), await files.list(AWAY)], [undefined, []]);
   });
 
+  it('takes only a small share back when asked small, beside a running heavy step, and asks the whole host again after (T8501)', async () => {
+    const [path, text] = shareFile(shareOf({ heavy: true }));
+    const { files, lock } = world({ [path]: text }, undefined, undefined, PIPELINE);
+    const light = await lightOf(lock, 900, MERGE);
+    assert.equal((await lock.takeBack(light.id, 0, 30_000, () => undefined, { small: true })).kind, 'taken', 'it waits for no other step to end');
+    const share = recordIn(files, `${SHARED}/t1.json`);
+    assert.deepEqual([files.get(PATH), share?.['pid'], share?.['heavy'], share?.['reserveMb'], share?.['asked'], await files.list(AWAY)], [undefined, ME, undefined, 900, ASKED, []]);
+    assert.equal((await lock.setAside(light.id)).kind, 'aside');
+    const away = recordIn(files, `${AWAY}/t1.json`);
+    assert.deepEqual([away?.['whole'], away?.['heavy'], away?.['request'], away?.['asked'], await files.list(SHARED)], [true, true, ASKED.request, undefined, ['other.json']]);
+    await files.remove(path);
+    assert.equal((await lock.takeBack(light.id, 0, 30_000, () => undefined)).kind, 'taken');
+    assert.deepEqual(recordIn(files, PATH)?.['asked'], ASKED, 'with no small ask it takes the whole host');
+  });
+
   it('gives up the whole host it took back when the shares outlast its wait, and stays away to ask again (T7087)', async () => {
     const [path, text] = shareFile(shareOf());
     const { files, lock } = world({ [path]: text }, undefined, undefined, PIPELINE);

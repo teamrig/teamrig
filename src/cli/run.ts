@@ -487,7 +487,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   queue: { effect: 'write', flags: QUEUE_FLAGS, switches: QUEUE_SWITCHES, rest: true, load: async () => (await queueCommand()).queue },
   withdraw: { effect: 'write', flags: ['session', 'what'], switches: ['all'], load: async () => (await withdrawCommand()).withdraw },
   'step-away': { effect: 'write', flags: [], load: async () => (await stepAsideCommands()).stepAway },
-  'step-back': { effect: 'write', flags: [], load: async () => (await stepAsideCommands()).stepBack },
+  'step-back': { effect: 'write', flags: [], switches: ['small'], load: async () => (await stepAsideCommands()).stepBack },
   pipeline: { effect: 'read', flags: [], load: async () => (await pipelineCommand()).pipeline },
   'pipeline freeze': { effect: 'write', flags: ['session', 'from', 'to', 'reason', 'kinds'], switches: ['while'], rest: true, load: async () => (await pipelineFreezeCommands()).pipelineFreeze },
   'pipeline unfreeze': { effect: 'write', flags: ['session'], load: async () => (await pipelineFreezeCommands()).pipelineUnfreeze },
@@ -1799,9 +1799,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       heavy place and its MB go to the next step in line. AWAY exit 0; KEPT exit 1 for a step holding
       the whole host (the lock file), which it keeps; NONE exit 1 when it holds nothing; refused
       outside a queued step ($TEAMRIG_HOST_LOCK)
-  step-back                    takes back in its turn the host share its queued step set aside, at
-      the place of its first taking, waiting as queue does. BACK exit 0, or NONE when none is set
-      aside; GAVE UP or WITHDRAWN exit 1; refused outside a queued step
+  step-back [--small]          takes back in its turn the host share its queued step set aside, at
+      the place of its first taking, waiting as queue does. --small: a step queued --light takes a
+      small share in place of the whole host, for local work that is light this once. BACK exit 0,
+      or NONE when none is set aside; GAVE UP or WITHDRAWN exit 1; refused outside a queued step
   pipeline                    the host's queued steps now, taking nothing: HOST (free memory, RAM,
       the floor, the CPU idle share over 2 s, the commit charge, the MB held for the steps sharing
       the host and for the tabs still loading, what the running steps' process trees use (MB, and

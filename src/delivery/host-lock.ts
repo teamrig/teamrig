@@ -44,9 +44,10 @@ export interface HostLockInfo {
    */
   readonly awayMs?: number;
   /**
-   * What its step asks when it sets the whole host aside again ({@link HostLock.setAside}): set only on a lock taken
-   * back by a step that was admitted away (`teamrig queue --light`, {@link StepAsk}'s `light`), as that step steps
-   * away and back around each remote wait (T7350). Left out on every other lock, which keeps the whole host.
+   * What its step asks when it sets its hold aside again ({@link HostLock.setAside}): set only on a lock, or a small
+   * share (T8501), taken back by a step that was admitted away (`teamrig queue --light`, {@link StepAsk}'s `light`), as
+   * that step steps away and back around each remote wait (T7350). Left out on every other lock, which keeps the whole
+   * host, and on every other share.
    */
   readonly asked?: AwayAsk;
 }
@@ -264,6 +265,12 @@ export interface StepBack {
   readonly awayAt?: number;
   /** What it asks again once back, for a step that takes the whole host back ({@link HostLockInfo.asked}); left out otherwise. */
   readonly asked?: AwayAsk;
+}
+
+/** How {@link HostLock.takeBack} takes a share back: only a small share for a step that takes the whole host back, and what stops its wait. */
+export interface TakeBackOptions {
+  readonly small?: boolean;
+  readonly stop?: AbortSignal;
 }
 
 /**
@@ -1317,7 +1324,8 @@ export class HostLock {
    * is, so its class is charged the minutes it ran. A step holding the whole host keeps it: the lock file is the only
    * guard of a team whose own deploy tool takes it, and the shares it let end are not waiting to come back. A share an
    * older teamrig took is kept too ({@link FIRST_AWAY_KIT}). A step admitted away (T7350, `light`) sets its
-   * whole host aside too, as it opted in to stepping back before its local work; and a step already away stays so.
+   * whole host aside too, as it opted in to stepping back before its local work, and so does one that took back only a
+   * small share (T8501), whose record asks the whole host again; and a step already away stays so.
    */
   async setAside(id: string): Promise<SetAside> {
     const found = await this.shareWith(id);
@@ -1332,6 +1340,9 @@ export class HostLock {
     if (!releasesAway(found.share.kit)) {
       return { kind: 'olderKit', share: found.share };
     }
+    if (found.share.asked !== undefined) {
+      return this.wholeAside(found.share, found.share.asked);
+    }
     // Not release(): it would take the away file just written for a share already set aside, and drop that instead.
     const away: AwayShare = { ...found.share, awayAt: new Date(this.ports.clock.now()).toISOString() };
     await this.ports.files.write(join(this.away, `${id}.json`), stored(away));
@@ -1339,7 +1350,7 @@ export class HostLock {
     return { kind: 'aside', share: found.share };
   }
 
-  /** Sets aside the whole host `lock` a step admitted away took back, kept to be taken back whole asking `asked` again. */
+  /** Sets aside the whole host, or the small share, `lock` a step admitted away took back, kept to be taken back whole asking `asked` again. */
   private async wholeAside(lock: HostLockInfo, asked: AwayAsk): Promise<SetAside> {
     const { asked: _asked, ...info } = lock;
     const share: HostShare = { ...info, reserveMb: asked.reserveMb, heavy: true, ...(asked.request === undefined ? {} : { request: asked.request }) };
@@ -1365,9 +1376,11 @@ export class HostLock {
    * re-run once main moved): it waits in line as the step it was, at the place of its first taking, asking what it
    * asked, and its share names the step's process again. `none` when no live step set a share aside with the id; the
    * kept share then goes. Its new taking opens a new charge for its class under the same id, which the end marked as
-   * it stepped away does not close ({@link settle}).
+   * it stepped away does not close ({@link settle}). With `small`, a step that takes the whole host back takes a small
+   * share of it instead, for local work that is light this once (a catch-up whose push runs short checks only, T8501);
+   * any other step takes back the share it had.
    */
-  async takeBack(id: string, maxWaitMs: number, pollMs: number, onWait: Tell, stop?: AbortSignal): Promise<TakeBack> {
+  async takeBack(id: string, maxWaitMs: number, pollMs: number, onWait: Tell, { small = false, stop }: TakeBackOptions = {}): Promise<TakeBack> {
     const { files } = this.ports;
     const name = `${id}.json`;
     if (!SHARE_NAME.test(name)) {
@@ -1381,10 +1394,11 @@ export class HostLock {
       return { kind: 'none' };
     }
     const whole = share.whole === true;
+    const light = whole && small;
     const asked: AwayAsk = { reserveMb: share.reserveMb, ...(share.request === undefined ? {} : { request: share.request }) };
     const ask: StepAsk = {
-      need: { shares: share.heavy !== true, reserveMb: share.reserveMb },
-      ...(whole ? { exclusive: true } : {}),
+      need: { shares: light || share.heavy !== true, reserveMb: share.reserveMb },
+      ...(whole && !light ? { exclusive: true } : {}),
       ...(share.request === undefined ? {} : { request: share.request }),
       arrivedAt: Date.parse(share.acquiredAt),
       outlastRunning: true,
