@@ -465,6 +465,7 @@ The repositories whose branches teamrig merge merges into their default branch, 
 | `worktreeFolder` | string (at least 1 character) | `".claude/worktrees"` | The folder teamrig worktree add makes each new worktree in, one folder per branch named after it with each / as -. A relative path is in the main checkout. A path starting \~/ is read from the user's home folder. |
 | `shipTool` | string (at least 1 character) |  | The ship tool a service role may run through teamrig queue with no permission check, a run without --merge as --kind test and a merge as --kind ship or merge: its script, in a checkout of this repository kept clean at main's current code, checked at every allow, as a queued step that runs it is queued and again when it starts; at the start, a checkout moved on along main's history runs too when no file the tool runs (its relative imports, followed, the files it opens beside itself, and the files its \<tool>.roots.json beside it names, such as a CLI it spawns, with no import() followed in the modules it names as staticOnly, such as a CLI's command table whose other commands the tool never runs) changed. A relative path is in the main checkout. Unset: no role runs a ship. |
 | `ciRepeats` | [object](#deliveryreposcirepeats) |  | The checks teamrig queue and teamrig test refuse in this repository's checkouts without --local-why, as its CI runs them again on the change request. A kind or script belongs here only when required CI runs it on every change request, else the check is lost. The checks of a push or merge, a git hook's, and a run of shipTool are never refused. Unset: none is refused. |
+| `lightPush` | [object](#deliveryreposlightpush) |  | Set when this repository's pre-push hook runs only short checks: a queued git push then shares the host as a small step does, instead of taking all of it. A push that changes one of heavyPaths, one whose changes git cannot tell, and one queued with --exclusive still take all of it. Unset: every queued push does. |
 | `worktreeSetup` | array (1 to 64 items) of string (at least 1 character) |  | What teamrig worktree add runs in a new worktree, such as a link to the main checkout node\_modules: a program and its arguments, run without a shell, with the main checkout folder in TEAMRIG\_MAIN\_CHECKOUT. Anything but exit 0 leaves the worktree in place and fails the add. Unset: nothing runs. |
 | `merge` | [object](#deliveryreposmerge) |  | How teamrig merge merges a branch through the team's own flow, such as a pull request the forge merges. Unset: it pushes the branch to the default branch. |
 | `deploy` | [object](#deliveryreposdeploy) |  | How teamrig deploy deploys what merged into the default branch, each command a program and its arguments run without a shell from the main checkout. Unset: the repository is not deployed. |
@@ -477,6 +478,14 @@ The checks teamrig queue and teamrig test refuse in this repository's checkouts 
 | --- | --- | --- | --- |
 | `kinds` | array (at most 3 items) of one of `"build"`, `"test"`, `"lint"` | `[]` | The step kinds CI repeats, as teamrig queue --kind or the command's own words name them. |
 | `scripts` | array (at most 64 items) of string (at least 1 character) | `[]` | Package scripts CI repeats, by their exact name, for one whose name shows no kind, such as a check that runs the whole gate. |
+
+## `delivery.repos.*.lightPush`
+
+Set when this repository's pre-push hook runs only short checks: a queued git push then shares the host as a small step does, instead of taking all of it. A push that changes one of heavyPaths, one whose changes git cannot tell, and one queued with --exclusive still take all of it. Unset: every queued push does.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `heavyPaths` (required) | array (at most 128 items) of string (1 to 200 characters) |  | The paths whose change makes the hook run its heavy checks, as review globs: one with no slash names a file at any depth, one with a slash is read from the repository's root. [] for a hook that never runs any. A list with a bad glob is not read, so every push stays heavy. |
 
 ## `delivery.repos.*.merge`
 

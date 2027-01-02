@@ -968,6 +968,19 @@
                   }
                 }
               },
+              "lightPush": {
+                "description": "Set when this repository's pre-push hook runs only short checks: a queued git push then shares the host as a small step does, instead of taking all of it. A push that changes one of heavyPaths, one whose changes git cannot tell, and one queued with --exclusive still take all of it. Unset: every queued push does.",
+                "type": "object",
+                "required": ["heavyPaths"],
+                "properties": {
+                  "heavyPaths": {
+                    "description": "The paths whose change makes the hook run its heavy checks, as review globs: one with no slash names a file at any depth, one with a slash is read from the repository's root. [] for a hook that never runs any. A list with a bad glob is not read, so every push stays heavy.",
+                    "type": "array",
+                    "maxItems": 128,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+                  }
+                }
+              },
               "worktreeSetup": {
                 "description": "What teamrig worktree add runs in a new worktree, such as a link to the main checkout node_modules: a program and its arguments, run without a shell, with the main checkout folder in TEAMRIG_MAIN_CHECKOUT. Anything but exit 0 leaves the worktree in place and fails the add. Unset: nothing runs.",
                 "type": "array",

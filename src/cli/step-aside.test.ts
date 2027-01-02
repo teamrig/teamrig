@@ -64,6 +64,17 @@ describe('teamrig step-away and step-back', () => {
     assert.deepEqual([back.code, back.stdout], [0, ['NONE no host share of m1 is set aside: the step holds what it held']]);
   });
 
+  it('takes back only a small share with --small for a step that takes the whole host back, and the whole host without it (T8501)', async () => {
+    const aside = { ...MERGE, whole: true, awayAt: '2030-01-08T09:55:00.000Z' };
+    for (const small of [true, false]) {
+      const kit = new CliHarness(TEAM);
+      await kit.files.write(join(AWAY, 'm1.json'), JSON.stringify(aside));
+      const back = await kit.run(['step-back', ...(small ? ['--small'] : [])], { sessionProcesses: running(), env: UNDER });
+      assert.deepEqual([back.code, back.stdout.at(-1), await kit.files.list(AWAY)], [0, 'BACK heavy: merge api: its host share is taken back', []]);
+      assert.deepEqual([kit.files.get(LOCK) === undefined, await kit.files.list(SHARED)], small ? [true, ['m1.json']] : [false, []]);
+    }
+  });
+
   it('keeps the share an older teamrig took, whose release would leave it set aside behind (T3409)', async () => {
     const kit = new CliHarness(TEAM);
     const older: HostShare = { ...MERGE, kit: '0.447.0' };

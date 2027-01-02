@@ -794,6 +794,10 @@ interface RunFixture {
   landed?: Readonly<Record<string, readonly WorkCommit[]>>;
   /** The head of a pull request already open from the change branch (T6679); none unless given. */
   openPullSha?: string;
+  /** Whether repos.json leaves the whole suite to required CI, `"mergeChecks": "changed"` (T8501); full unless given. */
+  shortPush?: boolean;
+  /** The paths the change branch changes against main (T8501); reading them fails unless given. */
+  changedPaths?: readonly string[];
 }
 
 /** The queue's merge commit of the pull request, which main on origin holds once it landed. */
@@ -897,6 +901,9 @@ function fakeGate(local: NonNullable<RunFixture['local']>, log: (line: string) =
 
 const BRANCH = 't9-change';
 
+/** The git read of what the change branch changes, which sizes its catch-up's host share (T8501). */
+const CHANGED_PATHS_READ = `diff --name-only --no-renames refs/remotes/origin/main...refs/heads/${BRANCH}`;
+
 /** How git fails a fetch while another worktree of the repo updates the same remote ref (#1452). */
 const REF_RACE = 'Command failed: git fetch --quiet origin main\nerror: fetching ref refs/remotes/origin/main failed: incorrect old value provided';
 
@@ -957,6 +964,7 @@ function runFixture(fixture: RunFixture = {}): {
     [`fetch --quiet origin ${RELEASE} main`]: '',
     [`log --reverse --format=%s refs/remotes/origin/main..${REWRITTEN}`]: 'chore(main): release 1.2.0',
     [`merge-base ${BASE} ${QUEUED}`]: QUEUED,
+    ...(fixture.changedPaths === undefined ? {} : { [CHANGED_PATHS_READ]: fixture.changedPaths.join('\n') }),
   };
   const out: string[] = [];
   const err: string[] = [];
@@ -1025,7 +1033,7 @@ function runFixture(fixture: RunFixture = {}): {
       if (answer === undefined) throw new Error(`unexpected git ${key}`);
       return answer;
     },
-    profiles: parseProfiles(`{"${REPO}":{"main":"main","gate":"${fixture.local === undefined ? 'ci' : 'local'}","checks":["gates","test"],"regenerated":["out/"],${LOCAL_PROFILE}${releaseProfile}${fixture.queue === true ? ',"queue":true' : ''}}}`),
+    profiles: parseProfiles(`{"${REPO}":{"main":"main","gate":"${fixture.local === undefined ? 'ci' : 'local'}","checks":["gates","test"],"regenerated":["out/"],${LOCAL_PROFILE}${releaseProfile}${fixture.queue === true ? ',"queue":true' : ''}${fixture.shortPush === true ? ',"mergeChecks":"changed"' : ''}}}`),
     credential: () => fixture.credential ?? { kind: 'found', secret: GH_SECRET },
     ghFor,
     waiter: fakeWaiter(),
@@ -1047,9 +1055,9 @@ function runFixture(fixture: RunFixture = {}): {
         shareCalls.push(`away after ${catchUp.mock.callCount()} catch-up(s)`);
         return Promise.resolve(fixture.away ?? true);
       },
-      back: () => {
+      back: small => {
         gitCalls.push('share back');
-        shareCalls.push(`back after ${catchUp.mock.callCount()} catch-up(s)`);
+        shareCalls.push(`${small === true ? 'small ' : ''}back after ${catchUp.mock.callCount()} catch-up(s)`);
         return Promise.resolve(fixture.lostShare ?? null);
       },
     },
@@ -1734,6 +1742,50 @@ test('a main that moved during the wait takes the share back before the catch-up
   assert.deepEqual(shareCalls, ['away after 0 catch-up(s)', 'back after 0 catch-up(s)', 'away after 1 catch-up(s)']);
 });
 
+describe("a catch-up's host share (T8501)", () => {
+  /** What the share was asked back as for the one catch-up of a head already behind main. */
+  const askedBack = async (given: RunFixture): Promise<{ readonly asked: string | undefined; readonly run: ReturnType<typeof runFixture> }> => {
+    const run = runFixture({ mainTip: MOVED, catchUp: [CAUGHT_UP], ...given });
+    assert.equal(await runMerge(ARGS, run.deps), 0, run.err.join('\n'));
+    return { asked: run.shareCalls[0], run };
+  };
+
+  it('is a small one when its push runs the short checks only', async () => {
+    const { asked } = await askedBack({ shortPush: true, changedPaths: ['src/cli/run.ts', 'docs/commands.md'] });
+    assert.equal(asked, 'small back after 0 catch-up(s)');
+  });
+
+  it('is the whole host when the diff changes a path of the gate', async () => {
+    const { asked } = await askedBack({ shortPush: true, changedPaths: ['src/cli/run.ts', 'tools/ship/merge.ts'] });
+    assert.equal(asked, 'back after 0 catch-up(s)');
+  });
+
+  it('is the whole host when the diff cannot be read, and says so', async () => {
+    const { asked, run } = await askedBack({ shortPush: true });
+    assert.equal(asked, 'back after 0 catch-up(s)');
+    assert.ok(run.out.includes(`could not read what ${BRANCH} changes, so its catch-up takes the whole host: unexpected git ${CHANGED_PATHS_READ}`), run.out.join('\n'));
+  });
+
+  it('is the whole host where the push runs every check, with no diff read', async () => {
+    const { asked, run } = await askedBack({ changedPaths: ['src/cli/run.ts'] });
+    assert.equal(asked, 'back after 0 catch-up(s)');
+    assert.ok(!run.gitCalls.includes(CHANGED_PATHS_READ));
+  });
+
+  it('is the whole host for a release, with no diff read', async () => {
+    const run = runFixture({ release: {}, mainTip: MOVED, releaseCatchUp: [RELEASE_REFUSED], shortPush: true, changedPaths: ['src/cli/run.ts'] });
+    assert.equal(await runMerge(RELEASE_ARGS, run.deps), 1);
+    assert.deepEqual(run.shareCalls, ['back after 0 catch-up(s)']);
+    assert.ok(!run.gitCalls.includes(CHANGED_PATHS_READ));
+  });
+
+  it("is a small one for a ship's own merge too, before it ships again from its plan", async () => {
+    const run = runFixture({ mainTip: MOVED, shortPush: true, changedPaths: ['src/cli/run.ts'] });
+    assert.equal((await mergeBranch(['C:/repo', '--head', BRANCH], () => run.deps)).kind, 'moved');
+    assert.deepEqual(run.shareCalls, ['small back after 0 catch-up(s)']);
+  });
+});
+
 /** A main that moved during the wait, with the turn's steps aside and in listed around each take-back of the share. */
 function turnAroundShare(lostShare: string | null): { readonly deps: MergeDeps; readonly steps: string[] } {
   const { deps } = runFixture({ movesDuringWait: true, catchUp: [CAUGHT_UP] });
@@ -2029,6 +2081,12 @@ test("the step's share runs teamrig step-away and step-back only inside a queued
   assert.equal(await outside.away(), false);
   assert.equal(await outside.back(), null, 'outside a queued step the whole host is already its own');
   assert.equal(runs.length, 4, 'nothing runs outside a queued step');
+  const light = stepShareOf({ TEAMRIG_HOST_LOCK: 'm1' }, args => {
+    runs.push(args.join(' '));
+    return Promise.resolve(0);
+  });
+  assert.equal(await light.back(true), null);
+  assert.equal(runs.at(-1), 'step-back --small', 'a light catch-up asks for a small share (T8501)');
 });
 
 describe('the priority of a merge that holds the host (T8187)', () => {

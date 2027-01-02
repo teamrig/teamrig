@@ -1588,6 +1588,32 @@ describe('parseConfig', () => {
     );
   });
 
+  it('reads when a repository’s push is light, and leaves the key out whole when one of its globs is bad (T8511)', () => {
+    const repos = {
+      set: { mainCheckout: 'repos/set', lightPush: { heavyPaths: ['.github/**', 'package.json'] } },
+      none: { mainCheckout: 'repos/none', lightPush: { heavyPaths: [] } },
+      unset: { mainCheckout: 'repos/unset' },
+      blank: { mainCheckout: 'repos/blank', lightPush: { heavyPaths: ['.github/**', ' '] } },
+      text: { mainCheckout: 'repos/text', lightPush: { heavyPaths: '.github/**' } },
+      many: { mainCheckout: 'repos/many', lightPush: { heavyPaths: Array.from({ length: 129 }, (_, index) => `tools/${index}/**`) } },
+      missing: { mainCheckout: 'repos/missing', lightPush: {} },
+      bare: { mainCheckout: 'repos/bare', lightPush: true },
+    };
+    const { config, issues } = parseConfig({ ...ROSTER, delivery: { repos } });
+    assert.deepEqual(paths(issues).sort(), [
+      'delivery.repos.bare.lightPush',
+      'delivery.repos.blank.lightPush.heavyPaths[1]',
+      'delivery.repos.many.lightPush.heavyPaths',
+      'delivery.repos.missing.lightPush.heavyPaths',
+      'delivery.repos.text.lightPush.heavyPaths',
+    ]);
+    assert.deepEqual(config.delivery.repos['set']?.lightPush, { heavyPaths: ['.github/**', 'package.json'] });
+    assert.deepEqual(config.delivery.repos['none']?.lightPush, { heavyPaths: [] });
+    for (const name of ['unset', 'blank', 'text', 'many', 'missing', 'bare']) {
+      assert.equal(config.delivery.repos[name]?.lightPush, undefined, name);
+    }
+  });
+
   it('reads a repository’s merge command, and leaves out one that is not a program with its arguments', () => {
     const command = ['node', 'tools/merge.ts'];
     const repos = {

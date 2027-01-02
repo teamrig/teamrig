@@ -1192,6 +1192,70 @@ describe('teamrig queue --exclusive', () => {
     assert.match(share ?? '', /"session":"alpha"/, 'a share');
   });
 
+  describe('a push of a repository that says its hook is short (delivery.repos.<name>.lightPush, T8511)', () => {
+    const PUSH = ['git', 'push', '--force-with-lease', 'origin', 'HEAD'];
+    const ELSEWHERE = resolve('/', 'work', 'elsewhere');
+
+    /** PIPELINE with the app repository, its `lightPush` naming the build folder heavy unless `lightPush` is false. */
+    function teamWith(lightPush: boolean): Readonly<Record<string, unknown>> {
+      const app = { mainCheckout: MAIN_CHECKOUT, ...(lightPush ? { lightPush: { heavyPaths: ['tools/build/**'] } } : {}) };
+      return { ...TEAM, delivery: { queue: { admission: 'pipeline' }, repos: { app } } };
+    }
+
+    /** Git with APP a worktree of the app repository, and ELSEWHERE one of another. */
+    function appGit(): FakeMergeGit {
+      const git = new FakeMergeGit();
+      git.checkouts.set(APP, { top: APP, branch: 'feat/t1-cli', mainCheckout: MAIN_CHECKOUT, linked: true });
+      git.checkouts.set(ELSEWHERE, { top: ELSEWHERE, branch: 'main', mainCheckout: ELSEWHERE, linked: false });
+      return git;
+    }
+
+    /** What alpha's push held while it ran: the host's lock file, and its share. */
+    async function pushed(git: FakeMergeGit, flags: readonly string[] = [], words: readonly string[] = PUSH, lightPush = true): Promise<{ lock: string | undefined; share: string | undefined; result: CliResult }> {
+      const { kit, steps } = harness(teamWith(lightPush));
+      let lock: string | undefined;
+      let share: string | undefined;
+      steps.ends(0, MINUTE).whileRunning(async () => {
+        lock = kit.files.get(LOCK);
+        share = kit.files.get(`${SHARED}/id-1.json`);
+      });
+      const result = await kit.run(['queue', '--session', 'alpha', '--what', 'send it', ...flags, '--', ...words], { steps, mergeGit: git });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      return { lock, share, result };
+    }
+
+    it('shares the host as a small step does, and keeps the run limit of a push', async () => {
+      const { lock, share, result } = await pushed(appGit());
+      assert.equal(lock, undefined, 'no lock file');
+      assert.match(share ?? '', /"session":"alpha","purpose":"small: send it"/);
+      assert.match(result.stdout.join('\n'), /running: send it \(killed after 45m\)/);
+    });
+
+    it('takes a --max-minutes past the limit of --small', async () => {
+      const { share, result } = await pushed(appGit(), ['--max-minutes', '30']);
+      assert.match(share ?? '', /"purpose":"small: send it"/);
+      assert.match(result.stdout.join('\n'), /running: send it \(killed after 30m\)/);
+    });
+
+    for (const [name, change, flags, words, lightPush] of [
+      ['one of its heavy paths changes', (git: FakeMergeGit) => { git.paths = ['src/app.ts', 'tools/build/run.ts']; }, [], PUSH, true],
+      ['git cannot tell the changed paths', (git: FakeMergeGit) => { git.paths = undefined; }, [], PUSH, true],
+      ['git finds no common commit with the default branch', (git: FakeMergeGit) => { git.mergeBaseIs = undefined; }, [], PUSH, true],
+      ['-C names another repository', () => undefined, [], ['git', '-C', ELSEWHERE, 'push'], true],
+      ['the line is a push it does not read', () => undefined, [], ['git', 'push', '--all'], true],
+      ['--exclusive is given', () => undefined, ['--exclusive'], PUSH, true],
+      ['the repository does not set the key', () => undefined, [], PUSH, false],
+    ] as const) {
+      it(`takes the whole host when ${name}`, async () => {
+        const git = appGit();
+        change(git);
+        const { lock, share } = await pushed(git, flags, words, lightPush);
+        assert.match(lock ?? '', /"session":"alpha","purpose":"heavy: send it"/, 'the step holds the lock file');
+        assert.equal(share, undefined, 'and no share');
+      });
+    }
+  });
+
   it('refuses a --kind merge step with --small as a usage error, before it waits or records anything (T7013)', async () => {
     const { kit, steps } = harness();
     const result = await kit.run(['queue', '--session', 'alpha', '--what', 'land it', '--kind', 'merge', '--small', '--', 'npm', 'run', 'build'], { steps });

@@ -73,7 +73,8 @@ export function takesShipSlot(kind: StepKind | undefined): boolean {
 /**
  * Whether a queued step of `kind` takes the whole host by default (the lock file, as `--exclusive` does): one that
  * moves a main branch (`takesShipSlot`, T7013), and a push, as a queued push runs its repository's pre-push gate,
- * which beside another heavy step timed out and was killed at its limit (T7115).
+ * which beside another heavy step timed out and was killed at its limit (T7115). `queue` lets a push share the host all
+ * the same when its repository says the hook is short (`isLightPush`, T8511).
  */
 export function takesWholeHost(kind: StepKind): boolean {
   return kind === 'push' || takesShipSlot(kind);

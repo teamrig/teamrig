@@ -1204,10 +1204,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       delivery.queue.smallMaxRunMinutes (--max-minutes up to it). A step without --small shares the host as a heavy step under
       delivery.queue.admission pipeline (the default), at most delivery.queue.maxHeavyParallel at once,
       joining another only while delivery.queue.heavyIdleCpuPct of the host's CPU is idle, and one of delivery.queue.allCoreKinds never another such step; no step starts while more than
-      host.cpuMaxPct of the host's CPU is used, whatever uses it, a --light one neither; a step let in while less than heavyIdleCpuPct is idle gets $TEAMRIG_CPU_WORKERS (how many processes to run at once) and up to 3 times its time limit; a heavy step on an idler host gets it too, at most host.cpuMaxPct of the cores, with its usual time limit; under serial, with --exclusive (a step that must run alone; never with --small), or as a --kind merge, ship or deploy step (never with --small) or a push one (its pre-push gate; not with --small), it takes the whole host and waits for every
+      host.cpuMaxPct of the host's CPU is used, whatever uses it, a --light one neither; a step let in while less than heavyIdleCpuPct is idle gets $TEAMRIG_CPU_WORKERS (how many processes to run at once) and up to 3 times its time limit; a heavy step on an idler host gets it too, at most host.cpuMaxPct of the cores, with its usual time limit; under serial, with --exclusive (a step that must run alone; never with --small), or as a --kind merge, ship or deploy step (never with --small) or a push one (its pre-push gate; not with --small, nor where delivery.repos.<name>.lightPush is set and the push changes none of its heavyPaths: it then shares the host as a small step does, with its usual time limit), it takes the whole host and waits for every
       step sharing it to end, and a step waiting behind it is told which. --light (a merge that mostly waits on remote
       checks): starts holding nothing, as if stepped away, once the host's CPU has room; its command runs teamrig step-back before local work,
-      which takes the whole host in its turn, and step-away after (never with --small, --exclusive or --pre-push). --pre-push (a git pre-push hook's checks): on a clean tree
+      which takes the whole host in its turn (a small share with step-back --small), and step-away after (never with --small, --exclusive or --pre-push). --pre-push (a git pre-push hook's checks): on a clean tree
       it reuses their pass of the last 24 hours (DONE at once, even from the cutoff on) and records one
       when they pass; when they waited over a minute for the lock it declines the push (REFUSED), whose
       connection may have closed meanwhile: push again, it reuses the pass. --detach (a step longer than a
@@ -1245,9 +1245,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       heavy place and its MB go to the next step in line. AWAY exit 0; KEPT exit 1 for a step holding
       the whole host (the lock file), which it keeps; NONE exit 1 when it holds nothing; refused
       outside a queued step ($TEAMRIG_HOST_LOCK)
-  step-back                    takes back in its turn the host share its queued step set aside, at
-      the place of its first taking, waiting as queue does. BACK exit 0, or NONE when none is set
-      aside; GAVE UP or WITHDRAWN exit 1; refused outside a queued step
+  step-back [--small]          takes back in its turn the host share its queued step set aside, at
+      the place of its first taking, waiting as queue does. --small: a step queued --light takes a
+      small share in place of the whole host, for local work that is light this once. BACK exit 0,
+      or NONE when none is set aside; GAVE UP or WITHDRAWN exit 1; refused outside a queued step
   pipeline                    the host's queued steps now, taking nothing: HOST (free memory, RAM,
       the floor, the CPU idle share over 2 s, the commit charge, the MB held for the steps sharing
       the host and for the tabs still loading, what the running steps' process trees use (MB, and

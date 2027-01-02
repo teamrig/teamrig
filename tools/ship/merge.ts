@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { nodeFiles } from '../../src/core/files.ts';
 import { ENV } from '../../src/core/home.ts';
+import { gateChanges } from '../ci/local-checks.ts';
 import { createGit, gitWithLivePushIn } from '../lib/git.ts';
 import type { ScrubRule } from '../scrub/rules.ts';
 import { scrubRules } from '../scrub/run.ts';
@@ -638,9 +639,10 @@ export interface StepShare {
   away(): Promise<boolean>;
   /**
    * Takes the share back in its turn before local work (a catch-up, the local gate); null once held, a share it never
-   * set aside included, as teamrig step-back answers NONE then, else why not.
+   * set aside included, as teamrig step-back answers NONE then, else why not. `small` asks for a small share of the
+   * host instead of the whole of it, for work that runs no heavy check (lightCatchUp, T8501).
    */
-  back(): Promise<string | null>;
+  back(small?: boolean): Promise<string | null>;
 }
 
 /** The step's share through the CLI `runCli` runs; nothing outside a queued step ($TEAMRIG_HOST_LOCK unset). */
@@ -648,9 +650,9 @@ export function stepShareOf(env: Readonly<Record<string, string | undefined>>, r
   const queued = (env[ENV.hostLock] ?? '').trim() !== '';
   return {
     away: async () => queued && (await runCli(['step-away'])) === 0,
-    back: async () => {
+    back: async (small = false) => {
       if (!queued) return null;
-      const code = await runCli(['step-back']);
+      const code = await runCli(['step-back', ...(small ? ['--small'] : [])]);
       return code === 0 ? null : `teamrig step-back exited ${code}`;
     },
   };
@@ -671,8 +673,8 @@ export function promptWhileHeld(share: StepShare, priorities: Priorities = NODE_
       if (away) lowerStep(priorities, pid);
       return away;
     },
-    back: async () => {
-      const lost = await share.back();
+    back: async small => {
+      const lost = await share.back(small);
       if (lost === null) raiseToNormal(priorities, pid);
       return lost;
     },
@@ -686,10 +688,10 @@ export function promptWhileHeld(share: StepShare, priorities: Priorities = NODE_
 function asideInLine(share: StepShare, turn: LandingTurn): StepShare {
   return {
     away: () => share.away(),
-    back: async () => {
+    back: async small => {
       turn.stepAside();
       try {
-        return await share.back();
+        return await share.back(small);
       } finally {
         turn.stepIn();
       }
@@ -717,7 +719,7 @@ function apartFromMerge(given: MergeDeps): { readonly deps: MergeDeps; readonly 
   return {
     deps: {
       ...given,
-      share: { away: () => share.away(), back: () => apart(() => share.back()) },
+      share: { away: () => share.away(), back: small => apart(() => share.back(small)) },
       turn: { ...turn, wait: (log, ask) => apart(() => turn.wait(log, ask)) },
       waiter: {
         now: () => waiter.now(),
@@ -737,9 +739,9 @@ function askedOnce(share: StepShare): StepShare {
   let asked: Promise<boolean> | null = null;
   return {
     away: () => (asked ??= share.away()),
-    back: () => {
+    back: small => {
       asked = null;
-      return share.back();
+      return share.back(small);
     },
   };
 }
@@ -748,16 +750,16 @@ function askedOnce(share: StepShare): StepShare {
  * The landing turn, then the step's host share, both held for a catch-up: null, or why the share was not taken back.
  * Only the turn's holder catches up, so main never moves past a second merge's CI run (T8332). A merge waits for the
  * turn with its share set aside, and one that lost the turn while it waited in the host line waits for it again.
- * `task` is the one whose change it merges, which the front orders by.
+ * `task` is the one whose change it merges, which the front orders by; `small` is the share it asks back.
  */
-async function turnThenShare(deps: Pick<MergeDeps, 'turn' | 'share' | 'out'>, task: string | null): Promise<string | null> {
+async function turnThenShare(deps: Pick<MergeDeps, 'turn' | 'share' | 'out'>, task: string | null, small: boolean): Promise<string | null> {
   const { turn, share, out } = deps;
   for (;;) {
     if (!turn.held()) {
       const away = await share.away();
       await turn.wait(out, { task, current: () => !away });
     }
-    const lost = await share.back();
+    const lost = await share.back(small);
     if (lost !== null || turn.held()) return lost;
   }
 }
@@ -1094,9 +1096,32 @@ function mergedTaskOf(args: MergeArgs, head: string): string | null {
   return args.release ?? taskOfBranch(head);
 }
 
+/**
+ * Whether a catch-up of the head `args` names fits a small share of the host (T8501): its push runs the short checks
+ * only, as the repo leaves the rest to required CI (`"mergeChecks": "changed"`), and its diff changes no gate path, whose
+ * push also runs the witness specs. The build's inputs are all gate paths, so an empty answer means no build and no
+ * plugin tests either. A release is caught up on another branch by another tool, so it takes the whole host, as does a
+ * diff that cannot be read.
+ */
+function lightCatchUp(args: MergeArgs, deps: MergeDeps): boolean {
+  if (args.release !== null) return false;
+  const { main, mergeChecks } = profileFor(deps.profiles, slugOf(deps.git('remote', 'get-url', 'origin')));
+  if (mergeChecks !== 'changed') return false;
+  const head = args.head ?? checkedOutBranch(deps.git);
+  try {
+    // Both sides of a rename: a file moved out of a gate path changes the gate too.
+    const changed = deps.git('diff', '--name-only', '--no-renames', `refs/remotes/origin/${main}...refs/heads/${head}`);
+    return gateChanges(changed.split('\n')).length === 0;
+  } catch (error) {
+    deps.out(`could not read what ${head} changes, so its catch-up takes the whole host: ${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
+}
+
 /** Takes what a catch-up of the head `args` names needs: its landing turn where it takes one, and its host share. */
 function readyToCatchUp(args: MergeArgs, deps: MergeDeps): Promise<string | null> {
-  return takesTurn(args, deps) ? turnThenShare(deps, mergedTaskOf(args, args.head ?? checkedOutBranch(deps.git))) : deps.share.back();
+  const small = lightCatchUp(args, deps);
+  return takesTurn(args, deps) ? turnThenShare(deps, mergedTaskOf(args, args.head ?? checkedOutBranch(deps.git)), small) : deps.share.back(small);
 }
 
 /**

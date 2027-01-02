@@ -43,7 +43,9 @@ work class whose turn it is, so each class gets its `priorities.allocation` shar
 priority, raised a level for each `delivery.queue.agingMinutes` (15) waited, then arrival. A step taking back the
 share it set aside (`teamrig step-back`, a merge whose checks passed) already ran in its turn, so it keeps its arrival
 place ahead of every later step but a fronted or more urgent one. A small step waits only behind
-earlier small steps, a heavy one only behind earlier heavy steps. A session runs at most
+earlier small steps, a heavy one only behind earlier heavy steps. A queued `git push` takes the whole host, as its
+pre-push hook may run heavy checks; where the hook runs short ones, set `delivery.repos.<name>.lightPush` with the
+paths that still bring the heavy ones, and every other push shares the host as a small step. A session runs at most
 `delivery.queue.perSessionRunning` (2) heavy steps at once while later steps of other sessions pass it. A step waiting on
 host memory is passed by later steps that fit: always while no queued step runs, else for its first
 `delivery.queue.memoryPassMinutes` (15) of that wait, after which it holds its place so the memory freed goes to it.
