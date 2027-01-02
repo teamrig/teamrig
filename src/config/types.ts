@@ -252,7 +252,8 @@ export interface SkillsConfig {
 export interface HostLoadConfig {
   /**
    * While more than this % of the host's CPU time is used, whatever program uses it, nothing new starts: each start
-   * waits, the most urgent first, until the host has room for it. 100 turns this off.
+   * waits, the most urgent first, until the host has room for it. A heavy step is told to run at most
+   * this % of the cores in processes at once, so it does not fill the host by itself. 100 turns this off.
    */
   readonly cpuMaxPct: number;
 }

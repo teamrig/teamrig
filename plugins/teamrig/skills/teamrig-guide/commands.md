@@ -9228,8 +9228,10 @@ processes get `TEAMRIG_CPU_WORKERS`, how many to run at once (the host's cores t
 test runner or build that starts a worker per core to read; teamrig limits nothing itself. As fewer workers take longer,
 its time limit is stretched by cores / workers, 3 times at most, as far as its lock's time left allows and never under
 the usual limit. It prints `few cores are idle: TEAMRIG_CPU_WORKERS=2 asks it to run that many processes at once`. On an
-idler host the variable is unset, also when the shell that queued the step had it. `heavyIdleCpuPct` 0 or `host.cpuMaxPct`
-100 turns the fit off.
+idler host a small step has the variable unset, also when the shell that queued it had it. A heavy step has it there
+too wherever there is more than one core, at most `host.cpuMaxPct` of them (7 of 8 at 95), so its runner alone does not
+fill the host; that cap alone changes no time limit and prints nothing. `heavyIdleCpuPct` 0 turns the
+fit to idle cores off, and `host.cpuMaxPct` 100 turns off both the fit and the cap.
 With `serial`, or with `--exclusive`, it
 takes the lock instead and holds it while it waits for every step sharing the host to end, so a step that must run
 alone still does, and no new share is let in meanwhile; a merge and a deploy always take the whole host this way. It
