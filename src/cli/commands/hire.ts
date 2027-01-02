@@ -317,10 +317,12 @@ export async function hire(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
   }
   const typed = requestOf(args, runtime, id, by);
   const asked = proof === undefined ? typed : { ...typed, approvedBy: OWNER_KEY_APPROVAL };
-  // Outside the hire lock: listing the host's processes takes about a second.
-  const noRoom = await noRoomNow(runtime, kit.paths, config, roster.ids, `open ${id}`);
   const { files } = runtime;
   const inputs: HireInputs = { runtime, kit, config, log: new HiringLog(files, kit.paths.hires), asked, burst: args.switches.has('burst') };
+  // Planned first, so a hire its plan refuses waits for no reading of the host; planned again under the lock.
+  await plannedHire(inputs);
+  // Outside the hire lock: reading the CPU and listing the host's processes take seconds.
+  const noRoom = await noRoomNow(runtime, kit.paths, config, roster.ids, `open ${id}`);
   const signed = yes && proof !== undefined ? await proveHire(inputs, proof) : undefined;
   return configLockOf(runtime, kit, config).run(async (writer) => {
     const planned = await plannedHire(inputs);
