@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/teamrig/teamrig/plugins/teamrig/interface-messages.schema.json",
+  "title": "teamrig interface messages",
+  "description": "The messages a front end and a teamrig core exchange, the same on every route (docs/design/public-interface.md, Messages). A reader ignores a field it does not know; the core refuses an act that holds one.",
+  "anyOf": [
+    { "$ref": "#/$defs/read" },
+    { "$ref": "#/$defs/changed" },
+    { "$ref": "#/$defs/act" },
+    { "$ref": "#/$defs/actAnswer" },
+    { "$ref": "#/$defs/features" },
+    { "$ref": "#/$defs/state" }
+  ],
+  "$defs": {
+    "version": {
+      "description": "An interface version, major.minor.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})$"
+    },
+    "document": {
+      "description": "A document's name.",
+      "enum": ["tasks", "inbox", "sessions", "meetings", "config", "plan", "goals", "history", "stats", "steps", "replies", "decisions", "usage", "owner-batch", "budget"]
+    },
+    "read": {
+      "description": "A document's answer: this head, then the document's own fields; or unchanged, with no body and no problems.",
+      "type": "object",
+      "required": ["interface", "document", "revision"],
+      "properties": {
+        "interface": { "$ref": "#/$defs/version" },
+        "document": { "$ref": "#/$defs/document" },
+        "revision": { "type": "string" },
+        "problems": { "type": "array", "items": { "type": "string" } },
+        "unchanged": { "const": true }
+      },
+      "oneOf": [{ "required": ["problems"] }, { "required": ["unchanged"] }]
+    },
+    "changed": {
+      "description": "An event frame: hello names every followed document, changed the ones that moved.",
+      "type": "object",
+      "required": ["interface", "event", "documents"],
+      "properties": {
+        "interface": { "$ref": "#/$defs/version" },
+        "event": { "enum": ["hello", "changed"] },
+        "documents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["document", "revision"],
+            "properties": {
+              "document": { "$ref": "#/$defs/document" },
+              "revision": { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
+    },
+    "thingId": {
+      "description": "The id of a thing an act acts on, by its kind.",
+      "type": "object",
+      "properties": { "kind": { "enum": ["task", "meeting"] } },
+      "oneOf": [
+        { "properties": { "kind": { "const": "task" }, "id": { "type": "string", "pattern": "^T[1-9]\\d*$" } } },
+        { "properties": { "kind": { "const": "meeting" }, "id": { "type": "string", "pattern": "^M[1-9]\\d{0,8}$" } } }
+      ]
+    },
+    "act": {
+      "description": "One command for the core to run once. Who acts, and in which team, comes from the channel, so no field names either.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["interface", "message", "id", "at", "command", "args", "on"],
+      "properties": {
+        "interface": { "$ref": "#/$defs/version" },
+        "message": { "const": "act" },
+        "id": {
+          "description": "Random, made by the sender. The core runs an id at most once and answers a repeat with the first result.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{22,64}$"
+        },
+        "at": {
+          "description": "When the sender made the act, in UTC. An act older than the ids the core keeps, or ahead of the core's clock, is refused.",
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+        },
+        "command": {
+          "description": "The command's words, never a command line.",
+          "type": "string",
+          "pattern": "^[a-z][a-z-]*(?: [a-z][a-z-]*)?$"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["positionals", "flags", "switches"],
+          "properties": {
+            "positionals": {
+              "description": "The command's words, none starting with a dash: a flag goes in flags or switches.",
+              "type": "array",
+              "maxItems": 64,
+              "items": { "type": "string", "maxLength": 16384, "pattern": "^(?!-)[^\\x00-\\x08\\x0B-\\x1F\\x7F-\\x9F]*$" }
+            },
+            "flags": {
+              "description": "Each flag that takes a value, by its name without dashes.",
+              "type": "object",
+              "maxProperties": 64,
+              "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$", "not": { "enum": ["session", "team", "host", "host-event"] } },
+              "additionalProperties": { "type": "string", "maxLength": 16384, "pattern": "^(?!--)[^\\x00-\\x08\\x0B-\\x1F\\x7F-\\x9F]*$" }
+            },
+            "switches": {
+              "description": "Each flag that takes no value, by its name without dashes.",
+              "type": "array",
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "not": { "enum": ["session", "team", "host", "host-event"] } }
+            }
+          }
+        },
+        "on": {
+          "description": "What the act acts on, each at the revision the sender saw. Empty for an act on nothing that exists yet.",
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/thingId",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "id", "revision"],
+            "properties": {
+              "kind": true,
+              "id": true,
+              "revision": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" }
+            }
+          }
+        }
+      }
+    },
+    "actAnswer": {
+      "description": "The answer to an act: the command ran, what it acts on moved, nothing ran, the core cannot vouch for the run, or the result was lost.",
+      "type": "object",
+      "required": ["interface", "message", "id", "outcome"],
+      "properties": {
+        "interface": { "$ref": "#/$defs/version" },
+        "message": { "const": "act-answer" },
+        "id": { "description": "The act's id; null when what came held no readable id.", "type": ["string", "null"] },
+        "outcome": { "enum": ["ran", "moved", "refused", "failed", "unknown"] }
+      },
+      "oneOf": [
+        {
+          "description": "The command's result as the command line gives it, a refusal by its own rules included.",
+          "required": ["exit", "out", "err"],
+          "properties": {
+            "outcome": { "const": "ran" },
+            "exit": { "type": "integer" },
+            "out": { "type": "array", "items": { "type": "string" } },
+            "err": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        {
+          "description": "Each thing that moved since the sender saw it, at its revision now; null when it is gone.",
+          "required": ["moved"],
+          "properties": {
+            "outcome": { "const": "moved" },
+            "moved": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/thingId",
+                "required": ["kind", "id", "revision"],
+                "properties": { "revision": { "type": ["string", "null"] } }
+              }
+            }
+          }
+        },
+        {
+          "description": "Nothing ran, and why.",
+          "required": ["refusal", "reason"],
+          "properties": {
+            "outcome": { "const": "refused" },
+            "refusal": { "enum": ["invalid", "not-allowed", "reused", "expired", "ahead", "full"] },
+            "reason": { "type": "string" }
+          }
+        },
+        {
+          "description": "The command ended, but the core cannot vouch for what it did, and why. The act may have taken effect, and the reason says so. It is not run again: read what it acts on first.",
+          "required": ["reason"],
+          "properties": { "outcome": { "const": "failed" }, "reason": { "type": "string" } }
+        },
+        {
+          "description": "The act was started once and its result was lost. The act may have taken effect. It is not run again: read what it acts on first.",
+          "properties": { "outcome": { "const": "unknown" } }
+        }
+      ]
+    },
+    "features": {
+      "description": "What the core can do for a front end: the interface versions it serves, its documents, its events and the acts it takes.",
+      "type": "object",
+      "required": ["interface", "message", "speaks", "documents", "events", "acts"],
+      "properties": {
+        "interface": { "$ref": "#/$defs/version" },
+        "message": { "const": "features" },
+        "speaks": {
+          "type": "object",
+          "required": ["oldest", "newest"],
+          "properties": { "oldest": { "$ref": "#/$defs/version" }, "newest": { "$ref": "#/$defs/version" } }
+        },
+        "documents": { "description": "A newer core may name one this schema does not.", "type": "array", "items": { "type": "string" } },
+        "events": { "type": "array", "items": { "type": "string" } },
+        "acts": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z-]*(?: [a-z][a-z-]*)?$" } }
+      }
+    },
+    "state": {
+      "description": "How a front end's connection to one machine stands.",
+      "type": "object",
+      "required": ["interface", "message", "state", "since", "reason"],
+      "properties": {
+        "interface": { "$ref": "#/$defs/version" },
+        "message": { "const": "state" },
+        "state": { "enum": ["connecting", "live", "offline", "too-old", "locked", "failing"] },
+        "since": { "description": "When it came to this state, as an ISO instant.", "type": "string" },
+        "reason": { "description": "What went wrong, as one plain line; null when there is nothing to say.", "type": ["string", "null"] }
+      }
+    }
+  }
+}

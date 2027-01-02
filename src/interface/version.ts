@@ -4,7 +4,7 @@
  * 1.x answer by leaving out what it does not know.
  */
 export const INTERFACE_MAJOR = 1;
-export const INTERFACE_MINOR = 26;
+export const INTERFACE_MINOR = 31;
 
 /** The served version as every answer carries it: `major.minor`. */
 export const INTERFACE_VERSION = `${INTERFACE_MAJOR}.${INTERFACE_MINOR}`;
@@ -15,7 +15,7 @@ export interface InterfaceVersion {
 }
 
 /** `major.minor` in digits, with no sign, space or leading zero, so one version has one spelling. */
-const VERSION_TEXT = /^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$/u;
+export const VERSION_TEXT = /^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$/u;
 
 /** The version `text` names as `major.minor`, or undefined when it names none. */
 export function parseInterfaceVersion(text: string): InterfaceVersion | undefined {

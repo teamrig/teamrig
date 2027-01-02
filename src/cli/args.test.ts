@@ -1,6 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { ACTOR_FLAGS } from '../interface/index.ts';
 import {
+  COMMON_FLAGS,
+  HOST_EVENT_FLAG,
+  HOST_FLAG,
   noPositionals,
   onePositional,
   parseArgs,
@@ -206,5 +210,11 @@ describe('positionals and required flags', () => {
     const { flags } = parseArgs(['add', '--priority', 'p2'], COMMANDS);
     assert.equal(requiredFlag(flags, 'priority'), 'p2');
     assert.equal(usageMessage(() => requiredFlag(flags, 'title')), '--title is required');
+  });
+});
+
+describe('the flags any command takes', () => {
+  it('are the ones an act from a front end is refused for giving', () => {
+    assert.deepEqual(ACTOR_FLAGS, [...COMMON_FLAGS, HOST_FLAG, HOST_EVENT_FLAG]);
   });
 });

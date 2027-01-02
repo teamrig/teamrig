@@ -5,6 +5,22 @@
  * (src/cli/commands/read.ts) gathers through the ports and calls these.
  */
 export {
+  actAnswer,
+  ACT_REFUSALS,
+  ACTOR_FLAGS,
+  readAct,
+  type Act,
+  type ActAnswer,
+  type ActArgs,
+  type ActedOn,
+  type ActedOnKind,
+  type ActOutcome,
+  type ActRefusal,
+  type ActRun,
+  type MovedThing,
+  type ReadAct,
+} from './act.ts';
+export {
   budgetBody,
   type BudgetBody,
   type BudgetClassInput,
@@ -32,9 +48,11 @@ export {
   type ServedValue,
   type SettingInput,
 } from './config.ts';
+export { CONNECTION_STATES, isConnectionState, stateMessage, type ConnectionState, type StateMessage } from './connection-state.ts';
 export { type Connector, type ConnectorItem, type ConnectorName } from './connector.ts';
 export { answerOf, DOCUMENTS, isDocumentName, unchangedAnswer, type Answer, type DocumentName, type EnvelopeHead, type UnchangedAnswer } from './envelope.ts';
 export { changedFrame, EVENTS, helloFrame, movedDocuments, type DocumentRevision, type EventFrame, type EventName } from './events.ts';
+export { featuresAnswer, type FeaturesAnswer, type SpokenRange } from './features.ts';
 export { goalsBody, type GoalsBody, type GoalsInput, type HeldGoals, type ServedGoal, type ServedSlip } from './goals.ts';
 export {
   eventKeyOf,
