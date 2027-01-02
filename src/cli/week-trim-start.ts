@@ -62,7 +62,7 @@ export async function startWeekTrim(
     return;
   }
   const { node, script } = runtime.self;
-  const started = await runtime.processes.startHidden({
+  const started = await runtime.processes.startHidden('week-trim', {
     command: node,
     args: [script, 'trim', 'day', '--session', team.session],
     cwd: runtime.cwd,

@@ -5,6 +5,7 @@ import type { JsonRecord } from '../core/guards.ts';
 import type { Sleep } from '../core/lock.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { BEAT_MS, BEAT_WORK_MAX_MS, formatWatchLease, LIFETIME_MS, parseWatchLease } from '../sync/watch.ts';
+import type { HiddenStart } from '../open/hidden-starts.ts';
 import type { HiddenRequest, StartOutcome } from '../open/processes.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
 import { APP, CLAUDE_SESSION, CLI_PID, CliHarness, CONFIG_PATH, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
@@ -50,7 +51,7 @@ async function leadRuns(kit: CliHarness): Promise<void> {
 
 /** A host whose hidden start throws, as a spawn the system refuses does. */
 class UnstartableProcesses extends FakeProcesses {
-  override async startHidden(request: HiddenRequest): Promise<StartOutcome> {
+  override async startHidden(_start: HiddenStart, request: HiddenRequest): Promise<StartOutcome> {
     this.hidden.push(request);
     throw new Error('spawn EPERM');
   }

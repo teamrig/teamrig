@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import type { PathKind, PathProbe } from '../core/path-probe.ts';
+import type { HiddenStart } from '../open/hidden-starts.ts';
 import type { HiddenRequest, Processes, RunOutcome, RunRequest, StartOutcome, StartRequest } from '../open/processes.ts';
 import { KEEP_FOCUS_PROGRAM_VAR } from '../adapters/terminals/windows-terminal/scripts.ts';
 
@@ -19,6 +20,8 @@ export class FakeProcesses implements Processes {
   /** The helpers run with no window (`runHidden`), in order. */
   readonly ranHidden: RunRequest[] = [];
   readonly hidden: HiddenRequest[] = [];
+  /** The name of each hidden start (hidden-starts.ts), in the order of `hidden`. */
+  readonly hiddenStarts: HiddenStart[] = [];
   private readonly startOutcomes = new Map<string, StartOutcome>();
   private readonly runOutcomes = new Map<string, RunOutcome>();
   private readonly runAnswers = new Map<string, (request: RunRequest) => RunOutcome>();
@@ -65,7 +68,8 @@ export class FakeProcesses implements Processes {
     return this.runAnswers.get(request.command)?.(request) ?? this.runOutcomes.get(request.command) ?? { kind: 'exited', code: 0 };
   }
 
-  async startHidden(request: HiddenRequest): Promise<StartOutcome> {
+  async startHidden(start: HiddenStart, request: HiddenRequest): Promise<StartOutcome> {
+    this.hiddenStarts.push(start);
     this.hidden.push(request);
     return this.startOutcomes.get(request.command) ?? { kind: 'started', end: 'spawned' };
   }

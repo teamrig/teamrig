@@ -121,5 +121,5 @@ export type NoticeOutcome = StartOutcome | { readonly kind: 'unsupported' };
 /** Starts the OS notification of `notice`, hidden; never waits for it to show. */
 export async function showNotice(processes: Processes, platform: NodeJS.Platform, notice: OsNotice, env: Env, cwd: string): Promise<NoticeOutcome> {
   const request = noticeRequest(platform, notice, env, cwd);
-  return request === undefined ? { kind: 'unsupported' } : processes.startHidden(request);
+  return request === undefined ? { kind: 'unsupported' } : processes.startHidden('os-notice', request);
 }

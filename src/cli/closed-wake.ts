@@ -80,7 +80,7 @@ async function startReopenOnce(runtime: CliRuntime, kit: Pick<Kit, 'paths'>, con
     if (!(await closedByTeamrig(runtime, kit, id))) {
       return { kind: 'open' };
     }
-    const started = await runtime.processes.startHidden({
+    const started = await runtime.processes.startHidden('closed-session-reopen', {
       command: runtime.self.node,
       args: [runtime.self.script, 'idle-open', id, '--team', kit.paths.team, '--project', folder],
       cwd: folder,

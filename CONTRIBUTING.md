@@ -77,6 +77,8 @@ the rules that apply on every turn, and the project skills in `.claude/skills/` 
   `windowsHide: true`. A queue run in the background has no console, so on Windows a program it starts otherwise opens
   a terminal tab of its own. A call whose window is the point says so on the line above it (`// Shown on purpose:
   <why>`); `src/core/hidden-children.test.ts` holds both.
+- **Every program started to run on by itself is on the list** (`src/open/hidden-starts.ts`): `startHidden` takes a name
+  of it, whose entry says what keeps a second one from running, how a newer release takes over and when it ends idle.
 - **Typed code with no casts**: no `any`, no cast (`as Foo`, `<Foo>x`, `as unknown as Foo`) and no non-null assertion
   (`x!`); narrow `unknown` with a type guard, and check a value is there before using it. `as const` and `satisfies`
   pass. `node tools/ci/casts-cli.ts` names each hit in a TypeScript file the repo holds with its line and column, with

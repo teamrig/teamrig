@@ -48,7 +48,7 @@ export async function startOldKitSweep(
   if (!claimed && !installed) {
     return false;
   }
-  const started = await runtime.processes.startHidden({
+  const started = await runtime.processes.startHidden('kit-sweep', {
     command: runtime.self.node,
     args: [runtime.self.script, 'kit', 'sweep', `--${WRITE_SWITCH}`],
     // Node's own folder, never the kit home: Windows refuses removing a folder a process runs in, so a sweep still

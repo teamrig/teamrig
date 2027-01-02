@@ -111,7 +111,7 @@ export async function ensureWatch(runtime: CliRuntime, kit: Kit, config: KitConf
     return true;
   });
   if (claimed) {
-    await runtime.processes.startHidden({
+    await runtime.processes.startHidden('issue-watch', {
       command: runtime.self.node,
       args: [runtime.self.script, 'issue', 'watch'],
       // Node's own folder, never the team home: Windows refuses removing a folder a process runs in, and the watch

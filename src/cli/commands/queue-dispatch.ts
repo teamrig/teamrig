@@ -257,7 +257,7 @@ export async function ensureDispatcher(runtime: CliRuntime, dir: string): Promis
   if (await dispatcherServes(runtime, dir)) {
     return undefined;
   }
-  const started = await runtime.processes.startHidden({
+  const started = await runtime.processes.startHidden('queue-dispatcher', {
     command: runtime.self.node,
     args: [runtime.self.script, 'queue', `--${DISPATCH_SWITCH}`],
     cwd: runtime.cwd,

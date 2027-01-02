@@ -151,7 +151,7 @@ function startProblemOf(started: Exclude<StartOutcome, { readonly kind: 'started
 
 /** Starts one act hidden in the folder the pass read its session in; why it did not start, undefined when it did. */
 async function startAct(runtime: CliRuntime, kit: Kit, { act, id, project }: ActToStart): Promise<string | undefined> {
-  const started = await runtime.processes.startHidden({
+  const started = await runtime.processes.startHidden('idle-act', {
     command: runtime.self.node,
     args: [runtime.self.script, ACT_COMMANDS[act], id, '--team', kit.paths.team, '--project', project],
     cwd: project,
