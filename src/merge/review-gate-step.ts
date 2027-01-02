@@ -6,6 +6,7 @@ import { fallbackOpen, holdApproved, holdClassOf, needsCheck, REVIEW_FALLBACK_MS
 import { GENERIC_REVIEW_PATHS, reviewHits, type ReviewHit } from '../push-guard/review-paths.ts';
 import type { ApprovalAnswer, Task } from '../register/fold.ts';
 import { branchTaskOf } from '../worktree/branch-task.ts';
+import { checkOwnFiles } from './check-files.ts';
 import type { MergeGit } from './git.ts';
 import { holdBinds, holdId, type HeldChange, type HoldHit, type ReviewHold, type ReviewHolds } from './review-holds.ts';
 
@@ -13,9 +14,10 @@ import { holdBinds, holdId, type HeldChange, type HoldHit, type ReviewHold, type
  * The review gate's step in `teamrig merge` (T800 §2.2, T828). With `delivery.repos.<name>.reviewGate` on, it runs
  * under the host lock after the rebase. It holds a change whose paths hit a review entry (the generic ones, then
  * `pushGuard.reviewPaths`) until its reviewer approves the branch's task; a `check` hit runs the repo's review check
- * first, and a clean check lets it go. A hold binds `base..head` and the tree they make: the same change lands once
- * its reviewer approved it after the hold was made (or its fallback leader did, from 30 minutes on). Any other change
- * of the branch gets a new hold, unless the approval carries to it (T2368): a rebase onto a main that left the held
+ * first, and a clean check lets it go. A change to the own files of the repo's review or dependency check
+ * (`checkOwnFiles`) is held for security as an `always` path is, so no check clears a change to itself. A hold binds
+ * `base..head` and the tree they make: the same change lands once its reviewer approved it after the hold was made (or
+ * its fallback leader did, from 30 minutes on). Any other change of the branch gets a new hold, unless the approval carries to it (T2368): a rebase onto a main that left the held
  * files alone shows the reviewer the same diff of them, so an approved hold lets the moved change land when it holds
  * the same paths for the same class and reviewer, the check found the same, and each held file is the same blob at
  * the old and the new base and at the old and the new head. The check's findings are compared with the commit ids
@@ -35,7 +37,7 @@ export interface ReviewGateSetup {
 export type GateTask = Pick<Task, 'owner' | 'answer'>;
 
 export interface ReviewGatePorts {
-  readonly git: Pick<MergeGit, 'changedPaths' | 'treeOf' | 'blobsAt'>;
+  readonly git: Pick<MergeGit, 'changedPaths' | 'treeOf' | 'blobsAt' | 'fileAt'>;
   readonly holds: Pick<ReviewHolds, 'read' | 'write'>;
   readonly clock: Clock;
   /** The register's task by id; undefined when it has none. */
@@ -49,7 +51,7 @@ export interface ReviewGatePorts {
 export interface GatedChange {
   readonly session: string;
   readonly repo: string;
-  readonly config: Pick<DeliveryRepoConfig, 'reviewGate' | 'reviewCheck'>;
+  readonly config: Pick<DeliveryRepoConfig, 'reviewGate' | 'reviewCheck' | 'dependencyCheck'>;
   readonly top: string;
   readonly branch: string;
   readonly base: string;
@@ -94,7 +96,8 @@ function short(sha: string): string {
   return sha.slice(0, 8);
 }
 
-function hitsText(hits: readonly HoldHit[]): string {
+/** Held paths as a refusal names them, each with the entry that holds it when that says more than the path. */
+export function hitsText(hits: readonly HoldHit[]): string {
   const shown = hits.slice(0, HITS_SHOWN).map(({ path, glob }) => (path === glob ? path : `${path} (${glob})`));
   const left = hits.length - shown.length;
   return [...shown, ...(left > 0 ? [`${left} more`] : [])].join(', ');
@@ -268,6 +271,16 @@ async function newHoldVerdict(
   return held(holdRefusal(hold, zone, now, causeOf(holdHits, check, checks && argv === undefined)));
 }
 
+/** The changed paths that are a check's own files, each held for security under an entry that names the check. */
+function checkFileHits(git: ReviewGatePorts['git'], change: GatedChange, paths: readonly string[]): readonly ReviewHit[] {
+  const { top, base, head } = change;
+  return (['reviewCheck', 'dependencyCheck'] as const).flatMap((check) => {
+    const entry: ReviewPath = { glob: `a file of ${check}`, mode: 'always', class: 'security' };
+    const own = checkOwnFiles(change.config[check] ?? [], paths, (end, path) => git.fileAt(top, end === 'before' ? base : head, path));
+    return own.map((path) => ({ path, entry }));
+  });
+}
+
 /**
  * The gate on one change (see the module comment): it lets the push go and says how it cleared; else it says why the
  * change stays off the default branch, with the command that asks its reviewer.
@@ -281,7 +294,7 @@ export async function reviewGateVerdict(setup: ReviewGateSetup, zone: TimeZone, 
   if (paths === undefined) {
     return held(`could not read what ${branch} changes against ${short(base)}, so the review gate cannot clear it`);
   }
-  const hits = reviewHits(paths, [...GENERIC_REVIEW_PATHS, ...setup.reviewPaths]);
+  const hits = [...reviewHits(paths, [...GENERIC_REVIEW_PATHS, ...setup.reviewPaths]), ...checkFileHits(ports.git, change, paths)];
   if (hits.length === 0) {
     return clear('untouched');
   }

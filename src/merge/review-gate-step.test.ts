@@ -217,6 +217,33 @@ describe('reviewGateVerdict: the review check', () => {
   });
 });
 
+describe("reviewGateVerdict: a check's own files", () => {
+  const config = { reviewGate: true, reviewCheck: ['node', 'tools/review/main.ts'], dependencyCheck: ['npm', 'run', 'pins'] };
+
+  it('holds a change to the review check for security, though a check path would pass it, and runs no check', async () => {
+    const gate = new Gate(['src/auth/login.ts', 'tools/review/rules.ts']);
+    assert.match((await gate.run({ config })) ?? '', /tools\/review\/rules\.ts \(a file of reviewCheck\)\. bravo answers it/);
+    assert.deepEqual(gate.checks, []);
+    assert.equal((await gate.hold()).holdClass, 'security');
+  });
+
+  it('holds a change to the dependency check, its package script too, and lands it once approved', async () => {
+    const gate = new Gate(['package.json']);
+    gate.git.files.set('base:package.json', '{"scripts":{"pins":"node pins.js"}}');
+    gate.git.files.set('rebased:package.json', '{"scripts":{"pins":"true"}}');
+    assert.match((await gate.run({ config })) ?? '', /it changes package\.json \(a file of dependencyCheck\)\. bravo answers it/);
+    gate.clock.advance(MINUTE_MS);
+    gate.answer('approved', 'bravo');
+    assert.deepEqual(await gate.verdict({ config }), { kind: 'clear', review: 'approved' });
+  });
+
+  it('still lets the check clear a change that leaves its files alone', async () => {
+    const gate = new Gate(['src/auth/login.ts', 'tools/other.ts']);
+    assert.deepEqual(await gate.verdict({ config }), { kind: 'clear', review: 'checked' });
+    assert.deepEqual(gate.checks, ['node tools/review/main.ts @ base']);
+  });
+});
+
 describe('reviewGateVerdict: answering a hold', () => {
   it('lands the same change once its reviewer approves it after the hold, not on an approval from before', async () => {
     const gate = new Gate(['package-lock.json']);

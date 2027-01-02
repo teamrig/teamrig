@@ -32,6 +32,7 @@ import { linkedInstallCheck } from '../worktree/linked-install.ts';
 import { withSshKeepalive } from './ssh-keepalive.ts';
 import type { GateHolds } from './gate-holds.ts';
 import { gatedVerdict, type GatedSetup, type GatedTask, type GatedVerdict } from './gated-step.ts';
+import { checkOwnFiles } from './check-files.ts';
 import { ORIGIN, type Checkout, type MergeGit } from './git.ts';
 import { rangeLicenseCheck } from './license-check.ts';
 import { LOCKFILE } from './manifest.ts';
@@ -39,7 +40,7 @@ import type { MergeLog, MergeRecord } from './merge-log.ts';
 import { ownerApprovalVerdict, rebasedCarry, type ApprovedTask, type OwnerApprovalPorts, type OwnerApprovalSetup } from './owner-approval.ts';
 import { readPendingMerge, removePendingMerge, writePendingMerge, type PendingMerge } from './pending-merges.ts';
 import { checkExitCode, runReviewCheck } from './review-check.ts';
-import { reviewGateVerdict, taskOfBranch, type GatedChange, type ReviewClearance, type ReviewGatePorts, type ReviewGateSetup } from './review-gate-step.ts';
+import { hitsText, reviewGateVerdict, taskOfBranch, type GatedChange, type ReviewClearance, type ReviewGatePorts, type ReviewGateSetup } from './review-gate-step.ts';
 import type { ReviewHolds } from './review-holds.ts';
 
 /**
@@ -329,8 +330,9 @@ function fittedStep(setup: MergeSetup, ports: MergePorts, taking: Taking, what: 
 /**
  * Under the host lock `taking` holds, after the rebase onto `base`: runs the repository's dependency check when the
  * gate is on and the rebased branch changes the package files, with `base`'s package-lock.json in the file
- * `TEAMRIG_BASELINE_LOCK` names, kept only while the check runs. Undefined lets the push go; else the refusal, the
- * check's output shown above it.
+ * `TEAMRIG_BASELINE_LOCK` names, kept only while the check runs. A branch that also changes the check's own files is
+ * refused before the check runs, as its word on such a branch would be the branch's own. Undefined lets the push go;
+ * else the refusal, the check's output shown above it.
  */
 async function dependencyCheckRefusal(setup: MergeSetup, ports: MergePorts, plan: Plan, taking: Taking, base: string): Promise<Extract<MergeOutcome, { kind: 'refused' }> | undefined> {
   const { top, branch, defaultBranch, repo } = plan;
@@ -339,13 +341,22 @@ async function dependencyCheckRefusal(setup: MergeSetup, ports: MergePorts, plan
     return undefined;
   }
   const touches = await rangeInstallTouches(ports.git, top, base, 'HEAD');
-  if (touches === undefined) {
+  const paths = ports.git.changedPaths(top, base, 'HEAD');
+  if (touches === undefined || paths === undefined) {
     return { kind: 'refused', reason: `could not read what ${branch} changes against ${short(base)}, so the dependency check cannot clear it` };
   }
   if (touches.length === 0) {
     return undefined;
   }
   const changed = `deps changed (${touches.join(', ')})`;
+  const own = checkOwnFiles(argv, paths, (end, path) => ports.git.fileAt(top, end === 'before' ? base : 'HEAD', path));
+  if (own.length > 0) {
+    const files = hitsText(own.map((path) => ({ path, glob: path })));
+    return {
+      kind: 'refused',
+      reason: `${changed}, and ${branch} changes files of the dependency check too (${files}), so \`${argv.join(' ')}\` did not run: land the check's change first in a branch of its own, or push it and install by hand`,
+    };
+  }
   ports.say(`${changed}: dependency check ${argv.join(' ')}`);
   const { mark, timeoutMs } = fittedStep(setup, ports, taking, `merge ${repo.name}: dependency check of ${branch}`);
   const end = await recordQueuedStep(

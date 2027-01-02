@@ -1520,7 +1520,8 @@ export interface DeliveryRepoConfig {
    * host lock with the base's package-lock.json in the file `TEAMRIG_BASELINE_LOCK` names (unset when the base has
    * none). `teamrig merge` runs it in the branch's checkout after the rebase and before the push, the default
    * branch its base; `teamrig deploy` in the main checkout after the pull, its old HEAD the base. Exit 0 lets the
-   * change go, anything else refuses it. Unset: the gate refuses every dependency change.
+   * change go, anything else refuses it. `teamrig merge` refuses, before the check runs, a dependency change that
+   * comes with a change to the check's own files. Unset: the gate refuses every dependency change.
    */
   readonly dependencyCheck?: readonly string[];
   /**
@@ -1532,7 +1533,8 @@ export interface DeliveryRepoConfig {
    * With `reviewGate`, what a `check` hit runs: a program and its arguments, run without a shell under the host lock in
    * the branch's checkout after the rebase, with the base commit in `TEAMRIG_REVIEW_BASE`. Exit 0 clears the change, 3
    * holds it for the entry's reviewer with the findings it prints, anything else for that reviewer too, as a broken
-   * check is no pass. Unset: a `check` hit is held like an `always` one.
+   * check is no pass. A change to the own files of this check or of `dependencyCheck` is held for security, and no
+   * check runs. Unset: a `check` hit is held like an `always` one.
    */
   readonly reviewCheck?: readonly string[];
   /**

@@ -9864,7 +9864,10 @@ The repository is the entry of `delivery.repos` whose `mainCheckout` is this che
   the host lock, after each rebase and before the push, its stdout shown with secrets redacted, killed after
   `delivery.queue.maxRunMinutes`, a queued step in the ledger. It gets `TEAMRIG_BASELINE_LOCK`, a file holding the
   default branch's `package-lock.json` (unset when that branch has none), removed after. Exit 0 lets the change through;
-  any other end, or a range it cannot read, is REFUSED and nothing is pushed.
+  any other end, or a range it cannot read, is REFUSED and nothing is pushed. A dependency change that comes with a
+  change to the check's own files (see Review holds below) is REFUSED before the check runs: land the check's change
+  first in a branch of its own, or push it and install by hand. With `reviewGate` off, a change to the check alone
+  lands with no review.
 - `reviewGate`: hold a change whose paths hit a review entry until its reviewer approves it (see Review holds
   below). Off by default: each repository opts in. Under `pushGuard.pushToProtected: gated` a repository with it
   off, or not listed, misses the self-merge review gate, so each change it merges waits on a leader.
@@ -9872,7 +9875,8 @@ The repository is the entry of `delivery.repos` whose `mainCheckout` is this che
   program and its arguments, run with no shell in the branch's checkout under the host lock after the rebase, with
   the base commit in `TEAMRIG_REVIEW_BASE`, a queued step in the ledger, its lines redacted. Exit 0 clears the
   change, 3 holds it for the entry's reviewer with the findings it prints, and anything else holds it for that
-  reviewer too, since a broken check is no pass. Unset: a `check` hit is held like an `always` one.
+  reviewer too, since a broken check is no pass. A change to the check's own files is held before it runs (see Review
+  holds below). Unset: a `check` hit is held like an `always` one.
 - `docsFolder`: the project's docs folder, default `docs`, whose `decisions/` folder `decisionRecordGate` reads. A
   relative folder is in the repository; an absolute one may be outside it, such as a separate docs repository.
 - `decisionRecordGate`: hold a branch whose task has a design note until the branch adds a decision record (see
@@ -9962,6 +9966,14 @@ the team's `pushGuard.reviewPaths`. Each entry is `{ "glob": "<path>", "mode": "
 root, and case is ignored. A team entry adds to teamrig's list; none removes one of it. An `always` hit holds the
 change for its class; a `check` hit runs `reviewCheck` first and holds it only when the check flags it or breaks. A
 change with hits of both classes waits on security.
+
+A change to a check's own files waits for its reviewer too: a path that belongs to the repository's `reviewCheck` or
+`dependencyCheck` is held for security as an `always` hit, shown as `(a file of reviewCheck)`, and no check runs. They
+are the files the check's command names and every other file in their folders; for a file at the repository root, only
+that file. Where the check runs a package script (`npm run <name>`), they are also the files that script names, and a
+`package.json` whose change alters that script or the `imports` map. So keep a check in a folder of its own: with one in
+`src/`, every change in `src/` waits. A file the check imports from another folder is not seen: list it in
+`pushGuard.reviewPaths` with mode `always`.
 
 The branch names its task as `t<n>-…`, after any type folder (`feat/t<n>-…`, either case of `t`), a task of the
 session that merges it; `fix-t12-thing` names none. A held change is REFUSED with the
