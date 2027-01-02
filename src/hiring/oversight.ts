@@ -37,7 +37,13 @@ export function isOversightWord(text: string): text is OversightWord {
   return OVERSIGHT_WORDS.some((word) => word === text);
 }
 
+/** Each role's word, written out so the compiler refuses a role that has none. */
+const WORD_OF_ROLE: Readonly<Record<AncestorRole, OversightWord>> = {
+  deliveryOwner: 'delivery',
+  securityReviewer: 'security',
+};
+
 /** The word `hire --role` takes for a role. */
 export function oversightWordOf(role: AncestorRole): OversightWord {
-  return role === 'securityReviewer' ? 'security' : 'delivery';
+  return WORD_OF_ROLE[role];
 }
