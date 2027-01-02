@@ -9601,8 +9601,9 @@ Flags:
   line, no memory and no ship slot, so every step in line passes it, until each has landed: `verifying` or `done`, or
   merged (a `MERGED` record from the merge tool) since its status last changed. `teamrig pipeline` lists it under
   `WAITING ON TASKS` and `teamrig withdraw` takes it out. Once it has waited
-  `[delivery.queue.afterAlertMinutes]` (120) it tells the lead once and waits on: it is never refused for time; it
-  joins the line at the place its queue time gives it. A merge or ship step (`--kind merge` or `ship`) follows its
+  `[delivery.queue.afterAlertMinutes]` (120) the lead gets one inbox line for the task, naming how many steps of which
+  sessions wait on it, until the task lands; it wakes the lead only when no session on the team owns the task. The
+  step waits on: it is never refused for time; it joins the line at the place its queue time gives it. A merge or ship step (`--kind merge` or `ship`) follows its
   `--task`'s own after-tasks (`teamrig update --after`) with no flag, unless `[delivery.queue.waitOnAfter]` is
   false; `--after none` follows none.
 - `--small`: share the host with other small steps while memory allows, instead of taking the lock (see above).

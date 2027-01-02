@@ -1480,7 +1480,7 @@ export interface QueueConfig {
    * none; false follows only those `--after` names.
    */
   readonly waitOnAfter: boolean;
-  /** A step waiting on the tasks it follows alerts the lead once after this many minutes, and waits on: it is never refused for time. */
+  /** Once a step has waited this many minutes on a task it follows, the lead gets one inbox line for that task, however many steps wait on it; it wakes the lead only when no session on the team owns the task. The steps wait on: none is refused for time. */
   readonly afterAlertMinutes: number;
 }
 

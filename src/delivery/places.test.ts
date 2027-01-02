@@ -5,7 +5,7 @@ import { DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_DELIVERY_WAIT, DEFAULT_FREEZES, 
 import type { DeliveryConfig } from '../config/types.ts';
 import { teamPaths } from '../core/home.ts';
 import { PIPELINE_FREEZES_FILE, PIPELINE_FREEZES_LOCK_FILE } from './pipeline-freezes.ts';
-import { deliveryDirOf, deliveryPlaces, DETACHED_DIR, detachedLogOf, GATE_HOLDS_DIR, HOST_LOCK_FILE, MERGES_FILE, REVIEW_HOLDS_DIR, teamPlace } from './places.ts';
+import { deliveryDirOf, deliveryPlaces, DETACHED_DIR, detachedLogOf, FOLLOW_TOLD_DIR, GATE_HOLDS_DIR, HOST_LOCK_FILE, MERGES_FILE, REVIEW_HOLDS_DIR, teamPlace } from './places.ts';
 
 const HOME = resolve('kit', 'teams', 'app');
 const STATE = join(HOME, 'state');
@@ -54,6 +54,7 @@ describe('deliveryPlaces', () => {
     const dir = join(PATHS.state, 'deploys');
     assert.equal(places.reviewHolds, join(dir, REVIEW_HOLDS_DIR));
     assert.equal(places.gateHolds, join(dir, GATE_HOLDS_DIR));
+    assert.equal(places.followTold, join(dir, FOLLOW_TOLD_DIR));
     assert.equal(places.merges, join(dir, MERGES_FILE));
     assert.equal(join(places.ledger, '..'), dir);
     assert.equal(places.hostLock, join(KIT, HOST_LOCK_FILE));
@@ -63,6 +64,7 @@ describe('deliveryPlaces', () => {
 
   it('keeps the pipeline freezes beside the host lock that delivery.queue.lockPath moves, so every team sharing it reads them', () => {
     const places = deliveryPlaces({ ...CONFIG, queue: { ...DEFAULT_QUEUE, lockPath: 'shared/host.lock' } }, PATHS);
+    assert.equal(places.followTold, join(PATHS.state, 'deploys', FOLLOW_TOLD_DIR), "the told marks stay the team's own");
     assert.equal(places.pipelineFreezes, join(PATHS.home, 'shared', PIPELINE_FREEZES_FILE));
     assert.equal(places.pipelineFreezesLock, join(PATHS.home, 'shared', PIPELINE_FREEZES_LOCK_FILE));
   });

@@ -13,6 +13,8 @@ export const HOST_LOCK_FILE = 'host.lock';
 export const REVIEW_HOLDS_DIR = 'review-holds';
 /** The gate holds' folder in `delivery.dir`. */
 export const GATE_HOLDS_DIR = 'gate-holds';
+/** The folder in `delivery.dir` of the marks of the followed tasks the lead was told of. */
+export const FOLLOW_TOLD_DIR = 'follow-told';
 /** The merges log's file name in `delivery.dir`. */
 export const MERGES_FILE = 'merges.jsonl';
 /** The folder in `delivery.dir` of the logs of the steps `teamrig queue --detach` started, one per run. */
@@ -35,6 +37,8 @@ export interface DeliveryPlaces {
   readonly reviewHolds: string;
   /** The self-merge gates' holds under `pushToProtected: gated`, one file per branch in flight (`GateHolds`). */
   readonly gateHolds: string;
+  /** The marks of the tasks queued steps wait on that the lead was told of (`FollowTold`, T8255), this team's own. */
+  readonly followTold: string;
   /** What `teamrig merge` merged under `pushToProtected: gated` (`MergeLog`). */
   readonly merges: string;
   /** The dispatcher's samples of the host lock's line (`LineSamples`, T4266), and the day's before them. */
@@ -69,7 +73,7 @@ export function hostLockOf(queue: Pick<DeliveryConfig['queue'], 'lockPath'>, pat
 
 /**
  * Where the delivery files are: the ledgers, the deploy freezes and their lock, the pending merges, the review and
- * gate holds and the merges log in `delivery.dir` (default `<state>/deploys`); the host lock at
+ * gate holds, the told marks of followed tasks and the merges log in `delivery.dir` (default `<state>/deploys`); the host lock at
  * `delivery.queue.lockPath` (default the kit home's, one for the host), and the pipeline freezes and their lock beside
  * it. A relative path is in the team's folder.
  */
@@ -88,6 +92,7 @@ export function deliveryPlaces(config: DeliveryConfig, paths: TeamPaths): Delive
     pendingMerges: join(dir, 'pending-merges'),
     reviewHolds: join(dir, REVIEW_HOLDS_DIR),
     gateHolds: join(dir, GATE_HOLDS_DIR),
+    followTold: join(dir, FOLLOW_TOLD_DIR),
     merges: join(dir, MERGES_FILE),
     lineSamples: join(dir, LINE_SAMPLES_FILE),
     lineSamplesRolled: join(dir, LINE_SAMPLES_ROLLED_FILE),

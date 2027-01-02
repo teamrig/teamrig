@@ -38,6 +38,7 @@ const PLACES: DeliveryPlaces = {
   merges: '/team/deploys/merges.jsonl',
   lineSamples: '/team/deploys/line-samples.jsonl',
   lineSamplesRolled: '/team/deploys/line-samples.1.jsonl',
+  followTold: '/team/deploys/follow-told',
 };
 const FLOW = { name: 'flow', command: ['node', 'checks/flow.js'] };
 const AFTER_PULL = ['node', 'scripts/build-cli.js'];

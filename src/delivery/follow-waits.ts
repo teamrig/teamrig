@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { isRecord, isStringArray } from '../core/guards.ts';
 import type { Files } from '../core/files.ts';
 import type { Clock, Sleep } from '../core/lock.ts';
-import type { FollowReadiness } from './follows.ts';
+import type { FollowReadiness, PendingFollow } from './follows.ts';
 import type { WaitTold } from './wait-log.ts';
 
 /**
@@ -15,6 +15,8 @@ export interface FollowWaiter {
   /** The waiting process; once it is gone, the record is stale. */
   readonly pid: number;
   readonly session: string;
+  /** The team whose step it is, as the teams on the host share the lock and session ids repeat between them; left out by a teamrig before T8255. */
+  readonly team?: string;
   readonly purpose: string;
   /** An ISO time: when the step was queued, the place it takes in line once its tasks land. */
   readonly arrivedAt: string;
@@ -52,6 +54,7 @@ function isFollowWaiter(value: unknown): value is FollowWaiter {
     typeof value['id'] === 'string' &&
     typeof value['pid'] === 'number' &&
     typeof value['session'] === 'string' &&
+    (value['team'] === undefined || typeof value['team'] === 'string') &&
     typeof value['purpose'] === 'string' &&
     isTime(value['arrivedAt']) &&
     isStringArray(value['follows']) &&
@@ -87,7 +90,7 @@ export class FollowWaits {
   }
 
   /** Records this process's step as waiting on `follows`. */
-  async join(step: Pick<FollowWaiter, 'session' | 'purpose' | 'arrivedAt' | 'follows' | 'run'>): Promise<FollowWaiter> {
+  async join(step: Pick<FollowWaiter, 'session' | 'team' | 'purpose' | 'arrivedAt' | 'follows' | 'run'>): Promise<FollowWaiter> {
     const waiter: FollowWaiter = { id: this.ports.newId(), pid: this.ports.pid, ...step };
     await this.ports.files.makeFolder(this.dir);
     await this.ports.files.write(this.pathOf(waiter.id), JSON.stringify(waiter));
@@ -142,9 +145,9 @@ export class FollowWaits {
 /** How the wait on followed tasks ended: the step may join the line, was refused, or was withdrawn while it waited. */
 export type FollowWaitEnd = { readonly kind: 'go' } | { readonly kind: 'refused'; readonly reason: string } | { readonly kind: 'withdrawn' };
 
-export interface FollowWaitRequest extends Pick<FollowWaiter, 'session' | 'purpose' | 'follows' | 'arrivedAt' | 'run'> {
+export interface FollowWaitRequest extends Pick<FollowWaiter, 'session' | 'team' | 'purpose' | 'follows' | 'arrivedAt' | 'run'> {
   readonly pollMs: number;
-  /** After this long waiting, `alert` is called once; the wait goes on. */
+  /** After this long waiting, `alert` is called; the wait goes on. */
   readonly alertAfterMs: number;
 }
 
@@ -153,8 +156,8 @@ export interface FollowWaitHooks {
   readonly look: () => Promise<FollowReadiness>;
   /** Hears each new reason to wait once, with the cause `after`. */
   readonly onWait: (told: WaitTold) => void;
-  /** Tells someone the step has waited `waitedMs` on `reason`; called once. */
-  readonly alert: (reason: string, waitedMs: number) => Promise<void>;
+  /** Tells someone of the tasks the step has long waited on; called again only once those tasks, or their owners, changed. */
+  readonly alert: (pending: readonly PendingFollow[]) => Promise<void>;
   /** Once it aborts, the wait rejects with its reason at its next look, as `HostLock.acquire` does. */
   readonly stop?: AbortSignal;
 }
@@ -162,8 +165,8 @@ export interface FollowWaitHooks {
 /**
  * Waits until the tasks the step follows have landed, looking again every `pollMs`, with no time limit: a task may
  * wait on an approval or a review for hours. A step that need not wait records nothing. One that waits keeps its
- * record (`FollowWaits`) while it does, and stops once that record is withdrawn; past `alertAfterMs` it alerts once, so
- * a long wait is never silent.
+ * record (`FollowWaits`) while it does, and stops once that record is withdrawn; past `alertAfterMs` it alerts, and
+ * again once the tasks it waits on or their owners change, so a long wait is never silent.
  */
 export async function waitForFollows(waits: FollowWaits, ports: { readonly clock: Clock; readonly sleep: Sleep }, request: FollowWaitRequest, hooks: FollowWaitHooks): Promise<FollowWaitEnd> {
   let readiness = await hooks.look();
@@ -174,7 +177,7 @@ export async function waitForFollows(waits: FollowWaits, ports: { readonly clock
   const start = clock.now();
   const waiter = await waits.join(request);
   let told: string | undefined;
-  let alerted = false;
+  let alerted: string | undefined;
   try {
     for (;;) {
       if (readiness.kind === 'go') {
@@ -190,10 +193,10 @@ export async function waitForFollows(waits: FollowWaits, ports: { readonly clock
           return { kind: 'withdrawn' };
         }
       }
-      const waited = clock.now() - start;
-      if (!alerted && waited >= request.alertAfterMs) {
-        alerted = true;
-        await hooks.alert(readiness.reason, waited);
+      const owners = readiness.pending.map(({ id, owner }) => `${id} ${owner}`).join(', ');
+      if (owners !== alerted && clock.now() - start >= request.alertAfterMs) {
+        alerted = owners;
+        await hooks.alert(readiness.pending);
       }
       await sleep(request.pollMs);
       hooks.stop?.throwIfAborted();

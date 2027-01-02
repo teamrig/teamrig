@@ -18,7 +18,9 @@ import { smallReserveOf } from '../../delivery/memory-gate.ts';
 import { stepFolderOf } from '../../delivery/step-folder.ts';
 import { stepNeedOf, type NeedAsk } from '../../delivery/step-need.ts';
 import { causeOfLockWait, WaitLog } from '../../delivery/wait-log.ts';
+import { FollowTold } from '../../delivery/follow-told.ts';
 import { waitForFollows } from '../../delivery/follow-waits.ts';
+import { alertFollowWaits, forgetLandedFollows, type FollowAlertContext } from '../follow-alert.ts';
 import { afterFlagOf, followLookOf, followsOf } from '../follow-look.ts';
 import { queueCutoffReason, minutesText } from '../../delivery/schedule.ts';
 import { endedText, startedByGit, type StarterWatching } from '../../delivery/starter-watch.ts';
@@ -294,30 +296,6 @@ async function refuseUnstartable(runtime: CliRuntime, gate: StartGate, inLine: b
   const reason = await startRefusal(runtime, gate, inLine);
   if (reason !== undefined) {
     throw new RefusedError(reason);
-  }
-}
-
-/** A step that waits on the tasks it follows, as its alert names it. */
-interface FollowWait {
-  readonly session: string;
-  readonly what: string;
-  readonly reason: string;
-  readonly waitedMs: number;
-}
-
-/**
- * Tells the lead once that a step has waited `delivery.queue.afterAlertMinutes` on the tasks it follows (T3461): it
- * waits on, as no time refuses it, so a task that never lands is seen by someone who can act on it.
- */
-async function alertFollowWait(runtime: CliRuntime, context: { readonly kit: Kit; readonly config: KitConfig; readonly say: Say }, wait: FollowWait): Promise<void> {
-  const { kit, config, say } = context;
-  const lead = config.roles.lead;
-  const waited = minutesText(Math.round(wait.waitedMs / MINUTE_MS));
-  const text = `${wait.session}'s queued ${wait.what} has waited ${waited} on the tasks it follows (${wait.reason}); it waits on, holding no place in line; teamrig withdraw --session ${wait.session} --what "${wait.what}" stops it`;
-  say(`told ${lead}: it has waited ${waited} on the tasks it follows`);
-  const problem = await postUrgentLine(runtime, kit, config, { to: lead, from: wait.session, text });
-  if (problem !== undefined) {
-    say(`its alert was not posted to ${lead}'s inbox: ${problem}`);
   }
 }
 
@@ -862,19 +840,21 @@ export async function queue(given: ParsedArgs, runtime: CliRuntime): Promise<Exi
     const own = line.task === undefined ? undefined : (await register.read()).state.tasks.get(line.task);
     const follows = followsOf(afterFlag, request.kind, own, delivery.queue.waitOnAfter);
     if (follows.length > 0) {
+      const followWaits = followWaitsOf(runtime, places.hostLock);
+      const alerts: FollowAlertContext = { runtime, kit, config, say, session, waits: followWaits, told: new FollowTold(runtime.files, places.followTold), register };
       const followed = await unlessStopped(
         watching.stop,
         waitForFollows(
-          followWaitsOf(runtime, places.hostLock),
+          followWaits,
           runtime,
-          { session, purpose: `heavy: ${what}`, follows, arrivedAt: new Date(arrivedAt).toISOString(), pollMs: delivery.wait.pollSeconds * 1_000, alertAfterMs: delivery.queue.afterAlertMinutes * MINUTE_MS, ...(detachedId === undefined ? {} : { run: detachedId }) },
+          { session, team: kit.paths.team, purpose: `heavy: ${what}`, follows, arrivedAt: new Date(arrivedAt).toISOString(), pollMs: delivery.wait.pollSeconds * 1_000, alertAfterMs: delivery.queue.afterAlertMinutes * MINUTE_MS, ...(detachedId === undefined ? {} : { run: detachedId }) },
           {
             look: followLookOf({ files: runtime.files, register, ledger: places.ledger, merges: places.merges, team: kit.paths.team }, line.task, follows),
             onWait: (told) => {
               waits.tell(told);
               say(told.text);
             },
-            alert: (reason, waitedMs) => alertFollowWait(runtime, { kit, config, say }, { session, what, reason, waitedMs }),
+            alert: (pending) => alertFollowWaits(alerts, pending),
             stop: watching.stop,
           },
         ),
@@ -892,6 +872,7 @@ export async function queue(given: ParsedArgs, runtime: CliRuntime): Promise<Exi
       if (followed.kind === 'withdrawn') {
         return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'withdrawn', reason: `withdrawn while it waited on the tasks it follows (teamrig withdraw): ${what} did not run` });
       }
+      await forgetLandedFollows(alerts, follows);
     }
     const take = (): Promise<Taking | undefined> =>
       unlessStopped(
