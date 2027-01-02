@@ -9611,11 +9611,14 @@ Flags:
   itself (see above). With `--small`, refused (exit 64). A `--kind merge`, `ship` or `deploy` step takes the whole
   host without the flag, as `teamrig merge` does, so a gate that moves a main branch never runs timed beside another
   heavy step, and refuses `--small` (exit 64). A `--kind push` step (a `git push` in the command names it) takes
-  the whole host too, as its pre-push hook's gate runs inside it, unless `--small` (a push with no heavy hook).
+  the whole host too, as its pre-push hook's gate runs inside it, unless `--small` (a push with no heavy hook) or its
+  repository sets `delivery.repos.<name>.lightPush` and the push changes none of its `heavyPaths`: it then shares the
+  host as a small step does, with the time limit of a push. A push git cannot read the changes of, or one written as a
+  shell line, still takes the whole host.
 - `--light`: start holding nothing, once the host's CPU has room, as if the step had run `teamrig step-away` at its start, for a merge
   that mostly waits on remote checks: its command runs `teamrig step-back` before any local work (a rebase, a push
-  gate), which takes the whole host in its turn, and `teamrig step-away` after it. The cutoff, a pipeline freeze and
-  `--after` still hold it. With `--small`, `--exclusive` or `--pre-push`, refused (exit 64).
+  gate), which takes the whole host in its turn (a small share with `teamrig step-back --small`), and
+  `teamrig step-away` after it. The cutoff, a pipeline freeze and `--after` still hold it. With `--small`, `--exclusive` or `--pre-push`, refused (exit 64).
 - `--pre-push`: a git pre-push hook's checks: reuse or record their pass on this clean tree, and decline a push
   whose checks waited over a minute for the lock (see above).
 - `--detach`: return at once with `QUEUED <id>` and run the step hidden, its output in a log and its start and end in
@@ -9730,7 +9733,11 @@ step's first taking, so it goes ahead of steps that came later. It waits as `tea
 reason once. `NONE` when no share is set aside. Refused outside a queued step. Exit 0 taken back or `NONE`, 1 when
 its wait ran out (`GAVE UP`) or it was withdrawn (`WITHDRAWN`).
 
-Flags: none.
+Flags:
+
+- `--small`: a step queued `--light` takes a small share in place of the whole host, for local work that is light this
+  once, such as a rebase and a push whose hook runs short checks. The next `teamrig step-back` without it takes the
+  whole host again.
 
 Example:
 
