@@ -78,7 +78,8 @@ export function ceilingFullText({ busyPct, startingCores, maxPct }: CeilingFull)
 export interface StartCeiling {
   /** Turned off (`host.cpuMaxPct` 100): it holds nothing, so nothing need ask it. */
   readonly off: boolean;
-  measure(): Promise<CpuReading>;
+  /** `gap` is the wait of a caller that reads the host over `CPU_READ_GAP_MS` itself, so the two reads share it. */
+  measure(gap?: Promise<unknown>): Promise<CpuReading>;
   /** The starts let in lately, as {@link judge} counts them; none with the ceiling off, which reads no file. */
   starts(): Promise<readonly ListedStart[]>;
   /** Whether `start` has room by `reading` beside `starts`. It lists nothing, so only {@link admit} lets a start go. */
@@ -146,8 +147,11 @@ export class CpuCeiling implements StartCeiling {
     this.ports = ports;
   }
 
-  /** The reading for a start that can wait: with no sample to compare with, the CPU is read twice, `CPU_READ_GAP_MS` apart. */
-  async measure(): Promise<CpuReading> {
+  /**
+   * The reading for a start that can wait: with no sample to compare with, the CPU is read twice, `CPU_READ_GAP_MS` apart,
+   * or at the two ends of the caller's own `gap`.
+   */
+  async measure(gap?: Promise<unknown>): Promise<CpuReading> {
     if (this.off) {
       return UNMEASURED;
     }
@@ -156,7 +160,7 @@ export class CpuCeiling implements StartCeiling {
     if (base !== undefined) {
       return readingBetween(base, first);
     }
-    await this.ports.sleep(CPU_READ_GAP_MS);
+    await (gap ?? this.ports.sleep(CPU_READ_GAP_MS));
     return readingBetween(first, this.read());
   }
 

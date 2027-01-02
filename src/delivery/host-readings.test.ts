@@ -1,10 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeClock } from '../testing/fake-clock.ts';
+import { FakeCpuCounters } from '../testing/fake-cpu-counters.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
+import { RunningTimers } from '../testing/fake-timers.ts';
+import { MemoryFiles } from '../testing/memory-files.ts';
 import { CPU_READ_GAP_MS } from './cpu.ts';
-import { UNMEASURED } from './cpu-ceiling.ts';
+import { CpuCeiling, MIN_WINDOW_MS, UNMEASURED } from './cpu-ceiling.ts';
 import { CHARGE_HOLDS_MS, HostReadings, READING_EVERY_MS, SHARE_START_MS, type HeavyShare } from './host-readings.ts';
 import type { CommitCharge } from './memory.ts';
 import { READ_GAP_MS } from './memory-gate.ts';
@@ -32,6 +35,23 @@ describe('HostReadings: one window (T8438)', () => {
     assert.equal(WINDOW_MS, CPU_READ_GAP_MS, 'no shorter than the gap the CPU gate reads over');
     assert.equal(cpu.reads, 2);
     assert.equal(memory.commitReads, 0);
+  });
+
+  it("takes the CPU ceiling's part over the same two seconds, with a kept sample to compare with and with none", async () => {
+    const clock = new FakeClock(START);
+    const cpu = new FakeCpuCounters(clock, 60);
+    const memory = new FakeHostMemory();
+    // Its sleep ends in time, where the clock's own would pass the first gap before the ceiling reads.
+    const { sleep } = new RunningTimers(clock);
+    const ceiling = new CpuCeiling('/kit/host.lock', 95, { cpu, files: new MemoryFiles({}, clock), clock, sleep });
+    const readings = new HostReadings({ memory, cpu, clock, sleep, ceiling });
+    const first = await readings.take();
+    assert.deepEqual([first.idlePct, first.load], [40, { kind: 'measured', busyPct: 60, showsBefore: START + WINDOW_MS - MIN_WINDOW_MS }]);
+    assert.deepEqual(clock.sleeps, [READ_GAP_MS, READ_GAP_MS], 'the ceiling waits no time of its own');
+    clock.advance(MIN_WINDOW_MS);
+    const second = await readings.take();
+    assert.deepEqual(second.load, { kind: 'measured', busyPct: 60, showsBefore: START });
+    assert.equal(clock.now(), START + MIN_WINDOW_MS + 2 * WINDOW_MS);
   });
 
   it('is one window for all who ask while it is taken', async () => {

@@ -154,7 +154,7 @@ function world(
     ...(cpu === undefined ? {} : { cpu: new CpuGate(cpu, noGap, CPU_GATE) }),
     ...(ceiling === undefined ? {} : { ceiling }),
     ...(heldWakes === undefined ? {} : { heldWakes }),
-    ...(memory === undefined && cpu === undefined && ceiling === undefined ? {} : { readings: gateReadings(clock, { memory, cpu, sleep: noGap, ceiling }) }),
+    ...(memory === undefined && cpu === undefined && ceiling === undefined ? {} : { readings: gateReadings(clock, { memory, cpu, ceiling }) }),
     ...(requests === undefined ? {} : { requests }),
   });
   return { files, clock, running, lock, host };
@@ -2742,9 +2742,10 @@ describe('HostLock under the CPU ceiling (T8427)', () => {
   });
 
   it('never holds a step that takes back its share, and fits it to the idle cores', async () => {
-    const { lock, host } = busyWorld(0);
+    const { lock, host, clock } = busyWorld(0);
     const light = await lightOf(lock, 900, REQUEST);
     host.busy(97);
+    clock.advance(READING_EVERY_MS);
     const back = await lock.takeBack(light.id, 0, () => undefined);
     assert.deepEqual([back.kind, back.kind === 'taken' ? back.fit : undefined], ['taken', { workers: 1, stretch: 3 }]);
   });

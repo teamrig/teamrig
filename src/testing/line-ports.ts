@@ -25,13 +25,17 @@ export function linePorts(clock: FakeClock, pass: Sleep = clock.sleep): Pick<Hos
 interface ReadHost {
   readonly memory?: FakeHostMemory | undefined;
   readonly cpu?: HostCpu | undefined;
-  /** The gap between the reads of one reading; default it takes no time. */
+  /**
+   * The gap between the reads of one reading. By default it takes no time; with a `ceiling`, which measures the load over
+   * that gap, it passes on the clock, as no sleep of the lock's.
+   */
   readonly sleep?: Sleep;
   /** The CPU ceiling the steps are judged by; default there is none. */
   readonly ceiling?: Pick<StartCeiling, 'measure'> | undefined;
 }
 
 /** The readings a lock's gates judge by, over `memory` and `cpu` (roomy and idle by default). */
-export function gateReadings(clock: FakeClock, { memory = new FakeHostMemory(), cpu = new FakeHostCpu(), sleep = async () => undefined, ceiling }: ReadHost): HostReadings {
-  return new HostReadings({ memory, cpu, clock, sleep, ceiling });
+export function gateReadings(clock: FakeClock, { memory = new FakeHostMemory(), cpu = new FakeHostCpu(), sleep, ceiling }: ReadHost): HostReadings {
+  const gap: Sleep = async (ms) => (ceiling === undefined ? undefined : clock.advance(ms));
+  return new HostReadings({ memory, cpu, clock, sleep: sleep ?? gap, ceiling });
 }

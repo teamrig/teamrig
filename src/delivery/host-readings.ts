@@ -133,10 +133,11 @@ export class HostReadings {
     return value;
   }
 
-  /** The window and the ceiling's own reading side by side, as that one sleeps too where no sample is kept to compare with. */
+  /** One window for both: where no sample is kept to compare with, the ceiling reads the CPU again as the window ends. */
   private async read(): Promise<HostReading> {
-    const [window, load] = await Promise.all([this.window(), this.ports.ceiling?.measure() ?? UNMEASURED]);
-    const reading: HostReading = { ...window, load };
+    const window = this.window();
+    const [read, load] = await Promise.all([window, this.ports.ceiling?.measure(window) ?? UNMEASURED]);
+    const reading: HostReading = { ...read, load };
     this.last = reading;
     return reading;
   }
