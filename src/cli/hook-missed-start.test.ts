@@ -174,6 +174,21 @@ describe('a prompt after a start hook its host cut (T8093)', () => {
     assert.equal(await givesStart(kit, CLEARED), false);
   });
 
+  it('starts and prompts all the same while the marks cannot be written or read', async () => {
+    const unwritable = (kit: CliHarness): Files => new FaultyFiles(kit.files).fail('append', HINTS, systemError('EACCES'));
+    const unreadable = (kit: CliHarness): Files => new FaultyFiles(kit.files).fail('read', HINTS, systemError('EBUSY'));
+    const fresh = new CliHarness(TEAM);
+    const start = await hook(fresh, CLAUDE_SESSION, 'startup', unwritable(fresh));
+    assert.equal(start.code, 0, start.stderr.join('\n'));
+    assert.ok(start.stdout.join('\n').includes('You are the `alpha` session'), 'the start prints without its marks');
+    for (const faulty of [unwritable, unreadable]) {
+      const kit = await started();
+      const result = await hook(kit, CLEARED, undefined, faulty(kit));
+      assert.equal(result.code, 0, result.stderr.join('\n'));
+      assert.ok(promptContext(result).includes(MISSED), 'the record that moved tells the missed start alone');
+    }
+  });
+
   it('gives none to a headless run of the session, nor while the record cannot be read', async () => {
     const live = new CliHarness(TEAM);
     await new SessionRecordStore(live.files, { sessions: SESSIONS }).write('alpha', { claudePid: 6800, hostSession: 'c0', at: '2030-01-08T09:00:00.000Z' });
