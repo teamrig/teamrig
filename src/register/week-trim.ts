@@ -302,6 +302,17 @@ export function trimLines(trim: WeekTrim): string[] {
   return [...lines, movesHead, ...trim.moves.map(trimMoveLine), ...gap, ...keptLines(trim.kept)];
 }
 
+/**
+ * Why `forecast` says too little to trim by: there is none, or no to-do task is left in the plan, so it is only the
+ * use so far. Undefined for a forecast with planned work in it.
+ */
+export function thinForecastLine(forecast: TrimForecast): string | undefined {
+  if (forecast.kind === 'none') {
+    return noForecastLine(forecast);
+  }
+  return forecast.sized + forecast.estimated === 0 ? `forecast: ${sizeText(forecast.forecastPct)} counts no planned work (no task to do is tagged with the week)` : undefined;
+}
+
 function noForecastLine(forecast: NoForecast): string {
   return forecast.why === 'no-reading'
     ? 'forecast: unknown (no status-line reading of the week yet)'

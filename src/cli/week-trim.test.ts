@@ -291,6 +291,79 @@ describe('teamrig trim day', () => {
   });
 });
 
+/** A week of one unsized task, no size anywhere to estimate it by, with `usedPct` used: a trim has no forecast (T8274). */
+async function unsizedWeek(kit: CliHarness, usedPct: number | undefined): Promise<void> {
+  const added = await kit.run(['add', '--title', 'Ship the CLI', '--description', 'what and why', '--priority', 'p2', '--week', WEEK, '--session', 'alpha']);
+  assert.equal(added.code, EXIT.ok, added.stdout.join('\n'));
+  if (usedPct !== undefined) {
+    assert.equal((await kit.run(['statusline'], { stdin: status(usedPct) })).code, EXIT.ok);
+  }
+}
+
+/** The lead's inbox lines saying the week is over pace with no plan to trim. */
+async function overPaceLines(kit: CliHarness): Promise<string[]> {
+  return ((await kit.files.read(LEAD_INBOX)) ?? '').split('\n').filter((line) => line.includes('over pace'));
+}
+
+describe('teamrig trim day with too little planned work to forecast', () => {
+  for (const weekTrim of ['ask', 'auto'] as const) {
+    it(`logs why there is no forecast and tells the lead of an over-pace week (${weekTrim})`, async () => {
+      const kit = new CliHarness({ ...DAY_TEAM, budget: { weekTrim } });
+      await unsizedWeek(kit, 60);
+      const text = await trimDayRun(kit);
+      assert.match(text, /^forecast: unknown \(1 to do without a size, /m);
+      assert.doesNotMatch(text, /nothing to move/);
+      assert.match((await kit.files.read(join(TRIMS, 'runs.log'))) ?? '', /forecast: unknown \(1 to do without a size, /);
+      const [line, ...more] = await overPaceLines(kit);
+      assert.deepEqual(more, []);
+      assert.match(line ?? '', new RegExp(`Week trim ${TODAY}: the week is over pace \\(60% used, `));
+      assert.match(line ?? '', /1 to do without a size/);
+    });
+  }
+
+  it('tells the lead once a day, and again the next day', async () => {
+    const kit = new CliHarness({ ...DAY_TEAM, budget: { weekTrim: 'ask' } });
+    await unsizedWeek(kit, 60);
+    await trimDayRun(kit);
+    await trimDayRun(kit);
+    assert.equal((await overPaceLines(kit)).length, 1);
+    kit.clock.advance(24 * HOUR);
+    await trimDayRun(kit);
+    assert.equal((await overPaceLines(kit)).length, 2);
+  });
+
+  it('only logs the reason while the week is within its pace', async () => {
+    const kit = new CliHarness({ ...DAY_TEAM, budget: { weekTrim: 'ask' } });
+    await unsizedWeek(kit, 5);
+    assert.match(await trimDayRun(kit), /^forecast: unknown \(1 to do without a size, /m);
+    assert.deepEqual(await overPaceLines(kit), []);
+  });
+
+  it('only logs the reason with no status-line reading: the pace is unknown too', async () => {
+    const kit = new CliHarness({ ...DAY_TEAM, budget: { weekTrim: 'ask' } });
+    await unsizedWeek(kit, undefined);
+    assert.match(await trimDayRun(kit), /^forecast: unknown \(no status-line reading of the week yet\)$/m);
+    assert.deepEqual(await overPaceLines(kit), []);
+  });
+
+  it('tells the lead of an over-pace week whose plan has no task left to do', async () => {
+    const kit = new CliHarness({ ...DAY_TEAM, budget: { weekTrim: 'ask' } });
+    await unsizedWeek(kit, 60);
+    assert.equal((await kit.run(['set', 'T1', '--status', 'dropped', '--note', 'not needed', '--followups', 'none', '--session', 'alpha'])).code, EXIT.ok);
+    assert.match(await trimDayRun(kit), /^forecast: 60% counts no planned work/m);
+    assert.equal((await overPaceLines(kit)).length, 1);
+  });
+
+  it('says nothing to move, and tells no one, when an over-pace week forecasts within the target', async () => {
+    const kit = new CliHarness({ ...DAY_TEAM, budget: { weekTrim: 'ask' } });
+    const added = await kit.run(['add', '--title', 'Ship the CLI', '--description', 'what and why', '--priority', 'p2', '--week', WEEK, '--size', '5', '--session', 'alpha']);
+    assert.equal(added.code, EXIT.ok, added.stdout.join('\n'));
+    await kit.run(['statusline'], { stdin: status(60) });
+    assert.match(await trimDayRun(kit), /^nothing to move$/m);
+    assert.deepEqual(await overPaceLines(kit), []);
+  });
+});
+
 describe('teamrig trim apply --card', () => {
   it('applies the answered trim and closes its card', async () => {
     const kit = new CliHarness({ ...DAY_TEAM, budget: { weekTrim: 'ask' } });

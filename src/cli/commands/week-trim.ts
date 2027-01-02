@@ -1,4 +1,6 @@
 import { join } from 'node:path';
+import { paceLineOfWeek } from '../../budget/pace.ts';
+import type { WeekUse } from '../../budget/snapshot.ts';
 import type { WeekTrimMode } from '../../config/types.ts';
 import { formatUtcMinute, parseUtcDeadline } from '../../core/time.ts';
 import type { OwnerDecision, Task } from '../../register/fold.ts';
@@ -6,7 +8,7 @@ import { NO_SKILL } from '../../register/policy.ts';
 import { TaskTree } from '../../register/tree.ts';
 import { sizeText } from '../../register/views.ts';
 import { currentWeekOf } from '../../register/week.ts';
-import { keptAt, trimLines, trimMoveLine, weekTrim, type ReadForecast, type TrimKept, type WeekTrim } from '../../register/week-trim.ts';
+import { keptAt, thinForecastLine, trimLines, trimMoveLine, weekTrim, type ReadForecast, type TrimKept, type WeekTrim } from '../../register/week-trim.ts';
 import { openTrimCards, trimCardDay, trimCardGate, trimCardOf, type TrimCardTree } from '../../register/week-trim-card.ts';
 import {
   isTrimDay,
@@ -25,6 +27,7 @@ import {
   type TrimRecord,
   type TrimRun,
 } from '../../register/week-trim-record.ts';
+import { keptWeekStart } from '../../statusline/view.ts';
 import { weekUseOnAccount } from '../account-teams.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
 import { callerOf, listOf, taskIdOf } from '../inputs.ts';
@@ -40,6 +43,8 @@ interface TrimRead {
   /** The team whose register the trim is of. */
   readonly team: string;
   readonly trimmed: WeekTrim;
+  /** The newest status-line reading of the week on the account; undefined with none. */
+  readonly use: WeekUse | undefined;
   /** `budget.weekTrim`: whether a trim asks, runs by itself or stays off. */
   readonly mode: WeekTrimMode;
   /** The tree's split when the trim is shared with other teams (T7480 design §7): the trim then moves only the own part. */
@@ -88,10 +93,10 @@ async function trimNow(args: ParsedArgs, runtime: CliRuntime, keep: TrimKeep = {
   const alone = trimAt(budget.targetPct);
   const tree = use === undefined ? undefined : await sharedTreeTrimOf(runtime, own.team, use.usedPct);
   if (use === undefined || tree === undefined || alone.forecast.kind !== 'read') {
-    return { team: own.team, trimmed: alone, mode: budget.weekTrim, parts: [] };
+    return { team: own.team, trimmed: alone, use, mode: budget.weekTrim, parts: [] };
   }
   const parts = tree.root === own.team ? partTrimsOf(runtime, tree, use.usedPct, keep) : [];
-  return { team: own.team, trimmed: trimAt(alone.forecast.forecastPct - quotaOf(tree, own.team)), mode: budget.weekTrim, tree, parts };
+  return { team: own.team, trimmed: trimAt(alone.forecast.forecastPct - quotaOf(tree, own.team)), use, mode: budget.weekTrim, tree, parts };
 }
 
 /** The lines a shared trim adds to the dry run: the tree's split, and the own team's part of it. */
@@ -274,9 +279,9 @@ export async function trimApply(args: ParsedArgs, runtime: CliRuntime): Promise<
   return applied.refused === 0 ? EXIT.ok : EXIT.refused;
 }
 
-/** Posts one line to the lead's own inbox, who relays it to the owner; a line that cannot be posted is warned of. */
-async function tellLead(runtime: CliRuntime, team: Team, lead: string, text: string): Promise<void> {
-  await tellLine(runtime, team, lead, lead, text, `${lead} was not told of the week trim`);
+/** Posts one line to the lead's own inbox, who relays it to the owner: true when posted; one that cannot be is warned of. */
+async function tellLead(runtime: CliRuntime, team: Team, lead: string, text: string): Promise<boolean> {
+  return tellLine(runtime, team, lead, lead, text, `${lead} was not told of the week trim`);
 }
 
 /** Adds the day's card in the lead's register, waiting on the owner's decision until the day's deadline. */
@@ -386,11 +391,46 @@ async function ranToday(runtime: CliRuntime, team: Team, today: TrimDay): Promis
   return record?.runs.some((run) => run.mode === 'auto' || run.mode === 'default') === true;
 }
 
+/**
+ * The day start's lines when nothing moves. A trim with no planned work to forecast by says why, and tells the lead
+ * when the week is over pace: the card that would have flagged it cannot be made. A shared tree's own empty plan is no
+ * such case, since the other teams may hold the planned work.
+ */
+async function idleLines(runtime: CliRuntime, team: Team, lead: string, today: TrimDay, read: TrimRead): Promise<string[]> {
+  const thin = read.tree === undefined ? thinForecastLine(read.trimmed.forecast) : undefined;
+  if (thin === undefined) {
+    return ['nothing to move'];
+  }
+  return [thin, ...(await tellOverPace(runtime, team, lead, today, read, thin))];
+}
+
+/** Tells the lead once a team day that the week is over the pace line the status line shows, with no plan to trim. */
+async function tellOverPace(runtime: CliRuntime, team: Team, lead: string, today: TrimDay, { use, trimmed }: TrimRead, thin: string): Promise<string[]> {
+  if (use === undefined) {
+    return [];
+  }
+  const from = await keptWeekStart(runtime.files, (line) => runtime.out.stderr(line), team.paths.teamWeek, use.resetsAt);
+  const linePct = paceLineOfWeek(use.resetsAt, team.config.budget, runtime.clock.now(), from);
+  const marker = join(team.paths.weekTrims, `${today.day}.over-pace.told`);
+  if (linePct === undefined || use.usedPct <= linePct || (await runtime.files.read(marker)) !== undefined) {
+    return [];
+  }
+  const pace = `the week is over pace (${sizeText(use.usedPct)} used, pace line ${sizeText(Math.round(linePct))}), and the week trim cannot help`;
+  const fix = `Tag the week's tasks with --week ${trimmed.week} and give them a --size, then run teamrig trim.`;
+  // Marked only once posted, so a line the inbox refused is tried again by the day's next run.
+  if (!(await tellLead(runtime, team, lead, `Week trim ${today.day}: ${pace}: ${thin}. ${fix}`))) {
+    return [];
+  }
+  await runtime.files.write(marker, `${lead}\n`);
+  return [`TOLD ${lead}: the week is over pace`];
+}
+
 /** The day's trim: `ask` cards every move; `auto` moves what it may alone and cards the owner-ordered rest. */
 async function dayTrim(args: ParsedArgs, runtime: CliRuntime, team: Team, lead: string, today: TrimDay, mode: 'ask' | 'auto'): Promise<string[]> {
   if (mode === 'ask') {
-    const read = movingOf(await trimNow(args, runtime));
-    return read === undefined ? ['nothing to move'] : askCard(runtime, team, lead, today, read, false);
+    const read = await trimNow(args, runtime);
+    const moving = movingOf(read);
+    return moving === undefined ? idleLines(runtime, team, lead, today, read) : askCard(runtime, team, lead, today, moving, false);
   }
   const auto = movingOf(await trimNow(args, runtime, { ownerOrdered: true }));
   const lines: string[] = [];
@@ -399,11 +439,12 @@ async function dayTrim(args: ParsedArgs, runtime: CliRuntime, team: Team, lead: 
     await tellLead(runtime, team, lead, `Week trim ${today.day}: ${applied.summary}. ${undoLine(today.day)}`);
     lines.push(...applied.lines, undoLine(today.day));
   }
-  const rest = movingOf(withoutParts(await trimNow(args, runtime), auto?.parts ?? []));
+  const read = await trimNow(args, runtime);
+  const rest = movingOf(withoutParts(read, auto?.parts ?? []));
   if (rest !== undefined) {
     lines.push(...(await askCard(runtime, team, lead, today, rest, true)));
   }
-  return lines.length === 0 ? ['nothing to move'] : lines;
+  return lines.length === 0 ? idleLines(runtime, team, lead, today, read) : lines;
 }
 
 /**
