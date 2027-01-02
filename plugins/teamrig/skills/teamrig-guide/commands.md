@@ -9440,7 +9440,7 @@ kind does not fit it: a run without `--merge` moves no main branch, so it is `--
 steps while a merge holds the ship slot (`REFUSED a ship tool run without --merge moves no main branch, so it takes
 no ship slot: queue it with --kind test, not --kind ship`), and a run that merges (`--merge`, or the `merge` form)
 is `--kind ship` or `merge`, never a kind that takes no slot. A merge is REFUSED at once as well from a tab not bound
-to the merging session alone (`REFUSED this Claude Code tab is not bound to api alone: ...`), which the merge would
+to the merging session alone (`REFUSED ... tab is not bound to api alone: ...`), which the merge would
 refuse only at its turn; where the AI CLI tells no session id, the merge alone checks it. The slot is held per repository, by its shared git
 folder, so every worktree of one repository shares it: for a ship tool run, the repository of the worktree it ships;
 for any other step, that of the folder it queued in. A ship of another repository runs beside it. A step whose
