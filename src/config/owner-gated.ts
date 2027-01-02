@@ -37,6 +37,8 @@ export const OWNER_GATED_KEYS: readonly (readonly string[])[] = [
   ['commitGuard'],
   // How long a guard may take before its call is blocked: a session that could change it could make every call fail (T7817).
   ['guards'],
+  // Whether a high or critical fix stays private until its release: a session that could turn it off could show the hole early (#3650).
+  ['security'],
   // The sandbox and approval a session's next start runs under: a session that could change them could loosen its own (T6012).
   ['open', 'restriction'],
   // Which outside programs teamrig runs as terminal hosts.

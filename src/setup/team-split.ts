@@ -113,6 +113,7 @@ const CHILD_TAKES: Readonly<Record<Exclude<keyof KitConfig, keyof typeof REWORKE
   needsYou: 'copy',
   pickerGuard: 'copy',
   guards: 'copy',
+  security: 'copy',
   cliOnPath: 'copy',
   autoUpdate: 'copy',
   meeting: 'copy',

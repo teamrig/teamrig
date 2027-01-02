@@ -28,6 +28,7 @@ import type {
   LicensesConfig,
   LeadBoundaryConfig,
   GuardsConfig,
+  SecurityConfig,
   LoopsConfig,
   OpenConfig,
   OwnerConfig,
@@ -379,6 +380,8 @@ export const DEFAULT_DECISIONS: DecisionsConfig = { batchTimesUtc: [], batchAt: 
 export const DEFAULT_LOOPS: LoopsConfig = { chainNudgeAt: 3 };
 /** The limit every guard hook line carries, so an unset key shortens nothing (guard-hooks.test.ts holds the two equal). */
 export const DEFAULT_GUARDS: GuardsConfig = { answerSeconds: 90 };
+/** Off: a private repository per report is a setup the owner makes first, so no team is said to have it unasked. */
+export const DEFAULT_SECURITY: SecurityConfig = { privateRepos: false };
 export const DEFAULT_LEAD_BOUNDARY: LeadBoundaryConfig = { enabled: true, ownPaths: [], searchNudgeAt: 3 };
 /** On, for a day: what a tab showed stays readable through a night of refreshes. */
 export const DEFAULT_TURN_LOG: TurnLogConfig = { enabled: true, keepHours: 24 };

@@ -51,6 +51,7 @@ import {
   DEFAULT_CHAT,
   DEFAULT_MEETING_NOTICES,
   DEFAULT_GUARDS,
+  DEFAULT_SECURITY,
   DEFAULT_LOOPS,
   DEFAULT_MERGE_REMOTE,
   DEFAULT_MERGE_CHECKS,
@@ -842,6 +843,9 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     pickerGuard: { enabled: read.boolean(pickerGuard, 'enabled', 'pickerGuard', true) },
     guards: {
       answerSeconds: read.integer(read.section(raw, 'guards', ''), 'answerSeconds', 'guards', DEFAULT_GUARDS.answerSeconds, CONFIG_LIMITS.guardAnswerSeconds),
+    },
+    security: {
+      privateRepos: read.boolean(read.section(raw, 'security', ''), 'privateRepos', 'security', DEFAULT_SECURITY.privateRepos),
     },
     cliOnPath: { enabled: read.boolean(cliOnPath, 'enabled', 'cliOnPath', true) },
     autoUpdate: parseAutoUpdate(read, read.section(raw, 'autoUpdate', '')),

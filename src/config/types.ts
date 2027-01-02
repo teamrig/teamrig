@@ -868,6 +868,16 @@ export interface GuardsConfig {
   readonly answerSeconds: number;
 }
 
+/** How a team takes the fixes of private vulnerability reports (#3650). */
+export interface SecurityConfig {
+  /**
+   * Whether the team holds a high or critical fix in a private repository made for that one report until the release.
+   * Off, the reporter's own branch has no private place to go, and the intake skill warns that the fix turns public
+   * only as a change request merged and released the same day. It says which route the team chose; it opens nothing.
+   */
+  readonly privateRepos: boolean;
+}
+
 /** Loop discipline inside a turn. */
 export interface LoopsConfig {
   /**
@@ -2488,6 +2498,7 @@ export interface KitConfig {
    */
   readonly pickerGuard: { readonly enabled: boolean };
   readonly guards: GuardsConfig;
+  readonly security: SecurityConfig;
   /**
    * Puts `teamrig` on the user's PATH: a session start of the team writes the launchers in the kit home's bin folder
    * and, in the default kit home, adds that folder to the user's PATH (src/restore/cli-on-path.ts, T5095). On by

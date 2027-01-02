@@ -41,6 +41,7 @@ describe('parseConfig', () => {
     assert.equal(config.messages.coldAfterMinutes, 60);
     assert.deepEqual(config.loops, { chainNudgeAt: 3 });
     assert.deepEqual(config.guards, { answerSeconds: 90 });
+    assert.deepEqual(config.security, { privateRepos: false });
     assert.deepEqual(config.leadBoundary, { enabled: true, ownPaths: [], searchNudgeAt: 3 });
     assert.deepEqual(config.turnLog, { enabled: true, keepHours: 24 });
     assert.deepEqual(config.needsYou, { enabled: true, kinds: ['permission', 'question', 'elicitation', 'decision'], osToast: false });
@@ -491,6 +492,15 @@ describe('parseConfig', () => {
     const { config, issues } = parseConfig({ ...ROSTER, loops: { chainNudgeAt: 51 } });
     assert.deepEqual(paths(issues), ['loops.chainNudgeAt']);
     assert.equal(config.loops.chainNudgeAt, 3);
+  });
+
+  it('reads security.privateRepos, and keeps it off for any value but true or false (#3650)', () => {
+    assert.equal(parseConfig({ ...ROSTER, security: { privateRepos: true } }).config.security.privateRepos, true);
+    for (const privateRepos of ['true', 1, null]) {
+      const { config, issues } = parseConfig({ ...ROSTER, security: { privateRepos } });
+      assert.deepEqual(paths(issues), ['security.privateRepos'], String(privateRepos));
+      assert.equal(config.security.privateRepos, false, String(privateRepos));
+    }
   });
 
   it('reads guards.answerSeconds, 5 to 90, and keeps the whole limit for any other value (T7817)', () => {

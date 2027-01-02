@@ -7817,7 +7817,7 @@ promote and demote; `configVersion` only through `config migrate`; maps and list
 their own command; the folders teamrig keeps records in (`paths`, `delivery.dir`, `refresh.handoverDir`) when the
 team is made or in config.json. Owner gates the owner decides: the budget, `priorities.allocation`, `burst`,
 `hiring.policy`, permissions, `prompts`, `ownerGates`, `securityGates`, `leadBoundary`, `exec`, `readonlyShell`,
-every guard (each `<name>Guard`), `alerts`, `refresh.endCommand`, `register.ownerSource`, `register.secretPatterns`,
+every guard (each `<name>Guard`), `security`, `alerts`, `refresh.endCommand`, `register.ownerSource`, `register.secretPatterns`,
 `skills.forbidFrontmatter`, `commits.gate`, and the host's shared resources (`delivery.queue`, `open.headroom`,
 `open.idle`). The lead may set only the keys on teamrig's list of lead keys, so a key a new release adds stays the
 owner's until that list names it. Three listed keys rest on the lead's judgment: `register.review.mode` and
