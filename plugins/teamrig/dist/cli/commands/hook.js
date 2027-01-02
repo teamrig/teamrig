@@ -76,7 +76,7 @@ import { turnEndWeekReading } from "./hook-turn-end-week.js";
 import { promptSecretBlock } from "./hook-prompt-secret.js";
 import { checkHooklessTabs } from "./hook-hookless.js";
 import { dueFactsAt, inMeetingNow } from "./hook-refresh-mod.js";
-import { recordSessionStart } from "./hook-session-record.js";
+import { recordPromptSession, recordSessionStart } from "./hook-session-record.js";
 import { envSession, hookScopeOf, readHookInput, sessionScopeOf, sessionTeam, startSessionOf, teamScopeOf, teamSessionOf, turnLeadPathsOf } from "./hook-input.js";
 import { writeReply } from "../hook-reply.js";
 import { ownerDelegatesNow } from "./delegation.js";
@@ -201,7 +201,8 @@ async function cancelledRestartLine(runtime, kit, config, id, hostSession, origi
  * automatic restart (not for a wake the wake check sent through it), binds a hand-started tab by its title, gives the
  * start of a reopened tab whose start hook did not run (`missedStartText`), notes a Claude Code rename of the session, titles a
  * bound tab that has no title after its session (so a /clear keeps it bound), says once how to bind a tab that is
- * not bound, shows the session's new inbox lines, to a leader the register changes in its tree since its last prompt
+ * not bound, moves the session's record to this conversation when it names another (hook-session-record.ts
+ * recordPromptSession), shows the session's new inbox lines, to a leader the register changes in its tree since its last prompt
  * (hook-leader-digest.ts) and, once per level while it is past its daily budget and the
  * team is ahead of its pace line, tells the model to finish the step in hand; or one line when its team pointer
  * is broken.
@@ -248,6 +249,11 @@ export async function inboxReminder(args, runtime) {
     const session = await teamSessionOf(runtime, kit, own.roster, hostSession);
     // As the start would have, before anything else reads the session's state; never fails the prompt.
     const missedStart = session === undefined ? undefined : await missedStartText(runtime, kit, found.team, own.roster, session, event).catch(() => undefined);
+    const id = rosterIdOf(own.roster, session);
+    if (id !== undefined) {
+        // After a missed start, which records the session itself.
+        await recordPromptSession(runtime, kit, own.roster.ids, id, hostSession, event.transcript);
+    }
     // Taken once: teamrig's wake is known by the text it kept for the tab, which marks one prompt only.
     // A prompt whose wake record cannot be read is told as unknown (null), not as a person's.
     const sent = session === undefined ? undefined : await sentPromptOf(runtime, kit.paths.wake, session, event).catch(() => null);

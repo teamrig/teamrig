@@ -803,6 +803,7 @@ function teamPaths(kitHome, team2, hostSkills, overrides = {}) {
     tabAsks: join2(state, "tab-asks.stamp"),
     needsYouSent: join2(state, "needs-you-sent.json"),
     needsYouLock: join2(state, "needs-you.lock"),
+    needsYouWatch: join2(state, "needs-you-watch.json"),
     promptHoldsPaged: join2(state, "prompt-holds-paged.json"),
     sessionLog: join2(state, "session-log.jsonl"),
     closing: join2(state, "closing"),
@@ -4313,7 +4314,7 @@ var KIT_VERSION;
 var init_version3 = __esm({
   "plugins/teamrig/dist/core/version.js"() {
     "use strict";
-    KIT_VERSION = "0.621.0";
+    KIT_VERSION = "0.622.0";
   }
 });
 
@@ -89573,7 +89574,8 @@ var init_need = __esm({
       }
       /**
        * Marks that a tab's ask began, changed or ended. Called after the tab file's own change, so a reader that sees the
-       * mark reads the new ask. Readers go by the file's change time; its text, the tab it was for, is for a person.
+       * mark reads the new ask, and by the tab that finds an asking tab's process ended, which changes no tab file. Readers
+       * go by the file's change time; its text, the tab it was for, is for a person.
        */
       async stampAsks(id) {
         await this.files.write(this.asksPath, `${id}
@@ -117740,6 +117742,12 @@ async function recordSessionStart(runtime, kit2, ids, id, hostSession, transcrip
     return { failure: `${KIT_NAME} could not record the ${hostNameOf(runtime)} process of session ${id} (${errorMessage(error)}).`, duplicate: void 0 };
   }
 }
+async function recordPromptSession(runtime, kit2, ids, id, hostSession, transcript) {
+  const recorded = await new SessionRecordStore(runtime.files, kit2.paths).read(id).catch(() => void 0);
+  if (recorded?.hostSession !== hostSession) {
+    await recordSessionStart(runtime, kit2, ids, id, hostSession, transcript, void 0);
+  }
+}
 function duplicateText(id, sessionPid, live, hosts2) {
   return `STOP: session ${id} already runs in ${hosts2.live} process ${live.pid}, so this ${hosts2.own} (process ${sessionPid}) is a second one, which would work beside it on the same tasks; ${KIT_NAME} kept the session's record on the first. Do no work here: tell the user to use that tab and close this one.`;
 }
@@ -118153,6 +118161,10 @@ async function inboxReminder(args, runtime) {
   const hint = await bindHintOnce(runtime, kit2, binding, hostSession);
   const session = await teamSessionOf(runtime, kit2, own.roster, hostSession);
   const missedStart = session === void 0 ? void 0 : await missedStartText(runtime, kit2, found2.team, own.roster, session, event).catch(() => void 0);
+  const id = rosterIdOf(own.roster, session);
+  if (id !== void 0) {
+    await recordPromptSession(runtime, kit2, own.roster.ids, id, hostSession, event.transcript);
+  }
   const sent = session === void 0 ? void 0 : await sentPromptOf(runtime, kit2.paths.wake, session, event).catch(() => null);
   const origin = sent === null ? { kind: "unknown" } : promptOriginOf2(sent);
   if (session !== void 0 && sent !== void 0 && sent !== null) {
@@ -133343,16 +133355,104 @@ var init_hook_meeting_due = __esm({
   }
 });
 
+// plugins/teamrig/dist/tabs/ask-watch.js
+function proofOf3(watch2, need) {
+  const proof2 = watch2.proofs.get(need.session);
+  return proof2 !== void 0 && proof2.pid === need.pid && proof2.since === need.since ? proof2 : void 0;
+}
+async function provenAsks(asking, watch2, own, processes, now) {
+  const looked = await Promise.all(asking.map(async (need) => {
+    const { pid, since: since2 } = need;
+    if (pid === null) {
+      return { need };
+    }
+    if (need.session === own) {
+      return { need, proof: { pid, since: since2, provedAt: now } };
+    }
+    if (!processes.alive(pid)) {
+      return void 0;
+    }
+    const provedAt = proofOf3(watch2, need)?.provedAt ?? Date.parse(since2);
+    if (provedAt <= now && now - provedAt < ASK_PROOF_MS) {
+      return { need, proof: { pid, since: since2, provedAt } };
+    }
+    return await processes.runsSession(pid) ? { need, proof: { pid, since: since2, provedAt: now } } : void 0;
+  }));
+  const live = looked.flatMap((each) => each === void 0 ? [] : [each]);
+  return {
+    live: live.map(({ need }) => need),
+    proofs: new Map(live.flatMap(({ need, proof: proof2 }) => proof2 === void 0 ? [] : [[need.session, proof2]]))
+  };
+}
+function nextAskWatch(watch2, asking, proven, own, shows, now) {
+  const running = new Set(proven.live.map((need) => need.session));
+  const ended = asking.filter((need) => !running.has(need.session) && proofOf3(watch2, need) !== void 0).map((need) => need.session);
+  const held3 = watch2.holder !== null && watch2.holder !== own && now < watch2.until && watch2.until <= now + ASK_WATCH_LEASE_MS;
+  if (shows && !held3) {
+    return { write: { holder: own, until: now + ASK_WATCH_LEASE_MS, proofs: proven.proofs }, ended, recheckAt: now + ASKS_RECHECK_MS };
+  }
+  const recheckAt = shows ? watch2.until + ASKS_RECHECK_MS : null;
+  if (!held3 && watch2.holder !== null) {
+    return { write: { ...NO_WATCH, proofs: proven.proofs }, ended, recheckAt };
+  }
+  return { write: ended.length > 0 ? { ...watch2, proofs: proven.proofs } : void 0, ended, recheckAt };
+}
+function parseProof(value) {
+  if (!isRecord(value)) {
+    return void 0;
+  }
+  const pid = value["pid"];
+  const since2 = stringField(value, "since");
+  const provedAt = numberField(value, "provedAt");
+  return isNonNegativeInteger(pid) && since2 !== void 0 && provedAt !== void 0 ? { pid, since: since2, provedAt } : void 0;
+}
+var ASKS_RECHECK_MS, ASK_PROOF_MS, ASK_WATCH_LEASE_MS, NO_WATCH, AskWatchStore;
+var init_ask_watch = __esm({
+  "plugins/teamrig/dist/tabs/ask-watch.js"() {
+    "use strict";
+    init_guards();
+    init_jsonl();
+    ASKS_RECHECK_MS = 1e4;
+    ASK_PROOF_MS = 5 * 6e4;
+    ASK_WATCH_LEASE_MS = 6e4;
+    NO_WATCH = { holder: null, until: 0, proofs: /* @__PURE__ */ new Map() };
+    AskWatchStore = class {
+      files;
+      path;
+      constructor(files2, path) {
+        this.files = files2;
+        this.path = path;
+      }
+      /** The watch now; one nobody holds when the file is missing or damaged. */
+      async read() {
+        const record = parseObject(await this.files.read(this.path) ?? "");
+        const until = record === void 0 ? void 0 : numberField(record, "until");
+        if (record === void 0 || until === void 0) {
+          return NO_WATCH;
+        }
+        const proofs = Object.entries(recordField(record, "proofs") ?? {}).flatMap(([session, value]) => {
+          const proof2 = parseProof(value);
+          return proof2 === void 0 ? [] : [[session, proof2]];
+        });
+        return { holder: stringField(record, "holder") ?? null, until, proofs: new Map(proofs) };
+      }
+      async write(watch2) {
+        await this.files.write(this.path, `${JSON.stringify({ ...watch2, proofs: Object.fromEntries(watch2.proofs) })}
+`);
+      }
+    };
+  }
+});
+
 // plugins/teamrig/dist/cli/commands/hook-needs-you.js
 var hook_needs_you_exports = {};
 __export(hook_needs_you_exports, {
-  ASKS_RECHECK_MS: () => ASKS_RECHECK_MS,
   needsYou: () => needsYou,
   needsYouFocus: () => needsYouFocus
 });
 function watchOf(scope) {
   const { paths } = scope.kit;
-  return [paths.tabAsks, paths.config, paths.renames, paths.inboxMarks];
+  return [paths.tabAsks, paths.config, paths.renames, paths.inboxMarks, paths.meeting];
 }
 function answer6(runtime, value) {
   runtime.out.stdout(JSON.stringify(value));
@@ -133365,12 +133465,29 @@ async function scopeOf2(runtime, origin) {
   }
   return scope;
 }
-async function liveAsks(runtime, scope, own) {
-  const tabs = await new TabNeedStore(runtime.files, scope.kit.paths).readAll();
+async function asksNow(runtime, scope) {
+  const [tabs, watch2] = await Promise.all([new TabNeedStore(runtime.files, scope.kit.paths).readAll(), new AskWatchStore(runtime.files, scope.kit.paths.needsYouWatch).read()]);
   const members = new Set(scope.roster.ids);
-  const asks2 = asksFor(tabs, own, scope.config.needsYou.kinds).filter((need) => members.has(need.session));
-  const live = await Promise.all(asks2.map(async (need) => need.pid === null || await hostSessionRunOf(runtime, need.pid) !== "other"));
-  return asks2.filter((_, index) => live[index] === true);
+  const asking = asksFor(tabs, null, scope.config.needsYou.kinds).filter((need) => members.has(need.session));
+  const processes = {
+    alive: (pid) => runtime.sessionProcesses.alive(pid),
+    runsSession: async (pid) => await hostSessionRunOf(runtime, pid) !== "other"
+  };
+  return { asking, watch: watch2, proven: await provenAsks(asking, watch2, scope.id, processes, runtime.clock.now()) };
+}
+function othersOf(scope, now) {
+  return now.proven.live.filter((need) => need.session !== scope.id);
+}
+async function keepWatch(runtime, scope, now, shows) {
+  const step = nextAskWatch(now.watch, now.asking, now.proven, scope.id, shows, runtime.clock.now());
+  if (step.write !== void 0) {
+    await new AskWatchStore(runtime.files, scope.kit.paths.needsYouWatch).write(step.write);
+  }
+  const [ended] = step.ended;
+  if (ended !== void 0) {
+    await new TabNeedStore(runtime.files, scope.kit.paths).stampAsks(ended);
+  }
+  return step.recheckAt;
 }
 async function meetingOpen2(runtime, scope) {
   return phaseOf(await new MeetingStore(runtime.files, scope.kit.paths.meeting).read(), runtime.clock.now()).kind === "open";
@@ -133388,8 +133505,7 @@ async function focusGateOf(runtime, scope, asks2) {
 function tabOf(scope, session) {
   return sessionDisplay(scope.kit.paths.team, scope.roster.nameOf(session) ?? session);
 }
-async function notifyNew(runtime, scope) {
-  const all = await liveAsks(runtime, scope, null);
+async function notifyNew(runtime, scope, all) {
   const sent = new NeedsYouSent(runtime.files, scope.kit.paths.needsYouSent);
   let fresh;
   try {
@@ -133420,14 +133536,15 @@ async function needsYou(args, runtime) {
   if (!scope.config.needsYou.enabled) {
     return answer6(runtime, { kind: "off", why: "needsYou.enabled is false", watch: [scope.kit.paths.config], recheckAt: null });
   }
+  const now = await asksNow(runtime, scope);
   const chats = (await runtime.chats.ids(scope.config)).length > 0;
   if (scope.config.needsYou.osToast || chats) {
-    await notifyNew(runtime, scope);
+    await notifyNew(runtime, scope, now.proven.live);
   }
   if (chats) {
     await flushChatOutbox(runtime, { paths: scope.kit.paths, config: scope.config, roster: scope.roster });
   }
-  const asks2 = await liveAsks(runtime, scope, scope.id);
+  const asks2 = othersOf(scope, now);
   const focus = await focusGateOf(runtime, scope, asks2);
   const shown8 = asks2.map((need) => ({
     session: need.session,
@@ -133438,7 +133555,7 @@ async function needsYou(args, runtime) {
     since: need.since,
     focus: focus(need)
   }));
-  const recheckAt = shown8.length === 0 ? null : runtime.clock.now() + ASKS_RECHECK_MS;
+  const recheckAt = await keepWatch(runtime, scope, now, shown8.length > 0);
   return answer6(runtime, { kind: "asks", asks: shown8, watch: watchOf(scope), recheckAt });
 }
 function focusText(outcome2, title) {
@@ -133462,7 +133579,7 @@ async function needsYouFocus(args, runtime) {
   if (target === void 0) {
     return answer6(runtime, { kind: "refused", why: "stdin names no session" });
   }
-  const need = (await liveAsks(runtime, scope, scope.id)).find((each) => each.session === target);
+  const need = othersOf(scope, await asksNow(runtime, scope)).find((each) => each.session === target);
   if (need === void 0) {
     return answer6(runtime, { kind: "refused", why: `${target} asks nothing now` });
   }
@@ -133473,7 +133590,7 @@ async function needsYouFocus(args, runtime) {
   const outcome2 = await focusTab(runtime, terminalOf(scope.config, target), sessionTabTitles(scope.kit.paths.team, scope.roster.nameOf(target) ?? target));
   return answer6(runtime, { kind: outcome2.kind, text: focusText(outcome2, title) });
 }
-var ASKS_RECHECK_MS, OWN_TASK;
+var OWN_TASK;
 var init_hook_needs_you = __esm({
   "plugins/teamrig/dist/cli/commands/hook-needs-you.js"() {
     "use strict";
@@ -133484,6 +133601,7 @@ var init_hook_needs_you = __esm({
     init_notify();
     init_state();
     init_focus2();
+    init_ask_watch();
     init_need();
     init_needs_you();
     init_args();
@@ -133494,7 +133612,6 @@ var init_hook_needs_you = __esm({
     init_team_register();
     init_hook_input2();
     init_hook_wake_scope();
-    ASKS_RECHECK_MS = 1e4;
     OWN_TASK = /^T\d{1,9}$/;
   }
 });
@@ -139180,6 +139297,7 @@ var init_inventory = __esm({
       tabAsks: machine(),
       needsYouSent: machine(),
       needsYouLock: machine(),
+      needsYouWatch: machine(),
       promptHoldsPaged: machine(),
       sessionLog: machine(),
       closing: machine(true),
@@ -148292,7 +148410,11 @@ function ciRepeatIn(repeats, kind, words) {
     return void 0;
   }
   const commands = commandsOf2(words);
-  const repeated = [kind, ...commands.map(kindOfCommand)].find((found2) => isCiRepeatKind(found2) && repeats.kinds.includes(found2));
+  const shown8 = commands.map(kindOfCommand);
+  if (shown8.includes("push")) {
+    return void 0;
+  }
+  const repeated = [kind, ...shown8].find((found2) => isCiRepeatKind(found2) && repeats.kinds.includes(found2));
   if (repeated !== void 0) {
     return { by: "kind", name: repeated };
   }

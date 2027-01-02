@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { FOCUS_EXIT, FOCUS_TITLE_VAR } from '../adapters/terminals/windows-terminal/scripts.ts';
+import { ASK_PROOF_MS, ASK_WATCH_LEASE_MS, ASKS_RECHECK_MS } from '../tabs/ask-watch.ts';
 import { TabNeedStore, type TabNeed } from '../tabs/need.ts';
 import { APP, CliHarness, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
@@ -10,6 +11,7 @@ import { holdFileLock } from '../testing/held-file-lock.ts';
 import { EXIT } from './runtime.ts';
 
 const ALPHA_TAB = '0123abcd-0000-4000-8000-0000000000a1';
+const LEAD_TAB = '0123abcd-0000-4000-8000-0000000000a2';
 const TABS = join(TEAM_HOME, 'state', 'tabs');
 const TAB_ASKS = join(TEAM_HOME, 'state', 'tab-asks.stamp');
 const LOCK = join(TEAM_HOME, 'state', 'needs-you.lock');
@@ -34,8 +36,26 @@ async function tabs(kit: CliHarness, ...needs: readonly TabNeed[]): Promise<void
   }
 }
 
-function look(kit: CliHarness, processes = new FakeProcesses()): Promise<CliResult> {
-  return kit.run(['hook', 'needs-you'], { stdin: JSON.stringify({ session_id: ALPHA_TAB, cwd: APP }), processes, platform: 'win32' });
+function look(kit: CliHarness, processes = new FakeProcesses(), tab = ALPHA_TAB): Promise<CliResult> {
+  return kit.run(['hook', 'needs-you'], { stdin: JSON.stringify({ session_id: tab, cwd: APP }), processes, platform: 'win32' });
+}
+
+/** A look from lead's tab, which `besideLead` opened. */
+function leadLook(kit: CliHarness): Promise<CliResult> {
+  return look(kit, new FakeProcesses(), LEAD_TAB);
+}
+
+/** The team with lead's tab open too, so two tabs show bravo's ask. */
+async function besideLead(): Promise<CliHarness> {
+  const kit = await team();
+  await kit.run(['inbox', 'read', '--session', 'lead'], { env: { CLAUDE_CODE_SESSION_ID: LEAD_TAB } });
+  await tabs(kit, ASKING);
+  return kit;
+}
+
+/** How often bravo's process was looked at, each look a program started on a real machine. */
+function bravoLooks(kit: CliHarness): number {
+  return kit.sessionProcesses.described.filter((pid) => pid === BRAVO_PID).length;
 }
 
 function focus(kit: CliHarness, session: string, processes: FakeProcesses): Promise<CliResult> {
@@ -85,16 +105,16 @@ describe('runCli: hook needs-you', () => {
 
   it('names the files its answer read, and has the mod ask again soon only while asks are shown (#2305)', async () => {
     const kit = await team();
-    const read = [TAB_ASKS, join(TEAM_HOME, 'state', 'renames.jsonl'), join(TEAM_HOME, 'state', 'inbox-marks.jsonl')];
+    const read = [TAB_ASKS, join(TEAM_HOME, 'state', 'renames.jsonl'), join(TEAM_HOME, 'state', 'inbox-marks.jsonl'), join(TEAM_HOME, 'state', 'meeting.json')];
     const quiet = lookOf(await look(kit));
     assert.ok(isWatch(quiet), JSON.stringify(quiet));
     assert.equal(quiet.recheckAt, null);
-    assert.equal(quiet.watch.length, 4);
+    assert.equal(quiet.watch.length, 5);
     assert.deepEqual(quiet.watch.filter((path) => read.includes(path)), read, 'the asks stamp, never the tabs folder, which every turn changes (#4017)');
     const config = quiet.watch.find((path) => !read.includes(path)) ?? '';
     assert.notEqual(await kit.files.read(config), undefined, `${config} is the team config`);
     await tabs(kit, ASKING);
-    assert.deepEqual(lookOf(await look(kit)), { watch: quiet.watch, recheckAt: kit.clock.now() + 10_000 });
+    assert.deepEqual(lookOf(await look(kit)), { watch: quiet.watch, recheckAt: kit.clock.now() + ASKS_RECHECK_MS });
     const off = await team({ enabled: false });
     assert.deepEqual(lookOf(await look(off)), { watch: [config], recheckAt: null }, 'only a config change can turn it on');
     assert.deepEqual(lookOf(await look(new CliHarness(TEAM))), { watch: [], recheckAt: null }, 'no session: the hand waits for its recheck');
@@ -116,6 +136,46 @@ describe('runCli: hook needs-you', () => {
       assert.notDeepEqual(now, last, need.text ?? 'the ask ended');
       last = now;
     }
+  });
+
+  it('looks at no process while a young ask stands, and at an old one once for every tab of the team (T8455)', async () => {
+    const kit = await besideLead();
+    for (let round = 0; round < 3; round += 1) {
+      assert.deepEqual(answerOf(await look(kit)), { kind: 'asks', asks: [shown(ASKING)] });
+      assert.deepEqual(answerOf(await leadLook(kit)), { kind: 'asks', asks: [shown(ASKING)] });
+      kit.clock.advance(ASKS_RECHECK_MS);
+    }
+    assert.equal(bravoLooks(kit), 0);
+    kit.clock.advance(ASK_PROOF_MS);
+    for (let round = 0; round < 3; round += 1) {
+      assert.deepEqual(answerOf(await look(kit)), { kind: 'asks', asks: [shown(ASKING)] });
+      assert.deepEqual(answerOf(await leadLook(kit)), { kind: 'asks', asks: [shown(ASKING)] });
+      kit.clock.advance(ASKS_RECHECK_MS);
+    }
+    assert.equal(bravoLooks(kit), 1);
+  });
+
+  it('has one tab look again soon while an ask shows, and the others once its watch would have run out (T8455)', async () => {
+    const kit = await besideLead();
+    const start = kit.clock.now();
+    assert.equal(parsedOf(await look(kit))['recheckAt'], start + ASKS_RECHECK_MS);
+    assert.equal(parsedOf(await leadLook(kit))['recheckAt'], start + ASK_WATCH_LEASE_MS + ASKS_RECHECK_MS);
+    kit.clock.advance(ASK_WATCH_LEASE_MS);
+    assert.equal(parsedOf(await leadLook(kit))['recheckAt'], kit.clock.now() + ASKS_RECHECK_MS, "alpha's tab looked no more, so lead's takes the watch");
+  });
+
+  it('tells the other tabs once that an asking tab ended without a word (T8455)', async () => {
+    const kit = await besideLead();
+    await look(kit);
+    await leadLook(kit);
+    const before = await kit.files.stamp(TAB_ASKS);
+    kit.sessionProcesses.exit(BRAVO_PID);
+    assert.deepEqual(answerOf(await look(kit)), { kind: 'asks', asks: [] });
+    const told = await kit.files.stamp(TAB_ASKS);
+    assert.notEqual(told, before, "the file lead's tab watches changed");
+    assert.deepEqual(answerOf(await leadLook(kit)), { kind: 'asks', asks: [] });
+    await look(kit);
+    assert.equal(await kit.files.stamp(TAB_ASKS), told);
   });
 
   it('is off with needsYou.enabled false, and for a tab that is no team session', async () => {

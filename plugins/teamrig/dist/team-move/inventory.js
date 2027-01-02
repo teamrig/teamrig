@@ -116,6 +116,7 @@ export const TEAM_FILES = {
     tabAsks: machine(),
     needsYouSent: machine(),
     needsYouLock: machine(),
+    needsYouWatch: machine(),
     promptHoldsPaged: machine(),
     sessionLog: machine(),
     closing: machine(true),

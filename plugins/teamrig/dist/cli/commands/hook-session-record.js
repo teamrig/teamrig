@@ -66,6 +66,19 @@ export async function recordSessionStart(runtime, kit, ids, id, hostSession, tra
         return { failure: `${KIT_NAME} could not record the ${hostNameOf(runtime)} process of session ${id} (${errorMessage(error)}).`, duplicate: undefined };
     }
 }
+/**
+ * Records session `id`'s conversation at a prompt when its record names another one or is missing (T8030): under load
+ * the start hook of a /clear can be cut, which left the record on the conversation before it, so the idle pass measured
+ * and reopened that old one. A record already on this conversation costs the prompt one read. The rest is
+ * `recordSessionStart`'s: a headless run, a fork and a second tab leave the live tab's record alone. Silent, as its notes
+ * would come with every prompt; the next prompt tries again. The start's kind is unknown here, so it reads as an own start.
+ */
+export async function recordPromptSession(runtime, kit, ids, id, hostSession, transcript) {
+    const recorded = await new SessionRecordStore(runtime.files, kit.paths).read(id).catch(() => undefined);
+    if (recorded?.hostSession !== hostSession) {
+        await recordSessionStart(runtime, kit, ids, id, hostSession, transcript, undefined);
+    }
+}
 /** The line that stops process `sessionPid` of the `hosts.own` host, a second one of session `id`, which runs in `live`, a process of `hosts.live`. */
 function duplicateText(id, sessionPid, live, hosts) {
     return (`STOP: session ${id} already runs in ${hosts.live} process ${live.pid}, so this ${hosts.own} (process ${sessionPid}) is a second one, ` +

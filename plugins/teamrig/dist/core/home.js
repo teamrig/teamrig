@@ -229,6 +229,7 @@ export function teamPaths(kitHome, team, hostSkills, overrides = {}) {
         tabAsks: join(state, 'tab-asks.stamp'),
         needsYouSent: join(state, 'needs-you-sent.json'),
         needsYouLock: join(state, 'needs-you.lock'),
+        needsYouWatch: join(state, 'needs-you-watch.json'),
         promptHoldsPaged: join(state, 'prompt-holds-paged.json'),
         sessionLog: join(state, 'session-log.jsonl'),
         closing: join(state, 'closing'),
