@@ -48,10 +48,10 @@ describe('route allow', () => {
   it('logs the route, the sessions and the time, never the command', () => {
     const at = new Date('2030-01-08T10:00:00.000Z');
     assert.deepEqual(routeAllowRecord({ at, session: 'alpha', hostSession: 'c1', route: 'git-commit' }), {
-      v: 1,
+      v: 2,
       at: '2030-01-08T10:00:00.000Z',
       session: 'alpha',
-      claudeSession: 'c1',
+      hostSession: 'c1',
       tool: 'Bash',
       event: 'PreToolUse',
       answer: 'route',
@@ -61,11 +61,11 @@ describe('route allow', () => {
     assert.equal(routeAllowRecord({ at, session: undefined, hostSession: null, route: 'merge' })['session'], null);
   });
 
-  it('writes the line as it does today, naming the tab claudeSession: no code reads the id back, so the rename moves it in one release (T4762)', () => {
+  it('writes the line as version 2, naming the tab hostSession: no code reads the id back (T6416)', () => {
     const at = new Date('2030-01-08T10:00:00.000Z');
     assert.equal(
       toJsonlLine(routeAllowRecord({ at, session: 'alpha', hostSession: 'c1', route: 'git-commit' })),
-      '{"v":1,"at":"2030-01-08T10:00:00.000Z","session":"alpha","claudeSession":"c1","tool":"Bash","event":"PreToolUse","answer":"route","route":"git-commit","command":null}\n',
+      '{"v":2,"at":"2030-01-08T10:00:00.000Z","session":"alpha","hostSession":"c1","tool":"Bash","event":"PreToolUse","answer":"route","route":"git-commit","command":null}\n',
     );
   });
 });

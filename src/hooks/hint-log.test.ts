@@ -18,16 +18,16 @@ describe('firstHint', () => {
     assert.equal(await firstHint(log, TAB, 'untitled', NOW), false);
     assert.equal(await firstHint(log, TAB, 'unmatched:Fix it', NOW), true);
     assert.equal(await firstHint(log, OTHER_TAB, 'untitled', NOW), true);
-    assert.equal(files.get(LOG)?.split('\n')[0], `{"v":1,"claudeSession":"${TAB}","reason":"untitled","at":"${NOW.toISOString()}"}`);
+    assert.equal(files.get(LOG)?.split('\n')[0], `{"v":2,"hostSession":"${TAB}","reason":"untitled","at":"${NOW.toISOString()}"}`);
   });
 
   it('counts a line from a newer teamrig, and skips damaged lines', async () => {
-    const files = new MemoryFiles({ [LOG]: `not json\n{"v":2,"claudeSession":"${TAB}","reason":"untitled"}\n` });
+    const files = new MemoryFiles({ [LOG]: `not json\n{"v":3,"hostSession":"${TAB}","reason":"untitled"}\n` });
     assert.equal(await firstHint(new JsonlHintLog(new PlainLogFile(files, LOG)), TAB, 'untitled', NOW), false);
   });
 
-  it('counts a hint a later teamrig recorded, naming the tab hostSession (T4762)', async () => {
-    const files = new MemoryFiles({ [LOG]: `{"v":2,"hostSession":"${TAB}","reason":"untitled","at":"${NOW.toISOString()}"}\n` });
+  it('counts a hint an older teamrig recorded, naming the tab claudeSession (T6416)', async () => {
+    const files = new MemoryFiles({ [LOG]: `{"v":1,"claudeSession":"${TAB}","reason":"untitled","at":"${NOW.toISOString()}"}\n` });
     const log = new JsonlHintLog(new PlainLogFile(files, LOG));
     assert.equal(await firstHint(log, TAB, 'untitled', NOW), false);
     assert.equal(await firstHint(log, OTHER_TAB, 'untitled', NOW), true);

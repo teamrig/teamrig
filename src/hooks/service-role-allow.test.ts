@@ -48,10 +48,10 @@ describe('service-role allow: the daily cap and the log', () => {
   it('logs the role, command and issue, never the text', () => {
     const record = roleAllowRecord({ at: new Date(now), session: 'alpha', hostSession: 'c', role: 'github', call });
     assert.deepEqual(record, {
-      v: 1,
+      v: 2,
       at: '2030-01-07T12:00:00.000Z',
       session: 'alpha',
-      claudeSession: 'c',
+      hostSession: 'c',
       tool: 'Bash',
       event: 'PreToolUse',
       answer: 'role',
@@ -61,10 +61,10 @@ describe('service-role allow: the daily cap and the log', () => {
     });
   });
 
-  it('writes the line as it does today, naming the tab claudeSession: the cap reads the role and the time, never the id (T4762)', () => {
+  it('writes the line as version 2, naming the tab hostSession: the cap reads the role and the time, never the id (T6416)', () => {
     assert.equal(
       line('2030-01-07T12:00:00.000Z', 'github'),
-      '{"v":1,"at":"2030-01-07T12:00:00.000Z","session":"alpha","claudeSession":"c","tool":"Bash","event":"PreToolUse","answer":"role","role":"github","command":"issue close","target":"acme/web#7"}\n',
+      '{"v":2,"at":"2030-01-07T12:00:00.000Z","session":"alpha","hostSession":"c","tool":"Bash","event":"PreToolUse","answer":"role","role":"github","command":"issue close","target":"acme/web#7"}\n',
     );
   });
 

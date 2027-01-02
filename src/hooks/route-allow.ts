@@ -2,6 +2,7 @@ import type { PromptsConfig } from '../config/types.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import type { RouteId, SanctionedRoute } from '../permissions/sanctioned.ts';
 import type { HookReply } from '../ports/host/index.ts';
+import { PROMPT_ANSWER_VERSION } from './prompt-refuse.ts';
 
 /**
  * The PreToolUse route allow (T679, design M1, security rulings Q7.1-Q7.5): a Bash line that runs a sanctioned route
@@ -34,7 +35,7 @@ export function routeAllowReply(route: SanctionedRoute): HookReply {
   return { verdict: { kind: 'allow', reason: `teamrig: the sanctioned route ${route.id}, to ${route.purpose}` } };
 }
 
-/** Who ran the allowed route, and when: the team session and the Claude Code session, when known. */
+/** Who ran the allowed route, and when: the team session and the host session, when known. */
 export interface RouteAllowFacts {
   readonly at: Date;
   readonly session: string | undefined;
@@ -48,10 +49,10 @@ export interface RouteAllowFacts {
  */
 export function routeAllowRecord(facts: RouteAllowFacts): JsonRecord {
   return {
-    v: 1,
+    v: PROMPT_ANSWER_VERSION,
     at: facts.at.toISOString(),
     session: facts.session ?? null,
-    claudeSession: facts.hostSession,
+    hostSession: facts.hostSession,
     tool: 'Bash',
     event: 'PreToolUse',
     answer: 'route',

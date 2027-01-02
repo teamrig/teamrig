@@ -1,10 +1,10 @@
 import type { JsonRecord } from './guards.ts';
 
 /**
- * The field a stored record names its host session by: the session of the host a team session's tab runs in, a
- * Claude Code session id today. Records written before the rename name it `claudeSession`, and three stores `claude`.
- * Every reader takes both names, so a store's writer moves to this one only a release after its readers did: a tab
- * keeps the teamrig it loaded until it reloads, and old and new code share the stores meanwhile.
+ * The field a stored record names its host session by: the session of the host a team session's tab runs in. Every
+ * store writes it since T6416, each in a format raised for it; records an older teamrig wrote name it `claudeSession`,
+ * and in three stores `claude`. Every reader takes both names: a tab keeps the teamrig it loaded until it reloads, and
+ * old and new code share the stores meanwhile.
  */
 export const HOST_SESSION_FIELD = 'hostSession';
 
@@ -33,15 +33,6 @@ export type LegacyHostSessionField = 'claudeSession' | 'claude';
  */
 export function hostSessionValue(record: JsonRecord, legacy: LegacyHostSessionField): unknown {
   return Object.hasOwn(record, HOST_SESSION_FIELD) ? record[HOST_SESSION_FIELD] : record[legacy];
-}
-
-/**
- * The record as its store writes it today: a `HOST_SESSION_FIELD` key renamed to the store's old field in the same
- * place, so the code's name moves no stored byte and an older tab still reads the line. A store's next format drops
- * this call.
- */
-export function legacyHostSessionRecord(record: JsonRecord, legacy: LegacyHostSessionField): JsonRecord {
-  return Object.fromEntries(Object.entries(record).map(([key, value]) => [key === HOST_SESSION_FIELD ? legacy : key, value]));
 }
 
 /** The record's host session; undefined when it names none, or names it by anything but text. */

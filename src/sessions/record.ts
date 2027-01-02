@@ -2,17 +2,17 @@ import { join } from 'node:path';
 import type { Files } from '../core/files.ts';
 import { isNonNegativeInteger, stringField, type JsonRecord } from '../core/guards.ts';
 import type { TeamPaths } from '../core/home.ts';
-import { hostSessionOf, legacyHostSessionRecord } from '../core/host-session.ts';
+import { hostSessionOf } from '../core/host-session.ts';
 import { parseObject, toJsonlLine, VERSION_FIELD } from '../core/jsonl.ts';
 import { hostModesField, type HostModes } from '../open/host-modes.ts';
 
-/** The format of the session record files this code writes; a file in a format it does not read reads as absent. */
-export const SESSION_RECORD_FORMAT = 1;
 /**
- * The format a later teamrig writes, naming the tab `hostSession` (T4762, src/core/host-session.ts): read from now
- * on and written by none yet, so every tab reads it before the first one writes it.
+ * The format of the session record files this code writes: 2 names the tab `hostSession` (T6416,
+ * src/core/host-session.ts), read by every teamrig since T4762. A file in a format it does not read reads as absent.
  */
-export const SESSION_RECORD_NEXT_FORMAT = 2;
+export const SESSION_RECORD_FORMAT = 2;
+/** The format before, naming the tab `claudeSession`: still read. */
+const SESSION_RECORD_PRIOR_FORMAT = 1;
 
 /**
  * Where a session last started, `<id>.json` each: its SessionStart hook records the Claude Code process its tab
@@ -52,7 +52,7 @@ export function parseSessionRecord(text: string): SessionRecord | undefined {
     return undefined;
   }
   const format = record[VERSION_FIELD];
-  if (format !== SESSION_RECORD_FORMAT && format !== SESSION_RECORD_NEXT_FORMAT) {
+  if (format !== SESSION_RECORD_FORMAT && format !== SESSION_RECORD_PRIOR_FORMAT) {
     return undefined;
   }
   const claudePid = record['claudePid'];
@@ -87,7 +87,7 @@ function optionalText(record: JsonRecord, key: string): string | undefined | nul
 }
 
 export function formatSessionRecord(record: SessionRecord): string {
-  return toJsonlLine(legacyHostSessionRecord({ [VERSION_FIELD]: SESSION_RECORD_FORMAT, ...record }, 'claudeSession'));
+  return toJsonlLine({ [VERSION_FIELD]: SESSION_RECORD_FORMAT, ...record });
 }
 
 /** Each session's record. Ids are session ids, checked by the roster, so they are safe in a path. */

@@ -14,7 +14,8 @@ import type { HookEvent } from '../ports/host/index.ts';
  * for a live back-and-forth; with them off it carries every ask for that session.
  */
 
-export const COLD_SEND_VERSION = 1;
+/** The version written: 2 names the tab `hostSession` (T6416); 1 named it `claudeSession`. Every version is read. */
+export const COLD_SEND_VERSION = 2;
 /** How long after a hold the same tab's send to the same session goes through. */
 export const RESEND_WINDOW_MS = 15 * 60 * 1000;
 /** How much of the hold log is read: far more than one resend window's holds, never the whole log. */
@@ -45,8 +46,8 @@ export interface ColdSendLog {
 }
 
 /**
- * `cold-sends.jsonl`: one `{"v":1,"claudeSession":"…","to":"…","at":"…"}` line per hold. A later teamrig's line
- * names the tab `hostSession`, and its hold counts here too: both share the log until every tab has reloaded.
+ * `cold-sends.jsonl`: one `{"v":2,"hostSession":"…","to":"…","at":"…"}` line per hold. An older teamrig's line
+ * names the tab `claudeSession`, and its hold counts here too: both share the log until every tab has reloaded.
  */
 export class JsonlColdSendLog implements ColdSendLog {
   private readonly files: Files;
@@ -67,7 +68,7 @@ export class JsonlColdSendLog implements ColdSendLog {
   }
 
   async record(hostSession: string, to: string, at: Date): Promise<void> {
-    await this.files.append(this.path, toJsonlLine({ v: COLD_SEND_VERSION, claudeSession: hostSession, to, at: at.toISOString() }));
+    await this.files.append(this.path, toJsonlLine({ v: COLD_SEND_VERSION, hostSession, to, at: at.toISOString() }));
   }
 }
 

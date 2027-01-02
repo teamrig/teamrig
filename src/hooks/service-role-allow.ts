@@ -5,6 +5,7 @@ import { isCappedCommand } from '../permissions/service-commands.ts';
 import type { RoleCall } from '../permissions/service-role-call.ts';
 import type { HookReply } from '../ports/host/index.ts';
 import { heldBack } from './permission.ts';
+import { PROMPT_ANSWER_VERSION } from './prompt-refuse.ts';
 
 /**
  * The service-role allow (T2984, the owner's option A): a session holding a role runs the role's teamrig commands with no
@@ -57,10 +58,10 @@ export interface RoleAllowFacts {
  */
 export function roleAllowRecord(facts: RoleAllowFacts): JsonRecord {
   return {
-    v: 1,
+    v: PROMPT_ANSWER_VERSION,
     at: facts.at.toISOString(),
     session: facts.session,
-    claudeSession: facts.hostSession,
+    hostSession: facts.hostSession,
     tool: 'Bash',
     event: 'PreToolUse',
     answer: 'role',
