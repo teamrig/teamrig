@@ -230,6 +230,35 @@ describe('teamrig owner decide --read (#1517)', () => {
   });
 });
 
+/** T3 of `cards()` asked again as an approval of commit `sha`, its question, options and recommendation unchanged. */
+async function askApprovalOf(kit: CliHarness, sha: string): Promise<void> {
+  ok(await kit.run(['set', 'T3', '--status', 'waiting', '--waits', 'approval:owner', '--note', 'the commit', ...TEST_CARD_FLAGS, '--commit', sha, '--session', 'lead']));
+}
+
+describe('teamrig owner decide --commit (T7742)', () => {
+  const seen = 'a'.repeat(40);
+  const later = 'b'.repeat(40);
+
+  it('refuses an approve sent for a commit once the card was asked again for another, and takes the one it names', async () => {
+    const kit = await cards();
+    await askApprovalOf(kit, seen);
+    await askApprovalOf(kit, later);
+    const before = kit.files.get(EVENTS_PATH);
+    assertRefused(
+      await kit.run(['owner', 'decide', 'T3', '--approve', '--read', cardDigest(TEST_CARD), '--commit', seen]),
+      new RegExp(`^REFUSED --commit ${seen} is not the commit T3's card asks to approve \\(now ${later}\\)`),
+    );
+    assert.equal(kit.files.get(EVENTS_PATH), before);
+    ok(await kit.run(['owner', 'decide', 'T3', '--approve', '--commit', later.toUpperCase()]));
+    assert.deepEqual(lastEventOf(kit), ['owner', 'update', 'approved']);
+  });
+
+  it('takes only a full sha', async () => {
+    const kit = await cards();
+    assert.equal((await kit.run(['owner', 'decide', 'T3', '--approve', '--commit', seen.slice(0, 12)])).code, EXIT.usage);
+  });
+});
+
 describe('teamrig owner decide: a security card needs its current verdict (#1517)', () => {
   it('refuses a card whose gate became a security gate while it sat on the owner, writing nothing', async () => {
     const kit = await cards();
@@ -283,6 +312,22 @@ describe('teamrig owner decide with the owner proof (T4758)', () => {
     ok(await kit.run(['owner', 'decide', 'T1', '--option', '2', '--read', read], options));
     const decided = readEvents(kit.files.get(EVENTS_PATH) ?? '').events.at(-1);
     assert.equal(decided?.type === 'update' ? decided.ownerProof?.challenge.commit : 'not an update', null);
+  });
+
+  it('refuses a --commit the card does not name before any gesture is asked, and signs the one it names (T7742)', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedCards(world);
+    const sha = 'b'.repeat(40);
+    await askApprovalOf(kit, sha);
+    const before = kit.files.get(EVENTS_PATH);
+    const approve = ['owner', 'decide', 'T3', '--approve', '--read', cardDigest(TEST_CARD), '--commit'];
+    assertRefused(await kit.run([...approve, 'a'.repeat(40)], options), /^REFUSED --commit a{40} is not the commit T3's card asks to approve/);
+    assert.deepEqual(world.prompts, []);
+    assert.equal(kit.files.get(EVENTS_PATH), before);
+    ok(await kit.run([...approve, sha], options));
+    assert.equal(world.prompts.length, 1);
+    const event = readEvents(kit.files.get(EVENTS_PATH) ?? '').events.at(-1);
+    assert.equal(event?.type === 'update' ? event.ownerProof?.challenge.commit : 'not an update', sha);
   });
 
   it('takes an upper-case --read as the same digest, signing it in lower case with one gesture (T5911)', async () => {

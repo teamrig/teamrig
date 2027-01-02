@@ -572,14 +572,20 @@ function cardInputOf(flags: Flags): Partial<DecisionCard> | undefined {
   if (affects !== undefined) {
     card.affects = affects;
   }
-  const commit = flagText(flags, 'commit');
+  const commit = approvalCommitOf(flags);
   if (commit !== undefined) {
-    if (!isFullCommitSha(commit.toLowerCase())) {
-      throw new UsageError(`${COMMIT_USAGE}, not "${commit}": a short sha could name another commit`);
-    }
-    card.commit = commit.toLowerCase();
+    card.commit = commit;
   }
   return Object.keys(card).length === 0 ? undefined : card;
+}
+
+/** `--commit <sha>`: the full sha an owner's approval covers, in lower case; a short one is a usage error. */
+export function approvalCommitOf(flags: Flags): string | undefined {
+  const commit = flagText(flags, 'commit');
+  if (commit !== undefined && !isFullCommitSha(commit.toLowerCase())) {
+    throw new UsageError(`${COMMIT_USAGE}, not "${commit}": a short sha could name another commit`);
+  }
+  return commit?.toLowerCase();
 }
 
 /** A text flag as typed, trimmed, such as a card or review part; a blank one is a usage error. */

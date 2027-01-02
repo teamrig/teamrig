@@ -5,12 +5,12 @@ import { storedDeadline, storedText, typedTimeHint } from '../../core/time.ts';
 import { isCardDigest } from '../../register/card-digest.ts';
 import type { Task } from '../../register/fold.ts';
 import type { OwnerProofRecord } from '../../owner-proof/record.ts';
-import { ownerDecideAct } from '../../register/policy.ts';
+import { commitHeld, ownerDecideAct } from '../../register/policy.ts';
 import type { OwnerAnswer } from '../../register/owner-answer.ts';
 import type { OwnerNextPreview } from '../../register/register.ts';
 import { refuseUnlessPerson } from '../agent-run.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
-import { taskRefOf, type TypedTimes } from '../inputs.ts';
+import { approvalCommitOf, taskRefOf, type TypedTimes } from '../inputs.ts';
 import { findTeam, openKit, type Access, type Kit } from '../kit.ts';
 import { proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -226,9 +226,10 @@ function untilOf(text: string, times: TypedTimes): string {
 /**
  * The owner's proof of this answer (T4758 C1 design pick 2), or undefined while no key was ever enrolled. The act is
  * `owner decide <team>/T<id> <answer>` bound to the card read (`--read`, required while the proof is on) and to the
- * commit the card asks the owner to approve, if any; a proof not made throws, so nothing is written.
+ * commit the card asks the owner to approve, if any; a proof not made throws, so nothing is written. A `seen` commit
+ * (`--commit`) the card does not name is refused before the owner is asked for a gesture (T7742).
  */
-async function decideProof(runtime: CliRuntime, target: OwnerTarget, answer: OwnerAnswer, read: string | undefined): Promise<OwnerProofRecord | undefined> {
+async function decideProof(runtime: CliRuntime, target: OwnerTarget, answer: OwnerAnswer, read: string | undefined, seen: string | undefined): Promise<OwnerProofRecord | undefined> {
   const { paths } = target.kit;
   const { config } = target.team;
   const state = await teamProofState(runtime, paths, config);
@@ -236,8 +237,13 @@ async function decideProof(runtime: CliRuntime, target: OwnerTarget, answer: Own
     throw new RefusedError(`${KIT_NAME} owner decide needs --read <cardDigest> while the owner proof is on: the proof signs the card that was read`);
   }
   const act = ownerDecideAct(paths.team, target.id, answer);
+  const task = state.kind === 'off' ? undefined : (await target.team.register.snapshot()).state.tasks.get(target.id);
+  const held = task === undefined ? undefined : commitHeld(task, seen);
+  if (held !== undefined) {
+    throw new RefusedError(held);
+  }
   // The commit an approval card names is signed with the answer (T5900): cardDigest leaves it out.
-  const commit = state.kind === 'off' ? null : ((await target.team.register.snapshot()).state.tasks.get(target.id)?.card?.commit ?? null);
+  const commit = task?.card?.commit ?? null;
   const outcome = await proveOwnerAct(runtime, paths, config, state, { team: paths.team, act, commit, cardDigest: read ?? null });
   if (outcome.kind === 'off') return undefined;
   if (outcome.kind === 'refused') {
@@ -247,11 +253,11 @@ async function decideProof(runtime: CliRuntime, target: OwnerTarget, answer: Own
 }
 
 /**
- * `owner decide <[team/]T<id>> --option <n>|--approve|--decline [--read <digest>]`: the owner answers a card from the
+ * `owner decide <[team/]T<id>> --option <n>|--approve|--decline [--read <digest>] [--commit <sha>]`: the owner answers a card from the
  * pane's Decisions tab (T4078). It is kept in the task's history as the owner's Decided, naming the option chosen or yes or no, which drops
  * the task's waits on the owner, and wakes the task's session to go on from it. Refused on a task that waits on no
  * decision or approval of the owner, on an option the card lacks, on yes or no to a decision or an option to an
- * approval, on a `--read` digest the card no longer has, on a security-related card without its current verdict, and
+ * approval, on a `--read` digest the card no longer has, on a `--commit` the card does not name, on a security-related card without its current verdict, and
  * under CLAUDECODE. Once the owner enrolled a key (`owner.proof`), the answer is signed by it after the owner's
  * gesture and kept on the Decided (T4758 C1); it then needs `--read`, and a proof not made, declined or not verified
  * refuses it, the card staying in the decision queue.
@@ -260,10 +266,11 @@ export async function ownerDecide(args: ParsedArgs, runtime: CliRuntime): Promis
   refuseUnlessOwner(runtime, 'decide');
   const answer = answerOf(args);
   const read = readDigestOf(args);
+  const commit = approvalCommitOf(args.flags);
   const target = await targetOf(runtime, onePositional(args, '[team/]T<id>'), 'write');
   const { team, names } = target;
-  const proof = await decideProof(runtime, target, answer, read);
-  const written = await team.register.ownerDecide(target.id, answer, read, proof);
+  const proof = await decideProof(runtime, target, answer, read, commit);
+  const written = await team.register.ownerDecide(target.id, answer, read, proof, commit);
   const code = report(runtime, written, 'DECIDED', team, target.label);
   if (written.ok) {
     const { task } = written.value;

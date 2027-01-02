@@ -6383,7 +6383,7 @@ NEXT T14 open, p2, pinned, owner web, from lead | Saved carts survive a logout
 ### teamrig owner decide
 
 The owner answers a card from the pane's Decisions tab (`teamrig owner decide <[team/]T<id>> --option <n>`, or
-`--approve` or `--decline`, and optionally `--read <digest>`): a task waiting on the owner's decision takes one of
+`--approve` or `--decline`, and optionally `--read <digest>` and `--commit <sha>`): a task waiting on the owner's decision takes one of
 its card's options by number, a task waiting on the owner's approval takes yes or no. The answer is kept in the
 task's history as the owner's decision, naming the option chosen in full, so the meeting asks it no more; the task's
 waits on the owner end, and its session is woken to go on from the answer. It refuses a task that waits on no
@@ -6402,6 +6402,9 @@ Flags:
 - `--read <digest>`: the digest of the card the owner read, so the answer lands only on that card: SHA-256, in hex,
   over `JSON.stringify([question, options, recommend])`; the pane computes it with `cardDigest` from teamrig's read
   entry. An edit to the question, an option or the recommendation since the read is refused.
+- `--commit <sha>`: the full commit the owner saw on an approval card, so a yes for one head never lands on the same
+  card asked again for a later one, which `--read` cannot tell apart. Refused when the card names another commit or
+  none, before any gesture of the owner's key is asked.
 
 Example:
 
