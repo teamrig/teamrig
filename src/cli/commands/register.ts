@@ -803,7 +803,7 @@ async function startGatesOf(register: Register, goalRecords: Pick<GoalTagsReader
     return OPEN_START;
   }
   const holds = startHolds(task, input.status, tasks);
-  const due = dueStartHolds(task, input.status, tasks, now, zone, config.register.maxVerifying);
+  const due = dueStartHolds(task, input.status, tasks, now, zone, config.register.maxVerifying, elsewhere);
   // The goal records count only for a task with a prep marker, so no other start reads them.
   const goals = task.prepares === null ? undefined : await goalRecords.sliced();
   const budgetExempt = budgetExemptTasks(tasks, elsewhere);
@@ -1095,7 +1095,7 @@ function treeFilterOf(roster: Roster, filter: ListFilter): ListFilter {
 /** The caller's own register, as a roll-up of one team. */
 export async function ownRegister(runtime: CliRuntime): Promise<RollUp> {
   const { config, paths, roster, register, above } = await openTeam(runtime, 'read');
-  const [snapshot, elsewhere] = await Promise.all([register.snapshot(), register.elsewhere()]);
+  const { snapshot, elsewhere } = await register.snapshotInTree();
   const ranking = await teamRanking(runtime, paths, config, snapshot.state.tasks.values());
   const own: RolledTeam = { team: paths.team, config, paths, roster, snapshot, history: () => register.history(), elsewhere, above, ranking };
   return { own, teams: [own] };

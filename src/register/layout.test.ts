@@ -48,6 +48,7 @@ const HEADER: SnapshotHeader = {
   newestVersion: EVENT_VERSION,
   retired: 1,
   retiredLastWeek: '2030-01-07',
+  tombstones: [{ id: 'T1', status: 'done', week: '2030-01-07' }],
   at: at(20),
 };
 
@@ -180,6 +181,19 @@ describe('readSnapshotText', () => {
     assert.equal(usable(readSnapshotText(snapshotText({ retiredLastWeek: null }, create('T2', 8)))).header.retiredLastWeek, null);
   });
 
+  it('reads a header with no tombstones as one from before them, and refuses a list it cannot trust (T5806)', () => {
+    const tombstonesOf = (tombstones: unknown): unknown => usable(readSnapshotText(snapshotText({ tombstones }, create('T2', 8)))).header.tombstones;
+    assert.deepEqual([tombstonesOf(undefined), tombstonesOf(null), tombstonesOf([])], [null, null, []]);
+    const good = { id: 'T1', status: 'dropped', week: null };
+    assert.deepEqual(tombstonesOf([{ ...good, later: 1 }]), [good], 'a field of a newer teamrig is read past');
+    const refused = (tombstones: unknown): string => reason(readSnapshotText(snapshotText({ tombstones })));
+    assert.match(refused({}), /tombstones is not a list/);
+    for (const damaged of ['T1', { ...good, id: 'X1' }, { ...good, status: 'open' }, { ...good, week: 'soon' }, { id: 'T1', status: 'done' }]) {
+      assert.equal(refused([damaged]), `tombstone ${JSON.stringify(damaged)} is damaged`);
+    }
+    assert.match(refused([good, good]), /it holds T1's tombstone twice/);
+  });
+
   it('refuses a damaged event line, and a file cut short or grown past its header', () => {
     assert.match(reason(readSnapshotText(snapshotText({}, '{torn\n'))), /1 damaged line/);
     assert.match(reason(readSnapshotText(snapshotText({ events: 2 }, create('T2', 8)))), /holds 1 event\(s\) where its header says 2/);
@@ -232,7 +246,9 @@ describe('assemble', () => {
     const snapshot = assemble({ base, segments: [], skipped: undefined }, [], readEvents(status('T2', 9, 'done')));
     assert.deepEqual([...snapshot.state.tasks.keys()], ['T2']);
     assert.deepEqual([snapshot.state.nextId, snapshot.state.orphans, snapshot.read.unreadable], ['T3', 1, 2]);
-    assert.deepEqual(snapshot.retired, { count: 1, lastWeek: '2030-01-07' });
+    assert.deepEqual(snapshot.retired, { count: 1, lastWeek: '2030-01-07', tombstones: new Map([['T1', { id: 'T1', status: 'done', week: '2030-01-07' }]]) });
+    const legacy = usable(readSnapshotText(snapshotText({ tombstones: undefined }, create('T2', 8))));
+    assert.deepEqual(assemble({ base: legacy, segments: [], skipped: undefined }, [], readEvents('')).retired, { count: 1, lastWeek: '2030-01-07', tombstones: null });
     const none = usable(readSnapshotText(snapshotText({ retired: 0, retiredLastWeek: null }, create('T2', 8))));
     assert.equal(assemble({ base: none, segments: [], skipped: undefined }, [], readEvents('')).retired, null);
   });
@@ -276,7 +292,8 @@ describe('readWorkingSet and readHistory', () => {
     const whole = readRegister(lines.join(''));
     const working = await readWorkingSet(files, PATHS);
     assert.deepEqual([...working.state.tasks.keys()], ['T2', 'T4']);
-    assert.deepEqual(working.retired, { count: 2, lastWeek: null });
+    const tombstones = new Map([['T1', { id: 'T1', status: 'done', week: null }], ['T3', { id: 'T3', status: 'dropped', week: null }]]);
+    assert.deepEqual(working.retired, { count: 2, lastWeek: null, tombstones });
     assert.equal(working.state.nextId, 'T5');
     const history = await readHistory(files, PATHS);
     assert.deepEqual([history.state, history.read.events, history.retired], [whole.state, whole.read.events, null]);

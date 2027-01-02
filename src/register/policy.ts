@@ -1984,11 +1984,23 @@ function dueChange(task: Task, input: StatusInput): Verdict<string | null> {
 }
 
 /**
+ * True when `id` is no task's: no register of the tree holds it and none it retired from names it (T5806). While some
+ * retired tasks are unnamed, an id below this register's next number may be one of theirs, and an id of a tree the
+ * team left (T5469) was a task there: only a number from this register's next one on is no task's then.
+ */
+function namesNoTask(id: string, state: RegisterState, elsewhere: TasksElsewhere): boolean {
+  const { away, retired } = elsewhere;
+  if (state.tasks.has(id) || elsewhere.has(id) || retired?.statusOf(id) !== undefined) {
+    return false;
+  }
+  return (retired?.whole === true && away?.has(id) !== true) || taskNumber(id) >= taskNumber(state.nextId);
+}
+
+/**
  * A task reason is for a task already started (see {@link hasStarted}) that found another task must finish first,
  * a verifying one for its proof: one not started stays open with a plan dependency instead, and a finished one
- * reopens first. The task waited on may be another register's of the team tree; an id no register's working set holds
- * reads as finished below this register's next number, else as no task. It never closes a loop, through another
- * register's tasks either.
+ * reopens first. The task waited on may be another register's of the team tree; one that retired is finished, and an
+ * id nobody held is no task ({@link namesNoTask}). It never closes a loop, through another register's tasks either.
  */
 function taskWaitProblem(task: Task, id: string, state: RegisterState, elsewhere: TasksElsewhere): string | undefined {
   if (id === task.id) {
@@ -2001,7 +2013,7 @@ function taskWaitProblem(task: Task, id: string, state: RegisterState, elsewhere
     return `${task.id} has not started, so it does not wait on ${id}: it stays ${task.status}, planned after it (teamrig update ${task.id} --after ${id})`;
   }
   const target = state.tasks.get(id) ?? elsewhere.get(id)?.task;
-  if (target === undefined && taskNumber(id) >= taskNumber(state.nextId)) {
+  if (namesNoTask(id, state, elsewhere)) {
     return `no task ${id}`;
   }
   if (target === undefined || target.status === 'done' || target.status === 'dropped') {
@@ -2110,7 +2122,7 @@ function afterProblem(id: string | null, after: readonly string[], state: Regist
   if (id !== null && after.includes(id)) {
     return `${id} cannot come after itself`;
   }
-  const missing = after.find((other) => !elsewhere.has(other) && taskNumber(other) >= taskNumber(state.nextId));
+  const missing = after.find((other) => namesNoTask(other, state, elsewhere));
   if (missing !== undefined) {
     return `no task ${missing}`;
   }

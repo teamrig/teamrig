@@ -314,7 +314,7 @@ describe('planRotation and applyRotation', () => {
   });
 
   it('name each way a working set differs from the whole history', async () => {
-    const header = { covered: 1, events: 1, tasks: 0, windowFrom: at(3), nextId: 'T2', orphans: 0, unreadable: 0, newer: 0, newestVersion: EVENT_VERSION, retired: 0, retiredLastWeek: null, at: at(4) };
+    const header = { covered: 1, events: 1, tasks: 0, windowFrom: at(3), nextId: 'T2', orphans: 0, unreadable: 0, newer: 0, newestVersion: EVENT_VERSION, retired: 0, retiredLastWeek: null, tombstones: null, at: at(4) };
     const files = new MemoryFiles({
       [PATHS.segment(1)]: TEXT,
       [PATHS.snapshot]: toJsonlLine(snapshotHeaderRecord(header)) + create('T1', 0),
@@ -327,6 +327,38 @@ describe('planRotation and applyRotation', () => {
       'T2 is in-progress in the history and missing from the working set',
       'the working set counts 0 retired task(s) where the history has 1 outside it',
     ]);
+  });
+
+  /** The snapshot as a teamrig before tombstones wrote it. */
+  async function dropTombstones(files: MemoryFiles): Promise<void> {
+    const text = files.get(PATHS.snapshot) ?? '';
+    const read = readSnapshotText(text);
+    assert.ok(read.kind === 'usable');
+    const { tombstones, ...header } = snapshotHeaderRecord(read.header);
+    assert.ok(Array.isArray(tombstones));
+    await files.write(PATHS.snapshot, toJsonlLine(header) + text.slice(text.indexOf('\n') + 1));
+  }
+
+  it('fold a snapshot from before tombstones again from the history, once, so the new one names every retired task (T5806)', async () => {
+    const files = new MemoryFiles({ [LOG]: TEXT });
+    await rotate(files, 20);
+    await dropTombstones(files);
+    assert.deepEqual((await readWorkingSet(files, PATHS)).retired, { count: 1, lastWeek: null, tombstones: null });
+    await files.append(LOG, status('T2', 21, 'done') + create('T3', 21));
+    const plan = await rotate(files, 40);
+    assert.deepEqual([plan.source, plan.rebuild, plan.problems], ['history', { differences: [], restoredLines: 0 }, []]);
+    const { retired } = await readWorkingSet(files, PATHS);
+    assert.deepEqual([retired?.count, [...(retired?.tombstones?.keys() ?? [])]], [2, ['T1', 'T2']]);
+    assert.equal((await planRotation(files, PATHS, options(40))).source, 'working set', 'the next one goes on from the snapshot');
+  });
+
+  it('go on from a snapshot with no tombstones when the archive lacks a segment, and still name none (T5806)', async () => {
+    const files = new MemoryFiles({ [LOG]: TEXT });
+    await rotate(files, 20);
+    await dropTombstones(files);
+    await files.remove(PATHS.segment(1));
+    const plan = await planRotation(files, PATHS, options(21, { checkHistory: false }));
+    assert.deepEqual([plan.source, plan.compaction.header.tombstones, plan.problems], ['working set', null, []]);
   });
 
   it('refuse with nothing written when a line reopens a task that left the working set', async () => {
@@ -356,6 +388,17 @@ describe('readBack', () => {
 
   it('names a snapshot that does not read back', () => {
     assert.deepEqual(readBack(source, { ...compaction, text: '{"v":3' }, marker).problems, ['the new snapshot does not read back: its first line is no snapshot header']);
+  });
+
+  it('names a retired task the new snapshot holds no true tombstone of (T5806)', () => {
+    const retiring = compactRegister(source, { covered: 1, now: new Date(START + 20 * MS_PER_DAY), zone: TimeZone.UTC, retainDays: RETAIN_DAYS, keep: new Set() });
+    assert.deepEqual(readBack(source, retiring, marker).problems, []);
+    const problem = ['T1 is retired and the new snapshot holds no tombstone that says how it finished'];
+    for (const tombstones of [null, [], [{ id: 'T1', status: 'dropped', week: null }]]) {
+      const header = toJsonlLine({ ...snapshotHeaderRecord(retiring.header), tombstones });
+      const text = header + retiring.text.slice(retiring.text.indexOf('\n') + 1);
+      assert.deepEqual(readBack(source, { ...retiring, text }, marker).problems, problem);
+    }
   });
 
   it('names a task that folds otherwise, a retired task still there and a task that was not there', () => {

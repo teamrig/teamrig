@@ -13,8 +13,8 @@ import { NO_SLICED_GOALS } from './focus.ts';
 import { BLOCKER_WHY, CARD_USAGE, DESCRIPTION_NEEDED, GITHUB_ACTOR, normaliseTitle, ownerDecideAct, PROOF_WAITS_USAGE, RegisterPolicy, type AddInput, type AskInput, type AuditSubject, type ImportInput, type SignedAnswer, type StatusContext, type StatusInput, type Verdict } from './policy.ts';
 import type { OwnerAnswer } from './owner-answer.ts';
 import type { ProblemReview } from './review.ts';
-import { NO_TASKS_ELSEWHERE, type TasksElsewhere } from './tree.ts';
-import type { WaitReason } from './waits.ts';
+import { HeldElsewhere, NO_TASKS_ELSEWHERE, type TasksElsewhere } from './tree.ts';
+import type { RetiredLookup, WaitReason } from './waits.ts';
 import { JERUSALEM } from '../testing/zone.ts';
 import { WATCH_USAGE } from './verify.ts';
 import { BLOCKER_PRIORITY_ID } from './model.ts';
@@ -1258,6 +1258,25 @@ describe('RegisterPolicy.update', () => {
       error(policy.update(testTask({ id: 'T1', status: 'open' }), 'alpha', { after: ['T2'] }, undefined, state)),
       'T1 -> T2 -> T1 would be a loop, and no task in a loop can finish: make the step T1 needs from T2 its own task: teamrig add --owner alpha --title "<the step>", then teamrig update T1 --after <its id>',
     );
+  });
+
+  it('refuses a wait or a plan on an id nobody held once every retired task is named, and reads a retired one as finished (T5806)', () => {
+    const state: RegisterState = { ...stateOf(TASK), nextId: 'T10' };
+    const lookup = (whole: boolean): RetiredLookup => ({ whole, statusOf: (id) => (id === 'T3' || id === 'T20' ? 'done' : undefined) });
+    const whole = new HeldElsewhere([], { retired: lookup(true) });
+    const partly = new HeldElsewhere([], { retired: lookup(false) });
+    const left = new HeldElsewhere([], { away: new Set(['T5']), retired: lookup(true) });
+    const waitOn = (elsewhere: TasksElsewhere, id: string): string =>
+      error(policy.setStatus(TASK, 'alpha', { status: 'waiting', note: 'x', waits: [{ kind: 'task', id }] }, { ...CTX, state, elsewhere }));
+    const planAfter = (elsewhere: TasksElsewhere, id: string): string => error(policy.add({ ...INPUT, title: 'Ship it', after: [id] }, state, elsewhere));
+    const finished = (id: string): string => `${id} is already finished; nothing to wait on`;
+
+    assert.deepEqual([waitOn(whole, 'T4'), planAfter(whole, 'T4')], ['no task T4', 'no task T4'], 'below the next number, and nobody held it');
+    assert.deepEqual([waitOn(whole, 'T3'), planAfter(whole, 'T3')], [finished('T3'), 'allowed']);
+    assert.deepEqual([waitOn(whole, 'T20'), planAfter(whole, 'T20')], [finished('T20'), 'allowed'], "retired from another register, past this one's next number");
+    assert.deepEqual([waitOn(partly, 'T4'), planAfter(partly, 'T4')], [finished('T4'), 'allowed'], 'it may be a retired task nobody named');
+    assert.deepEqual([waitOn(partly, 'T12'), planAfter(partly, 'T12')], ['no task T12', 'no task T12']);
+    assert.deepEqual([waitOn(left, 'T5'), planAfter(left, 'T5')], [finished('T5'), 'allowed'], 'an id of a tree the team left was a task there');
   });
 
   it('refuses a plan dependency on a task that waits on it, directly or not', () => {

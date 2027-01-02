@@ -35,7 +35,7 @@ export async function fieldRunOf(runtime: CliRuntime, config: KitConfig, paths: 
   if (!config.github.fields.push && !preview) {
     return undefined;
   }
-  const [snapshot, elsewhere] = await Promise.all([register.snapshot(), register.elsewhere()]);
+  const { snapshot, elsewhere } = await register.snapshotInTree();
   const ranking = await teamRanking(runtime, paths, config, snapshot.state.tasks.values());
   const tree = taskTreeOf({ snapshot, config, elsewhere, ranking }, runtime);
   return { config: config.github.fields, zone: teamZone(config, runtime), scoreOf: (task) => tree.rankedOf(task)?.score, preview };

@@ -10,7 +10,8 @@ import { RETAIN_DAYS } from './compaction.ts';
 import type { Task } from './fold.ts';
 import { BLOCKER_PRIORITY_ID } from './model.ts';
 import type { RunFiles } from './hand-step.ts';
-import { NO_TASKS_ELSEWHERE, TaskTree } from './tree.ts';
+import { NONE_RETIRED, RETIRED_UNREAD } from './retired.ts';
+import { HeldElsewhere, NO_TASKS_ELSEWHERE, TaskTree, type TasksElsewhere } from './tree.ts';
 import { WATCH_USAGE } from './verify.ts';
 import { TimeZone } from '../core/zone.ts';
 import { MS_PER_HOUR } from '../core/time.ts';
@@ -777,6 +778,44 @@ describe("checkTasks: READY once a leader recorded the owner's decision (T1366)"
       testTask({ id: 'T2', status: 'waiting', waits: [{ kind: 'decision', who: 'owner' }], decided: own, ...seen }),
     ];
     assert.deepEqual(flagsOf(tasks), ['READY T1: lead decided, by lead: act on it (show T1 prints it), then set its next status']);
+  });
+});
+
+describe('checkTasks: UNKNOWN-TASK (T5806)', () => {
+  const seen = { ownerSeenAt: FRESH, updatedAt: FRESH };
+  const NAMED = new HeldElsewhere([], { retired: { whole: true, statusOf: (id) => (id === 'T8' ? 'done' : undefined) } });
+  const flagsOf = (tasks: readonly Task[], elsewhere: TasksElsewhere) =>
+    checkTasks(tasks, NOW, TimeZone.UTC, null, CONFIG, elsewhere)
+      .filter((flag) => flag.kind === 'UNKNOWN-TASK' || flag.kind === 'READY')
+      .map((flag) => `${flag.kind} ${flag.task.id}: ${flag.detail}`);
+
+  it('flags a wait and a plan step on an id no register holds and no retired task had, once a task, with how each goes', () => {
+    const tasks = [
+      testTask({ id: 'T1', status: 'waiting', waits: [{ kind: 'task', id: 'T50' }], ...seen }),
+      testTask({ id: 'T2', after: ['T1', 'T50', 'T51'], ...seen }),
+      testTask({ id: 'T3', status: 'waiting', waits: [{ kind: 'task', id: 'T50' }], after: ['T51'], ...seen }),
+    ];
+    const wait = (id: string) => `waits on T50: set ${id} waiting on the right task (--waits task:<id>), or set its next status`;
+    const after = (id: string, unknown: string) => `planned after ${unknown}: name the right task (update ${id} --after <ids>), or clear it (--after none)`;
+    const lead = 'no register here knows the task, so it never finishes;';
+    assert.deepEqual(flagsOf(tasks, NAMED).sort(), [
+      `UNKNOWN-TASK T1: ${lead} ${wait('T1')}`,
+      `UNKNOWN-TASK T2: ${lead} ${after('T2', 'T50, T51')}`,
+      `UNKNOWN-TASK T3: ${lead} ${wait('T3')}; ${after('T3', 'T51')}`,
+    ]);
+  });
+
+  it('flags none on a retired task, whose waiter is READY, nor on a finished task', () => {
+    const tasks = [testTask({ id: 'T1', status: 'waiting', waits: [{ kind: 'task', id: 'T8' }], ...seen }), testTask({ id: 'T2', status: 'done', after: ['T50'], ...seen })];
+    assert.deepEqual(flagsOf(tasks, NAMED).map((line) => line.slice(0, 9)), ['READY T1:']);
+  });
+
+  it('flags an id of a tree the team left, and no other missing id while some retired tasks are unnamed', () => {
+    const tasks = [testTask({ id: 'T1', after: ['T40'], ...seen }), testTask({ id: 'T2', after: ['T50'], ...seen })];
+    const left = new HeldElsewhere([], { away: new Set(['T40']), retired: RETIRED_UNREAD });
+    assert.deepEqual(flagsOf(tasks, left).map((line) => line.slice(0, 16)), ['UNKNOWN-TASK T1:']);
+    assert.deepEqual(flagsOf(tasks, NO_TASKS_ELSEWHERE), [], 'nobody read what retired');
+    assert.equal(flagsOf(tasks, new HeldElsewhere([], { retired: NONE_RETIRED })).length, 2, 'nothing retired, so neither id was ever held');
   });
 });
 

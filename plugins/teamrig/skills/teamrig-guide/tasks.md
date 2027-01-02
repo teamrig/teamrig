@@ -186,7 +186,8 @@ A shipped change is proven by the session that shipped it, oldest first, before 
   under it with `list`, `check` and `plan --tree`.
   The teams of a tree number their tasks from one count: an id names one task in the whole tree, whichever team
   holds it. A wait or an `after` may name another team's task (`--waits task:T9`): the task stays held while T9
-  is open, `show T9` prints it read-only, and the wake check tells its owner once that team finishes it.
+  is open, `show T9` prints it read-only, and the wake check tells its owner once that team finishes it. An id no
+  team holds and no retired task had never finishes: the task stays held, flagged `UNKNOWN-TASK`.
 
 ## A task or a step
 
@@ -365,6 +366,7 @@ checkpoint; a session may run it for itself.
 | `FEATURE-READY` | an active feature (`--level feature`) whose every part, each task it is planned after, is done or dropped; a feature never raises `URGENT`, `PRIORITY-SKIP`, `OVER-PACE` or `STALE`, as it is no work of its own | The owner closes it: `set --status done` with the evidence its parts give. |
 | `ROADMAP-WAITS-ON-LEAD` | a task of the `priorities.roadmapClass` class has waited on a decision or an approval of one of its owner's leaders, unanswered, past `priorities.leaderWaitMinutes` (a `verifying` task's proof wait counts), counted from when the task last asked for something new | That leader answers it first: `approve`, or the decision the task asks for. Its `WAITING ON YOU` lists the task at the top, above the plan order. |
 | `NO-REASON` | a `waiting` task with no reason, as a line from an older teamrig reads | The owner sets what it waits for (`set --status waiting --waits ...`) or its next status. |
+| `UNKNOWN-TASK` | an active task waits on (`--waits task:`), or is planned after (`--after`), an id no register of the team tree holds and no retired task had, or one of a tree the team left: it never finishes, so the wait never clears. None on a missing id while some retired tasks are unnamed (a register not yet compacted by this teamrig, a team config that cannot be read, a tree that left another): that id reads as finished | The owner names the right task (`set --status waiting --waits task:<id>`, `update --after`), or drops it: the next status for a wait, `update --after none` for a plan step. |
 | `NO-CARD` | a `waiting` task waits on the owner's decision or approval with no card, as one set before cards reads [register.requireDecisionCard] | The owner sets it waiting again with the card (`set --status waiting --waits ... --question ... --options ... --recommend ... --default ...`). |
 | `OWNER-ORDERED` | a task the owner ordered waits (or its proof waits) on the owner's decision or approval with no `--why-ask`, as one set before it was required, or while cards are not [register.requireDecisionCard], reads | The owner drops the wait on the owner, since the order approves its own work and proof, or sets it again with `--why-ask "<how the order must change, what new it needs, or why only the owner can see the result>"`. |
 | `UNGATED` | a task waits (or its proof waits) on the owner's decision with a card naming no owner gate or business decision, as one set before `--gate` was required reads [register.requireDecisionCard] | The owner decides it, or waits on its leader, since only an owner gate [ownerGates] or a business decision is the owner's; or sets it again with `--gate "<the owner gate, or business>"`. |

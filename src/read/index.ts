@@ -29,6 +29,9 @@ export {
   type SnapshotRead,
 } from '../register/layout.ts';
 export { LAYOUT_VERSION } from '../register/marker.ts';
+// What a snapshot still says of a retired task (T5806), and the lookup that tells a wait on one from an unknown id.
+export type { Tombstone } from '../register/tombstones.ts';
+export { joinRetired, NONE_RETIRED, retiredOf, withOwnRetired } from '../register/retired.ts';
 // The digest of what a card asks (#1517), so a pane binds `owner decide --read` to the card it showed.
 export { cardDigest, isCardDigest, type DigestedCard } from '../register/card-digest.ts';
 export { readEvents, readRegister, snapshotOf, type EventLogRead, type RegisterSnapshot, type RetiredTasks } from '../register/snapshot.ts';
@@ -81,11 +84,13 @@ export { TimeZone } from '../core/zone.ts';
 export {
   allReady,
   isReady,
+  isUnknown,
   unfinishedAfter,
   WAIT_KINDS,
   waitContext,
   waitsText,
   waitText,
+  type RetiredLookup,
   type WaitContext,
   type WaitKind,
   type WaitReason,

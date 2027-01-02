@@ -11,10 +11,12 @@ import { currentWeekOf } from './week.ts';
 import { compactRegister, isRetirable, RETAIN_DAYS } from './compaction.ts';
 import { cutOf, cutTask, holdsDescription } from './description-cut.ts';
 import { EVENT_VERSION } from './events.ts';
+import { taskNumber } from './fold.ts';
 import { assemble, layoutPaths, readHistory, readSnapshotText, readWorkingSet } from './layout.ts';
 import { SHORT_TASK_LINES_LAYOUT_VERSION } from './marker.ts';
 import { TASK_STATUSES } from './model.ts';
 import { readEvents, readRegister, type RegisterSnapshot } from './snapshot.ts';
+import { tombstoneOf, tombstonesById } from './tombstones.ts';
 import { TimeZone } from '../core/zone.ts';
 
 const LOG = 'state/events.jsonl';
@@ -111,6 +113,8 @@ function assertParity(working: RegisterSnapshot, history: RegisterSnapshot, whol
   const movedAway = [...whole.state.moved.keys()].filter((id) => !working.state.moved.has(id));
   assert.equal(retired.length + movedAway.length, working.retired?.count ?? 0, 'retired count: finished tasks and those that moved to another team');
   assert.ok(retired.every((task) => task.status === 'done' || task.status === 'dropped'), 'only finished tasks retire');
+  const tombstones = [...(working.retired?.tombstones?.values() ?? [])];
+  assert.deepEqual(tombstones, retired.map(tombstoneOf).sort((a, b) => taskNumber(a.id) - taskNumber(b.id)), 'a tombstone for each');
   assert.deepEqual([working.state.nextId, working.state.orphans], [whole.state.nextId, whole.state.orphans]);
   assert.deepEqual([working.read.unreadable, working.read.newer, working.read.newestVersion], [whole.read.unreadable, whole.read.newer, whole.read.newestVersion]);
   assert.equal(currentWeekOf(working, now, TimeZone.UTC), currentWeekOf(whole, now, TimeZone.UTC), 'current week');
@@ -214,6 +218,11 @@ describe('compactRegister', () => {
       newestVersion: EVENT_VERSION,
       retired: 3,
       retiredLastWeek: '2030-01-07',
+      tombstones: [
+        { id: 'T1', status: 'done', week: '2030-01-07' },
+        { id: 'T2', status: 'done', week: null },
+        { id: 'T4', status: 'done', week: null },
+      ],
       at: now.toISOString(),
     });
     const read = readSnapshotText(compaction.text);
@@ -227,11 +236,18 @@ describe('compactRegister', () => {
   it('keeps the ids it is asked to keep, and adds to the tasks retired before', () => {
     const compaction = compactRegister(source, { covered: 1, now, zone: TimeZone.UTC, retainDays: 8, keep: new Set(['T2']) });
     assert.deepEqual(compaction.retiredNow, ['T1', 'T4']);
-    const previous: RegisterSnapshot = { ...source, retired: { count: 5, lastWeek: '2029-12-31' } };
+    const previous: RegisterSnapshot = { ...source, retired: { count: 5, lastWeek: '2029-12-31', tombstones: tombstonesById([{ id: 'T3000', status: 'dropped', week: null }]) } };
     const again = compactRegister(previous, { covered: 2, now, zone: TimeZone.UTC, retainDays: 8, keep: new Set() });
     assert.deepEqual([again.header.retired, again.header.retiredLastWeek], [8, '2030-01-07']);
+    assert.deepEqual(again.header.tombstones?.map(({ id, status }) => [id, status]), [['T1', 'done'], ['T2', 'done'], ['T4', 'done'], ['T3000', 'dropped']]);
     const none = compactRegister(readRegister(''), { covered: 1, now, zone: TimeZone.UTC, retainDays: 8, keep: new Set() });
     assert.deepEqual([none.header.retired, none.header.retiredLastWeek, none.kept], [0, null, 0]);
+  });
+
+  it('writes no tombstones from a source that left tasks unnamed, never a part of the list (T5806)', () => {
+    const legacy: RegisterSnapshot = { ...source, retired: { count: 5, lastWeek: null, tombstones: null } };
+    const { header } = compactRegister(legacy, { covered: 2, now, zone: TimeZone.UTC, retainDays: 8, keep: new Set() });
+    assert.deepEqual([header.retired, header.tombstones], [8, null]);
   });
 
   it('copies each kept line as written, so a field this code does not parse is kept', () => {
@@ -263,6 +279,7 @@ describe('compactRegister', () => {
     const compaction = compactRegister(readRegister(log.join('') + create('T5', 26, null) + movedLine + later), { covered: 4, now, zone: TimeZone.UTC, retainDays: 8, keep: new Set() });
     assert.deepEqual(compaction.retiredNow, ['T1', 'T2', 'T4', 'T5']);
     assert.deepEqual([compaction.kept, compaction.header.retired, compaction.header.events, compaction.header.orphans], [1, 4, 0, 3]);
+    assert.deepEqual(compaction.header.tombstones?.map(({ id }) => id), ['T1', 'T2', 'T4'], 'the other team holds T5');
     const read = readSnapshotText(compaction.text);
     assert.ok(read.kind === 'usable');
     assert.deepEqual(read.read.events.map((event) => event.id), []);

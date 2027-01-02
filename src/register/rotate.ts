@@ -5,9 +5,10 @@ import type { TimeZone } from '../core/zone.ts';
 import { compactRegister, type Compaction } from './compaction.ts';
 import { cutTask } from './description-cut.ts';
 import type { Task } from './fold.ts';
-import { assemble, historyPlan, readPlan, readSnapshotText, workingSetPlan, type LayoutPaths } from './layout.ts';
+import { assemble, historyPlan, MissingSegmentError, readPlan, readSnapshotText, workingSetPlan, type LayoutPaths, type ReadPlan } from './layout.ts';
 import { markerRecord } from './marker.ts';
 import { isWritable, readEvents, type EventLogRead, type RegisterSnapshot } from './snapshot.ts';
+import { sameTombstone, tombstoneOf } from './tombstones.ts';
 
 /**
  * Rotation, the register's one rewrite: the tail becomes the next archive segment, a new tail starts with
@@ -90,7 +91,10 @@ export interface RotationPlan {
   readonly history: HistoryCheck | null;
   /** The working set the current snapshot gives folds otherwise than the history it was checked against: a rebuild (`fromHistory`) repairs it. */
   readonly historyDiffers: boolean;
-  /** With `fromHistory`, what the new snapshot changes against the one it replaces; null otherwise, or with no usable snapshot to replace. */
+  /**
+   * When the new snapshot is folded from the history in place of a usable one (`fromHistory`, or one with no
+   * tombstones), what it changes against that one; null otherwise.
+   */
   readonly rebuild: Rebuild | null;
   /** Nothing new to archive and no task to retire: a rotation would only add an empty segment. */
   readonly idle: boolean;
@@ -136,6 +140,21 @@ function sameButCut(a: Task, b: Task): boolean {
   return isDeepStrictEqual(cutTask(a), cutTask(b));
 }
 
+/** Each finished task that left the working set for the archive and that the new snapshot does not name as it finished. */
+function tombstoneProblems(source: RegisterSnapshot, rebuilt: RegisterSnapshot): string[] {
+  const before = source.retired === null ? [] : source.retired.tombstones?.values();
+  if (before === undefined) {
+    return [];
+  }
+  const left = [...source.state.tasks.values()].filter((task) => !rebuilt.state.tasks.has(task.id) && (task.status === 'done' || task.status === 'dropped'));
+  return [...before, ...left.map(tombstoneOf)]
+    .filter((expected) => {
+      const held = rebuilt.retired?.tombstones?.get(expected.id);
+      return held === undefined || !sameTombstone(held, expected);
+    })
+    .map(({ id }) => `${id} is retired and the new snapshot holds no tombstone that says how it finished`);
+}
+
 /**
  * The new files read back as a reader reads them (the snapshot, then the marker alone as the tail), held
  * against the source on every task and count: any difference is a problem that refuses the rotation.
@@ -163,6 +182,7 @@ export function readBack(source: RegisterSnapshot, compaction: Compaction, marke
   }
   const extra = [...taskIds(rebuilt)].filter((id) => !source.state.tasks.has(id));
   problems.push(...extra.map((id) => `${id} is in the new working set and not in the old`));
+  problems.push(...tombstoneProblems(source, rebuilt));
   return { unchanged, problems };
 }
 
@@ -214,6 +234,29 @@ async function segmentProblem(files: RotationFiles, path: string, tailText: stri
 }
 
 /**
+ * Reads what the new snapshot folds from. A snapshot that left tasks to the archive with no tombstones (a teamrig
+ * before them wrote it) is folded again from the history, once, so the new one names them all; with a segment gone
+ * the rotation goes on from the snapshot as it is, and still names none.
+ */
+async function readSource(files: RotationFiles, paths: LayoutPaths, working: ReadPlan, tail: EventLogRead, fromHistory: boolean): Promise<{ plan: ReadPlan; source: RegisterSnapshot }> {
+  const history = historyPlan(tail);
+  const header = working.base?.header;
+  if (header === undefined || fromHistory) {
+    return { plan: history, source: await readPlan(files, paths, history, tail) };
+  }
+  if (header.retired > 0 && header.tombstones === null) {
+    try {
+      return { plan: history, source: await readPlan(files, paths, history, tail) };
+    } catch (error) {
+      if (!(error instanceof MissingSegmentError)) {
+        throw error;
+      }
+    }
+  }
+  return { plan: working, source: await readPlan(files, paths, working, tail) };
+}
+
+/**
  * Reads the register and plans its rotation, writing nothing: a dry run is this plan alone. `tailText`,
  * when given, is the tail as the caller just read it under the lock, so it is not read twice.
  */
@@ -222,9 +265,8 @@ export async function planRotation(files: RotationFiles, paths: LayoutPaths, opt
   const text = tailText ?? (await files.read(paths.tail)) ?? '';
   const tail: EventLogRead = readEvents(text);
   const working = workingSetPlan(snapshotRead, tail);
-  const replacing = options.fromHistory && working.base !== undefined;
-  const readPlanUsed = working.skipped === undefined && !replacing ? working : historyPlan(tail);
-  const source = await readPlan(files, paths, readPlanUsed, tail);
+  const { plan: readPlanUsed, source } = await readSource(files, paths, working, tail, options.fromHistory);
+  const replacing = working.base !== undefined && readPlanUsed.base === undefined;
   const replaced = replacing ? await readPlan(files, paths, working, tail) : null;
   const segment = tail.rotatedAfter + 1;
   const compaction = compactRegister(source, { covered: segment, now: options.now, zone: options.zone, retainDays: options.retainDays, keep: options.keep });

@@ -4,8 +4,9 @@ import { foldEvents } from './fold.ts';
 import type { Task } from './fold.ts';
 import { NEWEST_LAYOUT_VERSION, readsLayout, SHORT_TASK_LINES_LAYOUT_VERSION, TASK_LINES_LAYOUT_VERSION } from './marker.ts';
 import { TASK_ID } from './model.ts';
-import { readEventRecords, readEvents, type EventLogRead, type EventWindow, type RegisterSnapshot } from './snapshot.ts';
+import { readEventRecords, readEvents, type EventLogRead, type EventWindow, type RegisterSnapshot, type RetiredTasks } from './snapshot.ts';
 import { isTaskLine, parseTaskLine } from './task-line.ts';
+import { parseTombstones, tombstonesById, WEEK_TAG, type Tombstone } from './tombstones.ts';
 
 /**
  * The register's files in its state folder, and how a reader puts them together. Pure: the reader
@@ -75,6 +76,12 @@ export interface SnapshotHeader {
   /** Tasks left in the archive only, and the newest week plan among them. */
   readonly retired: number;
   readonly retiredLastWeek: string | null;
+  /**
+   * One for each of those tasks but the ones that moved to another team, in id order; null in a snapshot of a teamrig
+   * before them. No layout version of its own: an older teamrig reads past the field and leaves it out of the
+   * snapshot it writes, and the next rotation here folds the list again from the history (rotate.ts).
+   */
+  readonly tombstones: readonly Tombstone[] | null;
   /** When the compaction ran. */
   readonly at: string;
 }
@@ -97,8 +104,6 @@ export type SnapshotRead =
   | ({ readonly kind: 'usable' } & UsableSnapshot)
   /** `newerVersion`: the layout version of a snapshot from a newer teamrig, else 0 (a damaged one). */
   | { readonly kind: 'unusable'; readonly reason: string; readonly newerVersion: number };
-
-const WEEK = /^\d{4}-\d{2}-\d{2}$/;
 
 const COUNT_KEYS = ['covered', 'events', 'orphans', 'unreadable', 'newer', 'newestVersion', 'retired'] as const;
 
@@ -145,13 +150,17 @@ function headerOf(line: JsonlRecord): SnapshotHeader | string {
   if (typeof nextId !== 'string' || !TASK_ID.test(nextId)) {
     return `nextId ${JSON.stringify(nextId)} is not a task id`;
   }
-  if (retiredLastWeek !== null && (typeof retiredLastWeek !== 'string' || !WEEK.test(retiredLastWeek))) {
+  if (retiredLastWeek !== null && (typeof retiredLastWeek !== 'string' || !WEEK_TAG.test(retiredLastWeek))) {
     return `retiredLastWeek ${JSON.stringify(retiredLastWeek)} is not a week`;
   }
   if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) {
     return `at ${JSON.stringify(at)} is not a time`;
   }
-  return { ...counts, ...window, nextId, retiredLastWeek, at };
+  const tombstones = parseTombstones(record['tombstones']);
+  if (typeof tombstones === 'string') {
+    return tombstones;
+  }
+  return { ...counts, ...window, nextId, retiredLastWeek, tombstones, at };
 }
 
 /** The body of a snapshot from layout 5 on: its task lines by id, and its events. A damaged or repeated task line makes it unusable. */
@@ -253,6 +262,15 @@ export function workingSetPlan(snapshot: SnapshotRead, tail: EventLogRead): Read
   return { base: { header, tasks, read }, segments: range(header.covered + 1, tail.rotatedAfter), skipped: undefined };
 }
 
+/** The tasks a snapshot left to the archive, from its header; null when it left none. */
+function retiredOf(header: SnapshotHeader): RetiredTasks | null {
+  if (header.retired === 0) {
+    return null;
+  }
+  const tombstones = header.tombstones === null ? null : tombstonesById(header.tombstones);
+  return { count: header.retired, lastWeek: header.retiredLastWeek, tombstones };
+}
+
 /** The register a plan describes, from the segments it names (in its order) and the tail. */
 export function assemble(plan: ReadPlan, segments: readonly EventLogRead[], tail: EventLogRead): RegisterSnapshot {
   if (segments.length !== plan.segments.length) {
@@ -273,7 +291,7 @@ export function assemble(plan: ReadPlan, segments: readonly EventLogRead[], tail
     rotatedAfter: tail.rotatedAfter,
   };
   const from = base === undefined ? undefined : { tasks: new Map(base.tasks), orphans: base.header.orphans, nextId: base.header.nextId, moved: new Map<string, string>() };
-  const retired = header === undefined || header.retired === 0 ? null : { count: header.retired, lastWeek: header.retiredLastWeek };
+  const retired = header === undefined ? null : retiredOf(header);
   const window: EventWindow | null = base === undefined || base.header.windowFrom === null ? null : { from: base.header.windowFrom, tasks: base.tasks };
   const skippedSnapshot = skipped === undefined ? null : { reason: skipped.reason, newerVersion: skipped.newerVersion };
   return { state: foldEvents(read.events, read.seenIds, from), read, retired, window, skippedSnapshot };

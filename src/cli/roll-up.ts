@@ -2,6 +2,7 @@ import type { Roster } from '../config/roster.ts';
 import type { KitConfig } from '../config/types.ts';
 import { formatAddress, type SessionAddress } from '../core/address.ts';
 import type { TeamPaths } from '../core/home.ts';
+import { retiredOf, withOwnRetired } from '../register/retired.ts';
 import type { RegisterSnapshot } from '../register/snapshot.ts';
 import { JsonlEventLog } from '../register/store.ts';
 import type { TasksElsewhere, TreeRanking } from '../register/tree.ts';
@@ -60,7 +61,7 @@ export async function subtreeOf(runtime: CliRuntime, own: TreeTeam, kitTree: Kit
     belowRead.push(await readOf(runtime, member, loaded, kitTree));
   }
   const treeTasks = new TreeTasks(runtime, kitTree, new Map([ownRead, ...belowRead].map((read) => [read.team, read.snapshot])));
-  const withElsewhere = async (read: ReadTeam): Promise<RolledTeam> => ({ ...read, elsewhere: await treeTasks.elsewhereFor(read.team) });
+  const withElsewhere = async (read: ReadTeam): Promise<RolledTeam> => ({ ...read, elsewhere: withOwnRetired(retiredOf(read.snapshot), await treeTasks.elsewhereFor(read.team)) });
   const rolledOwn = await withElsewhere(ownRead);
   const rolled = [rolledOwn];
   for (const read of belowRead) {

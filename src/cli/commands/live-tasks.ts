@@ -10,6 +10,7 @@ import type { CuttableNote } from '../../hooks/session-start.ts';
 import { MeetingSchedule } from '../../meeting/schedule.ts';
 import type { Task } from '../../register/fold.ts';
 import { heldFirst } from '../../register/leader-wait.ts';
+import { retiredOf, withOwnRetired } from '../../register/retired.ts';
 import { JsonlEventLog } from '../../register/store.ts';
 import { TaskTree } from '../../register/tree.ts';
 import { teamZone, type Kit } from '../kit.ts';
@@ -55,7 +56,9 @@ export interface LiveTree {
  * register cannot be read; each caller says so in its own words.
  */
 export async function readLiveTree(runtime: CliRuntime, paths: TeamPaths, config: KitConfig, zone: TimeZone): Promise<LiveTree> {
-  const [{ state }, elsewhere] = await Promise.all([new JsonlEventLog(runtime.files, paths.events).read(), new KitTreeTasks(runtime, paths.team).read()]);
+  const [snapshot, others] = await Promise.all([new JsonlEventLog(runtime.files, paths.events).read(), new KitTreeTasks(runtime, paths.team).read()]);
+  const { state } = snapshot;
+  const elsewhere = withOwnRetired(retiredOf(snapshot), others);
   const ranking = await teamRanking(runtime, paths, config, state.tasks.values());
   const now = runtime.clock.now();
   return { tasks: [...state.tasks.values()], tree: new TaskTree(state.tasks, new Date(now), zone, undefined, elsewhere, ranking), now };

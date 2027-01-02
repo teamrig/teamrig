@@ -1,8 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { formatConfig } from '../config/load.ts';
 import type { CliHarness, CliResult, RunOptions } from '../testing/cli-harness.ts';
-import { teamEventsOf, teamHomeOf, treeHarness } from '../testing/team-tree.ts';
+import { SUB_TEAMS, teamConfigOf, teamEventsOf, teamHomeOf, treeHarness } from '../testing/team-tree.ts';
 import { EXIT } from './runtime.ts';
 
 const WEB: RunOptions = { env: { TEAMRIG_TEAM: 'web' } };
@@ -80,6 +81,20 @@ describe("a read in one team of a tree judges a wait on another register's task 
     assert.equal(readyT2(await ok(kit, ['check', '--all', '--session', 'front'], WEB)), false);
     await ok(kit, ['set', 'T1', '--status', 'dropped', '--note', 'not needed', '--session', 'lead']);
     assert.equal(readyT2(await ok(kit, ['check', '--all', '--session', 'front'], WEB)), true);
+  });
+
+  it('warns of a verify step due before new work only once the task its proof waits on elsewhere finishes', async () => {
+    const kit = await seeded();
+    await kit.files.write(teamConfigOf('web'), formatConfig({ ...SUB_TEAMS['web'], register: { verifyGate: 'warn' } }));
+    await ok(kit, ['set', 'T1', '--status', 'in-progress', '--session', 'lead']);
+    await ok(kit, ['set', 'T2', '--status', 'verifying', '--waits', 'task:T1', '--note', 'shipped', '--followups', 'none', '--proof', 'the root run', '--session', 'front'], WEB);
+    await ok(kit, add('New work', '--owner', 'front'), WEB);
+    await ok(kit, add('More new work', '--owner', 'front'), WEB);
+    const dueWarnings = async (id: string): Promise<number> =>
+      (await ok(kit, ['set', id, '--status', 'in-progress', '--session', 'front'], WEB)).stderr.filter((line) => line.includes('due to verify first')).length;
+    assert.equal(await dueWarnings('T3'), 0, 'app still works on T1');
+    await ok(kit, ['set', 'T1', '--status', 'dropped', '--note', 'not needed', '--session', 'lead']);
+    assert.equal(await dueWarnings('T4'), 1);
   });
 
   it('judges each team of a roll-up against the registers the roll-up read', async () => {
