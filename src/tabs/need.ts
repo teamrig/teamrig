@@ -227,9 +227,10 @@ export class TabNeedStore {
 
   /**
    * Marks that a tab's ask began, changed or ended. Called after the tab file's own change, so a reader that sees the
-   * mark reads the new ask. Readers go by the file's change time; its text, the tab it was for, is for a person.
+   * mark reads the new ask, and by the tab that finds an asking tab's process ended, which changes no tab file. Readers
+   * go by the file's change time; its text, the tab it was for, is for a person.
    */
-  private async stampAsks(id: string): Promise<void> {
+  async stampAsks(id: string): Promise<void> {
     await this.files.write(this.asksPath, `${id}\n`);
   }
 

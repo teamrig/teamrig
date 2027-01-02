@@ -332,6 +332,8 @@ export interface TeamPaths {
   readonly needsYouSent: string;
   /** Held while a tab marks the asks it sends the OS notification of. */
   readonly needsYouLock: string;
+  /** Which tab looks for asking tabs that ended, and the proof that each still runs (src/tabs/ask-watch.ts). */
+  readonly needsYouWatch: string;
   /** Each tab held on a permission prompt the owner was paged of, so each hold pages once (src/tabs/prompt-hold.ts). */
   readonly promptHoldsPaged: string;
   /** Each session `teamrig close` ended and `teamrig open` started again, an append-only log (src/sessions/log.ts). */
@@ -495,6 +497,7 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     tabAsks: join(state, 'tab-asks.stamp'),
     needsYouSent: join(state, 'needs-you-sent.json'),
     needsYouLock: join(state, 'needs-you.lock'),
+    needsYouWatch: join(state, 'needs-you-watch.json'),
     promptHoldsPaged: join(state, 'prompt-holds-paged.json'),
     sessionLog: join(state, 'session-log.jsonl'),
     closing: join(state, 'closing'),
