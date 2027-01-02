@@ -2,7 +2,6 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { errorCode, errorMessage } from '../core/guards.ts';
 import type { Env } from '../core/home.ts';
 import { scaledLimitMs } from '../core/time-limit.ts';
-import { HIDDEN_BEGIN_MS, launchHidden } from './hidden-launch.ts';
 
 /** A program started with no shell in between, so each argument reaches it exactly as written. */
 export interface ProgramRequest {
@@ -95,7 +94,7 @@ export interface Interrupts {
 export interface NodeProcessesOptions {
   /** How long an `exit` launcher may run before it counts as started; some stay up as the window. */
   readonly exitWaitMs?: number;
-  /** How long a hidden program's launcher may take to begin, before `scaledLimitMs`. */
+  /** How long a hidden program's launcher may take to begin, before `scaledLimitMs`; `HIDDEN_BEGIN_MS` unless set. */
   readonly hiddenBeginMs?: number;
   readonly interrupts?: Interrupts;
 }
@@ -266,9 +265,10 @@ try {
  * when this resolves, so the program is no longer a descendant of this process and outlives a kill of it with every
  * process it started. That is how Claude Code ends a hook past its timeout (taskkill /T on Windows), which took the
  * automatic restart a Stop hook had just started with it. A launcher that never begins is ended and started once more,
- * then reported as failed (T7981).
+ * then reported as failed (T7981). What holds the launcher to its limit loads at the first hidden
+ * start, as every guard's start loads this file (hook-guard-closure.test.ts).
  */
-async function startHiddenProgram(request: HiddenRequest, beginMs: number): Promise<StartOutcome> {
+async function startHiddenProgram(request: HiddenRequest, beginMs: number | undefined): Promise<StartOutcome> {
   const way = request.needsConsole === true && process.platform === 'win32' ? VIA_KEEPER : 'detached';
   const start = () =>
     spawn(process.execPath, ['-e', HIDDEN_LAUNCHER, '--', request.log ?? '', way, request.command, ...request.args], {
@@ -279,7 +279,8 @@ async function startHiddenProgram(request: HiddenRequest, beginMs: number): Prom
       windowsHide: true,
     });
   try {
-    const end = await launchHidden(start, scaledLimitMs(beginMs, request.env));
+    const { HIDDEN_BEGIN_MS, launchHidden } = await import('./hidden-launch.ts');
+    const end = await launchHidden(start, scaledLimitMs(beginMs ?? HIDDEN_BEGIN_MS, request.env));
     if (end.kind === 'failed') {
       return end;
     }
@@ -375,12 +376,11 @@ function runWithoutWindow(request: RunRequest): Promise<RunOutcome> {
 /** Real child processes, each started with no shell. */
 export function nodeProcesses(options: NodeProcessesOptions = {}): Processes {
   const waitMs = options.exitWaitMs ?? EXIT_WAIT_MS;
-  const beginMs = options.hiddenBeginMs ?? HIDDEN_BEGIN_MS;
   const interrupts = options.interrupts ?? process;
   return {
     start: (request) => (request.mode === 'exit' ? startUntilExit(request, waitMs) : startDetached(request)),
     run: (request) => runAttached(request, interrupts),
     runHidden: runWithoutWindow,
-    startHidden: (request) => startHiddenProgram(request, beginMs),
+    startHidden: (request) => startHiddenProgram(request, options.hiddenBeginMs),
   };
 }
