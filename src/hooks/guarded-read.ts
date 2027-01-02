@@ -1,5 +1,6 @@
 import { isHostCopy } from './host-copies-guard.ts';
 import { placeOfPath, type PlacesEnv } from './install-guard.ts';
+import { OWNER_PROOF_FILE } from './owner-proof-files-guard.ts';
 import { inPassRecordFolder } from './pass-record-guard.ts';
 import { samePathKey } from './path-spelling.ts';
 import { EXEC_LOG_FILE } from './service-role-guard.ts';
@@ -7,7 +8,7 @@ import { TEAM_CONFIG_FILE } from './team-config-line.ts';
 
 /**
  * The places a session reads with `teamrig view` (T7703, security verdict option C): the files the install, service-role,
- * host-copies and pass-record guards keep a session's shell line from naming at all, since a line's writes cannot be told
+ * host-copies, owner proof and pass-record guards keep a session's shell line from naming at all, since a line's writes cannot be told
  * from its reads. Each is judged by the guard's own predicate, on the path's real path, so a link in a place that leads
  * out of it reads as where it leads. A path in none of them is no place of `view`'s, a private file included.
  */
@@ -27,6 +28,9 @@ export async function guardedPlaceOf(real: string, env: GuardedReadEnv): Promise
   const key = samePathKey(real, env.cwd, env.platform);
   if (EXEC_LOG_FILE.test(key)) {
     return "a team's exec log";
+  }
+  if (OWNER_PROOF_FILE.test(key)) {
+    return "a team's owner proofs";
   }
   if (TEAM_CONFIG_FILE.test(key)) {
     return "a team's config";

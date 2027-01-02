@@ -3,6 +3,7 @@ import type { TeamPaths } from '../../core/home.ts';
 import { ID_PATTERN } from '../../core/ids.ts';
 import { deliveryWritePlacesOf } from '../../delivery/write-places.ts';
 import { handoverWriteGuardReply } from '../../hooks/handover-write-guard.ts';
+import { ownerProofFilesGuardReply } from '../../hooks/owner-proof-files-guard.ts';
 import { passRecordGuardReply } from '../../hooks/pass-record-guard.ts';
 import { stateWriteGuardReply, writesAFile } from '../../hooks/state-write-guard.ts';
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
@@ -46,6 +47,20 @@ function ownStateWriteGuardReplyOf(guard: GuardLoad | undefined, event: HookEven
 }
 
 /**
+ * The owner proof guard's reply for the teams given (T7863): a refusal of a file tool writing the owner-act log, the
+ * nonce ledger or the enrolment record of one of them; none when it lets the call go.
+ */
+async function ownerProofFilesReplyOf(runtime: CliRuntime, teams: readonly TeamPaths[], event: HookEvent): Promise<HookReply | undefined> {
+  return ownerProofFilesGuardReply(event, {
+    cwd: runtime.cwd,
+    platform: runtime.platform,
+    canonical: (path) => runtime.worktrees.files.canonical(path),
+    teams,
+    fileRoutes: fileRoutesOf(runtime),
+  });
+}
+
+/**
  * The handover write guard's reply (T6385): a refusal of a file tool's write in any team's handover folder but the
  * tab's own `<id>/<id>.md` in its own team's; none when it lets the call go. The tab's session is read only for a write
  * that lands in a handover folder.
@@ -67,9 +82,10 @@ async function handoverWriteGuardReplyOf(runtime: CliRuntime, kit: Kit | undefin
 /**
  * The pass record guard's reply, as `hook pass-record-guard` and its member of `hook guards` both give it: a refusal
  * of a session's own write of a tree's pass record, else of a file tool's write of the delivery queue's own files or of
- * a team's chat folder (#2806), whose outbox speaks as that team's lead, else of a file tool's write of a handover not
- * the tab's own. Only a file tool's call opens the team configs. The tab's own team is answered before any other team
- * is opened, so another team that cannot be opened never takes its refusal away.
+ * a team's chat folder (#2806), whose outbox speaks as that team's lead, or of a team's owner proof files (T7863), which
+ * say what the owner's key signed, else of a file tool's write of a handover not the tab's own. Only a file tool's call
+ * opens the team configs. The tab's own team is answered before any other team is opened, so another team that cannot be
+ * opened never takes its refusal away.
  */
 export async function passRecordGuardReplyOf(runtime: CliRuntime, event: HookEvent, guard: () => Promise<GuardLoad | undefined>): Promise<HookReply | undefined> {
   const passRecord = passRecordGuardReply(event, runtime.userHome, fileRoutesOf(runtime));
@@ -77,20 +93,26 @@ export async function passRecordGuardReplyOf(runtime: CliRuntime, event: HookEve
     return passRecord;
   }
   const load = await guard();
-  const own = ownStateWriteGuardReplyOf(load, event);
+  const ownPaths = load?.kit === undefined ? [] : [load.kit.paths];
+  const own = ownStateWriteGuardReplyOf(load, event) ?? (await ownerProofFilesReplyOf(runtime, ownPaths, event));
   if (own !== undefined) {
     return own;
   }
   const teams = await guardedTeamsOf(runtime, load?.kit);
   const chats = teams.map(({ paths }) => chatWritePlacesOf(paths));
-  return stateWriteGuardReply(event, ...chats) ?? (await handoverWriteGuardReplyOf(runtime, load?.kit, teams, event));
+  const others = teams.filter((team) => !team.own).map(({ paths }) => paths);
+  return (
+    stateWriteGuardReply(event, ...chats) ??
+    (await ownerProofFilesReplyOf(runtime, others, event)) ??
+    (await handoverWriteGuardReplyOf(runtime, load?.kit, teams, event))
+  );
 }
 
 /**
  * PreToolUse on Bash, PowerShell and the file-writing tools: refuses a session's own write of a tree's pass record,
- * a file tool's write of the delivery queue's own files or of a team's chat folder (#2806), files only teamrig's
- * tools write, and a file tool's write of a handover not the tab's own. The state and handover checks ride this
- * hook, already on the file tools, so an edit starts no extra hook process; only a file tool's call opens the team
- * configs.
+ * a file tool's write of the delivery queue's own files, of a team's chat folder (#2806) or of its owner proof files
+ * (T7863), files only teamrig's tools write, and a file tool's write of a handover not the tab's own. The state, owner
+ * proof and handover checks ride this hook, already on the file tools, so an edit starts no extra hook process; only a
+ * file tool's call opens the team configs.
  */
 export const passRecordGuard = teamGuardHook((runtime, event) => passRecordGuardReplyOf(runtime, event, () => guardLoadOf(event.cwd, runtime)));

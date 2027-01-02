@@ -1118,6 +1118,32 @@ describe('runCli: hook pass-record-guard', () => {
     }
   });
 
+  it("refuses a file tool writing any team's owner proof files, on a broken config too, and lets a project's file of the name be written (T7863)", async () => {
+    // The paths are joined on this host, so the guard reads them as this host's.
+    const run: RunOptions = { platform: process.platform };
+    for (const kit of [new CliHarness(), new CliHarness('{ not json')]) {
+      await kit.files.write(join(KIT, 'teams', 'web', 'config.json'), JSON.stringify(TEAM));
+      for (const team of ['app', 'web']) {
+        for (const file of ['owner-acts.jsonl', 'owner-proof-nonces.json', 'owner-proof-enrolment.json']) {
+          const result = await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: write(join(KIT, 'teams', team, 'state', file)) });
+          assert.equal(decisionOf(result), 'deny', `${team} ${file}`);
+          assert.match(reasonOf(result) ?? '', /teamrig owner proof guard/, `${team} ${file}`);
+        }
+      }
+    }
+    assert.deepEqual(await new CliHarness().run(['hook', 'pass-record-guard'], { ...run, stdin: write(join(APP, 'owner-acts.jsonl')) }), { code: EXIT.ok, stdout: [], stderr: [] });
+  });
+
+  it("refuses a file tool writing the tab's own team's owner proof files while another team cannot be opened (T7863)", async () => {
+    const kit = new CliHarness();
+    const web = join(KIT, 'teams', 'web', 'config.json');
+    await kit.files.write(web, JSON.stringify(TEAM));
+    kit.files.denyRead(web);
+    const result = await kit.run(['hook', 'pass-record-guard'], { platform: process.platform, stdin: write(join(TEAM_HOME, 'state', 'owner-acts.jsonl')) });
+    assert.equal(decisionOf(result), 'deny');
+    assert.match(reasonOf(result) ?? '', /teamrig owner proof guard/);
+  });
+
   it("refuses a file tool writing another session's handover, any owner turns or another team's, and lets the tab write its own (T6385)", async () => {
     // The paths are joined on this host, so the guard reads them as this host's.
     const run: RunOptions = { env: { TEAMRIG_SESSION: 'alpha' }, platform: process.platform };

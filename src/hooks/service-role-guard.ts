@@ -8,6 +8,7 @@ import { opaqueGuardedWords, runsOfReadings, teamrigLaunchOf } from './exec-guar
 import { chatFolderRefusalOf, namesChatFolder } from './chat-folder-line.ts';
 import { aliasFormOf, nativePathOf, openedNameOf, samePathKey } from './path-spelling.ts';
 import { hostCopiesRefusalOf, isHostCopy, namesHostCopies } from './host-copies-guard.ts';
+import { namesOwnerProofFile, ownerProofFilesRefusalOf } from './owner-proof-files-guard.ts';
 import { heldBack, refusal } from './permission.ts';
 import { readRouteOf } from './read-route.ts';
 import { namesTeamConfig, TEAM_CONFIG_FILE } from './team-config-line.ts';
@@ -31,7 +32,8 @@ import { isLoneTeamrigView } from './teamrig-view-line.ts';
  * runtime pin's, so a session's file tool writing it, by any spelling that reaches it, and a shell line naming it are
  * refused; only `teamrig exec` appends to it, and `teamrig exec status`, `teamrig view` and the host's file read tool read it. And it holds each
  * team's folder of checked terminal host copies (`host-copies-guard.ts`, #2282), which teamrig runs, and
- * refuses a shell line that names a team's chat folder (`chat-folder-line.ts`, #2806), whose outbox speaks as the lead.
+ * refuses a shell line that names a team's chat folder (`chat-folder-line.ts`, #2806), whose outbox speaks as the lead,
+ * or one of its owner proof files (`owner-proof-files-guard.ts`, T7863), which say what the owner's key signed.
  */
 
 /** The `teamrig roles` commands that change who holds a role. */
@@ -270,6 +272,9 @@ export async function serviceRoleGuardReply(event: HookEvent, env: ServiceRoleGu
   }
   if (namesChatFolder([call.command, ...call.readings], cwd, env)) {
     return refusal(chatFolderRefusalOf(`this ${call.name} line names a team's chat folder or runs in it, and a shell line's writes cannot be told from its reads`));
+  }
+  if (namesOwnerProofFile([call.command, ...call.readings], cwd, env)) {
+    return refusal(ownerProofFilesRefusalOf(`this ${call.name} line names a file of a team's owner proofs, and a shell line's writes cannot be told from its reads`, env.fileRoutes));
   }
   const context: ProgramsContext = { cwd, home: env.home, dialect: call.dialect };
   const runs = runsOfReadings(call.readings, context);
