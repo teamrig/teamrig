@@ -166,7 +166,11 @@ export function readBack(source: RegisterSnapshot, compaction: Compaction, marke
   return { unchanged, problems };
 }
 
-/** The working set held against the whole history: equal on every task it keeps; the rest finished and counted as retired. */
+/**
+ * The working set held against the whole history: equal on every task it keeps; the rest finished, or moved to
+ * another team, and counted as retired. A compaction retires a moved task with its moved line (compaction.ts), so
+ * the history alone still knows of the move.
+ */
 function historyProblems(working: RegisterSnapshot, history: RegisterSnapshot): string[] {
   const problems = countProblems('the working set', working, history);
   for (const [id, task] of history.state.tasks) {
@@ -177,7 +181,11 @@ function historyProblems(working: RegisterSnapshot, history: RegisterSnapshot): 
       problems.push(`${id} folds otherwise in the working set than in the history`);
     }
   }
-  const missing = history.state.tasks.size - working.state.tasks.size;
+  const movedAway = [...history.state.moved].filter(([id]) => !working.state.moved.has(id));
+  for (const [id, team] of movedAway) {
+    if (working.state.tasks.has(id)) problems.push(`${id} moved to ${team} in the history and is still in the working set`);
+  }
+  const missing = history.state.tasks.size + movedAway.length - working.state.tasks.size;
   if (missing !== (working.retired?.count ?? 0)) {
     problems.push(`the working set counts ${working.retired?.count ?? 0} retired task(s) where the history has ${missing} outside it`);
   }
