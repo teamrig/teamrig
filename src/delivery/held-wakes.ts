@@ -113,6 +113,11 @@ export class HeldWakes {
     await this.ports.files.remove(this.fileOf(wake));
   }
 
+  /** The places of the wakes held and not released, first to go first; none with the ceiling off, which holds none. */
+  async places(): Promise<readonly StartPlace[]> {
+    return this.ports.ceiling.off ? [] : this.waiting();
+  }
+
   /** Releases the held wakes the host has room for; reads no CPU with none held. */
   async release(): Promise<void> {
     if (this.ports.ceiling.off || (await this.waiting()).length === 0) {
