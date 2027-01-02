@@ -914,12 +914,13 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       out, was started by a push, pull_request, merge_group or schedule, and ran fewer than 3 times;
       the id is the number after /runs/ in the run's address; changes no code, setting or secret, so
       it needs no task or approval
-  issue links [--repo <owner/name>] [--yes]   puts the task tree on the issues of github.repos: each
+  issue links [--repo <owner/name>] [--task <id>] [--yes]   puts the task tree on the issues of github.repos: each
       task planned after or waiting on another, both mirrored in one repository, is marked blocked by
       it on GitHub, and a part of one feature (--level feature) becomes its sub-issue; a sub-issue
       under a task that is not a feature and only planned after it comes off; without --yes it reads
       the links GitHub has and shows what it would change, writing nothing; never removes or moves a
-      link a person set; skips and names a link GitHub refuses as a loop of links and adds the rest;
+      link a person set; --task limits it to the links of that task and the parts under it (a feature's
+      parts, and theirs); skips and names a link GitHub refuses as a loop of links and adds the rest;
       any other failure stops a repository, and a rerun adds only what is still missing
   github advisory collaborators --add <login> | --remove <login> [--advisory <id>] [--repo <owner/name>]
       [--task <id>] [--yes]   gives a person a seat on the private security advisories of

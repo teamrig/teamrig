@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { Task } from '../register/fold.ts';
 import { testTask } from '../testing/task.ts';
 import type { LinkedIssue } from './issue.ts';
-import { changedIssues, planLinks, refTarget } from './links.ts';
+import { changedIssues, planLinks, refTarget, taskTree } from './links.ts';
 
 const REPO = 'acme/web';
 
@@ -206,5 +206,68 @@ describe('planLinks', () => {
     );
     assert.deepEqual(plan.writes, []);
     assert.deepEqual([plan.present, plan.otherRepo, plan.missing], [0, 0, 0]);
+  });
+});
+
+describe('taskTree', () => {
+  it("holds a feature, its parts and theirs, never what one is only planned after or waits on (T7442)", () => {
+    const all = tasks(
+      mirrored('T9', 9, { level: 'feature', after: ['T10', 'T11', 'T99'] }),
+      mirrored('T10', 10, { level: 'feature', after: ['T12'] }),
+      mirrored('T11', 11, { after: ['T13'], status: 'waiting', waits: [{ kind: 'task', id: 'T14' }] }),
+      mirrored('T12', 12),
+      mirrored('T13', 13),
+      mirrored('T14', 14),
+    );
+    assert.deepEqual([...taskTree(all, 'T9')].sort(), ['T10', 'T11', 'T12', 'T9']);
+    assert.deepEqual([...taskTree(all, 'T11')], ['T11']);
+  });
+
+  it('ends on features that hold each other, and is empty for a task not in the register (T7442)', () => {
+    const all = tasks(mirrored('T9', 9, { level: 'feature', after: ['T10'] }), mirrored('T10', 10, { level: 'feature', after: ['T9'] }));
+    assert.deepEqual([...taskTree(all, 'T9')].sort(), ['T10', 'T9']);
+    assert.deepEqual([...taskTree(all, 'T1')], []);
+  });
+});
+
+describe('planLinks within one tree', () => {
+  it("plans the tree's links only, a part's blocker outside it among them, and no other task's (T7442)", () => {
+    const all = tasks(
+      mirrored('T9', 9, { level: 'feature', after: ['T10'] }),
+      mirrored('T10', 10, { after: ['T13'] }),
+      mirrored('T13', 13, { after: ['T14'] }),
+      mirrored('T14', 14),
+      mirrored('T8', 8, { level: 'feature', after: ['T14', 'T15'] }),
+      testTask({ id: 'T15', ref: 'gh:acme/api#3' }),
+    );
+    const plan = planLinks(all, REPO, [issue(8), issue(9), issue(10), issue(13), issue(14)], taskTree(all, 'T9'));
+    assert.deepEqual(plan.writes, [
+      { kind: 'blocked-by', target: { repo: REPO, number: 9 }, blocker: { repo: REPO, number: 10 }, blockerId: 1010 },
+      { kind: 'sub-issue', parent: { repo: REPO, number: 9 }, child: { repo: REPO, number: 10 }, childId: 1010 },
+      { kind: 'blocked-by', target: { repo: REPO, number: 10 }, blocker: { repo: REPO, number: 13 }, blockerId: 1013 },
+    ]);
+    assert.deepEqual([plan.present, plan.otherParent, plan.manyWholes, plan.otherRepo, plan.missing], [0, 0, 0, 0, 0]);
+  });
+
+  it('gives a part that a feature outside the tree holds too no parent, as a run over every task would (T7442)', () => {
+    const all = tasks(mirrored('T8', 8, { level: 'feature', after: ['T10'] }), mirrored('T9', 9, { level: 'feature', after: ['T10'] }), mirrored('T10', 10));
+    const plan = planLinks(all, REPO, [issue(8), issue(9), issue(10)], taskTree(all, 'T9'));
+    assert.deepEqual(plan.writes, [{ kind: 'blocked-by', target: { repo: REPO, number: 9 }, blocker: { repo: REPO, number: 10 }, blockerId: 1010 }]);
+    assert.equal(plan.manyWholes, 1);
+  });
+
+  it("takes off no sub-issue of a task outside the tree, so its part keeps that parent and gets only its blocker (T7442)", () => {
+    const all = tasks(mirrored('T8', 8, { after: ['T10'] }), mirrored('T9', 9, { level: 'feature', after: ['T10'] }), mirrored('T10', 10));
+    const issues = [issue(8, { blockedBy: [10] }), issue(9), issue(10, { parent: { repo: REPO, number: 8 } })];
+    const scoped = planLinks(all, REPO, issues, taskTree(all, 'T9'));
+    assert.deepEqual(scoped.writes.map((write) => write.kind), ['blocked-by']);
+    assert.equal(scoped.otherParent, 1);
+    assert.deepEqual(planLinks(all, REPO, issues, taskTree(all, 'T8')).writes.map((write) => write.kind), ['sub-issue-remove']);
+  });
+
+  it('keeps a sub-issue a feature outside the tree asks for on the same issue (T3352, T7442)', () => {
+    const all = tasks(mirrored('T9', 9, { level: 'feature', after: ['T10'] }), mirrored('T19', 9, { after: ['T10'] }), mirrored('T10', 10));
+    const plan = planLinks(all, REPO, [issue(9, { blockedBy: [10] }), issue(10, { parent: { repo: REPO, number: 9 } })], taskTree(all, 'T19'));
+    assert.deepEqual(plan.writes, []);
   });
 });

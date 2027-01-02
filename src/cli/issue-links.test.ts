@@ -102,6 +102,41 @@ describe('teamrig issue links', () => {
     assert.equal(again.stdout[1], 'REPO acme/web: 0 issue(s) to change, 0 link(s) to add, 1 already there');
   });
 
+  it("limits a run to one task's tree with --task, and its preview names the same limits for --yes (T7442)", async () => {
+    const kit = await treeKit();
+    const other = await kit.run(['add', '--title', 'Another task', '--ref', 'gh:acme/web#12', '--after', 'T1', '--description', 'what and why', '--priority', 'p1'], AS_LEAD);
+    assert.equal(other.code, EXIT.ok, other.stdout.join('\n'));
+    const gh = repoGh();
+    const all = await kit.run(['issue', 'links'], { ...AS_LEAD, gh });
+    assert.ok(all.stdout.includes('BLOCKED-BY #12 by #10'), all.stdout.join('\n'));
+    const preview = await kit.run(['issue', 'links', '--repo', 'acme/web', '--task', 'T4'], { ...AS_LEAD, gh });
+    assert.equal(preview.code, EXIT.ok, [...preview.stdout, ...preview.stderr].join('\n'));
+    assert.deepEqual(preview.stdout, [
+      "TREE T4: 4 task(s), it and the parts under it; no other task's links are planned",
+      READ_LOGIN,
+      'REPO acme/web: 1 issue(s) to change, 4 link(s) to add, 0 already there',
+      'LEFT acme/web: 1 edge(s) to another repository are left for a person',
+      ...PLAN,
+      'PREVIEW nothing was written; teamrig issue links --repo acme/web --task T4 --yes adds the links above',
+    ]);
+    const wrote = await kit.run(['issue', 'links', '--task', 'T4', '--yes'], { ...AS_LEAD, gh });
+    assert.deepEqual(wrote.stdout.slice(-1), ['WROTE 4 link(s) on GitHub; the task list was only read']);
+    const writes = gh.ran.filter((request) => isLinkAdd(request.args));
+    assert.equal(writes.length, 4);
+    assert.ok(writes.every((request) => request.args[1]?.startsWith('repos/acme/web/issues/9/') === true));
+  });
+
+  it('refuses a --task the register does not have or that is no task id, running no gh (T7442)', async () => {
+    const kit = await treeKit();
+    const gh = repoGh();
+    const unknown = await kit.run(['issue', 'links', '--task', 'T99', '--yes'], { ...AS_LEAD, gh });
+    assert.equal(unknown.code, EXIT.refused);
+    assert.match([...unknown.stdout, ...unknown.stderr].join('\n'), /register has no T99/u);
+    const typo = await kit.run(['issue', 'links', '--task', 'goal', '--yes'], { ...AS_LEAD, gh });
+    assert.notEqual(typo.code, EXIT.ok);
+    assert.deepEqual(gh.ran, []);
+  });
+
   it('stops a repository at its first failed link, and exits 1', async () => {
     const kit = await treeKit();
     const gh = repoGh().failsWrite({ end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Server Error (HTTP 502)\n' });

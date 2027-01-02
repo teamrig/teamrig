@@ -2739,6 +2739,10 @@ is only read. Exit 1 when a repository could not be read or a link not added, 2 
 Flags:
 
 - `--repo <owner/name>`: only that repository, one of the team's listed repositories.
+- `--task <id>`: only the links of that task and the parts under it: a feature's parts, and theirs when a part is a
+  feature too. A task one of them is only planned after or waits on still blocks it, but its own links are not planned.
+  A part under another parent, or of a feature outside the tree too, gets only its blocker. The `TREE` line counts the
+  tasks; refused for a task the register does not have.
 - `--yes`: add the links shown.
 
 Example:
