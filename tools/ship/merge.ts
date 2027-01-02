@@ -1373,7 +1373,7 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
   const polling = { timeoutMs: args.timeoutMin * 60_000, intervalMs: args.intervalS * 1000 };
   const main = mainBranchOf(git, profile.main);
   const status = deps.stepStatus(repo, sha);
-  const checks = (): Proof => ciProof(gh, repo, head, { names: profile.checks, summary: profile.summary, flaky: profile.flaky, conditional: profile.conditional, checkMinutes: profile.checkMinutes }, deps.waiter, polling, status);
+  const checks = (): Proof => ciProof(gh, repo, head, { names: profile.checks, summary: profile.summary, flaky: profile.flaky, conditional: profile.conditional, scans: profile.scans, checkMinutes: profile.checkMinutes }, deps.waiter, polling, status);
   const route = landingRouteOf(args, profile);
   const queued = route === 'queue';
   // Under the merge queue the queue orders the landings, so the head takes no landing turn: one would hold every

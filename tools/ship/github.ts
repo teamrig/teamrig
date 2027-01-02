@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { scaledLimitMs } from '../../src/core/time-limit.ts';
 import { isRecord, listAt, numberAt, recordOf, stringAt } from './json.ts';
+import type { Scan } from './repos.ts';
 
 /**
  * ship's GitHub reads and writes through `gh api`, with the ship token in that child's GH_TOKEN only.
@@ -8,7 +9,9 @@ import { isRecord, listAt, numberAt, recordOf, stringAt } from './json.ts';
  * proof that a check passed comes from the Actions jobs of the head sha (Actions: read) and its commit
  * statuses (Commit statuses: read). A listed check that neither shows is missing, and missing is a fail. Only when the
  * Actions run list shows no run of the head are the commit's check suites read, to find its runs a second way; on a
- * public repo any token reads them, and a refusal leaves the checks as the run list gave them (`runsFromSuites`).
+ * public repo any token reads them, and a refusal leaves the checks as the run list gave them (`runsFromSuites`). A code
+ * scan's result is another app's check run, so it is read from the commit's check runs, on a public repo only
+ * (`scanOutcome`).
  * Actions: write lets the merge re-run a job GitHub cancelled before any step ran (`rerunFailedJobs`).
  */
 
@@ -282,6 +285,8 @@ export interface RequiredChecks {
   readonly checkMinutes: number;
   /** Checks the summary's run makes only for some changes, not waited for once the summary passed without them (repos.ts `conditional`). */
   readonly conditional: readonly string[];
+  /** The code scans whose result must pass too, where the scan ran (repos.ts `scans`). */
+  readonly scans: readonly Scan[];
 }
 
 const PLANNED_OUT = 'not made by its run, whose summary passed: a check this change does not need';
@@ -499,7 +504,41 @@ function jobsOf(gh: Gh, repo: string, run: Run, now: number, memo: JobsMemo | un
 }
 
 /**
- * Every listed check of a commit on `branch`, read from the Actions jobs and the commit statuses. Only the runs of
+ * What `scan`'s app reports for `sha`: its newest check run of that name, which fails on a new finding while the job
+ * that ran the scan passed (T6553). Anything but a success is a fail, `neutral` too: there the app could not compare
+ * the scan with main, so it vouches for nothing. None yet is missing, and waits. The result of any branch counts, as
+ * GitHub names no branch on a fork's, and each scan of one sha reads the same code. A refused read throws, and so ends
+ * the merge: an unread result is no pass.
+ */
+function scanOutcome(gh: Gh, repo: string, sha: string, { result, app }: Scan): CheckOutcome {
+  const checkRuns = listAt(gh(['api', `repos/${repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent(result)}&per_page=100`]), 'check_runs', 'check runs');
+  const own = checkRuns.filter(checkRun => isRecord(checkRun['app']) && checkRun['app']['slug'] === app);
+  const [newest] = own.sort((a, b) => numberAt(b, 'id', 'check run') - numberAt(a, 'id', 'check run'));
+  if (newest === undefined) return { name: result, state: 'missing', detail: `no check run of that name by ${app}`, reruns: [] };
+  const status = stringAt(newest, 'status', 'check run');
+  if (status !== 'completed') return { name: result, state: 'pending', detail: status, reruns: [] };
+  const conclusion = newest['conclusion'];
+  if (conclusion === 'success') return { name: result, state: 'passed', detail: 'success', reruns: [] };
+  const output = newest['output'];
+  const why = [conclusion, isRecord(output) ? output['title'] : null, newest['html_url']].filter(part => typeof part === 'string');
+  return { name: result, state: 'failed', detail: why.join(', '), reruns: [] };
+}
+
+/**
+ * `outcomes` with those of the scans that ran: each scan's job, then, once every check and scan job passed, its result
+ * (`scanOutcome`), so a poll that waits anyway spends no extra call (T6376). A scan with no job among `jobs` was not
+ * made for this change (a docs-only one), so nothing of it is waited for. A job merely not listed yet looks the same,
+ * but its workflow starts on the same push as the checks, which run for minutes more, so it shows before they pass.
+ */
+function withScans(gh: Gh, repo: string, sha: string, outcomes: readonly CheckOutcome[], jobs: readonly Job[], scans: readonly Scan[]): CheckOutcome[] {
+  const ran = scans.filter(scan => jobs.some(job => job.name === scan.job));
+  const read = [...outcomes, ...evaluate(ran.map(scan => scan.job), jobs, [])];
+  return verdictOf(read) === 'passed' ? [...read, ...ran.map(scan => scanOutcome(gh, repo, sha, scan))] : read;
+}
+
+/**
+ * Every listed check of a commit on `branch`, read from the Actions jobs and the commit statuses, and the result of
+ * each code scan that ran (`withScans`). Only the runs of
  * that branch count: the same sha re-shipped under a new branch name (the route after a cancelled job) still carries
  * the old branch's runs, and before the new branch's run exists those were all there was, so its cancel failed the
  * merge (T2749). The new branch's checks are missing until its run starts, and missing waits. When the run list shows
@@ -514,6 +553,7 @@ export function readChecks(gh: Gh, repo: string, sha: string, branch: string, re
   const listed = runs.flatMap(run => jobsOf(gh, repo, run, now, memo));
   const jobs = settleJobs(listed, runs, now, required.checkMinutes);
   const statuses = parseStatuses(gh(['api', `repos/${repo}/commits/${sha}/status`]));
-  const outcomes = plannedOut(evaluate(required.names, jobs, statuses, required.summary, required.flaky), required.summary, required.conditional);
-  return { outcomes, ciStarted: fromSuites?.suites !== 0 || statuses.length > 0, awaitsRunner: awaitsRunner(required.names, jobs, statuses) };
+  const checks = plannedOut(evaluate(required.names, jobs, statuses, required.summary, required.flaky), required.summary, required.conditional);
+  const awaited = [...required.names, ...required.scans.map(scan => scan.job)];
+  return { outcomes: withScans(gh, repo, sha, checks, jobs, required.scans), ciStarted: fromSuites?.suites !== 0 || statuses.length > 0, awaitsRunner: awaitsRunner(awaited, jobs, statuses) };
 }
