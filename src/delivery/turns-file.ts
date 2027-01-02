@@ -1,17 +1,20 @@
 import { join } from 'node:path';
 import type { Files } from '../core/files.ts';
+import { errorCode } from '../core/guards.ts';
 import type { Clock } from '../core/lock.ts';
 import { charge, EMPTY_TURNS, endedAtOf, endedText, isNewerTurns, parseTurns, settle, turnsText, type OpenCharge, type TurnsState } from './class-turns.ts';
 import { MARKER_NAME, MARKER_SUFFIX, markerId } from './lock-records.ts';
+import type { FailedEntry } from './record-folder.ts';
 
 /**
  * The class turns as one look found them: the turns file's text (undefined when there is none), its state once the
- * steps' ends were read, and the names of the ended markers read.
+ * steps' ends were read, the names of the ended markers read, and the markers that could not be.
  */
 export interface TurnsLook {
   readonly text: string | undefined;
   readonly state: TurnsState;
   readonly markers: readonly string[];
+  readonly failed: readonly FailedEntry[];
 }
 
 export interface TurnsFilePorts {
@@ -38,20 +41,32 @@ export class TurnsFile {
    * The class turns as they stand, given the ids of the steps running now (`running`: the lock's live holder and the
    * live shares), which the caller reads BEFORE this reads the ended markers: a release writes its marker before it
    * removes its lock or share, so a step that ends meanwhile is seen running or ended, never neither, which would close
-   * its charge as a dead step's and drop the correction to the minutes it ran.
+   * its charge as a dead step's and drop the correction to the minutes it ran. For the same reason the step of a marker
+   * that cannot be read counts as running: its charge stays open, and its marker stays, until a look can read it.
    */
   async look(running: ReadonlySet<string>): Promise<TurnsLook> {
     const { files } = this.ports;
     const text = await files.read(this.path);
-    const markers = (await files.list(this.ended)).filter((name) => MARKER_NAME.test(name));
+    const names = (await files.list(this.ended)).filter((name) => MARKER_NAME.test(name));
+    const markers: string[] = [];
+    const failed: FailedEntry[] = [];
     const ended = new Map<string, number>();
-    for (const name of markers) {
-      const endedAt = endedAtOf(await files.read(join(this.ended, name)));
+    for (const name of names) {
+      let marker: string | undefined;
+      try {
+        marker = await files.read(join(this.ended, name));
+      } catch (error) {
+        failed.push({ folder: this.ended, name, code: errorCode(error) ?? 'no code' });
+        continue;
+      }
+      markers.push(name);
+      const endedAt = endedAtOf(marker);
       if (endedAt !== undefined) {
         ended.set(markerId(name), endedAt);
       }
     }
-    return { text, state: settle(parseTurns(text), ended, running), markers };
+    const open = new Set([...running, ...failed.map(({ name }) => markerId(name))]);
+    return { text, state: settle(parseTurns(text), ended, open), markers, failed };
   }
 
   /**

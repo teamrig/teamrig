@@ -12,6 +12,7 @@ import { LineKeeper, type KeptStep, type LineKeeperPorts } from './line-keeper.t
 import { runningLocks, type RunningLock } from './line-order.ts';
 import { LineState, type LineTicket } from './line-state.ts';
 import type { LoadingTab, LoadingTabs } from './memory-gate.ts';
+import { entryText } from './record-folder.ts';
 import { TurnsFile, type TurnsLook } from './turns-file.ts';
 
 /** How long a lock file that cannot be read as a lock is left alone: a writer that creates it in two steps may not have finished. */
@@ -92,6 +93,8 @@ export class HostLine {
   private runningIds: ReadonlySet<string> = new Set();
   /** The lock file's text that is no lock, and when it was first seen so. */
   private unknown: { readonly text: string; readonly since: number } | undefined;
+  /** The troubles told since the first of the steps kept now came: the same one comes back at each look. */
+  private readonly told = new Set<string>();
 
   constructor(path: string, ports: HostLinePorts) {
     const { files, clock, signals, timers, readings } = ports;
@@ -119,6 +122,7 @@ export class HostLine {
     if (this.own.size === 0) {
       // Nobody looked since the last step left, so a text seen then may have been written anew.
       this.unknown = undefined;
+      this.told.clear();
     }
     this.own.add(step.ticket);
     try {
@@ -180,7 +184,18 @@ export class HostLine {
     if (rules === undefined || rules.mode === 'serial') {
       return undefined;
     }
-    return { look: await this.turns.look(runningIds), waiting: new Set(waiting.map(({ waiter }) => classOf(waiter, rules))) };
+    const look = await this.turns.look(runningIds);
+    for (const { folder, name, code } of look.failed) {
+      this.tellOnce(`${entryText(folder, name)} could not be read (${code})`);
+    }
+    return { look, waiting: new Set(waiting.map(({ waiter }) => classOf(waiter, rules))) };
+  }
+
+  private tellOnce(text: string): void {
+    if (!this.told.has(text)) {
+      this.told.add(text);
+      this.ports.tell(text);
+    }
   }
 
   /**

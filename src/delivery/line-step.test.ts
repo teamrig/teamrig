@@ -16,7 +16,7 @@ import { WatchedFiles } from '../testing/watched-files.ts';
 import type { Files } from '../core/files.ts';
 import type { AdmissionRules } from './admission.ts';
 import { ADMIT_TTL_MS, AdmitFile } from './admit-file.ts';
-import { parseTurns } from './class-turns.ts';
+import { endedText, EMPTY_TURNS, parseTurns, turnsText } from './class-turns.ts';
 import { CpuGate } from './cpu.ts';
 import { CpuCeiling, heavyStart, MAX_WINDOW_MS } from './cpu-ceiling.ts';
 import { HeldWakes } from './held-wakes.ts';
@@ -24,6 +24,7 @@ import { HostLine, UNREADABLE_GRACE_MS } from './host-line.ts';
 import { WaitReports, type AwayShare, type HostLockInfo, type HostShare, type LockWait, type LockWaiter, type Look, type StepAsk, type Taking, type TicketRequest } from './host-lock.ts';
 import { CHARGE_HOLDS_MS, HostReadings, READING_EVERY_MS, SHARE_START_MS } from './host-readings.ts';
 import { TICKET_GRACE_MS, ticketExpiry } from './line-order.ts';
+import { PID_CHECK_MS, WHOLE_LOOK_MS } from './line-keeper.ts';
 import { LAST_READING_MS, LineStep, RETRY_MS, type StepHolder, type StepHolds } from './line-step.ts';
 import { parseLock, parseShare, parseWaiter, stored } from './lock-records.ts';
 import { MemoryGate } from './memory-gate.ts';
@@ -34,6 +35,7 @@ const LOCK = join('state', 'host.lock');
 const QUEUE = `${LOCK}.queue`;
 const SHARED = `${LOCK}.shared`;
 const TURNS = `${LOCK}.turns.json`;
+const ENDED = `${LOCK}.ended`;
 const AWAY = `${LOCK}.away`;
 const ADMIT = `${LOCK}.admit`;
 const CPU_SAMPLES = `${LOCK}.cpu-samples`;
@@ -203,7 +205,8 @@ function world({ rules = PIPELINE, start = START, memoryGate = false, cpuGate = 
   const alive = (): boolean => true;
   const ceiling = busyPct === undefined && beside === undefined ? undefined : new CpuCeiling(LOCK, 95, { cpu: host, files, clock, sleep: timers.sleep });
   const readings = new HostReadings({ memory, cpu, clock, sleep: timers.sleep, ceiling });
-  const line = new HostLine(LOCK, { files, clock, alive, signals, timers, readings, ceiling, admission, loading: noLoadingTabs, tell: () => {} });
+  const troubles: string[] = [];
+  const line = new HostLine(LOCK, { files, clock, alive, signals, timers, readings, ceiling, admission, loading: noLoadingTabs, tell: (text) => void troubles.push(text) });
   const admit = new AdmitFile(ADMIT, { files, clock, pid: 1, alive });
   const heldWakes = ceiling === undefined ? undefined : new HeldWakes(LOCK, { files, clock, ceiling, admit, newId: () => 'unused' });
   const holds = new NotedHolds(files, clock);
@@ -271,7 +274,7 @@ function world({ rules = PIPELINE, start = START, memoryGate = false, cpuGate = 
     await disk.write(path, stored({ id, pid: OTHER_PID, session: 'other', purpose: 'test', arrivedAt, expiresAt: LATER, ...over }));
     return path;
   };
-  return { clock, disk, files, watched, signals, timers, memory, cpu, host, admission, readings, line, holds, joins, goes, waitsBefore };
+  return { clock, disk, files, watched, signals, timers, memory, cpu, host, admission, readings, line, holds, troubles, joins, goes, waitsBefore };
 }
 
 /** Another process on the host: the starts it lists, and the wakes it holds for the CPU. */
@@ -357,6 +360,36 @@ describe('LineStep: its turn (T8438)', () => {
     await joins('b', SMALL);
     await timers.advance(0);
     assert.deepEqual(parseTurns(await disk.read(TURNS)).open.map(({ ticket }) => ticket), ['a']);
+  });
+
+  it('waits and starts past an ended marker that cannot be read, whose charge is corrected once it can be', async () => {
+    const { disk, files, timers, troubles, joins, goes } = world();
+    const small: StepAsk = { need: { shares: true, reserveMb: 100, expectedMinutes: 1 } };
+    const marker = join(ENDED, 'gone.json');
+    const open = [{ ticket: 'gone', class: 'Improvements', pct: 50, at: '2030-01-08T09:40:00.000Z', minutes: 10 }];
+    await disk.write(TURNS, turnsText({ ...EMPTY_TURNS, classes: new Map([['Improvements', 20]]), open }));
+    await disk.write(marker, endedText('2030-01-08T09:45:00.000Z'));
+    await disk.write(LOCK, stored(lock('held')));
+    files.fail('read', marker, systemError('EBUSY', 'a message with the content'));
+    const first = await joins('a', small, { over: { request: asking(1) } });
+    await timers.advance(10 * WHOLE_LOOK_MS);
+    assert.deepEqual([first.ending().kind, troubles], ['waits', [`${marker} could not be read (EBUSY)`]]);
+
+    await goes(LOCK);
+    await timers.advance(HEARD_MS);
+    takenBy(first);
+    const uncorrected = parseTurns(await disk.read(TURNS));
+    assert.deepEqual([uncorrected.open.map(({ ticket }) => ticket), uncorrected.classes.get('Improvements')], [['gone', 'a'], 22]);
+    assert.ok((await disk.read(marker)) !== undefined, 'the end stays marked until it is counted');
+
+    files.mend('read', marker);
+    const second = await joins('b', small, { over: { request: asking(1) } });
+    await timers.advance(0);
+    takenBy(second);
+    const corrected = parseTurns(await disk.read(TURNS));
+    // It ran 5 minutes of the 10 charged, at half the host: 10 less, beside the 2 of the second step.
+    assert.deepEqual([corrected.open.map(({ ticket }) => ticket), corrected.classes.get('Improvements')], [['a', 'b'], 14]);
+    assert.equal(await disk.read(marker), undefined);
   });
 
   it('has no outcome while it waits', async () => {
