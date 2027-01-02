@@ -23,6 +23,7 @@ import { githubWatcher } from '../../sync/watcher.ts';
 import { TabNeedStore } from '../../tabs/need.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { teamsFolderOf, type KitTree, type TreeTeam } from '../tree.ts';
+import { markedSessionOf } from './hook-input.ts';
 import { servedPathOf, skippedOf, stampsOf, type DocumentSource, type ReadScope } from './read-source.ts';
 
 /**
@@ -49,13 +50,32 @@ export function treeTeamsOf(loaded: KitTree, own: string): TreeTeam[] {
 }
 
 /**
- * The session a host's conversation runs in: the one of the tree's teams whose record of its last start names it,
- * and the newest such start when two records do (a conversation resumed under another session). Null when no
- * record names it. The id is a label, as `--session` is: it proves nothing about who asks.
+ * The session a host's conversation runs in: the one its newest read mark names, as the write gate and the hooks take
+ * a tab's session (`markedSessionOf`), else the one whose record of its last start names it. A tab bound at a prompt,
+ * by its title or its first `inbox read`, has a mark and no start record (T7715). Null when neither names it. The id
+ * is a label, as `--session` is: it proves nothing about who asks.
  */
 export async function selfOf(runtime: CliRuntime, loaded: KitTree, own: string, conversation: string): Promise<SessionPlace | null> {
+  const teams = treeTeamsOf(loaded, own);
+  return (await markedPlaceOf(runtime, teams, own, conversation)) ?? (await startedPlaceOf(runtime, teams, conversation));
+}
+
+/** The session a mark ties the conversation to: the caller's own team first, as the write gate looks, then the tree's order. */
+async function markedPlaceOf(runtime: CliRuntime, teams: readonly TreeTeam[], own: string, conversation: string): Promise<SessionPlace | undefined> {
+  const ownFirst = [...teams.filter(({ kit }) => kit.paths.team === own), ...teams.filter(({ kit }) => kit.paths.team !== own)];
+  for (const { kit, roster } of ownFirst) {
+    const session = await markedSessionOf(runtime, kit, roster, conversation);
+    if (session !== undefined) {
+      return { team: kit.paths.team, session };
+    }
+  }
+  return undefined;
+}
+
+/** The session whose last start names the conversation: the newest such start when two do (one resumed under another session). */
+async function startedPlaceOf(runtime: CliRuntime, teams: readonly TreeTeam[], conversation: string): Promise<SessionPlace | null> {
   let newest: { readonly place: SessionPlace; readonly at: number } | undefined;
-  for (const { kit, config } of treeTeamsOf(loaded, own)) {
+  for (const { kit, config } of teams) {
     const records = await new SessionRecordStore(runtime.files, kit.paths).readEach(config.sessions);
     for (const [session, record] of records) {
       const at = record?.hostSession === conversation ? Date.parse(record.at) : undefined;

@@ -4317,8 +4317,8 @@ is your own.
   `null` unless the ask names a task id, and the ask's words are never served), `since` (when its tab took the
   state), `host` (`{ "id", "name" }` of the program it runs in; `null` on a retired row) and `conversation` (the
   host's id of the conversation it last started in).
-- `self`: `{ "team", "session" }` of the session holding the conversation `--conversation` names, the newest start
-  when two hold it; `null` when you gave none or no session of the tree holds it.
+- `self`: `{ "team", "session" }` of the session holding the conversation `--conversation` names: the one its tab is
+  bound to, else the one that last started in it; `null` when you gave none or no session of the tree holds it.
 - `failures`: each team folder of the kit home whose config cannot be read, as `{ "team", "reason" }`; the rest is
   still served.
 
