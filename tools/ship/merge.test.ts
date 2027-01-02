@@ -800,9 +800,6 @@ interface RunFixture {
   changedPaths?: readonly string[];
 }
 
-/** The git read of what the change branch changes, which sizes its catch-up's host share (T8501). */
-const CHANGED_PATHS_READ = `diff --name-only --no-renames refs/remotes/origin/main...refs/heads/${BRANCH}`;
-
 /** The queue's merge commit of the pull request, which main on origin holds once it landed. */
 const QUEUED = 'queued0eee';
 
@@ -903,6 +900,9 @@ function fakeGate(local: NonNullable<RunFixture['local']>, log: (line: string) =
 }
 
 const BRANCH = 't9-change';
+
+/** The git read of what the change branch changes, which sizes its catch-up's host share (T8501). */
+const CHANGED_PATHS_READ = `diff --name-only --no-renames refs/remotes/origin/main...refs/heads/${BRANCH}`;
 
 /** How git fails a fetch while another worktree of the repo updates the same remote ref (#1452). */
 const REF_RACE = 'Command failed: git fetch --quiet origin main\nerror: fetching ref refs/remotes/origin/main failed: incorrect old value provided';
