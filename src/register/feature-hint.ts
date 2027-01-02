@@ -1,10 +1,15 @@
 import type { KitConfig } from '../config/types.ts';
 import type { Task } from './fold.ts';
 
-/** What a probe reads: the team's resolved config, so an inherited "on" prints nothing, and its tasks. */
+/**
+ * What a probe reads. Most settings do not come down from the team above, so a feature the team has off may be on in
+ * another team of its tree: a probe of a feature only one team should turn on asks `otherTeams` first.
+ */
 export interface HintContext {
   readonly config: KitConfig;
   readonly tasks: readonly Task[];
+  /** The configs of the other teams of its tree; empty for a team on its own. */
+  readonly otherTeams: readonly KitConfig[];
 }
 
 /** One feature that is off by default, and when it would help. */

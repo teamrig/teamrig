@@ -7,7 +7,7 @@ import { offHelpsWarnings } from './off-helps-check.ts';
 describe('offHelpsWarnings: a hint that is off, and the dismiss key (T4584)', () => {
   it('drops a dismissed key and keeps the others', () => {
     const hint = (key: string): FeatureHint => ({ key, isOff: () => true, wouldHelp: () => `${key} helps`, turnOn: () => `turn ${key} on` });
-    const context = { config: testConfig({ featureHints: { dismiss: ['a.one'] } }), tasks: [] };
+    const context = { config: testConfig({ featureHints: { dismiss: ['a.one'] } }), tasks: [], otherTeams: [] };
     assert.deepEqual(
       offHelpsWarnings(context, [hint('a.one'), hint('b.two')]).map((warning) => warning.key),
       ['off-helps b.two'],
@@ -17,6 +17,6 @@ describe('offHelpsWarnings: a hint that is off, and the dismiss key (T4584)', ()
   it('asks no probe of a feature already on', () => {
     const probed: string[] = [];
     const on: FeatureHint = { key: 'c.three', isOff: () => false, wouldHelp: () => { probed.push('c.three'); return 'helps'; }, turnOn: () => 'on' };
-    assert.deepEqual([offHelpsWarnings({ config: testConfig(), tasks: [] }, [on]), probed], [[], []]);
+    assert.deepEqual([offHelpsWarnings({ config: testConfig(), tasks: [], otherTeams: [] }, [on]), probed], [[], []]);
   });
 });

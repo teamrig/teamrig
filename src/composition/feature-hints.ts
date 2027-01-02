@@ -1,7 +1,6 @@
 import { KIT_NAME } from '../core/home.ts';
 import { issueTasksByRepo } from '../issues/tasks-by-repo.ts';
 import type { FeatureHint, HintContext } from '../register/feature-hint.ts';
-import type { Task } from '../register/fold.ts';
 
 /**
  * The features that are off by default and when each would help, for the OFF-HELPS check (src/cli/off-helps-check.ts,
@@ -15,9 +14,14 @@ import type { Task } from '../register/fold.ts';
  */
 export const OFF_HELPS_MIN_ISSUE_TASKS = 3;
 
-/** The repository most active tasks hold issues of, when it reaches OFF_HELPS_MIN_ISSUE_TASKS. */
-function busiestRepo(tasks: readonly Task[]): [string, number] | undefined {
-  const [first] = issueTasksByRepo(tasks);
+/**
+ * The repository most active tasks hold issues of, when it reaches OFF_HELPS_MIN_ISSUE_TASKS. One that another team of
+ * the tree lists is left out: a team split gives a child tasks of its parent's repository, and a second import would
+ * make each of its issues a task twice.
+ */
+function busiestRepo({ tasks, otherTeams }: HintContext): [string, number] | undefined {
+  const elsewhere = new Set(otherTeams.flatMap((config) => config.github.repos));
+  const [first] = issueTasksByRepo(tasks).filter(([repo]) => !elsewhere.has(repo));
   return first !== undefined && first[1] >= OFF_HELPS_MIN_ISSUE_TASKS ? first : undefined;
 }
 
@@ -31,13 +35,13 @@ function listedIssueTasks({ config, tasks }: HintContext): number {
 const importHint: FeatureHint = {
   key: 'github.repos',
   isOff: (config) => config.github.repos.length === 0,
-  wouldHelp: ({ tasks }) => {
-    const busiest = busiestRepo(tasks);
+  wouldHelp: (context) => {
+    const busiest = busiestRepo(context);
     return busiest === undefined
       ? undefined
       : `${busiest[1]} active tasks hold issues of ${busiest[0]}, linked by hand: the import makes each new issue there a task and tells its owner the issue's news`;
   },
-  turnOn: ({ tasks }) => `${KIT_NAME} config set github.repos ${busiestRepo(tasks)?.[0] ?? '<owner/name>'}`,
+  turnOn: (context) => `${KIT_NAME} config set github.repos ${busiestRepo(context)?.[0] ?? '<owner/name>'}`,
 };
 
 /** The status push: it serves only listed repositories, so it is asked about once some are. */

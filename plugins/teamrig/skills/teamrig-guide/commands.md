@@ -961,7 +961,7 @@ under `hiring.policy` owner, and no hire under off), and the parent's holder
 when there is one (no command names it on the team yet), ROLE-UNREACHABLE: the team leaves a role to a session on a team that
 is not above it, or one that does not hold that role on its own team; each is raised once a role while it stands,
 and OFF-HELPS: a feature off by default would help the team now, read from its own config and tasks (the
-issue import while 3 or more active tasks hold issues of one repository; the status push while 3 or more hold issues
+issue import while 3 or more active tasks hold issues of one repository no team of the tree imports; the status push while 3 or more hold issues
 of the imported ones); the row says why and names the command that turns it on, and a key listed in
 [featureHints.dismiss] is never raised.
 Each row names the check it came from; the
