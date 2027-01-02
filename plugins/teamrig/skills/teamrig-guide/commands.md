@@ -960,9 +960,13 @@ flow; it names `teamrig hire <id> --role security|delivery --yes` with an id not
 under `hiring.policy` owner, and no hire under off), and the parent's holder
 when there is one (no command names it on the team yet), ROLE-UNREACHABLE: the team leaves a role to a session on a team that
 is not above it, or one that does not hold that role on its own team; each is raised once a role while it stands,
-and OFF-HELPS: a feature off by default would help the team now, read from its own config and tasks (the
+and OFF-HELPS: a feature off by default would help the team now, read from its own config, tasks, tabs and usage (the
 issue import while 3 or more active tasks hold issues of one repository no team of the tree imports; the status push while 3 or more hold issues
-of the imported ones); the row says why and names the command that turns it on, and a key listed in
+of the imported ones; an issue asked at each add while over half of a week's own adds hold one; `register.leaderDigest` for a leader of 3 or
+more sessions with 10 or more tasks changed by others in a day; `budget.enabled` while 2 or more sessions share a known week;
+`budget.pauseByPriority` on a short day; `tabStatus.enabled` with 3 or more tabs open; `needsYou.osToast` while a tab's ask has waited
+10 min; `open.teamWindow` where the terminal names windows, with a second team on the machine or over 5 tabs open;
+`open.idle.reopenForDueToday` while a task due today has waited 30 min for an owner teamrig closed); the row says why and names the command that turns it on, and a key listed in
 [featureHints.dismiss] is never raised.
 Each row names the check it came from; the
 lead fixes it, hands it on (`teamrig add --owner <session>`) or settles the check. The lead's `start` shows them
