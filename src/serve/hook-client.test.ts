@@ -5,7 +5,7 @@ import { proofOf } from './credentials.ts';
 import { askServe, HOOK_CLIENT_WAIT_MS, isServedHook, SERVED_HOOKS, sentEnvOf, servePathsOf, type HookClientCall, type HookClientPorts, type HookClientReply, type HookClientRequest } from './hook-client.ts';
 import { HOOK_MAC_HEADER, HOOK_NONCE_HEADER, HOOK_PATH, hookAnswerMac, isHookRequestMac } from './hook-signing.ts';
 import { hookEnvListOf } from './hook-env.ts';
-import { hookKeyFileText } from './hook-key-file.ts';
+import { HOOK_CONTRACT, hookKeyFileText } from './hook-key-file.ts';
 import { serveRecordText } from './record.ts';
 
 /** Built from parts at run time, so no file holds a secret-shaped value whole. */
@@ -181,12 +181,21 @@ describe('askServe', () => {
       [{ [PATHS.record]: record }, 'no-key'],
       [{ [PATHS.record]: record, [PATHS.key]: '\n' }, 'no-key'],
       [{ [PATHS.record]: record, [PATHS.key]: `${KEY}\n` }, 'no-key'],
-      [{ [PATHS.record]: record, [PATHS.key]: `${JSON.stringify({ key: KEY })}\n` }, 'no-key'],
-      [{ [PATHS.record]: record, [PATHS.key]: `${JSON.stringify({ key: KEY, env: { names: 'PATH', prefix: 'TEAMRIG_', foldCase: false } })}\n` }, 'no-key'],
+      [{ [PATHS.record]: record, [PATHS.key]: `${JSON.stringify({ contract: HOOK_CONTRACT, key: KEY })}\n` }, 'no-key'],
+      [{ [PATHS.record]: record, [PATHS.key]: `${JSON.stringify({ contract: HOOK_CONTRACT, key: KEY, env: { names: 'PATH', prefix: 'TEAMRIG_', foldCase: false } })}\n` }, 'no-key'],
     ];
     for (const [files, reason] of cases) {
       const ports = portsOf(realService(), files);
       assert.deepEqual(await askServe(CALL, PATHS, ports), { kind: 'fallback', reason });
+      assert.equal(ports.sent.length, 0);
+    }
+  });
+
+  it('sends nothing to a service whose key file names no contract, as one started before the upgrade, or another one (T8481, C2)', async () => {
+    const env = { names: ENV_LIST.names, prefix: ENV_LIST.prefix, foldCase: ENV_LIST.foldCase };
+    for (const file of [{ key: KEY, env }, { contract: HOOK_CONTRACT + 1, key: KEY, env }]) {
+      const ports = portsOf(realService(), { ...defaultFiles(), [PATHS.key]: `${JSON.stringify(file)}\n` });
+      assert.deepEqual(await askServe(CALL, PATHS, ports), { kind: 'fallback', reason: 'no-key' });
       assert.equal(ports.sent.length, 0);
     }
   });

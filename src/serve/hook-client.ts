@@ -12,8 +12,8 @@ import { parseServeRecord } from './record.ts';
  * The client side of `POST /api/hook` (T7567, slice 3): a hook's entry asks the running `teamrig serve` to run the hook
  * with its modules already loaded, and runs it in its own process when the service cannot answer. A failure of any
  * kind, a service that is not there, that cannot prove it holds the serve record's token, that publishes no variable
- * allowlist beside its hook key, that refuses or that answers without the hook key's MAC, is a fallback and never an
- * answer, so a guard never lets a call through on a failure.
+ * allowlist beside its hook key or not the contract this client knows, that refuses or that answers without the hook
+ * key's MAC, is a fallback and never an answer, so a guard never lets a call through on a failure.
  */
 
 /**
