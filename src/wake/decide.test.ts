@@ -451,6 +451,7 @@ describe('wakeRestOf', () => {
     awaited: [],
     blockers: [],
     weekStop: undefined,
+    p0Hold: undefined,
     leader: { id: 'lead', name: 'lead', isLead: true },
     zone: TimeZone.UTC,
     ...overrides,
@@ -548,6 +549,20 @@ describe('wakeRestOf', () => {
     assert.deepEqual(wakeRestOf(facts({ usedTodayPct: 0, weekUsedPct: 99.5, weekStop }), { overAction: 'warn' }, NOW, 0), stopped);
     assert.deepEqual(wakeRestOf(facts({ usedTodayPct: 0, weekUsedPct: 99.5, weekStop, lift, isLead: true }), BLOCK, NOW, 0), stopped);
     assert.deepEqual(wakeRestOf(facts({ weekUsedPct: 99.5, weekStop }), QUIET_BLOCK, NOW, 0), { ...stopped, quiet: true });
+  });
+
+  it('holds every session under the pace hold for p0 work alone, under warn, unheld and with a lift too, and never yields (T8400)', () => {
+    const p0Hold = { usedPct: 57, gapPts: 36.1, startPts: 10, endPts: 0 };
+    const lift = { session: 'alpha', group: false, partPct: 40, stopPct: 97, endsAt: NOW + 60 * MINUTE, reserve: false, quietHoursExempt: true, reason: 'incident', by: 'lead', at: NOW - MINUTE };
+    const held = { held: true, quiet: false, yields: false };
+    assert.deepEqual(wakeRestOf(facts({ usedTodayPct: 0, p0Hold }), BLOCK, NOW, 0), held);
+    assert.deepEqual(wakeRestOf(facts({ usedTodayPct: 0, p0Hold }), { overAction: 'warn' }, NOW, 0), held);
+    assert.deepEqual(wakeRestOf(facts({ usedTodayPct: 0, p0Hold, lift, isLead: true }), BLOCK, NOW, 0), held);
+    assert.deepEqual(wakeRestOf(facts({ usedTodayPct: 0, p0Hold, unheld: true }), BLOCK, NOW, 0), held);
+    assert.deepEqual(wakeRestOf(facts({ usedTodayPct: 0, p0Hold }), QUIET_BLOCK, NOW, 0), { ...held, quiet: true });
+    assert.equal(effectivePriority(3, wakeRestOf(facts({ p0Hold }), BLOCK, NOW, 0), undefined), 0, 'p0 and blocker work goes on');
+    const weekStop = { usedPct: 99.5, linePct: 99.5, resetAt: NOW + 60 * MINUTE };
+    assert.equal(wakeRestOf(facts({ weekStop, p0Hold }), BLOCK, NOW, 0).weekStopped, true, "the week's stop is the stricter one");
   });
 });
 

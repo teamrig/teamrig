@@ -72,6 +72,7 @@ describe('readWeek', () => {
       calibration: NONE,
       covered: false,
       pace: undefined,
+      paceHold: undefined,
       allowancePct: undefined,
       plannedPct: undefined,
       todayFrom: Date.parse('2026-10-15T00:00:00Z'),
@@ -95,6 +96,18 @@ describe('readWeek', () => {
     assert.equal(round(week.allowancePct), round((42.5 * 24) / 132));
     // The pace line plans 24 of its 167 hours for the day: ahead of it, the allowance is below that, a short day.
     assert.equal(round(week.plannedPct), round((99.5 * 24) / 167));
+  });
+
+  it("reads the pace hold from the status line's use, and from the period's logged readings between its two thresholds (T8400)", () => {
+    const holdAt = (startPts: number, readings: readonly MeterReading[]): WeekReading['paceHold'] =>
+      readWeek({ readings, calibration: NONE, budget: { ...DEFAULT_BUDGET, paceHold: { startPts, endPts: 0 } }, now: NOW, statusUse: STATUS, period: PERIOD, states: COVERED }).paceHold;
+    // 57% used against a line at 20.9% now: 36.1 points ahead.
+    const held = holdAt(10, []);
+    assert.deepEqual([held?.usedPct, round(held?.gapPts), held?.startPts, held?.endPts], [57, round(57 - (99.5 * 35) / 167), 10, 0]);
+    assert.equal(holdAt(40, []), undefined);
+    // 45% two hours into the week was 43.8 points ahead: the hold that began then has not ended since.
+    const early: MeterReading = { ...meterReading(45, 1_000), at: Date.parse('2026-10-14T03:00:00Z') };
+    assert.equal(holdAt(40, [early])?.usedPct, 57);
   });
 
   it('plans nothing for the day once the pace end is past', () => {

@@ -13,10 +13,11 @@ import { formatPct } from './format.ts';
 
 /**
  * The config as a rush reads it: the over-budget action and quiet hours' action warn, no session is paused by
- * priority, and the WIP rule warns (left off when the team turned it off).
+ * priority, no pace hold holds, and the WIP rule warns (left off when the team turned it off).
  */
 export function rushOverlay(config: KitConfig): KitConfig {
-  const { budget, priorities } = config;
+  const { priorities } = config;
+  const { paceHold: _paceHold, ...budget } = config.budget;
   return {
     ...config,
     budget: {

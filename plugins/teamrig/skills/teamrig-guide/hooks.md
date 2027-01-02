@@ -2276,6 +2276,12 @@ release in hand and starts nothing else; new helpers only for blocker work. More
 `budget.reservePct` of the week is kept for those blockers; to run other work past the line, raise the task to
 `blocker` or the line itself.
 
+With `budget.paceHold` set (off by default), a pace hold does the same for p0 and blocker work while the week runs too
+far ahead of its pace line: it starts once the use on the provider's meter is `startPts` points above the line and ends
+once it is within `endPts` points (0 by default). It holds the lead, the unheld and the lifted sessions too, under every
+`budget.overAction`; only p0 and blocker work wakes a session or starts a helper. The person and the model each see one
+line as it begins, and `teamrig budget` shows it while it holds. A rush lifts it, and the week's stop goes before it.
+
 A session held by the daily cap or a plain cut, never a stop, quiet hours or a short day's pause, still wakes for
 these tasks up to its configured wake priority, since a waited-on answer is never budget-held: a task another
 session's active task waits on (`--waits task:T<id>`, in this register or another of the team tree); a task a

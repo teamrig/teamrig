@@ -441,8 +441,8 @@ export type WakeBudget = Pick<BudgetConfig, 'quietHours' | 'overAction'>;
  * while `budget.overAction` is `warn`; or paused: {@link isPausedNow}), and in quiet hours unless
  * its lift exempts it. The turn a wake would start counts as spent (`turnW`, in W), so a session with less left than
  * that turn is held before it, not after (T1322). The week's stop holds it under every `overAction`, `warn` too, and
- * never yields (T5393). With no facts (the week's use is not known yet) it is never held, and quiet hours go by the
- * clock alone.
+ * never yields (T5393). So does the pace hold, for p0 and blocker work alone (T8400). With no facts (the week's use is
+ * not known yet) it is never held, and quiet hours go by the clock alone.
  */
 export function wakeRestOf(facts: BudgetFacts | undefined, budget: WakeBudget, now: number, turnW: number): WakeRest {
   if (facts === undefined) {
@@ -450,6 +450,9 @@ export function wakeRestOf(facts: BudgetFacts | undefined, budget: WakeBudget, n
   }
   if (facts.weekStop !== undefined) {
     return { held: true, quiet: sessionQuietSpan(facts, budget.quietHours) !== undefined, yields: false, weekStopped: true };
+  }
+  if (facts.p0Hold !== undefined) {
+    return { held: true, quiet: sessionQuietSpan(facts, budget.quietHours) !== undefined, yields: false };
   }
   const turnPct = facts.todayWPerPct > 0 ? turnW / facts.todayWPerPct : 0;
   const paused = isPausedNow(facts);

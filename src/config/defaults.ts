@@ -323,11 +323,14 @@ export const DEFAULT_COMMITS: CommitsConfig = {
   coAuthor: 'keep',
 };
 
+/** Where a pace hold that names no end lets work go on: once the pace line has caught up with the week's use. */
+export const DEFAULT_PACE_HOLD_END_PTS = 0;
+
 /**
  * Neutral on purpose: off, no allowance cap, every session an equal share, and past the line only
  * the warning lines, so a team that turns it on is measured and shown before anything acts.
- * The optional keys (main lead, weekly limit, extra usage's W per dollar, reset, quiet hours, snapshot folder) stay
- * unset, and the account holds no resets beside its weekly one. Each team with planned work gets at least 10% of a weekly
+ * The optional keys (main lead, weekly limit, extra usage's W per dollar, reset, pace hold, quiet hours, snapshot folder)
+ * stay unset, and the account holds no resets beside its weekly one. Each team with planned work gets at least 10% of a weekly
  * split, enough for one slice (owner order T2215).
  */
 export const DEFAULT_BUDGET: BudgetConfig = {

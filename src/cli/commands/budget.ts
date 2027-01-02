@@ -380,7 +380,7 @@ export async function budget(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
       lines = [
         // A rush first: while it runs every hold the lines below report is report only (`openKit`'s overlay).
         ...(kit.rush === undefined ? [] : [rushLine(kit.rush, zone)]),
-        ...todayLines({ week, fiveHour, teamPct, sessions, groups: groupsToday(reading, roster, split, others), classes, peers, outside, behind, all, zone, overAction: config.budget.overAction }),
+        ...todayLines({ week, fiveHour, teamPct, sessions, groups: groupsToday(reading, roster, split, others), classes, peers, outside, behind, all, zone, overAction: config.budget.overAction, paceHold: config.budget.paceHold }),
         ...resetStockLines(config.budget.resets, now, zone),
       ];
     } else {

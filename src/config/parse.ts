@@ -60,6 +60,7 @@ import {
   DEFAULT_IDLE,
   DEFAULT_OPEN,
   DEFAULT_OWNER_GATES,
+  DEFAULT_PACE_HOLD_END_PTS,
   DEFAULT_PLUGIN_DIRS,
   DEFAULT_SECURITY_GATES,
   DEFAULT_HOSTS,
@@ -240,6 +241,7 @@ import {
   type OpenConfig,
   type RestrictionConfig,
   type OwnerConfig,
+  type PaceHoldConfig,
   type PathsConfig,
   type PermissionsConfig,
   type PushToProtected,
@@ -1914,6 +1916,7 @@ function parseBudget(read: ConfigReader, raw: JsonRecord, sessions: readonly str
   const escalate = read.string(raw, 'escalate', path, defaults.escalate, oneOf(ESCALATIONS));
   const weekTrim = read.string(raw, 'weekTrim', path, defaults.weekTrim, oneOf(WEEK_TRIMS));
   const weekTrimDefault = read.string(raw, 'weekTrimDefault', path, defaults.weekTrimDefault, oneOf(WEEK_TRIM_DEFAULTS));
+  const paceHold = parsePaceHold(read, raw);
   const quietHours = parseQuietHours(read, raw);
   const statusSnapshotDir = read.optionalString(raw, 'statusSnapshotDir', path);
   return {
@@ -1944,6 +1947,7 @@ function parseBudget(read: ConfigReader, raw: JsonRecord, sessions: readonly str
     ),
     fiveHourWarnPct: read.number(raw, 'fiveHourWarnPct', path, defaults.fiveHourWarnPct, CONFIG_LIMITS.budgetFiveHourWarnPct),
     paceTolerancePct: read.number(raw, 'paceTolerancePct', path, defaults.paceTolerancePct, CONFIG_LIMITS.paceTolerancePct),
+    ...(paceHold === undefined ? {} : { paceHold }),
     overAction: isOverAction(overAction) ? overAction : defaults.overAction,
     escalate: isEscalation(escalate) ? escalate : defaults.escalate,
     weekTrim: isWeekTrimMode(weekTrim) ? weekTrim : defaults.weekTrim,
@@ -2041,6 +2045,31 @@ function parseModelWeight(read: ConfigReader, value: unknown, path: string): Mod
     read.report(`${path}.weight`, 'is required');
   }
   return read.issues.length > issues || weight === undefined ? undefined : { model, weight };
+}
+
+/** `budget.paceHold`: the points ahead of pace at which the hold starts and ends, or nothing. */
+function parsePaceHold(read: ConfigReader, raw: JsonRecord): PaceHoldConfig | undefined {
+  const path = 'budget.paceHold';
+  if (raw['paceHold'] === undefined) {
+    return undefined;
+  }
+  const section = read.objectItem(raw['paceHold'], path);
+  if (section === undefined) {
+    return undefined;
+  }
+  if (section['startPts'] === undefined) {
+    read.report(`${path}.startPts`, 'is required');
+  }
+  const startPts = read.optionalNumber(section, 'startPts', path, CONFIG_LIMITS.paceHoldStartPts);
+  const endPts = read.number(section, 'endPts', path, DEFAULT_PACE_HOLD_END_PTS, CONFIG_LIMITS.paceHoldEndPts);
+  if (startPts === undefined) {
+    return undefined;
+  }
+  if (endPts >= startPts) {
+    read.report(`${path}.endPts`, `must be below startPts (${startPts})`);
+    return undefined;
+  }
+  return { startPts, endPts };
 }
 
 /** `budget.quietHours`: a start, an end and the action, or nothing. */

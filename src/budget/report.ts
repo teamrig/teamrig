@@ -1,4 +1,4 @@
-import type { OverAction } from '../config/types.ts';
+import type { OverAction, PaceHoldConfig } from '../config/types.ts';
 import { MS_PER_HOUR } from '../core/time.ts';
 import type { TimeZone } from '../core/zone.ts';
 import { ruleLabel, ruleNumberOf } from '../rules/keys.ts';
@@ -15,6 +15,7 @@ import { holdsPastPart, holdsTeamPast, isPastPart, type TeamDay } from './pace.t
 import { emptyPatterns, PATTERN_FIELDS, type PatternField } from './patterns.ts';
 import { DAYS_KEPT, sumUsage, type DayUsage, type UsageState } from './store.ts';
 import type { TaskUse } from './task-use.ts';
+import { paceHoldClause } from './warn.ts';
 import { FORECAST_SPAN_MS, type WeekForecast, type WeekReading } from './week.ts';
 
 /** The lines of `teamrig budget`: short by default, the key numbers and anything past its budget. */
@@ -126,6 +127,8 @@ export interface TodayReport {
   readonly zone: TimeZone;
   /** What the hooks do past a daily budget (`budget.overAction`): under warn the past line holds nobody. */
   readonly overAction: OverAction;
+  /** `budget.paceHold`; undefined holds nothing and prints no line. */
+  readonly paceHold: PaceHoldConfig | undefined;
 }
 
 function pctOf(w: number, week: WeekReading): number | undefined {
@@ -441,13 +444,23 @@ function pausedLine(sessions: readonly SessionToday[]): string | undefined {
   return paused.length > 0 ? `Paused today, funded by priority as the week's use is past its pace line (budget.pauseByPriority): ${paused.join(', ')}.` : undefined;
 }
 
-/** `teamrig budget`: the week, the five-hour window on a plan with one, the team and each session today, the spend by class, lifts, who a short day pauses, use outside the team, and who is past budget. */
+/** The pace hold in force, or that a set one cannot hold as the provider's meter was not read; undefined with neither. */
+function paceHoldReportLine(report: TodayReport): string | undefined {
+  const { week, paceHold } = report;
+  if (week.paceHold !== undefined) {
+    return `Pace hold: ${paceHoldClause(week.paceHold)}.`;
+  }
+  return paceHold !== undefined && week.statusAt === undefined ? "Pace hold: budget.paceHold holds nothing now: it reads only the provider's own meter, and there is no reading of it this week." : undefined;
+}
+
+/** `teamrig budget`: the week, the pace hold, the five-hour window on a plan with one, the team and each session today, the spend by class, lifts, who a short day pauses, use outside the team, and who is past budget. */
 export function todayLines(report: TodayReport): string[] {
   const { week, fiveHour, sessions, outside, all, zone } = report;
   const teamW = sessions.reduce((sum, session) => sum + session.w, 0);
   const teamCalls = sessions.reduce((sum, session) => sum + session.calls, 0);
   const windowLines = fiveHour === undefined ? [] : [fiveHourLine(fiveHour, zone)];
-  const lines = [weekLine(week, zone), ...windowLines, ...todayTable(report, teamW, teamCalls), ...classLines(report), ...liftLines(report)];
+  const holdLine = paceHoldReportLine(report);
+  const lines = [weekLine(week, zone), ...(holdLine === undefined ? [] : [holdLine]), ...windowLines, ...todayTable(report, teamW, teamCalls), ...classLines(report), ...liftLines(report)];
   const inBurst = sessions.filter((session) => session.inBurst !== undefined);
   const first = inBurst[0]?.inBurst;
   if (first !== undefined) {

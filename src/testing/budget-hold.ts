@@ -12,6 +12,9 @@ import { replyLine, transcript } from './transcript-lines.ts';
 /** A budget on which 1% of the week is 10M W, and alpha's share a tenth of the lead's and bravo's. */
 export const HOLDING_BUDGET: JsonRecord = { enabled: true, weeklyLimitW: 1_000_000_000, overAction: 'ask-lead', sessions: { alpha: { share: 0.1 } } };
 
+/** A budget that holds nothing by the day (`warn`), and for its pace from 5 points ahead of the line until within 3. */
+export const PACE_HOLD_BUDGET: JsonRecord = { enabled: true, weeklyLimitW: 1_000_000_000, overAction: 'warn', paceHold: { startPts: 5, endPts: 3 } };
+
 /** The harness clock is Tuesday 2030-01-08 10:00 UTC; this week resets on Monday 2030-01-14 01:00 UTC. */
 const RESET = Date.parse('2030-01-14T01:00:00Z');
 /** The week began the day before the harness clock, Monday 2030-01-07 01:00 UTC. */
@@ -75,6 +78,15 @@ export async function holdAlpha(kit: CliHarness, alphaTab: string, leadTab: stri
  */
 export async function stopTheWeek(kit: CliHarness, usedPct = 99.6): Promise<void> {
   ok(await kit.run(['statusline'], { stdin: statusOf(STATUS_TAB, usedPct) }));
+}
+
+/**
+ * Brings the week ahead of its pace line at the harness clock, in a team on {@link PACE_HOLD_BUDGET}: the line stands at
+ * 19.7% then and the status line has the week 25% used, 5.3 points ahead, so the pace hold starts (T8400). The line
+ * rises 0.6 points an hour, so with no new reading the hold ends the same day, just before 14:00 UTC.
+ */
+export async function runAheadOfPace(kit: CliHarness): Promise<void> {
+  ok(await kit.run(['statusline'], { stdin: statusOf(STATUS_TAB, 25) }));
 }
 
 /**

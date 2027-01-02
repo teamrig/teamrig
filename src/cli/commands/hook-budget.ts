@@ -225,6 +225,7 @@ export async function budgetFactsOf(runtime: CliRuntime, scope: BudgetScope, tra
     awaited: work.awaited.get(id) ?? [],
     blockers: work.blockers.get(id) ?? [],
     weekStop: weekStopOf(week.stopUsedPct ?? week.usedPct, budget.targetPct, week.window?.reset),
+    p0Hold: week.paceHold,
     leader: budgetLeaderOf(config, roster, id),
     zone: teamZone(config, runtime),
   };

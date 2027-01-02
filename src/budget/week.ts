@@ -3,6 +3,7 @@ import { formatUtcDay, formatUtcHour, MS_PER_DAY, MS_PER_HOUR } from '../core/ti
 import { DailyProfile, type ActivityProfile } from './active-time.ts';
 import { FRESH_READING_MS, useAtW, type Calibration, type MeterReading } from './calibration.ts';
 import { pastLimitOf, poolOf, type ExtraEntry, type ExtraPool } from './extra.ts';
+import { paceHoldOf, type PaceHold } from './p0-hold.ts';
 import {
   dailyAllowancePct,
   dayPacePct,
@@ -78,6 +79,8 @@ export interface WeekReading {
   /** The meter's counts reach back to the week's start, so the week's W is whole. */
   readonly covered: boolean;
   readonly pace: PaceReading | undefined;
+  /** The pace hold in force (`budget.paceHold`, src/budget/p0-hold.ts); undefined while none holds. */
+  readonly paceHold: PaceHold | undefined;
   /** The team's allowance for today, in percent of the week; undefined while the week's use or limit is unknown. */
   readonly allowancePct: number | undefined;
   /**
@@ -449,6 +452,7 @@ export function readWeek(input: WeekInput): WeekReading {
     calibration,
     covered,
     pace,
+    paceHold: paceHoldOf({ hold: budget.paceHold, window, targetPct: budget.targetPct, profile, readings, statusUse, now }),
     allowancePct,
     plannedPct: plannedPct === undefined || home === undefined ? plannedPct : plannedPct * home.part,
     todayFrom,

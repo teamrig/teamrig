@@ -1240,6 +1240,16 @@ export interface QuietHours {
   readonly paceWeight?: number;
 }
 
+/**
+ * The pace hold: once the week's use is `startPts` points above the pace line, only p0 and blocker work runs, until the
+ * line has caught up to within `endPts` points.
+ */
+export interface PaceHoldConfig {
+  readonly startPts: number;
+  /** Below `startPts`, so the hold does not start and end at every reading about one line. */
+  readonly endPts: number;
+}
+
 /** One session's weight in the split of the team's daily budget (src/budget/parts.ts `dailyBudgetOf`). */
 export interface SessionBudget {
   /** Times its top queued task's weight: the session gets the team's budget × that / the sum over the sessions. */
@@ -1353,6 +1363,8 @@ export interface BudgetConfig {
   readonly fiveHourWarnPct: number;
   /** The team is ahead of its pace line once its used % is more than this many points above it. */
   readonly paceTolerancePct: number;
+  /** Unset: the team never stops for its pace, only at `targetPct`. */
+  readonly paceHold?: PaceHoldConfig;
   readonly overAction: OverAction;
   readonly escalate: Escalation;
   /** The week trim: past `targetPct`, the week's lowest-priority planned tasks move to next week. */
