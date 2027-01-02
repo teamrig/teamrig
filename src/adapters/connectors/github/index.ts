@@ -1,5 +1,6 @@
 import { ghRunnerOver } from './gh.ts';
 import { GitHubIssueHost } from './host.ts';
+import { githubPlaces, githubRefs } from './refs.ts';
 import { RepoTokens } from './tokens.ts';
 import { defineConnector } from '../../../plugin-api/index.ts';
 import { declaration } from './declaration.ts';
@@ -15,6 +16,6 @@ export default defineConnector({
   parseConfig: () => undefined,
   create: (deps) => {
     const host = new GitHubIssueHost(ghRunnerOver(deps.run), new RepoTokens(deps.credentials, deps.env), deps.scanner, deps.stamp, deps.team);
-    return { tracker: host, codeHost: host };
+    return { tracker: host, codeHost: host, refs: githubRefs, places: githubPlaces };
   },
 });

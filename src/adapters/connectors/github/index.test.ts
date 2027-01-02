@@ -42,6 +42,13 @@ describe('the GitHub adapter', () => {
     assert.deepEqual(credentials.reads, ['teamrig-gh-acme.web', 'teamrig-gh-acme']);
   });
 
+  it('names its items and its repositories by gh: refs and addresses (T7831)', () => {
+    const ports = portsOf(adapter);
+    assert.deepEqual(Object.keys(ports), ['tracker', 'codeHost', 'refs', 'places']);
+    assert.equal(ports.refs.refOf({ repo: 'acme/web', number: 7 }), 'gh:acme/web#7');
+    assert.equal(ports.places.addressOf('acme/web'), 'gh:acme/web');
+  });
+
   it('reaches GitHub only through the program runner it is handed, as gh with the key of the repository owner, told not to prompt', async () => {
     const asked: ProgramRequest[] = [];
     const run: ProgramRunner = (request) => {

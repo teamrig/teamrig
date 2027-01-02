@@ -27,6 +27,7 @@ export {
   type ConnectorDeps,
   type ConnectorPorts,
   type ConnectorSpec,
+  type PlaceCodec,
   type RefCodec,
 } from './connector.ts';
 export {

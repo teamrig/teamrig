@@ -77,7 +77,7 @@ export async function hostsOf(
   team: ConnectorTeam,
   load: ConnectorLoader = loadConnector,
 ): Promise<Hosts> {
-  const { tracker, codeHost } = await portsOf(kind, runtime, scanner, team, load);
+  const { tracker, codeHost } = await connectorPortsOf(kind, runtime, scanner, team, load);
   if (tracker === undefined || codeHost === undefined) {
     throw new HostAdapterError(kind, [...(tracker === undefined ? ['it builds no tracker'] : []), ...(codeHost === undefined ? ['it builds no code host'] : [])]);
   }
@@ -96,7 +96,7 @@ export async function trackerOf(
   team: ConnectorTeam,
   load: ConnectorLoader = loadConnector,
 ): Promise<Tracker> {
-  const { tracker } = await portsOf(id, runtime, scanner, team, load);
+  const { tracker } = await connectorPortsOf(id, runtime, scanner, team, load);
   if (tracker === undefined) {
     throw new HostAdapterError(id, ['it builds no tracker']);
   }
@@ -122,7 +122,7 @@ export async function trackerPortsOf(
   team: ConnectorTeam,
   load: ConnectorLoader = loadConnector,
 ): Promise<TrackerPorts> {
-  const { tracker, targets, refs } = await portsOf(id, runtime, scanner, team, load);
+  const { tracker, targets, refs } = await connectorPortsOf(id, runtime, scanner, team, load);
   if (tracker === undefined || refs === undefined) {
     throw new HostAdapterError(id, [...(tracker === undefined ? ['it builds no tracker'] : []), ...(refs === undefined ? ['it gives no issue refs'] : [])]);
   }
@@ -130,11 +130,12 @@ export async function trackerPortsOf(
 }
 
 /**
- * The ports the adapter of `id` builds from its section of the team config, the shared step of hostsOf, trackerOf and
- * trackerPortsOf. Its tracker and its code host are given with their text reads checked (outside-text/held-tracker.ts,
- * held-code-host.ts), so no command can reach one that is not.
+ * The ports the adapter of `id` builds from its section of the team config, whichever they are: the shared step of
+ * hostsOf, trackerOf and trackerPortsOf, and what an address is routed to (address-route.ts). Its tracker and its code
+ * host are given with their text reads checked (outside-text/held-tracker.ts, held-code-host.ts), so no command can
+ * reach one that is not.
  */
-async function portsOf(
+export async function connectorPortsOf(
   id: string,
   runtime: HostRuntime,
   scanner: SecretScanner,

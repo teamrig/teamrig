@@ -5,7 +5,7 @@ import { LEVEL_PRESETS, isLevelPreset, type LevelNames } from '../register/level
 import { testConfig } from '../testing/config.ts';
 import { UNSUPPORTED, connectorDeclarationData, manifestOf } from '../testing/manifests.ts';
 import { readDeclarations } from './loader.ts';
-import { connectorLevelNames, teamConnectors, trackerLevelNames } from './team-connectors.ts';
+import { connectorLevelNames, listedPlaces, teamConnectors, trackerLevelNames } from './team-connectors.ts';
 
 const OWN: LevelNames = {
   goal: { singular: 'Theme', plural: 'Themes' },
@@ -25,6 +25,19 @@ describe('teamConnectors', () => {
   it('names GitHub while the team imports a repository, and each connectors section', () => {
     assert.deepEqual([...teamConnectors(testConfig())], []);
     assert.deepEqual([...teamConnectors(testConfig({ github: { repos: ['owner/name'] }, connectors: { jira: {} } }))], ['github', 'jira']);
+  });
+});
+
+describe('listedPlaces', () => {
+  const config = testConfig({ github: { repos: ['owner/name'] } });
+
+  it("gives GitHub's from github.repos, whatever its ports name (T7831)", () => {
+    assert.deepEqual(listedPlaces(config, 'github', ['other/name']), ['owner/name']);
+  });
+
+  it("gives any other connector's from its ports, and none when they name none (T7831)", () => {
+    assert.deepEqual(listedPlaces(config, 'jira', ['acme/eng']), ['acme/eng']);
+    assert.deepEqual(listedPlaces(config, 'jira', undefined), []);
   });
 });
 

@@ -89,10 +89,15 @@ export interface ConnectorPorts {
    */
   readonly targets?: readonly string[];
   /**
-   * How a task's ref names one of the tracker's issues, both ways. Left out by a connector whose refs core reads
-   * itself (GitHub: issues/ref.ts).
+   * How a task's ref names one of the tracker's issues, both ways. Left out by a connector with no tracker, or one no
+   * task's ref names.
    */
   readonly refs?: RefCodec;
+  /**
+   * How a command's address names one of the connector's places, both ways. Left out by a connector no command is
+   * addressed to.
+   */
+  readonly places?: PlaceCodec;
 }
 
 /**
@@ -109,6 +114,18 @@ export interface RefCodec {
    * sync writes it as a closed issue's evidence. Undefined, as for refOf, when the target is no place the config names.
    */
   readonly pageOf: (target: IssueTarget) => string | undefined;
+}
+
+/**
+ * The addresses of a connector's places: its declaration's `refPrefix`, then the place as a person names it
+ * (`gh:acme/web`, `jira:ENG`). An address says only which place is meant: whether the team works there is the config's to
+ * say, so whoever reads one checks the place against it.
+ */
+export interface PlaceCodec {
+  /** The address of the place `repo` names, as the ports write a place; undefined when it names none of this connector's. */
+  readonly addressOf: (repo: string) => string | undefined;
+  /** The place `address` names, as the ports write it; undefined when it is another connector's, an item's or no address. */
+  readonly parseAddress: (address: string) => string | undefined;
 }
 
 /** What the author of a connector writes: its declaration, how its config section is read, and how its ports are built. */

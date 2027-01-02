@@ -209,6 +209,8 @@ Every change ships tests, so the next change cannot break it unnoticed:
   (`src/testing/reads-port.ts`) gives the port of a tracker that has a search. The
   list the issue import reads (`tracker.issue-import`) is the `import-list` contract, bound over the fake's
   `importWorld()`: its cases file open and closed issues past one page and hold the list to them, whole or scoped.
+  How a connector names its items and places, both ways (the `refs` and `places` ports), is the `refs` contract: it
+  reads nothing from the tool, so its world is a place of the connector and a text that names none.
 
 `npm run check` runs every gate CI runs on the tree; the local gate also checks each pushed commit's sign-off and scrubs it,
 which the git hooks `npm run setup` sets do before each commit. Its coverage gate (`npm run coverage`) fails when:

@@ -60,7 +60,7 @@ describe('the Jira adapter', () => {
     assert.equal(adapter.declaration, declaration);
     assert.deepEqual(connectorAdapterProblems(adapter), []);
     const { ports } = kit();
-    assert.deepEqual(Object.keys(ports), ['tracker', 'targets', 'refs']);
+    assert.deepEqual(Object.keys(ports), ['tracker', 'targets', 'refs', 'places']);
     assert.ok(ports.tracker instanceof JiraTracker);
   });
 
@@ -82,6 +82,14 @@ describe('the Jira adapter', () => {
     assert.ok(ref.startsWith(declaration.refPrefix));
     assert.deepEqual(ports.refs?.parseRef(ref), TARGET);
     assert.equal(portsOf(adapter, deps, {}).refs?.parseRef(ref), undefined);
+  });
+
+  it('writes the address of each of its targets, read back to the same place (T7831)', () => {
+    const deps = connectorDeps({ http: new FakeHttp(), credentials: new FakeCredentials(), stamp: true });
+    const { places, targets } = portsOf(adapter, deps, { site: 'acme', projects: ['ENG', 'OPS_2'] });
+    const addresses = targets.map((target) => places.addressOf(target));
+    assert.deepEqual(addresses, ['jira:ENG', 'jira:OPS_2']);
+    assert.deepEqual(addresses.map((address) => places.parseAddress(address ?? '')), targets);
   });
 
   it('names targets its own tracker takes as places of the site its config names (T4912)', async () => {
