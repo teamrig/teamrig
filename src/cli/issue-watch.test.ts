@@ -10,7 +10,7 @@ import { SessionRecordStore } from '../sessions/record.ts';
 import { APP, CLAUDE_SESSION, CLI_PID, CliHarness, CONFIG_PATH, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { isWatchProbe, type GhRunner } from '../adapters/connectors/github/gh.ts';
 import { FakeEvery } from '../testing/fake-every.ts';
-import { FakeGh, ghIssue } from '../testing/fake-gh.ts';
+import { FakeGh, ghIssue, ghPull } from '../testing/fake-gh.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
 import { EXIT } from './runtime.ts';
 
@@ -204,6 +204,27 @@ describe('teamrig issue watch', () => {
     assert.equal(kit.clock.sleeps.length, 13);
     assert.equal(result.stdout.at(-1), 'STOP no session of the team ran for 10 minutes; the next one starts the watch again');
     assert.equal(kit.files.get(LEASE), undefined);
+  });
+
+  it('reads a quiet repository once more after a pull request left the merge queue, and tells the drop then (#2206)', async () => {
+    const kit = new CliHarness(WATCH_TEAM);
+    await leadRuns(kit);
+    const queued = ghPull('acme/web', 20, { oid: 'aaa', enqueuedAt: '2030-01-01T00:00:00Z' });
+    const gh = new FakeGh().holds('acme/web', []).holds('acme/api', []).holdsPulls('acme/web', [queued]);
+    const toldIn = (): boolean => (kit.files.get(join(TEAM_HOME, 'state', 'inbox', 'lead.md')) ?? '').includes('acme/web#20 "Change 20": dropped on its way to landing');
+    const told: boolean[] = [];
+    const sleep = scripted(kit, [
+      () => gh.holdsPulls('acme/web', [ghPull('acme/web', 20, { oid: 'aaa' })]).changes('acme/web'),
+      () => told.push(toldIn()),
+      () => told.push(toldIn()),
+      () => undefined,
+      () => kit.sessionProcesses.exit(CLAUDE_PID),
+    ]);
+    const result = await kit.run(['issue', 'watch'], { gh, sleep });
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    // Round 1 marks it queued, round 2 finds it gone, round 3 finds nothing new yet reads again and tells it; no round after that syncs.
+    assert.equal(result.stdout.filter((line) => line.startsWith('WROTE ')).length, 3, result.stdout.join('\n'));
+    assert.deepEqual(told, [false, true], 'told at the second read');
   });
 
   it('after a failed sync, syncs a change again only once 15 minutes passed, keeping the change unseen', async () => {

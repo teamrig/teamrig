@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { HostPull } from '../issues/pull.ts';
 import { SecretScanner } from '../core/secrets.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
-import { eventsByRecipient, owingLogs, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, untoldNews, type PullEvent, type PullTaskRules, type PullWatch } from './pull-news.ts';
+import { eventsByRecipient, landingCheckOwed, owingLogs, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, untoldNews, type PullEvent, type PullTaskRules, type PullWatch } from './pull-news.ts';
 
 const T0 = '2030-01-01T00:00:00Z';
 const T1 = '2030-01-02T00:00:00Z';
@@ -266,6 +266,12 @@ describe('a landing that stops (#2206)', () => {
     assert.deepEqual(kinds(pullEvents(gone, [], [merged]).events), ['1 merged']);
     assert.deepEqual(reads(QUEUED, OFF, QUEUED, OFF).events, [], 'back on its way, the next drop is a first read again');
     assert.deepEqual(reads(QUEUED, AUTO, AUTO).events, []);
+  });
+
+  it('owes a second read only between the read that found it gone and the next', () => {
+    const owed = (...specs: readonly PullSpec[]): boolean => landingCheckOwed(new Map([['acme/api', watched(2)], ['acme/web', reads(...specs).after]]));
+    assert.deepEqual([owed(QUEUED), owed(QUEUED, OFF), owed(QUEUED, OFF, OFF), owed(QUEUED, OFF, QUEUED)], [false, true, false, false]);
+    assert.equal(landingCheckOwed(new Map()), false);
   });
 
   it('tells a moved head only while auto-merge is on from the same switching-on', () => {

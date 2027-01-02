@@ -220,6 +220,14 @@ function startsFailing(last: PullMark, head: string | undefined, toldHere: reado
   return untold && still.length > 0 && still.every(({ cancelled }) => cancelled === true);
 }
 
+/**
+ * Whether a repository's marks wait for the second read a drop is told at (`landingStep`). A quiet repository gives
+ * `issue watch` no change to sync for, so without this the drop would stay untold until something else happened there.
+ */
+export function landingCheckOwed(pulls: ReadonlyMap<string, PullWatch>): boolean {
+  return [...pulls.values()].some(({ open }) => open.some(({ landing }) => landing?.gone === true));
+}
+
 /** What a pull request's way to landing gives as news, and what its new mark keeps of it. */
 interface LandingStep {
   readonly news: readonly LandingEventKind[];
