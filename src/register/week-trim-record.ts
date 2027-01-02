@@ -1,5 +1,6 @@
 import { isRecord, numberField, stringField, type JsonRecord } from '../core/guards.ts';
 import { parseObject } from '../core/jsonl.ts';
+import { addUtcDays } from '../core/time.ts';
 import type { Task } from './fold.ts';
 import { isTaskStatus, type TaskStatus } from './model.ts';
 import type { TrimKept } from './week-trim.ts';
@@ -267,17 +268,34 @@ export interface PartPlan {
   readonly skipped: readonly UndoSkip[];
 }
 
+/** What the sub-team checks a part against: its own register and config, and the mode of the root's run. */
+export interface PartApplyInput {
+  readonly tasks: ReadonlyMap<string, Task>;
+  /** The tasks the keep rules keep in this register now, from `keptAt`. */
+  readonly kept: ReadonlyMap<string, TrimKept>;
+  /** The root run's mode: an `auto` run asked no one, so it never moves an owner-ordered task. */
+  readonly mode: TrimMode;
+  /** The sub-team's `register.ownerSource`. */
+  readonly ownerSource: string;
+}
+
+/** Whether a recorded move goes to the week right after its own, the only move a trim makes; false when either is no day. */
+export function movesToNextWeek(move: TrimRecordMove): boolean {
+  return addUtcDays(move.weekBefore, 7) === move.weekAfter;
+}
+
 /**
- * What applying a part does in the sub-team's register: each move whose task is as the root picked it, skipping one
- * that is gone, that the keep rules keep in this register now (`kept`, from `keptAt`: the root's record is untrusted
- * and a task may have become exempted, due, a blocker or needed since), or that was replanned, started or
- * re-prioritised since: the sub-team's lead changed it after the card, and that choice stands.
+ * What applying a part does in the sub-team's register: each move whose task is as the root picked it. The root's
+ * record is untrusted, so a move to any week but the next is skipped, as is an owner-ordered task in an `auto` run's
+ * part and a task the keep rules keep in this register now (it may have become exempted, due, a blocker or needed
+ * since). So is one that is gone, or that was replanned, started or re-prioritised since: the sub-team's lead changed
+ * it after the card, and that choice stands.
  */
-export function planPartApply(part: TrimPart, tasks: ReadonlyMap<string, Task>, kept: ReadonlyMap<string, TrimKept>): PartPlan {
+export function planPartApply(part: TrimPart, input: PartApplyInput): PartPlan {
   const apply: TrimRecordMove[] = [];
   const skipped: UndoSkip[] = [];
   for (const move of part.moves) {
-    const why = partSkipOf(move, tasks.get(move.id), kept.get(move.id));
+    const why = partSkipOf(move, input);
     if (why === undefined) {
       apply.push({ id: move.id, weekBefore: move.weekBefore, weekAfter: move.weekAfter });
     } else {
@@ -287,12 +305,20 @@ export function planPartApply(part: TrimPart, tasks: ReadonlyMap<string, Task>, 
   return { apply, skipped };
 }
 
-function partSkipOf(move: TrimPartMove, task: Task | undefined, kept: TrimKept | undefined): string | undefined {
+function partSkipOf(move: TrimPartMove, { tasks, kept, mode, ownerSource }: PartApplyInput): string | undefined {
+  const task = tasks.get(move.id);
   if (task === undefined) {
     return 'no such task any more';
   }
-  if (kept !== undefined) {
-    return `kept: ${kept.reason}${kept.by === undefined ? '' : `, needed by ${kept.by}`}`;
+  if (!movesToNextWeek(move)) {
+    return `wrong target: week ${move.weekAfter} is not the one after ${move.weekBefore}`;
+  }
+  const keep = kept.get(move.id);
+  if (keep !== undefined) {
+    return `kept: ${keep.reason}${keep.by === undefined ? '' : `, needed by ${keep.by}`}`;
+  }
+  if (mode === 'auto' && task.source === ownerSource) {
+    return "owner-ordered: an auto run never moves it without the owner's answer";
   }
   if (task.week !== move.weekBefore) {
     return `replanned since: week ${task.week ?? 'none'}, not ${move.weekBefore}`;

@@ -11,6 +11,7 @@ import { openTrimCards, trimCardDay, trimCardGate, trimCardOf, type TrimCardTree
 import {
   isTrimDay,
   markUndone,
+  movesToNextWeek,
   newestRecordDay,
   parseTrimRecord,
   partsToApply,
@@ -468,12 +469,13 @@ async function applyPart(runtime: CliRuntime, team: Team, lead: string, root: st
   const tree = new TaskTree(tasks, now, team.zone, currentWeekOf(snapshot, now, team.zone), elsewhere);
   // The keep rules run again here, in this team's register as it stands: the root's pick may be stale or wrong.
   const kept = new Map<string, TrimKept>();
-  for (const week of new Set(part.moves.map((move) => move.weekBefore))) {
+  // A move to any other week is skipped below, and its week may be no day at all, which the keep rules cannot read.
+  for (const week of new Set(part.moves.filter(movesToNextWeek).map((move) => move.weekBefore))) {
     for (const [id, entry] of keptAt({ tasks, tree, elsewhere, week })) {
       kept.set(id, entry);
     }
   }
-  const plan = planPartApply(part, tasks, kept);
+  const plan = planPartApply(part, { tasks, kept, mode: run.mode, ownerSource: team.config.register.ownerSource });
   const record = withRun(await recordOf(runtime, team, day), day, {
     stamp: now.toISOString(),
     by: lead,

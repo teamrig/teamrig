@@ -16,6 +16,8 @@ import {
   recordFileOf,
   trimRecordText,
   withRun,
+  type PartPlan,
+  type TrimMode,
   type TrimPart,
   type TrimPartMove,
   type TrimRecord,
@@ -56,6 +58,11 @@ function keptIn(tasks: ReadonlyMap<string, Task>): ReadonlyMap<string, TrimKept>
   const week = '2030-01-07';
   const tree = new TaskTree(tasks, new Date('2030-01-08T10:00:00.000Z'), TimeZone.UTC, week);
   return keptAt({ tasks, tree, elsewhere: NO_TASKS_ELSEWHERE, week });
+}
+
+/** What web's day start does with `part` of a root run of `mode`, in a register whose owner source is `owner`. */
+function planned(part: TrimPart, tasks: ReadonlyMap<string, Task>, mode: TrimMode = 'apply'): PartPlan {
+  return planPartApply(part, { tasks, kept: keptIn(tasks), mode, ownerSource: 'owner' });
 }
 
 describe('week trim record', () => {
@@ -167,7 +174,7 @@ describe('partsToApply', () => {
 describe('planPartApply', () => {
   it('moves each task as the root picked it', () => {
     const tasks = tasksOf({ id: 'T1', week: '2030-01-07', priority: 2 }, { id: 'T2', week: '2030-01-07', priority: 3 });
-    const plan = planPartApply(webPart(), tasks, keptIn(tasks));
+    const plan = planned(webPart(), tasks);
     assert.deepEqual(plan, {
       apply: [
         { id: 'T1', weekBefore: '2030-01-07', weekAfter: '2030-01-14' },
@@ -187,7 +194,7 @@ describe('planPartApply', () => {
       { id: 'T6', week: '2030-01-07', priority: 2, status: 'verifying' },
       { id: 'T7', week: '2030-01-07', priority: 2, owner: 'beta', status: 'waiting', waits: [{ kind: 'task', id: 'T4' }] },
     );
-    assert.deepEqual(planPartApply(part, tasks, keptIn(tasks)), {
+    assert.deepEqual(planned(part, tasks), {
       apply: [],
       skipped: [
         { id: 'T1', why: 'kept: in-progress' },
@@ -211,7 +218,7 @@ describe('planPartApply', () => {
     );
     // T3 became a blocker since: the record's p2 no longer matches, yet the keep rule names it first.
     const blocker = new Map(tasks).set('T3', testTask({ id: 'T3', week: '2030-01-07', priority: -1 }));
-    assert.deepEqual(planPartApply(part, blocker, keptIn(blocker)).skipped, [
+    assert.deepEqual(planned(part, blocker).skipped, [
       { id: 'T1', why: 'kept: exempted' },
       { id: 'T2', why: 'kept: due' },
       { id: 'T3', why: 'kept: blocker' },
@@ -228,12 +235,44 @@ describe('planPartApply', () => {
       ],
     };
     const tasks = tasksOf({ id: 'T1', week: '2030-01-07', priority: 0 }, { id: 'T2', week: '2030-01-07', priority: 2, status: 'in-progress' });
-    assert.deepEqual(planPartApply(part, tasks, keptIn(tasks)), {
+    assert.deepEqual(planned(part, tasks), {
       apply: [],
       skipped: [
         { id: 'T1', why: 'kept: p0' },
         { id: 'T2', why: 'kept: in-progress' },
       ],
     });
+  });
+
+  it('skips a move to any week but the one after its own, and one from a week that is no day', () => {
+    const part: TrimPart = {
+      ...webPart(),
+      moves: [
+        { ...PART_MOVE, id: 'T1', weekAfter: '2031-01-06' },
+        { ...PART_MOVE, id: 'T2', weekAfter: '2030-01-07' },
+        { ...PART_MOVE, id: 'T3', weekBefore: 'soon' },
+      ],
+    };
+    const tasks = tasksOf({ id: 'T1', week: '2030-01-07', priority: 2 }, { id: 'T2', week: '2030-01-07', priority: 2 }, { id: 'T3', week: '2030-01-07', priority: 2 });
+    assert.deepEqual(planned(part, tasks), {
+      apply: [],
+      skipped: [
+        { id: 'T1', why: 'wrong target: week 2031-01-06 is not the one after 2030-01-07' },
+        { id: 'T2', why: 'wrong target: week 2030-01-07 is not the one after 2030-01-07' },
+        { id: 'T3', why: 'wrong target: week 2030-01-14 is not the one after soon' },
+      ],
+    });
+  });
+
+  it("keeps an owner-ordered task out of an auto run's part, and moves it in a run the owner was asked about", () => {
+    const part: TrimPart = { ...webPart(), moves: [PART_MOVE] };
+    const tasks = tasksOf({ id: 'T1', week: '2030-01-07', priority: 2, source: 'owner' });
+    assert.deepEqual(planned(part, tasks, 'auto'), {
+      apply: [],
+      skipped: [{ id: 'T1', why: "owner-ordered: an auto run never moves it without the owner's answer" }],
+    });
+    for (const mode of ['apply', 'default'] as const) {
+      assert.deepEqual(planned(part, tasks, mode).apply, [{ id: 'T1', weekBefore: '2030-01-07', weekAfter: '2030-01-14' }], mode);
+    }
   });
 });

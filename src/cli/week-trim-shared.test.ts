@@ -161,6 +161,39 @@ describe('teamrig trim of a tree: the root asks, each sub-team moves its own par
     assert.equal(await weekOf(kit, 'T5'), '01-07');
   });
 
+  it('skips a recorded move from a week that is no day, and still applies the rest of the part', async () => {
+    const kit = await overTree();
+    await run(kit, ['trim', 'day']);
+    await run(kit, ['trim', 'apply', '--card', 'T6']);
+    const path = join(teamHomeOf('app'), 'state', 'week-trim', `${DAY}.json`);
+    const text = (await kit.files.read(path)) ?? '';
+    const broken = text.replace(/("id": "T4",\s*"weekBefore": )"2030-01-07"/, '$1"soon"');
+    assert.notEqual(broken, text);
+    await kit.files.write(path, broken);
+    const day = await run(kit, ['trim', 'day'], WEB);
+    assert.match(day, /\nMOVED T5 to week 2030-01-14\nSKIP T4: wrong target: week 2030-01-14 is not the one after soon\n/);
+    assert.equal(await weekOf(kit, 'T4'), '01-07');
+  });
+
+  it("keeps an owner-ordered task of an auto run's part in its week, and moves the rest", async () => {
+    const kit = await overTree();
+    const args = ['add', '--title', 'Add the owner’s page', '--description', 'what and why', '--priority', 'p2', '--week', WEEK, '--size', '20', '--source', 'owner', '--session', 'front'];
+    const added = await kit.run(args, { env: WEB });
+    assert.equal(added.code, EXIT.ok, [...added.stdout, ...added.stderr].join('\n'));
+    await run(kit, ['trim', 'day']);
+    await run(kit, ['trim', 'apply', '--card', 'T7']);
+    // The root never puts such a task in an auto run's part, so the record is made wrong by hand.
+    const path = join(teamHomeOf('app'), 'state', 'week-trim', `${DAY}.json`);
+    const text = (await kit.files.read(path)) ?? '';
+    const auto = text.replace(/("mode":\s*)"apply"/, '$1"auto"');
+    assert.notEqual(auto, text);
+    await kit.files.write(path, auto);
+    const day = await run(kit, ['trim', 'day'], WEB);
+    assert.match(day, /\nSKIP T6: owner-ordered: an auto run never moves it without the owner's answer/);
+    assert.match(day, /\nMOVED T4 to week 2030-01-14\n/);
+    assert.equal(await weekOf(kit, 'T6'), '01-07');
+  });
+
   it('moves nothing of a sub-team before the root’s answer, and never asks a card of its own', async () => {
     const kit = await overTree();
     assert.equal(await run(kit, ['trim', 'day'], WEB), `week trim ${DAY} (budget.weekTrim ask)\nno part of app's week trim to apply`);
