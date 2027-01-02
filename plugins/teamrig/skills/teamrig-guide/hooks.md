@@ -599,7 +599,9 @@ person decide those.
 Auto mode can refuse a call before any prompt, and a refusal it makes is a dead end no `PermissionRequest` answer
 reaches. So with Claude Code's prompts refused (`prompts.hookAsks: refuse`, the default), `hook route-allow` (since 0.268.0) lets five of those routes run before any permission
 check, at `PreToolUse`: `teamrig merge`, `teamrig deploy`, `teamrig exec request`, `teamrig worktree remove` and the
-`git commit`, as plain as above. It answers only once the push, package, secret, db-write, exec, pass-record and service-role guards
+`git commit`, as plain as above. A `teamrig` word is a route when it starts this install's own bash launcher, or the
+kit home's `teamrig` on your PATH while that runs what this install ships
+([the exec guard](#before-a-shell-command-the-exec-guard) names the test). It answers only once the push, package, secret, db-write, exec, pass-record and service-role guards
 all passed the same call: a guard that asks or refuses answers instead. Its log line, in `state/prompt-answers.jsonl`, names the
 route, never the command (a commit message is free text). `prompts.routeAllow: off` takes this allow away without a
 release; no config adds a route. With asks on it never answers for a route; a service role's call it answers either
@@ -995,10 +997,14 @@ them (`echo "exec approve R1"`). A command word only known when it runs counts o
   PATH the version it started with). The guard places the file as the line's shell would: a path the line writes
   (Git Bash's `/c/x` too, and a relative one from the folder the line has moved to), else the first `teamrig` the
   shell's PATH search finds (Bash: `~/bin` first; cmd: its folder first; PowerShell: `.ps1` and the `PATHEXT`
-  names). A bare `teamrig` it finds nowhere is the plugin bin the Bash tool appends to PATH last. The reason names
-  the file and the plugin's own client; a `teamrig` found on PATH is to be taken off it. An `exec` command through a
-  package runner or a version manager is refused too, as it puts folders of its own first on PATH and may find or
-  fetch a teamrig other than this install.
+  names). A bare `teamrig` it finds nowhere is the plugin bin the Bash tool appends to PATH last. The `teamrig` a
+  session start writes to the kit home's `bin` folder and puts on your PATH counts as this install's own while the
+  kit home's current version is the hook's, and every launcher file there is a plain file with the text this install
+  ships; its version folder is then held to its build's list like any client. When it does not match, the reason says
+  so and how to restore it: start a teamrig session, which writes it again, or run `teamrig kit use <version>`; leave
+  it on PATH. For any other file the reason names the file and the plugin's own client, and a `teamrig` of another
+  origin found on PATH is to be taken off it. An `exec` command through a package runner or a version manager is
+  refused too, as it puts folders of its own first on PATH and may find or fetch a teamrig other than this install.
 - **a program known only when it runs**: `$T exec approve ...`, `node "$SCRIPT" exec run ...`, a package runner's
   `npx "$P" exec ...` or a relative client path from a folder only known when the line runs, whenever the words
   after it are an `exec` command, as no file can be checked; write the program out. `$DOCKER exec ctr ls` is not

@@ -2,8 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { isRecord, recordField, type JsonRecord } from '../core/guards.ts';
-import { APP, CLAUDE_SESSION, CliHarness, TEAM, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
+import { cliLauncherPath } from '../restore/cli-launcher.ts';
+import { APP, CLAUDE_SESSION, CliHarness, KIT, TEAM, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
+import { onKitHomePath } from '../testing/kit-home-path.ts';
 import { EXIT } from './runtime.ts';
 
 const ASKS_OFF: JsonRecord = { ...TEAM, prompts: { hookAsks: 'refuse' } };
@@ -55,6 +57,27 @@ describe('hook route-allow', () => {
     assert.deepEqual(await answersOf(kit), [
       { v: 1, at: '2030-01-08T10:00:00.000Z', session: 'alpha', claudeSession: CLAUDE_SESSION, tool: 'Bash', event: 'PreToolUse', answer: 'route', route: 'read', command: null },
     ]);
+  });
+
+  it("allows each route's line through the kit home's launcher a session start puts on PATH, and none once it was changed (T8143)", async () => {
+    const lines = [
+      'teamrig merge --session alpha',
+      'teamrig deploy --session alpha --repo web',
+      'teamrig exec request --session alpha --file /s/req.json',
+      'teamrig worktree remove /w/t1-x --session alpha',
+      'teamrig list --session alpha',
+    ];
+    for (const platform of ['win32', 'linux'] as const) {
+      const kit = new CliHarness(ASKS_OFF);
+      const options = await onKitHomePath(kit.files, platform);
+      for (const line of lines) {
+        assert.equal(decisionOf(await kit.run(HOOK, { ...options, stdin: call(line) })), 'allow', `${platform} ${line}`);
+      }
+      await kit.files.write(cliLauncherPath(KIT), '// changed\n');
+      for (const line of lines) {
+        assert.deepEqual(await kit.run(HOOK, { ...options, stdin: call(line) }), NOTHING, `${platform} changed: ${line}`);
+      }
+    }
   });
 
   it('leaves a push and the register writes to the permission check, even where they are routes', async () => {

@@ -127,6 +127,16 @@ describe('installGuardReply: file tools', () => {
     assert.equal(await decisionOf(call('Edit', { file_path: 'C:\\U\\.TEAMRIG\\versions\\0.5.0\\dist\\main.js', old_string: 'a', new_string: 'b' })), 'deny');
   });
 
+  it("refuses a write of each launcher in the kit home's bin folder, which the guards take as teamrig's own (T8143)", async () => {
+    for (const name of ['teamrig', 'teamrig.cmd', 'teamrig.mjs']) {
+      const path = `C:/u/.teamrig/bin/${name}`;
+      assert.equal(await decisionOf(call('Write', { file_path: path, content: 'x' })), 'deny', path);
+      for (const command of [`Set-Content ${path} x`, `Set-Content "$env:USERPROFILE\\.teamrig\\bin\\${name}" x`, `Copy-Item C:/w/a ${path}`]) {
+        assert.equal(await decisionOf(call('PowerShell', { command })), 'deny', command);
+      }
+    }
+  });
+
   it('refuses a Write or a shell line writing the install record, which kit uninstall writes the person\'s files from (T7191 F1 b)', async () => {
     assert.equal(await decisionOf(call('Write', { file_path: 'C:/u/.teamrig/install-record.json', content: '{}' })), 'deny');
     assert.equal(await decisionOf(call('Bash', { command: 'echo {} > C:/u/.teamrig/install-record.json' })), 'deny');
@@ -578,6 +588,16 @@ describe('installGuardReply: posix', () => {
     assert.equal(await decisionOf(call('Write', { file_path: '/srv/u/.teamrig/current', content: 'x' }, '/srv/w'), posixEnv), 'deny');
     for (const command of ['rm ~/.teamrig/current', 'rm $HOME/.teamrig/bin/teamrig', 'rm /srv/u/.teamrig/versions -r']) {
       assert.equal(await decisionOf(call('Bash', { command }, '/srv/w'), posixEnv), 'deny', command);
+    }
+  });
+
+  it("refuses a write of each launcher in the kit home's bin folder, by a file tool or either shell (T8143)", async () => {
+    for (const name of ['teamrig', 'teamrig.cmd', 'teamrig.mjs']) {
+      const path = `/srv/u/.teamrig/bin/${name}`;
+      assert.equal(await decisionOf(call('Write', { file_path: path, content: 'x' }, '/srv/w'), posixEnv), 'deny', path);
+      for (const [tool, command] of [['Bash', `cp a ~/.teamrig/bin/${name}`], ['PowerShell', `Set-Content ${path} x`]] as const) {
+        assert.equal(await decisionOf(call(tool, { command }, '/srv/w'), posixEnv), 'deny', command);
+      }
     }
   });
 

@@ -2,7 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { isRecord, recordField, type JsonRecord } from '../core/guards.ts';
-import { APP, CLAUDE_SESSION, CliHarness, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { shShimPath } from '../restore/cli-launcher.ts';
+import { APP, CLAUDE_SESSION, CliHarness, KIT, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { onKitHomePath } from '../testing/kit-home-path.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { FakeMergeGit, MAIN_CHECKOUT } from '../testing/fake-merge-git.ts';
 import { NO_PATHS_HOST } from '../testing/host.ts';
@@ -73,6 +75,16 @@ describe('hook route-allow: service roles', () => {
       { v: 1, at: '2030-01-08T10:00:00.000Z', session: 'alpha', claudeSession: CLAUDE_SESSION, tool: 'Bash', event: 'PreToolUse', answer: 'role', role: 'github', command: 'issue close', target: 'acme/web#9' },
     ]);
     assert.ok(!(await kit.files.read(ANSWERS_LOG))?.includes('thanks'));
+  });
+
+  it("allows the holder's call through the kit home's launcher a session start puts on PATH, and not once it was changed (T8143)", async () => {
+    for (const platform of ['win32', 'linux'] as const) {
+      const kit = await boundKit();
+      const options = await onKitHomePath(kit.files, platform);
+      assert.equal(decisionOf(await kit.run(HOOK, { ...options, stdin: call(CLOSE) })), 'allow', platform);
+      await kit.files.write(shShimPath(KIT), '#!/bin/sh\n');
+      assert.deepEqual(await kit.run(HOOK, { ...options, stdin: call(CLOSE) }), NOTHING, `${platform} changed`);
+    }
   });
 
   it("gives a tab bound to alpha no role of bravo's, whether it read bravo's inbox or names bravo (C1)", async () => {

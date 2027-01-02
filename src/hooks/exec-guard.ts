@@ -1,7 +1,7 @@
 import { ENV } from '../core/home.ts';
 import { agentWriteRefusal, PERSON_WRITERS, SETTINGS_WRITER_WORDS, SETTINGS_WRITERS, WRITE_SWITCH } from '../core/settings-writers.ts';
 import type { ClientCheck } from '../exec/client-integrity.ts';
-import { placeProgram, placeScript, type ClientFile, type ClientInstalls, type ClientSearch, type WordAt } from '../exec/client-launch.ts';
+import { placeProgram, placeScript, type ClientFile, type ClientInstalls, type ClientSearch, type HomeClient, type WordAt } from '../exec/client-launch.ts';
 import { PACKAGE_STARTERS } from '../package-guard/packaged.ts';
 import { runsOf, type LineRuns, type OpaqueRun, type ProgramRun, type ProgramsContext } from '../package-guard/programs.ts';
 import { programName } from '../push-guard/launchers.ts';
@@ -126,6 +126,8 @@ export interface ExecGuardEnv {
   readonly identity: () => Promise<TabIdentity>;
   /** The installs a call may start: the hook's own, and the other versions beside it in the plugin cache. */
   readonly installs: ClientInstalls;
+  /** The kit home's launcher on the user's PATH, a client of the hook's own install while it runs what that ships. */
+  readonly homeClient: HomeClient;
   /** The file a shell starts for a bare `teamrig`, by its PATH search. */
   readonly search: ClientSearch;
   /** An install's client against its build's list, read once per install a line's `teamrig exec` calls start. */
@@ -518,8 +520,14 @@ function clientRefusalOf(check: ClientCheck, root: string, installs: ClientInsta
 }
 
 /** Why the guard refuses a client file that is no install of this plugin. */
-function foreignRefusalOf(file: Extract<ClientFile, { kind: 'file' }>, installs: ClientInstalls): string {
+function foreignRefusalOf(file: Extract<ClientFile, { kind: 'file' }>, { installs, homeClient }: ExecGuardEnv): string {
   const own = ownClientOf(installs);
+  if (homeClient.shimOf(file.path) !== undefined) {
+    return (
+      `\`teamrig exec\` here starts ${file.path}, teamrig's own launcher in the kit home, but it does not run the version this hook runs: ` +
+      `another version is current there, or a file of it was changed. Start a teamrig session, which writes it again, or run \`teamrig kit use <version>\`; until then run the plugin's own (${own}).`
+    );
+  }
   return file.by === 'found'
     ? `the \`teamrig\` this line's shell finds on PATH is ${file.path}, no install of the teamrig plugin; remove it from PATH, or run the plugin's own (${own}).`
     : `\`teamrig exec\` here starts ${file.path}, no install of the teamrig plugin; run the plugin's own (${own}).`;
@@ -569,8 +577,8 @@ async function clientRootOf(client: ClientWord, at: WordAt, env: ExecGuardEnv): 
         why: `a teamrig call here starts its client by a relative path (${client.word.text}) from a folder only known when the line runs; write its full path.`,
       };
     case 'file': {
-      const root = env.installs.rootOf(file.path);
-      return root === undefined ? { kind: 'refused', why: foreignRefusalOf(file, env.installs) } : { kind: 'root', root };
+      const root = env.installs.rootOf(file.path) ?? (await env.homeClient.rootOf(file.path));
+      return root === undefined ? { kind: 'refused', why: foreignRefusalOf(file, env) } : { kind: 'root', root };
     }
   }
 }

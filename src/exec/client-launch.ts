@@ -108,6 +108,29 @@ export class ShellPathSearch implements ClientSearch {
   }
 }
 
+/** The shim of the kit home a file is: the one sh shells run, or the one cmd and PowerShell run. */
+export type HomeShim = 'sh' | 'cmd';
+
+/** The `teamrig` in the kit home's bin folder, which the user's PATH names, as a client a line may start. */
+export interface HomeClient {
+  /** Which shim of the kit home `file` is, by its path alone; undefined for any other file. */
+  shimOf(file: string): HomeShim | undefined;
+  /** The install root the shim `file` runs, only while all it runs through is what the hook's own install ships. */
+  rootOf(file: string): Promise<string | undefined>;
+}
+
+/** A path with `/`, its `.` and `..` parts resolved, and no trailing `/`. */
+function clientPath(path: string): string {
+  const normal = posix.normalize(path.replaceAll('\\', '/'));
+  return normal.length > 1 && normal.endsWith('/') && !/^[A-Za-z]:\/$/.test(normal) ? normal.slice(0, -1) : normal;
+}
+
+/** What two client paths compare by: `clientPath`, in any case on Windows. */
+export function clientPathKey(path: string, platform: NodeJS.Platform): string {
+  const normal = clientPath(path);
+  return platform === 'win32' ? normal.toLowerCase() : normal;
+}
+
 /**
  * The installs of this plugin a call may start: the one the hook runs from, and on a plugin cache the other versions
  * beside it, since a tab keeps on PATH the version it started with while its hooks reload onto the newer one.
@@ -119,12 +142,12 @@ export class ClientInstalls {
 
   constructor(install: string, platform: NodeJS.Platform) {
     this.platform = platform;
-    this.install = this.normal(install);
+    this.install = clientPath(install);
   }
 
   /** The install root a client file is an entry of (`CLIENT_ENTRIES`), or undefined when it is no entry of an install of this plugin. */
   rootOf(file: string): string | undefined {
-    const path = this.normal(file);
+    const path = clientPath(file);
     for (const entry of CLIENT_ENTRIES) {
       const suffix = `/${entry}`;
       if (this.key(path).endsWith(this.key(suffix))) {
@@ -137,12 +160,12 @@ export class ClientInstalls {
 
   /** True when `root` is the install the hook runs from. */
   isOwn(root: string): boolean {
-    return this.key(this.normal(root)) === this.key(this.install);
+    return this.key(root) === this.key(this.install);
   }
 
   /** True when `file` is the bash launcher of the install the hook runs from: no other version, no other entry. */
   isOwnLauncher(file: string): boolean {
-    return this.key(this.normal(file)) === this.key(`${this.install}/${BASH_LAUNCHER}`);
+    return this.key(file) === this.key(`${this.install}/${BASH_LAUNCHER}`);
   }
 
   private installed(root: string): boolean {
@@ -153,14 +176,7 @@ export class ClientInstalls {
     return versioned(this.install) && versioned(root) && this.key(posix.dirname(root)) === this.key(posix.dirname(this.install));
   }
 
-  /** A path with `/`, its `.` and `..` parts resolved, and no trailing `/`. */
-  private normal(path: string): string {
-    const normal = posix.normalize(path.replaceAll('\\', '/'));
-    return normal.length > 1 && normal.endsWith('/') && !/^[A-Za-z]:\/$/.test(normal) ? normal.slice(0, -1) : normal;
-  }
-
-  /** What two paths compare by: Windows paths ignore case. */
   private key(path: string): string {
-    return this.platform === 'win32' ? path.toLowerCase() : path;
+    return clientPathKey(path, this.platform);
   }
 }

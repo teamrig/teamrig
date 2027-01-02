@@ -5,11 +5,12 @@ import { COMMAND_EFFECTS, COMMAND_TABLE } from '../cli/run.ts';
 import { isRecord, stringField, type JsonRecord } from '../core/guards.ts';
 import { personWriteRefusal, settingsWriteRefusal } from '../core/settings-writers.ts';
 import type { ClientCheck } from '../exec/client-integrity.ts';
-import { ClientInstalls } from '../exec/client-launch.ts';
+import { ClientInstalls, type HomeClient, type HomeShim } from '../exec/client-launch.ts';
 import type { SessionVariables } from '../ports/host/index.ts';
 import type { PublicTextEnv } from '../public-text/gh-check.ts';
 import { publicWordsOf } from '../public-text/words.ts';
 import { hookEventOf, replyText } from '../testing/host.ts';
+import { NO_HOME_CLIENT } from '../testing/kit-home.ts';
 import { EXEC_COMMANDS, execGuardReply, HOOK_COMMANDS, OWNER_COMMANDS, type ExecGuardEnv, type TabIdentity } from './exec-guard.ts';
 
 const SESSIONS: Readonly<Record<string, string>> = { alpha: 'alpha', 'app-alpha': 'alpha', bravo: 'bravo', lead: 'lead' };
@@ -28,12 +29,26 @@ const CACHE = 'C:/u/.claude/plugins/cache/teamrig/teamrig';
 const INSTALL = `${CACHE}/0.156.0`;
 const OLDER = `${CACHE}/0.152.0`;
 
+/** The shims of the kit home, and the version folder they run. */
+const SH_SHIM = 'C:/u/.teamrig/bin/teamrig';
+const CMD_SHIM = `${SH_SHIM}.cmd`;
+const HOME_VERSION = 'C:/u/.teamrig/versions/0.156.0';
+const SHIMS: Readonly<Record<string, HomeShim>> = { [SH_SHIM]: 'sh', [CMD_SHIM]: 'cmd' };
+
+/** A kit home whose shims run `root`, or are no client of the hook's own install when it is undefined. */
+function homeClientOf(root: string | undefined): HomeClient {
+  const shimOf = (file: string): HomeShim | undefined => SHIMS[file.replaceAll('\\', '/')];
+  return { shimOf, rootOf: async (file) => (shimOf(file) === undefined ? undefined : root) };
+}
+
 /** Where the guard looks a client up besides the hook's own install: what the PATH search finds, and other installs' checks. */
 interface Placing {
   /** The file the shell's PATH search finds for a bare name; none by default, so a bare `teamrig` is the plugin bin. */
   readonly found?: Readonly<Record<string, string>>;
   /** The check of each install root but the hook's own; intact by default. */
   readonly others?: Readonly<Record<string, ClientCheck>>;
+  /** The kit home's launcher; none by default. */
+  readonly homeClient?: HomeClient;
 }
 
 /** The guard's env, with the platform the host reads the call on: Linux when a spec names none. */
@@ -55,6 +70,7 @@ function env(
       return Promise.resolve(identity);
     },
     installs: new ClientInstalls(INSTALL, 'win32'),
+    homeClient: placing.homeClient ?? NO_HOME_CLIENT,
     search: { find: (name) => Promise.resolve(placing.found?.[name]) },
     checkClient: (root) => {
       checked.push(root);
@@ -292,6 +308,32 @@ describe('execGuardReply', () => {
     assert.equal(found?.decision, 'deny');
     assert.match(found?.reason ?? '', /the `teamrig` this line's shell finds on PATH is C:\/u\/bin\/teamrig, no install of the teamrig plugin; remove it from PATH, or run the plugin's own \(.*0\.156\.0\/bin\/teamrig\)\./);
     assert.equal(await verdict(bash('teamrig list'), shadowed), undefined, 'only exec calls are pinned');
+  });
+
+  it('checks the version the kit home’s launcher on PATH runs, in every shell, and refuses it when that version was changed (T8143)', async () => {
+    const lines = [bash('teamrig exec status R1'), bash('/c/u/.teamrig/bin/teamrig exec status R1'), powershell('teamrig exec status R1'), bash('cmd /c "teamrig exec status R1"')];
+    for (const file of [SH_SHIM, CMD_SHIM]) {
+      for (const line of lines) {
+        const placed = env(ALPHA, INTACT, { found: { teamrig: file }, homeClient: homeClientOf(HOME_VERSION) });
+        assert.equal(await verdict(line, placed), undefined, `${file} ${JSON.stringify(line)}`);
+        assert.deepEqual(placed.checked(), [HOME_VERSION], `${file} ${JSON.stringify(line)}`);
+      }
+    }
+    const changed: Placing = { found: { teamrig: SH_SHIM }, homeClient: homeClientOf(HOME_VERSION), others: { [HOME_VERSION]: { kind: 'changed', paths: ['dist/cli/main.js'] } } };
+    const found = await verdict(bash('teamrig exec status R1'), env(ALPHA, INTACT, changed));
+    assert.equal(found?.decision, 'deny');
+    assert.match(found?.reason ?? '', /the teamrig client at C:\/u\/\.teamrig\/versions\/0\.156\.0 was changed after its build \(dist\/cli\/main\.js\)/);
+  });
+
+  it('refuses the kit home’s launcher at another version or changed, naming what restores it, never to take it off PATH (T8143)', async () => {
+    for (const file of [SH_SHIM, CMD_SHIM]) {
+      const stale = env(ALPHA, INTACT, { found: { teamrig: file }, homeClient: homeClientOf(undefined) });
+      const found = await verdict(bash('teamrig exec status R1'), stale);
+      assert.equal(found?.decision, 'deny', file);
+      assert.match(found?.reason ?? '', /teamrig's own launcher in the kit home, but it does not run the version this hook runs: .*Start a teamrig session, .*`teamrig kit use <version>`.*0\.156\.0\/bin\/teamrig\)\./, file);
+      assert.doesNotMatch(found?.reason ?? '', /remove it from PATH/, file);
+      assert.equal(stale.checks(), 0, file);
+    }
   });
 
   it('checks an older version the shell finds on PATH as its own install, naming it when it was changed', async () => {

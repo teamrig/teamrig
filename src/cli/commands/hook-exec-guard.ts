@@ -17,6 +17,7 @@ import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import { runBy } from '../agent-run.ts';
 import { sessionVariablesOf } from '../host.ts';
 import type { CliRuntime } from '../runtime.ts';
+import { homeClientOf } from './hook-home-client.ts';
 import { guardHook } from './hook-guard-command.ts';
 import type { GuardLoad } from './hook-guard-load.ts';
 import { tabIdentityOf } from './hook-tab-identity.ts';
@@ -37,6 +38,7 @@ export async function execGuardReplyOf(runtime: CliRuntime, guard: GuardLoad, ev
     home: runtime.userHome,
     identity: () => tabIdentityOf(runtime, guard.kit, event.session ?? null),
     installs: new ClientInstalls(clientRootOf(runtime.self.script), runtime.platform),
+    homeClient: homeClientOf(runtime),
     search: new ShellPathSearch({ env: runtime.env, platform: runtime.platform, probe: runtime.probe }),
     checkClient: (root) => checkClient(root, runtime.files),
     ghWrites: {
