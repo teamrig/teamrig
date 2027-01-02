@@ -136,14 +136,20 @@ secret to those guards, and holding the port alone gives nothing.
   byte (T7567, M1). The same file holds the hook route's variable allowlist (its names, the `TEAMRIG_` prefix and
   whether names are read in any case), and the client sends only the variables it lets through, so a token or key in
   the client's environment never crosses the socket: a `TEAMRIG_` name ending in `_TOKEN`, `_KEY`, `_SECRET` or
-  `_PASSWORD`, in any case, passes only when the list names it (T7732, S2). A file with no whole list, as an older
-  start wrote, is a fallback (T7731, C1). At its end a start removes the key only while the file still holds its own.
+  `_PASSWORD`, in any case, passes only when the list names it (T7732, S2). A file with no whole list is a fallback
+  (T7731, C1). The file also names, as one number, the contract its service keeps: the rules of the hand-back below.
+  A client takes only the number it knows, so beside a service that an older or a newer teamrig started it sends
+  nothing and runs the hook in its own process (T8481, C2). At its end a start removes the key only while the file
+  still holds its own.
 - **The hook route.** `POST /api/hook` checks that MAC before it parses a byte of the body, runs only a
   `hook <name>.. --host <id>` line whose names are all `teamrig hook` commands, and passes the client's variables
   only when the hosts' session variables, the terminals' inside variables, the system ones or a `TEAMRIG_` name
   allow them (M2). Each call runs on a pool of worker threads that keep the CLI loaded: at most 4 (fewer on a machine
   with fewer cores) run at once, the rest wait first in, first out, and a call gets 10 s from its ask, wait included.
-  A call past that ends its thread, and a thread that fails is replaced. Each run reads its client's folder, process
+  A call past that ends its thread, and a thread that fails is replaced. A waiting call whose client closed its
+  connection is not started. The call says until when its client waits (`waitsUntil`, in epoch milliseconds, the
+  moment the client's own request gives up), signed with the rest of the body; one that is no whole number is a 400,
+  and the service cuts it to at most 3.5 s from now (T8481, C5). Each run reads its client's folder, process
   and variables, never the service's, and no module keeps one run's state for another (M3). A timed-out (504), failed
   (502) or refused call is answered unsigned, so the client runs the hook in its own process: a server's answer never
   stands in for a guard that did not run.
@@ -151,8 +157,14 @@ secret to those guards, and holding the port alone gives nothing.
   served run never does a thing that may happen only once: post a message, record a hold, take a wake ask, run a
   line. It asks `CliRuntime.mayActOnce` right before it, which in a hook thread always says no and hands the call back:
   409, unsigned, whatever the run then printed, its thread kept for the next call. The client then runs the hook in
-  its own process, where the port always says yes (T7732, S3). What a served run may still write is listed per hook in
-  `src/cli/served-hook-writes.test.ts`, which a hook added to the served ones must join.
+  its own process, where the port always says yes (T7732, S3).
+- **Late writes.** State that a later event also writes, such as a tab's state file, is written only while the client
+  waits: `CliRuntime.mayWriteState` is asked right before each attempt to write or remove it, each repeat of a rename
+  included. In a hook thread it says no once the client's connection closed or 500 ms before `waitsUntil`, the time one
+  small write is given to land; a no stays a no to the run's end and hands the call back. In a hook's own process it
+  always says yes (T8481). What a served run may still write is listed per hook in
+  `src/cli/served-hook-writes.test.ts`, each path it may write after its client left with the reason beside it; a hook
+  added to the served ones must join the list.
 - **The hook client.** `main.js` and `guard-main.js` ask the service first, before they load the CLI, for a line of the
   hooks every tool call or prompt runs (the guards, the allows, the `after` set, `tool-end`, `tab-status` and the
   like). A hook that changes a session's state once (`session-start`, `stop`, the subagent hooks), waits long
