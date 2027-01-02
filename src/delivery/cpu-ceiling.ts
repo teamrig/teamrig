@@ -79,6 +79,8 @@ export interface StartCeiling {
   admit(reading: CpuReading, start: CpuStart): Promise<CeilingAnswer>;
   /** The most processes a step may run at once without filling the host past the ceiling by itself; 1 at least. */
   maxWorkers(): number;
+  /** {@link maxWorkers} where it keeps a step from taking every core; undefined where it limits nothing (one core, or the ceiling off). */
+  workerCap(): number | undefined;
 }
 
 const UNMEASURED: CpuReading = { kind: 'unmeasured' };
@@ -201,6 +203,11 @@ export class CpuCeiling implements StartCeiling {
 
   maxWorkers(): number {
     return Math.max(1, Math.floor((this.ports.cpu.cores() * this.maxPct) / 100));
+  }
+
+  workerCap(): number | undefined {
+    const most = this.maxWorkers();
+    return most < this.ports.cpu.cores() ? most : undefined;
   }
 
   private answer(reading: CpuReading, start: CpuStart, listed: readonly ListedStart[]): CeilingAnswer {

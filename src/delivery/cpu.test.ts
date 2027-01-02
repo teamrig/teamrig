@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
-import { CPU_READ_GAP_MS, CpuGate, idlePctBetween, idlePctOver, nodeHostCpu, startIdleOf, type CpuFit, type CpuGateConfig, type CpuTimes, type HostCpu, type StartIdleCpu } from './cpu.ts';
+import { cappedAt, CPU_READ_GAP_MS, CpuGate, idlePctBetween, idlePctOver, nodeHostCpu, startIdleOf, type CpuFit, type CpuGateConfig, type CpuTimes, type HostCpu, type StartIdleCpu } from './cpu.ts';
 
 /** The gate's keys in these specs: the config defaults, with no all-core kind. */
 const GATE: CpuGateConfig = { heavyIdleCpuPct: 25, allCoreKinds: [] };
@@ -88,6 +88,22 @@ describe('idlePctBetween (T7734)', () => {
 
   it('is undefined when the CPU time did not move', () => {
     assert.equal(idlePctBetween({ idleMs: 10, totalMs: 40 }, { idleMs: 10, totalMs: 40 }), undefined);
+  });
+});
+
+describe('cappedAt (T8427)', () => {
+  it('gives a step with no fit the cap as its workers, its time limit as usual', () => {
+    assert.deepEqual(cappedAt({ startIdleCpuPct: 90 }, 7), { startIdleCpuPct: 90, fit: { workers: 7, stretch: 1 } });
+    assert.deepEqual(cappedAt({}, 7), { fit: { workers: 7, stretch: 1 } });
+  });
+
+  it('lowers the workers of a fit past the cap, and keeps one under it', () => {
+    assert.deepEqual(cappedAt({ fit: { workers: 5, stretch: 1.6 } }, 4), { fit: { workers: 4, stretch: 1.6 } });
+    assert.deepEqual(cappedAt({ fit: { workers: 2, stretch: 3 } }, 4), { fit: { workers: 2, stretch: 3 } });
+  });
+
+  it('changes nothing with no cap', () => {
+    assert.deepEqual(cappedAt({ startIdleCpuPct: 90 }, undefined), { startIdleCpuPct: 90 });
   });
 });
 

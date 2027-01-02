@@ -214,3 +214,21 @@ describe('CpuCeiling: a start (T8427)', () => {
     assert.deepEqual([cpu.reads, files.paths(), clock.sleeps], [0, [], []]);
   });
 });
+
+describe("CpuCeiling: a step's workers (T8427)", () => {
+  const limits: readonly (readonly [string, number, number, number, number | undefined])[] = [
+    ['all but one of 8 cores at 95', 8, 95, 7, 7],
+    ['half of them at 50', 8, 50, 4, 4],
+    ['one of 2 cores, never none', 2, 50, 1, 1],
+    ['the only core there is, which is no cap', 1, 95, 1, undefined],
+    ['every core at 100, which is no cap', 8, 100, 8, undefined],
+  ];
+  for (const [label, cores, maxPct, most, cap] of limits) {
+    it(`lets a step run on ${label}`, () => {
+      const { clock, ceilingOf } = hostAt(0);
+      const ceiling = ceilingOf(new FakeCpuCounters(clock, 0, cores), maxPct);
+
+      assert.deepEqual([ceiling.maxWorkers(), ceiling.workerCap()], [most, cap]);
+    });
+  }
+});
