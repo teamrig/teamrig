@@ -1,4 +1,16 @@
-import type { ChangeQuery, ChangeRead } from '../source.ts';
+import type { ChangeAudience, ChangeKind, ChangeQuery, ChangeRead } from '../source.ts';
+
+/** The kinds and audiences a project may write in its own words: a note's front matter, a changelog entry's tag. */
+export const KINDS: readonly ChangeKind[] = ['action', 'behaviour', 'feature', 'fix', 'other'];
+export const AUDIENCES: readonly ChangeAudience[] = ['lead', 'all'];
+
+export function isChangeKind(text: string): text is ChangeKind {
+  return KINDS.some((kind) => kind === text);
+}
+
+export function isAudience(text: string): text is ChangeAudience {
+  return AUDIENCES.some((audience) => audience === text);
+}
 
 /** The paths a git read narrows to: the asked file or folder, else the whole project. */
 export function pathsOf(query: ChangeQuery): string[] {

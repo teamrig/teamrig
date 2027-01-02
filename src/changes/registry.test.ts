@@ -13,6 +13,7 @@ describe('the change source registry', () => {
 
   it('knows only its own ids', () => {
     assert.equal(isChangeSourceId('git'), true);
-    assert.equal(isChangeSourceId('keep-a-changelog'), false);
+    assert.equal(isChangeSourceId('keep-a-changelog'), true);
+    assert.equal(isChangeSourceId('jira'), false);
   });
 });

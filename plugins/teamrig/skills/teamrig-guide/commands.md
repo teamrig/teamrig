@@ -8762,10 +8762,20 @@ reads each change source that applies to the project, or those `[changes.sources
 - `notes`: the project's change notes not released yet, `changes/<slug>.md`, each with `---` front matter
   (`area`, `kind`: action, behaviour, feature, fix or other, `audience`: lead or all, for an action its
   `action` line, and `files` and `refs` as comma lists), then its text. A note it cannot read is a `WARN` line.
+- `changesets`: the pending `.changeset/<name>.md` files; the largest bump sets the kind, the one package named the
+  area.
+- `keep-a-changelog`: the root `CHANGELOG.md` in the Keep a Changelog form (`## [1.2.0] - 2024-01-02`, `### Added`),
+  where no release-please manifest is; the section sets the kind.
 - `register`: the team's tasks the range's commits name (`T12` in a subject), one entry per task, its title as
   the text.
+- `release-please`: the `CHANGELOG.md` of each package `.release-please-manifest.json` names; the section sets the
+  kind, the package or the bold scope the area.
 - `git`: the commit subjects; a Conventional Commits type sets the kind and its scope the area, any other
   `area:` prefix is the area. Release, build, test and tooling commits are left out.
+
+A changeset or a changelog entry may set its own area, kind and audience in a comment its readers do not see,
+`<!-- change: area=open kind=action audience=all -->`; in a changelog, a line under the entry starting `Do: ` is the
+step of an entry whose kind is action. A part of such a file it cannot read is a `WARN` line.
 
 One change two sources name (the same task or commit) is shown once, from the earlier source. A release is a
 version tag (`v1.2.3`, or a component's `teamrig-v1.2.3` as release-please tags it) or a commit naming its version

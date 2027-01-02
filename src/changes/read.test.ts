@@ -90,7 +90,25 @@ describe('readChanges', () => {
   });
 
   it('refuses a source it does not have', async () => {
-    assert.deepEqual(await readChanges(deps(), CHANGE_SOURCES, { ...ASK, sources: ['git', 'jira'] }), { kind: 'unknown-source', source: 'jira', known: ['notes', 'register', 'git'] });
+    assert.deepEqual(await readChanges(deps(), CHANGE_SOURCES, { ...ASK, sources: ['git', 'jira'] }), { kind: 'unknown-source', source: 'jira', known: ['notes', 'changesets', 'keep-a-changelog', 'register', 'release-please', 'git'] });
+  });
+
+  it('keeps a release known only by its day when the asked time is within that day', async () => {
+    const files = new MemoryFiles({ '/work/app/CHANGELOG.md': '## [0.3.0] - 2026-11-16\n### Added\n- a\n\n## [0.2.0] - 2026-11-15\n### Added\n- b\n' });
+    const report = await reportOf({ sources: ['keep-a-changelog'], since: { kind: 'date', at: '2026-11-16T09:00:00.000Z' } }, deps({ files }));
+    assert.deepEqual(shown(report.entries), ['0.3.0 feature general: a']);
+  });
+
+  it('shows a release-please line once: the register wins over it, and it wins over its commit', async () => {
+    const changelog = '## [0.3.0](https://example.com/compare) (2026-11-16)\n### Bug Fixes\n* **open:** a console tab (T12) ([b300000](https://example.com/commit/b3000000000))\n';
+    const files = new MemoryFiles({ '/work/app/.git/HEAD': 'ref: x', '/work/app/.release-please-manifest.json': '{".": "0.3.0"}', '/work/app/CHANGELOG.md': changelog });
+    const sourcesOf = (entries: readonly ChangeEntry[]) => entries.filter((entry) => entry.refs.includes('T12')).map((entry) => entry.source);
+    const register = taskReaderOf([registerTaskOf('T12', 'teamrig open works with no Windows Terminal', { type: 'bug' })]);
+    const all = await reportOf({ sources: 'auto' }, deps({ files, register }));
+    assert.deepEqual(all.read, ['register', 'release-please', 'git']);
+    assert.deepEqual(sourcesOf(all.entries), ['register']);
+    const noTeam = await reportOf({ sources: ['release-please', 'git'] }, deps({ files }));
+    assert.deepEqual(sourcesOf(noTeam.entries), ['release-please']);
   });
 
   it('reads every source that applies under auto, and keeps one change two of them name once, the earlier one', async () => {

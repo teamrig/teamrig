@@ -91,7 +91,7 @@ function versionByTime(at: string | undefined, oldestFirst: readonly Release[]):
 
 /** Whether an entry is past `since` and up to `until`, by version where both have one, else by time; an entry with neither is kept. */
 function inRange(entry: ChangeEntry, since: ResolvedPoint, until: ResolvedPoint | undefined): boolean {
-  const after = entry.version !== undefined && since.version !== undefined ? compareVersions(entry.version, since.version) > 0 : entry.at === undefined || since.at === undefined || entry.at > since.at;
+  const after = entry.version !== undefined && since.version !== undefined ? compareVersions(entry.version, since.version) > 0 : entry.at === undefined || since.at === undefined || landedAfter(entry.at, since.at);
   if (!after || until === undefined) {
     return after;
   }
@@ -99,6 +99,14 @@ function inRange(entry: ChangeEntry, since: ResolvedPoint, until: ResolvedPoint 
     return entry.version !== undefined ? compareVersions(entry.version, until.version) <= 0 : entry.at !== undefined && until.at !== undefined && entry.at <= until.at;
   }
   return entry.at === undefined || until.at === undefined || entry.at <= until.at;
+}
+
+/** A day with no time, all a changelog's release heading gives. */
+const BARE_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Whether an entry landed after a time; one known only by its day counts from that day on, so none of the asked day is missed. */
+function landedAfter(entryAt: string, at: string): boolean {
+  return BARE_DAY.test(entryAt) ? entryAt >= at.slice(0, entryAt.length) : entryAt > at;
 }
 
 function touches(entry: ChangeEntry, file: string): boolean {

@@ -31,7 +31,7 @@ export interface ChangeEntry {
   readonly source: string;
   /** The release it shipped in, as the project writes its versions ('0.453.0'); undefined when not released yet. */
   readonly version: string | undefined;
-  /** When it landed (ISO 8601, UTC); undefined when the source does not know. */
+  /** When it landed (ISO 8601, UTC), a bare day ('2026-11-16') when the source knows no time; undefined when it knows neither. */
   readonly at: string | undefined;
   /** The area it touches, short and lower-case ('idle', 'config', 'open'); 'general' when the source has none. */
   readonly area: string;
@@ -87,7 +87,6 @@ export interface ChangeSourceCapabilities {
 }
 
 export type ChangeRead =
-  /** : each part it could not read (a file and line, a heading with no version), printed under the entries. */
   /** `warnings`: each part it could not read (a file and line, a heading with no version), printed under the entries. */
   | { readonly kind: 'read'; readonly entries: readonly ChangeEntry[]; readonly warnings: readonly string[] }
   | { readonly kind: 'failed'; readonly error: string };

@@ -1,20 +1,9 @@
 import { join } from 'node:path';
-import type { ChangeAudience, ChangeEntry, ChangeKind, ChangeSource } from '../source.ts';
-import { oneLine, readFailure } from './shared.ts';
+import type { ChangeEntry, ChangeSource } from '../source.ts';
+import { AUDIENCES, isAudience, isChangeKind, KINDS, oneLine, readFailure } from './shared.ts';
 
 /** The folder of a project's change notes, one `<slug>.md` per change, joined into its CHANGELOG.md at release. */
 export const NOTES_FOLDER = 'changes';
-
-const KINDS: readonly ChangeKind[] = ['action', 'behaviour', 'feature', 'fix', 'other'];
-const AUDIENCES: readonly ChangeAudience[] = ['lead', 'all'];
-
-function isKind(text: string): text is ChangeKind {
-  return KINDS.some((kind) => kind === text);
-}
-
-function isAudience(text: string): text is ChangeAudience {
-  return AUDIENCES.some((audience) => audience === text);
-}
 
 /** A note's file, read: its entry, or what is wrong with it, by file and line. */
 type ReadNote = { readonly kind: 'entry'; readonly entry: ChangeEntry } | { readonly kind: 'bad'; readonly warning: string };
@@ -58,7 +47,7 @@ export function readNote(path: string, text: string): ReadNote {
   const kind = fields.get('kind') ?? 'other';
   const audience = fields.get('audience') ?? 'lead';
   const action = fields.get('action');
-  if (!isKind(kind)) {
+  if (!isChangeKind(kind)) {
     return { kind: 'bad', warning: `${path}: kind "${kind}" is none of ${KINDS.join(', ')}` };
   }
   if (!isAudience(audience)) {
