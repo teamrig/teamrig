@@ -3,6 +3,7 @@ import {
   isRecord,
   recordField,
   stringField,
+  USAGE_LIMIT_ERROR,
   type CallUsage,
   type EntryKind,
   type InputEntry,
@@ -255,12 +256,33 @@ function responseItemOf(base: Base, payload: JsonRecord): TranscriptEntry | unde
   return type !== undefined && OUTPUT_TYPES.has(type) ? resultOf(base, payload) : undefined;
 }
 
+/** Codex's name for the plan's usage limit. Its spend limits have names of their own, as no reset lifts them. */
+const CODEX_USAGE_LIMIT = 'usage_limit_exceeded';
+
+/**
+ * The error a turn's end tells (`error.codex_error_info`): a bare name, or an object of one field named for it. Codex
+ * runs no hook when a turn fails, so this line is the only word of it.
+ */
+function turnErrorOf(payload: JsonRecord): string | undefined {
+  const info = recordField(payload, 'error')?.['codex_error_info'];
+  const name = isRecord(info) ? Object.keys(info)[0] : info;
+  if (typeof name !== 'string') {
+    return undefined;
+  }
+  return name === CODEX_USAGE_LIMIT ? USAGE_LIMIT_ERROR : name;
+}
+
+function turnEndOf(base: Base, payload: JsonRecord): TranscriptEntry {
+  const error = turnErrorOf(payload);
+  return { ...base, kind: 'turn-end', ...(error === undefined ? {} : { error }) };
+}
+
 function eventOf(base: Base, line: JsonRecord, payload: JsonRecord): TranscriptEntry | undefined {
   const type = stringField(payload, 'type');
   if (type === 'token_count') {
     return usageReplyOf(base, line);
   }
-  return type !== undefined && TURN_END_EVENTS.has(type) ? { ...base, kind: 'turn-end' } : undefined;
+  return type !== undefined && TURN_END_EVENTS.has(type) ? turnEndOf(base, payload) : undefined;
 }
 
 /** The type a line of no shared kind is counted under: its event's or item's own type, else the line's. */

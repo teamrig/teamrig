@@ -7,6 +7,12 @@ import type { JsonRecord } from '../../core/guards.ts';
  * (a missing thread mark, a mixed origin), the entry keeps the states apart and each reader decides.
  */
 
+/**
+ * The name every host's adapter gives an error of the plan's usage limit, five-hour or weekly: one its reset lifts. The
+ * restore entries on disk hold it, so it keeps its spelling.
+ */
+export const USAGE_LIMIT_ERROR = 'rate_limit';
+
 /** The token counts of one model call. */
 export interface CallUsage {
   readonly input: number;
@@ -134,6 +140,11 @@ export interface CompactEntry extends EntryBase {
  */
 export interface TurnEndEntry extends EntryBase {
   readonly kind: 'turn-end';
+  /**
+   * The error the turn ended on, where the mark tells one: `USAGE_LIMIT_ERROR` for the plan's usage limit, whatever the
+   * host calls it, else the host's own name. Left out for a good end, and by a host whose hooks tell a failed turn.
+   */
+  readonly error?: string | undefined;
 }
 
 /** The host's mark that the session carries on in another one, as a tab's does once it is sent to the background. */

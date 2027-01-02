@@ -62,6 +62,11 @@ export function eventLine(type: string, fields: Json = {}): string {
   return rolloutLine('event_msg', { type, ...fields });
 }
 
+/** The end of a turn that failed with `error`, as `TurnCompleteEvent` keeps it: the message and the `CodexErrorInfo`. */
+export function failedTurnLine(error: string | Json): string {
+  return eventLine('task_complete', { turn_id: 'turn_1', last_agent_message: null, error: { message: 'The turn failed.', codex_error_info: error } });
+}
+
 /** A `token_count` event for one model call: its use and the session's total. */
 export function tokenCountLine(input: number, cached: number, output: number): string {
   const usage = { input_tokens: input, cached_input_tokens: cached, output_tokens: output, reasoning_output_tokens: 0, total_tokens: input + output };

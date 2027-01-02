@@ -250,6 +250,7 @@ export {
   type TrustedRoutesPlan,
   type TurnEndEntry,
   type UnreadLine,
+  USAGE_LIMIT_ERROR,
   type Unsupported,
   type UsageMeter,
   skippedUserHookLine,

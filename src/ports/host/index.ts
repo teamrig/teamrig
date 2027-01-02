@@ -156,4 +156,5 @@ export {
   type TranscriptReader,
   type TurnEndEntry,
   type UnreadLine,
+  USAGE_LIMIT_ERROR,
 } from './transcript-reader.ts';

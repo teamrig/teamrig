@@ -1,4 +1,4 @@
-import type { TranscriptReader } from '../ports/host/index.ts';
+import type { InputEntry, ReplyEntry, TranscriptReader, TurnEndEntry } from '../ports/host/index.ts';
 
 /** Enough of the transcript to hold its last few entries, a large tool result among them. */
 export const TURN_TAIL_BYTES = 256 * 1024;
@@ -9,6 +9,18 @@ const INTERRUPTED = '[Request interrupted by user';
 /** The entries that say whether a turn runs; every other line is passed over. */
 const TURN_KINDS = ['input', 'reply', 'turn-end'] as const;
 
+/** The last entry of a tail that says whether a turn runs; undefined when none does. */
+export function lastTurnEntry(reader: TranscriptReader, tail: string): InputEntry | ReplyEntry | TurnEndEntry | undefined {
+  const lines = tail.split('\n');
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const entry = reader.entry(lines[index] ?? '', TURN_KINDS);
+    if (entry?.kind === 'turn-end' || entry?.kind === 'reply' || entry?.kind === 'input') {
+      return entry;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Whether the transcript's last turn is still running: a model reply, a tool result or a prompt
  * comes after the last turn end. A long foreground command or helper writes nothing for minutes, so
@@ -16,18 +28,9 @@ const TURN_KINDS = ['input', 'reply', 'turn-end'] as const;
  * fires no prompt hook either. A tail with no turn entry at all reads as idle.
  */
 export function turnRunning(reader: TranscriptReader, tail: string): boolean {
-  const lines = tail.split('\n');
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const entry = reader.entry(lines[index] ?? '', TURN_KINDS);
-    if (entry?.kind === 'turn-end') {
-      return false;
-    }
-    if (entry?.kind === 'reply') {
-      return true;
-    }
-    if (entry?.kind === 'input') {
-      return (entry.text ?? entry.parts[0])?.startsWith(INTERRUPTED) !== true;
-    }
+  const entry = lastTurnEntry(reader, tail);
+  if (entry?.kind === 'input') {
+    return (entry.text ?? entry.parts[0])?.startsWith(INTERRUPTED) !== true;
   }
-  return false;
+  return entry?.kind === 'reply';
 }

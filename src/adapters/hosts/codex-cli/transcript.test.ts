@@ -8,6 +8,7 @@ import {
   customCallLine,
   customOutputLine,
   eventLine,
+  failedTurnLine,
   functionCallLine,
   messageLine,
   plainOutputLine,
@@ -83,6 +84,18 @@ describe('Codex CLI transcript reader', () => {
     for (const type of ['task_complete', 'turn_complete', 'turn_aborted']) {
       assert.equal(transcriptReader.entry(eventLine(type))?.kind, 'turn-end', type);
     }
+  });
+
+  it("names the error a turn ended on: a usage limit by teamrig's shared name, any other by Codex's own, none for a good end", () => {
+    const errorOf = (line: string): string | undefined => {
+      const entry = transcriptReader.entry(line);
+      return entry?.kind === 'turn-end' ? entry.error : assert.fail(`read as ${entry?.kind ?? 'no entry'}, not a turn end`);
+    };
+    assert.equal(errorOf(failedTurnLine('usage_limit_exceeded')), 'rate_limit');
+    assert.equal(errorOf(failedTurnLine('project_spend_limit_exceeded')), 'project_spend_limit_exceeded', 'no reset lifts a spend limit');
+    assert.equal(errorOf(failedTurnLine({ http_connection_failed: { http_status_code: 502 } })), 'http_connection_failed');
+    assert.equal(errorOf(eventLine('task_complete', { error: null })), undefined);
+    assert.equal(errorOf(eventLine('task_complete')), undefined);
   });
 
   it("reads the interface's copies, reasoning, the session's meta and a turn's context as other kinds, under their own type", () => {

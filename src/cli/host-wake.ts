@@ -8,6 +8,7 @@ import { isUnsupported, type SessionWake, type WakeDelivery } from '../ports/hos
 import { SessionRecordStore, type SessionRecord } from '../sessions/record.ts';
 import { dropWake, wakeAnswerOf, type WakeAnswer } from './commands/hook-wake.ts';
 import type { WakeTarget } from './commands/hook-wake-scope.ts';
+import { recordLimitStop } from './host-limit-stop.ts';
 import type { Kit } from './kit.ts';
 import type { CliRuntime } from './runtime.ts';
 
@@ -81,7 +82,9 @@ async function answerUnlessBusy(runtime: CliRuntime, scope: WakeTarget): Promise
 async function wakeOne(session: HostedSession, kit: Kit, config: KitConfig, roster: Roster): Promise<HostWakeResult> {
   const { id, record, runtime } = session;
   const tab = record.hostSession;
-  const answer = await answerUnlessBusy(runtime, { kind: 'found', kit, config, roster, id, tab });
+  const scope: WakeTarget = { kind: 'found', kit, config, roster, id, tab };
+  await recordLimitStop(runtime, scope);
+  const answer = await answerUnlessBusy(runtime, scope);
   if (answer?.kind !== 'wake') {
     return { id, kind: 'quiet' };
   }
