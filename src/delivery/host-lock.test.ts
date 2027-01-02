@@ -30,7 +30,6 @@ import {
   FIRST_IN_LINE_POLL_MS,
   HostLock,
   holderText,
-  isHeavyShare,
   sharesCount,
   sharesText,
   TICKET_GRACE_MS,
@@ -49,6 +48,7 @@ import {
   type Withdrawal,
   SHARED_READ_MS,
 } from './host-lock.ts';
+import { isHeavyShare } from './lock-records.ts';
 import { MemoryGate, type MemoryGateConfig } from './memory-gate.ts';
 import type { LineRequest, ProcessRequest, RequestSource } from './process-request.ts';
 import { TicketReads } from './ticket-reads.ts';

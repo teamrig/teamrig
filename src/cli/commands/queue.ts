@@ -1,7 +1,8 @@
 import { QUEUE_TTL_MARGIN_MINUTES } from '../../config/defaults.ts';
 import type { Roster } from '../../config/roster.ts';
 import type { QueueConfig } from '../../config/types.ts';
-import { busyText, holderText, isHeavyShare, underLock, waitText, type HostLock, type HostLockInfo, type StepNeed, type Taking } from '../../delivery/host-lock.ts';
+import { busyText, holderText, underLock, waitText, type HostLock, type HostLockInfo, type StepNeed, type Taking } from '../../delivery/host-lock.ts';
+import { isHeavyShare } from '../../delivery/lock-records.ts';
 import { parseLedger } from '../../delivery/ledger.ts';
 import { teamRequestsOf } from '../../delivery/line-requests.ts';
 import { burstRushOf } from '../../delivery/line-rush.ts';

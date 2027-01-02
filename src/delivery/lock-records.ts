@@ -200,3 +200,8 @@ export function parseAway(text: string): AwayShare | undefined {
 export function byAcquiredAt(a: HostLockInfo, b: HostLockInfo): number {
   return Date.parse(a.acquiredAt) - Date.parse(b.acquiredAt);
 }
+
+/** Whether `share` is a heavy step's share; an older kit's shares are all small. */
+export function isHeavyShare(share: HostShare): boolean {
+  return share.heavy === true;
+}

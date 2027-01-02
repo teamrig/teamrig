@@ -1,5 +1,6 @@
 import type { TimeZone } from '../../core/zone.ts';
-import { holderText, isHeavyShare, sharesCount, type HostShare, type LockState, type PlacedWaiter } from '../../delivery/host-lock.ts';
+import { holderText, sharesCount, type HostShare, type LockState, type PlacedWaiter } from '../../delivery/host-lock.ts';
+import { isHeavyShare } from '../../delivery/lock-records.ts';
 import { parseLedger, type LedgerRecord, type RefusalRecord } from '../../delivery/ledger.ts';
 import { hostFloorMb, tabsText } from '../../delivery/memory-gate.ts';
 import { CPU_READ_GAP_MS, idlePctBetween } from '../../delivery/cpu.ts';

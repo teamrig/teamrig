@@ -13,11 +13,12 @@ import type { HeldWakes } from './held-wakes.ts';
 import { ceilingFullText, heavyStart, LIGHT_START, type CeilingAnswer, type CeilingFull, type StartCeiling } from './cpu-ceiling.ts';
 import { cappedAt, startIdleOf, type CpuFit, type CpuGate, type CpuShort, type StartIdleCpu } from './cpu.ts';
 import { charge, DEFAULT_EXPECTED_MINUTES, EMPTY_TURNS, endedAtOf, endedText, isNewerTurns, parseTurns, settle, turnsFor, turnsText, type OpenCharge, type TurnsState } from './class-turns.ts';
-import { ARRIVAL_DIGITS, byAcquiredAt, MARKER_NAME, MARKER_SUFFIX, markerId, parseAway, parseLock, parseShare, parseWaiter, SHARE_NAME, stored, TICKET_NAME } from './lock-records.ts';
+import { ARRIVAL_DIGITS, byAcquiredAt, isHeavyShare, MARKER_NAME, MARKER_SUFFIX, markerId, parseAway, parseLock, parseShare, parseWaiter, SHARE_NAME, stored, TICKET_NAME } from './lock-records.ts';
 import { shortText, type CommitShort, type MemoryGate, type MemoryLook, type MemoryShort } from './memory-gate.ts';
-import { sharesShipSlot, takesShipSlot, type LineRequest, type RequestSource } from './process-request.ts';
+import { takesShipSlot, type LineRequest, type RequestSource } from './process-request.ts';
 import { queueCutoffSpan } from './schedule.ts';
 import type { TicketReads } from './ticket-reads.ts';
+import { isBesideHeavy, waitBeforeTurn, waitOnShares, type Hold } from './turn.ts';
 import type { WaitCause } from './wait-cause.ts';
 import { causeOfLockWait } from './wait-log.ts';
 
@@ -168,12 +169,6 @@ interface AdmissionView {
   readonly turns: TurnsLook;
   readonly waiting: ReadonlySet<string>;
 }
-
-/**
- * How a step holds the host: a small share, at most `cap` small shares at once (no cap in `serial` mode, T3286), a heavy
- * share at most `cap` heavy shares at once, the whole host (the lock file), or nothing until it comes back (`away`).
- */
-type Hold = { readonly kind: 'away' } | { readonly kind: 'small'; readonly cap: number | undefined } | { readonly kind: 'heavy'; readonly cap: number } | { readonly kind: 'whole' };
 
 /**
  * A step running on the host now, as admission counts it: the lock's holder or a share, whether it is a small step's
@@ -650,11 +645,6 @@ function heldText(steps: readonly HostLockInfo[], zone: TimeZone): string {
   return steps.map((info) => holderText({ kind: 'held', info }, zone)).join(', ');
 }
 
-/** Whether `share` is a heavy step's share; an older kit's shares are all small. */
-export function isHeavyShare(share: HostShare): boolean {
-  return share.heavy === true;
-}
-
 /**
  * Nothing for a holder this teamrig took the lock with, else which one did: a version, or none named by a teamrig
  * older than the `kit` field or a team's own deploy tool, which may take a free lock without joining the line.
@@ -1033,6 +1023,14 @@ export class HostLock {
     }
     const waitsFor = await this.shares();
     return waitsFor.length === 0 ? { kind: 'held', info } : { kind: 'held', info, waitsFor };
+  }
+
+  /** The holder `seen` names while it is live, or the one it cannot name; undefined for a lock that is free or stale. */
+  private async holderIn(seen: Seen): Promise<LockHolder | undefined> {
+    if (seen.kind === 'held') {
+      return this.isStale(seen.info) ? undefined : this.heldBy(seen.info);
+    }
+    return seen.kind === 'unknown' ? { kind: 'unknown' } : undefined;
   }
 
   /**
@@ -1863,56 +1861,28 @@ export class HostLock {
   private async shareInTurn(ticket: OwnTicket, ahead: readonly LockWaiter[], removeUnknown: boolean, need: StepNeed | undefined, hold: Exclude<Hold, { kind: 'whole' | 'away' }>, holding: Holding): Promise<Look> {
     const { waiter } = ticket;
     const seen = await this.read();
-    if (seen.kind === 'held' && !this.isStale(seen.info)) {
-      return { kind: 'busy', holder: await this.heldBy(seen.info) };
-    }
-    const [first] = ahead;
-    if (first !== undefined) {
-      return { kind: 'busy', holder: seen.kind === 'unknown' ? { kind: 'unknown' } : { kind: 'queued', first } };
+    const before = waitBeforeTurn(await this.holderIn(seen), ahead[0], removeUnknown);
+    if (before !== undefined) {
+      return { kind: 'busy', holder: before };
     }
     if (seen.kind === 'unknown') {
-      if (!removeUnknown) {
-        return { kind: 'busy', holder: { kind: 'unknown' } };
-      }
       await this.removeAt(this.path, (text) => text === seen.text);
     }
     const others = await this.liveShares();
-    // Only shares need the check: a whole-lock holder (an exclusive merge or deploy) already keeps every step out.
-    if (takesShipSlot(waiter.request?.kind)) {
-      const running = others.filter((share) => takesShipSlot(share.request?.kind) && sharesShipSlot(share.request?.repo, waiter.request?.repo));
-      if (running.length > 0) {
-        return { kind: 'busy', holder: { kind: 'shipSlot', running } };
-      }
-    }
-    if (hold.kind === 'small' && hold.cap !== undefined) {
-      const running = others.filter((share) => !isHeavyShare(share));
-      if (running.length >= hold.cap) {
-        return { kind: 'busy', holder: { kind: 'smallCap', cap: hold.cap, running } };
-      }
+    const cpuGate = this.ports.cpu;
+    const beside = waitOnShares(waiter.request, hold, others, (kind) => cpuGate?.takesEveryCore(kind) === true);
+    if (beside !== undefined) {
+      return { kind: 'busy', holder: beside };
     }
     const heavy = hold.kind === 'heavy';
-    const besideHeavy = heavy && others.some(isHeavyShare);
+    const besideHeavy = isBesideHeavy(hold, others);
     let startIdle: StartIdleCpu = {};
-    if (heavy) {
-      const running = others.filter(isHeavyShare);
-      if (running.length >= hold.cap) {
-        return { kind: 'busy', holder: { kind: 'heavyCap', cap: hold.cap, running } };
+    if (besideHeavy && cpuGate !== undefined) {
+      const cpu = await cpuGate.look();
+      if (cpu.kind === 'cpu') {
+        return { kind: 'busy', holder: { ...cpu, running: others.filter(isHeavyShare) } };
       }
-      const cpuGate = this.ports.cpu;
-      // Read before the idle CPU: a suite still starting its workers leaves the CPU idle enough to let a second in.
-      if (cpuGate?.takesEveryCore(waiter.request?.kind) === true) {
-        const allCore = running.filter((share) => cpuGate.takesEveryCore(share.request?.kind));
-        if (allCore.length > 0) {
-          return { kind: 'busy', holder: { kind: 'allCore', running: allCore } };
-        }
-      }
-      if (besideHeavy && cpuGate !== undefined) {
-        const cpu = await cpuGate.look();
-        if (cpu.kind === 'cpu') {
-          return { kind: 'busy', holder: { ...cpu, running } };
-        }
-        startIdle = cpuGate.startIdleOf(cpu);
-      }
+      startIdle = cpuGate.startIdleOf(cpu);
     }
     const look = await this.lookAtMemory(need, others);
     if (look !== undefined && look.kind !== 'room') {
@@ -2069,16 +2039,9 @@ export class HostLock {
    */
   private async takeInTurn(ticket: OwnTicket, ahead: readonly LockWaiter[], removeUnknown: boolean, need: StepNeed | undefined, holding: Holding): Promise<Look> {
     const { waiter } = ticket;
-    const seen = await this.read();
-    if (seen.kind === 'held' && !this.isStale(seen.info)) {
-      return { kind: 'busy', holder: await this.heldBy(seen.info) };
-    }
-    const [first] = ahead;
-    if (first !== undefined) {
-      return { kind: 'busy', holder: seen.kind === 'unknown' ? { kind: 'unknown' } : { kind: 'queued', first } };
-    }
-    if (seen.kind === 'unknown' && !removeUnknown) {
-      return { kind: 'busy', holder: { kind: 'unknown' } };
+    const before = waitBeforeTurn(await this.holderIn(await this.read()), ahead[0], removeUnknown);
+    if (before !== undefined) {
+      return { kind: 'busy', holder: before };
     }
     const shares = await this.liveShares();
     const look = await this.lookAtMemory(need, shares);
