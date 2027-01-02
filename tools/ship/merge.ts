@@ -1036,18 +1036,23 @@ function approvedRelease(deps: MergeDeps, approved: string): ApprovedRelease {
 }
 
 /**
- * The move with main's tip as it is now: main goes on moving while a merge waits in the host line for its share, and a
- * catch-up onto the tip read before that wait is behind main again at once, for one more wait and one more CI run
- * (T8230). The move in hand stands when main cannot be read.
+ * main's tip as it is now: main goes on moving while a merge waits in the host line for its share, and a catch-up onto
+ * the tip read before that wait is behind main again at once, for one more wait and one more CI run (T8230, T8178).
+ * The tip `inHand` stands when main cannot be read.
  */
+function newestTip(deps: MergeDeps, main: string, inHand: string): string {
+  try {
+    return mainBranchOf(deps.git, main).tip();
+  } catch (error) {
+    deps.out(`could not read ${main} again before the catch-up, which goes onto ${inHand.slice(0, 7)}: ${messageOf(error)}`);
+    return inHand;
+  }
+}
+
+/** The move with main's tip as it is now. */
 function ontoNewestMain(deps: MergeDeps, move: MainMove): MainMove {
   const { main } = profileFor(deps.profiles, slugOf(deps.git('remote', 'get-url', 'origin')));
-  try {
-    return { ...move, tip: mainBranchOf(deps.git, main).tip() };
-  } catch (error) {
-    deps.out(`could not read ${main} again before the catch-up, which goes onto ${move.tip.slice(0, 7)}: ${messageOf(error)}`);
-    return move;
-  }
+  return { ...move, tip: newestTip(deps, main, move.tip) };
 }
 
 /** Catches up the release head `gate` cleared onto main's tip `move` names (release-catch-up.ts, T5055). */
@@ -1060,9 +1065,9 @@ function catchUpReleaseHead(deps: MergeDeps, gate: ReleaseGate, move: MainMove):
 }
 
 /**
- * Pushes the release head `held` names again, rebased onto main's tip, so runs this merge's credentials start replace
- * the ones GitHub holds (release-catch-up.ts `repushHeldRelease`, T5915). A head this run pushed itself and still held
- * is refused with its runs' links: a second push would be held the same way.
+ * Pushes the release head `held` names again, rebased onto main's newest tip, so runs this merge's credentials start
+ * replace the ones GitHub holds (release-catch-up.ts `repushHeldRelease`, T5915). A head this run pushed itself and
+ * still held is refused with its runs' links: a second push would be held the same way.
  */
 function repushReleaseHead(deps: MergeDeps, held: HeldHead, pushed: ReadonlySet<string>): CatchUp {
   const links = held.runs.join(', ');
@@ -1072,7 +1077,7 @@ function repushReleaseHead(deps: MergeDeps, held: HeldHead, pushed: ReadonlySet<
   const profile = profileFor(deps.profiles, slugOf(deps.git('remote', 'get-url', 'origin')));
   // mergeRun reads held runs only for a release head, after releaseHead refused a repo that lists none.
   if (profile.release === null) throw new Error('held runs were read for a repo that lists no release pull request');
-  const tip = deps.git('rev-parse', `refs/remotes/origin/${profile.main}`);
+  const tip = newestTip(deps, profile.main, deps.git('rev-parse', `refs/remotes/origin/${profile.main}`));
   return deps.releaseRepush({ head: profile.release.head, sha: held.sha, tip, main: profile.main, held: held.runs });
 }
 
