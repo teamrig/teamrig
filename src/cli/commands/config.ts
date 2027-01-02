@@ -160,7 +160,8 @@ export const SET_BACKUP_NAME = 'config.set';
  * checks the whole new config before it is written, so a config with a problem elsewhere is refused until fixed, and a
  * set that fixes the only problem goes through; the old file is kept in the backups folder. An owner-gated key of one
  * value stays read-only until the owner enrolled a key; then the owner, not the lead, sets it with that key's proof. A key
- * only the owner changes is refused with the step they take (ownerStep).
+ * only the owner changes is refused with the step they take (ownerStep), and a project's `about` on a team under
+ * another is refused naming the root that keeps it (refuseAboutUnderRoot).
  */
 export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const [key, text, extra] = args.positionals;
@@ -197,6 +198,9 @@ export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
     return ownerSet(runtime, { kit, config, path: load.path, rows, row, key, value, text, act: configSetAct(key, text), proof, yes: args.switches.has('yes') });
   }
   leadOnly(await rosterOf(runtime, kit, config), callerOf(args.flags, runtime.env), 'changes the team config');
+  if (!unset) {
+    await refuseAboutUnderRoot(runtime, kit.paths.team, config.team.parent, key);
+  }
   return configLockOf(runtime, kit, config).run(async (writer) => {
     // Read under the lock, so a change written meanwhile is kept.
     const file = await configFileJson(runtime, load.path);
@@ -216,6 +220,21 @@ export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
     runtime.out.stdout(`SET ${what}; the old config is at ${backup}`);
     return EXIT.ok;
   });
+}
+
+/**
+ * Refuses a set of `about` on a team with a parent, naming the root team that keeps it: the parser knows only the
+ * parent, which may itself be under another. The parent is named where no root can be told, its chain being a loop or
+ * ending at a team with no config. `--unset` stays open, as it clears a block written by hand.
+ */
+async function refuseAboutUnderRoot(runtime: CliRuntime, team: string, parent: string | undefined, key: string): Promise<void> {
+  if (parent === undefined || !key.startsWith('about.')) {
+    return;
+  }
+  const { tree } = await loadTree(runtime);
+  const top = tree.node(tree.rootOf(team) ?? '');
+  const home = top !== undefined && top.parent === undefined ? `its root team ${top.team}` : `the root above its parent ${parent}`;
+  throw new RefusedError(`${key} is set only on a root team, and ${team} is not one: the lead of ${home} sets it there`);
 }
 
 /** A value a shell passes on as typed, on every system; any other is left for the owner to type. */

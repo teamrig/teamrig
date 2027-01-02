@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { formatConfig } from '../config/load.ts';
 import { CONFIG_MIGRATIONS, type ConfigFormat } from '../config/migrate.ts';
 import { CONFIG_VERSION } from '../config/types.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
@@ -10,6 +11,7 @@ import { readOwnerActs } from '../owner-acts/log.ts';
 import { CliHarness, CONFIG_PATH, TEAM, TEAM_HOME, type RunOptions } from '../testing/cli-harness.ts';
 import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testing/fake-owner-proof.ts';
 import { NO_SESSION_HOST } from '../testing/host.ts';
+import { SUB_TEAMS, teamConfigOf, treeHarness } from '../testing/team-tree.ts';
 import { configSchemaPathOf } from './commands/config.ts';
 import type { SelfLocation } from './runtime.ts';
 import { EXIT } from './runtime.ts';
@@ -83,6 +85,43 @@ describe('config set', () => {
     const result = await (await teamWithSchema()).run(['config', 'set', 'messages.maxLines', '20', '--yes'], { self: SELF, env: { TEAMRIG_SESSION: 'alpha' } });
     assert.equal(result.code, EXIT.refused);
     assert.match(result.stdout[0] ?? '', /only the lead \(.*\) changes the team config$/);
+  });
+
+  it('sets what a project is called on a root team, and refuses an accent outside the palette (T8088)', async () => {
+    const kit = await teamWithSchema();
+    const named = await kit.run(['config', 'set', 'about.name', 'Web shop', '--yes'], AS_LEAD);
+    assert.equal(named.code, EXIT.ok, named.stdout.join('\n'));
+    assert.deepEqual((await fileOf(kit))['about'], { name: 'Web shop' });
+    const red = await kit.run(['config', 'set', 'about.accent', 'red', '--yes'], AS_LEAD);
+    assert.equal(red.code, EXIT.refused);
+    assert.deepEqual((await fileOf(kit))['about'], { name: 'Web shop' });
+  });
+
+  it('refuses about on a team under another, naming the root and not the parent, and lets --unset clear it (T8088)', async () => {
+    const kit = await treeHarness();
+    await kit.files.write(configSchemaPathOf(SELF.script), SCHEMA_TEXT);
+    const asUiLead: RunOptions = { self: SELF, env: { TEAMRIG_TEAM: 'ui', TEAMRIG_SESSION: 'lead' } };
+    const ui = { ...SUB_TEAMS['ui'], configVersion: CONFIG_VERSION };
+    await kit.files.write(teamConfigOf('ui'), formatConfig(ui));
+    for (const yes of [[], ['--yes']]) {
+      const refused = await kit.run(['config', 'set', 'about.name', 'Screens', ...yes], asUiLead);
+      assert.equal(refused.code, EXIT.refused);
+      assert.match(refused.stdout[0] ?? '', /about\.name is set only on a root team, and ui is not one: the lead of its root team app sets it there$/);
+    }
+    assert.equal(await kit.files.read(teamConfigOf('ui')), formatConfig(ui));
+    await kit.files.write(teamConfigOf('ui'), formatConfig({ ...ui, about: { name: 'Screens' } }));
+    const cleared = await kit.run(['config', 'set', 'about.name', '--unset', '--yes'], asUiLead);
+    assert.equal(cleared.code, EXIT.ok, cleared.stdout.join('\n'));
+    assert.equal(await kit.files.read(teamConfigOf('ui')), formatConfig(ui));
+  });
+
+  it('names the parent where the root of a team cannot be told (T8088)', async () => {
+    const kit = await treeHarness();
+    await kit.files.write(configSchemaPathOf(SELF.script), SCHEMA_TEXT);
+    await kit.files.write(teamConfigOf('ui'), formatConfig({ ...SUB_TEAMS['ui'], configVersion: CONFIG_VERSION, team: { id: 'ui', parent: 'gone' } }));
+    const refused = await kit.run(['config', 'set', 'about.group', 'Shops', '--yes'], { self: SELF, env: { TEAMRIG_TEAM: 'ui', TEAMRIG_SESSION: 'lead' } });
+    assert.equal(refused.code, EXIT.refused);
+    assert.match(refused.stdout[0] ?? '', /the lead of the root above its parent gone sets it there$/);
   });
 
   it('refuses an owner-gated key, a roster key, a group and an unknown key', async () => {
