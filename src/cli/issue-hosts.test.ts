@@ -12,6 +12,7 @@ import { FakeGh } from '../testing/fake-gh.ts';
 import { FakeHttp } from '../testing/fake-http.ts';
 import { FakeIssueHost } from '../testing/fake-issue-host.ts';
 import { connectorDeclarationData } from '../testing/manifests.ts';
+import { FakeSignIn } from '../testing/fake-sign-in.ts';
 import { programOverGh } from '../testing/program-over-gh.ts';
 import { SRC_DIR, sourcesUnder, underSrc } from '../testing/source-files.ts';
 import { codeHostOnly, trackerOnly } from '../testing/split-hosts.ts';
@@ -30,7 +31,7 @@ const noProgram: ProgramRunner = () => Promise.reject(new Error('no program runs
 
 /** The part of a CLI run a host is built from, with `run` as its runner of a connector's tool, an HTTP client of its own and a key saved for each test owner. */
 function runtimeWith(run: ProgramRunner = noProgram): HostRuntime {
-  return { run, http: new FakeHttp(), credentials: new FakeCredentials().savesTokensFor(TEST_OWNERS), env: OWN_ENV };
+  return { run, http: new FakeHttp(), credentials: new FakeCredentials().savesTokensFor(TEST_OWNERS), env: OWN_ENV, signIn: new FakeSignIn() };
 }
 
 /**

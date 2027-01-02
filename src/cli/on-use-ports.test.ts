@@ -1,10 +1,48 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { BROWSER_OPEN_TIMEOUT_MS } from '../core/browser-opener.ts';
 import { FOLDER_PRIVACY_TIMEOUT_MS } from '../core/folder-privacy.ts';
 import type { ProgramRequest, ProgramResult, ProgramRunner } from '../core/program-runner.ts';
+import { OPENER_MAX_BYTES, OPENER_TIMEOUT_MS } from '../core/sign-in.ts';
+import { FakeClock } from '../testing/fake-clock.ts';
+import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { folderPrivacyOnUse, servePortsOnUse } from './on-use-ports.ts';
+import { folderPrivacyOnUse, servePortsOnUse, signInOnUse } from './on-use-ports.ts';
+
+describe('signInOnUse', () => {
+  it('builds nothing before the first use, then the real lock, listener and opener from one load', async () => {
+    const asks: (readonly [number, number | undefined])[] = [];
+    const requests: ProgramRequest[] = [];
+    const clock = new FakeClock(0);
+    const files = new MemoryFiles();
+    const ports = signInOnUse({
+      kitHome: '/kit',
+      lock: { files, clock, sleep: clock.sleep, pid: 4242, sessionProcesses: new FakeSessionProcesses(), newId: () => 'take-1' },
+      platform: 'darwin',
+      env: {},
+      probe: { kind: async () => 'file' },
+      runnerFor: (timeoutMs, maxBytes) => {
+        asks.push([timeoutMs, maxBytes]);
+        return async (request) => {
+          requests.push(request);
+          return { end: { kind: 'exited', code: 0 }, stdout: '', stderr: '' };
+        };
+      },
+    });
+    assert.deepEqual(asks, []);
+
+    const lockPath = join('/kit', 'locks', 'jira-oauth-acme.lock');
+    assert.match((await ports.lock.hold('jira-oauth-acme', async () => files.get(lockPath))) ?? '', /"id":"take-1"/);
+    const pending = await ports.listen.listen(0, 'state-1', 60_000);
+    assert.notEqual(pending.port, 0, 'the node listener bound a port of its own');
+    await pending.close();
+    assert.deepEqual(await pending.result, { kind: 'timeout' });
+    assert.deepEqual(await ports.open.open('https://site.example/authorize'), { kind: 'opened' });
+    assert.deepEqual(requests, [{ program: '/usr/bin/open', args: ['https://site.example/authorize'] }]);
+    assert.deepEqual(asks, [[OPENER_TIMEOUT_MS, OPENER_MAX_BYTES]], 'one load, its opener capped in time and output');
+  });
+});
 
 /** A runner factory that writes down each time limit it was asked for and each request, every program exiting `code`. */
 function runners(code: number): { readonly limits: number[]; readonly requests: ProgramRequest[]; readonly runnerFor: (timeoutMs: number) => ProgramRunner } {

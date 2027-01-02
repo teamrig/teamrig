@@ -35,9 +35,9 @@ const GUARD_CEILING = 245;
 const NODE_MAIN_CEILING = 190;
 
 /**
- * The modules of the ports node-main.ts loads at their first call (composition/node-deferred-ports.ts, and serve's
- * through cli/on-use-ports.ts), and the check of a chat port composition/chat-ports.ts loads as it builds one, never at
- * its start.
+ * The modules of the ports node-main.ts loads at their first call (composition/node-deferred-ports.ts, and serve's and
+ * a browser sign-in's through cli/on-use-ports.ts), and the check of a chat port composition/chat-ports.ts loads as it
+ * builds one, never at its start.
  */
 const DEFERRED_PORT_MODULES = [
   'deploy/hooks.ts',
@@ -58,6 +58,10 @@ const DEFERRED_PORT_MODULES = [
   'serve/node-ports.ts',
   'outside-text/held-chat.ts',
   'outside-text/held-port.ts',
+  'sign-in-ports.ts',
+  'core/node-callback-listener.ts',
+  'core/sign-in-lock.ts',
+  'core/loopback-callback.ts',
 ];
 
 /**

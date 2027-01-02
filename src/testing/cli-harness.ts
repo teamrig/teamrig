@@ -69,6 +69,7 @@ import type { ExecPorts } from '../exec/ports.ts';
 import type { TerminalPrograms } from '../composition/terminal-programs.ts';
 import type { ChatWebhook } from '../core/webhook.ts';
 import type { ChatSource } from '../composition/chat-ports.ts';
+import type { SignInPorts } from '../core/sign-in.ts';
 import type { OwnerProofAdapters } from '../owner-proof/port.ts';
 import type { PointerGit } from '../setup/pointer-ignore.ts';
 import { FakeClock } from './fake-clock.ts';
@@ -354,6 +355,8 @@ export interface RunOptions {
   readonly webhook?: ChatWebhook;
   /** The team's chat connectors; default none. */
   readonly chats?: ChatSource;
+  /** A browser sign-in's lock, listener and opener; default fakes that run the task at once and open nothing. */
+  readonly signIn?: SignInPorts;
   /** The owner proof adapter for each id, such as `fakeOwnerProof`'s; default none proved, so a proof enrolled is turned down. */
   readonly ownerProof?: OwnerProofAdapters;
   /** Where the CLI runs from and the node options it was started with; default the quiet world's, with none. */
@@ -510,6 +513,7 @@ export class CliHarness {
       ...(options.terminalPrograms === undefined ? {} : { terminalPrograms: options.terminalPrograms }),
       ...(options.webhook === undefined ? {} : { webhook: options.webhook }),
       ...(options.chats === undefined ? {} : { chats: options.chats }),
+      ...(options.signIn === undefined ? {} : { signIn: options.signIn }),
       ...(options.ownerProof === undefined ? {} : { ownerProof: options.ownerProof }),
       ...(options.self === undefined ? {} : { self: options.self }),
       out,

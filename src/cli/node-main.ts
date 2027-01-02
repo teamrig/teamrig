@@ -26,7 +26,7 @@ import { nodeLauncherFiles } from '../kit/launcher.ts';
 import { shippedChats } from '../composition/chat-ports.ts';
 import { CREDENTIAL_TIMEOUT_MS, systemCredentialKeeper, systemCredentials } from '../core/credentials.ts';
 import { nodeProgramRunner, type ProgramRunner } from '../core/program-runner.ts';
-import { folderPrivacyOnUse, servePortsOnUse } from './on-use-ports.ts';
+import { folderPrivacyOnUse, servePortsOnUse, signInOnUse } from './on-use-ports.ts';
 import { bothTerminals, nodeTerminal } from '../core/terminal.ts';
 import { nodeHostTerminal } from '../overlay/node-terminal.ts';
 import { nodeFolderRunner } from '../overlay/folder-runner.ts';
@@ -267,6 +267,14 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     exec: deferred.exec,
     webhook: deferred.webhook,
     chats: shippedChats(),
+    signIn: signInOnUse({
+      kitHome: resolveKitHome(env, homedir()),
+      lock: { files: nodeFiles(realSleep), clock: systemClock, sleep: realSleep, pid: process.pid, sessionProcesses, newId: randomUUID },
+      platform: process.platform,
+      env,
+      probe: NODE_PATH_PROBE,
+      runnerFor,
+    }),
     ownerProof: deferred.ownerProof,
     cmdShimLine,
     guardLimit: entry.guardLimit,

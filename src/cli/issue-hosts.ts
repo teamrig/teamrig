@@ -43,8 +43,11 @@ export function connectorTeamOf(name: string, config: Pick<KitConfig, 'github' |
   return { name, stamp: config.github.stamp, sections: config.connectors };
 }
 
-/** What of a CLI run a host is built from: the runner of a connector's tool, the HTTP client, the saved secrets and the environment. */
-export type HostRuntime = Pick<CliRuntime, 'run' | 'http' | 'credentials' | 'env'>;
+/**
+ * What of a CLI run a host is built from: the runner of a connector's tool, the HTTP client, the saved secrets, the
+ * environment and the machine side of a browser sign-in.
+ */
+export type HostRuntime = Pick<CliRuntime, 'run' | 'http' | 'credentials' | 'env' | 'signIn'>;
 
 /**
  * A host's connector gave no host. The adapters ship with teamrig, so this is teamrig's own fault and never
@@ -158,6 +161,7 @@ async function portsOf(
     scanner,
     stamp: team.stamp,
     team: team.name,
+    signIn: runtime.signIn,
   });
   const { tracker, codeHost } = ports;
   return {
